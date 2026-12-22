@@ -21,7 +21,7 @@ function makeTask(i: number): Task {
     cwd: project.path,
     role: `função ${i}`,
     model: null,
-    autonomy: "edit",
+    autonomy: "full",
     status: "completed",
     created_at: new Date(Date.UTC(2026, 10, 24, 0, 0, 0) - i * 1000).toISOString(),
     started_at: null,

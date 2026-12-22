@@ -11,10 +11,10 @@ const projects: Project[] = [{ id: "p-api", name: "api", path: "/src/api", creat
 
 const investigator: Preset = {
   id: "inv", name: "Investigador", description: "Explora o código.", agent: "claude_code", model: null, effort: null,
-  autonomy: "edit", isolated: false, instructions: "", delegates_to: [], code_index: false, plugin_tools: ["code-index", "ai-memory"],
-  commands: ["*"], created_at: now, updated_at: now,
+  autonomy: "full", isolated: false, instructions: "", delegates_to: [], code_index: false, plugin_tools: ["code-index", "ai-memory"],
+  created_at: now, updated_at: now,
 };
-const reviewer: Preset = { ...investigator, id: "rev", name: "Revisor", code_index: false, ai_memory: false, commands: ["gh"] };
+const reviewer: Preset = { ...investigator, id: "rev", name: "Revisor", code_index: false, ai_memory: false };
 
 const bot: Bot = {
   id: "b1", name: "Relatório diário", description: "Resume o dia.", avatar: null, preset_id: "inv",
@@ -123,7 +123,7 @@ test("no assistente, o passo Agent mostra o agent escolhido e cria um novo sem s
   const wizard = within(await screen.findByRole("dialog", { name: "Editar Relatório diário" }));
   fireEvent.click(wizard.getByRole("button", { name: /Agent e missão/ }));
   const card = within(await wizard.findByLabelText("Investigador"));
-  expect(card.getByText("qualquer comando")).toBeTruthy();
+  expect(card.getByText("Total")).toBeTruthy();
   expect(card.getByText("code-index")).toBeTruthy();
 
   fireEvent.click(card.getByRole("button", { name: "Novo agent" }));

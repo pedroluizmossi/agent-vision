@@ -604,7 +604,7 @@ mod tests {
         child.spec.autonomy = crate::model::Autonomy::ReadOnly;
         assert!(Manager::reports_to_parent(&child) && Manager::uses_parent_tools(&child));
         assert!(mgr.orchestration_for(&child).is_none(), "só leitura sem outro motivo segue sem o MCP");
-        child.spec.autonomy = crate::model::Autonomy::Edit;
+        child.spec.autonomy = crate::model::Autonomy::Full;
         assert!(mgr.orchestration_for(&child).is_some());
         // A revisão (automática ou pedida) só devolve o parecer.
         child.spec.review_of = Some(parent.id);

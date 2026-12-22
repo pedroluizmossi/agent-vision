@@ -81,7 +81,7 @@ Enquanto está em `queued`, a tarefa diz por que ainda não começou em `waiting
 `slot` (vaga). O campo
 é limpo quando a CLI abre. Em `running`, `background` diz que o turno da CLI acabou mas um comando que ela
 deixou em segundo plano continua vivo, e a tarefa só assenta quando ele acabar ([sessão viva](#sessão-viva-do-claude-code));
-`permission` diz que a CLI espera você aprovar ou negar uma ferramenta ([aprovação](#esperando-uma-aprovação)).
+`permission` diz que a CLI espera você responder uma pergunta ([resposta](#esperando-uma-resposta)).
 
 ## Envio
 
@@ -224,9 +224,10 @@ No fim de cada turno o daemon também fecha a conta de tokens e custo
 ### Revisão automática
 
 Com **Revisar ao concluir com** (`review_with`) e a tarefa isolada numa worktree, quando ela conclui e a
-worktree ainda está aberta o daemon cria uma **subtarefa só leitura** com o preset escolhido, na mesma
+worktree ainda está aberta o daemon cria uma **subtarefa** com o preset escolhido, na mesma
 worktree. O prompt leva o pedido original, o diff (cortado em 40 mil caracteres) e, se houver, os
-critérios de aceite para conferir um a um. A revisão fica na árvore da tarefa e não edita arquivos. Se
+critérios de aceite para conferir um a um. A revisão roda com a autonomia do preset (em Total, roda os testes) e as
+instruções pedem que não edite arquivos. Ela fica na árvore da tarefa. Se
 o preset de revisão foi apagado, ela não é criada.
 
 ### Tentativa automática
@@ -318,13 +319,18 @@ diante só não paga a abertura da CLI. As regras estão no `//!` de `crates/cor
 - **O token do MCP** da tarefa vive com o processo, não com o turno: a CLI pode chamar as ferramentas num turno
   que ela mesma abriu.
 
-### Esperando uma aprovação
+### Esperando uma resposta
 
-Numa tarefa com a autonomia [`ask`](../referencia/autonomia.md#ask-perguntar), o Claude Code pergunta antes de
-cada ferramenta que não libera sozinho. O pedido vira o evento `permission_request` (ferramenta, entrada e as
-sugestões do que dá para liberar junto), e a tarefa segue `running` com `waiting = permission`: o quadro a mostra
-esperando você. A resposta (`POST /api/tasks/{id}/permissions/{request_id}`, só o token mestre) aprova, com ou sem
-uma sugestão, ou nega, com o motivo que vai ao modelo; o modelo segue o turno nos dois casos.
+O Claude Code pode parar e perguntar (`AskUserQuestion`, [ADR 0030](../contribuir/decisoes/0030-perguntas-plano-e-fila-na-conversa.md)),
+em qualquer autonomia, numa tarefa do usuário (sem pai, sem revisão, sem agenda ou repetição) com a sessão viva. A
+pergunta vira o evento `permission_request`, e a tarefa segue `running` com `waiting = permission`: o quadro a mostra
+esperando você. A resposta (`POST /api/tasks/{id}/permissions/{request_id}`, só o token mestre) leva `answers` (pergunta
+→ resposta), que o daemon confere (toda pergunta respondida, nenhuma desconhecida, até 2000 caracteres cada) e devolve à
+CLI em `updatedInput.answers`; negar é **Pular**, e a CLI recebe "o usuário preferiu não responder". O
+`permission_decision` guarda as respostas dadas.
+
+O pedido de permissão de qualquer outra ferramenta é negado na hora: ninguém aprova ferramentas no agent-vision
+([ADR 0050](../contribuir/decisoes/0050-dois-niveis-de-autonomia.md)).
 
 Todo pedido tem fim, sempre com um `permission_decision` no log, e a espera sai com ele:
 
@@ -336,16 +342,8 @@ Todo pedido tem fim, sempre com um `permission_decision` no log, e a espera sai 
 | `shutdown` | O processo caiu ou fechou com o pedido aberto | nada |
 
 Os pedidos abertos ficam só na memória do daemon, junto do processo: não sobrevivem a um reinício. O tempo máximo
-da tarefa (`--timeout`) para enquanto ela espera uma aprovação e volta a correr depois da decisão. Cancelar a
+da tarefa (`--timeout`) para enquanto ela espera uma resposta e volta a correr depois da decisão. Cancelar a
 tarefa com um pedido aberto funciona como sempre: o turno assenta `cancelled` e o processo segue vivo.
-
-As **perguntas** do agent (`AskUserQuestion`, [ADR 0030](../contribuir/decisoes/0030-perguntas-plano-e-fila-na-conversa.md))
-passam pelo mesmo caminho em qualquer autonomia, numa tarefa do usuário (sem pai, sem revisão, sem agenda ou
-repetição) com a sessão viva: a sessão abre com o canal de pedidos, e o pedido do `AskUserQuestion` vira um
-`permission_request` que espera você. Os pedidos das outras ferramentas, fora do `ask`, são negados na hora, como
-antes. A resposta leva `answers` (pergunta → resposta), que o daemon confere (toda pergunta respondida, nenhuma
-desconhecida, até 2000 caracteres cada) e devolve à CLI em `updatedInput.answers`; negar é **Pular**, e a CLI
-recebe "o usuário preferiu não responder". O `permission_decision` guarda as respostas dadas.
 
 ### Enviar agora
 
@@ -353,7 +351,7 @@ recebe "o usuário preferiu não responder". O `permission_decision` guarda as r
 parada, também depois de falha ou cancelamento. Com um turno em andamento, a mensagem vai para o começo da fila;
 na sessão viva do Claude Code, o `Runner` a escreve no processo e manda o `interrupt` com `send_now`, e a CLI a
 põe no turno em andamento sem abortá-lo (o comando em primeiro plano passa para o segundo plano). O turno acaba
-com um `result` que lista as duas mensagens, e a tarefa assenta uma vez. Com um pedido de aprovação aberto, a
+com um `result` que lista as duas mensagens, e a tarefa assenta uma vez. Com uma pergunta aberta, a
 mensagem espera a decisão; a que pede outra invocação (anexo de uma pasta que o processo não liberou) sai no fim do
 turno, a primeira da fila. Nos outros modos ela também sai no fim do turno.
 

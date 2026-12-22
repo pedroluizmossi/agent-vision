@@ -22,7 +22,7 @@ const base: Task = { ...taskDefaults,
   agent: "claude_code",
   prompt: "Organize o checkout",
   cwd: project.path,
-  autonomy: "edit",
+  autonomy: "full",
   status: "waiting",
   created_at: "2026-12-02T10:00:00Z",
   started_at: "2026-12-02T10:00:00Z",
@@ -165,7 +165,7 @@ test("sem conversa, a primeira mensagem abre o coordenador na raiz do projeto, m
     model: "opus",
     effort: "high",
     // Autonomia total do preset só por escolha de quem envia; a coordenadora fica na pasta do projeto.
-    autonomy: "edit",
+    autonomy: "full",
     isolated: false,
     meta,
   }));
@@ -191,7 +191,7 @@ test("mostra a conversa aberta mais recente e as subtarefas agrupadas pelo que e
 
   expect(links(await group(/^Sua vez/))).toEqual([
     "Ajustar o fretePergunta aberta",
-    "Migrar o bancoAprovação pendente",
+    "Migrar o bancoPergunta do agent",
   ]);
   expect(links(await group(/^Em revisão/))).toEqual(["Refazer o carrinhoPara revisar"]);
   expect(links(await group(/^Rodando/))).toEqual(["Testar o pagamentoRodando"]);

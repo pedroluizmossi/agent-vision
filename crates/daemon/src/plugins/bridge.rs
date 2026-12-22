@@ -187,7 +187,7 @@ mod tests {
         Caller::Plugin {
             id: "fluxo".into(),
             scopes: scopes.iter().map(|s| s.to_string()).collect(),
-            max_autonomy: Autonomy::Edit,
+            max_autonomy: Autonomy::Full,
         }
     }
 

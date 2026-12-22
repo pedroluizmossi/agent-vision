@@ -35,7 +35,7 @@ fn preset_input(name: &str) -> PresetInput {
         agent: AgentKind::ClaudeCode,
         model: None,
         effort: None,
-        autonomy: Autonomy::Edit,
+        autonomy: Autonomy::Full,
         isolated: true,
         instructions: String::new(),
         delegates_to: Vec::new(),
@@ -43,7 +43,6 @@ fn preset_input(name: &str) -> PresetInput {
         ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
-        commands: Vec::new(),
         connections: Vec::new(),
         skills: Vec::new(),
         avatar: None,
@@ -72,7 +71,7 @@ fn source() -> Source {
             role: "portal".into(),
             read: vec!["content/**/*.md".into()],
             edit: LinkEdit::Propose,
-            ceiling: Autonomy::Edit,
+            ceiling: Autonomy::Full,
             instructions: "Só o guia.".into(),
         })
         .unwrap();
@@ -289,7 +288,7 @@ fn bundle_nao_amplia_vinculo_daqui_e_sem_nome_so_casa_se_for_igual() {
             role: String::new(),
             read: Vec::new(),
             edit: LinkEdit::Allowed,
-            ceiling: Autonomy::Edit,
+            ceiling: Autonomy::Full,
             instructions: String::new(),
         })
         .unwrap();

@@ -297,7 +297,7 @@ mod tests {
         assert!(!leitor.allows(&get, "/api/terminals"));
         assert!(leitor.allows(&get, "/api/health"));
         assert!(Caller::Master.allows(&get, "/api/terminals"));
-        let plugin = Caller::Plugin { id: "workflow".into(), scopes: vec!["events:read".into()], max_autonomy: Autonomy::Edit };
+        let plugin = Caller::Plugin { id: "workflow".into(), scopes: vec!["events:read".into()], max_autonomy: Autonomy::Full };
         assert!(plugin.allows(&get, "/api/changes"));
         assert!(!plugin.allows(&get, "/api/tasks"));
         assert_eq!(plugin.meta_namespace(), Some("workflow"));

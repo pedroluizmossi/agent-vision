@@ -10,7 +10,7 @@ import { sessionDefaults } from "@/test/fixtures";
 const project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" };
 const base: Task = { ...taskDefaults,
   id: "aaaaaaaa-2222-3333-4444-555555555555", agent: "codex", prompt: "migrar o banco", cwd: "/projetos/meu app", role: null,
-  model: null, autonomy: "edit", status: "running", created_at: "2026-11-24T00:00:00Z", started_at: null, finished_at: null,
+  model: null, autonomy: "full", status: "running", created_at: "2026-11-24T00:00:00Z", started_at: null, finished_at: null,
   exit_code: null, session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1,
 };
 const finished: Task = { ...base, id: "bbbbbbbb-2222-3333-4444-555555555555", prompt: "corrigir o login", status: "completed" };

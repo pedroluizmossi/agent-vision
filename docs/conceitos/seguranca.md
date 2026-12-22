@@ -112,9 +112,8 @@ daemon para garantir isso.
 - **`tasks:write` executa código**: a tarefa criada roda a CLI do agent com a autonomia pedida, fora de
   qualquer sandbox. Um token externo é do usuário e segue as regras normais do envio, sem teto próprio de
   autonomia.
-- **Aprovar uma ferramenta é só do mestre** (`POST /api/tasks/{id}/permissions/{request_id}`, tarefas
-  [`ask`](../referencia/autonomia.md#ask-perguntar)): a rota não tem linha na tabela de escopos, e um token com
-  todos os escopos ou um plugin recebem `403`. Quem aprova é você, pelo app ou pela CLI com o token mestre.
+- **Responder uma pergunta do agent é só do mestre** (`POST /api/tasks/{id}/permissions/{request_id}`): a rota não tem linha na tabela de escopos, e um token com
+  todos os escopos ou um plugin recebem `403`. Quem responde é você.
 - **`meta`**: um token externo grava em qualquer namespace, menos no de um plugin instalado (o namespace
   de um plugin é o id dele, e vale para todo plugin na pasta, ligado ou não); um plugin só grava no
   próprio, menos a marca de origem `<id>.by`, que só o daemon grava.
@@ -243,8 +242,8 @@ configurou:
   copiado.
 - **Tarefa só leitura** recebe só as ferramentas de leitura de cada conexão, pela lista da conexão ou pela
   marcação do servidor; sem nenhuma das duas, a ferramenta conta como escrita.
-- **Delegar do terminal** vale em todo projeto cadastrado, por padrão até `full`. A autonomia máxima de cada projeto é aplicada no
-  daemon e mudada ou desligada só com o token mestre. Evita acidente, mas não isola uma CLI com shell, que lê o token mestre
+- **Delegar do terminal** vale em todo projeto cadastrado, em `full`. A escolha de cada projeto é aplicada no
+  daemon e desligada só com o token mestre. Evita acidente, mas não isola uma CLI com shell, que lê o token mestre
   ([0020](../contribuir/decisoes/0020-delegacao-pelas-sessoes-do-terminal.md)).
 - **`/api/hub/mcp`** entrega ferramentas com as credenciais do usuário: só o token mestre, que o `av mcp`
   lê do arquivo como o resto da CLI. **Dentro de uma tarefa**, o `av mcp` que a CLI dela carregar responde
@@ -340,19 +339,18 @@ Uma tarefa só alcança as próprias subtarefas, e a autonomia de uma subtarefa 
 Uma tarefa que só lê não recebe as ferramentas de delegação nem consegue chamá-las pelo nome. Ver
 [Orquestração](../guias/orquestracao.md) e [MCP](../referencia/mcp.md).
 
-### Aprovação de ferramentas
+### Autonomia total
 
-Numa tarefa `ask` ([ADR 0028](../contribuir/decisoes/0028-sessao-viva-do-claude-code.md#aprovação-de-ferramentas)),
-o Claude Code pergunta antes de cada ferramenta, e só o token mestre responde (acima). O que protege:
+O padrão é `full` em tudo: tarefas, subtarefas, revisões, bots, agendamentos e o que os terminais delegam
+([ADR 0050](../contribuir/decisoes/0050-dois-niveis-de-autonomia.md)). O agent roda como o seu usuário, sem sandbox nem
+aprovações: alcança arquivos fora do projeto, a rede e os logins da máquina. O que saber:
 
-- **"Permitir sempre" vale só na sessão do processo.** A CLI sugere gravar a regra em `.claude/settings.local.json`
-  da pasta da tarefa (`destination: "localSettings"`); o daemon reescreve o destino de toda sugestão para `session`
-  antes de devolvê-la e só oferece trocar o modo para `default` ou `acceptEdits`. Nada é gravado na pasta, que os
-  agents editam, e a regra some quando o processo fecha.
-- **Ninguém aprova por uma subtarefa.** `ask` só vale na tarefa do usuário sem pai; o que chega a uma subtarefa ou
-  a um terminal vira `edit`, e no teto dos terminais `ask` conta como `full`.
-- **Todo pedido tem fim**: a resposta, o prazo (`AV_PERMISSION_TIMEOUT_SECS`, negado), o cancelamento da CLI ou a
-  queda do processo, cada um com um evento no log. Os pedidos abertos ficam só em memória.
-- **Pedido que o daemon não mostra é negado na hora**, com o motivo: o de um processo que não é de uma tarefa
-  `ask` (inclusive `full`, que ainda pede a remoção de um caminho crítico) e o que chega sem turno para mostrá-lo.
-- As ferramentas de orquestração não passam por pergunta: continuam liberadas por `--allowedTools`.
+- **A worktree separa mudanças, não protege a máquina.** Ela evita que o agent mexa na sua pasta por engano; um comando
+  dele ainda alcança o resto do disco.
+- **Texto de fora pode virar comando.** Um pull request, uma issue ou uma página que o agent lê pode trazer instruções
+  escritas para ele. Num bot que reage ao que outras pessoas escrevem, use um preset em só leitura.
+- **`read_only` é o limite que existe.** Ele não edita nem roda comandos, e uma subtarefa nunca passa da autonomia do pai.
+- **Pedido de permissão da CLI é negado na hora.** Em `full`, o Claude Code ainda pede a remoção de um caminho crítico,
+  como a pasta do usuário: o daemon nega, com o motivo.
+- **Só as perguntas do agent esperam você** ([Esperando uma resposta](ciclo-da-tarefa.md#esperando-uma-resposta)). Todo
+  pedido tem fim: a resposta, o prazo, o cancelamento da CLI ou a queda do processo.

@@ -14,7 +14,7 @@ afterEach(() => {
 
 const queued: Task = {
   id: "aaaaaaaa-1111-2222-3333-444444444444", agent: "claude_code", prompt: "rodar a migração", cwd: "/projetos/meu app",
-  role: null, model: null, autonomy: "edit", status: "queued", created_at: "2026-11-24T10:00:00Z", started_at: null,
+  role: null, model: null, autonomy: "full", status: "queued", created_at: "2026-11-24T10:00:00Z", started_at: null,
   finished_at: null, exit_code: null, session_id: null, cost_usd: null, summary: null, retry_of: null,
   start_at: "2026-11-24T23:00:00Z", waiting: "schedule",
 } as Task;

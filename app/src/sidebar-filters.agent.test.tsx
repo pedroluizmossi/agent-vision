@@ -21,7 +21,7 @@ function makeTask(id: string, role: string, cwd: string, extra: Partial<Task> = 
     cwd,
     role,
     model: null,
-    autonomy: "edit",
+    autonomy: "full",
     status: "completed",
     created_at: now,
     started_at: now,

@@ -89,7 +89,7 @@ worktree deixa de existir e a conversa não pode ser retomada; reenvie como tare
 
 Enquanto a worktree está aberta, dá para continuar a conversa nela, inclusive mandando comentários
 feitos nas linhas do diff (**Enviar N comentários ao agent**), abrir um terminal ou o editor nela.
-A [revisão automática](ciclo-da-tarefa.md#revisão-automática) roda na mesma worktree, só leitura.
+A [revisão automática](ciclo-da-tarefa.md#revisão-automática) roda na mesma worktree.
 
 ## Abrir um pull request
 

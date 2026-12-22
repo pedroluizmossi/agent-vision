@@ -386,7 +386,7 @@ pub const TOOLS: &[Tool] = &[
             param("plan", ParamKind::Text, false, r#"Para um plano novo, envie texto JSON com kind (feature ou epic), title, description, criteria (lista de textos) e children. Cada filho repete o formato. Épico contém features, feature contém tarefas de kind task. Tarefas aceitam dependencies (títulos únicos do plano ou UUIDs locais), review_required e integration_required. Exige aprovação para criar e executar. Não combine com work_id."#),
             param("work_id", ParamKind::Text, false, "UUID de feature ou épico já planejado no projeto. Coordena as tarefas e retoma após aceites. Sempre exige aprovação. Use apenas o ID fornecido pelo usuário."),
             param("preset", ParamKind::Text, false, "O agent (preset) pelo nome ou id, de `presets`. Sem ele, a mesma CLI desta conversa."),
-            param("autonomy", ParamKind::Text, false, "read_only (só lê), edit (edita arquivos, mas no Claude Code não roda comando nenhum) ou full (roda comandos: testes, builds, instalações). Padrão: o do preset; sem preset, full. Vale o teto que o usuário gravou para o projeto, se gravou."),
+            param("autonomy", ParamKind::Text, false, "read_only (só lê, sem rodar comandos) ou full (edita arquivos e roda comandos: testes, builds, instalações). Padrão: o do preset; sem preset, full. Vale o teto que o usuário gravou para o projeto, se gravou."),
             param("isolated", ParamKind::Flag, false, "Roda numa worktree própria, para o usuário revisar antes de mesclar. Padrão: o do preset; sem preset, ligado quando a tarefa pode editar."),
         ],
     },
@@ -440,7 +440,7 @@ pub const TOOLS: &[Tool] = &[
             param("instructions", ParamKind::Text, true, "As instruções que ele recebe em toda tarefa."),
             param("agent", ParamKind::Text, false, "A CLI: claude_code, codex, omp ou agy. Sem ela, a desta conversa."),
             param("model", ParamKind::Text, false, "O modelo; sem ele, o padrão da CLI."),
-            param("autonomy", ParamKind::Text, false, "read_only, edit (padrão) ou full."),
+            param("autonomy", ParamKind::Text, false, "read_only ou full (padrão)."),
             param("isolated", ParamKind::Flag, false, "Roda numa worktree própria (padrão: ligado quando pode editar)."),
         ],
     },
@@ -800,10 +800,10 @@ mod tests {
         let add = summarize("project_add", &json!({ "path": "/home/ana/app", "name": "App" }));
         assert_eq!(add, "Cadastrar o projeto App em /home/ana/app");
         let delegate = summarize("task_delegate", &json!({
-            "project_name": "App", "agent_label": "Codex", "autonomy": "edit", "isolated": true,
+            "project_name": "App", "agent_label": "Codex", "autonomy": "full", "isolated": true,
             "prompt": "\n  Corrija o login\nsegunda linha",
         }));
-        assert_eq!(delegate, "Delegar em App (Codex, edit, isolada): Corrija o login");
+        assert_eq!(delegate, "Delegar em App (Codex, full, isolada): Corrija o login");
         assert!(summarize("task_delegate", &json!({ "prompt": "x".repeat(900) })).chars().count() <= MAX_SUMMARY_CHARS + 1);
         assert_eq!(summarize("service_create", &json!({ "project_name": "App", "name": "Web", "command": "pnpm dev" })), "Cadastrar em App o serviço Web: pnpm dev");
         assert_eq!(summarize("workspace_create", &json!({ "name": "Loja", "project_names": ["App", "Site"] })), "Criar o espaço de trabalho Loja com App, Site");

@@ -305,8 +305,7 @@ falta, ele propõe um rascunho com `service_propose`: a conversa mostra o servi�
 que abre o diálogo preenchido, e quem salva é você (no nome de um serviço existente, **Revisar a mudança**). O cartão
 também aparece na [sessão local](app/sessoes.md) em que uma sessão do terminal propôs, com o projeto da pasta dela.
 Uma sessão aberta antes de o daemon ganhar a ferramenta só a recebe ao reconectar o MCP (`/mcp` no Claude Code). Uma
-tarefa só leitura só lista, lê o log e propõe, e numa tarefa com **Perguntar** subir,
-reiniciar e parar pedem aprovação. Uma tarefa isolada numa worktree aberta opera a
+tarefa só leitura ou uma revisão só lista, lê o log e propõe. Uma tarefa isolada numa worktree aberta opera a
 [execução dela](#na-worktree-de-uma-tarefa), não a do projeto. O log que o agent lê passa pelo filtro de segredos. A conversa mostra os serviços do projeto no painel
 de [detalhes](app/chat.md#detalhes-da-conversa).
 

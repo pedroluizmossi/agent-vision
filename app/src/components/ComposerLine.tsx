@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDownIcon, TriangleAlertIcon } from "lucide-react";
+import { ChevronDownIcon } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import type { Autonomy } from "@/api";
-import { AUTONOMIES, type AskBlock } from "@/lib/autonomy";
+import { AUTONOMIES } from "@/lib/autonomy";
 import { cx } from "@/lib/cx";
 
 /** A linha embaixo do campo, igual antes e depois do primeiro envio. Quebra entre itens, nunca no meio de um. */
@@ -60,46 +60,24 @@ export function LineSelect({ label, title, value, items, onChange, placeholder, 
   );
 }
 
-/**
- * Autonomia do envio; sem `onChange`, só informa. A total carrega o próprio aviso. `askBlocked`: por que "Perguntar"
- * não vale aqui; a opção continua na lista, desabilitada e com o motivo.
- */
-export function LineAutonomy({ value, changed, onChange, askBlocked }: {
+/** Autonomia do envio; sem `onChange`, só informa. */
+export function LineAutonomy({ value, changed, onChange }: {
   value: Autonomy;
   changed?: boolean;
   onChange?: (value: Autonomy) => void;
-  askBlocked?: AskBlock | null;
 }) {
   const { t } = useTranslation();
-  const full = value === "full";
-  // "Perguntar" escolhido onde não vale: o envio será recusado pelo daemon; o aviso diz por quê antes.
-  const blockedAsk = value === "ask" && askBlocked != null;
-  const warn = full || blockedAsk;
-  const name = (a: Autonomy) => (a === "full" ? t("composer.autonomyFull") : t(`delegate.autonomy.${a}`));
-  const hint = blockedAsk ? t(`autonomy.askBlocked.${askBlocked}`) : t(`delegate.autonomyHint.${value}`);
-  const icon = warn ? <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" /> : null;
-  if (!onChange) {
-    return (
-      <span title={hint} className={cx("inline-flex h-6 items-center gap-1", full && "text-cancelled")}>
-        {icon}
-        {name(value)}
-        {full && <span className="sr-only">. {hint}</span>}
-      </span>
-    );
-  }
-  const detail = (a: Autonomy) =>
-    a === "full" ? t("delegate.autonomyHint.full")
-    : a === "ask" ? (askBlocked ? t(`autonomy.askBlocked.${askBlocked}`) : t("delegate.autonomyHint.ask"))
-    : undefined;
+  const name = (a: Autonomy) => t(`delegate.autonomy.${a}`);
+  const hint = t(`delegate.autonomyHint.${value}`);
+  if (!onChange) return <span title={hint} className="inline-flex h-6 items-center">{name(value)}</span>;
   return (
     <LineSelect
-      label={warn ? t("composer.autonomyWarning", { hint }) : t("composer.autonomy")}
+      label={t("composer.autonomy")}
       title={hint}
       value={value}
-      items={AUTONOMIES.map((a) => ({ value: a, label: name(a), detail: detail(a), disabled: a === "ask" && askBlocked != null }))}
+      items={AUTONOMIES.map((a) => ({ value: a, label: name(a), detail: t(`delegate.autonomyHint.${a}`) }))}
       onChange={(next) => onChange(next as Autonomy)}
-      tone={warn ? "warning" : changed ? "changed" : undefined}
-      icon={icon}
+      tone={changed ? "changed" : undefined}
     />
   );
 }

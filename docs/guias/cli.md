@@ -71,7 +71,7 @@ av run claude "..." --timeout 30m                    # encerra a CLI se o turno 
 | `-r`, `--role` | função atribuída ao agent (ex.: revisor, implementador) |
 | `-m`, `--model` | modelo (veja `av models`) |
 | `-e`, `--effort` | esforço de raciocínio (`low`, `medium`, `high`...; veja `av models`) |
-| `-a`, `--autonomy` | `read-only`, `edit` ou `full`; padrão: a do preset, ou `edit` ([Autonomia](../referencia/autonomia.md)) |
+| `-a`, `--autonomy` | `read-only` ou `full`; padrão: a do preset, ou `full` ([Autonomia](../referencia/autonomia.md)) |
 | `-w`, `--worktree` | roda numa worktree e branch próprias (`av/<id>`) |
 | `--mode` | `direct`, `review` ou `coordinated` ([modos](#modos)) |
 | `-f`, `--follow` | acompanha a saída até a tarefa terminar |
@@ -103,7 +103,7 @@ av run claude --mode coordinated "divida o módulo de relatórios"
 - Em `coordinated`, é a CLI em que o Tech lead roda, ou o nome dele, que usa a CLI configurada no preset.
   Numa CLI diferente da do preset, o modelo e o esforço dele não vão junto.
 - Os presets são achados pela marca de padrão, mesmo renomeados; se foi apagado, o comando falha.
-- Nenhum modo dá autonomia total: só `--autonomy full`.
+- O modo não muda a autonomia: vale a de `--autonomy`, a do preset ou `full`.
 - Sem `--mode`, nada muda.
 
 ### Usar um preset

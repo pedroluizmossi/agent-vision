@@ -17,8 +17,8 @@ import {
   AlertDialogTitle,
 } from "@ui-sdk/react/alert-dialog";
 import { AGENT_LABEL, api, isIdle, isSettled, type Attachment, type Autonomy, type Task } from "@/api";
-import { askBlock, nextMode } from "@/lib/autonomy";
-import { useBots, useCancelTask, useClaudeAccounts, useLiveLimits, useModels, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage } from "@/lib/daemon";
+import { nextMode } from "@/lib/autonomy";
+import { useBots, useCancelTask, useClaudeAccounts, useModels, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage } from "@/lib/daemon";
 import { botMention } from "@/lib/bot-mention";
 import { useContextDraft } from "./ContextChips";
 import type { BotContinuation } from "./BotRequestCards";
@@ -159,10 +159,8 @@ export function Composer({
   // A troca de modelo que relê a conversa sem cache espera a confirmação aqui (ADR 0028, fase 3).
   const [rereading, setRereading] = useState<TurnOptions | null>(null);
   // O atalho de modo (`conversation.cycleMode`) troca a autonomia da próxima mensagem, como o menu da linha de baixo.
-  const liveSessions = useLiveLimits(task.agent === "claude_code").sessions;
-  const askAllowed = !askBlock({ agent: task.agent, subtask: task.parent_id != null, terminal: task.terminal != null, liveSessions });
   const modeRef = useRef(() => {});
-  modeRef.current = () => setOptions((o) => ({ ...o, autonomy: nextMode(o.autonomy ?? task.autonomy, askAllowed) }));
+  modeRef.current = () => setOptions((o) => ({ ...o, autonomy: nextMode(o.autonomy ?? task.autonomy) }));
   const chooseOptions = (next: TurnOptions) => {
     const model = next.model;
     const switching = model !== undefined && model !== (options.model ?? task.model ?? "");
@@ -505,8 +503,6 @@ function ConversationLine({ task, folder, autonomy, onAutonomy }: {
 }) {
   const { t } = useTranslation();
   const known = useModels(task.agent, false).data ?? [];
-  const liveSessions = useLiveLimits(task.agent === "claude_code").sessions;
-  const askBlocked = askBlock({ agent: task.agent, subtask: task.parent_id != null, terminal: task.terminal != null, liveSessions });
   const { used, window } = task.context ?? {};
   const percent = used != null && window ? Math.min(100, Math.round((used / window) * 100)) : null;
   const context = used == null ? null : percent == null
@@ -519,7 +515,7 @@ function ConversationLine({ task, folder, autonomy, onAutonomy }: {
     <ComposerLine>
       <span className="inline-flex items-center gap-1"><AgentFace agent={task.agent} size="xs" />{AGENT_LABEL[task.agent]}</span>
       <span className="max-w-64 min-w-0 truncate" title={task.cwd}>{folder}</span>
-      <LineAutonomy value={autonomy} changed={autonomy !== task.autonomy} onChange={onAutonomy} askBlocked={askBlocked} />
+      <LineAutonomy value={autonomy} changed={autonomy !== task.autonomy} onChange={onAutonomy} />
       {answered && <span title={t("task.context.modelHint")}>{t("task.context.answered", { model: answered })}</span>}
       {context && <span className={cx(percent != null && percent >= 80 && "text-failed")}>{context}</span>}
     </ComposerLine>

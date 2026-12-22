@@ -339,7 +339,7 @@ impl Manager {
                 let review = proof(c, t.id, "review")?;
                 if item.fields.review_required || review.is_some() {
                     let (snapshot, record) = review
-                        .ok_or_else(|| conflict("delegue uma revisão somente leitura com delegate(review) antes de integrar"))?;
+                        .ok_or_else(|| conflict("delegue uma revisão com delegate(review) antes de integrar"))?;
                     let reviewer = task(
                         c,
                         serde_json::from_value(record["reviewer"].clone()).map_err(anyhow::Error::from)?,

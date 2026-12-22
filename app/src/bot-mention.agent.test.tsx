@@ -17,7 +17,7 @@ const base: Task = {
   cwd: "/home/dev/projeto",
   role: null,
   model: null,
-  autonomy: "edit",
+  autonomy: "full",
   status: "completed",
   created_at: "2026-11-24T00:00:00Z",
   started_at: "2026-11-24T00:00:00Z",

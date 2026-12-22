@@ -52,7 +52,7 @@ export function modePatch(
       agent: coordinator.agent,
       model: coordinator.model,
       effort: coordinator.effort,
-      autonomy: coordinator.autonomy === "full" ? "edit" : coordinator.autonomy,
+      autonomy: coordinator.autonomy,
       presetIsolate: coordinator.isolated,
       reviewWith: null,
       alsoTo: [],
@@ -67,8 +67,7 @@ export function modePatch(
       agent,
       model: defaults.defaultModels[agent] ?? null,
       effort: null,
-      // Autonomia total só por escolha de quem envia, nunca por trocar de modo.
-      autonomy: autonomy === "full" ? "edit" : autonomy,
+      autonomy,
     }),
     role: "",
     presetIsolate: mode === "review",

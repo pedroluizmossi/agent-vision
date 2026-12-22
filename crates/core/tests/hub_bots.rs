@@ -36,7 +36,6 @@ fn preset(mgr: &Manager, name: &str, autonomy: Autonomy) -> av_core::Preset {
         ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
-        commands: Vec::new(),
         connections: Vec::new(),
         skills: Vec::new(),
         avatar: None,
@@ -143,7 +142,7 @@ async fn terminal_lista_e_pede_ao_bot_no_teto_e_acompanha_a_execucao() {
                 role: "portal".into(),
                 read: Vec::new(),
                 edit: LinkEdit::Off,
-                ceiling: Autonomy::Edit,
+                ceiling: Autonomy::Full,
                 instructions: String::new(),
             },
         )
@@ -180,12 +179,6 @@ async fn terminal_lista_e_pede_ao_bot_no_teto_e_acompanha_a_execucao() {
     assert!(!again.meta.contains_key(av_core::manager::hub::BOT_TERMINAL_META), "{:?}", again.meta);
     assert!(!mgr.terminal_children(&one).unwrap().iter().any(|t| t.id == again.id));
 
-    // O bot que pede aprovação (`ask`) não roda pelo terminal: ninguém aprovaria lá.
-    let asking = preset(&mgr, "Com aprovação", Autonomy::Ask);
-    new_bot(&mgr, "Aprovador", api.id, Some(asking.id));
-    let err = asked(one.clone(), json!({ "bot": "Aprovador" })).await.unwrap_err();
-    assert!(err.contains("a aprovação só aparece no app"), "{err}");
-
     // Bot que não existe, projeto que não existe.
     assert!(asked(one.clone(), json!({ "bot": "Outro" })).await.unwrap_err().contains("não existe"));
     assert!(asked(one.clone(), json!({ "bot": "Revisor", "project": "nenhum" })).await.unwrap_err().contains("não existe"));
@@ -194,17 +187,17 @@ async fn terminal_lista_e_pede_ao_bot_no_teto_e_acompanha_a_execucao() {
     // Acima do teto da sessão: recusa antes de abrir.
     let full = preset(&mgr, "Sem freio", Autonomy::Full);
     new_bot(&mgr, "Forte", api.id, Some(full.id));
-    mgr.set_terminal_delegation(api.id, Some(Autonomy::Edit)).unwrap();
-    let edit_only = mgr.terminal_caller("sessao-bot-um", "kiro-cli", &cwd).unwrap().unwrap();
-    let before = mgr.terminal_children(&edit_only).unwrap().len();
-    let err = asked(edit_only.clone(), json!({ "bot": "forte" })).await.unwrap_err();
+    mgr.set_terminal_delegation(api.id, Some(Autonomy::ReadOnly)).unwrap();
+    let read_only = mgr.terminal_caller("sessao-bot-um", "kiro-cli", &cwd).unwrap().unwrap();
+    let before = mgr.terminal_children(&read_only).unwrap().len();
+    let err = asked(read_only.clone(), json!({ "bot": "forte" })).await.unwrap_err();
     assert!(err.contains("autonomia full"), "{err}");
-    assert_eq!(mgr.terminal_children(&edit_only).unwrap().len(), before, "nada foi aberto");
+    assert_eq!(mgr.terminal_children(&read_only).unwrap().len(), before, "nada foi aberto");
 
     // As execuções pedidas são da sessão, em qualquer projeto; `wait` sem ids as espera (já vistas, volta vazio).
-    let children: Vec<Uuid> = mgr.terminal_children(&edit_only).unwrap().iter().map(|t| t.id).collect();
+    let children: Vec<Uuid> = mgr.terminal_children(&read_only).unwrap().iter().map(|t| t.id).collect();
     assert_eq!(children, vec![id, other]);
-    let all = json_of(&call_from_terminal(&mgr, &edit_only, "wait", &json!({ "timeout_seconds": 10 })).await.unwrap());
+    let all = json_of(&call_from_terminal(&mgr, &read_only, "wait", &json!({ "timeout_seconds": 10 })).await.unwrap());
     assert_eq!(all["done"], true, "{all}");
     wait_settled(&mgr, again.id).await;
 }

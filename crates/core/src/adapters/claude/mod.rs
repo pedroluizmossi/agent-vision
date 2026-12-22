@@ -107,7 +107,7 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
         args.extend(["--resume".into(), session.clone()]);
     }
     // Fixo nos dois sentidos: o modo não muda com a configuração do usuário, só com a sessão retomada.
-    let settings = if live { session::settings(turn.code_mode, &[]) } else { code_mode_settings(turn.code_mode) };
+    let settings = if live { session::settings(turn.code_mode) } else { code_mode_settings(turn.code_mode) };
     args.extend(["--settings".into(), settings]);
     for dir in turn.attachment_dirs() {
         args.extend(["--add-dir".into(), dir]);
@@ -115,46 +115,24 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
     // Só lê e recebe o MCP do daemon (code-index): o modo `plan` bloqueia as ferramentas MCP, então
     // vai `dontAsk` (nega o que não foi liberado) com só as ferramentas de leitura.
     let read_only_mcp = spec.autonomy == Autonomy::ReadOnly && turn.orchestration.is_some();
-    // A revisão com comandos ganha o `Bash` (só com as regras do preset) e continua sem as ferramentas de edição.
-    let review_shell = super::review_shell(spec);
-    let read_tools = if review_shell { format!("{READ_TOOLS},Bash") } else { READ_TOOLS.to_owned() };
-    let commands = allowed_commands(spec);
     match spec.autonomy {
         Autonomy::ReadOnly if read_only_mcp => {
-            args.extend(["--permission-mode".into(), "dontAsk".into(), "--tools".into(), read_tools]);
+            args.extend(["--permission-mode", "dontAsk", "--tools", READ_TOOLS].map(String::from));
         }
         // No Code Mode, o script alcança as ferramentas por dentro: `--tools` tira as de escrita e o shell
         // (conferido com a CLI real), sem depender do que o modo `plan` barra ali.
         Autonomy::ReadOnly if turn.code_mode => {
-            let allowed = commands.as_ref().map_or_else(|| READ_TOOLS.to_owned(), |c| format!("{READ_TOOLS},{c}"));
-            args.extend(["--permission-mode".into(), "dontAsk".into(), "--tools".into(), read_tools]);
-            args.extend(["--allowedTools".into(), allowed, "--strict-mcp-config".into()]);
-        }
-        // O `plan` não roda comando nenhum: a revisão com comandos vai `dontAsk`, que nega o que não foi liberado.
-        Autonomy::ReadOnly if review_shell => {
-            args.extend(["--permission-mode".into(), "dontAsk".into(), "--tools".into(), read_tools]);
+            args.extend(["--permission-mode", "dontAsk", "--tools", READ_TOOLS].map(String::from));
+            args.extend(["--allowedTools", READ_TOOLS, "--strict-mcp-config"].map(String::from));
         }
         Autonomy::ReadOnly => args.extend(["--permission-mode".into(), "plan".into()]),
-        Autonomy::Edit => args.extend(["--permission-mode".into(), "acceptEdits".into()]),
-        // Perguntar (ADR 0028): na sessão viva, cada pedido chega ao host como `can_use_tool` no stdout. No modo
-        // por turno ninguém responde, e a CLI nega o que a configuração dela não libera.
-        Autonomy::Ask if live => args.extend(["--permission-mode", "default", session::PROMPT_TOOL_FLAG, "stdio"].map(String::from)),
-        Autonomy::Ask => args.extend(["--permission-mode".into(), "default".into()]),
         Autonomy::Full => args.push("--dangerously-skip-permissions".into()),
     }
     // Perguntas (ADR 0030): na sessão viva de uma tarefa com alguém para responder, o `AskUserQuestion` só existe
-    // com os pedidos indo ao host; o `Actor` deixa a pergunta aberta e nega o resto fora do `ask`, como a CLI faria.
+    // com os pedidos indo ao host; o `Actor` deixa a pergunta aberta e nega o resto, como a CLI faria.
     // O `dontAsk` (só leitura com MCP ou Code Mode) não pergunta nada.
-    let prompts = args.iter().any(|a| a == session::PROMPT_TOOL_FLAG);
-    if live && !prompts && answerable(spec, turn) && !args.iter().any(|a| a == "dontAsk") {
+    if live && answerable(spec, turn) && !args.iter().any(|a| a == "dontAsk") {
         args.extend([session::PROMPT_TOOL_FLAG, "stdio"].map(String::from));
-    }
-    // Subir, reiniciar e parar um serviço pedem aprovação numa tarefa `ask` (ADR 0032). A regra vai sempre que os
-    // pedidos chegam ao host, também fora do `ask`: o modo muda por controle sem reabrir, e quem aprova é o `Actor`.
-    if live && turn.orchestration.is_some() && args.iter().any(|a| a == session::PROMPT_TOOL_FLAG)
-        && let Some(at) = args.iter().position(|a| a == "--settings")
-    {
-        args[at + 1] = session::settings(turn.code_mode, &session::service_ask_rules());
     }
     if let Some(model) = non_empty(&spec.model) {
         args.extend(["--model".into(), model.to_string()]);
@@ -167,10 +145,7 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
     }
     let mut env = Vec::new();
     if let Some(o) = &turn.orchestration {
-        let mut allowed = if read_only_mcp { format!("mcp__{MCP_SERVER},{READ_TOOLS}") } else { format!("mcp__{MCP_SERVER}") };
-        if let Some(commands) = &commands {
-            allowed = format!("{allowed},{commands}");
-        }
+        let allowed = if read_only_mcp { format!("mcp__{MCP_SERVER},{READ_TOOLS}") } else { format!("mcp__{MCP_SERVER}") };
         let (mcp, token) = mcp_args(o, allowed);
         args.extend(mcp);
         env = token;
@@ -179,14 +154,6 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
         if read_only_mcp {
             args.push("--strict-mcp-config".into());
         }
-    }
-    // Sem o MCP do daemon (e fora do Code Mode, que já pôs a lista acima), as regras vão sozinhas; na revisão, com
-    // as ferramentas de leitura, que o `dontAsk` também negaria.
-    if turn.orchestration.is_none() && !(spec.autonomy == Autonomy::ReadOnly && turn.code_mode)
-        && let Some(commands) = commands
-    {
-        let allowed = if review_shell { format!("{READ_TOOLS},{commands}") } else { commands };
-        args.extend(["--allowedTools".into(), allowed]);
     }
     if live {
         env.push((session::STATE_EVENTS_ENV.to_owned(), "1".to_owned()));
@@ -203,25 +170,11 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
     }
 }
 
-/// Os comandos do preset ([`TaskSpec::commands`]) como regras do `--allowedTools`: `Bash(gh:*)` libera o `gh` com
-/// qualquer argumento, e `*` libera o `Bash` inteiro. De `edit` a `ask` e na revisão (`super::runs_commands`): só
-/// leitura comum não tem shell, e `full` já roda tudo. O que fica fora da lista continua negado sem ninguém para aprovar (conferido com a CLI 2.1.337: no
-/// `acceptEdits`, todo comando que a configuração do usuário não libera é negado).
-fn allowed_commands(spec: &TaskSpec) -> Option<String> {
-    if !super::runs_commands(spec) {
-        return None;
-    }
-    if spec.commands.iter().any(|c| c == crate::model::ANY_COMMAND) {
-        return Some("Bash".into());
-    }
-    Some(spec.commands.iter().map(|c| format!("Bash({c}:*)")).collect::<Vec<_>>().join(","))
-}
-
 /// Liga o `TaskCreate` e o `TaskUpdate` do Claude Code, que a CLI só oferece por padrão a modelos antigos.
 pub const PLAN_TOOLS_ENV: &str = "CLAUDE_CODE_ENABLE_TODO_TOOLS";
 
 /// Alguém pode responder às perguntas do agent: tarefa do usuário, sem pai, que não é revisão nem agendada ou
-/// repetida (as mesmas que podem ter `ask`, ADR 0028).
+/// repetida.
 fn answerable(spec: &TaskSpec, turn: &Turn) -> bool {
     !turn.subtask && spec.review_of.is_none() && spec.start_at.is_none() && !spec.repeat_daily
 }

@@ -663,7 +663,7 @@ max_autonomy = "edit"
         assert_eq!(m.name, "Gerenciador de workflow");
         assert_eq!(m.command, ["bin/plugin", "--modo", "stdio"]);
         assert_eq!(m.permissions.scopes, ["events:read", "tasks:read", "tasks:write"]);
-        assert_eq!(m.permissions.max_autonomy, Some(Autonomy::Edit));
+        assert_eq!(m.permissions.max_autonomy, Some(Autonomy::Full));
         assert_eq!(m.program, dir.canonicalize().unwrap().join("bin/plugin"));
         assert!(m.contributes.events && m.contributes.tools);
         assert_eq!(m.settings_schema.unwrap().fields.len(), 4);

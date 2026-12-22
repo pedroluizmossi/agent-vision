@@ -53,7 +53,7 @@ test("worktrees abertas mostram tamanho e descartam só depois de confirmar", as
     cwd: "/projetos/app",
     role: null,
     model: null,
-    autonomy: "edit" as const,
+    autonomy: "full" as const,
     status: "review" as const,
     created_at: "2026-11-20T00:00:00Z",
     started_at: null,

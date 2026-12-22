@@ -146,7 +146,7 @@ async fn disparo_abre_a_tarefa_no_projeto_com_meta_e_avanca_pela_grade() {
     assert_eq!(task.meta.get("schedule.id"), Some(&schedule.id.to_string()));
     assert_eq!(task.meta.get("schedule.name").map(String::as_str), Some("Relatório"));
     assert!(task.spec.instructions.as_deref().unwrap_or_default().contains("Responda em português."), "instruções do projeto");
-    assert_eq!(task.spec.autonomy, Autonomy::Edit);
+    assert_eq!(task.spec.autonomy, Autonomy::Full);
 
     let saved = mgr.schedule(schedule.id).unwrap();
     assert_eq!(saved.last_task, Some(task.id));

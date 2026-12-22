@@ -10,7 +10,7 @@ import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const task: Task = { ...taskDefaults,
   id: "abcdef12-2222-3333-4444-555555555555", agent: "codex", prompt: "corrigir o login", cwd: "/projetos/meu app", role: null,
-  model: null, autonomy: "edit", status: "completed", created_at: "2026-11-24T00:00:00Z", started_at: null, finished_at: null,
+  model: null, autonomy: "full", status: "completed", created_at: "2026-11-24T00:00:00Z", started_at: null, finished_at: null,
   exit_code: 0, session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1,
 };
 

@@ -313,7 +313,6 @@ async fn continue_session(
         ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
-        commands: Vec::new(),
         connections: None,
         skills: None,
         account,
@@ -381,7 +380,6 @@ async fn hand_off(
         ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
-        commands: Vec::new(),
         connections: None,
         skills: None,
         // A conta é do Claude Code da sessão de origem; a outra CLI usa a dela.

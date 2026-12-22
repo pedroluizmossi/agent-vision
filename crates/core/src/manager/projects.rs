@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::git::{self, TaskReview};
 use crate::integrations::{self, Integrations, Remote};
-use crate::model::{Autonomy, BusMessage, OpenWorktree, Project, Task, TaskWorktree, WorktreeCheck, WorktreeReport, WorktreeState};
+use crate::model::{BusMessage, OpenWorktree, Project, Task, TaskWorktree, WorktreeCheck, WorktreeReport, WorktreeState};
 
 use super::{Manager, ManagerError, ProjectRepoStatus, Result, blocking, blocking_op};
 use crate::paths::expand_home;
@@ -380,10 +380,6 @@ impl Manager {
                 && !self.presets()?.iter().any(|p| p.id == id)
             {
                 return Err(ManagerError::PresetNotFound(id));
-            }
-            // Autonomia total não vira padrão: tem de ser escolhida a cada envio.
-            if defaults.autonomy == Some(Autonomy::Full) {
-                return Err(ManagerError::Invalid("autonomia total não pode ser padrão do projeto".into()));
             }
             project.defaults = defaults;
         }

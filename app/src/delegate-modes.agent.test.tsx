@@ -9,11 +9,11 @@ import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const task: Task = { ...taskDefaults,
   id: "abcdef12-2222-3333-4444-555555555555", agent: "claude_code", prompt: "corrija", cwd: "/projetos/app",
-  role: null, model: null, autonomy: "edit", status: "queued", created_at: new Date().toISOString(), started_at: null,
+  role: null, model: null, autonomy: "full", status: "queued", created_at: new Date().toISOString(), started_at: null,
   finished_at: null, exit_code: null, session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1,
 };
 const preset = (extra: Partial<Preset>): Preset => ({
-  id: "x", name: "X", description: "", agent: "claude_code", model: null, effort: null, autonomy: "edit", isolated: false,
+  id: "x", name: "X", description: "", agent: "claude_code", model: null, effort: null, autonomy: "full", isolated: false,
   instructions: "", delegates_to: [], code_index: false, created_at: "", updated_at: "", ...extra,
 });
 const reviewer = preset({ id: "r", name: "Revisor", builtin: "reviewer", autonomy: "read_only" });
@@ -95,7 +95,7 @@ test("abre curto em Direto e cada modo preenche o pedido", async () => {
   expect(dialog.getByText(/worktree · revisão: Revisor/)).toBeTruthy();
   await send(dialog);
   await waitFor(() => expect(submit).toHaveBeenCalled());
-  expect(submit.mock.calls[0][0]).toMatchObject({ agent: "claude_code", preset_id: null, isolated: true, review_with: "r", autonomy: "edit" });
+  expect(submit.mock.calls[0][0]).toMatchObject({ agent: "claude_code", preset_id: null, isolated: true, review_with: "r", autonomy: "full" });
   expect(submit.mock.calls[0][0]).not.toHaveProperty("mode");
   // O modo muda só o pedido: a preferência de worktree fica como estava.
   expect(loadUserSettings().delegateIsolated).toBe(false);
@@ -117,22 +117,22 @@ test("Coordenado envia o preset sem autonomia total", async () => {
   await pick(dialog, "Coordenado");
   await send(dialog);
   await waitFor(() => expect(submit).toHaveBeenCalled());
-  expect(submit.mock.calls[0][0]).toMatchObject({ agent: "codex", preset_id: "l", isolated: false, autonomy: "edit" });
+  expect(submit.mock.calls[0][0]).toMatchObject({ agent: "codex", preset_id: "l", isolated: false, autonomy: "full" });
   expect(submit.mock.calls[0][0]).not.toHaveProperty("review_with");
 });
 
-test("fechar Opções mantém as escolhas, e autonomia total continua à vista", async () => {
+test("fechar Opções mantém as escolhas, e o resumo mostra a só leitura", async () => {
   const { dialog } = await openWithPrompt();
   const options = dialog.getByRole("button", { name: "Opções" });
   fireEvent.click(options);
-  fireEvent.click(await dialog.findByRole("radio", { name: "Total" }));
+  fireEvent.click(await dialog.findByRole("radio", { name: "Somente leitura" }));
   fireEvent.input(dialog.getByRole("textbox", { name: /Critérios/ }), { target: { value: "passa" } });
   fireEvent.click(options);
-  await waitFor(() => expect(dialog.queryByRole("radio", { name: "Total" })).toBeNull());
-  expect(dialog.getByText("Autonomia total: sem sandbox nem aprovações.")).toBeTruthy();
+  await waitFor(() => expect(dialog.queryByRole("radio", { name: "Somente leitura" })).toBeNull());
+  expect(dialog.getByText(/Somente leitura/)).toBeTruthy();
   expect(dialog.getByText(/1 critério/)).toBeTruthy();
   fireEvent.click(options);
-  expect((await dialog.findByRole("radio", { name: "Total" })).getAttribute("aria-checked")).toBe("true");
+  expect((await dialog.findByRole("radio", { name: "Somente leitura" })).getAttribute("aria-checked")).toBe("true");
 });
 
 test("a worktree mudada depois de um modo vale e vira Personalizado", async () => {

@@ -32,7 +32,7 @@
 //!   clique. Acima dele a ferramenta recusa com o motivo; o que o usuário aprova não conta.
 //! - **O que ele delega é subtarefa da conversa**, invocada por ela e com a meta `assistant.from`: fica debaixo
 //!   dela na árvore, o resultado volta sozinho (ADR 0022) e a pausa e os tetos do projeto valem. A autonomia, sem
-//!   pedido nem preset, é `full` (em `edit` o Claude Code nega todo comando); o teto é o que o usuário gravou
+//!   pedido nem preset, é `full`; o teto é o que o usuário gravou
 //!   para o projeto nos terminais (`hub`), se gravou um.
 //! - **Nada daqui muda o nível.** O padrão ([`Manager::set_assistant_level`]) e o da conversa (a meta
 //!   `assistant.level`) só mudam por rota do token mestre.
@@ -136,7 +136,7 @@ fn pretty(value: &Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_default()
 }
 
-/// A autonomia como a API a escreve (`read_only`, `edit`, `full`).
+/// A autonomia como a API a escreve (`read_only`, `full`).
 fn autonomy_name(autonomy: Autonomy) -> String {
     serde_json::to_value(autonomy).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
 }
@@ -235,7 +235,6 @@ impl Manager {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
-            commands: Vec::new(),
             connections: Vec::new(),
             skills: Vec::new(),
             avatar: None,
@@ -263,7 +262,7 @@ impl Manager {
             None => self.assistant_settings()?.level,
         };
         let own = assistant::conversation_autonomy(level);
-        Ok(Some(parent.map_or(own, |parent| own.min(parent.spec.autonomy.unattended()))))
+        Ok(Some(parent.map_or(own, |parent| own.min(parent.spec.autonomy))))
     }
 
     /// O mesmo para uma conversa que já existe, a cada turno: o nível pode ter mudado desde o último.
@@ -825,12 +824,8 @@ impl Manager {
             None => conversation.spec.agent,
         };
         let autonomy = match text(arguments, "autonomy") {
-            None => Autonomy::Edit,
-            Some(value) => match value.parse::<Autonomy>().map_err(invalid)? {
-                // `ask` depende da sessão viva e de uma tarefa do usuário sem mãe: o agent criado aqui roda sem ninguém.
-                Autonomy::Ask => return Err(invalid("um agent criado pelo assistente nasce com read_only, edit ou full; ask, só pelo app")),
-                level => level,
-            },
+            None => Autonomy::default(),
+            Some(value) => value.parse::<Autonomy>().map_err(invalid)?,
         };
         Ok(json!({
             "name": name,
@@ -903,27 +898,25 @@ impl Manager {
             Some(value) => Some(value.parse::<Autonomy>().map_err(invalid)?),
             None => None,
         };
-        // Sem pedido nem preset, `full`: quem orquestra precisa de tarefas que rodem comandos (em `edit` o Claude
-        // Code nega todo shell). O teto é o que o usuário gravou para o projeto, se gravou um.
-        let wanted = asked.or(preset.as_ref().map(|p| p.autonomy)).unwrap_or(Autonomy::Full).unattended();
+        // Sem pedido nem preset, `full`. O teto é o que o usuário gravou para o projeto, se gravou um.
+        let wanted = asked.or(preset.as_ref().map(|p| p.autonomy)).unwrap_or(Autonomy::Full);
         // Chamado de outra conversa (`@assistente`), o que ele delega não passa da autonomia dele, que já é no
         // máximo a de quem chamou: a menção não serve para subir a autonomia de uma conversa.
         let wanted = match assistant::reach_of(conversation) {
-            Some(Reach::Project(_)) => wanted.min(conversation.spec.autonomy.unattended()),
+            Some(Reach::Project(_)) => wanted.min(conversation.spec.autonomy),
             _ => wanted,
         };
         let autonomy = match self.terminal_ceiling_chosen(project.id)? {
-            Some(ceiling) if wanted > ceiling.unattended() => {
+            Some(ceiling) if wanted > ceiling => {
                 if asked.is_some() {
                     return Err(invalid(format!(
-                        "o projeto {} tem o teto de autonomia {}: o usuário muda na página do projeto, no teto dos terminais; \
-                         sem isso, delegue com {} ou menos",
-                        project.name,
-                        autonomy_name(ceiling.unattended()),
-                        autonomy_name(ceiling.unattended())
+                        "o projeto {1} tem o teto de autonomia {0}: o usuário muda na página do projeto, no teto dos terminais; \
+                         sem isso, delegue com {0}",
+                        autonomy_name(ceiling),
+                        project.name
                     )));
                 }
-                ceiling.unattended()
+                ceiling
             }
             _ => wanted,
         };
@@ -1054,7 +1047,7 @@ impl Manager {
                     }
                     self.check_tree_room(conversation)?;
                     if self.terminal_ceiling_chosen(project.id)?.is_some_and(|ceiling| {
-                        arguments["autonomy"].as_str().and_then(|s| s.parse::<Autonomy>().ok()).is_none_or(|a| a > ceiling.unattended())
+                        arguments["autonomy"].as_str().and_then(|s| s.parse::<Autonomy>().ok()).is_none_or(|a| a > ceiling)
                     }) {
                         return Err(invalid("o teto de autonomia do projeto mudou"));
                     }
@@ -1143,7 +1136,6 @@ impl Manager {
                     ai_memory: false,
                     mcp_servers: Vec::new(),
                     plugin_tools: Vec::new(),
-                    commands: Vec::new(),
                     connections: Vec::new(),
                     skills: Vec::new(),
                     avatar: None,

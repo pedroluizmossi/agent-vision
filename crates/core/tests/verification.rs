@@ -159,7 +159,7 @@ while [ ! -f one ] && [ ! -f "{}/go-pai" ]; do sleep 0.02; done"#,
     })
     .await
     .unwrap();
-    assert_eq!(end.spec.autonomy, av_core::Autonomy::ReadOnly);
+    assert_eq!(end.spec.autonomy, av_core::Autonomy::Full);
     assert_eq!(end.status, TaskStatus::Completed);
     if real.is_none() {
         assert_eq!(end.summary.as_deref(), Some("AV_APPROVED"));

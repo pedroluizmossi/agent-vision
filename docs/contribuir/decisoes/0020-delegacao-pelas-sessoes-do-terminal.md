@@ -1,7 +1,8 @@
 # 0020. Delegação pelas sessões do terminal
 
 - **Estado:** aceita e implementada (`crates/core/src/manager/hub.rs`, `orchestration.rs`,
-  `crates/daemon/src/mcp.rs`, `crates/cli/src/mcp.rs`)
+  `crates/daemon/src/mcp.rs`, `crates/cli/src/mcp.rs`). O teto de `edit` sem pedido foi substituído pela
+  [0050](0050-dois-niveis-de-autonomia.md)
 - **Data:** 2026-11-29
 
 ## Contexto

@@ -42,7 +42,7 @@ const linked: Task = {
   agent: "codex",
   prompt: "Checkout em duas etapas",
   cwd: project.path,
-  autonomy: "edit",
+  autonomy: "full",
   status: "running",
   created_at: "2026-11-27T10:00:00Z",
   source: { provider: "azure_devops", id: "345", title: story.title, url: story.url },

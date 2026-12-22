@@ -11,7 +11,7 @@ test("tarefa rodando sem evento além do limite conta como parada", () => {
   expect(stalledFor({ id: "c", status: "running" }, activity, 10, now)).toBeNull();
 });
 
-test("esperando o usuário aprovar uma ferramenta não conta como parada", () => {
+test("esperando a resposta do usuário não conta como parada", () => {
   const now = Date.parse("2026-11-24T12:00:00Z");
   const activity = [{ id: "a", last_event_at: "2026-11-24T11:45:00Z" }];
   expect(stalledFor({ id: "a", status: "running", waiting: "permission" }, activity, 10, now)).toBeNull();

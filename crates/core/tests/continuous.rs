@@ -82,7 +82,7 @@ async fn evento_repetido_e_relogio_juntos_abrem_um_objetivo_e_o_passado_nao_disp
     let execution = item.execution_id.expect("a execução responde pelo item");
     let run = mgr.get_task(execution).unwrap();
     assert_eq!(run.meta.get("continuous.project"), Some(&project.to_string()));
-    assert!(run.spec.autonomy <= av_core::Autonomy::Edit);
+    assert!(run.spec.autonomy <= av_core::Autonomy::Full);
     let state = mgr.continuous_state(project, monday()).unwrap();
     assert_eq!((state.runs.len(), state.runs[0].outcome, state.runs[0].task), (1, ContinuousOutcome::Started, Some(execution)));
     assert!(mgr.continuous_run(project, monday()).unwrap().is_empty(), "a versão que já abriu não abre de novo");

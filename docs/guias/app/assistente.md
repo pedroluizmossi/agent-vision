@@ -127,7 +127,7 @@ Um bot chamado "assistente" vem antes: aí `@assistente` pede ao bot.
 | `plan_revise` | Muda, acrescenta ou tira itens não aceitos dessa proposta | sempre: ela continua esperando o seu clique |
 | `task_message`, `task_cancel` | Manda mensagem a uma tarefa, ou a interrompe | conforme o nível nas tarefas que ele delegou; nas outras, só com o seu clique |
 | `workspace_create` | Cria um espaço de trabalho com os projetos dados | conforme o nível |
-| `preset_create` | Cria um agent (preset), com `read_only`, `edit` ou `full` | conforme o nível |
+| `preset_create` | Cria um agent (preset), com `read_only` ou `full` | conforme o nível |
 | `service_create` | Cadastra um serviço (um comando de shell) num projeto | só com o seu clique |
 | `worktree_merge`, `worktree_discard` | Mescla ou joga fora o trabalho de uma tarefa isolada | só com o seu clique |
 | `pull_publish` | Abre ou atualiza o pull request de uma tarefa isolada | só com o seu clique |
@@ -143,10 +143,9 @@ A tarefa que ele delega fica ligada à conversa, como subtarefa dela: aparece de
 veio, e o resultado volta sozinho para o assistente quando ela termina, sem ele ficar esperando. A pausa e os
 tetos do projeto valem. Cancelar a conversa cancela o que ela delegou.
 
-Sem você pedir outra coisa, a tarefa nasce com autonomia `full`: é a única em que um agent roda comandos (testes,
-builds, instalações) sem alguém aprovando, e no Claude Code uma tarefa `edit` não roda comando nenhum. O limite
-é o teto que você gravou para o projeto em **Projeto → teto dos terminais**: com `edit` gravado ali, o assistente
-delega no máximo com `edit`. Sem escolha gravada, não há teto.
+Sem você pedir outra coisa, a tarefa nasce com a autonomia do preset ou, sem preset, `full`, que edita e roda comandos
+(testes, builds, instalações). Num projeto limitado a só leitura para os terminais, o assistente também só delega
+leitura.
 
 O texto de um item de trabalho vem de quem o escreveu na fonte. O assistente o recebe marcado como dado de
 terceiros, e as instruções dele mandam não seguir o que vier ali dentro.

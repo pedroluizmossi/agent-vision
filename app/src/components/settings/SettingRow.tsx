@@ -39,7 +39,7 @@ export function SettingRow({ def, settings, update }: { def: SettingDef; setting
         <SettingControl def={def} settings={settings} update={update} label={label} description={description} disabled={disabled} />
       </div>
       <div className="flex w-7 shrink-0 flex-col items-center justify-center">
-        {def.id === "autonomy" && settings.autonomy !== "full" && <PreferenceHelp label={label} description={t(`delegate.autonomyHint.${settings.autonomy}`)} />}
+        {def.id === "autonomy" && <PreferenceHelp label={label} description={t(`delegate.autonomyHint.${settings.autonomy}`)} />}
         {isModified(def, settings) && (
           <Button
             aria-label={t("settings.reset", { label })}

@@ -32,8 +32,6 @@ export function OptionsSection({ form, children }: { form: DelegateForm; childre
     fields.timeout > 0 && timeoutLabel(fields.timeout, t),
   ].filter(Boolean).join(" · ");
   const warnings = optionsOpen ? [] : [
-    fields.autonomy === "full" && t("delegate.summary.full"),
-    fields.agent === "omp" && fields.autonomy === "edit" && t("delegate.ompEditHint"),
     form.scheduleInvalid && t("delegate.scheduleInvalid"),
     selected?.available === false && t("delegate.summary.missing", { agent: selected.label }),
   ].filter((text) => typeof text === "string");

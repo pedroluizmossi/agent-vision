@@ -164,8 +164,6 @@ impl Manager {
         // Se o preset foi apagado, o reenvio usa o que a tarefa copiou dele.
         if original.spec.preset_id.is_some_and(|id| !self.presets().is_ok_and(|all| all.iter().any(|p| p.id == id))) {
             original.spec.preset_id = None;
-            // Os comandos liberados só valem por um preset.
-            original.spec.commands.clear();
         }
         if original.spec.preset_id.is_none() { original.spec.plugin_tools.clear(); }
         self.forget_missing_tools(&mut original.spec)?;
@@ -186,7 +184,7 @@ impl Manager {
         self.submit_inner_with(original.spec, Some(id), parent.as_ref(), None, options)
     }
 
-    /// Cria a subtarefa de revisão: o preset `review_with`, só leitura, na worktree da tarefa,
+    /// Cria a subtarefa de revisão: o preset `review_with`, com a autonomia dele, na worktree da tarefa,
     /// com o diff no prompt. A resposta fica na árvore da tarefa.
     pub(super) fn start_review(&self, task: &Task) {
         let (Some(preset_id), Some(wt)) = (task.spec.review_with, task.worktree.clone()) else { return };
@@ -216,8 +214,7 @@ impl Manager {
         let prompt = format!(
             "Revise as mudanças que a tarefa anterior fez nesta worktree (branch {}). O pedido era:\n\n{}\n\nDiff:\n```diff\n{}\n```\n\nAponte bugs, riscos e o que falta; {}não edite arquivos.{}\n\nTermine com uma linha só: AV_APPROVED se aprova sem ressalvas, ou AV_CHANGES se algo precisa mudar antes de aceitar.",
             wt.branch, task.spec.prompt, diff,
-            // Com comandos no preset, a revisão roda o shell (`adapters::review_shell`).
-            if preset.commands.is_empty() { "" } else { "rode os testes e os comandos que ajudarem a confirmar, mas " },
+            if preset.autonomy == Autonomy::ReadOnly { "" } else { "rode os testes e os comandos que ajudarem a confirmar, mas " },
             criteria
         );
         let spec = TaskSpec {
@@ -227,7 +224,7 @@ impl Manager {
             role: None,
             model: preset.model.clone(),
             effort: preset.effort.clone(),
-            autonomy: Autonomy::ReadOnly,
+            autonomy: preset.autonomy,
             isolated: false,
             source: task.spec.source.clone(),
             related: Vec::new(),
@@ -248,7 +245,6 @@ impl Manager {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
-            commands: Vec::new(),
             connections: None,
             skills: None,
             account: task.spec.account.clone().filter(|_| preset.agent == AgentKind::ClaudeCode && task.spec.agent == AgentKind::ClaudeCode),
@@ -259,8 +255,8 @@ impl Manager {
     }
 
     /// Revisão de uma worktree (`TaskSpec::review_of`): só da própria tarefa mãe (a revisão automática)
-    /// ou de uma irmã (o `review` do `delegate`), com a worktree aberta e parada. A revisão roda só
-    /// leitura, na pasta da worktree, e é dali que a ferramenta `changes` tira o diff.
+    /// ou de uma irmã (o `review` do `delegate`), com a worktree aberta e parada. A revisão roda
+    /// na pasta da worktree, e é dali que a ferramenta `changes` tira o diff.
     fn bind_review(&self, spec: &mut TaskSpec, target: Uuid, parent: Option<&Task>, terminal: Option<&crate::model::TerminalOrigin>) -> Result<()> {
         let invalid = |message: &str| Err(ManagerError::Invalid(message.into()));
         let target = match (parent, terminal) {
@@ -278,7 +274,6 @@ impl Manager {
         let is_parent = parent.is_some_and(|p| p.id == target.id);
         self.check_review(&target, is_parent)?;
         target.run_dir().clone_into(&mut spec.cwd);
-        spec.autonomy = Autonomy::ReadOnly;
         spec.isolated = false;
         Ok(())
     }
@@ -481,18 +476,13 @@ impl Manager {
             spec.ai_memory = preset.ai_memory;
             spec.mcp_servers = preset.mcp_servers;
             spec.plugin_tools = preset.plugin_tools;
-            spec.commands = preset.commands;
         } else if spec.mcp_servers.iter().any(|s| s.token_env.is_some()) {
             // Sem preset, quem envia escolheria qual variável do daemon vai para qual servidor.
             return Err(ManagerError::Invalid("o token de um servidor MCP só vale num preset".into()));
         } else if !spec.plugin_tools.is_empty() {
             // Sem preset, só a política do hospedeiro escolhe os plugins, nunca o envio.
             return Err(ManagerError::Invalid("o envio sem preset não pode escolher ferramentas de plugin".into()));
-        } else if !spec.commands.is_empty() {
-            // Quem libera comandos é o preset (decisão do usuário), não quem envia a tarefa.
-            return Err(ManagerError::Invalid("os comandos liberados só valem num preset".into()));
         }
-        spec.commands = crate::model::validate_commands(&spec.commands).map_err(ManagerError::Invalid)?;
         spec.plugin_tools = crate::model::validate_plugin_tools(&spec.plugin_tools).map_err(ManagerError::Invalid)?;
         spec.mcp_servers = crate::model::validate_mcp_servers(&spec.mcp_servers).map_err(ManagerError::Invalid)?;
         if !spec.criteria.is_empty() {
@@ -543,42 +533,6 @@ impl Manager {
         }
         self.resolve_layers(&mut spec, project.as_ref(), (&preset_tools.0, &preset_tools.1))?;
         Ok(spec)
-    }
-
-    /// O nível `ask` (ADR 0028) só vale onde alguém responde. Herdado ou derivado (subtarefa, revisão, reenvio de
-    /// subtarefa, delegação de um terminal), vira `edit`. Escolhido pelo usuário onde não pode valer, é recusado com
-    /// o motivo: fora do Claude Code, sem a sessão viva (`AV_LIVE_SESSIONS=0`) e na tarefa agendada ou repetida.
-    pub(super) fn check_ask(&self, mut spec: TaskSpec, delegated: bool) -> Result<TaskSpec> {
-        if spec.autonomy != Autonomy::Ask {
-            return Ok(spec);
-        }
-        if delegated {
-            spec.autonomy = Autonomy::Edit;
-            return Ok(spec);
-        }
-        if spec.start_at.is_some() || spec.repeat_daily {
-            return Err(ManagerError::Invalid(
-                "uma tarefa agendada ou repetida roda sem ninguém para aprovar: escolha read-only, edit ou full".into(),
-            ));
-        }
-        self.ask_available(spec.agent)?;
-        Ok(spec)
-    }
-
-    /// O nível `ask` existe para o agent: só o Claude Code, com a sessão viva ligada.
-    pub(super) fn ask_available(&self, agent: AgentKind) -> Result<()> {
-        if agent != AgentKind::ClaudeCode {
-            return Err(ManagerError::Invalid(format!(
-                "o {} não pergunta antes das ferramentas: `ask` só existe no Claude Code",
-                agent.label()
-            )));
-        }
-        if !self.live_enabled(agent) {
-            return Err(ManagerError::Invalid(
-                "`ask` precisa da sessão viva do Claude Code, desligada neste daemon (AV_LIVE_SESSIONS=0)".into(),
-            ));
-        }
-        Ok(())
     }
 
     /// Só para os testes: o que o envio faria com o pedido.
@@ -675,7 +629,6 @@ impl Manager {
         if let Some(autonomy) = self.assistant_spec_autonomy(&options.meta, parent)? {
             spec.autonomy = autonomy;
         }
-        let spec = self.check_ask(spec, parent.is_some() || options.terminal.is_some())?;
         self.check_gate(&spec, parent.map(|p| p.id), None)?;
         if let Some(id) = spec.review_with
             && !self.presets()?.iter().any(|p| p.id == id)

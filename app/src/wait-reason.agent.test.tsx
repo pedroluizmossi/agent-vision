@@ -8,7 +8,7 @@ import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const base: Task = { ...taskDefaults,
   id: "aaaaaaaa-2222-3333-4444-555555555555", agent: "codex", prompt: "esperando vaga", cwd: "/p", role: null, model: null,
-  autonomy: "edit", status: "queued", created_at: new Date().toISOString(), started_at: null, finished_at: null, exit_code: null,
+  autonomy: "full", status: "queued", created_at: new Date().toISOString(), started_at: null, finished_at: null, exit_code: null,
   session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1, waiting: "slot",
 };
 const chained: Task = { ...base, id: "bbbbbbbb-2222-3333-4444-555555555555", prompt: "depois da outra", waiting: "dependency", after: "cccccccc-2222-3333-4444-555555555555" };

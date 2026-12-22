@@ -15,8 +15,7 @@ Um preset é um agent já configurado para um papel:
 - instruções;
 - para quais presets pode delegar (**Pode delegar para**);
 - ferramentas dos [plugins habilitados](plugins.md#ferramentas-externas);
-- **Conexões** e **Skills** (ver [abaixo](#conexões-e-skills));
-- **Comandos liberados** (ver [abaixo](#comandos-liberados)).
+- **Conexões** e **Skills** (ver [abaixo](#conexões-e-skills)).
 
 Ficam no banco do daemon (tabela `presets`) e são editados no app em **Bots → Agents** (ou **Agents** na paleta),
 onde cada um mostra os bots que o usam (ver [Bots](app/bots.md#a-área-de-bots)). Um banco novo já vem com quatro presets padrão: Tech lead, Implementador, Revisor e
@@ -33,13 +32,12 @@ fica quando você edita ou renomeia o preset, e uma cópia feita com **Duplicar*
 - **Atualização**: quando uma versão do agent-vision muda um preset padrão, a subida do daemon troca a
   descrição, as instruções, a autonomia e a worktree, **inclusive se
   você os editou**. Continuam os seus: nome, modelo, esforço, conexões, skills, plugins, acessos anteriores às integrações e
-  os presets que você acrescentou em **Pode delegar para**. Os comandos liberados do padrão só entram num preset
-  que não libera nenhum. Para uma versão só sua, duplique. Um padrão
+  os presets que você acrescentou em **Pode delegar para**. Para uma versão só sua, duplique. Um padrão
   apagado não volta.
 - **CLI**: é a primeira instalada na ordem de preferência do preset (o Implementador prefere o Codex; os
   outros, o Claude Code). Numa atualização, a CLI só troca se a atual não estiver instalada.
-- **Prontos para trabalhar**: Tech lead, Implementador, Revisor e Investigador vêm com **Pode editar**, **Qualquer
-  comando** e, no Windows, as integrações nativas. No Linux os plugins são opcionais. O Revisor e o
+- **Prontos para trabalhar**: Tech lead, Implementador, Revisor e Investigador vêm com autonomia
+  **Total** e, no Windows, as integrações nativas. No Linux os plugins são opcionais. O Revisor e o
   Investigador rodam comandos para conferir (testes, `git log`, `gh`, `az`), mas as instruções pedem que não
   alterem arquivos. O Assistente code-index, que é a ajuda do app, continua só leitura.
 - **Referências**: nas instruções, `{{preset:<id>}}` cita outro preset e vira o nome atual dele no envio, então
@@ -60,7 +58,7 @@ fica quando você edita ou renomeia o preset, e uma cópia feita com **Duplicar*
 ### Como funciona
 
 - **A tarefa copia o preset no envio.** Ela leva do preset o nome (como função), as instruções, a lista
-  de para quem pode delegar, as conexões, as skills e os comandos liberados. Editar ou apagar o preset depois não muda as tarefas já
+  de para quem pode delegar, as conexões e as skills. Editar ou apagar o preset depois não muda as tarefas já
   criadas.
 - **Instruções do projeto** (na visão do projeto) entram junto com as do preset e também são copiadas no
   envio: editá-las não muda as tarefas que já existem.
@@ -86,33 +84,6 @@ O cadastro, a credencial (variável ou comando), as camadas, o filtro de leitura
 Os servidores MCP que os presets guardavam antes (`mcp_servers`, HTTP com a variável do token) viraram
 conexões ao abrir o banco, e o preset passou a citá-las
 ([Servidores MCP de antes das conexões](conexoes.md#servidores-mcp-de-antes-das-conexões)).
-
-### Comandos liberados
-
-O preset escolhe comandos de terminal que as tarefas dele rodam sem pedir aprovação, como `gh`, `az` ou `cargo`,
-com os logins que já existem na máquina, ou **Qualquer comando** (`*`). Cada item é só o nome do programa
-(`[A-Za-z0-9._+-]`, até 64 caracteres, até 32 itens), sem caminho nem argumentos: `gh` libera `gh pr list`,
-`gh api ...` e o resto do `gh`.
-
-- **A autonomia sobe para Pode editar.** Comando não roda em só leitura, então um preset só leitura com algum
-  comando é salvo como Pode editar (o app avisa ao marcar). Total já roda qualquer comando e não muda.
-- **Claude Code:** cada comando vira uma regra `Bash(<comando>:*)` do `--allowedTools`, e `*` libera o `Bash`
-  inteiro. Sem a lista, uma tarefa Pode editar não roda nenhum comando: sem ninguém para aprovar, a CLI nega o
-  que a configuração do usuário não libera.
-- **Codex:** a sandbox `workspace-write` já roda comandos, sem rede e sem gravar fora da pasta. Com algum comando
-  liberado, a rede da sandbox liga (`sandbox_workspace_write.network_access`), e com `az` (ou `*`) a pasta
-  `~/.azure` entra como gravável (somada às pastas que o `config.toml` já libera), para o login se renovar. A
-  lista não limita quais comandos rodam.
-- **Oh My Pi:** segue a autonomia; a lista não vale para ele.
-- Só um preset libera comandos: uma tarefa enviada sem preset com a lista é recusada. Execução de bot e de
-  agendamento leva a lista do preset dele, e um teto de autonomia que desce a tarefa para só leitura desliga os
-  comandos.
-- **Revisão:** a revisão de uma worktree (a automática e o `review` do Delegar) continua só leitura, mas roda os
-  comandos do preset para conferir, como os testes. No Claude Code ela ganha o `Bash` com as mesmas regras e
-  continua sem as ferramentas de edição; no Codex roda na sandbox `workspace-write`, para os testes gravarem o
-  que precisam.
-
-Detalhes por CLI em [Autonomia](../referencia/autonomia.md#comandos-liberados).
 
 ### Ferramentas de plugins
 

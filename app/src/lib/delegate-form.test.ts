@@ -26,7 +26,7 @@ import { taskDefaults } from "@/test/fixtures";
 
 const DEFAULTS: DelegateDefaults = {
   agent: "claude_code",
-  autonomy: "edit",
+  autonomy: "full",
   taskTimeout: "30",
   defaultModels: { codex: "gpt-5" },
   claudeAccount: "",
@@ -63,7 +63,7 @@ function task(extra: Partial<Task> = {}): Task {
     cwd: "/home/dev/projeto",
     role: null,
     model: null,
-    autonomy: "edit",
+    autonomy: "full",
     status: "running",
     created_at: "2026-11-24T11:00:00Z",
     started_at: "2026-11-24T11:00:00Z",
@@ -104,8 +104,8 @@ test("escolher um preset preenche agent, modelo, esforço, autonomia e worktree"
   const next = delegateReducer(fields(), { type: "role", value: " revisor ", presets });
   expect(next).toMatchObject({ role: " revisor ", agent: "codex", model: "gpt-5-mini", effort: "high", autonomy: "read_only", presetIsolate: true });
   // Continuar digitando o mesmo preset não desfaz ajustes.
-  const adjusted = { ...next, autonomy: "edit" as const };
-  expect(delegateReducer(adjusted, { type: "role", value: "Revisor", presets }).autonomy).toBe("edit");
+  const adjusted = { ...next, autonomy: "full" as const };
+  expect(delegateReducer(adjusted, { type: "role", value: "Revisor", presets }).autonomy).toBe("full");
   // Uma função livre tira a worktree do preset.
   expect(delegateReducer(next, { type: "role", value: "outra", presets }).presetIsolate).toBeNull();
 });
@@ -122,14 +122,14 @@ test("marcar e desmarcar agents para comparar", () => {
   expect(delegateReducer(on, { type: "compare", agent: "codex", on: false }).alsoTo).toEqual([]);
 });
 
-test("padrões do projeto: preset, agent, autonomia (nunca total) e worktree", () => {
+test("padrões do projeto: preset, agent, autonomia e worktree", () => {
   const presets = [preset({ autonomy: "full" })];
   expect(projectDefaultsPatch(project(), presets, {})).toEqual({});
   expect(projectDefaultsPatch(project({ defaults: { preset_id: "p1" } }), presets, {})).toMatchObject({
-    role: "Revisor", agent: "codex", autonomy: "edit", presetIsolate: true,
+    role: "Revisor", agent: "codex", autonomy: "full", presetIsolate: true,
   });
   expect(projectDefaultsPatch(project({ defaults: { agent: "codex", autonomy: "full", isolated: false } }), [], DEFAULTS.defaultModels)).toEqual({
-    agent: "codex", model: "gpt-5", presetIsolate: false,
+    agent: "codex", model: "gpt-5", autonomy: "full", presetIsolate: false,
   });
   // Com preset, o agent do projeto vale, e o modelo e o esforço do preset não vão para outra CLI.
   expect(projectDefaultsPatch(project({ defaults: { preset_id: "p1", agent: "omp" } }), presets, DEFAULTS.defaultModels)).toMatchObject({
@@ -143,14 +143,14 @@ test("trocar para um projeto sem padrões remove o preset herdado e preserva aju
   const fields = { ...initialFields(DEFAULTS), ...projectDefaultsPatch(from, presets, DEFAULTS.defaultModels) };
   const patch = switchProjectPatch(fields, from, project(), presets, DEFAULTS);
   expect({ ...fields, ...patch }).toMatchObject({
-    role: "", agent: "claude_code", model: null, effort: null, autonomy: "edit", presetIsolate: null,
+    role: "", agent: "claude_code", model: null, effort: null, autonomy: "full", presetIsolate: null,
   });
   const custom = delegateReducer(fields, { type: "role", value: "Texto livre", presets });
   expect({ ...custom, ...switchProjectPatch(custom, from, project(), presets, DEFAULTS) })
-    .toMatchObject({ role: "Texto livre", agent: "claude_code", autonomy: "edit", model: null, effort: null });
-  const edited = { ...fields, autonomy: "ask" as const, presetIsolate: false };
+    .toMatchObject({ role: "Texto livre", agent: "claude_code", autonomy: "full", model: null, effort: null });
+  const edited = { ...fields, autonomy: "full" as const, presetIsolate: false };
   expect({ ...edited, ...switchProjectPatch(edited, from, project(), presets, DEFAULTS) })
-    .toMatchObject({ role: "", autonomy: "ask", presetIsolate: false });
+    .toMatchObject({ role: "", autonomy: "full", presetIsolate: false });
 });
 
 test("modelo: usa o nome do preset e só troca o projeto se ele existe", () => {
@@ -159,14 +159,14 @@ test("modelo: usa o nome do preset e só troca o projeto se ele existe", () => {
     preset_id: "p1", role: "x", model: null, effort: null, autonomy: "full", isolated: false,
   };
   const patch = templatePatch(template, [preset()], [project()]);
-  expect(patch).toMatchObject({ role: "Revisor", autonomy: "edit", presetIsolate: false });
+  expect(patch).toMatchObject({ role: "Revisor", autonomy: "full", presetIsolate: false });
   expect("projectId" in patch).toBe(false);
   expect(templatePatch({ ...template, project_id: "proj" }, [], [project()])).toMatchObject({ role: "x", projectId: "proj" });
 });
 
 test("editar e reenviar copia a tarefa e acha o projeto pela pasta", () => {
   const patch = taskPatch(task({ cwd: "/home/dev/projeto/sub", account: "claude-work", autonomy: "full" }), [], [project()]);
-  expect(patch).toMatchObject({ projectId: "proj", account: "claude-work", autonomy: "edit", presetIsolate: false, role: "" });
+  expect(patch).toMatchObject({ projectId: "proj", account: "claude-work", autonomy: "full", presetIsolate: false, role: "" });
   expect(isTask(task())).toBe(true);
   expect(isTask({ prompt: "x" })).toBe(false);
 });
@@ -212,7 +212,7 @@ test("o pedido só leva os campos opcionais quando valem", () => {
     preset_id: null,
     model: null,
     effort: null,
-    autonomy: "edit",
+    autonomy: "full",
     isolated: false,
     source: null,
     timeout_secs: 1800,
@@ -258,8 +258,8 @@ test("o pedido com preset, espera, agenda, critérios, revisão e conta", () => 
 test("comparar manda o mesmo pedido aos outros agents, sempre na worktree", () => {
   const specs = compareSpecs(fields({ alsoTo: ["claude_code", "codex", "omp"], role: " x ", model: "m" }), "rode", "/p");
   expect(specs).toEqual([
-    { agent: "codex", prompt: "rode", cwd: "/p", role: "x", autonomy: "edit", isolated: true, source: null },
-    { agent: "omp", prompt: "rode", cwd: "/p", role: "x", autonomy: "edit", isolated: true, source: null },
+    { agent: "codex", prompt: "rode", cwd: "/p", role: "x", autonomy: "full", isolated: true, source: null },
+    { agent: "omp", prompt: "rode", cwd: "/p", role: "x", autonomy: "full", isolated: true, source: null },
   ]);
 });
 
@@ -273,7 +273,7 @@ test("salvar como modelo", () => {
     role: null,
     model: null,
     effort: null,
-    autonomy: "edit",
+    autonomy: "full",
     isolated: true,
   });
 });

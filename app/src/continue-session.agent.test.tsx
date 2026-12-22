@@ -84,11 +84,11 @@ test("sessão local continua como tarefa do daemon", async () => {
   const dialog = await openDialog();
   fireEvent.click(dialog.getByRole("radio", { name: "Tarefa" }));
   expect(dialog.getByRole("radio", { name: "Somente leitura" }).getAttribute("aria-checked")).toBe("true");
-  fireEvent.click(dialog.getByRole("radio", { name: "Pode editar" }));
+  fireEvent.click(dialog.getByRole("radio", { name: "Total" }));
   await type("agora rode os testes");
   fireEvent.click(dialog.getByRole("button", { name: "Continuar" }));
   await waitFor(() =>
-    expect(start).toHaveBeenCalledWith("claude_code", "s-local", { prompt: "agora rode os testes", autonomy: "edit", chat: false }),
+    expect(start).toHaveBeenCalledWith("claude_code", "s-local", { prompt: "agora rode os testes", autonomy: "full", chat: false }),
   );
   await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${task.id}`));
   expect(JSON.parse(localStorage.getItem("av.continueTarget")!)).toBe("task");

@@ -7,7 +7,7 @@ import { CSV_BOM } from "@/lib/usage-csv";
 import { tableFiltersFromSearch, tableSearchFromFilters, validateTaskTableSearch } from "@/router-search";
 
 const t = (id: string, extra: Partial<Task>): Task => ({
-  id, agent: "codex", prompt: id, cwd: "/p", autonomy: "edit", status: "completed", created_at: "2026-11-24T00:00:00Z",
+  id, agent: "codex", prompt: id, cwd: "/p", autonomy: "full", status: "completed", created_at: "2026-11-24T00:00:00Z",
   started_at: null, finished_at: null, exit_code: 0, session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1, ...extra,
 }) as Task;
 

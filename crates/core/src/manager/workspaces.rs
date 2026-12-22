@@ -1,6 +1,6 @@
 //! O filtro da interface nunca decide as permissões ou a herança.
 use super::{Manager, ManagerError, Result};
-use crate::{Autonomy, BusMessage, Project, Workspace, connections, skills};
+use crate::{BusMessage, Project, Workspace, connections, skills};
 use uuid::Uuid;
 
 impl Manager {
@@ -23,7 +23,6 @@ impl Manager {
         if w.name.is_empty()
             || w.name.chars().count() > 100
             || w.instructions.chars().count() > 20000
-            || w.defaults.autonomy == Some(Autonomy::Full)
         {
             return Err(ManagerError::Invalid(
                 "configuração de espaço inválida".into(),

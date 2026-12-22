@@ -13,7 +13,7 @@ const worktree: TaskWorktree = {
 
 const task: Task = { ...taskDefaults,
   id: "11111111-2222-3333-4444-555555555555", agent: "claude_code", prompt: "troque o título", cwd: "/home/dev/projeto",
-  role: "implementador", model: null, autonomy: "edit", isolated: true, status: "review",
+  role: "implementador", model: null, autonomy: "full", isolated: true, status: "review",
   created_at: "2026-12-14T00:00:00Z", started_at: "2026-12-14T00:00:00Z", finished_at: "2026-12-14T00:00:05Z",
   exit_code: 0, session_id: "s1", cost_usd: null, summary: "Feito.", retry_of: null, turns: 1, worktree,
 };

@@ -16,7 +16,7 @@ const baseTask: Task = {
   title: "Corrigir login",
   prompt: "Corrigir login",
   cwd: project.path,
-  autonomy: "edit",
+  autonomy: "full",
   status: "running",
   created_at: "2026-11-24T00:00:00Z",
   started_at: "2026-11-24T00:00:00Z",

@@ -241,12 +241,13 @@ path: string,
 mime: string, };
 
 /**
- * Quanto o agent pode agir sozinho. Cada adapter traduz para as flags da sua CLI.
- * A ordem das variantes é a do poder: uma subtarefa nunca passa da autonomia de quem a delegou. `Ask` fica entre
- * `Edit` e `Full`: com a aprovação do usuário roda qualquer coisa, mas nada sem ela. Onde a regra é outra, use
- * [`Autonomy::unattended`] (comparação com o pai) ou [`Autonomy::reach`] (teto por projeto).
+ * Quanto o agent pode agir sozinho (ADR 0050). Cada adapter traduz para as flags da sua CLI. A ordem das variantes
+ * é a do poder: uma subtarefa nunca passa da autonomia de quem a delegou.
+ *
+ * `edit` e `ask` existiram até a ADR 0050 e seguem aceitos na leitura (bancos, bundles, manifestos e clientes
+ * antigos) como `full`.
  */
-export type Autonomy = "read_only" | "edit" | "ask" | "full";
+export type Autonomy = "read_only" | "full";
 
 /**
  * Rosto de um preset ou de um bot. Sem avatar, o app sorteia uma arte pelo nome (sempre a mesma).
@@ -404,7 +405,8 @@ role: string,
  */
 read: Array<string>, edit: LinkEdit, 
 /**
- * Teto de autonomia da tarefa de edição (nunca `full`).
+ * Teto de autonomia das execuções sem ninguém olhando. O app não oferece mais a escolha: sem valor, `full`; o
+ * `read_only` gravado antes continua valendo.
  */
 ceiling: Autonomy, 
 /**
@@ -1612,11 +1614,6 @@ mcp_servers?: Array<McpServerRef>,
  */
 plugin_tools?: Array<string>, 
 /**
- * Comandos de terminal liberados às tarefas do preset (ver [`TaskSpec::commands`]). Com algum, a
- * autonomia do preset é pelo menos `edit` (o daemon sobe ao salvar).
- */
-commands?: Array<string>, 
-/**
  * Conexões das tarefas do preset, pelo nome (ver [`TaskSpec::connections`]).
  */
 connections?: Array<string>, 
@@ -1637,7 +1634,7 @@ avatar?: Avatar | null, created_at: string, updated_at: string, };
 /**
  * O que o usuário edita num preset; o daemon cuida de id e datas.
  */
-export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, code_index: boolean, ai_memory?: boolean, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, commands?: Array<string>, connections?: Array<string>, skills?: Array<string>, avatar?: Avatar | null, };
+export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, code_index: boolean, ai_memory?: boolean, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, connections?: Array<string>, skills?: Array<string>, avatar?: Avatar | null, };
 
 /**
  * Uso de um preset num período (`GET /api/stats/presets`).
@@ -2434,11 +2431,11 @@ repeat_daily?: boolean,
  */
 auto_retry?: number, 
 /**
- * Preset que revisa o diff da worktree quando a tarefa conclui (vira uma subtarefa só leitura).
+ * Preset que revisa o diff da worktree quando a tarefa conclui (vira uma subtarefa na mesma worktree).
  */
 review_with?: string | null, 
 /**
- * Revisa a worktree desta tarefa: roda só leitura na pasta dela e recebe a ferramenta `changes`,
+ * Revisa a worktree desta tarefa: roda na pasta dela e recebe a ferramenta `changes`,
  * que devolve o diff. Só vale para a própria tarefa mãe ou uma irmã (`Manager::submit_inner_with`).
  */
 review_of?: string | null, 
@@ -2480,12 +2477,6 @@ mcp_servers?: Array<McpServerRef>,
  * preset ([`Preset::plugin_tools`]): sem preset, a lista precisa vir vazia.
  */
 plugin_tools?: Array<string>, 
-/**
- * Comandos de terminal que a tarefa roda sem pedir aprovação (`gh`, `az`, `cargo`; `*` é qualquer um). Vem só
- * do preset ([`Preset::commands`]): sem preset, a lista precisa vir vazia. Só valem de `edit` para cima;
- * em `full` a CLI já roda tudo. Como cada CLI aplica a lista está em `docs/referencia/autonomia.md`.
- */
-commands?: Array<string>, 
 /**
  * Conexões (servidores MCP do usuário) cujas ferramentas o daemon repassa à tarefa, pelo nome
  * ([`crate::connections`]). No envio, `None` vira a lista resolvida das camadas (toda tarefa, projeto,
@@ -2765,11 +2756,11 @@ repeat_daily?: boolean,
  */
 auto_retry?: number, 
 /**
- * Preset que revisa o diff da worktree quando a tarefa conclui (vira uma subtarefa só leitura).
+ * Preset que revisa o diff da worktree quando a tarefa conclui (vira uma subtarefa na mesma worktree).
  */
 review_with?: string | null, 
 /**
- * Revisa a worktree desta tarefa: roda só leitura na pasta dela e recebe a ferramenta `changes`,
+ * Revisa a worktree desta tarefa: roda na pasta dela e recebe a ferramenta `changes`,
  * que devolve o diff. Só vale para a própria tarefa mãe ou uma irmã (`Manager::submit_inner_with`).
  */
 review_of?: string | null, 
@@ -2811,12 +2802,6 @@ mcp_servers?: Array<McpServerRef>,
  * preset ([`Preset::plugin_tools`]): sem preset, a lista precisa vir vazia.
  */
 plugin_tools?: Array<string>, 
-/**
- * Comandos de terminal que a tarefa roda sem pedir aprovação (`gh`, `az`, `cargo`; `*` é qualquer um). Vem só
- * do preset ([`Preset::commands`]): sem preset, a lista precisa vir vazia. Só valem de `edit` para cima;
- * em `full` a CLI já roda tudo. Como cada CLI aplica a lista está em `docs/referencia/autonomia.md`.
- */
-commands?: Array<string>, 
 /**
  * Conexões (servidores MCP do usuário) cujas ferramentas o daemon repassa à tarefa, pelo nome
  * ([`crate::connections`]). No envio, `None` vira a lista resolvida das camadas (toda tarefa, projeto,

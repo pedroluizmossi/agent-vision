@@ -30,7 +30,7 @@ impl Manager {
             })
             .map(|mut preset| {
                 if let Some(cap) = ceiling {
-                    preset.autonomy = preset.autonomy.unattended().min(cap.unattended());
+                    preset.autonomy = preset.autonomy.min(cap);
                 }
                 preset
             }))
@@ -107,7 +107,7 @@ impl Manager {
         }
         if self
             .terminal_ceiling_chosen(lead.project_id)?
-            .is_some_and(|cap| child.spec.autonomy > cap.unattended())
+            .is_some_and(|cap| child.spec.autonomy > cap)
         {
             return Ok(false);
         }
@@ -164,7 +164,7 @@ impl Manager {
                     role: child.spec.role.clone(),
                     model: None,
                     effort: None,
-                    autonomy: Some(child.spec.autonomy.min(next.autonomy.unattended())),
+                    autonomy: Some(child.spec.autonomy.min(next.autonomy)),
                     isolated: Some(child.spec.isolated || next.isolated),
                     work_item: Some(id),
                     review: None,

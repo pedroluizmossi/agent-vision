@@ -201,7 +201,7 @@ ou digite um id. Os modelos bloqueados aparecem com um botão para desbloquear c
 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
-| **Autonomia padrão** | Somente leitura, Pode editar, Total | Pode editar | com o que o Delegar e os chats novos do painel começam (o padrão do projeto vale mais); **Total** mostra o aviso de que o agent roda sem sandbox nem aprovações ([Autonomia](autonomia.md)) |
+| **Autonomia padrão** | Somente leitura, Total | Total | com o que o Delegar e os chats novos do painel começam (o padrão do projeto vale mais) ([Autonomia](autonomia.md)) |
 | **Tempo máximo padrão** | Sem limite, 15 min, 30 min, 1 h, 2 h | Sem limite | cada turno de uma tarefa nova para depois desse tempo e a tarefa falha |
 | **Isolar as tarefas numa worktree** | Ligado, Desligado | Desligado | o Delegar começa com a tarefa numa branch e numa cópia próprias (só em repositório git com commit); a chave no Delegar muda só aquele pedido |
 
@@ -275,7 +275,7 @@ Ver [Atalhos e paleta](../guias/app/atalhos-e-paleta.md) e a lista em [Atalhos](
 | **Falha** | marcado ou não | marcado | |
 | **É cancelada** | marcado ou não | desmarcado | |
 | **Fica pronta para revisar** | marcado ou não | marcado | worktree aguardando merge |
-| **Espera você aprovar uma ferramenta** | marcado ou não | marcado | autonomia **Perguntar**: o agent parou num [pedido de permissão](../guias/app/tarefa.md#aprovar-ferramentas) |
+| **Espera a sua resposta** | marcado ou não | marcado | o agent parou para [perguntar](../guias/app/tarefa.md#perguntas-do-agent) |
 | **Avisar também de subtarefas delegadas por outros agents** | marcado ou não | desmarcado | |
 | **Avisar quando um work item mudar** | Ligado, Desligado | Ligado | o que a [vigia do board](../guias/integracoes/azure-devops.md#vigia-do-board) viu: comentário, estado, coluna, responsável, prazo, bloqueio, item que entrou ou saiu e menções |
 | **Onde avisar** | Sistema + app, Só no app, Só do sistema | Sistema + app | sistema + app usa a notificação do sistema com a janela fora de foco e um aviso no app em outra tela |

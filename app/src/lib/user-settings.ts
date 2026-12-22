@@ -466,7 +466,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   // Segue o idioma do sistema: na primeira abertura o app já fala português onde o sistema fala.
   language: "system",
   agent: "claude_code",
-  autonomy: "edit",
+  autonomy: "full",
   defaultModels: {},
   claudeAccount: "",
   coordinatorPreset: DEFAULT_COORDINATOR,
@@ -643,7 +643,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     workItemShortTitles: bool(values.workItemShortTitles, d.workItemShortTitles),
     workItemBlockedTags: typeof values.workItemBlockedTags === "string" ? values.workItemBlockedTags : d.workItemBlockedTags,
     agent: isAgentKind(values.agent) ? values.agent : d.agent,
-    autonomy: values.autonomy === "read_only" || values.autonomy === "full" ? values.autonomy : d.autonomy,
+    autonomy: values.autonomy === "read_only" ? "read_only" : d.autonomy,
     defaultModels: readModels(values.defaultModels),
     delegateMode: oneOf(DELEGATE_MODE_DEFAULTS, values.delegateMode, d.delegateMode),
     delegateIsolated: bool(values.delegateIsolated, d.delegateIsolated),

@@ -162,7 +162,7 @@ export function projectDefaultsPatch(
     patch.agent = ownPreset.agent;
     patch.model = ownPreset.model;
     patch.effort = ownPreset.effort;
-    patch.autonomy = ownPreset.autonomy === "full" ? "edit" : ownPreset.autonomy;
+    patch.autonomy = ownPreset.autonomy;
     patch.presetIsolate = ownPreset.isolated;
   }
   if (own.agent) {
@@ -171,7 +171,7 @@ export function projectDefaultsPatch(
     // O modelo e o esforço do preset são de outra CLI.
     else if (ownPreset.agent !== own.agent) Object.assign(patch, { model: defaultModels[own.agent] ?? null, effort: null });
   }
-  if (own.autonomy && own.autonomy !== "full") patch.autonomy = own.autonomy;
+  if (own.autonomy) patch.autonomy = own.autonomy;
   if (own.isolated != null) patch.presetIsolate = own.isolated;
   return patch;
 }
@@ -206,7 +206,7 @@ export function templatePatch(template: TaskTemplate, presets: Preset[], project
     agent: template.agent,
     model: template.model,
     effort: template.effort,
-    autonomy: template.autonomy === "full" ? "edit" : template.autonomy,
+    autonomy: template.autonomy,
     presetIsolate: template.isolated,
     ...(template.project_id && projects.some((p) => p.id === template.project_id) ? { projectId: template.project_id } : {}),
   };
@@ -222,7 +222,7 @@ export function taskPatch(task: Task, presets: Preset[], projects: Project[]): P
     model: task.model ?? null,
     effort: task.effort ?? null,
     account: task.account ?? null,
-    autonomy: task.autonomy === "full" ? "edit" : task.autonomy,
+    autonomy: task.autonomy,
     presetIsolate: task.isolated ?? false,
     source: task.source ?? null,
     related: task.related ?? [],

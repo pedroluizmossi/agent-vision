@@ -220,6 +220,9 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
     if let Some(project) = project {
         let control_off = if task.spec.autonomy == av_core::Autonomy::ReadOnly {
             Some("a tarefa só lê")
+        } else if task.spec.review_of.is_some() {
+            // Roda na worktree de outra tarefa: o que ela subisse seria o serviço do projeto.
+            Some("a revisão não mexe nos serviços")
         } else if task.worktree.is_some() && !crate::service::worktree_open(&task) {
             Some("a worktree da tarefa foi encerrada")
         } else {
@@ -657,7 +660,6 @@ mod tests {
                 ai_memory: false,
                 mcp_servers: vec![server("fora", &down), server("docs", &url)],
                 plugin_tools: Vec::new(),
-                commands: Vec::new(),
                 connections: Vec::new(),
                 skills: Vec::new(),
                 avatar: None,

@@ -30,10 +30,9 @@ test("um padrão por linha, sem as linhas em branco", () => {
   expect(parseGlobs("content/**/*.md\n\n  README.md  \n")).toEqual(["content/**/*.md", "README.md"]);
 });
 
-test("o vínculo aponta projetos que faltam, teto e padrões inválidos", () => {
+test("o vínculo aponta projetos que faltam e padrões inválidos", () => {
   const link = { ...emptyLink(), from_project: "api", to_project: "docs", read: ["content/**", "/abs"] };
   expect(linkProblems(link)).toEqual([{ kind: "glob", pattern: "/abs", error: "absolute" }]);
-  expect(linkProblems({ ...link, read: [], ceiling: "full" })).toEqual([{ kind: "linkCeiling" }]);
   expect(linkProblems(emptyLink())).toEqual([{ kind: "linkProjects" }]);
   expect(linkProblems({ ...emptyLink(), from_project: "api", to_project: "api" })).toEqual([]);
 });

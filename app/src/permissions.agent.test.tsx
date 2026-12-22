@@ -5,8 +5,6 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type AgentInfo, type SystemInfo, type Task, type TaskEvent } from "@/api";
 import { createAppRouter } from "@/router";
-import { AgentSection } from "@/components/delegate/AgentSection";
-import i18n from "@/lib/i18n";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
 const ts = new Date().toISOString();
@@ -16,7 +14,7 @@ const base: Task = { ...taskDefaults,
   agent: "claude_code",
   prompt: "rode os testes",
   cwd: "/home/dev/projeto",
-  autonomy: "ask",
+  autonomy: "full",
   status: "running",
   created_at: ts,
   started_at: ts,
@@ -118,7 +116,7 @@ test("o pedido aberto vira um cartão com o comando, e Permitir responde a rota 
   expect(region.getByText("Roda os testes")).toBeTruthy();
   expect(region.getByText("Comando").closest("figure")?.textContent).toContain("npm test");
   // "Esperando você" no cabeçalho da tarefa.
-  expect(screen.getAllByText("esperando você aprovar uma ferramenta").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("esperando a sua resposta").length).toBeGreaterThan(0);
   // A regra que nega não vira botão; as outras falam em "nesta sessão".
   expect(region.getByRole("button", { name: "Permitir sempre npm test … nesta sessão" })).toBeTruthy();
   expect(region.getByRole("button", { name: "Permitir e aceitar edições nesta sessão" })).toBeTruthy();
@@ -235,60 +233,14 @@ test("o turno aberto pela CLI e o aviso do daemon aparecem na conversa", async (
 
 test("o quadro mostra que a execução espera você", async () => {
   renderAt("/board?view=executions");
-  expect((await screen.findAllByText("esperando você aprovar uma ferramenta")).length).toBeGreaterThan(0);
+  expect((await screen.findAllByText("esperando a sua resposta")).length).toBeGreaterThan(0);
 });
 
-test("Perguntar fica entre Pode editar e Total, habilitado na tarefa do Claude Code", async () => {
-  const idle: Task = { ...base, autonomy: "edit", status: "completed", waiting: null, finished_at: ts, summary: "ok" };
-  setup(idle, opened.slice(0, 1));
+test("a conversa oferece só leitura e total", async () => {
+  setup({ ...base, status: "completed", waiting: null, finished_at: ts, summary: "ok" }, opened.slice(0, 1));
   renderAt(`/tasks/${base.id}`);
   fireEvent.click(await screen.findByRole("combobox", { name: "Permissões da mensagem" }));
-  const options = within((await screen.findByRole("option", { name: "Somente leitura" })).closest("[role=listbox]") as HTMLElement).getAllByRole("option");
-  expect(options.map((o) => o.textContent)).toEqual([
-    "Somente leitura",
-    "Pode editar",
-    expect.stringMatching(/^Perguntar/),
-    expect.stringMatching(/^Autonomia total/),
-  ]);
-  expect(options[2].getAttribute("aria-disabled")).not.toBe("true");
-});
-
-test("na tarefa do Codex, Perguntar aparece desabilitado e diz por quê", async () => {
-  const codex: Task = { ...base, agent: "codex", autonomy: "edit", status: "completed", waiting: null, finished_at: ts, summary: "ok" };
-  setup(codex, opened.slice(0, 1));
-  renderAt(`/tasks/${base.id}`);
-  fireEvent.click(await screen.findByRole("combobox", { name: "Permissões da mensagem" }));
-  const ask = await screen.findByRole("option", { name: "Perguntar. Só o Claude Code pergunta antes de usar ferramentas." });
-  expect(ask.getAttribute("aria-disabled")).toBe("true");
-});
-
-test("com a sessão viva desligada no daemon, Perguntar diz que precisa dela", async () => {
-  vi.spyOn(api, "system").mockResolvedValue(system({ live_sessions: 0 }));
-  const idle: Task = { ...base, autonomy: "edit", status: "completed", waiting: null, finished_at: ts, summary: "ok" };
-  setup(idle, opened.slice(0, 1));
-  renderAt(`/tasks/${base.id}`);
-  fireEvent.click(await screen.findByRole("combobox", { name: "Permissões da mensagem" }));
-  const ask = await screen.findByRole("option", { name: /^Perguntar\. Precisa da sessão viva/ });
-  expect(ask.getAttribute("aria-disabled")).toBe("true");
-});
-
-test("no Delegar, Perguntar fica desabilitado com o motivo escrito, e escolhido onde não vale vira aviso", async () => {
-  await i18n.changeLanguage("pt-BR");
-  const props = {
-    agent: "claude_code" as const, onAgentChange: () => {}, catalogEnabled: false, model: null, effort: null,
-    onModelChange: () => {}, onEffortChange: () => {}, onAutonomyChange: vi.fn(), account: null, onAccountChange: () => {},
-  };
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const wrap = (node: React.ReactNode) => <QueryClientProvider client={queryClient}>{node}</QueryClientProvider>;
-  const view = render(wrap(<AgentSection {...props} autonomy="edit" askBlocked="scheduled" />));
-  const ask = await screen.findByRole("radio", { name: "Perguntar" });
-  expect(ask.hasAttribute("data-disabled")).toBe(true);
-  expect(screen.getByText("Perguntar indisponível: Uma tarefa agendada ou repetida roda sem ninguém para aprovar.")).toBeTruthy();
-
-  view.rerender(wrap(<AgentSection {...props} autonomy="ask" askBlocked={null} />));
-  expect(screen.getByRole("radio", { name: "Perguntar" }).hasAttribute("data-disabled")).toBe(false);
-  expect(screen.getByText(/Pergunta antes de cada comando ou edição/)).toBeTruthy();
-
-  view.rerender(wrap(<AgentSection {...props} agent="codex" autonomy="ask" askBlocked="agent" />));
-  expect(screen.getByText("Só o Claude Code pergunta antes de usar ferramentas.")).toBeTruthy();
+  const first = await screen.findByRole("option", { name: /^Somente leitura/ });
+  const options = within(first.closest("[role=listbox]") as HTMLElement).getAllByRole("option");
+  expect(options.map((o) => o.textContent)).toEqual([expect.stringMatching(/^Somente leitura/), expect.stringMatching(/^Total/)]);
 });

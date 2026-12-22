@@ -30,8 +30,8 @@ test("a aba Notificações grava quais eventos avisam, onde, o som e testa o avi
   expect(toggle(subtasks).getAttribute("aria-checked")).toBe("false");
   fireEvent.click(box("É cancelada"));
   fireEvent.click(box("Termina"));
-  expect(box("Espera você aprovar uma ferramenta").getAttribute("aria-checked")).toBe("true");
-  fireEvent.click(box("Espera você aprovar uma ferramenta"));
+  expect(box("Espera a sua resposta").getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(box("Espera a sua resposta"));
   fireEvent.click(toggle(subtasks));
   fireEvent.click(toggle(jobs));
   fireEvent.click(toggle("Tocar um som curto"));
@@ -251,7 +251,7 @@ test("detalhe da conversa: Pensamento por padrão, trocado na aba Conversa e val
 test("preset que executa features: Tech lead por padrão, escolhido entre os presets na aba Planejamento e validado na leitura", async () => {
   setupDaemon();
   const preset = (id: string, name: string) => ({
-    id, name, description: "", agent: "claude_code" as const, model: null, effort: null, autonomy: "edit" as const,
+    id, name, description: "", agent: "claude_code" as const, model: null, effort: null, autonomy: "full" as const,
     isolated: false, instructions: "", delegates_to: [], code_index: false, ai_memory: false,
     mcp_servers: [], plugin_tools: [], connections: [], skills: [], created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
   });

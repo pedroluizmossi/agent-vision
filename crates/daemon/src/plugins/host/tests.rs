@@ -542,7 +542,6 @@ async fn ferramentas_por_preset_ou_por_concessao_explicita_sem_preset() {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: vec!["exemplo".into()],
-            commands: Vec::new(),
             connections: Vec::new(),
             skills: Vec::new(),
             avatar: None,

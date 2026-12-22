@@ -118,10 +118,10 @@ export function ContinueSessionDialog({ agent, sessionId, cwd, onDismiss, handof
           </Field>
           <Field>
             <FieldLabel>{t("delegate.autonomy")}</FieldLabel>
-            <SegmentedControl value={autonomy} onValueChange={(v) => (v === "read_only" || v === "edit") && setAutonomy(v)}>
+            <SegmentedControl value={autonomy} onValueChange={(v) => (v === "read_only" || v === "full") && setAutonomy(v)}>
               <SegmentedControlIndicator />
               <SegmentedControlItem value="read_only">{t("delegate.autonomy.read_only")}</SegmentedControlItem>
-              <SegmentedControlItem value="edit">{t("delegate.autonomy.edit")}</SegmentedControlItem>
+              <SegmentedControlItem value="full">{t("delegate.autonomy.full")}</SegmentedControlItem>
             </SegmentedControl>
           </Field>
           <Field invalid={error != null}>

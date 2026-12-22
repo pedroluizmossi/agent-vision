@@ -27,11 +27,9 @@ você pode mover ou esconder os blocos.
 - **Perguntar** começa uma conversa na pasta escolhida e abre a [tela de chat](chat.md). Trocar entre
   **Perguntar** e **Delegar** mantém o texto. O botão de ajustes mostra as opções extras do modo ativo.
 - **Delegar** envia um pedido direto da visão geral (`Ctrl+Enter`), com o agent e a autonomia
-  padrão das Configurações, no último projeto usado (o seletor ao lado troca o projeto). A chave
-  **Autonomia total nesta tarefa** manda só o próximo envio com autonomia `full` (sem sandbox nem
-  aprovações) e desliga sozinha depois dele, como no Delegar. Em **Mais opções**, **Delegar tarefa** abre o diálogo completo
+  padrão das Configurações, no último projeto usado (o seletor ao lado troca o projeto). Em **Mais opções**, **Delegar tarefa** abre o diálogo completo
   ([Delegar tarefa](delegar.md)) já com o pedido digitado e o projeto escolhido, e limpa o campo do pedido
-  rápido; a autonomia total não vai junto.
+  rápido.
 - Em **Desempenho dos agents**, alterne entre **Agents** e **Modelos** para comparar, nos últimos 30 dias, a taxa **Sem falha**, o custo médio e o tempo médio por
   tarefa de cada agent e dos cinco modelos mais usados. A taxa é a parte das tarefas não canceladas que
   não falhou: as canceladas ficam fora da conta (a linha mostra quantas foram) e o aceite da entrega não

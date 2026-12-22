@@ -7,7 +7,7 @@ import { createAppRouter } from "@/router";
 import { integrationInfoDefaults, taskCountsDefaults, taskDefaults, workItemDefaults } from "@/test/fixtures";
 
 const base = { ...taskDefaults, id: "abcdef12-2222-3333-4444-555555555555", agent: "codex", prompt: "corrigir o login",
-  cwd: "/projetos/app", autonomy: "edit", status: "completed", created_at: "2026-11-24T00:00:00Z", started_at: null,
+  cwd: "/projetos/app", autonomy: "full", status: "completed", created_at: "2026-11-24T00:00:00Z", started_at: null,
   finished_at: null, exit_code: 0, session_id: null, cost_usd: null, summary: "Feito.", retry_of: null, turns: 1 } as Task;
 const item: WorkItem = { ...workItemDefaults, provider: "azure_devops", id: "345", title: "Checkout", kind: "Bug", state: "Active",
   column: "Doing", url: "https://dev.azure.com/acme/Loja/_workitems/edit/345", labels: [], assignees: [], updated_at: null };

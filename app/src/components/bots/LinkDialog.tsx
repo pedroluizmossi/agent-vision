@@ -8,14 +8,13 @@ import { Input } from "@ui-sdk/react/input";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
-import type { Autonomy, BotLink, BotLinkInput, LinkEdit } from "@/api";
+import type { BotLink, BotLinkInput, LinkEdit } from "@/api";
 import { PRIMARY } from "@/components/bots/BotsArea";
 import { linkSentences } from "@/lib/bots";
 import { useProjects, useSaveLink } from "@/lib/daemon";
 import { MAX_GLOBS, emptyLink, formatGlobs, linkInputOf, linkProblems, parseGlobs, type LinkProblem } from "@/lib/bot-links";
 
 const EDITS: readonly LinkEdit[] = ["off", "propose", "allowed"];
-const CEILINGS: readonly Autonomy[] = ["read_only", "edit"];
 
 /** O vínculo como o formulário guarda: as listas de padrões ficam no texto digitado, uma por linha. */
 type Draft = Omit<BotLinkInput, "read"> & { read: string };
@@ -77,7 +76,7 @@ export function LinkDialog({ open, editing, usedBy = [], onClose, onSaved }: {
   const projectItems = (projects.data ?? []).map((p) => ({ value: p.id, label: p.name }));
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
   const readProblems = problems.filter((p) => p.kind === "glob" || p.kind === "tooManyGlobs");
-  const general = problems.filter((p) => p.kind === "linkProjects" || p.kind === "linkCeiling");
+  const general = problems.filter((p) => p.kind === "linkProjects");
 
   const submit = async () => {
     setTried(true);
@@ -140,18 +139,11 @@ export function LinkDialog({ open, editing, usedBy = [], onClose, onSaved }: {
           </SegmentedControl>
           <FieldDescription>{t(`botLinks.edit.${draft.edit}Hint`)}</FieldDescription>
         </Field>
-        {draft.edit !== "off" && (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <ChoiceField
-              label={t("botLinks.link.ceiling")}
-              hint={t("links.field.ceilingHint")}
-              items={CEILINGS.map((c) => ({ value: c, label: t(`delegate.autonomy.${c}`) }))}
-              value={draft.ceiling}
-              onChange={(v) => {
-                const ceiling = CEILINGS.find((c) => c === v);
-                if (ceiling) set({ ceiling });
-              }}
-            />
+        {/* O teto deixou de ser uma escolha (ADR 0050): só o vínculo antigo, em só leitura, mostra como sair dele. */}
+        {draft.ceiling === "read_only" && (
+          <div className="text-muted-fg flex flex-wrap items-center gap-2 text-sm">
+            <span>{t("links.readOnlyCeiling")}</span>
+            <Button type="button" onClick={() => set({ ceiling: "full" })}>{t("links.liftCeiling")}</Button>
           </div>
         )}
         <Field>
@@ -193,27 +185,6 @@ function ProjectField({ label, hint, items, value, onChange }: {
       <FieldLabel>{label}</FieldLabel>
       <Select value={value || null} items={items} placeholder={t("botLinks.link.chooseProject")}
         onValueChange={(v) => typeof v === "string" && onChange(v)}>
-        <SelectTrigger className="w-full justify-between"><SelectValue /></SelectTrigger>
-        <SelectContent>
-          {items.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
-        </SelectContent>
-      </Select>
-      <FieldDescription>{hint}</FieldDescription>
-    </Field>
-  );
-}
-
-function ChoiceField({ label, hint, items, value, onChange }: {
-  label: string;
-  hint: string;
-  items: { value: string; label: string }[];
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <Field>
-      <FieldLabel>{label}</FieldLabel>
-      <Select value={value} items={items} onValueChange={(v) => typeof v === "string" && onChange(v)}>
         <SelectTrigger className="w-full justify-between"><SelectValue /></SelectTrigger>
         <SelectContent>
           {items.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}

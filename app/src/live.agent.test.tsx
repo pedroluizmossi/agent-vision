@@ -11,7 +11,7 @@ import { activeSessionDefaults, taskDefaults, taskCountsDefaults } from "@/test/
 
 const base: Task = { ...taskDefaults,
   id: "aaaaaaaa-2222-3333-4444-555555555555", agent: "codex", prompt: "migrar o banco", cwd: "/p", role: null, model: null,
-  autonomy: "edit", status: "running", created_at: "2026-11-24T00:00:00Z", started_at: new Date().toISOString(), finished_at: null,
+  autonomy: "full", status: "running", created_at: "2026-11-24T00:00:00Z", started_at: new Date().toISOString(), finished_at: null,
   exit_code: null, session_id: null, cost_usd: 0.12, summary: null, retry_of: null, turns: 1,
 };
 const sub: Task = { ...base, id: "bbbbbbbb-2222-3333-4444-555555555555", prompt: "revisar a migração", parent_id: base.id, root_id: base.id };

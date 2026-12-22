@@ -110,7 +110,7 @@ impl Manager {
                     "preset_id": preset.id,
                     "model": preset.model,
                     "effort": preset.effort,
-                    "autonomy": preset.autonomy.unattended(),
+                    "autonomy": preset.autonomy,
                     "isolated": false,
                 }))
                 .map_err(anyhow::Error::from)?;

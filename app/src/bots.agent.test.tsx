@@ -24,7 +24,7 @@ const link: BotLink = {
   role: "portal",
   read: ["content/**/*.md"],
   edit: "propose",
-  ceiling: "edit",
+  ceiling: "full",
   instructions: "",
 };
 

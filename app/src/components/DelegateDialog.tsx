@@ -18,8 +18,7 @@ import { cx } from "@/lib/cx";
 import { projectOf } from "@/lib/projects";
 import { isPrefill } from "@/lib/ask-agent";
 import { isTask } from "@/lib/delegate-form";
-import { askBlock } from "@/lib/autonomy";
-import { useBots, useLiveLimits } from "@/lib/daemon";
+import { useBots } from "@/lib/daemon";
 import { isDelegatePlannedWork } from "@/lib/planned-work";
 import { isDelegateWorkItem } from "@/lib/work-items";
 import type { UserSettings } from "@/lib/user-settings";
@@ -58,9 +57,6 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const trigger = useRef<HTMLButtonElement>(null);
   const unavailable = disabled || projects.length === 0;
   const autonomyLabel = t(`delegate.autonomy.${fields.autonomy}`);
-  const ompEdit = fields.agent === "omp" && fields.autonomy === "edit";
-  const liveSessions = useLiveLimits(open && fields.agent === "claude_code").sessions;
-  const askBlocked = askBlock({ agent: fields.agent, scheduled: fields.schedule != null, compareWith: fields.alsoTo, liveSessions });
   // O atalho para um bot só aparece se houver bot; a lista só é lida com o diálogo aberto.
   const hasBots = (useBots(open).data?.length ?? 0) > 0;
   // O texto vai para o bot; os anexos não (o pedido a um bot só leva texto), e o aviso vai no diálogo dele. Enviado,
@@ -185,7 +181,6 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                     onAutonomyChange={set.autonomy}
                     account={fields.account}
                     onAccountChange={set.account}
-                    askBlocked={askBlocked}
                   />
                   <RunSection
                     planned={!!form.planned}
@@ -238,7 +233,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                 type="submit"
                 disabled={!form.canSubmit}
                 className="bg-primary text-primary-fg border-primary"
-                data-agent-confirm={t(ompEdit ? "delegate.confirmUnsandboxedWrites" : "delegate.confirm", {
+                data-agent-confirm={t("delegate.confirm", {
                   agent: selected?.label ?? t("delegate.defaultAgent"),
                   path: cwd,
                   autonomy: autonomyLabel,

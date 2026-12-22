@@ -24,7 +24,7 @@ const WAIT_TEXT: Record<WaitReasonKind, (task: WaitingTask, t: TFunction) => str
 const RUNNING_WAITS: ReadonlySet<WaitReasonKind> = new Set(["background", "permission"]);
 
 /** Por que a tarefa na fila ainda não começou (horário, tarefa anterior, vaga no projeto) ou, rodando, por que ainda
- * não terminou: um comando em segundo plano segue vivo, ou o agent espera o usuário aprovar uma ferramenta. */
+ * não terminou: um comando em segundo plano segue vivo, ou o agent espera a resposta do usuário. */
 export function waitText(task: WaitingTask, t: TFunction): string | null {
   const waits = task.status === "queued" || (task.status === "running" && task.waiting != null && RUNNING_WAITS.has(task.waiting));
   if (!waits || !task.waiting) return null;

@@ -8,7 +8,7 @@ import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const task: Task = { ...taskDefaults,
   id: "abcdef12-2222-3333-4444-555555555555", agent: "claude_code", prompt: "refatorar", cwd: "/p", role: null, model: null,
-  autonomy: "edit", status: "failed", created_at: "2026-11-24T00:00:00Z", started_at: null, finished_at: null, exit_code: null,
+  autonomy: "full", status: "failed", created_at: "2026-11-24T00:00:00Z", started_at: null, finished_at: null, exit_code: null,
   session_id: "s1", cost_usd: null, summary: "interrompida: o daemon foi reiniciado", retry_of: null, turns: 1, interrupted: true,
 };
 

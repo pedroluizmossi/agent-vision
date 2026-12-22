@@ -42,7 +42,7 @@ passos (agent, bot, vínculos, quando age, acompanhar), cada um com o atalho par
 
 ### Agents
 
-A tela do bot tem o bloco **Agent**, com o rosto, a CLI, o modelo, a autonomia, os comandos liberados e as
+A tela do bot tem o bloco **Agent**, com o rosto, a CLI, o modelo, a autonomia e as
 ferramentas (code-index, ai-memory) do agent, e o atalho **Abrir em Agents**. Mudar o agent muda as próximas
 execuções de todos os bots que o usam.
 
@@ -192,11 +192,15 @@ bots o usam.
 | **Papel** | texto livre (`portal`, `sdk`, `readme`) que vai para o prompt e para a tela |
 | **O que pode ler no destino** | padrões (`**`, `*`, `?`). Em branco, o bot não recebe restrição de caminhos |
 | **Edição** | **Desligada**, **Propor** ou **Permitida**, como orientação ao bot |
-| **Teto de autonomia** | o máximo das execuções automáticas, nunca `full` |
 | **Instruções** | vão para o bot quando ele trabalha com este vínculo |
 
 Nas execuções genéricas, o bot recebe a lista dos projetos vinculados, com o caminho, o papel, o que pode ler e
-se pode editar. O teto limita a autonomia das execuções automáticas.
+se pode editar.
+
+As execuções automáticas rodam com a autonomia do preset do bot, em geral **Total**. Um bot que reage a pull requests
+ou issues lê texto escrito por outras pessoas, e esse texto pode tentar convencê-lo a rodar comandos na sua máquina.
+Num repositório aberto ao público, dê ao bot um preset em **Somente leitura**. Um vínculo criado antes com teto de só
+leitura continua valendo; o diálogo mostra **Passar para Total**.
 
 ## Pausar e apagar
 

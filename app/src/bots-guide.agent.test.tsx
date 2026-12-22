@@ -307,5 +307,5 @@ test("preset só leitura no bot avisa que ele não roda comandos", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Editar gatilhos" }));
   const wizard = within(await screen.findByRole("dialog", { name: "Editar Revisor" }));
   fireEvent.click(wizard.getByRole("button", { name: /Agent e missão/ }));
-  expect(await wizard.findByText(/Este preset é só leitura: o bot lê arquivos, mas não roda comandos/)).toBeTruthy();
+  expect(await wizard.findByText(/Este preset é somente leitura: o bot lê arquivos, mas não roda comandos/)).toBeTruthy();
 });

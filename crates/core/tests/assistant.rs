@@ -137,7 +137,7 @@ async fn no_nivel_total_delegar_executa_e_fica_registrado_e_a_pasta_fora_da_regr
     let dir = folder();
     let project = mgr.add_project(dir.to_str().unwrap(), Some("App".into())).unwrap();
 
-    // Delegar: subtarefa da conversa, com a origem marcada e autonomia completa (em `edit` não roda comando).
+    // Delegar: subtarefa da conversa, com a origem marcada e autonomia `full`.
     let reply = mgr.assistant_call(chat.id, "task_delegate", &json!({ "project": "app", "prompt": "Corrija o login" })).await.unwrap();
     let created: Uuid = parsed(&reply)["id"].as_str().unwrap().parse().unwrap();
     let task = settled(&mgr, created).await;
@@ -164,14 +164,14 @@ async fn no_nivel_total_delegar_executa_e_fica_registrado_e_a_pasta_fora_da_regr
     assert_eq!(row["parent"], json!(chat.id));
 
     // O teto que o usuário gravou no projeto vale: pedir acima dele recusa com o caminho; sem pedido, baixa.
-    mgr.set_terminal_delegation(project.id, Some(Autonomy::Edit)).unwrap();
+    mgr.set_terminal_delegation(project.id, Some(Autonomy::ReadOnly)).unwrap();
     let full = json!({ "project": project.id, "prompt": "Rode tudo", "autonomy": "full" });
     let refused = mgr.assistant_call(chat.id, "task_delegate", &full).await.unwrap_err();
-    assert!(refused.to_string().contains("tem o teto de autonomia edit"), "{refused}");
+    assert!(refused.to_string().contains("tem o teto de autonomia read"), "{refused}");
     assert_eq!(mgr.assistant_actions(chat.id).unwrap().len(), 1, "argumento recusado não vira pedido");
     let reply = mgr.assistant_call(chat.id, "task_delegate", &json!({ "project": project.id, "prompt": "Rode tudo" })).await.unwrap();
     let created: Uuid = parsed(&reply)["id"].as_str().unwrap().parse().unwrap();
-    assert_eq!(settled(&mgr, created).await.spec.autonomy, Autonomy::Edit);
+    assert_eq!(settled(&mgr, created).await.spec.autonomy, Autonomy::ReadOnly);
     mgr.set_terminal_delegation(project.id, Some(Autonomy::Full)).unwrap();
 
     // O teto por hora conta o que executou sem clique.
@@ -322,8 +322,8 @@ async fn mensagem_e_cancelamento_sem_clique_so_nas_tarefas_da_conversa_e_o_resto
     mgr.assistant_call(chat.id, "preset_create", &agent).await.unwrap();
     let preset = mgr.presets().unwrap().into_iter().find(|p| p.name == "Tradutor").unwrap();
     assert_eq!((preset.agent, preset.autonomy, preset.isolated), (AgentKind::ClaudeCode, Autonomy::ReadOnly, false));
-    let ask = json!({ "name": "Livre", "description": "x", "instructions": "x", "autonomy": "ask" });
-    assert!(mgr.assistant_call(chat.id, "preset_create", &ask).await.unwrap_err().to_string().contains("só pelo app"));
+    let odd = json!({ "name": "Livre", "description": "x", "instructions": "x", "autonomy": "root" });
+    assert!(mgr.assistant_call(chat.id, "preset_create", &odd).await.unwrap_err().to_string().contains("autonomia desconhecida"));
     // E dá para delegar ao agent recém-criado, pelo nome.
     let reply = mgr.assistant_call(chat.id, "task_delegate", &json!({ "project": "App", "prompt": "Traduza o README", "preset": "tradutor" })).await.unwrap();
     assert_eq!(parsed(&reply)["agent"], "Claude Code", "{reply}");
@@ -396,10 +396,10 @@ async fn chamado_de_outra_conversa_o_assistente_so_muda_o_projeto_dela() {
     assert!(mgr.assistant_ask(root.id, "x").unwrap_err().to_string().contains("já é uma conversa do assistente"));
     assert!(mgr.assistant_ask(chat.id, "  ").is_err());
 
-    // A conversa do assistente nasce como subtarefa de quem chamou, com a autonomia de quem chamou (aqui, `edit`:
-    // o nível total não a sobe) e com o projeto no alcance.
+    // A conversa do assistente nasce como subtarefa de quem chamou, com a autonomia de quem chamou
+    // e com o projeto no alcance.
     let asked = mgr.assistant_ask(chat.id, "Delegue a correção do login").unwrap();
-    assert_eq!((asked.parent_id, asked.spec.autonomy, asked.spec.cwd.as_str()), (Some(chat.id), Autonomy::Edit, app.path.as_str()));
+    assert_eq!((asked.parent_id, asked.spec.autonomy, asked.spec.cwd.as_str()), (Some(chat.id), Autonomy::Full, app.path.as_str()));
     assert!(asked.spec.chat && asked.title.as_deref() == Some("Assistente: Delegue a correção do login"), "{:?}", asked.title);
     assert!(Manager::uses_assistant_tools(&asked));
     let helper = settled(&mgr, asked.id).await;
@@ -413,7 +413,7 @@ async fn chamado_de_outra_conversa_o_assistente_so_muda_o_projeto_dela() {
     let mine: Uuid = parsed(&reply)["id"].as_str().unwrap().parse().unwrap();
     let mine = settled(&mgr, mine).await;
     // E o que ele delega dali também não passa da autonomia de quem chamou.
-    assert_eq!((mine.spec.cwd.as_str(), mine.spec.autonomy), (app.path.as_str(), Autonomy::Edit));
+    assert_eq!((mine.spec.cwd.as_str(), mine.spec.autonomy), (app.path.as_str(), Autonomy::Full));
     assert_eq!(parsed(&mgr.assistant_call(helper.id, "projects", &json!({})).await.unwrap()).as_array().unwrap().len(), 2);
 
     // Fora do alcance pede o clique em qualquer nível: outro projeto, e o que vale para todos.
@@ -506,7 +506,7 @@ async fn a_conversa_do_assistente_roda_com_a_autonomia_do_nivel() {
     let app = mgr.add_project(folder().to_str().unwrap(), Some("App".into())).unwrap();
     let caller = settled(&mgr, mgr.submit(serde_json::from_value(json!({ "agent": "claude_code", "prompt": "oi", "cwd": app.path, "autonomy": "edit", "chat": true })).unwrap()).unwrap().id).await;
     let scoped = settled(&mgr, mgr.assistant_ask(caller.id, "veja as tarefas").unwrap().id).await;
-    assert_eq!(scoped.spec.autonomy, Autonomy::Edit);
+    assert_eq!(scoped.spec.autonomy, Autonomy::Full);
 }
 
 #[tokio::test]

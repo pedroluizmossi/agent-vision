@@ -1,6 +1,6 @@
 # 0028. Sessão viva do Claude Code pelo protocolo stream-json
 
-- **Estado:** proposta
+- **Estado:** proposta. A aprovação de ferramentas (`ask`) foi substituída pela [0050](0050-dois-niveis-de-autonomia.md)
 - **Data:** 2026-12-05
 
 ## Contexto

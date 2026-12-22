@@ -10,7 +10,7 @@ const project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_
 const omp: AgentInfo = { kind: "omp", label: "Oh My Pi", binary: "omp", path: "/usr/bin/omp", available: true };
 const failed: Task = { ...taskDefaults,
   id: "dddddddd-2222-3333-4444-555555555555", agent: "claude_code", prompt: "crie as anotações", cwd: "/projetos/meu app",
-  role: null, model: null, autonomy: "edit", status: "failed", failure: "rate_limit", chat: true, created_at: "2026-11-24T00:00:00Z",
+  role: null, model: null, autonomy: "full", status: "failed", failure: "rate_limit", chat: true, created_at: "2026-11-24T00:00:00Z",
   started_at: null, finished_at: null, exit_code: 1, session_id: "s-claude", cost_usd: null, summary: null, retry_of: null, turns: 1,
 };
 
@@ -42,7 +42,7 @@ function setup(path: string, tasks: Task[] = []) {
     constructor() { queueMicrotask(() => this.onopen?.()); }
     close() {}
   });
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", autonomy: "edit" }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", autonomy: "full" }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
@@ -57,6 +57,6 @@ test("a conversa que parou pela cota continua com outro agent, com o histórico"
   expect(dialog.getByText(/recebe o pedido original, os arquivos tocados e as últimas mensagens/)).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "Continuar" }));
   await waitFor(() => expect(start).toHaveBeenCalledWith("claude_code", "s-claude", {
-    prompt: "Continue de onde a conversa parou.", autonomy: "edit", chat: true, to: "omp",
+    prompt: "Continue de onde a conversa parou.", autonomy: "full", chat: true, to: "omp",
   }));
 });

@@ -718,7 +718,7 @@ settings = "settings.schema.json"
 [permissions]
 network = false
 scopes = ["tasks:read", "tasks:write"]
-max_autonomy = "edit"
+max_autonomy = "full"
 "#;
 
     const ESQUEMA: &str = r#"{"fields": [
@@ -745,7 +745,7 @@ max_autonomy = "edit"
         let registry = Registry::new(Some(tmp.path().to_owned()));
         let manager = manager();
         let old = escrever(tmp.path(), "teste", MANIFESTO);
-        let approval = pedido(&["tasks:read", "tasks:write"], Some(Autonomy::Edit));
+        let approval = pedido(&["tasks:read", "tasks:write"], Some(Autonomy::Full));
         registry.enable(&manager, "teste", approval.clone()).unwrap();
         std::fs::remove_dir_all(old).unwrap();
         let stage = super::super::dev::Staging::new(tmp.path(), "teste").unwrap();
@@ -778,7 +778,7 @@ max_autonomy = "edit"
         let registry = Registry::new(Some(tmp.path().to_owned()));
         let manager = manager();
         let manifest = MANIFESTO.replace("scopes = [\"tasks:read\", \"tasks:write\"]", "scopes = []")
-            .replace("max_autonomy = \"edit\"", "");
+            .replace("max_autonomy = \"full\"", "");
         let dir = escrever(tmp.path(), "teste", &manifest);
         let mut req = pedido(&[], None);
         registry.enable(&manager, "teste", req.clone()).unwrap();
@@ -804,7 +804,7 @@ max_autonomy = "edit"
         );
         let com_acoes = com_acoes
             .replace("scopes = [\"tasks:read\", \"tasks:write\"]", "scopes = []")
-            .replace("max_autonomy = \"edit\"", "");
+            .replace("max_autonomy = \"full\"", "");
         let dir = escrever(tmp.path(), "teste", &com_acoes);
         let base = pedido(&[], None);
         // Sem pedir, nada liberado (como antes).
@@ -897,7 +897,7 @@ max_autonomy = "edit"
         assert!(registry.approved(&m).unwrap().is_empty());
 
         // Ordem dos escopos não importa.
-        let ligado = registry.enable(&m, "fluxo", pedido(&["tasks:write", "tasks:read"], Some(Autonomy::Edit))).unwrap();
+        let ligado = registry.enable(&m, "fluxo", pedido(&["tasks:write", "tasks:read"], Some(Autonomy::Full))).unwrap();
         assert_eq!(ligado.status, PluginStatus::Enabled);
         assert!(ligado.approved_at.is_some());
         assert_eq!(ligado.approved.as_ref().unwrap().version, "0.1.0");
@@ -938,7 +938,7 @@ max_autonomy = "edit"
         assert!(registry.approved_plugin(&m, "fluxo").unwrap().is_none());
 
         // Aprovar de novo com o que a tela mostra agora.
-        let mut novo = pedido(&["tasks:read", "tasks:write"], Some(Autonomy::Edit));
+        let mut novo = pedido(&["tasks:read", "tasks:write"], Some(Autonomy::Full));
         novo.network = true;
         assert_eq!(registry.enable(&m, "fluxo", novo).unwrap().status, PluginStatus::Enabled);
 
@@ -965,12 +965,12 @@ max_autonomy = "edit"
     #[test]
     fn mudar_escopo_comando_ou_autonomia_pede_aprovacao() {
         let tmp = tempfile::tempdir().unwrap();
-        let dir = escrever(tmp.path(), "fluxo", MANIFESTO);
+        let leitor = MANIFESTO.replace("max_autonomy = \"full\"", "max_autonomy = \"read_only\"");
+        let dir = escrever(tmp.path(), "fluxo", &leitor);
         let registry = Registry::new(Some(tmp.path().to_owned()));
         let m = manager();
-        registry.enable(&m, "fluxo", pedido(&["tasks:read", "tasks:write"], Some(Autonomy::Edit))).unwrap();
+        registry.enable(&m, "fluxo", pedido(&["tasks:read", "tasks:write"], Some(Autonomy::ReadOnly))).unwrap();
         let alterado = MANIFESTO
-            .replace("max_autonomy = \"edit\"", "max_autonomy = \"full\"")
             .replace("\"tasks:read\", ", "\"tasks:read\", \"tasks:delete\", ")
             .replace("[\"bin/plugin\"]", "[\"bin/plugin\", \"--x\"]");
         std::fs::write(dir.join("plugin.toml"), alterado.replace("ID", "fluxo")).unwrap();
@@ -1008,10 +1008,10 @@ max_autonomy = "edit"
         let registry = Registry::new(Some(tmp.path().to_owned()));
         let m = manager();
         for errado in [
-            pedido(&["tasks:read"], Some(Autonomy::Edit)),
+            pedido(&["tasks:read"], Some(Autonomy::Full)),
             pedido(&["tasks:read", "tasks:write"], Some(Autonomy::ReadOnly)),
-            EnableRequest { network: true, ..pedido(&["tasks:read", "tasks:write"], Some(Autonomy::Edit)) },
-            EnableRequest { command: vec!["outro".into()], ..pedido(&["tasks:read", "tasks:write"], Some(Autonomy::Edit)) },
+            EnableRequest { network: true, ..pedido(&["tasks:read", "tasks:write"], Some(Autonomy::Full)) },
+            EnableRequest { command: vec!["outro".into()], ..pedido(&["tasks:read", "tasks:write"], Some(Autonomy::Full)) },
         ] {
             assert!(matches!(registry.enable(&m, "fluxo", errado), Err(PluginError::ApprovalMismatch)));
         }
@@ -1025,7 +1025,7 @@ max_autonomy = "edit"
         escrever(tmp.path(), "ruim", &MANIFESTO.replace("api = 1", "api = 9"));
         let registry = Registry::new(Some(tmp.path().to_owned()));
         let m = manager();
-        let ok = pedido(&["tasks:read", "tasks:write"], Some(Autonomy::Edit));
+        let ok = pedido(&["tasks:read", "tasks:write"], Some(Autonomy::Full));
         assert!(matches!(registry.enable(&m, "ruim", ok.clone()), Err(PluginError::ManifestInvalid(_))));
         assert!(matches!(registry.enable(&m, "nada", ok.clone()), Err(PluginError::NotFound(_))));
         assert!(matches!(registry.enable(&m, "..", ok), Err(PluginError::NotFound(_))));

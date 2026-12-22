@@ -27,14 +27,13 @@
 //! - **Só o `Manager` escreve no stdin**, por [`LiveHandle`]; o `Runner` nunca manda duas mensagens sem um `result`
 //!   entre elas.
 //! - **Pedido da CLI que o host não atende é recusado na hora:** num processo sem `--permission-prompt-tool`, ou num
-//!   que o tem só para as perguntas (autonomia que não é `ask`, inclusive `full`, que ainda pede a remoção de caminho
-//!   crítico), um `can_use_tool` de outra ferramenta recebe `deny` com o motivo, e outro `control_request`, erro.
+//!   que o tem só para as perguntas (`full` ainda pede a remoção de caminho crítico), um `can_use_tool` de outra ferramenta recebe `deny` com o motivo, e outro `control_request`, erro.
 //!   Nenhum evento vai ao log.
 //! - **Perguntas (`AskUserQuestion`, ADR 0030):** o processo de uma tarefa com alguém para responder abre com
-//!   `--permission-prompt-tool stdio` em qualquer autonomia, e a pergunta é um pedido como os de permissão, aberto até
+//!   `--permission-prompt-tool stdio` em qualquer autonomia, e a pergunta fica aberta até
 //!   a resposta, o prazo, o cancelamento ou a queda. A resposta (`PermissionAnswer.answers`) só passa com uma
 //!   resposta para cada pergunta, conferida contra as do pedido, e volta à CLI em `updatedInput.answers`.
-//! - **Aprovação (`ask`, ADR 0028):** no processo aberto com `--permission-prompt-tool stdio`, o `can_use_tool` vira
+//! - **Pedidos abertos:** no processo aberto com `--permission-prompt-tool stdio`, o `can_use_tool` de uma pergunta vira
 //!   `EventKind::PermissionRequest` na linha entregue ao turno e fica aberto só aqui, no [`Actor`] (pedidos abertos
 //!   não sobrevivem ao processo). Todo pedido tem fim, sempre com um `EventKind::PermissionDecision` entregue como
 //!   [`Out::Event`]: a resposta do usuário (`Manager::answer_permission`, que o [`Actor`] escreve: vale a primeira),
@@ -716,8 +715,8 @@ impl Manager {
             return Err("a CLI abriu sem entrada ou saída".into());
         };
         let token = inv.env.iter().find(|(k, _)| k == MCP_TOKEN_ENV).map(|(_, v)| v.clone());
-        // Só o processo aberto com `--permission-prompt-tool` manda os pedidos ao host: o de uma tarefa `ask` ou o de
-        // uma com alguém para responder às perguntas (ADR 0030). Quem aprova o resto é a autonomia da tarefa.
+        // Só o processo aberto com `--permission-prompt-tool` manda os pedidos ao host: o de uma tarefa com
+        // alguém para responder às perguntas (ADR 0030).
         let ask = agent == AgentKind::ClaudeCode && inv.args.iter().any(|a| a == session::PROMPT_TOOL_FLAG);
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (out_tx, out_rx) = mpsc::unbounded_channel();
@@ -805,7 +804,7 @@ impl Manager {
         Ok((handle, out_rx, OPEN_CLAIM))
     }
 
-    /// Responde um pedido de permissão aberto de uma tarefa `ask` (ADR 0028): o dono do processo escreve `allow`
+    /// Responde uma pergunta aberta do agent (ADR 0030): o dono do processo escreve `allow`
     /// (com a sugestão escolhida, só na sessão) ou `deny` (com o motivo) e entrega o `PermissionDecision` ao turno,
     /// que o grava com a numeração dele. Vale a primeira resposta: pedido já decidido, cancelado pela CLI ou de
     /// outra tarefa devolve [`ManagerError::PermissionNotOpen`]. Não pega `claims` (o [`Actor`] decide sozinho qual
@@ -992,7 +991,7 @@ struct Actor {
     /// A CLI já emitiu `ready` (Oh My Pi `--mode rpc`).
     ready: bool,
     ready_waiter: Option<oneshot::Sender<Result<(), String>>>,
-    /// O processo foi aberto com `--permission-prompt-tool stdio` (tarefa `ask`): os pedidos esperam o usuário.
+    /// O processo foi aberto com `--permission-prompt-tool stdio`: as perguntas esperam o usuário.
     ask: bool,
     /// Os pedidos de permissão abertos, na ordem em que chegaram. Só aqui: não sobrevivem ao processo.
     asks: Vec<OpenAsk>,
@@ -1280,31 +1279,18 @@ impl Actor {
     }
 
     /// Um `can_use_tool`. No processo com `--permission-prompt-tool`, com um turno para mostrar, a pergunta
-    /// (`AskUserQuestion`) e, numa tarefa `ask`, o pedido de permissão ficam abertos e vão ao log na linha; senão,
-    /// `deny` na hora, com o motivo, e nada no log.
+    /// (`AskUserQuestion`) fica aberta e vai ao log na linha; todo o resto leva `deny` na hora, com o motivo, e nada
+    /// no log: o que a autonomia não libera ninguém aprova (ADR 0050).
     async fn permission(&mut self, request: PermissionRequest, line: &mut session::Line) {
-        let approves = self.approves();
-        // A regra que faz o serviço perguntar vai em toda sessão que manda pedidos ao host (ADR 0032); fora do `ask`
-        // a ferramenta já estava liberada, e a resposta é a da CLI sem a regra.
-        if !approves && session::service_ask_rules().contains(&request.tool) {
-            self.write(&session::allow(&request.request_id, &request.input, &[])).await;
-            return;
-        }
-        let shown = request.tool == crate::model::QUESTION_TOOL || approves;
-        if self.ask && shown && (self.turn.is_some() || self.held.is_some()) {
+        let shown = self.ask && request.tool == crate::model::QUESTION_TOOL;
+        if shown && (self.turn.is_some() || self.held.is_some()) {
             line.events.push(request.event());
             self.asks.push(OpenAsk { deadline: Instant::now() + self.permission_timeout, request });
             return;
         }
-        let why = if self.ask && shown { NO_TURN } else { DENIED };
+        let why = if shown { NO_TURN } else { DENIED };
         tracing::warn!(task = %self.id, tool = %request.tool, "a CLI pediu permissão sem o host poder aprovar; negado");
         self.write(&session::deny(&request.request_id, why)).await;
-    }
-
-    /// A tarefa aprova ferramentas (autonomia `ask`, lida agora: ela muda por controle, sem reabrir o processo).
-    fn approves(&self) -> bool {
-        let Some(mgr) = self.manager() else { return false };
-        off_runtime(|| mgr.inner.store.get_task(self.id)).ok().flatten().is_some_and(|t| t.spec.autonomy == crate::model::Autonomy::Ask)
     }
 
     async fn write(&mut self, line: &str) -> bool {

@@ -35,7 +35,6 @@ export const formatGlobs = (globs: readonly string[]) => globs.join("\n");
 
 export type LinkProblem =
   | { kind: "linkProjects" }
-  | { kind: "linkCeiling" }
   | { kind: "tooManyGlobs" }
   | { kind: "glob"; pattern: string; error: GlobError };
 
@@ -43,7 +42,6 @@ export type LinkProblem =
 export function linkProblems(link: BotLinkInput): LinkProblem[] {
   const problems: LinkProblem[] = [];
   if (!link.from_project || !link.to_project) problems.push({ kind: "linkProjects" });
-  if (link.ceiling === "full") problems.push({ kind: "linkCeiling" });
   if (link.read.length > MAX_GLOBS) problems.push({ kind: "tooManyGlobs" });
   for (const pattern of link.read) {
     const error = validateGlob(pattern);
@@ -67,7 +65,7 @@ export function emptyLink(): BotLinkInput {
     role: "",
     read: [],
     edit: "propose",
-    ceiling: "edit",
+    ceiling: "full",
     instructions: "",
   };
 }

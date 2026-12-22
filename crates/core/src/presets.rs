@@ -8,9 +8,9 @@
 //!   com o code-index configurado (`Manager::ensure_code_index_assistant`).
 //! - Subiu [`VERSION`]: os que existem recebem a definição nova (descrição, instruções, autonomia, worktree
 //!   e delegação); nome, modelo, esforço, conexões, skills e plugins continuam os do usuário.
-//!   Os comandos liberados só entram onde a lista está vazia. Acessos antigos às integrações são preservados.
-//! - Os de trabalho (todos menos o Assistente code-index, que é a ajuda e só lê) vêm com Pode editar, qualquer
-//!   comando e, no Windows, as integrações nativas. No Linux o usuário escolhe os plugins.
+//!   Acessos antigos às integrações são preservados.
+//! - Os de trabalho (todos menos o Assistente code-index, que é a ajuda e só lê) vêm com Total e,
+//!   no Windows, as integrações nativas. No Linux o usuário escolhe os plugins.
 //!   Um preset padrão apagado não volta.
 //! - A CLI de cada um é a primeira instalada na ordem de preferência ([`Definition::agents`]), conferida na
 //!   criação e a cada atualização.
@@ -70,7 +70,6 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
         ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
-        commands: Vec::new(),
         connections: Vec::new(),
         skills: Vec::new(),
         avatar: None,
@@ -87,7 +86,7 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
                 "Implementador",
                 "Escreve ou altera código a partir de uma especificação clara. Trabalha numa worktree própria.",
                 AgentKind::Codex,
-                Autonomy::Edit,
+                Autonomy::Full,
                 true,
                 "Implemente exatamente o que foi pedido, seguindo as convenções do repositório (leia o \
                  AGENTS.md ou o CLAUDE.md, se houver). Rode os testes e verificações do projeto antes de \
@@ -141,7 +140,7 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
                 "Tech lead",
                 "Recebe uma tarefa maior, divide o trabalho, delega a implementação e a revisão e junta o resultado.",
                 AgentKind::ClaudeCode,
-                Autonomy::Edit,
+                Autonomy::Full,
                 false,
                 format!(
                     "Você coordena outros agents pelas ferramentas do agent-vision. Entenda a tarefa (use o \
@@ -193,8 +192,7 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
     // A ajuda é só leitura. No Windows os plugins ainda estão bloqueados.
     if definition.key != CODE_INDEX_ASSISTANT {
         let input = &mut definition.input;
-        input.autonomy = Autonomy::Edit;
-        input.commands = vec![crate::model::ANY_COMMAND.to_owned()];
+        input.autonomy = Autonomy::Full;
         input.code_index = cfg!(windows);
         input.ai_memory = cfg!(windows);
     }
@@ -242,7 +240,6 @@ pub fn apply(existing: &Preset, definition: &Definition, delegates: Vec<Uuid>, a
         instructions: input.instructions.clone(),
         delegates_to,
         code_index: existing.code_index || input.code_index,
-        commands: if existing.commands.is_empty() { input.commands.clone() } else { existing.commands.clone() },
         ai_memory: existing.ai_memory || input.ai_memory,
         builtin: Some(definition.key.to_owned()),
         ..existing.clone()
@@ -319,8 +316,7 @@ mod tests {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
-            commands: Vec::new(),
-            connections: Vec::new(),
+                connections: Vec::new(),
             skills: Vec::new(),
             builtin: None,
             avatar: None,
@@ -334,18 +330,16 @@ mod tests {
         for key in BUILTIN {
             let def = definition(key, |_| None).unwrap();
             assert_eq!(def.key, key);
-            // Comando liberado pede pelo menos `edit` (o mesmo que o salvar do preset garante).
-            assert!(def.input.commands.is_empty() || def.input.autonomy >= Autonomy::Edit, "{key}");
             assert!(def.delegates.iter().all(|d| BUILTIN.iter().position(|k| k == d) < BUILTIN.iter().position(|k| *k == key)));
         }
         assert!(definition("outro", |_| None).is_none());
         for key in [IMPLEMENTER, REVIEWER, RESEARCHER, TECH_LEAD] {
             let input = definition(key, |_| None).unwrap().input;
-            assert_eq!((input.autonomy, input.commands.as_slice()), (Autonomy::Edit, ["*".to_owned()].as_slice()), "{key}");
+            assert_eq!(input.autonomy, Autonomy::Full, "{key}");
             assert_eq!((input.code_index, input.ai_memory), (cfg!(windows), cfg!(windows)), "{key}");
         }
         let help = definition(CODE_INDEX_ASSISTANT, |_| None).unwrap().input;
-        assert_eq!((help.autonomy, help.commands.len(), help.ai_memory), (Autonomy::ReadOnly, 0, false));
+        assert_eq!((help.autonomy, help.ai_memory), (Autonomy::ReadOnly, false));
         assert!(help.code_index);
     }
 
@@ -408,11 +402,6 @@ mod tests {
         assert_eq!(updated.skills, vec!["x".to_owned()]);
         assert_eq!(updated.delegates_to, vec![extra]);
         assert_eq!(updated.instructions, def.input.instructions);
-        // Comandos: a lista do usuário fica; vazia, recebe a da definição.
-        let implementer = definition(IMPLEMENTER, |_| None).unwrap();
-        let mine_gh = Preset { commands: vec!["gh".into()], ..mine.clone() };
-        assert_eq!(apply(&mine_gh, &implementer, Vec::new(), AgentKind::Codex).commands, vec!["gh".to_owned()]);
-        assert_eq!(apply(&mine, &implementer, Vec::new(), AgentKind::Codex).commands, vec!["*".to_owned()]);
         assert_eq!(updated.builtin.as_deref(), Some(CODE_INDEX_ASSISTANT));
     }
 }

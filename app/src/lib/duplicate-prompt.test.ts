@@ -14,7 +14,7 @@ function task(extra: Partial<Task> = {}): Task {
     cwd: "/home/dev/projeto",
     role: null,
     model: null,
-    autonomy: "edit",
+    autonomy: "full",
     status: "running",
     created_at: "2026-11-24T11:00:00Z",
     started_at: "2026-11-24T11:00:00Z",

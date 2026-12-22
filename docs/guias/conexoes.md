@@ -224,8 +224,8 @@ Noutra CLI com suporte a skills, grave o texto na pasta dela: `av mcp skill > <p
 ## Delegar do terminal
 
 Uma CLI com MCP aberta na pasta de um projeto pode delegar tarefas ao agent-vision, sem ser um dos agents
-que ele executa. Em **Visão do projeto → Delegação pelo terminal**, a **Permissão máxima** vem em **Total**:
-vale em todo projeto cadastrado, até você baixar ou desligar ali. Depois de mudar, reconecte o MCP na CLI. `av mcp status` mostra o que está valendo.
+que ele executa. Em **Visão do projeto → Delegação pelo terminal**, **Deixar os terminais delegarem** vem ligado:
+vale em todo projeto cadastrado, até você desligar ali. Depois de mudar, reconecte o MCP na CLI. `av mcp status` mostra o que está valendo.
 
 - As ferramentas são as da [orquestração](orquestracao.md), sem itens planejados e sem a entrega automática do resultado (use `wait`): `list_agents`,
   `delegate`, `wait`, `result`, `send`, `cancel`, `merge` e `discard`. Quem executa é o Claude Code, o Codex
@@ -241,8 +241,9 @@ vale em todo projeto cadastrado, até você baixar ou desligar ali. Depois de mu
   terminal; siga pelo app ou pela CLI `av` (`av show <id>`, `av diff <id>`, `av merge <id>`).
 - O `wait` do terminal espera no máximo 50 s por chamada (um pedido maior vale como 50 s), porque algumas CLIs
   desistem da chamada de ferramenta em 60 s; chame de novo para continuar esperando.
-- `full` só vale se a chamada pedir **e** a permissão máxima for Total; sem pedir, vale no máximo Pode editar. Nesse caso, um texto malicioso lido pelo agent pode
-  pedir uma tarefa sem sandbox: mantenha a aprovação de ferramentas da CLI ligada.
+- A tarefa roda com a autonomia pedida na chamada, a do preset ou, sem elas, `full`. Um projeto que estava limitado a
+  só leitura continua assim até você desligar e ligar a delegação de novo.
+- Um texto malicioso lido pelo agent do terminal pode pedir uma tarefa sem sandbox: mantenha a aprovação de ferramentas da CLI ligada.
 - O `av` precisa ser da mesma versão do daemon.
 
 Para ligar outra CLI, registre o servidor stdio `av mcp`:

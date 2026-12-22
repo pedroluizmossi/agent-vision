@@ -13,7 +13,7 @@ const project: Project = { id: "p1", name: "Meu app", path: "/home/dev/app", cre
 const technicalExecution: Task = {
   ...taskDefaults,
   id: "00000000-2222-3333-4444-555555555555",
-  agent: "claude_code", prompt: "Implementar busca", cwd: project.path, autonomy: "edit", status: "completed",
+  agent: "claude_code", prompt: "Implementar busca", cwd: project.path, autonomy: "full", status: "completed",
   created_at: "2026-11-24T00:00:00Z", started_at: null, finished_at: null, exit_code: 0,
   session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1,
 };
@@ -620,7 +620,7 @@ test("executar feature abre o Delegar com o preset coordenador e as tarefas no p
   const second = item({ id: "second", title: "Tela de busca", parent_id: feature.id, dependencies: [first.id] });
   vi.spyOn(api, "plannedWork").mockResolvedValue([feature, first, second]);
   const preset = (id: string, name: string) => ({
-    id, name, description: "", agent: "claude_code" as const, model: null, effort: null, autonomy: "edit" as const,
+    id, name, description: "", agent: "claude_code" as const, model: null, effort: null, autonomy: "full" as const,
     isolated: false, instructions: "", delegates_to: [], code_index: false, ai_memory: false,
     mcp_servers: [], plugin_tools: [], connections: [], skills: [], created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
   });

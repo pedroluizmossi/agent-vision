@@ -186,7 +186,7 @@ export function planApprovalNotification(settings: UserSettings, view: ViewState
   };
 }
 
-/** Avisa que o agent espera o usuário aprovar uma ferramenta, conforme Configurações → Notificações. */
+/** Avisa que o agent espera a resposta do usuário, conforme Configurações → Notificações. */
 export function notifyApproval(task: Task) {
   if (dndUntil()) return;
   const delivery = planApprovalNotification(loadUserSettings(), {

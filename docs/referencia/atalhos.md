@@ -82,7 +82,7 @@ Escopo `conversation`. Valem com o foco no campo de uma conversa (tela da tarefa
 | Ação | Teclas padrão | Grupo | Também com o foco em | Na paleta | Id |
 |---|---|---|---|---|---|
 | Parar o turno do agent (no campo da conversa) | `Esc` | Tarefas | campo de texto | não | `conversation.stop` |
-| Trocar a autonomia da próxima mensagem: pode editar, perguntar, só leitura (no campo da conversa) | `Alt+M` | Tarefas | campo de texto | não | `conversation.cycleMode` |
+| Alternar a autonomia da próxima mensagem entre total e somente leitura (no campo da conversa) | `Alt+M` | Tarefas | campo de texto | não | `conversation.cycleMode` |
 
 ## Janela Serviços
 

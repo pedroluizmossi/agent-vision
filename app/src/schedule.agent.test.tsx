@@ -22,7 +22,7 @@ test("agendar envia o horário e a repetição, e a tarefa mostra quando roda", 
   const local = `${later.getFullYear()}-${pad(later.getMonth() + 1)}-${pad(later.getDate())}T22:00`;
   const scheduled: Task = { ...taskDefaults,
     id: "abcdef12-2222-3333-4444-555555555555", agent: "claude_code", prompt: "rodar os testes noturnos", cwd: "/projetos/meu app",
-    role: null, model: null, autonomy: "edit", status: "queued", created_at: new Date().toISOString(), started_at: null,
+    role: null, model: null, autonomy: "full", status: "queued", created_at: new Date().toISOString(), started_at: null,
     finished_at: null, exit_code: null, session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1,
     start_at: later.toISOString(), repeat_daily: true,
   };

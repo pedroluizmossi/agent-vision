@@ -344,7 +344,7 @@ mod tests {
         assert_eq!(schema["required"], json!(["query"]));
         assert!(catalog.instructions.unwrap().contains("não passe workspace nem project"));
 
-        let edit = AiMemorySource { service, cwd: dir, autonomy: Autonomy::Edit };
+        let edit = AiMemorySource { service, cwd: dir, autonomy: Autonomy::Full };
         assert_eq!(names(&edit.catalog().await.unwrap()), ["memory_query", "memory_write_page"]);
     }
 

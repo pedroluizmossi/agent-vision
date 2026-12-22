@@ -66,8 +66,8 @@ export function ProjectDefaultsForm({ project, onDraft }: {
           [[ANY, fallback(inherited?.agent ? AGENT_LABEL[inherited.agent] : undefined)], ...Object.entries(AGENT_LABEL)],
           (v) => setDraft((d) => ({ ...d, agent: isAgentKind(v) ? v : null })))}
         {choose(t("projectDefaults.autonomy"), draft.autonomy ?? ANY,
-          [[ANY, fallback(inherited?.autonomy ? t(`delegate.autonomy.${inherited.autonomy}`) : undefined)], ["read_only", t("delegate.autonomy.read_only")], ["edit", t("delegate.autonomy.edit")]],
-          (v) => setDraft((d) => ({ ...d, autonomy: v === "read_only" || v === "edit" ? v : null })))}
+          [[ANY, fallback(inherited?.autonomy ? t(`delegate.autonomy.${inherited.autonomy}`) : undefined)], ["read_only", t("delegate.autonomy.read_only")], ["full", t("delegate.autonomy.full")]],
+          (v) => setDraft((d) => ({ ...d, autonomy: v === "read_only" || v === "full" ? v : null })))}
         {choose(t("projectDefaults.worktree"), draft.isolated == null ? ANY : draft.isolated ? "yes" : "no",
           [[ANY, fallback(inherited?.isolated == null ? undefined : t(inherited.isolated ? "projectDefaults.yes" : "projectDefaults.no"))], ["yes", t("projectDefaults.yes")], ["no", t("projectDefaults.no")]],
           (v) => setDraft((d) => ({ ...d, isolated: v === ANY ? null : v === "yes" })))}

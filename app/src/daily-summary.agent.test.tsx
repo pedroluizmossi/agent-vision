@@ -23,7 +23,7 @@ test("o resumo de ontem não leva a tarefa criada à meia-noite de hoje", () => 
   const now = new Date(2026, 10, 24, 15, 0);
   const t = ((key: string) => key) as never;
   const task = (id: string, at: Date): Task => ({
-    ...taskDefaults, id, agent: "codex", prompt: id, cwd: "/p", role: null, model: null, autonomy: "edit", status: "completed",
+    ...taskDefaults, id, agent: "codex", prompt: id, cwd: "/p", role: null, model: null, autonomy: "full", status: "completed",
     created_at: at.toISOString(), started_at: null, finished_at: null, exit_code: 0, session_id: null, cost_usd: null,
     summary: null, retry_of: null, turns: 1,
   });
@@ -38,7 +38,7 @@ test("resumo do dia agrupa por projeto e copia o Markdown", async () => {
   const now = new Date().toISOString();
   const base: Task = { ...taskDefaults,
     id: "aaaaaaaa-2222-3333-4444-555555555555", agent: "codex", prompt: "migrar o banco", cwd: "/projetos/meu app", role: null, model: null,
-    autonomy: "edit", status: "completed", created_at: now, started_at: null, finished_at: null, exit_code: 0, session_id: null,
+    autonomy: "full", status: "completed", created_at: now, started_at: null, finished_at: null, exit_code: 0, session_id: null,
     cost_usd: 1.5, summary: "Migração aplicada.\nDetalhes...", retry_of: null, turns: 1,
   };
   const tasks: Task[] = [

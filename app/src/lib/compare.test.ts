@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { FileDiff, Task } from "@/api";
 import { changedLines, compareCandidates, compareIds, elapsedMs, mergeFiles, winners } from "@/lib/compare";
 
-const base = { agent: "codex", cwd: "/p", autonomy: "edit", status: "completed", created_at: "", started_at: null, finished_at: null, exit_code: 0, session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1 } as const;
+const base = { agent: "codex", cwd: "/p", autonomy: "full", status: "completed", created_at: "", started_at: null, finished_at: null, exit_code: 0, session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1 } as const;
 const t = (id: string, prompt: string, extra: Partial<Task> = {}): Task => ({ ...base, id, prompt, ...extra }) as Task;
 
 test("candidatos: reenvios e mesmo prompt, sem subtarefas", () => {

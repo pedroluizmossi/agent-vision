@@ -12,9 +12,9 @@ import { useAgentLogins, useAgents, usePresets } from "@/lib/daemon";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { accountLogin, preferredAgent, useSetupState } from "@/lib/setup-wizard";
 import { AgentFace } from "@/components/TaskFace";
+import { AUTONOMIES } from "@/lib/autonomy";
 import { EntityAvatar } from "@/components/EntityAvatar";
 
-const AUTONOMIES: readonly Autonomy[] = ["read_only", "edit", "full"];
 const CARD = "border-line flex items-start gap-2 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary";
 
 /**
@@ -80,7 +80,7 @@ export function DefaultsStep() {
         <RadioGroup
           value={settings.autonomy}
           onValueChange={(v) => AUTONOMIES.includes(v as Autonomy) && update({ autonomy: v as Autonomy })}
-          className="grid gap-2 sm:grid-cols-3"
+          className="grid gap-2 sm:grid-cols-2"
         >
           {AUTONOMIES.map((level) => (
             <label key={level} className={CARD}>
@@ -89,16 +89,13 @@ export function DefaultsStep() {
               </Radio>
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span className="font-medium">{t(`delegate.autonomy.${level}`)}</span>
-                <span className={level === "full" ? "text-failed text-xs" : "text-muted-fg text-xs"}>
+                <span className="text-muted-fg text-xs">
                   {t(`delegate.autonomyHint.${level}`)}
                 </span>
               </span>
             </label>
           ))}
         </RadioGroup>
-        {settings.agent === "omp" && settings.autonomy === "edit" && (
-          <p className="text-cancelled text-xs">{t("setup.defaults.ompEdit")}</p>
-        )}
       </Field>
 
       <Field>

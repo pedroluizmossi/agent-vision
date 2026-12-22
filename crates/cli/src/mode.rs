@@ -1,6 +1,6 @@
 //! Modos do `av run --mode` e o aviso de pasta ocupada. O modo só preenche campos que o pedido já tem
 //! (preset, worktree e revisor), com o mesmo contrato do Delegar do app; o daemon não conhece modos.
-//! **Nenhum modo dá autonomia total**: ela só vem de `--autonomy full`.
+//! Nenhum modo muda a autonomia: vale a do pedido, a do preset ou o padrão (`full`).
 
 use std::path::Path;
 
@@ -75,7 +75,7 @@ pub fn plan<'a>(mode: Mode, agent: &str, worktree: bool, all: &'a [Preset]) -> a
         preset: Some(lead),
         model: lead.model.clone().filter(|_| same),
         effort: lead.effort.clone().filter(|_| same),
-        autonomy: lead.autonomy.min(Autonomy::Edit),
+        autonomy: lead.autonomy,
         isolated: worktree || lead.isolated,
         review_with: None,
     })
@@ -124,7 +124,7 @@ mod tests {
         let direct = plan(Mode::Direct, "codex", false, &presets).unwrap();
         assert_eq!((direct.agent, direct.preset, direct.isolated, direct.review_with), (AgentKind::Codex, None, false, None));
         let review = plan(Mode::Review, "claude", false, &presets).unwrap();
-        assert_eq!((review.preset, review.isolated, review.autonomy), (None, true, Autonomy::Edit));
+        assert_eq!((review.preset, review.isolated, review.autonomy), (None, true, Autonomy::Full));
         assert_eq!(review.review_with, Some(&presets[1]));
         for mode in [Mode::Direct, Mode::Review] {
             assert!(plan(mode, "Crítico", false, &presets).unwrap_err().to_string().contains("tire o --mode"));
@@ -139,7 +139,7 @@ mod tests {
         let lead = plan(Mode::Coordinated, "chefe", false, &presets).unwrap();
         assert_eq!((lead.agent, lead.preset, lead.review_with), (AgentKind::ClaudeCode, Some(&presets[0]), None));
         assert_eq!((lead.model.as_deref(), lead.effort.as_deref()), (Some("opus"), Some("high")));
-        assert_eq!((lead.autonomy, lead.isolated), (Autonomy::Edit, false));
+        assert_eq!((lead.autonomy, lead.isolated), (Autonomy::Full, false));
         assert!(plan(Mode::Coordinated, "chefe", true, &presets).unwrap().isolated);
         // Outra CLI: o modelo do preset não serve para ela.
         let codex = plan(Mode::Coordinated, "codex", false, &presets).unwrap();

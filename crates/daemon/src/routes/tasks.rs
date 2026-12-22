@@ -477,8 +477,6 @@ pub(crate) fn plugin_task_limits(s: &AppState, caller: &Caller, autonomy: av_cor
 fn autonomy_name(autonomy: av_core::Autonomy) -> &'static str {
     match autonomy {
         av_core::Autonomy::ReadOnly => "read_only",
-        av_core::Autonomy::Edit => "edit",
-        av_core::Autonomy::Ask => "ask",
         av_core::Autonomy::Full => "full",
     }
 }
@@ -769,7 +767,7 @@ struct PermissionBody {
     answers: std::collections::BTreeMap<String, String>,
 }
 
-/// Responde um pedido de permissão aberto de uma tarefa `ask` (ADR 0028). A decisão chega ao log como
+/// Responde uma pergunta aberta do agent (ADR 0030). A decisão chega ao log como
 /// `permission_decision`, gravada pelo turno; `409` com `permission_not_open` se o pedido já foi decidido ou não
 /// existe. Só o token mestre: plugins e tokens com escopo não aprovam.
 async fn answer_permission(
@@ -1053,7 +1051,7 @@ mod tests {
             let caller = Caller::Plugin {
                 id: id.into(),
                 scopes: vec!["tasks:read".into(), "tasks:write".into()],
-                max_autonomy: av_core::Autonomy::Edit,
+                max_autonomy: av_core::Autonomy::Full,
             };
             // `assistant.*` é o que faz de uma tarefa a conversa do assistente (ADR 0039).
             for meta in [json!({ "bot.terminal": "x" }), json!({ "schedule.id": "x" }), json!({ "assistant.role": "conversation" }), json!({ "assistant.level": "full" })] {
@@ -1074,7 +1072,7 @@ mod tests {
         let caller = Caller::Plugin {
             id: "fluxo".into(),
             scopes: vec!["tasks:read".into(), "tasks:write".into()],
-            max_autonomy: av_core::Autonomy::Edit,
+            max_autonomy: av_core::Autonomy::ReadOnly,
         };
         let api = |method: &str, path: String, body: serde_json::Value| {
             let (app, caller) = (app.clone(), caller.clone());
@@ -1092,20 +1090,20 @@ mod tests {
         };
 
         // Autonomia acima do teto e pasta fora de projeto: 403.
-        recusa(&api("POST", "/api/tasks".into(), spec("full", &projeto)).await, "autonomia até edit");
-        recusa(&api("POST", "/api/tasks".into(), spec("edit", &tmp.path().join("fora"))).await, "projeto cadastrado");
-        let mut relativa = spec("edit", &projeto);
+        recusa(&api("POST", "/api/tasks".into(), spec("full", &projeto)).await, "autonomia até read_only");
+        recusa(&api("POST", "/api/tasks".into(), spec("read_only", &tmp.path().join("fora"))).await, "projeto cadastrado");
+        let mut relativa = spec("read_only", &projeto);
         relativa["cwd"] = json!("projeto");
         recusa(&api("POST", "/api/tasks".into(), relativa).await, "projeto cadastrado");
         // Meta fora do namespace, ou a marca de origem: 403.
         for meta in [json!({ "outro.passo": "a" }), json!({ "fluxo.by": "eu" })] {
-            let mut body = spec("edit", &projeto);
+            let mut body = spec("read_only", &projeto);
             body["meta"] = meta;
             recusa(&api("POST", "/api/tasks".into(), body).await, "chave de meta");
         }
 
         // Dentro do teto: criada, com a marca de origem no namespace do plugin; a worktree é escolha dele.
-        let mut body = spec("edit", &projeto.join("."));
+        let mut body = spec("read_only", &projeto.join("."));
         body["meta"] = json!({ "fluxo.passo": "a" });
         let criada = api("POST", "/api/tasks".into(), body).await;
         assert_eq!(criada["status"], 201, "{criada}");
@@ -1125,8 +1123,8 @@ mod tests {
                 ..serde_json::from_value(spec("full", &projeto)).unwrap()
             })
             .unwrap();
-        recusa(&api("POST", format!("/api/tasks/{}/retry", alta.id), json!(null)).await, "autonomia até edit");
-        recusa(&api("POST", format!("/api/tasks/{}/messages", alta.id), json!({ "text": "oi" })).await, "autonomia até edit");
+        recusa(&api("POST", format!("/api/tasks/{}/retry", alta.id), json!(null)).await, "autonomia até read_only");
+        recusa(&api("POST", format!("/api/tasks/{}/messages", alta.id), json!({ "text": "oi" })).await, "autonomia até read_only");
         // Fora de projeto, também não.
         let solta = manager.submit(serde_json::from_value(spec("read_only", &tmp.path().join("fora"))).unwrap()).unwrap();
         recusa(&api("POST", format!("/api/tasks/{}/retry", solta.id), json!(null)).await, "projeto cadastrado");
@@ -1141,7 +1139,7 @@ mod tests {
             )
             .unwrap();
         let antes = manager.list_tasks(100, None, &TaskFilter::default()).unwrap().len();
-        recusa(&api("POST", format!("/api/templates/{}/run", modelo.id), json!({})).await, "autonomia até edit");
+        recusa(&api("POST", format!("/api/templates/{}/run", modelo.id), json!({})).await, "autonomia até read_only");
         assert_eq!(manager.list_tasks(100, None, &TaskFilter::default()).unwrap().len(), antes);
     }
 }

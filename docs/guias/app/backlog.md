@@ -141,7 +141,7 @@ continua sendo o que pega isso. A decisão está na
 
 Para verificar uma feature ou um épico, inicie a coordenação em uma worktree isolada. Use isolamento também nas tarefas. Num plano isolado, cada entrega precisa ser declarada, revisada (quando a tarefa exige) e integrada na worktree da coordenadora. A suíte do conjunto é opcional ([ADR 0046](../../contribuir/decisoes/0046-perfis-e-etapas-de-orquestracao.md)): sem ela, ou com ela falhando, o plano ainda pode ir para a sua revisão.
 
-Cada executora declara evidências por critério com `finish_work_item`. Quando a tarefa exige revisão, a coordenadora pede `delegate(review)` sobre a entrega parada. O revisor recebe o diff e os critérios em modo somente leitura. Só a última linha `AV_APPROVED` em um turno bem-sucedido e sem pergunta libera essa revisão. A coordenadora consulta o resultado, devolve achados por `send` e integra por `merge` na própria worktree. O quadro só libera o aceite depois da integração. Quando o item dispensa aceite humano, o merge conclui a entrega automaticamente.
+Cada executora declara evidências por critério com `finish_work_item`. Quando a tarefa exige revisão, a coordenadora pede `delegate(review)` sobre a entrega parada. O revisor recebe o diff e os critérios e pode rodar os testes. Só a última linha `AV_APPROVED` em um turno bem-sucedido e sem pergunta libera essa revisão. A coordenadora consulta o resultado, devolve achados por `send` e integra por `merge` na própria worktree. O quadro só libera o aceite depois da integração. Quando o item dispensa aceite humano, o merge conclui a entrega automaticamente.
 
 Para uma revisão final que só entrega um relatório, a coordenadora delega uma tarefa do plano com `work_item`, `autonomy: read_only` e `isolated: true` depois de integrar as implementações. Essa tarefa não deve exigir outra revisão nem integração própria. A executora declara as evidências na versão integrada, sem criar um commit. O daemon compara o HEAD e a árvore de arquivos com os da coordenadora. Se o conjunto mudar, a verificação exige uma nova revisão.
 
@@ -172,7 +172,7 @@ projeto. Começa desligado. São três modos:
 A política diz o que está autorizado:
 
 - **Quem executa.** Um preset, ou os padrões do projeto. A execução roda sem ninguém olhando: a autonomia é a
-  do preset sem pedir aprovação, nunca acima de `edit` nem do teto de delegação do projeto.
+  do preset (sem um, Total), e nunca passa da que o projeto permite aos terminais.
 - **Fontes.** **Criadas aqui** são os itens feitos no agent-vision. Cada provedor de um item trazido de fora
   aparece na lista quando há um item dele no plano, e vem desmarcado.
 - **Dias e horário.** Na hora do computador. Início e fim iguais valem o dia inteiro, e a janela pode virar a

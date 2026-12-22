@@ -536,8 +536,6 @@ pub fn api_token_line(t: &av_core::store::ApiToken, color: bool) -> String {
 pub fn preset(p: &av_core::Preset) {
     let autonomy = match p.autonomy {
         av_core::Autonomy::ReadOnly => "read-only",
-        av_core::Autonomy::Edit => "edit",
-        av_core::Autonomy::Ask => "ask",
         av_core::Autonomy::Full => "full",
     };
     let mut config = vec![p.agent.label().to_string(), autonomy.to_string()];
@@ -2496,9 +2494,8 @@ fn plugin_runtime_text(runtime: &str) -> &str {
 fn plugin_autonomy_text(autonomy: &str) -> &str {
     match autonomy {
         "read_only" => "só leitura",
-        "edit" => "pode editar",
-        "ask" => "pergunta antes de cada ferramenta",
-        "full" => "total (sem sandbox nem aprovações)",
+        // `edit` e `ask`: nomes de antes da ADR 0050, num manifesto antigo.
+        "full" | "edit" | "ask" => "total (sem sandbox nem aprovações)",
         other => other,
     }
 }
@@ -2775,7 +2772,7 @@ mod plugin_tests {
         assert!(text.contains("Mudou desde a última aprovação: scopes\n"));
         assert!(text.contains("Rede: desligada\n"));
         assert!(text.contains("  tasks:read: Ler tarefas\n  tasks:write: Criar tarefas\n"));
-        assert!(text.contains("Autonomia máxima das tarefas que ele cria: pode editar\n"));
+        assert!(text.contains("Autonomia máxima das tarefas que ele cria: total (sem sandbox nem aprovações)\n"));
         assert!(text.contains("pode executar código"));
         assert!(text.contains("Oferece: recebe as mudanças das tarefas; ferramentas para os agents; fonte de work items (Jira)\n"));
         assert!(text.ends_with("Comando (no sandbox): bin/plugin --stdio\n"));

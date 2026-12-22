@@ -13,9 +13,9 @@
 //!   próxima data e o `enabled`, calculados pela recorrência lida sob a trava, só se o agendamento não mudou desde a
 //!   leitura (`updated_at`). O disparo marcado leva o `client_ref` `schedule:{id}:{hora marcada}`: cair entre abrir a
 //!   tarefa e gravar não abre outra na volta.
-//! - **Alvo `bot`** passa por `Manager::bot_run` (origem `schedule`: sem `ask`, e o bot pausado recusa); **alvo
+//! - **Alvo `bot`** passa por `Manager::bot_run` (origem `schedule`; o bot pausado recusa); **alvo
 //!   `task`** monta a tarefa pelo preset (ou pelos padrões do projeto), na pasta do projeto (as instruções dele
-//!   entram pelo `prepare_spec`), com `Autonomy::unattended`, e leva `meta` `schedule.id` e `schedule.name`.
+//!   entram pelo `prepare_spec`), e leva `meta` `schedule.id` e `schedule.name`.
 //! - **`skip_if_running`:** com a última tarefa ainda sem `is_settled`, o disparo marcado só avança a data e grava o
 //!   aviso em `last_error` ([`SKIPPED`]). O "Rodar agora" é pedido do usuário e não pula.
 //! - **Alvo apagado** ([`Manager::drop_from_schedules`], chamado por quem apaga bot, projeto e preset): bot ou projeto
@@ -436,7 +436,7 @@ impl Manager {
                     model: preset.and_then(|p| p.model.clone()),
                     effort: preset.and_then(|p| p.effort.clone()),
                     // Ninguém aprova nada numa execução agendada.
-                    autonomy: preset.map(|p| p.autonomy).or(defaults.autonomy).unwrap_or_default().unattended(),
+                    autonomy: preset.map(|p| p.autonomy).or(defaults.autonomy).unwrap_or_default(),
                     isolated: preset.map(|p| p.isolated).or(defaults.isolated).unwrap_or(false),
                     source: None,
                     related: Vec::new(),
@@ -457,7 +457,6 @@ impl Manager {
                     ai_memory: false,
                     mcp_servers: Vec::new(),
                     plugin_tools: Vec::new(),
-                    commands: Vec::new(),
                     connections: None,
                     skills: None,
                     account: None,

@@ -37,7 +37,6 @@ fn bot(s: &Scene, name: &str, autonomy: Option<Autonomy>) -> Uuid {
                 plugin_tools: Vec::new(),
                 connections: Vec::new(),
                 skills: Vec::new(),
-                commands: Vec::new(),
                 avatar: None,
             })
             .unwrap()
@@ -79,9 +78,9 @@ async fn autonomia_da_execucao_nunca_passa_da_mae() {
     let livre = bot(&s, "Livre", Some(Autonomy::Full));
     let leitor = bot(&s, "Leitor", Some(Autonomy::ReadOnly));
     let parent = s.submit("pai").await;
-    // A mãe edita: o preset `full` cai para `edit`; o que já só lê continua só lendo.
+    // A mãe em `full` não baixa a do bot; o que já só lê continua só lendo.
     let run = s.mgr.bot_run(livre, ask("um", parent.id)).unwrap();
-    assert_eq!(run.spec.autonomy, Autonomy::Edit);
+    assert_eq!(run.spec.autonomy, Autonomy::Full);
     let run = s.mgr.bot_run(leitor, ask("dois", parent.id)).unwrap();
     assert_eq!(run.spec.autonomy, Autonomy::ReadOnly);
 
@@ -136,7 +135,7 @@ async fn tarefa_pede_ao_bot_pelo_mcp_e_acompanha_a_execucao() {
     assert_eq!((out["bot"].as_str(), out["title"].as_str()), (Some("Revisor"), Some("Revisor: olhe isto")));
     assert!(out["note"].as_str().unwrap().contains("chega a você"), "{out}");
     let run = s.mgr.get_task(id).unwrap();
-    assert_eq!((run.parent_id, run.spec.autonomy), (Some(parent.id), Autonomy::Edit));
+    assert_eq!((run.parent_id, run.spec.autonomy), (Some(parent.id), Autonomy::Full));
 
     // `wait` e `result` alcançam a execução, como uma subtarefa.
     s.go("olhe");
@@ -186,7 +185,7 @@ async fn roda_no_projeto_da_conversa_quando_o_bot_o_alcanca() {
                 role: String::new(),
                 read: Vec::new(),
                 edit: LinkEdit::Off,
-                ceiling: Autonomy::Edit,
+                ceiling: Autonomy::Full,
                 instructions: String::new(),
             },
         )

@@ -24,10 +24,8 @@ mescla, pede um ajuste ou descarta tudo.
 
 | Nível | O que o agent pode fazer |
 | --- | --- |
-| Só leitura | Ler o projeto e responder. Não altera nada. |
-| Pode editar (padrão) | Ler e alterar arquivos do projeto. |
-| Perguntar | Pede a sua aprovação, no app, antes de cada ação que a CLI não libera sozinha. Só no Claude Code. |
-| Total | Faz tudo sem perguntar, inclusive rodar comandos. |
+| Total (padrão) | Lê, edita arquivos e roda comandos, sem perguntar. |
+| Somente leitura | Lê o projeto e responde. Não altera nada nem roda comandos. |
 
 O que cada nível vira em cada CLI está em [Autonomia](docs/referencia/autonomia.md).
 

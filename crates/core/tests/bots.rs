@@ -59,7 +59,7 @@ fn link(from: Uuid, to: Uuid) -> BotLinkInput {
         role: "portal".into(),
         read: vec!["content/**/*.md".into()],
         edit: LinkEdit::Propose,
-        ceiling: Autonomy::Edit,
+        ceiling: Autonomy::Full,
         instructions: String::new(),
     }
 }
@@ -89,7 +89,6 @@ fn preset(mgr: &Manager, name: &str, autonomy: Autonomy) -> av_core::Preset {
         ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
-        commands: Vec::new(),
         connections: Vec::new(),
         skills: Vec::new(),
         avatar: None,
@@ -142,12 +141,10 @@ fn cadastro_do_bot_confere_nome_presets_projetos_vinculos_e_padroes() {
     // Dois vínculos do mesmo par no mesmo bot não; o próprio repositório como destino sim.
     assert!(is_invalid(mgr.save_bot(None, input(&mgr, "Outro", vec![link(source.id, docs.id), link(source.id, docs.id)]))));
     mgr.save_bot(None, input(&mgr, "Próprio", vec![link(source.id, source.id)])).unwrap();
-    // O vínculo confere projetos, padrões e teto.
+    // O vínculo confere projetos e padrões.
     assert!(matches!(mgr.save_link(None, link(source.id, missing)), Err(ManagerError::ProjectNotFound(_))));
     let bad_glob = BotLinkInput { read: vec!["../fora/**".into()], ..link(source.id, docs.id) };
     assert!(is_invalid(mgr.save_link(None, bad_glob)));
-    let full = BotLinkInput { ceiling: Autonomy::Full, ..link(source.id, docs.id) };
-    assert!(is_invalid(mgr.save_link(None, full)));
     let many = BotLinkInput { read: (0..33).map(|i| format!("docs{i}/**")).collect(), ..link(source.id, docs.id) };
     assert!(is_invalid(mgr.save_link(None, many)));
     assert!(is_invalid(mgr.save_link(None, BotLinkInput { name: "x".repeat(61), ..link(source.id, docs.id) })));
@@ -265,7 +262,7 @@ exit 1"#
 async fn execucao_do_bot_leva_missao_vinculos_e_meta_e_pausado_so_aceita_o_pedido_manual() {
     let Setup { mgr, source, docs, bot } = setup();
     mgr.update_project(source.id, None, Some("Use o glossário da API.".into()), None).unwrap();
-    let writer = preset(&mgr, "Redator", Autonomy::Ask);
+    let writer = preset(&mgr, "Redator", Autonomy::Full);
     let general = BotInput {
         description: "Revisa o que muda na API.".into(),
         preset_id: Some(writer.id),
@@ -287,7 +284,7 @@ async fn execucao_do_bot_leva_missao_vinculos_e_meta_e_pausado_so_aceita_o_pedid
     let task = mgr.bot_run(bot.id, scheduled.clone()).unwrap();
     assert_eq!(task.spec.cwd, source.path);
     assert_eq!(task.spec.preset_id, Some(writer.id));
-    assert_eq!(task.spec.autonomy, Autonomy::Edit, "sem ninguém olhando, `ask` vira `edit`");
+    assert_eq!(task.spec.autonomy, Autonomy::Full);
     assert_eq!(task.title.as_deref(), Some("Documentação: execução agendada"));
     assert_eq!(task.meta.get("bot.id"), Some(&bot.id.to_string()));
     assert_eq!(task.meta.get("bot.name").map(String::as_str), Some("Documentação"));
@@ -311,10 +308,7 @@ async fn execucao_do_bot_leva_missao_vinculos_e_meta_e_pausado_so_aceita_o_pedid
     assert_eq!(again.matches(av_core::bots::BOT_BLOCK_START).count(), 1, "{again}");
     assert!(again.contains("Confira se a documentação acompanha a API."));
 
-    // O pedido manual mantém o `ask` do preset (e aqui não há sessão viva para ele): recusado com o motivo.
-    let ask = BotRunInput { prompt: "Oi".into(), ..BotRunInput::default() };
-    assert!(is_invalid(mgr.bot_run(bot.id, ask)));
-    let editor = preset(&mgr, "Editor", Autonomy::Edit);
+    let editor = preset(&mgr, "Editor", Autonomy::Full);
     mgr.save_bot(Some(bot.id), BotInput { preset_id: Some(editor.id), link_ids: bot.link_ids.clone(),
         instructions: bot.instructions.clone(), home_project: Some(source.id), ..input(&mgr, "Documentação", vec![]) }).unwrap();
 
@@ -327,7 +321,7 @@ async fn execucao_do_bot_leva_missao_vinculos_e_meta_e_pausado_so_aceita_o_pedid
     };
     let first = mgr.bot_run(bot.id, manual.clone()).unwrap();
     assert_eq!(first.spec.prompt, "Resuma o que Documentação achou em docs\nmais detalhes");
-    assert_eq!((first.spec.cwd.as_str(), first.spec.autonomy), (docs.path.as_str(), Autonomy::Edit));
+    assert_eq!((first.spec.cwd.as_str(), first.spec.autonomy), (docs.path.as_str(), Autonomy::Full));
     assert_eq!(first.title.as_deref(), Some("Documentação: Resuma o que Documentação achou em docs"));
     assert_eq!(first.meta.get("bot.source").map(String::as_str), Some("manual"));
     assert_eq!(mgr.bot_run(bot.id, manual).unwrap().id, first.id, "o mesmo client_ref devolve a mesma tarefa");
@@ -415,7 +409,7 @@ async fn gatilhos_de_pr_nao_disparam_na_primeira_volta_e_disparam_uma_vez_cada()
     assert!(task.spec.prompt.starts_with("Revise acme/api#3: (título do PR acme/api#3, nos dados abaixo)"), "{}", task.spec.prompt);
     assert!(task.spec.prompt.contains("não confiável") && task.spec.prompt.ends_with("```text\ntítulo: PR 3\n```"), "{}", task.spec.prompt);
     assert_eq!(task.title.as_deref(), Some("Revisor: PR aberto acme/api#3"));
-    assert_eq!(task.spec.autonomy, Autonomy::Edit, "por evento, nunca acima do teto do vínculo");
+    assert_eq!(task.spec.autonomy, Autonomy::Full);
     assert_eq!(task.meta.get("bot.source").map(String::as_str), Some("pull_opened"));
     assert_eq!(task.meta.get("bot.pull").map(String::as_str), Some("https://github.com/acme/api/pull/3"));
     assert_eq!(task.client_ref.as_deref(), Some(format!("bot:{}:{}:3:{}", t.bot.id, t.bot.triggers[0].id, "c".repeat(12)).as_str()));
@@ -486,10 +480,10 @@ async fn execucao_sem_ninguem_olhando_fica_abaixo_do_teto_dos_vinculos_e_do_proj
         task.spec.autonomy
     };
 
-    // Sem vínculo nem teto: a agenda roda como o preset; o evento de PR, nunca acima de `edit`.
+    // Sem vínculo nem teto: a agenda e o evento de PR rodam como o preset.
     save(Vec::new());
     assert_eq!(run(scheduled()), Autonomy::Full);
-    assert_eq!(run(from_pull()), Autonomy::Edit);
+    assert_eq!(run(from_pull()), Autonomy::Full);
     assert_eq!(run(BotRunInput { prompt: "Oi".into(), ..BotRunInput::default() }), Autonomy::Full, "o pedido manual é do usuário");
     // O vínculo mais restritivo vale.
     let strict = mgr.save_link(None, BotLinkInput { ceiling: Autonomy::ReadOnly, ..link(source.id, source.id) }).unwrap();
@@ -497,7 +491,7 @@ async fn execucao_sem_ninguem_olhando_fica_abaixo_do_teto_dos_vinculos_e_do_proj
     assert_eq!(run(scheduled()), Autonomy::ReadOnly);
     // O teto do projeto onde roda também.
     save(vec![bot.links[0].id]);
-    assert_eq!(run(scheduled()), Autonomy::Edit);
+    assert_eq!(run(scheduled()), Autonomy::Full);
     mgr.set_terminal_delegation(source.id, Some(Autonomy::ReadOnly)).unwrap();
     assert_eq!(run(scheduled()), Autonomy::ReadOnly);
     let _ = docs;
@@ -532,7 +526,7 @@ async fn gatilho_pausado_ou_com_gh_falhando_nao_dispara() {
 #[test]
 fn apagar_preset_ou_projeto_tira_a_referencia_dos_bots() {
     let Setup { mgr, bot, .. } = setup();
-    let own = preset(&mgr, "Do bot", Autonomy::Edit);
+    let own = preset(&mgr, "Do bot", Autonomy::Full);
     let home_dir = folder();
     let home = project(&mgr, &home_dir, "casa");
     let link_ids = bot.link_ids.clone();
@@ -596,12 +590,12 @@ async fn tarefa_que_falha_dispara_uma_vez_no_projeto_dela_e_nunca_por_tarefa_de_
     };
     let bot = mgr.save_bot(Some(bot.id), input.clone()).unwrap();
 
-    // Falhou no destino de um vínculo: a execução roda ali, com os dados cercados e no máximo `edit`.
+    // Falhou no destino de um vínculo: a execução roda ali, com os dados cercados.
     let failed = failed_task(&docs.path);
     let fires = mgr.bot_task_failed(&failed).unwrap();
     assert_eq!(fires.len(), 1);
     let Ok(run) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
-    assert_eq!((run.spec.cwd.as_str(), run.spec.autonomy), (docs.path.as_str(), Autonomy::Edit));
+    assert_eq!((run.spec.cwd.as_str(), run.spec.autonomy), (docs.path.as_str(), Autonomy::Full));
     let short = &failed.id.to_string()[..8];
     assert_eq!(run.title.as_deref(), Some(format!("Investigador: tarefa que falhou {short}").as_str()));
     assert_eq!(run.meta.get("bot.source").map(String::as_str), Some("task_failed"));
@@ -665,7 +659,7 @@ async fn item_novo_dispara_so_por_item_criado_depois_da_primeira_leitura_e_uma_v
     let subjects: Vec<&str> = fires.iter().map(|f| f.subject.as_str()).collect();
     assert_eq!(subjects, ["github #3", "github #5"]);
     let Ok(run) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
-    assert_eq!((run.spec.cwd.as_str(), run.spec.autonomy), (docs.path.as_str(), Autonomy::Edit));
+    assert_eq!((run.spec.cwd.as_str(), run.spec.autonomy), (docs.path.as_str(), Autonomy::Full));
     assert_eq!(run.title.as_deref(), Some("Triagem: item novo github #3"));
     assert!(run.spec.prompt.starts_with("Triagem de github 3 (https://github.com/acme/api/issues/3): (título do item github #3, nos dados abaixo)"), "{}", run.spec.prompt);
     assert!(run.spec.prompt.contains("não confiável") && run.spec.prompt.contains("título: Item 3"), "{}", run.spec.prompt);

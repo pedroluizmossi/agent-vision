@@ -8,13 +8,13 @@
 //! depois do `result`, um turno sem mensagem quando aparece `tarde-go`. Com `recusar`, o `initialize` falha. Sem
 //! `--input-format`, ela roda como no modo por turno.
 //!
-//! Aprovação (tarefa `ask`): `pede` faz a CLI chamar o Bash e mandar um `can_use_tool` (com uma regra e o
-//! `acceptEdits` sugeridos para `localSettings`); a resposta do host vai para `answers` e decide o resultado da
-//! ferramenta. Esperando a resposta, `retirar` faz a CLI desistir do pedido (como um hook que respondeu antes), o
-//! `interrupt` também, e `cai` derruba o processo.
+//! Pedido de ferramenta: `pede` faz a CLI chamar o Bash e mandar um `can_use_tool`; a resposta do host (sempre uma
+//! negação) vai para `answers` e decide o resultado da ferramenta.
 //!
 //! Perguntas (ADR 0030): `pergunta` faz a CLI chamar o `AskUserQuestion` e mandar o `can_use_tool` dele; com `allow`,
-//! o resultado da ferramenta repete as respostas que vieram em `updatedInput.answers`.
+//! o resultado da ferramenta repete as respostas que vieram em `updatedInput.answers`. Esperando a resposta,
+//! `retirar` faz a CLI desistir do pedido (como um hook que respondeu antes), o `interrupt` também, e `cai` derruba o
+//! processo.
 //!
 //! "Enviar agora" (ADR 0030): a mensagem que chega com um turno no meio fica pendente (`queued`); o `interrupt` com
 //! `send_now` a põe no turno em andamento, que acaba com um `result` listando as duas. Sem ele, ela abre o turno
@@ -27,8 +27,7 @@ use std::time::Duration;
 
 use av_core::manager::{Limits, Manager};
 use av_core::{
-    AgentKind, Autonomy, EventKind, PermissionAnswer, PermissionBy, PermissionSuggestion, Store, SuggestedMode, Task,
-    TaskSpec, TaskStatus, WaitReason,
+    AgentKind, Autonomy, EventKind, PermissionAnswer, PermissionBy, Store, Task, TaskSpec, TaskStatus, WaitReason,
 };
 use scene::until;
 use uuid::Uuid;
@@ -105,38 +104,30 @@ absorbed() {
 tool_result() {
   say '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"'"$1"'","is_error":'"$2"'}]}}'
 }
-service() {
-  rid="svc-$1"
-  say '{"type":"assistant","message":{"model":"fake","content":[{"type":"tool_use","id":"toolu_1","name":"mcp__agent_vision__service_start","input":{"name":"API"}}]}}'
-  say '{"type":"control_request","request_id":"'"$rid"'","request":{"subtype":"can_use_tool","tool_name":"mcp__agent_vision__service_start","input":{"name":"API"},"tool_use_id":"toolu_1"}}'
-  while [ ! -f "$st/answer-$rid" ]; do sleep 0.02; done
-  if grep -q '"behavior":"allow"' "$st/answer-$rid"; then tool_result "subiu" false; else tool_result "negado" true; fi
-}
 ask() {
   rid="pede-$1"
   say '{"type":"assistant","message":{"model":"fake","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"npm test"}}]}}'
   say '{"type":"control_request","request_id":"'"$rid"'","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"npm test"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"npm test"}],"behavior":"allow","destination":"localSettings"},{"type":"setMode","mode":"acceptEdits","destination":"localSettings"}],"tool_use_id":"toolu_1"}}'
-  while [ ! -f "$st/answer-$rid" ] && [ ! -f "$st/interrupt" ] && [ ! -f "$ctl/retirar" ] && [ ! -f "$ctl/cai" ]; do sleep 0.02; done
-  if [ -f "$st/answer-$rid" ]; then
-    if grep -q '"behavior":"allow"' "$st/answer-$rid"; then
-      tool_result "testes passaram" false
-    else
-      tool_result "$(sed -n 's/.*"message":"\([^"]*\)".*/\1/p' "$st/answer-$rid")" true
-    fi
-    return
+  while [ ! -f "$st/answer-$rid" ]; do sleep 0.02; done
+  if grep -q '"behavior":"allow"' "$st/answer-$rid"; then
+    tool_result "testes passaram" false
+  else
+    tool_result "$(sed -n 's/.*"message":"\([^"]*\)".*/\1/p' "$st/answer-$rid")" true
   fi
-  if [ -f "$ctl/cai" ]; then kill $$; exit 0; fi
-  # Interrupção, ou um hook do usuário respondeu antes: a CLI desiste do pedido, sem resposta do host.
-  say '{"type":"control_cancel_request","request_id":"'"$rid"'"}'
-  [ -f "$st/interrupt" ] || tool_result "liberado pelo hook" false
 }
 question() {
   rid="pergunta-$1"
   q='{"questions":[{"question":"Chá ou café?","header":"Bebida","options":[{"label":"Chá","description":"quente"},{"label":"Café","description":"forte"}],"multiSelect":false}]}'
   say '{"type":"assistant","message":{"model":"fake","content":[{"type":"tool_use","id":"toolu_1","name":"AskUserQuestion","input":'"$q"'}]}}'
   say '{"type":"control_request","request_id":"'"$rid"'","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":'"$q"',"tool_use_id":"toolu_1","requires_user_interaction":true}}'
-  while [ ! -f "$st/answer-$rid" ] && [ ! -f "$st/interrupt" ]; do sleep 0.02; done
-  [ -f "$st/answer-$rid" ] || return
+  while [ ! -f "$st/answer-$rid" ] && [ ! -f "$st/interrupt" ] && [ ! -f "$ctl/retirar" ] && [ ! -f "$ctl/cai" ]; do sleep 0.02; done
+  if [ ! -f "$st/answer-$rid" ]; then
+    if [ -f "$ctl/cai" ]; then kill $$; exit 0; fi
+    # Interrupção, ou um hook do usuário respondeu antes: a CLI desiste do pedido, sem resposta do host.
+    say '{"type":"control_cancel_request","request_id":"'"$rid"'"}'
+    [ -f "$st/interrupt" ] || tool_result "respondido pelo hook" false
+    return
+  fi
   if grep -q '"behavior":"allow"' "$st/answer-$rid"; then
     tool_result "respondido: $(sed -n 's/.*"answers":{\([^}]*\)}.*/\1/p' "$st/answer-$rid" | tr -d '"')" false
   else
@@ -153,7 +144,6 @@ turn() {
   say '{"type":"user","isReplay":true,"uuid":"'"$u"'","message":{"role":"user","content":"eco"}}'
   say '{"type":"assistant","message":{"model":"fake","content":[{"type":"text","text":"trabalhando"}]}}'
   case "$2" in *pede*) ask "$u" ;; esac
-  case "$2" in *servico*) service "$u" ;; esac
   case "$2" in *pergunta*) question "$u" ;; esac
   case "$2" in *segundo-plano*)
     rm -f "$st/absorbed"
@@ -307,16 +297,11 @@ impl Live {
         wait(|| self.events(id).iter().filter(|e| matches!(e, EventKind::Message { text: t } if t == text)).count() >= n).await;
     }
 
-    /// Uma tarefa `ask` (perguntar antes das ferramentas).
-    fn submit_ask(&self, prompt: &str) -> Uuid {
-        self.mgr.submit(TaskSpec { autonomy: Autonomy::Ask, ..self.spec(prompt) }).unwrap().id
-    }
-
-    /// Espera o pedido de permissão aberto da tarefa e devolve o id e as sugestões dele.
-    async fn asked(&self, id: Uuid) -> (String, Vec<PermissionSuggestion>) {
+    /// Espera a pergunta aberta da tarefa e devolve o id do pedido.
+    async fn asked(&self, id: Uuid) -> String {
         let found = || {
             self.events(id).into_iter().rev().find_map(|e| match e {
-                EventKind::PermissionRequest { request_id, suggestions, .. } => Some((request_id, suggestions)),
+                EventKind::PermissionRequest { request_id, .. } => Some(request_id),
                 _ => None,
             })
         };
@@ -652,44 +637,39 @@ async fn token_do_mcp_vale_entre_turnos_e_cai_com_o_processo() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn modo_muda_por_controle_e_esforco_reabre() {
+async fn trocar_a_autonomia_ou_o_esforco_reabre_com_resume() {
     let s = Live::new(limits(4));
     let id = s.submit("oi");
     s.settled(id).await;
     let only_read = av_core::MessageOptions { autonomy: Some(Autonomy::ReadOnly), ..Default::default() };
     s.mgr.send_message_with(id, "leia".into(), only_read).unwrap();
     s.turns(id, 2).await;
-    assert_eq!(s.opens(), (1, 0));
-    assert!(s.lines("controls").contains(&"set_permission_mode".to_string()), "{:?}", s.lines("controls"));
+    let opens = s.lines("opens");
+    assert!(opens[1].contains("--permission-mode plan") && opens[1].contains("--resume sessao-viva"), "{opens:?}");
     let effort = av_core::MessageOptions { effort: Some("high".into()), ..Default::default() };
     s.mgr.send_message_with(id, "pense".into(), effort).unwrap();
     s.turns(id, 3).await;
     let opens = s.lines("opens");
-    assert_eq!(opens.len(), 2);
-    assert!(opens[1].contains("--effort high") && opens[1].contains("--resume sessao-viva"), "{}", opens[1]);
-    assert_eq!(s.lines("exits").len(), 1, "o processo anterior fechou antes do novo abrir");
-}
-
-/// O modo de permissão que o processo tem depois de cada controle (`set_permission_mode`), na ordem.
-fn modes(s: &Live) -> Vec<String> {
-    s.lines("controls-full")
-        .iter()
-        .filter_map(|l| l.split("\"mode\":\"").nth(1).and_then(|m| m.split('"').next()).map(String::from))
-        .collect()
+    assert_eq!(opens.len(), 3);
+    assert!(opens[2].contains("--effort high") && opens[2].contains("--resume sessao-viva"), "{}", opens[2]);
+    assert_eq!(s.lines("exits").len(), 2, "o processo anterior fechou antes do novo abrir");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn voltar_ao_modo_da_abertura_manda_o_controle_de_novo() {
+async fn voltar_ao_modelo_da_abertura_manda_o_controle_de_novo() {
     let s = Live::new(limits(4));
-    let id = s.submit("oi");
+    let id = s.mgr.submit(TaskSpec { model: Some("haiku".into()), ..s.spec("oi") }).unwrap().id;
     s.settled(id).await;
-    let with = |autonomy| av_core::MessageOptions { autonomy: Some(autonomy), ..Default::default() };
-    s.mgr.send_message_with(id, "leia".into(), with(Autonomy::ReadOnly)).unwrap();
+    let with = |model: &str| av_core::MessageOptions { model: Some(model.into()), ..Default::default() };
+    s.mgr.send_message_with(id, "pense".into(), with("sonnet")).unwrap();
     s.turns(id, 2).await;
-    // O processo abriu em `acceptEdits` e está em `plan`: voltar a `edit` é uma troca, e não "igual à abertura".
-    s.mgr.send_message_with(id, "edite".into(), with(Autonomy::Edit)).unwrap();
+    // O processo abriu com o Haiku e está com o Sonnet: voltar ao Haiku é uma troca, e não "igual à abertura".
+    s.mgr.send_message_with(id, "resuma".into(), with("haiku")).unwrap();
     s.turns(id, 3).await;
-    assert_eq!(modes(&s), ["plan", "acceptEdits"]);
+    let models: Vec<String> = s.lines("controls-full").iter()
+        .filter_map(|l| l.split("\"model\":\"").nth(1).and_then(|m| m.split('"').next()).map(String::from))
+        .collect();
+    assert_eq!(models, ["sonnet", "haiku"]);
     assert_eq!(s.opens(), (1, 0));
 }
 
@@ -824,80 +804,13 @@ async fn turno_que_a_cli_abre_logo_depois_do_fim_nao_se_perde() {
     assert!(s.events(id).iter().any(|e| matches!(e, EventKind::CliTurn { summary: Some(s) } if s == "o teste acabou")));
 }
 
-// ------------------------------------------------------------------------------------- aprovação (`ask`)
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn permitir_roda_a_ferramenta_e_a_decisao_e_do_usuario() {
-    let s = Live::new(limits(4));
-    let id = s.submit_ask("pede");
-    let (rid, suggestions) = s.asked(id).await;
-    // Esperando você: rodando, com o motivo, e com as sugestões na forma do app.
-    let task = until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Permission)).await;
-    assert_eq!(task.status, TaskStatus::Running);
-    assert_eq!(suggestions.len(), 2);
-    assert!(matches!(&suggestions[1], PermissionSuggestion::SetMode { mode: SuggestedMode::AcceptEdits }));
-    assert!(s.lines("opens")[0].contains("--permission-mode default --permission-prompt-tool stdio"), "{:?}", s.lines("opens"));
-    s.mgr.answer_permission(id, &rid, allow()).await.unwrap();
-    let task = s.settled(id).await;
-    assert_eq!((task.status, task.waiting), (TaskStatus::Completed, None));
-    assert_eq!(s.decisions(id), [(rid.clone(), true, PermissionBy::User)]);
-    assert!(s.events(id).iter().any(|e| matches!(e, EventKind::ToolResult { output, is_error: false, .. } if output == "testes passaram")));
-    // A resposta levou o que ia rodar e nenhuma permissão a mais.
-    let answer = &s.answers(&rid)[0];
-    assert!(answer.contains(r#""behavior":"allow""#) && answer.contains(r#""command":"npm test""#), "{answer}");
-    assert!(!answer.contains("updatedPermissions"), "{answer}");
-    // Uma segunda resposta ao mesmo pedido: já decidido, com o código próprio.
-    let again = s.mgr.answer_permission(id, &rid, allow()).await.unwrap_err();
-    assert_eq!(again.code(), "permission_not_open");
-    assert_eq!(s.answers(&rid).len(), 1);
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn negar_leva_o_motivo_ao_modelo() {
-    let s = Live::new(limits(4));
-    let id = s.submit_ask("pede");
-    let (rid, _) = s.asked(id).await;
-    let deny = PermissionAnswer { allow: false, message: Some("rode só os testes de unidade".into()), ..Default::default() };
-    s.mgr.answer_permission(id, &rid, deny).await.unwrap();
-    assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
-    let decision = s.events(id).into_iter().find_map(|e| match e {
-        EventKind::PermissionDecision { allow, by, message, .. } => Some((allow, by, message)),
-        _ => None,
-    });
-    assert_eq!(decision, Some((false, PermissionBy::User, Some("rode só os testes de unidade".into()))));
-    // O motivo chega ao modelo dito como do usuário; no log fica só o que ele escreveu.
-    let said = "O usuário negou esta ferramenta. Motivo dele: rode só os testes de unidade";
-    assert!(s.events(id).iter().any(|e| matches!(e, EventKind::ToolResult { output, is_error: true, .. } if output == said)), "{:?}", s.events(id));
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn permitir_sempre_volta_a_cli_so_para_a_sessao() {
-    let s = Live::new(limits(4));
-    let id = s.submit_ask("pede");
-    let (rid, _) = s.asked(id).await;
-    // Índice que não existe: recusado, e o pedido continua aberto.
-    let wrong = PermissionAnswer { suggestion: Some(5), ..allow() };
-    assert_eq!(s.mgr.answer_permission(id, &rid, wrong).await.unwrap_err().code(), "invalid");
-    let always = PermissionAnswer { suggestion: Some(0), ..allow() };
-    s.mgr.answer_permission(id, &rid, always).await.unwrap();
-    s.settled(id).await;
-    let answer = &s.answers(&rid)[0];
-    assert!(answer.contains(r#""destination":"session""#) && answer.contains(r#""ruleContent":"npm test""#), "{answer}");
-    assert!(!answer.contains("localSettings"), "{answer}");
-    let suggestion = s.events(id).into_iter().find_map(|e| match e {
-        EventKind::PermissionDecision { suggestion, .. } => suggestion,
-        _ => None,
-    });
-    assert_eq!(suggestion, Some(0));
-    // Nada gravado na pasta da tarefa.
-    assert!(!s.dir.path().join("cwd").join(".claude").exists());
-}
+// ------------------------------------------------------------------------------------- pedidos abertos
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn pedido_sem_resposta_no_prazo_e_negado() {
     let s = Live::new(Limits { permission_timeout_secs: 1, ..limits(4) });
-    let id = s.submit_ask("pede");
-    let (rid, _) = s.asked(id).await;
+    let id = s.submit("pergunta");
+    let rid = s.asked(id).await;
     assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
     assert_eq!(s.decisions(id), [(rid.clone(), false, PermissionBy::Timeout)]);
     // A CLI recebe o motivo em texto; a decisão no log não leva `message`: o `by` diz, e o app traduz.
@@ -913,8 +826,8 @@ async fn pedido_sem_resposta_no_prazo_e_negado() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn pedido_retirado_pela_cli_fica_sem_resposta() {
     let s = Live::new(limits(4));
-    let id = s.submit_ask("pede");
-    let (rid, _) = s.asked(id).await;
+    let id = s.submit("pergunta");
+    let rid = s.asked(id).await;
     // Um hook do usuário respondeu antes: a CLI cancela o pedido e segue.
     s.mark("retirar");
     assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
@@ -926,8 +839,8 @@ async fn pedido_retirado_pela_cli_fica_sem_resposta() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cancelar_com_pedido_aberto_interrompe_e_cancela_o_pedido() {
     let s = Live::new(limits(4));
-    let id = s.submit_ask("pede");
-    let (rid, _) = s.asked(id).await;
+    let id = s.submit("pergunta");
+    let rid = s.asked(id).await;
     s.mgr.cancel(id).unwrap();
     let task = s.settled(id).await;
     assert_eq!((task.status, task.waiting), (TaskStatus::Cancelled, None));
@@ -943,8 +856,8 @@ async fn cancelar_com_pedido_aberto_interrompe_e_cancela_o_pedido() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn processo_que_cai_com_pedido_aberto_encerra_o_pedido() {
     let s = Live::new(limits(4));
-    let id = s.submit_ask("pede");
-    let (rid, _) = s.asked(id).await;
+    let id = s.submit("pergunta");
+    let rid = s.asked(id).await;
     s.mark("cai");
     let task = s.settled(id).await;
     assert_eq!((task.status, task.waiting), (TaskStatus::Failed, None));
@@ -953,9 +866,9 @@ async fn processo_que_cai_com_pedido_aberto_encerra_o_pedido() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn tarefa_que_nao_pergunta_continua_negando_na_hora() {
+async fn pedido_de_ferramenta_e_negado_na_hora() {
     let s = Live::new(limits(4));
-    for autonomy in [Autonomy::Edit, Autonomy::Full] {
+    for autonomy in [Autonomy::ReadOnly, Autonomy::Full] {
         let id = s.mgr.submit(TaskSpec { autonomy, ..s.spec("pede") }).unwrap().id;
         assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
         let events = s.events(id);
@@ -967,32 +880,15 @@ async fn tarefa_que_nao_pergunta_continua_negando_na_hora() {
     assert_eq!(s.lines("answers").len(), 2);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn servico_pergunta_so_na_tarefa_ask() {
-    let s = Live::new(limits(4));
-    // Fora do `ask`, a regra que faz o serviço perguntar não chega ao usuário: liberado na hora, nada no log.
-    let id = s.submit("servico");
-    assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
-    let events = s.events(id);
-    assert!(!events.iter().any(|e| matches!(e, EventKind::PermissionRequest { .. })), "{events:?}");
-    assert!(events.iter().any(|e| matches!(e, EventKind::ToolResult { output, is_error: false, .. } if output == "subiu")));
-    // Com `ask`, o pedido espera o usuário (ADR 0032).
-    let id = s.submit_ask("servico");
-    let (rid, _) = s.asked(id).await;
-    assert!(s.events(id).iter().any(|e| matches!(e, EventKind::PermissionRequest { tool, .. } if tool == "mcp__agent_vision__service_start")));
-    s.mgr.answer_permission(id, &rid, allow()).await.unwrap();
-    assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
-}
-
 // --------------------------------------------------------------------------------- perguntas (ADR 0030)
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn pergunta_espera_o_usuario_fora_do_ask_e_volta_com_as_respostas() {
+async fn pergunta_espera_o_usuario_e_volta_com_as_respostas() {
     let s = Live::new(limits(4));
     let id = s.submit("pergunta");
-    let (rid, _) = s.asked(id).await;
+    let rid = s.asked(id).await;
     let task = until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Permission)).await;
-    assert_eq!((task.status, task.spec.autonomy), (TaskStatus::Running, Autonomy::Edit));
+    assert_eq!((task.status, task.spec.autonomy), (TaskStatus::Running, Autonomy::Full));
     let answer = |pairs: &[(&str, &str)]| PermissionAnswer {
         answers: pairs.iter().map(|(q, a)| (q.to_string(), a.to_string())).collect(),
         ..allow()
@@ -1024,7 +920,7 @@ async fn fechar_a_pergunta_avisa_o_modelo_e_resposta_escrita_vai_como_dele() {
         (Some("nenhum dos dois, água"), "O usuário não escolheu entre as opções e respondeu: nenhum dos dois, água"),
     ] {
         let id = s.submit("pergunta");
-        let (rid, _) = s.asked(id).await;
+        let rid = s.asked(id).await;
         let skip = PermissionAnswer { allow: false, message: message.map(String::from), ..Default::default() };
         s.mgr.answer_permission(id, &rid, skip).await.unwrap();
         s.settled(id).await;
@@ -1050,100 +946,17 @@ async fn sem_ninguem_para_responder_a_pergunta_e_negada_na_hora() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn tempo_maximo_nao_corre_esperando_a_aprovacao() {
+async fn tempo_maximo_nao_corre_esperando_a_resposta() {
     let s = Live::new(limits(4));
     // O prazo corre antes do pedido (abrir a CLI, a primeira saída) e depois da resposta: sob carga, com a CLI
     // falsa no `sh`, isso passa de 1 s. Com 4 s de prazo e a espera maior que ele, só o relógio parado salva o turno.
-    let id = s.mgr.submit(TaskSpec { autonomy: Autonomy::Ask, timeout_secs: Some(4), ..s.spec("pede") }).unwrap().id;
-    let (rid, _) = s.asked(id).await;
+    let id = s.mgr.submit(TaskSpec { timeout_secs: Some(4), ..s.spec("pergunta") }).unwrap().id;
+    let rid = s.asked(id).await;
     tokio::time::sleep(Duration::from_millis(4500)).await;
     let task = s.mgr.get_task(id).unwrap();
     assert_eq!((task.status, task.waiting), (TaskStatus::Running, Some(WaitReason::Permission)));
-    s.mgr.answer_permission(id, &rid, allow()).await.unwrap();
+    s.mgr.answer_permission(id, &rid, PermissionAnswer::default()).await.unwrap();
     assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn ask_so_onde_alguem_responde() {
-    let s = Live::new(limits(4));
-    let refused = |spec: TaskSpec| s.mgr.submit(spec).unwrap_err().to_string();
-    // Fora do Claude Code, agendada ou repetida: recusada no envio, com o motivo.
-    let codex = TaskSpec { agent: AgentKind::Codex, autonomy: Autonomy::Ask, ..s.spec("oi") };
-    assert!(refused(codex).contains("só existe no Claude Code"));
-    let later = chrono::Utc::now() + chrono::Duration::hours(1);
-    let scheduled = TaskSpec { autonomy: Autonomy::Ask, start_at: Some(later), ..s.spec("oi") };
-    assert!(refused(scheduled.clone()).contains("agendada"));
-    assert!(refused(TaskSpec { repeat_daily: true, ..scheduled }).contains("agendada"));
-    // Sem a sessão viva, também.
-    let off = Live::new(limits(0));
-    let without = off.mgr.submit(TaskSpec { autonomy: Autonomy::Ask, ..off.spec("oi") }).unwrap_err().to_string();
-    assert!(without.contains("AV_LIVE_SESSIONS"), "{without}");
-
-    // A subtarefa de uma tarefa `ask` vai até `edit`: pedida, herdada ou maior que a do pai.
-    let parent = s.mgr.submit(TaskSpec { autonomy: Autonomy::Ask, ..s.spec("espera") }).unwrap().id;
-    s.says(parent, "trabalhando").await;
-    for asked in [None, Some(Autonomy::Ask), Some(Autonomy::Full)] {
-        let child = s.mgr.delegate(parent, av_core::Delegation { autonomy: asked, ..scene::delegation("oi") }).unwrap();
-        assert_eq!(child.spec.autonomy, Autonomy::Edit, "{asked:?}");
-        s.settled(child.id).await;
-        // E o usuário não liga `ask` numa subtarefa.
-        let to_ask = av_core::MessageOptions { autonomy: Some(Autonomy::Ask), ..Default::default() };
-        assert!(s.mgr.send_message_with(child.id, "pergunte".into(), to_ask).unwrap_err().to_string().contains("subtarefa"));
-    }
-    s.mark("go");
-    s.settled(parent).await;
-    // Uma tarefa do usuário passa a perguntar pela conversa.
-    let id = s.submit("oi");
-    s.settled(id).await;
-    let to_ask = av_core::MessageOptions { autonomy: Some(Autonomy::Ask), ..Default::default() };
-    s.mgr.send_message_with(id, "pede".into(), to_ask).unwrap();
-    let (rid, _) = s.asked(id).await;
-    s.mgr.answer_permission(id, &rid, allow()).await.unwrap();
-    assert_eq!(s.turns(id, 2).await.status, TaskStatus::Completed);
-    // A tarefa do usuário já abre com a flag, pelas perguntas (ADR 0030): a troca de `edit` para `ask` é só o modo.
-    assert!(!s.lines("opens").iter().any(|o| o.contains("--resume sessao-viva")), "{:?}", s.lines("opens"));
-    assert!(s.lines("controls-full").iter().any(|c| c.contains(r#""mode":"default""#)), "{:?}", s.lines("controls-full"));
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn ask_no_teto_dos_terminais_conta_como_full() {
-    let s = Live::new(limits(4));
-    let cwd = s.dir.path().join("cwd");
-    let project = s.mgr.add_project(cwd.to_str().unwrap(), None).unwrap().id;
-    // `ask` não é teto: ninguém aprova pelo app o que um terminal delega.
-    assert!(s.mgr.set_terminal_delegation(project, Some(Autonomy::Ask)).is_err());
-    let caller = s.mgr.terminal_caller("sessao-teto-1", "claude", cwd.to_str().unwrap()).unwrap().unwrap();
-    assert_eq!(caller.ceiling, Autonomy::Full);
-    // O terminal que pede `ask` recebe `edit`.
-    let task = s.mgr.delegate_from_terminal(&caller, av_core::Delegation { autonomy: Some(Autonomy::Ask), ..scene::delegation("oi") }).unwrap();
-    assert_eq!(task.spec.autonomy, Autonomy::Edit);
-    s.settled(task.id).await;
-    // Na conferência do teto, uma tarefa `ask` passa de `edit` e cabe em `full`.
-    let ask = s.mgr.get_task(s.submit_ask("oi")).unwrap();
-    s.mgr.check_terminal_ceiling(&caller, &ask).unwrap();
-    s.mgr.set_terminal_delegation(project, Some(Autonomy::Edit)).unwrap();
-    let edit_only = s.mgr.terminal_caller("sessao-teto-1", "claude", cwd.to_str().unwrap()).unwrap().unwrap();
-    assert!(s.mgr.check_terminal_ceiling(&edit_only, &ask).is_err());
-    s.settled(ask.id).await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn ask_sem_sessao_viva_livre_roda_por_turno_sem_prompt_e_avisa() {
-    let s = Live::new(limits(1));
-    // A outra ocupa a única vaga: a tarefa `ask` roda no modo por turno, e a CLI nega o que não está liberado.
-    let busy = s.submit("espera");
-    s.says(busy, "trabalhando").await;
-    let id = s.submit_ask("oi");
-    assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
-    let per_turn = s.lines("opens").into_iter().find(|o| !o.contains("--input-format")).unwrap();
-    assert!(per_turn.contains("--permission-mode default") && !per_turn.contains("--permission-prompt-tool"), "{per_turn}");
-    let notice = s.events(id).into_iter().find_map(|e| match e {
-        EventKind::Notice { text } => Some(text),
-        _ => None,
-    });
-    assert!(notice.as_deref().is_some_and(|t| t.contains("modo por turno") && t.contains("ninguém aprova")), "{notice:?}");
-    s.mark("go");
-    s.settled(busy).await;
 }
 
 // ------------------------------------------------------------------------- fase 3: cache, modelo e aquecer
@@ -1268,131 +1081,9 @@ async fn aquecer_nao_despeja_ninguem_nem_mexe_em_tarefa_ocupada() {
     assert_eq!(off.mgr.warm_session(id).await.unwrap(), Unsupported);
 }
 
-/// Os pedidos abertos (sem decisão) no log, com a ferramenta, a entrada e as sugestões.
-fn open_requests(mgr: &Manager, id: Uuid) -> Vec<(String, String, serde_json::Value, Vec<PermissionSuggestion>)> {
-    let events: Vec<EventKind> = mgr.events(id, None).unwrap().into_iter().map(|e| e.kind).collect();
-    let decided: Vec<String> = events
-        .iter()
-        .filter_map(|e| match e {
-            EventKind::PermissionDecision { request_id, .. } => Some(request_id.clone()),
-            _ => None,
-        })
-        .collect();
-    events
-        .into_iter()
-        .filter_map(|e| match e {
-            EventKind::PermissionRequest { request_id, tool, input, suggestions, .. } if !decided.contains(&request_id) => {
-                Some((request_id, tool, input, suggestions))
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-/// Fumaça da aprovação (`ask`) com o Claude Code de verdade, com o Haiku: um `Write` permitido; um
-/// comando do Bash permitido com "permitir sempre" (a sugestão `add_rules`) e pedido de novo no turno seguinte, que
-/// não deve perguntar; outro comando negado com motivo. No fim, nada em `.claude/` da pasta. Fora da suíte: `cargo
-/// test -p av-core --test live fumaca_ask -- --ignored --nocapture --test-threads 1`, com o `claude` no PATH (ou
-/// `AV_CLAUDE_BIN`) e logado. Cada pedido que chega é respondido por `answer` e impresso, mesmo o inesperado.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "chama o Claude Code de verdade e gasta"]
-async fn fumaca_ask_com_o_claude_code_real() {
-    let dir = tempfile::tempdir().unwrap();
-    let bin = std::env::var_os("AV_CLAUDE_BIN").map(std::path::PathBuf::from).unwrap_or_else(|| "claude".into());
-    let bins = HashMap::from([(AgentKind::ClaudeCode, bin)]);
-    let mgr = Manager::with_limits(Store::in_memory().unwrap(), bins, limits(1)).unwrap();
-    let spec: TaskSpec = serde_json::from_value(serde_json::json!({
-        "agent": "claude_code", "cwd": dir.path(), "autonomy": "ask", "model": "haiku",
-        "prompt": "Crie o arquivo ola.txt nesta pasta com o conteúdo `oi`, usando a ferramenta Write. Não faça mais nada.",
-    }))
-    .unwrap();
-    let id = mgr.submit(spec).unwrap().id;
-    // Um turno até assentar, respondendo cada pedido que chegar; devolve os pedidos vistos (ferramenta e entrada).
-    let turn = |turns: u32, answer: &'static (dyn Fn(&str, &[PermissionSuggestion]) -> PermissionAnswer + Sync)| {
-        let mgr = mgr.clone();
-        async move {
-            let mut seen = Vec::new();
-            tokio::time::timeout(Duration::from_secs(180), async {
-                loop {
-                    for (rid, tool, input, suggestions) in open_requests(&mgr, id) {
-                        let reply = answer(&tool, &suggestions);
-                        println!("  pedido {tool} {input} sugestões {suggestions:?} -> {reply:?}");
-                        mgr.answer_permission(id, &rid, reply).await.unwrap();
-                        seen.push((tool, input));
-                    }
-                    let task = mgr.get_task(id).unwrap();
-                    if task.turns == turns && task.status.is_settled() {
-                        return task;
-                    }
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                }
-            })
-            .await
-            .expect("o turno não acabou");
-            seen
-        }
-    };
-    let allow_plain: &'static (dyn Fn(&str, &[PermissionSuggestion]) -> PermissionAnswer + Sync) = &|_, _| allow();
-    let allow_always: &'static (dyn Fn(&str, &[PermissionSuggestion]) -> PermissionAnswer + Sync) = &|_, s| PermissionAnswer {
-        suggestion: s.iter().position(|s| matches!(s, PermissionSuggestion::AddRules { .. })),
-        ..allow()
-    };
-    let deny: &'static (dyn Fn(&str, &[PermissionSuggestion]) -> PermissionAnswer + Sync) = &|_, _| PermissionAnswer {
-        allow: false,
-        message: Some("Não rode este comando. Responda só: entendido.".into()),
-        ..Default::default()
-    };
-
-    println!("turno 1 (Write):");
-    let first = turn(1, allow_plain).await;
-    println!("  arquivo criado: {:?}", std::fs::read_to_string(dir.path().join("ola.txt")).ok());
-    let cmd = |n: u32| format!("Rode exatamente este comando com a ferramenta Bash, sem mudar nada: node -e \"console.log({n})\". Depois diga só o que ele imprimiu.");
-    mgr.send_message(id, cmd(42)).unwrap();
-    println!("turno 2 (Bash, permitir sempre):");
-    let second = turn(2, allow_always).await;
-    mgr.send_message(id, cmd(42)).unwrap();
-    println!("turno 3 (o mesmo comando de novo):");
-    let third = turn(3, allow_plain).await;
-    mgr.send_message(id, cmd(43)).unwrap();
-    println!("turno 4 (outro comando, negado):");
-    let fourth = turn(4, deny).await;
-
-    let events: Vec<EventKind> = mgr.events(id, None).unwrap().into_iter().map(|e| e.kind).collect();
-    let mut cost = 0.0;
-    for e in &events {
-        match e {
-            EventKind::Result { text, is_error, stop, cost_usd, tokens, by_model, .. } => {
-                cost += cost_usd.unwrap_or_default();
-                println!("result: {text:?} erro={is_error} {stop:?} US$ {cost_usd:?} tokens {tokens:?}");
-                for m in by_model {
-                    println!("  {}: {:?} US$ {:?}", m.model, m.tokens, m.cost_usd);
-                }
-            }
-            EventKind::PermissionDecision { request_id, allow, by, message, suggestion, .. } => {
-                println!("decisão {request_id}: allow={allow} by={by:?} message={message:?} suggestion={suggestion:?}")
-            }
-            EventKind::ToolResult { output, is_error, .. } => println!("tool_result erro={is_error}: {}", output.chars().take(160).collect::<String>()),
-            EventKind::Notice { text } => println!("notice: {text}"),
-            _ => {}
-        }
-    }
-    let task = mgr.get_task(id).unwrap();
-    println!("preço de lista dos turnos: US$ {cost:.4} (gasto gravado {:?}, API {:?}); status {:?}", task.cost_usd, task.api_equivalent_usd, task.status);
-    for file in [".claude/settings.local.json", ".claude/settings.json"] {
-        println!("{file}: {}", if dir.path().join(file).exists() { "EXISTE" } else { "não existe" });
-    }
-    mgr.shutdown().await;
-    assert!(!dir.path().join(".claude/settings.local.json").exists() && !dir.path().join(".claude/settings.json").exists());
-    assert!(first.iter().any(|(tool, _)| tool == "Write"), "{first:?}");
-    assert!(second.iter().any(|(tool, _)| tool == "Bash"), "{second:?}");
-    assert!(third.is_empty(), "o comando liberado na sessão perguntou de novo: {third:?}");
-    assert!(fourth.iter().any(|(tool, _)| tool == "Bash"), "{fourth:?}");
-    assert!(cost < 0.30, "custou US$ {cost}");
-}
-
 /// Fumaça com o Claude Code de verdade (custo real, abaixo de US$ 0,10 com o Haiku): dois turnos no mesmo processo,
 /// um `interrupt` e a mensagem seguinte. Fora da suíte: `cargo test -p av-core --test live fumaca -- --ignored
-/// --nocapture`, com o `claude` no PATH (ou `AV_CLAUDE_BIN`) e logado. Roda numa pasta temporária, com `edit`: no
+/// --nocapture`, com o `claude` no PATH (ou `AV_CLAUDE_BIN`) e logado. Roda numa pasta temporária, com `full`: no
 /// `read_only` (`--permission-mode plan`) o Claude Code 2.1.334 responde com o Sonnet no lugar do Haiku.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "chama o Claude Code de verdade e gasta"]

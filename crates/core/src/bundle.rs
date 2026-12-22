@@ -97,7 +97,7 @@ pub struct BundleLink {
 }
 
 fn default_ceiling() -> Autonomy {
-    Autonomy::Edit
+    Autonomy::Full
 }
 
 fn yes() -> bool {
@@ -297,7 +297,6 @@ pub fn export(mgr: &Manager) -> Result<Bundle> {
                     ai_memory: p.ai_memory,
                     mcp_servers: p.mcp_servers.clone(),
                     plugin_tools: p.plugin_tools.clone(),
-                    commands: p.commands.clone(),
                     connections: p.connections.clone(),
                     skills: p.skills.clone(),
                     avatar: p.avatar.clone(),
@@ -578,7 +577,6 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
             ai_memory: target.ai_memory,
             mcp_servers: target.mcp_servers.clone(),
             plugin_tools: target.plugin_tools.clone(),
-            commands: target.commands.clone(),
             connections: target.connections.clone(),
             skills: target.skills.clone(),
             avatar: target.avatar.clone(),
@@ -645,7 +643,7 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
         let defaults = crate::model::ProjectDefaults {
             agent: item.agent,
             preset_id,
-            autonomy: item.autonomy.filter(|a| *a != Autonomy::Full),
+            autonomy: item.autonomy,
             isolated: item.isolated,
         };
         mgr.update_project(project.id, None, Some(item.instructions), Some(defaults))?;
@@ -715,7 +713,7 @@ fn import_links(
                 report.warnings.push(format!("vínculo {}: a edição ficou a daqui, mais restrita que a do arquivo", item.key));
                 edit = l.edit;
             }
-            if ceiling.reach() > l.ceiling.reach() {
+            if ceiling > l.ceiling {
                 report.warnings.push(format!("vínculo {}: o teto de autonomia ficou o daqui, menor que o do arquivo", item.key));
                 ceiling = l.ceiling;
             }

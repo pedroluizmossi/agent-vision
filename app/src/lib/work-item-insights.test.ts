@@ -117,7 +117,7 @@ const now = Date.parse("2026-11-29T12:00:04.000Z");
 function execution(id: string, fields: Partial<Task> = {}): Task {
   return {
     ...taskDefaults,
-    id, agent: "codex", prompt: id, cwd: "/projeto", autonomy: "edit", status: "completed",
+    id, agent: "codex", prompt: id, cwd: "/projeto", autonomy: "full", status: "completed",
     created_at: startedAt, started_at: startedAt, finished_at: "2026-11-29T12:00:01.001Z",
     exit_code: 0, session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1,
     ...fields,

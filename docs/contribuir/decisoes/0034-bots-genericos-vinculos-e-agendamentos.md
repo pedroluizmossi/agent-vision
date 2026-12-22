@@ -3,7 +3,7 @@
 > Registro histórico. As referências ao diário e à revisão automática de documentação foram superadas.
 
 - **Data:** 2026-12-06
-- **Estado:** aceita (amplia a [0033](0033-bot-de-documentacao.md))
+- **Estado:** aceita (amplia a [0033](0033-bot-de-documentacao.md)). O teto de autonomia dos vínculos e dos eventos foi substituído pela [0050](0050-dois-niveis-de-autonomia.md)
 
 ## Contexto
 

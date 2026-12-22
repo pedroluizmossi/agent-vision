@@ -86,10 +86,11 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   `result` entre elas**, fora o "enviar agora" da fila (`Control::SendNow`, ADR 0030). Todo turno, também o que a
   CLI abre sozinha, passa por `start_turn` e por `close_turn`. A resposta do `initialize` (com a conta) nunca vai
   para log, evento ou banco. Ocupar, soltar, aquecer e fechar o processo: regras no `//!`.
-  - **Aprovação (`Autonomy::Ask`):** só tarefa do usuário sem pai, do Claude Code, com a sessão viva; o envio recusa
-    o resto com o motivo (`check_ask`) e o que é herdado vira `edit` (`Autonomy::unattended`). Só o token mestre
-    responde (`Manager::answer_permission`). **Todo pedido tem fim**, sempre com um `PermissionDecision`, e
-    **nenhuma resposta grava configuração na pasta da tarefa**.
+  - **Pedidos da CLI:** só a pergunta do agent (`AskUserQuestion`) espera o usuário, em tarefa sem pai; o resto é negado
+    na hora. Só o token mestre responde (`Manager::answer_permission`). **Todo pedido tem fim**, sempre com um
+    `PermissionDecision`.
+- **Autonomia** (ADR 0050): dois níveis, `read_only` e `full` (o padrão em tudo, inclusive revisões e bots). `edit` e
+  `ask` só existem como nomes antigos aceitos na leitura. Não crie nível novo nem limite por tela.
 - `manager/hub.rs` (ADR 0020): delegação pelas sessões do terminal (`av mcp`). Teto por projeto em
   `settings` (sem escolha, `full`), mudado só com o token mestre. **Toda CLI aberta para um agent leva `adapters::TASK_ENV`** e abre por `process::spawn_agent` (no Windows,
   o job das tarefas, que o `av mcp` consulta), senão
@@ -97,7 +98,7 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
 - `work.rs` + `manager/work.rs`: o planejamento. O que o item aceita (`blocked`), o prompt de execução e o nível
   em que um tipo da fonte é trazido saem daqui; o app só mostra, não repita a regra lá.
 - `manager/bots.rs` (ADR 0034): bots genéricos. **A execução de um bot é uma tarefa comum** (`bot_run`, com `meta`
-  `bot.*`); sem usuário na frente (evento, agenda), autonomia `unattended`. **Nenhum evento dispara pelo passado**
+  `bot.*`); com a autonomia do preset. **Nenhum evento dispara pelo passado**
   (a primeira volta só registra), execução de bot nunca dispara `task_failed`, e há teto por hora por bot
   (`AV_BOT_RUNS_PER_HOUR`). Vínculo em uso não se apaga (`link_in_use`). Meta `bot.*`/`schedule.*` e `client_ref`
   `bot:`/`schedule:` são só do daemon.
@@ -258,7 +259,7 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
 
 `main.rs` (clap), `client.rs` (HTTP + WebSocket, token de `AV_TOKEN` ou do arquivo `token`; sobe o daemon se
 preciso), `render.rs` (funções puras que devolvem `String`), `watch.rs` (`av watch`) e filtros puros em
-`args.rs`. `mode.rs` são os modos do `av run --mode` (**nenhum dá autonomia total**), `session_hook.rs` recebe os
+`args.rs`. `mode.rs` são os modos do `av run --mode` (não mudam a autonomia), `session_hook.rs` recebe os
 hooks das CLIs sem alterar o turno do agent e `docs.rs` gera a referência. IDs aceitam prefixo. Comandos em
 `docs/referencia/cli.md`.
 

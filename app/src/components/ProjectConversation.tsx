@@ -6,14 +6,12 @@ import { ArrowLeftIcon, MessageSquarePlusIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { api, type Autonomy, type Project, type Task } from "@/api";
-import { askBlock } from "@/lib/autonomy";
 import { cx } from "@/lib/cx";
-import { useLiveLimits, usePresets, useProjectConversations, useProjects, useSubmitTask, useTask, useTaskTree } from "@/lib/daemon";
+import { usePresets, useProjectConversations, useProjects, useSubmitTask, useTask, useTaskTree } from "@/lib/daemon";
 import { modePresets } from "@/lib/delegate-modes";
 import { count, relative } from "@/lib/format";
 import {
   CONVERSATION_META,
-  coordinatorAutonomy,
   groupSubtasks,
   openConversations,
   type SubtaskEntry,
@@ -106,12 +104,8 @@ function StartConversation({ project, history, onStarted }: {
   const coordinator = modePresets(presets, settings.coordinatorPreset).coordinator;
   const effective = effectiveProject(project, useWorkspaces().data ?? []);
   const agent = coordinator?.agent ?? effective.defaults?.agent ?? settings.agent;
-  const liveSessions = useLiveLimits(agent === "claude_code").sessions;
-  const blocked = askBlock({ agent, liveSessions });
   const [chosenAutonomy, setAutonomy] = useState<Autonomy | null>(null);
-  const preferred = coordinatorAutonomy(coordinator, effective.defaults?.autonomy ?? settings.autonomy);
-  // "Perguntar" do preset onde não vale (outro agent, sessão viva desligada) seria recusado pelo daemon.
-  const autonomy = chosenAutonomy ?? (preferred === "ask" && blocked ? "edit" : preferred);
+  const autonomy = chosenAutonomy ?? coordinator?.autonomy ?? effective.defaults?.autonomy ?? settings.autonomy;
   const [prompt, setPrompt] = useState("");
   const [error, setError] = useState<string | null>(null);
   const submit = useSubmitTask();
@@ -205,7 +199,7 @@ function StartConversation({ project, history, onStarted }: {
       {bot.hint}
       <ComposerLine>
         <span>{coordinator ? t("projectConversation.coordinator", { name: coordinator.name }) : t("projectConversation.noPreset")}</span>
-        <LineAutonomy value={autonomy} onChange={setAutonomy} askBlocked={blocked} />
+        <LineAutonomy value={autonomy} onChange={setAutonomy} />
       </ComposerLine>
     </form>
   );

@@ -13,7 +13,7 @@ function task(id: string, status: TaskStatus, extra: Partial<Task> = {}): Task {
     cwd: "/projetos/app",
     role: null,
     model: null,
-    autonomy: "edit",
+    autonomy: "full",
     status,
     created_at: "2026-11-24T00:00:00Z",
     started_at: null,

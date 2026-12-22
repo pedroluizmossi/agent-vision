@@ -48,7 +48,7 @@ export function DelegateDependentsDialog({ source, dependents }: { source: strin
       });
       try {
         await submit.mutateAsync({
-          agent, cwd: project.path, autonomy: "edit", isolated,
+          agent, cwd: project.path, autonomy: "full", isolated,
           prompt: extra.trim() ? `${prompt}\n${extra.trim()}\n` : prompt,
         });
         created += 1;

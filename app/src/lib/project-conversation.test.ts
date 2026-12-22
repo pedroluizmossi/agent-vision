@@ -3,7 +3,6 @@ import type { Task, TaskWorktree } from "@/api";
 import { taskDefaults } from "@/test/fixtures";
 import {
   CONVERSATION_META,
-  coordinatorAutonomy,
   groupSubtasks,
   isProjectConversation,
   openConversations,
@@ -15,7 +14,7 @@ const base: Task = { ...taskDefaults,
   agent: "claude_code",
   prompt: "coordene",
   cwd: "/p",
-  autonomy: "edit",
+  autonomy: "full",
   status: "completed",
   created_at: "2026-12-01T00:00:00Z",
   started_at: null,
@@ -51,13 +50,6 @@ describe("conversa do projeto", () => {
     const closing = { ...base, id: "fechando", meta, status: "running" as const, created_at: "2026-12-04T00:00:00Z", closed_at: "2026-12-04T01:00:00Z" };
     const other = { ...base, id: "comum", created_at: "2026-12-05T00:00:00Z" };
     expect(openConversations([old, closed, other, fresh, closing]).map((t) => t.id)).toEqual(["fechando", "nova", "velha"]);
-  });
-
-  test("autonomia total do preset vira edição; sem preset, vale a padrão", () => {
-    expect(coordinatorAutonomy({ autonomy: "full" }, "read_only")).toBe("edit");
-    expect(coordinatorAutonomy({ autonomy: "ask" }, "edit")).toBe("ask");
-    expect(coordinatorAutonomy(undefined, "full")).toBe("edit");
-    expect(coordinatorAutonomy(undefined, "read_only")).toBe("read_only");
   });
 });
 

@@ -30,7 +30,7 @@ pub const STATE_EVENTS_ENV: &str = "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS";
 const SESSION: &str = "session";
 
 /// A flag que manda os pedidos de permissão ao host (`can_use_tool`, com o valor `stdio`). Só a sessão viva de uma
-/// tarefa `ask` a recebe (ADR 0028).
+/// tarefa com alguém para responder às perguntas do agent a recebe (ADR 0030).
 pub const PROMPT_TOOL_FLAG: &str = "--permission-prompt-tool";
 
 // ------------------------------------------------------------------------------------------------- abertura
@@ -43,20 +43,9 @@ pub fn invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
 }
 
 /// `--settings` da sessão viva: o Code Mode, como no modo por turno, e `idleCompaction: false`, para a CLI não
-/// chamar o modelo sozinha para compactar uma conversa parada. `ask` são regras que pedem permissão mesmo com a
-/// ferramenta liberada no `--allowedTools` (a regra `ask` vence a `allow`, conferido com a CLI real).
-pub(super) fn settings(code_mode: bool, ask: &[String]) -> String {
-    let mut settings = json!({ "env": { CODE_MODE_ENV: if code_mode { "1" } else { "0" } }, "idleCompaction": false });
-    if !ask.is_empty() {
-        settings["permissions"] = json!({ "ask": ask });
-    }
-    settings.to_string()
-}
-
-/// As ferramentas de serviço que mexem no processo, com o nome que a CLI dá a elas (ADR 0032). Na sessão viva que
-/// manda os pedidos ao host, elas sempre perguntam: o [`crate::manager`] aprova sozinho quando a tarefa não é `ask`.
-pub fn service_ask_rules() -> Vec<String> {
-    crate::orchestration::SERVICE_CONTROL.iter().map(|tool| format!("mcp__{}__{tool}", crate::adapters::MCP_SERVER)).collect()
+/// chamar o modelo sozinha para compactar uma conversa parada.
+pub(super) fn settings(code_mode: bool) -> String {
+    json!({ "env": { CODE_MODE_ENV: if code_mode { "1" } else { "0" } }, "idleCompaction": false }).to_string()
 }
 
 /// O que fazer quando o próximo turno pede uma invocação diferente da que abriu o processo.
@@ -101,8 +90,8 @@ pub fn reconcile(open: &Invocation, next: &Invocation) -> Reconcile {
 
 /// A invocação que descreve o processo depois de `controls` aceitos: o modo de permissão e o modelo passam a ser
 /// os novos. É contra ela, e não contra a da abertura, que o turno seguinte faz a [`reconcile`]: senão, depois de
-/// `plan → acceptEdits`, um turno que volta a pedir `plan` seria igual à abertura e o processo ficaria em
-/// `acceptEdits`.
+/// trocar `haiku` por `sonnet`, um turno que volta a pedir `haiku` seria igual à abertura e o processo ficaria no
+/// `sonnet`.
 pub fn applied(current: &Invocation, controls: &[Control]) -> Invocation {
     let mut next = current.clone();
     for control in controls {
@@ -924,76 +913,41 @@ mod tests {
         let inv = |autonomy, model: Option<&str>| {
             invocation(&TaskSpec { autonomy, model: model.map(String::from), ..s.clone() }, "claude".into(), &first)
         };
-        // Abre só leitura com o Haiku; o turno seguinte pede edição com o Sonnet.
-        let open = inv(Autonomy::ReadOnly, Some("haiku"));
-        let Reconcile::Keep(controls) = reconcile(&open, &inv(Autonomy::Edit, Some("sonnet"))) else { panic!("reabriu") };
+        // Abre com o Haiku; o turno seguinte pede o Sonnet.
+        let open = inv(Autonomy::Full, Some("haiku"));
+        let Reconcile::Keep(controls) = reconcile(&open, &inv(Autonomy::Full, Some("sonnet"))) else { panic!("reabriu") };
         let now = applied(&open, &controls);
-        // Voltar ao que a abertura tinha é uma troca de verdade: o processo está em `acceptEdits` com o Sonnet.
+        // Voltar ao que a abertura tinha é uma troca de verdade: o processo está com o Sonnet.
         assert_eq!(
-            reconcile(&now, &inv(Autonomy::ReadOnly, Some("haiku"))),
-            Reconcile::Keep(vec![Control::SetPermissionMode("plan".into()), Control::SetModel("haiku".into())])
+            reconcile(&now, &inv(Autonomy::Full, Some("haiku"))),
+            Reconcile::Keep(vec![Control::SetModel("haiku".into())])
         );
-        assert_eq!(reconcile(&now, &inv(Autonomy::Edit, Some("sonnet"))), Reconcile::Keep(Vec::new()));
+        assert_eq!(reconcile(&now, &inv(Autonomy::Full, Some("sonnet"))), Reconcile::Keep(Vec::new()));
         // Modelo escolhido por controle num processo aberto sem `--model`.
-        let plain = inv(Autonomy::Edit, None);
+        let plain = inv(Autonomy::Full, None);
         let with_model = applied(&plain, &[Control::SetModel("opus".into())]);
-        assert_eq!(reconcile(&with_model, &inv(Autonomy::Edit, Some("opus"))), Reconcile::Keep(Vec::new()));
+        assert_eq!(reconcile(&with_model, &inv(Autonomy::Full, Some("opus"))), Reconcile::Keep(Vec::new()));
     }
 
     #[test]
-    fn perguntar_so_manda_os_pedidos_ao_host_na_sessao_viva() {
-        let s = TaskSpec { autonomy: Autonomy::Ask, ..spec(AgentKind::ClaudeCode) };
+    fn perguntas_so_vao_ao_host_na_sessao_viva_com_alguem_para_responder() {
+        let s = spec(AgentKind::ClaudeCode);
         let first = Turn::first(&s);
-        let live = invocation(&s, "claude".into(), &first);
-        assert!(live.args.windows(4).any(|w| w == ["--permission-mode", "default", PROMPT_TOOL_FLAG, "stdio"]), "{:?}", live.args);
-        // No modo por turno ninguém responde: só o modo `default`, e a CLI nega o que não está liberado.
+        let asks = |spec: &TaskSpec, turn: &Turn| invocation(spec, "claude".into(), turn).args.windows(2).any(|w| w == [PROMPT_TOOL_FLAG, "stdio"]);
+        assert!(asks(&s, &first));
+        // No modo por turno ninguém responde.
         let per_turn = crate::adapters::build_invocation(&s, "claude".into(), &first);
-        assert!(per_turn.args.windows(2).any(|w| w == ["--permission-mode", "default"]));
         assert!(!per_turn.args.iter().any(|a| a == PROMPT_TOOL_FLAG));
-        // Numa tarefa do usuário a flag já está lá pelas perguntas (ADR 0030): entrar ou sair de `ask` é só o modo.
-        let edit = invocation(&TaskSpec { autonomy: Autonomy::Edit, ..s.clone() }, "claude".into(), &first);
-        assert_eq!(edit.args.iter().filter(|a| *a == PROMPT_TOOL_FLAG).count(), 1);
-        assert_eq!(reconcile(&edit, &live), Reconcile::Keep(vec![Control::SetPermissionMode("default".into())]));
-        assert_eq!(reconcile(&live, &edit), Reconcile::Keep(vec![Control::SetPermissionMode("acceptEdits".into())]));
-        assert_eq!(reconcile(&live, &invocation(&s, "claude".into(), &first)), Reconcile::Keep(Vec::new()));
-        // Sem ninguém para responder (subtarefa, revisão, agendada), a flag fica de fora fora do `ask`.
-        let sub = Turn { subtask: true, ..first.clone() };
-        let edit_spec = TaskSpec { autonomy: Autonomy::Edit, ..s.clone() };
-        assert!(!invocation(&edit_spec, "claude".into(), &sub).args.iter().any(|a| a == PROMPT_TOOL_FLAG));
-        let review = TaskSpec { review_of: Some(uuid::Uuid::nil()), ..edit_spec.clone() };
-        assert!(!invocation(&review, "claude".into(), &first).args.iter().any(|a| a == PROMPT_TOOL_FLAG));
-        let daily = TaskSpec { repeat_daily: true, ..edit_spec.clone() };
-        assert!(!invocation(&daily, "claude".into(), &first).args.iter().any(|a| a == PROMPT_TOOL_FLAG));
+        // Subtarefa, revisão e agendada também não.
+        assert!(!asks(&s, &Turn { subtask: true, ..first.clone() }));
+        assert!(!asks(&TaskSpec { review_of: Some(uuid::Uuid::nil()), ..s.clone() }, &first));
+        assert!(!asks(&TaskSpec { repeat_daily: true, ..s.clone() }, &first));
         // O `dontAsk` (só leitura com Code Mode) não pergunta nada.
         let read_only = TaskSpec { autonomy: Autonomy::ReadOnly, ..s.clone() };
-        let code_mode = Turn { code_mode: true, ..first.clone() };
-        assert!(!invocation(&read_only, "claude".into(), &code_mode).args.iter().any(|a| a == PROMPT_TOOL_FLAG));
-    }
-
-    #[test]
-    fn servico_pergunta_na_sessao_que_manda_os_pedidos_ao_host_e_so_nela() {
-        let settings = |inv: &Invocation| -> Value {
-            let at = inv.args.iter().position(|a| a == "--settings").unwrap();
-            serde_json::from_str(&inv.args[at + 1]).unwrap()
-        };
-        let o = crate::adapters::Orchestration { url: "http://x/mcp/a".into(), omp_extension: None, agy_dir: None, token: "t".into(), delegate: true };
-        let s = TaskSpec { autonomy: Autonomy::Ask, ..spec(AgentKind::ClaudeCode) };
-        let first = Turn { orchestration: Some(o), ..Turn::first(&s) };
-        let ask = invocation(&s, "claude".into(), &first);
-        assert_eq!(
-            settings(&ask)["permissions"]["ask"],
-            serde_json::json!(["mcp__agent_vision__service_start", "mcp__agent_vision__service_restart", "mcp__agent_vision__service_stop"])
-        );
-        // Em `edit` a regra também vai (o `Actor` aprova sozinho): trocar de modo continua sem reabrir.
-        let edit = invocation(&TaskSpec { autonomy: Autonomy::Edit, ..s.clone() }, "claude".into(), &first);
-        assert_eq!(settings(&edit), settings(&ask));
-        assert_eq!(reconcile(&edit, &ask), Reconcile::Keep(vec![Control::SetPermissionMode("default".into())]));
-        // Sem os pedidos indo ao host (subtarefa) ou sem o MCP, nada pergunta: a ferramenta fica liberada.
-        let sub = invocation(&TaskSpec { autonomy: Autonomy::Edit, ..s.clone() }, "claude".into(), &Turn { subtask: true, ..first.clone() });
-        assert!(settings(&sub).get("permissions").is_none());
-        assert!(settings(&invocation(&s, "claude".into(), &Turn::first(&s))).get("permissions").is_none());
-        let per_turn = crate::adapters::build_invocation(&s, "claude".into(), &first);
-        assert!(settings(&per_turn).get("permissions").is_none());
+        assert!(!asks(&read_only, &Turn { code_mode: true, ..first.clone() }));
+        // Entrar ou sair da só leitura troca flags: o processo reabre.
+        let (full, plan) = (invocation(&s, "claude".into(), &first), invocation(&read_only, "claude".into(), &first));
+        assert_eq!((reconcile(&full, &plan), reconcile(&plan, &full)), (Reconcile::Reopen, Reconcile::Reopen));
     }
 
     #[test]
@@ -1021,12 +975,17 @@ mod tests {
         let later = Turn { resume: Some("sess-1".into()), ..first.clone() };
         assert_eq!(reconcile(&open, &next(&s, &later)), Reconcile::Keep(Vec::new()));
 
-        let plan = TaskSpec { autonomy: Autonomy::ReadOnly, model: Some("haiku".into()), ..s.clone() };
-        assert_eq!(reconcile(&open, &next(&plan, &later)), Reconcile::Keep(vec![Control::SetPermissionMode("plan".into()), Control::SetModel("haiku".into())]));
-        // Voltar ao modelo padrão, liberar tudo, mudar o esforço ou a persona reabre.
-        let with_model = next(&plan, &first);
-        assert_eq!(reconcile(&with_model, &next(&TaskSpec { autonomy: Autonomy::ReadOnly, ..s.clone() }, &first)), Reconcile::Reopen);
-        assert_eq!(reconcile(&open, &next(&TaskSpec { autonomy: Autonomy::Full, ..s.clone() }, &first)), Reconcile::Reopen);
+        let haiku = TaskSpec { model: Some("haiku".into()), ..s.clone() };
+        assert_eq!(reconcile(&open, &next(&haiku, &later)), Reconcile::Keep(vec![Control::SetModel("haiku".into())]));
+        // Só leitura que passa a ter o MCP troca flags e reabre; entre dois modos do `--permission-mode`, é controle.
+        let plan = next(&TaskSpec { autonomy: Autonomy::ReadOnly, ..s.clone() }, &first);
+        let mut other = plan.clone();
+        let at = other.args.iter().position(|a| a == "plan").unwrap();
+        other.args[at] = "default".into();
+        assert_eq!(reconcile(&other, &plan), Reconcile::Keep(vec![Control::SetPermissionMode("plan".into())]));
+        // Voltar ao modelo padrão, virar só leitura, mudar o esforço ou a persona reabre.
+        assert_eq!(reconcile(&next(&haiku, &first), &open), Reconcile::Reopen);
+        assert_eq!(reconcile(&open, &plan), Reconcile::Reopen);
         assert_eq!(reconcile(&open, &next(&TaskSpec { effort: Some("high".into()), ..s.clone() }, &first)), Reconcile::Reopen);
         assert_eq!(reconcile(&open, &next(&TaskSpec { role: None, ..s.clone() }, &first)), Reconcile::Reopen);
 

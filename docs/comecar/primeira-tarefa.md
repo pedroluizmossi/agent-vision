@@ -30,7 +30,7 @@ av run claude "explique a arquitetura deste repo" -a read-only -f
 
 - O primeiro argumento é o agent (`claude`, `codex`, `omp`) ou o nome de um preset (`av presets`).
 - `-C <pasta>` escolhe a pasta de trabalho; sem ela, vale a pasta atual.
-- `-a read-only` deixa o agent só ler. O padrão é `edit` (ou a autonomia do preset). Os níveis estão em
+- `-a read-only` deixa o agent só ler, sem rodar comandos. O padrão é `full`, que edita e roda comandos (ou a autonomia do preset). Os níveis estão em
   [Autonomia](../referencia/autonomia.md).
 - `-f` acompanha a saída até a tarefa terminar. O `av` sai com 0 se a tarefa foi concluída e com 1 se
   falhou ou foi cancelada.

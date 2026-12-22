@@ -89,8 +89,7 @@ O topo do chat identifica o agent, o estado e o modelo usado. O botão ao lado d
 O agent usa os mesmos serviços pelas ferramentas `services`, `service_logs`, `service_start`, `service_restart` e
 `service_stop` ([referência](../../referencia/mcp.md#serviços-do-projeto)): para um servidor de desenvolvimento ele
 sobe o serviço em vez de rodar o comando em segundo plano, lê o log e reinicia depois de mudar o código. Ele só
-opera os serviços que você cadastrou; numa conversa com **Perguntar**, subir, reiniciar e parar pedem a sua
-aprovação. Para um servidor que não está cadastrado, ele propõe um com `service_propose`: a conversa mostra um
+opera os serviços que você cadastrou. Para um servidor que não está cadastrado, ele propõe um com `service_propose`: a conversa mostra um
 cartão com o comando, a pasta e o porquê, e **Revisar e salvar** abre o diálogo de serviço preenchido (nada é salvo
 até você salvar). Depois de salvo, o cartão diz **Cadastrado** e leva o serviço à janela Serviços. Quando você encerra a conversa, o serviço que ela subiu para, a menos que você o tenha iniciado ou
 reiniciado pelo app depois (decisão [0032](../../contribuir/decisoes/0032-servicos-e-segundo-plano-na-conversa.md)).
@@ -115,8 +114,8 @@ planejamento ficam nas telas delas. Uma subtarefa que o chat delega também fica
   embutidos, os do projeto e as skills (`/compact`, `/code-review`...). O escolhido vai no começo da mensagem, e
   quem o executa é a CLI. Os que só funcionam na TUI ficam de fora. Nos outros agents, e antes do primeiro turno, o
   menu não aparece.
-- **Alt+M** troca o modo da próxima mensagem: **Pode editar → Perguntar → Somente leitura**, como o Shift+Tab do
-  Claude Code (o Shift+Tab continua voltando o foco). **Total** fica fora do ciclo; só pelo menu, com o aviso. O
+- **Alt+M** alterna a próxima mensagem entre **Total** e **Somente leitura**, como o Shift+Tab do
+  Claude Code (o Shift+Tab continua voltando o foco). O
   atalho muda em Configurações → Atalhos.
 - Cada edição do agent aparece como diff abaixo da ferramenta, mesmo com o bloco fechado: o arquivo, as linhas a
   mais e a menos e o trecho trocado (ou o arquivo novo inteiro), com rolagem a partir de 400 linhas. A edição que

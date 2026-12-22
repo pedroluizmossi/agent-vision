@@ -11,9 +11,8 @@ import { AGENT_LABEL, api, type AgentKind, type Autonomy, type Project, type Tas
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { ASSISTANT_CONVERSATION, ASSISTANT_FOLDER, ASSISTANT_ROLE, PLAN_REQUEST, useAssistantSettings } from "@/lib/assistant";
 import { profileInstruction, useOrchestrationProfiles } from "@/lib/orchestration";
-import { askBlock } from "@/lib/autonomy";
 import { cx } from "@/lib/cx";
-import { useAgents, useChats, useLiveLimits, usePrefetchModels, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
+import { useAgents, useChats, usePrefetchModels, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
 import { basename } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import { useUserSettings } from "@/lib/settings-context";
@@ -112,7 +111,7 @@ export function NewChatForm({ coordinate, onCoordinate, onStarted, projectId, he
   const planProject = folders.find(f => f.path === (target ?? chosen)) ?? (target == null && !chosen && folders.length === 1 ? folders[0] : undefined);
   const project = folder ? projectOf(folder.path, projects) : null;
   const autonomy = chosenAutonomy ?? project?.defaults?.autonomy ?? settings.autonomy;
-  // O teto das sessões vivas e os bots só importam ao escrever: pede ao daemon quando o formulário é usado, não ao
+  // Os bots só importam ao escrever: pede ao daemon quando o formulário é usado, não ao
   // abrir a Home.
   const [engaged, setEngaged] = useState(false);
   // `@bot` na primeira mensagem: a conversa abre e o pedido vai ao bot (`useOpeningBot`).
@@ -120,7 +119,6 @@ export function NewChatForm({ coordinate, onCoordinate, onStarted, projectId, he
   const context = useContextDraft(project?.id);
   const mention = useFileMention(project?.id, prompt, setPrompt, undefined, bot.bots, context);
   const agentOk = agents.some((a) => a.kind === agent);
-  const liveSessions = useLiveLimits(agent === "claude_code" && engaged).sessions;
   const [opening, setOpening] = useState(false);
   const canSend = !(coordinate && context.hasItems) && (assistant || !!folder) && agentOk && prompt.trim() !== "" && !context.busy && !submit.isPending && !opening && !draft.uploading;
 
@@ -321,7 +319,7 @@ export function NewChatForm({ coordinate, onCoordinate, onStarted, projectId, he
           placeholder={t("delegate.chooseProject")}
           onChange={setChosen}
         />}
-        {!assistant && <LineAutonomy value={autonomy} onChange={setAutonomy} askBlocked={askBlock({ agent, liveSessions })} />}
+        {!assistant && <LineAutonomy value={autonomy} onChange={setAutonomy} />}
       </ComposerLine>
       {assistant && assistantLevel && (
         <p className={cx("text-xs", assistantLevel === "full" ? "text-blocked" : "text-muted-fg")}>{t(coordinate && assistantLevel === "full" ? "orch.full" : `assistant.hint.${assistantLevel}`)}</p>

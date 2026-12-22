@@ -46,7 +46,7 @@ pub(crate) mod tests {
             role: Some("revisor".into()),
             model: None,
             effort: None,
-            autonomy: Autonomy::Edit,
+            autonomy: Autonomy::Full,
             isolated: false,
             source: None,
             related: Vec::new(),
@@ -67,7 +67,6 @@ pub(crate) mod tests {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
-            commands: Vec::new(),
             connections: None,
             skills: None,
             account: None,
@@ -165,12 +164,26 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn revisao_roda_em_total_como_qualquer_tarefa() {
+        for (agent, flag) in [
+            (AgentKind::ClaudeCode, "--dangerously-skip-permissions"),
+            (AgentKind::Codex, "--dangerously-bypass-approvals-and-sandbox"),
+            (AgentKind::Omp, "--approval-mode=yolo"),
+            (AgentKind::Agy, "--dangerously-skip-permissions"),
+        ] {
+            let s = TaskSpec { review_of: Some(uuid::Uuid::nil()), ..spec(agent) };
+            let args = build_invocation(&s, "cli".into(), &Turn::first(&s)).args;
+            assert!(args.iter().any(|a| a == flag), "{agent:?}: {args:?}");
+        }
+    }
+
+    #[test]
     fn claude_invocation_uses_stdin_and_stream_json() {
         let s = spec(AgentKind::ClaudeCode);
         let inv = build_invocation(&s, "claude".into(), &Turn::first(&s));
         assert_eq!(inv.stdin, "--faça algo");
         assert!(inv.args.windows(2).any(|w| w == ["--output-format", "stream-json"]));
-        assert!(inv.args.windows(2).any(|w| w == ["--permission-mode", "acceptEdits"]));
+        assert!(inv.args.contains(&"--dangerously-skip-permissions".to_string()));
         assert!(inv.args.contains(&"--append-system-prompt".to_string()));
     }
 
@@ -191,123 +204,11 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn comandos_liberados_viram_regras_do_claude_e_rede_na_sandbox_do_codex() {
-        let commands = |agent, autonomy, list: &[&str]| TaskSpec {
-            autonomy,
-            commands: list.iter().map(|c| c.to_string()).collect(),
-            ..spec(agent)
-        };
-        let orchestration = Orchestration {
-            url: "http://127.0.0.1:7317/mcp/t".into(),
-            token: "t".into(),
-            omp_extension: None, agy_dir: None,
-            delegate: false,
-        };
-        let with_mcp = |s: &TaskSpec| Turn { orchestration: Some(orchestration.clone()), ..Turn::first(s) };
-
-        // Claude Code em `edit`: sem MCP, uma regra por comando; com MCP, junto das ferramentas do daemon.
-        let s = commands(AgentKind::ClaudeCode, Autonomy::Edit, &["gh", "az"]);
-        let args = build_invocation(&s, "claude".into(), &Turn::first(&s)).args;
-        assert!(args.windows(2).any(|w| w == ["--allowedTools", "Bash(gh:*),Bash(az:*)"]), "{args:?}");
-        assert!(args.windows(2).any(|w| w == ["--permission-mode", "acceptEdits"]));
-        let args = build_invocation(&s, "claude".into(), &with_mcp(&s)).args;
-        assert!(args.windows(2).any(|w| w == ["--allowedTools", "mcp__agent_vision,Bash(gh:*),Bash(az:*)"]), "{args:?}");
-        assert_eq!(args.iter().filter(|a| *a == "--allowedTools").count(), 1);
-        // `*` libera o shell inteiro.
-        let any = commands(AgentKind::ClaudeCode, Autonomy::Edit, &["*"]);
-        let args = build_invocation(&any, "claude".into(), &Turn::first(&any)).args;
-        assert!(args.windows(2).any(|w| w == ["--allowedTools", "Bash"]), "{args:?}");
-        // Só leitura não ganha shell, e `full` já roda tudo.
-        for autonomy in [Autonomy::ReadOnly, Autonomy::Full] {
-            let s = commands(AgentKind::ClaudeCode, autonomy, &["gh"]);
-            let args = build_invocation(&s, "claude".into(), &Turn::first(&s)).args;
-            assert!(!args.iter().any(|a| a.contains("Bash")), "{autonomy:?}: {args:?}");
-        }
-
-        // Codex: a sandbox já roda comandos; a lista liga a rede, e o `az` ganha a pasta do login.
-        let s = commands(AgentKind::Codex, Autonomy::Edit, &["gh"]);
-        let args = build_invocation(&s, "codex".into(), &Turn::first(&s)).args;
-        assert!(args.windows(2).any(|w| w == ["-c", "sandbox_workspace_write.network_access=true"]), "{args:?}");
-        assert!(!args.iter().any(|a| a.contains("writable_roots")));
-        let s = commands(AgentKind::Codex, Autonomy::Edit, &["az"]);
-        let args = build_invocation(&s, "codex".into(), &Turn::first(&s)).args;
-        assert!(args.iter().any(|a| a.starts_with("sandbox_workspace_write.writable_roots=[") && a.contains(".azure")), "{args:?}");
-        for autonomy in [Autonomy::ReadOnly, Autonomy::Full] {
-            let s = commands(AgentKind::Codex, autonomy, &["gh"]);
-            let args = build_invocation(&s, "codex".into(), &Turn::first(&s)).args;
-            assert!(!args.iter().any(|a| a.contains("network_access")), "{autonomy:?}: {args:?}");
-        }
-        let plain = spec(AgentKind::Codex);
-        assert!(!build_invocation(&plain, "codex".into(), &Turn::first(&plain)).args.iter().any(|a| a.contains("network_access")));
-    }
-
-    #[test]
-    fn revisao_com_comandos_roda_o_shell_sem_as_ferramentas_de_edicao() {
-        let review = |agent, list: &[&str]| TaskSpec {
-            autonomy: Autonomy::ReadOnly,
-            review_of: Some(uuid::Uuid::nil()),
-            commands: list.iter().map(|c| c.to_string()).collect(),
-            ..spec(agent)
-        };
-        let orchestration = Orchestration {
-            url: "http://127.0.0.1:7317/mcp/t".into(),
-            token: "t".into(),
-            omp_extension: None, agy_dir: None,
-            delegate: false,
-        };
-        let with_mcp = |s: &TaskSpec| Turn { orchestration: Some(orchestration.clone()), ..Turn::first(s) };
-        let pair = |args: &[String], flag: &str| args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone());
-
-        // Claude Code com o MCP do daemon: leitura + Bash, e as regras junto das ferramentas do daemon.
-        let s = review(AgentKind::ClaudeCode, &["cargo"]);
-        let args = build_invocation(&s, "claude".into(), &with_mcp(&s)).args;
-        assert!(args.windows(2).any(|w| w == ["--permission-mode", "dontAsk"]), "{args:?}");
-        assert_eq!(pair(&args, "--tools").as_deref(), Some("Read,Grep,Glob,Bash"));
-        assert_eq!(pair(&args, "--allowedTools").as_deref(), Some("mcp__agent_vision,Read,Grep,Glob,Bash(cargo:*)"));
-        // Sem o MCP: sai do `plan`, que não roda comando, e libera a leitura com as regras.
-        let args = build_invocation(&s, "claude".into(), &Turn::first(&s)).args;
-        assert!(!args.iter().any(|a| a == "plan"), "{args:?}");
-        assert_eq!(pair(&args, "--tools").as_deref(), Some("Read,Grep,Glob,Bash"));
-        assert_eq!(pair(&args, "--allowedTools").as_deref(), Some("Read,Grep,Glob,Bash(cargo:*)"));
-        assert_eq!(args.iter().filter(|a| *a == "--allowedTools").count(), 1);
-        // No Code Mode, uma lista só.
-        let args = build_invocation(&s, "claude".into(), &Turn { code_mode: true, ..Turn::first(&s) }).args;
-        assert_eq!(pair(&args, "--allowedTools").as_deref(), Some("Read,Grep,Glob,Bash(cargo:*)"), "{args:?}");
-        assert_eq!(args.iter().filter(|a| *a == "--allowedTools").count(), 1);
-        // Revisão sem comandos e só leitura comum com comandos continuam sem shell.
-        for s in [review(AgentKind::ClaudeCode, &[]), TaskSpec { review_of: None, ..review(AgentKind::ClaudeCode, &["cargo"]) }] {
-            let args = build_invocation(&s, "claude".into(), &Turn::first(&s)).args;
-            assert!(args.windows(2).any(|w| w == ["--permission-mode", "plan"]), "{args:?}");
-            assert!(!args.iter().any(|a| a.contains("Bash")), "{args:?}");
-        }
-
-        // Codex: a revisão com comandos grava o que os testes gravam e tem rede; sem comandos, só leitura.
-        let s = review(AgentKind::Codex, &["cargo"]);
-        let args = build_invocation(&s, "codex".into(), &Turn::first(&s)).args;
-        assert!(args.windows(2).any(|w| w == ["-s", "workspace-write"]), "{args:?}");
-        assert!(args.windows(2).any(|w| w == ["-c", "sandbox_workspace_write.network_access=true"]), "{args:?}");
-        let s = review(AgentKind::Codex, &[]);
-        let args = build_invocation(&s, "codex".into(), &Turn::first(&s)).args;
-        assert!(args.windows(2).any(|w| w == ["-s", "read-only"]), "{args:?}");
-    }
-
-    #[test]
-    fn writable_roots_do_codex_somam_as_do_usuario() {
-        use crate::adapters::codex::writable_roots;
-        assert_eq!(writable_roots(None, "/h/.azure"), r#"["/h/.azure"]"#);
-        assert_eq!(writable_roots(Some("isto não é toml ["), "/h/.azure"), r#"["/h/.azure"]"#);
-        let user = "model = \"x\"\n[sandbox_workspace_write]\nwritable_roots = [\"/dados\", \"/h/.azure\"]\n";
-        assert_eq!(writable_roots(Some(user), "/h/.azure"), r#"["/dados","/h/.azure"]"#);
-        let user = "[sandbox_workspace_write]\nwritable_roots = [\"C:\\\\dados\"]\n";
-        assert_eq!(writable_roots(Some(user), r"C:\Users\p\.azure"), r#"["C:\\dados","C:\\Users\\p\\.azure"]"#);
-    }
-
-    #[test]
     fn codex_invocation_reads_prompt_from_stdin() {
         let s = spec(AgentKind::Codex);
         let inv = build_invocation(&s, "codex".into(), &Turn::first(&s));
         assert_eq!(inv.args.last().unwrap(), "-");
-        assert!(inv.args.windows(2).any(|w| w == ["-s", "workspace-write"]));
+        assert!(inv.args.contains(&"--dangerously-bypass-approvals-and-sandbox".to_string()));
         assert!(inv.stdin.contains("revisor") && inv.stdin.ends_with("--faça algo"));
     }
 
@@ -329,14 +230,17 @@ pub(crate) mod tests {
         let codex = build_invocation(&spec(AgentKind::Codex), "codex".into(), &turn);
         assert_eq!(&codex.args[..2], ["exec", "resume"]);
         assert!(!codex.args.contains(&"-C".to_string()));
-        assert!(codex.args.contains(&r#"sandbox_mode="workspace-write""#.to_string()));
+        assert!(codex.args.contains(&"--dangerously-bypass-approvals-and-sandbox".to_string()));
+        let read_only = TaskSpec { autonomy: Autonomy::ReadOnly, ..spec(AgentKind::Codex) };
+        let args = build_invocation(&read_only, "codex".into(), &turn).args;
+        assert!(args.contains(&r#"sandbox_mode="read-only""#.to_string()), "{args:?}");
         assert_eq!(&codex.args[codex.args.len() - 2..], ["sess-9", "-"]);
         // O papel só é anunciado no primeiro turno.
         assert_eq!(codex.stdin, "e agora?");
 
         let omp = build_invocation(&spec(AgentKind::Omp), "omp".into(), &turn);
         assert!(omp.args.iter().any(|arg| arg == "--resume=sess-9"));
-        assert!(omp.args.iter().any(|arg| arg == "--approval-mode=write"));
+        assert!(omp.args.iter().any(|arg| arg == "--approval-mode=yolo"));
         assert_eq!(omp.stdin, "e agora?");
     }
 
@@ -884,7 +788,7 @@ mod agy {
 
     #[test]
     fn prompt_vai_pelo_stdin_em_stream_json_com_a_funcao_no_primeiro_turno() {
-        let s = spec(Autonomy::Edit);
+        let s = spec(Autonomy::Full);
         let inv = build_invocation(&s, "agy".into(), &Turn::first(&s));
         assert!(inv.args.windows(2).any(|w| w == ["--input-format", "stream-json"]));
         assert!(inv.args.windows(2).any(|w| w == ["--output-format", "stream-json"]));
@@ -908,24 +812,6 @@ mod agy {
         let args = build_invocation(&ro, "agy".into(), &Turn::first(&ro)).args;
         assert!(!args.iter().any(|a| a == "plan" || a == "--dangerously-skip-permissions"), "{args:?}");
         assert_eq!(settings(&args).unwrap(), json!({ "permissions": { "deny": ["write_file(*)", "command(*)"] } }));
-        // Revisão com comandos: os do preset, sem gravar.
-        let review = TaskSpec { review_of: Some(uuid::Uuid::nil()), commands: vec!["cargo".into()], ..spec(Autonomy::ReadOnly) };
-        let args = build_invocation(&review, "agy".into(), &Turn::first(&review)).args;
-        assert_eq!(settings(&args).unwrap(), json!({ "permissions": { "allow": ["command(cargo)"], "deny": ["write_file(*)"] } }));
-        // Edição sem lista: todo comando negado por regra, que volta ao agent como erro da ferramenta (o turno segue).
-        let plain = spec(Autonomy::Edit);
-        let args = build_invocation(&plain, "agy".into(), &Turn::first(&plain)).args;
-        assert!(args.windows(2).any(|w| w == ["--mode", "accept-edits"]), "{args:?}");
-        assert_eq!(settings(&args).unwrap(), json!({ "permissions": { "deny": ["command(*)"] } }));
-        // `ask` cai em `edit`.
-        let ask = spec(Autonomy::Ask);
-        assert_eq!(settings(&build_invocation(&ask, "agy".into(), &Turn::first(&ask)).args).unwrap(), json!({ "permissions": { "deny": ["command(*)"] } }));
-        // Com lista: só o `allow`, sem o `deny` (não conferido se o `allow` mais específico venceria).
-        let edit = TaskSpec { commands: vec!["gh".into(), "az".into()], ..spec(Autonomy::Edit) };
-        let args = build_invocation(&edit, "agy".into(), &Turn::first(&edit)).args;
-        assert_eq!(settings(&args).unwrap(), json!({ "permissions": { "allow": ["command(gh)", "command(az)"] } }));
-        let any = TaskSpec { commands: vec!["*".into()], ..spec(Autonomy::Edit) };
-        assert_eq!(settings(&build_invocation(&any, "agy".into(), &Turn::first(&any)).args).unwrap(), json!({ "permissions": { "allow": ["command(*)"] } }));
         // Tudo liberado.
         let full = spec(Autonomy::Full);
         let args = build_invocation(&full, "agy".into(), &Turn::first(&full)).args;
@@ -934,17 +820,17 @@ mod agy {
 
     #[test]
     fn modelo_e_esforco_so_o_que_a_cli_aceita() {
-        let s = TaskSpec { model: Some("gemini-4-neon-high".into()), effort: Some("xhigh".into()), ..spec(Autonomy::Edit) };
+        let s = TaskSpec { model: Some("gemini-4-neon-high".into()), effort: Some("xhigh".into()), ..spec(Autonomy::Full) };
         let args = build_invocation(&s, "agy".into(), &Turn::first(&s)).args;
         assert!(args.windows(2).any(|w| w == ["--model", "gemini-4-neon-high"]));
         assert!(args.windows(2).any(|w| w == ["--effort", "xhigh"]));
-        let s = TaskSpec { effort: Some("turbo".into()), ..spec(Autonomy::Edit) };
+        let s = TaskSpec { effort: Some("turbo".into()), ..spec(Autonomy::Full) };
         assert!(!build_invocation(&s, "agy".into(), &Turn::first(&s)).args.contains(&"--effort".to_string()));
     }
 
     #[test]
     fn mcp_pela_pasta_extra_com_o_token_so_no_ambiente() {
-        for autonomy in [Autonomy::ReadOnly, Autonomy::Edit, Autonomy::Full] {
+        for autonomy in [Autonomy::ReadOnly, Autonomy::Full] {
             let s = spec(autonomy);
             let inv = build_invocation(&s, "agy".into(), &Turn { orchestration: Some(orchestration()), ..Turn::first(&s) });
             assert!(inv.args.windows(2).any(|w| w == ["--add-dir", "/dados/agy-mcp"]), "{autonomy:?}: {:?}", inv.args);
@@ -955,7 +841,7 @@ mod agy {
             assert_eq!(allow[0], "mcp(agent_vision/*)", "{autonomy:?}: sem regra, a CLI nega o MCP");
         }
         // Sem a pasta (o daemon não achou o `av`), a tarefa roda sem o MCP.
-        let s = spec(Autonomy::Edit);
+        let s = spec(Autonomy::Full);
         let o = Orchestration { agy_dir: None, ..orchestration() };
         let inv = build_invocation(&s, "agy".into(), &Turn { orchestration: Some(o.clone()), ..Turn::first(&s) });
         assert!(!inv.args.contains(&"--add-dir".to_string()) && inv.env.is_empty());
@@ -971,7 +857,7 @@ mod agy {
 
     #[test]
     fn anexos_vao_pelo_caminho_com_a_pasta_no_workspace() {
-        let s = spec(Autonomy::Edit);
+        let s = spec(Autonomy::Full);
         let turn = Turn {
             attachments: vec![Attachment { name: "a.png".into(), path: "/dados/attachments/t/a.png".into(), mime: "image/png".into() }],
             ..Turn::first(&s)
@@ -1025,9 +911,9 @@ mod agy {
     }
 
     #[test]
-    fn edicao_com_comando_negado_segue_e_conclui() {
-        // `fixtures/agy_edit_denied.jsonl` foi montada (não capturada) no formato real da 1.5.30: uma tarefa `edit`
-        // sem lista tenta `cargo test`, a regra `deny` nega, e o agent continua e termina.
+    fn comando_negado_por_regra_segue_e_conclui() {
+        // `fixtures/agy_edit_denied.jsonl` foi montada (não capturada) no formato real da 1.5.30: a tarefa
+        // tenta `cargo test`, a regra `deny` nega, e o agent continua e termina.
         let (events, state) = events(include_str!("fixtures/agy_edit_denied.jsonl"));
         assert!(state.tally.unknown.is_empty(), "{:?}", state.tally.unknown);
         assert!(events.iter().any(|e| matches!(e, EventKind::ToolResult { id: Some(id), is_error: true, output, .. }

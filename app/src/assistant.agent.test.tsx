@@ -164,7 +164,7 @@ test("a conversa que chamou o assistente mostra os pedidos dele e responde na co
 
 test("a prévia do plano mostra critérios e dependências antes de decidir", async () => {
   const proposal = { ...action, tool: "task_delegate", summary: "Criar e coordenar Login", arguments: {
-    agent_label: "Tech lead", autonomy: "edit", isolated: true, max_active: 4,
+    agent_label: "Tech lead", autonomy: "full", isolated: true, max_active: 4,
     supervision: { retries: 1, corrections: 2, timeout: 45, fallback: { name: "Revisor" } },
     new_plan: true, prompt: "Implemente o login", referenced: [], plan: [
       { id: "a", kind: "feature", title: "Login", criteria: ["Sessão válida"], dependencies: [] },
@@ -200,7 +200,7 @@ test("editar um item da proposta manda só ele, marca o que mudou e aprova a ver
     { ...base, id: "b", title: "API", parent_id: "a", criteria: ["Aceita credenciais"], dependencies: [] },
     { ...base, id: "c", title: "Tela", parent_id: "a", criteria: ["Mostra erros"], dependencies: ["b"] },
   ];
-  const args = { agent_label: "Tech lead", autonomy: "edit", isolated: true, max_active: 4, new_plan: true, prompt: "Implemente", referenced: [], plan };
+  const args = { agent_label: "Tech lead", autonomy: "full", isolated: true, max_active: 4, new_plan: true, prompt: "Implemente", referenced: [], plan };
   let current: AssistantAction = { ...action, tool: "task_delegate", summary: "Criar e coordenar Login", arguments: args };
   vi.spyOn(api, "assistantActions").mockImplementation(async () => [current]);
   const edit = vi.spyOn(api, "editPlanProposal").mockImplementation(async (_task, _action, id, { version, ...fields }) => {
@@ -255,7 +255,7 @@ test("aceita itens da proposta e pede no chat a revisão só dos demais", async 
   ];
   // A proposta como fica depois de uma revisão: "Tela" mudou, "Captcha" é novo e "Banco" saiu.
   let current: AssistantAction = { ...action, tool: "task_delegate", summary: "Criar e coordenar Login", arguments: {
-    agent_label: "Tech lead", autonomy: "edit", isolated: true, max_active: 4, new_plan: true, prompt: "Implemente", referenced: [], plan,
+    agent_label: "Tech lead", autonomy: "full", isolated: true, max_active: 4, new_plan: true, prompt: "Implemente", referenced: [], plan,
     version: 1, accepted: ["a"], revised: { c: { ...plan[2], title: "Tela antiga" }, d: null }, removed: ["Banco"],
   } };
   vi.spyOn(api, "assistantActions").mockImplementation(async () => [current]);

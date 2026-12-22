@@ -41,7 +41,7 @@ test("o número do PR vem do fim do endereço", () => {
 
 const link = (from: string, to: string): BotLink => ({
   id: `${from}-${to}`, name: "", from_project: from, to_project: to, role: "", read: [],
-  edit: "off", ceiling: "edit", instructions: "",
+  edit: "off", ceiling: "full", instructions: "",
 });
 
 const bot = (id: string, name: string, home: string | null, links: BotLink[]) =>

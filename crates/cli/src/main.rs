@@ -77,8 +77,7 @@ enum Command {
         /// Esforço de raciocínio (low, medium, high...; veja `av models`).
         #[arg(short, long)]
         effort: Option<String>,
-        /// read-only, edit, ask ou full. Padrão: a do preset, ou edit. `ask` (só Claude Code) pergunta antes de cada
-        /// ferramenta que a CLI não libera, e a resposta é dada no app.
+        /// full (edita e roda comandos) ou read-only (só lê, sem rodar comandos). Padrão: a do preset, ou full.
         #[arg(short, long)]
         autonomy: Option<Autonomy>,
         /// Roda numa worktree e branch próprias (`av/<id>`), sem tocar na pasta do projeto.
@@ -816,7 +815,6 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 ai_memory: false,
                 mcp_servers: Vec::new(),
                 plugin_tools: Vec::new(),
-                commands: Vec::new(),
                 connections: None,
                 skills: None,
                 account: None,

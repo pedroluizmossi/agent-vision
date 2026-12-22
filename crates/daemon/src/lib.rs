@@ -1859,7 +1859,7 @@ JSON
         let body = json!({ "name": "Poeta", "agent": "codex", "instructions": "Em versos." });
         let (status, preset) = call(&app, Method::POST, "/api/presets", Some(body.clone())).await;
         assert_eq!(status, StatusCode::CREATED);
-        assert_eq!((&preset["autonomy"], &preset["delegates_to"]), (&json!("edit"), &json!([])));
+        assert_eq!((&preset["autonomy"], &preset["delegates_to"]), (&json!("full"), &json!([])));
         assert_eq!(call(&app, Method::POST, "/api/presets", Some(body)).await.0, StatusCode::CONFLICT);
         let uri = format!("/api/presets/{}", preset["id"].as_str().unwrap());
         let edited = json!({ "name": "Poeta", "agent": "omp" });

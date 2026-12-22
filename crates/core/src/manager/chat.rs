@@ -406,18 +406,8 @@ impl Manager {
             task.spec.autonomy = autonomy;
         }
         if let Some(autonomy) = options.autonomy.filter(|_| leveled.is_none()) {
-            // Perguntar só vale onde alguém responde: na tarefa do usuário sem pai (ADR 0028).
-            if autonomy == Autonomy::Ask {
-                if task.parent_id.is_some() || task.terminal.is_some() {
-                    return Err(ManagerError::Invalid(
-                        "só a tarefa do usuário pergunta antes das ferramentas: uma subtarefa ou delegada de um terminal vai até edit".into(),
-                    ));
-                }
-                self.ask_available(task.spec.agent)?;
-            }
-            // Na comparação com o pai, `ask` conta como `edit`.
             if let Some(parent) = task.parent_id.and_then(|p| self.inner.store.get_task(p).ok().flatten())
-                && autonomy.unattended() > parent.spec.autonomy.unattended()
+                && autonomy > parent.spec.autonomy
             {
                 return Err(ManagerError::Invalid(
                     "a autonomia de uma subtarefa não passa da de quem a delegou".into(),

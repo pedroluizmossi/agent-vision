@@ -6,10 +6,10 @@ describe("changedOptions", () => {
     const task = { autonomy: "read_only" as const, model: null, effort: null };
     expect(changedOptions(task, {})).toEqual({});
     expect(changedOptions(task, { autonomy: "read_only", model: "", effort: "" })).toEqual({});
-    expect(changedOptions(task, { autonomy: "edit", model: "opus", effort: "high" }))
-      .toEqual({ autonomy: "edit", model: "opus", effort: "high" });
+    expect(changedOptions(task, { autonomy: "full", model: "opus", effort: "high" }))
+      .toEqual({ autonomy: "full", model: "opus", effort: "high" });
     // Voltar ao padrão é uma mudança quando a tarefa tinha modelo ou esforço.
-    expect(changedOptions({ autonomy: "edit", model: "opus", effort: "high" }, { model: "", effort: "" }))
+    expect(changedOptions({ autonomy: "full", model: "opus", effort: "high" }, { model: "", effort: "" }))
       .toEqual({ model: "", effort: "" });
   });
 });

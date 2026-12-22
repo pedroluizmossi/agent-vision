@@ -15,7 +15,7 @@ afterEach(() => {
 });
 
 const failed = {
-  id: "f1", agent: "codex", prompt: "corrigir o login", cwd: "/p", role: null, model: null, autonomy: "edit",
+  id: "f1", agent: "codex", prompt: "corrigir o login", cwd: "/p", role: null, model: null, autonomy: "full",
   status: "failed", created_at: "2026-11-24T10:00:00Z", started_at: null, finished_at: null, exit_code: 1,
   session_id: null, cost_usd: null, summary: null, retry_of: null, failure: "network",
 } as unknown as Task;

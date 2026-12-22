@@ -240,7 +240,7 @@ test("quem usa liga ao projeto local e delega a atualização em cada dependente
   fireEvent.click(dialog.getByRole("button", { name: "Criar 1 tarefa" }));
   await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
   const spec = submit.mock.calls[0][0];
-  expect(spec).toMatchObject({ agent: "claude_code", cwd: "/projetos/estoque", autonomy: "edit", isolated: true });
+  expect(spec).toMatchObject({ agent: "claude_code", cwd: "/projetos/estoque", autonomy: "full", isolated: true });
   expect(spec.prompt).toContain("pedidos publicou versões novas");
   expect(spec.prompt).toContain("- br.acme:pedidos-client: 1.6.1 → 1.6.2 (pom.xml:12)");
 });

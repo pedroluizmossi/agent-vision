@@ -50,14 +50,14 @@ O diálogo abre curto: projeto, **Modo**, instruções e anexos. O modo preenche
 
 - O modo mostrado sai das opções. Se elas não batem com nenhum, aparece **Personalizado**. Um modo
   indisponível fica desligado, com o motivo embaixo.
-- Trocar de modo nunca liga a autonomia total nem muda o padrão de worktree dos próximos pedidos. Sair do
+- Trocar de modo não muda o padrão de worktree dos próximos pedidos. Sair do
   Coordenado volta o agent, o modelo e a autonomia aos padrões.
 - **Com revisão** combina com **Mandar também para**: cada cópia é revisada.
 - Um item planejado só oferece os modos que cabem nele: feature e épico, Coordenado; tarefa, Direto e Com
   revisão; tarefa que exige integração, só Com revisão. Em **Opções**, ainda dá para mudar à mão.
 - **Opções** guarda o resto (preset, item, critérios, agent, execução, ferramentas, limites e prévia), com um
   resumo numa linha. Fechar não perde nada do que foi escolhido. Ela abre expandida ao editar e reenviar, usar
-  um modelo de tarefa ou partir de um item. Autonomia total e o que impede o envio aparecem mesmo com ela fechada.
+  um modelo de tarefa ou partir de um item. O que impede o envio aparece mesmo com ela fechada.
 - Em **Configurações → Delegação**, **Modo padrão do Delegar** escolhe com qual ele abre (**Nenhum** fica com
   os seus padrões; padrão), **Isolar as tarefas numa worktree** decide se ele começa com a worktree ligada, e
   **Abrir o Delegar com as Opções expandidas** pula o resumo. Mudar a chave da worktree no Delegar vale só
@@ -68,9 +68,6 @@ O diálogo abre curto: projeto, **Modo**, instruções e anexos. O modo preenche
 - O agent padrão fica em **Configurações → Agents e modelos** e a autonomia em
   **Configurações → Autonomia e permissões**. Os níveis estão em
   [Autonomia](../../referencia/autonomia.md).
-- **Perguntar** (o Claude Code pede sua aprovação na conversa, ver
-  [Aprovar ferramentas](tarefa.md#aprovar-ferramentas)) fica desabilitado, com o motivo escrito embaixo, para outro
-  agent, numa tarefa agendada ou repetida, numa comparação com outro agent ou com a sessão viva desligada no daemon.
 - **Configurações → Agents e modelos → Modelo padrão por agent** escolhe o modelo que o Delegar já deixa
   preenchido para cada CLI; vazio usa o padrão da própria CLI.
 - Ao escolher o projeto, o Delegar preenche os **Padrões ao delegar** dele (preset, agent, autonomia e
@@ -147,7 +144,7 @@ git com pelo menos um commit. As regras (o que vai junto, onde fica, como volta)
 [Tela da tarefa](tarefa.md#revisar-mudanças).
 
 Com **Isolar numa worktree** ligado, **Revisar ao concluir com** escolhe um preset que revisa o diff
-quando a tarefa conclui: o daemon cria uma subtarefa só leitura na mesma worktree, com o pedido
+quando a tarefa conclui: o daemon cria uma subtarefa na mesma worktree, com a autonomia do preset, o pedido
 original e o diff no prompt, e a resposta aparece na árvore de delegação da tarefa.
 
 ### Mandar também para (comparar agents)

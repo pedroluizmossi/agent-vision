@@ -19,7 +19,7 @@ test("no horário escolhido o app avisa uma vez com o resumo do dia", async () =
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 10, 24, 18, 30));
   const today = {
-    id: "t1", agent: "codex", prompt: "corrigir o login", cwd: "/p", role: null, model: null, autonomy: "edit",
+    id: "t1", agent: "codex", prompt: "corrigir o login", cwd: "/p", role: null, model: null, autonomy: "full",
     status: "completed", created_at: new Date().toISOString(), started_at: null, finished_at: null, exit_code: 0,
     session_id: null, cost_usd: 0.5, summary: null, retry_of: null,
   } as unknown as Task;

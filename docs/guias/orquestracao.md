@@ -23,9 +23,10 @@ A sequência inteira, com links para o código, está no
 
 ## Quem recebe as ferramentas
 
-Toda tarefa com autonomia `edit` ou `full` recebe as ferramentas de delegação, com três exceções:
+Toda tarefa com autonomia `full` recebe as ferramentas de delegação. Ficam de fora:
 
 - quem roda em `read-only` não recebe (a subtarefa também só leria);
+- quem revisa uma worktree não recebe (só devolve o parecer);
 - uma tarefa de preset com **Pode delegar para** vazio não recebe (ver
   [Presets](presets-e-modelos.md#como-funciona));
 - uma subtarefa que já está no último nível permitido (`AV_MAX_DEPTH`) não recebe.
@@ -44,7 +45,7 @@ Resumo; os parâmetros e os padrões de cada uma estão em [MCP](../referencia/m
 | Ferramenta    | O que faz                                                                  |
 | ------------- | -------------------------------------------------------------------------- |
 | `list_agents` | lista os presets liberados para a tarefa e os agents instalados             |
-| `delegate`    | cria uma subtarefa e devolve o id na hora; com `review`, ela roda só leitura na worktree de outra subtarefa parada e recebe `changes`, que devolve o diff |
+| `delegate`    | cria uma subtarefa e devolve o id na hora; com `review`, ela roda na worktree de outra subtarefa parada e recebe `changes`, que devolve o diff |
 | `wait`        | espera a primeira subtarefa terminar; devolve as que terminaram e ainda não foram vistas, as pendentes e os avisos (`notes`) |
 | `result`      | devolve a resposta final da subtarefa e, se isolada, o diff da worktree     |
 | `send`        | manda uma nova instrução para uma subtarefa parada; é também como se responde a uma pergunta dela |

@@ -7,7 +7,7 @@ import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const t = (id: string, prompt: string, extra: Partial<Task>): Task => ({ ...taskDefaults,
-  id, agent: "codex", prompt, cwd: "/p", role: null, model: null, autonomy: "edit", status: "completed",
+  id, agent: "codex", prompt, cwd: "/p", role: null, model: null, autonomy: "full", status: "completed",
   created_at: "2026-11-24T00:00:00Z", started_at: null, finished_at: null, exit_code: 0, session_id: null,
   cost_usd: null, summary: null, retry_of: null, turns: 1, ...extra,
 });

@@ -50,7 +50,7 @@
 //! - **Fim do turno:** `failure_kind` classifica a falha (`FailureKind::classify`); `timeout_secs` encerra
 //!   a CLI com `TIMEOUT_MARK` (vira `FailureKind::Timeout`); na sessão viva, vale por turno e começa pelo
 //!   `interrupt`. Em `review` e com `review_with`,
-//!   `start_review` cria a subtarefa de revisão só leitura com o diff. Falha no primeiro turno com
+//!   `start_review` cria a subtarefa de revisão com o diff. Falha no primeiro turno com
 //!   `auto_retry` chama `schedule_auto_retry` (espera `retry_delay_secs` × tentativa e reenvia com uma
 //!   tentativa a menos).
 //! - **Confere e depois age:** `send_message` e `delegate` seguram `Inner.claims` (por tarefa e por
@@ -482,7 +482,7 @@ pub struct Limits {
     /// Prazo, em segundos, da espera pelos comandos em segundo plano depois do fim do turno da CLI
     /// (`AV_LIVE_BACKGROUND_SECS`): passado, o daemon os encerra e assenta o turno.
     pub live_background_secs: u64,
-    /// Segundos que um pedido de permissão de uma tarefa `ask` espera o usuário (`AV_PERMISSION_TIMEOUT_SECS`,
+    /// Segundos que uma pergunta do agent espera o usuário (`AV_PERMISSION_TIMEOUT_SECS`,
     /// ADR 0028): passado, a ferramenta é negada com "sem resposta do usuário".
     pub permission_timeout_secs: u64,
     /// Execuções que um bot abre por hora a partir de eventos (PR, tarefa que falhou, work item novo), contadas sob a
@@ -599,7 +599,7 @@ pub struct Delegation {
     pub isolated: Option<bool>,
     /// Tarefa planejada que a subtarefa vai atender; só quem coordena a feature ou o épico dela passa.
     pub work_item: Option<Uuid>,
-    /// Subtarefa (de quem delega) cuja worktree a nova revisa: roda só leitura na pasta dela e acha o
+    /// Subtarefa (de quem delega) cuja worktree a nova revisa: roda na pasta dela e acha o
     /// diff com a ferramenta `changes` ([`crate::model::TaskSpec::review_of`]).
     pub review: Option<Uuid>,
 }

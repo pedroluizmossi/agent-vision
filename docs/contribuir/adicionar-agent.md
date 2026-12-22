@@ -40,7 +40,7 @@ uma `Invocation` (programa, argumentos, stdin e variáveis de ambiente). Ela pre
   `--print --mode json`).
 - **Prompt pelo stdin**, nunca como argumento (escape e prompts que começam com `-`).
 - **Retomar a sessão** quando `turn.resume` existe: é assim que o segundo turno continua a conversa.
-- **Autonomia** (`spec.autonomy`): `read_only`, `edit` e `full` em flags da CLI. A tabela vai para a
+- **Autonomia** (`spec.autonomy`): `read_only` e `full` em flags da CLI. A tabela vai para a
   [referência de autonomia](../referencia/autonomia.md).
 - **Modelo e esforço** (`spec.model`, `effort(spec)`, que já descarta valor inválido).
 - **Função e instruções** (`persona(spec)`): como texto de sistema, se a CLI aceitar; senão, no começo

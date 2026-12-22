@@ -103,7 +103,7 @@ pub const TOOLS: &[Tool] = &[
             param("role", ParamKind::Text, false, "Função do agent, quando não há preset (revisor, implementador...)."),
             param("model", ParamKind::Text, false, "Modelo. Vazio usa o padrão da CLI."),
             param("effort", ParamKind::Text, false, "Esforço de raciocínio (low, medium, high...)."),
-            param("autonomy", ParamKind::Text, false, "read-only, edit ou full. Padrão: a do preset ou a sua."),
+            param("autonomy", ParamKind::Text, false, "read-only (só lê, sem rodar comandos) ou full. Padrão: a do preset ou a sua."),
             param(
                 "isolated",
                 ParamKind::Flag,
@@ -123,8 +123,8 @@ pub const TOOLS: &[Tool] = &[
                 "review",
                 ParamKind::Text,
                 false,
-                "Id de uma subtarefa sua, parada e com worktree, para a nova revisar: ela roda só leitura \
-                 dentro da worktree e acha o diff sozinha (ferramenta `changes`). Não cole o diff no prompt; \
+                "Id de uma subtarefa sua, parada e com worktree, para a nova revisar: ela roda \
+                 dentro da worktree, pode rodar os testes e acha o diff sozinha (ferramenta `changes`). Não cole o diff no prompt; \
                  diga o que foi pedido e o que conferir.",
             ),
         ],
@@ -326,8 +326,7 @@ fn terminal_doc(tool: &str) -> Option<&'static str> {
             devolve o id na hora; ela roda em paralelo, aparece no app e conta como uma tarefa desta sessão, então \
             `wait`, `result`, `send` e `cancel` a alcançam. Vale mesmo com o bot pausado. A execução não recebe o seu \
             contexto: escreva um pedido completo. Conta nos limites da sessão, como `delegate`. Recusa quando o bot \
-            roda com mais autonomia que o teto dos terminais no projeto ou pede aprovação (`ask`), que só aparece no \
-            app.",
+            roda com mais autonomia que o teto dos terminais no projeto.",
         _ => return None,
     })
 }
@@ -335,15 +334,15 @@ fn terminal_doc(tool: &str) -> Option<&'static str> {
 /// O mesmo para os parâmetros.
 fn terminal_param_doc(tool: &str, param: &str) -> Option<String> {
     Some(match (tool, param) {
-        ("delegate", "autonomy") => "read-only, edit ou full. Padrão: a do preset, no máximo edit. Nunca passa da permissão \
-            máxima do projeto; só peça full se o usuário pedir."
+        ("delegate", "autonomy") => "read-only (só lê, sem rodar comandos) ou full. Padrão: a do preset; sem preset, full. Nunca \
+            passa do que o projeto permite aos terminais."
             .into(),
         ("delegate", "isolated") => "Rodar numa worktree própria. Padrão: o que o preset pede; sem preset, sim quando a \
             tarefa pode escrever e a pasta é um repositório git."
             .into(),
         ("delegate", "prompt") => "Instruções completas para a tarefa.".into(),
-        ("delegate", "review") => "Id de uma tarefa desta sessão, parada e com worktree, para a nova revisar: ela roda só \
-            leitura dentro da worktree e acha o diff sozinha. Não cole o diff no prompt; diga o que foi pedido e o que \
+        ("delegate", "review") => "Id de uma tarefa desta sessão, parada e com worktree, para a nova revisar: ela roda \
+            dentro da worktree, pode rodar os testes e acha o diff sozinha. Não cole o diff no prompt; diga o que foi pedido e o que \
             conferir."
             .into(),
         ("ask_bot", "project") => "Nome do projeto onde a execução roda (ou o começo do id): a casa do bot ou um projeto \
@@ -785,8 +784,7 @@ pub const SERVICE_TOOLS: &[Tool] = &[
     },
 ];
 
-/// As ferramentas de [`SERVICE_TOOLS`] que mexem no processo: pedem poder editar, e numa tarefa `ask` pedem
-/// aprovação ao usuário.
+/// As ferramentas de [`SERVICE_TOOLS`] que mexem no processo: a tarefa só leitura e a revisão não as recebem.
 pub const SERVICE_CONTROL: [&str; 3] = ["service_start", "service_restart", "service_stop"];
 
 /// Orientação que o servidor MCP entrega junto com [`SERVICE_TOOLS`].
@@ -975,15 +973,13 @@ mod tests {
              usuário revisa e salva na conversa. Claude Code e Codex recebem as seis \
              ferramentas pelo MCP do daemon; o Oh My Pi as alcança por `av_call`. As sessões do terminal (`av mcp`) também as recebem, \
              para o projeto da pasta, e quem aprova cada chamada é a CLI do usuário.\n\n\
-             - Tarefa só leitura recebe só `services`, `service_logs` e `service_propose`.\n\
+             - Tarefa só leitura e revisão recebem só `services`, `service_logs` e `service_propose`.\n\
              - **Tarefa isolada numa worktree aberta** opera a execução dela (decisão 0037): o mesmo serviço roda o código \
              da worktree, com porta e pasta de dados que o daemon dá (as marcas `{port}` e `{data}` do cadastro), ao lado \
              da execução do projeto, que ela não lista nem toca. A execução para quando a worktree é mesclada ou \
              descartada.\n\
              - `service_propose` só confere o rascunho pelas regras do cadastro e o devolve normalizado (`message`, \
              `service`, `existing`, `notes`); nada é salvo nem executado.\n\
-             - Numa tarefa com aprovação (`ask`), `service_start`, `service_restart` e `service_stop` pedem a aprovação \
-             do usuário.\n\
              - O log de `service_logs` passa pelo filtro de segredos antes de chegar ao agent.\n\
              - O serviço que uma tarefa subiu para quando ela é encerrada ou apagada, a menos que o usuário o tenha \
              iniciado ou reiniciado pelo app depois.\n\n",
@@ -1023,13 +1019,11 @@ mod tests {
              - `ask_bot` é o pedido direto do app (origem `manual`): a execução usa o preset, a missão e o projeto do bot \
              e vale mesmo com o bot pausado. Com `project`, ele precisa ser um que o bot alcança: a casa ou uma ponta \
              dos vínculos dele.\n\
-             - **Numa tarefa**, a execução nasce como subtarefa dela: a autonomia nunca passa da de quem pediu (`ask` \
-             conta como `edit`, e a tarefa só leitura não chega a receber as ferramentas), conta nos limites da árvore \
+             - **Numa tarefa**, a execução nasce como subtarefa dela: a autonomia nunca passa da de quem pediu (a tarefa só leitura não chega a receber as ferramentas), conta nos limites da árvore \
              (`AV_MAX_DEPTH` e `AV_MAX_TREE_TASKS`) e o resultado é entregue a ela como o de `delegate`. \
              Fora do teto por hora dos bots, que só vale para os eventos.\n\
              - **No terminal**, recusa quando a autonomia da execução passa do teto dos terminais no projeto da sessão ou \
-             no projeto onde ela roda (com a delegação desligada lá, também recusa), e recusa o bot que pede aprovação \
-             (`ask`), porque a aprovação só aparece no app. A execução guarda a sessão na `meta` `bot.terminal` (o \
+             no projeto onde ela roda (com a delegação desligada lá, também recusa). A execução guarda a sessão na `meta` `bot.terminal` (o \
              reenvio não a copia), e por isso `wait`, `result`, `send`, `cancel`, `merge` e `discard` da sessão a \
              alcançam, como as tarefas que ela delegou; `send`, `merge` e `discard` conferem de novo o teto dos \
              terminais no projeto da execução. As execuções pedidas contam nos limites da sessão (`AV_MAX_TREE_TASKS`), junto com as tarefas que ela delegou.\n\n\

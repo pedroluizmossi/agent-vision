@@ -40,7 +40,7 @@ const task = (id: string, source: string | null, status: Task["status"], created
   agent: "codex",
   prompt: "p",
   cwd: "/p",
-  autonomy: "edit",
+  autonomy: "full",
   status,
   created_at: created,
   source: source ? { provider: "azure_devops", id: source, title: "t", url: "u" } : null,

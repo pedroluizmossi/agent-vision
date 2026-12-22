@@ -4,9 +4,9 @@ import { compareSpecs, initialFields, type DelegateDefaults, type DelegateFields
 import { deriveMode, folderConflict, modePatch, modePresets, modeUnavailable, offeredModes, projectOverridesMode, type DelegateMode } from "@/lib/delegate-modes";
 import { taskDefaults } from "@/test/fixtures";
 
-const defaults: DelegateDefaults = { agent: "claude_code", autonomy: "edit", taskTimeout: "0", defaultModels: { claude_code: "opus" }, claudeAccount: "" };
+const defaults: DelegateDefaults = { agent: "claude_code", autonomy: "full", taskTimeout: "0", defaultModels: { claude_code: "opus" }, claudeAccount: "" };
 const preset = (extra: Partial<Preset>): Preset => ({
-  id: "x", name: "X", description: "", agent: "claude_code", model: null, effort: null, autonomy: "edit", isolated: false,
+  id: "x", name: "X", description: "", agent: "claude_code", model: null, effort: null, autonomy: "full", isolated: false,
   instructions: "", delegates_to: [], code_index: false, created_at: "", updated_at: "", ...extra,
 });
 const reviewer = preset({ id: "r", name: "Fiscal", builtin: "reviewer", autonomy: "read_only" });
@@ -27,9 +27,9 @@ test("aplicar um modo e derivar dos campos dão o mesmo modo", () => {
 
 test("o modo não traz autonomia total e sair do preset volta aos padrões", () => {
   const led = apply("coordinated");
-  expect(led).toMatchObject({ role: "Líder", agent: "codex", model: "gpt", effort: "high", autonomy: "edit" });
+  expect(led).toMatchObject({ role: "Líder", agent: "codex", model: "gpt", effort: "high", autonomy: "full" });
   const back = { ...led, ...modePatch("direct", led, roles, presets, { ...defaults, autonomy: "full" }, undefined) };
-  expect(back).toMatchObject({ role: "", agent: "claude_code", model: "opus", effort: null, autonomy: "edit" });
+  expect(back).toMatchObject({ role: "", agent: "claude_code", model: "opus", effort: null, autonomy: "full" });
   // Fora de um preset, o que o usuário escolheu fica.
   expect(apply("review", fields({ agent: "omp", model: "m", autonomy: "read_only" }))).toMatchObject({ agent: "omp", model: "m", autonomy: "read_only" });
 });
@@ -66,7 +66,7 @@ test("revisão na comparação vai em cada cópia", () => {
 });
 
 test("conflito só quando as duas escrevem direto na mesma pasta", () => {
-  const busy = { ...taskDefaults, id: "t", agent: "codex", prompt: "", cwd: "/p/", autonomy: "edit", status: "running", isolated: false } as Task;
+  const busy = { ...taskDefaults, id: "t", agent: "codex", prompt: "", cwd: "/p/", autonomy: "full", status: "running", isolated: false } as Task;
   const find = (task: Partial<Task>, f: Partial<DelegateFields> = {}, isolated = false) =>
     folderConflict([{ ...busy, ...task }], { cwd: "/p", fields: fields(f), isolated }, 1000);
   expect(find({})?.id).toBe("t");

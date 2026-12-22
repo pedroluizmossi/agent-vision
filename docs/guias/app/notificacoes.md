@@ -22,7 +22,7 @@ tela. Com a tarefa aberta e a janela em foco, não avisa: o cartão já está na
 | Opção | Padrão |
 | --- | --- |
 | **Avisar quando uma tarefa termina**: liga ou desliga tudo | ligado |
-| **Avisar quando uma tarefa**: **Termina**, **Falha**, **É cancelada**, **Fica pronta para revisar** (worktree aguardando merge), **Espera você aprovar uma ferramenta** ([pedido de permissão](tarefa.md#aprovar-ferramentas)) | todas menos **É cancelada** |
+| **Avisar quando uma tarefa**: **Termina**, **Falha**, **É cancelada**, **Fica pronta para revisar** (worktree aguardando merge), **Espera a sua resposta** ([pergunta do agent](tarefa.md#perguntas-do-agent)) | todas menos **É cancelada** |
 | **Avisar também de subtarefas delegadas por outros agents** | desligado |
 | **Avisar quando um job em segundo plano terminar**: benchmarks e as outras operações da [Atividade](atividade.md), quando terminam ou falham (não quando você cancela) | ligado |
 | **Onde avisar**: **Sistema + app**, **Só no app** ou **Só do sistema** | **Sistema + app** |

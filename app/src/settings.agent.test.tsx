@@ -165,7 +165,7 @@ test("a aba Integrações grava na hora o intervalo de repositórios", async () 
   expect(loadUserSettings()).toMatchObject({ repoStatusRefreshMinutes: 15 });
 });
 
-test("autonomia total como padrão mostra o aviso e restaurar volta só a linha ou a seção", async () => {
+test("a autonomia padrão muda e restaurar volta só a linha ou a seção", async () => {
   setupDaemon();
   localStorage.setItem("av.agent", '"codex"');
   localStorage.setItem("av.cwd", '"/projeto"');
@@ -178,11 +178,9 @@ test("autonomia total como padrão mostra o aviso e restaurar volta só a linha 
   fireEvent.click(dialog.getByRole("tab", { name: "Agents and models" }));
   expect(dialog.getByRole("radio", { name: "Codex" }).getAttribute("aria-checked")).toBe("true");
   openTab("Autonomy and permissions");
-  // A chave antiga (`av.autonomy`) não vale com as preferências salvas; Total é escolha com aviso.
-  expect(dialog.getByRole("radio", { name: "Read only" }).getAttribute("aria-checked")).toBe("true");
-  expect(dialog.queryByText("No sandbox or approvals. Use with caution.")).toBeNull();
+  // A chave antiga (`av.autonomy`) não vale com as preferências salvas.
+  expect(dialog.getByRole("radio", { name: "Read-only" }).getAttribute("aria-checked")).toBe("true");
   fireEvent.click(dialog.getByRole("radio", { name: "Full" }));
-  expect(await dialog.findByText("No sandbox or approvals. Use with caution.")).toBeTruthy();
   expect(loadUserSettings().autonomy).toBe("full");
   expect(dialog.queryByRole("textbox", { name: "Default directory" })).toBeNull();
   openTab("Agents and models");
@@ -194,8 +192,8 @@ test("autonomia total como padrão mostra o aviso e restaurar volta só a linha 
   openTab("Autonomy and permissions");
   // A seção volta inteira, e as outras seções ficam como estavam.
   fireEvent.click(dialog.getByRole("button", { name: "Restore section defaults" }));
-  expect(dialog.getByRole("radio", { name: "Can edit" }).getAttribute("aria-checked")).toBe("true");
-  expect(loadUserSettings()).toMatchObject({ autonomy: "edit", taskTimeout: "0", titleCounts: false });
+  expect(dialog.getByRole("radio", { name: "Full" }).getAttribute("aria-checked")).toBe("true");
+  expect(loadUserSettings()).toMatchObject({ autonomy: "full", taskTimeout: "0", titleCounts: false });
   expect((dialog.getByRole("button", { name: "Restore section defaults" }) as HTMLButtonElement).disabled).toBe(true);
 });
 

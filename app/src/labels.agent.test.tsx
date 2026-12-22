@@ -19,7 +19,7 @@ function makeTask(id: string, role: string, extra: Partial<Task> = {}): Task {
     cwd: project.path,
     role,
     model: null,
-    autonomy: "edit",
+    autonomy: "full",
     status: "completed",
     created_at: now,
     started_at: now,

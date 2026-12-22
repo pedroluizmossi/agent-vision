@@ -13,7 +13,7 @@ const now = new Date().toISOString();
 
 function makeTask(id: string, prompt: string, extra: Partial<Task> = {}): Task {
   return { ...taskDefaults,
-    id, agent: "claude_code", prompt, cwd: app.path, role: null, model: null, autonomy: "edit", status: "completed",
+    id, agent: "claude_code", prompt, cwd: app.path, role: null, model: null, autonomy: "full", status: "completed",
     created_at: now, started_at: now, finished_at: now, exit_code: 0, session_id: null, cost_usd: null, summary: null,
     retry_of: null, turns: 1, ...extra,
   };

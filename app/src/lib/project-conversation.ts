@@ -1,7 +1,7 @@
 // A conversa do projeto: uma tarefa comum na raiz do projeto, com o preset coordenador (ADR 0018), que o app
 // reconhece pela chave de `meta` gravada no envio. As subtarefas que ela delega aparecem agrupadas pelo que
 // esperam de quem olha.
-import { isIdle, isSettled, type Autonomy, type Preset, type Task } from "@/api";
+import { isIdle, isSettled, type Task } from "@/api";
 
 /** Chave e valor de `meta` que marcam a conversa do projeto (o reenvio copia; as subtarefas não herdam). */
 export const CONVERSATION_META = { "av.conversation": "project" } as const;
@@ -19,12 +19,6 @@ export function openConversations(tasks: readonly Task[]): Task[] {
     .filter((task) => isProjectConversation(task) && !conversationClosed(task))
     .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
 }
-
-/** Autonomia de quem coordena: a do preset, mas total só por escolha de quem envia (como no modo Coordenado). */
-export const coordinatorAutonomy = (preset: Pick<Preset, "autonomy"> | undefined, fallback: Autonomy): Autonomy => {
-  const autonomy = preset?.autonomy ?? fallback;
-  return autonomy === "full" ? "edit" : autonomy;
-};
 
 export const SUBTASK_GROUPS = ["yours", "review", "running", "idle", "closed"] as const;
 export type SubtaskGroup = (typeof SUBTASK_GROUPS)[number];

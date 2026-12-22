@@ -105,7 +105,7 @@ nav .logo{font:800 23px Gabarito,sans-serif;margin-right:auto;gap:8px}nav .logo 
 </div></div></section>
 
 <style>
-.levels{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:end;margin-top:44px;border-bottom:10px solid var(--ink)}
+.levels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end;margin-top:44px;border-bottom:10px solid var(--ink)}
 .levels button{border:0;border-radius:18px 18px 0 0;text-align:left;padding:20px;height:var(--h);display:flex;flex-direction:column;justify-content:space-between;font:800 clamp(19px,2.3vw,28px)/1.1 Gabarito,sans-serif;background:var(--b);color:var(--t);transition:translate .25s;position:relative}
 .levels code{font-weight:500;font-size:15px}.levels [aria-checked=true]::after{content:"";position:absolute;inset:0;border:6px solid var(--ink);border-bottom:0;border-radius:inherit}
 .levels img{position:absolute;right:14px;bottom:100%;width:78px;opacity:0;translate:0 24px;transition:.3s}.levels [aria-checked=true] img{opacity:1;translate:0 9px}
@@ -116,7 +116,7 @@ nav .logo{font:800 23px Gabarito,sans-serif;margin-right:auto;gap:8px}nav .logo 
 @media(max-width:600px){.levels{gap:6px}.levels [aria-checked=true]::after{border-width:3px}.levels button{padding:12px 7px;font-size:15.5px;border-radius:12px 12px 0 0}.levels code{font-size:13px}.levels img{width:54px;right:4px}.flags div{grid-template-columns:1fr}}
 </style>
 <section class="band"><div class="in">
-<h2>Você escolhe até onde o agent vai</h2><p class="lead">Uma escolha só, traduzida para as opções de cada CLI. Suba os degraus:</p>
+<h2>Você escolhe até onde o agent vai</h2><p class="lead">Uma escolha só, traduzida para as opções de cada CLI:</p>
 <div class="levels" id="levels" role="radiogroup" aria-label="Nível de autonomia"></div>
 <div class="what"><div aria-live="polite"><p id="lvtext"></p><ul class="can" id="can"></ul></div><dl class="flags" id="flags" style="margin:0"></dl></div>
 </div></section>
@@ -321,13 +321,9 @@ $('again').onclick = () => {
 
 // Níveis de autonomia
 const LEVELS = [
-  { n: 'Só leitura', id: 'read-only', h: 130, b: 'light-dark(#fffaf0,#2a3557)', t: 'var(--ink)', img: 'book', d: 'Para perguntar sem medo. O agent lê o projeto e responde.', can: ['Sim', 'Não', 'Não'],
+  { n: 'Somente leitura', id: 'read-only', h: 140, b: 'light-dark(#fffaf0,#2a3557)', t: 'var(--ink)', img: 'book', d: 'Para perguntar sem medo. O agent lê o projeto e responde.', can: ['Sim', 'Não', 'Não'],
     f: ['--permission-mode plan', '-s read-only', '--tools=read,grep,glob --no-extensions --approval-mode=always-ask', 'regras que negam escrita e shell'] },
-  { n: 'Perguntar', id: 'ask', h: 175, b: 'light-dark(#b9defa,#33598a)', t: 'var(--ink)', img: 'cat', d: 'O pedido de aprovação aparece no app, antes de cada ação que a CLI não libera sozinha.', can: ['Sim', 'Com a sua aprovação', 'Com a sua aprovação'],
-    f: ['--permission-mode default', null, null, null] },
-  { n: 'Pode editar', id: 'edit', h: 220, b: '#58b6ff', t: '#0f1830', img: 'robot', d: 'O padrão. O agent lê e altera os arquivos do projeto.', can: ['Sim', 'Sim', 'Depende da CLI'],
-    f: ['--permission-mode acceptEdits', '-s workspace-write', '--approval-mode=write', '--mode accept-edits'] },
-  { n: 'Total', id: 'full', h: 265, b: '#ff9f45', t: '#141c33', img: 'rocket', d: 'Faz tudo sem perguntar. Use quando confiar na tarefa e no ambiente.', can: ['Sim', 'Sim', 'Sim'],
+  { n: 'Total', id: 'full', h: 230, b: '#ff9f45', t: '#141c33', img: 'rocket', d: 'O padrão. O agent edita, roda comandos e testa, sem parar para perguntar.', can: ['Sim', 'Sim', 'Sim'],
     f: ['--dangerously-skip-permissions', '--dangerously-bypass-approvals-and-sandbox', '--approval-mode=yolo', '--dangerously-skip-permissions'] },
 ];
 const CLIS = ['Claude Code', 'Codex', 'Oh My Pi', 'Antigravity'];
@@ -338,7 +334,7 @@ const setLevel = i => {
   steps.forEach((s, j) => { s.setAttribute('aria-checked', i === j); s.tabIndex = i === j ? 0 : -1; });
   $('lvtext').textContent = l.d;
   $('can').innerHTML = ['Ler o projeto', 'Editar arquivos', 'Rodar comandos'].map((c, j) => `<li>${c}<b>${l.can[j]}</b></li>`).join('');
-  $('flags').innerHTML = CLIS.map((c, j) => `<div><dt>${c}</dt><dd>${l.f[j] ? (l.f[j].startsWith('-') ? `<code>${l.f[j]}</code>` : l.f[j]) : 'não disponível'}</dd></div>`).join('');
+  $('flags').innerHTML = CLIS.map((c, j) => `<div><dt>${c}</dt><dd>${l.f[j] ? (l.f[j].startsWith('-') ? `<code>${l.f[j]}</code>` : l.f[j]) : ''}</dd></div>`).join('');
 };
 steps.forEach((s, i) => {
   s.onclick = () => setLevel(i);
@@ -346,11 +342,11 @@ steps.forEach((s, i) => {
     const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
     if (!d) return;
     e.preventDefault();
-    const n = (i + d + 4) % 4;
+    const n = (i + d + LEVELS.length) % LEVELS.length;
     setLevel(n); steps[n].focus();
   };
 });
-setLevel(2);
+setLevel(1);
 
 // Árvore da orquestração: repete uma delegação.
 const FRAMES = ['rqqq', 'wrrw', 'wrow', 'woor', 'woor', 'rooo', 'vooo', 'vooo'].map(f => [...f]);

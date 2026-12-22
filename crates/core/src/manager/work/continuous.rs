@@ -10,7 +10,7 @@
 //! - **Ligar não dispara o passado**: sair de `off`, ou autorizar uma fonte, marca como `baseline` todo item
 //!   daquelas fontes que já existe. A tabela fica no banco, então reiniciar o daemon também não dispara.
 //! - **A execução é uma tarefa comum do item** (`submit_with` com `work_id`), sem ninguém olhando: autonomia do
-//!   preset sem `ask`, nunca acima de `edit` nem do teto do projeto. Abertura que falha fica `failed` e não insiste.
+//!   preset, nunca acima do teto do projeto. Abertura que falha fica `failed` e não insiste.
 //! - **Desligar** (`off`) ou pausar o projeto para as novas execuções; as que já rodam seguem como qualquer tarefa.
 
 use std::collections::{BTreeMap, HashMap};
@@ -25,7 +25,6 @@ use crate::continuous::{
     ContinuousState, LOCAL, MAX_DECISIONS, MAX_PER_HOUR, Responsible, plan, version,
 };
 use crate::manager::SubmitOptions;
-use crate::model::Autonomy;
 
 const RUNS_SHOWN: usize = 20;
 
@@ -271,9 +270,9 @@ impl Manager {
         // O preset que sumiu vale como "sem preset", como nos agendamentos.
         let preset = policy.preset_id.or(project.defaults.preset_id).and_then(|id| presets.iter().find(|p| p.id == id));
         let defaults = &project.defaults;
-        let mut autonomy = preset.map(|p| p.autonomy).or(defaults.autonomy).unwrap_or_default().unattended().min(Autonomy::Edit);
+        let mut autonomy = preset.map(|p| p.autonomy).or(defaults.autonomy).unwrap_or_default();
         if let Some(ceiling) = self.terminal_delegation()?.get(&project.id).copied().flatten() {
-            autonomy = autonomy.min(ceiling.unattended());
+            autonomy = autonomy.min(ceiling);
         }
         let spec: crate::TaskSpec = serde_json::from_value(serde_json::json!({
             "agent": preset.map(|p| p.agent).or(defaults.agent).unwrap_or(crate::AgentKind::ClaudeCode),

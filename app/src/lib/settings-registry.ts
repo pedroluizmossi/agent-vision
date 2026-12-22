@@ -2,6 +2,7 @@
 // diálogo e da paleta, e sabe dizer se está diferente do padrão e como voltar a ele.
 import type { TFunction } from "i18next";
 import { AGENT_LABEL, isAgentKind, type AgentKind } from "@/api";
+import { AUTONOMIES } from "@/lib/autonomy";
 import { timeoutLabel } from "@/lib/timeout";
 import {
   GLASS_LEVELS,
@@ -307,9 +308,8 @@ export const SETTINGS: readonly SettingDef[] = [
     get: (s) => s.agent,
     set: (v) => (isAgentKind(v) ? { agent: v as AgentKind } : null),
   },
-  choice("autonomy", ["read_only", "edit", "full"], (v, t) => t(v === "read_only" ? "settings.readOnly" : v === "edit" ? "settings.edit" : "settings.fullAutonomy"), {
+  choice("autonomy", AUTONOMIES, (v, t) => t(`delegate.autonomy.${v}`), {
     section: "autonomy", label: "settings.defaultAutonomy", description: "settings.autonomyDescription",
-    warning: (s) => (s.autonomy === "full" ? "delegate.autonomyHint.full" : undefined),
   }),
   {
     id: "defaultModels", kind: "custom", keys: ["defaultModels"], layout: "stacked",

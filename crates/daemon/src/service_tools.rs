@@ -10,8 +10,8 @@
 //!   preenchido, e é o usuário que salva. Num serviço existente (mesmo nome), o que o agent não mandou fica como
 //!   está. Vale também na tarefa só leitura e na worktree: não mexe em nada.
 //! - O serviço é achado pelo nome, sem diferenciar maiúsculas. Nome que não existe responde com os que existem.
-//! - Subir, reiniciar e parar ficam de fora (com o motivo em `skipped`) na tarefa só leitura. Numa tarefa `ask`, a
-//!   CLI pede a aprovação (`adapters::claude::session::service_ask_rules`).
+//! - Subir, reiniciar e parar ficam de fora (com o motivo em `skipped`) na tarefa só leitura e na revisão, que
+//!   roda na worktree de outra tarefa.
 //! - **Tarefa isolada numa worktree aberta** ([`ServicesSource::worktree`], ADR 0037): todas as ferramentas valem
 //!   para a execução da tarefa, que roda o código da worktree dela com porta e pasta de dados próprias
 //!   (`crate::service`). A execução do projeto, que o usuário usa, não é listada nem tocada por ela.

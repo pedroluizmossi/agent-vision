@@ -197,18 +197,6 @@ fn settings(mut allow: Vec<String>, deny: Vec<String>, mcp: bool) -> String {
     json!({ "permissions": permissions }).to_string()
 }
 
-/// Os comandos do preset como regras `command(<nome>)`; `*` libera todos (`command(*)`). Valem de `edit` a `ask`
-/// e na revisão (`super::runs_commands`).
-fn allowed_commands(spec: &TaskSpec) -> Vec<String> {
-    if !super::runs_commands(spec) {
-        return Vec::new();
-    }
-    if spec.commands.iter().any(|c| c == crate::model::ANY_COMMAND) {
-        return vec!["command(*)".into()];
-    }
-    spec.commands.iter().map(|c| format!("command({c})")).collect()
-}
-
 fn agy_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
     // `--disable-slash-commands`: um prompt que começa com `/` é para o modelo, não um comando da CLI.
     let mut args: Vec<String> = ["--output-format", "stream-json", "--input-format", "stream-json", "--disable-slash-commands"]
@@ -230,29 +218,11 @@ fn agy_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
     let (mcp, env) = turn.orchestration.as_ref().and_then(mcp_args).unwrap_or_default();
     let has_mcp = !mcp.is_empty();
     args.extend(mcp);
-    let commands = allowed_commands(spec);
     match spec.autonomy {
-        // O `--mode plan` não bloqueia escrita sem terminal (conferido na 1.5.30): o só leitura vai por `deny`. A
-        // revisão com comandos ganha os do preset e continua sem gravar.
-        Autonomy::ReadOnly if super::review_shell(spec) => {
-            args.extend(["--settings".into(), settings(commands, vec!["write_file(*)".into()], has_mcp)]);
-        }
+        // O `--mode plan` não bloqueia escrita sem terminal (conferido na 1.5.30): o só leitura vai por `deny`,
+        // que volta ao agent como erro da ferramenta sem encerrar o turno.
         Autonomy::ReadOnly => {
             args.extend(["--settings".into(), settings(Vec::new(), vec!["write_file(*)".into(), "command(*)".into()], has_mcp)]);
-        }
-        // `ask` é só do Claude Code e é recusado no envio (ADR 0028); se chegar, não passa de `edit`.
-        //
-        // Comando sem regra é negado sem terminal e a negação (`denied_actions`) encerra o turno; negado por regra
-        // `deny`, ele volta ao agent como erro da ferramenta e o turno segue (conferido na 1.5.30), como no Claude
-        // Code e no Codex. Sem lista no preset, então, todo comando vai negado por regra (`command(*)`).
-        //
-        // PENDENTE (Antigravity): não foi conferido se um `allow` mais específico (`command(gh)`) vence o
-        // `deny` de `command(*)`. Para não bloquear os comandos do preset, com lista vai só o `allow`, e um comando
-        // fora dela cai na negação sem regra: o turno acaba ali, mas não conta como falha (ver `parse_agy`).
-        Autonomy::Edit | Autonomy::Ask => {
-            args.extend(["--mode".into(), "accept-edits".into()]);
-            let deny = if commands.is_empty() { vec!["command(*)".to_owned()] } else { Vec::new() };
-            args.extend(["--settings".into(), settings(commands, deny, has_mcp)]);
         }
         Autonomy::Full => {
             args.push("--dangerously-skip-permissions".into());

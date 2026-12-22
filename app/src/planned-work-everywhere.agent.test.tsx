@@ -12,7 +12,7 @@ const project: Project = { id: "p1", name: "Meu app", path: "/home/dev/app", cre
 const execution: Task = {
   ...taskDefaults,
   id: "00000000-2222-3333-4444-555555555555",
-  agent: "claude_code", prompt: "Criar o índice de busca", cwd: project.path, autonomy: "edit", status: "running",
+  agent: "claude_code", prompt: "Criar o índice de busca", cwd: project.path, autonomy: "full", status: "running",
   created_at: "2026-11-24T00:00:00Z", started_at: "2026-11-24T00:00:00Z", finished_at: null, exit_code: null,
   session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1,
 };

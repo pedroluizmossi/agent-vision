@@ -787,7 +787,7 @@ test("o serviço que uma conversa subiu mostra quem foi e leva a ela", async () 
   ]);
   vi.spyOn(api, "task").mockResolvedValue({
     ...taskDefaults, id: chatId, agent: "claude_code", prompt: "Sobe a API e confere o login", cwd: project.path, role: null, model: null,
-    autonomy: "edit", status: "running", created_at: "2026-11-27T10:00:00Z", started_at: null, finished_at: null, exit_code: null,
+    autonomy: "full", status: "running", created_at: "2026-11-27T10:00:00Z", started_at: null, finished_at: null, exit_code: null,
     session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1, chat: true,
   });
   vi.spyOn(api, "events").mockResolvedValue([]);

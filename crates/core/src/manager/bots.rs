@@ -1,8 +1,8 @@
 //! Bots genéricos no `Manager` (regras do bot em `crate::bots`): os vínculos como cadastro próprio, a execução do
 //! bot e os gatilhos de PR.
 //!
-//! - **Vínculos** ([`Manager::save_link`]): projetos que existem, padrões conferidos por `bot_registry::validate_glob`,
-//!   teto de edição abaixo de `full`. Editar vale para todos os bots que usam o vínculo, sem deixar um bot com dois
+//! - **Vínculos** ([`Manager::save_link`]): projetos que existem, padrões conferidos por `bot_registry::validate_glob`.
+//!   Editar vale para todos os bots que usam o vínculo, sem deixar um bot com dois
 //!   vínculos do mesmo par origem → destino.
 //!   Apagar um vínculo em uso é [`ManagerError::LinkInUse`], com os nomes dos bots.
 //! - **Execução** ([`Manager::bot_run`]): uma tarefa comum, enviada por `submit_with` (então `prepare_spec` aplica o
@@ -10,8 +10,8 @@
 //!   primeiro vínculo. As instruções levam o bloco do bot (`bots::bot_block`: missão, vínculos e o PR que
 //!   disparou, se houver), e a tarefa leva `meta` `bot.id`, `bot.name`, `bot.source` (e `schedule.id`/`schedule.name`, `bot.pull`)
 //!   e o título `"{bot}: {primeira linha do pedido}"` (no disparo por PR, `"{bot}: {evento} {dono/repo#n}"`, sem o
-//!   texto do PR). Sem ninguém olhando (`RunSource::unattended`), a autonomia é a menor entre a do preset sem `ask`, o
-//!   `ceiling` de cada vínculo e o teto do projeto onde roda, e por evento de PR nunca passa de `edit`; o bot pausado
+//!   texto do PR). Sem ninguém olhando (`RunSource::unattended`), a autonomia é a menor entre a do preset, o
+//!   `ceiling` de cada vínculo e o teto do projeto onde roda; o bot pausado
 //!   recusa, e o pedido manual vale mesmo pausado. O título do PR vai no pedido só cercado como dado não confiável
 //!   (`events::expand`). `client_ref` torna o envio
 //!   idempotente. O pedido aceita `{{bot.name}}` e `{{project.name}}`.
@@ -35,7 +35,7 @@
 //!   `bot_item_seen`, esquecida no `save_bot` como a dos PRs): item antigo que volta à janela da lista não conta.
 //!   A execução leva `meta`
 //!   `bot.task` ou `bot.item_provider`/`bot.item_id`/`bot.item_url`, e o título `"{bot}: tarefa que falhou {id}"` ou
-//!   `"{bot}: item novo {provedor} #{id}"`, sem o texto de terceiros; por evento, a autonomia nunca passa de `edit`.
+//!   `"{bot}: item novo {provedor} #{id}"`, sem o texto de terceiros.
 //! - **Teto por hora** (`Limits::bot_runs_per_hour`, `AV_BOT_RUNS_PER_HOUR`): toda execução por evento (PR, tarefa,
 //!   item) passa por `bot_event_run`, que, sob `claims` do bot, conta as execuções por evento da última hora. Acima do
 //!   teto nada abre e o histórico ganha `trigger_failed` com o motivo; o PR não fica lembrado (a volta seguinte tenta de
@@ -235,9 +235,6 @@ impl Manager {
                 return Err(ManagerError::ProjectNotFound(project));
             }
         }
-        if input.ceiling.reach() == Autonomy::Full {
-            return Err(invalid("o teto de edição de um vínculo é read-only ou edit"));
-        }
         if input.role.trim().chars().count() > MAX_ROLE {
             return Err(invalid(format!("o papel de um vínculo tem no máximo {MAX_ROLE} caracteres")));
         }
@@ -378,18 +375,17 @@ impl Manager {
             _ => None,
         };
         let mut autonomy =
-            preset.as_ref().map(|p| p.autonomy).or(project.defaults.autonomy).unwrap_or(Autonomy::Edit);
+            preset.as_ref().map(|p| p.autonomy).or(project.defaults.autonomy).unwrap_or_default();
         if input.source.unattended() {
-            autonomy = self.bot_unattended_autonomy(&bot, &project, autonomy, input.source)?;
+            autonomy = self.bot_unattended_autonomy(&bot, &project, autonomy)?;
         }
-        // Pedida por uma tarefa (ou conversa): nunca acima da autonomia dela, a regra do `delegate`. A subtarefa não
-        // tem quem aprove, então `ask` dos dois lados conta como `edit` (ADR 0028); a mãe só leitura deixa a execução
-        // só leitura, sem as ferramentas de escrita do agent do bot.
+        // Pedida por uma tarefa (ou conversa): nunca acima da autonomia dela, a regra do `delegate`. A mãe só leitura
+        // deixa a execução só leitura, sem as ferramentas de escrita do agent do bot.
         if let Some(parent) = &parent {
             if parent.status == crate::model::TaskStatus::Cancelled {
                 return Err(invalid("a tarefa que pede foi cancelada: o resultado não teria para onde voltar".to_owned()));
             }
-            autonomy = autonomy.unattended().min(parent.spec.autonomy.unattended());
+            autonomy = autonomy.min(parent.spec.autonomy);
         }
         // Sem escolha do preset ou do projeto: worktree se puder escrever e a pasta for um repositório com commits.
         let isolated = preset.as_ref().map(|p| p.isolated).or(project.defaults.isolated);
@@ -448,7 +444,6 @@ impl Manager {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
-            commands: Vec::new(),
             connections: None,
             skills: None,
             account: None,
@@ -621,19 +616,15 @@ impl Manager {
         self.bot_run(bot.id, input)
     }
 
-    /// A autonomia de uma execução sem ninguém olhando: a menor entre a do preset (sem `ask`), o teto (`ceiling`) de
-    /// cada vínculo do bot e o teto do projeto onde roda (`terminal_delegation`). Por evento
-    /// (PR, tarefa que falhou, item novo), nunca passa de `edit`, mesmo sem vínculo.
-    fn bot_unattended_autonomy(&self, bot: &Bot, project: &Project, preset: Autonomy, source: RunSource) -> Result<Autonomy> {
-        let mut autonomy = preset.unattended();
+    /// A autonomia de uma execução sem ninguém olhando: a menor entre a do preset, o teto (`ceiling`) de
+    /// cada vínculo do bot e o teto do projeto onde roda (`terminal_delegation`).
+    fn bot_unattended_autonomy(&self, bot: &Bot, project: &Project, preset: Autonomy) -> Result<Autonomy> {
+        let mut autonomy = preset;
         for link in &bot.links {
-            autonomy = autonomy.min(link.ceiling.unattended());
+            autonomy = autonomy.min(link.ceiling);
         }
         if let Some(ceiling) = self.terminal_delegation()?.get(&project.id).copied().flatten() {
-            autonomy = autonomy.min(ceiling.unattended());
-        }
-        if source.event().is_some() {
-            autonomy = autonomy.min(Autonomy::Edit);
+            autonomy = autonomy.min(ceiling);
         }
         Ok(autonomy)
     }

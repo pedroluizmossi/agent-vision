@@ -73,7 +73,7 @@ A leitura é estrita: um campo que o daemon não conhece invalida o manifesto. O
 | `contributes.work_items` | não | `{ label = "Jira" }`: o plugin é uma fonte de work items ([`work_items/*`](#fonte-de-work-items)), com o id dele como id da fonte e `label` (1 a 40 caracteres, sem controle) como nome na tela. Sobe sob demanda. Um plugin com o id `github` não pode ter esta contribuição (é o id da integração embutida). |
 | `permissions.network` | não | No sandbox do Linux, rede ligada ou desligada (padrão desligada). No Windows o AV não restringe a rede. Não existe lista de domínios: o sandbox não teria como aplicar. |
 | `permissions.scopes` | não | Escopos da API que o plugin usa ([abaixo](#escopos)). Escopo desconhecido invalida o manifesto. |
-| `permissions.max_autonomy` | não | `read_only`, `edit` ou `full`: teto da autonomia das tarefas que o plugin cria ou continua. Só vale com `tasks:write` (padrão `read_only`); sem ele, é erro. |
+| `permissions.max_autonomy` | não | `read_only` ou `full` (`edit`, de manifestos antigos, vale `full`): teto da autonomia das tarefas que o plugin cria ou continua. Só vale com `tasks:write` (padrão `read_only`); sem ele, é erro. |
 
 ### Escopos
 

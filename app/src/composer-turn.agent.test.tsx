@@ -13,7 +13,7 @@ const base: Task = { ...taskDefaults,
   agent: "claude_code",
   prompt: "rode os testes",
   cwd: "/home/dev/projeto",
-  autonomy: "edit",
+  autonomy: "full",
   status: "running",
   created_at: ts,
   started_at: ts,
@@ -149,7 +149,7 @@ test("com subtarefas ativas, o campo não oferece Parar e o cabeçalho cancela t
 });
 
 test("o pedido de permissão aberto fica no lugar do campo; na conversa, só a linha; Esc nega", async () => {
-  const task = { ...base, autonomy: "ask" as const, waiting: "permission" as const };
+  const task = { ...base, autonomy: "full" as const, waiting: "permission" as const };
   setup(task, [
     ...working,
     { type: "permission_request", request_id: "r1", tool: "Bash", input: { command: "cargo test" }, tool_use_id: "c1", suggestions: [], task_id: base.id, seq: 4, ts } as TaskEvent,
@@ -160,7 +160,7 @@ test("o pedido de permissão aberto fica no lugar do campo; na conversa, só a l
   const card = await screen.findByRole("region", { name: "O agent quer usar Bash" });
   expect(screen.queryByRole("textbox", { name: "Continuar a conversa" })).toBeNull();
   expect(screen.getByText("Esperando você responder aqui embaixo: Bash")).toBeTruthy();
-  expect(screen.getByText("Esperando você aprovar uma ferramenta")).toBeTruthy();
+  expect(screen.getByText("Esperando a sua resposta")).toBeTruthy();
   // O foco vai para o cartão, porque o campo sumiu.
   await waitFor(() => expect(document.activeElement).toBe(within(card).getByRole("button", { name: "Permitir uma vez" })));
 
@@ -223,10 +223,10 @@ test("a / no campo vazio abre os comandos da CLI e Alt+M troca o modo da próxim
   await waitFor(() => expect(field().value).toBe("/code-review "));
 
   const mode = () => screen.getByRole("combobox", { name: "Permissões da mensagem" });
-  expect(mode().textContent).toContain("Pode editar");
+  expect(mode().textContent).toContain("Total");
   field().focus();
   await act(async () => {
     fireEvent.keyDown(field(), { key: "m", code: "KeyM", altKey: true });
   });
-  await waitFor(() => expect(mode().textContent).toContain("Perguntar"));
+  await waitFor(() => expect(mode().textContent).toContain("Somente leitura"));
 });

@@ -106,7 +106,7 @@ test("um chat solto começa com a autonomia padrão, fica fora da lateral e pode
       agent: "claude_code",
       prompt: chat.prompt,
       cwd: project.path,
-      autonomy: "edit",
+      autonomy: "full",
       chat: true,
     }),
   );
@@ -195,17 +195,16 @@ test("a primeira mensagem do chat leva imagem e o histórico traz os pedidos dos
   })));
 });
 
-test("com autonomia total na preferência o chat novo avisa e envia com ela", async () => {
+test("o chat novo mostra a autonomia da preferência e envia com ela", async () => {
   setup();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", autonomy: "full" }));
   const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
   const region = await openPanel();
   fireEvent.click(within(region).getByRole("button", { name: "Novo chat" }));
   const form = await within(region).findByRole("form", { name: "Novo chat" });
-  // O aviso vai na própria autonomia: no texto, no tooltip e no nome do controle.
-  const autonomy = await within(form).findByRole("combobox", { name: "Permissões da mensagem. Sem sandbox nem aprovações. Use com cuidado." });
-  expect(autonomy.textContent).toContain("Autonomia total");
-  expect(autonomy.title).toBe("Sem sandbox nem aprovações. Use com cuidado.");
+  const autonomy = await within(form).findByRole("combobox", { name: "Permissões da mensagem" });
+  expect(autonomy.textContent).toContain("Total");
+  expect(autonomy.title).toBe("Edita arquivos, roda comandos e usa a rede, sem perguntar.");
   fireEvent.input(within(form).getByRole("textbox", { name: "Mensagem" }), { target: { value: chat.prompt } });
   await waitFor(() => expect(within(form).getByRole("combobox", { name: "Onde o chat roda" }).textContent).toContain("meu app"));
   fireEvent.click(within(form).getByRole("button", { name: "Enviar" }));

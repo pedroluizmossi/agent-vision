@@ -23,7 +23,7 @@ function makeTask(id: string, extra: Partial<Task> = {}): Task {
     cwd: "/projetos/meu app",
     role: null,
     model: null,
-    autonomy: "edit",
+    autonomy: "full",
     status: "completed",
     created_at: at(0, 0, 1),
     started_at: at(0, 0, 1),

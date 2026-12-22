@@ -46,10 +46,10 @@ Cria uma subtarefa para outro agent e devolve o id na hora; ela roda em paralelo
 | `role` | string | não | Função do agent, quando não há preset (revisor, implementador...). |
 | `model` | string | não | Modelo. Vazio usa o padrão da CLI. |
 | `effort` | string | não | Esforço de raciocínio (low, medium, high...). |
-| `autonomy` | string | não | read-only, edit ou full. Padrão: a do preset ou a sua. |
+| `autonomy` | string | não | read-only (só lê, sem rodar comandos) ou full. Padrão: a do preset ou a sua. |
 | `isolated` | boolean | não | Rodar numa worktree própria. Padrão: sim quando a subtarefa pode escrever e a pasta é um repositório git. |
 | `work_item` | string | não | Id de uma tarefa planejada da feature ou do épico que você coordena. A subtarefa passa a responder por ela e declara a entrega com `finish_work_item`; só tarefas com as dependências aceitas podem ser delegadas. |
-| `review` | string | não | Id de uma subtarefa sua, parada e com worktree, para a nova revisar: ela roda só leitura dentro da worktree e acha o diff sozinha (ferramenta `changes`). Não cole o diff no prompt; diga o que foi pedido e o que conferir. |
+| `review` | string | não | Id de uma subtarefa sua, parada e com worktree, para a nova revisar: ela roda dentro da worktree, pode rodar os testes e acha o diff sozinha (ferramenta `changes`). Não cole o diff no prompt; diga o que foi pedido e o que conferir. |
 
 ### `wait`
 
@@ -120,10 +120,9 @@ Avisa a tarefa que delegou você sem parar o seu trabalho: uma mudança que afet
 
 Os serviços que o usuário cadastrou no projeto da tarefa (janela Serviços do app; decisão 0032). O agent só opera os que existem: não cria, edita nem apaga um serviço, e propõe um com `service_propose`, que o usuário revisa e salva na conversa. Claude Code e Codex recebem as seis ferramentas pelo MCP do daemon; o Oh My Pi as alcança por `av_call`. As sessões do terminal (`av mcp`) também as recebem, para o projeto da pasta, e quem aprova cada chamada é a CLI do usuário.
 
-- Tarefa só leitura recebe só `services`, `service_logs` e `service_propose`.
+- Tarefa só leitura e revisão recebem só `services`, `service_logs` e `service_propose`.
 - **Tarefa isolada numa worktree aberta** opera a execução dela (decisão 0037): o mesmo serviço roda o código da worktree, com porta e pasta de dados que o daemon dá (as marcas `{port}` e `{data}` do cadastro), ao lado da execução do projeto, que ela não lista nem toca. A execução para quando a worktree é mesclada ou descartada.
 - `service_propose` só confere o rascunho pelas regras do cadastro e o devolve normalizado (`message`, `service`, `existing`, `notes`); nada é salvo nem executado.
-- Numa tarefa com aprovação (`ask`), `service_start`, `service_restart` e `service_stop` pedem a aprovação do usuário.
 - O log de `service_logs` passa pelo filtro de segredos antes de chegar ao agent.
 - O serviço que uma tarefa subiu para quando ela é encerrada ou apagada, a menos que o usuário o tenha iniciado ou reiniciado pelo app depois.
 
@@ -314,7 +313,7 @@ Cria uma tarefa num projeto cadastrado, para outro agent executar. A tarefa não
 | `plan` | string | não | Para um plano novo, envie texto JSON com kind (feature ou epic), title, description, criteria (lista de textos) e children. Cada filho repete o formato. Épico contém features, feature contém tarefas de kind task. Tarefas aceitam dependencies (títulos únicos do plano ou UUIDs locais), review_required e integration_required. Exige aprovação para criar e executar. Não combine com work_id. |
 | `work_id` | string | não | UUID de feature ou épico já planejado no projeto. Coordena as tarefas e retoma após aceites. Sempre exige aprovação. Use apenas o ID fornecido pelo usuário. |
 | `preset` | string | não | O agent (preset) pelo nome ou id, de `presets`. Sem ele, a mesma CLI desta conversa. |
-| `autonomy` | string | não | read_only (só lê), edit (edita arquivos, mas no Claude Code não roda comando nenhum) ou full (roda comandos: testes, builds, instalações). Padrão: o do preset; sem preset, full. Vale o teto que o usuário gravou para o projeto, se gravou. |
+| `autonomy` | string | não | read_only (só lê, sem rodar comandos) ou full (edita arquivos e roda comandos: testes, builds, instalações). Padrão: o do preset; sem preset, full. Vale o teto que o usuário gravou para o projeto, se gravou. |
 | `isolated` | boolean | não | Roda numa worktree própria, para o usuário revisar antes de mesclar. Padrão: o do preset; sem preset, ligado quando a tarefa pode editar. |
 
 ### `plan_proposal`
@@ -369,7 +368,7 @@ Cria um agent (preset): uma CLI com instruções, para o usuário e para você d
 | `instructions` | string | sim | As instruções que ele recebe em toda tarefa. |
 | `agent` | string | não | A CLI: claude_code, codex, omp ou agy. Sem ela, a desta conversa. |
 | `model` | string | não | O modelo; sem ele, o padrão da CLI. |
-| `autonomy` | string | não | read_only, edit (padrão) ou full. |
+| `autonomy` | string | não | read_only ou full (padrão). |
 | `isolated` | boolean | não | Roda numa worktree própria (padrão: ligado quando pode editar). |
 
 ### `service_create`
@@ -429,8 +428,8 @@ Tira um projeto do cadastro do agent-vision (a pasta e os arquivos ficam). Leva 
 As tarefas que podem delegar e as sessões do terminal (`av mcp`) recebem também as ferramentas dos [bots](../guias/app/bots.md) (decisão 0034). Claude Code e Codex as recebem pelo MCP do daemon; o Oh My Pi as alcança por `av_call`.
 
 - `ask_bot` é o pedido direto do app (origem `manual`): a execução usa o preset, a missão e o projeto do bot e vale mesmo com o bot pausado. Com `project`, ele precisa ser um que o bot alcança: a casa ou uma ponta dos vínculos dele.
-- **Numa tarefa**, a execução nasce como subtarefa dela: a autonomia nunca passa da de quem pediu (`ask` conta como `edit`, e a tarefa só leitura não chega a receber as ferramentas), conta nos limites da árvore (`AV_MAX_DEPTH` e `AV_MAX_TREE_TASKS`) e o resultado é entregue a ela como o de `delegate`. Fora do teto por hora dos bots, que só vale para os eventos.
-- **No terminal**, recusa quando a autonomia da execução passa do teto dos terminais no projeto da sessão ou no projeto onde ela roda (com a delegação desligada lá, também recusa), e recusa o bot que pede aprovação (`ask`), porque a aprovação só aparece no app. A execução guarda a sessão na `meta` `bot.terminal` (o reenvio não a copia), e por isso `wait`, `result`, `send`, `cancel`, `merge` e `discard` da sessão a alcançam, como as tarefas que ela delegou; `send`, `merge` e `discard` conferem de novo o teto dos terminais no projeto da execução. As execuções pedidas contam nos limites da sessão (`AV_MAX_TREE_TASKS`), junto com as tarefas que ela delegou.
+- **Numa tarefa**, a execução nasce como subtarefa dela: a autonomia nunca passa da de quem pediu (a tarefa só leitura não chega a receber as ferramentas), conta nos limites da árvore (`AV_MAX_DEPTH` e `AV_MAX_TREE_TASKS`) e o resultado é entregue a ela como o de `delegate`. Fora do teto por hora dos bots, que só vale para os eventos.
+- **No terminal**, recusa quando a autonomia da execução passa do teto dos terminais no projeto da sessão ou no projeto onde ela roda (com a delegação desligada lá, também recusa). A execução guarda a sessão na `meta` `bot.terminal` (o reenvio não a copia), e por isso `wait`, `result`, `send`, `cancel`, `merge` e `discard` da sessão a alcançam, como as tarefas que ela delegou; `send`, `merge` e `discard` conferem de novo o teto dos terminais no projeto da execução. As execuções pedidas contam nos limites da sessão (`AV_MAX_TREE_TASKS`), junto com as tarefas que ela delegou.
 
 O texto de `ask_bot` abaixo é o das tarefas; o terminal recebe a mesma ferramenta descrita para a sessão.
 

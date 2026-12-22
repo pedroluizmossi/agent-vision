@@ -111,7 +111,8 @@ pub struct BotLink {
     pub read: Vec<String>,
     #[serde(default)]
     pub edit: LinkEdit,
-    /// Teto de autonomia da tarefa de edição (nunca `full`).
+    /// Teto de autonomia das execuções sem ninguém olhando. O app não oferece mais a escolha: sem valor, `full`; o
+    /// `read_only` gravado antes continua valendo.
     #[serde(default = "default_ceiling")]
     pub ceiling: Autonomy,
     /// Instruções extras deste vínculo para o bot.
@@ -120,7 +121,7 @@ pub struct BotLink {
 }
 
 fn default_ceiling() -> Autonomy {
-    Autonomy::Edit
+    Autonomy::Full
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
@@ -204,7 +205,7 @@ impl RunSource {
         }
     }
 
-    /// Ninguém está olhando: a execução roda com `Autonomy::unattended` e o bot pausado recusa.
+    /// Ninguém está olhando: a execução roda sem quem responda, e o bot pausado recusa.
     pub fn unattended(self) -> bool {
         self != Self::Manual
     }
