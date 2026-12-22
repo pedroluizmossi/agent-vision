@@ -415,6 +415,7 @@ impl Manager {
         // Preset apagado depois de salvar o modelo: segue sem ele, com a função livre.
         let preset_id = input.preset_id.filter(|id| self.presets().is_ok_and(|all| all.iter().any(|p| p.id == *id)));
         let spec = TaskSpec {
+            shared_dirs: Vec::new(),
             agent: input.agent,
             prompt: input.prompt,
             cwd: project.path,

@@ -112,6 +112,7 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
     for dir in turn.attachment_dirs() {
         args.extend(["--add-dir".into(), dir]);
     }
+    args.extend(super::shared_dir_args(spec));
     // Só lê e recebe o MCP do daemon (code-index): o modo `plan` bloqueia as ferramentas MCP, então
     // vai `dontAsk` (nega o que não foi liberado) com só as ferramentas de leitura.
     let read_only_mcp = spec.autonomy == Autonomy::ReadOnly && turn.orchestration.is_some();

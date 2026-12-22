@@ -156,6 +156,10 @@ function WorkspaceEditor({ initial, close }: { initial?: Workspace; close: () =>
                 </Toggle>
               ))}
             </fieldset>
+            <div className="flex flex-col gap-1">
+              <Toggle checked={!!draft.shared_folders} onChange={shared_folders => patch({ shared_folders })}>{t("ws.folders")}</Toggle>
+              <p className="text-muted-fg text-xs">{t("ws.foldersHint")}</p>
+            </div>
             {initial?.primary_for.some(id => !selected.includes(id)) && <p role="status">{t("ws.unlink")}</p>}
           </TabsPanel>
           <TabsPanel value="defaults" keepMounted className="flex min-h-0 flex-col gap-4 overflow-y-auto p-1">

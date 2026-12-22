@@ -139,6 +139,7 @@ impl Manager {
         let same = preset.is_none_or(|p| p.agent == agent);
         let preset_value = |value: fn(&Preset) -> Option<String>| preset.filter(|_| same).and_then(value);
         let spec = |isolated| TaskSpec {
+            shared_dirs: Vec::new(),
             agent,
             prompt: request.prompt.clone(),
             // A subtarefa vê o que o pai vê, inclusive quando ele próprio está numa worktree.

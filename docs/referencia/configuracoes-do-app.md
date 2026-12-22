@@ -173,6 +173,7 @@ Aplicar um layout restaura a ordem e a expansão iniciais das seções. Depois, 
 | **Densidade da lateral** | Compacta, Confortável | Compacta | ajusta o espaço entre linhas. No modo compacto, quando há espaço, a data do chat fica ao lado do título |
 | **Linhas do título** | Uma linha, Duas linhas | Duas linhas | limita a altura dos títulos das conversas, tarefas e sessões |
 | **Datas na lateral** | Relativas, Completas, Ocultas | Relativas | mostra o tempo decorrido ou a data local. A duração das tarefas em andamento continua visível |
+| **Agrupar projetos por pasta** | Ligado, Desligado | Ligado | mostra os projetos dentro das pastas em que estão no disco; desligado, uma lista só |
 | **Mostrar informações Git nos projetos** | Ligado, Desligado | Ligado | mostra a branch e as alterações abaixo do nome do projeto |
 | **Sempre mostrar filtros adicionais** | Ligado, Desligado | Desligado | deixa os filtros de fixadas e etiquetas visíveis abaixo dos estados |
 | **Atividade ao lado dos projetos** | Número com cor, Apenas indicador | Número com cor | como a lateral mostra as tarefas ativas (na fila ou rodando) de cada projeto |

@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { FolderOpenIcon, FolderPlusIcon } from "lucide-react";
+import { FolderOpenIcon, FolderPlusIcon, FolderSearchIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import {
   Dialog,
@@ -15,8 +15,9 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/f
 import { Input } from "@ui-sdk/react/input";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { toast } from "@ui-sdk/react/toast";
-import type { Project } from "@/api";
-import { useAddProject } from "@/lib/daemon";
+import type { Project, ProjectDiscoveryResult } from "@/api";
+import { useAddProject, useDiscoverProjects } from "@/lib/daemon";
+import { ProjectDiscovery } from "@/components/ProjectDiscovery";
 import { canPickDirectory, pickDirectory } from "@/lib/projects";
 import { CloneProjectForm } from "@/components/CloneProjectForm";
 import { FolderBrowser } from "@/components/FolderBrowser";
@@ -109,6 +110,13 @@ type FormProps = {
 function FolderProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }: FormProps) {
   const { t } = useTranslation();
   const addProject = useAddProject();
+  const discover = useDiscoverProjects();
+  const [found, setFoundState] = useState<ProjectDiscoveryResult | null>(null);
+  const setFound = (next: ProjectDiscoveryResult | null) => {
+    setFoundState(next);
+    onBrowsingChange?.(next !== null);
+  };
+  const busy = addProject.isPending || discover.isPending;
   const [path, setPath] = useState("");
   // No navegador (sem o Tauri) o seletor é o navegador de pastas do daemon; `null` = fechado.
   const [browsing, setBrowsingState] = useState<string | null>(null);
@@ -117,7 +125,7 @@ function FolderProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }: Fo
     onBrowsingChange?.(next !== null);
   };
   const browseButton = useRef<HTMLButtonElement>(null);
-  const [error, setError] = useState<{ key: "projects.addError" | "projects.browseError"; detail: string } | null>(null);
+  const [error, setError] = useState<{ key: "projects.addError" | "projects.browseError" | "projects.discoverError" | "projects.noneInside"; detail: string } | null>(null);
 
   const add = async (dir: string) => {
     if (!dir) return;
@@ -137,10 +145,30 @@ function FolderProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }: Fo
       const picked = await pickDirectory(t("projects.pickDirectory"));
       if (picked) {
         setPath(picked);
-        await add(picked);
+        setError(null);
+        try {
+          const inside = await discover.mutateAsync(picked);
+          if (inside.projects.length || inside.truncated) setFound(inside);
+          else await add(picked);
+        } catch (e) {
+          setError({ key: "projects.discoverError", detail: e instanceof Error ? e.message : "" });
+        }
       }
     } catch (e) {
       setError({ key: "projects.browseError", detail: e instanceof Error ? e.message : typeof e === "string" ? e : "" });
+    }
+  };
+
+  const search = async () => {
+    setError(null);
+    try {
+      const inside = await discover.mutateAsync(path);
+      if (inside.projects.length || inside.truncated) {
+        setBrowsingState(null);
+        setFound(inside);
+      } else setError({ key: "projects.noneInside", detail: "" });
+    } catch (e) {
+      setError({ key: "projects.discoverError", detail: e instanceof Error ? e.message : "" });
     }
   };
 
@@ -149,10 +177,29 @@ function FolderProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }: Fo
     setBrowsing(null);
   };
 
+  if (found) {
+    return (
+      <ProjectDiscovery
+        result={found}
+        busy={busy}
+        onAdded={(projects) => {
+          setPath("");
+          setFound(null);
+          onAdded?.(projects[0]);
+        }}
+        onAddFolder={() => {
+          setFound(null);
+          void add(found.path);
+        }}
+        onBack={() => setFound(null)}
+      />
+    );
+  }
+
   return (
     <form className="flex flex-col gap-5" onSubmit={(e) => {
       e.preventDefault();
-      void add(path);
+      if (!busy) void add(path);
     }}>
       <Field invalid={error != null}>
         <FieldLabel>{t("projects.directory")}</FieldLabel>
@@ -166,7 +213,7 @@ function FolderProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }: Fo
             className="min-w-0 flex-1 font-mono text-xs"
           />
           {canPickDirectory() ? (
-            <Button type="button" onClick={() => void browse()} disabled={addProject.isPending}>
+            <Button type="button" onClick={() => void browse()} disabled={busy}>
               <FolderOpenIcon aria-hidden /> {t("projects.browse")}
             </Button>
           ) : (
@@ -174,7 +221,7 @@ function FolderProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }: Fo
               ref={browseButton}
               type="button"
               aria-expanded={browsing !== null}
-              onClick={() => browsing === null ? setBrowsing(path) : closeBrowser()} disabled={addProject.isPending}
+              onClick={() => browsing === null ? setBrowsing(path) : closeBrowser()} disabled={busy}
             >
               <FolderOpenIcon aria-hidden /> {t("projects.browse")}
             </Button>
@@ -196,9 +243,12 @@ function FolderProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }: Fo
           </FieldError>
         ) : <FieldDescription>{t("projects.homeHint")}</FieldDescription>}
       </Field>
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
         {actions}
-        <Button type="submit" disabled={!path || addProject.isPending} className="bg-primary text-primary-fg border-primary">
+        <Button type="button" onClick={() => void search()} disabled={!path || busy} title={t("projects.discoverHint")}>
+          <FolderSearchIcon aria-hidden /> {t(discover.isPending ? "projects.discovering" : "projects.discover")}
+        </Button>
+        <Button type="submit" disabled={!path || busy} className="bg-primary text-primary-fg border-primary">
           {t(addProject.isPending ? "projects.adding" : "projects.save")}
         </Button>
       </div>

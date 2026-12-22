@@ -1,9 +1,9 @@
 import { useState } from "react";
+import { ProjectSelect } from "./ProjectSelect";
 import { useTranslation } from "react-i18next";
 import { PencilIcon, PlayIcon, PlusIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import type { Project, ServiceSuggestion } from "@/api";
 import { cx } from "@/lib/cx";
 import { isWindowsPath, parentPath } from "@/lib/paths";
@@ -68,24 +68,16 @@ export function SuggestionList({
           {projects.length > 1 && (
             <div className="flex min-w-0 items-center gap-2">
               <span aria-hidden className="text-muted-fg shrink-0 text-xs">{t("services.form.projectLabel")}</span>
-              <Select
+              <ProjectSelect
+                projects={projects}
                 value={projectId}
-                onValueChange={(value) => {
-                  if (typeof value !== "string") return;
+                onChange={(id) => {
                   setFilter("");
-                  onProject(value);
+                  onProject(id);
                 }}
-                items={projects.map((p) => ({ value: p.id, label: p.name }))}
-              >
-                <SelectTrigger aria-label={t("services.suggestionsFor")} className="min-w-0 flex-1 justify-between text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {projects.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                label={t("services.suggestionsFor")}
+                className="flex-1 text-xs"
+              />
             </div>
           )}
           {filterable && (

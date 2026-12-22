@@ -12,6 +12,7 @@ import {
   ChevronUpIcon,
   EllipsisVerticalIcon,
   ExternalLinkIcon,
+  FoldersIcon,
   ListCollapseIcon,
   MinusIcon,
   PanelLeftCloseIcon,
@@ -46,6 +47,7 @@ import { openProjectFile, useWorkspaceStore } from "@/lib/task-workspace";
 import { useProjects, useTask } from "@/lib/daemon";
 import { taskName } from "@/lib/task-name";
 import { elapsed } from "@/lib/format";
+import { firstProject, type FolderSection } from "@/lib/project-tree";
 import { useScope } from "@/lib/workspaces";
 import {
   SELECTED_SERVICE_KEY,
@@ -69,6 +71,7 @@ import {
 } from "@/lib/services";
 import { toolWindows, useLayout } from "@/lib/tool-windows";
 import { ServiceDialog, suggestionInput } from "./ServiceDialog";
+import { useProjectSections } from "./ProjectSelect";
 import { SuggestionDetail, SuggestionList } from "./ServiceSuggestionPane";
 import { ThemedTerminalScreen, type OutputTransform, type TerminalLink } from "./TerminalView";
 import { ToolWindowMenu, useToolWindow } from "./workbench/ToolWindowMenu";
@@ -154,6 +157,13 @@ export function ServicesPanel() {
   const byId = new Map(list.map((service) => [service.id, service]));
   const selected = (selectedId ? byId.get(selectedId) : undefined) ?? list[0] ?? null;
   const groups = groupByProject(list, allProjects);
+  // As pastas da lateral, só as que têm serviço; o que sobra (projeto fora do espaço ou apagado) vai no fim.
+  const sections = useProjectSections(projects);
+  const placed = new Set(projects.map((p) => p.id));
+  const folders: FolderSection<Group>[] = [
+    ...sections.map((s) => ({ ...s, items: s.items.flatMap((p) => groups.find((g) => g.projectId === p.id) ?? []) })),
+    { path: "other", name: "", items: groups.filter((g) => !placed.has(g.projectId)) },
+  ].filter((s) => s.items.length > 0);
   // Nas laterais a janela é estreita: a lista fica em cima do log.
   const side = (layout.windows.services?.anchor ?? "bottom") !== "bottom" && !info?.maximized && !info?.floating;
 
@@ -202,7 +212,7 @@ export function ServicesPanel() {
   const known = (id: string | null | undefined) => (id && projects.some((p) => p.id === id) ? id : null);
   const contextProject = known(selected?.project_id) ?? known(routeProject);
   const [suggestFor, setSuggestFor] = useState<string | null>(null);
-  const suggestProject = known(suggestFor) ?? contextProject ?? projects[0]?.id ?? null;
+  const suggestProject = known(suggestFor) ?? contextProject ?? firstProject(projects)?.id ?? null;
   const empty = list.length === 0;
   const { data: suggestions, isPending: searching } = useServiceSuggestions(services.isSuccess ? suggestProject : null);
   const [suggestionsOpen, setSuggestionsOpen] = usePersistentState("av.services.suggestions", false);
@@ -237,6 +247,41 @@ export function ServicesPanel() {
       selected={reviewing}
       onSelect={(suggestion) => showReview({ projectId: suggestProject, suggestion })}
     />
+  );
+
+  const renderGroup = (group: Group) => (
+    <section key={group.projectId} aria-labelledby={`services-${group.projectId}`} className="py-1">
+      <div className="flex min-w-0 items-center pe-2">
+        <h3
+          id={`services-${group.projectId}`}
+          title={group.project?.path}
+          className="text-muted-fg min-w-0 flex-1 truncate px-3 py-1 text-xs font-medium tracking-wide uppercase"
+        >
+          {group.project?.name ?? t("services.unknownProject")}
+        </h3>
+        {group.project && (
+          <Button
+            aria-label={t("services.newInProject", { name: group.project.name })}
+            title={t("services.newInProject", { name: group.project.name })}
+            onClick={() => openNew(group.projectId)}
+            className={cx(ghost, "p-0.5")}
+          >
+            <PlusIcon aria-hidden className="size-3.5" />
+          </Button>
+        )}
+      </div>
+      <ul>
+        {group.services.map((service) => (
+          <ServiceRow
+            key={service.id}
+            service={service}
+            usage={showUsage ? usage?.services[service.id] : undefined}
+            selected={!reviewing && service.id === selected?.id}
+            onSelect={() => select(service.id)}
+          />
+        ))}
+      </ul>
+    </section>
   );
 
   return (
@@ -307,40 +352,15 @@ export function ServicesPanel() {
             // Sem espaço no topo: o cabeçalho fixo das sugestões pararia abaixo dele, e o texto rolado apareceria na fresta.
             className={cx("border-line min-h-0 overflow-y-auto pb-1", side ? "border-b" : "border-e", !showList && "hidden")}
           >
-            {groups.map((group) => (
-              <section key={group.projectId} aria-labelledby={`services-${group.projectId}`} className="py-1">
-                <div className="flex min-w-0 items-center pe-2">
-                  <h3
-                    id={`services-${group.projectId}`}
-                    title={group.project?.path}
-                    className="text-muted-fg min-w-0 flex-1 truncate px-3 py-1 text-xs font-medium tracking-wide uppercase"
-                  >
-                    {group.project?.name ?? t("services.unknownProject")}
-                  </h3>
-                  {group.project && (
-                    <Button
-                      aria-label={t("services.newInProject", { name: group.project.name })}
-                      title={t("services.newInProject", { name: group.project.name })}
-                      onClick={() => openNew(group.projectId)}
-                      className={cx(ghost, "p-0.5")}
-                    >
-                      <PlusIcon aria-hidden className="size-3.5" />
-                    </Button>
-                  )}
-                </div>
-                <ul>
-                  {group.services.map((service) => (
-                    <ServiceRow
-                      key={service.id}
-                      service={service}
-                      usage={showUsage ? usage?.services[service.id] : undefined}
-                      selected={!reviewing && service.id === selected?.id}
-                      onSelect={() => select(service.id)}
-                    />
-                  ))}
-                </ul>
+            {folders.map((folder) => folder.name ? (
+              <section key={folder.path} aria-label={t("sidebar.folder", { name: folder.name })} className="border-line border-b pt-1 last:border-0">
+                <p title={folder.path} className="text-muted-fg flex min-w-0 items-center gap-1.5 px-3 py-0.5 text-xs font-semibold">
+                  <FoldersIcon aria-hidden className="size-3.5 shrink-0" />
+                  <span className="truncate">{folder.name}</span>
+                </p>
+                {folder.items.map(renderGroup)}
               </section>
-            ))}
+            ) : folder.items.map(renderGroup))}
             {empty ? (
               <>
                 {suggestionList}

@@ -218,6 +218,7 @@ impl Manager {
             criteria
         );
         let spec = TaskSpec {
+            shared_dirs: Vec::new(),
             agent: preset.agent,
             prompt,
             cwd: task.run_dir().to_owned(),
@@ -438,7 +439,7 @@ impl Manager {
 
     /// O que o envio faz com o pedido antes de abrir a CLI: copia o preset, acrescenta critérios
     /// e instruções do projeto, normaliza a pasta. Usado no envio e na prévia.
-    fn prepare_spec(&self, mut spec: TaskSpec) -> Result<TaskSpec> {
+    fn prepare_spec(&self, mut spec: TaskSpec, workspace: Option<(String, Vec<String>)>) -> Result<TaskSpec> {
         if spec.prompt.trim().is_empty() {
             return Err(ManagerError::Invalid("o prompt não pode ser vazio".into()));
         }
@@ -532,18 +533,31 @@ impl Manager {
             });
         }
         self.resolve_layers(&mut spec, project.as_ref(), (&preset_tools.0, &preset_tools.1))?;
+        // Só o cadastro do espaço decide as pastas, nunca o pedido.
+        // A conversa explícita usa só o espaço escolhido, mesmo se o projeto pertence a vários.
+        if let Some((context, dirs)) = workspace {
+            spec.shared_dirs = dirs;
+            spec.instructions = Some(match spec.instructions {
+                Some(base) => format!("{base}\n\n{context}"),
+                None => context,
+            });
+        } else if let Some(project) = &project {
+            spec.shared_dirs = self.shared_dirs(project)?;
+        } else {
+            spec.shared_dirs.clear();
+        }
         Ok(spec)
     }
 
     /// Só para os testes: o que o envio faria com o pedido.
     #[doc(hidden)]
     pub fn prepare_spec_for_tests(&self, spec: TaskSpec) -> Result<TaskSpec> {
-        self.prepare_spec(spec)
+        self.prepare_spec(spec, None)
     }
 
     /// Como a tarefa seria enviada, sem criar nada: as instruções finais e o comando da CLI.
     pub fn preview(&self, spec: TaskSpec) -> Result<crate::model::TaskPreview> {
-        let spec = self.prepare_spec(spec)?;
+        let spec = self.prepare_spec(spec, None)?;
         let program = self
             .resolve_binary(spec.agent)
             .unwrap_or_else(|| PathBuf::from(spec.agent.binary()));
@@ -580,6 +594,18 @@ impl Manager {
         parent: Option<&Task>,
         resume: Option<String>,
         options: SubmitOptions,
+    ) -> Result<Task> {
+        self.submit_with_workspace(spec, retry_of, parent, resume, options, None)
+    }
+
+    pub(super) fn submit_with_workspace(
+        &self,
+        spec: TaskSpec,
+        retry_of: Option<Uuid>,
+        parent: Option<&Task>,
+        resume: Option<String>,
+        options: SubmitOptions,
+        workspace: Option<(String, Vec<String>)>,
     ) -> Result<Task> {
         let mut spec = spec;
         if let Some(target) = spec.review_of {
@@ -625,7 +651,7 @@ impl Manager {
             }
             Some((project, work))
         } else { None };
-        let mut spec = self.prepare_spec(spec)?;
+        let mut spec = self.prepare_spec(spec, workspace)?;
         // A conversa do assistente roda com a autonomia do nível dela (ADR 0039), venha o que vier do cliente.
         if let Some(autonomy) = self.assistant_spec_autonomy(&options.meta, parent)? {
             spec.autonomy = autonomy;

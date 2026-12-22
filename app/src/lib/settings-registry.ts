@@ -244,6 +244,7 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("sidebarDates", ["relative", "full", "hidden"], (v, t) => t(`settings.sidebarDates.${v}`), {
     section: "sidebar", block: "sidebar", label: "settings.sidebarDates",
   }),
+  onOff("sidebarFolders", { section: "sidebar", block: "sidebar", label: "settings.sidebarFolders", description: "settings.sidebarFoldersDescription" }),
   onOff("sidebarGit", { section: "sidebar", block: "sidebar", label: "settings.sidebarGit" }),
   onOff("sidebarFilters", { section: "sidebar", block: "sidebar", label: "settings.sidebarFilters" }),
   choice("activityIndicator", ACTIVITY_INDICATORS, (v, t) => t(v === "count" ? "settings.activityCount" : "settings.activityDot"), {

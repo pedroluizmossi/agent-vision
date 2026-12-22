@@ -920,7 +920,7 @@ test("num espaço de trabalho, sobe e para juntos os serviços do front e do bac
     { ...project, id: "outro", name: "outro", path: "/projetos/outro" },
   ]);
   vi.spyOn(api, "workspaces").mockResolvedValue([{ id, name: "Loja", instructions: "", defaults: {}, connections: [], skills: [],
-    paused: false, projects: ["back", "front"], primary_for: [], revision: 1 }]);
+    shared_folders: false, paused: false, projects: ["back", "front"], primary_for: [], revision: 1 }]);
   vi.spyOn(api, "services").mockResolvedValue([
     service({ id: "s1", project_id: "back", name: "API" }),
     service({ id: "s2", project_id: "front", name: "Web" }),
@@ -973,4 +973,37 @@ test("o serviço envia só a referência do cofre e exige nova confirmação ao 
   fireEvent.click(consent);
   fireEvent.click(save);
   await waitFor(() => expect(create).toHaveBeenCalledWith("p1", expect.objectContaining({ env: {}, vault_env: { JIRA_TOKEN: "jira" } })));
+});
+
+test("a lista, o seletor e o projeto padrão seguem as pastas dos projetos", async () => {
+  vi.spyOn(api, "projects").mockResolvedValue([
+    { ...project, id: "tudo", name: "Documentos", path: "/d" },
+    { ...project, id: "back", name: "back", path: "/d/empresa/loja/back" },
+    { ...project, id: "front", name: "front", path: "/d/empresa/loja/front" },
+    { ...project, id: "site", name: "site", path: "/d/pessoal/site" },
+  ]);
+  vi.spyOn(api, "services").mockResolvedValue([service({ id: "s1", project_id: "back", name: "API" })]);
+  renderApp();
+  const win = await panel();
+  const folder = within(await win.findByRole("region", { name: "Pasta empresa / loja" }));
+  expect(folder.getByText("API")).toBeTruthy();
+  expect(win.queryByRole("region", { name: "Pasta pessoal" })).toBeNull();
+
+  fireEvent.click(win.getByRole("button", { name: "Sugestões (0)" }));
+  fireEvent.click(await win.findByRole("combobox", { name: "Sugestões para" }));
+  const group = within(await screen.findByRole("group", { name: "empresa / loja" }));
+  expect(group.getAllByRole("option").map((o) => o.textContent)).toEqual(["back", "front"]);
+  fireEvent.click(within(screen.getByRole("group", { name: "pessoal" })).getByRole("option", { name: "site" }));
+  await waitFor(() => expect(api.serviceSuggestions).toHaveBeenCalledWith("site"));
+});
+
+test("sem serviços, as sugestões começam num projeto, não na pasta que guarda todos", async () => {
+  vi.spyOn(api, "projects").mockResolvedValue([
+    { ...project, id: "tudo", name: "Documentos", path: "/d" }, { ...project, id: "site", name: "site", path: "/d/site" },
+  ]);
+  vi.spyOn(api, "services").mockResolvedValue([]);
+  renderApp();
+  await panel();
+  await waitFor(() => expect(api.serviceSuggestions).toHaveBeenCalledWith("site"));
+  expect(api.serviceSuggestions).not.toHaveBeenCalledWith("tudo");
 });

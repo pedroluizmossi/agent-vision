@@ -45,7 +45,7 @@ export {
   useIntegrationSettings,
   useSaveIntegrationSettings,
   useDirectoryListing,
-  useAddProject,
+  useAddProject, useAddProjects, useDiscoverProjects,
   useSetProjectCheck,
   useContinuousWork,
   useSetContinuousWork,

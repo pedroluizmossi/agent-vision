@@ -58,3 +58,11 @@ export function useEffectiveProjects() {
   const spaces = useWorkspaces().data ?? EMPTY;
   return useMemo(() => projects.data?.map(p => effectiveProject(p, spaces)) ?? [], [projects.data, spaces]);
 }
+
+/** Os projetos do espaço na ordem da conversa no espaço (ADR 0056): os que herdam dele primeiro, depois por nome. */
+export function workspaceMembers(space: Workspace, projects: readonly Project[], locale?: string): Project[] {
+  const primary = (p: Project) => (space.primary_for.includes(p.id) ? 0 : 1);
+  return projects
+    .filter(p => space.projects.includes(p.id))
+    .sort((a, b) => primary(a) - primary(b) || a.name.localeCompare(b.name, locale));
+}

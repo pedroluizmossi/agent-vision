@@ -10,7 +10,7 @@ import { effectiveProject, inScope, setProjectScope, useProjectScope } from "@/l
 const project: Project = { id: "front", name: "Front", path: "/front", created_at: "2026-12-14T00:00:00Z" };
 const space: Workspace = {
   id: "loja", name: "Loja", projects: [project.id], primary_for: [project.id], revision: 1,
-  instructions: "", connections: [], skills: [], paused: false, defaults: { isolated: true },
+  instructions: "", connections: [], skills: [], shared_folders: false, paused: false, defaults: { isolated: true },
 };
 
 afterEach(() => {
@@ -74,6 +74,21 @@ test("o mesmo projeto aparece em dois espaços e só herda de um, preservando fa
   expect(inScope("front", "workspace:removido", list)).toBe(false);
   expect(effectiveProject(project, list).defaults?.isolated).toBe(true);
   expect(effectiveProject({ ...project, defaults: { isolated: false } }, list).defaults?.isolated).toBe(false);
+});
+
+test("dividir as pastas vem desligado, avisa o efeito e vai no salvar", async () => {
+  await i18n.changeLanguage("pt-BR");
+  setup([space]);
+  const save = vi.spyOn(api, "saveWorkspace").mockResolvedValue({ ...space, shared_folders: true });
+  setProjectScope("workspace:loja");
+  fireEvent.click(await screen.findByRole("button", { name: "Espaço de trabalho · Loja" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Editar espaço de trabalho" }));
+  const option = await screen.findByRole("checkbox", { name: "Agents leem e editam todos os projetos do espaço" });
+  expect(option.getAttribute("aria-checked") ?? String((option as HTMLInputElement).checked)).toBe("false");
+  expect(screen.getByText(/não entra na worktree nem na revisão/)).toBeTruthy();
+  fireEvent.click(option);
+  fireEvent.click(screen.getByRole("button", { name: "Salvar espaço" }));
+  await waitFor(() => expect(save.mock.calls[0][0]).toMatchObject({ shared_folders: true }));
 });
 
 test("a busca de espaços filtra por nome e troca o recorte", async () => {

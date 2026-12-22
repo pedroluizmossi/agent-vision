@@ -2582,7 +2582,7 @@ skills?: Array<string> | null,
  * Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
  * `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
  */
-account?: string | null, };
+account?: string | null, shared_dirs?: Array<string>, };
 
 /**
  * Última atividade de uma tarefa com a CLI aberta (`GET /api/tasks/activity`).
@@ -2907,7 +2907,7 @@ skills?: Array<string> | null,
  * Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
  * `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
  */
-account?: string | null, };
+account?: string | null, shared_dirs?: Array<string>, };
 
 /**
  * Estado do trabalho da tarefa, e não só da CLI dela: o turno pode ter acabado e o trabalho não.
@@ -3385,7 +3385,13 @@ mentions: Array<WorkItemMention>, };
 /**
  * Grupo de projetos. Os dois vetores de vínculo vêm de workspace_projects.
  */
-export type Workspace = { id: string, name: string, instructions: string, defaults: ProjectDefaults, connections: Array<string>, skills: Array<string>, paused: boolean, projects: Array<string>, primary_for: Array<string>, revision: number, };
+export type Workspace = { id: string, name: string, instructions: string, defaults: ProjectDefaults, connections: Array<string>, skills: Array<string>, paused: boolean, projects: Array<string>, shared_folders: boolean, primary_for: Array<string>, revision: number, };
+
+/**
+ * Pedido de uma conversa no espaço de trabalho (ADR 0056). As outras pastas e o mapa do espaço saem do cadastro,
+ * nunca daqui.
+ */
+export type WorkspaceChatInput = { prompt: string, agent: AgentKind, model?: string, effort?: string, autonomy: Autonomy, cwd: string, attachments: Array<string>, };
 
 /**
  * A worktree aberta de uma tarefa e o que o merge dela encontraria agora (`GET /api/worktrees/checks`).

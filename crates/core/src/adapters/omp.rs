@@ -81,6 +81,7 @@ fn omp_invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool
     if let Some(persona) = persona(spec, turn) {
         args.push(format!("--append-system-prompt={persona}"));
     }
+    args.extend(spec.shared_dirs.iter().map(|dir| format!("--add-dir={dir}")));
     let approval = match spec.autonomy {
         Autonomy::ReadOnly => {
             args.push("--no-extensions".into());

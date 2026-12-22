@@ -73,6 +73,14 @@ Janelas e assuntos com página própria fora desta pasta:
 O app trabalha por **projetos**: adicione as pastas em **Adicionar**, na lateral (no desktop há um
 seletor de pasta nativo).
 
+- **Vários de uma vez:** escolha a pasta que guarda os projetos. O app procura os repositórios e as pastas com
+  manifesto (`package.json`, `pom.xml`, `pyproject.toml`...) dentro dela, até oito níveis, e mostra a árvore
+  para você marcar um projeto ou uma pasta inteira. Digitando o caminho, use **Procurar projetos dentro**. Para
+  cadastrar a própria pasta como um projeto só, use **Adicionar só esta pasta**.
+- **Pastas na lateral:** os projetos aparecem dentro das pastas em que estão no disco, a partir da pasta comum a
+  todos. Pastas que só levam a outra viram uma linha (`devops / k8s`). Recolhida, a pasta soma a atividade do que
+  tem dentro. Até 12 projetos elas começam abertas. Para voltar à lista simples, desligue **Agrupar projetos por
+  pasta** em **Configurações → Lateral**.
 - Só os projetos cadastrados têm as sessões locais do Claude Code, do Codex e do Oh My Pi lidas. Quem lê
   é o daemon, então elas aparecem no desktop e no navegador.
 - Delegar uma tarefa exige escolher um projeto.
@@ -103,6 +111,26 @@ e selecione um arquivo de texto. Confira a prévia antes de enviar. Se o trecho 
 revise a nova versão. Se perder acesso, remova a referência ou refaça a seleção.
 O trecho acompanha só aquela mensagem. A execução continua em Front. Dois projetos
 precisam compartilhar diretamente pelo menos um espaço para usar essa referência.
+
+### Front e back na mesma tarefa
+
+Para um agent trabalhar nos dois projetos de uma vez, como num workspace do VS Code, abra o espaço e
+ligue **Agents leem e editam todos os projetos do espaço**, na aba **Projetos**. Vem desligado.
+
+- Uma tarefa nova em Front também alcança a pasta de API, e o agent é avisado de que ela existe. Vale para
+  Claude Code, Codex, Oh My Pi e Antigravity.
+- A autonomia é a mesma nas duas pastas: uma tarefa **só leitura** só lê.
+- **A outra pasta é alterada direto.** Numa tarefa isolada, a worktree e a revisão cobrem só o projeto da
+  tarefa; confira a outra pasta pelo git antes de commitar.
+- Tarefas existentes mantêm as pastas do envio. Se o projeto pertence a vários espaços que dividem
+  pastas, a tarefa nova recebe as pastas de todos eles.
+
+### Conversa no espaço
+
+Escolha o espaço na lateral e clique em **Nova conversa no espaço**. Confira a pasta inicial e a autonomia
+antes de enviar. O agent recebe os nomes, caminhos e branches atuais dos projetos disponíveis e as instruções
+do espaço. Essa conversa inclui as pastas do espaço escolhido mesmo com o compartilhamento geral desligado.
+Para consultar os projetos sem editá-los, escolha **Só leitura**. A conversa fica no histórico do projeto inicial.
 
 ## Lateral
 

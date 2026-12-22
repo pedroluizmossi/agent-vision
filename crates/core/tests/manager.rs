@@ -43,6 +43,7 @@ fn manager(bin: PathBuf) -> Manager {
 
 fn spec() -> TaskSpec {
     TaskSpec {
+        shared_dirs: Vec::new(),
         agent: AgentKind::ClaudeCode,
         prompt: "diga oi".into(),
         cwd: std::env::temp_dir().display().to_string(),
@@ -4422,6 +4423,12 @@ async fn sugestoes_de_servico_omitem_o_que_ja_esta_cadastrado() {
     assert_eq!(saved.input.health_url.as_deref(), Some("http://localhost:8080/actuator/health"));
     assert!(mgr.service_suggestions(project.id).unwrap().is_empty());
     assert!(matches!(mgr.service_suggestions(Uuid::new_v4()), Err(av_core::ManagerError::ProjectNotFound(_))));
+    // O que está num projeto cadastrado dentro deste é sugerido só nele.
+    mgr.delete_service(saved.id).unwrap();
+    assert_eq!(mgr.service_suggestions(project.id).unwrap().len(), 1);
+    let inner = mgr.add_project(&dir.join("api").display().to_string(), None).unwrap();
+    assert!(mgr.service_suggestions(project.id).unwrap().is_empty());
+    assert_eq!(mgr.service_suggestions(inner.id).unwrap().len(), 1);
     cleanup(dir);
 }
 
@@ -5263,6 +5270,75 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"vi"}}'"#
     let log = serde_json::to_string(&events).unwrap();
     assert!(!log.contains(png) && !log.contains(fake));
     assert_eq!(std::fs::read_dir(mgr.attachments_dir(task.id)).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn espaco_que_divide_pastas_da_as_outras_a_tarefa_e_ignora_o_pedido() {
+    let m = manager(fake_claude("exit 0"));
+    let dir = tempfile::tempdir().unwrap();
+    let add = |name: &str| {
+        let path = dir.path().join(name);
+        std::fs::create_dir(&path).unwrap();
+        m.add_project(path.to_str().unwrap(), None).unwrap()
+    };
+    let (front, back, fora) = (add("front"), add("back"), add("fora"));
+    let mut space = m.save_workspace(None, av_core::Workspace {
+        name: "Loja".into(), projects: vec![front.id, back.id], ..Default::default()
+    }).unwrap();
+    let dirs = || {
+        let mut s = spec();
+        s.cwd = front.path.clone();
+        // Quem envia não escolhe pastas.
+        s.shared_dirs = vec![fora.path.clone()];
+        m.prepare_spec_for_tests(s).unwrap().shared_dirs
+    };
+    assert!(dirs().is_empty(), "desligado por padrão");
+    space.shared_folders = true;
+    m.save_workspace(Some(space.id), space).unwrap();
+    assert_eq!(dirs(), vec![back.path.clone()]);
+    std::fs::remove_dir(&back.path).unwrap();
+    assert!(dirs().is_empty(), "pasta que sumiu fica de fora");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&fora.path, &back.path).unwrap();
+        assert!(dirs().is_empty(), "um link não redireciona a pasta cadastrada");
+    }
+}
+
+#[tokio::test]
+async fn conversa_no_espaco_leva_as_outras_pastas_e_o_mapa_do_cadastro() {
+    let m = manager(fake_claude("exit 0"));
+    let dir = tempfile::tempdir().unwrap();
+    let add = |name: &str| {
+        let path = dir.path().join(name);
+        std::fs::create_dir(&path).unwrap();
+        m.add_project(path.to_str().unwrap(), None).unwrap()
+    };
+    let (front, back, fora) = (add("front"), add("back"), add("fora"));
+    // `shared_folders` desligado: a conversa no espaço é a escolha explícita (ADR 0056).
+    let space = m.save_workspace(None, av_core::Workspace {
+        name: "Loja".into(), projects: vec![front.id, back.id], instructions: "Contrato em docs/api.md".into(),
+        ..Default::default()
+    }).unwrap();
+    m.save_workspace(None, av_core::Workspace {
+        name: "Outro".into(), projects: vec![front.id, fora.id], shared_folders: true, ..Default::default()
+    }).unwrap();
+    let input = |cwd: &str| av_core::WorkspaceChatInput {
+        prompt: "onde o front chama a rota?".into(), agent: av_core::AgentKind::ClaudeCode, model: None, effort: None,
+        autonomy: av_core::Autonomy::ReadOnly, cwd: cwd.into(), attachments: Vec::new(),
+    };
+    assert!(m.open_workspace_chat(space.id, input(&fora.path)).is_err(), "pasta fora do espaço");
+    assert!(m.open_workspace_chat(Uuid::new_v4(), input(&front.path)).is_err(), "espaço que não existe");
+    let task = m.open_workspace_chat(space.id, input(&front.path)).unwrap();
+    assert!(task.spec.chat);
+    assert_eq!(task.spec.shared_dirs, vec![back.path.clone()]);
+    assert_eq!(task.meta.get("workspace.id"), Some(&space.id.to_string()));
+    let text = task.spec.instructions.unwrap_or_default();
+    assert!(text.contains("espaço de trabalho \"Loja\""), "{text}");
+    assert!(text.contains(&format!("- front (pasta desta conversa): {}", front.path)), "{text}");
+    assert!(text.contains(&format!("- back: {}", back.path)), "{text}");
+    assert!(text.contains("Contrato em docs/api.md"), "{text}");
+    assert!(!text.contains(&fora.path), "{text}");
 }
 
 #[tokio::test]

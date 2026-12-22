@@ -784,6 +784,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 ),
             };
             let spec = TaskSpec {
+                shared_dirs: Vec::new(),
                 agent: match (&plan, preset) {
                     (Some(plan), _) => plan.agent,
                     (None, Some(p)) => p.agent,

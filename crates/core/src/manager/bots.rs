@@ -409,6 +409,7 @@ impl Manager {
             });
         }
         let spec = TaskSpec {
+            shared_dirs: Vec::new(),
             agent: preset.as_ref().map(|p| p.agent).or(project.defaults.agent).unwrap_or_else(|| self.default_agent()),
             prompt: {
                 let asked = if prompt.is_empty() { MISSION_ONLY.to_owned() } else { prompt.clone() };

@@ -17,7 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Toggle } from "@ui-sdk/react/toggle";
-import { ChevronRightIcon, CornerDownRightIcon, EllipsisIcon, FolderPlusIcon, HandIcon, HourglassIcon, MessageSquareIcon, PinIcon, PlusIcon, SlidersHorizontalIcon, RotateCwIcon, TagIcon } from "lucide-react";
+import { ChevronRightIcon, CornerDownRightIcon, EllipsisIcon, FolderPlusIcon, FoldersIcon, HandIcon, HourglassIcon, MessageSquareIcon, MessageSquarePlusIcon, PinIcon, PlusIcon, SlidersHorizontalIcon, RotateCwIcon, TagIcon } from "lucide-react";
 import { LocalGitSummary } from "./LocalGitSummary";
 import { SidebarBacklogTree, useSidebarBacklog } from "./SidebarBacklog";
 import { AGENT_LABEL, AGENT_SHORT_LABEL, activeCount, isSettled, type ActiveSession, type AgentKind, type Project, type SessionStats, type Task, type TaskCounts, type TaskStatus } from "@/api";
@@ -39,6 +39,7 @@ import type { ActivityIndicator, SessionActivity } from "@/lib/user-settings";
 import { age, basename, compactCount, count, dateTime, elapsed, localDay } from "@/lib/format";
 import { trimPath } from "@/lib/paths";
 import { projectOf } from "@/lib/projects";
+import { folderItems, folderTree, type FolderNode } from "@/lib/project-tree";
 import { sessionKey, useActiveSessions, useProjectSessions, useSessionStatsMap, type LocalSession } from "@/lib/sessions";
 import { SessionCost } from "@/components/SessionStats";
 import { backgroundCount, countPhases, liveSessions, modelLabel, recentSessions, sessionCard, sessionSubagents, sortSessions, type LivePhase } from "@/lib/sidebar-sessions";
@@ -208,6 +209,37 @@ export function ProjectSidebar({
     group.tasks.some((task) => task.id === params.taskId) ||
     group.sessions.some((session) => session.id === params.sessionId && session.agent === params.agent),
   );
+  const registered = list.filter((group) => group.project);
+  const tree = settings.sidebarFolders
+    ? folderTree(registered.map((item) => ({ item, path: item.cwd, name: item.project!.name })), i18n.resolvedLanguage)
+    : undefined;
+  const openFolders = registered.length <= OPEN_FOLDERS_UP_TO;
+  const renderGroup = (group: Group) => (
+    <ProjectGroup
+      key={group.key}
+      group={group}
+      filtered={isFiltered(filter, extra)}
+      indicator={indicator}
+      live={liveByKey}
+      initiallyOpen={group === (selected ?? list[0])}
+      selection={group === selected ? (params.taskId ?? `${params.agent}:${params.sessionId}`) : undefined}
+    />
+  );
+  const renderLevel = (node: FolderNode<Group>): ReactNode => (
+    <>
+      {node.own.map(renderGroup)}
+      {node.folders.map((folder) => {
+        const inside = folderItems(folder);
+        return (
+          <FolderGroup key={folder.path} folder={folder} groups={inside} indicator={indicator} initiallyOpen={openFolders}
+            selection={selected && inside.includes(selected) ? selected.key : undefined}>
+            {renderLevel(folder)}
+          </FolderGroup>
+        );
+      })}
+      {node.items.map(renderGroup)}
+    </>
+  );
   const noProjects = projects.isSuccess && projects.data.length === 0;
 
   const activeFilters = Number(pinnedOnly) + Number(!!label);
@@ -256,6 +288,13 @@ export function ProjectSidebar({
               </Button>
             )}
             <h2 className="truncate text-sm font-semibold">{t("sidebar.projects")}</h2>
+            {scope.scope.startsWith("workspace:") && (
+              <Button aria-label={t("ws.chat")} title={t("ws.chat")} disabled={disabled}
+                render={<Link to="/chat" search={{ workspace: scope.scope.slice("workspace:".length) }} />}
+                className="size-6 shrink-0 border-transparent bg-transparent p-0 shadow-none hover:bg-muted">
+                <MessageSquarePlusIcon aria-hidden className="size-3.5" />
+              </Button>
+            )}
           </div>
           <div className="flex items-center gap-0.5">
             {!settings.sidebarFilters && (
@@ -328,17 +367,8 @@ export function ProjectSidebar({
           <p className="text-muted-fg p-4 text-center text-sm">{t("sidebar.noMatchingProjects")}</p>
         )}
         {settings.sidebarJobs && <SidebarJobs />}
-        {!collapsed && list.map((group) => (
-          <ProjectGroup
-            key={group.key}
-            group={group}
-            filtered={isFiltered(filter, extra)}
-            indicator={indicator}
-            live={liveByKey}
-            initiallyOpen={group === (selected ?? list[0])}
-            selection={group === selected ? (params.taskId ?? `${params.agent}:${params.sessionId}`) : undefined}
-          />
-        ))}
+        {!collapsed && tree && renderLevel(tree)}
+        {!collapsed && (tree ? list.filter((group) => !group.project) : list).map(renderGroup)}
         {!collapsed && tasks.hasNextPage && (
           <Button
             onClick={() => void tasks.fetchNextPage()} disabled={tasks.isFetchingNextPage}
@@ -349,6 +379,48 @@ export function ProjectSidebar({
         )}
       </div>
     </aside>
+  );
+}
+
+/** Até quantos projetos as pastas começam abertas; acima disso, o usuário abre as que usa. */
+const OPEN_FOLDERS_UP_TO = 12;
+
+/** Uma pasta do disco com projetos dentro (`lib/project-tree.ts`). Recolhida, soma a atividade de todos. */
+function FolderGroup({ folder, groups, indicator, initiallyOpen, selection, children }: {
+  folder: FolderNode<Group>;
+  groups: Group[];
+  indicator: ActivityIndicator;
+  initiallyOpen: boolean;
+  /** Projeto selecionado aqui dentro; ao mudar, a pasta se expande para mostrá-lo. */
+  selection?: string;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const key = `dir:${folder.path}`;
+  const open = useSidebarState((s) => s.open[key]) ?? initiallyOpen;
+  useEffect(() => {
+    if (selection) setGroupOpen(key, true);
+  }, [selection, key]);
+  const total = {
+    activeTasks: groups.reduce((sum, g) => sum + g.activeTasks, 0),
+    activeSessions: groups.reduce((sum, g) => sum + g.activeSessions, 0),
+  };
+  return (
+    <Collapsible open={open} onOpenChange={(next) => setGroupOpen(key, next)} className="border-line border-b py-0.5 last:border-0">
+      <CollapsibleTrigger aria-label={t("sidebar.folder", { name: folder.name })} title={folder.path}
+        className="group hover:bg-muted/60 flex w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-left">
+        <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
+        <FoldersIcon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
+        <span className="text-muted-fg min-w-0 flex-1 truncate text-xs font-semibold">{folder.name}</span>
+        {!open && <Activity group={total} indicator={indicator} />}
+        <span title={t("sidebar.folderProjects", { count: groups.length })} className="text-muted-fg shrink-0 text-xs tabular-nums">
+          {count(groups.length)}
+        </span>
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <div className="border-line ms-2.5 border-s ps-1">{children}</div>
+      </CollapsiblePanel>
+    </Collapsible>
   );
 }
 
@@ -417,7 +489,7 @@ export function GitSummary({ project, live = true }: { project: Project; live?: 
   return <LocalGitSummary project={project} git={git} />;
 }
 
-function Activity({ group, indicator }: { group: Group; indicator: ActivityIndicator }) {
+function Activity({ group, indicator }: { group: Pick<Group, "activeTasks" | "activeSessions">; indicator: ActivityIndicator }) {
   const { t } = useTranslation();
   const { activeTasks, activeSessions } = group;
   if (activeTasks === 0 && activeSessions === 0) return null;

@@ -21,9 +21,11 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/workspaces", get(workspaces).post(create_workspace))
         .route("/api/workspaces/{id}", put(update_workspace).delete(delete_workspace))
+        .route("/api/workspaces/{id}/chats", post(open_workspace_chat))
         .route("/api/projects/{id}/workspace-source", put(workspace_source))
         .route("/api/projects", get(list_projects).post(create_project))
         .route("/api/projects/browse", get(browse_dirs))
+        .route("/api/projects/discover", get(discover_projects))
         .route("/api/projects/clone", post(clone_project))
         .route("/api/projects/{id}/fetch", post(fetch_project))
         .route("/api/projects/{id}", put(update_project).delete(delete_project))
@@ -67,8 +69,9 @@ async fn save_workspace(s: AppState, caller: Caller, id: Option<Uuid>, mut body:
             || old.projects != body.projects
             || old.connections != body.connections
             || old.skills != body.skills
+            || old.shared_folders != body.shared_folders
         {
-            return crate::scopes::forbidden("só o token mestre altera vínculos e ferramentas");
+            return crate::scopes::forbidden("só o token mestre altera vínculos, ferramentas e pastas compartilhadas");
         }
         body.projects = old.projects;
     }
@@ -80,6 +83,17 @@ async fn save_workspace(s: AppState, caller: Caller, id: Option<Uuid>, mut body:
 
 async fn delete_workspace(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
     respond(blocking(&s.manager, move |m| m.delete_workspace(id)).await)
+}
+
+/// Conversa no espaço (ADR 0056). Sem linha em `scopes.rs`: a conversa alcança as pastas de todos os projetos do
+/// espaço, então só o token mestre a abre.
+async fn open_workspace_chat(
+    State(s): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(input): Json<av_core::WorkspaceChatInput>,
+) -> ApiResult {
+    let task = blocking(&s.manager, move |m| m.open_workspace_chat(id, input)).await?;
+    Ok((StatusCode::CREATED, Json(task)).into_response())
 }
 
 async fn workspace_source(State(s): State<AppState>, Path(id): Path<Uuid>, Json(source): Json<Option<Uuid>>) -> Response {
@@ -171,6 +185,16 @@ struct BrowseQuery {
 
 async fn browse_dirs(State(s): State<AppState>, Query(q): Query<BrowseQuery>) -> Response {
     respond(blocking(&s.manager, move |m| m.browse_dirs(q.path.as_deref())).await)
+}
+
+/// Projetos dentro de uma pasta, para cadastrar vários de uma vez. Só o token mestre, como a listagem acima.
+#[derive(Deserialize)]
+struct DiscoverQuery {
+    path: String,
+}
+
+async fn discover_projects(State(s): State<AppState>, Query(q): Query<DiscoverQuery>) -> Response {
+    respond(blocking(&s.manager, move |m| m.discover_projects(&q.path)).await)
 }
 
 #[derive(Deserialize)]

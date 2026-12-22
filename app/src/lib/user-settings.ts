@@ -284,6 +284,8 @@ export type UserSettings = {
   sidebarDensity: Density;
   sidebarTitleLines: "1" | "2";
   sidebarDates: "relative" | "full" | "hidden";
+  /** Projetos dentro das pastas em que estão no disco; desligado, uma lista só. */
+  sidebarFolders: boolean;
   sidebarGit: boolean;
   sidebarFilters: boolean;
   /** Jobs em segundo plano rodando, no topo da barra lateral. */
@@ -444,6 +446,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   sidebarDensity: "compact",
   sidebarTitleLines: "2",
   sidebarDates: "relative",
+  sidebarFolders: true,
   sidebarGit: true,
   sidebarFilters: false,
   sidebarJobs: false,
@@ -624,6 +627,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     sidebarDensity: oneOf(DENSITIES, values.sidebarDensity, d.sidebarDensity),
     sidebarTitleLines: oneOf(["1", "2"] as const, values.sidebarTitleLines, d.sidebarTitleLines),
     sidebarDates: oneOf(["relative", "full", "hidden"] as const, values.sidebarDates, d.sidebarDates),
+    sidebarFolders: bool(values.sidebarFolders, d.sidebarFolders),
     sidebarGit: bool(values.sidebarGit, d.sidebarGit),
     sidebarFilters: bool(values.sidebarFilters, d.sidebarFilters),
     sidebarJobs: bool(values.sidebarJobs, d.sidebarJobs),

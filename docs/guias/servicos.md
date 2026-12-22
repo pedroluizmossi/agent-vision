@@ -333,7 +333,8 @@ no serviço que falhou.
 
 ### Lista
 
-Os serviços aparecem agrupados por projeto, com:
+Os serviços aparecem agrupados por projeto, dentro das mesmas pastas da lateral (que **Agrupar projetos por pasta**, em
+**Configurações → Lateral**, desliga nos dois lugares), com:
 
 - o estado (ponto colorido e texto; **Pronto** quando a saúde responde; **Preparando** tem cor própria e
   conta como processo vivo, então parar e reiniciar valem);
@@ -350,7 +351,10 @@ Cada linha tem **Rodar**/**Parar** e **Reiniciar** (desligados nos estados inter
 e, para quem tem preparação, **Rodar só a preparação**.
 
 O **+** do cabeçalho cria um serviço no projeto do serviço escolhido (ou no da tela de projeto aberta;
-senão no primeiro), e o **+** de cada grupo, no projeto do grupo.
+senão no primeiro que não tenha outro projeto dentro), e o **+** de cada grupo, no projeto do grupo. O seletor de projeto
+usa as mesmas pastas e, a partir de 8 projetos, tem busca.
+
+Quando um projeto cadastrado está dentro de outro, as sugestões dele aparecem só nele, não no de fora.
 
 As sugestões de um projeto ficam na mesma lista, agrupadas por pasta: sem serviços, ocupam a coluna
 inteira; com serviços, ficam na seção **Sugestões**, recolhida no fim dela. A partir de 6, aparece um

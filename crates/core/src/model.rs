@@ -197,6 +197,10 @@ pub struct TaskSpec {
     /// `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    // Pastas adicionais do espaço, sempre recalculadas pelo daemon no envio.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub shared_dirs: Vec<String>,
 }
 
 fn is_zero(n: &u8) -> bool {
@@ -2879,6 +2883,29 @@ pub struct Workspace {
     pub skills: Vec<String>,
     pub paused: bool,
     pub projects: Vec<Uuid>,
+    pub shared_folders: bool,
     pub primary_for: Vec<Uuid>,
     pub revision: u32,
+}
+
+/// Pedido de uma conversa no espaço de trabalho (ADR 0056). As outras pastas e o mapa do espaço saem do cadastro,
+/// nunca daqui.
+#[derive(Debug, Clone, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceChatInput {
+    pub prompt: String,
+    pub agent: AgentKind,
+    #[serde(default)]
+    #[ts(optional)]
+    pub model: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub effort: Option<String>,
+    #[serde(default)]
+    pub autonomy: Autonomy,
+    // A pasta de um dos projetos do espaço.
+    pub cwd: String,
+    #[serde(default)]
+    pub attachments: Vec<String>,
 }

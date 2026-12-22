@@ -1507,10 +1507,14 @@ JSON
         assert_eq!(status, StatusCode::OK, "{space}");
         assert_eq!(space["primary_for"], json!([id]));
         let uri = format!("{path}/{}", space["id"].as_str().unwrap());
+        let (status, _) = call_with(&app, Method::POST, &format!("{uri}/chats"), Some(json!({})), Some(&token)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, _) = call_with(&app, Method::GET, "/api/projects/discover?path=.", None, Some(&token)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
         space["name"] = json!("Loja nova");
         let (status, saved) = call_with(&app, Method::PUT, &uri, Some(space), Some(&token)).await;
         assert_eq!(status, StatusCode::OK, "{saved}");
-        for (field, value) in [("projects", json!([])), ("skills", json!(["x"])),
+        for (field, value) in [("projects", json!([])), ("skills", json!(["x"])), ("shared_folders", json!(true)),
             ("connections", json!(["x"]))] {
             let mut update = saved.clone();
             update[field] = value;

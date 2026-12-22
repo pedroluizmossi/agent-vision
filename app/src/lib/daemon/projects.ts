@@ -1,5 +1,5 @@
 import { QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type ContinuousPolicy, type IntegrationProvider, type IntegrationSettings, type ProjectDefaults } from "@/api";
+import { api, type ContinuousPolicy, type IntegrationProvider, type IntegrationSettings, type Project, type ProjectDefaults } from "@/api";
 import { itemHome } from "@/lib/work-item-sources";
 import { type ItemSource } from "@/lib/work-items";
 import { keys } from "./cache";
@@ -188,6 +188,31 @@ export function useAddProject() {
     mutationFn: (path: string) => api.addProject(path),
     onSuccess: () => invalidateProjects(qc),
   });
+}
+
+/** Cadastra várias pastas, uma por vez; a que falha não impede as outras. */
+export function useAddProjects() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (paths: string[]) => {
+      const added: Project[] = [];
+      const failed: { path: string; message: string }[] = [];
+      for (const path of paths) {
+        try {
+          added.push(await api.addProject(path));
+        } catch (e) {
+          failed.push({ path, message: e instanceof Error ? e.message : String(e) });
+        }
+      }
+      return { added, failed };
+    },
+    onSettled: () => invalidateProjects(qc),
+  });
+}
+
+/** Procura projetos dentro de uma pasta, a pedido. */
+export function useDiscoverProjects() {
+  return useMutation({ mutationFn: (path: string) => api.discoverProjects(path) });
 }
 
 export function useUpdateProject() {

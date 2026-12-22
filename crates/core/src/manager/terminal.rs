@@ -156,9 +156,10 @@ impl Manager {
         mark.push(id, mark.opened_at, EventKind::Terminal { open: true });
         task.turns += 1;
         let orchestration = self.orchestration_for(&task);
-        let (args, env) = orchestration.as_ref()
+        let (mut args, env) = orchestration.as_ref()
             .map(|o| crate::adapters::interactive_tools(task.spec.agent, o))
             .unwrap_or_default();
+        args.extend(crate::adapters::shared_dir_args(&task.spec));
         mark.token = orchestration.map(|o| o.token);
         let token = mark.token.clone();
         task.status = TaskStatus::Running;

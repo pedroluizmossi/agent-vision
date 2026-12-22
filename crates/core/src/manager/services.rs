@@ -24,7 +24,8 @@
 //! - Toda mudança publica [`BusMessage::ServicesChanged`]; o daemon usa
 //!   [`Manager::notify_services_changed`] para avisar das mudanças de estado de execução.
 
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
+use crate::paths;
 
 use chrono::Utc;
 use uuid::Uuid;
@@ -105,8 +106,11 @@ impl Manager {
             .into_iter()
             .map(|s| (s.input.command, s.input.cwd))
             .collect();
+        let inner: Vec<PathBuf> = self.projects()?.into_iter().map(|p| PathBuf::from(p.path))
+            .filter(|p| paths::path_within(p, &root) && !paths::path_within(&root, p)).collect();
         Ok(service_profiles::suggestions(&root)
             .into_iter()
+            .filter(|s| !inner.iter().any(|p| paths::path_within(&root.join(&s.input.cwd), p)))
             .filter(|s| !existing.contains(&(s.input.command.clone(), s.input.cwd.clone())))
             .collect())
     }

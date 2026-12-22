@@ -57,7 +57,9 @@ export interface NewChatHeadingContext {
   folder: Folder | undefined;
 }
 
-export function NewChatForm({ coordinate, onCoordinate, onStarted, projectId, heading, className, showOptions = true, prominent = false, input }: {
+export type OwnChatInput = { agent: AgentKind; prompt: string; cwd: string; autonomy: Autonomy; model?: string; effort?: string; attachments?: string[] };
+
+export function NewChatForm({ coordinate, onCoordinate, onStarted, projectId, heading, className, showOptions = true, prominent = false, input, own }: {
   coordinate?: boolean;
   onCoordinate?: (active: boolean) => void;
   onStarted: (task: Task) => void;
@@ -70,6 +72,8 @@ export function NewChatForm({ coordinate, onCoordinate, onStarted, projectId, he
   /** Destaque do campo quando o formulário é o centro da tela (ex.: `#/chat`). */
   prominent?: boolean;
   input?: { prompt: string; setPrompt: (value: string) => void };
+  /** Conversa que nasce ligada a um espaço: as pastas possíveis, a primeira é a sugerida, e o envio. */
+  own?: { folders: Folder[]; send: (input: OwnChatInput) => Promise<Task> };
 }) {
   const { t } = useTranslation();
   const settings = useUserSettings();
@@ -79,12 +83,14 @@ export function NewChatForm({ coordinate, onCoordinate, onStarted, projectId, he
   const [agent, setAgent] = usePersistentState<AgentKind>("av.chatAgent", settings.agent);
   const [remembered, remember] = usePersistentState<string | null>("av.chatFolder", null);
   const [picked, setPicked] = useState<string | null>(null);
-  const folders = useFolders({ id: projectId, path: picked });
+  const open = useFolders({ id: projectId, path: picked });
+  const folders = own?.folders ?? open;
   const focused = projectId ? folders.find((f) => f.key === projectId)?.path : undefined;
-  const chosen = picked ?? focused ?? remembered;
+  const chosen = picked ?? (own ? null : focused ?? remembered);
+  const [sending, setSending] = useState(false);
   const setChosen = (path: string) => {
     setPicked(path);
-    remember(path);
+    if (!own) remember(path);
   };
   // `null`: segue o padrão do projeto da pasta, senão a preferência do app (como o Delegar).
   const [chosenAutonomy, setAutonomy] = useState<Autonomy | null>(null);
@@ -98,7 +104,8 @@ export function NewChatForm({ coordinate, onCoordinate, onStarted, projectId, he
   const history = [...new Set(recent.map((chat) => chat.prompt.trim()).filter(Boolean))];
   const keys = useHistoryKeys(history, prompt, setPrompt);
   // O assistente (ADR 0039): escolhido no seletor de pasta, ou a única saída quando não há projeto nenhum.
-  const assistant = coordinate || chosen === ASSISTANT_FOLDER || folders.length === 0;
+  // A conversa ligada a um espaço nunca vira o assistente.
+  const assistant = !own && (coordinate || chosen === ASSISTANT_FOLDER || folders.length === 0);
   const assistantLevel = useAssistantSettings(assistant).data?.level;
   const folder = assistant ? undefined : (folders.find((f) => f.path === chosen) ?? folders[0]);
   // Fixe o destino quando o rascunho começar, mesmo que a pasta tenha sido sugerida.
@@ -120,7 +127,7 @@ export function NewChatForm({ coordinate, onCoordinate, onStarted, projectId, he
   const mention = useFileMention(project?.id, prompt, setPrompt, undefined, bot.bots, context);
   const agentOk = agents.some((a) => a.kind === agent);
   const [opening, setOpening] = useState(false);
-  const canSend = !(coordinate && context.hasItems) && (assistant || !!folder) && agentOk && prompt.trim() !== "" && !context.busy && !submit.isPending && !opening && !draft.uploading;
+  const canSend = !(coordinate && context.hasItems) && (assistant || !!folder) && agentOk && prompt.trim() !== "" && !context.busy && !submit.isPending && !opening && !sending && !draft.uploading;
 
   /** A conversa do assistente: um chat na pasta vazia dele, com a marca que só o token mestre grava. */
   const sendToAssistant = async () => {
@@ -166,22 +173,25 @@ export function NewChatForm({ coordinate, onCoordinate, onStarted, projectId, he
       setError(t("bots.mention.noAttachments"));
       return;
     }
+    setSending(true);
     try {
-      const task = await submit.mutateAsync({
+      const request: OwnChatInput = {
         agent,
         prompt: context.hasItems ? await context.resolve(bot.opening) : bot.opening,
         cwd: folder.path,
         autonomy,
-        chat: true,
         ...(options.model ? { model: options.model } : {}),
         ...(options.effort ? { effort: options.effort } : {}),
         ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
-      });
+      };
+      const task = await (own ? own.send(request) : submit.mutateAsync({ ...request, chat: true }));
       context.clear();
       await bot.ask(task);
       onStarted(task);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSending(false);
     }
   };
   const shownError = error ?? draft.error;
@@ -202,7 +212,7 @@ export function NewChatForm({ coordinate, onCoordinate, onStarted, projectId, he
       {typeof heading === "function"
         ? heading({ agent, agentOk, project: project ?? null, folder })
         : (heading ?? <p className="text-muted-fg my-auto text-center text-xs">{t("panel.chatHint")}</p>)}
-      {(prominent || coordinate) && <div className="flex flex-col gap-2.5 rounded-lg border border-primary/30 bg-surface px-3 py-2.5">
+      {(prominent || coordinate) && !own && <div className="flex flex-col gap-2.5 rounded-lg border border-primary/30 bg-surface px-3 py-2.5">
         <div className="flex flex-wrap items-center gap-3">
           <span className="grid size-9 place-items-center rounded-md bg-primary/10 text-primary"><NetworkIcon className="size-5" aria-hidden /></span>
           <div className="min-w-40 flex-1">
@@ -315,7 +325,7 @@ export function NewChatForm({ coordinate, onCoordinate, onStarted, projectId, he
           label={t("panel.folder")}
           title={assistant ? t("assistant.folderHint") : folder?.path}
           value={assistant ? ASSISTANT_FOLDER : (folder?.path ?? null)}
-          items={[...folders.map((f) => ({ value: f.path, label: f.label })), { value: ASSISTANT_FOLDER, label: t("assistant.folder") }]}
+          items={[...folders.map((f) => ({ value: f.path, label: f.label })), ...(own ? [] : [{ value: ASSISTANT_FOLDER, label: t("assistant.folder") }])]}
           placeholder={t("delegate.chooseProject")}
           onChange={setChosen}
         />}

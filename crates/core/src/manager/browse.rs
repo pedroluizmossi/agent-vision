@@ -1,5 +1,6 @@
 //! Navegador de pastas do host para o diálogo **Adicionar projeto** no navegador (sem o seletor nativo
-//! do Tauri, que só existe no app de desktop).
+//! do Tauri, que só existe no app de desktop) e a busca de projetos dentro de uma pasta, para cadastrar
+//! vários de uma vez.
 //!
 //! # Regras
 //!
@@ -7,8 +8,10 @@
 //! - Quem chama é o token mestre (a rota não tem linha em `scopes.rs`): a listagem mostra o disco que o
 //!   usuário enxerga, então não vale para token com escopo nem para plugin.
 //! - Não cadastra nada: o cadastro continua em [`Manager::add_project`].
+//! - A busca ([`Manager::discover_projects`]) não segue links, não entra em repositório já achado nem em pasta
+//!   de dependências ou de build, e para em [`MAX_DEPTH`], [`MAX_VISITED`] e [`MAX_FOUND`].
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
@@ -31,7 +34,51 @@ pub struct DirListing {
     pub dirs: Vec<DirEntry>,
 }
 
+/// Níveis de pasta abaixo da escolhida em que a busca entra.
+const MAX_DEPTH: usize = 8;
+/// Pastas que a busca abre antes de desistir: escolher a raiz do disco não pode travar o daemon.
+const MAX_VISITED: usize = 20_000;
+/// Projetos que a busca devolve.
+const MAX_FOUND: usize = 500;
+
+/// Pastas de dependências e de build: cheias de manifestos que não são projetos do usuário.
+const SKIPPED: [&str; 8] = ["node_modules", "target", "build", "dist", "out", "vendor", "venv", "__pycache__"];
+
+/// Arquivos que marcam a raiz de um projeto fora do git.
+const MANIFESTS: [&str; 9] = [
+    "package.json",
+    "Cargo.toml",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "pyproject.toml",
+    "requirements.txt",
+    "go.mod",
+    "composer.json",
+];
+
+/// Um projeto achado: `git` diz se é um repositório ou só uma pasta com manifesto.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct FoundProject {
+    pub name: String,
+    pub path: String,
+    pub git: bool,
+}
+
+/// Os projetos dentro de `path` (sem ela mesma), por caminho. `truncated`: a busca parou num limite.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ProjectDiscovery {
+    pub path: String,
+    pub projects: Vec<FoundProject>,
+    pub truncated: bool,
+}
+
 impl Manager {
+    /// Projetos dentro de `path`, em qualquer nível. Vazio quando a própria pasta é o projeto.
+    pub fn discover_projects(&self, path: &str) -> Result<ProjectDiscovery> {
+        discover(path)
+    }
+
     /// Subpastas de `path`. Vazio (ou `None`) lista o diretório pessoal; `~` é expandido.
     pub fn browse_dirs(&self, path: Option<&str>) -> Result<DirListing> {
         list_dirs(path)
@@ -66,6 +113,81 @@ fn list_dirs(path: Option<&str>) -> Result<DirListing> {
     })
 }
 
+fn discover(path: &str) -> Result<ProjectDiscovery> {
+    let start = expand_home(path);
+    if path.is_empty() || !start.is_dir() {
+        return Err(ManagerError::Invalid(format!("diretório não existe: {}", start.display())));
+    }
+    let root = crate::paths::canonicalize(&start).map_err(anyhow::Error::from)?;
+    let mut scan = Scan { visited: 0, found: 0, truncated: false };
+    let mut projects = scan.visit(&root, 0);
+    let root_path = root.display().to_string();
+    projects.retain(|p| p.path != root_path);
+    projects.sort_by_key(|p| p.path.to_lowercase());
+    Ok(ProjectDiscovery { path: root_path, projects, truncated: scan.truncated })
+}
+
+struct Scan {
+    visited: usize,
+    found: usize,
+    truncated: bool,
+}
+
+impl Scan {
+    /// Os projetos em `dir`, contando ela mesma. Um repositório fecha a busca ali. Uma pasta com manifesto só é
+    /// o projeto quando não há repositório abaixo: um `package.json` perdido não esconde os repositórios.
+    fn visit(&mut self, dir: &Path, depth: usize) -> Vec<FoundProject> {
+        if self.visited >= MAX_VISITED || self.found >= MAX_FOUND {
+            self.truncated = true;
+            return Vec::new();
+        }
+        self.visited += 1;
+        // Num repositório é uma pasta; numa worktree ou submódulo, um arquivo.
+        if dir.join(".git").symlink_metadata().is_ok() {
+            self.found += 1;
+            return vec![found(dir, true)];
+        }
+        // Pasta sem permissão de leitura: fica de fora sem derrubar a busca.
+        let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+        let mut manifest = false;
+        let mut dirs = Vec::new();
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            // `file_type` não segue links: um link para cima faria a busca dar voltas.
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() => {
+                    if !name.starts_with('.') && !SKIPPED.contains(&name.as_ref()) {
+                        dirs.push(entry.path());
+                    }
+                }
+                Ok(kind) if kind.is_file() => manifest |= MANIFESTS.contains(&name.as_ref()),
+                _ => {}
+            }
+        }
+        dirs.sort();
+        let mut inside = Vec::new();
+        if depth < MAX_DEPTH {
+            for child in &dirs {
+                inside.extend(self.visit(child, depth + 1));
+            }
+        } else if !dirs.is_empty() {
+            self.truncated = true;
+        }
+        if manifest && !inside.iter().any(|p| p.git) {
+            self.found = self.found - inside.len() + 1;
+            return vec![found(dir, false)];
+        }
+        inside
+    }
+}
+
+fn found(dir: &Path, git: bool) -> FoundProject {
+    let path = dir.display().to_string();
+    let name = dir.file_name().map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
+    FoundProject { name, path, git }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,5 +212,67 @@ mod tests {
     fn caminho_que_nao_existe_e_recusado() {
         let err = list_dirs(Some("/nao/existe/av")).unwrap_err();
         assert!(matches!(err, ManagerError::Invalid(_)), "{err:?}");
+    }
+
+    fn tree(root: &Path, dirs: &[&str], files: &[&str]) {
+        for dir in dirs {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        for file in files {
+            std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+            std::fs::write(root.join(file), "").unwrap();
+        }
+    }
+
+    /// Nome e `git` de cada projeto achado, na ordem da resposta.
+    fn names(root: &Path) -> Vec<(String, bool)> {
+        discover(root.to_str().unwrap()).unwrap().projects.into_iter().map(|p| (p.name, p.git)).collect()
+    }
+
+    #[test]
+    fn acha_projetos_em_varias_camadas_sem_entrar_neles() {
+        let root = tempfile::tempdir().unwrap();
+        tree(
+            root.path(),
+            &[
+                "azure/pedidos/backend/api/.git",
+                "azure/pedidos/backend/api/modulo/.git",
+                "azure/pedidos/frontend/web/.git",
+                "azure/vazia",
+                "node_modules/dep/.git",
+                ".oculta/repo/.git",
+            ],
+            &["scripts/pyproject.toml", "scripts/sub/package.json", "worktree/.git"],
+        );
+        assert_eq!(
+            names(root.path()),
+            [("api".into(), true), ("web".into(), true), ("scripts".into(), false), ("worktree".into(), true)]
+        );
+    }
+
+    #[test]
+    fn manifesto_solto_nao_esconde_os_repositorios_de_baixo() {
+        let root = tempfile::tempdir().unwrap();
+        tree(root.path(), &["grupo/a/.git", "grupo/b/.git"], &["grupo/package.json", "package.json"]);
+        assert_eq!(names(root.path()), [("a".into(), true), ("b".into(), true)]);
+    }
+
+    #[test]
+    fn a_propria_pasta_do_projeto_nao_traz_outros() {
+        let root = tempfile::tempdir().unwrap();
+        tree(root.path(), &["repo/.git", "repo/pacote/.git"], &["app/package.json", "app/web/package.json"]);
+        assert!(names(&root.path().join("repo")).is_empty());
+        assert!(names(&root.path().join("app")).is_empty());
+        assert!(matches!(discover("/nao/existe/av"), Err(ManagerError::Invalid(_))));
+        assert!(matches!(discover(""), Err(ManagerError::Invalid(_))));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_busca_nao_segue_links() {
+        let root = tempfile::tempdir().unwrap();
+        tree(root.path(), &["a/repo/.git"], &[]);
+        std::os::unix::fs::symlink(root.path(), root.path().join("a/volta")).unwrap();
+        assert_eq!(names(root.path()), [("repo".into(), true)]);
     }
 }

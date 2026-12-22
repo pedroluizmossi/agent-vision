@@ -1,4 +1,4 @@
-import { useScope } from "@/lib/workspaces";
+import { useScope, useWorkspaces, workspaceMembers } from "@/lib/workspaces";
 // O chat como tela principal: começar uma conversa (`#/chat`) e continuar uma (`#/chat/<id>`). É o mesmo chat do
 // painel inferior, com a largura toda; o painel continua servindo às conversas laterais.
 import { useRef, useState } from "react";
@@ -14,6 +14,7 @@ import {
   MessageSquareIcon,
 } from "lucide-react";
 import { useNow } from "@/hooks/use-now";
+import { api } from "@/api";
 import { useChats, useProjects, useTask } from "@/lib/daemon";
 import { relative } from "@/lib/format";
 import { useChatDetailsOpen } from "@/lib/layout";
@@ -22,7 +23,7 @@ import { taskName } from "@/lib/task-name";
 import { ChatDetails } from "./ChatDetails";
 import { PluginChat } from "./PluginSurfaces";
 import { ChatView } from "./ChatView";
-import { NewChatForm } from "./NewChatForm";
+import { NewChatForm, type Folder } from "./NewChatForm";
 import { StatusDot } from "./StatusBadge";
 import { AgentFace, TaskMark } from "./TaskFace";
 
@@ -35,18 +36,32 @@ const SUGGESTIONS = [
 
 const RECENT_LIMIT = 4;
 
-export function NewChatScreen({ projectId, coordinate }: { projectId?: string; coordinate?: boolean }) {
-  const { t } = useTranslation();
+/** `workspaceId`: a conversa no espaço (ADR 0056), nas pastas dos projetos dele e com o mapa que o daemon monta. */
+export function NewChatScreen({ projectId, workspaceId, coordinate }: { projectId?: string; workspaceId?: string; coordinate?: boolean }) {
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const [prompt, setPrompt] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
   const chats = useChats(true, useScope().param).data ?? [];
-  const projects = useProjects().data ?? [];
+  const projectQuery = useProjects();
+  const projects = projectQuery.data ?? [];
+  const spaces = useWorkspaces();
   const now = useNow(60_000);
 
+  const space = workspaceId ? spaces.data?.find((w) => w.id === workspaceId) : undefined;
+  const spaceFolders: Folder[] = space
+    ? workspaceMembers(space, projects, i18n.resolvedLanguage).map((p) => ({ key: p.id, label: p.name, path: p.path }))
+    : [];
   const focusedProject = projectId ? projects.find((p) => p.id === projectId) : undefined;
-  const projectChats = focusedProject ? chats.filter((c) => projectOf(c.origin_dir ?? c.cwd, projects)?.id === focusedProject.id) : [];
-  const recentChats = (projectChats.length > 0 ? projectChats : chats).slice(0, RECENT_LIMIT);
+  const projectChats = space
+    ? chats.filter((c) => c.meta?.["workspace.id"] === space.id)
+    : focusedProject ? chats.filter((c) => projectOf(c.origin_dir ?? c.cwd, projects)?.id === focusedProject.id) : [];
+  const recentChats = (projectChats.length > 0 || space ? projectChats : chats).slice(0, RECENT_LIMIT);
+
+  if (workspaceId && (spaces.isPending || projectQuery.isPending)) return null;
+  if (workspaceId && (!space || projectQuery.isError || spaces.isError)) {
+    return <p role="alert" className="text-failed text-center text-sm">{spaces.error?.message ?? projectQuery.error?.message ?? t("ws.chatMissing")}</p>;
+  }
 
   const pickSuggestion = (text: string) => {
     setPrompt(text);
@@ -72,10 +87,15 @@ export function NewChatScreen({ projectId, coordinate }: { projectId?: string; c
         className="mx-auto my-auto flex w-full max-w-3xl flex-col gap-7 px-4 py-8 md:px-8 md:py-12"
       >
         <div className="flex flex-col gap-4">
+          {space && spaceFolders.length === 0 && <p role="alert" className="text-failed text-center text-sm">{t("ws.chatEmpty")}</p>}
           <NewChatForm
             projectId={projectId}
-            coordinate={coordinate}
-            onCoordinate={active => void navigate({ to: "/chat", search: s => ({ ...s, coordinate: active || undefined }), replace: true })}
+            {...(space
+              ? { own: { folders: spaceFolders, send: ({ attachments = [], ...input }) => api.openWorkspaceChat(space.id, { ...input, attachments }) } }
+              : {
+                coordinate,
+                onCoordinate: (active: boolean) => void navigate({ to: "/chat", search: s => ({ ...s, coordinate: active || undefined }), replace: true }),
+              })}
             prominent
             className="max-w-none p-0"
             input={{ prompt, setPrompt }}
@@ -96,8 +116,11 @@ export function NewChatScreen({ projectId, coordinate }: { projectId?: string; c
                     />
                   </div>
                 )}
-                <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{t(coordinate ? "orch.goal" : "chat.newTitle")}</h1>
-                <p className="text-muted-fg max-w-lg text-sm">{t(coordinate ? "orch.goalHint" : "chat.newHint")}</p>
+                <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+                  {space ? t("ws.chatTitle", { name: space.name }) : t(coordinate ? "orch.goal" : "chat.newTitle")}
+                </h1>
+                <p className="text-muted-fg max-w-lg text-sm">{t(space ? "ws.chatHint" : coordinate ? "orch.goalHint" : "chat.newHint")}</p>
+                {space && spaceFolders.length > 1 && <p className="text-muted-fg max-w-lg text-xs">{t("ws.chatWarn")}</p>}
               </header>
             )}
             onStarted={(task) => void navigate({ to: "/chat/$taskId", params: { taskId: task.id }, search: (s) => s })}

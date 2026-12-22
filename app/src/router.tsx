@@ -464,14 +464,15 @@ const projectBoardRoute = createRoute({
 const newChatRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/chat",
-  // `project`: o projeto em foco de onde o chat foi aberto; a pasta começa nele.
-  validateSearch: (search: Record<string, unknown>): { project?: string; coordinate?: boolean } => ({
+  // `project`: o projeto em foco de onde o chat foi aberto; a pasta começa nele. `workspace`: a conversa no espaço.
+  validateSearch: (search: Record<string, unknown>): { project?: string; workspace?: string; coordinate?: boolean } => ({
     ...(typeof search.project === "string" && search.project ? { project: search.project } : {}),
+    ...(typeof search.workspace === "string" && search.workspace ? { workspace: search.workspace } : {}),
     ...(search.coordinate === true ? { coordinate: true } : {}),
   }),
   component: function NewChatPage() {
-    const { project, coordinate } = newChatRoute.useSearch();
-    return <NewChatScreen key={project ?? ""} projectId={project} coordinate={coordinate} />;
+    const { project, workspace, coordinate } = newChatRoute.useSearch();
+    return <NewChatScreen key={`${project ?? ""}:${workspace ?? ""}`} projectId={project} workspaceId={workspace} coordinate={!workspace && coordinate} />;
   },
 });
 

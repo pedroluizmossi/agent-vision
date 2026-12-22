@@ -28,13 +28,14 @@ import {
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { PasswordInput, PasswordInputControl, PasswordInputToggle } from "@ui-sdk/react/password-input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
 import type { Project, Service, ServiceDraft, ServiceInput, ServiceSuggestion, SuggestionWarning } from "@/api";
 import { cx } from "@/lib/cx";
 import { looksLikeEnvList, parseEnvList } from "@/lib/env-paste";
 import { useDaemonShell } from "@/lib/daemon";
 import { useCreateService, useServiceProfiles, useServiceSuggestions, useUpdateService } from "@/lib/services";
+import { firstProject } from "@/lib/project-tree";
+import { ProjectSelect } from "./ProjectSelect";
 import { ServiceAssistant } from "./ServiceAssistant";
 
 interface EnvRow {
@@ -294,7 +295,7 @@ export function ServiceDialog({
   const shell = useDaemonShell();
   const create = useCreateService();
   const update = useUpdateService();
-  const initialProject = service?.project_id ?? projectId ?? projects[0]?.id ?? null;
+  const initialProject = service?.project_id ?? projectId ?? firstProject(projects)?.id ?? null;
   const source = service ?? initial ?? suggestion ?? null;
   const [draft, setDraft] = useState<Draft>(() => draftOf(source, initialProject));
   const [edited, setEdited] = useState<ReadonlySet<FieldGroup>>(() => new Set());
@@ -442,21 +443,7 @@ export function ServiceDialog({
             ) : (
               <Field>
                 <FieldLabel>{t("services.form.projectLabel")}</FieldLabel>
-                <Select
-                  value={draft.projectId}
-                  onValueChange={(value) => typeof value === "string" && changeProject(value)}
-                  items={projects.map((p) => ({ value: p.id, label: p.name }))}
-                  placeholder={t("services.form.chooseProject")}
-                >
-                  <SelectTrigger className="min-w-0 justify-between">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {projects.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <ProjectSelect projects={projects} value={draft.projectId} onChange={changeProject} placeholder={t("services.form.chooseProject")} />
                 {project && <FieldDescription className={mono}>{project.path}</FieldDescription>}
               </Field>
             )}

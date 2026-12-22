@@ -429,6 +429,7 @@ impl Manager {
                 };
                 let defaults = &project.defaults;
                 let spec = TaskSpec {
+                    shared_dirs: Vec::new(),
                     agent: preset.map(|p| p.agent).or(defaults.agent).unwrap_or_else(|| self.default_agent()),
                     prompt: prompt.clone(),
                     cwd: project.path.clone(),

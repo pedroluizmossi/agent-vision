@@ -124,7 +124,7 @@ pub use deliveries::Reader;
 pub use live::PermissionAnswer;
 pub use terminal::TerminalTurn;
 pub use services::TaskServices;
-pub use browse::{DirEntry, DirListing};
+pub use browse::{DirEntry, DirListing, FoundProject, ProjectDiscovery};
 pub use stats::EstimateQuery;
 pub use avatars::MAX_AVATAR_BYTES;
 pub use project_clone::{CLONE_JOB, CLONE_SCOPE, CloneOptions, FETCH_JOB};

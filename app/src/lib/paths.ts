@@ -99,3 +99,21 @@ export function joinPath(dir: string, path: string): string {
   if (!isWindowsPath(dir)) return `${dir.replace(/\/+$/, "")}/${path}`;
   return `${dir.replace(/[\\/]+$/, "")}\\${path.replace(/\//g, "\\")}`;
 }
+
+/** Os componentes do caminho, com a grafia original, para montar a árvore de pastas. */
+export function pathSegments(path: string): { windows: boolean; segments: string[] } {
+  const windows = isWindowsPath(path);
+  return { windows, segments: windows ? windowsParts(path) : path.split("/").filter(Boolean) };
+}
+
+/** O caminho formado pelos componentes de {@link pathSegments}. */
+export function joinSegments(segments: string[], windows: boolean): string {
+  if (!windows) return `/${segments.join("/")}`;
+  const [head = "", ...rest] = segments;
+  return head === "\\\\" ? `\\\\${rest.join("\\")}` : `${head}\\${rest.join("\\")}`;
+}
+
+/** Dois componentes são a mesma pasta: no Windows, sem diferenciar maiúsculas. */
+export function sameSegment(a: string, b: string, windows: boolean): boolean {
+  return windows ? a.toLowerCase() === b.toLowerCase() : a === b;
+}

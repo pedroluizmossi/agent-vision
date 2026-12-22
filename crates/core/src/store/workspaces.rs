@@ -180,6 +180,20 @@ impl Store {
         Ok(policies)
     }
 
+    /// Resolve os vínculos em uma leitura, sem carregar o catálogo inteiro a cada tarefa.
+    pub(crate) fn shared_project_paths(&self, project: Uuid) -> anyhow::Result<Vec<String>> {
+        let c = self.read();
+        let mut q = c.prepare_cached(
+            "SELECT DISTINCT p.path FROM workspace_projects src
+             JOIN workspaces w ON w.id=src.workspace_id
+             JOIN workspace_projects dst ON dst.workspace_id=w.id
+             JOIN projects p ON p.id=dst.project_id
+             WHERE src.project_id=?1 AND dst.project_id<>?1 AND json_extract(w.data,'$.shared_folders')=1
+             ORDER BY p.path"
+        )?;
+        Ok(q.query_map([project.to_string()], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub(crate) fn workspaces(&self) -> anyhow::Result<Vec<Workspace>> {
         json_rows(&self.read(),"SELECT json_set(w.data,
         '$.projects',json((SELECT json_group_array(project_id) FROM workspace_projects WHERE workspace_id=w.id)),

@@ -215,6 +215,7 @@ fn agy_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
     for dir in turn.attachment_dirs() {
         args.extend(["--add-dir".into(), dir]);
     }
+    args.extend(super::shared_dir_args(spec));
     let (mcp, env) = turn.orchestration.as_ref().and_then(mcp_args).unwrap_or_default();
     let has_mcp = !mcp.is_empty();
     args.extend(mcp);

@@ -119,6 +119,7 @@ import type {
   ProjectCommit,
   ProjectDefaults,
   Workspace,
+  WorkspaceChatInput,
   ProjectRepoStatus,
   PruneReport,
   RepoStatus,
@@ -357,6 +358,7 @@ export type {
   ProjectCommit,
   ProjectDefaults,
   Workspace,
+  WorkspaceChatInput,
   ProjectRepoStatus,
   PruneReport,
   RepoStatus,
@@ -1359,6 +1361,20 @@ export interface DirListing {
   dirs: { name: string; path: string }[];
 }
 
+/** Projeto achado dentro de uma pasta; `git` falso: só tem manifesto (`package.json`, `pom.xml`...). */
+export interface DiscoveredProject {
+  name: string;
+  path: string;
+  git: boolean;
+}
+
+/** Projetos dentro de uma pasta do host (`GET /projects/discover`); a própria pasta não entra. */
+export interface ProjectDiscoveryResult {
+  path: string;
+  projects: DiscoveredProject[];
+  truncated: boolean;
+}
+
 /** Item da lista de uma fonte, com o nível em que ele entra no planejamento do projeto. */
 export interface ListedWorkItem extends WorkItem {
   plan_kind?: PlannedWorkKind;
@@ -1657,6 +1673,10 @@ export const api = {
     return request<TaskEstimate>(`/stats/estimate?${params}`);
   },
   deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: "DELETE" }),
+  discoverProjects: (path: string) =>
+    request<ProjectDiscoveryResult>(`/projects/discover?${new URLSearchParams({ path })}`),
+  openWorkspaceChat: (id: string, input: WorkspaceChatInput) =>
+    request<Task>(`/workspaces/${id}/chats`, { method: "POST", body: JSON.stringify(input) }),
   workspaces: () => request<Workspace[]>("/workspaces"),
   saveWorkspace: (space: Partial<Workspace>) => request<Workspace>(space.id ? `/workspaces/${space.id}` : "/workspaces", {
     method: space.id ? "PUT" : "POST", body: JSON.stringify(space),

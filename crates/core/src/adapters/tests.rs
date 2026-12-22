@@ -59,6 +59,7 @@ pub(crate) mod tests {
 
     pub(crate) fn spec(agent: AgentKind) -> TaskSpec {
         TaskSpec {
+            shared_dirs: Vec::new(),
             agent,
             prompt: "--faça algo".into(),
             cwd: "/tmp".into(),
@@ -220,6 +221,28 @@ pub(crate) mod tests {
         let args = build_invocation(&read_only, "claude".into(), &on).args;
         assert!(args.windows(2).any(|w| w == ["--tools", "Read,Grep,Glob"]), "{args:?}");
         assert!(args.windows(2).any(|w| w == ["--permission-mode", "dontAsk"]));
+    }
+
+    #[test]
+    fn pastas_do_espaco_chegam_a_cada_cli_tambem_ao_retomar() {
+        let shared = |agent, autonomy| TaskSpec { autonomy, shared_dirs: vec!["/dev/back".into()], ..spec(agent) };
+        let args = |s: &TaskSpec, resume: bool| {
+            let turn = Turn { resume: resume.then(|| "s1".to_owned()), ..Turn::first(s) };
+            build_invocation(s, "cli".into(), &turn)
+        };
+        for resume in [false, true] {
+            for agent in [AgentKind::ClaudeCode, AgentKind::Agy] {
+                let inv = args(&shared(agent, Autonomy::Full), resume);
+                assert!(inv.args.windows(2).any(|w| w == ["--add-dir", "/dev/back"]), "{agent:?}: {:?}", inv.args);
+            }
+            let omp = args(&shared(AgentKind::Omp, Autonomy::Full), resume);
+            assert!(omp.args.iter().any(|a| a == "--add-dir=/dev/back"), "{:?}", omp.args);
+        }
+        // O agent fica sabendo das pastas, e na só leitura o texto não promete edição.
+        assert!(args(&shared(AgentKind::Codex, Autonomy::Full), false).stdin.contains("ler e editar estas pastas"));
+        let read = args(&shared(AgentKind::Codex, Autonomy::ReadOnly), false).stdin;
+        assert!(read.contains("/dev/back") && !read.contains("editar estas pastas"));
+        assert!(!args(&spec(AgentKind::ClaudeCode), false).args.iter().any(|a| a == "--add-dir"));
     }
 
     #[test]
