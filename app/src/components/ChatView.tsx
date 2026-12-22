@@ -23,6 +23,7 @@ import { basename } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { useTaskChat } from "@/lib/task-chat";
 import { taskName } from "@/lib/task-name";
+import { TaskFileLinks } from "@/components/FileLinks";
 import { useTaskWorkspace } from "@/lib/task-workspace";
 import { subtaskFace, TaskCli, TaskFace, TaskFaceLine } from "./TaskFace";
 import { Composer, useActiveSubtasks } from "./Composer";
@@ -170,8 +171,10 @@ export function ChatView({ task, compact = false, details }: {
             <HandoffNote task={task} />
             <MessageDraft cwd={task.cwd} update={closed ? undefined : update}>
               <MessageActions key={task.id} task={compact ? undefined : task.id}>
-                <Transcript key={task.id} messages={chat.messages} running={liveRunning} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)}
-                  face={<TaskFaceLine task={task} />} taskFace={(id) => subtaskFace(tree, id)} extras={bots.extras} />
+                <TaskFileLinks task={task}>
+                  <Transcript key={task.id} messages={chat.messages} running={liveRunning} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)}
+                    face={<TaskFaceLine task={task} />} taskFace={(id) => subtaskFace(tree, id)} extras={bots.extras} />
+                </TaskFileLinks>
               </MessageActions>
             </MessageDraft>
             {!compact && <FailureHint task={task} />}

@@ -51,6 +51,7 @@ import { CopyButton } from "./CopyButton";
 import { ExportItems, ExportMenu } from "./TaskExport";
 import { Confirm, ReviewDialog } from "./ReviewDialog";
 import { OpenTerminalButton } from "./OpenTerminalButton";
+import { TaskFileLinks } from "./FileLinks";
 import { EditorSplit, FilesPanel, FilesSplit, useTaskFiles } from "./TaskFiles";
 import { Meta } from "./DetailMeta";
 import { DetailsPanel } from "./ConversationDetails";
@@ -305,9 +306,11 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                 <h2 className="sr-only">{t("task.view.conversation")}</h2>
                 <MessageDraft cwd={task.cwd} update={archived || worktreeClosed ? undefined : update}>
                   <MessageActions key={task.id} task={task.id}>
-                    <Transcript messages={chat.messages} running={running} result={result} taskId={task.id} roots={taskRoots(task)}
-                      taskLabel={(id) => labels.get(id)} taskFace={(id) => subtaskFace(tree, id)} face={<TaskFaceLine task={task} />} awaiting={task.status === "waiting" ? pending : 0}
-                      permissionDock={!archived} extras={bots.extras} />
+                    <TaskFileLinks task={task}>
+                      <Transcript messages={chat.messages} running={running} result={result} taskId={task.id} roots={taskRoots(task)}
+                        taskLabel={(id) => labels.get(id)} taskFace={(id) => subtaskFace(tree, id)} face={<TaskFaceLine task={task} />} awaiting={task.status === "waiting" ? pending : 0}
+                        permissionDock={!archived} extras={bots.extras} />
+                    </TaskFileLinks>
                   </MessageActions>
                 </MessageDraft>
               </ScrollAreaContent>

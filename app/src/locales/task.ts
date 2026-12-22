@@ -995,6 +995,7 @@ export const en = {
 
   "content.copyLabel": "Copy {{label}}",
   "content.copy": "Copy",
+  "content.openFile": "Opens the file in the task editor",
   "content.copied": "Copied",
   "content.markdown.close": "Close",
   "content.markdown.copied": "Copied",
@@ -2099,6 +2100,7 @@ export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, stri
 
   "content.copyLabel": "Copiar {{label}}",
   "content.copy": "Copiar",
+  "content.openFile": "Abre o arquivo no editor da tarefa",
   "content.copied": "Copiado",
   "content.markdown.close": "Fechar",
   "content.markdown.copied": "Copiado",

@@ -1,12 +1,14 @@
 import { ActionMenu, copyText } from "./menus/ActionMenu";
-import { createContext, useContext, useMemo, useState } from "react";
+import { createContext, useContext, useMemo, useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { defaultRemarkPlugins, defaultTranslations, Streamdown, type Components } from "streamdown";
 import { Button } from "@ui-sdk/react/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
+import { FileLink } from "@/components/FileLinks";
 import { cx } from "@/lib/cx";
+import { fileLink } from "@/lib/file-links";
 import { useMermaid } from "@/lib/mermaid";
 import { useTextMotion } from "@/lib/text-motion";
 
@@ -14,7 +16,15 @@ const markdownPortal = () => document.activeElement?.closest<HTMLElement>('[role
 const markdownLabels = Object.keys(defaultTranslations);
 const LOCAL_IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|svg)$/i;
 
-type MdastNode = { type?: string; url?: string; alt?: string; value?: string; children?: MdastNode[] };
+type MdastNode = {
+  type?: string; url?: string; alt?: string; value?: string; children?: MdastNode[];
+  data?: { hName: string; hProperties: Record<string, string> };
+};
+
+/** A tag em que um link para arquivo vira: passa pelo sanitizador só com estes atributos. */
+const FILE_TAG = "av-file";
+const allowedTags = { [FILE_TAG]: ["path", "line"] };
+const fileComponents: Components = { [FILE_TAG]: FileLink };
 
 function localImagePathFromFileUrl(url: string): string | null {
   if (!url.startsWith("file://")) return null;
@@ -33,9 +43,10 @@ function mdastText(node: MdastNode): string {
 /**
  * Converte `file://` de imagens (tanto `![](file:///...)` quanto `[nome](file:///...)`, como o Antigravity escreve)
  * em nós `image` com caminho absoluto antes do `rehype-harden` bloquear o esquema `file:`. O [`AgentImage`] e o daemon
- * conferem se o caminho está dentro da pasta da tarefa.
+ * conferem se o caminho está dentro da pasta da tarefa. O link para outro arquivo vira a tag do [`FileLink`]; `anyPath`:
+ * também os caminhos sem `file://` (a conversa de um agent).
  */
-function remarkLocalFileImages() {
+function remarkLocalFiles({ anyPath }: { anyPath: boolean }) {
   const visit = (node: MdastNode) => {
     if (!node.children) return;
     for (let i = 0; i < node.children.length; i++) {
@@ -50,6 +61,10 @@ function remarkLocalFileImages() {
           };
           continue;
         }
+        const file = child.type === "link" ? fileLink(child.url, anyPath) : null;
+        if (file) {
+          child.data = { hName: FILE_TAG, hProperties: { path: file.path, ...(file.line ? { line: String(file.line) } : {}) } };
+        }
       }
       visit(child);
     }
@@ -57,7 +72,9 @@ function remarkLocalFileImages() {
   return (tree: MdastNode) => { visit(tree); };
 }
 
-const remarkPlugins = [...Object.values(defaultRemarkPlugins), remarkLocalFileImages];
+type Plugins = ComponentProps<typeof Streamdown>["remarkPlugins"];
+const remarkPlugins: Plugins = [...Object.values(defaultRemarkPlugins), [remarkLocalFiles, { anyPath: false }]];
+const agentRemarkPlugins: Plugins = [...Object.values(defaultRemarkPlugins), [remarkLocalFiles, { anyPath: true }]];
 
 /**
  * Como as tags aparecem no Markdown de uma parte do app (as imagens na conversa de uma tarefa), sem mudar o modo de
@@ -80,6 +97,9 @@ export function Markdown({ text, className, live = false, caret = false, compone
 }) {
   const { t } = useTranslation();
   const inherited = useContext(MarkdownComponents);
+  const chosen = components ?? inherited;
+  // Estável enquanto os de quem chama forem: senão o Streamdown refaz tudo a cada render.
+  const shown = useMemo(() => (chosen ? { ...fileComponents, ...chosen } : fileComponents), [chosen]);
   const motion = useTextMotion();
   const plugins = useMermaid(text);
   const translations = useMemo(
@@ -93,10 +113,11 @@ export function Markdown({ text, className, live = false, caret = false, compone
       className={cx("av-markdown text-sm leading-relaxed [&>*:first-child]:mt-0", className)}
       translations={translations}
       plugins={plugins}
-      remarkPlugins={remarkPlugins}
+      remarkPlugins={!components && inherited ? agentRemarkPlugins : remarkPlugins}
+      allowedTags={allowedTags}
       portal={plugins ? markdownPortal : undefined}
       mode={components ? "static" : undefined}
-      components={components ?? inherited}
+      components={shown}
       animated={animate ?? undefined}
       isAnimating={animate !== null || showCaret}
       caret={showCaret ? "block" : undefined}
