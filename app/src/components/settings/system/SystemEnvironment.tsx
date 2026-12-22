@@ -115,7 +115,7 @@ export function BenchmarkRows({ info }: { info: SystemInfo }) {
             <span className="flex flex-col">
               <span>
                 {bench.key_configured
-                  ? t(bench.key_source === "env" ? "settings.system.benchmarksKeyEnv" : "settings.system.benchmarksKeyStored")
+                  ? t("settings.system.benchmarksKeyStored")
                   : t("settings.system.benchmarksKeyNone")}
               </span>
               <span className={bench.stale && bench.key_configured ? "text-failed" : undefined}>

@@ -4322,6 +4322,7 @@ async fn servicos_sao_validados_avisam_o_barramento_e_somem_com_o_projeto() {
     let dir = plain_dir();
     let project = mgr.add_project(&dir.display().to_string(), None).unwrap();
     let input = av_core::ServiceInput {
+        vault_env: None,
         name: "  API ".into(),
         command: " mvn spring-boot:run ".into(),
         cwd: "./api/".into(),

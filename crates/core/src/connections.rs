@@ -5,8 +5,9 @@
 //!
 //! - **Uma conexão é HTTP ou stdio** ([`ConnectionTransport`]). HTTP segue a regra de URL de
 //!   [`crate::model::mcp_server_url`]; stdio é um argv (sem shell) e variáveis **sem segredo**.
-//! - **A credencial é uma referência, nunca o valor** ([`Credential`]): uma variável de ambiente do daemon
-//!   ou um comando que o daemon roda na hora de usar. O destino é o `Authorization: Bearer`, outro
+//! - **A credencial é uma referência, nunca o valor** ([`Credential`]): uma variável de ambiente do daemon,
+//!   um comando que o daemon roda na hora de usar ou o nome de um segredo do cofre (o valor fica no chaveiro do
+//!   sistema). O destino é o `Authorization: Bearer`, outro
 //!   cabeçalho (HTTP) ou uma variável do processo (stdio). O core só valida; quem resolve é o daemon.
 //! - **O nome é o prefixo das ferramentas** (`<nome>__<ferramenta>`): [`valid_name`], fora de
 //!   [`RESERVED`]. Único, sem diferenciar maiúsculas (o nome já é minúsculo).
@@ -81,6 +82,8 @@ pub enum CredentialSource {
     Env { var: String },
     /// Comando (argv, sem shell) que imprime o segredo; o daemon o roda e guarda o valor por pouco tempo.
     Command { command: Vec<String> },
+    /// Nome de um segredo do cofre (o valor fica no chaveiro do sistema, nunca no banco); ver [`valid_vault_name`].
+    Vault { name: String },
 }
 
 /// Para onde vai o segredo.
@@ -225,7 +228,29 @@ pub fn validate_credential_source(source: &CredentialSource) -> Result<Credentia
         CredentialSource::Command { command } => {
             CredentialSource::Command { command: valid_argv(command, "comando da credencial")? }
         }
+        CredentialSource::Vault { name } => {
+            let name = name.trim().to_owned();
+            if !valid_vault_name(&name) {
+                return Err(format!("{name:?} não é nome de segredo do cofre (letras, números, _ e -, começando por letra; ou <fonte>/<app>/<nome>)"));
+            }
+            CredentialSource::Vault { name }
+        }
     })
+}
+
+/// Nome de um segredo do cofre: `^[A-Za-z][A-Za-z0-9_-]{0,63}$`, ou escopado, `<fonte>/<app>/<nome>` (os três
+/// pedaços nessa mesma regra).
+pub fn valid_vault_name(name: &str) -> bool {
+    let part = |s: &str| {
+        let b = s.as_bytes();
+        (1..=64).contains(&b.len()) && b[0].is_ascii_alphabetic() && b.iter().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+    };
+    let mut parts = name.split('/');
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(only), None, _, _) => part(only),
+        (Some(source), Some(app), Some(secret), None) => part(source) && part(app) && part(secret),
+        _ => false,
+    }
 }
 
 fn valid_argv(argv: &[String], what: &str) -> Result<Vec<String>, String> {
@@ -539,6 +564,29 @@ mod tests {
         assert!(validate(with(env_target.clone())).is_err());
         assert!(validate(ConnectionInput { credential: Some(env_target), ..stdio("s", &["npx", "x"]) }).is_ok());
         assert!(validate(ConnectionInput { credential: Some(header("X-Key")), ..stdio("s", &["npx"]) }).is_err());
+    }
+
+    #[test]
+    fn nome_do_cofre_simples_ou_escopado() {
+        for ok in ["a", "Jira_token", "api-key", &"x".repeat(64), "loja/dify/api_key", "A/b-c/D1"] {
+            assert!(valid_vault_name(ok), "{ok}");
+        }
+        for bad in ["", "1a", "_a", "-a", "a b", "a.b", &"x".repeat(65), "a/b", "a/b/c/d", "a//c", "/a/b/c", "a/b/", "a/1b/c", "a/b/c d", "ação"] {
+            assert!(!valid_vault_name(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn credencial_do_cofre_serializa_e_valida() {
+        let source = CredentialSource::Vault { name: "loja/dify/api_key".into() };
+        let json = serde_json::to_value(&source).unwrap();
+        assert_eq!(json, serde_json::json!({ "from": "vault", "name": "loja/dify/api_key" }));
+        assert_eq!(serde_json::from_value::<CredentialSource>(json).unwrap(), source);
+        // O nome vem aparado; um inválido é recusado antes de chegar ao daemon.
+        assert_eq!(validate_credential_source(&CredentialSource::Vault { name: " jira ".into() }).unwrap(), CredentialSource::Vault { name: "jira".into() });
+        assert!(validate_credential_source(&CredentialSource::Vault { name: "1jira".into() }).is_err());
+        let bearer = Credential { source, target: CredentialTarget::Bearer };
+        assert!(validate(ConnectionInput { credential: Some(bearer), ..http("a", "https://x.com") }).is_ok());
     }
 
     #[test]

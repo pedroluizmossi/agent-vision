@@ -33,6 +33,8 @@ pub(crate) struct Connections {
     cache: CatalogCache,
     stdio: Arc<StdioPool>,
     pub credentials: Credentials,
+    // A troca aguarda os usos em curso antes de invalidar o cache e o processo stdio.
+    pub rotation: tokio::sync::RwLock<()>,
 }
 
 impl Connections {
@@ -41,6 +43,7 @@ impl Connections {
             client: McpClient::default(),
             cache: CatalogCache::default(),
             stdio: Arc::new(StdioPool::new(stdio_idle)),
+            rotation: Default::default(),
             credentials: Credentials::new(credential_ttl),
         }
     }
@@ -92,6 +95,7 @@ impl Connections {
 
     /// O catálogo cru do servidor (sem os filtros da conexão).
     async fn raw_catalog(&self, connection: &Connection, timeout: Duration) -> Result<SourceCatalog, String> {
+        let _guard = self.rotation.read().await;
         let secret = self.secret(&connection.credential).await?;
         match &connection.transport {
             ConnectionTransport::Http { url } => {
@@ -118,6 +122,7 @@ impl Connections {
     }
 
     async fn call(&self, connection: &Connection, tool: &str, arguments: &Value) -> Result<Value, String> {
+        let _guard = self.rotation.read().await;
         let secret = self.secret(&connection.credential).await?;
         match &connection.transport {
             ConnectionTransport::Http { url } => {
@@ -173,6 +178,7 @@ impl Connections {
             ConnectionTransport::Stdio { .. } => {
                 // Processo à parte do da conexão salva, encerrado no fim.
                 let name = format!("teste:{}", tested.name);
+                let _guard = self.rotation.read().await;
                 let secret = match self.secret(&tested.credential).await {
                     Ok(s) => s,
                     Err(e) => return TestResult::failed(e),

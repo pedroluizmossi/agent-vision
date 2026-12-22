@@ -377,3 +377,18 @@ fn bundle_com_gatilho_de_acao_removida_importa_o_resto_e_avisa() {
     assert_eq!(triggers.len(), 1);
     assert_eq!((triggers[0].event, triggers[0].action, triggers[0].prompt.as_str()), (TriggerEvent::PullUpdated, TriggerAction::Run, "Revise"));
 }
+
+#[test]
+fn cofre_importar_nao_autoriza_o_destino() {
+    let mgr = manager();
+    let mut pacote = bundle::export(&mgr).unwrap();
+    pacote.connections.push(serde_json::from_value(serde_json::json!({
+        "name": "jira",
+        "transport": {"kind":"http", "url":"https://jira.example.com/mcp"},
+        "credential": {"source":{"from":"vault","name":"jira"}, "target":{"to":"bearer"}}
+    })).unwrap());
+    let report = bundle::import(&mgr, pacote).unwrap();
+    assert_eq!(report.connections_created, 1);
+    let connection = mgr.connections().unwrap().pop().unwrap();
+    assert!(!connection.enabled && connection.credential.is_none());
+}

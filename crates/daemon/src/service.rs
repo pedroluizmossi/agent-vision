@@ -311,6 +311,7 @@ pub struct Services {
 }
 
 struct Inner {
+    vault: std::sync::OnceLock<Arc<crate::vault::Vault>>,
     manager: Manager,
     stop_timeout: Duration,
     health_every: Duration,
@@ -329,9 +330,11 @@ struct Inner {
 }
 
 impl Services {
+    pub(crate) fn set_vault(&self, vault: Arc<crate::vault::Vault>) { self.inner.vault.set(vault).ok(); }
     pub fn new(manager: Manager, stop_timeout: Duration, health_every: Duration) -> Self {
         Services {
             inner: Arc::new(Inner {
+                vault: Default::default(),
                 manager,
                 stop_timeout,
                 health_every: health_every.max(Duration::from_millis(100)),
@@ -711,6 +714,7 @@ impl Services {
             }
             None => None,
         };
+        let mut protected = Vec::new();
         let mut env = Vec::new();
         if let Some(file) = &config.input.env_file {
             let path = inside_project(project_dir, file)?;
@@ -768,6 +772,22 @@ impl Services {
         for (name, value) in &config.input.env {
             let value = service_vars::expand(value, &mut resolve).map_err(|e| ServiceError::Invalid(format!("variável {name}: {e}")))?;
             env.push((name.clone(), value));
+        }
+        if let Some(bindings) = &config.input.vault_env {
+            if task.is_some() || by.is_some() {
+                return Err(ServiceError::Invalid("serviço com credencial do cofre só pode ser iniciado pelo usuário na pasta do projeto".into()));
+            }
+            let vault = self.inner.vault.get().ok_or_else(|| ServiceError::Invalid("cofre indisponível".into()))?.clone();
+            let bindings = bindings.clone();
+            let values = tokio::task::spawn_blocking(move || {
+                bindings.into_iter().map(|(key, name)| vault.get(&name).map(|secret| (key, secret)))
+                    .collect::<Result<Vec<_>, _>>()
+            }).await.map_err(|_| ServiceError::Invalid("leitura do cofre interrompida".into()))?
+                .map_err(|e| ServiceError::Invalid(e.to_string()))?;
+            for (key, secret) in values {
+                env.push((key, secret.expose().to_owned()));
+                protected.push(secret);
+            }
         }
         let health_url = match config.input.health_url.as_deref().filter(|_| mode == Mode::Full) {
             Some(url) => Some(service_vars::expand(url, &mut resolve).map_err(|e| ServiceError::Invalid(format!("endereço de saúde: {e}")))?),
@@ -884,7 +904,7 @@ impl Services {
             })
         };
         let label = format!("svc-{key}");
-        let pty = tokio::task::spawn_blocking(move || Pty::spawn_observed(cmd, COLS, ROWS, &label, on_exit, Some(observe)))
+        let pty = tokio::task::spawn_blocking(move || Pty::spawn_observed(cmd, COLS, ROWS, &label, on_exit, Some(observe), protected))
             .await
             .map_err(|e| anyhow::anyhow!("falha ao abrir o serviço: {e}"))??;
         let tree = pty.pid().and_then(|pid| {
@@ -1186,6 +1206,37 @@ mod tests {
         assert_ne!(run_id(service, Some(a)), service);
         assert_ne!(run_id(service, Some(a)), run_id(service, Some(b)));
         assert_eq!(run_id(service, Some(a)), run_id(service, Some(a)));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn cofre_servico_recebe_valor_mas_pty_mascara() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), Default::default()).unwrap();
+        let services = Services::new(manager, Duration::from_secs(1), Duration::from_secs(1));
+        let vault = Arc::new(crate::vault::Vault::system(dir.path()));
+        vault.set("jira", "exemplo-oculto").unwrap();
+        services.set_vault(vault);
+        let config = ServiceConfig {
+            id: Uuid::new_v4(),
+            project_id: Uuid::new_v4(),
+            input: av_core::ServiceInput {
+                name: "API".into(),
+                command: "echo recebido=$CHAVE".into(),
+                vault_env: Some([("CHAVE".into(), "jira".into())].into()),
+                ..Default::default()
+            },
+            created_at: Utc::now(), updated_at: Utc::now(),
+        };
+        assert!(services.start(&config, dir.path(), Some(Uuid::new_v4())).await.is_err());
+        services.start(&config, dir.path(), None).await.unwrap();
+        for _ in 0..100 {
+            let log = services.tail(config.id, 10).unwrap_or_default();
+            assert!(!log.contains("exemplo-oculto"));
+            if log.contains("recebido=***") { return; }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("serviço não recebeu a credencial");
     }
 
     // O comando do serviço é sh POSIX.

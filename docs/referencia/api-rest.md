@@ -480,6 +480,10 @@ O consumo de memória e CPU dos serviços fica fora destas rotas: ver `GET /api/
 
 ### Formato de um serviço
 
+O campo opcional `vault_env` associa cada variável do processo a um nome do [cofre](#cofre).
+Por exemplo, `{"vault_env":{"JIRA_TOKEN":"jira"}}`. Até 16 vínculos, sem nomes repetidos em `env` ou com prefixo `AV_`.
+O vínculo só vale para execução iniciada pelo usuário na pasta do projeto.
+
 Um serviço nas respostas de `/api/services*` é a configuração mais o estado de execução:
 
 ```json
@@ -501,6 +505,17 @@ Um serviço nas respostas de `/api/services*` é a configuração mais o estado 
 - Toda mudança de configuração ou de estado manda `{"kind":"services_changed"}` no `/api/ws`, sem
   dados: o cliente relê a lista.
 
+## Cofre
+
+Só o token mestre. A API nunca devolve valores. Codifique as barras dos nomes compostos como `%2F`.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/vault` | `{keyring, secrets, missing}`. Cada nome tem datas, `used_by`, `defined` e `state` (`defined`, `missing`, `locked` ou `unavailable`). |
+| PUT | `/api/vault/{name}` | `{value, confirm_name}` cria ou troca o valor. O nome precisa coincidir (422). Até 8192 caracteres, sujeito ao limite do chaveiro. |
+| DELETE | `/api/vault/{name}` | Remove o valor e responde `{name, used_by}`. Os vínculos continuam e ficam sem valor. |
+| GET | `/api/vault/{name}/history` | `{events: [{action, at}]}` com até 100 operações, da mais recente à mais antiga. |
+
 ## Conexões, skills e o MCP do terminal
 
 As [conexões](../guias/conexoes.md) (servidores MCP do usuário), a biblioteca de skills e o MCP das sessões
@@ -509,7 +524,7 @@ comando como o usuário, e o `/api/hub/mcp` entrega ferramentas com as credencia
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/connections` | As conexões, por nome: `[{name, description, transport, credential?, tools?, read_tools?, everywhere, terminal, enabled, note?, created_at, updated_at}]`. `transport` é `{kind: "http", url}` ou `{kind: "stdio", command, env?, cwd?}`; `credential` é `{source, target}`, com `source` `{from: "env", var}` ou `{from: "command", command}` e `target` `{to: "bearer"}`, `{to: "header", name}` ou `{to: "env", var}`. O valor do segredo nunca aparece. |
+| GET | `/api/connections` | As conexões, por nome: `[{name, description, transport, credential?, tools?, read_tools?, everywhere, terminal, enabled, note?, created_at, updated_at}]`. `transport` é `{kind: "http", url}` ou `{kind: "stdio", command, env?, cwd?}`; `credential` é `{source, target}`, com `source` `{from: "vault", name}`, `{from: "env", var}` ou `{from: "command", command}` e `target` `{to: "bearer"}`, `{to: "header", name}` ou `{to: "env", var}`. O valor do segredo nunca aparece. |
 | POST | `/api/connections` | Cria a conexão com esse corpo (sem as datas) → 201. 400 se inválida, 409 se o nome já existe; até 64 conexões. |
 | PUT | `/api/connections/{name}` | Substitui a conexão; mudar o nome atualiza os presets e projetos que a citam. Fecha o processo stdio e esquece catálogo e credencial guardados. |
 | DELETE | `/api/connections/{name}` | Apaga a conexão (204) e a tira dos presets e projetos. |
@@ -651,9 +666,9 @@ máquina apenas no cabeçalho `x-api-key` quando o usuário dispara a atualizaç
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/benchmarks` | Estado atual e cache local (nunca chama a rede): `{settings: {tier}, key_configured, key_source, ttl_hours, stale, cache}`. `key_source` é `"stored"`, `"env"` ou `null`; a chave nunca aparece. `cache` é `{fetched_at, tier, models, truncated, quota?}` ou `null`: cada modelo traz `id`, `slug`, `name`, `creator`, `release_date`, o índice de inteligência e os índices por domínio do plano gratuito (`engineering_index`, `finance_index`, `legal_index`, `healthcare_index`, `strategy_index`, `economics_index`), `index_cost_usd` e `index_cost_per_task_usd` (custo de rodar o índice), `tokens_per_second`, `ttft_seconds`, `ttfa_seconds` e `price`; `quota` é `{limit, remaining, reset_at?}`, dos cabeçalhos `X-RateLimit-*` da última consulta. `stale` vale também para cache buscado com outro plano. |
+| GET | `/api/benchmarks` | Estado atual e cache local (nunca chama a rede): `{settings: {tier}, key_configured, key_source, ttl_hours, stale, cache}`. `key_source` é `"stored"` ou `null`; a chave nunca aparece. `cache` é `{fetched_at, tier, models, truncated, quota?}` ou `null`: cada modelo traz `id`, `slug`, `name`, `creator`, `release_date`, o índice de inteligência e os índices por domínio do plano gratuito (`engineering_index`, `finance_index`, `legal_index`, `healthcare_index`, `strategy_index`, `economics_index`), `index_cost_usd` e `index_cost_per_task_usd` (custo de rodar o índice), `tokens_per_second`, `ttft_seconds`, `ttfa_seconds` e `price`; `quota` é `{limit, remaining, reset_at?}`, dos cabeçalhos `X-RateLimit-*` da última consulta. `stale` vale também para cache buscado com outro plano. |
 | PUT | `/api/benchmarks/settings` | Salva `{tier}` (`"free"` para `/language/models/free` ou `"pro"` para `/language/models`) e devolve o estado atualizado. |
-| PUT, DELETE | `/api/benchmarks/key` | Salva `{key}` no arquivo `secrets/artificial-analysis.key` (modo `0600`, presa ao host `artificialanalysis.ai`) ou apaga a chave salva (`204`). |
+| PUT, DELETE | `/api/benchmarks/key` | Salva `{key}` no chaveiro do sistema, em entrada exclusiva de `artificialanalysis.ai` ou apaga a chave salva (`204`). |
 | POST | `/api/benchmarks/refresh` | Consulta a API v2 do Artificial Analysis (paginada, até 10 páginas de 200 modelos; passar disso marca `truncated`) num [job](#jobs) `benchmarks.refresh` (`202`) e grava o cache local em SQLite; o `result` é `{models}`, e o estado novo vem de `GET /api/benchmarks`. `400` na hora sem chave configurada. O job falha, com o motivo em `error`, se a API falhar, recusar a chave, estourar a cota ou não devolver nenhum modelo aproveitável (o cache anterior fica). |
 | DELETE | `/api/benchmarks/cache` | Apaga o cache local de benchmarks (`204`). |
 

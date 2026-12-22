@@ -115,6 +115,7 @@ mod stats;
 mod task_data;
 mod tasks;
 mod terminal;
+mod vault;
 mod work;
 
 pub use deliveries::Reader;

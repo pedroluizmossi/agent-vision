@@ -13,10 +13,11 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import type { Connection, ConnectionInput, ConnectionTestResult, Credential } from "@/api";
 import { CONNECTION_CATALOG } from "@/lib/connection-catalog";
 import { formatEnv, joinCommand, parseEnv, splitCommand, useSaveConnection, useTestConnection } from "@/lib/connections";
+import { VaultSecretField } from "./VaultSecretField";
 import { cx } from "@/lib/cx";
 
 type Kind = "http" | "stdio";
-type CredKind = "none" | "env" | "command";
+type CredKind = "none" | "env" | "command" | "vault";
 type Target = "bearer" | "header" | "env";
 
 interface Draft {
@@ -30,6 +31,8 @@ interface Draft {
   cred: CredKind;
   credVar: string;
   credCommand: string;
+  /** O nome do segredo no cofre (fonte "Cofre"). */
+  credVault: string;
   target: Target;
   header: string;
   envVar: string;
@@ -54,6 +57,7 @@ function draftOf(input: ConnectionInput | null): Draft {
     cred: credential ? credential.source.from : "none",
     credVar: credential?.source.from === "env" ? credential.source.var : "",
     credCommand: credential?.source.from === "command" ? joinCommand(credential.source.command) : "",
+    credVault: credential?.source.from === "vault" ? credential.source.name : "",
     target: credential?.target.to ?? (transport?.kind === "stdio" ? "env" : "bearer"),
     header: credential?.target.to === "header" ? credential.target.name : "",
     envVar: credential?.target.to === "env" ? credential.target.var : "",
@@ -70,7 +74,11 @@ function inputOf(d: Draft, note: string | null = null): ConnectionInput {
   let credential: Credential | null = null;
   if (d.cred !== "none") {
     const source: Credential["source"] =
-      d.cred === "env" ? { from: "env", var: d.credVar.trim() } : { from: "command", command: splitCommand(d.credCommand) };
+      d.cred === "env"
+        ? { from: "env", var: d.credVar.trim() }
+        : d.cred === "vault"
+          ? { from: "vault", name: d.credVault }
+          : { from: "command", command: splitCommand(d.credCommand) };
     const target: Credential["target"] =
       d.kind === "stdio"
         ? { to: "env", var: d.envVar.trim() }
@@ -108,10 +116,14 @@ export function ConnectionDialog({ open, editing, onClose }: { open: boolean; ed
   const test = useTestConnection();
   const [draft, setDraft] = useState<Draft>(() => draftOf(editing));
   const [error, setError] = useState<string | null>(null);
+  const [approved, approve] = useState("");
+  const destination = JSON.stringify([draft.name, draft.kind, draft.url, draft.command, draft.env, draft.cwd, draft.credVault, draft.target, draft.header, draft.envVar]);
+  const blocked = draft.cred === "vault" && (!draft.credVault || approved !== destination);
   const [tested, setTested] = useState<ConnectionTestResult | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    approve("");
     setDraft(draftOf(editing));
     setError(null);
     setTested(null);
@@ -266,14 +278,24 @@ export function ConnectionDialog({ open, editing, onClose }: { open: boolean; ed
           <SegmentedControl
             aria-label={t("connections.credential")}
             value={draft.cred}
-            onValueChange={(v) => (v === "none" || v === "env" || v === "command") && set("cred", v)}
+            onValueChange={(v) => (v === "none" || v === "env" || v === "command" || v === "vault") && set("cred", v)}
             className="w-full"
           >
             <SegmentedControlIndicator />
             <SegmentedControlItem value="none" className="flex-1">{t("connections.credNone")}</SegmentedControlItem>
             <SegmentedControlItem value="command" className="flex-1">{t("connections.credCommand")}</SegmentedControlItem>
             <SegmentedControlItem value="env" className="flex-1">{t("connections.credEnv")}</SegmentedControlItem>
+            <SegmentedControlItem value="vault" className="flex-1">{t("vault.cred")}</SegmentedControlItem>
           </SegmentedControl>
+          {draft.cred === "vault" && <VaultSecretField open={open} value={draft.credVault} onChange={(v) => set("credVault", v)} />}
+          {draft.cred === "vault" && draft.credVault && (
+            <label className="flex items-center gap-2 break-all text-sm">
+              <Checkbox checked={!blocked} onCheckedChange={(v) => approve(v === true ? destination : "")}>
+                <CheckboxIndicator><CheckIcon aria-hidden /></CheckboxIndicator>
+              </Checkbox>
+              {t("vault.authorize", { name: draft.credVault, target: draft.kind === "http" ? draft.url : draft.command })}
+            </label>
+          )}
           {draft.cred === "command" && (
             <Field>
               <FieldLabel>{t("connections.credCommandLabel")}</FieldLabel>
@@ -339,7 +361,7 @@ export function ConnectionDialog({ open, editing, onClose }: { open: boolean; ed
         <section aria-labelledby="connection-tools" className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
             <h3 id="connection-tools" className="text-sm font-medium">{t("connections.tools")}</h3>
-            <Button onClick={() => void runTest()} disabled={test.isPending}>
+            <Button onClick={() => void runTest()} disabled={blocked || test.isPending}>
               <PlayIcon aria-hidden className="size-4" /> {test.isPending ? t("connections.testing") : t("connections.test")}
             </Button>
           </div>
@@ -381,7 +403,7 @@ export function ConnectionDialog({ open, editing, onClose }: { open: boolean; ed
         <div className="flex justify-end gap-2">
           <DialogClose>{t("connections.cancel")}</DialogClose>
           <Button
-            onClick={() => void submit()} disabled={save.isPending || draft.name.trim() === ""}
+            onClick={() => void submit()} disabled={blocked || save.isPending || draft.name.trim() === ""}
             className="bg-primary text-primary-fg border-primary"
           >
             {t("connections.save")}
@@ -391,6 +413,8 @@ export function ConnectionDialog({ open, editing, onClose }: { open: boolean; ed
     </Dialog>
   );
 }
+
+
 
 function ToggleRow({ label, description, checked, onChange }: { label: string; description?: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (

@@ -305,6 +305,11 @@ conta** / **Parar de repassar**). Ver [Contas do Claude Code](../guias/app/conta
 | --- | --- | --- | --- |
 | **Conta com que o Delegar começa** | a do daemon, ou uma das outras contas | a do daemon | a conta do Claude Code das tarefas novas; o Delegar ainda deixa trocar a cada pedido. Só se escolhe com mais de uma conta |
 
+## Cofre
+
+Cadastre ou troque segredos e consulte os usos e o histórico em [Cofre](../guias/conexoes.md#cofre).
+A chave do Artificial Analysis é exclusiva do provedor e exige recadastro em Benchmarks.
+
 ## Integrações
 
 A seção **GitHub e Azure DevOps** agrupa as preferências de repositórios e work items.
@@ -390,7 +395,7 @@ deles leva a **Configurar**.
   - **Sessões e permissões**: sessões vivas das CLIs (com elas desligada, os prazos dela somem), prazo
     da permissão, plano do Claude Code, saída das ferramentas, indexação e atualização das sessões, contas
     do Claude Code e pasta dos limites.
-  - **Conexões e MCP**: validade da credencial vinda de comando (`0` é *Consultar a cada uso*) e o fim
+  - **Conexões e MCP**: validade da credencial vinda de comando ou do cofre (`0` é *Consultar a cada uso*) e o fim
     do processo stdio ocioso.
   - **Plugins e sandbox**: o bubblewrap (ferramenta, versão e o pedido em `AV_BWRAP_BIN`) ou por que está
     indisponível, separando o sistema sem sandbox do bubblewrap que falta ou não funciona; a pasta e a

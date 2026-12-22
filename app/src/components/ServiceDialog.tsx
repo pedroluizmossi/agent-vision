@@ -1,3 +1,4 @@
+import { VaultSecretField } from "./settings/VaultSecretField";
 import { useEffect, useState, type ClipboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -37,6 +38,7 @@ import { useCreateService, useServiceProfiles, useServiceSuggestions, useUpdateS
 import { ServiceAssistant } from "./ServiceAssistant";
 
 interface EnvRow {
+  vault?: boolean;
   key: number;
   name: string;
   value: string;
@@ -81,7 +83,10 @@ function draftOf(service: ServiceInput | null, projectId: string | null): Draft 
     cwd: service?.cwd ?? "",
     envFile: service?.env_file ?? "",
     healthUrl: service?.health_url ?? "",
-    env: Object.entries(service?.env ?? {}).map(([name, value]) => row(name, value)),
+    env: [
+      ...Object.entries(service?.env ?? {}).map(([name, value]) => row(name, value)),
+      ...Object.entries(service?.vault_env ?? {}).map(([name, value]) => ({ ...row(name, value), vault: true })),
+    ],
     prepareCommand: service?.prepare?.command ?? "",
     prepareCwd: service?.prepare?.cwd ?? "",
     prepareEveryStart: service?.prepare?.every_start ?? true,
@@ -112,7 +117,7 @@ export function mergeEnv(rows: EnvRow[], vars: [string, string][]): EnvRow[] {
   const out = rows.filter((r) => r.name.trim() || r.value);
   for (const [name, value] of vars) {
     const at = out.findIndex((r) => r.name.trim() === name);
-    if (at >= 0) out[at] = { ...out[at], name, value };
+    if (at >= 0) out[at] = { key: out[at].key, name, value };
     else out.push(row(name, value));
   }
   return out;
@@ -130,12 +135,14 @@ export function serviceInput(draft: Draft): ServiceInput | Problem {
   if (!name) return "name";
   if (!command) return "command";
   const env: Record<string, string> = {};
-  for (const { name: rawName, value } of draft.env) {
+  const vaultEnv: Record<string, string> = {};
+  for (const { name: rawName, value, vault } of draft.env) {
     const key = rawName.trim();
     if (!key && !value) continue;
     if (!key) return "envName";
-    if (Object.hasOwn(env, key)) return "envDuplicate";
-    env[key] = value;
+    if (Object.hasOwn(env, key) || Object.hasOwn(vaultEnv, key)) return "envDuplicate";
+    if (vault) vaultEnv[key] = value;
+    else env[key] = value;
   }
   const prepare = draft.prepareCommand.trim();
   return {
@@ -143,6 +150,7 @@ export function serviceInput(draft: Draft): ServiceInput | Problem {
     command,
     cwd: draft.cwd.trim(),
     env,
+    ...(Object.keys(vaultEnv).length ? { vault_env: vaultEnv } : {}),
     env_file: draft.envFile.trim() || null,
     health_url: draft.healthUrl.trim() || null,
     prepare: prepare ? { command: prepare, cwd: draft.prepareCwd.trim(), every_start: draft.prepareEveryStart } : null,
@@ -328,6 +336,8 @@ export function ServiceDialog({
     const input = serviceInput(draft);
     return typeof input === "string" ? null : input;
   })();
+  const [approved, approve] = useState<Draft | null>(null);
+  const blocked = draft.env.some((r) => r.vault) && approved !== draft;
   const changeProject = (projectId: string) => {
     if (projectId === draft.projectId) return;
     const next = draftOf(null, projectId);
@@ -366,6 +376,7 @@ export function ServiceDialog({
     return typeof input === "string" ? input : null;
   })();
   const save = async () => {
+    if (blocked) return;
     setAttempted(true);
     const input = serviceInput(draft);
     if (typeof input === "string" || (!service && !draft.projectId)) return;
@@ -513,7 +524,7 @@ export function ServiceDialog({
                     spellCheck={false}
                     className={cx("w-2/5 min-w-0", mono)}
                   />
-                  <PasswordInput
+                  {r.vault ? <VaultSecretField open={open} value={r.value} onChange={(value) => setRow(r.key, { value })} /> : <PasswordInput
                     value={r.value}
                     onValueChange={(value) => setRow(r.key, { value })}
                     autoComplete="off"
@@ -532,7 +543,7 @@ export function ServiceDialog({
                     >
                       {(state) => (state.visible ? <EyeOffIcon aria-hidden className="size-4" /> : <EyeIcon aria-hidden className="size-4" />)}
                     </PasswordInputToggle>
-                  </PasswordInput>
+                  </PasswordInput>}
                   <Button
                     aria-label={t("services.form.envRemove", { index: i + 1 })}
                     title={t("services.form.envRemove", { index: i + 1 })}
@@ -543,6 +554,9 @@ export function ServiceDialog({
                   </Button>
                 </div>
               ))}
+              <Button type="button" onClick={() => edit("env", (d) => ({ env: [...d.env, { ...row(), vault: true }] }))}>
+                {t("vault.addBinding")}
+              </Button>
               {ignored.length > 0 && (
                 <p className="text-cancelled text-xs">{t("services.form.envPasteInvalid", { names: ignored.join(", ") })}</p>
               )}
@@ -666,9 +680,17 @@ export function ServiceDialog({
 
           </div>
           <footer className="border-line flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-4 py-3 sm:px-6">
+            {draft.env.some((r) => r.vault) && (
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox checked={!blocked} onCheckedChange={(v) => approve(v === true ? draft : null)}>
+                  <CheckboxIndicator><CheckIcon aria-hidden /></CheckboxIndicator>
+                </Checkbox>
+                {t("vault.serviceConsent")}
+              </label>
+            )}
             {error && <p role="alert" className="text-failed me-auto text-sm">{error}</p>}
             <DialogClose>{t("services.cancel")}</DialogClose>
-            <Button type="submit" disabled={pending} className="bg-primary text-primary-fg border-primary">
+            <Button type="submit" disabled={blocked || pending} className="bg-primary text-primary-fg border-primary">
               {t(pending ? "services.saving" : "services.save")}
             </Button>
           </footer>

@@ -295,6 +295,16 @@ worktree dela**, ao lado dos que você tem de pé (decisão
 Quem sobe é o agent, pelas ferramentas de sempre, ou você, em **Versão desta tarefa**, na seção Servidores dos
 [detalhes da tarefa](app/tarefa.md#detalhes): o botão com a porta abre o endereço no navegador.
 
+## Credenciais do cofre
+
+Em **Adicionar credencial do cofre**, informe o nome da variável de ambiente, selecione o segredo e
+confirme o uso pelo serviço e pela preparação. O valor fica disponível para os dois e seus processos
+filhos. O daemon só resolve a referência quando você inicia o serviço na pasta do projeto. Nem o MCP
+nem uma worktree de tarefa podem iniciar esse serviço. Após trocar ou apagar uma chave, reinicie o serviço.
+
+O terminal oculta ocorrências literais do valor antes de atualizar o histórico e o WebSocket.
+Esse filtro não cobre valores transformados nem arquivos de log que o próprio programa grave.
+
 ## Pelo agent
 
 As tarefas e conversas do projeto alcançam os serviços pelas ferramentas `services`, `service_logs`,

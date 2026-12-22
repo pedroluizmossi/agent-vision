@@ -436,7 +436,7 @@ mod tests {
         // Das variáveis, só nomes da lista fechada.
         let set: Vec<&str> = system["env_set"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
         assert!(set.iter().all(|name| super::PANEL_ENV.contains(name)), "{set:?}");
-        assert!(!super::PANEL_ENV.contains(&"AV_TOKEN") && !super::PANEL_ENV.contains(&"AV_ARTIFICIAL_ANALYSIS_API_KEY"));
+        assert!(!super::PANEL_ENV.contains(&"AV_TOKEN"));
     }
 
     #[tokio::test]

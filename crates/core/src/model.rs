@@ -549,6 +549,9 @@ pub struct ServiceInput {
     /// Ausente nas linhas gravadas antes dela existir.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prepare: Option<ServicePrepare>,
+    // Variável do processo → nome no cofre. Só o cadastro explícito aceita esses vínculos.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault_env: Option<std::collections::BTreeMap<String, String>>,
 }
 
 /// Comando de preparação de um serviço: roda antes do principal, no mesmo PTY e com o mesmo

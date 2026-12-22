@@ -42,7 +42,7 @@ import {
 
 export const SECTION_GROUPS = [
   { id: "app", sections: ["general", "appearance", "sidebar", "details", "shortcuts", "notifications"] },
-  { id: "ai", sections: ["models", "accounts", "autonomy", "tasks", "bots", "skills", "connections"] },
+  { id: "ai", sections: ["models", "accounts", "autonomy", "tasks", "bots", "skills", "connections", "vault"] },
   { id: "work", sections: ["conversation", "editor", "terminal", "services", "planning", "monitoring", "comms"] },
   { id: "external", sections: ["integrations", "codeIndex", "benchmarks", "webhook", "plugins"] },
   { id: "daemon", sections: ["cost", "tokens", "maintenance", "system"] },
@@ -402,6 +402,7 @@ export const SETTINGS: readonly SettingDef[] = [
   },
   { id: "bots", kind: "panel", section: "bots", label: "botLinks.settings.title", description: "botLinks.settings.description" },
   { id: "connections", kind: "panel", section: "connections", label: "connections.title", description: "connections.description" },
+  { id: "vault", kind: "panel", section: "vault", label: "vault.title", description: "vault.description" },
   { id: "skills", kind: "panel", section: "skills", label: "skills.title", description: "skills.description" },
   { id: "integrations", kind: "panel", manualSave: true, section: "integrations", label: "settings.tab.integrations", description: "integrations.description" },
   { id: "codeIndex", kind: "panel", manualSave: true, section: "codeIndex", label: "codeIndexSettings.title", description: "codeIndexSettings.description" },
@@ -465,6 +466,7 @@ const aliases: Record<string, string> = {
   autonomy: "permissões segurança sandbox isolation limits",
   taskTimeout: "timeout prazo limite",
   connections: "mcp servidores servers",
+  vault: "chaveiro credenciais segredos senha secret keyring",
   shortcuts: "hotkeys keybindings teclado",
   webhook: "webhooks",
   monitoring: "monitoramento monitoring",

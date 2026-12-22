@@ -94,7 +94,7 @@ export function BenchmarksPanel() {
           <Button
             type="button"
             onClick={() => void run(async () => {
-              await keyActions.save.mutateAsync(newKey);
+              try { await keyActions.save.mutateAsync(newKey); } finally { keyActions.save.reset(); }
               setNewKey("");
               return t("benchmarks.keySaved");
             })} disabled={!newKey.trim() || busy}
@@ -105,9 +105,7 @@ export function BenchmarksPanel() {
         <FieldDescription>
           {data.key_source === "stored"
             ? t("benchmarks.keyStored")
-            : data.key_source === "env"
-              ? t("benchmarks.keyFromEnv")
-              : t("benchmarks.keyMissing")}
+            : t("benchmarks.keyMissing")}
         </FieldDescription>
         <div className="flex flex-wrap items-center gap-2 pt-1">
           {data.key_source === "stored" && (

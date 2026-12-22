@@ -12,7 +12,6 @@ mod credentials;
 mod bots;
 mod editor;
 mod files;
-mod benchmark_key;
 mod mcp;
 mod mcp_client;
 mod integrations;
@@ -37,6 +36,7 @@ mod task_pulls;
 pub mod token;
 mod tool_sources;
 mod usage;
+mod vault;
 mod webhook;
 mod work_watch;
 
@@ -491,6 +491,8 @@ struct AppState {
     work_sync: std::sync::Arc<tokio::sync::Mutex<()>>,
     /// Vigia dos work items (`work_watch.rs`).
     work_watch: std::sync::Arc<work_watch::WorkWatch>,
+    /// O cofre de segredos com o registro dos nomes (`vault.rs`, rotas em `routes/vault.rs`).
+    vault: std::sync::Arc<vault::Vault>,
 }
 
 struct SystemStatic {
@@ -554,10 +556,15 @@ pub(crate) fn router_parts(
     // As fontes de work items dos plugins entram nas integrações do core pelo ponto de extensão dele.
     manager.integrations().set_external(std::sync::Arc::new(plugins::work_items::PluginSources::new(&plugin_hosts)));
     let api_stop = config.api_shutdown.then(std::sync::Arc::default);
-    let connections = std::sync::Arc::new(connections::Connections::new(
+    let vault = std::sync::Arc::new(vault::Vault::system(&config.db_path).with_names(std::sync::Arc::new(manager.clone())));
+    let mut connections = connections::Connections::new(
         std::time::Duration::from_secs(config.credential_ttl_secs),
         std::time::Duration::from_secs(config.stdio_idle_secs),
-    ));
+    );
+    connections.credentials = connections.credentials.with_vault(vault.clone());
+    let connections = std::sync::Arc::new(connections);
+    plugin_hosts.vault.set(vault.clone()).ok();
+    services.set_vault(vault.clone());
     let memory = ai_memory::AiMemory::default();
     #[cfg(test)]
     let memory = config.ai_memory_bin.clone().map(ai_memory::AiMemory::with_bin).unwrap_or(memory);
@@ -606,6 +613,7 @@ pub(crate) fn router_parts(
         api_stop: api_stop.clone(),
         work_sync: std::sync::Arc::default(),
         work_watch: std::sync::Arc::new(work_watch::WorkWatch::new(config.work_watch_secs)),
+        vault,
     };
     let origins: Vec<HeaderValue> = config
         .allowed_origins
@@ -646,6 +654,7 @@ pub(crate) fn router_parts(
         .merge(routes::tokens::routes())
         .merge(routes::plugins::routes())
         .merge(routes::connections::routes())
+        .merge(routes::vault::routes())
         .merge(routes::bots::routes())
         .merge(routes::schedules::routes())
         // Handlers que moram nos próprios módulos (editor, integrações, webhook, code-index e MCP).
@@ -3922,7 +3931,7 @@ esac"#
         assert!(body["cache"].is_null());
 
         // Atualizar sem chave retorna 400.
-        if std::env::var_os("AV_ARTIFICIAL_ANALYSIS_API_KEY").is_none() {
+        {
             let (status, _) = call(&app, Method::POST, "/api/benchmarks/refresh", None).await;
             assert_eq!(status, StatusCode::BAD_REQUEST);
         }

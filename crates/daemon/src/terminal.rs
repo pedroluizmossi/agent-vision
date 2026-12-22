@@ -156,6 +156,40 @@ pub enum Attach {
     Exited(Vec<u8>, i32),
 }
 
+// Retém prefixos entre leituras. No fim, descarta o prefixo incompleto.
+fn hide_secrets(pending: &mut Vec<u8>, bytes: &[u8], secrets: &[crate::vault::Secret]) -> Vec<u8> {
+    pending.extend_from_slice(bytes);
+    let mut output = Vec::with_capacity(pending.len());
+    let mut rest = pending.as_slice();
+    while !rest.is_empty() {
+        let mut matched = 0;
+        let mut partial = false;
+        for secret in secrets {
+            let value = secret.expose().as_bytes();
+            if rest.starts_with(value) { matched = matched.max(value.len()); }
+            else if value.starts_with(rest) { partial = true; }
+        }
+        if partial { break; }
+        if matched > 0 {
+            output.extend_from_slice(b"***");
+            rest = &rest[matched..];
+        } else {
+            output.push(rest[0]);
+            rest = &rest[1..];
+        }
+    }
+    pending.drain(..pending.len() - rest.len());
+    output
+}
+
+#[test]
+fn cofre_oculta_valores_entre_leituras_do_pty() {
+    let mut pending = Vec::new();
+    let secrets = [crate::vault::Secret::new("abc123")];
+    assert_eq!(hide_secrets(&mut pending, b"antes abc", &secrets), b"antes ");
+    assert_eq!(hide_secrets(&mut pending, b"123 abc123!", &secrets), b"*** ***!");
+}
+
 impl Pty {
     /// Abre o PTY e roda `cmd`. `on_exit` roda (numa thread própria) depois de a saída final entrar no
     /// scrollback e de os clientes receberem [`Chunk::Exit`]. `label` só nomeia as threads.
@@ -166,7 +200,7 @@ impl Pty {
         label: &str,
         on_exit: impl FnOnce(i32) + Send + 'static,
     ) -> anyhow::Result<Arc<Pty>> {
-        Self::spawn_observed(cmd, cols, rows, label, on_exit, None)
+        Self::spawn_observed(cmd, cols, rows, label, on_exit, None, Vec::new())
     }
 
     /// Como [`Pty::spawn`], com `observe` recebendo cada pedaço da saída na thread do leitor, antes de
@@ -179,6 +213,7 @@ impl Pty {
         label: &str,
         on_exit: impl FnOnce(i32) + Send + 'static,
         mut observe: Option<Observer>,
+        protected: Vec<crate::vault::Secret>,
     ) -> anyhow::Result<Arc<Pty>> {
         let pair = native_pty_system().openpty(size(cols, rows))?;
         let mut child = pair.slave.spawn_command(cmd)?;
@@ -206,7 +241,11 @@ impl Pty {
                 .spawn(move || {
                     let mut buf = [0u8; 16 * 1024];
                     let mut startup = StartupQuery::new();
-                    let mut push = |chunk: Vec<u8>| {
+                    let mut pending = Vec::new();
+                    let mut push = |mut chunk: Vec<u8>| {
+                        if !protected.is_empty() {
+                            chunk = hide_secrets(&mut pending, &chunk, &protected);
+                        }
                         if chunk.is_empty() {
                             return;
                         }

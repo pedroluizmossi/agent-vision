@@ -946,3 +946,31 @@ test("num espaço de trabalho, sobe e para juntos os serviços do front e do bac
   localStorage.clear();
   resetSidebarState();
 });
+
+test("o serviço envia só a referência do cofre e exige nova confirmação ao mudar o comando", async () => {
+  vi.spyOn(api, "services").mockResolvedValue([]);
+  vi.spyOn(api, "vault").mockResolvedValue({
+    secrets: [{ name: "jira", defined: true, created_at: null, used_by: [] }], keyring: true, missing: [],
+  });
+  const create = vi.spyOn(api, "createService").mockResolvedValue(service({ id: "s9" }));
+  renderApp();
+  const win = await panel();
+  const trigger = await win.findByRole("button", { name: "Comando manual" });
+  await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
+  fireEvent.click(trigger);
+  const dialog = within(await screen.findByRole("dialog", { name: "Novo serviço" }));
+  const command = dialog.getByLabelText("Comando");
+  fireEvent.input(command, { target: { value: "pnpm dev" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Adicionar credencial do cofre" }));
+  fireEvent.input(dialog.getByLabelText("Variável 1"), { target: { value: "JIRA_TOKEN" } });
+  fireEvent.click(await dialog.findByRole("combobox", { name: "Segredo do cofre" }));
+  fireEvent.click(await screen.findByRole("option", { name: "jira" }));
+  const consent = dialog.getByRole("checkbox", { name: /Autorizo a preparação/ });
+  fireEvent.click(consent);
+  fireEvent.input(command, { target: { value: "pnpm start" } });
+  const save = dialog.getByRole("button", { name: "Salvar" });
+  expect(save).toHaveProperty("disabled", true);
+  fireEvent.click(consent);
+  fireEvent.click(save);
+  await waitFor(() => expect(create).toHaveBeenCalledWith("p1", expect.objectContaining({ env: {}, vault_env: { JIRA_TOKEN: "jira" } })));
+});

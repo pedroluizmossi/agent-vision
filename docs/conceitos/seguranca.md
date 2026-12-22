@@ -221,12 +221,20 @@ não guarda tokens. As CLIs dos agents falam com os provedores por conta própri
   prazo e saída cortada, e guarda só o estado e o tipo do login (e-mail, organização e chave ficam de fora).
   O daemon não lê arquivo de credencial; o Oh My Pi, sem comando de status, não é conferido. Só o token
   mestre.
-- **O daemon não guarda tokens de terceiros.** O único segredo que ele guarda é o próprio token
-  mestre (arquivo `0600`, acima). GitHub e Azure DevOps passam pelas CLIs `gh` e `az`, que já têm o
+- **Credenciais de terceiros.** O [cofre](../guias/conexoes.md#cofre) usa o chaveiro do sistema.
+  O token mestre continua no arquivo `0600` descrito acima. GitHub e Azure DevOps passam pelas CLIs `gh` e `az`, que já têm o
   login. O token do code-index vem do ambiente ou do arquivo do `code-index login`, nunca é salvo no
   banco, não sai nas respostas da API e não chega à CLI do agent: o daemon repassa as chamadas MCP com
   o token. As conexões guardam só a **referência** da credencial: o nome de uma variável de ambiente do
-  daemon ou o comando que a imprime.
+  daemon, o comando que a imprime ou o nome no cofre.
+
+### Cofre
+
+Só o token mestre administra o cofre. Nenhuma ferramenta MCP lê um valor do cofre. Os vínculos são
+autorizações para um destino concreto. Um processo que recebe uma chave pode usá-la, copiá-la ou enviá-la.
+Confira o plugin, a URL, os comandos e o código que será executado antes de autorizar. O chaveiro
+desbloqueado pode ser acessível a outros programas da mesma conta, inclusive CLIs com acesso ao shell.
+A exclusão local não revoga a chave no provedor. Se houve exposição, revogue-a no provedor também.
 
 ### Conexões e skills
 

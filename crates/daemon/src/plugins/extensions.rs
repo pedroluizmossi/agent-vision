@@ -38,6 +38,17 @@ pub(super) fn validate_actions(actions: &[Action]) -> Result<(), PluginError> {
     }
     Ok(())
 }
+#[tokio::test]
+async fn cofre_plugin_exige_resolvedor_autorizado() {
+    let mut policy = Extensions::default();
+    policy.credentials.insert("api".into(), CredentialSource::Vault { name: "jira".into() });
+    policy.validate().unwrap();
+    assert!(policy.resolve(None).await.is_err());
+    let vault = std::sync::Arc::new(crate::vault::Vault::system(std::path::Path::new("")));
+    vault.set("jira", "teste").unwrap();
+    assert_eq!(policy.resolve(Some(&vault)).await.unwrap()["api"], "teste");
+}
+
 impl Extensions {
     pub fn validate(&mut self) -> Result<(), PluginError> {
         if self
@@ -102,8 +113,9 @@ impl Extensions {
         Ok(())
     }
 
-    pub async fn resolve(&self) -> Result<BTreeMap<String, String>, String> {
-        let resolver = crate::credentials::Credentials::new(std::time::Duration::ZERO);
+    pub(crate) async fn resolve(&self, vault: Option<&std::sync::Arc<crate::vault::Vault>>) -> Result<BTreeMap<String, String>, String> {
+        let mut resolver = crate::credentials::Credentials::new(std::time::Duration::ZERO);
+        if let Some(vault) = vault { resolver = resolver.with_vault(vault.clone()); }
         let mut values = BTreeMap::new();
         let credentials = self
             .projects

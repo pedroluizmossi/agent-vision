@@ -197,6 +197,7 @@ pub fn parse_reply(text: &str) -> Result<ServiceDraft, String> {
     }
     let optional = |key: &str| Some(text_field(&value, key)).filter(|v| !v.is_empty());
     let input = ServiceInput {
+        vault_env: None,
         name: text_field(&value, "name").chars().take(60).collect(),
         command,
         cwd: text_field(&value, "cwd"),

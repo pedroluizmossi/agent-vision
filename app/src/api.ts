@@ -644,7 +644,7 @@ export interface BenchmarkSettings {
   tier: BenchmarkTier;
 }
 
-export type BenchmarkKeySource = "stored" | "env";
+export type BenchmarkKeySource = "stored";
 
 /** Estado e cache local de benchmarks do Artificial Analysis (`GET /benchmarks`). */
 export interface BenchmarkSnapshot {
@@ -681,6 +681,42 @@ export interface ConnectionUsage {
   days: number;
   usage: ConnectionToolUsage[];
   running: string[];
+}
+
+/** Quem cita um nome do cofre (`kind` `connection`: a credencial da conexão `name`). */
+export interface VaultUse {
+  kind: string;
+  name: string;
+}
+
+/** Um nome do cofre. O valor nunca vem do daemon. */
+export interface VaultEntry {
+  name: string;
+  /** Quando o nome foi registrado; `null` para um nome só citado. */
+  created_at: string | null;
+  /** A última troca de valor; `null` se nunca foi trocado (ou é só citado). Opcional para daemons antigos. */
+  changed_at?: string | null;
+
+  defined: boolean;
+  used_by: VaultUse[];
+  state?: "defined" | "missing" | "locked" | "unavailable";
+}
+
+/** O que aconteceu com um nome do cofre: definido, trocado ou apagado. */
+export type VaultAction = "created" | "changed" | "deleted";
+
+/** Um registro do histórico de um nome do cofre (`GET /vault/{name}/history`): só a ação e a hora, nunca o valor. */
+export interface VaultEvent {
+  action: VaultAction;
+  at: string;
+}
+
+/** `GET /vault`: os nomes registrados e os citados, e os citados que faltam. */
+export interface VaultOverview {
+  /** Sem chaveiro, definir pelo app não funciona: o valor vem da variável. */
+  keyring: boolean;
+  secrets: VaultEntry[];
+  missing: string[];
 }
 
 /** `?account=` das rotas das CLIs: a conta do Claude Code, ou nada. */
@@ -1503,6 +1539,13 @@ export const api = {
     request<ConnectionTestResult>("/connections/test", { method: "POST", body: JSON.stringify(input) }),
   connectionCandidates: () => request<ConnectionCandidate[]>("/connections/import"),
   connectionUsage: (days: number) => request<ConnectionUsage>(`/connections/usage?days=${days}`),
+  vault: () => request<VaultOverview>("/vault"),
+  vaultHistory: (name: string) => request<{ events: VaultEvent[] }>(`/vault/${encodeURIComponent(name)}/history`),
+  /** Define ou troca o valor; `confirmName` é o nome digitado pela pessoa (o daemon recusa se não conferir). */
+  setVaultSecret: (name: string, value: string, confirmName: string) =>
+    request<VaultEntry>(`/vault/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ value, confirm_name: confirmName }) }),
+  deleteVaultSecret: (name: string) =>
+    request<{ name: string; used_by: VaultUse[] }>(`/vault/${encodeURIComponent(name)}`, { method: "DELETE" }),
   skills: () => request<Skill[]>("/skills"),
   skill: (name: string) => request<{ skill: Skill; content: string }>(`/skills/${encodeURIComponent(name)}`),
   createSkill: (body: { name: string; content: string; everywhere: boolean; terminal: boolean }) =>

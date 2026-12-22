@@ -64,7 +64,7 @@ test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores p
     credential_ttl_secs: 0,
     stdio_idle_secs: 600,
     schedules_enabled: true,
-    benchmarks: { ttl_hours: 24, tier: "free", key_configured: true, key_source: "env", cached_models: 3, fetched_at: null, stale: false },
+    benchmarks: { ttl_hours: 24, tier: "free", key_configured: true, key_source: "stored", cached_models: 3, fetched_at: null, stale: false },
     formats: [
       { agent: "claude_code", source: "stream", lines: 120, unknown_lines: 0, unknown_types: [], last_unknown_at: null },
       {
@@ -176,7 +176,7 @@ test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores p
 
   // Duração zero: consultar a cada uso, não "a cada 0 s".
   fireEvent.click(group("Conexões e MCP"));
-  expect(await value("Credencial de comando guardada por")).toBe("Consultar a cada uso");
+  expect(await value("Credencial de comando ou cofre guardada por")).toBe("Consultar a cada uso");
   expect(await value("Conexão stdio ociosa fechada depois de")).toBe("10 min");
   fireEvent.click(group("Automações e agendamentos"));
   expect(await value("Cache do estado do GitHub")).toBe("Consultar a cada uso");
@@ -185,7 +185,7 @@ test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores p
   // Benchmarks: a origem da chave, nunca o valor.
   fireEvent.click(group("Benchmarks"));
   const bench = within(dialog).getByText("Benchmarks de modelos (Artificial Analysis)", { selector: "dt" }).nextElementSibling!;
-  expect(bench.textContent).toContain("Chave de AV_ARTIFICIAL_ANALYSIS_API_KEY");
+  expect(bench.textContent).toContain("Chave salva no cofre");
   expect(bench.textContent).toContain("nunca buscado");
 
   // Daemon e armazenamento: PID traduzido e copiar caminhos.

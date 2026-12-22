@@ -146,6 +146,7 @@ impl Default for HostOptions {
 
 /// Todos os hospedeiros, um por plugin ligado e aprovado. Fica no `AppState`.
 pub struct Hosts {
+    pub(crate) vault: OnceLock<Arc<crate::vault::Vault>>,
     registry: Arc<Registry>,
     manager: Manager,
     /// O roteador do daemon, para a ponte (preenchido depois de montado: o estado dele tem `Hosts`).
@@ -294,6 +295,7 @@ impl Hosts {
             registry,
             manager,
             router: OnceLock::new(),
+            vault: OnceLock::new(),
             hosts: Mutex::new(HashMap::new()),
             logs: Mutex::new(HashMap::new()),
             logs_dir,
@@ -639,7 +641,7 @@ impl Hosts {
             .map_err(|e| LaunchError::Blocked(format!("{e:#}")))?;
         #[cfg(target_os = "linux")]
         plugin.extensions.limits.apply(&mut command);
-        let secrets = plugin.extensions.resolve().await.map_err(LaunchError::Transient)?;
+        let secrets = plugin.extensions.resolve(self.vault.get()).await.map_err(LaunchError::Transient)?;
         // Um comando de credencial pode demorar. Confira novamente antes de entregar os valores.
         let (registry, manager, id) = (self.registry.clone(), self.manager.clone(), host.id.clone());
         let current = tokio::task::spawn_blocking(move || registry.approved_plugin(&manager, &id)).await

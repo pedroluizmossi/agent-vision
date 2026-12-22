@@ -93,3 +93,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0050](0050-dois-niveis-de-autonomia.md) | Dois níveis de autonomia: total e só leitura | 2026-12-22 |
 | [0051](0051-niveis-de-modelo.md) | Níveis de modelo na delegação | 2026-12-22 |
 | [0052](0052-paridade-entre-as-clis.md) | O mesmo comportamento nas quatro CLIs | 2026-12-22 |
+| [0054](0054-cofre-no-chaveiro-do-sistema.md) | Cofre no chaveiro do sistema | 2026-12-22 |

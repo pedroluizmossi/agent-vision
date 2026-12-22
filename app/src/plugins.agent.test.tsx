@@ -737,3 +737,26 @@ test("o plugin oficial verifica o transporte salvo sem enviar uma tarefa", async
   expect(await within(card).findByText("Catálogo do servidor MCP disponível.")).toBeTruthy();
   expect(probe).toHaveBeenCalledWith("ai-memory");
 });
+
+test("o plugin só recebe o vínculo com o cofre após a revisão", async () => {
+  setupDaemon();
+  vi.spyOn(api, "vault").mockResolvedValue({
+    secrets: [{ name: "jira", defined: true, created_at: null, used_by: [] }], keyring: true, missing: [],
+  });
+  vi.spyOn(api, "plugins").mockResolvedValue([enabled]);
+  vi.spyOn(api, "pluginExtensions").mockResolvedValue({});
+  const save = vi.spyOn(api, "setPluginExtensions").mockImplementation(async (_, value) => value);
+  const view = within(await openPlugins());
+  fireEvent.click(await view.findByRole("button", { name: "Acessos e extensões" }));
+  fireEvent.click(await view.findByText("Adicionar credencial do cofre"));
+  fireEvent.change(view.getByLabelText("Nome da credencial"), { target: { value: "api" } });
+  fireEvent.click(await view.findByRole("combobox", { name: "Segredo do cofre" }));
+  fireEvent.click(await screen.findByRole("option", { name: "jira" }));
+  fireEvent.click(view.getByText("Adicionar credencial do cofre"));
+  fireEvent.click(view.getByText("Revisar alterações"));
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(view.getByText("Aplicar e reiniciar"));
+  await waitFor(() => expect(save).toHaveBeenCalledWith("workflow", expect.objectContaining({
+    credentials: { api: { from: "vault", name: "jira" } },
+  })));
+});

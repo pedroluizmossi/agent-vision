@@ -301,6 +301,7 @@ pub fn connection_line(c: &av_core::connections::Connection) -> String {
     match c.credential.as_ref().map(|c| &c.source) {
         Some(CredentialSource::Env { var }) => flags.push(format!("credencial ${var}")),
         Some(CredentialSource::Command { command }) => flags.push(format!("credencial: {}", command.join(" "))),
+        Some(CredentialSource::Vault { name }) => flags.push(format!("credencial do cofre {name}")),
         None => {}
     }
     let flags = if flags.is_empty() { String::new() } else { format!("  [{}]", flags.join(", ")) };

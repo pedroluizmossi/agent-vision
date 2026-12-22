@@ -31,6 +31,7 @@ export function useBenchmarkKey() {
   const qc = useQueryClient();
   const refresh = () => qc.invalidateQueries({ queryKey: BENCHMARKS_KEY });
   const save = useMutation({
+    gcTime: 0,
     mutationFn: (key: string) => api.saveBenchmarkKey(key),
     onSuccess: refresh,
   });

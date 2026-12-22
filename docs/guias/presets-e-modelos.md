@@ -80,7 +80,7 @@ pelo mesmo MCP da [orquestração](orquestracao.md). Elas se somam às que valem
 projeto; no Delegar, a lista ainda pode ser ajustada só para aquela tarefa. Numa tarefa só leitura, cada
 conexão entrega só as ferramentas de leitura.
 
-O cadastro, a credencial (variável ou comando), as camadas, o filtro de leitura e o terminal estão em
+O cadastro, a credencial (cofre, variável ou comando), as camadas, o filtro de leitura e o terminal estão em
 [Conexões e skills](conexoes.md).
 
 Os servidores MCP que os presets guardavam antes (`mcp_servers`, HTTP com a variável do token) viraram

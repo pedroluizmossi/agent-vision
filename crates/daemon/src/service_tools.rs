@@ -155,6 +155,9 @@ impl ServicesSource {
 
     async fn control(&self, tool: &str, arguments: &Value) -> Result<String, String> {
         let (config, dir, place) = self.find(arguments).await?;
+        if config.input.vault_env.is_some() && tool != "service_stop" {
+            return Err("só o usuário pode iniciar serviços com credenciais do cofre".into());
+        }
         let key = self.key(&config);
         // Numa task própria, como nas rotas (`routes::services::lifecycle`): se a CLI desiste do pedido no meio,
         // subir, reiniciar ou parar termina do mesmo jeito (senão o processo sobe sem entrar nos `runs`, ou fica em
@@ -200,6 +203,7 @@ impl ServicesSource {
         let (configs, _) = self.configs().await?;
         let existing = configs.into_iter().find(|c| c.input.name.eq_ignore_ascii_case(&name));
         let mut input = existing.as_ref().map(|c| c.input.clone()).unwrap_or_default();
+        input.vault_env = None;
         input.name = existing.as_ref().map_or(name, |c| c.input.name.clone());
         if let Some(command) = text("command") {
             input.command = command;

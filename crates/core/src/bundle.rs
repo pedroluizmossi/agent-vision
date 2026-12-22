@@ -455,7 +455,11 @@ fn import_tools(
     report: &mut ImportReport,
 ) -> Result<Vec<String>> {
     let existing = mgr.connections()?;
-    for input in connections {
+    for mut input in connections {
+        if matches!(input.credential.as_ref().map(|c| &c.source), Some(crate::connections::CredentialSource::Vault { .. })) {
+            input.credential = None;
+            report.warnings.push(format!("conexão {}: escolha a credencial do cofre local antes de ativar", input.name));
+        }
         if let Some(same) = existing.iter().find(|c| c.name == input.name.trim()) {
             if !crate::connections::same_server(&same.input(), &input) {
                 report.warnings.push(format!("conexão {}: já existe aqui com outra configuração; ficou a daqui", same.name));

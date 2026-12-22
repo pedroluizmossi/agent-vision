@@ -1,3 +1,4 @@
+import { VaultPanel } from "@/components/settings/VaultPanel";
 import { AssistantSettings } from "@/components/AssistantSettings";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -98,6 +99,7 @@ export const SETTINGS_PANELS: Record<string, (props: { target?: string }) => Rea
   claudeAccounts: () => <ClaudeAccountsSettings />,
   bots: () => <BotsPanel />,
   connections: () => <ConnectionsPanel />,
+  vault: () => <VaultPanel />,
   skills: () => <SkillsPanel />,
   integrations: () => <IntegrationsPanel />,
   codeIndex: () => <CodeIndexSettings />,

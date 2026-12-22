@@ -1,3 +1,4 @@
+import { VaultSecretField } from "./VaultSecretField";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -44,6 +45,20 @@ function Editor({ id, initial, suggestions }: { id: string; initial: Policy; sug
   const projects = useProjects();
   const client = useQueryClient();
   const [values, setValues] = useState(() => draft(initial));
+  const [binding, setBinding] = useState<string | null>(null);
+  const [secret, setSecret] = useState("");
+  function addCredential() {
+    if (!binding || !secret) return;
+    try {
+      const credentials = JSON.parse(String(values.credentials));
+      if (!credentials || typeof credentials !== "object" || Array.isArray(credentials)) throw new Error();
+      change("credentials", pretty({ ...credentials, [binding]: { from: "vault", name: secret } }));
+      setSecret("");
+      setBinding(null);
+    } catch {
+      setInvalid(true);
+    }
+  }
   const [review, setReview] = useState<Policy>();
   const [invalid, setInvalid] = useState(false);
   const save = useMutation({
@@ -119,6 +134,14 @@ function Editor({ id, initial, suggestions }: { id: string; initial: Policy; sug
               <label className="grid gap-1">{t(`plugins.${name}`)}
                 <Textarea rows={3} className="font-mono text-xs" value={String(values[name])} onChange={(e) => change(name, e.currentTarget.value)} />
               </label>
+              {name === "credentials" && (binding === null
+                ? <Button onClick={() => setBinding("")}>{t("vault.addBinding")}</Button>
+                : <div className="border-line grid gap-2 rounded-md border p-2">
+                    <p className="text-muted-fg">{t("vault.pluginHint")}</p>
+                    <Input aria-label={t("vault.bindingName")} placeholder={t("vault.bindingName")} value={binding} onChange={(e) => setBinding(e.currentTarget.value)} />
+                    <VaultSecretField open value={secret} onChange={setSecret} />
+                    <Button disabled={!secret || !/^[a-zA-Z0-9_]{1,64}$/.test(binding)} onClick={addCredential}>{t("vault.addBinding")}</Button>
+                  </div>)}
               {name === "actions" && !!suggestions.length && <Button onClick={() => change("actions", pretty(suggestions))}>
                 {t("plugins.useSuggestions")}
               </Button>}

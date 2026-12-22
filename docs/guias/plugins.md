@@ -208,3 +208,11 @@ O `dev` e o `install` copiam a pasta **sem seguir links simbólicos** (cada link
 entradas ocultas (`.git`...), a `data/` da origem e, com um `Cargo.toml` na raiz, a `target/`. A cópia vai
 primeiro para uma pasta oculta ao lado, é conferida como o daemon a leria e só então troca de lugar com a
 instalada; a `data/` instalada passa para a nova, e a configuração (guardada no banco pelo id) continua.
+
+## Credenciais do cofre
+
+Nas permissões adicionais de um plugin aprovado, escolha **Adicionar credencial do cofre**.
+Indique o nome esperado pelo plugin e selecione o segredo. Revise a política e aplique a mudança.
+Por exemplo, `{"api":{"from":"vault","name":"jira"}}` em `credentials` entrega o valor ao
+processo como `api`. Para restringir ao projeto, configure a credencial na política desse projeto,
+com a lista fechada e só esse projeto habilitado. Uma nova aprovação descarta as permissões adicionais.

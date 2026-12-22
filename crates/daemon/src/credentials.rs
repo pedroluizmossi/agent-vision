@@ -9,6 +9,7 @@
 //!   entrada, com prazo de [`COMMAND_TIMEOUT`] e saída até [`MAX_OUTPUT`] bytes. O valor é a saída sem os
 //!   espaços das pontas. Fica em memória por `ttl` (`AV_CREDENTIAL_TTL_SECS`); quem recebe um 401/403 do
 //!   servidor chama [`Credentials::invalidate`], e o próximo uso roda o comando de novo.
+//! - **Cofre:** chaveiro nativo da instalação, sempre fora do runtime.
 //! - **O valor nunca vai para log, mensagem de erro ou banco.** A mensagem de um comando que falhou leva
 //!   o código de saída e só a primeira linha da saída de erro, cortada.
 
@@ -19,6 +20,9 @@ use std::time::{Duration, Instant};
 use av_core::connections::CredentialSource;
 use tokio::io::AsyncReadExt;
 
+use crate::vault::Vault;
+type EnvLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 /// Prazo de um comando de credencial.
 pub(crate) const COMMAND_TIMEOUT: Duration = Duration::from_secs(20);
 /// Teto da saída de um comando de credencial.
@@ -28,11 +32,10 @@ const MAX_ERROR_CHARS: usize = 200;
 /// Validade padrão de um valor vindo de comando.
 pub(crate) const DEFAULT_TTL_SECS: u64 = 300;
 
-type EnvLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
-
 pub(crate) struct Credentials {
     ttl: Duration,
     env: EnvLookup,
+    vault: Option<Arc<Vault>>,
     cache: Mutex<HashMap<CredentialSource, (Instant, String)>>,
 }
 
@@ -41,9 +44,14 @@ impl Credentials {
         Self::with_env(ttl, Arc::new(|key: &str| std::env::var(key).ok()))
     }
 
-    /// Com outra fonte de variáveis (os testes não mexem no ambiente do processo).
     pub(crate) fn with_env(ttl: Duration, env: EnvLookup) -> Self {
-        Self { ttl, env, cache: Mutex::default() }
+        let vault = None;
+        Self { ttl, env, vault, cache: Mutex::default() }
+    }
+
+    pub(crate) fn with_vault(mut self, vault: Arc<Vault>) -> Self {
+        self.vault = Some(vault);
+        self
     }
 
     /// O valor da credencial.
@@ -54,16 +62,39 @@ impl Credentials {
                 .filter(|v| !v.is_empty())
                 .ok_or_else(|| format!("a variável {var} não está definida no ambiente do daemon")),
             CredentialSource::Command { command } => {
-                if let Some((at, value)) = self.cache.lock().unwrap().get(source)
-                    && at.elapsed() < self.ttl
-                {
-                    return Ok(value.clone());
+                if let Some(value) = self.cached(source) {
+                    return Ok(value);
                 }
                 let value = run(command).await?;
-                self.cache.lock().unwrap().insert(source.clone(), (Instant::now(), value.clone()));
+                self.remember(source, &value);
                 Ok(value)
             }
+            CredentialSource::Vault { name } => {
+                if let Some(value) = self.cached(source) {
+                    return Ok(value);
+                }
+                let (vault, name) = (self.vault.clone().ok_or("cofre não autorizado")?, name.clone());
+                let secret = tokio::task::spawn_blocking(move || vault.get(&name).map(|s| s.expose().trim().to_owned()))
+                    .await
+                    .map_err(|_| "a leitura do cofre foi interrompida".to_owned())?
+                    .map_err(|e| e.to_string())?;
+                if secret.is_empty() {
+                    return Err("o segredo do cofre está vazio".into());
+                }
+                self.remember(source, &secret);
+                Ok(secret)
+            }
         }
+    }
+
+    /// O valor guardado em memória, se ainda vale.
+    fn cached(&self, source: &CredentialSource) -> Option<String> {
+        let cache = self.cache.lock().unwrap();
+        cache.get(source).filter(|(at, _)| at.elapsed() < self.ttl).map(|(_, value)| value.clone())
+    }
+
+    fn remember(&self, source: &CredentialSource, value: &str) {
+        self.cache.lock().unwrap().insert(source.clone(), (Instant::now(), value.to_owned()));
     }
 
     /// Esquece o valor guardado (o servidor recusou).
@@ -187,6 +218,47 @@ mod tests {
         assert_eq!(credentials.get(&source).await.unwrap(), "1", "guardado: não roda de novo");
         credentials.invalidate(&source);
         assert_eq!(credentials.get(&source).await.unwrap(), "2");
+    }
+
+    fn vault_source(name: &str) -> CredentialSource {
+        CredentialSource::Vault { name: name.into() }
+    }
+
+    #[tokio::test]
+    async fn cofre_resolve_com_cache_e_invalidacao() {
+        use crate::vault::fake::FakeSecrets;
+
+        let secrets = Arc::new(FakeSecrets::with("jira", " token-1 \n"));
+        let env: EnvLookup = Arc::new(|_: &str| None);
+        let credentials = Credentials::with_env(Duration::from_secs(60), env.clone()).with_vault(Arc::new(Vault::new(secrets.clone())));
+        let source = vault_source("jira");
+        assert_eq!(credentials.get(&source).await.unwrap(), "token-1", "sem os espaços das pontas");
+        secrets.put("jira", "token-2");
+        assert_eq!(credentials.get(&source).await.unwrap(), "token-1", "guardado: não lê o chaveiro de novo");
+        assert_eq!(*secrets.reads.lock().unwrap(), 1);
+        // O servidor recusou (401/403): o próximo uso lê de novo.
+        credentials.invalidate(&source);
+        assert_eq!(credentials.get(&source).await.unwrap(), "token-2");
+        credentials.clear();
+        assert_eq!(credentials.get(&source).await.unwrap(), "token-2");
+        assert_eq!(*secrets.reads.lock().unwrap(), 3);
+
+        let missing = credentials.get(&vault_source("outro")).await.unwrap_err();
+        assert!(missing.contains("outro") && !missing.contains("token"), "{missing}");
+        let invalid = credentials.get(&vault_source("1x")).await.unwrap_err();
+        assert!(invalid.contains("inválido"), "{invalid}");
+    }
+
+    #[tokio::test]
+    async fn cofre_com_ttl_zero_le_a_cada_uso() {
+        use crate::vault::fake::FakeSecrets;
+
+        let secrets = Arc::new(FakeSecrets::with("jira", "a"));
+        let env: EnvLookup = Arc::new(|_: &str| None);
+        let credentials = Credentials::with_env(Duration::ZERO, env.clone()).with_vault(Arc::new(Vault::new(secrets.clone())));
+        credentials.get(&vault_source("jira")).await.unwrap();
+        secrets.put("jira", "b");
+        assert_eq!(credentials.get(&vault_source("jira")).await.unwrap(), "b");
     }
 
     #[tokio::test]

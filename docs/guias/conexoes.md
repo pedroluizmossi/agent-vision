@@ -38,12 +38,39 @@ decisão está na [ADR 0013](../contribuir/decisoes/0013-conexoes-e-skills-no-da
 
 Até 64 conexões. Pela CLI: `av connections` lista e `av connections test <nome>` fala com uma.
 
+## Cofre
+
+Em **Configurações → Cofre → Novo segredo**, dê um nome como `jira_token`, cole o valor e confirme
+o nome. Também dá para criar o segredo durante o cadastro da conexão. Use letras, números, `_` ou
+`-`, começando por letra, até 64 caracteres. Um nome composto tem três partes, como `equipe/api/teste`.
+O nome fica visível. Nunca cole a chave no nome.
+
+No formulário da conexão, escolha **Cofre**, selecione o nome e autorize o destino antes de testar
+ou salvar. Alterar o destino exige outra confirmação. Conexões importadas de pacotes ficam desligadas
+e perdem o vínculo com o cofre. Escolha a credencial local depois de conferir o servidor.
+
+O painel mostra os usos e o histórico. Ao trocar ou apagar um valor, o daemon descarta o cache,
+encerra servidores stdio afetados e reinicia os plugins autorizados que usam a chave.
+Reinicie manualmente os [serviços](servicos.md#credenciais-do-cofre) já em execução.
+Apagar deixa os vínculos sem valor até que você os remova ou cadastre o mesmo nome de novo.
+
+No Linux é necessário um Secret Service acessível na sessão. No Windows o daemon usa o Credential
+Manager. Se o chaveiro estiver bloqueado, desbloqueie-o no sistema. Se estiver indisponível,
+configure explicitamente uma variável ou comando na conexão. O daemon nunca troca a origem sozinho.
+
+**Artificial Analysis.** Recadastre a chave em **Configurações → Benchmarks**. O arquivo antigo
+e a variável `AV_ARTIFICIAL_ANALYSIS_API_KEY` deixaram de fornecer credenciais. O daemon remove
+`secrets/artificial-analysis.key` depois de gravar e reler o novo valor. Remova a variável do
+ambiente de inicialização se a usava. A chave fica reservada a `artificialanalysis.ai` e não
+aparece nas opções compartilhadas do cofre.
+
 ### Credencial
 
-O daemon nunca guarda o valor do segredo: a conexão guarda **de onde ele vem** e **para onde vai**.
+A conexão guarda **de onde ele vem** e **para onde vai**.
 
 | De onde | Como |
 | ------- | ---- |
+| Cofre | O nome de uma entrada no chaveiro do sistema. |
 | Variável | Uma variável de ambiente **do daemon**, lida a cada uso. |
 | Comando | Um comando que imprime o segredo: `gh auth token`, `pass show jira`, `op read op://cofre/jira/token`, `az account get-access-token --resource 499b84ac-1321-427f-aa17-267ca6975798 --query accessToken -o tsv`. Sem shell, sem entrada, até 20 s e 64 KiB de saída; vale a saída sem os espaços das pontas. O daemon guarda o valor em memória por `AV_CREDENTIAL_TTL_SECS` (padrão 5 min, ver [Ambiente](../referencia/ambiente.md#conexões)) e roda de novo quando o servidor responde 401 ou 403. |
 

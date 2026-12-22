@@ -841,7 +841,7 @@ export type Credential = { source: CredentialSource, target: CredentialTarget, }
 /**
  * De onde vem o segredo.
  */
-export type CredentialSource = { "from": "env", var: string, } | { "from": "command", command: Array<string>, };
+export type CredentialSource = { "from": "env", var: string, } | { "from": "command", command: Array<string>, } | { "from": "vault", name: string, };
 
 /**
  * Para onde vai o segredo.
@@ -1999,7 +1999,7 @@ health_url?: string | null,
  * Preparação antes do comando ("Before launch" do IntelliJ), como `mvn -q generate-sources`.
  * Ausente nas linhas gravadas antes dela existir.
  */
-prepare?: ServicePrepare | null, };
+prepare?: ServicePrepare | null, vault_env?: { [key in string]: string } | null, };
 
 /**
  * O serviço que o modelo propõe e o porquê das escolhas.
@@ -2039,7 +2039,7 @@ health_url?: string | null,
  * Preparação antes do comando ("Before launch" do IntelliJ), como `mvn -q generate-sources`.
  * Ausente nas linhas gravadas antes dela existir.
  */
-prepare?: ServicePrepare | null, };
+prepare?: ServicePrepare | null, vault_env?: { [key in string]: string } | null, };
 
 /**
  * Comando de preparação de um serviço: roda antes do principal, no mesmo PTY e com o mesmo
@@ -2094,7 +2094,7 @@ health_url?: string | null,
  * Preparação antes do comando ("Before launch" do IntelliJ), como `mvn -q generate-sources`.
  * Ausente nas linhas gravadas antes dela existir.
  */
-prepare?: ServicePrepare | null, };
+prepare?: ServicePrepare | null, vault_env?: { [key in string]: string } | null, };
 
 /**
  * Uma pasta onde alguma CLI tem sessões, sugerida como projeto no assistente (`GET /api/sessions/folders`).

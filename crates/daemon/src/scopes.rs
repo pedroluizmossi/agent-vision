@@ -8,8 +8,8 @@
 //! - [`Caller::External`] (token com escopo, de um sistema externo) e [`Caller::Plugin`] só alcançam as
 //!   rotas de [`ROUTES`] cujo escopo têm, mais as de [`PUBLIC`]. **Negar por padrão:** rota fora da
 //!   tabela responde `403` com `code: "forbidden"`. Tudo o que abre shell, lê ou grava arquivos, mexe
-//!   em serviços, terminais, configurações do daemon, tokens, plugins ou no sistema fica de fora de
-//!   propósito: só o mestre alcança.
+//!   em serviços, terminais, configurações do daemon, tokens, plugins, no cofre de segredos (`/api/vault*`:
+//!   os valores viram credencial das conexões) ou no sistema fica de fora de propósito: só o mestre alcança.
 //!
 //! Rota nova precisa de uma linha em [`ROUTES`] (ou fica só do mestre); um teste de `lib.rs` confere
 //! que toda linha da tabela é uma rota de verdade e que o resto responde `403` a um token com todos
@@ -302,5 +302,17 @@ mod tests {
         assert!(!plugin.allows(&get, "/api/tasks"));
         assert_eq!(plugin.meta_namespace(), Some("workflow"));
         assert_eq!(leitor.meta_namespace(), None);
+    }
+
+    #[test]
+    fn cofre_e_so_do_mestre() {
+        assert!(ROUTES.iter().all(|(_, pattern, _)| !pattern.starts_with("/api/vault")));
+        let todos = Caller::External { id: Uuid::nil(), name: "x".into(), scopes: ALL.iter().map(|(s, _)| (*s).to_owned()).collect() };
+        for method in [Method::GET, Method::PUT, Method::DELETE] {
+            assert!(!todos.allows(&method, "/api/vault"), "{method}");
+            assert!(!todos.allows(&method, "/api/vault/{name}"), "{method}");
+            assert!(!todos.allows(&method, "/api/vault/{name}/history"), "{method}");
+        }
+        assert!(Caller::Master.allows(&Method::PUT, "/api/vault/{name}"));
     }
 }

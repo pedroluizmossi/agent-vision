@@ -124,7 +124,7 @@ export const SYSTEM_FIELDS: readonly SystemField[] = [
   f("automations", "taskPrWatch", "taskPrWatch", "AV_TASK_PR_WATCH_SECS", { keywords: "pull request pr" }),
   f("automations", "githubStatusCache", "githubStatusCache", "AV_GITHUB_STATUS_SECS", { keywords: "github cache" }),
 
-  f("benchmarks", "benchmarks", "benchmarks", ["AV_BENCHMARKS_TTL_HOURS", "AV_ARTIFICIAL_ANALYSIS_API_KEY"], {
+  f("benchmarks", "benchmarks", "benchmarks", ["AV_BENCHMARKS_TTL_HOURS"], {
     keywords: "artificial analysis", saved: true, doc: `${ENV}#programas-externos`,
   }),
 

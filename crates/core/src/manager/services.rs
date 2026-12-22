@@ -234,7 +234,19 @@ fn normalize_service(input: ServiceInput) -> Result<ServiceInput> {
         }
         _ => None,
     };
-    Ok(ServiceInput { name, command, cwd, env: input.env, env_file, health_url, prepare })
+    let vault_env = input.vault_env.filter(|vars| !vars.is_empty());
+    if let Some(vars) = &vault_env {
+        let mut keys = std::collections::HashSet::new();
+        if vars.len() > 16 { return invalid("no máximo 16 credenciais por serviço"); }
+        for (key, secret) in vars {
+            let upper = key.to_ascii_uppercase();
+            if !valid_env_name(key) || upper.starts_with("AV_") || !crate::connections::valid_vault_name(secret)
+                || input.env.keys().any(|k| k.eq_ignore_ascii_case(key)) || !keys.insert(upper) {
+                return invalid("variável do cofre inválida, reservada ou repetida");
+            }
+        }
+    }
+    Ok(ServiceInput { vault_env, name, command, cwd, env: input.env, env_file, health_url, prepare })
 }
 
 /// Caminho relativo à pasta do projeto, normalizado (sem `./` nem barras sobrando). Vazio é a raiz.

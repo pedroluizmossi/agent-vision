@@ -3,9 +3,7 @@
 //! - **100% opt-in e sob demanda:** o daemon nunca consulta a API sozinho. Só faz chamadas quando o
 //!   usuário dispara `POST /api/benchmarks/refresh`, que confere a chave e abre um job
 //!   (`benchmarks.refresh`, decisão 0017); pedir de novo com a consulta rodando devolve o mesmo job.
-//! - **Credencial (BYOK):** chave salva pelo app em `secrets/artificial-analysis.key` (modo `0600`,
-//!   via [`KeyStore`], presa ao host `artificialanalysis.ai`) ou a variável de ambiente
-//!   `AV_ARTIFICIAL_ANALYSIS_API_KEY`. O valor vai só no cabeçalho `x-api-key` e nunca aparece em
+//! - **Credencial:** entrada privativa do host no chaveiro. Nunca entra em
 //!   log, banco, argv, CLI de agent ou resposta HTTP.
 //! - **Cache local:** salvo na tabela `settings` sob [`av_core::benchmarks::CACHE_KEY`], alimentando
 //!   tanto a UI (seletor de modelos e tela Uso) quanto a cascata de preços de [`Manager::model_price`].
@@ -34,13 +32,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::AppState;
-use crate::benchmark_key::{KeyStore, MAX_KEY_CHARS, StoredKey};
-
+use crate::vault::Vault;
+use std::sync::Arc;
+const MAX_KEY_CHARS: usize = 4096;
 const BASE_URL: &str = "https://artificialanalysis.ai/api/v2";
 const KEY_HOST: &str = "artificialanalysis.ai";
 const KEY_FILE: &str = "artificial-analysis.key";
 const SETTINGS_KEY: &str = "model_benchmarks_settings";
-const ENV_API_KEY: &str = "AV_ARTIFICIAL_ANALYSIS_API_KEY";
 /// Validade padrão do cache local antes de marcar como desatualizado (`AV_BENCHMARKS_TTL_HOURS`).
 pub(crate) const DEFAULT_TTL_HOURS: u64 = 24;
 const MAX_PAGES: usize = 10;
@@ -58,10 +56,7 @@ pub(crate) struct BenchmarkSettings {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum KeySource {
-    /// Chave salva pelo app em `secrets/artificial-analysis.key`.
     Stored,
-    /// Variável de ambiente `AV_ARTIFICIAL_ANALYSIS_API_KEY`.
-    Env,
 }
 
 /// Estado retornado pelas rotas `/api/benchmarks`.
@@ -81,7 +76,8 @@ const REFRESH_JOB: &str = "benchmarks.refresh";
 
 pub(crate) struct Benchmarks {
     client: Client,
-    keys: KeyStore,
+    vault: Arc<Vault>,
+    legacy: Option<std::path::PathBuf>,
     base_url: String,
     ttl_hours: u64,
 }
@@ -101,31 +97,33 @@ impl Benchmarks {
             .expect("cliente HTTP dos benchmarks");
         Self {
             client,
-            keys: KeyStore::new(db, KEY_FILE),
+            vault: Arc::new(Vault::system(db)),
+            legacy: crate::token::path_for(db).map(|p| p.with_file_name("secrets").join(KEY_FILE)),
             base_url: base_url.into().trim_end_matches('/').to_owned(),
             ttl_hours,
         }
     }
 
-    /// Resolve a chave ativa: primeiro a salva em `secrets/`, depois `AV_ARTIFICIAL_ANALYSIS_API_KEY`.
-    fn resolve_key(&self) -> anyhow::Result<Option<(String, KeySource)>> {
-        if let Some(stored) = self.keys.load()?
-            && stored.host == KEY_HOST
-            && !stored.key.trim().is_empty()
-        {
-            return Ok(Some((stored.key, KeySource::Stored)));
-        }
-        if let Ok(env) = std::env::var(ENV_API_KEY) {
-            let trimmed = env.trim();
-            if !trimmed.is_empty() {
-                return Ok(Some((trimmed.to_owned(), KeySource::Env)));
-            }
-        }
-        Ok(None)
+    async fn resolve_key(&self) -> anyhow::Result<Option<(String, KeySource)>> {
+        let vault = self.vault.clone();
+        tokio::task::spawn_blocking(move || {
+            Ok(vault.host_key(KEY_HOST)?.map(|key| (key.expose().to_owned(), KeySource::Stored)))
+        }).await?
     }
 
-    fn key_source(&self) -> Option<KeySource> {
-        self.resolve_key().ok().flatten().map(|(_, source)| source)
+    async fn key_source(&self) -> Option<KeySource> {
+        self.resolve_key().await.ok().flatten().map(|(_, source)| source)
+    }
+
+    fn register(&self, key: &str) -> anyhow::Result<()> {
+        self.vault.set_host_key(KEY_HOST, key)?;
+        anyhow::ensure!(self.vault.host_key(KEY_HOST)?.is_some_and(|s| s.expose() == key), "falha ao conferir a chave");
+        if let Some(path) = &self.legacy
+            && let Err(e) = std::fs::remove_file(path)
+            && e.kind() != std::io::ErrorKind::NotFound {
+            anyhow::bail!("chave salva, mas não foi possível remover o arquivo antigo");
+        }
+        Ok(())
     }
 
     /// Vencido pela validade, ou buscado com outro plano que não o escolhido agora.
@@ -138,8 +136,8 @@ impl Benchmarks {
         age >= chrono::Duration::hours(self.ttl_hours as i64)
     }
 
-    fn snapshot(&self, settings: BenchmarkSettings, cache: Option<BenchmarkCache>) -> BenchmarkSnapshot {
-        let key_source = self.key_source();
+    async fn snapshot(&self, settings: BenchmarkSettings, cache: Option<BenchmarkCache>) -> BenchmarkSnapshot {
+        let key_source = self.key_source().await;
         let stale = self.is_stale(settings.tier, cache.as_ref());
         BenchmarkSnapshot {
             settings,
@@ -154,7 +152,7 @@ impl Benchmarks {
     /// Resumo leve para `GET /api/system`.
     pub(crate) async fn system_info(&self, manager: &Manager) -> Value {
         let (settings, cache) = load_state(manager).await.unwrap_or_default();
-        let source = self.key_source();
+        let source = self.key_source().await;
         json!({
             "ttl_hours": self.ttl_hours,
             "tier": settings.tier,
@@ -268,7 +266,7 @@ pub(crate) fn routes() -> Router<AppState> {
 
 async fn get_benchmarks(State(s): State<AppState>) -> Response {
     match load_state(&s.manager).await {
-        Ok((settings, cache)) => Json(s.benchmarks.snapshot(settings, cache)).into_response(),
+        Ok((settings, cache)) => Json(s.benchmarks.snapshot(settings, cache).await).into_response(),
         Err(e) => crate::routes::manager_error(e),
     }
 }
@@ -281,7 +279,7 @@ async fn save_settings(State(s): State<AppState>, Json(settings): Json<Benchmark
     })
     .await;
     match saved {
-        Ok((settings, cache)) => Json(s.benchmarks.snapshot(settings, cache)).into_response(),
+        Ok((settings, cache)) => Json(s.benchmarks.snapshot(settings, cache).await).into_response(),
         Err(e) => crate::routes::manager_error(e),
     }
 }
@@ -291,21 +289,25 @@ struct SaveKey {
     key: String,
 }
 
-async fn save_key(State(s): State<AppState>, Json(input): Json<SaveKey>) -> Response {
+async fn save_key(State(s): State<AppState>, body: axum::body::Bytes) -> Response {
+    let Ok(input) = serde_json::from_slice::<SaveKey>(&body) else {
+        return crate::routes::error(StatusCode::BAD_REQUEST, "chave inválida");
+    };
     let key = input.key.trim().to_owned();
     if key.is_empty() || key.chars().count() > MAX_KEY_CHARS || key.chars().any(|c| c.is_control() || c.is_whitespace()) {
         return crate::routes::error(StatusCode::BAD_REQUEST, "Cole uma chave de 1 a 4096 caracteres, sem espaços");
     }
     let benchmarks = s.benchmarks.clone();
-    match tokio::task::spawn_blocking(move || benchmarks.keys.save(StoredKey { host: KEY_HOST.into(), key })).await {
+    match tokio::task::spawn_blocking(move || benchmarks.register(&key)).await {
         Ok(Ok(())) => Json(json!({ "key_configured": true, "key_source": KeySource::Stored })).into_response(),
+        Ok(Err(e)) => crate::routes::error(StatusCode::SERVICE_UNAVAILABLE, &e.to_string()),
         _ => crate::routes::error(StatusCode::INTERNAL_SERVER_ERROR, "Não foi possível gravar a chave"),
     }
 }
 
 async fn delete_key(State(s): State<AppState>) -> Response {
     let benchmarks = s.benchmarks.clone();
-    match tokio::task::spawn_blocking(move || benchmarks.keys.delete()).await {
+    match tokio::task::spawn_blocking(move || benchmarks.vault.delete_host_key(KEY_HOST)).await {
         Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
         _ => crate::routes::error(StatusCode::INTERNAL_SERVER_ERROR, "Não foi possível apagar a chave"),
     }
@@ -314,12 +316,12 @@ async fn delete_key(State(s): State<AppState>) -> Response {
 /// Confere a chave e abre o job da consulta. O resultado do job é o número de modelos; o app relê
 /// `GET /api/benchmarks` quando ele termina.
 async fn refresh(State(s): State<AppState>) -> Response {
-    let api_key = match s.benchmarks.resolve_key() {
+    let api_key = match s.benchmarks.resolve_key().await {
         Ok(Some((key, _))) => key,
         Ok(None) => {
             return crate::routes::error(
                 StatusCode::BAD_REQUEST,
-                "Configure a chave da API do Artificial Analysis (salva nas Configurações ou em AV_ARTIFICIAL_ANALYSIS_API_KEY)",
+                "Recadastre a chave do Artificial Analysis em Configurações → Benchmarks",
             );
         }
         Err(e) => return crate::routes::error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
@@ -440,16 +442,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cofre_exige_recadastro_e_so_entao_remove_arquivo_antigo() {
+        let temp = tempfile::tempdir().unwrap();
+        let bench = Benchmarks::new(&temp.path().join("dados.db"), 24);
+        let path = bench.legacy.as_ref().unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "conteúdo legado inválido").unwrap();
+        assert!(bench.resolve_key().await.unwrap().is_none());
+        assert!(path.exists());
+        bench.register("nova").unwrap();
+        assert!(!path.exists());
+        assert_eq!(bench.resolve_key().await.unwrap().unwrap().0, "nova");
+        assert!(bench.vault.get(KEY_HOST).is_err());
+    }
+
+    #[tokio::test]
     async fn busca_paginada_salva_cache_e_alimenta_model_price() {
         let (base_url, calls) = mock_aa_server().await;
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
         let benchmarks = Benchmarks::with_base_url(Path::new(""), 24, &base_url);
 
         // Sem chave, recusa antes de chamar a rede.
-        assert!(benchmarks.resolve_key().unwrap().is_none());
+        assert!(benchmarks.resolve_key().await.unwrap().is_none());
 
-        benchmarks.keys.save(StoredKey { host: KEY_HOST.into(), key: "aa_secret_test".into() }).unwrap();
-        let (key, source) = benchmarks.resolve_key().unwrap().unwrap();
+        benchmarks.register("aa_secret_test").unwrap();
+        let (key, source) = benchmarks.resolve_key().await.unwrap().unwrap();
         assert_eq!(source, KeySource::Stored);
 
         let catalog = benchmarks.fetch_catalog(BenchmarkTier::Free, &key).await.unwrap();
