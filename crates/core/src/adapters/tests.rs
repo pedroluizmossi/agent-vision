@@ -24,6 +24,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn tarefa_do_usuario_aprende_a_perguntar_a_ele_nas_quatro_clis() {
+        for agent in AgentKind::ALL {
+            let spec = spec(agent);
+            let text = |turn: &Turn| {
+                let inv = build_invocation(&spec, "cli".into(), turn);
+                format!("{}\n{}", inv.args.join("\n"), inv.stdin).replace("\\n", "\n").replace("\\\"", "\"")
+            };
+            let user = text(&Turn { asks_user: true, ..Turn::first(&spec) });
+            assert!(user.contains(USER_GUIDE) && !user.contains(SUBTASK_GUIDE), "{agent:?}: {user}");
+            // A subtarefa pergunta a quem a delegou, e só a ele.
+            let sub = text(&Turn { subtask: true, asks_user: true, ..Turn::first(&spec) });
+            assert!(sub.contains(SUBTASK_GUIDE) && !sub.contains(USER_GUIDE), "{agent:?}");
+            assert!(!text(&Turn::first(&spec)).contains("Pergunta:"), "{agent:?}");
+        }
+        // O exemplo do guia é o que o daemon reconhece.
+        assert!(crate::model::asks_question("Pergunta: a pergunta em uma frase\n\n- A) uma opção (recomendada)"));
+    }
+
+    #[test]
     fn terminal_recebe_o_mcp_da_tarefa_com_o_token_so_no_ambiente() {
         let o = Orchestration { url: "http://127.0.0.1:7317/mcp/abc".into(), omp_extension: Some("/x/ext.ts".into()), agy_dir: None,
             token: "segredo".into(), delegate: true };
@@ -222,6 +241,7 @@ pub(crate) mod tests {
             deliveries: Vec::new(),
             code_mode: false,
             subtask: false,
+            asks_user: false,
         };
         let claude = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &turn);
         assert!(claude.args.windows(2).any(|w| w == ["--resume", "sess-9"]));
@@ -485,6 +505,7 @@ mod token_tests {
             deliveries: Vec::new(),
             code_mode: false,
             subtask: false,
+            asks_user: false,
         };
         // Claude Code: a pasta liberada uma vez só e os caminhos no fim do prompt.
         let claude = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &turn);

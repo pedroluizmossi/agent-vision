@@ -644,6 +644,7 @@ impl Manager {
             deliveries: Vec::new(),
             code_mode: off_runtime(|| self.session_code_mode(spec.agent, &session, home.as_deref())),
             subtask: Self::reports_to_parent(&task),
+            asks_user: Self::asks_user(&task),
         };
         let ttl = off_runtime(|| self.cache_ttl_for(&spec));
         let inv = adapters::live::invocation(&spec, program, &turn, ttl);
@@ -1651,7 +1652,7 @@ done"#;
         let dummy_spec: crate::model::TaskSpec = serde_json::from_value(serde_json::json!({
             "agent": "claude_code", "prompt": "p", "cwd": std::env::temp_dir(),
         })).unwrap();
-        let dummy_turn = adapters::Turn { prompt: String::new(), resume: None, orchestration: None, attachments: Vec::new(), deliveries: Vec::new(), code_mode: false, subtask: false };
+        let dummy_turn = adapters::Turn { prompt: String::new(), resume: None, orchestration: None, attachments: Vec::new(), deliveries: Vec::new(), code_mode: false, subtask: false, asks_user: false };
         let (handle, rx, claim) = mgr.live_open(id, AgentKind::ClaudeCode, cmd, inv, &dummy_spec, &dummy_turn).await.unwrap();
         handle.detach(rx, claim);
         // O dono sai do laço e fecha, com o processo ainda no mapa (como entre achar o processo e mandar a resposta).
@@ -1685,7 +1686,7 @@ done"#;
         let dummy_spec: crate::model::TaskSpec = serde_json::from_value(serde_json::json!({
             "agent": "claude_code", "prompt": "p", "cwd": std::env::temp_dir(),
         })).unwrap();
-        let dummy_turn = adapters::Turn { prompt: String::new(), resume: None, orchestration: None, attachments: Vec::new(), deliveries: Vec::new(), code_mode: false, subtask: false };
+        let dummy_turn = adapters::Turn { prompt: String::new(), resume: None, orchestration: None, attachments: Vec::new(), deliveries: Vec::new(), code_mode: false, subtask: false, asks_user: false };
         let (handle, rx, first) = mgr.live_open(id, AgentKind::ClaudeCode, cmd, inv, &dummy_spec, &dummy_turn).await.unwrap();
 
         // A ordem ruim, sem depender de carga: o turno seguinte ocupa o processo antes de o fim do primeiro chegar

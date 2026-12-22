@@ -308,6 +308,16 @@ impl Manager {
         task.parent_id.is_some() && task.spec.review_of.is_none()
     }
 
+    /// Quem lê a resposta final é o usuário: a tarefa sem pai que não é revisão. Ganha a orientação de como perguntar a ele
+    /// (`adapters::USER_GUIDE`), a menos que `AV_AGENT_QUESTIONS=0`.
+    pub fn asks_user(task: &Task) -> bool {
+        Self::speaks_to_user(task.parent_id, &task.spec)
+    }
+
+    pub(super) fn speaks_to_user(parent: Option<Uuid>, spec: &TaskSpec) -> bool {
+        parent.is_none() && spec.review_of.is_none() && crate::adapters::agent_questions()
+    }
+
     /// Quem responde a outra tarefa recebe `notify_parent` pelo MCP do daemon, quando a CLI tem o MCP.
     pub fn uses_parent_tools(task: &Task) -> bool {
         Self::reports_to_parent(task)

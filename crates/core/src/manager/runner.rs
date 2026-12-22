@@ -275,6 +275,7 @@ impl Manager {
     pub(super) fn start_runner(&self, mut task: Task, program: PathBuf, mut turn: Turn, seq: u64, start: TurnStart, cli_turn: bool) -> anyhow::Result<Task> {
         turn.orchestration = self.orchestration_for(&task);
         turn.subtask = Self::reports_to_parent(&task);
+        turn.asks_user = Self::asks_user(&task);
         self.inner.store.start_turn(&mut task, &start)?;
         self.publish(BusMessage::TaskUpdated(task.clone()));
 
@@ -746,6 +747,8 @@ impl Runner {
             }
             match off_runtime(|| self.mgr.inner.store.get_task(dep)) {
                 Ok(Some(task)) => match task.status {
+                    // Quem terminou perguntando não acabou o trabalho: espera a resposta, ou o usuário encerrar.
+                    TaskStatus::Review | TaskStatus::Completed if task.asking && task.closed_at.is_none() => {}
                     TaskStatus::Review | TaskStatus::Completed => return Ok(()),
                     TaskStatus::Failed | TaskStatus::Cancelled => {
                         return Err(format!("não rodou: a tarefa anterior {short} não terminou com sucesso"));

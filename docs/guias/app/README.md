@@ -181,9 +181,22 @@ mensagem mostram o trecho para revisão antes do envio ao plugin.
   momento de cada turno, como a tela **Uso**: uma tarefa criada ontem e retomada hoje entra com o que
   gastou hoje. O valor se atualiza a cada turno que muda o custo de uma tarefa e segue
   **Configurações → Uso e custos → Custo mostrado**, por exemplo `US$ 1,23 hoje` (desligue em **Configurações → Geral → Gasto de hoje no cabeçalho**).
+- A caixa de entrada é o [**Aguardando você**](#aguardando-você).
 - O sino é o **Não perturbe** (ver [Notificações](notificacoes.md#não-perturbe)).
 - Também ficam no cabeçalho **Ao vivo**, **Uso**, a busca (paleta de comandos) e
   **Chats e terminais**.
+
+### Aguardando você
+
+A caixa de entrada do cabeçalho reúne o que espera por você, com o número de itens: perguntas dos agents, entregas
+retidas, revisões de worktree e falhas. Dos chats entram só as perguntas. Com um espaço de trabalho escolhido, valem só os
+projetos dele.
+
+- **Pergunta**: mostra o texto e as opções. Clicar numa opção, ou escrever outra resposta, manda a mensagem para o agent
+  sem sair da tela. A pergunta de uma subtarefa só abre a conversa, porque quem responde é a tarefa que a delegou.
+- O nome abre a tarefa ou o chat, e o **X** dispensa o item, também de **Sua atenção** na
+  [visão geral](visao-geral.md). Ele volta se a tarefa mudar. A pergunta com o agent parado no meio do turno não se
+  dispensa: responda ou use **Pular**.
 
 ## Janelas de ferramentas
 

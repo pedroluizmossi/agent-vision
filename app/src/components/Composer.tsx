@@ -19,6 +19,7 @@ import {
 } from "@ui-sdk/react/alert-dialog";
 import { AGENT_LABEL, api, isIdle, isSettled, type Attachment, type Autonomy, type Task } from "@/api";
 import type { ProviderRetry } from "@/bindings/core";
+import { questionForUser } from "@/lib/asked-question";
 import { nextMode } from "@/lib/autonomy";
 import { useBots, useCancelTask, useClaudeAccounts, useModels, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage } from "@/lib/daemon";
 import { botMention } from "@/lib/bot-mention";
@@ -53,6 +54,7 @@ import {
   useFileMention,
   useHistoryKeys,
 } from "./ComposerParts";
+import { AnswerOptions } from "./AnswerQuestion";
 import { AgentFace } from "./TaskFace";
 
 /**
@@ -98,6 +100,8 @@ export function Composer({
   const running = !isIdle(task.status);
   const status = turnStatus(task, messages);
   const permission = task.status === "running" ? openPermission(messages) : null;
+  // As opções da pergunta com que o agent terminou o turno; a outra resposta é o próprio campo.
+  const asked = questionForUser(task);
   // O plano fica à vista enquanto o agent trabalha ou falta algum passo.
   const plan = planOf(messages);
   const showPlan = plan && (running || plan.some((item) => item.status !== "completed"));
@@ -324,6 +328,9 @@ export function Composer({
               <RotateCcwIcon aria-hidden className="size-3.5" /> {t("task.composer.retry")}
             </Button>
           </div>
+        )}
+        {asked && !running && !blocked && (
+          <AnswerOptions asked={asked} disabled={sending} onAnswer={(answer) => void deliver(answer, [], {}, () => {})} />
         )}
         {/* O pedido de permissão aberto toma o lugar do campo: é para onde o olho vai (ADR 0028, fase B da conversa). */}
         {permission ? <PermissionCard key={permission.requestId} entry={permission} taskId={task.id} docked /> : <MessageBox

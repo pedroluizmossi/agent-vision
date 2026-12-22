@@ -818,7 +818,7 @@ async fn send_message_resumes_the_session() {
     let bin = fake_claude(
         r#"read prompt
 echo '{"type":"system","subtype":"init","session_id":"sess-1"}'
-echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"args: $(echo "$*" | tr -d '"' | sed 's/\\/\\\\/g')\"}]}}"
+echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"args: $(echo "$*" | tr '\n' ' ' | tr -d '"' | sed 's/\\/\\\\/g')\"}]}}"
 case "$*" in *--resume*) total=0.75 ;; *) total=0.25 ;; esac
 echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok: $prompt\",\"total_cost_usd\":$total}""#,
     );
@@ -1405,7 +1405,7 @@ async fn so_quem_pode_escrever_recebe_as_ferramentas_de_orquestracao() {
     // A CLI falsa devolve os próprios argumentos como resposta.
     let bin = fake_claude(
         r#"read prompt
-printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}\n' "$(echo "$@" | tr -d '"\\')""#,
+printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}\n' "$(echo "$@" | tr '\n' ' ' | tr -d '"\\')""#,
     );
     let mgr = manager(bin);
     mgr.enable_orchestration("http://127.0.0.1:7317/mcp/");
@@ -2266,7 +2266,7 @@ async fn continuar_sessao_do_code_mode_retoma_com_o_modo_ligado() {
     std::fs::write(dir.join("sess-comum.jsonl"), "{\"type\":\"user\",\"sessionId\":\"sess-comum\"}\n").unwrap();
     let bin = fake_claude(
         r#"read prompt
-echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $(echo "$*" | tr -d '"' | sed 's/\\/\\\\/g')\"}""#,
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $(echo "$*" | tr '\n' ' ' | tr -d '"' | sed 's/\\/\\\\/g')\"}""#,
     );
     let mgr = manager(bin);
     mgr.set_session_homes(av_core::sessions::Homes {
@@ -2286,7 +2286,7 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
 async fn continuar_sessao_local_retoma_no_primeiro_turno() {
     let bin = fake_claude(
         r#"read prompt
-echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $(echo "$*" | tr -d '"' | sed 's/\\/\\\\/g')\"}""#,
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $(echo "$*" | tr '\n' ' ' | tr -d '"' | sed 's/\\/\\\\/g')\"}""#,
     );
     let mgr = manager(bin);
     let task = mgr
@@ -2858,7 +2858,7 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"deu certo
 async fn instrucoes_do_projeto_vao_para_as_tarefas_novas() {
     let bin = fake_claude(
         r#"read prompt
-echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $(echo "$*" | tr -d '"' | sed 's/\\/\\\\/g')\"}""#,
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $(echo "$*" | tr '\n' ' ' | tr -d '"' | sed 's/\\/\\\\/g')\"}""#,
     );
     let mgr = manager(bin);
     let dir = std::env::temp_dir().join(format!("av-instr-{}", Uuid::new_v4()));
@@ -4722,7 +4722,7 @@ fn eco_lento(pausa: &str) -> PathBuf {
         r#"read prompt
 echo '{{"type":"system","subtype":"init","session_id":"sess-1"}}'
 sleep {pausa}
-echo "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"args: $(echo "$*" | tr -d '"' | sed 's/\\/\\\\/g')\"}}]}}}}"
+echo "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"args: $(echo "$*" | tr '\n' ' ' | tr -d '"' | sed 's/\\/\\\\/g')\"}}]}}}}"
 echo "{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok: $prompt\"}}""#
     ))
 }

@@ -139,7 +139,8 @@ flowchart LR
 2. **Dependência** (`after`): só começa quando a outra tarefa terminar bem (`review` ou
    `completed`). O daemon confere a
    cada aviso do barramento e a cada 2 s. Se a anterior falhar, for cancelada ou apagada, esta é
-   cancelada sem abrir a CLI, com o motivo no resumo.
+   cancelada sem abrir a CLI, com o motivo no resumo. Se a anterior terminou com uma pergunta, ela não acabou: esta
+   espera a resposta e o turno seguinte, ou você encerrar a tarefa.
 3. **Pausa do projeto** (`Project.paused`): enquanto o projeto mais específico da pasta estiver pausado,
    as tarefas novas do usuário esperam. Subtarefas ligadas a um item também esperam a retomada do projeto do item. As demais seguem normalmente.
 4. **Vaga** (`AV_MAX_RUNNING`): com o limite configurado, cada projeto (ou pasta fora de projetos) roda

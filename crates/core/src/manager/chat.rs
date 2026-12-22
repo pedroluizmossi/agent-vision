@@ -452,6 +452,7 @@ impl Manager {
             code_mode: false,
             // `Manager::start` marca, como faz com as ferramentas.
             subtask: false,
+            asks_user: false,
         };
         let start = match origin {
             TurnOrigin::User => TurnStart::default(),
@@ -496,6 +497,7 @@ impl Manager {
             deliveries: Vec::new(),
             code_mode: false,
             subtask: false,
+            asks_user: false,
         };
         Ok(self.start_runner(task, program, turn, seq, TurnStart::default(), true)?)
     }

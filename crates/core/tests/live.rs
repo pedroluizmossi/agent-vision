@@ -33,7 +33,7 @@ use scene::until;
 use uuid::Uuid;
 
 const CLI: &str = r#"ctl="CTL"
-printf '%s\n' "$*" >> "$ctl/opens"
+printf '%s\n' "$(printf '%s' "$*" | tr '\n' ' ')" >> "$ctl/opens"
 printf '%s\n' "${CLAUDE_CODE_PROMPT_CACHE_TTL:--}" >> "$ctl/ttl"
 case " $* " in
   *" --input-format "*) ;;
@@ -1215,7 +1215,7 @@ async fn agy_reaproveita_processo_entre_turnos_e_mede_duracao_real() {
     let script = format!(
         r#"ctl="{}"
 [ "$1" = "usage" ] && exit 1
-printf '%s\n' "$*" >> "$ctl/opens"
+printf '%s\n' "$(printf '%s' "$*" | tr '\n' ' ')" >> "$ctl/opens"
 n=0
 while IFS= read -r line; do
   n=$((n + 1))
@@ -1318,7 +1318,7 @@ async fn omp_reaproveita_processo_entre_turnos_no_modo_rpc() {
     let script = format!(
         r#"ctl="{}"
 [ "$1" = "usage" ] && exit 1
-printf '%s\n' "$*" >> "$ctl/opens"
+printf '%s\n' "$(printf '%s' "$*" | tr '\n' ' ')" >> "$ctl/opens"
 echo '{{"type":"ready","protocolVersion":1}}'
 n=0
 while IFS= read -r line; do
@@ -1376,7 +1376,7 @@ async fn codex_reaproveita_processo_entre_turnos_no_app_server() {
     let script = format!(
         r#"ctl="{}"
 [ "$1" = "usage" ] && exit 1
-printf '%s\n' "$*" >> "$ctl/opens"
+printf '%s\n' "$(printf '%s' "$*" | tr '\n' ' ')" >> "$ctl/opens"
 n=0
 while IFS= read -r line; do
   printf '%s\n' "$line" >> "$ctl/messages"

@@ -257,7 +257,7 @@ export function diagnosticReport(input: ReportInput, { hidePaths }: { hidePaths:
       ["service_stop_secs", system.service_stop_secs], ["service_health_secs", system.service_health_secs],
       ["task_services_max", system.task_services_max], ["credential_ttl_secs", system.credential_ttl_secs],
       ["stdio_idle_secs", system.stdio_idle_secs], ["tool_output_chars", system.tool_output_chars],
-      ["claude_plan_tools", system.claude_plan_tools],
+      ["claude_plan_tools", system.claude_plan_tools], ["agent_questions", system.agent_questions],
     ] as const) row(key, v(value));
 
     section("plugins");

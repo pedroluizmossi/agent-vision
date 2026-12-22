@@ -248,7 +248,7 @@ async fn a_cli_da_conversa_recebe_o_servidor_mcp_e_a_de_um_chat_comum_nao() {
     let claude = av_fake_cli::sh(
         &dir.join("claude"),
         &format!(
-            r#"printf '%s|%s\n' "${{AV_MCP_TOKEN:+token}}" "$*" >> '{}'
+            r#"printf '%s|%s\n' "${{AV_MCP_TOKEN:+token}}" "$(printf '%s' "$*" | tr '\n' ' ')" >> '{}'
 echo '{{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}}'
 echo '{{"type":"result","subtype":"success","result":"Certo."}}'"#,
             av_fake_cli::sh_path(&seen)

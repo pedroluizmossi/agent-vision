@@ -45,6 +45,12 @@ pub fn claude_plan_tools() -> bool {
     *ON.get_or_init(|| std::env::var("AV_CLAUDE_PLAN_TOOLS").map_or(true, |v| v.trim() != "0"))
 }
 
+/// Se as tarefas do usuário aprendem a perguntar a ele ([`USER_GUIDE`]). `AV_AGENT_QUESTIONS=0` desliga.
+pub fn agent_questions() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("AV_AGENT_QUESTIONS").map_or(true, |v| v.trim() != "0"))
+}
+
 /// Processo a ser executado. O prompt vai por stdin para não depender de
 /// escaping de argumentos (e para prompts que começam com `-`).
 #[derive(Debug, Clone)]
@@ -118,6 +124,8 @@ pub struct Turn {
     pub code_mode: bool,
     /// A tarefa foi delegada por outra, que recebe a resposta final: o prompt de sistema ensina a perguntar.
     pub subtask: bool,
+    /// Quem lê a resposta final é o usuário, e o prompt de sistema ensina a perguntar a ele ([`USER_GUIDE`]).
+    pub asks_user: bool,
 }
 
 impl Turn {
@@ -130,6 +138,7 @@ impl Turn {
             deliveries: Vec::new(),
             code_mode: false,
             subtask: false,
+            asks_user: false,
         }
     }
 
@@ -369,8 +378,8 @@ fn persona(spec: &TaskSpec, turn: &Turn) -> Option<String> {
              Concentre-se nessa função."
         )
     });
-    let subtask = turn.subtask.then_some(SUBTASK_GUIDE);
-    let parts: Vec<&str> = role.as_deref().into_iter().chain(non_empty(&spec.instructions)).chain(subtask).collect();
+    let asking = if turn.subtask { Some(SUBTASK_GUIDE) } else { turn.asks_user.then_some(USER_GUIDE) };
+    let parts: Vec<&str> = role.as_deref().into_iter().chain(non_empty(&spec.instructions)).chain(asking).collect();
     (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
@@ -381,6 +390,19 @@ resposta final. Se uma dúvida bloquear o trabalho e você não puder decidir co
 com a pergunta no começo da resposta, começando por \"Pergunta:\". Quem delegou responde, e você continua esta mesma \
 conversa. O que dá para decidir sozinho, decida e conte na resposta final. Se tiver a ferramenta `notify_parent` do \
 agent-vision, use-a para avisar algo sem parar o trabalho.";
+
+/// O que toda tarefa do usuário sabe: como deixar uma pergunta para ele sem adivinhar nem ficar parada. O formato é o que
+/// [`crate::model::asks_question`] reconhece, e o app faz um botão de cada opção (`app/src/lib/asked-question.ts`).
+/// Igual em todo turno da tarefa, como o [`SUBTASK_GUIDE`].
+pub(crate) const USER_GUIDE: &str = "O usuário lê a sua resposta final e pode não estar olhando agora. Se o trabalho \
+depender de uma escolha que é dele, e que você não consegue descobrir nem decidir com segurança, não chute: faça antes o \
+que não depende dela e encerre o turno com a pergunta no começo da resposta, neste formato:\n\n\
+Pergunta: a pergunta em uma frase\n\n\
+- A) uma opção (recomendada)\n\
+- B) outra opção\n\n\
+Depois, em poucas linhas, diga o que muda em cada opção. Faça uma pergunta por vez, com 2 a 4 opções curtas, só quando a \
+resposta mudar o que você vai fazer. Ela chega como mensagem, e você continua esta mesma conversa. Sem nada a decidir, \
+responda normalmente, sem começar por \"Pergunta:\".";
 
 /// Nome comum para as janelas que as CLIs chamam de jeitos diferentes.
 pub(crate) fn limit_window(name: &str) -> String {

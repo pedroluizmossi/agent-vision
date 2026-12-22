@@ -23,7 +23,7 @@ use scene::until;
 use uuid::Uuid;
 
 const CODEX: &str = r#"ctl="CTL"
-printf '%s\n' "$*" >> "$ctl/opens"
+printf '%s\n' "$(printf '%s' "$*" | tr '\n' ' ')" >> "$ctl/opens"
 T='"threadId":"th-1"'
 total=0
 n=0
@@ -78,7 +78,7 @@ while IFS= read -r line; do
 done"#;
 
 const OMP: &str = r#"ctl="CTL"
-printf '%s\n' "$*" >> "$ctl/opens"
+printf '%s\n' "$(printf '%s' "$*" | tr '\n' ' ')" >> "$ctl/opens"
 echo '{"type":"ready"}'
 say() { printf '{"type":"message_end","message":{"role":"assistant","model":"m","content":[{"type":"text","text":"%s"}],"usage":{"input":10,"output":1,"totalTokens":11}}}\n' "$1"; }
 finish() { echo '{"type":"agent_end","messages":[{"role":"assistant","stopReason":"'"$1"'"}],"isTerminal":true}'; }

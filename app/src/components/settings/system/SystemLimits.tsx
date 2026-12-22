@@ -81,6 +81,11 @@ export function SessionRows({ info }: { info: SystemInfo }) {
           {t(info.claude_plan_tools ? "settings.system.claudePlanToolsOn" : "settings.system.claudePlanToolsOff")}
         </SystemRow>
       )}
+      {info.agent_questions != null && (
+        <SystemRow id="agentQuestions">
+          {t(info.agent_questions ? "settings.system.agentQuestionsOn" : "settings.system.agentQuestionsOff")}
+        </SystemRow>
+      )}
       {info.tool_output_chars != null && (
         <SystemRow id="toolOutput">{t("settings.system.toolOutputValue", { count: info.tool_output_chars })}</SystemRow>
       )}

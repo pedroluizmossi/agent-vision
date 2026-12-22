@@ -731,6 +731,27 @@ async fn pergunta_na_worktree_nao_chama_a_revisao_automatica() {
 }
 
 #[tokio::test]
+async fn a_encadeada_espera_a_resposta_de_quem_terminou_perguntando() {
+    let s = Scene::new();
+    s.mark("pergunta-pai");
+    let first = s.submit("pai").await;
+    let next = s.mgr.submit(TaskSpec { after: Some(first.id), ..s.spec("b") }).unwrap();
+    s.go("pai");
+    s.until(first.id, |t| t.status == TaskStatus::Completed && t.asking).await;
+    // Dá tempo de uma espera errada passar.
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    assert_eq!(s.mgr.get_task(next.id).unwrap().status, TaskStatus::Queued, "a pergunta não é o fim do trabalho");
+
+    s.unmark("pergunta-pai");
+    s.unmark("go-pai");
+    s.mgr.send_message(first.id, "pai use a A".into()).unwrap();
+    s.go("pai");
+    s.go("b");
+    s.until(next.id, |t| t.status == TaskStatus::Completed).await;
+    assert!(!s.mgr.get_task(first.id).unwrap().asking);
+}
+
+#[tokio::test]
 async fn pergunta_deixa_o_item_esperando_e_o_turno_seguinte_o_retoma() {
     use av_core::work::{WorkFields, WorkKind, WorkStatus};
     let s = Scene::new();

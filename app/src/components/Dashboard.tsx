@@ -30,6 +30,7 @@ import { AGENT_LABEL, type Project, type Task, type TaskSummary } from "@/api";
 import { Ago, TaskDuration } from "./LiveTime";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
+import { useDismissedAttention } from "@/lib/dismissed-attention";
 import { agentStats, type AgentStat } from "@/lib/agent-stats";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { SegmentedControl, SegmentedControlItem, SegmentedControlIndicator } from "@ui-sdk/react/segmented-control";
@@ -86,7 +87,7 @@ export function Dashboard() {
   const widgetKeys = widgets.map((item) => item.key);
   const [layout, setLayout] = useHomeLayout(widgetKeys);
   const [editing, setEditing] = useState(false);
-  const [dismissed, setDismissed] = usePersistentState<DismissedAttention>("av.attention.dismissed", {});
+  const [dismissed, setDismissed] = useDismissedAttention();
   const list = dashboard.data ?? tasks.data;
 
   const costMode = useCostDisplay();

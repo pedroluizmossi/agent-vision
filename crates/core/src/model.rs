@@ -939,7 +939,8 @@ pub struct TerminalOrigin {
 }
 
 /// O agent encerrou o turno com uma pergunta: a resposta começa por "Pergunta:" (ou "Question:"), mesmo em
-/// negrito ou como título. É a convenção que o prompt de sistema da subtarefa ensina (`adapters::SUBTASK_GUIDE`).
+/// negrito ou como título. É a convenção que o prompt de sistema ensina (`adapters::SUBTASK_GUIDE` e
+/// `adapters::USER_GUIDE`).
 pub fn asks_question(text: &str) -> bool {
     let start = text.trim_start().trim_start_matches(['#', '>', '*', '_', ' ']);
     let head: String = start.chars().take(9).collect::<String>().to_lowercase();
