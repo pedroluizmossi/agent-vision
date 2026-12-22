@@ -230,6 +230,7 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("toolWindowStripes", { section: "appearance", block: "text", label: "settings.toolWindowStripes", description: "settings.toolWindowStripesDescription" }),
   onOff("workbenchTabs", { section: "appearance", block: "text", label: "settings.workbenchTabs", description: "settings.workbenchTabsDescription" }),
   onOff("terminalFullBleed", { section: "terminal", block: "terminal", label: "settings.terminalFullBleed", description: "settings.terminalFullBleedDescription" }),
+  onOff("terminalGpu", { section: "terminal", block: "terminal", label: "settings.terminalGpu", description: "settings.terminalGpuDescription" }),
   onOff("serviceLogColors", { section: "services", block: "services", label: "settings.serviceLogColors", description: "settings.serviceLogColorsDescription" }),
   onOff("serviceLogCompact", { section: "services", block: "services", label: "settings.serviceLogCompact", description: "settings.serviceLogCompactDescription" }),
   onOff("serviceUsage", { section: "services", block: "services", label: "settings.serviceUsage", description: "settings.serviceUsageDescription" }),

@@ -217,6 +217,8 @@ export type UserSettings = {
   codeFontSize: CodeFontSize;
   /** Terminal ocupando a área inteira da tela ou janela, sem margem nem cantos arredondados. */
   terminalFullBleed: boolean;
+  /** Desenhar o terminal pela GPU (WebGL). Desligado, usa o renderizador do navegador (DOM), mais lento e mais compatível. */
+  terminalGpu: boolean;
   /** Cores no log da janela Serviços (nível, logger, stack trace), aplicadas pelo app (`lib/log-format.ts`). */
   serviceLogColors: boolean;
   /** Forma compacta do log dos serviços: sem a thread e o contexto vazio, UUIDs do contexto encurtados. */
@@ -398,6 +400,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   transcriptLevel: "thinking",
   codeFontSize: "13",
   terminalFullBleed: false,
+  terminalGpu: true,
   serviceLogColors: true,
   serviceLogCompact: false,
   serviceUsage: true,
@@ -574,6 +577,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     transcriptLevel: oneOf(TRANSCRIPT_LEVELS, values.transcriptLevel, d.transcriptLevel),
     codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),
     terminalFullBleed: bool(values.terminalFullBleed, d.terminalFullBleed),
+    terminalGpu: bool(values.terminalGpu, d.terminalGpu),
     serviceLogColors: bool(values.serviceLogColors, d.serviceLogColors),
     serviceLogCompact: bool(values.serviceLogCompact, d.serviceLogCompact),
     serviceUsage: bool(values.serviceUsage, d.serviceUsage),

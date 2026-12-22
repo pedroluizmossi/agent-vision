@@ -111,6 +111,18 @@ test("o terminal pode ocupar a área inteira", async () => {
   await waitFor(() => expect(loadUserSettings().terminalFullBleed).toBe(true));
 });
 
+test("o desenho do terminal pela GPU vem ligado e desliga na aba Terminal", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  expect(loadUserSettings().terminalGpu).toBe(true);
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Terminal" }));
+  fireEvent.click(dialog.getByRole("switch", { name: "Desenhar o terminal pela GPU" }));
+  await waitFor(() => expect(loadUserSettings().terminalGpu).toBe(false));
+});
+
 test("valor inválido para a área do terminal volta ao padrão", () => {
   localStorage.setItem("av.settings", JSON.stringify({ terminalFullBleed: "sim" }));
   expect(loadUserSettings().terminalFullBleed).toBe(false);
