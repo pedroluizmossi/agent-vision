@@ -1129,6 +1129,14 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
   --color-kind: var(--kind);
   --color-on-chat: var(--av-on-chat);
 
+  /* Nomes que o Streamdown usa nas próprias classes (`bg-background`, `border-border`...). Sem eles o Tailwind não
+     gera a classe: a tela cheia e os menus ficam sem fundo, e as bordas, da cor do texto. No app, use os de cima. */
+  --color-background: var(--ui-background);
+  --color-foreground: var(--ui-foreground);
+  --color-muted-foreground: var(--ui-muted-foreground);
+  --color-border: var(--ui-border);
+  --color-sidebar: var(--av-chrome, var(--ui-background));
+
   /* As classes rounded-* do Tailwind seguem a configuração de cantos (--ui-radius), nas
      mesmas proporções do web.css. rounded-pill é o equivalente de rounded-full: pílula ou
      círculo quando há raio, quadrado quando os cantos são retos. */
@@ -1414,13 +1422,56 @@ pre code {
   background: var(--ui-background);
 }
 [data-streamdown="mermaid-block-actions"] > div { background: var(--ui-muted); }
-[data-streamdown="mermaid-fullscreen"] { background: var(--ui-background); z-index: 100; }
-[role="dialog"]:has(> [data-streamdown="mermaid-fullscreen"]) {
+/* Nos vidros o `--ui-background` é translúcido; a tela cheia precisa cobrir o app (`--av-pane` é o tom cheio). */
+[data-streamdown="mermaid-fullscreen"], [data-streamdown="table-fullscreen"] {
+  background: var(--av-pane, var(--ui-background));
+  z-index: 100;
+}
+/* Os menus de copiar e baixar, pelo mesmo motivo. */
+[data-streamdown] .bg-background.shadow-lg { background: var(--av-pane, var(--ui-background)); }
+[role="dialog"]:has(> :is([data-streamdown="mermaid-fullscreen"], [data-streamdown="table-fullscreen"])) {
   width: 100vw;
   height: 100dvh;
   max-width: 100vw;
   max-height: 100dvh;
   resize: none;
+}
+
+/* Tabela do Markdown: uma moldura só, com os botões sobre o canto do cabeçalho enquanto o ponteiro ou o foco está nela.
+   Coluna demais rola para o lado em vez de espremer o texto. */
+[data-streamdown="table-wrapper"] {
+  & :is(th, td) { min-width: 6rem; padding: 0.5rem 0.75rem; vertical-align: top; }
+  & th { white-space: nowrap; }
+  & [data-streamdown="inline-code"] { box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+}
+:not([data-streamdown="table-fullscreen"]) > [data-streamdown="table-wrapper"] {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: transparent;
+
+  & > div:has(> table) { background: transparent; }
+  & > div:not(:has(> table)) {
+    position: absolute;
+    inset-block-start: 0.25rem;
+    inset-inline-end: 0.25rem;
+    z-index: 1;
+    padding: 0 0.125rem;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius);
+    background: var(--av-pane, var(--ui-background));
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+  /* Acima dos botões escondidos de uma tabela logo abaixo, por cima da qual o menu pode abrir. */
+  &:is(:hover, :focus-within) > div:not(:has(> table)) { z-index: 2; opacity: 1; }
+  @media (hover: none) {
+    & > div:not(:has(> table)) { opacity: 1; }
+  }
+}
+/* O cabeçalho fica preso no topo: opaco, senão as linhas aparecem por baixo. */
+[data-streamdown="table-fullscreen"] thead {
+  background: linear-gradient(var(--ui-muted), var(--ui-muted)), var(--av-pane, var(--ui-background));
 }
 
 /* Janelas separadas (`panes`), como no VS Code: cada área da área de trabalho (lateral, tela, janelas da

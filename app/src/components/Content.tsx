@@ -12,6 +12,7 @@ import { fileLink } from "@/lib/file-links";
 import { useMermaid } from "@/lib/mermaid";
 import { useTextMotion } from "@/lib/text-motion";
 
+/** Onde abre a tela cheia (tabela, diagrama): dentro do diálogo de quem a pediu, senão ele a deixa inerte. */
 const markdownPortal = () => document.activeElement?.closest<HTMLElement>('[role="dialog"]:not([data-streamdown])') ?? document.body;
 const markdownLabels = Object.keys(defaultTranslations);
 const LOCAL_IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|svg)$/i;
@@ -115,7 +116,8 @@ export function Markdown({ text, className, live = false, caret = false, compone
       plugins={plugins}
       remarkPlugins={!components && inherited ? agentRemarkPlugins : remarkPlugins}
       allowedTags={allowedTags}
-      portal={plugins ? markdownPortal : undefined}
+      portal={markdownPortal}
+      tableMaxHeight={0}
       mode={components ? "static" : undefined}
       components={shown}
       animated={animate ?? undefined}

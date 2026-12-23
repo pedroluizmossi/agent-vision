@@ -367,6 +367,8 @@ altura máxima de `100dvh - 2rem` e rolagem. O modal só escolhe a largura, com 
 - Terminal (xterm) e editor (Monaco) desenham em canvas e não leem CSS: pegam cores e fonte por
   `lib/appearance.ts` (`colorResolver`, `codeFont`) e se redesenham quando o tema muda.
 - Código com Shiki (`lib/highlighter.tsx`) e Markdown com Streamdown, os dois seguindo o modo do app.
+- Tabela no Markdown: uma moldura só, na altura toda (sem rolagem vertical própria); coluna demais rola para o lado.
+  Copiar, baixar e tela cheia aparecem no canto com o ponteiro ou o foco. A tela cheia tem fundo opaco em todo tema.
 
 ## Texto e idioma
 

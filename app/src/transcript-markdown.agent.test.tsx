@@ -56,3 +56,18 @@ test("a conversa mostra controles de diagrama para Mermaid e mantém os demais b
   expect(await screen.findByRole("button", { name: "Ver em tela cheia" })).toBeTruthy();
   expect(screen.getByText("texto comum").closest("pre")).toBeTruthy();
 });
+
+test("a tabela aparece inteira na conversa, e a tela cheia abre e fecha com Esc", async () => {
+  await i18n.changeLanguage("pt-BR");
+  const messages = createTranscript().update([{
+    seq: 1, ts: "2026-12-01T00:00:00Z", type: "message", text: "| CLI | Protocolo |\n|---|---|\n| Codex | JSON-RPC |",
+  }]);
+  render(<Transcript messages={messages} running={false} />);
+  const table = await screen.findByRole("table");
+  expect(table.parentElement!.style.maxHeight).toBe("");
+  fireEvent.click(screen.getByRole("button", { name: "Ver em tela cheia" }));
+  const full = await screen.findByRole("dialog", { name: "Ver em tela cheia" });
+  expect(full.textContent).toContain("JSON-RPC");
+  fireEvent.keyDown(full, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
