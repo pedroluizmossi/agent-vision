@@ -1,0 +1,15 @@
+version: 3
+name: testar-devagar
+title: Implementar e testar
+steps:
+  - id: implementar
+    name: Implementar
+    agent: claude
+    permission: edit
+    worktree: true
+    prompt: Crie a rota que calcula o frete em api/frete.js.
+  - id: testar
+    name: Testar
+    agent: claude
+    permission: edit
+    prompt: Demore nos testes da loja.

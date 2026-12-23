@@ -1,0 +1,38 @@
+version: 3
+name: calcular-frete
+title: Calcular o frete
+steps:
+  - id: backend
+    name: Backend
+    agent: claude
+    permission: edit
+    needs: []
+    worktree: true
+    prompt: Crie a rota que calcula o frete em api/frete.js.
+  - id: frontend
+    name: Frontend
+    agent: claude
+    permission: edit
+    needs: []
+    worktree: true
+    prompt: Mostre o frete no total do carrinho, em web/carrinho.js.
+  - id: integrar
+    name: Integrar
+    agent: claude
+    permission: edit
+    needs: [backend, frontend]
+    worktree: true
+    prompt: Junte a rota e o carrinho e registre a rota no servidor.
+  - id: revisar
+    name: Revisar
+    agent: claude
+    needs: [integrar]
+    prompt: Revise o que mudou no frete e diga se pode mesclar.
+    output:
+      format: json
+      schema:
+        type: object
+        required: [aprovado, problemas]
+        properties:
+          aprovado: {type: boolean}
+          problemas: {type: array}

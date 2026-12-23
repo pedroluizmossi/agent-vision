@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""CLI de teste para os prints: age de verdade na pasta em que o daemon a abre e responde pelo que encontra nela."""
+import json, os, re, subprocess, sys, time, urllib.request, uuid
+
+args = sys.argv[1:]
+prompt = sys.stdin.read()
+session = args[args.index("--resume") + 1] if "--resume" in args else str(uuid.uuid4())
+
+def emit(event):
+    print(json.dumps({**event, "session_id": session}, ensure_ascii=False), flush=True)
+    time.sleep(0.15)
+
+def message(content):
+    emit({"type": "assistant", "message": {"id": str(uuid.uuid4()), "type": "message", "role": "assistant", "model": "cli-de-teste", "content": content}, "parent_tool_use_id": None})
+
+def say(text):
+    message([{"type": "text", "text": text}])
+
+def tool(name, given, result):
+    call = "toolu_" + uuid.uuid4().hex[:12]
+    message([{"type": "tool_use", "id": call, "name": name, "input": given}])
+    emit({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": call, "content": result}]}, "parent_tool_use_id": None})
+    return result
+
+def shell(command):
+    out = subprocess.run(command, shell=True, capture_output=True, text=True)
+    return tool("Bash", {"command": command}, (out.stdout + out.stderr).strip() or "(sem saída)")
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    open(path, "w").write(text)
+    tool("Write", {"file_path": os.path.abspath(path), "content": text}, "Arquivo criado.")
+
+def replace(path, old, new):
+    text = open(path).read()
+    open(path, "w").write(text.replace(old, new))
+    tool("Edit", {"file_path": os.path.abspath(path), "old_string": old, "new_string": new}, "Arquivo atualizado.")
+
+def mcp(method, params):
+    config = json.loads(args[args.index("--mcp-config") + 1])["mcpServers"]["agent_vision"]
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+    headers = {"content-type": "application/json", "authorization": "Bearer " + os.environ["AV_MCP_TOKEN"]}
+    return json.load(urllib.request.urlopen(urllib.request.Request(config["url"], body, headers)))["result"]
+
+def finish(text):
+    say(text)
+    emit({"type": "result", "subtype": "success", "is_error": False, "result": text})
+    sys.exit(0)
+
+emit({"type": "system", "subtype": "init", "cwd": os.getcwd(), "model": "cli-de-teste"})
+
+if "não serve para o próximo passo" in prompt:
+    finish('{"aprovado": true, "problemas": []}')
+if prompt.startswith("Crie a rota"):
+    write("api/frete.js", '''// Frete grátis a partir de R$ 200; abaixo disso, R$ 19,90.
+export function frete(total) {
+  return total >= 200 ? 0 : 19.9;
+}
+
+export const rota = {
+  caminho: "/api/frete",
+  responde: (pedido) => ({ valor: frete(Number(pedido.query.total)) }),
+};
+''')
+    finish("Criei a rota `/api/frete` em `api/frete.js`: grátis a partir de R$ 200, R$ 19,90 abaixo disso.")
+if prompt.startswith("Mostre o frete"):
+    replace("web/carrinho.js", "export async function mostrarTotal(itens) {\n  const total = somar(itens);\n  return `Total: R$ ${total}`;\n}\n", '''async function buscarFrete(total) {
+  const resposta = await fetch(`/api/frete?total=${total}`);
+  return (await resposta.json()).valor;
+}
+
+export async function mostrarTotal(itens) {
+  const total = somar(itens);
+  const frete = await buscarFrete(total);
+  return `Total: R$ ${total + frete} (frete: R$ ${frete})`;
+}
+''')
+    finish("O carrinho busca o frete em `/api/frete` e soma no total.")
+if prompt.startswith("Junte"):
+    shell("ls api web")
+    shell("grep -rn 'api/frete' api web")
+    if os.path.exists("api/frete.js") and "api/frete" in open("web/carrinho.js").read():
+        replace("api/servidor.js", 'import { rota as produtos } from "./produtos.js";\n\nexport const rotas = [produtos];\n', 'import { rota as frete } from "./frete.js";\nimport { rota as produtos } from "./produtos.js";\n\nexport const rotas = [produtos, frete];\n')
+        finish("As duas partes estão aqui. Registrei a rota de frete em `api/servidor.js`; o carrinho já chama o mesmo endereço.")
+    finish("Não achei nada para juntar: não existe `api/frete.js` e o carrinho não chama `/api/frete`. Esta pasta está como no último commit do projeto.")
+if prompt.startswith("Revise"):
+    names = [t["name"] for t in mcp("tools/list", {})["tools"]] if "--mcp-config" in args else []
+    if "changes" in names:
+        diff = mcp("tools/call", {"name": "changes", "arguments": {}})["content"][0]["text"]
+        tool("mcp__agent_vision__changes", {}, diff)
+        files = re.findall(r"^--- (\S+) \(", diff, re.M)
+        finish(f"Li o diff dos {len(files)} arquivos ({', '.join(files)}). A rota e o carrinho usam o mesmo endereço. Pode mesclar.")
+    found = subprocess.run("grep -rln frete api web", shell=True, capture_output=True, text=True).stdout.strip()
+    tool("Grep", {"pattern": "frete", "path": os.getcwd()}, found or "Nenhum arquivo encontrado")
+    finish("Não encontrei nenhuma mudança de frete nesta pasta. Não há o que revisar." if not found else f"Vi {found}.")
+if prompt.startswith("Demore"):
+    say("Rodando os testes da loja…")
+    for _ in range(600):
+        if os.path.exists(os.environ["DEMO_LIBERA"]):
+            break
+        time.sleep(0.2)
+    finish("Os testes passaram.")
+finish("Pronto.")

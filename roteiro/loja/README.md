@@ -1,0 +1,3 @@
+# Loja
+
+Projeto de demonstração.
