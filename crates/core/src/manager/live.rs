@@ -437,7 +437,7 @@ impl Manager {
 
     /// O turno deste agent pode rodar num processo vivo.
     pub(super) fn live_enabled(&self, agent: AgentKind) -> bool {
-        self.inner.limits.live_sessions > 0 && (agent != AgentKind::Agy || self.inner.agy_bridge.get().is_some())
+        self.limits().live_sessions > 0 && (agent != AgentKind::Agy || self.inner.agy_bridge.get().is_some())
     }
 
     /// O `av` que serve de ponte para a sessão viva do Antigravity (`av agy-hub`, ADR 0057). Sem ele, o Antigravity roda no
@@ -603,7 +603,7 @@ impl Manager {
     /// Reserva o lugar de um processo novo no teto (`Limits.live_sessions`). Cheio, sai o ocioso mais antigo; todos
     /// ocupados, nenhum.
     pub(super) fn live_reserve(&self) -> Reserve {
-        let max = self.inner.limits.live_sessions;
+        let max = self.limits().live_sessions;
         let (evicted, id) = {
             let mut map = self.live_map();
             if map.entries.len() + map.opening < max {
@@ -629,7 +629,7 @@ impl Manager {
     /// Reserva um lugar livre no teto, sem despejar ninguém (para aquecer). `false`: cheio.
     fn live_reserve_free(&self) -> bool {
         let mut map = self.live_map();
-        let free = map.entries.len() + map.opening < self.inner.limits.live_sessions;
+        let free = map.entries.len() + map.opening < self.limits().live_sessions;
         if free {
             map.opening += 1;
         }
@@ -873,7 +873,7 @@ impl Manager {
             ready_waiter: None,
             ask,
             asks: Vec::new(),
-            permission_timeout: Duration::from_secs(self.inner.limits.permission_timeout_secs),
+            permission_timeout: Duration::from_secs(self.limits().permission_timeout_secs),
             background: Vec::new(),
             note: None,
             late_tx: late_writer(Arc::downgrade(&self.inner), id),
@@ -882,7 +882,7 @@ impl Manager {
             thread_id,
             turn_id,
             next: 0,
-            idle: Duration::from_secs(self.inner.limits.live_idle_secs),
+            idle: Duration::from_secs(self.limits().live_idle_secs),
             idle_since: Instant::now(),
         };
         tokio::spawn(actor.run(stdout, stderr));

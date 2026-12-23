@@ -11,7 +11,7 @@ use av_core::AgentKind;
 use axum::extract::{Extension, Path, Query, State};
 use axum::response::{IntoResponse, Response};
 use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use av_core::BinarySource;
 use serde::{Deserialize, Serialize};
@@ -29,6 +29,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/system/tools", get(system_tools))
         .route("/api/system/ai-memory", get(ai_memory_diagnostic))
         .route("/api/resource-limits", get(resource_limits).put(set_resource_limits))
+        .route("/api/subtask-limits", put(set_subtask_limits))
         .route("/api/system/live-sessions", get(live_sessions))
         .route("/api/system/live-sessions/close-idle", post(close_idle_live_sessions))
         .route("/api/system/live-sessions/{id}/close", post(close_live_session))
@@ -209,7 +210,10 @@ struct SystemInfo {
     /// Servidores de onde tokens com escopo podem clonar (`AV_CLONE_HOSTS`).
     clone_hosts: Vec<String>,
     mcp_url: Option<String>,
+    /// Os valores em uso.
     limits: av_core::Limits,
+    /// Os três que o usuário muda no app: faixa, o que está salvo e o que o ambiente trava.
+    subtask_limits: av_core::manager::SubtaskLimits,
     /// As suítes fixas que conferem as entregas (`check` do projeto e do plano), com o comando por extenso.
     check_suites: Vec<serde_json::Value>,
     editor: String,
@@ -269,6 +273,12 @@ async fn set_resource_limits(State(s): State<AppState>, Json(settings): Json<av_
     respond(blocking(&s.manager, move |m| m.set_resource_limits(settings)).await)
 }
 
+/// Os limites de subtarefas (`av_core::manager::SubtaskLimits`), aplicados sem reiniciar. Só o token mestre: um agent não
+/// aumenta o próprio teto.
+async fn set_subtask_limits(State(s): State<AppState>, Json(change): Json<av_core::manager::SubtaskLimitsPatch>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_subtask_limits(change)).await)
+}
+
 /// Como este daemon está rodando: processo, armazenamento e orquestração. Só leitura.
 async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
     // O teste real do sandbox roda uma vez (o hospedeiro já o faz ao subir); depois é só o resultado.
@@ -284,6 +294,7 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         },
     };
     let shell = av_core::shell::Shell::current();
+    let subtask_limits = blocking(&s.manager, |m| m.subtask_limits()).await?;
     Ok(Json(SystemInfo {
         version: env!("CARGO_PKG_VERSION"),
         addr: s.system.addr.to_string(),
@@ -296,6 +307,7 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         clone_hosts: s.system.clone_hosts.clone(),
         mcp_url: s.manager.orchestration_url().map(str::to_owned),
         limits: s.manager.limits(),
+        subtask_limits,
         check_suites: s.manager.check_suites().into_iter().map(|(value, label)| json!({ "value": value, "label": label })).collect(),
         editor: s.system.editor.join(" "),
         editor_source: editor_source(),
@@ -385,18 +397,23 @@ mod tests {
     use av_core::{AgentKind, Manager, Store};
     use axum::Router;
     use axum::http::{Method, Request, header};
-    use serde_json::Value;
+    use serde_json::{Value, json};
     use tower::ServiceExt;
 
     use crate::{Config, TEST_TOKEN, router};
 
     async fn call(app: &Router, uri: &str) -> (u16, Value) {
+        send(app, Method::GET, uri, Value::Null, TEST_TOKEN).await
+    }
+
+    async fn send(app: &Router, method: Method, uri: &str, body: Value, token: &str) -> (u16, Value) {
         let req = Request::builder()
-            .method(Method::GET)
+            .method(method)
             .uri(uri)
             .header(header::HOST, "127.0.0.1:7317")
-            .header(header::AUTHORIZATION, format!("Bearer {TEST_TOKEN}"))
-            .body(axum::body::Body::empty())
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(axum::body::Body::from(if body.is_null() { String::new() } else { body.to_string() }))
             .unwrap();
         let resp = app.clone().oneshot(req).await.unwrap();
         let status = resp.status().as_u16();
@@ -464,6 +481,44 @@ mod tests {
         assert_eq!(status, 400, "{body}");
         let message = body["error"].as_str().unwrap();
         assert!(message.contains("AV_CODEX_BIN") && message.contains(&missing.display().to_string()), "{message}");
+    }
+
+    #[tokio::test]
+    async fn limites_de_subtarefas_mudam_na_hora_so_pelo_token_mestre() {
+        use av_core::manager::PinnedLimits;
+        let limits = av_core::Limits {
+            max_depth: 3,
+            pinned: PinnedLimits { max_depth: true, ..Default::default() },
+            ..av_core::Limits::default()
+        };
+        let manager = Manager::with_limits(Store::in_memory().unwrap(), HashMap::new(), limits).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        let uri = "/api/subtask-limits";
+        let (status, saved) = send(&app, Method::PUT, uri, json!({ "max_active": 6 }), TEST_TOKEN).await;
+        assert_eq!(status, 200, "{saved}");
+        assert_eq!((&saved["max_active"]["value"], &saved["max_active"]["saved"]), (&json!(6), &json!(6)));
+        let (_, system) = call(&app, "/api/system").await;
+        assert_eq!((&system["limits"]["max_active"], &system["limits"]["max_depth"]), (&json!(6), &json!(3)));
+        assert_eq!(system["subtask_limits"], saved);
+        assert_eq!((&saved["max_depth"]["locked"], &saved["max_depth"]["env_var"]), (&json!(true), &json!("AV_MAX_DEPTH")));
+
+        // O campo do ambiente é recusado, e o resto do pedido vai junto.
+        let (status, body) = send(&app, Method::PUT, uri, json!({ "max_active": 8, "max_depth": 1 }), TEST_TOKEN).await;
+        assert_eq!((status, &body["code"]), (409, &json!("conflict")));
+        assert!(body["error"].as_str().unwrap().contains("AV_MAX_DEPTH"), "{body}");
+        let (status, body) = send(&app, Method::PUT, uri, json!({ "max_active": 0 }), TEST_TOKEN).await;
+        assert_eq!((status, &body["code"]), (400, &json!("invalid")));
+        assert_eq!(manager.limits().max_active, 6);
+
+        // Nem um token com todos os escopos alcança a rota.
+        let every: Vec<&str> = crate::scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (_, created) = send(&app, Method::POST, "/api/tokens", json!({ "name": "tudo", "scopes": every }), TEST_TOKEN).await;
+        let scoped = created["token"].as_str().unwrap_or_else(|| panic!("{created}"));
+        assert_eq!(send(&app, Method::PUT, uri, json!({ "max_active": 9 }), scoped).await.0, 403);
+        assert_eq!(manager.limits().max_active, 6);
+
+        let (_, reset) = send(&app, Method::PUT, uri, json!({ "max_active": null }), TEST_TOKEN).await;
+        assert_eq!((&reset["max_active"]["value"], &reset["max_active"]["saved"]), (&json!(10), &Value::Null));
     }
 
     #[test]

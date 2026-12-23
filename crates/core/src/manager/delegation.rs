@@ -172,7 +172,7 @@ impl Manager {
             review_with: None,
             review_of: request.review,
             criteria: Vec::new(),
-            timeout_secs: request.work_item.and(self.inner.limits.work_timeout_secs),
+            timeout_secs: request.work_item.and(self.limits().work_timeout_secs),
             // A subtarefa de um chat fica fora do quadro como ele, e vai junto quando ele vira tarefa.
             chat: parent.spec.chat,
             chat_kind: parent.spec.chat_kind,
@@ -213,7 +213,7 @@ impl Manager {
     /// `claims.lock(parent.root())` da conferência até a gravação.
     pub(super) fn check_tree_room(&self, parent: &Task) -> Result<()> {
         if self.plan_paused(parent) { return Err(ManagerError::Conflict("plano pausado ou cancelado".into())); }
-        let limits = self.inner.limits;
+        let limits = self.limits();
         let tree = self.inner.store.tree(parent.root())?;
         if depth(&tree, parent) >= limits.max_depth {
             return Err(ManagerError::Invalid(format!(
@@ -235,7 +235,7 @@ impl Manager {
 
     /// Em que lugar da fila de subtarefas a tarefa está; `None` se ela tem (ou já vai ter) vaga.
     pub fn queue_position(&self, task: &Task) -> Option<usize> {
-        self.inner.subtask_slots.position(Self::slot_key(task), task.id, self.inner.limits.max_active)
+        self.inner.subtask_slots.position(Self::slot_key(task), task.id, self.limits().max_active)
     }
 
     /// Enquanto a guarda vive, a tarefa espera outras e a vaga dela fica livre.
@@ -248,7 +248,7 @@ impl Manager {
     /// (`AV_TREE_TASKS_WINDOW_HOURS`, pelo `created_at`), então o limite volta a liberar com o tempo. O limite
     /// segura um laço de delegação; uma conversa ou sessão longa não fica sem delegar para sempre.
     pub(super) fn check_tree_tasks<'a>(&self, created: impl IntoIterator<Item = &'a Task>, place: &str) -> Result<()> {
-        let limits = self.inner.limits;
+        let limits = self.limits();
         let created = count_in_window(created, limits.tree_tasks_window_hours, chrono::Utc::now());
         let max = limits.max_tree_tasks;
         if created >= max {
@@ -304,7 +304,7 @@ impl Manager {
         }
         if task.parent_id.is_some() {
             let Ok(tree) = self.inner.store.tree(task.root()) else { return false };
-            if depth(&tree, task) >= self.inner.limits.max_depth {
+            if depth(&tree, task) >= self.limits().max_depth {
                 return false;
             }
         }

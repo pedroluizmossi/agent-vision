@@ -85,6 +85,8 @@ import type {
   IntegrationSettings,
   ResourceLimits,
   ResourceLimitsStatus,
+  SubtaskLimit,
+  SubtaskLimits,
   LabelCount,
   AssistantAction,
   AssistantLevel,
@@ -364,6 +366,8 @@ export type {
   IntegrationSettings,
   ResourceLimits,
   ResourceLimitsStatus,
+  SubtaskLimit,
+  SubtaskLimits,
   LabelCount,
   AssistantAction,
   AssistantLevel,
@@ -603,6 +607,8 @@ export interface SystemInfo {
     /** Quanto um pedido de permissão espera o usuário, em segundos (`AV_PERMISSION_TIMEOUT_SECS`). */
     permission_timeout_secs?: number;
   };
+  /** Os limites de subtarefas que mudam pelo app: faixa, o que está salvo e o que o ambiente trava. */
+  subtask_limits?: SubtaskLimits;
   /** Editor de "Abrir no editor" (`AV_EDITOR`). */
   editor?: string;
   /** `env` quando veio de `AV_EDITOR`; `path`, o padrão do daemon. */
@@ -2039,6 +2045,9 @@ export const api = {
     request<TaskService>(`/tasks/${taskId}/services/${serviceId}/${action}`, { method: "POST" }),
   /** Sugestões dos perfis de linguagem para o projeto, menos as já cadastradas. Só sugere. */
   resourceLimits: () => request<ResourceLimitsStatus>("/resource-limits"),
+  /** Só os campos enviados mudam; `null` volta ao padrão. */
+  saveSubtaskLimits: (change: Partial<Record<keyof SubtaskLimits, number | null>>) =>
+    request<SubtaskLimits>("/subtask-limits", { method: "PUT", body: JSON.stringify(change) }),
   saveResourceLimits: (settings: ResourceLimits) =>
     request<ResourceLimitsStatus>("/resource-limits", { method: "PUT", body: JSON.stringify(settings) }),
   serviceSuggestions: (projectId: string) => request<ServiceSuggestion[]>(`/projects/${projectId}/services/suggestions`),

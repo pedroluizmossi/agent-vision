@@ -67,6 +67,7 @@ Cada mensagem tem `kind` e, quando há dados, `data`:
 | `presets_changed` | (nenhum) | Presets criados, editados ou apagados. |
 | `templates_changed` | (nenhum) | Modelos de tarefa criados, editados ou apagados. |
 | `limits_updated` | `AgentLimits` `{agent, account?, limits, plan?, updated_at}` | Um agent informou novos limites de uso do plano. |
+| `subtask_limits_changed` | (nenhum) | Os [limites de subtarefas](configuracoes-do-app.md#limites-de-subtarefas) mudaram. O cliente relê `GET /api/system`. Só para o token mestre. |
 | `sessions_changed` | `[{agent, id, root?}]` | Sessões locais das CLIs que ganharam conteúdo na última passada do indexador. `root` aparece numa sessão filha: é o ancestral da lista onde o uso dela soma (estatísticas e comunicação mudam lá também). |
 | `services_changed` | (nenhum) | Configuração (criar, editar, apagar, projeto removido) ou estado de execução de um serviço. O cliente relê a lista. |
 | `service_suggestions_changed` | `{project_id}` | Uma preparação terminou e pode ter alterado arquivos do projeto, inclusive se falhou ou foi interrompida. O cliente atualiza as sugestões desse projeto. Só para o token mestre. |

@@ -122,9 +122,9 @@ O **Delegar tarefa** mostra, abaixo do formulário, o custo e a duração típic
 | Tarefas rodando por projeto | `AV_MAX_RUNNING` | sem limite | Tarefas do usuário rodando ao mesmo tempo em cada projeto (ou pasta fora de projetos); as outras esperam na fila por ordem de envio. Subtarefas não entram na fila. Ver [Ciclo da tarefa](ciclo-da-tarefa.md#esperas-antes-de-abrir-a-cli). |
 | Tempo máximo | **Tempo máximo** da tarefa | sem limite | Cada turno, entre 1 segundo e 24 horas; passado, a CLI é encerrada e a tarefa falha. |
 
-Os limites da delegação (níveis de subtarefa, `AV_MAX_DEPTH`, e subtarefas na fila ou rodando,
-`AV_MAX_SUBTASKS`) estão em [Orquestração](../guias/orquestracao.md#limites-por-árvore) e aparecem na
-aba **Sistema**.
+Os limites da delegação (níveis de subtarefa, `AV_MAX_DEPTH`; subtarefas rodando ao mesmo tempo, `AV_MAX_SUBTASKS`; e
+subtarefas criadas por árvore, `AV_MAX_TREE_TASKS`) estão em
+[Orquestração](../guias/orquestracao.md#limites-por-árvore) e mudam na aba **Sistema**, sem reiniciar o daemon.
 
 ## Limites do plano
 

@@ -126,6 +126,8 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   Uma tarefa só alcança as próprias subtarefas; autonomia nunca maior que a do pai (`Manager::delegate`).
 - `questions.rs` + `manager/questions.rs` (ADR 0053): as perguntas que o agent deixa para o usuário (`question_*`), guardadas na
   tarefa como a fila. **Nenhuma ferramenta responde**: só a rota do token mestre, e a resposta é uma mensagem comum.
+- `manager/subtask_limits.rs` (ADR 0060): os três limites de subtarefas que mudam pelo app sem reiniciar (ambiente, depois
+  banco, depois padrão). **Leia o limite por `Manager::limits` na hora de conferir, sem guardar cópia.**
 - `service_vars.rs` (ADR 0037): as marcas `{port}`, `{port.<nome>}` e `{data}` que deixam um serviço rodar na pasta
   do projeto e na worktree de cada tarefa. **Só nos valores do ambiente e na URL de saúde, nunca no texto do
   comando**, nem no `env_file` (conteúdo do projeto); quem dá a porta e a pasta é o daemon. Serviço sem nenhuma

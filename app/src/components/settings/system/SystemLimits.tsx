@@ -1,22 +1,31 @@
+import { useId, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { RefreshCwIcon, XIcon } from "lucide-react";
+import { RefreshCwIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { AGENT_LABEL, api, type SystemInfo } from "@/api";
+import { Input } from "@ui-sdk/react/input";
+import { AGENT_LABEL, api, type SubtaskLimit, type SubtaskLimits, type SystemInfo } from "@/api";
 import { AgentFace } from "@/components/TaskFace";
 import { SystemRow, SystemRows } from "@/components/settings/system/SystemRow";
+import { useSaveSubtaskLimits } from "@/lib/daemon";
 import { count, shortId } from "@/lib/format";
 import { cacheFor, duration, every } from "@/lib/system-diagnostics";
+import { fieldLabel, systemField } from "@/lib/system-fields";
 
 /** Orquestração e fila: MCP, níveis e tetos das subtarefas e a fila por projeto. */
 export function OrchestrationRows({ info }: { info: SystemInfo }) {
   const { t } = useTranslation();
   const limits = info.limits;
+  const editable = info.subtask_limits;
+  // Um daemon antigo não manda `subtask_limits`: a linha só mostra o valor.
+  const subtaskRow = (id: string, field: keyof SubtaskLimits) => editable
+    ? <SubtaskLimitRow id={id} field={field} limit={editable[field]} />
+    : <SystemRow id={id}>{count(limits[field])}</SystemRow>;
   return (
     <SystemRows>
       <SystemRow id="mcp" mono copy={info.mcp_url}>{info.mcp_url ?? t("settings.system.mcpOff")}</SystemRow>
-      <SystemRow id="maxDepth">{count(limits.max_depth)}</SystemRow>
-      <SystemRow id="maxActive">{count(limits.max_active)}</SystemRow>
+      {subtaskRow("maxDepth", "max_depth")}
+      {subtaskRow("maxActive", "max_active")}
       {limits.work_retries != null && (
         <>
           <SystemRow id="workRetries">{count(limits.work_retries)}</SystemRow>
@@ -25,7 +34,7 @@ export function OrchestrationRows({ info }: { info: SystemInfo }) {
           <SystemRow id="workFallback" mono={limits.work_fallback_preset != null}>{limits.work_fallback_preset ?? t("settings.system.mcpOff")}</SystemRow>
         </>
       )}
-      <SystemRow id="maxTreeTasks">{count(limits.max_tree_tasks)}</SystemRow>
+      {subtaskRow("maxTreeTasks", "max_tree_tasks")}
       {limits.tree_tasks_window_hours != null && (
         <SystemRow id="treeTasksWindow">
           {limits.tree_tasks_window_hours > 0
@@ -56,6 +65,58 @@ export function OrchestrationRows({ info }: { info: SystemInfo }) {
         </SystemRow>
       )}
     </SystemRows>
+  );
+}
+
+/** Um limite de subtarefas: salva no Enter ou ao sair do campo, e o daemon aplica na hora. Travado se a variável o define. */
+function SubtaskLimitRow({ id, field, limit }: { id: string; field: keyof SubtaskLimits; limit: SubtaskLimit }) {
+  const { t } = useTranslation();
+  const save = useSaveSubtaskLimits();
+  const [draft, setDraft] = useState<string | null>(null);
+  const hint = useId();
+  const row = systemField(id);
+  const label = row ? fieldLabel(row, t) : id;
+  const change = (value: number | null) => save.mutate({ [field]: value }, { onSettled: () => setDraft(null) });
+  const commit = () => {
+    if (draft === null || save.isPending) return;
+    const typed = Number(draft);
+    const next = draft.trim() && Number.isFinite(typed) ? Math.max(limit.min, Math.min(limit.max, Math.round(typed))) : limit.value;
+    if (next === limit.value) return setDraft(null);
+    setDraft(String(next));
+    change(next);
+  };
+  return (
+    <SystemRow id={id} origin={limit.locked ? "env" : limit.saved != null ? "app" : "default"}
+      action={!limit.locked && limit.saved != null && (
+        <Button type="button" aria-label={t("settings.reset", { label })} title={t("settings.reset", { label })}
+          disabled={save.isPending} onClick={() => change(null)}
+          className="text-muted-fg h-auto self-center border-transparent bg-transparent p-1 shadow-none">
+          <RotateCcwIcon aria-hidden className="size-3.5" />
+        </Button>
+      )}
+      detail={(
+        <>
+          <span id={hint}>
+            {limit.locked
+              ? t("settings.system.limitLocked", { name: limit.env_var })
+              : t(`settings.system.${id}Hint`, { min: limit.min, max: limit.max, default: limit.default })}
+            {limit.locked && limit.saved != null && ` ${t("settings.system.limitKept", { value: limit.saved })}`}
+          </span>
+          {save.isError && (
+            <span role="alert" className="text-failed block">{t("settings.system.limitError", { error: save.error.message })}</span>
+          )}
+        </>
+      )}>
+      <Input type="number" inputMode="numeric" step={1} min={limit.min} max={limit.max} className="w-24 tabular-nums"
+        aria-label={label} aria-describedby={hint} disabled={limit.locked}
+        value={draft ?? String(limit.value)}
+        onChange={(e) => {
+          if (save.isError) save.reset();
+          setDraft(e.currentTarget.value);
+        }}
+        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+        onBlur={commit} />
+    </SystemRow>
   );
 }
 

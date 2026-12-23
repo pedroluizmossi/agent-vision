@@ -268,7 +268,7 @@
       "from": "manager",
       "to": "worktree",
       "label": "create_worktree",
-      "note": "Com vaga na árvore: AV_MAX_SUBTASKS (4) rodando, por ordem de chegada. Confere de novo a tarefa revisada; a worktree nasce do commit atual.",
+      "note": "Com vaga na árvore: AV_MAX_SUBTASKS (10) rodando, por ordem de chegada. Confere de novo a tarefa revisada; a worktree nasce do commit atual.",
       "y": 818
     },
     {
@@ -552,7 +552,7 @@
       "dot": "rose",
       "title": "Limites e fila da árvore",
       "items": [
-        "AV_MAX_SUBTASKS (padrão 4): só as que rodam. Acima disso a subtarefa espera na fila; delegate não é recusado",
+        "AV_MAX_SUBTASKS (padrão 10): só as que rodam. Acima disso a subtarefa espera na fila; delegate não é recusado",
         "AV_MAX_TREE_TASKS (padrão 50): total criado na árvore",
         "AV_MAX_DEPTH (padrão 2): no último nível a tarefa nem recebe as ferramentas",
         "Turno de entrega, mensagem do usuário e revisão automática não disputam vaga"

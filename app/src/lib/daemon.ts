@@ -56,7 +56,7 @@ export {
   agentsQuery,
   useAgentFeature, useAgents,
   useDaemonShell,
-  useSystem,
+  useSaveSubtaskLimits, useSystem,
   useCheckSuites,
   useHealth,
   useSystemTools,

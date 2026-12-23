@@ -47,7 +47,7 @@ impl Manager {
     /// Com `AV_RESUME_INTERRUPTED`, continua pela sessão da CLI as tarefas do usuário que o
     /// reinício interrompeu (as subtarefas ficam a cargo de quem as delegou). Vale uma vez.
     pub fn resume_interrupted(&self) -> usize {
-        if !self.inner.limits.resume_interrupted {
+        if !self.limits().resume_interrupted {
             return 0;
         }
         let ids = std::mem::take(&mut *self.inner.interrupted.lock().unwrap());
@@ -305,7 +305,7 @@ impl Manager {
         })
         .map(|t| t.spec.auto_retry);
         let attempt = retry_attempt(chain);
-        let delay = Duration::from_secs(self.inner.limits.retry_delay_secs.saturating_mul(attempt));
+        let delay = Duration::from_secs(self.limits().retry_delay_secs.saturating_mul(attempt));
         let mgr = self.clone();
         let id = task.id;
         tokio::spawn(async move {
@@ -807,7 +807,7 @@ impl Manager {
     /// Vaga que a tarefa precisa esperar antes de rodar: só tarefas do usuário, com limite
     /// configurado. Subtarefas não entram na fila (quem as espera ocupa uma vaga).
     pub(super) fn slot_for(&self, task: &Task) -> Option<Arc<tokio::sync::Semaphore>> {
-        let limit = self.inner.limits.max_running?;
+        let limit = self.limits().max_running?;
         if task.parent_id.is_some() {
             return None;
         }

@@ -540,7 +540,7 @@ export type BuiltinProvider = "github" | "azure_devops";
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "subtask_limits_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
 
 /**
  * Prazo do cache de prompt de uma conta do Claude Code (ADR 0028), passado à CLI por
@@ -2405,6 +2405,32 @@ export type StatuslineState = "none" | "other" | "installed";
  * Por que um turno parou antes de acabar.
  */
 export type StopReason = "max_turns" | "aborted" | "error";
+
+/**
+ * Um limite como o app o mostra.
+ */
+export type SubtaskLimit = { 
+/**
+ * O valor em uso.
+ */
+value: number, 
+/**
+ * O que está salvo no banco; `null` sem escolha. Com `locked`, está guardado mas não vale.
+ */
+saved: number | null, default: number, 
+/**
+ * A faixa aceita ao salvar.
+ */
+min: number, max: number, env_var: string, 
+/**
+ * A variável está definida com um valor válido: ela vale, e o campo não muda pela API.
+ */
+locked: boolean, };
+
+/**
+ * Os três limites (`subtask_limits` de `GET /api/system` e a resposta de `PUT /api/subtask-limits`).
+ */
+export type SubtaskLimits = { max_active: SubtaskLimit, max_depth: SubtaskLimit, max_tree_tasks: SubtaskLimit, };
 
 /**
  * Os modos de permissão que uma sugestão liga: os que não mudam a autonomia da tarefa.

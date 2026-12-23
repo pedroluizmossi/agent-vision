@@ -322,6 +322,7 @@ export function useDaemonSync(): Connection {
           qc.setQueryData<AgentLimits[]>(keys.limits, (list) =>
             list ? upsertLimits(list, bus.data) : list);
         }
+        else if (bus.kind === "subtask_limits_changed") void qc.invalidateQueries({ queryKey: ["system"], exact: true });
         else if (bus.kind === "sessions_changed") invalidateSessions(qc, bus.data);
         else if (bus.kind === "services_changed") void qc.invalidateQueries({ queryKey: SERVICES_KEY });
         else if (bus.kind === "service_suggestions_changed") void invalidateServiceSuggestions(qc, bus.data.project_id);

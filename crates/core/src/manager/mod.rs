@@ -4,7 +4,8 @@
 //! Um `impl Manager` por assunto: `runner` (o `Runner`: esperas, execução da CLI, eventos e fim do
 //! turno), `live` (o processo vivo do Claude Code, ADR 0028), `tasks` (ciclo de vida),`task_data` (consulta e manutenção), `delegation`, `projects` (e
 //! worktrees), `presets` (e modelos de tarefa), `services` (configurações da janela Serviços), `accounts`, `sessions` (indexação e comms), `limits`,
-//! `login` (login das CLIs, a pedido do assistente), `settings` e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
+//! `login` (login das CLIs, a pedido do assistente), `settings`, `subtask_limits` (os limites de subtarefas que o usuário
+//! muda) e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
 //!
 //! # Regras das tarefas
 //!
@@ -61,7 +62,7 @@
 //! - **Ordem das travas** (`Inner.claims`, não reentrante): o bot (o teto de execuções por evento,
 //!   `manager/bots.rs`), depois o projeto do terminal ou `client_ref`, depois a
 //!   tarefa de cima (a raiz, o pai), depois a filha, por fim o item planejado. Quem cancela ou entrega segura
-//!   uma tarefa de cada vez. `running`, `merging` e `live` são folhas: ninguém pega `claims` com uma delas na
+//!   uma tarefa de cada vez. `running`, `merging`, `live` e `limits` são folhas: ninguém pega `claims` com uma delas na
 //!   mão. Quem fecha um processo vivo segurando `claims` (terminal, mesclar, apagar) espera a árvore sair; o dono
 //!   do processo (`live::Actor`) nunca espera `claims` no laço dele: abrir o turno da CLI roda à parte.
 //! - **Sessão viva do Claude Code** (`live`, ADR 0028): um processo por tarefa, aberto no primeiro turno e
@@ -115,6 +116,8 @@ mod sessions;
 mod settings;
 mod slots;
 mod stats;
+mod subtask_limits;
+pub use subtask_limits::{PinnedLimits, SubtaskLimit, SubtaskLimits, SubtaskLimitsPatch};
 mod task_data;
 mod tasks;
 mod terminal;
@@ -325,7 +328,13 @@ struct Inner {
     /// Token de cada tarefa no `/mcp/{id}`, só em memória: criado quando o turno abre e apagado
     /// quando ele acaba e no desligamento ([`Manager::task_token_matches`]).
     task_tokens: Mutex<HashMap<Uuid, String>>,
-    limits: Limits,
+    /// Os limites em uso ([`Manager::limits`]). Os de subtarefas mudam com o daemon no ar ([`subtask_limits`]): leia na
+    /// hora de conferir. Trava folha.
+    limits: std::sync::RwLock<Limits>,
+    /// Os da subida: o ambiente e o padrão, sem o que o usuário salvou.
+    startup_limits: Limits,
+    /// Uma mudança dos limites de subtarefas por vez.
+    saving_limits: Mutex<()>,
     /// Vagas por projeto (ou pasta fora de projetos) quando `limits.max_running` existe.
     slots: Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>,
     /// Tarefas do usuário que este reinício interrompeu e que podem continuar pela sessão.
@@ -464,6 +473,9 @@ pub struct ProjectRepoStatus {
 /// Limites do gerenciador e validade do cache de estado do GitHub.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct Limits {
+    /// Quais dos limites de subtarefas o ambiente define ([`subtask_limits`]).
+    #[serde(skip)]
+    pub pinned: PinnedLimits,
     /// Níveis de subtarefa abaixo da tarefa do usuário (`AV_MAX_DEPTH`).
     pub max_depth: u32,
     /// Subtarefas rodando ao mesmo tempo, por árvore; as outras esperam na fila (`AV_MAX_SUBTASKS`).
@@ -529,8 +541,9 @@ pub const LIVE_SESSIONS: usize = 4;
 impl Default for Limits {
     fn default() -> Self {
         Self {
+            pinned: PinnedLimits::default(),
             max_depth: 2,
-            max_active: 4,
+            max_active: 10,
             max_tree_tasks: 50,
             tree_tasks_window_hours: TREE_TASKS_WINDOW_HOURS,
             work_retries: 1,
@@ -555,33 +568,44 @@ impl Default for Limits {
 
 impl Limits {
     pub fn from_env() -> Self {
-        fn var<T: std::str::FromStr>(name: &str) -> Option<T> {
-            std::env::var(name).ok()?.trim().parse().ok()
+        Self::from_vars(|name| std::env::var(name).ok())
+    }
+
+    /// [`Limits::from_env`] sobre qualquer fonte de variáveis (os testes não mexem no ambiente do processo).
+    fn from_vars(get: impl Fn(&str) -> Option<String>) -> Self {
+        fn parse<T: std::str::FromStr>(value: Option<String>) -> Option<T> {
+            value?.trim().parse().ok()
         }
         let default = Self::default();
+        let (max_depth, max_active, max_tree_tasks) = (parse(get("AV_MAX_DEPTH")), parse(get("AV_MAX_SUBTASKS")), parse(get("AV_MAX_TREE_TASKS")));
         Self {
-            max_depth: var("AV_MAX_DEPTH").unwrap_or(default.max_depth),
+            pinned: PinnedLimits {
+                max_active: max_active.is_some(),
+                max_depth: max_depth.is_some(),
+                max_tree_tasks: max_tree_tasks.is_some(),
+            },
+            max_depth: max_depth.unwrap_or(default.max_depth),
             // Com 0 nenhuma subtarefa abriria: o mínimo é 1.
-            max_active: var("AV_MAX_SUBTASKS").unwrap_or(default.max_active).max(1),
-            max_tree_tasks: var("AV_MAX_TREE_TASKS").unwrap_or(default.max_tree_tasks),
-            tree_tasks_window_hours: var("AV_TREE_TASKS_WINDOW_HOURS").unwrap_or(default.tree_tasks_window_hours),
-            work_retries: var("AV_WORK_RETRIES").unwrap_or(default.work_retries),
-            work_corrections: var("AV_WORK_CORRECTIONS").unwrap_or(default.work_corrections),
-            work_timeout_secs: var("AV_WORK_TIMEOUT_SECS").filter(|n| (1..=86400).contains(n)),
-            work_fallback_preset: var("AV_WORK_FALLBACK_PRESET"),
-            max_running: var::<usize>("AV_MAX_RUNNING").filter(|n| *n > 0),
-            retry_delay_secs: var("AV_RETRY_DELAY").unwrap_or(default.retry_delay_secs),
-            prune_days: var::<u32>("AV_PRUNE_DAYS").filter(|d| *d > 0),
-            resume_interrupted: std::env::var("AV_RESUME_INTERRUPTED")
-                .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on")),
-            github_status_secs: var("AV_GITHUB_STATUS_SECS").unwrap_or(default.github_status_secs),
-            live_sessions: var("AV_LIVE_SESSIONS").unwrap_or(LIVE_SESSIONS),
+            max_active: max_active.unwrap_or(default.max_active).max(1),
+            max_tree_tasks: max_tree_tasks.unwrap_or(default.max_tree_tasks),
+            tree_tasks_window_hours: parse(get("AV_TREE_TASKS_WINDOW_HOURS")).unwrap_or(default.tree_tasks_window_hours),
+            work_retries: parse(get("AV_WORK_RETRIES")).unwrap_or(default.work_retries),
+            work_corrections: parse(get("AV_WORK_CORRECTIONS")).unwrap_or(default.work_corrections),
+            work_timeout_secs: parse(get("AV_WORK_TIMEOUT_SECS")).filter(|n| (1..=86400).contains(n)),
+            work_fallback_preset: parse(get("AV_WORK_FALLBACK_PRESET")),
+            max_running: parse::<usize>(get("AV_MAX_RUNNING")).filter(|n| *n > 0),
+            retry_delay_secs: parse(get("AV_RETRY_DELAY")).unwrap_or(default.retry_delay_secs),
+            prune_days: parse::<u32>(get("AV_PRUNE_DAYS")).filter(|d| *d > 0),
+            resume_interrupted: get("AV_RESUME_INTERRUPTED")
+                .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on")),
+            github_status_secs: parse(get("AV_GITHUB_STATUS_SECS")).unwrap_or(default.github_status_secs),
+            live_sessions: parse(get("AV_LIVE_SESSIONS")).unwrap_or(LIVE_SESSIONS),
             // Com 0 o processo fecharia no fim de todo turno: o mínimo é 1 s.
-            live_idle_secs: var("AV_LIVE_IDLE_SECS").unwrap_or(default.live_idle_secs).max(1),
-            live_background_secs: var("AV_LIVE_BACKGROUND_SECS").unwrap_or(default.live_background_secs).max(1),
-            permission_timeout_secs: var("AV_PERMISSION_TIMEOUT_SECS").unwrap_or(default.permission_timeout_secs).max(1),
-            bot_runs_per_hour: var("AV_BOT_RUNS_PER_HOUR").unwrap_or(default.bot_runs_per_hour),
-            assistant_actions_per_hour: var("AV_ASSISTANT_ACTIONS_PER_HOUR").unwrap_or(default.assistant_actions_per_hour),
+            live_idle_secs: parse(get("AV_LIVE_IDLE_SECS")).unwrap_or(default.live_idle_secs).max(1),
+            live_background_secs: parse(get("AV_LIVE_BACKGROUND_SECS")).unwrap_or(default.live_background_secs).max(1),
+            permission_timeout_secs: parse(get("AV_PERMISSION_TIMEOUT_SECS")).unwrap_or(default.permission_timeout_secs).max(1),
+            bot_runs_per_hour: parse(get("AV_BOT_RUNS_PER_HOUR")).unwrap_or(default.bot_runs_per_hour),
+            assistant_actions_per_hour: parse(get("AV_ASSISTANT_ACTIONS_PER_HOUR")).unwrap_or(default.assistant_actions_per_hour),
         }
     }
 }
@@ -726,6 +750,7 @@ impl Manager {
             .into_iter()
             .map(|l| ((l.agent, l.account.clone()), l))
             .collect();
+        let current_limits = subtask_limits::at_startup(&store, limits)?;
         let (bus, _) = broadcast::channel(4096);
         let manager = Self {
             inner: Arc::new(Inner {
@@ -766,7 +791,9 @@ impl Manager {
                 orchestration: OnceLock::new(),
                 agy_bridge: OnceLock::new(),
                 task_tokens: Mutex::new(HashMap::new()),
-                limits,
+                limits: std::sync::RwLock::new(current_limits),
+                startup_limits: limits,
+                saving_limits: Mutex::default(),
                 slots: Mutex::new(HashMap::new()),
                 interrupted: Mutex::new(interrupted),
                 bus_lagged: Default::default(),
@@ -831,8 +858,9 @@ impl Manager {
         Ok(manager)
     }
 
+    /// Os limites em uso agora.
     pub fn limits(&self) -> Limits {
-        self.inner.limits
+        *self.inner.limits.read().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Troca a pasta da biblioteca de skills (a subida usa a pasta ao lado do banco; os testes, outra).

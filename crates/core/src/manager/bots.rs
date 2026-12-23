@@ -311,7 +311,7 @@ impl Manager {
         {
             return Ok(task);
         }
-        let cap = self.inner.limits.bot_runs_per_hour;
+        let cap = self.limits().bot_runs_per_hour;
         if cap > 0 && self.bot_event_runs_last_hour(bot).map_err(EventRunError::Failed)? >= cap as usize {
             return Err(EventRunError::Capped(format!("teto de {cap} execuções por hora atingido")));
         }

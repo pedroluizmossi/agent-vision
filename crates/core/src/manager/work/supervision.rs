@@ -12,7 +12,7 @@ use crate::model::{AgentKind, Delivery, FailureKind, Preset, Task, TaskStatus};
 
 impl Manager {
     pub(in crate::manager) fn fallback(&self, parent: &Task, failed: AgentKind) -> Result<Option<Preset>> {
-        let Some(id) = self.inner.limits.work_fallback_preset else {
+        let Some(id) = self.limits().work_fallback_preset else {
             return Ok(None);
         };
         let Some(lead) = self.work_coordinated(parent.id)? else {
@@ -41,7 +41,7 @@ impl Manager {
             "SELECT count(*), count(*) FILTER (WHERE action='correction'), count(*) FILTER (WHERE action='answer') FROM work_steps WHERE parent=?1 AND item=?2",
             params![parent.to_string(), item.to_string()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))
         ).map_err(anyhow::Error::from)?;
-        let limit = u32::from(self.inner.limits.work_corrections);
+        let limit = u32::from(self.limits().work_corrections);
         // Uma resposta por rodada, inclusive na inicial. Perguntas sucessivas não perpetuam o plano.
         if answering && answers > limit {
             return Err(conflict(
@@ -137,7 +137,7 @@ impl Manager {
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )?)
         })?;
-        if !missing && transient && !repeated && retries < u32::from(self.inner.limits.work_retries) {
+        if !missing && transient && !repeated && retries < u32::from(self.limits().work_retries) {
             let prompt = format!(
                 "Recuperação automática do item {id}. Confira o que já foi feito antes de continuar. Não repita efeitos externos.\n\n{}",
                 child.spec.prompt

@@ -185,7 +185,7 @@ impl Manager {
     /// O nível padrão e o teto por hora.
     pub fn assistant_settings(&self) -> Result<AssistantSettings> {
         let level = self.inner.store.setting(assistant::LEVEL_SETTING)?.as_deref().and_then(AssistantLevel::parse).unwrap_or_default();
-        Ok(AssistantSettings { level, actions_per_hour: self.inner.limits.assistant_actions_per_hour })
+        Ok(AssistantSettings { level, actions_per_hour: self.limits().assistant_actions_per_hour })
     }
 
     /// Muda o nível padrão. Só por rota do token mestre.
@@ -861,7 +861,7 @@ impl Manager {
 
     /// Políticas exibidas na prévia e conferidas de novo antes de gravar o plano.
     fn supervision_preview(&self) -> Result<Value> {
-        let limits = self.inner.limits;
+        let limits = self.limits();
         let fallback = match limits.work_fallback_preset {
             Some(id) => self.presets()?.into_iter().find(|p| p.id == id)
                 .map(|p| json!({"id":id, "name":p.name, "revision":p.updated_at})),
@@ -925,7 +925,7 @@ impl Manager {
         let mut refs = Vec::new();
         let mut referenced = Vec::new();
         if new_plan || arguments.get("work_id").is_some() {
-            if conversation.parent_id.is_some() || self.inner.limits.max_depth < 2 || autonomy == Autonomy::ReadOnly
+            if conversation.parent_id.is_some() || self.limits().max_depth < 2 || autonomy == Autonomy::ReadOnly
                 || preset.as_ref().is_some_and(|p| p.delegates_to.is_empty())
             {
                 return Err(invalid("a coordenação exige o Assistente principal e permissão para delegar em dois níveis"));
@@ -969,7 +969,7 @@ impl Manager {
             "work_title": work.map(|w| &w.fields.title),
             "preset_revision": preset.as_ref().map(|p| p.updated_at),
             "plan": plan, "new_plan": new_plan, "refs": refs, "referenced": referenced,
-            "max_active": self.inner.limits.max_active,
+            "max_active": self.limits().max_active,
             "supervision": work.map(|_| self.supervision_preview()).transpose()?,
             "project_name": project.name,
             "cwd": project.path,
@@ -1032,10 +1032,21 @@ impl Manager {
                     if project.paused || conversation.closed_at.is_some() || conversation.status == crate::TaskStatus::Cancelled {
                         return Err(invalid("projeto pausado ou conversa encerrada"));
                     }
-                    if arguments["max_active"] != json!(self.inner.limits.max_active)
-                        || arguments["supervision"] != self.supervision_preview()?
-                        || self.inner.limits.max_depth < 2 || arguments["cwd"] != project.path
-                    {
+                    // O usuário aprova o que a prévia mostrou, e os limites podem ter mudado em Configurações.
+                    let limits = self.limits();
+                    if arguments["max_active"] != json!(limits.max_active) {
+                        return Err(invalid(format!(
+                            "o limite de subtarefas simultâneas mudou de {} para {} depois desta prévia. Peça uma nova prévia",
+                            arguments["max_active"], limits.max_active
+                        )));
+                    }
+                    if limits.max_depth < 2 {
+                        return Err(invalid(format!(
+                            "a coordenação precisa de dois níveis de subtarefas, e o limite agora é {}. Aumente-o em Configurações → Sistema e peça uma nova prévia",
+                            limits.max_depth
+                        )));
+                    }
+                    if arguments["supervision"] != self.supervision_preview()? || arguments["cwd"] != project.path {
                         return Err(invalid("a pasta ou os limites mudaram. Peça uma nova prévia"));
                     }
                     if arguments["preset"].is_string() {

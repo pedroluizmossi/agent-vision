@@ -4,7 +4,7 @@ import { CircleHelpIcon } from "lucide-react";
 import { CopyButton } from "@/components/CopyButton";
 import { cx } from "@/lib/cx";
 import { openExternal } from "@/lib/links";
-import { fieldDoc, fieldLabel, fieldOrigin, systemField, type SystemField } from "@/lib/system-fields";
+import { fieldDoc, fieldLabel, fieldOrigin, systemField, type FieldOrigin, type SystemField } from "@/lib/system-fields";
 
 /** O que todas as linhas da aba precisam saber: as variáveis definidas no daemon (`env_set`). */
 export const SystemRowContext = createContext<{ envSet?: readonly string[] }>({});
@@ -22,7 +22,7 @@ export function SystemRows({ children, label }: { children: ReactNode; label?: s
  * Uma linha padrão: rótulo, valor efetivo, a variável `AV_*` (com copiar), se é o padrão, a ajuda e o botão
  * de copiar o valor. `id` é a linha do registro (`lib/system-fields.ts`), achada pela busca e pela "Atenção".
  */
-export function SystemRow({ id, children, mono, copy, tone, detail, action }: {
+export function SystemRow({ id, children, mono, copy, tone, detail, action, origin }: {
   id: string;
   children: ReactNode;
   mono?: boolean;
@@ -32,6 +32,8 @@ export function SystemRow({ id, children, mono, copy, tone, detail, action }: {
   /** Linha a mais abaixo do valor (motivo, aviso). */
   detail?: ReactNode;
   action?: ReactNode;
+  /** De onde vem o valor, quando a linha sabe mais que o `env_set`. */
+  origin?: FieldOrigin;
 }) {
   const { t } = useTranslation();
   const field = systemField(id);
@@ -52,17 +54,17 @@ export function SystemRow({ id, children, mono, copy, tone, detail, action }: {
           {action}
         </span>
         {detail && <span className="text-muted-fg min-w-0 text-xs break-words">{detail}</span>}
-        <FieldMeta field={field} label={label} />
+        <FieldMeta field={field} label={label} origin={origin} />
       </dd>
     </div>
   );
 }
 
 /** A variável da linha, de onde vem o valor e o link de ajuda; também nas linhas próprias (CLIs, ferramentas). */
-export function FieldMeta({ field, label }: { field: SystemField; label: string }) {
+export function FieldMeta({ field, label, origin: known }: { field: SystemField; label: string; origin?: FieldOrigin }) {
   const { t } = useTranslation();
   const { envSet } = useContext(SystemRowContext);
-  const origin = fieldOrigin(field, envSet);
+  const origin = known ?? fieldOrigin(field, envSet);
   return (
     <span className="text-muted-fg flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
       {field.env?.map((name) => (
