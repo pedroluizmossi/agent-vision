@@ -84,6 +84,10 @@ export interface TranscriptMetadata {
   notices?: NoticeLine[];
   /** O plano inteiro que o agent mandou neste turno (o `todo_list` do Codex); o último vale. */
   plan?: PlanItem[];
+  /** Dá para voltar a esta mensagem do usuário: o `seq` dela no log (ADR 0059). */
+  rewindTo?: number;
+  /** A conversa voltou para logo depois desta mensagem, com tantos arquivos. */
+  rewound?: { files: number };
   /** Os comandos de barra que a CLI informou no começo do turno (`session_started`). */
   commands?: string[];
 }
@@ -167,9 +171,28 @@ export function createTranscript() {
           role: "user",
           parts: [{ type: "text", content: e.text }],
           createdAt: new Date(e.ts),
-          ...(e.attachments?.length ? { metadata: { attachments: e.attachments } } : {}),
+          ...(e.attachments?.length || (e.message_id && messages.length)
+            ? { metadata: { ...(e.attachments?.length && { attachments: e.attachments }), ...(e.message_id && messages.length > 0 && { rewindTo: e.seq }) } }
+            : {}),
         });
         break;
+      case "rewound": {
+        // O que saiu do contexto do agent sai da tela; o log continua com tudo.
+        const at = messages.findIndex((m) => m.id === `u-${e.to}`);
+        if (at < 0) break;
+        for (const gone of messages.splice(at)) touched.delete(gone);
+        // Uma lista nova: a publicada está com quem desenha a tela.
+        published = published.slice(0, at);
+        assistant = null;
+        turn = null;
+        pendingWithoutId = [];
+        const last = messages.at(-1);
+        if (last) {
+          last.metadata = { ...last.metadata, rewound: { files: e.files?.length ?? 0 } };
+          touched.add(last);
+        }
+        break;
+      }
       case "delivery": {
         turns++;
         assistant = null;

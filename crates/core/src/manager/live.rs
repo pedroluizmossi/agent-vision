@@ -148,6 +148,11 @@ enum Cmd {
     AwaitReady(oneshot::Sender<Result<(), String>>),
     /// Escreve uma linha JSON-RPC e espera a resposta com `request_id` (Codex `app-server`).
     RawRequest(String, String, oneshot::Sender<Result<(), String>>),
+    /// Um pedido que não é turno (`adapters::ops`), montado com o id que o dono der. É o único cujo payload sai do
+    /// [`Actor`]: o `initialize` nunca vai por aqui.
+    Query(Box<dyn FnOnce(&str) -> String + Send>, oneshot::Sender<Result<serde_json::Value, String>>),
+    /// Os avisos desta thread do Codex (a cópia de uma pergunta paralela) vão para quem a abriu, e não para o turno.
+    Watch(String, mpsc::UnboundedSender<serde_json::Value>),
     /// Um controle, com quem espera a resposta (só sucesso ou erro, nunca o payload).
     Control(Control, Option<oneshot::Sender<Result<(), String>>>),
     /// Encerra todos os comandos da sessão ([`adapters::live::leaves_commands`]), com quem espera a confirmação.
@@ -179,6 +184,8 @@ pub(super) enum Close {
     Killed,
     /// Encerrada manualmente pelo usuário (aba Sistema).
     User,
+    /// A conversa voltou a uma mensagem ou foi copiada (`session_ops`): o próximo turno reabre no ponto novo.
+    Rewound,
     /// O `Manager` foi largado.
     Dropped,
 }
@@ -207,6 +214,7 @@ impl Close {
             Close::Session => "a sessão foi continuada numa tarefa nova",
             Close::Killed => "o processo foi encerrado à força",
             Close::User => "encerrada pelo usuário",
+            Close::Rewound => "a conversa mudou de ponto",
             Close::Dropped => "o daemon largou a sessão",
         }
     }
@@ -327,6 +335,24 @@ impl LiveHandle {
         }
     }
 
+    /// Manda um pedido que não é turno e espera a resposta até `wait` ([`Cmd::Query`]).
+    pub(super) async fn query(&self, build: impl FnOnce(&str) -> String + Send + 'static, wait: Duration) -> Result<serde_json::Value, String> {
+        let (tx, rx) = oneshot::channel();
+        self.cmd.send(Cmd::Query(Box::new(build), tx)).map_err(|_| "o processo já tinha fechado".to_owned())?;
+        match tokio::time::timeout(wait, rx).await {
+            Ok(Ok(outcome)) => outcome,
+            Ok(Err(_)) => Err("o processo saiu antes de responder".into()),
+            Err(_) => Err(format!("sem resposta em {} s", wait.as_secs())),
+        }
+    }
+
+    /// Recebe os avisos de uma thread do Codex até largar a ponta ([`Cmd::Watch`]).
+    pub(super) fn watch(&self, thread: String) -> mpsc::UnboundedReceiver<serde_json::Value> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let _ = self.cmd.send(Cmd::Watch(thread, tx));
+        rx
+    }
+
     /// Pede o fechamento (`end_session`, stdin fechado e a árvore se não sair a tempo). Não espera.
     pub(super) fn close(&self, why: Close) {
         if self.cmd.send(Cmd::Close(why)).is_err() && self.tree.alive() {
@@ -429,6 +455,11 @@ impl Manager {
     /// na abertura.
     pub(super) fn live_token(&self, id: Uuid) -> Option<String> {
         self.live_map().entries.get(&id).and_then(|e| e.handle.token.clone())
+    }
+
+    /// O processo vivo da tarefa, sem ocupá-lo: para um pedido que não é turno.
+    pub(super) fn live_handle(&self, id: Uuid) -> Option<LiveHandle> {
+        self.live_map().entries.get(&id).map(|e| e.handle.clone())
     }
 
     /// A tarefa tem um processo vivo aberto.
@@ -646,6 +677,8 @@ impl Manager {
         let turn = adapters::Turn {
             prompt: String::new(),
             resume: Some(session.clone()),
+            fork: false,
+            message_id: None,
             orchestration: self.orchestration_for(&task),
             attachments: Vec::new(),
             deliveries: Vec::new(),
@@ -834,6 +867,8 @@ impl Manager {
             attach_by: None,
             hold: 0,
             pending: HashMap::new(),
+            queries: HashMap::new(),
+            watches: HashMap::new(),
             ready: false,
             ready_waiter: None,
             ask,
@@ -1070,6 +1105,10 @@ struct Actor {
     hold: u64,
     /// Controles nossos esperando resposta, pelo `request_id`.
     pending: HashMap<String, Option<oneshot::Sender<Result<(), String>>>>,
+    /// Quem espera o payload de um [`Cmd::Query`], pelo `request_id`.
+    queries: HashMap<String, oneshot::Sender<Result<serde_json::Value, String>>>,
+    /// Quem recebe os avisos de outra thread ([`Cmd::Watch`]).
+    watches: HashMap<String, mpsc::UnboundedSender<serde_json::Value>>,
     /// A CLI já emitiu `ready` (Oh My Pi `--mode rpc`).
     ready: bool,
     ready_waiter: Option<oneshot::Sender<Result<(), String>>>,
@@ -1106,7 +1145,10 @@ fn refuse_closing(cmd: Cmd) {
         Cmd::Control(_, Some(reply)) | Cmd::AwaitReady(reply) | Cmd::RawRequest(_, _, reply) | Cmd::StopCommands(reply) => {
             let _ = reply.send(Err("o processo está fechando".into()));
         }
-        Cmd::Attach(..) | Cmd::Detach(..) | Cmd::Write(_) | Cmd::Control(_, None) | Cmd::Close(_) => {}
+        Cmd::Query(_, reply) => {
+            let _ = reply.send(Err("o processo está fechando".into()));
+        }
+        Cmd::Watch(..) | Cmd::Attach(..) | Cmd::Detach(..) | Cmd::Write(_) | Cmd::Control(_, None) | Cmd::Close(_) => {}
     }
 }
 
@@ -1254,6 +1296,18 @@ impl Actor {
                     let _ = reply.send(Err("a CLI não recebe mais pelo stdin".into()));
                 }
             }
+            Cmd::Query(build, reply) => {
+                self.next += 1;
+                let id = format!("avq-{}", self.next);
+                if self.write(&build(&id)).await {
+                    self.queries.insert(id, reply);
+                } else {
+                    let _ = reply.send(Err("a CLI não recebe mais pelo stdin".into()));
+                }
+            }
+            Cmd::Watch(thread, tx) => {
+                self.watches.insert(thread, tx);
+            }
             Cmd::Control(control, reply) => {
                 self.next += 1;
                 let id = format!("av-{}", self.next);
@@ -1394,7 +1448,28 @@ impl Actor {
         ok
     }
 
+    /// A linha é a resposta de um [`Cmd::Query`], ou um aviso de uma thread em [`Cmd::Watch`]: vai só para quem pediu. Antes
+    /// do leitor da sessão, que tomaria a thread da cópia pela da tarefa.
+    fn aside(&mut self, text: &str) -> bool {
+        self.watches.retain(|_, tx| !tx.is_closed());
+        if self.queries.is_empty() && self.watches.is_empty() {
+            return false;
+        }
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else { return false };
+        if let Some(tx) = adapters::ops::codex_thread_of(&v).and_then(|thread| self.watches.get(thread)) {
+            let _ = tx.send(v);
+            return true;
+        }
+        let Some((id, outcome)) = adapters::ops::reply(self.agent, &v) else { return false };
+        let Some(reply) = self.queries.remove(&id) else { return false };
+        let _ = reply.send(outcome);
+        true
+    }
+
     async fn stdout(&mut self, text: &str) {
+        if self.aside(text) {
+            return;
+        }
         let mut line = adapters::live::read_line(self.agent, text, &mut self.state, &mut self.codex);
         if let Some(tid) = self.codex.thread_id.as_ref() {
             let mut slot = self.thread_id.lock().unwrap_or_else(|p| p.into_inner());
@@ -1664,7 +1739,7 @@ done"#;
         let dummy_spec: crate::model::TaskSpec = serde_json::from_value(serde_json::json!({
             "agent": "claude_code", "prompt": "p", "cwd": std::env::temp_dir(),
         })).unwrap();
-        let dummy_turn = adapters::Turn { prompt: String::new(), resume: None, orchestration: None, attachments: Vec::new(), deliveries: Vec::new(), code_mode: false, subtask: false, asks_user: false };
+        let dummy_turn = adapters::Turn { prompt: String::new(), resume: None, fork: false, message_id: None, orchestration: None, attachments: Vec::new(), deliveries: Vec::new(), code_mode: false, subtask: false, asks_user: false };
         let (handle, rx, claim) = mgr.live_open(id, AgentKind::ClaudeCode, cmd, inv, &dummy_spec, &dummy_turn).await.unwrap();
         handle.detach(rx, claim);
         // O dono sai do laço e fecha, com o processo ainda no mapa (como entre achar o processo e mandar a resposta).
@@ -1698,7 +1773,7 @@ done"#;
         let dummy_spec: crate::model::TaskSpec = serde_json::from_value(serde_json::json!({
             "agent": "claude_code", "prompt": "p", "cwd": std::env::temp_dir(),
         })).unwrap();
-        let dummy_turn = adapters::Turn { prompt: String::new(), resume: None, orchestration: None, attachments: Vec::new(), deliveries: Vec::new(), code_mode: false, subtask: false, asks_user: false };
+        let dummy_turn = adapters::Turn { prompt: String::new(), resume: None, fork: false, message_id: None, orchestration: None, attachments: Vec::new(), deliveries: Vec::new(), code_mode: false, subtask: false, asks_user: false };
         let (handle, rx, first) = mgr.live_open(id, AgentKind::ClaudeCode, cmd, inv, &dummy_spec, &dummy_turn).await.unwrap();
 
         // A ordem ruim, sem depender de carga: o turno seguinte ocupa o processo antes de o fim do primeiro chegar

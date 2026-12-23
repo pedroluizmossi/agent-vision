@@ -1254,6 +1254,20 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[ts(optional, as = "Option<Vec<Attachment>>")]
         attachments: Vec<Attachment>,
+        /// O id com que a mensagem foi mandada à CLI na sessão viva: é por ele que dá para voltar a ela (ADR 0059).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        message_id: Option<String>,
+    },
+    /// A conversa voltou a antes da mensagem `to` (ADR 0059): ela e o que veio depois, até aqui, saíram do contexto do
+    /// agent. Os eventos ficam no log.
+    Rewound {
+        #[ts(type = "number")]
+        to: u64,
+        /// Os arquivos que voltaram junto.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[ts(optional, as = "Option<Vec<String>>")]
+        files: Vec<String>,
     },
     /// O turno foi aberto pelo daemon para entregar o resultado de subtarefas (ADR 0022).
     Delivery {
@@ -2547,6 +2561,10 @@ pub struct AgentInfo {
     /// Caminho resolvido (de `requested`), se encontrado.
     pub path: Option<String>,
     pub available: bool,
+    /// O que esta CLI atende neste daemon (`crate::features`): o app pergunta aqui, e não qual é a CLI.
+    #[serde(default)]
+    #[ts(optional, as = "Option<Vec<crate::features::Feature>>")]
+    pub features: Vec<crate::features::Feature>,
     /// Contas do Claude Code que o daemon conhece (nomes das pastas de configuração), a principal
     /// primeiro; vazio nas outras CLIs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

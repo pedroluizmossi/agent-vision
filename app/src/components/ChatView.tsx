@@ -18,7 +18,7 @@ import { isIdle, type Task } from "@/api";
 import { cx } from "@/lib/cx";
 import { pointerFocusProps } from "@/lib/pointer-focus";
 import { usePromoteChat, useTaskEvents, useTaskTree } from "@/lib/daemon";
-import { ActionButton } from "./ActionButton";
+import { ActionButton, ActionMenuItem } from "./ActionButton";
 import { basename } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { useTaskChat } from "@/lib/task-chat";
@@ -30,6 +30,7 @@ import { Composer, useActiveSubtasks } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
 import { PluginChat, MessageActions, MessageDraft } from "./PluginSurfaces";
 import { LiveTranscript } from "./Transcript";
+import { RewindScope } from "./RewindMessage";
 import { taskRoots } from "./ChangedFiles";
 import { ConversationHeader } from "./ConversationHeader";
 import { WaitReason } from "./WaitReason";
@@ -133,6 +134,7 @@ export function ChatView({ task, compact = false, details }: {
                 <MenuItem onSelect={() => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s })}>
                   {t("panel.openFull")}
                 </MenuItem>
+                {["task.aside", "task.fork"].map((id) => <ActionMenuItem key={id} id={id} target={{ kind: "task", task }} />)}
               </MenuContent>
             </Menu>
           ) : (
@@ -170,12 +172,14 @@ export function ChatView({ task, compact = false, details }: {
           <ScrollAreaContent className={cx("mx-auto flex max-w-4xl flex-col gap-4 py-3", compact ? "px-3" : "px-4")}>
             <HandoffNote task={task} />
             <MessageDraft cwd={task.cwd} update={closed ? undefined : update}>
+              <RewindScope task={closed ? undefined : task} update={update}>
               <MessageActions key={task.id} task={compact ? undefined : task.id}>
                 <TaskFileLinks task={task}>
                   <LiveTranscript streaming={running} key={task.id} messages={chat.messages} running={liveRunning} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)}
                     face={<TaskFaceLine task={task} />} taskFace={(id) => subtaskFace(tree, id)} extras={bots.extras} />
                 </TaskFileLinks>
               </MessageActions>
+              </RewindScope>
             </MessageDraft>
             {!compact && <FailureHint task={task} />}
           </ScrollAreaContent>

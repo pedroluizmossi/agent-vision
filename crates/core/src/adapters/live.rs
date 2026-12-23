@@ -58,7 +58,7 @@ pub(crate) fn turn_message(
         AgentKind::ClaudeCode => session::turn_message(turn, uuid),
         AgentKind::Agy => agy::live_turn_message(spec, turn, uuid),
         AgentKind::Omp => omp::live_turn_message(turn, uuid),
-        AgentKind::Codex => codex::live_turn_message(spec, turn, thread_id.unwrap_or(""), &format!("turn-{uuid}")),
+        AgentKind::Codex => codex::live_turn_message(spec, turn, thread_id.unwrap_or(""), uuid),
     }
 }
 

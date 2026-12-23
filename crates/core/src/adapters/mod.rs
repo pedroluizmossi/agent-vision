@@ -19,6 +19,9 @@ pub(crate) mod live;
 pub(crate) mod agy;
 pub(crate) mod codex;
 pub(crate) mod omp;
+pub(crate) mod ops;
+
+pub use ops::{McpServer, McpState};
 
 pub(crate) use claude::claude_limits;
 pub(crate) use codex::codex_tokens;
@@ -111,6 +114,11 @@ fn token_env(o: &Orchestration) -> (String, String) {
 pub struct Turn {
     pub prompt: String,
     pub resume: Option<String>,
+    /// Continua uma cópia de `resume`, com outro id: a conversa original fica como está. Só no Claude Code; as outras copiam
+    /// antes ([`ops::fork_line`]).
+    pub fork: bool,
+    /// O id da mensagem do usuário deste turno, para achá-la depois na conversa da CLI (voltar a ela).
+    pub message_id: Option<String>,
     /// `None`: a tarefa roda sem as ferramentas de orquestração.
     pub orchestration: Option<Orchestration>,
     /// Arquivos anexados à mensagem (imagens, PDF, texto). As imagens PNG, JPEG, GIF e WebP
@@ -133,6 +141,8 @@ impl Turn {
         Self {
             prompt: spec.prompt.clone(),
             resume: None,
+            fork: false,
+            message_id: None,
             orchestration: None,
             attachments: Vec::new(),
             deliveries: Vec::new(),

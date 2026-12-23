@@ -19,6 +19,7 @@ import { TaskDuration, TreeDuration } from "./LiveTime";
 import { TaskModelUsage } from "./TaskModelUsage";
 import { TaskNotes } from "./TaskNotes";
 import { TaskPullCard } from "./TaskPullCard";
+import { TaskMcp } from "./TaskMcp";
 import { TaskTools } from "./TaskTools";
 import { TaskTree } from "./TaskTree";
 
@@ -65,7 +66,7 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
       sections={{
         background: <ChatBackground task={task} />,
         tree: <TaskTree task={task} tasks={tree} />,
-        tools: <TaskTools task={task} />,
+        tools: <><TaskTools task={task} /><TaskMcp key={task.id} task={task} /></>,
         notes: <TaskNotes key={task.id} task={task} />,
       }}
       environment={<>

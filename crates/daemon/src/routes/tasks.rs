@@ -47,6 +47,11 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/tasks/{id}/deliveries/retry", post(retry_deliveries))
         .route("/api/tasks/{id}/messages", post(send_message))
         .route("/api/tasks/{id}/warm", post(warm_session))
+        // Os pedidos à sessão da CLI fora de um turno (ADR 0059): sem linha em `scopes.rs`, só o token mestre.
+        .route("/api/tasks/{id}/mcp", get(task_mcp))
+        .route("/api/tasks/{id}/aside", post(ask_aside))
+        .route("/api/tasks/{id}/rewind/{seq}", get(rewind_preview).post(rewind_task))
+        .route("/api/tasks/{id}/fork", post(fork_task))
         // Aprovar ou negar uma ferramenta (ADR 0028): sem linha em `scopes.rs`, só o token mestre responde.
         .route("/api/tasks/{id}/permissions/{request_id}", post(answer_permission))
         .route("/api/tasks/{id}/background/{task_id}/stop", post(stop_background))
@@ -747,6 +752,44 @@ async fn warm_session(State(s): State<AppState>, caller: Caller, Path(id): Path<
     }
     let outcome = s.manager.warm_session(id).await?;
     Ok(Json(json!({ "outcome": outcome })).into_response())
+}
+
+/// Os servidores MCP que a CLI da tarefa carregou, os que não conectaram primeiro.
+async fn task_mcp(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
+    Ok(Json(json!({ "servers": s.manager.task_mcp(id).await? })).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TextBody {
+    text: String,
+}
+
+/// Uma pergunta com o contexto da conversa, que não entra nela nem para o turno em andamento.
+async fn ask_aside(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<TextBody>) -> ApiResult {
+    Ok(Json(json!({ "answer": s.manager.ask_aside(id, &body.text).await? })).into_response())
+}
+
+/// O que voltar à mensagem `seq` mudaria.
+async fn rewind_preview(State(s): State<AppState>, Path((id, seq)): Path<(Uuid, u64)>) -> ApiResult {
+    Ok(Json(s.manager.rewind_preview(id, seq).await?).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RewindBody {
+    /// Volta também os arquivos.
+    #[serde(default)]
+    files: bool,
+}
+
+async fn rewind_task(State(s): State<AppState>, Path((id, seq)): Path<(Uuid, u64)>, Json(body): Json<RewindBody>) -> ApiResult {
+    Ok(Json(json!({ "text": s.manager.rewind(id, seq, body.files).await? })).into_response())
+}
+
+/// Uma tarefa nova com uma cópia da conversa.
+async fn fork_task(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<TextBody>) -> ApiResult {
+    Ok((StatusCode::CREATED, Json(s.manager.fork_task(id, body.text).await?)).into_response())
 }
 
 /// A decisão sobre um pedido de permissão.

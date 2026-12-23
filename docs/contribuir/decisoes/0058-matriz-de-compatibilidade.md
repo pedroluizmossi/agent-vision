@@ -20,8 +20,9 @@ avisava quando ficava velha.
 - **Não saber é uma resposta.** "Não levantado" existe para ninguém escrever "não" por palpite. A nota diz se o meio foi
   testado ou só encontrado.
 - **As tabelas da documentação saem do código**, com as versões conferidas, e um teste falha se a página estiver velha.
-- **Quem implementa um recurso novo muda a matriz no mesmo commit.** O primeiro que tiver botão no app leva a resposta para a
-  API: o app pergunta se a CLI tem o recurso, não qual é a CLI.
+- **Quem implementa um recurso novo muda a matriz no mesmo commit.**
+- **O app pergunta se a CLI tem o recurso, não qual é a CLI.** O daemon manda em `AgentInfo.features` o que funciona ali: os que
+  dependem da sessão viva somem quando ela está desligada.
 - **Voltar a conversa e voltar os arquivos são dois recursos.** O `thread/revert` do Codex faz só o primeiro.
 
 ## Alternativas descartadas
@@ -30,7 +31,7 @@ avisava quando ficava velha.
 - **Pôr a resposta no trait `Adapter`.** Ela ficaria em quatro arquivos, e a comparação, que é o que se lê, em nenhum.
 - **Perguntar tudo à CLI ao abrir.** Só o Claude Code informa parte do que aceita. Vale como confirmação de um recurso, quando ele
   for implementado, mas não preenche a matriz.
-- **Expor a matriz na API já.** Nenhuma tela a usaria ainda.
+- **Mandar a matriz inteira na API**, com o que falta e as notas. O app só precisa saber o que funciona.
 
 ## Consequências
 

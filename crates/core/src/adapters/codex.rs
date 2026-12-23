@@ -543,8 +543,11 @@ pub(crate) fn live_stop_commands(id: &str, state: &CodexLiveState) -> Option<Str
 }
 
 /// Inicia um turno (`turn/start`) na thread aberta do `codex app-server`.
-pub(crate) fn live_turn_message(spec: &TaskSpec, turn: &Turn, thread_id: &str, id: &str) -> String {
+/// `uuid`: o id da mensagem, que a CLI guarda no `clientId` dela.
+pub(crate) fn live_turn_message(spec: &TaskSpec, turn: &Turn, thread_id: &str, uuid: &str) -> String {
+    let id = format!("turn-{uuid}");
     let mut params = serde_json::Map::new();
+    params.insert("clientUserMessageId".into(), serde_json::json!(uuid));
     params.insert("threadId".into(), serde_json::json!(thread_id));
     params.insert("input".into(), live_input(turn));
     if let Some(model) = non_empty(&spec.model) {

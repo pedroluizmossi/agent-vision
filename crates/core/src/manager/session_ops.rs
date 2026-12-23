@@ -1,0 +1,422 @@
+//! O que se pede à sessão da CLI fora de um turno (ADR 0059): ver os servidores MCP, perguntar em paralelo, voltar a uma
+//! mensagem e ramificar. O protocolo de cada CLI é de [`crate::adapters::ops`]; quem tem o quê, de [`crate::features`].
+//!
+//! - **Tudo passa pelo processo vivo**: fechado, ele abre como em [`Manager::warm_session`]. A exceção é a pergunta paralela
+//!   do Oh My Pi, um processo à parte numa cópia temporária da sessão.
+//! - **A pergunta paralela nunca muda nada**: a cópia só lê, não entra no log da tarefa e não abre turno. Vale também com um
+//!   turno em andamento. O uso dela não é contado: as CLIs não o informam à parte.
+//! - **Voltar e ramificar só com a tarefa parada**, sob `claims` da conferência ao fim, como quem manda mensagem.
+//! - **Voltar acha a mensagem ou recusa.** Sem certeza de qual é, nada muda. Os arquivos vão antes da conversa: se eles
+//!   falharem, a conversa ainda está inteira.
+//! - **Depois de voltar, o processo fecha.** O turno seguinte reabre a sessão já no ponto novo, sem estado velho do leitor.
+//! - **O log não perde nada**: [`EventKind::Rewound`] diz de onde até onde a conversa saiu do contexto do agent.
+
+use std::time::Duration;
+
+use serde_json::Value;
+use uuid::Uuid;
+
+use super::live::{Close, LiveHandle};
+use super::{Manager, ManagerError, Result, SubmitOptions};
+use crate::adapters::ops::{self, CodexSide, McpServer, Target};
+use crate::features::Feature;
+use crate::model::{AgentKind, Autonomy, BusMessage, EventKind, Task, TaskEvent, WarmOutcome, WorktreeState};
+use crate::store::off_runtime;
+
+/// Prazo de um pedido que a CLI responde sem chamar o modelo.
+const QUERY_TIMEOUT: Duration = Duration::from_secs(20);
+/// Prazo de uma pergunta paralela, que chama o modelo.
+const SIDE_TIMEOUT: Duration = Duration::from_secs(180);
+/// Maior pergunta paralela, em caracteres.
+const MAX_QUESTION: usize = 8_000;
+
+/// O que voltar a uma mensagem faria.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct RewindPreview {
+    /// O texto da mensagem, para escrevê-la de novo.
+    pub text: String,
+    /// Os arquivos que voltariam juntos. `None`: a CLI não volta arquivos.
+    pub files: Option<Vec<String>>,
+    /// Por que os arquivos não podem voltar, na CLI que os volta.
+    pub files_error: Option<String>,
+}
+
+/// Uma mensagem no log: o `seq` e, se dá para voltar a ela, o texto e o `message_id`.
+type Said<'a> = (u64, Option<(&'a str, Option<&'a str>)>);
+
+/// As mensagens do usuário que ainda estão no contexto do agent, sem as desfeitas por uma volta, com o `seq` de cada uma.
+/// Uma entrega de subtarefa também chega à CLI como mensagem, mas não é um ponto de volta (`None`).
+fn standing(events: &[TaskEvent]) -> Vec<Said<'_>> {
+    let mut found: Vec<Said> = Vec::new();
+    for e in events {
+        match &e.kind {
+            EventKind::UserMessage { text, message_id, .. } => found.push((e.seq, Some((text, message_id.as_deref())))),
+            EventKind::Delivery { .. } => found.push((e.seq, None)),
+            EventKind::Rewound { to, .. } => found.retain(|(seq, _)| seq < to),
+            _ => {}
+        }
+    }
+    found
+}
+
+fn target(events: &[TaskEvent], seq: u64) -> Result<Target> {
+    let list = standing(events);
+    let at = list.iter().position(|(s, _)| *s == seq);
+    let Some((at, (text, id))) = at.and_then(|at| Some((at, list[at].1?))) else {
+        return Err(ManagerError::Invalid("esta mensagem não está mais na conversa do agent".into()));
+    };
+    if at == 0 {
+        return Err(ManagerError::Invalid("a primeira mensagem abre a conversa; para mudá-la, use Editar e reenviar".into()));
+    }
+    Ok(Target {
+        message_id: id.map(str::to_owned),
+        text: text.to_owned(),
+        later: list.len() - 1 - at,
+        last_id: list.last().and_then(|(_, m)| *m).and_then(|(_, id)| id).map(str::to_owned),
+    })
+}
+
+fn refused(what: &str) -> impl FnOnce(String) -> ManagerError + '_ {
+    move |reason| ManagerError::Invalid(format!("{what}: {reason}"))
+}
+
+impl Manager {
+    /// `agent` atende `feature` neste daemon.
+    pub(super) fn has_feature(&self, agent: AgentKind, feature: Feature) -> bool {
+        crate::features::support(agent, feature).support.works() && (!feature.needs_live() || self.live_enabled(agent))
+    }
+
+    fn need(&self, task: &Task, feature: Feature) -> Result<()> {
+        if self.has_feature(task.spec.agent, feature) {
+            return Ok(());
+        }
+        Err(ManagerError::Invalid(format!("o {} não oferece isto aqui: {}", task.spec.agent.label(), feature.title())))
+    }
+
+    /// O processo vivo da tarefa, aberto se preciso.
+    async fn session_handle(&self, id: Uuid) -> Result<LiveHandle> {
+        if let Some(handle) = self.live_handle(id) {
+            return Ok(handle);
+        }
+        let reason = match self.warm_session(id).await? {
+            WarmOutcome::NoSession => "a tarefa ainda não tem uma conversa aberta com a CLI",
+            WarmOutcome::NoSlot => "há sessões demais abertas; feche uma ou espere",
+            WarmOutcome::Busy => "a tarefa está abrindo a CLI; tente de novo em instantes",
+            _ => "a CLI não abriu a sessão",
+        };
+        self.live_handle(id).ok_or_else(|| ManagerError::Invalid(reason.into()))
+    }
+
+    /// Os servidores MCP que a CLI da tarefa carregou, e quais não conectaram.
+    pub async fn task_mcp(&self, id: Uuid) -> Result<Vec<McpServer>> {
+        let task = off_runtime(|| self.get_task(id))?;
+        self.need(&task, Feature::McpStatus)?;
+        let handle = self.session_handle(id).await?;
+        let (agent, thread) = (task.spec.agent, handle.thread_id());
+        let answer = handle
+            .query(move |rid| ops::mcp_line(agent, rid, thread.as_deref()).unwrap_or_default(), QUERY_TIMEOUT)
+            .await
+            .map_err(refused("a CLI não disse o estado dos servidores"))?;
+        Ok(ops::mcp_servers(agent, &answer))
+    }
+
+    /// Responde `question` com o contexto da conversa, sem entrar nela nem parar o turno em andamento.
+    pub async fn ask_aside(&self, id: Uuid, question: &str) -> Result<String> {
+        let question = question.trim().to_owned();
+        if question.is_empty() || question.chars().count() > MAX_QUESTION {
+            return Err(ManagerError::Invalid(format!("a pergunta precisa ter de 1 a {MAX_QUESTION} caracteres")));
+        }
+        let task = off_runtime(|| self.get_task(id))?;
+        self.need(&task, Feature::SideQuestion)?;
+        let failed = refused("a pergunta não teve resposta");
+        let answer = match task.spec.agent {
+            AgentKind::Omp => self.aside_in_copy(&task, &question).await,
+            AgentKind::Codex => self.aside_in_thread(&self.session_handle(id).await?, &question).await,
+            agent => {
+                let line = move |rid: &str| ops::side_line(agent, rid, &question).unwrap_or_default();
+                let answer = self.session_handle(id).await?.query(line, SIDE_TIMEOUT).await;
+                answer.and_then(|v| ops::side_answer(&v).ok_or_else(|| "a CLI respondeu vazio".into()))
+            }
+        };
+        answer.map_err(failed)
+    }
+
+    /// Codex: uma cópia da thread, na mesma conexão, que não vai para o disco.
+    async fn aside_in_thread(&self, handle: &LiveHandle, question: &str) -> std::result::Result<String, String> {
+        let thread = handle.thread_id().ok_or("a conversa ainda não abriu")?;
+        let copy = handle.query(move |rid| ops::codex_side_fork(rid, &thread), QUERY_TIMEOUT).await?;
+        let copy = ops::codex_thread(&copy).ok_or("o Codex não disse a cópia que abriu")?;
+        let mut events = handle.watch(copy.clone());
+        let question = question.to_owned();
+        handle.query(move |rid| ops::codex_side_turn(rid, &copy, &question), QUERY_TIMEOUT).await?;
+        let read = async {
+            let mut answer = None;
+            while let Some(v) = events.recv().await {
+                match ops::codex_side_event(&v) {
+                    Some(CodexSide::Text(text)) => answer = Some(text),
+                    Some(CodexSide::Done(outcome)) => return outcome.and_then(|()| answer.ok_or_else(|| "o Codex respondeu vazio".into())),
+                    None => {}
+                }
+            }
+            Err("o processo saiu antes de responder".into())
+        };
+        tokio::time::timeout(SIDE_TIMEOUT, read).await.unwrap_or_else(|_| Err(format!("sem resposta em {} s", SIDE_TIMEOUT.as_secs())))
+    }
+
+    /// Oh My Pi: outro processo, só leitura, numa cópia do arquivo da sessão que some no fim. A pasta da CLI só é lida.
+    async fn aside_in_copy(&self, task: &Task, question: &str) -> std::result::Result<String, String> {
+        let session = task.session_id.clone().ok_or("a tarefa ainda não tem uma conversa aberta com a CLI")?;
+        let homes = self.homes().ok_or("a pasta do Oh My Pi não foi achada")?;
+        let program = self.program_for(task.spec.agent).map_err(|e| e.to_string())?;
+        let mut spec = task.spec.clone();
+        spec.cwd = task.run_dir().to_owned();
+        spec.autonomy = Autonomy::ReadOnly;
+        let agent = spec.agent;
+        let (dir, copy) = tokio::task::spawn_blocking(move || {
+            let file = crate::sessions::session_file(&homes, agent, &session, None).ok_or("o arquivo da sessão não foi achado")?;
+            let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+            let copy = dir.path().join("sessao.jsonl");
+            std::fs::copy(file, &copy).map_err(|e| e.to_string())?;
+            Ok::<_, String>((dir, copy))
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        let inv = crate::adapters::omp::side_invocation(&spec, program, question, dir.path(), &copy);
+        let mut child = crate::process::spawn_agent(&mut self.agent_command(&spec, &inv)).map_err(|e| crate::process::spawn_error(&inv.program, &e))?;
+        let (stdin, stdout) = (child.stdin.take(), child.stdout.take());
+        let run = async {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            if let Some(mut stdin) = stdin {
+                stdin.write_all(inv.stdin.as_bytes()).await.map_err(|e| e.to_string())?;
+            }
+            let mut out = String::new();
+            if let Some(stdout) = stdout {
+                // O teto é contra uma CLI que não para de escrever.
+                stdout.take(16 << 20).read_to_string(&mut out).await.map_err(|e| e.to_string())?;
+            }
+            let mut state = crate::adapters::ParseState::default();
+            let last = out.lines().flat_map(|l| crate::adapters::parse_line(agent, l, &mut state)).filter_map(|e| match e {
+                EventKind::Result { text, is_error, .. } => Some((text.unwrap_or_default(), is_error)),
+                _ => None,
+            });
+            match last.last() {
+                Some((text, false)) if !text.trim().is_empty() => Ok(text.trim().to_owned()),
+                Some((text, true)) if !text.trim().is_empty() => Err(text),
+                _ => Err("o Oh My Pi respondeu vazio".to_owned()),
+            }
+        };
+        let answer = tokio::time::timeout(SIDE_TIMEOUT, run).await;
+        child.terminate(super::runner::TERMINATE_GRACE).await;
+        drop(dir);
+        answer.unwrap_or_else(|_| Err(format!("sem resposta em {} s", SIDE_TIMEOUT.as_secs())))
+    }
+
+    /// A tarefa parada, com a conversa e a pasta de pé. Para quem já segura `claims` dela.
+    fn at_rest(&self, id: Uuid) -> Result<Task> {
+        let task = self.get_task(id)?;
+        if !task.status.is_idle() || self.engaged(id) {
+            return Err(ManagerError::Busy(id));
+        }
+        if task.worktree.as_ref().is_some_and(|w| w.state != WorktreeState::Active) {
+            return Err(ManagerError::Invalid("a worktree desta tarefa já foi encerrada".into()));
+        }
+        Ok(task)
+    }
+
+    /// Onde a mensagem está na conversa da CLI.
+    async fn locate(&self, agent: AgentKind, handle: &LiveHandle, target: &Target) -> Result<Value> {
+        let missing = "a CLI não reconhece esta mensagem como um ponto de volta";
+        let thread = handle.thread_id();
+        let listed = match ops::locate_line(agent, "", thread.as_deref()) {
+            None => Value::Null,
+            Some(_) => handle
+                .query(move |rid| ops::locate_line(agent, rid, thread.as_deref()).unwrap_or_default(), QUERY_TIMEOUT)
+                .await
+                .map_err(refused("a CLI não listou a conversa"))?,
+        };
+        ops::locate(agent, &listed, target).ok_or_else(|| ManagerError::Invalid(missing.into()))
+    }
+
+    /// O que voltar à mensagem `seq` do log faria, sem mudar nada.
+    pub async fn rewind_preview(&self, id: Uuid, seq: u64) -> Result<RewindPreview> {
+        let task = off_runtime(|| self.get_task(id))?;
+        self.need(&task, Feature::RewindConversation)?;
+        let target = target(&off_runtime(|| self.inner.store.events(id, None))?, seq)?;
+        let agent = task.spec.agent;
+        let handle = self.session_handle(id).await?;
+        let at = self.locate(agent, &handle, &target).await?;
+        let mut preview = RewindPreview { text: target.text, files: None, files_error: None };
+        if self.has_feature(agent, Feature::RewindFiles) && ops::rewind_preview_line(agent, "", &at).is_some() {
+            let outcome = handle.query(move |rid| ops::rewind_preview_line(agent, rid, &at).unwrap_or_default(), QUERY_TIMEOUT).await;
+            match outcome.and_then(|v| ops::rewind_files(&v)) {
+                Ok(files) => preview.files = Some(files),
+                Err(e) => preview.files_error = Some(e),
+            }
+        }
+        Ok(preview)
+    }
+
+    /// Tira da conversa a mensagem `seq` e tudo o que veio depois e, com `files`, volta os arquivos que a CLI mudou desde
+    /// ela. Devolve o texto da mensagem.
+    pub async fn rewind(&self, id: Uuid, seq: u64, files: bool) -> Result<String> {
+        let task = off_runtime(|| self.get_task(id))?;
+        self.need(&task, Feature::RewindConversation)?;
+        if files {
+            self.need(&task, Feature::RewindFiles)?;
+        }
+        // Um pedido que não vale é recusado sem abrir a CLI. Ela abre antes da trava, que `warm_session` também pega.
+        target(&off_runtime(|| self.inner.store.events(id, None))?, seq)?;
+        self.session_handle(id).await?;
+        let _claim = self.inner.claims.lock(id);
+        let mut task = off_runtime(|| self.at_rest(id))?;
+        if !task.queue.is_empty() {
+            return Err(ManagerError::Invalid("há mensagens na fila desta conversa; tire-as antes de voltar".into()));
+        }
+        let target = target(&off_runtime(|| self.inner.store.events(id, None))?, seq)?;
+        let agent = task.spec.agent;
+        let gone = || ManagerError::Invalid("a sessão da CLI fechou; tente de novo".into());
+        let (handle, claim) = self.live_claim(id).ok_or_else(gone)?;
+        let outcome = self.rewind_in(agent, &handle, &target, files).await;
+        self.live_release(id, handle.serial(), claim);
+        // Também quando falha: a CLI pode ter voltado e a resposta não ter chegado, e reabrir mostra como ela ficou.
+        self.close_live(id, Close::Rewound);
+        let (changed, session) = outcome?;
+        off_runtime(|| {
+            if let Some(session) = session {
+                task.session_id = Some(session);
+                self.inner.store.save_task_state(&mut task)?;
+                self.publish(BusMessage::TaskUpdated(task.clone()));
+            }
+            let store = &self.inner.store;
+            let event = TaskEvent { task_id: id, seq: store.last_seq(id)? + 1, ts: chrono::Utc::now(), kind: EventKind::Rewound { to: seq, files: changed } };
+            store.append_event(&event)?;
+            self.publish(BusMessage::TaskEvent(event));
+            anyhow::Ok(())
+        })?;
+        Ok(target.text)
+    }
+
+    /// Os passos na CLI: os arquivos que voltaram e a sessão nova, na CLI em que voltar cria uma.
+    async fn rewind_in(&self, agent: AgentKind, handle: &LiveHandle, target: &Target, files: bool) -> Result<(Vec<String>, Option<String>)> {
+        let at = self.locate(agent, handle, target).await?;
+        let mut changed = Vec::new();
+        if files {
+            let failed = "os arquivos não voltaram, e a conversa ficou como estava";
+            let ask = at.clone();
+            let preview = handle.query(move |rid| ops::rewind_preview_line(agent, rid, &ask).unwrap_or_default(), QUERY_TIMEOUT).await;
+            changed = preview.and_then(|v| ops::rewind_files(&v)).map_err(refused(failed))?;
+            if ops::rewind_files_line(agent, "", &at).is_some() {
+                let ask = at.clone();
+                let done = handle.query(move |rid| ops::rewind_files_line(agent, rid, &ask).unwrap_or_default(), QUERY_TIMEOUT).await;
+                done.and_then(|v| ops::rewind_files(&v)).map_err(refused(failed))?;
+            }
+        }
+        let (thread, target) = (handle.thread_id(), target.clone());
+        let done = handle
+            .query(move |rid| ops::rewind_line(agent, rid, thread.as_deref(), &at, &target, files).unwrap_or_default(), QUERY_TIMEOUT)
+            .await;
+        done.and_then(|v| ops::rewound(agent, &v)).map_err(refused("a conversa não voltou"))?;
+        let session = if agent == AgentKind::Omp { Some(self.omp_session(handle).await?) } else { None };
+        Ok((changed, session))
+    }
+
+    /// A sessão em que o processo do Oh My Pi está agora.
+    async fn omp_session(&self, handle: &LiveHandle) -> Result<String> {
+        let state = handle.query(ops::omp_state_line, QUERY_TIMEOUT).await.map_err(refused("o Oh My Pi não disse a sessão nova"))?;
+        ops::forked(AgentKind::Omp, &state).ok_or_else(|| ManagerError::Invalid("o Oh My Pi não disse a sessão nova".into()))
+    }
+
+    /// Abre uma tarefa com uma cópia da conversa de `id` e `prompt` como a mensagem seguinte. A original fica como está. As
+    /// duas usam a mesma pasta.
+    pub async fn fork_task(&self, id: Uuid, prompt: String) -> Result<Task> {
+        let task = off_runtime(|| self.get_task(id))?;
+        self.need(&task, Feature::ForkConversation)?;
+        if prompt.trim().is_empty() {
+            return Err(ManagerError::Invalid("escreva a mensagem que abre o novo ramo".into()));
+        }
+        if task.parent_id.is_some() || crate::assistant::is_conversation(&task) {
+            return Err(ManagerError::Invalid("só uma tarefa ou conversa sua pode ser ramificada".into()));
+        }
+        let agent = task.spec.agent;
+        let copies = agent != AgentKind::ClaudeCode;
+        if copies {
+            self.session_handle(id).await?;
+        }
+        let (session, task) = {
+            let _claim = self.inner.claims.lock(id);
+            let task = off_runtime(|| self.at_rest(id))?;
+            let original = task.session_id.clone().ok_or_else(|| ManagerError::Invalid("a tarefa ainda não tem uma conversa com a CLI".into()))?;
+            let session = if copies {
+                let gone = || ManagerError::Invalid("a sessão da CLI fechou; tente de novo".into());
+                let (handle, claim) = self.live_claim(id).ok_or_else(gone)?;
+                let copy = self.copy_session(agent, &handle).await;
+                self.live_release(id, handle.serial(), claim);
+                // O do Oh My Pi passou para a cópia, e o do Codex a segura aberta para escrita: a tarefa nova só a abre com
+                // este fechado. A original reabre pelo id dela. O do Antigravity não mudou, e fica: reaberta, a conversa que já
+                // rodou um comando recebe do hub um aviso de reinício, e o agent o responde sozinho (conferido com o 1.6.3).
+                if agent != AgentKind::Agy {
+                    self.close_live(id, Close::Rewound);
+                }
+                copy?
+            } else {
+                original
+            };
+            (session, task)
+        };
+        let mut spec = task.spec.clone();
+        spec.cwd = task.run_dir().to_owned();
+        spec.prompt = prompt;
+        spec.isolated = false;
+        (spec.after, spec.start_at, spec.repeat_daily, spec.auto_retry) = (None, None, false, 0);
+        (spec.review_of, spec.review_with, spec.source) = (None, None, None);
+        spec.related.clear();
+        spec.criteria.clear();
+        let meta = [(FORK_META.to_owned(), id.to_string())].into();
+        off_runtime(|| self.submit_inner_with(spec, None, None, Some(session), SubmitOptions { meta, fork: !copies, ..Default::default() }))
+    }
+
+    async fn copy_session(&self, agent: AgentKind, handle: &LiveHandle) -> Result<String> {
+        let failed = "a conversa não foi copiada";
+        if agent == AgentKind::Omp {
+            let listed = handle.query(ops::omp_entries_line, QUERY_TIMEOUT).await.map_err(refused(failed))?;
+            let leaf = ops::omp_leaf(&listed).ok_or_else(|| ManagerError::Invalid(format!("{failed}: ela está vazia")))?;
+            let done = handle.query(move |rid| ops::omp_fork_line(rid, &leaf), QUERY_TIMEOUT).await;
+            done.and_then(|v| ops::rewound(agent, &v)).map_err(refused(failed))?;
+            return self.omp_session(handle).await;
+        }
+        let thread = handle.thread_id();
+        let copy = handle.query(move |rid| ops::fork_line(agent, rid, thread.as_deref()).unwrap_or_default(), QUERY_TIMEOUT).await.map_err(refused(failed))?;
+        ops::forked(agent, &copy).ok_or_else(|| ManagerError::Invalid(format!("{failed}: a CLI não disse o id da cópia")))
+    }
+}
+
+/// De que tarefa esta conversa é uma cópia, na `meta`.
+pub const FORK_META: &str = "fork.task";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn events(kinds: Vec<EventKind>) -> Vec<TaskEvent> {
+        kinds.into_iter().enumerate().map(|(i, kind)| TaskEvent { task_id: Uuid::nil(), seq: i as u64, ts: chrono::Utc::now(), kind }).collect()
+    }
+
+    fn says(id: &str) -> EventKind {
+        EventKind::UserMessage { text: id.into(), attachments: Vec::new(), message_id: Some(id.into()) }
+    }
+
+    #[test]
+    fn mensagem_desfeita_sai_da_conta_e_a_primeira_nao_e_ponto_de_volta() {
+        let log = events(vec![
+            says("a"), says("b"), says("c"),
+            EventKind::Rewound { to: 1, files: Vec::new() },
+            says("d"), EventKind::Delivery { items: Vec::new() }, says("e"),
+        ]);
+        let d = target(&log, 4).unwrap();
+        assert_eq!((d.text.as_str(), d.later, d.last_id.as_deref()), ("d", 2, Some("e")));
+        for gone in [0, 1, 2, 5, 99] {
+            assert!(target(&log, gone).is_err(), "{gone}");
+        }
+    }
+}

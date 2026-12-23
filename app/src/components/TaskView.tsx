@@ -71,6 +71,7 @@ import { WorkflowOriginBadge } from "./workflows/WorkflowOrigin";
 import { timeoutLabel } from "@/lib/timeout";
 import { TaskLabels } from "./TaskLabels";
 import { RESULT_ID, LiveTranscript, type TaskResult } from "./Transcript";
+import { RewindScope } from "./RewindMessage";
 import { taskRoots } from "./ChangedFiles";
 import { Composer } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
@@ -306,6 +307,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <ScrollAreaContent className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-5 md:px-8">
                 <h2 className="sr-only">{t("task.view.conversation")}</h2>
                 <MessageDraft cwd={task.cwd} update={archived || worktreeClosed ? undefined : update}>
+                  <RewindScope task={archived || worktreeClosed ? undefined : task} update={update}>
                   <MessageActions key={task.id} task={task.id}>
                     <TaskFileLinks task={task}>
                       <LiveTranscript streaming={running} messages={chat.messages} running={running} result={result} taskId={task.id} roots={taskRoots(task)}
@@ -313,6 +315,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                         permissionDock={!archived} extras={bots.extras} />
                     </TaskFileLinks>
                   </MessageActions>
+                  </RewindScope>
                 </MessageDraft>
               </ScrollAreaContent>
             </ScrollAreaViewport>
@@ -476,7 +479,7 @@ function HeldDelivery({ task }: { task: Task }) {
   );
 }
 
-/** Ações menos usadas de uma tarefa parada, num menu só; quem executa (e abre os diálogos) é o `TaskActionHost`. */
+/** Ações menos usadas de uma tarefa, num menu só; quem executa (e abre os diálogos) é o `TaskActionHost`. */
 function MoreActions({ task }: { task: Task }) {
   const { t } = useTranslation();
   const target = { kind: "task" as const, task };
@@ -487,7 +490,7 @@ function MoreActions({ task }: { task: Task }) {
       </MenuTrigger>
       <MenuContent className="min-w-60">
         <PluginMenuItems source={{ task: task.id }} />
-        {["task.retry", "task.edit", "task.continue", "task.compare", "task.comment", "task.openEditor"].map((id) =>
+        {["task.retry", "task.edit", "task.continue", "task.aside", "task.fork", "task.compare", "task.comment", "task.openEditor"].map((id) =>
           <ActionMenuItem key={id} id={id} target={target} className="" />)}
         <MenuSub>
           <MenuSubTrigger>

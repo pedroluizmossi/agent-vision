@@ -1,0 +1,59 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useQuery } from "@tanstack/react-query";
+import { Button } from "@ui-sdk/react/button";
+import { PlugIcon, RefreshCwIcon } from "lucide-react";
+import { api, type McpState, type Task } from "@/api";
+import { cx } from "@/lib/cx";
+import { useAgentFeature } from "@/lib/daemon";
+
+const TONE: Record<McpState, string> = {
+  connected: "text-completed", connecting: "text-waiting", failed: "text-failed", needs_login: "text-waiting", disabled: "text-muted-fg",
+};
+
+/**
+ * Os servidores MCP que a própria CLI carregou, com os que não conectaram na frente (ADR 0059). Só a pedido: perguntar abre
+ * a sessão da CLI, se ela estiver fechada. As ferramentas que o daemon entrega ficam em `TaskTools`.
+ */
+export function TaskMcp({ task }: { task: Task }) {
+  const { t } = useTranslation();
+  const has = useAgentFeature();
+  const [asked, setAsked] = useState(false);
+  const report = useQuery({
+    queryKey: ["task-mcp", task.id], queryFn: () => api.taskMcp(task.id), enabled: asked, retry: false, staleTime: Infinity,
+    // Com a sessão recém-aberta, a CLI ainda está conectando: pergunta de novo por até um minuto.
+    refetchInterval: ({ state }) => state.dataUpdateCount < 30 && state.data?.some((s) => s.state === "connecting") ? 2000 : false,
+  });
+  if (!task.session_id || !has(task.agent, "mcp_status")) return null;
+  return (
+    <section aria-label={t("taskMcp.title")} className="mt-2 flex flex-col gap-1.5">
+      <div className="flex min-h-7 items-center gap-2">
+        <PlugIcon aria-hidden className="text-muted-fg size-4" />
+        <h3 className="text-sm font-medium">{t("taskMcp.title")}</h3>
+        {asked ? (
+          <Button aria-label={t("taskMcp.recheck")} title={t("taskMcp.recheck")} onClick={() => void report.refetch()} disabled={report.isFetching} className="ms-auto p-0.5">
+            <RefreshCwIcon aria-hidden className={cx("size-3.5", report.isFetching && "animate-spin motion-reduce:animate-none")} />
+          </Button>
+        ) : <Button onClick={() => setAsked(true)} className="ms-auto h-7 text-xs">{t("taskMcp.check")}</Button>}
+      </div>
+      {!asked && <p className="text-muted-fg text-xs">{t("taskMcp.hint")}</p>}
+      {asked && report.isPending && <p role="status" className="av-shimmer text-muted-fg text-xs">{t("taskMcp.loading")}</p>}
+      {report.isError && <p role="alert" className="text-failed text-xs">{report.error.message}</p>}
+      {report.data?.length === 0 && <p className="text-muted-fg text-xs">{t("taskMcp.none")}</p>}
+      {report.data && report.data.length > 0 && (
+        <ul aria-label={t("taskMcp.title")} className="flex flex-col gap-1 text-xs">
+          {report.data.map((server) => (
+            <li key={server.name} className="flex flex-col">
+              <span className="flex gap-2">
+                <span className="min-w-0 truncate font-medium">{server.name}</span>
+                <span className={cx("ms-auto shrink-0", TONE[server.state])}>{t(`taskMcp.state.${server.state}`)}</span>
+                {!!server.tools && <span className="text-muted-fg shrink-0 tabular-nums">{t("taskMcp.tools", { count: server.tools })}</span>}
+              </span>
+              {server.error && <span className="text-muted-fg wrap-anywhere">{server.error}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

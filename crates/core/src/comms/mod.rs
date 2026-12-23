@@ -1518,7 +1518,7 @@ mod tests {
         let (parent, child) = (Uuid::new_v4(), Uuid::new_v4());
         let at = |s: u32| ts("2026-12-02T10:00:00Z") + chrono::Duration::seconds(s.into());
         let event = |seq: u64, s: u32, kind: EventKind| TaskEvent { task_id: child, seq, ts: at(s), kind };
-        let user = |text: &str| EventKind::UserMessage { text: text.into(), attachments: Vec::new() };
+        let user = |text: &str| EventKind::UserMessage { text: text.into(), attachments: Vec::new(), message_id: None };
         let result = |text: &str, is_error: bool| EventKind::Result {
             text: Some(text.into()), is_error, cost_usd: None, duration_ms: None, tokens: None, model: None, stop: None,
             by_model: Vec::new(), cumulative: Default::default(),

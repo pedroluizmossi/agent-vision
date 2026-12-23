@@ -55,6 +55,7 @@ fn main() -> Result<()> {
                 kind: EventKind::UserMessage {
                     text: format!("Verifique a etapa {seq} do módulo {i}"),
                     attachments: vec![],
+                    message_id: None,
                 },
             })
             .collect();

@@ -104,6 +104,10 @@ env_var?: string | null,
  */
 path: string | null, available: boolean, 
 /**
+ * O que esta CLI atende neste daemon (`crate::features`): o app pergunta aqui, e não qual é a CLI.
+ */
+features?: Array<Feature>, 
+/**
  * Contas do Claude Code que o daemon conhece (nomes das pastas de configuração), a principal
  * primeiro; vazio nas outras CLIs.
  */
@@ -965,7 +969,15 @@ export type EventKind = { "type": "status", status: TaskStatus, } | { "type": "u
 /**
  * Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
  */
-attachments?: Array<Attachment>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "terminal", open: boolean, } | { "type": "cli_turn", 
+attachments?: Array<Attachment>, 
+/**
+ * O id com que a mensagem foi mandada à CLI na sessão viva: é por ele que dá para voltar a ela (ADR 0059).
+ */
+message_id?: string, } | { "type": "rewound", to: number, 
+/**
+ * Os arquivos que voltaram junto.
+ */
+files?: Array<string>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "terminal", open: boolean, } | { "type": "cli_turn", 
 /**
  * O aviso da tarefa em segundo plano que acabou, nas palavras da CLI.
  */
@@ -1046,6 +1058,11 @@ by_model?: Array<ModelTurn>, } | { "type": "stderr", line: string, } | { "type":
  * Causa provável de uma falha, reconhecida no texto de erro da CLI.
  */
 export type FailureKind = "rate_limit" | "auth" | "network" | "context" | "timeout";
+
+/**
+ * Um recurso do agent-vision que depende da CLI.
+ */
+export type Feature = "partial_answer" | "partial_thinking" | "tool_start" | "plan" | "send_now" | "stop_command" | "background" | "turn_usage" | "context_percent" | "retry" | "choices_at_turn_end" | "registered_question" | "blocking_question" | "read_only_tools" | "login_check" | "subagents" | "terminal_state" | "mcp_status" | "side_question" | "rewind_conversation" | "rewind_files" | "fork_conversation" | "context_breakdown" | "live_effort";
 
 export type FileChange = "added" | "modified" | "deleted" | "renamed";
 
@@ -1278,6 +1295,19 @@ export type LoginMethod = "subscription" | "api_key" | "other";
 export type LoginState = "logged_in" | "logged_out" | "unknown";
 
 /**
+ * Um servidor MCP que a CLI carregou: os do usuário, os da conta e o do agent-vision.
+ */
+export type McpServer = { name: string, state: McpState, 
+/**
+ * Por que não conectou, nas palavras da CLI, sem segredos.
+ */
+error?: string, 
+/**
+ * Quantas ferramentas ele oferece, quando a CLI diz.
+ */
+tools?: number, };
+
+/**
  * Um servidor MCP HTTP (Streamable HTTP) que o daemon consulta em nome das tarefas do preset. As
  * ferramentas dele chegam ao agent pelo MCP do daemon, com o nome `<name>__<ferramenta>`.
  */
@@ -1295,6 +1325,11 @@ url: string,
  * cada pedido. O valor nunca é guardado.
  */
 token_env?: string | null, };
+
+/**
+ * O estado de um servidor MCP na sessão da CLI.
+ */
+export type McpState = "connected" | "connecting" | "failed" | "needs_login" | "disabled";
 
 /**
  * O que aconteceria se a worktree de uma tarefa fosse mesclada agora ([`merge_check`]).
@@ -1931,6 +1966,23 @@ supported: boolean,
  * O que abrir agora entra no grupo.
  */
 active: boolean, };
+
+/**
+ * O que voltar a uma mensagem faria.
+ */
+export type RewindPreview = { 
+/**
+ * O texto da mensagem, para escrevê-la de novo.
+ */
+text: string, 
+/**
+ * Os arquivos que voltariam juntos. `None`: a CLI não volta arquivos.
+ */
+files: Array<string> | null, 
+/**
+ * Por que os arquivos não podem voltar, na CLI que os volta.
+ */
+files_error: string | null, };
 
 export type RuleBehavior = "allow" | "deny" | "ask";
 
@@ -2639,7 +2691,15 @@ export type TaskEvent = { task_id: string, seq: number, ts: string, } & ({ "type
 /**
  * Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
  */
-attachments?: Array<Attachment>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "terminal", open: boolean, } | { "type": "cli_turn", 
+attachments?: Array<Attachment>, 
+/**
+ * O id com que a mensagem foi mandada à CLI na sessão viva: é por ele que dá para voltar a ela (ADR 0059).
+ */
+message_id?: string, } | { "type": "rewound", to: number, 
+/**
+ * Os arquivos que voltaram junto.
+ */
+files?: Array<string>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "terminal", open: boolean, } | { "type": "cli_turn", 
 /**
  * O aviso da tarefa em segundo plano que acabou, nas palavras da CLI.
  */

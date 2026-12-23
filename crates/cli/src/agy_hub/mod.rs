@@ -13,7 +13,11 @@
 //! - **Nada daqui decide regra de tarefa.** Fila, fim do trabalho e prazos são do `Runner`; o que o hub conta vira linha em
 //!   [`translate`].
 //!
-//! Entrada: `user`, `steer`, `interrupt`, `stop_task` e `control_response` (a resposta a uma pergunta). Saída: as linhas do
+//! - **Os pedidos fora de um turno** (ADR 0059: `mcp`, `side`, `messages`, `revert_preview`, `revert`, `fork`) correm à parte,
+//!   para não segurar a conversa, e respondem numa linha `response` com `data`. A cópia de uma pergunta paralela só lê e é
+//!   apagada no fim.
+//!
+//! Entrada: `user`, `steer`, `interrupt`, `stop_task`, esses pedidos e `control_response` (a resposta a uma pergunta). Saída: as linhas do
 //! `stream-json` do `agy` e as `{"event":"hub"}`, que `av_core::adapters::agy` lê.
 
 mod translate;
@@ -44,6 +48,9 @@ const UNREAD_GRACE: Duration = if cfg!(test) { Duration::from_millis(400) } else
 /// Quantas vezes seguidas a ponte volta a pedir a conversa de um subagent que parou de chegar, e o intervalo.
 const FOLLOW_RETRIES: u32 = 3;
 const FOLLOW_DELAY: Duration = if cfg!(test) { Duration::from_millis(20) } else { Duration::from_secs(1) };
+/// Prazo da resposta a uma pergunta paralela, e de quanto em quanto a ponte olha se ela chegou.
+const SIDE_TIMEOUT: Duration = Duration::from_secs(170);
+const SIDE_POLL: Duration = if cfg!(test) { Duration::from_millis(20) } else { Duration::from_millis(400) };
 /// Maior mensagem do stream que a ponte aceita.
 const MAX_FRAME: usize = 64 << 20;
 /// Maior imagem que vai dentro da mensagem; a maior fica só pelo caminho.
@@ -187,6 +194,7 @@ fn user_settings(home: Option<&Path>) -> (Option<String>, Vec<String>) {
 }
 
 /// O que não muda entre as mensagens da conversa.
+#[derive(Clone)]
 struct Session {
     id: String,
     model: Value,
@@ -200,15 +208,27 @@ fn folder_uri(path: &str) -> Option<String> {
 }
 
 impl Session {
-    fn grants(&self) -> Value {
+    fn grants(&self, read_only: bool) -> Value {
         let mut deny = self.deny.clone();
-        let allow: &[&str] = if self.read_only {
+        let allow: &[&str] = if read_only {
             deny.extend(["command(*)", "write_file(*)"].map(String::from));
             &["mcp(agent_vision/*)"]
         } else {
             &["command(*)", "write_file(*)", "read_file(*)", "mcp(*)"]
         };
         json!({ "allow": allow, "deny": deny })
+    }
+
+    /// O modelo, as regras e as pastas, que vão em todo pedido que pode chamar o modelo.
+    fn config(&self, read_only: bool) -> Value {
+        json!({
+            "plannerConfig": {
+                "conversational": {},
+                "requestedModel": self.model,
+                "toolConfig": { "permissionConfig": { "effectiveGrants": self.grants(read_only) } },
+            },
+            "dynamicWorkspaceUris": self.workspace,
+        })
     }
 
     /// O pedido `SendUserCascadeMessage` de uma mensagem do daemon, sempre com o modelo, as regras e as pastas.
@@ -221,14 +241,7 @@ impl Session {
         let mut body = json!({
             "cascadeId": self.id,
             "items": [{ "text": line["text"] }],
-            "cascadeConfig": {
-                "plannerConfig": {
-                    "conversational": {},
-                    "requestedModel": self.model,
-                    "toolConfig": { "permissionConfig": { "effectiveGrants": self.grants() } },
-                },
-                "dynamicWorkspaceUris": self.workspace,
-            },
+            "cascadeConfig": self.config(self.read_only),
         });
         // O campo `images` é aceito e ignorado: a imagem só chega ao modelo por `media`.
         let media: Vec<Value> = line["images"].as_array().into_iter().flatten().filter_map(inline_image).collect();
@@ -239,6 +252,108 @@ impl Session {
             body["deliveryStrategy"] = json!("MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION");
         }
         body
+    }
+}
+
+fn step_is(step: &Value, kind: &str) -> bool {
+    step["type"].as_str().is_some_and(|t| t.strip_prefix("CORTEX_STEP_TYPE_") == Some(kind))
+}
+
+/// Os pedidos que não são um turno. Fora de [`Bridge`]: correm à parte, com uma cópia do que não muda.
+struct Aside {
+    hub: Hub,
+    session: Session,
+}
+
+impl Aside {
+    async fn steps(&self, id: &str) -> anyhow::Result<Vec<Value>> {
+        let reply = self.hub.call("GetCascadeTrajectorySteps", &json!({ "cascadeId": id })).await?;
+        Ok(reply["steps"].as_array().cloned().unwrap_or_default())
+    }
+
+    async fn answer(self, line: &Value) -> anyhow::Result<Value> {
+        let id = self.session.id.clone();
+        let step = || line["step"].as_u64().context("pedido sem o passo");
+        match line["type"].as_str().unwrap_or_default() {
+            "mcp" => self.hub.call("GetMcpServerStates", &json!({})).await,
+            "messages" => {
+                let steps = self.steps(&id).await?;
+                // O passo de volta é o anterior ao da mensagem: o hub mantém o que recebe.
+                let messages: Vec<Value> = steps
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| step_is(s, "USER_INPUT"))
+                    .map(|(i, s)| {
+                        let said: Vec<&str> = s["userInput"]["items"].as_array().into_iter().flatten().filter_map(|t| t["text"].as_str()).collect();
+                        json!({ "step": i.saturating_sub(1), "text": said.join("") })
+                    })
+                    .collect();
+                Ok(json!({ "messages": messages }))
+            }
+            "revert_preview" => {
+                let reply = self.hub.call("GetRevertPreview", &json!({ "cascadeId": id, "stepIndex": step()? })).await?;
+                let files: Vec<String> = reply["codeEditPreviews"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|p| p["fileUri"].as_str())
+                    .map(|uri| reqwest::Url::parse(uri).ok().and_then(|u| u.to_file_path().ok()).map_or_else(|| uri.to_owned(), |p| p.display().to_string()))
+                    .collect();
+                Ok(json!({ "filesChanged": files }))
+            }
+            "revert" => {
+                let mut body = json!({ "cascadeId": id, "stepIndex": step()?, "overrideConfig": self.session.config(self.session.read_only) });
+                if line["files"] != true {
+                    body["conversationOnly"] = json!(true);
+                }
+                self.hub.call("RevertToCascadeStep", &body).await?;
+                Ok(json!({}))
+            }
+            "fork" => Ok(json!({ "session": self.copy(&id).await? })),
+            "side" => {
+                let copy = self.copy(&id).await?;
+                let answer = tokio::time::timeout(SIDE_TIMEOUT, self.ask(&copy, line["text"].as_str().unwrap_or_default())).await;
+                // Com o prazo vencido ela ainda pode estar respondendo.
+                if !matches!(answer, Ok(Ok(_))) {
+                    let _ = self.hub.call("ForceStopCascadeTree", &json!({ "conversationId": copy })).await;
+                }
+                if let Err(e) = self.hub.call("DeleteCascadeTrajectory", &json!({ "cascadeId": copy })).await {
+                    eprintln!("av agy-hub: a cópia da pergunta paralela ficou na lista de conversas: {e:#}");
+                }
+                Ok(json!({ "response": answer.context("sem resposta no prazo")?? }))
+            }
+            other => bail!("pedido desconhecido: {other}"),
+        }
+    }
+
+    /// Uma cópia da conversa até o último passo que não é uma mensagem do usuário: o hub recusa um pedido sem resposta.
+    async fn copy(&self, id: &str) -> anyhow::Result<String> {
+        let steps = self.steps(id).await?;
+        let at = steps.iter().rposition(|s| !step_is(s, "USER_INPUT")).context("a conversa ainda não tem uma resposta")?;
+        let reply = self.hub.call("ForkConversation", &json!({ "sourceCascadeId": id, "forkAtStepIndex": at })).await?;
+        Ok(reply["newCascadeId"].as_str().context("o hub não disse a cópia que abriu")?.to_owned())
+    }
+
+    /// Pergunta à cópia, só leitura, e espera a resposta.
+    async fn ask(&self, copy: &str, question: &str) -> anyhow::Result<String> {
+        let before = self.steps(copy).await?.len();
+        let body = json!({ "cascadeId": copy, "items": [{ "text": question }], "cascadeConfig": self.session.config(true) });
+        self.hub.call("SendUserCascadeMessage", &body).await?;
+        loop {
+            tokio::time::sleep(SIDE_POLL).await;
+            let steps = self.steps(copy).await?;
+            let Some(last) = steps.get(before..).and_then(<[Value]>::last) else { continue };
+            let done = last["status"].as_str().is_some_and(|s| s.ends_with("_DONE"));
+            if step_is(last, "ERROR_MESSAGE") {
+                bail!("o Antigravity falhou ao responder");
+            }
+            if done && step_is(last, "PLANNER_RESPONSE")
+                && let Some(text) = last["plannerResponse"]["response"].as_str().filter(|t| !t.trim().is_empty())
+                && self.hub.call("GetCascadeTrajectory", &json!({ "cascadeId": copy })).await?["status"].as_str().is_some_and(|s| s.ends_with("_IDLE"))
+            {
+                return Ok(text.trim().to_owned());
+            }
+        }
     }
 }
 
@@ -405,6 +520,9 @@ struct Bridge {
     out: mpsc::UnboundedSender<Value>,
     /// Quedas seguidas da conversa de cada subagent.
     drops: HashMap<String, u32>,
+    /// A conversa voltou a um ponto anterior: o que o tradutor já mostrou não vale mais, e a mudança que a própria volta causa
+    /// pareceria um turno. A ponte se cala até o daemon fechá-la.
+    reverted: bool,
 }
 
 impl Bridge {
@@ -520,6 +638,19 @@ impl Bridge {
                 let reply = &line["response"];
                 self.translator.answer(reply["request_id"].as_str().unwrap_or_default(), &reply["response"]).into_iter().collect()
             }
+            Some("mcp" | "side" | "messages" | "revert_preview" | "revert" | "fork") => {
+                self.reverted |= line["type"] == "revert";
+                let aside = Aside { hub: self.hub.clone(), session: self.session.clone() };
+                let (out, line) = (self.out.clone(), line.clone());
+                tokio::spawn(async move {
+                    let reply = match aside.answer(&line).await {
+                        Ok(data) => json!({ "id": id, "data": data }),
+                        Err(e) => json!({ "id": id, "error": format!("{e:#}") }),
+                    };
+                    let _ = out.send(hub_line("response", reply));
+                });
+                Vec::new()
+            }
             _ => {
                 eprintln!("av agy-hub: linha desconhecida do daemon");
                 Vec::new()
@@ -540,7 +671,7 @@ async fn talk(
 ) -> anyhow::Result<()> {
     let (updates, mut states) = mpsc::unbounded_channel();
     tokio::spawn(hub.clone().follow(session.id.clone(), updates.clone()));
-    let mut bridge = Bridge { hub, session, translator, updates, out, drops: HashMap::new() };
+    let mut bridge = Bridge { hub, session, translator, updates, out, drops: HashMap::new(), reverted: false };
     bridge.say(json!({ "event": "init", "conversation_id": bridge.session.id }));
     let mut lines = input.lines();
     let mut announced = false;
@@ -559,6 +690,7 @@ async fn talk(
                 Ok(None) | Err(_) => return Ok(()),
             },
             Some(update) = states.recv() => match update {
+                Update::State(..) if bridge.reverted => {}
                 Update::State(conversation, state) => {
                     bridge.drops.remove(&conversation);
                     let acts = bridge.translator.update(&conversation, &state);

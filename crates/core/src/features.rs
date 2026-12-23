@@ -8,10 +8,14 @@
 //! - As tabelas de `docs/referencia/paridade-entre-clis.md` saem daqui. Para regerar:
 //!   `UPDATE_REFERENCE_DOCS=1 cargo test -p av-core matriz_em_dia`.
 
+use serde::{Deserialize, Serialize};
+
 use crate::model::AgentKind;
 
 /// Um recurso do agent-vision que depende da CLI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "core.ts")]
 pub enum Feature {
     PartialAnswer,
     PartialThinking,
@@ -67,6 +71,11 @@ impl Feature {
         Feature::ContextBreakdown,
         Feature::LiveEffort,
     ];
+
+    /// Só existe com a sessão viva. Os outros valem também com a CLI aberta a cada mensagem, inteiros ou em parte.
+    pub fn needs_live(self) -> bool {
+        matches!(self, Feature::McpStatus | Feature::SideQuestion | Feature::RewindConversation | Feature::RewindFiles)
+    }
 
     /// O nome na documentação.
     pub fn title(self) -> &'static str {
@@ -157,10 +166,10 @@ pub struct Versions {
 
 pub fn versions(agent: AgentKind) -> Versions {
     match agent {
-        AgentKind::ClaudeCode => Versions { checked: "2.1.353", oldest: None },
+        AgentKind::ClaudeCode => Versions { checked: "2.1.357", oldest: None },
         AgentKind::Codex => Versions { checked: "0.179.0", oldest: None },
         AgentKind::Omp => Versions { checked: "19.8.6", oldest: None },
-        AgentKind::Agy => Versions { checked: "1.6.2", oldest: Some("1.5.30") },
+        AgentKind::Agy => Versions { checked: "1.6.3", oldest: Some("1.5.30") },
     }
 }
 
@@ -193,16 +202,12 @@ fn claude(feature: Feature) -> Answer {
         | Feature::ReadOnlyTools
         | Feature::LoginCheck
         | Feature::Subagents
-        | Feature::TerminalState => YES,
-        Feature::McpStatus => answer(Available, "Controle `mcp_status`. Respondeu na 2.1.357."),
-        Feature::SideQuestion => answer(Available, "Controle `side_question`. Na 2.1.357, respondeu com o contexto da conversa durante um turno."),
-        Feature::RewindConversation => answer(Available, "Controle `rewind_conversation`. Na 2.1.357, o agent deixou de lembrar da mensagem desfeita."),
-        Feature::RewindFiles => answer(
-            Available,
-            "Controle `rewind_files`, com `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=1` ao abrir a CLI. Na 2.1.357, desfez uma edição \
-             da ferramenta `Edit`. Não foi conferido com arquivos mudados por um comando.",
-        ),
-        Feature::ForkConversation => answer(Available, "Opção `--fork-session`, junto de `--resume`. Não testada aqui."),
+        | Feature::TerminalState
+        | Feature::McpStatus
+        | Feature::SideQuestion
+        | Feature::RewindConversation
+        | Feature::ForkConversation => YES,
+        Feature::RewindFiles => answer(Native, "Voltam os arquivos que as ferramentas de edição da CLI mudaram ou criaram, inteiros: uma edição sua neles desde então se perde. O que um comando mudou fica."),
         Feature::ContextBreakdown => answer(Available, "Controle `get_context_usage`. Respondeu na 2.1.357, com MCP, skills e o resto em separado."),
         Feature::LiveEffort => answer(Available, "O Claude Desktop troca opções da sessão aberta por um controle. Não testado aqui."),
     }
@@ -225,14 +230,14 @@ fn codex(feature: Feature) -> Answer {
         | Feature::ReadOnlyTools
         | Feature::LoginCheck
         | Feature::Subagents
-        | Feature::TerminalState => YES,
+        | Feature::TerminalState
+        | Feature::McpStatus
+        | Feature::RewindConversation
+        | Feature::ForkConversation => YES,
         Feature::PartialThinking => answer(Available, "O resumo do raciocínio aparece inteiro, quando acaba. Os pedaços chegam em `item/reasoning/summaryTextDelta`."),
         Feature::BlockingQuestion => answer(Available, "Pedido `item/tool/requestUserInput`, experimental. Não testado aqui."),
-        Feature::McpStatus => answer(Available, "Pedido `mcpServerStatus/list` e aviso `mcpServer/startupStatus/updated`. O aviso chegou na 0.179.0."),
-        Feature::SideQuestion => answer(Available, "Não há um pedido próprio. O caminho seria perguntar numa cópia da conversa (`thread/fork`). Não testado aqui."),
-        Feature::RewindConversation => answer(Available, "Pedido `thread/revert`, que volta até antes de um turno. Não testado aqui."),
+        Feature::SideQuestion => answer(Adapted, "A pergunta vai a uma cópia só leitura da conversa, que não é gravada."),
         Feature::RewindFiles => answer(Missing, "O `thread/revert` muda só o histórico: a descrição dele diz que os arquivos ficam como estão."),
-        Feature::ForkConversation => answer(Available, "Pedido `thread/fork`, inteira ou até um turno. Não testado aqui."),
         Feature::ContextBreakdown => UNKNOWN,
         Feature::LiveEffort => answer(Available, "O `turn/start` já leva o esforço de cada turno, mas o agent-vision ainda reabre a CLI quando ele muda."),
     }
@@ -251,7 +256,8 @@ fn omp(feature: Feature) -> Answer {
         | Feature::ChoicesAtTurnEnd
         | Feature::ReadOnlyTools
         | Feature::Subagents
-        | Feature::TerminalState => YES,
+        | Feature::TerminalState
+        | Feature::ForkConversation => YES,
         Feature::StopCommand => answer(
             Adapted,
             "Com um comando em segundo plano, a CLI não tem um pedido para encerrar só ele: o processo é encerrado, e a próxima \
@@ -262,11 +268,10 @@ fn omp(feature: Feature) -> Answer {
         Feature::RegisteredQuestion => answer(Adapted, "As ferramentas chegam pela extensão do agent-vision, por `av_call`."),
         Feature::BlockingQuestion => answer(Available, "Comando `set_ask_dialog` do modo RPC. Não testado aqui."),
         Feature::LoginCheck => answer(Missing, "A CLI não tem um comando de status de login."),
-        Feature::McpStatus => UNKNOWN,
-        Feature::SideQuestion => answer(Unknown, "O terminal dela tem `/btw`. No modo RPC só achamos o histórico dessas perguntas (`get_btw_history`)."),
-        Feature::RewindConversation => answer(Available, "Comando `navigate_tree` do modo RPC, que vai a um ponto da conversa. Não testado aqui."),
-        Feature::RewindFiles => UNKNOWN,
-        Feature::ForkConversation => answer(Available, "Comando `fork` do modo RPC. Não testado aqui."),
+        Feature::McpStatus => answer(Missing, "A CLI diz quais servidores estão ligados, não se eles conectaram."),
+        Feature::SideQuestion => answer(Adapted, "A pergunta vai a outro processo, só leitura, sobre uma cópia temporária da sessão. É a mais demorada."),
+        Feature::RewindConversation => answer(Adapted, "A CLI grava uma sessão nova até antes da mensagem, e a tarefa passa para ela. A antiga continua na lista de sessões."),
+        Feature::RewindFiles => answer(Missing, "Voltar a conversa não mexe nos arquivos (conferido com a 19.8.6)."),
         Feature::ContextBreakdown => UNKNOWN,
         Feature::LiveEffort => answer(Available, "Comando `set_thinking_level` do modo RPC. Não testado aqui."),
     }
@@ -287,7 +292,10 @@ fn agy(feature: Feature) -> Answer {
         | Feature::RegisteredQuestion
         | Feature::BlockingQuestion
         | Feature::ReadOnlyTools
-        | Feature::LoginCheck => YES,
+        | Feature::LoginCheck
+        | Feature::McpStatus
+        | Feature::RewindConversation
+        | Feature::ForkConversation => YES,
         Feature::PartialThinking => answer(Unknown, "O raciocínio não aparece na conversa. A CLI informa só quantos tokens ele usou."),
         Feature::Retry => answer(
             Native,
@@ -296,11 +304,8 @@ fn agy(feature: Feature) -> Answer {
         ),
         Feature::Subagents => answer(Adapted, "As ferramentas do subagent aparecem dentro da chamada que o abriu. A árvore das sessões abertas no terminal não."),
         Feature::TerminalState => answer(Missing, "A ponte só vê as conversas que ela mesma abre."),
-        Feature::McpStatus => answer(Available, "Chamada `GetMcpServerStates` do hub, achada na 1.6.3. Não testada aqui."),
-        Feature::SideQuestion => answer(Available, "Não achamos uma chamada própria. O caminho seria perguntar numa cópia da conversa (`ForkConversation`). Não testado aqui."),
-        Feature::RewindConversation => answer(Available, "Chamada `RevertToCascadeStep` do hub, achada na 1.6.3. Não testada aqui."),
-        Feature::RewindFiles => answer(Unknown, "O hub tem `GetRevertPreview`, mas não conferimos se o `RevertToCascadeStep` mexe nos arquivos."),
-        Feature::ForkConversation => answer(Available, "Chamada `ForkConversation` do hub, achada na 1.6.3. Não testada aqui."),
+        Feature::SideQuestion => answer(Adapted, "A pergunta vai a uma cópia só leitura da conversa, apagada no fim."),
+        Feature::RewindFiles => answer(Native, "Voltam os arquivos que as ferramentas de edição da CLI mudaram ou criaram, inteiros: uma edição sua neles desde então se perde. O que um comando mudou fica."),
         Feature::ContextBreakdown => UNKNOWN,
         Feature::LiveEffort => UNKNOWN,
     }

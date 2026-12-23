@@ -104,6 +104,15 @@ fn omp_invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool
     Invocation { program, args, stdin, env }
 }
 
+/// Uma pergunta só, num processo à parte sobre a cópia `session`: só leitura, sem extensões e gravando em `dir`.
+pub(crate) fn side_invocation(spec: &TaskSpec, program: PathBuf, question: &str, dir: &Path, session: &Path) -> Invocation {
+    let turn = Turn { prompt: ops::side_prompt(question), ..Turn::first(spec) };
+    let mut inv = omp_invocation(spec, program, &turn);
+    inv.args.push(format!("--session-dir={}", dir.display()));
+    inv.args.push(format!("--resume={}", session.display()));
+    inv
+}
+
 fn format_prompt(turn: &Turn) -> String {
     // O modo print/rpc também despacha slash commands locais; a mensagem é para o modelo.
     let prompt = turn.prompt_with_paths(false);

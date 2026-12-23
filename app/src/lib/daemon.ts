@@ -54,7 +54,7 @@ export {
 } from "./daemon/projects";
 export {
   agentsQuery,
-  useAgents,
+  useAgentFeature, useAgents,
   useDaemonShell,
   useSystem,
   useCheckSuites,

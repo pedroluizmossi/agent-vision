@@ -177,6 +177,8 @@ export type { BenchmarkCache, BenchmarkTier, ModelBenchmark, UsageRecalculated }
 import type { BackgroundTask, ChatKind, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
 export type { BackgroundTask, ChatKind, PlanItem, PlanStatus, StopReason, ToolImage };
 import type { ProjectOrigin, PullReport } from "@/bindings/core";
+import type { Feature, McpServer, McpState, RewindPreview } from "@/bindings/core";
+export type { Feature, McpServer, McpState, RewindPreview };
 export type { ProjectOrigin, PullReport };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
 import type { DeliveryGroup, PlannedWorkCheck } from "@/bindings/core";
@@ -1914,6 +1916,18 @@ export const api = {
     request<void>(`/tasks/${id}/background/${encodeURIComponent(taskId)}/stop`, { method: "POST" }),
   /** Abre o processo vivo da tarefa antes da mensagem (o usuário está digitando); não muda nada na tarefa. */
   warmTask: (id: string) => request<{ outcome: WarmOutcome }>(`/tasks/${id}/warm`, { method: "POST" }),
+  // Os pedidos à sessão da CLI fora de um turno (ADR 0059). Quais valem para cada CLI: `AgentInfo.features`.
+  /** Os servidores MCP que a CLI da tarefa carregou, os que não conectaram primeiro. Abre a sessão, se estiver fechada. */
+  taskMcp: (id: string) => request<{ servers: McpServer[] }>(`/tasks/${id}/mcp`).then((r) => r.servers),
+  /** Uma pergunta com o contexto da conversa, que não entra nela nem para o turno em andamento. */
+  askAside: (id: string, text: string) =>
+    request<{ answer: string }>(`/tasks/${id}/aside`, { method: "POST", body: JSON.stringify({ text }) }).then((r) => r.answer),
+  rewindPreview: (id: string, seq: number) => request<RewindPreview>(`/tasks/${id}/rewind/${seq}`),
+  /** Tira da conversa a mensagem `seq` e o que veio depois; devolve o texto dela. */
+  rewindTask: (id: string, seq: number, files: boolean) =>
+    request<{ text: string }>(`/tasks/${id}/rewind/${seq}`, { method: "POST", body: JSON.stringify({ files }) }).then((r) => r.text),
+  /** Uma tarefa nova com uma cópia da conversa, aberta com `text`. */
+  forkTask: (id: string, text: string) => request<Task>(`/tasks/${id}/fork`, { method: "POST", body: JSON.stringify({ text }) }),
   uploadAttachment,
   uploadPendingAttachment,
   attachmentBlob,

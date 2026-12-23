@@ -688,6 +688,7 @@ impl Manager {
         let program = self.program_for(spec.agent)?;
         let mut turn = Turn::first(&spec);
         turn.resume = resume.clone();
+        turn.fork = options.fork;
         // Confere os anexos antes de criar a worktree; eles só mudam de pasta com a tarefa pronta.
         self.check_pending_attachments(&options.attachments)?;
         // Item que recusaria a execução não chega a ganhar worktree nem anexos.
@@ -731,7 +732,8 @@ impl Manager {
             started_at: None,
             finished_at: None,
             exit_code: None,
-            session_id: resume,
+            // A cópia ainda não tem id: com o da original, uma mensagem mandada antes de ela abrir cairia lá.
+            session_id: resume.filter(|_| !options.fork),
             cost_usd: None,
             cost_estimated: false,
             api_equivalent_usd: None,

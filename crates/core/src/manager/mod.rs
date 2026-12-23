@@ -110,6 +110,7 @@ mod schedules;
 mod pulls;
 mod assistant;
 mod services;
+mod session_ops;
 mod sessions;
 mod settings;
 mod slots;
@@ -601,6 +602,8 @@ pub struct SubmitOptions {
     pub invoked: bool,
     /// Tarefas isoladas cujo trabalho a worktree desta já recebe ao nascer (os passos de um workflow).
     pub carry: Vec<Uuid>,
+    /// Com uma sessão a retomar, continua uma cópia dela (`Manager::fork_task`).
+    pub fork: bool,
 }
 
 /// Pedido de subtarefa feito por um agent. O que falta vem da tarefa que delega.
@@ -884,6 +887,7 @@ impl Manager {
                     source: Some(source),
                     env_var: Some(binary_env_var(kind).into()),
                     available: path.is_some(),
+                    features: crate::features::Feature::ALL.into_iter().filter(|f| self.has_feature(kind, *f)).collect(),
                     path: path.map(|p| p.display().to_string()),
                     accounts: match (kind, self.homes()) {
                         (AgentKind::ClaudeCode, Some(homes)) => {

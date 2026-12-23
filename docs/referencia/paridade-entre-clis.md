@@ -23,15 +23,16 @@ mudá-las, edite o código e rode `UPDATE_REFERENCE_DOCS=1 cargo test -p av-core
 
 | CLI | Executável | Conferida com | Mais antiga que se sabe que funciona |
 | --- | --- | --- | --- |
-| Claude Code | `claude` | 2.1.353 | não levantada |
+| Claude Code | `claude` | 2.1.357 | não levantada |
 | Codex | `codex` | 0.179.0 | não levantada |
 | Oh My Pi | `omp` | 19.8.6 | não levantada |
-| Antigravity | `agy` | 1.6.2 | 1.5.30 |
+| Antigravity | `agy` | 1.6.3 | 1.5.30 |
 
 <!-- /matriz:versoes -->
 
 - **Conferida com** é a última versão em que alguém comparou o comportamento com a CLI de verdade. Uma mais nova costuma
   funcionar, mas pode ter mudado algo que ninguém viu ainda.
+- Nem toda linha das tabelas é conferida de novo a cada versão. As notas citam a versão quando ela importa.
 - O agent-vision não bloqueia nenhuma versão. Se a CLI não abrir uma conversa contínua, a tarefa roda abrindo a CLI a cada
   mensagem, e o log diz por quê.
 - Para ver a versão que você tem, rode `<cli> --version` ou abra **Configurações → Sistema**.
@@ -75,6 +76,11 @@ uma mensagem e outra da mesma tarefa.
 | Conferir o login | Sim | Sim | Não (10) | Sim |
 | Árvore de subagents da CLI | Sim | Sim | Sim | Adaptado (11) |
 | Estado das sessões do terminal | Sim | Sim | Sim | Não (12) |
+| Ver quais servidores MCP do usuário conectaram | Sim | Sim | Não (13) | Sim |
+| Pergunta paralela, sem parar o trabalho | Sim | Adaptado (14) | Adaptado (15) | Adaptado (16) |
+| Voltar a conversa a uma mensagem | Sim | Sim | Adaptado (17) | Sim |
+| Voltar os arquivos a uma mensagem | Sim (18) | Não (19) | Não (20) | Sim (21) |
+| Ramificar a conversa | Sim | Sim | Sim | Sim |
 
 1. **Codex: Raciocínio aparece enquanto é escrito.** O resumo do raciocínio aparece inteiro, quando acaba. Os pedaços chegam em `item/reasoning/summaryTextDelta`.
 2. **Antigravity: Raciocínio aparece enquanto é escrito.** O raciocínio não aparece na conversa. A CLI informa só quantos tokens ele usou.
@@ -88,11 +94,24 @@ uma mensagem e outra da mesma tarefa.
 10. **Oh My Pi: Conferir o login.** A CLI não tem um comando de status de login.
 11. **Antigravity: Árvore de subagents da CLI.** As ferramentas do subagent aparecem dentro da chamada que o abriu. A árvore das sessões abertas no terminal não.
 12. **Antigravity: Estado das sessões do terminal.** A ponte só vê as conversas que ela mesma abre.
+13. **Oh My Pi: Ver quais servidores MCP do usuário conectaram.** A CLI diz quais servidores estão ligados, não se eles conectaram.
+14. **Codex: Pergunta paralela, sem parar o trabalho.** A pergunta vai a uma cópia só leitura da conversa, que não é gravada.
+15. **Oh My Pi: Pergunta paralela, sem parar o trabalho.** A pergunta vai a outro processo, só leitura, sobre uma cópia temporária da sessão. É a mais demorada.
+16. **Antigravity: Pergunta paralela, sem parar o trabalho.** A pergunta vai a uma cópia só leitura da conversa, apagada no fim.
+17. **Oh My Pi: Voltar a conversa a uma mensagem.** A CLI grava uma sessão nova até antes da mensagem, e a tarefa passa para ela. A antiga continua na lista de sessões.
+18. **Claude Code: Voltar os arquivos a uma mensagem.** Voltam os arquivos que as ferramentas de edição da CLI mudaram ou criaram, inteiros: uma edição sua neles desde então se perde. O que um comando mudou fica.
+19. **Codex: Voltar os arquivos a uma mensagem.** O `thread/revert` muda só o histórico: a descrição dele diz que os arquivos ficam como estão.
+20. **Oh My Pi: Voltar os arquivos a uma mensagem.** Voltar a conversa não mexe nos arquivos (conferido com a 19.8.6).
+21. **Antigravity: Voltar os arquivos a uma mensagem.** Voltam os arquivos que as ferramentas de edição da CLI mudaram ou criaram, inteiros: uma edição sua neles desde então se perde. O que um comando mudou fica.
 
 <!-- /matriz:hoje -->
 
 No Antigravity, a tabela vale com o `av` no `PATH` do daemon. Sem ele, a CLI abre a cada mensagem, e **Enviar agora** espera o
-fim do turno.
+fim do turno, e somem os recursos que pedem algo à sessão aberta: servidores MCP, pergunta paralela e voltar. O mesmo vale para
+qualquer CLI com a sessão viva desligada.
+
+O app só mostra a ação que a CLI da conversa oferece. Como usar cada uma está em
+[Tela da tarefa](../guias/app/tarefa.md#voltar-ramificar-e-perguntar-em-paralelo).
 
 ## O que dá para acrescentar
 
@@ -103,36 +122,13 @@ Nenhum destes recursos existe no agent-vision. A tabela registra o que já se sa
 
 | Recurso | Claude Code | Codex | Oh My Pi | Antigravity |
 | --- | --- | --- | --- | --- |
-| Ver quais servidores MCP do usuário conectaram | Falta fazer (1) | Falta fazer (2) | Não levantado | Falta fazer (3) |
-| Pergunta paralela, sem parar o trabalho | Falta fazer (4) | Falta fazer (5) | Não levantado (6) | Falta fazer (7) |
-| Voltar a conversa a uma mensagem | Falta fazer (8) | Falta fazer (9) | Falta fazer (10) | Falta fazer (11) |
-| Voltar os arquivos a uma mensagem | Falta fazer (12) | Não (13) | Não levantado | Não levantado (14) |
-| Ramificar a conversa | Falta fazer (15) | Falta fazer (16) | Falta fazer (17) | Falta fazer (18) |
-| O que ocupa o contexto, por parte | Falta fazer (19) | Não levantado | Não levantado | Não levantado |
-| Trocar o esforço sem reabrir a CLI | Falta fazer (20) | Falta fazer (21) | Falta fazer (22) | Não levantado |
+| O que ocupa o contexto, por parte | Falta fazer (1) | Não levantado | Não levantado | Não levantado |
+| Trocar o esforço sem reabrir a CLI | Falta fazer (2) | Falta fazer (3) | Falta fazer (4) | Não levantado |
 
-1. **Claude Code: Ver quais servidores MCP do usuário conectaram.** Controle `mcp_status`. Respondeu na 2.1.357.
-2. **Codex: Ver quais servidores MCP do usuário conectaram.** Pedido `mcpServerStatus/list` e aviso `mcpServer/startupStatus/updated`. O aviso chegou na 0.179.0.
-3. **Antigravity: Ver quais servidores MCP do usuário conectaram.** Chamada `GetMcpServerStates` do hub, achada na 1.6.3. Não testada aqui.
-4. **Claude Code: Pergunta paralela, sem parar o trabalho.** Controle `side_question`. Na 2.1.357, respondeu com o contexto da conversa durante um turno.
-5. **Codex: Pergunta paralela, sem parar o trabalho.** Não há um pedido próprio. O caminho seria perguntar numa cópia da conversa (`thread/fork`). Não testado aqui.
-6. **Oh My Pi: Pergunta paralela, sem parar o trabalho.** O terminal dela tem `/btw`. No modo RPC só achamos o histórico dessas perguntas (`get_btw_history`).
-7. **Antigravity: Pergunta paralela, sem parar o trabalho.** Não achamos uma chamada própria. O caminho seria perguntar numa cópia da conversa (`ForkConversation`). Não testado aqui.
-8. **Claude Code: Voltar a conversa a uma mensagem.** Controle `rewind_conversation`. Na 2.1.357, o agent deixou de lembrar da mensagem desfeita.
-9. **Codex: Voltar a conversa a uma mensagem.** Pedido `thread/revert`, que volta até antes de um turno. Não testado aqui.
-10. **Oh My Pi: Voltar a conversa a uma mensagem.** Comando `navigate_tree` do modo RPC, que vai a um ponto da conversa. Não testado aqui.
-11. **Antigravity: Voltar a conversa a uma mensagem.** Chamada `RevertToCascadeStep` do hub, achada na 1.6.3. Não testada aqui.
-12. **Claude Code: Voltar os arquivos a uma mensagem.** Controle `rewind_files`, com `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=1` ao abrir a CLI. Na 2.1.357, desfez uma edição da ferramenta `Edit`. Não foi conferido com arquivos mudados por um comando.
-13. **Codex: Voltar os arquivos a uma mensagem.** O `thread/revert` muda só o histórico: a descrição dele diz que os arquivos ficam como estão.
-14. **Antigravity: Voltar os arquivos a uma mensagem.** O hub tem `GetRevertPreview`, mas não conferimos se o `RevertToCascadeStep` mexe nos arquivos.
-15. **Claude Code: Ramificar a conversa.** Opção `--fork-session`, junto de `--resume`. Não testada aqui.
-16. **Codex: Ramificar a conversa.** Pedido `thread/fork`, inteira ou até um turno. Não testado aqui.
-17. **Oh My Pi: Ramificar a conversa.** Comando `fork` do modo RPC. Não testado aqui.
-18. **Antigravity: Ramificar a conversa.** Chamada `ForkConversation` do hub, achada na 1.6.3. Não testada aqui.
-19. **Claude Code: O que ocupa o contexto, por parte.** Controle `get_context_usage`. Respondeu na 2.1.357, com MCP, skills e o resto em separado.
-20. **Claude Code: Trocar o esforço sem reabrir a CLI.** O Claude Desktop troca opções da sessão aberta por um controle. Não testado aqui.
-21. **Codex: Trocar o esforço sem reabrir a CLI.** O `turn/start` já leva o esforço de cada turno, mas o agent-vision ainda reabre a CLI quando ele muda.
-22. **Oh My Pi: Trocar o esforço sem reabrir a CLI.** Comando `set_thinking_level` do modo RPC. Não testado aqui.
+1. **Claude Code: O que ocupa o contexto, por parte.** Controle `get_context_usage`. Respondeu na 2.1.357, com MCP, skills e o resto em separado.
+2. **Claude Code: Trocar o esforço sem reabrir a CLI.** O Claude Desktop troca opções da sessão aberta por um controle. Não testado aqui.
+3. **Codex: Trocar o esforço sem reabrir a CLI.** O `turn/start` já leva o esforço de cada turno, mas o agent-vision ainda reabre a CLI quando ele muda.
+4. **Oh My Pi: Trocar o esforço sem reabrir a CLI.** Comando `set_thinking_level` do modo RPC. Não testado aqui.
 
 <!-- /matriz:proximos -->
 
@@ -151,6 +147,10 @@ o que a CLI responde vira os mesmos eventos (texto, ferramenta, resultado) em to
 | Começar um turno | mensagem `user` | `turn/start` | `prompt` | `user` |
 | **Enviar agora** | mensagem `user` e o controle `interrupt` com `send_now` | `turn/steer` | `steer` | `steer` |
 | Cancelar | controle `interrupt` | `turn/interrupt` e `thread/backgroundTerminals/clean` | `abort` | `interrupt`, que para também os subagents |
+| Servidores MCP | controle `mcp_status` | `mcpServerStatus/list` | não informa | `GetMcpServerStates` do hub |
+| Pergunta paralela | controle `side_question` | `thread/fork` temporário e um turno nele | outro `omp`, numa cópia do arquivo da sessão | `ForkConversation`, um turno na cópia e `DeleteCascadeTrajectory` |
+| Voltar | `rewind_files` e `rewind_conversation` | `thread/revert` | `fork` até a entrada anterior | `RevertToCascadeStep` |
+| Ramificar | `--resume` com `--fork-session` | `thread/fork` | `fork` até a última entrada | `ForkConversation` |
 | Função e instruções | `--append-system-prompt` | `developerInstructions`, ao abrir a conversa | `--append-system-prompt` | no começo da primeira mensagem |
 | Ferramentas do agent-vision | MCP por HTTP | MCP por HTTP | extensão própria | MCP por stdio, com `av mcp task` |
 | Continuar depois de fechar | `--resume` | `thread/resume` | `--resume` | `--conversation` |
@@ -174,6 +174,8 @@ O que cada nível de autonomia libera em cada CLI está em [Autonomia](autonomia
 
 ## Mais detalhes
 
+- [ADR 0059](../contribuir/decisoes/0059-pedidos-a-sessao-fora-de-um-turno.md): servidores MCP, pergunta paralela, voltar e
+  ramificar.
 - [ADR 0058](../contribuir/decisoes/0058-matriz-de-compatibilidade.md): por que a matriz fica no código.
 - [ADR 0052](../contribuir/decisoes/0052-paridade-entre-as-clis.md): o que muda de uma CLI para outra no meio de um turno.
 - [ADR 0028](../contribuir/decisoes/0028-sessao-viva-do-claude-code.md) e

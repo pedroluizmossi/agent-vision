@@ -1,0 +1,71 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useMutation } from "@tanstack/react-query";
+import { Button } from "@ui-sdk/react/button";
+import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
+import { Field, FieldLabel } from "@ui-sdk/react/field";
+import { Textarea } from "@ui-sdk/react/textarea";
+import { AGENT_LABEL, api, type Task } from "@/api";
+import { Markdown } from "./Content";
+
+/**
+ * A pergunta paralela (ADR 0059): responde com o contexto da conversa sem entrar nela. A resposta só existe aqui, e fechar
+ * o diálogo a descarta.
+ */
+export function AsideDialog({ task, close }: { task: Task; close: () => void }) {
+  const { t } = useTranslation();
+  const [question, setQuestion] = useState("");
+  const ask = useMutation({ mutationFn: (text: string) => api.askAside(task.id, text) });
+  const submit = () => { if (question.trim() && !ask.isPending) ask.mutate(question.trim()); };
+  return (
+    <Dialog open onOpenChange={(next) => { if (!next) close(); }}>
+      <DialogBackdrop />
+      <DialogContent className="modal-md flex flex-col gap-3">
+        <DialogTitle>{t("aside.title")}</DialogTitle>
+        <DialogDescription>{t("aside.hint", { agent: AGENT_LABEL[task.agent] })}</DialogDescription>
+        <Field>
+          <FieldLabel>{t("aside.question")}</FieldLabel>
+          <Textarea autoFocus rows={3} value={question} onValueChange={setQuestion} submitShortcut="mod+enter" onSubmit={submit} />
+        </Field>
+        {ask.isPending && <p role="status" className="av-shimmer text-muted-fg text-sm">{t("aside.asking")}</p>}
+        {ask.isError && <p role="alert" className="text-failed text-sm">{t("aside.error")}: {ask.error.message}</p>}
+        {ask.isSuccess && (
+          <section aria-label={t("aside.answer")} className="border-line max-h-80 overflow-auto rounded-lg border p-3">
+            <Markdown text={ask.data} className="text-sm" />
+          </section>
+        )}
+        <div className="flex justify-end gap-2">
+          <DialogClose>{t("shortcuts.close")}</DialogClose>
+          <Button onClick={submit} disabled={!question.trim() || ask.isPending}>{t("aside.ask")}</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Ramificar (ADR 0059): uma conversa nova com o contexto desta, aberta com a mensagem escrita aqui. */
+export function ForkDialog({ task, close, opened }: { task: Task; close: () => void; opened: (task: Task) => void }) {
+  const { t } = useTranslation();
+  const [message, setMessage] = useState("");
+  const fork = useMutation({ mutationFn: (text: string) => api.forkTask(task.id, text), onSuccess: opened });
+  const submit = () => { if (message.trim() && !fork.isPending) fork.mutate(message.trim()); };
+  return (
+    <Dialog open onOpenChange={(next) => { if (!next) close(); }}>
+      <DialogBackdrop />
+      <DialogContent className="modal-md flex flex-col gap-3">
+        <DialogTitle>{t("fork.title")}</DialogTitle>
+        <DialogDescription>{t("fork.hint")}</DialogDescription>
+        <Field>
+          <FieldLabel>{t("fork.message")}</FieldLabel>
+          <Textarea autoFocus rows={4} value={message} onValueChange={setMessage} submitShortcut="mod+enter" onSubmit={submit} />
+        </Field>
+        {fork.isPending && <p role="status" className="av-shimmer text-muted-fg text-sm">{t("fork.opening")}</p>}
+        {fork.isError && <p role="alert" className="text-failed text-sm">{t("fork.error")}: {fork.error.message}</p>}
+        <div className="flex justify-end gap-2">
+          <DialogClose>{t("task.cancel")}</DialogClose>
+          <Button onClick={submit} disabled={!message.trim() || fork.isPending}>{t("fork.open")}</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

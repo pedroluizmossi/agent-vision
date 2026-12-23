@@ -142,6 +142,29 @@ Configurações → Conversa):
 O lápis ao lado do título **renomeia** a tarefa: o nome aparece no lugar da primeira linha do pedido na
 lateral, na paleta e nas abas do painel. Vazio volta à primeira linha.
 
+## Voltar, ramificar e perguntar em paralelo
+
+Três ações mexem na conversa sem ser uma mensagem comum. Cada uma aparece só se a CLI da conversa a oferece
+([Compatibilidade entre as CLIs](../../referencia/paridade-entre-clis.md)).
+
+**Voltar para antes de uma mensagem.** Passe o mouse sobre uma mensagem sua e clique na seta de voltar. Ela e tudo o que veio
+depois saem da conversa, e o agent não lembra mais delas. O texto volta para o campo, pronto para você editar e mandar de novo.
+A tarefa precisa estar parada e sem mensagens na fila. A primeira mensagem não tem a seta: para mudá-la, use
+**Editar e reenviar**.
+
+No Claude Code e no Antigravity, o diálogo lista os arquivos que o agent editou desde aquela mensagem e pergunta se você quer
+desfazê-los também. A opção começa desmarcada. Se você marcar:
+
+- cada arquivo da lista volta a ser como era, e os que o agent criou são apagados;
+- **as edições que você fez nesses arquivos desde então se perdem**;
+- o que um comando mudou, como um `sed` ou um gerador de código, continua mudado.
+
+**Perguntar em paralelo**, no menu **Mais**, responde com o que a conversa já sabe, mesmo com o agent trabalhando. A pergunta não
+para o trabalho, não muda nada e não entra no histórico: a resposta só existe no diálogo.
+
+**Ramificar a conversa**, no menu **Mais**, abre outra conversa que sabe tudo até ali, com a mensagem que você escrever. A
+original fica como está. As duas usam a mesma pasta, então o que uma muda a outra vê.
+
 ## Perguntas do agent
 
 O Claude Code e o Antigravity podem parar e perguntar com opções (no Claude Code, a ferramenta `AskUserQuestion`), em qualquer autonomia, numa
@@ -250,6 +273,11 @@ regra dele estão em [Custos e limites](../../conceitos/custos-e-limites.md). Co
 **Tokens** traz também o cache, o modelo, os turnos e o custo que a CLI informou. Com vários (subagents
 incluídos), **Tokens** mostra os totais e **Por modelo (N)**, recolhido, separa para cada modelo os tokens,
 os turnos, o que veio e foi gravado no cache e o custo informado.
+
+### Servidores MCP da CLI
+
+**Conferir** pergunta à CLI quais servidores MCP ela carregou e mostra primeiro os que não conectaram, com o motivo. É onde olhar
+quando a CLI demora a abrir ou uma ferramenta some. Se a sessão estiver fechada, conferir a abre. O Oh My Pi não informa isso.
 
 ### Anotações
 

@@ -1,0 +1,444 @@
+//! Os pedidos à sessão viva que não são um turno (ADR 0059): ver os servidores MCP, perguntar em paralelo, voltar a uma
+//! mensagem e ramificar. Aqui só o protocolo de cada CLI, puro: a linha que pede e a leitura da resposta. Quem ordena os
+//! passos, segura as travas e grava é `manager/session_ops.rs`.
+//!
+//! Formatos conferidos com as CLIs de verdade: Claude Code 2.1.357, Codex 0.179.0, Oh My Pi 19.8.6 e Antigravity 1.6.3.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::model::AgentKind;
+
+/// O estado de um servidor MCP na sessão da CLI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "core.ts")]
+pub enum McpState {
+    Connected,
+    Connecting,
+    Failed,
+    NeedsLogin,
+    Disabled,
+}
+
+/// Um servidor MCP que a CLI carregou: os do usuário, os da conta e o do agent-vision.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct McpServer {
+    pub name: String,
+    pub state: McpState,
+    /// Por que não conectou, nas palavras da CLI, sem segredos.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub error: Option<String>,
+    /// Quantas ferramentas ele oferece, quando a CLI diz.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tools: Option<u32>,
+}
+
+/// Uma mensagem do usuário, para achá-la na conversa da CLI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Target {
+    /// O id com que ela foi mandada (`EventKind::UserMessage.message_id`).
+    pub message_id: Option<String>,
+    pub text: String,
+    /// Quantas mensagens vieram depois dela, para desempatar duas com o mesmo texto.
+    pub later: usize,
+    /// O id da última mensagem da conversa.
+    pub last_id: Option<String>,
+}
+
+/// A resposta a um pedido, se esta linha for uma: o id e o que veio.
+pub(crate) fn reply(agent: AgentKind, v: &Value) -> Option<(String, Result<Value, String>)> {
+    let text = |v: &Value| v.as_str().map(str::to_owned);
+    let failed = |v: &Value| text(v).or_else(|| text(&v["message"])).unwrap_or_else(|| "a CLI recusou o pedido".into());
+    match agent {
+        AgentKind::ClaudeCode if v["type"] == "control_response" => {
+            let r = &v["response"];
+            let outcome = if r["subtype"] == "success" { Ok(r["response"].clone()) } else { Err(failed(&r["error"])) };
+            Some((text(&r["request_id"])?, outcome))
+        }
+        AgentKind::Codex if v.get("method").is_none() => {
+            let outcome = match v.get("error") {
+                Some(error) => Err(failed(error)),
+                None => Ok(v["result"].clone()),
+            };
+            Some((text(&v["id"])?, outcome))
+        }
+        AgentKind::Omp if v["type"] == "response" => {
+            let outcome = if v["success"] == true { Ok(v["data"].clone()) } else { Err(failed(&v["error"])) };
+            Some((text(&v["id"])?, outcome))
+        }
+        AgentKind::Agy if v["hub"]["type"] == "response" => {
+            let hub = &v["hub"];
+            let outcome = if hub["error"].is_null() { Ok(hub["data"].clone()) } else { Err(failed(&hub["error"])) };
+            Some((text(&hub["id"])?, outcome))
+        }
+        _ => None,
+    }
+}
+
+fn claude(id: &str, request: Value) -> String {
+    json!({ "type": "control_request", "request_id": id, "request": request }).to_string()
+}
+
+fn codex(id: &str, method: &str, params: Value) -> String {
+    json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }).to_string()
+}
+
+/// Um pedido à ponte do Antigravity (`av agy-hub`).
+fn hub(id: &str, kind: &str, mut rest: Value) -> String {
+    rest["type"] = json!(kind);
+    rest["id"] = json!(id);
+    rest.to_string()
+}
+
+// ---------------------------------------------------------------------------------------- servidores MCP
+
+/// `None`: a CLI não diz se um servidor conectou (o Oh My Pi só diz quais estão ligados).
+pub(crate) fn mcp_line(agent: AgentKind, id: &str, thread: Option<&str>) -> Option<String> {
+    match agent {
+        AgentKind::ClaudeCode => Some(claude(id, json!({ "subtype": "mcp_status" }))),
+        AgentKind::Codex => Some(codex(id, "mcpServerStatus/list", json!({ "threadId": thread?, "detail": "toolsAndAuthOnly" }))),
+        AgentKind::Agy => Some(hub(id, "mcp", json!({}))),
+        AgentKind::Omp => None,
+    }
+}
+
+pub(crate) fn mcp_servers(agent: AgentKind, v: &Value) -> Vec<McpServer> {
+    let list = match agent {
+        AgentKind::ClaudeCode => &v["mcpServers"],
+        AgentKind::Codex => &v["data"],
+        AgentKind::Agy => &v["states"],
+        AgentKind::Omp => &Value::Null,
+    };
+    let count = |v: &Value| v.as_array().map(Vec::len).or_else(|| v.as_object().map(serde_json::Map::len)).and_then(|n| u32::try_from(n).ok());
+    let read = |s: &Value| {
+        let (name, status, error) = match agent {
+            AgentKind::Codex => (&s["name"], &s["runtimeStatus"], &s["toolsError"]),
+            AgentKind::Agy => (&s["spec"]["serverName"], &s["status"], &s["error"]),
+            _ => (&s["name"], &s["status"], &s["error"]),
+        };
+        let error = error.as_str().map(str::trim).filter(|e| !e.is_empty());
+        let state = match status.as_str().unwrap_or_default() {
+            "connected" | "MCP_SERVER_STATUS_READY" => McpState::Connected,
+            "needs-auth" | "needsAuth" | "needs_auth" => McpState::NeedsLogin,
+            "disabled" | "MCP_SERVER_STATUS_DISABLED_BY_ADMIN" => McpState::Disabled,
+            "failed" | "error" | "MCP_SERVER_STATUS_ERROR" => McpState::Failed,
+            _ if error.is_some() => McpState::Failed,
+            _ => McpState::Connecting,
+        };
+        Some(McpServer {
+            name: name.as_str()?.to_owned(),
+            // O motivo pode trazer um endereço ou um cabeçalho com segredo.
+            error: error.filter(|_| state != McpState::Connected).map(|e| crate::redaction::redact(e).chars().take(400).collect()),
+            tools: count(&s["tools"]).filter(|_| state == McpState::Connected),
+            state,
+        })
+    };
+    let mut servers: Vec<McpServer> = list.as_array().into_iter().flatten().filter_map(read).collect();
+    // O que pede atenção vem primeiro.
+    let rank = |s: &McpServer| match s.state {
+        McpState::Failed => 0,
+        McpState::NeedsLogin => 1,
+        McpState::Connecting => 2,
+        McpState::Connected => 3,
+        McpState::Disabled => 4,
+    };
+    servers.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    servers
+}
+
+// ---------------------------------------------------------------------------------------- pergunta paralela
+
+/// O texto que vai na cópia da conversa, nas CLIs sem um pedido próprio de pergunta paralela.
+pub(crate) fn side_prompt(question: &str) -> String {
+    format!(
+        "Pergunta à parte do usuário, enquanto o trabalho principal segue noutra conversa. Responda só com o que você já sabe \
+         desta conversa e lendo arquivos se precisar. Não mude nada nem continue o trabalho.\n\n{question}"
+    )
+}
+
+/// O pedido único da CLI que responde sozinho: o do Claude Code e o da ponte do Antigravity.
+pub(crate) fn side_line(agent: AgentKind, id: &str, question: &str) -> Option<String> {
+    match agent {
+        AgentKind::ClaudeCode => Some(claude(id, json!({ "subtype": "side_question", "question": question }))),
+        AgentKind::Agy => Some(hub(id, "side", json!({ "text": side_prompt(question) }))),
+        AgentKind::Codex | AgentKind::Omp => None,
+    }
+}
+
+pub(crate) fn side_answer(v: &Value) -> Option<String> {
+    v["response"].as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned)
+}
+
+/// Uma cópia da thread do Codex só para a pergunta: não vai para o disco e só lê.
+pub(crate) fn codex_side_fork(id: &str, thread: &str) -> String {
+    codex(id, "thread/fork", json!({
+        "threadId": thread, "ephemeral": true, "excludeTurns": true, "sandbox": "read-only", "approvalPolicy": "never",
+    }))
+}
+
+pub(crate) fn codex_side_turn(id: &str, thread: &str, question: &str) -> String {
+    codex(id, "turn/start", json!({ "threadId": thread, "input": [{ "type": "text", "text": side_prompt(question) }] }))
+}
+
+/// O que um aviso da cópia diz da resposta: o texto até aqui, ou o fim do turno dela.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum CodexSide {
+    Text(String),
+    Done(Result<(), String>),
+}
+
+pub(crate) fn codex_side_event(v: &Value) -> Option<CodexSide> {
+    let p = &v["params"];
+    match v["method"].as_str()? {
+        "item/completed" if p["item"]["type"] == "agentMessage" => p["item"]["text"].as_str().map(|t| CodexSide::Text(t.to_owned())),
+        "turn/completed" if p["turn"]["status"] == "completed" => Some(CodexSide::Done(Ok(()))),
+        "turn/completed" => Some(CodexSide::Done(Err(p["turn"]["error"]["message"].as_str().unwrap_or("o Codex não terminou a resposta").to_owned()))),
+        _ => None,
+    }
+}
+
+/// O id da thread de uma resposta que a traz (`thread/fork`).
+pub(crate) fn codex_thread(v: &Value) -> Option<String> {
+    v["thread"]["id"].as_str().map(str::to_owned)
+}
+
+/// A thread de que fala um aviso do Codex.
+pub(crate) fn codex_thread_of(v: &Value) -> Option<&str> {
+    v["params"]["threadId"].as_str()
+}
+
+// ---------------------------------------------------------------------------------------- voltar
+
+/// O que a CLI precisa contar antes de voltar, para achar a mensagem. `None`: ela é achada pelo id que o daemon mandou.
+pub(crate) fn locate_line(agent: AgentKind, id: &str, thread: Option<&str>) -> Option<String> {
+    match agent {
+        AgentKind::Codex => Some(codex(id, "thread/turns/list", json!({ "threadId": thread?, "limit": 200 }))),
+        AgentKind::Omp => Some(omp_entries_line(id)),
+        AgentKind::Agy => Some(hub(id, "messages", json!({}))),
+        AgentKind::ClaudeCode => None,
+    }
+}
+
+pub(crate) fn omp_entries_line(id: &str) -> String {
+    json!({ "id": id, "type": "get_entries" }).to_string()
+}
+
+/// A última entrada da conversa do Oh My Pi.
+pub(crate) fn omp_leaf(listed: &Value) -> Option<Value> {
+    Some(listed["leafId"].clone()).filter(Value::is_string)
+}
+
+/// As mensagens do usuário na conversa atual do Oh My Pi, cada uma com a entrada anterior a ela (`before`). As entradas
+/// formam uma árvore: vale só o caminho até a folha.
+fn omp_messages(listed: &Value) -> Value {
+    let entries: std::collections::HashMap<&str, &Value> =
+        listed["entries"].as_array().into_iter().flatten().filter_map(|e| Some((e["id"].as_str()?, e))).collect();
+    let mut found = Vec::new();
+    let mut at = listed["leafId"].as_str();
+    // O teto é contra um laço nos `parentId`.
+    for _ in 0..=entries.len() {
+        let Some(entry) = at.and_then(|id| entries.get(id)) else { break };
+        if entry["type"] == "message" && entry["message"]["role"] == "user" {
+            let content = &entry["message"]["content"];
+            let text = content.as_str().map(str::to_owned).unwrap_or_else(|| {
+                content.as_array().into_iter().flatten().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>().join("")
+            });
+            found.push(json!({ "text": text, "before": entry["parentId"] }));
+        }
+        at = entry["parentId"].as_str();
+    }
+    found.reverse();
+    Value::Array(found)
+}
+
+/// A mensagem na conversa da CLI: o `uuid` no Claude Code, o turno no Codex, a entrada anterior no Oh My Pi e o passo no
+/// Antigravity.
+pub(crate) fn locate(agent: AgentKind, listed: &Value, target: &Target) -> Option<Value> {
+    match agent {
+        AgentKind::ClaudeCode => target.message_id.clone().map(Value::String),
+        AgentKind::Codex => {
+            let wanted = target.message_id.as_deref()?;
+            let turn = listed["data"].as_array()?.iter().find(|t| t["items"].as_array().into_iter().flatten().any(|i| i["clientId"] == wanted))?;
+            // Uma mensagem do meio do turno não abre um: voltar ali tiraria também a que o abriu.
+            let opens = turn["items"].as_array()?.iter().find(|i| i["type"] == "userMessage")?["clientId"] == wanted;
+            opens.then(|| turn["id"].clone())
+        }
+        AgentKind::Omp => by_text(&omp_messages(listed), target, "before"),
+        AgentKind::Agy => by_text(&listed["messages"], target, "step"),
+    }
+}
+
+/// A mensagem pelo texto. Com o mesmo texto mais de uma vez, a que tem o mesmo tanto de mensagens depois dela.
+fn by_text(list: &Value, target: &Target, key: &str) -> Option<Value> {
+    let list = list.as_array()?;
+    // A CLI guarda o texto com o que o daemon pôs em volta (os anexos no fim).
+    let wanted = target.text.trim();
+    let found: Vec<usize> = (0..list.len()).filter(|i| list[*i]["text"].as_str().is_some_and(|t| t.trim() == wanted || (!wanted.is_empty() && t.trim().starts_with(wanted)))).collect();
+    let at = match found.as_slice() {
+        [] => return None,
+        [one] => *one,
+        many => *many.iter().find(|i| list.len() - 1 - **i == target.later)?,
+    };
+    // A primeira mensagem abre a conversa: antes dela não há para onde voltar.
+    (at > 0).then(|| list[at][key].clone())
+}
+
+/// O que voltar mudaria nos arquivos. `None`: a CLI não volta arquivos.
+pub(crate) fn rewind_preview_line(agent: AgentKind, id: &str, at: &Value) -> Option<String> {
+    match agent {
+        AgentKind::ClaudeCode => Some(claude(id, json!({ "subtype": "rewind_files", "user_message_id": at, "dry_run": true }))),
+        AgentKind::Agy => Some(hub(id, "revert_preview", json!({ "step": at }))),
+        AgentKind::Codex | AgentKind::Omp => None,
+    }
+}
+
+/// Os arquivos que voltariam. `Err`: a CLI não tem como voltá-los nesta mensagem.
+pub(crate) fn rewind_files(v: &Value) -> Result<Vec<String>, String> {
+    if v["canRewind"] == false {
+        return Err(v["error"].as_str().unwrap_or("a CLI não guardou os arquivos desta mensagem").to_owned());
+    }
+    Ok(v["filesChanged"].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(str::to_owned)).collect())
+}
+
+/// Volta os arquivos num pedido à parte. `None`: vão junto da conversa ([`rewind_line`]), ou a CLI não os volta.
+pub(crate) fn rewind_files_line(agent: AgentKind, id: &str, at: &Value) -> Option<String> {
+    (agent == AgentKind::ClaudeCode).then(|| claude(id, json!({ "subtype": "rewind_files", "user_message_id": at })))
+}
+
+/// Tira da conversa a mensagem `at` e tudo o que veio depois.
+pub(crate) fn rewind_line(agent: AgentKind, id: &str, thread: Option<&str>, at: &Value, target: &Target, files: bool) -> Option<String> {
+    Some(match agent {
+        AgentKind::ClaudeCode => {
+            let mut request = json!({ "subtype": "rewind_conversation", "target_message_uuid": at });
+            if let Some(last) = &target.last_id {
+                request["last_seen_user_message_uuid"] = json!(last);
+            }
+            claude(id, request)
+        }
+        AgentKind::Codex => codex(id, "thread/revert", json!({ "threadId": thread?, "beforeTurnId": at })),
+        // O `navigate_tree` volta só no processo aberto: reaberta, a sessão traz tudo de novo (conferido com o 19.8.6). O
+        // `fork` grava uma sessão nova até a entrada anterior à mensagem, e a tarefa passa para ela.
+        AgentKind::Omp => omp_fork_line(id, at),
+        AgentKind::Agy => hub(id, "revert", json!({ "step": at, "files": files })),
+    })
+}
+
+/// A CLI voltou mesmo, ou por que não.
+pub(crate) fn rewound(agent: AgentKind, v: &Value) -> Result<(), String> {
+    match agent {
+        AgentKind::ClaudeCode if v["rewound"] != true => Err(v["error"].as_str().unwrap_or("o Claude Code não voltou a conversa").to_owned()),
+        AgentKind::Omp if v["cancelled"] == true => Err("o Oh My Pi cancelou a volta".into()),
+        _ => Ok(()),
+    }
+}
+
+// ---------------------------------------------------------------------------------------- ramificar
+
+/// Copia a conversa até a entrada `at`, inclusive, para uma sessão nova, e o processo passa para ela.
+pub(crate) fn omp_fork_line(id: &str, at: &Value) -> String {
+    json!({ "id": id, "type": "fork", "entryId": at }).to_string()
+}
+
+pub(crate) fn omp_state_line(id: &str) -> String {
+    super::omp::live_get_state(id)
+}
+
+/// Copia a conversa inteira para uma sessão nova. `None`: a cópia sai na abertura da CLI (`Turn.fork`, no Claude Code) ou em
+/// dois passos ([`omp_fork_line`]).
+pub(crate) fn fork_line(agent: AgentKind, id: &str, thread: Option<&str>) -> Option<String> {
+    match agent {
+        AgentKind::Codex => Some(codex(id, "thread/fork", json!({ "threadId": thread?, "excludeTurns": true }))),
+        AgentKind::Agy => Some(hub(id, "fork", json!({}))),
+        AgentKind::ClaudeCode | AgentKind::Omp => None,
+    }
+}
+
+pub(crate) fn forked(agent: AgentKind, v: &Value) -> Option<String> {
+    match agent {
+        AgentKind::Codex => codex_thread(v),
+        AgentKind::Agy => v["session"].as_str().map(str::to_owned),
+        AgentKind::Omp => v["sessionId"].as_str().map(str::to_owned),
+        AgentKind::ClaudeCode => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn target(id: Option<&str>, text: &str, later: usize) -> Target {
+        Target { message_id: id.map(Into::into), text: text.into(), later, last_id: None }
+    }
+
+    #[test]
+    fn servidores_mcp_das_tres_clis_viram_a_mesma_lista_com_o_que_falhou_na_frente() {
+        let claude = json!({ "mcpServers": [
+            { "name": "ok", "status": "connected", "tools": [{}, {}] },
+            { "name": "login", "status": "needs-auth" },
+            { "name": "caiu", "status": "failed", "error": "connection timed out" },
+        ] });
+        let codex = json!({ "data": [
+            { "name": "ok", "runtimeStatus": "connected", "tools": { "a": {}, "b": {} }, "toolsError": null },
+            { "name": "login", "runtimeStatus": "needsAuth", "tools": {} },
+            { "name": "caiu", "runtimeStatus": "failed", "tools": {}, "toolsError": "connection timed out" },
+        ] });
+        let agy = json!({ "states": [
+            { "spec": { "serverName": "ok" }, "status": "MCP_SERVER_STATUS_READY", "tools": [{}, {}] },
+            { "spec": { "serverName": "caiu" }, "status": "MCP_SERVER_STATUS_ERROR", "error": "connection timed out" },
+        ] });
+        for (agent, answer) in [(AgentKind::ClaudeCode, claude), (AgentKind::Codex, codex), (AgentKind::Agy, agy)] {
+            let servers = mcp_servers(agent, &answer);
+            assert_eq!((servers[0].name.as_str(), servers[0].state, servers[0].error.as_deref()), ("caiu", McpState::Failed, Some("connection timed out")), "{agent:?}");
+            let last = servers.last().unwrap();
+            assert_eq!((last.name.as_str(), last.state, last.tools), ("ok", McpState::Connected, Some(2)), "{agent:?}");
+        }
+    }
+
+    #[test]
+    fn resposta_so_conta_na_linha_de_resposta_de_cada_cli() {
+        let lines = [
+            (AgentKind::ClaudeCode, json!({ "type": "control_response", "response": { "subtype": "success", "request_id": "q", "response": { "a": 1 } } })),
+            (AgentKind::Codex, json!({ "id": "q", "result": { "a": 1 } })),
+            (AgentKind::Omp, json!({ "type": "response", "id": "q", "success": true, "data": { "a": 1 } })),
+            (AgentKind::Agy, json!({ "event": "hub", "hub": { "type": "response", "id": "q", "data": { "a": 1 } } })),
+        ];
+        for (agent, line) in lines {
+            assert_eq!(reply(agent, &line), Some(("q".into(), Ok(json!({ "a": 1 })))), "{agent:?}");
+        }
+        assert_eq!(reply(AgentKind::Codex, &json!({ "id": "q", "error": { "message": "não" } })), Some(("q".into(), Err("não".into()))));
+        // Um pedido do Codex ao host também tem `id`.
+        assert_eq!(reply(AgentKind::Codex, &json!({ "id": "q", "method": "item/tool/requestUserInput" })), None);
+    }
+
+    #[test]
+    fn mensagem_repetida_e_achada_pela_posicao_e_a_primeira_nao_volta() {
+        let user = |id: &str, parent: &str, text: &str| json!({ "type": "message", "id": id, "parentId": parent, "message": { "role": "user", "content": [{ "type": "text", "text": text }] } });
+        // `x` ficou noutro ramo da árvore.
+        let list = json!({ "leafId": "d", "entries": [
+            user("a", "raiz", "oi"), user("x", "a", "segue"), user("b", "a", "segue"), user("c", "b", "outra\n\nAnexos: x"), user("d", "c", "segue"),
+        ] });
+        let at = |text: &str, later| locate(AgentKind::Omp, &list, &target(None, text, later));
+        assert_eq!(at("segue", 0), Some(json!("c")));
+        assert_eq!(at("segue", 2), Some(json!("a")));
+        assert_eq!(at("segue", 1), None, "sem certeza de qual é, não volta");
+        assert_eq!(at("outra", 9), Some(json!("b")));
+        assert_eq!(at("oi", 3), None);
+        assert_eq!(at("nunca", 0), None);
+    }
+
+    #[test]
+    fn no_codex_a_mensagem_do_meio_do_turno_nao_e_um_ponto_de_volta() {
+        let list = json!({ "data": [
+            { "id": "t2", "items": [{ "type": "userMessage", "clientId": "m2" }, { "type": "userMessage", "clientId": "m3" }] },
+            { "id": "t1", "items": [{ "type": "userMessage", "clientId": "m1" }] },
+        ] });
+        let at = |id: &str| locate(AgentKind::Codex, &list, &target(Some(id), "", 0));
+        assert_eq!(at("m2"), Some(json!("t2")));
+        assert_eq!(at("m3"), None);
+        assert_eq!(at("m9"), None);
+    }
+}

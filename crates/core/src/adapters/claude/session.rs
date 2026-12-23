@@ -26,6 +26,9 @@ use crate::model::{AgentKind, EventKind, TaskSpec};
 /// Liga `system/session_state_changed` (`idle`, `running`, `requires_action`), que a CLI só emite com ela.
 pub const STATE_EVENTS_ENV: &str = "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS";
 
+/// A CLI guarda os arquivos que as ferramentas dela mudam, para poder voltá-los (`rewind_files`, ADR 0059).
+pub const CHECKPOINT_ENV: &str = "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING";
+
 /// Destino das permissões que o host devolve: só a sessão do processo, nada em `.claude/settings*.json`.
 const SESSION: &str = "session";
 
@@ -120,6 +123,10 @@ impl<'a> Args<'a> {
         let mut out = Args { rest: Vec::new(), values: Vec::new(), dirs: Vec::new() };
         let mut it = args.iter().map(String::as_str);
         while let Some(arg) = it.next() {
+            // A cópia já foi feita na abertura: o processo é o da sessão nova.
+            if arg == super::FORK_FLAG {
+                continue;
+            }
             let valued = BY_CONTROL.contains(&arg) || arg == "--resume" || arg == "--add-dir";
             match valued.then(|| it.next()).flatten() {
                 Some(dir) if arg == "--add-dir" => out.dirs.push(dir),

@@ -7,6 +7,8 @@ import {
   ExternalLinkIcon,
   ForwardIcon,
   GitBranchIcon,
+  GitForkIcon,
+  MessageCircleQuestionIcon,
   GitMergeIcon,
   GitPullRequestArrowIcon,
   GitPullRequestIcon,
@@ -101,6 +103,12 @@ export const TASK_ACTIONS: ActionDef[] = [
   task({
     id: "task.review", title: "review.open", icon: GitBranchIcon, menu: [0, 3],
     visible: (task) => !!task.worktree && task.worktree.state !== "discarded",
+  }),
+  // Os dois só aparecem na CLI que os atende (`AgentInfo.features`): quem sabe é o `TaskActionHost`.
+  task({ id: "task.aside", full: true, title: "aside.title", icon: MessageCircleQuestionIcon, menu: [0, 5], visible: (task) => !!task.session_id && !task.closed_at }),
+  task({
+    id: "task.fork", full: true, title: "fork.title", icon: GitForkIcon, menu: [0, 6],
+    visible: (task) => !!task.session_id && isIdle(task.status) && !task.parent_id && (!task.worktree || task.worktree.state === "active"),
   }),
   // Só um chat do painel: põe no quadro e nas listas.
   task({ id: "task.promote", full: true, title: "panel.promote", icon: SquareKanbanIcon, menu: [0, 4], visible: (task) => !!task.chat }),

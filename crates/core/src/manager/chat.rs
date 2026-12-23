@@ -442,6 +442,8 @@ impl Manager {
         let turn = Turn {
             prompt: text,
             resume: session,
+            fork: false,
+            message_id: None,
             orchestration: None,
             attachments: options.attachments,
             deliveries: match &origin {
@@ -492,6 +494,8 @@ impl Manager {
         let turn = Turn {
             prompt: String::new(),
             resume: Some(session),
+            fork: false,
+            message_id: None,
             orchestration: None,
             attachments: Vec::new(),
             deliveries: Vec::new(),

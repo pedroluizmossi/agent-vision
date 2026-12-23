@@ -719,7 +719,7 @@ pub fn event(ev: &TaskEvent) {
                 println!("{time} {}", delivery_line(i));
             }
         }
-        EventKind::UserMessage { text, attachments } => {
+        EventKind::UserMessage { text, attachments, .. } => {
             println!("{time} {} {}", "você:".magenta().bold(), one_line(text, 200));
             for a in attachments {
                 println!("{time} {}", format!("anexo: {}", a.path).dimmed());
@@ -773,6 +773,10 @@ pub fn event(ev: &TaskEvent) {
         }
         EventKind::Terminal { open } => {
             println!("{time} {}", if *open { "── continuado no terminal ──" } else { "── de volta à conversa ──" }.dimmed());
+        }
+        EventKind::Rewound { files, .. } => {
+            let files = if files.is_empty() { String::new() } else { format!(", com {} arquivo(s)", files.len()) };
+            println!("{time} {}", format!("── a conversa voltou a uma mensagem anterior{files} ──").dimmed());
         }
         EventKind::CliTurn { summary } => {
             let why = summary.as_deref().map(|s| format!(": {}", one_line(s, 160))).unwrap_or_default();

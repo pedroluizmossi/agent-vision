@@ -45,6 +45,7 @@ import { CodeBlock, Markdown, MarkdownComponents } from "./Content";
 import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { MessageButtons, MessageMenu } from "./PluginSurfaces";
 import { CopyButton } from "./CopyButton";
+import { RewindButton, RewoundRow } from "./RewindMessage";
 import { PermissionBlock } from "./PermissionCard";
 import { StatusBadge } from "./StatusBadge";
 import { ImageViewer, ToolImages } from "./ToolImages";
@@ -188,6 +189,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
                     result={m.id === last?.id && resultPart >= 0 && !result?.reply ? { part: resultPart, value: result! } : null}
                   />
                 )}
+                {metadataOf(m)?.rewound && <RewoundRow files={metadataOf(m)!.rewound!.files} />}
               </li>
               {extrasAt(index)}
             </Fragment>
@@ -372,6 +374,7 @@ const UserMessage = memo(function UserMessage({ message, agentLink, taskId }: { 
         </MessageMenu>
       )}
       <div className="flex items-center gap-2">
+        {metadataOf(message)?.rewindTo != null && <RewindButton seq={metadataOf(message)!.rewindTo!} />}
         {text && <MessageButtons text={text} />}
         <MessageTime message={message} />
       </div>

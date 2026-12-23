@@ -1,11 +1,18 @@
 import { queryOptions, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type AgentKind, type AgentLogin } from "@/api";
+import { useCallback } from "react";
+import { api, type AgentKind, type AgentLogin, type Feature } from "@/api";
 import { keys } from "./cache";
 
 export const agentsQuery = queryOptions({ queryKey: keys.agents, queryFn: () => api.agents() });
 
 export function useAgents() {
   return useQuery(agentsQuery);
+}
+
+/** Se a CLI atende um recurso neste daemon (`docs/referencia/paridade-entre-clis.md`). Pergunte por aqui, não por qual é a CLI. */
+export function useAgentFeature() {
+  const agents = useAgents().data;
+  return useCallback((agent: AgentKind, feature: Feature) => !!agents?.find((a) => a.kind === agent)?.features?.includes(feature), [agents]);
 }
 
 /** As suítes fixas que o daemon roda para conferir as entregas (`check_suites` de `GET /api/system`). A lista

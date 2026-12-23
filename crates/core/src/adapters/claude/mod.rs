@@ -105,6 +105,9 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
     }
     if let Some(session) = &turn.resume {
         args.extend(["--resume".into(), session.clone()]);
+        if turn.fork {
+            args.push(FORK_FLAG.into());
+        }
     }
     // Fixo nos dois sentidos: o modo não muda com a configuração do usuário, só com a sessão retomada.
     let settings = if live { session::settings(turn.code_mode) } else { code_mode_settings(turn.code_mode) };
@@ -158,6 +161,7 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
     }
     if live {
         env.push((session::STATE_EVENTS_ENV.to_owned(), "1".to_owned()));
+        env.push((session::CHECKPOINT_ENV.to_owned(), "1".to_owned()));
     }
     if super::claude_plan_tools() {
         env.push((PLAN_TOOLS_ENV.to_owned(), "1".to_owned()));
@@ -170,6 +174,9 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
         env,
     }
 }
+
+/// Com `--resume`, continua numa cópia da sessão, com outro id.
+pub(super) const FORK_FLAG: &str = "--fork-session";
 
 /// Liga o `TaskCreate` e o `TaskUpdate` do Claude Code, que a CLI só oferece por padrão a modelos antigos.
 pub const PLAN_TOOLS_ENV: &str = "CLAUDE_CODE_ENABLE_TODO_TOOLS";

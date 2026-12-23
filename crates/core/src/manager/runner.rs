@@ -810,9 +810,15 @@ impl Runner {
         }
         // A segunda abertura após perder a sessão ainda responde à mesma mensagem.
         if !self.cli_turn && !self.missing_session {
+            // No modo por turno a CLI não recebe o id: sem ele no log, o app não oferece voltar a esta mensagem.
+            if self.turn.deliveries.is_empty() && self.mgr.live_enabled(spec.agent) {
+                self.turn.message_id = Some(Uuid::new_v4().to_string());
+            }
             self.emit(match self.turn.deliveries.clone() {
                 items if !items.is_empty() => EventKind::Delivery { items },
-                _ => EventKind::UserMessage { text: self.turn.prompt.clone(), attachments: self.turn.attachments.clone() },
+                _ => EventKind::UserMessage {
+                    text: self.turn.prompt.clone(), attachments: self.turn.attachments.clone(), message_id: self.turn.message_id.clone(),
+                },
             });
         }
         let mut notice = None;
@@ -1073,7 +1079,7 @@ impl Runner {
         // O turno que a CLI abriu já está aberto, mesmo antes de o `system/init` guardado ser lido: cancelar interrompe.
         let mut lt = LiveTurn::new(self.cli_turn);
         if !self.cli_turn {
-            let uuid = Uuid::new_v4().to_string();
+            let uuid = self.turn.message_id.clone().unwrap_or_else(|| Uuid::new_v4().to_string());
             // A mensagem lê as imagens anexadas do disco.
             let thread_id = handle.thread_id();
             let line = off_runtime(|| adapters::live::turn_message(spec.agent, spec, &self.turn, &uuid, thread_id.as_deref()));
@@ -1484,7 +1490,7 @@ impl Runner {
         if steers {
             lt.steer = Some(Steer { uuid: uuid.clone(), turn: turn_of(&item), accepted: None });
         }
-        self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments });
+        self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()) });
         lt.mine = Some(uuid.clone());
         lt.awaiting = true;
         lt.started = false;
@@ -1606,7 +1612,11 @@ impl Runner {
         let mut new_session = false;
         match &kind {
             EventKind::SessionStarted { session_id, model, .. } => {
-                new_session = self.turn.resume.is_none() && self.task.session_id.as_ref() != Some(session_id);
+                new_session = (self.turn.resume.is_none() || self.turn.fork) && self.task.session_id.as_ref() != Some(session_id);
+                // A cópia já tem o id dela: reabrir a CLI daqui em diante continua a cópia, sem copiar de novo.
+                if std::mem::take(&mut self.turn.fork) {
+                    self.turn.resume = Some(session_id.clone());
+                }
                 self.task.session_id = Some(session_id.clone());
                 if let Some(model) = model.as_ref().filter(|m| !m.trim().is_empty()) {
                     self.task.model_used = Some(model.clone());
@@ -1709,7 +1719,7 @@ impl Runner {
         let mut text = self.task.summary.clone().unwrap_or_default();
         for event in events.iter().rev() {
             match &event.kind {
-                EventKind::UserMessage { .. } | EventKind::Delivery { .. } | EventKind::Status { .. } => break,
+                EventKind::UserMessage { .. } | EventKind::Rewound { .. } | EventKind::Delivery { .. } | EventKind::Status { .. } => break,
                 EventKind::Stderr { line } => text.push_str(&format!("\n{line}")),
                 EventKind::Error { message } => text.push_str(&format!("\n{message}")),
                 EventKind::Result { text: Some(t), is_error: true, .. } => text.push_str(&format!("\n{t}")),

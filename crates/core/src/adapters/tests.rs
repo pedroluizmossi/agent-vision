@@ -259,6 +259,8 @@ pub(crate) mod tests {
     #[test]
     fn resume_continues_the_session() {
         let turn = Turn {
+            fork: false,
+            message_id: None,
             prompt: "e agora?".into(),
             resume: Some("sess-9".into()),
             orchestration: None,
@@ -520,6 +522,8 @@ mod token_tests {
     #[test]
     fn anexos_vao_para_cada_cli_do_jeito_dela() {
         let turn = Turn {
+            fork: false,
+            message_id: None,
             prompt: "o que tem na tela?".into(),
             resume: Some("sess-9".into()),
             orchestration: None,

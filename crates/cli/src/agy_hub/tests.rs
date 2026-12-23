@@ -467,6 +467,8 @@ mod bridge {
         streams: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<Value>>>>,
         /// Métodos (ou conversas, no stream) que o hub recusa.
         refused: Arc<Mutex<Vec<String>>>,
+        /// O que o hub responde a um método, pela conversa pedida; sem isto, `{}`.
+        answers: Arc<Mutex<HashMap<(String, String), Value>>>,
     }
 
     async fn serve_call(State(fake): State<Fake>, Param(method): Param<String>, headers: HeaderMap, body: Bytes) -> Response {
@@ -476,12 +478,14 @@ mod bridge {
         let streaming = method == "StreamAgentStateUpdates";
         let body: Value = serde_json::from_slice(if streaming { &body[5..] } else { &body }).unwrap();
         let name = if streaming { body["conversationId"].as_str().unwrap().to_owned() } else { method.clone() };
+        let about = ["cascadeId", "sourceCascadeId"].iter().find_map(|k| body[*k].as_str()).unwrap_or_default().to_owned();
+        let answer = fake.answers.lock().unwrap().get(&(name.clone(), about)).cloned();
         fake.calls.lock().unwrap().push((if streaming { format!("stream {name}") } else { method }, body));
         if fake.refused.lock().unwrap().contains(&name) {
             return (StatusCode::INTERNAL_SERVER_ERROR, r#"{"message":"recusado"}"#).into_response();
         }
         if !streaming {
-            return "{}".into_response();
+            return answer.unwrap_or_else(|| json!({})).to_string().into_response();
         }
         let (tx, rx) = mpsc::unbounded_channel::<Value>();
         if name == MAIN {
@@ -577,6 +581,20 @@ mod bridge {
             self.fake.streams.lock().unwrap()[conversation].send(update).unwrap();
         }
 
+        fn answer(&self, method: &str, conversation: &str, answer: Value) {
+            self.fake.answers.lock().unwrap().insert((method.into(), conversation.into()), answer);
+        }
+
+        /// Um pedido fora de um turno e a resposta dele.
+        async fn ask(&mut self, line: Value) -> Value {
+            self.send(line).await;
+            self.hub("response").await
+        }
+
+        fn calls(&self, method: &str) -> usize {
+            self.fake.calls.lock().unwrap().iter().filter(|(m, _)| m == method).count()
+        }
+
         fn refuse(&self, name: &str) {
             self.fake.refused.lock().unwrap().push(name.into());
         }
@@ -589,6 +607,62 @@ mod bridge {
             spawn["invokeSubagent"] = json!({ "results": [{ "conversationId": CHILD }] });
             self.push(MAIN, running(&[(0, user()), (2, spawn)]));
         }
+    }
+
+    fn asked(text: &str) -> Value {
+        json!({ "type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE", "userInput": { "items": [{ "text": text }] } })
+    }
+
+    #[tokio::test]
+    async fn pergunta_paralela_vai_a_uma_copia_so_leitura_que_some_no_fim() {
+        let mut s = Scene::ready(false).await;
+        // A última mensagem ainda não tem resposta: a cópia para antes dela.
+        s.answer("GetCascadeTrajectorySteps", MAIN, json!({ "steps": [asked("um"), says("DONE", "ok"), asked("dois")] }));
+        s.answer("ForkConversation", MAIN, json!({ "newCascadeId": "lado" }));
+        s.answer("GetCascadeTrajectory", "lado", json!({ "status": "CASCADE_RUN_STATUS_IDLE" }));
+        s.send(json!({ "type": "side", "id": "q1", "text": "e aí?" })).await;
+        let sent = s.called("SendUserCascadeMessage", 1).await;
+        assert_eq!((&sent["cascadeId"], &sent["items"][0]["text"]), (&json!("lado"), &json!("e aí?")));
+        assert_eq!(sent["cascadeConfig"]["plannerConfig"]["toolConfig"]["permissionConfig"]["effectiveGrants"]["deny"], json!(["command(*)", "write_file(*)"]));
+        assert_eq!(s.called("ForkConversation", 1).await["forkAtStepIndex"], 1);
+        // A conversa segue atendendo enquanto a resposta não vem.
+        s.send(json!({ "type": "user", "text": "segue" })).await;
+        assert_eq!(s.called("SendUserCascadeMessage", 2).await["cascadeId"], MAIN);
+        s.answer("GetCascadeTrajectorySteps", "lado", json!({ "steps": [asked("e aí?"), says("DONE", "tudo certo")] }));
+        let reply = s.hub("response").await;
+        assert_eq!((&reply["id"], &reply["data"]["response"]), (&json!("q1"), &json!("tudo certo")));
+        assert_eq!(s.called("DeleteCascadeTrajectory", 1).await["cascadeId"], "lado");
+    }
+
+    #[tokio::test]
+    async fn voltar_mantem_ate_o_passo_anterior_e_nao_parece_um_turno() {
+        let mut s = Scene::ready(false).await;
+        s.answer("GetCascadeTrajectorySteps", MAIN, json!({ "steps": [asked("um"), says("DONE", "ok"), asked("dois"), says("DONE", "feito")] }));
+        s.answer("GetRevertPreview", MAIN, json!({ "codeEditPreviews": [{ "fileUri": "file:///p/a%20b.txt" }] }));
+        let listed = s.ask(json!({ "type": "messages", "id": "q1" })).await;
+        assert_eq!(listed["data"]["messages"], json!([{ "step": 0, "text": "um" }, { "step": 1, "text": "dois" }]));
+        #[cfg(unix)]
+        assert_eq!(s.ask(json!({ "type": "revert_preview", "id": "q2", "step": 1 })).await["data"]["filesChanged"], json!(["/p/a b.txt"]));
+        assert_eq!(s.ask(json!({ "type": "revert", "id": "q3", "step": 1, "files": false })).await["error"], Value::Null);
+        let sent = s.called("RevertToCascadeStep", 1).await;
+        assert_eq!((&sent["stepIndex"], &sent["conversationOnly"]), (&json!(1), &json!(true)));
+        // O estado que a volta provoca não vira turno nem linha.
+        s.push(MAIN, running(&[(4, says("DONE", "fantasma"))]));
+        let mcp = s.send(json!({ "type": "mcp", "id": "q4" }));
+        mcp.await;
+        let next = s.until(|_| true).await;
+        assert_eq!(next["hub"]["id"], "q4", "{next}");
+    }
+
+    #[tokio::test]
+    async fn pedido_que_o_hub_recusa_volta_como_erro_e_a_conversa_continua() {
+        let mut s = Scene::ready(false).await;
+        s.refuse("GetMcpServerStates");
+        assert!(s.ask(json!({ "type": "mcp", "id": "q1" })).await["error"].as_str().unwrap().contains("recusado"));
+        assert!(s.ask(json!({ "type": "fork", "id": "q2" })).await["error"].as_str().unwrap().contains("ainda não tem uma resposta"));
+        assert_eq!(s.calls("ForkConversation"), 0);
+        s.send(json!({ "type": "user", "text": "oi" })).await;
+        s.called("SendUserCascadeMessage", 1).await;
     }
 
     #[tokio::test]

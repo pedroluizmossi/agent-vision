@@ -6,13 +6,13 @@ import { createDialogController } from "@ui-sdk/react/dialog";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
 import { toast } from "@ui-sdk/react/toast";
-import { AGENT_LABEL, ApiError, api, isIdle, isSettled, type Task } from "@/api";
+import { AGENT_LABEL, ApiError, api, isIdle, isSettled, type Feature, type Task } from "@/api";
 import { invalidateActions, runAction, useActionHandler, type ActionContext } from "@/lib/actions";
 import { fullTaskOf, taskOf, type TaskData } from "@/lib/actions/tasks";
 import { MAX_COMPARE, compareCandidates } from "@/lib/compare";
 import {
   useAnnotateTask, useCancelTask, useCloseTask, useMergeWorktree, usePromoteChat, useRetryDeliveries, useRetryTask,
-  useDeleteTask, useTaskPull, useTaskTree, useTasks,
+  useAgentFeature, useDeleteTask, useTaskPull, useTaskTree, useTasks,
 } from "@/lib/daemon";
 import { openExternal } from "@/lib/links";
 import { followUpPrompt } from "@/lib/follow-up";
@@ -23,12 +23,13 @@ import { useOpenTerminal } from "@/lib/terminals";
 import { RenameForm } from "./ConversationActions";
 import { copyText } from "./menus/ActionMenu";
 import { ReviewDialog } from "./ReviewDialog";
+import { AsideDialog, ForkDialog } from "./SessionDialogs";
 import { SourceCommentDialog } from "./SourceCommentDialog";
 import { exportTask, type ExportAction } from "./TaskExport";
 import { taskTitle } from "@/lib/task-actions";
 import { taskSearch } from "./board/executions/list-view";
 
-type Modal = { kind: "cancel" | "review"; task: TaskData } | { kind: "delete" | "rename"; task: Task };
+type Modal = { kind: "cancel" | "review"; task: TaskData } | { kind: "delete" | "rename" | "aside" | "fork"; task: Task };
 
 /**
  * Quem executa as ações de tarefa (`lib/actions/tasks.ts`), montado uma vez no shell. Nenhuma linha registra
@@ -156,6 +157,16 @@ export function TaskActionHost() {
     const task = fullTaskOf(ctx);
     return !!task && compareCandidates(task, tasks ?? []).length > 0;
   });
+  const has = useAgentFeature();
+  // A CLI que não atende o recurso não mostra a ação.
+  const session = (id: string, kind: "aside" | "fork", feature: Feature) => useActionHandler(id, (ctx) => {
+    const task = fullTaskOf(ctx);
+    if (!task) return false;
+    setModal({ kind, task });
+  }, undefined, (ctx) => { const task = fullTaskOf(ctx); return !!task && has(task.agent, feature); });
+  session("task.aside", "aside", "side_question");
+  session("task.fork", "fork", "fork_conversation");
+  useEffect(() => { invalidateActions(); }, [has]);
   // A lista de tarefas muda quem tem com o que comparar.
   useEffect(() => { invalidateActions(); }, [tasks]);
 
@@ -170,6 +181,13 @@ export function TaskActionHost() {
         <RenameForm task={modal.task} close={dismiss} heading={<DialogTitle>{t("task.rename")}</DialogTitle>} />
       </DialogContent>
     </Dialog>}
+    {modal?.kind === "aside" && <AsideDialog task={modal.task} close={dismiss} />}
+    {modal?.kind === "fork" && <ForkDialog task={modal.task} close={dismiss} opened={(next) => {
+      dismiss();
+      // O ramo de um chat continua no Chat.
+      if (next.chat) void navigate({ to: "/chat/$taskId", params: { taskId: next.id } });
+      else open(next.id);
+    }} />}
     {modal?.kind === "delete" && <RemoveDialog task={modal.task} close={dismiss} />}
     {rebuilding && <AlertDialog open onOpenChange={(next, details) => {
       if (next) return;

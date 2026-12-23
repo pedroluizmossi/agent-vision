@@ -249,3 +249,25 @@ describe("entrega de subtarefas", () => {
     expect(userHistory(messages)).toEqual(["delegue"]);
   });
 });
+
+describe("voltar a uma mensagem", () => {
+  const event = (seq: number, kind: object) => ({ task_id: "t1", seq, ts: `2026-11-24T00:00:${String(seq).padStart(2, "0")}Z`, ...kind }) as TaskEvent;
+  const said = [
+    event(1, { type: "user_message", text: "um", message_id: "a" }), event(2, { type: "message", text: "ok um" }),
+    event(3, { type: "user_message", text: "dois", message_id: "b" }), event(4, { type: "message", text: "ok dois" }),
+  ];
+
+  test("o que saiu do contexto sai da tela, e a lista já publicada não muda", () => {
+    const transcript = createTranscript();
+    const before = transcript.update(said);
+    expect(before.map((m) => metadataOf(m)?.rewindTo)).toEqual([undefined, undefined, 3, undefined]);
+    const after = transcript.update([...said, event(5, { type: "rewound", to: 3 })]);
+    expect(after.map(messageText)).toEqual(["um", "ok um"]);
+    expect(metadataOf(after[1])?.rewound).toEqual({ files: 0 });
+    expect(before).toHaveLength(4);
+    expect(after[0]).toBe(before[0]);
+    const next = transcript.update([...said, event(5, { type: "rewound", to: 3 }), event(6, { type: "user_message", text: "três", message_id: "c" }), event(7, { type: "message", text: "ok três" })]);
+    expect(next.map(messageText)).toEqual(["um", "ok um", "três", "ok três"]);
+    expect(eventsToMessages(task, [...said, event(5, { type: "rewound", to: 3 })]).map(messageText)).toEqual(["um", "ok um"]);
+  });
+});
