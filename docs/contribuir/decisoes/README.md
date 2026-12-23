@@ -98,3 +98,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0055](0055-espaco-divide-pastas.md) | O espaço de trabalho pode dividir as pastas dos projetos | 2026-12-22 |
 | [0056](0056-conversa-no-espaco-de-trabalho.md) | Conversa no espaço de trabalho | 2026-12-22 |
 | [0057](0057-hub-do-antigravity.md) | Sessão viva do Antigravity pelo hub | 2026-12-22 |
+| [0058](0058-matriz-de-compatibilidade.md) | A matriz de compatibilidade fica no código | 2026-12-23 |

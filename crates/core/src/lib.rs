@@ -19,6 +19,7 @@ pub mod cost;
 pub mod bots;
 pub mod estimate;
 pub mod export;
+pub mod features;
 pub mod formats;
 pub mod git;
 pub mod git_remote;

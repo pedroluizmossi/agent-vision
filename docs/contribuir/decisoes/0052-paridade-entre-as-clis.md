@@ -2,7 +2,8 @@
 
 - **Estado:** aceita
 - **Data:** 2026-12-22
-- A parte do Antigravity mudou na [0057](0057-hub-do-antigravity.md).
+- A parte do Antigravity mudou na [0057](0057-hub-do-antigravity.md), e a tabela passou a sair do código na
+  [0058](0058-matriz-de-compatibilidade.md).
 
 ## Contexto
 
@@ -41,7 +42,7 @@ Antigravity 1.6.2, com a própria CLI.
 ## Para não voltar a divergir
 
 Um teste roda o mesmo turno nas quatro CLIs e compara os eventos (`adapters/tests.rs`, `parity`). O que uma CLI não
-informa fica escrito nele e na tabela de [Paridade entre as CLIs](../../referencia/paridade-entre-clis.md). Uma CLI nova
+informa fica escrito nele e na tabela de [Compatibilidade entre as CLIs](../../referencia/paridade-entre-clis.md). Uma CLI nova
 não compila sem entrar no teste.
 
 ## Alternativas descartadas

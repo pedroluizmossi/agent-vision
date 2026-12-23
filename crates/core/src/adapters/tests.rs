@@ -1090,7 +1090,7 @@ mod agy {
 
 /// O mesmo turno nas quatro sessões vivas (issue 148): o provedor falha uma vez, um comando demora, o agent marca o plano,
 /// e a resposta fecha o turno depois de duas chamadas ao modelo. Uma CLI nova entra em [`parity::script`], e o que ela
-/// não informa fica escrito em [`parity::missing`] e na tabela de `docs/referencia/paridade-entre-clis.md`.
+/// não informa fica escrito em [`parity::missing`] e na matriz de `features.rs`.
 mod parity {
     use super::*;
 

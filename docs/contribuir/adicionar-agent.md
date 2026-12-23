@@ -127,7 +127,9 @@ cadastrados ([ADR 0008](decisoes/0008-sessoes-locais-somente-leitura.md)):
 ## 6. Documentação
 
 - [Autonomia](../referencia/autonomia.md): a tabela com as flags do novo agent.
-- [Paridade entre as CLIs](../referencia/paridade-entre-clis.md): uma coluna inteira para o novo agent.
+- [Compatibilidade entre as CLIs](../referencia/paridade-entre-clis.md): responda a cada recurso e informe a versão conferida em
+  `crates/core/src/features.rs` (não compila sem isso), regere as tabelas com
+  `UPDATE_REFERENCE_DOCS=1 cargo test -p av-core matriz_em_dia` e preencha à mão a coluna de "Como cada CLI se integra".
 - [Instalação](../comecar/instalacao.md): o binário nos requisitos.
 - [Ambiente](../referencia/ambiente.md): `AV_<NOME>_BIN`.
 

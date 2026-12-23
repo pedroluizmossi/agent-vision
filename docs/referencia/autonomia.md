@@ -71,8 +71,8 @@ A função (`--role`) e as instruções (do preset e do projeto) viram um texto 
 | ----------- | ------------------------------------------------------------------- |
 | Claude Code | `--append-system-prompt`                                            |
 | Oh My Pi    | `--append-system-prompt=...`                                        |
-| Codex       | não tem opção de texto de sistema: o texto abre o primeiro prompt    |
-| Antigravity | também não tem: o texto abre o primeiro prompt, como no Codex        |
+| Codex       | na sessão viva, `developerInstructions` ao abrir a conversa; no modo por turno, o texto abre o primeiro prompt |
+| Antigravity | não tem opção de texto de sistema: o texto abre o primeiro prompt |
 
 A função entra como "Você foi delegado pelo orquestrador agent-vision para atuar com a função: …",
 seguida das instruções.

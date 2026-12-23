@@ -34,6 +34,9 @@ encontra e o login de cada uma (ver [App desktop](../guias/app/README.md#primeir
 | Oh My Pi (`omp`) | pelas instruções do projeto Oh My Pi | `omp login` | não confere: a CLI não tem comando de status de login |
 | Antigravity (`agy`, a partir da 1.5.30) | pelas instruções do Google Antigravity | `agy login` | `agy login --status` (sai com 0 com login) |
 
+As versões com que cada uma foi conferida e o que funciona nela estão em
+[Compatibilidade entre as CLIs](../referencia/paridade-entre-clis.md).
+
 O Antigravity recebe as ferramentas do agent-vision por uma ponte stdio (`av mcp task`): o `av` precisa estar no
 `PATH` do daemon (o `av daemon` já usa o próprio executável). Sem ele, as tarefas do `agy` rodam sem delegar nem
 alcançar conexões e skills, e no modo por turno: **Enviar agora** espera o fim do turno.

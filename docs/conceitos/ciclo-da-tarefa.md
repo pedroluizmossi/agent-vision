@@ -288,7 +288,7 @@ O processo da CLI fica aberto entre os turnos da tarefa
 ([ADR 0028](../contribuir/decisoes/0028-sessao-viva-do-claude-code.md)). O daemon fala com ele nos dois sentidos, no
 protocolo de cada CLI: `stream-json` no Claude Code, `app-server` no Codex, `--mode rpc` no Oh My Pi e, no Antigravity, a ponte
 `av agy-hub`, que sobe o hub da CLI ([ADR 0057](../contribuir/decisoes/0057-hub-do-antigravity.md)). A mensagem de cada turno vai pelo stdin, e o começo e o fim do turno saem do que a CLI escreve. O que muda de uma
-CLI para outra está em [Paridade entre as CLIs](../referencia/paridade-entre-clis.md). Para o usuário, nada muda na conversa: a segunda mensagem em
+CLI para outra está em [Compatibilidade entre as CLIs](../referencia/paridade-entre-clis.md). Para o usuário, nada muda na conversa: a segunda mensagem em
 diante só não paga a abertura da CLI. As regras estão no `//!` de `crates/core/src/manager/live.rs`.
 
 - **Abertura.** O primeiro turno abre o processo (com `--resume` se a tarefa já tem sessão) e confere a CLI

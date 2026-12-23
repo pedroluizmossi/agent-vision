@@ -141,6 +141,9 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
 - `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é
   um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`).
   O conteúdo do projeto não é confiável: leitura limitada por `ProjectFiles` e comando sempre montado pelo perfil.
+- `features.rs` (ADR 0058): a matriz de compatibilidade, com o que cada CLI atende de cada recurso e as versões conferidas. **Recurso que
+  depende da CLI entra ali**, com a resposta das quatro, e "não levantado" quando ninguém conferiu. Mudou? Regere a página com
+  `UPDATE_REFERENCE_DOCS=1 cargo test -p av-core matriz_em_dia`.
 - `levels.rs` (ADR 0051): os níveis `light`, `standard` e `strong` do `delegate` e quem atende cada um. O nível vira CLI e
   modelo só na abertura da tarefa, e não se mistura com preset.
 - `limits.rs` (ADR 0048): o limite opcional de CPU e memória, um cgroup só para a soma do que o daemon abre (Linux com
@@ -335,7 +338,7 @@ Passa por todas as camadas; passo a passo em `docs/contribuir/adicionar-agent.md
 4. `cargo bindings` (o `AgentKind` do app é gerado), `AGENT_LABEL` e `AGENT_SHORT_LABEL` em `app/src/api.ts`,
    `AGENT_BRAND` em `app/src/lib/brands.ts` e os filtros (`SESSION_FILTERS`) em `ProjectSidebar.tsx`.
 5. Leitura de sessões em `crates/core/src/sessions.rs`, se a CLI guardar histórico local.
-6. `docs/referencia/autonomia.md`, `docs/referencia/paridade-entre-clis.md` (uma coluna) e `docs/comecar/instalacao.md`.
+6. `docs/referencia/autonomia.md`, `docs/referencia/paridade-entre-clis.md` (responda em `features.rs` e regere) e `docs/comecar/instalacao.md`.
 
 ## Armazenamento
 

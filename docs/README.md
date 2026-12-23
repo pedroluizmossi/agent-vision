@@ -62,7 +62,7 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 - [Plugins: manifesto e protocolo](referencia/plugins.md): o `plugin.toml`, o JSON-RPC, a ponte para a API,
   eventos, ferramentas e limites.
 - [Variáveis de ambiente](referencia/ambiente.md) · [Configurações do app](referencia/configuracoes-do-app.md)
-- [Autonomia](referencia/autonomia.md) · [Paridade entre as CLIs](referencia/paridade-entre-clis.md) · [Consumo de memória e CPU](referencia/consumo-de-recursos.md)
+- [Autonomia](referencia/autonomia.md) · [Compatibilidade entre as CLIs](referencia/paridade-entre-clis.md) · [Consumo de memória e CPU](referencia/consumo-de-recursos.md)
 
 ## Conceitos
 
