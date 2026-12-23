@@ -1428,3 +1428,94 @@ done"#,
 
     mgr.shutdown().await;
 }
+
+/// A CLI de verdade demora a abrir: `demora-init` segura a resposta do `initialize` até `init-go`.
+fn slow_init(limits: Limits) -> Live {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("cwd")).unwrap();
+    let cli = CLI.replace(
+        "initialize)\n",
+        "initialize)\n          echo $$ >> \"$ctl/abrindo\"\n          while [ -f \"$ctl/demora-init\" ] && [ ! -f \"$ctl/init-go\" ]; do pause 0.02; done\n",
+    );
+    let cli = av_fake_cli::sh(&dir.path().join("claude"), &scene::controlled(dir.path(), &cli));
+    let bins = HashMap::from([(AgentKind::ClaudeCode, cli)]);
+    let mgr = Manager::with_limits(Store::open(&dir.path().join("av.db")).unwrap(), bins, limits).unwrap();
+    Live { dir, mgr }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cancelar_enquanto_a_sessao_abre_nao_manda_a_mensagem() {
+    let s = slow_init(limits(1));
+    s.mark("demora-init");
+    let id = s.submit("oi");
+    wait(|| s.lines("abrindo").len() == 1).await;
+    let asked = std::time::Instant::now();
+    s.mgr.cancel(id).unwrap();
+    assert_eq!(s.settled(id).await.status, TaskStatus::Cancelled);
+    assert!(asked.elapsed() < Duration::from_secs(5), "levou {:?}", asked.elapsed());
+    assert_eq!(s.mgr.live_sessions(), 0, "o processo que abria foi encerrado");
+    s.mark("init-go");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(s.lines("messages").is_empty(), "o pedido cancelado não vai ao modelo");
+    // A vaga voltou: com o teto de uma sessão, a próxima ainda abre viva.
+    let next = s.submit("oi");
+    assert_eq!(s.settled(next).await.status, TaskStatus::Completed);
+    assert_eq!(s.opens(), (2, 0));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn aquecer_termina_mesmo_se_quem_pediu_desistir() {
+    let s = slow_init(Limits { live_idle_secs: 1, ..limits(1) });
+    let id = s.submit("oi");
+    s.settled(id).await;
+    wait(|| s.mgr.live_sessions() == 0).await;
+    s.mark("demora-init");
+    let warming = tokio::time::timeout(Duration::from_millis(500), s.mgr.warm_session(id)).await;
+    assert!(warming.is_err(), "a CLI ainda abria");
+    s.mark("init-go");
+    wait(|| s.mgr.list_live_sessions().iter().any(|l| !l.busy)).await;
+    // Ociosa, ela fecha sozinha como qualquer outra.
+    wait(|| s.mgr.live_sessions() == 0).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn desligar_nao_abre_a_cli_de_quem_esperava_vaga() {
+    let s = Live::new(Limits { max_running: Some(1), ..limits(4) });
+    let a = s.submit("espera");
+    s.says(a, "trabalhando").await;
+    let b = s.submit("oi");
+    until(&s.mgr, b, |t| t.waiting == Some(WaitReason::Slot)).await;
+    s.mgr.shutdown().await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert_eq!(s.opens(), (1, 0), "nenhuma CLI abre depois do desligamento");
+    assert_eq!(s.mgr.live_sessions(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn desligar_no_meio_da_abertura_nao_cai_no_modo_por_turno() {
+    let s = slow_init(limits(4));
+    s.mark("demora-init");
+    s.submit("oi");
+    wait(|| s.lines("abrindo").len() == 1).await;
+    s.mgr.shutdown().await;
+    s.mark("init-go");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!((s.opens(), s.mgr.live_sessions()), ((1, 0), 0));
+}
+
+/// A CLI que cai deixando um filho com a saída dela aberta: o turno acaba na queda, e não no fim do filho.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn queda_da_cli_com_um_filho_segurando_a_saida_acaba_o_turno() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("cwd")).unwrap();
+    let cli = CLI.replace("turn() {\n", "turn() {\n  case \"$2\" in *orfao*) sleep 9 & sleep 0.3; kill -9 $$; exit 0 ;; esac\n");
+    let cli = av_fake_cli::sh(&dir.path().join("claude"), &scene::controlled(dir.path(), &cli));
+    let bins = HashMap::from([(AgentKind::ClaudeCode, cli)]);
+    let mgr = Manager::with_limits(Store::open(&dir.path().join("av.db")).unwrap(), bins, limits(4)).unwrap();
+    let s = Live { dir, mgr };
+    let start = std::time::Instant::now();
+    let id = s.submit("orfao");
+    assert_eq!(s.settled(id).await.status, TaskStatus::Failed);
+    assert!(start.elapsed() < Duration::from_secs(6), "levou {:?}", start.elapsed());
+}

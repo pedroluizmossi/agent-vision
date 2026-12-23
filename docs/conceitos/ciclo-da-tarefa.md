@@ -182,7 +182,7 @@ num Job Object). O fim do turno decide o estado:
 | Cancelada | `cancelled` |
 
 Para encerrar a CLI (cancelamento ou tempo máximo), o daemon manda `SIGTERM` ao grupo de processos e,
-se ela não sair em 5 s, `SIGKILL`. Na [sessão viva](#sessão-viva), ele primeiro
+depois de até 5 s, `SIGKILL` ao que ainda restar dele. Na [sessão viva](#sessão-viva), ele primeiro
 pede para a CLI interromper o turno, e o processo continua aberto. No Windows, o Job Object é encerrado na hora (`TerminateJobObject`: o
 Windows não tem um aviso equivalente ao `SIGTERM`).
 

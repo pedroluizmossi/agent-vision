@@ -73,6 +73,8 @@ pub(super) const MAX_LINE_BYTES: usize = 32 << 20;
 /// Prazo entre o `SIGTERM` e o `SIGKILL` ao encerrar a CLI. Na sessão viva, também o prazo do `result` depois do
 /// `interrupt` e o da saída depois do `end_session`.
 pub(super) const TERMINATE_GRACE: Duration = Duration::from_secs(5);
+/// Quanto se lê da saída depois que a CLI saiu e um filho dela ainda a segura aberta.
+pub(super) const DRAIN_GRACE: Duration = Duration::from_secs(1);
 
 /// Espera o barramento dizer que a tarefa `id` mudou (ou sumiu). Os eventos das outras tarefas passam
 /// direto: quem espera não relê o banco a cada linha que um agent qualquer escreve.
@@ -601,6 +603,10 @@ impl Runner {
             },
             None => None,
         };
+        // Desligando: a vaga abriu porque a CLI de outra tarefa foi encerrada, e nada novo começa.
+        if self.mgr.stopping() {
+            return None;
+        }
         self.mgr.inner.forced.lock().unwrap().remove(&id);
         Some(permit)
     }
@@ -842,6 +848,10 @@ impl Runner {
             tracing::warn!(task = %self.task.id, "{text}");
             self.emit(EventKind::Notice { text });
         }
+        // A sessão viva que o desligamento fechou não vira um processo novo no modo por turno.
+        if self.mgr.stopping() {
+            return Ok((TaskStatus::Failed, None, None));
+        }
         let inv = claude::with_cache_ttl(adapters::build_invocation(&spec, program, &self.turn), self.cache_ttl);
         let mut cmd = self.mgr.agent_command(&spec, &inv);
         // Árvore própria (grupo de processos, ou Job Object dentro do job das tarefas no Windows).
@@ -873,8 +883,13 @@ impl Runner {
         let deadline = tokio::time::sleep(Duration::from_secs(u64::from(limit.unwrap_or(0))));
         tokio::pin!(deadline);
 
+        // A CLI saiu: o que ainda está na saída tem até aqui para ser lido. Um filho em segundo plano pode segurá-la
+        // aberta, e o turno não espera por ele.
+        let mut drain: Option<tokio::time::Instant> = None;
         while out_open || err_open {
             tokio::select! {
+                _ = child.exited(), if drain.is_none() => drain = Some(tokio::time::Instant::now() + DRAIN_GRACE),
+                _ = tokio::time::sleep_until(drain.unwrap_or_else(tokio::time::Instant::now)), if drain.is_some() => break,
                 _ = &mut *cancel => {
                     terminate(&mut child).await;
                     return Ok((TaskStatus::Cancelled, None, None));
@@ -951,6 +966,13 @@ impl Runner {
             }
         }
 
+        if out_open {
+            crate::process::discard(stdout);
+        }
+        if err_open {
+            crate::process::discard(stderr);
+        }
+
         let status = tokio::select! {
             _ = &mut *cancel => {
                 terminate(&mut child).await;
@@ -987,7 +1009,19 @@ impl Runner {
             }
             .ok_or(None)
         } else {
-            self.live_session(spec, program).await
+            // Cancelada enquanto a CLI abre: largar a abertura encerra o processo (`CloseOnDrop`), e nada vai ao modelo.
+            let session = tokio::select! {
+                biased;
+                _ = &mut *cancel => None,
+                session = self.live_session(spec, program) => Some(session),
+            };
+            match session {
+                Some(session) => session,
+                None => {
+                    self.mgr.live_wait_closing(id).await;
+                    return Live::Done(Ok((TaskStatus::Cancelled, None, None)));
+                }
+            }
         };
         let (handle, mut rx, claim) = match attached {
             Ok(attached) => attached,
@@ -1012,6 +1046,7 @@ impl Runner {
     async fn live_session(&mut self, spec: &TaskSpec, program: &Path) -> std::result::Result<(LiveHandle, mpsc::UnboundedReceiver<Out>, u64), Option<String>> {
         let id = self.task.id;
         if let Some((handle, claim)) = self.mgr.live_claim(id) {
+            let guard = live::CloseOnDrop::new(&self.mgr, id, &handle);
             let next = self.mgr.live_invocation(spec, program.to_path_buf(), &self.turn, self.cache_ttl);
             // Contra o que o processo tem agora, com os controles aceitos nos turnos anteriores.
             if let Reconcile::Keep(controls) = adapters::live::reconcile(spec.agent, &handle.current(), &next)
@@ -1029,10 +1064,12 @@ impl Runner {
                     }
                 }
                 if kept {
+                    guard.keep();
                     return Ok((handle, rx, claim));
                 }
                 handle.detach(rx, claim);
             }
+            guard.keep();
             // Reabre: o processo fecha antes de outro abrir na mesma sessão (`--resume`).
             if let Some(old) = self.mgr.live_retire(id, Some(handle.serial())) {
                 old.close(Close::Reopen);
@@ -1083,6 +1120,10 @@ impl Runner {
         // O turno que a CLI abriu já está aberto, mesmo antes de o `system/init` guardado ser lido: cancelar interrompe.
         let mut lt = LiveTurn::new(self.cli_turn);
         if !self.cli_turn {
+            // Cancelada entre a abertura e aqui: o pedido não chega ao modelo.
+            if !matches!(cancel.try_recv(), Err(oneshot::error::TryRecvError::Empty)) {
+                return Ok((TaskStatus::Cancelled, None, None));
+            }
             let uuid = self.turn.message_id.clone().unwrap_or_else(|| Uuid::new_v4().to_string());
             // A mensagem lê as imagens anexadas do disco.
             let thread_id = handle.thread_id();
@@ -1826,7 +1867,7 @@ impl Runner {
     }
 }
 
-/// Encerra a árvore da CLI (ela costuma ter filhos): no Unix, SIGTERM no grupo e SIGKILL após 5s; no
+/// Encerra a árvore da CLI (ela costuma ter filhos): no Unix, SIGTERM no grupo e SIGKILL ao que restar após 5s; no
 /// Windows, o Job Object na hora.
 async fn terminate(child: &mut Spawned) {
     child.terminate(TERMINATE_GRACE).await;

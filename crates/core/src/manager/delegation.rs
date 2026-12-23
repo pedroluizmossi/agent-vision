@@ -7,6 +7,17 @@ use crate::model::{AgentKind, Autonomy, Preset, Task, TaskSpec, TaskStatus};
 
 use super::{Delegation, Manager, ManagerError, Result, SubmitOptions};
 
+/// O modelo e o esforço de uma delegação. Os do preset são do agent dele: com outro `agent` no pedido, ficam de fora. Se
+/// o pedido troca o modelo do preset sem informar o esforço, o do modelo antigo também não é herdado.
+pub(super) fn model_and_effort(preset: Option<&Preset>, agent: AgentKind, request: &Delegation) -> (Option<String>, Option<String>) {
+    let clean = |text: &Option<String>| text.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+    let preset = preset.filter(|p| p.agent == agent);
+    let (asked, preset_model) = (clean(&request.model), preset.and_then(|p| p.model.clone()));
+    let same_model = asked.is_none() || asked == preset_model;
+    let effort = clean(&request.effort).or_else(|| preset.filter(|_| same_model).and_then(|p| p.effort.clone()));
+    (asked.or(preset_model), effort)
+}
+
 impl Manager {
     /// Liga as ferramentas de orquestração: daqui em diante as tarefas que podem escrever
     /// recebem o endpoint MCP `<url>/<id da tarefa>`. Vale a primeira chamada.
@@ -138,15 +149,7 @@ impl Manager {
             .or(preset.map(|p| p.autonomy))
             .unwrap_or(parent.spec.autonomy)
             .min(parent.spec.autonomy);
-        // Modelo e esforço do preset são do agent dele: com outro `agent` no pedido, ficam de fora (como no terminal).
-        // Se o pedido troca o modelo do preset sem informar esforço, o esforço do modelo antigo também não herda.
-        let same = preset.is_none_or(|p| p.agent == agent);
-        let preset_value = |value: fn(&Preset) -> Option<String>| preset.filter(|_| same).and_then(value);
-        let clean = |text: &Option<String>| text.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
-        let req_model = clean(&request.model);
-        let req_effort = clean(&request.effort);
-        let preset_model = preset_value(|p| p.model.clone());
-        let same_model = req_model.is_none() || req_model == preset_model;
+        let (model, effort) = model_and_effort(preset, agent, &request);
         let spec = |isolated| TaskSpec {
             shared_dirs: Vec::new(),
             agent,
@@ -154,8 +157,8 @@ impl Manager {
             // A subtarefa vê o que o pai vê, inclusive quando ele próprio está numa worktree.
             cwd: parent.run_dir().to_owned(),
             role: request.role.clone(),
-            model: req_model.clone().or_else(|| preset_model.clone()),
-            effort: req_effort.clone().or_else(|| preset_value(|p| p.effort.clone()).filter(|_| same_model)),
+            model: model.clone(),
+            effort: effort.clone(),
             autonomy,
             isolated,
             // A subtarefa trabalha no mesmo item que o pai.

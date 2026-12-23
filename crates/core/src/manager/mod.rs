@@ -696,6 +696,7 @@ impl Manager {
                     task_id: task.id, seq, ts: Utc::now(), kind: crate::model::EventKind::Terminal { open: false },
                 })?;
                 task.finished_at = Some(Utc::now());
+                task.waiting = None;
                 store.close_turn(&mut task, TaskStatus::Completed, None, None)?;
                 continue;
             }
@@ -708,6 +709,7 @@ impl Manager {
             task.finished_at = Some(Utc::now());
             task.summary = Some(INTERRUPTED_SUMMARY.into());
             task.retry = None;
+            task.waiting = None;
             // Uma executora planejada também pode recuperar o pedido sem sessão registrada.
             task.interrupted = task.session_id.is_some() || (task.parent_id.is_some()
                 && store.read_work(|conn| crate::store::work::execution_item_id(conn, task.id))?.is_some());
@@ -1059,6 +1061,12 @@ impl Manager {
 /// [`blocking`] para uma operação do próprio `Manager`.
 async fn blocking_op<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
     tokio::task::spawn_blocking(f).await.map_err(anyhow::Error::from)?
+}
+
+/// Uma operação que termina mesmo se quem pediu desistir no meio (a conexão HTTP caiu, e o axum larga o pedido): roda numa
+/// task própria.
+async fn detached<T: Send + 'static>(work: impl Future<Output = Result<T>> + Send + 'static) -> Result<T> {
+    tokio::spawn(work).await.map_err(anyhow::Error::from)?
 }
 
 async fn blocking<T: Send + 'static>(

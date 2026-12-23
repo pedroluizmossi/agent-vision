@@ -10,8 +10,9 @@
 //! - **Árvore de processos** ([`Tree`]): toda CLI, ferramenta ou serviço que o daemon abre vai por
 //!   [`spawn`] (ou [`Tree::adopt`], para o processo de um PTY), e o encerramento alcança os netos.
 //!   - **Unix: o grupo de processos.** [`spawn`] abre com `process_group(0)`, então o id do grupo é o pid
-//!     do filho. Encerrar ([`Spawned::terminate`]): `SIGTERM` ao grupo, espera `grace`, depois `SIGKILL` ao
-//!     grupo. Um processo que saiu do grupo (`setsid`, `setpgid`) não é alcançado: para isso, o sandbox do
+//!     do filho. Encerrar ([`Spawned::terminate`]): `SIGTERM` ao grupo, espera até `grace` ele esvaziar, depois
+//!     `SIGKILL` ao que restar. **O filho só é recolhido depois do último sinal**: enquanto ele é um zumbi, o
+//!     número do grupo não volta a ser usado, e o sinal nunca alcança um processo de outro. Um processo que saiu do grupo (`setsid`, `setpgid`) não é alcançado: para isso, o sandbox do
 //!     Linux usa o namespace de PID.
 //!   - **Windows: um Job Object por filho**, com `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` e sem
 //!     `JOB_OBJECT_LIMIT_BREAKAWAY_OK`. [`spawn`] abre o filho suspenso (`CREATE_SUSPENDED`), põe no job e só
@@ -275,8 +276,25 @@ impl Spawned {
         &self.tree
     }
 
+    /// Espera o filho sair. No Unix ele não é recolhido aqui (regras no topo do módulo): quem espera ainda pode
+    /// encerrar o que ficou no grupo com [`Spawned::terminate`], e o código de saída vem do `wait`.
+    pub async fn exited(&mut self) {
+        #[cfg(unix)]
+        {
+            let mut pause = Duration::from_millis(5);
+            while let Some(pid) = self.child.id()
+                && !unix::exited(pid as i32)
+            {
+                tokio::time::sleep(pause).await;
+                pause = (pause * 2).min(Duration::from_millis(200));
+            }
+        }
+        #[cfg(windows)]
+        let _ = self.child.wait().await;
+    }
+
     /// Encerra o filho e a árvore dele e volta com o filho já recolhido. No Unix, `SIGTERM` ao grupo,
-    /// espera até `grace` o filho sair e, se não saiu, `SIGKILL` ao grupo. No Windows, `TerminateJobObject`
+    /// espera até `grace` todos saírem e manda `SIGKILL` ao que restar. No Windows, `TerminateJobObject`
     /// na hora.
     pub async fn terminate(&mut self, grace: Duration) {
         #[cfg(unix)]
@@ -350,8 +368,8 @@ fn spawn_in(cmd: &mut Command, agent: bool) -> std::io::Result<Spawned> {
 }
 
 /// Encerra um `child` aberto fora do [`spawn`] com `process_group(0)` (o sandbox dos plugins, que só
-/// existe no Linux): `SIGTERM` ao grupo, espera até `grace` o filho sair e, se não saiu, `SIGKILL` ao
-/// grupo. Volta com o filho já recolhido. Fora do Unix, só `kill` no filho: para alcançar os netos, abra
+/// existe no Linux): `SIGTERM` ao grupo, espera até `grace` todos saírem e manda `SIGKILL` ao que
+/// restar. Volta com o filho já recolhido. Fora do Unix, só `kill` no filho: para alcançar os netos, abra
 /// com [`spawn`] e use [`Spawned::terminate`].
 pub async fn terminate(child: &mut Child, grace: Duration) {
     #[cfg(unix)]
@@ -360,9 +378,14 @@ pub async fn terminate(child: &mut Child, grace: Duration) {
         unsafe {
             libc::kill(-(pid as i32), libc::SIGTERM);
         }
-        if tokio::time::timeout(grace, child.wait()).await.is_ok() {
-            return;
+        // O filho pode sair e deixar um neto que ignora o sinal: espera o grupo inteiro, sem recolher o filho.
+        let deadline = tokio::time::Instant::now() + grace;
+        let mut pause = Duration::from_millis(5);
+        while unix::running(pid as i32) && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(pause).await;
+            pause = (pause * 2).min(Duration::from_millis(50));
         }
+        // SAFETY: como acima; o filho ainda não foi recolhido, então o número do grupo é o dele.
         unsafe {
             libc::kill(-(pid as i32), libc::SIGKILL);
         }
@@ -370,6 +393,49 @@ pub async fn terminate(child: &mut Child, grace: Duration) {
     #[cfg(not(unix))]
     let _ = grace;
     let _ = child.kill().await;
+}
+
+/// Continua lendo e jogando fora a saída de um filho que já saiu e deixou alguém com ela aberta: sem quem leia, o
+/// que ficou em segundo plano morreria (`SIGPIPE`) na próxima linha que escrevesse.
+pub fn discard<R: AsyncRead + Unpin + Send + 'static>(mut lines: CappedLines<R>) {
+    tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
+}
+
+#[cfg(unix)]
+mod unix {
+    /// O filho `pid` já saiu? Não o recolhe.
+    pub(super) fn exited(pid: i32) -> bool {
+        // SAFETY: `siginfo_t` é uma estrutura de dados simples, toda em zero é válida, e o `waitid` só escreve nela.
+        unsafe {
+            let mut info: libc::siginfo_t = std::mem::zeroed();
+            let flags = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+            libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, flags) != 0 || info.si_pid() != 0
+        }
+    }
+
+    /// Alguém do grupo `pgid` ainda roda? O zumbi do líder, que ainda não foi recolhido, não conta.
+    #[cfg(target_os = "linux")]
+    pub(super) fn running(pgid: i32) -> bool {
+        let Ok(processes) = std::fs::read_dir("/proc") else { return true };
+        processes.flatten().any(|entry| {
+            if !entry.file_name().as_encoded_bytes().iter().all(u8::is_ascii_digit) {
+                return false;
+            }
+            let Ok(stat) = std::fs::read(entry.path().join("stat")) else { return false };
+            // `pid (nome) estado pai grupo ...`: o nome pode ter espaços e parênteses.
+            let Some(end) = stat.iter().rposition(|b| *b == b')') else { return false };
+            let rest = String::from_utf8_lossy(&stat[end + 1..]);
+            let mut fields = rest.split_ascii_whitespace();
+            let state = fields.next();
+            fields.nth(1).and_then(|g| g.parse().ok()) == Some(pgid) && !matches!(state, Some("Z" | "X"))
+        })
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(super) fn running(pgid: i32) -> bool {
+        // SAFETY: o sinal 0 só pergunta se o grupo existe.
+        unsafe { libc::kill(-pgid, 0) == 0 }
+    }
 }
 
 /// O programa que o daemon abre pelo nome (`npx`, `ai-memory`, o comando de uma credencial). No Windows,

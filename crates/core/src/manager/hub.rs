@@ -281,15 +281,14 @@ impl Manager {
         };
         self.program_for(agent)?;
         let autonomy = request.autonomy.or(preset.map(|p| p.autonomy)).unwrap_or_default().min(caller.ceiling);
-        let same = preset.is_none_or(|p| p.agent == agent);
-        let preset_value = |value: fn(&crate::model::Preset) -> Option<String>| preset.filter(|_| same).and_then(value);
+        let (model, effort) = super::delegation::model_and_effort(preset, agent, &request);
         let spec: TaskSpec = serde_json::from_value(serde_json::json!({
             "agent": agent,
             "prompt": request.prompt,
             "cwd": caller.cwd,
             "role": request.role,
-            "model": request.model.or_else(|| preset_value(|p| p.model.clone())),
-            "effort": request.effort.or_else(|| preset_value(|p| p.effort.clone())),
+            "model": model,
+            "effort": effort,
             "autonomy": autonomy,
             "preset_id": preset.map(|p| p.id),
             "review_of": request.review,
