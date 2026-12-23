@@ -223,7 +223,7 @@ test("o painel de detalhes guarda o layout, a ordem, a largura e as preferência
   await openSettings();
   openTab("Painel de detalhes");
   await run({ ref: "Desenvolvimento", action: "press" });
-  expect(loadUserSettings().detailLayout.hidden).toEqual(["tree", "tools"]);
+  expect(loadUserSettings().detailLayout.hidden).toEqual(["tree", "tools", "mcp"]);
   await run({ ref: "Mover Ambiente para baixo", action: "press" });
   expect(loadUserSettings().detailLayout.order[0]).toBe("usage");
   await check("Mostrar serviços parados", false);

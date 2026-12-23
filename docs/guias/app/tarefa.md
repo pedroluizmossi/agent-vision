@@ -279,8 +279,8 @@ os turnos, o que veio e foi gravado no cache e o custo informado.
 
 ### Servidores MCP da CLI
 
-**Conferir** pergunta à CLI quais servidores MCP ela carregou e mostra primeiro os que não conectaram, com o motivo. É onde olhar
-quando a CLI demora a abrir ou uma ferramenta some. Se a sessão estiver fechada, conferir a abre. O Oh My Pi não informa isso.
+A seção começa recolhida; expandir não pergunta nada. **Conferir** pergunta à CLI quais servidores MCP ela carregou e mostra primeiro os que não conectaram, com o motivo. É onde olhar
+quando a CLI demora a abrir ou uma ferramenta some. Se a sessão estiver fechada, conferir a abre. Recolhida, a seção mostra quantos conectaram. O Oh My Pi não informa isso.
 
 ### Anotações
 

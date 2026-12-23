@@ -6,6 +6,8 @@ import { PlugIcon, RefreshCwIcon } from "lucide-react";
 import { api, type McpState, type Task } from "@/api";
 import { cx } from "@/lib/cx";
 import { useAgentFeature } from "@/lib/daemon";
+import { count } from "@/lib/format";
+import { DetailGroup } from "./DetailGroup";
 
 const TONE: Record<McpState, string> = {
   connected: "text-completed", connecting: "text-waiting", failed: "text-failed", needs_login: "text-waiting", disabled: "text-muted-fg",
@@ -13,7 +15,7 @@ const TONE: Record<McpState, string> = {
 
 /**
  * Os servidores MCP que a própria CLI carregou, com os que não conectaram na frente (ADR 0059). Só a pedido: perguntar abre
- * a sessão da CLI, se ela estiver fechada. As ferramentas que o daemon entrega ficam em `TaskTools`.
+ * a sessão da CLI, se ela estiver fechada, e por isso expandir a seção não pergunta. As ferramentas que o daemon entrega ficam em `TaskTools`.
  */
 export function TaskMcp({ task }: { task: Task }) {
   const { t } = useTranslation();
@@ -25,18 +27,15 @@ export function TaskMcp({ task }: { task: Task }) {
     refetchInterval: ({ state }) => state.dataUpdateCount < 30 && state.data?.some((s) => s.state === "connecting") ? 2000 : false,
   });
   if (!task.session_id || !has(task.agent, "mcp_status")) return null;
+  const connected = report.data?.filter((server) => server.state === "connected").length ?? 0;
   return (
-    <section aria-label={t("taskMcp.title")} className="mt-2 flex flex-col gap-1.5">
-      <div className="flex min-h-7 items-center gap-2">
-        <PlugIcon aria-hidden className="text-muted-fg size-4" />
-        <h3 className="text-sm font-medium">{t("taskMcp.title")}</h3>
-        {asked ? (
-          <Button aria-label={t("taskMcp.recheck")} title={t("taskMcp.recheck")} onClick={() => void report.refetch()} disabled={report.isFetching} className="ms-auto p-0.5">
-            <RefreshCwIcon aria-hidden className={cx("size-3.5", report.isFetching && "animate-spin motion-reduce:animate-none")} />
-          </Button>
-        ) : <Button onClick={() => setAsked(true)} className="ms-auto h-7 text-xs">{t("taskMcp.check")}</Button>}
-      </div>
+    <DetailGroup id="mcp" label={t("taskMcp.title")} icon={PlugIcon} initial={false}
+      summary={!!report.data?.length && t("taskMcp.connected", { connected: count(connected), total: count(report.data.length) })}>
       {!asked && <p className="text-muted-fg text-xs">{t("taskMcp.hint")}</p>}
+      <Button onClick={() => (asked ? void report.refetch() : setAsked(true))} disabled={report.isFetching} className="h-7 gap-1.5 self-start text-xs">
+        {asked && <RefreshCwIcon aria-hidden className={cx("size-3.5", report.isFetching && "animate-spin motion-reduce:animate-none")} />}
+        {t(asked ? "taskMcp.recheck" : "taskMcp.check")}
+      </Button>
       {asked && report.isPending && <p role="status" className="av-shimmer text-muted-fg text-xs">{t("taskMcp.loading")}</p>}
       {report.isError && <p role="alert" className="text-failed text-xs">{report.error.message}</p>}
       {report.data?.length === 0 && <p className="text-muted-fg text-xs">{t("taskMcp.none")}</p>}
@@ -54,6 +53,6 @@ export function TaskMcp({ task }: { task: Task }) {
           ))}
         </ul>
       )}
-    </section>
+    </DetailGroup>
   );
 }

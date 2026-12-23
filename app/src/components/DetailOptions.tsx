@@ -13,7 +13,7 @@ import type { CustomProps } from "./settings/custom";
 
 const labels = {
   environment: "chat.env", usage: "chat.contextCost", changes: "chat.changes", servers: "chat.servers",
-  tree: "task.tree.label", background: "chat.background", tools: "taskTools.title", notes: "task.notes",
+  tree: "task.tree.label", background: "chat.background", tools: "taskTools.title", mcp: "taskMcp.title", notes: "task.notes",
 };
 
 export function DetailOptions({ settings, update, label }: Pick<CustomProps, "settings" | "update" | "label">) {
