@@ -4,8 +4,8 @@ import { Button } from "@ui-sdk/react/button";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import type { Edit } from "@/components/workflows/StepInspector";
-import { AreaRow, ChoiceRow, CommitRow, TextRow } from "@/components/workflows/fields";
-import { addInput, freeId, removeInput, renameInput, setIn, type InputDoc, type WorkflowDoc } from "@/lib/workflow-doc";
+import { AreaRow, ChoiceRow, CommitRow, TextRow, sameLines } from "@/components/workflows/fields";
+import { addInput, freeId, removeInput, renameInput, setIn, setInput, type InputDoc, type WorkflowDoc } from "@/lib/workflow-doc";
 
 const INPUT_TYPES = ["text", "string", "path", "choice", "bool"] as const;
 
@@ -49,6 +49,7 @@ export function WorkflowSettings({ doc, onEdit }: { doc: WorkflowDoc; onEdit: (e
 function InputEditor({ input, index, onEdit }: { input: InputDoc; index: number; onEdit: (edit: Edit) => void }) {
   const { t } = useTranslation();
   const set = (key: string, value: unknown) => onEdit((source) => setIn(source, ["inputs", index, key], value));
+  const setMany = (fields: Record<string, unknown>) => onEdit((source) => setInput(source, index, fields));
   const name = input.prompt || input.id;
   return (
     <li aria-label={name} className="border-line flex flex-col gap-3 rounded-lg border p-3">
@@ -56,10 +57,14 @@ function InputEditor({ input, index, onEdit }: { input: InputDoc; index: number;
       <div className="grid grid-cols-2 items-start gap-3">
         <CommitRow label={t("workflows.input.id")} value={input.id} onCommit={(id) => onEdit((source) => renameInput(source, index, id))} />
         <ChoiceRow label={t("workflows.input.type")} value={input.type} choices={INPUT_TYPES.map((value) => ({ value, label: t(`workflows.inputType.${value}`) }))}
-          onChange={(value) => set("type", value)} />
+          onChange={(value) => setMany({
+            type: value,
+            ...(value !== "choice" ? { choices: undefined } : {}),
+            ...(value === "bool" && input.default !== "true" && input.default !== "false" ? { default: undefined } : {}),
+          })} />
       </div>
       {input.type === "choice" && (
-        <AreaRow label={t("workflows.input.choices")} rows={3} value={input.choices.join("\n")}
+        <AreaRow label={t("workflows.input.choices")} rows={3} value={input.choices.join("\n")} same={sameLines}
           onChange={(value) => set("choices", value.split("\n").map((line) => line.trim()).filter(Boolean))} />
       )}
       {input.type !== "bool" && (

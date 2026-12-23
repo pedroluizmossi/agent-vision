@@ -194,3 +194,78 @@ test("sem passo escolhido, os campos são os do workflow: nome, limites e entrad
   const { value } = await yaml();
   expect(value).toContain("title: Propor e aplicar\ndescription: Propõe e aplica.\ninputs:\n  - { id: entrada, prompt: Qual módulo?, type: text, required: true }\nsteps:");
 });
+
+test("recarregar em conflito 409 busca a versão atual do daemon e descarta o rascunho local", async () => {
+  const theirs = text(SOURCE.replace("Proponha.", "Versão do daemon."), "h9");
+  vi.spyOn(api, "saveWorkflow").mockRejectedValueOnce(new ApiError("mudou", 409, "conflict"));
+  await openEditor();
+  type((await openStep("Aplicar")).getByRole("textbox", { name: "Nome do passo" }), "Meu nome");
+  const fetchWorkflow = vi.spyOn(api, "workflow").mockResolvedValue(theirs);
+  fireEvent.click(button("Salvar"));
+  const alert = within((await screen.findByText(/mudou em outra janela/)).closest("[role=alert]") as HTMLElement);
+  fireEvent.click(alert.getByRole("button", { name: "Descartar o meu e recarregar" }));
+  await waitFor(() => expect(fetchWorkflow).toHaveBeenCalledWith("propor"));
+  await waitFor(() => expect(screen.queryByText(/mudou em outra janela/)).toBeNull());
+  expect((await yaml()).value).toContain("Versão do daemon.");
+  expect((await yaml()).value).not.toContain("Meu nome");
+  await screen.findByText("propor.yaml · Salvo");
+});
+
+test("campos de lista por linha preservam espaços durante a digitação e trocar tipo de entrada limpa choices e default inválido", async () => {
+  await openEditor();
+  const settings = within(screen.getByRole("region", { name: "Workflow" }));
+  fireEvent.click(settings.getByRole("button", { name: "Acrescentar entrada" }));
+  const input = within(await settings.findByRole("listitem", { name: "O que perguntar ao rodar" }));
+  expect((await agent.act({ steps: [{ ref: "Tipo", action: "setValue", args: ["choice"] }] })).ok).toBe(true);
+  const choices = (await input.findByRole("textbox", { name: "Opções, uma por linha" })) as HTMLTextAreaElement;
+  type(choices, "Alta ");
+  expect(choices.value).toBe("Alta ");
+  type(choices, "Alta prioridade");
+  type(input.getByRole("textbox", { name: "Valor padrão" }), "Alta prioridade");
+  expect((await agent.act({ steps: [{ ref: "Tipo", action: "setValue", args: ["bool"] }] })).ok).toBe(true);
+  const { value } = await yaml();
+  expect(value).not.toContain("choices:");
+  expect(value).not.toContain("default:");
+});
+
+test("campo Ao mesmo tempo em for_each pode ser apagado e editado sem travar em 1", async () => {
+  await openEditor();
+  const fields = await openStep("Aplicar");
+  fireEvent.click(fields.getByRole("button", { name: "Condições e mais" }));
+  type(fields.getByRole("textbox", { name: "Repetir para cada item de" }), "{{ steps.propor.json.itens }}");
+  const parallel = (await fields.findByRole("textbox", { name: "Ao mesmo tempo" })) as HTMLInputElement;
+  expect(parallel.value).toBe("");
+  expect(parallel.placeholder).toBe("1");
+  type(parallel, "3");
+  expect(parallel.value).toBe("3");
+  type(parallel, "");
+  expect(parallel.value).toBe("");
+});
+
+test("editar um argumento de passo de plugin preserva comentários e bloco multilinha no YAML", async () => {
+  const toolSource = `version: 3
+name: propor
+title: Propor e aplicar
+steps:
+  - id: comentar
+    name: Comentar
+    type: tool
+    tool: github__comentar
+    inputs:
+      pr: 12 # número do PR
+      texto: |
+        Linha 1
+        Linha 2
+`;
+  vi.spyOn(api, "workflow").mockResolvedValue(text(toolSource, "h1"));
+  vi.spyOn(api, "workflowTools").mockResolvedValue({
+    tools: [{ name: "github__comentar", description: "Comenta.", inputSchema: { type: "object", required: ["pr"], properties: { pr: { type: "integer" }, texto: { type: "string" } } } }],
+    skipped: [],
+  });
+  await openEditor();
+  const fields = await openStep("Comentar");
+  type(await fields.findByRole("textbox", { name: "pr" }), "99");
+  const { value } = await yaml();
+  expect(value).toContain("pr: 99 # número do PR");
+  expect(value).toContain("texto: |\n        Linha 1\n        Linha 2");
+});

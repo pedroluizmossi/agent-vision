@@ -11,6 +11,15 @@ test("o nome do arquivo sai do título", () => {
   expect(freeTitle("Revisar", ["revisar", "revisar-2"])).toBe("Revisar 3");
 });
 
+test("freeTitle não entra em loop infinito quando o título já está no limite de 64 caracteres", () => {
+  const full = "a".repeat(64);
+  const next = freeTitle(full, [full]);
+  expect(workflowName(next)).toBe(`${"a".repeat(62)}-2`);
+  expect(workflowName(next).length).toBeLessThanOrEqual(64);
+  const third = freeTitle(full, [full, workflowName(next)]);
+  expect(workflowName(third)).toBe(`${"a".repeat(62)}-3`);
+});
+
 test("retomar só o que não terminou bem", () => {
   expect(canResumeRun({ status: "failed", error: "x" })).toBe(true);
   expect(canResumeRun({ status: "succeeded", error: "aviso: um passo falhou" })).toBe(true);

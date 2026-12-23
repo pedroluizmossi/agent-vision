@@ -10,11 +10,15 @@ import { Textarea } from "@ui-sdk/react/textarea";
 /** O bloco do YAML perde a quebra do fim: o que a pessoa digita ali fica no campo até ela continuar. */
 const trimmed = (text: string) => text.replace(/\n+$/, "");
 
+/** Compara listas editadas uma por linha: ignora espaços extras e linhas vazias enquanto o texto é digitado. */
+export const sameLines = (a: string, b: string) =>
+  a.split("\n").map((line) => line.trim()).filter(Boolean).join("\n") === b.split("\n").map((line) => line.trim()).filter(Boolean).join("\n");
+
 /** O texto em edição: segue o YAML quando ele muda por fora e, enquanto for o mesmo texto, guarda o que foi digitado. */
-function useDraft(value: string) {
-  const [state, setState] = useState({ value, draft: value });
-  if (state.value !== value) setState({ value, draft: trimmed(state.draft) === trimmed(value) ? state.draft : trimmed(value) });
-  return [trimmed(state.draft) === trimmed(value) ? state.draft : trimmed(value), (draft: string) => setState((old) => ({ ...old, draft }))] as const;
+function useDraft(value: string, same: (draft: string, value: string) => boolean = (a, b) => trimmed(a) === trimmed(b)) {
+  const [state, setState] = useState({ value, draft: trimmed(value) });
+  if (state.value !== value) setState({ value, draft: same(state.draft, value) ? state.draft : trimmed(value) });
+  return [same(state.draft, value) ? state.draft : trimmed(value), (draft: string) => setState((old) => ({ ...old, draft }))] as const;
 }
 
 export function TextRow({ label, value, hint, placeholder, onChange }: {
@@ -55,17 +59,18 @@ export function CommitRow({ label, value, hint, onCommit }: { label: string; val
 }
 
 /** Um texto longo; com `references`, um menu põe no cursor o que o passo pode citar. */
-export function AreaRow({ label, value, rows = 6, hint, references, onChange }: {
+export function AreaRow({ label, value, rows = 6, hint, references, same, onChange }: {
   label: string;
   value: string;
   rows?: number;
   hint?: ReactNode;
   references?: readonly string[];
+  same?: (draft: string, value: string) => boolean;
   onChange: (value: string) => void;
 }) {
   const { t } = useTranslation();
   const area = useRef<HTMLTextAreaElement>(null);
-  const [draft, setDraft] = useDraft(value);
+  const [draft, setDraft] = useDraft(value, same);
   const change = (next: string) => {
     setDraft(next);
     onChange(next);

@@ -232,10 +232,15 @@ function write(doc: Document, path: Path, value: unknown) {
     return;
   }
   const [top, inner] = path;
-  // `limits` que ainda não existe nasce inteiro, no lugar dele.
-  if (path.length === 2 && typeof inner === "string" && !doc.has(top)) {
+  // `limits` que ainda não existe (ou está nulo/escalar) nasce inteiro, no lugar dele.
+  if (path.length === 2 && typeof inner === "string" && !isMap(doc.get(top, true))) {
     write(doc, [top!], { [inner]: value });
     return;
+  }
+  // Garante que o nó pai em caminhos aninhados (ex.: passo ou entrada nulo `-`) seja um mapa antes de gravar.
+  if (path.length > 2) {
+    const parentPath = path.slice(0, -1);
+    if (!isMap(doc.getIn(parentPath, true))) doc.setIn(parentPath, doc.createNode({}));
   }
   const old = doc.getIn(path, true);
   if ((typeof value !== "object" || value === null) && isScalar(old)) {
@@ -260,6 +265,26 @@ export const setIn = (source: string, path: Path, value: unknown): string => cha
 export const setStep = (source: string, index: number, fields: Record<string, unknown>): string =>
   change(source, (doc) => {
     for (const [key, value] of Object.entries(fields)) write(doc, ["steps", index, key], value);
+  });
+
+/** Grava ou remove um argumento de `steps[index].inputs`, preservando comentários e formato dos demais. */
+export const setStepInput = (source: string, index: number, key: string, value: unknown): string =>
+  change(source, (doc) => {
+    const inputsPath: Path = ["steps", index, "inputs"];
+    if (value === undefined) {
+      if (doc.hasIn([...inputsPath, key])) doc.deleteIn([...inputsPath, key]);
+      const map = doc.getIn(inputsPath, true);
+      if (isMap(map) && map.items.length === 0) doc.deleteIn(inputsPath);
+      return;
+    }
+    if (!isMap(doc.getIn(inputsPath, true))) write(doc, inputsPath, { [key]: value });
+    else write(doc, [...inputsPath, key], value);
+  });
+
+/** Grava vários campos de uma entrada de uma vez (`undefined` tira). */
+export const setInput = (source: string, index: number, fields: Record<string, unknown>): string =>
+  change(source, (doc) => {
+    for (const [key, value] of Object.entries(fields)) write(doc, ["inputs", index, key], value);
   });
 
 /** Um id que ainda não existe: `base`, `base_2`, `base_3`... */
@@ -291,7 +316,9 @@ export function removeStep(source: string, index: number): string {
   return change(source, (doc) => {
     for (const step of steps) {
       if (!gone.id || !step.needs?.includes(gone.id)) continue;
-      const needs = step.needs.flatMap((id) => (id === gone.id ? gone.needs ?? [] : [id]));
+      const needs = step.needs
+        .flatMap((id) => (id === gone.id ? gone.needs ?? [] : [id]))
+        .filter((id) => id !== step.id);
       write(doc, ["steps", step.index, "needs"], [...new Set(needs)]);
     }
     doc.deleteIn(["steps", index]);
@@ -348,6 +375,8 @@ export function renameStep(source: string, index: number, id: string): string {
         if (!isMap(step)) continue;
         const reviews = step.get("reviews", true);
         if (isScalar(reviews) && reviews.value === old) reviews.value = id;
+        const worktree = step.get("worktree", true);
+        if (isScalar(worktree) && worktree.value === old) worktree.value = id;
         const needs = step.get("needs");
         for (const need of isSeq(needs) ? needs.items : []) if (isScalar(need) && need.value === old) need.value = id;
       }

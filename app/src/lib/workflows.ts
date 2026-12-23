@@ -25,8 +25,18 @@ export function workflowName(title: string): string {
 
 /** `base`, ou `base 2`, `base 3`..., até o nome do arquivo ainda não existir. */
 export function freeTitle(base: string, taken: readonly string[]): string {
+  const baseSlug = workflowName(base);
   let title = base;
-  for (let n = 2; taken.includes(workflowName(title)); n++) title = `${base} ${n}`;
+  for (let n = 2; taken.includes(workflowName(title)); n++) {
+    const suffix = ` ${n}`;
+    const candidate = `${base}${suffix}`;
+    if (workflowName(candidate) !== baseSlug) {
+      title = candidate;
+    } else {
+      const prefix = baseSlug.slice(0, Math.max(1, MAX_NAME - suffix.length)).replace(/-+$/, "");
+      title = `${prefix}${suffix}`;
+    }
+  }
   return title;
 }
 

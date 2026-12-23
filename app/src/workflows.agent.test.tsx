@@ -7,6 +7,7 @@ import {
   api, type AgentInfo, type Project, type Task, type WorkflowInfo, type WorkflowRunDetail, type WorkflowRunItem, type WorkflowStepRun, type WorkflowText,
 } from "@/api";
 import { createAppRouter } from "@/router";
+import { setProjectScope } from "@/lib/workspaces";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
@@ -101,6 +102,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setProjectScope("all");
   localStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -255,4 +257,47 @@ test("a tarefa de um passo volta para a execução, e o trabalho dela não esper
   const link = await screen.findByRole("link", { name: /Passo do workflow Propor e aplicar/ });
   expect(link.getAttribute("href")).toContain("run=r1");
   expect(screen.getByRole("button", { name: "Aguardando você" })).toBeTruthy();
+});
+
+test("a resposta do último passo abre automaticamente quando a execução termina ao vivo", async () => {
+  runs = [{
+    run: { ...waiting.run, status: "running", waiting_since: null },
+    steps: [
+      step("propor", { status: "succeeded", started_at: now, finished_at: now, output: "Plano final pronto." }),
+      step("confirmar", { status: "running", started_at: now }),
+      step("aplicar"),
+    ],
+  }];
+  renderApp("/workflows?tab=runs&run=r1");
+  const article = within(await screen.findByRole("article", { name: "Propor e aplicar" }));
+  const trigger = article.getByRole("button", { name: "Resposta de Propor a mudança" });
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  runs = [{
+    run: { ...waiting.run, status: "succeeded", finished_at: now, waiting_since: null },
+    steps: [
+      step("propor", { status: "succeeded", started_at: now, finished_at: now, output: "Plano final pronto." }),
+      step("confirmar", { status: "succeeded", output: "Aprovado" }),
+      step("aplicar", { status: "skipped" }),
+    ],
+  }];
+  act(() => push({ kind: "workflow_run_changed", data: { run: "r1" } }));
+  await waitFor(() => expect(trigger.getAttribute("aria-expanded")).toBe("true"));
+  expect(article.getByText("Plano final pronto.")).toBeTruthy();
+});
+
+test("trocar o espaço de trabalho atualiza a execução exibida automaticamente em WorkflowRuns", async () => {
+  const runLoja: WorkflowRunDetail = {
+    ...waiting,
+    run: { ...waiting.run, id: "r-loja", title: "Fluxo Loja", project: "p-loja", status: "succeeded", finished_at: now, waiting_since: null },
+  };
+  const runSite: WorkflowRunDetail = {
+    ...waiting,
+    run: { ...waiting.run, id: "r-site", title: "Fluxo Site", project: "p-site", status: "succeeded", finished_at: now, waiting_since: null },
+  };
+  runs = [runLoja, runSite];
+  setProjectScope("project:p-loja");
+  renderApp("/workflows?tab=runs");
+  expect(await screen.findByRole("article", { name: "Fluxo Loja" })).toBeTruthy();
+  act(() => setProjectScope("project:p-site"));
+  expect(await screen.findByRole("article", { name: "Fluxo Site" })).toBeTruthy();
 });
