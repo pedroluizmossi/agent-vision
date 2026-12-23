@@ -191,6 +191,42 @@ import type { CacheTtl, WarmOutcome } from "@/bindings/core";
 export type { CacheTtl, WarmOutcome };
 import type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder } from "@/bindings/core";
 export type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder };
+import type {
+  WorkflowAsk,
+  WorkflowDiagnostic,
+  WorkflowInfo,
+  WorkflowInput,
+  WorkflowInputKind,
+  WorkflowNotice,
+  WorkflowPermission,
+  WorkflowProgress,
+  WorkflowRun,
+  WorkflowRunDetail,
+  WorkflowRunItem,
+  WorkflowRunOrigin,
+  WorkflowRunStatus,
+  WorkflowStepRun,
+  WorkflowStepStatus,
+  WorkflowTemplate,
+} from "@/bindings/core";
+export type {
+  WorkflowAsk,
+  WorkflowDiagnostic,
+  WorkflowInfo,
+  WorkflowInput,
+  WorkflowInputKind,
+  WorkflowNotice,
+  WorkflowPermission,
+  WorkflowProgress,
+  WorkflowRun,
+  WorkflowRunDetail,
+  WorkflowRunItem,
+  WorkflowRunOrigin,
+  WorkflowRunStatus,
+  WorkflowStepRun,
+  WorkflowStepStatus,
+  WorkflowTemplate,
+};
 import type { WorkItemChange, WorkItemChangeKind, WorkItemMention, WorkWatchBoard, WorkWatchStatus } from "@/bindings/core";
 export type { WorkItemChange, WorkItemChangeKind, WorkItemMention, WorkWatchBoard, WorkWatchStatus };
 import type {
@@ -1206,6 +1242,7 @@ const ERROR_CODES = new Set([
   "plugin_already_installed",
   "bot_not_found",
   "schedule_not_found",
+  "workflow_not_found",
   "link_in_use",
   "model_blocked",
 ]);
@@ -1237,6 +1274,41 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const text = await resp.text();
   return (text ? JSON.parse(text) : undefined) as T;
 }
+
+/** O texto de um workflow com os problemas dele. `hash` volta em `base` ao gravar. */
+export interface WorkflowText {
+  name: string;
+  source: string;
+  hash: string;
+  diagnostics: WorkflowDiagnostic[];
+}
+
+/** Uma ferramenta de plugin que um passo `tool` pode chamar, como o plugin a descreve (conteúdo não confiável). */
+export interface WorkflowTool {
+  /** `<plugin>__<ferramenta>`. */
+  name: string;
+  title?: string;
+  description?: string;
+  inputSchema: { type?: string; properties?: Record<string, { type?: string; description?: string; enum?: unknown[] }>; required?: string[] };
+}
+
+export interface WorkflowTools {
+  tools: WorkflowTool[];
+  /** O que ficou de fora e por quê (plugin desligado no projeto, ferramentas não liberadas). */
+  skipped: { source: string; tool?: string; reason: string }[];
+}
+
+/** O recorte da lista de execuções. */
+export interface WorkflowRunQuery {
+  project?: string;
+  status?: WorkflowRunStatus;
+  /** Só as que ainda não acabaram. */
+  open?: boolean;
+  limit?: number;
+}
+
+/** O que a pessoa responde a uma confirmação. */
+export type WorkflowDecision = "approve" | "redo" | "reject";
 
 export interface UsageHistoryScope {
   source: "tasks" | "sessions" | "all";
@@ -2034,6 +2106,31 @@ export const api = {
   updateLink: (id: string, input: BotLinkInput) => request<BotLink>(`/links/${id}`, { method: "PUT", body: JSON.stringify(input) }),
   deleteLink: (id: string) => request<void>(`/links/${id}`, { method: "DELETE" }),
   // Agendamentos do app (bot ou tarefa comum).
+  workflows: () => request<WorkflowInfo[]>("/workflows"),
+  workflow: (name: string) => request<WorkflowText>(`/workflows/${encodeURIComponent(name)}`),
+  createWorkflow: (name: string, source: string) =>
+    request<WorkflowText>("/workflows", { method: "POST", body: JSON.stringify({ name, source }) }),
+  /** `base`: o `hash` do texto aberto; sem ele, grava por cima do que houver. */
+  saveWorkflow: (name: string, source: string, base?: string) =>
+    request<WorkflowText>(`/workflows/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ source, base }) }),
+  deleteWorkflow: (name: string) => request<void>(`/workflows/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  checkWorkflow: (name: string, source: string) =>
+    request<WorkflowDiagnostic[]>("/workflow-check", { method: "POST", body: JSON.stringify({ name, source }) }),
+  workflowTemplates: (language: "pt" | "en") => request<WorkflowTemplate[]>(`/workflow-templates?language=${language}`),
+  /** Pergunta aos plugins ligados: sobe os que estão parados. */
+  workflowTools: () => request<WorkflowTools>("/workflow-tools"),
+  runWorkflow: (name: string, project: string, inputs: Record<string, string>) =>
+    request<WorkflowRun>(`/workflows/${encodeURIComponent(name)}/run`, { method: "POST", body: JSON.stringify({ project, inputs }) }),
+  workflowRuns: (query: WorkflowRunQuery = {}) => {
+    const params = new URLSearchParams(Object.entries(query).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(v)]])));
+    return request<WorkflowRunItem[]>(`/workflow-runs?${params}`);
+  },
+  workflowRun: (id: string) => request<WorkflowRunDetail>(`/workflow-runs/${id}`),
+  cancelWorkflowRun: (id: string) => request<WorkflowRun>(`/workflow-runs/${id}/cancel`, { method: "POST" }),
+  /** Uma execução nova, que reaproveita os passos que terminaram bem. */
+  resumeWorkflowRun: (id: string) => request<WorkflowRun>(`/workflow-runs/${id}/resume`, { method: "POST" }),
+  answerWorkflow: (id: string, step: string, decision: WorkflowDecision, comment?: string) =>
+    request<WorkflowRunDetail>(`/workflow-runs/${id}/answer`, { method: "POST", body: JSON.stringify({ step, decision, comment }) }),
   schedules: () => request<Schedule[]>("/schedules"),
   createSchedule: (input: ScheduleInput) => request<Schedule>("/schedules", { method: "POST", body: JSON.stringify(input) }),
   updateSchedule: (id: string, input: ScheduleInput) =>

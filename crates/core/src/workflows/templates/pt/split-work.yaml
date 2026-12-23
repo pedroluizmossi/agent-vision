@@ -1,0 +1,74 @@
+version: 3
+name: modelo
+title: Dividir e distribuir
+description: Um modelo forte divide o trabalho, você confere, cada parte vai para o modelo mais barato que dá conta e um último passo junta tudo.
+inputs:
+  - { id: pedido, prompt: O que precisa ser feito, type: text, required: true }
+limits: { max_duration: 240m, max_parallel: 2 }
+steps:
+  - id: dividir
+    name: Planejar e dividir
+    level: strong
+    permission: read-only
+    timeout: 30m
+    output:
+      format: json
+      schema:
+        type: object
+        required: [resumo, partes]
+        properties:
+          resumo: { type: string }
+          partes:
+            type: array
+            minItems: 1
+            maxItems: 8
+            items:
+              type: object
+              required: [nome, nivel, pedido]
+              properties:
+                nome: { type: string }
+                nivel: { enum: [light, standard, strong] }
+                pedido: { type: string }
+    prompt: |
+      Leia o projeto e divida o pedido abaixo em até 8 partes. Você não edita nada.
+
+      {{ inputs.pedido }}
+
+      Regras:
+      - Cada parte roda numa cópia separada do projeto e não vê as outras. Duas partes não podem mexer no mesmo arquivo.
+      - Quem executa começa sem o seu contexto: em `pedido`, diga os arquivos, o que fazer em cada um e como conferir.
+      - Em `nivel`, use o menor que dá conta. `light`: texto, renomear, mudança já descrita linha a linha. `standard`:
+        implementar e testar o que você descreveu. `strong`: só o que ainda exige decidir.
+  - id: confirmar
+    name: Você confere a divisão
+    type: confirm
+    message: Confira as partes. Aprovar executa todas; refazer pede outra divisão com o seu comentário.
+    reviews: dividir
+  - id: executar
+    name: Executar as partes
+    level: "{{ item.nivel }}" # o nível escolhido para cada parte
+    for_each: "{{ steps.dividir.json.partes }}"
+    max_items: 8
+    parallel: 2
+    permission: full
+    worktree: true # cada parte na própria cópia
+    timeout: 60m
+    prompt: |
+      Faça só a parte abaixo e diga em até 10 linhas o que mudou e o que ficou pendente.
+
+      {{ item.pedido }}
+  - id: juntar
+    name: Juntar e conferir
+    level: strong
+    permission: full
+    worktree: true # começa com o trabalho de todas as partes
+    timeout: 60m
+    prompt: |
+      Esta cópia do projeto já tem o trabalho de todas as partes do pedido abaixo. Rode os testes, conserte o que quebrou na
+      junção e diga o que mudou no conjunto.
+
+      Pedido:
+      {{ inputs.pedido }}
+
+      O que cada parte disse:
+      {{ steps.executar.outputs.result }}

@@ -618,7 +618,9 @@ impl Manager {
     pub(in crate::manager) async fn check_settled(&self, id: Uuid) {
         let input = off_runtime(|| -> Result<Option<(Task, ProjectCheck, String)>> {
             let t = self.get_task(id)?;
+            // O passo de workflow fica de fora: o seguinte já pode estar mudando a mesma pasta, e quem testa é um passo.
             let skip = !t.status.succeeded() || t.asking || t.spec.chat || t.spec.review_of.is_some()
+                || t.meta.contains_key(crate::manager::workflows::META_RUN)
                 || t.spec.autonomy == crate::model::Autonomy::ReadOnly || self.work_for_execution(id)?.is_some();
             if skip { return Ok(None); }
             let Some(project) = self.project_for(t.origin())? else { return Ok(None) };

@@ -116,6 +116,7 @@ impl Manager {
         if task.spec.review_of.is_some() {
             self.record_review(task);
         }
+        self.workflow_task_settled(task);
         // A suíte do projeto sobre o que a tarefa comum deixou: roda à parte e só avisa na conversa.
         if work_done && let Ok(runtime) = tokio::runtime::Handle::try_current() {
             let (mgr, id) = (self.clone(), task.id);

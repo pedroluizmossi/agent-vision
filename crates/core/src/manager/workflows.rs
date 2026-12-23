@@ -1,0 +1,1899 @@
+//! Execução dos workflows no `Manager` (tipos e regras puras em `crate::workflows`, gravação em `store/workflows.rs`).
+//!
+//! - **O motor não depende de integração nenhuma.** Ele conhece tarefa, projeto, preset e nível de modelo. O que é de
+//!   fora entra por uma porta só, [`WorkflowSteps`]: o motor monta o pedido ([`ExternalRequest`]), quem o executa é o
+//!   daemon, e o fim volta por [`Manager::workflow_step_finished`]. A ferramenta de um plugin (passo `tool`) passa por
+//!   ali só com o nome e os argumentos. **Nunca ponha o nome de um produto aqui nem em `crate::workflows`**: integração
+//!   nova é um plugin.
+//! - **A definição é do daemon** (`<dados>/workflows/<nome>.yaml`), e só a pessoa a grava (`workflows/library.rs`). O
+//!   arquivo de um repositório, que um agent pode ter escrito, não roda sozinho. A execução guarda uma cópia do texto (`WorkflowRun::source`), como a tarefa copia o
+//!   preset (ADR 0006): editar o workflow nunca muda quem já roda, nem na retomada nem depois de um reinício.
+//! - **Cada passo `agent` é uma tarefa comum** (`submit_with`), com `meta` `workflow-run.id`, `workflow-run.step` e
+//!   `workflow-run.name` e `client_ref` `workflow-run:<execução>:<passo>`: repetir o envio devolve a mesma tarefa. O
+//!   namespace e o prefixo são só do daemon, para ninguém se passar pela tarefa de um passo; `workflow.*` continua livre
+//!   para o plugin ou a automação que já o usa. A autonomia é a do preset limitada ao `permission` do passo; quem pede de
+//!   uma tarefa, do terminal ou de um plugin não roda workflow com passo acima da própria. Tarefa de workflow não inicia
+//!   outro workflow.
+//! - **O avanço vem do fim do turno** ([`Manager::settled`], sem trava na mão), sem laço em segundo plano; só dormem o
+//!   relógio do `max_duration` e o do `retry`, com o `Manager` fraco. **Quem terminou perguntando não acabou** (ADR
+//!   0053): o passo segue aberto até a resposta da pessoa fechar outro turno.
+//! - **Uma decisão por execução:** tudo o que lê e grava a execução segura `claims` com a chave do id dela, antes do
+//!   `client_ref` e das tarefas. Cancelar as tarefas acontece depois de soltar a trava, porque chama o gancho de novo.
+//! - **Falha:** `on_error: fail` (o padrão) falha a execução e cancela o resto; `continue` e `default` seguem. O `retry`
+//!   só cobre limite de uso, rede e prazo. O laço (`for_each`) abre uma linha por item (`passo[i]`).
+//! - **Resposta fora do formato** (JSON inválido, schema, `outputs`) não é falha de cara: o motor diz o problema à mesma
+//!   tarefa e pede a resposta de novo, até `output.corrections` vezes ([`Manager::ask_correction`]). O trabalho do agent
+//!   não se perde por causa do último parágrafo. O formato vai no fim do prompt, que nenhum preset troca.
+//! - **A pasta de cada passo** e como o trabalho isolado chega ao seguinte: `workflows/folders.rs`.
+//! - **Confirmação:** a pergunta fica na própria linha do passo (`WorkflowStepRun::ask`) e a execução passa a
+//!   `waiting_human`, com o prazo parado. Só a pessoa responde ([`Manager::answer_workflow`], rota do token mestre):
+//!   nenhuma ferramenta nem plugin a alcança. Refazer abre outra tarefa, que recebe a resposta recusada e o comentário;
+//!   não há limite de vezes, porque cada uma é um pedido da pessoa.
+//! - **Quem acompanha é avisado pelo barramento** ([`Manager::run_changed`]) a cada gravação; a notificação à pessoa
+//!   (`WorkflowNotice`) sai só quando uma confirmação abre e quando a execução acaba.
+//! - **Subida** ([`Manager::reconcile_workflows`]): as execuções abertas voltam a andar pelo estado gravado, sem abrir
+//!   duas tarefas para o mesmo passo. A chamada externa que pode ter tido efeito não se repete sozinha: falha o passo.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use uuid::Uuid;
+
+mod calls;
+mod folders;
+mod library;
+
+pub(super) use folders::META_WORKTREE;
+pub use library::{WorkflowFile, WorkflowInfo};
+
+use super::{INTERRUPTED_SUMMARY, Manager, ManagerError, Result, SubmitOptions};
+use crate::levels::ModelLevel;
+use crate::model::{Autonomy, BusMessage, Project, Task, TaskSpec, TaskStatus};
+use crate::store::off_runtime;
+use crate::store::WorkflowRunFilter;
+use crate::workflows::flow::{self, Condition};
+use crate::workflows::{
+    self, Context, Diagnostic, Graph, ItemError, OnError, OnReject, OutputFormat, Permission, Place, StepKind, StepValue,
+    ValueType, Workflow, WorkflowAsk, WorkflowNotice, WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus,
+};
+use folders::{Folder, OWN_WORKTREE, folder_note};
+use library::name_mismatch;
+
+/// Chaves de `meta` que o daemon grava nas tarefas dos passos.
+pub const META_RUN: &str = "workflow-run.id";
+pub const META_STEP: &str = "workflow-run.step";
+/// Como a pessoa conhece o workflow, para mostrar.
+pub const META_NAME: &str = "workflow-run.name";
+/// Um passo que roda fora do core, no daemon.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExternalStep {
+    pub run: Uuid,
+    /// O id do passo.
+    pub step: String,
+    /// A rodada da linha (muda com um Refazer): o fim de uma rodada velha é ignorado.
+    pub round: u32,
+    pub request: ExternalRequest,
+}
+
+/// O que o daemon executa.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ExternalRequest {
+    /// Chamar a ferramenta de um plugin com os argumentos já montados, até o prazo.
+    Tool { plugin: String, tool: String, arguments: serde_json::Map<String, serde_json::Value>, project: Uuid, timeout_secs: u64 },
+    /// Uma chamada HTTP (`workflows::call`), com os segredos ainda como marca.
+    Http(workflows::call::HttpCall),
+    /// Um programa com argv literal, sem shell, com os segredos do `env` ainda como marca.
+    Command(workflows::call::CommandCall),
+}
+
+/// O fim de um passo externo, como o daemon o entrega.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ExternalResult {
+    /// A ferramenta respondeu: o texto e, se for JSON, o valor.
+    Tool { text: String, json: Option<serde_json::Value> },
+    /// A resposta do `http`, já sem os valores dos segredos.
+    Http(workflows::call::HttpReply),
+    /// O fim do `command`, já sem os valores dos segredos.
+    Command(workflows::call::CommandReply),
+    /// Falhou, com o motivo (sem segredo).
+    Failed(String),
+}
+
+/// A porta dos passos que rodam no daemon. O core chama com a trava da execução na mão: **nenhum método bloqueia nem
+/// chama o `Manager` de volta na mesma pilha**; o fim chega depois por [`Manager::workflow_step_finished`].
+pub trait WorkflowSteps: Send + Sync {
+    /// Começa o passo. O `manager` é para devolver o fim, de outra task: **quem implementa não guarda um `Manager`**
+    /// (o motor guarda a porta, e o ciclo nunca soltaria o banco).
+    fn start(&self, manager: &Manager, step: ExternalStep);
+    /// A execução acabou: o que ainda roda dela pode parar (o fim que chegar depois é ignorado).
+    fn cancel(&self, run: Uuid);
+    /// Se este daemon executa o tipo de passo. O que não executa vira erro do arquivo, antes de a execução gastar com os
+    /// passos de agent. Chamado sem trava na mão.
+    fn runs(&self, _step: &StepKind) -> bool {
+        true
+    }
+}
+
+/// O maior prazo de `workflow_wait`.
+pub const MAX_WAIT_SECS: u64 = 50;
+/// A maior mensagem da confirmação, em caracteres (ela pode citar a saída de um passo).
+const MAX_CONFIRM_MESSAGE: usize = 16_000;
+/// O maior prazo de uma tarefa (o mesmo de `prepare_spec`).
+const MAX_TASK_TIMEOUT: u64 = 86_400;
+/// Níveis de pai lidos na trava contra laço.
+const MAX_ANCESTORS: usize = 64;
+
+/// O estado dos workflows no `Manager`: a definição de cada execução em andamento (trava folha) e a pasta global.
+pub(super) struct State {
+    active: Mutex<HashMap<Uuid, Arc<Active>>>,
+    dir: std::sync::RwLock<PathBuf>,
+    /// Acorda quem espera uma execução ([`Manager::wait_workflow_run`]) a cada gravação.
+    changed: tokio::sync::Notify,
+    /// Quem roda os passos externos (o daemon); sem ela, o passo falha dizendo isso.
+    steps: std::sync::RwLock<Option<Arc<dyn WorkflowSteps>>>,
+    /// As execuções com um passo esperando uma worktree ocupada, que têm um relógio armado (`arm_advance`).
+    waiting: Mutex<HashSet<Uuid>>,
+    /// Quem está gravando na biblioteca: conferir o arquivo e trocá-lo são um passo só.
+    library: Mutex<()>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State {
+            active: Mutex::default(),
+            dir: std::sync::RwLock::new(std::env::temp_dir().join(format!("agent-vision-workflows-{}", Uuid::new_v4()))),
+            changed: tokio::sync::Notify::new(),
+            steps: std::sync::RwLock::new(None),
+            waiting: Mutex::default(),
+            library: Mutex::default(),
+        }
+    }
+}
+
+/// Uma execução em andamento: o workflow lido e o que não muda enquanto ela roda.
+pub(super) struct Active {
+    pub(super) workflow: Workflow,
+    graph: Graph,
+    /// Onde cada passo trabalha.
+    places: Vec<Place>,
+    pub(super) project: Project,
+}
+
+impl Active {
+    fn new(workflow: Workflow, graph: Graph, project: Project) -> Self {
+        let places = workflows::place::places(&workflow, &graph);
+        Active { workflow, graph, places, project }
+    }
+
+    /// O prazo da execução (`limits.max_duration`), sem o tempo parado esperando uma pessoa.
+    fn deadline(&self, run: &WorkflowRun) -> Option<DateTime<Utc>> {
+        run.deadline(self.workflow.limits.max_duration_secs)
+    }
+}
+
+/// Quem pede a execução.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkflowOrigin {
+    /// O usuário, pelo app ou pela rota do token mestre.
+    User,
+    /// Uma tarefa, pelo MCP: a trava contra laço e o teto da autonomia dela valem.
+    Task(Uuid),
+    /// Uma sessão do terminal, com o teto de autonomia dela no projeto.
+    Terminal(Autonomy),
+    /// Um plugin, pela API, com o teto de autonomia aprovado dele: passo acima recusa o pedido.
+    Plugin(Autonomy),
+}
+
+impl WorkflowOrigin {
+    /// Como a execução guarda quem pediu.
+    fn recorded(self) -> workflows::WorkflowRunOrigin {
+        match self {
+            WorkflowOrigin::User => workflows::WorkflowRunOrigin::User,
+            WorkflowOrigin::Task(_) => workflows::WorkflowRunOrigin::Task,
+            WorkflowOrigin::Terminal(_) => workflows::WorkflowRunOrigin::Terminal,
+            WorkflowOrigin::Plugin(_) => workflows::WorkflowRunOrigin::Plugin,
+        }
+    }
+}
+
+/// O pedido de execução.
+#[derive(Debug, Clone)]
+pub struct WorkflowRequest {
+    /// O projeto em cuja pasta a execução roda.
+    pub project: Uuid,
+    pub name: String,
+    pub inputs: HashMap<String, String>,
+    pub origin: WorkflowOrigin,
+}
+
+/// Uma execução com os passos.
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct WorkflowRunDetail {
+    pub run: WorkflowRun,
+    pub steps: Vec<WorkflowStepRun>,
+}
+
+/// Como acabou a espera de [`Manager::wait_workflow_run`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkflowWait {
+    Finished,
+    WaitingHuman,
+    StillRunning,
+}
+
+pub(super) fn invalid(message: impl Into<String>) -> ManagerError {
+    ManagerError::Invalid(message.into())
+}
+
+/// Os erros de um texto numa mensagem só (os três primeiros).
+fn problems(diagnostics: &[Diagnostic]) -> String {
+    let errors: Vec<String> = diagnostics.iter().filter(|d| d.is_error()).take(3).map(ToString::to_string).collect();
+    let more = diagnostics.iter().filter(|d| d.is_error()).count().saturating_sub(3);
+    let mut text = errors.join("; ");
+    if more > 0 {
+        text.push_str(&format!(" (e mais {more})"));
+    }
+    text
+}
+
+/// A maior autonomia que os passos do workflow pedem.
+pub(super) fn max_autonomy(w: &Workflow) -> Autonomy {
+    w.steps.iter().filter_map(|s| s.permission()).map(Permission::autonomy).max().unwrap_or(Autonomy::ReadOnly)
+}
+
+/// O fim de um passo.
+enum Outcome {
+    Succeeded { text: String, json: Option<serde_json::Value>, outputs: Option<serde_json::Value> },
+    Failed(String),
+    Cancelled(String),
+    /// Não rodou: condição falsa ou dependência que não terminou bem.
+    Skipped(String),
+}
+
+/// O que o avanço fez com um passo pronto.
+enum Ready {
+    /// Esperando vaga (`max_parallel` ou `parallel` do laço).
+    Waiting,
+    /// Esperando a worktree em que trabalharia, em uso por outro turno.
+    Busy,
+    /// Algo mudou; as tarefas a cancelar, se a execução acabou.
+    Done(Vec<Uuid>),
+}
+
+/// O `client_ref` da tarefa de um passo (ou item `passo[i]`, escrito `passo.i`) na tentativa `attempt`.
+pub fn step_client_ref(run: Uuid, key: &str, attempt: u32) -> String {
+    let key = key.replace('[', ".").replace(']', "");
+    if attempt == 0 { format!("workflow-run:{run}:{key}") } else { format!("workflow-run:{run}:{key}:{attempt}") }
+}
+
+/// O `client_ref` da tarefa de uma linha: o do passo na rodada (`:r<n>`, depois de um Refazer) e na tentativa dela.
+fn row_client_ref(run: Uuid, row: &WorkflowStepRun) -> String {
+    let key = if row.round == 0 { row.step.clone() } else { format!("{}:r{}", row.step, row.round) };
+    step_client_ref(run, &key, row.attempt)
+}
+
+/// O texto como dado de fora: entre `<data>` e `</data>`, com o fechamento de dentro neutralizado pela mesma
+/// interpolação dos prompts.
+fn data_block(text: &str) -> String {
+    let mut ctx = Context::new(String::new(), PathBuf::new());
+    ctx.steps.insert("dado".into(), StepValue { text: text.to_owned(), ..StepValue::default() });
+    workflows::interpolate("{{ steps.dado.output }}", &ctx).unwrap_or_else(|_| "<data></data>".into())
+}
+
+/// O fim do prompt do passo refeito a pedido da pessoa: a resposta que ela recusou, como dado (quem a escreveu foi um
+/// agent, numa conversa que este não viu), e o que ela pediu.
+fn redo_note(feedback: &str, previous: Option<&str>) -> String {
+    let mut note = "\n\nVocê está refazendo este passo: a pessoa leu a resposta anterior e pediu outra.".to_owned();
+    if let Some(previous) = previous.map(str::trim).filter(|p| !p.is_empty()) {
+        note.push_str(&format!("\nA resposta anterior:\n{}", data_block(previous)));
+    }
+    match feedback.trim() {
+        "" => note.push_str("\nEla não deixou comentário."),
+        text => note.push_str(&format!("\nO que ela pediu:\n{text}")),
+    }
+    note
+}
+
+/// Corta o texto em `max` caracteres; diz se cortou.
+fn cut_chars(text: &str, max: usize) -> (String, bool) {
+    let mut chars = text.chars();
+    let shown: String = chars.by_ref().take(max).collect();
+    (shown, chars.next().is_some())
+}
+
+/// A mensagem da confirmação como a pessoa a lê: sem as marcas de dado, que são para os agents.
+fn confirm_message(message: &str, ctx: &Context) -> std::result::Result<String, String> {
+    let template = workflows::Template::parse(message).map_err(|e| e.message)?;
+    let text = template.render_raw(ctx).map_err(|e| e.to_string())?;
+    let (shown, cut) = cut_chars(text.trim(), MAX_CONFIRM_MESSAGE);
+    Ok(if cut { format!("{shown}…") } else { shown })
+}
+
+/// O que a pessoa responde a uma confirmação ([`Manager::answer_workflow`]). Só a rota do token mestre chega aqui:
+/// nenhuma ferramenta de agent responde.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfirmAnswer {
+    Approve(Option<String>),
+    /// Repete o passo revisado, com a resposta recusada e o comentário no prompt.
+    Redo(String),
+    Reject(Option<String>),
+}
+
+/// Os passos da execução anterior que a retomada reaproveita: `succeeded`, com a saída conferida pelo hash, com o trabalho
+/// isolado ainda de pé (`remains`) e com todas as dependências também reaproveitadas.
+fn reusable(
+    w: &Workflow,
+    graph: &Graph,
+    previous: &WorkflowRunDetail,
+    remains: impl Fn(&WorkflowStepRun) -> bool,
+) -> HashMap<String, WorkflowStepRun> {
+    let old: HashMap<&str, &WorkflowStepRun> = previous.steps.iter().map(|r| (r.step.as_str(), r)).collect();
+    let mut kept = vec![false; w.steps.len()];
+    let mut out = HashMap::new();
+    for wave in graph.waves() {
+        for &i in wave {
+            let step = &w.steps[i];
+            let Some(row) = old.get(step.id.as_str()) else { continue };
+            let fits = row.status == WorkflowStepStatus::Succeeded && row.output_intact() && graph.deps(i).iter().all(|d| kept[*d]);
+            if fits && remains(row) {
+                kept[i] = true;
+                out.insert(step.id.clone(), (*row).clone());
+            }
+        }
+    }
+    out
+}
+
+/// A chave de um item do laço.
+fn item_key(step: &str, k: usize) -> String {
+    format!("{step}[{k}]")
+}
+
+/// O passo e, num item, a posição: `doc[3]` → (`doc`, 3).
+fn split_key(key: &str) -> (&str, Option<usize>) {
+    match key.split_once('[') {
+        Some((id, rest)) => (id, rest.trim_end_matches(']').parse().ok()),
+        None => (key, None),
+    }
+}
+
+/// A causa da falha de uma tarefa, para o `retry`.
+fn retry_cause(task: &Task) -> Option<workflows::RetryCause> {
+    match task.failure? {
+        crate::model::FailureKind::RateLimit | crate::model::FailureKind::Network => Some(workflows::RetryCause::Transient),
+        crate::model::FailureKind::Timeout => Some(workflows::RetryCause::Timeout),
+        _ => None,
+    }
+}
+
+/// O estado de cada passo, como `failed()`, `succeeded()` e `skipped()` o veem.
+fn states(w: &Workflow, rows: &HashMap<String, WorkflowStepRun>) -> HashMap<String, flow::StepState> {
+    w.steps
+        .iter()
+        .map(|s| {
+            let state = match rows.get(&s.id).map(|r| r.status) {
+                Some(WorkflowStepStatus::Succeeded) => flow::StepState::Succeeded,
+                Some(WorkflowStepStatus::Failed) => flow::StepState::Failed,
+                Some(WorkflowStepStatus::Skipped) => flow::StepState::Skipped,
+                _ => flow::StepState::Other,
+            };
+            (s.id.clone(), state)
+        })
+        .collect()
+}
+
+/// A lista de um laço, com o teto de `max_items` conferido antes de abrir qualquer tarefa.
+fn loop_items(each: &workflows::ForEach, ctx: &Context) -> std::result::Result<Vec<serde_json::Value>, String> {
+    let reference = flow::single_ref(&each.from)?;
+    let value = ctx.value(&reference).map_err(|e| format!("a lista do `for_each` não tem valor: {e}"))?;
+    let list = flow::items(&value).map_err(|e| format!("a lista do `for_each` {e}"))?;
+    let max = each.max_items.unwrap_or(workflows::MAX_FOR_EACH_ITEMS as i64).max(0) as usize;
+    if list.len() > max {
+        return Err(format!("a lista do `for_each` tem {} itens, acima de `max_items` ({max}); nada abriu", list.len()));
+    }
+    Ok(list)
+}
+
+/// O resultado de um item do laço: as saídas tipadas, o JSON ou o texto.
+fn item_result(row: &WorkflowStepRun) -> serde_json::Value {
+    row.outputs
+        .clone()
+        .or_else(|| row.output_json.clone())
+        .unwrap_or_else(|| serde_json::Value::String(row.output.clone().unwrap_or_default()))
+}
+
+/// Roda o passo `reduce`: resolve o `from` e aplica a operação.
+fn run_reduce(step: &workflows::Step, reduce: &workflows::ReduceStep, mut ctx: Context) -> Outcome {
+    let mut values = Vec::new();
+    for text in &reduce.from {
+        let value = flow::single_ref(text).and_then(|r| ctx.value(&r));
+        match value {
+            Ok(value) => values.push(value),
+            Err(e) => return Outcome::Failed(format!("`from` sem valor ({text}): {e}")),
+        }
+    }
+    let value = match flow::reduce(reduce, values, &mut ctx) {
+        Ok(value) => value,
+        Err(e) => return Outcome::Failed(format!("o `reduce` falhou: {e}")),
+    };
+    let mut outputs = match flow::read_outputs(&step.outputs, &workflows::interp::text_of(&value), Some(&value).filter(|v| !v.is_string())) {
+        Ok(outputs) => outputs,
+        Err(e) => return Outcome::Failed(format!("saída inválida: {e}")),
+    };
+    outputs.entry("result").or_insert_with(|| value.clone());
+    let json = (!value.is_string()).then(|| value.clone());
+    Outcome::Succeeded { text: workflows::interp::text_of(&value), json, outputs: Some(serde_json::Value::Object(outputs)) }
+}
+
+/// Lê a resposta de uma tarefa que terminou bem, conforme o `output` e as `outputs` do passo. `Err`: está fora do formato.
+fn read_output(step: &workflows::Step, agent: &workflows::AgentStep, task: &Task) -> std::result::Result<Outcome, String> {
+    let full = task.summary.clone().unwrap_or_default();
+    let mut text = full.clone();
+    if let Some(max) = agent.output.max_chars {
+        let max = max as usize;
+        if text.chars().count() > max {
+            text = text.chars().take(max).collect();
+        }
+    }
+    let json = match agent.output.format {
+        OutputFormat::Text => None,
+        OutputFormat::Json => {
+            let json = workflows::schema::extract_json(&full).ok_or("a saída do passo não é um JSON válido")?;
+            if let Some(schema) = &agent.output.schema {
+                workflows::schema::check(schema, &json).map_err(|e| format!("a saída do passo não cumpre o schema: {e}"))?;
+            }
+            Some(json)
+        }
+    };
+    let outputs = if step.outputs.is_empty() {
+        None
+    } else {
+        let outputs = flow::read_outputs(&step.outputs, &full, json.as_ref()).map_err(|e| format!("saída inválida: {e}"))?;
+        Some(serde_json::Value::Object(outputs))
+    };
+    Ok(Outcome::Succeeded { text, json, outputs })
+}
+
+/// O fim da tarefa de um passo. `Err`: ela terminou bem, mas a resposta está fora do formato pedido.
+fn outcome(step: &workflows::Step, agent: &workflows::AgentStep, task: &Task) -> std::result::Result<Outcome, String> {
+    Ok(match task.status {
+        status if status.succeeded() => read_output(step, agent, task)?,
+        TaskStatus::Cancelled => Outcome::Cancelled(format!("a tarefa {} do passo foi cancelada", short_id(task.id))),
+        _ => {
+            let why = task.summary.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("sem resumo");
+            let why: String = why.chars().take(500).collect();
+            Outcome::Failed(format!("a tarefa {} do passo falhou: {why}", short_id(task.id)))
+        }
+    })
+}
+
+/// Os argumentos do passo `tool`: o texto com referências é montado; a referência sozinha entra com o tipo do valor;
+/// número e booleano entram como estão.
+fn tool_arguments(tool: &workflows::ToolStep, ctx: &Context) -> std::result::Result<serde_json::Map<String, serde_json::Value>, String> {
+    let mut out = serde_json::Map::new();
+    for (name, value) in &tool.inputs {
+        let value = match value {
+            serde_json::Value::String(text) => match flow::single_ref(text) {
+                Ok(reference) => ctx.value(&reference).map_err(|e| format!("argumento `{name}`: {e}"))?,
+                Err(_) => {
+                    let template = workflows::Template::parse(text).map_err(|e| format!("argumento `{name}`: {}", e.message))?;
+                    serde_json::Value::String(template.render_raw(ctx).map_err(|e| format!("argumento `{name}`: {e}"))?)
+                }
+            },
+            other => other.clone(),
+        };
+        out.insert(name.clone(), value);
+    }
+    Ok(out)
+}
+
+/// O fim do passo `tool`: o texto e o JSON que a ferramenta devolveu, com as saídas declaradas lidas do JSON.
+fn tool_outcome(step: &workflows::Step, result: ExternalResult) -> Outcome {
+    let (text, json) = match result {
+        ExternalResult::Failed(error) => return Outcome::Failed(error),
+        ExternalResult::Tool { text, json } => (text, json),
+        ExternalResult::Http(_) | ExternalResult::Command(_) => {
+            return Outcome::Failed("o daemon devolveu a resposta de outro tipo de passo".into());
+        }
+    };
+    let typed = if step.outputs.is_empty() {
+        None
+    } else {
+        let decls: Vec<workflows::OutputDecl> =
+            step.outputs.iter().map(|d| workflows::OutputDecl { from: Some(workflows::tool_output_path(d)), ..d.clone() }).collect();
+        match flow::read_outputs(&decls, &text, json.as_ref()) {
+            Ok(typed) => Some(serde_json::Value::Object(typed)),
+            Err(e) => return Outcome::Failed(format!("saída inválida da ferramenta: {e}")),
+        }
+    };
+    Outcome::Succeeded { text, json, outputs: typed }
+}
+
+/// A autonomia como o JSON a escreve (`read_only`, `edit`...).
+fn autonomy_name(autonomy: Autonomy) -> String {
+    serde_json::to_value(autonomy).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
+}
+
+fn short_id(id: Uuid) -> String {
+    id.to_string()[..8].to_owned()
+}
+
+/// A tarefa falhou porque o daemon caiu com ela aberta (`Manager::build`).
+fn interrupted_by_restart(task: &Task) -> bool {
+    task.status == TaskStatus::Failed && task.summary.as_deref() == Some(INTERRUPTED_SUMMARY)
+}
+
+impl Manager {
+    /// A pasta dos workflows globais (`<dados>/workflows`).
+    pub fn workflows_dir(&self) -> PathBuf {
+        self.inner.workflows.dir.read().unwrap().clone()
+    }
+
+    pub fn set_workflows_dir(&self, dir: PathBuf) {
+        *self.inner.workflows.dir.write().unwrap() = dir;
+    }
+
+    /// Liga quem roda os passos externos (o daemon).
+    pub fn set_workflow_steps(&self, steps: Arc<dyn WorkflowSteps>) {
+        *self.inner.workflows.steps.write().unwrap() = Some(steps);
+    }
+
+    fn workflow_steps(&self) -> Option<Arc<dyn WorkflowSteps>> {
+        self.inner.workflows.steps.read().unwrap().clone()
+    }
+
+    /// O fim de um passo externo (veja o `//!`): grava, aplica o `on_error` e avança. Um fim que não serve mais (a
+    /// execução acabou, o passo já terminou ou é de outra rodada) é ignorado.
+    pub fn workflow_step_finished(&self, run: Uuid, step: &str, round: u32, result: ExternalResult) {
+        let live = {
+            let _claim = self.inner.claims.lock(run);
+            self.external_finished_locked(run, step, round, result).unwrap_or_else(|e| {
+                tracing::warn!(run = %run, step = %step, "não deu para gravar o fim do passo: {e}");
+                Vec::new()
+            })
+        };
+        self.cancel_step_tasks(&live);
+    }
+
+    fn external_finished_locked(&self, run_id: Uuid, key: &str, round: u32, result: ExternalResult) -> Result<Vec<Uuid>> {
+        let run = self.workflow_run(run_id)?.run;
+        if run.status.is_finished() {
+            return Ok(Vec::new());
+        }
+        let Some(row) = self.rows(run_id)?.remove(key) else { return Ok(Vec::new()) };
+        if row.status != WorkflowStepStatus::Running || row.round != round || row.task.is_some() || row.ask.is_some() {
+            return Ok(Vec::new());
+        }
+        let active = match self.active(&run) {
+            Ok(active) => active,
+            Err(reason) => return self.finish_run_locked(run_id, WorkflowRunStatus::Failed, &reason),
+        };
+        let Some(step) = active.workflow.step(key) else { return Ok(Vec::new()) };
+        if step.is_call() {
+            return self.call_finished_locked(&active, run_id, step, row, result);
+        }
+        if step.tool().is_none() {
+            return Ok(Vec::new());
+        }
+        let live = self.record_locked(&active, run_id, row, tool_outcome(step, result))?;
+        if !live.is_empty() || self.workflow_run(run_id)?.run.status.is_finished() {
+            return Ok(live);
+        }
+        self.advance_locked(&active, run_id)
+    }
+
+    /// Roda um workflow: confere a definição, as entradas e a autonomia, grava a execução e abre os primeiros passos.
+    pub fn run_workflow(&self, request: WorkflowRequest) -> Result<WorkflowRun> {
+        self.start_run(request, None)
+    }
+
+    /// Retoma uma execução que acabou sem sucesso (veja o `//!`): uma execução nova, pelas mesmas conferências e
+    /// com as mesmas entradas, que reaproveita os passos concluídos cuja saída confere e roda a mesma definição.
+    /// Recusa a execução que ainda roda ou que terminou bem.
+    pub fn resume_workflow_run(&self, id: Uuid, origin: WorkflowOrigin) -> Result<WorkflowRun> {
+        let previous = self.workflow_run(id)?;
+        let status = previous.run.status;
+        if !status.is_finished() {
+            return Err(invalid(format!("a execução {id} ainda não terminou ({}); cancele antes de retomar", status.as_str())));
+        }
+        if status == WorkflowRunStatus::Succeeded && previous.run.error.is_none() {
+            return Err(invalid(format!("a execução {id} terminou bem; não há o que retomar")));
+        }
+        let request = WorkflowRequest {
+            project: previous.run.project,
+            name: previous.run.workflow.clone(),
+            inputs: previous.run.inputs.clone().into_iter().collect(),
+            origin,
+        };
+        self.start_run(request, Some(&previous))
+    }
+
+    /// As conferências e o começo de uma execução; com `previous`, a retomada dela.
+    fn start_run(&self, request: WorkflowRequest, previous: Option<&WorkflowRunDetail>) -> Result<WorkflowRun> {
+        let ceiling = match request.origin {
+            WorkflowOrigin::User => None,
+            WorkflowOrigin::Task(task) => {
+                if let Some(run) = self.workflow_of_task(task)? {
+                    return Err(invalid(format!(
+                        "uma tarefa de workflow não inicia outro workflow (esta faz parte da execução {run})"
+                    )));
+                }
+                Some(self.get_task(task)?.spec.autonomy)
+            }
+            WorkflowOrigin::Terminal(ceiling) => Some(ceiling),
+            WorkflowOrigin::Plugin(ceiling) => Some(ceiling),
+        };
+        let project = self.project(request.project)?;
+        // A retomada roda a definição da execução anterior; uma execução nova, a que está guardada agora.
+        let file = match previous {
+            Some(previous) => WorkflowFile { name: request.name.clone(), source: previous.run.source.clone() },
+            None => self.workflow_file(&request.name)?,
+        };
+        let (workflow, _) = workflows::load(&file.source)
+            .map_err(|ds| invalid(format!("o workflow {} tem erros: {}", request.name, problems(&ds))))?;
+        if let Some(d) = name_mismatch(&workflow, &request.name) {
+            return Err(invalid(d.message));
+        }
+        let unavailable = self.unavailable(&workflow);
+        if !unavailable.is_empty() {
+            return Err(invalid(format!("o workflow {} não roda aqui: {}", request.name, problems(&unavailable))));
+        }
+        let inputs = workflows::check_inputs(&workflow, &request.inputs)
+            .map_err(|ds| invalid(format!("entradas inválidas: {}", problems(&ds))))?;
+        let wanted = max_autonomy(&workflow);
+        if let Some(ceiling) = ceiling
+            && wanted > ceiling
+        {
+            if matches!(request.origin, WorkflowOrigin::Plugin(_)) {
+                return Err(invalid(format!(
+                    "o workflow pede autonomia {}, acima da aprovada para o plugin ({})",
+                    autonomy_name(wanted),
+                    autonomy_name(ceiling)
+                )));
+            }
+            return Err(invalid(format!(
+                "o workflow pede autonomia {}, acima da de quem pediu ({}); rode pelo app",
+                autonomy_name(wanted),
+                autonomy_name(ceiling)
+            )));
+        }
+        let mut run = WorkflowRun::new(&workflow.name, &file.source, project.id, inputs.into_iter().collect());
+        run.resumed_from = previous.map(|p| p.run.id);
+        run.origin = Some(request.origin.recorded());
+        run.title = workflow.title.clone();
+        let graph = Graph::build(&workflow);
+        let reused = previous.map(|p| reusable(&workflow, &graph, p, |row| self.work_remains(row))).unwrap_or_default();
+        let store = &self.inner.store;
+        off_runtime(|| -> anyhow::Result<()> {
+            store.save_workflow_run(&run)?;
+            for step in &workflow.steps {
+                let row = match reused.get(&step.id) {
+                    Some(old) => WorkflowStepRun { run: run.id, resumed_from: Some(old.run), ..old.clone() },
+                    None => WorkflowStepRun::pending(run.id, &step.id),
+                };
+                store.save_workflow_step(&row)?;
+            }
+            Ok(())
+        })?;
+        let deadline = run.deadline(workflow.limits.max_duration_secs);
+        self.inner.workflows.active.lock().unwrap().insert(run.id, Arc::new(Active::new(workflow, graph, project)));
+        if let Some(deadline) = deadline {
+            self.arm_deadline(run.id, deadline);
+        }
+        tracing::info!(run = %run.id, workflow = %run.workflow, resumed_from = ?run.resumed_from, reused = reused.len(), "execução de workflow começou");
+        self.advance(run.id);
+        Ok(self.workflow_run(run.id)?.run)
+    }
+
+    /// A execução e os passos dela.
+    pub fn workflow_run(&self, id: Uuid) -> Result<WorkflowRunDetail> {
+        let store = &self.inner.store;
+        let run = off_runtime(|| store.workflow_run(id))?
+            .ok_or_else(|| ManagerError::WorkflowNotFound(format!("execução de workflow não encontrada: {id}")))?;
+        let steps = off_runtime(|| store.workflow_steps(id))?;
+        Ok(WorkflowRunDetail { run, steps })
+    }
+
+    /// As execuções do filtro, das mais recentes para as mais antigas.
+    pub fn workflow_runs(&self, filter: &WorkflowRunFilter) -> Result<Vec<WorkflowRun>> {
+        Ok(off_runtime(|| self.inner.store.workflow_runs(filter))?)
+    }
+
+    /// As execuções do filtro com o andamento dos passos de cada uma, sem o YAML (a lista do app).
+    pub fn workflow_run_items(&self, filter: &WorkflowRunFilter) -> Result<Vec<workflows::WorkflowRunItem>> {
+        let store = &self.inner.store;
+        let runs = off_runtime(|| store.workflow_runs(filter))?;
+        let ids: Vec<Uuid> = runs.iter().map(|r| r.id).collect();
+        let mut progress = off_runtime(|| store.workflow_progress(&ids))?;
+        Ok(runs
+            .into_iter()
+            .map(|mut run| {
+                let progress = progress.remove(&run.id).unwrap_or_default();
+                run.source.clear();
+                workflows::WorkflowRunItem { run, progress }
+            })
+            .collect())
+    }
+
+    /// Cancela a execução: os passos pendentes ficam `cancelled` e as tarefas vivas são canceladas.
+    pub fn cancel_workflow_run(&self, id: Uuid) -> Result<WorkflowRun> {
+        let live = {
+            let _claim = self.inner.claims.lock(id);
+            let run = self.workflow_run(id)?.run;
+            if run.status.is_finished() {
+                return Err(ManagerError::Conflict(format!("a execução já terminou ({})", run.status.as_str())));
+            }
+            self.finish_run_locked(id, WorkflowRunStatus::Cancelled, "cancelada pelo usuário")?
+        };
+        self.cancel_step_tasks(&live);
+        Ok(self.workflow_run(id)?.run)
+    }
+
+    /// Espera a execução sair de `running` (terminar ou parar para uma pessoa), até `timeout` (no máximo
+    /// [`MAX_WAIT_SECS`]).
+    pub async fn wait_workflow_run(&self, id: Uuid, timeout: Duration) -> Result<(WorkflowWait, WorkflowRunDetail)> {
+        let deadline = tokio::time::Instant::now() + timeout.min(Duration::from_secs(MAX_WAIT_SECS));
+        loop {
+            // Antes de ler: a gravação entre a leitura e a espera acorda do mesmo jeito.
+            let changed = self.inner.workflows.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            let detail = self.workflow_run(id)?;
+            match detail.run.status {
+                WorkflowRunStatus::Running => {}
+                WorkflowRunStatus::WaitingHuman => return Ok((WorkflowWait::WaitingHuman, detail)),
+                _ => return Ok((WorkflowWait::Finished, detail)),
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Ok((WorkflowWait::StillRunning, detail));
+            }
+            tokio::select! {
+                _ = &mut changed => {}
+                _ = tokio::time::sleep_until(deadline) => {}
+            }
+        }
+    }
+
+    /// A execução de workflow de que a tarefa (ou quem a delegou) é passo.
+    pub fn workflow_of_task(&self, task: Uuid) -> Result<Option<Uuid>> {
+        let mut current = Some(task);
+        for _ in 0..MAX_ANCESTORS {
+            let Some(id) = current else { break };
+            let Some(task) = off_runtime(|| self.inner.store.get_task(id))? else { break };
+            if let Some(run) = task.meta.get(META_RUN) {
+                return Ok(Some(run.parse().unwrap_or_default()));
+            }
+            current = task.parent_id;
+        }
+        Ok(None)
+    }
+
+    /// Na subida do daemon: as execuções `running` e `waiting_human` voltam a andar (veja o `//!`). Devolve quantas.
+    pub fn reconcile_workflows(&self) -> usize {
+        let mut runs = Vec::new();
+        for status in [WorkflowRunStatus::Running, WorkflowRunStatus::WaitingHuman] {
+            let filter = WorkflowRunFilter { status: Some(status), ..WorkflowRunFilter::default() };
+            match off_runtime(|| self.inner.store.workflow_runs(&filter)) {
+                Ok(found) => runs.extend(found),
+                Err(e) => {
+                    tracing::warn!("não deu para ler as execuções de workflow: {e:#}");
+                    return 0;
+                }
+            }
+        }
+        for run in &runs {
+            let live = {
+                let _claim = self.inner.claims.lock(run.id);
+                self.reconcile_locked(run.id).unwrap_or_else(|e| {
+                    tracing::warn!(run = %run.id, "não deu para retomar a execução de workflow: {e}");
+                    Vec::new()
+                })
+            };
+            self.cancel_step_tasks(&live);
+        }
+        runs.len()
+    }
+
+    fn reconcile_locked(&self, id: Uuid) -> Result<Vec<Uuid>> {
+        let run = self.workflow_run(id)?.run;
+        let active = match self.active(&run) {
+            Ok(active) => active,
+            Err(reason) => return self.finish_run_locked(id, WorkflowRunStatus::Failed, &reason),
+        };
+        if run.status == WorkflowRunStatus::Running
+            && let Some(deadline) = active.deadline(&run)
+        {
+            self.arm_deadline(id, deadline);
+        }
+        let store = &self.inner.store;
+        for row in off_runtime(|| store.workflow_steps(id))? {
+            // A confirmação aberta continua esperando a pessoa: nada a refazer.
+            if row.status == WorkflowStepStatus::Running && row.ask.is_some() {
+                continue;
+            }
+            if row.status == WorkflowStepStatus::Running && row.task.is_none() && active.workflow.step(&row.step).is_some_and(|s| s.is_call()) {
+                let live = self.call_interrupted_locked(&active, id, row)?;
+                if self.workflow_run(id)?.run.status.is_finished() {
+                    return Ok(live);
+                }
+                continue;
+            }
+            // O passo externo que o reinício interrompeu: a chamada não é repetida às cegas.
+            if row.status == WorkflowStepStatus::Running
+                && row.task.is_none()
+                && active.workflow.step(&row.step).is_some_and(|s| s.tool().is_some())
+            {
+                let why = "a chamada ao plugin foi interrompida pelo reinício do daemon; ela pode ter tido efeito, então não se repete sozinha".to_owned();
+                let live = self.record_locked(&active, id, row, Outcome::Failed(why))?;
+                if self.workflow_run(id)?.run.status.is_finished() {
+                    return Ok(live);
+                }
+                continue;
+            }
+            let (WorkflowStepStatus::Running, Some(task_id)) = (row.status, row.task) else { continue };
+            let task = off_runtime(|| store.get_task(task_id))?;
+            let live = match task {
+                None => self.record_locked(&active, id, row, Outcome::Failed("a tarefa do passo foi apagada".into()))?,
+                Some(task) if interrupted_by_restart(&task) => self.resume_step_task(&active, id, row, &task)?,
+                // A tarefa é de uma tentativa anterior: o passo esperava a próxima, que a queda não deixou abrir.
+                Some(task) if row.attempt > 0 && task.client_ref.as_deref() != Some(row_client_ref(id, &row).as_str()) => {
+                    self.arm_retry(id, &row.step, row.attempt, 0);
+                    Vec::new()
+                }
+                Some(task) if task.status.is_settled() => self.task_settled_locked(&active, id, row, &task, false)?,
+                Some(_) => Vec::new(),
+            };
+            if self.workflow_run(id)?.run.status.is_finished() {
+                return Ok(live);
+            }
+        }
+        self.advance_locked(&active, id)
+    }
+
+    /// Continua a tarefa de um passo que o reinício interrompeu: pela sessão, se houver, senão reenviada. A isolada volta
+    /// pelo motor, que monta a worktree nova com o trabalho dos passos anteriores; o reenvio simples abriria uma sem ele.
+    fn resume_step_task(&self, active: &Active, run: Uuid, mut row: WorkflowStepRun, task: &Task) -> Result<Vec<Uuid>> {
+        if task.session_id.is_none() && task.worktree.is_some() {
+            row.attempt += 1;
+            row.worktrees.clear();
+            self.save_step(&row)?;
+            tracing::info!(run = %run, step = %row.step, "passo interrompido abre de novo");
+            return self.retry_step_locked(run, &row.step, row.attempt);
+        }
+        let resumed = if task.session_id.is_some() {
+            self.send_message(task.id, super::RESUME_MESSAGE.to_owned())
+        } else {
+            self.retry(task.id)
+        };
+        match resumed {
+            Ok(task) => {
+                row.task = Some(task.id);
+                self.save_step(&row)?;
+                tracing::info!(run = %run, step = %row.step, "passo interrompido continua");
+                Ok(Vec::new())
+            }
+            Err(e) => self.record_locked(active, run, row, Outcome::Failed(format!("o reinício do daemon parou a tarefa do passo, e ela não continuou: {e}"))),
+        }
+    }
+
+    /// O gancho do fim do turno (`Manager::settled`): se a tarefa é passo de workflow, grava o fim e avança.
+    pub(super) fn workflow_task_settled(&self, task: &Task) {
+        let Some(run) = task.meta.get(META_RUN).and_then(|r| r.parse::<Uuid>().ok()) else { return };
+        let Some(step) = task.meta.get(META_STEP).cloned() else { return };
+        let live = {
+            let _claim = self.inner.claims.lock(run);
+            self.step_task_settled(run, &step, task).unwrap_or_else(|e| {
+                tracing::warn!(run = %run, step = %step, "não deu para avançar o workflow: {e}");
+                Vec::new()
+            })
+        };
+        self.cancel_step_tasks(&live);
+    }
+
+    fn step_task_settled(&self, run: Uuid, key: &str, task: &Task) -> Result<Vec<Uuid>> {
+        let Some(row) = self.rows(run)?.remove(key) else { return Ok(Vec::new()) };
+        // Só a tarefa que o passo abriu: um reenvio dela (que copia a `meta`) ou uma `meta` plantada não conta.
+        let ours = row.task == Some(task.id)
+            || (row.task.is_none() && task.client_ref.as_deref() == Some(row_client_ref(run, &row).as_str()));
+        if !ours || row.status.is_finished() {
+            return Ok(Vec::new());
+        }
+        // Terminou perguntando à pessoa (ADR 0053): o passo segue aberto até a resposta fechar outro turno.
+        if task.asking && task.status.succeeded() {
+            return Ok(Vec::new());
+        }
+        let current = self.workflow_run(run)?.run;
+        if current.status.is_finished() {
+            // A execução já acabou (cancelada, falhou noutro passo): só fica o registro de como o passo terminou.
+            let mut row = row;
+            row.task = Some(task.id);
+            row.finished_at = Some(Utc::now());
+            row.status = match task.status {
+                status if status.succeeded() => WorkflowStepStatus::Succeeded,
+                TaskStatus::Failed => WorkflowStepStatus::Failed,
+                _ => WorkflowStepStatus::Cancelled,
+            };
+            self.save_step(&row)?;
+            return Ok(Vec::new());
+        }
+        let active = match self.active(&current) {
+            Ok(active) => active,
+            Err(reason) => return self.finish_run_locked(run, WorkflowRunStatus::Failed, &reason),
+        };
+        self.task_settled_locked(&active, run, row, task, true)
+    }
+
+    /// O fim da tarefa de um passo (ou de um item do laço), com a trava da execução na mão: tenta de novo pelo
+    /// `retry`, ou grava o fim e, com `advance`, solta os próximos.
+    fn task_settled_locked(&self, active: &Active, run: Uuid, mut row: WorkflowStepRun, task: &Task, advance: bool) -> Result<Vec<Uuid>> {
+        row.task = Some(task.id);
+        let (id, _) = split_key(&row.step);
+        let Some(step) = active.workflow.step(id) else {
+            return self.record_locked(active, run, row, Outcome::Failed("o passo não existe no workflow".into()));
+        };
+        let Some(agent) = step.agent() else {
+            return self.record_locked(active, run, row, Outcome::Failed("o passo não é de agent".into()));
+        };
+        let outcome = match outcome(step, agent, task) {
+            Ok(outcome) => outcome,
+            Err(problem) => {
+                if self.ask_correction(&mut row, step, agent, task, &problem)? {
+                    return Ok(Vec::new());
+                }
+                Outcome::Failed(match row.corrections {
+                    0 => problem,
+                    1 => format!("{problem}, mesmo depois de um pedido de correção"),
+                    n => format!("{problem}, mesmo depois de {n} pedidos de correção"),
+                })
+            }
+        };
+        if let (Outcome::Failed(error), Some(retry)) = (&outcome, &step.retry)
+            && row.attempt < retry.max
+            && retry_cause(task).is_some_and(|cause| retry.covers(cause))
+        {
+            row.attempt += 1;
+            row.corrections = 0;
+            row.worktrees.clear();
+            let wait = retry.wait(row.attempt);
+            row.error = Some(format!("tentativa {} falhou ({error}); a próxima abre em {wait}s", row.attempt));
+            self.save_step(&row)?;
+            self.arm_retry(run, &row.step, row.attempt, wait);
+            return Ok(Vec::new());
+        }
+        let live = self.record_locked(active, run, row, outcome)?;
+        if !advance || !live.is_empty() || self.workflow_run(run)?.run.status.is_finished() {
+            return Ok(live);
+        }
+        self.advance_locked(active, run)
+    }
+
+    /// Diz à tarefa o que a resposta tem de errado e a pede de novo, na mesma conversa: o passo segue aberto até o fim
+    /// desse turno. `false`: acabaram os pedidos (`output.corrections`) ou a conversa não continua. O pedido é contado
+    /// antes de sair: uma queda no meio gasta um, e nunca manda dois.
+    fn ask_correction(
+        &self,
+        row: &mut WorkflowStepRun,
+        step: &workflows::Step,
+        agent: &workflows::AgentStep,
+        task: &Task,
+        problem: &str,
+    ) -> Result<bool> {
+        let max = agent.output.corrections();
+        if row.corrections >= max {
+            return Ok(false);
+        }
+        row.corrections += 1;
+        row.error = Some(format!("{problem}; pedido de correção {} de {max}", row.corrections));
+        self.save_step(row)?;
+        let message = format!(
+            "A sua resposta não serve para o próximo passo do workflow: {problem}. O trabalho que você já fez está valendo: não \
+             o refaça, só responda de novo no formato pedido.\n\n{}",
+            answer_format(step, agent).unwrap_or_default()
+        );
+        match self.send_message(task.id, message) {
+            Ok(_) => {
+                tracing::info!(run = %row.run, step = %row.step, correction = row.corrections, "resposta fora do formato pedida de novo");
+                Ok(true)
+            }
+            // A pessoa mandou uma mensagem no mesmo instante: o fim desse turno é lido do mesmo jeito.
+            Err(ManagerError::Busy(_)) if self.inner.running.lock().unwrap().contains_key(&task.id) => Ok(true),
+            Err(e) => {
+                tracing::warn!(run = %row.run, step = %row.step, "a correção não foi pedida: {e}");
+                row.corrections -= 1;
+                Ok(false)
+            }
+        }
+    }
+
+    /// Grava o fim de um passo (ou item) e aplica o `on_error` (no item, o `on_item_error` fica para o avanço).
+    /// Devolve as tarefas a cancelar, se a execução acabou aqui.
+    fn record_locked(&self, active: &Active, run: Uuid, mut row: WorkflowStepRun, outcome: Outcome) -> Result<Vec<Uuid>> {
+        row.finished_at = Some(Utc::now());
+        let (id, item) = split_key(&row.step);
+        let on_error = active.workflow.step(id).map_or(OnError::Fail, |s| s.on_error);
+        match outcome {
+            Outcome::Succeeded { text, json, outputs } => {
+                row.status = WorkflowStepStatus::Succeeded;
+                row.error = None;
+                row.set_output(&text, json);
+                row.outputs = outputs;
+                self.save_step(&row)?;
+                Ok(Vec::new())
+            }
+            Outcome::Skipped(why) => {
+                row.worktrees.clear();
+                row.status = WorkflowStepStatus::Skipped;
+                row.error = Some(why);
+                self.save_step(&row)?;
+                Ok(Vec::new())
+            }
+            Outcome::Failed(error) | Outcome::Cancelled(error) if item.is_some() => {
+                row.status = WorkflowStepStatus::Failed;
+                row.error = Some(error);
+                self.save_step(&row)?;
+                Ok(Vec::new())
+            }
+            Outcome::Cancelled(error) => {
+                row.status = WorkflowStepStatus::Cancelled;
+                row.error = Some(error);
+                self.save_step(&row)?;
+                self.finish_run_locked(run, WorkflowRunStatus::Cancelled, &format!("o passo `{}` foi cancelado", row.step))
+            }
+            Outcome::Failed(error) => {
+                row.status = WorkflowStepStatus::Failed;
+                row.error = Some(error.clone());
+                if on_error == OnError::Default
+                    && let Some(defaults) = active.workflow.step(id).and_then(|s| s.defaults.clone())
+                {
+                    let defaults = serde_json::Value::Object(defaults);
+                    row.set_output(&defaults.to_string(), Some(defaults.clone()));
+                    row.outputs = Some(defaults);
+                }
+                self.save_step(&row)?;
+                match on_error {
+                    OnError::Fail => {
+                        self.finish_run_locked(run, WorkflowRunStatus::Failed, &format!("o passo `{}` falhou: {error}", row.step))
+                    }
+                    OnError::Continue | OnError::Default => Ok(Vec::new()),
+                }
+            }
+        }
+    }
+
+    /// Avança a execução (veja [`Manager::advance_locked`]) com a trava dela.
+    fn advance(&self, run: Uuid) {
+        let live = {
+            let _claim = self.inner.claims.lock(run);
+            let active = self.workflow_run(run).map_err(|e| e.to_string()).and_then(|d| self.active(&d.run));
+            match active {
+                Ok(active) => self.advance_locked(&active, run),
+                Err(reason) => self.finish_run_locked(run, WorkflowRunStatus::Failed, &reason),
+            }
+            .unwrap_or_else(|e| {
+                tracing::warn!(run = %run, "não deu para avançar o workflow: {e}");
+                Vec::new()
+            })
+        };
+        self.cancel_step_tasks(&live);
+    }
+
+    /// Resolve o que está pronto: pula (dependência que não terminou bem, `when` falso), roda o `reduce`, abre o laço
+    /// e abre as tarefas até o `max_parallel` (e os itens até o `parallel` do laço); quando tudo acabou, encerra a
+    /// execução. Devolve as tarefas a cancelar, se ela falhou aqui.
+    fn advance_locked(&self, active: &Active, run_id: Uuid) -> Result<Vec<Uuid>> {
+        let run = self.workflow_run(run_id)?.run;
+        // Esperando uma pessoa, os outros ramos seguem; só o prazo fica parado.
+        if run.status.is_finished() {
+            return Ok(Vec::new());
+        }
+        if run.status == WorkflowRunStatus::Running && active.deadline(&run).is_some_and(|d| Utc::now() >= d) {
+            return self.finish_run_locked(run_id, WorkflowRunStatus::Failed, "passou do prazo da execução (`limits.max_duration`)");
+        }
+        let w = &active.workflow;
+        let parallel = w.limits.parallel();
+        'scan: loop {
+            if self.workflow_run(run_id)?.run.status.is_finished() {
+                return Ok(Vec::new());
+            }
+            let rows = self.rows(run_id)?;
+            let status = |id: &str| rows.get(id).map_or(WorkflowStepStatus::Pending, |r| r.status);
+            if w.steps.iter().all(|s| status(&s.id).is_finished()) {
+                let failed: Vec<&str> =
+                    w.steps.iter().filter(|s| status(&s.id) == WorkflowStepStatus::Failed).map(|s| s.id.as_str()).collect();
+                let note = if failed.is_empty() { String::new() } else { format!("concluída com falhas: {}", failed.join(", ")) };
+                self.finish_run_locked(run_id, WorkflowRunStatus::Succeeded, &note)?;
+                if failed.is_empty() {
+                    self.close_absorbed(active, &rows);
+                }
+                return Ok(Vec::new());
+            }
+            // As tarefas abertas e as chamadas (`http`, `command`) em andamento ocupam vaga do `max_parallel`.
+            let running = rows
+                .values()
+                .filter(|r| r.status == WorkflowStepStatus::Running && (r.task.is_some() || w.step(&r.step).is_some_and(|s| s.is_call())))
+                .count();
+            for (i, step) in w.steps.iter().enumerate() {
+                let Some(row) = rows.get(&step.id).cloned() else { continue };
+                match row.status {
+                    WorkflowStepStatus::Pending
+                        if active.graph.deps(i).iter().all(|d| status(&w.steps[*d].id).is_finished()) =>
+                    {
+                        match self.ready_locked(active, &run, i, row, &rows, running < parallel)? {
+                            Ready::Waiting => {}
+                            Ready::Busy => self.arm_advance(run_id),
+                            Ready::Done(live) if !live.is_empty() => return Ok(live),
+                            Ready::Done(_) => continue 'scan,
+                        }
+                    }
+                    WorkflowStepStatus::Running if step.for_each.is_some() && row.task.is_none() => {
+                        match self.loop_locked(active, &run, i, row, &rows, running, parallel)? {
+                            Ready::Waiting => {}
+                            Ready::Busy => self.arm_advance(run_id),
+                            Ready::Done(live) if !live.is_empty() => return Ok(live),
+                            Ready::Done(_) => continue 'scan,
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            return Ok(Vec::new());
+        }
+    }
+
+    /// Um passo com as dependências acabadas. `slot`: ainda cabe uma tarefa no `max_parallel`.
+    fn ready_locked(
+        &self,
+        active: &Active,
+        run: &WorkflowRun,
+        i: usize,
+        mut row: WorkflowStepRun,
+        rows: &HashMap<String, WorkflowStepRun>,
+        slot: bool,
+    ) -> Result<Ready> {
+        let w = &active.workflow;
+        let step = &w.steps[i];
+        let when = match step.when.as_deref().map(Condition::parse).transpose() {
+            Ok(when) => when,
+            Err(e) => return self.done(active, run.id, row, Outcome::Failed(format!("condição inválida: {e}"))),
+        };
+        // Quem depende de um passo que falhou (sem `defaults`) ou foi pulado é pulado, salvo um `when` que fala dele.
+        for d in active.graph.deps(i) {
+            let dep = &w.steps[*d];
+            let resolved = match rows.get(&dep.id).map(|r| r.status) {
+                Some(WorkflowStepStatus::Succeeded) => true,
+                Some(WorkflowStepStatus::Failed) => dep.on_error == OnError::Default && dep.defaults.is_some(),
+                _ => false,
+            };
+            if !resolved && !when.as_ref().is_some_and(|c| c.mentions(&dep.id)) {
+                return self.done(active, run.id, row, Outcome::Skipped(format!("a dependência `{}` não terminou bem", dep.id)));
+            }
+        }
+        let ctx = self.context(active, run, rows);
+        if let Some(when) = &when {
+            match when.eval(&ctx, &states(w, rows)) {
+                Ok(true) => {}
+                Ok(false) => return self.done(active, run.id, row, Outcome::Skipped("a condição `when` deu falso".into())),
+                Err(e) => return self.done(active, run.id, row, Outcome::Failed(format!("a condição `when` não pôde ser avaliada: {e}"))),
+            }
+        }
+        row.started_at = Some(Utc::now());
+        match &step.kind {
+            StepKind::Confirm(confirm) => self.open_confirm_locked(active, run, step, confirm, row, &ctx),
+            StepKind::Reduce(reduce) => {
+                let outcome = run_reduce(step, reduce, ctx);
+                self.done(active, run.id, row, outcome)
+            }
+            StepKind::Tool(tool) => {
+                let arguments = match tool_arguments(tool, &ctx) {
+                    Ok(arguments) => arguments,
+                    Err(e) => return self.done(active, run.id, row, Outcome::Failed(format!("os argumentos não puderam ser montados: {e}"))),
+                };
+                let (Some(port), Some((plugin, name))) = (self.workflow_steps(), tool.target()) else {
+                    let why = "o passo `tool` roda no daemon, e não há quem o execute aqui".to_owned();
+                    return self.done(active, run.id, row, Outcome::Failed(why));
+                };
+                row.status = WorkflowStepStatus::Running;
+                self.save_step(&row)?;
+                let request = ExternalRequest::Tool {
+                    plugin: plugin.to_owned(),
+                    tool: name.to_owned(),
+                    arguments,
+                    project: active.project.id,
+                    timeout_secs: tool.timeout(),
+                };
+                port.start(self, ExternalStep { run: run.id, step: step.id.clone(), round: row.round, request });
+                tracing::info!(run = %run.id, step = %step.id, tool = %tool.tool, "passo de ferramenta começou");
+                Ok(Ready::Done(Vec::new()))
+            }
+            StepKind::Agent(_) if step.for_each.is_some() => {
+                // O laço abre: os itens viram linhas próprias (`passo[i]`), e o passo fica rodando sem tarefa.
+                let each = step.for_each.as_ref().expect("conferido acima");
+                let items = match loop_items(each, &ctx) {
+                    Ok(items) => items,
+                    Err(e) => return self.done(active, run.id, row, Outcome::Failed(e)),
+                };
+                if items.is_empty() {
+                    let empty = serde_json::json!([]);
+                    let outputs = Some(serde_json::json!({ "result": [] }));
+                    return self.done(active, run.id, row, Outcome::Succeeded { text: "[]".into(), json: Some(empty), outputs });
+                }
+                row.status = WorkflowStepStatus::Running;
+                self.save_step(&row)?;
+                // Os itens são da rodada do passo (e levam o comentário de um Refazer); os de rodadas antigas ficam de fora.
+                for k in 0..items.len() {
+                    let item = WorkflowStepRun {
+                        round: row.round,
+                        feedback: row.feedback.clone(),
+                        ..WorkflowStepRun::pending(run.id, item_key(&step.id, k))
+                    };
+                    self.save_step(&item)?;
+                }
+                Ok(Ready::Done(Vec::new()))
+            }
+            StepKind::Agent(_) | StepKind::Http(_) | StepKind::Command(_) if !slot => Ok(Ready::Waiting),
+            StepKind::Agent(agent) => self.start_task_locked(active, run, step, agent, row, ctx),
+            StepKind::Http(_) | StepKind::Command(_) => Ok(Ready::Done(self.start_call_locked(active, run, step, row, &ctx, rows)?)),
+        }
+    }
+
+    /// O laço de um passo rodando: abre os itens prontos até o `parallel` e, quando todos acabaram, junta o resultado.
+    #[allow(clippy::too_many_arguments)]
+    fn loop_locked(
+        &self,
+        active: &Active,
+        run: &WorkflowRun,
+        i: usize,
+        mut row: WorkflowStepRun,
+        rows: &HashMap<String, WorkflowStepRun>,
+        running: usize,
+        parallel: usize,
+    ) -> Result<Ready> {
+        let step = &active.workflow.steps[i];
+        let each = step.for_each.as_ref().expect("passo com laço");
+        let mut items: Vec<&WorkflowStepRun> =
+            rows.values().filter(|r| r.round == row.round && matches!(split_key(&r.step), (id, Some(_)) if id == step.id)).collect();
+        items.sort_by_key(|r| split_key(&r.step).1);
+        let failed = items.iter().find(|r| matches!(r.status, WorkflowStepStatus::Failed | WorkflowStepStatus::Cancelled));
+        if let (Some(bad), ItemError::Fail) = (failed, each.on_item_error) {
+            // O item que falhou derruba o passo: os outros itens param.
+            let error = format!("o item {} falhou: {}", split_key(&bad.step).1.unwrap_or_default(), bad.error.clone().unwrap_or_default());
+            let mut live = Vec::new();
+            for item in &items {
+                match item.status {
+                    WorkflowStepStatus::Pending => {
+                        let mut item = (*item).clone();
+                        item.status = WorkflowStepStatus::Cancelled;
+                        item.finished_at = Some(Utc::now());
+                        self.save_step(&item)?;
+                    }
+                    WorkflowStepStatus::Running => live.extend(item.task),
+                    _ => {}
+                }
+            }
+            let mut ended = self.record_locked(active, run.id, row, Outcome::Failed(error))?;
+            ended.extend(live);
+            return Ok(Ready::Done(ended));
+        }
+        if items.iter().all(|r| r.status.is_finished()) {
+            let results: Vec<Option<serde_json::Value>> = items
+                .iter()
+                .map(|r| (r.status == WorkflowStepStatus::Succeeded).then(|| item_result(r)))
+                .collect();
+            let list = flow::collect_items(results, each.on_item_error);
+            // O trabalho isolado do laço é o dos itens que terminaram bem, na ordem da lista.
+            row.worktrees.clear();
+            for owner in items.iter().filter(|r| r.status == WorkflowStepStatus::Succeeded).flat_map(|r| &r.worktrees) {
+                if !row.worktrees.contains(owner) {
+                    row.worktrees.push(*owner);
+                }
+            }
+            let outputs = Some(serde_json::json!({ "result": list.clone() }));
+            return self.done(active, run.id, row, Outcome::Succeeded { text: list.to_string(), json: Some(list), outputs });
+        }
+        let busy = items.iter().filter(|r| r.status == WorkflowStepStatus::Running).count();
+        if busy >= each.workers() || running >= parallel {
+            return Ok(Ready::Waiting);
+        }
+        let Some(next) = items.iter().find(|r| r.status == WorkflowStepStatus::Pending) else { return Ok(Ready::Waiting) };
+        let mut ctx = self.context(active, run, rows);
+        let list = match loop_items(each, &ctx) {
+            Ok(list) => list,
+            Err(e) => return self.done(active, run.id, row, Outcome::Failed(e)),
+        };
+        let k = split_key(&next.step).1.unwrap_or_default();
+        let Some(value) = list.get(k).cloned() else {
+            return self.done(active, run.id, row, Outcome::Failed("a lista do laço mudou no meio".into()));
+        };
+        ctx.item = Some((k, value));
+        let mut item = (*next).clone();
+        item.started_at = Some(Utc::now());
+        let agent = step.agent().expect("laço só em passo de agent");
+        self.start_task_locked(active, run, step, agent, item, ctx)
+    }
+
+    /// Grava o fim de um passo resolvido sem tarefa (pulado, `reduce`, falha antes de abrir) como uma ação do avanço.
+    fn done(&self, active: &Active, run: Uuid, row: WorkflowStepRun, outcome: Outcome) -> Result<Ready> {
+        Ok(Ready::Done(self.record_locked(active, run, row, outcome)?))
+    }
+
+    /// Abre a tarefa de um passo `agent` (ou de um item do laço, com `ctx.item`), na tentativa `row.attempt` e na pasta que
+    /// cabe a ele (`folders.rs`). [`Ready::Busy`]: nada abriu, e quem chamou olha de novo depois.
+    fn start_task_locked(
+        &self,
+        active: &Active,
+        run: &WorkflowRun,
+        step: &workflows::Step,
+        agent: &workflows::AgentStep,
+        mut row: WorkflowStepRun,
+        ctx: Context,
+    ) -> Result<Ready> {
+        let i = active.workflow.step_index(&step.id).expect("o passo é do workflow");
+        let rows = self.rows(run.id)?;
+        let folder = match self.step_folder(active, &rows, i, &row) {
+            Ok(folder) => folder,
+            Err(e) => return self.done(active, run.id, row, Outcome::Failed(e)),
+        };
+        let mut prompt = match workflows::interpolate(&agent.prompt, &ctx) {
+            Ok(prompt) => prompt,
+            Err(e) => return self.done(active, run.id, row, Outcome::Failed(format!("o prompt não pôde ser montado: {e}"))),
+        };
+        if let Some(feedback) = &row.feedback {
+            prompt.push_str(&redo_note(feedback, row.previous.as_deref()));
+        }
+        prompt.push_str(&folder_note(active, &rows, i, &folder, row.round > 0));
+        if let Some(format) = answer_format(step, agent) {
+            prompt.push_str("\n\n");
+            prompt.push_str(&format);
+        }
+        let level = agent.level.as_ref().map(|level| {
+            // Cru: é uma palavra para o daemon, não texto para um modelo.
+            let template = workflows::interp::Template::parse(level).map_err(|e| e.message)?;
+            template.render_raw(&ctx).map_err(|e| e.to_string())?.parse::<ModelLevel>()
+        });
+        let level = match level.transpose() {
+            Ok(level) => level,
+            Err(e) => return self.done(active, run.id, row, Outcome::Failed(e)),
+        };
+        let mut spec = match self.step_spec(active, step, agent, level, prompt) {
+            Ok(spec) => spec,
+            Err(e) => return self.done(active, run.id, row, Outcome::Failed(e.to_string())),
+        };
+        if !self.hold_folder(&row, &folder)? {
+            return Ok(Ready::Busy);
+        }
+        let mut meta = BTreeMap::from([
+            (META_RUN.to_owned(), run.id.to_string()),
+            (META_STEP.to_owned(), row.step.clone()),
+            (META_NAME.to_owned(), run.label().to_owned()),
+        ]);
+        let mut options = SubmitOptions { client_ref: Some(row_client_ref(run.id, &row)), ..SubmitOptions::default() };
+        row.worktrees.clear();
+        match folder {
+            Folder::Project => {}
+            Folder::Open { owner, dir, carry } => {
+                meta.insert(META_WORKTREE.to_owned(), owner.to_string());
+                spec.cwd = dir;
+                row.worktrees.push(owner);
+                if let Err(e) = self.carry_into(&carry, owner) {
+                    return self.done(active, run.id, row, Outcome::Failed(e.to_string()));
+                }
+            }
+            Folder::New { carry } => {
+                if !carry.is_empty() {
+                    meta.insert(META_WORKTREE.to_owned(), OWN_WORKTREE.to_owned());
+                }
+                spec.isolated = true;
+                options.carry = carry;
+            }
+        }
+        options.meta = meta;
+        let (task, created) = match self.submit_with(spec, options) {
+            Ok(done) => done,
+            Err(e) => return self.done(active, run.id, row, Outcome::Failed(format!("a tarefa não abriu: {e}"))),
+        };
+        if task.worktree.is_some() {
+            row.worktrees.push(task.id);
+        }
+        row.status = WorkflowStepStatus::Running;
+        row.task = Some(task.id);
+        self.save_step(&row)?;
+        if created {
+            let (_, item) = split_key(&row.step);
+            let name = step.name.as_deref().unwrap_or(&step.id);
+            let title = match item {
+                Some(k) => format!("{}: {name} [{k}]", run.label()),
+                None => format!("{}: {name}", run.label()),
+            };
+            let title: String = title.chars().take(super::MAX_TITLE_CHARS).collect();
+            if let Err(e) = self.rename_task(task.id, Some(title)) {
+                tracing::warn!(task = %task.id, "não deu para dar nome à tarefa do passo: {e}");
+            }
+            return Ok(Ready::Done(Vec::new()));
+        }
+        // O `client_ref` já tinha tarefa (uma subida no meio do avanço): ela pode ter assentado sem gancho.
+        if interrupted_by_restart(&task) {
+            return Ok(Ready::Done(self.resume_step_task(active, run.id, row, &task)?));
+        }
+        if task.status.is_settled() {
+            return Ok(Ready::Done(self.task_settled_locked(active, run.id, row, &task, false)?));
+        }
+        Ok(Ready::Done(Vec::new()))
+    }
+
+    /// Abre a próxima tentativa de um passo (ou item) que falhou, se ele ainda a espera.
+    fn retry_step(&self, run: Uuid, key: &str, attempt: u32) {
+        let live = {
+            let _claim = self.inner.claims.lock(run);
+            self.retry_step_locked(run, key, attempt).unwrap_or_else(|e| {
+                tracing::warn!(run = %run, step = %key, "não deu para tentar o passo de novo: {e}");
+                Vec::new()
+            })
+        };
+        self.cancel_step_tasks(&live);
+    }
+
+    fn retry_step_locked(&self, run_id: Uuid, key: &str, attempt: u32) -> Result<Vec<Uuid>> {
+        let run = self.workflow_run(run_id)?.run;
+        let Some(row) = self.rows(run_id)?.remove(key) else { return Ok(Vec::new()) };
+        if run.status.is_finished() || row.status != WorkflowStepStatus::Running || row.attempt != attempt {
+            return Ok(Vec::new());
+        }
+        let active = match self.active(&run) {
+            Ok(active) => active,
+            Err(reason) => return self.finish_run_locked(run_id, WorkflowRunStatus::Failed, &reason),
+        };
+        let (id, item) = split_key(key);
+        let Some(step) = active.workflow.step(id) else { return Ok(Vec::new()) };
+        let Some(agent) = step.agent() else { return Ok(Vec::new()) };
+        let rows = self.rows(run_id)?;
+        let mut ctx = self.context(&active, &run, &rows);
+        if let (Some(k), Some(each)) = (item, &step.for_each) {
+            match loop_items(each, &ctx).map(|list| list.get(k).cloned()) {
+                Ok(Some(value)) => ctx.item = Some((k, value)),
+                _ => return self.record_locked(&active, run_id, row, Outcome::Failed("a lista do laço mudou no meio".into())),
+            }
+        }
+        match self.start_task_locked(&active, &run, step, agent, row, ctx)? {
+            Ready::Done(live) => Ok(live),
+            Ready::Waiting | Ready::Busy => {
+                self.arm_retry(run_id, key, attempt, folders::BUSY_WAIT_SECS);
+                Ok(Vec::new())
+            }
+        }
+    }
+
+    /// O relógio da próxima tentativa (`retry`): dorme `wait` segundos e abre a tarefa. Sem runtime, nada. Guarda o
+    /// `Manager` fraco: o relógio não segura o banco (que só tem um dono) depois do desligamento.
+    fn arm_retry(&self, run: Uuid, key: &str, attempt: u32, wait: u64) {
+        let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
+        let (mgr, key) = (std::sync::Arc::downgrade(&self.inner), key.to_owned());
+        handle.spawn(async move {
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+            let Some(inner) = mgr.upgrade() else { return };
+            let mgr = Manager { inner };
+            let _ = tokio::task::spawn_blocking(move || mgr.retry_step(run, &key, attempt)).await;
+        });
+    }
+
+    /// A tarefa de um passo `agent` (veja o `//!`).
+    fn step_spec(
+        &self,
+        active: &Active,
+        step: &workflows::Step,
+        agent: &workflows::AgentStep,
+        level: Option<ModelLevel>,
+        prompt: String,
+    ) -> Result<TaskSpec> {
+        let preset = match &agent.preset {
+            Some(name) => Some(
+                self.presets()?
+                    .into_iter()
+                    .find(|p| &p.name == name)
+                    .ok_or_else(|| invalid(format!("o preset `{name}` do passo `{}` não existe", step.id)))?,
+            ),
+            None => None,
+        };
+        // O nível traz CLI, modelo e esforço; do preset ficam as instruções, a autonomia e o isolamento.
+        let target = match level {
+            Some(level) => self.model_levels()?.resolve(level, None, None, agent.effort.clone()).map_err(invalid)?,
+            None => crate::levels::LevelTarget {
+                agent: agent
+                    .agent
+                    .or(preset.as_ref().map(|p| p.agent))
+                    .ok_or_else(|| invalid(format!("o passo `{}` não diz a CLI", step.id)))?,
+                model: agent.model.clone().or_else(|| preset.as_ref().and_then(|p| p.model.clone())),
+                effort: agent.effort.clone().or_else(|| preset.as_ref().and_then(|p| p.effort.clone())),
+            },
+        };
+        let ceiling = agent.permission.autonomy();
+        // Nunca acima do teto do passo.
+        let autonomy = preset.as_ref().map_or(ceiling, |p| p.autonomy).min(ceiling);
+        Ok(TaskSpec {
+            agent: target.agent,
+            prompt,
+            cwd: active.project.path.clone(),
+            role: None,
+            model: target.model,
+            effort: target.effort,
+            autonomy,
+            // A pasta e o isolamento são de quem abre (`start_task_locked`).
+            isolated: false,
+            source: None,
+            related: Vec::new(),
+            preset_id: preset.as_ref().map(|p| p.id),
+            instructions: None,
+            delegates_to: None,
+            after: None,
+            start_at: None,
+            repeat_daily: false,
+            auto_retry: 0,
+            review_with: None,
+            review_of: None,
+            criteria: Vec::new(),
+            timeout_secs: agent.timeout_secs.map(|s| s.clamp(1, MAX_TASK_TIMEOUT) as u32),
+            chat: false,
+            chat_kind: Default::default(),
+            code_index: false,
+            ai_memory: false,
+            mcp_servers: Vec::new(),
+            plugin_tools: Vec::new(),
+            connections: None,
+            skills: (!agent.skills.is_empty()).then(|| agent.skills.clone()),
+            shared_dirs: Vec::new(),
+            account: None,
+        })
+    }
+
+    /// Os passos da execução, pela chave (`passo` ou `passo[i]`).
+    fn rows(&self, run: Uuid) -> Result<HashMap<String, WorkflowStepRun>> {
+        Ok(off_runtime(|| self.inner.store.workflow_steps(run))?.into_iter().map(|r| (r.step.clone(), r)).collect())
+    }
+
+    /// De onde a interpolação tira os valores: entradas e saídas dos passos acabados (os que falharam ficam com a
+    /// falha e, com `defaults`, as saídas fixas).
+    fn context(&self, active: &Active, run: &WorkflowRun, rows: &HashMap<String, WorkflowStepRun>) -> Context {
+        let mut ctx = Context::new(run.id.to_string(), &active.project.path);
+        ctx.inputs = run.inputs.clone().into_iter().collect();
+        for step in &active.workflow.steps {
+            let Some(row) = rows.get(&step.id) else { continue };
+            let failed = match row.status {
+                WorkflowStepStatus::Succeeded => false,
+                WorkflowStepStatus::Failed => true,
+                _ => continue,
+            };
+            let outputs = row.outputs.as_ref().and_then(|o| o.as_object()).cloned().unwrap_or_default();
+            let value = StepValue {
+                text: row.output.clone().unwrap_or_default(),
+                json: row.output_json.clone(),
+                outputs,
+                error: row.error.clone(),
+                failed,
+            };
+            ctx.steps.insert(row.step.clone(), value);
+        }
+        ctx
+    }
+
+    /// Encerra a execução com `status`: os pendentes ficam `cancelled`. Devolve as tarefas vivas dos passos, que quem
+    /// chamou cancela depois de soltar a trava.
+    fn finish_run_locked(&self, run: Uuid, status: WorkflowRunStatus, error: &str) -> Result<Vec<Uuid>> {
+        let store = &self.inner.store;
+        let now = Utc::now();
+        let updated = off_runtime(|| {
+            store.update_workflow_run(run, |r| {
+                if r.status.is_finished() {
+                    return false;
+                }
+                r.status = status;
+                r.finished_at = Some(now);
+                let warning = r.error.take().filter(|text| text.starts_with("aviso: "));
+                r.error = match (warning, error.is_empty()) {
+                    (Some(warning), true) => Some(warning),
+                    (Some(warning), false) => Some(format!("{warning}; {error}")),
+                    (None, true) => None,
+                    (None, false) => Some(error.to_owned()),
+                };
+                true
+            })
+        })?;
+        let Some((finished, true)) = updated else { return Ok(Vec::new()) };
+        let mut live = Vec::new();
+        // Os passos externos (`tool`, `http`, `command`) da definição em memória: os que rodam param junto com a execução.
+        let external: Vec<String> = self.inner.workflows.active.lock().unwrap().get(&run).map_or_else(Vec::new, |a| {
+            a.workflow.steps.iter().filter(|s| s.runs_in_daemon()).map(|s| s.id.clone()).collect()
+        });
+        let mut external_stopped = false;
+        for mut row in off_runtime(|| store.workflow_steps(run))? {
+            match row.status {
+                WorkflowStepStatus::Pending => {
+                    row.status = WorkflowStepStatus::Cancelled;
+                    row.finished_at = Some(now);
+                    self.save_step(&row)?;
+                }
+                // A confirmação aberta: ninguém mais espera a resposta.
+                WorkflowStepStatus::Running if row.task.is_none() && row.ask.is_some() => {
+                    row.status = WorkflowStepStatus::Cancelled;
+                    row.finished_at = Some(now);
+                    row.ask = None;
+                    self.save_step(&row)?;
+                }
+                WorkflowStepStatus::Running if row.task.is_none() && external.contains(&row.step) => {
+                    row.status = WorkflowStepStatus::Cancelled;
+                    row.finished_at = Some(now);
+                    row.error = Some(format!("a execução do workflow terminou ({}) antes do fim do passo", status.as_str()));
+                    self.save_step(&row)?;
+                    external_stopped = true;
+                }
+                WorkflowStepStatus::Running => live.extend(row.task),
+                _ => {}
+            }
+        }
+        if external_stopped && let Some(port) = self.workflow_steps() {
+            port.cancel(run);
+        }
+        self.inner.workflows.active.lock().unwrap().remove(&run);
+        self.run_changed(run, Some(WorkflowNotice::new(&finished, status, finished.error.as_deref().unwrap_or_default())));
+        tracing::info!(run = %run, status = status.as_str(), "execução de workflow terminou");
+        Ok(live)
+    }
+
+    /// Cancela as tarefas dos passos (sem trava na mão: o cancelamento chama o gancho). A que já parou fica como está.
+    fn cancel_step_tasks(&self, tasks: &[Uuid]) {
+        for id in tasks {
+            match self.cancel(*id) {
+                Ok(()) | Err(ManagerError::NotRunning(_)) | Err(ManagerError::NotFound(_)) => {}
+                Err(e) => tracing::warn!(task = %id, "não deu para cancelar a tarefa do passo: {e}"),
+            }
+        }
+    }
+
+    fn save_step(&self, row: &WorkflowStepRun) -> Result<()> {
+        off_runtime(|| self.inner.store.save_workflow_step(row))?;
+        self.run_changed(row.run, None);
+        Ok(())
+    }
+
+    /// Avisa que a execução andou: a quem a espera ([`Manager::wait_workflow_run`]) e a quem ouve o barramento.
+    fn run_changed(&self, run: Uuid, notice: Option<WorkflowNotice>) {
+        self.inner.workflows.changed.notify_waiters();
+        self.publish(BusMessage::WorkflowRunChanged { run, notice });
+    }
+
+    /// A definição da execução: a da memória ou, depois de um reinício, a que a própria execução guardou no começo.
+    fn active(&self, run: &WorkflowRun) -> std::result::Result<Arc<Active>, String> {
+        if let Some(active) = self.inner.workflows.active.lock().unwrap().get(&run.id) {
+            return Ok(active.clone());
+        }
+        let project = self.project(run.project).map_err(|e| format!("o projeto da execução não existe mais: {e}"))?;
+        let (workflow, _) = workflows::load(&run.source).map_err(|ds| format!("o workflow tem erros: {}", problems(&ds)))?;
+        let graph = Graph::build(&workflow);
+        let active = Arc::new(Active::new(workflow, graph, project));
+        self.inner.workflows.active.lock().unwrap().insert(run.id, active.clone());
+        Ok(active)
+    }
+
+    /// O passo `confirm` pronto: a pergunta fica na linha do passo e a execução passa a esperar a pessoa.
+    fn open_confirm_locked(
+        &self,
+        active: &Active,
+        run: &WorkflowRun,
+        step: &workflows::Step,
+        confirm: &workflows::ConfirmStep,
+        mut row: WorkflowStepRun,
+        ctx: &Context,
+    ) -> Result<Ready> {
+        let message = match confirm_message(&confirm.message, ctx) {
+            Ok(message) => message,
+            Err(e) => return self.done(active, run.id, row, Outcome::Failed(format!("a mensagem não pôde ser montada: {e}"))),
+        };
+        let notice = WorkflowNotice::new(run, WorkflowRunStatus::WaitingHuman, &message);
+        row.status = WorkflowStepStatus::Running;
+        row.ask = Some(WorkflowAsk { message, reviews: confirm.reviews.clone() });
+        self.save_step(&row)?;
+        let now = Utc::now();
+        off_runtime(|| {
+            self.inner.store.update_workflow_run(run.id, |r| {
+                if !r.status.is_finished() {
+                    r.pause(now);
+                }
+            })
+        })?;
+        self.run_changed(run.id, Some(notice));
+        tracing::info!(run = %run.id, step = %step.id, "execução de workflow espera a pessoa");
+        Ok(Ready::Done(Vec::new()))
+    }
+
+    /// A resposta da pessoa à confirmação `step` da execução. Recusa a que não espera mais ninguém.
+    pub fn answer_workflow(&self, run: Uuid, step: &str, answer: ConfirmAnswer) -> Result<WorkflowRunDetail> {
+        let live = {
+            let _claim = self.inner.claims.lock(run);
+            self.confirm_answered_locked(run, step, answer)?
+        };
+        self.cancel_step_tasks(&live);
+        self.workflow_run(run)
+    }
+
+    fn confirm_answered_locked(&self, run_id: Uuid, step: &str, answer: ConfirmAnswer) -> Result<Vec<Uuid>> {
+        let detail = self.workflow_run(run_id)?;
+        if detail.run.status.is_finished() {
+            return Err(ManagerError::Conflict(format!("a execução já terminou ({})", detail.run.status.as_str())));
+        }
+        let mut row = detail
+            .steps
+            .iter()
+            .find(|r| r.step == step && r.status == WorkflowStepStatus::Running && r.ask.is_some())
+            .cloned()
+            .ok_or_else(|| ManagerError::Conflict("esta confirmação já foi respondida".into()))?;
+        let active = match self.active(&detail.run) {
+            Ok(active) => active,
+            Err(reason) => return self.finish_run_locked(run_id, WorkflowRunStatus::Failed, &reason),
+        };
+        let Some(confirm) = active.workflow.step(step).and_then(|s| s.confirm()) else {
+            return self.finish_run_locked(run_id, WorkflowRunStatus::Failed, "a confirmação não existe no workflow");
+        };
+        let now = Utc::now();
+        match answer {
+            ConfirmAnswer::Approve(comment) => {
+                let text = comment.filter(|c| !c.trim().is_empty()).map_or_else(|| "Aprovado".to_owned(), |c| format!("Aprovado: {c}"));
+                row.status = WorkflowStepStatus::Succeeded;
+                row.ask = None;
+                row.error = None;
+                row.finished_at = Some(now);
+                row.set_output(&text, None);
+                self.save_step(&row)?;
+            }
+            ConfirmAnswer::Reject(comment) => {
+                let why = comment.filter(|c| !c.trim().is_empty()).map_or_else(|| "a pessoa rejeitou".to_owned(), |c| format!("a pessoa rejeitou: {c}"));
+                row.status = WorkflowStepStatus::Failed;
+                row.ask = None;
+                row.error = Some(why.clone());
+                row.finished_at = Some(now);
+                self.save_step(&row)?;
+                return match confirm.on_reject {
+                    OnReject::Fail => self.finish_run_locked(run_id, WorkflowRunStatus::Failed, &format!("no passo `{step}`, {why}")),
+                };
+            }
+            ConfirmAnswer::Redo(comment) => self.redo_locked(&active, run_id, &row, confirm, comment)?,
+        }
+        self.unpause_locked(&active, run_id)?;
+        self.advance_locked(&active, run_id)
+    }
+
+    /// Refazer: o passo revisado (com o comentário) e os que já acabaram depois dele, a confirmação inclusive, voltam a
+    /// `pending` na rodada seguinte. Um passo que depende do revisado e ainda roda segue com a saída antiga.
+    fn redo_locked(&self, active: &Active, run: Uuid, row: &WorkflowStepRun, confirm: &workflows::ConfirmStep, comment: String) -> Result<()> {
+        let w = &active.workflow;
+        let reviewed = confirm.reviews.as_deref().and_then(|id| w.step_index(id));
+        let (Some(r), Some(c)) = (reviewed, w.step_index(&row.step)) else {
+            return Err(invalid("a confirmação não revisa nenhum passo: não há o que refazer"));
+        };
+        let rows = self.rows(run)?;
+        for (j, step) in w.steps.iter().enumerate() {
+            if j != r && !active.graph.depends_on(j, r) {
+                continue;
+            }
+            let Some(mut again) = rows.get(&step.id).cloned() else { continue };
+            if j != c && !again.status.is_finished() {
+                continue;
+            }
+            again.reset_for_round((j == r).then(|| comment.clone()));
+            // Só quem tem uma worktree própria continua nela; os itens de um laço nascem de novo.
+            if step.for_each.is_some() || active.places[j] != Place::Own {
+                again.worktrees.clear();
+            }
+            self.save_step(&again)?;
+        }
+        tracing::info!(run = %run, step = %w.steps[r].id, "a pessoa pediu para refazer o passo");
+        Ok(())
+    }
+
+    /// Sem outra confirmação aberta, o relógio volta a correr: a execução volta a `running` e o prazo novo é armado.
+    fn unpause_locked(&self, active: &Active, run: Uuid) -> Result<()> {
+        if self.rows(run)?.values().any(|r| r.status == WorkflowStepStatus::Running && r.task.is_none() && r.ask.is_some()) {
+            return Ok(());
+        }
+        let now = Utc::now();
+        let updated = off_runtime(|| self.inner.store.update_workflow_run(run, |r| r.unpause(now)))?;
+        self.run_changed(run, None);
+        if let Some((run_now, ())) = updated
+            && run_now.status == WorkflowRunStatus::Running
+            && let Some(deadline) = active.deadline(&run_now)
+        {
+            self.arm_deadline(run, deadline);
+        }
+        Ok(())
+    }
+
+    /// O relógio do `max_duration`: dorme até o prazo e encerra a execução se ela ainda roda. Se o prazo andou (a
+    /// execução parou esperando uma pessoa), dorme de novo até o novo; esperando, não faz nada (a resposta arma outro).
+    /// Sem runtime (testes síncronos), o prazo só é conferido a cada avanço.
+    fn arm_deadline(&self, run: Uuid, deadline: DateTime<Utc>) {
+        let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
+        // Fraco, como em `arm_retry`.
+        let mgr = std::sync::Arc::downgrade(&self.inner);
+        let wait = (deadline - Utc::now()).to_std().unwrap_or_default();
+        handle.spawn(async move {
+            tokio::time::sleep(wait).await;
+            let Some(inner) = mgr.upgrade() else { return };
+            let mgr = Manager { inner };
+            let _ = tokio::task::spawn_blocking(move || mgr.workflow_deadline(run)).await;
+        });
+    }
+
+    fn workflow_deadline(&self, run: Uuid) {
+        let live = {
+            let _claim = self.inner.claims.lock(run);
+            let Ok(detail) = self.workflow_run(run) else { return };
+            if detail.run.status != WorkflowRunStatus::Running {
+                return;
+            }
+            let Ok(active) = self.active(&detail.run) else { return };
+            let Some(deadline) = active.deadline(&detail.run) else { return };
+            if Utc::now() < deadline {
+                self.arm_deadline(run, deadline);
+                return;
+            }
+            self.finish_run_locked(run, WorkflowRunStatus::Failed, "passou do prazo da execução (`limits.max_duration`)")
+                .unwrap_or_default()
+        };
+        self.cancel_step_tasks(&live);
+    }
+}
+
+/// O formato da resposta final, como o prompt e o pedido de correção o dizem ao agent: o JSON, o schema e as saídas
+/// declaradas. `None`: texto livre.
+fn answer_format(step: &workflows::Step, agent: &workflows::AgentStep) -> Option<String> {
+    let json = agent.output.format == OutputFormat::Json;
+    let fields: Vec<String> = step
+        .outputs
+        .iter()
+        .map(|decl| {
+            let name = decl.from.as_deref().filter(|_| json).unwrap_or(&decl.name);
+            format!("`{name}` ({})", type_label(decl, json))
+        })
+        .collect();
+    if !json {
+        // Texto serve de qualquer jeito; os outros tipos leem a resposta inteira.
+        if step.outputs.iter().all(|decl| decl.kind == ValueType::Text) {
+            return None;
+        }
+        return Some(format!(
+            "Este é um passo de workflow, e a sua resposta final inteira vira a saída {}: termine só com ela, sem texto antes ou \
+             depois.",
+            fields.join(" e ")
+        ));
+    }
+    let mut text = "Este é um passo de workflow com saída em JSON: termine com a resposta final só em JSON válido, sem \
+                    texto antes ou depois."
+        .to_owned();
+    if let Some(schema) = &agent.output.schema {
+        text.push_str(&format!("\nO JSON precisa cumprir este JSON Schema:\n{schema}"));
+    }
+    if !fields.is_empty() {
+        text.push_str(&format!("\nO workflow lê estes campos dele: {}.", fields.join(", ")));
+    }
+    Some(text)
+}
+
+/// O tipo de uma saída, como o agent o lê.
+fn type_label(decl: &workflows::OutputDecl, json: bool) -> String {
+    let label = match (decl.kind, decl.of.unwrap_or(ValueType::Text)) {
+        (ValueType::Text, _) => "texto",
+        (ValueType::Number, _) => "número",
+        (ValueType::Bool, _) => "`true` ou `false`",
+        (ValueType::Json, _) => "JSON",
+        (ValueType::List, ValueType::Text) => "lista de textos",
+        (ValueType::List, ValueType::Number) => "lista de números",
+        (ValueType::List, _) => "lista",
+    };
+    if decl.kind == ValueType::List && !json { format!("{label}, um por linha") } else { label.to_owned() }
+}
+
+#[cfg(test)]
+mod tests;

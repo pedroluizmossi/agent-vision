@@ -24,7 +24,7 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
   [Quadro](guias/app/quadro.md) · [Tarefa](guias/app/tarefa.md) · [Comunicação entre agents](guias/app/comunicacao.md)
 - [Todas as tarefas, Busca e Comparar](guias/app/tarefas.md) · [Ao vivo](guias/app/ao-vivo.md) ·
   [Projeto](guias/app/projeto.md) · [Sessões locais](guias/app/sessoes.md) · [Uso](guias/app/uso.md) ·
-  [Bots](guias/app/bots.md) · [Agendamentos](guias/app/agendamentos.md)
+  [Bots](guias/app/bots.md) · [Workflows](guias/app/workflows.md) · [Agendamentos](guias/app/agendamentos.md)
 - [Chat](guias/app/chat.md) · [Assistente](guias/app/assistente.md) · [Terminais](guias/app/terminais.md) · [Painel inferior](guias/app/painel-inferior.md) ·
   [Contas do Claude Code](guias/app/contas.md) · [Notificações](guias/app/notificacoes.md) ·
   [Manutenção](guias/app/manutencao.md) · [Atalhos e paleta](guias/app/atalhos-e-paleta.md)
@@ -58,6 +58,7 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 - [CLI](referencia/cli.md) *(gerada)* · [Ferramentas MCP](referencia/mcp.md) *(gerada)* ·
   [Atalhos](referencia/atalhos.md) *(gerada)*
 - [API REST](referencia/api-rest.md) · [WebSocket](referencia/websocket.md)
+- [Formato dos workflows](referencia/workflows.md): o YAML de cada passo, as referências e as condições
 - [Plugins: manifesto e protocolo](referencia/plugins.md): o `plugin.toml`, o JSON-RPC, a ponte para a API,
   eventos, ferramentas e limites.
 - [Variáveis de ambiente](referencia/ambiente.md) · [Configurações do app](referencia/configuracoes-do-app.md)

@@ -212,6 +212,20 @@ impl Manager {
         .await
     }
 
+    /// Encerra a worktree da tarefa `id` como mesclada se a da tarefa `into` já tem todo o trabalho dela (os passos de um
+    /// workflow que terminou, `manager/workflows/folders.rs`).
+    pub(super) async fn absorb_worktree(&self, id: Uuid, into: Uuid) -> Result<Task> {
+        let into = crate::store::off_runtime(|| self.get_task(into)).and_then(|task| self.worktree_of(&task))?;
+        self.with_worktree(id, move |_, mut wt| {
+            let commit = git::contains_work(&into, &wt)?
+                .ok_or_else(|| git::GitError::Invalid("a worktree tem trabalho que a outra não tem".into()))?;
+            wt.commit = Some(commit.to_string());
+            wt.state = WorktreeState::Merged;
+            Ok(cleaned(wt))
+        })
+        .await
+    }
+
     /// Joga fora a worktree e a branch da tarefa.
     pub async fn discard_worktree(&self, id: Uuid) -> Result<Task> {
         self.with_worktree(id, |_, mut wt| {
@@ -261,6 +275,7 @@ impl Manager {
                 "um revisor ainda roda nesta worktree; espere ele terminar ou cancele-o antes de mesclar ou descartar".into(),
             ));
         }
+        self.check_no_step(id)?;
         // A worktree vai embora: os processos vivos que rodam nela (ADR 0028) fecham antes, o da tarefa e os de quem a
         // revisou.
         self.close_live(id, super::live::Close::Worktree);

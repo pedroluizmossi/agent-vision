@@ -1,0 +1,50 @@
+version: 3
+name: template
+title: Build, review and fix
+description: An agent builds in an isolated copy, another reviews the diff and, only if there is a problem, a last step fixes it.
+inputs:
+  - { id: request, prompt: What to build, type: text, required: true }
+limits: { max_duration: 150m }
+steps:
+  - id: build
+    name: Build
+    level: standard
+    permission: full
+    worktree: true # the next steps continue in this same copy
+    timeout: 60m
+    prompt: |
+      Build what the request below asks for and test what changed.
+
+      {{ inputs.request }}
+  - id: review
+    name: Review the diff
+    level: strong
+    permission: read-only
+    timeout: 20m
+    output:
+      format: json
+      schema:
+        type: object
+        required: [approved, problems]
+        properties:
+          approved: { type: boolean }
+          problems: { type: array, items: { type: string } }
+    prompt: |
+      Review what was done for the request below. You only read: do not edit files.
+      Point out real problems only, with `file:line` and the fix. With none, `approved` is true and the list is empty.
+
+      {{ inputs.request }}
+  - id: fix
+    name: Fix
+    level: standard
+    when: steps.review.json.approved == false # when approved, this step is skipped
+    permission: full
+    timeout: 45m
+    prompt: |
+      The review found problems in what was done for the request below. Fix each one and test again.
+
+      Request:
+      {{ inputs.request }}
+
+      Problems:
+      {{ steps.review.json.problems }}

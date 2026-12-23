@@ -311,7 +311,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (app, manager, source, target) = setup(dir.path());
         let cwd = manager.project(source).unwrap().path;
-        for client_ref in ["bot:1", "BOT:x", "schedule:abc:1"] {
+        for client_ref in ["bot:1", "BOT:x", "schedule:abc:1", "workflow-run:abc:1"] {
             let body = json!({ "agent": "claude_code", "prompt": "x", "cwd": cwd, "client_ref": client_ref });
             let (status, body) = call(&app, Method::POST, "/api/tasks", Some(body)).await;
             assert_eq!((status, body["code"].as_str()), (400, Some("invalid")), "{client_ref}: {body}");

@@ -747,13 +747,14 @@ fn required<'a>(args: &'a Value, field: &str) -> Result<&'a str, ManagerError> {
 }
 
 /// Uma tarefa só enxerga as subtarefas que ela mesma delegou. Aceita prefixo do id.
-/// Ferramenta de quem revisa uma worktree (`TaskSpec::review_of`): fica fora de `TOOLS` porque o revisor
-/// só lê e não delega; o daemon a oferece só a ele.
+/// Ferramenta de quem revisa uma worktree (`TaskSpec::review_of`) e do passo de workflow que começa numa com o trabalho de
+/// outros: fica fora de `TOOLS` porque vale também para quem só lê e não delega; o daemon a oferece só a eles
+/// ([`Manager::uses_review`]).
 pub const CHANGES: Tool = Tool {
     name: "changes",
-    doc: "O diff que você está revisando: o que a tarefa revisada mudou na worktree em que você está, desde o \
-          commit de onde ela partiu (com arquivos novos e mudanças sem commit). Sem `path`, a lista de arquivos \
-          e o diff de todos, cortado se for grande; com `path`, o diff só daquele arquivo.",
+    doc: "O diff da worktree em que você está, desde o commit de onde ela partiu (com arquivos novos e mudanças sem \
+          commit): o que a tarefa que você revisa mudou ou, num passo de workflow, o que os passos anteriores mudaram. \
+          Sem `path`, a lista de arquivos e o diff de todos, cortado se for grande; com `path`, o diff só daquele arquivo.",
     params: &[param("path", ParamKind::Text, false, "Caminho de um arquivo, como aparece na lista.")],
 };
 
@@ -981,9 +982,7 @@ pub async fn question(mgr: &Manager, caller: Uuid, tool: &str, args: &Value) -> 
 pub async fn changes(mgr: &Manager, caller: Uuid, args: &Value) -> Result<String, String> {
     let run = async {
         let task = mgr.get_task(caller)?;
-        let target = task
-            .spec
-            .review_of
+        let target = Manager::reviewed_task(&task)
             .ok_or_else(|| ManagerError::Invalid("esta tarefa não revisa nenhuma worktree".into()))?;
         let review = mgr.task_review(target).await?;
         let path = args["path"].as_str().map(str::trim).filter(|p| !p.is_empty());

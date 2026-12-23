@@ -68,6 +68,8 @@ mestre).
 | `events:read` | Seguir as mudanças | `GET /api/changes`, `GET /api/ws` (WebSocket do barramento), `GET /api/jobs` e `/api/jobs/{id}` (só os jobs dos escopos que o token tem) |
 | `work_items:read` | Ler work items | `GET /api/projects/{id}/integrations`, `/work-items`, `/work-items/{item}`, `/work-items/{item}/states`, `/work-item-columns`, `GET /api/work-watch` e o aviso `work_watch_changed` do WebSocket |
 | `work_items:write` | Comentar na origem e mudar o estado | `POST /api/tasks/{id}/source/comment`, `/api/projects/{id}/work-items/{item}/state`, `POST /api/work-watch/seen` |
+| `workflows:read` | Ler os workflows e as execuções | `GET /api/workflows`, `/api/workflows/{name}`, `/api/workflow-templates`, `/api/workflow-runs`, `/api/workflow-runs/{id}`, `POST /api/workflow-check` e os avisos `workflows_changed` e `workflow_run_changed` do WebSocket |
+| `workflows:run` | Rodar workflows (executa código: cada passo roda com o acesso que o workflow pede) | `POST /api/workflows/{name}/run`, `/api/workflow-runs/{id}/cancel`, `/resume` |
 | `stats:read` | Uso, estatísticas e sessões locais | `GET /api/stats/*`, `/api/limits`, `/api/sessions`, `/api/sessions/search`, `/stats`, `/active`, `/api/sessions/{agent}/{id}` (e `/stats`, `/comms`, `/info`), `/api/comms/tree`, `/api/comms/pending` |
 
 ## Feed de mudanças
@@ -180,7 +182,7 @@ inválido responde 400.
 | POST | `/api/tasks/{id}/promote` | Tira um chat do painel inferior (`chat: true`) e o põe no quadro e nas listas como tarefa comum (**Virar tarefa**). Devolve a tarefa; numa tarefa comum, não muda nada. |
 | POST | `/api/tasks/{id}/annotate` | Fixa/desafixa, anota, etiqueta e dá nome à tarefa `{pinned?, notes?, labels?, title?}`. As anotações não vão para o agent; `labels` substitui a lista, normalizada; `title` (até 120 caracteres) aparece no lugar da primeira linha do pedido, e vazio volta a ela. |
 | POST | `/api/tasks/{id}/close` | Conclui (`{closed: true}`) ou reabre a tarefa, gravando `closed_at`; não muda `status`. Com o trabalho em andamento, vale quando ele acabar em `completed`. 409 com a worktree aberta. |
-| PUT | `/api/tasks/{id}/meta` | Muda o `meta` da tarefa `{set?: {chave: valor}, unset?: [chave]}` numa operação só e devolve a tarefa (vale com ela rodando). Chave em `set` e em `unset` ao mesmo tempo, ou fora da regra, responde 400. Um token externo não grava no namespace de um plugin instalado; um plugin só no dele, menos a marca de origem `<id>.by` (403). Os namespaces `bot` e `schedule` (origem das execuções de bots e agendamentos) só o daemon e o token mestre gravam, também no envio (403). |
+| PUT | `/api/tasks/{id}/meta` | Muda o `meta` da tarefa `{set?: {chave: valor}, unset?: [chave]}` numa operação só e devolve a tarefa (vale com ela rodando). Chave em `set` e em `unset` ao mesmo tempo, ou fora da regra, responde 400. Um token externo não grava no namespace de um plugin instalado; um plugin só no dele, menos a marca de origem `<id>.by` (403). Os namespaces `bot`, `schedule`, `continuous`, `workflow-run` e `assistant` (quem abriu a tarefa e o que ela alcança) só o daemon e o token mestre gravam, também no envio (403). |
 | PUT | `/api/tasks/{id}/source` | Vincula a tarefa a um item da fonte do projeto dela: `{provider, id}`. O título e o endereço são lidos na fonte. Vale com ela rodando; 409 numa execução de item planejado. Só o token mestre. |
 | DELETE | `/api/tasks/{id}/source` | Desvincula a tarefa do item, com o mesmo 409. Só o token mestre. |
 | POST | `/api/tasks/{id}/related` | Acrescenta um item de referência `{provider, id}`, lido na fonte (até 10, sem repetir). Vincular uma referência troca as duas de lugar. Só o token mestre. |
@@ -241,7 +243,7 @@ Só `agent`, `prompt` e `cwd` são obrigatórios.
 | `account` | Conta do Claude Code que roda a tarefa (nome da pasta de configuração, como `claude-work`); vazio usa a conta do daemon. |
 | `connections`, `skills` | Nomes das [conexões e skills](../guias/conexoes.md) que a tarefa recebe pelo MCP do daemon. Ausentes, o envio junta as que valem em toda tarefa, as do projeto e as do preset; uma lista vale como veio (o Delegar liga e desliga), e um nome que não existe responde 404 (`connection_not_found` ou `skill_not_found`). A tarefa guarda a lista resolvida. Mandar uma lista é só do token mestre: outro token recebe 403 (ver [Segurança](../conceitos/seguranca.md)), e o mesmo vale para as listas de projetos e presets. |
 | `meta` | Fora do `TaskSpec`, só no envio: mapa inicial de textos para quem automatiza (até 20 chaves `namespace.nome` em `[a-z0-9._-]`, até 64 bytes; valores até 1024 bytes). O agent não vê. Ver [Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md#campos-do-usuário). |
-| `client_ref` | Fora do `TaskSpec`, só no envio: referência do cliente (1 a 128 caracteres, `[A-Za-z0-9._:-]`) que torna o envio idempotente. Fica só na tarefa enviada (reenvio e subtarefas não copiam). Os prefixos `bot:`, `schedule:` e `continuous:` (sem diferenciar maiúsculas) são do daemon, das execuções dos bots, dos agendamentos e do trabalho contínuo: `400` aqui e em `/api/bots/{id}/run`. |
+| `client_ref` | Fora do `TaskSpec`, só no envio: referência do cliente (1 a 128 caracteres, `[A-Za-z0-9._:-]`) que torna o envio idempotente. Fica só na tarefa enviada (reenvio e subtarefas não copiam). Os prefixos `bot:`, `schedule:`, `continuous:` e `workflow-run:` (sem diferenciar maiúsculas) são do daemon, das execuções dos bots, dos agendamentos, do trabalho contínuo e dos passos de workflow: `400` aqui e em `/api/bots/{id}/run`. |
 | `attachments` | Fora do `TaskSpec`, só no envio: nomes de arquivos guardados antes por `POST /api/attachments`, que vão na primeira mensagem. Passam para a pasta de anexos da tarefa no envio (cada uma serve uma vez). Só o token mestre (403). |
 
 ### Worktree e revisão
@@ -739,6 +741,26 @@ alvo desliga na hora os agendamentos dele, com `last_error` dizendo que o alvo f
 ou editar mantendo o alvo apagado é `400` com o motivo. `once` se desliga depois de rodar. A vez atrasada mais de 2 min
 (daemon desligado ou computador suspenso) só roda com `catch_up`; sem ele, ganha a próxima data e `last_error` diz que
 foi perdida.
+
+## Workflows
+
+Guia em [Workflows](../guias/app/workflows.md); o YAML em [Formato dos workflows](workflows.md). Arquivo:
+`crates/daemon/src/routes/workflows.rs`. Um token com escopo lê e roda; gravar, apagar, listar as ferramentas de plugin e
+responder uma confirmação são só do token mestre. O plugin roda com o teto de autonomia dele.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET, POST | `/api/workflows` | Lista a biblioteca, com as entradas, o maior acesso (`permission`) e os erros de cada um, ou cria com `{name, source}` (`201`); o `name:` do texto é trocado. `409` se já existe. |
+| GET, PUT, DELETE | `/api/workflows/{name}` | O texto (`{name, source, hash, diagnostics}`), gravar `{source, base?}` ou apagar (`204`). `base` é o `hash` lido: se o arquivo mudou desde então, `409`. Grava também com erros, que voltam em `diagnostics`. |
+| POST | `/api/workflows/{name}/run` | `{project, inputs?}` → a execução (`201`). `400` com erro no workflow ou entrada faltando. |
+| POST | `/api/workflow-check` | `{source, name?}` → os problemas do texto, sem gravar. |
+| GET | `/api/workflow-templates` | Os modelos de partida; `language=pt` (padrão) ou `en`. |
+| GET | `/api/workflow-tools` | As ferramentas de plugin que um passo pode chamar e, em `skipped`, o que ficou de fora e por quê. `project` filtra pelo projeto. Sobe os plugins parados. |
+| GET | `/api/workflow-runs` | As execuções, mais recentes primeiro, com o andamento e sem o YAML. Filtros: `project`, `status`, `open=true` (só as que não acabaram) e `limit` (até 500). |
+| GET | `/api/workflow-runs/{id}` | `{run, steps}`: a execução, com o YAML que rodou, e cada passo. |
+| POST | `/api/workflow-runs/{id}/cancel` | Cancela. `409` se já acabou. |
+| POST | `/api/workflow-runs/{id}/resume` | Uma execução nova, que aproveita os passos que terminaram bem (`201`). |
+| POST | `/api/workflow-runs/{id}/answer` | `{step, decision, comment?}`, com `decision` `approve`, `redo` ou `reject`. `409` se já foi respondida. |
 
 ## Jobs
 

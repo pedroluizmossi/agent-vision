@@ -1,0 +1,14 @@
+# A new workflow: change the prompt, add steps and save.
+version: 3
+name: template
+title: New workflow
+description: One step that only reads the project. Change the prompt and add your steps.
+limits: { max_duration: 15m } # deadline for the whole run
+steps:
+  - id: read
+    name: Read the project
+    level: standard # light, standard or strong: Settings says which model serves each one
+    permission: read-only # read-only only reads; full edits files and runs commands
+    timeout: 10m # deadline for this step
+    prompt: |
+      Describe here what this step should do.

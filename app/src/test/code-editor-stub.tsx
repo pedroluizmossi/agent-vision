@@ -10,7 +10,7 @@ interface Common {
   ref?: Ref<CodeEditorHandle>;
 }
 
-function Field({ label, value, ask, ref }: Omit<Common, "uri"> & { value: string }) {
+function Field({ label, value, ask, onChange, ref }: Omit<Common, "uri"> & { value: string; onChange?: (value: string) => void }) {
   const area = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(ref, () => ({
     selectedLines() {
@@ -33,7 +33,8 @@ function Field({ label, value, ask, ref }: Omit<Common, "uri"> & { value: string
       ref={area}
       aria-label={label}
       value={value}
-      readOnly
+      readOnly={!onChange}
+      onChange={(event) => onChange?.(event.currentTarget.value)}
       onKeyDown={(event) => {
         // Mesmo atalho da ação do Monaco.
         if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "a" && ask) {
@@ -45,7 +46,7 @@ function Field({ label, value, ask, ref }: Omit<Common, "uri"> & { value: string
   );
 }
 
-export function CodeEditor({ uri: _uri, ...props }: Common & { value: string }) {
+export function CodeEditor({ uri: _uri, ...props }: Common & { value: string; onChange?: (value: string) => void }) {
   return <Field {...props} />;
 }
 

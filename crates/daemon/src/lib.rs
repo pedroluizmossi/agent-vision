@@ -38,6 +38,7 @@ mod tool_sources;
 mod usage;
 mod vault;
 mod webhook;
+mod workflow_steps;
 mod work_watch;
 
 use std::future::Future;
@@ -312,6 +313,12 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     // Plugins ligados e aprovados sobem agora (os sob demanda, na primeira chamada de ferramenta).
     plugin_hosts.start();
     plugin_hosts.sync().await;
+    // Depois dos plugins: um passo que chama uma ferramenta precisa do hospedeiro de pé.
+    let workflows = manager.clone();
+    match tokio::task::spawn_blocking(move || workflows.reconcile_workflows()).await {
+        Ok(0) | Err(_) => {}
+        Ok(n) => tracing::info!("{n} execução(ões) de workflow voltaram a andar"),
+    }
     let work_watch = work_watch::spawn(state.clone());
     let bot_pr_watch = bots::spawn_watch(manager.clone(), config.bot_pr_watch_secs);
     let pull_watch = task_pulls::spawn_watch(manager.clone(), config.task_pr_watch_secs);
@@ -555,6 +562,8 @@ pub(crate) fn router_parts(
     let plugin_hosts = plugins::host::Hosts::new(registry.clone(), manager.clone(), plugin_logs, plugin_options);
     // As fontes de work items dos plugins entram nas integrações do core pelo ponto de extensão dele.
     manager.integrations().set_external(std::sync::Arc::new(plugins::work_items::PluginSources::new(&plugin_hosts)));
+    // Os passos de workflow que rodam fora do core (a ferramenta de um plugin) passam pelo hospedeiro.
+    manager.set_workflow_steps(workflow_steps::DaemonSteps::new(&plugin_hosts));
     let api_stop = config.api_shutdown.then(std::sync::Arc::default);
     let vault = std::sync::Arc::new(vault::Vault::system(&config.db_path).with_names(std::sync::Arc::new(manager.clone())));
     let mut connections = connections::Connections::new(
@@ -657,6 +666,7 @@ pub(crate) fn router_parts(
         .merge(routes::vault::routes())
         .merge(routes::bots::routes())
         .merge(routes::schedules::routes())
+        .merge(routes::workflows::routes())
         // Handlers que moram nos próprios módulos (editor, integrações, webhook, code-index e MCP).
         .route("/api/github/status", get(integrations::github_status))
         .route("/api/tasks/{id}/open-editor", post(editor::open_task))

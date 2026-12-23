@@ -4,7 +4,8 @@
 //! só deixa passar o token daquela tarefa, criado quando o turno abre ([`Manager::task_token_matches`];
 //! o token mestre é recusado aqui). As ferramentas vêm das fontes da tarefa ([`crate::tool_sources`]):
 //! - as de orquestração, com as dos bots (`BOT_TOOLS`), se pode delegar (`Manager::can_delegate`);
-//! - a `changes`, se a tarefa revisa a worktree de outra (`Manager::uses_review`);
+//! - a `changes`, se a tarefa revisa a worktree de outra ou é um passo de workflow que começa numa com o trabalho de outros
+//!   (`Manager::uses_review`);
 //! - a `notify_parent`, se a tarefa foi delegada por outra (`Manager::uses_parent_tools`);
 //! - as `question_*`, se ela fala com o usuário (`Manager::asks_user`);
 //! - ai-memory e code-index pelos plugins oficiais. No Windows, sem sandbox, continuam
@@ -227,6 +228,9 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
         } else if task.spec.review_of.is_some() {
             // Roda na worktree de outra tarefa: o que ela subisse seria o serviço do projeto.
             Some("a revisão não mexe nos serviços")
+        } else if Manager::reviewed_task(&task).is_some_and(|owner| owner != id) {
+            // O passo de workflow que continua na worktree de outro: idem.
+            Some("o passo roda na worktree de outra tarefa")
         } else if task.worktree.is_some() && !crate::service::worktree_open(&task) {
             Some("a worktree da tarefa foi encerrada")
         } else {
@@ -752,6 +756,64 @@ mod tests {
         let status = resp.status();
         let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
         (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    /// O passo de workflow que continua na worktree de outro lê o diff dela mesmo em só leitura, e não mexe nos serviços:
+    /// o que subisse seria o do projeto, não o código da worktree.
+    #[tokio::test]
+    async fn passo_na_worktree_de_outro_recebe_o_diff_e_nao_opera_servicos() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("projeto");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(project.join("a.txt"), "antes\n").unwrap();
+        let repo = git2::Repository::init(&project).unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(std::path::Path::new("a.txt")).unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let who = git2::Signature::now("Teste", "teste@example.com").unwrap();
+        repo.commit(Some("HEAD"), &who, &who, "um", &tree, &[]).unwrap();
+
+        let bin = std::env::current_exe().unwrap();
+        let manager =
+            Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(av_core::AgentKind::ClaudeCode, bin)].into()).unwrap();
+        manager.add_project(&project.display().to_string(), None).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        // Agendadas, para não abrir a CLI.
+        let later = chrono::Utc::now() + chrono::Duration::days(1);
+        let spec = |cwd: &str, extra: Value| -> av_core::TaskSpec {
+            let mut spec = json!({ "agent": "claude_code", "prompt": "x", "cwd": cwd, "start_at": later });
+            spec.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            serde_json::from_value(spec).unwrap()
+        };
+        let owner = manager.submit(spec(&project.display().to_string(), json!({ "isolated": true }))).unwrap();
+        let folder = owner.worktree.as_ref().unwrap().dir.clone();
+        std::fs::write(std::path::Path::new(&folder).join("a.txt"), "depois\n").unwrap();
+        let step = |autonomy: &str, meta: Option<String>| {
+            let meta = meta.map(|owner| ("workflow-run.worktree".to_owned(), owner)).into_iter().collect();
+            let options = av_core::SubmitOptions { meta, ..Default::default() };
+            manager.submit_with(spec(&folder, json!({ "autonomy": autonomy })), options).unwrap().0
+        };
+        let call = |task: Uuid, method: &'static str, params: Value| {
+            let (app, token) = (app.clone(), manager.issue_task_token_for_tests(task));
+            async move { rpc(&app, &format!("/mcp/{task}"), &token, method, params).await }
+        };
+
+        let reader = step("read_only", Some(owner.id.to_string()));
+        let diff = call(reader.id, "tools/call", json!({ "name": "changes", "arguments": {} })).await;
+        let text = diff["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("-antes") && text.contains("+depois"), "{diff}");
+        // Sem a marca do motor, a ferramenta nem existe.
+        let other = step("read_only", None);
+        let denied = call(other.id, "tools/call", json!({ "name": "changes", "arguments": {} })).await;
+        assert_eq!(denied["result"]["isError"], true, "{denied}");
+
+        let starts = |list: Value| list["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"] == "service_start");
+        assert!(starts(call(step("full", None).id, "tools/list", json!({})).await));
+        let writer = step("full", Some(owner.id.to_string()));
+        assert!(!starts(call(writer.id, "tools/list", json!({})).await));
+        let (_, seen) = api(&app, "GET", &format!("/api/tasks/{}/tools", writer.id), None).await;
+        assert!(seen.to_string().contains("o passo roda na worktree de outra tarefa"), "{seen}");
     }
 
     #[tokio::test]

@@ -206,12 +206,16 @@ impl Manager {
     /// irmão da revisada) está na fila ou rodando nela. O revisor que é subtarefa já barra o apagar por não estar
     /// parado.
     fn check_no_reviewer(&self, task: &Task) -> Result<()> {
-        if task.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Active) && self.inner.store.has_open_review_of(task.id)? {
+        if !task.has_open_worktree() {
+            return Ok(());
+        }
+        if self.inner.store.has_open_review_of(task.id)? {
             return Err(ManagerError::Invalid(
                 "um revisor ainda roda na worktree desta tarefa; espere ele terminar ou cancele-o antes de apagar".into(),
             ));
         }
-        Ok(())
+        // O passo de um workflow que trabalha nesta worktree, aberta por outro passo.
+        self.check_no_step(task.id)
     }
 
     /// Apaga as tarefas do usuário encerradas há mais de `days` dias, com subtarefas, eventos e
@@ -234,7 +238,7 @@ impl Manager {
                     report.tasks += 1;
                     report.subtasks += below.len();
                 }
-                Err(ManagerError::Busy(_)) => report.skipped += 1,
+                Err(ManagerError::Busy(_) | ManagerError::Conflict(_)) => report.skipped += 1,
                 Err(e) => return Err(e),
             }
         }

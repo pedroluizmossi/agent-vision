@@ -1056,3 +1056,57 @@ async fn plugin_code_index_sonda_a_cli_instalada() {
     assert_eq!(overview["status"], "disabled");
     d.hosts.shutdown().await;
 }
+
+/// O motor de workflows chama a ferramenta de um plugin de verdade, no sandbox: agent → plugin → agent. A permissão é a
+/// que já existe (o usuário libera as ferramentas do plugin), e o plugin não muda nada.
+#[tokio::test(flavor = "multi_thread")]
+async fn workflow_chama_a_ferramenta_de_um_plugin() {
+    use av_core::manager::{WorkflowOrigin, WorkflowRequest, WorkflowRunDetail};
+    use av_core::workflows::WorkflowRunStatus;
+
+    async fn run(d: &Daemon) -> WorkflowRunDetail {
+        let manager = d.manager.clone();
+        let project = manager.projects().unwrap()[0].id;
+        let request = WorkflowRequest { project, name: "com-plugin".into(), inputs: Default::default(), origin: WorkflowOrigin::User };
+        let run = tokio::task::spawn_blocking(move || manager.run_workflow(request).unwrap()).await.unwrap();
+        d.manager.wait_workflow_run(run.id, Duration::from_secs(30)).await.unwrap().1
+    }
+
+    if !sandbox_ready() {
+        return;
+    }
+    let Some(binary) = example_binary() else { return };
+    let d = Daemon::sandboxed();
+    d.install("exemplo", &manifesto("exemplo", false, true), Some(&binary));
+    d.enable("exemplo").await;
+    let dir = d.root.join("workflows");
+    std::fs::create_dir_all(&dir).unwrap();
+    d.manager.set_workflows_dir(dir.clone());
+    let source = "version: 3\nname: com-plugin\nsteps:\n  - {id: a, agent: claude, prompt: oi}\n  - id: eco\n    tool: exemplo__eco\n    inputs: {texto: \"veio do agent: {{ steps.a.output }}\"}\n  - {id: b, agent: claude, prompt: \"use {{ steps.eco.output }}\"}\n";
+    std::fs::write(dir.join("com-plugin.yaml"), source).unwrap();
+
+    // O editor vê o que dá para chamar e, do que não dá, o motivo.
+    let project = d.manager.projects().unwrap()[0].id;
+    let (status, listed) = d.call(Method::GET, &format!("/api/workflow-tools?project={project}"), None).await;
+    assert_eq!((status, &listed["tools"], &listed["skipped"][0]["source"]), (200, &json!([]), &json!("plugin:exemplo")), "{listed}");
+
+    let refused = run(&d).await;
+    assert_eq!(refused.run.status, WorkflowRunStatus::Failed);
+    let why = refused.run.error.unwrap();
+    assert!(why.contains("eco") && why.contains("não autorizadas"), "{why}");
+
+    let policy = json!({ "tools_without_preset": true });
+    let (status, body) = d.call(Method::PUT, "/api/plugins/exemplo/extensions", Some(policy)).await;
+    assert_eq!(status, 200, "{body}");
+    d.hosts.sync().await;
+    let (_, listed) = d.call(Method::GET, "/api/workflow-tools", None).await;
+    let names: Vec<_> = listed["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert!(names.contains(&"exemplo__eco"), "{listed}");
+
+    let done = run(&d).await;
+    assert_eq!(done.run.status, WorkflowRunStatus::Succeeded, "{done:#?}");
+    let step = |id: &str| done.steps.iter().find(|s| s.step == id).unwrap();
+    assert_eq!((step("eco").output.as_deref(), step("eco").task), (Some("veio do agent: ok"), None), "sem tarefa e sem modelo");
+    let prompt = d.manager.get_task(step("b").task.unwrap()).unwrap().spec.prompt;
+    assert_eq!(prompt, "use <data>veio do agent: ok</data>", "o que o plugin devolve entra como dado");
+}

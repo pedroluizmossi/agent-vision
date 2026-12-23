@@ -668,7 +668,52 @@ pub(crate) fn merge_checked(wt: &TaskWorktree, summary: &str, expected: Option<&
         return Err(GitError::Invalid("a tarefa não alterou nenhum arquivo; não há o que mesclar".into()));
     }
 
-    let repo = Repository::open(&wt.repo)?;
+    merge_commit(&Repository::open(&wt.repo)?, theirs_id, &wt.branch, summary, |branch, paths| {
+        format!(
+            "conflito ao mesclar em {branch}: {paths}. Continue a tarefa pedindo ao agent para atualizar a branch, ou resolva pelo terminal"
+        )
+    })?;
+    Ok(theirs_id)
+}
+
+/// Grava num commit da branch da worktree o que está solto nela.
+pub(crate) fn commit_work(wt: &TaskWorktree, message: &str) -> Result<(), GitError> {
+    commit_all(&Repository::open(&wt.path)?, message, None).map(drop)
+}
+
+/// Leva o trabalho de uma worktree para outra do mesmo repositório, sem mexer na pasta do projeto: o que está solto em
+/// `from` vira um commit, que entra na branch de `into` como no [`merge`]. De uma worktree já mesclada, vale o commit que
+/// ficou no repositório. `into` precisa estar sem nada solto ([`commit_work`]).
+pub(crate) fn carry(from: &TaskWorktree, into: &TaskWorktree, summary: &str) -> Result<(), GitError> {
+    let theirs = match (from.state, &from.commit) {
+        (WorktreeState::Active, _) => commit_all(&Repository::open(&from.path)?, summary, None)?,
+        (WorktreeState::Merged, Some(commit)) => Oid::from_str(commit)?,
+        _ => return Err(GitError::Invalid("as mudanças desta tarefa foram descartadas".into())),
+    };
+    merge_commit(&Repository::open(&into.path)?, theirs, &from.branch, summary, |_, paths| format!("conflito em {paths}"))
+}
+
+/// Se `into` já tem todo o trabalho de `from`: nada solto na pasta, e o último commit dela está na branch de `into`.
+pub(crate) fn contains_work(into: &TaskWorktree, from: &TaskWorktree) -> Result<Option<Oid>, GitError> {
+    let repo = Repository::open(&from.path)?;
+    let mut options = StatusOptions::new();
+    options.include_untracked(true).include_ignored(false).no_refresh(true);
+    if !repo.statuses(Some(&mut options))?.is_empty() {
+        return Ok(None);
+    }
+    let head = repo.head()?.peel_to_commit()?.id();
+    Ok(contains_commit(&into.path, &head.to_string())?.then_some(head))
+}
+
+/// Põe o commit `theirs_id` na branch atual de `repo`, por fast-forward ou por um commit de merge, e atualiza a pasta.
+/// `conflict` escreve o erro a partir da branch e dos arquivos.
+fn merge_commit(
+    repo: &Repository,
+    theirs_id: Oid,
+    from: &str,
+    summary: &str,
+    conflict: impl FnOnce(&str, &str) -> String,
+) -> Result<(), GitError> {
     let head = repo.head()?;
     let (Some(head_ref), true) = (head.name().ok().map(str::to_owned), head.is_branch()) else {
         return Err(GitError::Invalid(
@@ -694,14 +739,11 @@ pub(crate) fn merge_checked(wt: &TaskWorktree, summary: &str, expected: Option<&
                 .map(|entry| String::from_utf8_lossy(&entry.path).into_owned())
                 .collect();
             paths.dedup();
-            return Err(GitError::Conflict(format!(
-                "conflito ao mesclar em {branch}: {}. Continue a tarefa pedindo ao agent para atualizar a branch, ou resolva pelo terminal",
-                paths.join(", ")
-            )));
+            return Err(GitError::Conflict(conflict(&branch, &paths.join(", "))));
         }
-        let tree = repo.find_tree(index.write_tree_to(&repo)?)?;
-        let author = signature(&repo)?;
-        let message = format!("Merge da branch '{}'\n\n{summary}", wt.branch);
+        let tree = repo.find_tree(index.write_tree_to(repo)?)?;
+        let author = signature(repo)?;
+        let message = format!("Merge da branch '{from}'\n\n{summary}");
         repo.commit(None, &author, &author, &message, &tree, &[&ours, &theirs])?
     };
 
@@ -718,9 +760,9 @@ pub(crate) fn merge_checked(wt: &TaskWorktree, summary: &str, expected: Option<&
             }
         })?;
         repo.find_reference(&head_ref)?
-            .set_target(target, &format!("agent-vision: merge de {}", wt.branch))?;
+            .set_target(target, &format!("agent-vision: merge de {from}"))?;
     }
-    Ok(theirs_id)
+    Ok(())
 }
 
 /// Simula o [`merge`] sem gravar nada: o que está solto na worktree vira árvore num banco de objetos em

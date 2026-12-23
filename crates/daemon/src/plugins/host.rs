@@ -972,6 +972,26 @@ impl Hosts {
         Ok(catalog)
     }
 
+    /// As ferramentas que um passo de workflow pode chamar no projeto, de todos os plugins ligados. As integrações embutidas
+    /// (`ai-memory`, `code-index`) ficam de fora: elas só existem dentro de uma tarefa.
+    pub(crate) async fn workflow_tools(self: &Arc<Self>, project: Option<uuid::Uuid>) -> crate::tool_sources::Toolbox {
+        let (registry, manager) = (self.registry.clone(), self.manager.clone());
+        let approved = tokio::task::spawn_blocking(move || registry.approved(&manager)).await;
+        let context = json!({ "project_id": project, "preset_id": null });
+        let sources = approved
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|p| p.manifest.contributes.tools && !matches!(p.manifest.id.as_str(), "ai-memory" | "code-index"))
+            .map(|p| {
+                let source = crate::tool_sources::PluginTools { context: context.clone(), hosts: self.clone(), id: p.manifest.id };
+                Box::new(source) as Box<dyn crate::tool_sources::ToolSource>
+            })
+            .collect();
+        crate::tool_sources::Toolbox::assemble(sources).await
+    }
+
     /// O core também envia de threads síncronas. O plugin responde pelo runtime do daemon.
     fn install_gate(self: &Arc<Self>) {
         use super::extensions::Hook;

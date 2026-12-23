@@ -1,0 +1,102 @@
+# Formato dos workflows
+
+O YAML de um [workflow](../guias/app/workflows.md): um arquivo por workflow, com o nome do arquivo igual ao `name`. O daemon
+recusa campo desconhecido e diz a linha. Os tipos ficam em `crates/core/src/workflows/spec.rs`.
+
+```yaml
+version: 3
+name: revisar-modulo
+title: Revisar um módulo
+inputs:
+  - { id: modulo, prompt: Qual módulo, type: string, required: true }
+limits: { max_duration: 60m, max_parallel: 2 }
+steps:
+  - id: revisar
+    level: strong
+    permission: read-only
+    output: { format: json }
+    prompt: |
+      Revise {{ inputs.modulo }}. Responda {"aprovado": true ou false, "problemas": [...]}.
+  - id: corrigir
+    level: standard
+    permission: full
+    worktree: true
+    when: steps.revisar.json.aprovado == false
+    prompt: |
+      Corrija:
+      {{ steps.revisar.json.problemas }}
+```
+
+## O arquivo
+
+| Campo | O que é |
+| --- | --- |
+| `version` | `3` (o `2` também é aceito) |
+| `name` | minúsculas, dígitos e hífen, até 64 |
+| `title`, `description` | o que a biblioteca mostra |
+| `inputs` | o que perguntar ao rodar: `id`, `prompt`, `type` (`string`, `text`, `path`, `choice` com `choices`, `bool`), `required` e `default` |
+| `limits.max_duration` | prazo da execução, como `90m`; o tempo esperando você não conta |
+| `limits.max_parallel` | passos ao mesmo tempo, de 1 a 4 (padrão 2) |
+| `steps` | os passos |
+
+## Campos de todo passo
+
+| Campo | O que é |
+| --- | --- |
+| `id` | minúsculas, dígitos e `_`, começando por letra, até 40 |
+| `name` | o nome mostrado |
+| `needs` | de quem depende. Sem `needs` em nenhum passo, cada um espera o anterior |
+| `when` | condição para rodar; falsa, o passo é pulado |
+| `on_error` | `fail` (padrão), `continue` ou `default`, com as saídas em `defaults` |
+| `outputs` | saídas com tipo (`text`, `number`, `bool`, `json`, `list`) |
+
+## Tipos de passo
+
+O tipo vem de `type` ou do campo que só ele tem.
+
+**`agent`** abre uma tarefa.
+
+| Campo | O que é |
+| --- | --- |
+| `level` | `light`, `standard` ou `strong` ([níveis](../guias/niveis-de-modelo.md)); no lugar de `agent` e `model` |
+| `agent`, `model`, `effort` | `claude`, `codex`, `omp` ou `antigravity`, com o modelo e o esforço |
+| `preset` | o nome de um preset |
+| `permission` | `read-only` (padrão) ou `full`. `edit` e `unattended` são lidos como `full` |
+| `worktree` | `true`: cópia isolada nova; `false`: pasta do projeto; sem o campo: segue o passo anterior ([worktrees](../conceitos/worktrees.md#passos-de-workflow)) |
+| `prompt` | o pedido |
+| `skills` | skills da biblioteca |
+| `timeout` | prazo do passo |
+| `output` | `format: json`, `schema`, `max_chars` e `corrections`: quantas vezes pedir de novo a resposta fora do formato (padrão 2, até 5) |
+| `for_each` | a lista de uma resposta anterior; o passo roda uma vez por item, com `max_items` (obrigatório, até 200), `parallel` (até 4) e `on_item_error` (`fail`, `continue` ou `drop`) |
+| `retry` | novas tentativas depois de limite de uso, rede ou prazo: `max`, `wait`, `factor`, `max_wait`, `on` |
+
+**`confirm`** espera você: `message` e, em `reviews`, o passo cuja resposta você revisa e pode mandar refazer.
+
+**`tool`** chama a ferramenta de um plugin, sem modelo: `tool: <plugin>__<ferramenta>`, `inputs` com os argumentos e
+`timeout` (até 2 minutos).
+
+**`reduce`** junta respostas sem modelo. `from` lista as referências, e `op` diz o que fazer: `concat` (com `separator`),
+`collect`, `merge`, `count`, `pick` (com `path`), `template` (com `template`) ou `filter` (com `where`).
+
+**`http`** e **`command`** fazem parte do formato, mas o daemon ainda não os executa: o workflow com um deles é recusado
+antes de começar. Use um passo de agent ou de plugin.
+
+## Referências
+
+Entre `{{ }}`, num texto do passo:
+
+| Referência | Valor |
+| --- | --- |
+| `inputs.<id>` | uma entrada |
+| `steps.<id>.output` | a resposta do passo |
+| `steps.<id>.json.<campo>` | um campo da resposta em JSON |
+| `steps.<id>.outputs.<nome>` | uma saída com tipo; num laço ou `reduce`, `result` |
+| `item`, `item.<campo>`, `item_index` | o item da vez, num passo com `for_each` |
+| `git.diff`, `git.diff_stat` | as mudanças sem commit do projeto |
+| `project.dir`, `run.id` | a pasta do projeto e a execução |
+
+A resposta de um passo entra no pedido do seguinte como dado, entre `<data>` e `</data>`. Os filtros são `basename`,
+`dirname`, `trim` e `json`.
+
+`when` usa as mesmas referências sem as chaves, com `==`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `and`, `or`, `not` e as funções
+`contains`, `exists`, `failed('id')`, `succeeded('id')` e `skipped('id')`.

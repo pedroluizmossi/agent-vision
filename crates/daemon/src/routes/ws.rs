@@ -57,6 +57,7 @@ fn wanted(caller: &Caller, watching: Option<&HashSet<Uuid>>, msg: &BusMessage) -
         (_, BusMessage::AssistantActions { .. }) => caller.is_master(),
         // Títulos e endereços dos work items: só a quem lê work items, como `GET /api/work-watch`.
         (_, BusMessage::WorkWatchChanged { .. }) => caller.has_scope("work_items:read"),
+        (_, BusMessage::WorkflowsChanged | BusMessage::WorkflowRunChanged { .. }) => caller.has_scope("workflows:read"),
         (Some(tasks), BusMessage::TaskEvent(event)) => tasks.contains(&event.task_id),
         (Some(tasks), BusMessage::TaskPartial(partial)) => tasks.contains(&partial.task_id),
         (None, BusMessage::TaskPartial(_)) => false,
@@ -159,12 +160,17 @@ mod tests {
     }
 
     #[test]
-    fn aviso_da_vigia_dos_work_items_so_vai_a_quem_le_work_items() {
+    fn avisos_dos_work_items_e_dos_workflows_so_vao_a_quem_os_le() {
         let event = BusMessage::WorkWatchChanged { changes: Vec::new() };
         let reader = |scope: &str| Caller::External { id: Uuid::new_v4(), name: "x".into(), scopes: vec![scope.into()] };
         assert!(wanted(&Caller::Master, None, &event));
         assert!(wanted(&reader("work_items:read"), None, &event));
         assert!(!wanted(&reader("events:read"), None, &event));
+        for event in [BusMessage::WorkflowsChanged, BusMessage::WorkflowRunChanged { run: Uuid::new_v4(), notice: None }] {
+            assert!(wanted(&Caller::Master, None, &event));
+            assert!(wanted(&reader("workflows:read"), None, &event));
+            assert!(!wanted(&reader("events:read"), None, &event));
+        }
     }
 
     #[test]

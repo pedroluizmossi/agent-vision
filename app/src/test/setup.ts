@@ -24,6 +24,7 @@ beforeEach(() => {
   vi.spyOn(api, "activeSessions").mockResolvedValue([]);
   vi.spyOn(api, "terminals").mockResolvedValue([]);
   vi.spyOn(api, "githubStatus").mockResolvedValue([]);
+  vi.spyOn(api, "workflowRuns").mockResolvedValue([]);
 });
 
 // Lacunas do jsdom que os componentes do ui-sdk usam (ver skill ui-sdk, testing.md).

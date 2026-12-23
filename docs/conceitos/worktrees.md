@@ -49,6 +49,21 @@ própria, não: ela parte do último commit quando a subtarefa abre.
 O pai leva o trabalho da subtarefa para a pasta dele com as ferramentas `merge` e `discard` do MCP
 ([Orquestração](../guias/orquestracao.md)).
 
+### Passos de workflow
+
+Num workflow, o trabalho isolado segue as dependências. O passo com `worktree: true` abre uma worktree, e quem depende
+dele continua nela, vendo tudo o que ele mudou. Quando chega mais de um trabalho isolado, o passo diz o que quer:
+
+- `worktree: true`: uma worktree nova, que já nasce com todos juntos. Cada um entra como num merge; um conflito falha o
+  passo dizendo os arquivos. Acerte pela conversa de um dos passos e retome a execução.
+- `worktree: false`: a pasta do projeto, sem ver o que está isolado.
+
+Um laço com `worktree: true` abre uma por item, e por isso conta como mais de um.
+
+A worktree é da tarefa do passo que a abriu, e é nela que você revisa o trabalho de todos. Entre dois passos, como numa
+confirmação, mesclar vale: o seguinte abre outra worktree a partir do projeto, que já tem o trabalho. Quando a execução
+termina sem falhas, o daemon encerra as worktrees cujo trabalho já está inteiro na de outro passo, e sobra uma revisão só.
+
 ## Revisar, mesclar e descartar
 
 Uma tarefa que termina bem com a worktree aberta fica em `review` (**para revisar**); mesclar ou descartar a
@@ -84,7 +99,7 @@ Só uma tarefa parada pode ser mesclada ou descartada, e sem revisor rodando na 
 revisão (a automática ou a pedida com `review`) estiver na fila ou rodando, mesclar e descartar são recusados com
 "um revisor ainda roda nesta worktree"; espere ela terminar ou cancele-a. Apagar a tarefa, que leva a worktree
 junto, é recusado do mesmo jeito, e uma revisão não abre numa worktree que está sendo mesclada, descartada ou
-publicada. Depois de mesclar ou descartar, a
+publicada. O mesmo vale enquanto um passo de workflow trabalha nela. Depois de mesclar ou descartar, a
 worktree deixa de existir e a conversa não pode ser retomada; reenvie como tarefa nova.
 
 Antes de remover a pasta, o daemon fecha as sessões paradas que ainda estão nela, a da tarefa e as de quem a

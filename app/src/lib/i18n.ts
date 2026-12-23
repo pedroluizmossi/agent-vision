@@ -1,4 +1,5 @@
 import { en as vaultEn, pt as vaultPt } from "@/locales/vault";
+import { en as workflowsEn, pt as workflowsPt } from "@/locales/workflows";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { en as foundationEn, pt as foundationPt } from "@/locales/foundation";
@@ -26,8 +27,8 @@ i18n.on("languageChanged", (language) => {
 
 void i18n.use(initReactI18next).init({
   resources: {
-    en: { translation: { ...foundationEn, ...homeEn, ...projectsEn, ...taskEn, ...botLinksEn, ...botsEn, ...vaultEn } },
-    "pt-BR": { translation: { ...foundationPt, ...homePt, ...projectsPt, ...taskPt, ...botLinksPt, ...botsPt, ...vaultPt } },
+    en: { translation: { ...foundationEn, ...homeEn, ...projectsEn, ...taskEn, ...botLinksEn, ...botsEn, ...vaultEn, ...workflowsEn } },
+    "pt-BR": { translation: { ...foundationPt, ...homePt, ...projectsPt, ...taskPt, ...botLinksPt, ...botsPt, ...vaultPt, ...workflowsPt } },
   },
   lng: resolveLanguage(loadUserSettings().language),
   fallbackLng: "en",
@@ -39,7 +40,7 @@ void i18n.use(initReactI18next).init({
 
 // No Vite, a árvore React pode atualizar sem reinicializar o catálogo usado pelo i18next.
 if (import.meta.hot) {
-  import.meta.hot.accept(["@/locales/foundation", "@/locales/home", "@/locales/projects", "@/locales/task", "@/locales/bot-links", "@/locales/bots", "@/locales/vault"], () => {
+  import.meta.hot.accept(["@/locales/foundation", "@/locales/home", "@/locales/projects", "@/locales/task", "@/locales/bot-links", "@/locales/bots", "@/locales/vault", "@/locales/workflows"], () => {
     window.location.reload();
   });
 }

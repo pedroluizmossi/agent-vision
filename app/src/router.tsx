@@ -18,7 +18,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { NetworkIcon, BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
+import { NetworkIcon, BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon, WorkflowIcon } from "lucide-react";
 import { DAEMON_ADDR } from "@/api";
 import { PluginActionHost } from "@/components/PluginActions";
 import { TitleTooltip } from "@/components/TitleTooltip";
@@ -112,6 +112,8 @@ const BotScreen = lazyScreen(() => import("@/components/bots/BotScreen").then((m
 const LinksScreen = lazyScreen(() => import("@/components/bots/LinksScreen").then((m) => m.LinksScreen));
 const AgentsScreen = lazyScreen(() => import("@/components/bots/AgentsScreen").then((m) => m.AgentsScreen));
 const SchedulesScreen = lazyScreen(() => import("@/components/bots/SchedulesScreen").then((m) => m.SchedulesScreen));
+const WorkflowsScreen = lazyScreen(() => import("@/components/workflows/WorkflowsScreen").then((m) => m.WorkflowsScreen));
+const WorkflowEditor = lazyScreen(() => import("@/components/workflows/WorkflowEditor").then((m) => m.WorkflowEditor));
 
 function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>) {
   const Lazy = lazy(() => load().then((component) => ({ default: component })));
@@ -229,7 +231,7 @@ function AppShell() {
               <span className={settings.workbenchTabs
                 ? "sr-only"
                 : cx("max-sm:sr-only", to !== "/orchestration" && "lg:max-[1320px]:sr-only",
-                  (to === "/schedules" || to === "/usage" || to === "/bots") && "lg:max-[1560px]:sr-only")}>{t(key)}</span>
+                  (to === "/schedules" || to === "/usage" || to === "/bots" || to === "/workflows") && "lg:max-[1560px]:sr-only")}>{t(key)}</span>
               {to === "/orchestration" && <PlanPulse />}
             </Button>
           ))}
@@ -339,6 +341,7 @@ const DESTINATIONS = [
   ["/board", "nav.board", SquareKanbanIcon],
   ["/live", "nav.live", RadioIcon],
   ["/bots", "nav.bots", BotMessageSquareIcon],
+  ["/workflows", "nav.workflows", WorkflowIcon],
   ["/schedules", "nav.agenda", CalendarClockIcon],
   ["/usage", "nav.usage", ChartColumnIcon],
 ] as const;
@@ -651,6 +654,34 @@ const linksRoute = createRoute({ getParentRoute: () => rootRoute, path: "/links"
 
 const schedulesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/schedules", component: () => <SchedulesScreen /> });
 
+const workflowsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/workflows",
+  // A aba e a execução aberta ficam na URL: o Aguardando você e uma tarefa levam direto à execução.
+  validateSearch: (search: Record<string, unknown>): { tab?: "runs"; run?: string } => ({
+    ...(search.tab === "runs" ? { tab: "runs" as const } : {}),
+    ...(search.tab === "runs" && typeof search.run === "string" && search.run ? { run: search.run } : {}),
+  }),
+  component: function WorkflowsPage() {
+    const { tab, run } = workflowsRoute.useSearch();
+    const navigate = workflowsRoute.useNavigate();
+    return (
+      <WorkflowsScreen tab={tab ?? "library"} run={run}
+        onNavigate={(next) =>
+          void navigate({ search: (s) => ({ ...validateRootSearch(s), ...(next.tab === "runs" ? { tab: "runs" as const, run: next.run } : {}) }) })} />
+    );
+  },
+});
+
+const workflowRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/workflows/$name",
+  component: function WorkflowPage() {
+    const { name } = workflowRoute.useParams();
+    return <WorkflowEditor key={name} name={name} />;
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   newChatRoute,
@@ -676,6 +707,8 @@ const routeTree = rootRoute.addChildren([
   agentsRoute,
   linksRoute,
   schedulesRoute,
+  workflowsRoute,
+  workflowRoute,
 ]);
 
 export function createAppRouter(history: RouterHistory) {

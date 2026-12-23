@@ -2,7 +2,7 @@ import { invalidateAssistantActions } from "@/lib/assistant";
 import { useEffect, useState } from "react";
 import i18next from "i18next";
 import { QueryClient, notifyManager, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { notifyApproval, notifyCostAlert, notifyTaskFinished, notifyWorkItemChanges } from "@/lib/notify";
+import { notifyApproval, notifyCostAlert, notifyTaskFinished, notifyWorkflow, notifyWorkItemChanges } from "@/lib/notify";
 import { api, isIdle, isSettled, type BusMessage, type Task, type TaskEvent, type TaskPartial } from "@/api";
 import { openQuestions } from "@/lib/asked-question";
 import { COMMS_KEY } from "@/lib/comms";
@@ -12,11 +12,13 @@ import { upsertJob, useJobTransitions } from "@/lib/jobs";
 import { PLUGINS_KEY } from "@/lib/plugins";
 import { applyWorkWatch, changeText } from "@/lib/work-watch";
 import { SERVICES_KEY, invalidateServiceSuggestions } from "@/lib/services";
+import { WORKFLOWS_KEY } from "@/lib/workflows";
 import { upsertLimits } from "@/lib/limits";
 import type { AgentLimits } from "@/api";
 import { ACTIVITY_TAIL, keys } from "./cache";
 import { eventsQuery, cachedTask } from "./tasks";
 import { invalidateProjects } from "./projects";
+import { workflowKeys } from "./workflows";
 import { upsertTask, removeTask } from "./task-sync";
 
 // A central mostra só o tipo e a hora local de recebimento das últimas mensagens.
@@ -311,6 +313,12 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "plugins_changed") {
           void qc.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
           void qc.invalidateQueries({ queryKey: keys.codeIndexSettings });
+        }
+        else if (bus.kind === "workflows_changed") void qc.invalidateQueries({ queryKey: WORKFLOWS_KEY });
+        else if (bus.kind === "workflow_run_changed") {
+          void qc.invalidateQueries({ queryKey: workflowKeys.allRuns });
+          void qc.invalidateQueries({ queryKey: workflowKeys.run(bus.data.run) });
+          if (bus.data.notice) notifyWorkflow(bus.data.run, bus.data.notice);
         }
         else if (bus.kind === "job_changed") upsertJob(qc, bus.data);
         else if (bus.kind === "work_watch_changed") {

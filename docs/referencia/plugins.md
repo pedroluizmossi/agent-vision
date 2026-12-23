@@ -94,6 +94,8 @@ Os mesmos dos tokens com escopo; a tabela de rotas de cada um está na
 | `events:read` | Seguir o feed de mudanças das tarefas (`GET /api/changes`). O pedido `changes` não depende dele. |
 | `work_items:read` | Ler os work items das integrações. |
 | `work_items:write` | Comentar e mudar work items. |
+| `workflows:read` | Ler os workflows e as execuções. |
+| `workflows:run` | Rodar, cancelar e retomar workflows. **Pode executar código**, com a autonomia até `max_autonomy`: workflow que pede mais é recusado. Gravar um workflow e responder uma confirmação ficam de fora. |
 | `stats:read` | Ler uso, custo e estatísticas. |
 
 ### Esquema das configurações

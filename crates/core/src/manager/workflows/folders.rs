@@ -1,0 +1,303 @@
+//! A pasta em que a tarefa de um passo roda e o caminho do trabalho isolado entre os passos (as regras puras estão em
+//! `crate::workflows::place`).
+//!
+//! - **A dona de uma worktree é a tarefa do passo que a abriu** (`Task::worktree`), e é nela que a pessoa revisa, mescla
+//!   ou descarta tudo o que os passos fizeram ali. A linha de cada passo guarda as donas (`WorkflowStepRun::worktrees`);
+//!   quem só continua numa worktree roda com o `cwd` dentro dela, como a subtarefa de um pai isolado, e recebe a
+//!   ferramenta `changes` com o diff ([`META_WORKTREE`]).
+//! - **Juntar é mesclar numa worktree nova** ([`git::carry`]): o que está solto em cada origem vira um commit, e a branch
+//!   da nova recebe todos. Um conflito falha o passo dizendo os arquivos, com as origens de pé. O passo que falhou não
+//!   entra na junção.
+//! - **A pasta não some debaixo de um passo.** Mesclar, descartar e apagar são recusados enquanto um passo trabalha nela
+//!   ([`Manager::check_no_step`]), e o passo que vai entrar numa worktree ocupada (a pessoa continuou a conversa da dona,
+//!   ou está mesclando) espera. Por isso a linha grava a worktree antes de conferir se ela está livre. Mesclada entre dois
+//!   passos, o seguinte abre outra a partir do projeto, que já tem o trabalho; descartada, ele falha. **Nunca cai na
+//!   pasta do projeto no lugar de uma worktree.**
+//! - **Refazer** um passo com worktree própria continua nela, com o que a versão anterior deixou. A tentativa nova do
+//!   `retry` e a retomada de um passo que falhou começam uma limpa.
+//! - **No fim sobra uma revisão por trabalho:** a execução que termina sem falhas encerra as worktrees cujo trabalho já
+//!   está inteiro na de outro passo ([`Manager::close_absorbed`]). Com falha, nada é encerrado: a retomada usa todas.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use uuid::Uuid;
+
+use super::{Active, META_STEP, invalid, short_id};
+use crate::git::{self, GitError};
+use crate::manager::{Manager, ManagerError, Result};
+use crate::model::{Task, TaskWorktree, WorktreeState};
+use crate::store::off_runtime;
+use crate::workflows::{Place, WorkflowStepRun, WorkflowStepStatus, place};
+
+/// Chave de `meta` da tarefa que começa numa worktree que já tem o trabalho de outros passos: o id da tarefa dona ou
+/// [`OWN_WORKTREE`]. É o que dá a ela a ferramenta `changes` ([`Manager::reviewed_task`]).
+pub(in crate::manager) const META_WORKTREE: &str = "workflow-run.worktree";
+pub(super) const OWN_WORKTREE: &str = "own";
+/// De quanto em quanto tempo o passo que espera uma worktree ocupada olha de novo, em segundos.
+pub(super) const BUSY_WAIT_SECS: u64 = 2;
+
+/// Onde a tarefa de um passo vai abrir.
+#[derive(Debug, PartialEq)]
+pub(super) enum Folder {
+    /// A pasta do projeto.
+    Project,
+    /// Na worktree aberta da tarefa `owner`, que antes recebe o trabalho de `carry`.
+    Open { owner: Uuid, dir: String, carry: Vec<Uuid> },
+    /// Numa worktree nova, que nasce com o trabalho de `carry`.
+    New { carry: Vec<Uuid> },
+}
+
+impl Folder {
+    /// As donas das worktrees que o passo usa ao abrir.
+    fn uses(&self) -> Vec<Uuid> {
+        match self {
+            Folder::Project => Vec::new(),
+            Folder::Open { owner, carry, .. } => std::iter::once(*owner).chain(carry.iter().copied()).collect(),
+            Folder::New { carry } => carry.clone(),
+        }
+    }
+}
+
+/// As donas das worktrees em que o passo `j` deixou trabalho.
+fn left<'a>(active: &Active, rows: &'a HashMap<String, WorkflowStepRun>, j: usize) -> &'a [Uuid] {
+    rows.get(&active.workflow.steps[j].id).map_or(&[], |row| row.worktrees.as_slice())
+}
+
+/// O trabalho isolado que chega a cada passo, pelo que os outros deixaram de fato nesta execução.
+fn arrived(active: &Active, rows: &HashMap<String, WorkflowStepRun>) -> Vec<Vec<usize>> {
+    place::incoming(active.workflow.steps.len(), &active.graph, |j, from| {
+        left(active, rows, j).iter().any(|owner| !from.iter().any(|k| left(active, rows, *k).contains(owner)))
+    })
+}
+
+/// As donas das worktrees dos passos `from`, sem repetir; com `done`, só as de quem terminou bem.
+fn owners(active: &Active, rows: &HashMap<String, WorkflowStepRun>, from: &[usize], done: bool) -> Vec<Uuid> {
+    let mut out = Vec::new();
+    for &j in from {
+        let ok = rows.get(&active.workflow.steps[j].id).is_some_and(|row| row.status == WorkflowStepStatus::Succeeded);
+        for owner in left(active, rows, j).iter().filter(|_| ok || !done) {
+            if !out.contains(owner) {
+                out.push(*owner);
+            }
+        }
+    }
+    out
+}
+
+/// O passo que uma tarefa executa, como a mensagem o chama.
+fn step_of(task: &Task) -> String {
+    task.meta.get(META_STEP).map_or_else(|| format!("da tarefa {}", short_id(task.id)), |step| format!("do passo `{step}`"))
+}
+
+/// O fim do prompt de quem começa numa worktree com o trabalho de outros passos (ou da versão anterior dele).
+pub(super) fn folder_note(active: &Active, rows: &HashMap<String, WorkflowStepRun>, i: usize, folder: &Folder, redo: bool) -> String {
+    if folder.uses().is_empty() {
+        return String::new();
+    }
+    let steps: Vec<String> = active
+        .workflow
+        .steps
+        .iter()
+        .enumerate()
+        .filter(|(j, step)| {
+            active.graph.depends_on(i, *j)
+                && !left(active, rows, *j).is_empty()
+                && rows.get(&step.id).is_some_and(|row| row.status == WorkflowStepStatus::Succeeded)
+        })
+        .map(|(_, step)| format!("`{}`", step.id))
+        .collect();
+    let mut note = "\n\nVocê está numa cópia isolada do projeto (uma git worktree) que já tem mudanças".to_owned();
+    if !steps.is_empty() {
+        note.push_str(&format!(" destes passos anteriores: {}", steps.join(", ")));
+    }
+    if redo && matches!(folder, Folder::Open { .. }) {
+        note.push_str(if steps.is_empty() { " da versão anterior deste passo" } else { ", além das da versão anterior deste passo" });
+    }
+    note.push_str(
+        ". Parta delas. Para vê-las, use a ferramenta `changes` do agent-vision: parte já pode estar em commits, e o \
+         `git diff` sozinho não mostra tudo.",
+    );
+    note
+}
+
+impl Manager {
+    /// Onde o passo `i` abre, com a linha `row` dele. `Err`: o trabalho de que ele parte não existe mais.
+    pub(super) fn step_folder(
+        &self,
+        active: &Active,
+        rows: &HashMap<String, WorkflowStepRun>,
+        i: usize,
+        row: &WorkflowStepRun,
+    ) -> std::result::Result<Folder, String> {
+        if active.places[i] == Place::Project {
+            return Ok(Folder::Project);
+        }
+        let from = &arrived(active, rows)[i];
+        let all = owners(active, rows, from, false);
+        let carry = owners(active, rows, from, true);
+        // A worktree que o próprio passo abriu na rodada anterior; se ela não existe mais, começa outra.
+        if let Some(owner) = row.worktrees.iter().copied().find(|owner| !all.contains(owner))
+            && let Ok(Some(wt)) = self.worktree_left(owner)
+            && wt.state == WorktreeState::Active
+        {
+            return Ok(Folder::Open { owner, dir: wt.dir, carry });
+        }
+        if active.places[i] == Place::Follow
+            && let [owner] = all[..]
+        {
+            // Mesclada, o projeto já tem o trabalho: segue numa worktree nova.
+            let wt = self.worktree_left(owner)?.ok_or("o trabalho isolado de que este passo parte não existe mais")?;
+            if wt.state == WorktreeState::Active {
+                return Ok(Folder::Open { owner, dir: wt.dir, carry: Vec::new() });
+            }
+        }
+        for owner in &carry {
+            self.worktree_left(*owner)?;
+        }
+        Ok(Folder::New { carry })
+    }
+
+    /// A worktree em que a tarefa `owner` deixou trabalho, aberta ou já mesclada. `Err`: foi descartada ou apagada.
+    fn worktree_left(&self, owner: Uuid) -> std::result::Result<Option<TaskWorktree>, String> {
+        let task = match off_runtime(|| self.inner.store.get_task(owner)) {
+            Ok(Some(task)) => task,
+            Ok(None) => return Err(format!("a tarefa {} foi apagada, e o trabalho isolado dela foi junto", short_id(owner))),
+            Err(e) => return Err(e.to_string()),
+        };
+        match &task.worktree {
+            Some(wt) if wt.state == WorktreeState::Discarded => {
+                Err(format!("o trabalho isolado {} foi descartado, e este passo parte dele", step_of(&task)))
+            }
+            wt => Ok(wt.clone()),
+        }
+    }
+
+    /// Se o trabalho que o passo deixou ainda existe (a retomada só reaproveita o que dá para continuar).
+    pub(super) fn work_remains(&self, row: &WorkflowStepRun) -> bool {
+        row.worktrees.iter().all(|owner| matches!(self.worktree_left(*owner), Ok(Some(_))))
+    }
+
+    /// Marca na linha as worktrees que o passo vai usar e diz se estão livres. A marca vem antes da conferência: quem
+    /// mescla ocupa a worktree e só depois procura as linhas ([`Manager::check_no_step`]), então um dos dois vê o outro.
+    pub(super) fn hold_folder(&self, row: &WorkflowStepRun, folder: &Folder) -> Result<bool> {
+        let uses = folder.uses();
+        if uses.is_empty() {
+            return Ok(true);
+        }
+        // Só a marca: o passo ainda não começou.
+        self.save_step(&WorkflowStepRun { worktrees: uses.clone(), started_at: None, ..row.clone() })?;
+        Ok(uses.iter().all(|owner| {
+            let idle = off_runtime(|| self.inner.store.get_task(*owner)).ok().flatten().is_none_or(|task| task.status.is_idle());
+            idle && !self.engaged(*owner)
+        }))
+    }
+
+    /// Olha de novo, daqui a pouco, a execução com um passo pronto que espera uma worktree ocupada. Um relógio por
+    /// execução; fraco, como o do `retry`.
+    pub(super) fn arm_advance(&self, run: Uuid) {
+        let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
+        if !self.inner.workflows.waiting.lock().unwrap().insert(run) {
+            return;
+        }
+        let mgr = std::sync::Arc::downgrade(&self.inner);
+        handle.spawn(async move {
+            tokio::time::sleep(Duration::from_secs(BUSY_WAIT_SECS)).await;
+            let Some(inner) = mgr.upgrade() else { return };
+            let mgr = Manager { inner };
+            mgr.inner.workflows.waiting.lock().unwrap().remove(&run);
+            let _ = tokio::task::spawn_blocking(move || mgr.advance(run)).await;
+        });
+    }
+
+    /// A pasta de um passo `command`: a worktree do passo citado em `worktree:` ou a que chega a ele, como num passo de agent.
+    /// Sem nenhuma, ou com ela já mesclada, a do projeto.
+    pub(super) fn command_folder(
+        &self,
+        active: &Active,
+        rows: &HashMap<String, WorkflowStepRun>,
+        i: usize,
+        named: Option<&str>,
+    ) -> std::result::Result<String, String> {
+        let owner = match named {
+            Some(id) => rows.get(id).and_then(|row| row.worktrees.first()).copied(),
+            None => owners(active, rows, &arrived(active, rows)[i], false).first().copied(),
+        };
+        let open = match owner {
+            Some(owner) => self.worktree_left(owner)?.filter(|wt| wt.state == WorktreeState::Active),
+            None => None,
+        };
+        Ok(open.map_or_else(|| active.project.path.clone(), |wt| wt.dir))
+    }
+
+    /// Leva o trabalho isolado das tarefas `from` para a worktree `into`, na ordem.
+    pub(in crate::manager) fn carry_work(&self, from: &[Uuid], into: &TaskWorktree) -> Result<()> {
+        for id in from {
+            let task = self.get_task(*id)?;
+            let step = step_of(&task);
+            let wt = task.worktree.as_ref().ok_or_else(|| invalid(format!("o trabalho isolado {step} não existe mais")))?;
+            git::carry(wt, into, &title_of(&task)).map_err(|e| match e {
+                GitError::Conflict(why) => ManagerError::Conflict(format!(
+                    "não deu para juntar o trabalho {step} com o dos outros: {why}. Continue a conversa dele para acertar e retome a \
+                     execução"
+                )),
+                other => other.into(),
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Leva o trabalho de `from` para a worktree aberta de `owner`, com o que está solto nela num commit antes.
+    pub(super) fn carry_into(&self, from: &[Uuid], owner: Uuid) -> Result<()> {
+        if from.is_empty() {
+            return Ok(());
+        }
+        let task = self.get_task(owner)?;
+        let into = task.worktree.as_ref().ok_or_else(|| invalid("a worktree do passo não existe mais"))?;
+        git::commit_work(into, &title_of(&task))?;
+        self.carry_work(from, into)
+    }
+
+    /// Recusa mexer na worktree da tarefa enquanto um passo de workflow trabalha nela, ou vai trabalhar em seguida.
+    pub(in crate::manager) fn check_no_step(&self, owner: Uuid) -> Result<()> {
+        match off_runtime(|| self.inner.store.workflow_step_using(owner))? {
+            None => Ok(()),
+            Some((workflow, step)) => Err(ManagerError::Conflict(format!(
+                "o passo `{step}` do workflow {workflow} ainda usa esta worktree; espere ele terminar ou cancele a execução"
+            ))),
+        }
+    }
+
+    /// Fim sem falhas: encerra, à parte, cada worktree cujo trabalho já está inteiro na de um passo que partiu dela (veja
+    /// o `//!`). A que recebeu algo depois da junção não está inteira em nenhuma, e fica para a pessoa revisar.
+    pub(super) fn close_absorbed(&self, active: &Active, rows: &HashMap<String, WorkflowStepRun>) {
+        let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
+        let mut pairs = Vec::new();
+        for (j, from) in arrived(active, rows).iter().enumerate() {
+            let sources = owners(active, rows, from, true);
+            for into in left(active, rows, j).iter().filter(|into| !sources.contains(into)) {
+                pairs.extend(sources.iter().map(|source| (*source, *into)));
+            }
+        }
+        if pairs.is_empty() {
+            return;
+        }
+        let mgr = std::sync::Arc::downgrade(&self.inner);
+        handle.spawn(async move {
+            for (source, into) in pairs {
+                let Some(inner) = mgr.upgrade() else { return };
+                match (Manager { inner }).absorb_worktree(source, into).await {
+                    Ok(_) => tracing::info!(task = %source, into = %into, "worktree encerrada: o trabalho dela está na de outro passo"),
+                    Err(e) => tracing::debug!(task = %source, into = %into, "a worktree do passo continua aberta: {e}"),
+                }
+            }
+        });
+    }
+}
+
+/// Como os commits do trabalho de um passo o chamam: o nome da tarefa (`workflow: passo`).
+fn title_of(task: &Task) -> String {
+    let text = task.title.as_deref().unwrap_or(&task.spec.prompt);
+    text.lines().next().unwrap_or_default().trim().chars().take(72).collect()
+}
+

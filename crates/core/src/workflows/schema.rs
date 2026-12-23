@@ -1,0 +1,222 @@
+//! A saída JSON de um passo: achar o JSON na resposta do agent ([`extract_json`]) e conferir contra o `output.schema`
+//! ([`check`]).
+//!
+//! O agent costuma cercar o JSON com um bloco de código ou uma frase; o JSON vale se a resposta inteira for JSON, senão
+//! o último bloco ` ```json ` (ou ` ``` `) que for JSON, senão o trecho do primeiro `{` (ou `[`) ao último `}` (ou `]`).
+//!
+//! O schema é um **subconjunto** do JSON Schema, sem rede nem referência (`$ref` não é seguido): `type` (um ou uma
+//! lista; `integer` aceita número sem parte decimal), `enum`, `const`, `properties`, `required`,
+//! `additionalProperties` (falso ou um schema), `items`, `minItems`, `maxItems`, `minLength`, `maxLength`, `minimum`
+//! e `maximum`. Palavra fora dessa lista não é conferida. O schema vem do arquivo (não confiável): a conferência tem
+//! teto de profundidade ([`MAX_DEPTH`]) e para no primeiro problema, com o caminho dele.
+
+use serde_json::Value;
+
+/// Níveis de schema conferidos; abaixo disso o valor passa sem conferência.
+pub const MAX_DEPTH: usize = 32;
+
+/// O JSON da resposta, se houver (veja o `//!`).
+pub fn extract_json(text: &str) -> Option<Value> {
+    let trimmed = text.trim();
+    if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
+        return Some(value);
+    }
+    if let Some(value) = fenced(trimmed) {
+        return Some(value);
+    }
+    for (open, close) in [('{', '}'), ('[', ']')] {
+        if let (Some(start), Some(end)) = (trimmed.find(open), trimmed.rfind(close))
+            && start < end
+            && let Ok(value) = serde_json::from_str::<Value>(&trimmed[start..=end])
+        {
+            return Some(value);
+        }
+    }
+    None
+}
+
+/// O último bloco de código que é JSON.
+fn fenced(text: &str) -> Option<Value> {
+    let mut found = None;
+    let mut rest = text;
+    while let Some(start) = rest.find("```") {
+        let after = &rest[start + 3..];
+        let body_start = after.find('\n').map_or(after.len(), |n| n + 1);
+        let body = &after[body_start..];
+        let Some(end) = body.find("```") else { break };
+        if let Ok(value) = serde_json::from_str::<Value>(body[..end].trim()) {
+            found = Some(value);
+        }
+        rest = &body[end + 3..];
+    }
+    found
+}
+
+/// Confere `value` contra `schema`. `Err` com o primeiro problema, como `$.itens[2].nome: precisa ser texto`.
+pub fn check(schema: &Value, value: &Value) -> Result<(), String> {
+    walk(schema, value, "$", 0)
+}
+
+fn walk(schema: &Value, value: &Value, at: &str, depth: usize) -> Result<(), String> {
+    let Some(schema) = schema.as_object() else { return Ok(()) };
+    if depth >= MAX_DEPTH {
+        return Ok(());
+    }
+    let fail = |message: String| Err(format!("{at}: {message}"));
+    if let Some(expected) = schema.get("type") {
+        let types: Vec<&str> = match expected {
+            Value::String(t) => vec![t.as_str()],
+            Value::Array(list) => list.iter().filter_map(Value::as_str).collect(),
+            _ => Vec::new(),
+        };
+        if !types.is_empty() && !types.iter().any(|t| is_type(value, t)) {
+            return fail(format!("precisa ser {}, e é {}", types.join(" ou "), kind(value)));
+        }
+    }
+    if let Some(options) = schema.get("enum").and_then(Value::as_array)
+        && !options.contains(value)
+    {
+        return fail(format!("{} não é um dos valores aceitos", short(value)));
+    }
+    if let Some(expected) = schema.get("const")
+        && expected != value
+    {
+        return fail(format!("precisa ser {}", short(expected)));
+    }
+    match value {
+        Value::Object(map) => {
+            for name in schema.get("required").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+                if !map.contains_key(name) {
+                    return fail(format!("falta o campo obrigatório `{name}`"));
+                }
+            }
+            let properties = schema.get("properties").and_then(Value::as_object);
+            for (key, item) in map {
+                let path = format!("{at}.{key}");
+                match (properties.and_then(|p| p.get(key)), schema.get("additionalProperties")) {
+                    (Some(sub), _) => walk(sub, item, &path, depth + 1)?,
+                    (None, Some(Value::Bool(false))) => return Err(format!("{path}: campo não previsto no schema")),
+                    (None, Some(sub @ Value::Object(_))) => walk(sub, item, &path, depth + 1)?,
+                    _ => {}
+                }
+            }
+        }
+        Value::Array(items) => {
+            if let Some(min) = number(schema, "minItems")
+                && (items.len() as f64) < min
+            {
+                return fail(format!("precisa ter ao menos {min} itens, e tem {}", items.len()));
+            }
+            if let Some(max) = number(schema, "maxItems")
+                && (items.len() as f64) > max
+            {
+                return fail(format!("pode ter no máximo {max} itens, e tem {}", items.len()));
+            }
+            if let Some(sub) = schema.get("items") {
+                for (i, item) in items.iter().enumerate() {
+                    walk(sub, item, &format!("{at}[{i}]"), depth + 1)?;
+                }
+            }
+        }
+        Value::String(text) => {
+            let len = text.chars().count() as f64;
+            if let Some(min) = number(schema, "minLength")
+                && len < min
+            {
+                return fail(format!("precisa ter ao menos {min} caracteres"));
+            }
+            if let Some(max) = number(schema, "maxLength")
+                && len > max
+            {
+                return fail(format!("pode ter no máximo {max} caracteres"));
+            }
+        }
+        Value::Number(n) => {
+            let n = n.as_f64().unwrap_or_default();
+            if let Some(min) = number(schema, "minimum")
+                && n < min
+            {
+                return fail(format!("precisa ser no mínimo {min}"));
+            }
+            if let Some(max) = number(schema, "maximum")
+                && n > max
+            {
+                return fail(format!("pode ser no máximo {max}"));
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn number(schema: &serde_json::Map<String, Value>, key: &str) -> Option<f64> {
+    schema.get(key).and_then(Value::as_f64)
+}
+
+fn is_type(value: &Value, expected: &str) -> bool {
+    match expected {
+        "object" => value.is_object(),
+        "array" => value.is_array(),
+        "string" => value.is_string(),
+        "number" => value.is_number(),
+        "integer" => value.as_f64().is_some_and(|n| n.fract() == 0.0),
+        "boolean" => value.is_boolean(),
+        "null" => value.is_null(),
+        _ => true,
+    }
+}
+
+/// Como a mensagem chama o tipo de um valor.
+pub fn kind(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "nulo",
+        Value::Bool(_) => "verdadeiro ou falso",
+        Value::Number(_) => "número",
+        Value::String(_) => "texto",
+        Value::Array(_) => "lista",
+        Value::Object(_) => "objeto",
+    }
+}
+
+/// O valor para a mensagem, cortado.
+fn short(value: &Value) -> String {
+    let text = value.to_string();
+    if text.chars().count() > 60 { format!("{}…", text.chars().take(60).collect::<String>()) } else { text }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn acha_o_json_na_resposta() {
+        assert_eq!(extract_json(" {\"a\": 1} "), Some(json!({"a": 1})));
+        let fenced = "Segue o resultado:\n```json\n{\"ok\": true}\n```\nPronto.";
+        assert_eq!(extract_json(fenced), Some(json!({"ok": true})));
+        assert_eq!(extract_json("Resposta: [1, 2] fim"), Some(json!([1, 2])));
+        assert_eq!(extract_json("nada aqui"), None);
+    }
+
+    #[test]
+    fn confere_o_subconjunto_do_schema() {
+        let schema = json!({
+            "type": "object",
+            "required": ["resumo", "risco"],
+            "additionalProperties": false,
+            "properties": {
+                "resumo": {"type": "string", "minLength": 1},
+                "risco": {"enum": ["baixo", "alto"]},
+                "itens": {"type": "array", "maxItems": 2, "items": {"type": "integer"}}
+            }
+        });
+        assert_eq!(check(&schema, &json!({"resumo": "ok", "risco": "baixo", "itens": [1, 2]})), Ok(()));
+        let err = |v: Value| check(&schema, &v).unwrap_err();
+        assert_eq!(err(json!({"resumo": "ok"})), "$: falta o campo obrigatório `risco`");
+        assert!(err(json!({"resumo": "ok", "risco": "médio"})).starts_with("$.risco:"));
+        assert_eq!(err(json!({"resumo": "ok", "risco": "alto", "x": 1})), "$.x: campo não previsto no schema");
+        assert_eq!(err(json!({"resumo": "ok", "risco": "alto", "itens": [1, 1.5]})), "$.itens[1]: precisa ser integer, e é número");
+        assert!(err(json!([1])).contains("precisa ser object"));
+    }
+}

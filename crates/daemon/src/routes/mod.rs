@@ -32,6 +32,7 @@ pub(super) mod tokens;
 pub(super) mod vault;
 pub(super) mod work;
 pub(super) mod work_sync;
+pub(super) mod workflows;
 pub(super) mod ws;
 
 // ------------------------------------------------------------ compartilhados
@@ -136,7 +137,8 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
         | ManagerError::ConnectionNotFound(_)
         | ManagerError::SkillNotFound(_)
         | ManagerError::BotNotFound(_)
-        | ManagerError::ScheduleNotFound(_) => {
+        | ManagerError::ScheduleNotFound(_)
+        | ManagerError::WorkflowNotFound(_) => {
             StatusCode::NOT_FOUND
         }
         ManagerError::Invalid(_) | ManagerError::Refused(..) => StatusCode::BAD_REQUEST,

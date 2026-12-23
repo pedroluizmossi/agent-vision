@@ -1,0 +1,20 @@
+version: 3
+name: template
+title: Review the changes
+description: An agent reads what is not committed yet in the project folder and points out problems, without editing anything.
+limits: { max_duration: 20m }
+steps:
+  - id: review
+    name: Review the changes
+    level: strong
+    permission: read-only
+    timeout: 15m
+    prompt: |
+      Review the uncommitted changes of this project. You only read: do not edit files.
+      Point out errors, risks and what is missing tests, each item with `file:line` and one sentence. If all is well, say so.
+
+      Files that changed:
+      {{ git.diff_stat }}
+
+      The diff:
+      {{ git.diff }}
