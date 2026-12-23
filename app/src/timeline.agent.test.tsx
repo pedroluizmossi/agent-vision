@@ -190,3 +190,21 @@ test("a troca de modelo entre turnos aparece com os dois nomes, no horário cont
   expect(within(row).getByText(/^\+1 min/)).toBeTruthy();
   expect(within(grid).getByText("src/a.test.ts").closest<HTMLElement>("[role='row']")!.textContent).toMatch(/\+2/);
 });
+
+test("mostra quem cancelou, a nova tentativa, a compactação e a mudança de opções", async () => {
+  const extra = [
+    { type: "retry", attempt: 1, max: 10, reason: "overloaded", ts: at(start, 60) },
+    { type: "compacted", before: 29709, after: 4364, ts: at(start, 61) },
+    { type: "settings_changed", changes: [{ setting: "effort", from: null, to: "high" }, { setting: "autonomy", from: "full", to: "read_only" }], ts: at(start, 62) },
+    { type: "status", status: "cancelled", cancelled_by: "user", ts: at(start, 63) },
+  ].map((e, i) => ({ ...e, task_id: task.id, seq: 20 + i }) as TaskEvent);
+  vi.spyOn(api, "events").mockResolvedValue([...eventsFrom(start, true), ...extra]);
+  renderApp();
+  const grid = await openTimeline();
+  const row = (label: string) => within(grid).getByText(label).closest<HTMLElement>("[role='row']")!.textContent;
+
+  expect(row("Nova tentativa")).toContain("1/10 · overloaded");
+  expect(row("Contexto compactado")).toContain("29.709 → 4.364 tokens");
+  expect(row("Opções")).toContain("Esforço: padrão → high · Autonomia: Total → Somente leitura");
+  expect(row("Cancelada")).toContain("por você");
+});

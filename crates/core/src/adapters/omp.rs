@@ -1,7 +1,7 @@
 //! Oh My Pi.
 
 use super::*;
-use crate::model::{Autonomy, PlanItem, PlanStatus, StopReason};
+use crate::model::{Autonomy, CompactTrigger, PlanItem, PlanStatus, StopReason};
 
 pub(super) struct Omp;
 
@@ -42,9 +42,8 @@ const OMP_IGNORED: &[&str] = &[
     "message_start",
     // Saída parcial de uma ferramenta; a final vem em `tool_execution_end`.
     "tool_execution_update",
-    // Compactação do contexto e fim das tentativas (`auto_retry_start` vira evento): avisos da CLI, sem uso próprio.
+    // Começo da compactação (o fim vira evento) e fim das tentativas (`auto_retry_start` vira evento).
     "auto_compaction_start",
-    "auto_compaction_end",
     "auto_retry_end",
     // Avisos do `--mode rpc`: a fila dela, o custo do conselheiro e o lembrete do plano.
     "queue_update",
@@ -378,6 +377,14 @@ fn parse_omp(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                 delay_ms: v["delayMs"].as_f64().map(|ms| ms.max(0.0) as u64),
                 reason: str_field(&v["errorMessage"]).filter(|r| !r.trim().is_empty()),
             });
+        }
+        // Sem `result`, a compactação foi cancelada, pulada ou falhou: a conversa segue como estava.
+        Some("auto_compaction_end") => {
+            if v["result"].is_object() {
+                out.push(EventKind::Compacted {
+                    trigger: Some(CompactTrigger::Auto), before: v["result"]["tokensBefore"].as_u64(), after: None, duration_ms: None,
+                });
+            }
         }
         // Fim de um laço intermediário (o agent continua): o resultado vem no último.
         Some("agent_end") if v["isTerminal"] == false => {}

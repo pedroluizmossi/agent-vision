@@ -4,7 +4,7 @@
 pub mod session;
 
 use super::*;
-use crate::model::{Autonomy, LimitStatus, ModelTurn, StopReason, Cumulative};
+use crate::model::{Autonomy, CompactTrigger, LimitStatus, ModelTurn, StopReason, Cumulative};
 
 pub(super) struct ClaudeCode;
 
@@ -218,7 +218,15 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
     let parent = str_field(&v["parent_tool_use_id"]);
     match v["type"].as_str() {
         Some("system") if v["subtype"] == "compact_boundary" => {
-            out.push(EventKind::Context { used: v["compact_metadata"]["post_tokens"].as_u64(), window: None });
+            let meta = &v["compact_metadata"];
+            let after = meta["post_tokens"].as_u64();
+            let trigger = match meta["trigger"].as_str() {
+                Some("manual") => Some(CompactTrigger::Manual),
+                Some("auto") => Some(CompactTrigger::Auto),
+                _ => None,
+            };
+            out.push(EventKind::Compacted { trigger, before: meta["pre_tokens"].as_u64(), after, duration_ms: meta["duration_ms"].as_u64() });
+            out.push(EventKind::Context { used: after, window: None });
         }
         // O provedor falhou e a CLI vai tentar de novo.
         Some("system") if v["subtype"] == "api_retry" => {

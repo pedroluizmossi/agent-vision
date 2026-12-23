@@ -2624,7 +2624,7 @@ mod tests {
             let mut t = task("2026-11-24T10:00:00Z", "codex", None, "running", 0.0);
             store.save_task(&t).unwrap();
             store.update_task(t.id, |t| { t.closed_at = Some(Utc::now()); true }).unwrap();
-            store.close_turn(&mut t, end, None).unwrap();
+            store.close_turn(&mut t, end, None, None).unwrap();
             assert_eq!(store.get_task(t.id).unwrap().unwrap().closed_at.is_some(), keeps, "{end:?}");
         }
     }

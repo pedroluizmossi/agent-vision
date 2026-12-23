@@ -423,8 +423,10 @@ async fn nova_tentativa_fica_na_tarefa_e_some_quando_o_modelo_responde() {
         let retry = task.retry.unwrap();
         assert_eq!((retry.max, retry.reason.as_deref()), (max, Some(reason)), "{agent:?}");
         assert_eq!(retry.next_at.is_some(), agent == AgentKind::Omp);
-        // Um aviso só, fora do log: a conversa não enche.
-        assert!(!s.events(id).iter().any(|e| matches!(e, EventKind::Error { .. } | EventKind::Retry { .. })), "{agent:?}");
+        // Cada tentativa vai para o log, sem virar erro na conversa.
+        let log = s.events(id);
+        assert!(log.iter().any(|e| matches!(e, EventKind::Retry { attempt: Some(2), .. })), "{agent:?}");
+        assert!(!log.iter().any(|e| matches!(e, EventKind::Error { .. })), "{agent:?}");
         s.mark("go");
         let task = s.settled(id, 1).await;
         assert_eq!((task.status, task.retry, task.summary.as_deref()), (TaskStatus::Completed, None, Some("voltou")), "{agent:?}");

@@ -86,7 +86,9 @@ Configurações → Conversa):
   com o horário relativo ao primeiro turno, a duração e uma barra proporcional. Também aparecem a troca de modelo
   entre turnos, as perguntas do agent (a barra é o tempo até a resposta), as entregas de subtarefas, os comandos em
   segundo plano, os turnos que a CLI abriu sozinha, as voltas na conversa, a ida ao terminal, os avisos do
-  agent-vision, o cancelamento e a falha. O resumo traz a duração total (com o tempo parado entre os turnos),
+  agent-vision, as novas tentativas depois de uma falha do provedor (com o motivo), a compactação do contexto, a mudança
+  de esforço ou autonomia, a worktree mesclada ou descartada, a parada do agent-vision no meio do turno, o cancelamento
+  (e quem cancelou) e a falha. O resumo traz a duração total (com o tempo parado entre os turnos),
   chamadas e tempo por ferramenta e a ferramenta mais lenta. **Só ferramentas** filtra os passos, e numa
   tarefa em execução o passo atual aparece como em andamento.
 - **Comunicação**: ver [Comunicação entre agents](comunicacao.md).

@@ -639,6 +639,8 @@ mod captured {
         assert_eq!(context(&events), (Some(29_709), Some(1_000_000)));
         let compact = super::captured::events(AgentKind::ClaudeCode, include_str!("fixtures/claude_compact.jsonl"));
         assert_eq!(context(&compact).0, Some(4364));
+        let compacted = EventKind::Compacted { trigger: Some(crate::model::CompactTrigger::Manual), before: Some(29_709), after: Some(4364), duration_ms: Some(7833) };
+        assert_eq!(compact.iter().filter(|e| **e == compacted).count(), 1);
         // Retomada: o custo é o do turno, não o acumulado (0,00826).
         let EventKind::Result { cost_usd, .. } = result(&compact) else { unreachable!() };
         assert!((cost_usd.unwrap() - 0.001382545).abs() < 1e-9);
@@ -1098,6 +1100,16 @@ mod agy {
 mod parity {
     use super::*;
 
+    #[test]
+    fn compactacao_do_oh_my_pi_so_conta_quando_acontece() {
+        let (events, _) = read(AgentKind::Omp, &[
+            r#"{"type":"auto_compaction_start","reason":"threshold","action":"context-full"}"#,
+            r#"{"type":"auto_compaction_end","action":"context-full","aborted":true,"willRetry":false}"#,
+            r#"{"type":"auto_compaction_end","action":"context-full","result":{"summary":"s","tokensBefore":900},"aborted":false,"willRetry":false}"#,
+        ]);
+        assert_eq!(events, [EventKind::Compacted { trigger: Some(crate::model::CompactTrigger::Auto), before: Some(900), after: None, duration_ms: None }]);
+    }
+
     /// As linhas do turno, no formato da sessão viva de cada CLI.
     fn script(agent: AgentKind) -> Vec<&'static str> {
         match agent {
@@ -1252,6 +1264,8 @@ mod parity {
         let by_turn: Vec<EventKind> = turn.iter().flat_map(|l| parse_line(AgentKind::Codex, l, &mut state)).collect();
         let (by_live, _) = read(AgentKind::Codex, &live);
         assert_eq!(by_live, by_turn);
+        let (compacted, _) = read(AgentKind::Codex, &[r#"{"method":"item/completed","params":{"threadId":"s1","item":{"type":"contextCompaction","id":"x1"}}}"#]);
+        assert_eq!(compacted, [EventKind::Compacted { trigger: None, before: None, after: None, duration_ms: None }]);
         assert!(by_live.iter().any(|e| matches!(e, EventKind::ToolCall { name, .. } if name == "agent_vision.service_propose")));
     }
 }

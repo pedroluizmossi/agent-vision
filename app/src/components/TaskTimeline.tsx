@@ -8,8 +8,14 @@ import {
   CircleHelpIcon,
   CpuIcon,
   FlagIcon,
+  FoldVerticalIcon,
+  GitMergeIcon,
   HourglassIcon,
   InboxIcon,
+  PowerOffIcon,
+  RefreshCwIcon,
+  SlidersHorizontalIcon,
+  Trash2Icon,
   MessageSquareIcon,
   RotateCcwIcon,
   ShieldQuestionIcon,
@@ -53,6 +59,12 @@ const ICON: Record<StepKind, LucideIcon> = {
   background: HourglassIcon,
   cancelled: BanIcon,
   failed: AlertTriangleIcon,
+  retry: RefreshCwIcon,
+  compacted: FoldVerticalIcon,
+  interrupted: PowerOffIcon,
+  settings: SlidersHorizontalIcon,
+  merged: GitMergeIcon,
+  discarded: Trash2Icon,
 };
 
 const BAR: Record<StepKind, string> = {
@@ -74,6 +86,12 @@ const BAR: Record<StepKind, string> = {
   background: "before:bg-muted-fg/60",
   cancelled: "before:bg-muted-fg/60",
   failed: "before:bg-failed",
+  retry: "before:bg-queued",
+  compacted: "before:bg-queued",
+  interrupted: "before:bg-failed",
+  settings: "before:bg-muted-fg/60",
+  merged: "before:bg-completed",
+  discarded: "before:bg-muted-fg/60",
 };
 
 const ROW = "grid grid-cols-[minmax(0,3fr)_4.5rem_6.5rem_minmax(5rem,2fr)] items-center gap-3";
@@ -112,7 +130,19 @@ export function TaskTimeline({ task, events }: { task: Task; events: TaskEvent[]
       // Ids diferentes com o mesmo nome curto: mostra os ids, senão a troca não diria nada.
       return from === to ? `${step.models.from} → ${step.models.to}` : `${from} → ${to}`;
     }
-    const counted = step.kind === "delivery" ? t("timeline.delivered", { count: step.count })
+    if (step.cancelledBy) return t(`timeline.cancelledBy.${step.cancelledBy}`);
+    if (step.changes) {
+      return step.changes.map(({ setting, from, to }) => {
+        const value = (v: string | null) => (v == null ? t("timeline.defaultValue") : setting === "autonomy" ? t(`task.autonomy.${v}`) : v);
+        return `${t(setting === "autonomy" ? "task.autonomy" : "effortSelect.label")}: ${value(from)} → ${value(to)}`;
+      }).join(" · ");
+    }
+    if (step.tokens) {
+      const { before, after } = step.tokens;
+      if (before != null && after != null) return t("timeline.compactedTo", { before, after });
+      return before != null ? t("timeline.compactedFrom", { before }) : "";
+    }
+    const counted = step.attempt ? [step.attempt.number, step.attempt.max].filter((n) => n != null).join("/") : step.kind === "delivery" ? t("timeline.delivered", { count: step.count })
       : step.kind === "rewound" && step.count ? t("timeline.rewoundFiles", { count: step.count }) : "";
     return [counted, step.summary].filter(Boolean).join(" · ");
   };

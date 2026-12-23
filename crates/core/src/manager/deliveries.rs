@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use super::chat::TurnOrigin;
 use super::{KeyGuard, Manager, ManagerError, MessageOptions, Result};
-use crate::model::{BusMessage, Delivery, DeliveryItem, DeliveryReason, Task, TaskStatus, WorktreeState};
+use crate::model::{BusMessage, CancelledBy, Delivery, DeliveryItem, DeliveryReason, Task, TaskStatus, WorktreeState};
 use crate::store::off_runtime;
 
 /// Entregas que um turno leva de uma vez.
@@ -77,7 +77,8 @@ impl Manager {
             tracing::error!(task = %task.id, %error, "não foi possível finalizar o item de trabalho");
             false
         });
-        match store.close_turn(task, status, seq) {
+        let by = self.inner.cancelled_by.lock().unwrap().remove(&task.id);
+        match store.close_turn(task, status, seq, by) {
             Ok(event) => {
                 if let Some(event) = event {
                     self.publish(BusMessage::TaskEvent(event));
@@ -260,7 +261,7 @@ impl Manager {
 
     /// `cancel` de uma tarefa sobre a própria subtarefa: ela sabe do fim, e não precisa ser avisada.
     pub(crate) fn cancel_child(&self, parent: Uuid, child: Uuid) -> Result<()> {
-        self.cancel(child)?;
+        self.cancel_by(child, CancelledBy::Parent)?;
         let _claim = self.inner.claims.lock(parent);
         Ok(self.inner.store.drop_child_delivery(parent, child)?)
     }

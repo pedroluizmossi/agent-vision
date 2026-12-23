@@ -1,13 +1,14 @@
 // Os passos da linha do tempo de uma tarefa, montados dos eventos do log. Fica de fora só o que é ruído (`stderr`,
-// `raw`), o que a conversa já mostra (`plan`) e o que não vai para o log.
-import type { EventKind, TaskStatus } from "@/api";
+// `raw`), o que a conversa já mostra (`plan`), o contexto de cada turno (`context`) e o que não vai para o log.
+import type { CancelledBy, EventKind, SettingChange, TaskStatus } from "@/api";
 import { toolSummary } from "@/lib/format";
 import { QUESTION_TOOL, questionsOf } from "@/lib/questions";
 
 export type StepKind =
   | "user" | "tool" | "message" | "thinking" | "result" | "error"
   | "model" | "question" | "permission" | "delivery" | "cliTurn" | "rewound"
-  | "terminalOpen" | "terminalClosed" | "notice" | "background" | "cancelled" | "failed";
+  | "terminalOpen" | "terminalClosed" | "notice" | "background" | "cancelled" | "failed"
+  | "retry" | "compacted" | "interrupted" | "settings" | "merged" | "discarded";
 
 export interface TimelineStep {
   id: string;
@@ -29,6 +30,14 @@ export interface TimelineStep {
   models?: { from: string; to: string };
   /** Quantas subtarefas foram entregues (`delivery`) ou arquivos voltaram (`rewound`). */
   count?: number;
+  /** Quem pediu o cancelamento (`cancelled`). */
+  cancelledBy?: CancelledBy;
+  /** O esforço e a autonomia que mudaram (`settings`). */
+  changes?: SettingChange[];
+  /** Os tokens da conversa antes e depois da compactação (`compacted`). */
+  tokens?: { before?: number; after?: number };
+  /** O número da nova tentativa e o máximo (`retry`). */
+  attempt?: { number: number; max?: number };
 }
 
 export interface ToolUsage {
@@ -178,9 +187,30 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
       case "status":
         // As outras mudanças de estado acompanham todo turno e não dizem nada a mais.
         if (event.status === "cancelled" || event.status === "failed") {
-          step(event.status, event.seq, at, at, { isError: event.status === "failed" });
+          step(event.status, event.seq, at, at, { isError: event.status === "failed", cancelledBy: event.cancelled_by });
         }
         return;
+      case "interrupted":
+        return step("interrupted", event.seq, at, at, { isError: true });
+      case "settings_changed": {
+        // O modelo já aparece quando a CLI o informa.
+        const changes = event.changes.filter((change) => change.setting !== "model");
+        if (changes.length > 0) step("settings", event.seq, at, at, { changes });
+        return;
+      }
+      case "worktree_closed":
+        return step(event.state === "merged" ? "merged" : "discarded", event.seq, at, at, { summary: event.commit?.slice(0, 8) ?? "" });
+      case "compacted":
+        // O aviso vem no fim: a barra cobre o tempo que a compactação levou.
+        return step("compacted", event.seq, Math.max(origin, at - (event.duration_ms ?? 0)), at, {
+          tokens: { before: event.before, after: event.after },
+        });
+      case "retry":
+        // Até o próximo evento: a espera e a tentativa.
+        return step("retry", event.seq, at, next, {
+          summary: oneLine(event.reason ?? ""),
+          attempt: event.attempt == null ? undefined : { number: event.attempt, max: event.max },
+        });
       case "permission_request": {
         const decision = ordered.find((other, i) =>
           i > index && other.event.type === "permission_decision" && other.event.request_id === event.request_id);

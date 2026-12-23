@@ -776,7 +776,7 @@ impl Client {
                         true
                     } else {
                         log.emit(&ev);
-                        matches!(ev.kind, EventKind::Status { status } if status.is_settled())
+                        matches!(ev.kind, EventKind::Status { status, .. } if status.is_settled())
                     }
                 }
                 Ok(BusMessage::TaskUpdated(task)) if task.id == id => task.status.is_settled(),
@@ -986,7 +986,7 @@ pub(crate) mod tests {
                         Json(if after == 0 {
                             vec![message(id, 1)]
                         } else {
-                            vec![message(id, 2), event_fixture(id, 3, EventKind::Status { status: TaskStatus::Completed })]
+                            vec![message(id, 2), event_fixture(id, 3, EventKind::Status { status: TaskStatus::Completed, cancelled_by: None })]
                         })
                     }
                 }
@@ -1038,7 +1038,7 @@ pub(crate) mod tests {
                         Json(match after {
                             0 => vec![message(id, 1)],
                             2 => vec![message(id, 3), message(id, 4)],
-                            4 => vec![message(id, 5), event_fixture(id, 6, EventKind::Status { status: TaskStatus::Completed })],
+                            4 => vec![message(id, 5), event_fixture(id, 6, EventKind::Status { status: TaskStatus::Completed, cancelled_by: None })],
                             _ => vec![],
                         })
                     }

@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::git::{self, TaskReview};
 use crate::integrations::{self, Integrations, Remote};
-use crate::model::{BusMessage, OpenWorktree, Project, Task, TaskWorktree, WorktreeCheck, WorktreeReport, WorktreeState};
+use crate::model::{BusMessage, EventKind, OpenWorktree, Project, Task, TaskEvent, TaskWorktree, WorktreeCheck, WorktreeReport, WorktreeState};
 
 use super::{Manager, ManagerError, ProjectRepoStatus, Result, blocking, blocking_op};
 use crate::paths::expand_home;
@@ -316,6 +316,10 @@ impl Manager {
         // A tarefa foi lida antes de uma operação de git demorada: o que o usuário anotou nesse meio
         // tempo fica.
         self.inner.store.save_task_state(&mut task)?;
+        // A worktree já saiu: um log que não grava não desfaz isso.
+        if let Err(e) = self.log_worktree_closed(&task) {
+            tracing::warn!(task = %task.id, "falha ao gravar o fim da worktree no log: {e}");
+        }
         if task.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Merged)
             && let Err(e) = self.accept_merged(&task) {
             tracing::warn!(task = %task.id, "merge concluído, aceite pendente: {e}");
@@ -325,6 +329,18 @@ impl Manager {
             self.schedule_cleanup(task.id);
         }
         Ok(task)
+    }
+
+    /// O `Merging` de quem chama segura os turnos, e `claims`, quem grava com a tarefa parada (`notice_idle`).
+    fn log_worktree_closed(&self, task: &Task) -> Result<()> {
+        let Some(wt) = &task.worktree else { return Ok(()) };
+        let _claim = self.inner.claims.lock(task.id);
+        let commit = wt.commit.clone().filter(|_| wt.state == WorktreeState::Merged);
+        let kind = EventKind::WorktreeClosed { state: wt.state, commit };
+        let event = TaskEvent { task_id: task.id, seq: self.inner.store.last_seq(task.id)? + 1, ts: Utc::now(), kind };
+        self.inner.store.append_event(&event)?;
+        self.publish(BusMessage::TaskEvent(event));
+        Ok(())
     }
 
     /// Volta a tentar as limpezas de worktree que ficaram pendentes. Chamado na subida do daemon.

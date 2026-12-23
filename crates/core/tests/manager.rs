@@ -713,7 +713,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","total
     assert!(kinds.iter().any(|k| matches!(k, EventKind::Stderr { .. })));
     assert_eq!(
         kinds.last(),
-        Some(&&EventKind::Status { status: TaskStatus::Completed })
+        Some(&&EventKind::Status { status: TaskStatus::Completed, cancelled_by: None })
     );
     // seq é contínuo e crescente.
     assert!(events.windows(2).all(|w| w[1].seq == w[0].seq + 1));
@@ -1027,6 +1027,8 @@ async fn tarefa_isolada_roda_na_worktree_e_o_merge_traz_o_resultado() {
     assert_eq!(changes.iter().map(|c| (c.from_status, c.to_status)).collect::<Vec<_>>(), [(Some(TaskStatus::Review), Some(TaskStatus::Completed))]);
     let merged_wt = merged.worktree.unwrap();
     assert_eq!(merged_wt.state, av_core::WorktreeState::Merged);
+    let closed = EventKind::WorktreeClosed { state: av_core::WorktreeState::Merged, commit: merged_wt.commit.clone() };
+    assert!(merged_wt.commit.is_some() && kinds(&mgr, task.id).last() == Some(&closed));
     assert!(project.join("feito.txt").exists());
     assert!(!std::path::Path::new(&wt.path).exists());
     // O diff continua disponível depois do merge.
@@ -1125,6 +1127,8 @@ async fn descartar_ou_apagar_a_tarefa_remove_a_worktree() {
     assert_eq!(discarded.status, TaskStatus::Completed);
     let discarded = discarded.worktree.unwrap();
     assert_eq!(discarded.state, av_core::WorktreeState::Discarded);
+    let closed = EventKind::WorktreeClosed { state: av_core::WorktreeState::Discarded, commit: None };
+    assert_eq!(kinds(&mgr, first.id).last(), Some(&closed));
     assert!(!std::path::Path::new(&discarded.path).exists());
     assert!(mgr.task_review(first.id).await.is_err());
 
@@ -1311,6 +1315,79 @@ async fn subtarefa_entra_na_arvore_sem_passar_da_autonomia_do_pai() {
 
     mgr.delete_task(parent.id).unwrap();
     assert!(mgr.list_tasks(10, None, &all()).unwrap().is_empty());
+    cleanup(dir);
+}
+
+fn kinds(mgr: &Manager, id: Uuid) -> Vec<EventKind> {
+    mgr.events(id, None).unwrap().into_iter().map(|e| e.kind).collect()
+}
+
+/// Quem cancelou, pelo último estado do log.
+fn cancelled_by(mgr: &Manager, id: Uuid) -> Option<av_core::CancelledBy> {
+    kinds(mgr, id).into_iter().rev().find_map(|e| match e {
+        EventKind::Status { status, cancelled_by } => {
+            assert_eq!(status, TaskStatus::Cancelled);
+            Some(cancelled_by)
+        }
+        _ => None,
+    })?
+}
+
+#[tokio::test]
+async fn o_log_diz_quem_cancelou() {
+    use av_core::CancelledBy;
+
+    let dir = plain_dir();
+    let mgr = manager(fake_claude(ORCHESTRATED));
+    let parent = mgr
+        .submit(TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Full, ..spec() })
+        .unwrap();
+    let one = mgr.delegate(parent.id, delegation("espera")).unwrap();
+    let two = mgr.delegate(parent.id, delegation("espera")).unwrap();
+    running(&mgr, one.id).await;
+    let args = serde_json::json!({ "id": one.id.to_string() });
+    av_core::orchestration::call(&mgr, parent.id, "cancel", &args).await.unwrap();
+    wait_terminal(&mgr, one.id).await;
+    assert_eq!(cancelled_by(&mgr, one.id), Some(CancelledBy::Parent));
+
+    // A subtarefa que cai junto leva quem cancelou o pai.
+    mgr.cancel(parent.id).unwrap();
+    for id in [parent.id, two.id] {
+        wait_terminal(&mgr, id).await;
+        assert_eq!(cancelled_by(&mgr, id), Some(CancelledBy::User));
+    }
+    cleanup(dir);
+}
+
+#[tokio::test]
+async fn mudar_as_opcoes_do_turno_fica_no_log_antes_da_mensagem() {
+    use av_core::{SettingChange, TurnSetting};
+
+    let mgr = manager(fake_claude(ORCHESTRATED));
+    let dir = plain_dir();
+    let task = mgr.submit(TaskSpec { prompt: "oi".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Full, ..spec() }).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    let options = av_core::MessageOptions { effort: Some("high".into()), autonomy: Some(Autonomy::ReadOnly), ..Default::default() };
+    mgr.send_message_with(task.id, "de novo".into(), options.clone()).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    // As mesmas opções outra vez não são mudança.
+    mgr.send_message_with(task.id, "mais uma".into(), options).unwrap();
+    wait_terminal(&mgr, task.id).await;
+
+    let log = kinds(&mgr, task.id);
+    let at = log.iter().position(|e| matches!(e, EventKind::SettingsChanged { .. })).expect("a mudança no log");
+    assert_eq!(
+        log[at],
+        EventKind::SettingsChanged {
+            changes: vec![
+                SettingChange { setting: TurnSetting::Effort, from: None, to: Some("high".into()) },
+                SettingChange { setting: TurnSetting::Autonomy, from: Some("full".into()), to: Some("read_only".into()) },
+            ]
+        }
+    );
+    let message = log.iter().position(|e| matches!(e, EventKind::UserMessage { text, .. } if text == "de novo")).unwrap();
+    assert!(at < message);
+    assert_eq!(log.iter().filter(|e| matches!(e, EventKind::SettingsChanged { .. })).count(), 1);
     cleanup(dir);
 }
 
@@ -2928,7 +3005,7 @@ async fn cancelar_tarefa_esperando_sem_filhas_grava_o_fim_na_hora() {
         assert!(done.finished_at > task.finished_at);
         let messages: Vec<_> = std::iter::from_fn(|| bus.try_recv().ok()).collect();
         assert!(matches!(&messages[..], [BusMessage::TaskEvent(e), BusMessage::TaskUpdated(t)]
-            if e.kind == EventKind::Status { status: TaskStatus::Cancelled } && t.status == TaskStatus::Cancelled), "{messages:?}");
+            if e.kind == EventKind::Status { status: TaskStatus::Cancelled, cancelled_by: Some(av_core::CancelledBy::User) } && t.status == TaskStatus::Cancelled), "{messages:?}");
         assert_eq!(mgr.events(task.id, None).unwrap().len(), 1);
         let changes = mgr.changes(seq, 10).unwrap().changes;
         assert_eq!(changes.iter().map(|c| (c.from_status, c.to_status)).collect::<Vec<_>>(), [(Some(status), Some(TaskStatus::Cancelled))]);
@@ -3348,6 +3425,8 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"retomado"}
     let marked = mgr.get_task(running.id).unwrap();
     assert_eq!(marked.status, TaskStatus::Failed);
     assert!(marked.interrupted);
+    let failed = EventKind::Status { status: TaskStatus::Failed, cancelled_by: None };
+    assert_eq!(kinds(&mgr, running.id), [EventKind::Interrupted, failed], "a queda fica no log");
     mgr.send_message(running.id, "Continue de onde parou.".into()).unwrap();
     let done = wait_terminal(&mgr, running.id).await;
     assert!(!done.interrupted);
@@ -5206,10 +5285,13 @@ echo "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":$total,\"cached_i
     assert_eq!(first.tokens.unwrap().input, 100);
     let context = first.context.expect("contexto lido da sessão");
     assert_eq!((context.used, context.window), (42, Some(258_400)));
+    let logged = |id| kinds(&mgr, id).iter().filter(|e| **e == EventKind::Context { used: Some(42), window: Some(258_400) }).count();
+    assert_eq!(logged(task.id), 1);
     mgr.send_message(task.id, "e agora?".into()).unwrap();
     let done = wait_terminal(&mgr, task.id).await;
     assert_eq!((done.tokens.unwrap().input, done.tokens.unwrap().output), (150, 10));
     assert_eq!(done.usage_by_model.iter().map(|u| u.tokens.input).sum::<u64>(), 150);
+    assert_eq!(logged(task.id), 2, "um por turno, mesmo igual ao anterior");
 }
 
 /// Antigravity falso: o `result` informa o total da conversa, como a CLI real (`num_turns` conta os turnos), e o

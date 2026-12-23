@@ -290,6 +290,8 @@ struct Inner {
     /// A mensagem da fila que o usuário mandou entregar já (ADR 0030), por tarefa: o `Runner` da sessão viva a
     /// escreve no meio do turno se ela ainda é a primeira da fila. Trava folha.
     send_now: Mutex<HashMap<Uuid, Uuid>>,
+    /// Quem pediu o cancelamento de cada tarefa que está parando, até o fim do turno dela. Trava folha.
+    cancelled_by: Mutex<HashMap<Uuid, crate::model::CancelledBy>>,
     /// Hora do último evento de cada tarefa com a CLI aberta (para achar agent parado).
     activity: Mutex<HashMap<Uuid, chrono::DateTime<Utc>>>,
     force_wake: tokio::sync::Notify,
@@ -694,13 +696,19 @@ impl Manager {
                     task_id: task.id, seq, ts: Utc::now(), kind: crate::model::EventKind::Terminal { open: false },
                 })?;
                 task.finished_at = Some(Utc::now());
-                store.close_turn(&mut task, TaskStatus::Completed, None)?;
+                store.close_turn(&mut task, TaskStatus::Completed, None, None)?;
                 continue;
+            }
+            let seq = store.last_seq(task.id)?;
+            let failed = crate::model::EventKind::Status { status: TaskStatus::Failed, cancelled_by: None };
+            for (seq, kind) in (seq + 1..).zip([crate::model::EventKind::Interrupted, failed]) {
+                store.append_event(&crate::model::TaskEvent { task_id: task.id, seq, ts: Utc::now(), kind })?;
             }
             task.status = TaskStatus::Failed;
             task.finished_at = Some(Utc::now());
             task.summary = Some(INTERRUPTED_SUMMARY.into());
-            task.retry = None;            // Uma executora planejada também pode recuperar o pedido sem sessão registrada.
+            task.retry = None;
+            // Uma executora planejada também pode recuperar o pedido sem sessão registrada.
             task.interrupted = task.session_id.is_some() || (task.parent_id.is_some()
                 && store.read_work(|conn| crate::store::work::execution_item_id(conn, task.id))?.is_some());
             task.closed_at = None;
@@ -775,6 +783,7 @@ impl Manager {
                 claims: KeyLocks::default(),
                 verifying: KeyLocks::default(),
                 send_now: Mutex::default(),
+                cancelled_by: Mutex::default(),
                 merging: Mutex::default(),
                 subtask_slots: Default::default(),
                 children: Mutex::new(HashMap::new()),

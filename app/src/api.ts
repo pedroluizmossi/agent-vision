@@ -185,6 +185,8 @@ import type { DeliveryGroup, PlannedWorkCheck } from "@/bindings/core";
 export type { DeliveryGroup, PlannedWorkCheck };
 import type { ContinuousDecision, ContinuousMode, ContinuousPolicy, ContinuousReason, ContinuousRun, ContinuousState } from "@/bindings/core";
 export type { ContinuousDecision, ContinuousMode, ContinuousPolicy, ContinuousReason, ContinuousRun, ContinuousState };
+import type { CancelledBy, SettingChange } from "@/bindings/core";
+export type { CancelledBy, SettingChange };
 import type { ServiceDraft } from "@/bindings/core";
 export type { ServiceDraft };
 import type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, ToolRule } from "@/bindings/core";

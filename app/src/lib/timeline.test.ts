@@ -197,3 +197,37 @@ test("entrega, turno da CLI, volta, terminal, aviso e falha viram passos; ruído
   ]);
   expect(steps.at(-1)!.isError).toBe(true);
 });
+
+test("os eventos do daemon viram passos, com quem cancelou e o que mudou", () => {
+  const log = [
+    { type: "user_message", text: "oi", ts: at(0) },
+    { type: "retry", attempt: 2, max: 10, reason: "overloaded (529)", ts: at(5) },
+    { type: "message", text: "pronto", ts: at(9) },
+    { type: "compacted", trigger: "auto", before: 900, after: 100, duration_ms: 4000, ts: at(20) },
+    { type: "context", used: 100, window: 1000, ts: at(21) },
+    { type: "status", status: "cancelled", cancelled_by: "parent", ts: at(22) },
+    { type: "settings_changed", changes: [{ setting: "model", from: null, to: "opus" }], ts: at(30) },
+    { type: "settings_changed", changes: [{ setting: "model", from: "opus", to: null }, { setting: "effort", from: null, to: "high" }], ts: at(31) },
+    { type: "interrupted", ts: at(40) },
+    { type: "worktree_closed", state: "merged", commit: "0123456789abcdef", ts: at(50) },
+    { type: "worktree_closed", state: "discarded", ts: at(51) },
+  ].map((e, i) => ({ ...e, task_id: "t1", seq: i + 1 }) as TaskEvent);
+  const { steps } = buildTimeline(log, { origin: start, running: false, now: start });
+  expect(steps.map((s) => [s.kind, s.start, s.duration])).toEqual([
+    ["user", 0, 5000],
+    ["retry", 5000, 4000],
+    ["message", 9000, 11_000],
+    ["compacted", 16_000, 4000],
+    ["cancelled", 22_000, 0],
+    ["settings", 31_000, 0],
+    ["interrupted", 40_000, 0],
+    ["merged", 50_000, 0],
+    ["discarded", 51_000, 0],
+  ]);
+  const [, retry, , compacted, cancelled, settings, , merged] = steps;
+  expect(retry).toMatchObject({ attempt: { number: 2, max: 10 }, summary: "overloaded (529)" });
+  expect(compacted!.tokens).toEqual({ before: 900, after: 100 });
+  expect(cancelled!.cancelledBy).toBe("parent");
+  expect(settings!.changes).toEqual([{ setting: "effort", from: null, to: "high" }]);
+  expect(merged!.summary).toBe("01234567");
+});

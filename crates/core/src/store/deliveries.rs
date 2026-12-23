@@ -12,7 +12,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use uuid::Uuid;
 
 use super::{Store, UNSETTLED, has_column, keep_user_fields, upsert_task, utc};
-use crate::model::{Delivery, DeliveryReason, DeliveryState, EventKind, Task, TaskEvent, TaskStatus};
+use crate::model::{CancelledBy, Delivery, DeliveryReason, DeliveryState, EventKind, Task, TaskEvent, TaskStatus};
 
 /// Abertas com a CLI do pai fechada. `sending` só existe com um turno aberto.
 const WAITING: &str = "('pending', 'ready', 'held')";
@@ -234,8 +234,8 @@ impl Store {
     }
 
     /// Fecha um turno: acerta as entregas que ele levou, calcula o estado e grava, tudo numa transação. Com
-    /// `seq`, o evento de estado entra junto.
-    pub(crate) fn close_turn(&self, task: &mut Task, status: TaskStatus, seq: Option<u64>) -> anyhow::Result<Option<TaskEvent>> {
+    /// `seq`, o evento de estado entra junto, com quem cancelou (`by`).
+    pub(crate) fn close_turn(&self, task: &mut Task, status: TaskStatus, seq: Option<u64>, by: Option<CancelledBy>) -> anyhow::Result<Option<TaskEvent>> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let id = task.id.to_string();
@@ -266,7 +266,8 @@ impl Store {
         let before = task.status;
         task.status = turn_state(&tx, task, status)?;
         task.closed_at = task.closed_at.filter(|_| crate::model::Task::keeps_closed(before, task.status));
-        let event = seq.map(|seq| TaskEvent { task_id: task.id, seq, ts: Utc::now(), kind: EventKind::Status { status: task.status } });
+        let cancelled_by = by.filter(|_| task.status == TaskStatus::Cancelled);
+        let event = seq.map(|seq| TaskEvent { task_id: task.id, seq, ts: Utc::now(), kind: EventKind::Status { status: task.status, cancelled_by } });
         if let Some(event) = &event {
             super::insert_event(&tx, event)?;
         }
@@ -623,12 +624,12 @@ mod tests {
         let text = "quem delegou terminou com falha; o próximo turno dele que acabar bem entrega";
         store.hold_ready(parent.id, DeliveryReason::NoSession, text).unwrap();
         assert_eq!(store.turn_state(&parent, TaskStatus::Completed).unwrap(), TaskStatus::Blocked);
-        store.close_turn(&mut parent, TaskStatus::Completed, None).unwrap();
+        store.close_turn(&mut parent, TaskStatus::Completed, None, None).unwrap();
         assert_eq!(store.deliveries(parent.id).unwrap()[0].state, DeliveryState::Held);
         store.release_held(parent.id).unwrap();
         store.hold_ready(parent.id, DeliveryReason::ParentFailed, "um texto qualquer").unwrap();
         assert_eq!(store.turn_state(&parent, TaskStatus::Completed).unwrap(), TaskStatus::Waiting);
-        store.close_turn(&mut parent, TaskStatus::Completed, None).unwrap();
+        store.close_turn(&mut parent, TaskStatus::Completed, None, None).unwrap();
         let row = &store.deliveries(parent.id).unwrap()[0];
         assert_eq!((row.state, &row.reason, row.reason_code), (DeliveryState::Ready, &None, None));
     }
