@@ -35,6 +35,7 @@ beforeEach(() => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false }));
   vi.restoreAllMocks();
   vi.stubGlobal("WebSocket", FakeSocket);
+  vi.spyOn(api, "taskPullCandidates").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, completed: 1 });
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
@@ -106,4 +107,36 @@ test("commit de fora no branch pede confirmação antes de refazer", async () =>
   expect(publish).toHaveBeenCalledTimes(1);
   fireEvent.click(dialog.getByRole("button", { name: "Refazer o branch" }));
   await waitFor(() => expect(publish).toHaveBeenLastCalledWith(open.id, true));
+});
+
+test("oferece vincular o PR da worktree em vez de publicar outra vez", async () => {
+  vi.mocked(api.taskPullCandidates).mockResolvedValue([pull]);
+  const link = vi.spyOn(api, "linkTaskPull").mockResolvedValue({ ...task, pull });
+  const publish = vi.spyOn(api, "publishTaskPull");
+  renderApp(task);
+  const attach = await screen.findByRole("button", { name: "Vincular #7" });
+  expect(screen.queryByRole("button", { name: "Abrir pull request" })).toBeNull();
+  fireEvent.click(attach);
+  await screen.findByRole("button", { name: "Atualizar pull request" });
+  expect(link).toHaveBeenCalledWith(task.id, pull.url);
+  expect(publish).not.toHaveBeenCalled();
+});
+
+test("o vínculo manual substitui um PR fechado pela URL de outro aberto", async () => {
+  const link = vi.spyOn(api, "linkTaskPull").mockResolvedValue({ ...task, pull });
+  renderApp({ ...task, pull: { ...pull, number: 8, state: "closed" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Vincular um pull request existente" }));
+  fireEvent.change(screen.getByLabelText("Número ou URL do PR"), { target: { value: pull.url } });
+  fireEvent.click(screen.getByRole("button", { name: "Vincular pull request" }));
+  await screen.findByRole("button", { name: "Atualizar pull request" });
+  expect(link).toHaveBeenCalledWith(task.id, pull.url);
+});
+
+test("falha de consulta não vira lista vazia e permite tentar de novo", async () => {
+  vi.mocked(api.taskPullCandidates).mockRejectedValueOnce(new Error("offline"));
+  renderApp(task);
+  const retry = await screen.findByRole("button", { name: "Tentar novamente" });
+  expect(screen.queryByRole("button", { name: "Abrir pull request" })).toBeNull();
+  fireEvent.click(retry);
+  await screen.findByRole("button", { name: "Abrir pull request" });
 });

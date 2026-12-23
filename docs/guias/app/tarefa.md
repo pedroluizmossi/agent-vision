@@ -322,8 +322,15 @@ Depois de mesclar ou descartar, a conversa não pode ser retomada; reenvie como 
 
 ### Pull request
 
-Na seção **Ambiente** dos detalhes, a tarefa em revisão tem **Abrir pull request**: publica o que ela mudou
-numa branch do GitHub e abre o PR, com a worktree ainda aberta. Depois disso o bloco mostra o PR, o estado dele e
+Na seção **Ambiente** dos detalhes, o app procura PRs abertos na branch da worktree e na branch que
+o agent-vision usaria para publicar. Se o agent já abriu um PR, confira o link e escolha **Vincular #42**
+para acompanhar o PR de número 42. Para outra branch, use **Vincular um pull request existente** e
+informe o número ou a URL. As duas branches precisam estar no mesmo repositório da tarefa.
+O vínculo também pode substituir um PR fechado. Vincular não publica mudanças.
+
+Se a consulta não encontrar um PR e a tarefa ainda não tiver vínculo, **Abrir pull request** publica
+o que a tarefa mudou numa branch do GitHub e abre o PR, com a worktree ainda aberta. O daemon
+repete a consulta antes de criar o PR. Depois disso o bloco mostra o PR, o estado dele e
 os checks do CI, com **Enviar falhas do CI ao agent** (continua a conversa com o que falhou), **Atualizar pull
 request** (publica a correção) e **Consultar o pull request agora**. As mesmas ações estão no menu da tarefa.
 Como a publicação é feita e quando ela é recusada estão em

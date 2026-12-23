@@ -139,7 +139,7 @@ export const TASK_ACTIONS: ActionDef[] = [
   // O pull request da tarefa isolada (ADR 0038): publicar é sempre pedido do usuário, com confirmação.
   task({
     id: "task.pull.publish", full: true, title: "pull.open", icon: GitPullRequestArrowIcon, menu: [2, 5], confirm: () => "pull.openConfirm",
-    titleFor: (ctx) => (taskOf(ctx)?.pull ? "pull.update" : "pull.open"),
+    titleFor: (ctx) => taskOf(ctx)?.pull ? "pull.update" : ctx.surface === "button" ? "pull.open" : "pull.checkAndOpen",
     visible: (task) => canPublish(task),
   }),
   task({

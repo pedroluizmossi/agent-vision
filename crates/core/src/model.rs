@@ -659,7 +659,7 @@ pub struct TaskPull {
     pub owner: String,
     pub repo: String,
     pub branch: String,
-    /// O último commit que o daemon pôs no branch. Atualizar o PR só move o branch se ele ainda estiver aqui.
+    /// O commit no vínculo ou na última publicação. Atualizar só move o branch se ele ainda estiver aqui.
     pub commit: String,
     #[serde(default)]
     pub state: crate::bots::PublishedState,
@@ -671,6 +671,9 @@ pub struct TaskPull {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub checked_at: Option<DateTime<Utc>>,
+    // Até a primeira publicação pelo daemon, o commit vinculado precisa estar na worktree.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub linked: bool,
 }
 
 /// Os checks de um PR, contados, e os que falharam.

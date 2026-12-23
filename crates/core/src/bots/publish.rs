@@ -227,6 +227,11 @@ fn pull_in(text: &str, owner: &str, repo: &str) -> Option<PullRef> {
 
 /// Publica: confere os arquivos contra o branch padrão do GitHub, cria blobs, tree, commit e o branch, e abre o PR.
 pub async fn publish(gh: &Path, request: &PublishRequest<'_>) -> Result<PublishedPull, PublishError> {
+    publish_to(gh, None, request).await
+}
+
+/// Atualizar uma branch vinculada já atualiza o PR, mesmo se o destino não for o branch padrão.
+pub(crate) async fn publish_to(gh: &Path, existing: Option<u32>, request: &PublishRequest<'_>) -> Result<PublishedPull, PublishError> {
     let (owner, repo) = (request.owner, request.repo);
     check_repo(owner, repo)?;
     if !valid_ref_name(request.branch) {
@@ -237,6 +242,9 @@ pub async fn publish(gh: &Path, request: &PublishRequest<'_>) -> Result<Publishe
     }
     let api = |rest: &str| format!("repos/{owner}/{repo}/{rest}");
     let base_branch = default_branch(gh, owner, repo).await?;
+    if existing.is_some() && request.branch == base_branch {
+        return Err(PublishError::Stale("a publicação não pode mover o branch padrão do repositório".into()));
+    }
     let onto = &request.onto;
     if !valid_sha(onto.tree_of, 40) || !valid_sha(onto.parent, 40) {
         return Err(anyhow!("commit de partida inválido").into());
@@ -301,6 +309,15 @@ pub async fn publish(gh: &Path, request: &PublishRequest<'_>) -> Result<Publishe
         gh_text(gh, &["api", &api(&format!("git/refs/heads/{}", request.branch)), "--method", "PATCH", "--input", "-", "--jq", ".ref"], Some(serde_json::to_vec(&update).map_err(anyhow::Error::from)?)).await?;
     }
 
+    if let Some(number) = existing {
+        return Ok(PublishedPull {
+            url: format!("https://github.com/{owner}/{repo}/pull/{number}"),
+            number,
+            branch: request.branch.to_owned(),
+            state: PublishedState::Open,
+            commit: Some(commit),
+        });
+    }
     let title = one_line(request.title, MAX_TITLE_CHARS);
     let pull = match gh_text(gh, &[
         "pr", "create",

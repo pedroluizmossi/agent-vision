@@ -228,6 +228,7 @@ mod tests {
             owner: "o".into(),
             repo: "r".into(),
             branch: "av/x".into(),
+            linked: false,
             commit: "a".repeat(40),
             state: PublishedState::Open,
             checks: None,

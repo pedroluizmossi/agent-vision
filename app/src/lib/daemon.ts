@@ -123,6 +123,7 @@ export {
   useWorktreeChecks,
   useMergeWorktree,
   useTaskPull,
+  usePullLink,
   useDiscardWorktree,
   useDeleteTask,
 } from "./daemon/mutations";
