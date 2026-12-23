@@ -158,7 +158,7 @@ pub struct Permissions {
     pub network: bool,
     #[serde(default)]
     pub scopes: Vec<String>,
-    /// Teto da autonomia das tarefas que ele cria; só existe com `tasks:write` (padrão `read_only`).
+    /// Teto da autonomia das tarefas que ele cria; só existe com `tasks:write` ou `workflows:run` (padrão `read_only`).
     #[serde(default)]
     pub max_autonomy: Option<Autonomy>,
 }
@@ -265,9 +265,9 @@ fn check_permissions(raw: RawPermissions, is_known_scope: &dyn Fn(&str) -> bool)
         return Err(format!("escopo desconhecido em `permissions.scopes`: {}", clip(unknown, 64)));
     }
     let permissions = Permissions { network: raw.network, scopes: raw.scopes, max_autonomy: raw.max_autonomy }.normalized();
-    let creates_tasks = permissions.scopes.iter().any(|s| s == "tasks:write");
+    let creates_tasks = permissions.scopes.iter().any(|s| matches!(s.as_str(), "tasks:write" | "workflows:run"));
     match (creates_tasks, permissions.max_autonomy) {
-        (false, Some(_)) => Err("`permissions.max_autonomy` só vale com o escopo `tasks:write`".into()),
+        (false, Some(_)) => Err("`permissions.max_autonomy` só vale com os escopos `tasks:write` ou `workflows:run`".into()),
         (true, None) => Ok(Permissions { max_autonomy: Some(Autonomy::ReadOnly), ..permissions }),
         _ => Ok(permissions),
     }
@@ -709,6 +709,21 @@ actions = [{id="painel",label="Painel",location="screen",sidebar=true,badge=true
     fn autonomia_sem_tasks_write_e_recusada() {
         let manifesto = VALIDO.replace("\"tasks:write\", ", "");
         assert!(erro(&manifesto).contains("max_autonomy"));
+    }
+
+    #[test]
+    fn workflows_run_aceita_max_autonomy_e_cai_para_so_leitura_sem_ela() {
+        let com = VALIDO
+            .replace("\"tasks:write\", ", "\"workflows:run\", ")
+            .replace("max_autonomy = \"edit\"", "max_autonomy = \"full\"");
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = plugin_dir(tmp.path(), "workflow", &com);
+        assert_eq!(load(&dir, &known).unwrap().permissions.max_autonomy, Some(Autonomy::Full));
+
+        let sem = com.replace("max_autonomy = \"full\"\n", "");
+        let tmp2 = tempfile::tempdir().unwrap();
+        let dir2 = plugin_dir(tmp2.path(), "workflow", &sem);
+        assert_eq!(load(&dir2, &known).unwrap().permissions.max_autonomy, Some(Autonomy::ReadOnly));
     }
 
     #[test]

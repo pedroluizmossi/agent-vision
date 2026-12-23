@@ -2576,7 +2576,7 @@ pub fn plugin_permissions_for_host(m: &crate::plugin::ManifestView, changes: &[S
     if let Some(autonomy) = &p.max_autonomy {
         out.push_str(&format!("Autonomia máxima das tarefas que ele cria: {}\n", plugin_autonomy_text(autonomy)));
     }
-    if p.scopes.iter().any(|s| s == "tasks:write") {
+    if p.scopes.iter().any(|s| matches!(s.as_str(), "tasks:write" | "workflows:run")) {
         out.push_str(&format!(
             "Atenção: este plugin pode executar código. As tarefas que ele cria rodam agents fora do sandbox, com até \"{}\".\n",
             plugin_autonomy_text(p.max_autonomy.as_deref().unwrap_or("read_only"))
@@ -2789,6 +2789,14 @@ mod plugin_tests {
         let text = plugin_permissions(&m, &[], &[]);
         assert!(text.contains("Escopos da API: nenhum\n") && text.contains("Oferece: nada além de rodar\n"));
         assert!(!text.contains("executar código") && !text.contains("Autonomia"));
+
+        // `workflows:run` também executa código e precisa exibir o aviso.
+        let mut wf = manifest();
+        wf.permissions.scopes = vec!["workflows:run".into()];
+        wf.permissions.max_autonomy = Some("full".into());
+        let text = plugin_permissions(&wf, &[], &[("workflows:run", "Rodar workflows")]);
+        assert!(text.contains("pode executar código"), "{text}");
+        assert!(text.contains("total (sem sandbox nem aprovações)"), "{text}");
     }
 
     #[test]

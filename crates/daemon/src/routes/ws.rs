@@ -52,9 +52,13 @@ fn parse_watch(text: &str) -> Option<HashSet<Uuid>> {
 fn wanted(caller: &Caller, watching: Option<&HashSet<Uuid>>, msg: &BusMessage) -> bool {
     match (watching, msg) {
         (_, BusMessage::JobChanged(job)) => super::jobs::visible(caller, job),
-        (_, BusMessage::ServiceSuggestionsChanged { .. }) => caller.is_master(),
+        (_, BusMessage::ServiceSuggestionsChanged { .. } | BusMessage::ServicesChanged | BusMessage::PluginsChanged) => {
+            caller.is_master()
+        }
         // As mudanças do assistente seguem as rotas delas: só o token mestre (ADR 0039).
         (_, BusMessage::AssistantActions { .. }) => caller.is_master(),
+        // Limites das contas e sessões locais das CLIs: só a quem tem `stats:read`, como na REST.
+        (_, BusMessage::LimitsUpdated(_) | BusMessage::SessionsChanged(_)) => caller.has_scope("stats:read"),
         // Títulos e endereços dos work items: só a quem lê work items, como `GET /api/work-watch`.
         (_, BusMessage::WorkWatchChanged { .. }) => caller.has_scope("work_items:read"),
         (_, BusMessage::WorkflowsChanged | BusMessage::WorkflowRunChanged { .. }) => caller.has_scope("workflows:read"),
@@ -170,6 +174,24 @@ mod tests {
             assert!(wanted(&Caller::Master, None, &event));
             assert!(wanted(&reader("workflows:read"), None, &event));
             assert!(!wanted(&reader("events:read"), None, &event));
+        }
+        // Limites e sessões exigem `stats:read`; serviços e plugins são só do mestre.
+        let limits = BusMessage::LimitsUpdated(av_core::AgentLimits {
+            agent: av_core::AgentKind::ClaudeCode,
+            account: None,
+            plan: None,
+            limits: Vec::new(),
+            updated_at: chrono::Utc::now(),
+        });
+        for event in [limits, BusMessage::SessionsChanged(Vec::new())] {
+            assert!(wanted(&Caller::Master, None, &event));
+            assert!(wanted(&reader("stats:read"), None, &event));
+            assert!(!wanted(&reader("events:read"), None, &event));
+        }
+        for event in [BusMessage::PluginsChanged, BusMessage::ServicesChanged] {
+            assert!(wanted(&Caller::Master, None, &event));
+            assert!(!wanted(&reader("events:read"), None, &event));
+            assert!(!wanted(&reader("stats:read"), None, &event));
         }
     }
 
