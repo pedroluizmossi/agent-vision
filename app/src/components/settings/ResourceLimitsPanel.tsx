@@ -58,7 +58,7 @@ export function ResourceLimitsPanel() {
   };
   return (
     <PanelBlock id="settings-resource-limits" title={t("resourceLimits.title")} description={t("resourceLimits.description")}>
-      <Field className="flex items-center justify-between gap-4">
+      <Field className="flex-row items-center justify-between gap-4">
         <FieldLabel>{t("resourceLimits.enabled")}</FieldLabel>
         <Switch checked={value.enabled} disabled={!supported && !value.enabled} onCheckedChange={(enabled) => patch({ enabled })}>
           <SwitchThumb />
@@ -72,7 +72,7 @@ export function ResourceLimitsPanel() {
           <p className="text-muted-fg text-xs">{t("resourceLimits.scope")}</p>
         </>
       )}
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      {(dirty || save.isError || save.isSuccess || (settings.enabled && !active)) && <div className="flex flex-wrap items-center justify-end gap-2">
         {save.isError && <p role="alert" className="text-failed me-auto text-sm">{save.error.message}</p>}
         {!dirty && !save.isError && settings.enabled && !active && (
           <p role="alert" className="text-failed me-auto text-sm">{t("resourceLimits.inactive")}</p>
@@ -81,7 +81,7 @@ export function ResourceLimitsPanel() {
         <Button onClick={() => save.mutate(value)} disabled={!dirty || save.isPending} className="bg-primary text-primary-fg border-primary">
           {t("resourceLimits.save")}
         </Button>
-      </div>
+      </div>}
     </PanelBlock>
   );
 }
