@@ -77,6 +77,7 @@ export {
 } from "./daemon/task-sync";
 export {
   useTaskPartial,
+  useTaskPartialMode,
   type Connection,
   useDaemonSync,
   useBusReceipts,

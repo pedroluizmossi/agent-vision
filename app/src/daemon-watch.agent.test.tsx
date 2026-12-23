@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task, type TaskEvent } from "@/api";
-import { eventsQuery, keys, useDaemonSync } from "@/lib/daemon";
+import { eventsQuery, keys, useDaemonSync, useTaskPartial, useTaskPartialMode } from "@/lib/daemon";
 import { createTranscript, eventsToMessages, updateTranscript } from "@/lib/transcript";
 import { taskDefaults } from "@/test/fixtures";
 
@@ -149,4 +149,26 @@ test("refaz a conversa se o delta falhar e conserva o que chegou pelo WS durante
   });
   await waitFor(() => expect(qc.getQueryData(keys.events(id))).toEqual(log));
   expect(fetched.mock.calls).toEqual([[id], [id, 1], [id]]);
+});
+
+test("a tela acompanha só as mudanças de estado enquanto o transcript recebe todo o texto", async () => {
+  const qc = new QueryClient();
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+  const renderMode = vi.fn(() => useTaskPartialMode("a"));
+  const mode = renderHook(renderMode, { wrapper });
+  const text = renderHook(() => useTaskPartial("a"), { wrapper });
+  const write = (value: string, thinking: boolean) => {
+    qc.setQueryData(keys.partial("a"), { task_id: "a", seq: 1, text: value, thinking });
+  };
+
+  write("plano", true);
+  await waitFor(() => expect(mode.result.current).toBe("thinking"));
+  write("olá", false);
+  await waitFor(() => expect(mode.result.current).toBe("writing"));
+  renderMode.mockClear();
+  write("olá mundo", false);
+  await waitFor(() => expect(text.result.current?.text).toBe("olá mundo"));
+  expect(renderMode).not.toHaveBeenCalled();
+  qc.setQueryData(keys.partial("a"), null);
+  await waitFor(() => expect(mode.result.current).toBeNull());
 });

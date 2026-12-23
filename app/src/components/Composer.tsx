@@ -31,7 +31,7 @@ import { commandsOf } from "@/lib/slash-commands";
 import { useSlashCommands } from "./SlashCommandPicker";
 import { QUESTION_TOOL } from "@/lib/questions";
 import { openPermission } from "@/lib/transcript";
-import { turnStatus, type TurnStatus } from "@/lib/turn-status";
+import { turnStatus, type PartialMode, type TurnStatus } from "@/lib/turn-status";
 import { PermissionCard } from "./PermissionCard";
 import { retryText } from "./WaitReason";
 import { PlanBox } from "./PlanBox";
@@ -72,6 +72,7 @@ export function Composer({
   columnWidth,
   inputRef,
   startup,
+  partialMode,
   history,
   lastRequest,
   closed,
@@ -84,6 +85,7 @@ export function Composer({
   columnWidth?: number | string;
   inputRef?: React.Ref<HTMLTextAreaElement>;
   startup: Startup | null;
+  partialMode?: PartialMode;
   history: string[];
   lastRequest: LastRequest | null;
   closed: boolean;
@@ -100,7 +102,7 @@ export function Composer({
   const { t } = useTranslation();
   const running = !isIdle(task.status);
   const { text, setText } = useTaskDraft(task);
-  const status = useMemo(() => turnStatus(task, messages), [task, messages]);
+  const status = useMemo(() => turnStatus(task, messages, partialMode), [task, messages, partialMode]);
   const permission = useMemo(() => task.status === "running" ? openPermission(messages) : null, [task.status, messages]);
   // As perguntas que o agent registrou, e a do fim do turno, em que a outra resposta é o próprio campo.
   const questions = questionsForUser(task);

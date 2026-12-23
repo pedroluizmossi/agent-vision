@@ -29,7 +29,7 @@ import { subtaskFace, TaskCli, TaskFace, TaskFaceLine } from "./TaskFace";
 import { Composer, useActiveSubtasks } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
 import { PluginChat, MessageActions, MessageDraft } from "./PluginSurfaces";
-import { Transcript } from "./Transcript";
+import { LiveTranscript } from "./Transcript";
 import { taskRoots } from "./ChangedFiles";
 import { ConversationHeader } from "./ConversationHeader";
 import { WaitReason } from "./WaitReason";
@@ -172,7 +172,7 @@ export function ChatView({ task, compact = false, details }: {
             <MessageDraft cwd={task.cwd} update={closed ? undefined : update}>
               <MessageActions key={task.id} task={compact ? undefined : task.id}>
                 <TaskFileLinks task={task}>
-                  <Transcript key={task.id} messages={chat.messages} running={liveRunning} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)}
+                  <LiveTranscript streaming={running} key={task.id} messages={chat.messages} running={liveRunning} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)}
                     face={<TaskFaceLine task={task} />} taskFace={(id) => subtaskFace(tree, id)} extras={bots.extras} />
                 </TaskFileLinks>
               </MessageActions>
@@ -193,6 +193,7 @@ export function ChatView({ task, compact = false, details }: {
       <Composer
         task={task}
         startup={chat.startup}
+        partialMode={chat.partialMode}
         history={chat.history}
         lastRequest={chat.lastRequest}
         closed={closed}

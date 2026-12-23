@@ -70,7 +70,7 @@ import { BotOriginBadge } from "./bots/BotOrigin";
 import { WorkflowOriginBadge } from "./workflows/WorkflowOrigin";
 import { timeoutLabel } from "@/lib/timeout";
 import { TaskLabels } from "./TaskLabels";
-import { RESULT_ID, Transcript, type TaskResult } from "./Transcript";
+import { RESULT_ID, LiveTranscript, type TaskResult } from "./Transcript";
 import { taskRoots } from "./ChangedFiles";
 import { Composer } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
@@ -308,7 +308,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                 <MessageDraft cwd={task.cwd} update={archived || worktreeClosed ? undefined : update}>
                   <MessageActions key={task.id} task={task.id}>
                     <TaskFileLinks task={task}>
-                      <Transcript messages={chat.messages} running={running} result={result} taskId={task.id} roots={taskRoots(task)}
+                      <LiveTranscript streaming={running} messages={chat.messages} running={running} result={result} taskId={task.id} roots={taskRoots(task)}
                         taskLabel={(id) => labels.get(id)} taskFace={(id) => subtaskFace(tree, id)} face={<TaskFaceLine task={task} />} awaiting={task.status === "waiting" ? pending : 0}
                         permissionDock={!archived} extras={bots.extras} />
                     </TaskFileLinks>
@@ -344,6 +344,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         columnWidth="var(--av-transcript-w, 100%)"
         inputRef={composer}
         startup={chat.startup}
+        partialMode={chat.partialMode}
         history={chat.history}
         lastRequest={chat.lastRequest}
         closed={worktreeClosed}
