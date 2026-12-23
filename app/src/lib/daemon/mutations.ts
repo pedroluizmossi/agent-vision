@@ -245,10 +245,29 @@ export function useTaskPull() {
   const qc = useQueryClient();
   const run = (fn: (id: string) => Promise<Task>) => (id: string) => fn(id).then((task) => { upsertTask(qc, task); return task; });
   return {
-    publish: (id: string, rebuild?: boolean) => run((task) => (rebuild ? api.publishTaskPull(task, true) : api.publishTaskPull(task)))(id),
+    publish: (id: string, rebuild?: boolean) => run((task) => (rebuild ? api.publishTaskPull(task, true) : api.publishTaskPull(task)))(id)
+      .catch((error) => {
+        void qc.invalidateQueries({ queryKey: ["pullCandidates", id] });
+        throw error;
+      }),
     refresh: run(api.refreshTaskPull),
     fix: run(api.fixTaskPull),
   };
+}
+
+export function usePullLink(task: Task) {
+  const qc = useQueryClient();
+  const candidates = useQuery({
+    queryKey: ["pullCandidates", task.id, task.turns, task.pull?.number, task.title],
+    queryFn: () => api.taskPullCandidates(task.id),
+    retry: false,
+    staleTime: 30_000,
+  });
+  const link = useMutation({
+    mutationFn: (reference: string) => api.linkTaskPull(task.id, reference),
+    onSuccess: (saved) => upsertTask(qc, saved),
+  });
+  return { candidates, link };
 }
 
 export function useDiscardWorktree() {

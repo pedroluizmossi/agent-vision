@@ -2768,13 +2768,13 @@ labels: Array<string>, };
  */
 export type TaskPull = { url: string, number: number, owner: string, repo: string, branch: string, 
 /**
- * O último commit que o daemon pôs no branch. Atualizar o PR só move o branch se ele ainda estiver aqui.
+ * O commit no vínculo ou na última publicação. Atualizar só move o branch se ele ainda estiver aqui.
  */
 commit: string, state: PublishedState, 
 /**
  * Os checks do último commit, na última consulta; `None` antes da primeira.
  */
-checks?: PullChecks, published_at: string, checked_at?: string, };
+checks?: PullChecks, published_at: string, checked_at?: string, linked?: boolean, };
 
 /**
  * O que a tarefa mudou em relação ao commit de onde partiu.

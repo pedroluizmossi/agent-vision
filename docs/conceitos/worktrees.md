@@ -114,14 +114,18 @@ A [revisão automática](ciclo-da-tarefa.md#revisão-automática) roda na mesma 
 ## Abrir um pull request
 
 Em vez de mesclar na sua pasta, a tarefa em revisão pode virar um pull request no GitHub (decisão
-[0038](../contribuir/decisoes/0038-pull-request-da-tarefa.md)). **Abrir pull request**, nos detalhes da tarefa ou
-no menu dela:
+[0038](../contribuir/decisoes/0038-pull-request-da-tarefa.md)). **Abrir pull request**, nos detalhes da tarefa,
+ou **Verificar duplicatas e abrir pull request**, no menu, executa estes passos.
 
 1. lê o que a worktree mudou desde o commit de partida (arquivos novos e mudanças sem commit incluídos);
 2. cria o commit no GitHub pela API, com o `gh` já logado, numa branch `av/<título>-<id>`. Não há `git push`: o
    binário `git` executaria a config e os hooks de pastas que os agents editam;
 3. abre o PR contra o branch padrão do repositório, com o pedido e a resposta final do agent no corpo. O título, a
    mensagem do commit e o corpo passam pelo filtro de segredos, e as menções `@nome` são desarmadas.
+
+Antes de criar uma branch, o daemon procura PRs abertos nas branches da worktree e da publicação.
+Se encontrar algum, a criação para e você pode [vincular o PR nos detalhes](../guias/app/tarefa.md#pull-request).
+Se a consulta falhar, tente novamente quando a conexão com o GitHub voltar.
 
 A tarefa **continua em revisão, com a worktree aberta**, e passa a mostrar o PR e os checks do CI. O daemon
 consulta o GitHub a cada `AV_TASK_PR_WATCH_SECS` (ou em **Consultar o pull request agora**). Com um check
@@ -139,7 +143,9 @@ Não publica quando:
 - o commit de onde a tarefa partiu não está no GitHub (publique a branch do projeto antes);
 - a tarefa não mudou nenhum arquivo, ou mudou mais de 100, ou há link simbólico, submódulo ou arquivo acima de
   4 MiB entre eles;
-- o PR já foi mesclado ou fechado.
+- o PR já foi mesclado ou fechado;
+- o PR vinculado usa a branch padrão como origem ou o commit que ele tinha no momento do vínculo
+  ainda não está no histórico da worktree. Nesse caso, integre o commit antes da primeira atualização.
 
 O daemon não mescla o PR. Depois que ele é mesclado no GitHub, a tarefa mostra **mesclado** e você descarta a
 worktree para encerrar. Mesclar na pasta e descartar continuam valendo a qualquer momento.

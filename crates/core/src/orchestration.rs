@@ -784,10 +784,8 @@ const QUESTION: Param = param("id", ParamKind::Number, true, "O número da pergu
 pub const QUESTION_TOOLS: &[Tool] = &[
     Tool {
         name: "question_create",
-        doc: "Deixa uma pergunta para o usuário e devolve o número dela, sem parar o seu trabalho. Use para uma escolha \
-              que é dele, quando ainda há o que fazer sem a resposta. Ela aparece no app com um botão por opção, e a \
-              resposta chega a você como mensagem, num turno novo ou na fila. Pergunte uma vez, recomende quando tiver \
-              motivo e continue com o resto; sem mais nada a fazer, encerre o turno.",
+        doc: "Registra uma pergunta e devolve o número dela. Use quando só o usuário puder informar ou decidir algo. \
+              A resposta chega como mensagem. Continue o trabalho independente ou encerre o turno sem repetir a pergunta.",
         params: &[
             param("text", ParamKind::Text, true, "A pergunta, em uma frase."),
             param("options", ParamKind::TextList, false, "De 2 a 6 opções curtas, na ordem (viram A, B, C...). Vazio: resposta escrita. O usuário sempre pode escrever outra."),
@@ -1142,7 +1140,7 @@ mod tests {
              as recebe quando já tem o MCP por outro motivo. A pergunta aparece no app em \
              [Aguardando você](../guias/app/README.md#aguardando-você) e na conversa. **Nenhuma ferramenta responde**: só o \
              usuário, pelo app ou por `POST /api/tasks/{id}/questions/{number}/answer` com o token mestre. Até 5 abertas por \
-             tarefa. Sem trabalho a continuar, o agent pode apenas terminar o turno com a pergunta \
+             tarefa. Se a ferramenta estiver indisponível, o agent pode terminar o turno com a pergunta \
              ([Perguntas do agent](../guias/app/tarefa.md#perguntas-do-agent)).\n\n",
         );
         out.push_str(&format!("> {QUESTION_INSTRUCTIONS}\n\n"));

@@ -69,6 +69,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/tasks/{id}/patch", get(task_patch))
         .route("/api/tasks/{id}/worktree/merge", post(merge_worktree))
         .route("/api/tasks/{id}/pull", post(publish_pull))
+        .route("/api/tasks/{id}/pull/candidates", get(pull_candidates))
+        .route("/api/tasks/{id}/pull/link", post(link_pull))
         .route("/api/tasks/{id}/pull/refresh", post(refresh_pull))
         .route("/api/tasks/{id}/pull/fix", post(fix_pull))
         .route("/api/tasks/{id}/worktree/discard", post(discard_worktree))
@@ -955,7 +957,7 @@ struct PublishPullBody {
 }
 
 /// Abre o pull request com o trabalho da worktree, ou leva para ele o que mudou (ADR 0038). Sem linha na tabela de
-/// escopos, como as duas abaixo: publicar no GitHub é só do token mestre. A publicação termina mesmo se o cliente
+/// escopos, como as demais rotas de PR: publicar no GitHub é só do token mestre. A publicação termina mesmo se o cliente
 /// fechar a conexão no meio. Se o branch do PR tem commits que não saíram daqui, responde `409` com
 /// `code: "publish_warn"`; com `{"rebuild": true}` o branch é refeito.
 async fn publish_pull(State(s): State<AppState>, Path(id): Path<Uuid>, body: axum::body::Bytes) -> Response {
@@ -972,6 +974,20 @@ async fn publish_pull(State(s): State<AppState>, Path(id): Path<Uuid>, body: axu
         Ok(result) => respond(result),
         Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &format!("a publicação falhou: {e}")),
     }
+}
+
+/// Só o token mestre pode consultar o GitHub e escolher o destino das próximas publicações.
+async fn pull_candidates(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(s.manager.find_task_pulls(id).await)
+}
+
+#[derive(Deserialize)]
+struct LinkPullBody {
+    reference: String,
+}
+
+async fn link_pull(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<LinkPullBody>) -> Response {
+    respond(s.manager.link_task_pull(id, &body.reference).await)
 }
 
 /// Consulta o estado e os checks do pull request da tarefa agora.

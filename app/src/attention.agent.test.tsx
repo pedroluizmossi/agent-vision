@@ -158,3 +158,16 @@ test("na conversa, a registrada tem o cartão dela acima do campo, também com o
   await waitFor(() => expect(answer).toHaveBeenCalledWith(base.id, 2, { text: "use a 7000" }));
   expect(screen.queryByRole("region", { name: "Pergunta #1 do agent" })).toBeNull();
 });
+
+test("a pergunta livre repetida no resumo tem um só cartão e uma só resposta", async () => {
+  const question = { number: 3, text: "Qual é a data exata da sua festa de aniversário?", options: [], state: "open" as const, created_at: ts };
+  tasks = [{ ...base, questions: [question], summary: "Pergunta: qual é a data exata da sua festa? Preciso dela para escrever o convite." }];
+  const answer = vi.spyOn(api, "answerQuestion").mockResolvedValue({ ...base, asking: false });
+  renderAt(`/tasks/${base.id}`);
+  const card = within(await screen.findByRole("region", { name: "Pergunta #3 do agent" }));
+  expect(screen.queryByRole("region", { name: "Terminou o turno com uma pergunta" })).toBeNull();
+  fireEvent.input(card.getByRole("textbox"), { target: { value: "7 de maio" } });
+  fireEvent.click(card.getByRole("button", { name: "Enviar resposta" }));
+  await waitFor(() => expect(answer).toHaveBeenCalledWith(base.id, 3, { text: "7 de maio" }));
+  expect(answer).toHaveBeenCalledTimes(1);
+});

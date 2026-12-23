@@ -1991,6 +1991,9 @@ export const api = {
   /** Com commits de fora no branch do PR, o daemon recusa com 409 `publish_warn`; `rebuild` refaz o branch. */
   publishTaskPull: (id: string, rebuild?: boolean) =>
     request<Task>(`/tasks/${id}/pull`, { method: "POST", ...(rebuild ? { body: JSON.stringify({ rebuild: true }) } : {}) }),
+  taskPullCandidates: (id: string) => request<TaskPull[]>(`/tasks/${id}/pull/candidates`),
+  linkTaskPull: (id: string, reference: string) =>
+    request<Task>(`/tasks/${id}/pull/link`, { method: "POST", body: JSON.stringify({ reference }) }),
   refreshTaskPull: (id: string) => request<Task>(`/tasks/${id}/pull/refresh`, { method: "POST" }),
   /** Manda ao agent, na conversa, os checks do pull request que falharam. */
   fixTaskPull: (id: string) => request<Task>(`/tasks/${id}/pull/fix`, { method: "POST" }),

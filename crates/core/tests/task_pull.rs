@@ -117,6 +117,17 @@ async fn wait_idle(mgr: &Manager, id: Uuid) -> Task {
     .expect("tarefa não terminou a tempo")
 }
 
+fn list(branch: &str) -> String {
+    format!("api repos/acme/app/pulls --method GET -f state=open -f head=acme:{branch}")
+}
+
+fn remote(number: u32, branch: &str, sha: &str) -> serde_json::Value {
+    serde_json::json!({
+        "state":"open", "number":number, "base":{"repo":{"full_name":"acme/app"}},
+        "head":{"repo":{"full_name":"acme/app"}, "ref":branch, "sha":sha}
+    })
+}
+
 const BRANCH: &str = "av/anote-o-que-falta-revisao-do-time";
 
 /// As respostas de uma publicação que parte de `parent`, com o commit novo `commit`.
@@ -144,6 +155,8 @@ async fn tarefa_em_revisao_vira_pr_e_segue_aberta_para_as_correcoes_do_ci() {
     assert_eq!(task.status, TaskStatus::Review);
     let branch = format!("{BRANCH}-{}", &task.id.simple().to_string()[..8]);
 
+    gh.respond(&list(&task.worktree.as_ref().unwrap().branch), "[]");
+    gh.respond(&list(&branch), "[]");
     // Sem o commit de partida no GitHub, nada é publicado e o motivo é dito.
     gh.respond("api repos/acme/app --jq .default_branch", "main");
     gh.fail(&format!("api repos/acme/app/git/commits/{base} --jq .tree.sha"), "gh: Not Found (HTTP 404)");
@@ -199,19 +212,22 @@ async fn tarefa_em_revisao_vira_pr_e_segue_aberta_para_as_correcoes_do_ci() {
         &format!("pr create --repo acme/app --head={branch} --base=main --title=Anote o que falta: revisão do @\u{200b}time --body-file -"),
         "a pull request for branch already exists:\nhttps://github.com/acme/app/pull/7",
     );
+    gh.respond("api repos/acme/app/pulls/7", &remote(7, &branch, &first).to_string());
     let updated = mgr.publish_task(task.id, false).await.unwrap();
     let pull = updated.pull.clone().unwrap();
     assert_eq!((pull.number, pull.commit.as_str(), pull.checks), (7, second.as_str(), None));
     let stdin = gh.stdin();
     assert!(stdin.contains(&format!("\"parents\":[\"{first}\"]")) && stdin.contains("\"force\":false"), "{stdin}");
 
-    // Alguém empurrou no branch e o daemon não consegue ler o head antes: a publicação recusa em vez de apagar.
+    assert_eq!(gh.calls().iter().filter(|c| c.starts_with("pr create")).count(), 1);
+    // O branch mudou entre a consulta do PR e a atualização da referência.
     let theirs = "c".repeat(40);
+    gh.respond("api repos/acme/app/pulls/7", &remote(7, &branch, &second).to_string());
     gh.respond(&format!("api repos/acme/app/git/ref/heads/{branch} --jq .object.sha"), &theirs);
     assert!(matches!(mgr.publish_task(task.id, false).await, Err(ManagerError::Conflict(_))));
 
     // Lendo o head, atualizar avisa antes de publicar qualquer coisa (o app pede a confirmação).
-    gh.respond(&format!("api repos/acme/app/commits/{branch} --jq .sha"), &theirs);
+    gh.respond("api repos/acme/app/pulls/7", &remote(7, &branch, &theirs).to_string());
     let before = gh.calls().len();
     let warned = mgr.publish_task(task.id, false).await.unwrap_err();
     assert!(matches!(&warned, ManagerError::PublishWarn(message) if message.contains("ccccccc") && message.contains(&branch)), "{warned}");
@@ -266,4 +282,57 @@ async fn publicar_recusa_sem_worktree_sem_mudanca_e_fora_do_github() {
     assert!(gh.calls().is_empty(), "nada foi ao gh");
     // A recusa soltou a worktree.
     assert!(mgr.discard_worktree(task.id).await.is_ok());
+}
+
+#[tokio::test]
+async fn encontra_pr_da_worktree_bloqueia_duplicata_e_vincula_sem_publicar() {
+    let gh = FakeGh::new();
+    let mgr = manager(&gh);
+    let (dir, _) = repo();
+    let task = wait_idle(&mgr, mgr.submit(spec(&dir)).unwrap().id).await;
+    let branch = &task.worktree.as_ref().unwrap().branch;
+    let generated = av_core::task_pull::branch_name(&task);
+    let pr = remote(162, branch, &"a".repeat(40));
+    gh.respond(&list(branch), &format!("[{pr}]"));
+    gh.respond(&list(&generated), "[]");
+    assert_eq!(mgr.find_task_pulls(task.id).await.unwrap()[0].number, 162);
+    assert!(matches!(mgr.publish_task(task.id, false).await, Err(ManagerError::Conflict(_))));
+    assert!(mgr.link_task_pull(task.id, "outro/app#162").await.is_err());
+    let mut fork = pr.clone();
+    fork["head"]["repo"]["full_name"] = "fork/app".into();
+    gh.respond("api repos/acme/app/pulls/162", &fork.to_string());
+    assert!(mgr.link_task_pull(task.id, "#162").await.is_err());
+    assert!(mgr.get_task(task.id).unwrap().pull.is_none());
+
+    gh.respond("api repos/acme/app/pulls/163", &remote(163, &generated, &"b".repeat(40)).to_string());
+    mgr.link_task_pull(task.id, "163").await.unwrap();
+    gh.respond("pr view 163 --repo acme/app --json state,statusCheckRollup", r#"{"state":"CLOSED","statusCheckRollup":[]}"#);
+    mgr.refresh_task_pull(task.id).await.unwrap();
+    gh.respond("api repos/acme/app/pulls/162", &pr.to_string());
+    let saved = mgr.link_task_pull(task.id, "https://github.com/acme/app/pull/162").await.unwrap();
+    assert_eq!(saved.pull.unwrap().number, 162);
+    assert!(matches!(mgr.publish_task(task.id, false).await, Err(ManagerError::Conflict(message)) if message.contains("integre")));
+    assert_eq!(mgr.tasks_with_open_pull().unwrap(), vec![task.id]);
+    assert!(!gh.calls().iter().any(|c| c.contains("POST") || c.contains("PATCH") || c.starts_with("pr create")));
+}
+
+#[tokio::test]
+async fn atualiza_pr_vinculado_com_commit_local_sem_abrir_outro() {
+    let gh = FakeGh::new();
+    let mgr = manager(&gh);
+    let (dir, base) = repo();
+    let task = wait_idle(&mgr, mgr.submit(spec(&dir)).unwrap().id).await;
+    let branch = &task.worktree.as_ref().unwrap().branch;
+    let pr = remote(162, branch, &base);
+    gh.respond("api repos/acme/app/pulls/162", &pr.to_string());
+    let linked = mgr.link_task_pull(task.id, "#162").await.unwrap();
+    assert!(linked.pull.unwrap().linked);
+    answer_publish(&gh, &base, branch, &"c".repeat(40));
+    gh.fail("api repos/acme/app/git/refs --method POST --input - --jq .ref", "Reference already exists");
+    gh.respond(&format!("api repos/acme/app/git/ref/heads/{branch} --jq .object.sha"), &base);
+    gh.respond(&format!("api repos/acme/app/git/refs/heads/{branch} --method PATCH --input - --jq .ref"), &format!("refs/heads/{branch}"));
+    let updated = mgr.publish_task(task.id, false).await.unwrap().pull.unwrap();
+    assert_eq!(updated.number, 162);
+    assert!(!updated.linked);
+    assert!(!gh.calls().iter().any(|call| call.starts_with("pr create")));
 }
