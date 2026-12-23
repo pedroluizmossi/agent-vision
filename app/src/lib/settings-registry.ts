@@ -30,6 +30,7 @@ import {
   SESSION_ACTIVITY,
   SESSION_AGES,
   SESSION_DETAILS,
+  STARTUP_SECONDS,
   STALL_MINUTES,
   SUMMARY_TIMES,
   TASK_TIMEOUTS,
@@ -334,6 +335,9 @@ export const SETTINGS: readonly SettingDef[] = [
   }, "select"),
   onOff("warnDuplicatePrompt", { section: "tasks", block: "delegate", label: "settings.warnDuplicatePrompt", description: "settings.warnDuplicatePromptDescription" }),
   onOff("embeddedDaemonHint", { section: "tasks", block: "delegate", label: "settings.embeddedDaemonHint", description: "settings.embeddedDaemonHintDescription" }),
+  choice("startupSeconds", STARTUP_SECONDS, (v, t) => v === "0" ? t("settings.stallOff") : `${v} s`, {
+    section: "monitoring", block: "monitoring", label: "settings.startupSeconds", description: "settings.startupDescription",
+  }, "select"),
   choice("stallMinutes", STALL_MINUTES, (v, t) => (v === "0" ? t("settings.stallOff") : minutes(v, t)), {
     section: "monitoring", block: "monitoring", label: "settings.stallMinutes", description: "settings.stallMinutesDescription",
   }, "select"),

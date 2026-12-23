@@ -52,3 +52,23 @@ test("o comando de diálogo respeita o bloqueio e entrega o preenchimento uma ú
   expect(receive).toHaveBeenCalledExactlyOnceWith(payload);
   hook.unmount();
 });
+
+test("digitar não varre a página e atalhos permitidos no campo continuam funcionando", () => {
+  const id = "test.field";
+  const run = vi.fn();
+  defineActions([{ id, title: "test", category: "view", keys: ["Escape"], allowIn: ["input"] }]);
+  const hook = renderHook(() => useActionHandler(id, run));
+  const dispatch = createDispatcher(() => ({ enabled: true, keymap: {} }));
+  const field = document.createElement("textarea");
+  field.addEventListener("keydown", (event) => dispatch(event, "bubble"));
+  const query = vi.spyOn(document, "querySelector");
+  try {
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+    expect(query).not.toHaveBeenCalled();
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(run).toHaveBeenCalledTimes(1);
+  } finally {
+    query.mockRestore();
+    hook.unmount();
+  }
+});

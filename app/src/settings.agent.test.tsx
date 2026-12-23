@@ -48,13 +48,14 @@ test("preferências das tarefas são editáveis pelo agent e gravadas na hora", 
   openTab("Autonomia e permissões");
   await run(option("Tempo máximo padrão", "2 h"));
   openTab("Monitoramento");
+  await run(option("Avisar de inicialização lenta", "30 s"));
   await run(option("Avisar de tarefa parada", "30 min"));
   await run(option("Janela de sessão ativa no Ao vivo", "15 min"));
   await run(option("Avisar dos limites do plano", "90%"));
   expect(saved()).toMatchObject({
     commentOnClose: "never", taskItemTitle: false,
     workTrail: "parent", workOnCards: false, workInPalette: false, workInUsage: false,
-    taskTimeout: "120", stallMinutes: "30", liveSessionMinutes: "15", limitWarnPercent: "90",
+    taskTimeout: "120", startupSeconds: "30", stallMinutes: "30", liveSessionMinutes: "15", limitWarnPercent: "90",
   });
 });
 

@@ -58,6 +58,7 @@ export const SESSION_ACTIVITY = ["recent", "terminal"] as const;
 export const TASK_TIMEOUTS = ["0", "15", "30", "60", "120"] as const;
 export type TaskTimeout = (typeof TASK_TIMEOUTS)[number];
 /** Minutos sem evento para uma tarefa rodando contar como parada; "0" desliga o alerta. */
+export const STARTUP_SECONDS = ["0", "10", "20", "30", "60"] as const;
 export const STALL_MINUTES = ["0", "5", "10", "20", "30"] as const;
 export type StallMinutes = (typeof STALL_MINUTES)[number];
 /** Porcentagem do limite do plano a partir da qual o app avisa ("0" desliga). */
@@ -229,6 +230,7 @@ export type UserSettings = {
   sessionMaxAge: SessionAge;
   sessionDetails: SessionDetails;
   taskTimeout: TaskTimeout;
+  startupSeconds: (typeof STARTUP_SECONDS)[number];
   stallMinutes: StallMinutes;
   liveSessionMinutes: LiveSessionMinutes;
   liveCardLines: LiveCardLines;
@@ -410,6 +412,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   sessionMaxAge: "0",
   sessionDetails: "full",
   taskTimeout: "0",
+  startupSeconds: "20",
   stallMinutes: "10",
   liveSessionMinutes: "5",
   liveCardLines: "24",
@@ -587,6 +590,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     activityIndicator: oneOf(ACTIVITY_INDICATORS, values.activityIndicator, d.activityIndicator),
     sessionMaxAge: oneOf(SESSION_AGES, values.sessionMaxAge, d.sessionMaxAge),
     taskTimeout: oneOf(TASK_TIMEOUTS, values.taskTimeout, d.taskTimeout),
+    startupSeconds: oneOf(STARTUP_SECONDS, values.startupSeconds, d.startupSeconds),
     stallMinutes: oneOf(STALL_MINUTES, values.stallMinutes, d.stallMinutes),
     liveSessionMinutes: oneOf(LIVE_SESSION_MINUTES, values.liveSessionMinutes, d.liveSessionMinutes),
     liveCardLines: oneOf(LIVE_CARD_LINES, values.liveCardLines, d.liveCardLines),

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { isIdle, type Attachment, type Autonomy, type Task, type TaskEvent } from "@/api";
+import { agentStartup } from "./agent-startup";
 import { useSendMessage, useTaskPartial } from "@/lib/daemon";
 import { createTranscript, messageText, metadataOf, updateTranscript, userHistory, withPartial, type TranscriptMessage } from "@/lib/transcript";
 
@@ -107,6 +108,7 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
 
   return {
     messages: visibleMessages,
+    startup: agentStartup(task, events, !!partial),
     /** Verdadeiro enquanto o envio otimista ainda aguarda o evento `user_message` voltar pelo WebSocket. */
     optimisticRunning: activeOptimistic !== null,
     /** Pedidos do usuário, do mais novo ao mais velho (o ↑ do campo). */

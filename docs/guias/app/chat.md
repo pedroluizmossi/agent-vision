@@ -26,6 +26,15 @@ O começo tem o campo, **Quem responde** (o agent), **Onde o chat roda** (a past
 das Configurações. O primeiro envio cria o chat e abre a conversa (`#/chat/<id>`), na largura toda. O campo é o
 mesmo da [tela da tarefa](tarefa.md#campo-da-conversa): fila, anexos, `@` de arquivos e pastas, modelo e esforço.
 
+Se você abrir a mesma conversa pelo chat e pela tela da tarefa, a aba mantém a posição e mostra a
+última tela que você abriu. Para mudar a ordem, arraste o título de uma aba até outra e solte.
+As abas fixadas ficam à esquerda e só trocam de posição entre si. O app lembra a ordem ao reabrir.
+
+Se o agent demorar mais de 20 segundos para iniciar na primeira mensagem, aparece um aviso acima do
+campo. O tempo começa quando o pedido sai da fila e vai até a abertura da sessão ou o primeiro sinal
+de atividade do agent. O aviso mostra a duração até o próximo turno. Para mudar o prazo ou desligar o
+aviso, abra **Configurações → Monitoramento → Avisar de inicialização lenta**.
+
 ## Por dentro do Chat
 
 Como saber quais mudanças entraram numa revisão? Imagine que você anexou **Alterações do Git** e pediu

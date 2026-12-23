@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Task } from "@/api";
 import { loadUserSettings } from "@/lib/user-settings";
 
@@ -69,8 +69,10 @@ export function readWorkspaces(raw: unknown): StoredWorkspaces {
   return { v: 1, items };
 }
 
+const EMPTY_FILES: FileTab[] = [];
+
 function emptyWorkspace(tab: string): Workspace {
-  return { filesOpen: loadUserSettings().openFiles, message: "", tab, files: [], active: null };
+  return { filesOpen: loadUserSettings().openFiles, message: "", tab, files: EMPTY_FILES, active: null };
 }
 
 export interface WorkspaceStore {
@@ -171,18 +173,39 @@ export function useWorkspaceStore(): WorkspaceStore {
   return store;
 }
 
-/** Estado de trabalho (painel de arquivos e mensagem) guardado por chave. */
-export function useWorkspace(key: string, tab: string) {
+function useWorkspaceAccess(key: string, tab: string) {
   const store = useWorkspaceStore();
-  const saved = useSyncExternalStore(store.subscribe, () => store.get(key));
-  // O painel começa como a configuração manda; depois vale o que o usuário fez nesta tarefa.
-  const initial: Workspace = saved ?? emptyWorkspace(tab);
+  const initial = useMemo(() => emptyWorkspace(tab), [key, tab]);
+  const read = () => store.get(key) ?? initial;
   const update: WorkspaceUpdate = (change) => store.update(key, initial, change);
-  return { workspace: initial, update };
+  return { subscribe: store.subscribe, read, update };
 }
 
+/** O painel acompanha só os arquivos. Digitar no rascunho não deve redesenhar a conversa. */
+function useWorkspace(key: string, tab: string) {
+  const { subscribe, read, update } = useWorkspaceAccess(key, tab);
+  const filesOpen = useSyncExternalStore(subscribe, () => read().filesOpen);
+  const files = useSyncExternalStore(subscribe, () => read().files);
+  const active = useSyncExternalStore(subscribe, () => read().active);
+  const selected = useSyncExternalStore(subscribe, () => read().tab);
+  return { workspace: { filesOpen, files, active, tab: selected }, update };
+}
+
+const taskTab = (task: Task) => task.worktree ? "changed" : "all";
+
 export function useTaskWorkspace(task: Task) {
-  return useWorkspace(task.id, task.worktree ? "changed" : "all");
+  return useWorkspace(task.id, taskTab(task));
+}
+
+export function useTaskWorkspaceUpdate(task: Task) {
+  return useWorkspaceAccess(task.id, taskTab(task)).update;
+}
+
+export function useTaskDraft(task: Task) {
+  const { subscribe, read, update } = useWorkspaceAccess(task.id, taskTab(task));
+  const text = useSyncExternalStore(subscribe, () => read().message);
+  const setText = (message: string) => update((state) => ({ ...state, message }));
+  return { text, setText };
 }
 
 export const projectWorkspaceKey = (projectId: string) => `project:${projectId}`;
