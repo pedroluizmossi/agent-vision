@@ -35,7 +35,9 @@ export function DetailGroup({ id, label, icon: Icon, children, summary, initial 
             <ChevronRightIcon aria-hidden className="text-muted-fg size-3.5 shrink-0 group-aria-expanded:rotate-90" />
           </CollapsibleTrigger>
         </h3>
-        <CollapsiblePanel className="flex flex-col gap-2 pt-2">{children}</CollapsiblePanel>
+        <CollapsiblePanel>
+          <div className="flex flex-col gap-2 pt-2">{children}</div>
+        </CollapsiblePanel>
       </Collapsible>
     </section>
   );

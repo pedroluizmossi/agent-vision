@@ -133,33 +133,35 @@ export function ChangesSection({ messages, git, projectId, projectRoot, cwd, tas
             <ChevronRightIcon aria-hidden className="text-muted-fg group-aria-expanded:rotate-90" />
           </CollapsibleTrigger>
         </h3>
-        <CollapsiblePanel className="flex flex-col gap-2 pt-2">
-          {fromGit && !reviewed ? (
-            review.isError
-              ? <p role="alert" className="text-failed text-xs">{t("chat.gitChangesError")}</p>
-              : <p role="status" className="text-muted-fg text-xs">{t("review.loading")}</p>
-          ) : reviewed?.files.length ? (
-            <>
-              <ReviewFiles files={reviewed.files} label={t("chat.worktreeChangedList")} taskId={taskId} available={worktree?.state === "active"} />
-              {reviewed.omitted > 0 && <p className="text-muted-fg text-xs">{t("review.omitted", { count: reviewed.omitted })}</p>}
-              <p className="text-muted-fg text-xs">{t("chat.worktreeChangesHint")}</p>
-            </>
-          ) : changes.length === 0 ? (
-            <p className="text-muted-fg text-xs">{t("chat.noChanges")}</p>
-          ) : (
-            <ChangeRoots value={roots}>
-              <ChangedFilesList changes={changes} label={t("chat.changedList")} renderPath={raw => {
-                const label = changePath(raw, roots);
-                const absolute = /^\//.test(raw) || isWindowsPath(raw) ? raw : folder && joinPath(folder, label);
-                const path = absolute && root ? relativeTo(absolute, root) : null;
-                const file = worktree && review.data?.files.find(item => item.path === path);
-                return <DetailFile {...destination} path={path} label={label} file={file || undefined}
-                  available={!worktree || worktree.state === "active"} />;
-              }} />
-            </ChangeRoots>
-          )}
-          {git && pending > 0 && projectId && <PendingChanges key={projectId} projectId={projectId} pending={pending} />}
-          {gitSummary && <p className="text-muted-fg text-xs">{gitSummary}</p>}
+        <CollapsiblePanel>
+          <div className="flex flex-col gap-2 pt-2">
+            {fromGit && !reviewed ? (
+              review.isError
+                ? <p role="alert" className="text-failed text-xs">{t("chat.gitChangesError")}</p>
+                : <p role="status" className="text-muted-fg text-xs">{t("review.loading")}</p>
+            ) : reviewed?.files.length ? (
+              <>
+                <ReviewFiles files={reviewed.files} label={t("chat.worktreeChangedList")} taskId={taskId} available={worktree?.state === "active"} />
+                {reviewed.omitted > 0 && <p className="text-muted-fg text-xs">{t("review.omitted", { count: reviewed.omitted })}</p>}
+                <p className="text-muted-fg text-xs">{t("chat.worktreeChangesHint")}</p>
+              </>
+            ) : changes.length === 0 ? (
+              <p className="text-muted-fg text-xs">{t("chat.noChanges")}</p>
+            ) : (
+              <ChangeRoots value={roots}>
+                <ChangedFilesList changes={changes} label={t("chat.changedList")} renderPath={raw => {
+                  const label = changePath(raw, roots);
+                  const absolute = /^\//.test(raw) || isWindowsPath(raw) ? raw : folder && joinPath(folder, label);
+                  const path = absolute && root ? relativeTo(absolute, root) : null;
+                  const file = worktree && review.data?.files.find(item => item.path === path);
+                  return <DetailFile {...destination} path={path} label={label} file={file || undefined}
+                    available={!worktree || worktree.state === "active"} />;
+                }} />
+              </ChangeRoots>
+            )}
+            {git && pending > 0 && projectId && <PendingChanges key={projectId} projectId={projectId} pending={pending} />}
+            {gitSummary && <p className="text-muted-fg text-xs">{gitSummary}</p>}
+          </div>
         </CollapsiblePanel>
       </Collapsible>
     </section>
@@ -179,15 +181,19 @@ function PendingChanges({ projectId, pending }: { projectId: string; pending: nu
         <span className="min-w-0 flex-1">{t("chat.gitPending", { count: pending })}</span>
         <ChevronRightIcon aria-hidden className="group-aria-expanded:rotate-90" />
       </CollapsibleTrigger>
-      <CollapsiblePanel className="border-line mt-1 ms-2 border-s ps-2">
-        {changes.isPending && <p role="status" className="text-muted-fg text-xs">{t("review.loading")}</p>}
-        {changes.isError && <p role="alert" className="text-failed text-xs">{t("chat.gitChangesError")}</p>}
-        {review === null && <p className="text-muted-fg text-xs">{t("projectFiles.noGit")}</p>}
-        {review && review.files.length === 0 && <p className="text-muted-fg text-xs">{t("projectFiles.none")}</p>}
-        {!!review?.files.length && (
-          <ReviewFiles files={review.files} label={t("chat.gitChangedList")} projectId={projectId} available />
-        )}
-        {!!review?.omitted && <p className="text-muted-fg text-xs">{t("review.omitted", { count: review.omitted })}</p>}
+      <CollapsiblePanel>
+        <div className="pt-1">
+          <div className="border-line ms-2 border-s ps-2">
+            {changes.isPending && <p role="status" className="text-muted-fg text-xs">{t("review.loading")}</p>}
+            {changes.isError && <p role="alert" className="text-failed text-xs">{t("chat.gitChangesError")}</p>}
+            {review === null && <p className="text-muted-fg text-xs">{t("projectFiles.noGit")}</p>}
+            {review && review.files.length === 0 && <p className="text-muted-fg text-xs">{t("projectFiles.none")}</p>}
+            {!!review?.files.length && (
+              <ReviewFiles files={review.files} label={t("chat.gitChangedList")} projectId={projectId} available />
+            )}
+            {!!review?.omitted && <p className="text-muted-fg text-xs">{t("review.omitted", { count: review.omitted })}</p>}
+          </div>
+        </div>
       </CollapsiblePanel>
     </Collapsible>
   );

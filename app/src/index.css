@@ -837,7 +837,9 @@
      a do conteúdo. Um painel já aberto na primeira pintura não anima. O `clip` com margem corta o conteúdo
      durante a animação sem cortar o anel de foco de quem está na borda.
      Não zere a altura em `data-closed`: ao fechar, o ui-sdk põe esse atributo antes de ler a altura de onde a
-     animação parte. Padding vertical vai num elemento dentro do painel, senão a altura não chega a 0. */
+     animação parte. Padding, margem e borda verticais vão num elemento dentro do painel (e a distância até o
+     botão também, em vez de `gap` no `Collapsible`), senão a altura não chega a 0 e o fim dá um pulo:
+     `collapsible-panels.test.ts` confere. */
   [data-slot="collapsible-panel"] {
     height: var(--collapsible-panel-height);
     overflow: clip;

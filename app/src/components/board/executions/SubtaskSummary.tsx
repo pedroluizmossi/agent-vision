@@ -23,7 +23,7 @@ export function SubtaskSummary({ subtasks }: { subtasks: Task[] }) {
   const done = subtasks.filter((s) => succeeded(s.status)).length;
   const extra = subtasks.length - SUBTASK_CHIPS;
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="flex flex-col gap-1">
+    <Collapsible open={open} onOpenChange={setOpen} className="flex flex-col">
       <CollapsibleTrigger
         aria-label={t("board.subtasks.toggle", { count: subtasks.length, done })}
         className="text-muted-fg hover:text-fg h-auto min-h-0 min-w-0 flex-wrap justify-start gap-1 self-start border-transparent bg-transparent p-0 text-xs shadow-none"
@@ -45,24 +45,26 @@ export function SubtaskSummary({ subtasks }: { subtasks: Task[] }) {
         <span aria-hidden className="tabular-nums">{t("board.tree.done", { count: subtasks.length, done })}</span>
       </CollapsibleTrigger>
       <CollapsiblePanel>
-        <ul aria-label={t("board.subtasks.list")} className="border-line flex flex-col gap-1 border-s ps-2">
-          {subtasks.map((s) => (
-            <li key={s.id} className="flex min-w-0 items-center gap-1.5 text-xs">
-              <StatusDot status={s.status} />
-              <span className="sr-only">{t(`task.status.${s.status}`)}:</span>
-              <Link
-                to="/tasks/$taskId"
-                params={{ taskId: s.id }}
-                search={taskSearch}
-                draggable={false}
-                className="min-w-0 flex-1 truncate no-underline hover:underline"
-              >
-                {taskTitle(s)}
-              </Link>
-              <span className="text-muted-fg shrink-0">{AGENT_SHORT_LABEL[s.agent]}</span>
-            </li>
-          ))}
-        </ul>
+        <div className="pt-1">
+          <ul aria-label={t("board.subtasks.list")} className="border-line flex flex-col gap-1 border-s ps-2">
+            {subtasks.map((s) => (
+              <li key={s.id} className="flex min-w-0 items-center gap-1.5 text-xs">
+                <StatusDot status={s.status} />
+                <span className="sr-only">{t(`task.status.${s.status}`)}:</span>
+                <Link
+                  to="/tasks/$taskId"
+                  params={{ taskId: s.id }}
+                  search={taskSearch}
+                  draggable={false}
+                  className="min-w-0 flex-1 truncate no-underline hover:underline"
+                >
+                  {taskTitle(s)}
+                </Link>
+                <span className="text-muted-fg shrink-0">{AGENT_SHORT_LABEL[s.agent]}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       </CollapsiblePanel>
     </Collapsible>
   );

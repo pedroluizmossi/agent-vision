@@ -57,7 +57,7 @@ export function TaskModelUsage({ task }: { task: Task }) {
               {t("task.byModelCount", { count: byModel.length })}
             </CollapsibleTrigger>
             <CollapsiblePanel>
-              <ul aria-label={t("task.byModel")} className="mt-1 flex flex-col gap-1 text-sm">
+              <ul aria-label={t("task.byModel")} className="flex flex-col gap-1 pt-1 text-sm">
                 {byModel.map((usage) => (
                   <li key={usage.model} className="min-w-0">
                     <span className="flex min-w-0 items-baseline gap-2">

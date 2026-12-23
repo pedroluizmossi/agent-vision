@@ -22,7 +22,7 @@ export function TaskTools({ task }: { task: Task }) {
   const tools = report.data?.tools ?? [];
   const skipped = report.data?.skipped ?? [];
   return (
-    <Collapsible {...state} className="flex flex-col gap-1">
+    <Collapsible {...state}>
       <div className="flex items-center gap-1">
         <CollapsibleTrigger className="group hover:bg-muted flex min-h-7 min-w-0 flex-1 justify-start gap-2 border-0 bg-transparent px-0 text-sm font-medium shadow-none">
           <WrenchIcon aria-hidden className="text-muted-fg size-4" /> {t("taskTools.title")}
@@ -40,34 +40,36 @@ export function TaskTools({ task }: { task: Task }) {
           </Button>
         )}
       </div>
-      <CollapsiblePanel className="flex flex-col gap-2">
-        {report.isPending && <p role="status" className="av-shimmer text-muted-fg text-xs">{t("taskTools.loading")}</p>}
-        {report.isError && <p role="alert" className="text-failed text-xs">{report.error.message}</p>}
-        {report.isSuccess && (
-          <>
-            {tools.length === 0 ? (
-              <p className="text-muted-fg text-xs">{t("taskTools.none")}</p>
-            ) : (
-              <ul aria-label={t("taskTools.received")} className="flex flex-col gap-0.5 text-xs">
-                {tools.map((tool) => (
-                  <li key={tool.name} className="flex gap-2">
-                    <code className="font-mono break-all">{tool.name}</code>
-                    <span className="text-muted-fg ms-auto shrink-0">{tool.source}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {skipped.length > 0 && (
-              <ul aria-label={t("taskTools.skipped")} className="flex flex-col gap-0.5 text-xs">
-                {skipped.map((s) => (
-                  <li key={`${s.source}/${s.tool ?? ""}`} className="text-failed">
-                    <code className="font-mono">{s.tool ?? s.source}</code>: {s.reason}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </>
-        )}
+      <CollapsiblePanel>
+        <div className="flex flex-col gap-2 pt-1">
+          {report.isPending && <p role="status" className="av-shimmer text-muted-fg text-xs">{t("taskTools.loading")}</p>}
+          {report.isError && <p role="alert" className="text-failed text-xs">{report.error.message}</p>}
+          {report.isSuccess && (
+            <>
+              {tools.length === 0 ? (
+                <p className="text-muted-fg text-xs">{t("taskTools.none")}</p>
+              ) : (
+                <ul aria-label={t("taskTools.received")} className="flex flex-col gap-0.5 text-xs">
+                  {tools.map((tool) => (
+                    <li key={tool.name} className="flex gap-2">
+                      <code className="font-mono break-all">{tool.name}</code>
+                      <span className="text-muted-fg ms-auto shrink-0">{tool.source}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {skipped.length > 0 && (
+                <ul aria-label={t("taskTools.skipped")} className="flex flex-col gap-0.5 text-xs">
+                  {skipped.map((s) => (
+                    <li key={`${s.source}/${s.tool ?? ""}`} className="text-failed">
+                      <code className="font-mono">{s.tool ?? s.source}</code>: {s.reason}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </div>
       </CollapsiblePanel>
     </Collapsible>
   );
