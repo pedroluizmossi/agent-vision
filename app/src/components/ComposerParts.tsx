@@ -85,7 +85,8 @@ export function useAttachmentDraft(upload: (file: File) => Promise<Attachment>, 
       setPending([]);
       return kept;
     },
-    restore: (list: PendingAttachment[]) => setPending(list),
+    /** Os que voltam entram antes dos anexados enquanto o envio corria. */
+    restore: (list: PendingAttachment[]) => setPending((current) => [...list, ...current]),
     onPaste: (e: ClipboardEvent<HTMLTextAreaElement>) => {
       const files = attachableFiles(e.clipboardData?.files);
       if (!files.length) return;

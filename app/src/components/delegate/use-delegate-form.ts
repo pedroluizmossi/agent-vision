@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
-import { api, type AgentKind, type Autonomy, type Task, type TaskSpecInput, type TaskTemplate, type WorkItem, type WorkItemRef } from "@/api";
+import { AGENT_LABEL, api, type AgentKind, type Autonomy, type Task, type TaskSpecInput, type TaskTemplate, type WorkItem, type WorkItemRef } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { projectIntegrationsQuery, workItemQuery, useAgents, usePresets, useProjectGit, useSubmitTask, useTask, useTasks } from "@/lib/daemon";
 import { recentPrompts } from "@/lib/prompt-history";
@@ -331,7 +331,7 @@ export function useDelegateForm(defaults: UserSettings) {
     const upload = async () => (await Promise.all(files.map((file) => api.uploadPendingAttachment(file)))).map((a) => a.name);
     const attach = (names: string[]) => (names.length ? { attachments: names } : {});
     try {
-      const specs = comparing ? compareSpecs(fields, prompt, cwd, presets) : [];
+      const specs = comparing ? compareSpecs(fields, prompt, cwd, presets, waitable) : [];
       // Cada tarefa fica com os próprios arquivos (o daemon os move para a pasta dela): as da comparação
       // levam cópias, guardadas antes do primeiro envio.
       const names = attachmentsUsed.current ? await upload() : attachments.ready.map((a) => a.name);
@@ -344,9 +344,13 @@ export function useDelegateForm(defaults: UserSettings) {
       });
       prefill?.onSubmitted?.(task.id);
       setPrefill(null);
-      const others = await Promise.all(
+      // A principal já existe: a recusa de outro agent não pode segurar o formulário, ou reenviar criaria outra.
+      const sent = await Promise.allSettled(
         specs.map((spec, i) => submitTask.mutateAsync({ ...withTools(spec), ...attach(copies[i]) })),
       );
+      const others = sent.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+      const refused = sent.flatMap((result, i) =>
+        result.status === "rejected" ? [{ agent: AGENT_LABEL[specs[i]!.agent], reason: (result.reason as Error).message }] : []);
       clearAttachments();
       dispatch({ type: "patch", patch: SUBMITTED_PATCH });
       setTools({ connections: null, skills: null });
@@ -358,6 +362,11 @@ export function useDelegateForm(defaults: UserSettings) {
       setPlanned(null);
       setOpen(false);
       toast.success(t("delegate.submitted"), { description: task.role ?? task.prompt.slice(0, 80) });
+      if (refused.length > 0) {
+        toast.error(t("delegate.compareRefused", { agents: refused.map((r) => r.agent).join(", ") }), {
+          description: refused.map((r) => `${r.agent}: ${r.reason}`).join("\n"),
+        });
+      }
       if (others.length > 0) void navigate({ to: "/compare", search: { ids: [task, ...others].map((x) => x.id).join(",") } });
       else void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s });
     } catch (e) {

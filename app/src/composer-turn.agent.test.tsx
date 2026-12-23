@@ -291,3 +291,17 @@ test("o aviso aparece só depois de 20 s e para de contar quando o agent começa
     vi.useRealTimers();
   }
 });
+
+test("o envio que falha volta ao campo sem apagar o que foi digitado enquanto isso", async () => {
+  const task: Task = { ...base, status: "completed" };
+  setup(task, working);
+  let fail = (_: Error) => {};
+  vi.spyOn(api, "sendMessage").mockImplementation(() => new Promise((_, reject) => { fail = reject; }));
+  renderTask(task);
+  fireEvent.input(await screen.findByRole("textbox", { name: "Continuar a conversa" }), { target: { value: "primeira" } });
+  fireEvent.click(screen.getByRole("button", { name: "Enviar ao agent" }));
+  await waitFor(() => expect(field().value).toBe(""));
+  fireEvent.input(field(), { target: { value: "segunda, longa" } });
+  await act(async () => fail(new Error("sem conexão")));
+  await waitFor(() => expect(field().value).toBe("primeira\n\nsegunda, longa"));
+});

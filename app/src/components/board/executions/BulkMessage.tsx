@@ -18,7 +18,7 @@ export function BulkMessage({ tasks, disabled, onDone }: { tasks: Task[]; disabl
   const [sending, setSending] = useState(false);
   const n = tasks.filter(canMessage).length;
   const submit = async () => {
-    if (!text.trim()) return;
+    if (sending || !text.trim()) return;
     setSending(true);
     try {
       const result = await send(text, tasks);

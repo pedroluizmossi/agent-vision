@@ -71,6 +71,25 @@ describe("workbenchTabs", () => {
     expect(workbenchTabs.get().tabs.map((t) => t.key)).toEqual(["/tasks/t2"]);
   });
 
+  it("does not leave a screen without an active tab when closing in bulk", () => {
+    const open = () => {
+      workbenchTabs.reset();
+      for (const href of ["/tasks/t1", "/tasks/t2", "/tasks/t3"]) workbenchTabs.syncRoute(href);
+      workbenchTabs.togglePin("/tasks/t1");
+      workbenchTabs.syncRoute("/orchestration");
+    };
+    for (const close of [
+      () => workbenchTabs.closeAll(),
+      () => workbenchTabs.closeOthers("/tasks/t2"),
+      () => workbenchTabs.closeRight("/tasks/t1"),
+    ]) {
+      open();
+      expect(close()).toBeNull();
+      expect(workbenchTabs.get().activeKey).toBeNull();
+      expect(workbenchTabs.get().tabs.length).toBeLessThan(3);
+    }
+  });
+
   it("reopens recently closed tabs and supports cycling", () => {
     workbenchTabs.syncRoute("/tasks/t1");
     workbenchTabs.syncRoute("/tasks/t2");

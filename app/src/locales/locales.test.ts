@@ -1,3 +1,4 @@
+import { readFileSync, readdirSync } from "node:fs";
 import * as vault from "./vault";
 import * as workflows from "./workflows";
 import { expect, test } from "vitest";
@@ -69,5 +70,19 @@ test("todo plural em português tem _one, _many e _other", () => {
       ["_one", "_many", "_other"].filter((suffix) => !keys.includes(base + suffix)).map((suffix) => `${name}: ${base}${suffix}`),
     );
   });
+  expect(missing).toEqual([]);
+});
+
+// Chave que não existe aparece crua na tela, nos dois idiomas. Só as escritas por extenso; as montadas ficam de fora.
+test("toda chave de texto escrita no código existe em inglês e em português", () => {
+  const src = `${process.cwd()}/src`;
+  const sources = (readdirSync(src, { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$|^(locales|test|bindings)\//.test(f.replaceAll("\\", "/")));
+  const known = (["en", "pt"] as const).map((language) => new Set(Object.values(files).flatMap((file) => Object.keys(file[language]).flatMap((key) => [key, key.replace(/_(zero|one|many|other)$/, "")]))));
+  const missing = sources.flatMap((file) =>
+    [...readFileSync(`${src}/${file}`, "utf8").matchAll(/\bt\(\s*(?:[^"'`(),]*\?\s*)?"([\w-]+(?:\.[\w-]+)+)"(?:\s*:\s*"([\w-]+(?:\.[\w-]+)+)")?/g)]
+      .flatMap((match) => [match[1], match[2]])
+      .filter((key) => key && !known.every((keys) => keys.has(key)))
+      .map((key) => `${file}: ${key}`),
+  );
   expect(missing).toEqual([]);
 });

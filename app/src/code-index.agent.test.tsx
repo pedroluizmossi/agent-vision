@@ -384,3 +384,29 @@ test("o painel de ajuda redimensiona pela alça e guarda o tamanho", async () =>
   fireEvent.doubleClick(grip);
   expect(region.style.width).toBe("416px");
 });
+
+test("dois cliques em Perguntar abrem uma conversa só", async () => {
+  vi.spyOn(api, "projectCodeIndex").mockResolvedValue({ status: "not_indexed", remote: "acme/pedidos" });
+  let ready = () => {};
+  vi.spyOn(api, "codeIndexAssistant").mockImplementation(() => new Promise((resolve) => {
+    ready = () => resolve({ preset: assistant, cwd: "/dados/help" });
+  }));
+  const chat: Task = { ...taskDefaults, id: "chat-1", agent: "claude_code", prompt: "oi", cwd: project.path, status: "running", chat: true } as Task;
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
+  vi.spyOn(api, "task").mockResolvedValue(chat);
+  vi.spyOn(api, "events").mockResolvedValue([]);
+  renderAt("/projects/p1");
+  await screen.findByRole("heading", { name: "pedidos", level: 1 });
+  fireEvent.click(screen.getByRole("button", { name: "Perguntar ao assistente" }));
+  const panel = within(await screen.findByRole("region", { name: "Ajuda" }));
+  const suggestion = panel.getByRole<HTMLButtonElement>("button", { name: "O que o pedidos faz e por onde começo a ler?" });
+  fireEvent.click(suggestion);
+  await waitFor(() => expect(api.codeIndexAssistant).toHaveBeenCalledTimes(1));
+  expect(suggestion.disabled).toBe(true);
+  fireEvent.submit(panel.getByRole("form", { name: panel.getByRole("form").getAttribute("aria-label")! }));
+  fireEvent.click(suggestion);
+  ready();
+  await waitFor(() => expect(submit).toHaveBeenCalled());
+  await panel.findByRole("button", { name: "Nova conversa" });
+  expect(submit).toHaveBeenCalledTimes(1);
+});

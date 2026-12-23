@@ -410,3 +410,17 @@ test("o menu da árvore copia o caminho sem abrir o arquivo", async () => {
   expect(writeText).toHaveBeenCalledWith("código.ts");
   expect(read).not.toHaveBeenCalled();
 });
+
+test("o último turno sem mudanças não desliga o Mesclar", async () => {
+  vi.spyOn(api, "task").mockResolvedValue({ ...task, worktree: { ...worktree, turn_base_tree: "abc" } });
+  vi.spyOn(api, "tasks").mockResolvedValue([{ ...task, worktree: { ...worktree, turn_base_tree: "abc" } }]);
+  vi.spyOn(api, "taskReview").mockImplementation(async (_id, scope) =>
+    scope === "last_turn" ? { ...review, files: [], additions: 0, deletions: 0 } : review);
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Revisar mudanças" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Mudanças desta tarefa" }));
+  await dialog.findByText(/Arquivos alterados: 1/);
+  fireEvent.click(dialog.getByRole("button", { name: "Último turno" }));
+  await dialog.findByText(/Arquivos alterados: 0/);
+  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Mesclar em main" }).disabled).toBe(false);
+});

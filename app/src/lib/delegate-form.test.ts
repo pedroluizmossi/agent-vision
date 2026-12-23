@@ -258,8 +258,8 @@ test("o pedido com preset, espera, agenda, critérios, revisão e conta", () => 
 test("comparar manda o mesmo pedido aos outros agents, sempre na worktree", () => {
   const specs = compareSpecs(fields({ alsoTo: ["claude_code", "codex", "omp"], role: " x ", model: "m" }), "rode", "/p");
   expect(specs).toEqual([
-    { agent: "codex", prompt: "rode", cwd: "/p", role: "x", autonomy: "full", isolated: true, source: null },
-    { agent: "omp", prompt: "rode", cwd: "/p", role: "x", autonomy: "full", isolated: true, source: null },
+    { agent: "codex", prompt: "rode", cwd: "/p", role: "x", autonomy: "full", isolated: true, source: null, timeout_secs: 1800 },
+    { agent: "omp", prompt: "rode", cwd: "/p", role: "x", autonomy: "full", isolated: true, source: null, timeout_secs: 1800 },
   ]);
 });
 
@@ -282,4 +282,21 @@ test("depois de enviar, a conta, a autonomia e os limites ficam", () => {
   expect(Object.keys(SUBMITTED_PATCH)).not.toContain("account");
   expect(Object.keys(SUBMITTED_PATCH)).not.toContain("autonomy");
   expect(Object.keys(SUBMITTED_PATCH)).not.toContain("timeout");
+});
+
+test("comparar leva a hora, a espera, o tempo, o reenvio e os critérios aos outros agents", () => {
+  const waiting = task({ id: "anterior" });
+  const [other] = compareSpecs(
+    fields({
+      alsoTo: ["codex"], schedule: { at: "2030-01-02T09:00", daily: true }, after: "anterior", autoRetry: 2, timeout: 30,
+      criteria: "passa no CI", account: "claude-work", effort: "high",
+    }),
+    "rode", "/p", [], [waiting],
+  );
+  expect(other).toMatchObject({
+    agent: "codex", start_at: new Date("2030-01-02T09:00").toISOString(), repeat_daily: true, after: "anterior",
+    auto_retry: 2, timeout_secs: 1800, criteria: ["passa no CI"],
+  });
+  // O que é da outra CLI não vai.
+  for (const key of ["model", "effort", "preset_id", "account"]) expect(other).not.toHaveProperty(key);
 });

@@ -242,7 +242,7 @@ export function AssistantPlanPreview({ action }: { action: AssistantAction }) {
             {t("assistant.plan.supervision", {
               retries: count(policy.retries),
               corrections: count(policy.corrections),
-              timeout: policy.timeout ? t("settings.system.secondsPlain", { count: policy.timeout }) : t("assistant.plan.unlimited"),
+              timeout: policy.timeout ? t("timeout.seconds", { count: policy.timeout }) : t("assistant.plan.unlimited"),
               fallback: policy.fallback?.name ?? t("settings.system.mcpOff"),
             })}
           </p>

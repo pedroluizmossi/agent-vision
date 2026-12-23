@@ -146,3 +146,23 @@ test("sem o recurso na CLI, ou num daemon antigo, nada disso aparece", async () 
   expect(screen.queryByRole("button", { name: BACK })).toBeNull();
   expect(screen.queryByText("Servidores MCP da CLI")).toBeNull();
 });
+
+test("ramificar não se cancela com o pedido em andamento", async () => {
+  setup(ALL);
+  let open = () => {};
+  vi.spyOn(api, "forkTask").mockImplementation(() => new Promise((resolve) => {
+    open = () => resolve({ ...chat, id: "bbbbbbbb-2222-3333-4444-555555555555" });
+  }));
+  await screen.findByText("feito dois");
+  await waitFor(() => expect(runAction("task.fork", { kind: "task", task: chat }, "button")).not.toBe(false));
+  const dialog = within(await screen.findByRole("dialog", { name: "Ramificar a conversa" }));
+  fireEvent.input(dialog.getByRole("textbox", { name: "Primeira mensagem do ramo" }), { target: { value: "outro caminho" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Ramificar" }));
+  await dialog.findByRole("status");
+  const cancel = dialog.getByRole<HTMLButtonElement>("button", { name: "Cancelar" });
+  expect(cancel.disabled).toBe(true);
+  fireEvent.keyDown(dialog.getByRole("textbox", { name: "Primeira mensagem do ramo" }), { key: "Escape" });
+  expect(screen.getByRole("dialog", { name: "Ramificar a conversa" })).toBeTruthy();
+  open();
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Ramificar a conversa" })).toBeNull());
+});
