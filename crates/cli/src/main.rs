@@ -1234,7 +1234,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::Diff { id, stat, patch } => {
             let id = client.resolve(&id).await?;
             if patch {
-                print!("{}", client.patch(id).await?);
+                std::io::Write::write_all(&mut std::io::stdout().lock(), &client.patch(id).await?)?;
             } else {
             let review = client.review(id).await?;
             if cli.json {

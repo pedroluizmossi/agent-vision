@@ -65,8 +65,7 @@ export function ReviewDialog({
   const canComment = active && task.session_id != null;
   const downloadPatch = async () => {
     try {
-      const text = await api.taskPatch(task.id);
-      const url = URL.createObjectURL(new Blob([text], { type: "text/x-diff" }));
+      const url = URL.createObjectURL(await api.taskPatch(task.id));
       const link = document.createElement("a");
       link.href = url;
       link.download = `tarefa-${task.id.slice(0, 8)}.patch`;

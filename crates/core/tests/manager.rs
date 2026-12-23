@@ -3653,12 +3653,12 @@ async fn patch_da_worktree_aplica_com_git_apply_antes_e_depois_do_merge() {
     let mgr = manager(fake_claude(WRITES_FILE));
     let task = mgr.submit(TaskSpec { cwd: project.display().to_string(), isolated: true, ..spec() }).unwrap();
     wait_terminal(&mgr, task.id).await;
-    let patch = mgr.task_patch(task.id).await.unwrap();
+    let patch = String::from_utf8(mgr.task_patch(task.id).await.unwrap()).unwrap();
     assert!(patch.starts_with("diff --git a/feito.txt b/feito.txt\n"), "{patch}");
     assert!(patch.contains("+++ b/feito.txt\n@@ -0,0 +1 @@\n+diga oi\n"), "{patch}");
     // O mesmo patch sai depois do merge, lido do commit.
     mgr.merge_worktree(task.id).await.unwrap();
-    assert_eq!(mgr.task_patch(task.id).await.unwrap(), patch);
+    assert_eq!(mgr.task_patch(task.id).await.unwrap(), patch.as_bytes());
     assert!(mgr.task_patch(Uuid::new_v4()).await.is_err());
     cleanup(project);
 }

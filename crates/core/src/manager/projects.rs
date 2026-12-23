@@ -179,7 +179,7 @@ impl Manager {
     }
 
     /// O diff inteiro da worktree da tarefa, pronto para `git apply`.
-    pub async fn task_patch(&self, id: Uuid) -> Result<String> {
+    pub async fn task_patch(&self, id: Uuid) -> Result<Vec<u8>> {
         let wt = self.worktree_of(&self.get_task(id)?)?;
         blocking(move || git::patch(&wt)).await
     }
