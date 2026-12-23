@@ -96,3 +96,104 @@ test("tarefa antiga sem user_message começa pelo prompt", () => {
   const { steps } = buildTimeline(old, { origin: start, running: false, now: 0, prompt: "corrija" });
   expect(steps[0]).toMatchObject({ kind: "user", summary: "corrija", start: 0, duration: 0 });
 });
+
+const log = (...list: [number, object][]) =>
+  list.map(([seconds, event], i) => ({ ...event, task_id: "t3", seq: i + 1, ts: at(seconds) }) as TaskEvent);
+const brief = (events: TaskEvent[], running = false, now = start) =>
+  buildTimeline(events, { origin: null, running, now }).steps.map((s) => [s.kind, s.start, s.duration, s.running]);
+
+test("com mais de um turno, conta do primeiro evento e não do início do último turno", () => {
+  const turns = log(
+    [0, { type: "user_message", text: "um" }],
+    [5, { type: "status", status: "review" }],
+    [60, { type: "user_message", text: "dois" }],
+    [70, { type: "status", status: "review" }],
+  );
+  const { steps, total } = buildTimeline(turns, { origin: start + 60_000, running: false, now: 0 });
+  expect(steps.map((s) => s.start)).toEqual([0, 60_000]);
+  expect(total).toBe(70_000);
+});
+
+test("a troca de modelo entre turnos vira um passo, e o mesmo modelo não", () => {
+  const session = (model: string | null) => ({ type: "session_started", session_id: "s", model });
+  const { steps } = buildTimeline(
+    log([0, session("claude-opus-5-5")], [1, session("claude-opus-5-5")], [2, session(null)], [3, session("claude-opus-5-6")],
+      [4, { type: "result", text: null, is_error: false, cost_usd: null, duration_ms: null, model: "opus" }]),
+    { origin: null, running: false, now: 0 },
+  );
+  expect(steps.map((s) => [s.kind, s.start, s.models])).toEqual([
+    ["model", 3000, { from: "claude-opus-5-5", to: "claude-opus-5-6" }],
+    ["result", 4000, undefined],
+  ]);
+});
+
+test("a CLI que só diz o modelo no resultado também mostra a troca", () => {
+  const result = (model: string) => ({ type: "result", text: null, is_error: false, cost_usd: null, duration_ms: null, model });
+  const { steps } = buildTimeline(log([0, result("a")], [1, result("b")]), { origin: null, running: false, now: 0 });
+  expect(steps.map((s) => s.kind)).toEqual(["result", "model", "result"]);
+  expect(new Set(steps.map((s) => s.id)).size).toBe(3);
+});
+
+test("a pergunta dura até a resposta e, sem resposta, até o fim do turno", () => {
+  const ask = (id: string) => ({
+    type: "permission_request", request_id: id, tool: "AskUserQuestion", input: { questions: [{ question: "Qual cor?", options: [] }] },
+  });
+  const events = log(
+    [0, ask("a")],
+    [8, { type: "permission_decision", request_id: "a", allow: true, by: "user", answers: { "Qual cor?": "Azul" } }],
+    [10, ask("b")],
+    [15, { type: "status", status: "cancelled" }],
+    [20, ask("c")],
+  );
+  expect(brief(events, true, start + 26_000)).toEqual([
+    ["question", 0, 8000, false],
+    ["question", 10_000, 5000, false],
+    ["cancelled", 15_000, 0, false],
+    ["question", 20_000, 6000, true],
+  ]);
+  expect(buildTimeline(events, { origin: null, running: false, now: 0 }).steps[0]!.summary).toBe("Qual cor? → Azul");
+});
+
+test("cada comando em segundo plano dura de quando aparece na lista até sair dela", () => {
+  const list = (...ids: string[]) => ({ type: "background_tasks", tasks: ids.map((id) => ({ task_id: id, description: id })) });
+  expect(brief(log([0, list("a")], [2, list("a", "b")], [5, list("b")], [9, { type: "status", status: "review" }]))).toEqual([
+    ["background", 0, 5000, false],
+    ["background", 2000, 7000, false],
+  ]);
+});
+
+test("a ferramenta interrompida num turno anterior não aparece em andamento", () => {
+  const events = log(
+    [0, { type: "tool_call", id: "x", name: "Bash", input: {} }],
+    [3, { type: "status", status: "cancelled" }],
+    [10, { type: "user_message", text: "segue" }],
+  );
+  expect(brief(events, true, start + 20_000)[0]).toEqual(["tool", 0, 3000, false]);
+});
+
+test("entrega, turno da CLI, volta, terminal, aviso e falha viram passos; ruído fica de fora", () => {
+  const { steps } = buildTimeline(log(
+    [0, { type: "user_message", text: "faça" }],
+    [1, { type: "delivery", items: [{ delivery: "d", child: "c", status: "completed", summary: "Pronto" }] }],
+    [2, { type: "cli_turn", summary: "build acabou" }],
+    [3, { type: "rewound", to: 1, files: ["a.ts", "b.ts"] }],
+    [4, { type: "terminal", open: true }],
+    [5, { type: "terminal", open: false }],
+    [6, { type: "notice", text: "comando encerrado" }],
+    [7, { type: "stderr", line: "x" }],
+    [7, { type: "raw", line: "x" }],
+    [7, { type: "plan", items: [] }],
+    [8, { type: "status", status: "failed" }],
+  ), { origin: null, running: false, now: 0 });
+  expect(steps.map((s) => [s.kind, s.summary, s.count])).toEqual([
+    ["user", "faça", undefined],
+    ["delivery", "Pronto", 1],
+    ["cliTurn", "build acabou", undefined],
+    ["rewound", "faça", 2],
+    ["terminalOpen", "", undefined],
+    ["terminalClosed", "", undefined],
+    ["notice", "comando encerrado", undefined],
+    ["failed", "", undefined],
+  ]);
+  expect(steps.at(-1)!.isError).toBe(true);
+});

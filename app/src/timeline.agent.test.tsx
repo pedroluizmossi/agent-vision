@@ -171,3 +171,22 @@ test("em execução, o passo atual aparece em andamento e a duração cresce", a
   await waitFor(() => expect(progress.textContent).not.toBe(first), { timeout: 3000 });
   expect(within(grid).getAllByText(/^em andamento/)).toHaveLength(1);
 });
+
+test("a troca de modelo entre turnos aparece com os dois nomes, no horário contado do primeiro turno", async () => {
+  const second = [
+    { type: "user_message", text: "continue", ts: at(start, 60) },
+    { type: "session_started", session_id: "s1", model: "claude-opus-5-6", ts: at(start, 61) },
+  ].map((e, i) => ({ ...e, task_id: task.id, seq: 20 + i }) as TaskEvent);
+  const first = eventsFrom(start, true).map((e) => (e.type === "session_started" ? { ...e, model: "claude-opus-5-5" } : e));
+  vi.spyOn(api, "events").mockResolvedValue([...first, ...second]);
+  const later = { ...task, started_at: at(start, 60), turns: 2 };
+  vi.spyOn(api, "task").mockResolvedValue(later);
+  vi.spyOn(api, "tasks").mockResolvedValue([later]);
+  renderApp();
+  const grid = await openTimeline();
+
+  const row = within(grid).getByText("Opus 5.5 → Opus 5.6").closest<HTMLElement>("[role='row']")!;
+  expect(within(row).getByText("Modelo")).toBeTruthy();
+  expect(within(row).getByText(/^\+1 min/)).toBeTruthy();
+  expect(within(grid).getByText("src/a.test.ts").closest<HTMLElement>("[role='row']")!.textContent).toMatch(/\+2/);
+});

@@ -83,7 +83,10 @@ Configurações → Conversa):
   linha **O agent voltou a falar sozinho**, que mostra o aviso da CLI. Os avisos do agent-vision no meio de um
   turno (o turno rodou sem a sessão viva, um comando foi encerrado) aparecem como **Aviso do agent-vision**.
 - **Linha do tempo**: cada passo (mensagens, chamadas de ferramenta, pensamentos, resultado e erros)
-  com o horário relativo ao início, a duração e uma barra proporcional, mais o resumo: duração total,
+  com o horário relativo ao primeiro turno, a duração e uma barra proporcional. Também aparecem a troca de modelo
+  entre turnos, as perguntas do agent (a barra é o tempo até a resposta), as entregas de subtarefas, os comandos em
+  segundo plano, os turnos que a CLI abriu sozinha, as voltas na conversa, a ida ao terminal, os avisos do
+  agent-vision, o cancelamento e a falha. O resumo traz a duração total (com o tempo parado entre os turnos),
   chamadas e tempo por ferramenta e a ferramenta mais lenta. **Só ferramentas** filtra os passos, e numa
   tarefa em execução o passo atual aparece como em andamento.
 - **Comunicação**: ver [Comunicação entre agents](comunicacao.md).

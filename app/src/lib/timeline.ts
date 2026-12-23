@@ -1,7 +1,13 @@
-import type { EventKind } from "@/api";
+// Os passos da linha do tempo de uma tarefa, montados dos eventos do log. Fica de fora só o que é ruído (`stderr`,
+// `raw`), o que a conversa já mostra (`plan`) e o que não vai para o log.
+import type { EventKind, TaskStatus } from "@/api";
 import { toolSummary } from "@/lib/format";
+import { QUESTION_TOOL, questionsOf } from "@/lib/questions";
 
-export type StepKind = "user" | "tool" | "message" | "thinking" | "result" | "error";
+export type StepKind =
+  | "user" | "tool" | "message" | "thinking" | "result" | "error"
+  | "model" | "question" | "permission" | "delivery" | "cliTurn" | "rewound"
+  | "terminalOpen" | "terminalClosed" | "notice" | "background" | "cancelled" | "failed";
 
 export interface TimelineStep {
   id: string;
@@ -19,6 +25,10 @@ export interface TimelineStep {
   summary: string;
   costUsd: number | null;
   durationMs: number | null;
+  /** A troca de modelo (`model`), com os ids da CLI. */
+  models?: { from: string; to: string };
+  /** Quantas subtarefas foram entregues (`delivery`) ou arquivos voltaram (`rewound`). */
+  count?: number;
 }
 
 export interface ToolUsage {
@@ -38,7 +48,10 @@ export interface TimelineSummary {
 type TimelineEvent = EventKind & { seq: number; ts: string };
 
 export interface TimelineOptions {
-  /** Início da tarefa (ms desde a época); sem ele vale o primeiro evento. */
+  /**
+   * Início do último turno (ms desde a época; o daemon regrava `started_at` a cada um). Só vale quando é anterior ao
+   * primeiro evento: senão os turnos de antes ficariam com tempo negativo.
+   */
   origin?: number | null;
   /** Tarefa em execução: passos sem fim crescem até `now`. */
   running: boolean;
@@ -54,6 +67,9 @@ const time = (ts: string) => {
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
+/** O turno acabou: nada que ele abriu continua rodando. */
+const SETTLED: ReadonlySet<TaskStatus> = new Set(["review", "completed", "failed", "cancelled"]);
+
 export interface Timeline {
   steps: TimelineStep[];
   /** Do início ao último evento, ou até agora se a tarefa roda. */
@@ -66,7 +82,7 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
     .filter((entry): entry is { event: TimelineEvent; at: number } => entry.at != null)
     .sort((a, b) => a.event.seq - b.event.seq);
   const first = ordered[0]?.at;
-  const origin = options.origin ?? first ?? options.now;
+  const origin = Math.min(options.origin ?? Infinity, first ?? options.origin ?? options.now);
   const last = ordered.reduce((max, { at }) => Math.max(max, at), origin);
   // Tarefa encerrada termina no último evento; em execução, agora.
   const finish = options.running ? Math.max(options.now, last) : last;
@@ -101,7 +117,23 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
     step("user", 0, origin, first ?? null, { summary: oneLine(options.prompt) });
   }
 
+  /** Quando acontece o primeiro evento depois de `index` que passa em `test`. */
+  const after = (index: number, test: (event: TimelineEvent) => boolean) =>
+    ordered.find((other, i) => i > index && test(other.event))?.at ?? null;
+  const settles = (event: TimelineEvent) => event.type === "status" && SETTLED.has(event.status);
+
   const matched = new Set<number>();
+  const background = new Set<string>();
+  let model: string | null = null;
+  const useModel = (seq: number, at: number, used: string | null | undefined) => {
+    if (!used?.trim()) return;
+    if (model && model !== used) step("model", seq, at, at, { id: `s-${seq}-model`, models: { from: model, to: used } });
+    model = used;
+  };
+  // O modelo vem no começo do turno; só a CLI que não o diz ali (Oh My Pi) vale pelo `result`. Os dois juntos dariam
+  // trocas falsas, com o apelido num e o id completo no outro.
+  const modelAtStart = ordered.some(({ event }) => event.type === "session_started" && event.model?.trim());
+
   ordered.forEach(({ event, at }, index) => {
     const next = ordered[index + 1]?.at ?? null;
     switch (event.type) {
@@ -114,6 +146,7 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
       case "error":
         return step("error", event.seq, at, at, { summary: oneLine(event.message), isError: true });
       case "result":
+        if (!modelAtStart) useModel(event.seq, at, event.model);
         return step("result", event.seq, at, at, {
           summary: oneLine(event.text ?? ""),
           isError: event.is_error,
@@ -132,12 +165,67 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
         const result = resultIndex >= 0 ? ordered[resultIndex] : null;
         if (result) matched.add(resultIndex);
         const isError = result?.event.type === "tool_result" && result.event.is_error;
-        const end = result?.at ?? (event.id == null || !options.running ? next : null);
+        // Interrompida num turno que já acabou, não está mais em andamento.
+        const end = result?.at ?? (event.id == null || !options.running ? next : after(index, settles));
         return step("tool", event.seq, at, end, {
           name: event.name,
           summary: oneLine(toolSummary(event.input)),
           isError,
         });
+      }
+      case "session_started":
+        return useModel(event.seq, at, event.model);
+      case "status":
+        // As outras mudanças de estado acompanham todo turno e não dizem nada a mais.
+        if (event.status === "cancelled" || event.status === "failed") {
+          step(event.status, event.seq, at, at, { isError: event.status === "failed" });
+        }
+        return;
+      case "permission_request": {
+        const decision = ordered.find((other, i) =>
+          i > index && other.event.type === "permission_decision" && other.event.request_id === event.request_id);
+        const answers = decision?.event.type === "permission_decision" ? Object.values(decision.event.answers ?? {}) : [];
+        const question = event.tool === QUESTION_TOOL;
+        const asked = question
+          ? (questionsOf(event.input) ?? []).map((q) => q.question).join(" · ")
+          : `${event.tool} ${toolSummary(event.input)}`;
+        return step(question ? "question" : "permission", event.seq, at, decision?.at ?? after(index, settles), {
+          summary: oneLine(answers.length ? `${asked} → ${answers.join(" · ")}` : asked),
+        });
+      }
+      case "delivery":
+        return step("delivery", event.seq, at, at, {
+          summary: oneLine(event.items.map((item) => item.summary ?? "").filter(Boolean).join(" · ")),
+          count: event.items.length,
+        });
+      case "cli_turn":
+        return step("cliTurn", event.seq, at, at, { summary: oneLine(event.summary ?? "") });
+      case "rewound": {
+        const target = ordered.find((other) => other.event.seq === event.to)?.event;
+        return step("rewound", event.seq, at, at, {
+          summary: target?.type === "user_message" ? oneLine(target.text) : "",
+          count: event.files?.length ?? 0,
+        });
+      }
+      case "terminal":
+        return step(event.open ? "terminalOpen" : "terminalClosed", event.seq, at, at);
+      case "notice":
+        return step("notice", event.seq, at, at, { summary: oneLine(event.text) });
+      case "background_tasks": {
+        // Cada evento traz a lista inteira: o comando começa onde aparece e acaba onde some.
+        const listed = new Set(event.tasks.map((task) => task.task_id));
+        for (const id of background) if (!listed.has(id)) background.delete(id);
+        for (const task of event.tasks) {
+          if (background.has(task.task_id)) continue;
+          background.add(task.task_id);
+          const end = after(index, (other) => settles(other)
+            || (other.type === "background_tasks" && !other.tasks.some((t) => t.task_id === task.task_id)));
+          step("background", event.seq, at, end, {
+            id: `s-${event.seq}-${task.task_id}`,
+            summary: oneLine(task.description ?? task.kind ?? ""),
+          });
+        }
+        return;
       }
       default:
         return;
