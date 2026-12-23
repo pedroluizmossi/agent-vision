@@ -678,7 +678,7 @@ impl Manager {
     /// O teto de sessões está cheio (contando as que abrem).
     fn live_full(&self) -> bool {
         let map = self.live_map();
-        map.entries.len() + map.opening >= self.inner.limits.live_sessions
+        map.entries.len() + map.opening >= self.limits().live_sessions
     }
 
     /// Reserva um lugar livre no teto, sem despejar ninguém (para aquecer). `false`: cheio.
