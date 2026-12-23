@@ -1,9 +1,13 @@
 //! Execução dos workflows com uma CLI falsa: passos em sequência e em grafo, falha, cancelamento, confirmação da
-//! pessoa, passo que pergunta, ferramenta pela porta do daemon, teto de autonomia, trava contra laço e a subida do
-//! daemon no meio de uma execução.
+//! pessoa, passo que pergunta, ferramenta pela porta do daemon, teto de autonomia, trava contra laço, o trabalho isolado
+//! passando de um passo ao outro (num repositório git de verdade), a resposta fora do formato pedida de novo e a subida
+//! do daemon no meio de uma execução.
 //!
 //! A CLI falsa responde `eco: <o que recebeu>`; com `ESPERE` no pedido, espera o arquivo `liberar` da pasta do teste;
-//! com `FALHE`, sai com erro; com `JSON`, responde `{"nota": 7}`; com `PERGUNTE`, termina perguntando.
+//! com `FALHE`, sai com erro; com `JSON`, responde `{"nota": 7}`; com `PERGUNTE`, termina perguntando;
+//! `GRAVE:<arquivo>=<texto>` grava o arquivo na pasta em que ela roda, e `LISTE` responde os `.txt` dela. Com `ERRE`, a
+//! resposta não é JSON; pedida de novo, ela acerta, a menos que exista o arquivo `teimosa` na pasta do teste. Com `MUDO`,
+//! ela espera o `liberar` antes de dizer a sessão; com o arquivo `pausa`, espera no meio da correção.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -23,9 +27,17 @@ struct Scene {
 fn fake_cli(dir: &Path) -> PathBuf {
     let gate = av_fake_cli::sh_path(&dir.join("liberar"));
     let opened = av_fake_cli::sh_path(&dir.join("abriu"));
+    let stubborn = av_fake_cli::sh_path(&dir.join("teimosa"));
+    let paused = av_fake_cli::sh_path(&dir.join("pausa"));
     let body = format!(
         r#"input=$(cat | tr -d '"\\' | tr '\n' ' ')
+case "$input" in *MUDO*) touch '{opened}'; while [ ! -f '{gate}' ]; do sleep 0.02; done;; esac
 echo '{{"type":"system","subtype":"init","session_id":"sessao-falsa","model":"fake"}}'
+say() {{ printf '{{"type":"result","subtype":"success","is_error":false,"result":"%s"}}\n' "$1"; exit 0; }}
+case "$input" in *GRAVE:*) rest=${{input#*GRAVE:}}; rest=${{rest%% *}}; printf '%s\n' "${{rest#*=}}" > "${{rest%%=*}}";; esac
+case "$input" in *"não serve para o próximo passo"*) if [ -f '{paused}' ]; then touch '{opened}'; while [ ! -f '{gate}' ]; do sleep 0.02; done; fi; if [ -f '{stubborn}' ]; then say 'continuo em prosa'; else say '{{\"nota\": 7}}'; fi;; esac
+case "$input" in *ERRE*) say 'a nota é sete';; esac
+case "$input" in *LISTE*) say "arquivos: $(ls | grep 'txt$' | tr '\n' ' ')";; esac
 case "$input" in *ESPERE*) touch '{opened}'; while [ ! -f '{gate}' ]; do sleep 0.02; done;; esac
 case "$input" in *FALHE*) echo 'erro do passo' >&2; exit 3;; esac
 case "$input" in *PERGUNTE*) printf '%s\n' '{{"type":"result","subtype":"success","is_error":false,"result":"Pergunta: azul ou verde?\nA) Azul\nB) Verde"}}'; exit 0;; esac
@@ -103,9 +115,98 @@ impl Scene {
         detail.steps.iter().find(|s| s.step == id).unwrap_or_else(|| panic!("sem o passo {id}"))
     }
 
+    /// Com o banco em arquivo, que sobrevive a um reinício do daemon ([`Scene::restart`]).
+    fn on_disk() -> Scene {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("bin")).unwrap();
+        let mgr = Scene::open(dir.path(), Store::open(&dir.path().join("av.db")).unwrap());
+        let project_dir = dir.path().join("projeto");
+        std::fs::create_dir_all(&project_dir).unwrap();
+        let project = mgr.add_project(project_dir.to_str().unwrap(), Some("projeto".into())).unwrap().id;
+        Scene { dir, mgr, project }
+    }
+
+    /// O daemon desliga no meio do que roda e sobe de novo sobre o mesmo banco.
+    async fn restart(self) -> Scene {
+        self.mgr.shutdown().await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let Scene { dir, mgr, project } = self;
+        drop(mgr);
+        let db = dir.path().join("av.db");
+        for _ in 0..100 {
+            match Store::open(&db) {
+                Ok(store) => {
+                    drop(store);
+                    break;
+                }
+                Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+            }
+        }
+        Scene { mgr: Scene::open(dir.path(), Store::open(&db).unwrap()), dir, project }
+    }
+
+    /// Espera a CLI falsa que segura o turno (`ESPERE`, `MUDO`, `pausa`) avisar que abriu.
+    async fn cli_opened(&self) {
+        self.until("a CLI do passo abrir", || self.dir.path().join("abriu").exists()).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    /// O projeto como repositório git, com `base.txt` num commit.
+    fn with_git() -> Scene {
+        let s = Scene::new();
+        s.commit("base.txt", "base");
+        s
+    }
+
+    fn project_dir(&self) -> PathBuf {
+        self.dir.path().join("projeto")
+    }
+
+    fn commit(&self, file: &str, text: &str) {
+        let repo = git2::Repository::init(self.project_dir()).unwrap();
+        std::fs::write(self.project_dir().join(file), text).unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(Path::new(file)).unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let who = git2::Signature::now("Teste", "teste@example.com").unwrap();
+        let parent = repo.head().ok().and_then(|h| h.peel_to_commit().ok());
+        repo.commit(Some("HEAD"), &who, &who, file, &tree, &parent.iter().collect::<Vec<_>>()).unwrap();
+    }
+
+    /// Quantas worktrees o repositório do projeto registra.
+    fn worktrees(&self) -> usize {
+        git2::Repository::open(self.project_dir()).unwrap().worktrees().unwrap().len()
+    }
+
+    fn task(&self, detail: &WorkflowRunDetail, id: &str) -> av_core::Task {
+        self.mgr.get_task(Scene::step(detail, id).task.unwrap_or_else(|| panic!("o passo {id} não abriu tarefa"))).unwrap()
+    }
+
+    /// Os arquivos que a pessoa revisa na worktree da tarefa.
+    async fn reviewed(&self, task: Uuid) -> Vec<String> {
+        let mut files: Vec<String> = self.mgr.task_review(task).await.unwrap().files.into_iter().map(|f| f.path).collect();
+        files.sort();
+        files
+    }
+
+    /// Espera a execução parar numa confirmação.
+    async fn asked(&self, run: Uuid) -> WorkflowRunDetail {
+        self.until("a confirmação", || self.mgr.workflow_run(run).unwrap().run.status == WorkflowRunStatus::WaitingHuman).await;
+        self.mgr.workflow_run(run).unwrap()
+    }
+
+    async fn until(&self, what: &str, mut ok: impl FnMut() -> bool) {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+        while !ok() {
+            assert!(tokio::time::Instant::now() < deadline, "não aconteceu: {what}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
     fn tasks_of(&self, run: Uuid) -> Vec<av_core::Task> {
         let all = self.mgr.list_tasks(1000, None, &TaskFilter::default()).unwrap();
-        all.into_iter().filter(|t| t.meta.get("workflow.run") == Some(&run.to_string())).collect()
+        all.into_iter().filter(|t| t.meta.get("workflow-run.id") == Some(&run.to_string())).collect()
     }
 }
 
@@ -127,9 +228,9 @@ async fn dois_passos_em_sequencia_passam_a_saida() {
     let tasks = s.tasks_of(run);
     assert_eq!(tasks.len(), 2);
     let task_a = tasks.iter().find(|t| Some(t.id) == a.task).unwrap();
-    assert_eq!(task_a.client_ref.as_deref(), Some(format!("workflow:{run}:a").as_str()));
-    assert_eq!(task_a.meta.get("workflow.step").map(String::as_str), Some("a"));
-    assert_eq!(task_a.meta.get("workflow.name").map(String::as_str), Some("seq"));
+    assert_eq!(task_a.client_ref.as_deref(), Some(format!("workflow-run:{run}:a").as_str()));
+    assert_eq!(task_a.meta.get("workflow-run.step").map(String::as_str), Some("a"));
+    assert_eq!(task_a.meta.get("workflow-run.name").map(String::as_str), Some("seq"));
 }
 
 #[tokio::test]
@@ -270,45 +371,284 @@ async fn saida_json_com_schema() {
     assert!(Scene::step(&detail, "a").error.as_deref().unwrap().contains("falta o campo obrigatório `resumo`"));
 }
 
+#[tokio::test]
+async fn resposta_fora_do_formato_e_pedida_de_novo_na_mesma_conversa() {
+    let s = Scene::new();
+    let steps = |corrections: &str| {
+        format!("steps:\n  - id: a\n    agent: claude\n    prompt: ERRE\n    output: {{format: json, schema: {{required: [nota]}}{corrections}}}\n  - {{id: b, agent: claude, prompt: \"vale {{{{ steps.a.json.nota }}}}\"}}\n")
+    };
+    s.global("corrige", &steps(""));
+    let run = s.start("corrige");
+    let detail = s.finished(run).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    let a = Scene::step(&detail, "a");
+    assert_eq!((&a.output_json, a.corrections, &a.error), (&Some(serde_json::json!({"nota": 7})), 1, &None));
+    assert_eq!(s.task(&detail, "a").turns, 2, "o segundo turno é da mesma tarefa");
+    assert!(Scene::step(&detail, "b").output.as_deref().unwrap().contains("vale <data>7</data>"));
+    assert_eq!(s.tasks_of(run).len(), 2);
+    // O agent fica sabendo o que estava errado e o formato.
+    let events = s.mgr.events(a.task.unwrap(), None).unwrap();
+    let asked = serde_json::to_string(&events).unwrap();
+    assert!(asked.contains("não serve para o próximo passo do workflow: a saída do passo não é um JSON válido"), "{asked}");
+
+    // Quem insiste no erro falha depois do limite; com `corrections: 0`, na primeira.
+    std::fs::write(s.dir.path().join("teimosa"), "").unwrap();
+    for (name, corrections, turns, error) in [
+        ("padrao", "", 3, "não é um JSON válido, mesmo depois de 2 pedidos de correção"),
+        ("um", ", corrections: 1", 2, "mesmo depois de um pedido de correção"),
+        ("nenhum", ", corrections: 0", 1, "a saída do passo não é um JSON válido"),
+    ] {
+        s.global(name, &steps(corrections));
+        let run = s.start(name);
+        let detail = s.finished(run).await;
+        assert_eq!(detail.run.status, WorkflowRunStatus::Failed, "{name}");
+        assert_eq!(s.task(&detail, "a").turns, turns, "{name}");
+        assert!(Scene::step(&detail, "a").error.as_deref().unwrap().ends_with(error), "{name}: {:?}", Scene::step(&detail, "a").error);
+        assert_eq!(Scene::step(&detail, "b").status, WorkflowStepStatus::Cancelled);
+    }
+}
+
+#[tokio::test]
+async fn cada_item_do_laco_corrige_a_propria_resposta() {
+    let s = Scene::new();
+    s.global(
+        "itens",
+        "inputs:\n  - {id: l, default: '[\"x\", \"y\"]'}\nsteps:\n  - {id: a, agent: claude, prompt: \"ERRE {{ item }}\", for_each: \"{{ inputs.l }}\", max_items: 2, parallel: 2, output: {format: json}, outputs: {nota: {type: number}}}\n",
+    );
+    let run = s.start("itens");
+    let detail = s.finished(run).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    assert_eq!(Scene::step(&detail, "a").output_json, Some(serde_json::json!([{"nota": 7}, {"nota": 7}])));
+    assert_eq!((Scene::step(&detail, "a[0]").corrections, Scene::step(&detail, "a[1]").corrections), (1, 1));
+    assert_eq!(s.tasks_of(run).len(), 2);
+}
+
+/// Um passo de agent que escreve.
+fn writer(id: &str, prompt: &str, extra: &str) -> String {
+    format!("  - {{id: {id}, agent: claude, permission: edit, prompt: \"{prompt}\"{extra}}}\n")
+}
+
+#[tokio::test]
+async fn o_passo_seguinte_continua_na_worktree_do_anterior() {
+    let s = Scene::with_git();
+    let steps = writer("implementar", "GRAVE:novo.txt=feito ERRE", ", worktree: true, output: {format: json}")
+        + "  - {id: ok, type: confirm, message: Pode?, reviews: implementar}\n"
+        + &writer("testar", "GRAVE:teste.txt=ok LISTE", "")
+        + "  - {id: revisar, agent: claude, prompt: LISTE}\n";
+    s.global("cadeia", &format!("steps:\n{steps}"));
+    let run = s.start("cadeia");
+    s.asked(run).await;
+    s.mgr.answer_workflow(run, "ok", ConfirmAnswer::Approve(None)).unwrap();
+    let detail = s.finished(run).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    for id in ["testar", "revisar"] {
+        assert_eq!(Scene::step(&detail, id).output.as_deref(), Some("arquivos: base.txt novo.txt teste.txt "), "{id}");
+    }
+    assert!(!s.project_dir().join("novo.txt").exists(), "nada chega à pasta do projeto sem a pessoa mesclar");
+
+    // Uma worktree só, da tarefa que a abriu: é nela que a pessoa revisa o trabalho de todos.
+    let (owner, tester, reviewer) = (s.task(&detail, "implementar"), s.task(&detail, "testar"), s.task(&detail, "revisar"));
+    for id in ["implementar", "testar", "revisar"] {
+        assert_eq!(Scene::step(&detail, id).worktrees, [owner.id], "{id}");
+    }
+    assert_eq!((owner.status, tester.status, reviewer.status), (TaskStatus::Review, TaskStatus::Completed, TaskStatus::Completed));
+    assert_eq!((&tester.worktree, tester.spec.cwd.as_str()), (&None, owner.worktree.as_ref().unwrap().dir.as_str()));
+    assert_eq!(s.reviewed(owner.id).await, ["novo.txt", "teste.txt"]);
+
+    // Quem continua sabe o que já tem ali e, mesmo só lendo, vê o diff.
+    assert!(tester.spec.prompt.contains("passos anteriores: `implementar`. Parta delas."), "{}", tester.spec.prompt);
+    assert!(reviewer.spec.prompt.contains("`implementar`, `testar`"), "{}", reviewer.spec.prompt);
+    assert_eq!((Manager::uses_review(&owner), Manager::uses_review(&reviewer)), (false, true));
+    let diff = av_core::orchestration::changes(&s.mgr, reviewer.id, &serde_json::json!({})).await.unwrap();
+    assert!(diff.contains("+feito") && diff.contains("+ok"), "{diff}");
+    assert!(av_core::orchestration::changes(&s.mgr, owner.id, &serde_json::json!({})).await.is_err());
+
+    s.mgr.merge_worktree(owner.id).await.unwrap();
+    assert!(s.project_dir().join("novo.txt").exists() && s.project_dir().join("teste.txt").exists());
+}
+
+#[tokio::test]
+async fn quem_depende_de_dois_trabalhos_isolados_recebe_os_dois() {
+    let s = Scene::with_git();
+    let isolated = ", worktree: true, needs: []";
+    let steps = writer("backend", "GRAVE:back.txt=1", isolated)
+        + &writer("frontend", "GRAVE:front.txt=1", isolated)
+        + &writer("integrar", "LISTE", ", worktree: true, needs: [backend, frontend]")
+        + "  - {id: revisar, agent: claude, prompt: LISTE, needs: [backend, integrar]}\n";
+    s.global("junta", &format!("steps:\n{steps}"));
+    let run = s.start("junta");
+    let detail = s.finished(run).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    for id in ["integrar", "revisar"] {
+        assert_eq!(Scene::step(&detail, id).output.as_deref(), Some("arquivos: back.txt base.txt front.txt "), "{id}");
+    }
+    let joined = s.task(&detail, "integrar");
+    assert_eq!(Scene::step(&detail, "revisar").worktrees, [joined.id], "a de `integrar` já tem o trabalho de `backend`");
+    assert_eq!(s.reviewed(joined.id).await, ["back.txt", "front.txt"]);
+    let diff = av_core::orchestration::changes(&s.mgr, joined.id, &serde_json::json!({ "path": "back.txt" })).await.unwrap();
+    assert!(diff.contains("+1"), "{diff}");
+
+    // Sobra uma revisão: as worktrees que `integrar` já contém são encerradas.
+    let (back, front) = (s.task(&detail, "backend").id, s.task(&detail, "frontend").id);
+    s.until("as origens encerradas", || {
+        [back, front].iter().all(|id| s.mgr.get_task(*id).unwrap().status == TaskStatus::Completed)
+    })
+    .await;
+    let closed = s.mgr.get_task(back).unwrap().worktree.unwrap();
+    assert!(closed.commit.is_some() && !Path::new(&closed.path).exists());
+    assert_eq!(s.mgr.get_task(joined.id).unwrap().status, TaskStatus::Review);
+    s.mgr.merge_worktree(joined.id).await.unwrap();
+    assert!(s.project_dir().join("back.txt").exists() && s.project_dir().join("front.txt").exists());
+}
+
+#[tokio::test]
+async fn conflito_na_juncao_falha_o_passo_e_a_retomada_usa_o_acerto() {
+    let s = Scene::with_git();
+    let isolated = ", worktree: true, needs: []";
+    let steps = writer("backend", "GRAVE:base.txt=um", isolated)
+        + &writer("frontend", "GRAVE:base.txt=dois", isolated)
+        + &writer("integrar", "LISTE", ", worktree: true, needs: [backend, frontend]");
+    s.global("conflito", &format!("steps:\n{steps}"));
+    let run = s.start("conflito");
+    let detail = s.finished(run).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Failed, "{detail:#?}");
+    let step = Scene::step(&detail, "integrar");
+    let error = step.error.as_deref().unwrap();
+    assert!(error.contains("não deu para juntar o trabalho do passo `frontend`") && error.contains("conflito em base.txt"), "{error}");
+    assert_eq!((step.task, step.worktrees.len()), (None, 0));
+    // As origens continuam para a pessoa revisar, e a worktree que não serviu saiu.
+    let (back, front) = (s.task(&detail, "backend"), s.task(&detail, "frontend"));
+    assert_eq!((back.status, front.status), (TaskStatus::Review, TaskStatus::Review));
+    assert_eq!(s.worktrees(), 2);
+
+    // A pessoa acerta pela conversa e retoma: só a junção roda de novo.
+    s.mgr.send_message(front.id, "GRAVE:base.txt=um".into()).unwrap();
+    s.until("o acerto", || s.mgr.get_task(front.id).unwrap().status == TaskStatus::Review).await;
+    let again = s.mgr.resume_workflow_run(run, WorkflowOrigin::User).unwrap().id;
+    let detail = s.finished(again).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    assert_eq!(s.tasks_of(again).len(), 1);
+    let joined = s.task(&detail, "integrar").worktree.unwrap();
+    assert_eq!(std::fs::read_to_string(Path::new(&joined.path).join("base.txt")).unwrap(), "um\n");
+}
+
+#[tokio::test]
+async fn os_itens_isolados_de_um_laco_se_juntam_no_passo_seguinte() {
+    let s = Scene::with_git();
+    let steps = writer("fazer", "GRAVE:item{{ item_index }}.txt=x", ", worktree: true, for_each: \"{{ inputs.l }}\", max_items: 3, parallel: 2")
+        + &writer("juntar", "LISTE", ", worktree: true");
+    s.global("laco", &format!("inputs:\n  - {{id: l, default: '[\"a\", \"b\", \"c\"]'}}\nsteps:\n{steps}"));
+    let run = s.start("laco");
+    let detail = s.finished(run).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    assert_eq!(Scene::step(&detail, "juntar").output.as_deref(), Some("arquivos: base.txt item0.txt item1.txt item2.txt "));
+    assert_eq!(Scene::step(&detail, "fazer").worktrees.len(), 3);
+}
+
+#[tokio::test]
+async fn refazer_um_passo_isolado_continua_na_worktree_dele() {
+    let s = Scene::with_git();
+    let steps = writer("implementar", "GRAVE:novo.txt=feito", ", worktree: true")
+        + "  - {id: ok, type: confirm, message: Pode?, reviews: implementar}\n"
+        + &writer("fim", "LISTE", "");
+    s.global("refaz", &format!("steps:\n{steps}"));
+    let run = s.start("refaz");
+    let first = s.task(&s.asked(run).await, "implementar");
+    s.mgr.answer_workflow(run, "ok", ConfirmAnswer::Redo("falta o teste".into())).unwrap();
+    s.until("a nova rodada", || Scene::step(&s.mgr.workflow_run(run).unwrap(), "implementar").task.is_some_and(|id| id != first.id)).await;
+    let detail = s.asked(run).await;
+    let second = s.task(&detail, "implementar");
+    assert_eq!((&second.worktree, second.spec.cwd.as_str()), (&None, first.worktree.as_ref().unwrap().dir.as_str()));
+    assert!(second.spec.prompt.contains("já tem mudanças da versão anterior deste passo"), "{}", second.spec.prompt);
+    assert_eq!(Scene::step(&detail, "implementar").worktrees, [first.id]);
+    s.mgr.answer_workflow(run, "ok", ConfirmAnswer::Approve(None)).unwrap();
+    let detail = s.finished(run).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    assert_eq!(Scene::step(&detail, "fim").output.as_deref(), Some("arquivos: base.txt novo.txt "));
+    assert_eq!(s.worktrees(), 1, "nenhuma worktree fica para trás");
+}
+
+#[tokio::test]
+async fn mesclar_no_meio_da_execucao_vale_e_descartar_falha_o_seguinte() {
+    let s = Scene::with_git();
+    let steps = writer("implementar", "GRAVE:novo.txt=feito", ", worktree: true")
+        + "  - {id: ok, type: confirm, message: Pode?}\n"
+        + &writer("depois", "GRAVE:mais.txt=x LISTE", "");
+    s.global("meio", &format!("steps:\n{steps}"));
+
+    // Mesclada, o passo seguinte abre outra a partir do projeto, que já tem o trabalho: nunca a pasta do projeto.
+    let run = s.start("meio");
+    let first = s.task(&s.asked(run).await, "implementar").id;
+    s.mgr.merge_worktree(first).await.unwrap();
+    s.mgr.answer_workflow(run, "ok", ConfirmAnswer::Approve(None)).unwrap();
+    let detail = s.finished(run).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    assert_eq!(Scene::step(&detail, "depois").output.as_deref(), Some("arquivos: base.txt mais.txt novo.txt "));
+    let next = s.task(&detail, "depois");
+    assert_eq!((next.status, s.reviewed(next.id).await), (TaskStatus::Review, vec!["mais.txt".to_owned()]));
+    assert!(!s.project_dir().join("mais.txt").exists());
+
+    // Descartada, o trabalho não existe mais: o passo falha dizendo, e a retomada refaz quem o perdeu.
+    let run = s.start("meio");
+    let first = s.task(&s.asked(run).await, "implementar").id;
+    s.mgr.discard_worktree(first).await.unwrap();
+    s.mgr.answer_workflow(run, "ok", ConfirmAnswer::Approve(None)).unwrap();
+    let detail = s.finished(run).await;
+    let error = Scene::step(&detail, "depois").error.clone().unwrap();
+    assert!(error.contains("o trabalho isolado do passo `implementar` foi descartado"), "{error}");
+    let again = s.mgr.resume_workflow_run(run, WorkflowOrigin::User).unwrap().id;
+    let detail = s.asked(again).await;
+    let redone = Scene::step(&detail, "implementar");
+    assert!(redone.resumed_from.is_none() && redone.task != Some(first), "{redone:?}");
+}
+
+#[tokio::test]
+async fn a_worktree_nao_some_debaixo_de_um_passo() {
+    let s = Scene::with_git();
+    let steps = writer("implementar", "GRAVE:novo.txt=feito", ", worktree: true") + &writer("lento", "ESPERE", "");
+    s.global("trava", &format!("steps:\n{steps}"));
+    let run = s.start("trava");
+    let owner = s.task(&s.running(run, &["lento"]).await, "implementar").id;
+    for refused in [s.mgr.merge_worktree(owner).await.map(drop), s.mgr.discard_worktree(owner).await.map(drop), s.mgr.delete_task(owner)] {
+        let error = refused.unwrap_err().to_string();
+        assert!(error.contains("o passo `lento` do workflow trava ainda usa esta worktree"), "{error}");
+    }
+    s.release();
+    assert_eq!(s.finished(run).await.run.status, WorkflowRunStatus::Succeeded);
+    s.mgr.merge_worktree(owner).await.unwrap();
+}
+
+#[tokio::test]
+async fn o_passo_espera_a_worktree_em_que_a_pessoa_continuou_a_conversa() {
+    let s = Scene::with_git();
+    let steps = writer("implementar", "GRAVE:novo.txt=feito", ", worktree: true")
+        + "  - {id: ok, type: confirm, message: Pode?}\n"
+        + &writer("depois", "LISTE", "");
+    s.global("espera", &format!("steps:\n{steps}"));
+    let run = s.start("espera");
+    let owner = s.task(&s.asked(run).await, "implementar").id;
+    // A pessoa pede um ajuste na conversa e aprova antes de ele acabar.
+    s.mgr.send_message(owner, "GRAVE:ajuste.txt=x ESPERE".into()).unwrap();
+    s.mgr.answer_workflow(run, "ok", ConfirmAnswer::Approve(None)).unwrap();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(Scene::step(&s.mgr.workflow_run(run).unwrap(), "depois").status, WorkflowStepStatus::Pending);
+    s.release();
+    let detail = s.finished(run).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    assert_eq!(Scene::step(&detail, "depois").output.as_deref(), Some("arquivos: ajuste.txt base.txt novo.txt "));
+}
+
 
 #[tokio::test]
 async fn reinicio_do_daemon_nao_duplica_a_tarefa() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join("bin")).unwrap();
-    let db = dir.path().join("av.db");
-    let mgr = Scene::open(dir.path(), Store::open(&db).unwrap());
-    let project_dir = dir.path().join("projeto");
-    std::fs::create_dir_all(&project_dir).unwrap();
-    let project = mgr.add_project(project_dir.to_str().unwrap(), Some("projeto".into())).unwrap().id;
-    let s = Scene { dir, mgr, project };
+    let s = Scene::on_disk();
     s.global("queda", "steps:\n  - {id: a, agent: claude, prompt: ESPERE}\n  - {id: b, agent: claude, prompt: depois}\n");
     let run = s.start("queda");
     s.running(run, &["a"]).await;
     assert_eq!(s.tasks_of(run).len(), 1);
     // A CLI do passo abriu a sessão e espera: a queda pega o passo no meio, como numa CLI real.
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while !s.dir.path().join("abriu").exists() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("a CLI do passo não abriu");
-    tokio::time::sleep(Duration::from_millis(100)).await;
-
-    s.mgr.shutdown().await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    let Scene { dir, mgr, project } = s;
-    drop(mgr);
-    for _ in 0..100 {
-        match Store::open(&db) {
-            Ok(store) => {
-                drop(store);
-                break;
-            }
-            Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
-        }
-    }
-    let s = Scene { mgr: Scene::open(dir.path(), Store::open(&db).unwrap()), dir, project };
+    s.cli_opened().await;
+    let s = s.restart().await;
     s.release();
     assert_eq!(s.mgr.reconcile_workflows(), 1);
     // Uma segunda passada (outra subida) não abre nada de novo.
@@ -317,8 +657,47 @@ async fn reinicio_do_daemon_nao_duplica_a_tarefa() {
     assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
     let tasks = s.tasks_of(run);
     assert_eq!(tasks.len(), 2, "uma tarefa por passo: {tasks:#?}");
-    let a = tasks.iter().find(|t| t.meta["workflow.step"] == "a").unwrap();
+    let a = tasks.iter().find(|t| t.meta["workflow-run.step"] == "a").unwrap();
     assert_eq!(a.id, Scene::step(&detail, "a").task.unwrap(), "o passo a continuou a mesma tarefa");
+}
+
+#[tokio::test]
+async fn reinicio_antes_da_sessao_abre_de_novo_a_worktree_com_o_trabalho_junto() {
+    let s = Scene::on_disk();
+    s.commit("base.txt", "base");
+    let isolated = ", worktree: true, needs: []";
+    let steps = writer("backend", "GRAVE:back.txt=1", isolated)
+        + &writer("frontend", "GRAVE:front.txt=1", isolated)
+        + &writer("integrar", "MUDO LISTE", ", worktree: true, needs: [backend, frontend]");
+    s.global("junta-queda", &format!("steps:\n{steps}"));
+    let run = s.start("junta-queda");
+    s.running(run, &["integrar"]).await;
+    s.cli_opened().await;
+    let s = s.restart().await;
+    s.release();
+    assert_eq!(s.mgr.reconcile_workflows(), 1);
+    s.mgr.reconcile_workflows();
+    let detail = s.finished(run).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    assert_eq!(Scene::step(&detail, "integrar").output.as_deref(), Some("arquivos: back.txt base.txt front.txt "));
+    assert_eq!(s.tasks_of(run).len(), 4, "backend, frontend e duas de integrar");
+}
+
+#[tokio::test]
+async fn reinicio_no_meio_da_correcao_termina_na_mesma_conversa() {
+    let s = Scene::on_disk();
+    std::fs::write(s.dir.path().join("pausa"), "").unwrap();
+    s.global("corrige-queda", "steps:\n  - {id: a, agent: claude, prompt: ERRE, output: {format: json}}\n");
+    let run = s.start("corrige-queda");
+    s.cli_opened().await;
+    assert_eq!(Scene::step(&s.mgr.workflow_run(run).unwrap(), "a").corrections, 1);
+    let s = s.restart().await;
+    s.release();
+    assert_eq!(s.mgr.reconcile_workflows(), 1);
+    let detail = s.finished(run).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    // A conversa retomada respondeu em prosa, e o segundo pedido acertou.
+    assert_eq!((Scene::step(&detail, "a").corrections, s.tasks_of(run).len()), (2, 1));
 }
 
 #[tokio::test]

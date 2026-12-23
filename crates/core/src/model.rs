@@ -1135,8 +1135,8 @@ pub fn validate_meta(meta: &std::collections::BTreeMap<String, String>) -> Resul
 }
 
 /// Prefixos de `client_ref` que só o daemon usa: as execuções dos bots (`bot:`), dos agendamentos
-/// (`schedule:`) e do trabalho contínuo (`continuous:`). Quem envia pela API não pode ocupá-los antes (o envio idempotente devolveria a tarefa dele).
-pub const RESERVED_CLIENT_REF_PREFIXES: [&str; 3] = ["bot:", "schedule:", "continuous:"];
+/// (`schedule:`), do trabalho contínuo (`continuous:`) e dos passos de workflow (`workflow-run:`). Quem envia pela API não pode ocupá-los antes (o envio idempotente devolveria a tarefa dele).
+pub const RESERVED_CLIENT_REF_PREFIXES: [&str; 4] = ["bot:", "schedule:", "continuous:", "workflow-run:"];
 
 /// O `client_ref` que veio de fora (rota, plugin, token com escopo): válido e sem prefixo reservado
 /// ([`RESERVED_CLIENT_REF_PREFIXES`], sem diferenciar maiúsculas).

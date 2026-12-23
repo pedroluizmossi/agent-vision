@@ -4,7 +4,8 @@
 //! - `workflow_runs`: uma linha por execução. [`Store::update_workflow_run`] relê e grava na mesma transação, então
 //!   o avanço da execução e o cancelamento não apagam o que o outro gravou entre a leitura e a gravação.
 //! - `workflow_step_runs`: uma linha por (execução, passo). Gravar o mesmo passo de novo substitui a linha: a
-//!   retomada depois de uma queda do daemon nunca duplica o passo.
+//!   retomada depois de uma queda do daemon nunca duplica o passo. O índice `workflow_step_runs_open` cobre só os passos
+//!   em aberto, que [`Store::workflow_step_using`] lê antes de uma worktree ser mesclada, descartada ou apagada.
 
 use std::collections::HashMap;
 
@@ -16,6 +17,15 @@ use crate::workflows::run::{WorkflowProgress, WorkflowRun, WorkflowRunStatus, Wo
 
 /// A listagem padrão (e a maior) de execuções.
 pub const MAX_WORKFLOW_RUNS: usize = 500;
+
+/// A condição do estado é a mesma do índice `workflow_step_runs_open`: escrita de outro jeito, ele não vale.
+const STEP_USING: &str = "SELECT json_extract(r.data, '$.workflow'), s.step
+    FROM workflow_step_runs s JOIN workflow_runs r ON r.id = s.run
+    WHERE json_extract(s.data, '$.status') IN ('pending', 'running')
+      AND EXISTS (SELECT 1 FROM json_each(s.data, '$.worktrees') WHERE value = ?1)
+      AND (r.status IN ('running', 'waiting_human')
+           OR EXISTS (SELECT 1 FROM tasks t WHERE t.id = json_extract(s.data, '$.task') AND t.status IN ('queued', 'running')))
+    LIMIT 1";
 
 pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch(
@@ -33,7 +43,9 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
              step TEXT NOT NULL,
              data TEXT NOT NULL,
              PRIMARY KEY (run, step)
-         );",
+         );
+         CREATE INDEX IF NOT EXISTS workflow_step_runs_open ON workflow_step_runs(run)
+             WHERE json_extract(data, '$.status') IN ('pending', 'running');",
     )?;
     Ok(())
 }
@@ -147,6 +159,12 @@ impl Store {
         Ok(out)
     }
 
+    /// O workflow e o passo que ainda usam a worktree da tarefa `owner`: de uma execução aberta, rodando ou marcado para
+    /// abrir nela; ou de uma que acabou, com a tarefa do passo ainda parando.
+    pub fn workflow_step_using(&self, owner: Uuid) -> anyhow::Result<Option<(String, String)>> {
+        Ok(self.read().query_row(STEP_USING, [owner.to_string()], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+    }
+
     /// Os passos da execução, na ordem em que foram gravados pela primeira vez.
     pub fn workflow_steps(&self, run: Uuid) -> anyhow::Result<Vec<WorkflowStepRun>> {
         let conn = self.read();
@@ -208,6 +226,36 @@ mod tests {
         let steps = store.workflow_steps(r.id).unwrap();
         assert_eq!(steps, [a, b], "uma linha por passo, na ordem da primeira gravação");
         assert!(store.workflow_steps(Uuid::new_v4()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn acha_o_passo_aberto_que_usa_a_worktree() {
+        let store = Store::in_memory().unwrap();
+        let owner = Uuid::new_v4();
+        let mut r = run(Uuid::new_v4(), 0);
+        store.save_workflow_run(&r).unwrap();
+        let mut a = WorkflowStepRun { worktrees: vec![Uuid::new_v4(), owner], ..WorkflowStepRun::pending(r.id, "a") };
+        store.save_workflow_step(&WorkflowStepRun::pending(r.id, "b")).unwrap();
+        assert_eq!(store.workflow_step_using(owner).unwrap(), None);
+        store.save_workflow_step(&a).unwrap();
+        assert_eq!(store.workflow_step_using(owner).unwrap(), Some(("revisar".into(), "a".into())));
+        assert_eq!(store.workflow_step_using(Uuid::new_v4()).unwrap(), None);
+        // O passo acabou, ou a execução acabou sem a tarefa dele.
+        a.status = WorkflowStepStatus::Succeeded;
+        store.save_workflow_step(&a).unwrap();
+        assert_eq!(store.workflow_step_using(owner).unwrap(), None);
+        a.status = WorkflowStepStatus::Running;
+        store.save_workflow_step(&a).unwrap();
+        assert!(store.workflow_step_using(owner).unwrap().is_some());
+        r.status = WorkflowRunStatus::Failed;
+        store.save_workflow_run(&r).unwrap();
+        assert_eq!(store.workflow_step_using(owner).unwrap(), None);
+
+        // Lê só os passos em aberto, pelo índice.
+        let conn = store.conn();
+        let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {STEP_USING}")).unwrap();
+        let plan: Vec<String> = stmt.query_map([owner.to_string()], |r| r.get(3)).unwrap().map(Result::unwrap).collect();
+        assert!(plan.iter().any(|line| line.contains("workflow_step_runs_open")), "{plan:#?}");
     }
 
     #[test]

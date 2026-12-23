@@ -10,17 +10,16 @@
 //!   (`WorkflowSteps::cancel`), que interrompe a chamada.
 //! - **Queda do daemon no meio:** a chamada que só lê (`effects` sem escrita e, no `http`, método GET, HEAD ou
 //!   OPTIONS) roda de novo; a que pode ter escrito falha, para não repetir um efeito.
-//! - O `command` roda na pasta do projeto ou na worktree de um passo de agent anterior (`worktree:`), que precisa
-//!   estar aberta. Nada daqui loga o pedido ou a resposta: só o passo e o fim.
+//! - O `command` roda na worktree do passo citado em `worktree:` ou na que chega a ele, como um passo de agent
+//!   (`folders.rs`); sem nenhuma, na pasta do projeto. Nada daqui loga o pedido ou a resposta: só o passo e o fim.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 
 use uuid::Uuid;
 
-use super::{Active, ExternalRequest, ExternalResult, ExternalStep, Outcome, invalid};
+use super::{Active, ExternalRequest, ExternalResult, ExternalStep, Outcome};
 use crate::manager::{Manager, Result};
-use crate::model::WorktreeState;
 use crate::workflows::call;
 use crate::workflows::{self, Context, HttpMethod, StepKind, WorkflowRun, WorkflowStepRun, WorkflowStepStatus};
 
@@ -42,9 +41,10 @@ impl Manager {
                 Err(e) => return fail(self, row, e),
             },
             StepKind::Command(command) => {
-                let cwd = match self.call_dir(command, active, rows) {
-                    Ok(cwd) => cwd,
-                    Err(e) => return fail(self, row, e.to_string()),
+                let i = active.workflow.step_index(&step.id).expect("o passo é do workflow");
+                let cwd = match self.command_folder(active, rows, i, command.worktree.as_deref()) {
+                    Ok(cwd) => PathBuf::from(cwd),
+                    Err(e) => return fail(self, row, e),
                 };
                 match call::command_call(command, ctx, cwd) {
                     Ok(request) => ExternalRequest::Command(request),
@@ -62,18 +62,6 @@ impl Manager {
         port.start(self, ExternalStep { run: run.id, step: step.id.clone(), round: row.round, request });
         tracing::info!(run = %run.id, step = %step.id, "chamada do passo começou");
         Ok(Vec::new())
-    }
-
-    /// A pasta do `command`: a worktree aberta do passo citado em `worktree:` ou a do projeto.
-    fn call_dir(&self, command: &workflows::CommandStep, active: &Active, rows: &HashMap<String, WorkflowStepRun>) -> Result<PathBuf> {
-        let Some(id) = &command.worktree else { return Ok(PathBuf::from(&active.project.path)) };
-        let task = rows.get(id).and_then(|r| r.task).ok_or_else(|| invalid(format!("o passo `{id}` não abriu tarefa")))?;
-        let task = self.get_task(task)?;
-        match task.worktree {
-            Some(wt) if wt.state == WorktreeState::Active => Ok(PathBuf::from(wt.dir)),
-            Some(_) => Err(invalid(format!("a worktree do passo `{id}` já foi mesclada ou descartada"))),
-            None => Err(invalid(format!("o passo `{id}` não rodou numa worktree"))),
-        }
     }
 
     /// O fim de uma chamada, com a trava da execução e a linha já conferida (`external_finished_locked`): grava e

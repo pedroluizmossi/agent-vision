@@ -8,6 +8,7 @@
 //! - [`interp`]: a interpolação `{{ ... }}` dos textos, com o dado externo entre `<data>` e `</data>`.
 //! - [`flow`]: o controle de fluxo (a condição do `when`, as saídas tipadas, o laço e o `reduce`).
 //! - [`call`]: os passos `http` e `command`, que o daemon executa pela porta dos passos externos (o core não tem rede).
+//! - [`place`]: em que pasta cada passo trabalha e como o trabalho isolado passa de um para o outro.
 //! - [`run`]: a execução e cada passo dela como ficam no banco (`store/workflows.rs`) e chegam ao app.
 //! - [`schema`]: o JSON da resposta de um passo e a conferência contra o `output.schema`.
 //! - [`load`] é o caminho de quem executa: lê, valida e só devolve o workflow sem erro; [`check`] devolve todos os
@@ -28,6 +29,7 @@ pub mod call;
 pub mod flow;
 pub mod interp;
 pub(crate) mod parse;
+pub mod place;
 pub mod run;
 pub mod schema;
 pub mod spec;
@@ -37,6 +39,7 @@ use serde::Serialize;
 
 pub use interp::{Context, InterpError, SecretText, StepValue, Template, interpolate};
 pub use parse::{MAX_DEPTH, MAX_FILE_BYTES, MAX_NODES, parse, parse_size};
+pub use place::Place;
 pub use run::{WorkflowProgress, WorkflowRun, WorkflowRunItem, WorkflowRunOrigin, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus};
 pub use spec::*;
 pub use validate::{Graph, MAX_INPUTS, MAX_STEPS, check_inputs, validate};

@@ -324,9 +324,17 @@ impl Manager {
         Self::reports_to_parent(task)
     }
 
-    /// Quem revisa uma worktree (`TaskSpec::review_of`) recebe a ferramenta `changes` pelo MCP do daemon.
+    /// Quem revisa uma worktree (`TaskSpec::review_of`) ou começa numa com o trabalho de outros passos do workflow recebe a
+    /// ferramenta `changes` pelo MCP do daemon.
     pub fn uses_review(task: &Task) -> bool {
-        task.spec.review_of.is_some()
+        Self::reviewed_task(task).is_some()
+    }
+
+    /// A tarefa cuja worktree a `changes` mostra: a revisada; num passo de workflow, a dona da worktree em que ele roda, ou
+    /// ele mesmo, se a dele nasceu com o trabalho de outros passos (`manager/workflows/folders.rs`).
+    pub fn reviewed_task(task: &Task) -> Option<Uuid> {
+        let owner = || task.meta.get(super::workflows::META_WORKTREE).map(|owner| owner.parse().unwrap_or(task.id));
+        task.spec.review_of.or_else(owner)
     }
 
     /// As ferramentas do code-index chegam pelo mesmo MCP do daemon, também a quem só lê.

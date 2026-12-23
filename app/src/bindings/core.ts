@@ -3515,6 +3515,11 @@ step: string, status: WorkflowStepStatus,
  */
 task: string | null, 
 /**
+ * As tarefas donas das worktrees em que o passo trabalha ou deixou trabalho: a dele, a de um passo anterior que ele
+ * continuou ou, num laço, as dos itens. Vazio na pasta do projeto. É nelas que a pessoa revisa e mescla.
+ */
+worktrees?: Array<string>, 
+/**
  * A saída em texto, com teto.
  */
 output: string | null, 
@@ -3534,6 +3539,10 @@ truncated: boolean, started_at: string | null, finished_at: string | null, error
  * Tentativas repetidas pelo `retry` até agora (0: a primeira).
  */
 attempt: number, 
+/**
+ * Vezes que esta tentativa teve a resposta fora do formato pedida de novo, na mesma conversa.
+ */
+corrections: number, 
 /**
  * As saídas tipadas (`outputs`), um objeto pelo nome; no laço e no `reduce`, também `result`.
  */

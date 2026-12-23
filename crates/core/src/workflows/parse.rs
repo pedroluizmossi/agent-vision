@@ -69,7 +69,7 @@ const INPUT_FIELDS: &[&str] = &["id", "prompt", "type", "required", "default", "
 const INPUT_UNSUPPORTED: &[&str] = &["secret"];
 const LIMIT_FIELDS: &[&str] = &["max_duration", "max_parallel"];
 const LIMIT_UNSUPPORTED: &[&str] = &["max_credits", "stop_at_quota", "inline_prompt_bytes", "max_cost_usd", "on_unknown_cost"];
-const OUTPUT_FIELDS: &[&str] = &["format", "schema", "max_chars"];
+const OUTPUT_FIELDS: &[&str] = &["format", "schema", "max_chars", "corrections"];
 const OUTPUT_UNSUPPORTED: &[&str] = &["file", "on_exists", "pattern", "trim_preamble"];
 /// Os passos aceitam o controle de fluxo (`when`, `retry`, `on_error`, `defaults`, `outputs`, `for_each`).
 const AGENT_FIELDS: &[&str] = &[
@@ -952,7 +952,7 @@ impl Parser {
             step.timeout_secs = self.duration(v, &join(path, "timeout"));
         }
         if let Some(v) = f.get("worktree") {
-            step.worktree = self.boolean(v, &join(path, "worktree")).unwrap_or_default();
+            step.worktree = self.boolean(v, &join(path, "worktree"));
         }
         if let Some(v) = f.get("output") {
             step.output = self.output(v, &join(path, "output"));
@@ -1126,6 +1126,9 @@ impl Parser {
                     self.err(INVALID_NUMBER, pos(v), &at, format!("`{n}` não é um teto válido"));
                 }
             }
+        }
+        if let Some(v) = f.get("corrections") {
+            output.corrections = self.integer(v, &join(path, "corrections"));
         }
         output
     }
@@ -1371,7 +1374,7 @@ steps:
         let revisar = w.steps[1].agent().unwrap();
         assert_eq!(revisar.agent, Some(AgentKind::Agy), "antigravity é o agy");
         assert_eq!(revisar.permission.autonomy(), crate::model::Autonomy::Full, "edit vale full (ADR 0050)");
-        assert!(revisar.worktree);
+        assert_eq!(revisar.worktree, Some(true));
         assert_eq!(w.steps[1].needs.as_deref(), Some(&["ler".to_owned()][..]));
 
         let aprovar = w.steps[2].confirm().unwrap();

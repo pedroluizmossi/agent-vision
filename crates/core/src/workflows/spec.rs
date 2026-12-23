@@ -53,6 +53,9 @@ pub const DEFAULT_TOOL_TIMEOUT_SECS: u64 = 60;
 pub const MAX_TOOL_TIMEOUT_SECS: u64 = 120;
 /// Argumentos de um passo `tool`.
 pub const MAX_TOOL_INPUTS: usize = 50;
+/// Pedidos de correção de uma resposta fora do formato: o padrão e o maior `output.corrections`.
+pub const DEFAULT_CORRECTIONS: u32 = 2;
+pub const MAX_CORRECTIONS: u32 = 5;
 
 /// Posição no arquivo, a partir de 1. Linha 0 = desconhecida.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -543,7 +546,7 @@ pub struct CommandStep {
     /// Variáveis acrescentadas ao processo; o valor aceita `{{ secrets.<nome> }}`, que só existe nele.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
-    /// O passo `agent` com `worktree: true` em cuja worktree o comando roda; sem ele, a pasta do projeto.
+    /// O passo de agent em cuja worktree o comando roda; sem ele, a mesma regra do passo de agent ([`super::place`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree: Option<String>,
     /// Prazo do comando (padrão [`COMMAND_DEFAULT_TIMEOUT_SECS`]).
@@ -699,8 +702,10 @@ pub struct AgentStep {
     pub prompt: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timeout_secs: Option<u64>,
-    /// Roda numa worktree própria.
-    pub worktree: bool,
+    /// `true`: uma worktree própria, que nasce com o trabalho isolado dos passos anteriores; `false`: a pasta do projeto.
+    /// Sem o campo, continua na worktree do passo isolado anterior, se houver um só ([`super::place`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<bool>,
     pub output: Output,
 }
 
@@ -744,6 +749,17 @@ pub struct Output {
     /// Teto de caracteres da saída guardada.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_chars: Option<u32>,
+    /// Quantas vezes pedir, na mesma conversa, a resposta fora do formato de novo (padrão [`DEFAULT_CORRECTIONS`], até
+    /// [`MAX_CORRECTIONS`]; 0 desliga).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub corrections: Option<i64>,
+}
+
+impl Output {
+    /// Os pedidos de correção que a resposta tem, dentro do teto.
+    pub fn corrections(&self) -> u32 {
+        self.corrections.map_or(DEFAULT_CORRECTIONS, |n| n.clamp(0, i64::from(MAX_CORRECTIONS)) as u32)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]

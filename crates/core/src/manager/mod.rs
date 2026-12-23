@@ -593,6 +593,8 @@ pub struct SubmitOptions {
     pub terminal: Option<crate::model::TerminalOrigin>,
     /// Invocada pela tarefa mãe (`delegate`, ou a nova tentativa de um `send`): o resultado é entregue a ela.
     pub invoked: bool,
+    /// Tarefas isoladas cujo trabalho a worktree desta já recebe ao nascer (os passos de um workflow).
+    pub carry: Vec<Uuid>,
 }
 
 /// Pedido de subtarefa feito por um agent. O que falta vem da tarefa que delega.

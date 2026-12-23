@@ -101,7 +101,8 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
 - `workflows/` + `manager/workflows.rs` + `store/workflows.rs`: o motor de workflows (YAML em `<dados>/workflows`; cada passo
   `agent` é uma tarefa comum). **Nenhuma integração tem nome ali**: o que é de fora é a ferramenta de um plugin (passo
   `tool`), pela porta `WorkflowSteps`, que o daemon atende em `workflow_steps.rs`. A execução guarda uma cópia do YAML, e só
-  a pessoa responde uma confirmação.
+  a pessoa responde uma confirmação. **O trabalho isolado segue as dependências** (`workflows/place.rs`, regra pura, e
+  `manager/workflows/folders.rs`): o passo nunca cai na pasta do projeto no lugar da worktree que chegaria a ele.
 - `manager/bots.rs` (ADR 0034): bots genéricos. **A execução de um bot é uma tarefa comum** (`bot_run`, com `meta`
   `bot.*`); com a autonomia do preset. **Nenhum evento dispara pelo passado**
   (a primeira volta só registra), execução de bot nunca dispara `task_failed`, e há teto por hora por bot

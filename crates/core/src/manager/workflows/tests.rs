@@ -193,10 +193,11 @@ async fn saida_json_conferida_pelo_schema() {
     let s = Scene::new();
     s.global(
         "json",
-        "steps:\n  - id: a\n    agent: claude\n    prompt: um\n    output:\n      format: json\n      schema: {type: object, required: [nota]}\n  - {id: b, agent: claude, prompt: \"nota {{ steps.a.json.nota }}\"}\n",
+        "steps:\n  - id: a\n    agent: claude\n    prompt: um\n    output:\n      format: json\n      schema: {type: object, required: [nota]}\n      corrections: 0\n  - {id: b, agent: claude, prompt: \"nota {{ steps.a.json.nota }}\"}\n",
     );
     let run = s.start("json");
-    assert!(s.task(run, "a").spec.instructions.unwrap_or_default().contains("required"), "o schema vai nas instruções");
+    assert!(s.task(run, "a").spec.prompt.starts_with("um\n\nEste é um passo de workflow com saída em JSON"), "o formato vai no pedido");
+    assert!(s.task(run, "a").spec.prompt.contains("required"), "com o schema");
     s.finish(run, "a", TaskStatus::Completed, "Pronto:\n```json\n{\"nota\": 7}\n```");
     assert_eq!(s.row(run, "a").output_json, Some(serde_json::json!({"nota": 7})));
     assert_eq!(s.task(run, "b").spec.prompt, "nota <data>7</data>");
@@ -464,9 +465,10 @@ async fn saidas_tipadas_passam_adiante() {
     let s = Scene::new();
     s.global(
         "tipos",
-        "steps:\n  - id: a\n    agent: claude\n    prompt: um\n    output: {format: json}\n    outputs:\n      risco: {type: text}\n      nota: {type: number, from: detalhe.nota}\n  - {id: b, agent: claude, prompt: \"{{ steps.a.outputs.risco }} {{ steps.a.outputs.nota }}\", when: \"steps.a.outputs.nota > 5\"}\n",
+        "steps:\n  - id: a\n    agent: claude\n    prompt: um\n    output: {format: json, corrections: 0}\n    outputs:\n      risco: {type: text}\n      nota: {type: number, from: detalhe.nota}\n  - {id: b, agent: claude, prompt: \"{{ steps.a.outputs.risco }} {{ steps.a.outputs.nota }}\", when: \"steps.a.outputs.nota > 5\"}\n",
     );
     let run = s.start("tipos");
+    assert!(s.task(run, "a").spec.prompt.ends_with("O workflow lê estes campos dele: `risco` (texto), `detalhe.nota` (número)."));
     s.finish(run, "a", TaskStatus::Completed, "{\"risco\": \"alto\", \"detalhe\": {\"nota\": \"7\"}}");
     assert_eq!(s.row(run, "a").outputs, Some(serde_json::json!({"risco": "alto", "nota": 7.0})));
     assert_eq!(s.task(run, "b").spec.prompt, "<data>alto</data> <data>7.0</data>");
@@ -475,6 +477,26 @@ async fn saidas_tipadas_passam_adiante() {
     s.finish(run, "a", TaskStatus::Completed, "{\"risco\": \"alto\", \"detalhe\": {\"nota\": \"sete\"}}");
     assert_eq!(s.status(run), WorkflowRunStatus::Failed);
     assert!(s.row(run, "a").error.unwrap().contains("saída inválida"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn o_formato_da_resposta_vai_no_pedido_tambem_com_preset() {
+    let s = Scene::new();
+    let preset = serde_json::from_value(serde_json::json!({ "name": "conciso", "agent": "claude_code", "instructions": "Seja breve." })).unwrap();
+    s.mgr.create_preset(preset).unwrap();
+    s.global(
+        "formato",
+        "steps:\n  - {id: a, preset: conciso, prompt: um, output: {format: json}}\n  - {id: b, agent: claude, prompt: dois, needs: [], outputs: {nota: {type: number}}}\n  - {id: c, agent: claude, prompt: tres, needs: [], outputs: {texto: {type: text}}}\n",
+    );
+    let run = s.start("formato");
+    // As instruções do preset trocam as do envio: o formato não pode depender delas.
+    let a = s.task(run, "a").spec;
+    assert_eq!(a.instructions.as_deref(), Some("Seja breve."));
+    assert!(a.prompt.contains("só em JSON válido"), "{}", a.prompt);
+    let b = s.task(run, "b").spec.prompt;
+    assert!(b.ends_with("a sua resposta final inteira vira a saída `nota` (número): termine só com ela, sem texto antes ou depois."), "{b}");
+    s.finish(run, "a", TaskStatus::Completed, "{}");
+    assert_eq!(s.task(run, "c").spec.prompt, "tres", "texto livre não pede formato");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -513,7 +535,7 @@ async fn for_each_com_parallel_on_item_error_e_reduce() {
     let item0 = s.task(run, "doc[0]");
     assert_eq!(item0.spec.prompt, "resuma <data>x</data> (0)");
     assert_eq!(item0.meta[META_STEP], "doc[0]");
-    assert_eq!(item0.client_ref.as_deref(), Some(format!("workflow:{run}:doc.0").as_str()));
+    assert_eq!(item0.client_ref.as_deref(), Some(format!("workflow-run:{run}:doc.0").as_str()));
     s.finish(run, "doc[0]", TaskStatus::Completed, "X");
     assert_eq!(s.task(run, "doc[2]").spec.prompt, "resuma <data>z</data> (2)");
     s.finish(run, "doc[1]", TaskStatus::Failed, "quebrou");

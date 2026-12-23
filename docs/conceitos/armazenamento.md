@@ -89,7 +89,7 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `bot_seen` | `bot_id`, `trigger_id`, `home`, `number`, `head_sha`, `state`, `at` | Os PRs que cada gatilho de PR já viu, para não disparar de novo depois de reiniciar; a linha de `number` 0 marca a primeira volta (que só registra). Desligar o gatilho ou pausar o bot apaga as linhas dele ao salvar, e o repositório que sai dos vínculos é apagado na volta seguinte da vigia. |
 | `bot_item_seen` | `bot_id`, `trigger_id`, `board`, `item`, `at` | Os work items que cada gatilho de item novo já viu em cada board; a primeira leitura só registra, e só dispara o item criado depois dela que o gatilho nunca viu. Esquecido como o `bot_seen` (gatilho desligado, bot pausado ou apagado). |
 | `workflow_runs` | `id`, `project`, `status`, `started_at`, `data` | As execuções de workflow (`WorkflowRun` em JSON), com as entradas e uma cópia do YAML que rodou: editar o workflow não muda uma execução. |
-| `workflow_step_runs` | `run`, `step`, `data`; único por (`run`, `step`) | Cada passo de uma execução: estado, tarefa, saída com teto de 256 KiB e a pergunta da confirmação aberta. O item de um laço é uma linha própria (`passo[i]`). |
+| `workflow_step_runs` | `run`, `step`, `data`; único por (`run`, `step`) | Cada passo de uma execução: estado, tarefa, as [worktrees](worktrees.md#passos-de-workflow) em que trabalhou, saída com teto de 256 KiB e a pergunta da confirmação aberta. O item de um laço é uma linha própria (`passo[i]`). O índice `workflow_step_runs_open` cobre os passos em aberto, lidos antes de mesclar, descartar ou apagar uma worktree. |
 
 Índices de `tasks`:
 

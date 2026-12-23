@@ -9,6 +9,8 @@
 //!   default` com `defaults`, `outputs` com nomes e tipos coerentes, `for_each` com `max_items` e uma referência só, e
 //!   o `reduce` com os campos que a operação pede; `item` só num passo com `for_each` (ou no `where` do `filter`);
 //! - o passo `tool`: nome `<plugin>__<ferramenta>`, argumentos com nome simples e textos escritos certo;
+//! - a pasta de cada passo ([`super::place`]): quem recebe mais de um trabalho isolado diz onde roda, e dois passos que
+//!   escrevem na mesma pasta ao mesmo tempo ganham um aviso;
 //! - os passos `http` e `command`: `effects` obrigatório, escrita (externa ou de arquivos) só com `permission: edit`
 //!   ou maior, host da URL literal e declarado em `effects.network`, programa literal, tetos de prazo e de tamanho, e
 //!   `{{ secrets.<nome> }}` só nos cabeçalhos do `http` e no `env` do `command`.
@@ -21,6 +23,7 @@ use std::collections::{HashMap, HashSet};
 use super::flow::{Condition, single_ref};
 use super::interp::{Expr, Ref, Template};
 use super::parse::suggest;
+use super::place::{self, Place};
 use super::spec::*;
 use super::{Diagnostic, Rule};
 use crate::model::valid_effort;
@@ -53,6 +56,15 @@ const LEVEL_WITH_AGENT: Rule =
 const INVALID_EFFORT: Rule = Rule::error("invalid_effort", "Use uma palavra curta, como `low`, `medium` ou `high`.");
 const SCHEMA_WITHOUT_JSON: Rule =
     Rule::warning("schema_without_json", "Use `format: json` para a saída ser conferida contra o schema.");
+const CORRECTIONS_RANGE: Rule = Rule::error("corrections_range", "Use um número de 0 a 5 (0 não pede correção).");
+const CORRECTIONS_UNUSED: Rule =
+    Rule::warning("corrections_unused", "Tire `corrections`: só a saída `json` ou com `outputs` é conferida.");
+const WORKTREE_CHOICE: Rule = Rule::error(
+    "worktree_choice",
+    "Use `worktree: true` (uma worktree nova com tudo junto) ou `worktree: false` (a pasta do projeto, sem ver esse trabalho).",
+);
+const SHARED_WRITES: Rule =
+    Rule::warning("shared_writes", "Use `worktree: true` em cada um ou ponha um depois do outro em `needs`.");
 const TEMPLATE_INVALID: Rule = Rule::error("template_invalid", "Confira as chaves `{{ }}` da referência indicada.");
 const UNKNOWN_INPUT: Rule = Rule::error("unknown_input", "Declare a entrada em `inputs` ou corrija o nome.");
 const UNKNOWN_STEP: Rule = Rule::error("unknown_step", "Cite só ids de passos deste workflow.");
@@ -321,6 +333,14 @@ impl Validator<'_> {
                         let message = "`output.schema` só é conferido com `format: json`";
                         self.push(SCHEMA_WITHOUT_JSON, &format!("{path}.output.schema"), message);
                     }
+                    if let Some(n) = agent.output.corrections {
+                        let at = format!("{path}.output.corrections");
+                        if !(0..=i64::from(MAX_CORRECTIONS)).contains(&n) {
+                            self.push(CORRECTIONS_RANGE, &at, format!("`corrections` é {n}; use de 0 a {MAX_CORRECTIONS}"));
+                        } else if agent.output.format == OutputFormat::Text && step.outputs.is_empty() {
+                            self.push(CORRECTIONS_UNUSED, &at, "`corrections` numa saída de texto livre não tem efeito");
+                        }
+                    }
                     self.template(graph, i, &format!("{path}.prompt"), &agent.prompt, false);
                 }
                 StepKind::Reduce(reduce) => self.reduce(graph, i, &path, reduce),
@@ -340,11 +360,90 @@ impl Validator<'_> {
             }
             self.flow(graph, i, &path, step);
         }
+        self.places(graph);
         if let Some(first) = graph.cycle().first() {
             let mut ids: Vec<&str> = graph.cycle().iter().map(|j| w.steps[*j].id.as_str()).collect();
             ids.push(&w.steps[*first].id);
             let path = format!("steps[{first}].needs");
             self.push(CYCLE, &path, format!("ciclo de dependências: {}", ids.join(" → ")));
+        }
+    }
+
+    /// A pasta de cada passo: quem recebe mais de um trabalho isolado diz onde roda, e quem escreve não divide a pasta
+    /// com outro que escreve ao mesmo tempo.
+    fn places(&mut self, graph: &Graph) {
+        let w = self.w;
+        let from = place::declared(w, graph);
+        let places = place::places(w, graph);
+        for (i, step) in w.steps.iter().enumerate() {
+            let fix = match &step.kind {
+                StepKind::Agent(agent) if agent.worktree.is_none() => None,
+                StepKind::Command(command) if command.worktree.is_none() => {
+                    Some("Cite em `worktree:` o passo em cuja worktree o comando roda.")
+                }
+                _ => continue,
+            };
+            if !place::is_ambiguous(w, &from[i]) {
+                continue;
+            }
+            let names: Vec<String> = from[i]
+                .iter()
+                .map(|j| &w.steps[*j])
+                .map(|s| if s.for_each.is_some() { format!("`{}`, uma por item", s.id) } else { format!("`{}`", s.id) })
+                .collect();
+            let path = format!("steps[{i}]");
+            let message = format!("o passo `{}` vem depois de mais de uma worktree ({}) e não diz onde roda", step.id, names.join("; "));
+            let d = WORKTREE_CHOICE.at(w.pos(&path), &path, message);
+            self.ds.push(match fix {
+                Some(fix) => d.with_fix(fix),
+                None => d,
+            });
+        }
+        if w.limits.parallel() == 1 {
+            return;
+        }
+        // A pasta que o passo divide com outros: a do projeto ou a worktree de um passo anterior; a própria, com ninguém.
+        let shared = |i: usize| match (places[i], w.steps[i].command().and_then(|c| c.worktree.as_deref())) {
+            (Place::Own, _) => None,
+            (Place::Project, _) => Some(None),
+            (Place::Follow, Some(id)) => {
+                w.step_index(id).map(|j| if places[j] == Place::Own { Some(j) } else { from[j].first().copied() })
+            }
+            (Place::Follow, None) => from[i].first().copied().map(Some),
+        };
+        let writes = |i: usize| match &w.steps[i].kind {
+            StepKind::Agent(agent) => agent.permission > Permission::ReadOnly,
+            StepKind::Command(command) => command.effects.as_ref().is_some_and(|e| e.files == FileAccess::Write),
+            _ => false,
+        };
+        for (j, step) in w.steps.iter().enumerate().filter(|(j, _)| writes(*j)) {
+            let path = format!("steps[{j}].worktree");
+            if let Some(each) = &step.for_each
+                && each.workers() > 1
+                && places[j] != Place::Own
+            {
+                let message = format!("os itens de `{}` podem escrever ao mesmo tempo na mesma pasta", step.id);
+                let fix = "Use `worktree: true` no passo (uma worktree por item) ou `parallel: 1`.";
+                self.ds.push(SHARED_WRITES.at(w.pos(&path), &path, message).with_fix(fix));
+            }
+            for (i, other) in w.steps.iter().enumerate().filter(|(i, _)| *i != j) {
+                if graph.depends_on(i, j) || graph.depends_on(j, i) {
+                    continue;
+                }
+                if i < j && writes(i) && shared(i).is_some() && shared(i) == shared(j) {
+                    let message = format!("`{}` e `{}` podem escrever ao mesmo tempo na mesma pasta", other.id, step.id);
+                    self.push(SHARED_WRITES, &path, message);
+                }
+                // `other` leva para a worktree dele o trabalho da que `step` ainda pode estar mudando.
+                if places[i] == Place::Own
+                    && let Some(Some(copy)) = shared(j)
+                    && from[i].contains(&copy)
+                {
+                    let source = &w.steps[copy].id;
+                    let message = format!("`{}` pode escrever na worktree de `{source}` enquanto `{}` leva o trabalho dela", step.id, other.id);
+                    self.push(SHARED_WRITES, &path, message);
+                }
+            }
         }
     }
 
@@ -616,9 +715,13 @@ impl Validator<'_> {
             self.template(graph, i, &at, value, true);
         }
         if let Some(id) = &command.worktree {
-            let ok = w.step_index(id).is_some_and(|j| graph.depends_on(i, j) && w.steps[j].agent().is_some_and(|a| a.worktree));
+            let places = place::places(w, graph);
+            let ok = w.step_index(id).is_some_and(|j| {
+                let target = &w.steps[j];
+                graph.depends_on(i, j) && target.agent().is_some() && target.for_each.is_none() && places[j] != Place::Project
+            });
             if !ok {
-                let message = format!("`worktree` cita `{id}`, que não é um passo de agent com `worktree: true` que roda antes");
+                let message = format!("`worktree` cita `{id}`, que não é um passo de agent que roda antes numa worktree");
                 self.push(CALL_INVALID, &format!("{path}.worktree"), message);
             }
         }
@@ -981,6 +1084,74 @@ mod tests {
             "{BASE}steps:\n  - id: a\n    agent: codex\n    prompt: oi\n  - id: b\n    agent: codex\n    prompt: \"{{{{ steps.a.json.k }}}}\"\n"
         );
         assert_eq!(codes(&src), [("no_json", 9)]);
+    }
+
+    #[test]
+    fn quem_recebe_mais_de_uma_worktree_diz_onde_roda() {
+        let wf = |c: &str| {
+            format!(
+                "{BASE}inputs: [{{id: l}}]\nsteps:\n  - {{id: a, agent: codex, prompt: x, permission: edit, worktree: true, needs: []}}\n  - {{id: b, agent: codex, prompt: x, permission: edit, worktree: true, needs: []}}\n{c}"
+            )
+        };
+        let ds = validate(&parse(&wf("  - {id: c, agent: codex, prompt: x, needs: [a, b]}\n")).unwrap());
+        assert_eq!(ds.iter().map(|d| (d.code, d.line)).collect::<Vec<_>>(), [("worktree_choice", 7)]);
+        assert!(ds[0].message.contains("(`a`; `b`)"), "{}", ds[0].message);
+        assert_eq!(codes(&wf("  - {id: c, agent: codex, prompt: x, needs: [a, b], worktree: true}\n")), []);
+        assert_eq!(codes(&wf("  - {id: c, agent: codex, prompt: x, needs: [a, b], worktree: false}\n")), []);
+        // O comando não junta: cita uma.
+        let command = |c: &str| wf(&format!("  - {{id: c, run: [ls], needs: [a, b], effects: {{}}{c}}}\n"));
+        let ds = validate(&parse(&command("")).unwrap());
+        assert_eq!((ds[0].code, ds[0].fix.starts_with("Cite em `worktree:`")), ("worktree_choice", true));
+        assert_eq!(codes(&command(", worktree: b")), []);
+        // Um laço abre uma por item.
+        let each = "  - {id: c, agent: codex, prompt: x, needs: [], worktree: true, for_each: \"{{ inputs.l }}\", max_items: 3}\n  - {id: d, agent: codex, prompt: x, needs: [c]}\n";
+        let ds = validate(&parse(&wf(each)).unwrap());
+        assert_eq!(ds.len(), 1, "{ds:#?}");
+        assert!(ds[0].message.contains("`c`, uma por item"), "{}", ds[0].message);
+        // Quem segue uma worktree também pode ser citado pelo comando; quem roda na pasta do projeto, não.
+        let chain = |c: &str| {
+            format!("{BASE}steps:\n  - {{id: a, agent: codex, prompt: x, worktree: true}}\n  - {{id: b, agent: codex, prompt: x{c}}}\n  - {{id: c, run: [ls], worktree: b, effects: {{}}}}\n")
+        };
+        assert_eq!(codes(&chain("")), []);
+        assert_eq!(codes(&chain(", worktree: false")), [("call_invalid", 6)]);
+    }
+
+    #[test]
+    fn escrever_ao_mesmo_tempo_na_mesma_pasta_ganha_um_aviso() {
+        let wf = |steps: &str| format!("{BASE}inputs: [{{id: l}}]\nsteps:\n{steps}");
+        let step = |id: &str, extra: &str| format!("  - {{id: {id}, agent: codex, prompt: x, permission: edit, {extra}}}\n");
+        let found = |steps: &str| validate(&parse(&wf(steps)).unwrap()).into_iter().map(|d| (d.code, d.message)).collect::<Vec<_>>();
+        // Na pasta do projeto, dois que escrevem; só leitura, um depois do outro ou cada um na sua, nada.
+        let two = found(&(step("a", "needs: []") + &step("b", "needs: []")));
+        assert_eq!(two, [("shared_writes", "`a` e `b` podem escrever ao mesmo tempo na mesma pasta".to_owned())]);
+        assert_eq!(found(&(step("a", "needs: []") + "  - {id: b, agent: codex, prompt: x, needs: []}\n")), []);
+        assert_eq!(found(&(step("a", "needs: []") + &step("b", "needs: [a]"))), []);
+        assert_eq!(found(&(step("a", "needs: [], worktree: true") + &step("b", "needs: [], worktree: true"))), []);
+        let one_at_a_time = format!("{BASE}limits: {{max_parallel: 1}}\nsteps:\n{}{}", step("a", "needs: []"), step("b", "needs: []"));
+        assert_eq!(codes(&one_at_a_time), []);
+        // Na worktree de um passo anterior, e quem leva o trabalho dela no meio.
+        let base = step("a", "needs: [], worktree: true");
+        let same = found(&(base.clone() + &step("b", "needs: [a]") + &step("c", "needs: [a]")));
+        assert_eq!(same.len(), 1, "{same:?}");
+        assert!(same[0].1.contains("`b` e `c`"), "{same:?}");
+        let fork = found(&(base + &step("b", "needs: [a]") + &step("c", "needs: [a], worktree: true")));
+        assert_eq!(fork, [("shared_writes", "`b` pode escrever na worktree de `a` enquanto `c` leva o trabalho dela".to_owned())]);
+        // Os itens de um laço.
+        let each = |extra: &str| step("a", &format!("for_each: \"{{{{ inputs.l }}}}\", max_items: 3{extra}"));
+        assert_eq!(found(&each(", parallel: 2"))[0].0, "shared_writes");
+        assert_eq!(found(&each("")), []);
+        assert_eq!(found(&each(", parallel: 2, worktree: true")), []);
+    }
+
+    #[test]
+    fn corrections_so_vale_de_0_a_5_e_numa_saida_conferida() {
+        let wf = |output: &str| format!("{BASE}steps:\n  - {{id: a, agent: codex, prompt: x, output: {output}}}\n");
+        assert_eq!(codes(&wf("{format: json, corrections: 0}")), []);
+        assert_eq!(codes(&wf("{format: json, corrections: 6}")), [("corrections_range", 4)]);
+        assert_eq!(codes(&wf("{corrections: 1}")), [("corrections_unused", 4)]);
+        assert_eq!(codes(&wf("{corrections: 1}, outputs: {n: {type: number}}")), []);
+        let corrections = |output: &str| parse(&wf(output)).unwrap().steps[0].agent().unwrap().output.corrections();
+        assert_eq!((corrections("{format: json}"), corrections("{format: json, corrections: 1}")), (2, 1));
     }
 
     #[test]

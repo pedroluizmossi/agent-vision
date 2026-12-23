@@ -703,6 +703,13 @@ impl Manager {
             None
         } else if spec.isolated {
             let wt = self.create_worktree(id, &spec.cwd)?;
+            if let Err(e) = self.carry_work(&options.carry, &wt) {
+                // A worktree que não serviu não fica para trás.
+                if let Err(err) = git::remove_worktree(&wt) {
+                    tracing::warn!(worktree = %wt.path, "falha ao remover a worktree da tarefa recusada: {err:#}");
+                }
+                return Err(e);
+            }
             Some(wt)
         } else {
             None

@@ -8,6 +8,7 @@
 //!   execução fica `waiting_human`, e o tempo parado (`waited_secs`, `waiting_since`) não conta no `max_duration`.
 //! - **Refazer**: o passo revisado e os que dependem dele voltam a `pending` com `round` mais um (o `client_ref` da
 //!   tarefa nova muda com ele); o revisado leva o comentário da pessoa em `feedback`.
+//! - **Correção**: a resposta fora do formato é pedida de novo à mesma tarefa, e o passo segue `running` (`corrections`).
 //! - **Retomada**: a execução nova guarda de qual veio (`resumed_from`), e o passo reaproveitado também.
 
 use std::collections::BTreeMap;
@@ -208,6 +209,10 @@ pub struct WorkflowStepRun {
     /// A tarefa que executa o passo (passo `agent`).
     #[serde(default)]
     pub task: Option<Uuid>,
+    /// As tarefas donas das worktrees em que o passo trabalha ou deixou trabalho: a dele, a de um passo anterior que ele
+    /// continuou ou, num laço, as dos itens. Vazio na pasta do projeto. É nelas que a pessoa revisa e mescla.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub worktrees: Vec<Uuid>,
     /// A saída em texto, com teto.
     #[serde(default)]
     pub output: Option<String>,
@@ -230,6 +235,9 @@ pub struct WorkflowStepRun {
     /// Tentativas repetidas pelo `retry` até agora (0: a primeira).
     #[serde(default)]
     pub attempt: u32,
+    /// Vezes que esta tentativa teve a resposta fora do formato pedida de novo, na mesma conversa.
+    #[serde(default)]
+    pub corrections: u32,
     /// As saídas tipadas (`outputs`), um objeto pelo nome; no laço e no `reduce`, também `result`.
     #[serde(default)]
     #[ts(type = "unknown")]
@@ -256,6 +264,7 @@ impl WorkflowStepRun {
             step: step.into(),
             status: WorkflowStepStatus::Pending,
             task: None,
+            worktrees: Vec::new(),
             output: None,
             output_json: None,
             output_hash: None,
@@ -264,6 +273,7 @@ impl WorkflowStepRun {
             finished_at: None,
             error: None,
             attempt: 0,
+            corrections: 0,
             outputs: None,
             round: 0,
             feedback: None,
@@ -272,9 +282,11 @@ impl WorkflowStepRun {
         }
     }
 
-    /// Volta o passo a `pending` para rodar de novo na rodada seguinte, sem a saída e a tarefa antigas.
+    /// Volta o passo a `pending` para rodar de novo na rodada seguinte, sem a saída e a tarefa antigas. As worktrees
+    /// ficam: o passo refeito continua na que abriu.
     pub fn reset_for_round(&mut self, feedback: Option<String>) {
-        *self = WorkflowStepRun { round: self.round + 1, feedback, ..WorkflowStepRun::pending(self.run, self.step.clone()) };
+        let worktrees = std::mem::take(&mut self.worktrees);
+        *self = WorkflowStepRun { round: self.round + 1, feedback, worktrees, ..WorkflowStepRun::pending(self.run, self.step.clone()) };
     }
 
     /// Se a saída guardada ainda bate com o hash gravado (a retomada só reaproveita o que confere).
