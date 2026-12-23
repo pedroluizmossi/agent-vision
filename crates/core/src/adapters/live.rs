@@ -4,8 +4,7 @@
 //! Cada CLI mantém um processo por tarefa entre turnos pelo seu protocolo nativo em stdio:
 //! - **Claude Code**: `claude -p --input-format stream-json --output-format stream-json` (ADR 0028, controle
 //!   bidirecional completo em [`super::claude::session`]).
-//! - **Antigravity (`agy`)**: `--input-format stream-json --output-format stream-json` com stdin aberto (uma
-//!   mensagem NDJSON por turno).
+//! - **Antigravity (`agy`)**: a ponte `av agy-hub` (ADR 0057), que sobe um `agy --hub` e fala NDJSON com o daemon.
 //! - **Oh My Pi (`omp`)**: `--mode rpc` com handshake `ready`, comando `prompt` e `abort`.
 //! - **Codex (`codex`)**: `codex app-server` (JSON-RPC 2.0 sobre stdio com `initialize`, `thread/start` ou
 //!   `thread/resume`, `turn/start`, `turn/steer` e `turn/interrupt`).
@@ -13,23 +12,25 @@
 //! O que muda de uma CLI para a outra no meio de um turno sai daqui ([`send_now`], [`wakes_after_background`],
 //! [`leaves_commands`]): o `Runner` e o dono do processo não perguntam qual é o agent.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::adapters::claude::session::{self, Control, Line, Reconcile};
 use crate::adapters::codex::CodexLiveState;
 use crate::adapters::{Invocation, ParseState, Turn, agy, claude, codex, omp};
 use crate::model::{AgentKind, CacheTtl, TaskSpec};
 
-/// Invocação para abrir o processo de sessão viva do `spec.agent` (sempre com `stdin` vazio e aberto).
+/// Invocação para abrir o processo de sessão viva do `spec.agent` (sempre com `stdin` vazio e aberto). `bridge`: o `av`, que
+/// serve de ponte para o Antigravity; sem ele, essa CLI não tem sessão viva (`Manager::live_enabled`).
 pub(crate) fn invocation(
     spec: &TaskSpec,
     program: PathBuf,
     turn: &Turn,
     cache_ttl: Option<CacheTtl>,
+    bridge: Option<&Path>,
 ) -> Invocation {
     match spec.agent {
         AgentKind::ClaudeCode => claude::with_cache_ttl(session::invocation(spec, program, turn), cache_ttl),
-        AgentKind::Agy => agy::live_invocation(spec, program, turn),
+        AgentKind::Agy => agy::live_invocation(spec, program, turn, bridge.unwrap_or(Path::new("av"))),
         AgentKind::Omp => omp::live_invocation(spec, program, turn),
         AgentKind::Codex => codex::live_invocation(spec, program, turn),
     }
@@ -55,7 +56,7 @@ pub(crate) fn turn_message(
 ) -> String {
     match agent {
         AgentKind::ClaudeCode => session::turn_message(turn, uuid),
-        AgentKind::Agy => agy::live_turn_message(spec, turn),
+        AgentKind::Agy => agy::live_turn_message(spec, turn, uuid),
         AgentKind::Omp => omp::live_turn_message(turn, uuid),
         AgentKind::Codex => codex::live_turn_message(spec, turn, thread_id.unwrap_or(""), &format!("turn-{uuid}")),
     }
@@ -90,7 +91,7 @@ pub(crate) fn interrupt_line(
             .as_deref()
             .zip(codex_state.turn_id.as_deref())
             .map(|(th, tu)| codex::live_interrupt(req_id, th, tu)),
-        AgentKind::Agy => None,
+        AgentKind::Agy => Some(agy::live_interrupt(req_id)),
     }
 }
 
@@ -110,16 +111,12 @@ pub(crate) enum SendNow {
     /// Um pedido próprio ([`steer_message`]), que a CLI aceita ou recusa ([`session::Frame::Steer`]) e depois confirma
     /// que leu ([`session::Frame::SteerRead`]).
     Steer,
-    /// Não recebe: a mensagem abre o turno seguinte. O `stream-json` do Antigravity só lê a próxima linha depois do
-    /// `result`, também com `queuedMessages: "send-immediately"` no `--settings` (conferido com o 1.6.2).
-    AtTurnEnd,
 }
 
 pub(crate) fn send_now(agent: AgentKind) -> SendNow {
     match agent {
         AgentKind::ClaudeCode => SendNow::Interrupt,
-        AgentKind::Codex | AgentKind::Omp => SendNow::Steer,
-        AgentKind::Agy => SendNow::AtTurnEnd,
+        AgentKind::Codex | AgentKind::Omp | AgentKind::Agy => SendNow::Steer,
     }
 }
 
@@ -141,7 +138,8 @@ pub(crate) fn steer_message(agent: AgentKind, turn: &Turn, uuid: &str, thread_id
     match agent {
         AgentKind::Codex => Some(codex::live_steer(turn, uuid, thread_id?, turn_id?)),
         AgentKind::Omp => Some(omp::live_steer(turn, uuid)),
-        AgentKind::ClaudeCode | AgentKind::Agy => None,
+        AgentKind::Agy => Some(agy::live_steer(turn, uuid)),
+        AgentKind::ClaudeCode => None,
     }
 }
 
@@ -151,13 +149,14 @@ pub(crate) fn control_line(agent: AgentKind, id: &str, control: &Control, codex_
         (_, Control::Interrupt) => interrupt_line(agent, id, codex_state),
         (AgentKind::ClaudeCode, _) => Some(session::control(id, control)),
         (AgentKind::Codex, Control::StopTask(item)) => codex::live_stop_command(id, codex_state, item),
+        (AgentKind::Agy, Control::StopTask(task)) => Some(agy::live_stop_task(id, task)),
         _ => None,
     }
 }
 
 /// A CLI abre um turno quando um comando em segundo plano acaba. Nas outras, acabou o último, acabou o trabalho.
 pub(crate) fn wakes_after_background(agent: AgentKind) -> bool {
-    agent == AgentKind::ClaudeCode
+    matches!(agent, AgentKind::ClaudeCode | AgentKind::Agy)
 }
 
 /// Interromper o turno pode deixar um comando rodando: quem cancela pede o fim dele à parte ([`stop_commands`]).
@@ -168,7 +167,7 @@ pub(crate) fn leaves_commands(agent: AgentKind) -> bool {
 /// Uma mensagem do meio do turno que a CLI aceitou fica na fila dela até ser lida, mesmo com o turno acabado: ela abre o
 /// seguinte sozinha. Nas outras, quem manda de novo é o daemon.
 pub(crate) fn keeps_queue(agent: AgentKind) -> bool {
-    agent == AgentKind::Omp
+    matches!(agent, AgentKind::Omp | AgentKind::Agy)
 }
 
 /// Como encerrar os comandos que o turno interrompido deixou rodando ([`leaves_commands`]).

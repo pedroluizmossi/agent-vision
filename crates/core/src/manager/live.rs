@@ -236,10 +236,6 @@ impl LiveHandle {
         self.serial
     }
 
-    pub(super) fn agent(&self) -> AgentKind {
-        self.agent
-    }
-
     pub(super) fn thread_id(&self) -> Option<String> {
         self.thread_id.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
@@ -414,8 +410,19 @@ impl Manager {
     }
 
     /// O turno deste agent pode rodar num processo vivo.
-    pub(super) fn live_enabled(&self, _agent: AgentKind) -> bool {
-        self.inner.limits.live_sessions > 0
+    pub(super) fn live_enabled(&self, agent: AgentKind) -> bool {
+        self.inner.limits.live_sessions > 0 && (agent != AgentKind::Agy || self.inner.agy_bridge.get().is_some())
+    }
+
+    /// O `av` que serve de ponte para a sessão viva do Antigravity (`av agy-hub`, ADR 0057). Sem ele, o Antigravity roda no
+    /// modo por turno. Vale a primeira chamada.
+    pub fn set_agy_bridge(&self, av: std::path::PathBuf) {
+        let _ = self.inner.agy_bridge.set(av);
+    }
+
+    /// A invocação do processo vivo deste turno.
+    pub(super) fn live_invocation(&self, spec: &crate::model::TaskSpec, program: std::path::PathBuf, turn: &adapters::Turn, ttl: Option<crate::model::CacheTtl>) -> Invocation {
+        adapters::live::invocation(spec, program, turn, ttl, self.inner.agy_bridge.get().map(std::path::PathBuf::as_path))
     }
 
     /// O token do MCP do processo vivo da tarefa: o turno seguinte usa o mesmo, porque a `--mcp-config` foi fixada
@@ -647,7 +654,7 @@ impl Manager {
             asks_user: Self::asks_user(&task),
         };
         let ttl = off_runtime(|| self.cache_ttl_for(&spec));
-        let inv = adapters::live::invocation(&spec, program, &turn, ttl);
+        let inv = self.live_invocation(&spec, program, &turn, ttl);
         let cmd = self.agent_command(&spec, &inv);
         match self.live_open(id, spec.agent, cmd, inv, &spec, &turn).await {
             Ok((handle, rx, claim)) => {
@@ -779,7 +786,12 @@ impl Manager {
         let token = inv.env.iter().find(|(k, _)| k == MCP_TOKEN_ENV).map(|(_, v)| v.clone());
         // Só o processo aberto com `--permission-prompt-tool` manda os pedidos ao host: o de uma tarefa com
         // alguém para responder às perguntas (ADR 0030).
-        let ask = agent == AgentKind::ClaudeCode && inv.args.iter().any(|a| a == session::PROMPT_TOOL_FLAG);
+        let ask_flag = match agent {
+            AgentKind::ClaudeCode => Some(session::PROMPT_TOOL_FLAG),
+            AgentKind::Agy => Some(adapters::agy::ASK_FLAG),
+            AgentKind::Codex | AgentKind::Omp => None,
+        };
+        let ask = ask_flag.is_some_and(|flag| inv.args.iter().any(|a| a == flag));
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (out_tx, out_rx) = mpsc::unbounded_channel();
         let tree = child.tree().clone();
@@ -841,7 +853,7 @@ impl Manager {
         tokio::spawn(actor.run(stdout, stderr));
         let handshake = match agent {
             AgentKind::ClaudeCode => handle.control(Control::Initialize, INIT_TIMEOUT).await.map_err(|r| format!("o initialize falhou: {r}")),
-            AgentKind::Agy => Ok(()),
+            AgentKind::Agy => handle.await_ready(INIT_TIMEOUT).await.map_err(|r| format!("o hub do Antigravity não abriu: {r}")),
             AgentKind::Omp => handle.await_ready(INIT_TIMEOUT).await.map(|()| {
                 let _ = handle.write(adapters::omp::live_get_state("av-state"));
             }).map_err(|r| format!("o handshake RPC falhou: {r}")),
@@ -1397,10 +1409,10 @@ impl Actor {
         match line.frame.take() {
             // O payload fica aqui: a resposta do `initialize` traz a conta.
             Some(Frame::Response { request_id, outcome }) => {
-                if self.agent == AgentKind::Omp && request_id == "ready" {
-                    self.ready = true;
+                if matches!(self.agent, AgentKind::Omp | AgentKind::Agy) && request_id == "ready" {
+                    self.ready = outcome.is_ok();
                     if let Some(waiter) = self.ready_waiter.take() {
-                        let _ = waiter.send(Ok(()));
+                        let _ = waiter.send(outcome.map(|_| ()).map_err(|e| e.message));
                     }
                 } else if let Some(reply) = self.pending.remove(&request_id).flatten() {
                     let _ = reply.send(outcome.map(|_| ()).map_err(|e| e.message));

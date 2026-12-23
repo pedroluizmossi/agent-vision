@@ -176,7 +176,7 @@ pub const PLAN_TOOLS_ENV: &str = "CLAUDE_CODE_ENABLE_TODO_TOOLS";
 
 /// Alguém pode responder às perguntas do agent: tarefa do usuário, sem pai, que não é revisão nem agendada ou
 /// repetida.
-fn answerable(spec: &TaskSpec, turn: &Turn) -> bool {
+pub(super) fn answerable(spec: &TaskSpec, turn: &Turn) -> bool {
     !turn.subtask && spec.review_of.is_none() && spec.start_at.is_none() && !spec.repeat_daily
 }
 

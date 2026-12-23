@@ -23,7 +23,10 @@ valem `full`.
 
 - No **Antigravity**, o `read-only` vai pelas regras do `--settings` (só desta execução, nunca gravadas), porque o
   `--mode plan` não bloqueia escrita no modo sem terminal (conferido na 1.5.30). Uma ação negada por regra volta ao agent
-  como erro da ferramenta, e o turno continua.
+  como erro da ferramenta, e o turno continua. Isso é no modo por turno: na
+  [sessão viva](../conceitos/ciclo-da-tarefa.md#sessão-viva), o hub do `agy` ignora o `--settings`, e as mesmas regras vão em
+  cada mensagem, com as de `deny` do seu `settings.json`. Elas valem também para os subagents. Se um comando ou uma escrita
+  passar, a sessão é encerrada.
 - Ainda no Antigravity, com o MCP do daemon a tarefa ganha `mcp(agent_vision/*)` no `allow`: sem regra, o `agy` nega as
   ferramentas MCP no modo sem terminal. O servidor chega pela pasta `<dados>/agy-mcp` (`--add-dir`), cujo
   `.agents/mcp_config.json` abre a ponte stdio `av mcp task`; o endereço e o token da tarefa ficam só no ambiente
@@ -84,7 +87,7 @@ seguida das instruções.
   `Instrução:` para não ser tratado como comando local da CLI.
 - Antigravity: `--conversation <id>`, com o prompt pelo stdin numa mensagem `stream-json`
   (`{"event":"user","message":{"content":"..."}}`) e `--disable-slash-commands`. A CLI recusa imagem no stdin: os
-  anexos vão pelo caminho no fim do prompt, com a pasta deles no `--add-dir`.
+  anexos vão pelo caminho no fim do prompt, com a pasta deles no `--add-dir`. Na sessão viva, a imagem vai na mensagem.
 
 Isso vale para um processo novo. Nas quatro CLIs o processo fica aberto entre os turnos
 ([sessão viva](../conceitos/ciclo-da-tarefa.md#sessão-viva)), e a mensagem seguinte vai para ele. A autonomia é fixada na

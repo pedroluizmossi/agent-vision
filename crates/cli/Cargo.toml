@@ -8,6 +8,7 @@ license.workspace = true
 av-core = { workspace = true }
 av-daemon = { workspace = true }
 anyhow = "1"
+base64 = "0.23"
 chrono = "0.4"
 clap = { version = "4", features = ["derive", "env"] }
 futures-util = "0.3"

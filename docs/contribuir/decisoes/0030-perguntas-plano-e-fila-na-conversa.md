@@ -2,6 +2,7 @@
 
 - **Estado:** aceita
 - **Data:** 2026-12-05
+- No Antigravity, "enviar agora" e as perguntas mudaram na [0057](0057-hub-do-antigravity.md).
 
 ## Contexto
 

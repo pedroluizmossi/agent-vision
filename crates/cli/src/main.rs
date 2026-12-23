@@ -1,5 +1,6 @@
 //! `av`: CLI do agent-vision. Fala com o daemon pela API; `av daemon` sobe o próprio daemon.
 
+mod agy_hub;
 mod args;
 mod client;
 #[cfg(test)]
@@ -45,6 +46,9 @@ enum Command {
         event: session_hook::Event,
         db: std::path::PathBuf,
     },
+    /// A ponte da sessão viva do Antigravity, que o daemon abre por tarefa (`agy_hub`).
+    #[command(hide = true)]
+    AgyHub(agy_hub::Options),
     /// Sobe o daemon em primeiro plano. Com `stop`, `status` ou `restart`, cuida do daemon que já roda.
     #[command(args_conflicts_with_subcommands = true)]
     Daemon {
@@ -1477,6 +1481,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 print!("{}", render::hub_status_text(&status));
             }
         }
+        Command::AgyHub(options) => return agy_hub::serve(options).await.map(|()| ExitCode::SUCCESS),
         Command::Mcp { action: Some(McpAction::Task) } => {
             return mcp::serve_task().await.map(|()| ExitCode::SUCCESS);
         }

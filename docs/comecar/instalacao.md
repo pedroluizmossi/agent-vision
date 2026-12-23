@@ -36,7 +36,7 @@ encontra e o login de cada uma (ver [App desktop](../guias/app/README.md#primeir
 
 O Antigravity recebe as ferramentas do agent-vision por uma ponte stdio (`av mcp task`): o `av` precisa estar no
 `PATH` do daemon (o `av daemon` já usa o próprio executável). Sem ele, as tarefas do `agy` rodam sem delegar nem
-alcançar conexões e skills.
+alcançar conexões e skills, e no modo por turno: **Enviar agora** espera o fim do turno.
 
 O daemon roda esses comandos de status só quando o assistente pede, guarda só se há login e de que tipo
 (assinatura ou chave de API) e nunca lê os arquivos de credencial das CLIs.

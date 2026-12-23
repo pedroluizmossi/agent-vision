@@ -2,6 +2,7 @@
 
 - **Estado:** aceita
 - **Data:** 2026-12-22
+- A parte do Antigravity mudou na [0057](0057-hub-do-antigravity.md).
 
 ## Contexto
 

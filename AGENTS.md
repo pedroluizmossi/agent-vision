@@ -92,6 +92,9 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
     `PermissionDecision`.
 - **Autonomia** (ADR 0050): dois níveis, `read_only` e `full` (o padrão em tudo, inclusive revisões e bots). `edit` e
   `ask` só existem como nomes antigos aceitos na leitura. Não crie nível novo nem limite por tela.
+- **Antigravity na sessão viva** (ADR 0057): a ponte `av agy-hub` (`crates/cli/src/agy_hub/`) sobe o `agy --hub` e traduz o que
+  ele conta. **O hub ignora o `--settings`: as regras do só leitura vão em toda mensagem**, e o token dele nunca sai no
+  argv, no log nem numa linha para o daemon.
 - `manager/hub.rs` (ADR 0020): delegação pelas sessões do terminal (`av mcp`). Teto por projeto em
   `settings` (sem escolha, `full`), mudado só com o token mestre. **Toda CLI aberta para um agent leva `adapters::TASK_ENV`** e abre por `process::spawn_agent` (no Windows,
   o job das tarefas, que o `av mcp` consulta), senão

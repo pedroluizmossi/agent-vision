@@ -1214,14 +1214,15 @@ async fn agy_reaproveita_processo_entre_turnos_e_mede_duracao_real() {
     std::fs::create_dir_all(&ctl).unwrap();
     let script = format!(
         r#"ctl="{}"
-[ "$1" = "usage" ] && exit 1
+[ "$1" = "agy-hub" ] || exit 1
 printf '%s\n' "$(printf '%s' "$*" | tr '\n' ' ')" >> "$ctl/opens"
+echo '{{"event":"init","conversation_id":"agy-live-1"}}'
+echo '{{"event":"hub","hub":{{"type":"ready"}}}}'
 n=0
 while IFS= read -r line; do
   n=$((n + 1))
   printf '%s\n' "$line" >> "$ctl/messages"
   if [ "$n" -eq 1 ]; then
-    echo '{{"event":"init","conversation_id":"agy-live-1"}}'
     echo '{{"event":"step_update","step_index":1,"step_update":{{"step_type":"planner_response","state":"DONE","planner_response":{{"response":"primeira resposta"}}}}}}'
     echo '{{"event":"result","result":{{"status":"SUCCESS","response":"primeira resposta","duration_seconds":4.2,"usage":{{"input_tokens":100,"output_tokens":10}}}}}}'
   else
@@ -1233,9 +1234,11 @@ done"#,
     );
     let cli = av_fake_cli::sh(&dir.path().join("agy"), &script);
     let mut bins = HashMap::new();
-    bins.insert(AgentKind::Agy, cli);
+    bins.insert(AgentKind::Agy, cli.clone());
     let limits = Limits { live_sessions: 2, live_idle_secs: 60, ..Default::default() };
     let mgr = Manager::with_limits(Store::in_memory().unwrap(), bins, limits).unwrap();
+    // A mesma CLI falsa faz a ponte (`av agy-hub`); chamada de outro jeito, ela falha.
+    mgr.set_agy_bridge(cli);
 
     let spec: TaskSpec = serde_json::from_value(serde_json::json!({
         "agent": "agy", "prompt": "oi", "cwd": dir.path(), "autonomy": "edit",

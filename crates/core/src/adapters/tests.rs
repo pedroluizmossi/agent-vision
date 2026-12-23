@@ -901,6 +901,29 @@ mod agy {
     }
 
     #[test]
+    fn sessao_viva_abre_a_ponte_sem_segredo_no_argv_e_reaproveita_com_anexo_novo() {
+        let bridge = std::path::Path::new("/usr/bin/av");
+        let ro = spec(Autonomy::ReadOnly);
+        let turn = Turn { orchestration: Some(orchestration()), resume: Some("conv-9".into()), ..Turn::first(&ro) };
+        let inv = crate::adapters::agy::live_invocation(&ro, "/bin/agy".into(), &turn, bridge);
+        assert_eq!((inv.program.as_path(), &inv.args[..3]), (bridge, &["agy-hub".to_owned(), "--agy".into(), "/bin/agy".into()][..]));
+        assert!(inv.args.contains(&"--read-only".to_owned()) && inv.args.contains(&"--ask".to_owned()), "{:?}", inv.args);
+        assert!(inv.args.windows(2).any(|w| w == ["--add-dir", "/dados/agy-mcp"]));
+        assert!(!inv.args.iter().any(|a| a.contains("token-da-tarefa")) && inv.env.iter().any(|(k, _)| k == MCP_TOKEN_ENV));
+        // Quem não tem a quem perguntar não abre pergunta.
+        let subtask = Turn { subtask: true, ..turn.clone() };
+        assert!(!crate::adapters::agy::live_invocation(&ro, "/bin/agy".into(), &subtask, bridge).args.contains(&"--ask".to_owned()));
+        // O anexo vai na mensagem, com a pasta dele: o processo aberto serve, também no meio do turno.
+        let image = Attachment { name: "a.png".into(), path: "/dados/attachments/t/a.png".into(), mime: "image/png".into() };
+        let attached = Turn { attachments: vec![image], ..turn };
+        let next = crate::adapters::agy::live_invocation(&ro, "/bin/agy".into(), &attached, bridge);
+        assert_eq!(crate::adapters::agy::live_reconcile(&inv, &next), claude::session::Reconcile::Keep(Vec::new()));
+        let line: Value = serde_json::from_str(&crate::adapters::agy::live_steer(&attached, "u1")).unwrap();
+        assert_eq!((&line["type"], &line["id"], &line["dirs"][0]), (&json!("steer"), &json!("steer-u1"), &json!("/dados/attachments/t")));
+        assert_eq!(line["images"][0], json!({ "path": "/dados/attachments/t/a.png", "mime": "image/png" }));
+    }
+
+    #[test]
     fn anexos_vao_pelo_caminho_com_a_pasta_no_workspace() {
         let s = spec(Autonomy::Full);
         let turn = Turn {
@@ -1108,7 +1131,7 @@ mod parity {
                 r#"{"event":"step_update","step_update":{"conversation_id":"s1","step_index":1,"state":"DONE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"ls"},"output":"a.txt"}}}"#,
                 r#"{"event":"step_update","step_update":{"conversation_id":"s1","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"update_steps","tool_info":{"name":"update_steps","parameters":{"steps":[{"title":"ler","status":"done"},{"title":"mudar","status":"in_progress"}]}}}}"#,
                 r#"{"event":"step_update","step_update":{"conversation_id":"s1","step_index":3,"state":"DONE","step_type":"agent_response","text_delta":"pronto","usage":{"input_tokens":200,"output_tokens":1,"total_tokens":201}}}"#,
-                r#"{"event":"result","result":{"conversation_id":"s1","status":"SUCCESS","response":"pronto","usage":{"input_tokens":300,"output_tokens":2,"total_tokens":302}}}"#,
+                r#"{"event":"result","result":{"conversation_id":"s1","status":"SUCCESS","response":"pronto","usage_by_model":{"m":{"input_tokens":100,"output_tokens":1},"n":{"input_tokens":200,"output_tokens":1}}}}"#,
             ],
         }
     }
@@ -1119,7 +1142,7 @@ mod parity {
             // O plano são chamadas (`TaskCreate`/`TaskUpdate`), que o app junta (`lib/plan.ts`).
             AgentKind::ClaudeCode => &["plan ler=Completed mudar=InProgress"],
             AgentKind::Codex | AgentKind::Omp => &[],
-            // Com a conexão recusada o 1.6.2 falha na hora, sem tentar de novo; um 5xx do servidor não foi testado.
+            // O hub diz a tentativa, mas não o máximo (`hub_do_antigravity_vira_os_quadros_da_sessao_viva`).
             AgentKind::Agy => &["retry 1/3"],
         }
     }
@@ -1168,6 +1191,33 @@ mod parity {
             assert_eq!(got, expected, "{agent:?}: {events:#?}");
             assert_eq!(ends, 1, "{agent:?}");
         }
+    }
+
+    #[test]
+    fn hub_do_antigravity_vira_os_quadros_da_sessao_viva() {
+        use claude::session::{Frame, Line};
+        let (mut state, mut codex) = (ParseState::default(), codex::CodexLiveState::default());
+        let mut read = |line: Value| -> Line { live::read_line(AgentKind::Agy, &line.to_string(), &mut state, &mut codex) };
+        let hub = |v: Value| json!({ "event": "hub", "hub": v });
+        assert!(matches!(read(hub(json!({ "type": "ready", "error": "sem login" }))).frame, Some(Frame::Response { request_id, outcome: Err(e) }) if request_id == "ready" && e.message == "sem login"));
+        assert!(matches!(read(hub(json!({ "type": "ready" }))).frame, Some(Frame::Response { outcome: Ok(_), .. })));
+        let retry = EventKind::Retry { attempt: Some(2), max: None, delay_ms: None, reason: Some("x".into()) };
+        assert_eq!(read(hub(json!({ "type": "retry", "attempt": 2, "reason": "x" }))).events, [retry]);
+        assert_eq!(read(hub(json!({ "type": "window", "tokens": 9 }))).events, [EventKind::Context { used: None, window: Some(9) }]);
+        assert!(matches!(read(hub(json!({ "type": "question", "request_id": "q", "input": {} }))).frame, Some(Frame::Permission(p)) if p.tool == crate::model::QUESTION_TOOL));
+        // Ferramentas em paralelo, e a de um subagent dentro da que o abriu: uma chamada para cada, sem cortar o texto parcial.
+        let step = |index: u64, state: &str, first: bool, call: &str, parent: Option<&str>| json!({ "event": "step_update", "step_update": {
+            "step_index": index, "step_type": "tool", "state": state, "first": first, "call_id": call, "parent": parent,
+            "tool_name": "run_command", "tool_info": { "name": "run_command", "parameters": {}, "output": "" },
+        } });
+        let text = |piece: &str| json!({ "event": "step_update", "step_update": { "step_index": 5, "step_type": "agent_response", "state": "ACTIVE", "text_delta": piece } });
+        read(text("ab"));
+        let lines = [step(2, "ACTIVE", true, "step-2", None), step(3, "ACTIVE", true, "b-step-3", Some("step-2")), step(2, "DONE", false, "step-2", None)];
+        let calls: Vec<EventKind> = lines.into_iter().flat_map(|l| read(l).events).filter(|e| matches!(e, EventKind::ToolCall { .. })).collect();
+        assert_eq!(calls.len(), 2);
+        assert!(matches!(&calls[1], EventKind::ToolCall { id: Some(id), parent: Some(parent), .. } if id == "b-step-3" && parent == "step-2"));
+        assert_eq!(read(text("c")).events, [EventKind::Partial { thinking: false, text: "abc".into() }]);
+        assert!(state.tally.unknown.is_empty(), "{:?}", state.tally.unknown);
     }
 
     #[test]

@@ -95,7 +95,7 @@ Configurações → Conversa):
 - Com o agent trabalhando o campo continua livre: a mensagem vai para a **fila** e sai sozinha quando o
   turno acaba bem, uma por turno, na ordem. A fila aparece numa faixa acima do campo: **Enviar agora** manda a
   mensagem sem esperar (com o agent parado, na hora; no meio de um turno, ela entra nele
-  sem cancelar o trabalho, e o agent a lê depois da etapa atual; no Antigravity, ou sem a
+  sem cancelar o trabalho, e o agent a lê depois da etapa atual; sem a
   [sessão viva](../../conceitos/ciclo-da-tarefa.md#enviar-agora), ela vai para o começo da fila com o aviso **Sai no fim
   deste turno**), as setas mudam a ordem, **Editar** traz a mensagem de
   volta para a caixa (e a tira da fila), o **X** só tira. Se o turno falhar ou for cancelado, a fila para até você
@@ -144,7 +144,7 @@ lateral, na paleta e nas abas do painel. Vazio volta à primeira linha.
 
 ## Perguntas do agent
 
-O Claude Code pode parar e perguntar com opções (a ferramenta `AskUserQuestion`), em qualquer autonomia, numa
+O Claude Code e o Antigravity podem parar e perguntar com opções (no Claude Code, a ferramenta `AskUserQuestion`), em qualquer autonomia, numa
 tarefa sua (sem pai, sem revisão, sem agenda ou repetição) com a sessão viva. As perguntas aparecem num cartão no
 lugar do campo da conversa: cada uma com as opções (uma só, ou várias quando ela aceita) e
 **Outra resposta**, para escrever a sua. **Enviar respostas** só vale com todas respondidas; **Pular** (ou **Esc**)

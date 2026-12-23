@@ -1002,7 +1002,7 @@ impl Runner {
     async fn live_session(&mut self, spec: &TaskSpec, program: &Path) -> std::result::Result<(LiveHandle, mpsc::UnboundedReceiver<Out>, u64), Option<String>> {
         let id = self.task.id;
         if let Some((handle, claim)) = self.mgr.live_claim(id) {
-            let next = adapters::live::invocation(spec, program.to_path_buf(), &self.turn, self.cache_ttl);
+            let next = self.mgr.live_invocation(spec, program.to_path_buf(), &self.turn, self.cache_ttl);
             // Contra o que o processo tem agora, com os controles aceitos nos turnos anteriores.
             if let Reconcile::Keep(controls) = adapters::live::reconcile(spec.agent, &handle.current(), &next)
                 && let Some(rx) = handle.attach().await
@@ -1043,7 +1043,7 @@ impl Runner {
         if let Some(o) = &mut self.turn.orchestration {
             o.token = self.mgr.issue_task_token(id);
         }
-        let inv = adapters::live::invocation(spec, program.to_path_buf(), &self.turn, self.cache_ttl);
+        let inv = self.mgr.live_invocation(spec, program.to_path_buf(), &self.turn, self.cache_ttl);
         let cmd = self.mgr.agent_command(spec, &inv);
         self.mgr.live_open(id, spec.agent, cmd, inv, spec, &self.turn).await.map_err(|reason| {
             Some(format!("a sessão viva do {} não abriu ({reason}); este turno rodou no modo por turno", spec.agent.label()))
@@ -1377,14 +1377,6 @@ impl Runner {
     fn end_live(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, why: Ending) -> bool {
         let busy = lt.busy();
         if busy && why != Ending::Background {
-            if handle.agent() == crate::model::AgentKind::Agy {
-                // O Antigravity não tem controle de interrupção pelo stdin: encerra o processo na hora.
-                self.mgr.live_retire(self.task.id, Some(handle.serial()));
-                handle.kill();
-                lt.ending = Some((why, tokio::time::Instant::now()));
-                lt.after_end = None;
-                return true;
-            }
             handle.send_control(Control::Interrupt);
         }
         for task in &lt.background {
@@ -1429,7 +1421,7 @@ impl Runner {
     /// a decisão (a interrupção o cancelaria); a que pede outra invocação sai no fim do turno, a primeira da fila.
     fn pull_now(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec, program: &Path) {
         let how = adapters::live::send_now(spec.agent);
-        if how == SendNow::AtTurnEnd || lt.ending.is_some() || !lt.asking.is_empty() || lt.steer.is_some() || !lt.busy() {
+        if lt.ending.is_some() || !lt.asking.is_empty() || lt.steer.is_some() || !lt.busy() {
             return;
         }
         let Some(wanted) = self.mgr.wants_send_now(self.task.id) else { return };
@@ -1465,7 +1457,7 @@ impl Runner {
             if only.is_some_and(|only| only != item.id) {
                 return false;
             }
-            let next = adapters::live::invocation(spec, program.to_path_buf(), &turn_of(item), ttl);
+            let next = self.mgr.live_invocation(spec, program.to_path_buf(), &turn_of(item), ttl);
             matches!(adapters::live::reconcile(spec.agent, &current, &next), Reconcile::Keep(c) if c.is_empty())
         };
         let uuid = Uuid::new_v4().to_string();

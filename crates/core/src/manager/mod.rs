@@ -306,6 +306,8 @@ struct Inner {
     github: TtlCache<(), Vec<RepoStatus>>,
     /// Endpoint MCP do daemon (sem o id da tarefa); vazio enquanto ninguém ligou a orquestração.
     orchestration: OnceLock<Orchestration>,
+    /// O `av` da ponte do Antigravity ([`Manager::set_agy_bridge`]).
+    agy_bridge: OnceLock<PathBuf>,
     /// Token de cada tarefa no `/mcp/{id}`, só em memória: criado quando o turno abre e apagado
     /// quando ele acaba e no desligamento ([`Manager::task_token_matches`]).
     task_tokens: Mutex<HashMap<Uuid, String>>,
@@ -735,6 +737,7 @@ impl Manager {
                 integrations: Arc::new(integrations),
                 github: TtlCache::new(Duration::from_secs(limits.github_status_secs)),
                 orchestration: OnceLock::new(),
+                agy_bridge: OnceLock::new(),
                 task_tokens: Mutex::new(HashMap::new()),
                 limits,
                 slots: Mutex::new(HashMap::new()),

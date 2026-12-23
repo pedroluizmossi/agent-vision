@@ -286,8 +286,8 @@ Duas variações:
 
 O processo da CLI fica aberto entre os turnos da tarefa
 ([ADR 0028](../contribuir/decisoes/0028-sessao-viva-do-claude-code.md)). O daemon fala com ele nos dois sentidos, no
-protocolo de cada CLI: `stream-json` no Claude Code e no Antigravity, `app-server` no Codex e `--mode rpc` no Oh My
-Pi. A mensagem de cada turno vai pelo stdin, e o começo e o fim do turno saem do que a CLI escreve. O que muda de uma
+protocolo de cada CLI: `stream-json` no Claude Code, `app-server` no Codex, `--mode rpc` no Oh My Pi e, no Antigravity, a ponte
+`av agy-hub`, que sobe o hub da CLI ([ADR 0057](../contribuir/decisoes/0057-hub-do-antigravity.md)). A mensagem de cada turno vai pelo stdin, e o começo e o fim do turno saem do que a CLI escreve. O que muda de uma
 CLI para outra está em [Paridade entre as CLIs](../referencia/paridade-entre-clis.md). Para o usuário, nada muda na conversa: a segunda mensagem em
 diante só não paga a abertura da CLI. As regras estão no `//!` de `crates/core/src/manager/live.rs`.
 
@@ -311,8 +311,8 @@ diante só não paga a abertura da CLI. As regras estão no `//!` de `crates/cor
   A CLI não volta a falar quando ele acaba: acabado o último, o turno assenta.
 - **Cancelar interrompe:** o daemon pede à CLI para parar o turno (e os comandos em segundo plano), o turno
   assenta como `cancelled` e o processo continua aberto para a próxima mensagem. No Codex, interromper o turno não
-  para o comando: o daemon pede o fim dele à parte. Quando a CLI não tem como encerrar só o comando (o Antigravity, ou
-  o Oh My Pi com um comando em segundo plano), o processo dela é encerrado e o turno seguinte retoma a sessão em outro. Sem resposta em 5 s, a árvore
+  para o comando: o daemon pede o fim dele à parte. Quando a CLI não tem como encerrar só o comando (o
+  Oh My Pi com um comando em segundo plano), o processo dela é encerrado e o turno seguinte retoma a sessão em outro. Sem resposta em 5 s, a árvore
   de processos é encerrada como no modo por turno. O tempo máximo da tarefa vale por turno, do mesmo jeito.
 - **O que muda sem reabrir:** modo de permissão e modelo vão por controle. Conta, esforço, persona, MCP, uma
   autonomia que troca as ferramentas e um anexo numa pasta nova fecham o processo, e o turno abre outro com
@@ -324,13 +324,12 @@ diante só não paga a abertura da CLI. As regras estão no `//!` de `crates/cor
   encerra a árvore se ela não sair em 5 s. `AV_LIVE_SESSIONS=0` volta ao processo por turno.
 - **Falha do provedor:** quando o modelo não responde e a CLI tenta de novo, a tarefa segue `running` com `retry`
   (tentativa, máximo, motivo e a hora da próxima, o que a CLI informar). Não vai ao log: várias tentativas são um aviso
-  só, que some quando o modelo volta a responder. No Antigravity não vimos esse aviso.
-- **O token do MCP** da tarefa vive com o processo, não com o turno: a CLI pode chamar as ferramentas num turno
+  só, que some quando o modelo volta a responder.- **O token do MCP** da tarefa vive com o processo, não com o turno: a CLI pode chamar as ferramentas num turno
   que ela mesma abriu.
 
 ### Esperando uma resposta
 
-O Claude Code pode parar e perguntar (`AskUserQuestion`, [ADR 0030](../contribuir/decisoes/0030-perguntas-plano-e-fila-na-conversa.md)),
+O Claude Code e o Antigravity podem parar e perguntar (`AskUserQuestion`, [ADR 0030](../contribuir/decisoes/0030-perguntas-plano-e-fila-na-conversa.md)),
 em qualquer autonomia, numa tarefa do usuário (sem pai, sem revisão, sem agenda ou repetição) com a sessão viva. A
 pergunta vira o evento `permission_request`, e a tarefa segue `running` com `waiting = permission`: o quadro a mostra
 esperando você. A resposta (`POST /api/tasks/{id}/permissions/{request_id}`, só o token mestre) leva `answers` (pergunta
@@ -365,11 +364,11 @@ na sessão viva, o `Runner` a põe no turno em andamento sem abortá-lo, e a tar
 | Claude Code | a mensagem e o `interrupt` com `send_now` | passa para o segundo plano |
 | Codex | `turn/steer`, lida depois da etapa atual | continua |
 | Oh My Pi | `steer` | passa para o segundo plano |
-| Antigravity | não recebe no meio do turno | continua |
+| Antigravity | `NEXT_INVOCATION` do hub, lida depois da etapa atual | continua |
 
 Se o turno acabar antes de o agent ler a mensagem, ela abre o seguinte, uma vez só. Com uma pergunta aberta, a
 mensagem espera a decisão; a que pede outra invocação (anexo de uma pasta que o processo não liberou) sai no fim do
-turno, a primeira da fila. No Antigravity e no modo por turno ela também sai no fim, e o item da fila diz isso
+turno, a primeira da fila. No modo por turno ela também sai no fim, e o item da fila diz isso
 (`at_turn_end`).
 
 ## Entregas de subtarefas

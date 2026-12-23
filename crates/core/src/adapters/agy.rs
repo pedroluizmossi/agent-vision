@@ -11,7 +11,10 @@
 //! - **Autonomia pelas regras do `--settings`** (`permissions.allow`/`deny`): o `--mode plan` não bloqueia escrita
 //!   no modo sem terminal, então o só leitura nega `write_file(*)` e `command(*)`. As ferramentas MCP são
 //!   negadas sem regra, e as do agent-vision vão sempre liberadas (`mcp(agent_vision/*)`).
-//! - O `usage` do `result` é o **acumulado da conversa** (`Result.cumulative`); o de cada `step_update` é do passo.
+//! - **Sessão viva pela ponte `av agy-hub`** (ADR 0057): ela fala com o `agy --hub` e escreve as mesmas linhas do
+//!   `stream-json`, mais as `{"event":"hub"}` ([`hub_frame`], [`hub_event`]). O `stream-json` direto fica no modo por turno: ele
+//!   só lê a próxima mensagem depois do `result`.
+//! - No modo por turno, o `usage` do `result` é o **acumulado da conversa** (`Result.cumulative`); o de cada `step_update` é do passo.
 //!
 //! PENDENTE (Antigravity): o login de assinatura não informa o nome do plano no stream nem no
 //! `agy usage --json` (mas ter limites registrados já marca o custo como equivalente em API), e nada
@@ -232,26 +235,73 @@ fn agy_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
             }
         }
     }
-    let stdin = format!("{}\n", live_turn_message(spec, turn));
+    let stdin = format!("{}\n", turn_message(spec, turn));
     Invocation { program, args, stdin, env }
 }
 
-/// Sessão viva do Antigravity: mesma invocação do modo por turno, com o stdin aberto (a CLI lê uma mensagem
-/// NDJSON por linha e executa um turno para cada).
-pub(crate) fn live_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
-    let mut inv = agy_invocation(spec, program, turn);
-    inv.stdin.clear();
-    inv
-}
-
-/// A mensagem de um turno no stdin da sessão viva do Antigravity (uma linha NDJSON, sem `\n`).
-pub(crate) fn live_turn_message(spec: &TaskSpec, turn: &Turn) -> String {
-    let prompt = turn.prompt_with_paths(false);
-    let prompt = match (persona(spec, turn), &turn.resume) {
+/// O prompt do turno, com a função e as instruções na frente no primeiro.
+fn with_persona(spec: &TaskSpec, turn: &Turn, prompt: String) -> String {
+    match (persona(spec, turn), &turn.resume) {
         (Some(persona), None) => format!("{persona}\n\n{prompt}"),
         _ => prompt,
-    };
-    json!({ "event": "user", "message": { "content": prompt } }).to_string()
+    }
+}
+
+/// A mensagem do modo por turno, no stdin (uma linha NDJSON, sem `\n`).
+fn turn_message(spec: &TaskSpec, turn: &Turn) -> String {
+    json!({ "event": "user", "message": { "content": with_persona(spec, turn, turn.prompt_with_paths(false)) } }).to_string()
+}
+
+/// Sessão viva do Antigravity (ADR 0057): a ponte `av agy-hub`, que sobe o `agy --hub` deste `program`. As pastas dos anexos
+/// vão em cada mensagem, e não aqui: uma mensagem com anexo entra no turno em andamento sem reabrir o processo.
+pub(crate) fn live_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn, bridge: &Path) -> Invocation {
+    let mut args = vec!["agy-hub".to_owned(), "--agy".into(), program.display().to_string()];
+    if let Some(id) = &turn.resume {
+        args.extend(["--conversation".into(), id.clone()]);
+    }
+    if let Some(model) = non_empty(&spec.model) {
+        args.extend(["--model".into(), model.to_owned()]);
+    }
+    if let Some(effort) = effort(spec).filter(|e| EFFORTS.contains(e)) {
+        args.extend(["--effort".into(), effort.to_owned()]);
+    }
+    args.extend(super::shared_dir_args(spec));
+    let (mcp, env) = turn.orchestration.as_ref().and_then(mcp_args).unwrap_or_default();
+    args.extend(mcp);
+    if spec.autonomy == Autonomy::ReadOnly {
+        args.push("--read-only".into());
+    }
+    if claude::answerable(spec, turn) {
+        args.push(ASK_FLAG.into());
+    }
+    Invocation { program: bridge.to_path_buf(), args, stdin: String::new(), env }
+}
+
+/// A ponte manda ao host as perguntas do agent, porque há quem responda.
+pub(crate) const ASK_FLAG: &str = "--ask";
+
+/// Uma mensagem para a ponte. A imagem que o modelo aceita vai pelo caminho, e a ponte a põe na mensagem.
+fn bridge_message(kind: &str, id: &str, uuid: &str, text: String, turn: &Turn) -> String {
+    let images: Vec<Value> = turn.attachments.iter().filter(|a| a.is_model_image()).map(|a| json!({ "path": a.path, "mime": a.mime })).collect();
+    json!({ "type": kind, "id": id, "uuid": uuid, "text": text, "images": images, "dirs": turn.attachment_dirs() }).to_string()
+}
+
+/// A mensagem de um turno na sessão viva (uma linha NDJSON, sem `\n`).
+pub(crate) fn live_turn_message(spec: &TaskSpec, turn: &Turn, uuid: &str) -> String {
+    bridge_message("user", uuid, uuid, with_persona(spec, turn, turn.prompt_with_paths(false)), turn)
+}
+
+/// A mensagem que entra no turno em andamento ([`super::live::SendNow::Steer`]).
+pub(crate) fn live_steer(turn: &Turn, uuid: &str) -> String {
+    bridge_message("steer", &super::live::steer_id(uuid), uuid, turn.prompt_with_paths(false), turn)
+}
+
+pub(crate) fn live_interrupt(id: &str) -> String {
+    json!({ "type": "interrupt", "id": id }).to_string()
+}
+
+pub(crate) fn live_stop_task(id: &str, task: &str) -> String {
+    json!({ "type": "stop_task", "id": id, "task_id": task }).to_string()
 }
 
 /// O processo vivo serve para o próximo turno se a invocação não mudou (ignorando `--conversation`, que o processo
@@ -281,13 +331,77 @@ fn strip_flag<'a>(args: &'a [String], flag: &str) -> Vec<&'a str> {
     out
 }
 
-/// Uma linha do stdout da sessão viva do Antigravity: reutiliza o parser normal e fecha o turno no `Result`.
+/// Uma linha da ponte: o parser do modo por turno e, nas `{"event":"hub"}`, o quadro da sessão viva.
 pub(crate) fn read_live_line(text: &str, state: &mut ParseState) -> claude::session::Line {
-    let events = parse_line(AgentKind::Agy, text, state);
-    let ended = events.iter().any(|e| matches!(e, EventKind::Result { .. }));
-    claude::session::Line {
-        events,
-        frame: ended.then(|| claude::session::Frame::TurnEnded(claude::session::TurnEnd::default())),
+    use claude::session::{Frame, Line, TurnEnd};
+    let text = text.trim();
+    if text.is_empty() {
+        return Line::default();
+    }
+    let Ok(v) = serde_json::from_str::<Value>(text) else {
+        return Line { events: vec![EventKind::Raw { line: text.to_owned() }], frame: None };
+    };
+    let events = parse_value(AgentKind::Agy, &v, state);
+    let frame = match v["event"].as_str() {
+        Some("result") => Some(Frame::TurnEnded(TurnEnd::default())),
+        Some("hub") => hub_frame(&v["hub"]),
+        _ => None,
+    };
+    Line { events, frame }
+}
+
+/// O que uma linha `hub` diz à sessão viva. As que são só log ou estado da tarefa saem em [`hub_event`].
+fn hub_frame(v: &Value) -> Option<claude::session::Frame> {
+    use claude::session::{BackgroundTask, ControlError, Frame, PermissionRequest, TaskNotification};
+    let response = |id: String| Frame::Response {
+        request_id: id,
+        outcome: str_field(&v["error"]).map_or(Ok(Value::Null), |message| Err(ControlError { message, code: None })),
+    };
+    Some(match v["type"].as_str()? {
+        "ready" => response("ready".into()),
+        "response" => response(str_field(&v["id"])?),
+        "turn_started" => Frame::TurnStarted { session_id: None },
+        "steer" => Frame::Steer { uuid: str_field(&v["uuid"])?, accepted: v["accepted"] == true },
+        "steer_read" => Frame::SteerRead { uuid: str_field(&v["uuid"]) },
+        "settled" => Frame::Settled,
+        "background" => Frame::BackgroundTasks(
+            v["tasks"]
+                .as_array()?
+                .iter()
+                .filter_map(|t| Some(BackgroundTask { task_id: str_field(&t["task_id"])?, kind: str_field(&t["task_type"]), description: str_field(&t["description"]) }))
+                .collect(),
+        ),
+        "task_ended" => Frame::TaskNotification(TaskNotification {
+            task_id: str_field(&v["task_id"])?,
+            tool_use_id: None,
+            status: str_field(&v["status"])?,
+            summary: str_field(&v["summary"]),
+        }),
+        "question" => Frame::Permission(PermissionRequest {
+            request_id: str_field(&v["request_id"])?,
+            tool: crate::model::QUESTION_TOOL.into(),
+            input: v["input"].clone(),
+            suggestions: Vec::new(),
+            tool_use_id: str_field(&v["call_id"]),
+            description: None,
+        }),
+        "question_cancelled" => Frame::RequestCancelled { request_id: str_field(&v["request_id"])? },
+        _ => return None,
+    })
+}
+
+/// Os eventos de uma linha `hub`: a nova tentativa, a janela do modelo e um erro da ponte.
+fn hub_event(v: &Value) -> Vec<EventKind> {
+    match v["type"].as_str() {
+        Some("retry") => vec![EventKind::Retry {
+            attempt: v["attempt"].as_u64().and_then(|n| u32::try_from(n).ok()),
+            max: None,
+            delay_ms: None,
+            reason: str_field(&v["reason"]),
+        }],
+        Some("window") => vec![EventKind::Context { used: None, window: v["tokens"].as_u64() }],
+        Some("error") => str_field(&v["message"]).map(|message| EventKind::Error { message }).into_iter().collect(),
+        _ => Vec::new(),
     }
 }
 
@@ -336,14 +450,14 @@ fn plan(steps: &Value) -> EventKind {
 }
 
 /// A chamada de uma ferramenta: a do MCP (`call_mcp_tool`) vira `<servidor>.<ferramenta>`, como no Codex.
-fn tool_call(info: &Value, name: &str, id: Option<String>) -> EventKind {
+fn tool_call(info: &Value, name: &str, id: Option<String>, parent: Option<String>) -> EventKind {
     let params = &info["parameters"];
     if name == "call_mcp_tool"
         && let (Some(server), Some(tool)) = (params["ServerName"].as_str(), params["ToolName"].as_str())
     {
-        return EventKind::ToolCall { id, name: format!("{server}.{tool}"), input: params["Arguments"].clone(), parent: None };
+        return EventKind::ToolCall { id, name: format!("{server}.{tool}"), input: params["Arguments"].clone(), parent };
     }
-    EventKind::ToolCall { id, name: name.to_owned(), input: params.clone(), parent: None }
+    EventKind::ToolCall { id, name: name.to_owned(), input: params.clone(), parent }
 }
 
 /// A imagem que o `read_file` leu. O stream não traz os bytes (conferido só com texto, que volta como um resumo; numa
@@ -389,9 +503,12 @@ fn parse_agy(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
         Some("step_update") => {
             let step = &v["step_update"];
             let index = step["step_index"].as_u64();
+            // A ponte da sessão viva diz se é a primeira linha da ferramenta: lá elas correm em paralelo entre si e com a
+            // resposta, e a numeração não serve para separar.
+            let first = step["first"].as_bool();
             // Passo novo: o texto parcial do anterior não continua neste.
-            let new_step = state.step != index;
-            if new_step {
+            let new_step = first.unwrap_or(state.step != index);
+            if new_step && first.is_none() {
                 state.step = index;
                 state.partial = None;
             }
@@ -404,13 +521,15 @@ fn parse_agy(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                     if !done {
                         out.extend(partial);
                     } else {
-                        let text = state.partial.take().map(|(_, text)| text).unwrap_or_default();
+                        let partial = state.partial.take().map(|(_, text)| text);
+                        // A ponte manda o texto inteiro no fim.
+                        let text = str_field(&step["text"]).or(partial).unwrap_or_default();
                         if !text.trim().is_empty() {
                             state.last_message = Some(text.trim().to_owned());
                         }
                         push_text(&mut out, Some(&text), false);
                         if let Some(t) = agy_tokens(&step["usage"]) {
-                            out.push(EventKind::Context { used: Some(t.input + t.output), window: None });
+                            out.push(EventKind::Context { used: Some(t.input + t.output), window: state.window });
                         }
                     }
                 }
@@ -419,10 +538,12 @@ fn parse_agy(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                 Some("tool") => {
                     let info = &step["tool_info"];
                     let name = step["tool_name"].as_str().or_else(|| info["name"].as_str()).unwrap_or("tool");
-                    let id = index.map(|i| format!("step-{i}"));
+                    let id = str_field(&step["call_id"]).or_else(|| index.map(|i| format!("step-{i}")));
+                    // A chamada de um subagent, dentro da que o abriu.
+                    let parent = str_field(&step["parent"]);
                     if new_step {
-                        out.push(tool_call(info, name, id.clone()));
-                        if name == "update_steps" {
+                        out.push(tool_call(info, name, id.clone(), parent.clone()));
+                        if name == "update_steps" && parent.is_none() {
                             out.push(plan(&info["parameters"]["steps"]));
                         }
                     }
@@ -433,7 +554,7 @@ fn parse_agy(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                             _ if failed => info["error"].clone(),
                             _ => info["output"].clone(),
                         };
-                        let mut result = tool_result_of(id, &payload, failed, None);
+                        let mut result = tool_result_of(id, &payload, failed, parent);
                         // A leitura de uma imagem só traz o caminho: quem grava o evento busca o arquivo.
                         if let EventKind::ToolResult { images, .. } = &mut result && images.is_empty() && !failed {
                             images.extend(image_read(name, &info["parameters"]));
@@ -458,6 +579,15 @@ fn parse_agy(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
             let is_error = status != "SUCCESS";
             let response = result["response"].as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned);
             let error = result["error"]["message"].as_str().or_else(|| result["error"].as_str()).map(str::to_owned);
+            // A ponte conta o uso do turno por modelo; o `stream-json`, o total da conversa.
+            let by_model: Option<Vec<crate::model::ModelTurn>> = result["usage_by_model"].as_object().map(|models| {
+                models.iter().filter_map(|(model, usage)| Some(crate::model::ModelTurn { model: model.clone(), tokens: agy_tokens(usage)?, cost_usd: None })).collect()
+            });
+            let tokens = match &by_model {
+                Some(parts) => (!parts.is_empty()).then(|| parts.iter().fold(TokenUsage::default(), |sum, p| sum + p.tokens)),
+                None => agy_tokens(&result["usage"]),
+            };
+            let cumulative = Cumulative { cost: false, tokens: by_model.is_none() };
             out.push(EventKind::Result {
                 text: response.or_else(|| error.filter(|_| is_error)).or_else(|| state.last_message.take()),
                 is_error,
@@ -465,17 +595,24 @@ fn parse_agy(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                 // O `duration_seconds` do Antigravity é o tempo de relógio desde o 1º turno da conversa (inclui o
                 // tempo ocioso entre turnos), não a duração deste turno; o `Runner` mede o tempo real do turno.
                 duration_ms: None,
-                tokens: agy_tokens(&result["usage"]),
+                tokens,
                 model: None,
                 stop: match status {
                     "SUCCESS" => None,
                     "CANCELLED" | "CANCELED" | "ABORTED" => Some(StopReason::Aborted),
                     _ => Some(StopReason::Error),
                 },
-                by_model: Vec::new(),
+                by_model: by_model.unwrap_or_default(),
                 // O `usage` do `result` é o total da conversa (`num_turns` conta os turnos dela).
-                cumulative: Cumulative { cost: false, tokens: true },
+                cumulative,
             });
+        }
+        Some("hub") => {
+            // Guardada: ela pode chegar antes do primeiro uso, e sozinha não diz quanto do contexto está em uso.
+            if v["hub"]["type"] == "window" {
+                state.window = v["hub"]["tokens"].as_u64();
+            }
+            out.extend(hub_event(&v["hub"]));
         }
         _ => return None,
     }

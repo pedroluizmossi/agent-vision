@@ -21,6 +21,9 @@ impl Manager {
             tracing::warn!("sem orquestração no Oh My Pi: falha ao gravar {}: {e}", path.display());
         }
         let agy_dir = self.write_agy_mcp_dir();
+        if let Some(av) = crate::cli_link::av_binary() {
+            self.set_agy_bridge(av);
+        }
         let _ = self.inner.orchestration.set(Orchestration {
             url: url.trim_end_matches('/').to_owned(),
             omp_extension: written.is_ok().then_some(path),

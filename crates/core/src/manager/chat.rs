@@ -633,7 +633,7 @@ impl Manager {
             return Ok(self.get_task(id).unwrap_or(sent));
         }
         self.move_queued_locked(id, item, 0)?;
-        let at_turn_end = !self.live_open_for(id) || crate::adapters::live::send_now(task.spec.agent) == crate::adapters::live::SendNow::AtTurnEnd;
+        let at_turn_end = !self.live_open_for(id);
         let marked = self.inner.store.update_task(id, |task| {
             let Some(queued) = task.queue.iter_mut().find(|q| q.id == item) else { return false };
             std::mem::replace(&mut queued.at_turn_end, at_turn_end) != at_turn_end
