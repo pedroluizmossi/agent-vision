@@ -164,6 +164,8 @@ impl Scene {
 
     fn commit(&self, file: &str, text: &str) {
         let repo = git2::Repository::init(self.project_dir()).unwrap();
+        // Checkout igual em todo sistema: o `core.autocrlf=true` global do Git do Windows trocaria o fim de linha.
+        repo.config().unwrap().set_bool("core.autocrlf", false).unwrap();
         std::fs::write(self.project_dir().join(file), text).unwrap();
         let mut index = repo.index().unwrap();
         index.add_path(Path::new(file)).unwrap();
