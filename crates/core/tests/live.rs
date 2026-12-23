@@ -462,8 +462,9 @@ async fn fila_vai_pelo_stdin_sem_reabrir_o_processo() {
     until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
     s.mgr.queue_message(id, "durante".into(), Vec::new()).unwrap();
     wait(|| s.lines("messages").iter().any(|m| m.contains("durante"))).await;
-    assert_eq!(s.mgr.get_task(id).unwrap().status, TaskStatus::Running);
-    assert!(s.mgr.get_task(id).unwrap().queue.is_empty());
+    // A CLI lê a mensagem um instante antes de ela sair da fila.
+    let task = until(&s.mgr, id, |t| t.queue.is_empty()).await;
+    assert_eq!(task.status, TaskStatus::Running);
     s.mark("bg-done");
     let task = s.turns(id, 3).await;
     assert_eq!(task.status, TaskStatus::Completed);

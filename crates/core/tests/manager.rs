@@ -1089,10 +1089,12 @@ async fn pasta_presa_por_um_processo_nao_perde_o_merge() {
     let mut holder = std::process::Command::new("cmd")
         .args(["/c", "pause"])
         .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
         .current_dir(&path)
         .spawn()
         .unwrap();
+    // O processo só segura a pasta depois de iniciar: o aviso do `pause` diz que ele já está de pé.
+    std::io::Read::read_exact(holder.stdout.as_mut().unwrap(), &mut [0u8; 1]).unwrap();
 
     let merged = mgr.merge_worktree(task.id).await.unwrap().worktree.unwrap();
     assert!(merged.state == av_core::WorktreeState::Merged && merged.cleanup_pending);
