@@ -413,20 +413,10 @@ com a pergunta no começo da resposta, começando por \"Pergunta:\". Quem delego
 conversa. O que dá para decidir sozinho, decida e conte na resposta final. Se tiver a ferramenta `notify_parent` do \
 agent-vision, use-a para avisar algo sem parar o trabalho.";
 
-/// O que toda tarefa do usuário sabe: como deixar uma pergunta para ele sem adivinhar nem ficar parada. O formato é o que
-/// [`crate::model::asks_question`] reconhece, e o app faz um botão de cada opção (`app/src/lib/asked-question.ts`).
-/// Igual em todo turno da tarefa, como o [`SUBTASK_GUIDE`].
-pub(crate) const USER_GUIDE: &str = "O usuário lê a sua resposta final e pode não estar olhando agora. Se o trabalho \
-depender de uma escolha que é dele, e que você não consegue descobrir nem decidir com segurança, não chute: faça antes o \
-que não depende dela e encerre o turno com a pergunta no começo da resposta, neste formato:\n\n\
-Pergunta: a pergunta em uma frase\n\n\
-- A) uma opção (recomendada)\n\
-- B) outra opção\n\n\
-Depois, em poucas linhas, diga o que muda em cada opção. Faça uma pergunta por vez, com 2 a 4 opções curtas, só quando a \
-resposta mudar o que você vai fazer. Ela chega como mensagem, e você continua esta mesma conversa. Sem nada a decidir, \
-responda normalmente, sem começar por \"Pergunta:\".\n\n\
-Se tiver as ferramentas `question_*` do agent-vision e ainda houver trabalho que não depende da resposta, deixe a pergunta \
-com `question_create` e continue, em vez de encerrar o turno.";
+/// A ferramenta registra a pergunta mesmo quando ela bloqueia o trabalho. Se o MCP falhar
+/// depois da abertura da sessão, o prefixo ainda é reconhecido por [`crate::model::asks_question`].
+pub(crate) const USER_GUIDE: &str = "Para pedir informação ou decisão ao usuário, use question_create mesmo se estiver bloqueado. \
+Não repita a pergunta. Se a ferramenta faltar ou falhar, comece com “Pergunta:”.";
 
 /// Nome comum para as janelas que as CLIs chamam de jeitos diferentes.
 pub(crate) fn limit_window(name: &str) -> String {

@@ -38,8 +38,10 @@ pub(crate) mod tests {
             assert!(sub.contains(SUBTASK_GUIDE) && !sub.contains(USER_GUIDE), "{agent:?}");
             assert!(!text(&Turn::first(&spec)).contains("Pergunta:"), "{agent:?}");
         }
-        // O exemplo do guia é o que o daemon reconhece.
-        assert!(crate::model::asks_question("Pergunta: a pergunta em uma frase\n\n- A) uma opção (recomendada)"));
+        // A conexão pode falhar mesmo com o servidor configurado na abertura.
+        assert!(USER_GUIDE.contains("question_create"));
+        assert!(USER_GUIDE.contains("Pergunta:"));
+        assert!(crate::model::asks_question("Pergunta: Qual é a data da festa?"));
     }
 
     #[test]

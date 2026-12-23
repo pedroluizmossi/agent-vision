@@ -18,7 +18,7 @@ const plain = (text: string) => text.replace(/\*\*|__|`/g, "").trim();
 const sentence = (text: string) => text.charAt(0).toLocaleUpperCase() + text.slice(1);
 
 /**
- * Lê o formato que o daemon ensina (`USER_GUIDE`, em `adapters/mod.rs`): `Pergunta: ...` e uma linha por opção (`- A) ...`).
+ * Lê o formato de reserva `Pergunta: ...`, com opções facultativas (`- A) ...`).
  * Sem pelo menos duas opções em ordem, a pergunta fica só com a resposta escrita. O modelo às vezes conta antes o que já
  * fez: aí vale a linha da pergunta seguida das opções, como no daemon (`asks_question`). `null` quando não é uma pergunta.
  */
@@ -81,11 +81,31 @@ const registered = (q: AgentQuestion): UserQuestion => ({
   reason: q.recommended ? q.reason : undefined,
 });
 
+// A resposta final às vezes repete a pergunta registrada e emenda uma explicação.
+// Preserve o cartão numerado, que responde pela rota da pergunta e mantém a recomendação.
+function repeats(ending: AskedQuestion, open: UserQuestion[]): boolean {
+  const normalize = (text: string) => plain(text).toLowerCase().replace(/\s+/g, " ").trim();
+  const text = normalize(ending.question);
+  const [first, ...rest] = text.split("?");
+  if (!first || rest.length > 1) return false;
+  return open.some(({ asked }) => {
+    if (ending.options.length && (ending.options.length !== asked.options.length ||
+      ending.options.some((option, i) => normalize(option.label) !== normalize(asked.options[i]!.label)))) return false;
+    const original = normalize(asked.question).replace(/\?$/, "");
+    if (first === original) return true;
+    // Só aceite uma versão abreviada quando houver uma única pergunta livre e um prefixo longo.
+    return open.length === 1 && !asked.options.length && rest.length === 1 && first.split(" ").length >= 6
+      && original.startsWith(first + " ");
+  });
+}
+
 /** Tudo o que a tarefa pergunta ao usuário, da mais antiga para a mais nova. A pergunta de subtarefa é de quem a delegou. */
 export function questionsForUser(task: Asking): UserQuestion[] {
   if (task.parent_id) return [];
   const ending = task.asking ? askedQuestion(task.summary) : null;
-  return [...openQuestions(task).map(registered), ...(ending ? [{ number: null, asked: ending }] : [])];
+  const questions = openQuestions(task).map(registered);
+  if (ending && !repeats(ending, questions)) questions.push({ number: null, asked: ending });
+  return questions;
 }
 
 /** O texto da primeira pergunta, para avisos e listas. */

@@ -60,3 +60,13 @@ test("as registradas vêm antes da do fim do turno, e as fechadas e as de tarefa
   expect(questionText(task)).toBe("Qual porta?");
   expect(openQuestions({ ...task, status: "cancelled" })).toEqual([]);
 });
+
+test("uma pergunta repetida no fim preserva o número e as opções da registrada", () => {
+  const question = { number: 1, text: "Qual porta?", options: ["8080", "9090"], state: "open" as const, created_at: "" };
+  const all = (summary: string) => questionsForUser({ asking: true, summary, questions: [question] }).map((q) => q.number);
+  expect(all("**Pergunta:** qual   porta? Escolha a porta local.")).toEqual([1]);
+  expect(all("Pergunta: qual porta?\nA) 8080\nB) 9090")).toEqual([1]);
+  expect(all("Pergunta: qual porta?\nA) 8080\nB) 7070")).toEqual([1, null]);
+  expect(all("Pergunta: Qual porta? E qual servidor?")).toEqual([1, null]);
+  expect(all("Pergunta: Qual porta externa?")).toEqual([1, null]);
+});

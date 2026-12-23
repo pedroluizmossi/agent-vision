@@ -157,8 +157,8 @@ existe ou é negada na hora, e vale a pergunta no fim do turno.
 
 ### Pergunta no fim do turno
 
-Em qualquer CLI, o agent de uma tarefa sua ou de um chat também pode terminar o turno com uma pergunta. Ele faz antes o
-que não depende da resposta, e nada fica parado: você responde quando quiser. O app reconhece uma resposta que começa por
+Se a ferramenta de perguntas faltar ou falhar, o agent pode perguntar no fim da resposta.
+Você pode responder livremente, mesmo quando houver opções. O app reconhece uma resposta que começa por
 "Pergunta:", ou que traz essa linha seguida das opções, depois de contar o que já foi feito:
 
 ```
@@ -175,8 +175,10 @@ Pergunta: Manter a coluna antiga?
 
 ### Pergunta sem parar o trabalho
 
-Quando ainda há o que fazer sem a resposta, o agent pode registrar a pergunta e continuar (ferramenta
-[`question_create`](../../referencia/mcp.md#question_create)). Ela aparece no **Aguardando você** e num cartão acima do campo
+Quando precisa de uma informação ou decisão sua, o agent recebe a orientação de usar
+[`question_create`](../../referencia/mcp.md#question_create), mesmo se a resposta for necessária para continuar.
+Se ele repetir a mesma pergunta no fim do turno, o app mantém o cartão numerado para você responder uma vez.
+A pergunta aparece no **Aguardando você** e num cartão acima do campo
 da conversa, com o contexto, as opções e o motivo da recomendação. Podem ser até cinco abertas por tarefa.
 
 - **Você responde quando quiser.** Com o agent trabalhando, a resposta entra na [fila](#campo-da-conversa) e sai no fim do

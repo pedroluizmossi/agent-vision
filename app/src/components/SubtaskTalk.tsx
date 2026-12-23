@@ -21,7 +21,9 @@ export function SubtaskTalk({ task }: { task: Task }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   // Com opções, a pergunta do usuário já está nos botões acima do campo; a registrada tem o cartão dela.
-  if (!task.asking || !task.summary || !askedQuestion(task.summary) || questionsForUser(task).some((q) => q.asked.options.length)) return null;
+  if (!task.asking || !task.summary) return null;
+  const ending = task.parent_id ? askedQuestion(task.summary) : questionsForUser(task).find((q) => q.number === null)?.asked;
+  if (!ending || (!task.parent_id && ending.options.length)) return null;
   const long = task.summary.length > LONG_CHARS || task.summary.split("\n").length > LONG_LINES;
   return (
     <section aria-label={t("question.title")} className="border-line bg-muted flex flex-col gap-1 rounded-md border p-2 text-sm">
