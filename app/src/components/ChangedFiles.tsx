@@ -15,12 +15,15 @@ export function taskRoots(task: { cwd: string; worktree: { path: string; repo: s
   return [task.worktree?.path, task.worktree?.repo, task.cwd];
 }
 
-/** "Mudou 3 arquivos +12 −4": a quantidade e os totais, para o cabeçalho de quem abre a lista. */
-export function ChangedFilesTotals({ changes, className }: { changes: FileChange[]; className?: string }) {
+/**
+ * "Mudou 3 arquivos +12 −4": a quantidade e os totais, para o cabeçalho de quem abre a lista. `omitted` são os
+ * arquivos que o daemon deixou fora do diff: entram na quantidade, sem linhas.
+ */
+export function ChangedFilesTotals({ changes, omitted = 0, className }: { changes: FileChange[]; omitted?: number; className?: string }) {
   const { t } = useTranslation();
   return (
     <>
-      <span className={cx("text-fg/80 font-medium", className)}>{t("transcript.changedFiles", { count: changes.length })}</span>
+      <span className={cx("text-fg/80 font-medium", className)}>{t("transcript.changedFiles", { count: changes.length + omitted })}</span>
       <FileLineCounts {...sumFileChangeLines(changes)} />
     </>
   );
