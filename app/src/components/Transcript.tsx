@@ -38,7 +38,8 @@ import type { TranscriptLevel } from "@/lib/user-settings";
 import { fileChanges, inputFiles, workCounts, workKind, type FileChange, type WorkKind } from "@/lib/work-summary";
 import { cost, count, elapsed, shortId, timeOfDay, toolSummary } from "@/lib/format";
 import { attachmentLabel, canOpenInTab, isImage, useAttachment } from "@/lib/attachments";
-import { hasOpenPermission, messageText, metadataOf, turnOf, type NoticeLine, type PermissionEntry, type TechnicalLine } from "@/lib/transcript";
+import { useTaskPartial } from "@/lib/daemon";
+import { withPartial, type TranscriptMessage, hasOpenPermission, messageText, metadataOf, turnOf, type NoticeLine, type PermissionEntry, type TechnicalLine } from "@/lib/transcript";
 import type { Attachment, ToolImage } from "@/api";
 import { CodeBlock, Markdown, MarkdownComponents } from "./Content";
 import { ActionMenu, copyText } from "./menus/ActionMenu";
@@ -119,6 +120,17 @@ type AgentLink = (name: string) => NodeRef | null;
 const agentColor = (name: string) => ({ "--chat": participantColor(name) }) as CSSProperties;
 
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/** Isola a atualização do texto ao vivo do restante da tela. */
+export function LiveTranscript({ messages, streaming, ...props }: Omit<Props, "messages"> & {
+  messages: TranscriptMessage[];
+  taskId: string;
+  streaming: boolean;
+}) {
+  const partial = useTaskPartial(props.taskId);
+  const visible = useMemo(() => withPartial(messages, streaming ? partial : null), [messages, streaming, partial]);
+  return <Transcript {...props} messages={visible} />;
+}
 
 export function Transcript({ messages, running, level: chosen, result, agentLink, taskId, taskLabel, awaiting = 0, animateNew = true, permissionDock = false, roots: rootList, face, taskFace, extras }: Props) {
   const { t } = useTranslation();

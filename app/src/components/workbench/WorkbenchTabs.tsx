@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ComponentType, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
@@ -39,8 +39,6 @@ import { useBots, useProjects, useTask, useTasks } from "@/lib/daemon";
 import { useLocalSession } from "@/lib/sessions";
 import { taskName } from "@/lib/task-name";
 import { useWorkbenchTabs, workbenchTabs, type WorkbenchTab } from "@/lib/workbench-tabs";
-
-const DRAG_TYPE = "application/x-av-workbench-tab";
 
 export interface PluginTabEntry {
   plugin: string;
@@ -206,15 +204,9 @@ interface TabItemProps {
   soleHome: boolean;
   hasClosed: boolean;
   maps: TabMaps;
-  dragKey: string | null;
   overKey: string | null;
   activeRef: React.RefObject<HTMLButtonElement | null>;
   onNavigateHref: (href: string | null) => void;
-  onDragStart: (key: string, event: DragEvent) => void;
-  onDragOver: (event: DragEvent, key: string) => void;
-  onDragLeave: (key: string) => void;
-  onDrop: (event: DragEvent, key: string) => void;
-  onDragEnd: () => void;
 }
 
 function WorkbenchTabItem(props: TabItemProps) {
@@ -234,15 +226,9 @@ function TabItemView({
   soleHome,
   hasClosed,
   maps,
-  dragKey,
   overKey,
   activeRef,
   onNavigateHref,
-  onDragStart,
-  onDragOver,
-  onDragLeave,
-  onDrop,
-  onDragEnd,
   loadedTask,
   loadedSessionTitle,
 }: TabItemProps & { loadedTask?: Task | null; loadedSessionTitle?: string | null }) {
@@ -257,14 +243,8 @@ function TabItemView({
     <Menu>
       <MenuContextTrigger className="contents" aria-label={t("tabs.options", { title: meta.label })}>
         <div
-          draggable
           data-tab-key={tab.key}
-          data-drop-target={overKey === tab.key && dragKey !== tab.key ? "" : undefined}
-          onDragStart={(event) => onDragStart(tab.key, event)}
-          onDragOver={(event) => onDragOver(event, tab.key)}
-          onDragLeave={() => onDragLeave(tab.key)}
-          onDrop={(event) => onDrop(event, tab.key)}
-          onDragEnd={onDragEnd}
+          data-drop-target={overKey === tab.key ? "" : undefined}
           className={cx(
             TAB_WRAP_CLASS,
             "data-[drop-target]:ring-primary data-[drop-target]:rounded-sm data-[drop-target]:ring-1",
@@ -283,7 +263,7 @@ function TabItemView({
             }}
             className={cx(
               TAB_BUTTON_CLASS,
-              "h-8 max-w-52 cursor-pointer py-0 ps-2.5 pe-7 text-[13px] transition-colors",
+              "h-8 max-w-52 cursor-pointer select-none py-0 ps-2.5 pe-7 text-[13px] transition-colors",
               !canClose && !tab.pinned && "pe-3",
             )}
           >
@@ -377,7 +357,8 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
   const { data: tasks = [] } = useTasks();
   const { data: projects = [] } = useProjects();
   const { data: bots = [] } = useBots();
-  const [dragKey, setDragKey] = useState<string | null>(null);
+  const drag = useRef<{ id: number; key: string; x: number; moved: boolean } | null>(null);
+  const suppressClick = useRef(false);
   const [overKey, setOverKey] = useState<string | null>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
 
@@ -439,33 +420,28 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
 
   const soleHome = false;
 
-  const onDragStart = (key: string, event: DragEvent) => {
-    setDragKey(key);
-    event.dataTransfer.setData(DRAG_TYPE, key);
-    event.dataTransfer.effectAllowed = "move";
+  // O arraste nativo pode ser interceptado pela janela do desktop. Capture o ponteiro no botão
+  // para receber a soltura mesmo fora da barra, sem interferir no × ou no clique do meio.
+  const start = (event: PointerEvent<HTMLDivElement>) => {
+    suppressClick.current = false;
+    if (event.button !== 0 || event.pointerType === "touch") return;
+    const button = (event.target as Element).closest<HTMLElement>('[role="tab"]');
+    const key = button?.closest<HTMLElement>("[data-tab-key]")?.dataset.tabKey;
+    if (!button || !key) return;
+    button.setPointerCapture(event.pointerId);
+    drag.current = { id: event.pointerId, key, x: event.clientX, moved: false };
   };
 
-  const onDragOver = (event: DragEvent, targetKey: string) => {
-    if (!event.dataTransfer.types.includes(DRAG_TYPE)) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "move";
-    if (overKey !== targetKey) setOverKey(targetKey);
+  const targetAt = (event: PointerEvent<HTMLDivElement>, key: string) => {
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-tab-key]");
+    if (!target || !event.currentTarget.contains(target)) return null;
+    const to = tabs.find((tab) => tab.key === target.dataset.tabKey);
+    const from = tabs.find((tab) => tab.key === key);
+    return from && to && from !== to && !!from.pinned === !!to.pinned ? to.key : null;
   };
 
-  const onDragLeave = (targetKey: string) => {
-    if (overKey === targetKey) setOverKey(null);
-  };
-
-  const onDrop = (event: DragEvent, targetKey: string) => {
-    event.preventDefault();
-    const fromKey = event.dataTransfer.getData(DRAG_TYPE) || dragKey;
-    setDragKey(null);
-    setOverKey(null);
-    if (fromKey && fromKey !== targetKey) workbenchTabs.move(fromKey, targetKey);
-  };
-
-  const onDragEnd = () => {
-    setDragKey(null);
+  const cancel = () => {
+    drag.current = null;
     setOverKey(null);
   };
 
@@ -476,6 +452,30 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
     >
       <div
         role="tablist"
+        onPointerDown={start}
+        onPointerMove={(event) => {
+          const current = drag.current;
+          if (!current || current.id !== event.pointerId) return;
+          if (!current.moved && Math.abs(event.clientX - current.x) < 5) return;
+          current.moved = true;
+          setOverKey(targetAt(event, current.key));
+        }}
+        onPointerUp={(event) => {
+          const current = drag.current;
+          if (!current || current.id !== event.pointerId) return;
+          if (current.moved) {
+            suppressClick.current = true;
+            const target = targetAt(event, current.key);
+            if (target) workbenchTabs.move(current.key, target);
+          }
+          cancel();
+        }}
+        onPointerCancel={cancel}
+        onLostPointerCapture={cancel}
+        onClickCapture={(event) => {
+          if (suppressClick.current && event.detail > 0) event.stopPropagation();
+          suppressClick.current = false;
+        }}
         aria-label={t("tabs.bar")}
         className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
@@ -490,15 +490,9 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
             soleHome={soleHome}
             hasClosed={closed.length > 0}
             maps={maps}
-            dragKey={dragKey}
             overKey={overKey}
             activeRef={activeRef}
             onNavigateHref={goHref}
-            onDragStart={onDragStart}
-            onDragOver={onDragOver}
-            onDragLeave={onDragLeave}
-            onDrop={onDrop}
-            onDragEnd={onDragEnd}
           />
         ))}
       </div>

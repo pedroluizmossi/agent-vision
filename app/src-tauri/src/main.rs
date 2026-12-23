@@ -1,6 +1,8 @@
 // Esconde o console extra no Windows em builds de release.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "linux")]
+mod cef_poll;
 mod links;
 
 use std::sync::Mutex;
@@ -212,6 +214,8 @@ fn main() {
         })
         .setup(|app| {
             use tauri::Manager;
+            #[cfg(target_os = "linux")]
+            cef_poll::install();
             let token = start_daemon()?;
             app.manage(DaemonToken(token));
             Ok(())

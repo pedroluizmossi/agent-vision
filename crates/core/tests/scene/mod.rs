@@ -12,6 +12,17 @@ use av_core::manager::{Limits, Manager};
 use av_core::{AgentKind, Delegation, DeliveryState, EventKind, Store, Task, TaskSpec, TaskStatus};
 use uuid::Uuid;
 
+/// O subshell que espera um sinal pode sobreviver à CLI. Quando o teste remove
+/// a pasta, a espera precisa terminar sem executar a ação que viria depois dela.
+pub fn controlled(dir: &std::path::Path, body: &str) -> String {
+    let ctl = av_fake_cli::sh_path(dir);
+    format!(
+        r#"ctl="{ctl}"
+pause() {{ [ -d "$ctl" ] || exit 0; sleep "$1"; }}
+{body}"#
+    )
+}
+
 pub struct Scene {
     pub dir: tempfile::TempDir,
     pub mgr: Manager,
@@ -55,18 +66,17 @@ impl Scene {
     }
 
     pub fn write_cli(dir: &tempfile::TempDir) -> std::path::PathBuf {
-        let body = r#"ctl="CTL"
-prompt=$(cat)
+        let body = r#"prompt=$(cat)
 printf '%s\n====\n' "$prompt" >> "$ctl/prompts"
 case "$prompt" in "["*) name=aviso ;; *) name=${prompt%% *} ;; esac
-while [ -f "$ctl/mudo-$name" ]; do sleep 0.01; done
+while [ -f "$ctl/mudo-$name" ]; do pause 0.01; done
 echo '{"type":"system","subtype":"init","session_id":"sessao-'$$'","model":"fake"}'
-while [ ! -f "$ctl/go-$name" ]; do sleep 0.01; done
+while [ ! -f "$ctl/go-$name" ]; do pause 0.01; done
 [ -f "$ctl/falha-$name" ] && exit 3
 result="feito: $name"
 [ -f "$ctl/pergunta-$name" ] && result="Pergunta: qual porta usar em $name?"
 echo '{"type":"result","subtype":"success","is_error":false,"result":"'"$result"'","total_cost_usd":1.0}'"#;
-        av_fake_cli::sh(&dir.path().join("cli"), &body.replace("CTL", &av_fake_cli::sh_path(dir.path())))
+        av_fake_cli::sh(&dir.path().join("cli"), &controlled(dir.path(), body))
     }
 
     pub fn mark(&self, name: &str) {

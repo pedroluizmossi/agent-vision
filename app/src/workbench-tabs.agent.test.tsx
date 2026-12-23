@@ -159,3 +159,22 @@ test("respeita a preferência workbenchTabs desligada", async () => {
   await screen.findByRole("navigation", { name: "Navegação principal" });
   expect(screen.queryByRole("tablist", { name: "Abas abertas" })).toBeNull();
 });
+
+test("arrastar uma aba inativa muda a ordem sem navegar", async () => {
+  const { router } = renderApp(["/tasks/task-a"]);
+  const bar = await screen.findByRole("tablist", { name: "Abas abertas" });
+  const first = await within(bar).findByRole("tab", { name: "Corrigir login" });
+  await router.navigate({ to: "/tasks/$taskId", params: { taskId: taskB.id } });
+  const second = await within(bar).findByRole("tab", { name: "Refatorar API" });
+  first.setPointerCapture = vi.fn();
+  vi.spyOn(document, "elementFromPoint").mockReturnValue(second);
+  const pointer = { pointerId: 1, pointerType: "mouse", button: 0 };
+  fireEvent.pointerDown(first, { ...pointer, clientX: 10 });
+  fireEvent.pointerMove(first, { ...pointer, clientX: 160 });
+  expect(second.closest("[data-drop-target]")).not.toBeNull();
+  fireEvent.pointerUp(first, { ...pointer, clientX: 160 });
+  fireEvent.click(first, { detail: 1 });
+  expect(within(bar).getAllByRole("tab")[0]).toBe(second);
+  expect(router.state.location.pathname).toBe("/tasks/task-b");
+  expect(JSON.parse(localStorage.getItem("av.workbenchTabs")!).tabs[0].key).toBe("/tasks/task-b");
+});

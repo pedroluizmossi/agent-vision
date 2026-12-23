@@ -23,8 +23,7 @@ use av_core::{AgentKind, EventKind, Store, Task, TaskSpec, TaskStatus, WaitReaso
 use scene::until;
 use uuid::Uuid;
 
-const CODEX: &str = r#"ctl="CTL"
-printf '%s\n' "$(printf '%s' "$*" | tr '\n' ' ')" >> "$ctl/opens"
+const CODEX: &str = r#"printf '%s\n' "$(printf '%s' "$*" | tr '\n' ' ')" >> "$ctl/opens"
 T='"threadId":"th-1"'
 total=0
 n=0
@@ -51,11 +50,11 @@ while IFS= read -r line; do
       case "$line" in
         *comando*) start_cmd ;;
         *fundo*) start_cmd; usage; say 'deixei rodando'; finish completed
-          ( while [ ! -f "$ctl/go" ]; do sleep 0.05; done; kill $cmd 2>/dev/null; end_cmd 0 completed ) & ;;
+          ( while [ ! -f "$ctl/go" ]; do pause 0.05; done; kill $cmd 2>/dev/null; end_cmd 0 completed ) & ;;
         *falha*)
           note error '"willRetry":true,"error":{"message":"Reconnecting... 1/3","additionalDetails":"sobrecarga"}'
           note error '"willRetry":true,"error":{"message":"Reconnecting... 2/3","additionalDetails":"sobrecarga"}'
-          ( while [ ! -f "$ctl/go" ]; do sleep 0.05; done; say voltou; finish completed ) & ;;
+          ( while [ ! -f "$ctl/go" ]; do pause 0.05; done; say voltou; finish completed ) & ;;
         *espera*|*corrida*) mode=$line; usage; say trabalhando ;;
         *) usage
           # Um subagent do Codex na mesma conexão: nada dele é deste turno.
@@ -78,8 +77,7 @@ while IFS= read -r line; do
   esac
 done"#;
 
-const OMP: &str = r#"ctl="CTL"
-printf '%s\n' "$(printf '%s' "$*" | tr '\n' ' ')" >> "$ctl/opens"
+const OMP: &str = r#"printf '%s\n' "$(printf '%s' "$*" | tr '\n' ' ')" >> "$ctl/opens"
 echo '{"type":"ready"}'
 say() { printf '{"type":"message_end","message":{"role":"assistant","model":"m","content":[{"type":"text","text":"%s"}],"usage":{"input":10,"output":1,"totalTokens":11}}}\n' "$1"; }
 finish() { echo '{"type":"agent_end","messages":[{"role":"assistant","stopReason":"'"$1"'"}],"isTerminal":true}'; }
@@ -97,7 +95,7 @@ while IFS= read -r line; do
         *falha*)
           echo '{"type":"auto_retry_start","attempt":1,"maxAttempts":10,"delayMs":382.8,"errorMessage":"500 fora do ar"}'
           echo '{"type":"auto_retry_start","attempt":2,"maxAttempts":10,"delayMs":992.5,"errorMessage":"500 fora do ar"}'
-          ( while [ ! -f "$ctl/go" ]; do sleep 0.05; done; say voltou; finish stop; result completed ) & ;;
+          ( while [ ! -f "$ctl/go" ]; do pause 0.05; done; say voltou; finish stop; result completed ) & ;;
         *espera*|*corrida*|*comando*) mode=$line; say trabalhando ;;
         *) say pronto; finish stop; result completed ;;
       esac ;;
@@ -117,8 +115,7 @@ while IFS= read -r line; do
 done"#;
 
 /// O prompt do primeiro turno leva as instruções da tarefa na frente: o que vale é o fim dele.
-const AGY: &str = r#"ctl="CTL"
-[ "$1" = "agy-hub" ] || exit 1
+const AGY: &str = r#"[ "$1" = "agy-hub" ] || exit 1
 printf '%s\n' "$(printf '%s' "$*" | tr '\n' ' ')" >> "$ctl/opens"
 hub() { printf '{"event":"hub","hub":{%s}}\n' "$1"; }
 if [ -f "$ctl/sem-hub" ]; then hub '"type":"ready","error":"versão antiga"'; exit 1; fi
@@ -142,11 +139,11 @@ while IFS= read -r line; do
       case "$line" in
         *'comando"'*) start_cmd ;;
         *'fundo"'*) start_cmd; tasks '{"task_id":"c/task-2","task_type":"run_command","description":"lento"}'; say 'deixei rodando'; finish SUCCESS 'deixei rodando'
-          ( while [ ! -f "$ctl/go" ]; do sleep 0.05; done; kill $cmd 2>/dev/null; tool DONE false; ended completed; tasks ''
+          ( while [ ! -f "$ctl/go" ]; do pause 0.05; done; kill $cmd 2>/dev/null; tool DONE false; ended completed; tasks ''
             hub '"type":"turn_started"'; say acabou; finish SUCCESS acabou ) & waiter=$! ;;
         *'falha"'*)
           hub '"type":"retry","attempt":1,"reason":"sobrecarga"'; hub '"type":"retry","attempt":2,"reason":"sobrecarga"'
-          ( while [ ! -f "$ctl/go" ]; do sleep 0.05; done; say voltou; finish SUCCESS voltou ) & ;;
+          ( while [ ! -f "$ctl/go" ]; do pause 0.05; done; say voltou; finish SUCCESS voltou ) & ;;
         *'pergunta"'*) hub '"type":"question","request_id":"agy-3","call_id":"step-3","input":{"questions":[{"question":"Cor?","options":[{"label":"azul"}],"multiSelect":false}]}' ;;
         *'espera"'*|*'corrida"'*) say trabalhando ;;
         *) say "resposta $n"; finish SUCCESS "resposta $n" ;;
@@ -179,7 +176,7 @@ impl Cli {
             AgentKind::Agy => AGY,
             _ => OMP,
         };
-        let cli = av_fake_cli::sh(&dir.path().join(agent.binary()), &script.replace("CTL", &av_fake_cli::sh_path(dir.path())));
+        let cli = av_fake_cli::sh(&dir.path().join(agent.binary()), &scene::controlled(dir.path(), script));
         let limits = Limits { live_sessions: 2, ..Limits::default() };
         let mgr = Manager::with_limits(Store::open(&dir.path().join("av.db")).unwrap(), HashMap::from([(agent, cli.clone())]), limits).unwrap();
         if agent == AgentKind::Agy {
@@ -358,9 +355,9 @@ async fn sem_a_sessao_viva_a_fila_diz_que_a_mensagem_sai_no_fim_do_turno() {
             let cli = s.dir.path().join(AgentKind::Omp.binary());
             // Um processo por turno, que só acaba quando o teste deixa.
             let script = r#"echo '{"type":"session","id":"omp-1"}'
-while [ ! -f "CTL/go" ]; do sleep 0.05; done
+while [ ! -f "$ctl/go" ]; do pause 0.05; done
 echo '{"type":"agent_end","messages":[{"role":"assistant","stopReason":"stop"}]}'"#;
-            let cli = av_fake_cli::sh(&cli, &script.replace("CTL", &av_fake_cli::sh_path(s.dir.path())));
+            let cli = av_fake_cli::sh(&cli, &scene::controlled(s.dir.path(), script));
             let limits = Limits { live_sessions: 0, ..Limits::default() };
             s.mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::Omp, cli)]), limits).unwrap();
         }
@@ -546,4 +543,19 @@ async fn mensagem_da_fila_no_segundo_plano_nao_repete_as_instrucoes() {
     assert_eq!(sent[1]["text"], "mais isto");
     s.mgr.cancel(id).unwrap();
     s.settled(id, 1).await;
+}
+
+#[tokio::test]
+async fn a_espera_da_cli_falsa_termina_quando_a_pasta_de_controle_some() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctl = tempfile::tempdir().unwrap();
+    let script = scene::controlled(ctl.path(), r#"while [ ! -f "$ctl/go" ]; do pause 0.02; done; exit 1"#);
+    let cli = av_fake_cli::sh(&dir.path().join("espera"), &script);
+    let mut child = av_core::process::spawn(tokio::process::Command::new(cli).kill_on_drop(true)).unwrap();
+    ctl.close().unwrap();
+    let status = tokio::time::timeout(std::time::Duration::from_secs(5), child.wait())
+        .await
+        .expect("a CLI ficou esperando um sinal que não pode mais chegar")
+        .unwrap();
+    assert!(status.success());
 }

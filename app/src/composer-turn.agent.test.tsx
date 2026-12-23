@@ -4,6 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type AgentInfo, type SystemInfo, type Task, type TaskEvent } from "@/api";
 import { createAppRouter } from "@/router";
+import { StartupHelp } from "@/components/StartupHelp";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
 const ts = new Date().toISOString();
@@ -250,4 +251,43 @@ test("a / no campo vazio abre os comandos da CLI e Alt+M troca o modo da próxim
     fireEvent.keyDown(field(), { key: "m", code: "KeyM", altKey: true });
   });
   await waitFor(() => expect(mode().textContent).toContain("Somente leitura"));
+});
+
+test("o primeiro pedido mostra a espera mesmo antes de a sessão viva passar a rodando", async () => {
+  const task = { ...base, status: "queued" as const, session_id: null, started_at: null };
+  setup(task, [{ ...working[0]!, ts: new Date(Date.now() - 23_000).toISOString() }]);
+  renderTask(task);
+  expect(await screen.findByText(/Aguardando o início do Claude Code há/)).toBeTruthy();
+});
+
+test("a duração fica no primeiro turno e não inclui a fila nem o trabalho após o início", async () => {
+  const start = Date.now() - 90_000;
+  setup(base, [
+    { ...working[0]!, ts: new Date(start).toISOString() },
+    { task_id: base.id, seq: 2, ts: new Date(start + 23_000).toISOString(), type: "session_started", session_id: "s1", model: null },
+    { ...working[1]!, seq: 3 },
+  ]);
+  renderTask(base);
+  expect(await screen.findByText("O Claude Code levou 23 s para iniciar")).toBeTruthy();
+});
+
+test("o aviso aparece só depois de 20 s e para de contar quando o agent começa", () => {
+  vi.useFakeTimers();
+  try {
+    const start = Date.now();
+    const help = (end: number | null) => <StartupHelp agent="claude_code" startup={{ start, end }} />;
+    const view = render(help(null));
+    act(() => vi.advanceTimersByTime(20_000));
+    expect(view.container.textContent).toBe("");
+    act(() => vi.advanceTimersByTime(1000));
+    expect(view.container.textContent).toContain("21 s");
+    view.rerender(help(start + 22_000));
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(view.container.textContent).toContain("22 s");
+    view.rerender(help(start + 20_000));
+    expect(view.container.textContent).toBe("");
+    view.unmount();
+  } finally {
+    vi.useRealTimers();
+  }
 });

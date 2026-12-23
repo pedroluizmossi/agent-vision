@@ -31,7 +31,7 @@ import { commandsOf } from "@/lib/slash-commands";
 import { useSlashCommands } from "./SlashCommandPicker";
 import { QUESTION_TOOL } from "@/lib/questions";
 import { openPermission } from "@/lib/transcript";
-import { turnStatus, type TurnStatus } from "@/lib/turn-status";
+import { turnStatus, type PartialMode, type TurnStatus } from "@/lib/turn-status";
 import { PermissionCard } from "./PermissionCard";
 import { retryText } from "./WaitReason";
 import { PlanBox } from "./PlanBox";
@@ -41,6 +41,9 @@ import { cx } from "@/lib/cx";
 import { basename, count, timeOfDay } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import { useFlip } from "@/lib/use-flip";
+import type { Startup } from "@/lib/agent-startup";
+import { StartupHelp } from "./StartupHelp";
+import { useTaskDraft } from "@/lib/task-workspace";
 import { answeredAsChosen, changedOptions, type LastRequest, type TurnOptions } from "@/lib/task-chat";
 import { ComposerLine, LineAutonomy } from "./ComposerLine";
 import {
@@ -67,9 +70,9 @@ import { AgentFace } from "./TaskFace";
 export function Composer({
   task,
   columnWidth,
-  text,
-  setText,
   inputRef,
+  startup,
+  partialMode,
   history,
   lastRequest,
   closed,
@@ -80,9 +83,9 @@ export function Composer({
 }: {
   task: Task;
   columnWidth?: number | string;
-  text: string;
-  setText: (text: string) => void;
   inputRef?: React.Ref<HTMLTextAreaElement>;
+  startup: Startup | null;
+  partialMode?: PartialMode;
   history: string[];
   lastRequest: LastRequest | null;
   closed: boolean;
@@ -98,13 +101,14 @@ export function Composer({
 }) {
   const { t } = useTranslation();
   const running = !isIdle(task.status);
-  const status = turnStatus(task, messages);
-  const permission = task.status === "running" ? openPermission(messages) : null;
+  const { text, setText } = useTaskDraft(task);
+  const status = useMemo(() => turnStatus(task, messages, partialMode), [task, messages, partialMode]);
+  const permission = useMemo(() => task.status === "running" ? openPermission(messages) : null, [task.status, messages]);
   // As perguntas que o agent registrou, e a do fim do turno, em que a outra resposta é o próprio campo.
   const questions = questionsForUser(task);
   const asked = questions.find((q) => q.number == null)?.asked;
   // O plano fica à vista enquanto o agent trabalha ou falta algum passo.
-  const plan = planOf(messages);
+  const plan = useMemo(() => planOf(messages), [messages]);
   const showPlan = plan && (running || plan.some((item) => item.status !== "completed"));
   // O texto atual, lido depois de um `await`: o do render do clique perderia o que foi digitado enquanto isso.
   const textRef = useRef(text);
@@ -294,6 +298,7 @@ export function Composer({
       onDrop={draft.onDrop}
     >
       <div className={cx("mx-auto flex max-w-4xl flex-col gap-2", columnWidth != null && "px-4 md:px-8")}>
+        {startup && <StartupHelp key={task.id} agent={task.agent} startup={startup} />}
         {showPlan && <PlanBox plan={plan} running={running} />}
         {showsAssistantActions(task) && <AssistantActions task={task} prepare={(draft = t("orch.recover")) => {
           if (!textRef.current.includes(draft)) appendText(draft);

@@ -1,7 +1,8 @@
+import type { PartialMode } from "@/lib/turn-status";
 import { invalidateAssistantActions } from "@/lib/assistant";
 import { useEffect, useState } from "react";
 import i18next from "i18next";
-import { QueryClient, notifyManager, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { QueryClient, notifyManager, queryOptions, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { notifyApproval, notifyCostAlert, notifyTaskFinished, notifyWorkflow, notifyWorkItemChanges } from "@/lib/notify";
 import { api, isIdle, isSettled, type BusMessage, type Task, type TaskEvent, type TaskPartial } from "@/api";
 import { openQuestions } from "@/lib/asked-question";
@@ -83,15 +84,27 @@ export function createPartialBuffer(qc: QueryClient) {
 
 type PartialBuffer = ReturnType<typeof createPartialBuffer>;
 
-/** A resposta que o agent está escrevendo agora, ou `null`. */
-export function useTaskPartial(id: string) {
-  return useQuery<TaskPartial | null>({
+function partialQuery(id: string) {
+  return queryOptions<TaskPartial | null>({
     queryKey: keys.partial(id),
     queryFn: () => null,
     enabled: false,
     initialData: null,
     staleTime: Number.POSITIVE_INFINITY,
-  }).data;
+  });
+}
+
+/** Só o transcript precisa receber cada pedaço da resposta. */
+export function useTaskPartial(id: string) {
+  return useQuery(partialQuery(id)).data;
+}
+
+function partialMode(partial: TaskPartial | null): PartialMode {
+  return partial?.text ? (partial.thinking ? "thinking" : "writing") : null;
+}
+
+export function useTaskPartialMode(id: string) {
+  return useQuery({ ...partialQuery(id), select: partialMode }).data;
 }
 
 type RecoverConversation = (id: string, through?: number) => void;
@@ -255,7 +268,9 @@ export function useDaemonSync(): Connection {
     };
     // Uma conversa entrou no cache ou saiu dele: a lista muda.
     const unwatch = qc.getQueryCache().subscribe((event) => {
-      if (event.type === "added" || event.type === "removed") watch();
+      if (event.type !== "added" && event.type !== "removed") return;
+      const [kind] = event.query.queryKey;
+      if (kind === "events" || kind === "activity") watch();
     });
 
     const connect = () => {

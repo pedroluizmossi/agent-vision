@@ -21,3 +21,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # O daemon embutido (`start_daemon` em `src/main.rs`), no Linux e no Windows.
 av-core = { workspace = true }
 av-daemon = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+glib-sys = "0.22"

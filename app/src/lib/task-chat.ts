@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { isIdle, type Attachment, type Autonomy, type Task, type TaskEvent } from "@/api";
-import { useSendMessage, useTaskPartial } from "@/lib/daemon";
-import { createTranscript, messageText, metadataOf, updateTranscript, userHistory, withPartial, type TranscriptMessage } from "@/lib/transcript";
+import { agentStartup } from "./agent-startup";
+import { useSendMessage, useTaskPartialMode } from "@/lib/daemon";
+import { createTranscript, messageText, metadataOf, updateTranscript, userHistory, type TranscriptMessage } from "@/lib/transcript";
 
 /** Opções de um envio imediato: valem do turno em diante. */
 export interface TurnOptions {
@@ -66,7 +67,7 @@ export interface LastRequest {
 
 /**
  * A conversa de uma tarefa. O transcript vem dos eventos no cache (montado aos poucos: só a última
- * mensagem muda a cada evento), com a resposta parcial no fim enquanto a tarefa roda. Enviar com a
+ * mensagem muda a cada evento), e o LiveTranscript acrescenta a resposta parcial. Enviar com a
  * tarefa rodando põe a mensagem na fila do daemon; parada, manda na hora com as opções do turno.
  */
 export function useTaskChat(task: Task, events: TaskEvent[]) {
@@ -78,8 +79,7 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
     // Só o pedido e a data entram no transcript (tarefas antigas sem `user_message`), não a tarefa toda.
     [transcript, task.prompt, task.created_at, events],
   );
-  const partial = useTaskPartial(task.id);
-  const messages = useMemo(() => withPartial(base, running ? partial : null), [base, running, partial]);
+  const partialMode = useTaskPartialMode(task.id);
   const history = useMemo(() => userHistory(base), [base]);
   const lastRequest = useMemo(() => lastUserRequest(base), [base]);
   const send = useSendMessage();
@@ -101,12 +101,14 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
     : null;
 
   const visibleMessages = useMemo(
-    () => (activeOptimistic ? [...messages, activeOptimistic] : messages),
-    [messages, activeOptimistic],
+    () => (activeOptimistic ? [...base, activeOptimistic] : base),
+    [base, activeOptimistic],
   );
 
   return {
     messages: visibleMessages,
+    partialMode,
+    startup: agentStartup(task, events, !!partialMode),
     /** Verdadeiro enquanto o envio otimista ainda aguarda o evento `user_message` voltar pelo WebSocket. */
     optimisticRunning: activeOptimistic !== null,
     /** Pedidos do usuário, do mais novo ao mais velho (o ↑ do campo). */

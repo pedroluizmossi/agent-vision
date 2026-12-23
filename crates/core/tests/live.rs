@@ -32,8 +32,7 @@ use av_core::{
 use scene::until;
 use uuid::Uuid;
 
-const CLI: &str = r#"ctl="CTL"
-printf '%s\n' "$(printf '%s' "$*" | tr '\n' ' ')" >> "$ctl/opens"
+const CLI: &str = r#"printf '%s\n' "$(printf '%s' "$*" | tr '\n' ' ')" >> "$ctl/opens"
 printf '%s\n' "${CLAUDE_CODE_PROMPT_CACHE_TTL:--}" >> "$ctl/ttl"
 case " $* " in
   *" --input-format "*) ;;
@@ -52,7 +51,7 @@ field() { printf '%s' "$2" | sed -n 's/.*"'"$1"'":"\([^"]*\)".*/\1/p'; }
 stopped() { [ -f "$st/stop" ] && [ ! -f "$ctl/teimoso" ]; }
 background() {
   rm -f "$st/stop"
-  while [ ! -f "$ctl/bg-done" ] && ! stopped && [ ! -f "$st/absorbed" ]; do sleep 0.02; done
+  while [ ! -f "$ctl/bg-done" ] && ! stopped && [ ! -f "$st/absorbed" ]; do pause 0.02; done
   rm -f "$st/bg-alive"
   [ -f "$st/absorbed" ] && return
   if stopped; then
@@ -67,7 +66,7 @@ background() {
   say '{"type":"result","subtype":"success","is_error":false,"result":"segundo plano visto","terminal_reason":"completed","queued_turn_count":0,"origin":{"kind":"task-notification"},"total_cost_usd":0.01}'
 }
 late() {
-  while [ ! -f "$ctl/tarde-go" ]; do sleep 0.02; done
+  while [ ! -f "$ctl/tarde-go" ]; do pause 0.02; done
   rm -f "$st/interrupt"
   spontaneous "o build acabou" "voltei sozinha"
   touch "$ctl/tarde-feito"
@@ -78,7 +77,7 @@ spontaneous() {
   say '{"type":"system","subtype":"init","session_id":"sessao-viva","model":"fake"}'
   say '{"type":"assistant","message":{"model":"fake","content":[{"type":"text","text":"'"$2"'"}]}}'
   if [ -f "$ctl/tarde-espera" ]; then
-    while [ ! -f "$ctl/go" ] && [ ! -f "$st/interrupt" ]; do sleep 0.02; done
+    while [ ! -f "$ctl/go" ] && [ ! -f "$st/interrupt" ]; do pause 0.02; done
   fi
   if [ -f "$st/interrupt" ]; then
     rm -f "$st/interrupt"
@@ -90,7 +89,7 @@ spontaneous() {
 absorbed() {
   u="$1"
   # O turno da mensagem ainda fecha (o `idle` depois do `result`): o turno da CLI só começa depois dele.
-  while [ -f "$st/turning" ]; do sleep 0.02; done
+  while [ -f "$st/turning" ]; do pause 0.02; done
   touch "$st/absorbed"
   say '{"type":"system","subtype":"task_notification","task_id":"bg1","status":"completed","summary":"o servidor terminou"}'
   say '{"type":"system","subtype":"background_tasks_changed","tasks":[]}'
@@ -108,7 +107,7 @@ ask() {
   rid="pede-$1"
   say '{"type":"assistant","message":{"model":"fake","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"npm test"}}]}}'
   say '{"type":"control_request","request_id":"'"$rid"'","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"npm test"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"npm test"}],"behavior":"allow","destination":"localSettings"},{"type":"setMode","mode":"acceptEdits","destination":"localSettings"}],"tool_use_id":"toolu_1"}}'
-  while [ ! -f "$st/answer-$rid" ]; do sleep 0.02; done
+  while [ ! -f "$st/answer-$rid" ]; do pause 0.02; done
   if grep -q '"behavior":"allow"' "$st/answer-$rid"; then
     tool_result "testes passaram" false
   else
@@ -120,7 +119,7 @@ question() {
   q='{"questions":[{"question":"Chá ou café?","header":"Bebida","options":[{"label":"Chá","description":"quente"},{"label":"Café","description":"forte"}],"multiSelect":false}]}'
   say '{"type":"assistant","message":{"model":"fake","content":[{"type":"tool_use","id":"toolu_1","name":"AskUserQuestion","input":'"$q"'}]}}'
   say '{"type":"control_request","request_id":"'"$rid"'","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":'"$q"',"tool_use_id":"toolu_1","requires_user_interaction":true}}'
-  while [ ! -f "$st/answer-$rid" ] && [ ! -f "$st/interrupt" ] && [ ! -f "$ctl/retirar" ] && [ ! -f "$ctl/cai" ]; do sleep 0.02; done
+  while [ ! -f "$st/answer-$rid" ] && [ ! -f "$st/interrupt" ] && [ ! -f "$ctl/retirar" ] && [ ! -f "$ctl/cai" ]; do pause 0.02; done
   if [ ! -f "$st/answer-$rid" ]; then
     if [ -f "$ctl/cai" ]; then kill $$; exit 0; fi
     # Interrupção, ou um hook do usuário respondeu antes: a CLI desiste do pedido, sem resposta do host.
@@ -152,7 +151,7 @@ turn() {
     background & ;;
   esac
   case "$2" in *espera*)
-    while [ ! -f "$ctl/go" ] && [ ! -f "$st/interrupt" ] && [ ! -f "$st/sendnow" ]; do sleep 0.02; done ;;
+    while [ ! -f "$ctl/go" ] && [ ! -f "$st/interrupt" ] && [ ! -f "$st/sendnow" ]; do pause 0.02; done ;;
   esac
   if [ -f "$st/sendnow" ]; then
     rm -f "$st/sendnow"
@@ -243,7 +242,7 @@ impl Live {
     fn new(limits: Limits) -> Self {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("cwd")).unwrap();
-        let cli = av_fake_cli::sh(&dir.path().join("claude"), &CLI.replace("CTL", &av_fake_cli::sh_path(dir.path())));
+        let cli = av_fake_cli::sh(&dir.path().join("claude"), &scene::controlled(dir.path(), CLI));
         let bins = HashMap::from([(AgentKind::ClaudeCode, cli)]);
         let mgr = Manager::with_limits(Store::open(&dir.path().join("av.db")).unwrap(), bins, limits).unwrap();
         Self { dir, mgr }

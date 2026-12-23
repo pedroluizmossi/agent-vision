@@ -19,11 +19,18 @@ export type TurnStatus =
 
 type ToolCall = Extract<MessagePart, { type: "tool-call" }>;
 
-export function turnStatus(task: Pick<Task, "status" | "waiting" | "retry">, messages: ReadonlyArray<UIMessage>): TurnStatus | null {
+export type PartialMode = "thinking" | "writing" | null;
+
+export function turnStatus(
+  task: Pick<Task, "status" | "waiting" | "retry">,
+  messages: ReadonlyArray<UIMessage>,
+  partialMode?: PartialMode,
+): TurnStatus | null {
   if (task.status !== "running") return null;
   if (task.waiting === "permission") return { kind: "permission" };
   if (task.waiting === "background") return { kind: "background" };
   if (task.retry) return { kind: "retry", retry: task.retry };
+  if (partialMode) return { kind: partialMode };
   const last = messages.at(-1);
   if (!last || last.role !== "assistant") return { kind: "working" };
   const streaming = metadataOf(last)?.streaming;

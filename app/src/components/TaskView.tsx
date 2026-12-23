@@ -40,7 +40,6 @@ import { useTaskChat } from "@/lib/task-chat";
 import { taskHeading, taskName } from "@/lib/task-name";
 import { cx } from "@/lib/cx";
 import { pointerFocusProps } from "@/lib/pointer-focus";
-import { useTaskWorkspace } from "@/lib/task-workspace";
 import { useTaskDetailsOpen } from "@/lib/layout";
 import { StatusBadge } from "./StatusBadge";
 import { subtaskFace, TaskCli, TaskFace, TaskFaceLine } from "./TaskFace";
@@ -71,7 +70,7 @@ import { BotOriginBadge } from "./bots/BotOrigin";
 import { WorkflowOriginBadge } from "./workflows/WorkflowOrigin";
 import { timeoutLabel } from "@/lib/timeout";
 import { TaskLabels } from "./TaskLabels";
-import { RESULT_ID, Transcript, type TaskResult } from "./Transcript";
+import { RESULT_ID, LiveTranscript, type TaskResult } from "./Transcript";
 import { taskRoots } from "./ChangedFiles";
 import { Composer } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
@@ -88,7 +87,6 @@ const PANEL_VIEWS: readonly TaskPanelView[] = ["details", "timeline", "comms"];
 export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) {
   const { t } = useTranslation();
   const chat = useTaskChat(task, events);
-  const { workspace: { filesOpen, message }, update } = useTaskWorkspace(task);
   const setFilesOpen = (open: boolean) => update((state) => ({ ...state, filesOpen: open }));
   const filesTrigger = useRef<HTMLButtonElement>(null);
   const detailsTrigger = useRef<HTMLButtonElement>(null);
@@ -102,6 +100,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
     composer.current?.focus();
   };
   const files = useTaskFiles(task, referenceFile);
+  const { workspace: { filesOpen }, update } = files;
   // Só sincroniza a largura do Composer por CSS quando arquivos ou editor dividem a coluna; sem estado React,
   // arrastar as laterais não redesenha a conversa nem os painéis a cada pixel.
   const splitOpen = filesOpen || files.workspace.files.length > 0;
@@ -309,7 +308,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                 <MessageDraft cwd={task.cwd} update={archived || worktreeClosed ? undefined : update}>
                   <MessageActions key={task.id} task={task.id}>
                     <TaskFileLinks task={task}>
-                      <Transcript messages={chat.messages} running={running} result={result} taskId={task.id} roots={taskRoots(task)}
+                      <LiveTranscript streaming={running} messages={chat.messages} running={running} result={result} taskId={task.id} roots={taskRoots(task)}
                         taskLabel={(id) => labels.get(id)} taskFace={(id) => subtaskFace(tree, id)} face={<TaskFaceLine task={task} />} awaiting={task.status === "waiting" ? pending : 0}
                         permissionDock={!archived} extras={bots.extras} />
                     </TaskFileLinks>
@@ -343,9 +342,9 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         task={task}
         // Arquivos e editor podem remontar a conversa. O formulário fica fora das divisórias.
         columnWidth="var(--av-transcript-w, 100%)"
-        text={message}
-        setText={(text) => update((state) => ({ ...state, message: text }))}
         inputRef={composer}
+        startup={chat.startup}
+        partialMode={chat.partialMode}
         history={chat.history}
         lastRequest={chat.lastRequest}
         closed={worktreeClosed}

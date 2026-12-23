@@ -26,6 +26,7 @@ dependencies = [
  "anyhow",
  "av-core",
  "av-daemon",
+ "glib-sys",
  "serde",
  "serde_json",
  "tauri",

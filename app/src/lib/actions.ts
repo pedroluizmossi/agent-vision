@@ -345,10 +345,14 @@ export function createDispatcher(getConfig: () => ShortcutConfig) {
     // Gravando um atalho em Configurações → Atalhos: a tecla é do gravador.
     if (target?.closest("[data-keys-recorder]")) return;
     const kind = targetKind(event.target);
+    const all = bindings();
+    // Em campos de texto, só procure menus e diálogos na página se algum atalho puder agir.
+    if (kind && !pending.length && !all.some((binding) =>
+      binding.sequence.length === 1 && binding.sequence[0] === chord && catalog.get(binding.action)?.allowIn?.includes(kind)
+    )) return;
     const modal = !!document.querySelector(MODAL);
     if (!modified && document.querySelector(POPUP)) return;
     const ctx = actionContext({ surface: "shortcut", event, scopes: scopesFrom(target, route.pathname) });
-    const all = bindings();
 
     const now = event.timeStamp || Date.now();
     const prefix = !modified && pending.length > 0 && now - since <= SEQUENCE_TIMEOUT ? pending : [];

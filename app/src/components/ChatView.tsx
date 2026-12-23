@@ -24,12 +24,12 @@ import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { useTaskChat } from "@/lib/task-chat";
 import { taskName } from "@/lib/task-name";
 import { TaskFileLinks } from "@/components/FileLinks";
-import { useTaskWorkspace } from "@/lib/task-workspace";
+import { useTaskWorkspaceUpdate } from "@/lib/task-workspace";
 import { subtaskFace, TaskCli, TaskFace, TaskFaceLine } from "./TaskFace";
 import { Composer, useActiveSubtasks } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
 import { PluginChat, MessageActions, MessageDraft } from "./PluginSurfaces";
-import { Transcript } from "./Transcript";
+import { LiveTranscript } from "./Transcript";
 import { taskRoots } from "./ChangedFiles";
 import { ConversationHeader } from "./ConversationHeader";
 import { WaitReason } from "./WaitReason";
@@ -67,7 +67,7 @@ export function ChatView({ task, compact = false, details }: {
   const eventsQuery = useTaskEvents(task.id);
   const events = eventsQuery.data ?? [];
   const chat = useTaskChat(task, events);
-  const { workspace: { message }, update } = useTaskWorkspace(task);
+  const update = useTaskWorkspaceUpdate(task);
   const running = !isIdle(task.status);
   const liveRunning = running || chat.optimisticRunning;
   const promote = usePromoteChat();
@@ -172,7 +172,7 @@ export function ChatView({ task, compact = false, details }: {
             <MessageDraft cwd={task.cwd} update={closed ? undefined : update}>
               <MessageActions key={task.id} task={compact ? undefined : task.id}>
                 <TaskFileLinks task={task}>
-                  <Transcript key={task.id} messages={chat.messages} running={liveRunning} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)}
+                  <LiveTranscript streaming={running} key={task.id} messages={chat.messages} running={liveRunning} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)}
                     face={<TaskFaceLine task={task} />} taskFace={(id) => subtaskFace(tree, id)} extras={bots.extras} />
                 </TaskFileLinks>
               </MessageActions>
@@ -192,8 +192,8 @@ export function ChatView({ task, compact = false, details }: {
       </ScrollArea>
       <Composer
         task={task}
-        text={message}
-        setText={(text) => update((state) => ({ ...state, message: text }))}
+        startup={chat.startup}
+        partialMode={chat.partialMode}
         history={chat.history}
         lastRequest={chat.lastRequest}
         closed={closed}

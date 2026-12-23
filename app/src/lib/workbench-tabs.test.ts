@@ -132,3 +132,29 @@ describe("workbenchTabs", () => {
     expect(workbenchTabs.get().splitKey).toBeNull();
   });
 });
+
+it("mantém posição e fixação ao trocar entre chat e tarefa, inclusive ao reabrir", () => {
+  workbenchTabs.syncRoute("/chat/a");
+  workbenchTabs.close("/chat/a");
+  workbenchTabs.syncRoute("/tasks/a");
+  workbenchTabs.togglePin("/tasks/a");
+  workbenchTabs.syncRoute("/tasks/b");
+  workbenchTabs.openSplit("/tasks/a");
+  workbenchTabs.syncRoute("/chat/a?x=1");
+  expect(workbenchTabs.get()).toMatchObject({
+    activeKey: "/chat/a", splitKey: null,
+    tabs: [{ key: "/chat/a", href: "/chat/a?x=1", pinned: true }, { key: "/tasks/b" }],
+  });
+  workbenchTabs.syncRoute("/tasks/a");
+  expect(workbenchTabs.reopenClosed()?.key).toBe("/tasks/a");
+  expect(workbenchTabs.get().tabs).toHaveLength(2);
+});
+
+it("restaura uma única aba com a rota ativa e a fixação de duplicatas antigas", () => {
+  localStorage.setItem("av.workbenchTabs", JSON.stringify({
+    tabs: [{ href: "/tasks/a", pinned: true }, { href: "/chat/a" }], activeKey: "/chat/a", splitKey: "/tasks/a",
+  }));
+  expect(workbenchTabs.get()).toMatchObject({
+    activeKey: "/chat/a", splitKey: null, tabs: [{ key: "/chat/a", pinned: true }],
+  });
+});

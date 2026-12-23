@@ -23,8 +23,10 @@ function flatten(data: TaskPages): Task[] {
   return [...seen.values()].sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
+// O WebSocket já preserva as referências dos eventos anteriores. Evita comparar
+// todo o histórico e a janela de atividade a cada evento recebido.
 export const eventsQuery = (id: string) =>
-  queryOptions({ queryKey: keys.events(id), queryFn: () => api.events(id) });
+  queryOptions({ queryKey: keys.events(id), queryFn: () => api.events(id), structuralSharing: false });
 
 export function useDashboardTasks() {
   return useQuery({ queryKey: keys.dashboard, queryFn: () => api.dashboardTasks() });
@@ -127,6 +129,7 @@ export function taskActivityQuery(id: string) {
   return queryOptions({
     queryKey: keys.activity(id),
     queryFn: () => api.recentEvents(id, ACTIVITY_TAIL),
+    structuralSharing: false,
     retry: false,
   });
 }

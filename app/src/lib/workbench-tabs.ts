@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
  * Guarda só as rotas abertas e quais estão fixadas — nunca dados de tarefas, projetos ou histórico.
  */
 export interface WorkbenchTab {
-  /** Chave de deduplicação (caminho sem query/hash), para filtros na mesma tela não duplicarem abas. */
+  /** Caminho da tela atual sem busca nem fragmento, usado também no painel dividido. */
   key: string;
   /** Destino completo do router (caminho + busca), atualizado quando os parâmetros mudam. */
   href: string;
@@ -53,6 +53,11 @@ export function tabKeyOf(href: string): string {
   return path.startsWith("/") ? (path || "/") : `/${path}`;
 }
 
+/** Chat e detalhe são duas telas da mesma tarefa. A última rota visitada define a tela da aba. */
+function identity(key: string): string {
+  return key.replace(/^\/chat\/([^/]+)$/, "/tasks/$1");
+}
+
 /** Terminais vivem na memória do daemon e podem não existir mais ao reabrir o app. */
 function isEphemeral(key: string): boolean {
   return key.startsWith("/terminals/");
@@ -70,18 +75,22 @@ function sortPinnedFirst(tabs: WorkbenchTab[]): WorkbenchTab[] {
   return [...pinned, ...regular];
 }
 
-function readTabs(raw: unknown): WorkbenchTab[] {
+function readTabs(raw: unknown, active: string | null): WorkbenchTab[] {
   if (!Array.isArray(raw)) return [];
-  const seen = new Set<string>();
   const out: WorkbenchTab[] = [];
   for (const item of raw) {
     if (!item || typeof item !== "object") continue;
     const href = typeof (item as { href?: unknown }).href === "string" ? normalizeHref((item as { href: string }).href) : null;
     if (!href) continue;
     const key = tabKeyOf(href);
-    if (seen.has(key) || isEphemeral(key) || isPrimaryNavKey(key)) continue;
-    seen.add(key);
+    if (isEphemeral(key) || isPrimaryNavKey(key)) continue;
     const pinned = (item as { pinned?: unknown }).pinned === true;
+    const existing = out.find((tab) => identity(tab.key) === identity(key));
+    if (existing) {
+      if (pinned) existing.pinned = true;
+      if (key === active) Object.assign(existing, { key, href });
+      continue;
+    }
     out.push(pinned ? { key, href, pinned: true } : { key, href });
     if (out.length >= MAX_TABS) break;
   }
@@ -92,10 +101,10 @@ function load(): WorkbenchTabsState {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "null");
     if (!saved || typeof saved !== "object") return EMPTY;
-    const tabs = readTabs((saved as { tabs?: unknown }).tabs);
     const savedActive = typeof (saved as { activeKey?: unknown }).activeKey === "string"
       ? (saved as { activeKey: string }).activeKey
       : null;
+    const tabs = readTabs(saved.tabs, savedActive);
     const activeKey = savedActive && tabs.some((t) => t.key === savedActive)
       ? savedActive
       : (tabs[0]?.key ?? null);
@@ -148,8 +157,8 @@ function subscribe(listener: () => void) {
 function pushClosed(closed: readonly WorkbenchTab[], removed: WorkbenchTab[]): WorkbenchTab[] {
   const keep = removed.filter((t) => !isEphemeral(t.key));
   if (keep.length === 0) return [...closed];
-  const keys = new Set(keep.map((t) => t.key));
-  return [...closed.filter((t) => !keys.has(t.key)), ...keep].slice(-MAX_CLOSED);
+  const keys = new Set(keep.map((t) => identity(t.key)));
+  return [...closed.filter((t) => !keys.has(identity(t.key))), ...keep].slice(-MAX_CLOSED);
 }
 
 function neighborHref(tabs: readonly WorkbenchTab[], removedIndex: number): string {
@@ -173,14 +182,14 @@ export const workbenchTabs = {
       commit({ ...s, activeKey: null });
       return;
     }
-    const index = s.tabs.findIndex((t) => t.key === key);
+    const index = s.tabs.findIndex((t) => identity(t.key) === identity(key));
     if (index !== -1) {
       const existing = s.tabs[index]!;
-      const nextSplit = s.splitKey === key ? null : s.splitKey;
+      const nextSplit = s.splitKey === existing.key ? null : s.splitKey;
       if (s.activeKey === key && existing.href === href && s.splitKey === nextSplit) return;
       const tabs = existing.href === href
         ? s.tabs
-        : s.tabs.map((t, i) => (i === index ? { ...t, href } : t));
+        : s.tabs.map((t, i) => (i === index ? { ...t, key, href } : t));
       commit({ ...s, tabs, activeKey: key, splitKey: nextSplit });
       return;
     }
@@ -323,9 +332,9 @@ export const workbenchTabs = {
     if (s.closed.length === 0) return null;
     const closed = [...s.closed];
     const last = closed.pop()!;
-    const existing = s.tabs.find((t) => t.key === last.key);
+    const existing = s.tabs.find((t) => identity(t.key) === identity(last.key));
     if (existing) {
-      commit({ ...s, activeKey: existing.key, closed });
+      commit({ ...s, activeKey: existing.key, splitKey: s.splitKey === existing.key ? null : s.splitKey, closed });
       return existing;
     }
     const restored: WorkbenchTab = { key: last.key, href: last.href };

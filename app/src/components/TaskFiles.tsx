@@ -96,7 +96,7 @@ export interface FilesContext {
   changedLabel: string;
   changes: Changes;
   available: boolean;
-  workspace: Workspace;
+  workspace: Omit<Workspace, "message">;
   update: WorkspaceUpdate;
   /** Sem ele (sessões locais, que não têm composer) o botão de referenciar some. */
   onReference?: (text: string) => void;
