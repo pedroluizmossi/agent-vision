@@ -141,8 +141,9 @@ const INPUT_KINDS: &[(&str, InputKind)] = &[
     ("choice", InputKind::Choice),
     ("bool", InputKind::Bool),
 ];
-const PERMISSIONS: &[(&str, Permission)] =
-    &[("read-only", Permission::ReadOnly), ("edit", Permission::Edit), ("unattended", Permission::Unattended)];
+const PERMISSIONS: &[(&str, Permission)] = &[("read-only", Permission::ReadOnly), ("full", Permission::Full)];
+/// Nomes do formato original que aqui valem `full` (ADR 0050): lidos, mas fora das mensagens.
+const OLD_FULL: &[&str] = &["edit", "unattended"];
 const FORMATS: &[(&str, OutputFormat)] = &[("text", OutputFormat::Text), ("json", OutputFormat::Json)];
 const ON_REJECT: &[(&str, OnReject)] = &[("fail", OnReject::Fail)];
 const ON_ERROR: &[(&str, OnError)] = &[("fail", OnError::Fail), ("continue", OnError::Continue), ("default", OnError::Default)];
@@ -944,10 +945,7 @@ impl Parser {
         if let Some(v) = f.get("agent") {
             step.agent = self.word(v, &join(path, "agent"), AGENTS, AGENTS_UNSUPPORTED, UNSUPPORTED_AGENT);
         }
-        if let Some(v) = f.get("permission") {
-            let at = join(path, "permission");
-            step.permission = self.word(v, &at, PERMISSIONS, &[], UNSUPPORTED_VALUE).unwrap_or_default();
-        }
+        step.permission = self.permission(f, path);
         if let Some(v) = f.get("timeout") {
             step.timeout_secs = self.duration(v, &join(path, "timeout"));
         }
@@ -1028,6 +1026,7 @@ impl Parser {
 
     fn permission(&mut self, f: &Fields, path: &str) -> Permission {
         match f.get("permission") {
+            Some(v) if matches!(&v.value, Node::Text(word) if OLD_FULL.contains(&word.as_str())) => Permission::Full,
             Some(v) => self.word(v, &join(path, "permission"), PERMISSIONS, &[], UNSUPPORTED_VALUE).unwrap_or_default(),
             None => Permission::default(),
         }
@@ -1452,7 +1451,7 @@ steps:
         assert_eq!(http.body, Some(HttpBody::Json(serde_json::json!({ "a": 1 }))));
         assert_eq!((http.timeout_secs, http.max_response), (Some(60), Some(512 * 1024)));
         assert_eq!(http.expect, [200, 201]);
-        assert_eq!(http.permission, Permission::Edit);
+        assert_eq!(http.permission, Permission::Full);
         let effects = http.effects.as_ref().unwrap();
         assert_eq!(effects.external_writes["github"], ["pr.comment"]);
         assert!(effects.writes());

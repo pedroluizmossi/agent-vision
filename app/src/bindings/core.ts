@@ -536,7 +536,7 @@ export type BuiltinProvider = "github" | "azure_devops";
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
 
 /**
  * Prazo do cache de prompt de uma conta do Claude Code (ADR 0028), passado à CLI por
@@ -3383,6 +3383,95 @@ changes: Array<WorkItemChange>,
 mentions: Array<WorkItemMention>, };
 
 /**
+ * A pergunta aberta de um passo `confirm`.
+ */
+export type WorkflowAsk = { 
+/**
+ * A mensagem do passo, já com as referências trocadas. Pode trazer texto de um agent: é conteúdo não confiável.
+ */
+message: string, 
+/**
+ * O passo cuja saída a pessoa revisa, e que ela pode mandar refazer.
+ */
+reviews?: string | null, };
+
+/**
+ * Um problema do arquivo, com a posição e o caminho do campo.
+ */
+export type WorkflowDiagnostic = { 
+/**
+ * Código estável da regra (`unknown_field`, `cycle`...).
+ */
+code: string, severity: WorkflowSeverity, message: string, 
+/**
+ * Como consertar, numa frase.
+ */
+fix: string, 
+/**
+ * Caminho do campo, como `steps[1].prompt`; vazio quando é o arquivo todo.
+ */
+path: string, 
+/**
+ * Linha e coluna a partir de 1; 0 quando não se sabe.
+ */
+line: number, col: number, };
+
+/**
+ * Um workflow na lista ([`Manager::workflows`]).
+ */
+export type WorkflowInfo = { name: string, title?: string, description?: string, inputs: Array<WorkflowInput>, steps: number, 
+/**
+ * O maior acesso que algum passo pede.
+ */
+permission: WorkflowPermission, 
+/**
+ * Os erros que impedem o workflow de rodar; vazio quando ele roda.
+ */
+errors: Array<WorkflowDiagnostic>, };
+
+/**
+ * Um campo do formulário de execução.
+ */
+export type WorkflowInput = { id: string, 
+/**
+ * A pergunta mostrada no formulário.
+ */
+prompt?: string, type: WorkflowInputKind, required: boolean, 
+/**
+ * Padrão como texto (`true`/`false` num `bool`).
+ */
+default?: string, 
+/**
+ * As opções de um `choice`; vazio nos outros tipos.
+ */
+choices: Array<string>, };
+
+export type WorkflowInputKind = "string" | "text" | "path" | "choice" | "bool";
+
+/**
+ * O que avisar à pessoa sobre uma execução: ela espera uma resposta ou acabou. Vai no barramento.
+ */
+export type WorkflowNotice = { 
+/**
+ * Como a pessoa conhece o workflow ([`WorkflowRun::label`]).
+ */
+workflow: string, 
+/**
+ * `waiting_human` (uma confirmação abriu) ou como a execução acabou.
+ */
+status: WorkflowRunStatus, 
+/**
+ * O começo da pergunta, ou por que a execução falhou.
+ */
+detail: string, };
+
+/**
+ * O teto de autonomia de um passo, nos dois níveis do agent-vision (ADR 0050). A tarefa nunca recebe mais que isso.
+ * `edit` e `unattended`, do formato original, são lidos como `full`.
+ */
+export type WorkflowPermission = "read-only" | "full";
+
+/**
  * O andamento dos passos de uma execução, para a lista: os itens de um laço (`passo[i]`) contam pelo passo.
  */
 export type WorkflowProgress = { 
@@ -3412,14 +3501,18 @@ export type WorkflowRun = { id: string,
  */
 workflow: string, 
 /**
+ * O `title` do workflow no começo da execução.
+ */
+title?: string | null, 
+/**
  * SHA-256 do YAML que rodou.
  */
 hash: string, 
 /**
  * O YAML que rodou, copiado no começo (como a tarefa copia o preset, ADR 0006): editar o workflow nunca muda uma
- * execução que já existe.
+ * execução que já existe. Fica de fora da lista de execuções.
  */
-source: string, 
+source?: string, 
 /**
  * O projeto em cuja pasta a execução roda.
  */
@@ -3450,6 +3543,11 @@ resumed_from: string | null,
 origin?: WorkflowRunOrigin | null, };
 
 /**
+ * Uma execução com os passos.
+ */
+export type WorkflowRunDetail = { run: WorkflowRun, steps: Array<WorkflowStepRun>, };
+
+/**
  * Uma execução na lista (`GET /api/workflow-runs`), com o andamento dos passos.
  */
 export type WorkflowRunItem = { progress: WorkflowProgress, id: string, 
@@ -3458,14 +3556,18 @@ export type WorkflowRunItem = { progress: WorkflowProgress, id: string,
  */
 workflow: string, 
 /**
+ * O `title` do workflow no começo da execução.
+ */
+title?: string | null, 
+/**
  * SHA-256 do YAML que rodou.
  */
 hash: string, 
 /**
  * O YAML que rodou, copiado no começo (como a tarefa copia o preset, ADR 0006): editar o workflow nunca muda uma
- * execução que já existe.
+ * execução que já existe. Fica de fora da lista de execuções.
  */
-source: string, 
+source?: string, 
 /**
  * O projeto em cuja pasta a execução roda.
  */
@@ -3501,6 +3603,12 @@ origin?: WorkflowRunOrigin | null, };
 export type WorkflowRunOrigin = "user" | "task" | "terminal" | "plugin";
 
 export type WorkflowRunStatus = "running" | "succeeded" | "failed" | "cancelled" | "waiting_human";
+
+/**
+ * Gravidade de um diagnóstico. Só o erro impede o workflow de rodar; o aviso aponta um provável engano e a dica,
+ * uma melhoria que dá para ignorar.
+ */
+export type WorkflowSeverity = "error" | "warning" | "hint";
 
 /**
  * Um passo dentro de uma execução. A chave é (`run`, `step`): gravar de novo o mesmo passo substitui.
@@ -3556,15 +3664,24 @@ round: number,
  */
 feedback: string | null, 
 /**
+ * A saída que a pessoa recusou ao pedir para refazer: vai no prompt com o comentário, porque a tarefa nova não a viu.
+ */
+previous?: string | null, 
+/**
  * No passo `confirm`: a pergunta aberta para a pessoa. Vazio quando não espera ninguém.
  */
-ask: string | null, 
+ask: WorkflowAsk | null, 
 /**
  * A saída foi reaproveitada da execução retomada (o id dela).
  */
 resumed_from: string | null, };
 
 export type WorkflowStepStatus = "pending" | "running" | "succeeded" | "failed" | "skipped" | "cancelled";
+
+/**
+ * Um modelo, como a tela mostra. Criar a partir dele é mandar o `source` com o nome escolhido.
+ */
+export type WorkflowTemplate = { id: string, title: string, description: string, steps: number, source: string, };
 
 /**
  * Grupo de projetos. Os dois vetores de vínculo vêm de workspace_projects.

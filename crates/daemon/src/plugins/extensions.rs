@@ -171,6 +171,9 @@ pub fn event(message: av_core::BusMessage, scopes: &[String]) -> Option<serde_js
         B::WorkWatchChanged { changes } if has("work_items:read") && !changes.is_empty() => {
             json!({"event":{"kind":"work_items_changed","count":changes.len()}})
         }
+        B::WorkflowRunChanged { run, notice: Some(notice) } if has("workflows:read") => {
+            json!({"event":{"kind":"workflow_run","run":run,"workflow":notice.workflow,"status":notice.status}})
+        }
         B::ServicesChanged => json!({"event":{"kind":"services_changed"}}),
         _ => return None,
     })
@@ -179,6 +182,20 @@ pub fn event(message: av_core::BusMessage, scopes: &[String]) -> Option<serde_js
 #[test]
 fn ignora_mensagens_internas() {
     assert!(event(av_core::BusMessage::PluginsChanged, &[]).is_none());
+}
+
+#[test]
+fn avisa_do_workflow_so_quem_le_e_sem_a_pergunta() {
+    use av_core::workflows::{WorkflowNotice, WorkflowRunStatus};
+    let run = uuid::Uuid::new_v4();
+    let notice = WorkflowNotice { workflow: "revisar".into(), status: WorkflowRunStatus::WaitingHuman, detail: "Pode?".into() };
+    let changed = |notice| av_core::BusMessage::WorkflowRunChanged { run, notice };
+    let reads = ["workflows:read".to_owned()];
+    let sent = event(changed(Some(notice.clone())), &reads).unwrap();
+    let expected = serde_json::json!({"kind":"workflow_run","run":run,"workflow":"revisar","status":"waiting_human"});
+    assert_eq!(sent["event"], expected);
+    assert!(event(changed(Some(notice)), &["tasks:read".to_owned()]).is_none());
+    assert!(event(changed(None), &reads).is_none(), "cada passo gravado não é notícia");
 }
 
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]

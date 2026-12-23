@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use av_core::manager::{ConfirmAnswer, ExternalRequest, ExternalResult, ExternalStep, WorkflowOrigin, WorkflowRequest, WorkflowRunDetail, WorkflowSteps, WorkflowWait};
 use av_core::workflows::{WorkflowRunStatus, WorkflowStepStatus};
-use av_core::{AgentKind, Autonomy, Manager, Store, TaskFilter, TaskStatus};
+use av_core::{AgentKind, Autonomy, BusMessage, Manager, ManagerError, Store, TaskFilter, TaskStatus};
 use uuid::Uuid;
 
 struct Scene {
@@ -720,7 +720,7 @@ async fn laco_reduce_when_e_on_error_com_a_cli_falsa() {
 #[tokio::test]
 async fn confirm_espera_a_pessoa_sem_pendencia() {
     let s = Scene::new();
-    s.global("confirma", "steps:\n  - {id: a, agent: claude, prompt: um}\n  - {id: ok, type: confirm, message: Pode?, reviews: a}\n  - {id: b, agent: claude, prompt: \"dois {{ steps.a.output }}\"}\n");
+    s.global("confirma", "steps:\n  - {id: a, agent: claude, prompt: um}\n  - {id: ok, type: confirm, message: \"Pode? {{ steps.a.output }}\", reviews: a}\n  - {id: b, agent: claude, prompt: \"dois {{ steps.a.output }}\"}\n");
     let wait = |run: Uuid| {
         let mgr = s.mgr.clone();
         async move {
@@ -732,21 +732,34 @@ async fn confirm_espera_a_pessoa_sem_pendencia() {
             }
         }
     };
-    // Aprovar segue.
+    // Aprovar segue. O barramento avisa quando a pergunta abre e quando a execução acaba.
+    let mut bus = s.mgr.subscribe();
     let run = s.start("confirma");
     let detail = wait(run).await;
     let ask = Scene::step(&detail, "ok").ask.clone().expect("a pergunta fica na execução");
-    assert!(ask.contains("Pode?") && ask.contains("<data>eco:"), "{ask}");
+    assert_eq!((ask.message.as_str(), ask.reviews.as_deref()), ("Pode? eco: um", Some("a")), "a pessoa lê sem as marcas de dado");
     s.mgr.answer_workflow(run, "ok", ConfirmAnswer::Approve(None)).unwrap();
     assert_eq!(s.finished(run).await.run.status, WorkflowRunStatus::Succeeded);
-    assert!(s.mgr.answer_workflow(run, "ok", ConfirmAnswer::Approve(None)).is_err(), "só uma resposta");
-    // Refazer repete o passo revisado com o comentário, e pergunta de novo; rejeitar falha.
+    let again = s.mgr.answer_workflow(run, "ok", ConfirmAnswer::Approve(None));
+    assert!(matches!(again, Err(ManagerError::Conflict(_))), "só uma resposta: {again:?}");
+    let mut notices = Vec::new();
+    while let Ok(msg) = bus.try_recv() {
+        if let BusMessage::WorkflowRunChanged { run: changed, notice: Some(notice) } = msg {
+            assert_eq!((changed, notice.workflow.as_str()), (run, "confirma"));
+            notices.push((notice.status, notice.detail));
+        }
+    }
+    let expected = [(WorkflowRunStatus::WaitingHuman, "Pode? eco: um".to_owned()), (WorkflowRunStatus::Succeeded, String::new())];
+    assert_eq!(notices, expected);
+    // Refazer repete o passo revisado com a resposta recusada e o comentário, quantas vezes a pessoa pedir.
     let run = s.start("confirma");
     wait(run).await;
-    s.mgr.answer_workflow(run, "ok", ConfirmAnswer::Redo("mais curto".into())).unwrap();
-    let detail = wait(run).await;
-    assert!(Scene::step(&detail, "a").output.as_deref().unwrap().contains("mais curto"));
-    assert!(s.mgr.answer_workflow(run, "ok", ConfirmAnswer::Redo("de novo".into())).is_err(), "uma vez só");
+    for (comment, refused) in [("mais curto", "<data>eco: um</data>"), ("sem o título", "mais curto")] {
+        s.mgr.answer_workflow(run, "ok", ConfirmAnswer::Redo(comment.into())).unwrap();
+        let detail = wait(run).await;
+        let output = Scene::step(&detail, "a").output.clone().unwrap();
+        assert!(output.contains(comment) && output.contains(refused), "{output}");
+    }
     let detail = s.mgr.answer_workflow(run, "ok", ConfirmAnswer::Reject(Some("não".into()))).unwrap();
     assert_eq!(detail.run.status, WorkflowRunStatus::Failed);
 }
@@ -795,6 +808,25 @@ async fn editar_o_workflow_nao_muda_a_execucao() {
     let detail = s.finished(run).await;
     assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
     assert!(Scene::step(&detail, "b").output.as_deref().unwrap().contains("depois"));
+}
+
+/// O tipo de passo que o daemon não executa é recusado antes de a execução existir: nenhum passo de agent é gasto à toa.
+#[tokio::test]
+async fn passo_que_o_daemon_nao_executa_e_recusado_no_comeco() {
+    struct OnlyTools;
+    impl WorkflowSteps for OnlyTools {
+        fn start(&self, _: &Manager, _: ExternalStep) {}
+        fn cancel(&self, _: Uuid) {}
+        fn runs(&self, step: &av_core::workflows::StepKind) -> bool {
+            matches!(step, av_core::workflows::StepKind::Tool(_))
+        }
+    }
+    let s = Scene::new();
+    s.global("c", "steps:\n  - {id: a, agent: claude, prompt: um}\n  - {id: b, run: [git, status], effects: {files: read}}\n");
+    s.mgr.set_workflow_steps(std::sync::Arc::new(OnlyTools));
+    let refused = s.mgr.run_workflow(s.request("c")).unwrap_err().to_string();
+    assert!(refused.contains("`b` é do tipo `command`"), "{refused}");
+    assert!(s.mgr.workflow_runs(&Default::default()).unwrap().is_empty() && s.mgr.workflows().unwrap()[0].errors[0].code == "step_unavailable");
 }
 
 /// A porta: o motor entrega o pedido montado e não sabe quem é o plugin.

@@ -5,8 +5,8 @@
 //!   daemon, e o fim volta por [`Manager::workflow_step_finished`]. A ferramenta de um plugin (passo `tool`) passa por
 //!   ali só com o nome e os argumentos. **Nunca ponha o nome de um produto aqui nem em `crate::workflows`**: integração
 //!   nova é um plugin.
-//! - **A definição é do daemon** (`<dados>/workflows/<nome>.yaml`). O arquivo de um repositório, que um agent pode ter
-//!   escrito, não roda sozinho. A execução guarda uma cópia do texto (`WorkflowRun::source`), como a tarefa copia o
+//! - **A definição é do daemon** (`<dados>/workflows/<nome>.yaml`), e só a pessoa a grava (`workflows/library.rs`). O
+//!   arquivo de um repositório, que um agent pode ter escrito, não roda sozinho. A execução guarda uma cópia do texto (`WorkflowRun::source`), como a tarefa copia o
 //!   preset (ADR 0006): editar o workflow nunca muda quem já roda, nem na retomada nem depois de um reinício.
 //! - **Cada passo `agent` é uma tarefa comum** (`submit_with`), com `meta` `workflow-run.id`, `workflow-run.step` e
 //!   `workflow-run.name` e `client_ref` `workflow-run:<execução>:<passo>`: repetir o envio devolve a mesma tarefa. O
@@ -27,13 +27,14 @@
 //! - **A pasta de cada passo** e como o trabalho isolado chega ao seguinte: `workflows/folders.rs`.
 //! - **Confirmação:** a pergunta fica na própria linha do passo (`WorkflowStepRun::ask`) e a execução passa a
 //!   `waiting_human`, com o prazo parado. Só a pessoa responde ([`Manager::answer_workflow`], rota do token mestre):
-//!   nenhuma ferramenta nem plugin a alcança.
+//!   nenhuma ferramenta nem plugin a alcança. Refazer abre outra tarefa, que recebe a resposta recusada e o comentário;
+//!   não há limite de vezes, porque cada uma é um pedido da pessoa.
+//! - **Quem acompanha é avisado pelo barramento** ([`Manager::run_changed`]) a cada gravação; a notificação à pessoa
+//!   (`WorkflowNotice`) sai só quando uma confirmação abre e quando a execução acaba.
 //! - **Subida** ([`Manager::reconcile_workflows`]): as execuções abertas voltam a andar pelo estado gravado, sem abrir
 //!   duas tarefas para o mesmo passo. A chamada externa que pode ter tido efeito não se repete sozinha: falha o passo.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::ffi::OsStr;
-use std::io::Read;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -44,24 +45,28 @@ use uuid::Uuid;
 
 mod calls;
 mod folders;
+mod library;
 
 pub(super) use folders::META_WORKTREE;
+pub use library::{WorkflowFile, WorkflowInfo};
 
 use super::{INTERRUPTED_SUMMARY, Manager, ManagerError, Result, SubmitOptions};
 use crate::levels::ModelLevel;
-use crate::model::{Autonomy, Project, Task, TaskSpec, TaskStatus};
+use crate::model::{Autonomy, BusMessage, Project, Task, TaskSpec, TaskStatus};
 use crate::store::off_runtime;
 use crate::store::WorkflowRunFilter;
 use crate::workflows::flow::{self, Condition};
 use crate::workflows::{
-    self, Context, Diagnostic, Graph, Input, ItemError, OnError, OnReject, OutputFormat, Permission, Place, StepKind, StepValue,
-    ValueType, Workflow, WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus,
+    self, Context, Diagnostic, Graph, ItemError, OnError, OnReject, OutputFormat, Permission, Place, StepKind, StepValue,
+    ValueType, Workflow, WorkflowAsk, WorkflowNotice, WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus,
 };
 use folders::{Folder, OWN_WORKTREE, folder_note};
+use library::name_mismatch;
 
 /// Chaves de `meta` que o daemon grava nas tarefas dos passos.
 pub const META_RUN: &str = "workflow-run.id";
 pub const META_STEP: &str = "workflow-run.step";
+/// Como a pessoa conhece o workflow, para mostrar.
 pub const META_NAME: &str = "workflow-run.name";
 /// Um passo que roda fora do core, no daemon.
 #[derive(Debug, Clone, PartialEq)]
@@ -106,16 +111,17 @@ pub trait WorkflowSteps: Send + Sync {
     fn start(&self, manager: &Manager, step: ExternalStep);
     /// A execução acabou: o que ainda roda dela pode parar (o fim que chegar depois é ignorado).
     fn cancel(&self, run: Uuid);
+    /// Se este daemon executa o tipo de passo. O que não executa vira erro do arquivo, antes de a execução gastar com os
+    /// passos de agent. Chamado sem trava na mão.
+    fn runs(&self, _step: &StepKind) -> bool {
+        true
+    }
 }
 
 /// O maior prazo de `workflow_wait`.
 pub const MAX_WAIT_SECS: u64 = 50;
-/// O maior trecho da saída revisada que vai na pergunta da confirmação, em caracteres.
-const MAX_REVIEW_CHARS: usize = 3_000;
-/// A maior mensagem da confirmação, em caracteres.
-const MAX_CONFIRM_MESSAGE: usize = 2_000;
-/// Extensões aceitas, na ordem de procura.
-pub(super) const EXTENSIONS: [&str; 2] = ["yaml", "yml"];
+/// A maior mensagem da confirmação, em caracteres (ela pode citar a saída de um passo).
+const MAX_CONFIRM_MESSAGE: usize = 16_000;
 /// O maior prazo de uma tarefa (o mesmo de `prepare_spec`).
 const MAX_TASK_TIMEOUT: u64 = 86_400;
 /// Níveis de pai lidos na trava contra laço.
@@ -131,6 +137,8 @@ pub(super) struct State {
     steps: std::sync::RwLock<Option<Arc<dyn WorkflowSteps>>>,
     /// As execuções com um passo esperando uma worktree ocupada, que têm um relógio armado (`arm_advance`).
     waiting: Mutex<HashSet<Uuid>>,
+    /// Quem está gravando na biblioteca: conferir o arquivo e trocá-lo são um passo só.
+    library: Mutex<()>,
 }
 
 impl Default for State {
@@ -141,6 +149,7 @@ impl Default for State {
             changed: tokio::sync::Notify::new(),
             steps: std::sync::RwLock::new(None),
             waiting: Mutex::default(),
+            library: Mutex::default(),
         }
     }
 }
@@ -164,30 +173,6 @@ impl Active {
     fn deadline(&self, run: &WorkflowRun) -> Option<DateTime<Utc>> {
         run.deadline(self.workflow.limits.max_duration_secs)
     }
-}
-
-/// Um workflow guardado pelo daemon.
-#[derive(Debug, Clone)]
-pub struct WorkflowFile {
-    pub name: String,
-    pub source: String,
-}
-
-/// Um workflow na lista ([`Manager::workflows`]).
-#[derive(Debug, Clone, Serialize)]
-pub struct WorkflowInfo {
-    pub name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub title: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    pub inputs: Vec<Input>,
-    pub steps: usize,
-    /// Os erros que impedem o workflow de rodar; vazio quando ele roda.
-    pub errors: Vec<Diagnostic>,
-    /// As skills que os passos usam, sem repetir.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub skills: Vec<String>,
 }
 
 /// Quem pede a execução.
@@ -226,7 +211,8 @@ pub struct WorkflowRequest {
 }
 
 /// Uma execução com os passos.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct WorkflowRunDetail {
     pub run: WorkflowRun,
     pub steps: Vec<WorkflowStepRun>,
@@ -239,15 +225,6 @@ pub enum WorkflowWait {
     Finished,
     WaitingHuman,
     StillRunning,
-}
-
-/// Nome de workflow: minúsculas, dígitos e hífen, até 64, começando por letra ou dígito.
-pub fn valid_name(name: &str) -> bool {
-    let b = name.as_bytes();
-    !b.is_empty()
-        && b.len() <= 64
-        && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit())
-        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
 }
 
 pub(super) fn invalid(message: impl Into<String>) -> ManagerError {
@@ -263,16 +240,6 @@ fn problems(diagnostics: &[Diagnostic]) -> String {
         text.push_str(&format!(" (e mais {more})"));
     }
     text
-}
-
-/// Lê um arquivo aberto com o teto de tamanho do parser.
-pub(super) fn read_capped(mut file: impl Read, name: &str) -> Result<String> {
-    let mut bytes = Vec::new();
-    file.by_ref().take(workflows::MAX_FILE_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(anyhow::Error::from)?;
-    if bytes.len() > workflows::MAX_FILE_BYTES {
-        return Err(invalid(format!("o workflow {name} passa de {} KiB", workflows::MAX_FILE_BYTES / 1024)));
-    }
-    String::from_utf8(bytes).map_err(|_| invalid(format!("o workflow {name} não é texto UTF-8")))
 }
 
 /// A maior autonomia que os passos do workflow pedem.
@@ -319,12 +286,16 @@ fn data_block(text: &str) -> String {
     workflows::interpolate("{{ steps.dado.output }}", &ctx).unwrap_or_else(|_| "<data></data>".into())
 }
 
-/// O fim do prompt do passo refeito a pedido da pessoa; o comentário dela vai como dado.
-fn redo_note(feedback: &str) -> String {
-    let mut note = "\n\nA pessoa revisou a saída anterior deste passo e pediu para refazê-lo.".to_owned();
+/// O fim do prompt do passo refeito a pedido da pessoa: a resposta que ela recusou, como dado (quem a escreveu foi um
+/// agent, numa conversa que este não viu), e o que ela pediu.
+fn redo_note(feedback: &str, previous: Option<&str>) -> String {
+    let mut note = "\n\nVocê está refazendo este passo: a pessoa leu a resposta anterior e pediu outra.".to_owned();
+    if let Some(previous) = previous.map(str::trim).filter(|p| !p.is_empty()) {
+        note.push_str(&format!("\nA resposta anterior:\n{}", data_block(previous)));
+    }
     match feedback.trim() {
-        "" => note.push_str(" Ela não deixou comentário."),
-        text => note.push_str(&format!(" O comentário dela:\n{}", data_block(text))),
+        "" => note.push_str("\nEla não deixou comentário."),
+        text => note.push_str(&format!("\nO que ela pediu:\n{text}")),
     }
     note
 }
@@ -336,27 +307,20 @@ fn cut_chars(text: &str, max: usize) -> (String, bool) {
     (shown, chars.next().is_some())
 }
 
-/// A pergunta da confirmação, como a pessoa a vê: a mensagem e a saída do passo revisado, como dado.
-fn confirm_question(message: &str, reviews: Option<(&str, &WorkflowStepRun)>) -> String {
-    let (message, cut) = cut_chars(message.trim(), MAX_CONFIRM_MESSAGE);
-    let mut text = format!("{message}{}", if cut { "…" } else { "" });
-    if let Some((id, row)) = reviews {
-        let (shown, cut) = cut_chars(row.output.as_deref().unwrap_or_default(), MAX_REVIEW_CHARS);
-        text.push_str(&format!("\n\nSaída do passo `{id}`, para revisar:\n{}", data_block(&shown)));
-        if cut {
-            text.push_str("\n(saída cortada; a inteira está na execução)");
-        }
-    }
-    text
+/// A mensagem da confirmação como a pessoa a lê: sem as marcas de dado, que são para os agents.
+fn confirm_message(message: &str, ctx: &Context) -> std::result::Result<String, String> {
+    let template = workflows::Template::parse(message).map_err(|e| e.message)?;
+    let text = template.render_raw(ctx).map_err(|e| e.to_string())?;
+    let (shown, cut) = cut_chars(text.trim(), MAX_CONFIRM_MESSAGE);
+    Ok(if cut { format!("{shown}…") } else { shown })
 }
 
 /// O que a pessoa responde a uma confirmação ([`Manager::answer_workflow`]). Só a rota do token mestre chega aqui:
 /// nenhuma ferramenta de agent responde.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
-#[serde(tag = "decision", content = "comment", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfirmAnswer {
     Approve(Option<String>),
-    /// Repete o passo revisado, uma vez, com o comentário no prompt.
+    /// Repete o passo revisado, com a resposta recusada e o comentário no prompt.
     Redo(String),
     Reject(Option<String>),
 }
@@ -624,51 +588,6 @@ impl Manager {
         self.advance_locked(&active, run_id)
     }
 
-    /// Os workflows guardados pelo daemon, em ordem de nome. O arquivo de um repositório nunca entra sozinho: só copiado
-    /// para cá pela pessoa.
-    pub fn workflows(&self) -> Result<Vec<WorkflowInfo>> {
-        let mut names = self.global_names()?;
-        names.sort();
-        names.dedup();
-        let mut out = Vec::new();
-        for name in names {
-            match self.workflow_file(&name) {
-                Ok(file) => out.push(info_of(file.name, &file.source)),
-                Err(e) => tracing::warn!(workflow = %name, "workflow ilegível: {e}"),
-            }
-        }
-        Ok(out)
-    }
-
-    /// O workflow `name` guardado pelo daemon.
-    pub fn workflow_file(&self, name: &str) -> Result<WorkflowFile> {
-        if !valid_name(name) {
-            return Err(invalid(format!("nome de workflow inválido: {name}")));
-        }
-        let dir = self.workflows_dir();
-        for ext in EXTENSIONS {
-            match std::fs::File::open(dir.join(format!("{name}.{ext}"))) {
-                Ok(file) => return Ok(WorkflowFile { name: name.to_owned(), source: read_capped(file, name)? }),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(anyhow::Error::from(e).into()),
-            }
-        }
-        Err(invalid(format!("workflow não encontrado: {name}")))
-    }
-
-    fn global_names(&self) -> Result<Vec<String>> {
-        let entries = match std::fs::read_dir(self.workflows_dir()) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(anyhow::Error::from(e).into()),
-        };
-        Ok(entries
-            .filter_map(|e| e.ok())
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-            .filter_map(|e| workflow_stem(&e.file_name()))
-            .collect())
-    }
-
     /// Roda um workflow: confere a definição, as entradas e a autonomia, grava a execução e abre os primeiros passos.
     pub fn run_workflow(&self, request: WorkflowRequest) -> Result<WorkflowRun> {
         self.start_run(request, None)
@@ -721,6 +640,10 @@ impl Manager {
         if let Some(d) = name_mismatch(&workflow, &request.name) {
             return Err(invalid(d.message));
         }
+        let unavailable = self.unavailable(&workflow);
+        if !unavailable.is_empty() {
+            return Err(invalid(format!("o workflow {} não roda aqui: {}", request.name, problems(&unavailable))));
+        }
         let inputs = workflows::check_inputs(&workflow, &request.inputs)
             .map_err(|ds| invalid(format!("entradas inválidas: {}", problems(&ds))))?;
         let wanted = max_autonomy(&workflow);
@@ -743,6 +666,7 @@ impl Manager {
         let mut run = WorkflowRun::new(&workflow.name, &file.source, project.id, inputs.into_iter().collect());
         run.resumed_from = previous.map(|p| p.run.id);
         run.origin = Some(request.origin.recorded());
+        run.title = workflow.title.clone();
         let graph = Graph::build(&workflow);
         let reused = previous.map(|p| reusable(&workflow, &graph, p, |row| self.work_remains(row))).unwrap_or_default();
         let store = &self.inner.store;
@@ -770,7 +694,8 @@ impl Manager {
     /// A execução e os passos dela.
     pub fn workflow_run(&self, id: Uuid) -> Result<WorkflowRunDetail> {
         let store = &self.inner.store;
-        let run = off_runtime(|| store.workflow_run(id))?.ok_or_else(|| invalid(format!("execução de workflow não encontrada: {id}")))?;
+        let run = off_runtime(|| store.workflow_run(id))?
+            .ok_or_else(|| ManagerError::WorkflowNotFound(format!("execução de workflow não encontrada: {id}")))?;
         let steps = off_runtime(|| store.workflow_steps(id))?;
         Ok(WorkflowRunDetail { run, steps })
     }
@@ -780,7 +705,7 @@ impl Manager {
         Ok(off_runtime(|| self.inner.store.workflow_runs(filter))?)
     }
 
-    /// As execuções do filtro com o andamento dos passos de cada uma (a lista do app).
+    /// As execuções do filtro com o andamento dos passos de cada uma, sem o YAML (a lista do app).
     pub fn workflow_run_items(&self, filter: &WorkflowRunFilter) -> Result<Vec<workflows::WorkflowRunItem>> {
         let store = &self.inner.store;
         let runs = off_runtime(|| store.workflow_runs(filter))?;
@@ -788,8 +713,9 @@ impl Manager {
         let mut progress = off_runtime(|| store.workflow_progress(&ids))?;
         Ok(runs
             .into_iter()
-            .map(|run| {
+            .map(|mut run| {
                 let progress = progress.remove(&run.id).unwrap_or_default();
+                run.source.clear();
                 workflows::WorkflowRunItem { run, progress }
             })
             .collect())
@@ -801,7 +727,7 @@ impl Manager {
             let _claim = self.inner.claims.lock(id);
             let run = self.workflow_run(id)?.run;
             if run.status.is_finished() {
-                return Err(invalid(format!("a execução {id} já terminou ({})", run.status.as_str())));
+                return Err(ManagerError::Conflict(format!("a execução já terminou ({})", run.status.as_str())));
             }
             self.finish_run_locked(id, WorkflowRunStatus::Cancelled, "cancelada pelo usuário")?
         };
@@ -1258,7 +1184,7 @@ impl Manager {
         }
         row.started_at = Some(Utc::now());
         match &step.kind {
-            StepKind::Confirm(confirm) => self.open_confirm_locked(active, run, step, confirm, row, rows, &ctx),
+            StepKind::Confirm(confirm) => self.open_confirm_locked(active, run, step, confirm, row, &ctx),
             StepKind::Reduce(reduce) => {
                 let outcome = run_reduce(step, reduce, ctx);
                 self.done(active, run.id, row, outcome)
@@ -1418,7 +1344,7 @@ impl Manager {
             Err(e) => return self.done(active, run.id, row, Outcome::Failed(format!("o prompt não pôde ser montado: {e}"))),
         };
         if let Some(feedback) = &row.feedback {
-            prompt.push_str(&redo_note(feedback));
+            prompt.push_str(&redo_note(feedback, row.previous.as_deref()));
         }
         prompt.push_str(&folder_note(active, &rows, i, &folder, row.round > 0));
         if let Some(format) = answer_format(step, agent) {
@@ -1444,7 +1370,7 @@ impl Manager {
         let mut meta = BTreeMap::from([
             (META_RUN.to_owned(), run.id.to_string()),
             (META_STEP.to_owned(), row.step.clone()),
-            (META_NAME.to_owned(), run.workflow.clone()),
+            (META_NAME.to_owned(), run.label().to_owned()),
         ]);
         let mut options = SubmitOptions { client_ref: Some(row_client_ref(run.id, &row)), ..SubmitOptions::default() };
         row.worktrees.clear();
@@ -1481,8 +1407,8 @@ impl Manager {
             let (_, item) = split_key(&row.step);
             let name = step.name.as_deref().unwrap_or(&step.id);
             let title = match item {
-                Some(k) => format!("{}: {name} [{k}]", run.workflow),
-                None => format!("{}: {name}", run.workflow),
+                Some(k) => format!("{}: {name} [{k}]", run.label()),
+                None => format!("{}: {name}", run.label()),
             };
             let title: String = title.chars().take(super::MAX_TITLE_CHARS).collect();
             if let Err(e) = self.rename_task(task.id, Some(title)) {
@@ -1676,7 +1602,7 @@ impl Manager {
                 true
             })
         })?;
-        let Some((_, true)) = updated else { return Ok(Vec::new()) };
+        let Some((finished, true)) = updated else { return Ok(Vec::new()) };
         let mut live = Vec::new();
         // Os passos externos (`tool`, `http`, `command`) da definição em memória: os que rodam param junto com a execução.
         let external: Vec<String> = self.inner.workflows.active.lock().unwrap().get(&run).map_or_else(Vec::new, |a| {
@@ -1712,7 +1638,7 @@ impl Manager {
             port.cancel(run);
         }
         self.inner.workflows.active.lock().unwrap().remove(&run);
-        self.inner.workflows.changed.notify_waiters();
+        self.run_changed(run, Some(WorkflowNotice::new(&finished, status, finished.error.as_deref().unwrap_or_default())));
         tracing::info!(run = %run, status = status.as_str(), "execução de workflow terminou");
         Ok(live)
     }
@@ -1729,8 +1655,14 @@ impl Manager {
 
     fn save_step(&self, row: &WorkflowStepRun) -> Result<()> {
         off_runtime(|| self.inner.store.save_workflow_step(row))?;
-        self.inner.workflows.changed.notify_waiters();
+        self.run_changed(row.run, None);
         Ok(())
+    }
+
+    /// Avisa que a execução andou: a quem a espera ([`Manager::wait_workflow_run`]) e a quem ouve o barramento.
+    fn run_changed(&self, run: Uuid, notice: Option<WorkflowNotice>) {
+        self.inner.workflows.changed.notify_waiters();
+        self.publish(BusMessage::WorkflowRunChanged { run, notice });
     }
 
     /// A definição da execução: a da memória ou, depois de um reinício, a que a própria execução guardou no começo.
@@ -1747,7 +1679,6 @@ impl Manager {
     }
 
     /// O passo `confirm` pronto: a pergunta fica na linha do passo e a execução passa a esperar a pessoa.
-    #[allow(clippy::too_many_arguments)]
     fn open_confirm_locked(
         &self,
         active: &Active,
@@ -1755,15 +1686,15 @@ impl Manager {
         step: &workflows::Step,
         confirm: &workflows::ConfirmStep,
         mut row: WorkflowStepRun,
-        rows: &HashMap<String, WorkflowStepRun>,
         ctx: &Context,
     ) -> Result<Ready> {
-        let message = match workflows::interpolate(&confirm.message, ctx) {
+        let message = match confirm_message(&confirm.message, ctx) {
             Ok(message) => message,
             Err(e) => return self.done(active, run.id, row, Outcome::Failed(format!("a mensagem não pôde ser montada: {e}"))),
         };
+        let notice = WorkflowNotice::new(run, WorkflowRunStatus::WaitingHuman, &message);
         row.status = WorkflowStepStatus::Running;
-        row.ask = Some(confirm_question(&message, confirm.reviews.as_deref().and_then(|id| Some((id, rows.get(id)?)))));
+        row.ask = Some(WorkflowAsk { message, reviews: confirm.reviews.clone() });
         self.save_step(&row)?;
         let now = Utc::now();
         off_runtime(|| {
@@ -1773,7 +1704,7 @@ impl Manager {
                 }
             })
         })?;
-        self.inner.workflows.changed.notify_waiters();
+        self.run_changed(run.id, Some(notice));
         tracing::info!(run = %run.id, step = %step.id, "execução de workflow espera a pessoa");
         Ok(Ready::Done(Vec::new()))
     }
@@ -1791,14 +1722,14 @@ impl Manager {
     fn confirm_answered_locked(&self, run_id: Uuid, step: &str, answer: ConfirmAnswer) -> Result<Vec<Uuid>> {
         let detail = self.workflow_run(run_id)?;
         if detail.run.status.is_finished() {
-            return Err(invalid(format!("a execução do workflow já terminou ({})", detail.run.status.as_str())));
+            return Err(ManagerError::Conflict(format!("a execução já terminou ({})", detail.run.status.as_str())));
         }
         let mut row = detail
             .steps
             .iter()
             .find(|r| r.step == step && r.status == WorkflowStepStatus::Running && r.ask.is_some())
             .cloned()
-            .ok_or_else(|| invalid("a execução não espera mais esta confirmação"))?;
+            .ok_or_else(|| ManagerError::Conflict("esta confirmação já foi respondida".into()))?;
         let active = match self.active(&detail.run) {
             Ok(active) => active,
             Err(reason) => return self.finish_run_locked(run_id, WorkflowRunStatus::Failed, &reason),
@@ -1843,9 +1774,6 @@ impl Manager {
             return Err(invalid("a confirmação não revisa nenhum passo: não há o que refazer"));
         };
         let rows = self.rows(run)?;
-        if rows.get(&w.steps[r].id).is_some_and(|x| x.feedback.is_some()) {
-            return Err(invalid(format!("o passo `{}` já foi refeito uma vez", w.steps[r].id)));
-        }
         for (j, step) in w.steps.iter().enumerate() {
             if j != r && !active.graph.depends_on(j, r) {
                 continue;
@@ -1872,7 +1800,7 @@ impl Manager {
         }
         let now = Utc::now();
         let updated = off_runtime(|| self.inner.store.update_workflow_run(run, |r| r.unpause(now)))?;
-        self.inner.workflows.changed.notify_waiters();
+        self.run_changed(run, None);
         if let Some((run_now, ())) = updated
             && run_now.status == WorkflowRunStatus::Running
             && let Some(deadline) = active.deadline(&run_now)
@@ -1965,57 +1893,6 @@ fn type_label(decl: &workflows::OutputDecl, json: bool) -> String {
         (ValueType::List, _) => "lista",
     };
     if decl.kind == ValueType::List && !json { format!("{label}, um por linha") } else { label.to_owned() }
-}
-
-/// O `name` escrito no arquivo diferente do nome do arquivo.
-pub(super) fn name_mismatch(w: &Workflow, file: &str) -> Option<Diagnostic> {
-    (w.name != file).then(|| Diagnostic {
-        code: "name_mismatch",
-        severity: workflows::Severity::Error,
-        message: format!("o `name` do arquivo é `{}`, mas o arquivo se chama `{file}`", w.name),
-        fix: format!("Use `name: {file}` ou renomeie o arquivo."),
-        path: "name".into(),
-        line: w.pos("name").line,
-        col: w.pos("name").col,
-    })
-}
-
-/// O que a lista mostra de um arquivo: título, entradas, passos e os erros que o impedem de rodar.
-pub(super) fn info_of(name: String, source: &str) -> WorkflowInfo {
-    match workflows::parse(source) {
-        Ok(w) => {
-            let mut errors: Vec<Diagnostic> = workflows::validate(&w).into_iter().filter(Diagnostic::is_error).collect();
-            errors.extend(name_mismatch(&w, &name));
-            let mut skills: Vec<String> = w.steps.iter().filter_map(|s| s.agent()).flat_map(|a| a.skills.iter().cloned()).collect();
-            skills.sort();
-            skills.dedup();
-            WorkflowInfo {
-                name,
-                title: w.title,
-                description: w.description,
-                inputs: w.inputs,
-                steps: w.steps.len(),
-                errors,
-                skills,
-            }
-        }
-        Err(errors) => WorkflowInfo {
-            name,
-            title: None,
-            description: None,
-            inputs: Vec::new(),
-            steps: 0,
-            errors,
-            skills: Vec::new(),
-        },
-    }
-}
-
-/// O nome do workflow de um arquivo `.yaml`/`.yml`.
-pub(super) fn workflow_stem(file: &OsStr) -> Option<String> {
-    let file = file.to_str()?;
-    let (stem, ext) = file.rsplit_once('.')?;
-    (EXTENSIONS.contains(&ext) && valid_name(stem)).then(|| stem.to_owned())
 }
 
 #[cfg(test)]

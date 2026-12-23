@@ -6,7 +6,8 @@
 //! - **`start` não bloqueia nem chama o `Manager` na mesma pilha**: o motor está com a trava da execução na mão. O fim
 //!   volta por `spawn_blocking`.
 //! - O que o plugin devolve é conteúdo não confiável: o motor o guarda com teto e o entrega a um agent entre `<data>`.
-//! - `http` e `command` ainda não têm executor aqui: o passo falha dizendo isso.
+//! - `http` e `command` ainda não têm executor aqui ([`WorkflowSteps::runs`]): o workflow com um deles é recusado antes de
+//!   começar.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
@@ -14,6 +15,7 @@ use std::time::Duration;
 
 use av_core::Manager;
 use av_core::manager::{ExternalRequest, ExternalResult, ExternalStep, WorkflowSteps};
+use av_core::workflows::StepKind;
 use serde_json::{Value, json};
 use tokio::task::AbortHandle;
 use uuid::Uuid;
@@ -79,6 +81,10 @@ impl WorkflowSteps for DaemonSteps {
         for call in self.running.lock().unwrap().remove(&run).unwrap_or_default() {
             call.abort();
         }
+    }
+
+    fn runs(&self, step: &StepKind) -> bool {
+        matches!(step, StepKind::Tool(_))
     }
 }
 

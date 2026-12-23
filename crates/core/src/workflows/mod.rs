@@ -11,6 +11,7 @@
 //! - [`place`]: em que pasta cada passo trabalha e como o trabalho isolado passa de um para o outro.
 //! - [`run`]: a execução e cada passo dela como ficam no banco (`store/workflows.rs`) e chegam ao app.
 //! - [`schema`]: o JSON da resposta de um passo e a conferência contra o `output.schema`.
+//! - [`templates`]: os modelos de partida do app, em português e em inglês.
 //! - [`load`] é o caminho de quem executa: lê, valida e só devolve o workflow sem erro; [`check`] devolve todos os
 //!   problemas de um texto, para as telas e o MCP.
 //!
@@ -33,6 +34,7 @@ pub mod place;
 pub mod run;
 pub mod schema;
 pub mod spec;
+pub mod templates;
 mod validate;
 
 use serde::Serialize;
@@ -40,7 +42,10 @@ use serde::Serialize;
 pub use interp::{Context, InterpError, SecretText, StepValue, Template, interpolate};
 pub use parse::{MAX_DEPTH, MAX_FILE_BYTES, MAX_NODES, parse, parse_size};
 pub use place::Place;
-pub use run::{WorkflowProgress, WorkflowRun, WorkflowRunItem, WorkflowRunOrigin, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus};
+pub use run::{
+    WorkflowAsk, WorkflowNotice, WorkflowProgress, WorkflowRun, WorkflowRunItem, WorkflowRunOrigin, WorkflowRunStatus, WorkflowStepRun,
+    WorkflowStepStatus,
+};
 pub use spec::*;
 pub use validate::{Graph, MAX_INPUTS, MAX_STEPS, check_inputs, validate};
 
@@ -61,7 +66,8 @@ pub fn check(src: &str) -> Vec<Diagnostic> {
 
 /// Gravidade de um diagnóstico. Só o erro impede o workflow de rodar; o aviso aponta um provável engano e a dica,
 /// uma melhoria que dá para ignorar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "WorkflowSeverity")]
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
     Error,
@@ -116,7 +122,8 @@ impl Rule {
 }
 
 /// Um problema do arquivo, com a posição e o caminho do campo.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "WorkflowDiagnostic")]
 pub struct Diagnostic {
     /// Código estável da regra (`unknown_field`, `cycle`...).
     pub code: &'static str,

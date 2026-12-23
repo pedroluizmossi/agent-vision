@@ -5,7 +5,7 @@ import { AGENT_LABEL, isSettled, type AgentKind, type TaskStatus } from "@/api";
 import { AGENT_BRAND, type Brand } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 
-const TEXT: Record<TaskStatus, string> = {
+export const STATUS_TEXT: Record<TaskStatus, string> = {
   queued: "text-queued",
   running: "text-running",
   waiting: "text-waiting",
@@ -53,7 +53,7 @@ export function StatusBadge({ status, className }: { status: TaskStatus; classNa
     <span
       className={cx(
         "inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap",
-        TEXT[status],
+        STATUS_TEXT[status],
         className,
       )}
     >
@@ -96,7 +96,7 @@ export function StatusDot({
       className={cx(
         small ? "size-1.5" : "size-2",
         "inline-flex shrink-0 items-center justify-center transition-colors duration-300",
-        TEXT[status],
+        STATUS_TEXT[status],
         Icon ? "overflow-visible" : cx("rounded-pill", DOT_SHAPE[status]),
         status === "running" && "animate-pulse motion-reduce:animate-none",
         pops > 0 && "av-status-pop",

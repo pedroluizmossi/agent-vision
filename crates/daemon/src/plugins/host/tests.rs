@@ -1085,6 +1085,11 @@ async fn workflow_chama_a_ferramenta_de_um_plugin() {
     let source = "version: 3\nname: com-plugin\nsteps:\n  - {id: a, agent: claude, prompt: oi}\n  - id: eco\n    tool: exemplo__eco\n    inputs: {texto: \"veio do agent: {{ steps.a.output }}\"}\n  - {id: b, agent: claude, prompt: \"use {{ steps.eco.output }}\"}\n";
     std::fs::write(dir.join("com-plugin.yaml"), source).unwrap();
 
+    // O editor vê o que dá para chamar e, do que não dá, o motivo.
+    let project = d.manager.projects().unwrap()[0].id;
+    let (status, listed) = d.call(Method::GET, &format!("/api/workflow-tools?project={project}"), None).await;
+    assert_eq!((status, &listed["tools"], &listed["skipped"][0]["source"]), (200, &json!([]), &json!("plugin:exemplo")), "{listed}");
+
     let refused = run(&d).await;
     assert_eq!(refused.run.status, WorkflowRunStatus::Failed);
     let why = refused.run.error.unwrap();
@@ -1094,6 +1099,10 @@ async fn workflow_chama_a_ferramenta_de_um_plugin() {
     let (status, body) = d.call(Method::PUT, "/api/plugins/exemplo/extensions", Some(policy)).await;
     assert_eq!(status, 200, "{body}");
     d.hosts.sync().await;
+    let (_, listed) = d.call(Method::GET, "/api/workflow-tools", None).await;
+    let names: Vec<_> = listed["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert!(names.contains(&"exemplo__eco"), "{listed}");
+
     let done = run(&d).await;
     assert_eq!(done.run.status, WorkflowRunStatus::Succeeded, "{done:#?}");
     let step = |id: &str| done.steps.iter().find(|s| s.step == id).unwrap();

@@ -44,6 +44,7 @@ import {
   TableIcon,
   WandSparklesIcon,
   XIcon,
+  WorkflowIcon,
 } from "lucide-react";
 import { defineActions, runAction, type ActionContext, type ActionDef } from "@/lib/actions";
 import { panel } from "@/lib/bottom-panel";
@@ -114,6 +115,27 @@ export const APP_ACTIONS: ActionDef[] = [
     icon: CalendarClockIcon,
     keywords: ["schedule", "agenda", "agendamentos", "cron", "recorrência", "recurring"],
   }),
+  go("go.workflows", "/workflows", {
+    title: "workflows.open",
+    icon: WorkflowIcon,
+    keywords: ["workflow", "workflows", "fluxo", "automação", "automation", "passos", "steps"],
+  }),
+  {
+    // Só com a tela de workflows aberta: é ela que mostra o diálogo.
+    id: "workflows.new",
+    title: "workflows.new",
+    icon: WorkflowIcon,
+    category: "tasks",
+    keywords: ["workflow", "fluxo", "novo", "new"],
+  },
+  {
+    // Só com o editor de um workflow aberto e com mudança por salvar.
+    id: "workflows.save",
+    title: "workflows.saveAction",
+    category: "tasks",
+    keys: ["mod+s"],
+    allowIn: ["input", "editor"],
+  },
   go("go.sessions", "/sessions", { title: "palette.sessions", description: "shortcuts.sessions", icon: HistoryIcon, keys: ["g s"] }),
   {
     // O chat como porta de entrada, na tela principal; a pasta começa no projeto da rota, quando ela diz qual é.

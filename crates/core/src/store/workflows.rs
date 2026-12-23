@@ -55,6 +55,8 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
 pub struct WorkflowRunFilter {
     pub project: Option<Uuid>,
     pub status: Option<WorkflowRunStatus>,
+    /// Só as que ainda não acabaram (rodando ou esperando a pessoa).
+    pub open: bool,
     /// Quantas, das mais recentes; até [`MAX_WORKFLOW_RUNS`].
     pub limit: Option<usize>,
 }
@@ -117,11 +119,12 @@ impl Store {
         let mut stmt = conn.prepare(
             "SELECT data FROM workflow_runs
              WHERE (?1 IS NULL OR project = ?1) AND (?2 IS NULL OR status = ?2)
+               AND (NOT ?4 OR status IN ('running', 'waiting_human'))
              ORDER BY started_at DESC, rowid DESC LIMIT ?3",
         )?;
         let project = filter.project.map(|p| p.to_string());
         let status = filter.status.map(WorkflowRunStatus::as_str);
-        let rows = stmt.query_map(params![project, status, limit as i64], |r| r.get::<_, String>(0))?;
+        let rows = stmt.query_map(params![project, status, limit as i64, filter.open], |r| r.get::<_, String>(0))?;
         rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
     }
 
@@ -277,9 +280,14 @@ mod tests {
         let waiting = WorkflowRunFilter { status: Some(WorkflowRunStatus::WaitingHuman), ..Default::default() };
         assert_eq!(ids(waiting), [new.id]);
         let running_p2 =
-            WorkflowRunFilter { project: Some(p2), status: Some(WorkflowRunStatus::Running), limit: Some(1) };
+            WorkflowRunFilter { project: Some(p2), status: Some(WorkflowRunStatus::Running), limit: Some(1), ..Default::default() };
         assert_eq!(ids(running_p2), [other.id]);
         assert_eq!(ids(WorkflowRunFilter { limit: Some(1), ..Default::default() }), [new.id]);
+        // `open`: só as que ainda rodam ou esperam a pessoa.
+        let done = WorkflowRun { status: WorkflowRunStatus::Failed, ..run(p1, 0) };
+        store.save_workflow_run(&done).unwrap();
+        assert_eq!(ids(WorkflowRunFilter { project: Some(p1), ..Default::default() }), [done.id, new.id, old.id]);
+        assert_eq!(ids(WorkflowRunFilter { project: Some(p1), open: true, ..Default::default() }), [new.id, old.id]);
     }
 
     #[test]

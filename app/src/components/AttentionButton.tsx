@@ -1,22 +1,25 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
-import { CircleAlertIcon, CircleXIcon, EyeIcon, InboxIcon, MessageCircleQuestionIcon, XIcon } from "lucide-react";
+import { CircleAlertIcon, CircleXIcon, EyeIcon, InboxIcon, MessageCircleQuestionIcon, WorkflowIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
-import type { Task } from "@/api";
+import type { Task, WorkflowRunItem } from "@/api";
 import { AnswerQuestion } from "@/components/AnswerQuestion";
 import { PermissionCard } from "@/components/PermissionCard";
 import { TaskFace } from "@/components/TaskFace";
 import { asksUser, questionsForUser } from "@/lib/asked-question";
 import { cx } from "@/lib/cx";
 import { useChats, useProjects, useTaskActivity, useTasks } from "@/lib/daemon";
+import { useWorkflowRuns } from "@/lib/daemon/workflows";
 import { useDismissedAttention } from "@/lib/dismissed-attention";
 import { attentionTaskKey, attentionTaskStamp, isAttentionDismissed } from "@/lib/home-tasks";
 import { projectOf } from "@/lib/projects";
 import { taskName } from "@/lib/task-name";
 import { eventsToMessages, openPermission } from "@/lib/transcript";
 import { useScope } from "@/lib/workspaces";
+import { WORKFLOW_RUN_META, runTitle } from "@/lib/workflows";
+import { validateRootSearch } from "@/router-search";
 
 type AttentionKind = "permission" | "question" | "blocked" | "review" | "failed";
 
@@ -53,11 +56,15 @@ const KIND_STYLE: Record<AttentionKind, { icon: typeof EyeIcon; tone: string }> 
   failed: { icon: CircleXIcon, tone: "text-failed" },
 };
 
+const OPEN_RUNS = { open: true };
+const NO_RUNS: WorkflowRunItem[] = [];
+
 const when = (task: Task) => Date.parse(task.finished_at ?? task.created_at);
 
 /**
  * Inbox único de "Aguardando você" no cabeçalho: as perguntas dos agents, que se respondem ali mesmo, as tarefas
- * bloqueadas, as revisões de worktree e as falhas recentes. Dos chats entram só as perguntas.
+ * bloqueadas, as revisões de worktree, as falhas recentes e os workflows parados numa confirmação. Dos chats entram só as
+ * perguntas; da tarefa de um workflow que ainda roda, também: o trabalho dela é de um passo seguinte, e não da pessoa.
  */
 export function AttentionButton() {
   const { t } = useTranslation();
@@ -65,18 +72,23 @@ export function AttentionButton() {
   const scope = useScope();
   const { data: tasks = [] } = useTasks(true, scope.param);
   const { data: chats = [] } = useChats(true, scope.param);
+  const { data: openRuns = NO_RUNS } = useWorkflowRuns(OPEN_RUNS);
   const [dismissed, setDismissed] = useDismissedAttention();
+  const waiting = openRuns.filter((run) => run.status === "waiting_human" && scope.includes(run.project));
 
   const items = useMemo(() => {
-    const talking = chats.map(classify).filter((item) => item?.kind === "permission" || item?.kind === "question");
-    return [...tasks.map(classify), ...talking]
+    const asks = (item: AttentionItem | null) => item?.kind === "permission" || item?.kind === "question";
+    const running = new Set(openRuns.map((run) => run.id));
+    const talking = chats.map(classify).filter(asks);
+    return [...tasks.map(classify).filter((item) => asks(item) || !running.has(item?.task.meta?.[WORKFLOW_RUN_META] ?? "")), ...talking]
       .filter((item): item is AttentionItem => !!item && !isAttentionDismissed(dismissed, attentionTaskKey(item.task.id), attentionTaskStamp(item.task)))
       .sort((a, b) => a.priority - b.priority || when(b.task) - when(a.task))
       .slice(0, 20);
-  }, [tasks, chats, dismissed]);
+  }, [tasks, chats, dismissed, openRuns]);
 
   const urgent = items.some((i) => i.kind === "permission" || i.kind === "blocked" || i.kind === "failed");
-  const label = items.length > 0 ? t("attention.count", { count: items.length }) : t("attention.title");
+  const total = items.length + waiting.length;
+  const label = total > 0 ? t("attention.count", { count: total }) : t("attention.title");
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -85,24 +97,25 @@ export function AttentionButton() {
         title={label}
         className="text-muted-fg hover:text-fg relative gap-1.5 border-transparent bg-transparent px-2 shadow-none aria-expanded:bg-muted"
       >
-        <InboxIcon aria-hidden className={cx("size-4", items.length > 0 && (urgent ? "text-failed" : "text-primary"))} />
-        {items.length > 0 && (
+        <InboxIcon aria-hidden className={cx("size-4", total > 0 && (urgent ? "text-failed" : "text-primary"))} />
+        {total > 0 && (
           <span
             className={cx(
               "rounded-pill px-1.5 text-xs font-medium tabular-nums",
               urgent ? "bg-failed/15 text-failed" : "bg-primary/15 text-primary",
             )}
           >
-            {items.length}
+            {total}
           </span>
         )}
       </PopoverTrigger>
       <PopoverContent className="flex w-96 max-w-[92vw] flex-col gap-2">
         <PopoverTitle>{t("attention.title")}</PopoverTitle>
-        {items.length === 0 ? (
+        {total === 0 ? (
           <p className="text-muted-fg px-1 py-2 text-xs">{t("attention.empty")}</p>
         ) : (
           <ul className="divide-line/60 -mx-1 flex max-h-[70vh] flex-col divide-y overflow-y-auto">
+            {waiting.map((run) => <WorkflowRow key={run.id} run={run} onOpen={() => setOpen(false)} />)}
             {items.map((item) => (
               <AttentionRow
                 key={item.task.id}
@@ -115,6 +128,36 @@ export function AttentionButton() {
         )}
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** Uma execução parada numa confirmação: responder é na execução, onde está o que revisar. Não dá para dispensar: ela espera. */
+function WorkflowRow({ run, onOpen }: { run: WorkflowRunItem; onOpen: () => void }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const project = useProjects().data?.find((p) => p.id === run.project);
+  return (
+    <li className="py-1">
+      <button
+        type="button"
+        aria-label={t("attention.open", { title: runTitle(run) })}
+        onClick={() => {
+          onOpen();
+          void navigate({ to: "/workflows", search: (s) => ({ ...validateRootSearch(s), tab: "runs", run: run.id }) });
+        }}
+        className="hover:bg-muted flex w-full min-w-0 items-start gap-2 rounded-md px-2 py-1.5 text-start text-xs transition-colors"
+      >
+        <WorkflowIcon aria-hidden className="text-muted-fg mt-0.5 size-4 shrink-0" />
+        <span className="min-w-0 flex-1">
+          <span className="text-fg block truncate font-medium">{runTitle(run)}</span>
+          <span className="text-muted-fg mt-0.5 flex items-center gap-1.5">
+            <MessageCircleQuestionIcon aria-hidden className="text-waiting size-3 shrink-0" />
+            <span className="text-waiting shrink-0 font-medium">{t("attention.reason.workflow")}</span>
+            {project && <><span aria-hidden>·</span><span className="truncate">{project.name}</span></>}
+          </span>
+        </span>
+      </button>
+    </li>
   );
 }
 

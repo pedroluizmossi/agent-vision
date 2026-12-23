@@ -11,8 +11,8 @@
 //! - o passo `tool`: nome `<plugin>__<ferramenta>`, argumentos com nome simples e textos escritos certo;
 //! - a pasta de cada passo ([`super::place`]): quem recebe mais de um trabalho isolado diz onde roda, e dois passos que
 //!   escrevem na mesma pasta ao mesmo tempo ganham um aviso;
-//! - os passos `http` e `command`: `effects` obrigatório, escrita (externa ou de arquivos) só com `permission: edit`
-//!   ou maior, host da URL literal e declarado em `effects.network`, programa literal, tetos de prazo e de tamanho, e
+//! - os passos `http` e `command`: `effects` obrigatório, escrita (externa ou de arquivos) só com `permission: full`,
+//!   host da URL literal e declarado em `effects.network`, programa literal, tetos de prazo e de tamanho, e
 //!   `{{ secrets.<nome> }}` só nos cabeçalhos do `http` e no `env` do `command`.
 //!
 //! Cada problema sai com código estável, gravidade, conserto, linha e coluna. [`check_inputs`] confere as entradas
@@ -99,7 +99,7 @@ const EFFECTS_MISSING: Rule =
 const EFFECTS_UNDECLARED: Rule = Rule::error("effects_undeclared", "Ponha o host da URL em `effects.network`.");
 const EFFECTS_INVALID: Rule = Rule::error("effects_invalid", "Corrija o `effects` conforme o tipo do passo.");
 const WRITE_NEEDS_EDIT: Rule =
-    Rule::error("write_needs_edit", "Suba o passo para `permission: edit` ou tire a escrita de `effects`.");
+    Rule::error("write_needs_edit", "Suba o passo para `permission: full` ou tire a escrita de `effects`.");
 const CALL_INVALID: Rule = Rule::error("call_invalid", "Corrija o campo do passo `http`/`command` indicado.");
 const CALL_LIMIT: Rule = Rule::error(
     "call_limit",
@@ -256,7 +256,9 @@ impl Validator<'_> {
         {
             self.push(MAX_PARALLEL_RANGE, "limits.max_parallel", format!("`max_parallel` é {n}; use de 1 a {MAX_PARALLEL}"));
         }
-        if w.limits.max_parallel.is_some() && w.steps.iter().all(|s| s.needs.is_none()) {
+        // O laço com `parallel` também respeita o `max_parallel`, com ou sem `needs`.
+        let alone = |s: &Step| s.needs.is_none() && s.for_each.as_ref().is_none_or(|each| each.workers() == 1);
+        if w.limits.max_parallel.is_some() && w.steps.iter().all(alone) {
             self.push(PARALLEL_WITHOUT_NEEDS, "limits.max_parallel", "`max_parallel` sem `needs` não tem efeito");
         }
     }
@@ -733,14 +735,14 @@ impl Validator<'_> {
         }
     }
 
-    /// Os `effects` de um `http`/`command`: obrigatórios, e quem escreve precisa de `permission: edit` ou maior.
+    /// Os `effects` de um `http`/`command`: obrigatórios, e quem escreve precisa de `permission: full`.
     fn effects<'s>(&mut self, path: &str, step: &'s Step, permission: Permission) -> Option<&'s Effects> {
         let Some(effects) = step.effects() else {
             let message = format!("o passo `{}` não declara `effects` (o que ele toca fora do motor)", step.id);
             self.push(EFFECTS_MISSING, path, message);
             return None;
         };
-        if effects.writes() && permission < Permission::Edit {
+        if effects.writes() && permission < Permission::Full {
             let message = "o passo declara escrita em `effects`, mas o teto é `read-only`";
             self.push(WRITE_NEEDS_EDIT, &format!("{path}.effects"), message);
         }

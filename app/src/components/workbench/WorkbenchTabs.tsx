@@ -27,6 +27,7 @@ import {
   TableIcon,
   XIcon,
   type LucideIcon,
+  WorkflowIcon,
 } from "lucide-react";
 import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator } from "@ui-sdk/react/menu";
 import { AGENT_LABEL, isAgentKind, type AgentKind, type Bot, type Project, type Task, type TaskStatus } from "@/api";
@@ -74,6 +75,7 @@ const STATIC_ROUTES: Record<string, { labelKey: string; Icon: LucideIcon }> = {
   "/agents": { labelKey: "presets.title", Icon: BotIcon },
   "/links": { labelKey: "links.action.open", Icon: LinkIcon },
   "/schedules": { labelKey: "nav.agenda", Icon: CalendarClockIcon },
+  "/workflows": { labelKey: "nav.workflows", Icon: WorkflowIcon },
   "/search": { labelKey: "search.title", Icon: SearchIcon },
   "/compare": { labelKey: "compare.title", Icon: Columns2Icon },
   "/sessions": { labelKey: "palette.sessions", Icon: HistoryIcon },
@@ -118,6 +120,9 @@ function resolveTabMeta(
       status: task?.status,
     };
   }
+
+  const workflowName = /^\/workflows\/([^/]+)$/.exec(tab.key)?.[1];
+  if (workflowName) return { label: workflowName, tooltip: `${t("nav.workflows")} · ${workflowName}`, Icon: WorkflowIcon };
 
   const projectConvMatch = /^\/projects\/([^/]+)\/conversation$/.exec(tab.key);
   if (projectConvMatch) {

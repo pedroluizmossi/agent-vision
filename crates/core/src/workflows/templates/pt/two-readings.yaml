@@ -1,0 +1,46 @@
+version: 3
+name: modelo
+title: Duas leituras em paralelo
+description: Dois modelos analisam a mesma questão ao mesmo tempo, sem ver um ao outro, e um terceiro passo junta as respostas.
+inputs:
+  - { id: questao, prompt: O que analisar, type: text, required: true }
+limits: { max_duration: 45m, max_parallel: 2 }
+steps:
+  - id: primeira
+    name: Primeira leitura
+    level: standard # para comparar duas CLIs, use `agent: claude` aqui e `agent: codex` na outra
+    permission: read-only
+    timeout: 15m
+    needs: [] # não depende de ninguém: roda junto com a outra
+    prompt: |
+      Analise a questão abaixo neste projeto. Você só lê. Cite `arquivo:linha` em cada conclusão.
+
+      {{ inputs.questao }}
+  - id: segunda
+    name: Segunda leitura
+    level: strong
+    permission: read-only
+    timeout: 15m
+    needs: []
+    prompt: |
+      Analise a questão abaixo neste projeto. Você só lê. Cite `arquivo:linha` em cada conclusão.
+
+      {{ inputs.questao }}
+  - id: juntar
+    name: Juntar as leituras
+    level: standard
+    permission: read-only
+    timeout: 15m
+    needs: [primeira, segunda] # espera as duas
+    prompt: |
+      Junte as duas análises abaixo numa resposta só para a questão. Onde uma contradiz a outra, confira no código e diga quem
+      está certa.
+
+      Questão:
+      {{ inputs.questao }}
+
+      Primeira:
+      {{ steps.primeira.output }}
+
+      Segunda:
+      {{ steps.segunda.output }}

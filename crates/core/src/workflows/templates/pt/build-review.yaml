@@ -1,0 +1,50 @@
+version: 3
+name: modelo
+title: Implementar, revisar e corrigir
+description: Um agent implementa numa cópia isolada, outro revisa o diff e, só se houver problema, um último passo corrige.
+inputs:
+  - { id: pedido, prompt: O que implementar, type: text, required: true }
+limits: { max_duration: 150m }
+steps:
+  - id: implementar
+    name: Implementar
+    level: standard
+    permission: full
+    worktree: true # os passos seguintes continuam nesta mesma cópia
+    timeout: 60m
+    prompt: |
+      Implemente o pedido abaixo e teste o que mudou.
+
+      {{ inputs.pedido }}
+  - id: revisar
+    name: Revisar o diff
+    level: strong
+    permission: read-only
+    timeout: 20m
+    output:
+      format: json
+      schema:
+        type: object
+        required: [aprovado, problemas]
+        properties:
+          aprovado: { type: boolean }
+          problemas: { type: array, items: { type: string } }
+    prompt: |
+      Revise o que foi feito para o pedido abaixo. Você só lê: não edite arquivos.
+      Aponte só problema real, com `arquivo:linha` e a correção. Sem problema, `aprovado` é true e a lista vai vazia.
+
+      {{ inputs.pedido }}
+  - id: corrigir
+    name: Corrigir
+    level: standard
+    when: steps.revisar.json.aprovado == false # aprovado, este passo é pulado
+    permission: full
+    timeout: 45m
+    prompt: |
+      A revisão achou problemas no que foi feito para o pedido abaixo. Corrija cada um e teste de novo.
+
+      Pedido:
+      {{ inputs.pedido }}
+
+      Problemas:
+      {{ steps.revisar.json.problemas }}

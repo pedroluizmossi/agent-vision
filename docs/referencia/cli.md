@@ -825,7 +825,7 @@ av token rotate
 
 ### `av token create`
 
-Cria um token com escopo para um sistema externo. O valor aparece uma única vez: o daemon guarda só o hash. Escopos: tasks:read, tasks:write, tasks:delete, worktrees:write, projects:read, projects:write, projects:clone, presets:read, presets:write, events:read, work_items:read, work_items:write, stats:read.
+Cria um token com escopo para um sistema externo. O valor aparece uma única vez: o daemon guarda só o hash. Escopos: tasks:read, tasks:write, tasks:delete, worktrees:write, projects:read, projects:write, projects:clone, presets:read, presets:write, events:read, work_items:read, work_items:write, workflows:read, workflows:run, stats:read.
 
 ```sh
 av token create [opções] <NAME>

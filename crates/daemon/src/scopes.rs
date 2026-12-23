@@ -38,6 +38,8 @@ pub const ALL: &[(&str, &str)] = &[
     ("events:read", "Seguir o feed de mudanças (/api/changes), o WebSocket do barramento e ver os jobs dos escopos que o token tem"),
     ("work_items:read", "Ler as fontes, a lista e o detalhe dos work items de um projeto"),
     ("work_items:write", "Comentar na issue ou work item de origem de uma tarefa e mudar o estado de um item"),
+    ("workflows:read", "Ler os workflows, os modelos e as execuções, e conferir o texto de um workflow"),
+    ("workflows:run", "Rodar, cancelar e retomar workflows (executa código: cada passo roda com o acesso que o workflow pede)"),
     ("stats:read", "Ler uso, estatísticas, limites das contas e as sessões locais das CLIs"),
 ];
 
@@ -145,6 +147,17 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("POST", "/api/tasks/{id}/source/comment", "work_items:write"),
     ("POST", "/api/projects/{id}/work-items/{item}/state", "work_items:write"),
     ("POST", "/api/work-watch/seen", "work_items:write"),
+    // workflows:read. Criar, gravar e apagar são só do mestre: o que está na biblioteca roda com o acesso que pede.
+    ("GET", "/api/workflows", "workflows:read"),
+    ("GET", "/api/workflows/{name}", "workflows:read"),
+    ("GET", "/api/workflow-templates", "workflows:read"),
+    ("POST", "/api/workflow-check", "workflows:read"),
+    ("GET", "/api/workflow-runs", "workflows:read"),
+    ("GET", "/api/workflow-runs/{id}", "workflows:read"),
+    // workflows:run. Responder uma confirmação (`/answer`) é só da pessoa: fica sem linha.
+    ("POST", "/api/workflows/{name}/run", "workflows:run"),
+    ("POST", "/api/workflow-runs/{id}/cancel", "workflows:run"),
+    ("POST", "/api/workflow-runs/{id}/resume", "workflows:run"),
     // stats:read
     ("GET", "/api/projects/{id}/deliveries", "tasks:read"),
     ("GET", "/api/stats/usage", "stats:read"),

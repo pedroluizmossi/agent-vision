@@ -120,24 +120,27 @@ impl Workflow {
 }
 
 /// Um campo do formulário de execução.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "WorkflowInput")]
 pub struct Input {
     pub id: String,
     /// A pergunta mostrada no formulário.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub prompt: Option<String>,
     #[serde(rename = "type")]
     pub kind: InputKind,
     pub required: bool,
     /// Padrão como texto (`true`/`false` num `bool`).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub default: Option<String>,
-    /// As opções de um `choice`.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    /// As opções de um `choice`; vazio nos outros tipos.
     pub choices: Vec<String>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "WorkflowInputKind")]
 #[serde(rename_all = "snake_case")]
 pub enum InputKind {
     /// Uma linha de texto.
@@ -462,6 +465,20 @@ pub enum StepKind {
     Tool(ToolStep),
 }
 
+impl StepKind {
+    /// Como o arquivo escreve o tipo (`type:`).
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            StepKind::Agent(_) => "agent",
+            StepKind::Confirm(_) => "confirm",
+            StepKind::Reduce(_) => "reduce",
+            StepKind::Http(_) => "http",
+            StepKind::Command(_) => "command",
+            StepKind::Tool(_) => "tool",
+        }
+    }
+}
+
 /// O passo `type: http`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct HttpStep {
@@ -484,7 +501,7 @@ pub struct HttpStep {
     pub expect: Vec<u16>,
     /// Aceita endereço privado e de loopback (e `http://` sem TLS, só para eles).
     pub allow_private: bool,
-    /// O teto do passo: com escrita externa, `edit` ou maior.
+    /// O teto do passo: com escrita externa, `full`.
     pub permission: Permission,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effects: Option<Effects>,
@@ -555,7 +572,7 @@ pub struct CommandStep {
     /// Teto de stdout e de stderr, cada um, em bytes (padrão [`COMMAND_DEFAULT_MAX_OUTPUT`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_output: Option<u64>,
-    /// O teto do passo: com escrita (arquivos ou externa), `edit` ou maior.
+    /// O teto do passo: com escrita (arquivos ou externa), `full`.
     pub permission: Permission,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effects: Option<Effects>,
@@ -585,7 +602,7 @@ pub struct Effects {
 }
 
 impl Effects {
-    /// Se o passo declara que escreve (fora da máquina ou nos arquivos): pede `permission: edit` ou maior.
+    /// Se o passo declara que escreve (fora da máquina ou nos arquivos): pede `permission: full`.
     pub fn writes(&self) -> bool {
         self.files == FileAccess::Write || self.external_writes.values().any(|actions| !actions.is_empty())
     }
@@ -709,15 +726,15 @@ pub struct AgentStep {
     pub output: Output,
 }
 
-/// O teto de autonomia de um passo. A tarefa nunca recebe mais que isso.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+/// O teto de autonomia de um passo, nos dois níveis do agent-vision (ADR 0050). A tarefa nunca recebe mais que isso.
+/// `edit` e `unattended`, do formato original, são lidos como `full`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "WorkflowPermission")]
 #[serde(rename_all = "kebab-case")]
 pub enum Permission {
     #[default]
     ReadOnly,
-    Edit,
-    /// Sem ninguém para aprovar nada: `full`.
-    Unattended,
+    Full,
 }
 
 impl Permission {
@@ -725,17 +742,14 @@ impl Permission {
     pub fn as_str(self) -> &'static str {
         match self {
             Permission::ReadOnly => "read-only",
-            Permission::Edit => "edit",
-            Permission::Unattended => "unattended",
+            Permission::Full => "full",
         }
     }
 
     pub fn autonomy(self) -> Autonomy {
         match self {
             Permission::ReadOnly => Autonomy::ReadOnly,
-            // Sem o nível `edit` (ADR 0050), o passo que escreve roda em `full`.
-            Permission::Edit => Autonomy::Full,
-            Permission::Unattended => Autonomy::Full,
+            Permission::Full => Autonomy::Full,
         }
     }
 }

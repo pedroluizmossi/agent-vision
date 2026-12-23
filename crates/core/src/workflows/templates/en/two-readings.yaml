@@ -1,0 +1,46 @@
+version: 3
+name: template
+title: Two readings in parallel
+description: Two models analyse the same question at the same time, without seeing each other, and a third step joins the answers.
+inputs:
+  - { id: question, prompt: What to analyse, type: text, required: true }
+limits: { max_duration: 45m, max_parallel: 2 }
+steps:
+  - id: first
+    name: First reading
+    level: standard # to compare two CLIs, use `agent: claude` here and `agent: codex` in the other
+    permission: read-only
+    timeout: 15m
+    needs: [] # depends on nobody: runs together with the other
+    prompt: |
+      Analyse the question below in this project. You only read. Cite `file:line` for each conclusion.
+
+      {{ inputs.question }}
+  - id: second
+    name: Second reading
+    level: strong
+    permission: read-only
+    timeout: 15m
+    needs: []
+    prompt: |
+      Analyse the question below in this project. You only read. Cite `file:line` for each conclusion.
+
+      {{ inputs.question }}
+  - id: join
+    name: Join the readings
+    level: standard
+    permission: read-only
+    timeout: 15m
+    needs: [first, second] # waits for both
+    prompt: |
+      Join the two analyses below into a single answer to the question. Where one contradicts the other, check the code and say
+      which one is right.
+
+      Question:
+      {{ inputs.question }}
+
+      First:
+      {{ steps.first.output }}
+
+      Second:
+      {{ steps.second.output }}

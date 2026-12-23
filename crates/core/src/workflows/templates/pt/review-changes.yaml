@@ -1,0 +1,20 @@
+version: 3
+name: modelo
+title: Revisar as mudanças
+description: Um agent lê o que ainda não foi commitado na pasta do projeto e aponta problemas, sem editar nada.
+limits: { max_duration: 20m }
+steps:
+  - id: revisar
+    name: Revisar as mudanças
+    level: strong
+    permission: read-only
+    timeout: 15m
+    prompt: |
+      Revise as mudanças ainda sem commit deste projeto. Você só lê: não edite arquivos.
+      Aponte erros, riscos e o que falta testar, cada item com `arquivo:linha` e uma frase. Sem problema, diga isso.
+
+      Arquivos que mudaram:
+      {{ git.diff_stat }}
+
+      O diff:
+      {{ git.diff }}

@@ -1743,6 +1743,16 @@ pub enum BusMessage {
     /// execução. Só o id: o cliente relê a lista (`GET /api/tasks/{id}/assistant/actions`). O daemon só repassa
     /// ao token mestre.
     AssistantActions { task_id: Uuid },
+    /// Um workflow foi criado, salvo ou apagado: o cliente relê a lista (`GET /api/workflows`).
+    WorkflowsChanged,
+    /// Uma execução de workflow andou: um passo começou ou terminou, uma confirmação abriu, ela acabou. O cliente relê a
+    /// execução (`GET /api/workflow-runs/{id}`). `notice` vem só quando há o que avisar à pessoa. O daemon só repassa a
+    /// quem lê workflows.
+    WorkflowRunChanged {
+        run: Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        notice: Option<crate::workflows::WorkflowNotice>,
+    },
 }
 
 /// Sessão local de uma CLI citada num aviso do barramento.

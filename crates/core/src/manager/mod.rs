@@ -125,8 +125,8 @@ pub use deliveries::Reader;
 pub use live::PermissionAnswer;
 pub use terminal::TerminalTurn;
 pub use workflows::{
-    ConfirmAnswer, ExternalRequest, ExternalResult, ExternalStep, WorkflowInfo, WorkflowOrigin, WorkflowRequest, WorkflowRunDetail,
-    WorkflowSteps, WorkflowWait,
+    ConfirmAnswer, ExternalRequest, ExternalResult, ExternalStep, WorkflowFile, WorkflowInfo, WorkflowOrigin, WorkflowRequest,
+    WorkflowRunDetail, WorkflowSteps, WorkflowWait,
 };
 pub use services::TaskServices;
 pub use browse::{DirEntry, DirListing, FoundProject, ProjectDiscovery};
@@ -183,6 +183,9 @@ pub enum ManagerError {
     /// Agendamento que não existe (`crate::schedules`).
     #[error("agendamento não encontrado: {0}")]
     ScheduleNotFound(Uuid),
+    /// Workflow (pelo nome) ou execução de workflow (pelo id) que não existe.
+    #[error("{0}")]
+    WorkflowNotFound(String),
     /// Apagar um vínculo que algum bot usa; a mensagem diz quais.
     #[error("{0}")]
     LinkInUse(String),
@@ -223,6 +226,7 @@ impl ManagerError {
             ManagerError::JobNotFound(_) => "job_not_found",
             ManagerError::BotNotFound(_) => "bot_not_found",
             ManagerError::ScheduleNotFound(_) => "schedule_not_found",
+            ManagerError::WorkflowNotFound(_) => "workflow_not_found",
             ManagerError::LinkInUse(_) => "link_in_use",
             ManagerError::ModelBlocked(_) => "model_blocked",
             ManagerError::PublishWarn(_) => "publish_warn",

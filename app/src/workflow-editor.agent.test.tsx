@@ -1,0 +1,196 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { createAgent } from "@ui-sdk/react/agent";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { ApiError, api, type WorkflowInfo, type WorkflowText } from "@/api";
+import { runAction } from "@/lib/actions";
+import { createAppRouter } from "@/router";
+import { taskCountsDefaults } from "@/test/fixtures";
+
+const agent = createAgent();
+const now = new Date().toISOString();
+const SOURCE = `version: 3
+name: propor
+title: Propor e aplicar
+steps:
+  - id: propor
+    name: Propor a mudança
+    level: strong
+    permission: read-only
+    prompt: Proponha.
+  - id: aplicar
+    name: Aplicar
+    level: standard
+    permission: full
+    worktree: true # numa cópia
+    prompt: Aplique {{ steps.propor.output }}
+`;
+const info: WorkflowInfo = { name: "propor", title: "Propor e aplicar", steps: 2, permission: "full", errors: [], inputs: [] };
+const text = (source = SOURCE, hash = "h1"): WorkflowText => ({ name: "propor", source, hash, diagnostics: [] });
+
+beforeEach(() => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    send() {}
+    close() {}
+  });
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
+  vi.spyOn(api, "projects").mockResolvedValue([{ id: "p-loja", name: "Loja", path: "/src/loja", created_at: now }]);
+  vi.spyOn(api, "workspaces").mockResolvedValue([]);
+  vi.spyOn(api, "presets").mockResolvedValue([]);
+  vi.spyOn(api, "jobs").mockResolvedValue([]);
+  vi.spyOn(api, "models").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([{ kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true }]);
+  vi.spyOn(api, "workflows").mockResolvedValue([info]);
+  vi.spyOn(api, "workflow").mockResolvedValue(text());
+  vi.spyOn(api, "checkWorkflow").mockResolvedValue([]);
+  vi.spyOn(api, "workflowTools").mockResolvedValue({ tools: [], skipped: [] });
+});
+
+afterEach(() => {
+  localStorage.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+async function openEditor() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/workflows/propor"] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  await screen.findByRole("heading", { level: 1, name: "Propor e aplicar" });
+  return router;
+}
+
+const type = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
+const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+/** Abre um passo pelo desenho e devolve os campos dele. */
+async function openStep(name: string) {
+  fireEvent.click(await screen.findByRole("button", { name: new RegExp(`${name}`), pressed: false }));
+  return within(await screen.findByRole("region", { name: `Passo ${name}` }));
+}
+async function yaml() {
+  expect((await agent.act({ steps: [{ ref: "Visão", action: "setValue", args: ["yaml"] }] })).ok).toBe(true);
+  return (await screen.findByRole("textbox", { name: "YAML de Propor e aplicar" })) as HTMLTextAreaElement;
+}
+
+test("mudar um campo no desenho muda o YAML e grava com o texto de que partiu", async () => {
+  const save = vi.spyOn(api, "saveWorkflow").mockImplementation(async (name, source) => ({ name, source, hash: "h2", diagnostics: [] }));
+  await openEditor();
+  expect(button("Salvar").disabled).toBe(true);
+  const fields = await openStep("Aplicar");
+  type(fields.getByRole("textbox", { name: "O que fazer" }), "Aplique e teste.\nDiga o que mudou.");
+  expect((await agent.act({ steps: [{ ref: "Acesso", action: "setValue", args: ["read-only"] }] })).ok).toBe(true);
+  expect(button("Rodar").disabled, "salve antes de rodar").toBe(true);
+  const expected = SOURCE.replace("permission: full", "permission: read-only")
+    .replace("prompt: Aplique {{ steps.propor.output }}", "prompt: |\n      Aplique e teste.\n      Diga o que mudou.");
+  expect((await yaml()).value).toBe(expected);
+  fireEvent.click(button("Salvar"));
+  await waitFor(() => expect(save).toHaveBeenCalledWith("propor", expected, "h1"));
+  await screen.findByText("propor.yaml · Salvo");
+  expect(button("Rodar").disabled).toBe(false);
+});
+
+test("escolher quem faz tira as outras formas de dizer, e o menu insere o que o passo pode citar", async () => {
+  await openEditor();
+  const fields = await openStep("Aplicar");
+  expect((await agent.act({ steps: [{ ref: "Quem faz", action: "setValue", args: ["agent:claude"] }] })).ok).toBe(true);
+  fireEvent.click(fields.getByRole("button", { name: "Inserir em O que fazer" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "steps.propor.output" }));
+  const { value } = await yaml();
+  expect(value).toContain("agent: claude\n");
+  expect(value).not.toContain("level: standard");
+  expect(value.match(/\{\{ steps\.propor\.output \}\}/g)).toHaveLength(2);
+});
+
+test("acrescentar, renomear e tirar um passo", async () => {
+  await openEditor();
+  await openStep("Propor a mudança");
+  fireEvent.click(button("Acrescentar passo"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Confirmação/ }));
+  // Entra logo depois do escolhido, revisando a resposta dele, e já fica aberto.
+  const confirm = within(await screen.findByRole("region", { name: "Passo Você confirma" }));
+  fireEvent.click(confirm.getByRole("button", { name: "Condições e mais" }));
+  const id = confirm.getByRole("textbox", { name: "Id do passo" });
+  type(id, "ok");
+  fireEvent.blur(id);
+  let area = await yaml();
+  expect(area.value).toMatch(/- id: ok\n    name: Você confirma\n    type: confirm\n    message: Posso continuar\?\n    reviews: propor\n  - id: aplicar/);
+  expect((await agent.act({ steps: [{ ref: "Visão", action: "setValue", args: ["draw"] }] })).ok).toBe(true);
+  fireEvent.click(within(await screen.findByRole("region", { name: "Passo Você confirma" })).getByRole("button", { name: "Tirar passo" }));
+  area = await yaml();
+  expect(area.value).toBe(SOURCE);
+  await screen.findByText("propor.yaml · Salvo");
+});
+
+test("um passo de plugin escolhe a ferramenta e preenche o que ela pede, com o tipo certo", async () => {
+  vi.spyOn(api, "workflowTools").mockResolvedValue({
+    tools: [{ name: "github__comentar", description: "Comenta num PR.", inputSchema: { type: "object", required: ["pr"], properties: { pr: { type: "integer" }, texto: { type: "string" } } } }],
+    skipped: [{ source: "plugin:jira", reason: "ferramentas sem preset não autorizadas" }],
+  });
+  await openEditor();
+  fireEvent.click(button("Acrescentar passo"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Ferramenta de plugin/ }));
+  const fields = within(await screen.findByRole("region", { name: "Passo Ferramenta de plugin" }));
+  expect(await fields.findByText("jira: ferramentas sem preset não autorizadas")).toBeTruthy();
+  expect((await agent.act({ steps: [{ ref: "Ferramenta", action: "setValue", args: ["github__comentar"] }] })).ok).toBe(true);
+  type(await fields.findByRole("textbox", { name: "pr" }), "12");
+  type(fields.getByRole("textbox", { name: "texto (opcional)" }), "Pronto");
+  expect((await yaml()).value).toContain("tool: github__comentar\n    inputs: { pr: 12, texto: Pronto }");
+});
+
+test("os problemas do daemon aparecem no passo e na lista, e impedem de rodar", async () => {
+  vi.spyOn(api, "checkWorkflow").mockResolvedValue([
+    { code: "invalid_level", severity: "error", message: "nível desconhecido", fix: "Use `light`.", path: "steps[1].level", line: 12, col: 5 },
+  ]);
+  await openEditor();
+  const problems = within(await screen.findByRole("list", { name: "Problemas" }));
+  await waitFor(() => expect(button("Rodar").disabled).toBe(true));
+  fireEvent.click(problems.getByRole("button", { name: /Linha 12: nível desconhecido/ }));
+  expect(await screen.findByRole("region", { name: "Passo Aplicar" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Tem erros.*Aplicar/, pressed: true })).toBeTruthy();
+});
+
+test("o workflow mudou em outro lugar: nada é gravado por cima sem a pessoa pedir", async () => {
+  const theirs = text(SOURCE.replace("Proponha.", "Proponha outra coisa."), "h9");
+  const save = vi.spyOn(api, "saveWorkflow").mockRejectedValueOnce(new ApiError("mudou", 409, "conflict"));
+  await openEditor();
+  type((await openStep("Aplicar")).getByRole("textbox", { name: "Nome do passo" }), "Meu nome");
+  vi.spyOn(api, "workflow").mockResolvedValue(theirs);
+  fireEvent.click(button("Salvar"));
+  const alert = within((await screen.findByText(/mudou em outra janela/)).closest("[role=alert]") as HTMLElement);
+  save.mockImplementation(async (name, source) => ({ name, source, hash: "h10", diagnostics: [] }));
+  fireEvent.click(alert.getByRole("button", { name: "Salvar o meu por cima" }));
+  await waitFor(() => expect(save).toHaveBeenLastCalledWith("propor", expect.stringContaining("Meu nome"), undefined));
+  await waitFor(() => expect(screen.queryByText(/mudou em outra janela/)).toBeNull());
+});
+
+test("sair com mudança por salvar pede confirmação, e Ctrl+S salva", async () => {
+  const save = vi.spyOn(api, "saveWorkflow").mockImplementation(async (name, source) => ({ name, source, hash: "h2", diagnostics: [] }));
+  const router = await openEditor();
+  type((await openStep("Aplicar")).getByRole("textbox", { name: "Nome do passo" }), "Outro nome");
+  fireEvent.click(screen.getByRole("link", { name: "Voltar aos workflows" }));
+  const dialog = within(await screen.findByRole("alertdialog", { name: "Sair sem salvar?" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Continuar editando" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(router.state.location.pathname).toBe("/workflows/propor");
+  runAction("workflows.save");
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  await screen.findByText("propor.yaml · Salvo");
+  fireEvent.click(screen.getByRole("link", { name: "Voltar aos workflows" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/workflows"));
+});
+
+test("sem passo escolhido, os campos são os do workflow: nome, limites e entradas", async () => {
+  await openEditor();
+  const settings = within(screen.getByRole("region", { name: "Workflow" }));
+  type(settings.getByRole("textbox", { name: "Descrição" }), "Propõe e aplica.");
+  fireEvent.click(settings.getByRole("button", { name: "Acrescentar entrada" }));
+  const input = within(await settings.findByRole("listitem", { name: "O que perguntar ao rodar" }));
+  type(input.getByRole("textbox", { name: "Pergunta" }), "Qual módulo?");
+  const { value } = await yaml();
+  expect(value).toContain("title: Propor e aplicar\ndescription: Propõe e aplica.\ninputs:\n  - { id: entrada, prompt: Qual módulo?, type: text, required: true }\nsteps:");
+});

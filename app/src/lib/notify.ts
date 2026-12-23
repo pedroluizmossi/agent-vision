@@ -3,9 +3,10 @@ import { costText, taskCost, taskParts } from "@/lib/cost";
 import { questionText } from "@/lib/asked-question";
 import { dndUntil } from "@/lib/dnd";
 import { toast } from "@ui-sdk/react/toast";
-import { AGENT_LABEL, type Job, type Task, type WorkItemChange } from "@/api";
+import { AGENT_LABEL, type Job, type Task, type WorkflowNotice, type WorkItemChange } from "@/api";
 import { money } from "@/lib/format";
 import { loadUserSettings, type UserSettings } from "@/lib/user-settings";
+import { WORKFLOW_RUN_META } from "@/lib/workflows";
 
 /** Fim de tarefa que pode gerar aviso. `review`: concluída com a worktree aberta, à espera de merge. */
 export type NotifyEvent = "completed" | "failed" | "cancelled" | "review";
@@ -162,6 +163,8 @@ export function notifyTaskFinished(task: Task) {
   // Terminou o turno perguntando ao usuário: o aviso é o da pergunta, com o texto dela.
   const asked = questionText(task);
   if (asked) return notifyApproval(task, asked);
+  // O fim de um passo não é notícia: quem avisa é a execução do workflow, uma vez só (`notifyWorkflow`).
+  if (task.meta?.[WORKFLOW_RUN_META]) return;
   if (dndUntil()) return;
   const delivery = planNotification(task, loadUserSettings(), {
     focused: document.hasFocus(),
@@ -200,6 +203,25 @@ export function notifyApproval(task: Task, question?: string) {
   if (!delivery) return;
   const body = question?.slice(0, 200) || task.role || task.prompt.split("\n", 1)[0].slice(0, 120);
   deliver(delivery, i18next.t("notify.approval", { agent: AGENT_LABEL[task.agent] }), body);
+}
+
+const WORKFLOW_EVENT = { succeeded: "completed", failed: "failed", cancelled: "cancelled" } as const;
+
+/** Decide se e como avisar que uma execução de workflow espera a pessoa ou acabou. Pura, como `planNotification`. */
+export function planWorkflowNotification(status: WorkflowNotice["status"], settings: UserSettings, view: ViewState): Delivery | null {
+  if (status === "waiting_human") return planApprovalNotification(settings, view);
+  if (status === "running") return null;
+  return planNotification({ status: WORKFLOW_EVENT[status], parent_id: null }, settings, view);
+}
+
+/** Avisa que uma execução espera a resposta da pessoa ou acabou, pelas mesmas escolhas dos avisos de tarefas. */
+export function notifyWorkflow(run: string, notice: WorkflowNotice) {
+  if (dndUntil()) return;
+  const delivery = planWorkflowNotification(notice.status, loadUserSettings(), {
+    focused: document.hasFocus(),
+    viewing: location.hash.includes(run),
+  });
+  if (delivery) deliver(delivery, i18next.t(`notify.workflow.${notice.status}`, { name: notice.workflow }), notice.detail);
 }
 
 /** Dispara um aviso de exemplo com as escolhas do rascunho, ainda não salvas. */

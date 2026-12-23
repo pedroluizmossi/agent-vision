@@ -1,0 +1,37 @@
+version: 3
+name: template
+title: Propose, confirm and apply
+description: An agent proposes the change, you confirm it, and only then another step edits the files, in an isolated copy.
+inputs:
+  - { id: request, prompt: What to change, type: text, required: true }
+limits: { max_duration: 90m }
+steps:
+  - id: propose
+    name: Propose the change
+    level: strong
+    permission: read-only
+    timeout: 20m
+    prompt: |
+      Read the project and propose how to fulfil the request below, without editing anything.
+      List the files that change and what changes in each one.
+
+      {{ inputs.request }}
+  - id: confirm
+    name: You confirm
+    type: confirm
+    message: Read the proposal. Approving applies the change; redoing asks for another proposal with your comment.
+    reviews: propose
+  - id: apply
+    name: Apply the change
+    level: standard
+    permission: full
+    worktree: true # works in a copy: the project folder only changes when you merge
+    timeout: 60m
+    prompt: |
+      Make the change proposed and approved below, and nothing beyond it. Test what changed.
+
+      Request:
+      {{ inputs.request }}
+
+      Approved proposal:
+      {{ steps.propose.output }}

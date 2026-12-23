@@ -7,7 +7,7 @@
 //! - **Confirmação** (passo `confirm`): a linha guarda a pergunta aberta (`ask`); enquanto alguma está aberta, a
 //!   execução fica `waiting_human`, e o tempo parado (`waited_secs`, `waiting_since`) não conta no `max_duration`.
 //! - **Refazer**: o passo revisado e os que dependem dele voltam a `pending` com `round` mais um (o `client_ref` da
-//!   tarefa nova muda com ele); o revisado leva o comentário da pessoa em `feedback`.
+//!   tarefa nova muda com ele); o revisado leva o comentário da pessoa em `feedback` e a resposta recusada em `previous`.
 //! - **Correção**: a resposta fora do formato é pedida de novo à mesma tarefa, e o passo segue `running` (`corrections`).
 //! - **Retomada**: a execução nova guarda de qual veio (`resumed_from`), e o passo reaproveitado também.
 
@@ -33,11 +33,14 @@ pub struct WorkflowRun {
     pub id: Uuid,
     /// O `name` do workflow.
     pub workflow: String,
+    /// O `title` do workflow no começo da execução.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     /// SHA-256 do YAML que rodou.
     pub hash: String,
     /// O YAML que rodou, copiado no começo (como a tarefa copia o preset, ADR 0006): editar o workflow nunca muda uma
-    /// execução que já existe.
-    #[serde(default)]
+    /// execução que já existe. Fica de fora da lista de execuções.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source: String,
     /// O projeto em cuja pasta a execução roda.
     pub project: Uuid,
@@ -86,6 +89,7 @@ impl WorkflowRun {
         WorkflowRun {
             id: Uuid::new_v4(),
             workflow: workflow.into(),
+            title: None,
             hash: sha256_hex(source),
             source: source.to_owned(),
             project,
@@ -99,6 +103,11 @@ impl WorkflowRun {
             resumed_from: None,
             origin: None,
         }
+    }
+
+    /// Como a pessoa conhece o workflow: o título, ou o nome sem ele.
+    pub fn label(&self) -> &str {
+        self.title.as_deref().map(str::trim).filter(|t| !t.is_empty()).unwrap_or(&self.workflow)
     }
 
     /// Para o relógio do prazo: a execução passa a esperar uma pessoa.
@@ -153,6 +162,27 @@ impl WorkflowRunStatus {
     /// Se a execução acabou (não volta a rodar sozinha; retomar é uma execução nova).
     pub fn is_finished(self) -> bool {
         !matches!(self, WorkflowRunStatus::Running | WorkflowRunStatus::WaitingHuman)
+    }
+}
+
+/// O que avisar à pessoa sobre uma execução: ela espera uma resposta ou acabou. Vai no barramento.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct WorkflowNotice {
+    /// Como a pessoa conhece o workflow ([`WorkflowRun::label`]).
+    pub workflow: String,
+    /// `waiting_human` (uma confirmação abriu) ou como a execução acabou.
+    pub status: WorkflowRunStatus,
+    /// O começo da pergunta, ou por que a execução falhou.
+    pub detail: String,
+}
+
+impl WorkflowNotice {
+    /// Caracteres do `detail`: é o corpo de uma notificação.
+    const MAX_DETAIL: usize = 200;
+
+    pub fn new(run: &WorkflowRun, status: WorkflowRunStatus, detail: &str) -> Self {
+        WorkflowNotice { workflow: run.label().to_owned(), status, detail: detail.chars().take(Self::MAX_DETAIL).collect() }
     }
 }
 
@@ -248,12 +278,26 @@ pub struct WorkflowStepRun {
     /// O comentário da pessoa que pediu para refazer o passo (vazio: pediu sem comentário). Vai no prompt.
     #[serde(default)]
     pub feedback: Option<String>,
+    /// A saída que a pessoa recusou ao pedir para refazer: vai no prompt com o comentário, porque a tarefa nova não a viu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous: Option<String>,
     /// No passo `confirm`: a pergunta aberta para a pessoa. Vazio quando não espera ninguém.
     #[serde(default)]
-    pub ask: Option<String>,
+    pub ask: Option<WorkflowAsk>,
     /// A saída foi reaproveitada da execução retomada (o id dela).
     #[serde(default)]
     pub resumed_from: Option<Uuid>,
+}
+
+/// A pergunta aberta de um passo `confirm`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct WorkflowAsk {
+    /// A mensagem do passo, já com as referências trocadas. Pode trazer texto de um agent: é conteúdo não confiável.
+    pub message: String,
+    /// O passo cuja saída a pessoa revisa, e que ela pode mandar refazer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviews: Option<String>,
 }
 
 impl WorkflowStepRun {
@@ -277,16 +321,19 @@ impl WorkflowStepRun {
             outputs: None,
             round: 0,
             feedback: None,
+            previous: None,
             ask: None,
             resumed_from: None,
         }
     }
 
-    /// Volta o passo a `pending` para rodar de novo na rodada seguinte, sem a saída e a tarefa antigas. As worktrees
-    /// ficam: o passo refeito continua na que abriu.
+    /// Volta o passo a `pending` para rodar de novo na rodada seguinte, sem a tarefa antiga. O passo revisado
+    /// (`feedback`) guarda a saída recusada em `previous`. As worktrees ficam: o passo refeito continua na que abriu.
     pub fn reset_for_round(&mut self, feedback: Option<String>) {
         let worktrees = std::mem::take(&mut self.worktrees);
-        *self = WorkflowStepRun { round: self.round + 1, feedback, worktrees, ..WorkflowStepRun::pending(self.run, self.step.clone()) };
+        let previous = self.output.take().filter(|_| feedback.is_some());
+        let next = WorkflowStepRun::pending(self.run, self.step.clone());
+        *self = WorkflowStepRun { round: self.round + 1, feedback, previous, worktrees, ..next };
     }
 
     /// Se a saída guardada ainda bate com o hash gravado (a retomada só reaproveita o que confere).
@@ -386,7 +433,11 @@ mod tests {
         assert!(!step.output_intact());
         step.reset_for_round(Some("mais curto".into()));
         assert_eq!((step.round, step.status, step.task, step.output.as_deref()), (1, WorkflowStepStatus::Pending, None, None));
-        assert_eq!(step.feedback.as_deref(), Some("mais curto"));
+        assert_eq!((step.feedback.as_deref(), step.previous.as_deref()), (Some("mais curto"), Some("outra")));
+        // Quem só depende do revisado roda de novo sem levar a saída velha.
+        step.set_output("terceira", None);
+        step.reset_for_round(None);
+        assert_eq!((step.round, step.feedback, step.previous), (2, None, None));
     }
 
     #[test]

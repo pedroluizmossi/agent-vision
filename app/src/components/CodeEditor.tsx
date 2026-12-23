@@ -158,8 +158,21 @@ function addAskAction(editor: monaco.editor.IStandaloneCodeEditor, ask: { curren
   });
 }
 
-export function CodeEditor({ uri, label, value, ask, goto, ref }: Common & {
+/** Um problema a sublinhar no texto (linha e coluna a partir de 1). */
+export interface CodeMarker {
+  line: number;
+  col: number;
+  message: string;
+  severity: "error" | "warning" | "hint";
+}
+
+const MARKER_SEVERITY = { error: monaco.MarkerSeverity.Error, warning: monaco.MarkerSeverity.Warning, hint: monaco.MarkerSeverity.Hint };
+
+export function CodeEditor({ uri, label, value, ask, goto, markers, onChange, ref }: Common & {
   value: string;
+  /** Com ele, o texto é editável; sem ele, só leitura. */
+  onChange?: (value: string) => void;
+  markers?: readonly CodeMarker[];
   /** Linha a mostrar e onde pôr o cursor (link de stack trace); `at` repete o pedido para a mesma linha. */
   goto?: { line: number; at: number };
 }) {
@@ -173,6 +186,18 @@ export function CodeEditor({ uri, label, value, ask, goto, ref }: Common & {
     mounted.setPosition({ lineNumber: line, column: 1 });
     mounted.focus();
   }, [mounted, goto?.line, goto?.at]);
+  useEffect(() => {
+    const model = mounted?.getModel();
+    if (!model || !markers) return;
+    monaco.editor.setModelMarkers(model, "av", markers.filter((m) => m.line > 0 && m.line <= model.getLineCount()).map((m) => ({
+      message: m.message,
+      severity: MARKER_SEVERITY[m.severity],
+      startLineNumber: m.line,
+      startColumn: Math.max(1, m.col),
+      endLineNumber: m.line,
+      endColumn: model.getLineMaxColumn(m.line),
+    })));
+  }, [mounted, markers]);
   useImperativeHandle(ref, () => ({
     selectedLines: () => selectionOf(editor.current),
     snippet: () => snippetOf(editor.current),
@@ -185,7 +210,8 @@ export function CodeEditor({ uri, label, value, ask, goto, ref }: Common & {
       theme={THEME}
       keepCurrentModel
       loading={null}
-      options={{ ...baseOptions(), readOnly: true, ariaLabel: label }}
+      options={{ ...baseOptions(), readOnly: !onChange, ariaLabel: label, ...(onChange ? { tabSize: 2, minimap: { enabled: false } } : {}) }}
+      onChange={(next) => onChange?.(next ?? "")}
       onMount={(instance) => {
         editor.current = instance;
         addAskAction(instance, asking);

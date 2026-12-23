@@ -68,6 +68,7 @@ import { QuestionBadge } from "./QuestionBadge";
 import { SubtaskTalk } from "./SubtaskTalk";
 import { ConversationHeader, HEADER_ICON_BUTTON } from "./ConversationHeader";
 import { BotOriginBadge } from "./bots/BotOrigin";
+import { WorkflowOriginBadge } from "./workflows/WorkflowOrigin";
 import { timeoutLabel } from "@/lib/timeout";
 import { TaskLabels } from "./TaskLabels";
 import { RESULT_ID, Transcript, type TaskResult } from "./Transcript";
@@ -217,6 +218,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
             <PinButton task={task} />
             {task.chat && <ChatBadge task={task} />}
             <BotOriginBadge task={task} />
+            <WorkflowOriginBadge task={task} />
             <WaitReason task={task} className="text-sm" />
             <StartNowButton task={task} />
             <StallBadge task={task} className="text-sm" />

@@ -26,6 +26,7 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Abrir bots | - | Ir para | - | sim | `go.bots` |
 | Abrir vínculos | - | Ir para | - | sim | `go.links` |
 | Abrir agendamentos | - | Ir para | - | sim | `go.schedules` |
+| Abrir workflows | - | Ir para | - | sim | `go.workflows` |
 | Ir para as sessões | `G` depois `S` | Ir para | - | sim | `go.sessions` |
 | Começar um chat na tela principal, no projeto que você está vendo | `C` ou `Ctrl+Shift+O` | Ir para | - | sim | `go.newChat` |
 | Abrir a conversa do projeto | - | Ir para | - | sim | `go.projectConversation` |
@@ -48,6 +49,8 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Fixar ou desafixar aba ativa | - | Janelas de ferramentas | - | sim | `tabs.togglePin` |
 | Fechar outras abas | - | Janelas de ferramentas | - | sim | `tabs.closeOthers` |
 | Fechar todas as abas | - | Janelas de ferramentas | - | sim | `tabs.closeAll` |
+| Novo workflow | - | Tarefas | - | sim | `workflows.new` |
+| Salvar o workflow | `Ctrl+S` | Tarefas | campo de texto, editor | sim | `workflows.save` |
 | Delegar tarefa | `N` | Tarefas | - | sim | `tasks.delegate` |
 | Parar todas as tarefas | - | Tarefas | - | sim | `tasks.stopAll` |
 | Modelos de tarefa | - | Tarefas | - | sim | `tasks.templates` |

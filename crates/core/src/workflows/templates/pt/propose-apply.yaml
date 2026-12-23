@@ -1,0 +1,37 @@
+version: 3
+name: modelo
+title: Propor, confirmar e aplicar
+description: Um agent propõe a mudança, você confirma e só então outro passo mexe nos arquivos, numa cópia isolada.
+inputs:
+  - { id: pedido, prompt: O que mudar, type: text, required: true }
+limits: { max_duration: 90m }
+steps:
+  - id: propor
+    name: Propor a mudança
+    level: strong
+    permission: read-only
+    timeout: 20m
+    prompt: |
+      Leia o projeto e proponha como atender o pedido abaixo, sem editar nada.
+      Liste os arquivos que mudam e o que muda em cada um.
+
+      {{ inputs.pedido }}
+  - id: confirmar
+    name: Você confirma
+    type: confirm
+    message: Leia a proposta. Aprovar aplica a mudança; refazer pede outra proposta com o seu comentário.
+    reviews: propor
+  - id: aplicar
+    name: Aplicar a mudança
+    level: standard
+    permission: full
+    worktree: true # trabalha numa cópia: a pasta do projeto só muda quando você mesclar
+    timeout: 60m
+    prompt: |
+      Faça a mudança proposta e aprovada abaixo, e nada além dela. Teste o que mudou.
+
+      Pedido:
+      {{ inputs.pedido }}
+
+      Proposta aprovada:
+      {{ steps.propor.output }}

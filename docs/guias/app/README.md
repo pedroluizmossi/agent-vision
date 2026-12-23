@@ -43,6 +43,7 @@ No guia **Chat**, a seção [Por dentro do Chat](chat.md#por-dentro-do-chat) exp
 | [Mural ao vivo](ao-vivo.md) | `#/live`: tarefas, sessões, ajudantes e serviços rodando |
 | [Assistente](assistente.md) | O agent que cuida do agent-vision: cadastra projetos e delega, os níveis e o registro das mudanças |
 | [Bots](bots.md) | `#/bots`: criar um bot (modelo, identidade, missão, vínculos, gatilhos), pedir ao bot, execuções, vínculos |
+| [Workflows](workflows.md) | `#/workflows`: montar um processo de vários passos, rodar, acompanhar e responder as confirmações |
 | [Agendamentos](agendamentos.md) | `#/schedules`: rodar um bot ou uma tarefa numa hora marcada, de uma vez ou sempre |
 | [Visão do projeto](projeto.md) | `#/projects/<id>`: entregas, commits, padrões, instruções, pausa |
 | [Sessões locais](sessoes.md) | as conversas das CLIs fora do app: ler, buscar, continuar, exportar |

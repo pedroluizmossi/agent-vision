@@ -68,6 +68,8 @@ mestre).
 | `events:read` | Seguir as mudanças | `GET /api/changes`, `GET /api/ws` (WebSocket do barramento), `GET /api/jobs` e `/api/jobs/{id}` (só os jobs dos escopos que o token tem) |
 | `work_items:read` | Ler work items | `GET /api/projects/{id}/integrations`, `/work-items`, `/work-items/{item}`, `/work-items/{item}/states`, `/work-item-columns`, `GET /api/work-watch` e o aviso `work_watch_changed` do WebSocket |
 | `work_items:write` | Comentar na origem e mudar o estado | `POST /api/tasks/{id}/source/comment`, `/api/projects/{id}/work-items/{item}/state`, `POST /api/work-watch/seen` |
+| `workflows:read` | Ler os workflows e as execuções | `GET /api/workflows`, `/api/workflows/{name}`, `/api/workflow-templates`, `/api/workflow-runs`, `/api/workflow-runs/{id}`, `POST /api/workflow-check` e os avisos `workflows_changed` e `workflow_run_changed` do WebSocket |
+| `workflows:run` | Rodar workflows (executa código: cada passo roda com o acesso que o workflow pede) | `POST /api/workflows/{name}/run`, `/api/workflow-runs/{id}/cancel`, `/resume` |
 | `stats:read` | Uso, estatísticas e sessões locais | `GET /api/stats/*`, `/api/limits`, `/api/sessions`, `/api/sessions/search`, `/stats`, `/active`, `/api/sessions/{agent}/{id}` (e `/stats`, `/comms`, `/info`), `/api/comms/tree`, `/api/comms/pending` |
 
 ## Feed de mudanças
@@ -739,6 +741,26 @@ alvo desliga na hora os agendamentos dele, com `last_error` dizendo que o alvo f
 ou editar mantendo o alvo apagado é `400` com o motivo. `once` se desliga depois de rodar. A vez atrasada mais de 2 min
 (daemon desligado ou computador suspenso) só roda com `catch_up`; sem ele, ganha a próxima data e `last_error` diz que
 foi perdida.
+
+## Workflows
+
+Guia em [Workflows](../guias/app/workflows.md); o YAML em [Formato dos workflows](workflows.md). Arquivo:
+`crates/daemon/src/routes/workflows.rs`. Um token com escopo lê e roda; gravar, apagar, listar as ferramentas de plugin e
+responder uma confirmação são só do token mestre. O plugin roda com o teto de autonomia dele.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET, POST | `/api/workflows` | Lista a biblioteca, com as entradas, o maior acesso (`permission`) e os erros de cada um, ou cria com `{name, source}` (`201`); o `name:` do texto é trocado. `409` se já existe. |
+| GET, PUT, DELETE | `/api/workflows/{name}` | O texto (`{name, source, hash, diagnostics}`), gravar `{source, base?}` ou apagar (`204`). `base` é o `hash` lido: se o arquivo mudou desde então, `409`. Grava também com erros, que voltam em `diagnostics`. |
+| POST | `/api/workflows/{name}/run` | `{project, inputs?}` → a execução (`201`). `400` com erro no workflow ou entrada faltando. |
+| POST | `/api/workflow-check` | `{source, name?}` → os problemas do texto, sem gravar. |
+| GET | `/api/workflow-templates` | Os modelos de partida; `language=pt` (padrão) ou `en`. |
+| GET | `/api/workflow-tools` | As ferramentas de plugin que um passo pode chamar e, em `skipped`, o que ficou de fora e por quê. `project` filtra pelo projeto. Sobe os plugins parados. |
+| GET | `/api/workflow-runs` | As execuções, mais recentes primeiro, com o andamento e sem o YAML. Filtros: `project`, `status`, `open=true` (só as que não acabaram) e `limit` (até 500). |
+| GET | `/api/workflow-runs/{id}` | `{run, steps}`: a execução, com o YAML que rodou, e cada passo. |
+| POST | `/api/workflow-runs/{id}/cancel` | Cancela. `409` se já acabou. |
+| POST | `/api/workflow-runs/{id}/resume` | Uma execução nova, que aproveita os passos que terminaram bem (`201`). |
+| POST | `/api/workflow-runs/{id}/answer` | `{step, decision, comment?}`, com `decision` `approve`, `redo` ou `reject`. `409` se já foi respondida. |
 
 ## Jobs
 
