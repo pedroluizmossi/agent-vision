@@ -87,7 +87,13 @@ Um `TaskEvent` é `{task_id, seq, ts}` mais os campos do evento, achatados, com 
 
 | `type` | Campos | O que é |
 | ------ | ------ | ------- |
-| `status` | `status` | Mudança de status da tarefa. |
+| `status` | `status`, `cancelled_by?` | Mudança de status da tarefa. Num `cancelled`, `cancelled_by` diz quem pediu: `user`, `parent` (a tarefa que delegou), `terminal` (um agent pelo `av mcp`), `workflow` ou `assistant`; ausente, ninguém pediu (a tarefa anterior falhou, o plano parou). |
+| `interrupted` | | O daemon parou com a tarefa em andamento. Gravado na subida seguinte, antes do `status` `failed`. |
+| `settings_changed` | `changes` | O modelo, o esforço ou a autonomia mudaram com a mensagem que vem a seguir: `[{setting, from, to}]` (`setting`: `model`, `effort` ou `autonomy`; `null`: o padrão da CLI). |
+| `worktree_closed` | `state`, `commit?` | A worktree da tarefa foi mesclada (`merged`, com o commit) ou descartada (`discarded`). |
+| `compacted` | `trigger?`, `before?`, `after?`, `duration_ms?` | A CLI resumiu a conversa para caber no contexto, com os tokens de antes e de depois (`trigger`: `manual` ou `auto`). O Claude Code informa tudo, o Oh My Pi só o tamanho anterior, o Codex só que aconteceu, e do Antigravity o agent-vision não lê esse aviso. |
+| `retry` | `attempt?`, `max?`, `delay_ms?`, `reason?` | O provedor do modelo falhou e a CLI vai tentar de novo. |
+| `context` | `used`, `window?` | Quanto da janela do modelo a conversa ocupa, uma vez por turno, no fim dele. |
 | `user_message` | `text`, `attachments?` | Instrução enviada ao agent: a inicial ou uma continuação. `attachments` lista os arquivos anexados `{name, path, mime}`. |
 | `delivery` | `items` | O daemon abriu o turno para entregar o resultado de subtarefas: `[{delivery, child, status, summary}]` (`status` nulo: apagada). Não é mensagem do usuário. |
 | `cli_turn` | `summary?` | A CLI abriu um turno sozinha, sem mensagem: um comando que ela deixou em segundo plano acabou (`summary`: o aviso dele). Só na [sessão viva](../conceitos/ciclo-da-tarefa.md#sessão-viva); vai no lugar do `user_message`. |
@@ -105,9 +111,10 @@ Um `TaskEvent` é `{task_id, seq, ts}` mais os campos do evento, achatados, com 
 | `raw` | `line` | Linha que o adapter não soube interpretar, preservada para debug. |
 | `error` | `message` | Erro. |
 
-Os limites do plano (`rate_limit`) não entram no log: chegam como `limits_updated`. As novas tentativas depois de uma
-falha do provedor (`retry`) também não: a última fica no campo `retry` da tarefa
-(`{attempt?, max?, reason?, at, next_at?}`), que chega por `task_updated` e some quando o modelo responde.
+Os limites do plano (`rate_limit`) não entram no log: chegam como `limits_updated`. A última nova tentativa também fica
+no campo `retry` da tarefa (`{attempt?, max?, reason?, at, next_at?}`), que chega por `task_updated` e some quando o
+modelo responde. Os eventos `interrupted`, `settings_changed`, `worktree_closed`, `compacted`, `retry` e `context` só
+existem em turnos gravados depois da versão que os trouxe.
 
 O mesmo formato volta em `GET /api/tasks/{id}/events`.
 

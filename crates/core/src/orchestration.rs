@@ -636,7 +636,7 @@ fn run_sync(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Resu
             let task = child()?;
             match caller {
                 Caller::Task(id) => mgr.cancel_child(id, task.id)?,
-                Caller::Terminal(_) => mgr.cancel(task.id)?,
+                Caller::Terminal(_) => mgr.cancel_by(task.id, crate::model::CancelledBy::Terminal)?,
             }
             format!("cancelamento pedido para {}", task.id)
         }

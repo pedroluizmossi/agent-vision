@@ -143,7 +143,7 @@ export function SystemPanel({ active, target }: { active: boolean; target?: stri
   return (
     <SystemRowContext.Provider value={{ envSet: info?.env_set }}>
       <div ref={root} className="flex flex-col gap-4">
-        <p className="text-muted-fg text-sm">{t("settings.system.description")}</p>
+        <p className="text-muted-fg text-xs">{t("settings.system.description")}</p>
         <SystemOverview connection={connection} info={info} health={health.data} usage={usage} checking={checking}
           onRecheck={() => void recheck()}
           tools={info && (
@@ -151,7 +151,7 @@ export function SystemPanel({ active, target }: { active: boolean; target?: stri
           )} />
         <SystemAttention problems={problems} onOpen={(problem) => reveal(problem.field)} />
         {info && (
-          <Accordion multiple value={open} onValueChange={(value) => setOpen([...(value as string[])])} className="flex flex-col gap-2">
+          <Accordion multiple value={open} onValueChange={(value) => setOpen([...(value as string[])])} className="flex max-w-none flex-col gap-2 border-t-0">
             {SYSTEM_GROUPS.map((group) => {
               const issues = byGroup.get(group)?.length ?? 0;
               return (
@@ -168,7 +168,7 @@ export function SystemPanel({ active, target }: { active: boolean; target?: stri
                       <ChevronDownIcon aria-hidden className="size-4 shrink-0" />
                     </AccordionTrigger>
                   </AccordionHeader>
-                  <AccordionPanel className="px-3 pb-3">{content[group]()}</AccordionPanel>
+                  <AccordionPanel className="text-fg px-3 pb-3">{content[group]()}</AccordionPanel>
                 </AccordionItem>
               );
             })}

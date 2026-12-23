@@ -16,7 +16,7 @@ import type { FileDiff, GitInfo, Project, Task, TaskWorktree } from "@/api";
 import { useProjectChanges, useProjectGit, useProjects, useTaskReview } from "@/lib/daemon";
 import { compactCount, count } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
-import { changePath, conversationChanges } from "@/lib/work-summary";
+import { changePath, conversationChanges, type FileChange } from "@/lib/work-summary";
 import { ChangeRoots, ChangedFilesList, ChangedFilesTotals } from "./ChangedFiles";
 import { FileLineCounts } from "./FileLineCounts";
 import { Meta } from "./DetailMeta";
@@ -72,7 +72,10 @@ export function ContextMeter({ context }: { context: Task["context"] }) {
   );
 }
 
-/** Os arquivos que a conversa mudou, contados pelo que o agent mandou às ferramentas, e o estado do git da pasta. */
+/**
+ * Os arquivos que a conversa mudou, contados pelo que o agent mandou às ferramentas (ou, sem nenhuma edição
+ * registrada, pelo diff da worktree), e o estado do git da pasta.
+ */
 export function ChangesSection({ messages, git, projectId, projectRoot, cwd, taskId, worktree, roots }: {
   messages: ReadonlyArray<UIMessage>;
   git: GitInfo | null;
@@ -96,8 +99,13 @@ export function ChangesSection({ messages, git, projectId, projectRoot, cwd, tas
     }
     last.current = changes;
   }, [changes, detailExpand, state]);
-  const review = useTaskReview(taskId ?? "", !!taskId && !!worktree && worktree.state !== "discarded" && state.open,
-    4000, worktree?.state === "active" ? 4000 : false);
+  // Edição feita por um comando (script, `sed`) não passa pelas ferramentas de edição: sem nenhuma registrada, vale
+  // o diff da worktree, que também conta o que já virou commit. Com a seção fechada, relê com menos frequência.
+  const reviewable = !!taskId && !!worktree && worktree.state !== "discarded";
+  const fromGit = reviewable && changes.length === 0;
+  const review = useTaskReview(taskId ?? "", reviewable && (state.open || fromGit),
+    4000, worktree?.state === "active" ? (state.open ? 4000 : 15_000) : false);
+  const reviewed = fromGit ? review.data : undefined;
   const folder = worktree?.dir ?? cwd;
   const root = worktree?.path ?? projectRoot;
   const destination = worktree ? { taskId } : { projectId };
@@ -116,30 +124,44 @@ export function ChangesSection({ messages, git, projectId, projectRoot, cwd, tas
             <FileDiffIcon aria-hidden className="text-muted-fg" />
             <span className="text-sm font-medium">{t("chat.changes")}</span>
             <span className="text-muted-fg ms-auto flex min-w-0 flex-wrap items-center justify-end gap-x-1 font-normal">
-              {changes.length ? <ChangedFilesTotals changes={changes} /> : pending
-                ? <span title={t("chat.gitPending", { count: pending })}>{t("details.pending", { value: count(pending) })}</span>
+              {changes.length ? <ChangedFilesTotals changes={changes} />
+                : reviewed?.files.length ? <ChangedFilesTotals changes={reviewed.files.map(reviewChange)} omitted={reviewed.omitted} />
+                : fromGit && !reviewed ? <span title={t(review.isError ? "chat.gitChangesError" : "review.loading")}>—</span>
+                : pending ? <span title={t("chat.gitPending", { count: pending })}>{t("details.pending", { value: count(pending) })}</span>
                 : count(0)}
             </span>
             <ChevronRightIcon aria-hidden className="text-muted-fg group-aria-expanded:rotate-90" />
           </CollapsibleTrigger>
         </h3>
-        <CollapsiblePanel className="flex flex-col gap-2 pt-2">
-          {changes.length === 0 ? (
-            <p className="text-muted-fg text-xs">{t("chat.noChanges")}</p>
-          ) : (
-            <ChangeRoots value={roots}>
-              <ChangedFilesList changes={changes} label={t("chat.changedList")} renderPath={raw => {
-                const label = changePath(raw, roots);
-                const absolute = /^\//.test(raw) || isWindowsPath(raw) ? raw : folder && joinPath(folder, label);
-                const path = absolute && root ? relativeTo(absolute, root) : null;
-                const file = worktree && review.data?.files.find(item => item.path === path);
-                return <DetailFile {...destination} path={path} label={label} file={file || undefined}
-                  available={!worktree || worktree.state === "active"} />;
-              }} />
-            </ChangeRoots>
-          )}
-          {git && pending > 0 && projectId && <PendingChanges key={projectId} projectId={projectId} pending={pending} />}
-          {gitSummary && <p className="text-muted-fg text-xs">{gitSummary}</p>}
+        <CollapsiblePanel>
+          <div className="flex flex-col gap-2 pt-2">
+            {fromGit && !reviewed ? (
+              review.isError
+                ? <p role="alert" className="text-failed text-xs">{t("chat.gitChangesError")}</p>
+                : <p role="status" className="text-muted-fg text-xs">{t("review.loading")}</p>
+            ) : reviewed?.files.length ? (
+              <>
+                <ReviewFiles files={reviewed.files} label={t("chat.worktreeChangedList")} taskId={taskId} available={worktree?.state === "active"} />
+                {reviewed.omitted > 0 && <p className="text-muted-fg text-xs">{t("review.omitted", { count: reviewed.omitted })}</p>}
+                <p className="text-muted-fg text-xs">{t("chat.worktreeChangesHint")}</p>
+              </>
+            ) : changes.length === 0 ? (
+              <p className="text-muted-fg text-xs">{t("chat.noChanges")}</p>
+            ) : (
+              <ChangeRoots value={roots}>
+                <ChangedFilesList changes={changes} label={t("chat.changedList")} renderPath={raw => {
+                  const label = changePath(raw, roots);
+                  const absolute = /^\//.test(raw) || isWindowsPath(raw) ? raw : folder && joinPath(folder, label);
+                  const path = absolute && root ? relativeTo(absolute, root) : null;
+                  const file = worktree && review.data?.files.find(item => item.path === path);
+                  return <DetailFile {...destination} path={path} label={label} file={file || undefined}
+                    available={!worktree || worktree.state === "active"} />;
+                }} />
+              </ChangeRoots>
+            )}
+            {git && pending > 0 && projectId && <PendingChanges key={projectId} projectId={projectId} pending={pending} />}
+            {gitSummary && <p className="text-muted-fg text-xs">{gitSummary}</p>}
+          </div>
         </CollapsiblePanel>
       </Collapsible>
     </section>
@@ -159,24 +181,42 @@ function PendingChanges({ projectId, pending }: { projectId: string; pending: nu
         <span className="min-w-0 flex-1">{t("chat.gitPending", { count: pending })}</span>
         <ChevronRightIcon aria-hidden className="group-aria-expanded:rotate-90" />
       </CollapsibleTrigger>
-      <CollapsiblePanel className="border-line mt-1 ms-2 border-s ps-2">
-        {changes.isPending && <p role="status" className="text-muted-fg text-xs">{t("review.loading")}</p>}
-        {changes.isError && <p role="alert" className="text-failed text-xs">{t("chat.gitChangesError")}</p>}
-        {review === null && <p className="text-muted-fg text-xs">{t("projectFiles.noGit")}</p>}
-        {review && review.files.length === 0 && <p className="text-muted-fg text-xs">{t("projectFiles.none")}</p>}
-        {!!review?.files.length && (
-          <ul aria-label={t("chat.gitChangedList")} className="flex flex-col gap-1">
-            {review.files.map((file) => (
-              <li key={file.path} className="flex items-baseline gap-2 font-mono text-xs">
-                <DetailFile projectId={projectId} path={file.path} label={file.path} file={file} available />
-                <FileLineCounts added={file.binary ? null : file.additions} removed={file.binary ? null : file.deletions} />
-              </li>
-            ))}
-          </ul>
-        )}
-        {!!review?.omitted && <p className="text-muted-fg text-xs">{t("review.omitted", { count: review.omitted })}</p>}
+      <CollapsiblePanel>
+        <div className="pt-1">
+          <div className="border-line ms-2 border-s ps-2">
+            {changes.isPending && <p role="status" className="text-muted-fg text-xs">{t("review.loading")}</p>}
+            {changes.isError && <p role="alert" className="text-failed text-xs">{t("chat.gitChangesError")}</p>}
+            {review === null && <p className="text-muted-fg text-xs">{t("projectFiles.noGit")}</p>}
+            {review && review.files.length === 0 && <p className="text-muted-fg text-xs">{t("projectFiles.none")}</p>}
+            {!!review?.files.length && (
+              <ReviewFiles files={review.files} label={t("chat.gitChangedList")} projectId={projectId} available />
+            )}
+            {!!review?.omitted && <p className="text-muted-fg text-xs">{t("review.omitted", { count: review.omitted })}</p>}
+          </div>
+        </div>
       </CollapsiblePanel>
     </Collapsible>
+  );
+}
+
+/** Um arquivo do diff do git com as contagens no formato da lista da conversa; binário não tem linhas. */
+function reviewChange(file: FileDiff): FileChange {
+  return { path: file.path, added: file.binary ? null : file.additions, removed: file.binary ? null : file.deletions };
+}
+
+/** Os arquivos de um diff do git (da worktree da tarefa ou da pasta do projeto), cada um com o caminho para o diff. */
+function ReviewFiles({ files, label, projectId, taskId, available }: {
+  files: readonly FileDiff[]; label: string; projectId?: string; taskId?: string; available: boolean;
+}) {
+  return (
+    <ul aria-label={label} className="flex flex-col gap-1">
+      {files.map((file) => (
+        <li key={file.path} className="flex items-baseline gap-2 font-mono text-xs">
+          <DetailFile projectId={projectId} taskId={taskId} path={file.path} label={file.path} file={file} available={available} />
+          <FileLineCounts {...reviewChange(file)} />
+        </li>
+      ))}
+    </ul>
   );
 }
 

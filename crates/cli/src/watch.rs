@@ -226,7 +226,7 @@ mod tests {
                         let events = match (query.is_some(), queries.len()) {
                             (true, 1) => vec![event_fixture(id, 1, kind("atividade recente"))],
                             (true, _) => (2..=ACTIVITY_TAIL as u64 + 1)
-                                .map(|seq| event_fixture(id, seq, EventKind::Status { status: TaskStatus::Running }))
+                                .map(|seq| event_fixture(id, seq, EventKind::Status { status: TaskStatus::Running, cancelled_by: None }))
                                 .collect(),
                             (false, _) => vec![event_fixture(id, 1, kind("atividade antiga"))],
                         };

@@ -42,7 +42,9 @@ export function Lane({
           })}
         </span>
       </CollapsibleTrigger>
-      <CollapsiblePanel className="border-line border-t">{open && children}</CollapsiblePanel>
+      <CollapsiblePanel>
+        <div className="border-line border-t">{children}</div>
+      </CollapsiblePanel>
     </Collapsible>
   );
 }

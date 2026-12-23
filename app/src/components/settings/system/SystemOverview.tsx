@@ -63,7 +63,7 @@ export function SystemOverview({ connection, info, health, usage, checking, onRe
         </div>
       </div>
       {info && (
-        <dl className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2">
+        <dl className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-2">
           <Tile id="version" label={t("settings.system.version")} mono>{info.version}</Tile>
           {health?.uptime_secs != null && <Tile id="uptime" label={t("settings.system.uptime")}>{span(health.uptime_secs)}</Tile>}
           {health?.tasks && (

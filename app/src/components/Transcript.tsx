@@ -923,8 +923,12 @@ function WorkGroup({ calls, live, children }: { calls: WorkInfo[]; live: boolean
         {failed > 0 && <span className="text-failed shrink-0">{t("transcript.workGroupFailed", { count: failed })}</span>}
         {pending && <LoaderCircleIcon aria-hidden className="text-running shrink-0 animate-spin motion-reduce:animate-none" />}
       </CollapsibleTrigger>
-      <CollapsiblePanel className="border-line mt-1 ml-1.5 flex flex-col gap-0.5 border-l pl-3">
-        {children}
+      <CollapsiblePanel>
+        <div className="pt-1">
+          <div className="border-line ml-1.5 flex flex-col gap-0.5 border-l pl-3">
+            {children}
+          </div>
+        </div>
       </CollapsiblePanel>
     </Collapsible>
   );
@@ -979,8 +983,12 @@ function Activity({
         {detail && <span className="min-w-0 truncate font-mono text-xs"> {detail}</span>}
         {tone === "error" && <span className="text-failed shrink-0 text-xs">{t("transcript.callFailed")}</span>}
       </CollapsibleTrigger>
-      <CollapsiblePanel className="border-line mt-2 ml-2 flex flex-col gap-2 border-l pl-4">
-        {children}
+      <CollapsiblePanel>
+        <div className="pt-2">
+          <div className="border-line ml-2 flex flex-col gap-2 border-l pl-4">
+            {children}
+          </div>
+        </div>
       </CollapsiblePanel>
     </Collapsible>
   );

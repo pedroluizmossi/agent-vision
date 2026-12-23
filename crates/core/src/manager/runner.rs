@@ -57,6 +57,8 @@ struct Runner {
     recoverable: bool,
     recovering: bool,
     missing_session: bool,
+    /// A CLI informou o contexto neste turno.
+    context_seen: bool,
     /// O prazo do cache de prompt da conta (ADR 0028), lido no começo do turno: vai no ambiente de toda invocação.
     cache_ttl: Option<crate::model::CacheTtl>,
 }
@@ -308,6 +310,7 @@ impl Manager {
             recoverable: !start.targets.is_empty() || start.recovery.is_some(),
             recovering: start.recovery.is_some(),
             missing_session: false,
+            context_seen: false,
             cache_ttl: None,
         };
         tokio::spawn(runner.run(program, cancel_rx));
@@ -666,6 +669,7 @@ impl Runner {
             let model = extras.model.filter(|m| !m.trim().is_empty());
             if model.is_some() || extras.context.is_some() {
                 self.task.model_used = model.clone().or(self.task.model_used.take());
+                self.context_seen |= extras.context.is_some();
                 self.task.context = extras.context.or(self.task.context);
                 self.save();
             }
@@ -1566,14 +1570,14 @@ impl Runner {
                 self.task.context = Some(crate::model::ContextUse { used, window: window.or(old.and_then(|c| c.window)) });
             }
             if self.task.context != old { self.save(); }
+            self.context_seen = true;
             return;
         }
-        if let EventKind::Retry { attempt, max, delay_ms, reason } = kind {
+        if let EventKind::Retry { attempt, max, delay_ms, reason } = &kind {
             let at = Utc::now();
             let next_at = delay_ms.and_then(|ms| i64::try_from(ms).ok()).map(|ms| at + chrono::Duration::milliseconds(ms.min(24 * 3_600_000)));
-            self.task.retry = Some(crate::model::ProviderRetry { attempt, max, reason, at, next_at });
+            self.task.retry = Some(crate::model::ProviderRetry { attempt: *attempt, max: *max, reason: reason.clone(), at, next_at });
             self.save();
-            return;
         }
         // O modelo respondeu, ou o turno acabou: a CLI não está mais tentando.
         if matches!(kind, EventKind::Partial { .. } | EventKind::Message { .. } | EventKind::Thinking { .. } | EventKind::ToolCall { .. } | EventKind::Result { .. })
@@ -1763,6 +1767,12 @@ impl Runner {
     fn finish(&mut self, status: TaskStatus) {
         self.task.waiting = None;
         self.task.retry = None;
+        // O contexto deste turno, uma vez só: `Task.context` guarda só o último.
+        if let Some(c) = self.task.context.filter(|_| std::mem::take(&mut self.context_seen)) {
+            self.seq += 1;
+            let kind = EventKind::Context { used: Some(c.used), window: c.window };
+            self.pending.push(TaskEvent { task_id: self.task.id, seq: self.seq, ts: Utc::now(), kind });
+        }
         self.flush_events();
         let seq = self.seq + 1;
         // Só o turno que terminou bem pergunta; a falha também deixa texto em `summary`.
@@ -1801,7 +1811,7 @@ impl Runner {
         if status != TaskStatus::Queued {
             self.task.waiting = None;
         }
-        self.emit(EventKind::Status { status });
+        self.emit(EventKind::Status { status, cancelled_by: None });
         self.save();
     }
 

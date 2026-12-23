@@ -1112,7 +1112,7 @@ impl Manager {
             }
             "task_cancel" => {
                 let id = uuid("id")?;
-                self.cancel(id)?;
+                self.cancel_by(id, crate::model::CancelledBy::Assistant)?;
                 Ok(pretty(&json!({ "id": id, "cancelled": true })))
             }
             "workspace_create" => {

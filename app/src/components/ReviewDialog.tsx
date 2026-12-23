@@ -235,13 +235,15 @@ function FileCard({ file, defaultOpen, commenting }: { file: FileDiff; defaultOp
           <span className="text-failed">−{file.deletions}</span>
         </span>
       </CollapsibleTrigger>
-      <CollapsiblePanel className="border-line border-t">
-        {file.binary ? (
-          <p className="text-muted-fg p-3 text-sm">{t("review.binary")}</p>
-        ) : (
-          <FilePatch text={file.patch} commenting={commenting} />
-        )}
-        {file.truncated && <p className="text-muted-fg border-line border-t p-3 text-sm">{t("review.truncated")}</p>}
+      <CollapsiblePanel>
+        <div className="border-line border-t">
+          {file.binary ? (
+            <p className="text-muted-fg p-3 text-sm">{t("review.binary")}</p>
+          ) : (
+            <FilePatch text={file.patch} commenting={commenting} />
+          )}
+          {file.truncated && <p className="text-muted-fg border-line border-t p-3 text-sm">{t("review.truncated")}</p>}
+        </div>
       </CollapsiblePanel>
     </Collapsible>
   );

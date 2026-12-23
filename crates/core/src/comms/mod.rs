@@ -1523,7 +1523,7 @@ mod tests {
             text: Some(text.into()), is_error, cost_usd: None, duration_ms: None, tokens: None, model: None, stop: None,
             by_model: Vec::new(), cumulative: Default::default(),
         };
-        let status = || EventKind::Status { status: crate::model::TaskStatus::Completed };
+        let status = || EventKind::Status { status: crate::model::TaskStatus::Completed, cancelled_by: None };
         let delivery = |turn: u32, s: u32| Delivery {
             id: Uuid::new_v4(), parent, child, child_turn: turn, state: DeliveryState::Delivered, reason: None,
             reason_code: None, sent_turn: None, cancelled_by_user: false, created_at: at(s), updated_at: at(s),

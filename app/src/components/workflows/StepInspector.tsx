@@ -94,34 +94,36 @@ export function StepInspector({ doc, step, onEdit, onSelect, onReveal }: {
           {t("workflows.editor.more")}
           <ChevronDownIcon aria-hidden className="size-3.5 transition-transform group-aria-expanded:rotate-180 motion-reduce:transition-none" />
         </CollapsibleTrigger>
-        <CollapsiblePanel className="flex flex-col gap-4 pt-3">
-          <CommitRow label={t("workflows.field.id")} value={step.id} hint={t("workflows.field.idHint")} onCommit={(id) => onEdit((source) => renameStep(source, index, id))} />
-          <TextRow label={t("workflows.field.when")} value={field("when")} hint={t("workflows.field.whenHint")} onChange={put("when")} />
-          {step.type === "agent" && (
-            <>
-              <TextRow label={t("workflows.field.forEach")} value={field("for_each")} hint={t("workflows.field.forEachHint")}
-                onChange={(value) => set(value === ""
-                  ? { for_each: undefined, max_items: undefined, parallel: undefined, on_item_error: undefined }
-                  : { for_each: value, max_items: step.fields.max_items ?? 10 })} />
-              {step.fields.for_each !== undefined && (
-                <div className="grid grid-cols-2 gap-3">
-                  <TextRow label={t("workflows.field.maxItems")} value={field("max_items")} onChange={(value) => set({ max_items: numberOr(value) })} />
-                  <TextRow label={t("workflows.field.parallel")} value={field("parallel")} placeholder="1" onChange={(value) => set({ parallel: numberOr(value) })} />
-                </div>
-              )}
-            </>
-          )}
-          {step.type !== "confirm" && (
-            <ChoiceRow label={t("workflows.field.onError")} value={field("on_error") || "fail"}
-              choices={["fail", "continue"].map((value) => ({ value, label: t(`workflows.onError.${value}`) }))}
-              onChange={(value) => set({ on_error: value === "fail" ? undefined : value })} />
-          )}
-          {onlyYaml.length > 0 && (
-            <p className="text-muted-fg text-xs">
-              {t("workflows.editor.onlyYaml", { fields: onlyYaml.join(", ") })}{" "}
-              <button type="button" className="text-primary underline" onClick={() => onReveal(step.line)}>{t("workflows.editor.seeYaml")}</button>
-            </p>
-          )}
+        <CollapsiblePanel>
+          <div className="flex flex-col gap-4 pt-3">
+            <CommitRow label={t("workflows.field.id")} value={step.id} hint={t("workflows.field.idHint")} onCommit={(id) => onEdit((source) => renameStep(source, index, id))} />
+            <TextRow label={t("workflows.field.when")} value={field("when")} hint={t("workflows.field.whenHint")} onChange={put("when")} />
+            {step.type === "agent" && (
+              <>
+                <TextRow label={t("workflows.field.forEach")} value={field("for_each")} hint={t("workflows.field.forEachHint")}
+                  onChange={(value) => set(value === ""
+                    ? { for_each: undefined, max_items: undefined, parallel: undefined, on_item_error: undefined }
+                    : { for_each: value, max_items: step.fields.max_items ?? 10 })} />
+                {step.fields.for_each !== undefined && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <TextRow label={t("workflows.field.maxItems")} value={field("max_items")} onChange={(value) => set({ max_items: numberOr(value) })} />
+                    <TextRow label={t("workflows.field.parallel")} value={field("parallel")} placeholder="1" onChange={(value) => set({ parallel: numberOr(value) })} />
+                  </div>
+                )}
+              </>
+            )}
+            {step.type !== "confirm" && (
+              <ChoiceRow label={t("workflows.field.onError")} value={field("on_error") || "fail"}
+                choices={["fail", "continue"].map((value) => ({ value, label: t(`workflows.onError.${value}`) }))}
+                onChange={(value) => set({ on_error: value === "fail" ? undefined : value })} />
+            )}
+            {onlyYaml.length > 0 && (
+              <p className="text-muted-fg text-xs">
+                {t("workflows.editor.onlyYaml", { fields: onlyYaml.join(", ") })}{" "}
+                <button type="button" className="text-primary underline" onClick={() => onReveal(step.line)}>{t("workflows.editor.seeYaml")}</button>
+              </p>
+            )}
+          </div>
         </CollapsiblePanel>
       </Collapsible>
     </section>

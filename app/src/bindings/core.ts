@@ -549,6 +549,11 @@ export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "t
 export type CacheTtl = "5m" | "1h";
 
 /**
+ * Quem pediu o cancelamento de uma tarefa ([`EventKind::Status`]). As subtarefas canceladas junto levam o mesmo.
+ */
+export type CancelledBy = "user" | "parent" | "terminal" | "workflow" | "assistant";
+
+/**
  * Uma candidata comparada com a biblioteca.
  */
 export type CandidateStatus = "new" | "same" | "updated" | "different";
@@ -705,6 +710,11 @@ export type CommsView = { node: NodeRef, parents: Array<AgentLink>, children: Ar
  * Enviadas e recebidas, por horário.
  */
 messages: Array<AgentMessage>, };
+
+/**
+ * O que fez a CLI compactar a conversa ([`EventKind::Compacted`]).
+ */
+export type CompactTrigger = "manual" | "auto";
 
 /**
  * Um servidor MCP do usuário.
@@ -965,7 +975,19 @@ export type EstimateBasis = "preset" | "model" | "agent";
 /**
  * Evento normalizado, independente da CLI que o produziu.
  */
-export type EventKind = { "type": "status", status: TaskStatus, } | { "type": "user_message", text: string, 
+export type EventKind = { "type": "status", status: TaskStatus, 
+/**
+ * Quem pediu o cancelamento. Ausente em `cancelled`: ninguém pediu (a tarefa anterior falhou, o plano parou).
+ */
+cancelled_by?: CancelledBy, } | { "type": "interrupted" } | { "type": "settings_changed", changes: Array<SettingChange>, } | { "type": "worktree_closed", state: WorktreeState, 
+/**
+ * O commit que ficou na branch do projeto, numa mesclagem.
+ */
+commit?: string, } | { "type": "compacted", trigger?: CompactTrigger, 
+/**
+ * Tokens da conversa antes e depois.
+ */
+before?: number, after?: number, duration_ms?: number, } | { "type": "user_message", text: string, 
 /**
  * Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
  */
@@ -2237,6 +2259,11 @@ cost_usd: number | null, cost_estimated: boolean,
 api_equivalent_usd: number | null, plan: string | null, messages: number, tool_calls: number, tool_errors: number, first_at: string | null, last_at: string | null, };
 
 /**
+ * Uma opção da tarefa que mudou entre dois turnos ([`EventKind::SettingsChanged`]). `None`: o padrão da CLI.
+ */
+export type SettingChange = { setting: TurnSetting, from: string | null, to: string | null, };
+
+/**
  * Uma skill da biblioteca, com onde ela vale.
  */
 export type Skill = { name: string, description: string, 
@@ -2687,7 +2714,19 @@ consumed_p50: number | null, consumed_p90: number | null, duration_p50_s: number
  */
 success_rate: number | null, };
 
-export type TaskEvent = { task_id: string, seq: number, ts: string, } & ({ "type": "status", status: TaskStatus, } | { "type": "user_message", text: string, 
+export type TaskEvent = { task_id: string, seq: number, ts: string, } & ({ "type": "status", status: TaskStatus, 
+/**
+ * Quem pediu o cancelamento. Ausente em `cancelled`: ninguém pediu (a tarefa anterior falhou, o plano parou).
+ */
+cancelled_by?: CancelledBy, } | { "type": "interrupted" } | { "type": "settings_changed", changes: Array<SettingChange>, } | { "type": "worktree_closed", state: WorktreeState, 
+/**
+ * O commit que ficou na branch do projeto, numa mesclagem.
+ */
+commit?: string, } | { "type": "compacted", trigger?: CompactTrigger, 
+/**
+ * Tokens da conversa antes e depois.
+ */
+before?: number, after?: number, duration_ms?: number, } | { "type": "user_message", text: string, 
 /**
  * Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
  */
@@ -3122,6 +3161,8 @@ export type TriggerAction = "run";
  * Quando um gatilho dispara.
  */
 export type TriggerEvent = "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added";
+
+export type TurnSetting = "model" | "effort" | "autonomy";
 
 /**
  * Um tipo desconhecido e quantas linhas dele apareceram.

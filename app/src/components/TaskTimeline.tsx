@@ -2,9 +2,24 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangleIcon,
+  BanIcon,
+  BellIcon,
   BrainIcon,
+  CircleHelpIcon,
+  CpuIcon,
   FlagIcon,
+  FoldVerticalIcon,
+  GitMergeIcon,
+  HourglassIcon,
+  InboxIcon,
+  PowerOffIcon,
+  RefreshCwIcon,
+  SlidersHorizontalIcon,
+  Trash2Icon,
   MessageSquareIcon,
+  RotateCcwIcon,
+  ShieldQuestionIcon,
+  SquareTerminalIcon,
   UserIcon,
   WrenchIcon,
   type LucideIcon,
@@ -22,6 +37,7 @@ import {
 import { isIdle, type Task, type TaskEvent } from "@/api";
 import { cx } from "@/lib/cx";
 import { cost, count, elapsed } from "@/lib/format";
+import { modelLabel } from "@/lib/sidebar-sessions";
 import { buildTimeline, summarizeTimeline, type StepKind, type TimelineStep } from "@/lib/timeline";
 
 const ICON: Record<StepKind, LucideIcon> = {
@@ -31,6 +47,24 @@ const ICON: Record<StepKind, LucideIcon> = {
   thinking: BrainIcon,
   result: FlagIcon,
   error: AlertTriangleIcon,
+  model: CpuIcon,
+  question: CircleHelpIcon,
+  permission: ShieldQuestionIcon,
+  delivery: InboxIcon,
+  cliTurn: SquareTerminalIcon,
+  rewound: RotateCcwIcon,
+  terminalOpen: SquareTerminalIcon,
+  terminalClosed: SquareTerminalIcon,
+  notice: BellIcon,
+  background: HourglassIcon,
+  cancelled: BanIcon,
+  failed: AlertTriangleIcon,
+  retry: RefreshCwIcon,
+  compacted: FoldVerticalIcon,
+  interrupted: PowerOffIcon,
+  settings: SlidersHorizontalIcon,
+  merged: GitMergeIcon,
+  discarded: Trash2Icon,
 };
 
 const BAR: Record<StepKind, string> = {
@@ -40,6 +74,24 @@ const BAR: Record<StepKind, string> = {
   thinking: "before:bg-queued",
   result: "before:bg-completed",
   error: "before:bg-failed",
+  model: "before:bg-muted-fg/60",
+  question: "before:bg-queued",
+  permission: "before:bg-queued",
+  delivery: "before:bg-muted-fg/60",
+  cliTurn: "before:bg-muted-fg/60",
+  rewound: "before:bg-muted-fg/60",
+  terminalOpen: "before:bg-muted-fg/60",
+  terminalClosed: "before:bg-muted-fg/60",
+  notice: "before:bg-muted-fg/60",
+  background: "before:bg-muted-fg/60",
+  cancelled: "before:bg-muted-fg/60",
+  failed: "before:bg-failed",
+  retry: "before:bg-queued",
+  compacted: "before:bg-queued",
+  interrupted: "before:bg-failed",
+  settings: "before:bg-muted-fg/60",
+  merged: "before:bg-completed",
+  discarded: "before:bg-muted-fg/60",
 };
 
 const ROW = "grid grid-cols-[minmax(0,3fr)_4.5rem_6.5rem_minmax(5rem,2fr)] items-center gap-3";
@@ -71,6 +123,29 @@ export function TaskTimeline({ task, events }: { task: Task; events: TaskEvent[]
   const summary = useMemo(() => summarizeTimeline(steps, { total }), [steps, total]);
   const shown = toolsOnly ? steps.filter((step) => step.kind === "tool") : steps;
   const label = (step: TimelineStep) => step.name ?? t(`timeline.kind.${step.kind}`);
+  // O que depende do idioma ou do nome do modelo; o resto do resumo já vem pronto.
+  const detail = (step: TimelineStep) => {
+    if (step.models) {
+      const [from, to] = [modelLabel(step.models.from), modelLabel(step.models.to)];
+      // Ids diferentes com o mesmo nome curto: mostra os ids, senão a troca não diria nada.
+      return from === to ? `${step.models.from} → ${step.models.to}` : `${from} → ${to}`;
+    }
+    if (step.cancelledBy) return t(`timeline.cancelledBy.${step.cancelledBy}`);
+    if (step.changes) {
+      return step.changes.map(({ setting, from, to }) => {
+        const value = (v: string | null) => (v == null ? t("timeline.defaultValue") : setting === "autonomy" ? t(`task.autonomy.${v}`) : v);
+        return `${t(setting === "autonomy" ? "task.autonomy" : "effortSelect.label")}: ${value(from)} → ${value(to)}`;
+      }).join(" · ");
+    }
+    if (step.tokens) {
+      const { before, after } = step.tokens;
+      if (before != null && after != null) return t("timeline.compactedTo", { before, after });
+      return before != null ? t("timeline.compactedFrom", { before }) : "";
+    }
+    const counted = step.attempt ? [step.attempt.number, step.attempt.max].filter((n) => n != null).join("/") : step.kind === "delivery" ? t("timeline.delivered", { count: step.count })
+      : step.kind === "rewound" && step.count ? t("timeline.rewoundFiles", { count: step.count }) : "";
+    return [counted, step.summary].filter(Boolean).join(" · ");
+  };
   const items = shown.map((step) => ({
     value: step.id,
     label: label(step),
@@ -149,6 +224,7 @@ export function TaskTimeline({ task, events }: { task: Task; events: TaskEvent[]
           </WaterfallHeaderRow>
           {shown.map((step) => {
             const Icon = ICON[step.kind];
+            const summary = detail(step);
             return (
               <WaterfallRow
                 key={step.id}
@@ -162,9 +238,9 @@ export function TaskTimeline({ task, events }: { task: Task; events: TaskEvent[]
                   <span className={cx("shrink-0", step.kind === "tool" ? "font-mono text-xs" : "text-xs font-medium")}>
                     {label(step)}
                   </span>
-                  {step.summary && (
-                    <span className="text-muted-fg min-w-0 truncate text-xs" title={step.summary}>
-                      {step.summary}
+                  {summary && (
+                    <span className="text-muted-fg min-w-0 truncate text-xs" title={summary}>
+                      {summary}
                     </span>
                   )}
                   {step.kind === "result" && step.costUsd != null && (

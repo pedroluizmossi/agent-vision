@@ -1696,7 +1696,7 @@ impl Manager {
     /// Cancela as tarefas dos passos (sem trava na mão: o cancelamento chama o gancho). A que já parou fica como está.
     fn cancel_step_tasks(&self, tasks: &[Uuid]) {
         for id in tasks {
-            match self.cancel(*id) {
+            match self.cancel_by(*id, crate::model::CancelledBy::Workflow) {
                 Ok(()) | Err(ManagerError::NotRunning(_)) | Err(ManagerError::NotFound(_)) => {}
                 Err(e) => tracing::warn!(task = %id, "não deu para cancelar a tarefa do passo: {e}"),
             }

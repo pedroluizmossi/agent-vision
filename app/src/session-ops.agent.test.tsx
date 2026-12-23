@@ -123,11 +123,21 @@ test("os servidores MCP só são perguntados a pedido, com o que falhou e o moti
     { name: "wiki", state: "failed", error: "connection timed out" }, { name: "docs", state: "connected", tools: 2 },
   ]);
   const section = within(await screen.findByRole("region", { name: "Servidores MCP da CLI" }));
+  // Começa recolhida, e expandir ainda não pergunta: isso abriria a sessão da CLI.
+  const toggle = section.getByRole("button", { name: /^Servidores MCP da CLI/ });
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(section.queryByRole("button", { name: "Conferir" })).toBeNull();
+  fireEvent.click(toggle);
+  const check = await section.findByRole("button", { name: "Conferir" });
   expect(ask).not.toHaveBeenCalled();
-  fireEvent.click(section.getByRole("button", { name: "Conferir" }));
+  fireEvent.click(check);
   expect(await section.findByText("connection timed out")).toBeTruthy();
   expect(section.getByText("Não conectou")).toBeTruthy();
   expect(section.getByText("2 ferramentas")).toBeTruthy();
+  // Recolhida de novo, o resumo continua no título.
+  fireEvent.click(toggle);
+  await waitFor(() => expect(section.queryByText("connection timed out")).toBeNull());
+  expect(section.getByText("1 de 2 conectados")).toBeTruthy();
 });
 
 test("sem o recurso na CLI, ou num daemon antigo, nada disso aparece", async () => {

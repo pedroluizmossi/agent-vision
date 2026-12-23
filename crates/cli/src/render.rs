@@ -700,11 +700,61 @@ fn delivery_line(i: &av_core::model::DeliveryItem) -> String {
     format!("{} {} {status}{summary}", "entrega:".magenta().bold(), short(i.child))
 }
 
+fn cancelled_by_label(by: av_core::CancelledBy) -> &'static str {
+    match by {
+        av_core::CancelledBy::User => "por você",
+        av_core::CancelledBy::Parent => "por quem delegou",
+        av_core::CancelledBy::Terminal => "pelo agent do terminal",
+        av_core::CancelledBy::Workflow => "pelo workflow",
+        av_core::CancelledBy::Assistant => "pelo assistente",
+    }
+}
+
+fn setting_change(c: &av_core::SettingChange) -> String {
+    let name = match c.setting {
+        av_core::TurnSetting::Model => "modelo",
+        av_core::TurnSetting::Effort => "esforço",
+        av_core::TurnSetting::Autonomy => "autonomia",
+    };
+    let value = |v: &Option<String>| v.clone().unwrap_or_else(|| "padrão".into());
+    format!("{name}: {} → {}", value(&c.from), value(&c.to))
+}
+
 pub fn event(ev: &TaskEvent) {
     let time = ev.ts.with_timezone(&Local).format("%H:%M:%S").to_string();
     let time = time.dimmed();
     match &ev.kind {
-        EventKind::Status { status } => println!("{time} {} {}", "●".bold(), status_label(*status)),
+        EventKind::Status { status, cancelled_by } => {
+            let by = cancelled_by.map(|by| format!(" ({})", cancelled_by_label(by))).unwrap_or_default();
+            println!("{time} {} {}{}", "●".bold(), status_label(*status), by.dimmed());
+        }
+        EventKind::Interrupted => println!("{time} {}", "── o daemon parou no meio do turno ──".yellow()),
+        EventKind::SettingsChanged { changes } => {
+            let list: Vec<String> = changes.iter().map(setting_change).collect();
+            println!("{time} {}", format!("── {} ──", list.join("; ")).dimmed());
+        }
+        EventKind::WorktreeClosed { state, commit } => {
+            let what = if *state == av_core::WorktreeState::Merged { "mesclada" } else { "descartada" };
+            let commit = commit.as_deref().map(|c| format!(" ({})", c.get(..8).unwrap_or(c))).unwrap_or_default();
+            println!("{time} {}", format!("── worktree {what}{commit} ──").dimmed());
+        }
+        EventKind::Compacted { before, after, .. } => {
+            let sizes = match (before, after) {
+                (Some(before), Some(after)) => format!(": {before} → {after} tokens"),
+                (Some(before), None) => format!(": eram {before} tokens"),
+                _ => String::new(),
+            };
+            println!("{time} {}", format!("── contexto compactado{sizes} ──").dimmed());
+        }
+        EventKind::Retry { attempt, max, reason, .. } => {
+            let count = match (attempt, max) {
+                (Some(n), Some(max)) => format!(" {n}/{max}"),
+                (Some(n), None) => format!(" {n}"),
+                _ => String::new(),
+            };
+            let why = reason.as_deref().map(|r| format!(": {}", one_line(r, 160))).unwrap_or_default();
+            println!("{time} {}", format!("nova tentativa{count}{why}").yellow());
+        }
         EventKind::SessionStarted { session_id, model, .. } => println!(
             "{time} {}",
             format!(
@@ -804,8 +854,8 @@ pub fn event(ev: &TaskEvent) {
         EventKind::Stderr { line } => println!("{time} {}", line.yellow()),
         EventKind::Raw { line } => println!("{time} {}", line.dimmed()),
         EventKind::Error { message } => println!("{time} {}", message.red()),
-        // Não vai para o log da tarefa (o `Runner` entrega ao `Manager`).
-        EventKind::RateLimit { .. } | EventKind::Context { .. } | EventKind::Retry { .. } | EventKind::Partial { .. } => {}
+        // O contexto do turno é dado para consulta; o resto não vai para o log (o `Runner` entrega ao `Manager`).
+        EventKind::RateLimit { .. } | EventKind::Context { .. } | EventKind::Partial { .. } => {}
     }
 }
 
@@ -2309,7 +2359,7 @@ mod cli_tests {
         .unwrap();
         assert_eq!(activity(&tool).as_deref(), Some("→ Read src/a.rs"));
         assert_eq!(activity(&EventKind::Message { text: "feito\n\nok".into() }).as_deref(), Some("feito ok"));
-        assert_eq!(activity(&EventKind::Status { status: TaskStatus::Running }), None);
+        assert_eq!(activity(&EventKind::Status { status: TaskStatus::Running, cancelled_by: None }), None);
     }
 
     #[test]

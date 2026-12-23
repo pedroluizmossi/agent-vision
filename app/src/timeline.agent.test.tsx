@@ -171,3 +171,40 @@ test("em execução, o passo atual aparece em andamento e a duração cresce", a
   await waitFor(() => expect(progress.textContent).not.toBe(first), { timeout: 3000 });
   expect(within(grid).getAllByText(/^em andamento/)).toHaveLength(1);
 });
+
+test("a troca de modelo entre turnos aparece com os dois nomes, no horário contado do primeiro turno", async () => {
+  const second = [
+    { type: "user_message", text: "continue", ts: at(start, 60) },
+    { type: "session_started", session_id: "s1", model: "claude-opus-5-6", ts: at(start, 61) },
+  ].map((e, i) => ({ ...e, task_id: task.id, seq: 20 + i }) as TaskEvent);
+  const first = eventsFrom(start, true).map((e) => (e.type === "session_started" ? { ...e, model: "claude-opus-5-5" } : e));
+  vi.spyOn(api, "events").mockResolvedValue([...first, ...second]);
+  const later = { ...task, started_at: at(start, 60), turns: 2 };
+  vi.spyOn(api, "task").mockResolvedValue(later);
+  vi.spyOn(api, "tasks").mockResolvedValue([later]);
+  renderApp();
+  const grid = await openTimeline();
+
+  const row = within(grid).getByText("Opus 5.5 → Opus 5.6").closest<HTMLElement>("[role='row']")!;
+  expect(within(row).getByText("Modelo")).toBeTruthy();
+  expect(within(row).getByText(/^\+1 min/)).toBeTruthy();
+  expect(within(grid).getByText("src/a.test.ts").closest<HTMLElement>("[role='row']")!.textContent).toMatch(/\+2/);
+});
+
+test("mostra quem cancelou, a nova tentativa, a compactação e a mudança de opções", async () => {
+  const extra = [
+    { type: "retry", attempt: 1, max: 10, reason: "overloaded", ts: at(start, 60) },
+    { type: "compacted", before: 29709, after: 4364, ts: at(start, 61) },
+    { type: "settings_changed", changes: [{ setting: "effort", from: null, to: "high" }, { setting: "autonomy", from: "full", to: "read_only" }], ts: at(start, 62) },
+    { type: "status", status: "cancelled", cancelled_by: "user", ts: at(start, 63) },
+  ].map((e, i) => ({ ...e, task_id: task.id, seq: 20 + i }) as TaskEvent);
+  vi.spyOn(api, "events").mockResolvedValue([...eventsFrom(start, true), ...extra]);
+  renderApp();
+  const grid = await openTimeline();
+  const row = (label: string) => within(grid).getByText(label).closest<HTMLElement>("[role='row']")!.textContent;
+
+  expect(row("Nova tentativa")).toContain("1/10 · overloaded");
+  expect(row("Contexto compactado")).toContain("29.709 → 4.364 tokens");
+  expect(row("Opções")).toContain("Esforço: padrão → high · Autonomia: Total → Somente leitura");
+  expect(row("Cancelada")).toContain("por você");
+});

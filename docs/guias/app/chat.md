@@ -85,6 +85,8 @@ O topo do chat identifica o agent, o estado e o modelo usado. O botão ao lado d
   (contadas pelo que o agent mandou às ferramentas, não pelo git), e o estado do git da pasta: mudanças fora de
   commit e commits para enviar ou trazer. A seção começa recolhida com o total de arquivos e de linhas no título,
   e a lista é a mesma do resumo de fim de turno, com o acumulado da conversa.
+  Numa tarefa com worktree, se o agent só editou por comandos (um script, por exemplo), o total e a lista vêm do
+  diff da worktree contra o commit de partida, incluindo o que já virou commit.
   Selecione a contagem de mudanças fora de commit para expandir a lista de arquivos da pasta do projeto.
   Use o botão de cópia para copiar o caminho exibido. Clique num caminho do projeto ou da worktree para
   abrir o arquivo no editor ou ver o diff quando disponível. O lápis ao lado de um diff abre o editor.

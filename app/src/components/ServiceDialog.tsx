@@ -599,69 +599,71 @@ export function ServiceDialog({
                 {t("services.form.advanced")}
                 <ChevronDownIcon aria-hidden className={cx("size-4 shrink-0 transition-transform", advancedOpen && "rotate-180")} />
               </CollapsibleTrigger>
-              <CollapsiblePanel className="flex flex-col gap-4 px-3 pb-3">
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field>
-                    <FieldLabel>{t("services.form.envFile")}</FieldLabel>
-                    <Input
-                      value={draft.envFile}
-                      onValueChange={(envFile) => edit("envFile", { envFile })}
-                      placeholder=".env"
-                      spellCheck={false}
-                      className={mono}
-                    />
-                    <FieldDescription>{t("services.form.envFileHint")}</FieldDescription>
-                  </Field>
-                  <Field>
-                    <FieldLabel>{t("services.form.healthUrl")}</FieldLabel>
-                    <Input
-                      value={draft.healthUrl}
-                      onValueChange={(healthUrl) => edit("healthUrl", { healthUrl })}
-                      placeholder="http://localhost:8080/health"
-                      spellCheck={false}
-                      inputMode="url"
-                      className={mono}
-                    />
-                    <FieldDescription>{t("services.form.healthUrlHint")}</FieldDescription>
-                  </Field>
-                </div>
-                <fieldset className="flex flex-col gap-3">
-                  <legend className="mb-1 text-sm font-medium">{t("services.form.prepare")}</legend>
-                  <p className="text-muted-fg text-xs">{t("services.form.prepareHint")}</p>
-                  <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+              <CollapsiblePanel>
+                <div className="flex flex-col gap-4 px-3 pb-3">
+                  <div className="grid gap-4 sm:grid-cols-2">
                     <Field>
-                      <FieldLabel>{t("services.form.prepareCommand")}</FieldLabel>
+                      <FieldLabel>{t("services.form.envFile")}</FieldLabel>
                       <Input
-                        value={draft.prepareCommand}
-                        onValueChange={(prepareCommand) => edit("prepare", { prepareCommand })}
+                        value={draft.envFile}
+                        onValueChange={(envFile) => edit("envFile", { envFile })}
+                        placeholder=".env"
                         spellCheck={false}
                         className={mono}
                       />
+                      <FieldDescription>{t("services.form.envFileHint")}</FieldDescription>
                     </Field>
                     <Field>
-                      <FieldLabel>{t("services.form.prepareCwd")}</FieldLabel>
+                      <FieldLabel>{t("services.form.healthUrl")}</FieldLabel>
                       <Input
-                        value={draft.prepareCwd}
-                        onValueChange={(prepareCwd) => edit("prepare", { prepareCwd })}
-                        placeholder={t("services.form.cwdPlaceholder")}
+                        value={draft.healthUrl}
+                        onValueChange={(healthUrl) => edit("healthUrl", { healthUrl })}
+                        placeholder="http://localhost:8080/health"
                         spellCheck={false}
+                        inputMode="url"
                         className={mono}
                       />
+                      <FieldDescription>{t("services.form.healthUrlHint")}</FieldDescription>
                     </Field>
                   </div>
-                  <label data-slot="label" className="flex items-center gap-2 text-sm">
-                    <Checkbox
-                      checked={draft.prepareEveryStart}
-                      onCheckedChange={(v) => edit("prepare", { prepareEveryStart: v === true })}
-                    >
-                      <CheckboxIndicator>
-                        <CheckIcon aria-hidden="true" />
-                      </CheckboxIndicator>
-                    </Checkbox>
-                    {t("services.form.prepareEveryStart")}
-                  </label>
-                  <p className="text-muted-fg -mt-2 text-xs">{t("services.form.prepareEveryStartHint")}</p>
-                </fieldset>
+                  <fieldset className="flex flex-col gap-3">
+                    <legend className="mb-1 text-sm font-medium">{t("services.form.prepare")}</legend>
+                    <p className="text-muted-fg text-xs">{t("services.form.prepareHint")}</p>
+                    <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+                      <Field>
+                        <FieldLabel>{t("services.form.prepareCommand")}</FieldLabel>
+                        <Input
+                          value={draft.prepareCommand}
+                          onValueChange={(prepareCommand) => edit("prepare", { prepareCommand })}
+                          spellCheck={false}
+                          className={mono}
+                        />
+                      </Field>
+                      <Field>
+                        <FieldLabel>{t("services.form.prepareCwd")}</FieldLabel>
+                        <Input
+                          value={draft.prepareCwd}
+                          onValueChange={(prepareCwd) => edit("prepare", { prepareCwd })}
+                          placeholder={t("services.form.cwdPlaceholder")}
+                          spellCheck={false}
+                          className={mono}
+                        />
+                      </Field>
+                    </div>
+                    <label data-slot="label" className="flex items-center gap-2 text-sm">
+                      <Checkbox
+                        checked={draft.prepareEveryStart}
+                        onCheckedChange={(v) => edit("prepare", { prepareEveryStart: v === true })}
+                      >
+                        <CheckboxIndicator>
+                          <CheckIcon aria-hidden="true" />
+                        </CheckboxIndicator>
+                      </Checkbox>
+                      {t("services.form.prepareEveryStart")}
+                    </label>
+                    <p className="text-muted-fg -mt-2 text-xs">{t("services.form.prepareEveryStartHint")}</p>
+                  </fieldset>
+                </div>
               </CollapsiblePanel>
             </Collapsible>
 

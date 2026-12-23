@@ -236,7 +236,7 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
           <div ref={content} className="flex min-h-0 min-w-0 flex-1 flex-col">
             <header className="border-line flex shrink-0 items-center justify-between gap-2 border-b py-3 ps-5 pe-3">
               <div className="min-w-0">
-                {!searching && group && (
+                {!searching && group && (block || t(`settings.group.${group.id}`) !== title) && (
                   <div className="text-muted-fg truncate text-xs">
                     {t(`settings.group.${group.id}`)}{block && ` / ${t(`settings.tab.${tab}`)}`}
                   </div>

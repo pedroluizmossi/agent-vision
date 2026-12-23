@@ -82,30 +82,32 @@ function AgentBlocked({ agent, available, ids, busy, onChange }: {
           ))}
         </div>
       )}
-      <CollapsiblePanel className="flex flex-col gap-2 pb-3 pl-6">
-        {!available ? (
-          <p className="text-muted-fg text-sm">{t("blockedModels.unavailable")}</p>
-        ) : models.isError ? (
-          <p role="alert" className="text-failed text-sm">{models.error.message}</p>
-        ) : models.isPending ? (
-          <p role="status" className="av-shimmer text-muted-fg text-sm">{t("delegate.loadingModels")}</p>
-        ) : (
-          <>
-            {groupByProvider(catalog).map((group) => (
-              <fieldset key={group.provider ?? ""} className="flex flex-col gap-1.5">
-                {group.provider && <legend className="text-muted-fg mb-1 text-xs font-semibold">{group.provider}</legend>}
-                {group.models.map((m) => (
-                  <ModelCheck key={m.id} label={m.name} detail={m.name === m.id ? null : m.id} checked={ids.includes(m.id)}
-                    disabled={busy} onChange={(block) => toggle(m.id, block)} />
-                ))}
-              </fieldset>
-            ))}
-            {missing.map((id) => (
-              <ModelCheck key={id} label={id} detail={t("blockedModels.missing")} checked disabled={busy}
-                onChange={(block) => toggle(id, block)} />
-            ))}
-          </>
-        )}
+      <CollapsiblePanel>
+        <div className="flex flex-col gap-2 pb-3 pl-6">
+          {!available ? (
+            <p className="text-muted-fg text-sm">{t("blockedModels.unavailable")}</p>
+          ) : models.isError ? (
+            <p role="alert" className="text-failed text-sm">{models.error.message}</p>
+          ) : models.isPending ? (
+            <p role="status" className="av-shimmer text-muted-fg text-sm">{t("delegate.loadingModels")}</p>
+          ) : (
+            <>
+              {groupByProvider(catalog).map((group) => (
+                <fieldset key={group.provider ?? ""} className="flex flex-col gap-1.5">
+                  {group.provider && <legend className="text-muted-fg mb-1 text-xs font-semibold">{group.provider}</legend>}
+                  {group.models.map((m) => (
+                    <ModelCheck key={m.id} label={m.name} detail={m.name === m.id ? null : m.id} checked={ids.includes(m.id)}
+                      disabled={busy} onChange={(block) => toggle(m.id, block)} />
+                  ))}
+                </fieldset>
+              ))}
+              {missing.map((id) => (
+                <ModelCheck key={id} label={id} detail={t("blockedModels.missing")} checked disabled={busy}
+                  onChange={(block) => toggle(id, block)} />
+              ))}
+            </>
+          )}
+        </div>
       </CollapsiblePanel>
     </Collapsible>
   );

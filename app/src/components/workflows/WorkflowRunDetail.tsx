@@ -164,7 +164,7 @@ function StepRow({ step, name, now, open = false, confirm = false }: { step: Wor
             <span>{t(step.truncated ? "workflows.answerCut" : "workflows.answer")}</span>
             <ChevronDownIcon aria-hidden className="size-3.5 transition-transform group-aria-expanded:rotate-180 motion-reduce:transition-none" />
           </CollapsibleTrigger>
-          <CollapsiblePanel><StepOutput step={step} className="mt-1.5" /></CollapsiblePanel>
+          <CollapsiblePanel><div className="pt-1.5"><StepOutput step={step} /></div></CollapsiblePanel>
         </Collapsible>
       )}
     </div>

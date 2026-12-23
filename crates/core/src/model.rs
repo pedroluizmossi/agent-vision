@@ -76,6 +76,15 @@ pub enum Autonomy {
     Full,
 }
 
+impl Autonomy {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Autonomy::ReadOnly => "read_only",
+            Autonomy::Full => "full",
+        }
+    }
+}
+
 impl std::str::FromStr for Autonomy {
     type Err = String;
 
@@ -1246,6 +1255,40 @@ pub struct LabelRule {
 pub enum EventKind {
     Status {
         status: TaskStatus,
+        /// Quem pediu o cancelamento. Ausente em `cancelled`: ninguém pediu (a tarefa anterior falhou, o plano parou).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        cancelled_by: Option<CancelledBy>,
+    },
+    /// O daemon caiu ou foi reiniciado com a tarefa em andamento. Gravado na subida seguinte, antes do `failed`.
+    Interrupted,
+    /// O modelo, o esforço ou a autonomia mudaram com esta mensagem. Vem antes dela.
+    SettingsChanged {
+        changes: Vec<SettingChange>,
+    },
+    /// A worktree da tarefa foi mesclada ou descartada.
+    WorktreeClosed {
+        state: WorktreeState,
+        /// O commit que ficou na branch do projeto, numa mesclagem.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        commit: Option<String>,
+    },
+    /// A CLI resumiu a conversa para caber no contexto. Campo ausente: a CLI não disse.
+    Compacted {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        trigger: Option<CompactTrigger>,
+        /// Tokens da conversa antes e depois.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional, type = "number")]
+        before: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional, type = "number")]
+        after: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional, type = "number")]
+        duration_ms: Option<u64>,
     },
     /// Instrução enviada ao agent: a inicial ou uma continuação da conversa.
     UserMessage {
@@ -1424,13 +1467,13 @@ pub enum EventKind {
     RateLimit {
         limits: Vec<UsageLimit>,
     },
-    /// Contexto da conversa. Não vai para o log: o `Runner` guarda o último em `Task.context`.
+    /// Contexto da conversa. O `Runner` guarda o último em `Task.context` e grava no log um só por turno, no fim dele.
     Context {
         used: Option<u64>,
         window: Option<u64>,
     },
-    /// O provedor do modelo falhou e a CLI vai tentar de novo. Não vai para o log: o `Runner` guarda a última em
-    /// `Task.retry`, para várias seguidas serem um aviso só, e a tira quando o trabalho continua.
+    /// O provedor do modelo falhou e a CLI vai tentar de novo. Cada uma vai para o log; o aviso ao usuário é um só, da
+    /// última, que o `Runner` guarda em `Task.retry` e tira quando o trabalho continua.
     Retry {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
@@ -1511,6 +1554,50 @@ pub enum PlanStatus {
 /// A ferramenta com que o Claude Code pergunta ao usuário, com opções (ADR 0030). Chega como pedido de permissão
 /// (`can_use_tool`), e a resposta leva as escolhas em `PermissionDecision.answers`.
 pub const QUESTION_TOOL: &str = "AskUserQuestion";
+
+/// Quem pediu o cancelamento de uma tarefa ([`EventKind::Status`]). As subtarefas canceladas junto levam o mesmo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum CancelledBy {
+    User,
+    /// A tarefa que a delegou.
+    Parent,
+    /// Um agent numa sessão do terminal, pelo `av mcp`.
+    Terminal,
+    /// O workflow de que ela era um passo.
+    Workflow,
+    /// O assistente do agent-vision.
+    Assistant,
+}
+
+/// O que fez a CLI compactar a conversa ([`EventKind::Compacted`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum CompactTrigger {
+    /// O usuário pediu (`/compact`).
+    Manual,
+    Auto,
+}
+
+/// Uma opção da tarefa que mudou entre dois turnos ([`EventKind::SettingsChanged`]). `None`: o padrão da CLI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct SettingChange {
+    pub setting: TurnSetting,
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum TurnSetting {
+    Model,
+    Effort,
+    Autonomy,
+}
 
 /// Quem decidiu um pedido de permissão ([`EventKind::PermissionDecision`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]

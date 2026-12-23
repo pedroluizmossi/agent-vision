@@ -386,7 +386,7 @@ async fn segundo_plano_assenta_uma_vez_e_entrega_uma_vez_ao_pai() {
     assert_eq!((done.status, done.turns, done.waiting), (TaskStatus::Completed, 1, None));
     assert_eq!(done.summary.as_deref(), Some("segundo plano visto"));
     let events = s.events(child);
-    let settled = events.iter().filter(|e| matches!(e, EventKind::Status { status } if status.is_settled())).count();
+    let settled = events.iter().filter(|e| matches!(e, EventKind::Status { status, .. } if status.is_settled())).count();
     assert_eq!(settled, 1, "{events:?}");
     assert!(events.iter().any(|e| matches!(e, EventKind::CliTurn { summary: Some(s) } if s == "o servidor terminou")));
     assert_eq!(s.mgr.deliveries(parent).unwrap().len(), 1, "uma entrega ao pai");
@@ -768,7 +768,7 @@ async fn turno_da_cli_entregue_ao_turno_do_daemon_nao_toma_a_resposta_da_mensage
     assert!(events.iter().any(|e| matches!(e, EventKind::CliTurn { summary: Some(s) } if s == "o build acabou")), "{events:?}");
     // Um assentamento por turno da tarefa: o turno da CLI não assentou à parte.
     tokio::time::sleep(Duration::from_millis(300)).await;
-    let settled = s.events(id).iter().filter(|e| matches!(e, EventKind::Status { status } if status.is_settled())).count();
+    let settled = s.events(id).iter().filter(|e| matches!(e, EventKind::Status { status, .. } if status.is_settled())).count();
     assert_eq!((settled, s.mgr.get_task(id).unwrap().turns), (2, 2));
 }
 
@@ -1186,7 +1186,7 @@ async fn fumaca_com_o_claude_code_real() {
                 }
             }
             EventKind::Notice { text } => println!("  notice: {text}"),
-            EventKind::Status { status } => println!("  status: {status:?}"),
+            EventKind::Status { status, .. } => println!("  status: {status:?}"),
             EventKind::UserMessage { text, .. } => println!("  mensagem: {text}"),
             EventKind::Stderr { line } => println!("  stderr: {line}"),
             _ => {}

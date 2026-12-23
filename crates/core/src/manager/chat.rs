@@ -31,7 +31,7 @@ use chrono::Utc;
 use uuid::Uuid;
 
 use crate::adapters::Turn;
-use crate::model::{Attachment, Autonomy, BusMessage, DeliveryReason, QueuedMessage, Task, TaskStatus, WorktreeState};
+use crate::model::{Attachment, Autonomy, BusMessage, DeliveryReason, EventKind, QueuedMessage, SettingChange, Task, TaskEvent, TaskSpec, TaskStatus, TurnSetting, WorktreeState};
 
 use super::{Manager, ManagerError, Result};
 use crate::store::deliveries::TurnStart;
@@ -92,6 +92,20 @@ pub(super) enum TurnOrigin {
     Terminal,
     /// O daemon, com o resultado de subtarefas e os avisos que vão de carona.
     Deliveries(Vec<crate::model::DeliveryItem>, Vec<Uuid>),
+}
+
+/// O que muda para a CLI entre o turno anterior e este.
+fn setting_changes(before: &TaskSpec, now: &TaskSpec) -> Vec<SettingChange> {
+    let autonomy = |spec: &TaskSpec| Some(spec.autonomy.as_str().to_owned());
+    [
+        (TurnSetting::Model, before.model.clone(), now.model.clone()),
+        (TurnSetting::Effort, before.effort.clone(), now.effort.clone()),
+        (TurnSetting::Autonomy, autonomy(before), autonomy(now)),
+    ]
+    .into_iter()
+    .filter(|(_, from, to)| from != to)
+    .map(|(setting, from, to)| SettingChange { setting, from, to })
+    .collect()
 }
 
 impl Manager {
@@ -401,6 +415,7 @@ impl Manager {
         if session.is_none() && !matches!(origin, TurnOrigin::Coordination(_) | TurnOrigin::Recovery(..)) {
             return Err(ManagerError::Refused(DeliveryReason::NoSession, "a tarefa não registrou sessão; não há como continuar".into()));
         }
+        let before = task.spec.clone();
         // Na conversa do assistente quem manda é o nível, que pode ter mudado desde o último turno (ADR 0039).
         let leveled = self.assistant_turn_autonomy(&task)?;
         if let Some(autonomy) = leveled {
@@ -438,7 +453,14 @@ impl Manager {
         task.summary = None;
         task.interrupted = false;
         task.turns += 1;
-        let seq = self.inner.store.last_seq(id)?;
+        let mut seq = self.inner.store.last_seq(id)?;
+        let changes = setting_changes(&before, &task.spec);
+        if !changes.is_empty() {
+            seq += 1;
+            let event = TaskEvent { task_id: id, seq, ts: Utc::now(), kind: EventKind::SettingsChanged { changes } };
+            self.inner.store.append_event(&event)?;
+            self.publish(BusMessage::TaskEvent(event));
+        }
         let turn = Turn {
             prompt: text,
             resume: session,

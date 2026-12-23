@@ -188,3 +188,39 @@ test("a conversa separa o que veio do terminal do que veio do app", async () => 
   expect(row("de novo no app").className).not.toContain("border-s-2");
   expect(row("última do app").className).not.toContain("border-s-2");
 });
+
+const worktree = {
+  repo: "/projetos/meu app", name: "av-1", path: "/wt/av-1", dir: "/wt/av-1", branch: "av/1", base: "abc", commit: null, state: "active" as const,
+};
+const diffOf = (path: string, additions: number, deletions: number) =>
+  ({ path, old_path: null, change: "modified" as const, additions, deletions, binary: false, truncated: false, patch: "" });
+
+test("sem edição registrada na conversa, Alterações usa o diff da worktree", async () => {
+  vi.spyOn(api, "taskReview").mockResolvedValue({
+    files: [diffOf("src/a.ts", 5, 2), diffOf("src/b.ts", 3, 1)], omitted: 0, additions: 8, deletions: 3, target_branch: "master",
+  });
+  renderTask([
+    event(1, { type: "user_message", text: task.prompt }),
+    event(2, { type: "message", text: "Editei por um script." }),
+  ], { ...task, worktree });
+
+  const section = within(await screen.findByRole("region", { name: "Alterações" }));
+  expect(await section.findByText("Mudou 2 arquivos")).toBeTruthy();
+  expect(section.getByText("+8")).toBeTruthy();
+  expect(section.getByText("−3")).toBeTruthy();
+  fireEvent.click(section.getByRole("button", { name: /^Alterações/ }));
+  const list = within(await section.findByRole("list", { name: "Arquivos mudados na worktree" }));
+  expect(list.getAllByRole("listitem")).toHaveLength(2);
+  expect(list.getByText("src/a.ts")).toBeTruthy();
+});
+
+test("se o diff da worktree falha, Alterações não afirma que nada mudou", async () => {
+  vi.spyOn(api, "taskReview").mockRejectedValue(new Error("sem repositório"));
+  renderTask([event(1, { type: "user_message", text: task.prompt })], { ...task, worktree });
+
+  const section = within(await screen.findByRole("region", { name: "Alterações" }));
+  expect(await section.findByTitle("Não foi possível carregar os arquivos alterados.")).toBeTruthy();
+  fireEvent.click(section.getByRole("button", { name: /^Alterações/ }));
+  expect(await section.findByRole("alert")).toBeTruthy();
+  expect(section.queryByText("A conversa ainda não mudou nenhum arquivo.")).toBeNull();
+});

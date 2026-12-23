@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::adapters::{self, Turn};
 use crate::git;
-use crate::model::{AgentKind, Autonomy, Task, TaskSpec, TaskStatus, WorktreeState};
+use crate::model::{AgentKind, Autonomy, CancelledBy, Task, TaskSpec, TaskStatus, WorktreeState};
 
 use crate::store::deliveries::TurnStart;
 use super::{Manager, ManagerError, Result, RESUME_MESSAGE, SubmitOptions};
@@ -349,7 +349,7 @@ impl Manager {
             }
         }
         // Todas as árvores numa passada: a vaga que uma solta não abre a fila de outra.
-        let stopped = self.cancel_targets(&targets)?;
+        let stopped = self.cancel_targets(&targets, CancelledBy::User)?;
         let trees: std::collections::HashSet<Uuid> = targets.iter().filter(|t| stopped.contains(&t.id)).map(Task::root).collect();
         Ok(trees.len())
     }
@@ -368,8 +368,13 @@ impl Manager {
 
     /// Cancela a tarefa e, junto, tudo o que ainda não terminou abaixo dela.
     pub fn cancel(&self, id: Uuid) -> Result<()> {
+        self.cancel_by(id, CancelledBy::User)
+    }
+
+    /// [`Manager::cancel`] a pedido de `by`, que fica no log.
+    pub(crate) fn cancel_by(&self, id: Uuid, by: CancelledBy) -> Result<()> {
         let task = self.get_task(id)?;
-        if self.cancel_targets(&self.with_descendants(&task)?)?.is_empty() {
+        if self.cancel_targets(&self.with_descendants(&task)?, by)?.is_empty() {
             return Err(ManagerError::NotRunning(id));
         }
         Ok(())
@@ -384,7 +389,7 @@ impl Manager {
     /// `blocked`) são gravadas aqui, e tudo vai de cima para baixo: as entregas de uma tarefa caem, sob a trava
     /// dela, antes de qualquer filha parar, então o fim de uma filha não acorda um pai já cancelado. De um pai já
     /// assentado caem só as das filhas que param agora: o resultado das que terminaram continua com ele.
-    fn cancel_targets(&self, targets: &[Task]) -> Result<std::collections::HashSet<Uuid>> {
+    fn cancel_targets(&self, targets: &[Task], by: CancelledBy) -> Result<std::collections::HashSet<Uuid>> {
         let ids: std::collections::HashSet<Uuid> = targets.iter().map(|t| t.id).collect();
         let mut stopped = std::collections::HashSet::new();
         let mut parked = Vec::new();
@@ -397,10 +402,11 @@ impl Manager {
             if self.inner.store.get_task(target)?.is_some_and(|t| !t.status.is_settled()) {
                 self.inner.store.mark_cancelled_by_user(target)?;
             }
-            if let Some(task) = self.cancel_parked(target)? {
+            if let Some(task) = self.cancel_parked(target, by)? {
                 stopped.insert(target);
                 parked.push(task);
             } else if let Some(sender) = self.inner.running.lock().unwrap().remove(&target) {
+                self.inner.cancelled_by.lock().unwrap().insert(target, by);
                 self.inner.store.drop_deliveries(target)?;
                 stopped.insert(target);
                 senders.push(sender);
@@ -423,7 +429,7 @@ impl Manager {
     /// Cancela uma tarefa parada que ainda não terminou: não há CLI a encerrar, então o fim é gravado aqui.
     /// `None` se ela não está em `waiting` nem `blocked`. Chamado com `claims` dela seguro, como quem abre um
     /// turno: ou o turno já aparece aqui, ou encontra a tarefa cancelada.
-    fn cancel_parked(&self, id: Uuid) -> Result<Option<Task>> {
+    fn cancel_parked(&self, id: Uuid, by: CancelledBy) -> Result<Option<Task>> {
         // Apagada entre a listagem e aqui: não há o que cancelar.
         let Some(mut task) = self.inner.store.get_task(id)? else { return Ok(None) };
         if !task.status.is_idle() || task.status.is_settled() {
@@ -433,6 +439,7 @@ impl Manager {
         // Cancelada, ninguém mais responde à pergunta.
         task.asking = false;
         let seq = self.inner.store.last_seq(id)? + 1;
+        self.inner.cancelled_by.lock().unwrap().insert(id, by);
         self.close_locked(&mut task, TaskStatus::Cancelled, Some(seq));
         Ok(Some(task))
     }

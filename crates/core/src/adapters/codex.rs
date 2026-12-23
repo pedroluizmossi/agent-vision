@@ -743,6 +743,10 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState, live: &mut Code
                         .unwrap_or_default();
                     push_text(&mut events, Some(&summary), true);
                 }
+                // O item só diz que aconteceu; o tamanho novo vem no próximo `tokenUsage`.
+                Some("contextCompaction") => {
+                    events.push(EventKind::Compacted { trigger: None, before: None, after: None, duration_ms: None });
+                }
                 _ => {
                     events = item_completed(item, state).unwrap_or_default();
                     if let Some(at) = live.commands.iter().position(|c| item["id"] == c.item.as_str()) {
