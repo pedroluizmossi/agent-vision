@@ -37,9 +37,9 @@ ausente, salvo quando a tabela diz outra coisa.
 
 | Variável | Padrão | Descrição | Na aba Sistema |
 | -------- | ------ | --------- | -------------- |
-| `AV_MAX_DEPTH` | `2` | Níveis de subtarefas abaixo da tarefa do usuário. | sim |
-| `AV_MAX_SUBTASKS` | `4` | Subtarefas **rodando** ao mesmo tempo, por árvore (nas tarefas dos terminais, por projeto). As outras esperam na fila. Mínimo 1. | sim |
-| `AV_MAX_TREE_TASKS` | `50` | Subtarefas criadas por árvore (nas tarefas dos terminais, por sessão) dentro da janela de `AV_TREE_TASKS_WINDOW_HOURS`. Acima, o `delegate` é recusado até as mais antigas saírem da janela. | sim |
+| `AV_MAX_DEPTH` | `2` | Níveis de subtarefas abaixo da tarefa do usuário. Com `0`, nenhuma tarefa delega. | sim, [editável](#limites-de-subtarefas) |
+| `AV_MAX_SUBTASKS` | `10` | Subtarefas **rodando** ao mesmo tempo, por árvore (nas tarefas dos terminais, por projeto). As outras esperam na fila. Mínimo 1. | sim, [editável](#limites-de-subtarefas) |
+| `AV_MAX_TREE_TASKS` | `50` | Subtarefas criadas por árvore (nas tarefas dos terminais, por sessão) dentro da janela de `AV_TREE_TASKS_WINDOW_HOURS`. Acima, o `delegate` é recusado até as mais antigas saírem da janela. Com `0`, sempre. | sim, [editável](#limites-de-subtarefas) |
 | `AV_TREE_TASKS_WINDOW_HOURS` | `24` | Horas para trás em que uma subtarefa criada conta em `AV_MAX_TREE_TASKS`, pela data de criação. `0` conta todas, desde o começo da árvore ou da sessão. | sim |
 | `AV_WORK_RETRIES` | `1` | Repetições automáticas por item do plano e coordenadora. Zero desativa. A espera usa `AV_RETRY_DELAY`. | sim |
 | `AV_WORK_CORRECTIONS` | `2` | Rodadas de correção por item e coordenadora. Zero desativa. | sim |
@@ -49,6 +49,18 @@ ausente, salvo quando a tabela diz outra coisa.
 | `AV_RETRY_DELAY` | `10` | Segundos de espera antes de uma tentativa automática; a espera é esse valor × o número da tentativa (1×, 2× e 3×) (ver [Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md#tentativa-automática)). | sim |
 | `AV_PRUNE_DAYS` | vazio (desligado) | Apaga sozinho, ao subir e depois uma vez por dia, as tarefas do usuário encerradas há mais desses dias, com subtarefas e worktrees; as que aguardam revisão ficam. | sim |
 | `AV_RESUME_INTERRUPTED` | vazio (desligado) | `1`, `true`, `yes` ou `on` continua sozinho, ao subir, as tarefas do usuário que um reinício do daemon interrompeu, pela sessão da CLI. | sim |
+
+#### Limites de subtarefas
+
+`AV_MAX_DEPTH`, `AV_MAX_SUBTASKS` e `AV_MAX_TREE_TASKS` também mudam em
+[Configurações → Sistema](configuracoes-do-app.md#limites-de-subtarefas), sem reiniciar o daemon. Vale, nesta ordem:
+
+1. a variável de ambiente, se tiver um valor válido;
+2. o valor salvo no app;
+3. o padrão da tabela.
+
+Com a variável definida, o campo fica travado no app e a API recusa mudá-lo. O valor salvo continua no banco e volta a
+valer quando o daemon sobe sem a variável.
 
 Os limites da orquestração estão explicados em [Orquestração](../guias/orquestracao.md) e os de
 custo em [Custos e limites](../conceitos/custos-e-limites.md).

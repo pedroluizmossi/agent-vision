@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import { ApiError, api } from "@/api";
@@ -343,6 +343,105 @@ test("sem systemd, o limite de CPU e memória não pode ser ligado", async () =>
   render(<QueryClientProvider client={new QueryClient()}><ResourceLimitsPanel /></QueryClientProvider>);
   expect(await screen.findByText("Só no Linux com systemd.")).toBeTruthy();
   expect(screen.getByRole("switch").hasAttribute("disabled") || screen.getByRole("switch").getAttribute("aria-disabled") === "true").toBe(true);
+});
+
+test("os limites de subtarefas são salvos no campo, voltam ao padrão e mostram a gravação que falhou", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const base = systemInfoDefaults.subtask_limits!;
+  let limits = base;
+  vi.spyOn(api, "system").mockImplementation(async () => ({ ...systemInfoDefaults, subtask_limits: limits }));
+  const save = vi.spyOn(api, "saveSubtaskLimits").mockImplementation(async ({ max_active }) => {
+    limits = { ...base, max_active: { ...base.max_active, value: max_active ?? 10, saved: max_active ?? null } };
+    return limits;
+  });
+  const { dialog, group } = await openSystem();
+  await within(dialog).findByRole("button", { name: /^Orquestração e fila/ });
+  fireEvent.click(group("Orquestração e fila"));
+  const field = await within(dialog).findByRole<HTMLInputElement>("spinbutton", { name: "Subtarefas simultâneas" });
+  const row = field.closest<HTMLElement>("[data-system-field]")!;
+  const reset = () => within(row).queryByRole("button", { name: "Restaurar o padrão: Subtarefas simultâneas" });
+  expect(field.value).toBe("10");
+  expect(row.textContent).toContain("De 1 a 100; padrão 10");
+  expect(reset()).toBeNull();
+
+  const type = (value: string) => {
+    fireEvent.change(field, { target: { value } });
+    fireEvent.blur(field);
+  };
+  type("6");
+  await waitFor(() => expect(row.textContent).toContain("salvo no app"));
+  expect(save).toHaveBeenLastCalledWith({ max_active: 6 }, expect.anything());
+  expect(field.value).toBe("6");
+  // Sem mudança ou vazio, nada é pedido; acima da faixa, vale o máximo.
+  type("6");
+  type("");
+  expect(field.value).toBe("6");
+  expect(save).toHaveBeenCalledTimes(1);
+  type("500");
+  await waitFor(() => expect(save).toHaveBeenLastCalledWith({ max_active: 100 }, expect.anything()));
+  await waitFor(() => expect(reset()?.hasAttribute("disabled")).toBe(false));
+
+  save.mockRejectedValueOnce(new Error("o banco está ocupado"));
+  type("7");
+  expect((await within(row).findByRole("alert")).textContent).toBe("Não foi salvo: o banco está ocupado");
+  expect(field.value).toBe("100");
+
+  fireEvent.click(reset()!);
+  await waitFor(() => expect(field.value).toBe("10"));
+  expect(save).toHaveBeenLastCalledWith({ max_active: null }, expect.anything());
+  expect(within(row).queryByRole("alert")).toBeNull();
+  expect(reset()).toBeNull();
+});
+
+test("o limite de subtarefas definido por variável aparece travado e diz qual é", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const base = systemInfoDefaults.subtask_limits!;
+  vi.spyOn(api, "system").mockResolvedValue({
+    ...systemInfoDefaults,
+    // AV_MAX_DEPTH está definida com um valor inválido: não trava.
+    env_set: ["AV_MAX_SUBTASKS", "AV_MAX_DEPTH"],
+    subtask_limits: { ...base, max_active: { ...base.max_active, value: 5, saved: 7, locked: true } },
+  });
+  const { dialog, group } = await openSystem();
+  await within(dialog).findByRole("button", { name: /^Orquestração e fila/ });
+  fireEvent.click(group("Orquestração e fila"));
+  const field = await within(dialog).findByRole<HTMLInputElement>("spinbutton", { name: "Subtarefas simultâneas" });
+  const row = field.closest<HTMLElement>("[data-system-field]")!;
+  expect([field.disabled, field.value]).toEqual([true, "5"]);
+  expect(document.getElementById(field.getAttribute("aria-describedby")!)!.textContent)
+    .toBe("Definido por AV_MAX_SUBTASKS no ambiente do daemon. Para mudar aqui, remova a variável e reinicie o daemon. O valor salvo no app (7) volta a valer.");
+  expect(row.textContent).toContain("definida no ambiente");
+  expect(within(row).queryByRole("button", { name: /^Restaurar o padrão/ })).toBeNull();
+  const depth = within(dialog).getByRole<HTMLInputElement>("spinbutton", { name: "Níveis de subtarefas" });
+  expect(depth.disabled).toBe(false);
+  expect(depth.closest("[data-system-field]")!.textContent).not.toContain("definida no ambiente");
+});
+
+test("o limite mudado em outra janela aparece pelo aviso do WebSocket", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const sockets: { onmessage?: (msg: { data: string }) => void }[] = [];
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    onmessage?: (msg: { data: string }) => void;
+    constructor() {
+      sockets.push(this);
+      queueMicrotask(() => this.onopen?.());
+    }
+    close() {}
+    send() {}
+  });
+  const base = systemInfoDefaults.subtask_limits!;
+  const system = vi.spyOn(api, "system").mockResolvedValue(systemInfoDefaults);
+  const { dialog, group } = await openSystem();
+  await within(dialog).findByRole("button", { name: /^Orquestração e fila/ });
+  fireEvent.click(group("Orquestração e fila"));
+  const field = await within(dialog).findByRole<HTMLInputElement>("spinbutton", { name: "Subtarefas simultâneas" });
+  system.mockResolvedValue({ ...systemInfoDefaults, subtask_limits: { ...base, max_active: { ...base.max_active, value: 3, saved: 3 } } });
+  act(() => sockets.at(-1)?.onmessage?.({ data: JSON.stringify({ kind: "subtask_limits_changed" }) }));
+  await waitFor(() => expect(field.value).toBe("3"));
 });
 
 test("o ai-memory só consulta a conexão a pedido e substitui o diagnóstico ao verificar de novo", async () => {

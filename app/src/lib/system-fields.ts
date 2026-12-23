@@ -76,9 +76,9 @@ export const SYSTEM_FIELDS: readonly SystemField[] = [
   f("daemon", "busLagged", "busLagged", undefined, { keywords: "resync websocket" }),
 
   f("orchestration", "mcp", "mcp", undefined, { keywords: "orquestração delegate" }),
-  f("orchestration", "maxDepth", "maxDepth", "AV_MAX_DEPTH"),
-  f("orchestration", "maxActive", "maxActive", "AV_MAX_SUBTASKS"),
-  f("orchestration", "maxTreeTasks", "maxTreeTasks", "AV_MAX_TREE_TASKS"),
+  f("orchestration", "maxDepth", "maxDepth", "AV_MAX_DEPTH", { keywords: "limite delegar delegation limit" }),
+  f("orchestration", "maxActive", "maxActive", "AV_MAX_SUBTASKS", { keywords: "limite fila paralelo queue parallel limit" }),
+  f("orchestration", "maxTreeTasks", "maxTreeTasks", "AV_MAX_TREE_TASKS", { keywords: "limite delegar delegation limit" }),
   f("orchestration", "workRetries", "workRetries", "AV_WORK_RETRIES", { keywords: "plano supervisão retry" }),
   f("orchestration", "workCorrections", "workCorrections", "AV_WORK_CORRECTIONS", { keywords: "plano supervisão" }),
   f("orchestration", "workTimeout", "workTimeout", "AV_WORK_TIMEOUT_SECS", { keywords: "plano prazo timeout" }),
@@ -151,12 +151,15 @@ export function fieldDoc(field: SystemField): string {
   return `${DOCS_URL}/${field.doc ?? GROUP_DOC[field.group]}`;
 }
 
+/** `app`: salvo no app; só as linhas editáveis sabem dizer. */
+export type FieldOrigin = "env" | "default" | "saved" | "app";
+
 /**
  * De onde vem o valor, quando dá para dizer com segurança: `env` (alguma variável da linha está definida),
  * `default` (nenhuma está, e o valor não sai de configuração salva) ou `undefined` (não se sabe: daemon
  * antigo sem `env_set`, linha sem variável ou com configuração salva no app).
  */
-export function fieldOrigin(field: SystemField, envSet: readonly string[] | undefined): "env" | "default" | "saved" | undefined {
+export function fieldOrigin(field: SystemField, envSet: readonly string[] | undefined): FieldOrigin | undefined {
   if (!field.env?.length || !envSet) return field.saved ? "saved" : undefined;
   if (field.env.some((name) => envSet.includes(name))) return "env";
   return field.saved ? "saved" : "default";

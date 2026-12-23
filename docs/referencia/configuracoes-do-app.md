@@ -361,6 +361,24 @@ serviços e terminais, para um build pesado não travar o app e o resto do compu
 
 Vale para o que abrir depois de ligar; reinicie o que já estava rodando. O uso de disco não é limitado.
 
+### Limites de subtarefas
+
+Em **Orquestração e fila** (daemon), três campos mudam quanto uma tarefa pode delegar. O valor é salvo no banco ao
+apertar Enter ou sair do campo e vale na hora, em todas as janelas.
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Níveis de subtarefas** | 0 a 10 | 2 | quantos níveis de subtarefas uma tarefa pode abrir; com 0, nenhuma tarefa delega |
+| **Subtarefas simultâneas** | 1 a 100 | 10 | quantas rodam ao mesmo tempo por árvore; as outras esperam na fila |
+| **Subtarefas por árvore** | 0 a 1000 | 50 | quantas podem ser criadas dentro da janela de `AV_TREE_TASKS_WINDOW_HOURS`; com 0, nenhuma tarefa delega |
+
+Um campo alterado ganha o botão de restaurar o padrão. Se a variável do limite estiver definida com um valor válido, ela
+vale mais, e o campo aparece travado com o nome dela
+([qual valor vale](ambiente.md#limites-de-subtarefas)). O efeito sobre o que já está rodando está em
+[Orquestração](../guias/orquestracao.md#limites-por-árvore).
+
+### O que a aba mostra
+
 O resto da aba é só leitura: como está rodando o daemon. A maior parte dos valores vem do ambiente em que ele subiu (as
 variáveis `AV_*`, ver [Ambiente](ambiente.md)); os benchmarks também usam o que foi salvo no app, e a linha
 deles leva a **Configurar**.
@@ -379,7 +397,7 @@ deles leva a **Configurar**.
   linhas de log desconhecidas e benchmarks desatualizados.
 - **Grupos**, que abrem e fecham (pelo teclado também: o título é um botão). Um grupo com problema abre
   sozinho uma vez. Cada linha mostra o valor em uso, a variável `AV_*` que o define (com copiar), se o valor
-  é o padrão ou foi definido no ambiente (`env_set` de `GET /api/system`; o app não presume padrão quando
+  é o padrão, foi salvo no app (nos limites de subtarefas) ou foi definido no ambiente (`env_set` de `GET /api/system`; o app não presume padrão quando
   não sabe) e um link de ajuda para a página do assunto. Caminhos e endereços têm botão de copiar.
   - **CLIs e ferramentas**: cada CLI de agent (`GET /api/agents`) com o estado, a origem (`AV_*_BIN` ou o
     nome padrão no PATH), o caminho pedido, o caminho encontrado e a versão, com **Verificar ... novamente**

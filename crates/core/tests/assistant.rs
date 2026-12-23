@@ -628,6 +628,28 @@ async fn coordenadora_recusa_aprovacao_de_plano_que_mudou() {
     assert!(mgr.work_item(project, feature).unwrap().execution_id.is_none());
 }
 
+#[tokio::test]
+async fn aprovacao_e_recusada_quando_os_limites_de_subtarefas_mudaram_depois_da_previa() {
+    use av_core::work::{WorkFields, WorkKind};
+    let mgr = manager(Limits { max_active: 4, ..Limits::default() });
+    let chat = conversation(&mgr, None).await;
+    let project = mgr.add_project(folder().to_str().unwrap(), None).unwrap().id;
+    let feature = mgr.create_work_item(project, WorkKind::Feature, WorkFields { title: "Feature".into(), ..Default::default() }).unwrap().id;
+    mgr.create_work_item(project, WorkKind::Task, WorkFields { title: "Tarefa".into(), parent_id: Some(feature), ..Default::default() }).unwrap();
+    for (change, why) in [(json!({ "max_active": 6 }), "mudou de 4 para 6"), (json!({ "max_active": null, "max_depth": 1 }), "dois níveis")] {
+        mgr.assistant_call(chat.id, "task_delegate", &json!({ "project": project, "prompt": "Coordene", "work_id": feature })).await.unwrap();
+        let pending = mgr.assistant_actions(chat.id).unwrap().into_iter().find(|a| a.state == ActionState::Pending).unwrap();
+        // O caso dos níveis parte da mesma prévia de 4 simultâneas.
+        mgr.set_subtask_limits(serde_json::from_value(change).unwrap()).unwrap();
+        let action = mgr.assistant_decide(chat.id, pending.id, true).await.unwrap();
+        assert_eq!(action.state, ActionState::Failed);
+        assert!(serde_json::to_string(&action).unwrap().contains(why), "{action:?}");
+        assert!(mgr.work_item(project, feature).unwrap().execution_id.is_none());
+        mgr.set_subtask_limits(serde_json::from_value(json!({ "max_active": null, "max_depth": null })).unwrap()).unwrap();
+        settled(&mgr, chat.id).await;
+    }
+}
+
 fn pedido_de_plano(project: Uuid) -> Value {
     let draft = json!({
         "kind":"feature", "title":"Login", "criteria":["Sessão válida"],

@@ -365,7 +365,7 @@ impl Runner {
             self.park(true);
             tokio::select! {
                 _ = &mut cancel => return self.end_waiting(TaskStatus::Cancelled, None),
-                _ = tokio::time::sleep(Duration::from_secs(self.mgr.inner.limits.retry_delay_secs)) => {}
+                _ = tokio::time::sleep(Duration::from_secs(self.mgr.limits().retry_delay_secs)) => {}
             }
         }
         // O turno que a CLI da sessão viva abriu sozinha já está rodando: não espera nada.
@@ -534,8 +534,9 @@ impl Runner {
         // Subtarefa: espera a vez dela na árvore.
         self.park(false);
         if let Some(ticket) = self.ticket.take() {
-            let limit = self.mgr.inner.limits.max_active;
-            if !self.forced() && !ticket.try_acquire(limit) {
+            let mgr = self.mgr.clone();
+            let limit = || mgr.limits().max_active;
+            if !self.forced() && !ticket.try_acquire(limit()) {
                 self.set_waiting(Some(WaitReason::Subtask));
                 loop {
                     let mgr = self.mgr.clone();
@@ -565,7 +566,7 @@ impl Runner {
                 return None;
             }
             // Mandada começar já: roda fora da fila, sem vaga.
-            if !self.forced() || ticket.try_acquire(limit) {
+            if !self.forced() || ticket.try_acquire(limit()) {
                 self.ticket = Some(ticket);
             }
         }
@@ -1349,7 +1350,7 @@ impl Runner {
         }
         if lt.ending.is_none() {
             self.set_waiting(Some(WaitReason::Background));
-            let secs = self.mgr.inner.limits.live_background_secs;
+            let secs = self.mgr.limits().live_background_secs;
             lt.bg_deadline.get_or_insert_with(|| tokio::time::Instant::now() + Duration::from_secs(secs));
             self.pull_queue(handle, lt, spec, program);
         }
@@ -1401,7 +1402,7 @@ impl Runner {
             self.emit(EventKind::Notice {
                 text: format!(
                     "os comandos em segundo plano passaram de {} s e foram encerrados: {}",
-                    self.mgr.inner.limits.live_background_secs,
+                    self.mgr.limits().live_background_secs,
                     list.join("; ")
                 ),
             });

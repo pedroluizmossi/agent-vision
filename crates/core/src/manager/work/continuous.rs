@@ -162,7 +162,7 @@ fn rank(reason: ContinuousReason) -> u8 {
 
 impl Manager {
     fn continuous_cap(&self) -> u32 {
-        match self.inner.limits.bot_runs_per_hour { 0 => MAX_PER_HOUR, cap => cap.min(MAX_PER_HOUR) }
+        match self.limits().bot_runs_per_hour { 0 => MAX_PER_HOUR, cap => cap.min(MAX_PER_HOUR) }
     }
 
     pub fn continuous_policy(&self, project: Uuid) -> Result<ContinuousPolicy> {

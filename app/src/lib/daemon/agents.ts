@@ -1,6 +1,6 @@
-import { queryOptions, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { api, type AgentKind, type AgentLogin, type Feature } from "@/api";
+import { api, type AgentKind, type AgentLogin, type Feature, type SystemInfo } from "@/api";
 import { keys } from "./cache";
 
 export const agentsQuery = queryOptions({ queryKey: keys.agents, queryFn: () => api.agents() });
@@ -42,6 +42,24 @@ export function useSystem(enabled: boolean) {
     retry: false,
     staleTime: Infinity,
     refetchOnMount: "always",
+  });
+}
+
+/** Muda os limites de subtarefas. O valor em uso fica no cache de `GET /system`, que as outras janelas releem pelo barramento. */
+export function useSaveSubtaskLimits() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: api.saveSubtaskLimits,
+    onSuccess: (saved) => qc.setQueryData<SystemInfo>(["system"], (info) => info && {
+      ...info,
+      subtask_limits: saved,
+      limits: {
+        ...info.limits,
+        max_active: saved.max_active.value,
+        max_depth: saved.max_depth.value,
+        max_tree_tasks: saved.max_tree_tasks.value,
+      },
+    }),
   });
 }
 

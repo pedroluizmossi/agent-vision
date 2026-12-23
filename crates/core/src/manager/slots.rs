@@ -7,6 +7,8 @@
 //! - **Ordem de chegada.** Só o primeiro da fila abre. Quem espera outra coisa (item, projeto pausado) sai da
 //!   frente dos outros com [`Ticket::park`].
 //! - **Sem despertar perdido:** quem espera se inscreve antes de conferir ([`Ticket::acquire`]).
+//! - **O limite muda com o daemon no ar** (`manager/subtask_limits.rs`): quem espera o relê a cada volta, e quem o muda
+//!   grava antes de acordar todos ([`Slots::limit_changed`]). Baixar não tira vaga de ninguém.
 //! - Voltar do `wait` não disputa vaga: pode passar do limite por um instante.
 
 use std::collections::HashMap;
@@ -90,6 +92,11 @@ impl Slots {
         (at >= free).then(|| at - free + 1)
     }
 
+    /// O limite mudou, e o valor novo já está à vista de quem o lê: todos conferem de novo.
+    pub(super) fn limit_changed(&self) {
+        self.changed.notify_waiters();
+    }
+
     /// Libera a vaga da tarefa até a guarda sumir. `None` se ela não ocupa nenhuma.
     pub(super) fn pause(self: &Arc<Self>, key: Uuid, task: Uuid) -> Option<Pause> {
         let number = {
@@ -124,13 +131,13 @@ impl Ticket {
         true
     }
 
-    /// Espera a vaga.
-    pub(super) async fn acquire(&self, limit: usize) {
+    /// Espera a vaga. `limit` é relido a cada volta.
+    pub(super) async fn acquire(&self, limit: impl Fn() -> usize) {
         loop {
             let changed = self.slots.changed.notified();
             tokio::pin!(changed);
             changed.as_mut().enable();
-            if self.try_acquire(limit) {
+            if self.try_acquire(limit()) {
                 return;
             }
             changed.await;

@@ -1823,6 +1823,8 @@ pub enum BusMessage {
     TemplatesChanged,
     /// Um agent informou novos limites de uso.
     LimitsUpdated(AgentLimits),
+    /// O usuário mudou os limites de subtarefas. O cliente relê `GET /api/system`. O daemon só repassa ao token mestre.
+    SubtaskLimitsChanged,
     /// Sessões locais das CLIs que ganharam conteúdo na última passada do indexador.
     SessionsChanged(Vec<SessionRef>),
     /// Os serviços mudaram: configuração (criar, editar, apagar, projeto removido) ou estado de

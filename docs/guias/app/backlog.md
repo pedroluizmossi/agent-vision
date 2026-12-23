@@ -99,8 +99,8 @@ tarefas que dependiam da aceita. Cada subtarefa fica ligada à sua tarefa no bac
   andar com a nota "Devolvido pela coordenadora", e o ajuste roda na mesma conversa ou, se o trabalho já foi
   mesclado, numa nova tentativa da mesma tarefa. Uma tarefa que você aceitou ele não reabre.
 - Quando todas as tarefas são aceitas, a feature vai para **em revisão**. O aceite da feature é seu.
-- Até 4 tarefas andam ao mesmo tempo, o limite de subtarefas por árvore (`AV_MAX_SUBTASKS`, em
-  [Ambiente](../../referencia/ambiente.md)).
+- Até 10 tarefas andam ao mesmo tempo, o limite de subtarefas por árvore. Para mudar, abra **Configurações → Sistema**
+  (ver [Orquestração](../orquestracao.md#limites-por-árvore)).
 
 ### Supervisão de execuções
 

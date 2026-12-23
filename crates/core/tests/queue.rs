@@ -126,6 +126,80 @@ async fn netas_rodam_com_as_quatro_vagas_de_quem_espera_por_elas() {
     s.until(parent.id, |t| t.status == TaskStatus::Completed).await;
 }
 
+/// Muda os limites como a rota do app faz.
+fn change(s: &Scene, value: serde_json::Value) {
+    s.mgr.set_subtask_limits(serde_json::from_value(value).unwrap()).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn aumentar_o_limite_abre_na_hora_as_que_esperam_ate_o_novo_teto() {
+    let s = Scene::with(limit(1));
+    let parent = s.submit("pai").await;
+    let ids: Vec<Uuid> = (0..5).map(|i| s.delegate(parent.id, &format!("t{i}"))).collect();
+    running(&s, ids[0]).await;
+    for id in &ids[1..] {
+        in_queue(&s, *id).await;
+    }
+    // Nenhuma termina: só a mudança do limite as acorda.
+    change(&s, serde_json::json!({ "max_active": 3 }));
+    for id in &ids[1..3] {
+        running(&s, *id).await;
+    }
+    s.quiet().await;
+    for id in &ids[3..] {
+        assert_eq!(status(&s.mgr, *id), TaskStatus::Queued);
+    }
+    assert_eq!(s.mgr.queue_position(&s.mgr.get_task(ids[3]).unwrap()), Some(1));
+    s.mgr.cancel(parent.id).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn diminuir_o_limite_nao_interrompe_ninguem_e_segura_as_novas() {
+    let s = Scene::with(limit(3));
+    let parent = s.submit("pai").await;
+    let ids: Vec<Uuid> = (0..4).map(|i| s.delegate(parent.id, &format!("t{i}"))).collect();
+    for id in &ids[..3] {
+        running(&s, *id).await;
+    }
+    in_queue(&s, ids[3]).await;
+    change(&s, serde_json::json!({ "max_active": 1 }));
+    s.quiet().await;
+    assert!(ids[..3].iter().all(|id| status(&s.mgr, *id) == TaskStatus::Running));
+    // Com duas a menos ainda há uma rodando: a vaga só aparece quando a última acaba.
+    for (i, id) in ids[..2].iter().enumerate() {
+        s.go(&format!("t{i}"));
+        s.until(*id, |t| t.status == TaskStatus::Completed).await;
+    }
+    s.quiet().await;
+    assert_eq!(status(&s.mgr, ids[2]), TaskStatus::Running);
+    assert_eq!(status(&s.mgr, ids[3]), TaskStatus::Queued);
+    s.go("t2");
+    running(&s, ids[3]).await;
+    s.mgr.cancel(parent.id).unwrap();
+}
+
+#[tokio::test]
+async fn niveis_e_total_por_arvore_valem_na_proxima_delegacao() {
+    let s = Scene::with(limit(4));
+    let parent = s.submit("pai").await;
+    let child = s.delegate(parent.id, "a");
+    running(&s, child).await;
+    let can = |id| s.mgr.can_delegate(&s.mgr.get_task(id).unwrap());
+    assert!(can(child));
+    change(&s, serde_json::json!({ "max_depth": 1 }));
+    assert!(!can(child));
+    let refused = s.mgr.delegate(child, delegation("neta")).unwrap_err().to_string();
+    assert!(refused.contains("limite de 1 níveis"), "{refused}");
+    change(&s, serde_json::json!({ "max_depth": 2, "max_tree_tasks": 2 }));
+    assert!(can(child));
+    s.delegate(child, "neta");
+    let refused = s.mgr.delegate(parent.id, delegation("b")).unwrap_err().to_string();
+    assert!(refused.contains("limite 2"), "{refused}");
+    change(&s, serde_json::json!({ "max_tree_tasks": null }));
+    s.delegate(parent.id, "b");
+    s.mgr.cancel(parent.id).unwrap();
+}
+
 /// Uma filha rodando com a única vaga, e outra na fila atrás dela.
 async fn crowded(s: &Scene) -> (Uuid, Uuid, Uuid) {
     let parent = s.submit("pai").await.id;

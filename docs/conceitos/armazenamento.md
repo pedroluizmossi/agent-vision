@@ -129,6 +129,7 @@ Chaves conhecidas de `settings`:
 | `claude_accounts` | As contas do Claude Code e os apelidos. |
 | `usage_limits` | Os últimos limites de uso dos planos, por agent e conta. |
 | `model_prices` | Preços de modelo definidos por você. |
+| `subtask_limits` | Os [limites de subtarefas](../referencia/ambiente.md#limites-de-subtarefas) escolhidos no app: `{max_active?, max_depth?, max_tree_tasks?}`. |
 | `model_levels` | Quem atende cada [nível de modelo](../guias/niveis-de-modelo.md). |
 | `favorite_prompts` | Os prompts favoritos. |
 | `label_rules` | As regras de etiqueta automática. |

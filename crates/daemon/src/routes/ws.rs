@@ -46,13 +46,14 @@ fn parse_watch(text: &str) -> Option<HashSet<Uuid>> {
     (watch.kind == "watch").then(|| watch.tasks.into_iter().collect())
 }
 
-/// Um job só vai a quem tem o escopo dele ([`super::jobs::visible`]); o aviso de sugestões de serviço
-/// segue a rota de sugestões, só do token mestre. Após o primeiro `watch`, os `task_event` ficam
+/// Um job só vai a quem tem o escopo dele ([`super::jobs::visible`]); os avisos de sugestões de serviço e dos
+/// limites de subtarefas seguem as rotas deles, só do token mestre. Após o primeiro `watch`, os `task_event` ficam
 /// restritos às tarefas pedidas. As respostas parciais sempre exigem que a tarefa esteja no `watch`.
 fn wanted(caller: &Caller, watching: Option<&HashSet<Uuid>>, msg: &BusMessage) -> bool {
     match (watching, msg) {
         (_, BusMessage::JobChanged(job)) => super::jobs::visible(caller, job),
-        (_, BusMessage::ServiceSuggestionsChanged { .. } | BusMessage::ServicesChanged | BusMessage::PluginsChanged) => {
+        (_, BusMessage::ServiceSuggestionsChanged { .. } | BusMessage::ServicesChanged | BusMessage::PluginsChanged
+            | BusMessage::SubtaskLimitsChanged) => {
             caller.is_master()
         }
         // As mudanças do assistente seguem as rotas delas: só o token mestre (ADR 0039).
@@ -188,7 +189,7 @@ mod tests {
             assert!(wanted(&reader("stats:read"), None, &event));
             assert!(!wanted(&reader("events:read"), None, &event));
         }
-        for event in [BusMessage::PluginsChanged, BusMessage::ServicesChanged] {
+        for event in [BusMessage::PluginsChanged, BusMessage::ServicesChanged, BusMessage::SubtaskLimitsChanged] {
             assert!(wanted(&Caller::Master, None, &event));
             assert!(!wanted(&reader("events:read"), None, &event));
             assert!(!wanted(&reader("stats:read"), None, &event));

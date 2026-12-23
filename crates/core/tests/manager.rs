@@ -2328,8 +2328,9 @@ async fn subtarefa_esperando_nao_ocupa_vaga_da_arvore() {
     root.spec.autonomy = Autonomy::Full;
     root.session_id = Some("sessao".into());
     store.save_task(&root).unwrap();
-    let mgr = Manager::with_binaries(store, HashMap::from([(AgentKind::ClaudeCode, fake_claude(ORCHESTRATED))])).unwrap();
-    assert!(mgr.limits().max_active <= 6, "o teste precisa encher o limite");
+    // Menos vagas que as seis que esperam: se contassem, a nova não abriria.
+    let limits = av_core::Limits { max_active: 4, ..av_core::Limits::default() };
+    let mgr = Manager::with_limits(store, HashMap::from([(AgentKind::ClaudeCode, fake_claude(ORCHESTRATED))]), limits).unwrap();
     mgr.send_message(parent, "espera".into()).unwrap();
     let child = mgr.delegate(parent, delegation("rápida")).unwrap();
     wait_terminal(&mgr, child.id).await;

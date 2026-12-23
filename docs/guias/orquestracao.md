@@ -163,8 +163,21 @@ uma sessão do terminal de vários dias volta a delegar conforme as mais antigas
 | Limite                         | Padrão   | Variável           |
 | ------------------------------ | -------- | ------------------ |
 | níveis de subtarefas           | 2        | `AV_MAX_DEPTH`     |
-| subtarefas rodando ao mesmo tempo | 4 | `AV_MAX_SUBTASKS` |
+| subtarefas rodando ao mesmo tempo | 10 | `AV_MAX_SUBTASKS` |
 | subtarefas criadas nas últimas 24 h | 50 | `AV_MAX_TREE_TASKS` (janela em `AV_TREE_TASKS_WINDOW_HOURS`) |
+
+Para mudar os três, abra **Configurações → Sistema → Orquestração e fila** ou defina a variável, que
+[vale mais que o app](../referencia/ambiente.md#limites-de-subtarefas). A mudança no app vale na hora:
+
+- **Mais subtarefas ao mesmo tempo:** as que esperam na fila abrem até o novo limite.
+- **Menos subtarefas ao mesmo tempo:** as que rodam continuam, e as da fila só abrem quando couber.
+- **Níveis e subtarefas criadas:** valem na próxima delegação. Uma tarefa com a
+  [sessão viva](../conceitos/ciclo-da-tarefa.md#sessão-viva) aberta pode guardar a lista de ferramentas que leu ao abrir.
+  Com menos níveis, a chamada que ela fizer é recusada. Com mais, ela pode só ver as ferramentas de delegação quando o
+  processo reabrir (por exemplo, depois de ficar ocioso).
+
+Uma prévia de plano do [assistente](app/assistente.md) mostra quantas subtarefas rodam ao mesmo tempo. Se esse limite
+mudar antes de você aprovar, a aprovação falha e diz o que mudou: peça uma nova prévia.
 
 Ver [Ambiente](../referencia/ambiente.md) e [Custos e limites](../conceitos/custos-e-limites.md).
 
