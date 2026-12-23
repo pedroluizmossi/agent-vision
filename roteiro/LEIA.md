@@ -31,3 +31,23 @@ echo "roda calcular-frete" > "$R/comando"
 - **Antes:** os mesmos passos no commit `d4414b6f`.
 - **Mesclar recusado:** `echo "roda testar-devagar" > "$R/comando"` e, com o passo `testar` rodando, mescle a tarefa
   `implementar`. `touch "$R/libera"` solta o passo.
+
+## Prints das telas (`telas-*.png`)
+
+Aqui o workflow nasce e roda pelo app, sem `evidencias.rs`. Com `loja/` já como repositório git, suba o daemon:
+
+```sh
+cargo build -p av
+mkdir -p "$R/home"
+env AV_DB="$R/telas.db" AV_ADDR=127.0.0.1:7417 AV_WORKTREES="$R/worktrees" AV_CLAUDE_BIN="$R/claude" \
+  AV_LIVE_SESSIONS=0 HOME="$R/home" target/debug/av daemon
+```
+
+E o app, como acima, com `AV_DB="$R/telas.db"`. Cadastre a pasta `loja/` e, em Configurações → Agents e modelos, ponha o
+Claude Code nos três níveis.
+
+1. **Workflows → Novo workflow → Propor, confirmar e aplicar** e **Criar e abrir**.
+2. **Rodar**, no projeto `loja`. A primeira proposta usa R$ 200.
+3. Escreva "Grátis a partir de R$ 150, não 200." e clique em **Refazer**. A nova proposta usa R$ 150.
+4. **Aprovar**. No fim aparece **Revisar e mesclar**, e a pasta do projeto continua como estava.
+5. Para o print em paralelo, crie **Dividir e distribuir**, rode e aprove a divisão.

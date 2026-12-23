@@ -93,6 +93,48 @@ if prompt.startswith("Revise"):
     found = subprocess.run("grep -rln frete api web", shell=True, capture_output=True, text=True).stdout.strip()
     tool("Grep", {"pattern": "frete", "path": os.getcwd()}, found or "Nenhum arquivo encontrado")
     finish("Não encontrei nenhuma mudança de frete nesta pasta. Não há o que revisar." if not found else f"Vi {found}.")
+if prompt.startswith("Leia o projeto e proponha"):
+    shell("ls api web")
+    if "O que ela pediu:" in prompt:
+        finish("""Proposta com o frete grátis a partir de **R$ 150**, como você pediu:
+
+1. `api/frete.js` (novo): calcula o frete. Grátis a partir de R$ 150; abaixo disso, R$ 19,90.
+2. `api/servidor.js`: registra a rota `/api/frete`.
+3. `web/carrinho.js`: busca o frete e soma no total.""")
+    finish("""Dá para atender com três mudanças:
+
+1. `api/frete.js` (novo): calcula o frete. Grátis a partir de R$ 200; abaixo disso, R$ 19,90.
+2. `api/servidor.js`: registra a rota `/api/frete`.
+3. `web/carrinho.js`: busca o frete e soma no total.""")
+if prompt.startswith("Faça a mudança proposta"):
+    write("api/frete.js", '''// Frete grátis a partir de R$ 150; abaixo disso, R$ 19,90.
+export function frete(total) {
+  return total >= 150 ? 0 : 19.9;
+}
+
+export const rota = {
+  caminho: "/api/frete",
+  responde: (pedido) => ({ valor: frete(Number(pedido.query.total)) }),
+};
+''')
+    replace("api/servidor.js", 'import { rota as produtos } from "./produtos.js";\n\nexport const rotas = [produtos];\n', 'import { rota as frete } from "./frete.js";\nimport { rota as produtos } from "./produtos.js";\n\nexport const rotas = [produtos, frete];\n')
+    finish("Criei a rota de frete e a registrei no servidor. O frete é grátis a partir de R$ 150.")
+if prompt.startswith("Leia o projeto e divida"):
+    shell("ls api web")
+    finish(json.dumps({"resumo": "Frete em duas partes independentes.", "partes": [
+        {"nome": "Rota", "nivel": "standard", "pedido": "Crie api/frete.js com a rota que calcula o frete."},
+        {"nome": "Carrinho", "nivel": "light", "pedido": "Mostre o frete no total, em web/carrinho.js."}]}, ensure_ascii=False))
+if prompt.startswith("Faça só a parte abaixo"):
+    if "Crie api/frete.js" in prompt:
+        write("api/frete.js", 'export const rota = {\n  caminho: "/api/frete",\n  responde: (pedido) => ({ valor: Number(pedido.query.total) >= 150 ? 0 : 19.9 }),\n};\n')
+        time.sleep(2)
+        finish("Criei `api/frete.js`.")
+    replace("web/carrinho.js", "const total = somar(itens);", "const total = somar(itens) + (await (await fetch('/api/frete?total=' + somar(itens))).json()).valor;")
+    time.sleep(3)
+    finish("O carrinho soma o frete em `web/carrinho.js`.")
+if prompt.startswith("Esta cópia do projeto"):
+    found = shell("grep -rln frete api web")
+    finish("As duas partes estão aqui: " + ", ".join("`" + f + "`" for f in found.split()) + ".")
 if prompt.startswith("Demore"):
     say("Rodando os testes da loja…")
     for _ in range(600):
