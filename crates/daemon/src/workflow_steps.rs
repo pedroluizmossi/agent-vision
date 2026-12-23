@@ -23,10 +23,12 @@ use uuid::Uuid;
 
 use crate::plugins::host::Hosts;
 
+type RunningCalls = Arc<Mutex<HashMap<Uuid, Vec<(u64, AbortHandle)>>>>;
+
 pub(crate) struct DaemonSteps {
     hosts: Weak<Hosts>,
     /// As chamadas em curso de cada execução, para o cancelamento.
-    running: Arc<Mutex<HashMap<Uuid, Vec<(u64, AbortHandle)>>>>,
+    running: RunningCalls,
     next_call: AtomicU64,
 }
 
@@ -38,7 +40,7 @@ impl DaemonSteps {
 
 /// Remove a chamada encerrada da execução e apaga a chave quando não sobra nenhuma.
 struct CleanupGuard {
-    running: Arc<Mutex<HashMap<Uuid, Vec<(u64, AbortHandle)>>>>,
+    running: RunningCalls,
     run: Uuid,
     call: u64,
 }
