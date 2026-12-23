@@ -21,7 +21,7 @@ dependencies = [
 
 [[package]]
 name = "agent-vision-app"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "anyhow",
  "av-core",
@@ -335,7 +335,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "av"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "anyhow",
  "av-core",
@@ -359,7 +359,7 @@ dependencies = [
 
 [[package]]
 name = "av-core"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "anyhow",
  "av-fake-cli",
@@ -388,7 +388,7 @@ dependencies = [
 
 [[package]]
 name = "av-daemon"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "anyhow",
  "av-core",
@@ -422,11 +422,11 @@ dependencies = [
 
 [[package]]
 name = "av-fake-cli"
-version = "0.25.0"
+version = "0.26.0"
 
 [[package]]
 name = "av-plugin-sdk"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "serde",
  "serde_json",
