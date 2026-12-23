@@ -3975,4 +3975,80 @@ esac"#
         let (status, _) = call(&app, Method::DELETE, "/api/benchmarks/cache", None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
     }
+
+    /// Abre `/api/ws` com `token` num servidor de verdade.
+    async fn open_bus(addr: std::net::SocketAddr, token: &str) -> tokio::net::TcpStream {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut socket = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let request = format!(
+            "GET /api/ws HTTP/1.1\r\nHost: {addr}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: av.v1, av.token.{token}\r\n\r\n"
+        );
+        socket.write_all(request.as_bytes()).await.unwrap();
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(socket.read_u8().await.unwrap());
+        }
+        assert!(head.starts_with(b"HTTP/1.1 101"), "a conexão não abriu");
+        socket
+    }
+
+    /// O que chega até `text` aparecer ou a conexão fechar (`true`).
+    async fn read_bus(socket: &mut tokio::net::TcpStream, text: &str) -> (String, bool) {
+        use tokio::io::AsyncReadExt;
+        let mut all = Vec::new();
+        let read = async {
+            loop {
+                let mut buf = [0u8; 4096];
+                match socket.read(&mut buf).await {
+                    Ok(0) | Err(_) => return true,
+                    Ok(n) => all.extend_from_slice(&buf[..n]),
+                }
+                if String::from_utf8_lossy(&all).contains(text) {
+                    return false;
+                }
+            }
+        };
+        let closed = tokio::time::timeout(std::time::Duration::from_secs(5), read).await.expect("nada chegou nem a conexão fechou");
+        (String::from_utf8_lossy(&all).into_owned(), closed)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn revogar_o_token_fecha_so_as_conexoes_dele() {
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), Default::default()).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = router(manager.clone(), &Config { addr, ..Config::for_tests() });
+        let server = app.clone();
+        tokio::spawn(async move { axum::serve(listener, server).await });
+        let new = |name: &'static str| {
+            let app = app.clone();
+            async move {
+                let (status, body) = call(&app, Method::POST, "/api/tokens", Some(json!({ "name": name, "scopes": ["events:read"] }))).await;
+                assert_eq!(status, StatusCode::CREATED);
+                (body["id"].as_str().unwrap().to_owned(), body["token"].as_str().unwrap().to_owned())
+            }
+        };
+        let ((id, gone), (_, kept)) = (new("sai").await, new("fica").await);
+        let (mut revoked, mut other, mut master) = (open_bus(addr, &gone).await, open_bus(addr, &kept).await, open_bus(addr, TEST_TOKEN).await);
+        // As três já recebem antes de revogar.
+        let dir = tempfile::tempdir().unwrap();
+        let add = |name: &str| {
+            let path = dir.path().join(name);
+            std::fs::create_dir(&path).unwrap();
+            manager.add_project(path.to_str().unwrap(), None).unwrap();
+        };
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        add("um");
+        for socket in [&mut revoked, &mut other, &mut master] {
+            assert!(!read_bus(socket, "projects_changed").await.1);
+        }
+        assert_eq!(call(&app, Method::DELETE, &format!("/api/tokens/{id}"), None).await.0, StatusCode::NO_CONTENT);
+        add("dois");
+        let (text, closed) = read_bus(&mut revoked, "projects_changed").await;
+        assert!(closed, "o token revogado ainda recebe o barramento: {text}");
+        for socket in [&mut other, &mut master] {
+            assert!(!read_bus(socket, "projects_changed").await.1);
+        }
+    }
 }

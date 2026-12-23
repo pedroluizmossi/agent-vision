@@ -148,6 +148,33 @@ pub struct Pty {
     output: Mutex<Output>,
     /// O `portable-pty` chama `setsid` no filho: o PID é também o do grupo de processos e da sessão.
     pid: Option<u32>,
+    #[cfg(unix)]
+    leader: Option<av_core::process::Leader>,
+}
+
+/// Quanto quem está num terminal fechado tem para sair com o `SIGHUP`.
+#[cfg(unix)]
+const CLOSE_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+/// Menor linha de um segredo que é escondida também sozinha: mais curta, ela apareceria em qualquer texto.
+const MIN_SECRET_LINE: usize = 8;
+
+/// As formas em que um segredo de várias linhas aparece na saída: o PTY troca `\n` por `\r\n`, e um programa pode mostrar só
+/// uma das linhas (de uma chave PEM, por exemplo).
+fn secret_forms(secrets: Vec<crate::vault::Secret>) -> Vec<crate::vault::Secret> {
+    let mut forms = Vec::new();
+    for secret in secrets {
+        let plain = secret.expose().replace("\r\n", "\n");
+        if plain.contains('\n') {
+            forms.push(crate::vault::Secret::new(plain.replace('\n', "\r\n")));
+            // Quem o imprime num `$(...)` perde as quebras do fim.
+            forms.push(crate::vault::Secret::new(plain.trim_end_matches('\n').replace('\n', "\r\n")));
+            forms.extend(plain.lines().map(str::trim).filter(|line| line.len() >= MIN_SECRET_LINE).map(crate::vault::Secret::new));
+            forms.push(crate::vault::Secret::new(plain));
+        }
+        forms.push(secret);
+    }
+    forms.retain(|form| !form.expose().is_empty());
+    forms
 }
 
 /// O que um cliente recebe ao se conectar: tudo que já saiu e, se ainda roda, a saída nova.
@@ -221,9 +248,12 @@ impl Pty {
         drop(pair.slave);
         let mut reader = pair.master.try_clone_reader()?;
         let writer = pair.master.take_writer()?;
+        let protected = secret_forms(protected);
 
         let pty = Arc::new(Pty {
             pid: child.process_id(),
+            #[cfg(unix)]
+            leader: child.process_id().and_then(av_core::process::Leader::new),
             killer: Mutex::new(child.clone_killer()),
             master: Mutex::new(Some(pair.master)),
             writer: Mutex::new(writer),
@@ -284,7 +314,13 @@ impl Pty {
             std::thread::Builder::new()
                 .name(format!("pty-wait-{label}"))
                 .spawn(move || {
-                    let code = child.wait().map(|s| s.exit_code() as i32).unwrap_or(-1);
+                    let mut wait = || child.wait().map(|s| s.exit_code() as i32).unwrap_or(-1);
+                    // No Unix o processo só é recolhido no fim, quando ninguém mais do grupo roda: até lá, parar ainda
+                    // alcança o que ele deixou (`av_core::process::Leader`).
+                    #[cfg(unix)]
+                    let code = pty.leader.as_ref().and_then(|leader| leader.wait()).unwrap_or_else(&mut wait);
+                    #[cfg(windows)]
+                    let code = wait();
                     // No Windows a saída do ConPTY só acaba (EOF no leitor) quando o pseudoconsole fecha, e ele
                     // vive no master: sem fechar, o leitor esperaria para sempre e o fim nunca seria anunciado.
                     // Fechar entrega ao leitor o que o console ainda tinha.
@@ -298,6 +334,12 @@ impl Pty {
                         let _ = out.tx.send(Chunk::Exit(code));
                     }
                     on_exit(code);
+                    #[cfg(unix)]
+                    if let Some(leader) = &pty.leader {
+                        leader.reap_when_empty(|| {
+                            wait();
+                        });
+                    }
                 })?;
         }
         Ok(pty)
@@ -333,10 +375,44 @@ impl Pty {
         self.pid
     }
 
-    /// Encerra só o processo direto (o terminal). Os serviços param pelo grupo (`crate::service`).
+    /// Encerra só o processo direto (no Unix, um `SIGHUP`, que ele pode ignorar). Os serviços param pelo grupo
+    /// (`crate::service`).
     pub fn kill(&self) {
         if self.exit_code().is_none() {
             let _ = self.killer.lock().unwrap().kill();
+        }
+    }
+
+    /// Fecha o terminal: o `SIGHUP` e, no Unix, `SIGKILL` ao que restar do grupo depois de [`CLOSE_GRACE`]. Não espera. Um
+    /// comando que o shell interativo pôs em segundo plano tem o próprio grupo, e continua.
+    pub fn close(self: &Arc<Self>) {
+        self.kill();
+        #[cfg(unix)]
+        if self.group_alive() {
+            let pty = self.clone();
+            std::thread::spawn(move || {
+                let deadline = std::time::Instant::now() + CLOSE_GRACE;
+                while pty.group_alive() {
+                    if std::time::Instant::now() >= deadline {
+                        return pty.signal_group(true);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            });
+        }
+    }
+
+    /// Alguém do grupo do processo ainda roda, mesmo que ele já tenha saído?
+    #[cfg(unix)]
+    pub fn group_alive(&self) -> bool {
+        self.leader.as_ref().is_some_and(|leader| leader.group_alive())
+    }
+
+    /// `SIGTERM` ao grupo ou, com `force`, `SIGKILL`.
+    #[cfg(unix)]
+    pub fn signal_group(&self, force: bool) {
+        if let Some(leader) = &self.leader {
+            leader.signal_group(force);
         }
     }
 }
@@ -422,7 +498,7 @@ impl Terminals {
         let Some(term) = self.inner.lock().unwrap().remove(&id) else {
             return false;
         };
-        term.pty.kill();
+        term.pty.close();
         true
     }
 
@@ -783,5 +859,47 @@ printf 'recebi:%s\n' "$line"
             },
         );
         assert!(matches!(err, Err(TerminalError::Invalid(_))));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn segredo_de_varias_linhas_some_da_saida_do_pty() {
+        let key = "INICIO-DA-CHAVE\nLINHA-UM-SECRETA\nLINHA-DOIS-SECRETA\nab\n";
+        let mut cmd = CommandBuilder::new("/bin/sh");
+        cmd.args(["-c", "printf '%s' \"$CHAVE\"; echo fim; printf '%s' \"$CHAVE\" | sed -n 2p; echo acabou"]);
+        cmd.env("CHAVE", key);
+        let pty = Pty::spawn_observed(cmd, 80, 24, "segredo", |_| {}, None, vec![crate::vault::Secret::new(key)]).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let output = loop {
+            if let Attach::Exited(output, _) = pty.attach() {
+                break String::from_utf8_lossy(&output).into_owned();
+            }
+            assert!(std::time::Instant::now() < deadline, "o programa não saiu");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        assert!(output.contains("fim") && output.contains("acabou"), "a saída comum continua");
+        // Sem mostrar a saída: ela pode ter o segredo.
+        assert!(!output.contains("SECRETA") && !output.contains("CHAVE"), "o segredo apareceu na saída");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fechar_o_terminal_mata_quem_ignora_o_sighup() {
+        let dir = tempfile::tempdir().unwrap();
+        let ready = dir.path().join("pronto");
+        let cli = av_fake_cli::sh(&dir.path().join("cli"), &format!("trap '' HUP TERM\necho $$ > '{0}.tmp'; mv '{0}.tmp' '{0}'\nwhile :; do sleep 0.2; done", ready.display()));
+        let terms = Terminals::default();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let info = terms.spawn_with(cli, TerminalSpec {
+            agent: Some(AgentKind::ClaudeCode), cwd: dir.path().display().to_string(), session_id: None, cols: 80, rows: 24,
+            config_dir: None, task_id: None, extra_args: Vec::new(), extra_env: Vec::new(),
+        }, move |code| { let _ = tx.send(code); }).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !ready.exists() {
+            assert!(std::time::Instant::now() < deadline, "a CLI não abriu");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(terms.close(info.id));
+        rx.recv_timeout(std::time::Duration::from_secs(6)).expect("o processo continua vivo depois de fechar o terminal");
     }
 }

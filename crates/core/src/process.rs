@@ -401,8 +401,77 @@ pub fn discard<R: AsyncRead + Unpin + Send + 'static>(mut lines: CappedLines<R>)
     tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
 }
 
+/// O líder de um grupo de processos aberto fora do [`spawn`] (o PTY, em que o `portable-pty` chama `setsid`). Ele só é
+/// recolhido depois do último sinal ao grupo: enquanto é um zumbi, o número do grupo é dele, e nenhum sinal daqui alcança
+/// um processo de outro.
+#[cfg(unix)]
+pub struct Leader {
+    pid: i32,
+    reaped: std::sync::Mutex<bool>,
+}
+
+#[cfg(unix)]
+impl Leader {
+    pub fn new(pid: u32) -> Option<Self> {
+        // Nunca 0 nem 1: `kill(0)` e `kill(-1)` atingiriam o próprio daemon ou tudo do usuário.
+        let pid = i32::try_from(pid).ok().filter(|pid| *pid > 1)?;
+        Some(Self { pid, reaped: std::sync::Mutex::new(false) })
+    }
+
+    /// Espera o líder sair, sem recolhê-lo, e devolve o código de saída (1 se um sinal o encerrou). Bloqueia a thread.
+    pub fn wait(&self) -> Option<i32> {
+        unix::wait_exit(self.pid)
+    }
+
+    /// Alguém do grupo ainda roda?
+    pub fn group_alive(&self) -> bool {
+        let reaped = self.reaped.lock().unwrap_or_else(|p| p.into_inner());
+        !*reaped && unix::running(self.pid)
+    }
+
+    /// `SIGTERM` ao grupo ou, com `force`, `SIGKILL`.
+    pub fn signal_group(&self, force: bool) {
+        let reaped = self.reaped.lock().unwrap_or_else(|p| p.into_inner());
+        if !*reaped {
+            // SAFETY: kill(2) só lê os argumentos; o líder não foi recolhido, então o grupo é o dele.
+            unsafe { libc::kill(-self.pid, if force { libc::SIGKILL } else { libc::SIGTERM }) };
+        }
+    }
+
+    /// Depois do [`Leader::wait`]: espera o grupo esvaziar (o líder pode ter deixado filhos) e só então recolhe o líder com
+    /// `reap`. Bloqueia a thread enquanto alguém do grupo roda.
+    pub fn reap_when_empty(&self, reap: impl FnOnce()) {
+        let mut pause = Duration::from_millis(50);
+        while unix::running(self.pid) {
+            std::thread::sleep(pause);
+            pause = (pause * 2).min(Duration::from_secs(2));
+        }
+        let mut reaped = self.reaped.lock().unwrap_or_else(|p| p.into_inner());
+        reap();
+        *reaped = true;
+    }
+}
+
 #[cfg(unix)]
 mod unix {
+    /// Espera o filho `pid` sair, sem recolhê-lo.
+    pub(super) fn wait_exit(pid: i32) -> Option<i32> {
+        loop {
+            // SAFETY: como em `exited`; sem `WNOHANG`, volta quando o filho sai.
+            let (result, info) = unsafe {
+                let mut info: libc::siginfo_t = std::mem::zeroed();
+                (libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT), info)
+            };
+            if result == 0 {
+                // SAFETY: o `waitid` preencheu a estrutura para um filho que saiu.
+                return Some(if info.si_code == libc::CLD_EXITED { unsafe { info.si_status() } } else { 1 });
+            }
+            if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                return None;
+            }
+        }
+    }
+
     /// O filho `pid` já saiu? Não o recolhe.
     pub(super) fn exited(pid: i32) -> bool {
         // SAFETY: `siginfo_t` é uma estrutura de dados simples, toda em zero é válida, e o `waitid` só escreve nela.

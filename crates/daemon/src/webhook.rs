@@ -204,10 +204,17 @@ pub fn payload(event: Event, task: &Task, format: Format) -> (&'static str, Stri
 /// Por que um POST falhou.
 #[derive(Debug, thiserror::Error)]
 pub enum PostError {
+    /// Sem o endereço, que é a credencial do webhook e sairia no log.
     #[error("{0}")]
-    Network(#[from] reqwest::Error),
+    Network(reqwest::Error),
     #[error("o webhook respondeu {0}")]
     Status(reqwest::StatusCode),
+}
+
+impl From<reqwest::Error> for PostError {
+    fn from(e: reqwest::Error) -> Self {
+        PostError::Network(e.without_url())
+    }
 }
 
 impl PostError {
@@ -727,5 +734,15 @@ mod tests {
         assert!(request.contains("concluiu: religado"), "{request}");
         assert!(hooks.try_recv().is_err());
         follower.abort();
+    }
+
+    #[tokio::test]
+    async fn falha_de_rede_nao_leva_o_endereco_que_e_a_credencial() {
+        let url = "http://127.0.0.1:1/services/T000/TOKENSECRETO";
+        let error = post(&reqwest::Client::new(), url, Event::Completed, &task("completed", false, None), Format::Text).await.unwrap_err();
+        assert!(error.retryable());
+        for text in [error.to_string(), format!("{error:?}")] {
+            assert!(!text.contains("TOKENSECRETO") && !text.contains("services"), "o endereço apareceu no erro");
+        }
     }
 }

@@ -30,7 +30,7 @@
         },
         {
           "path": "av_plugin_sdk.py",
-          "sha256": "cae04079de36ff5f974c22b83ab6aee29e86676e5684a95535e988c7e3261e93",
+          "sha256": "d53450a247d9f1932ceea403e0b2dc25e40a2530945fb1f1b2bada12adc9075f",
           "executable": false
         },
         {
@@ -79,7 +79,7 @@
         },
         {
           "path": "av_plugin_sdk.py",
-          "sha256": "cae04079de36ff5f974c22b83ab6aee29e86676e5684a95535e988c7e3261e93",
+          "sha256": "d53450a247d9f1932ceea403e0b2dc25e40a2530945fb1f1b2bada12adc9075f",
           "executable": false
         },
         {

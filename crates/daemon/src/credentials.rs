@@ -27,6 +27,8 @@ type EnvLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 pub(crate) const COMMAND_TIMEOUT: Duration = Duration::from_secs(20);
 /// Teto da saída de um comando de credencial.
 const MAX_OUTPUT: usize = 64 * 1024;
+/// Quanto da saída de erro é lido antes de o pipe fechar.
+const MAX_STDERR: u64 = 4 << 20;
 /// Caracteres da saída de erro que entram na mensagem.
 const MAX_ERROR_CHARS: usize = 200;
 /// Validade padrão de um valor vindo de comando.
@@ -164,6 +166,9 @@ async fn run(command: &[String]) -> Result<String, String> {
         let read_err = async move {
             let mut err = Vec::new();
             let _ = (&mut stderr).take(8192).read_to_end(&mut err).await;
+            // O resto é lido e descartado: com o pipe fechado, um comando com muitos avisos morreria antes do valor. Até um
+            // teto, senão o que nunca para de escrever só acabaria no prazo.
+            let _ = tokio::io::copy(&mut (&mut stderr).take(MAX_STDERR), &mut tokio::io::sink()).await;
             err
         };
         let ((read, out), err) = tokio::join!(read_out, read_err);
@@ -294,5 +299,13 @@ mod tests {
         let error = credentials.get(&sh(dir.path(), "yes erro-gigante >&2; exit 2")).await.unwrap_err();
         assert!(error.contains("saiu com código"), "{error}");
         assert!(started.elapsed() < Duration::from_secs(5), "travou esperando o stderr: {:?}", started.elapsed());
+    }
+
+    #[tokio::test]
+    async fn comando_com_muitos_avisos_ainda_entrega_o_valor() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = "i=0; while [ $i -lt 4000 ]; do echo \"aviso: o cache expirou\" >&2; i=$((i+1)); done; echo s3";
+        let credentials = Credentials::with_env(Duration::from_secs(60), Arc::new(|_: &str| None));
+        assert_eq!(credentials.get(&sh(dir.path(), script)).await.unwrap(), "s3");
     }
 }
