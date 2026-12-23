@@ -215,7 +215,7 @@ pub fn link_targets<'a>(links: &'a [av_core::cli_link::CliLink], chosen: &[Agent
 }
 
 /// Os nomes pedidos que `known` não reconhece, na ordem e sem repetir.
-pub fn missing<'a>(names: &'a [String], known: impl Fn(&str) -> bool) -> Vec<&'a String> {
+pub fn missing(names: &[String], known: impl Fn(&str) -> bool) -> Vec<&String> {
     let mut out: Vec<&String> = Vec::new();
     for name in names.iter().filter(|name| !known(name)) {
         if !out.contains(&name) {
