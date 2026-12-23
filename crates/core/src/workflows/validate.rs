@@ -472,7 +472,7 @@ impl Validator<'_> {
     /// O controle de fluxo do passo `i`.
     fn flow(&mut self, graph: &Graph, i: usize, path: &str, step: &Step) {
         if let Some(when) = &step.when {
-            self.condition(graph, i, &format!("{path}.when"), when, step.for_each.is_some());
+            self.condition(graph, i, &format!("{path}.when"), when, false);
         }
         if let Some(retry) = &step.retry {
             let at = format!("{path}.retry");
@@ -565,7 +565,11 @@ impl Validator<'_> {
                     self.ds.push(UNKNOWN_INPUT.at(at, path, format!("a entrada `{id}` não está em `inputs`")));
                 }
                 Ref::Item(_) | Ref::ItemIndex if !item => {
-                    self.ds.push(ITEM_WITHOUT_LOOP.at(at, path, "`item` só vale num passo com `for_each`"));
+                    self.ds.push(ITEM_WITHOUT_LOOP.at(at, path, if self.w.steps[i].for_each.is_some() {
+                        "o `when` é avaliado uma vez, antes do laço, e ainda não há `item`; filtre a lista num passo `reduce`, com `where`"
+                    } else {
+                        "`item` só vale num passo com `for_each`"
+                    }));
                 }
                 Ref::Secret(name) => self.ds.push(SECRET_NOT_ALLOWED.at(at, path, secret_message(name))),
                 Ref::StepError(id) => match w.step_index(id) {
@@ -1052,6 +1056,17 @@ mod tests {
         assert_eq!(code("  - {id: c, run: [ls], effects: {}}\n  - {id: d, agent: codex, prompt: \"{{ steps.c.json.x }}\"}\n"), ["no_json"]);
         assert_eq!(code("  - {id: c, run: [ls, \"{{ steps.a.output }}\"], effects: {}}\n"), ["arg_from_step"]);
         assert_eq!(code("  - {id: c, run: [ls], effects: {}}\n  - {id: d, agent: codex, prompt: \"{{ steps.c.outputs.stdout }}\"}\n"), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn when_nao_ve_o_item_do_laco() {
+        let step = |when: &str| codes(&format!(
+            "{BASE}inputs:\n  - {{id: l, default: '[1]'}}\nsteps:\n  - {{id: a, agent: codex, prompt: \"{{{{ item }}}}\", for_each: \"{{{{ inputs.l }}}}\", max_items: 2, when: \"{when}\"}}\n"
+        )).into_iter().map(|(c, _)| c).collect::<Vec<_>>();
+        // A condição é avaliada uma vez, antes do laço: o item ainda não existe.
+        assert_eq!(step("item != 'um'"), ["item_without_loop"]);
+        assert_eq!(step("item_index == 0"), ["item_without_loop"]);
+        assert_eq!(step("inputs.l != ''"), Vec::<&str>::new());
     }
 
     #[test]

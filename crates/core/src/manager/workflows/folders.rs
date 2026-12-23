@@ -64,10 +64,11 @@ fn left<'a>(active: &Active, rows: &'a HashMap<String, WorkflowStepRun>, j: usiz
     rows.get(&active.workflow.steps[j].id).map_or(&[], |row| row.worktrees.as_slice())
 }
 
-/// O trabalho isolado que chega a cada passo, pelo que os outros deixaram de fato nesta execução.
+/// O trabalho isolado que chega a cada passo, pelo que os outros deixaram de fato nesta execução. Só um passo de agent é
+/// dono de uma worktree: a linha de um comando também guarda a que ele usa, mas ele só passa por ela.
 fn arrived(active: &Active, rows: &HashMap<String, WorkflowStepRun>) -> Vec<Vec<usize>> {
     place::incoming(active.workflow.steps.len(), &active.graph, |j, from| {
-        left(active, rows, j).iter().any(|owner| !from.iter().any(|k| left(active, rows, *k).contains(owner)))
+        active.workflow.steps[j].agent().is_some() && left(active, rows, j).iter().any(|owner| !from.iter().any(|k| left(active, rows, *k).contains(owner)))
     })
 }
 

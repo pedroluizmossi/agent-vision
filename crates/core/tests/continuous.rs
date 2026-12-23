@@ -166,3 +166,53 @@ async fn reiniciar_o_daemon_nao_dispara_o_backlog_antigo() {
     assert_eq!(continuous(&mgr, project), 1);
     assert_eq!(mgr.continuous_state(project, monday()).unwrap().runs[0].task, Some(started));
 }
+
+/// Uma issue do GitHub no repositório `repo`.
+fn issue(repo: &str, id: &str) -> av_core::integrations::WorkItem {
+    serde_json::from_value(serde_json::json!({
+        "provider": "github", "id": id, "title": format!("Item {id}"), "kind": null, "state": "open",
+        "url": format!("https://github.com/{repo}/issues/{id}"), "labels": [], "assignees": [], "updated_at": null, "body": null, "created_at": null,
+    }))
+    .unwrap()
+}
+
+/// O vínculo muda de onde a demanda vem, e não a demanda: o que já existia continua sem disparar.
+#[tokio::test(flavor = "multi_thread")]
+async fn vincular_ou_desvincular_um_item_antigo_nao_abre_execucao() {
+    let mgr = manager(Store::in_memory().unwrap());
+    let project = mgr.add_project(folder().to_str().unwrap(), None).unwrap().id;
+    let link: av_core::work::ExternalWork = serde_json::from_value(serde_json::json!({
+        "provider": "github", "item": "7", "url": "https://github.com/acme/api/issues/7", "remote_state": null, "synced_at": null,
+        "error": null, "local_status": "open",
+    }))
+    .unwrap();
+    let local = task(&mgr, project, "Antiga");
+    let brought = mgr.import_work_item(project, WorkKind::Task, None, &issue("acme/api", "8"), None).unwrap().id;
+    let both = ContinuousPolicy { sources: vec!["local".into(), "github".into()], ..policy(ContinuousMode::Active) };
+    mgr.set_continuous_policy(project, both, monday()).unwrap();
+    mgr.set_work_external(project, local, Some(link)).unwrap();
+    mgr.set_work_external(project, brought, None).unwrap();
+    assert_eq!(mgr.continuous_run(project, monday()).unwrap().len(), 0);
+    // Editar depois é uma demanda nova, e dispara uma vez só, com ou sem o vínculo.
+    mgr.update_work_item(project, local, WorkFields { title: "Outra".into(), ..Default::default() }).unwrap();
+    assert_eq!(mgr.continuous_run(project, monday()).unwrap().len(), 1);
+    assert_eq!(mgr.continuous_state(project, monday()).unwrap().runs.len(), 1);
+    mgr.set_work_external(project, local, None).unwrap();
+    assert_eq!(mgr.continuous_state(project, monday()).unwrap().runs.len(), 1, "a mesma execução não conta duas vezes");
+}
+
+/// Voltar ao texto anterior também é mexer no item: ele espera assentar de novo.
+#[tokio::test(flavor = "multi_thread")]
+async fn voltar_ao_texto_anterior_espera_assentar_de_novo() {
+    let mgr = manager(Store::in_memory().unwrap());
+    let project = mgr.add_project(folder().to_str().unwrap(), None).unwrap().id;
+    mgr.set_continuous_policy(project, ContinuousPolicy { quiet_secs: 1, ..policy(ContinuousMode::Active) }, monday()).unwrap();
+    let id = task(&mgr, project, "A");
+    let edit = |title: &str| mgr.update_work_item(project, id, WorkFields { title: title.into(), ..Default::default() }).unwrap();
+    edit("B");
+    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+    edit("A");
+    assert_eq!(mgr.continuous_run(project, monday()).unwrap().len(), 0, "acabou de ser editado");
+    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+    assert_eq!(mgr.continuous_run(project, monday()).unwrap().len(), 1);
+}

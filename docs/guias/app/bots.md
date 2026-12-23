@@ -148,7 +148,7 @@ bot); ele aparece quando há tarefas de bot carregadas.
 
 | Evento | Quando dispara | Onde | Variáveis do pedido |
 | --- | --- | --- | --- |
-| **PR aberto** | um PR que o bot ainda não tinha visto | origens dos vínculos | `{{pull.url}}`, `{{pull.title}}`, `{{pull.number}}`, `{{pull.repo}}` |
+| **PR aberto** | um PR criado depois de o gatilho ser ligado | origens dos vínculos | `{{pull.url}}`, `{{pull.title}}`, `{{pull.number}}`, `{{pull.repo}}` |
 | **Commit novo no PR** | o head do PR mudou | origens dos vínculos | as mesmas |
 | **PR mesclado** | um PR acompanhado foi mesclado | origens dos vínculos | as mesmas |
 | **Tarefa que falhou** | uma tarefa em andamento terminou com falha | casa e as duas pontas dos vínculos | `{{task.title}}`, `{{task.id}}`, `{{task.error}}` |

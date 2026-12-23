@@ -5815,3 +5815,26 @@ async fn delegar_do_terminal_com_outro_modelo_nao_herda_o_esforco_do_preset() {
         assert_eq!((spec.model.as_deref(), spec.effort.as_deref()), expected, "pedido com {model:?}");
     }
 }
+
+/// O aceite que chega da fonte externa vale o mesmo que o clique: a coordenadora parada é avisada.
+#[tokio::test]
+async fn aceite_pela_sincronizacao_acorda_a_coordenadora() {
+    use av_core::work::{WorkFields, WorkKind, WorkStatus};
+    let root = tempfile::tempdir().unwrap();
+    let mgr = manager(fake_claude(r#"echo '{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}'
+echo '{"type":"result","subtype":"success","result":"ok"}'"#));
+    let project = mgr.add_project(root.path().to_str().unwrap(), None).unwrap();
+    let new = |kind, title: &str, parent_id, dependencies| mgr.create_work_item(project.id, kind, WorkFields {
+        title: title.into(), parent_id, dependencies, ..Default::default()
+    }).unwrap();
+    let feature = new(WorkKind::Feature, "Feature", None, vec![]);
+    let a = new(WorkKind::Task, "A", Some(feature.id), vec![]);
+    new(WorkKind::Task, "B", Some(feature.id), vec![a.id]);
+    let lead = mgr.submit_with(TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Full, ..spec() },
+        av_core::SubmitOptions { work_id: Some(feature.id), ..Default::default() }).unwrap().0.id;
+    assert_eq!(wait_terminal(&mgr, lead).await.turns, 1);
+    let a = mgr.work_item(project.id, a.id).unwrap();
+    mgr.apply_remote_work_status(project.id, a.id, a.revision, WorkStatus::Accepted).unwrap();
+    assert_eq!(mgr.get_task(lead).unwrap().turns, 2, "a coordenadora não foi avisada");
+    wait_terminal(&mgr, lead).await;
+}

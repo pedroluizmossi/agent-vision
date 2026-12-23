@@ -91,7 +91,7 @@ Entre `{{ }}`, num texto do passo:
 | `steps.<id>.output` | a resposta do passo |
 | `steps.<id>.json.<campo>` | um campo da resposta em JSON |
 | `steps.<id>.outputs.<nome>` | uma saída com tipo; num laço ou `reduce`, `result` |
-| `item`, `item.<campo>`, `item_index` | o item da vez, num passo com `for_each` |
+| `item`, `item.<campo>`, `item_index` | o item da vez, num passo com `for_each` (no `when` não: ele é avaliado uma vez, antes do laço) |
 | `git.diff`, `git.diff_stat` | as mudanças sem commit do projeto |
 | `project.dir`, `run.id` | a pasta do projeto e a execução |
 

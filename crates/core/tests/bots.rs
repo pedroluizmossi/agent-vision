@@ -351,7 +351,7 @@ struct Triggered {
 }
 
 const LIST_OPEN: &str =
-    "pr list --repo acme/api --state open --search sort:updated-desc --json number,title,url,headRefOid,updatedAt,state --limit 30";
+    "pr list --repo acme/api --state open --search sort:updated-desc --json number,title,url,headRefOid,createdAt,updatedAt,state --limit 30";
 
 fn triggered() -> (Manager, Triggered) {
     triggered_with(av_core::Limits::default())
@@ -870,4 +870,71 @@ async fn item_novo_e_trabalho_continuo_nao_atendem_a_mesma_demanda_duas_vezes() 
     let events = mgr.bot_events(bot.id, 50).unwrap();
     assert!(events.iter().any(|e| e.text.contains("o trabalho contínuo já iniciou")), "{events:?}");
     wait_settled(&mgr, opened[0].id).await;
+}
+
+/// `board_item` em outro repositório: o mesmo número é outra issue.
+fn item_in(repo: &str, id: &str) -> av_core::integrations::WorkItem {
+    let item = board_item(id, at(5));
+    av_core::integrations::WorkItem { url: item.url.replace("acme/api", repo), ..item }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn issue_de_mesmo_numero_em_outro_repositorio_tambem_dispara() {
+    use av_core::continuous::{ContinuousMode, ContinuousPolicy, ContinuousReason};
+    use av_core::work::WorkKind;
+    let Setup { mgr, source, docs, bot } = setup();
+    let input = BotInput {
+        instructions: "Faça a triagem.".into(),
+        link_ids: bot.link_ids.clone(),
+        triggers: vec![event_trigger(TriggerEvent::WorkItemAdded, "Triagem de {{item.id}}")],
+        ..BotInput { name: "Triagem".into(), ..BotInput::default() }
+    };
+    let bot = mgr.save_bot(Some(bot.id), input).unwrap();
+    let projects = [docs.id];
+    let read = |repo: &str, ids: &[&str]| {
+        let items: Vec<_> = ids.iter().map(|id| item_in(repo, id)).collect();
+        mgr.bot_work_board(&format!("github:{repo}"), &projects, &items).unwrap()
+    };
+    assert!(read("acme/api", &[]).is_empty() && read("acme/docs", &[]).is_empty());
+    assert_eq!(read("acme/api", &["12"]).len(), 1);
+    assert_eq!(read("acme/docs", &["12"]).len(), 1, "a 12 de `docs` é outra issue");
+    let fired = mgr.bot_events(bot.id, 50).unwrap().iter().filter(|e| e.kind == BotEventKind::TriggerFired).count();
+    assert_eq!(fired, 2);
+    // O mesmo item visto por outro board continua disparando uma vez só.
+    let other_board = "github:acme/api#aberto";
+    assert!(mgr.bot_work_board(other_board, &projects, &[]).unwrap().is_empty());
+    assert!(mgr.bot_work_board(other_board, &projects, &[item_in("acme/api", "12")]).unwrap().is_empty());
+
+    // A execução aberta antes desta versão, com a chave sem o repositório: atendeu a de `api`, e não a de `docs`.
+    let first = mgr.bot_runs(bot.id, 10).unwrap().pop().unwrap();
+    let options = av_core::SubmitOptions {
+        client_ref: Some(format!("bot:{}:{}:item:github:30", bot.id, bot.triggers[0].id)),
+        meta: first.meta.clone().into_iter().chain([
+            ("bot.item_id".to_owned(), "30".to_owned()),
+            ("bot.item_url".to_owned(), "https://github.com/acme/api/issues/30".to_owned()),
+        ]).collect(),
+        ..Default::default()
+    };
+    mgr.submit_with(first.spec.clone(), options).unwrap();
+    assert!(read("acme/api", &["12", "30"]).is_empty(), "atualizar não dispara de novo o que já foi atendido");
+    assert_eq!(read("acme/docs", &["12", "30"]).len(), 1);
+
+    // O trabalho contínuo de outro projeto não confunde as duas: o bot atendeu a 40 de `api`.
+    assert_eq!(read("acme/api", &["40"]).len(), 1);
+    let monday = chrono::NaiveDate::from_ymd_opt(2026, 12, 14).unwrap().and_hms_opt(10, 0, 0).unwrap();
+    let policy = ContinuousPolicy { mode: ContinuousMode::Active, quiet_secs: 0, per_hour: 5, sources: vec!["github".into()], ..Default::default() };
+    mgr.set_continuous_policy(source.id, policy, monday).unwrap();
+    let bring = |repo: &str, id: &str| mgr.import_work_item(source.id, WorkKind::Task, None, &item_in(repo, id), None).unwrap().id;
+    let (same, other, old) = (bring("acme/api", "40"), bring("acme/docs", "40"), bring("acme/api", "30"));
+    let state = mgr.continuous_state(source.id, monday).unwrap();
+    let reason = |id: Uuid| state.decisions.iter().find(|d| d.item == id).unwrap().reason;
+    assert_eq!((reason(same), reason(other), reason(old)), (ContinuousReason::Automation, ContinuousReason::Ready, ContinuousReason::Automation));
+    // E o inverso: o que o contínuo iniciou em `docs` não segura a 40 de um terceiro repositório.
+    assert_eq!(mgr.continuous_run(source.id, monday).unwrap().len(), 1);
+    assert!(read("acme/site", &[]).is_empty());
+    assert_eq!(read("acme/site", &["40"]).len(), 1);
+    assert!(read("acme/docs", &["12", "30", "40"]).is_empty(), "esta o trabalho contínuo iniciou");
+    for run in mgr.bot_runs(bot.id, 20).unwrap() {
+        wait_settled(&mgr, run.id).await;
+    }
 }
