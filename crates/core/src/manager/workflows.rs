@@ -409,7 +409,12 @@ fn item_result(row: &WorkflowStepRun) -> serde_json::Value {
 }
 
 /// Roda o passo `reduce`: resolve o `from` e aplica a operação.
-fn run_reduce(step: &workflows::Step, reduce: &workflows::ReduceStep, mut ctx: Context) -> Outcome {
+fn run_reduce(
+    step: &workflows::Step,
+    reduce: &workflows::ReduceStep,
+    mut ctx: Context,
+    states: &HashMap<String, flow::StepState>,
+) -> Outcome {
     let mut values = Vec::new();
     for text in &reduce.from {
         let value = flow::single_ref(text).and_then(|r| ctx.value(&r));
@@ -418,7 +423,7 @@ fn run_reduce(step: &workflows::Step, reduce: &workflows::ReduceStep, mut ctx: C
             Err(e) => return Outcome::Failed(format!("`from` sem valor ({text}): {e}")),
         }
     }
-    let value = match flow::reduce(reduce, values, &mut ctx) {
+    let value = match flow::reduce(reduce, values, &mut ctx, states) {
         Ok(value) => value,
         Err(e) => return Outcome::Failed(format!("o `reduce` falhou: {e}")),
     };
@@ -842,7 +847,12 @@ impl Manager {
                 None => self.record_locked(&active, id, row, Outcome::Failed("a tarefa do passo foi apagada".into()))?,
                 Some(task) if interrupted_by_restart(&task) => self.resume_step_task(&active, id, row, &task)?,
                 // A tarefa é de uma tentativa anterior: o passo esperava a próxima, que a queda não deixou abrir.
-                Some(task) if row.attempt > 0 && task.client_ref.as_deref() != Some(row_client_ref(id, &row).as_str()) => {
+                Some(task)
+                    if row.attempt > 0
+                        && task.status == TaskStatus::Failed
+                        && task.client_ref.is_some()
+                        && task.client_ref.as_deref() != Some(row_client_ref(id, &row).as_str()) =>
+                {
                     self.arm_retry(id, &row.step, row.attempt, 0);
                     Vec::new()
                 }
@@ -1097,9 +1107,10 @@ impl Manager {
         }
         let w = &active.workflow;
         let parallel = w.limits.parallel();
+        let mut to_cancel = Vec::new();
         'scan: loop {
             if self.workflow_run(run_id)?.run.status.is_finished() {
-                return Ok(Vec::new());
+                return Ok(to_cancel);
             }
             let rows = self.rows(run_id)?;
             let status = |id: &str| rows.get(id).map_or(WorkflowStepStatus::Pending, |r| r.status);
@@ -1111,7 +1122,7 @@ impl Manager {
                 if failed.is_empty() {
                     self.close_absorbed(active, &rows);
                 }
-                return Ok(Vec::new());
+                return Ok(to_cancel);
             }
             // As tarefas abertas e as chamadas (`http`, `command`) em andamento ocupam vaga do `max_parallel`.
             let running = rows
@@ -1127,22 +1138,32 @@ impl Manager {
                         match self.ready_locked(active, &run, i, row, &rows, running < parallel)? {
                             Ready::Waiting => {}
                             Ready::Busy => self.arm_advance(run_id),
-                            Ready::Done(live) if !live.is_empty() => return Ok(live),
-                            Ready::Done(_) => continue 'scan,
+                            Ready::Done(live) => {
+                                to_cancel.extend(live);
+                                if self.workflow_run(run_id)?.run.status.is_finished() {
+                                    return Ok(to_cancel);
+                                }
+                                continue 'scan;
+                            }
                         }
                     }
                     WorkflowStepStatus::Running if step.for_each.is_some() && row.task.is_none() => {
                         match self.loop_locked(active, &run, i, row, &rows, running, parallel)? {
                             Ready::Waiting => {}
                             Ready::Busy => self.arm_advance(run_id),
-                            Ready::Done(live) if !live.is_empty() => return Ok(live),
-                            Ready::Done(_) => continue 'scan,
+                            Ready::Done(live) => {
+                                to_cancel.extend(live);
+                                if self.workflow_run(run_id)?.run.status.is_finished() {
+                                    return Ok(to_cancel);
+                                }
+                                continue 'scan;
+                            }
                         }
                     }
                     _ => {}
                 }
             }
-            return Ok(Vec::new());
+            return Ok(to_cancel);
         }
     }
 
@@ -1186,7 +1207,7 @@ impl Manager {
         match &step.kind {
             StepKind::Confirm(confirm) => self.open_confirm_locked(active, run, step, confirm, row, &ctx),
             StepKind::Reduce(reduce) => {
-                let outcome = run_reduce(step, reduce, ctx);
+                let outcome = run_reduce(step, reduce, ctx, &states(w, rows));
                 self.done(active, run.id, row, outcome)
             }
             StepKind::Tool(tool) => {
@@ -1238,7 +1259,7 @@ impl Manager {
             }
             StepKind::Agent(_) | StepKind::Http(_) | StepKind::Command(_) if !slot => Ok(Ready::Waiting),
             StepKind::Agent(agent) => self.start_task_locked(active, run, step, agent, row, ctx),
-            StepKind::Http(_) | StepKind::Command(_) => Ok(Ready::Done(self.start_call_locked(active, run, step, row, &ctx, rows)?)),
+            StepKind::Http(_) | StepKind::Command(_) => self.start_call_locked(active, run, step, row, &ctx, rows),
         }
     }
 
@@ -1272,7 +1293,19 @@ impl Manager {
                         item.finished_at = Some(Utc::now());
                         self.save_step(&item)?;
                     }
-                    WorkflowStepStatus::Running => live.extend(item.task),
+                    WorkflowStepStatus::Running => {
+                        let settled = item.task.is_none_or(|tid| {
+                            off_runtime(|| self.inner.store.get_task(tid)).ok().flatten().is_none_or(|t| t.status.is_settled())
+                        });
+                        if settled {
+                            let mut item = (*item).clone();
+                            item.status = WorkflowStepStatus::Cancelled;
+                            item.finished_at = Some(Utc::now());
+                            self.save_step(&item)?;
+                        } else {
+                            live.extend(item.task);
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -1630,7 +1663,24 @@ impl Manager {
                     self.save_step(&row)?;
                     external_stopped = true;
                 }
-                WorkflowStepStatus::Running => live.extend(row.task),
+                WorkflowStepStatus::Running if row.task.is_none() => {
+                    row.status = WorkflowStepStatus::Cancelled;
+                    row.finished_at = Some(now);
+                    self.save_step(&row)?;
+                }
+                WorkflowStepStatus::Running => {
+                    // Se a tarefa já assentou (ex.: aguardando o relógio de `retry`), o gancho não volta a rodar.
+                    let settled = row.task.is_some_and(|tid| {
+                        off_runtime(|| store.get_task(tid)).ok().flatten().is_none_or(|t| t.status.is_settled())
+                    });
+                    if settled {
+                        row.status = WorkflowStepStatus::Cancelled;
+                        row.finished_at = Some(now);
+                        self.save_step(&row)?;
+                    } else {
+                        live.extend(row.task);
+                    }
+                }
                 _ => {}
             }
         }

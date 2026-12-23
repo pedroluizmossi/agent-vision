@@ -568,10 +568,24 @@ impl Validator<'_> {
                     self.ds.push(ITEM_WITHOUT_LOOP.at(at, path, "`item` só vale num passo com `for_each`"));
                 }
                 Ref::Secret(name) => self.ds.push(SECRET_NOT_ALLOWED.at(at, path, secret_message(name))),
-                _ => {}
+                Ref::StepError(id) => match w.step_index(id) {
+                    None => self.ds.push(UNKNOWN_STEP.at(at, path, format!("o passo `{id}` não existe"))),
+                    Some(j) if !graph.depends_on(i, j) => {
+                        self.ds.push(STEP_NOT_BEFORE.at(at, path, format!("a condição cita `{id}`, que não roda antes deste")));
+                    }
+                    Some(_) => {}
+                },
+                other => {
+                    if let Some(id) = other.step() {
+                        let expr = Expr { reference: other.clone(), filters: Vec::new(), raw: text.trim().to_owned(), offset };
+                        if let Some(d) = self.step_ref(graph, i, id, &expr, at, path) {
+                            self.ds.push(d);
+                        }
+                    }
+                }
             }
         }
-        for (offset, id) in condition.steps() {
+        for (offset, id) in condition.state_steps() {
             let at = offset_pos(base, text, offset);
             match w.step_index(&id) {
                 None => self.ds.push(UNKNOWN_STEP.at(at, path, format!("o passo `{id}` não existe"))),
@@ -1243,5 +1257,12 @@ mod tests {
         }
         let src = format!("{BASE}steps:\n  - id: a\n    agent: codex\n    prompt: oi\n    when: \"steps.a.output ==\"\n");
         assert_eq!(codes(&src), [("when_invalid", 7)]);
+
+        // Condições (`when` e `where`) conferem `.json`, `.outputs` e passos sem saída como nos prompts.
+        let bad_conds = format!(
+            "{BASE}steps:\n  - id: a\n    agent: codex\n    prompt: oi\n  - id: ok\n    type: confirm\n    message: pode?\n  - id: b\n    agent: codex\n    prompt: oi\n    when: \"steps.a.json.x == 1 or steps.a.outputs.nao_existe == 1 or steps.ok.output == 'sim'\"\n"
+        );
+        let got: Vec<&str> = validate(&parse(&bad_conds).unwrap()).iter().map(|d| d.code).collect();
+        assert_eq!(got, ["no_json", "no_outputs", "no_output"]);
     }
 }

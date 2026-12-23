@@ -201,6 +201,14 @@ impl Template {
         })
     }
 
+    /// Se o texto inteiro é uma única referência (sem texto literal antes ou depois), devolve-a.
+    pub fn single_expr(&self) -> Option<&Expr> {
+        match self.parts.as_slice() {
+            [Part::Expr(expr)] => Some(expr),
+            _ => None,
+        }
+    }
+
     /// Troca cada referência pelo valor, num passe só (veja o `//!` do módulo).
     pub fn render(&self, ctx: &Context) -> Result<String, InterpError> {
         let regions = data_regions(&self.source);
