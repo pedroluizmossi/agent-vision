@@ -1,4 +1,4 @@
-//! `av agy-hub`: a ponte da sessão viva do Antigravity (ADR 0056). O daemon a abre por tarefa; ela sobe um `agy --hub`, o
+//! `av agy-hub`: a ponte da sessão viva do Antigravity (ADR 0057). O daemon a abre por tarefa; ela sobe um `agy --hub`, o
 //! servidor local que o Antigravity IDE também usa, e fala com ele por Connect RPC em `127.0.0.1`. Com o daemon, fala NDJSON
 //! pelo stdin e pelo stdout, como as outras CLIs.
 //!
@@ -40,7 +40,10 @@ const START_TIMEOUT: Duration = Duration::from_secs(25);
 /// Prazo de um pedido ao hub.
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 /// Quanto uma mensagem aceita espera ser lida com a conversa parada.
-const UNREAD_GRACE: Duration = Duration::from_secs(10);
+const UNREAD_GRACE: Duration = if cfg!(test) { Duration::from_millis(400) } else { Duration::from_secs(10) };
+/// Quantas vezes seguidas a ponte volta a pedir a conversa de um subagent que parou de chegar, e o intervalo.
+const FOLLOW_RETRIES: u32 = 3;
+const FOLLOW_DELAY: Duration = if cfg!(test) { Duration::from_millis(20) } else { Duration::from_secs(1) };
 /// Maior mensagem do stream que a ponte aceita.
 const MAX_FRAME: usize = 64 << 20;
 /// Maior imagem que vai dentro da mensagem; a maior fica só pelo caminho.
@@ -255,7 +258,7 @@ const MAX_OUTPUT_FILE: u64 = 1 << 20;
 /// A saída grande de uma ferramenta vem como um arquivo da conversa: põe o texto no lugar. Só da pasta de conversas do
 /// Antigravity.
 fn inline_output(line: &mut Value, home: Option<&Path>) {
-    let info = &mut line["step_update"]["tool_info"];
+    let Some(info) = line.pointer_mut("/step_update/tool_info") else { return };
     let Some(uri) = info["output_uri"].as_str().map(str::to_owned) else { return };
     let read = || {
         let path = std::fs::canonicalize(reqwest::Url::parse(&uri).ok()?.to_file_path().ok()?).ok()?;
@@ -399,9 +402,16 @@ struct Bridge {
     session: Session,
     translator: Translator,
     updates: mpsc::UnboundedSender<Update>,
+    out: mpsc::UnboundedSender<Value>,
+    /// Quedas seguidas da conversa de cada subagent.
+    drops: HashMap<String, u32>,
 }
 
 impl Bridge {
+    fn say(&self, line: Value) {
+        let _ = self.out.send(line);
+    }
+
     /// Faz o que o tradutor pediu. `Err`: o processo não pode seguir.
     async fn act(&mut self, acts: Vec<Act>) -> anyhow::Result<()> {
         let mut queue = VecDeque::from(acts);
@@ -409,7 +419,7 @@ impl Bridge {
             match act {
                 Act::Line(mut line) => {
                     inline_output(&mut line, av_core::paths::home().as_deref());
-                    say(&line);
+                    self.say(line);
                 }
                 Act::Follow(child) => {
                     tokio::spawn(self.hub.clone().follow(child, self.updates.clone()));
@@ -418,36 +428,57 @@ impl Bridge {
                     let body = json!({ "cascadeId": conversation, "interaction": interaction });
                     if let Err(e) = self.hub.call("HandleCascadeUserInteraction", &body).await {
                         // O pedido pode ter sido cancelado no meio do caminho.
-                        say(&hub_line("error", json!({ "message": format!("o Antigravity não aceitou a resposta a um pedido dele ({e:#})") })));
+                        self.say(hub_line("error", json!({ "message": format!("o Antigravity não aceitou a resposta a um pedido dele ({e:#})") })));
                     }
                 }
                 Act::Breach(tool) => {
-                    say(&hub_line("error", json!({ "message": format!("o Antigravity executou {tool} numa tarefa só leitura; a sessão foi encerrada") })));
+                    self.say(hub_line("error", json!({ "message": format!("o Antigravity executou {tool} numa tarefa só leitura; a sessão foi encerrada") })));
                     bail!("o bloqueio do só leitura não valeu");
                 }
-                Act::Stuck(kind) => {
-                    say(&hub_line("error", json!({ "message": format!("o Antigravity pediu uma decisão que o agent-vision não atende ({kind}); o turno foi parado") })));
-                    queue.extend(self.interrupt().await);
+                Act::Stuck(reason) => {
+                    // Com um turno aberto, o motivo é o do fim dele.
+                    if !self.translator.failing(&reason) {
+                        self.say(hub_line("error", json!({ "message": reason })));
+                    }
+                    let (acts, stopped) = self.interrupt().await;
+                    stopped.context("o hub não parou o turno")?;
+                    queue.extend(acts);
                 }
             }
         }
         Ok(())
     }
 
+    /// A conversa de um subagent parou de chegar. Sem ela, um pedido dele ficaria sem resposta: pede de novo e, se não der,
+    /// para o turno.
+    async fn dropped(&mut self, child: String, reason: &str) -> anyhow::Result<()> {
+        if !self.translator.follows(&child) {
+            return Ok(());
+        }
+        let drops = self.drops.entry(child.clone()).or_default();
+        *drops += 1;
+        if *drops > FOLLOW_RETRIES {
+            return self.act(vec![Act::Stuck(format!("a ponte perdeu a conversa de um subagent do Antigravity: {reason}"))]).await;
+        }
+        let (hub, updates) = (self.hub.clone(), self.updates.clone());
+        tokio::spawn(async move {
+            tokio::time::sleep(FOLLOW_DELAY).await;
+            hub.follow(child, updates).await;
+        });
+        Ok(())
+    }
+
     /// Para o turno, os comandos em segundo plano e os subagents. O cancelamento simples deixa vivo o comando de um
     /// subagent (conferido com o 1.6.2), então a árvore inteira para em seguida.
-    async fn interrupt(&mut self) -> Vec<Act> {
+    /// `Err`: o hub não confirmou, e só encerrando o processo.
+    async fn interrupt(&mut self) -> (Vec<Act>, anyhow::Result<()>) {
         let acts = self.translator.cancelling();
         let id = &self.session.id;
-        for (method, body) in [
-            ("CancelCascadeInvocation", json!({ "cascadeId": id, "killBackgroundTasks": true })),
-            ("ForceStopCascadeTree", json!({ "conversationId": id })),
-        ] {
-            if let Err(e) = self.hub.call(method, &body).await {
-                eprintln!("av agy-hub: {e:#}");
-            }
+        if let Err(e) = self.hub.call("CancelCascadeInvocation", &json!({ "cascadeId": id, "killBackgroundTasks": true })).await {
+            eprintln!("av agy-hub: {e:#}");
         }
-        acts
+        let stopped = self.hub.call("ForceStopCascadeTree", &json!({ "conversationId": id })).await;
+        (acts, stopped.map(|_| ()))
     }
 
     async fn send(&mut self, line: &Value, message: Sent) -> Vec<Act> {
@@ -456,7 +487,7 @@ impl Bridge {
         self.translator.sending(message.clone());
         let outcome = self.hub.call("SendUserCascadeMessage", &body).await;
         if let Sent::Steer(uuid) = &message {
-            say(&hub_line("steer", json!({ "uuid": uuid, "accepted": outcome.is_ok() })));
+            self.say(hub_line("steer", json!({ "uuid": uuid, "accepted": outcome.is_ok() })));
         }
         match outcome {
             Ok(_) => Vec::new(),
@@ -471,8 +502,8 @@ impl Bridge {
             Some("user") => self.send(line, Sent::Turn).await,
             Some("steer") => self.send(line, Sent::Steer(line["uuid"].as_str().unwrap_or_default().to_owned())).await,
             Some("interrupt") => {
-                let acts = self.interrupt().await;
-                say(&hub_line("response", json!({ "id": id })));
+                let (acts, stopped) = self.interrupt().await;
+                self.say(hub_line("response", json!({ "id": id, "error": stopped.err().map(|e| format!("{e:#}")) })));
                 acts
             }
             Some("stop_task") => {
@@ -482,7 +513,7 @@ impl Bridge {
                     Some(step) => self.hub.call("CancelCascadeSteps", &json!({ "cascadeId": self.session.id, "stepIndices": [step] })).await.map(|_| ()),
                     None => Err(anyhow::anyhow!("comando desconhecido")),
                 };
-                say(&hub_line("response", json!({ "id": id, "error": outcome.err().map(|e| format!("{e:#}")) })));
+                self.say(hub_line("response", json!({ "id": id, "error": outcome.err().map(|e| format!("{e:#}")) })));
                 Vec::new()
             }
             Some("control_response") => {
@@ -495,6 +526,63 @@ impl Bridge {
             }
         };
         self.act(acts).await
+    }
+}
+
+/// Conversa com o daemon por `input` e `out` até a entrada fechar ou o hub sair (`exited` diz como).
+async fn talk(
+    hub: Hub,
+    session: Session,
+    translator: Translator,
+    input: impl tokio::io::AsyncBufRead + Unpin,
+    out: mpsc::UnboundedSender<Value>,
+    exited: impl Future<Output = String>,
+) -> anyhow::Result<()> {
+    let (updates, mut states) = mpsc::unbounded_channel();
+    tokio::spawn(hub.clone().follow(session.id.clone(), updates.clone()));
+    let mut bridge = Bridge { hub, session, translator, updates, out, drops: HashMap::new() };
+    bridge.say(json!({ "event": "init", "conversation_id": bridge.session.id }));
+    let mut lines = input.lines();
+    let mut announced = false;
+    let mut unread_since: Option<Instant> = None;
+    tokio::pin!(exited);
+    loop {
+        let unread_at = unread_since.map(|at| at + UNREAD_GRACE);
+        tokio::select! {
+            // Nenhuma mensagem vai antes do primeiro estado: ele separa o que já estava na conversa.
+            line = lines.next_line(), if announced => match line {
+                Ok(Some(line)) if line.trim().is_empty() => {}
+                Ok(Some(line)) => match serde_json::from_str(&line) {
+                    Ok(line) => bridge.input(&line).await?,
+                    Err(_) => eprintln!("av agy-hub: linha ilegível do daemon"),
+                },
+                Ok(None) | Err(_) => return Ok(()),
+            },
+            Some(update) = states.recv() => match update {
+                Update::State(conversation, state) => {
+                    bridge.drops.remove(&conversation);
+                    let acts = bridge.translator.update(&conversation, &state);
+                    bridge.act(acts).await?;
+                    if !announced && bridge.translator.ready() {
+                        announced = true;
+                        bridge.say(hub_line("ready", json!({})));
+                    }
+                }
+                Update::Ended(conversation, reason) if conversation == bridge.session.id => {
+                    if !announced {
+                        bridge.say(hub_line("ready", json!({ "error": reason })));
+                    }
+                    bail!("o hub parou de mandar a conversa: {reason}");
+                }
+                Update::Ended(child, reason) => bridge.dropped(child, &reason).await?,
+            },
+            how = &mut exited => bail!("o agy --hub saiu ({how})"),
+            () = tokio::time::sleep_until(unread_at.unwrap_or_else(Instant::now)), if unread_at.is_some() => {
+                let acts = bridge.translator.give_up();
+                bridge.act(acts).await?;
+            }
+        }
+        unread_since = if bridge.translator.stalled() { unread_since.or_else(|| Some(Instant::now())) } else { None };
     }
 }
 
@@ -512,55 +600,22 @@ pub async fn serve(options: Options) -> anyhow::Result<()> {
             return Err(e);
         }
     };
-    let (updates, mut states) = mpsc::unbounded_channel();
-    tokio::spawn(hub.clone().follow(session.id.clone(), updates.clone()));
-    say(&json!({ "event": "init", "conversation_id": session.id }));
-    let translator = Translator::new(session.id.clone(), options.read_only, options.ask, names);
-    let mut bridge = Bridge { hub, session, translator, updates };
-    let mut lines = BufReader::new(tokio::io::stdin()).lines();
-    let mut announced = false;
-    let mut unread_since: Option<Instant> = None;
-    let outcome = loop {
-        let unread_at = unread_since.map(|at| at + UNREAD_GRACE);
-        tokio::select! {
-            // Nenhuma mensagem vai antes do primeiro estado: ele separa o que já estava na conversa.
-            line = lines.next_line(), if announced => match line {
-                Ok(Some(line)) if line.trim().is_empty() => {}
-                Ok(Some(line)) => match serde_json::from_str(&line) {
-                    Ok(line) => if let Err(e) = bridge.input(&line).await { break Err(e) },
-                    Err(_) => eprintln!("av agy-hub: linha ilegível do daemon"),
-                },
-                Ok(None) | Err(_) => break Ok(()),
-            },
-            Some(update) = states.recv() => match update {
-                Update::State(conversation, state) => {
-                    let acts = bridge.translator.update(&conversation, &state);
-                    if let Err(e) = bridge.act(acts).await { break Err(e) }
-                    if !announced && bridge.translator.ready() {
-                        announced = true;
-                        say(&hub_line("ready", json!({})));
-                    }
-                }
-                Update::Ended(conversation, reason) if conversation == bridge.session.id => {
-                    if !announced {
-                        say(&hub_line("ready", json!({ "error": reason })));
-                    }
-                    break Err(anyhow::anyhow!("o hub parou de mandar a conversa: {reason}"));
-                }
-                Update::Ended(..) => {}
-            },
-            status = child.wait() => break Err(anyhow::anyhow!("o agy --hub saiu ({})", status.map_or_else(|e| e.to_string(), |s| s.to_string()))),
-            () = tokio::time::sleep_until(unread_at.unwrap_or_else(Instant::now)), if unread_at.is_some() => {
-                let acts = bridge.translator.give_up();
-                if let Err(e) = bridge.act(acts).await { break Err(e) }
-            }
+    let (out, mut lines) = mpsc::unbounded_channel();
+    let writer = tokio::spawn(async move {
+        while let Some(line) = lines.recv().await {
+            say(&line);
         }
-        unread_since = if bridge.translator.stalled() { unread_since.or_else(|| Some(Instant::now())) } else { None };
-    };
+    });
+    let id = session.id.clone();
+    let translator = Translator::new(id.clone(), options.read_only, options.ask, names);
+    let exited = async { child.wait().await.map_or_else(|e| e.to_string(), |s| s.to_string()) };
+    let outcome = talk(hub.clone(), session, translator, BufReader::new(tokio::io::stdin()), out, exited).await;
+    // O que a ponte já disse sai antes de ela sair.
+    let _ = writer.await;
     // Fechando no meio de um turno, nada segue rodando.
     if child.try_wait().ok().flatten().is_none() {
-        let body = json!({ "conversationId": bridge.session.id });
-        let _ = tokio::time::timeout(Duration::from_secs(2), bridge.hub.call("ForceStopCascadeTree", &body)).await;
+        let body = json!({ "conversationId": id });
+        let _ = tokio::time::timeout(Duration::from_secs(2), hub.call("ForceStopCascadeTree", &body)).await;
         let _ = child.start_kill();
         let _ = tokio::time::timeout(Duration::from_secs(1), child.wait()).await;
     }

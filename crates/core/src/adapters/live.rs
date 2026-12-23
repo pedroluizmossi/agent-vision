@@ -161,7 +161,13 @@ pub(crate) fn wakes_after_background(agent: AgentKind) -> bool {
 
 /// Interromper o turno pode deixar um comando rodando: quem cancela pede o fim dele à parte ([`stop_commands`]).
 pub(crate) fn leaves_commands(agent: AgentKind) -> bool {
-    matches!(agent, AgentKind::Codex | AgentKind::Omp)
+    matches!(agent, AgentKind::Codex | AgentKind::Omp | AgentKind::Agy)
+}
+
+/// Encerrar os comandos em segundo plano pode deixar um subagent trabalhando, com o turno da CLI já fechado: quem encerra a
+/// espera pede o fim de tudo ([`stop_commands`]).
+pub(crate) fn leaves_subagents(agent: AgentKind) -> bool {
+    agent == AgentKind::Agy
 }
 
 /// Uma mensagem do meio do turno que a CLI aceitou fica na fila dela até ser lida, mesmo com o turno acabado: ela abre o
@@ -185,6 +191,8 @@ pub(crate) fn stop_commands(agent: AgentKind, id: &str, state: &ParseState, code
         AgentKind::Codex => codex::live_stop_commands(id, codex_state).map_or(StopCommands::Kill, StopCommands::Line),
         // O `abort` encerra o comando em primeiro plano; o que passou para o segundo segue (conferido com o 19.8.6).
         AgentKind::Omp if !state.jobs.is_empty() => StopCommands::Kill,
-        AgentKind::ClaudeCode | AgentKind::Agy | AgentKind::Omp => StopCommands::Nothing,
+        // Também sem turno aberto na CLI: a ponte para a conversa, os comandos e os subagents, e só então responde.
+        AgentKind::Agy => StopCommands::Line(agy::live_interrupt(id)),
+        AgentKind::ClaudeCode | AgentKind::Omp => StopCommands::Nothing,
     }
 }

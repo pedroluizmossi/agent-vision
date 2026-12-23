@@ -1147,8 +1147,12 @@ impl Runner {
         // Interromper o turno não para todo comando em algumas CLIs: a tarefa só assenta com eles encerrados. Se a CLI não
         // tem um pedido para isso (ou é uma versão antiga), cai a árvore dela, e o turno seguinte retoma a sessão num
         // processo novo.
-        if matches!(lt.ending, Some((Ending::Cancel | Ending::Timeout, _)))
-            && adapters::live::leaves_commands(spec.agent)
+        let leaves = match lt.ending {
+            Some((Ending::Cancel | Ending::Timeout, _)) => adapters::live::leaves_commands(spec.agent),
+            Some((Ending::Background, _)) => adapters::live::leaves_subagents(spec.agent),
+            None => false,
+        };
+        if leaves
             && let Err(reason) = handle.stop_commands(live::CONTROL_TIMEOUT).await
         {
             tracing::info!(task = %id, "a CLI não encerrou os comandos do turno ({reason}); encerrando o processo");
@@ -1451,7 +1455,9 @@ impl Runner {
         let current = handle.current();
         let base = self.turn.clone();
         let ttl = self.cache_ttl;
-        let turn_of = |item: &QueuedMessage| Turn { prompt: item.text.clone(), attachments: item.attachments.clone(), ..base.clone() };
+        // A conversa já começou: na CLI em que a função e as instruções vão na primeira mensagem, elas não se repetem.
+        let resume = base.resume.clone().or_else(|| self.task.session_id.clone());
+        let turn_of = |item: &QueuedMessage| Turn { prompt: item.text.clone(), attachments: item.attachments.clone(), resume: resume.clone(), ..base.clone() };
         let thread_id = handle.thread_id();
         let fits = |item: &QueuedMessage| {
             if only.is_some_and(|only| only != item.id) {

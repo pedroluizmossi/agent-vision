@@ -128,7 +128,7 @@ hub '"type":"window","tokens":5000'
 n=0
 step() { printf '{"event":"step_update","step_update":{%s}}\n' "$1"; }
 say() { step '"step_index":1,"step_type":"agent_response","state":"DONE","text":"'"$1"'","usage":{"input_tokens":100,"output_tokens":1}'; }
-finish() { printf '{"event":"result","result":{"status":"%s","response":"%s","usage_by_model":{"m":{"input_tokens":100,"output_tokens":1}}}}\n' "$1" "$2"; }
+finish() { printf '{"event":"result","result":{"status":"%s","response":"%s","usage_by_model":{"m":{"input_tokens":100,"output_tokens":1}}}}\n' "$1" "$2"; aberto=0; }
 tool() { step '"step_index":2,"step_type":"tool","state":"'"$1"'","call_id":"step-2","first":'"$2"',"tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"lento"},"output":"oi"}'; }
 tasks() { hub '"type":"background","tasks":['"$1"']'; }
 ended() { hub '"type":"task_ended","task_id":"c/task-2","status":"'"$1"'","summary":"lento"'; }
@@ -138,7 +138,7 @@ while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed 's/.*"id":"\([^"]*\)".*/\1/')
   case "$line" in
     *'"type":"user"'*)
-      n=$((n + 1)); mode=$line
+      n=$((n + 1)); mode=$line; aberto=1
       case "$line" in
         *'comando"'*) start_cmd ;;
         *'fundo"'*) start_cmd; tasks '{"task_id":"c/task-2","task_type":"run_command","description":"lento"}'; say 'deixei rodando'; finish SUCCESS 'deixei rodando'
@@ -157,7 +157,8 @@ while IFS= read -r line; do
       hub '"type":"steer","uuid":"'"$uuid"'","accepted":true'
       case "$mode" in *'corrida"'*) hub '"type":"turn_started"' ;; esac
       hub '"type":"steer_read","uuid":"'"$uuid"'"'; say 'li no meio'; finish SUCCESS 'li no meio' ;;
-    *'"type":"interrupt"'*) kill $cmd 2>/dev/null; hub '"type":"response","id":"'"$id"'"'; finish CANCELLED '' ;;
+    *'"type":"interrupt"'*) kill $cmd $waiter 2>/dev/null; hub '"type":"response","id":"'"$id"'"'
+      if [ "$aberto" = 1 ]; then finish CANCELLED ''; fi ;;
     *'"type":"stop_task"'*) kill $cmd $waiter 2>/dev/null; hub '"type":"response","id":"'"$id"'"'; tool DONE false; ended stopped; tasks '' ;;
     *control_response*) case "$line" in *'"Cor?":"azul"'*) say respondida; finish SUCCESS respondida ;; esac ;;
   esac
@@ -505,4 +506,44 @@ echo '{"event":"result","result":{"status":"SUCCESS","response":"por turno","usa
         let warned = s.events(id).iter().any(|e| matches!(e, EventKind::Notice { text } if text.contains("versão antiga")));
         assert_eq!(warned, bridged);
     }
+}
+
+/// O subagent do Antigravity não está na lista do segundo plano: só o fim de tudo o para.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn encerrar_a_espera_do_segundo_plano_do_antigravity_para_a_conversa_inteira() {
+    let interrupts = |s: &Cli| s.lines("messages").iter().filter(|l| l.contains(r#""type":"interrupt""#)).count();
+    let s = Cli::new(AgentKind::Agy);
+    let id = s.submit("fundo");
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+    s.mgr.cancel(id).unwrap();
+    assert_eq!(s.settled(id, 1).await.status, TaskStatus::Cancelled);
+    assert_eq!(interrupts(&s), 1);
+    // O processo segue, e a conversa também.
+    s.mgr.send_message(id, "oi".into()).unwrap();
+    assert_eq!(s.settled(id, 2).await.status, TaskStatus::Completed);
+    assert_eq!(s.lines("opens").len(), 1);
+
+    // O mesmo quando é o prazo do segundo plano que acaba.
+    let mut s = Cli::new(AgentKind::Agy);
+    let bridge = av_fake_cli::program(&s.dir.path().join(AgentKind::Agy.binary()));
+    let limits = Limits { live_sessions: 2, live_background_secs: 1, ..Limits::default() };
+    s.mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::Agy, bridge.clone())]), limits).unwrap();
+    s.mgr.set_agy_bridge(bridge);
+    let id = s.submit("fundo");
+    assert_eq!(s.settled(id, 1).await.status, TaskStatus::Completed);
+    assert_eq!(interrupts(&s), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mensagem_da_fila_no_segundo_plano_nao_repete_as_instrucoes() {
+    let s = Cli::new(AgentKind::Agy);
+    let id = s.submit("fundo");
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+    s.mgr.queue_message(id, "mais isto".into(), Vec::new()).unwrap();
+    s.wait(|s| s.lines("messages").len() == 2).await;
+    let sent: Vec<serde_json::Value> = s.lines("messages").iter().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert!(sent[0]["text"].as_str().unwrap().len() > "fundo".len(), "a primeira leva as instruções");
+    assert_eq!(sent[1]["text"], "mais isto");
+    s.mgr.cancel(id).unwrap();
+    s.settled(id, 1).await;
 }

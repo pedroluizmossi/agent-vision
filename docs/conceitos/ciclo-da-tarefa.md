@@ -324,7 +324,8 @@ diante só não paga a abertura da CLI. As regras estão no `//!` de `crates/cor
   encerra a árvore se ela não sair em 5 s. `AV_LIVE_SESSIONS=0` volta ao processo por turno.
 - **Falha do provedor:** quando o modelo não responde e a CLI tenta de novo, a tarefa segue `running` com `retry`
   (tentativa, máximo, motivo e a hora da próxima, o que a CLI informar). Não vai ao log: várias tentativas são um aviso
-  só, que some quando o modelo volta a responder.- **O token do MCP** da tarefa vive com o processo, não com o turno: a CLI pode chamar as ferramentas num turno
+  só, que some quando o modelo volta a responder.
+- **O token do MCP** da tarefa vive com o processo, não com o turno: a CLI pode chamar as ferramentas num turno
   que ela mesma abriu.
 
 ### Esperando uma resposta

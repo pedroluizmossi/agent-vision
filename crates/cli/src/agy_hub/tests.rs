@@ -119,7 +119,13 @@ fn mensagem_do_meio_do_turno_e_confirmada_uma_vez_quando_o_modelo_a_le() {
 fn mensagem_que_ninguem_le_acaba_no_prazo_e_a_recusada_vira_erro() {
     let mut t = translator(false, false);
     t.sending(Sent::Turn);
-    assert_eq!(kinds(&t.give_up()), ["result", "settled"]);
+    let acts = t.give_up();
+    assert_eq!(kinds(&acts), ["result", "settled"]);
+    assert_eq!(result(&acts).unwrap()["status"], "ERROR", "sem resposta não é sucesso");
+    // A do meio do turno que chega depois do fim dele também tem prazo, e o usuário fica sabendo.
+    t.sending(Sent::Steer("u0".into()));
+    assert!(t.stalled());
+    assert_eq!(kinds(&t.give_up()), ["error", "settled"]);
     t.sending(Sent::Turn);
     let end = result(&t.refused(&Sent::Turn, "sem login")).unwrap();
     assert_eq!((&end["status"], &end["error"]["message"]), (&json!("ERROR"), &json!("sem login")));
@@ -223,6 +229,14 @@ fn so_leitura_que_escreve_para_a_sessao() {
         let mut t = translator(true, false);
         let acts = t.update(conversation, &running(&[(1, tool(kind, "DONE", "write_file", json!({})))]));
         assert_eq!(acts.iter().filter(|a| matches!(a, Act::Breach(_))).count(), 1, "{kind}");
+        // Encerrado depois de começar, ou ainda rodando em segundo plano, também passou do bloqueio.
+        let mut ran = tool("RUN_COMMAND", "ERROR", "run_command", json!({}));
+        ran["runCommand"]["exitCode"] = json!(1);
+        let mut detached = tool("GENERIC", "RUNNING", "run_command", json!({}));
+        detached["taskDetails"] = json!({ "id": "x/task-9" });
+        for (index, step) in [(8, ran), (9, detached)] {
+            assert!(t.update(conversation, &running(&[(index, step)])).iter().any(|a| matches!(a, Act::Breach(_))), "{kind} {index}");
+        }
         // Negado, ele falha, e a sessão segue.
         let acts = t.update(conversation, &running(&[(2, tool(kind, "ERROR", "write_file", json!({})))]));
         assert!(!acts.iter().any(|a| matches!(a, Act::Breach(_))), "{kind}");
@@ -233,7 +247,13 @@ fn so_leitura_que_escreve_para_a_sessao() {
 fn pedido_desconhecido_para_o_turno() {
     let mut t = translator(false, false);
     let acts = t.update(MAIN, &running(&[(1, waiting("GENERIC", "x", json!({ "deploy": {} })))]));
-    assert!(acts.contains(&Act::Stuck("deploy".into())), "{acts:?}");
+    let Some(Act::Stuck(reason)) = acts.iter().find(|a| matches!(a, Act::Stuck(_))) else { panic!("{acts:?}") };
+    assert!(reason.contains("deploy"));
+    // Parado pela ponte, o turno falha com o motivo: ninguém cancelou.
+    assert!(t.failing(reason));
+    t.cancelling();
+    let end = result(&t.update(MAIN, &state("IDLE", true, &[]))).unwrap();
+    assert_eq!((&end["status"], &end["error"]["message"]), (&json!("ERROR"), &json!(reason)));
 }
 
 fn ask(t: &mut Translator, multi: bool) -> Vec<Act> {
@@ -368,4 +388,300 @@ fn saida_grande_vem_do_arquivo_so_se_ele_for_de_uma_conversa() {
     assert_eq!(output(inside.join("output.txt")), json!({ "output": "tudo" }));
     let outside = output(home.path().join("segredo"))["output"].as_str().unwrap().to_owned();
     assert!(outside.starts_with("A saída ficou em") && !outside.contains("chave"), "{outside}");
+}
+
+#[test]
+fn passo_que_pede_outra_permissao_e_respondido_de_novo() {
+    let mut t = translator(false, false);
+    let wants = |path: &str| waiting("CODE_ACTION", "write_file", json!({ "filePermission": { "absolutePathUri": path } }));
+    let answers = |acts: &[Act]| acts.iter().filter(|a| matches!(a, Act::Answer { .. })).count();
+    assert_eq!(answers(&t.update(MAIN, &running(&[(1, wants("a"))]))), 1);
+    assert_eq!(answers(&t.update(MAIN, &running(&[(1, wants("a"))]))), 0, "o mesmo pedido repetido");
+    assert_eq!(answers(&t.update(MAIN, &running(&[(1, wants("b"))]))), 1);
+    // O mesmo pedido, depois de o passo ter andado.
+    t.update(MAIN, &running(&[(1, tool("CODE_ACTION", "RUNNING", "write_file", json!({})))]));
+    assert_eq!(answers(&t.update(MAIN, &running(&[(1, wants("b"))]))), 1);
+}
+
+fn spawned(t: &mut Translator) -> Vec<Act> {
+    let mut spawn = tool("INVOKE_SUBAGENT", "DONE", "invoke_subagent", json!({}));
+    spawn["invokeSubagent"] = json!({ "results": [{ "conversationId": CHILD }] });
+    t.update(MAIN, &running(&[(2, spawn)]))
+}
+
+#[test]
+fn subagent_que_falha_mostra_o_motivo_na_chamada() {
+    let mut t = translator(false, false);
+    t.sending(Sent::Turn);
+    spawned(&mut t);
+    // A falha dele não é a do turno, nem um aviso de nova tentativa da tarefa.
+    assert!(t.update(CHILD, &running(&[(1, failure("sem cota", ""))])).is_empty());
+    let call = lines(&t.update(CHILD, &state("IDLE", true, &[])))[0]["step_update"].clone();
+    assert_eq!((&call["state"], &call["tool_info"]["error"]["message"]), (&json!("ERROR"), &json!("sem cota")));
+    // O que se recupera não falha.
+    let mut t = translator(false, false);
+    t.sending(Sent::Turn);
+    spawned(&mut t);
+    t.update(CHILD, &running(&[(1, failure("caiu", "ERROR_EFFECT_RETRY_TRANSIENT")), (2, says("DONE", "4"))]));
+    let call = lines(&t.update(CHILD, &state("IDLE", true, &[])))[0]["step_update"].clone();
+    assert_eq!((&call["state"], &call["tool_info"]["output"]), (&json!("DONE"), &json!("4")));
+}
+
+#[test]
+fn cancelar_esperando_o_segundo_plano_encerra_a_chamada_do_subagent() {
+    let mut t = translator(false, false);
+    t.sending(Sent::Turn);
+    t.update(MAIN, &running(&[(0, user())]));
+    spawned(&mut t);
+    let mut u = state("IDLE", false, &[]);
+    u["backgroundTasksUpdate"] = background(&[3]);
+    assert!(result(&t.update(MAIN, &u)).is_some(), "o turno fecha com o comando em segundo plano");
+    t.cancelling();
+    let stopped = t.update(MAIN, &json!({ "status": "CASCADE_RUN_STATUS_IDLE", "fullyIdle": true, "backgroundTasksUpdate": {} }));
+    assert_eq!(kinds(&stopped), ["task_ended", "background", "tool"]);
+    assert_eq!(lines(&stopped)[2]["step_update"]["state"], "ERROR");
+    assert!(!t.follows(CHILD));
+}
+
+#[test]
+fn linha_sem_ferramenta_passa_igual() {
+    let mut line = json!({ "event": "result", "result": {} });
+    inline_output(&mut line, None);
+    assert_eq!(line, json!({ "event": "result", "result": {} }));
+}
+
+/// A ponte inteira contra um hub falso: HTTP e quadros do Connect de verdade, sem o `agy`.
+mod bridge {
+    use super::*;
+    use axum::body::{Body, Bytes};
+    use axum::extract::{Path as Param, State};
+    use axum::http::{HeaderMap, StatusCode};
+    use axum::response::{IntoResponse, Response};
+    use tokio::io::AsyncWriteExt;
+
+    const TOKEN: &str = "segredo-do-hub";
+
+    #[derive(Clone, Default)]
+    struct Fake {
+        calls: Arc<Mutex<Vec<(String, Value)>>>,
+        streams: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<Value>>>>,
+        /// Métodos (ou conversas, no stream) que o hub recusa.
+        refused: Arc<Mutex<Vec<String>>>,
+    }
+
+    async fn serve_call(State(fake): State<Fake>, Param(method): Param<String>, headers: HeaderMap, body: Bytes) -> Response {
+        if headers.get("x-codeium-csrf-token").is_none_or(|t| t != TOKEN) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        let streaming = method == "StreamAgentStateUpdates";
+        let body: Value = serde_json::from_slice(if streaming { &body[5..] } else { &body }).unwrap();
+        let name = if streaming { body["conversationId"].as_str().unwrap().to_owned() } else { method.clone() };
+        fake.calls.lock().unwrap().push((if streaming { format!("stream {name}") } else { method }, body));
+        if fake.refused.lock().unwrap().contains(&name) {
+            return (StatusCode::INTERNAL_SERVER_ERROR, r#"{"message":"recusado"}"#).into_response();
+        }
+        if !streaming {
+            return "{}".into_response();
+        }
+        let (tx, rx) = mpsc::unbounded_channel::<Value>();
+        if name == MAIN {
+            tx.send(state("IDLE", true, &[])).unwrap();
+        }
+        fake.streams.lock().unwrap().insert(name, tx);
+        Body::from_stream(futures_util::stream::unfold(rx, |mut rx| async {
+            let frame = json!({ "update": rx.recv().await? }).to_string();
+            let bytes = [&[0u8][..], &u32::try_from(frame.len()).unwrap().to_be_bytes(), frame.as_bytes()].concat();
+            Some((Ok::<_, std::io::Error>(bytes), rx))
+        }))
+        .into_response()
+    }
+
+    struct Scene {
+        fake: Fake,
+        input: tokio::io::DuplexStream,
+        out: mpsc::UnboundedReceiver<Value>,
+        exit: Option<tokio::sync::oneshot::Sender<String>>,
+        task: tokio::task::JoinHandle<anyhow::Result<()>>,
+    }
+
+    impl Scene {
+        async fn open(read_only: bool, token: &str) -> Self {
+            let fake = Fake::default();
+            let app = axum::Router::new().route(&format!("/{SERVICE}/{{method}}"), axum::routing::post(serve_call)).with_state(fake.clone());
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            tokio::spawn(async move { axum::serve(listener, app).await });
+            let hub = Hub { http: reqwest::Client::builder().no_proxy().build().unwrap(), base, token: token.into() };
+            let session = Session { id: MAIN.into(), model: json!({ "model": "M1" }), read_only, deny: Vec::new(), workspace: Vec::new() };
+            let (input, theirs) = tokio::io::duplex(1 << 16);
+            let (tx, out) = mpsc::unbounded_channel();
+            let (exit, exited) = tokio::sync::oneshot::channel::<String>();
+            let translator = Translator::new(MAIN.into(), read_only, false, HashMap::new());
+            let exited = async move {
+                match exited.await {
+                    Ok(how) => how,
+                    Err(_) => std::future::pending().await,
+                }
+            };
+            let task = tokio::spawn(talk(hub, session, translator, BufReader::new(theirs), tx, exited));
+            Self { fake, input, out, exit: Some(exit), task }
+        }
+
+        async fn ready(read_only: bool) -> Self {
+            let mut s = Self::open(read_only, TOKEN).await;
+            assert_eq!(s.hub("ready").await["error"], Value::Null);
+            s
+        }
+
+        async fn send(&mut self, line: Value) {
+            self.input.write_all(format!("{line}\n").as_bytes()).await.unwrap();
+        }
+
+        async fn until(&mut self, wanted: impl Fn(&Value) -> bool) -> Value {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    let line = self.out.recv().await.expect("a ponte saiu antes");
+                    if wanted(&line) {
+                        return line;
+                    }
+                }
+            })
+            .await
+            .expect("a linha não chegou")
+        }
+
+        async fn hub(&mut self, kind: &str) -> Value {
+            self.until(|l| l["hub"]["type"] == kind).await["hub"].clone()
+        }
+
+        async fn result(&mut self) -> Value {
+            self.until(|l| l["event"] == "result").await["result"].clone()
+        }
+
+        /// Espera o hub receber a chamada pela enésima vez e devolve o corpo dela.
+        async fn called(&self, method: &str, times: usize) -> Value {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    let found = self.fake.calls.lock().unwrap().iter().filter(|(m, _)| m == method).nth(times - 1).map(|(_, b)| b.clone());
+                    if let Some(body) = found {
+                        return body;
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .unwrap_or_else(|_| panic!("{method} não chegou {times} vez(es)"))
+        }
+
+        fn push(&self, conversation: &str, update: Value) {
+            self.fake.streams.lock().unwrap()[conversation].send(update).unwrap();
+        }
+
+        fn refuse(&self, name: &str) {
+            self.fake.refused.lock().unwrap().push(name.into());
+        }
+
+        /// Um turno aberto com um subagent, já acompanhado.
+        async fn with_child(&mut self) {
+            self.send(json!({ "type": "user", "text": "oi" })).await;
+            self.called("SendUserCascadeMessage", 1).await;
+            let mut spawn = tool("INVOKE_SUBAGENT", "DONE", "invoke_subagent", json!({}));
+            spawn["invokeSubagent"] = json!({ "results": [{ "conversationId": CHILD }] });
+            self.push(MAIN, running(&[(0, user()), (2, spawn)]));
+        }
+    }
+
+    #[tokio::test]
+    async fn turno_vai_e_volta_com_as_regras_e_a_ponte_sai_com_a_entrada() {
+        let mut s = Scene::ready(true).await;
+        s.send(json!({ "type": "user", "text": "oi" })).await;
+        let sent = s.called("SendUserCascadeMessage", 1).await;
+        assert_eq!(sent["cascadeConfig"]["plannerConfig"]["toolConfig"]["permissionConfig"]["effectiveGrants"]["deny"], json!(["command(*)", "write_file(*)"]));
+        s.push(MAIN, running(&[(0, user()), (1, says("DONE", "pronto"))]));
+        s.push(MAIN, state("IDLE", true, &[]));
+        assert_eq!(s.result().await["response"], "pronto");
+        drop(s.input);
+        s.task.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn hub_que_recusa_ou_sai_vira_motivo_sem_mostrar_o_token() {
+        let mut s = Scene::open(false, "outro").await;
+        let ready = s.hub("ready").await["error"].as_str().unwrap().to_owned();
+        assert!(ready.contains("401") && !ready.contains("outro"), "{ready}");
+        assert!(s.task.await.unwrap().is_err());
+        let mut s = Scene::ready(false).await;
+        s.exit.take().unwrap().send("exit status: 3".into()).unwrap();
+        assert!(s.task.await.unwrap().unwrap_err().to_string().contains("exit status: 3"));
+    }
+
+    #[tokio::test]
+    async fn mensagem_recusada_falha_o_turno_e_a_do_meio_volta_ao_daemon() {
+        let mut s = Scene::ready(false).await;
+        s.refuse("SendUserCascadeMessage");
+        s.send(json!({ "type": "user", "text": "oi" })).await;
+        let end = s.result().await;
+        assert_eq!(end["status"], "ERROR");
+        assert!(end["error"]["message"].as_str().unwrap().contains("recusado"));
+        s.send(json!({ "type": "steer", "uuid": "u1", "text": "e isto" })).await;
+        assert_eq!(s.hub("steer").await["accepted"], false);
+    }
+
+    #[tokio::test]
+    async fn mensagem_que_o_hub_nao_le_falha_no_prazo() {
+        let mut s = Scene::ready(false).await;
+        s.send(json!({ "type": "user", "text": "oi" })).await;
+        assert_eq!(s.result().await["status"], "ERROR");
+        s.hub("settled").await;
+        // Aceita com o turno já fechado: sem o prazo, o daemon a esperaria para sempre.
+        s.send(json!({ "type": "steer", "uuid": "u1", "text": "e isto" })).await;
+        assert_eq!(s.hub("steer").await["accepted"], true);
+        s.hub("error").await;
+        s.hub("settled").await;
+    }
+
+    #[tokio::test]
+    async fn parar_encerra_a_arvore_e_so_confirma_se_o_hub_confirmou() {
+        let mut s = Scene::ready(false).await;
+        s.send(json!({ "type": "interrupt", "id": "av-1" })).await;
+        assert_eq!(s.hub("response").await["error"], Value::Null);
+        assert_eq!(s.called("CancelCascadeInvocation", 1).await["killBackgroundTasks"], true);
+        assert_eq!(s.called("ForceStopCascadeTree", 1).await["conversationId"], MAIN);
+        s.refuse("ForceStopCascadeTree");
+        s.send(json!({ "type": "interrupt", "id": "av-2" })).await;
+        assert!(s.hub("response").await["error"].is_string());
+    }
+
+    #[tokio::test]
+    async fn conversa_do_subagent_que_cai_volta_e_ele_continua_tendo_resposta() {
+        let mut s = Scene::ready(false).await;
+        s.with_child().await;
+        s.called(&format!("stream {CHILD}"), 1).await;
+        s.fake.streams.lock().unwrap().remove(CHILD);
+        s.called(&format!("stream {CHILD}"), 2).await;
+        s.push(CHILD, running(&[(1, waiting("GENERIC", "x", json!({ "permission": { "resource": { "action": "command" } } })))]));
+        let answer = s.called("HandleCascadeUserInteraction", 1).await;
+        assert_eq!((&answer["cascadeId"], &answer["interaction"]["permission"]["allow"]), (&json!(CHILD), &json!(true)));
+    }
+
+    #[tokio::test]
+    async fn conversa_do_subagent_perdida_para_o_turno_com_o_motivo() {
+        let mut s = Scene::ready(false).await;
+        s.refuse(CHILD);
+        s.with_child().await;
+        s.called("ForceStopCascadeTree", 1).await;
+        s.push(MAIN, state("IDLE", true, &[]));
+        let end = s.result().await;
+        assert_eq!(end["status"], "ERROR");
+        assert!(end["error"]["message"].as_str().unwrap().contains("subagent"), "{end}");
+    }
+
+    #[tokio::test]
+    async fn agy_que_nao_abre_o_hub_diz_por_que_sem_o_endereco_com_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let agy = av_fake_cli::sh(&dir.path().join("agy"), "echo 'abra http://localhost:1/#t=chave' >&2\necho 'flag desconhecida: --hub' >&2\nexit 3");
+        let options = Options { agy, conversation: None, model: None, effort: None, dirs: Vec::new(), read_only: false, ask: false };
+        let error = format!("{:#}", start(&options).await.err().expect("abriu"));
+        assert!(error.contains("flag desconhecida") && !error.contains("chave"), "{error}");
+    }
 }

@@ -8,7 +8,7 @@
 //! - **O que já estava na conversa não sai de novo:** os passos do primeiro estado recebido são a linha de base.
 //! - **O uso vem do passo de cada resposta do modelo,** também as dos subagents, e sai por modelo no fim do turno.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use serde_json::{Value, json};
 
@@ -35,7 +35,7 @@ pub enum Act {
     Answer { conversation: String, interaction: Value },
     /// Uma tarefa só leitura escreveu ou rodou um comando: o bloqueio não valeu, e o processo não pode seguir.
     Breach(String),
-    /// Um pedido que ninguém sabe responder: o turno para, em vez de esperar para sempre.
+    /// O turno não tem como seguir, com o motivo: ele para e falha, em vez de esperar para sempre.
     Stuck(String),
 }
 
@@ -47,8 +47,10 @@ struct Conversation {
     shown: HashMap<u64, String>,
     /// O texto já mandado do passo de resposta em andamento.
     text: HashMap<u64, String>,
-    /// Pedidos já respondidos ou entregues.
-    asked: HashSet<u64>,
+    /// O pedido já respondido ou entregue de cada passo que espera.
+    asked: HashMap<u64, Value>,
+    /// A falha do subagent, se nada veio depois dela.
+    error: Option<String>,
     last_text: String,
     /// O recado do subagent ao pai (`send_message`): é a resposta dele.
     report: Option<String>,
@@ -100,7 +102,11 @@ pub struct Translator {
     usage: BTreeMap<String, Usage>,
     window: Option<u64>,
     error: Option<String>,
+    /// Por que a ponte parou o turno por conta própria: ele falha, em vez de sair como cancelado.
+    failed: Option<String>,
     questions: HashMap<String, Question>,
+    /// Quantas perguntas já saíram: um passo pode fazer mais de uma.
+    question_count: u64,
 }
 
 /// Uma pergunta do agent à espera do usuário.
@@ -143,6 +149,16 @@ fn error_text(error: &Value) -> String {
         .iter()
         .find_map(|k| text(&error[*k]))
         .unwrap_or_else(|| "erro sem descrição".into())
+}
+
+/// Um comando ou uma escrita que passou do bloqueio do só leitura: concluído, encerrado depois de começar ou em segundo
+/// plano. O que foi negado acaba em erro, sem código de saída.
+fn broke_out(step: &Value, kind: &str, status: &str) -> bool {
+    match kind {
+        "RUN_COMMAND" => status == "DONE" || !step["runCommand"]["exitCode"].is_null() || step["taskDetails"].is_object(),
+        "CODE_ACTION" => status == "DONE",
+        _ => step["taskDetails"].is_object() && step["metadata"]["toolCall"]["name"] == "run_command",
+    }
 }
 
 /// A saída de uma ferramenta, pelo formato do passo; num passo desconhecido, o que ele traz, cortado.
@@ -204,7 +220,9 @@ impl Translator {
             usage: BTreeMap::new(),
             window: None,
             error: None,
+            failed: None,
             questions: HashMap::new(),
+            question_count: 0,
         }
     }
 
@@ -213,19 +231,25 @@ impl Translator {
         self.baseline.is_some()
     }
 
-    /// A conversa está parada com uma mensagem que o hub aceitou e não leu.
+    /// A conversa está parada com uma mensagem que o hub aceitou e não leu. Vale também com o turno já fechado: a que cruza
+    /// com o fim dele espera o hub abrir o seguinte.
     pub fn stalled(&self) -> bool {
-        self.open && !self.running && self.fully_idle && !self.sent.is_empty()
+        !self.running && self.fully_idle && !self.sent.is_empty()
     }
 
     /// Uma mensagem vai ao hub agora.
     pub fn sending(&mut self, message: Sent) {
         if message == Sent::Turn {
-            self.open = true;
-            self.cancelled = false;
-            self.error = None;
+            self.begin();
         }
         self.sent.push_back(message);
+    }
+
+    fn begin(&mut self) {
+        self.open = true;
+        self.cancelled = false;
+        self.error = None;
+        self.failed = None;
     }
 
     /// O hub recusou a mensagem que [`Self::sending`] anunciou.
@@ -246,12 +270,34 @@ impl Translator {
         open.into_iter().map(|id| hub("question_cancelled", json!({ "request_id": id }))).collect()
     }
 
-    /// Ninguém leu a mensagem no prazo: o turno acaba sem ela.
+    /// A ponte para o turno por conta própria. `false`: não há turno aberto para falhar.
+    pub fn failing(&mut self, reason: &str) -> bool {
+        if self.open {
+            self.failed = Some(reason.to_owned());
+        }
+        self.open
+    }
+
+    /// Ninguém leu a mensagem no prazo. A de um turno o faz falhar; a do meio dele não chegou, e o usuário fica sabendo.
     pub fn give_up(&mut self) -> Vec<Act> {
+        let turn = self.sent.contains(&Sent::Turn);
         self.sent.clear();
-        let mut acts = self.close();
+        let mut acts = Vec::new();
+        if turn {
+            self.error = Some("o Antigravity recebeu a mensagem e não a leu".into());
+        } else {
+            acts.push(hub("error", json!({ "message": "o Antigravity recebeu a mensagem enviada no meio do turno e não a leu; mande de novo" })));
+        }
+        if self.open {
+            acts.extend(self.close());
+        }
         acts.push(hub("settled", json!({})));
         acts
+    }
+
+    /// O subagent ainda trabalha, e a ponte precisa da conversa dele.
+    pub fn follows(&self, child: &str) -> bool {
+        self.conversations.get(child).is_some_and(|c| c.parent.is_some() && !c.done)
     }
 
     /// A resposta do usuário a uma pergunta: a interação para o hub. `response` é o que o daemon escreve (`allow` com as
@@ -346,9 +392,7 @@ impl Translator {
                     acts.push(notification(&ended, "completed"));
                     self.show_background(acts);
                 }
-                self.open = true;
-                self.cancelled = false;
-                self.error = None;
+                self.begin();
                 acts.push(hub("turn_started", json!({})));
             }
             return;
@@ -361,6 +405,9 @@ impl Translator {
         let quiet = self.fully_idle || (!self.background.is_empty() && !self.cancelled);
         if self.open && quiet && self.sent.is_empty() {
             acts.extend(self.close());
+        } else if !self.open && self.fully_idle {
+            // Cancelado esperando o segundo plano: nenhum subagent segue trabalhando.
+            self.end_spawns(acts);
         }
     }
 
@@ -390,6 +437,10 @@ impl Translator {
                 Some(Background { id: text(&t["taskId"])?, kind: text(&t["toolName"]), description: text(&t["description"]) })
             })
             .collect();
+        if self.read_only && let Some(command) = list.iter().find(|b| b.kind.as_deref() == Some("run_command")) {
+            acts.push(Act::Breach(command.kind.clone().unwrap_or_default()));
+            return;
+        }
         let gone = self.background.iter().find(|b| !list.contains(b)).cloned();
         self.background = list;
         // Sem turno aberto, a lista que esvazia espera: o agent volta a falar, ou o comando foi parado.
@@ -411,12 +462,15 @@ impl Translator {
     fn step(&mut self, conversation: &str, index: u64, step: &Value, acts: &mut Vec<Act>) {
         let (kind, status) = (step_kind(step), step_status(step));
         let main = conversation == self.id;
-        if self.read_only && matches!(kind, "RUN_COMMAND" | "CODE_ACTION") && status == "DONE" {
+        if self.read_only && broke_out(step, kind, status) {
             acts.push(Act::Breach(step["metadata"]["toolCall"]["name"].as_str().unwrap_or(kind).to_owned()));
             return;
         }
         if status == "WAITING" {
             self.asked(conversation, index, step, acts);
+        } else {
+            // O mesmo passo pode pedir outra coisa depois.
+            self.conversation(conversation).asked.remove(&index);
         }
         match kind {
             "USER_INPUT" if main => {
@@ -427,7 +481,7 @@ impl Translator {
                 }
             }
             "PLANNER_RESPONSE" => self.response(conversation, index, step, status, acts),
-            "ERROR_MESSAGE" if main => self.failure(index, step, acts),
+            "ERROR_MESSAGE" => self.failure(conversation, index, step, acts),
             _ if step["metadata"]["toolCall"]["name"].is_string() => self.tool(conversation, index, step, kind, status, acts),
             _ => {}
         }
@@ -451,6 +505,9 @@ impl Translator {
             state.text.remove(&index);
             if !full.trim().is_empty() {
                 state.last_text.clone_from(&full);
+            }
+            if status == "DONE" {
+                state.error = None;
             }
         }
         let used = &step["metadata"]["modelUsage"];
@@ -491,14 +548,18 @@ impl Translator {
     }
 
     /// Uma falha do modelo: com o hub tentando de novo, um aviso; senão, a causa do fim do turno.
-    fn failure(&mut self, index: u64, step: &Value, acts: &mut Vec<Act>) {
-        let id = self.id.clone();
-        if self.conversation(&id).shown.insert(index, "DONE".into()).is_some() {
+    fn failure(&mut self, conversation: &str, index: u64, step: &Value, acts: &mut Vec<Act>) {
+        if self.conversation(conversation).shown.insert(index, "DONE".into()).is_some() {
             return;
         }
         let message = &step["errorMessage"];
         let message = if message.is_object() { message } else { step };
         let reason = error_text(&message["error"]);
+        if conversation != self.id {
+            // Fica com o subagent: vira o resultado da chamada que o abriu, se ele não se recuperar.
+            self.conversation(conversation).error = Some(reason);
+            return;
+        }
         if message["effect"].as_str().is_some_and(|e| e.starts_with("ERROR_EFFECT_RETRY")) {
             let attempt = reason.split_once("(attempt ").and_then(|(_, rest)| rest.split(')').next()?.parse::<u64>().ok());
             acts.push(hub("retry", json!({ "attempt": attempt, "reason": reason })));
@@ -579,24 +640,52 @@ impl Translator {
         }
     }
 
+    fn end_spawns(&mut self, acts: &mut Vec<Act>) {
+        let calls: Vec<String> = self.spawns.keys().cloned().collect();
+        for call in calls {
+            self.end_spawn(&call, acts);
+        }
+    }
+
     fn end_spawn(&mut self, call: &str, acts: &mut Vec<Act>) {
         let Some(mut spawn) = self.spawns.remove(call) else { return };
-        let texts: Vec<&str> = spawn.children.iter().filter_map(|c| self.conversations.get(c)).map(|c| c.report.as_deref().unwrap_or(&c.last_text).trim()).filter(|t| !t.is_empty()).collect();
-        spawn.line["tool_info"]["output"] = json!(texts.join("\n\n"));
+        let (mut texts, mut errors) = (Vec::new(), Vec::new());
+        for child in &spawn.children {
+            let Some(child) = self.conversations.get_mut(child) else { continue };
+            if let Some(error) = &child.error {
+                errors.push(error.clone());
+            } else if !child.done {
+                errors.push("o subagent foi interrompido".to_owned());
+            }
+            child.done = true;
+            let text = child.report.as_deref().unwrap_or(&child.last_text).trim();
+            if !text.is_empty() {
+                texts.push(text.to_owned());
+            }
+        }
+        if errors.is_empty() {
+            spawn.line["tool_info"]["output"] = json!(texts.join("\n\n"));
+        } else {
+            // O que os outros responderam vai junto do motivo.
+            errors.extend(texts);
+            spawn.line["state"] = json!("ERROR");
+            spawn.line["tool_info"]["error"] = json!({ "message": errors.join("\n\n") });
+        }
         acts.push(self.step_line(spawn.line));
     }
 
     /// O hub espera uma decisão. Permissão: tudo em `full`; em só leitura, só as ferramentas do agent-vision.
     fn asked(&mut self, conversation: &str, index: u64, step: &Value, acts: &mut Vec<Act>) {
-        if !self.conversation(conversation).asked.insert(index) {
+        let wanted = &step["requestedInteraction"];
+        if self.conversation(conversation).asked.insert(index, wanted.clone()).is_some_and(|before| before == *wanted) {
             return;
         }
-        let wanted = &step["requestedInteraction"];
         let trajectory = step["metadata"]["sourceTrajectoryStepInfo"]["trajectoryId"].clone();
         let mut interaction = json!({ "trajectoryId": trajectory, "stepIndex": index });
         if let Some(questions) = wanted["askQuestion"]["questions"].as_array() {
             if self.ask && conversation == self.id && !self.cancelled {
-                let id = format!("agy-{index}");
+                self.question_count += 1;
+                let id = format!("agy-{index}-{}", self.question_count);
                 let input: Vec<Value> = questions
                     .iter()
                     .map(|q| {
@@ -621,7 +710,7 @@ impl Translator {
             interaction["runCommand"] = json!({ "confirm": !self.read_only, "submittedCommandLine": step["runCommand"]["commandLine"] });
         } else {
             let kind = wanted.as_object().and_then(|o| o.keys().next().cloned()).unwrap_or_else(|| step_kind(step).to_owned());
-            acts.push(Act::Stuck(kind));
+            acts.push(Act::Stuck(format!("o Antigravity pediu uma decisão que o agent-vision não atende ({kind})")));
             return;
         }
         acts.push(Act::Answer { conversation: conversation.to_owned(), interaction });
@@ -631,16 +720,16 @@ impl Translator {
     fn close(&mut self) -> Vec<Act> {
         let mut acts = Vec::new();
         self.open = false;
-        let pending: Vec<String> = self.spawns.keys().cloned().collect();
         // Com um comando em segundo plano, um subagent pode seguir; nos outros fins ninguém mais trabalha.
         if self.background.is_empty() || self.cancelled {
-            for call in pending {
-                self.end_spawn(&call, &mut acts);
-            }
+            self.end_spawns(&mut acts);
         }
         self.show_background(&mut acts);
-        let error = self.error.take();
-        let status = if self.cancelled { "CANCELLED" } else if error.is_some() { "ERROR" } else { "SUCCESS" };
+        // A falha que fez a ponte parar o turno vale mais que o cancelamento que ela mesma pediu.
+        let failed = self.failed.take();
+        let cancelled = self.cancelled && failed.is_none();
+        let error = failed.or(self.error.take());
+        let status = if cancelled { "CANCELLED" } else if error.is_some() { "ERROR" } else { "SUCCESS" };
         let id = self.id.clone();
         let response = std::mem::take(&mut self.conversation(&id).last_text);
         let usage: serde_json::Map<String, Value> = std::mem::take(&mut self.usage).into_iter().map(|(model, u)| (model, usage_json(&u))).collect();
