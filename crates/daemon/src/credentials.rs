@@ -144,7 +144,6 @@ async fn run(command: &[String]) -> Result<String, String> {
     let mut stdout = child.stdout.take().expect("stdout com pipe");
     let mut stderr = child.stderr.take().expect("stderr com pipe");
     let outcome = tokio::time::timeout(COMMAND_TIMEOUT, async {
-        let mut err = Vec::new();
         // Dono do pipe: ao passar do teto ele fecha, e o comando, que travaria escrevendo num pipe cheio
         // (sem fechar o stderr nem terminar), recebe EPIPE e sai. Senão o erro seria sempre o do prazo.
         let read_out = async move {
@@ -162,10 +161,12 @@ async fn run(command: &[String]) -> Result<String, String> {
             }
             (Ok(()), out)
         };
-        let read_err = async {
+        let read_err = async move {
+            let mut err = Vec::new();
             let _ = (&mut stderr).take(8192).read_to_end(&mut err).await;
+            err
         };
-        let ((read, out), ()) = tokio::join!(read_out, read_err);
+        let ((read, out), err) = tokio::join!(read_out, read_err);
         let status = child.wait().await;
         (read, status, out, err)
     })
@@ -282,5 +283,16 @@ mod tests {
         let error = credentials.get(&sh(dir.path(), "yes segredo")).await.unwrap_err();
         assert!(error.contains("imprimiu mais de"), "{error}");
         assert!(started.elapsed() < COMMAND_TIMEOUT, "esperou o prazo inteiro");
+    }
+
+    #[tokio::test]
+    async fn stderr_grande_demais_nao_trava_ate_o_prazo() {
+        let credentials = Credentials::new(Duration::from_secs(60));
+        let dir = tempfile::tempdir().unwrap();
+        let started = std::time::Instant::now();
+        // Escreve mais que o buffer do pipe no stderr antes de sair: sem fechar o pipe depois dos 8 KB, travava 20 s.
+        let error = credentials.get(&sh(dir.path(), "yes erro-gigante >&2; exit 2")).await.unwrap_err();
+        assert!(error.contains("saiu com código"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(5), "travou esperando o stderr: {:?}", started.elapsed());
     }
 }

@@ -435,7 +435,11 @@ fn codex_sandbox_mode(spec: &TaskSpec) -> &'static str {
 
 /// Processo persistente do Codex (`codex app-server`), falando JSON-RPC 2.0 sobre stdio.
 pub(crate) fn live_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
-    let mut args: Vec<String> = vec!["app-server".into()];
+    let mut args: Vec<String> = vec![
+        "app-server".into(),
+        "-c".into(),
+        format!("sandbox_mode=\"{}\"", codex_sandbox_mode(spec)),
+    ];
     if let Some(model) = non_empty(&spec.model) {
         args.extend(["-c".into(), format!("model=\"{model}\"")]);
     }
@@ -782,5 +786,26 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState, live: &mut Code
         _ => {}
     }
     claude::session::Line { events, frame }
+}
+
+#[cfg(test)]
+mod live_reconcile_tests {
+    use super::*;
+
+    #[test]
+    fn trocar_autonomia_no_codex_vivo_reabre_o_processo() {
+        let mut read_only: TaskSpec = serde_json::from_value(json!({
+            "agent": "codex", "prompt": "p", "cwd": "/tmp", "autonomy": "read_only",
+        }))
+        .unwrap();
+        let turn = Turn::first(&read_only);
+        let ro_inv = live_invocation(&read_only, PathBuf::from("codex"), &turn);
+        assert_eq!(live_reconcile(&ro_inv, &ro_inv), claude::session::Reconcile::Keep(Vec::new()));
+
+        read_only.autonomy = Autonomy::Full;
+        let full_inv = live_invocation(&read_only, PathBuf::from("codex"), &turn);
+        assert_eq!(live_reconcile(&ro_inv, &full_inv), claude::session::Reconcile::Reopen);
+        assert_eq!(live_reconcile(&full_inv, &ro_inv), claude::session::Reconcile::Reopen);
+    }
 }
 

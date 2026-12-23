@@ -135,3 +135,31 @@ async fn subtarefa_nao_pergunta_ao_usuario() {
     s.go("a");
     s.go("pai");
 }
+
+#[tokio::test]
+async fn wait_sai_na_hora_quando_a_tarefa_e_cancelada() {
+    let s = Scene::new();
+    let task = s.submit("pai").await;
+    s.until(task.id, |t| t.status == TaskStatus::Running).await;
+    call(&s, task.id, "question_create", port()).await.unwrap();
+    let started = std::time::Instant::now();
+    let (waited, _) = tokio::join!(call(&s, task.id, "question_wait", json!({ "timeout_secs": 30 })), async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        s.mgr.cancel(task.id).unwrap();
+    });
+    assert_eq!(waited.unwrap()["outcome"], "still_open");
+    assert!(started.elapsed() < Duration::from_secs(5), "question_wait não saiu ao cancelar: {:?}", started.elapsed());
+}
+
+#[tokio::test]
+async fn cancelar_a_ultima_pergunta_aberta_em_tarefa_parada_limpa_asking() {
+    let s = Scene::new();
+    let task = s.submit("pai").await;
+    s.until(task.id, |t| t.status == TaskStatus::Running).await;
+    call(&s, task.id, "question_create", port()).await.unwrap();
+    s.go("pai");
+    let ended = s.until(task.id, |t| t.status == TaskStatus::Completed).await;
+    assert!(ended.asking);
+    call(&s, task.id, "question_cancel", json!({ "id": 1, "reason": "não precisa mais" })).await.unwrap();
+    assert!(!s.mgr.get_task(task.id).unwrap().asking, "asking continuou preso depois de cancelar a última pergunta");
+}

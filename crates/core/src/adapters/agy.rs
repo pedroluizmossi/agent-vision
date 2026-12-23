@@ -496,6 +496,8 @@ fn parse_agy(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
     let mut out = Vec::new();
     match v["event"].as_str() {
         Some("init") => {
+            state.step = None;
+            state.partial = None;
             if let Some(id) = str_field(&v["conversation_id"]) {
                 out.push(EventKind::SessionStarted { session_id: id, model: None, commands: Vec::new() });
             }
@@ -566,6 +568,8 @@ fn parse_agy(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
             }
         }
         Some("result") => {
+            state.step = None;
+            state.partial = None;
             let result = &v["result"];
             let status = result["status"].as_str().unwrap_or("SUCCESS");
             // Ação negada sem regra: a CLI encerra o turno ali, e o motivo vira um erro claro no log. O turno só conta
@@ -617,4 +621,39 @@ fn parse_agy(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
         _ => return None,
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod live_state_tests {
+    use super::*;
+
+    #[test]
+    fn result_limpa_passo_e_parcial_para_o_turno_seguinte_na_sessao_viva() {
+        let mut state = ParseState::default();
+        // Turno 1 termina no step_index 0 com texto parcial ainda aberto (ex.: interrompido antes do DONE).
+        let _ = read_live_line(
+            r#"{"event":"step_update","step_update":{"step_index":0,"step_type":"agent_response","state":"ACTIVE","text_delta":"turno1"}}"#,
+            &mut state,
+        );
+        let end = read_live_line(r#"{"event":"result","result":{"status":"CANCELLED"}}"#, &mut state);
+        assert!(end.frame.is_some());
+
+        // Turno 2 começa de novo no step_index 0 com uma ferramenta: não pode perder o ToolCall.
+        let tool_start = read_live_line(
+            r#"{"event":"step_update","step_update":{"step_index":0,"step_type":"tool","state":"ACTIVE","tool_name":"read_file","tool_info":{"name":"read_file","parameters":{"Path":"a.rs"}}}}"#,
+            &mut state,
+        );
+        assert!(
+            tool_start.events.iter().any(|e| matches!(e, EventKind::ToolCall { name, .. } if name == "read_file")),
+            "ToolCall do turno 2 foi descartado por step_index repetido: {:?}",
+            tool_start.events
+        );
+
+        // E um agent_response no turno seguinte não pode concatenar o parcial do turno anterior.
+        let partial = read_live_line(
+            r#"{"event":"step_update","step_update":{"step_index":1,"step_type":"agent_response","state":"ACTIVE","text_delta":"turno2"}}"#,
+            &mut state,
+        );
+        assert_eq!(partial.events, vec![EventKind::Partial { thinking: false, text: "turno2".into() }]);
+    }
 }

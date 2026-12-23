@@ -134,6 +134,8 @@ impl ModelLevels {
                 agent.label()
             ));
         }
+        let clean = |text: Option<String>| text.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
+        let (model, effort) = (clean(model), clean(effort));
         // O esforço do nível foi escolhido para o modelo dele.
         let effort = effort.or_else(|| target.effort.clone().filter(|_| model.is_none()));
         Ok(LevelTarget { agent: target.agent, model: model.or_else(|| target.model.clone()), effort })
@@ -156,6 +158,9 @@ mod tests {
         assert_eq!((other.model.as_deref(), other.effort), (Some("y"), None));
         assert!(levels.resolve(ModelLevel::Light, Some(AgentKind::ClaudeCode), None, None).unwrap_err().contains("`light`"));
         assert!("leve".parse::<ModelLevel>().is_err() && "strong".parse() == Ok(ModelLevel::Strong));
+        // Modelo ou esforço só com espaços não sobrescrevem nem apagam o do nível.
+        let blank = levels.resolve(ModelLevel::Light, None, Some("  ".into()), Some(" ".into())).unwrap();
+        assert_eq!(blank, levels.light);
     }
 
     #[test]

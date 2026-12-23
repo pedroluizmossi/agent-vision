@@ -101,7 +101,10 @@ fn letter(text: &str) -> Option<char> {
 /// O modelo às vezes repete a letra no texto da opção ("A) Manter").
 fn label(text: &str, at: usize) -> String {
     let text = text.trim();
-    let rest = text.strip_prefix((b'A' + at as u8) as char).and_then(|t| t.strip_prefix([')', '.', ':'])).unwrap_or(text);
+    let rest = (at < 26)
+        .then(|| text.strip_prefix((b'A' + at as u8) as char).and_then(|t| t.strip_prefix([')', '.', ':'])))
+        .flatten()
+        .unwrap_or(text);
     cut(rest, MAX_LABEL)
 }
 
@@ -111,9 +114,13 @@ impl AgentQuestion {
         if text.is_empty() {
             return Err("a pergunta está vazia".into());
         }
-        let options: Vec<String> = input.options.iter().filter(|o| !o.trim().is_empty()).enumerate().map(|(i, o)| label(o, i)).collect();
-        if options.len() == 1 || options.len() > MAX_OPTIONS {
+        let raw: Vec<&str> = input.options.iter().map(String::as_str).filter(|o| !o.trim().is_empty()).collect();
+        if raw.len() == 1 || raw.len() > MAX_OPTIONS {
             return Err(format!("mande de 2 a {MAX_OPTIONS} opções, ou nenhuma para uma resposta escrita"));
+        }
+        let options: Vec<String> = raw.iter().enumerate().map(|(i, o)| label(o, i)).filter(|o| !o.is_empty()).collect();
+        if options.len() != raw.len() {
+            return Err("há uma opção vazia depois da letra".into());
         }
         let mut question = Self {
             number,
@@ -152,7 +159,7 @@ impl AgentQuestion {
 
     /// A resposta como o agent a lê: `A) Manter` ou o texto do usuário.
     pub fn answer_text(&self, answer: &QuestionAnswer) -> Result<String, String> {
-        if let Some(option) = answer.option.as_deref() {
+        if let Some(option) = answer.option.as_deref().map(str::trim).filter(|o| !o.is_empty()) {
             return self.option(option).map(|(letter, label)| format!("{letter}) {label}"));
         }
         match answer.text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
@@ -194,5 +201,17 @@ mod tests {
         for bad in [by(Some("C"), None), by(Some("1"), None), by(Some("AB"), None), by(None, Some(" ")), by(None, None), by(None, Some(&"x".repeat(MAX_ANSWER + 1)))] {
             assert!(bad.is_err());
         }
+        // `option` vazio ou só com espaços cai na resposta escrita.
+        assert_eq!(by(Some(""), Some("depende")).unwrap(), "depende");
+        assert_eq!(by(Some("   "), Some("outro")).unwrap(), "outro");
+    }
+
+    #[test]
+    fn muitas_opcoes_nao_entram_em_panico_e_prefixo_sem_texto_e_recusado() {
+        // 200 opções não podem causar overflow de u8 em `label` antes da checagem de MAX_OPTIONS.
+        assert!(AgentQuestion::new(1, input(&["opcao"; 200])).is_err());
+        // Opção que só tem o prefixo da letra ("A)") não pode virar opção vazia.
+        assert!(AgentQuestion::new(1, input(&["A)", "B) Manter"])).is_err());
+        assert!(AgentQuestion::new(1, input(&["A.", "B:"])).is_err());
     }
 }

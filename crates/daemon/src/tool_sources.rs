@@ -598,8 +598,9 @@ impl CatalogCache {
         });
         let entry = match &fetched {
             Ok((session, catalog)) => Entry::Ready { at: Instant::now(), session: session.clone(), catalog: catalog.clone() },
-            // Sem a variável do token não houve pedido: não guarda, para valer assim que ela existir.
-            Err(e) if e.kind == ErrorKind::MissingToken => return fetched,
+            // Sem a variável do token ou com credencial recusada (401/403): não guarda falha em cache,
+            // para a tentativa seguinte com o segredo novo funcionar na hora.
+            Err(e) if e.kind == ErrorKind::MissingToken || matches!(e.status, Some(401 | 403)) => return fetched,
             Err(e) => Entry::Failed { at: Instant::now(), message: e.message.clone() },
         };
         self.entries.lock().unwrap().insert(key.to_owned(), entry);
@@ -846,5 +847,19 @@ mod tests {
         let again = Toolbox::assemble(sources(vec![server("docs", &url, Some("DOCS_TOKEN"))])).await;
         assert_eq!(names(&again), ["docs__ler"]);
         assert_eq!(seen.lock().unwrap().len(), calls);
+    }
+
+    #[tokio::test]
+    async fn erro_401_no_catalogo_nao_fica_em_cache_para_a_proxima_chamada() {
+        let (url, _) = fake_server(Mode::Sse, Some("certo"), json!([{ "name": "ler", "description": "lê" }])).await;
+        let cache = CatalogCache::default();
+        let client = McpClient::default();
+        let wrong = Endpoint { url: url.clone(), auth: Auth::Bearer("errado".into()), label: "teste".into() };
+        let err = cache.call(&client, "k", &wrong, "ler", &json!({})).await.unwrap_err();
+        assert_eq!(err.status, Some(401));
+        // Com a credencial nova na mesma chave, a chamada imediata precisa passar sem esperar FAILURE_TTL.
+        let right = Endpoint { url, auth: Auth::Bearer("certo".into()), label: "teste".into() };
+        let ok = cache.call(&client, "k", &right, "ler", &json!({ "a": 1 })).await.unwrap();
+        assert_eq!(ok["content"][0]["text"], "eco {\"a\":1}");
     }
 }

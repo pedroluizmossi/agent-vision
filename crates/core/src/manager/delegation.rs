@@ -139,8 +139,14 @@ impl Manager {
             .unwrap_or(parent.spec.autonomy)
             .min(parent.spec.autonomy);
         // Modelo e esforço do preset são do agent dele: com outro `agent` no pedido, ficam de fora (como no terminal).
+        // Se o pedido troca o modelo do preset sem informar esforço, o esforço do modelo antigo também não herda.
         let same = preset.is_none_or(|p| p.agent == agent);
         let preset_value = |value: fn(&Preset) -> Option<String>| preset.filter(|_| same).and_then(value);
+        let clean = |text: &Option<String>| text.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+        let req_model = clean(&request.model);
+        let req_effort = clean(&request.effort);
+        let preset_model = preset_value(|p| p.model.clone());
+        let same_model = req_model.is_none() || req_model == preset_model;
         let spec = |isolated| TaskSpec {
             shared_dirs: Vec::new(),
             agent,
@@ -148,8 +154,8 @@ impl Manager {
             // A subtarefa vê o que o pai vê, inclusive quando ele próprio está numa worktree.
             cwd: parent.run_dir().to_owned(),
             role: request.role.clone(),
-            model: request.model.clone().or_else(|| preset_value(|p| p.model.clone())),
-            effort: request.effort.clone().or_else(|| preset_value(|p| p.effort.clone())),
+            model: req_model.clone().or_else(|| preset_model.clone()),
+            effort: req_effort.clone().or_else(|| preset_value(|p| p.effort.clone()).filter(|_| same_model)),
             autonomy,
             isolated,
             // A subtarefa trabalha no mesmo item que o pai.
@@ -493,5 +499,57 @@ mod tests {
         assert_eq!(count_in_window(&tasks, 48, now), 3);
         // Janela 0: todas contam, como antes.
         assert_eq!(count_in_window(&tasks, 0, now), 4);
+    }
+
+    #[tokio::test]
+    async fn delegar_com_modelo_diferente_do_preset_nao_herda_esforco_do_modelo_antigo() {
+        use std::collections::HashMap;
+        let dir = tempfile::tempdir().unwrap();
+        let cli = av_fake_cli::sh(&dir.path().join("claude"), "sleep 10");
+        let mgr = crate::Manager::with_limits(
+            crate::Store::in_memory().unwrap(),
+            HashMap::from([(crate::AgentKind::ClaudeCode, cli)]),
+            crate::manager::Limits { live_sessions: 0, ..Default::default() },
+        )
+        .unwrap();
+        let preset_input: crate::model::PresetInput = serde_json::from_value(serde_json::json!({
+            "name": "revisor-custom",
+            "agent": "claude_code",
+            "model": "sonnet",
+            "effort": "high",
+        }))
+        .unwrap();
+        let preset = mgr.create_preset(preset_input).unwrap();
+        let parent: Task = serde_json::from_value(serde_json::json!({
+            "id": uuid::Uuid::new_v4(), "agent": "claude_code", "prompt": "p", "cwd": dir.path(), "status": "running",
+            "created_at": chrono::Utc::now(), "started_at": null, "finished_at": null, "exit_code": null,
+            "session_id": null, "cost_usd": null, "summary": null, "retry_of": null,
+        }))
+        .unwrap();
+        mgr.inner.store.save_task(&parent).unwrap();
+        let (tx, _rx) = tokio::sync::oneshot::channel();
+        mgr.inner.running.lock().unwrap().insert(parent.id, tx);
+
+        let req = |prompt: &str, model: &str| crate::manager::Delegation {
+            preset: Some(preset.name.clone()),
+            agent: None,
+            prompt: prompt.into(),
+            role: None,
+            model: Some(model.into()),
+            effort: None,
+            autonomy: None,
+            isolated: Some(false),
+            work_item: None,
+            review: None,
+        };
+
+        // Trocar o modelo do preset não pode herdar o esforço do modelo antigo.
+        let child = mgr.delegate(parent.id, req("revise", "haiku")).unwrap();
+        assert_eq!((child.spec.model.as_deref(), child.spec.effort.as_deref()), (Some("haiku"), None));
+
+        // Modelo só com espaços cai no modelo e no esforço do preset.
+        let child2 = mgr.delegate(parent.id, req("revise 2", "  ")).unwrap();
+        assert_eq!((child2.spec.model.as_deref(), child2.spec.effort.as_deref()), (Some("sonnet"), Some("high")));
+        mgr.inner.running.lock().unwrap().remove(&parent.id);
     }
 }
