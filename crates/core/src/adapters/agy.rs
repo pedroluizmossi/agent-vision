@@ -570,6 +570,8 @@ fn parse_agy(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
         Some("result") => {
             state.step = None;
             state.partial = None;
+            // Sai em todo fim de turno, usada ou não: o estado segue para o próximo.
+            let said = state.last_message.take();
             let result = &v["result"];
             let status = result["status"].as_str().unwrap_or("SUCCESS");
             // Ação negada sem regra: a CLI encerra o turno ali, e o motivo vira um erro claro no log. O turno só conta
@@ -593,7 +595,7 @@ fn parse_agy(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
             };
             let cumulative = Cumulative { cost: false, tokens: by_model.is_none() };
             out.push(EventKind::Result {
-                text: response.or_else(|| error.filter(|_| is_error)).or_else(|| state.last_message.take()),
+                text: response.or_else(|| error.filter(|_| is_error)).or(said),
                 is_error,
                 cost_usd: None,
                 // O `duration_seconds` do Antigravity é o tempo de relógio desde o 1º turno da conversa (inclui o

@@ -164,6 +164,24 @@ fn historico_uso_conta_tentativas_sem_uso_medido() {
 }
 
 #[test]
+fn historico_uso_diz_quem_contou_para_ninguem_somar_duas_vezes() {
+    let store = Store::in_memory().unwrap();
+    let at = date("2025-02-03T12:00:00Z");
+    let mut twice = task(at, TaskStatus::Failed);
+    store.save_task_with_turn(&mut twice, 0, &[turn(at, Some(1.0)), turn(at + Duration::days(1), Some(1.0))]).unwrap();
+    let unmeasured = task(at, TaskStatus::Failed);
+    store.save_task(&unmeasured).unwrap();
+    let ask = |subjects| store.durable_usage(&HistoryFilter { source: HistorySource::Tasks, subjects, ..Default::default() }).unwrap();
+    assert!(ask(false).iter().all(|r| r.subjects.is_none()));
+    let rows = ask(true);
+    assert!(rows.iter().map(|r| r.tasks).sum::<u64>() == 3, "uma linha por dia: {rows:?}");
+    let ids = |pick: fn(&crate::model::UsageSubjects) -> &Vec<String>| rows.iter().flat_map(|r| pick(r.subjects.as_ref().unwrap()).clone()).collect::<std::collections::BTreeSet<_>>();
+    let expected = [twice.id, unmeasured.id].map(|id| id.to_string()).into_iter().collect();
+    assert_eq!(ids(|s| &s.counted), expected);
+    assert_eq!(ids(|s| &s.failed), expected);
+}
+
+#[test]
 fn historico_uso_conta_canceladas_fora_das_falhas() {
     let store = Store::in_memory().unwrap();
     let at = date("2025-02-03T12:00:00Z");

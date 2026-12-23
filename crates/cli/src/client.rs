@@ -486,7 +486,7 @@ impl Client {
     /// Uso agregado por dia, agent, modelo e pasta. `tz_offset`: minutos do fuso local em relação
     /// ao UTC, para os dias baterem com o relógio do usuário.
     pub async fn usage(&self, days: u32, tz_offset: i32, source: &str) -> anyhow::Result<Vec<UsageRow>> {
-        self.get(&format!("/stats/usage?days={days}&tz_offset={tz_offset}&source={source}")).await
+        self.get(&format!("/stats/usage?days={days}&tz_offset={tz_offset}&source={source}&subjects=true")).await
     }
 
     pub async fn usage_csv(&self, days: u32, tz_offset: i32, source: &str, sep: char) -> anyhow::Result<String> {

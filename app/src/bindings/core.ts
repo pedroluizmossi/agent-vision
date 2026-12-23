@@ -3271,12 +3271,22 @@ provider?: string,
 /**
  * Projeto atribuído ao medir o uso. Ausente em fontes que não capturam atribuição histórica.
  */
-project?: UsageProject, };
+project?: UsageProject, 
+/**
+ * Quem foi contado, só quando o pedido quer (`subjects=true`): a mesma tarefa aparece numa linha por dia, modelo e
+ * provedor, e quem soma linhas precisa dos ids para não contá-la de novo.
+ */
+subjects?: UsageSubjects, };
 
 /**
  * Origem de uma linha de uso (`GET /api/stats/usage?source=`).
  */
 export type UsageRowSource = "task" | "session";
+
+/**
+ * Os ids por trás de `tasks` e `failed` de um [`UsageRow`]: tarefas ou sessões.
+ */
+export type UsageSubjects = { counted: Array<string>, failed: Array<string>, };
 
 /**
  * Soma das observações atribuídas a um item planejado. Uma observação conta para a tarefa, para a

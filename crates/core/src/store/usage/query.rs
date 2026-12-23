@@ -213,6 +213,7 @@ impl Store {
         let timezone = format!("{:+} minutes", filter.tz_offset.unwrap_or_default().clamp(-840, 840));
         let mut args = sql.params().to_vec();
         args.push((":tz", &timezone));
+        args.push((":subjects", &filter.subjects));
         let mut stmt = conn.prepare(&format!(
             "SELECT date(o.at / 1000000.0,'unixepoch',:tz) AS day, o.source, o.agent, o.model,
                     coalesce(json_extract(o.data,'$.project.path'),'') AS cwd,
@@ -223,7 +224,9 @@ impl Store {
                     coalesce(sum(json_extract(o.data,'$.tokens.input')),0), coalesce(sum(json_extract(o.data,'$.tokens.output')),0),
                     total(json_extract(o.data,'$.money.api_equivalent_usd')), total(json_extract(o.data,'$.money.spent_estimated_usd')),
                     coalesce(sum({TOKENS}) FILTER (WHERE NOT ({MONEY})),0), json_extract(o.data,'$.provider') AS provider
-                    , json_extract(o.data,'$.project') AS project_snapshot
+                    , json_extract(o.data,'$.project') AS project_snapshot,
+                    CASE WHEN :subjects THEN json_object('counted', json_group_array(DISTINCT coalesce(o.session_root,o.session_parent,o.subject)),
+                        'failed', json_group_array(DISTINCT o.subject) FILTER (WHERE a.result = 'failed')) END
              FROM usage_observations o LEFT JOIN usage_attempts a ON o.source = 'tasks' AND a.task_id = o.subject
              WHERE {FILTER} AND o.at IS NOT NULL
              GROUP BY day, o.source, o.agent, o.model, project_snapshot, cwd, provider
@@ -231,7 +234,9 @@ impl Store {
              SELECT date(a.at / 1000000.0,'unixepoch',:tz) AS day, 'tasks', a.agent, NULL,
                     coalesce(json_extract(a.data,'$.project.path'),'') AS cwd,
                     count(*), count(*) FILTER (WHERE a.result = 'failed'), count(*) FILTER (WHERE a.result = 'cancelled'), 0.0, 0.0, 0, 0, 0.0, 0.0, 0, NULL,
-                    json_extract(a.data,'$.project') AS project_snapshot
+                    json_extract(a.data,'$.project') AS project_snapshot,
+                    CASE WHEN :subjects THEN json_object('counted', json_group_array(a.task_id),
+                        'failed', json_group_array(a.task_id) FILTER (WHERE a.result = 'failed')) END
              FROM usage_attempts a
              WHERE {ATTEMPT_FILTER} AND a.at IS NOT NULL AND (:from IS NULL OR a.at >= :from) AND (:to IS NULL OR a.at < :to)
                AND NOT EXISTS (SELECT 1 FROM usage_observations b WHERE b.source = 'tasks' AND b.subject = a.task_id)
@@ -245,6 +250,7 @@ impl Store {
             api_equivalent_usd: r.get(12)?, estimated_usd: r.get(13)?, unpriced_tokens: nonnegative(r, 14)?, provider: r.get(15)?,
             project: r.get::<_, Option<String>>(16)?.map(|raw| serde_json::from_str(&raw)
                 .map_err(|err| rusqlite::Error::FromSqlConversionFailure(16, rusqlite::types::Type::Text, Box::new(err)))).transpose()?,
+            subjects: r.get::<_, Option<String>>(17)?.and_then(|raw| serde_json::from_str(&raw).ok()),
         }))?.collect::<rusqlite::Result<_>>()?;
         Ok(rows)
     }

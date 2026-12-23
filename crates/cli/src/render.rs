@@ -1722,14 +1722,35 @@ pub struct UsageGroup {
     pub failed: u64,
     pub cost_usd: f64,
     pub duration_s: f64,
+    /// Quem já entrou em `tasks` e em `failed`, para a mesma tarefa em duas linhas contar uma vez.
+    #[serde(skip)]
+    counted: std::collections::HashSet<String>,
+    #[serde(skip)]
+    failed_ids: std::collections::HashSet<String>,
 }
 
 impl UsageGroup {
-    fn add(&mut self, tasks: u64, failed: u64, cost_usd: f64, duration_s: f64) {
-        self.tasks += tasks;
-        self.failed += failed;
-        self.cost_usd += cost_usd;
-        self.duration_s += duration_s;
+    fn add_row(&mut self, row: &av_core::UsageRow) {
+        match &row.subjects {
+            Some(ids) => self.add_ids(&ids.counted, &ids.failed),
+            // Um daemon de antes não manda os ids.
+            None => (self.tasks, self.failed) = (self.tasks + row.tasks, self.failed + row.failed),
+        }
+        self.cost_usd += row.cost_usd;
+        self.duration_s += row.duration_s;
+    }
+
+    fn add_group(&mut self, group: &UsageGroup) {
+        self.tasks += group.tasks - group.counted.len() as u64;
+        self.failed += group.failed - group.failed_ids.len() as u64;
+        self.add_ids(&group.counted, &group.failed_ids);
+        self.cost_usd += group.cost_usd;
+        self.duration_s += group.duration_s;
+    }
+
+    fn add_ids<'a>(&mut self, counted: impl IntoIterator<Item = &'a String>, failed: impl IntoIterator<Item = &'a String>) {
+        self.tasks += counted.into_iter().filter(|id| self.counted.insert((*id).clone())).count() as u64;
+        self.failed += failed.into_iter().filter(|id| self.failed_ids.insert((*id).clone())).count() as u64;
     }
 }
 
@@ -1766,7 +1787,7 @@ pub fn usage_groups(rows: &[av_core::UsageRow], by: UsageBy, projects: &[av_core
                 groups.len() - 1
             }
         };
-        groups[idx].add(row.tasks, row.failed, row.cost_usd, row.duration_s);
+        groups[idx].add_row(row);
     }
     groups.sort_by(|a, b| b.cost_usd.total_cmp(&a.cost_usd).then(b.tasks.cmp(&a.tasks)).then(a.name.cmp(&b.name)));
     groups
@@ -1775,7 +1796,7 @@ pub fn usage_groups(rows: &[av_core::UsageRow], by: UsageBy, projects: &[av_core
 pub fn usage_total(groups: &[UsageGroup]) -> UsageGroup {
     let mut total = UsageGroup { name: "total".into(), ..Default::default() };
     for g in groups {
-        total.add(g.tasks, g.failed, g.cost_usd, g.duration_s);
+        total.add_group(g);
     }
     total
 }
@@ -2306,7 +2327,26 @@ mod cli_tests {
             unpriced_tokens: 0,
             provider: None,
             project: None,
+            subjects: None,
         }
+    }
+
+    #[test]
+    fn uso_conta_uma_vez_a_tarefa_que_aparece_em_duas_linhas() {
+        let ids = |list: &[&str]| list.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
+        let of = |model, day: &str, counted: &[&str], failed: &[&str]| UsageRow {
+            day: day.into(),
+            subjects: Some(av_core::UsageSubjects { counted: ids(counted), failed: ids(failed) }),
+            ..row(AgentKind::ClaudeCode, Some(model), "/p", counted.len() as u64, failed.len() as u64, 1.0, 10.0)
+        };
+        // Uma tarefa que falhou com dois modelos, num deles em dois dias, e outra que só usou o segundo.
+        let rows = [of("opus", "2026-11-24", &["a"], &["a"]), of("haiku", "2026-11-24", &["a", "b"], &["a"]), of("haiku", "2026-11-25", &["a"], &["a"])];
+        let by_model = usage_groups(&rows, UsageBy::Model, &[]);
+        let counts = |g: &UsageGroup| (g.tasks, g.failed);
+        assert_eq!(by_model.iter().map(|g| (g.name.as_str(), counts(g))).collect::<Vec<_>>(), [("haiku", (2, 1)), ("opus", (1, 1))]);
+        let total = usage_total(&by_model);
+        assert_eq!((counts(&total), total.cost_usd, total.duration_s), ((2, 1), 3.0, 30.0));
+        assert_eq!(counts(&usage_groups(&rows, UsageBy::Agent, &[])[0]), (2, 1));
     }
 
     #[test]
@@ -2437,9 +2477,9 @@ mod cli_tests {
     #[test]
     fn texto_de_uso_tem_totais_tabela_e_barras() {
         let groups = vec![
-            UsageGroup { name: "web".into(), tasks: 3, failed: 1, cost_usd: 1.0, duration_s: 3700.0 },
-            UsageGroup { name: "mono".into(), tasks: 1, failed: 0, cost_usd: 0.25, duration_s: 30.0 },
-            UsageGroup { name: "grátis".into(), tasks: 1, failed: 0, cost_usd: 0.0, duration_s: 0.0 },
+            UsageGroup { name: "web".into(), tasks: 3, failed: 1, cost_usd: 1.0, duration_s: 3700.0, ..Default::default() },
+            UsageGroup { name: "mono".into(), tasks: 1, failed: 0, cost_usd: 0.25, duration_s: 30.0, ..Default::default() },
+            UsageGroup { name: "grátis".into(), tasks: 1, failed: 0, cost_usd: 0.0, duration_s: 0.0, ..Default::default() },
         ];
         let text = usage_text(&groups, 30, UsageBy::Project, false);
         let lines: Vec<&str> = text.lines().collect();

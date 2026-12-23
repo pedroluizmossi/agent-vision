@@ -624,22 +624,27 @@ enum ConfigAction {
 
 impl Cli {
     /// `av label` aceita `-refactor` como valor (`allow_hyphen_values`), e aí o clap também
-    /// engole as flags que vierem depois das etiquetas. Devolve `--json` e `--clear` ao lugar.
-    fn normalized(mut self) -> Self {
+    /// engole as flags que vierem depois das etiquetas. Devolve `--json`, `--clear` e `--addr` ao lugar.
+    fn normalized(mut self) -> Result<Self, clap::Error> {
         if let Command::Label { labels, clear, .. } = &mut self.command {
-            labels.retain(|arg| match arg.as_str() {
-                "--json" => {
-                    self.json = true;
-                    false
+            let mut given = std::mem::take(labels).into_iter();
+            while let Some(arg) = given.next() {
+                match arg.as_str() {
+                    "--json" => self.json = true,
+                    "--clear" => *clear = true,
+                    "--addr" => {
+                        self.addr = given.next().ok_or_else(|| {
+                            <Cli as clap::CommandFactory>::command().error(clap::error::ErrorKind::InvalidValue, "falta o endereço depois de `--addr`")
+                        })?;
+                    }
+                    other => match other.strip_prefix("--addr=") {
+                        Some(addr) => self.addr = addr.to_owned(),
+                        None => labels.push(arg),
+                    },
                 }
-                "--clear" => {
-                    *clear = true;
-                    false
-                }
-                _ => true,
-            });
+            }
         }
-        self
+        Ok(self)
     }
 }
 
@@ -673,7 +678,7 @@ fn main() -> ExitCode {
 
 #[tokio::main]
 async fn start() -> ExitCode {
-    match run(Cli::parse().normalized()).await {
+    match run(Cli::parse().normalized().unwrap_or_else(|e| e.exit())).await {
         Ok(code) => code,
         Err(e) => {
             eprintln!("erro: {e:#}");
@@ -1507,7 +1512,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let chosen: Vec<AgentKind> =
                 agents.iter().map(|a| a.parse::<AgentKind>().map_err(|e| anyhow::anyhow!("{e}"))).collect::<anyhow::Result<_>>()?;
             let targets = args::link_targets(&current, &chosen, on);
-            let mut last = None;
+            let (mut last, mut failed) = (None, false);
             for target in targets {
                 let (agent, account) = (target.agent, target.account.as_deref());
                 // Já ligada, com o programa no lugar: só a skill, sem mexer na configuração da CLI.
@@ -1519,7 +1524,10 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                         eprintln!("{name}: {}", if on { "ligado" } else { "desligado" });
                         last = Some(links);
                     }
-                    Err(e) => eprintln!("{name}: {e:#}"),
+                    Err(e) => {
+                        eprintln!("{name}: {e:#}");
+                        failed = true;
+                    }
                 }
             }
             let links = match last {
@@ -1528,6 +1536,9 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             };
             let list: Vec<av_core::cli_link::CliLink> = serde_json::from_value(links["clis"].clone())?;
             print!("{}", render::cli_links_text(&list));
+            if failed {
+                return Ok(ExitCode::FAILURE);
+            }
         }
         Command::Connections { action: None } => {
             client.ensure_daemon().await?;
@@ -1566,14 +1577,30 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 }
                 return Ok(ExitCode::SUCCESS);
             }
-            for c in candidates.iter().filter(|c| c.duplicate_of.is_none() && !c.exists) {
-                if !all && !names.iter().any(|n| n == &c.source_name || n == &c.connection.name) {
+            let wanted = |c: &av_core::cli_config::ConnectionCandidate| names.iter().any(|n| n == &c.source_name || n == &c.connection.name);
+            let missing = args::missing(&names, |n| candidates.iter().any(|c| n == c.source_name || n == c.connection.name));
+            let mut failed = !missing.is_empty();
+            for name in missing {
+                eprintln!("{name}: nenhuma CLI tem um servidor MCP com esse nome (veja `av connections import`)");
+            }
+            for c in candidates.iter().filter(|c| all || wanted(c)) {
+                if c.duplicate_of.is_some() || c.exists {
+                    // Pedida pelo nome e já no lugar: nada a fazer, mas não em silêncio.
+                    if wanted(c) {
+                        eprintln!("{}: já existe como {}", c.source_name, c.duplicate_of.as_ref().unwrap_or(&c.connection.name));
+                    }
                     continue;
                 }
                 match client.create_connection(&c.connection).await {
                     Ok(created) => eprintln!("importada: {}", render::connection_line(&created)),
-                    Err(e) => eprintln!("{}: {e:#}", c.source_name),
+                    Err(e) => {
+                        eprintln!("{}: {e:#}", c.source_name);
+                        failed = true;
+                    }
                 }
+            }
+            if failed {
+                return Ok(ExitCode::FAILURE);
             }
         }
         Command::Connections { action: Some(ConnectionsAction::Test { name }) } => {
@@ -1626,14 +1653,32 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let safe = |c: &&av_core::skills::SkillCandidate| {
                 c.error.is_none() && matches!(c.status, av_core::skills::CandidateStatus::New | av_core::skills::CandidateStatus::Updated)
             };
+            let mut failed = false;
+            for name in args::missing(&names, |n| candidates.iter().filter(safe).any(|c| c.name == n)) {
+                let found: Vec<_> = candidates.iter().filter(|c| c.name == *name).collect();
+                let same = found.iter().any(|c| c.error.is_none() && c.status == av_core::skills::CandidateStatus::Same);
+                let why = match found.first() {
+                    None => "nenhuma CLI tem uma skill com esse nome (veja `av skills import`)".to_owned(),
+                    Some(_) if same => "já está na biblioteca, igual".to_owned(),
+                    Some(c) => c.error.clone().unwrap_or_else(|| "a biblioteca tem outra com esse nome; importe pelo app para escolher qual fica".into()),
+                };
+                eprintln!("{name}: {why}");
+                failed |= !same;
+            }
             for c in candidates.iter().filter(safe) {
                 if (!all && !names.contains(&c.name)) || !done.insert(c.name.clone()) {
                     continue;
                 }
                 match client.import_skill(&c.origin, &c.name).await {
                     Ok(skill) => eprintln!("importada: {}", render::skill_line(&skill)),
-                    Err(e) => eprintln!("{}: {e:#}", c.name),
+                    Err(e) => {
+                        eprintln!("{}: {e:#}", c.name);
+                        failed = true;
+                    }
                 }
+            }
+            if failed {
+                return Ok(ExitCode::FAILURE);
             }
         }
         Command::Favorites { action } => {
@@ -1842,7 +1887,7 @@ mod tests {
     use super::*;
 
     fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
-        Cli::try_parse_from(std::iter::once("av").chain(args.iter().copied())).map(Cli::normalized)
+        Cli::try_parse_from(std::iter::once("av").chain(args.iter().copied())).and_then(Cli::normalized)
     }
 
     #[test]
@@ -1857,6 +1902,16 @@ mod tests {
         let cli = Cli::try_parse_from(["av", "diff", "1f81", "--patch"]).unwrap();
         assert!(matches!(cli.command, Command::Diff { patch: true, .. }));
         assert!(Cli::try_parse_from(["av", "diff", "1f81", "--patch", "--stat"]).is_err());
+    }
+
+    #[test]
+    fn label_devolve_as_opcoes_que_vieram_depois_das_etiquetas() {
+        for extra in [&["--addr", "127.0.0.1:7999"][..], &["--addr=127.0.0.1:7999"]] {
+            let cli = parse(&[&["label", "1f81", "+bug", "-refactor"], extra, &["--json"]].concat()).unwrap();
+            assert_eq!((cli.addr.as_str(), cli.json), ("127.0.0.1:7999", true));
+            assert!(matches!(cli.command, Command::Label { ref labels, .. } if labels == &["+bug", "-refactor"]));
+        }
+        assert!(parse(&["label", "1f81", "+bug", "--addr"]).is_err());
     }
 
     #[test]

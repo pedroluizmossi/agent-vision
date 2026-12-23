@@ -214,6 +214,17 @@ pub fn link_targets<'a>(links: &'a [av_core::cli_link::CliLink], chosen: &[Agent
         .collect()
 }
 
+/// Os nomes pedidos que `known` não reconhece, na ordem e sem repetir.
+pub fn missing<'a>(names: &'a [String], known: impl Fn(&str) -> bool) -> Vec<&'a String> {
+    let mut out: Vec<&String> = Vec::new();
+    for name in names.iter().filter(|name| !known(name)) {
+        if !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
 /// Código de saída do `av wait`: 0 todas terminaram bem, 1 alguma falhou ou foi cancelada, 2 alguma não terminou.
 pub fn wait_code(tasks: &[av_core::Task]) -> i32 {
     if tasks.iter().any(|t| !t.status.is_settled()) {

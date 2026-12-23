@@ -59,6 +59,9 @@ pub struct HistoryFilter {
     pub tz_offset: Option<i32>,
     pub limit: Option<usize>,
     pub offset: Option<usize>,
+    /// Traz os ids contados em cada linha do uso agregado ([`crate::model::UsageSubjects`]).
+    #[serde(default)]
+    pub subjects: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]

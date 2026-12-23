@@ -2132,6 +2132,19 @@ pub struct UsageRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub project: Option<crate::store::UsageProject>,
+    /// Quem foi contado, só quando o pedido quer (`subjects=true`): a mesma tarefa aparece numa linha por dia, modelo e
+    /// provedor, e quem soma linhas precisa dos ids para não contá-la de novo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub subjects: Option<UsageSubjects>,
+}
+
+/// Os ids por trás de `tasks` e `failed` de um [`UsageRow`]: tarefas ou sessões.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct UsageSubjects {
+    pub counted: Vec<String>,
+    pub failed: Vec<String>,
 }
 
 /// Atividade por dia da semana e hora local (`GET /api/stats/hours`): tarefas criadas naquela hora
