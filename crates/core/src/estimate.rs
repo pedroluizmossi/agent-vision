@@ -69,7 +69,7 @@ impl TaskEstimate {
             consumed_p90: percentile(&mut consumed, 0.9),
             duration_p50_s: percentile(&mut durations, 0.5),
             duration_p90_s: percentile(&mut durations, 0.9),
-            success_rate: (!samples.is_empty()).then(|| completed as f64 / samples.len() as f64),
+            success_rate: (!samples.is_empty()).then_some(completed as f64 / samples.len() as f64),
         }
     }
 }

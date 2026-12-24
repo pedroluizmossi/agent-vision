@@ -217,6 +217,40 @@ jobs:
           done
           cd assets
           sha256sum -c ./*.sha256
+      # A chave de assinatura só existe neste job, depois da compilação: nenhum script de build de dependência a vê.
+      # Sem ela, o ensaio segue sem assinar, e a publicação para.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: source
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: source/app
+      - name: Assinar os pacotes e montar o latest.json
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [[ -z "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
+            if [[ -n "$TAG" ]]; then
+              echo "::error::Falta o segredo TAURI_SIGNING_PRIVATE_KEY: sem assinatura ninguém consegue atualizar."
+              exit 1
+            fi
+            echo "::warning::Sem TAURI_SIGNING_PRIVATE_KEY: ensaio sem assinatura nem latest.json."
+            exit 0
+          fi
+          cd assets
+          for file in *; do
+            case "$file" in *.sha256) continue ;; esac
+            pnpm --dir ../source/app tauri signer sign --app-version "$VERSION" "$PWD/$file" > /dev/null
+          done
+          python3 ../source/scripts/update-manifest.py "$VERSION" .
+          rm ./*.sig
       # A tag só vira release se o CI do mesmo commit passou (os checks obrigatórios da master). Se ainda
       # estiver rodando, espera até 30 min; falha, cancelado ou ausente impede o release.
       - name: CI verde no commit da tag
@@ -244,7 +278,7 @@ jobs:
           done
           echo "::error::O CI do commit da tag não terminou em 30 min."
           exit 1
-      - name: Publicar os nove arquivos do commit verificado
+      - name: Publicar os pacotes e o latest.json do commit verificado
         if: env.TAG != ''
         env:
           GH_TOKEN: ${{ github.token }}

@@ -34,6 +34,7 @@ mod stdio_mcp;
 mod terminal;
 mod task_pulls;
 pub mod token;
+pub mod update;
 mod tool_sources;
 mod usage;
 mod vault;
@@ -466,6 +467,7 @@ fn spawn_trim_changes(manager: Manager) {
 struct AppState {
     /// Benchmarks de modelos do Artificial Analysis (`benchmarks.rs`).
     benchmarks: std::sync::Arc<benchmarks::Benchmarks>,
+    updates: std::sync::Arc<update::Updates>,
     manager: Manager,
     terminals: Terminals,
     services: Services,
@@ -616,6 +618,7 @@ pub(crate) fn router_parts(
         }),
         sessions,
         benchmarks: std::sync::Arc::new(benchmarks::Benchmarks::new(&config.db_path, config.benchmarks_ttl_hours)),
+        updates: update::Updates::from_env(),
         usage: std::sync::Arc::default(),
         plugins: registry,
         plugin_hosts: plugin_hosts.clone(),
@@ -659,6 +662,7 @@ pub(crate) fn router_parts(
         .merge(work_watch::routes())
         .merge(service_assist::routes())
         .merge(benchmarks::routes())
+        .merge(update::routes())
         .merge(routes::changes::routes())
         .merge(routes::tokens::routes())
         .merge(routes::plugins::routes())

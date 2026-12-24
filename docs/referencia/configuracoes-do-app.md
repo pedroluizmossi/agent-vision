@@ -350,6 +350,13 @@ modelos e configurações, worktrees abertas). Ver [Manutenção](../guias/app/m
 
 ## Sistema
 
+**Atualizações** ([Atualizar](../guias/app/atualizar.md)):
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Procurar versão nova** | ligado, desligado | ligado | pergunta ao GitHub qual é a última versão, ao abrir e a cada 6 horas, e avisa no cabeçalho |
+| **Versão do agent-vision** | **Procurar agora** | | consulta na hora, também com a procura automática desligada |
+
 **Limite de CPU e memória** (daemon), desligado por padrão e só no Linux com systemd: um teto para a soma de tarefas,
 serviços e terminais, para um build pesado não travar o app e o resto do computador
 ([decisão](../contribuir/decisoes/0048-limite-de-cpu-e-memoria.md)).

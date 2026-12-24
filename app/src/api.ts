@@ -85,6 +85,7 @@ import type {
   IntegrationSettings,
   ResourceLimits,
   ResourceLimitsStatus,
+  UpdateStatus,
   SubtaskLimit,
   SubtaskLimits,
   LabelCount,
@@ -366,6 +367,7 @@ export type {
   IntegrationSettings,
   ResourceLimits,
   ResourceLimitsStatus,
+  UpdateStatus,
   SubtaskLimit,
   SubtaskLimits,
   LabelCount,
@@ -2047,6 +2049,8 @@ export const api = {
     request<TaskService>(`/tasks/${taskId}/services/${serviceId}/${action}`, { method: "POST" }),
   /** Sugestões dos perfis de linguagem para o projeto, menos as já cadastradas. Só sugere. */
   resourceLimits: () => request<ResourceLimitsStatus>("/resource-limits"),
+  /** Se saiu uma versão nova. O daemon guarda a resposta por horas; `refresh` consulta de novo. */
+  update: (refresh = false) => request<UpdateStatus>(`/update${refresh ? "?refresh=true" : ""}`),
   /** Só os campos enviados mudam; `null` volta ao padrão. */
   saveSubtaskLimits: (change: Partial<Record<keyof SubtaskLimits, number | null>>) =>
     request<SubtaskLimits>("/subtask-limits", { method: "PUT", body: JSON.stringify(change) }),

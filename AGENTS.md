@@ -196,6 +196,8 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   `ExternalSources`, e o que devolvem passa por `untrusted`.
 - `manager/local_images.rs` (ADR 0029): a imagem que a CLI só cita pelo caminho (Antigravity), copiada na hora do
   evento. **O caminho é texto do agent**: só as pastas da tarefa e da conversa dela, por `nofollow`.
+- `update.rs` (ADR 0062) + `update.rs` do daemon, da CLI (`av update`) e do `app/src-tauri`: a versão nova. **O manifesto não é confiável: quem decide
+  é a assinatura**, que cobre o arquivo, o nome e a versão. Nada é instalado sem pedido, e a chave privada só existe no job final do release.
 - `images.rs`: o tipo de uma imagem pelos bytes, para todo chamador. **SVG só com `Svg::Accept`, e só para o que
   nasce na máquina** (ferramentas, anexos, arquivos da tarefa, sessões locais); imagem de fora, anexo de work item e
   avatar usam `Svg::Refuse`. O app mostra SVG só em `<img>` com URL `blob:` e nunca o abre numa aba

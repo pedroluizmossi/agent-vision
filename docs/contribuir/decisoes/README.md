@@ -102,3 +102,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0059](0059-pedidos-a-sessao-fora-de-um-turno.md) | Pedidos à sessão da CLI fora de um turno | 2026-12-23 |
 | [0060](0060-limites-de-subtarefas-no-app.md) | Os limites de subtarefas mudam pelo app, e o ambiente vale mais | 2026-12-23 |
 | [0061](0061-conversa-com-comando-rodando.md) | Conversar com um comando rodando | 2026-12-24 |
+| [0062](0062-atualizacao-pelo-app-e-pela-cli.md) | Atualização pelo app e pela CLI | 2026-12-24 |

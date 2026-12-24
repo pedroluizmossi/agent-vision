@@ -57,7 +57,8 @@ Os quatro artefatos da execução ficam disponíveis por sete dias.
 2. Quatro jobs compilam em paralelo. O Tauri inclui o daemon e roda o build do frontend.
    A CLI usa `cargo build --release --locked -p av` e inclui o README. No Linux o build
    usa Ubuntu 22.04 para compatibilidade com distribuições de glibc mais antiga.
-3. O job final confere os nove arquivos esperados e valida os dois SHA-256 da CLI.
+3. O job final confere os nove arquivos esperados e valida os dois SHA-256 da CLI. Depois assina os pacotes e monta o
+   `latest.json`, que o app e a `av` leem para se atualizar (`scripts/update-manifest.py`).
 4. Para publicar, exige sucesso dos cinco checks no SHA exato (Rust e Tauri no Linux e
    Windows, mais App). Se ainda estiverem rodando, espera até 30 minutos. Falha,
    cancelamento ou ausência de um check impede a publicação.
@@ -68,5 +69,19 @@ Os quatro artefatos da execução ficam disponíveis por sete dias.
 | --- | --- | --- |
 | Linux x86_64 | `.deb`, `.rpm`, AppImage | `av-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz` |
 | Windows x86_64 | `.exe`, `.msi` | `av-vX.Y.Z-x86_64-pc-windows-msvc.zip` |
+
+## Chave de assinatura
+
+O workflow assina com dois segredos do repositório: `TAURI_SIGNING_PRIVATE_KEY` (o conteúdo do arquivo da chave) e
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Sem eles o ensaio segue com um aviso, e a publicação falha.
+
+```sh
+gh secret set TAURI_SIGNING_PRIVATE_KEY < update.key
+gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD < password
+```
+
+**Guarde uma cópia da chave e da senha fora do GitHub, que não mostra um segredo depois de salvo.** Sem elas, quem já instalou não
+atualiza mais pelo app nem pela `av`. A chave pública fica em `crates/core/src/update.pub` e em `app/src-tauri/tauri.conf.json`, e um
+teste confere que são iguais. O motivo está na [ADR 0062](decisoes/0062-atualizacao-pelo-app-e-pela-cli.md).
 
 Veja a [decisão sobre plataformas](decisoes/0027-linux-e-windows-nativos.md).

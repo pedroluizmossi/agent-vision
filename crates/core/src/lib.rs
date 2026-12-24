@@ -55,6 +55,7 @@ pub mod statusline;
 pub mod presets;
 pub mod store;
 pub mod template_vars;
+pub mod update;
 pub mod work;
 pub mod work_watch;
 pub mod workflows;

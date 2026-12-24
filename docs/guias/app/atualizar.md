@@ -1,0 +1,67 @@
+---
+id: atualizar
+title_en: Update agent-vision
+category: automation
+order: 80
+icon: Download
+keywords: [atualização, nova versão, upgrade, update, release, instalar]
+---
+
+# Atualizar o agent-vision
+
+Quando sai uma versão nova, o cabeçalho do app mostra **Atualizar**. Nada é baixado nem instalado sem você pedir.
+
+## Pelo app
+
+1. Clique em **Atualizar**. O diálogo mostra a sua versão, a nova e o link **Changelog**.
+2. Clique em **Baixar**. Pode fechar o diálogo e continuar trabalhando.
+3. Com o download pronto, escolha:
+   - **Reiniciar e atualizar**: o app fecha, troca de versão e abre de novo;
+   - **Quando as tarefas terminarem**: o app espera e faz isso sozinho assim que nada estiver rodando. Aparece quando há
+     tarefas em andamento que a troca interromperia.
+
+Por exemplo: com duas tarefas rodando, o diálogo diz "2 tarefas em andamento serão interrompidas". Escolha **Quando as tarefas
+terminarem**, feche o diálogo e siga a conversa. As tarefas agendadas para mais tarde não seguram a espera. Os serviços ligados
+param com o app, e o diálogo avisa quantos são.
+
+**Pular esta versão** esconde o aviso até sair a seguinte. Se a instalação falhar, por exemplo porque você cancelou a senha, o
+app continua aberto na versão atual e mostra o motivo.
+
+| Como você instalou | O que acontece |
+| --- | --- |
+| Windows (`.exe` ou `.msi`) | o instalador abre com uma barra de progresso, e o app volta no fim |
+| AppImage | o próprio arquivo é trocado, no mesmo lugar e com o mesmo nome |
+| `.deb` ou `.rpm` | o sistema pede a senha de administrador |
+| Compilado do código | o app não consegue se trocar: o diálogo abre a página da release |
+
+A primeira versão com esse aviso é a 0.28.0. Quem usa uma anterior baixa essa pela
+[página de releases](https://github.com/pedroluizmossi/agent-vision/releases/latest).
+
+## Pela CLI
+
+O app e a CLI `av` são instalados separados, então cada um se atualiza:
+
+```sh
+av update --check     # só diz se há versão nova
+av update             # baixa, confere e troca o av
+av update --restart   # e reinicia o daemon
+```
+
+Se você roda o daemon à parte (`av daemon`), ele continua na versão antiga até reiniciar, o que encerra as tarefas em
+andamento. Por isso o `av update` só reinicia com `--restart`. O app avisa quando o daemon separado ficou para trás. Num daemon
+mantido pelo systemd, use `av update` e reinicie a unidade.
+
+Se o `av` está numa pasta em que você não pode gravar, o comando para e a versão atual fica como estava.
+
+## Desligar
+
+**Configurações → Sistema → Atualizações** tem **Procurar versão nova**, ligado por padrão, e **Procurar agora**. A consulta pede
+um arquivo público ao GitHub e não envia nada seu nem da sua máquina. Para desligar no app, no daemon e na CLI de uma vez,
+defina [`AV_UPDATE_URL=0`](../../referencia/ambiente.md#endereço-armazenamento-e-segurança).
+
+## Por dentro: como sei que o arquivo é o certo?
+
+Cada pacote é assinado na publicação com uma chave que não fica no repositório. O app e a CLI só instalam se a assinatura conferir
+com a chave pública que já veio com eles, e se ela for daquele arquivo e daquela versão. Trocar o arquivo na página da release não
+basta, nem oferecer uma versão antiga como se fosse nova. A decisão está na
+[ADR 0062](../../contribuir/decisoes/0062-atualizacao-pelo-app-e-pela-cli.md).

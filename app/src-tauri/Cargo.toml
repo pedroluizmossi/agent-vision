@@ -21,6 +21,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # O daemon embutido (`start_daemon` em `src/main.rs`), no Linux e no Windows.
 av-core = { workspace = true }
 av-daemon = { workspace = true }
+# Atualização pelo próprio app (`src/update.rs`, ADR 0062). TLS do sistema, como o resto do app.
+tempfile = "3"
+tauri-plugin-updater = { version = "3.0.0-alpha.3", default-features = false, features = ["rustls-tls", "system-proxy"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 glib-sys = "0.22"
