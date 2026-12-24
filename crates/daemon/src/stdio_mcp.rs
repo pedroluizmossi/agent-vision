@@ -437,20 +437,19 @@ impl StdioPool {
 pub(crate) mod tests {
     use super::*;
 
-    /// Um servidor MCP stdio de mentira em shell: responde `initialize`, `tools/list` e ecoa o `tools/call`.
-    pub(crate) fn fake_server_script(dir: &std::path::Path) -> PathBuf {
-        av_fake_cli::sh(
-            &dir.join("srv"),
-            r#"echo "subindo" >&2
-while IFS= read -r line; do
+    /// O laço do servidor MCP stdio de mentira em shell: responde `initialize`, `tools/list` e ecoa o `tools/call`.
+    const FAKE_SERVER: &str = r#"while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   case "$line" in
     *'"method":"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"instructions":"use bem","serverInfo":{"name":"fake"}}}\n' "$id" ;;
     *'"method":"tools/list"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"ler","annotations":{"readOnlyHint":true}},{"name":"gravar"}]}}\n' "$id" ;;
     *'"method":"tools/call"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"segredo=%s"}]}}\n' "$id" "$MEU_SEGREDO" ;;
   esac
-done"#,
-        )
+done"#;
+
+    /// O servidor de mentira ([`FAKE_SERVER`]), com uma linha na saída de erro ao subir.
+    pub(crate) fn fake_server_script(dir: &std::path::Path) -> PathBuf {
+        av_fake_cli::sh(&dir.join("srv"), &format!("echo \"subindo\" >&2\n{FAKE_SERVER}"))
     }
 
     /// Um comando de credencial que imprime `s3`, na pasta `dir` (o `echo s3`, que no Windows não é programa).
@@ -507,9 +506,10 @@ done"#,
     #[tokio::test]
     async fn stderr_fora_de_utf8_nao_derruba_o_servidor() {
         let dir = tempfile::tempdir().unwrap();
-        let script = std::fs::read_to_string(fake_server_script(dir.path())).unwrap();
-        let body = script.split_once("while IFS=").unwrap().1;
-        let body = format!("printf 'configura\\347\\343o\\n' >&2\nwhile IFS={body}").replace("*'\"method\":\"tools/call\"'*)", "*'\"method\":\"tools/call\"'*) sleep 0.3; echo chamada >&2 || exit 1;");
+        let call = "*'\"method\":\"tools/call\"'*)";
+        let server = FAKE_SERVER.replace(call, &format!("{call} sleep 0.3; echo chamada >&2 || exit 1;"));
+        assert_ne!(server, FAKE_SERVER);
+        let body = format!("printf 'configura\\347\\343o\\n' >&2\n{server}");
         let script = av_fake_cli::sh(&dir.path().join("latin1"), &body);
         let pool = Arc::new(StdioPool::new(Duration::from_secs(600)));
         let result = pool.call("x", plain_spec(script), "ler", &json!({}), Duration::from_secs(10)).await;
