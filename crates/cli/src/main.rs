@@ -11,6 +11,7 @@ mod plugin;
 mod plugin_new;
 mod render;
 mod session_hook;
+mod update;
 mod watch;
 
 use std::process::ExitCode;
@@ -58,6 +59,15 @@ enum Command {
         exit_on_eof: bool,
         #[command(subcommand)]
         action: Option<DaemonAction>,
+    },
+    /// Atualiza o `av` para a versão mais recente, conferindo a assinatura. O app desktop se atualiza por ele mesmo.
+    Update {
+        /// Só diz se há versão nova, sem baixar nada.
+        #[arg(long)]
+        check: bool,
+        /// Reinicia o daemon depois, para ele também ficar na versão nova. Encerra as tarefas em andamento.
+        #[arg(long, conflicts_with = "check")]
+        restart: bool,
     },
     /// Lista as CLIs de agents suportadas e se estão instaladas.
     Agents,
@@ -695,6 +705,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     let client = Client::new(&cli.addr);
     match cli.command {
         Command::SessionHook { .. } => unreachable!("hooks não sobem o daemon"),
+        Command::Update { check, restart } => update::run(&client, &cli.addr, check, restart, cli.json).await?,
         Command::Daemon { action: Some(DaemonAction::Stop), .. } => {
             if client.stop_daemon().await? {
                 eprintln!("daemon em {} parado", cli.addr);

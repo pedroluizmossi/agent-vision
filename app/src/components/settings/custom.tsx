@@ -1,6 +1,7 @@
 import { GlassBackdrop } from "./GlassBackdrop";
 import { SurfaceColor } from "./SurfaceColor";
 import { Match } from "./SettingTools";
+import { UpdateNow } from "./UpdateNow";
 import { DetailOptions } from "../DetailOptions";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -595,6 +596,7 @@ export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> 
   costAlert: CostAlert,
   workItemBlockedTags: WorkItemBlockedTags,
   notifyTest: NotifyTest,
+  updateNow: UpdateNow,
   notifyPermission: NotifyPermission,
   claudeAccount: ClaudeAccount,
   keymap: Keymap,

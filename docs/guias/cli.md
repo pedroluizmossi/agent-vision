@@ -346,6 +346,11 @@ Na importação, presets e modelos com o mesmo nome são atualizados. Um arquivo
 `av config export` dá erro antes de chegar ao daemon. O que o arquivo leva está em
 [Presets e modelos](presets-e-modelos.md#exportar-e-importar).
 
+## Atualizar o av
+
+`av update` troca o `av` pela versão mais recente, depois de conferir a assinatura; `--check` só diz se há uma, e `--restart`
+reinicia o daemon no fim. O passo a passo, com o app, está em [Atualizar](app/atualizar.md#pela-cli).
+
 ## Conexões, skills e o terminal
 
 ```sh

@@ -20,8 +20,13 @@ tokio = { version = "1", features = ["full"] }
 tokio-tungstenite = "0.30"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = "1"
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
 
 [dev-dependencies]
 av-fake-cli = { workspace = true }
 axum = { version = "0.8", features = ["ws"] }
 tempfile = "3"
+
+[target."cfg(windows)".dependencies]
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }

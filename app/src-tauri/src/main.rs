@@ -4,6 +4,7 @@
 #[cfg(target_os = "linux")]
 mod cef_poll;
 mod links;
+mod update;
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -197,7 +198,12 @@ fn main() {
         .runtime(tauri_runtime_cef::Cef::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![links::open_url, close_ack, confirm_close, daemon_token, daemon_embedded])
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(update::Pending::default())
+        .invoke_handler(tauri::generate_handler![
+            links::open_url, close_ack, confirm_close, daemon_token, daemon_embedded,
+            update::update_support, update::update_download, update::update_install
+        ])
         .on_window_event(|window, event| {
             let WindowEvent::CloseRequested { api, .. } = event else {
                 return;

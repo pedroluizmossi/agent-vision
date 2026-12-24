@@ -3200,6 +3200,35 @@ export type TurnSetting = "model" | "effort" | "autonomy";
 export type UnknownType = { name: string, count: number, };
 
 /**
+ * O que `GET /api/update` devolve.
+ */
+export type UpdateStatus = { 
+/**
+ * Falso com `AV_UPDATE_URL=0`: ninguém procura versão nova.
+ */
+enabled: boolean, 
+/**
+ * A versão deste daemon.
+ */
+current: string, 
+/**
+ * A versão mais recente publicada; nula se ainda não deu para saber.
+ */
+latest: string | null, 
+/**
+ * `latest` é mais nova que `current`.
+ */
+available: boolean, 
+/**
+ * As notas de `latest`.
+ */
+notes_url: string | null, checked_at: string | null, 
+/**
+ * Por que a última consulta não deu certo.
+ */
+error: string | null, };
+
+/**
  * A pasta da CLI de onde a skill veio, comparada com a cópia da biblioteca.
  */
 export type Upstream = "same" | "changed" | "missing";

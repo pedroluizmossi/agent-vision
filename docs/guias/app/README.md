@@ -55,6 +55,7 @@ No guia **Chat**, a seção [Por dentro do Chat](chat.md#por-dentro-do-chat) exp
 | [Revisão](revisao.md) | a janela **Revisão**: o que espera por você, conflitos antes do merge e arquivos em disputa |
 | [Notificações](notificacoes.md) | avisos de fim de tarefa, alerta de custo, resumo do dia, **Não perturbe** |
 | [Manutenção](manutencao.md) | apagar tarefas antigas, exportar/importar configuração, worktrees abertas |
+| [Atualizar](atualizar.md) | o aviso de versão nova, baixar, instalar e esperar as tarefas |
 | [Atalhos e paleta de comandos](atalhos-e-paleta.md) | a paleta, os atalhos de uma tecla e como mudá-los |
 
 Janelas e assuntos com página própria fora desta pasta:

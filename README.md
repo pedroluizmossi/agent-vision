@@ -89,7 +89,7 @@ Você precisa de pelo menos uma das CLIs instalada e com login feito: `claude`, 
 
 **Jeito mais fácil: baixar pronto.** A [página de releases](https://github.com/pedroluizmossi/agent-vision/releases/latest)
 tem o app para Linux (`.deb`, `.rpm` e AppImage) e para Windows (`.msi` e `.exe`), e a CLI `av` em separado.
-O app já traz tudo o que precisa para funcionar.
+O app já traz tudo o que precisa para funcionar e avisa quando sai uma versão nova.
 
 **Pelo código-fonte.** Com Rust e Node + pnpm instalados:
 

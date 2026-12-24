@@ -20,6 +20,7 @@ Valem em qualquer posição da linha de comando.
 ## Comandos
 
 - [`av daemon`](#av-daemon): Sobe o daemon em primeiro plano. Com `stop`, `status` ou `restart`, cuida do daemon que já roda.
+- [`av update`](#av-update): Atualiza o `av` para a versão mais recente, conferindo a assinatura. O app desktop se atualiza por ele mesmo.
 - [`av agents`](#av-agents): Lista as CLIs de agents suportadas e se estão instaladas.
 - [`av run`](#av-run): Delega uma tarefa a um agent.
 - [`av presets`](#av-presets): Lista os presets (agents pré-configurados) que dá para usar em `av run`.
@@ -102,6 +103,19 @@ Para o daemon, se estiver no ar, e sobe outro em segundo plano, com log em `daem
 ```sh
 av daemon restart
 ```
+
+### `av update`
+
+Atualiza o `av` para a versão mais recente, conferindo a assinatura. O app desktop se atualiza por ele mesmo.
+
+```sh
+av update [opções]
+```
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--check` | - | Só diz se há versão nova, sem baixar nada. |
+| `--restart` | - | Reinicia o daemon depois, para ele também ficar na versão nova. Encerra as tarefas em andamento. |
 
 ### `av agents`
 

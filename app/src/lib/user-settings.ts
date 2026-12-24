@@ -281,6 +281,8 @@ export type UserSettings = {
   showCostToday: boolean;
   /** Botão da janela Atividade no cabeçalho, com a contagem do que roda. */
   showActivityButton: boolean;
+  /** Procurar versão nova do agent-vision e avisar no cabeçalho. */
+  updateCheck: boolean;
   /** Jobs em segundo plano rodando, numa faixa do mural Ao vivo. */
   liveJobs: boolean;
   sidebarDensity: Density;
@@ -445,6 +447,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   titleCounts: true,
   showCostToday: true,
   showActivityButton: true,
+  updateCheck: true,
   liveJobs: true,
   sidebarDensity: "compact",
   sidebarTitleLines: "2",
@@ -627,6 +630,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     titleCounts: bool(values.titleCounts, d.titleCounts),
     showCostToday: bool(values.showCostToday, d.showCostToday),
     showActivityButton: bool(values.showActivityButton, d.showActivityButton),
+    updateCheck: bool(values.updateCheck, d.updateCheck),
     liveJobs: bool(values.liveJobs, d.liveJobs),
     sidebarDensity: oneOf(DENSITIES, values.sidebarDensity, d.sidebarDensity),
     sidebarTitleLines: oneOf(["1", "2"] as const, values.sidebarTitleLines, d.sidebarTitleLines),

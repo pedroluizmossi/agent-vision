@@ -190,7 +190,7 @@ continuam confiáveis dentro da autonomia escolhida.
 
 ### Saídas de rede
 
-O `av-core` não faz rede. O daemon faz requisições HTTP em só cinco lugares:
+O `av-core` não faz rede. O daemon faz requisições HTTP em poucos lugares:
 
 - **Webhook** (`crates/daemon/src/webhook.rs`): o POST de fim de tarefa, para a URL que o usuário
   configurou ([Webhook](../guias/integracoes/webhook.md)).
@@ -203,6 +203,9 @@ O `av-core` não faz rede. O daemon faz requisições HTTP em só cinco lugares:
   credencial é a referência da conexão ([abaixo](#conexões-e-skills)), e só o token mestre cadastra uma
   conexão: quem pode criar tarefas escolhe conexões pelo nome, mas não qual credencial vai para qual URL.
 - **Saúde dos serviços** (`crates/daemon/src/service.rs`): só host local, como descrito acima.
+- **Versão nova** (`crates/daemon/src/update.rs`): o `latest.json` público da release, só quando o app pergunta, sem dado seu nem
+  da máquina. O app desktop e o `av update` baixam o pacote e só instalam com a assinatura do projeto
+  ([Atualizar](../guias/app/atualizar.md)).
 
 GitHub e Azure DevOps passam pelas CLIs `gh` e `az`, que já têm o login; o daemon roda essas CLIs e
 não guarda tokens. As CLIs dos agents falam com os provedores por conta própria.

@@ -1,0 +1,184 @@
+//! `av update` (ADR 0062): troca o próprio `av` pela versão mais recente. A regra da assinatura está em `av_core::update`.
+//!
+//! - **O binário novo só entra depois de a assinatura conferir e de ele rodar** (`--version`): um que não abre neste sistema
+//!   não toma o lugar do que funciona.
+//! - A troca é um `rename` na mesma pasta. No Windows o executável em uso não pode ser apagado, mas pode mudar de nome: o antigo
+//!   vira `av.exe.old`, que a atualização seguinte apaga.
+//! - **O daemon só reinicia com `--restart`**, porque isso encerra as tarefas em andamento.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use anyhow::{Context, bail};
+use av_core::update::{MAX_PACKAGE_BYTES, manifest_url, verify};
+
+use crate::client::Client;
+
+const CURRENT: &str = env!("CARGO_PKG_VERSION");
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
+pub async fn run(client: &Client, addr: &str, check: bool, restart: bool, json: bool) -> anyhow::Result<()> {
+    let Some(url) = manifest_url() else { bail!("a procura por versão nova está desligada (AV_UPDATE_URL=0)") };
+    let manifest = av_daemon::update::fetch_manifest(&url).await?;
+    let newer = manifest.is_newer_than(CURRENT);
+    if json {
+        println!("{}", serde_json::json!({ "current": CURRENT, "latest": manifest.version.to_string(), "available": newer, "notes_url": manifest.notes_url() }));
+        if check {
+            return Ok(());
+        }
+    }
+    // Lido antes da troca: depois dela, o Linux responde com o caminho do arquivo apagado.
+    let exe = std::env::current_exe().and_then(|p| p.canonicalize()).context("não achei o executável do av")?;
+    if !newer {
+        eprintln!("av {CURRENT}: já é a versão mais recente");
+        return daemon_step(client, addr, &exe, CURRENT, !check && restart).await;
+    }
+    eprintln!("av {} disponível (a sua é a {CURRENT}). Changelog: {}", manifest.version, manifest.notes_url());
+    if check {
+        eprintln!("para atualizar, rode `av update`");
+        return Ok(());
+    }
+    let package = manifest.cli_package()?;
+    let mut shown = 0;
+    let bytes = av_daemon::update::fetch(&package.url, MAX_PACKAGE_BYTES, DOWNLOAD_TIMEOUT, |done, total| {
+        let percent = total.filter(|t| *t > 0).map_or(0, |t| done as u64 * 100 / t);
+        if percent >= shown + 10 {
+            shown = percent - percent % 10;
+            eprintln!("baixando… {shown}%");
+        }
+    })
+    .await
+    .context("não deu para baixar a versão nova")?;
+    let version = manifest.version.to_string();
+    verify(&bytes, &package.signature, &manifest.version, &format!("av-v{version}-"))?;
+    let exe_new = exe.clone();
+    let wanted = version.clone();
+    tokio::task::spawn_blocking(move || install(&exe_new, &bytes, &wanted)).await??;
+    eprintln!("av atualizado para a {version} ({})", exe.display());
+    daemon_step(client, addr, &exe, &version, restart).await
+}
+
+/// O daemon no ar segue na versão antiga até reiniciar.
+async fn daemon_step(client: &Client, addr: &str, exe: &Path, version: &str, restart: bool) -> anyhow::Result<()> {
+    let Some(health) = client.health_info().await else { return Ok(()) };
+    if health["version"] == version {
+        return Ok(());
+    }
+    if restart {
+        let status = tokio::process::Command::new(exe).args(["--addr", addr, "daemon", "restart"]).status().await.context("não deu para reiniciar o daemon")?;
+        if !status.success() {
+            bail!("o av foi atualizado, mas o daemon não reiniciou");
+        }
+        return Ok(());
+    }
+    let running = health["tasks"]["running"].as_u64().unwrap_or(0);
+    let busy = if running > 0 { format!(" Isso encerra o que está rodando ({running} em andamento).") } else { String::new() };
+    eprintln!("o daemon segue na {}: rode `av daemon restart`.{busy} Se ele for o do app, atualize pelo app", health["version"].as_str().unwrap_or("versão anterior"));
+    Ok(())
+}
+
+/// Põe o `av` do pacote no lugar de `exe`.
+fn install(exe: &Path, package: &[u8], version: &str) -> anyhow::Result<()> {
+    let dir = exe.parent().context("o executável do av não tem pasta")?;
+    let denied = || format!("sem permissão para gravar em {}: atualize pelo mesmo meio com que instalou o av", dir.display());
+    let fresh = Fresh(dir.join(format!(".av-{version}-{}{}", std::process::id(), std::env::consts::EXE_SUFFIX)));
+    std::fs::write(&fresh.0, binary(package)?).with_context(denied)?;
+    #[cfg(unix)]
+    std::fs::set_permissions(&fresh.0, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
+    let out = std::process::Command::new(&fresh.0).arg("--version").output().context("a versão nova não abre neste sistema")?;
+    let said = String::from_utf8_lossy(&out.stdout);
+    if !out.status.success() || said.split_whitespace().last() != Some(version) {
+        bail!("a versão nova não roda neste sistema; a atual ficou como estava: {}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    replace(&fresh.0, exe).with_context(denied)
+}
+
+/// O arquivo novo antes de tomar o lugar do atual: some se algo der errado.
+struct Fresh(PathBuf);
+
+impl Drop for Fresh {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+#[cfg(unix)]
+fn replace(fresh: &Path, exe: &Path) -> std::io::Result<()> {
+    std::fs::rename(fresh, exe)
+}
+
+#[cfg(windows)]
+fn replace(fresh: &Path, exe: &Path) -> std::io::Result<()> {
+    let old = exe.with_extension("exe.old");
+    // De uma atualização anterior; se ainda houver um `av` dela aberto, sai um nome livre.
+    let old = if old.exists() && std::fs::remove_file(&old).is_err() { exe.with_extension(format!("exe.{}.old", std::process::id())) } else { old };
+    std::fs::rename(exe, &old)?;
+    std::fs::rename(fresh, exe).inspect_err(|_| {
+        let _ = std::fs::rename(&old, exe);
+    })
+}
+
+/// O `av` dentro do pacote (`av-vX.Y.Z-<alvo>/av`), lido para a memória: nada é extraído pelo caminho que vem nele.
+#[cfg(unix)]
+fn binary(package: &[u8]) -> anyhow::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(package));
+    for entry in archive.entries()? {
+        let entry = entry?;
+        if entry.header().entry_type().is_file() && entry.path()?.file_name().is_some_and(|n| n == "av") {
+            return capped(entry.take(MAX_PACKAGE_BYTES as u64 + 1));
+        }
+    }
+    bail!("o pacote não traz o av")
+}
+
+#[cfg(windows)]
+fn binary(package: &[u8]) -> anyhow::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(package))?;
+    let name = archive.file_names().find(|n| n.rsplit(['/', '\\']).next() == Some("av.exe")).map(str::to_owned).context("o pacote não traz o av.exe")?;
+    capped(archive.by_name(&name)?.take(MAX_PACKAGE_BYTES as u64 + 1))
+}
+
+fn capped(mut from: impl std::io::Read) -> anyhow::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    from.read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_PACKAGE_BYTES {
+        bail!("o av do pacote é grande demais");
+    }
+    Ok(bytes)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    fn package(script: &str) -> Vec<u8> {
+        let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
+        for (name, data) in [("av-v9.9.9-x/README.md", "leia"), ("av-v9.9.9-x/av", script)] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(data.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            tar.append_data(&mut header, name, data.as_bytes()).unwrap();
+        }
+        tar.into_inner().unwrap().finish().unwrap()
+    }
+
+    #[test]
+    fn so_troca_por_um_av_que_roda_e_diz_a_versao_certa() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("av");
+        std::fs::write(&exe, "antigo").unwrap();
+        for broken in ["#!/bin/sh\necho av 1.0.0\n", "#!/bin/sh\nexit 1\n", "lixo"] {
+            assert!(install(&exe, &package(broken), "9.9.9").is_err(), "{broken}");
+            assert_eq!(std::fs::read_to_string(&exe).unwrap(), "antigo");
+        }
+        let good = "#!/bin/sh\necho av 9.9.9\n";
+        install(&exe, &package(good), "9.9.9").unwrap();
+        assert_eq!(std::fs::read_to_string(&exe).unwrap(), good);
+        // Nada sobra na pasta.
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        assert!(install(&exe, b"nada", "9.9.9").is_err());
+    }
+}

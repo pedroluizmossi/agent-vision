@@ -27,7 +27,7 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
   [Bots](guias/app/bots.md) · [Workflows](guias/app/workflows.md) · [Agendamentos](guias/app/agendamentos.md)
 - [Chat](guias/app/chat.md) · [Assistente](guias/app/assistente.md) · [Terminais](guias/app/terminais.md) · [Painel inferior](guias/app/painel-inferior.md) ·
   [Contas do Claude Code](guias/app/contas.md) · [Notificações](guias/app/notificacoes.md) ·
-  [Manutenção](guias/app/manutencao.md) · [Atalhos e paleta](guias/app/atalhos-e-paleta.md)
+  [Manutenção](guias/app/manutencao.md) · [Atualizar](guias/app/atualizar.md) · [Atalhos e paleta](guias/app/atalhos-e-paleta.md)
 
 ### Recursos
 

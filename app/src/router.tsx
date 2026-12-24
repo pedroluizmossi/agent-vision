@@ -77,6 +77,7 @@ import { BOT_TABS, type BotTab } from "@/lib/bots";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { TaskWorkspaceProvider } from "@/lib/task-workspace";
 import { CloseGuard } from "@/components/CloseGuard";
+import { UpdateButton, UpdateHost } from "@/components/UpdateDialog";
 import { panel, usePanel } from "@/lib/bottom-panel";
 import { isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
 import { Workbench } from "@/components/workbench/Workbench";
@@ -245,6 +246,7 @@ function AppShell() {
         <div className={cx("flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1 2xl:gap-2", !settings.workbenchTabs && "ml-auto")}>
           <CommandPalette />
           <ConnectionIndicator connection={connection} />
+          <UpdateButton />
           <AttentionButton />
           <ActivityButton />
           <Button
@@ -310,6 +312,7 @@ function AppShell() {
           </PluginStripes>
           <SetupDialog connection={connection} />
           <CloseGuard />
+          <UpdateHost />
           <TaskActionHost />
           <SessionActionHost />
           <ProjectActionHost />
