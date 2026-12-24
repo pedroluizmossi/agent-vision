@@ -185,6 +185,36 @@ fn pick_model<'a>(models: &'a [Value], wanted: &str, effort: Option<&str>) -> Op
     with_effort.or_else(|| find(wanted))
 }
 
+/// Os modelos do hub e o que a tarefa pediu: o esforço escolhe a variante, e pode mudar no meio da conversa.
+#[derive(Default)]
+struct Models {
+    config: Value,
+    wanted: Option<String>,
+    /// O padrão da configuração do usuário.
+    default: Option<String>,
+}
+
+impl Models {
+    fn choose(&self, effort: Option<&str>) -> anyhow::Result<Value> {
+        let models = self.config["clientModelConfigs"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let model = match self.wanted.as_deref() {
+            Some(wanted) => pick_model(models, wanted, effort).with_context(|| format!("o hub não conhece o modelo {wanted}"))?["modelOrAlias"].clone(),
+            None => match self.default.as_deref().and_then(|d| pick_model(models, d, effort)) {
+                Some(found) => found["modelOrAlias"].clone(),
+                None => {
+                    let main = self.config["defaultOverrideModelConfig"]["modelOrAlias"].clone();
+                    let id = models.iter().find(|m| m["modelOrAlias"] == main).and_then(|m| m["modelId"].as_str());
+                    id.and_then(|id| pick_model(models, id, effort)).map_or(main, |m| m["modelOrAlias"].clone())
+                }
+            },
+        };
+        if !model.is_object() {
+            bail!("o hub não disse que modelos tem; confira o login com `agy login --status`");
+        }
+        Ok(model)
+    }
+}
+
 /// O que a configuração do usuário no `agy` diz: o modelo padrão e as regras que negam.
 fn user_settings(home: Option<&Path>) -> (Option<String>, Vec<String>) {
     let read = |path: &str| -> Option<Value> { serde_json::from_slice(&std::fs::read(home?.join(path)).ok()?).ok() };
@@ -193,11 +223,12 @@ fn user_settings(home: Option<&Path>) -> (Option<String>, Vec<String>) {
     (settings["model"].as_str().filter(|m| !m.is_empty()).map(str::to_owned), deny)
 }
 
-/// O que não muda entre as mensagens da conversa.
+/// O que vai em toda mensagem da conversa.
 #[derive(Clone)]
 struct Session {
     id: String,
     model: Value,
+    models: std::sync::Arc<Models>,
     read_only: bool,
     deny: Vec<String>,
     workspace: Vec<String>,
@@ -481,21 +512,8 @@ async fn open(hub: &Hub, options: &Options) -> anyhow::Result<(Session, HashMap<
     let config = hub.call("GetCascadeModelConfigData", &json!({})).await?;
     let models = config["clientModelConfigs"].as_array().cloned().unwrap_or_default();
     let (default, deny) = user_settings(av_core::paths::home().as_deref());
-    let effort = options.effort.as_deref();
-    let model = match options.model.as_deref() {
-        Some(wanted) => pick_model(&models, wanted, effort).with_context(|| format!("o hub não conhece o modelo {wanted}"))?["modelOrAlias"].clone(),
-        None => match default.as_deref().and_then(|d| pick_model(&models, d, effort)) {
-            Some(found) => found["modelOrAlias"].clone(),
-            None => {
-                let main = config["defaultOverrideModelConfig"]["modelOrAlias"].clone();
-                let id = models.iter().find(|m| m["modelOrAlias"] == main).and_then(|m| m["modelId"].as_str());
-                id.and_then(|id| pick_model(&models, id, effort)).map_or(main, |m| m["modelOrAlias"].clone())
-            }
-        },
-    };
-    if !model.is_object() {
-        bail!("o hub não disse que modelos tem; confira o login com `agy login --status`");
-    }
+    let choice = Models { config, wanted: options.model.clone(), default };
+    let model = choice.choose(options.effort.as_deref())?;
     let names = models.iter().filter_map(|m| Some((m["modelOrAlias"]["model"].as_str()?.to_owned(), m["modelId"].as_str()?.to_owned()))).collect();
     let cwd = std::env::current_dir()?;
     let workspace: Vec<String> = std::iter::once(cwd.display().to_string()).chain(options.dirs.iter().cloned()).filter_map(|d| folder_uri(&d)).collect();
@@ -509,7 +527,7 @@ async fn open(hub: &Hub, options: &Options) -> anyhow::Result<(Session, HashMap<
             started["cascadeId"].as_str().context("o hub não disse a conversa que abriu")?.to_owned()
         }
     };
-    Ok((Session { id, model, read_only: options.read_only, deny, workspace }, names))
+    Ok((Session { id, model, models: std::sync::Arc::new(choice), read_only: options.read_only, deny, workspace }, names))
 }
 
 struct Bridge {
@@ -623,6 +641,11 @@ impl Bridge {
                 let (acts, stopped) = self.interrupt().await;
                 self.say(hub_line("response", json!({ "id": id, "error": stopped.err().map(|e| format!("{e:#}")) })));
                 acts
+            }
+            Some("effort") => {
+                let outcome = self.session.models.choose(line["effort"].as_str()).map(|model| self.session.model = model);
+                self.say(hub_line("response", json!({ "id": id, "error": outcome.err().map(|e| format!("{e:#}")) })));
+                Vec::new()
             }
             Some("stop_task") => {
                 // O id é `<conversa>/task-<passo>`.

@@ -312,7 +312,7 @@ export interface TurnBase {
  * `others` traz os outros agents, cada um num submenu: escolher um modelo ali troca também o agent
  * (`onAgentChange`). Os catálogos são adiantados: o do agent no mouse ou foco, os outros com o menu aberto.
  */
-export function TurnOptionsButton({ agent, base, options, setOptions, onOpen, others = [], onAgentChange }: {
+export function TurnOptionsButton({ agent, base, options, setOptions, onOpen, others = [], onAgentChange, effortOnly = false }: {
   agent: AgentKind | null;
   base: TurnBase;
   options: TurnOptions;
@@ -320,6 +320,8 @@ export function TurnOptionsButton({ agent, base, options, setOptions, onOpen, ot
   onOpen?: () => void;
   others?: AgentKind[];
   onAgentChange?: (agent: AgentKind, options: TurnOptions) => void;
+  /** Com o agent trabalhando, só o esforço muda na próxima mensagem. */
+  effortOnly?: boolean;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -383,7 +385,7 @@ export function TurnOptionsButton({ agent, base, options, setOptions, onOpen, ot
         <ChevronDownIcon aria-hidden className="size-3.5 shrink-0" />
       </MenuTrigger>
       <MenuContent className="min-w-64">
-        <MenuRadioGroup value={model} onValueChange={(value) => typeof value === "string" && chooseModel(value)}>
+        {!effortOnly && <MenuRadioGroup value={model} onValueChange={(value) => typeof value === "string" && chooseModel(value)}>
           <MenuGroupLabel className="text-muted-fg text-xs">{agent && others.length ? AGENT_LABEL[agent] : t("delegate.model")}</MenuGroupLabel>
           {!loading && modelItems.map((item) => (
             <MenuRadioItem key={item.value || "default"} value={item.value}>
@@ -407,7 +409,7 @@ export function TurnOptionsButton({ agent, base, options, setOptions, onOpen, ot
               <MenuRadioGroup value={model} onValueChange={(value) => typeof value === "string" && chooseModel(value)}>{items}</MenuRadioGroup>
             )}
           />
-        </MenuRadioGroup>
+        </MenuRadioGroup>}
         {others.length > 0 && <MenuSeparator />}
         {others.map((kind) => (
           <AgentModels
@@ -420,8 +422,19 @@ export function TurnOptionsButton({ agent, base, options, setOptions, onOpen, ot
             }}
           />
         ))}
-        <MenuSeparator />
-        <MenuSub>
+        {effortOnly && (
+          <MenuRadioGroup value={effort} onValueChange={(value) => typeof value === "string" && setOptions({ ...options, effort: value })}>
+            <MenuGroupLabel className="text-muted-fg text-xs">{t("delegate.effort")}</MenuGroupLabel>
+            {effortItems.map((item) => (
+              <MenuRadioItem key={item.value || "default"} value={item.value}>
+                <MenuItemIndicator />
+                {item.label}
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        )}
+        {!effortOnly && <MenuSeparator />}
+        {!effortOnly && <MenuSub>
           <MenuSubTrigger>
             <span className="flex-1">{t("delegate.effort")}</span>
             <span className="text-muted-fg text-xs">{effort ? effortLabel(effort) : t("task.composer.defaultModelShort")}</span>
@@ -437,7 +450,7 @@ export function TurnOptionsButton({ agent, base, options, setOptions, onOpen, ot
               ))}
             </MenuRadioGroup>
           </MenuSubContent>
-        </MenuSub>
+        </MenuSub>}
         <MenuSeparator />
         <p className="text-muted-fg px-2 py-1 text-xs">{t("task.composer.optionsHint")}</p>
       </MenuContent>

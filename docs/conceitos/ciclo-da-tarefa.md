@@ -267,13 +267,14 @@ A mensagem pode levar:
   anexos da tarefa: as imagens vão ao Codex por `--image` e, na sessão viva do Claude Code, como bloco
   `image` em base64 dentro da mensagem (ADR 0030; a grande demais vai pelo caminho); o resto, e tudo no Oh My
   Pi e no modo por turno do Claude Code, vai pelo caminho no fim do prompt e a CLI lê o arquivo (no Claude,
-  com a pasta liberada por `--add-dir`);
+  com a pasta liberada por `--add-dir`, que na sessão viva vai sempre, mesmo sem anexo);
 - uma **nova autonomia**, um **novo modelo** ou um **novo esforço**, que ficam no `spec` e valem desse turno em diante.
 
 **Fila.** Com a tarefa rodando, `queue: true` guarda a mensagem em `queue` (campo do usuário, até 20)
 em vez de recusar. No fim de um turno que acabou **bem** o daemon manda a primeira da fila (depois dos
 entregas de subtarefas, se houver), uma por turno. Turno que falha ou é cancelado segura a fila; uma
-mensagem enviada na hora destrava, e a fila volta a andar quando esse turno concluir.
+mensagem enviada na hora destrava, e a fila volta a andar quando esse turno concluir. A mensagem da fila pode levar um
+esforço novo (`effort`), que passa a valer quando ela sai.
 
 Duas variações:
 
@@ -305,8 +306,9 @@ diante só não paga a abertura da CLI. As regras estão no `//!` de `crates/cor
 - **Turno que a CLI abre sozinha** com a tarefa parada (um comando em segundo plano que sobreviveu ao turno)
   vira um turno da tarefa, com o evento `cli_turn` no lugar da mensagem.
 - **Fila.** A próxima mensagem da fila vai pelo stdin do mesmo processo. Com um comando em segundo plano vivo
-  depois de um `result` que acabou bem, ela já vai, no mesmo turno da tarefa (sem somar em `turns`); a que traz
-  um anexo numa pasta que o processo não liberou espera o fim do turno.
+  depois de um `result` que acabou bem, ela já vai, no mesmo turno da tarefa (sem somar em `turns`), com os anexos e o
+  esforço dela. A que pede outro processo (voltar ao esforço padrão) espera o fim do turno, com `at_turn_end`. No Oh My Pi
+  o turno da CLI fica aberto enquanto o comando roda, e a mensagem entra nele.
 - **No Codex**, o comando que passa do fim do turno também segura a tarefa, com a mesma lista e o mesmo botão de parar.
   A CLI não volta a falar quando ele acaba: acabado o último, o turno assenta.
 - **Cancelar interrompe:** o daemon pede à CLI para parar o turno (e os comandos em segundo plano), o turno
@@ -314,9 +316,9 @@ diante só não paga a abertura da CLI. As regras estão no `//!` de `crates/cor
   para o comando: o daemon pede o fim dele à parte. Quando a CLI não tem como encerrar só o comando (o
   Oh My Pi com um comando em segundo plano), o processo dela é encerrado e o turno seguinte retoma a sessão em outro. Sem resposta em 5 s, a árvore
   de processos é encerrada como no modo por turno. O tempo máximo da tarefa vale por turno, do mesmo jeito.
-- **O que muda sem reabrir:** modo de permissão e modelo vão por controle. Conta, esforço, persona, MCP, uma
-  autonomia que troca as ferramentas e um anexo numa pasta nova fecham o processo, e o turno abre outro com
-  `--resume`.
+- **O que muda sem reabrir:** o esforço, em todas as CLIs, e no Claude Code também o modo de permissão e o modelo. Conta,
+  persona, MCP, uma autonomia que troca as ferramentas e voltar ao esforço padrão fecham o processo, e o turno abre outro
+  com `--resume`.
 - **Quando o processo fecha:** sem turno por `AV_LIVE_IDLE_SECS` (padrão 10 min); quando há mais de
   `AV_LIVE_SESSIONS` (padrão 4; sai o ocioso mais antigo, e com todos ocupados o turno roda no modo por turno);
   ao abrir o terminal da tarefa (antes do PTY: nunca duas CLIs na mesma sessão); ao mesclar ou descartar a
@@ -368,9 +370,23 @@ na sessão viva, o `Runner` a põe no turno em andamento sem abortá-lo, e a tar
 | Antigravity | `NEXT_INVOCATION` do hub, lida depois da etapa atual | continua |
 
 Se o turno acabar antes de o agent ler a mensagem, ela abre o seguinte, uma vez só. Com uma pergunta aberta, a
-mensagem espera a decisão; a que pede outra invocação (anexo de uma pasta que o processo não liberou) sai no fim do
-turno, a primeira da fila. No modo por turno ela também sai no fim, e o item da fila diz isso
-(`at_turn_end`).
+mensagem espera a decisão; a que pede outro processo (voltar ao esforço padrão) sai no fim do turno, a primeira da fila.
+No modo por turno ela também sai no fim. Nos dois casos o item da fila diz isso (`at_turn_end`). No Codex, um esforço novo
+mandado no meio do turno só vale a partir do turno seguinte.
+
+### Soltar o agent de um comando
+
+Um comando demorado em primeiro plano segura o agent: ele não responde até o comando acabar. **Mandar para o segundo
+plano**, ao lado do comando em andamento na conversa (`POST /api/tasks/{id}/background`), solta o agent sem parar o comando,
+como o Ctrl+B do terminal do Claude Code:
+
+| CLI | Como |
+| --- | --- |
+| Claude Code | controle `background_tasks`; vale também para os subagents em primeiro plano |
+| Codex, Oh My Pi | uma mensagem curta entra no turno, como em **Enviar agora**, e aparece na conversa |
+| Antigravity | não tem o botão: a CLI espera um comando por até 10 segundos e o deixa em segundo plano sozinha |
+
+O botão aparece quando o comando passa de 3 segundos.
 
 ## Entregas de subtarefas
 

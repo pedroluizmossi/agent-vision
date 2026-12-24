@@ -456,13 +456,16 @@ pub(crate) fn live_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) ->
 }
 
 /// O processo `app-server` serve para o próximo turno se os argumentos de processo (`-c`, MCP, sandbox) e o
-/// ambiente não mudaram.
+/// ambiente não mudaram; o esforço muda por [`live_set_effort`].
 pub(crate) fn live_reconcile(current: &Invocation, next: &Invocation) -> claude::session::Reconcile {
-    if current.args == next.args && current.env == next.env && current.program == next.program {
-        claude::session::Reconcile::Keep(Vec::new())
-    } else {
-        claude::session::Reconcile::Reopen
-    }
+    live::reconcile_effort(AgentKind::Codex, current, next, |args| args.iter().map(|a| a.to_string()).collect())
+}
+
+/// O esforço dos turnos seguintes da thread. O do turno em andamento não muda: o `turn/settings/update` depende de um
+/// recurso que a CLI marca como em desenvolvimento (0.179.0).
+pub(crate) fn live_set_effort(id: &str, state: &CodexLiveState, effort: &str) -> Option<String> {
+    let params = json!({ "threadId": state.thread_id.as_deref()?, "effort": effort });
+    Some(json!({ "jsonrpc": "2.0", "id": id, "method": "thread/settings/update", "params": params }).to_string())
 }
 
 pub(crate) fn live_initialize_line(id: &str) -> String {

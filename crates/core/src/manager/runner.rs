@@ -15,7 +15,7 @@ use crate::adapters::claude;
 use crate::adapters::live::SendNow;
 use crate::adapters::{self, Invocation, ParseState, Turn};
 use crate::process::{CappedLines, Line, Spawned};
-use crate::model::{BusMessage, EventKind, PermissionBy, QueuedMessage, Task, TaskEvent, TaskSpec, TaskStatus, WaitReason};
+use crate::model::{BusMessage, EventKind, PermissionBy, QueuedMessage, SettingChange, Task, TaskEvent, TaskSpec, TaskStatus, TurnSetting, WaitReason};
 
 use super::Manager;
 use super::live::{self, Close, LiveHandle, Out, Reserve};
@@ -184,6 +184,8 @@ struct LiveTurn {
     /// O último turno da CLI acabou e nenhum outro começou. Diferente de `in_turn`, vale também na CLI que não anuncia o
     /// começo.
     closed: bool,
+    /// O agent parou e só espera um comando em segundo plano, com o turno da CLI aberto ([`Frame::Resting`]).
+    resting: bool,
 }
 
 /// Uma mensagem do meio do turno, na CLI que a recebe por um pedido próprio.
@@ -1048,7 +1050,7 @@ impl Runner {
         let id = self.task.id;
         if let Some((handle, claim)) = self.mgr.live_claim(id) {
             let guard = live::CloseOnDrop::new(&self.mgr, id, &handle);
-            let next = self.mgr.live_invocation(spec, program.to_path_buf(), &self.turn, self.cache_ttl);
+            let next = self.mgr.live_invocation(id, spec, program.to_path_buf(), &self.turn, self.cache_ttl);
             // Contra o que o processo tem agora, com os controles aceitos nos turnos anteriores.
             if let Reconcile::Keep(controls) = adapters::live::reconcile(spec.agent, &handle.current(), &next)
                 && let Some(rx) = handle.attach().await
@@ -1091,7 +1093,7 @@ impl Runner {
         if let Some(o) = &mut self.turn.orchestration {
             o.token = self.mgr.issue_task_token(id);
         }
-        let inv = self.mgr.live_invocation(spec, program.to_path_buf(), &self.turn, self.cache_ttl);
+        let inv = self.mgr.live_invocation(id, spec, program.to_path_buf(), &self.turn, self.cache_ttl);
         let cmd = self.mgr.agent_command(spec, &inv);
         self.mgr.live_open(id, spec.agent, cmd, inv, spec, &self.turn).await.map_err(|reason| {
             Some(format!("a sessão viva do {} não abriu ({reason}); este turno rodou no modo por turno", spec.agent.label()))
@@ -1169,7 +1171,13 @@ impl Runner {
                 }
                 // Quieta com o segundo plano, a fila anda; no meio de um turno, só o "enviar agora" (ADR 0030).
                 _ = task_changed(&mut bus, id), if waits || lt.busy() => {
-                    if waits { self.pull_queue(handle, &mut lt, spec, program) } else { self.pull_now(handle, &mut lt, spec, program) }
+                    if waits {
+                        self.pull_queue(handle, &mut lt, spec, program);
+                    } else if lt.resting {
+                        self.pull_resting(handle, &mut lt, spec, program);
+                    } else {
+                        self.pull_now(handle, &mut lt, spec, program);
+                    }
                 }
                 out = rx.recv() => {
                     let Some(out) = out else {
@@ -1266,6 +1274,17 @@ impl Runner {
                     next_now = true;
                 }
             }
+            Some(Frame::Resting(resting)) => {
+                lt.resting = *resting;
+                if !*resting {
+                    if self.task.waiting == Some(WaitReason::Background) {
+                        self.set_waiting(None);
+                    }
+                } else if lt.ending.is_none() {
+                    self.set_waiting(Some(WaitReason::Background));
+                    self.pull_resting(handle, lt, spec, program);
+                }
+            }
             // A CLI parou com a mensagem ainda na fila dela (o turno falhou): ela sai com a próxima, e a tarefa assenta.
             Some(Frame::Settled) => {
                 if lt.last.is_some() && lt.steer.as_ref().is_some_and(|s| s.accepted == Some(true)) {
@@ -1352,6 +1371,7 @@ impl Runner {
             lt.in_turn = false;
             lt.cli_open = false;
             lt.closed = true;
+            lt.resting = false;
             lt.more_queued = end.more_queued();
             // A CLI que só conta no fim do turno o que deixou rodando.
             if let Some(list) = end.background.clone().filter(|list| *list != lt.background) {
@@ -1471,6 +1491,17 @@ impl Runner {
         }
     }
 
+    /// [`Self::pull_queue`] na CLI que não fecha o turno enquanto o comando roda: a próxima da fila entra nele.
+    fn pull_resting(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec, program: &Path) {
+        if lt.ending.is_some() || !lt.asking.is_empty() || lt.steer.is_some() {
+            return;
+        }
+        if self.write_queued(handle, lt, spec, program, None).is_some() {
+            lt.resting = false;
+            self.set_waiting(None);
+        }
+    }
+
     /// O "enviar agora" de uma mensagem da fila no meio de um turno (ADR 0030): ela é posta no turno em andamento, do
     /// jeito da CLI ([`SendNow`]). Passa a ser a mensagem que o turno espera: se a CLI fechou o turno antes de
     /// lê-la, ela abre o seguinte, e o trabalho só assenta depois dele. Com um pedido de aprovação aberto ela espera
@@ -1502,7 +1533,8 @@ impl Runner {
     }
 
     /// Escreve no processo a primeira mensagem da fila (só `only`, se dado) quando ela cabe na invocação atual, e a
-    /// marca como a mensagem que o turno espera. Devolve o `uuid` dela.
+    /// marca como a mensagem que o turno espera. O esforço que ela traz vai antes, por controle. A que pede outro processo
+    /// fica na fila, com a marca de que sai no fim do turno. Devolve o `uuid` dela.
     fn write_queued(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec, program: &Path, only: Option<Uuid>) -> Option<String> {
         let current = handle.current();
         let base = self.turn.clone();
@@ -1511,30 +1543,60 @@ impl Runner {
         let resume = base.resume.clone().or_else(|| self.task.session_id.clone());
         let turn_of = |item: &QueuedMessage| Turn { prompt: item.text.clone(), attachments: item.attachments.clone(), resume: resume.clone(), ..base.clone() };
         let thread_id = handle.thread_id();
+        let id = self.task.id;
+        let effort_of = |item: &QueuedMessage| match &item.effort {
+            Some(effort) => Some(effort.clone()).filter(|e| !e.is_empty()),
+            None => self.task.spec.effort.clone(),
+        };
+        let spec_of = |item: &QueuedMessage| TaskSpec { effort: effort_of(item), ..spec.clone() };
+        let controls = std::cell::RefCell::new(Vec::new());
+        let unfit = std::cell::Cell::new(None);
         let fits = |item: &QueuedMessage| {
             if only.is_some_and(|only| only != item.id) {
                 return false;
             }
-            let next = self.mgr.live_invocation(spec, program.to_path_buf(), &turn_of(item), ttl);
-            matches!(adapters::live::reconcile(spec.agent, &current, &next), Reconcile::Keep(c) if c.is_empty())
+            let next = self.mgr.live_invocation(id, &spec_of(item), program.to_path_buf(), &turn_of(item), ttl);
+            match adapters::live::reconcile(spec.agent, &current, &next) {
+                Reconcile::Keep(needed) if needed.iter().all(|c| matches!(c, Control::SetEffort(_))) => {
+                    controls.replace(needed);
+                    true
+                }
+                _ => {
+                    unfit.set(Some(item.id));
+                    false
+                }
+            }
         };
         let uuid = Uuid::new_v4().to_string();
         // No meio do turno, a CLI que tem um pedido próprio para isso recebe por ele. Sem saber qual é o turno (ele ainda
         // está abrindo), a mensagem fica na fila: o começo dele chama de novo.
-        let steers = only.is_some() && adapters::live::send_now(spec.agent) == SendNow::Steer;
+        let steers = (only.is_some() || lt.resting) && adapters::live::send_now(spec.agent) == SendNow::Steer;
         let turn_id = handle.turn_id();
         let send = |item: &QueuedMessage| {
             let turn = turn_of(item);
+            let spec = &spec_of(item);
             let line = if steers {
                 adapters::live::steer_message(spec.agent, &turn, &uuid, thread_id.as_deref(), turn_id.as_deref())
             } else {
                 Some(adapters::live::turn_message(spec.agent, spec, &turn, &uuid, thread_id.as_deref()))
             };
-            line.is_some_and(|line| handle.write(line))
+            let Some(line) = line else { return false };
+            controls.take().into_iter().for_each(|control| handle.adopt(control));
+            handle.write(line)
         };
-        let item = off_runtime(|| self.mgr.send_first_queued(self.task.id, fits, send))?;
+        let item = off_runtime(|| self.mgr.send_first_queued(id, fits, send));
+        if let Some(unfit) = unfit.get() {
+            off_runtime(|| self.mgr.waits_turn_end(id, unfit));
+        }
+        let item = item?;
+        let effort = effort_of(&item);
         if steers {
             lt.steer = Some(Steer { uuid: uuid.clone(), turn: turn_of(&item), accepted: None });
+        }
+        if effort != self.task.spec.effort {
+            let from = std::mem::replace(&mut self.task.spec.effort, effort.clone());
+            self.emit(EventKind::SettingsChanged { changes: vec![SettingChange { setting: TurnSetting::Effort, from, to: effort }] });
+            self.save();
         }
         self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()) });
         lt.mine = Some(uuid.clone());

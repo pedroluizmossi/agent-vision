@@ -146,17 +146,14 @@ pub(crate) fn live_abort(id: &str) -> String {
 /// O processo vivo serve para o próximo turno se a invocação não mudou (ignorando `--resume=...`, que o processo
 /// já tem em memória depois do primeiro turno).
 pub(crate) fn live_reconcile(current: &Invocation, next: &Invocation) -> claude::session::Reconcile {
-    fn strip(args: &[String]) -> Vec<&str> {
-        args.iter().filter(|a| !a.starts_with("--resume=")).map(String::as_str).collect()
-    }
-    if strip(&current.args) == strip(&next.args)
-        && current.env == next.env
-        && current.program == next.program
-    {
-        claude::session::Reconcile::Keep(Vec::new())
-    } else {
-        claude::session::Reconcile::Reopen
-    }
+    live::reconcile_effort(AgentKind::Omp, current, next, |args| {
+        args.iter().filter(|a| !a.starts_with("--resume=")).map(|a| a.to_string()).collect()
+    })
+}
+
+/// Comando `set_thinking_level`: vale da próxima chamada ao modelo em diante, também no meio de um turno.
+pub(crate) fn live_set_effort(id: &str, effort: &str) -> String {
+    serde_json::json!({ "id": id, "type": "set_thinking_level", "level": effort }).to_string()
 }
 
 /// Uma linha do stdout do `--mode rpc` do Oh My Pi: trata `ready`, `response` e `prompt_result`, e repassa os
@@ -265,10 +262,14 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState) -> claude::sess
             let events = parse_value(AgentKind::Omp, &v, state);
             let ended = events.iter().any(|e| matches!(e, EventKind::Result { .. }));
             state.ended = ended || (state.ended && v["type"] != "agent_start");
-            claude::session::Line {
-                events,
-                frame: ended.then(|| claude::session::Frame::TurnEnded(claude::session::TurnEnd::default())),
-            }
+            let frame = match v["type"].as_str() {
+                _ if ended => Some(claude::session::Frame::TurnEnded(claude::session::TurnEnd::default())),
+                Some("agent_start") => Some(claude::session::Frame::Resting(false)),
+                // Só falta um comando em segundo plano: a CLI abre outro laço quando ele acabar, e aceita mensagem até lá.
+                Some("agent_end") if v["awaitingAsyncWork"] == true => Some(claude::session::Frame::Resting(true)),
+                _ => None,
+            };
+            claude::session::Line { events, frame }
         }
     }
 }

@@ -105,9 +105,15 @@ Configurações → Conversa):
   deste turno**), as setas mudam a ordem, **Editar** traz a mensagem de
   volta para a caixa (e a tira da fila), o **X** só tira. Se o turno falhar ou for cancelado, a fila para até você
   mandar outra mensagem, usar **Enviar agora** ou tirar as da fila. A fila é do daemon: fechar o app não a perde.
+- Quando só falta um comando em segundo plano, a mensagem da fila sai na hora, com as imagens, e o comando continua. A que
+  pede para reabrir a CLI, como voltar ao esforço **Padrão**, espera e mostra **Sai no fim deste turno**.
 - Com o agent trabalhando, uma linha acima do campo diz o que ele faz agora: **Rodando Bash** com o comando,
   **Pensando…**, **Escrevendo…**, **Um comando roda em segundo plano**, **O provedor do modelo falhou; tentativa 2 de 10** com o motivo
   (o aviso some quando o modelo volta), **Esperando você aprovar uma ferramenta** ou **Esperando você responder às perguntas do agent**.
+- **Mandar para o segundo plano** aparece nessa linha quando um comando passa de 3 segundos. O comando continua, e o agent
+  volta a responder: use quando um teste ou uma compilação demora e você quer seguir a conversa. No Codex e no Oh My Pi o app
+  faz isso com uma mensagem curta, que aparece na conversa. No Antigravity o botão não existe, porque a CLI solta o comando
+  sozinha em até 10 segundos ([o que muda em cada CLI](../../conceitos/ciclo-da-tarefa.md#soltar-o-agent-de-um-comando)).
 - **/** no campo vazio abre os comandos de barra da CLI, e **Alt+M** troca o modo da próxima mensagem (ver
   [Chat](chat.md#no-campo-da-conversa)).
 - O [plano do agent](#plano-do-agent), quando ele monta um, fica numa faixa acima do campo.
@@ -123,7 +129,7 @@ Configurações → Conversa):
   outros, como cartão com o nome.
 - **@** cita [arquivos e pastas](delegar.md) ou inclui [contexto do Git, tarefas e conversas](chat.md#contexto-na-mensagem). Para pedir ajuda a um
   [bot](bots.md), escolha o nome dele no mesmo menu.
-- **Modelo e esforço** (com o agent parado): o botão ao lado de enviar mostra o que vale ("Sonnet 5.5 ·
+- **Modelo e esforço**: o botão ao lado de enviar mostra o que vale ("Sonnet 5.5 ·
   Alto", ou **Padrão** quando é o da CLI). O menu dele escolhe o **modelo** e, num submenu, o **esforço**
   da próxima mensagem em diante, sem criar outra tarefa. Os níveis de esforço seguem o
   modelo escolhido, com o padrão dele marcado, como no Delegar; escolha diferente da tarefa deixa o botão
@@ -131,6 +137,8 @@ Configurações → Conversa):
   cache do modelo atual, e a próxima resposta do outro relê tudo sem ele, mais lenta e mais cara. **Trocar de
   modelo** segue; **Manter o modelo** desiste. Passado o [prazo do cache](contas.md#prazo-do-cache-de-prompt) da conta
   (5 minutos ou 1 hora), troca sem perguntar. Trocar só o esforço nunca pergunta.
+  Com o agent trabalhando, o menu mostra só o **esforço**. Ele acompanha a próxima mensagem, a fila mostra **Esforço: Alto**, e
+  a troca não interrompe o que está rodando.
 - No Claude Code, começar a digitar numa tarefa parada já abre a [sessão viva](../../conceitos/ciclo-da-tarefa.md#sessão-viva)
   dela, para a resposta não esperar a CLI subir. Não chama o modelo nem muda a tarefa, e uma falha não aparece.
 - Embaixo do campo ficam o agent, a pasta, a **autonomia** e o **contexto** ocupado, com a porcentagem quando

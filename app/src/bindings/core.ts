@@ -1084,7 +1084,7 @@ export type FailureKind = "rate_limit" | "auth" | "network" | "context" | "timeo
 /**
  * Um recurso do agent-vision que depende da CLI.
  */
-export type Feature = "partial_answer" | "partial_thinking" | "tool_start" | "plan" | "send_now" | "stop_command" | "background" | "turn_usage" | "context_percent" | "retry" | "choices_at_turn_end" | "registered_question" | "blocking_question" | "read_only_tools" | "login_check" | "subagents" | "terminal_state" | "mcp_status" | "side_question" | "rewind_conversation" | "rewind_files" | "fork_conversation" | "context_breakdown" | "live_effort";
+export type Feature = "partial_answer" | "partial_thinking" | "tool_start" | "plan" | "send_now" | "stop_command" | "background" | "turn_usage" | "context_percent" | "retry" | "choices_at_turn_end" | "registered_question" | "blocking_question" | "read_only_tools" | "login_check" | "subagents" | "terminal_state" | "mcp_status" | "side_question" | "rewind_conversation" | "rewind_files" | "fork_conversation" | "context_breakdown" | "live_effort" | "to_background";
 
 export type FileChange = "added" | "modified" | "deleted" | "renamed";
 
@@ -1933,10 +1933,14 @@ export type QuestionState = "open" | "answered" | "cancelled";
 /**
  * Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).
  */
-export type QueuedMessage = { id: string, text: string, attachments?: Array<Attachment>, created_at: string, 
+export type QueuedMessage = { id: string, text: string, attachments?: Array<Attachment>, 
 /**
- * O usuário mandou entregar já, mas este turno não recebe mensagem no meio (a CLI não aceita, ou ele roda sem a
- * sessão viva): ela sai quando ele acabar.
+ * O esforço que vale desta mensagem em diante (vazio: o padrão do modelo). Sem ele, segue o da tarefa.
+ */
+effort?: string, created_at: string, 
+/**
+ * Ela podia sair já, mas este turno não a recebe (roda sem a sessão viva, ou ela pede outro processo da CLI): sai quando
+ * ele acabar.
  */
 at_turn_end?: boolean, };
 

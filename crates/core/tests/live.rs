@@ -150,6 +150,12 @@ turn() {
     say '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"bg1","task_type":"local_bash","description":"servidor"}]}'
     background & ;;
   esac
+  case "$2" in *preso*)
+    pause 0.3
+    touch "$st/holding"
+    say '{"type":"system","subtype":"task_started","task_id":"fg1","is_backgrounded":false,"task_type":"local_bash","description":"lento"}'
+    while [ -f "$st/holding" ]; do pause 0.02; done ;;
+  esac
   case "$2" in *espera*)
     while [ ! -f "$ctl/go" ] && [ ! -f "$st/interrupt" ] && [ ! -f "$st/sendnow" ]; do pause 0.02; done ;;
   esac
@@ -209,6 +215,12 @@ while IFS= read -r line; do
             *) touch "$st/interrupt"; reply "$rid" '{"still_queued":[]}' ;;
           esac ;;
         stop_task) touch "$st/stop"; reply "$rid" '{}' ;;
+        background_tasks)
+          if [ -f "$st/holding" ]; then
+            rm -f "$st/holding"
+            say '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"fg1","task_type":"local_bash","description":"lento"}]}'
+          fi
+          reply "$rid" '{}' ;;
         end_session) reply "$rid" 'null'; echo fim >> "$ctl/exits"; exit 0 ;;
         *) reply "$rid" '{}' ;;
       esac ;;
@@ -474,6 +486,66 @@ async fn fila_vai_pelo_stdin_sem_reabrir_o_processo() {
     assert!(messages[1].contains("segunda") && messages[3].contains("durante"));
 }
 
+/// O caso do relato: a conversa começou sem anexo, e a imagem chega com um comando em segundo plano.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn imagem_e_esforco_vao_com_o_comando_em_segundo_plano_sem_reabrir() {
+    let s = Live::new(limits(4));
+    let id = s.submit("segundo-plano");
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+    let png = [&[0x89u8, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A][..], &[0; 16]].concat();
+    let image = s.mgr.save_attachment(id, Some("tela.png"), "image/png", &png).unwrap();
+    s.mgr.queue_message_with(id, "olha a imagem".into(), vec![image], Some("high".into())).unwrap();
+    wait(|| s.lines("messages").iter().any(|m| m.contains("olha a imagem"))).await;
+    let task = until(&s.mgr, id, |t| t.queue.is_empty() && t.spec.effort.is_some()).await;
+    assert_eq!((task.status, task.spec.effort.as_deref()), (TaskStatus::Running, Some("high")));
+    assert!(s.lines("controls-full").iter().any(|c| c.contains("apply_flag_settings") && c.contains(r#""effortLevel":"high""#)));
+    s.mark("bg-done");
+    assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
+    // A mudança fica no log, antes da mensagem.
+    let events = s.events(id);
+    let changed = events.iter().position(|e| matches!(e, EventKind::SettingsChanged { .. })).unwrap();
+    let sent = events.iter().position(|e| matches!(e, EventKind::UserMessage { text, .. } if text == "olha a imagem")).unwrap();
+    assert!(changed < sent);
+    // O turno seguinte já encontra o esforço no processo: não pede de novo nem reabre.
+    s.mgr.send_message(id, "oi".into()).unwrap();
+    s.turns(id, 2).await;
+    assert_eq!(s.opens(), (1, 0));
+    assert_eq!(s.lines("controls").iter().filter(|c| *c == "apply_flag_settings").count(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mensagem_que_pede_outro_processo_diz_que_sai_no_fim_do_turno() {
+    let s = Live::new(limits(4));
+    let mut spec = s.spec("segundo-plano");
+    spec.effort = Some("low".into());
+    let id = s.mgr.submit(spec).unwrap().id;
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+    // Voltar ao padrão não tem controle: só outro processo.
+    s.mgr.queue_message_with(id, "no padrão".into(), Vec::new(), Some(String::new())).unwrap();
+    until(&s.mgr, id, |t| t.queue.first().is_some_and(|q| q.at_turn_end)).await;
+    s.mark("bg-done");
+    let task = s.turns(id, 2).await;
+    assert_eq!((task.status, task.spec.effort), (TaskStatus::Completed, None));
+    assert_eq!(s.opens(), (2, 0));
+    assert!(s.mgr.queue_message_with(id, "x".into(), Vec::new(), Some("muito alto!".into())).is_err());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_comando_que_segura_o_agent_vai_para_o_segundo_plano() {
+    let s = Live::new(limits(4));
+    let id = s.submit("preso");
+    s.says(id, "trabalhando").await;
+    // Pedido antes de a CLI registrar o comando: espera, em vez de se perder.
+    s.mgr.move_to_background(id).await.unwrap();
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+    assert_eq!(s.lines("controls").iter().filter(|c| *c == "background_tasks").count(), 1);
+    // Nada mais segura o agent.
+    assert!(matches!(s.mgr.move_to_background(id).await, Err(av_core::ManagerError::Invalid(_))));
+    s.mgr.cancel(id).unwrap();
+    s.settled(id).await;
+    assert!(matches!(s.mgr.move_to_background(id).await, Err(av_core::ManagerError::NotRunning(_))));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn enviar_agora_entra_no_turno_em_andamento_e_a_fila_segue_depois() {
     let s = Live::new(limits(4));
@@ -667,7 +739,7 @@ async fn token_do_mcp_vale_entre_turnos_e_cai_com_o_processo() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn trocar_a_autonomia_ou_o_esforco_reabre_com_resume() {
+async fn trocar_a_autonomia_ou_tirar_o_esforco_reabre_com_resume() {
     let s = Live::new(limits(4));
     let id = s.submit("oi");
     s.settled(id).await;
@@ -676,12 +748,16 @@ async fn trocar_a_autonomia_ou_o_esforco_reabre_com_resume() {
     s.turns(id, 2).await;
     let opens = s.lines("opens");
     assert!(opens[1].contains("--permission-mode plan") && opens[1].contains("--resume sessao-viva"), "{opens:?}");
-    let effort = av_core::MessageOptions { effort: Some("high".into()), ..Default::default() };
-    s.mgr.send_message_with(id, "pense".into(), effort).unwrap();
+    let effort = |level: &str| av_core::MessageOptions { effort: Some(level.into()), ..Default::default() };
+    // Um nível vai por controle; voltar ao padrão, só num processo novo.
+    s.mgr.send_message_with(id, "pense".into(), effort("high")).unwrap();
     s.turns(id, 3).await;
+    assert_eq!(s.lines("opens").len(), 2);
+    s.mgr.send_message_with(id, "menos".into(), effort("")).unwrap();
+    s.turns(id, 4).await;
     let opens = s.lines("opens");
     assert_eq!(opens.len(), 3);
-    assert!(opens[2].contains("--effort high") && opens[2].contains("--resume sessao-viva"), "{}", opens[2]);
+    assert!(!opens[2].contains("--effort") && opens[2].contains("--resume sessao-viva"), "{}", opens[2]);
     assert_eq!(s.lines("exits").len(), 2, "o processo anterior fechou antes do novo abrir");
 }
 

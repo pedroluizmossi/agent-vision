@@ -31,6 +31,9 @@ export const languageOf = (path: string) => EXTENSION_LANGUAGE[path.split(".").p
 
 const SHELL_TOOLS = new Set(["Bash", "shell", "PowerShell"]);
 
+/** A ferramenta roda um comando no shell, em qualquer CLI. */
+export const runsCommand = (tool: string) => SHELL_TOOLS.has(tool) || tool === "bash";
+
 const text = (value: unknown) => (typeof value === "string" ? value : undefined);
 
 /** As primeiras `limit` linhas e se ficou alguma de fora. */

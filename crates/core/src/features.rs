@@ -41,11 +41,12 @@ pub enum Feature {
     ForkConversation,
     ContextBreakdown,
     LiveEffort,
+    ToBackground,
 }
 
 impl Feature {
     /// Na ordem da página.
-    pub const ALL: [Feature; 24] = [
+    pub const ALL: [Feature; 25] = [
         Feature::PartialAnswer,
         Feature::PartialThinking,
         Feature::ToolStart,
@@ -70,11 +71,12 @@ impl Feature {
         Feature::ForkConversation,
         Feature::ContextBreakdown,
         Feature::LiveEffort,
+        Feature::ToBackground,
     ];
 
     /// Só existe com a sessão viva. Os outros valem também com a CLI aberta a cada mensagem, inteiros ou em parte.
     pub fn needs_live(self) -> bool {
-        matches!(self, Feature::McpStatus | Feature::SideQuestion | Feature::RewindConversation | Feature::RewindFiles)
+        matches!(self, Feature::McpStatus | Feature::SideQuestion | Feature::RewindConversation | Feature::RewindFiles | Feature::ToBackground)
     }
 
     /// O nome na documentação.
@@ -104,6 +106,7 @@ impl Feature {
             Feature::ForkConversation => "Ramificar a conversa",
             Feature::ContextBreakdown => "O que ocupa o contexto, por parte",
             Feature::LiveEffort => "Trocar o esforço sem reabrir a CLI",
+            Feature::ToBackground => "Mandar o comando em andamento para o segundo plano",
         }
     }
 }
@@ -166,10 +169,10 @@ pub struct Versions {
 
 pub fn versions(agent: AgentKind) -> Versions {
     match agent {
-        AgentKind::ClaudeCode => Versions { checked: "2.1.357", oldest: None },
+        AgentKind::ClaudeCode => Versions { checked: "2.1.358", oldest: None },
         AgentKind::Codex => Versions { checked: "0.179.0", oldest: None },
         AgentKind::Omp => Versions { checked: "19.8.6", oldest: None },
-        AgentKind::Agy => Versions { checked: "1.6.3", oldest: Some("1.5.30") },
+        AgentKind::Agy => Versions { checked: "1.6.4", oldest: Some("1.5.30") },
     }
 }
 
@@ -209,7 +212,8 @@ fn claude(feature: Feature) -> Answer {
         | Feature::ForkConversation => YES,
         Feature::RewindFiles => answer(Native, "Voltam os arquivos que as ferramentas de edição da CLI mudaram ou criaram, inteiros: uma edição sua neles desde então se perde. O que um comando mudou fica."),
         Feature::ContextBreakdown => answer(Available, "Controle `get_context_usage`. Respondeu na 2.1.357, com MCP, skills e o resto em separado."),
-        Feature::LiveEffort => answer(Available, "O Claude Desktop troca opções da sessão aberta por um controle. Não testado aqui."),
+        Feature::LiveEffort => YES,
+        Feature::ToBackground => answer(Native, "Também passa os subagents que seguram o turno. A CLI só aceita uns segundos depois de o comando começar."),
     }
 }
 
@@ -239,7 +243,8 @@ fn codex(feature: Feature) -> Answer {
         Feature::SideQuestion => answer(Adapted, "A pergunta vai a uma cópia só leitura da conversa, que não é gravada."),
         Feature::RewindFiles => answer(Missing, "O `thread/revert` muda só o histórico: a descrição dele diz que os arquivos ficam como estão."),
         Feature::ContextBreakdown => UNKNOWN,
-        Feature::LiveEffort => answer(Available, "O `turn/start` já leva o esforço de cada turno, mas o agent-vision ainda reabre a CLI quando ele muda."),
+        Feature::LiveEffort => answer(Native, "Vale a partir do turno seguinte. No meio de um turno, a CLI depende de um recurso ainda em desenvolvimento."),
+        Feature::ToBackground => answer(Adapted, "Uma mensagem curta entra no turno e pede para o agent seguir sem esperar o comando."),
     }
 }
 
@@ -273,7 +278,8 @@ fn omp(feature: Feature) -> Answer {
         Feature::RewindConversation => answer(Adapted, "A CLI grava uma sessão nova até antes da mensagem, e a tarefa passa para ela. A antiga continua na lista de sessões."),
         Feature::RewindFiles => answer(Missing, "Voltar a conversa não mexe nos arquivos (conferido com a 19.8.6)."),
         Feature::ContextBreakdown => UNKNOWN,
-        Feature::LiveEffort => answer(Available, "Comando `set_thinking_level` do modo RPC. Não testado aqui."),
+        Feature::LiveEffort => YES,
+        Feature::ToBackground => answer(Adapted, "Uma mensagem curta entra no turno e solta o comando. A CLI também o solta sozinha depois de 60 segundos."),
     }
 }
 
@@ -307,7 +313,8 @@ fn agy(feature: Feature) -> Answer {
         Feature::SideQuestion => answer(Adapted, "A pergunta vai a uma cópia só leitura da conversa, apagada no fim."),
         Feature::RewindFiles => answer(Native, "Voltam os arquivos que as ferramentas de edição da CLI mudaram ou criaram, inteiros: uma edição sua neles desde então se perde. O que um comando mudou fica."),
         Feature::ContextBreakdown => UNKNOWN,
-        Feature::LiveEffort => UNKNOWN,
+        Feature::LiveEffort => answer(Native, "O esforço escolhe a variante do modelo, que vai em cada mensagem."),
+        Feature::ToBackground => answer(Missing, "A CLI não tem um pedido para isso, e nem precisa: ela espera um comando por até 10 segundos e o deixa em segundo plano."),
     }
 }
 
@@ -392,7 +399,7 @@ mod tests {
                 assert!(explained, "{agent:?} {feature:?}: diga como ou por quê");
             }
         }
-        assert_eq!(Feature::LiveEffort as usize + 1, Feature::ALL.len(), "recurso novo entra em Feature::ALL");
+        assert_eq!(Feature::ToBackground as usize + 1, Feature::ALL.len(), "recurso novo entra em Feature::ALL");
     }
 
     #[test]

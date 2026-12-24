@@ -54,6 +54,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/tasks/{id}/fork", post(fork_task))
         // Aprovar ou negar uma ferramenta (ADR 0028): sem linha em `scopes.rs`, só o token mestre responde.
         .route("/api/tasks/{id}/permissions/{request_id}", post(answer_permission))
+        .route("/api/tasks/{id}/background", post(move_to_background))
         .route("/api/tasks/{id}/background/{task_id}/stop", post(stop_background))
         .route("/api/tasks/{id}/questions/{number}/answer", post(answer_question))
         .route("/api/tasks/{id}/queue/{item}", delete(unqueue_message))
@@ -710,7 +711,7 @@ struct MessageBody {
     autonomy: Option<av_core::Autonomy>,
     /// Novo modelo, do turno em diante; vazio volta ao padrão da CLI (só no envio imediato).
     model: Option<String>,
-    /// Novo esforço, do turno em diante; vazio volta ao padrão do modelo (só no envio imediato).
+    /// Novo esforço, desta mensagem em diante; vazio volta ao padrão do modelo. Vale também na fila.
     effort: Option<String>,
 }
 
@@ -730,12 +731,12 @@ async fn send_message(
     {
         return Err(denied.into());
     }
-    if body.queue && (body.autonomy.is_some() || body.model.is_some() || body.effort.is_some()) {
-        return Err(error(StatusCode::BAD_REQUEST, "autonomia, modelo e esforço valem só no envio imediato, não na fila").into());
+    if body.queue && (body.autonomy.is_some() || body.model.is_some()) {
+        return Err(error(StatusCode::BAD_REQUEST, "autonomia e modelo valem só no envio imediato, não na fila").into());
     }
     let attachments = s.manager.resolve_attachments(id, &body.attachments)?;
     let task = if body.queue {
-        s.manager.queue_message(id, body.text, attachments)?
+        s.manager.queue_message_with(id, body.text, attachments, body.effort)?
     } else {
         let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort };
         s.manager.send_message_with(id, body.text, options)?
@@ -839,6 +840,16 @@ async fn answer_question(
     Json(answer): Json<av_core::questions::QuestionAnswer>,
 ) -> Response {
     respond(blocking(&s.manager, move |m| m.answer_question(id, number, &answer)).await)
+}
+
+/// Passa para o segundo plano o comando que segura o turno, para o agent voltar a responder. `204` quando a CLI recebeu o
+/// pedido. Em algumas CLIs ele é uma mensagem na conversa, então um plugin segue o teto dele.
+async fn move_to_background(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>) -> ApiResult {
+    if let Some(denied) = plugin_limits_for_task(&s, &caller, id) {
+        return Err(denied.into());
+    }
+    s.manager.move_to_background(id).await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 /// Encerra um comando que a CLI da tarefa deixou em segundo plano (ADR 0032). `204` quando a CLI recebeu o pedido;

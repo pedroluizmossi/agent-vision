@@ -70,6 +70,7 @@ while IFS= read -r line; do
           note item/started '"item":{"type":"userMessage","id":"u1","clientId":"'"$uuid"'"}'
           usage; say 'li no meio'; finish completed ;;
       esac ;;
+    *'"method":"thread/settings/'*) printf '{"id":"%s","result":{}}\n' "$id" ;;
     *'"method":"turn/interrupt"'*) printf '{"id":"%s","result":{}}\n' "$id"; usage; finish interrupted ;;
     *backgroundTerminals*)
       if [ -f "$ctl/antigo" ]; then printf '{"id":"%s","error":{"code":-32601,"message":"method not found"}}\n' "$id"
@@ -82,6 +83,7 @@ echo '{"type":"ready"}'
 say() { printf '{"type":"message_end","message":{"role":"assistant","model":"m","content":[{"type":"text","text":"%s"}],"usage":{"input":10,"output":1,"totalTokens":11}}}\n' "$1"; }
 finish() { echo '{"type":"agent_end","messages":[{"role":"assistant","stopReason":"'"$1"'"}],"isTerminal":true}'; }
 result() { echo '{"type":"prompt_result","status":"'"$1"'"}'; echo '{"type":"session_settled"}'; }
+rest() { echo '{"type":"agent_end","messages":[],"isTerminal":false,"yielded":true,"awaitingAsyncWork":true}'; }
 mode=''
 while IFS= read -r line; do
   printf '%s\n' "$line" >> "$ctl/messages"
@@ -97,11 +99,17 @@ while IFS= read -r line; do
           echo '{"type":"auto_retry_start","attempt":2,"maxAttempts":10,"delayMs":992.5,"errorMessage":"500 fora do ar"}'
           ( while [ ! -f "$ctl/go" ]; do pause 0.05; done; say voltou; finish stop; result completed ) & ;;
         *espera*|*corrida*|*comando*) mode=$line; say trabalhando ;;
+        *fundo*) mode=$line; say 'deixei rodando'; rest
+          ( while [ ! -f "$ctl/go" ]; do pause 0.05; done; echo '{"type":"agent_start"}'; say acabou; finish stop; result completed ) & ;;
         *) say pronto; finish stop; result completed ;;
       esac ;;
     *'"type":"steer"'*)
+      # O comando acaba antes de a CLI ler a mensagem.
+      case "$line" in *cruza*) : > "$ctl/go"; pause 0.5 ;; esac
       ok steer
       case "$mode" in
+        *fundo*) echo '{"type":"agent_start"}'; echo '{"type":"message_start","message":{"role":"user","steering":true}}'; say 'li parado'
+          if [ -f "$ctl/go" ]; then finish stop; result completed; else rest; fi; continue ;;
         *comando*)
           ( sleep 3; : > "$ctl/feito" ) &
           echo '{"type":"tool_execution_start","toolCallId":"c1","toolName":"bash","args":{"command":"lento"}}'
@@ -110,6 +118,7 @@ while IFS= read -r line; do
       esac
       echo '{"type":"message_start","message":{"role":"user","steering":true}}'
       case "$mode" in *comando*) say 'li no meio' ;; *) say 'li no meio'; finish stop; result completed ;; esac ;;
+    *'"type":"set_thinking_level"'*) ok set_thinking_level ;;
     *'"type":"abort"'*) finish aborted; ok abort; result aborted ;;
   esac
 done"#;
@@ -154,6 +163,7 @@ while IFS= read -r line; do
       hub '"type":"steer","uuid":"'"$uuid"'","accepted":true'
       case "$mode" in *'corrida"'*) hub '"type":"turn_started"' ;; esac
       hub '"type":"steer_read","uuid":"'"$uuid"'"'; say 'li no meio'; finish SUCCESS 'li no meio' ;;
+    *'"type":"effort"'*) hub '"type":"response","id":"'"$id"'"' ;;
     *'"type":"interrupt"'*) kill $cmd $waiter 2>/dev/null; hub '"type":"response","id":"'"$id"'"'
       if [ "$aberto" = 1 ]; then finish CANCELLED ''; fi ;;
     *'"type":"stop_task"'*) kill $cmd $waiter 2>/dev/null; hub '"type":"response","id":"'"$id"'"'; tool DONE false; ended stopped; tasks '' ;;
@@ -531,6 +541,80 @@ async fn encerrar_a_espera_do_segundo_plano_do_antigravity_para_a_conversa_intei
     let id = s.submit("fundo");
     assert_eq!(s.settled(id, 1).await.status, TaskStatus::Completed);
     assert_eq!(interrupts(&s), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_fila_anda_com_o_comando_em_segundo_plano_e_leva_o_esforco_no_mesmo_processo() {
+    for (agent, wanted) in [(AgentKind::Codex, "thread/settings/update"), (AgentKind::Omp, "set_thinking_level"), (AgentKind::Agy, r#""type":"effort""#)] {
+        let s = Cli::new(agent);
+        let id = s.submit("fundo");
+        until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+        s.mgr.queue_message_with(id, "mais isto".into(), Vec::new(), Some("high".into())).unwrap();
+        let task = until(&s.mgr, id, |t| t.queue.is_empty() && t.spec.effort.is_some()).await;
+        assert_eq!((task.turns, task.spec.effort.as_deref()), (1, Some("high")), "{agent:?}");
+        s.wait(|s| s.lines("messages").iter().any(|l| l.contains("mais isto"))).await;
+        // O esforço vai antes da mensagem.
+        let lines = s.lines("messages");
+        let at = |text: &str| lines.iter().position(|l| l.contains(text)).unwrap_or_else(|| panic!("{agent:?}: {text}"));
+        assert!(at(wanted) < at("mais isto"), "{agent:?}");
+        // O comando só acaba depois da resposta: a CLI falsa não ordena as duas saídas.
+        s.says(id, if agent == AgentKind::Omp { "li parado" } else { "resposta 2" }).await;
+        until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+        s.mark("go");
+        assert_eq!(s.settled(id, 1).await.status, TaskStatus::Completed, "{agent:?}");
+        s.mgr.send_message(id, "oi".into()).unwrap();
+        s.settled(id, 2).await;
+        // O Oh My Pi também é aberto para listar os modelos.
+        let opens = s.lines("opens").iter().filter(|l| agent != AgentKind::Omp || l.contains("--mode")).count();
+        assert_eq!(opens, 1, "{agent:?}");
+    }
+}
+
+/// O turno do Oh My Pi segue aberto enquanto o comando roda: mais de uma mensagem passa por ele.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn oh_my_pi_parado_num_comando_atende_uma_mensagem_de_cada_vez() {
+    let s = Cli::new(AgentKind::Omp);
+    let id = s.submit("fundo");
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+    for text in ["um", "dois"] {
+        s.mgr.queue_message(id, text.into(), Vec::new()).unwrap();
+    }
+    s.wait(|s| s.texts(id).iter().filter(|t| *t == "li parado").count() == 2).await;
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background) && t.queue.is_empty()).await;
+    s.mark("go");
+    let task = s.settled(id, 1).await;
+    assert_eq!((task.status, task.summary.as_deref()), (TaskStatus::Completed, Some("acabou")));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mensagem_que_cruza_com_o_fim_do_comando_do_oh_my_pi_nao_prende_a_tarefa() {
+    let s = Cli::new(AgentKind::Omp);
+    let id = s.submit("fundo");
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+    s.mgr.queue_message(id, "cruza".into(), Vec::new()).unwrap();
+    s.says(id, "li parado").await;
+    let task = s.settled(id, 1).await;
+    assert_eq!((task.status, task.summary.as_deref()), (TaskStatus::Completed, Some("li parado")));
+    assert_eq!(s.sent(id, "cruza"), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn uma_mensagem_solta_o_comando_que_segura_o_agent() {
+    for agent in [AgentKind::Codex, AgentKind::Omp] {
+        let s = Cli::new(agent);
+        let id = s.submit("espera");
+        s.says(id, "trabalhando").await;
+        s.mgr.move_to_background(id).await.unwrap();
+        let task = s.settled(id, 1).await;
+        assert_eq!((task.status, task.queue.len()), (TaskStatus::Completed, 0), "{agent:?}");
+        let sent = s.events(id).iter().filter(|e| matches!(e, EventKind::UserMessage { text, .. } if text.contains("segundo plano"))).count();
+        assert_eq!(sent, 1, "{agent:?}");
+    }
+    let s = Cli::new(AgentKind::Agy);
+    let id = s.submit("espera");
+    s.says(id, "trabalhando").await;
+    assert!(matches!(s.mgr.move_to_background(id).await, Err(av_core::ManagerError::Invalid(_))));
+    s.mgr.cancel(id).unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

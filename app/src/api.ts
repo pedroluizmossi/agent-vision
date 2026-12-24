@@ -513,7 +513,7 @@ export interface MessageOptions {
   autonomy?: Autonomy;
   /** Novo modelo, do turno em diante; vazio volta ao padrão da CLI (só no envio imediato). */
   model?: string;
-  /** Novo esforço, do turno em diante; vazio volta ao padrão do modelo (só no envio imediato). */
+  /** Novo esforço, desta mensagem em diante; vazio volta ao padrão do modelo. Vale também na fila. */
   effort?: string;
   /** Com a tarefa rodando, a mensagem espera o turno acabar em vez de ser recusada. */
   queue?: boolean;
@@ -1919,6 +1919,8 @@ export const api = {
    */
   answerPermission: (id: string, requestId: string, answer: PermissionAnswer) =>
     request<void>(`/tasks/${id}/permissions/${encodeURIComponent(requestId)}`, { method: "POST", body: JSON.stringify(answer) }),
+  /** Passa para o segundo plano o comando que segura o agent, para ele voltar a responder. */
+  moveToBackground: (id: string) => request<void>(`/tasks/${id}/background`, { method: "POST" }),
   /** Encerra um comando que o Claude Code da tarefa deixou em segundo plano (ADR 0032); o fim chega pelo evento. */
   stopBackground: (id: string, taskId: string) =>
     request<void>(`/tasks/${id}/background/${encodeURIComponent(taskId)}/stop`, { method: "POST" }),

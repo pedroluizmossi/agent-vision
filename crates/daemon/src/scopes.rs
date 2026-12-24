@@ -88,6 +88,7 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("POST", "/api/tasks/{id}/cancel", "tasks:write"),
     // Parar um comando em segundo plano da tarefa é menos que cancelá-la (ADR 0032).
     ("POST", "/api/tasks/{id}/background/{task_id}/stop", "tasks:write"),
+    ("POST", "/api/tasks/{id}/background", "tasks:write"),
     ("POST", "/api/tasks/{id}/retry", "tasks:write"),
     ("POST", "/api/tasks/{id}/start-now", "tasks:write"),
     ("POST", "/api/tasks/{id}/annotate", "tasks:write"),

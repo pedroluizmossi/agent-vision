@@ -141,6 +141,44 @@ test("a fila manda uma mensagem agora e muda a ordem", async () => {
   await waitFor(() => expect(now).toHaveBeenCalledWith(task.id, "q2"));
 });
 
+test("com o agent trabalhando, o esforço muda na próxima mensagem da fila e o modelo não", async () => {
+  vi.spyOn(api, "agents").mockResolvedValue([{ ...agents[0]!, features: ["live_effort"] }]);
+  vi.spyOn(api, "models").mockResolvedValue([
+    { id: "opus", name: "Opus", default: true, efforts: ["low", "high"], default_effort: "high" } as unknown as Awaited<ReturnType<typeof api.models>>[number],
+  ]);
+  setup(base, working);
+  const queued: Task = { ...base, queue: [{ id: "q1", text: "continue", effort: "low", created_at: ts }] };
+  const send = vi.spyOn(api, "sendMessage").mockResolvedValue(queued);
+  renderTask(base);
+
+  fireEvent.click(await screen.findByRole("button", { name: /^Modelo e esforço/ }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: "Baixo" }));
+  expect(screen.queryByRole("menuitemradio", { name: /Opus/ })).toBeNull();
+  const box = await screen.findByRole("textbox", { name: "Continuar a conversa" });
+  fireEvent.input(box, { target: { value: "continue" } });
+  fireEvent.submit(box.closest("form")!);
+  await waitFor(() => expect(send).toHaveBeenCalledWith(base.id, "continue", { queue: true, effort: "low" }));
+
+  const strip = await screen.findByRole("region", { name: "1 mensagem esperando para sair" });
+  expect(strip.textContent).toContain("Esforço: Baixo");
+  // A mensagem seguinte já parte do esforço que a fila pediu: não o repete.
+  fireEvent.input(box, { target: { value: "e mais isto" } });
+  fireEvent.submit(box.closest("form")!);
+  await waitFor(() => expect(send).toHaveBeenLastCalledWith(base.id, "e mais isto", { queue: true }));
+});
+
+test("um comando demorado pode ir para o segundo plano, na CLI que deixa", async () => {
+  const move = vi.spyOn(api, "moveToBackground").mockResolvedValue(undefined);
+  vi.spyOn(api, "agents").mockResolvedValue([{ ...agents[0]!, features: ["to_background"] }]);
+  setup(base, working);
+  renderTask(base);
+  await screen.findByText("Rodando Bash");
+  // Um comando curto acaba antes de o botão aparecer.
+  expect(screen.queryByRole("button", { name: "Mandar para o segundo plano" })).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "Mandar para o segundo plano" }, { timeout: 4500 }));
+  await waitFor(() => expect(move).toHaveBeenCalledWith(base.id));
+}, 10_000);
+
 test("a falha do provedor aparece na conversa com a tentativa, o motivo e a hora da próxima", async () => {
   const retry = { attempt: 2, max: 10, reason: "500 fora do ar", at: "2026-12-22T12:00:00Z", next_at: "2026-12-22T12:00:30Z" };
   const task: Task = { ...base, retry };

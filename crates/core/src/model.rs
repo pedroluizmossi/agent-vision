@@ -1776,9 +1776,13 @@ pub struct QueuedMessage {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<Attachment>>")]
     pub attachments: Vec<Attachment>,
+    /// O esforço que vale desta mensagem em diante (vazio: o padrão do modelo). Sem ele, segue o da tarefa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub effort: Option<String>,
     pub created_at: DateTime<Utc>,
-    /// O usuário mandou entregar já, mas este turno não recebe mensagem no meio (a CLI não aceita, ou ele roda sem a
-    /// sessão viva): ela sai quando ele acabar.
+    /// Ela podia sair já, mas este turno não a recebe (roda sem a sessão viva, ou ela pede outro processo da CLI): sai quando
+    /// ele acabar.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub at_turn_end: bool,

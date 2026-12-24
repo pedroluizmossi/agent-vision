@@ -23,10 +23,10 @@ mudá-las, edite o código e rode `UPDATE_REFERENCE_DOCS=1 cargo test -p av-core
 
 | CLI | Executável | Conferida com | Mais antiga que se sabe que funciona |
 | --- | --- | --- | --- |
-| Claude Code | `claude` | 2.1.357 | não levantada |
+| Claude Code | `claude` | 2.1.358 | não levantada |
 | Codex | `codex` | 0.179.0 | não levantada |
 | Oh My Pi | `omp` | 19.8.6 | não levantada |
-| Antigravity | `agy` | 1.6.3 | 1.5.30 |
+| Antigravity | `agy` | 1.6.4 | 1.5.30 |
 
 <!-- /matriz:versoes -->
 
@@ -81,6 +81,8 @@ uma mensagem e outra da mesma tarefa.
 | Voltar a conversa a uma mensagem | Sim | Sim | Adaptado (17) | Sim |
 | Voltar os arquivos a uma mensagem | Sim (18) | Não (19) | Não (20) | Sim (21) |
 | Ramificar a conversa | Sim | Sim | Sim | Sim |
+| Trocar o esforço sem reabrir a CLI | Sim | Sim (22) | Sim | Sim (23) |
+| Mandar o comando em andamento para o segundo plano | Sim (24) | Adaptado (25) | Adaptado (26) | Não (27) |
 
 1. **Codex: Raciocínio aparece enquanto é escrito.** O resumo do raciocínio aparece inteiro, quando acaba. Os pedaços chegam em `item/reasoning/summaryTextDelta`.
 2. **Antigravity: Raciocínio aparece enquanto é escrito.** O raciocínio não aparece na conversa. A CLI informa só quantos tokens ele usou.
@@ -103,15 +105,22 @@ uma mensagem e outra da mesma tarefa.
 19. **Codex: Voltar os arquivos a uma mensagem.** O `thread/revert` muda só o histórico: a descrição dele diz que os arquivos ficam como estão.
 20. **Oh My Pi: Voltar os arquivos a uma mensagem.** Voltar a conversa não mexe nos arquivos (conferido com a 19.8.6).
 21. **Antigravity: Voltar os arquivos a uma mensagem.** Voltam os arquivos que as ferramentas de edição da CLI mudaram ou criaram, inteiros: uma edição sua neles desde então se perde. O que um comando mudou fica.
+22. **Codex: Trocar o esforço sem reabrir a CLI.** Vale a partir do turno seguinte. No meio de um turno, a CLI depende de um recurso ainda em desenvolvimento.
+23. **Antigravity: Trocar o esforço sem reabrir a CLI.** O esforço escolhe a variante do modelo, que vai em cada mensagem.
+24. **Claude Code: Mandar o comando em andamento para o segundo plano.** Também passa os subagents que seguram o turno. A CLI só aceita uns segundos depois de o comando começar.
+25. **Codex: Mandar o comando em andamento para o segundo plano.** Uma mensagem curta entra no turno e pede para o agent seguir sem esperar o comando.
+26. **Oh My Pi: Mandar o comando em andamento para o segundo plano.** Uma mensagem curta entra no turno e solta o comando. A CLI também o solta sozinha depois de 60 segundos.
+27. **Antigravity: Mandar o comando em andamento para o segundo plano.** A CLI não tem um pedido para isso, e nem precisa: ela espera um comando por até 10 segundos e o deixa em segundo plano.
 
 <!-- /matriz:hoje -->
 
 No Antigravity, a tabela vale com o `av` no `PATH` do daemon. Sem ele, a CLI abre a cada mensagem, e **Enviar agora** espera o
-fim do turno, e somem os recursos que pedem algo à sessão aberta: servidores MCP, pergunta paralela e voltar. O mesmo vale para
+fim do turno, e somem os recursos que pedem algo à sessão aberta: servidores MCP, pergunta paralela, voltar e mandar um comando para o segundo plano. O mesmo vale para
 qualquer CLI com a sessão viva desligada.
 
 O app só mostra a ação que a CLI da conversa oferece. Como usar cada uma está em
-[Tela da tarefa](../guias/app/tarefa.md#voltar-ramificar-e-perguntar-em-paralelo).
+[Tela da tarefa](../guias/app/tarefa.md#voltar-ramificar-e-perguntar-em-paralelo) e, para o esforço e o segundo plano, no
+[campo da conversa](../guias/app/tarefa.md#campo-da-conversa).
 
 ## O que dá para acrescentar
 
@@ -123,12 +132,8 @@ Nenhum destes recursos existe no agent-vision. A tabela registra o que já se sa
 | Recurso | Claude Code | Codex | Oh My Pi | Antigravity |
 | --- | --- | --- | --- | --- |
 | O que ocupa o contexto, por parte | Falta fazer (1) | Não levantado | Não levantado | Não levantado |
-| Trocar o esforço sem reabrir a CLI | Falta fazer (2) | Falta fazer (3) | Falta fazer (4) | Não levantado |
 
 1. **Claude Code: O que ocupa o contexto, por parte.** Controle `get_context_usage`. Respondeu na 2.1.357, com MCP, skills e o resto em separado.
-2. **Claude Code: Trocar o esforço sem reabrir a CLI.** O Claude Desktop troca opções da sessão aberta por um controle. Não testado aqui.
-3. **Codex: Trocar o esforço sem reabrir a CLI.** O `turn/start` já leva o esforço de cada turno, mas o agent-vision ainda reabre a CLI quando ele muda.
-4. **Oh My Pi: Trocar o esforço sem reabrir a CLI.** Comando `set_thinking_level` do modo RPC. Não testado aqui.
 
 <!-- /matriz:proximos -->
 
@@ -146,6 +151,8 @@ o que a CLI responde vira os mesmos eventos (texto, ferramenta, resultado) em to
 | Protocolo | uma mensagem JSON por linha, mais mensagens de controle | JSON-RPC 2.0 | um comando JSON por linha | JSON por linha até a ponte; dela ao hub, Connect RPC em `127.0.0.1` |
 | Começar um turno | mensagem `user` | `turn/start` | `prompt` | `user` |
 | **Enviar agora** | mensagem `user` e o controle `interrupt` com `send_now` | `turn/steer` | `steer` | `steer` |
+| Trocar o esforço | controle `apply_flag_settings` | `thread/settings/update`, e o `turn/start` de cada turno | `set_thinking_level` | `effort` à ponte, que troca a variante do modelo |
+| **Mandar para o segundo plano** | controle `background_tasks` | `turn/steer` com uma mensagem curta | `steer` com uma mensagem curta | não tem |
 | Cancelar | controle `interrupt` | `turn/interrupt` e `thread/backgroundTerminals/clean` | `abort` | `interrupt`, que para também os subagents |
 | Servidores MCP | controle `mcp_status` | `mcpServerStatus/list` | não informa | `GetMcpServerStates` do hub |
 | Pergunta paralela | controle `side_question` | `thread/fork` temporário e um turno nele | outro `omp`, numa cópia do arquivo da sessão | `ForkConversation`, um turno na cópia e `DeleteCascadeTrajectory` |
@@ -174,6 +181,8 @@ O que cada nível de autonomia libera em cada CLI está em [Autonomia](autonomia
 
 ## Mais detalhes
 
+- [ADR 0061](../contribuir/decisoes/0061-conversa-com-comando-rodando.md): imagem, esforço e segundo plano com um comando
+  rodando.
 - [ADR 0059](../contribuir/decisoes/0059-pedidos-a-sessao-fora-de-um-turno.md): servidores MCP, pergunta paralela, voltar e
   ramificar.
 - [ADR 0058](../contribuir/decisoes/0058-matriz-de-compatibilidade.md): por que a matriz fica no código.

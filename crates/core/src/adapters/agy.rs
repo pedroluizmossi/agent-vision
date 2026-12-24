@@ -307,24 +307,22 @@ pub(crate) fn live_stop_task(id: &str, task: &str) -> String {
 /// O processo vivo serve para o próximo turno se a invocação não mudou (ignorando `--conversation`, que o processo
 /// já tem em memória depois do primeiro turno).
 pub(crate) fn live_reconcile(current: &Invocation, next: &Invocation) -> claude::session::Reconcile {
-    if strip_flag(&current.args, "--conversation") == strip_flag(&next.args, "--conversation")
-        && current.env == next.env
-        && current.program == next.program
-    {
-        claude::session::Reconcile::Keep(Vec::new())
-    } else {
-        claude::session::Reconcile::Reopen
-    }
+    super::live::reconcile_effort(AgentKind::Agy, current, next, |args| strip_flag(args, "--conversation"))
 }
 
-fn strip_flag<'a>(args: &'a [String], flag: &str) -> Vec<&'a str> {
+/// O esforço das mensagens seguintes: na ponte ele escolhe a variante do modelo, que vai em cada mensagem.
+pub(crate) fn live_set_effort(id: &str, effort: &str) -> String {
+    json!({ "type": "effort", "id": id, "effort": effort }).to_string()
+}
+
+fn strip_flag(args: &[&str], flag: &str) -> Vec<String> {
     let mut out = Vec::with_capacity(args.len());
     let mut i = 0;
     while i < args.len() {
         if args[i] == flag {
             i += 2;
         } else {
-            out.push(args[i].as_str());
+            out.push(args[i].to_owned());
             i += 1;
         }
     }
