@@ -3590,6 +3590,13 @@ esac"#
         assert_eq!(status, StatusCode::BAD_REQUEST);
 
         // Sem turno em andamento não há comando a soltar.
+        tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            while !manager.get_task(task.id).unwrap().status.is_settled() {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("a tarefa não terminou");
         let (status, body) = call(&app, Method::POST, &format!("/api/tasks/{}/background", task.id), None).await;
         assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("task_not_running")));
 
