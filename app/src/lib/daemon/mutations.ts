@@ -151,6 +151,11 @@ export function useUnqueueMessage() {
   });
 }
 
+/** Não mexe no cache: o comando aparece no segundo plano pelo barramento. */
+export function useMoveToBackground() {
+  return useMutation({ mutationFn: (id: string) => api.moveToBackground(id) });
+}
+
 /** "Enviar agora" e mudar a ordem das mensagens da fila (`to` presente). */
 export function useQueueAction() {
   const qc = useQueryClient();

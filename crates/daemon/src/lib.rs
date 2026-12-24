@@ -3589,6 +3589,10 @@ esac"#
         let (status, _) = call(&app, Method::POST, &messages, Some(json!({ "text": "x", "queue": true, "autonomy": "full" }))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
 
+        // Sem turno em andamento não há comando a soltar.
+        let (status, body) = call(&app, Method::POST, &format!("/api/tasks/{}/background", task.id), None).await;
+        assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("task_not_running")));
+
         // Token com escopo de tarefas não guarda anexo (grava arquivo no daemon), mas mexe na fila.
         let (_, token) = scoped_token(&app, &["tasks:write"]).await;
         let (status, _, _) = call_bytes(&app, &uri, "image/png", b"\x89PNG\r\n\x1a\n", &token).await;

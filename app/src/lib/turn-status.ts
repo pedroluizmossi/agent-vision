@@ -14,7 +14,7 @@ export type TurnStatus =
   | { kind: "retry"; retry: ProviderRetry }
   | { kind: "thinking" }
   | { kind: "writing" }
-  | { kind: "tool"; name: string; detail: string }
+  | { kind: "tool"; id: string; name: string; detail: string }
   | { kind: "working" };
 
 type ToolCall = Extract<MessagePart, { type: "tool-call" }>;
@@ -40,6 +40,6 @@ export function turnStatus(
   // Nas conversas gravadas até a 0.24, `file_change` e `web_search` do Codex nunca recebem resultado.
   const pending = last.parts.findLast((p): p is ToolCall =>
     p.type === "tool-call" && !answered.has(p.id) && p.name !== "file_change" && p.name !== "web_search");
-  if (pending) return { kind: "tool", name: pending.name, detail: toolSummary(pending.input) };
+  if (pending) return { kind: "tool", id: pending.id, name: pending.name, detail: toolSummary(pending.input) };
   return { kind: "working" };
 }

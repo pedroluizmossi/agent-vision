@@ -20,16 +20,18 @@ use crate::adapters::{Invocation, ParseState, Turn, agy, claude, codex, omp};
 use crate::model::{AgentKind, CacheTtl, TaskSpec};
 
 /// Invocação para abrir o processo de sessão viva do `spec.agent` (sempre com `stdin` vazio e aberto). `bridge`: o `av`, que
-/// serve de ponte para o Antigravity; sem ele, essa CLI não tem sessão viva (`Manager::live_enabled`).
+/// serve de ponte para o Antigravity; sem ele, essa CLI não tem sessão viva (`Manager::live_enabled`). `attachments`: a pasta
+/// de anexos da tarefa, para a CLI que só libera pastas na abertura (o Claude Code).
 pub(crate) fn invocation(
     spec: &TaskSpec,
     program: PathBuf,
     turn: &Turn,
     cache_ttl: Option<CacheTtl>,
     bridge: Option<&Path>,
+    attachments: &Path,
 ) -> Invocation {
     match spec.agent {
-        AgentKind::ClaudeCode => claude::with_cache_ttl(session::invocation(spec, program, turn), cache_ttl),
+        AgentKind::ClaudeCode => claude::with_cache_ttl(session::invocation(spec, program, turn, attachments), cache_ttl),
         AgentKind::Agy => agy::live_invocation(spec, program, turn, bridge.unwrap_or(Path::new("av"))),
         AgentKind::Omp => omp::live_invocation(spec, program, turn),
         AgentKind::Codex => codex::live_invocation(spec, program, turn),
@@ -43,6 +45,57 @@ pub(crate) fn reconcile(agent: AgentKind, current: &Invocation, next: &Invocatio
         AgentKind::Agy => agy::live_reconcile(current, next),
         AgentKind::Omp => omp::live_reconcile(current, next),
         AgentKind::Codex => codex::live_reconcile(current, next),
+    }
+}
+
+/// A invocação que descreve o processo depois de `control` aceito ([`session::applied`]).
+pub(crate) fn applied(agent: AgentKind, current: &Invocation, control: &Control) -> Invocation {
+    let (AgentKind::Codex | AgentKind::Omp, Control::SetEffort(effort)) = (agent, control) else {
+        return session::applied(current, std::slice::from_ref(control));
+    };
+    let (args, _) = split_effort(agent, &current.args);
+    let mut args: Vec<String> = args.into_iter().map(str::to_owned).collect();
+    args.extend(match agent {
+        AgentKind::Codex => vec!["-c".to_owned(), format!("{CODEX_EFFORT}\"{effort}\"")],
+        _ => vec![format!("{OMP_EFFORT}{effort}")],
+    });
+    Invocation { args, ..current.clone() }
+}
+
+const CODEX_EFFORT: &str = "model_reasoning_effort=";
+const OMP_EFFORT: &str = "--thinking=";
+
+/// Os argumentos sem o esforço, e o esforço.
+fn split_effort(agent: AgentKind, args: &[String]) -> (Vec<&str>, Option<&str>) {
+    let mut rest: Vec<&str> = Vec::with_capacity(args.len());
+    let mut effort = None;
+    let mut it = args.iter().map(String::as_str);
+    while let Some(arg) = it.next() {
+        match agent {
+            AgentKind::Codex if arg.starts_with(CODEX_EFFORT) => {
+                // O `-c` que o anunciou.
+                rest.pop();
+                effort = Some(arg[CODEX_EFFORT.len()..].trim_matches('"'));
+            }
+            AgentKind::Omp if arg.starts_with(OMP_EFFORT) => effort = Some(&arg[OMP_EFFORT.len()..]),
+            AgentKind::Agy | AgentKind::ClaudeCode if arg == "--effort" => effort = it.next(),
+            _ => rest.push(arg),
+        }
+    }
+    (rest, effort)
+}
+
+/// [`reconcile`] nas CLIs em que só o esforço muda sem reabrir. `stable` tira o que o processo já tem em memória depois do
+/// primeiro turno. Voltar ao padrão (sem esforço) reabre: nenhuma delas tem um pedido para isso.
+pub(crate) fn reconcile_effort(agent: AgentKind, current: &Invocation, next: &Invocation, stable: impl Fn(&[&str]) -> Vec<String>) -> Reconcile {
+    let ((a, before), (b, after)) = (split_effort(agent, &current.args), split_effort(agent, &next.args));
+    if stable(&a) != stable(&b) || current.env != next.env || current.program != next.program {
+        return Reconcile::Reopen;
+    }
+    match (before, after) {
+        (x, y) if x == y => Reconcile::Keep(Vec::new()),
+        (_, Some(effort)) => Reconcile::Keep(vec![Control::SetEffort(effort.to_owned())]),
+        (_, None) => Reconcile::Reopen,
     }
 }
 
@@ -150,9 +203,37 @@ pub(crate) fn control_line(agent: AgentKind, id: &str, control: &Control, codex_
         (AgentKind::ClaudeCode, _) => Some(session::control(id, control)),
         (AgentKind::Codex, Control::StopTask(item)) => codex::live_stop_command(id, codex_state, item),
         (AgentKind::Agy, Control::StopTask(task)) => Some(agy::live_stop_task(id, task)),
+        (AgentKind::Codex, Control::SetEffort(effort)) => codex::live_set_effort(id, codex_state, effort),
+        (AgentKind::Omp, Control::SetEffort(effort)) => Some(omp::live_set_effort(id, effort)),
+        (AgentKind::Agy, Control::SetEffort(effort)) => Some(agy::live_set_effort(id, effort)),
         _ => None,
     }
 }
+
+/// Como passar para o segundo plano o comando que segura o turno, para o agent voltar a responder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ToBackground {
+    /// Um pedido próprio ([`Control::Background`]), sem mensagem.
+    Control,
+    /// Só uma mensagem no meio do turno ([`SendNow::Steer`]) solta o comando ([`BACKGROUND_MESSAGE`]).
+    Message,
+    /// A CLI não tem um pedido, e nenhum comando a segura por mais que alguns segundos.
+    Alone,
+}
+
+pub(crate) fn to_background(agent: AgentKind) -> ToBackground {
+    match agent {
+        AgentKind::ClaudeCode => ToBackground::Control,
+        AgentKind::Codex | AgentKind::Omp => ToBackground::Message,
+        AgentKind::Agy => ToBackground::Alone,
+    }
+}
+
+/// A mensagem que solta o comando em [`ToBackground::Message`]. Sem o pedido de encerrar o turno, o modelo volta a esperar o
+/// comando (conferido com o Codex 0.179.0 e o Oh My Pi 19.8.6).
+pub(crate) const BACKGROUND_MESSAGE: &str = "Deixe o comando em andamento rodando em segundo plano: não espere por ele, não o \
+    encerre e não o rode de novo. Se houver mais o que fazer sem o resultado dele, siga; senão, encerre o turno agora dizendo \
+    em uma frase o que ficou rodando.";
 
 /// A CLI abre um turno quando um comando em segundo plano acaba. Nas outras, acabou o último, acabou o trabalho.
 pub(crate) fn wakes_after_background(agent: AgentKind) -> bool {
@@ -228,6 +309,35 @@ mod last_message_tests {
             };
             assert_eq!(results(first).len(), 1, "{agent:?}");
             assert_eq!(results(second), [None], "{agent:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn o_esforco_muda_sem_reabrir_em_toda_cli() {
+        for agent in [AgentKind::Codex, AgentKind::Omp, AgentKind::Agy, AgentKind::ClaudeCode] {
+            let inv = |effort: Option<&str>, model: Option<&str>| {
+                let spec: TaskSpec = serde_json::from_value(serde_json::json!({
+                    "agent": agent, "prompt": "p", "cwd": "/tmp", "autonomy": "full", "effort": effort, "model": model,
+                }))
+                .unwrap();
+                invocation(&spec, "cli".into(), &Turn::first(&spec), None, None, Path::new("/anexos"))
+            };
+            let high = Control::SetEffort("high".into());
+            for from in [None, Some("low")] {
+                let open = inv(from, None);
+                assert_eq!(reconcile(agent, &open, &inv(Some("high"), None)), Reconcile::Keep(vec![high.clone()]), "{agent:?}");
+                let now = applied(agent, &open, &high);
+                assert_eq!(reconcile(agent, &now, &inv(Some("high"), None)), Reconcile::Keep(Vec::new()), "{agent:?}");
+                assert_eq!(reconcile(agent, &now, &inv(None, None)), Reconcile::Reopen, "{agent:?}");
+            }
+            if agent != AgentKind::ClaudeCode {
+                assert_eq!(reconcile(agent, &inv(None, None), &inv(Some("high"), Some("outro"))), Reconcile::Reopen, "{agent:?}");
+            }
         }
     }
 }

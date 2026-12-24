@@ -111,6 +111,7 @@ export {
   useRetryTask,
   useTaskTree,
   useAnswerQuestion, useSendMessage,
+  useMoveToBackground,
   useUnqueueMessage,
   useQueueAction,
   useAnswerPermission,

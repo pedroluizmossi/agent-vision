@@ -5,7 +5,7 @@ import type { UIMessage } from "@tanstack/ai";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
-import { ArrowDownIcon, ArrowUpIcon, BrainIcon, CheckIcon, HourglassIcon, ListPlusIcon, LoaderCircleIcon, PencilIcon, RotateCcwIcon, SendHorizontalIcon, ShieldQuestionIcon, SquareIcon, XIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, BrainIcon, CornerRightDownIcon, CheckIcon, HourglassIcon, ListPlusIcon, LoaderCircleIcon, PencilIcon, RotateCcwIcon, SendHorizontalIcon, ShieldQuestionIcon, SquareIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
@@ -21,7 +21,7 @@ import { AGENT_LABEL, api, isIdle, isSettled, type Attachment, type Autonomy, ty
 import type { ProviderRetry } from "@/bindings/core";
 import { optionAnswer, questionsForUser } from "@/lib/asked-question";
 import { nextMode } from "@/lib/autonomy";
-import { useBots, useCancelTask, useClaudeAccounts, useModels, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage } from "@/lib/daemon";
+import { useAgentFeature, useBots, useCancelTask, useClaudeAccounts, useModels, useMoveToBackground, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage } from "@/lib/daemon";
 import { botMention } from "@/lib/bot-mention";
 import { useContextDraft } from "./ContextChips";
 import type { BotContinuation } from "./BotRequestCards";
@@ -44,7 +44,8 @@ import { useFlip } from "@/lib/use-flip";
 import type { Startup } from "@/lib/agent-startup";
 import { StartupHelp } from "./StartupHelp";
 import { useTaskDraft } from "@/lib/task-workspace";
-import { answeredAsChosen, changedOptions, type LastRequest, type TurnOptions } from "@/lib/task-chat";
+import { runsCommand } from "@/lib/permissions";
+import { answeredAsChosen, changedOptions, queuedEffort, type LastRequest, type TurnOptions } from "@/lib/task-chat";
 import { ComposerLine, LineAutonomy } from "./ComposerLine";
 import {
   AttachButton,
@@ -165,6 +166,9 @@ export function Composer({
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [options, setOptions] = useState<TurnOptions>({});
+  const has = useAgentFeature();
+  // Rodando, só o esforço muda, e a partir do que a fila já pediu.
+  const turnBase = running ? { ...task, effort: queuedEffort(task) } : task;
   const canSubmit = !blocked && !sending && !draft.uploading && (text.trim() !== "" || draft.ready.length > 0);
   const warm = useWarmOnTyping(task, !blocked);
   const accounts = useClaudeAccounts(task.agent === "claude_code").data?.accounts;
@@ -261,7 +265,7 @@ export function Composer({
       return;
     }
     const ready = draft.ready;
-    const turn = running ? {} : changedOptions(task, options);
+    const turn = changedOptions(turnBase, running ? { effort: options.effort } : options);
     const kept = draft.take();
     setText("");
     keys.reset();
@@ -269,7 +273,7 @@ export function Composer({
       giveBack(value);
       draft.restore(kept);
     }, context.hasItems).then((sent) => {
-      if (sent && !running) setOptions({});
+      if (sent) setOptions(running ? ({ effort: _, ...rest }) => rest : {});
     });
   };
 
@@ -326,7 +330,11 @@ export function Composer({
             </label>
           </div>
         )}
-        {status && status.kind !== "working" && <TurnStatusLine status={status} question={permission?.tool === QUESTION_TOOL} />}
+        {status && status.kind !== "working" && <TurnStatusLine
+            status={status} question={permission?.tool === QUESTION_TOOL}
+            action={status.kind === "tool" && runsCommand(status.name) && has(task.agent, "to_background")
+              ? <ToBackgroundButton key={status.id} taskId={task.id} /> : null}
+          />}
         {failedTurn && lastRequest && canContinue && !closed && (
           <div>
             <Button
@@ -359,8 +367,9 @@ export function Composer({
           }
           end={
             <>
-              {!running && !blocked && (
-                <TurnOptionsButton agent={task.agent} base={task} options={options} setOptions={chooseOptions} />
+              {!blocked && (!running || has(task.agent, "live_effort")) && (
+                <TurnOptionsButton agent={task.agent} base={turnBase} options={running ? { effort: options.effort } : options} effortOnly={running}
+                  setOptions={running ? ({ effort }) => setOptions({ ...options, effort }) : chooseOptions} />
               )}
               {running && stopper.can && (
                 <Button
@@ -482,7 +491,32 @@ function retryLine(retry: ProviderRetry, t: TFunction) {
   return next - Date.parse(retry.at) >= 5_000 ? `${text} · ${t("task.turn.retryAt", { when: timeOfDay(retry.next_at!) })}` : text;
 }
 
-function TurnStatusLine({ status, question = false }: { status: TurnStatus; question?: boolean }) {
+/** Quanto um comando segura o agent antes de o botão aparecer: os curtos acabam antes, e o botão só piscaria. */
+const TO_BACKGROUND_DELAY_MS = 3000;
+
+/** Solta o agent do comando em andamento, como o Ctrl+B do terminal. */
+function ToBackgroundButton({ taskId }: { taskId: string }) {
+  const { t } = useTranslation();
+  const move = useMoveToBackground();
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setShown(true), TO_BACKGROUND_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!shown) return null;
+  return (
+    <Button
+      className="text-muted-fg hover:text-fg h-auto shrink-0 gap-1 border-transparent bg-transparent px-1.5 py-0.5 text-xs shadow-none"
+      title={t("task.turn.toBackgroundHint")}
+      disabled={move.isPending || move.isSuccess}
+      onClick={() => move.mutate(taskId, { onError: (e) => toast.error(t("task.turn.toBackgroundError"), { description: e.message }) })}
+    >
+      <CornerRightDownIcon aria-hidden /> {t("task.turn.toBackground")}
+    </Button>
+  );
+}
+
+function TurnStatusLine({ status, question = false, action = null }: { status: TurnStatus; question?: boolean; action?: React.ReactNode }) {
   const { t } = useTranslation();
   const spin = "animate-spin motion-reduce:animate-none";
   const [icon, text, detail, tone] =
@@ -494,11 +528,14 @@ function TurnStatusLine({ status, question = false }: { status: TurnStatus; ques
     : status.kind === "tool" ? [<LoaderCircleIcon key="i" className={spin} />, t("task.turn.tool", { tool: status.name }), status.detail, "text-muted-fg"]
     : [<LoaderCircleIcon key="i" className={spin} />, t("task.turn.working"), null, "text-muted-fg"];
   return (
-    <p role="status" className={cx("flex min-w-0 items-center gap-2 text-xs [&_svg]:size-3.5 [&_svg]:shrink-0", tone)}>
-      <span aria-hidden className="flex">{icon}</span>
-      <span className="shrink-0">{text}</span>
-      {detail && <span className="min-w-0 truncate font-mono" title={detail}>{detail}</span>}
-    </p>
+    <div className="flex min-w-0 items-center gap-2 [&_svg]:size-3.5 [&_svg]:shrink-0">
+      <p role="status" className={cx("flex min-w-0 items-center gap-2 text-xs", tone)}>
+        <span aria-hidden className="flex">{icon}</span>
+        <span className="shrink-0">{text}</span>
+        {detail && <span className="min-w-0 truncate font-mono" title={detail}>{detail}</span>}
+      </p>
+      {action}
+    </div>
   );
 }
 
@@ -579,6 +616,11 @@ function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => voi
             {item.at_turn_end && task.status === "running" && (
               <span role="status" className="text-muted-fg shrink-0 text-xs" title={t("task.queue.atTurnEndHint", { agent: AGENT_LABEL[task.agent] })}>
                 {t("task.queue.atTurnEnd")}
+              </span>
+            )}
+            {item.effort !== undefined && (
+              <span className="text-muted-fg shrink-0 text-xs">
+                {t("task.queue.effort", { effort: item.effort ? t(`delegate.effort.${item.effort}`, { defaultValue: item.effort }) : t("task.composer.defaultModelShort") })}
               </span>
             )}
             {!!item.attachments?.length && (

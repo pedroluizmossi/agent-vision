@@ -34,7 +34,7 @@ test("pensando, escrevendo, a ferramenta que ainda não respondeu, ou só trabal
     { type: "tool-result", toolCallId: "c1", content: "ok", state: "complete" },
     { type: "tool-call", id: "c2", name: "Bash", input: { command: "cargo test" }, state: "input-complete" },
   ] as UIMessage["parts"];
-  expect(turnStatus(running, [assistant(parts)])).toEqual({ kind: "tool", name: "Bash", detail: "cargo test" });
+  expect(turnStatus(running, [assistant(parts)])).toEqual({ kind: "tool", id: "c2", name: "Bash", detail: "cargo test" });
   // `file_change` e `web_search` do Codex chegam prontos, sem resultado: não prendem o estado.
   const codex = [
     { type: "tool-call", id: "call-3", name: "file_change", input: { changes: [] }, state: "input-complete" },

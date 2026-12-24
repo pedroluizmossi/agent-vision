@@ -83,7 +83,7 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
     entre as duas coisas.
 - `manager/live.rs` (ADR 0028): a sessão viva, um processo da CLI por tarefa mantido entre os turnos, no
   mapa `live` (trava folha, como `running`). O que muda de uma CLI para outra no meio do turno (entregar mensagem,
-  encerrar comandos) sai de `adapters/live.rs` (ADR 0052), e o teste `parity` compara as quatro. **Só o `Manager`
+  encerrar comandos, soltar o agent de um comando, trocar o esforço) sai de `adapters/live.rs` (ADRs 0052 e 0061), e o teste `parity` compara as quatro. **Só o `Manager`
   escreve no stdin, e nunca duas mensagens sem um `result` entre elas**, fora o "enviar agora" da fila (ADR 0030). Todo turno, também o que a
   CLI abre sozinha, passa por `start_turn` e por `close_turn`. A resposta do `initialize` (com a conta) nunca vai
   para log, evento ou banco. Ocupar, soltar, aquecer e fechar o processo: regras no `//!`.

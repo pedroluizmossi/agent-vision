@@ -13,6 +13,12 @@ export interface TurnOptions {
   effort?: string;
 }
 
+/** O esforço que a próxima mensagem encontra: o da última da fila que o muda, ou o da tarefa. */
+export function queuedEffort(task: Pick<Task, "effort" | "queue">): string | null {
+  const queued = task.queue?.findLast((item) => item.effort !== undefined)?.effort;
+  return queued === undefined ? task.effort : queued || null;
+}
+
 /** Só o que mudou em relação à tarefa vai no envio. */
 export function changedOptions(task: Pick<Task, "autonomy" | "model" | "effort">, options: TurnOptions): TurnOptions {
   const out: TurnOptions = {};
@@ -136,7 +142,8 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
           id: task.id,
           text,
           ...(attachments.length ? { attachments: attachments.map((a) => a.name) } : {}),
-          ...(running ? { queue: true } : options),
+          // Na fila só o esforço vai com a mensagem.
+          ...(running ? { queue: true, ...(options.effort === undefined ? {} : { effort: options.effort }) } : options),
         });
       } catch (err) {
         setOptimistic(null);

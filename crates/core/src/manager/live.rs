@@ -155,6 +155,10 @@ enum Cmd {
     Watch(String, mpsc::UnboundedSender<serde_json::Value>),
     /// Um controle, com quem espera a resposta (só sucesso ou erro, nunca o payload).
     Control(Control, Option<oneshot::Sender<Result<(), String>>>),
+    /// Se algo segura o turno e a CLI pode passar para o segundo plano (`ParseState::foreground`).
+    HoldsTurn(oneshot::Sender<bool>),
+    /// Um aviso para o turno preso, ou para o log.
+    Notice(String),
     /// Encerra todos os comandos da sessão ([`adapters::live::leaves_commands`]), com quem espera a confirmação.
     StopCommands(oneshot::Sender<Result<(), String>>),
     /// A resposta do usuário a um pedido de permissão aberto, pelo `request_id`.
@@ -263,15 +267,40 @@ impl LiveHandle {
         }
     }
 
-    /// O que o processo tem agora: modo de permissão e modelo depois dos controles aceitos.
+    /// O que o processo tem agora: modo de permissão, modelo e esforço depois dos controles aceitos.
     pub(super) fn current(&self) -> Invocation {
         self.current.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
-    /// O controle voltou com sucesso: o processo passa a ter o modo ou o modelo dele.
+    /// O controle voltou com sucesso: o processo passa a ter o modo, o modelo ou o esforço dele.
     pub(super) fn applied(&self, control: &Control) {
         let mut current = self.current.lock().unwrap_or_else(|p| p.into_inner());
-        *current = session::applied(&current, std::slice::from_ref(control));
+        *current = adapters::live::applied(self.agent, &current, control);
+    }
+
+    /// Manda um controle antes de uma mensagem que vai em seguida, sem esperar a resposta: a CLI lê os dois na ordem. Aceito,
+    /// vale para a [`adapters::live::reconcile`]; recusado, o turno avisa, e o seguinte pede de novo.
+    pub(super) fn adopt(&self, control: Control) {
+        let (tx, rx) = oneshot::channel();
+        if self.cmd.send(Cmd::Control(control.clone(), Some(tx))).is_err() {
+            return;
+        }
+        let handle = self.clone();
+        tokio::spawn(async move {
+            match rx.await {
+                Ok(Ok(())) => handle.applied(&control),
+                Ok(Err(reason)) => {
+                    let _ = handle.cmd.send(Cmd::Notice(format!("o {} não aceitou a mudança de esforço agora ({reason})", handle.agent.label())));
+                }
+                Err(_) => {}
+            }
+        });
+    }
+
+    /// Algo segura o turno agora, e a CLI pode passar para o segundo plano.
+    pub(super) async fn holds_turn(&self) -> bool {
+        let (tx, rx) = oneshot::channel();
+        self.cmd.send(Cmd::HoldsTurn(tx)).is_ok() && rx.await.unwrap_or(false)
     }
 
     /// Prende um turno ao processo. `None`: o processo já fechou.
@@ -490,8 +519,8 @@ impl Manager {
     }
 
     /// A invocação do processo vivo deste turno.
-    pub(super) fn live_invocation(&self, spec: &crate::model::TaskSpec, program: std::path::PathBuf, turn: &adapters::Turn, ttl: Option<crate::model::CacheTtl>) -> Invocation {
-        adapters::live::invocation(spec, program, turn, ttl, self.inner.agy_bridge.get().map(std::path::PathBuf::as_path))
+    pub(super) fn live_invocation(&self, id: Uuid, spec: &crate::model::TaskSpec, program: std::path::PathBuf, turn: &adapters::Turn, ttl: Option<crate::model::CacheTtl>) -> Invocation {
+        adapters::live::invocation(spec, program, turn, ttl, self.inner.agy_bridge.get().map(std::path::PathBuf::as_path), &self.attachments_dir(id))
     }
 
     /// O token do MCP do processo vivo da tarefa: o turno seguinte usa o mesmo, porque a `--mcp-config` foi fixada
@@ -747,7 +776,7 @@ impl Manager {
             asks_user: Self::asks_user(&task),
         };
         let ttl = off_runtime(|| self.cache_ttl_for(&spec));
-        let inv = self.live_invocation(&spec, program, &turn, ttl);
+        let inv = self.live_invocation(id, &spec, program, &turn, ttl);
         let cmd = self.agent_command(&spec, &inv);
         // Só aqui, sem nada que possa parar no meio até o `live_open`, que passa a responder pelo lugar.
         if !self.live_reserve_free() {
@@ -871,6 +900,13 @@ impl Manager {
         spec: &crate::model::TaskSpec,
         turn: &adapters::Turn,
     ) -> Result<(LiveHandle, mpsc::UnboundedReceiver<Out>, u64), String> {
+        // Antes de a CLI abrir: ela só libera a pasta que já existe (`session::invocation`).
+        let attachments = self.attachments_dir(id);
+        if agent == AgentKind::ClaudeCode
+            && let Err(e) = off_runtime(|| std::fs::create_dir_all(&attachments))
+        {
+            tracing::warn!(task = %id, "não deu para criar a pasta de anexos: {e}");
+        }
         let mut child = match crate::process::spawn_agent(&mut cmd) {
             Ok(child) => child,
             Err(e) => {
@@ -1222,7 +1258,10 @@ fn refuse_closing(cmd: Cmd) {
         Cmd::Query(_, reply) => {
             let _ = reply.send(Err("o processo está fechando".into()));
         }
-        Cmd::Watch(..) | Cmd::Attach(..) | Cmd::Detach(..) | Cmd::Write(_) | Cmd::Control(_, None) | Cmd::Close(_) => {}
+        Cmd::HoldsTurn(reply) => {
+            let _ = reply.send(false);
+        }
+        Cmd::Notice(_) | Cmd::Watch(..) | Cmd::Attach(..) | Cmd::Detach(..) | Cmd::Write(_) | Cmd::Control(_, None) | Cmd::Close(_) => {}
     }
 }
 
@@ -1413,6 +1452,10 @@ impl Actor {
                     }
                 }
             }
+            Cmd::HoldsTurn(reply) => {
+                let _ = reply.send(!self.state.foreground.is_empty());
+            }
+            Cmd::Notice(text) => self.deliver(Out::Notice(text)),
             Cmd::StopCommands(reply) => {
                 self.next += 1;
                 let id = format!("av-{}", self.next);

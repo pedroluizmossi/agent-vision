@@ -22,7 +22,8 @@
 //!   `Runner` antes do evento ir ao banco ([`Manager::keep_tool_images`]): nome `<32 hex do SHA-256>-ferramenta.<ext>`,
 //!   tipo pela assinatura dos bytes, até [`MAX_ATTACHMENT_BYTES`]. O banco e o app só veem o nome, e o app as busca
 //!   pela mesma rota dos anexos.
-//! - Autonomia, modelo e esforço mudados numa mensagem ficam no `spec` e valem do turno em diante.
+//! - Autonomia, modelo e esforço mudados numa mensagem ficam no `spec` e valem do turno em diante. Na fila vai só o
+//!   esforço (`QueuedMessage::effort`), que vale quando a mensagem sai.
 //!   Numa subtarefa a autonomia nunca passa da do pai (`Manager::delegate`).
 
 use std::path::PathBuf;
@@ -35,6 +36,7 @@ use crate::model::{Attachment, Autonomy, BusMessage, DeliveryReason, EventKind, 
 
 use super::{Manager, ManagerError, Result};
 use crate::store::deliveries::TurnStart;
+use crate::store::off_runtime;
 
 /// Maior anexo aceito.
 pub const MAX_ATTACHMENT_BYTES: usize = 10 << 20;
@@ -44,6 +46,8 @@ pub const MAX_ATTACHMENTS: usize = 8;
 pub const MAX_QUEUE: usize = 20;
 /// Quanto um anexo guardado antes da tarefa espera o envio.
 pub const PENDING_TTL_HOURS: u64 = 24;
+/// Quanto o pedido de segundo plano espera a CLI registrar o comando que acabou de começar.
+const BACKGROUND_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// Pasta dos anexos que ainda não têm tarefa (nunca colide com um id de tarefa).
 const PENDING_DIR: &str = "pending";
 /// Lista dos anexos da primeira mensagem, na pasta da tarefa (nunca colide com um anexo, que começa com 32 hex).
@@ -79,6 +83,21 @@ pub struct MessageOptions {
     pub model: Option<String>,
     /// Novo esforço de raciocínio, do turno em diante (`Some("")` volta ao padrão do modelo).
     pub effort: Option<String>,
+}
+
+impl From<&QueuedMessage> for MessageOptions {
+    fn from(item: &QueuedMessage) -> Self {
+        Self { attachments: item.attachments.clone(), effort: item.effort.clone(), ..Self::default() }
+    }
+}
+
+/// O esforço pedido, limpo. `Some("")`: o padrão do modelo.
+fn clean_effort(effort: Option<String>) -> Result<Option<String>> {
+    let Some(effort) = effort.map(|e| e.trim().to_owned()) else { return Ok(None) };
+    if !effort.is_empty() && !crate::model::valid_effort(&effort) {
+        return Err(ManagerError::Invalid(format!("esforço inválido: {effort}")));
+    }
+    Ok(Some(effort))
 }
 
 /// Quem abre o turno.
@@ -439,12 +458,8 @@ impl Manager {
             }
             task.spec.model = (!model.is_empty()).then(|| model.to_owned());
         }
-        if let Some(effort) = options.effort {
-            let effort = effort.trim();
-            if !effort.is_empty() && !crate::model::valid_effort(effort) {
-                return Err(ManagerError::Invalid(format!("esforço inválido: {effort}")));
-            }
-            task.spec.effort = (!effort.is_empty()).then(|| effort.to_owned());
+        if let Some(effort) = clean_effort(options.effort)? {
+            task.spec.effort = Some(effort).filter(|e| !e.is_empty());
         }
         let program = self.program_for(task.spec.agent)?;
         task.status = TaskStatus::Queued;
@@ -531,18 +546,24 @@ impl Manager {
     /// Mensagem do usuário que espera a vez: com a tarefa parada vai na hora (como
     /// [`Manager::send_message_with`]); rodando, entra na fila e sai no fim do turno.
     pub fn queue_message(&self, id: Uuid, text: String, attachments: Vec<Attachment>) -> Result<Task> {
-        let _claim = self.inner.claims.lock(id);
-        self.queue_locked(id, text, attachments)
+        self.queue_message_with(id, text, attachments, None)
     }
 
-    pub(super) fn queue_locked(&self, id: Uuid, text: String, attachments: Vec<Attachment>) -> Result<Task> {
+    /// [`Manager::queue_message`] com o esforço que vale desta mensagem em diante.
+    pub fn queue_message_with(&self, id: Uuid, text: String, attachments: Vec<Attachment>, effort: Option<String>) -> Result<Task> {
+        let _claim = self.inner.claims.lock(id);
+        self.queue_locked(id, text, attachments, effort)
+    }
+
+    pub(super) fn queue_locked(&self, id: Uuid, text: String, attachments: Vec<Attachment>, effort: Option<String>) -> Result<Task> {
         validate_message(&text, &attachments)?;
+        let effort = clean_effort(effort)?;
         let task = self.get_task(id)?;
         let busy = !task.status.is_idle() || self.engaged(id);
         if !busy && task.queue.is_empty() {
-            return self.send_locked(id, text, MessageOptions { attachments, ..Default::default() }, TurnOrigin::User);
+            return self.send_locked(id, text, MessageOptions { attachments, effort, ..Default::default() }, TurnOrigin::User);
         }
-        let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, created_at: Utc::now(), at_turn_end: false };
+        let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, effort, created_at: Utc::now(), at_turn_end: false };
         let (task, _) = self
             .inner
             .store
@@ -651,24 +672,87 @@ impl Manager {
     /// recebe mensagem no meio, ela sai no fim dele, a primeira, e a fila diz isso (`QueuedMessage::at_turn_end`).
     pub fn send_queued_now(&self, id: Uuid, item: Uuid) -> Result<Task> {
         let _claim = self.inner.claims.lock(id);
+        self.send_queued_now_locked(id, item)
+    }
+
+    fn send_queued_now_locked(&self, id: Uuid, item: Uuid) -> Result<Task> {
         let task = self.get_task(id)?;
         let queued = task.queue.iter().find(|q| q.id == item).cloned().ok_or_else(|| ManagerError::Invalid("a mensagem não está mais na fila".into()))?;
         if task.status.is_idle() && !self.engaged(id) {
-            let sent = self.send_locked(id, queued.text, MessageOptions { attachments: queued.attachments, ..Default::default() }, TurnOrigin::User)?;
+            let sent = self.send_locked(id, queued.text.clone(), MessageOptions::from(&queued), TurnOrigin::User)?;
             self.remove_queued(id, item);
             return Ok(self.get_task(id).unwrap_or(sent));
         }
         self.move_queued_locked(id, item, 0)?;
-        let at_turn_end = !self.live_open_for(id);
-        let marked = self.inner.store.update_task(id, |task| {
-            let Some(queued) = task.queue.iter_mut().find(|q| q.id == item) else { return false };
-            std::mem::replace(&mut queued.at_turn_end, at_turn_end) != at_turn_end
-        })?;
-        let (task, _) = marked.ok_or(ManagerError::NotFound(id))?;
+        let (task, _) = self.mark_at_turn_end(id, item, !self.live_open_for(id))?;
         self.inner.send_now.lock().unwrap().insert(id, item);
         // O `Runner` acorda com a tarefa mudando, também quando a fila já estava nessa ordem.
         self.publish(BusMessage::TaskUpdated(task.clone()));
         Ok(task)
+    }
+
+    /// Diz na fila se a mensagem só sai no fim do turno. Devolve se mudou.
+    fn mark_at_turn_end(&self, id: Uuid, item: Uuid, at_turn_end: bool) -> Result<(Task, bool)> {
+        let marked = self.inner.store.update_task(id, |task| {
+            let Some(queued) = task.queue.iter_mut().find(|q| q.id == item) else { return false };
+            std::mem::replace(&mut queued.at_turn_end, at_turn_end) != at_turn_end
+        })?;
+        marked.ok_or(ManagerError::NotFound(id))
+    }
+
+    /// A mensagem podia sair agora, mas o processo aberto não serve para ela.
+    pub(super) fn waits_turn_end(&self, id: Uuid, item: Uuid) {
+        match self.mark_at_turn_end(id, item, true) {
+            Ok((task, true)) => self.publish(BusMessage::TaskUpdated(task)),
+            Ok(_) => {}
+            Err(e) => tracing::warn!(task = %id, "não deu para marcar a mensagem da fila: {e}"),
+        }
+    }
+
+    /// Passa para o segundo plano o que segura o turno (um comando, um subagent), para o agent voltar a responder, como o
+    /// Ctrl+B do terminal. Na CLI que só solta o comando com uma mensagem, ela entra no turno em andamento
+    /// ([`crate::adapters::live::ToBackground`]).
+    pub async fn move_to_background(&self, id: Uuid) -> Result<()> {
+        use crate::adapters::live::{BACKGROUND_MESSAGE, ToBackground, to_background};
+        let task = off_runtime(|| self.get_task(id))?;
+        if task.status != TaskStatus::Running {
+            return Err(ManagerError::NotRunning(id));
+        }
+        let nothing = || ManagerError::Invalid("nenhum comando segura o agent agora".into());
+        if task.waiting.is_some() {
+            return Err(nothing());
+        }
+        let handle = self.live_handle(id).ok_or_else(|| ManagerError::Invalid("esta tarefa roda sem a sessão viva: não há como soltar o comando".into()))?;
+        match to_background(task.spec.agent) {
+            ToBackground::Alone => {
+                Err(ManagerError::Invalid(format!("o {} já passa os comandos longos para o segundo plano sozinho", task.spec.agent.label())))
+            }
+            ToBackground::Control => {
+                // A CLI registra o comando uns segundos depois de ele começar.
+                let until = tokio::time::Instant::now() + BACKGROUND_WAIT;
+                while !handle.holds_turn().await {
+                    if tokio::time::Instant::now() >= until {
+                        return Err(nothing());
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                }
+                handle.control(crate::adapters::claude::session::Control::Background, super::live::CONTROL_TIMEOUT).await.map_err(ManagerError::Invalid)
+            }
+            ToBackground::Message => off_runtime(|| {
+                let _claim = self.inner.claims.lock(id);
+                let task = self.get_task(id)?;
+                if task.status != TaskStatus::Running {
+                    return Err(ManagerError::NotRunning(id));
+                }
+                // Um segundo clique, ou uma mensagem que já vai entrar no turno e solta o comando do mesmo jeito.
+                if self.wants_send_now(id).is_some() {
+                    return Ok(());
+                }
+                let task = self.queue_locked(id, BACKGROUND_MESSAGE.into(), Vec::new(), None)?;
+                let item = task.queue.last().map(|q| q.id).ok_or_else(nothing)?;
+                self.send_queued_now_locked(id, item).map(|_| ())
+            }),
+        }
     }
 
     /// A mensagem que o usuário mandou entregar já, se ela ainda é a primeira da fila.
@@ -691,7 +775,7 @@ impl Manager {
         if held || self.engaged(id) {
             return;
         }
-        match self.send_locked(id, next.text.clone(), MessageOptions { attachments: next.attachments.clone(), ..Default::default() }, TurnOrigin::User) {
+        match self.send_locked(id, next.text.clone(), MessageOptions::from(&next), TurnOrigin::User) {
             Ok(_) => self.remove_queued(id, next.id),
             Err(e) => tracing::warn!(task = %id, "a mensagem da fila não foi enviada: {e}"),
         }

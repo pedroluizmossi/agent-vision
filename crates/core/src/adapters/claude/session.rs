@@ -15,7 +15,7 @@
 //!   `result` entre elas, fora a que vai seguida de [`Control::SendNow`].
 //! - Formatos conferidos com a CLI real (2.1.334); as linhas estão em `fixtures/claude_live_*.jsonl`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -41,8 +41,17 @@ pub const PROMPT_TOOL_FLAG: &str = "--permission-prompt-tool";
 /// O processo da sessão viva: os argumentos do modo por turno (mesma autonomia, MCP, modelo, persona e
 /// anexos), mais `--input-format stream-json --replay-user-messages`, com o stdin vazio e aberto. O prompt do
 /// turno vai depois, por [`turn_message`].
-pub fn invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
-    super::invocation_for(spec, program, turn, true)
+///
+/// `attachments`, a pasta de anexos da tarefa, vai liberada mesmo sem anexo: a CLI não libera outra pasta depois de aberta,
+/// e uma imagem mandada com um comando em segundo plano teria de esperar o fim do turno. Quem abre o processo cria a
+/// pasta antes: no só leitura com `dontAsk`, a CLI nega a que não existia na abertura (conferido com a 2.1.358).
+pub fn invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn, attachments: &Path) -> Invocation {
+    let mut inv = super::invocation_for(spec, program, turn, true);
+    let dir = attachments.display().to_string();
+    if !turn.attachment_dirs().contains(&dir) {
+        inv.args.extend(["--add-dir".into(), dir]);
+    }
+    inv
 }
 
 /// `--settings` da sessão viva: o Code Mode, como no modo por turno, e `idleCompaction: false`, para a CLI não
@@ -61,7 +70,10 @@ pub enum Reconcile {
 }
 
 /// Argumentos que mudam por controle, sem reabrir.
-const BY_CONTROL: [&str; 2] = ["--permission-mode", "--model"];
+const BY_CONTROL: [&str; 3] = ["--permission-mode", "--model", "--effort"];
+
+/// Os níveis que o [`Control::SetEffort`] aceita. Outro valor a CLI ignoraria sem dizer.
+const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
 /// Compara a invocação que abriu o processo com a que o próximo turno pediria ([`invocation`] montada de novo).
 /// Modo de permissão e modelo mudam por controle; o resto (autonomia que troca flags, MCP, esforço, persona,
@@ -88,6 +100,13 @@ pub fn reconcile(open: &Invocation, next: &Invocation) -> Reconcile {
         (_, Some(model)) => controls.push(Control::SetModel(model.to_owned())),
         _ => return Reconcile::Reopen,
     }
+    match (a.value("--effort"), b.value("--effort")) {
+        // Trocar de modelo pode levar o esforço ao padrão dele: o escolhido vai de novo.
+        (x, y) if x == y && (y.is_none() || a.value("--model") == b.value("--model")) => {}
+        (_, Some(effort)) if EFFORTS.contains(&effort) => controls.push(Control::SetEffort(effort.to_owned())),
+        // Sem esforço é o padrão da configuração do usuário, que o controle não sabe devolver.
+        _ => return Reconcile::Reopen,
+    }
     Reconcile::Keep(controls)
 }
 
@@ -101,6 +120,7 @@ pub fn applied(current: &Invocation, controls: &[Control]) -> Invocation {
         let (flag, value) = match control {
             Control::SetPermissionMode(mode) => ("--permission-mode", mode),
             Control::SetModel(model) => ("--model", model),
+            Control::SetEffort(effort) => ("--effort", effort),
             _ => continue,
         };
         match next.args.iter().position(|a| a == flag) {
@@ -229,6 +249,11 @@ pub enum Control {
     SetPermissionMode(String),
     /// O modelo da próxima resposta. Relê a conversa sem cache na primeira.
     SetModel(String),
+    /// O esforço de raciocínio, da próxima chamada ao modelo em diante, também no meio de um turno.
+    SetEffort(String),
+    /// Passa para o segundo plano o que segura o turno (comandos e subagents), como o Ctrl+B do terminal. Responde
+    /// `success` também quando não havia nada a passar: confira antes o [`ParseState`] (`foreground`).
+    Background,
     /// Encerra um comando em segundo plano pelo `task_id`. Responde `success` mesmo com um id que não existe:
     /// a confirmação é o `task_notification` com `status: stopped` e a lista de `background_tasks_changed`.
     StopTask(String),
@@ -244,6 +269,8 @@ impl Control {
             Control::SendNow(uuid) => json!({ "subtype": "interrupt", "send_now": true, "message_uuid": uuid }),
             Control::SetPermissionMode(mode) => json!({ "subtype": "set_permission_mode", "mode": mode }),
             Control::SetModel(model) => json!({ "subtype": "set_model", "model": model }),
+            Control::SetEffort(effort) => json!({ "subtype": "apply_flag_settings", "settings": { "effortLevel": effort } }),
+            Control::Background => json!({ "subtype": "background_tasks" }),
             Control::StopTask(task) => json!({ "subtype": "stop_task", "task_id": task }),
             Control::EndSession => json!({ "subtype": "end_session" }),
         }
@@ -402,7 +429,35 @@ pub fn read_line(line: &str, state: &mut ParseState) -> Line {
     let Ok(v) = serde_json::from_str::<Value>(line) else {
         return Line { events: vec![EventKind::Raw { line: line.to_owned() }], frame: None };
     };
+    track_foreground(&v, &mut state.foreground);
     Line { events: parse_value(AgentKind::ClaudeCode, &v, state), frame: frame(&v) }
+}
+
+/// Mantém os comandos e subagents que seguram o turno. A CLI só registra um comando uns segundos depois de ele começar, e
+/// antes disso o [`Control::Background`] não faz nada.
+fn track_foreground(v: &Value, foreground: &mut std::collections::HashSet<String>) {
+    if v["type"] == "result" {
+        return foreground.clear();
+    }
+    let id = v["task_id"].as_str();
+    match (v["subtype"].as_str(), id) {
+        _ if v["type"] != "system" => {}
+        (Some("task_started"), Some(id)) if v["is_backgrounded"] != true => {
+            foreground.insert(id.to_owned());
+        }
+        (Some("task_notification"), Some(id)) => {
+            foreground.remove(id);
+        }
+        (Some("task_updated"), Some(id)) if v["patch"]["is_backgrounded"] == true || v["patch"]["status"].is_string() => {
+            foreground.remove(id);
+        }
+        (Some("background_tasks_changed"), _) => {
+            for id in v["tasks"].as_array().into_iter().flatten().filter_map(|t| t["task_id"].as_str()) {
+                foreground.remove(id);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// O que uma linha da sessão viva diz ao protocolo, além do log.
@@ -441,6 +496,9 @@ pub enum Frame {
     SteerRead { uuid: Option<String> },
     /// A CLI não tem mais nada a fazer nem mensagem a ler (`session_settled` do Oh My Pi).
     Settled,
+    /// `true`: o agent parou e só espera um comando em segundo plano, com o turno da CLI ainda aberto (Oh My Pi), e uma
+    /// mensagem já pode ir. `false`: voltou a trabalhar.
+    Resting(bool),
 }
 
 /// Estado de uma mensagem do host na fila da CLI (`command_lifecycle`).
@@ -858,8 +916,10 @@ mod tests {
         let s = spec(AgentKind::ClaudeCode);
         let turn = Turn { resume: Some("sess-1".into()), ..Turn::first(&s) };
         let per_turn = crate::adapters::build_invocation(&s, "claude".into(), &turn);
-        let live = invocation(&s, "claude".into(), &turn);
+        let live = invocation(&s, "claude".into(), &turn, Path::new("/dados/t"));
         assert_eq!(live.stdin, "");
+        // A pasta de anexos vai liberada já sem anexo: depois de aberta, a CLI não libera outra.
+        assert!(live.args.windows(2).any(|w| w == ["--add-dir", "/dados/t"]));
         assert!(live.args.windows(2).any(|w| w == ["--input-format", "stream-json"]));
         assert!(live.args.contains(&"--replay-user-messages".to_string()));
         assert!(live.env.contains(&(STATE_EVENTS_ENV.to_owned(), "1".to_owned())));
@@ -871,7 +931,7 @@ mod tests {
             let mut it = args.iter();
             while let Some(a) = it.next() {
                 match a.as_str() {
-                    "--input-format" | "--settings" | PROMPT_TOOL_FLAG => { it.next(); }
+                    "--input-format" | "--settings" | "--add-dir" | PROMPT_TOOL_FLAG => { it.next(); }
                     "--replay-user-messages" => {}
                     _ => out.push(a.clone()),
                 }
@@ -929,7 +989,7 @@ mod tests {
         let s = spec(AgentKind::ClaudeCode);
         let first = Turn::first(&s);
         let inv = |autonomy, model: Option<&str>| {
-            invocation(&TaskSpec { autonomy, model: model.map(String::from), ..s.clone() }, "claude".into(), &first)
+            invocation(&TaskSpec { autonomy, model: model.map(String::from), ..s.clone() }, "claude".into(), &first, Path::new("/dados/t"))
         };
         // Abre com o Haiku; o turno seguinte pede o Sonnet.
         let open = inv(Autonomy::Full, Some("haiku"));
@@ -948,10 +1008,52 @@ mod tests {
     }
 
     #[test]
+    fn o_esforco_muda_por_controle_e_voltar_ao_padrao_reabre() {
+        let s = spec(AgentKind::ClaudeCode);
+        let first = Turn::first(&s);
+        let inv = |model: &str, effort: Option<&str>| {
+            let spec = TaskSpec { model: Some(model.into()), effort: effort.map(String::from), ..s.clone() };
+            invocation(&spec, "claude".into(), &first, Path::new("/dados/t"))
+        };
+        let high = Control::SetEffort("high".into());
+        for from in [None, Some("low")] {
+            let open = inv("haiku", from);
+            assert_eq!(reconcile(&open, &inv("haiku", Some("high"))), Reconcile::Keep(vec![high.clone()]));
+            let now = applied(&open, std::slice::from_ref(&high));
+            assert_eq!(reconcile(&now, &inv("haiku", Some("high"))), Reconcile::Keep(Vec::new()));
+            assert_eq!(reconcile(&now, &inv("haiku", None)), Reconcile::Reopen);
+        }
+        // Com o modelo, o esforço vai de novo.
+        assert_eq!(reconcile(&inv("haiku", Some("high")), &inv("sonnet", Some("high"))), Reconcile::Keep(vec![Control::SetModel("sonnet".into()), high]));
+        // Um nível que a CLI ignoraria sem dizer.
+        assert_eq!(reconcile(&inv("haiku", None), &inv("haiku", Some("ultra"))), Reconcile::Reopen);
+    }
+
+    /// Linhas do Claude Code 2.1.358 com um `sleep` mandado para o segundo plano.
+    #[test]
+    fn so_o_que_segura_o_turno_pode_ir_para_o_segundo_plano() {
+        let mut state = ParseState::default();
+        let mut held = |line: &str| {
+            read_line(line, &mut state);
+            !state.foreground.is_empty()
+        };
+        let started = r#"{"type":"system","subtype":"task_started","task_id":"b1","is_backgrounded":false,"task_type":"local_bash"}"#;
+        assert!(held(started));
+        assert!(!held(r#"{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1","task_type":"local_bash"}]}"#));
+        assert!(held(started));
+        assert!(!held(r#"{"type":"system","subtype":"task_updated","task_id":"b1","patch":{"is_backgrounded":true}}"#));
+        assert!(held(started));
+        assert!(!held(r#"{"type":"system","subtype":"task_notification","task_id":"b1","status":"completed"}"#));
+        assert!(held(started));
+        assert!(!held(r#"{"type":"result","subtype":"success"}"#));
+        assert!(!held(r#"{"type":"system","subtype":"task_started","task_id":"b2","is_backgrounded":true}"#));
+    }
+
+    #[test]
     fn perguntas_so_vao_ao_host_na_sessao_viva_com_alguem_para_responder() {
         let s = spec(AgentKind::ClaudeCode);
         let first = Turn::first(&s);
-        let asks = |spec: &TaskSpec, turn: &Turn| invocation(spec, "claude".into(), turn).args.windows(2).any(|w| w == [PROMPT_TOOL_FLAG, "stdio"]);
+        let asks = |spec: &TaskSpec, turn: &Turn| invocation(spec, "claude".into(), turn, Path::new("/dados/t")).args.windows(2).any(|w| w == [PROMPT_TOOL_FLAG, "stdio"]);
         assert!(asks(&s, &first));
         // No modo por turno ninguém responde.
         let per_turn = crate::adapters::build_invocation(&s, "claude".into(), &first);
@@ -964,7 +1066,7 @@ mod tests {
         let read_only = TaskSpec { autonomy: Autonomy::ReadOnly, ..s.clone() };
         assert!(!asks(&read_only, &Turn { code_mode: true, ..first.clone() }));
         // Entrar ou sair da só leitura troca flags: o processo reabre.
-        let (full, plan) = (invocation(&s, "claude".into(), &first), invocation(&read_only, "claude".into(), &first));
+        let (full, plan) = (invocation(&s, "claude".into(), &first, Path::new("/dados/t")), invocation(&read_only, "claude".into(), &first, Path::new("/dados/t")));
         assert_eq!((reconcile(&full, &plan), reconcile(&plan, &full)), (Reconcile::Reopen, Reconcile::Reopen));
     }
 
@@ -987,8 +1089,8 @@ mod tests {
     fn modo_e_modelo_mudam_por_controle_e_o_resto_reabre() {
         let s = spec(AgentKind::ClaudeCode);
         let first = Turn::first(&s);
-        let open = invocation(&s, "claude".into(), &first);
-        let next = |spec: &TaskSpec, turn: &Turn| invocation(spec, "claude".into(), turn);
+        let open = invocation(&s, "claude".into(), &first, Path::new("/dados/t"));
+        let next = |spec: &TaskSpec, turn: &Turn| invocation(spec, "claude".into(), turn, Path::new("/dados/t"));
         // A sessão retomada é definida na abertura.
         let later = Turn { resume: Some("sess-1".into()), ..first.clone() };
         assert_eq!(reconcile(&open, &next(&s, &later)), Reconcile::Keep(Vec::new()));
@@ -1001,10 +1103,9 @@ mod tests {
         let at = other.args.iter().position(|a| a == "plan").unwrap();
         other.args[at] = "default".into();
         assert_eq!(reconcile(&other, &plan), Reconcile::Keep(vec![Control::SetPermissionMode("plan".into())]));
-        // Voltar ao modelo padrão, virar só leitura, mudar o esforço ou a persona reabre.
+        // Voltar ao modelo padrão, virar só leitura ou mudar a persona reabre.
         assert_eq!(reconcile(&next(&haiku, &first), &open), Reconcile::Reopen);
         assert_eq!(reconcile(&open, &plan), Reconcile::Reopen);
-        assert_eq!(reconcile(&open, &next(&TaskSpec { effort: Some("high".into()), ..s.clone() }, &first)), Reconcile::Reopen);
         assert_eq!(reconcile(&open, &next(&TaskSpec { role: None, ..s.clone() }, &first)), Reconcile::Reopen);
 
         // O MCP com outro token não reabre; com outro endereço, sim.
@@ -1019,8 +1120,11 @@ mod tests {
         // Anexo numa pasta que o processo já liberou serve; numa pasta nova, reabre.
         let attach = |path: &str| Turn { attachments: vec![crate::model::Attachment { name: "a".into(), path: path.into(), mime: "text/plain".into() }], ..first.clone() };
         let with_dir = next(&s, &attach("/dados/t/a.txt"));
+        assert_eq!(with_dir.args.iter().filter(|a| *a == "--add-dir").count(), 1);
         assert_eq!(reconcile(&with_dir, &next(&s, &attach("/dados/t/b.txt"))), Reconcile::Keep(Vec::new()));
         assert_eq!(reconcile(&with_dir, &next(&s, &first)), Reconcile::Keep(Vec::new()));
+        // A pasta da tarefa já vai liberada na abertura sem anexo nenhum.
+        assert_eq!(reconcile(&next(&s, &first), &with_dir), Reconcile::Keep(Vec::new()));
         assert_eq!(reconcile(&with_dir, &next(&s, &attach("/outra/b.txt"))), Reconcile::Reopen);
     }
 }

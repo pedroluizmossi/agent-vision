@@ -351,7 +351,7 @@ fn modelo_sai_do_catalogo_pelo_id_pelo_nome_e_pelo_esforco() {
 
 #[test]
 fn toda_mensagem_leva_as_regras_do_so_leitura_e_as_do_usuario() {
-    let mut session = Session { id: MAIN.into(), model: json!({ "model": "M1" }), read_only: true, deny: vec!["read_file(/segredo)".into()], workspace: Vec::new() };
+    let mut session = Session { id: MAIN.into(), model: json!({ "model": "M1" }), models: Default::default(), read_only: true, deny: vec!["read_file(/segredo)".into()], workspace: Vec::new() };
     let grants = |body: &Value| body["cascadeConfig"]["plannerConfig"]["toolConfig"]["permissionConfig"]["effectiveGrants"].clone();
     for steer in [false, true] {
         let body = session.message(&json!({ "text": "oi" }), steer);
@@ -367,7 +367,7 @@ fn imagem_vai_na_mensagem_e_a_pasta_do_anexo_fica_no_workspace() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.png");
     std::fs::write(&path, b"png").unwrap();
-    let mut session = Session { id: MAIN.into(), model: Value::Null, read_only: false, deny: Vec::new(), workspace: Vec::new() };
+    let mut session = Session { id: MAIN.into(), model: Value::Null, models: Default::default(), read_only: false, deny: Vec::new(), workspace: Vec::new() };
     let line = json!({ "text": "veja", "images": [{ "path": path, "mime": "image/png" }], "dirs": [dir.path()] });
     assert_eq!(session.message(&line, true)["media"], json!([{ "mimeType": "image/png", "inlineData": "cG5n" }]));
     assert_eq!(session.message(&line, false)["cascadeConfig"]["dynamicWorkspaceUris"].as_array().unwrap().len(), 1);
@@ -516,7 +516,10 @@ mod bridge {
             let base = format!("http://{}", listener.local_addr().unwrap());
             tokio::spawn(async move { axum::serve(listener, app).await });
             let hub = Hub { http: reqwest::Client::builder().no_proxy().build().unwrap(), base, token: token.into() };
-            let session = Session { id: MAIN.into(), model: json!({ "model": "M1" }), read_only, deny: Vec::new(), workspace: Vec::new() };
+            let model = |id: &str, model: &str| json!({ "modelId": id, "modelOrAlias": { "model": model } });
+            let config = json!({ "clientModelConfigs": [model("neon-low", "M1"), model("neon-high", "M2")] });
+            let models = std::sync::Arc::new(Models { config, wanted: Some("neon-low".into()), default: None });
+            let session = Session { id: MAIN.into(), model: json!({ "model": "M1" }), models, read_only, deny: Vec::new(), workspace: Vec::new() };
             let (input, theirs) = tokio::io::duplex(1 << 16);
             let (tx, out) = mpsc::unbounded_channel();
             let (exit, exited) = tokio::sync::oneshot::channel::<String>();
@@ -676,6 +679,17 @@ mod bridge {
         assert_eq!(s.result().await["response"], "pronto");
         drop(s.input);
         s.task.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn o_esforco_novo_vale_na_mensagem_seguinte() {
+        let mut s = Scene::ready(false).await;
+        s.send(json!({ "type": "effort", "id": "av-1", "effort": "high" })).await;
+        let reply = s.hub("response").await;
+        assert_eq!((reply["id"].as_str(), reply["error"].is_null()), (Some("av-1"), true));
+        s.send(json!({ "type": "user", "text": "oi" })).await;
+        let sent = s.called("SendUserCascadeMessage", 1).await;
+        assert_eq!(sent["cascadeConfig"]["plannerConfig"]["requestedModel"]["model"], "M2");
     }
 
     #[tokio::test]

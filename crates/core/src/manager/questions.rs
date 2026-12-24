@@ -137,7 +137,7 @@ impl Manager {
             return Err(conflict(format!("a pergunta #{number} não está mais aberta")));
         }
         let text = question.answer_text(answer).map_err(ManagerError::Invalid)?;
-        let sent = self.queue_locked(id, format!("Resposta à pergunta #{number} (\"{}\"): {text}", question.text), Vec::new())?;
+        let sent = self.queue_locked(id, format!("Resposta à pergunta #{number} (\"{}\"): {text}", question.text), Vec::new(), None)?;
         let message = sent.queue.iter().map(|q| q.id).find(|item| !before.queue.iter().any(|q| q.id == *item));
         self.change_questions(id, |task| {
             if let Some(question) = task.questions.iter_mut().find(|q| q.number == number) {

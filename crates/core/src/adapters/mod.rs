@@ -322,6 +322,8 @@ pub struct ParseState {
     calls: std::collections::HashSet<String>,
     /// Comandos que a CLI passou para o segundo plano e ainda não acabaram (Oh My Pi).
     jobs: std::collections::HashSet<String>,
+    /// O que segura o turno agora e a CLI pode passar para o segundo plano (Claude Code).
+    pub(crate) foreground: std::collections::HashSet<String>,
     /// O tamanho da janela do modelo, nas CLIs que o informam à parte do uso (Oh My Pi, Antigravity).
     window: Option<u64>,
     /// O `Result` deste turno já saiu, na CLI que conta o fim dele em duas linhas (Oh My Pi).
