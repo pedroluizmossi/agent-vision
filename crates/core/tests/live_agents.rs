@@ -104,9 +104,12 @@ while IFS= read -r line; do
         *) say pronto; finish stop; result completed ;;
       esac ;;
     *'"type":"steer"'*)
+      # O comando acaba antes de a CLI ler a mensagem.
+      case "$line" in *cruza*) : > "$ctl/go"; pause 0.5 ;; esac
       ok steer
       case "$mode" in
-        *fundo*) echo '{"type":"agent_start"}'; echo '{"type":"message_start","message":{"role":"user","steering":true}}'; say 'li parado'; rest; continue ;;
+        *fundo*) echo '{"type":"agent_start"}'; echo '{"type":"message_start","message":{"role":"user","steering":true}}'; say 'li parado'
+          if [ -f "$ctl/go" ]; then finish stop; result completed; else rest; fi; continue ;;
         *comando*)
           ( sleep 3; : > "$ctl/feito" ) &
           echo '{"type":"tool_execution_start","toolCallId":"c1","toolName":"bash","args":{"command":"lento"}}'
@@ -554,6 +557,9 @@ async fn a_fila_anda_com_o_comando_em_segundo_plano_e_leva_o_esforco_no_mesmo_pr
         let lines = s.lines("messages");
         let at = |text: &str| lines.iter().position(|l| l.contains(text)).unwrap_or_else(|| panic!("{agent:?}: {text}"));
         assert!(at(wanted) < at("mais isto"), "{agent:?}");
+        // O comando só acaba depois da resposta: a CLI falsa não ordena as duas saídas.
+        s.says(id, if agent == AgentKind::Omp { "li parado" } else { "resposta 2" }).await;
+        until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
         s.mark("go");
         assert_eq!(s.settled(id, 1).await.status, TaskStatus::Completed, "{agent:?}");
         s.mgr.send_message(id, "oi".into()).unwrap();
@@ -578,6 +584,18 @@ async fn oh_my_pi_parado_num_comando_atende_uma_mensagem_de_cada_vez() {
     s.mark("go");
     let task = s.settled(id, 1).await;
     assert_eq!((task.status, task.summary.as_deref()), (TaskStatus::Completed, Some("acabou")));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mensagem_que_cruza_com_o_fim_do_comando_do_oh_my_pi_nao_prende_a_tarefa() {
+    let s = Cli::new(AgentKind::Omp);
+    let id = s.submit("fundo");
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+    s.mgr.queue_message(id, "cruza".into(), Vec::new()).unwrap();
+    s.says(id, "li parado").await;
+    let task = s.settled(id, 1).await;
+    assert_eq!((task.status, task.summary.as_deref()), (TaskStatus::Completed, Some("li parado")));
+    assert_eq!(s.sent(id, "cruza"), 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
