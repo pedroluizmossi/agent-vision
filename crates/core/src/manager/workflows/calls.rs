@@ -18,7 +18,8 @@ use std::path::PathBuf;
 
 use uuid::Uuid;
 
-use super::{Active, ExternalRequest, ExternalResult, ExternalStep, Outcome};
+use super::folders::Folder;
+use super::{Active, ExternalRequest, ExternalResult, ExternalStep, Outcome, Ready};
 use crate::manager::{Manager, Result};
 use crate::workflows::call;
 use crate::workflows::{self, Context, HttpMethod, StepKind, WorkflowRun, WorkflowStepRun, WorkflowStepStatus};
@@ -33,8 +34,9 @@ impl Manager {
         mut row: WorkflowStepRun,
         ctx: &Context,
         rows: &HashMap<String, WorkflowStepRun>,
-    ) -> Result<Vec<Uuid>> {
-        let fail = |mgr: &Manager, row: WorkflowStepRun, why: String| mgr.record_locked(active, run.id, row, Outcome::Failed(why));
+    ) -> Result<Ready> {
+        let fail = |mgr: &Manager, row: WorkflowStepRun, why: String| mgr.done(active, run.id, row, Outcome::Failed(why));
+        let mut wt_owner = None;
         let request = match &step.kind {
             StepKind::Http(http) => match call::http_call(http, ctx) {
                 Ok(request) => ExternalRequest::Http(request),
@@ -42,10 +44,11 @@ impl Manager {
             },
             StepKind::Command(command) => {
                 let i = active.workflow.step_index(&step.id).expect("o passo é do workflow");
-                let cwd = match self.command_folder(active, rows, i, command.worktree.as_deref()) {
-                    Ok(cwd) => PathBuf::from(cwd),
+                let (cwd, owner) = match self.command_folder(active, rows, i, command.worktree.as_deref()) {
+                    Ok((cwd, owner)) => (PathBuf::from(cwd), owner),
                     Err(e) => return fail(self, row, e),
                 };
+                wt_owner = owner;
                 match call::command_call(command, ctx, cwd) {
                     Ok(request) => ExternalRequest::Command(request),
                     Err(e) => return fail(self, row, e),
@@ -56,12 +59,19 @@ impl Manager {
         let Some(port) = self.workflow_steps() else {
             return fail(self, row, "este daemon não executa passos `http` e `command`".into());
         };
+        if let Some(owner) = wt_owner {
+            let folder = Folder::Open { owner, dir: String::new(), carry: Vec::new() };
+            if !self.hold_folder(&row, &folder)? {
+                return Ok(Ready::Busy);
+            }
+            row.worktrees = vec![owner];
+        }
         row.status = WorkflowStepStatus::Running;
         self.save_step(&row)?;
         // A porta não bloqueia nem chama o `Manager` de volta na mesma pilha (a trava da execução está na mão).
         port.start(self, ExternalStep { run: run.id, step: step.id.clone(), round: row.round, request });
         tracing::info!(run = %run.id, step = %step.id, "chamada do passo começou");
-        Ok(Vec::new())
+        Ok(Ready::Done(Vec::new()))
     }
 
     /// O fim de uma chamada, com a trava da execução e a linha já conferida (`external_finished_locked`): grava e

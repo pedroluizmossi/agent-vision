@@ -190,27 +190,40 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState) -> claude::sess
                 return frame(claude::session::Frame::Steer { uuid, accepted: v["success"] == true });
             }
             if v["command"].as_str() == Some("prompt") {
+                if v["success"] == false {
+                    state.ended = true;
+                    let message = str_field(&v["error"]).unwrap_or_else(|| "o Oh My Pi recusou o prompt".into());
+                    return claude::session::Line {
+                        events: vec![
+                            EventKind::Error { message: message.clone() },
+                            EventKind::Result {
+                                text: Some(message),
+                                is_error: true,
+                                cost_usd: None,
+                                duration_ms: None,
+                                tokens: None,
+                                model: state.model.clone(),
+                                stop: Some(StopReason::Error),
+                                by_model: Vec::new(),
+                                cumulative: Default::default(),
+                            },
+                        ],
+                        frame: Some(claude::session::Frame::TurnEnded(claude::session::TurnEnd::default())),
+                    };
+                }
                 state.ended = false;
+                return claude::session::Line { events: Vec::new(), frame: None };
             }
-            if v["command"].as_str() == Some("prompt") && v["success"] == false {
-                let message = str_field(&v["error"]).unwrap_or_else(|| "o Oh My Pi recusou o prompt".into());
-                return claude::session::Line {
-                    events: vec![
-                        EventKind::Error { message: message.clone() },
-                        EventKind::Result {
-                            text: Some(message),
-                            is_error: true,
-                            cost_usd: None,
-                            duration_ms: None,
-                            tokens: None,
-                            model: state.model.clone(),
-                            stop: Some(StopReason::Error),
-                            by_model: Vec::new(),
-                            cumulative: Default::default(),
-                        },
-                    ],
-                    frame: Some(claude::session::Frame::TurnEnded(claude::session::TurnEnd::default())),
+            if let Some(request_id) = str_field(&v["id"]) {
+                let outcome = if v["success"] == true {
+                    Ok(v["data"].clone())
+                } else {
+                    Err(claude::session::ControlError {
+                        message: str_field(&v["error"]).unwrap_or_else(|| "o Oh My Pi recusou o controle".into()),
+                        code: None,
+                    })
                 };
+                return frame(claude::session::Frame::Response { request_id, outcome });
             }
             claude::session::Line { events: Vec::new(), frame: None }
         }
@@ -413,5 +426,29 @@ fn omp_tokens(usage: &serde_json::Value) -> Option<TokenUsage> {
         cached: usage["cacheRead"].as_u64().unwrap_or(0),
         cache_write: usage["cacheWrite"].as_u64().unwrap_or(0),
     })
+}
+
+#[cfg(test)]
+mod live_protocol_tests {
+    use super::*;
+    use crate::adapters::claude::session::Frame;
+
+    #[test]
+    fn resposta_de_abort_emite_frame_response_e_prompt_recusado_nao_duplica_result() {
+        let mut state = ParseState::default();
+        let abort_ok = read_live_line(r#"{"id":"av-1","type":"response","command":"abort","success":true}"#, &mut state);
+        assert!(matches!(abort_ok.frame, Some(Frame::Response { ref request_id, outcome: Ok(_) }) if request_id == "av-1"));
+
+        let abort_err = read_live_line(r#"{"id":"av-2","type":"response","command":"abort","success":false,"error":"ocupado"}"#, &mut state);
+        assert!(matches!(abort_err.frame, Some(Frame::Response { ref request_id, outcome: Err(ref e) }) if request_id == "av-2" && e.message == "ocupado"));
+
+        // Prompt recusado já fecha o turno; um `prompt_result` de erro logo depois não pode emitir segundo `Result`.
+        let rejected = read_live_line(r#"{"id":"p-1","type":"response","command":"prompt","success":false,"error":"falhou"}"#, &mut state);
+        assert!(rejected.events.iter().any(|e| matches!(e, EventKind::Result { is_error: true, .. })));
+        assert!(matches!(rejected.frame, Some(Frame::TurnEnded(_))));
+
+        let followup = read_live_line(r#"{"type":"prompt_result","status":"error","error":"falhou"}"#, &mut state);
+        assert!(followup.events.is_empty() && followup.frame.is_none());
+    }
 }
 

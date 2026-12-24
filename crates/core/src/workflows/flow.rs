@@ -106,6 +106,21 @@ impl Condition {
         out
     }
 
+    /// Os passos citados em `failed`/`succeeded`/`skipped`, com a posição.
+    pub fn state_steps(&self) -> Vec<(usize, String)> {
+        let mut out = Vec::new();
+        visit(&self.root, &mut |n| {
+            if let Node::Call { at, name, args } = n
+                && *name != "contains"
+                && *name != "exists"
+                && let Some(Node::Lit(Value::String(id))) = args.first()
+            {
+                out.push((*at, id.clone()));
+            }
+        });
+        out
+    }
+
     /// Os passos citados: nas referências e em `failed`/`succeeded`/`skipped`, com a posição.
     pub fn steps(&self) -> Vec<(usize, String)> {
         let mut out = Vec::new();
@@ -498,11 +513,10 @@ fn show(value: &Value) -> String {
 
 /// A referência única de um texto `{{ ref }}` (sem filtro), como em `for_each` e no `from` do `reduce`.
 pub fn single_ref(text: &str) -> Result<Ref, String> {
-    let template = Template::parse(text.trim()).map_err(|e| e.message)?;
-    let exprs: Vec<_> = template.exprs().collect();
     let trimmed = text.trim();
-    match exprs.as_slice() {
-        [expr] if trimmed.starts_with("{{") && trimmed.ends_with("}}") && expr.filters.is_empty() => Ok(expr.reference.clone()),
+    let template = Template::parse(trimmed).map_err(|e| e.message)?;
+    match template.single_expr() {
+        Some(expr) if expr.filters.is_empty() => Ok(expr.reference.clone()),
         _ => Err(format!("escreva uma referência só, sem filtro, como `{{{{ steps.x.outputs.y }}}}` (veio `{trimmed}`)")),
     }
 }
@@ -587,10 +601,16 @@ pub fn collect_items(results: Vec<Option<Value>>, policy: ItemError) -> Value {
     )
 }
 
-/// O passo `reduce`: junta os valores de `from` (já resolvidos) pela operação. `ctx` serve ao `template` e ao
-/// `filter` (que lê cada item em `item`).
-pub fn reduce(step: &ReduceStep, values: Vec<Value>, ctx: &mut Context) -> Result<Value, String> {
+/// O passo `reduce`: junta os valores de `from` (já resolvidos) pela operação. `ctx` e `states` servem ao `template` e
+/// ao `filter` (que lê cada item em `item`).
+pub fn reduce(
+    step: &ReduceStep,
+    values: Vec<Value>,
+    ctx: &mut Context,
+    states: &HashMap<String, StepState>,
+) -> Result<Value, String> {
     // Uma referência só, que dá uma lista, vale pelos itens dela.
+    let unwrapped = matches!(values.as_slice(), [Value::Array(_)]);
     let list: Vec<Value> = match values.as_slice() {
         [Value::Array(items)] => items.clone(),
         _ => values,
@@ -614,7 +634,7 @@ pub fn reduce(step: &ReduceStep, values: Vec<Value>, ctx: &mut Context) -> Resul
             let path: Vec<String> = step.path.as_deref().unwrap_or_default().split('.').map(str::to_owned).collect();
             let picked: Vec<Value> = list.iter().map(|item| walk(item, &path).cloned().unwrap_or(Value::Null)).collect();
             match picked.as_slice() {
-                [one] if step.from.len() == 1 => one.clone(),
+                [one] if step.from.len() == 1 && !unwrapped => one.clone(),
                 _ => Value::Array(picked),
             }
         }
@@ -627,7 +647,7 @@ pub fn reduce(step: &ReduceStep, values: Vec<Value>, ctx: &mut Context) -> Resul
             let mut kept = Vec::new();
             for (i, item) in list.into_iter().enumerate() {
                 ctx.item = Some((i, item.clone()));
-                if condition.eval(ctx, &HashMap::new()).map_err(|e| e.message)? {
+                if condition.eval(ctx, states).map_err(|e| e.message)? {
                     kept.push(item);
                 }
             }
@@ -720,6 +740,8 @@ mod tests {
         assert_eq!(single_ref(" {{ steps.a.outputs.l }} "), Ok(Ref::StepOutputs { step: "a".into(), name: "l".into(), path: vec![] }));
         assert!(single_ref("lista {{ steps.a.output }}").is_err());
         assert!(single_ref("{{ steps.a.output | trim }}").is_err());
+        assert!(single_ref("{{ steps.a.output }} texto }}").is_err(), "texto literal depois da expressão não é referência única");
+        assert!(single_ref(r"{{ steps.a.output }} \{{ literal }}").is_err());
         assert_eq!(items(&json!("[1, 2]")).unwrap(), [json!(1), json!(2)]);
         assert_eq!(items(&json!("a\n\n b ")).unwrap(), [json!("a"), json!("b")]);
         assert!(items(&json!(3)).is_err());
@@ -733,7 +755,7 @@ mod tests {
         let run = |op: ReduceOp, values: Vec<Value>, extra: fn(&mut ReduceStep)| {
             let mut step = ReduceStep { op, from: vec!["{{ steps.a.output }}".into()], ..ReduceStep::default() };
             extra(&mut step);
-            reduce(&step, values, &mut ctx())
+            reduce(&step, values, &mut ctx(), &states())
         };
         let list = vec![json!([{"n": 1, "a": "x"}, {"n": 2, "b": "y"}])];
         assert_eq!(run(ReduceOp::Concat, vec![json!(["a", 1])], |s| s.separator = Some(", ".into())), Ok(json!("a, 1")));
@@ -741,12 +763,18 @@ mod tests {
         assert_eq!(run(ReduceOp::Collect, vec![json!(1), json!(2)], |_| {}), Ok(json!([1, 2])));
         assert_eq!(run(ReduceOp::Count, list.clone(), |_| {}), Ok(json!(2)));
         assert_eq!(run(ReduceOp::Pick, list.clone(), |s| s.path = Some("n".into())), Ok(json!([1, 2])));
+        assert_eq!(run(ReduceOp::Pick, vec![json!([{"n": 5}])], |s| s.path = Some("n".into())), Ok(json!([5])), "lista de um item segue lista");
         assert_eq!(run(ReduceOp::Pick, vec![json!({"n": 5})], |s| s.path = Some("n".into())), Ok(json!(5)));
         assert_eq!(
             run(ReduceOp::Template, vec![], |s| s.template = Some("modo {{ inputs.modo }}".into())),
             Ok(json!("modo rapido"))
         );
         assert_eq!(run(ReduceOp::Filter, list.clone(), |s| s.filter = Some("item.n > 1".into())), Ok(json!([{"n": 2, "b": "y"}])));
+        assert_eq!(
+            run(ReduceOp::Filter, list.clone(), |s| s.filter = Some("succeeded('rev') and failed('doc') and item.n == 1".into())),
+            Ok(json!([{"n": 1, "a": "x"}])),
+            "filter enxerga os estados dos passos anteriores"
+        );
         assert!(run(ReduceOp::Merge, vec![json!([1])], |_| {}).unwrap_err().contains("objetos"));
     }
 }

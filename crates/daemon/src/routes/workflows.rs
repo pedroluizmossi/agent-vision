@@ -197,6 +197,7 @@ async fn resume(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>)
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct AnswerBody {
     /// O passo `confirm` que espera.
     step: String,
@@ -325,6 +326,11 @@ mod tests {
         let answer = |decision: &str| json!({ "step": "ok", "decision": decision });
         let answer_uri = format!("{uri}/answer");
         assert_eq!(send(&app, Method::POST, &answer_uri, answer("approve"), &reader).await.0, 403, "nenhum token com escopo responde");
+        assert_eq!(
+            call(&app, Method::POST, &answer_uri, json!({ "step": "ok", "decision": "redo", "feedback": "corrige" })).await.0,
+            422,
+            "campo desconhecido no corpo de resposta não pode descartar o comentário em silêncio"
+        );
         assert_eq!(call(&app, Method::POST, &answer_uri, answer("redo")).await.0, 400, "não há passo a refazer");
         let (status, done) = call(&app, Method::POST, &answer_uri, answer("approve")).await;
         assert_eq!((status, &done["run"]["status"]), (200, &json!("succeeded")), "{done}");

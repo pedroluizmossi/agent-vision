@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 import {
-  addInput, addStep, freeId, moveStep, readWorkflow, references, removeInput, removeStep, renameInput, renameStep, setIn, setNeeds, setStep, stepEdges, stepLevels, stepOfPath,
+  addInput, addStep, freeId, moveStep, readWorkflow, references, removeInput, removeStep, renameInput, renameStep, setIn, setNeeds, setStep, setStepInput, stepEdges, stepLevels, stepOfPath,
 } from "./workflow-doc";
 
 const CHAIN = `version: 3
@@ -125,5 +125,56 @@ describe("escrita", () => {
     const none = CHAIN.replace("limits: { max_duration: 15m } # prazo\n", "");
     expect(setIn(none, ["limits", "max_parallel"], 3)).toBe(CHAIN.replace("{ max_duration: 15m } # prazo", "{ max_parallel: 3 }"));
     expect(setIn(CHAIN, ["limits", "max_parallel"], 3)).toContain("limits: { max_duration: 15m, max_parallel: 3 } # prazo");
+  });
+
+  test("editar sob nó nulo (limits:, passo - ou entrada -) não lança erro", () => {
+    const nullLimits = "version: 3\nname: x\nlimits:\nsteps: []\n";
+    expect(readWorkflow(setIn(nullLimits, ["limits", "max_duration"], "10m")).maxDuration).toBe("10m");
+    const nullStep = "version: 3\nname: x\nsteps:\n  -\n";
+    expect(readWorkflow(setStep(nullStep, 0, { name: "Primeiro" })).steps[0]?.label).toBe("Primeiro");
+    const nullInput = "version: 3\nname: x\ninputs:\n  -\nsteps: []\n";
+    expect(readWorkflow(setIn(nullInput, ["inputs", 0, "prompt"], "Qual?")).inputs[0]?.prompt).toBe("Qual?");
+  });
+
+  test("setStepInput preserva comentários e blocos multilinha dos outros argumentos", () => {
+    const src = `version: 3
+name: x
+steps:
+  - id: comentar
+    type: tool
+    tool: github__comentar
+    inputs:
+      pr: 12 # número do PR
+      texto: |
+        Linha 1
+        Linha 2
+`;
+    const edited = setStepInput(src, 0, "pr", 15);
+    expect(edited).toContain("pr: 15 # número do PR");
+    expect(edited).toContain("texto: |\n        Linha 1\n        Linha 2");
+    const cleared = setStepInput(setStepInput(edited, 0, "pr", undefined), 0, "texto", undefined);
+    expect(cleared).not.toContain("inputs:");
+  });
+
+  test("renameStep atualiza worktree: <id> e removeStep não cria autodependência em ciclo", () => {
+    const withWorktree = `version: 3
+name: x
+steps:
+  - id: propor
+    agent: codex
+    worktree: true
+    prompt: x
+  - id: revisar
+    agent: claude
+    worktree: propor
+    prompt: y
+`;
+    const renamed = renameStep(withWorktree, 0, "plano");
+    expect(renamed).toContain("worktree: plano");
+    expect(renamed).not.toContain("worktree: propor");
+
+    const cycle = "version: 3\nname: x\nsteps:\n  - { id: a, agent: codex, needs: [b] }\n  - { id: b, agent: codex, needs: [a] }\n";
+    const afterRemove = readWorkflow(removeStep(cycle, 1));
+    expect(afterRemove.steps.map((s) => [s.id, s.needs])).toEqual([["a", []]]);
   });
 });

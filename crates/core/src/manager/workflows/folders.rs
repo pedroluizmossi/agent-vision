@@ -143,13 +143,16 @@ impl Manager {
         {
             return Ok(Folder::Open { owner, dir: wt.dir, carry });
         }
-        if active.places[i] == Place::Follow
-            && let [owner] = all[..]
-        {
-            // Mesclada, o projeto já tem o trabalho: segue numa worktree nova.
-            let wt = self.worktree_left(owner)?.ok_or("o trabalho isolado de que este passo parte não existe mais")?;
-            if wt.state == WorktreeState::Active {
-                return Ok(Folder::Open { owner, dir: wt.dir, carry: Vec::new() });
+        if active.places[i] == Place::Follow {
+            if all.is_empty() {
+                return Ok(Folder::Project);
+            }
+            if let [owner] = all[..] {
+                // Mesclada, o projeto já tem o trabalho: segue numa worktree nova.
+                let wt = self.worktree_left(owner)?.ok_or("o trabalho isolado de que este passo parte não existe mais")?;
+                if wt.state == WorktreeState::Active {
+                    return Ok(Folder::Open { owner, dir: wt.dir, carry: Vec::new() });
+                }
             }
         }
         for owner in &carry {
@@ -210,24 +213,35 @@ impl Manager {
         });
     }
 
-    /// A pasta de um passo `command`: a worktree do passo citado em `worktree:` ou a que chega a ele, como num passo de agent.
-    /// Sem nenhuma, ou com ela já mesclada, a do projeto.
+    /// A pasta de um passo `command`: a worktree do passo citado em `worktree:` ou a que chega a ele, como num passo de agent,
+    /// e a dona da worktree aberta (para marcá-la em uso e esperar se estiver ocupada). Sem nenhuma, ou com ela já mesclada,
+    /// a do projeto.
     pub(super) fn command_folder(
         &self,
         active: &Active,
         rows: &HashMap<String, WorkflowStepRun>,
         i: usize,
         named: Option<&str>,
-    ) -> std::result::Result<String, String> {
+    ) -> std::result::Result<(String, Option<Uuid>), String> {
         let owner = match named {
-            Some(id) => rows.get(id).and_then(|row| row.worktrees.first()).copied(),
+            Some(id) => {
+                let owner = rows
+                    .get(id)
+                    .and_then(|row| row.worktrees.first())
+                    .copied()
+                    .ok_or_else(|| format!("o passo `{id}` não deixou uma worktree para este comando rodar"))?;
+                Some(owner)
+            }
             None => owners(active, rows, &arrived(active, rows)[i], false).first().copied(),
         };
         let open = match owner {
-            Some(owner) => self.worktree_left(owner)?.filter(|wt| wt.state == WorktreeState::Active),
+            Some(owner) => self.worktree_left(owner)?.filter(|wt| wt.state == WorktreeState::Active).map(|wt| (wt.dir, owner)),
             None => None,
         };
-        Ok(open.map_or_else(|| active.project.path.clone(), |wt| wt.dir))
+        Ok(match open {
+            Some((dir, owner)) => (dir, Some(owner)),
+            None => (active.project.path.clone(), None),
+        })
     }
 
     /// Leva o trabalho isolado das tarefas `from` para a worktree `into`, na ordem.

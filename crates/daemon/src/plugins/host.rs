@@ -36,7 +36,7 @@ pub(super) mod delivery;
 use axum::http::StatusCode;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -179,6 +179,8 @@ struct Host {
     /// `true`: o supervisor deve parar.
     stop: watch::Sender<bool>,
     last_used: Mutex<Instant>,
+    /// Chamadas RPC em curso: impede o encerramento por ociosidade no meio de um pedido.
+    in_flight: AtomicUsize,
     crashes: Mutex<VecDeque<Instant>>,
     catalog: Mutex<Option<(Instant, SourceCatalog)>>,
     task: Mutex<Option<tokio::task::JoinHandle<()>>>,
@@ -244,6 +246,7 @@ impl Host {
             status: watch::channel(Status { runtime: Runtime::NotStarted, peer: None }).0,
             stop: watch::channel(false).0,
             last_used: Mutex::new(Instant::now()),
+            in_flight: AtomicUsize::new(0),
             crashes: Mutex::new(VecDeque::new()),
             catalog: Mutex::new(None),
             task: Mutex::new(None),
@@ -259,6 +262,13 @@ impl Host {
         *self.last_used.lock().unwrap() = Instant::now();
     }
 
+    /// Marca uma chamada RPC em curso; ao sair do escopo (inclusive por cancelamento), atualiza `last_used`.
+    fn begin_call(&self) -> InFlightGuard<'_> {
+        self.in_flight.fetch_add(1, Ordering::AcqRel);
+        self.touch();
+        InFlightGuard { host: self }
+    }
+
     fn active(&self) -> bool {
         self.task.lock().unwrap().as_ref().is_some_and(|t| !t.is_finished())
     }
@@ -272,6 +282,18 @@ impl Host {
             crashes.pop_front();
         }
         crashes.len()
+    }
+}
+
+/// Guarda de chamada em curso no [`Host`], para o timer de ociosidade não derrubar pedidos ativos.
+struct InFlightGuard<'a> {
+    host: &'a Host,
+}
+
+impl Drop for InFlightGuard<'_> {
+    fn drop(&mut self) {
+        self.host.touch();
+        self.host.in_flight.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
@@ -736,7 +758,9 @@ impl Hosts {
                 reason = peer.closed() => break End::Crashed(reason),
                 _ = async { let _ = stop.wait_for(|s| *s).await; } => break End::Stopped,
                 _ = tokio::time::sleep_until(idle_at), if !host.always_on => {
-                    if host.last_used.lock().unwrap().elapsed() >= t.idle {
+                    if host.in_flight.load(Ordering::Acquire) > 0 {
+                        host.touch();
+                    } else if host.last_used.lock().unwrap().elapsed() >= t.idle {
                         host.log.host("ocioso: encerrando até a próxima chamada");
                         break End::Idle;
                     }
@@ -870,10 +894,10 @@ impl Hosts {
             }
             Value::Object(config)
         };
+        let _call = host.begin_call();
         let peer = self.ensure_running(&host).await?;
         let plan = peer.request("integration/resolve", json!({"config": config}), crate::tool_sources::LIST_TIMEOUT)
             .await.map_err(|e| e.message)?;
-        host.touch();
         Ok((config, plan))
     }
 
@@ -924,6 +948,7 @@ impl Hosts {
         let deadline = tokio::time::Instant::now() + timeout;
         let expired = || RpcError::new(rpc::TIMEOUT, format!("o plugin {id} não respondeu a tempo"));
         let host = self.demand_host(id, Demand::WorkItems).await.map_err(|e| RpcError::new(rpc::REFUSED, e))?;
+        let _call = host.begin_call();
         let peer = tokio::time::timeout_at(deadline, self.ensure_running(&host))
             .await
             .map_err(|_| expired())?
@@ -936,9 +961,7 @@ impl Hosts {
         if let Some(config) = host.project_config(&params["project"]["id"]).map_err(|e| RpcError::new(rpc::REFUSED, e))? {
             params["config"] = config;
         }
-        let result = peer.request(method, params, timeout).await;
-        host.touch();
-        result
+        peer.request(method, params, timeout).await
     }
 
     /// Um aviso no log do plugin (o que o hospedeiro descartou do que ele mandou, por exemplo).
@@ -958,6 +981,7 @@ impl Hosts {
             host.touch();
             return Ok(catalog);
         }
+        let _call = host.begin_call();
         let peer = self.ensure_running(&host).await?;
         let listed = peer
             .request("tools/list", json!({}), crate::tool_sources::LIST_TIMEOUT)
@@ -1079,6 +1103,7 @@ impl Hosts {
                 policy.project(Some(key)).map_err(forbidden)?;
             }
         }
+        let _call = host.begin_call();
         let peer = self.ensure_running(&host).await.map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
         let mut params = json!({"id":action,"task_id":task});
         if let Some(surface) = surface {
@@ -1104,17 +1129,15 @@ impl Hosts {
     pub(crate) async fn call_tool(self: &Arc<Self>, id: &str, tool: &str, arguments: &Value, context: &Value) -> Result<Value, String> {
         let host = self.tools_host(id).await?;
         host.authorize_tools(context)?;
+        let _call = host.begin_call();
         let peer = self.ensure_running(&host).await?;
         let mut context = context.clone();
         if let Some(config) = host.project_config(&context["project_id"])? {
             context["config"] = config;
         }
-        let result = peer
-            .request("tools/call", json!({ "name": tool, "arguments": arguments, "context": context }), crate::tool_sources::CALL_TIMEOUT)
+        peer.request("tools/call", json!({ "name": tool, "arguments": arguments, "context": context }), crate::tool_sources::CALL_TIMEOUT)
             .await
-            .map_err(|e| e.message);
-        host.touch();
-        result
+            .map_err(|e| e.message)
     }
 
     /// Segue o feed de mudanças para um plugin com `contributes.events`, enquanto a conexão vive.

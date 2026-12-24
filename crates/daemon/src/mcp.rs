@@ -387,7 +387,13 @@ async fn handle(method: &str, params: &Value, toolbox: &Toolbox, delegate: bool)
             let Some(name) = params["name"].as_str() else {
                 return Err((-32602, "falta o nome da ferramenta".to_owned()));
             };
-            if let Some(result) = toolbox.call(name, &params["arguments"]).await {
+            let empty = json!({});
+            let arguments = match params.get("arguments") {
+                None | Some(Value::Null) => &empty,
+                Some(args) if args.is_object() => args,
+                Some(_) => return Err((-32602, "arguments precisa ser um objeto".to_owned())),
+            };
+            if let Some(result) = toolbox.call(name, arguments).await {
                 return Ok(result);
             }
             if !delegate && TOOLS.iter().chain(av_core::orchestration::BOT_TOOLS).any(|t| t.name == name) {
@@ -731,6 +737,13 @@ mod tests {
 
         let call = rpc(&app, &uri, &token, "tools/call", json!({ "name": "docs__buscar", "arguments": { "q": "a" } })).await;
         assert_eq!(call["result"]["content"][0]["text"], "eco {\"q\":\"a\"}");
+        // Sem `arguments`: normaliza para objeto vazio `{}`; tipo inválido vira erro JSON-RPC -32602.
+        let omitted = rpc(&app, &uri, &token, "tools/call", json!({ "name": "docs__buscar" })).await;
+        assert_eq!(omitted["result"]["content"][0]["text"], "eco {}");
+        let invalid = rpc(&app, &uri, &token, "tools/call", json!({ "name": "docs__buscar", "arguments": "texto" })).await;
+        assert_eq!(invalid["error"]["code"], -32602, "{invalid}");
+        let invalid_arr = rpc(&app, &uri, &token, "tools/call", json!({ "name": "docs__buscar", "arguments": [1] })).await;
+        assert_eq!(invalid_arr["error"]["code"], -32602, "{invalid_arr}");
         let before = seen.lock().unwrap().len();
         for name in ["docs__nome inválido", "docs__outra", "buscar"] {
             let call = rpc(&app, &uri, &token, "tools/call", json!({ "name": name, "arguments": {} })).await;

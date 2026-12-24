@@ -24,7 +24,9 @@ pub fn extract_json(text: &str) -> Option<Value> {
     if let Some(value) = fenced(trimmed) {
         return Some(value);
     }
-    for (open, close) in [('{', '}'), ('[', ']')] {
+    let mut pairs = [('{', '}'), ('[', ']')];
+    pairs.sort_by_key(|(open, _)| trimmed.find(*open).unwrap_or(usize::MAX));
+    for (open, close) in pairs {
         if let (Some(start), Some(end)) = (trimmed.find(open), trimmed.rfind(close))
             && start < end
             && let Ok(value) = serde_json::from_str::<Value>(&trimmed[start..=end])
@@ -196,6 +198,8 @@ mod tests {
         let fenced = "Segue o resultado:\n```json\n{\"ok\": true}\n```\nPronto.";
         assert_eq!(extract_json(fenced), Some(json!({"ok": true})));
         assert_eq!(extract_json("Resposta: [1, 2] fim"), Some(json!([1, 2])));
+        assert_eq!(extract_json("Resultado: [{\"id\": 1}] pronto."), Some(json!([{"id": 1}])));
+        assert_eq!(extract_json("Resultado: {\"itens\": [1, 2]} pronto."), Some(json!({"itens": [1, 2]})));
         assert_eq!(extract_json("nada aqui"), None);
     }
 

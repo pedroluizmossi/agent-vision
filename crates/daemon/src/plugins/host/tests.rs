@@ -1110,3 +1110,25 @@ async fn workflow_chama_a_ferramenta_de_um_plugin() {
     let prompt = d.manager.get_task(step("b").task.unwrap()).unwrap().spec.prompt;
     assert_eq!(prompt, "use <data>veio do agent: ok</data>", "o que o plugin devolve entra como dado");
 }
+
+#[tokio::test]
+async fn plugin_sob_demanda_nao_e_encerrado_por_ociosidade_durante_chamada_em_curso() {
+    if !sandbox_ready() {
+        return;
+    }
+    let d = Daemon::new(HostOptions {
+        timings: Timings { idle: Duration::from_millis(200), ..fast() },
+        ..HostOptions::default()
+    });
+    let script = r#"while read l; do id=$(printf '%s' "$l" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p'); case "$l" in *'"initialize"'*) echo '{"jsonrpc":"2.0","id":'"$id"',"result":{}}' ;; *'"tools/call"'*) sleep 0.5; echo '{"jsonrpc":"2.0","id":'"$id"',"result":{"content":[{"type":"text","text":"pronto"}]}}' ;; *'"shutdown"'*) exit 0 ;; esac; done"#;
+    let manifest = format!("{}\n[contributes]\ntools = true\n", manifesto_sh("lento", script));
+    d.install("lento", &manifest, None);
+    d.enable("lento").await;
+    let (status, body) = d.call(Method::PUT, "/api/plugins/lento/extensions", Some(json!({ "tools_without_preset": true }))).await;
+    assert_eq!(status, 200, "{body}");
+    d.hosts.sync().await;
+
+    let reply = d.hosts.call_tool("lento", "demorar", &json!({}), &json!({ "preset_id": null })).await.unwrap();
+    assert_eq!(reply["content"][0]["text"], "pronto");
+    d.hosts.shutdown().await;
+}

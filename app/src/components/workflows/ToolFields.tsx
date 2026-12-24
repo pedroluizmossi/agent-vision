@@ -15,19 +15,22 @@ function typedValue(text: string, schema: Schema | undefined): unknown {
 }
 
 /** Um passo que chama a ferramenta de um plugin: qual, e um campo para cada argumento que ela descreve. */
-export function ToolFields({ step, refs, set }: { step: StepDoc; refs: readonly string[]; set: (fields: Record<string, unknown>) => void }) {
+export function ToolFields({ step, refs, set, setInput }: {
+  step: StepDoc;
+  refs: readonly string[];
+  set: (fields: Record<string, unknown>) => void;
+  setInput: (key: string, value: unknown) => void;
+}) {
   const { t } = useTranslation();
   const listed = useWorkflowTools(true);
   const name = fieldText(step.fields, "tool") ?? "";
   const tool = listed.data?.tools.find((item) => item.name === name);
-  const inputs = (typeof step.fields.inputs === "object" && step.fields.inputs !== null ? step.fields.inputs : {}) as Record<string, unknown>;
+  const inputs = (typeof step.fields.inputs === "object" && step.fields.inputs !== null && !Array.isArray(step.fields.inputs)
+    ? step.fields.inputs
+    : {}) as Record<string, unknown>;
   const properties = tool?.inputSchema.properties ?? {};
   const keys = [...new Set([...Object.keys(properties), ...Object.keys(inputs)])];
-  const put = (key: string, text: string) => {
-    const next = { ...inputs, [key]: typedValue(text, properties[key]) };
-    if (next[key] === undefined) delete next[key];
-    set({ inputs: Object.keys(next).length > 0 ? next : undefined });
-  };
+  const put = (key: string, text: string) => setInput(key, typedValue(text, properties[key]));
   return (
     <>
       <ChoiceRow

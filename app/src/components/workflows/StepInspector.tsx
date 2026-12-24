@@ -6,12 +6,12 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import { AGENT_LABEL, type AgentKind, type ModelLevel } from "@/api";
 import { ModelFields } from "@/components/ModelFields";
 import { STEP_ICON } from "@/components/workflows/WorkflowCanvas";
-import { AreaRow, ChoiceRow, CommitRow, TextRow, type Choice } from "@/components/workflows/fields";
+import { AreaRow, ChoiceRow, CommitRow, TextRow, sameLines, type Choice } from "@/components/workflows/fields";
 import { ToolFields } from "@/components/workflows/ToolFields";
 import { useAgents, usePresets } from "@/lib/daemon";
 import { MODEL_LEVELS } from "@/lib/daemon/model-levels";
 import {
-  fieldText, isGraph, moveStep, needsOf, references, removeStep, renameStep, setNeeds, setStep, stepsBefore, type StepDoc, type WorkflowDoc,
+  fieldText, isGraph, moveStep, needsOf, references, removeStep, renameStep, setNeeds, setStep, setStepInput, stepsBefore, type StepDoc, type WorkflowDoc,
 } from "@/lib/workflow-doc";
 
 /** Uma mudança no YAML: recebe o texto de agora e devolve o novo. */
@@ -81,7 +81,9 @@ export function StepInspector({ doc, step, onEdit, onSelect, onReveal }: {
             onChange={(value) => set({ reviews: value === "none" ? undefined : value })} />
         </>
       )}
-      {step.type === "tool" && <ToolFields step={step} refs={refs} set={set} />}
+      {step.type === "tool" && (
+        <ToolFields step={step} refs={refs} set={set} setInput={(key, value) => onEdit((source) => setStepInput(source, index, key, value))} />
+      )}
       {step.type === "reduce" && <ReduceFields step={step} set={set} put={put} />}
       {(step.type === "http" || step.type === "command" || step.type === "unknown") && (
         <p className="text-muted-fg text-sm">{t(step.type === "unknown" ? "workflows.editor.unknownType" : "workflows.editor.notHere")}</p>
@@ -104,7 +106,7 @@ export function StepInspector({ doc, step, onEdit, onSelect, onReveal }: {
               {step.fields.for_each !== undefined && (
                 <div className="grid grid-cols-2 gap-3">
                   <TextRow label={t("workflows.field.maxItems")} value={field("max_items")} onChange={(value) => set({ max_items: numberOr(value) })} />
-                  <TextRow label={t("workflows.field.parallel")} value={field("parallel") || "1"} onChange={(value) => set({ parallel: numberOr(value) })} />
+                  <TextRow label={t("workflows.field.parallel")} value={field("parallel")} placeholder="1" onChange={(value) => set({ parallel: numberOr(value) })} />
                 </div>
               )}
             </>
@@ -202,6 +204,7 @@ function ReduceFields({ step, set, put }: { step: StepDoc; set: Set; put: Put })
         onChange={(value) => set({ op: value, separator: undefined, path: undefined, template: undefined, where: undefined })} />
       {op !== "template" && (
         <AreaRow label={t("workflows.field.from")} rows={3} value={Array.isArray(from) ? from.join("\n") : field("from")} hint={t("workflows.field.fromHint", { example: "{{ steps.passo.output }}" })}
+          same={sameLines}
           onChange={(value) => set({ from: value.split("\n").map((line) => line.trim()).filter(Boolean) })} />
       )}
       {extra && <TextRow label={t(`workflows.field.${extra}`)} value={field(extra)} onChange={put(extra)} />}

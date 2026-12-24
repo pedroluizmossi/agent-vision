@@ -662,3 +662,159 @@ async fn plugin_recusa_passo_acima_do_teto() {
     s.mgr.run_workflow(request).unwrap();
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelar_laco_e_retry_nao_deixa_passo_preso_em_running() {
+    let s = Scene::new();
+    s.global(
+        "laco-cancela",
+        "inputs:\n  - {id: lista}\nsteps:\n  - {id: doc, agent: claude, prompt: \"{{ item }}\", for_each: \"{{ inputs.lista }}\", max_items: 5}\n",
+    );
+    let mut request = s.request("laco-cancela");
+    request.inputs.insert("lista".into(), "[\"a\", \"b\"]".into());
+    let run = s.mgr.run_workflow(request).unwrap().id;
+    assert_eq!(s.row(run, "doc").status, WorkflowStepStatus::Running);
+    assert_eq!(s.row(run, "doc[0]").status, WorkflowStepStatus::Running);
+    s.mgr.cancel_workflow_run(run).unwrap();
+    assert_eq!(s.row(run, "doc").status, WorkflowStepStatus::Cancelled, "pai do laço não pode ficar preso em running");
+    assert!(s.row(run, "doc").finished_at.is_some());
+
+    // Passo aguardando backoff de retry (tarefa anterior já assentada): cancelar fecha o passo.
+    s.global(
+        "retry-cancela",
+        "steps:\n  - {id: a, agent: claude, prompt: um, retry: {max: 2, wait: 60s}}\n",
+    );
+    let run = s.start("retry-cancela");
+    let mut task = s.task(run, "a");
+    task.failure = Some(crate::model::FailureKind::Network);
+    s.settle(&mut task, TaskStatus::Failed, "rede caiu");
+    assert_eq!((s.row(run, "a").status, s.row(run, "a").attempt), (WorkflowStepStatus::Running, 1));
+    s.mgr.cancel_workflow_run(run).unwrap();
+    assert_eq!(s.row(run, "a").status, WorkflowStepStatus::Cancelled, "passo em backoff de retry é cancelado");
+    assert!(s.row(run, "a").finished_at.is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn laco_com_on_error_continue_e_item_em_retry_nao_trava() {
+    let s = Scene::new();
+    s.global(
+        "laco-continue",
+        "inputs:\n  - {id: lista}\nsteps:\n  - id: doc\n    agent: claude\n    prompt: \"{{ item }}\"\n    for_each: \"{{ inputs.lista }}\"\n    max_items: 5\n    parallel: 2\n    on_item_error: fail\n    on_error: continue\n    retry: {max: 2, wait: 60s}\n  - id: depois\n    agent: claude\n    needs: [doc]\n    when: \"failed('doc')\"\n    prompt: recuperou\n",
+    );
+    let mut request = s.request("laco-continue");
+    request.inputs.insert("lista".into(), "[\"a\", \"b\"]".into());
+    let run = s.mgr.run_workflow(request).unwrap().id;
+    // Item 1 entra em backoff de retry (tarefa dele já assentou).
+    let mut t1 = s.task(run, "doc[1]");
+    t1.failure = Some(crate::model::FailureKind::Network);
+    s.settle(&mut t1, TaskStatus::Failed, "rede caiu");
+    assert_eq!((s.row(run, "doc[1]").status, s.row(run, "doc[1]").attempt), (WorkflowStepStatus::Running, 1));
+    // Item 0 falha em definitivo (sem causa de retry): o passo `doc` falha, cancela `doc[1]` e libera `depois`.
+    s.finish(run, "doc[0]", TaskStatus::Failed, "erro definitivo");
+    assert_eq!(s.row(run, "doc").status, WorkflowStepStatus::Failed);
+    assert_eq!(s.row(run, "doc[1]").status, WorkflowStepStatus::Cancelled);
+    assert_eq!(s.row(run, "depois").status, WorkflowStepStatus::Running);
+    s.finish(run, "depois", TaskStatus::Completed, "ok");
+    assert_eq!(s.status(run), WorkflowRunStatus::Succeeded);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reconcile_nao_reabre_tentativa_de_tarefa_retomada_sem_client_ref() {
+    let s = Scene::new();
+    s.global(
+        "reconcile-retry",
+        "steps:\n  - {id: a, agent: claude, prompt: um, retry: {max: 2, wait: 60s}}\n",
+    );
+    let run = s.start("reconcile-retry");
+    // Simula a tarefa de tentativa 1 retomada por `self.retry` (que não tem `client_ref`) e já concluída no banco.
+    let old_task = s.task(run, "a");
+    let retried = s.mgr.retry(old_task.id).unwrap();
+    assert!(retried.client_ref.is_none());
+    let mut done = retried.clone();
+    s.parked(done.id);
+    done.status = TaskStatus::Completed;
+    done.summary = Some("terminou bem".into());
+    done.finished_at = Some(Utc::now());
+    s.mgr.inner.store.save_task(&done).unwrap();
+
+    let mut row = s.row(run, "a");
+    row.attempt = 1;
+    row.task = Some(done.id);
+    row.status = WorkflowStepStatus::Running;
+    s.mgr.inner.store.save_workflow_step(&row).unwrap();
+
+    assert_eq!(s.mgr.reconcile_workflows(), 1);
+    assert_eq!(s.row(run, "a").status, WorkflowStepStatus::Succeeded);
+    assert_eq!(s.row(run, "a").output.as_deref(), Some("terminou bem"));
+    assert_eq!(s.status(run), WorkflowRunStatus::Succeeded);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn passo_follow_apos_worktree_pulado_roda_na_pasta_do_projeto() {
+    let s = Scene::new();
+    // Pasta do projeto não é repositório git: se `b` tentasse abrir worktree própria, falharia.
+    s.global(
+        "follow-skip",
+        "inputs:\n  - {id: isolar, type: bool, default: false}\nsteps:\n  - {id: a, agent: claude, prompt: um, worktree: true, when: \"inputs.isolar == 'true'\"}\n  - {id: b, agent: claude, prompt: dois, needs: [a], when: \"skipped('a') or succeeded('a')\"}\n",
+    );
+    let run = s.start("follow-skip");
+    assert_eq!(s.row(run, "a").status, WorkflowStepStatus::Skipped);
+    assert_eq!(s.row(run, "b").status, WorkflowStepStatus::Running);
+    let b = s.task(run, "b");
+    assert!(b.worktree.is_none(), "sem trabalho isolado antes, não abre worktree");
+    assert_eq!(b.spec.cwd, s.mgr.project(s.project).unwrap().path);
+    s.finish(run, "b", TaskStatus::Completed, "ok");
+    assert_eq!(s.status(run), WorkflowRunStatus::Succeeded);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn comando_em_worktree_marca_em_uso_e_recusa_passo_pulado() {
+    let s = Scene::new();
+    let port = Arc::new(Port::default());
+    s.mgr.set_workflow_steps(port.clone());
+
+    // Caso 1: `worktree: a` com `a` pulado não cai silenciosamente na pasta do projeto.
+    s.global(
+        "cmd-skip",
+        "steps:\n  - {id: a, agent: claude, prompt: um, worktree: true, when: \"false\"}\n  - {id: c, run: [ls], worktree: a, needs: [a], when: \"skipped('a')\", effects: {}}\n",
+    );
+    let run = s.start("cmd-skip");
+    assert_eq!(s.status(run), WorkflowRunStatus::Failed);
+    assert!(s.row(run, "c").error.unwrap().contains("não deixou uma worktree"));
+
+    // Caso 2: `command` rodando na worktree de `a` grava `worktrees` e protege a worktree via `check_no_step`.
+    let repo = git2::Repository::init(s.dir.path().join("projeto")).unwrap();
+    std::fs::write(s.dir.path().join("projeto/f.txt"), "base").unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(std::path::Path::new("f.txt")).unwrap();
+    index.write().unwrap();
+    let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+    let sig = git2::Signature::now("t", "t@t").unwrap();
+    repo.commit(Some("HEAD"), &sig, &sig, "init", &tree, &[]).unwrap();
+
+    s.global(
+        "cmd-hold",
+        "steps:\n  - {id: a, agent: claude, prompt: um, worktree: true}\n  - {id: c, run: [ls], worktree: a, effects: {}}\n",
+    );
+    let run = s.start("cmd-hold");
+    let task_a = s.task(run, "a");
+    assert!(task_a.worktree.is_some());
+    // Com a tarefa `a` ainda em `running` (pausada), `c` espera (`Ready::Busy`) e já marca a worktree em uso.
+    s.finish(run, "a", TaskStatus::Completed, "ok");
+    assert_eq!(s.row(run, "c").status, WorkflowStepStatus::Pending, "espera a worktree desocupar");
+    assert_eq!(s.row(run, "c").worktrees, vec![task_a.id]);
+    assert!(
+        matches!(s.mgr.check_no_step(task_a.id), Err(ManagerError::Conflict(_))),
+        "worktree protegida enquanto o comando espera ou roda nela"
+    );
+    // Solta o runner de `a`: `c` abre e segue protegendo a worktree até terminar.
+    s.mgr.inner.running.lock().unwrap().remove(&task_a.id);
+    s.mgr.advance(run);
+    assert_eq!(s.row(run, "c").status, WorkflowStepStatus::Running);
+    assert_eq!(s.row(run, "c").worktrees, vec![task_a.id]);
+    assert!(matches!(s.mgr.check_no_step(task_a.id), Err(ManagerError::Conflict(_))));
+    let reply = workflows::call::CommandReply { exit_code: Some(0), stdout: "ok".into(), stderr: String::new() };
+    s.mgr.workflow_step_finished(run, "c", 0, ExternalResult::Command(reply));
+    assert_eq!(s.status(run), WorkflowRunStatus::Succeeded);
+    assert!(s.mgr.check_no_step(task_a.id).is_ok());
+}
+

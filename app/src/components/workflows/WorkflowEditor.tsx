@@ -30,7 +30,7 @@ type View = "draw" | "yaml";
 export function WorkflowEditor({ name }: { name: string }) {
   const { t } = useTranslation();
   const text = useWorkflowText(name);
-  if (text.data) return <Editor key={name} text={text.data} />;
+  if (text.data) return <Editor key={name} text={text.data} onReload={async () => (await text.refetch()).data} />;
   return (
     <section className="flex flex-col items-start gap-3 px-4 py-6 md:px-8">
       {text.isError
@@ -53,7 +53,7 @@ function useSettled(value: string): string {
   return settled;
 }
 
-function Editor({ text }: { text: WorkflowText }) {
+function Editor({ text, onReload }: { text: WorkflowText; onReload: () => Promise<WorkflowText | undefined> }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const save = useSaveWorkflow();
@@ -65,6 +65,7 @@ function Editor({ text }: { text: WorkflowText }) {
   const [selected, setSelected] = useState<number | null>(null);
   const [goto, setGoto] = useState<{ line: number; at: number }>();
   const [running, setRunning] = useState(false);
+  const [reloading, setReloading] = useState(false);
   const dirty = source !== saved.source;
   if (text.hash !== saved.hash && !dirty) {
     setSaved(text);
@@ -87,10 +88,17 @@ function Editor({ text }: { text: WorkflowText }) {
       },
     });
   };
-  const reload = () => {
-    setSaved(text);
-    setSource(text.source);
-    save.reset();
+  const reload = async () => {
+    if (reloading) return;
+    setReloading(true);
+    try {
+      const fresh = (await onReload()) ?? text;
+      setSaved(fresh);
+      setSource(fresh.source);
+      save.reset();
+    } finally {
+      setReloading(false);
+    }
   };
   useActionHandler("workflows.save", () => store(), () => dirty);
   const leaving = useBlocker({ shouldBlockFn: () => dirty, enableBeforeUnload: () => dirty, withResolver: true });
@@ -141,7 +149,7 @@ function Editor({ text }: { text: WorkflowText }) {
           <span className="min-w-0 flex-1">{conflict ? t("workflows.editor.conflict") : save.error.message}</span>
           {conflict && (
             <>
-              <Button onClick={reload}>{t("workflows.editor.reload")}</Button>
+              <Button disabled={reloading} onClick={() => void reload()}>{t("workflows.editor.reload")}</Button>
               <Button className="text-failed" onClick={() => store(true)}>{t("workflows.editor.overwrite")}</Button>
             </>
           )}

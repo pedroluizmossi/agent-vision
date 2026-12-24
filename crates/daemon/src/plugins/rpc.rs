@@ -123,6 +123,17 @@ impl Peer {
             let Some(map) = pending.as_mut() else { return Err(self.closed_error()) };
             map.insert(id, tx);
         }
+        // Garante remoção de `pending` mesmo quando a future é cancelada/dropada (ex.: abort ou select!).
+        struct Forget<'a> {
+            peer: &'a Peer,
+            id: u64,
+        }
+        impl Drop for Forget<'_> {
+            fn drop(&mut self) {
+                self.peer.forget(self.id);
+            }
+        }
+        let _guard = Forget { peer: self, id };
         let line = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }).to_string();
         // O prazo inclui o envio. Um processo que parou de ler não pode travar a fila.
         let wait = async {
@@ -130,12 +141,8 @@ impl Peer {
             rx.await.map_err(|_| self.closed_error())?
         };
         match tokio::time::timeout(timeout, wait).await {
-            Ok(result) => {
-                self.forget(id);
-                result
-            },
+            Ok(result) => result,
             Err(_) => {
-                self.forget(id);
                 Err(RpcError::new(TIMEOUT, format!("o plugin não respondeu a {method} em {} s", timeout.as_secs_f32())))
             }
         }
@@ -529,5 +536,21 @@ mod tests {
             }
         }
         assert_eq!(busy, 2);
+    }
+
+    #[tokio::test]
+    async fn cancelar_future_remove_pedido_de_pending() {
+        let mut c = conectar();
+        let peer = c.peer.clone();
+        let task = tokio::spawn(async move { peer.request("lento", json!(null), Duration::from_secs(30)).await });
+        let _pedido = c.receber().await;
+        assert_eq!(c.peer.shared.pending.lock().unwrap().as_ref().unwrap().len(), 1);
+        task.abort();
+        let _ = task.await;
+        assert_eq!(
+            c.peer.shared.pending.lock().unwrap().as_ref().unwrap().len(),
+            0,
+            "pedido cancelado não pode vazar em pending"
+        );
     }
 }

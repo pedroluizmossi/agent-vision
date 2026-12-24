@@ -131,6 +131,12 @@ function Loaded({ detail: { run, steps }, onOpen }: { detail: Detail; onOpen: (i
 /** Um passo (ou item de um laço). A confirmação não tem resposta a abrir: o estado dela já diz se foi aprovada. */
 function StepRow({ step, name, now, open = false, confirm = false }: { step: WorkflowStepRun; name: string; now: number; open?: boolean; confirm?: boolean }) {
   const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(open);
+  const [autoOpened, setAutoOpened] = useState(open);
+  if (open && !autoOpened) {
+    setAutoOpened(true);
+    setExpanded(true);
+  }
   const notes = confirm ? [] : [
     step.started_at && step.status !== "skipped" ? duration(step, now) : null,
     step.attempt > 0 ? t("workflows.attempt", { n: step.attempt + 1 }) : null,
@@ -153,7 +159,7 @@ function StepRow({ step, name, now, open = false, confirm = false }: { step: Wor
       </div>
       {step.error && <p className={cx("text-xs wrap-anywhere", step.status === "failed" ? "text-failed" : "text-muted-fg")}>{step.error}</p>}
       {!confirm && step.output?.trim() && (
-        <Collapsible defaultOpen={open}>
+        <Collapsible open={expanded} onOpenChange={setExpanded}>
           <CollapsibleTrigger aria-label={t("workflows.answerOf", { name })} className="group text-muted-fg hover:text-fg h-auto w-fit gap-1 border-transparent bg-transparent p-0 text-xs shadow-none">
             <span>{t(step.truncated ? "workflows.answerCut" : "workflows.answer")}</span>
             <ChevronDownIcon aria-hidden className="size-3.5 transition-transform group-aria-expanded:rotate-180 motion-reduce:transition-none" />

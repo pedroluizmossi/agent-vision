@@ -13,7 +13,7 @@ use std::time::Duration;
 use uuid::Uuid;
 
 use super::{Manager, ManagerError, Result};
-use crate::model::{BusMessage, Task};
+use crate::model::{BusMessage, Task, TaskStatus};
 use crate::questions::{AgentQuestion, MAX_KEPT, MAX_OPEN, QuestionAnswer, QuestionInput, QuestionState};
 use crate::store::off_runtime;
 
@@ -104,11 +104,27 @@ impl Manager {
     }
 
     pub fn cancel_question(&self, id: Uuid, number: u32, reason: Option<String>) -> Result<AgentQuestion> {
-        self.change_open(id, number, |q| {
-            q.state = QuestionState::Cancelled;
-            q.answer = reason.map(|r| r.trim().chars().take(300).collect()).filter(|r: &String| !r.is_empty());
-            Ok(())
-        })
+        let _claim = self.inner.claims.lock(id);
+        let mut question = find(&self.get_task(id)?, number)?.clone();
+        if !question.is_open() {
+            return Err(conflict(format!("a pergunta #{number} não está mais aberta")));
+        }
+        question.state = QuestionState::Cancelled;
+        question.answer = reason.map(|r| r.trim().chars().take(300).collect()).filter(|r: &String| !r.is_empty());
+        let saved = question.clone();
+        self.change_questions(id, |task| {
+            if let Some(slot) = task.questions.iter_mut().find(|q| q.number == number) {
+                *slot = saved;
+            }
+            if task.status.is_idle()
+                && task.asking
+                && !task.questions.iter().any(AgentQuestion::is_open)
+                && !task.summary.as_deref().is_some_and(crate::model::asks_question)
+            {
+                task.asking = false;
+            }
+        })?;
+        Ok(question)
     }
 
     /// A resposta do usuário. A mensagem sai antes de a pergunta fechar: se ela não pode ser entregue (worktree
@@ -165,10 +181,14 @@ impl Manager {
             task.questions.iter().filter(|q| watched.contains(&q.number) && !q.is_open()).map(|q| q.number).collect()
         };
         while closed(&task).is_empty() {
+            if matches!(task.status, TaskStatus::Cancelled | TaskStatus::Failed) || task.closed_at.is_some() {
+                return Ok((QuestionWait::StillOpen, Vec::new()));
+            }
             let changed = async {
                 loop {
                     match bus.recv().await {
                         Ok(BusMessage::TaskUpdated(t)) if t.id == id => return,
+                        Ok(BusMessage::TaskDeleted(deleted)) if deleted == id => return,
                         Ok(_) => {}
                         // Perdeu mensagens, ou o barramento fechou: relê, sem girar em falso.
                         Err(_) => return tokio::time::sleep(Duration::from_millis(200)).await,
