@@ -27,6 +27,7 @@ flate2 = "1"
 av-fake-cli = { workspace = true }
 axum = { version = "0.8", features = ["ws"] }
 tempfile = "3"
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 
 [target."cfg(windows)".dependencies]
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }

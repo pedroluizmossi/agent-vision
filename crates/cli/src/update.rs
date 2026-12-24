@@ -133,10 +133,19 @@ fn binary(package: &[u8]) -> anyhow::Result<Vec<u8>> {
 }
 
 #[cfg(windows)]
-fn binary(package: &[u8]) -> anyhow::Result<Vec<u8>> {
+use binary_from_zip as binary;
+
+/// O pacote do Windows. Compila também nos testes do Linux, para um erro aqui não aparecer só na release.
+#[cfg(any(windows, test))]
+fn binary_from_zip(package: &[u8]) -> anyhow::Result<Vec<u8>> {
     use std::io::Read;
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(package))?;
-    let name = archive.file_names().find(|n| n.rsplit(['/', '\\']).next() == Some("av.exe")).map(str::to_owned).context("o pacote não traz o av.exe")?;
+    let name = archive
+        .file_names()
+        .filter_map(Result::ok)
+        .find(|n| n.rsplit(['/', '\\']).next() == Some("av.exe"))
+        .map(|n| n.into_owned())
+        .context("o pacote não traz o av.exe")?;
     capped(archive.by_name(&name)?.take(MAX_PACKAGE_BYTES as u64 + 1))
 }
 
@@ -152,6 +161,22 @@ fn capped(mut from: impl std::io::Read) -> anyhow::Result<Vec<u8>> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn acha_o_av_exe_no_pacote_do_windows() {
+        use std::io::Write;
+        let zip = |files: &[(&str, &str)]| {
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            for (name, data) in files {
+                zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+                zip.write_all(data.as_bytes()).unwrap();
+            }
+            zip.finish().unwrap().into_inner()
+        };
+        let package = zip(&[("av-v9.9.9-x/README.md", "leia"), ("av-v9.9.9-x/av.exe", "binario")]);
+        assert_eq!(binary_from_zip(&package).unwrap(), b"binario");
+        assert!(binary_from_zip(&zip(&[("av-v9.9.9-x/README.md", "leia")])).is_err());
+    }
 
     fn package(script: &str) -> Vec<u8> {
         let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
