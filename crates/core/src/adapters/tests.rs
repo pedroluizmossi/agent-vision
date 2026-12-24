@@ -471,14 +471,15 @@ mod token_tests {
                 r#"{"type":"system","subtype":"compact_boundary","session_id":"s1"}"#,
                 r#"{"type":"stream_event","event":{"type":"content_block_delta"},"session_id":"s1"}"#,
                 r#"{"type":"assistant","message":{"content":[{"type":"text","text":"oi"}]},"session_id":"s1"}"#,
-                r#"{"type":"tool_progress","tool_use_id":"tu1","session_id":"s1"}"#,
+                r#"{"type":"tool_progress","tool_use_id":"tu1","tool_name":"Bash","elapsed_time_seconds":30,"heartbeat":true,"session_id":"s1"}"#,
                 r#"{"type":"keep_alive","session_id":"s1"}"#,
+                r#"{"type":"tipo_inventado","session_id":"s1"}"#,
                 r#"{"type":"result","subtype":"success","is_error":false,"result":"ok","total_cost_usd":0.1,"session_id":"s1"}"#,
                 "texto solto",
             ],
         );
-        assert_eq!(lines, 8);
-        assert_eq!(unknown, [("tool_progress".to_owned(), 1)]);
+        assert_eq!(lines, 9);
+        assert_eq!(unknown, [("tipo_inventado".to_owned(), 1)]);
     }
 
     #[test]

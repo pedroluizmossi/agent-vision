@@ -67,6 +67,8 @@ const CLAUDE_IGNORED: &[&str] = &[
     "system/*",
     // Sinal de vida do `-p` enquanto espera comandos em segundo plano (2.1.333): sem conteúdo.
     "keep_alive",
+    // Sinal de vida de uma ferramenta demorada (2.1.357): o nome e o tempo decorrido.
+    "tool_progress",
     // Protocolo da sessão viva (ADR 0028): não é log da conversa, quem lê é `session::frame`.
     "command_lifecycle",
     "control_request",

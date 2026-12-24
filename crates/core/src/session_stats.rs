@@ -152,6 +152,12 @@ const CLAUDE_IGNORED: &[&str] = &[
     "api-request",
     "api-request-blob",
     "api-request-shape",
+    // Provedor e tipo de credencial do pedido.
+    "api-request-route",
+    // Começo de uma chamada de ferramenta: ela também vem em `assistant`, que é a que conta.
+    "call-started",
+    // Chamadas e resultados internos do Code Mode, repetidos em `assistant` e `user`: ler os dois contaria em dobro.
+    "host-row",
     // Resumo acumulado do custo da sessão. Repetiria o que as respostas já somam.
     "cost-state",
     // Títulos e nome da sessão ou do agent: só aparência.
@@ -168,6 +174,12 @@ const CLAUDE_IGNORED: &[&str] = &[
     "repl-mode",
     "atis-latch",
     "session-owner",
+    // Conta e organização da sessão, com a data de início.
+    "curious-sprout",
+    // Quantas permissões foram negadas.
+    "denial-counts",
+    // Ligação com uma sessão remota.
+    "bridge-session",
     // Mensagens do sistema (compactação, avisos, erros de API) sem tokens.
     "system",
     // Histórico de arquivos para desfazer edições.
@@ -1203,6 +1215,25 @@ mod tests {
         let parsed = parse_lines(AgentKind::ClaudeCode, &text, &mut ParseState::default());
         assert_eq!(parsed.tally.lines, 6);
         assert_eq!(unknown(&parsed), [(crate::formats::NO_TYPE, 1), ("usage-v2", 1)]);
+    }
+
+    /// Tipos do Claude Code 2.1.335 a 2.1.358, com as chaves reais e valores inventados.
+    #[test]
+    fn claude_nao_estranha_o_que_nao_traz_uso_nem_conta_a_chamada_duas_vezes() {
+        let text = [
+            r#"{"type":"api-request-route","provider":"firstParty","credential":"oauth","sessionId":"s1"}"#,
+            r#"{"type":"curious-sprout","sessionId":"s1","began":"2026-12-24T10:00:00Z","account":"a","organization":"o"}"#,
+            r#"{"type":"bridge-session","sessionId":"s1","bridgeSessionId":"b","lastSequenceNum":3}"#,
+            r#"{"type":"denial-counts","sessionId":"s1","consecutive":0,"total":1}"#,
+            r#"{"type":"call-started","sessionId":"s1","timestamp":"2026-12-24T10:00:00Z","toolUseId":"t1","name":"Bash","input":{"command":"ls"}}"#,
+            r#"{"type":"host-row","sessionId":"s1","timestamp":"2026-12-24T10:00:00Z","ranByToolUseId":"t0","block":{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}}"#,
+            r#"{"type":"assistant","timestamp":"2026-12-24T10:00:00Z","message":{"id":"m1","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}],"usage":{"input_tokens":2,"output_tokens":10}}}"#,
+        ]
+        .join("\n");
+        let parsed = parse_lines(AgentKind::ClaudeCode, &text, &mut ParseState::default());
+        assert_eq!(parsed.tally.lines, 7);
+        assert_eq!(unknown(&parsed), []);
+        assert_eq!(total(&parsed).tool_calls, 1);
     }
 
     #[test]
