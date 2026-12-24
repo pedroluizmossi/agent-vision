@@ -719,7 +719,7 @@ impl Manager {
             };
             for trigger in &enabled {
                 let rows = off_runtime(|| self.inner.store.read_bots(|conn| db::seen(conn, bot.id, trigger.id, &home)))?;
-                let primed = rows.iter().any(|r| r.number == 0);
+                let primed = rows.iter().find(|r| r.number == 0).map(|r| r.at);
                 let seen: Vec<Seen> = rows
                     .iter()
                     .filter(|r| r.number > 0)
@@ -749,10 +749,11 @@ impl Manager {
                         number: s.number,
                         head_sha: s.head_sha.clone(),
                         state: if s.merged { "merged" } else { "open" }.to_owned(),
+                        at: Utc::now(),
                     })
                     .collect();
-                if !primed {
-                    remember.push(SeenRow { number: 0, head_sha: String::new(), state: "primed".to_owned() });
+                if primed.is_none() {
+                    remember.push(SeenRow { number: 0, head_sha: String::new(), state: "primed".to_owned(), at: Utc::now() });
                 }
                 off_runtime(|| {
                     self.inner.store.write_bots(|tx| {
@@ -885,9 +886,12 @@ impl Manager {
                     if self.inner.store.task_by_client_ref(&client_ref)?.is_some() {
                         continue;
                     }
+                    let old = self.inner.store.task_by_client_ref(&events::old_item_ref(bot.id, trigger.id, &change))?;
+                    if old.is_some_and(|t| events::served(&change.provider, t.meta.get("bot.item_url").map(String::as_str), &change.url)) {
+                        continue;
+                    }
                     // Uma demanda, um caminho: o item que o trabalho contínuo (ADR 0045) já iniciou não abre outra execução.
-                    let origin = format!("{}:{}", change.provider.as_str(), change.id);
-                    if self.inner.store.read_work(|conn| super::work::continuous::continuous_started(conn, &origin))? {
+                    if self.inner.store.read_work(|conn| super::work::continuous::continuous_started(conn, &change.provider, &change.id, &change.url))? {
                         let text = format!("{} ({}): o trabalho contínuo já iniciou este item", event_text(trigger.event), events::item_label(&change));
                         self.bot_event_fire(bot.id, BotEventKind::TriggerFailed, &text);
                         continue;

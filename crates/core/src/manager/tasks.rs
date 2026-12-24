@@ -33,6 +33,9 @@ impl Manager {
             return;
         }
         spec.start_at = Some(at);
+        if let Err(e) = self.renew_spec(&mut spec) {
+            tracing::warn!(task = %task.id, "não deu para conferir a próxima repetição: {e}");
+        }
         // Sem os anexos, a repetição ainda vale: o pedido é o mesmo.
         let attachments = self.copy_first_attachments(task.id).unwrap_or_else(|e| {
             tracing::warn!(task = %task.id, "não deu para copiar os anexos para a próxima repetição: {e}");
@@ -70,22 +73,22 @@ impl Manager {
         waiting.retain(Task::waits_again);
         waiting.sort_by_key(|t| t.created_at);
         for mut task in waiting {
-            let program = match self.program_for(task.spec.agent) {
-                Ok(program) => program,
-                Err(e) if task.parent_id.is_some() && self.work_for_execution(task.id)?.is_some() => {
-                    task.summary = Some(e.to_string());
-                    task.finished_at = Some(Utc::now());
-                    let done = self.close_turn(&mut task, TaskStatus::Failed, None);
-                    self.turn_ended(&task, done);
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let seq = self.inner.store.last_seq(task.id)?;
-            let mut turn = Turn::first(&task.spec);
-            turn.attachments = self.first_attachments(task.id);
-            let gated = task.spec.start_at.is_none();
-            self.start(task, program, turn, seq, TurnStart { gated, ..TurnStart::default() })?;
+            let started = self.program_for(task.spec.agent).and_then(|program| {
+                let seq = self.inner.store.last_seq(task.id)?;
+                let mut turn = Turn::first(&task.spec);
+                turn.attachments = self.first_attachments(task.id);
+                let gated = task.spec.start_at.is_none();
+                Ok(self.start(task.clone(), program, turn, seq, TurnStart { gated, ..TurnStart::default() })?)
+            });
+            // Só esta falha: as outras não esperam a CLI dela voltar.
+            if let Err(e) = started {
+                task.summary = Some(e.to_string());
+                task.finished_at = Some(Utc::now());
+                task.waiting = None;
+                let done = self.close_turn(&mut task, TaskStatus::Failed, None);
+                self.turn_ended(&task, done);
+                continue;
+            }
             resumed += 1;
         }
         Ok(resumed)
@@ -150,6 +153,19 @@ impl Manager {
         self.retry_inner(id, false, extra, None, false)
     }
 
+    /// Deixa a especificação de uma tarefa que já existe pronta para um envio novo (reenvio, repetição, ramo).
+    pub(super) fn renew_spec(&self, spec: &mut TaskSpec) -> Result<()> {
+        // Se o preset foi apagado, vale o que a tarefa copiou dele.
+        if spec.preset_id.is_some_and(|id| !self.presets().is_ok_and(|all| all.iter().any(|p| p.id == id))) {
+            spec.preset_id = None;
+        }
+        // Sem preset, quem escolhe os plugins é o padrão de agora, e não o do envio original.
+        if spec.preset_id.is_none() {
+            spec.plugin_tools.clear();
+        }
+        self.forget_missing_tools(spec)
+    }
+
     /// Reenvio automático de uma tarefa que falhou: gasta uma das tentativas que ela tinha. `prompt`
     /// troca as instruções (a nova tentativa de um item devolvido pela coordenadora); `invoked`: o resultado é
     /// entregue à tarefa mãe.
@@ -161,12 +177,7 @@ impl Manager {
         if automatic {
             original.spec.auto_retry = original.spec.auto_retry.saturating_sub(1);
         }
-        // Se o preset foi apagado, o reenvio usa o que a tarefa copiou dele.
-        if original.spec.preset_id.is_some_and(|id| !self.presets().is_ok_and(|all| all.iter().any(|p| p.id == id))) {
-            original.spec.preset_id = None;
-        }
-        if original.spec.preset_id.is_none() { original.spec.plugin_tools.clear(); }
-        self.forget_missing_tools(&mut original.spec)?;
+        self.renew_spec(&mut original.spec)?;
         // O reenvio de uma subtarefa continua no mesmo lugar da árvore.
         let parent = original.parent_id.and_then(|p| self.inner.store.get_task(p).ok().flatten());
         // A espera e o horário já foram cumpridos (ou falharam) na tarefa original.

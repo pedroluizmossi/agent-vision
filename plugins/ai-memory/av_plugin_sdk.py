@@ -20,6 +20,7 @@ Regras:
 import json
 import sys
 import threading
+import time
 
 API_VERSION = 1
 
@@ -215,6 +216,11 @@ class Context:
     def delete(self, path):
         return self.api("DELETE", path)
 
+    def _waiting(self):
+        """Há um pedido à API sem resposta."""
+        with self._pending_lock:
+            return any(not waiting[0].is_set() for waiting in self._pending.values())
+
     def _deliver(self, message):
         with self._pending_lock:
             waiting = self._pending.get(message.get("id"))
@@ -303,11 +309,30 @@ def _config_changed(plugin, ctx, config):
         print("av-plugin-sdk: config_changed falhou: %s" % e, file=sys.stderr)
 
 
+def _shutdown(plugin, ctx, request_id):
+    try:
+        plugin.shutdown(ctx)
+    except Exception as e:  # noqa: BLE001 - ainda responde e fecha a conexão
+        print("av-plugin-sdk: shutdown falhou: %s" % e, file=sys.stderr)
+    ctx.send({"jsonrpc": "2.0", "id": request_id, "result": None})
+
+
 def run(plugin, stdin=None, stdout=None):
     """Roda o plugin na entrada e na saída padrão até o ``shutdown`` (ou até a entrada fechar)."""
     stdin = stdin or sys.stdin
     ctx = Context(stdout or sys.stdout)
-    for line in stdin:
+    closing = None
+    while True:
+        if closing is not None:
+            # O ``shutdown`` roda à parte. Só se lê enquanto ele espera uma resposta da API: a leitura bloqueia, e o
+            # plugin precisa sair assim que ele acabar.
+            while closing.is_alive() and not ctx._waiting():
+                time.sleep(0.005)
+            if not closing.is_alive():
+                break
+        line = stdin.readline()
+        if not line:
+            break
         if not line.strip():
             continue
         try:
@@ -323,12 +348,9 @@ def run(plugin, stdin=None, stdout=None):
         if method is None and request_id is not None:
             ctx._deliver(message)
         elif method == "shutdown" and request_id is not None:
-            try:
-                plugin.shutdown(ctx)
-            except Exception as e:  # noqa: BLE001 - ainda responde e fecha a conexão
-                print("av-plugin-sdk: shutdown falhou: %s" % e, file=sys.stderr)
-            ctx.send({"jsonrpc": "2.0", "id": request_id, "result": None})
-            break
+            if closing is None:
+                closing = threading.Thread(target=_shutdown, args=(plugin, ctx, request_id), daemon=True)
+                closing.start()
         elif method is not None and request_id is None:
             if method in ("event", "schedule") and hasattr(plugin, "notify"):
                 threading.Thread(target=plugin.notify, args=(ctx, method, params), daemon=True).start()
@@ -339,3 +361,5 @@ def run(plugin, stdin=None, stdout=None):
         elif method is not None:
             threading.Thread(target=_answer, args=(plugin, ctx, request_id, method, params), daemon=True).start()
     ctx._close()
+    if closing is not None:
+        closing.join()

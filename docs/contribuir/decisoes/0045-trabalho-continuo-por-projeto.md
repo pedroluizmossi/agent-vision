@@ -34,7 +34,9 @@ já existe. Como a tabela está no banco, reiniciar o daemon não dispara o back
 
 **Um caminho por demanda externa.** Um item de fora pode chegar também a um bot pelo gatilho `work_item_added`
 ([0034](0034-bots-genericos-vinculos-e-agendamentos.md)), que abre uma tarefa com o `client_ref`
-`bot:{bot}:{gatilho}:item:{chave}`, sendo a chave `{provedor}:{id}` ou o hash dos dois. O trabalho contínuo não inicia
+`bot:{bot}:{gatilho}:item:{chave}`. A chave é `{provedor}:{id}:{lugar}` (o lugar é um hash do repositório ou da
+organização, porque o mesmo número em outro repositório é outro item), ou um hash dos três. As chaves gravadas antes,
+sem o lugar, continuam reconhecidas pelo endereço do item. O trabalho contínuo não inicia
 o item cujo vínculo já tem uma execução assim (motivo `automation`), e o gatilho pula o item que o trabalho contínuo
 já iniciou (`started`), deixando a linha no histórico do bot. Os dois usam o mesmo teto por hora; sem essa regra,
 a mesma demanda gastaria duas vezes.

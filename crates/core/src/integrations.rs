@@ -3018,13 +3018,24 @@ pub fn item_home(provider: &ProviderId, url: &str) -> Option<Vec<String>> {
 /// A referência guardada numa tarefa é este item: o mesmo provedor e id, e o mesmo lugar quando os dois endereços o
 /// dizem (em outro repositório, o mesmo número é outro item).
 pub fn same_remote(reference: &crate::model::WorkItemRef, item: &WorkItem) -> bool {
-    reference.provider == item.provider
-        && reference.id == item.id
-        && match (item_home(&reference.provider, &reference.url), item_home(&item.provider, &item.url)) {
-            (Some(a), Some(b)) => a == b,
-            // Fonte de plugin: sem lugar conhecido, vale o endereço.
-            _ => reference.url == item.url,
-        }
+    reference.provider == item.provider && reference.id == item.id && same_place(&item.provider, &reference.url, &item.url)
+}
+
+/// Os dois endereços do mesmo provedor moram no mesmo lugar ([`item_home`]).
+pub fn same_place(provider: &ProviderId, a: &str, b: &str) -> bool {
+    match (item_home(provider, a), item_home(provider, b)) {
+        (Some(a), Some(b)) => a == b,
+        // Fonte de plugin: sem lugar conhecido, vale o endereço.
+        _ => a == b,
+    }
+}
+
+/// O lugar de um item numa chave curta, para distinguir o mesmo número em dois repositórios. `None` sem endereço.
+pub fn place_key(provider: &ProviderId, url: &str) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let place = item_home(provider, url).and_then(|homes| homes.into_iter().next()).unwrap_or_else(|| url.to_owned());
+    let digest = Sha256::digest(place.as_bytes());
+    (!place.is_empty()).then(|| digest.iter().take(8).map(|b| format!("{b:02x}")).collect())
 }
 
 /// Decodifica `%XX` de um trecho de URL.

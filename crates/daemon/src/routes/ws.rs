@@ -22,7 +22,7 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 async fn ws_upgrade(State(s): State<AppState>, caller: Caller, ws: WebSocketUpgrade) -> Response {
-    ws.protocols([crate::WS_PROTOCOL]).on_upgrade(move |socket| stream_bus(socket, s.manager, caller))
+    ws.protocols([crate::WS_PROTOCOL]).on_upgrade(move |socket| stream_bus(socket, s, caller))
 }
 
 /// Aviso de mensagens perdidas: o cliente relê listas e contagens e, das tarefas ativas, busca
@@ -79,14 +79,41 @@ async fn watching_message(manager: &Manager, added: Vec<Uuid>) -> String {
     json!({ "kind": "watching", "data": { "seqs": seqs } }).to_string()
 }
 
+/// O token com que a conexão abriu ainda existe. Na dúvida (o banco falhou), não vale.
+async fn still_valid(manager: &Manager, caller: &Caller) -> bool {
+    let Caller::External { id, .. } = caller else { return true };
+    let (manager, id) = (manager.clone(), *id);
+    let found = super::off_runtime(move || manager.api_tokens().map(|all| all.iter().any(|token| token.id == id))).await;
+    matches!(found, Ok(Ok(true)))
+}
+
 /// Repassa o barramento ao cliente. Sem pedido nenhum vai tudo; depois de um `watch`, só os eventos
 /// das tarefas pedidas ([`wanted`]). Se o cliente ficar para trás, avisa com `{"kind":"resync"}`
 /// (ver [`resync_message`]).
-async fn stream_bus(mut socket: WebSocket, manager: Manager, caller: Caller) {
+/// Com um token com escopo, a conexão fecha quando ele é revogado.
+async fn stream_bus(mut socket: WebSocket, state: AppState, caller: Caller) {
+    let manager = state.manager.clone();
     let mut rx = manager.subscribe();
+    let mut revocations = state.api_token_uses.revocations();
+    // O token foi conferido antes de esta escuta começar: pode ter sido revogado nesse meio tempo.
+    if !still_valid(&manager, &caller).await {
+        return;
+    }
     let mut watching: Option<HashSet<Uuid>> = None;
     loop {
         tokio::select! {
+            // Antes do barramento: revogado, nem o que já estava na fila sai.
+            biased;
+            revoked = revocations.recv() => {
+                let gone = match revoked {
+                    Ok(id) => matches!(&caller, Caller::External { id: own, .. } if *own == id),
+                    Err(RecvError::Lagged(_)) => !still_valid(&manager, &caller).await,
+                    Err(RecvError::Closed) => true,
+                };
+                if gone {
+                    break;
+                }
+            }
             msg = rx.recv() => {
                 let text = match msg {
                     Ok(m) if !wanted(&caller, watching.as_ref(), &m) => continue,

@@ -196,3 +196,38 @@ pub(crate) fn stop_commands(agent: AgentKind, id: &str, state: &ParseState, code
         AgentKind::ClaudeCode | AgentKind::Omp => StopCommands::Nothing,
     }
 }
+
+#[cfg(test)]
+mod last_message_tests {
+    use super::*;
+    use crate::model::EventKind;
+
+    /// O `ParseState` dura o processo inteiro: a resposta de um turno não pode virar o resultado do seguinte.
+    #[test]
+    fn turno_sem_texto_nao_mostra_a_resposta_do_anterior() {
+        let cases: [(AgentKind, &[&str], &[&str]); 3] = [
+            (AgentKind::Agy, &[
+                r#"{"event":"step_update","step_update":{"step_index":0,"step_type":"agent_response","state":"DONE","text":"resposta do turno 1"}}"#,
+                r#"{"event":"result","result":{"status":"SUCCESS","response":"resposta do turno 1"}}"#,
+            ], &[r#"{"event":"result","result":{"status":"CANCELLED"}}"#]),
+            (AgentKind::Codex, &[
+                r#"{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"resposta do turno 1"}}}"#,
+                r#"{"method":"turn/completed","params":{"turn":{"id":"t1","status":"failed","error":{"message":"limite"}}}}"#,
+            ], &[r#"{"method":"turn/completed","params":{"turn":{"id":"t2","status":"interrupted"}}}"#]),
+            (AgentKind::Omp, &[
+                r#"{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"resposta do turno 1"}]}}"#,
+                r#"{"type":"agent_end","messages":[{"role":"assistant","stopReason":"error","errorMessage":"limite"}],"isTerminal":true}"#,
+            ], &[r#"{"type":"agent_start"}"#, r#"{"type":"agent_end","messages":[{"role":"assistant","stopReason":"aborted"}],"isTerminal":true}"#]),
+        ];
+        for (agent, first, second) in cases {
+            let (mut state, mut codex) = (ParseState::default(), CodexLiveState::default());
+            let mut results = |lines: &[&str]| -> Vec<Option<String>> {
+                lines.iter().flat_map(|line| read_line(agent, line, &mut state, &mut codex).events)
+                    .filter_map(|e| match e { EventKind::Result { text, .. } => Some(text), _ => None })
+                    .collect()
+            };
+            assert_eq!(results(first).len(), 1, "{agent:?}");
+            assert_eq!(results(second), [None], "{agent:?}");
+        }
+    }
+}

@@ -16,7 +16,7 @@
 //! - **Alvo `bot`** passa por `Manager::bot_run` (origem `schedule`; o bot pausado recusa); **alvo
 //!   `task`** monta a tarefa pelo preset (ou pelos padrões do projeto), na pasta do projeto (as instruções dele
 //!   entram pelo `prepare_spec`), e leva `meta` `schedule.id` e `schedule.name`.
-//! - **`skip_if_running`:** com a última tarefa ainda sem `is_settled`, o disparo marcado só avança a data e grava o
+//! - **`skip_if_running`:** com qualquer tarefa do agendamento ainda sem `is_settled`, o disparo marcado só avança a data e grava o
 //!   aviso em `last_error` ([`SKIPPED`]). O "Rodar agora" é pedido do usuário e não pula.
 //! - **Alvo apagado** ([`Manager::drop_from_schedules`], chamado por quem apaga bot, projeto e preset): bot ou projeto
 //!   apagado desliga na hora os agendamentos que apontam para ele, com [`TARGET_DELETED`] em `last_error`; preset
@@ -251,7 +251,7 @@ impl Manager {
             self.record_fire(&schedule, next, |s| s.last_error = Some(MISSED.into()))?;
             return Ok(None);
         }
-        if schedule.skip_if_running && self.schedule_still_running(&schedule) {
+        if schedule.skip_if_running && self.schedule_still_running(&schedule)? {
             self.record_fire(&schedule, next, |s| s.last_error = Some(SKIPPED.into()))?;
             return Ok(None);
         }
@@ -328,12 +328,12 @@ impl Manager {
         Ok(())
     }
 
-    /// A última tarefa do agendamento ainda não terminou (apagada conta como terminada).
-    fn schedule_still_running(&self, schedule: &Schedule) -> bool {
-        schedule
-            .last_task
-            .and_then(|id| self.get_task(id).ok())
-            .is_some_and(|task| !task.status.is_settled())
+    /// Alguma tarefa do agendamento ainda não terminou (apagada conta como terminada). Não basta olhar a última: a do
+    /// "Rodar agora" pode acabar antes da marcada que já rodava.
+    fn schedule_still_running(&self, schedule: &Schedule) -> Result<bool> {
+        let meta = [("schedule.id".to_owned(), schedule.id.to_string())];
+        let active = TaskFilter { active: true, ..TaskFilter::default() };
+        Ok(!self.list_tasks_with_meta(1, None, &active, &meta, None)?.is_empty())
     }
 
     /// O alvo existe: o bot, ou o projeto e o preset. Mantido igual ao gravado (`stored`) e apagado, a recusa diz o

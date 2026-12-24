@@ -237,8 +237,9 @@ export const workbenchTabs = {
     if (removed.length === 0) return null;
     const remaining = s.tabs.filter((t) => t.key === key || t.pinned);
     const closed = pushClosed(s.closed, removed);
-    const activeStillOpen = s.activeKey != null && remaining.some((t) => t.key === s.activeKey);
-    const nextActive = activeStillOpen ? s.activeKey! : (remaining.find((t) => t.key === key) ?? remaining[0]!).key;
+    // Numa tela sem aba ativa (o Quadro, por exemplo), o usuário continua nela.
+    const activeStillOpen = s.activeKey == null || remaining.some((t) => t.key === s.activeKey);
+    const nextActive = activeStillOpen ? s.activeKey : (remaining.find((t) => t.key === key) ?? remaining[0]!).key;
     const splitKey = s.splitKey && s.splitKey !== nextActive && remaining.some((t) => t.key === s.splitKey) ? s.splitKey : null;
     if (activeStillOpen) {
       commit({ ...s, tabs: remaining, splitKey, closed });
@@ -258,9 +259,10 @@ export const workbenchTabs = {
     if (removed.length === 0) return null;
     const remaining = s.tabs.filter((t, i) => i <= index || t.pinned);
     const closed = pushClosed(s.closed, removed);
-    const activeStillOpen = s.activeKey != null && remaining.some((t) => t.key === s.activeKey);
+    // Numa tela sem aba ativa (o Quadro, por exemplo), o usuário continua nela.
+    const activeStillOpen = s.activeKey == null || remaining.some((t) => t.key === s.activeKey);
     const target = remaining[index] ?? remaining[remaining.length - 1]!;
-    const nextActive = activeStillOpen ? s.activeKey! : target.key;
+    const nextActive = activeStillOpen ? s.activeKey : target.key;
     const splitKey = s.splitKey && s.splitKey !== nextActive && remaining.some((t) => t.key === s.splitKey) ? s.splitKey : null;
     if (activeStillOpen) {
       commit({ ...s, tabs: remaining, splitKey, closed });
@@ -278,8 +280,8 @@ export const workbenchTabs = {
     const pinned = s.tabs.filter((t) => t.pinned);
     const closed = pushClosed(s.closed, removed);
     if (pinned.length > 0) {
-      const activeStillOpen = s.activeKey != null && pinned.some((t) => t.key === s.activeKey);
-      const nextActive = activeStillOpen ? s.activeKey! : pinned[0]!.key;
+      const activeStillOpen = s.activeKey == null || pinned.some((t) => t.key === s.activeKey);
+      const nextActive = activeStillOpen ? s.activeKey : pinned[0]!.key;
       const splitKey = s.splitKey && s.splitKey !== nextActive && pinned.some((t) => t.key === s.splitKey) ? s.splitKey : null;
       commit({ tabs: pinned, activeKey: nextActive, splitKey, closed });
       return activeStillOpen ? null : pinned[0]!.href;

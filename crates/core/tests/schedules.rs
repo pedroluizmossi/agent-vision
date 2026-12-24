@@ -445,3 +445,29 @@ async fn disparo_e_edicao_ao_mesmo_tempo_nao_desfazem_a_edicao() {
         wait_settled(&mgr, task).await;
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rodar_agora_que_termina_antes_nao_libera_a_vez_da_marcada_que_ainda_roda() {
+    let mgr = manager_with(r#"if [ -f segura ]; then rm segura; while [ ! -f go ]; do sleep 0.02; done; fi; echo '{"type":"result","subtype":"success","result":"ok"}'"#);
+    let portal = project(&mgr);
+    let file = |name: &str| std::path::Path::new(&portal.path).join(name);
+    let schedule = hourly(&mgr, &portal);
+    std::fs::write(file("segura"), "").unwrap();
+    let marked = mgr.fire_schedule(schedule.id, schedule.next_run.unwrap()).unwrap().unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while file("segura").exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let now = mgr.run_schedule_now(schedule.id).unwrap();
+    wait_settled(&mgr, now.id).await;
+    let due = mgr.schedule(schedule.id).unwrap().next_run.unwrap();
+    assert!(mgr.fire_schedule(schedule.id, due).unwrap().is_none(), "abriu outra com a anterior ainda rodando");
+    std::fs::write(file("go"), "").unwrap();
+    wait_settled(&mgr, marked.id).await;
+    let due = mgr.schedule(schedule.id).unwrap().next_run.unwrap();
+    let next = mgr.fire_schedule(schedule.id, due).unwrap().expect("com todas acabadas, abre");
+    wait_settled(&mgr, next.id).await;
+}

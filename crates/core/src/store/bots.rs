@@ -139,14 +139,16 @@ pub(crate) struct SeenRow {
     pub head_sha: String,
     /// `open` ou `merged`.
     pub state: String,
+    pub at: chrono::DateTime<chrono::Utc>,
 }
 
 /// As linhas de um gatilho num repositório; a de número 0 é a marca da primeira volta.
 pub(crate) fn seen(conn: &Connection, bot: Uuid, trigger: Uuid, home: &str) -> anyhow::Result<Vec<SeenRow>> {
     let mut stmt =
-        conn.prepare("SELECT number, head_sha, state FROM bot_seen WHERE bot_id = ?1 AND trigger_id = ?2 AND home = ?3")?;
+        conn.prepare("SELECT number, head_sha, state, at FROM bot_seen WHERE bot_id = ?1 AND trigger_id = ?2 AND home = ?3")?;
     let rows = stmt.query_map(params![bot.to_string(), trigger.to_string(), home], |r| {
-        Ok(SeenRow { number: r.get(0)?, head_sha: r.get(1)?, state: r.get(2)? })
+        let at = r.get::<_, String>(3)?.parse().unwrap_or_else(|_| chrono::Utc::now());
+        Ok(SeenRow { number: r.get(0)?, head_sha: r.get(1)?, state: r.get(2)?, at })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
@@ -163,7 +165,7 @@ pub(crate) fn remember(conn: &Connection, bot: Uuid, trigger: Uuid, home: &str, 
             row.number,
             row.head_sha,
             row.state,
-            chrono::Utc::now().to_rfc3339()
+            row.at.to_rfc3339()
         ],
     )?;
     Ok(())

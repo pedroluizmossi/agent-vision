@@ -24,6 +24,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
+use av_core::process::{CappedLines, Line};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -35,6 +36,8 @@ use crate::tool_sources::SourceCatalog;
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(120);
 /// Linhas da saída de erro guardadas por servidor.
 const STDERR_LINES: usize = 40;
+/// Teto de uma linha da saída de erro.
+const STDERR_LINE: usize = 16 * 1024;
 /// Páginas de `tools/list` lidas (cada uma com o `nextCursor` da anterior).
 pub(crate) const MAX_PAGES: usize = 10;
 /// Padrão de `AV_STDIO_IDLE_SECS`.
@@ -64,9 +67,54 @@ struct Server {
     state: watch::Sender<State>,
     last_used: Mutex<Instant>,
     stderr: Arc<Mutex<VecDeque<String>>>,
+    listing: Mutex<Listing>,
+}
+
+/// A leitura do catálogo: uma de cada vez, e o aviso que chega durante ela pede mais uma no fim.
+struct Listing {
+    busy: bool,
+    again: bool,
 }
 
 impl Server {
+    /// A lista de ferramentas mudou: relê, uma vez só para vários avisos juntos. As instruções vêm do `initialize` e não
+    /// mudam com a lista.
+    fn relist(self: &Arc<Self>) {
+        {
+            let mut listing = self.listing.lock().unwrap();
+            if listing.busy {
+                listing.again = true;
+                return;
+            }
+            listing.busy = true;
+        }
+        let mut instructions = None;
+        self.state.send_modify(|state| {
+            if let State::Ready(catalog) = state {
+                instructions = catalog.instructions.take();
+                *state = State::Starting;
+            }
+        });
+        let weak = Arc::downgrade(self);
+        tokio::spawn(async move {
+            while let Some(server) = weak.upgrade()
+                && let Some(peer) = server.peer()
+            {
+                let listed = list_tools(&peer).await;
+                let mut listing = server.listing.lock().unwrap();
+                if std::mem::take(&mut listing.again) {
+                    continue;
+                }
+                listing.busy = false;
+                server.state.send_replace(match listed {
+                    Ok(tools) => State::Ready(SourceCatalog { tools, instructions, skipped: Vec::new() }),
+                    Err(e) => State::Failed(e),
+                });
+                return;
+            }
+        });
+    }
+
     fn touch(&self) {
         *self.last_used.lock().unwrap() = Instant::now();
     }
@@ -111,27 +159,7 @@ impl Handler for ServerHandler {
         if method == "notifications/tools/list_changed"
             && let Some(server) = self.server.lock().unwrap().upgrade()
         {
-            // Relê o catálogo no próximo pedido. As instruções vêm do `initialize` e não mudam com a lista:
-            // saem daqui antes de o estado virar `Starting`.
-            let mut instructions = None;
-            server.state.send_modify(|state| {
-                if let State::Ready(catalog) = state {
-                    instructions = catalog.instructions.take();
-                    *state = State::Starting;
-                }
-            });
-            let weak = Arc::downgrade(&server);
-            tokio::spawn(async move {
-                if let Some(server) = weak.upgrade()
-                    && let Some(peer) = server.peer()
-                {
-                    let next = match list_tools(&peer).await {
-                        Ok(tools) => State::Ready(SourceCatalog { tools, instructions, skipped: Vec::new() }),
-                        Err(e) => State::Failed(e),
-                    };
-                    server.state.send_replace(next);
-                }
-            });
+            server.relist();
         }
     }
 }
@@ -197,9 +225,13 @@ async fn start(server: Arc<Server>, label: String) {
     if let Some(stderr) = child.stderr.take() {
         let buffer = server.stderr.clone();
         tokio::spawn(async move {
-            use tokio::io::AsyncBufReadExt;
-            let mut lines = tokio::io::BufReader::new(stderr).lines();
+            // Texto fora de UTF-8 ou uma linha enorme não param a leitura: com o pipe fechado, o servidor cairia.
+            let mut lines = CappedLines::new(stderr, STDERR_LINE);
             while let Ok(Some(line)) = lines.next_line().await {
+                let line = match line {
+                    Line::Text(line) => line,
+                    Line::TooLong(bytes) => format!("(linha de {bytes} bytes)"),
+                };
                 let mut buffer = buffer.lock().unwrap();
                 if buffer.len() == STDERR_LINES {
                     buffer.pop_front();
@@ -243,7 +275,17 @@ async fn start(server: Arc<Server>, label: String) {
     if matches!(state, State::Failed(_)) {
         server.stop().await;
     }
+    let again = {
+        let mut listing = server.listing.lock().unwrap();
+        listing.busy = false;
+        std::mem::take(&mut listing.again)
+    };
+    let ready = matches!(state, State::Ready(_));
     server.state.send_replace(state);
+    // A lista mudou enquanto o servidor subia.
+    if again && ready {
+        server.relist();
+    }
 }
 
 /// Os processos das conexões stdio.
@@ -287,6 +329,8 @@ impl StdioPool {
             state: watch::channel(State::Starting).0,
             last_used: Mutex::new(Instant::now()),
             stderr: Arc::default(),
+            // A subida lê a primeira lista.
+            listing: Mutex::new(Listing { busy: true, again: false }),
         });
         if let Some(old) = servers.insert(name.to_owned(), server.clone()) {
             tokio::spawn(async move { old.stop().await });
@@ -393,20 +437,19 @@ impl StdioPool {
 pub(crate) mod tests {
     use super::*;
 
-    /// Um servidor MCP stdio de mentira em shell: responde `initialize`, `tools/list` e ecoa o `tools/call`.
-    pub(crate) fn fake_server_script(dir: &std::path::Path) -> PathBuf {
-        av_fake_cli::sh(
-            &dir.join("srv"),
-            r#"echo "subindo" >&2
-while IFS= read -r line; do
+    /// O laço do servidor MCP stdio de mentira em shell: responde `initialize`, `tools/list` e ecoa o `tools/call`.
+    const FAKE_SERVER: &str = r#"while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   case "$line" in
     *'"method":"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"instructions":"use bem","serverInfo":{"name":"fake"}}}\n' "$id" ;;
     *'"method":"tools/list"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"ler","annotations":{"readOnlyHint":true}},{"name":"gravar"}]}}\n' "$id" ;;
     *'"method":"tools/call"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"segredo=%s"}]}}\n' "$id" "$MEU_SEGREDO" ;;
   esac
-done"#,
-        )
+done"#;
+
+    /// O servidor de mentira ([`FAKE_SERVER`]), com uma linha na saída de erro ao subir.
+    pub(crate) fn fake_server_script(dir: &std::path::Path) -> PathBuf {
+        av_fake_cli::sh(&dir.join("srv"), &format!("echo \"subindo\" >&2\n{FAKE_SERVER}"))
     }
 
     /// Um comando de credencial que imprime `s3`, na pasta `dir` (o `echo s3`, que no Windows não é programa).
@@ -454,5 +497,46 @@ done"#,
         let spec = Spec { command: vec![quits.display().to_string()], env: BTreeMap::new(), cwd: None, secret: None };
         let error = pool.catalog("sai", spec, Duration::from_secs(10)).await.unwrap_err();
         assert!(error.contains("não subiu"), "{error}");
+    }
+
+    fn plain_spec(script: std::path::PathBuf) -> Spec {
+        Spec { command: vec![script.display().to_string()], env: BTreeMap::new(), cwd: None, secret: None }
+    }
+
+    #[tokio::test]
+    async fn stderr_fora_de_utf8_nao_derruba_o_servidor() {
+        let dir = tempfile::tempdir().unwrap();
+        let call = "*'\"method\":\"tools/call\"'*)";
+        let server = FAKE_SERVER.replace(call, &format!("{call} sleep 0.3; echo chamada >&2 || exit 1;"));
+        assert_ne!(server, FAKE_SERVER);
+        let body = format!("printf 'configura\\347\\343o\\n' >&2\n{server}");
+        let script = av_fake_cli::sh(&dir.path().join("latin1"), &body);
+        let pool = Arc::new(StdioPool::new(Duration::from_secs(600)));
+        let result = pool.call("x", plain_spec(script), "ler", &json!({}), Duration::from_secs(10)).await;
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[tokio::test]
+    async fn avisos_seguidos_de_lista_nova_guardam_as_instrucoes() {
+        let dir = tempfile::tempdir().unwrap();
+        // Cada `tools/list` traz um número maior; o `tools/call` manda dois avisos juntos.
+        let script = av_fake_cli::sh(&dir.path().join("avisos"), r#"n=0
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","capabilities":{},"instructions":"use bem"}}\n' "$id" ;;
+    *'"method":"tools/list"'*) n=$((n+1)); printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"t%s"}]}}\n' "$id" "$n" ;;
+    *'"method":"tools/call"'*)
+      aviso='{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}'
+      printf '%s\n%s\n{"jsonrpc":"2.0","id":%s,"result":{"content":[]}}\n' "$aviso" "$aviso" "$id" ;;
+  esac
+done"#);
+        let pool = Arc::new(StdioPool::new(Duration::from_secs(600)));
+        let spec = plain_spec(script);
+        pool.call("x", spec.clone(), "t1", &json!({}), Duration::from_secs(10)).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let catalog = pool.catalog("x", spec, Duration::from_secs(10)).await.unwrap();
+        assert_eq!(catalog.instructions.as_deref(), Some("use bem"));
+        assert_ne!(catalog.tools[0]["name"], "t1", "a lista nova foi lida");
     }
 }

@@ -336,6 +336,38 @@ fn children_accepted(conn: &Connection, item: &WorkItem, changed: Option<&WorkIt
     Ok(!children.is_empty() && children.iter().all(|c| status(c) == WorkStatus::Accepted))
 }
 
+/// Tira o aceite do item e o deixa em `status`. Reaberto é outro problema: o diagnóstico anterior não vale para ele.
+fn reopen(conn: &Connection, item: &mut WorkItem, status: WorkStatus) -> Result<()> {
+    item.status = status;
+    item.accepted_at = None;
+    item.accepted_by = None;
+    item.diagnosis = None;
+    item.diagnosis_held = false;
+    item.revision += 1;
+    outcomes::record_item(conn, item, outcomes::Event::Reopened);
+    db::clear_acceptance(conn, item)?;
+    reopen_ancestors(conn, item)?;
+    Ok(())
+}
+
+/// Quem coordena o plano e precisa saber do aceite ou da reabertura de `item`, já gravado: as coordenadoras que o aceite
+/// liberou e, na reabertura, as de cima dele (a que parou perguntando é avisada).
+fn leads_to_resume(conn: &Connection, item: &WorkItem, action: WorkAction) -> Result<(Vec<Uuid>, Vec<Uuid>)> {
+    let mut released = coordination::update_targets(conn, item, action)?;
+    let above = || -> Result<Vec<Uuid>> { Ok(ancestors(conn, item)?.iter().filter_map(|a| a.execution_id).collect()) };
+    let mut reopened = Vec::new();
+    match action {
+        WorkAction::Accept => {
+            for id in above()? {
+                if !released.contains(&id) { released.push(id); }
+            }
+        }
+        WorkAction::Reopen => reopened = above()?,
+        WorkAction::RequestChanges => {}
+    }
+    Ok((released, reopened))
+}
+
 impl Manager {
     fn check_work_project(&self, project: Uuid) -> Result<()> {
         self.project(project).map(drop)
@@ -497,16 +529,7 @@ impl Manager {
                     accept(conn, &mut item, WorkAcceptor::User)?;
                 }
                 WorkAction::Reopen if item.status == WorkStatus::Accepted => {
-                    item.status = WorkStatus::Open;
-                    item.accepted_at = None;
-                    item.accepted_by = None;
-                    // Reaberto é outro problema: o diagnóstico anterior não vale para ele.
-                    item.diagnosis = None;
-                    item.diagnosis_held = false;
-                    item.revision += 1;
-                    outcomes::record_item(conn, &item, outcomes::Event::Reopened);
-                    db::clear_acceptance(conn, &item)?;
-                    reopen_ancestors(conn, &item)?;
+                    reopen(conn, &mut item, WorkStatus::Open)?;
                 }
                 WorkAction::RequestChanges if item.status == WorkStatus::InReview => {
                     item.status = WorkStatus::InProgress;
@@ -516,21 +539,17 @@ impl Manager {
                 _ => return Err(conflict("transição inválida para o estado do item")),
             }
             db::save(conn, &item)?;
-            let mut released = coordination::update_targets(conn, &item, action)?;
-            if matches!(action, WorkAction::Accept) {
-                for id in ancestors(conn, &item)?.iter().filter_map(|a| a.execution_id) {
-                    if !released.contains(&id) { released.push(id); }
-                }
-            }
-            // Quem coordena o plano do item reaberto: a coordenadora que parou perguntando é avisada.
-            let reopened: Vec<Uuid> = if matches!(action, WorkAction::Reopen) {
-                ancestors(conn, &item)?.iter().filter_map(|a| a.execution_id).collect()
-            } else { Vec::new() };
+            let (released, reopened) = leads_to_resume(conn, &item, action)?;
             Ok((shown(conn, item)?, released, reopened))
         })?;
-        for lead in leads { self.resume_lead(lead); }
-        for lead in reopened { self.resume_lead_reopened(lead, &changed); }
+        self.resume_leads(leads, reopened, &changed);
         Ok(changed)
+    }
+
+    /// Avisa as coordenadoras de [`leads_to_resume`], já fora da transação.
+    fn resume_leads(&self, released: Vec<Uuid>, reopened: Vec<Uuid>, item: &WorkItem) {
+        for lead in released { self.resume_lead(lead); }
+        for lead in reopened { self.resume_lead_reopened(lead, item); }
     }
 
     pub(super) fn work_for_execution(&self, id: Uuid) -> Result<Option<Uuid>> {
@@ -1021,16 +1040,17 @@ impl Manager {
     pub fn set_work_external(&self, project: Uuid, id: Uuid, link: Option<crate::work::ExternalWork>) -> Result<Option<crate::work::ExternalWork>> {
         self.check_work_project(project)?;
         self.inner.store.write_work(|conn| {
-            get(conn, project, id)?;
+            let item = get(conn, project, id)?;
+            let before = db::external(conn, id).ok().flatten();
             if let Some(link) = &link {
-                let current = db::external(conn, id).ok().flatten();
-                if !current.is_some_and(|c| c.provider == link.provider && c.item == link.item && c.url == link.url) {
+                if !before.as_ref().is_some_and(|c| c.provider == link.provider && c.item == link.item && c.url == link.url) {
                     refuse_linked(conn, project, id, link)?;
                 }
                 db::save_external(conn, id, link)?;
             } else {
                 conn.execute("DELETE FROM work_external WHERE item_id=?1", [id.to_string()]).map_err(anyhow::Error::from)?;
             }
+            continuous::follow_link(conn, &item, before.as_ref(), link.as_ref())?;
             Ok(link)
         })
     }
@@ -1051,15 +1071,21 @@ impl Manager {
     }
 
     pub fn apply_remote_work_status(&self, project: Uuid, id: Uuid, revision: i64, status: WorkStatus) -> Result<WorkItem> {
-        self.inner.store.write_work(|conn| {
+        let (item, leads, reopened) = self.inner.store.write_work(|conn| {
             let mut item = get(conn, project, id)?;
             if item.revision != revision { return Err(conflict("o item mudou durante a sincronização")); }
-            if item.status == status { return Ok(item); }
+            if item.status == status { return Ok((item, Vec::new(), Vec::new())); }
             if let Some(execution) = item.execution_id {
                 let active: bool = conn.query_row(&format!("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND status IN {UNSETTLED})"),
                     [execution.to_string()], |r| r.get(0)).map_err(anyhow::Error::from)?;
                 if active { return Err(conflict("o item tem execução ativa")); }
             }
+            // O que vem de fora tem os mesmos efeitos do clique no app (`transition_work_item`).
+            let action = if status == WorkStatus::Accepted {
+                Some(WorkAction::Accept)
+            } else {
+                (item.status == WorkStatus::Accepted).then_some(WorkAction::Reopen)
+            };
             if status == WorkStatus::Accepted {
                 if verification::required(conn, &item)? || item.fields.integration_required || (item.fields.review_required && item.status != WorkStatus::InReview)
                     || (item.execution_id.is_some() && item.status != WorkStatus::InReview) || !ready(conn, &item)?
@@ -1067,8 +1093,9 @@ impl Manager {
                     return Err(conflict("o aceite externo não satisfaz a política local"));
                 }
                 accept(conn, &mut item, WorkAcceptor::User)?;
+            } else if item.status == WorkStatus::Accepted {
+                reopen(conn, &mut item, status)?;
             } else {
-                if item.status == WorkStatus::Accepted { db::clear_acceptance(conn, &item)?; }
                 item.status = status;
                 item.accepted_at = None;
                 item.accepted_by = None;
@@ -1076,8 +1103,14 @@ impl Manager {
                 reopen_ancestors(conn, &item)?;
             }
             db::save(conn, &item)?;
-            Ok(item)
-        })
+            let (released, reopened) = match action {
+                Some(action) => leads_to_resume(conn, &item, action)?,
+                None => Default::default(),
+            };
+            Ok((item, released, reopened))
+        })?;
+        self.resume_leads(leads, reopened, &item);
+        Ok(item)
     }
 }
 
@@ -1353,6 +1386,29 @@ mod tests {
         }
         save(vec!["User Story".into(), "é".repeat(128)]).unwrap();
         assert_eq!(mgr.work_policies(project).unwrap()[0].import.get("User Story"), Some(&WorkKind::Task));
+    }
+
+    #[test]
+    fn reabrir_pela_fonte_externa_esquece_o_diagnostico() {
+        let (mgr, _dir, item, _task) = running_with(true);
+        mgr.inner.store.write_work(|conn| {
+            let mut item = get(conn, item.project_id, item.id)?;
+            item.status = WorkStatus::Accepted;
+            item.diagnosis = Some("causa".into());
+            item.diagnosis_held = true;
+            Ok(db::save(conn, &item)?)
+        }).unwrap();
+        let task = item.execution_id.unwrap();
+        let mut task = mgr.get_task(task).unwrap();
+        task.status = TaskStatus::Completed;
+        mgr.inner.store.save_task(&task).unwrap();
+        let outcomes = |mgr: &Manager| mgr.inner.store.read_work(|conn| Ok(conn.query_row(
+            "SELECT count(*) FROM work_outcomes WHERE item_id=?1 AND event='reopened'", [item.id.to_string()], |r| r.get::<_, i64>(0))?)).unwrap();
+        assert_eq!(outcomes(&mgr), 0);
+        let revision = mgr.work_item(item.project_id, item.id).unwrap().revision;
+        let reopened = mgr.apply_remote_work_status(item.project_id, item.id, revision, WorkStatus::Open).unwrap();
+        assert_eq!((reopened.status, reopened.diagnosis.as_deref(), reopened.diagnosis_held), (WorkStatus::Open, None, false));
+        assert_eq!(outcomes(&mgr), 1);
     }
 
     #[test]

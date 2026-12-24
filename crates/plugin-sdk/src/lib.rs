@@ -519,6 +519,11 @@ impl Context {
         self.api("DELETE", path, None, None)
     }
 
+    /// Há um pedido à API sem resposta.
+    fn waiting(&self) -> bool {
+        self.shared.pending.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|m| !m.is_empty())
+    }
+
     /// Entrega a resposta a um pedido `api` que espera.
     fn deliver(&self, message: Value) {
         let Some(id) = message.get("id").and_then(Value::as_u64) else { return };
@@ -548,7 +553,20 @@ pub fn run<P: Plugin>(plugin: P) -> std::io::Result<()> {
 pub fn run_with<P: Plugin, R: BufRead, W: Write + Send + 'static>(plugin: P, input: R, output: W) -> std::io::Result<()> {
     let plugin = Arc::new(plugin);
     let ctx = Context::new(Box::new(output));
-    for line in input.lines() {
+    let mut lines = input.lines();
+    let mut closing: Option<std::thread::JoinHandle<()>> = None;
+    loop {
+        if let Some(shutdown) = &closing {
+            // O `shutdown` roda à parte. Só se lê enquanto ele espera uma resposta da API: a leitura bloqueia, e o plugin
+            // precisa sair assim que ele acabar.
+            while !shutdown.is_finished() && !ctx.waiting() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            if shutdown.is_finished() {
+                break;
+            }
+        }
+        let Some(line) = lines.next() else { break };
         let line = line?;
         if line.trim().is_empty() {
             continue;
@@ -562,12 +580,17 @@ pub fn run_with<P: Plugin, R: BufRead, W: Write + Send + 'static>(plugin: P, inp
         match (method, id) {
             (None, Some(_)) => ctx.deliver(message),
             (Some(method), Some(id)) if method == "shutdown" => {
-                // Em pânico, ainda responde e fecha a conexão.
-                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| plugin.shutdown(&ctx))).is_err() {
-                    eprintln!("av-plugin-sdk: shutdown entrou em pânico");
+                if closing.is_some() {
+                    continue;
                 }
-                ctx.respond(&id, Ok(Value::Null));
-                break;
+                let (plugin, ctx) = (plugin.clone(), ctx.clone());
+                closing = Some(std::thread::spawn(move || {
+                    // Em pânico, ainda responde e fecha a conexão.
+                    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| plugin.shutdown(&ctx))).is_err() {
+                        eprintln!("av-plugin-sdk: shutdown entrou em pânico");
+                    }
+                    ctx.respond(&id, Ok(Value::Null));
+                }));
             }
             (Some(method), None) if matches!(method.as_str(), "schedule" | "event") => {
                 let (plugin, ctx) = (plugin.clone(), ctx.clone());
@@ -600,6 +623,9 @@ pub fn run_with<P: Plugin, R: BufRead, W: Write + Send + 'static>(plugin: P, inp
         }
     }
     ctx.close();
+    if let Some(shutdown) = closing {
+        let _ = shutdown.join();
+    }
     Ok(())
 }
 
@@ -953,5 +979,64 @@ mod tests {
         // A entrada fecha: `run` volta.
         drop(d.to_plugin);
         d.done.join().unwrap().unwrap();
+    }
+
+    /// Grava pela API ao desligar, como a documentação pede.
+    struct GravaNoFim;
+
+    impl Plugin for GravaNoFim {
+        fn shutdown(&self, ctx: &Context) {
+            ctx.put("/api/x", json!({ "estado": 1 })).expect("a API respondeu");
+            let _ = ctx.get("/api/y");
+        }
+    }
+
+    #[test]
+    fn shutdown_pode_chamar_a_api() {
+        let mut d = Daemon::start(GravaNoFim);
+        d.request(1, "initialize", init());
+        d.send(json!({ "jsonrpc": "2.0", "id": 2, "method": "shutdown", "params": {} }));
+        for path in ["/api/x", "/api/y"] {
+            let api = d.next();
+            assert_eq!((&api["method"], &api["params"]["path"]), (&json!("api"), &json!(path)), "{api}");
+            d.send(json!({ "jsonrpc": "2.0", "id": api["id"], "result": { "status": 200, "body": {} } }));
+        }
+        let reply = d.next();
+        assert_eq!((&reply["id"], &reply["result"]), (&json!(2), &Value::Null), "{reply}");
+        // O `run` volta com a entrada ainda aberta.
+        d.done.join().unwrap().unwrap();
+    }
+
+    /// O SDK de Python segue a mesma regra. Sem `python3` na máquina, não há o que conferir.
+    #[cfg(unix)]
+    #[test]
+    fn shutdown_do_sdk_de_python_pode_chamar_a_api() {
+        let code = "import sys; sys.path.insert(0, sys.argv[1])\nimport av_plugin_sdk as sdk\n\
+                    class P(sdk.Plugin):\n    def shutdown(self, ctx):\n        ctx.get('/api/x')\n        ctx.get('/api/y')\nsdk.run(P())\n";
+        let child = std::process::Command::new("python3")
+            .args(["-B", "-c", code, concat!(env!("CARGO_MANIFEST_DIR"), "/python")])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn();
+        let Ok(mut child) = child else { return };
+        let mut stdin = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
+                let _ = tx.send(serde_json::from_str::<Value>(&line).unwrap());
+            }
+        });
+        let next = || rx.recv_timeout(std::time::Duration::from_secs(5)).expect("o plugin não respondeu");
+        writeln!(stdin, "{}", json!({ "jsonrpc": "2.0", "id": 2, "method": "shutdown", "params": {} })).unwrap();
+        for _ in 0..2 {
+            let api = next();
+            assert_eq!(api["method"], "api", "{api}");
+            writeln!(stdin, "{}", json!({ "jsonrpc": "2.0", "id": api["id"], "result": { "status": 200, "body": {} } })).unwrap();
+        }
+        assert_eq!(next()["id"], 2);
+        // Sai com a entrada ainda aberta.
+        assert!(child.wait().unwrap().success());
+        drop(stdin);
     }
 }

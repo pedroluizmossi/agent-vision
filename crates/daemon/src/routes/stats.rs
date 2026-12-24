@@ -40,6 +40,9 @@ struct UsageQuery {
     /// `tasks` (padrão), `sessions` ou `all`; `GET /api/stats/usage`, `/hours` e `/tools` aceitam as mesmas origens.
     #[serde(default)]
     source: Option<String>,
+    /// Traz os ids contados em cada linha (só `GET /api/stats/usage`).
+    #[serde(default)]
+    subjects: bool,
     /// Quantas linhas (`GET /api/stats/top-tasks`; padrão 5, máximo 50).
     limit: Option<usize>,
     from: Option<chrono::DateTime<chrono::Utc>>,
@@ -101,7 +104,7 @@ async fn usage_stats(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> 
     let history = HistoryFilter {
         source: match (tasks, sessions) { (true, false) => HistorySource::Tasks, (false, true) => HistorySource::Sessions, _ => HistorySource::All },
         from: q.from.or_else(|| Some(usage_since(days, q.tz_offset))),
-        to: q.to, project: q.project, agent: q.agent, model: q.model, preset: q.preset, result: q.result,
+        to: q.to, project: q.project, agent: q.agent, model: q.model, preset: q.preset, result: q.result, subjects: q.subjects,
         tz_offset: Some(q.tz_offset), ..Default::default()
     };
     respond(blocking(&s.manager, move |m| m.durable_usage(&history)).await)

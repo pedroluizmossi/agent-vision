@@ -118,7 +118,7 @@ test("revisa o diff da worktree e mescla só depois de confirmar", async () => {
   expect(within(files).getByText('+export const titulo = "novo";')).toBeTruthy();
   expect(within(files).queryByText(/diff --git/)).toBeNull();
 
-  const patch = vi.spyOn(api, "taskPatch").mockResolvedValue("diff --git a/src/titulo.ts b/src/titulo.ts\n");
+  const patch = vi.spyOn(api, "taskPatch").mockResolvedValue(new Blob(["diff --git a/src/titulo.ts b/src/titulo.ts\n"]));
   const blob = vi.fn((_: Blob) => "blob:patch");
   vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: blob, revokeObjectURL: vi.fn() }));
   fireEvent.click(within(dialog).getByRole("button", { name: "Baixar .patch" }));
@@ -409,4 +409,18 @@ test("o menu da árvore copia o caminho sem abrir o arquivo", async () => {
   fireEvent.click(await screen.findByRole("menuitem", { name: "Copiar caminho" }));
   expect(writeText).toHaveBeenCalledWith("código.ts");
   expect(read).not.toHaveBeenCalled();
+});
+
+test("o último turno sem mudanças não desliga o Mesclar", async () => {
+  vi.spyOn(api, "task").mockResolvedValue({ ...task, worktree: { ...worktree, turn_base_tree: "abc" } });
+  vi.spyOn(api, "tasks").mockResolvedValue([{ ...task, worktree: { ...worktree, turn_base_tree: "abc" } }]);
+  vi.spyOn(api, "taskReview").mockImplementation(async (_id, scope) =>
+    scope === "last_turn" ? { ...review, files: [], additions: 0, deletions: 0 } : review);
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Revisar mudanças" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Mudanças desta tarefa" }));
+  await dialog.findByText(/Arquivos alterados: 1/);
+  fireEvent.click(dialog.getByRole("button", { name: "Último turno" }));
+  await dialog.findByText(/Arquivos alterados: 0/);
+  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Mesclar em main" }).disabled).toBe(false);
 });

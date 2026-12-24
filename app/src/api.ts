@@ -1415,14 +1415,14 @@ async function taskRemoteImage(id: string, url: string): Promise<Blob> {
   return resp.blob();
 }
 
-/** O diff inteiro da worktree para `git apply` (`GET /tasks/{id}/patch`). */
-async function taskPatch(id: string): Promise<string> {
+/** O diff inteiro da worktree para `git apply` (`GET /tasks/{id}/patch`), nos bytes originais: pode não ser UTF-8. */
+async function taskPatch(id: string): Promise<Blob> {
   const resp = await fetch(`${base()}/tasks/${id}/patch`, { headers: await authHeaders() });
   if (!resp.ok) {
     // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
     throw apiError(await resp.text().catch(() => ""), resp.status);
   }
-  return resp.text();
+  return resp.blob();
 }
 
 /** As tarefas do filtro em CSV (`GET /tasks/export.csv`), com BOM para o Excel. */

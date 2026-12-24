@@ -109,13 +109,15 @@ function StartConversation({ project, history, onStarted }: {
   const [prompt, setPrompt] = useState("");
   const [error, setError] = useState<string | null>(null);
   const submit = useSubmitTask();
+  // Vai até o pedido ao bot voltar: a conversa já existe, e enviar de novo abriria outra.
+  const [sending, setSending] = useState(false);
   const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file));
   const keys = useHistoryKeys([...new Set(history.filter(Boolean))], prompt, setPrompt);
   // `@bot` na primeira mensagem: a conversa abre e o pedido vai ao bot (`useOpeningBot`).
   const bot = useOpeningBot(prompt);
   const context = useContextDraft(project.id);
   const mention = useFileMention(project.id, prompt, setPrompt, undefined, bot.bots, context);
-  const canSend = prompt.trim() !== "" && !context.busy && !submit.isPending && !draft.uploading;
+  const canSend = prompt.trim() !== "" && !context.busy && !sending && !draft.uploading;
 
   const send = async () => {
     if (!canSend) return;
@@ -128,6 +130,7 @@ function StartConversation({ project, history, onStarted }: {
       setError(t("bots.mention.noAttachments"));
       return;
     }
+    setSending(true);
     try {
       const task = await submit.mutateAsync({
         agent,
@@ -148,6 +151,8 @@ function StartConversation({ project, history, onStarted }: {
       onStarted(task);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSending(false);
     }
   };
 

@@ -242,9 +242,11 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState) -> claude::sess
             if matches!(status, "aborted" | "error") && !std::mem::replace(&mut state.ended, true) {
                 let stop = if status == "aborted" { Some(StopReason::Aborted) } else { Some(StopReason::Error) };
                 let error = str_field(&v["error"]);
+                // Sai em todo fim de turno, usada ou não: o estado segue para o próximo.
+                let said = state.last_message.take();
                 return claude::session::Line {
                     events: vec![EventKind::Result {
-                        text: error.or_else(|| state.last_message.take()),
+                        text: error.or(said),
                         is_error: true,
                         cost_usd: state.cost.take(),
                         duration_ms: None,
@@ -396,8 +398,10 @@ fn parse_omp(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                 matches!(m["stopReason"].as_str(), Some("error" | "aborted"))
             });
             let error = message.filter(|_| is_error).and_then(|m| str_field(&m["errorMessage"]));
+            // Como no `prompt_result`: sai mesmo quando o texto é o do erro.
+            let said = state.last_message.take();
             out.push(EventKind::Result {
-                text: error.or_else(|| state.last_message.take()),
+                text: error.or(said),
                 is_error,
                 cost_usd: state.cost.take(),
                 duration_ms: None,

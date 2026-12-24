@@ -97,7 +97,7 @@ const CODEX_IGNORED: &[&str] = &[
 
 /// A lista de tarefas que o Codex mantém (`todo_list`), inteira: o plano dele. Ele só diz feito ou não; o primeiro
 /// não feito depois de um feito é o passo em andamento.
-/// Modelo, limites e tokens do fim do arquivo da sessão (procurado nos dias de hoje e de quando a tarefa começou).
+/// Modelo, limites e tokens do fim do arquivo da sessão (procurado primeiro nos dias de hoje e de quando a tarefa começou).
 fn codex_session(probe: &SessionProbe) -> Option<TurnExtras> {
     let now = chrono::Local::now();
     let started = probe.started.with_timezone(&chrono::Local);
@@ -768,11 +768,13 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState, live: &mut Code
                 _ => Some(StopReason::Error),
             };
             let error = turn["error"]["message"].as_str().map(str::to_owned);
+            // Sai em todo fim de turno, usada ou não: o estado segue para o próximo.
+            let said = state.last_message.take();
             let duration_ms = turn["durationMs"].as_u64();
             live.turn_id = None;
             live.partial.clear();
             events.push(EventKind::Result {
-                text: error.filter(|_| is_error).or_else(|| state.last_message.take()),
+                text: error.filter(|_| is_error).or(said),
                 is_error,
                 cost_usd: None,
                 duration_ms,

@@ -56,7 +56,8 @@
 //!   `portable-pty` chama `setsid` no filho, então o PID do shell é o do grupo; os filhos dele (a JVM do
 //!   `mvn spring-boot:run`) ficam no mesmo grupo, já que o shell não é interativo e não cria grupos por
 //!   job. `stop` manda `SIGTERM` ao grupo e, se ainda houver processo depois de `AV_SERVICE_STOP_SECS`,
-//!   `SIGKILL`. Processo que saiu do grupo de propósito (`setsid`) escapa. No Windows (ConPTY), o processo
+//!   `SIGKILL`. Vale também para o serviço que já saiu e deixou filhos no grupo: parar os alcança, e subir de
+//!   novo os encerra antes. Processo que saiu do grupo de propósito (`setsid`) escapa. No Windows (ConPTY), o processo
 //!   entra num Job Object logo depois de aberto (o que ele abrir antes disso escapa); o pedido de parada é
 //!   um Ctrl+C escrito no PTY e, depois do prazo, `TerminateJobObject`. Largar a execução (a próxima
 //!   partida a substitui) fecha o job e mata o que sobrou nele.
@@ -679,6 +680,10 @@ impl Services {
         if self.run(key).is_some_and(|run| !run.finished()) {
             return Err(ServiceError::Conflict(format!("o serviço {} já está rodando", config.input.name)));
         }
+        // A execução anterior saiu e deixou processos no grupo dela: a nova não sobe ao lado deles.
+        if self.run(key).is_some_and(|run| group_alive(&run)) && !self.stop_locked(key).await {
+            return Err(ServiceError::Conflict(format!("o que o serviço {} deixou rodando não parou", config.input.name)));
+        }
         if task.is_some() {
             let up = self.inner.runs.lock().unwrap().values().filter(|r| r.task.is_some() && !r.finished()).count();
             if up >= self.inner.task_max {
@@ -718,7 +723,9 @@ impl Services {
         let mut env = Vec::new();
         if let Some(file) = &config.input.env_file {
             let path = inside_project(project_dir, file)?;
-            let text = std::fs::read_to_string(&path)
+            let text = tokio::task::spawn_blocking(move || read_env_file(&path))
+                .await
+                .map_err(|_| ServiceError::Invalid(format!("a leitura de {file} foi interrompida")))?
                 .map_err(|e| ServiceError::Invalid(format!("não deu para ler {file}: {e}")))?;
             env = parse_env_file(&text).map_err(ServiceError::Invalid)?;
         }
@@ -948,10 +955,12 @@ impl Services {
         let Some(run) = self.run(id) else { return true };
         {
             let mut phase = run.phase.lock().unwrap();
-            if matches!(*phase, Phase::Stopped(_) | Phase::Exited(_)) {
+            if !matches!(*phase, Phase::Stopped(_) | Phase::Exited(_)) {
+                *phase = Phase::Stopping;
+            } else if !group_alive(&run) {
                 return true;
             }
-            *phase = Phase::Stopping;
+            // Já saiu e deixou processos no grupo: eles param, e o estado continua o de quem saiu.
         }
         self.inner.manager.notify_services_changed();
         terminate(&run, false);
@@ -1102,7 +1111,12 @@ async fn probe(client: &reqwest::Client, raw: &str) -> bool {
 /// `TerminateJobObject`. Sem árvore, só o processo do PTY.
 fn terminate(run: &Run, force: bool) {
     match &run.tree {
+        // Pelo PTY, que sabe se o número do grupo ainda é o deste serviço.
+        #[cfg(unix)]
+        Some(_) => run.pty.signal_group(force),
+        #[cfg(windows)]
         Some(tree) if force => tree.kill(),
+        #[cfg(windows)]
         Some(tree) => {
             if !tree.ask_to_stop() {
                 let _ = run.pty.write(b"\x03");
@@ -1114,6 +1128,9 @@ fn terminate(run: &Run, force: bool) {
 
 /// Ainda há processo na árvore?
 fn group_alive(run: &Run) -> bool {
+    #[cfg(unix)]
+    return run.tree.is_some() && run.pty.group_alive();
+    #[cfg(windows)]
     run.tree.as_ref().is_some_and(Tree::alive)
 }
 
@@ -1132,6 +1149,23 @@ fn inside_project(project_dir: &Path, rel: &str) -> Result<PathBuf, ServiceError
         return Err(ServiceError::Invalid(format!("{} fica fora da pasta do projeto", rel.display())));
     }
     Ok(path)
+}
+
+/// O maior `env_file` lido.
+const ENV_FILE_MAX: u64 = 1 << 20;
+
+/// O texto do `env_file`. É conteúdo do projeto, que um agent mexe: só um arquivo comum (uma fila prenderia a leitura) e
+/// até [`ENV_FILE_MAX`]. Bloqueia.
+fn read_env_file(path: &Path) -> std::io::Result<String> {
+    use std::io::Read;
+    let invalid = |why: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, why.to_owned());
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else { return Err(invalid("caminho inválido")) };
+    let file = av_core::nofollow::Dir::open(dir)?.open_regular(name)?.ok_or_else(|| invalid("não é um arquivo comum"))?;
+    let mut text = String::new();
+    if file.take(ENV_FILE_MAX + 1).read_to_string(&mut text)? as u64 > ENV_FILE_MAX {
+        return Err(invalid("o arquivo é grande demais"));
+    }
+    Ok(text)
 }
 
 /// Lê um `.env` simples: `NOME=valor` por linha, `export ` opcional, linhas em branco e `#` ignoradas,
@@ -1349,5 +1383,75 @@ mod tests {
         if av_fake_cli::symlink(dir.path(), &project.join("fora")) {
             assert!(inside_project(&project, "fora").is_err());
         }
+    }
+
+    #[cfg(unix)]
+    fn plain(command: &str) -> ServiceConfig {
+        ServiceConfig {
+            id: Uuid::new_v4(), project_id: Uuid::new_v4(),
+            input: av_core::ServiceInput { name: "API".into(), command: command.into(), ..Default::default() },
+            created_at: Utc::now(), updated_at: Utc::now(),
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn env_file_que_nao_e_arquivo_comum_e_recusado_sem_prender_o_daemon() {
+        let dir = tempfile::tempdir().unwrap();
+        let services = Services::new(Manager::with_binaries(av_core::Store::in_memory().unwrap(), Default::default()).unwrap(), Duration::from_secs(1), Duration::from_secs(1));
+        let mut config = plain("true");
+        config.input.env_file = Some(".env".into());
+        assert!(std::process::Command::new("mkfifo").arg(dir.path().join(".env")).status().unwrap().success());
+        let start = async {
+            let _guard = services.lifecycle().read().await;
+            services.start(&config, dir.path(), None).await
+        };
+        // Uma ponta de escrita solta a leitura presa no fim, para o teste não travar ao falhar.
+        let result = tokio::time::timeout(Duration::from_secs(3), start).await;
+        assert!(result.expect("a leitura do env_file prendeu o daemon").is_err());
+        tokio::time::timeout(Duration::from_secs(3), services.stop_all()).await.expect("o desligamento ficou preso");
+        std::fs::remove_file(dir.path().join(".env")).unwrap();
+        std::fs::write(dir.path().join(".env"), vec![b'#'; 3 << 20]).unwrap();
+        assert!(services.start(&config, dir.path(), None).await.unwrap_err().to_string().contains("grande"));
+    }
+
+    /// O pid que o comando do serviço grava em `file`.
+    #[cfg(unix)]
+    async fn pid_in(file: &Path) -> i32 {
+        for _ in 0..100 {
+            if let Some(pid) = std::fs::read_to_string(file).ok().and_then(|t| t.trim().parse().ok()) {
+                return pid;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("o filho não abriu");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn parar_e_reiniciar_alcancam_o_filho_do_servico_que_ja_saiu() {
+        let dir = tempfile::tempdir().unwrap();
+        let services = Services::new(Manager::with_binaries(av_core::Store::in_memory().unwrap(), Default::default()).unwrap(), Duration::from_secs(1), Duration::from_secs(1));
+        let config = plain("nohup sleep 47 > /dev/null 2>&1 & echo $! > pid.tmp; mv pid.tmp pid; sleep 0.3");
+        let alive = |pid: i32| std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.contains(") Z "));
+        let exited = |services: Services| async move {
+            for _ in 0..100 {
+                if services.state(config.id).status == ServiceStatus::Exited { return; }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            panic!("o serviço não saiu");
+        };
+        services.start(&config, dir.path(), None).await.unwrap();
+        exited(services.clone()).await;
+        let first = pid_in(&dir.path().join("pid")).await;
+        assert!(alive(first), "o filho segue no grupo do serviço que saiu");
+        std::fs::remove_file(dir.path().join("pid")).unwrap();
+        // Subir de novo não deixa dois.
+        services.start(&config, dir.path(), None).await.unwrap();
+        let second = pid_in(&dir.path().join("pid")).await;
+        assert!(!alive(first), "a execução anterior ficou ao lado da nova");
+        exited(services.clone()).await;
+        services.stop(config.id).await;
+        assert!(!alive(second), "parar o serviço não alcançou o filho");
     }
 }

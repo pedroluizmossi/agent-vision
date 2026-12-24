@@ -151,7 +151,8 @@ original e o diff no prompt, e a resposta aparece na árvore de delegação da t
 
 Marque em **Mandar também para** as outras CLIs instaladas: o mesmo pedido vai para cada uma, todas
 isoladas em worktrees (exige um repositório git com commit), e a [comparação](tarefas.md#comparar)
-abre em seguida com todas. Os outros agents usam o modelo padrão da própria CLI.
+abre em seguida com todas. Os outros agents usam o modelo padrão da própria CLI. Se uma delas for recusada (um modelo
+bloqueado, por exemplo), as outras seguem, e um aviso diz qual ficou de fora e por quê.
 
 ### Tempo máximo
 

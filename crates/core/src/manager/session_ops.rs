@@ -258,8 +258,13 @@ impl Manager {
     }
 
     /// Tira da conversa a mensagem `seq` e tudo o que veio depois e, com `files`, volta os arquivos que a CLI mudou desde
-    /// ela. Devolve o texto da mensagem.
+    /// ela. Devolve o texto da mensagem. Termina mesmo se quem pediu desistir: a CLI já pode ter voltado.
     pub async fn rewind(&self, id: Uuid, seq: u64, files: bool) -> Result<String> {
+        let mgr = self.clone();
+        super::detached(async move { mgr.rewind_now(id, seq, files).await }).await
+    }
+
+    async fn rewind_now(&self, id: Uuid, seq: u64, files: bool) -> Result<String> {
         let task = off_runtime(|| self.get_task(id))?;
         self.need(&task, Feature::RewindConversation)?;
         if files {
@@ -276,9 +281,9 @@ impl Manager {
         let target = target(&off_runtime(|| self.inner.store.events(id, None))?, seq)?;
         let agent = task.spec.agent;
         let gone = || ManagerError::Invalid("a sessão da CLI fechou; tente de novo".into());
-        let (handle, claim) = self.live_claim(id).ok_or_else(gone)?;
-        let outcome = self.rewind_in(agent, &handle, &target, files).await;
-        self.live_release(id, handle.serial(), claim);
+        let busy = self.live_occupy(id).ok_or_else(gone)?;
+        let outcome = self.rewind_in(agent, &busy.handle, &target, files).await;
+        drop(busy);
         // Também quando falha: a CLI pode ter voltado e a resposta não ter chegado, e reabrir mostra como ela ficou.
         self.close_live(id, Close::Rewound);
         let (changed, session) = outcome?;
@@ -328,8 +333,13 @@ impl Manager {
     }
 
     /// Abre uma tarefa com uma cópia da conversa de `id` e `prompt` como a mensagem seguinte. A original fica como está. As
-    /// duas usam a mesma pasta.
+    /// duas usam a mesma pasta. Termina mesmo se quem pediu desistir.
     pub async fn fork_task(&self, id: Uuid, prompt: String) -> Result<Task> {
+        let mgr = self.clone();
+        super::detached(async move { mgr.fork_now(id, prompt).await }).await
+    }
+
+    async fn fork_now(&self, id: Uuid, prompt: String) -> Result<Task> {
         let task = off_runtime(|| self.get_task(id))?;
         self.need(&task, Feature::ForkConversation)?;
         if prompt.trim().is_empty() {
@@ -338,6 +348,9 @@ impl Manager {
         if task.parent_id.is_some() || crate::assistant::is_conversation(&task) {
             return Err(ManagerError::Invalid("só uma tarefa ou conversa sua pode ser ramificada".into()));
         }
+        // Antes de copiar a sessão na CLI: um pedido que não vale não deixa uma cópia para trás.
+        let mut spec = task.spec.clone();
+        off_runtime(|| self.renew_spec(&mut spec))?;
         let agent = task.spec.agent;
         let copies = agent != AgentKind::ClaudeCode;
         if copies {
@@ -349,9 +362,9 @@ impl Manager {
             let original = task.session_id.clone().ok_or_else(|| ManagerError::Invalid("a tarefa ainda não tem uma conversa com a CLI".into()))?;
             let session = if copies {
                 let gone = || ManagerError::Invalid("a sessão da CLI fechou; tente de novo".into());
-                let (handle, claim) = self.live_claim(id).ok_or_else(gone)?;
-                let copy = self.copy_session(agent, &handle).await;
-                self.live_release(id, handle.serial(), claim);
+                let busy = self.live_occupy(id).ok_or_else(gone)?;
+                let copy = self.copy_session(agent, &busy.handle).await;
+                drop(busy);
                 // O do Oh My Pi passou para a cópia, e o do Codex a segura aberta para escrita: a tarefa nova só a abre com
                 // este fechado. A original reabre pelo id dela. O do Antigravity não mudou, e fica: reaberta, a conversa que já
                 // rodou um comando recebe do hub um aviso de reinício, e o agent o responde sozinho (conferido com o 1.6.3).
@@ -364,7 +377,6 @@ impl Manager {
             };
             (session, task)
         };
-        let mut spec = task.spec.clone();
         spec.cwd = task.run_dir().to_owned();
         spec.prompt = prompt;
         spec.isolated = false;

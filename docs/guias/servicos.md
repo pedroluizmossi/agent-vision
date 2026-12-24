@@ -138,7 +138,8 @@ em `port` enquanto há processo.
 ### Parar
 
 Parar manda `SIGTERM` ao grupo de processos inteiro (a JVM filha do Maven também) e `SIGKILL` se ainda
-houver processo depois de `AV_SERVICE_STOP_SECS` (padrão 10 s). Um processo que saiu do grupo de
+houver processo depois de `AV_SERVICE_STOP_SECS` (padrão 10 s). Vale também para o serviço que já saiu e
+deixou filhos no grupo: parar os encerra, e subir de novo não deixa os dois lado a lado. Um processo que saiu do grupo de
 propósito (`setsid`) escapa. Desligar o daemon para todos.
 
 O app com o daemon embutido para os serviços ao fechar: o aviso de fechamento conta os serviços com

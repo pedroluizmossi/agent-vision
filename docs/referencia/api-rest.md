@@ -430,7 +430,7 @@ valor responde 400.
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/stats/usage?days=&tz_offset=&source=` | Uso agregado por dia (no fuso do cliente), agent, modelo e pasta: `[{day, agent, model, cwd, tasks, failed, cancelled, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, estimated_usd, source, provider?}]`. `failed` e `cancelled` contam as tarefas que falharam e as canceladas (as duas já entram em `tasks`; nas sessões ficam em 0). `estimated_usd` é a parte de `cost_usd` calculada pelo preço do modelo. `days` máximo 366. `source`: `tasks` (padrão), `sessions` ou `all`. Com `sessions`, `tasks` conta sessões. |
+| GET | `/api/stats/usage?days=&tz_offset=&source=` | Uso agregado por dia (no fuso do cliente), agent, modelo e pasta: `[{day, agent, model, cwd, tasks, failed, cancelled, cost_usd, duration_s, tokens_in, tokens_out, api_equivalent_usd, estimated_usd, source, provider?}]`. `failed` e `cancelled` contam as tarefas que falharam e as canceladas (as duas já entram em `tasks`; nas sessões ficam em 0). `estimated_usd` é a parte de `cost_usd` calculada pelo preço do modelo. `days` máximo 366. `source`: `tasks` (padrão), `sessions` ou `all`. Com `sessions`, `tasks` conta sessões. A mesma tarefa aparece em mais de uma linha quando usou dois modelos ou teve turnos em dois dias: para somar linhas sem repetir, `subjects=true` traz os ids em `subjects: {counted, failed}`. |
 | GET | `/api/stats/usage/history` | Observações persistentes, tentativas, entregas e cobertura. `source`: `tasks`, `sessions` ou `all`. Outros filtros: `from` e `to` em RFC 3339 (fim exclusivo), `project`, `agent`, `model`, `preset`, `result` (o histórico grava `review` como `completed`), `tz_offset`, `limit` e `offset`. |
 | GET | `/api/stats/usage/export` | CSV do histórico de uso, com os mesmos filtros. |
 | GET | `/api/projects/{id}/deliveries` | Entregas planejadas por agent e modelo (`DeliveryGroup[]`). `days` de 1 a 183, padrão 30. `tz_offset` em minutos. |
@@ -694,7 +694,7 @@ Bot ou vínculo inexistente devolve `404` com `code: "bot_not_found"`.
 
 Os gatilhos de PR (`pull_opened`, `pull_updated`, `pull_merged`, com a ação `run`) rodam na vigia
 (`AV_BOT_PR_WATCH_SECS`): a cada volta, o daemon lista pelo `gh` os PRs das origens dos vínculos de cada bot não
-pausado (`gh pr list --search sort:updated-desc`, os 30 mexidos por último). A primeira volta depois de ligar um gatilho, ou de devolver o vínculo de um repositório, só registra os PRs abertos; depois, cada PR dispara uma vez
+pausado (`gh pr list --search sort:updated-desc`, os 30 mexidos por último). A primeira volta depois de ligar um gatilho, ou de devolver o vínculo de um repositório, só registra os PRs abertos; `pull_opened` só dispara com o PR criado depois dela. Cada PR dispara uma vez
 por evento (o que já foi visto fica no banco e sobrevive a reinício). Desligar o gatilho ou pausar o bot esquece o
 que ele viu já ao salvar. O histórico do bot ganha `trigger_fired` ou `trigger_failed`.
 
@@ -705,8 +705,8 @@ subtarefa, nem a interrompida pela parada do daemon, nem a que ainda vai ser ree
 `work_item_added` dispara, a cada leitura de um board pela
 [vigia dos work items](../guias/integracoes/azure-devops.md#vigia-do-board), com o item que o gatilho nunca viu ali e
 que foi criado depois da primeira leitura (a primeira só registra). Uma vez por cadeia de reenvios ou item, pelo
-`client_ref` (`bot:{bot}:{gatilho}:task:{raiz de retry_of}` e `bot:{bot}:{gatilho}:item:{provedor}:{id}`, com hash quando o id
-não cabe). A execução roda no projeto da tarefa ou do item, com `source` `task_failed` ou `work_item_added`, `meta`
+`client_ref` (`bot:{bot}:{gatilho}:task:{raiz de retry_of}` e `bot:{bot}:{gatilho}:item:{provedor}:{id}:{lugar}`, com hash quando não
+cabe; `lugar` é um hash do repositório ou da organização, e a chave sem ele, de antes, continua reconhecida). A execução roda no projeto da tarefa ou do item, com `source` `task_failed` ou `work_item_added`, `meta`
 `bot.task` ou `bot.item_provider`, `bot.item_id` e `bot.item_url`, e o título da tarefa, o erro e o título do item só
 no bloco de dados do pedido.
 Toda execução por evento (também a de PR) conta no teto por bot de `AV_BOT_RUNS_PER_HOUR` execuções na última hora;
@@ -742,8 +742,8 @@ Agendamento que não existe responde `404` com `code: "schedule_not_found"`; ent
 
 Na hora marcada, o alvo `bot` abre uma execução do bot (`Manager::bot_run` com origem `schedule`: o bot pausado
 recusa) e o alvo `task` abre uma tarefa no projeto pelo preset (ou pelos padrões do projeto), com `meta`
-`schedule.id` e `schedule.name`; nos dois, com a autonomia do preset. Com `skip_if_running` e a tarefa anterior
-ainda sem terminar, a vez é pulada (`last_error: "pulado: a anterior ainda roda"`). Apagar o bot ou o projeto do
+`schedule.id` e `schedule.name`; nos dois, com a autonomia do preset. Com `skip_if_running` e alguma tarefa do
+agendamento ainda sem terminar, a vez é pulada (`last_error: "pulado: a anterior ainda roda"`). Apagar o bot ou o projeto do
 alvo desliga na hora os agendamentos dele, com `last_error` dizendo que o alvo foi apagado; apagar o preset de um alvo
 `task` o deixa sem preset (padrões do projeto), ligado. Desligar (`enabled: false`) e apagar sempre funcionam; ligar
 ou editar mantendo o alvo apagado é `400` com o motivo. `once` se desliga depois de rodar. A vez atrasada mais de 2 min

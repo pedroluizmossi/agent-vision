@@ -212,3 +212,22 @@ test("uma subtarefa abre na tela dela, com a própria conversa", async () => {
   await screen.findByText("Combinado: ajustar o frete.");
   expect(screen.queryByRole("complementary", { name: "Subtarefas" })).toBeNull();
 });
+
+test("enviar de novo enquanto o pedido ao bot não volta não abre outra conversa", async () => {
+  const created: Task = { ...base, id: "c0000000-0000-0000-0000-000000000008", status: "queued" };
+  vi.spyOn(api, "bots").mockResolvedValue([{ id: "b1", name: "Revisor", description: "", avatar: null } as unknown as Bot]);
+  // A lista de conversas ainda não trouxe a nova: o começo continua na tela.
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(created);
+  const runBot = vi.spyOn(api, "runBot").mockImplementation(() => new Promise(() => {}));
+  renderAt(`/projects/${project.id}/conversation`);
+  await screen.findByText(/Tech lead divide o trabalho em subtarefas/);
+  const prompt = screen.getByRole("textbox", { name: "Mensagem para o coordenador" });
+  fireEvent.input(prompt, { target: { value: "@Revisor revise o checkout" } });
+  await screen.findByText(/A conversa abre com um pedido ao Revisor/);
+  const form = prompt.closest("form")!;
+  fireEvent.submit(form);
+  await waitFor(() => expect(runBot).toHaveBeenCalledTimes(1));
+  fireEvent.submit(form);
+  await new Promise((done) => setTimeout(done, 50));
+  expect(submit).toHaveBeenCalledTimes(1);
+});

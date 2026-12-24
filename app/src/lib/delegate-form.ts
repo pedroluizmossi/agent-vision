@@ -314,20 +314,15 @@ export function buildSpec(fields: DelegateFields, { prompt, cwd, preset, presets
   };
 }
 
-/** Os outros agents recebem o mesmo pedido, sem o modelo e o esforço (são de outra CLI). */
-export function compareSpecs(fields: DelegateFields, prompt: string, cwd: string, presets: Preset[] = []): TaskSpecInput[] {
-  const reviewer = presets.find((p) => p.id === fields.reviewWith);
-  return compareTargets(fields).map((kind) => ({
-    agent: kind,
-    prompt,
-    cwd,
-    role: fields.role.trim() || null,
-    autonomy: fields.autonomy,
-    isolated: true,
-    source: fields.source,
-    ...(fields.related.length > 0 ? { related: fields.related } : {}),
-    ...(reviewer && { review_with: reviewer.id }),
-  }));
+/** Os outros agents recebem o mesmo pedido, sem o preset, o modelo, o esforço e a conta (são de outra CLI). */
+export function compareSpecs(fields: DelegateFields, prompt: string, cwd: string, presets: Preset[] = [], waitable: Task[] = []): TaskSpecInput[] {
+  return compareTargets(fields).map((agent) => {
+    const { preset_id: _preset, model: _model, effort: _effort, ...spec } = buildSpec(
+      { ...fields, agent, account: null },
+      { prompt, cwd, preset: undefined, presets, isolated: true, waitable },
+    );
+    return spec;
+  });
 }
 
 /** Salvar como modelo: o formulário atual com o nome dado. */

@@ -75,7 +75,7 @@ use crate::model::{AgentKind, BusMessage, EventKind, PermissionBy, TaskEvent, Wa
 use crate::process::{CappedLines, Line, Spawned, Tree};
 use crate::store::off_runtime;
 
-use super::runner::{MAX_LINE_BYTES, TERMINATE_GRACE};
+use super::runner::{DRAIN_GRACE, MAX_LINE_BYTES, TERMINATE_GRACE};
 use super::{Inner, Manager, ManagerError};
 
 /// Prazo da resposta ao `initialize` na abertura (a CLI real responde em 0,5 s; a partida a frio é mais lenta).
@@ -390,6 +390,49 @@ fn wait_trees_blocking(trees: &[Tree]) {
     trees.iter().filter(|t| t.alive()).for_each(Tree::kill);
 }
 
+/// Quem abre ou reconfere um processo pode parar no meio (o turno foi cancelado, ou houve um pânico): sem
+/// [`CloseOnDrop::keep`], ele sai do mapa e é encerrado, em vez de ficar ocupado para sempre.
+pub(super) struct CloseOnDrop {
+    mgr: Manager,
+    id: Uuid,
+    handle: LiveHandle,
+    armed: bool,
+}
+
+impl CloseOnDrop {
+    pub(super) fn new(mgr: &Manager, id: Uuid, handle: &LiveHandle) -> Self {
+        Self { mgr: mgr.clone(), id, handle: handle.clone(), armed: true }
+    }
+
+    /// Chegou ao fim: o processo segue com quem o pegou.
+    pub(super) fn keep(mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for CloseOnDrop {
+    fn drop(&mut self) {
+        if self.armed {
+            self.mgr.live_retire(self.id, Some(self.handle.serial));
+            self.handle.kill();
+        }
+    }
+}
+
+/// O processo ocupado por um pedido que não é turno: volta a ficar ocioso em todo caminho, também num pânico.
+pub(super) struct Occupied {
+    mgr: Manager,
+    id: Uuid,
+    pub(super) handle: LiveHandle,
+    claim: u64,
+}
+
+impl Drop for Occupied {
+    fn drop(&mut self) {
+        self.mgr.live_release(self.id, self.handle.serial, self.claim);
+    }
+}
+
 struct Entry {
     handle: LiveHandle,
     /// Um turno está preso ao processo (ou vai se prender): ele não fecha por ociosidade nem por excesso.
@@ -560,6 +603,12 @@ impl Manager {
         Some((entry.handle.clone(), entry.claim))
     }
 
+    /// [`Manager::live_claim`] para um pedido fora de um turno: solta sozinho ao ser largado.
+    pub(super) fn live_occupy(&self, id: Uuid) -> Option<Occupied> {
+        let (handle, claim) = self.live_claim(id)?;
+        Some(Occupied { mgr: self.clone(), id, handle, claim })
+    }
+
     /// Quem ocupou o processo com `claim` acabou: ele fica ocioso, se ninguém o ocupou depois.
     pub(super) fn live_release(&self, id: Uuid, serial: u64, claim: u64) {
         if let Some(entry) = self.live_map().entries.get_mut(&id).filter(|e| e.handle.serial == serial && e.claim == claim) {
@@ -626,6 +675,12 @@ impl Manager {
         }
     }
 
+    /// O teto de sessões está cheio (contando as que abrem).
+    fn live_full(&self) -> bool {
+        let map = self.live_map();
+        map.entries.len() + map.opening >= self.limits().live_sessions
+    }
+
     /// Reserva um lugar livre no teto, sem despejar ninguém (para aquecer). `false`: cheio.
     fn live_reserve_free(&self) -> bool {
         let mut map = self.live_map();
@@ -647,8 +702,13 @@ impl Manager {
     /// despeja ninguém (teto cheio: [`WarmOutcome::NoSlot`]), não mexe na tarefa (estado, turnos, log) e o processo
     /// fecha pela ociosidade de sempre. A invocação é a mesma que o próximo turno montaria, então ele o reaproveita.
     /// Segura `claims` da tarefa até o `initialize` responder: uma mensagem, o terminal ou mesclar no meio esperam, e
-    /// a mensagem encontra o processo aberto.
+    /// a mensagem encontra o processo aberto. Termina mesmo se quem pediu desistir.
     pub async fn warm_session(&self, id: Uuid) -> super::Result<WarmOutcome> {
+        let mgr = self.clone();
+        super::detached(async move { mgr.warm_now(id).await }).await
+    }
+
+    async fn warm_now(&self, id: Uuid) -> super::Result<WarmOutcome> {
         let task = off_runtime(|| self.get_task(id))?;
         if !self.live_enabled(task.spec.agent) {
             return Ok(WarmOutcome::Unsupported);
@@ -666,7 +726,7 @@ impl Manager {
             return Ok(WarmOutcome::AlreadyOpen);
         }
         let program = self.program_for(task.spec.agent)?;
-        if !self.live_reserve_free() {
+        if self.live_full() {
             return Ok(WarmOutcome::NoSlot);
         }
         self.live_wait_closing(id).await;
@@ -689,6 +749,13 @@ impl Manager {
         let ttl = off_runtime(|| self.cache_ttl_for(&spec));
         let inv = self.live_invocation(&spec, program, &turn, ttl);
         let cmd = self.agent_command(&spec, &inv);
+        // Só aqui, sem nada que possa parar no meio até o `live_open`, que passa a responder pelo lugar.
+        if !self.live_reserve_free() {
+            if let Some(o) = &turn.orchestration {
+                self.drop_task_token(id, &o.token);
+            }
+            return Ok(WarmOutcome::NoSlot);
+        }
         match self.live_open(id, spec.agent, cmd, inv, &spec, &turn).await {
             Ok((handle, rx, claim)) => {
                 // Sem turno: o processo fica ocioso e o relógio da ociosidade começa.
@@ -773,23 +840,23 @@ impl Manager {
         self.live_map().closing.remove(&serial);
     }
 
-    /// Fecha todos os processos vivos (desligamento) e devolve as árvores, para quem desliga esperar.
+    /// Fecha todos os processos vivos (desligamento) e devolve as árvores, também as dos que já estavam fechando, para
+    /// quem desliga esperar.
     pub(super) fn close_all_live(&self, why: Close) -> Vec<Tree> {
         let handles: Vec<(Uuid, LiveHandle)> = {
             let mut map = self.live_map();
             let ids: Vec<Uuid> = map.entries.keys().copied().collect();
             ids.into_iter().filter_map(|id| map.take(id).map(|h| (id, h))).collect()
         };
-        handles
-            .into_iter()
-            .map(|(id, handle)| {
-                if let Some(token) = &handle.token {
-                    self.drop_task_token(id, token);
-                }
-                handle.close(why);
-                handle.tree
-            })
-            .collect()
+        // O que acabou de sair do mapa também está em `closing`.
+        let trees = self.live_map().closing.values().map(|(_, tree)| tree.clone()).collect();
+        for (id, handle) in handles {
+            if let Some(token) = &handle.token {
+                self.drop_task_token(id, token);
+            }
+            handle.close(why);
+        }
+        trees
     }
 
     /// Abre o processo vivo da tarefa com `cmd` (montado de `inv`, com o lugar já reservado por
@@ -886,6 +953,13 @@ impl Manager {
             idle_since: Instant::now(),
         };
         tokio::spawn(actor.run(stdout, stderr));
+        let guard = CloseOnDrop::new(self, id, &handle);
+        // O `shutdown` liga `stopping` antes de esvaziar o mapa: ou ele viu este processo, ou aqui se vê o desligamento.
+        if self.stopping() {
+            drop(guard);
+            handle.closed().await;
+            return Err("o daemon está desligando".into());
+        }
         let handshake = match agent {
             AgentKind::ClaudeCode => handle.control(Control::Initialize, INIT_TIMEOUT).await.map_err(|r| format!("o initialize falhou: {r}")),
             AgentKind::Agy => handle.await_ready(INIT_TIMEOUT).await.map_err(|r| format!("o hub do Antigravity não abriu: {r}")),
@@ -908,11 +982,11 @@ impl Manager {
             }
         };
         if let Err(reason) = handshake {
-            self.live_retire(id, Some(serial));
-            handle.kill();
+            drop(guard);
             handle.closed().await;
             return Err(reason);
         }
+        guard.keep();
         Ok((handle, out_rx, OPEN_CLAIM))
     }
 
@@ -1169,7 +1243,25 @@ impl Actor {
         let mut out = CappedLines::new(stdout, MAX_LINE_BYTES);
         let mut err = CappedLines::new(stderr, MAX_LINE_BYTES);
         let (mut out_open, mut err_open) = (true, true);
+        // A CLI saiu, e um filho dela pode segurar a saída aberta: só se espera o que ela já escreveu.
+        let mut drain: Option<Instant> = None;
         let why = loop {
+            if let Some(until) = drain
+                && (!(out_open || err_open) || Instant::now() >= until)
+            {
+                let reason = match self.child.wait().await {
+                    Ok(status) => format!("processo terminou com {status}"),
+                    Err(e) => format!("processo perdido: {e}"),
+                };
+                self.exited(&reason);
+                if out_open {
+                    crate::process::discard(out);
+                }
+                if err_open {
+                    crate::process::discard(err);
+                }
+                return;
+            }
             // Sem turno preso, o relógio da ociosidade corre.
             let idle_at = self.turn.is_none().then(|| self.idle_since + self.idle);
             // O prazo do pedido de permissão mais antigo.
@@ -1226,14 +1318,8 @@ impl Actor {
                         None => break Close::Dropped,
                     }
                 }
-                status = self.child.wait(), if !out_open && !err_open => {
-                    let reason = match status {
-                        Ok(status) => format!("processo terminou com {status}"),
-                        Err(e) => format!("processo perdido: {e}"),
-                    };
-                    self.exited(&reason);
-                    return;
-                }
+                _ = self.child.exited(), if drain.is_none() => drain = Some(Instant::now() + DRAIN_GRACE),
+                _ = tokio::time::sleep_until(drain.unwrap_or_else(Instant::now)), if drain.is_some() => {}
             }
         };
         // Fora do laço ninguém mais lê os pedidos: o canal fecha (quem mandar agora recebe a recusa na hora) e o que já
@@ -1670,17 +1756,17 @@ impl Actor {
                         line = err.next_line(), if err_open => err_open = matches!(line, Ok(Some(_))),
                     }
                 }
-                let _ = child.wait().await;
+                child.exited().await;
             })
             .await
             .is_ok();
         }
-        if !exited {
-            self.child.terminate(TERMINATE_GRACE).await;
-        }
-        // O que ficou rodando no grupo (no Unix, o segundo plano sobrevive ao processo).
-        if self.child.tree().alive() {
+        if exited {
+            // O que ficou rodando no grupo (no Unix, o segundo plano sobrevive ao processo), antes de recolher o filho.
             self.child.tree().kill();
+            let _ = self.child.wait().await;
+        } else {
+            self.child.terminate(TERMINATE_GRACE).await;
         }
         if let Some(turn) = self.turn.take() {
             let _ = turn.send(Out::Exited(format!("a sessão viva fechou: {}", why.text())));

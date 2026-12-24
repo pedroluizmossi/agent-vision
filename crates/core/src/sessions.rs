@@ -405,6 +405,10 @@ fn read_session(
             Agent::Codex => {
                 let payload = &row["payload"];
                 if row["type"] == "session_meta" {
+                    // Só o primeiro é o desta sessão: um fork traz os da origem junto com o histórico copiado.
+                    if session.cwd.is_some() {
+                        continue;
+                    }
                     if let Some(id) = payload["id"].as_str().or_else(|| payload["session_id"].as_str()) {
                         session.id = id.to_owned();
                     }
@@ -1103,27 +1107,34 @@ fn search_session(session: &Session, path: &Path, terms: &[Vec<char>]) -> io::Re
     Ok(found.iter().all(|f| *f).then_some(snippets))
 }
 
-/// Nome do arquivo da sessão `id` do Codex: `rollout-<data>-<id>.jsonl`.
+/// Nome do arquivo da sessão `id` do Codex: `rollout-<data>-<id>.jsonl`, ou `rollout-<data>-<id>_<rollout>.jsonl`, que ele
+/// abre quando a conversa volta a um ponto anterior. A data vem antes do id, então o último na ordem do nome é o mais novo.
 fn codex_rollout(id: &str) -> impl Fn(&str) -> bool {
-    let suffix = format!("-{id}.jsonl");
-    move |name| name.starts_with("rollout-") && name.ends_with(&suffix)
+    let (whole, rewound) = (format!("-{id}"), format!("-{id}_"));
+    move |name| {
+        let stem = name.strip_prefix("rollout-").and_then(|name| name.strip_suffix(".jsonl"));
+        stem.is_some_and(|stem| stem.ends_with(&whole) || stem.contains(&rewound))
+    }
 }
 
 /// Quanto do fim da sessão do Codex é lido para achar os limites mais recentes.
 const LIMITS_TAIL_BYTES: u64 = 512 * 1024;
 
-/// Limites, plano e modelo mais recentes da sessão `thread_id` do Codex. Só procura nas pastas dos
-/// dias `days` (`AAAA/MM/DD`) e só lê o fim do arquivo.
+/// Limites, plano e modelo mais recentes da sessão `thread_id` do Codex. Procura nas pastas dos dias `days`
+/// (`AAAA/MM/DD`) e, se ela não está ali (uma sessão antiga que foi continuada), em todas. Só lê o fim do arquivo.
 pub fn codex_turn(codex_home: &Path, thread_id: &str, days: &[String]) -> Option<crate::adapters::TurnExtras> {
     if thread_id.is_empty() || thread_id.contains(['/', '\\', '.']) {
         return None;
     }
     let is_rollout = codex_rollout(thread_id);
-    let path = days.iter().find_map(|day| {
-        fs::read_dir(codex_home.join("sessions").join(day)).ok()?.flatten().map(|e| e.path()).find(|p| {
-            p.file_name().and_then(|n| n.to_str()).is_some_and(&is_rollout)
-        })
-    })?;
+    let sessions = codex_home.join("sessions");
+    let path = days
+        .iter()
+        .filter_map(|day| fs::read_dir(sessions.join(day)).ok())
+        .flat_map(|entries| entries.flatten().map(|e| e.path()))
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(&is_rollout))
+        .max_by(|a, b| a.file_name().cmp(&b.file_name()))
+        .or_else(|| find_file(&sessions, 3, &is_rollout))?;
     let tail = read_tail(&path, LIMITS_TAIL_BYTES).ok()?;
     let text = String::from_utf8_lossy(&tail);
     let mut turn = crate::adapters::TurnExtras::default();
@@ -1281,30 +1292,31 @@ impl Homes {
     }
 }
 
+/// Procura um arquivo até `depth` níveis abaixo de `root`, dos nomes mais novos para os mais antigos.
+fn find_file(root: &Path, depth: u8, matches: &dyn Fn(&str) -> bool) -> Option<PathBuf> {
+    let mut entries: Vec<_> = fs::read_dir(root).ok()?.flatten().collect();
+    entries.sort_by_key(|e| std::cmp::Reverse(e.file_name()));
+    for entry in entries {
+        let path = entry.path();
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if path.is_dir() {
+            if depth > 0 && let Some(found) = find_file(&path, depth - 1, matches) {
+                return Some(found);
+            }
+        } else if matches(name) {
+            return Some(path);
+        }
+    }
+    None
+}
+
 /// Arquivo da sessão `id` da CLI: no Claude Code, `<pasta da conta>/projects/<pasta>/<id>.jsonl` (na conta
 /// `claude_home`, ou em qualquer uma); no Codex, `sessions/AAAA/MM/DD/rollout-...-<id>.jsonl`; no Oh My Pi,
 /// `sessions/<pasta>/<data>_<id>.jsonl`. Só lê nomes de pastas; `None` se não achar.
 pub fn session_file(homes: &Homes, agent: Agent, id: &str, claude_home: Option<&Path>) -> Option<PathBuf> {
     if id.is_empty() || id.contains(['/', '\\']) || id.starts_with('.') {
         return None;
-    }
-    // Procura até `depth` níveis abaixo de `root`, das pastas mais novas para as mais antigas pelo nome.
-    fn find(root: &Path, depth: u8, matches: &dyn Fn(&str) -> bool) -> Option<PathBuf> {
-        let mut entries: Vec<_> = fs::read_dir(root).ok()?.flatten().collect();
-        entries.sort_by_key(|e| std::cmp::Reverse(e.file_name()));
-        for entry in entries {
-            let path = entry.path();
-            let name = entry.file_name();
-            let Some(name) = name.to_str() else { continue };
-            if path.is_dir() {
-                if depth > 0 && let Some(found) = find(&path, depth - 1, matches) {
-                    return Some(found);
-                }
-            } else if matches(name) {
-                return Some(path);
-            }
-        }
-        None
     }
     match agent {
         Agent::ClaudeCode => {
@@ -1313,12 +1325,12 @@ pub fn session_file(homes: &Homes, agent: Agent, id: &str, claude_home: Option<&
                 Some(home) => vec![home],
                 None => homes.claude.iter().map(PathBuf::as_path).collect(),
             };
-            homes.into_iter().find_map(|home| find(&home.join("projects"), 1, &|n| n == wanted))
+            homes.into_iter().find_map(|home| find_file(&home.join("projects"), 1, &|n| n == wanted))
         }
-        Agent::Codex => find(&homes.codex.join("sessions"), 3, &codex_rollout(id)),
+        Agent::Codex => find_file(&homes.codex.join("sessions"), 3, &codex_rollout(id)),
         Agent::Omp => {
             let suffix = format!("_{id}.jsonl");
-            find(&homes.omp.join("sessions"), 1, &|n| n.ends_with(&suffix))
+            find_file(&homes.omp.join("sessions"), 1, &|n| n.ends_with(&suffix))
         }
         Agent::Agy => Some(agy::transcript(&homes.agy, id)).filter(|path| path.is_file()),
     }
@@ -2019,6 +2031,55 @@ mod tests {
         // Sessão curta: vem tudo.
         assert_eq!(lines.len(), 6);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn sessao_do_codex_e_achada_em_outro_dia_e_no_arquivo_que_a_volta_cria() {
+        let root = tempfile::tempdir().unwrap();
+        let write = |day: &str, name: &str, total: u64| {
+            let dir = root.path().join("sessions").join(day);
+            fs::create_dir_all(&dir).unwrap();
+            let usage = serde_json::json!({ "type": "event_msg", "payload": { "type": "token_count", "info": { "total_token_usage": { "input_tokens": total, "output_tokens": 0, "total_tokens": total } },
+                "rate_limits": { "plan_type": "plus" } } });
+            fs::write(dir.join(name), format!("{usage}\n")).unwrap();
+        };
+        let read = |days: &[&str]| {
+            let turn = codex_turn(root.path(), "t1", &days.iter().map(|d| (*d).to_owned()).collect::<Vec<_>>())?;
+            Some((turn.plan, turn.session_tokens.map(|t| t.input)))
+        };
+        // Aberta semanas antes de a tarefa a continuar.
+        write("2026/10/01", "rollout-2026-10-01T08-00-00-t1.jsonl", 1000);
+        assert_eq!(read(&["2026/11/24"]), Some((Some("plus".into()), Some(1000))));
+        // Depois de voltar, o Codex grava num arquivo novo, no mesmo dia ou em outro.
+        write("2026/10/01", "rollout-2026-10-01T09-00-00-t1_r2.jsonl", 3000);
+        assert_eq!(read(&["2026/10/01"]), Some((Some("plus".into()), Some(3000))));
+        write("2026/11/24", "rollout-2026-11-24T09-00-00-t1_r3.jsonl", 7000);
+        assert_eq!(read(&["2026/10/01", "2026/11/24"]), Some((Some("plus".into()), Some(7000))));
+        let homes = Homes { claude: vec![], codex: root.path().into(), omp: root.path().join("x"), agy: root.path().join("x") };
+        assert!(session_file(&homes, Agent::Codex, "t1", None).unwrap().ends_with("rollout-2026-11-24T09-00-00-t1_r3.jsonl"));
+        // O id de outra sessão, ou o do rollout, não é o desta.
+        assert!(codex_turn(root.path(), "r3", &[]).is_none() && codex_turn(root.path(), "1", &[]).is_none());
+    }
+
+    #[test]
+    fn fork_do_codex_aparece_ao_lado_da_sessao_de_origem() {
+        let root = tempfile::tempdir().unwrap();
+        let write = |id: &str, lines: &[Value]| {
+            let dir = root.path().join("codex/sessions/2026/11/24");
+            fs::create_dir_all(&dir).unwrap();
+            let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+            fs::write(dir.join(format!("rollout-2026-11-24T00-00-00-{id}.jsonl")), text).unwrap();
+        };
+        let meta = |id: &str| serde_json::json!({ "type": "session_meta", "payload": { "id": id, "cwd": "/projeto" } });
+        let said = serde_json::json!({ "type": "event_msg", "payload": { "type": "user_message", "message": "Oi" } });
+        write("pai", &[meta("pai"), said.clone()]);
+        // O fork traz o histórico da origem, com o `session_meta` dela.
+        write("fork", &[meta("fork"), meta("pai"), said]);
+        let none = root.path().join("x");
+        let (list, _) = collect_sessions(&[], &root.path().join("codex"), &none, &none, &Roots::new(vec!["/projeto".into()]));
+        let mut ids: Vec<&str> = list.sessions.iter().map(|s| s.id.as_str()).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, ["fork", "pai"]);
     }
 
     #[test]

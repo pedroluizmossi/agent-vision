@@ -358,14 +358,15 @@ impl Client {
         Ok(check(resp).await?.json().await?)
     }
 
-    pub async fn patch(&self, id: Uuid) -> anyhow::Result<String> {
+    /// Em bytes: um arquivo da tarefa pode não ser UTF-8.
+    pub async fn patch(&self, id: Uuid) -> anyhow::Result<Vec<u8>> {
         let resp = self
             .http()
             .get(format!("{}/tasks/{id}/patch", self.base))
             .send()
             .await
             .map_err(|e| self.connect_error(e))?;
-        Ok(check(resp).await?.text().await?)
+        Ok(check(resp).await?.bytes().await?.to_vec())
     }
 
     pub async fn start_now(&self, id: Uuid) -> anyhow::Result<()> {
@@ -485,7 +486,7 @@ impl Client {
     /// Uso agregado por dia, agent, modelo e pasta. `tz_offset`: minutos do fuso local em relação
     /// ao UTC, para os dias baterem com o relógio do usuário.
     pub async fn usage(&self, days: u32, tz_offset: i32, source: &str) -> anyhow::Result<Vec<UsageRow>> {
-        self.get(&format!("/stats/usage?days={days}&tz_offset={tz_offset}&source={source}")).await
+        self.get(&format!("/stats/usage?days={days}&tz_offset={tz_offset}&source={source}&subjects=true")).await
     }
 
     pub async fn usage_csv(&self, days: u32, tz_offset: i32, source: &str, sep: char) -> anyhow::Result<String> {

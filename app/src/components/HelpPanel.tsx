@@ -165,6 +165,8 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
   const [question, setQuestion] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [options, setOptions] = useState<TurnOptions>({});
+  // Cobre também a busca do preset, antes do envio: `submit.isPending` só vale depois dela.
+  const [sending, setSending] = useState(false);
   const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file));
   const history = [...new Set((useChats().data ?? []).map((chat) => chat.prompt.trim()).filter(Boolean))];
   const historyKeys = useHistoryKeys(history, question, setQuestion);
@@ -176,14 +178,15 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
   const indexReady = connection ? connection.settings.enabled && !connection.connection.problem : true;
   // Sem projeto e sem índice, o assistente não teria de onde tirar a resposta.
   const nothingToRead = !project && !indexReady;
-  const canSend = !nothingToRead && question.trim() !== "" && !submit.isPending && !draft.uploading;
+  const canSend = !nothingToRead && question.trim() !== "" && !sending && !draft.uploading;
   const suggestions = project
     ? [t("help.suggestion.where"), t("help.suggestion.project", { project: project.name }), t("help.suggestion.who", { project: project.name })]
     : [t("help.suggestion.where"), t("help.suggestion.repo"), t("help.suggestion.lib")];
 
   const send = async (text: string) => {
-    if (nothingToRead || !text.trim() || submit.isPending) return;
+    if (nothingToRead || !text.trim() || sending) return;
     setError(null);
+    setSending(true);
     try {
       const { preset, cwd } = await api.codeIndexAssistant();
       void qc.invalidateQueries({ queryKey: queryKeys.presets });
@@ -203,6 +206,8 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
       onStarted(task.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSending(false);
     }
   };
 
@@ -233,7 +238,7 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
           <li key={text}>
             <button
               type="button"
-              onClick={() => void send(text)} disabled={nothingToRead || submit.isPending}
+              onClick={() => void send(text)} disabled={nothingToRead || sending}
               className="border-line hover:bg-muted w-full rounded-md border px-3 py-2 text-start text-sm disabled:opacity-50"
             >
               {text}
@@ -261,7 +266,7 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
                 setOptions={setOptions}
                 onOpen={() => setWantAssistant(true)}
               />
-              <SendButton disabled={!canSend} label={submit.isPending ? t("help.sending") : t("help.send")} />
+              <SendButton disabled={!canSend} label={sending ? t("help.sending") : t("help.send")} />
             </>
           }
         >

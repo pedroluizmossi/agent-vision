@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { toast } from "@ui-sdk/react/toast";
 import { api, type Task } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
@@ -135,4 +136,20 @@ test("depois de um envio que falhou, os arquivos são guardados de novo", async 
   await send(dialog);
   await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
   expect(submit.mock.calls[1][0].attachments).toEqual(["a2.log"]);
+});
+
+test("um agent recusado na comparação não faz a tarefa principal ser criada de novo", async () => {
+  const refused = vi.spyOn(toast, "error");
+  const submit = vi.spyOn(api, "submit").mockImplementation(async (spec) => {
+    if (spec.agent === "codex") throw new Error("modelo bloqueado");
+    return task;
+  });
+  vi.spyOn(api, "projectGit").mockResolvedValue({ branch: "main", head: { id: "abc" }, files: [] } as never);
+  const { dialog } = await openWithPrompt();
+  fireEvent.click(await dialog.findByRole("checkbox", { name: /Codex/ }));
+  await send(dialog);
+  // A que nasceu segue, e a recusa aparece com o motivo.
+  await waitFor(() => expect(refused).toHaveBeenCalledWith("Não foi para: Codex", { description: "Codex: modelo bloqueado" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Delegar tarefa" })).toBeNull());
+  expect(submit.mock.calls.map(([spec]) => spec.agent)).toEqual(["claude_code", "codex"]);
 });

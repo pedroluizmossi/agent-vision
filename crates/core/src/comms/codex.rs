@@ -199,6 +199,8 @@ pub(super) fn delivery(row: &Value, child: bool) -> Option<&str> {
 pub fn line(row: &Value, at: Option<DateTime<Utc>>, state: &mut State, out: &mut Vec<CommsEvent>) {
     let payload = &row["payload"];
     match (row["type"].as_str(), payload["type"].as_str()) {
+        // Só o primeiro é o desta sessão: um fork traz os da origem junto com o histórico copiado.
+        (Some("session_meta"), _) if state.root.is_some() => {}
         (Some("session_meta"), _) => {
             let spawn = &payload["source"]["subagent"]["thread_spawn"];
             state.me = text(&payload["agent_path"]).or_else(|| text(&spawn["agent_path"]));
@@ -628,5 +630,18 @@ mod tests {
         let mut view = CommsView { node: node("raiz").unwrap(), parents: Vec::new(), children: vec![from_index], messages: Vec::new() };
         resolve(&db, "raiz", &[], &mut view).unwrap();
         assert!(view.children.is_empty());
+    }
+
+    #[test]
+    fn historico_copiado_num_fork_nao_troca_quem_e_a_sessao() {
+        let row = |payload: serde_json::Value| serde_json::json!({ "type": "session_meta", "payload": payload });
+        let (mut state, mut out) = (State::default(), Vec::new());
+        line(&row(serde_json::json!({ "id": "fork", "session_id": "fork" })), None, &mut state, &mut out);
+        let own = state.clone();
+        // A origem copiada é um subagente: a sessão não passa a ser filha de ninguém.
+        let copied = serde_json::json!({ "id": "eco", "session_id": "raiz", "source": { "subagent": { "thread_spawn": { "parent_thread_id": "raiz", "agent_path": "/root/eco" } } } });
+        line(&row(copied), None, &mut state, &mut out);
+        assert_eq!(state, own);
+        assert!(out.is_empty(), "{out:?}");
     }
 }

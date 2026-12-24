@@ -19,6 +19,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
 use sha2::Digest;
+use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use super::{ApiResult, error, respond};
@@ -56,14 +57,22 @@ pub(crate) fn hash(token: &str) -> String {
     hex
 }
 
-/// Quando cada token foi marcado como usado pela última vez (só em memória).
-#[derive(Default)]
-pub(crate) struct Uses(Mutex<HashMap<Uuid, Instant>>);
+/// Quando cada token foi marcado como usado pela última vez, e o aviso de quem foi revogado (só em memória).
+pub(crate) struct Uses {
+    seen: Mutex<HashMap<Uuid, Instant>>,
+    revoked: broadcast::Sender<Uuid>,
+}
+
+impl Default for Uses {
+    fn default() -> Self {
+        Self { seen: Mutex::default(), revoked: broadcast::channel(64).0 }
+    }
+}
 
 impl Uses {
     /// Se já passou [`TOUCH_EVERY`] desde a última marca de `id` (e, se sim, anota agora).
     fn due(&self, id: Uuid) -> bool {
-        let mut seen = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        let mut seen = self.seen.lock().unwrap_or_else(|p| p.into_inner());
         let now = Instant::now();
         match seen.get(&id) {
             Some(last) if now.duration_since(*last) < TOUCH_EVERY => false,
@@ -74,8 +83,15 @@ impl Uses {
         }
     }
 
-    fn forget(&self, id: Uuid) {
-        self.0.lock().unwrap_or_else(|p| p.into_inner()).remove(&id);
+    /// Os tokens revogados daqui em diante, para as conexões abertas com eles fecharem.
+    pub(crate) fn revocations(&self) -> broadcast::Receiver<Uuid> {
+        self.revoked.subscribe()
+    }
+
+    /// O token foi revogado: já saiu do banco.
+    fn revoke(&self, id: Uuid) {
+        let _ = self.revoked.send(id);
+        self.seen.lock().unwrap_or_else(|p| p.into_inner()).remove(&id);
     }
 }
 
@@ -144,7 +160,7 @@ async fn revoke(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
         )
             .into_response());
     }
-    s.api_token_uses.forget(id);
+    s.api_token_uses.revoke(id);
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -164,7 +180,7 @@ mod tests {
         assert!(uses.due(id));
         assert!(!uses.due(id));
         assert!(uses.due(Uuid::new_v4()));
-        uses.forget(id);
+        uses.revoke(id);
         assert!(uses.due(id));
     }
 }

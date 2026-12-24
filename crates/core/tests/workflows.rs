@@ -843,6 +843,9 @@ impl WorkflowSteps for Port {
                     let n = arguments["n"].as_i64().unwrap() + 1;
                     ExternalResult::Tool { text: format!("{{\"n\":{n}}}"), json: Some(serde_json::json!({ "n": n })) }
                 }
+                ExternalRequest::Command(_) => {
+                    ExternalResult::Command(av_core::workflows::call::CommandReply { exit_code: Some(0), ..Default::default() })
+                }
                 _ => ExternalResult::Failed("ferramenta desconhecida".into()),
             };
             mgr.workflow_step_finished(step.run, &step.step, step.round, result);
@@ -865,4 +868,21 @@ async fn passo_de_ferramenta_passa_pela_porta() {
     // Ferramenta que falha falha o passo; sem plugin nenhum ligado à porta, idem.
     s.global("ruim", "steps:\n  - {id: x, tool: contas__nada}\n");
     assert!(s.finished(s.start("ruim")).await.run.error.unwrap().contains("ferramenta desconhecida"));
+}
+
+/// Um comando só passa por uma worktree: o passo seguinte continua no trabalho mais novo que chega a ele.
+#[tokio::test]
+async fn comando_na_worktree_de_um_passo_nao_desvia_o_seguinte() {
+    let s = Scene::with_git();
+    let port = std::sync::Arc::new(Port { seen: Default::default(), runtime: tokio::runtime::Handle::current() });
+    s.mgr.set_workflow_steps(port);
+    let steps = writer("a", "GRAVE:a.txt=um", ", worktree: true")
+        + &writer("b", "GRAVE:b.txt=dois", ", worktree: true, needs: [a]")
+        + "  - {id: c, run: [ls], worktree: a, needs: [b], effects: {files: read}}\n"
+        + &writer("d", "LISTE", ", needs: [c]");
+    s.global("desvio", &format!("steps:\n{steps}"));
+    let detail = s.finished(s.start("desvio")).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    let output = Scene::step(&detail, "d").output.clone().unwrap();
+    assert!(["a.txt", "b.txt", "base.txt"].iter().all(|file| output.contains(&format!(" {file} "))), "{output}");
 }

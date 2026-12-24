@@ -104,6 +104,11 @@ struct Cli {
 
 impl Cli {
     fn new(agent: AgentKind) -> Self {
+        Self::with(agent, |body| body)
+    }
+
+    /// Com o script da CLI falsa trocado por `edit`.
+    fn with(agent: AgentKind, edit: impl FnOnce(String) -> String) -> Self {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("cwd")).unwrap();
         // O `get_entries` do Oh My Pi vai numa linha só, como a CLI manda.
@@ -112,7 +117,7 @@ impl Cli {
             AgentKind::Codex => CODEX.to_owned(),
             _ => OMP.replace("[\n{", "[{"),
         };
-        let script = format!("{HEAD}{body}").replace("CTL", &av_fake_cli::sh_path(dir.path()));
+        let script = format!("{HEAD}{}", edit(body)).replace("CTL", &av_fake_cli::sh_path(dir.path()));
         let cli = av_fake_cli::sh(&dir.path().join(agent.binary()), &script);
         let limits = Limits { live_sessions: 3, ..Limits::default() };
         let mgr = Manager::with_limits(Store::open(&dir.path().join("av.db")).unwrap(), HashMap::from([(agent, cli)]), limits).unwrap();
@@ -293,4 +298,60 @@ async fn sem_a_sessao_viva_o_app_nao_oferece_o_que_depende_dela() {
     for feature in [Feature::McpStatus, Feature::SideQuestion, Feature::RewindConversation, Feature::RewindFiles] {
         assert!(features(1).contains(&feature) && !features(0).contains(&feature), "{feature:?}");
     }
+}
+
+/// Quem pediu some no meio (a aba recarregou, e o servidor larga o pedido): a volta termina e fica no log.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn voltar_e_ramificar_terminam_mesmo_se_quem_pediu_desistir() {
+    use std::time::Duration;
+    async fn wait(ok: impl Fn() -> bool) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !ok() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("a condição não chegou a tempo");
+    }
+    let c = Cli::with(AgentKind::Codex, |body| {
+        let slow = "while [ -f \"$ctl/segura\" ]; do sleep 0.02; done; ok \"$line\"";
+        body.replace("*'\"method\":\"thread/revert\"'*) ok \"$line\"", &format!("*'\"method\":\"thread/revert\"'*) {slow}"))
+            .replace("case \"$line\" in *'\"ephemeral\":true'*)", "while [ -f \"$ctl/segura\" ]; do sleep 0.02; done; case \"$line\" in *'\"ephemeral\":true'*)")
+    });
+    let hold = c.dir.path().join("segura");
+    let task = c.talk(&["um", "dois"]).await;
+    let seq = c.mgr.events(task.id, None).unwrap().iter().filter(|e| matches!(e.kind, EventKind::UserMessage { .. })).nth(1).unwrap().seq;
+    std::fs::write(&hold, "").unwrap();
+    assert!(tokio::time::timeout(Duration::from_millis(500), c.mgr.rewind(task.id, seq, false)).await.is_err());
+    std::fs::remove_file(&hold).unwrap();
+    let rewound = || c.mgr.events(task.id, None).unwrap().iter().any(|e| matches!(e.kind, EventKind::Rewound { .. }));
+    wait(rewound).await;
+    wait(|| c.mgr.live_sessions() == 0).await;
+
+    std::fs::write(&hold, "").unwrap();
+    assert!(tokio::time::timeout(Duration::from_millis(500), c.mgr.fork_task(task.id, "outro".into())).await.is_err());
+    std::fs::remove_file(&hold).unwrap();
+    let copies = || c.mgr.list_tasks(10, None, &Default::default()).unwrap().into_iter().filter(|t| t.id != task.id).count();
+    wait(|| copies() == 1).await;
+    wait(|| c.mgr.list_live_sessions().iter().all(|l| l.task_id != task.id)).await;
+}
+
+/// O preset apagado não impede o ramo, e a recusa não deixa uma cópia da sessão na CLI.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ramificar_aceita_plugin_padrao_e_preset_apagado() {
+    let c = Cli::new(AgentKind::Codex);
+    let task = c.talk(&["um"]).await;
+    c.mgr.set_default_plugins(std::sync::Arc::new(|_| vec!["fluxo".into()]));
+    let with_plugin = c.mgr.submit(task.spec.clone()).unwrap();
+    let with_plugin = c.settled(with_plugin.id, 1).await;
+    assert_eq!(with_plugin.spec.plugin_tools, ["fluxo"]);
+    let copy = c.mgr.fork_task(with_plugin.id, "outro".into()).await.unwrap();
+    assert_eq!(c.settled(copy.id, 1).await.status, TaskStatus::Completed);
+
+    let preset = c.mgr.create_preset(serde_json::from_value(serde_json::json!({ "name": "Meu", "agent": "codex", "autonomy": "full" })).unwrap()).unwrap();
+    let from_preset = c.mgr.submit(TaskSpec { preset_id: Some(preset.id), ..task.spec.clone() }).unwrap();
+    c.settled(from_preset.id, 1).await;
+    c.mgr.delete_preset(preset.id).unwrap();
+    let copy = c.mgr.fork_task(from_preset.id, "outro".into()).await.unwrap();
+    assert_eq!(copy.spec.preset_id, None);
 }

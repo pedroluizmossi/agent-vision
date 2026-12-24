@@ -3654,12 +3654,12 @@ async fn patch_da_worktree_aplica_com_git_apply_antes_e_depois_do_merge() {
     let mgr = manager(fake_claude(WRITES_FILE));
     let task = mgr.submit(TaskSpec { cwd: project.display().to_string(), isolated: true, ..spec() }).unwrap();
     wait_terminal(&mgr, task.id).await;
-    let patch = mgr.task_patch(task.id).await.unwrap();
+    let patch = String::from_utf8(mgr.task_patch(task.id).await.unwrap()).unwrap();
     assert!(patch.starts_with("diff --git a/feito.txt b/feito.txt\n"), "{patch}");
     assert!(patch.contains("+++ b/feito.txt\n@@ -0,0 +1 @@\n+diga oi\n"), "{patch}");
     // O mesmo patch sai depois do merge, lido do commit.
     mgr.merge_worktree(task.id).await.unwrap();
-    assert_eq!(mgr.task_patch(task.id).await.unwrap(), patch);
+    assert_eq!(mgr.task_patch(task.id).await.unwrap(), patch.as_bytes());
     assert!(mgr.task_patch(Uuid::new_v4()).await.is_err());
     cleanup(project);
 }
@@ -5675,4 +5675,167 @@ async fn com_uma_cli_so_os_padroes_nascem_nela() {
     }
     drop(mgr);
     std::fs::remove_file(&path).ok();
+}
+
+/// Uma tarefa agendada para já, como o banco a guarda quando o daemon para antes da hora.
+fn agendada(agent: AgentKind, created_secs_ago: i64) -> av_core::Task {
+    let now = chrono::Utc::now();
+    serde_json::from_value(serde_json::json!({
+        "id": Uuid::new_v4(), "agent": agent, "prompt": "p", "cwd": std::env::temp_dir(), "status": "queued",
+        "start_at": now + chrono::Duration::milliseconds(300), "created_at": now - chrono::Duration::seconds(created_secs_ago),
+        "started_at": null, "finished_at": null, "exit_code": null, "session_id": null, "cost_usd": null, "summary": null, "retry_of": null,
+    }))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn cli_ausente_na_subida_falha_so_a_tarefa_dela() {
+    let store = Store::in_memory().unwrap();
+    let (sem_cli, boa) = (agendada(AgentKind::Codex, 60), agendada(AgentKind::ClaudeCode, 0));
+    store.save_task(&sem_cli).unwrap();
+    store.save_task(&boa).unwrap();
+    let bins = HashMap::from([
+        (AgentKind::Codex, PathBuf::from("/nao/existe/codex")),
+        (AgentKind::ClaudeCode, fake_claude(r#"echo '{"type":"result","subtype":"success","result":"ok"}'"#)),
+    ]);
+    let mgr = Manager::with_binaries(store, bins).unwrap();
+    assert_eq!(mgr.resume_scheduled().unwrap(), 1);
+    let failed = mgr.get_task(sem_cli.id).unwrap();
+    assert_eq!(failed.status, TaskStatus::Failed);
+    assert!(failed.summary.unwrap().contains("não foi encontrado"));
+    assert_eq!(wait_terminal(&mgr, boa.id).await.status, TaskStatus::Completed);
+    mgr.delete_task(sem_cli.id).unwrap();
+}
+
+#[test]
+fn interrompida_na_subida_nao_fica_com_a_espera_antiga() {
+    let store = Store::in_memory().unwrap();
+    let mut task = agendada(AgentKind::ClaudeCode, 0);
+    task.status = TaskStatus::Running;
+    task.started_at = Some(chrono::Utc::now());
+    task.waiting = Some(av_core::WaitReason::Permission);
+    store.save_task(&task).unwrap();
+    let mgr = manager_with_store(store, PathBuf::from("claude"));
+    let after = mgr.get_task(task.id).unwrap();
+    assert_eq!((after.status, after.waiting), (TaskStatus::Failed, None));
+}
+
+#[tokio::test]
+async fn repeticao_diaria_segue_sem_o_preset_e_com_plugin_padrao() {
+    for with_preset in [true, false] {
+        let mgr = manager(fake_claude(r#"echo '{"type":"result","subtype":"success","result":"ok"}'"#));
+        let preset = with_preset.then(|| mgr.create_preset(preset_input("Some")).unwrap().id);
+        if !with_preset {
+            mgr.set_default_plugins(std::sync::Arc::new(|_| vec!["fluxo".into()]));
+        }
+        let at = chrono::Utc::now() + chrono::Duration::milliseconds(500);
+        let task = mgr.submit(TaskSpec { start_at: Some(at), repeat_daily: true, preset_id: preset, ..spec() }).unwrap();
+        if let Some(id) = preset {
+            mgr.delete_preset(id).unwrap();
+        }
+        assert_eq!(wait_terminal(&mgr, task.id).await.status, TaskStatus::Completed);
+        let next: Vec<_> = mgr.list_tasks(10, None, &all()).unwrap().into_iter().filter(|t| t.id != task.id).collect();
+        assert_eq!(next.len(), 1, "a série continua (preset apagado: {with_preset})");
+        assert_eq!(next[0].spec.start_at, Some(at + chrono::Duration::days(1)));
+        mgr.cancel(next[0].id).unwrap();
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelar_no_modo_por_turno_mata_o_neto_que_ignora_o_sigterm() {
+    let dir = tempfile::tempdir().unwrap();
+    let pid = dir.path().join("neto");
+    let mgr = manager(fake_claude(&format!(
+        "(trap '' TERM; echo $$ > /dev/null; sh -c 'echo $PPID' > '{0}.tmp'; mv '{0}.tmp' '{0}'; while :; do sleep 0.2; done) &\nwait",
+        pid.display()
+    )));
+    let task = mgr.submit(spec()).unwrap();
+    let read = || std::fs::read_to_string(&pid).ok().and_then(|t| t.trim().parse::<i32>().ok());
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while read().is_none() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    mgr.cancel(task.id).unwrap();
+    assert_eq!(wait_terminal(&mgr, task.id).await.status, TaskStatus::Cancelled);
+    let neto = read().unwrap();
+    let alive = || std::fs::read_to_string(format!("/proc/{neto}/stat")).is_ok_and(|s| !s.contains(") Z "));
+    // O `SIGKILL` já foi: só falta o sistema recolher o processo.
+    for _ in 0..50 {
+        if !alive() { return }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("o neto {neto} seguiu vivo com a tarefa já cancelada");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn turno_acaba_com_a_cli_mesmo_com_um_filho_segurando_a_saida() {
+    let dir = tempfile::tempdir().unwrap();
+    let fim = dir.path().join("fim");
+    let mgr = manager(fake_claude(&format!(
+        "(sleep 7; echo ainda escrevo; echo vivo > '{}') &\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"ok\"}}'",
+        fim.display()
+    )));
+    let start = std::time::Instant::now();
+    let task = mgr.submit(spec()).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!((done.status, done.summary.as_deref()), (TaskStatus::Completed, Some("ok")));
+    assert!(start.elapsed() < Duration::from_secs(5), "levou {:?}", start.elapsed());
+    // No Linux, o que ficou em segundo plano continua, inclusive se ainda escreve na saída.
+    tokio::time::timeout(Duration::from_secs(9), async {
+        while !fim.exists() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("o filho em segundo plano não continuou");
+}
+
+#[tokio::test]
+async fn delegar_do_terminal_com_outro_modelo_nao_herda_o_esforco_do_preset() {
+    let mgr = manager(fake_claude(r#"echo '{"type":"result","subtype":"success","result":"ok"}'"#));
+    let dir = tempfile::tempdir().unwrap();
+    let path = av_core::paths::canonicalize(dir.path()).unwrap().display().to_string();
+    mgr.add_project(&path, None).unwrap();
+    let preset = av_core::PresetInput { model: Some("sonnet".into()), effort: Some("high".into()), ..preset_input("Forte") };
+    mgr.create_preset(preset).unwrap();
+    let caller = mgr.terminal_caller("sessao-um", "kiro-cli", &path).unwrap().unwrap();
+    for (model, expected) in [
+        (Some("haiku"), (Some("haiku"), None)),
+        (None, (Some("sonnet"), Some("high"))),
+        (Some("  "), (Some("sonnet"), Some("high"))),
+    ] {
+        let request = av_core::Delegation {
+            agent: None, preset: Some("Forte".into()), model: model.map(Into::into), isolated: Some(false), ..delegation("oi")
+        };
+        let spec = mgr.delegate_from_terminal(&caller, request).unwrap().spec;
+        assert_eq!((spec.model.as_deref(), spec.effort.as_deref()), expected, "pedido com {model:?}");
+    }
+}
+
+/// O aceite que chega da fonte externa vale o mesmo que o clique: a coordenadora parada é avisada.
+#[tokio::test]
+async fn aceite_pela_sincronizacao_acorda_a_coordenadora() {
+    use av_core::work::{WorkFields, WorkKind, WorkStatus};
+    let root = tempfile::tempdir().unwrap();
+    let mgr = manager(fake_claude(r#"echo '{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}'
+echo '{"type":"result","subtype":"success","result":"ok"}'"#));
+    let project = mgr.add_project(root.path().to_str().unwrap(), None).unwrap();
+    let new = |kind, title: &str, parent_id, dependencies| mgr.create_work_item(project.id, kind, WorkFields {
+        title: title.into(), parent_id, dependencies, ..Default::default()
+    }).unwrap();
+    let feature = new(WorkKind::Feature, "Feature", None, vec![]);
+    let a = new(WorkKind::Task, "A", Some(feature.id), vec![]);
+    new(WorkKind::Task, "B", Some(feature.id), vec![a.id]);
+    let lead = mgr.submit_with(TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Full, ..spec() },
+        av_core::SubmitOptions { work_id: Some(feature.id), ..Default::default() }).unwrap().0.id;
+    assert_eq!(wait_terminal(&mgr, lead).await.turns, 1);
+    let a = mgr.work_item(project.id, a.id).unwrap();
+    mgr.apply_remote_work_status(project.id, a.id, a.revision, WorkStatus::Accepted).unwrap();
+    assert_eq!(mgr.get_task(lead).unwrap().turns, 2, "a coordenadora não foi avisada");
+    wait_terminal(&mgr, lead).await;
 }

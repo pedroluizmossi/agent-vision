@@ -48,9 +48,10 @@ export function ForkDialog({ task, close, opened }: { task: Task; close: () => v
   const { t } = useTranslation();
   const [message, setMessage] = useState("");
   const fork = useMutation({ mutationFn: (text: string) => api.forkTask(task.id, text), onSuccess: opened });
+  // Com o pedido em andamento o diálogo não fecha: o ramo nasce de qualquer jeito, e a tela vai para ele.
   const submit = () => { if (message.trim() && !fork.isPending) fork.mutate(message.trim()); };
   return (
-    <Dialog open onOpenChange={(next) => { if (!next) close(); }}>
+    <Dialog open onOpenChange={(next) => { if (!next && !fork.isPending) close(); }}>
       <DialogBackdrop />
       <DialogContent className="modal-md flex flex-col gap-3">
         <DialogTitle>{t("fork.title")}</DialogTitle>
@@ -62,7 +63,7 @@ export function ForkDialog({ task, close, opened }: { task: Task; close: () => v
         {fork.isPending && <p role="status" className="av-shimmer text-muted-fg text-sm">{t("fork.opening")}</p>}
         {fork.isError && <p role="alert" className="text-failed text-sm">{t("fork.error")}: {fork.error.message}</p>}
         <div className="flex justify-end gap-2">
-          <DialogClose>{t("task.cancel")}</DialogClose>
+          <DialogClose disabled={fork.isPending}>{t("task.cancel")}</DialogClose>
           <Button onClick={submit} disabled={!message.trim() || fork.isPending}>{t("fork.open")}</Button>
         </div>
       </DialogContent>

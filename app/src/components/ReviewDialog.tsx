@@ -50,6 +50,8 @@ export function ReviewDialog({
   const hasTurnDiff = worktree.state === "active" && !!worktree.turn_base_tree;
   const effectiveScope = hasTurnDiff ? scope : "all";
   const review = useTaskReview(task.id, open && worktree.state !== "discarded", 0, undefined, effectiveScope);
+  // Mesclar leva tudo, qualquer que seja o recorte mostrado (em "Tudo", é a mesma consulta).
+  const whole = useTaskReview(task.id, open && worktree.state === "active").data;
   const merge = useMergeWorktree();
   const discard = useDiscardWorktree();
   const data = review.data;
@@ -58,15 +60,14 @@ export function ReviewDialog({
   // Mesclar e descartar esperam o trabalho acabar, com as entregas das subtarefas.
   const settled = isSettled(task.status);
   const busy = merge.isPending || discard.isPending;
-  const target = data?.target_branch;
+  const target = (whole ?? data)?.target_branch;
   // Comentários por linha: ficam só na memória até virarem uma mensagem para o agent.
   const [comments, setComments] = useState<ReviewComment[]>([]);
   const [sending, setSending] = useState(false);
   const canComment = active && task.session_id != null;
   const downloadPatch = async () => {
     try {
-      const text = await api.taskPatch(task.id);
-      const url = URL.createObjectURL(new Blob([text], { type: "text/x-diff" }));
+      const url = URL.createObjectURL(await api.taskPatch(task.id));
       const link = document.createElement("a");
       link.href = url;
       link.download = `tarefa-${task.id.slice(0, 8)}.patch`;
@@ -196,7 +197,7 @@ export function ReviewDialog({
             <Confirm
               trigger={<><GitMergeIcon aria-hidden /> {target ? t("review.mergeInto", { branch: target }) : t("review.merge")}</>}
               triggerClassName="bg-primary text-primary-fg border-primary"
-              disabled={!settled || busy || !data || data.files.length === 0 || target == null}
+              disabled={!settled || busy || !whole || whole.files.length === 0 || target == null}
               title={t("review.mergeTitle")}
               description={t("review.mergeDescription", { branch: target ?? "" })}
               confirm={t("review.merge")}

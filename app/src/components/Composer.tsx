@@ -180,6 +180,9 @@ export function Composer({
     else setOptions(next);
   };
 
+  /** Devolve ao campo o que não foi, antes do que foi digitado enquanto o envio corria. */
+  const giveBack = (value: string) => setText([value, textRef.current].filter((part) => part.trim()).join("\n\n"));
+
   const deliver = async (value: string, attachments: Attachment[], turn: TurnOptions, restore: () => void, withContext = false) => {
     setSending(true);
     setError(null);
@@ -206,7 +209,7 @@ export function Composer({
       await api.askAssistant(task.id, prompt);
       toast.success(t("assistant.mention.sent"));
     } catch (e) {
-      setText(value);
+      giveBack(value);
       setError((e as Error).message);
     } finally {
       setSending(false);
@@ -227,7 +230,7 @@ export function Composer({
       });
       setContinuing(null);
     } catch (e) {
-      setText(value);
+      giveBack(value);
       setError((e as Error).message);
     } finally {
       setSending(false);
@@ -263,8 +266,7 @@ export function Composer({
     setText("");
     keys.reset();
     void deliver(value, ready, turn, () => {
-      // Volta o que foi digitado.
-      setText(value);
+      giveBack(value);
       draft.restore(kept);
     }, context.hasItems).then((sent) => {
       if (sent && !running) setOptions({});
