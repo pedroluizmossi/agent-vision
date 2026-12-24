@@ -181,6 +181,41 @@ fn set_linux_app_id() {
     }
 }
 
+/// O Chromium trata o daemon (`127.0.0.1`) como "outros apps e serviços neste dispositivo" e pergunta antes de a
+/// UI falar com ele: sem o clique, uma instalação nova ficava em "conectando…". Só o acesso ao próprio
+/// computador é liberado; a rede local continua perguntando, e a CSP limita a UI ao endereço do daemon.
+fn cef() -> tauri_runtime_cef::Cef {
+    use tauri_runtime_cef::cef::{ContentSettingTypes, ContentSettingValues};
+    tauri_runtime_cef::Cef::default()
+        .default_content_setting(ContentSettingTypes::LOOPBACK_NETWORK, ContentSettingValues::ALLOW)
+}
+
+/// A origem da UI empacotada, no Linux e no Windows (sem `useHttpsScheme` no `tauri.conf.json`).
+const APP_ORIGIN: &str = "http://tauri.localhost";
+
+/// Quem clicou em "Bloquear" no pedido das versões antigas ficou com a resposta guardada, que vale mais que o
+/// padrão de [`cef`], e o app não oferece onde desfazê-la. Libera de novo, só para a origem do app.
+fn allow_loopback(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    use tauri_runtime_cef::cef::*;
+    window.with_webview(|webview| {
+        let context = webview
+            .downcast_ref::<tauri_runtime_cef::Webview>()
+            .and_then(|webview| webview.browser().host())
+            .and_then(|host| host.request_context());
+        let Some(context) = context else {
+            tracing::warn!("sem acesso às permissões da janela");
+            return;
+        };
+        let origin = CefString::from(APP_ORIGIN);
+        context.set_content_setting(
+            Some(&origin),
+            None,
+            ContentSettingTypes::LOOPBACK_NETWORK,
+            ContentSettingValues::ALLOW,
+        );
+    })
+}
+
 #[tauri_runtime_cef::cef_entry_point]
 fn main() {
     // Primeiro de tudo: só vale para as threads que nascem depois, e o daemon embutido abre várias.
@@ -195,7 +230,7 @@ fn main() {
         .init();
 
     tauri::Builder::default()
-        .runtime(tauri_runtime_cef::Cef::default())
+        .runtime(cef())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -224,6 +259,11 @@ fn main() {
             cef_poll::install();
             let token = start_daemon()?;
             app.manage(DaemonToken(token));
+            for window in app.webview_windows().values() {
+                if let Err(e) = allow_loopback(window) {
+                    tracing::warn!("não deu para liberar o acesso da janela ao daemon: {e}");
+                }
+            }
             Ok(())
         })
         .build(tauri::generate_context!())

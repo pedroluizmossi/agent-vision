@@ -45,6 +45,9 @@ Checagens em `crates/daemon/src/lib.rs` (`guard`), aplicadas a todas as rotas, i
 - **`Origin` numa lista permitida**: uma requisição sem `Origin` (a CLI) passa; com `Origin`, só as
   conhecidas (Vite dev em `http://localhost:1420` e `http://127.0.0.1:1420`, e as do Tauri). Outra
   origem responde 403. Para adicionar origens, use `AV_ALLOWED_ORIGINS`.
+- **Acesso da janela ao daemon**: o Chromium do app pergunta antes de uma página falar com outros programas
+  do computador, e o daemon é um deles. O app libera esse acesso para si ao abrir, sem mostrar o pedido. A rede
+  local e as outras permissões continuam perguntando, e a CSP limita a janela ao endereço do daemon.
 - **Credencial em toda rota** (ver abaixo), menos `GET /api/health`. Sem ela, `401` com
   `{"error": "...", "code": "unauthorized"}`.
 
