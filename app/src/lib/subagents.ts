@@ -23,6 +23,10 @@ export interface ConversationSubagent {
   status: SubagentStatus;
   /** As sessões que a chamada diz ter aberto: os subagentes dela no histórico da CLI (`lib/cli-subagents.ts`). */
   sessions: string[];
+  /** Os nomes deles nesse histórico ([`openedNames`]). */
+  opened: string[];
+  /** A resposta da chamada só avisou que ele começou. */
+  launched: boolean;
 }
 
 type ToolCallPart = Extract<UIMessage["parts"][number], { type: "tool-call" }>;
@@ -39,13 +43,26 @@ export function openedSessions(name: string, input: unknown, result: ToolResultP
   return [...ids, launched].filter((id): id is string => typeof id === "string" && id !== "");
 }
 
+/** A resposta do `task` do Oh My Pi em segundo plano: sai na hora, com o nome que cada um ganhou. */
+const SPAWNED = /^\s*Spawned\b/;
+
+/**
+ * Os nomes com que a CLI abriu os subagentes. O Oh My Pi muda o que já existe (`um` vira `um-2`), e só a resposta diz como
+ * ficou; antes dela, valem os do pedido.
+ */
+export function openedNames(name: string, asked: string[], result: ToolResultPart | undefined): string[] {
+  const text = name === "task" && typeof result?.content === "string" ? result.content : "";
+  const given = [...text.matchAll(/^- `([^`]+)` \(job /gm), ...text.matchAll(/<task-result id="([^"]+)"/g)].map((match) => match[1]!);
+  return given.length > 0 ? [...new Set(given)] : asked;
+}
+
 /**
  * A resposta da chamada só confirma que o subagente começou, e o trabalho dele segue depois dela: sempre no
- * `spawn_agent` (Codex) e no `vibe_spawn` (Oh My Pi), e no `Agent` do Claude Code em segundo plano.
+ * `spawn_agent` (Codex) e no `vibe_spawn` (Oh My Pi), e no `task` do Oh My Pi e no `Agent` do Claude Code em segundo plano.
  */
 function launch(name: string, result: ToolResultPart): { agentId: string | null } | null {
   const text = typeof result.content === "string" ? result.content : "";
-  if (name === "spawn_agent" || name === "vibe_spawn") return { agentId: null };
+  if (name === "spawn_agent" || name === "vibe_spawn" || (name === "task" && SPAWNED.test(text))) return { agentId: null };
   if ((name === "Agent" || name === "Task") && ASYNC_LAUNCH.test(text)) {
     return { agentId: /agentId: ([\w-]+)/.exec(text)?.[1] ?? null };
   }
@@ -125,6 +142,8 @@ export function conversationSubagents(
         tools: toolCounts.get(call.id) ?? 0,
         status,
         sessions: openedSessions(call.name, call.input, result),
+        opened: openedNames(call.name, parsed.names, result),
+        launched: !!launched,
       });
     }
   }

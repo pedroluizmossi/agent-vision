@@ -908,7 +908,7 @@ function LiveCard({ task, subtasks, now, focused, roomy, compact, pin, projectNa
   // Pela última linha: no teto de linhas, a quantidade não muda mais e a lista pararia de rolar.
   const list = useStickToEnd<HTMLOListElement>(`${compact}:${lines.at(-1)?.seq}:${lines.length}:${focused}`);
   // O que terminou segue na faixa pelo mesmo tempo de uma subtarefa.
-  const subagents = subagentRows([], useCliSubagents(task)).filter((row) =>
+  const subagents = subagentRows([], useCliSubagents(task).list).filter((row) =>
     row.status === "running" || now - Date.parse(row.subagent!.last_event_at) < SUBTASK_LINGER_MS);
   const helpers = subtasks.length + subagents.length;
   const helpersLabel = [

@@ -5996,3 +5996,48 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
     assert!(mgr.active_sessions(5).unwrap().is_empty());
     assert_eq!(mgr.cli_subagents(task.id).unwrap().len(), 1);
 }
+
+/// Na fila ainda não há turno: o subagente que o cancelamento deixou pelo caminho não volta a trabalhar.
+#[tokio::test]
+async fn subagente_interrompido_segue_parado_com_a_tarefa_na_fila() {
+    use av_core::sessions::subagents::CliSubagentState::Stopped;
+    let root = tempfile::tempdir().unwrap();
+    let homes = av_core::sessions::Homes { claude: vec![root.path().join("claude")], codex: root.path().join("codex"), omp: root.path().join("omp"), agy: root.path().join("agy") };
+    let dir = homes.claude[0].join("projects/-proj");
+    std::fs::create_dir_all(dir.join("sess-fila/subagents")).unwrap();
+    std::fs::write(dir.join("sess-fila.jsonl"), "{}\n").unwrap();
+    let claude = fake_claude(
+        r#"cat >/dev/null
+echo '{"type":"system","subtype":"init","session_id":"sess-fila","model":"fake"}'
+sleep 20"#,
+    );
+    let limits = av_core::manager::Limits { max_running: Some(1), ..Default::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, claude)]), limits).unwrap();
+    mgr.set_session_homes(homes);
+    let cwd = root.path().display().to_string();
+    let task = mgr.submit(TaskSpec { cwd: cwd.clone(), ..spec() }).unwrap();
+    let started = |id: Uuid| {
+        let mgr = &mgr;
+        async move {
+            for _ in 0..200 {
+                if mgr.get_task(id).unwrap().session_id.is_some() { return; }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            panic!("a tarefa não começou");
+        }
+    };
+    started(task.id).await;
+    // Gravou neste turno, que é cancelado no meio.
+    let ts = chrono::Utc::now().to_rfc3339();
+    std::fs::write(dir.join("sess-fila/subagents/agent-a1.jsonl"),
+        format!("{{\"type\":\"user\",\"isSidechain\":true,\"timestamp\":\"{ts}\",\"message\":{{\"role\":\"user\",\"content\":\"vá\"}}}}\n")).unwrap();
+    mgr.cancel(task.id).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    let other = mgr.submit(TaskSpec { cwd, ..spec() }).unwrap();
+    started(other.id).await;
+    mgr.send_message(task.id, "continue".into()).unwrap();
+    assert_eq!(mgr.get_task(task.id).unwrap().status, TaskStatus::Queued);
+    assert_eq!(mgr.cli_subagents(task.id).unwrap()[0].state, Stopped);
+    mgr.cancel(other.id).unwrap();
+    mgr.cancel(task.id).unwrap();
+}

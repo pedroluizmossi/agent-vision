@@ -17,9 +17,9 @@ export const SUBAGENT_DOT: Record<SubagentStatus, TaskStatus> = {
 
 const EMPTY: CliSubagent[] = [];
 
-export function useCliSubagents(task: Pick<Task, "id" | "status">): CliSubagent[] {
+export function useCliSubagents(task: Pick<Task, "id" | "status">): { list: CliSubagent[]; loaded: boolean } {
   const running = !isIdle(task.status);
-  return useQuery({
+  const query = useQuery({
     // Com o estado na chave, o fim do turno relê a lista uma última vez.
     queryKey: ["cli-subagents", task.id, running],
     queryFn: () => api.taskSubagents(task.id),
@@ -27,7 +27,8 @@ export function useCliSubagents(task: Pick<Task, "id" | "status">): CliSubagent[
     placeholderData: (previous, query) => (query?.queryKey[1] === task.id ? previous : undefined),
     staleTime: REFRESH_MS,
     retry: false,
-  }).data ?? EMPTY;
+  });
+  return { list: query.data ?? EMPTY, loaded: query.isSuccess && !query.isPlaceholderData };
 }
 
 /** A conversa de um subagente: relida quando a lista diz que ele gravou algo novo. */
@@ -48,18 +49,21 @@ export function useCliSubagentConversation(taskId: string, subagent: CliSubagent
 
 /**
  * Os subagentes que uma chamada abriu. O id da chamada (Claude Code) ou o da sessão (Codex, Antigravity e o Claude Code
- * em segundo plano) não erram; o nome (Oh My Pi) é único na conversa, porque é o nome do arquivo dele.
+ * em segundo plano) não erram; o nome (Oh My Pi) é o do arquivo dele, único na conversa.
  */
-export function subagentsOf(call: Pick<ConversationSubagent, "id" | "sessions" | "names">, list: readonly CliSubagent[]): CliSubagent[] {
+export function subagentsOf(call: Pick<ConversationSubagent, "id" | "sessions" | "opened">, list: readonly CliSubagent[]): CliSubagent[] {
   const exact = list.filter((s) => s.call_id === call.id || call.sessions.includes(s.id));
   if (exact.length > 0 || call.sessions.length > 0) return exact;
-  return list.filter((s) => !s.call_id && s.name != null && call.names.includes(s.name));
+  return list.filter((s) => !s.call_id && s.name != null && call.opened.includes(s.name));
 }
 
-/** O estado: o fim gravado no histórico vale mais; sem ele, o resultado da chamada, que às vezes chega antes. */
+/**
+ * O estado é o do histórico: ele sabe se um subagente em segundo plano acabou e se um que já tinha acabado voltou ao
+ * trabalho. A resposta da chamada só decide quando ele parou sem o fim gravado e quem o abriu esperou por ela.
+ */
 export function subagentStatus(subagent: CliSubagent, call?: ConversationSubagent): SubagentStatus {
-  if (subagent.state === "completed" || subagent.state === "failed") return subagent.state;
-  return call && (call.status === "completed" || call.status === "failed") ? call.status : subagent.state;
+  if (subagent.state !== "stopped" || !call || call.launched) return subagent.state;
+  return call.status === "completed" || call.status === "failed" ? call.status : subagent.state;
 }
 
 /** Quanto ele trabalhou até agora, em ms. */

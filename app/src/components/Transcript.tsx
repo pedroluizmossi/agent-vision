@@ -32,7 +32,7 @@ import type { DeliveryItem, NodeRef } from "@/api";
 import { placeByTime, type TimelineItem } from "@/lib/transcript-extras";
 import { agentNotes, agentToolCall, type AgentNote, type AgentToolCall } from "@/lib/agent-messages";
 import { subagentsOf } from "@/lib/cli-subagents";
-import { openedSessions } from "@/lib/subagents";
+import { openedNames, openedSessions } from "@/lib/subagents";
 import { SubagentButton, useMovedWork, useSubagentScope } from "./SubagentScope";
 import { initials, participantColor } from "@/lib/comms";
 import { cx } from "@/lib/cx";
@@ -612,7 +612,7 @@ function SpawnActivity({ call, spawn, result, running, agentLink, children }: {
   const { t } = useTranslation();
   const scope = useSubagentScope();
   const linked = scope
-    ? subagentsOf({ id: call.id, names: spawn.names, sessions: openedSessions(call.name, call.input, result) }, scope.list)
+    ? subagentsOf({ id: call.id, opened: openedNames(call.name, spawn.names, result), sessions: openedSessions(call.name, call.input, result) }, scope.list)
     : [];
   const rows = scope && linked.length > 0 ? linked.flatMap((subagent) => scope.rows.find((row) => row.subagent?.id === subagent.id) ?? []) : [];
   const output = typeof result?.content === "string" ? result.content : result?.content == null ? "" : JSON.stringify(result.content);

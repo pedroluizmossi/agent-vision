@@ -1,6 +1,6 @@
 // Os detalhes de um subagente da CLI: a conversa dele ao lado da conversa da tarefa, ou na tela inteira. É leitura do
 // histórico, relida enquanto ele trabalha; não há campo para falar com ele.
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Maximize2Icon, Minimize2Icon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -27,7 +27,21 @@ export function SubagentPanel({ task, row, onClose, overlay = false }: {
   const [expanded, setExpanded] = useState(false);
   const full = overlay || expanded;
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  const content = useCallback((node: HTMLElement | null) => {
+    if (node?.parentElement) node.parentElement.tabIndex = -1;
+    setScroller(node?.parentElement ?? null);
+  }, []);
   useStickToBottom(scroller, conversation.data);
+  const aside = scroller?.closest("aside");
+  // O foco entra com o painel: a linha que o abriu pode ter saído da tela.
+  useEffect(() => { scroller?.focus({ preventScroll: true }); }, [scroller]);
+  // Cobrindo a tela, o que fica embaixo sai do Tab e dos leitores de tela.
+  useEffect(() => {
+    if (!full || !aside?.parentElement) return;
+    const covered = [...aside.parentElement.children].filter((el) => el !== aside && !el.hasAttribute("inert"));
+    for (const el of covered) el.setAttribute("inert", "");
+    return () => { for (const el of covered) el.removeAttribute("inert"); };
+  }, [full, aside]);
   const status = SUBAGENT_DOT[row.status];
   const meta = [row.agentType, ...row.names, subagent.model].filter((text) => text && text !== row.title).join(" · ");
   const expandLabel = t(expanded ? "subagent.collapse" : "subagent.expand");
@@ -61,7 +75,7 @@ export function SubagentPanel({ task, row, onClose, overlay = false }: {
         </div>
       }
     >
-      <div ref={(node) => setScroller(node?.parentElement ?? null)} className="mx-auto w-full max-w-4xl px-4 py-4">
+      <div ref={content} className="mx-auto w-full max-w-4xl px-4 py-4">
         {conversation.isPending && <p role="status" className="av-shimmer text-muted-fg text-sm">{t("session.conversationLoading")}</p>}
         {conversation.isError && !conversation.data && (
           <div className="flex flex-wrap items-center gap-3">

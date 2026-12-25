@@ -27,9 +27,9 @@ test("extrai subagentes da CLI com estado, tipo e contagem de ferramentas filhas
   ];
 
   expect(conversationSubagents(messages, true)).toEqual([
-    { id: "a1", messageId: "m1", title: "Ler specs do A2UI 1.0", names: [], agentType: "web-fetch", worker: false, tools: 2, status: "completed", sessions: [] },
-    { id: "a2", messageId: "m1", title: "Mapear rotas", names: [], agentType: "Explore", worker: false, tools: 0, status: "failed", sessions: [] },
-    { id: "a3", messageId: "m1", title: "eco", names: ["eco"], agentType: "explorer", worker: false, tools: 0, status: "running", sessions: [] },
+    { id: "a1", messageId: "m1", title: "Ler specs do A2UI 1.0", names: [], agentType: "web-fetch", worker: false, tools: 2, status: "completed", sessions: [], opened: [], launched: false },
+    { id: "a2", messageId: "m1", title: "Mapear rotas", names: [], agentType: "Explore", worker: false, tools: 0, status: "failed", sessions: [], opened: [], launched: false },
+    { id: "a3", messageId: "m1", title: "eco", names: ["eco"], agentType: "explorer", worker: false, tools: 0, status: "running", sessions: [], opened: ["eco"], launched: false },
   ]);
 
   // Com a tarefa parada, um subagente sem resultado não fica como "running".

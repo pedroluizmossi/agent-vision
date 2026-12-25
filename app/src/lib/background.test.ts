@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { TaskEvent } from "@/api";
-import { runningBackground } from "./background";
+import { backgroundKind, runningBackground } from "./background";
 
 const list = (seq: number, ts: string, ids: string[]): TaskEvent => ({
   task_id: "t",
@@ -31,4 +31,10 @@ test("um comando que saiu e voltou conta do novo começo; lista vazia não mostr
 test("tarefa assentada não tem nada em segundo plano, mesmo sem o evento vazio", () => {
   expect(runningBackground({ status: "completed" }, [list(1, "2026-12-05T10:00:00Z", ["a"])])).toEqual([]);
   expect(runningBackground({ status: "running" }, undefined)).toEqual([]);
+});
+
+test("o que segura o turno: comandos, subagentes ou os dois, também quando a CLI só lista os comandos", () => {
+  const [bash, sub] = [{ kind: "local_bash" }, { kind: "local_agent" }];
+  expect([backgroundKind([]), backgroundKind([bash]), backgroundKind([sub]), backgroundKind([bash, sub])]).toEqual(["command", "command", "subagent", "both"]);
+  expect([backgroundKind([], true), backgroundKind([bash], true)]).toEqual(["subagent", "both"]);
 });

@@ -80,6 +80,30 @@ test("na conversa, cada linha abre o subagente certo, e os passos dele saem do c
 
   fireEvent.click(within(panel).getByRole("button", { name: "Fechar o subagente" }));
   await waitFor(() => expect(screen.queryByRole("complementary", { name: /Subagente:/ })).toBeNull());
+  await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Ver o que Contar testes fez"));
+});
+
+test("aberto pela lista do painel, o foco volta para a linha; na tela inteira, a conversa coberta sai do Tab", async () => {
+  setup(`/chat/${chat.id}`);
+  const details = await screen.findByRole("complementary", { name: "Detalhes da conversa" });
+  const list = await within(details).findByRole("list", { name: "Subagentes abertos pela CLI" });
+  const row = await within(list).findByRole("button", { name: "Ver o que Contar testes fez" });
+  row.focus();
+  fireEvent.click(row);
+  const panel = await screen.findByRole("complementary", { name: "Subagente: Contar testes" });
+  await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+  fireEvent.click(within(panel).getByRole("button", { name: "Ocupar a tela inteira" }));
+  const covered = panel.previousElementSibling!;
+  expect(covered.hasAttribute("inert")).toBe(true);
+  fireEvent.click(within(panel).getByRole("button", { name: "Fechar o subagente" }));
+  await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Ver o que Contar testes fez"));
+  expect(covered.hasAttribute("inert")).toBe(false);
+});
+
+test("um subagente de outra tarefa na URL é descartado", async () => {
+  const { router } = setup(`/chat/${chat.id}?subagent=de-outra`);
+  await screen.findAllByRole("button", { name: "Ver o que Contar testes fez" });
+  await waitFor(() => expect(router.state.location.search).not.toHaveProperty("subagent", "de-outra"));
 });
 
 test("a conversa aberta acompanha o que o subagente grava", async () => {

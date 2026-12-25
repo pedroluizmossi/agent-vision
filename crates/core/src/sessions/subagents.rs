@@ -24,8 +24,10 @@ use crate::session_stats::ActiveLine;
 const MAX_DEPTH: usize = 8;
 /// Quantos subagentes uma tarefa mostra; os mais novos ficam.
 const MAX_SUBAGENTS: usize = 200;
-/// Quantos arquivos o [`Cache`] guarda antes de recomeçar.
+/// Quantos resumos o [`Cache`] guarda antes de recomeçar.
 const MAX_CACHED: usize = 4000;
+/// Quantos rollouts do Codex: um por conversa desde o dia da sessão mais antiga, e cada um ocupa pouco.
+const MAX_ROLLOUTS: usize = 200_000;
 
 /// O que se sabe do trabalho de um subagente.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
@@ -85,20 +87,31 @@ struct Summary {
 
 /// De quem é um rollout do Codex: o que o `session_meta` dele diz, que nunca muda.
 #[derive(Debug, Clone)]
-struct CodexChild {
+pub struct CodexChild {
     id: String,
     root: String,
     parent: String,
     path: Option<String>,
     role: Option<String>,
+    /// Daqui e não do começo do arquivo: a primeira linha leva as instruções e passa do trecho que [`head_timestamp`] lê.
+    started_at: Option<DateTime<Utc>>,
 }
+
+/// O que já se sabe dos rollouts do Codex, comum a todas as tarefas. A trava só cobre consultar e guardar, nunca a leitura.
+pub type Rollouts = std::sync::Arc<Mutex<HashMap<PathBuf, Option<CodexChild>>>>;
 
 #[derive(Debug, Default)]
 pub struct Cache {
     files: HashMap<PathBuf, (u64, Option<SystemTime>, Summary)>,
-    codex: HashMap<PathBuf, Option<CodexChild>>,
+    codex: Rollouts,
     /// O arquivo da sessão de cada tarefa: achar um percorre as pastas da CLI.
     transcripts: HashMap<(Agent, String), PathBuf>,
+}
+
+impl Cache {
+    pub fn new(codex: Rollouts) -> Self {
+        Self { codex, ..Self::default() }
+    }
 }
 
 /// Um subagente antes de ler o conteúdo do arquivo.
@@ -110,13 +123,14 @@ struct Entry {
     name: Option<String>,
     title: Option<String>,
     agent_type: Option<String>,
+    started_at: Option<DateTime<Utc>>,
     end: End,
 }
 
 /// Os subagentes da sessão `session`, na ordem em que começaram. `claude_home`: a conta da tarefa no Claude Code.
 pub fn subagents(homes: &Homes, agent: Agent, session: &str, claude_home: Option<&Path>, cache: &mut Cache) -> Vec<Found> {
-    if cache.files.len() + cache.codex.len() > MAX_CACHED {
-        *cache = Cache::default();
+    if cache.files.len() > MAX_CACHED {
+        cache.files.clear();
     }
     let entries = match agent {
         Agent::Agy => agy_entries(homes, session),
@@ -159,11 +173,12 @@ fn claude_entries(transcript: &Path) -> Vec<Entry> {
             Entry {
                 id: child.id,
                 path: child.path,
-                parent: None,
+                parent: text("parentAgentId"),
                 call_id: text("toolUseId"),
                 name: text("name"),
                 title: child.title,
                 agent_type: text("agentType"),
+                started_at: None,
                 end: (meta["finished"] == true).then_some(CliSubagentState::Completed),
             }
         })
@@ -181,6 +196,7 @@ fn omp_entries(transcript: &Path, session: &str) -> Vec<Entry> {
             name: child.title.clone(),
             title: child.title,
             agent_type: None,
+            started_at: None,
             end: None,
         })
         .collect()
@@ -208,13 +224,18 @@ fn codex_entries(transcript: &Path, session: &str, cache: &mut Cache) -> Vec<Ent
             if !kind.is_file() || path.extension().is_none_or(|ext| ext != "jsonl") {
                 continue;
             }
-            let child = match cache.codex.get(&path) {
-                Some(known) => known.clone(),
+            let known = cache.codex.lock().unwrap().get(&path).cloned();
+            let child = match known {
+                Some(known) => known,
                 None => {
                     // Sem a primeira linha inteira ainda não dá para saber: tenta de novo na próxima leitura.
                     let Some(meta) = records(&path).ok().and_then(|mut rows| rows.next()) else { continue };
                     let child = codex_child(&meta);
-                    cache.codex.insert(path.clone(), child.clone());
+                    let mut rollouts = cache.codex.lock().unwrap();
+                    if rollouts.len() >= MAX_ROLLOUTS {
+                        rollouts.clear();
+                    }
+                    rollouts.insert(path.clone(), child.clone());
                     child
                 }
             };
@@ -243,6 +264,7 @@ fn codex_entries(transcript: &Path, session: &str, cache: &mut Cache) -> Vec<Ent
                 title: name.clone(),
                 name,
                 agent_type: c.role,
+                started_at: c.started_at,
                 end: None,
             }
         })
@@ -259,6 +281,7 @@ fn codex_child(row: &Value) -> Option<CodexChild> {
         parent: text(&spawn["parent_thread_id"])?,
         path: text(&spawn["agent_path"]).or_else(|| text(&meta["agent_path"])),
         role: text(&spawn["agent_role"]),
+        started_at: row["timestamp"].as_str().and_then(|t| t.parse().ok()),
     })
 }
 
@@ -273,6 +296,7 @@ fn agy_entries(homes: &Homes, session: &str) -> Vec<Entry> {
             name: None,
             title: child.title,
             agent_type: None,
+            started_at: None,
             end: None,
         })
         .collect()
@@ -289,6 +313,9 @@ fn read_entry(agent: Agent, entry: Entry, cache: &mut Cache) -> Option<Found> {
             summary
         }
     };
+    // O `finished` do Claude Code diz que acabou, não que deu certo.
+    let end = if summary.end == Some(CliSubagentState::Failed) { summary.end } else { entry.end.or(summary.end) };
+    let started_at = entry.started_at.or(summary.started_at);
     let view = CliSubagent {
         id: entry.id,
         parent: entry.parent,
@@ -297,9 +324,9 @@ fn read_entry(agent: Agent, entry: Entry, cache: &mut Cache) -> Option<Found> {
         title: entry.title,
         agent_type: entry.agent_type,
         model: summary.model,
-        state: entry.end.or(summary.end).unwrap_or(CliSubagentState::Running),
-        started_at: summary.started_at,
-        last_event_at: summary.last_event_at.or(modified.map(DateTime::<Utc>::from)).or(summary.started_at).unwrap_or_default(),
+        state: end.unwrap_or(CliSubagentState::Running),
+        started_at,
+        last_event_at: summary.last_event_at.or(modified.map(DateTime::<Utc>::from)).or(started_at).unwrap_or_default(),
         last: summary.last,
     };
     Some(Found { path: entry.path, view })
@@ -334,9 +361,10 @@ fn end_of(agent: Agent, row: &Value) -> Option<End> {
     use CliSubagentState::*;
     match agent {
         Agent::ClaudeCode => match row["type"].as_str()? {
+            // Antes do `stop_reason`: a linha de um erro da API vem com `stop_sequence`.
+            "assistant" if row["isApiErrorMessage"] == true => Some(Some(Failed)),
             "assistant" => Some(match row["message"]["stop_reason"].as_str() {
                 Some("end_turn" | "stop_sequence") => Some(Completed),
-                _ if row["isApiErrorMessage"] == true => Some(Failed),
                 _ => None,
             }),
             "user" => Some(None),
@@ -403,7 +431,7 @@ mod tests {
             r#"{"type":"assistant","isSidechain":true,"agentId":"a1","timestamp":"2026-12-25T10:00:05Z","message":{"id":"m","model":"claude-haiku-5-5","role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","id":"t","name":"Handback","input":{}}]}}"#,
             r#"{"type":"user","isSidechain":true,"agentId":"a1","timestamp":"2026-12-25T10:00:06Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"ok"}]}}"#,
         ]);
-        write(&sub.join("agent-b2.meta.json"), &[r#"{"agentType":"general-purpose","description":"Contar","toolUseId":"toolu_2"}"#]);
+        write(&sub.join("agent-b2.meta.json"), &[r#"{"agentType":"general-purpose","description":"Contar","toolUseId":"toolu_2","parentAgentId":"a1","spawnDepth":2}"#]);
         let b2 = sub.join("agent-b2.jsonl");
         write(&b2, &[
             r#"{"type":"user","isSidechain":true,"agentId":"b2","timestamp":"2026-12-25T10:00:01Z","message":{"role":"user","content":"conte"}}"#,
@@ -416,6 +444,7 @@ mod tests {
         assert_eq!((a.id.as_str(), a.call_id.as_deref(), a.title.as_deref(), a.agent_type.as_deref()), ("a1", Some("toolu_1"), Some("Mapear rotas"), Some("Explore")));
         assert_eq!((a.state, a.model.as_deref()), (CliSubagentState::Completed, Some("claude-haiku-5-5")));
         assert_eq!((b.call_id.as_deref(), b.state), (Some("toolu_2"), CliSubagentState::Running));
+        assert_eq!((a.parent.as_deref(), b.parent.as_deref()), (None, Some("a1")));
         assert_eq!(b.last.as_ref().unwrap().text, "Bash ls -la");
 
         // O que ele escreve depois aparece na leitura seguinte, mesmo com o resumo guardado.
@@ -424,6 +453,13 @@ mod tests {
         let found = list(root.path(), Agent::ClaudeCode, "s1", &mut cache);
         assert_eq!((found[1].state, found[1].last.as_ref().unwrap().text.as_str()), (CliSubagentState::Completed, "3 arquivos"));
         assert!(list(root.path(), Agent::ClaudeCode, "../s1", &mut cache).is_empty());
+
+        // Um erro da API vem com `stop_sequence`, e o `finished` não o esconde.
+        write(&sub.join("agent-a1.jsonl"), &[
+            r#"{"type":"assistant","isApiErrorMessage":true,"timestamp":"2026-12-25T10:00:09Z","message":{"id":"e","model":"<synthetic>","stop_reason":"stop_sequence","content":[{"type":"text","text":"API Error"}]}}"#,
+        ]);
+        let failed = list(root.path(), Agent::ClaudeCode, "s1", &mut cache).into_iter().find(|s| s.id == "a1").unwrap();
+        assert_eq!((failed.state, failed.model), (CliSubagentState::Failed, None));
     }
 
     #[test]
@@ -457,7 +493,9 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let days = root.path().join("codex/sessions/2026");
         let child = |id: &str, parent: &str, path: &str| {
-            format!(r#"{{"timestamp":"2026-12-31T23:59:00Z","type":"session_meta","payload":{{"id":"{id}","session_id":"raiz","cwd":"/p","source":{{"subagent":{{"thread_spawn":{{"parent_thread_id":"{parent}","agent_path":"{path}","agent_role":"explorer"}}}}}}}}}}"#)
+            // As instruções fazem a primeira linha passar do trecho lido para achar o horário.
+            let long = "x".repeat(20_000);
+            format!(r#"{{"timestamp":"2026-12-31T23:59:00Z","type":"session_meta","payload":{{"base_instructions":"{long}","id":"{id}","session_id":"raiz","cwd":"/p","source":{{"subagent":{{"thread_spawn":{{"parent_thread_id":"{parent}","agent_path":"{path}","agent_role":"explorer"}}}}}}}}}}"#)
         };
         write(&days.join("12/31/rollout-2026-12-31T23-58-00-raiz.jsonl"), &[r#"{"type":"session_meta","payload":{"id":"raiz","cwd":"/p"}}"#]);
         write(&days.join("12/31/rollout-2026-12-31T23-59-00-eco.jsonl"), &[
@@ -474,6 +512,7 @@ mod tests {
         found.sort_by(|a, b| a.id.cmp(&b.id));
         let [eco, neto] = found.as_slice() else { panic!("só os da família: {found:?}") };
         assert_eq!((eco.name.as_deref(), eco.agent_type.as_deref(), eco.parent.as_deref(), eco.state), (Some("eco"), Some("explorer"), None, CliSubagentState::Completed));
+        assert_eq!(eco.started_at, Some("2026-12-31T23:59:00Z".parse().unwrap()));
         assert_eq!((neto.name.as_deref(), neto.parent.as_deref(), neto.state), (Some("neto"), Some("eco"), CliSubagentState::Running));
     }
 

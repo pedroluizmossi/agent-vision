@@ -43,14 +43,42 @@ describe("cada chamada acha os subagentes dela", () => {
   });
 });
 
-test("o fim gravado no histórico vale mais; sem ele, vale o resultado da chamada", () => {
-  const [done] = calls([
-    { type: "tool_call", id: "t1", name: "Agent", input: { description: "x" } },
-    { type: "tool_result", id: "t1", output: "ok", is_error: false },
+describe("o estado é o do histórico", () => {
+  const status = (state: CliSubagent["state"], name: string, input: object, output?: string) => {
+    const [call] = calls([
+      { type: "tool_call", id: "t1", name, input },
+      ...(output == null ? [] : [{ type: "tool_result", id: "t1", output, is_error: false }]),
+    ]);
+    return subagentStatus(sub({ state }), call);
+  };
+  const omp = "Spawned 2 background agents using scout.\n- `um` (job `um`)\n- `dois` (job `dois`)";
+
+  test("a resposta que só avisa o começo não o encerra", () => {
+    expect(status("running", "task", { tasks: [{ name: "um" }, { name: "dois" }] }, omp)).toBe("running");
+    expect(status("running", "Agent", { description: "x" }, "Async agent launched successfully.\nagentId: x")).toBe("running");
+  });
+  test("interrompido depois de lançado é interrompido", () => {
+    expect(status("stopped", "Agent", { description: "x" }, "Async agent launched successfully.\nagentId: x")).toBe("stopped");
+    expect(status("stopped", "spawn_agent", { task_name: "eco" }, "{}")).toBe("stopped");
+  });
+  test("o que já tinha acabado e foi retomado trabalha de novo", () => {
+    expect(status("running", "Agent", { description: "x" }, "a resposta de antes")).toBe("running");
+  });
+  test("parado sem o fim gravado, vale a resposta que o agent esperou", () => {
+    expect(status("stopped", "Agent", { description: "x" }, "ok")).toBe("completed");
+    expect(status("stopped", "Agent", { description: "x" })).toBe("stopped");
+  });
+});
+
+test("no Oh My Pi, o nome repetido abre o segundo, com o nome que a resposta deu", () => {
+  const [first, second] = calls([
+    { type: "tool_call", id: "o1", name: "task", input: { tasks: [{ name: "um" }] } },
+    { type: "tool_result", id: "o1", output: "Spawned background agent.\n- `um` (job `um`)", is_error: false },
+    { type: "tool_call", id: "o2", name: "task", input: { tasks: [{ name: "um" }] } },
+    { type: "tool_result", id: "o2", output: "Spawned background agent.\n- `um-2` (job `um-2`)", is_error: false },
   ]);
-  expect(subagentStatus(sub({ state: "running" }), done)).toBe("completed");
-  expect(subagentStatus(sub({ state: "failed" }), done)).toBe("failed");
-  expect(subagentStatus(sub({ state: "stopped" }))).toBe("stopped");
+  const list = [sub({ id: "1", name: "um" }), sub({ id: "2", name: "um-2" })];
+  expect([first!, second!].map((call) => subagentsOf(call, list).map((s) => s.id))).toEqual([["1"], ["2"]]);
 });
 
 test("sem histórico, a linha é a da chamada; o tempo anda só enquanto ele trabalha", () => {

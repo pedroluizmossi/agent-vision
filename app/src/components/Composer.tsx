@@ -32,6 +32,7 @@ import { useSlashCommands } from "./SlashCommandPicker";
 import { QUESTION_TOOL } from "@/lib/questions";
 import { openPermission } from "@/lib/transcript";
 import { backgroundKind, runningBackground } from "@/lib/background";
+import { useSubagentScope } from "./SubagentScope";
 import { turnStatus, type PartialMode, type TurnStatus } from "@/lib/turn-status";
 import { PermissionCard } from "./PermissionCard";
 import { retryText } from "./WaitReason";
@@ -108,7 +109,8 @@ export function Composer({
   const scope = taskDraftScope(task.id);
   const status = useMemo(() => turnStatus(task, messages, partialMode), [task, messages, partialMode]);
   const events = useTaskEvents(task.id).data;
-  const background = useMemo(() => backgroundKind(runningBackground(task, events)), [task, events]);
+  const working = useSubagentScope()?.rows.some((row) => row.status === "running") ?? false;
+  const background = useMemo(() => backgroundKind(runningBackground(task, events), working), [task, events, working]);
   const permission = useMemo(() => task.status === "running" ? openPermission(messages) : null, [task.status, messages]);
   // As perguntas que o agent registrou, e a do fim do turno, em que a outra resposta é o próprio campo.
   const questions = questionsForUser(task);

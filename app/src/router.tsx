@@ -429,7 +429,7 @@ function TaskPage() {
     );
   }
   return <TaskView key={taskId} task={task.data} events={events.data ?? []}
-    subagent={{ id: subagent, set: (id) => void navigate({ search: (s) => ({ ...s, subagent: id }) }) }} />;
+    subagent={{ id: subagent, set: (id, replace) => void navigate({ search: (s) => ({ ...s, subagent: id }), replace }) }} />;
 }
 
 function PageNotFound() {
@@ -504,7 +504,7 @@ const chatRoute = createRoute({
     const { subagent } = chatRoute.useSearch();
     const navigate = chatRoute.useNavigate();
     return <ChatScreen key={taskId} taskId={taskId}
-      subagent={{ id: subagent, set: (id) => void navigate({ search: (s) => ({ ...s, subagent: id }) }) }} />;
+      subagent={{ id: subagent, set: (id, replace) => void navigate({ search: (s) => ({ ...s, subagent: id }), replace }) }} />;
   },
 });
 

@@ -18,8 +18,9 @@ isolada roda numa worktree fora dos projetos cadastrados, que o índice não lê
    pelo índice. A regra de custo não muda: o indexador continua a pular essas sessões.
 2. **Um subagente só abre pelo id que está na lista da tarefa.** Nenhum caminho nem id vindo de fora vira arquivo.
 3. **A linha da conversa acha o subagente pela chave que a CLI dá**: a chamada (Claude Code), a sessão que ela abriu (Codex,
-   Antigravity) ou o nome do arquivo (Oh My Pi).
-4. **O histórico diz se ele acabou; a tarefa diz se o que não acabou ainda trabalha.** Sem o fim gravado, ele só conta como
+   Antigravity) ou o nome do arquivo, que a resposta informa (Oh My Pi).
+4. **O histórico diz se ele acabou; a tarefa diz se o que não acabou ainda trabalha.** A resposta da chamada não decide: em segundo plano ela sai
+   na hora, e um subagente que acabou pode ser retomado. Sem o fim gravado, ele só conta como
    trabalhando se gravou algo neste turno ou se a CLI o tem em segundo plano.
 5. **O app relê a lista a cada 3 segundos com a tarefa rodando**, e a conversa só quando a lista muda. O daemon guarda o resumo de
    cada arquivo e só reabre o que mudou.

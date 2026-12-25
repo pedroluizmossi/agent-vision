@@ -358,7 +358,7 @@ struct Inner {
     /// Pastas de histórico das CLIs que o indexador de sessões lê. Vazio nos testes.
     session_homes: crate::sessions::SharedHomes,
     /// O que já foi lido dos subagentes das tarefas ([`cli_subagents`]).
-    cli_subagents: Mutex<cli_subagents::SubagentCache>,
+    cli_subagents: cli_subagents::SubagentCache,
     /// Pastas do Claude Code achadas sozinhas (a principal primeiro), para o modo automático.
     claude_detected: Mutex<Vec<PathBuf>>,
     /// Apelidos das contas do Claude Code, pelo nome da conta.

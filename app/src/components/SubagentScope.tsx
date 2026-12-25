@@ -1,7 +1,8 @@
 // Os subagentes da CLI na tela de uma tarefa ou chat: quem a conversa e o painel de detalhes consultam para mostrar cada
 // um e abrir a conversa dele. Na sessão local não há escopo, e a conversa segue como antes.
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useQueryClient } from "@tanstack/react-query";
 import type { UIMessage } from "@tanstack/ai";
 import { ChevronRightIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -9,6 +10,7 @@ import { isIdle, type CliSubagent, type Task, type TaskEvent } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { runningBackground } from "@/lib/background";
 import { SUBAGENT_DOT, subagentDuration, subagentRows, subagentsOf, useCliSubagents, type SubagentRow } from "@/lib/cli-subagents";
+import { COMMS_KEY } from "@/lib/comms";
 import { elapsed } from "@/lib/format";
 import { conversationSubagents } from "@/lib/subagents";
 import { StatusDot } from "./StatusBadge";
@@ -44,28 +46,43 @@ export function useMovedWork(): (id: string, parents: Record<string, string>) =>
 /** Na URL (`?subagent=`), quando a tela é a da rota: o voltar fecha, e o Ao vivo abre direto. */
 export interface SubagentRoute {
   id: string | undefined;
-  set: (id: string | undefined) => void;
+  /** `replace`: sem criar uma volta no histórico. */
+  set: (id: string | undefined, replace?: boolean) => void;
 }
 
 /** O escopo da conversa de `task` e o subagente aberto. Sem `route`, a escolha fica só nesta tela. */
 export function useSubagents(task: Task, messages: ReadonlyArray<UIMessage>, events: TaskEvent[], route?: SubagentRoute) {
-  const list = useCliSubagents(task);
+  const { list, loaded } = useCliSubagents(task);
   const [local, setLocal] = useState<string>();
   const opened = route ? route.id : local;
-  const set = route ? route.set : setLocal;
+  const set: SubagentRoute["set"] = route ? route.set : setLocal;
   // A função da rota é nova a cada desenho; quem lê o escopo não precisa saber.
   const latest = useRef(set);
   latest.current = set;
-  const origin = useRef<HTMLElement | null>(null);
+  const origin = useRef<{ el: Element | null; id: string } | null>(null);
   const open = useCallback((id: string) => {
-    origin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    origin.current = { el: document.activeElement?.closest("[data-opens-subagent]") ?? null, id };
     latest.current(id);
   }, []);
   const close = useCallback(() => {
     latest.current(undefined);
-    // O foco volta à linha que abriu os detalhes, se ela ainda está na tela.
-    origin.current?.focus();
+    // O foco volta à linha que abriu os detalhes. A do painel sai da tela enquanto eles estão abertos: acha a nova pelo id.
+    requestAnimationFrame(() => {
+      const from = origin.current;
+      const row = from?.el?.isConnected ? from.el : [...document.querySelectorAll<HTMLElement>("[data-opens-subagent]")]
+        .find((el) => el.dataset.opensSubagent === from?.id);
+      (row as HTMLElement | undefined)?.focus();
+    });
   }, []);
+  // Um id que não é desta tarefa: os links levam a busca de uma tela para a outra.
+  const stray = !!route?.id && loaded && !list.some((subagent) => subagent.id === route.id);
+  useEffect(() => { if (stray) latest.current(undefined, true); }, [stray]);
+  // Quem criou quem mudou: a aba Comunicação relê.
+  const qc = useQueryClient();
+  const ids = list.map((subagent) => subagent.id).join(" ");
+  useEffect(() => {
+    if (ids) void qc.invalidateQueries({ queryKey: [COMMS_KEY], predicate: (q) => String(q.queryKey[2]).startsWith("task:") });
+  }, [qc, ids]);
 
   const { status } = task;
   const running = !isIdle(status);
@@ -95,6 +112,7 @@ export function SubagentButton({ row, onOpen }: { row: SubagentRow; onOpen: (id:
   const last = row.subagent?.last?.text;
   return (
     <Button
+      data-opens-subagent={row.subagent!.id}
       aria-label={t("subagent.open", { name: row.title })}
       onClick={() => onOpen(row.subagent!.id)}
       className="hover:bg-muted flex h-auto w-full min-w-0 items-start justify-start gap-2 border-transparent bg-transparent px-1 py-1 text-start text-sm font-normal shadow-none"

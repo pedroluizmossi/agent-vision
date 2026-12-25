@@ -2,21 +2,40 @@
 //! cada um acabou; quem diz se o que não acabou ainda trabalha é a tarefa. **Nada aqui entra no uso nem no custo.**
 
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use uuid::Uuid;
 
 use super::{Manager, ManagerError, Result};
-use crate::model::{EventKind, Task};
+use crate::model::{EventKind, Task, TaskStatus};
 use crate::sessions::subagents::{self, CliSubagent, CliSubagentState, Found};
 
 /// Quantas tarefas o cache lembra antes de recomeçar.
 const MAX_TASKS: usize = 500;
 
+/// Uma trava por tarefa: a leitura de disco de uma não atrasa os cartões das outras.
 #[derive(Default)]
 pub(super) struct SubagentCache {
+    rollouts: subagents::Rollouts,
+    tasks: Mutex<HashMap<Uuid, Arc<Mutex<TaskCache>>>>,
+}
+
+struct TaskCache {
     files: subagents::Cache,
-    /// As sessões que cada tarefa já usou (voltar a conversa troca a sessão) e até que evento o log foi lido.
-    sessions: HashMap<Uuid, (u64, Vec<String>)>,
+    /// Até que evento o log foi lido e as sessões que a tarefa já usou (voltar a conversa troca a sessão).
+    seen: u64,
+    sessions: Vec<String>,
+}
+
+impl SubagentCache {
+    fn of(&self, id: Uuid) -> Arc<Mutex<TaskCache>> {
+        let mut tasks = self.tasks.lock().unwrap();
+        if tasks.len() >= MAX_TASKS && !tasks.contains_key(&id) {
+            tasks.clear();
+        }
+        let new = || TaskCache { files: subagents::Cache::new(self.rollouts.clone()), seen: 0, sessions: Vec::new() };
+        tasks.entry(id).or_insert_with(|| Arc::new(Mutex::new(new()))).clone()
+    }
 }
 
 impl Manager {
@@ -39,7 +58,8 @@ impl Manager {
         let Some(homes) = self.homes() else { return Ok(Vec::new()) };
         let agent = task.spec.agent;
         let account = task.spec.account.as_deref().and_then(|a| self.claude_home_for(a));
-        let mut cache = self.inner.cli_subagents.lock().unwrap();
+        let cache = self.inner.cli_subagents.of(task.id);
+        let mut cache = cache.lock().unwrap();
         let mut found: Vec<Found> = Vec::new();
         for session in self.task_sessions(task, &mut cache)? {
             for one in subagents::subagents(&homes, agent, &session, account.as_deref(), &mut cache.files) {
@@ -50,7 +70,8 @@ impl Manager {
         }
         // O que não acabou só trabalha com o turno aberto, e se mexeu nele ou segue em segundo plano (a CLI abre um turno
         // quando o primeiro acaba, com os outros ainda trabalhando). O resto ficou pelo caminho num turno anterior.
-        let working = !task.status.is_idle();
+        // Na fila não há turno: `started_at` ainda é o do anterior.
+        let working = task.status == TaskStatus::Running;
         let mut background: Option<Vec<String>> = None;
         for one in found.iter_mut().filter(|f| f.view.state == CliSubagentState::Running) {
             let quiet = task.started_at.is_some_and(|turn| one.view.last_event_at < turn);
@@ -74,24 +95,18 @@ impl Manager {
     }
 
     /// As sessões da CLI que a tarefa usou, da primeira à atual. Do log só são lidos os eventos novos.
-    fn task_sessions(&self, task: &Task, cache: &mut SubagentCache) -> Result<Vec<String>> {
-        if cache.sessions.len() > MAX_TASKS {
-            cache.sessions.clear();
-        }
-        let (seen, sessions) = cache.sessions.entry(task.id).or_default();
+    fn task_sessions(&self, task: &Task, cache: &mut TaskCache) -> Result<Vec<String>> {
         let last = self.inner.store.last_seq(task.id)?;
-        if last > *seen {
-            for session in self.inner.store.session_ids_after(task.id, *seen)? {
-                if !sessions.contains(&session) {
-                    sessions.push(session);
+        if last > cache.seen {
+            for session in self.inner.store.session_ids_after(task.id, cache.seen)? {
+                if !cache.sessions.contains(&session) {
+                    cache.sessions.push(session);
                 }
             }
-            *seen = last;
+            cache.seen = last;
         }
-        let mut all = sessions.clone();
-        if let Some(current) = task.session_id.as_ref().filter(|s| !all.contains(s)) {
-            all.push(current.clone());
-        }
+        let mut all = cache.sessions.clone();
+        all.extend(task.session_id.iter().filter(|s| !cache.sessions.contains(s)).cloned());
         Ok(all)
     }
 }
