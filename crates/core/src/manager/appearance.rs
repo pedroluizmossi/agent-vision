@@ -241,7 +241,7 @@ mod tests {
         assert!(bus.try_recv().is_err());
         let file = dir.path().join("ui/custom.css");
         std::fs::write(&file, "a { background: url(https://x.test) }").unwrap();
-        std::fs::File::open(&file).unwrap().set_modified(SystemTime::now() + std::time::Duration::from_secs(5)).unwrap();
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(SystemTime::now() + std::time::Duration::from_secs(5)).unwrap();
         mgr.poll_appearance();
         assert!(matches!(bus.try_recv(), Ok(BusMessage::AppearanceChanged)));
         let view = mgr.appearance();
