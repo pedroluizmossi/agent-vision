@@ -246,7 +246,7 @@ orientação. No Codex e no Antigravity ela vai no começo da conversa, então v
 chamadas a mais; `AV_AGENT_PLAN=0` desliga a orientação.
 
 O Claude Code deixa a ferramenta de plano dele escondida, então recebe uma do agent-vision, sempre à mão
-([Ferramentas MCP](../../referencia/mcp.md#plano-à-vista)); o passo final fecha sozinho quando o turno acaba bem. No Codex, o
+([Ferramentas MCP](../../referencia/mcp.md#plano-à-vista)); o passo final fecha sozinho quando o turno acaba bem, sem uma pergunta a você. No Codex, o
 daemon liga a da própria CLI (`AV_CLAUDE_PLAN_TOOLS` e `AV_AGENT_PLAN`, ver [Variáveis de ambiente](../../referencia/ambiente.md)).
 
 ## Imagens na resposta do agent

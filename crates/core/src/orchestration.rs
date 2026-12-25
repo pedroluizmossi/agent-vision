@@ -785,7 +785,7 @@ pub const UPDATE_PLAN: Tool = Tool {
           passos; em pedido simples ou pergunta, não. Chame sempre na mesma mensagem que outra ferramenta, para não gastar \
           uma rodada: `steps` com o plano inteiro junto da primeira chamada do trabalho (o primeiro passo já fica em \
           andamento) e `advance` junto da chamada que começa cada passo seguinte. O último fecha sozinho quando o turno \
-          acaba bem. Se o plano mudar, ou depois de a conversa ser resumida, mande `steps` de novo com `current`. Não \
+          acaba bem; se ele ficar para outro turno, mande `advance` ao concluí-lo. Se o plano mudar, ou depois de a conversa ser resumida, mande `steps` de novo com `current`. Não \
           repita a lista no texto.",
     params: &[
         param("steps", ParamKind::TextList, false, "O plano inteiro, na ordem: de 2 a 12 passos curtos (até 7 palavras), sem numeração."),

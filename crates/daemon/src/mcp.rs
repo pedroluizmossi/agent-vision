@@ -635,6 +635,14 @@ mod tests {
         // O plano: sempre carregado no Claude Code, com o pedido errado recusado.
         let plan = listed["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "update_plan").unwrap();
         assert_eq!(plan["_meta"]["anthropic/alwaysLoad"], true);
+        // A só leitura que já tem o MCP por outro motivo não a recebe.
+        let reader = manager.submit(serde_json::from_value(json!({
+            "agent": "claude_code", "prompt": "leia", "cwd": dir.path(), "autonomy": "read_only",
+            "start_at": chrono::Utc::now() + chrono::Duration::days(1)
+        })).unwrap()).unwrap();
+        let seen = rpc(&app, &format!("/mcp/{}", reader.id), &manager.issue_task_token_for_tests(reader.id), "tools/list", json!({})).await;
+        let seen = seen["result"]["tools"].as_array().unwrap();
+        assert!(seen.iter().any(|t| t["name"] == "question_create") && !seen.iter().any(|t| t["name"] == "update_plan"));
         for (arguments, error) in [(json!({ "steps": ["ler", "mudar"] }), false), (json!({}), true)] {
             let done = rpc(&app, &uri, &token, "tools/call", json!({ "name": "update_plan", "arguments": arguments })).await;
             assert_eq!(done["result"]["isError"], error, "{done}");

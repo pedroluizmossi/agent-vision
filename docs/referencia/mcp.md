@@ -123,7 +123,7 @@ A tarefa do Claude Code que não é só leitura recebe a `update_plan`, sempre c
 
 ### `update_plan`
 
-Mantém a lista de passos que o usuário acompanha acima do campo da conversa. Use em trabalho com três ou mais passos; em pedido simples ou pergunta, não. Chame sempre na mesma mensagem que outra ferramenta, para não gastar uma rodada: `steps` com o plano inteiro junto da primeira chamada do trabalho (o primeiro passo já fica em andamento) e `advance` junto da chamada que começa cada passo seguinte. O último fecha sozinho quando o turno acaba bem. Se o plano mudar, ou depois de a conversa ser resumida, mande `steps` de novo com `current`. Não repita a lista no texto.
+Mantém a lista de passos que o usuário acompanha acima do campo da conversa. Use em trabalho com três ou mais passos; em pedido simples ou pergunta, não. Chame sempre na mesma mensagem que outra ferramenta, para não gastar uma rodada: `steps` com o plano inteiro junto da primeira chamada do trabalho (o primeiro passo já fica em andamento) e `advance` junto da chamada que começa cada passo seguinte. O último fecha sozinho quando o turno acaba bem; se ele ficar para outro turno, mande `advance` ao concluí-lo. Se o plano mudar, ou depois de a conversa ser resumida, mande `steps` de novo com `current`. Não repita a lista no texto.
 
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|

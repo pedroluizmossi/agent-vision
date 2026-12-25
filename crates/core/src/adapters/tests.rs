@@ -157,6 +157,8 @@ pub(crate) mod tests {
         assert!(inv.args.iter().any(|a| a.contains("update_plan do agent-vision") && !a.contains("TaskCreate")));
         let alone = build_invocation(&s, "claude".into(), &Turn::first(&s));
         assert_eq!(alone.env, [(super::claude::PLAN_TOOLS_ENV.to_string(), "1".to_string())]);
+        assert!(inv.args.windows(2).any(|w| w[0] == "--disallowedTools" && w[1].starts_with("TaskCreate,")));
+        assert!(!alone.args.iter().any(|a| a == "--disallowedTools"));
         assert!(no_token_in_argv(&inv.args), "{:?}", inv.args);
         let args = inv.args;
         let config = &args[args.iter().position(|a| a == "--mcp-config").unwrap() + 1];
