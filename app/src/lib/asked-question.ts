@@ -108,6 +108,21 @@ export function questionsForUser(task: Asking): UserQuestion[] {
   return questions;
 }
 
+/** O que o usuário escolheu no campo: responder a uma pergunta, ou deixar de lado as abertas até o número `aside`. */
+export interface AnswerChoice {
+  number?: number;
+  aside?: number;
+}
+
+/**
+ * A pergunta registrada que a próxima mensagem da conversa responde: a escolhida, ou a mais antiga aberta. Uma pergunta
+ * nova volta a valer mesmo depois de o usuário deixar as anteriores de lado.
+ */
+export function answeredByField(questions: readonly UserQuestion[], { number, aside = 0 }: AnswerChoice): (UserQuestion & { number: number }) | undefined {
+  const open = questions.filter((q): q is UserQuestion & { number: number } => q.number != null);
+  return open.find((q) => q.number === number) ?? open.find((q) => q.number > aside);
+}
+
 /** O texto da primeira pergunta, para avisos e listas. */
 export const questionText = (task: Asking): string | undefined => questionsForUser(task)[0]?.asked.question;
 

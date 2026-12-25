@@ -12,6 +12,9 @@ export function commandsOf(messages: ReadonlyArray<UIMessage>): string[] {
   return [];
 }
 
+/** A mensagem é um comando (`/compact ...`), e não um caminho (`/home/...`). A CLI só o executa no começo do texto. */
+export const isCommand = (text: string): boolean => /^\/[\w:.-]+(\s|$)/.test(text.trimStart());
+
 /** O campo vazio ganhou uma `/`: abre o menu, como o `@` abre o de arquivos. */
 export const typedSlash = (before: string, after: string): boolean => before === "" && after === "/";
 

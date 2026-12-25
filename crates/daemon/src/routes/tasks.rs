@@ -833,14 +833,31 @@ async fn answer_permission(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// A resposta e o que acompanha uma mensagem da conversa, com as regras de [`MessageBody`].
+#[derive(Deserialize)]
+struct AnswerBody {
+    #[serde(flatten)]
+    answer: av_core::questions::QuestionAnswer,
+    #[serde(default)]
+    attachments: Vec<String>,
+    autonomy: Option<av_core::Autonomy>,
+    model: Option<String>,
+    effort: Option<String>,
+}
+
 /// Responde a uma pergunta que o agent deixou (`question_create`): `{option}` com a letra ou `{text}`. Devolve a tarefa. Só
 /// o token mestre: quem responde é o usuário, e não um plugin nem outro agent.
 async fn answer_question(
     State(s): State<AppState>,
     Path((id, number)): Path<(Uuid, u32)>,
-    Json(answer): Json<av_core::questions::QuestionAnswer>,
+    Json(body): Json<AnswerBody>,
 ) -> Response {
-    respond(blocking(&s.manager, move |m| m.answer_question(id, number, &answer)).await)
+    let answer = move |m: &av_core::Manager| {
+        let attachments = m.resolve_attachments(id, &body.attachments)?;
+        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort };
+        m.answer_question_with(id, number, &body.answer, options)
+    };
+    respond(blocking(&s.manager, answer).await)
 }
 
 /// Passa para o segundo plano o comando que segura o turno, para o agent voltar a responder. `204` quando a CLI recebeu o

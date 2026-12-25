@@ -209,7 +209,7 @@ reason?: string, state: QuestionState,
  */
 answer?: string, 
 /**
- * A mensagem da fila que leva a resposta, se ela não saiu na hora.
+ * A mensagem da fila que leva a resposta, se ela não saiu na hora e não tem nada além do que está em `answer`.
  */
 message?: string, created_at: string, };
 

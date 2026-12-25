@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { SendHorizontalIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -35,7 +35,12 @@ export function AnswerOptions({ asked, disabled, onAnswer }: {
 }
 
 /** Responder a uma pergunta de uma tarefa: o texto, as opções e um campo para outra resposta. */
-export function AnswerQuestion({ task, question: { number, asked, reason } }: { task: Pick<Task, "id">; question: UserQuestion }) {
+export function AnswerQuestion({ task, question: { number, asked, reason }, written }: {
+  task: Pick<Task, "id">;
+  question: UserQuestion;
+  /** No lugar do campo do cartão: na conversa, a resposta se escreve no campo dela. */
+  written?: ReactNode;
+}) {
   const { t } = useTranslation();
   const send = useAnswerQuestion();
   const [text, setText] = useState("");
@@ -48,7 +53,7 @@ export function AnswerQuestion({ task, question: { number, asked, reason } }: { 
       {number != null && asked.details && <p className="text-muted-fg line-clamp-4 text-xs break-words whitespace-pre-line">{asked.details}</p>}
       <AnswerOptions asked={asked} disabled={send.isPending} onAnswer={(option) => answer(optionAnswer(option), option.letter)} />
       {reason && <p className="text-muted-fg text-xs break-words">{t("question.reason", { reason })}</p>}
-      <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); answer(text); }}>
+      {written !== undefined ? written : <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); answer(text); }}>
         <Input
           value={text}
           onChange={(e) => setText(e.currentTarget.value)}
@@ -59,7 +64,7 @@ export function AnswerQuestion({ task, question: { number, asked, reason } }: { 
         <Button type="submit" disabled={send.isPending || !text.trim()} aria-label={t("question.sendAnswer")} title={t("question.sendAnswer")} className="h-7 px-2">
           <SendHorizontalIcon aria-hidden className="size-3.5" />
         </Button>
-      </form>
+      </form>}
       {send.isError && <p role="alert" className="text-failed text-xs">{send.error.message}</p>}
     </div>
   );
