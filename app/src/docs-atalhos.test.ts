@@ -31,7 +31,7 @@ const SCOPE_TITLES: Record<string, string> = {
 
 const TARGETS: Record<TargetKind, string> = { input: "campo de texto", editor: "editor", terminal: "terminal" };
 
-const cell = (text: string) => text.replace(/\|/g, "\\|");
+const cell = (text: string) => text.replace(/[\\|]/g, "\\$&");
 
 function keys(def: ActionDef): string {
   if (!def.keys?.length) return "-";
