@@ -50,7 +50,7 @@ import { CopyButton } from "./CopyButton";
 import { RewindButton, RewoundRow } from "./RewindMessage";
 import { PermissionBlock } from "./PermissionCard";
 import { StatusBadge } from "./StatusBadge";
-import { ImageViewer, ToolImages } from "./ToolImages";
+import { ImageViewer, ToolImageGallery, ToolImages } from "./ToolImages";
 import { isServiceProposal, proposalOf } from "@/lib/service-proposal";
 import { isEditPreview, ToolEdit } from "./EditPreview";
 import { ChangeRoots, ChangedFilesList, ChangedFilesTotals } from "./ChangedFiles";
@@ -160,9 +160,29 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
     ? last.parts.findLastIndex((p) => p.type === "text" && normalize(p.content) === normalize(result.text))
     : -1;
   const placed = useMemo(() => placeByTime(messages.map((m) => m.createdAt), extras ?? []), [messages, extras]);
+  const allToolImages = useMemo(() => {
+    const names: string[] = [];
+    for (const m of messages) {
+      if (m.role === "user") continue;
+      const byCall = metadataOf(m)?.toolImages;
+      if (!byCall) continue;
+      const seen = new Set<string>();
+      for (const p of m.parts) {
+        if (p.type !== "tool-call" || !byCall[p.id]) continue;
+        seen.add(p.id);
+        for (const img of byCall[p.id]!) names.push(img.name);
+      }
+      for (const [id, list] of Object.entries(byCall)) {
+        if (seen.has(id)) continue;
+        for (const img of list) names.push(img.name);
+      }
+    }
+    return names;
+  }, [messages]);
   const extrasAt = (index: number) => placed.get(index)?.map((item) => <li key={item.key}>{item.node}</li>);
   return (
     <AgentImageTask value={taskId ?? null}>
+      <ToolImageGallery taskId={taskId} names={allToolImages}>
       <ChangeRoots value={roots}>
       <MarkdownComponents value={agentMarkdownComponents}>
         <ol ref={list} className="flex flex-col gap-6" aria-label={t("transcript.label")}>
@@ -238,6 +258,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
         </ol>
       </MarkdownComponents>
       </ChangeRoots>
+      </ToolImageGallery>
     </AgentImageTask>
   );
 }

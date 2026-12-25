@@ -235,13 +235,19 @@ delegou ([Comunicação entre agents](comunicacao.md)).
 
 ## Plano do agent
 
-Quando o agent monta uma lista de passos (o `TodoWrite` ou o `TaskCreate`/`TaskUpdate` do Claude Code, o plano do
+Quando o agent monta uma lista de passos (a `update_plan` do agent-vision no Claude Code, o plano do
 Codex, o `todo` do Oh My Pi, o `update_steps` do Antigravity), ela aparece numa faixa acima do campo: **Plano · 2 de 5 feitos**, com o passo em andamento. Clicar abre a
 lista inteira. A faixa fica enquanto o agent trabalha ou enquanto houver passo por fazer. O plano sai do log da
 tarefa, então vale também para conversas antigas.
 
-O Claude Code só oferece as ferramentas de plano por padrão a modelos antigos; o daemon as liga em toda tarefa
-(`AV_CLAUDE_PLAN_TOOLS`, ver [Variáveis de ambiente](../../referencia/ambiente.md)).
+O daemon orienta as quatro CLIs a montar o plano quando o trabalho tem várias etapas; num pedido simples, ele não
+aparece. Quem decide é o modelo, então um trabalho longo ainda pode ficar sem plano. Tarefa só leitura não recebe a
+orientação. No Codex e no Antigravity ela vai no começo da conversa, então vale para as conversas novas. Manter o plano gasta algumas
+chamadas a mais; `AV_AGENT_PLAN=0` desliga a orientação.
+
+O Claude Code deixa a ferramenta de plano dele escondida, então recebe uma do agent-vision, sempre à mão
+([Ferramentas MCP](../../referencia/mcp.md#plano-à-vista)); o passo final fecha sozinho quando o turno acaba bem, sem uma pergunta a você. No Codex, o
+daemon liga a da própria CLI (`AV_CLAUDE_PLAN_TOOLS` e `AV_AGENT_PLAN`, ver [Variáveis de ambiente](../../referencia/ambiente.md)).
 
 ## Imagens na resposta do agent
 

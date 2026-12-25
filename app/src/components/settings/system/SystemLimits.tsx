@@ -142,6 +142,11 @@ export function SessionRows({ info }: { info: SystemInfo }) {
           {t(info.claude_plan_tools ? "settings.system.claudePlanToolsOn" : "settings.system.claudePlanToolsOff")}
         </SystemRow>
       )}
+      {info.agent_plan != null && (
+        <SystemRow id="agentPlan">
+          {t(info.agent_plan ? "settings.system.agentPlanOn" : "settings.system.agentPlanOff")}
+        </SystemRow>
+      )}
       {info.agent_questions != null && (
         <SystemRow id="agentQuestions">
           {t(info.agent_questions ? "settings.system.agentQuestionsOn" : "settings.system.agentQuestionsOff")}

@@ -15,6 +15,7 @@ import { ChevronRightIcon, FileDiffIcon, EyeIcon } from "lucide-react";
 import type { FileDiff, GitInfo, Project, Task, TaskWorktree } from "@/api";
 import { useProjectChanges, useProjectGit, useProjects, useTaskReview } from "@/lib/daemon";
 import { compactCount, count } from "@/lib/format";
+import { cx } from "@/lib/cx";
 import { projectOf } from "@/lib/projects";
 import { changePath, conversationChanges, type FileChange } from "@/lib/work-summary";
 import { ChangeRoots, ChangedFilesList, ChangedFilesTotals } from "./ChangedFiles";
@@ -56,17 +57,21 @@ export function ContextMeter({ context }: { context: Task["context"] }) {
       {!context.window && <p className="text-muted-fg text-xs">{t("details.limit")}</p>}
     </div>
   );
+  const pct = Math.min(100, (context.used / context.window) * 100);
+  const tone = pct >= 95 ? { bar: "bg-failed", text: "text-failed font-medium" }
+    : pct >= 80 ? { bar: "bg-waiting", text: "text-waiting font-medium" }
+    : { bar: "bg-primary", text: undefined };
   return (
-    <Meter value={Math.min(100, (context.used / context.window) * 100)} className="flex flex-col gap-1 text-xs">
+    <Meter value={pct} className="flex flex-col gap-1 text-xs">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
         <MeterLabel>{t("chat.context")}</MeterLabel>
         <span className="text-muted-fg ms-auto inline-flex items-baseline gap-2 whitespace-nowrap tabular-nums" title={exact}>
           {values}
-          <MeterValue />
+          <MeterValue className={tone.text} />
         </span>
       </div>
       <MeterTrack className="bg-muted h-1.5 overflow-hidden rounded-pill">
-        <MeterIndicator className="bg-primary h-full rounded-pill" />
+        <MeterIndicator className={cx("h-full rounded-pill transition-[width]", tone.bar)} />
       </MeterTrack>
     </Meter>
   );

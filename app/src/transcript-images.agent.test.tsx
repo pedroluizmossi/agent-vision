@@ -58,6 +58,40 @@ test("imagens da ferramenta ficam à vista com o bloco fechado e abrem no visual
   expect(within(screen.getByRole("dialog")).getAllByRole("button", { name: "Ajustar à tela" }).length).toBeGreaterThan(0);
 });
 
+test("imagens de chamadas separadas na conversa permitem avançar e voltar no visualizador", async () => {
+  await i18n.changeLanguage("pt-BR");
+  vi.spyOn(api, "attachmentBlob").mockResolvedValue(new Blob(["png"], { type: "image/png" }));
+  const third = { name: `${"9".repeat(32)}-ferramenta.png`, mime: "image/png" };
+  const multiEvents = [
+    { seq: 1, ts, type: "user_message", text: "compare os três prints" },
+    { seq: 2, ts, type: "tool_call", id: "r1", name: "Read", input: { file_path: "a.png" } },
+    { seq: 3, ts, type: "tool_result", id: "r1", output: "", is_error: false, images: [shot] },
+    { seq: 4, ts, type: "tool_call", id: "r2", name: "Read", input: { file_path: "b.png" } },
+    { seq: 5, ts, type: "tool_result", id: "r2", output: "", is_error: false, images: [page] },
+    { seq: 6, ts, type: "tool_call", id: "r3", name: "Read", input: { file_path: "c.png" } },
+    { seq: 7, ts, type: "tool_result", id: "r3", output: "", is_error: false, images: [third] },
+  ];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <UserSettingsContext.Provider value={DEFAULT_SETTINGS}>
+        <Transcript messages={createTranscript().update(multiEvents as never)} running={false} taskId="t1" />
+      </UserSettingsContext.Provider>
+    </QueryClientProvider>,
+  );
+
+  await waitFor(() => expect(screen.getAllByRole("button", { name: "Ver imagem 1 de 1" })).toHaveLength(3));
+  const thumbs = screen.getAllByRole("button", { name: "Ver imagem 1 de 1" });
+  fireEvent.click(thumbs[0]!);
+  const viewer = await screen.findByRole("dialog", { name: "Imagem 1 de 3" });
+  fireEvent.click(within(viewer).getByRole("button", { name: "Próxima imagem" }));
+  expect(await screen.findByRole("dialog", { name: "Imagem 2 de 3" })).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "ArrowRight" });
+  expect(await screen.findByRole("dialog", { name: "Imagem 3 de 3" })).toBeTruthy();
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Imagem anterior" }));
+  expect(await screen.findByRole("dialog", { name: "Imagem 2 de 3" })).toBeTruthy();
+});
+
 test("com a preferência Dentro da ferramenta, as imagens só aparecem com a ferramenta aberta", async () => {
   await i18n.changeLanguage("pt-BR");
   vi.spyOn(api, "attachmentBlob").mockResolvedValue(new Blob(["png"], { type: "image/png" }));

@@ -14,6 +14,10 @@ impl Adapter for Omp {
         omp_invocation(spec, program, turn)
     }
 
+    fn plan_tool(&self, _turn: &Turn) -> Option<&'static str> {
+        Some("a ferramenta todo")
+    }
+
     fn parse(&self, v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
         parse_omp(v, state)
     }

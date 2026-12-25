@@ -34,6 +34,10 @@ impl Adapter for Agy {
         agy_invocation(spec, program, turn)
     }
 
+    fn plan_tool(&self, _turn: &Turn) -> Option<&'static str> {
+        Some("update_steps")
+    }
+
     fn parse(&self, v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
         parse_agy(v, state)
     }
