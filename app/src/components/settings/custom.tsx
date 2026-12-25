@@ -582,8 +582,7 @@ function ChatLayoutSetting({ settings, update, label, description }: CustomProps
   return (
     <InlineField label={label} description={description}>
       <Button onClick={() => setOpen(true)}>{t("chatLayout.open")}</Button>
-      <ChatLayoutDialog open={open} onClose={() => setOpen(false)} layout={settings.chatLayout}
-        onChange={(chatLayout) => update({ chatLayout })} />
+      <ChatLayoutDialog open={open} onClose={() => setOpen(false)} settings={settings} update={update} />
     </InlineField>
   );
 }

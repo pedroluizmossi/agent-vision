@@ -21,6 +21,7 @@ da tarefa não o mostrava.
   do agent não são peças.
 - **O plugin entra pelos mesmos lugares.** O manifesto sugere um (`slot`), e a escolha do usuário vale mais. Acima do campo, o painel do
   plugin fica aberto ali mesmo; nos outros lugares, é um botão que o abre.
+- **Layouts com nome** (até 12) ficam na mesma preferência e passam pela mesma conferência na leitura. Restaurar o padrão não os apaga.
 - **O plugin continua devolvendo blocos**, que o app desenha.
 - **O layout é uma preferência do app** (`av.settings`), como as outras. O que está gravado é conferido na leitura: peça nova entra no
   lugar padrão, e a de um plugin desligado guarda o lugar dela.

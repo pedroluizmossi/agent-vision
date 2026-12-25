@@ -1,4 +1,4 @@
-import { DEFAULT_CHAT_LAYOUT, readChatLayout, type ChatLayout } from "./chat-layout";
+import { DEFAULT_CHAT_LAYOUT, readChatLayout, readSavedLayouts, type ChatLayout, type SavedChatLayout } from "./chat-layout";
 import { detailWidth, readDetailLayout, type DetailLayout } from "./detail-layout";
 import { readKeymap, type Keymap } from "@/lib/keymap";
 import { isAgentKind, type AgentKind, type Autonomy, type Avatar } from "@/api";
@@ -152,6 +152,8 @@ export type UserSettings = {
   customStyle: boolean;
   /** Onde fica cada peça do cabeçalho e do campo da conversa. */
   chatLayout: ChatLayout;
+  /** Os layouts guardados com nome. Restaurar o padrão não os apaga. */
+  savedChatLayouts: SavedChatLayout[];
   detailLayout: DetailLayout;
   detailWidth: number;
   detailDensity: "inherit" | Density;
@@ -386,6 +388,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   paneGap: "theme",
   customStyle: true,
   chatLayout: DEFAULT_CHAT_LAYOUT,
+  savedChatLayouts: [],
   detailLayout: readDetailLayout(null),
   detailWidth: 352,
   detailDensity: "inherit",
@@ -567,6 +570,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     fontSize: oneOf(FONT_SIZES, values.fontSize, d.fontSize),
     customStyle: bool(values.customStyle, d.customStyle),
     chatLayout: readChatLayout(values.chatLayout),
+    savedChatLayouts: readSavedLayouts(values.savedChatLayouts),
     detailLayout: readDetailLayout(values.detailLayout),
     detailWidth: typeof values.detailWidth === "number" && Number.isFinite(values.detailWidth) ? detailWidth(values.detailWidth) : d.detailWidth,
     detailDensity: oneOf(["inherit", ...DENSITIES] as const, values.detailDensity, d.detailDensity),

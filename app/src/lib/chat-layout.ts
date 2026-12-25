@@ -179,3 +179,34 @@ export const CHAT_PRESETS = {
 export const sameLayout = (a: ChatLayout, b: ChatLayout): boolean =>
   CHAT_SLOTS.every((slot) => a.slots[slot].join() === b.slots[slot].join()) &&
   [...a.hidden].sort().join() === [...b.hidden].sort().join();
+
+/** Um layout que o usuário guardou com nome. O nome identifica, sem diferenciar maiúsculas. */
+export interface SavedChatLayout {
+  name: string;
+  layout: ChatLayout;
+}
+export const MAX_SAVED_LAYOUTS = 12;
+export const MAX_LAYOUT_NAME = 40;
+
+const cleanName = (name: string) => name.replace(/\s+/g, " ").trim().slice(0, MAX_LAYOUT_NAME).trim();
+const sameName = (a: string, b: string) => cleanName(a).toLocaleLowerCase() === cleanName(b).toLocaleLowerCase();
+
+export const savedNamed = (list: readonly SavedChatLayout[], name: string) => list.find((saved) => sameName(saved.name, name));
+
+/** Guarda com o nome, no lugar do que já o usa. `null` sem nome ou com a lista cheia. */
+export function saveLayout(list: readonly SavedChatLayout[], name: string, layout: ChatLayout): SavedChatLayout[] | null {
+  const entry = { name: cleanName(name), layout };
+  if (!entry.name) return null;
+  if (savedNamed(list, name)) return list.map((saved) => (sameName(saved.name, name) ? entry : saved));
+  return list.length < MAX_SAVED_LAYOUTS ? [...list, entry] : null;
+}
+
+/** Confere o que veio do armazenamento, com a mesma conferência do layout em uso. */
+export function readSavedLayouts(raw: unknown): SavedChatLayout[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.reduce<SavedChatLayout[]>((list, value: unknown) => {
+    const { name, layout } = (value ?? {}) as { name?: unknown; layout?: unknown };
+    if (typeof name !== "string" || savedNamed(list, name)) return list;
+    return saveLayout(list, name, readChatLayout(layout)) ?? list;
+  }, []);
+}

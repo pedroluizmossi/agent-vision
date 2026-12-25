@@ -2,17 +2,22 @@
 // olho gravam na hora, e a conversa aberta atrás já muda.
 import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { EyeIcon, EyeOffIcon, GripVerticalIcon, LockIcon, PuzzleIcon, RotateCcwIcon } from "lucide-react";
+import { EyeIcon, EyeOffIcon, GripVerticalIcon, LayoutTemplateIcon, LockIcon, PaintbrushIcon, PuzzleIcon, RotateCcwIcon, SaveIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { runAction, useActionHandler } from "@/lib/actions";
 import {
-  CHAT_PRESETS, CHAT_SLOTS, accepts, isPluginPiece, isRequired, rearrange, sameLayout, togglePiece, withPlugins,
+  CHAT_PRESETS, CHAT_SLOTS, MAX_LAYOUT_NAME, MAX_SAVED_LAYOUTS, accepts, isPluginPiece, isRequired, rearrange, sameLayout,
+  saveLayout, savedNamed, togglePiece, withPlugins,
   type ChatLayout, type ChatPiece, type ChatSlot,
 } from "@/lib/chat-layout";
 import { cx } from "@/lib/cx";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
-import { MenuItem } from "@ui-sdk/react/menu";
+import { Input } from "@ui-sdk/react/input";
+import { MenuItem, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSub, MenuSubContent, MenuSubTrigger } from "@ui-sdk/react/menu";
+import { toast } from "@ui-sdk/react/toast";
+import { count } from "@/lib/format";
+import type { UserSettings } from "@/lib/user-settings";
 import { BlocksItem, BlocksList, BlocksRoot } from "./board/blocks-parts";
 import { useContributions } from "./PluginSurfaces";
 
@@ -22,26 +27,76 @@ const OPEN = "view.customizeChat";
 export function CustomizeChatItem() {
   const { t } = useTranslation();
   return <>
-    <MenuItem onSelect={() => void runAction(OPEN, undefined, "menu")}>{t("chatLayout.menu")}</MenuItem>
-    <MenuItem onSelect={() => void runAction("view.restyle", undefined, "menu")}>{t("customStyle.menu")}</MenuItem>
+    <ChatLayoutSubmenu />
+    <MenuItem onSelect={() => void runAction(OPEN, undefined, "menu")}><SlidersHorizontalIcon aria-hidden className="size-3.5" />{t("chatLayout.menu")}</MenuItem>
+    <MenuItem onSelect={() => void runAction("view.restyle", undefined, "menu")}><PaintbrushIcon aria-hidden className="size-3.5" />{t("customStyle.menu")}</MenuItem>
   </>;
 }
 
 /** Quem trata a ação da paleta e dos menus, montado uma vez no shell. */
 export function ChatLayoutHost() {
   const [open, setOpen] = useState(false);
-  const layout = useUserSettings().chatLayout;
+  const settings = useUserSettings();
   const update = useUpdateUserSettings();
   useActionHandler(OPEN, () => setOpen(true));
-  return <ChatLayoutDialog open={open} onClose={() => setOpen(false)} layout={layout} onChange={(chatLayout) => update({ chatLayout })} />;
+  return <ChatLayoutDialog open={open} onClose={() => setOpen(false)} settings={settings} update={update} />;
 }
 
-export function ChatLayoutDialog({ open, onClose, layout, onChange }: {
-  open: boolean;
-  onClose: () => void;
-  layout: ChatLayout;
-  onChange: (next: ChatLayout) => void;
-}) {
+type LayoutSettings = {
+  settings: Pick<UserSettings, "chatLayout" | "savedChatLayouts">;
+  update: (patch: Partial<UserSettings>) => void;
+};
+
+/** Os layouts prontos e os guardados, qual está em uso e como trocar. */
+function useLayoutChoices({ settings, update }: LayoutSettings) {
+  const { t } = useTranslation();
+  const plugins = useContributions("chat");
+  const layout = useMemo(() => withPlugins(settings.chatLayout, plugins), [settings.chatLayout, plugins]);
+  const choices = [
+    ...Object.entries(CHAT_PRESETS).map(([id, preset]) => ({ key: `preset:${id}`, name: t(`chatLayout.preset.${id}`), layout: preset, own: false })),
+    ...settings.savedChatLayouts.map((saved) => ({ key: `own:${saved.name}`, name: saved.name, layout: saved.layout, own: true })),
+  ];
+  // O guardado vem antes: pode ser igual a um pronto, e foi o usuário que deu o nome.
+  const active = choices.findLast((choice) => sameLayout(layout, withPlugins(choice.layout, plugins)))?.key;
+  const undoable = (message: string, before: Partial<UserSettings>) =>
+    toast(message, { action: { label: t("chatLayout.undo"), onAction: () => update(before) } });
+  const apply = (next: ChatLayout) => {
+    // Uma arrumação sem nome não volta por escolha nenhuma da lista.
+    if (!active) undoable(t("chatLayout.replaced"), { chatLayout: settings.chatLayout });
+    update({ chatLayout: next });
+  };
+  const remove = (name: string) => {
+    undoable(t("chatLayout.removed", { name }), { savedChatLayouts: settings.savedChatLayouts });
+    update({ savedChatLayouts: settings.savedChatLayouts.filter((saved) => saved.name !== name) });
+  };
+  return { layout, plugins, choices, active, apply, remove };
+}
+
+/** A troca rápida, no menu da conversa. */
+function ChatLayoutSubmenu() {
+  const { t } = useTranslation();
+  const { choices, active, apply } = useLayoutChoices({ settings: useUserSettings(), update: useUpdateUserSettings() });
+  return (
+    <MenuSub>
+      <MenuSubTrigger><LayoutTemplateIcon aria-hidden className="size-3.5" /> {t("chatLayout.switch")}</MenuSubTrigger>
+      <MenuSubContent className="min-w-48">
+        <MenuRadioGroup value={active ?? ""} onValueChange={(key) => {
+          const choice = choices.find((other) => other.key === key);
+          if (choice) apply(choice.layout);
+        }}>
+          {choices.map((choice) => (
+            <MenuRadioItem key={choice.key} value={choice.key} closeOnSelect>
+              <MenuItemIndicator />
+              <span className="max-w-64 truncate">{choice.name}</span>
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+      </MenuSubContent>
+    </MenuSub>
+  );
+}
+
+export function ChatLayoutDialog({ open, onClose, settings, update }: LayoutSettings & { open: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
@@ -49,17 +104,44 @@ export function ChatLayoutDialog({ open, onClose, layout, onChange }: {
       <DialogContent className="modal-lg">
         <DialogTitle className="text-lg font-semibold">{t("chatLayout.title")}</DialogTitle>
         <DialogDescription className="text-muted-fg text-sm">{t("chatLayout.hint")}</DialogDescription>
-        {open && <Editor layout={layout} onChange={onChange} />}
+        {open && <Editor settings={settings} update={update} />}
         <div className="flex justify-end"><DialogClose>{t("chatLayout.done")}</DialogClose></div>
       </DialogContent>
     </Dialog>
   );
 }
 
-function Editor({ layout: saved, onChange }: { layout: ChatLayout; onChange: (next: ChatLayout) => void }) {
+/** Guardar a arrumação atual com um nome; o nome que já existe é substituído, e o botão diz isso. */
+function SaveLayout({ settings, update, layout }: LayoutSettings & { layout: ChatLayout }) {
   const { t } = useTranslation();
-  const plugins = useContributions("chat");
-  const layout = useMemo(() => withPlugins(saved, plugins), [saved, plugins]);
+  const [name, setName] = useState("");
+  const list = settings.savedChatLayouts;
+  const exists = savedNamed(list, name);
+  const full = !exists && list.length >= MAX_SAVED_LAYOUTS;
+  return (
+    <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => {
+      e.preventDefault();
+      // O diálogo pode estar dentro das Configurações, que têm os próprios formulários.
+      e.stopPropagation();
+      const next = saveLayout(list, name, layout);
+      if (!next) return;
+      update({ savedChatLayouts: next });
+      setName("");
+    }}>
+      <Input aria-label={t("chatLayout.name")} placeholder={t("chatLayout.namePlaceholder")} value={name} maxLength={MAX_LAYOUT_NAME}
+        onValueChange={setName} className="h-8 w-56 text-sm" />
+      <Button type="submit" disabled={!name.trim() || full} className="h-8 px-2 text-xs">
+        <SaveIcon aria-hidden className="size-3.5" /> {exists ? t("chatLayout.replace", { name: exists.name }) : t("chatLayout.save")}
+      </Button>
+      {full && <span role="status" className="text-muted-fg text-xs">{t("chatLayout.full", { max: count(MAX_SAVED_LAYOUTS) })}</span>}
+    </form>
+  );
+}
+
+function Editor({ settings, update }: LayoutSettings) {
+  const { t } = useTranslation();
+  const { layout, plugins, choices, active, apply, remove } = useLayoutChoices({ settings, update });
+  const onChange = (chatLayout: ChatLayout) => update({ chatLayout });
   const byKey = useMemo(() => new Map<string, (typeof plugins)[number]>(plugins.map((item) => [item.key, item])), [plugins]);
   // A peça de um plugin desligado não aparece aqui, mas o `rearrange` guarda o lugar dela.
   const lists = useMemo(() => Object.fromEntries(CHAT_SLOTS.map((slot) => [
@@ -72,17 +154,26 @@ function Editor({ layout: saved, onChange }: { layout: ChatLayout; onChange: (ne
     <>
       <div className="flex flex-wrap items-center gap-2">
         <div role="group" aria-label={t("chatLayout.presets")} className="flex flex-wrap gap-1">
-          {Object.entries(CHAT_PRESETS).map(([id, preset]) => (
-            <Button key={id} aria-pressed={sameLayout(layout, withPlugins(preset, plugins))} onClick={() => onChange(preset)}
-              className="aria-pressed:border-primary aria-pressed:bg-primary/10 h-8 px-2 text-xs">
-              {t(`chatLayout.preset.${id}`)}
-            </Button>
+          {choices.map((choice) => (
+            <span key={choice.key} className="flex">
+              <Button aria-pressed={choice.key === active} onClick={() => apply(choice.layout)}
+                className={cx("aria-pressed:border-primary aria-pressed:bg-primary/10 h-8 max-w-56 px-2 text-xs", choice.own && "rounded-e-none")}>
+                <span className="truncate">{choice.name}</span>
+              </Button>
+              {choice.own && (
+                <Button aria-label={t("chatLayout.remove", { name: choice.name })} title={t("chatLayout.remove", { name: choice.name })}
+                  onClick={() => remove(choice.name)} className="text-muted-fg h-8 w-7 rounded-s-none border-s-0 p-0">
+                  <XIcon aria-hidden className="size-3.5" />
+                </Button>
+              )}
+            </span>
           ))}
         </div>
-        <Button className="text-muted-fg ms-auto h-8 border-transparent bg-transparent px-2 text-xs shadow-none" onClick={() => onChange(CHAT_PRESETS.standard)}>
+        <Button className="text-muted-fg ms-auto h-8 border-transparent bg-transparent px-2 text-xs shadow-none" onClick={() => apply(CHAT_PRESETS.standard)}>
           <RotateCcwIcon aria-hidden className="size-3.5" /> {t("chatLayout.reset")}
         </Button>
       </div>
+      <SaveLayout settings={settings} update={update} layout={layout} />
       <BlocksRoot
         aria-label={t("chatLayout.editor")}
         lists={lists}

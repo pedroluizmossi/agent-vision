@@ -10,6 +10,9 @@ import { CHAT_PRESETS, DEFAULT_CHAT_LAYOUT } from "@/lib/chat-layout";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
+const toasts = vi.hoisted(() => vi.fn());
+vi.mock("@ui-sdk/react/toast", async (original) => ({ ...await original<object>(), toast: Object.assign(toasts, { success: vi.fn(), error: vi.fn() }) }));
+
 const ts = "2026-12-20T00:00:00Z";
 const task: Task = { ...taskDefaults,
   id: "11111111-2222-3333-4444-555555555555", agent: "claude_code", prompt: "liste os arquivos", cwd: "/dev/app", role: null,
@@ -82,6 +85,51 @@ test("esconder uma peça no editor vale na hora, fica gravado, e restaurar traz 
   fireEvent.click(editor.getByRole("button", { name: "Restaurar padrão" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Arquivos", hidden: true })).toBeTruthy());
   expect(saved()).toEqual(DEFAULT_CHAT_LAYOUT);
+});
+
+test("salva o layout com nome, troca pelo menu da conversa e apaga", async () => {
+  setup();
+  await open(taskPath);
+  const settingsNow = () => JSON.parse(localStorage.getItem("av.settings")!);
+  let editor = await customize();
+  fireEvent.click(editor.getByRole("button", { name: "Mostrar Arquivos (tarefa)" }));
+  fireEvent.input(editor.getByRole("textbox", { name: "Nome do layout" }), { target: { value: "revisão" } });
+  fireEvent.click(editor.getByRole("button", { name: "Salvar layout" }));
+  const chip = await editor.findByRole("button", { name: "revisão" });
+  expect(chip.getAttribute("aria-pressed")).toBe("true");
+  // Com o mesmo nome, o botão avisa que substitui.
+  fireEvent.input(editor.getByRole("textbox", { name: "Nome do layout" }), { target: { value: "Revisão" } });
+  expect(editor.getByRole("button", { name: "Substituir “revisão”" })).toBeTruthy();
+  fireEvent.click(editor.getByRole("button", { name: "Padrão" }));
+  await waitFor(() => expect(settingsNow().chatLayout).toEqual(DEFAULT_CHAT_LAYOUT));
+  fireEvent.click(editor.getByRole("button", { name: "Concluir" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Personalizar conversa" })).toBeNull());
+
+  fireEvent.click(screen.getByRole("button", { name: "Mais" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Layout da conversa" }));
+  expect((await screen.findByRole("menuitemradio", { name: "Padrão" })).getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "revisão" }));
+  await waitFor(() => expect(settingsNow().chatLayout.hidden).toEqual(["files"]));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Arquivos", hidden: true })).toBeNull());
+
+  editor = await customize();
+  fireEvent.click(editor.getByRole("button", { name: "Apagar o layout “revisão”" }));
+  await waitFor(() => expect(settingsNow().savedChatLayouts).toEqual([]));
+  // Apagar o nome não muda a conversa.
+  expect(settingsNow().chatLayout.hidden).toEqual(["files"]);
+});
+
+test("trocar um layout sem nome avisa e dá para desfazer", async () => {
+  settings({ chatLayout: { slots: DEFAULT_CHAT_LAYOUT.slots, hidden: ["pin"] } });
+  setup();
+  await open(taskPath);
+  const editor = await customize();
+  fireEvent.click(editor.getByRole("button", { name: "Foco" }));
+  await waitFor(() => expect(saved().hidden).toContain("cost"));
+  expect(toasts).toHaveBeenCalledWith("Seu layout sem nome foi trocado", expect.anything());
+  const action = toasts.mock.calls.at(-1)![1] as { action: { onAction: () => void } };
+  act(() => action.action.onAction());
+  await waitFor(() => expect(saved().hidden).toEqual(["pin"]));
 });
 
 test("a peça essencial não tem o botão de esconder", async () => {

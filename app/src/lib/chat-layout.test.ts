@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  MAX_LAYOUT_NAME, MAX_SAVED_LAYOUTS, readSavedLayouts, saveLayout,
   CHAT_PIECES, CHAT_PRESETS, CHAT_SLOTS, DEFAULT_CHAT_LAYOUT, accepts, isRequired, piecesAt, readChatLayout, rearrange,
   sameLayout, togglePiece, withPlugins, withoutComposer, type ChatLayout,
 } from "./chat-layout";
@@ -62,4 +63,24 @@ test("sem o campo na tela, o que foi levado para ele volta às ações", () => {
 
 test("os modelos prontos são válidos", () => {
   for (const preset of Object.values(CHAT_PRESETS)) expect(sameLayout(readChatLayout(preset), preset)).toBe(true);
+});
+
+test("salvar com um nome que já existe substitui, sem diferenciar maiúsculas, e a lista tem teto", () => {
+  const one = saveLayout([], "  Revisão  ", DEFAULT_CHAT_LAYOUT)!;
+  expect(one).toEqual([{ name: "Revisão", layout: DEFAULT_CHAT_LAYOUT }]);
+  expect(saveLayout(one, "revisão", CHAT_PRESETS.focus)).toEqual([{ name: "revisão", layout: CHAT_PRESETS.focus }]);
+  expect(saveLayout(one, "   ", DEFAULT_CHAT_LAYOUT)).toBeNull();
+  const full = Array.from({ length: MAX_SAVED_LAYOUTS }, (_, i) => ({ name: `l${i}`, layout: DEFAULT_CHAT_LAYOUT }));
+  expect(saveLayout(full, "mais um", DEFAULT_CHAT_LAYOUT)).toBeNull();
+  expect(saveLayout(full, "L3", CHAT_PRESETS.focus)).toHaveLength(MAX_SAVED_LAYOUTS);
+});
+
+test("a leitura dos guardados descarta o que não vale e confere cada layout", () => {
+  for (const raw of [null, {}, "x", [null, 3, {}, { name: 1 }, { name: " " }]]) expect(readSavedLayouts(raw)).toEqual([]);
+  const read = readSavedLayouts([
+    { name: "foco", layout: { hidden: ["send", "cost"] } }, { name: "FOCO", layout: null }, { name: "x".repeat(99), layout: null },
+  ]);
+  expect(read.map((saved) => saved.name)).toEqual(["foco", "x".repeat(MAX_LAYOUT_NAME)]);
+  expect(read[0].layout.hidden).toEqual(["cost"]);
+  expect(readSavedLayouts(JSON.parse(JSON.stringify(read)))).toEqual(read);
 });
