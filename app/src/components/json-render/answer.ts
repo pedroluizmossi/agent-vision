@@ -17,16 +17,26 @@ export function panelId(code: string): string {
   return `${(b >>> 0).toString(16).padStart(8, "0")}${(a >>> 0).toString(16).padStart(8, "0")}`;
 }
 
-type State = Record<string, unknown>;
+export type State = Record<string, unknown>;
 const pointer = (key: string) => `/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** O que foi preenchido e ainda não enviado, por painel: trocar de conversa ou o fim da tarefa desmontam o painel. */
+const drafts = new Map<string, State>();
+const MAX_DRAFTS = 100;
+export const dropDraft = (key: string) => { drafts.delete(key); };
+function saveDraft(key: string, state: State) {
+  drafts.delete(key);
+  drafts.set(key, state);
+  if (drafts.size > MAX_DRAFTS) drafts.delete(drafts.keys().next().value!);
+}
+
 /**
  * O estado do painel. O que o agent ainda está escrevendo entra por cima só no que mudou, e o que a pessoa já preencheu fica.
- * `saved`: o que estava preenchido quando ela respondeu.
+ * `saved`: o que estava preenchido quando ela respondeu. `draft`: a chave do rascunho, com o painel já inteiro.
  */
-export function usePanelStore(state: State | undefined, saved: State | null): StateStore {
-  const [store] = useState(() => createStateStore({ ...state, ...saved }));
+export function usePanelStore(state: State | undefined, saved: State | null, draft: string | null): StateStore {
+  const [store] = useState(() => createStateStore({ ...state, ...(saved ?? (draft ? drafts.get(draft) : null)) }));
   const [seen] = useState<{ state: State; saved: State | null }>(() => ({ state: { ...state }, saved }));
   useEffect(() => {
     for (const [key, value] of Object.entries(state ?? {})) {
@@ -38,7 +48,25 @@ export function usePanelStore(state: State | undefined, saved: State | null): St
     if (saved && !same(saved, seen.saved)) for (const [key, value] of Object.entries(saved)) store.set(pointer(key), value);
     seen.saved = saved;
   }, [store, seen, saved]);
+  useEffect(() => {
+    if (!draft) return;
+    const keep = () => {
+      const now = store.getSnapshot();
+      if (same(now, seen.saved ?? seen.state)) dropDraft(draft);
+      else saveDraft(draft, now);
+    };
+    // O que foi digitado com o painel ainda chegando.
+    keep();
+    return store.subscribe(keep);
+  }, [store, seen, draft]);
   return store;
+}
+
+/** Volta ao estado de antes: o envio falhou, e o que as ações seguintes mostraram não aconteceu. */
+export function restore(store: StateStore, before: State) {
+  for (const key of new Set([...Object.keys(store.getSnapshot()), ...Object.keys(before)])) {
+    if (!same(store.getSnapshot()[key], before[key])) store.set(pointer(key), before[key]);
+  }
 }
 
 /** O `data` de um `reply` como lista, para a mensagem se ler sem JSON. */

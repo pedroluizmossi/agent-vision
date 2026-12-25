@@ -1,3 +1,4 @@
+import { panelsAsText } from "@/lib/agent-panel-text";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
@@ -56,7 +57,7 @@ export function QuickAsk({ project }: { project: Project }) {
             <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="text-xs">{t("quickAsk.open")}</Link>
           </div>
           {isSettled(task.status)
-            ? (task.summary ? <Markdown text={task.summary} className="text-sm" /> : <p className="text-muted-fg text-sm">{t("quickAsk.noAnswer")}</p>)
+            ? (task.summary ? <Markdown text={panelsAsText(task.summary)} className="text-sm" /> : <p className="text-muted-fg text-sm">{t("quickAsk.noAnswer")}</p>)
             : <p className="text-muted-fg text-sm">{t("quickAsk.thinking")}</p>}
         </div>
       )}

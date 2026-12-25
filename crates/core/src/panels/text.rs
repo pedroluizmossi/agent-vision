@@ -64,6 +64,12 @@ impl View<'_> {
         }
         let Some(element) = spec.elements.get(id).filter(|_| depth <= MAX_DEPTH) else { return };
         let visible = &element.get("visible").cloned().unwrap_or_default();
+        // O que só aparece depois de um clique (um "obrigado") não faz parte; o conteúdo das abas, sim.
+        if let (Some(path), Some(1)) = (visible["$state"].as_str(), visible.as_object().map(serde_json::Map::len))
+            && spec.state.pointer(path).is_none_or(|v| v.is_null() || v == false || v == "" || v == 0)
+        {
+            return;
+        }
         if let (Some(path), Some(value)) = (visible["$state"].as_str(), visible["eq"].as_str())
             && let Some(label) = self.tabs.get(&(path.to_owned(), value.to_owned())).cloned()
         {
@@ -224,6 +230,17 @@ mod tests {
         let mut lines = vec![add("/root".into(), &json!("r")), add("/state".into(), &state)];
         lines.extend(elements.iter().map(|(id, e)| add(format!("/elements/{id}"), e)));
         format!("Antes.\n\n```spec\n{}\n```\n\nDepois.", lines.join("\n"))
+    }
+
+    #[test]
+    fn o_que_ainda_esta_escondido_nao_aparece() {
+        let text = block(json!({ "ok": false }), &[
+            ("r", json!({ "type": "Stack", "props": {}, "children": ["a", "b"] })),
+            ("a", json!({ "type": "Text", "props": { "text": "pergunta" } })),
+            ("b", json!({ "type": "Text", "props": { "text": "obrigado" }, "visible": { "$state": "/ok" } })),
+        ]);
+        let text = to_text(&text);
+        assert!(text.contains("pergunta") && !text.contains("obrigado"), "{text}");
     }
 
     #[test]

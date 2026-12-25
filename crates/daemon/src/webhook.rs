@@ -167,7 +167,7 @@ fn text(event: Event, task: &Task) -> String {
         out.push_str(&format!(" (US$ {cost:.2})"));
     }
     if let Some(summary) = task.summary.as_deref().filter(|s| !s.trim().is_empty()) {
-        let short: String = summary.trim().chars().take(400).collect();
+        let short: String = av_core::panels::to_text(summary).trim().chars().take(400).collect();
         out.push_str(&format!("\n{short}"));
     }
     out
@@ -192,7 +192,7 @@ pub fn payload(event: Event, task: &Task, format: Format) -> (&'static str, Stri
                     "cwd": task.spec.cwd,
                     "status": task.status,
                     "cost_usd": task.cost_usd,
-                    "summary": task.summary,
+                    "summary": task.summary.as_deref().map(av_core::panels::to_text),
                     "branch": task.worktree.as_ref().map(|w| w.branch.clone()),
                 },
             })

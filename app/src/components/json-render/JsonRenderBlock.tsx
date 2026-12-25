@@ -1,7 +1,7 @@
 // Painel que o agent monta na resposta: um bloco `spec` com o layout em JSON, desenhado só com os componentes do
 // catálogo. O conteúdo é texto de um agent: nada de URL, script ou comando, HTML só isolado (`Preview`), e toda mensagem
 // exige um clique.
-import { Component, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { defineRegistry, JSONUIProvider, Renderer, useBoundProp } from "@json-render/react";
 import type { CustomRendererProps } from "streamdown";
@@ -17,18 +17,20 @@ import { toast } from "@ui-sdk/react/toast";
 import { AgentImageTask, TaskImage } from "@/components/AgentImage";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useSendMessage, useTask } from "@/lib/daemon";
-import { isInside, RefusedPanels } from "@/lib/agent-panel";
+import { isInside, PanelPlace, RefusedPanels } from "@/lib/agent-panel";
 import { cx } from "@/lib/cx";
 import { count, shortId } from "@/lib/format";
 import { catalog } from "./catalog";
 import { ChartHover, LineChart } from "./LineChart";
 import { Preview } from "./Preview";
-import { PanelLocked, panelId, readable, usePanelStore } from "./answer";
-import { check, compile } from "./spec";
+import { dropDraft, PanelLocked, panelId, readable, restore, usePanelStore } from "./answer";
+import { check, compile, withRoles, type buttonRole } from "./spec";
 
 const tones = {
   neutral: "text-muted-fg", info: "text-running", success: "text-completed", warning: "text-cancelled", danger: "text-failed",
 };
+/** O painel ainda está chegando: dá para preencher, mas não para enviar. */
+const Arriving = createContext(false);
 const columns = { 1: "", 2: "@md:grid-cols-2", 3: "@md:grid-cols-3", 4: "@md:grid-cols-2 @2xl:grid-cols-4" } as Record<number, string>;
 
 function LiveTask({ id }: { id: string }) {
@@ -45,10 +47,11 @@ function LiveTask({ id }: { id: string }) {
 
 function Picture({ path, alt, caption }: { path: string; alt: string; caption?: string | null }) {
   const task = useContext(AgentImageTask);
+  const place = useContext(PanelPlace);
   if (!task || !isInside(path)) return <p className="text-muted-fg text-xs">{alt}</p>;
   return (
     <figure className="min-w-0">
-      <TaskImage taskId={task} source={path} local alt={alt} />
+      <TaskImage taskId={task} source={path} version={place} local alt={alt} />
       {caption && <figcaption className="text-muted-fg text-xs">{caption}</figcaption>}
     </figure>
   );
@@ -169,10 +172,12 @@ const { registry } = defineRegistry(catalog, {
         </Tabs>
       );
     },
-    // Sem tarefa (sessão local, prévia) não há a quem responder.
-    Button: ({ props, emit }) => (
-      <Button disabled={[!useContext(AgentImageTask), useContext(PanelLocked)].some(Boolean)} className={cx("w-fit", props.primary && "bg-primary text-primary-fg")} onClick={() => emit("press")}>{props.label}</Button>
-    ),
+    // Sem tarefa (sessão local, prévia) não há a quem responder. Respondido, só a navegação do painel continua.
+    Button: ({ props, emit }) => {
+      const { sends, views } = (props as { role?: ReturnType<typeof buttonRole> }).role ?? { sends: true, views: false };
+      const [task, arriving, locked] = [useContext(AgentImageTask), useContext(Arriving), useContext(PanelLocked)];
+      return <Button disabled={(sends && (!task || arriving)) || (locked && !views)} className={cx("w-fit", props.primary && "bg-primary text-primary-fg")} onClick={() => emit("press")}>{props.label}</Button>;
+    },
   },
   // Os de verdade vão no JSONUIProvider, com a tarefa da conversa.
   actions: { reply: async () => {} },
@@ -219,27 +224,39 @@ function Panel({ code, isIncomplete }: CustomRendererProps) {
   const task = useContext(AgentImageTask);
   const send = useSendMessage();
   const raw = useMemo(() => compile(code), [code]);
-  const { spec, error } = useMemo(() => {
+  const { spec: checked, error } = useMemo(() => {
     if (!raw) return { spec: null, error: isIncomplete ? null : "" };
     return isIncomplete ? { spec: raw, error: null } : check(raw);
   }, [raw, isIncomplete]);
-  const id = useMemo(() => panelId(code), [code]);
+  const spec = useMemo(() => checked && withRoles(checked), [checked]);
+  const place = useContext(PanelPlace);
+  const id = useMemo(() => [panelId(code), place].filter(Boolean).join("-"), [code, place]);
   const answers = useTask(task ?? "").data?.panel_answers;
   const answer = answers?.find((a) => a.id === id);
   // Reabrir vale até a próxima resposta, que troca a hora.
   const [reopened, setReopened] = useState<string | null>(null);
   const locked = !!answer && reopened !== answer.at;
   const saved = answer?.values && typeof answer.values === "object" ? (answer.values as Record<string, unknown>) : null;
-  const store = usePanelStore(spec?.state, saved);
-  const reply = async (params: Record<string, unknown>) => {
+  const store = usePanelStore(spec?.state, saved, isIncomplete || locked ? null : `${task}/${id}`);
+  const sending = useRef(false);
+  const reply = (params: Record<string, unknown>) => {
     const data = params.data === undefined ? "" : readable(params.data, t("agentPanel.yes"), t("agentPanel.no"));
     const text = [String(params.text ?? "").trim(), data].filter(Boolean).join("\n\n");
-    if (!task || !text) return;
-    try {
-      await send.mutateAsync({ id: task, text, queue: true, panel: { id, values: store.getSnapshot() } });
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
-    }
+    if (!task || !text || sending.current) return;
+    sending.current = true;
+    const before = store.getSnapshot();
+    // As ações depois desta na lista (mostrar um "obrigado") mudam o estado antes de ele ser guardado.
+    setTimeout(async () => {
+      try {
+        await send.mutateAsync({ id: task, text, queue: true, panel: { id, values: store.getSnapshot() } });
+        dropDraft(`${task}/${id}`);
+      } catch (e) {
+        restore(store, before);
+        toast.error(e instanceof Error ? e.message : String(e));
+      } finally {
+        sending.current = false;
+      }
+    });
   };
   // A biblioteca guarda os primeiros `handlers` que recebe: com o painel chegando, eles ainda têm a marca do começo do texto.
   const latest = useRef(reply);
@@ -266,9 +283,9 @@ function Panel({ code, isIncomplete }: CustomRendererProps) {
       <div className="p-3">
         {spec && (
           <Guard code={code} fallback={isIncomplete ? null : plain}>
-            <PanelLocked value={locked || send.isPending}><ChartHover><JSONUIProvider registry={registry} store={store} handlers={handlers}>
+            <Arriving value={!!isIncomplete}><PanelLocked value={locked || send.isPending}><ChartHover><JSONUIProvider registry={registry} store={store} handlers={handlers}>
               <Renderer spec={spec} registry={registry} loading={isIncomplete} />
-            </JSONUIProvider></ChartHover></PanelLocked>
+            </JSONUIProvider></ChartHover></PanelLocked></Arriving>
           </Guard>
         )}
       </div>

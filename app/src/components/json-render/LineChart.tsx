@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/api";
 import { AgentImageTask } from "@/components/AgentImage";
 import { count } from "@/lib/format";
-import { isInside } from "@/lib/agent-panel";
+import { isInside, PanelPlace } from "@/lib/agent-panel";
 
 const MAX_POINTS = 5000;
 const H = 100;
@@ -21,8 +21,9 @@ type Points = [number, number][];
 /** As duas colunas de um JSON da pasta da tarefa: o agent aponta o arquivo que mediu em vez de copiar os números. */
 function useSeries(file: string | undefined, x: string, y: string) {
   const task = useContext(AgentImageTask);
+  const place = useContext(PanelPlace);
   const { data, error } = useQuery({
-    queryKey: ["spec-series", task, file],
+    queryKey: ["spec-series", task, file, place],
     queryFn: async () => JSON.parse((await api.taskFile(task!, file!)).text) as Record<string, unknown>,
     enabled: !!task && !!file && isInside(file),
     staleTime: Number.POSITIVE_INFINITY,
@@ -31,7 +32,10 @@ function useSeries(file: string | undefined, x: string, y: string) {
   const points = useMemo<Points | null>(() => {
     const xs = data?.[x], ys = data?.[y];
     if (!Array.isArray(xs) || !Array.isArray(ys)) return null;
-    return xs.slice(0, MAX_POINTS).flatMap((v, i) => (Number.isFinite(v) && Number.isFinite(ys[i]) ? [[v, ys[i]] as [number, number]] : []));
+    const all = xs.flatMap((v, i) => (Number.isFinite(v) && Number.isFinite(ys[i]) ? [[v, ys[i]] as [number, number]] : []));
+    // Série grande perde pontos no meio, e não o fim.
+    const every = Math.ceil(all.length / MAX_POINTS);
+    return every > 1 ? all.filter((_, i) => i % every === 0 || i === all.length - 1) : all;
   }, [data, x, y]);
   return { points, failed: (!!file && !isInside(file)) || !!error || (!!data && !points) };
 }
@@ -62,19 +66,26 @@ export function LineChart({ label, file, x, y, name, unit, xUnit, reference, lim
   const hover = useContext(Hover);
   if (main.failed || other.failed) return <p className="text-failed text-xs">{t("agentPanel.chart.error", { label, file: main.failed ? file : reference?.file })}</p>;
   const points = main.points;
-  if (!points?.length) return <div role="status" className="av-shimmer bg-muted h-24 rounded-md" aria-label={label} />;
+  if (points && !points.length) return <p className="text-muted-fg text-xs">{t("agentPanel.chart.empty", { label })}</p>;
+  if (!points) return <div role="status" className="av-shimmer bg-muted h-24 rounded-md" aria-label={label} />;
   const ref = other.points ?? [];
   const values = [...points, ...ref].map((p) => p[1]).concat(limit ? [limit.value] : [], 0);
-  const step = niceStep(Math.max(...values) - Math.min(...values) || 1);
-  const low = Math.floor(Math.min(...values) / step) * step, high = Math.ceil(Math.max(...values) / step) * step;
-  const right = Math.max(points.at(-1)![0], ref.at(-1)?.[0] ?? 0) || 1;
-  const px = (v: number) => (v / right) * 100, py = (v: number) => H - ((v - low) / (high - low)) * H;
+  const top = values.reduce((a, b) => Math.max(a, b)), bottom = values.reduce((a, b) => Math.min(a, b));
+  const step = niceStep(top - bottom || 1);
+  const low = Math.floor(bottom / step) * step;
+  // Só zeros: sobra um passo acima, para a linha ter onde ficar.
+  const high = Math.max(Math.ceil(top / step) * step, low + step);
+  const xs = [...points, ...ref].map((p) => p[0]);
+  const left = xs.reduce((a, b) => Math.min(a, b)), right = xs.reduce((a, b) => Math.max(a, b)), span = right - left || 1;
+  const px = (v: number) => ((v - left) / span) * 100, py = (v: number) => H - ((v - low) / (high - low)) * H;
   const path = (list: Points) => list.map((p, i) => `${i ? "L" : "M"}${px(p[0]).toFixed(2)} ${py(p[1]).toFixed(2)}`).join("");
+  // Sem separador de milhar: o eixo pode ser de anos.
+  const place = (v: number) => `${Math.round(v * 100) / 100}${xUnit ? ` ${xUnit}` : ""}`;
   const ticks = Array.from({ length: Math.round((high - low) / step) + 1 }, (_, i) => low + i * step);
   const text = (v: number) => `${count(Math.round(v * 100) / 100)}${unit ? ` ${unit}` : ""}`;
-  const at = hover.x === null ? null : Math.min(hover.x, right);
-  const here = at === null || at > points.at(-1)![0] + 2 ? null : nearest(points, at);
-  const there = at === null || !ref.length || at > ref.at(-1)![0] + 2 ? null : nearest(ref, at);
+  const at = hover.x === null ? null : Math.max(left, Math.min(hover.x, right));
+  const here = at === null || at > points.at(-1)![0] + span / 50 ? null : nearest(points, at);
+  const there = at === null || !ref.length || at > ref.at(-1)![0] + span / 50 ? null : nearest(ref, at);
   const peak = (list: Points) => list.reduce((a, b) => (b[1] > a[1] ? b : a));
   return (
     <figure className="min-w-0 space-y-1" aria-label={[label, t("agentPanel.chart.max", { name, value: text(peak(points)[1]) }), ref.length > 0 && t("agentPanel.chart.max", { name: reference!.name, value: text(peak(ref)[1]) })].filter(Boolean).join(". ")}>
@@ -91,7 +102,7 @@ export function LineChart({ label, file, x, y, name, unit, xUnit, reference, lim
           {ticks.map((v) => <span key={v} className="absolute right-0 -translate-y-1/2" style={{ top: `${py(v)}%` }}>{count(Math.round(v * 100) / 100)}</span>)}
         </div>
         <div className="relative h-24 min-w-0 flex-1 cursor-crosshair"
-          onPointerMove={(e) => { const box = e.currentTarget.getBoundingClientRect(); hover.set(((e.clientX - box.left) / box.width) * right); }}
+          onPointerMove={(e) => { const box = e.currentTarget.getBoundingClientRect(); hover.set(left + ((e.clientX - box.left) / box.width) * span); }}
           onPointerLeave={() => hover.set(null)}>
           <svg aria-hidden viewBox={`0 0 100 ${H}`} preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible" fill="none">
             {ticks.map((v) => <line key={v} x1="0" x2="100" y1={py(v)} y2={py(v)} className="stroke-line" vectorEffect="non-scaling-stroke" />)}
@@ -103,7 +114,7 @@ export function LineChart({ label, file, x, y, name, unit, xUnit, reference, lim
           {here && <span aria-hidden className="bg-running ring-surface pointer-events-none absolute size-2 -translate-1/2 rounded-pill ring-2" style={{ left: `${px(here[0])}%`, top: `${py(here[1])}%` }} />}
         </div>
       </div>
-      {xUnit && <p aria-hidden className="text-muted-fg flex justify-between pl-10 text-[10px] tabular-nums"><span>0 {xUnit}</span>{at !== null && <span>{Math.round(at)} {xUnit}</span>}<span>{Math.round(right)} {xUnit}</span></p>}
+      <p aria-hidden className="text-muted-fg flex justify-between pl-10 text-[10px] tabular-nums"><span>{place(left)}</span>{at !== null && <span>{place(here?.[0] ?? at)}</span>}<span>{place(right)}</span></p>
     </figure>
   );
 }

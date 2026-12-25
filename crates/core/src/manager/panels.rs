@@ -209,6 +209,24 @@ mod tests {
         assert_eq!(saved(&m).len(), MAX_ANSWERS);
     }
 
+    /// O daemon caiu com a correção no meio: o trabalho já estava pronto.
+    #[test]
+    fn a_queda_na_correcao_nao_vira_falha() {
+        let store = crate::Store::in_memory().unwrap();
+        let id = Uuid::new_v4();
+        let task: Task = serde_json::from_value(json!({
+            "id": id, "agent": "codex", "prompt": "p", "cwd": "/", "status": "running",
+            "created_at": "2026-12-25T10:00:00Z", "started_at": "2026-12-25T10:00:00Z", "finished_at": null, "exit_code": null,
+            "session_id": "s", "cost_usd": null, "summary": "Achei 3 bugs", "retry_of": null,
+        })).unwrap();
+        store.save_task(&task).unwrap();
+        let kind = EventKind::PanelRefused { problems: vec!["x".into()], panels: vec![], attempt: 1, max: 2 };
+        store.append_event(&TaskEvent { task_id: id, seq: 1, ts: chrono::Utc::now(), kind }).unwrap();
+        let m = Manager::with_limits(store, Default::default(), Default::default()).unwrap();
+        let task = m.get_task(id).unwrap();
+        assert_eq!((task.status, task.summary.as_deref(), task.interrupted), (TaskStatus::Completed, Some("Achei 3 bugs"), false));
+    }
+
     #[test]
     fn so_confere_a_conversa_de_quem_fala_com_o_usuario() {
         let task = |change: serde_json::Value| -> Task {

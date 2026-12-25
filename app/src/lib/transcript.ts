@@ -85,6 +85,8 @@ export interface TranscriptMetadata {
   notices?: NoticeLine[];
   /** O turno foi aberto pelo daemon para o agent corrigir um painel da resposta anterior. */
   panelFix?: Omit<PanelRefusal, "panels">;
+  /** O turno foi aberto para corrigir um painel da resposta anterior: o resultado da tarefa continua sendo o dela. */
+  fixesPanel?: true;
   /** Painéis desta resposta que voltaram ao agent com erro: aparecem recolhidos. */
   panelRefused?: PanelRefusal;
   /** O plano inteiro que o agent mandou neste turno (o `todo_list` do Codex); o último vale. */
@@ -216,6 +218,7 @@ export function createTranscript() {
         turn = null;
         pendingWithoutId = [];
         const { message } = ensureAssistant(e);
+        message.metadata = { ...message.metadata, fixesPanel: true };
         // O painel recolhido já conta a correção; sem ele à vista, quem conta é a linha do turno.
         if (wrong && e.panels?.length) {
           wrong.metadata = { ...wrong.metadata, panelRefused: { ...fix, panels: e.panels } };
@@ -464,6 +467,28 @@ export function hasOpenPermission(message: UIMessage): boolean {
 export function openPermission(messages: ReadonlyArray<UIMessage>): PermissionEntry | null {
   const last = messages.findLast((m) => m.role === "assistant");
   return (last && metadataOf(last)?.permissions?.find((p) => !p.decision)) ?? null;
+}
+
+/**
+ * A parte da conversa que é o resultado da tarefa, para ela virar o cartão em vez de repetir o texto. Depois de corrigir um
+ * painel, o resultado é a resposta original com o painel trocado, que não está inteira em lugar nenhum: o cartão é o painel
+ * corrigido. Se a correção não terminou, é a resposta original, uma ou mais mensagens acima.
+ */
+export function resultPlace(messages: ReadonlyArray<UIMessage>, text: string): { id: string; part: number; whole: boolean } | null {
+  const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
+  const wanted = normalize(text);
+  let fixed: { id: string; part: number; whole: boolean } | null = null;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]!;
+    if (m.role !== "assistant") continue;
+    const part = m.parts.findLastIndex((p) => p.type === "text" && normalize(p.content) === wanted);
+    if (part >= 0) return { id: m.id, part, whole: true };
+    if (!metadataOf(m)?.fixesPanel) break;
+    const outcome = turnOf(m)?.outcome;
+    const last = m.parts.findLastIndex((p) => p.type === "text");
+    if (!fixed && last >= 0 && outcome && !outcome.isError) fixed = { id: m.id, part: last, whole: false };
+  }
+  return fixed;
 }
 
 /** O texto das partes de texto de uma mensagem. */

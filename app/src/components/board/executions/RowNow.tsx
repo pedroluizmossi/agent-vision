@@ -1,3 +1,4 @@
+import { panelsAsText } from "@/lib/agent-panel-text";
 import { useTranslation } from "react-i18next";
 import { BrainIcon, MessageSquareIcon, WrenchIcon } from "lucide-react";
 import { isIdle, type TaskSummary } from "@/api";
@@ -44,8 +45,8 @@ export function RowNow({ task, compact = false }: { task: TaskSummary; compact?:
         </p>
       )}
       {!compact && isIdle(task.status) && task.summary && (
-        <p className={cx("truncate", task.status === "failed" ? "text-failed" : "text-muted-fg")} title={task.summary}>
-          {task.summary}
+        <p className={cx("truncate", task.status === "failed" ? "text-failed" : "text-muted-fg")} title={panelsAsText(task.summary)}>
+          {panelsAsText(task.summary)}
         </p>
       )}
     </div>

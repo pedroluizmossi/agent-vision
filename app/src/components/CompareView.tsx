@@ -1,3 +1,4 @@
+import { panelsAsText } from "@/lib/agent-panel-text";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -242,7 +243,7 @@ function Side({ task, name, now, wins }: { task: Task; name: string; now: number
       {task.status === "review" && <MergeButton task={task} name={name} />}
       <div>
         <h2 className="text-muted-fg mb-1 text-xs">{t("compare.result")}</h2>
-        {task.summary ? <Markdown text={task.summary} className="text-sm" /> : <p className="text-muted-fg text-sm">{t("compare.noResult")}</p>}
+        {task.summary ? <Markdown text={panelsAsText(task.summary)} className="text-sm" /> : <p className="text-muted-fg text-sm">{t("compare.noResult")}</p>}
       </div>
     </>
   );

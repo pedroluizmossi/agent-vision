@@ -1,3 +1,4 @@
+import { panelsAsText } from "@/lib/agent-panel-text";
 import { useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -27,7 +28,7 @@ export function defaultComment(task: Task, t: TFunction, mode: CostDisplay = "eq
   const lines = [
     t("sourceComment.header", { agent: AGENT_LABEL[task.agent], status: t(`task.status.${task.status}`) }),
     "",
-    task.summary?.trim() || t("sourceComment.noSummary"),
+    panelsAsText(task.summary?.trim() ?? "") || t("sourceComment.noSummary"),
   ];
   const extra = [
     task.worktree ? t("sourceComment.branch", { branch: task.worktree.branch }) : null,

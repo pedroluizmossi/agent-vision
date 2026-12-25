@@ -1,5 +1,6 @@
 // Os passos da linha do tempo de uma tarefa, montados dos eventos do log. Fica de fora só o que é ruído (`stderr`,
 // `raw`), o que a conversa já mostra (`plan`), o contexto de cada turno (`context`) e o que não vai para o log.
+import { panelsAsText } from "./agent-panel-text";
 import type { CancelledBy, EventKind, SettingChange, TaskStatus } from "@/api";
 import { toolSummary } from "@/lib/format";
 import { QUESTION_TOOL, questionsOf } from "@/lib/questions";
@@ -149,7 +150,7 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
       case "user_message":
         return step("user", event.seq, at, next, { summary: oneLine(event.text) });
       case "message":
-        return step("message", event.seq, at, next, { summary: oneLine(event.text) });
+        return step("message", event.seq, at, next, { summary: oneLine(panelsAsText(event.text)) });
       case "thinking":
         return step("thinking", event.seq, at, next, { summary: oneLine(event.text) });
       case "error":
@@ -157,7 +158,7 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
       case "result":
         if (!modelAtStart) useModel(event.seq, at, event.model);
         return step("result", event.seq, at, at, {
-          summary: oneLine(event.text ?? ""),
+          summary: oneLine(panelsAsText(event.text ?? "")),
           isError: event.is_error,
           costUsd: event.cost_usd,
           durationMs: event.duration_ms,

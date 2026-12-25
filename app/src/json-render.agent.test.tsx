@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
+import { panelsAsText } from "@/lib/agent-panel-text";
 import { panelId, readable } from "@/components/json-render/answer";
 import { previewBody } from "@/components/json-render/Preview";
 import { Transcript } from "@/components/Transcript";
@@ -27,7 +28,7 @@ function show(text: string, taskId?: string) {
 }
 const fence = (code: string) => `Veja:\n\n\`\`\`spec\n${code}\n\`\`\``;
 
-beforeEach(async () => { await i18n.changeLanguage("pt-BR"); });
+beforeEach(async () => { vi.spyOn(api, "task").mockResolvedValue({ ...taskDefaults, id: "t1" } as unknown as Task); await i18n.changeLanguage("pt-BR"); });
 
 test("o formulário do painel só manda a mensagem no clique", async () => {
   const send = vi.spyOn(api, "sendMessage").mockResolvedValue({ id: "t1" } as Task);
@@ -42,7 +43,7 @@ test("o formulário do painel só manda a mensagem no clique", async () => {
 });
 
 test("o painel respondido fica travado com o que foi preenchido, e dá para responder de novo", async () => {
-  const id = panelId(FORM);
+  const id = `${panelId(FORM)}-a-1`;
   const answered = { ...taskDefaults, id: "t1", panel_answers: [{ id, values: { nome: "Ana", aba: "b" }, at: "2026-12-01T00:01:00Z" }] } as unknown as Task;
   vi.spyOn(api, "task").mockResolvedValue(answered);
   const send = vi.spyOn(api, "sendMessage").mockClear().mockResolvedValue(answered);
@@ -119,7 +120,7 @@ test("o painel que chegou aos poucos responde com a marca do texto inteiro", asy
   await waitFor(() => expect(screen.queryByText(/chegando/)).toBeNull());
   fireEvent.click(await screen.findByRole("button", { name: "Enviar" }));
   await waitFor(() => expect(send).toHaveBeenCalledOnce());
-  expect(send.mock.calls[0]![2]?.panel?.id).toBe(panelId(FORM));
+  expect(send.mock.calls[0]![2]?.panel?.id).toBe(`${panelId(FORM)}-a-2`);
 });
 
 test("sem tarefa, o botão do painel fica desligado", async () => {
@@ -195,4 +196,137 @@ test("o que o painel manda se lê sem JSON", () => {
   expect(readable({ titulo: "Bug", sempre: true, notas: "" }, "sim", "não")).toBe("- titulo: Bug\n- sempre: sim\n- notas: —");
   expect(readable([{ id: "x1", nome: "Testes", feito: false }, "solto"], "sim", "não")).toBe("1. nome: Testes; feito: não\n2. solto");
   expect(readable({ passos: [{ nome: "a" }] }, "sim", "não")).toBe("- passos:\n  1. nome: a");
+});
+
+const at = "2026-12-01T00:00:00Z";
+const says = (seq: number, text: string) => ({ seq, ts: at, type: "message" as const, text });
+const asks = (seq: number, text = "mostre") => ({ seq, ts: at, type: "user_message" as const, text });
+const done = (seq: number, text: string, is_error = false) => ({ seq, ts: at, type: "result" as const, text, is_error, cost_usd: null, duration_ms: null }) as never;
+function chat(events: Parameters<ReturnType<typeof createTranscript>["update"]>[0], props: Partial<Parameters<typeof Transcript>[0]> = {}, taskId = "t2") {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = (more: typeof props = {}) => <QueryClientProvider client={client}><Transcript messages={createTranscript().update(events)} running={false} taskId={taskId} {...props} {...more} /></QueryClientProvider>;
+  const shown = render(view());
+  return { ...shown, again: (more: typeof props) => shown.rerender(view(more)) };
+}
+const name = () => screen.findByRole<HTMLInputElement>("textbox", { name: "Nome" });
+
+test("o que foi digitado continua quando a tarefa termina e quando se volta à conversa", async () => {
+  const text = fence(FORM);
+  const { again, unmount } = chat([asks(1), says(2, text)], {}, "rascunho");
+  fireEvent.change(await name(), { target: { value: "Ana" } });
+  again({ result: { text, failed: false } });
+  expect(await screen.findByRole("region", { name: "Resultado" })).toBeTruthy();
+  expect((await name()).value).toBe("Ana");
+  unmount();
+  chat([asks(1), says(2, text)], {}, "rascunho");
+  expect((await name()).value).toBe("Ana");
+});
+
+test("o mesmo formulário mandado de novo é outro painel", async () => {
+  vi.spyOn(api, "task").mockResolvedValue({ ...taskDefaults, id: "t2", panel_answers: [{ id: `${panelId(FORM)}-a-2`, values: { nome: "Ana", aba: "a" }, at }] } as unknown as Task);
+  chat([asks(1), says(2, fence(FORM)), asks(3), says(4, fence(FORM))]);
+  expect(await screen.findByText(/respondido/)).toBeTruthy();
+  const [first, second] = screen.getAllByRole<HTMLInputElement>("textbox", { name: "Nome" });
+  await waitFor(() => expect(first!.disabled).toBe(true));
+  expect([second!.disabled, second!.value]).toEqual([false, ""]);
+});
+
+test("com o painel chegando dá para preencher, mas não para enviar", async () => {
+  const text = fence(FORM);
+  const messages = withPartial(createTranscript().update([asks(1)]), { task_id: "t2", seq: 1, thinking: false, text: text.slice(0, text.indexOf('{"op":"add","path":"/elements/so"')) });
+  chat([], { messages, running: true });
+  expect((await name()).disabled).toBe(false);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Enviar" }).disabled).toBe(true);
+});
+
+const STEPS = [
+  add("/root", "r"),
+  add("/state", { etapa: 1, enviado: false }),
+  add("/elements/r", el("Stack", {}, ["v", "e", "um", "ok"])),
+  add("/elements/v", el("Button", { label: "Voltar" }, [], { on: { press: { action: "setState", params: { statePath: "/etapa", value: 0 } } } })),
+  add("/elements/e", el("Button", { label: "Enviar" }, [], { on: { press: [{ action: "reply", params: { text: "segue" } }, { action: "setState", params: { statePath: "/enviado", value: true } }] } })),
+  add("/elements/um", el("Text", { text: "etapa zero" }, [], { visible: { $state: "/etapa", eq: 0 } })),
+  add("/elements/ok", el("Text", { text: "obrigado" }, [], { visible: { $state: "/enviado" } })),
+].join("\n");
+
+test("depois do envio, o obrigado fica e dá para navegar no painel travado", async () => {
+  const send = vi.spyOn(api, "sendMessage").mockClear().mockImplementation(async (_id, _text, options) =>
+    ({ ...taskDefaults, id: "t2", panel_answers: [{ ...options!.panel!, at }] }) as unknown as Task);
+  chat([asks(1), says(2, fence(STEPS))]);
+  fireEvent.click(await screen.findByRole("button", { name: "Enviar" }));
+  expect(await screen.findByText(/respondido/)).toBeTruthy();
+  expect(send.mock.calls[0]![2]!.panel!.values).toEqual({ etapa: 1, enviado: true });
+  expect(screen.getByText("obrigado")).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Enviar" }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Voltar" }));
+  expect(await screen.findByText("etapa zero")).toBeTruthy();
+});
+
+test("se o envio falha, o obrigado some e dá para tentar de novo", async () => {
+  vi.spyOn(api, "sendMessage").mockClear().mockRejectedValue(new Error("sem rede"));
+  chat([asks(1), says(2, fence(STEPS))]);
+  const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Enviar" });
+  fireEvent.click(button);
+  await waitFor(() => expect(api.sendMessage).toHaveBeenCalledOnce());
+  await waitFor(() => expect(screen.queryByText("obrigado")).toBeNull());
+  await waitFor(() => expect(button.disabled).toBe(false));
+});
+
+test("o raciocínio do agent não vira painel", async () => {
+  chat([asks(1), { seq: 2, ts: at, type: "thinking", text: fence(FORM) }, says(3, "pronto")], { level: "thinking" });
+  fireEvent.click((await screen.findAllByRole("button", { name: /Pensa|Racioc/ }))[0]!);
+  await screen.findByText(/elements\/n/);
+  expect(screen.queryByRole("textbox", { name: "Nome" })).toBeNull();
+});
+
+const chart = (file: string) => fence([add("/root", "r"), add("/elements/r", el("LineChart", { label: "Tempo", file, x: "x", y: "y", name: "Agora" }))].join("\n"));
+const lines = (container: HTMLElement) => [...container.querySelectorAll("path.stroke-running")].map((p) => p.getAttribute("d"));
+
+test("o gráfico usa a largura toda numa série de anos e desenha a linha de zeros", async () => {
+  vi.spyOn(api, "taskFile").mockImplementation(async (_id, file) => ({ text: JSON.stringify({ x: [2020, 2023, 2026], y: file === "z.json" ? [0, 0, 0] : [1, 2, 3], v: [] }) }));
+  const { container } = chat([asks(1), says(2, `${chart("a.json")}\n\n${chart("z.json")}`)]);
+  await waitFor(() => expect(lines(container)).toHaveLength(2));
+  const [years, zeros] = lines(container);
+  expect(years).toMatch(/^M0\.00 .*L50\.00 .*L100\.00 /);
+  expect(zeros).toBe("M0.00 100.00L50.00 100.00L100.00 100.00");
+  expect(screen.getAllByText("2020")).toHaveLength(2);
+});
+
+test("a mensagem nova lê de novo o arquivo que o agent regravou", async () => {
+  let version = 0;
+  const read = vi.spyOn(api, "taskFile").mockClear().mockImplementation(async () => ({ text: JSON.stringify({ x: [0, 1], y: [0, ++version * 10] }) }));
+  chat([asks(1), says(2, chart("a.json")), asks(3), says(4, chart("a.json"))]);
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  expect(await screen.findByRole("figure", { name: /máximo de 20/ })).toBeTruthy();
+});
+
+test("depois da correção, o cartão do resultado é o painel corrigido, sem repetir a resposta", async () => {
+  const [bad, good] = ["velho", "novo"].map((text) => fence([add("/root", "r"), add("/elements/r", el("Text", { text }))].join("\n")).replace("Veja:", `Achei 3 bugs (${text}):`));
+  const refused = { seq: 4, ts: at, type: "panel_refused" as const, problems: ["x"], panels: [], attempt: 1, max: 2 };
+  const { unmount } = chat([asks(1), says(2, bad!), done(3, bad!), refused, says(5, good!), done(6, good!)], { result: { text: "Achei 3 bugs, com o painel trocado", failed: false } });
+  const card = await screen.findByRole("region", { name: "Resultado" });
+  await waitFor(() => expect(card.textContent).toContain("Achei 3 bugs (novo)"));
+  expect(screen.getAllByText("novo")).toHaveLength(1);
+  unmount();
+  // A correção não terminou: o resultado é a resposta original, no lugar dela.
+  chat([asks(1), says(2, bad!), done(3, bad!), refused, done(5, "529", true)], { result: { text: bad!, failed: false } });
+  await screen.findByRole("region", { name: "Resultado" });
+  expect(await screen.findAllByText(/Achei 3 bugs/)).toHaveLength(1);
+});
+
+test("copiar a resposta leva texto, e não o JSON do painel", () => {
+  const code = [
+    add("/root", "r"), add("/state", { nome: "Ana", itens: [{ n: "um" }, { n: "dois" }] }),
+    add("/elements/r", el("Stack", {}, ["m", "t", "i", "l", "b", "ok"])),
+    add("/elements/ok", el("Text", { text: "obrigado" }, [], { visible: { $state: "/enviado" } })),
+    add("/elements/m", el("Metric", { label: "Testes", value: 42, detail: "3 novos" })),
+    add("/elements/t", el("Table", { columns: ["A", "B"], rows: [["x|y", 1]] })),
+    add("/elements/i", el("Input", { label: "Nome", value: { $bindState: "/nome" } })),
+    add("/elements/l", el("Stack", {}, ["x"], { repeat: { statePath: "/itens" } })),
+    add("/elements/x", el("Badge", { label: { $item: "n" } })),
+    add("/elements/b", el("Button", { label: "Enviar" })),
+  ].join("\n");
+  expect(panelsAsText(`${fence(code)}\n\nFim.`)).toBe("Veja:\n\n- Testes: **42** (3 novos)\n\n| A | B |\n| --- | --- |\n| x\\|y | 1 |\n\n- Nome: Ana\n- um\n- dois\n\nFim.");
+  const rpm = fence("Name: av");
+  expect(panelsAsText(rpm)).toBe(rpm);
 });

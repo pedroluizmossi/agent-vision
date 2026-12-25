@@ -60,10 +60,14 @@ function AgentImage({ src, alt }: { src: string; alt: string }) {
   );
 }
 
-export function TaskImage({ taskId, source, alt, local = false }: { taskId: string; source: string; alt: string; local?: boolean }) {
+export function TaskImage({ taskId, source, alt, local = false, version = null }: {
+  taskId: string; source: string; alt: string; local?: boolean;
+  /** O que muda quando o mesmo caminho pode ter outro conteúdo (a mensagem que mostra a imagem). */
+  version?: string | null;
+}) {
   const { t } = useTranslation();
   const image = useQuery({
-    queryKey: [local ? "task-file-image" : "task-remote-image", taskId, source],
+    queryKey: [local ? "task-file-image" : "task-remote-image", taskId, source, version],
     queryFn: () => local ? api.taskFileImage(taskId, source) : api.taskRemoteImage(taskId, source),
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 60_000,

@@ -732,6 +732,13 @@ impl Manager {
                 store.close_turn(&mut task, TaskStatus::Completed, None, None)?;
                 continue;
             }
+            // Só a correção de um painel ficou pela metade: o trabalho já estava pronto, e o resultado continua gravado.
+            if matches!(store.turn_messages(task.id)?.first().map(|e| &e.kind), Some(crate::model::EventKind::PanelRefused { .. })) {
+                task.finished_at = Some(Utc::now());
+                task.waiting = None;
+                store.close_turn(&mut task, TaskStatus::Completed, None, None)?;
+                continue;
+            }
             let seq = store.last_seq(task.id)?;
             let failed = crate::model::EventKind::Status { status: TaskStatus::Failed, cancelled_by: None };
             for (seq, kind) in (seq + 1..).zip([crate::model::EventKind::Interrupted, failed]) {

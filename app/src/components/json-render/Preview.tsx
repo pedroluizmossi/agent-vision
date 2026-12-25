@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/api";
 import { AgentImageTask } from "@/components/AgentImage";
-import { isInside } from "@/lib/agent-panel";
+import { isInside, PanelPlace } from "@/lib/agent-panel";
 import { useAppearance } from "./use-appearance";
 
 const MAX_HTML = 128 * 1024;
@@ -42,6 +42,7 @@ function themeOf(appearance: string) {
 export function Preview({ file, label, height }: { file: string; label: string; height?: number | null }) {
   const { t } = useTranslation();
   const task = useContext(AgentImageTask);
+  const place = useContext(PanelPlace);
   const appearance = useAppearance();
   const frame = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
@@ -49,7 +50,7 @@ export function Preview({ file, label, height }: { file: string; label: string; 
   const [broken, setBroken] = useState<string | null>(null);
   const allowed = isInside(file);
   const { data, error } = useQuery({
-    queryKey: ["spec-preview", task, file],
+    queryKey: ["spec-preview", task, file, place],
     queryFn: async () => (await api.taskFile(task!, file)).text,
     enabled: !!task && allowed,
     staleTime: Number.POSITIVE_INFINITY,

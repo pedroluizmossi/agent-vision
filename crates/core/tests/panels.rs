@@ -51,6 +51,13 @@ impl Scene {
         self.mgr.submit(spec).unwrap()
     }
 
+    /// O turno `turn` acaba com um erro da API.
+    fn fails_at(&self, turn: u32) {
+        let init = json!({ "type": "system", "subtype": "init", "session_id": "s", "model": "m" });
+        let end = json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "result": "API Error: 529 overloaded", "session_id": "s", "total_cost_usd": 0.0 });
+        std::fs::write(self.dir.join(format!("r{turn}")), format!("{init}\n{end}\n")).unwrap();
+    }
+
     fn go(&self) {
         std::fs::write(self.dir.join("go"), "").unwrap();
     }
@@ -153,4 +160,27 @@ async fn a_correcao_nao_reabre_a_tarefa_concluida() {
     s.go();
     assert!(refused(&s.stops_at(task.id, 1).await).is_empty());
     assert!(s.mgr.get_task(task.id).unwrap().closed_at.is_some());
+}
+
+#[tokio::test]
+async fn a_correcao_que_falha_nao_desfaz_a_tarefa_pronta() {
+    let s = Scene::new(&[panel(true), panel(false)]);
+    s.fails_at(2);
+    s.go();
+    let task = s.submit();
+    let events = s.stops_at(task.id, 2).await;
+    let task = s.mgr.get_task(task.id).unwrap();
+    assert_eq!((task.status, task.failure), (av_core::TaskStatus::Completed, None));
+    assert_eq!(task.summary.as_deref(), Some(panel(true).as_str()));
+    assert!(events.iter().any(|e| matches!(e, EventKind::Notice { text } if text.contains("não terminou"))));
+}
+
+#[tokio::test]
+async fn a_correcao_mantem_o_resultado_e_troca_o_painel() {
+    let found = |lost| panel(lost).replace("Pronto:", "Achei 3 bugs no login:");
+    let s = Scene::new(&[found(true), panel(false)]);
+    s.go();
+    let task = s.submit();
+    s.stops_at(task.id, 2).await;
+    assert_eq!(s.mgr.get_task(task.id).unwrap().summary, Some(found(false)));
 }

@@ -34,8 +34,11 @@ Ao clicar num botão de enviar, o que você preencheu vai para o agent como uma 
 - **Painel com erro volta para o agent.** Se faltar um elemento, um arquivo ou o botão que envia o formulário, o agent-vision
   pede a correção num turno a mais. O painel com erro vira a linha “O painel tinha erro, e o agent recebeu o pedido de
   correção”, e o corrigido aparece abaixo. Abra a linha para ver os problemas e o painel recusado. São até duas correções seguidas, e `AV_PANEL_FIXES` [muda esse limite](ambiente.md).
-- **Painel respondido fica travado**, com o que você preencheu, também depois de fechar o app. Para mandar outra resposta, use
+- **Painel respondido fica travado**, com o que você preencheu, também depois de fechar o app. Abas e botões que só mudam o
+  que aparece continuam funcionando. Para mandar outra resposta, use
   **Responder de novo**. Se a resposta ainda está na fila e você a tira de lá, o painel volta a valer.
+- **A correção não mexe no que já estava pronto.** O resultado da tarefa só troca o painel. Se a correção falhar ou você a
+  interromper, a tarefa continua concluída, com o mesmo resultado.
 - **Você passa na frente.** Se houver uma mensagem sua na fila, ela sai no lugar da correção.
 
 ## Limites de hoje
@@ -44,7 +47,9 @@ Ao clicar num botão de enviar, o que você preencheu vai para o agent como uma 
   ali, escreva os dados numa mensagem.
 - Bibliotecas de fora, como o React, não carregam na prévia.
 - A correção só vale nas suas conversas e tarefas. Subtarefas, revisões, bots, workflows e itens planejados ficam de fora.
-- O que você preencheu e ainda não enviou se perde ao recarregar a página.
+- O que você preencheu e ainda não enviou continua ao trocar de conversa, mas se perde ao recarregar a página.
+- Gráfico, imagem e prévia são lidos quando a mensagem aparece. Ao recarregar a página, um painel antigo mostra a versão
+  atual do arquivo.
 
 ## Instruções para o agent
 

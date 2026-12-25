@@ -467,7 +467,10 @@ impl Manager {
         task.status = TaskStatus::Queued;
         task.finished_at = None;
         task.exit_code = None;
-        task.summary = None;
+        // A correção de um painel não refaz o trabalho: o resultado continua valendo até ela terminar.
+        if !matches!(origin, TurnOrigin::Panel(_)) {
+            task.summary = None;
+        }
         task.interrupted = false;
         task.turns += 1;
         let mut seq = self.inner.store.last_seq(id)?;

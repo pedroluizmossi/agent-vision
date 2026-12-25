@@ -5,6 +5,12 @@ const PANEL = /(?:^|\n)[ \t]*(?:`{3,}|~{3,})spec[^\n]*\n\s*\{\s*"(?:op|root|stat
 /** Os painéis de uma resposta que o daemon recusou (por `panelId`) e o que ele pediu ao agent. */
 export interface PanelRefusal { panels: string[]; problems: string[]; attempt: number; max: number }
 
+/**
+ * A mensagem que está sendo desenhada, pelo id dela. É parte da identidade do painel (o mesmo formulário mandado duas
+ * vezes são dois) e, sem ela, nada vira painel: o raciocínio do agent mostra o bloco como código.
+ */
+export const PanelPlace = createContext<string | null>(null);
+
 /** O que foi recusado na resposta que está sendo desenhada. */
 export const RefusedPanels = createContext<PanelRefusal | null>(null);
 

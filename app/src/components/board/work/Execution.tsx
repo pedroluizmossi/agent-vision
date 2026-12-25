@@ -1,3 +1,4 @@
+import { panelsAsText } from "@/lib/agent-panel-text";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { isSettled, type Task } from "@/api";
@@ -31,7 +32,7 @@ export function Execution({ id, className }: { id: string; className?: string })
     ? activity?.text || t(`board.activity.${activity?.kind ?? "starting"}`)
     : task.status === "failed" && task.failure
       ? t(`failure.${task.failure}.title`)
-      : isSettled(task.status) ? task.summary : null;
+      : isSettled(task.status) ? panelsAsText(task.summary ?? "") : null;
   return (
     <div className={cx("bg-muted/60 flex min-w-0 flex-col gap-1 rounded-md px-2 py-1.5 text-xs", className)}>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">

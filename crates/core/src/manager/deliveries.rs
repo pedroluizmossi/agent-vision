@@ -96,9 +96,16 @@ impl Manager {
     /// O que vem depois de um turno fechado: os efeitos de assentar, as entregas que chegaram enquanto ele
     /// rodava e, por último, a fila do usuário.
     pub(super) fn turn_ended(&self, task: &Task, work_done: bool) {
+        self.turn_ended_with(task, work_done, true);
+    }
+
+    /// `check_panels`: falso depois de uma correção que não terminou, que não se tenta de novo sozinha.
+    pub(super) fn turn_ended_with(&self, task: &Task, work_done: bool, check_panels: bool) {
         self.settled(task, work_done);
         self.deliver(task.id);
-        self.fix_panel(task);
+        if check_panels {
+            self.fix_panel(task);
+        }
         self.deliver_queued(task.id);
         if task.status.succeeded() && (task.parent_id.is_none() || task.meta.contains_key(crate::assistant::META_FROM)) {
             self.resume_lead(task.id);

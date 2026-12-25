@@ -1,4 +1,4 @@
-import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { MessagePart, UIMessage } from "@tanstack/ai";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -41,7 +41,7 @@ import { fileChanges, inputFiles, workCounts, workKind, type FileChange, type Wo
 import { cost, count, elapsed, shortId, timeOfDay, toolSummary } from "@/lib/format";
 import { attachmentLabel, canOpenInTab, isImage, useAttachment } from "@/lib/attachments";
 import { useTaskPartial } from "@/lib/daemon";
-import { withPartial, type TranscriptMessage, hasOpenPermission, messageText, metadataOf, turnOf, type NoticeLine, type PermissionEntry, type TechnicalLine } from "@/lib/transcript";
+import { resultPlace, withPartial, type TranscriptMessage, hasOpenPermission, messageText, metadataOf, turnOf, type NoticeLine, type PermissionEntry, type TechnicalLine } from "@/lib/transcript";
 import type { Attachment, ToolImage } from "@/api";
 import { CodeBlock, Markdown, MarkdownComponents } from "./Content";
 import { ActionMenu, copyText } from "./menus/ActionMenu";
@@ -56,7 +56,8 @@ import { isEditPreview, ToolEdit } from "./EditPreview";
 import { ChangeRoots, ChangedFilesList, ChangedFilesTotals } from "./ChangedFiles";
 import { ProposalFolder, ServiceProposal } from "./ServiceProposal";
 import { permissionPreview, TRANSCRIPT_LINES } from "@/lib/permissions";
-import { RefusedPanels } from "@/lib/agent-panel";
+import { PanelPlace, RefusedPanels } from "@/lib/agent-panel";
+import { panelsAsText } from "@/lib/agent-panel-text";
 import { AgentImageTask, agentMarkdownComponents } from "./AgentImage";
 
 type ToolCall = Extract<MessagePart, { type: "tool-call" }>;
@@ -125,12 +126,13 @@ interface Props {
   openAt?: string;
 }
 
+/** A mensagem de cada item da conversa. Só o texto do agent a repassa como `PanelPlace`. */
+const MessageId = createContext<string | null>(null);
+
 type AgentLink = (name: string) => NodeRef | null;
 
 /** Cor do agent pelo nome, a mesma da aba Comunicação. */
 const agentColor = (name: string) => ({ "--chat": participantColor(name) }) as CSSProperties;
-
-const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /** Isola a atualização do texto ao vivo do restante da tela. */
 export function LiveTranscript({ messages, streaming, ...props }: Omit<Props, "messages"> & {
@@ -157,9 +159,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
   const openedIds = opened.current;
   const last = messages.findLast((m) => m.role === "assistant");
   // O resumo costuma ser a última resposta do agent: ela vira o cartão, sem repetir o texto.
-  const resultPart = result && last
-    ? last.parts.findLastIndex((p) => p.type === "text" && normalize(p.content) === normalize(result.text))
-    : -1;
+  const place = result ? resultPlace(messages, result.text) : null;
   const placed = useMemo(() => placeByTime(messages.map((m) => m.createdAt), extras ?? []), [messages, extras]);
   const allToolImages = useMemo(() => {
     const names: string[] = [];
@@ -213,7 +213,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
                 {m.role === "user" ? (
                   <UserMessage message={m} agentLink={agentLink} taskId={taskId} />
                 ) : (
-                  <RefusedPanels value={metadataOf(m)?.panelRefused ?? null}>
+                  <MessageId value={m.id}><RefusedPanels value={metadataOf(m)?.panelRefused ?? null}>
                     <AssistantMessage
                       message={m}
                       running={running && m.id === last?.id}
@@ -226,23 +226,25 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
                       // Só o turno em andamento (a última resposta) responde: pedido aberto de um turno anterior ficou sem decisão.
                       answerTask={running && taskId && m.id === last?.id && hasOpenPermission(m) ? taskId : undefined}
                       docked={permissionDock}
-                      result={m.id === last?.id && resultPart >= 0 && !result?.reply ? { part: resultPart, value: result! } : null}
+                      result={m.id === place?.id && !result?.reply ? { part: place.part, value: result!, whole: place.whole } : null}
                     />
-                  </RefusedPanels>
+                  </RefusedPanels></MessageId>
                 )}
                 {metadataOf(m)?.rewound && <RewoundRow files={metadataOf(m)!.rewound!.files} />}
               </li>
               {extrasAt(index)}
             </Fragment>
           ))}
-          {result && resultPart < 0 && (
+          {result && !place && (
             <li>
+              <MessageId value={last?.id ?? null}>
               {result.reply ? (
                 <div className="flex flex-col gap-2.5">
                   <TextPart text={result.text} live={false} caret={false} busy={false} />
-                  <CopyButton text={result.text} label={t("transcript.copyMessage")} className="self-start" />
+                  <CopyButton text={panelsAsText(result.text)} label={t("transcript.copyMessage")} className="self-start" />
                 </div>
               ) : <ResultCard result={result} />}
+              </MessageId>
             </li>
           )}
           {awaiting > 0 && (
@@ -384,8 +386,10 @@ function NoticeRow({ notice }: { notice: NoticeLine }) {
   );
 }
 
-function ResultCard({ result }: { result: TaskResult }) {
+/** `shown`: o que o cartão mostra quando não é o resultado inteiro. */
+function ResultCard({ result, shown }: { result: TaskResult; shown?: string }) {
   const { t } = useTranslation();
+  const copy = panelsAsText(result.text);
   const title = t(result.failed ? "task.reason" : "task.result");
   return (
     <section
@@ -400,10 +404,10 @@ function ResultCard({ result }: { result: TaskResult }) {
         {result.failed ? <XCircleIcon aria-hidden className="size-4" /> : <CheckCircle2Icon aria-hidden className="size-4" />}
         <h3>{title}</h3>
         <span className="ms-auto">
-          <CopyButton text={result.text} label={t(result.failed ? "task.copyReason" : "task.copyResult")} />
+          <CopyButton text={copy} label={t(result.failed ? "task.copyReason" : "task.copyResult")} />
         </span>
       </header>
-      <MessageMenu text={result.text}><Markdown text={result.text} /></MessageMenu>
+      <MessageMenu text={copy}><AgentText text={shown ?? result.text} /></MessageMenu>
     </section>
   );
 }
@@ -649,7 +653,8 @@ const AssistantMessage = memo(function AssistantMessage({
   arrived: boolean;
   animateNew: boolean;
   level: TranscriptLevel;
-  result: { part: number; value: TaskResult } | null;
+  /** `whole`: a parte é o resultado inteiro, e não só o painel corrigido dele. */
+  result: { part: number; value: TaskResult; whole: boolean } | null;
   agentLink?: AgentLink;
   /** A tarefa da conversa: as imagens das ferramentas vêm da pasta de anexos dela. */
   taskId?: string;
@@ -664,7 +669,7 @@ const AssistantMessage = memo(function AssistantMessage({
   );
   const turn = turnOf(message);
   const streaming = metadataOf(message)?.streaming;
-  const copyText = messageText(message);
+  const copyText = panelsAsText(messageText(message));
   // O que o turno mudou nos arquivos, num resumo só no fim do turno (ou da mensagem, quando o histórico não traz o
   // fim, como em sessões locais); só a chamada que falhou fica de fora.
   const changes = turn?.outcome || !running
@@ -720,7 +725,7 @@ const AssistantMessage = memo(function AssistantMessage({
         return {
           key,
           node: i === result?.part
-            ? <ResultCard key={key} result={result.value} />
+            ? <ResultCard key={key} result={result.value} shown={result.whole ? undefined : part.content} />
             : <TextPart key={key} text={part.content} live={isNew(i)} caret={false} busy={false} />,
         };
       case "thinking":
@@ -992,6 +997,11 @@ function WorkGroup({ calls, live, children }: { calls: WorkInfo[]; live: boolean
   );
 }
 
+/** O Markdown da resposta: o único lugar em que um bloco `spec` vira painel. */
+function AgentText(props: { text: string; live?: boolean; caret?: boolean }) {
+  return <PanelPlace value={useContext(MessageId)}><Markdown {...props} /></PanelPlace>;
+}
+
 /** Um texto do agent; o mesmo componente serve à resposta ao vivo e ao texto gravado que a substitui. */
 function TextPart({ text, live, caret, busy }: { text: string; live: boolean; caret: boolean; busy: boolean }) {
   // Uma parte já recebida só anima na entrada. O Streamdown bloqueia as ações e segue a rolagem
@@ -1004,7 +1014,7 @@ function TextPart({ text, live, caret, busy }: { text: string; live: boolean; ca
   }, [live, busy]);
   return (
     <div aria-live={busy ? "polite" : undefined} aria-busy={busy || undefined}>
-      <MessageMenu text={text}><Markdown text={text} live={live && (busy || !entered)} caret={caret} /></MessageMenu>
+      <MessageMenu text={busy ? text : panelsAsText(text)}><AgentText text={text} live={live && (busy || !entered)} caret={caret} /></MessageMenu>
     </div>
   );
 }

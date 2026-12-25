@@ -37,3 +37,10 @@ it("nunca deixa passar um watch, nem escondido em props", () => {
 });
 // A mesma marca está em `panels.rs` (`a_marca_e_a_mesma_do_app`): por ela o app sabe qual painel o daemon recusou.
 it("a marca do painel é a mesma do daemon", () => expect(panelId('{"op":"add","path":"/root","value":"ação 🎢"}\n')).toBe("937e59328ba33fc9"));
+
+// Os mesmos casos rodam no daemon (`o_daemon_e_o_app_concordam`). `daemonOnly`: desenha, mas não serve para nada, e só ele avisa.
+const CASES = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../crates/core/src/panels/cases.json"), "utf8")) as { name: string; ok: boolean; code: string; daemonOnly?: boolean }[];
+it.each(CASES)("concorda com o daemon: $name", ({ ok, code, daemonOnly }) => {
+  const spec = compile(code);
+  expect(!!spec && check(spec).error === null).toBe(ok || !!daemonOnly);
+});

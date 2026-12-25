@@ -31,6 +31,8 @@ pub const MAX_PROBLEMS: usize = 8;
 const MAX_PROBLEM: usize = 240;
 /// Maior arquivo de dados que a conferência abre; o app lê até o limite da rota de arquivos.
 const MAX_DATA: u64 = 4 * 1024 * 1024;
+/// Maior arquivo que a prévia do app mostra (`MAX_HTML`).
+const MAX_HTML: u64 = 128 * 1024;
 const MAX_DEPTH: usize = 40;
 /// Partes de um `path`. Sem este teto, um bloco pequeno monta um valor tão fundo que percorrê-lo estoura a pilha do daemon.
 const MAX_PATH: usize = 32;
@@ -105,6 +107,40 @@ pub fn id(code: &str) -> String {
     a = (a ^ (a >> 16)).wrapping_mul(2_246_822_507) ^ (b ^ (b >> 13)).wrapping_mul(3_266_489_909);
     b = (b ^ (b >> 16)).wrapping_mul(2_246_822_507) ^ (a ^ (a >> 13)).wrapping_mul(3_266_489_909);
     format!("{b:08x}{a:08x}")
+}
+
+/// A resposta com os painéis corrigidos no lugar dos recusados (`wrong`, por [`id`]): a correção troca o painel, e não o que
+/// o agent tinha escrito em volta. Correção sem painel nenhum entra no fim, como texto.
+pub fn replace_panels(answer: &str, wrong: &[String], fix: &str) -> String {
+    let mut fixed = blocks(fix).into_iter().peekable();
+    if fixed.peek().is_none() {
+        return format!("{}\n\n{}", answer.trim_end(), fix.trim()).trim().to_owned();
+    }
+    let parts = split(answer);
+    let is_wrong = |part: &Part| matches!(part, Part::Panel(code) if wrong.contains(&id(code)));
+    let mut left = parts.iter().filter(|part| is_wrong(part)).count();
+    let mut out = String::new();
+    let put = |out: &mut String, code: &str| {
+        // A cerca precisa ser maior que qualquer uma dentro do bloco.
+        let ticks = "`".repeat(code.split(|c| c != '`').map(str::len).max().unwrap_or(0).max(2) + 1);
+        out.push_str(&format!("{ticks}spec\n{}\n{ticks}\n", code.trim_end()));
+    };
+    for part in &parts {
+        match part {
+            Part::Text(text) => out.push_str(text),
+            Part::Panel(_) if is_wrong(part) => {
+                left -= 1;
+                let take = if left == 0 { usize::MAX } else { 1 };
+                fixed.by_ref().take(take).for_each(|code| put(&mut out, &code));
+            }
+            Part::Panel(code) => put(&mut out, code),
+        }
+    }
+    fixed.for_each(|code| {
+        out.push('\n');
+        put(&mut out, &code);
+    });
+    out.trim().to_owned()
 }
 
 enum Part {
@@ -251,7 +287,11 @@ fn compile(code: &str, problems: &mut Problems) -> Option<Spec> {
         }
         elements.insert(id, element);
     }
-    Some(Spec { root, elements, state: doc["state"].take() })
+    let state = doc["state"].take();
+    if !state.is_null() && !state.is_object() {
+        problems.add("/state precisa ser um objeto".into());
+    }
+    Some(Spec { root, elements, state })
 }
 
 fn apply(doc: &mut Value, line: &str) -> Result<(), String> {
@@ -277,7 +317,7 @@ fn apply(doc: &mut Value, line: &str) -> Result<(), String> {
         }
     }
     match op.as_str() {
-        "add" | "replace" => set(doc, &keys, value.ok_or("falta `value`")?),
+        "add" | "replace" => set(doc, &keys, value.ok_or("falta `value`")?, op == "add"),
         "remove" => remove(doc, &keys),
         _ => return Err(format!("op `{op}` não existe; use add, replace ou remove")),
     }
@@ -287,7 +327,8 @@ fn apply(doc: &mut Value, line: &str) -> Result<(), String> {
     }
 }
 
-fn set(doc: &mut Value, keys: &[String], value: Value) {
+/// `insert`: numa lista, `add` abre espaço e `replace` troca, como no JSON Patch que o app segue.
+fn set(doc: &mut Value, keys: &[String], value: Value, insert: bool) {
     let (last, parents) = keys.split_last().expect("path conferido");
     let mut at = doc;
     for key in parents {
@@ -306,6 +347,7 @@ fn set(doc: &mut Value, keys: &[String], value: Value) {
     }
     match at {
         Value::Array(list) => match last.parse::<usize>() {
+            Ok(i) if i < list.len() && insert => list.insert(i, value),
             Ok(i) if i < list.len() => list[i] = value,
             _ => list.push(value),
         },
@@ -369,6 +411,12 @@ impl Checker<'_> {
         for text in why {
             self.problems.add(format!("`{id}` ({kind}): {text}"));
         }
+        if element.get("children").is_some_and(|c| !c.as_array().is_some_and(|list| list.iter().all(Value::is_string))) {
+            self.problems.add(format!("`{id}`: children precisa ser uma lista de ids"));
+        }
+        if element.get("visible").is_some_and(|v| !is_condition(v)) {
+            self.problems.add(format!("`{id}`: `visible` inválido; use {{\"$state\":\"/campo\",\"eq\":valor}}, true ou false"));
+        }
         let children = children(element);
         if !children.is_empty() && known["children"] != true {
             self.problems.add(format!("`{id}`: {kind} não aceita filhos"));
@@ -377,7 +425,11 @@ impl Checker<'_> {
             self.problems.add(format!("`{id}`: o filho `{child}` não existe"));
         }
         if let Some(repeat) = element.get("repeat") {
-            if let Some(path) = repeat["statePath"].as_str() && !self.spec.state.pointer(path).is_some_and(Value::is_array) {
+            let path = repeat.get("statePath");
+            if !path.is_some_and(|p| p.is_string() || p.get("$item").is_some_and(Value::is_string)) {
+                self.problems.add(format!("`{id}`: repeat precisa de statePath, o caminho de uma lista em /state"));
+            }
+            if let Some(path) = path.and_then(Value::as_str) && !self.spec.state.pointer(path).is_some_and(Value::is_array) {
                 self.problems.add(format!("`{id}`: repeat lê `{path}`, que não é uma lista em /state"));
             }
             if children.is_empty() {
@@ -494,6 +546,9 @@ impl Checker<'_> {
             };
             match kind {
                 "LineChart" => self.columns(id, file, opened, props),
+                "Preview" if opened.metadata().is_ok_and(|m| m.len() > MAX_HTML) => {
+                    self.problems.add(format!("`{id}`: `{file}` passa de {} KB, o máximo da prévia", MAX_HTML / 1024));
+                }
                 "Preview" => {
                     let mut html = String::new();
                     let read = opened.take(MAX_DATA).read_to_string(&mut html);
@@ -550,10 +605,42 @@ fn state_paths(value: &Value, out: &mut BTreeSet<String>) {
     }
 }
 
+/// Um valor que só se resolve na tela, nas formas que a biblioteca do app conhece (`isPropExpression`).
+fn is_expression(value: &Value) -> bool {
+    let Some(map) = value.as_object() else { return false };
+    ["$state", "$item", "$bindState", "$bindItem", "$template", "$computed"].iter().any(|key| map.get(*key).is_some_and(Value::is_string))
+        || map.get("$index").is_some_and(|v| v == true)
+        || ["$cond", "$then", "$else"].iter().all(|key| map.contains_key(*key))
+}
+
+/// O que `visible` aceita, como o `VisibilityConditionStrictSchema` da biblioteca do app.
+fn is_condition(value: &Value) -> bool {
+    let single = |value: &Value| {
+        let Some(map) = value.as_object() else { return false };
+        let sources = map.keys().filter(|key| matches!(key.as_str(), "$state" | "$item" | "$index" | "$value")).count();
+        sources == 1
+            && map.iter().all(|(key, inner)| match key.as_str() {
+                "$state" | "$item" => inner.is_string(),
+                "$index" | "not" => inner == true,
+                "$value" | "eq" | "neq" => true,
+                "gt" | "gte" | "lt" | "lte" => inner.is_number() || is_expression(inner),
+                _ => false,
+            })
+    };
+    match value {
+        Value::Bool(_) => true,
+        Value::Array(all) => all.iter().all(single),
+        Value::Object(map) if map.len() == 1 && (map.contains_key("$and") || map.contains_key("$or")) => {
+            map.values().all(|list| list.as_array().is_some_and(|list| list.iter().all(is_condition)))
+        }
+        one => single(one),
+    }
+}
+
 /// O pedaço de JSON Schema que o zod gera para o catálogo. Um valor `{"$state": ...}` só se resolve na tela: vale em
 /// qualquer campo.
 fn matches_schema(value: &Value, schema: &Value, at: &str, why: &mut Vec<String>) {
-    if value.as_object().is_some_and(|map| map.keys().any(|key| key.starts_with('$'))) {
+    if is_expression(value) {
         return;
     }
     if let Some(options) = schema["anyOf"].as_array() {
@@ -598,7 +685,7 @@ fn matches_schema(value: &Value, schema: &Value, at: &str, why: &mut Vec<String>
             why.push(format!("`{at}` está fora da faixa aceita"));
         }
     }
-    let size = value.as_str().map(|s| s.encode_utf16().count()).or(value.as_array().map(Vec::len));
+    let size = value.as_str().map(|s| s.chars().count()).or(value.as_array().map(Vec::len));
     if let Some(size) = size {
         let limit = |name: &str| schema[name].as_u64().map(|n| n as usize);
         if limit("maxLength").or(limit("maxItems")).is_some_and(|max| size > max) || limit("minItems").is_some_and(|min| size < min) {
@@ -634,7 +721,9 @@ fn is_inside(path: &str) -> bool {
 fn fetches(html: &str) -> Option<&'static str> {
     let html = html.to_ascii_lowercase();
     let known = ["<script src", "<link", "@import", "url(http", "src=\"http", "src='http", "fetch(", "import("];
-    known.into_iter().find(|part| html.contains(part))
+    // `prefetch(` ou `refetch(` são nomes do próprio arquivo.
+    let whole = |at: usize| !html[..at].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '.'));
+    known.into_iter().find(|part| html.match_indices(part).any(|(at, _)| !part.ends_with('(') || part.starts_with("url") || whole(at)))
 }
 
 fn open(root: &Path, file: &str) -> Option<std::fs::File> {
@@ -656,6 +745,32 @@ mod tests {
 
     fn line(path: &str, value: Value) -> String {
         json!({ "op": "add", "path": path, "value": value }).to_string()
+    }
+
+    /// Os mesmos casos rodam no app (`json-render.test.ts`): o que um recusa o outro não pode aceitar calado.
+    #[test]
+    fn o_daemon_e_o_app_concordam() {
+        let cases: Vec<Value> = serde_json::from_str(include_str!("panels/cases.json")).unwrap();
+        for case in &cases {
+            let problems = check(case["code"].as_str().unwrap(), None);
+            assert_eq!(problems.is_empty(), case["ok"] == true, "{}: {problems:#?}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn a_correcao_troca_so_o_painel_errado() {
+        let (good, bad, new) = (panel(&[("a", el("Text", json!({ "text": "certo" })))]), panel(&[("b", el("Text", json!({})))]), panel(&[("c", el("Text", json!({ "text": "novo" })))]));
+        let answer = format!("Achei 3 bugs.\n\n```spec\n{good}\n```\n\nE:\n\n```spec\n{bad}\n```\n\nFim.");
+        let fixed = replace_panels(&answer, &[id(&bad)], &format!("Corrigido:\n\n```spec\n{new}\n```"));
+        assert_eq!(fixed, answer.replace(&bad, &new));
+        assert_eq!(replace_panels("Só isto.", &[], "Sem painel."), "Só isto.\n\nSem painel.");
+    }
+
+    #[test]
+    fn a_previa_recusa_a_rede_e_nao_o_nome_parecido() {
+        assert_eq!(fetches("<script>fetch('/a')</script>"), Some("fetch("));
+        assert_eq!(fetches("<style>a{background:url(https://x)}</style>"), Some("url(http"));
+        assert_eq!(fetches("<script>function refetch(){} refetch(); app.prefetch()</script>"), None);
     }
 
     /// O app tem o mesmo caso em `json-render.test.ts`.

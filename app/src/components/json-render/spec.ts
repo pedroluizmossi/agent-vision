@@ -55,10 +55,37 @@ export function compile(code: string): Spec | null {
   }
 }
 
+/** `props` e `children` esquecidos onde nada falta não são erro: o daemon também os aceita. */
+function filled(spec: Spec): Spec {
+  return { ...spec, elements: Object.fromEntries(Object.entries(spec.elements).map(([key, element]) => [key,
+    element && typeof element === "object" ? { ...element, props: element.props ?? {}, children: element.children ?? [] } : element])) } as Spec;
+}
+
+/** O que os botões de um elemento fazem: `sends` fala com o agent; `views` só muda o que aparece. */
+export function buttonRole(on: unknown): { sends: boolean; views: boolean } {
+  const press = (on as { press?: unknown } | undefined)?.press;
+  const names = (Array.isArray(press) ? press : [press]).map((step) => (step as { action?: string } | undefined)?.action);
+  return { sends: names.includes("reply"), views: names.every((name) => name === "setState") };
+}
+
+/** Anota em cada botão o que ele faz: quem o desenha não recebe as ações. */
+export function withRoles(spec: Spec): Spec {
+  return { ...spec, elements: Object.fromEntries(Object.entries(spec.elements).map(([key, element]) => [key,
+    element?.type === "Button" ? { ...element, props: { ...element.props, role: buttonRole(element.on) } } : element])) } as Spec;
+}
+
 /** Conferência do spec pronto. Com erro, o app mostra o motivo e o texto cru. `error` vazio: recusado sem motivo legível. */
 export function check(spec: Spec): { spec: Spec; error: string | null } {
   // A correção tira `watch` de dentro de `props` e o põe no elemento: filtra de novo.
-  const fixed = withoutWatch(autoFixSpec(spec, { lossy: false }).spec);
+  const whole = filled(spec);
+  // O que faria a biblioteca falhar em vez de recusar.
+  const isObject = (value: unknown) => !!value && typeof value === "object" && !Array.isArray(value);
+  const broken = Object.entries(whole.elements).find(([, e]) => !isObject(e) || !isObject(e.props) || !Array.isArray(e.children));
+  if (broken) return { spec: whole, error: broken[0] };
+  if (whole.state !== undefined && !isObject(whole.state)) return { spec: whole, error: "/state" };
+  const fixed = withoutWatch(autoFixSpec(whole, { lossy: false }).spec);
+  const lost = Object.entries(fixed.elements).find(([, e]) => e.repeat !== undefined && !(e.repeat as { statePath?: unknown } | null)?.statePath);
+  if (lost) return { spec: fixed, error: `${lost[0]}: repeat` };
   const { valid, issues } = validateSpec(fixed);
   if (!valid) return { spec: fixed, error: formatSpecIssues(issues) };
   const result = catalog.validate(fixed);

@@ -26,6 +26,8 @@ botão de enviar que nunca mandava nada ao agent.
 - **O daemon confere no fim do turno** (`panels.rs`) e, se há erro, abre outro turno com a lista do que corrigir. O turno
   começa com um evento próprio (`panel_refused`), e não com uma mensagem em nome do usuário.
 - **A correção tem limite** (`AV_PANEL_FIXES`, padrão 2). Esgotado, a conversa diz o que continua errado.
+- **A correção não desfaz o trabalho.** Falhou, foi interrompida ou o daemon caiu: a tarefa volta a concluída, com o resultado
+  de antes. Deu certo: o resultado só troca o painel (`panels::replace_panels`).
 - **O usuário passa na frente:** com mensagem na fila, projeto pausado ou outro turno aberto, não há correção.
 - **Só na conversa de quem fala com o usuário.** Subtarefa, revisão, bot, passo de workflow e item planejado ficam de fora:
   outra coisa já leu o fim deles.
@@ -36,7 +38,8 @@ botão de enviar que nunca mandava nada ao agent.
   `sandbox` e uma CSP sem rede no cabeçalho. Um `srcdoc` não serve: ele herda a CSP do app desktop, que barra o script. A
   página executa o script do agent ela mesma, depois de apagar o WebRTC, que a CSP do Chrome não barra. A
   rota dispensa o token, porque um iframe não manda cabeçalho, e por isso não devolve dado nenhum.
-- **A resposta do usuário fica na tarefa** (`panel_answers`), como as perguntas, e o painel aparece travado.
+- **A resposta do usuário fica na tarefa** (`panel_answers`), como as perguntas, e o painel aparece travado. O id leva a
+  mensagem: o mesmo formulário mandado de novo é outro painel.
 - **Fora do app, o painel vira Markdown** (`panels::to_text`).
 
 ## Alternativas descartadas
@@ -48,7 +51,8 @@ botão de enviar que nunca mandava nada ao agent.
 ## Consequências
 
 - Um painel com erro custa um turno a mais, que gasta tokens.
-- O que o app conserta sozinho não pode virar erro no daemon. As duas listas precisam andar juntas.
+- O que o app conserta sozinho não pode virar erro no daemon. As duas listas precisam andar juntas: `panels/cases.json` roda nos
+  testes dos dois lados.
 - A tarefa fica pronta e volta a rodar quando há correção. Quem depende do fim dela pode agir antes.
 - Um script pesado na prévia pode deixar o app lento. O isolamento protege os dados, não o processador.
 - O painel recusado continua no histórico, recolhido numa linha. O evento leva a marca dele, calculada igual no daemon
