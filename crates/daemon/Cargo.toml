@@ -32,6 +32,8 @@ uuid = { version = "1", features = ["serde", "v4"] }
 tar = { version = "0.4", default-features = false }
 flate2 = "1"
 which = "8"
+# O comando da conversa que não pode ser colado como está (`terminal/run.rs`).
+tempfile = "3"
 cron = "0.17"
 
 [target.'cfg(unix)'.dependencies]
@@ -43,7 +45,6 @@ git2 = { version = "0.21", default-features = false, features = ["vendored-libgi
 av-fake-cli = { workspace = true }
 # O plugin de exemplo (`examples/plugin_exemplo.rs`) é escrito sobre o SDK.
 av-plugin-sdk = { workspace = true }
-tempfile = "3"
 
 [build-dependencies]
 serde_json = "1"

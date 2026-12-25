@@ -2,7 +2,9 @@ import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { createContext, lazy, Suspense, useContext, useMemo, useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { defaultRemarkPlugins, defaultTranslations, Streamdown, type Components, type CustomRendererProps } from "streamdown";
+import {
+  defaultRemarkPlugins, defaultTranslations, Streamdown, type Components, type CustomRenderer, type CustomRendererProps,
+} from "streamdown";
 import { Button } from "@ui-sdk/react/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
@@ -94,14 +96,15 @@ export const MarkdownComponents = createContext<Components | undefined>(undefine
  * Markdown do app. `live`: o texto está chegando agora (anima só o que é novo, ver `lib/text-motion.ts`);
  * `caret`: mostra o cursor no fim enquanto `live`. `components` troca como as tags aparecem (os work items); o
  * objeto precisa ser estável, e o texto é lido como pronto, sem completar o Markdown que ficou aberto. Sem ele,
- * valem os de [`MarkdownComponents`].
+ * valem os de [`MarkdownComponents`]. `renderers` troca o bloco de código de algumas linguagens (objeto estável também).
  */
-export function Markdown({ text, className, live = false, caret = false, components }: {
+export function Markdown({ text, className, live = false, caret = false, components, renderers }: {
   text: string;
   className?: string;
   live?: boolean;
   caret?: boolean;
   components?: Components;
+  renderers?: CustomRenderer[];
 }) {
   const { t } = useTranslation();
   const inherited = useContext(MarkdownComponents);
@@ -113,7 +116,10 @@ export function Markdown({ text, className, live = false, caret = false, compone
   // Só na resposta de um agent: o raciocínio dele e o texto de um work item não montam painel.
   const place = useContext(PanelPlace);
   const panels = place !== null && !!inherited && !components && hasPanel(text);
-  const plugins = useMemo(() => (panels ? { ...mermaid, renderers: specRenderers } : mermaid), [panels, mermaid]);
+  const plugins = useMemo(() => {
+    const blocks = [...(panels ? specRenderers : []), ...(renderers ?? [])];
+    return blocks.length ? { ...mermaid, renderers: blocks } : mermaid;
+  }, [panels, mermaid, renderers]);
   const translations = useMemo(
     () => Object.fromEntries(markdownLabels.map((key) => [key, t(`content.markdown.${key}`)])),
     [t],

@@ -263,7 +263,9 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   conteúdo não confiável. A `meta` `<id>.by = "plugin"` só o daemon grava. Rotas `/api/plugins*` só com o
   token mestre.
 - `editor.rs`: só abre pastas de tarefas e projetos que o daemon conhece, nunca um caminho vindo do cliente.
-- `terminal.rs`: shell solto só em pastas que `known_dir` aceita (projetos e worktrees).
+- `terminal.rs`: shell solto só em pastas que `known_dir` aceita (projetos e worktrees). O "Executar no terminal" (`terminal/run.rs`,
+  ADR 0068) escreve num shell livre: **conferir e escrever é uma operação só (`Pty::type_if`), e na dúvida ele não está livre**
+  (`shell_line.rs`). Só o clique o pede, e o comando nunca vai para log ou resposta.
 - `service.rs`: execução dos serviços; a URL de saúde só aceita host local. O mesmo serviço roda também na worktree
   de uma tarefa isolada (ADR 0037): cada execução tem a própria chave (`run_id`), e a da tarefa acaba com a worktree.
 - `task_pulls.rs` (ADR 0038): a vigia dos pull requests das tarefas (`AV_TASK_PR_WATCH_SECS`); só consulta.

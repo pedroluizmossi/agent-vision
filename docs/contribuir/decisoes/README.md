@@ -107,3 +107,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0064](0064-novidades-dentro-do-app.md) | As novidades de cada versão dentro do app | 2026-12-25 |
 | [0065](0065-escolha-de-execucao.md) | O daemon decide com que CLI, conta, modelo e esforço a tarefa roda | 2026-12-25 |
 | [0066](0066-paineis-na-conversa.md) | Painéis na conversa: escritos no texto, conferidos pelo daemon | 2026-12-25 |
+| [0068](0068-executar-comando-da-conversa.md) | Executar no terminal um comando da conversa | 2026-12-25 |

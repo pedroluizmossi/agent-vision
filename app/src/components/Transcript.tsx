@@ -59,6 +59,7 @@ import { permissionPreview, TRANSCRIPT_LINES } from "@/lib/permissions";
 import { PanelPlace, RefusedPanels } from "@/lib/agent-panel";
 import { panelsAsText } from "@/lib/agent-panel-text";
 import { AgentImageTask, agentMarkdownComponents } from "./AgentImage";
+import { AnswerMarkdown, RunFolder } from "./RunCommand";
 
 type ToolCall = Extract<MessagePart, { type: "tool-call" }>;
 type ToolResult = Extract<MessagePart, { type: "tool-result" }>;
@@ -108,6 +109,8 @@ interface Props {
   animateNew?: boolean;
   /** As pastas conhecidas (worktree, repositório, pasta da tarefa ou da sessão): os arquivos mudados aparecem relativos a elas. */
   roots?: ReadonlyArray<string | null | undefined>;
+  /** Onde o agent roda: os blocos de comando das respostas ganham **Executar no terminal**, nesta pasta. */
+  runDir?: string;
   /** Rosto e nome de quem responde (`TaskFaceLine`), acima de cada resposta. Fica no `li`: a mensagem não muda por ele. */
   face?: ReactNode;
   /** Rosto de uma subtarefa pelo id, para as linhas de entrega. */
@@ -145,7 +148,7 @@ export function LiveTranscript({ messages, streaming, ...props }: Omit<Props, "m
   return <Transcript {...props} messages={visible} />;
 }
 
-export function Transcript({ messages, running, level: chosen, result, agentLink, taskId, taskLabel, awaiting = 0, animateNew = true, permissionDock = false, roots: rootList, face, taskFace, extras, windowed = false, openAt }: Props) {
+export function Transcript({ messages, running, level: chosen, result, agentLink, taskId, taskLabel, awaiting = 0, animateNew = true, permissionDock = false, roots: rootList, runDir, face, taskFace, extras, windowed = false, openAt }: Props) {
   const { t } = useTranslation();
   const { start, list, sentinel, revealAll } = useTranscriptWindow(messages, windowed, openAt);
   // A lista muda de identidade a cada render de quem a monta; pelo texto, o contexto só muda quando as pastas mudam.
@@ -184,6 +187,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
   return (
     <AgentImageTask value={taskId ?? null}>
       <ToolImageGallery taskId={taskId} names={allToolImages}>
+      <RunFolder value={runDir ?? null}>
       <ChangeRoots value={roots}>
       <MarkdownComponents value={agentMarkdownComponents}>
         <ol ref={list} className="flex flex-col gap-6" aria-label={t("transcript.label")}>
@@ -263,6 +267,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
         </ol>
       </MarkdownComponents>
       </ChangeRoots>
+      </RunFolder>
       </ToolImageGallery>
     </AgentImageTask>
   );
@@ -997,9 +1002,9 @@ function WorkGroup({ calls, live, children }: { calls: WorkInfo[]; live: boolean
   );
 }
 
-/** O Markdown da resposta: o único lugar em que um bloco `spec` vira painel. */
+/** O Markdown da resposta: o único lugar em que um bloco `spec` vira painel e um de comando ganha **Executar no terminal**. */
 function AgentText(props: { text: string; live?: boolean; caret?: boolean }) {
-  return <PanelPlace value={useContext(MessageId)}><Markdown {...props} /></PanelPlace>;
+  return <PanelPlace value={useContext(MessageId)}><AnswerMarkdown {...props} /></PanelPlace>;
 }
 
 /** Um texto do agent; o mesmo componente serve à resposta ao vivo e ao texto gravado que a substitui. */

@@ -1,12 +1,54 @@
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { api, type TerminalTarget } from "@/api";
+import { useTranslation } from "react-i18next";
+import { toast } from "@ui-sdk/react/toast";
+import { api, type AgentKind, type TerminalInfo, type TerminalTarget } from "@/api";
+import { panel } from "@/lib/bottom-panel";
 
 export const terminalsQuery = queryOptions({
   queryKey: ["terminals"],
   queryFn: () => api.terminals(),
   staleTime: 0,
 });
+
+/** Abre um terminal novo numa aba do painel inferior, sem sair da tela. */
+export function useOpenPanelTerminal() {
+  const show = useShowPanelTerminal();
+  return (agent: AgentKind | null, cwd: string) => show(api.openTerminal({ agent, cwd, session_id: null, cols: 120, rows: 24 }));
+}
+
+/** O último terminal que rodou um comando de cada conversa. Só em memória: quem confere se ele serve é o daemon. */
+const lastUsed = new Map<string, string>();
+
+/**
+ * Roda um comando da conversa no terminal dela e mostra a aba: a ativa, a última que a conversa usou ou outra na pasta. O
+ * daemon escolhe entre as que estão livres e abre uma nova se não houver.
+ */
+export function useRunInTerminal(conversation: string) {
+  const show = useShowPanelTerminal();
+  return async (cwd: string, command: string) => {
+    const terminals = [...new Set([panel.activeTerminal(), lastUsed.get(conversation)])].filter((id) => id != null);
+    const used = await show(api.runInTerminal({ cwd, command, terminals, cols: 120, rows: 24 }));
+    if (used) lastUsed.set(conversation, used.id);
+  };
+}
+
+/** Mostra na aba do painel o terminal que o daemon devolver, ou o aviso de erro. */
+function useShowPanelTerminal() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  return (opening: Promise<TerminalInfo>): Promise<TerminalInfo | null> =>
+    opening
+      .then(async (terminal) => {
+        await qc.invalidateQueries({ queryKey: terminalsQuery.queryKey });
+        panel.openTerminal(terminal.id);
+        return terminal;
+      })
+      .catch((e: Error) => {
+        toast.error(t("panel.terminalError"), { description: e.message });
+        return null;
+      });
+}
 
 // Reaproveita o terminal vivo da mesma tarefa (ou da mesma sessão); senão abre outro e navega até ele.
 export function useOpenTerminal() {

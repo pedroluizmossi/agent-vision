@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use super::{ApiResult, blocking, error, off_runtime, project_paths};
 use crate::AppState;
-use crate::terminal::{self, Attach, Chunk, TerminalError, TerminalSpec};
+use crate::terminal::{self, Attach, Chunk, RunRequest, TerminalError, TerminalSpec};
 
 /// De quanto em quanto tempo o trecho novo da sessão de um terminal vira conversa e custo da tarefa.
 const TERMINAL_SYNC: std::time::Duration = std::time::Duration::from_secs(2);
@@ -24,6 +24,7 @@ const TERMINAL_SYNC: std::time::Duration = std::time::Duration::from_secs(2);
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/terminals", get(list_terminals).post(create_terminal))
+        .route("/api/terminals/run", post(run_command))
         .route("/api/terminals/{id}/close", post(close_terminal))
         .route("/api/terminals/{id}/ws", get(terminal_ws))
 }
@@ -72,6 +73,18 @@ async fn create_terminal(State(s): State<AppState>, Json(mut spec): Json<Termina
     };
     keep_code_mode(&s, &mut spec).await;
     spawn_response(s.terminals.clone(), program, spec, |_| {}).await
+}
+
+/// "Executar no terminal" (ADR 0068): roda o comando num shell livre que já está nesta pasta (200) ou num novo (201).
+async fn run_command(State(s): State<AppState>, Json(request): Json<RunRequest>) -> ApiResult {
+    if !known_dir(&s.manager, &request.cwd)? {
+        return Err(error(StatusCode::FORBIDDEN, "o terminal só abre em pastas de projetos ou de tarefas").into());
+    }
+    let terminals = s.terminals.clone();
+    match off_runtime(move || terminals.run(request)).await? {
+        Ok((info, opened)) => Ok((if opened { StatusCode::CREATED } else { StatusCode::OK }, Json(info)).into_response()),
+        Err(failed) => Err(terminal_error(failed)),
+    }
 }
 
 /// Sessão do Code Mode do Claude Code: a CLI recusa retomá-la com o modo desligado, e o ambiente do daemon
@@ -152,10 +165,16 @@ async fn spawn_response(terminals: terminal::Terminals, program: PathBuf, spec: 
     on_exit: impl FnOnce(i32) + Send + 'static) -> ApiResult {
     match off_runtime(move || terminals.spawn_with(program, spec, on_exit)).await? {
         Ok(info) => Ok((StatusCode::CREATED, Json(info)).into_response()),
-        Err(TerminalError::Invalid(msg)) => Err(error(StatusCode::BAD_REQUEST, &msg).into()),
-        Err(TerminalError::Internal(err)) => {
+        Err(failed) => Err(terminal_error(failed)),
+    }
+}
+
+fn terminal_error(failed: TerminalError) -> super::ApiError {
+    match failed {
+        TerminalError::Invalid(msg) => error(StatusCode::BAD_REQUEST, &msg).into(),
+        TerminalError::Internal(err) => {
             tracing::error!("falha ao abrir terminal: {err:#}");
-            Err(error(StatusCode::INTERNAL_SERVER_ERROR, &format!("falha ao abrir terminal: {err}")).into())
+            error(StatusCode::INTERNAL_SERVER_ERROR, &format!("falha ao abrir terminal: {err}")).into()
         }
     }
 }

@@ -320,6 +320,15 @@ mod tests {
     }
 
     #[test]
+    fn terminais_sao_so_do_mestre() {
+        // Abrem um shell e podem rodar um comando nele: nem com todos os escopos.
+        assert!(ROUTES.iter().all(|(_, pattern, _)| !pattern.starts_with("/api/terminals")));
+        let scopes: Vec<String> = ALL.iter().map(|(s, _)| (*s).to_owned()).collect();
+        assert!(!Caller::External { id: Uuid::nil(), name: "x".into(), scopes: scopes.clone() }.allows(&Method::POST, "/api/terminals"));
+        assert!(!Caller::Plugin { id: "x".into(), scopes, max_autonomy: Autonomy::Full }.allows(&Method::POST, "/api/terminals"));
+    }
+
+    #[test]
     fn cofre_e_so_do_mestre() {
         assert!(ROUTES.iter().all(|(_, pattern, _)| !pattern.starts_with("/api/vault")));
         let todos = Caller::External { id: Uuid::nil(), name: "x".into(), scopes: ALL.iter().map(|(s, _)| (*s).to_owned()).collect() };

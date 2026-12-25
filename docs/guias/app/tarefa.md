@@ -41,6 +41,7 @@ Configurações → Conversa):
   O texto que chega com a conversa aberta entra palavra a palavra, sem nunca ficar mais de ~0,3 s atrás
   do que já chegou; o histórico aparece parado, e a resposta ao vivo vira o texto gravado sem piscar.
   Ao terminar a animação de entrada, os blocos liberam a rolagem manual e as ações de copiar e baixar.
+  Um bloco de comando também tem [Executar no terminal](terminais.md#executar-um-comando-da-conversa).
   **Entrada do texto** e **Cursor ao escrever** (Configurações → Aparência) mudam o efeito ou o
   desligam, e **Reduzir animações** desliga os dois. O mesmo vale para a conversa das sessões locais.
   Chamadas de ferramenta seguidas (e o raciocínio entre elas) viram um bloco só, com o que fizeram, quais foram

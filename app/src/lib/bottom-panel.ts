@@ -114,6 +114,12 @@ export const panel = {
   },
   setMaximized: (maximized: boolean) => toolWindows.setMaximized(CONSOLE, maximized),
   select: (id: string) => set({ ...current(), active: id }),
+  /** O terminal da aba ativa, mesmo com o painel escondido. */
+  activeTerminal: () => {
+    const { tabs, active } = current();
+    const tab = tabs.find((t) => t.id === active);
+    return tab?.kind === "terminal" ? tab.terminalId : null;
+  },
   openTerminal: (terminalId: string) => show({ kind: "terminal", terminalId }),
   newChat: () => show({ kind: "chat", taskId: null }),
   openChat: (taskId: string) => show({ kind: "chat", taskId }),

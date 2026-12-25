@@ -20,6 +20,13 @@
 //!     linha de comando crua: o `/s` tira a primeira e a última aspa e roda o resto como foi escrito).
 //!   - O perfil do PowerShell e o AutoRun do cmd carregam, como o shell de login no Unix (PATH, `fnm`,
 //!     `sdkman`...). Nada de `-ExecutionPolicy`: vale a política do usuário, como no terminal dele.
+//! - **Comando no terminal interativo** (o "Executar no terminal" da conversa, ADR 0068): roda no próprio shell aberto, para
+//!   o `cd`, o `export` e o ambiente ativado continuarem valendo.
+//!   - bash, zsh e fish recebem o texto como veio, colado de uma vez, quando o editor de linha não o muda e dá para saber que
+//!     ele está completo ([`Shell::pastes_as_is`]). Senão (comentário no zsh, `!` do histórico, heredoc, aspas entre linhas), o
+//!     texto vai num arquivo privado que o shell lê ([`Shell::command_script`]): nunca entre aspas montadas aqui.
+//!   - PowerShell: só num terminal novo, por `-NoExit -EncodedCommand`. cmd: só uma linha, digitada.
+//!   - [`Shell::prompt_mark`] faz o shell avisar que está no prompt principal: o de continuação (`>`) não avisa.
 //! - **O comando é texto do shell do usuário**; quem monta argumento para o PowerShell ou o cmd nunca junta
 //!   dado do usuário com aspas próprias: base64 no PowerShell e a linha crua do cmd.
 //! - **Sintaxe dos perfis** ([`Syntax`]): o mesmo shell, mais se a máquina é Windows (wrappers
@@ -60,6 +67,138 @@ impl ShellKind {
 pub struct Shell {
     pub program: PathBuf,
     pub kind: ShellKind,
+}
+
+/// O shell POSIX pelo nome do programa: muda o que o editor de linha faz com o texto e como ele avisa o prompt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dialect {
+    Bash,
+    Zsh,
+    Fish,
+    /// `sh`, `dash`, `ksh`...: sem saber se há editor de linha.
+    Sh,
+}
+
+/// O começo do aviso de prompt ([`Shell::prompt_mark`]): `ESC ] 7717 ; <pid> BEL`, que os terminais ignoram. O PID separa o
+/// shell do terminal dos que rodam dentro dele.
+pub const PROMPT_MARK: &str = "\x1b]7717;";
+
+impl Shell {
+    /// `None`: PowerShell, cmd ou um shell que não sabemos operar (nushell, tcsh).
+    pub fn dialect(&self) -> Option<Dialect> {
+        if self.kind != ShellKind::Posix {
+            return None;
+        }
+        let name = self.program.file_name()?.to_string_lossy().to_lowercase();
+        match name.split(|c: char| !c.is_ascii_alphabetic()).next()? {
+            "bash" => Some(Dialect::Bash),
+            "zsh" => Some(Dialect::Zsh),
+            "fish" => Some(Dialect::Fish),
+            "sh" | "dash" | "ash" | "ksh" | "mksh" => Some(Dialect::Sh),
+            _ => None,
+        }
+    }
+
+    /// Argumentos e variáveis que fazem o shell interativo escrever [`PROMPT_MARK`] a cada prompt principal. O zsh não precisa:
+    /// ele já limpa a linha antes de cada um. `inherited`: o `PROMPT_COMMAND` do ambiente do daemon.
+    pub fn prompt_mark(&self, inherited: Option<&str>) -> (Vec<String>, Vec<(String, String)>) {
+        match self.dialect() {
+            Some(Dialect::Fish) => {
+                let hook = "function __av_prompt --on-event fish_prompt; printf '\\e]7717;%s\\a' $fish_pid; end";
+                (vec!["-C".into(), hook.into()], Vec::new())
+            }
+            // O subshell devolve o `$?` para o resto do `PROMPT_COMMAND` do usuário.
+            Some(Dialect::Bash | Dialect::Sh) => {
+                let mut hook = "(s=$?; printf '\\033]7717;%s\\007' \"$$\"; exit $s)".to_owned();
+                if let Some(rest) = inherited.filter(|v| !v.trim().is_empty()) {
+                    hook = format!("{hook}; {rest}");
+                }
+                (Vec::new(), vec![("PROMPT_COMMAND".into(), hook)])
+            }
+            _ => (Vec::new(), Vec::new()),
+        }
+    }
+
+    /// Confere se este shell pode receber `command` num terminal. O erro é para o usuário e nunca traz o comando.
+    pub fn check_terminal_command(&self, command: &str) -> Result<(), String> {
+        if command.trim().is_empty() {
+            return Err("o comando está vazio".into());
+        }
+        if command.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
+            return Err("o comando tem caracteres de controle".into());
+        }
+        // PowerShell: a linha de comando do Windows vai até 32.767 caracteres, e o base64 do UTF-16 ocupa quase o triplo.
+        let max = match self.kind {
+            ShellKind::Posix => 100_000,
+            ShellKind::PowerShell => 11_000,
+            ShellKind::Cmd => 8_000,
+        };
+        if command.len() > max {
+            return Err(format!("o comando passa de {max} bytes: salve num arquivo e rode o arquivo"));
+        }
+        match self.kind {
+            ShellKind::Posix if self.dialect().is_none() => {
+                Err(format!("não sei entregar um comando a este shell ({}): use bash, zsh ou fish", self.program.display()))
+            }
+            ShellKind::Cmd if command.trim_end_matches('\n').contains(['\n', '\t']) => {
+                Err("o cmd não recebe um comando com várias linhas ou tabs sem mudá-lo: use o PowerShell".into())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Colado no prompt, `command` roda como está escrito, e o shell volta ao prompt principal só depois da última linha?
+    /// Na dúvida, não.
+    pub fn pastes_as_is(&self, command: &str) -> bool {
+        let command = command.trim_end_matches('\n');
+        match self.dialect() {
+            // Várias linhas são um texto só no editor do fish, e ele não tem histórico com `!`.
+            Some(Dialect::Fish) => return true,
+            Some(Dialect::Bash) => {}
+            Some(Dialect::Zsh) => {
+                // O zsh interativo não aceita comentários, e o oh-my-zsh põe barras nos endereços colados.
+                let url = command.split_whitespace().any(|w| w.contains("://") && w.contains(['?', '=', '&', '*', '[']));
+                if command.contains('#') || url {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+        if command.contains('!') || command.starts_with('^') || command.contains("\n^") {
+            return false;
+        }
+        !command.contains('\n') || command.lines().all(complete_line)
+    }
+
+    /// O script que mostra o comando guardado em `text`, apaga os dois arquivos e a pasta `dir` deles e roda o comando no shell que o ler com `.`
+    /// (bash, zsh e sh). Os caminhos são do daemon, conferidos por [`plain_path`].
+    pub fn command_script(dir: &str, text: &str, script: &str) -> String {
+        format!("command cat {text}; eval \"$(command cat {text}; command rm -f {text} {script}; command rmdir {dir} 2>/dev/null)\"\n")
+    }
+}
+
+/// O caminho pode ir num comando sem aspas.
+pub fn plain_path(path: &str) -> bool {
+    !path.is_empty() && !path.starts_with('-') && path.chars().all(|c| c.is_ascii_alphanumeric() || "/._-:".contains(c))
+}
+
+/// A linha é um comando inteiro, que não continua na seguinte? Só diz sim no caso óbvio.
+fn complete_line(line: &str) -> bool {
+    const COMPOUND: &[&str] = &[
+        "if", "then", "else", "elif", "for", "while", "until", "case", "select", "do", "function", "repeat", "foreach", "coproc", "time",
+    ];
+    let count = |c: char| line.matches(c).count();
+    let line = line.trim();
+    let quotes = (count('\''), count('"'));
+    !line.contains(['\\', '`'])
+        && !line.contains("<<")
+        && (quotes.0 == 0 || quotes.1 == 0)
+        && (quotes.0 + quotes.1) % 2 == 0
+        && count('(') == count(')')
+        && count('{') == count('}')
+        && count('[') == count(']')
+        && !line.ends_with(['|', '&'])
+        && !line.split(|c: char| c.is_whitespace() || ";|&(){}".contains(c)).any(|word| COMPOUND.contains(&word))
 }
 
 impl Shell {
@@ -306,5 +445,40 @@ mod tests {
         assert_eq!(Shell::unix(Some("/usr/bin/fish".into()), Some("/bin/zsh".into())).program, Path::new("/usr/bin/fish"));
         assert_eq!(shell.interactive_args(), ["-l"]);
         assert_eq!(shell.command_argv("echo oi").unwrap(), ["-lc", "echo oi"]);
+    }
+
+    fn posix(program: &str) -> Shell {
+        Shell { program: program.into(), kind: ShellKind::Posix }
+    }
+
+    #[test]
+    fn texto_que_o_editor_de_linha_mudaria_nao_e_colado() {
+        let (bash, zsh, fish) = (posix("/bin/bash"), posix("/usr/bin/zsh-5.9"), posix("fish"));
+        for ok in ["ls -la", "cd app\npnpm install\n", "echo 'it is'\necho \"$HOME\"", "echo 'aberta"] {
+            assert!(bash.pastes_as_is(ok) && zsh.pastes_as_is(ok), "{ok}");
+        }
+        for bad in ["echo a!b", "^a^b", "cat <<EOF\na\nEOF", "echo 'a\nb'", "for f in *; do\n  echo $f\ndone", "a \\\nb", "a |\nb", "echo 1\n(cd x", "echo \"it's\"\nls"] {
+            assert!(!bash.pastes_as_is(bad) && !zsh.pastes_as_is(bad), "{bad}");
+            assert!(fish.pastes_as_is(bad));
+        }
+        for only_zsh in ["ls # lista", "curl http://x/?a=b"] {
+            assert!(bash.pastes_as_is(only_zsh) && !zsh.pastes_as_is(only_zsh));
+        }
+        assert!(zsh.pastes_as_is("git clone https://github.com/a/b.git"));
+        assert!(!posix("/bin/dash").pastes_as_is("ls"));
+    }
+
+    #[test]
+    fn recusa_o_comando_que_nao_chega_inteiro() {
+        let bash = posix("/bin/bash");
+        for bad in ["", " \n", "echo a\u{1b}[201~b", "echo a\rb", "echo\0", "echo \u{9b}", &"a".repeat(100_001)] {
+            let error = bash.check_terminal_command(bad).expect_err("devia recusar");
+            assert!(!error.contains("echo"), "o erro não repete o comando");
+        }
+        assert!(bash.check_terminal_command("cat <<'EOF'\n\tação 🚀\nEOF\n").is_ok());
+        assert!(posix("/usr/bin/nu").check_terminal_command("ls").is_err());
+        let cmd = Shell { program: "cmd.exe".into(), kind: ShellKind::Cmd };
+        assert!(cmd.check_terminal_command("dir\n").is_ok() && cmd.check_terminal_command("cd a\ndir").is_err());
+        assert!(plain_path("/tmp/av-1/c.sh") && !plain_path("/tmp/a b") && !plain_path("/tmp/$x"));
     }
 }
