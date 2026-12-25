@@ -1,9 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { toast } from "@ui-sdk/react/toast";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task, type TaskTemplate } from "@/api";
+import { runAction } from "@/lib/actions";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
@@ -191,4 +193,38 @@ test("duplicar um modelo cria a cópia no daemon e já a abre para edição", as
   });
   expect(update.mock.calls[0][1]).not.toHaveProperty("id");
   await waitFor(() => expect(dialog.queryByRole("form")).toBeNull());
+});
+
+test("excluir um modelo pede confirmação, e a falha aparece", async () => {
+  setup([template]);
+  const remove = vi.spyOn(api, "deleteTemplate").mockRejectedValue(new Error("banco ocupado"));
+  const error = vi.spyOn(toast, "error");
+  fireEvent.click(await screen.findByRole("button", { name: "Paleta de comandos" }));
+  const palette = within(await screen.findByRole("dialog", { name: "Paleta de comandos" }));
+  fireEvent.click(await palette.findByRole("option", { name: "Modelos de tarefa" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Modelos de tarefa" }));
+  const ask = async () => {
+    fireEvent.click(await dialog.findByRole("button", { name: "Excluir o modelo Rodar testes" }));
+    return within(await screen.findByRole("alertdialog", { name: "Excluir o modelo Rodar testes?" }));
+  };
+  fireEvent.click((await ask()).getByRole("button", { name: "Cancelar" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(remove).not.toHaveBeenCalled();
+  // Cancelar volta à lista, com o diálogo aberto.
+  expect(dialog.getByRole("button", { name: "Excluir o modelo Rodar testes" })).toBeTruthy();
+
+  fireEvent.click((await ask()).getByRole("button", { name: "Excluir" }));
+  await waitFor(() => expect(remove).toHaveBeenCalledWith("tpl1"));
+  await waitFor(() => expect(error).toHaveBeenCalledWith("Não deu para excluir o modelo", { description: "banco ocupado" }));
+});
+
+test("a exclusão de modelo pedida fora do diálogo também confirma", async () => {
+  setup([template]);
+  const remove = vi.spyOn(api, "deleteTemplate").mockResolvedValue(undefined);
+  await screen.findByRole("button", { name: "Paleta de comandos" });
+  act(() => { runAction("template.delete", { kind: "template", template }); });
+  const sure = within(await screen.findByRole("alertdialog", { name: "Excluir o modelo Rodar testes?" }));
+  expect(remove).not.toHaveBeenCalled();
+  fireEvent.click(sure.getByRole("button", { name: "Excluir" }));
+  await waitFor(() => expect(remove).toHaveBeenCalledWith("tpl1"));
 });

@@ -13,11 +13,11 @@ import {
   NetworkIcon,
   MessageSquareIcon,
 } from "lucide-react";
+import { useChatDraft } from "@/hooks/use-chat-draft";
 import { useNow } from "@/hooks/use-now";
 import { api } from "@/api";
 import { useChats, useProjects, useTask } from "@/lib/daemon";
 import { relative } from "@/lib/format";
-import { useDraftState } from "@/lib/drafts";
 import { useChatDetailsOpen } from "@/lib/layout";
 import { projectOf } from "@/lib/projects";
 import { taskName } from "@/lib/task-name";
@@ -43,7 +43,9 @@ export function NewChatScreen({ projectId, workspaceId, coordinate }: { projectI
   const navigate = useNavigate();
   // Um rascunho só, com a pasta em que ele começou: o Chat do cabeçalho muda o projeto em foco conforme a tela de origem.
   const scope = workspaceId ? `chat:${workspaceId}` : "chat";
-  const [prompt, setPrompt] = useDraftState(scope, "prompt", "");
+  // O texto é gravado e sobrevive ao app; o resto do rascunho (`scope`) fica em memória.
+  const draft = useChatDraft(workspaceId ? `workspace:${workspaceId}` : "chat");
+  const { setPrompt } = draft;
   const containerRef = useRef<HTMLDivElement>(null);
   const chats = useChats(true, useScope().param).data ?? [];
   const projectQuery = useProjects();
@@ -102,7 +104,7 @@ export function NewChatScreen({ projectId, workspaceId, coordinate }: { projectI
               })}
             prominent
             className="max-w-none p-0"
-            input={{ prompt, setPrompt }}
+            input={draft}
             heading={({ agent, agentOk, project }) => (
               <header className="mb-3 flex flex-col items-center gap-2.5 text-center">
                 <PluginChat key={project?.id} project={project?.id}

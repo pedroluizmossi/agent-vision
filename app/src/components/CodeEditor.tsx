@@ -1,6 +1,6 @@
 // Editor de código (Monaco, o editor do VS Code). Carregado sob demanda: o pacote é grande e só
 // entra quando o usuário abre um arquivo. Os testes trocam este módulo por um campo de texto.
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import * as monaco from "monaco-editor";
 import { DiffEditor, Editor, loader } from "@monaco-editor/react";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
@@ -123,6 +123,21 @@ function useLatest<T>(value: T) {
   return ref;
 }
 
+/**
+ * O wrapper troca o texto só de leitura com `setValue`, que volta ao topo e perde a seleção. Quando o arquivo é relido
+ * com a aba aberta, guarda a posição antes (efeito de layout) e a devolve depois (o efeito do filho roda primeiro).
+ */
+function useKeepView(editor: { current: monaco.editor.IStandaloneCodeEditor | monaco.editor.IStandaloneDiffEditor | null }, on: boolean, ...texts: string[]) {
+  const view = useRef<ReturnType<monaco.editor.IStandaloneDiffEditor["saveViewState"]> | monaco.editor.ICodeEditorViewState>(null);
+  useLayoutEffect(() => { view.current = on ? editor.current?.saveViewState() ?? null : null; }, texts);
+  useEffect(() => { if (view.current) editor.current?.restoreViewState(view.current as never); }, texts);
+}
+
+/** O modelo sobrevive à aba e pode ser de uma leitura antiga: ao montar, vale o texto recebido. */
+function syncModel(editor: monaco.editor.ICodeEditor, text: string) {
+  if (editor.getValue() !== text) editor.setValue(text);
+}
+
 function selectionOf(editor: monaco.editor.ICodeEditor | null): [number, number] | null {
   const selection = editor?.getSelection();
   if (!selection || selection.isEmpty()) return null;
@@ -179,6 +194,8 @@ export function CodeEditor({ uri, label, value, ask, goto, markers, onChange, re
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const [mounted, setMounted] = useState<monaco.editor.IStandaloneCodeEditor | null>(null);
   const asking = useLatest(ask);
+  const latest = useLatest(value);
+  useKeepView(editor, !onChange, value);
   useEffect(() => {
     if (!mounted || !goto) return;
     const line = Math.min(goto.line, mounted.getModel()?.getLineCount() ?? goto.line);
@@ -214,6 +231,7 @@ export function CodeEditor({ uri, label, value, ask, goto, markers, onChange, re
       onChange={(next) => onChange?.(next ?? "")}
       onMount={(instance) => {
         editor.current = instance;
+        if (!onChange) syncModel(instance, latest.current);
         addAskAction(instance, asking);
         setMounted(instance);
       }}
@@ -227,6 +245,8 @@ export function CodeDiff({ uri, label, original, modified, ask, ref }: Common & 
 }) {
   const editor = useRef<monaco.editor.IStandaloneDiffEditor | null>(null);
   const asking = useLatest(ask);
+  const latest = useLatest(modified);
+  useKeepView(editor, true, original, modified);
   useImperativeHandle(ref, () => ({
     selectedLines: () => selectionOf(editor.current?.getModifiedEditor() ?? null),
     snippet: () => snippetOf(editor.current?.getModifiedEditor() ?? null),
@@ -260,6 +280,7 @@ export function CodeDiff({ uri, label, original, modified, ask, ref }: Common & 
       onMount={(instance) => {
         editor.current = instance;
         const modifiedEditor = instance.getModifiedEditor();
+        syncModel(modifiedEditor, latest.current);
         // No diff avulso, os editores internos também são standalone (têm `addAction`).
         addAskAction(modifiedEditor as monaco.editor.IStandaloneCodeEditor, asking);
       }}

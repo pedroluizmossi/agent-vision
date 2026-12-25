@@ -16,6 +16,14 @@ export const attentionTaskStamp = (task: TaskSummary) =>
 export const attentionWorkStamp = (item: PlannedWorkItem) =>
   `${item.status}|${item.revision}|${item.note ?? ""}`;
 
+/** O agent parado no meio do turno, esperando a resposta: esse item não se dispensa. */
+export const waitsPermission = (task: Pick<TaskSummary, "status" | "waiting">) =>
+  task.status === "running" && task.waiting === "permission";
+
+/** A tarefa saiu da lista porque o usuário a dispensou. Uma dispensa antiga não esconde quem espera permissão. */
+export const isTaskDismissed = (dismissed: DismissedAttention, task: TaskSummary) =>
+  !waitsPermission(task) && isAttentionDismissed(dismissed, attentionTaskKey(task.id), attentionTaskStamp(task));
+
 export const isAttentionDismissed = (dismissed: DismissedAttention, key: string, stamp: string) =>
   dismissed[key] === stamp;
 
@@ -40,7 +48,7 @@ export function homeTasks(tasks: TaskSummary[]) {
   for (const task of tasks) {
     if (task.status === "failed" && retried.has(task.id)) continue;
     if (task.status === "failed" || task.status === "review" || task.status === "blocked"
-      || asksUser(task) || (task.status === "running" && task.waiting === "permission")) {
+      || asksUser(task) || waitsPermission(task)) {
       attention.push(task);
     } else if (!isSettled(task.status)) active.push(task);
     else if (task.status === "completed") recent.push(task);

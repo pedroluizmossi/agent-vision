@@ -1,19 +1,20 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
-import { CircleAlertIcon, CircleXIcon, EyeIcon, InboxIcon, MessageCircleQuestionIcon, WorkflowIcon, XIcon } from "lucide-react";
+import { CircleAlertIcon, CircleXIcon, EyeIcon, InboxIcon, MessageCircleQuestionIcon, ShieldQuestionIcon, WorkflowIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
-import type { Task, WorkflowRunItem } from "@/api";
+import type { AssistantAction, Task, WorkflowRunItem } from "@/api";
 import { AnswerQuestion } from "@/components/AnswerQuestion";
 import { PermissionCard } from "@/components/PermissionCard";
 import { TaskFace } from "@/components/TaskFace";
 import { asksUser, questionsForUser } from "@/lib/asked-question";
+import { usePendingAssistantActions } from "@/lib/assistant";
 import { cx } from "@/lib/cx";
 import { useChats, useProjects, useTaskActivity, useTasks } from "@/lib/daemon";
 import { useWorkflowRuns } from "@/lib/daemon/workflows";
 import { useDismissedAttention } from "@/lib/dismissed-attention";
-import { attentionTaskKey, attentionTaskStamp, isAttentionDismissed } from "@/lib/home-tasks";
+import { attentionTaskKey, attentionTaskStamp, isTaskDismissed, waitsPermission } from "@/lib/home-tasks";
 import { projectOf } from "@/lib/projects";
 import { taskName } from "@/lib/task-name";
 import { eventsToMessages, openPermission } from "@/lib/transcript";
@@ -30,7 +31,7 @@ interface AttentionItem {
 }
 
 function classify(task: Task): AttentionItem | null {
-  if (task.status === "running" && task.waiting === "permission") {
+  if (waitsPermission(task)) {
     return { task, kind: "permission", priority: 0 };
   }
   if (task.status === "blocked") {
@@ -63,8 +64,8 @@ const when = (task: Task) => Date.parse(task.finished_at ?? task.created_at);
 
 /**
  * Inbox único de "Aguardando você" no cabeçalho: as perguntas dos agents, que se respondem ali mesmo, as tarefas
- * bloqueadas, as revisões de worktree, as falhas recentes e os workflows parados numa confirmação. Dos chats entram só as
- * perguntas; da tarefa de um workflow que ainda roda, também: o trabalho dela é de um passo seguinte, e não da pessoa.
+ * bloqueadas, as revisões de worktree, as falhas recentes e os workflows parados numa confirmação. Dos chats entram as
+ * perguntas e, nos 30 mais recentes, os pedidos do assistente que esperam aprovação; da tarefa de um workflow que ainda roda, também: o trabalho dela é de um passo seguinte, e não da pessoa.
  */
 export function AttentionButton() {
   const { t } = useTranslation();
@@ -76,18 +77,20 @@ export function AttentionButton() {
   const [dismissed, setDismissed] = useDismissedAttention();
   const waiting = openRuns.filter((run) => run.status === "waiting_human" && scope.includes(run.project));
 
+  const approvals = usePendingAssistantActions(chats);
+
   const items = useMemo(() => {
     const asks = (item: AttentionItem | null) => item?.kind === "permission" || item?.kind === "question";
     const running = new Set(openRuns.map((run) => run.id));
     const talking = chats.map(classify).filter(asks);
     return [...tasks.map(classify).filter((item) => asks(item) || !running.has(item?.task.meta?.[WORKFLOW_RUN_META] ?? "")), ...talking]
-      .filter((item): item is AttentionItem => !!item && !isAttentionDismissed(dismissed, attentionTaskKey(item.task.id), attentionTaskStamp(item.task)))
+      .filter((item): item is AttentionItem => !!item && !isTaskDismissed(dismissed, item.task))
       .sort((a, b) => a.priority - b.priority || when(b.task) - when(a.task))
       .slice(0, 20);
   }, [tasks, chats, dismissed, openRuns]);
 
-  const urgent = items.some((i) => i.kind === "permission" || i.kind === "blocked" || i.kind === "failed");
-  const total = items.length + waiting.length;
+  const urgent = approvals.length > 0 || items.some((i) => i.kind === "permission" || i.kind === "blocked" || i.kind === "failed");
+  const total = items.length + waiting.length + approvals.length;
   const label = total > 0 ? t("attention.count", { count: total }) : t("attention.title");
 
   return (
@@ -116,6 +119,7 @@ export function AttentionButton() {
         ) : (
           <ul className="divide-line/60 -mx-1 flex max-h-[70vh] flex-col divide-y overflow-y-auto">
             {waiting.map((run) => <WorkflowRow key={run.id} run={run} onOpen={() => setOpen(false)} />)}
+            {approvals.map(({ chat, pending }) => <ApprovalRow key={`approval-${chat.id}`} chat={chat} pending={pending} onOpen={() => setOpen(false)} />)}
             {items.map((item) => (
               <AttentionRow
                 key={item.task.id}
@@ -154,6 +158,37 @@ function WorkflowRow({ run, onOpen }: { run: WorkflowRunItem; onOpen: () => void
             <MessageCircleQuestionIcon aria-hidden className="text-waiting size-3 shrink-0" />
             <span className="text-waiting shrink-0 font-medium">{t("attention.reason.workflow")}</span>
             {project && <><span aria-hidden>·</span><span className="truncate">{project.name}</span></>}
+          </span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** Os pedidos do assistente numa conversa: aprovar é na conversa, onde está o que ele vai fazer. Também não se dispensa. */
+function ApprovalRow({ chat, pending, onOpen }: { chat: Task; pending: AssistantAction[]; onOpen: () => void }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const title = taskName(chat);
+  return (
+    <li className="py-1">
+      <button
+        type="button"
+        aria-label={t("attention.openApproval", { title })}
+        onClick={() => {
+          onOpen();
+          void navigate({ to: "/chat/$taskId", params: { taskId: chat.id } });
+        }}
+        className="hover:bg-muted flex w-full min-w-0 items-start gap-2 rounded-md px-2 py-1.5 text-start text-xs transition-colors"
+      >
+        <TaskFace task={chat} size="xs" className="mt-0.5 shrink-0" />
+        <span className="min-w-0 flex-1">
+          <span className="text-fg block truncate font-medium">{title}</span>
+          <span className="text-muted-fg mt-0.5 flex items-center gap-1.5">
+            <ShieldQuestionIcon aria-hidden className="text-waiting size-3 shrink-0" />
+            <span className="text-waiting shrink-0 font-medium">{t("attention.reason.approval", { count: pending.length })}</span>
+            <span aria-hidden>·</span>
+            <span className="truncate">{pending[0].summary}</span>
           </span>
         </span>
       </button>

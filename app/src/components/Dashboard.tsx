@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { AGENT_LABEL, type Project, type Task, type TaskSummary } from "@/api";
 import { Ago, TaskDuration } from "./LiveTime";
+import { useChatDraft } from "@/hooks/use-chat-draft";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { asksUser as asks, questionText } from "@/lib/asked-question";
@@ -63,6 +64,8 @@ import {
   homeTasks,
   homeTitle,
   isAttentionDismissed,
+  isTaskDismissed,
+  waitsPermission,
   type DismissedAttention,
 } from "@/lib/home-tasks";
 import { RowNow } from "./board/executions/RowNow";
@@ -95,7 +98,7 @@ export function Dashboard() {
   const costMode = useCostDisplay();
   const { active, attention, recent } = useMemo(() => homeTasks(list ?? []), [list]);
   const visibleAttention = useMemo(
-    () => attention.filter((task) => !isAttentionDismissed(dismissed, attentionTaskKey(task.id), attentionTaskStamp(task))),
+    () => attention.filter((task) => !isTaskDismissed(dismissed, task)),
     [attention, dismissed],
   );
   const visiblePlanned = useMemo(
@@ -107,9 +110,11 @@ export function Dashboard() {
     setDismissed({ ...dismissed, [attentionTaskKey(task.id)]: attentionTaskStamp(task) });
   const dismissWork = (item: (typeof planned)[number]) =>
     setDismissed({ ...dismissed, [attentionWorkKey(item.id)]: attentionWorkStamp(item) });
+  // O agent parado esperando permissão não se dispensa: responder ou recusar é o que o tira da lista.
+  const canDismissAll = visiblePlanned.length > 0 || visibleAttention.some((task) => !waitsPermission(task));
   const dismissAllAttention = () => {
     const next: DismissedAttention = { ...dismissed };
-    for (const task of attention) next[attentionTaskKey(task.id)] = attentionTaskStamp(task);
+    for (const task of attention) if (!waitsPermission(task)) next[attentionTaskKey(task.id)] = attentionTaskStamp(task);
     for (const item of planned) next[attentionWorkKey(item.id)] = attentionWorkStamp(item);
     setDismissed(next);
   };
@@ -144,13 +149,15 @@ export function Dashboard() {
                   {t("home.restoreDismissed", { count: dismissedCount })}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={dismissAllAttention}
-                className="text-muted-fg hover:text-fg cursor-pointer text-xs hover:underline"
-              >
-                {t("home.dismissAll")}
-              </button>
+              {canDismissAll && (
+                <button
+                  type="button"
+                  onClick={dismissAllAttention}
+                  className="text-muted-fg hover:text-fg cursor-pointer text-xs hover:underline"
+                >
+                  {t("home.dismissAll")}
+                </button>
+              )}
             </div>
           )}
         >
@@ -185,15 +192,17 @@ export function Dashboard() {
                   action={(
                     <>
                       {primaryAction}
-                      <Button
-                        type="button"
-                        onClick={() => dismissTask(task)}
-                        aria-label={t("home.dismissItem", { title })}
-                        title={t("home.dismiss")}
-                        className="text-muted-fg hover:text-fg border-transparent bg-transparent px-1.5 shadow-none"
-                      >
-                        <XIcon aria-hidden className="size-3.5" />
-                      </Button>
+                      {!waitsPermission(task) && (
+                        <Button
+                          type="button"
+                          onClick={() => dismissTask(task)}
+                          aria-label={t("home.dismissItem", { title })}
+                          title={t("home.dismiss")}
+                          className="text-muted-fg hover:text-fg border-transparent bg-transparent px-1.5 shadow-none"
+                        >
+                          <XIcon aria-hidden className="size-3.5" />
+                        </Button>
+                      )}
                     </>
                   )}
                 />
@@ -487,7 +496,7 @@ function HomeComposer({ projects, offline }: { projects: Project[]; offline: boo
   const navigate = useNavigate();
   const [mode, setMode] = useDraftState(HOME_DRAFT, "mode", "ask");
   const [expanded, setExpanded] = useState(false);
-  const [prompt, setPrompt] = useDraftState(HOME_DRAFT, "prompt", "");
+  const draft = useChatDraft("home");
   return (
     <section aria-label={t("chat.newTitle")} className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -509,19 +518,19 @@ function HomeComposer({ projects, offline }: { projects: Project[]; offline: boo
           className="max-w-none p-0"
           heading={false}
           showOptions={expanded && mode !== "delegate"}
-          input={{ prompt, setPrompt }}
+          input={draft}
           onStarted={(task) => void navigate({ to: "/chat/$taskId", params: { taskId: task.id }, search: (s) => s })}
         />
       </div>
       <div hidden={mode !== "delegate"}>
-        <QuickDelegate projects={projects} offline={offline} prompt={prompt} setPrompt={setPrompt} expanded={expanded} />
+        <QuickDelegate projects={projects} offline={offline} draft={draft} expanded={expanded} />
       </div>
     </section>
   );
 }
 
-function QuickDelegate({ projects, offline, prompt, setPrompt, expanded }: {
-  projects: Project[]; offline: boolean; prompt: string; setPrompt: (value: string) => void; expanded: boolean;
+function QuickDelegate({ projects, offline, draft: { prompt, setPrompt, clear }, expanded }: {
+  projects: Project[]; offline: boolean; draft: ReturnType<typeof useChatDraft>; expanded: boolean;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -550,7 +559,7 @@ function QuickDelegate({ projects, offline, prompt, setPrompt, expanded }: {
         autonomy: settings.autonomy,
       });
       setLastProject(project.id);
-      setPrompt("");
+      clear(prompt);
       toast.success(t("delegate.submitted"), { description: task.prompt.slice(0, 80) });
       void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s });
     } catch (e) {

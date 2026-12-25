@@ -258,13 +258,32 @@ function PlanWorkspace({
   );
 }
 
+/** Falha de leitura com "Tentar de novo": ocupa a área do plano ou, com dados antigos na tela, vira uma faixa. */
+function ReadError({ text, onRetry, strip }: { text: string; onRetry: () => void; strip?: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <div
+      role="alert"
+      className={cx(
+        "border-line flex items-center rounded-xl border",
+        strip ? "bg-surface flex-wrap justify-between gap-2 px-3 py-2" : "orch-canvas flex-1 flex-col justify-center gap-3 p-8 text-center",
+      )}
+    >
+      <p className="text-failed inline-flex items-center gap-2 text-sm">
+        <AlertTriangleIcon aria-hidden className="size-4 shrink-0" /> {text}
+      </p>
+      <Button type="button" onClick={onRetry}>{t("orch.retry")}</Button>
+    </div>
+  );
+}
+
 export function Orchestration() {
   const { t } = useTranslation();
   const [filter, setFilter] = useState<Filter>("open");
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const scope = useScope();
   const projects = useProjects().data ?? [];
-  const { rows, overview, loading } = usePlans(filter === "closed");
+  const { rows, overview, failed, loading } = usePlans(filter === "closed");
   const chats = (useChats(true, scope.param).data ?? []).filter(requestsPlan);
   const actions = useQueries({
     queries: chats.map((chat) => ({
@@ -296,6 +315,9 @@ export function Orchestration() {
     if (!shown.length) return null;
     return shown.find((r) => r.item.execution_id === selectedPlanId) ?? shown[0];
   }, [shown, selectedPlanId]);
+
+  // Sem conseguir ler um plano, não dá para dizer que o filtro está vazio.
+  const unread = rows.filter((r) => r.failed && !r.plan);
 
   const filterCounts: Record<Filter, number | null> = {
     open: openCount,
@@ -375,7 +397,7 @@ export function Orchestration() {
             })}
           </div>
 
-          {overview.isError && <Button onClick={() => void overview.refetch()}>{t("orch.retry")}</Button>}
+          {failed && overview.data && <ReadError strip text={t("orch.error.stale")} onRetry={() => void overview.refetch()} />}
 
           {drafts.length > 0 && (
             <section className="space-y-2" aria-label={t("orch.requests")}>
@@ -402,7 +424,7 @@ export function Orchestration() {
 
           {shown.length > 0 && (
             <ul className="space-y-2">
-              {shown.map(({ item, plan, summary }) => {
+              {shown.map(({ item, plan, summary, failed: unreadable }) => {
                 const selected = activeRow?.item.execution_id === item.execution_id;
                 const projectName = projects.find((p) => p.id === item.project_id)?.name ?? item.title;
                 const badge = plan ? planStatusMeta(plan, t) : null;
@@ -428,10 +450,10 @@ export function Orchestration() {
                       <strong className="text-fg line-clamp-2 text-sm leading-snug font-semibold">{item.title}</strong>
                       {plan && <SegmentedProgress plan={plan} compact />}
                       <div className="text-muted-fg flex items-center justify-between gap-2 text-xs tabular-nums">
-                        <span>
+                        <span className={cx(!summary && unreadable && "text-failed")}>
                           {summary
                             ? t("orch.accepted", { done: count(summary.accepted), total: count(summary.tasks.length) })
-                            : t("orch.loading")}
+                            : t(unreadable ? "orch.error.plan" : "orch.loading")}
                         </span>
                         {plan && <span className="text-fg font-medium">{money(plan.spent)}</span>}
                       </div>
@@ -444,17 +466,24 @@ export function Orchestration() {
         </aside>
 
         {/* Área principal do plano selecionado */}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+          {activeRow?.plan && activeRow.failed && <ReadError strip text={t("orch.error.stale")} onRetry={activeRow.retry} />}
           {activeRow?.plan ? (
             <PlanWorkspace
               planId={activeRow.item.execution_id!}
               plan={activeRow.plan}
               projectName={projects.find((p) => p.id === activeRow.item.project_id)?.name ?? activeRow.item.title}
             />
+          ) : activeRow?.failed ? (
+            <ReadError text={t("orch.error.plan")} onRetry={activeRow.retry} />
           ) : activeRow ? (
             <div className="orch-canvas border-line text-muted-fg flex flex-1 items-center justify-center rounded-xl border text-sm">
               {t("orch.loading")}
             </div>
+          ) : failed && !overview.data ? (
+            <ReadError text={t("orch.error.list")} onRetry={() => void overview.refetch()} />
+          ) : !loading && unread.length > 0 ? (
+            <ReadError text={t("orch.error.some")} onRetry={() => unread.forEach((r) => r.retry())} />
           ) : (
             <div className="orch-canvas border-line flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border p-8 text-center">
               <div className="bg-primary/10 text-primary border-primary/25 flex size-12 items-center justify-center rounded-2xl border">

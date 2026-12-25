@@ -74,7 +74,8 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   showOptions?: boolean;
   /** Destaque do campo quando o formulário é o centro da tela (ex.: `#/chat`). */
   prominent?: boolean;
-  input?: { prompt: string; setPrompt: (value: string) => void };
+  /** O texto de quem chama; `clear` recebe o que foi enviado, para o rascunho guardado sumir. */
+  input?: { prompt: string; setPrompt: (value: string) => void; clear?: (sent: string) => void };
   /** Conversa que nasce ligada a um espaço: as pastas possíveis, a primeira é a sugerida, e o envio. */
   own?: { folders: Folder[]; send: (input: OwnChatInput) => Promise<Task> };
 }) {
@@ -123,7 +124,9 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   // abrir a Home.
   const [engaged, setEngaged] = useState(false);
   // `@bot` na primeira mensagem: a conversa abre e o pedido vai ao bot (`useOpeningBot`).
-  const bot = useOpeningBot(prompt, engaged);
+  // O rascunho que voltou com um `@` já pede os bots, para o envio não sair antes de reconhecer a menção.
+  // Com o assistente, o envio é sempre dele: nada de bot na dica nem no seletor.
+  const bot = useOpeningBot(prompt, !assistant && (engaged || prompt.trimStart().startsWith("@")));
   const context = useContextDraft(project?.id, undefined, scope);
   const started = prompt !== "" || draft.pending.length > 0 || context.hasItems;
   useDropEmptyDraft(scope, started);
@@ -132,7 +135,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   useEffect(() => {
     if (suggested) setPicked(suggested);
   }, [suggested, setPicked]);
-  const mention = useFileMention(project?.id, prompt, setPrompt, undefined, bot.bots, context);
+  const mention = useFileMention(project?.id, prompt, setPrompt, undefined, assistant ? undefined : bot.bots, context);
   const agentOk = agents.some((a) => a.kind === agent);
   const [opening, setOpening] = useDraftState(scope, "opening", false);
   const canSend = !(coordinate && context.hasItems) && (assistant || !!folder) && agentOk && prompt.trim() !== "" && !context.busy && !submit.isPending && !opening && !sending && !draft.uploading;
@@ -166,6 +169,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
         ...(options.effort ? { effort: options.effort } : {}),
         ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
       });
+      input?.clear?.(prompt);
       finish(task);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -199,6 +203,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
         ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
       };
       const task = await (own ? own.send(request) : submit.mutateAsync({ ...request, chat: true }));
+      input?.clear?.(prompt);
       context.clear();
       await bot.ask(task);
       finish(task);
@@ -313,7 +318,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
           className={cx(MESSAGE_FIELD, prominent && "min-h-16 px-4 pt-3.5 pb-1.5")}
         />
       </MessageBox>
-      {!coordinate && bot.hint}
+      {!assistant && bot.hint}
       {coordinate && context.hasItems && <p className="text-failed">{t("orch.context")}</p>}
       <ComposerLine>
         <LineSelect

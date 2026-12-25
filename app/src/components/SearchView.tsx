@@ -11,6 +11,7 @@ import { useProjects, useSearch } from "@/lib/daemon";
 import { projectOf } from "@/lib/projects";
 import { snippetParts } from "@/lib/search";
 import { useSessionSearch } from "@/lib/sessions";
+import { taskName } from "@/lib/task-name";
 import { basename, relative, shortId } from "@/lib/format";
 import type { Project } from "@/api";
 import { AgentChip, StatusBadge } from "./StatusBadge";
@@ -66,7 +67,7 @@ export function SearchView({ q }: { q: string }) {
             >
               <span className="flex flex-wrap items-center gap-2">
                 <AgentChip agent={task.agent} />
-                <span className="min-w-0 flex-1 truncate font-medium">{task.role ? `${task.role}: ` : ""}{task.prompt.split("\n", 1)[0]}</span>
+                <span className="min-w-0 flex-1 truncate font-medium">{task.role ? `${task.role}: ` : ""}{taskName(task)}</span>
                 <StatusBadge status={task.status} />
                 {task.status === "failed" && task.failure && (
                   <span className="text-failed text-xs">{t(`failure.${task.failure}.title`)}</span>

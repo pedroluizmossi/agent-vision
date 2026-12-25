@@ -41,7 +41,8 @@ A **Busca** (`#/search?q=`, ou digitar na paleta de comandos e escolher **Buscar
 conversas**) procura nos prompts, funções, resultados e no que você e os agents escreveram, inclusive
 nomes e argumentos de ferramentas, sem diferenciar acentos.
 
-- Cada resultado mostra até três trechos com o termo destacado e abre a tarefa.
+- Cada resultado mostra o nome da tarefa (o título que você deu ou, sem ele, o do item vinculado ou a primeira linha do
+  pedido) e até três trechos com o termo destacado, e abre a tarefa.
 - Na CLI: `av search <texto>` (ou `--json`).
 - O índice (tabela `search`, FTS5) é mantido por triggers e preenchido sozinho na primeira abertura de
   um banco antigo (ver [Armazenamento](../../conceitos/armazenamento.md)).

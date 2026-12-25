@@ -78,8 +78,10 @@ test("o pedido pendente aparece na conversa e aprovar manda a resposta ao daemon
   const done: AssistantAction = { ...action, state: "done", decided_by: "user", decided_at: "2026-12-14T00:01:00Z", result: "{}" };
   const earlier: AssistantAction = { ...action, id: "aaaaaaaa-0000-0000-0000-000000000002", state: "done", decided_by: "level",
     summary: "Delegar em App (Codex, edit): Corrija o login", reason: undefined };
-  const list = vi.spyOn(api, "assistantActions").mockResolvedValueOnce([earlier, action]).mockResolvedValue([earlier, done]);
-  const decide = vi.spyOn(api, "decideAssistantAction").mockResolvedValue(done);
+  // A caixa do cabeçalho lê a mesma lista: ela só muda quando o pedido é respondido.
+  let current = action;
+  const list = vi.spyOn(api, "assistantActions").mockImplementation(async () => [earlier, current]);
+  const decide = vi.spyOn(api, "decideAssistantAction").mockImplementation(async () => (current = done));
   renderApp(`/chat/${chat.id}`);
 
   const requests = within(await screen.findByRole("region", { name: "Mudanças do assistente" }));

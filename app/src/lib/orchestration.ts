@@ -91,6 +91,13 @@ export function planDelivery(plan: PlanState) {
 }
 
 /**
+ * Se a leitura falhou e nada melhor chegou depois. Sem dados, o Query volta a "pendente" a cada nova tentativa do
+ * intervalo: o contador de erros evita que a tela alterne entre o erro e "carregando".
+ */
+const readFailed = (query: { data: unknown; isError: boolean; errorUpdateCount: number }) =>
+  query.isError || (query.data === undefined && query.errorUpdateCount > 0);
+
+/**
  * Os planos do escopo com o estado de cada um. A central e o indicador da barra usam a mesma leitura, então o
  * cache do Query é um só.
  */
@@ -103,9 +110,14 @@ export function usePlans(closed = false) {
   const rows = queried.map((item, i) => {
     const plan = states[i].data;
     const summary = plan && planSummary(plan);
-    return { item, plan, summary, closed: summary?.closed ?? item.status === "accepted" };
+    return {
+      item, plan, summary, closed: summary?.closed ?? item.status === "accepted",
+      failed: readFailed(states[i]), retry: () => void states[i].refetch(),
+    };
   });
-  return { rows, overview, loading: overview.isPending || states.some(q => q.isPending) };
+  const failed = readFailed(overview);
+  const waiting = [overview, ...states].some(q => q.isPending && !readFailed(q));
+  return { rows, overview, failed, loading: waiting };
 }
 
 export const orchestrationProfilesKey = ["orchestration", "profiles"] as const;

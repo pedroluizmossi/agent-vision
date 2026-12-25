@@ -324,6 +324,10 @@ impl ToolSource for SkillsSource {
         "skills".into()
     }
 
+    fn scope(&self) -> String {
+        self.names.join("\n")
+    }
+
     fn label(&self) -> String {
         "skills do usuário".into()
     }

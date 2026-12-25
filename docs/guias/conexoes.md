@@ -304,7 +304,11 @@ devolve as ferramentas, com a fonte de cada uma, e o que ficou de fora, com o mo
 - conexão desligada ou que não existe mais;
 - servidor fora do ar, credencial que falhou, servidor subindo ou lento (mais de 10 s);
 - ferramenta fora da lista da conexão, ou de escrita numa tarefa só leitura;
-- nome fora da regra, repetido por outra fonte, esquema grande demais ou mais de 64 ferramentas na fonte.
+- nome fora da regra, repetido por outra fonte, esquema grande demais ou mais de 64 ferramentas na fonte. No
+  último caso, as 64 primeiras valem e uma entrada só, sem `tool`, diz quantas ficaram de fora.
+
+O log do daemon avisa de cada um desses problemas do catálogo uma vez, e de novo só quando o motivo muda. Quando uma
+fonte fora do ar volta, ele registra a volta. A lista acima mostra sempre o estado atual.
 
 Para o terminal, o mesmo em `av mcp status` (`GET /api/hub/status`).
 

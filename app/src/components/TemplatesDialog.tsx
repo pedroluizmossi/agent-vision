@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
+import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import {
   Dialog,
@@ -161,15 +162,15 @@ function TemplateEditor({ template, onDone }: { template: TaskTemplate; onDone: 
 }
 
 /**
- * Rodar, duplicar e excluir um modelo (`lib/actions/presets.ts`). O `PresetActionHost` registra sem nada depois;
+ * Rodar e duplicar um modelo (`lib/actions/presets.ts`). O `PresetActionHost` registra sem nada depois;
  * o diálogo, enquanto aberto (`active`), registra de novo para fechar ao rodar e abrir a cópia no editor.
+ * Excluir pede confirmação e fica só no `TemplatesDialog`, sempre montado, que tem onde mostrar a pergunta.
  */
 export function useTemplateHandlers(after: { ran?: () => void; duplicated?: (copy: TaskTemplate) => void } = {}, active = true) {
   const on = (id: string) => (active ? id : null);
   const { t } = useTranslation();
   const { data: projects = [] } = useProjects();
   const [last] = usePersistentState<string | null>("av.lastProject", null);
-  const remove = useDeleteTemplate();
   const duplicate = useDuplicateTemplate();
   const { launch, pending } = useLaunchTemplate();
   const { busy, track } = useBusyKeys();
@@ -184,7 +185,6 @@ export function useTemplateHandlers(after: { ran?: () => void; duplicated?: (cop
     },
     (e: Error) => void toast.error(t("templates.duplicateError"), { description: e.message }),
   ), () => !busy.has("duplicate"));
-  useTargetHandler(on("template.delete"), templateOf, ({ template }) => remove.mutate(template.id));
 }
 
 export function TemplatesDialog() {
@@ -197,6 +197,9 @@ export function TemplatesDialog() {
   // Id do modelo aberto para edição (a cópia recém-criada abre assim).
   const [editing, setEditing] = useState<string | null>(null);
   useTemplateHandlers({ ran: () => setOpen(false), duplicated: (copy) => setEditing(copy.id) }, open);
+  const remove = useDeleteTemplate();
+  const [deleting, setDeleting] = useState<TaskTemplate | null>(null);
+  useTargetHandler("template.delete", templateOf, ({ template }) => setDeleting(template), () => !remove.isPending);
   const change = (next: boolean) => {
     if (!next) setEditing(null);
     setOpen(next);
@@ -268,6 +271,22 @@ export function TemplatesDialog() {
           <DialogClose>{t("shortcuts.close")}</DialogClose>
         </div>
       </DialogContent>
+      <AlertDialog open={deleting !== null} onOpenChange={(next, details) => {
+        if (next) return;
+        setDeleting(null);
+        if (!deleting || details.returnValue !== "confirm") return;
+        remove.mutateAsync(deleting.id).catch((e: Error) => toast.error(t("templates.deleteError"), { description: e.message }));
+      }}>
+        <AlertDialogBackdrop />
+        <AlertDialogContent className="modal-confirm">
+          <AlertDialogTitle className="text-lg font-semibold">{t("templates.deleteTitle", { name: deleting?.name ?? "" })}</AlertDialogTitle>
+          <AlertDialogDescription className="text-muted-fg text-sm">{t("templates.deleteDescription")}</AlertDialogDescription>
+          <div className="flex justify-end gap-2">
+            <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
+            <AlertDialogClose value="confirm" className="text-failed">{t("templates.deleteConfirm")}</AlertDialogClose>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
     </Dialog>
     </>
   );

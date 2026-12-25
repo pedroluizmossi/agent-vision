@@ -20,7 +20,8 @@ Um preset é um agent já configurado para um papel:
 Ficam no banco do daemon (tabela `presets`) e são editados no app em **Bots → Agents** (ou **Agents** na paleta),
 onde cada um mostra os bots que o usam (ver [Bots](app/bots.md#a-área-de-bots)). Um banco novo já vem com quatro presets padrão: Tech lead, Implementador, Revisor e
 Investigador (ver [Presets padrão](#presets-padrão)). No diálogo, **Duplicar** cria uma cópia editável do preset aberto e
-**Usar agora** abre o Delegar com ele escolhido.
+**Usar agora** abre o Delegar com ele escolhido. Com uma edição sem salvar, abrir outro preset, criar um novo ou fechar
+pergunta antes de descartar.
 
 O nome é único, sem diferenciar maiúsculas, e não pode ser o de um agent (`claude`, `codex`, `omp`).
 
@@ -104,7 +105,8 @@ preset, modelo, esforço, autonomia, worktree e projeto. Os modelos ficam no ban
 - Em **Delegar tarefa**, **Salvar como modelo** grava o formulário com um nome (o mesmo nome substitui o
   modelo), e **Usar modelo** preenche o formulário a partir de um modelo para ajustar antes de enviar.
 - Na paleta de comandos (`Ctrl+K`), **Rodar "…"** envia o modelo com um clique, no projeto dele ou, se
-  ele não fixar um, no último projeto usado. **Modelos de tarefa** lista, roda e exclui.
+  ele não fixar um, no último projeto usado. **Modelos de tarefa** lista, roda e exclui
+  (pede confirmação).
 - Na CLI, `av templates` lista e `av templates run <nome ou prefixo do id>` roda (`-C <pasta>` ou
   `--project <nome>` escolhe o projeto; sem nenhum dos dois, vale o do modelo ou o da pasta atual; `-f`
   acompanha a saída). Ver [CLI](cli.md).

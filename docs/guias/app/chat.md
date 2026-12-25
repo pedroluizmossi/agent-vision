@@ -27,9 +27,12 @@ das Configurações. O primeiro envio cria o chat e abre a conversa (`#/chat/<id
 mesmo da [tela da tarefa](tarefa.md#campo-da-conversa): fila, anexos, `@` de arquivos e pastas, modelo e esforço.
 
 O que você ainda não enviou (texto, anexos, referências, pasta e opções) continua no campo quando você vai a outra
-aba e volta, até o envio ou até fechar ou recarregar o app. A tela de chat tem um rascunho só, com a pasta em que ele
-começou: abrir o **Chat** a partir de outro projeto traz o mesmo rascunho. O bloco da Visão geral, cada aba do painel
-inferior, a conversa de cada projeto ou espaço e a **Ajuda** têm os seus. Fechar a aba do painel descarta o dela.
+aba e volta, até o envio dar certo. A tela de chat tem um rascunho só, com a pasta em que ele começou: abrir o **Chat** a
+partir de outro projeto traz o mesmo rascunho. O bloco da Visão geral, cada aba do painel inferior, a conversa de cada
+projeto ou espaço e a **Ajuda** têm os seus. Fechar a aba do painel descarta o dela.
+
+Ao fechar ou recarregar o app, só o texto da Visão geral e o da tela de chat (com um rascunho para cada espaço de
+trabalho) são recuperados: confira a pasta ao voltar e escolha os anexos de novo.
 
 Se você abrir a mesma conversa pelo chat e pela tela da tarefa, a aba mantém a posição e mostra a
 última tela que você abriu. Para mudar a ordem, arraste o título de uma aba até outra e solte.

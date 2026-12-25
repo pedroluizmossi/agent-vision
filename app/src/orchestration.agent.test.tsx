@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -131,6 +131,7 @@ function renderOrchestration() {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  return queryClient;
 }
 
 test("central de orquestração mostra plano selecionado, barra segmentada, entregas e detalhes do nó", async () => {
@@ -155,4 +156,65 @@ test("central de orquestração mostra plano selecionado, barra segmentada, entr
   // Alterna para visão de entregas.
   fireEvent.click(section.getByRole("radio", { name: "Entregas" }));
   await waitFor(() => expect(section.getByText("Domínio e persistência (Rust)")).toBeTruthy());
+});
+
+test("falha na lista mostra o erro com Tentar de novo, e não a central vazia", async () => {
+  const overview = vi.spyOn(api, "plannedWorkOverview").mockRejectedValue(new Error("fora do ar"));
+  renderOrchestration();
+  const section = within(await screen.findByRole("region", { name: "Central de orquestração" }));
+  const alert = await section.findByRole("alert");
+  expect(alert.textContent).toContain("Não foi possível carregar os planos.");
+  expect(section.queryByText("Nenhum plano aberto neste escopo")).toBeNull();
+  expect(section.queryByText("Carregando planos…")).toBeNull();
+
+  overview.mockResolvedValue({ items: [lead, item1, item2], executions: [], links: [] });
+  fireEvent.click(within(alert).getByRole("button", { name: "Tentar de novo" }));
+  await section.findByRole("heading", { name: lead.title });
+  expect(section.queryByRole("alert")).toBeNull();
+});
+
+test("falha num plano mostra o erro dele com Tentar de novo, em vez de carregando", async () => {
+  const state = vi.spyOn(api, "planState").mockRejectedValue(new Error("fora do ar"));
+  renderOrchestration();
+  const section = within(await screen.findByRole("region", { name: "Central de orquestração" }));
+  const alert = await section.findByRole("alert");
+  expect(alert.textContent).toContain("Não foi possível ler este plano.");
+  expect(section.queryByText("Carregando planos…")).toBeNull();
+
+  // Sem ler o plano, "nenhuma decisão pendente" seria um palpite.
+  fireEvent.click(section.getByRole("button", { name: /Pedem atenção/ }));
+  expect((await section.findByRole("alert")).textContent).toContain("Não foi possível ler todos os planos");
+  expect(section.queryByText("Nenhuma decisão pendente")).toBeNull();
+  fireEvent.click(section.getByRole("button", { name: /Em aberto/ }));
+
+  // A nova tentativa em andamento não volta para "carregando".
+  let answer!: (value: PlanState) => void;
+  state.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  const before = state.mock.calls.length;
+  fireEvent.click(section.getByRole("button", { name: "Tentar de novo" }));
+  await waitFor(() => expect(state.mock.calls.length).toBeGreaterThan(before));
+  expect(section.queryByText("Carregando planos…")).toBeNull();
+  answer(plan);
+  await section.findByRole("heading", { name: lead.title });
+  expect(section.queryByRole("alert")).toBeNull();
+});
+
+test("enquanto a lista não chega, a central mostra carregando, sem erro nem vazio", async () => {
+  vi.spyOn(api, "plannedWorkOverview").mockReturnValue(new Promise(() => {}));
+  renderOrchestration();
+  const section = within(await screen.findByRole("region", { name: "Central de orquestração" }));
+  expect(await section.findByText("Carregando planos…")).toBeTruthy();
+  expect(section.queryByRole("alert")).toBeNull();
+  expect(section.queryByText("Nenhum plano aberto neste escopo")).toBeNull();
+});
+
+test("se a leitura seguinte falha, o plano continua na tela com o aviso", async () => {
+  const state = vi.spyOn(api, "planState").mockResolvedValue(plan);
+  const client = renderOrchestration();
+  const section = within(await screen.findByRole("region", { name: "Central de orquestração" }));
+  await section.findByRole("heading", { name: lead.title });
+  state.mockRejectedValue(new Error("fora do ar"));
+  await act(() => client.invalidateQueries({ queryKey: ["planned-work", "plan"] }));
+  expect((await section.findByRole("alert")).textContent).toContain("pode estar desatualizado");
+  expect(section.getByRole("heading", { name: lead.title })).toBeTruthy();
 });

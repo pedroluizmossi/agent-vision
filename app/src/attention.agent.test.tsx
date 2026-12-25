@@ -1,8 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, type AgentInfo, type SystemInfo, type Task, type TaskEvent } from "@/api";
+import { api, type AgentInfo, type AssistantAction, type SystemInfo, type Task, type TaskEvent } from "@/api";
+import { PENDING_RECHECK_MS } from "@/lib/assistant";
+import { attentionTaskKey, attentionTaskStamp } from "@/lib/home-tasks";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
@@ -24,10 +26,12 @@ beforeEach(() => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false }));
   tasks = [base];
   chats = [];
+  sockets = [];
   vi.restoreAllMocks();
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
-    constructor() { queueMicrotask(() => this.onopen?.()); }
+    onmessage?: (m: { data: string }) => void;
+    constructor() { sockets.push(this); queueMicrotask(() => this.onopen?.()); }
     send() {}
     close() {}
   });
@@ -47,13 +51,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** O barramento do teste, para mandar um aviso do daemon. */
+let sockets: { onmessage?: (m: { data: string }) => void }[] = [];
+const bus = (message: unknown) => act(() => sockets.forEach((ws) => ws.onmessage?.({ data: JSON.stringify(message) })));
+
 function renderAt(path = "/usage") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
   render(
     <QueryClientProvider client={client}>
-      <RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [path] }))} />
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  return router;
 }
 
 const openInbox = async (label: string) => fireEvent.click(await screen.findByRole("button", { name: label }));
@@ -214,4 +224,62 @@ test("a pergunta livre repetida no resumo tem um só cartão e uma só resposta"
   await write("7 de maio");
   await waitFor(() => expect(answer).toHaveBeenCalledWith(base.id, 3, { text: "7 de maio" }));
   expect(answer).toHaveBeenCalledTimes(1);
+});
+
+const assistantChat: Task = { ...chat, id: "55555555-2222-3333-4444-555555555555", prompt: "cadastra a loja", asking: false, summary: null, meta: { "assistant.role": "conversation" } };
+const request: AssistantAction = {
+  id: "a1", task_id: assistantChat.id, tool: "project_add", summary: "Cadastrar o projeto Loja", arguments: {},
+  state: "pending", guarded: false, created_at: ts,
+};
+
+test("o pedido pendente do assistente conta, abre a conversa dele e some quando é respondido", async () => {
+  tasks = [];
+  const plain = { ...chat, id: "66666666-2222-3333-4444-555555555555", asking: false, summary: null, prompt: "chat comum" };
+  const caller = { ...plain, id: "77777777-2222-3333-4444-555555555555", prompt: "chat que chamou", meta: { "assistant.asked": "1" } };
+  chats = [plain, caller, assistantChat];
+  let pending = [request, { ...request, id: "a2", summary: "Delegar o login" }, { ...request, id: "a3", state: "done" as const }];
+  const list = vi.spyOn(api, "assistantActions").mockImplementation(async (id) => (id === assistantChat.id ? pending : []));
+  const router = renderAt();
+  await openInbox("1 aguardando você");
+  const open = await screen.findByRole("button", { name: "Abrir a aprovação em cadastra a loja" });
+  expect(within(open).getByText("2 aprovações")).toBeTruthy();
+  expect(within(open).getByText("Cadastrar o projeto Loja")).toBeTruthy();
+  // Espera uma decisão: não há o que dispensar. E só as conversas do assistente são consultadas.
+  expect(screen.queryByRole("button", { name: /^Dispensar/ })).toBeNull();
+  expect(new Set(list.mock.calls.map(([id]) => id))).toEqual(new Set([caller.id, assistantChat.id]));
+
+  fireEvent.click(open);
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/chat/${assistantChat.id}`));
+  await screen.findByRole("button", { name: "1 aguardando você" });
+
+  // Respondidos em outra janela: o aviso do daemon relê a lista.
+  pending = pending.map((a) => ({ ...a, state: "done" as const }));
+  bus({ kind: "assistant_actions", data: { task_id: assistantChat.id } });
+  await screen.findByRole("button", { name: "Aguardando você" });
+});
+
+test("o pedido do assistente que vence sai da caixa sem aviso do daemon", async () => {
+  tasks = [];
+  chats = [assistantChat];
+  let state: AssistantAction["state"] = "pending";
+  vi.spyOn(api, "assistantActions").mockImplementation(async () => [{ ...request, state }]);
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    renderAt();
+    await screen.findByRole("button", { name: "1 aguardando você" });
+    // O daemon só marca o vencimento quando a lista é lida.
+    state = "expired";
+    await act(() => vi.advanceTimersByTimeAsync(PENDING_RECHECK_MS + 1_000));
+    await screen.findByRole("button", { name: "Aguardando você" });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("uma dispensa gravada não esconde a tarefa que espera permissão", async () => {
+  const stopped: Task = { ...base, status: "running", waiting: "permission", asking: false, summary: null, finished_at: null };
+  tasks = [stopped];
+  localStorage.setItem("av.attention.dismissed", JSON.stringify({ [attentionTaskKey(stopped.id)]: attentionTaskStamp(stopped) }));
+  renderAt();
+  await screen.findByRole("button", { name: "1 aguardando você" });
 });

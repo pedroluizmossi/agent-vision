@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Di
  * O que está num campo de mensagem e ainda não foi enviado (anexos, referências do `@`, opções e, no chat novo, o
  * texto). Fica em memória, fora dos componentes: trocar de aba desmonta o campo, e o envio de um anexo ao daemon
  * pode terminar com ele fora da tela. Não vai para o `localStorage` porque os anexos são arquivos. O texto de uma
- * tarefa que já existe é do workspace (`lib/task-workspace.tsx`), que sobrevive ao app.
+ * tarefa que já existe é do workspace (`lib/task-workspace.tsx`), e o da Home e da tela de chat é de
+ * `hooks/use-chat-draft.ts`: os dois sobrevivem ao app.
  *
  * Cada campo tem um escopo (`task:<id>`, `panel:<aba>`, `chat`...).
  */

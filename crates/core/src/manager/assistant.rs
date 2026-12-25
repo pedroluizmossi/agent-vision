@@ -141,8 +141,22 @@ fn autonomy_name(autonomy: Autonomy) -> String {
     serde_json::to_value(autonomy).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
 }
 
+/// Acrescenta o que a tarefa espera e por que falhou, só quando houver: sem isso, a linha não ganha campo vazio.
+fn with_state(mut row: Value, task: &Task) -> Value {
+    if let Some(waiting) = task.waiting {
+        row["waiting"] = json!(waiting);
+    }
+    if task.asking {
+        row["asking"] = json!(true);
+    }
+    if let Some(failure) = task.failure {
+        row["failure"] = json!(failure);
+    }
+    row
+}
+
 fn task_row(task: &Task, project: Option<&Project>) -> Value {
-    json!({
+    let row = json!({
         "id": task.id,
         "type": if task.spec.chat { "chat" } else { "task" },
         "title": assistant::clip(task.title.as_deref().unwrap_or(&task.spec.prompt), 160),
@@ -152,12 +166,13 @@ fn task_row(task: &Task, project: Option<&Project>) -> Value {
         "created_at": task.created_at,
         // Quem a criou, quando foi outra tarefa (a conversa do assistente, por exemplo).
         "parent": task.parent_id,
-    })
+    });
+    with_state(row, task)
 }
 
 /// O que o assistente vê de uma tarefa aberta.
 fn task_detail(task: &Task, project: Option<&Project>) -> Value {
-    json!({
+    let row = json!({
         "id": task.id,
         "type": if task.spec.chat { "chat" } else { "task" },
         "title": task.title,
@@ -173,7 +188,8 @@ fn task_detail(task: &Task, project: Option<&Project>) -> Value {
         "created_at": task.created_at,
         "finished_at": task.finished_at,
         "worktree": task.worktree.as_ref().map(|wt| json!({ "branch": wt.branch, "state": wt.state })),
-    })
+    });
+    with_state(row, task)
 }
 
 impl Manager {
@@ -521,7 +537,8 @@ impl Manager {
                     .map(|b| {
                         json!({
                             "id": b.id, "name": b.name, "description": assistant::clip(&b.description, 300),
-                            "triggers": b.triggers.len(),
+                            "paused": b.paused,
+                            "triggers": b.triggers.iter().map(|t| json!({ "event": t.event, "enabled": t.enabled })).collect::<Vec<_>>(),
                             "home_project": b.home_project.and_then(|id| projects.iter().find(|p| p.id == id)).map(|p| p.name.as_str()),
                         })
                     })
@@ -1383,6 +1400,34 @@ impl Manager {
     fn assistant_report(&self, action: &AssistantAction) {
         if let Err(e) = self.queue_message(action.task_id, assistant::outcome_message(action), Vec::new()) {
             tracing::debug!(task = %action.task_id, "fim do pedido do assistente fora da conversa: {e}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linha_e_detalhe_dizem_o_que_a_tarefa_espera_so_quando_espera() {
+        let task = |extra: Value| -> Task {
+            let mut task = json!({
+                "id": Uuid::new_v4(), "agent": "claude_code", "prompt": "oi", "cwd": "/tmp", "status": "running",
+                "created_at": "2026-12-14T10:00:00Z",
+            });
+            task.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            serde_json::from_value(task).unwrap()
+        };
+        let state = |row: &Value| ["waiting", "asking", "failure"].map(|field| row.get(field).cloned());
+        for (extra, expected) in [
+            (json!({}), [None, None, None]),
+            (json!({ "waiting": "permission" }), [Some(json!("permission")), None, None]),
+            (json!({ "status": "completed", "asking": true }), [None, Some(json!(true)), None]),
+            (json!({ "status": "failed", "failure": "rate_limit" }), [None, None, Some(json!("rate_limit"))]),
+        ] {
+            let task = task(extra.clone());
+            assert_eq!(state(&task_row(&task, None)), expected, "lista: {extra}");
+            assert_eq!(state(&task_detail(&task, None)), expected, "detalhe: {extra}");
         }
     }
 }
