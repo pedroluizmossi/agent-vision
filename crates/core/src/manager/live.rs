@@ -767,7 +767,8 @@ impl Manager {
         // O que o `Runner` montaria para o turno seguinte (`start_runner` e `execute`), sem mensagem.
         let mut spec = task.spec.clone();
         spec.cwd = task.run_dir().to_owned();
-        let home = spec.account.as_deref().and_then(|a| self.claude_home_for(a));
+        // Antes do token do MCP: a conta que saiu da lista para aqui.
+        let home = self.account_home(&spec)?;
         let turn = adapters::Turn {
             prompt: String::new(),
             resume: Some(session.clone()),
@@ -782,7 +783,7 @@ impl Manager {
         };
         let ttl = off_runtime(|| self.cache_ttl_for(&spec));
         let inv = self.live_invocation(id, &spec, program, &turn, ttl);
-        let cmd = self.agent_command(&spec, &inv);
+        let cmd = self.agent_command(&spec, &inv)?;
         // Só aqui, sem nada que possa parar no meio até o `live_open`, que passa a responder pelo lugar.
         if !self.live_reserve_free() {
             if let Some(o) = &turn.orchestration {

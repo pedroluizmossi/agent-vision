@@ -1,6 +1,6 @@
 import { queryOptions, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { api, type AgentKind, type AgentLogin, type Feature, type SystemInfo } from "@/api";
+import { api, type AgentInfo, type AgentKind, type AgentLogin, type Feature, type SystemInfo } from "@/api";
 import { keys } from "./cache";
 
 export const agentsQuery = queryOptions({ queryKey: keys.agents, queryFn: () => api.agents() });
@@ -77,17 +77,18 @@ export function useSystemTools(enabled: boolean) {
 }
 
 /** Nome amigável de um modelo, se o catálogo da CLI já estiver em cache (não dispara a consulta). */
-export function useModelName(kind: AgentKind, id: string | null | undefined) {
-  const { data } = useModels(kind, false);
+export function useModelName(kind: AgentKind, id: string | null | undefined, account?: string | null) {
+  const { data } = useModels(kind, false, account);
   return id ? data?.find((m) => m.id === id)?.name : undefined;
 }
 
-const modelsQuery = (kind: AgentKind) =>
+const modelsQuery = (kind: AgentKind, account: string | null) =>
   queryOptions({
-    queryKey: ["models", kind],
+    // Cada conta do Claude Code pode ter os seus modelos.
+    queryKey: account ? ["models", kind, account] : ["models", kind],
     // Sem `signal`: com ele, o menu que fecha (ou o StrictMode, que remonta) no meio da carga a cancela, e o
     // trabalho da CLI se perde.
-    queryFn: () => api.models(kind),
+    queryFn: () => (account ? api.models(kind, account) : api.models(kind)),
     // O daemon guarda o catálogo por 10 minutos; aqui basta não repetir a consulta à toa.
     staleTime: 5 * 60_000,
     // Buscar de novo abre a CLI (até uns 2 s): o catálogo velho fica e aparece na hora enquanto o novo vem.
@@ -95,14 +96,20 @@ const modelsQuery = (kind: AgentKind) =>
     retry: false,
   });
 
-export function useModels(kind: AgentKind, enabled: boolean) {
-  return useQuery({ ...modelsQuery(kind), enabled });
+/** A conta principal é a que o daemon consulta sem conta: um catálogo só para as duas formas. */
+const catalogAccount = (agents: AgentInfo[] | undefined, kind: AgentKind, account?: string | null) =>
+  account && account !== agents?.find((a) => a.kind === kind)?.accounts?.[0]?.name ? account : null;
+
+export function useModels(kind: AgentKind, enabled: boolean, account?: string | null) {
+  const agents = useQuery({ ...agentsQuery, enabled: !!account }).data;
+  return useQuery({ ...modelsQuery(kind, catalogAccount(agents, kind, account)), enabled: enabled && (!account || !!agents) });
 }
 
 /** Adianta o catálogo de modelos de uma CLI; não faz nada se ele já estiver em dia. */
 export function usePrefetchModels() {
   const qc = useQueryClient();
-  return (kind: AgentKind) => void qc.prefetchQuery(modelsQuery(kind));
+  return (kind: AgentKind, account?: string | null) =>
+    void qc.prefetchQuery(modelsQuery(kind, catalogAccount(qc.getQueryData(agentsQuery.queryKey), kind, account)));
 }
 
 const agentVersionQuery = (kind: AgentKind) =>

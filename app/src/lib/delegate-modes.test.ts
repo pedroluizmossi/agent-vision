@@ -4,7 +4,7 @@ import { compareSpecs, initialFields, type DelegateDefaults, type DelegateFields
 import { deriveMode, folderConflict, modePatch, modePresets, modeUnavailable, offeredModes, projectOverridesMode, type DelegateMode } from "@/lib/delegate-modes";
 import { taskDefaults } from "@/test/fixtures";
 
-const defaults: DelegateDefaults = { agent: "claude_code", autonomy: "full", taskTimeout: "0", defaultModels: { claude_code: "opus" }, claudeAccount: "" };
+const defaults: DelegateDefaults = { agent: "claude_code", autonomy: "full", taskTimeout: "0", defaultModels: { claude_code: "opus" } };
 const preset = (extra: Partial<Preset>): Preset => ({
   id: "x", name: "X", description: "", agent: "claude_code", model: null, effort: null, autonomy: "full", isolated: false,
   instructions: "", delegates_to: [], code_index: false, created_at: "", updated_at: "", ...extra,

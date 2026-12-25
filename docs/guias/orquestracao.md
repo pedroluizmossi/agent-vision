@@ -146,7 +146,7 @@ sequenceDiagram
   qualquer preset ou agent. Com `preset` e um `agent` diferente do dele, o modelo e o esforço do preset ficam de
   fora (são do agent do preset); o resto do preset vale, e o que o pedido traz sempre vale. O terminal faz o mesmo.
 - A subtarefa herda a origem do pai (issue ou work item). Uma subtarefa do Claude Code de um pai do Claude
-  Code usa a mesma conta.
+  Code usa a mesma conta, também quando há uma tarefa de outra CLI entre as duas.
 - **Cancelar uma tarefa cancela as subtarefas dela.** Apagar uma tarefa apaga as subtarefas junto, e é
   recusado enquanto alguma ainda roda ou enquanto um revisor (`review`) estiver na fila ou rodando na worktree
   dela.

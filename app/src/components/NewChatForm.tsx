@@ -16,9 +16,11 @@ import { clearDraft, useDraftState, useDropEmptyDraft } from "@/lib/drafts";
 import { useAgents, useChats, usePrefetchModels, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
 import { basename } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
+import { useRunAccount, useRunChoice } from "@/lib/run-choice";
 import { useUserSettings } from "@/lib/settings-context";
 import { NO_OPTIONS } from "@/lib/task-chat";
 import { useContextDraft } from "./ContextChips";
+import { LineAccount } from "./AccountPicker";
 import { ComposerLine, LineAutonomy, LineSelect } from "./ComposerLine";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys, useOpeningBot } from "./ComposerParts";
 import { AgentFace } from "./TaskFace";
@@ -58,7 +60,7 @@ export interface NewChatHeadingContext {
   folder: Folder | undefined;
 }
 
-export type OwnChatInput = { agent: AgentKind; prompt: string; cwd: string; autonomy: Autonomy; model?: string; effort?: string; attachments?: string[] };
+export type OwnChatInput = { agent: AgentKind; prompt: string; cwd: string; autonomy: Autonomy; model?: string; effort?: string; account?: string; attachments?: string[] };
 
 export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projectId, heading, className, showOptions = true, prominent = false, input, own }: {
   /** Onde o rascunho fica (`lib/drafts.ts`) ao trocar de aba; sem ele, some com o formulário. */
@@ -84,7 +86,9 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   const agents = (useAgents().data ?? []).filter((agent) => agent.available);
   const submit = useSubmitTask();
   const prefetchModels = usePrefetchModels();
-  const [agent, setAgent] = usePersistentState<AgentKind>("av.chatAgent", settings.agent);
+  // `null`: o que o daemon escolheria para a pasta (projeto, espaço e padrões).
+  const [chosenAgent, setAgent] = useDraftState<AgentKind | null>(scope, "agent", null);
+  const [chosenAccount, setAccount] = useDraftState<string | null>(scope, "account", null);
   const [remembered, remember] = usePersistentState<string | null>("av.chatFolder", null);
   const [picked, setPicked] = useDraftState<string | null>(scope, "folder", null);
   const open = useFolders({ id: projectId, path: picked });
@@ -119,6 +123,21 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   const chosenProfile = orchProfiles.find((p) => p.id === profileId) ?? orchProfiles[0];
   const planProject = folders.find(f => f.path === (target ?? chosen)) ?? (target == null && !chosen && folders.length === 1 ? folders[0] : undefined);
   const project = folder ? projectOf(folder.path, projects) : null;
+  const choice = useRunChoice({ cwd: folder?.path, agent: chosenAgent });
+  const agent = chosenAgent ?? choice?.agent ?? settings.agent;
+  // O assistente roda pelo preset dele: o modelo dos padrões não é o que ele usaria.
+  const base = !assistant && choice?.agent === agent ? choice : undefined;
+  const run = useRunAccount(agent, chosenAccount, choice);
+  // Só o que foi escolhido aqui: o resto é o daemon que preenche. Texto vazio pede o padrão da CLI.
+  const ownChoice = {
+    ...(options.model !== undefined ? { model: options.model } : {}),
+    ...(options.effort !== undefined ? { effort: options.effort } : {}),
+    ...(run.accounts.length > 0 && chosenAccount ? { account: chosenAccount } : {}),
+  };
+  const changeAgent = (next: AgentKind) => {
+    setAgent(next);
+    setAccount(null);
+  };
   const autonomy = chosenAutonomy ?? project?.defaults?.autonomy ?? settings.autonomy;
   // Os bots só importam ao escrever: pede ao daemon quando o formulário é usado, não ao
   // abrir a Home.
@@ -165,8 +184,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
         preset_id: preset.id,
         chat: true,
         meta: { [ASSISTANT_ROLE]: ASSISTANT_CONVERSATION, ...(coordinate ? { [PLAN_REQUEST]: "1" } : {}) },
-        ...(options.model ? { model: options.model } : {}),
-        ...(options.effort ? { effort: options.effort } : {}),
+        ...ownChoice,
         ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
       });
       input?.clear?.(prompt);
@@ -198,8 +216,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
         prompt: context.hasItems ? await context.resolve(bot.opening) : bot.opening,
         cwd: folder.path,
         autonomy,
-        ...(options.model ? { model: options.model } : {}),
-        ...(options.effort ? { effort: options.effort } : {}),
+        ...ownChoice,
         ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
       };
       const task = await (own ? own.send(request) : submit.mutateAsync({ ...request, chat: true }));
@@ -287,12 +304,13 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
           <>
             {showOptions && <TurnOptionsButton
               agent={agentOk ? agent : null}
-              base={{ autonomy, model: null, effort: null }}
+              account={run.account}
+              base={{ autonomy, model: base?.model ?? null, effort: base?.effort ?? null }}
               options={options}
               setOptions={setOptions}
               others={agents.map((a) => a.kind).filter((kind) => kind !== agent)}
               onAgentChange={(next, turn) => {
-                setAgent(next);
+                changeAgent(next);
                 setOptions(turn);
               }}
             />}
@@ -328,12 +346,13 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
           icon={agentOk ? <AgentFace agent={agent} size="xs" /> : undefined}
           placeholder={t("delegate.agent")}
           onChange={(value) => {
-            setAgent(value as AgentKind);
+            changeAgent(value as AgentKind);
             prefetchModels(value as AgentKind);
             // Modelo e esforço são do catálogo de cada CLI.
             setOptions({});
           }}
         />
+        <LineAccount run={run} onChange={setAccount} />
         {coordinate ? <LineSelect
           label={t("orch.project")}
           icon={<NetworkIcon aria-hidden className="size-3.5" />}

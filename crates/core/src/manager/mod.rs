@@ -31,7 +31,8 @@
 //!   `instructions`, `delegates_to`) e acrescenta as `instructions` do projeto mais
 //!   específico que contém a pasta, então editar um preset nunca muda tarefas existentes. Critérios de
 //!   aceite (`criteria`) vão normalizados para as instruções, sem repetir no reenvio, e para o prompt da
-//!   revisão. `account` é validada aqui e herdada por subtarefas e pela revisão.
+//!   revisão. Conta, modelo e esforço que ninguém pediu saem de `settle_choice` (`run_choice`, ADR 0065): quem monta um
+//!   `TaskSpec` deixa `None` e não repete a regra. `SubmitOptions::settled` é de quem reenvia uma spec já resolvida.
 //! - **Esperas antes de abrir a CLI**, nesta ordem, cada uma gravada em `Task.waiting` (`WaitReason`) e
 //!   limpa quando a CLI abre: horário (`start_at`, relendo o relógio a cada minuto; `repeat_daily` cria a
 //!   próxima com `schedule_next`), dependência (`after`: bus + checagem a cada 2 s; se a anterior falhar, a
@@ -106,6 +107,7 @@ mod projects;
 mod questions;
 pub use questions::{MAX_WAIT as QUESTION_WAIT_MAX, QuestionWait};
 mod workspaces;
+mod run_choice;
 mod runner;
 mod schedules;
 mod pulls;
@@ -313,7 +315,7 @@ struct Inner {
     /// Imagens enviadas para avatar de preset ou bot ([`avatars`]).
     avatars_dir: std::sync::RwLock<PathBuf>,
     /// Listar modelos abre a CLI (o Claude Code sobe inteiro); o catálogo muda pouco.
-    models: TtlCache<AgentKind, Vec<crate::ModelInfo>>,
+    models: TtlCache<(AgentKind, Option<String>), Vec<crate::ModelInfo>>,
     /// `<cli> --version`: abrir a CLI demora e a versão muda raramente.
     versions: TtlCache<AgentKind, String>,
     /// Status de repositórios grandes demora; várias janelas pedem o mesmo projeto.
@@ -628,6 +630,9 @@ pub struct SubmitOptions {
     pub invoked: bool,
     /// Tarefas isoladas cujo trabalho a worktree desta já recebe ao nascer (os passos de um workflow).
     pub carry: Vec<Uuid>,
+    /// A spec já foi resolvida por um envio anterior (reenvio, repetição, ramo, sessão retomada): modelo e esforço vazios
+    /// são o padrão da CLI, e não "não informei".
+    pub settled: bool,
     /// Com uma sessão a retomar, continua uma cópia dela (`Manager::fork_task`).
     pub fork: bool,
 }
@@ -947,13 +952,17 @@ impl Manager {
             .collect()
     }
 
-    /// Catálogo de modelos da CLI, guardado por alguns minutos. `refresh` força uma nova consulta.
-    pub async fn models(&self, kind: AgentKind, refresh: bool) -> Result<Vec<crate::ModelInfo>> {
+    /// Catálogo de modelos da CLI, guardado por alguns minutos. `refresh` força uma nova consulta. Cada conta do Claude
+    /// Code tem o seu; sem `account`, o da principal.
+    pub async fn models(&self, kind: AgentKind, account: Option<&str>, refresh: bool) -> Result<Vec<crate::ModelInfo>> {
         let program = self.program_for(kind)?;
+        let account = self.catalog_account(kind, account)?;
+        let home = account.as_deref().and_then(|a| self.claude_home_for(a));
         self.inner
             .models
-            .get(kind, refresh, || async {
-                crate::catalog::models(kind, &program).await.map_err(ManagerError::Internal)
+            .get((kind, account), refresh, || async {
+                let env = home.map(|home| crate::adapters::of(kind).account_env(&home)).unwrap_or_default();
+                crate::catalog::models(kind, &program, &env).await.map_err(ManagerError::Internal)
             })
             .await
             .map(|models| self.mark_blocked(kind, models))
@@ -999,8 +1008,19 @@ impl Manager {
     }
 
     /// Catálogo já consultado, sem abrir a CLI; vazio se ninguém pediu ainda.
-    pub fn cached_models(&self, kind: AgentKind) -> Vec<crate::ModelInfo> {
-        self.mark_blocked(kind, self.inner.models.peek(&kind).unwrap_or_default())
+    pub fn cached_models(&self, kind: AgentKind, account: Option<&str>) -> Vec<crate::ModelInfo> {
+        let key = self.catalog_account(kind, account).ok().map(|account| (kind, account));
+        self.mark_blocked(kind, key.and_then(|key| self.inner.models.peek(&key)).unwrap_or_default())
+    }
+
+    /// A conta de que é o catálogo: a pedida (se o daemon a conhece) ou a principal; `None` na CLI que não tem conta.
+    fn catalog_account(&self, kind: AgentKind, account: Option<&str>) -> Result<Option<String>> {
+        if kind != AgentKind::ClaudeCode {
+            return Ok(None);
+        }
+        let account = account.map(str::trim).filter(|a| !a.is_empty());
+        self.check_account(account)?;
+        Ok(account.map(str::to_owned).or_else(|| self.default_account(kind)))
     }
 
     fn program_for(&self, kind: AgentKind) -> Result<PathBuf> {
@@ -1034,8 +1054,15 @@ impl Manager {
         self.locate_binary(kind).0
     }
 
-    /// A CLI de quem não escolheu nenhuma (nem preset, nem padrão no projeto): a primeira instalada.
+    /// A CLI de quem não escolheu nenhuma (nem preset, nem padrão no projeto): a dos padrões do usuário, se estiver na
+    /// máquina, ou a primeira instalada.
     pub fn default_agent(&self) -> AgentKind {
+        let chosen = self.run_defaults().ok().and_then(|saved| saved.defaults.agent);
+        chosen.filter(|agent| self.resolve_binary(*agent).is_some()).unwrap_or_else(|| self.installed_agent())
+    }
+
+    /// A primeira CLI instalada, com o Claude Code na frente.
+    pub(super) fn installed_agent(&self) -> AgentKind {
         crate::presets::pick_agent(&crate::presets::CLAUDE_FIRST, |kind| self.resolve_binary(kind).is_some())
     }
 

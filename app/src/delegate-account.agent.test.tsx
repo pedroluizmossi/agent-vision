@@ -60,9 +60,11 @@ const claude = (accounts?: AccountInfo[]): AgentInfo => ({ kind: "claude_code", 
 test("com duas contas do Claude Code, o delegar escolhe a conta da tarefa", async () => {
   // A conta com apelido aparece pelo apelido; o envio leva o nome da pasta.
   const { dialog, submit } = await openDelegate([claude([{ name: "claude" }, { name: "claude-work", label: "Trabalho" }])]);
-  const group = await dialog.findByRole("radiogroup", { name: "Conta do Claude Code" });
-  expect(within(group).getByRole("radio", { name: "claude" }).getAttribute("aria-checked")).toBe("true");
-  fireEvent.click(within(group).getByRole("radio", { name: "Trabalho" }));
+  const picker = await dialog.findByRole("combobox", { name: "Conta do Claude Code" });
+  await waitFor(() => expect(picker.textContent).toBe("claude"));
+  const picked = await agent.act({ steps: [{ ref: "Delegar tarefa > Conta do Claude Code", action: "setValue", args: ["claude-work"] }] });
+  expect(picked.ok, picked.error?.message).toBe(true);
+  expect(picker.textContent).toBe("Trabalho");
   fireEvent.click(dialog.getByRole("button", { name: "Delegar" }));
   await waitFor(() => expect(submit).toHaveBeenCalled());
   expect(submit.mock.calls[0][0]).toMatchObject({ account: "claude-work" });
@@ -70,7 +72,17 @@ test("com duas contas do Claude Code, o delegar escolhe a conta da tarefa", asyn
 
 test("com uma conta só, o delegar não mostra o seletor nem manda a conta", async () => {
   const { dialog, submit } = await openDelegate([claude([{ name: "claude" }])]);
-  expect(dialog.queryByRole("radiogroup", { name: "Conta do Claude Code" })).toBeNull();
+  expect(dialog.queryByRole("combobox", { name: "Conta do Claude Code" })).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "Delegar" }));
+  await waitFor(() => expect(submit).toHaveBeenCalled());
+  expect(submit.mock.calls[0][0]).not.toHaveProperty("account");
+});
+
+test("sem escolha no Delegar, a conta dos padrões aparece, e o envio a deixa com o daemon", async () => {
+  await api.saveRunDefaults({ agent: null, models: {}, account: "claude-work" });
+  const { dialog, submit } = await openDelegate([claude([{ name: "claude" }, { name: "claude-work", label: "Trabalho" }])]);
+  await waitFor(() => expect(dialog.getByRole("combobox", { name: "Conta do Claude Code" }).textContent).toBe("Trabalho"));
+  expect(dialog.getByText("A sua conta padrão (Configurações → Contas).")).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "Delegar" }));
   await waitFor(() => expect(submit).toHaveBeenCalled());
   expect(submit.mock.calls[0][0]).not.toHaveProperty("account");

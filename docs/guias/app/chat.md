@@ -22,8 +22,8 @@ quadro. As decisões estão no [ADR 0031](../../contribuir/decisoes/0031-chat-co
 - O bloco **Novo chat** da [Visão geral](visao-geral.md) é o mesmo começo, sem sair da tela inicial.
 - **+ → Novo chat no painel** abre a conversa ao lado da tela atual, no [painel inferior](painel-inferior.md).
 
-O começo tem o campo, **Quem responde** (o agent), **Onde o chat roda** (a pasta) e a autonomia, com a padrão do projeto ou, sem ela, a
-das Configurações. O primeiro envio cria o chat e abre a conversa (`#/chat/<id>`), na largura toda. O campo é o
+O começo tem o campo, **Quem responde** (o agent), a [conta do Claude Code](contas.md#com-que-conta-uma-tarefa-roda) quando há mais de uma, **Onde o chat roda** (a pasta) e a autonomia, com a padrão do projeto ou, sem ela, a
+das Configurações. O agent, a conta e o modelo começam pelos padrões do projeto e pelos seus; o que você não mudar fica com eles. O primeiro envio cria o chat e abre a conversa (`#/chat/<id>`), na largura toda. O campo é o
 mesmo da [tela da tarefa](tarefa.md#campo-da-conversa): fila, anexos, `@` de arquivos e pastas, modelo e esforço.
 
 O que você ainda não enviou (texto, anexos, referências, pasta e opções) continua no campo quando você vai a outra

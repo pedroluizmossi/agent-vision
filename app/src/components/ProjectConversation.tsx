@@ -158,9 +158,8 @@ function StartConversation({ project, history, onStarted }: {
         // A coordenadora roda na pasta do projeto: quem trabalha isolado são as subtarefas.
         isolated: false,
         meta: { ...CONVERSATION_META },
-        ...(coordinator
-          ? { preset_id: coordinator.id, model: coordinator.model, effort: coordinator.effort }
-          : { model: settings.defaultModels[agent] ?? null }),
+        // Modelo, esforço e conta saem do preset, do projeto e dos padrões, no daemon.
+        ...(coordinator ? { preset_id: coordinator.id } : {}),
         ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
       });
       context.clear();

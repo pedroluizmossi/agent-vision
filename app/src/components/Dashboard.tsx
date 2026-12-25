@@ -55,6 +55,7 @@ import { count, cost, elapsed, fromNow } from "@/lib/format";
 import { upcomingSchedules } from "@/lib/bots-home";
 import { nextRunOf } from "@/lib/schedules";
 import { projectOf } from "@/lib/projects";
+import { useRunChoice } from "@/lib/run-choice";
 import { useUserSettings } from "@/lib/settings-context";
 import {
   attentionTaskKey,
@@ -544,7 +545,8 @@ function QuickDelegate({ projects, offline, draft: { prompt, setPrompt, clear },
   const known = (id: string | null) => (id && projects.some((p) => p.id === id) ? id : null);
   const projectId = known(chosen) ?? known(lastProject) ?? projects[0]?.id ?? null;
   const project = projects.find((p) => p.id === projectId);
-  const missing = agents.find((a) => a.kind === settings.agent)?.available === false;
+  const agentKind = useRunChoice({ cwd: project?.path })?.agent ?? settings.agent;
+  const missing = agents.find((a) => a.kind === agentKind)?.available === false;
   const disabled = offline || projects.length === 0;
   const canSubmit = !disabled && !missing && !!project && prompt.trim() !== "" && !submitTask.isPending;
 
@@ -553,7 +555,7 @@ function QuickDelegate({ projects, offline, draft: { prompt, setPrompt, clear },
     setError(null);
     try {
       const task = await submitTask.mutateAsync({
-        agent: settings.agent,
+        agent: agentKind,
         prompt,
         cwd: project.path,
         autonomy: settings.autonomy,
@@ -579,7 +581,7 @@ function QuickDelegate({ projects, offline, draft: { prompt, setPrompt, clear },
     : projects.length === 0
       ? t("delegate.noProject")
       : missing
-        ? t("home.quick.missing", { agent: AGENT_LABEL[settings.agent] })
+        ? t("home.quick.missing", { agent: AGENT_LABEL[agentKind] })
         : t("home.quick.hint");
 
   return (
@@ -630,8 +632,8 @@ function QuickDelegate({ projects, offline, draft: { prompt, setPrompt, clear },
           </SelectContent>
         </Select>
         <span className="text-muted-fg flex items-center gap-1.5 text-xs">
-          <AgentFace agent={settings.agent} size="xs" />
-          <AgentChip agent={settings.agent} />
+          <AgentFace agent={agentKind} size="xs" />
+          <AgentChip agent={agentKind} />
           <span>{t(`delegate.autonomy.${settings.autonomy}`)}</span>
         </span>
         {expanded && (

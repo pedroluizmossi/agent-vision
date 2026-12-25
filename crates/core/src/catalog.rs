@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -9,8 +9,15 @@ use tokio::process::{ChildStdin, Command};
 
 use crate::{AgentKind, ModelInfo, ModelPrice};
 
-pub(crate) async fn models(kind: AgentKind, program: &Path) -> Result<Vec<ModelInfo>> {
+/// `env`: a conta de quem é o catálogo (`Adapter::account_env`); cada plano pode ter os seus modelos.
+pub(crate) async fn models(kind: AgentKind, program: &Path, env: &[(&'static str, Option<PathBuf>)]) -> Result<Vec<ModelInfo>> {
     let mut command: Command = crate::process::agent_command(program).into();
+    for (name, value) in env {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
     // Como toda CLI de agent (AGENTS.md): com `TASK_ENV` (sem ele, ela alcança o MCP do terminal) e aberta por
     // `process::spawn_agent`, dentro da árvore (no Windows, o Job Object; `kill_on_drop` só alcança o filho direto).
     command.kill_on_drop(true).stderr(Stdio::null()).env(crate::adapters::TASK_ENV, "1");

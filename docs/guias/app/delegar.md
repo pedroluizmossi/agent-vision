@@ -20,7 +20,7 @@ lacunas, vínculos, títulos parecidos, andamento dos filhos e totais das execu�
 No formulário do item, **Assistente de planejamento** permite conversar com um agent em modo só
 leitura. Escolha o agent, o modelo e o esforço antes da primeira mensagem. O campo de modelo começa
 com o padrão do agent em **Configurações → Agents e modelos** ou usa o padrão da CLI se a configuração estiver
-vazia. Trocar de agent restaura o modelo padrão e limpa o esforço. Após o envio, o cabeçalho exibe o
+vazia. Com mais de uma conta do Claude Code, há também o seletor da [conta](contas.md#com-que-conta-uma-tarefa-roda). Trocar de agent restaura o modelo padrão e limpa o esforço. Após o envio, o cabeçalho exibe o
 agent e o modelo da conversa. Cada mensagem continua a mesma sessão e inclui o rascunho atual, com
 as edições manuais feitas desde a mensagem anterior. Use **Anexar arquivo**, arraste um arquivo para
 a caixa de mensagem ou cole uma imagem para dar contexto ao agent.
@@ -69,9 +69,10 @@ O diálogo abre curto: projeto, **Modo**, instruções e anexos. O modo preenche
   **Configurações → Autonomia e permissões**. Os níveis estão em
   [Autonomia](../../referencia/autonomia.md).
 - **Configurações → Agents e modelos → Modelo padrão por agent** escolhe o modelo que o Delegar já deixa
-  preenchido para cada CLI; vazio usa o padrão da própria CLI.
-- Ao escolher o projeto, o Delegar preenche os **Padrões ao delegar** dele (preset, agent, autonomia e
-  isolar em worktree), por cima das preferências do app; dá para mudar antes de enviar (ver
+  preenchido para cada CLI; vazio usa o padrão da própria CLI. O agent e o modelo padrão ficam no daemon e valem também
+  para chats, bots, agendamentos, workflows e o `av run`. Limpar o modelo no Delegar pede o padrão da CLI só naquele envio.
+- Ao escolher o projeto, o Delegar preenche os **Padrões ao delegar** dele (preset, agent, autonomia,
+  conta e isolar em worktree), por cima das preferências do app; dá para mudar antes de enviar (ver
   [Visão do projeto](projeto.md#padrões-ao-delegar)).
 
 ## Modelo e esforço
@@ -151,7 +152,7 @@ original e o diff no prompt, e a resposta aparece na árvore de delegação da t
 
 Marque em **Mandar também para** as outras CLIs instaladas: o mesmo pedido vai para cada uma, todas
 isoladas em worktrees (exige um repositório git com commit), e a [comparação](tarefas.md#comparar)
-abre em seguida com todas. Os outros agents usam o modelo padrão da própria CLI. Se uma delas for recusada (um modelo
+abre em seguida com todas. Os outros agents usam o seu modelo padrão para cada CLI, ou o da própria CLI. Se uma delas for recusada (um modelo
 bloqueado, por exemplo), as outras seguem, e um aviso diz qual ficou de fora e por quê.
 
 ### Tempo máximo

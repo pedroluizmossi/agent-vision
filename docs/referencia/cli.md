@@ -142,7 +142,8 @@ av run [opções] <AGENT> <PROMPT>...
 |---|---|---|
 | `-C, --cwd <CWD>` | `.` | Diretório de trabalho. |
 | `-r, --role <ROLE>` | - | Função atribuída ao agent (ex.: revisor, implementador). |
-| `-m, --model <MODEL>` | - | Modelo da CLI (veja `av models`). Padrão: o do preset, ou o da CLI. |
+| `-m, --model <MODEL>` | - | Modelo da CLI (veja `av models`). Padrão: o do preset, ou o seu modelo padrão para a CLI. |
+| `--account <CONTA>` | - | Conta do Claude Code (ex.: claude-work). Padrão: a do projeto da pasta, ou a sua conta padrão. |
 | `-e, --effort <EFFORT>` | - | Esforço de raciocínio (low, medium, high...; veja `av models`). |
 | `-a, --autonomy <AUTONOMY>` | - | full (edita e roda comandos) ou read-only (só lê, sem rodar comandos). Padrão: a do preset, ou full. |
 | `-w, --worktree` | - | Roda numa worktree e branch próprias (`av/<id>`), sem tocar na pasta do projeto. |
@@ -445,6 +446,7 @@ av models [opções] <AGENT>
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `-r, --refresh` | - | Consulta a CLI de novo em vez de usar o catálogo guardado pelo daemon. |
+| `--account <CONTA>` | - | Conta do Claude Code de quem é o catálogo (ex.: claude-work). Padrão: a principal. |
 
 ### `av show`
 

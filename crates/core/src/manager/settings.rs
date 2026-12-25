@@ -184,7 +184,7 @@ impl Manager {
     /// CLI que está instalada, com o modelo padrão dela.
     pub fn model_levels(&self) -> Result<crate::levels::ModelLevels> {
         if self.inner.store.setting(crate::levels::SETTINGS_KEY)?.is_none() {
-            return Ok(crate::levels::ModelLevels::for_agent(self.default_agent()));
+            return Ok(crate::levels::ModelLevels::for_agent(self.installed_agent()));
         }
         self.load_setting(crate::levels::SETTINGS_KEY)
     }

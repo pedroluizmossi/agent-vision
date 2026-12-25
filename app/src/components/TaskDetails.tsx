@@ -8,7 +8,7 @@ import { StatusBadge } from "./StatusBadge";
 import { CopyButton } from "./CopyButton";
 import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
 import { runningBackground } from "@/lib/background";
-import { useModelName, useTaskEvents } from "@/lib/daemon";
+import { useAgents, useModelName, useTaskEvents } from "@/lib/daemon";
 import { cost, count } from "@/lib/format";
 import { descendants } from "@/lib/task-tree";
 import { BotOriginMeta } from "./bots/BotOrigin";
@@ -34,7 +34,9 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
 }) {
   const { t } = useTranslation();
   const model = task.model_used ?? task.model;
-  const modelName = useModelName(task.agent, model);
+  const allAccounts = useAgents().data?.find((a) => a.kind === task.agent)?.accounts;
+  const showAccount = !!task.account && allAccounts !== undefined && (allAccounts.length !== 1 || allAccounts[0]!.name !== task.account);
+  const modelName = useModelName(task.agent, model, task.account);
   const { status } = task;
   const events = useTaskEvents(task.id).data;
   const alive = useMemo(() => new Set(runningBackground({ status }, events).map((item) => item.task_id)), [status, events]);
@@ -78,7 +80,10 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
       }}
       environment={<>
         <BotOriginMeta task={task} />
-        {task.account && <Meta label={t("chat.account")} value={task.account} wide />}
+        {showAccount && (
+          <Meta label={t("chat.account")} wide
+            value={`${allAccounts.find((a) => a.name === task.account)?.label || task.account}${task.chosen_by?.account ? ` · ${t(`run.source.${task.chosen_by.account}`)}` : ""}`} />
+        )}
         {!detailIdentity && <Meta label={t("task.model")} wide value={detailModelId ? model || displayModel : displayModel}
           copy={model ? { text: model, label: t("details.model") } : undefined} />}
         <Meta label={t("task.autonomy")} value={t(`task.autonomy.${task.autonomy}`)} />

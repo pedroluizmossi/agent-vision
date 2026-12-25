@@ -105,3 +105,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0062](0062-atualizacao-pelo-app-e-pela-cli.md) | Atualização pelo app e pela CLI | 2026-12-24 |
 | [0063](0063-ver-o-comando-em-segundo-plano.md) | Ver o comando em segundo plano | 2026-12-24 |
 | [0064](0064-novidades-dentro-do-app.md) | As novidades de cada versão dentro do app | 2026-12-25 |
+| [0065](0065-escolha-de-execucao.md) | O daemon decide com que CLI, conta, modelo e esforço a tarefa roda | 2026-12-25 |

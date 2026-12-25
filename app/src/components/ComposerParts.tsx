@@ -316,8 +316,10 @@ export interface TurnBase {
  * `others` traz os outros agents, cada um num submenu: escolher um modelo ali troca também o agent
  * (`onAgentChange`). Os catálogos são adiantados: o do agent no mouse ou foco, os outros com o menu aberto.
  */
-export function TurnOptionsButton({ agent, base, options, setOptions, onOpen, others = [], onAgentChange, effortOnly = false }: {
+export function TurnOptionsButton({ agent, account, base, options, setOptions, onOpen, others = [], onAgentChange, effortOnly = false }: {
   agent: AgentKind | null;
+  /** Conta do Claude Code de quem é o catálogo; sem ela, a principal. */
+  account?: string | null;
   base: TurnBase;
   options: TurnOptions;
   setOptions: (options: TurnOptions) => void;
@@ -331,10 +333,10 @@ export function TurnOptionsButton({ agent, base, options, setOptions, onOpen, ot
   const [open, setOpen] = useState(false);
   const prefetch = usePrefetchModels();
   const warm = () => {
-    if (agent) prefetch(agent);
+    if (agent) prefetch(agent, account);
   };
   // O catálogo abre a CLI: só quando o usuário vai ao menu (depois fica no cache e dá nome ao botão).
-  const models = useModels(agent ?? "claude_code", open && agent != null);
+  const models = useModels(agent ?? "claude_code", open && agent != null, account);
   const known = agent ? (models.data ?? []) : [];
   const changed = Object.keys(changedOptions(base, { model: options.model, effort: options.effort })).length > 0;
   const model = options.model ?? base.model ?? "";

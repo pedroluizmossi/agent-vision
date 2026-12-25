@@ -21,6 +21,8 @@ pub(crate) struct Ask<'a> {
     pub agent: AgentKind,
     pub model: Option<&'a str>,
     pub effort: Option<&'a str>,
+    /// Conta do Claude Code; `None`: a principal.
+    pub account: Option<&'a str>,
     pub cwd: &'a Path,
     pub prompt: &'a str,
     pub timeout: Duration,
@@ -43,13 +45,13 @@ const MAX_LINE_BYTES: usize = 8 << 20;
 
 /// Roda a CLI pelo adapter dela e devolve o texto final.
 pub(crate) async fn ask(manager: &Manager, ask: Ask<'_>, cancelled: impl Fn() -> bool) -> anyhow::Result<CliReply> {
-    let Ask { agent, model, effort, cwd, prompt, timeout, what } = ask;
+    let Ask { agent, model, effort, account, cwd, prompt, timeout, what } = ask;
     let program = manager
         .resolve_binary(agent)
         .ok_or_else(|| anyhow::anyhow!("`{}` não foi encontrado no PATH do daemon", agent.binary()))?;
     let spec: av_core::TaskSpec = serde_json::from_value(json!({
         "agent": agent, "prompt": prompt, "cwd": cwd.display().to_string(), "autonomy": "read_only", "model": model,
-        "effort": effort,
+        "effort": effort, "account": account,
     }))?;
     let invocation = av_core::adapters::build_invocation(&spec, program, &av_core::adapters::Turn::first(&spec));
     let mut command = tokio::process::Command::from(av_core::process::agent_command(&invocation.program));
@@ -62,6 +64,14 @@ pub(crate) async fn ask(manager: &Manager, ask: Ask<'_>, cancelled: impl Fn() ->
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
+    if let Some(home) = manager.account_home(&spec)? {
+        for (name, value) in av_core::adapters::of(agent).account_env(&home) {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
+    }
     let mut child = av_core::process::spawn_agent(&mut command)?;
     let stdin = child.stdin.take();
     let stdout = child.stdout.take().ok_or_else(|| anyhow::anyhow!("sem saída da CLI"))?;

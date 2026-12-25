@@ -174,7 +174,7 @@ impl Manager {
         let _guard = self.inner.scan_lock.lock().await;
         let projects: Vec<String> = self.inner.store.list_projects()?.into_iter().map(|p| p.path).collect();
         let mut pricing = self.session_pricing()?;
-        pricing.catalog = self.models(AgentKind::Omp, false).await.unwrap_or_default();
+        pricing.catalog = self.models(AgentKind::Omp, None, false).await.unwrap_or_default();
         let mgr = self.clone();
         let (report, readings, tallies) = tokio::task::spawn_blocking(move || {
             let store = &mgr.inner.store;
@@ -202,7 +202,7 @@ impl Manager {
         let projects: Vec<String> = self.inner.store.list_projects()?.into_iter().map(|p| p.path).collect();
         let since = Utc::now().timestamp() - HOT_SESSION_SECS;
         let mut pricing = self.session_pricing()?;
-        pricing.catalog = self.cached_models(AgentKind::Omp);
+        pricing.catalog = self.cached_models(AgentKind::Omp, None);
         let mgr = self.clone();
         let (report, readings, tallies) = tokio::task::spawn_blocking(move || {
             let store = &mgr.inner.store;

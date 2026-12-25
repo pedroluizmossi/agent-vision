@@ -410,7 +410,7 @@ impl Manager {
         }
         let spec = TaskSpec {
             shared_dirs: Vec::new(),
-            agent: preset.as_ref().map(|p| p.agent).or(project.defaults.agent).unwrap_or_else(|| self.default_agent()),
+            agent: self.pick_agent(preset.as_ref(), &project)?,
             prompt: {
                 let asked = if prompt.is_empty() { MISSION_ONLY.to_owned() } else { prompt.clone() };
                 match &context {
@@ -420,8 +420,8 @@ impl Manager {
             },
             cwd: project.path.clone(),
             role: None,
-            model: preset.as_ref().and_then(|p| p.model.clone()),
-            effort: preset.as_ref().and_then(|p| p.effort.clone()),
+            model: None,
+            effort: None,
             autonomy,
             isolated: isolated.unwrap_or(autonomy != Autonomy::ReadOnly),
             // O PR pode ser de outro repositório: vai como referência, nunca como `source`.
@@ -448,6 +448,7 @@ impl Manager {
             connections: None,
             skills: None,
             account: None,
+            chosen_by: None,
         };
         let mut meta = BTreeMap::from([
             ("bot.id".to_owned(), bot.id.to_string()),
