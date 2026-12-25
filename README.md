@@ -1,5 +1,14 @@
 # agent-vision
 
+[![Site](https://img.shields.io/badge/site-agent--vision-ff9f45)](https://pedroluizmossi.github.io/agent-vision/)
+[![Versão](https://img.shields.io/github/v/release/pedroluizmossi/agent-vision?label=vers%C3%A3o)](https://github.com/pedroluizmossi/agent-vision/releases/latest)
+[![CI](https://github.com/pedroluizmossi/agent-vision/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/pedroluizmossi/agent-vision/actions/workflows/ci.yml)
+[![Linux e Windows](https://img.shields.io/badge/sistemas-Linux%20%7C%20Windows-58b6ff)](docs/comecar/instalacao.md)
+[![Licença MIT](https://img.shields.io/github/license/pedroluizmossi/agent-vision?label=licen%C3%A7a)](LICENSE)
+
+**Conheça o projeto no site: [pedroluizmossi.github.io/agent-vision](https://pedroluizmossi.github.io/agent-vision/)**. Lá também estão a
+[documentação](https://pedroluizmossi.github.io/agent-vision/docs/) e as [novidades de cada versão](https://pedroluizmossi.github.io/agent-vision/novidades.html).
+
 Se você já usa o **Claude Code**, o **Codex**, o **Oh My Pi** ou o **Antigravity** no terminal, o agent-vision é
 o painel que faltava: você manda o trabalho para eles por um lugar só e vê, ao vivo, o que cada um está
 fazendo, o que mudou no seu código e quanto custou.
