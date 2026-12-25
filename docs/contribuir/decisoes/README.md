@@ -105,3 +105,5 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0062](0062-atualizacao-pelo-app-e-pela-cli.md) | Atualização pelo app e pela CLI | 2026-12-24 |
 | [0063](0063-ver-o-comando-em-segundo-plano.md) | Ver o comando em segundo plano | 2026-12-24 |
 | [0064](0064-novidades-dentro-do-app.md) | As novidades de cada versão dentro do app | 2026-12-25 |
+| [0066](0066-layout-da-conversa.md) | O usuário arruma a conversa, e os plugins usam os mesmos lugares | 2026-12-25 |
+| [0067](0067-estilo-proprio-por-pedido.md) | O usuário pede a aparência, e o assistente escreve o CSS | 2026-12-25 |

@@ -27,9 +27,11 @@ import { taskName } from "@/lib/task-name";
 import { TaskFileLinks } from "@/components/FileLinks";
 import { useTaskWorkspaceUpdate } from "@/lib/task-workspace";
 import { subtaskFace, TaskCli, TaskFace, TaskFaceLine } from "./TaskFace";
+import { chatSlot, useChatLayout, type ChatPieces } from "./ChatSlots";
+import { CustomizeChatItem } from "./ChatLayoutDialog";
 import { Composer, useActiveSubtasks } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
-import { PluginChat, MessageActions, MessageDraft } from "./PluginSurfaces";
+import { PluginChatPiece, MessageActions, MessageDraft } from "./PluginSurfaces";
 import { LiveTranscript } from "./Transcript";
 import { RewindScope } from "./RewindMessage";
 import { taskRoots } from "./ChangedFiles";
@@ -63,6 +65,7 @@ export function ChatView({ task, compact = false, details }: {
   const running = !isIdle(task.status);
   const liveRunning = running || chat.optimisticRunning;
   const promote = usePromoteChat();
+  const layout = useChatLayout();
   const viewportRef = useRef<HTMLDivElement>(null);
   const restoredFor = useRef<string | null>(null);
 
@@ -91,6 +94,71 @@ export function ChatView({ task, compact = false, details }: {
   const activeBelow = useActiveSubtasks(task);
   const cancelAll = running && activeBelow;
 
+  // O bot de ajuda (`compact`) entrega só o essencial.
+  const pieces: ChatPieces = {
+    nodes: {
+      folder: !compact && <code className="min-w-0 truncate font-mono" title={task.cwd}>{basename(task.cwd)}</code>,
+      mode: !compact && <span>{t(`delegate.autonomy.${task.autonomy}`)}</span>,
+      cost: spent && <span className="tabular-nums">{spent}</span>,
+      alerts: <>
+        <WaitReason task={task} />
+        {!compact && <StallBadge task={task} />}
+        {!compact && <QuestionBadge task={task} />}
+      </>,
+      cancel: cancelAll && (
+        <ActionButton id="task.cancel" target={{ kind: "task", task }} className={cx(ghost, "text-failed text-xs")}>
+          <SquareIcon aria-hidden className="size-3.5" /> {t("task.cancelAll")}
+        </ActionButton>
+      ),
+      // Com o painel de detalhes ao lado, estas duas ficam no menu.
+      promote: !details && (task.chat ? <PromoteChatButton task={task} className={cx(ghost, "text-xs")} /> : <span>{t("panel.onBoard")}</span>),
+      open: !details && (
+        <Button
+          className={cx(ghost, "text-xs")}
+          onClick={() => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s })}
+        >
+          <ArrowUpRightIcon aria-hidden className="size-3.5" /> {t("panel.openFull")}
+        </Button>
+      ),
+      more: details && (
+        <Menu>
+          <MenuTrigger aria-label={t("task.moreActions")} title={t("task.moreActions")} className={ghost}>
+            <EllipsisIcon aria-hidden className="size-4" />
+          </MenuTrigger>
+          <MenuContent className="min-w-44">
+            {task.chat && (
+              <MenuItem disabled={promote.isPending} onSelect={() => promote.mutate(task.id)}>
+                {t("panel.promote")}
+              </MenuItem>
+            )}
+            <MenuItem onSelect={() => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s })}>
+              {t("panel.openFull")}
+            </MenuItem>
+            {["task.aside", "task.fork"].map((id) => <ActionMenuItem key={id} id={id} target={{ kind: "task", task }} />)}
+            <CustomizeChatItem />
+          </MenuContent>
+        </Menu>
+      ),
+      level: !compact && <TranscriptLevelMenu />,
+      details: details && (
+        <Button
+          aria-expanded={details.open}
+          aria-label={t(details.open ? "chat.hideDetails" : "chat.showDetails")}
+          title={t(details.open ? "chat.hideDetails" : "chat.showDetails")}
+          onClick={details.toggle}
+          className={ghost}
+        >
+          <PanelRightIcon aria-hidden className="size-3.5" />
+        </Button>
+      ),
+    },
+    plugin: compact ? undefined : (id, slot) => (
+      <PluginChatPiece key={task.id} id={id} inline={slot === "above"} task={task.id}
+        insert={(text) => update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") }))}
+        submit={closed ? undefined : chat.send} />
+    ),
+  };
+
   const view = (
     <div className="av-chat-reading grid h-full min-h-0 min-w-0 flex-1 grid-rows-[max-content_minmax(0,1fr)_max-content]">
       <ConversationHeader
@@ -102,68 +170,9 @@ export function ChatView({ task, compact = false, details }: {
             <RenameTaskButton task={task} />
           </span>
         )}
-        status={<>
-          {!compact && <code className="min-w-0 truncate font-mono" title={task.cwd}>{basename(task.cwd)}</code>}
-          {!compact && <span>{t(`delegate.autonomy.${task.autonomy}`)}</span>}
-          {spent && <span className="tabular-nums">{spent}</span>}
-          <WaitReason task={task} />
-          {!compact && <StallBadge task={task} />}
-          {!compact && <QuestionBadge task={task} />}
-        </>}
-        actions={<>
-          {!compact && <PluginChat key={task.id} task={task.id}
-            insert={(text) => update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") }))}
-            submit={closed ? undefined : chat.send} />}
-          {cancelAll && (
-            <ActionButton id="task.cancel" target={{ kind: "task", task }} className={cx(ghost, "text-failed text-xs")}>
-              <SquareIcon aria-hidden className="size-3.5" /> {t("task.cancelAll")}
-            </ActionButton>
-          )}
-          {details ? (
-            <Menu>
-              <MenuTrigger aria-label={t("task.moreActions")} title={t("task.moreActions")} className={ghost}>
-                <EllipsisIcon aria-hidden className="size-4" />
-              </MenuTrigger>
-              <MenuContent className="min-w-44">
-                {task.chat && (
-                  <MenuItem disabled={promote.isPending} onSelect={() => promote.mutate(task.id)}>
-                    {t("panel.promote")}
-                  </MenuItem>
-                )}
-                <MenuItem onSelect={() => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s })}>
-                  {t("panel.openFull")}
-                </MenuItem>
-                {["task.aside", "task.fork"].map((id) => <ActionMenuItem key={id} id={id} target={{ kind: "task", task }} />)}
-              </MenuContent>
-            </Menu>
-          ) : (
-            <>
-              {task.chat ? <PromoteChatButton task={task} className={cx(ghost, "text-xs")} /> : <span>{t("panel.onBoard")}</span>}
-              <Button
-                className={cx(ghost, "text-xs")}
-                onClick={() => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s })}
-              >
-                <ArrowUpRightIcon aria-hidden className="size-3.5" /> {t("panel.openFull")}
-              </Button>
-            </>
-          )}
-        </>}
-        view={(!compact || details) && (
-          <>
-            {!compact && <TranscriptLevelMenu />}
-            {details && (
-              <Button
-                aria-expanded={details.open}
-                aria-label={t(details.open ? "chat.hideDetails" : "chat.showDetails")}
-                title={t(details.open ? "chat.hideDetails" : "chat.showDetails")}
-                onClick={details.toggle}
-                className={ghost}
-              >
-                <PanelRightIcon aria-hidden className="size-3.5" />
-              </Button>
-            )}
-          </>
-        )}
+        status={chatSlot(layout, "status", pieces)}
+        actions={chatSlot(layout, "actions", pieces)}
+        view={chatSlot(layout, "view", pieces)}
       />
       <ScrollArea stickToEnd aria-label={t("panel.conversation")} className="relative min-h-0 min-w-0 rounded-none border-0">
         {/* Rola pelo teclado (é parada de tabulação); o clique não mostra o anel de foco (ver index.css). */}
@@ -173,7 +182,7 @@ export function ChatView({ task, compact = false, details }: {
           className="h-full overscroll-y-contain"
           {...pointerFocusProps}
         >
-          <ScrollAreaContent className={cx("mx-auto flex max-w-4xl flex-col gap-4 py-3", compact ? "px-3" : "px-4")}>
+          <ScrollAreaContent data-ui="messages" className={cx("mx-auto flex max-w-4xl flex-col gap-4 py-3", compact ? "px-3" : "px-4")}>
             <HandoffNote task={task} />
             <MessageDraft cwd={task.cwd} update={closed ? undefined : update}>
               <RewindScope task={closed ? undefined : task} update={update}>
@@ -209,6 +218,7 @@ export function ChatView({ task, compact = false, details }: {
         messages={chat.messages}
         continuing={bots.continuing}
         onContinuingChange={bots.setContinuing}
+        pieces={pieces}
       />
     </div>
   );

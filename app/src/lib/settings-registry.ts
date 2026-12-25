@@ -211,6 +211,8 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "appearance", block: "faces", label: "settings.faceStatusRing", description: "settings.faceStatusRingDescription",
     disabledWhen: (s) => !s.agentFaces,
   }),
+  onOff("customStyle", { section: "appearance", block: "ownStyle", label: "customStyle.use", description: "customStyle.useHint" }),
+  { id: "ownStyle", kind: "panel", section: "appearance", block: "ownStyle", label: "customStyle.file", description: "customStyle.fileHint" },
   { id: "cliFaces", kind: "custom", keys: ["cliFaces"], layout: "stacked", section: "appearance", block: "faces", label: "settings.cliFaces", disabledWhen: (s) => !s.agentFaces, description: "settings.cliFacesDescription" },
   { id: "detailLayout", kind: "custom", keys: ["detailLayout", "detailWidth"], layout: "stacked",
     section: "details", block: "details", label: "details.customize" },
@@ -361,6 +363,8 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("limitWarnPercent", LIMIT_WARN_PERCENTS, (v, t) => (v === "0" ? t("settings.limitWarnOff") : t("settings.limitWarnPercent", { percent: v })), {
     section: "monitoring", block: "monitoring", label: "settings.limitWarn", description: "settings.limitWarnDescription",
   }, "select"),
+  { id: "chatLayout", kind: "custom", keys: ["chatLayout"], layout: "inline",
+    section: "conversation", block: "conversation", label: "chatLayout.title", description: "chatLayout.description" },
   choice("toolGroups", TOOL_GROUPS, (v, t) => t(`settings.toolGroups.${v}`), {
     section: "conversation", block: "conversation", label: "settings.toolGroups", description: "settings.toolGroupsDescription",
   }),

@@ -1,3 +1,4 @@
+import { useOriginalLook } from "@/lib/custom-style";
 import { useState } from "react";
 import { ApprovalDialog } from "@/components/settings/PluginsPanel";
 import { useBusyKeys, useTargetHandler } from "@/lib/action-host";
@@ -31,5 +32,6 @@ export function PluginAdminActionHost() {
   useTargetHandler("plugins.install", officialPluginOf, ({ entry }) =>
     track("install", () => install.mutateAsync(entry.id)).catch(quiet), () => !busy.has("install"));
 
+  useOriginalLook(!!approving);
   return approving && <ApprovalDialog key={approving.id} plugin={approving} onClose={() => setApprovingId(undefined)} />;
 }

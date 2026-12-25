@@ -91,6 +91,8 @@ import type {
   SubtaskLimit,
   SubtaskLimits,
   LabelCount,
+  Appearance,
+  AppearanceDraft,
   AssistantAction,
   AssistantLevel,
   AssistantSettings,
@@ -375,6 +377,8 @@ export type {
   SubtaskLimit,
   SubtaskLimits,
   LabelCount,
+  Appearance,
+  AppearanceDraft,
   AssistantAction,
   AssistantLevel,
   AssistantSettings,
@@ -873,6 +877,8 @@ export interface PluginAction {
   sidebar?: boolean;
   badge?: boolean;
   window?: boolean;
+  /** Onde a peça de `chat` começa na conversa; o usuário pode mudar (`lib/chat-layout.ts`). */
+  slot?: "actions" | "above" | "tools" | "line";
   id: string;
   label: string;
   location: "palette" | "project" | "file" | "session" | "task" | "screen" | "dashboard" | "chat" | "message";
@@ -2094,6 +2100,12 @@ export const api = {
     request<Record<string, Autonomy | null>>(`/hub/delegation/${project}`, { method: "PUT", body: JSON.stringify({ autonomy }) }),
   /** Modelos que nenhuma tarefa nova pode pedir, por CLI (o daemon recusa no envio). */
   /** O nível padrão do assistente e o teto por hora (ADR 0039). Só o token mestre. */
+  /** O estilo próprio do app: o CSS gravado e a prévia à espera (ADR 0067). */
+  appearance: () => request<Appearance>("/appearance"),
+  saveAppearance: (css: string) => request<Appearance>("/appearance", { method: "PUT", body: JSON.stringify({ css }) }),
+  undoAppearance: () => request<Appearance>("/appearance/undo", { method: "POST" }),
+  answerAppearance: (draft: string, keep: boolean) =>
+    request<Appearance>(`/appearance/draft/${draft}`, { method: "POST", body: JSON.stringify({ keep }) }),
   assistant: () => request<AssistantSettings>("/assistant"),
   setAssistantLevel: (level: AssistantLevel) =>
     request<AssistantSettings>("/assistant", { method: "PUT", body: JSON.stringify({ level }) }),

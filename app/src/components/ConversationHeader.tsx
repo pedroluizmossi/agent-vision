@@ -24,7 +24,7 @@ export function ConversationHeader({ top, lead, title, status, actions, view, de
   children?: ReactNode;
 }) {
   return (
-    <header className={cx(
+    <header data-ui="header" className={cx(
       "border-line flex min-h-0 flex-col border-b",
       dense ? "text-muted-fg gap-1 px-4 py-1.5 text-xs" : "gap-2 overflow-y-auto overscroll-y-contain px-4 py-2 md:px-6",
       className,

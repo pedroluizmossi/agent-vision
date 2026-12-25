@@ -880,6 +880,27 @@ echo '{{"type":"result","subtype":"success","result":"Certo."}}'"#,
 }
 
 #[tokio::test]
+async fn a_aparencia_que_o_assistente_propoe_espera_o_usuario() {
+    let mgr = manager(Limits::default());
+    // Vale também no nível perguntar: nada é gravado sem o clique em Manter.
+    let chat = conversation(&mgr, Some("ask")).await;
+    let preview = |css: &str| {
+        let (mgr, chat, arguments) = (mgr.clone(), chat.id, json!({ "css": css, "summary": "Enviar redondo" }));
+        async move { mgr.assistant_call(chat, "appearance_preview", &arguments).await }
+    };
+    let css = "[data-piece=\"send\"] button { border-radius: 99px }";
+    preview(css).await.unwrap();
+    assert!(preview("a { background: url(https://x.test) }").await.is_err());
+    let now = mgr.appearance();
+    let draft = now.draft.unwrap();
+    assert_eq!((now.css.as_str(), draft.css.as_str(), draft.task_id), ("", css, chat.id));
+    // O próximo pedido parte da prévia aberta, para não perder o que ela já mudou.
+    let seen = parsed(&mgr.assistant_call(chat.id, "appearance", &json!({})).await.unwrap());
+    assert_eq!((&seen["css"], &seen["open_preview"]), (&json!(css), &json!("Enviar redondo")));
+    assert_eq!(mgr.answer_appearance(draft.id, true).unwrap().css, css);
+}
+
+#[tokio::test]
 async fn o_assistente_revisa_so_o_que_o_usuario_nao_aceitou() {
     use av_core::assistant::PlanEdit;
     let mgr = manager(Limits::default());

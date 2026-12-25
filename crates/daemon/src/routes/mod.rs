@@ -11,6 +11,7 @@ use serde_json::json;
 
 use crate::AppState;
 
+pub(super) mod appearance;
 pub(super) mod avatars;
 pub(super) mod changes;
 pub(super) mod connections;

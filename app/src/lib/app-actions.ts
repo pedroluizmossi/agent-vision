@@ -9,6 +9,7 @@ import {
   PlayIcon,
   SquareIcon,
   RotateCwIcon,
+  PaintbrushIcon,
   PencilIcon,
   BookOpenIcon,
   BotIcon,
@@ -285,8 +286,8 @@ export const APP_ACTIONS: ActionDef[] = [
     palette: false,
     run: (ctx) => {
       const from = ctx.event?.target instanceof Element ? ctx.event.target : document.activeElement;
-      const form = from?.closest("[data-conversation-stop]");
-      if (!form) return false;
+      const form = from?.closest("[data-conversation-stop], [data-plugin-panel]");
+      if (!form?.hasAttribute("data-conversation-stop")) return false;
       form.dispatchEvent(new Event(STOP_EVENT));
       return true;
     },
@@ -303,8 +304,8 @@ export const APP_ACTIONS: ActionDef[] = [
     palette: false,
     run: (ctx) => {
       const from = ctx.event?.target instanceof Element ? ctx.event.target : document.activeElement;
-      const form = from?.closest("[data-conversation-mode]");
-      if (!form) return false;
+      const form = from?.closest("[data-conversation-mode], [data-plugin-panel]");
+      if (!form?.hasAttribute("data-conversation-mode")) return false;
       form.dispatchEvent(new Event(MODE_EVENT));
       return true;
     },
@@ -315,6 +316,31 @@ export const APP_ACTIONS: ActionDef[] = [
     icon: SettingsIcon,
     category: "view",
     keywords: ["preferences", "preferências"],
+  },
+  {
+    id: "view.customizeChat",
+    title: "chatLayout.title",
+    icon: LayoutTemplateIcon,
+    category: "view",
+    keywords: ["layout", "botões", "buttons", "interface", "conversa", "conversation"],
+  },
+  {
+    id: "view.restyle",
+    title: "customStyle.title",
+    icon: PaintbrushIcon,
+    category: "view",
+    keywords: ["css", "estilo", "style", "cor", "color", "aparência", "appearance", "botão", "button", "tema", "theme"],
+  },
+  {
+    id: "view.toggleCustomStyle",
+    title: "customStyle.toggle",
+    icon: PaintbrushIcon,
+    category: "view",
+    // Vale em qualquer foco e com diálogo aberto: é a saída para um estilo que escondeu a tela.
+    keys: ["alt+shift+s"],
+    allowIn: ["input", "editor", "terminal"],
+    inDialog: true,
+    always: true,
   },
   {
     id: "view.toggleSidebar",

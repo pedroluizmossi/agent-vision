@@ -2,6 +2,7 @@ import { GlassBackdrop } from "./GlassBackdrop";
 import { SurfaceColor } from "./SurfaceColor";
 import { Match } from "./SettingTools";
 import { UpdateNow } from "./UpdateNow";
+import { ChatLayoutDialog } from "../ChatLayoutDialog";
 import { DetailOptions } from "../DetailOptions";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -574,11 +575,25 @@ function CliFaces({ settings, update, label, description }: CustomProps) {
   );
 }
 
+/** O editor é um diálogo próprio: a prévia da conversa não cabe na largura das Configurações. */
+function ChatLayoutSetting({ settings, update, label, description }: CustomProps) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  return (
+    <InlineField label={label} description={description}>
+      <Button onClick={() => setOpen(true)}>{t("chatLayout.open")}</Button>
+      <ChatLayoutDialog open={open} onClose={() => setOpen(false)} layout={settings.chatLayout}
+        onChange={(chatLayout) => update({ chatLayout })} />
+    </InlineField>
+  );
+}
+
 function Keymap({ settings, update }: CustomProps) {
   return <KeymapSettings value={settings.keymap} onChange={(keymap) => update({ keymap })} />;
 }
 
 export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> = {
+  chatLayout: ChatLayoutSetting,
   detailLayout: DetailOptions,
   preset: Preset,
   glassBackdrop: GlassBackdrop,

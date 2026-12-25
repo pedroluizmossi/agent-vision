@@ -6,6 +6,7 @@ import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { ApiError, type PermissionAnswer } from "@/api";
 import { cx } from "@/lib/cx";
+import { useOriginalLook } from "@/lib/custom-style";
 import { useAnswerPermission, useLiveLimits } from "@/lib/daemon";
 import { count, timeOfDay } from "@/lib/format";
 import { decisionKey, languageOf, offeredSuggestions, permissionPreview, suggestionLabel, type PermissionPreview } from "@/lib/permissions";
@@ -130,6 +131,7 @@ export function PermissionCard({ entry, taskId, docked = false }: {
   /** No lugar do campo: o foco vem para o cartão (o campo sumiu) e Esc nega, como no campo Esc parava. */
   docked?: boolean;
 }) {
+  useOriginalLook(entry.tool !== QUESTION_TOOL);
   const questions = entry.tool === QUESTION_TOOL ? questionsOf(entry.input) : null;
   if (questions) return <QuestionCard entry={entry} questions={questions} taskId={taskId} docked={docked} />;
   return <ToolPermissionCard entry={entry} taskId={taskId} docked={docked} />;

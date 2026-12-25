@@ -385,7 +385,7 @@ const UserMessage = memo(function UserMessage({ message, agentLink, taskId }: { 
       {taskId && attachments.length > 0 && <UserAttachments taskId={taskId} attachments={attachments} />}
       {text && (
         <MessageMenu text={text}>
-          <div className="av-user-bubble max-w-[85%] rounded-2xl rounded-br-md border border-[var(--av-border-subtle)] bg-[var(--av-surface,var(--ui-muted))] px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap shadow-xs">
+          <div data-ui="user-message" className="av-user-bubble max-w-[85%] rounded-2xl rounded-br-md border border-[var(--av-border-subtle)] bg-[var(--av-surface,var(--ui-muted))] px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap shadow-xs">
             {text}
           </div>
         </MessageMenu>
@@ -764,7 +764,7 @@ const AssistantMessage = memo(function AssistantMessage({
   const showWorking = running && !turn?.outcome && !liveText && !hasPendingTool && !hasOpenPermission(message);
 
   return (
-    <div className="group flex flex-col gap-2.5">
+    <div data-ui="agent-message" className="group flex flex-col gap-2.5">
       {[...groupWork(items, running && !liveText), liveText]}
 
       {showWorking && (

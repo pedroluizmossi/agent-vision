@@ -211,5 +211,8 @@ icon = "list_checks"
 
 - `dashboard` usa `ui/render` com `surface: "dashboard"`. O cartão entra na coluna lateral e pode ser movido ou ocultado. **Ver todos** abre a primeira tela aprovada do plugin.
 - `chat` usa `ui/render` com `surface: "chat"`, `task_id` e `project_id` opcionais. Na conversa existente, o daemon resolve o projeto da tarefa. Na nova, valida o projeto escolhido. Aqui `badge` pode ser usado sem `sidebar`. A consulta do contador pode ocorrer com o painel fechado.
+  O opcional `slot` sugere onde a peça começa na conversa: `actions` (cabeçalho, o padrão), `above` (acima do campo), `tools` (na barra do
+  campo) ou `line` (linha abaixo dele). Em `above` o painel fica aberto na conversa, e o app consulta `ui/render` a cada 30 segundos; nos outros,
+  um botão o abre. O usuário pode [mudar o lugar ou esconder](../guias/app/chat.md#personalizar-a-conversa). `slot` em outra localização invalida o manifesto.
 - `message` usa `ui/action` com `surface: "message"`, o contexto da tarefa e `interaction: {id: "capture", values: {title, description}}`. O usuário revisa o título e um trecho de até 1024 caracteres antes de enviar. Não há leitura automática do histórico.
 - O bloco `{"type":"compose","id":"sent","prompt":"Revisar testes","delegate":true}` só oferece controles no painel do Chat. O usuário pode editar o texto e acrescentá-lo ao rascunho. Com `delegate` em uma conversa aberta, pode também enviar ao agent atual. Só após o envio aceito o app retorna uma interação com o id do bloco e valores vazios. O plugin não escolhe o destinatário.

@@ -1865,6 +1865,9 @@ pub enum BusMessage {
     /// execução. Só o id: o cliente relê a lista (`GET /api/tasks/{id}/assistant/actions`). O daemon só repassa
     /// ao token mestre.
     AssistantActions { task_id: Uuid },
+    /// O estilo próprio do app mudou: gravado, editado à mão, ou uma prévia nova ou respondida (ADR 0067). O cliente relê
+    /// `GET /api/appearance`. O daemon só repassa ao token mestre.
+    AppearanceChanged,
     /// Um workflow foi criado, salvo ou apagado: o cliente relê a lista (`GET /api/workflows`).
     WorkflowsChanged,
     /// Uma execução de workflow andou: um passo começou ou terminou, uma confirmação abriu, ela acabou. O cliente relê a

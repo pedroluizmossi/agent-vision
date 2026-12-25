@@ -1,7 +1,7 @@
 import { TaskMenu } from "./menus/TaskMenu";
 import { ActionButton, ActionMenuItem } from "./ActionButton";
 import { runAction } from "@/lib/actions";
-import { MessageActions, MessageDraft } from "./PluginSurfaces";
+import { MessageActions, MessageDraft, PluginChatPiece } from "./PluginSurfaces";
 import { PluginMenuItems } from "./PluginActions";
 import { useCallback, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -58,6 +58,9 @@ import { WorkflowOriginBadge } from "./workflows/WorkflowOrigin";
 import { RESULT_ID, LiveTranscript, type TaskResult } from "./Transcript";
 import { RewindScope } from "./RewindMessage";
 import { taskRoots } from "./ChangedFiles";
+import { chatSlot, useChatLayout, type ChatPieces } from "./ChatSlots";
+import { CustomizeChatItem } from "./ChatLayoutDialog";
+import { withoutComposer } from "@/lib/chat-layout";
 import { Composer } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
 import { TranscriptLevelMenu } from "./TranscriptLevelMenu";
@@ -109,6 +112,9 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const settled = isSettled(task.status);
   // Encerrada pelo usuário: a tela só deixa reabrir, até uma mensagem por fora (CLI, API) reabrir sozinha.
   const archived = settled && task.closed_at != null;
+  const chosenLayout = useChatLayout();
+  // Encerrada, a tela não tem o campo: o que foi levado para ele (reabrir, por exemplo) volta ao cabeçalho.
+  const layout = archived ? withoutComposer(chosenLayout) : chosenLayout;
   // Turno aberto no terminal (ADR 0019): a tarefa roda pela CLI interativa, e a conversa entra na fila.
   const terminals = useQuery({ ...terminalsQuery, enabled: running, refetchInterval: running ? 5_000 : false });
   const inTerminal = running && !!terminals.data?.some((term) => term.task_id === task.id && term.exit_code == null);
@@ -157,6 +163,82 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   );
   const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1 py-0 text-xs shadow-none";
   const iconButton = HEADER_ICON_BUTTON;
+  const resumable = !running && !archived && task.session_id && !worktreeClosed;
+  const pieces: ChatPieces = {
+    nodes: {
+      state: <>
+        <span className="inline-flex items-center gap-1.5">
+          {!(archived && task.status === "completed") && <StatusBadge status={task.status} className="text-sm" />}
+          {task.status === "waiting" && progress && (
+            <span className="text-waiting text-sm tabular-nums">{t("task.childProgress", { done: progress.settled, total: progress.total })}</span>
+          )}
+        </span>
+        <ClosedBadge task={task} />
+      </>,
+      pin: <PinButton task={task} />,
+      origin: <>
+        {task.chat && <ChatBadge task={task} />}
+        <BotOriginBadge task={task} />
+        <WorkflowOriginBadge task={task} />
+      </>,
+      alerts: <>
+        <WaitReason task={task} className="text-sm" />
+        <StartNowButton task={task} />
+        <StallBadge task={task} className="text-sm" />
+        <QuestionBadge task={task} className="text-sm" />
+      </>,
+      result: result && !result.reply && (
+        <Button onClick={showResult} className={cx(ghost, result.failed ? "text-failed" : "text-completed")}>
+          <ArrowDownIcon aria-hidden /> {t(result.failed ? "task.goToReason" : "task.goToResult")}
+        </Button>
+      ),
+      review: worktree && <ReviewDialog task={task} worktree={worktree} />,
+      terminal: (inTerminal || resumable) && <>
+        <OpenTerminalButton
+          target={{ agent: task.agent, cwd: worktree?.dir ?? task.cwd, session_id: task.session_id, task_id: task.id }}
+        />
+        {inTerminal && <span className="text-muted-fg text-sm" role="status">{t("task.inTerminal")}</span>}
+      </>,
+      // Parada, exportar fica no "Mais", com reenviar e continuar: a barra guarda as ações frequentes.
+      export: running && <ExportMenu task={task} />,
+      // Rodando sem subtarefas ativas, parar fica ao lado de Enviar (Esc); aqui só o "Cancelar tudo", que pergunta.
+      cancel: (running ? activeBelow > 0 : !archived && !settled) && cancelButton,
+      close: <CloseTaskButton key={task.id} task={task} />,
+      more: !running && <MoreActions task={task} />,
+      level: <TranscriptLevelMenu />,
+      files: (
+        <Button
+          ref={filesTrigger}
+          aria-expanded={filesOpen}
+          aria-controls="task-files"
+          aria-label={t("taskFiles.title")}
+          title={t("taskFiles.title")}
+          onClick={() => setFilesOpen(!filesOpen)}
+          className={iconButton}
+        >
+          <FolderOpenIcon aria-hidden />
+        </Button>
+      ),
+      details: (
+        <Button
+          ref={detailsTrigger}
+          aria-expanded={detailsOpen}
+          aria-controls="task-details"
+          aria-label={t(detailsOpen ? "layout.hideDetails" : "layout.showDetails")}
+          title={t(detailsOpen ? "layout.hideDetails" : "layout.showDetails")}
+          onClick={() => setDetailsOpen(!detailsOpen)}
+          className={iconButton}
+        >
+          <PanelRightIcon aria-hidden />
+        </Button>
+      ),
+    },
+    plugin: (id, slot) => (
+      <PluginChatPiece key={task.id} id={id} inline={slot === "above"} task={task.id}
+        insert={(text) => update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") }))}
+        submit={archived || worktreeClosed ? undefined : chat.send} />
+    ),
+  };
 
   return (
     <section className="relative flex min-h-0 min-w-0">
@@ -175,85 +257,9 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
           </h1></TaskMenu>
           <RenameTaskButton task={task} />
         </>}
-        status={<>
-            <span className="inline-flex items-center gap-1.5">
-              {!(archived && task.status === "completed") && <StatusBadge status={task.status} className="text-sm" />}
-              {task.status === "waiting" && progress && (
-                <span className="text-waiting text-sm tabular-nums">{t("task.childProgress", { done: progress.settled, total: progress.total })}</span>
-              )}
-            </span>
-            <ClosedBadge task={task} />
-            <PinButton task={task} />
-            {task.chat && <ChatBadge task={task} />}
-            <BotOriginBadge task={task} />
-            <WorkflowOriginBadge task={task} />
-            <WaitReason task={task} className="text-sm" />
-            <StartNowButton task={task} />
-            <StallBadge task={task} className="text-sm" />
-            <QuestionBadge task={task} className="text-sm" />
-            {result && !result.reply && (
-              <Button onClick={showResult} className={cx(ghost, result.failed ? "text-failed" : "text-completed")}>
-                <ArrowDownIcon aria-hidden /> {t(result.failed ? "task.goToReason" : "task.goToResult")}
-              </Button>
-            )}
-        </>}
-        // Ações e botões de exibição num grupo só (o do cabeçalho): quebram juntos, sem uma linha a mais.
-        actions={running ? (
-            <>
-              {inTerminal && (
-                <>
-                  <OpenTerminalButton
-                    target={{ agent: task.agent, cwd: worktree?.dir ?? task.cwd, session_id: task.session_id, task_id: task.id }}
-                  />
-                  <span className="text-muted-fg text-sm" role="status">{t("task.inTerminal")}</span>
-                </>
-              )}
-              {worktree && <ReviewDialog task={task} worktree={worktree} />}
-              <ExportMenu task={task} />
-              <CloseTaskButton key={task.id} task={task} />
-              {/* Sem subtarefas ativas, parar fica ao lado de Enviar (Esc); aqui só o "Cancelar tudo", que pergunta. */}
-              {activeBelow > 0 && cancelButton}
-            </>
-          ) : (
-            <>
-              {worktree && <ReviewDialog task={task} worktree={worktree} />}
-              {!archived && task.session_id && !worktreeClosed && (
-                <OpenTerminalButton
-                  target={{ agent: task.agent, cwd: worktree?.dir ?? task.cwd, session_id: task.session_id, task_id: task.id }}
-                />
-              )}
-              {!archived && !settled && cancelButton}
-              <CloseTaskButton key={task.id} task={task} />
-              {/* Reenviar e continuar ficam no "Mais": a barra guarda as ações frequentes. */}
-              <MoreActions task={task} />
-            </>
-          )}
-        // O que a tela mostra: detalhe da conversa, arquivos e o painel ao lado.
-        view={<>
-            <TranscriptLevelMenu />
-            <Button
-              ref={filesTrigger}
-              aria-expanded={filesOpen}
-              aria-controls="task-files"
-              aria-label={t("taskFiles.title")}
-              title={t("taskFiles.title")}
-              onClick={() => setFilesOpen(!filesOpen)}
-              className={iconButton}
-            >
-              <FolderOpenIcon aria-hidden />
-            </Button>
-            <Button
-              ref={detailsTrigger}
-              aria-expanded={detailsOpen}
-              aria-controls="task-details"
-              aria-label={t(detailsOpen ? "layout.hideDetails" : "layout.showDetails")}
-              title={t(detailsOpen ? "layout.hideDetails" : "layout.showDetails")}
-              onClick={() => setDetailsOpen(!detailsOpen)}
-              className={iconButton}
-            >
-              <PanelRightIcon aria-hidden />
-            </Button>
-        </>}
+        status={chatSlot(layout, "status", pieces)}
+        actions={chatSlot(layout, "actions", pieces)}
+        view={chatSlot(layout, "view", pieces)}
       >
         {task.status === "blocked" && <HeldDelivery task={task} />}
         <SubtaskTalk task={task} />
@@ -272,7 +278,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               className="h-full overscroll-y-contain"
               {...pointerFocusProps}
             >
-              <ScrollAreaContent className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-5 md:px-8">
+              <ScrollAreaContent data-ui="messages" className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-5 md:px-8">
                 <h2 className="sr-only">{t("task.view.conversation")}</h2>
                 <MessageDraft cwd={task.cwd} update={archived || worktreeClosed ? undefined : update}>
                   <RewindScope task={archived || worktreeClosed ? undefined : task} update={update}>
@@ -323,6 +329,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         messages={chat.messages}
         continuing={bots.continuing}
         onContinuingChange={bots.setContinuing}
+        pieces={pieces}
       />}
       </div>
 
@@ -381,6 +388,7 @@ function MoreActions({ task }: { task: Task }) {
             <ExportItems task={task} />
           </MenuSubContent>
         </MenuSub>
+        <CustomizeChatItem />
         <MenuSeparator />
         <ActionMenuItem id="task.delete" target={target} />
       </MenuContent>

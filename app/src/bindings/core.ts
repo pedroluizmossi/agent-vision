@@ -214,6 +214,44 @@ answer?: string,
 message?: string, created_at: string, };
 
 /**
+ * O estilo em vigor e a prévia à espera do usuário.
+ */
+export type Appearance = { 
+/**
+ * O CSS gravado; vazio sem estilo próprio ou com o arquivo recusado.
+ */
+css: string, 
+/**
+ * Por que o arquivo não vale (editado à mão com algo proibido).
+ */
+problem: string | null, 
+/**
+ * O arquivo, para quem quer editar à mão.
+ */
+file: string, 
+/**
+ * Há uma versão anterior para onde voltar.
+ */
+can_undo: boolean, draft: AppearanceDraft | null, };
+
+/**
+ * Uma prévia do assistente. Só em memória: reiniciar o daemon a descarta.
+ */
+export type AppearanceDraft = { 
+/**
+ * Diz qual prévia estava na tela quando o usuário respondeu.
+ */
+id: string, 
+/**
+ * O CSS inteiro, no lugar do gravado.
+ */
+css: string, summary: string, 
+/**
+ * A conversa que pediu.
+ */
+task_id: string, };
+
+/**
  * Uma mudança que o assistente pediu: o registro do que ele fez, ou quis fazer, na conversa.
  */
 export type AssistantAction = { id: string, 
@@ -557,7 +595,7 @@ export type BuiltinProvider = "github" | "azure_devops";
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "subtask_limits_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "subtask_limits_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "appearance_changed" } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
 
 /**
  * Prazo do cache de prompt de uma conta do Claude Code (ADR 0028), passado à CLI por

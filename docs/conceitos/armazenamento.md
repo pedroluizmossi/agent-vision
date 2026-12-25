@@ -298,6 +298,8 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   quando o projeto sai da lista.
 - **Workflows:** pasta `workflows` ao lado do banco, um arquivo YAML por workflow. Só o que está ali roda: o daemon
   não lê workflows da pasta de um projeto.
+- **Estilo próprio do app:** `ui/custom.css` ao lado do banco, com até 20 versões anteriores em `ui/history`
+  ([ADR 0067](../contribuir/decisoes/0067-estilo-proprio-por-pedido.md)). A prévia do assistente fica só em memória.
 - **Anexos das mensagens:** pasta `attachments` ao lado do banco, uma subpasta por tarefa, com as
   arquivos anexados à conversa (imagens, PDF e texto; nome `<32 hex>-<nome limpo>`, gerado pelo daemon). As da primeira mensagem esperam o envio em
   `attachments/pending` (as que ninguém usa somem em 24 horas), e a lista

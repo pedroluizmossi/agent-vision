@@ -2,6 +2,7 @@
 // usuário, com aprovar e recusar, o nível desta conversa e o registro do que já foi feito. Quem decide o que
 // pede clique e quem executa é o daemon; aqui só se mostra a lista e se manda a resposta.
 import { useTranslation } from "react-i18next";
+import { useOriginalLook } from "@/lib/custom-style";
 import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
@@ -31,6 +32,7 @@ export function AssistantActions({ task, prepare }: { task: Task; /** Põe um pe
   const phase = query.isSuccess && proposalPhase(task, actions);
   const decide = useDecideAssistantAction(task.id);
   const pending = actions.filter((action) => action.state === "pending");
+  useOriginalLook(pending.length > 0);
   const settled = actions.filter((action) => action.state !== "pending").reverse();
   const leads = settled.flatMap((a) => {
     if (a.tool !== "task_delegate" || a.state !== "done" || !a.result) return [];

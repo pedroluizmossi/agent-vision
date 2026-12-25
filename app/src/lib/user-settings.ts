@@ -1,3 +1,4 @@
+import { DEFAULT_CHAT_LAYOUT, readChatLayout, type ChatLayout } from "./chat-layout";
 import { detailWidth, readDetailLayout, type DetailLayout } from "./detail-layout";
 import { readKeymap, type Keymap } from "@/lib/keymap";
 import { isAgentKind, type AgentKind, type Autonomy, type Avatar } from "@/api";
@@ -147,6 +148,10 @@ export type DefaultAutonomy = Autonomy;
 
 
 export type UserSettings = {
+  /** Usar o estilo próprio gravado no daemon (ADR 0067). */
+  customStyle: boolean;
+  /** Onde fica cada peça do cabeçalho e do campo da conversa. */
+  chatLayout: ChatLayout;
   detailLayout: DetailLayout;
   detailWidth: number;
   detailDensity: "inherit" | Density;
@@ -379,6 +384,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   density: "comfortable",
   panes: "theme",
   paneGap: "theme",
+  customStyle: true,
+  chatLayout: DEFAULT_CHAT_LAYOUT,
   detailLayout: readDetailLayout(null),
   detailWidth: 352,
   detailDensity: "inherit",
@@ -558,6 +565,8 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     mainSurfaceColor: hexColor(values.mainSurfaceColor) || d.mainSurfaceColor,
     shape: oneOf(SHAPES, values.shape, d.shape),
     fontSize: oneOf(FONT_SIZES, values.fontSize, d.fontSize),
+    customStyle: bool(values.customStyle, d.customStyle),
+    chatLayout: readChatLayout(values.chatLayout),
     detailLayout: readDetailLayout(values.detailLayout),
     detailWidth: typeof values.detailWidth === "number" && Number.isFinite(values.detailWidth) ? detailWidth(values.detailWidth) : d.detailWidth,
     detailDensity: oneOf(["inherit", ...DENSITIES] as const, values.detailDensity, d.detailDensity),

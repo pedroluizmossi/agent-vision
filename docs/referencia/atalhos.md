@@ -31,6 +31,9 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Começar um chat na tela principal, no projeto que você está vendo | `C` ou `Ctrl+Shift+O` | Ir para | - | sim | `go.newChat` |
 | Abrir a conversa do projeto | - | Ir para | - | sim | `go.projectConversation` |
 | Configurações | - | Exibição | - | sim | `app.settings` |
+| Personalizar conversa | - | Exibição | - | sim | `view.customizeChat` |
+| Mudar a aparência… | - | Exibição | - | sim | `view.restyle` |
+| Ligar ou desligar o estilo próprio | `Alt+Shift+S` | Exibição | campo de texto, editor, terminal | sim | `view.toggleCustomStyle` |
 | Mostrar ou ocultar a lateral | `[` ou `Alt+1` | Exibição | - | sim | `view.toggleSidebar` |
 | Mostrar ou esconder o painel de chats e terminais | `Ctrl+J` ou `Alt+2` | Exibição | campo de texto, editor, terminal | sim | `view.togglePanel` |
 | Novo chat no painel | - | Exibição | - | sim | `view.newChat` |
