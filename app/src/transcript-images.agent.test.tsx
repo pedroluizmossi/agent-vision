@@ -133,6 +133,34 @@ test("imagens anexadas pelo usuário abrem no mesmo visualizador; o arquivo de t
   expect(await screen.findByRole("dialog", { name: "Imagem 1 de 2" })).toBeTruthy();
 });
 
+test("anexo binário vira cartão que baixa no clique, sem abrir no navegador", async () => {
+  await i18n.changeLanguage("pt-BR");
+  const load = vi.spyOn(api, "attachmentBlob").mockResolvedValue(new Blob(["PK"], { type: "application/octet-stream" }));
+  const saved: string[] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download); });
+  const zip = { name: `${"a".repeat(32)}-dados.zip`, path: "/dados/dados.zip", mime: "application/octet-stream" };
+  // A mensagem diz imagem, mas o daemon serviu o arquivo como binário.
+  const falsa = { name: `${"b".repeat(32)}-falsa.png`, path: "/dados/falsa.png", mime: "image/png" };
+  const show = (attachments: object[]) => render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <UserSettingsContext.Provider value={DEFAULT_SETTINGS}>
+        <Transcript messages={createTranscript().update([{ seq: 1, ts, type: "user_message", text: "veja", attachments }] as never)} running={false} taskId="t1" />
+      </UserSettingsContext.Provider>
+    </QueryClientProvider>,
+  );
+  show([zip]);
+  const card = await screen.findByRole("button", { name: "Baixar dados.zip" });
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.queryByRole("img", { name: "dados.zip" })).toBeNull();
+  // Nada é buscado antes do clique.
+  expect(load).not.toHaveBeenCalled();
+  fireEvent.click(card);
+  await waitFor(() => expect(saved).toEqual(["dados.zip"]));
+  expect(load).toHaveBeenCalledWith("t1", zip.name);
+  show([falsa]);
+  expect(await screen.findByRole("button", { name: "Baixar falsa.png" })).toBeTruthy();
+});
+
 test("imagem de fora na resposta do agent só carrega com o clique, pelo daemon", async () => {
   await i18n.changeLanguage("pt-BR");
   const remote = vi.spyOn(api, "taskRemoteImage").mockResolvedValue(new Blob(["png"], { type: "image/png" }));

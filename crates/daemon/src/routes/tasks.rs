@@ -541,7 +541,7 @@ fn body_field<T: serde::de::DeserializeOwned>(value: Option<serde_json::Value>, 
 }
 
 /// `POST /api/tasks`: o `TaskSpec` com, ao lado, `meta` (mapa inicial), `client_ref` (envio
-/// idempotente) e `attachments` (imagens da primeira mensagem, de `POST /api/attachments`). Responde
+/// idempotente) e `attachments` (arquivos da primeira mensagem, de `POST /api/attachments`). Responde
 /// 201 quando criou e 200 quando devolveu a tarefa que já usava o `client_ref`.
 async fn create_task(
     State(s): State<AppState>,
@@ -555,7 +555,7 @@ async fn create_task(
     let attachments: Vec<String> = body_field(attachments, "attachments")?.unwrap_or_default();
     // Anexo é arquivo gravado pelo daemon: só o token mestre os guarda, e só ele os usa.
     if !attachments.is_empty() && !matches!(caller, Caller::Master) {
-        return Err(forbidden("só o token mestre anexa imagens").into());
+        return Err(forbidden("só o token mestre anexa arquivos").into());
     }
     let mut meta: BTreeMap<String, String> = body_field(meta, "meta")?.unwrap_or_default();
     let client_ref: Option<String> = body_field(client_ref, "client_ref")?;
@@ -742,7 +742,9 @@ async fn send_message(
     if body.panel.as_ref().is_some_and(|panel| !panel.is_valid()) {
         return Err(error(StatusCode::BAD_REQUEST, "painel inválido").into());
     }
-    let attachments = s.manager.resolve_attachments(id, &body.attachments)?;
+    // O tipo do anexo sai do conteúdo: ler os arquivos fica fora do runtime.
+    let names = body.attachments;
+    let attachments = blocking(&s.manager, move |m| m.resolve_attachments(id, &names)).await?;
     let before = if body.panel.is_some() { s.manager.get_task(id)?.queue.last().map(|q| q.id) } else { None };
     let mut task = if body.queue {
         s.manager.queue_message_with(id, body.text, attachments, body.effort)?
@@ -961,7 +963,7 @@ struct AttachmentQuery {
     name: Option<String>,
 }
 
-/// Guarda um arquivo para anexar a uma mensagem (imagem, PDF ou texto): o corpo é o arquivo; o tipo sai
+/// Guarda um arquivo de qualquer tipo para anexar a uma mensagem: o corpo é o arquivo; o tipo sai
 /// da extensão e do conteúdo. Devolve o anexo; a mensagem cita o `name` devolvido.
 async fn upload_attachment(
     State(s): State<AppState>,
@@ -999,22 +1001,21 @@ async fn upload_pending_attachment(
 
 /// Um anexo de mensagem da tarefa, pelo nome que o daemon gerou.
 async fn get_attachment(State(s): State<AppState>, Path((id, name)): Path<(Uuid, String)>) -> ApiResult {
-    let (bytes, mime) = blocking(&s.manager, move |m| {
-        let (path, mime) = m.attachment_file(id, &name)?;
-        let bytes = std::fs::read(path).map_err(|e| ManagerError::Internal(e.into()))?;
-        Ok((bytes, mime))
-    })
-    .await?;
+    // Sem o prefixo do daemon; `read_attachment` só aceita nome com letras, números, `.`, `_` e `-`, que cabe no
+    // cabeçalho sem escapar.
+    let label = name.get(33..).filter(|_| name.as_bytes()[32] == b'-').unwrap_or(&name).to_owned();
+    let (bytes, mime) = blocking(&s.manager, move |m| m.read_attachment(id, &name)).await?;
+    // Binário (e o que diz ser imagem ou PDF e não é) só se baixa, nunca abre no navegador.
+    let body = if mime == av_core::manager::BINARY_MIME { download(mime, &label, bytes) } else { ([(header::CONTENT_TYPE, mime)], bytes).into_response() };
     // Texto sai como texto puro e `nosniff` impede o navegador de tratá-lo como HTML ou script; a política isola
     // quem abrir a URL direto (um anexo SVG leva script).
     Ok((
         [
-            (header::CONTENT_TYPE, mime),
             (header::CACHE_CONTROL, "private, max-age=86400"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
             (header::CONTENT_SECURITY_POLICY, super::FILE_CSP),
         ],
-        bytes,
+        body,
     )
         .into_response())
 }

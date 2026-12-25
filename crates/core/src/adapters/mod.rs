@@ -135,7 +135,7 @@ pub struct Turn {
     pub message_id: Option<String>,
     /// `None`: a tarefa roda sem as ferramentas de orquestração.
     pub orchestration: Option<Orchestration>,
-    /// Arquivos anexados à mensagem (imagens, PDF, texto). As imagens PNG, JPEG, GIF e WebP
+    /// Arquivos anexados à mensagem (qualquer tipo). As imagens PNG, JPEG, GIF e WebP
     /// ([`crate::model::MODEL_IMAGE_TYPES`]) vão ao Codex por `--image` e, na sessão viva do Claude Code, como bloco
     /// `image` da mensagem (ADR 0030); o resto (SVG e AVIF também) vai pelo caminho no fim do prompt (lido pela
     /// ferramenta de leitura da CLI), com a pasta liberada no Claude.
@@ -178,13 +178,18 @@ impl Turn {
         self.prompt_listing(|a| !(skip_images && a.is_model_image()))
     }
 
-    /// O prompt com a lista dos anexos que `read` aceita (os que a CLI lê pelo caminho) no fim.
+    /// O prompt com a lista dos anexos que `read` aceita (os que a CLI lê pelo caminho) no fim. O binário vai à
+    /// parte, sem pedir a leitura: a ferramenta de ler arquivos da CLI não o abre.
     fn prompt_listing(&self, read: impl Fn(&Attachment) -> bool) -> String {
-        let list: Vec<String> = self.attachments.iter().filter(|a| read(a)).map(|a| format!("- {}", a.path)).collect();
-        if list.is_empty() {
-            return self.prompt.clone();
+        let (binary, readable): (Vec<_>, Vec<_>) = self.attachments.iter().filter(|a| read(a)).partition(|a| a.mime == crate::manager::BINARY_MIME);
+        let mut text = self.prompt.clone();
+        for (title, files) in [("Arquivos anexados (leia cada um):", readable), ("Arquivos binários anexados, que ficam em:", binary)] {
+            if !files.is_empty() {
+                let list: Vec<String> = files.iter().map(|a| format!("- {}", a.path)).collect();
+                text.push_str(&format!("\n\n{title}\n{}", list.join("\n")));
+            }
         }
-        format!("{}\n\nArquivos anexados (leia cada um):\n{}", self.prompt, list.join("\n"))
+        text
     }
 
     /// Pastas dos anexos, sem repetir, na ordem.

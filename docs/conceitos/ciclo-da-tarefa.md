@@ -263,7 +263,7 @@ novo. Custo e tokens são somados por turno.
 
 A mensagem pode levar:
 
-- **arquivos anexados** (`attachments`: imagem, PDF ou texto), guardados antes pelo daemon na pasta de
+- **arquivos anexados** (`attachments`, de qualquer tipo), guardados antes pelo daemon na pasta de
   anexos da tarefa: as imagens vão ao Codex por `--image` e, na sessão viva do Claude Code, como bloco
   `image` em base64 dentro da mensagem (ADR 0030; a grande demais vai pelo caminho); o resto, e tudo no Oh My
   Pi e no modo por turno do Claude Code, vai pelo caminho no fim do prompt e a CLI lê o arquivo (no Claude,

@@ -97,7 +97,7 @@ O diálogo abre curto: projeto, **Modo**, instruções e anexos. O modo preenche
   repetir e sem subtarefas). **Prompts recentes** lista os mesmos para escolher.
 - O que você digitou e não enviou fica como rascunho, mesmo fechando o diálogo ou o app
   (`av.delegateDraft` no navegador), até ser enviado.
-- **Anexar** guarda arquivos (imagem, PDF ou texto, até 8 de 10 MB) para a primeira mensagem; também dá
+- **Anexar** guarda arquivos (de [qualquer tipo](tarefa.md#campo-da-conversa), até 8 de 10 MB) para a primeira mensagem; também dá
   para colar ou arrastar no campo. Na comparação, cada tarefa leva a própria cópia; o reenvio e a
   repetição diária levam os mesmos arquivos. Os anexos ficam enquanto o app estiver aberto, mesmo
   fechando o diálogo; **Editar e reenviar** começa sem eles.

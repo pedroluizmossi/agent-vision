@@ -619,6 +619,33 @@ mod token_tests {
     }
 
     #[test]
+    fn anexo_binario_vai_pelo_caminho_nas_quatro_clis_e_nunca_como_imagem() {
+        let binary = |name: &str| Attachment { name: name.into(), path: format!("/dados/attachments/t/{name}"), mime: "application/octet-stream".into() };
+        for agent in [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::Omp, AgentKind::Agy] {
+            let s = spec(agent);
+            // O `foto.png` chegou com nome de imagem, mas o conteúdo não confere.
+            let turn = Turn { attachments: vec![binary("dados.xlsx"), binary("foto.png")], ..Turn::first(&s) };
+            let inv = build_invocation(&s, "cli".into(), &turn);
+            assert!(!inv.args.iter().any(|a| a.starts_with("--image")), "{agent:?}: {:?}", inv.args);
+            let live = live::turn_message(agent, &s, &turn, "u1", Some("t1"));
+            for sent in [&inv.stdin, &live] {
+                assert!(sent.contains("- /dados/attachments/t/dados.xlsx") && sent.contains("- /dados/attachments/t/foto.png"), "{agent:?}: {sent}");
+                assert!(sent.contains("Arquivos binários anexados") && !sent.contains("leia cada um"), "{agent:?}: {sent}");
+            }
+            // Com um texto junto, só ele vem com o pedido de leitura.
+            let log = Attachment { name: "a.log".into(), path: "/dados/attachments/t/a.log".into(), mime: "text/plain; charset=utf-8".into() };
+            let mixed = Turn { attachments: vec![binary("dados.xlsx"), log], ..turn };
+            let sent = mixed.prompt_with_paths(true);
+            let (read, rest) = sent.split_once("Arquivos binários anexados").unwrap();
+            assert!(read.contains("(leia cada um):\n- /dados/attachments/t/a.log") && !read.contains("dados.xlsx"), "{sent}");
+            assert!(rest.contains("dados.xlsx") && !rest.contains("a.log"), "{sent}");
+            for image in ["localImage", "\"type\":\"image\"", "\"mime\""] {
+                assert!(!live.contains(image), "{agent:?}: {live}");
+            }
+        }
+    }
+
+    #[test]
     fn claude_pede_e_le_os_pedacos_da_resposta() {
         let inv = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &Turn::first(&spec(AgentKind::ClaudeCode)));
         assert!(inv.args.contains(&"--include-partial-messages".to_string()));

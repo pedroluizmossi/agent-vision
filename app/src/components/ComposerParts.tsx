@@ -19,7 +19,7 @@ import {
   MenuTrigger,
 } from "@ui-sdk/react/menu";
 import { AGENT_LABEL, type AgentKind, type Attachment, type Bot, type Autonomy, type ModelInfo, type Task } from "@/api";
-import { attachableFiles, isImage, useObjectUrl } from "@/lib/attachments";
+import { attachableFiles, isImage, MAX_ATTACHMENT_BYTES, useObjectUrl } from "@/lib/attachments";
 import { providerBrand } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 import { useBots, useModels, usePrefetchModels, useRunBot } from "@/lib/daemon";
@@ -50,7 +50,7 @@ export interface PendingAttachment {
 const NO_FILES: PendingAttachment[] = [];
 
 /**
- * Arquivos do campo (imagem, PDF, texto). `upload` guarda cada arquivo no daemon assim que ele entra (na tarefa, ou como
+ * Arquivos do campo, de qualquer tipo. `upload` guarda cada arquivo no daemon assim que ele entra (na tarefa, ou como
  * pendente antes de a tarefa existir); o envio só libera quando todos estiverem guardados. Com `scope`
  * (`lib/drafts.ts`), os arquivos continuam no campo depois de trocar de aba e voltar.
  */
@@ -63,6 +63,10 @@ export function useAttachmentDraft(upload: (file: File) => Promise<Attachment>, 
     if (disabled || !files.length) return;
     setError(null);
     for (const file of files) {
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        setError(t("task.composer.fileTooLarge", { name: file.name }));
+        continue;
+      }
       const key = `${file.name}:${file.size}:${Math.random()}`;
       setPending((list) => [...list, { key, file, saved: null }]);
       upload(file).then(
@@ -126,8 +130,10 @@ function PendingThumb({ item, onRemove }: { item: PendingAttachment; onRemove: (
   const { t } = useTranslation();
   // A imagem que o navegador não desenha (AVIF num WebKitGTK antigo) fica como cartão com o nome.
   const [broken, setBroken] = useState(false);
-  const image = isImage(item.file.type) && !broken;
-  const url = useObjectUrl(isImage(item.file.type) ? item.file : null);
+  // Guardado, vale o tipo que o daemon viu no conteúdo: um `.png` que não é PNG não tem miniatura.
+  const preview = isImage(item.saved?.mime ?? item.file.type);
+  const image = preview && !broken;
+  const url = useObjectUrl(preview ? item.file : null);
   const name = item.file.name || t("task.composer.attachmentAlt");
   return (
     <li

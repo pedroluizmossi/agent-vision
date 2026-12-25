@@ -6,13 +6,14 @@ import { FileTextIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { AGENT_LABEL, api, isIdle, type Attachment, type PlannedWorkChildInput, type PlannedWorkItem } from "@/api";
-import { attachmentLabel, canOpenInTab, isImage, useAttachment } from "@/lib/attachments";
+import { attachmentLabel, canOpenInTab, isDownloadOnly, isImage, useAttachment } from "@/lib/attachments";
 import { eventsQuery, useAgents, useModels, useSendMessage, useSubmitTask, useTask, useTaskPartial } from "@/lib/daemon";
 import {
   ASSISTANT_INSTRUCTIONS, assistantPrompt, assistantReplies, liveReplyText, parseAssistantReply,
   sameDraftValue, validProposal, type WorkDraft, type WorkProposal,
 } from "@/lib/planned-work-assistant";
 import { useUserSettings } from "@/lib/settings-context";
+import { AttachmentDownload } from "./AttachmentDownload";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
 import { Markdown } from "./Content";
 import { RunFields, useRunFields } from "./RunFields";
@@ -220,12 +221,15 @@ export function PlannedWorkAssistant({ open, projectId, itemId, items, draft, ap
 }
 
 /** Um anexo enviado: miniatura ou cartão, que abre numa aba nova. SVG fica só na miniatura, sem abrir como documento
- * (`canOpenInTab`); a imagem que o navegador não desenha vira o cartão. */
+ * (`canOpenInTab`); o binário só se baixa; a imagem que o navegador não desenha vira o cartão. */
 function SentAttachment({ taskId, attachment }: { taskId: string; attachment: Attachment }) {
   const { t } = useTranslation();
-  const { url, type } = useAttachment(taskId, attachment.name);
+  const { url, type } = useAttachment(taskId, attachment.name, !isDownloadOnly(attachment.mime));
   const [broken, setBroken] = useState(false);
   const name = attachmentLabel(attachment.name);
+  if (isDownloadOnly(type ?? attachment.mime)) {
+    return <li className="border-line bg-bg max-w-full rounded-md border text-xs"><AttachmentDownload taskId={taskId} name={attachment.name} className="px-2 py-2" /></li>;
+  }
   const content = isImage(attachment.mime) && !broken
     ? <img src={url ?? undefined} alt={name} onError={() => setBroken(true)} className="size-16 object-cover" />
     : <><FileTextIcon aria-hidden className="ms-2 size-4 shrink-0" /><span className="py-2 pe-2">{name}</span></>;

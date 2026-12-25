@@ -145,7 +145,7 @@ pub use avatars::MAX_AVATAR_BYTES;
 pub use github_links::github_links_enabled;
 pub use project_clone::{CLONE_JOB, CLONE_SCOPE, CloneOptions, FETCH_JOB};
 pub use connections::TOOL_CALLS_DAYS;
-pub use chat::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_QUEUE, MAX_TITLE_CHARS, MessageOptions};
+pub use chat::{BINARY_MIME, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_QUEUE, MAX_TITLE_CHARS, MessageOptions};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -625,7 +625,7 @@ pub struct SubmitOptions {
     pub meta: std::collections::BTreeMap<String, String>,
     /// Envio idempotente ([`crate::model::valid_client_ref`]).
     pub client_ref: Option<String>,
-    /// Imagens da primeira mensagem: nomes devolvidos por [`Manager::save_pending_attachment`].
+    /// Anexos da primeira mensagem: nomes devolvidos por [`Manager::save_pending_attachment`].
     pub attachments: Vec<String>,
     /// Tarefa de trabalho que esta execução vai atender.
     pub work_id: Option<Uuid>,

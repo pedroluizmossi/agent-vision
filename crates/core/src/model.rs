@@ -1313,7 +1313,7 @@ pub enum EventKind {
     /// Instrução enviada ao agent: a inicial ou uma continuação da conversa.
     UserMessage {
         text: String,
-        /// Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
+        /// Arquivos anexados à mensagem, guardados pelo daemon.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[ts(optional, as = "Option<Vec<Attachment>>")]
         attachments: Vec<Attachment>,
@@ -1768,7 +1768,7 @@ impl SessionMeter {
     }
 }
 
-/// Arquivo anexado a uma mensagem (imagem, PDF ou texto), guardado na pasta de anexos do daemon.
+/// Arquivo anexado a uma mensagem (qualquer tipo), guardado na pasta de anexos do daemon.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct Attachment {
@@ -1776,7 +1776,8 @@ pub struct Attachment {
     pub name: String,
     /// Caminho absoluto, o que a CLI recebe.
     pub path: String,
-    /// Tipo do conteúdo (`image/png`, `application/pdf`, `text/plain; charset=utf-8`).
+    /// Tipo do conteúdo (`image/png`, `application/pdf`, `text/plain; charset=utf-8`). O que não é imagem, PDF nem
+    /// texto UTF-8 é `application/octet-stream`, só para baixar.
     pub mime: String,
 }
 

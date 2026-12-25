@@ -40,7 +40,8 @@ export async function copyImageFromUrl(src: string): Promise<void> {
   }
 }
 
-export function saveImageFromUrl(src: string, filename: string): void {
+/** Salva o que está numa URL local (`blob:`) com o nome dado. */
+export function saveFromUrl(src: string, filename: string): void {
   const link = document.createElement("a");
   link.href = src;
   link.download = filename || "imagem.png";

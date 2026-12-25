@@ -1368,7 +1368,7 @@ async function exportTask(id: string, tools: boolean): Promise<string> {
   return resp.text();
 }
 
-/** Guarda um arquivo (imagem, PDF ou texto) para anexar a uma mensagem (`POST /tasks/{id}/attachments`). */
+/** Guarda um arquivo de qualquer tipo para anexar a uma mensagem (`POST /tasks/{id}/attachments`). */
 /** `?name=` com o nome do arquivo (o daemon o limpa e usa no nome guardado). */
 const attachmentQuery = (file: Blob) => (file instanceof File && file.name ? `?name=${encodeURIComponent(file.name)}` : "");
 
@@ -1923,7 +1923,7 @@ export const api = {
   /** Os últimos `n` eventos, em ordem. */
   recentEvents: (id: string, n: number) => request<TaskEvent[]>(`/tasks/${id}/events?tail=${n}`),
   previewTask: (spec: TaskSpecInput) => request<TaskPreview>("/tasks/preview", { method: "POST", body: JSON.stringify(spec) }),
-  /** `attachments`: imagens da primeira mensagem, guardadas antes por `uploadPendingAttachment`. */
+  /** `attachments`: arquivos da primeira mensagem, guardados antes por `uploadPendingAttachment`. */
   submit: (spec: TaskSubmission) =>
     request<Task>("/tasks", { method: "POST", body: JSON.stringify(spec) }),
   cancel: (id: string) => request<void>(`/tasks/${id}/cancel`, { method: "POST" }),

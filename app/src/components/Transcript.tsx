@@ -39,7 +39,8 @@ import { useUserSettings } from "@/lib/settings-context";
 import type { TranscriptLevel } from "@/lib/user-settings";
 import { fileChanges, inputFiles, workCounts, workKind, type FileChange, type WorkKind } from "@/lib/work-summary";
 import { cost, count, elapsed, shortId, timeOfDay, toolSummary } from "@/lib/format";
-import { attachmentLabel, canOpenInTab, isImage, useAttachment } from "@/lib/attachments";
+import { attachmentLabel, canOpenInTab, isDownloadOnly, isImage, useAttachment } from "@/lib/attachments";
+import { AttachmentDownload } from "./AttachmentDownload";
 import { useTaskPartial } from "@/lib/daemon";
 import { resultPlace, withPartial, type TranscriptMessage, hasOpenPermission, messageText, metadataOf, turnOf, type NoticeLine, type PermissionEntry, type TechnicalLine } from "@/lib/transcript";
 import type { Attachment, ToolImage } from "@/api";
@@ -474,12 +475,17 @@ function UserAttachments({ taskId, attachments }: { taskId: string; attachments:
 }
 
 /** Arquivo anexado a um pedido: imagem em miniatura (abre o visualizador), o resto como cartão com o nome, que abre
- * numa aba nova. Uma imagem que o navegador não desenha (AVIF num WebKitGTK antigo) vira o cartão. */
+ * numa aba nova ou, se for binário, baixa. Uma imagem que o navegador não desenha (AVIF num WebKitGTK antigo) vira o
+ * cartão. */
 function AttachmentImage({ taskId, attachment, onOpen }: { taskId: string; attachment: Attachment; onOpen: () => void }) {
   const { t } = useTranslation();
-  const { url, type } = useAttachment(taskId, attachment.name);
+  // O binário só é buscado no clique.
+  const { url, type } = useAttachment(taskId, attachment.name, !isDownloadOnly(attachment.mime));
   const [broken, setBroken] = useState(false);
   const label = attachmentLabel(attachment.name);
+  if (isDownloadOnly(type ?? attachment.mime)) {
+    return <li className="border-line bg-muted flex h-12 max-w-64 rounded-lg border text-sm"><AttachmentDownload taskId={taskId} name={attachment.name} className="px-3" /></li>;
+  }
   if (!isImage(attachment.mime) || broken) {
     return (
       <li className="border-line bg-muted flex h-12 max-w-64 items-center gap-2 rounded-lg border px-3 text-sm">
