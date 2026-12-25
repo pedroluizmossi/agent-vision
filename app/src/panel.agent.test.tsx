@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type Task, type TerminalInfo } from "@/api";
+import { api, type Task, type TaskEvent, type TerminalInfo } from "@/api";
 import { panel } from "@/lib/bottom-panel";
+import { keys } from "@/lib/daemon/cache";
 import { setLastLocation } from "@/lib/sidebar-state";
 import type { UserSettings } from "@/lib/user-settings";
 import { createAppRouter } from "@/router";
@@ -75,6 +76,7 @@ function setup({ strict = false, route = "/", settings }: { strict?: boolean; ro
     </QueryClientProvider>,
     { reactStrictMode: strict },
   );
+  return client;
 }
 
 const openPanel = async () => {
@@ -546,7 +548,9 @@ test("as edições do Codex mostram o total e as linhas por arquivo na conversa 
 });
 
 test("os detalhes do chat mostram os servidores do projeto e o que roda em segundo plano, com os controles", async () => {
-  setup({ route: `/chat/${chat.id}` });
+  const client = setup({ route: `/chat/${chat.id}` });
+  const agents = await api.agents();
+  vi.spyOn(api, "agents").mockResolvedValue(agents.map((agent) => ({ ...agent, features: ["background_output", "stop_background"] })));
   vi.spyOn(api, "task").mockResolvedValue({ ...chat, status: "running", worktree: null });
   const api_ = {
     id: "s1", project_id: project.id, name: "API", command: "pnpm dev", cwd: "", env: {}, created_at: "", updated_at: "",
@@ -578,6 +582,24 @@ test("os detalhes do chat mostram os servidores do projeto e o que roda em segun
   expect(within(background).getByText(/Comando · há/)).toBeTruthy();
   fireEvent.click(within(background).getByRole("button", { name: "Parar npm run build -- --watch" }));
   await waitFor(() => expect(stopBackground).toHaveBeenCalledWith(chat.id, "b1"));
+
+  const read = vi.spyOn(api, "backgroundCommand").mockResolvedValue({ command: "npm run build -- --watch --mode dev", output: "pronto em 2 s", cut: true });
+  fireEvent.click(within(background).getByRole("button", { name: "Ver npm run build -- --watch" }));
+  const dialog = await screen.findByRole("dialog", { name: "npm run build -- --watch" });
+  expect(await within(dialog).findByText("npm run build -- --watch --mode dev")).toBeTruthy();
+  expect(within(dialog).getByText("pronto em 2 s")).toBeTruthy();
+  expect(within(dialog).getByText("Só o fim da saída aparece aqui.")).toBeTruthy();
+  expect(read).toHaveBeenCalledWith(chat.id, "b1");
+
+  // O comando acabou: a lista esvazia, e o que já tinha chegado fica na tela.
+  read.mockResolvedValue({ command: null, output: null, cut: false });
+  act(() => {
+    client.setQueryData<TaskEvent[]>(keys.events(chat.id), (old) => [
+      ...(old ?? []), { type: "background_tasks", tasks: [], task_id: chat.id, seq: 3, ts: chat.created_at },
+    ]);
+  });
+  expect(await within(dialog).findByText("Terminou")).toBeTruthy();
+  expect(within(dialog).getByText("pronto em 2 s")).toBeTruthy();
 });
 
 test("sem serviço cadastrado o painel do chat oferece abrir a janela Serviços; tarefa parada não tem segundo plano", async () => {

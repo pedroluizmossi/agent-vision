@@ -345,6 +345,9 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState) -> claude::sess
         Some("hub") => hub_frame(&v["hub"]),
         _ => None,
     };
+    if let Some(Frame::BackgroundTasks(tasks)) = &frame {
+        state.running.agy_tasks(tasks, crate::sessions::agy_home().as_deref());
+    }
     Line { events, frame }
 }
 

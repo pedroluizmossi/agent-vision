@@ -147,7 +147,10 @@ turn() {
   case "$2" in *segundo-plano*)
     rm -f "$st/absorbed"
     touch "$st/bg-alive"
+    printf '\033[32mpronto\033[0m na porta 3000\r\n' > "$st/bg1.output"
+    say '{"type":"assistant","message":{"model":"fake","content":[{"type":"tool_use","id":"tu-bg","name":"Bash","input":{"command":"npm run dev"}}]}}'
     say '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"bg1","task_type":"local_bash","description":"servidor"}]}'
+    say '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu-bg","content":"rodando"}]},"tool_use_result":{"backgroundTaskId":"bg1","backgroundOutputPath":"'"$st"'/bg1.output"}}'
     background & ;;
   esac
   case "$2" in *preso*)
@@ -439,6 +442,8 @@ async fn parar_um_comando_do_segundo_plano_pelo_app_assenta_a_tarefa() {
     let s = Live::new(limits(4));
     let id = s.submit("segundo-plano");
     until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+    let seen = s.mgr.background_command(id, "bg1").unwrap();
+    assert_eq!((seen.command.as_deref(), seen.output.as_deref(), seen.cut), (Some("npm run dev"), Some("pronto na porta 3000\n"), false));
     s.mgr.stop_background(id, "bg1").await.unwrap();
     assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
     assert!(s.lines("controls").contains(&"stop_task".to_string()));

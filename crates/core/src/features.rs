@@ -42,11 +42,13 @@ pub enum Feature {
     ContextBreakdown,
     LiveEffort,
     ToBackground,
+    BackgroundOutput,
+    StopBackground,
 }
 
 impl Feature {
     /// Na ordem da página.
-    pub const ALL: [Feature; 25] = [
+    pub const ALL: [Feature; 27] = [
         Feature::PartialAnswer,
         Feature::PartialThinking,
         Feature::ToolStart,
@@ -72,11 +74,13 @@ impl Feature {
         Feature::ContextBreakdown,
         Feature::LiveEffort,
         Feature::ToBackground,
+        Feature::BackgroundOutput,
+        Feature::StopBackground,
     ];
 
     /// Só existe com a sessão viva. Os outros valem também com a CLI aberta a cada mensagem, inteiros ou em parte.
     pub fn needs_live(self) -> bool {
-        matches!(self, Feature::McpStatus | Feature::SideQuestion | Feature::RewindConversation | Feature::RewindFiles | Feature::ToBackground)
+        matches!(self, Feature::McpStatus | Feature::SideQuestion | Feature::RewindConversation | Feature::RewindFiles | Feature::ToBackground | Feature::BackgroundOutput | Feature::StopBackground)
     }
 
     /// O nome na documentação.
@@ -107,6 +111,8 @@ impl Feature {
             Feature::ContextBreakdown => "O que ocupa o contexto, por parte",
             Feature::LiveEffort => "Trocar o esforço sem reabrir a CLI",
             Feature::ToBackground => "Mandar o comando em andamento para o segundo plano",
+            Feature::BackgroundOutput => "Ver o comando em segundo plano e a saída dele",
+            Feature::StopBackground => "Parar só um comando em segundo plano",
         }
     }
 }
@@ -214,6 +220,8 @@ fn claude(feature: Feature) -> Answer {
         Feature::ContextBreakdown => answer(Available, "Controle `get_context_usage`. Respondeu na 2.1.357, com MCP, skills e o resto em separado."),
         Feature::LiveEffort => YES,
         Feature::ToBackground => answer(Native, "Também passa os subagents que seguram o turno. A CLI só aceita uns segundos depois de o comando começar."),
+        Feature::BackgroundOutput => answer(Native, "Lida do arquivo em que a CLI grava a saída. Um subagent não tem: o trabalho dele aparece na conversa."),
+        Feature::StopBackground => YES,
     }
 }
 
@@ -245,6 +253,8 @@ fn codex(feature: Feature) -> Answer {
         Feature::ContextBreakdown => UNKNOWN,
         Feature::LiveEffort => answer(Native, "Vale a partir do turno seguinte. No meio de um turno, a CLI depende de um recurso ainda em desenvolvimento."),
         Feature::ToBackground => answer(Adapted, "Uma mensagem curta entra no turno e pede para o agent seguir sem esperar o comando."),
+        Feature::BackgroundOutput => answer(Native, "A CLI não manda a primeira linha da saída."),
+        Feature::StopBackground => YES,
     }
 }
 
@@ -268,7 +278,7 @@ fn omp(feature: Feature) -> Answer {
             "Com um comando em segundo plano, a CLI não tem um pedido para encerrar só ele: o processo é encerrado, e a próxima \
              mensagem retoma a sessão em outro.",
         ),
-        Feature::Background => answer(Native, "O turno da CLI fica aberto até o comando acabar. A conversa não lista o comando à parte."),
+        Feature::Background => answer(Native, "O turno da CLI fica aberto até o comando acabar."),
         Feature::Retry => answer(Native, "A CLI tenta algumas vezes por conta própria antes do primeiro aviso, por cerca de 16 segundos no teste."),
         Feature::RegisteredQuestion => answer(Adapted, "As ferramentas chegam pela extensão do agent-vision, por `av_call`."),
         Feature::BlockingQuestion => answer(Available, "Comando `set_ask_dialog` do modo RPC. Não testado aqui."),
@@ -280,6 +290,8 @@ fn omp(feature: Feature) -> Answer {
         Feature::ContextBreakdown => UNKNOWN,
         Feature::LiveEffort => YES,
         Feature::ToBackground => answer(Adapted, "Uma mensagem curta entra no turno e solta o comando. A CLI também o solta sozinha depois de 60 segundos."),
+        Feature::BackgroundOutput => YES,
+        Feature::StopBackground => answer(Missing, "Só dá para cancelar a tarefa, o que encerra o processo da CLI."),
     }
 }
 
@@ -315,6 +327,8 @@ fn agy(feature: Feature) -> Answer {
         Feature::ContextBreakdown => UNKNOWN,
         Feature::LiveEffort => answer(Native, "O esforço escolhe a variante do modelo, que vai em cada mensagem."),
         Feature::ToBackground => answer(Missing, "A CLI não tem um pedido para isso, e nem precisa: ela espera um comando por até 10 segundos e o deixa em segundo plano."),
+        Feature::BackgroundOutput => answer(Native, "Lida do arquivo em que a CLI grava a saída, na pasta da conversa."),
+        Feature::StopBackground => YES,
     }
 }
 
@@ -399,7 +413,7 @@ mod tests {
                 assert!(explained, "{agent:?} {feature:?}: diga como ou por quê");
             }
         }
-        assert_eq!(Feature::ToBackground as usize + 1, Feature::ALL.len(), "recurso novo entra em Feature::ALL");
+        assert_eq!(Feature::StopBackground as usize + 1, Feature::ALL.len(), "recurso novo entra em Feature::ALL");
     }
 
     #[test]
