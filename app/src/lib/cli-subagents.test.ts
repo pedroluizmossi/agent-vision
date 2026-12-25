@@ -35,6 +35,11 @@ describe("cada chamada acha os subagentes dela", () => {
     expect([agy!.title, agy!.agentType]).toEqual(["Contar", "research"]);
   });
 
+  test("Antigravity: o mesmo id de chamada, depois de voltar a conversa, não traz o subagente antigo", () => {
+    const [call] = calls([{ type: "tool_call", id: "step-2", name: "invoke_subagent", input: { Role: "Novo", conversationIds: ["g2"] } }]);
+    expect(subagentsOf(call!, [sub({ id: "g1", call_id: "step-2" }), sub({ id: "g2", call_id: "step-2" })]).map((s) => s.id)).toEqual(["g2"]);
+  });
+
   test("Oh My Pi: uma chamada abre vários, pelo nome", () => {
     const [call] = calls([{ type: "tool_call", id: "o1", name: "task", input: { tasks: [{ name: "um", agent: "scout" }, { name: "dois", agent: "scout" }] } }]);
     const list = [sub({ id: "1", name: "um" }), sub({ id: "2", name: "dois" }), sub({ id: "3", name: "neto", parent: "1" })];

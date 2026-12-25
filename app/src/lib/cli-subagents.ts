@@ -25,6 +25,8 @@ export function useCliSubagents(task: Pick<Task, "id" | "status">): { list: CliS
     queryFn: () => api.taskSubagents(task.id),
     refetchInterval: running ? REFRESH_MS : false,
     staleTime: REFRESH_MS,
+    // O turno pode ter acabado entre uma tela e outra, e a tarefa parada não relê sozinha.
+    refetchOnMount: "always",
     retry: false,
   });
   // O começo e o fim do turno releem: no fim, é a última leitura.
@@ -60,8 +62,10 @@ export function useCliSubagentConversation(taskId: string, subagent: CliSubagent
  * em segundo plano) não erram; o nome (Oh My Pi) é o do arquivo dele, único na conversa.
  */
 export function subagentsOf(call: Pick<ConversationSubagent, "id" | "sessions" | "opened">, list: readonly CliSubagent[]): CliSubagent[] {
-  const exact = list.filter((s) => s.call_id === call.id || call.sessions.includes(s.id));
-  if (exact.length > 0 || call.sessions.length > 0) return exact;
+  // Primeiro a sessão: o Antigravity repete o id da chamada depois que a conversa volta a uma mensagem.
+  if (call.sessions.length > 0) return list.filter((s) => call.sessions.includes(s.id));
+  const exact = list.filter((s) => s.call_id === call.id);
+  if (exact.length > 0) return exact;
   return list.filter((s) => !s.call_id && s.name != null && call.opened.includes(s.name));
 }
 
