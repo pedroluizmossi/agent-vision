@@ -5,7 +5,7 @@ import { Component, useContext, useMemo, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next";
 import { defineRegistry, JSONUIProvider, Renderer, useBoundProp } from "@json-render/react";
 import type { CustomRendererProps } from "streamdown";
-import { CheckIcon, SparklesIcon, WrenchIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, SparklesIcon, WrenchIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Input } from "@ui-sdk/react/input";
@@ -193,9 +193,10 @@ function RefusedPanel({ problems, attempt, max, children }: { problems: string[]
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
-    <details className="text-muted-fg my-3 text-xs" onToggle={(e) => { if (e.target === e.currentTarget) setOpen(e.currentTarget.open); }}>
+    <details className="group/refused text-muted-fg my-3 text-xs" onToggle={(e) => { if (e.target === e.currentTarget) setOpen(e.currentTarget.open); }}>
       <summary className="flex cursor-pointer items-center gap-2">
         <WrenchIcon aria-hidden className="size-3.5 shrink-0" />{t("agentPanel.fix", { attempt, max })}
+        <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 transition-transform group-open/refused:rotate-90" />
       </summary>
       {open && (
         <>
