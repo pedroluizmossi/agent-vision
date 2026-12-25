@@ -1,0 +1,121 @@
+import type { UIMessage } from "@tanstack/ai";
+import { agentNotes, agentToolCall } from "./agent-messages";
+import { messageText, metadataOf } from "./transcript";
+
+export type SubagentStatus = "running" | "completed" | "failed" | "stopped";
+
+/** Um subagente interno aberto pela própria CLI (Claude Code, Codex, Oh My Pi) ao longo da conversa. */
+export interface ConversationSubagent {
+  /** ID da chamada de ferramenta (`tool-call`) que abriu o subagente. */
+  id: string;
+  /** A mensagem da conversa em que a chamada está. */
+  messageId: string;
+  /** Título principal (descrição, nome(s), tipo ou nome da ferramenta). */
+  title: string;
+  /** Nomes dos subagentes/teammates/workers quando informados. */
+  names: string[];
+  /** Tipo do subagente (`web-fetch`, `Explore`, `explorer`...), quando informado. */
+  agentType: string | null;
+  /** Worker criado via `vibe_spawn`. */
+  worker: boolean;
+  /** Quantas chamadas de ferramenta esse subagente fez (quando a CLI informa `parent`). */
+  tools: number;
+  status: SubagentStatus;
+}
+
+type ToolCallPart = Extract<UIMessage["parts"][number], { type: "tool-call" }>;
+type ToolResultPart = Extract<UIMessage["parts"][number], { type: "tool-result" }>;
+
+/** A resposta do `Agent` do Claude Code em segundo plano: só avisa que ele começou, com o id dele. */
+const ASYNC_LAUNCH = /^\s*Async agent launched/;
+
+/**
+ * A resposta da chamada só confirma que o subagente começou, e o trabalho dele segue depois dela: sempre no
+ * `spawn_agent` (Codex) e no `vibe_spawn` (Oh My Pi), e no `Agent` do Claude Code em segundo plano.
+ */
+function launch(name: string, result: ToolResultPart): { agentId: string | null } | null {
+  const text = typeof result.content === "string" ? result.content : "";
+  if (name === "spawn_agent" || name === "vibe_spawn") return { agentId: null };
+  if ((name === "Agent" || name === "Task") && ASYNC_LAUNCH.test(text)) {
+    return { agentId: /agentId: ([\w-]+)/.exec(text)?.[1] ?? null };
+  }
+  return null;
+}
+
+/**
+ * Lista os subagentes internos que a CLI abriu na conversa, na ordem em que apareceram.
+ * Diferente das subtarefas delegadas pelo agent-vision (`TaskTree`), esses subagentes vivem dentro
+ * da própria CLI e chegam como chamadas de ferramenta (`Agent`, `Task`, `spawn_agent`, `vibe_spawn`, `task`).
+ *
+ * O que só foi lançado acaba quando chega o relatório final com o nome dele, quando o id sai de `alive` (os
+ * subagentes que a CLI diz ter em segundo plano agora) ou quando a conversa para.
+ */
+export function conversationSubagents(
+  messages: ReadonlyArray<UIMessage>,
+  running = false,
+  alive?: ReadonlySet<string>,
+): ConversationSubagent[] {
+  const results = new Map<string, ToolResultPart>();
+  const toolCounts = new Map<string, number>();
+  // A última mensagem com o relatório final de cada agent: o nome pode ser usado de novo depois.
+  const reports = new Map<string, number>();
+
+  for (const [index, message] of messages.entries()) {
+    if (message.role === "user") {
+      for (const note of agentNotes(messageText(message)) ?? []) {
+        if (note.kind === "message" && note.report) reports.set(note.from, index);
+      }
+    }
+    const parents = metadataOf(message)?.parents;
+    for (const part of message.parts) {
+      if (part.type === "tool-result") {
+        results.set(part.toolCallId, part);
+      } else if (part.type === "tool-call" && parents) {
+        const parentId = parents[part.id];
+        if (parentId && parentId !== part.id) {
+          toolCounts.set(parentId, (toolCounts.get(parentId) ?? 0) + 1);
+        }
+      }
+    }
+  }
+
+  const out: ConversationSubagent[] = [];
+  for (const [index, message] of messages.entries()) {
+    for (const part of message.parts) {
+      if (part.type !== "tool-call") continue;
+      const call: ToolCallPart = part;
+      const parsed = agentToolCall(call.name, call.input);
+      if (parsed?.kind !== "spawn") continue;
+
+      const result = results.get(call.id);
+      const launched = result && launch(call.name, result);
+      const reported = parsed.names.length > 0 && parsed.names.every((name) => (reports.get(name) ?? -1) > index);
+      const working = launched && running && !reported
+        && (!launched.agentId || !alive || alive.has(launched.agentId));
+      const status: SubagentStatus = result?.state === "error"
+        ? "failed"
+        : result && !working
+          ? "completed"
+          : running
+            ? "running"
+            : "stopped";
+
+      const title = parsed.description
+        ?? (parsed.names.length > 0 ? parsed.names.join(", ") : null)
+        ?? parsed.agentType
+        ?? call.name;
+
+      out.push({
+        id: call.id,
+        messageId: message.id,
+        title,
+        names: parsed.names,
+        agentType: parsed.agentType,
+        worker: parsed.worker,
+        tools: toolCounts.get(call.id) ?? 0,
+        status,
+      });
+    }
+  }
+  return out;
+}

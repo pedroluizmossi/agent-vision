@@ -203,7 +203,7 @@ export function ChatScreen({ taskId }: { taskId: string }) {
         details={{
           open,
           toggle: () => setOpen(!open),
-          render: (messages) => <ChatDetails task={task.data!} messages={messages} onClose={() => setOpen(false)} />,
+          render: (messages, events) => <ChatDetails task={task.data!} messages={messages} events={events} onClose={() => setOpen(false)} />,
         }}
       />
     </section>

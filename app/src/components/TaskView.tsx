@@ -4,7 +4,6 @@ import { runAction } from "@/lib/actions";
 import { MessageActions, MessageDraft } from "./PluginSurfaces";
 import { PluginMenuItems } from "./PluginActions";
 import { useCallback, useMemo, useRef } from "react";
-import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
@@ -25,40 +24,28 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from "@ui-sdk/react/scroll-area";
-import {
-  SegmentedControl,
-  SegmentedControlIndicator,
-  SegmentedControlItem,
-} from "@ui-sdk/react/segmented-control";
 import { isIdle, isSettled, succeeded, type Task, type TaskEvent } from "@/api";
 import { childProgress, deliveryReasonKey, openDeliveries } from "@/lib/task-tree";
-import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useDeliveries, useTaskTree } from "@/lib/daemon";
 import { terminalsQuery } from "@/lib/terminals";
-import { dateTime, shortId } from "@/lib/format";
 import { useTaskChat } from "@/lib/task-chat";
 import { taskHeading, taskName } from "@/lib/task-name";
 import { cx } from "@/lib/cx";
 import { pointerFocusProps } from "@/lib/pointer-focus";
 import { useTaskDetailsOpen } from "@/lib/layout";
 import { StatusBadge } from "./StatusBadge";
-import { subtaskFace, TaskCli, TaskFace, TaskFaceLine } from "./TaskFace";
+import { subtaskFace, TaskFace, TaskFaceLine } from "./TaskFace";
 import { TaskWorkTrail } from "./WorkTrail";
 import { ClosedBadge, ClosedNotice, CloseTaskButton } from "./TaskClose";
-import { TaskSource } from "./TaskSource";
-import { CopyButton } from "./CopyButton";
 import { ExportItems, ExportMenu } from "./TaskExport";
 import { Confirm, ReviewDialog } from "./ReviewDialog";
 import { OpenTerminalButton } from "./OpenTerminalButton";
 import { TaskFileLinks } from "./FileLinks";
 import { EditorSplit, FilesPanel, FilesSplit, useTaskFiles } from "./TaskFiles";
-import { Meta } from "./DetailMeta";
-import { DetailsPanel } from "./ConversationDetails";
-import { TaskDetails } from "./TaskDetails";
+import { TaskSidePanel } from "./TaskSidePanel";
 import { descendants } from "@/lib/task-tree";
 import { PinButton } from "./TaskNotes";
 import { ResumeInterrupted } from "./ResumeInterrupted";
-import { TaskCriteria } from "./TaskCriteria";
 import { StartNowButton, WaitReason } from "./WaitReason";
 import { FailureHint } from "./FailureHint";
 import { HandoffNote } from "./HandoffNote";
@@ -68,22 +55,13 @@ import { SubtaskTalk } from "./SubtaskTalk";
 import { ConversationHeader, HEADER_ICON_BUTTON } from "./ConversationHeader";
 import { BotOriginBadge } from "./bots/BotOrigin";
 import { WorkflowOriginBadge } from "./workflows/WorkflowOrigin";
-import { timeoutLabel } from "@/lib/timeout";
-import { TaskLabels } from "./TaskLabels";
 import { RESULT_ID, LiveTranscript, type TaskResult } from "./Transcript";
 import { RewindScope } from "./RewindMessage";
 import { taskRoots } from "./ChangedFiles";
 import { Composer } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
-import { TaskTimeline } from "./TaskTimeline";
 import { TranscriptLevelMenu } from "./TranscriptLevelMenu";
-import { CommsPanel } from "./CommsPanel";
 import { useBotRequests } from "./BotRequestCards";
-import { pluginOrigin } from "@/lib/task-origin";
-
-/** O que o painel ao lado da conversa mostra; a conversa fica sempre no centro. */
-type TaskPanelView = "details" | "timeline" | "comms";
-const PANEL_VIEWS: readonly TaskPanelView[] = ["details", "timeline", "comms"];
 
 export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) {
   const { t } = useTranslation();
@@ -125,9 +103,6 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
     };
   }, [splitOpen]);
 
-  // "conversation", de antes de a conversa ficar sempre no centro, vira "details".
-  const [storedView, setView] = usePersistentState<TaskPanelView>("av.taskView", "details");
-  const view: TaskPanelView = PANEL_VIEWS.includes(storedView) ? storedView : "details";
   // Recolher o painel deixa mais espaço para a conversa; vale para todas as tarefas.
   const [detailsOpen, setDetailsOpen] = useTaskDetailsOpen();
   const running = !isIdle(task.status);
@@ -138,14 +113,12 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const terminals = useQuery({ ...terminalsQuery, enabled: running, refetchInterval: running ? 5_000 : false });
   const inTerminal = running && !!terminals.data?.some((term) => term.task_id === task.id && term.exit_code == null);
   const worktree = task.worktree ?? null;
-  const plugin = pluginOrigin(task.meta);
   // Sem a worktree não existe mais a pasta onde a sessão do agent foi gravada.
   const worktreeClosed = worktree != null && worktree.state !== "active";
   // Os pedidos a bots desta conversa: no histórico, pelo horário; "Responder ao bot" vai ao campo.
   const bots = useBotRequests(task, archived || worktreeClosed, (text) => update((state) => ({ ...state, message: text })));
   const treeQuery = useTaskTree(task);
   const tree = useMemo(() => treeQuery.data ?? [], [treeQuery.data]);
-  const taskAgents = useMemo(() => new Map([...tree, task].map((other) => [other.id, other.agent])), [tree, task]);
   const below = descendants(tree, task.id);
 
   const result: TaskResult | null = !running && task.summary
@@ -162,11 +135,6 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
     requestAnimationFrame(() =>
       document.getElementById(RESULT_ID)?.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" }),
     );
-  };
-  // Escolher o que o painel mostra também o abre.
-  const showPanel = (next: TaskPanelView) => {
-    setView(next);
-    if (!detailsOpen) setDetailsOpen(true);
   };
   const target = { kind: "task" as const, task };
   // A rota de cancelar alcança as subtarefas: com alguma ativa, o botão diz isso e pergunta antes.
@@ -359,105 +327,18 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
       </div>
 
       {detailsOpen && (
-        <DetailsPanel id="task-details" label={t("task.details")}
-          width={view === "details" ? undefined : "w-[min(36rem,100%)] lg:w-[28rem] xl:w-[34rem]"}
+        <TaskSidePanel
+          id="task-details"
+          label={t("task.details")}
+          task={task}
+          messages={chat.messages}
+          events={events}
+          tree={tree}
           onClose={() => {
             setDetailsOpen(false);
             detailsTrigger.current?.focus();
           }}
-          selector={
-            <SegmentedControl
-              aria-label={t("task.view")}
-              value={view}
-              onValueChange={(value) => value && showPanel(value as TaskPanelView)}
-              className="min-w-0 flex-wrap"
-            >
-              <SegmentedControlIndicator />
-              <SegmentedControlItem value="details" className="flex-auto px-1.5 text-xs">{t("task.details")}</SegmentedControlItem>
-              <SegmentedControlItem value="timeline" className="flex-auto px-1.5 text-xs">{t("task.view.timeline")}</SegmentedControlItem>
-              <SegmentedControlItem value="comms" className="flex-auto px-1.5 text-xs">{t("task.view.comms")}</SegmentedControlItem>
-            </SegmentedControl>
-          }
-        >
-          <h2 className="sr-only">{t(view === "details" ? "task.details" : `task.view.${view}`)}</h2>
-          {view === "comms" ? (
-            <div className="px-4 py-4"><CommsPanel node={{ kind: "task", id: task.id }} taskAgents={taskAgents} tasks={tree} /></div>
-          ) : view === "timeline" ? (
-            <div className="px-4 py-4"><TaskTimeline task={task} events={events} /></div>
-          ) : (
-            <>
-              <div className="px-4 pt-4">
-                {/* Quem fez e de onde veio: saiu do cabeçalho para a conversa ganhar altura. */}
-                <div className="text-muted-fg flex flex-wrap items-center gap-2 text-sm">
-                  <TaskFace task={task} metadata size="sm" />
-                  <TaskCli task={task} />
-                  {task.role && (
-                    <span className="capitalize">
-                      <span className="sr-only">{t("task.role")}: </span>
-                      {task.role}
-                    </span>
-                  )}
-                  <code className="font-mono text-xs">{shortId(task.id)}</code>
-                  <CopyButton text={task.prompt} label={t("task.copyPrompt")} />
-                  {task.retry_of && (
-                    <Link
-                      to="/tasks/$taskId"
-                      params={{ taskId: task.retry_of }}
-                      search={(s) => s}
-                      className="text-primary text-xs underline-offset-2 hover:underline"
-                    >
-                      {t("task.retryOf", { id: shortId(task.retry_of) })}
-                    </Link>
-                  )}
-                  {task.parent_id && (
-                    <Link
-                      to="/tasks/$taskId"
-                      params={{ taskId: task.parent_id }}
-                      search={(s) => s}
-                      className="text-primary text-xs underline-offset-2 hover:underline"
-                    >
-                      {t("task.delegatedBy", { id: shortId(task.parent_id) })}
-                    </Link>
-                  )}
-                </div>
-              </div>
-              <TaskDetails task={task} messages={chat.messages} tree={tree} environment={
-                <>
-                  {plugin && <Meta label={t("task.createdBy")} value={t("task.createdByPlugin", { id: plugin })} wide />}
-                  <TaskSource key={task.id} task={task} />
-                  {task.timeout_secs ? (
-                    <Meta label={t("task.timeout")} value={task.timeout_secs % 60 === 0 ? timeoutLabel(task.timeout_secs / 60, t) : t("timeout.seconds", { count: task.timeout_secs })} />
-                  ) : null}
-                  {task.terminal && <Meta label={t("task.terminalOrigin")} value={task.terminal.client} />}
-                  {(task.auto_retry ?? 0) > 0 && (
-                    <Meta label={t("task.autoRetry")} value={t("task.autoRetryLeft", { count: task.auto_retry })} />
-                  )}
-                  {task.start_at && (
-                    <Meta
-                      label={t("task.scheduledFor")}
-                      value={t(task.repeat_daily ? "task.scheduledDaily" : "task.scheduledOnce", { when: dateTime(task.start_at) })}
-                      wide
-                    />
-                  )}
-                  {task.after && (
-                    <div className="min-w-0">
-                      <dt className="text-muted-fg text-xs">{t("task.after")}</dt>
-                      <dd className="mt-0.5 truncate text-sm">
-                        <Link to="/tasks/$taskId" params={{ taskId: task.after }} search={(s) => s} className="font-mono text-xs">
-                          {shortId(task.after)}
-                        </Link>
-                        {task.status === "queued" && <span className="text-muted-fg ms-2 text-xs">{t("task.afterWaiting")}</span>}
-                      </dd>
-                    </div>
-                  )}
-                </>
-              }>
-                <TaskLabels task={task} />
-                <TaskCriteria task={task} />
-              </TaskDetails>
-            </>
-          )}
-        </DetailsPanel>
+        />
       )}
     </section>
   );

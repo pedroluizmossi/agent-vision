@@ -101,15 +101,35 @@ Regras do ts-rs no projeto:
 `.github/workflows/ci.yml` roda em todo push na `master`, em todo PR e sob demanda. Um push novo na
 mesma branch cancela a execução anterior.
 
+Um PR que só muda `docs/`, os `.md` da raiz ou o modelo de PR pula os jobs do Windows e do Tauri. Os testes que
+conferem a documentação rodam sempre, no Rust do Linux e no app. Na `master` nada é pulado.
+
 | Job | O que faz |
 | --- | --------- |
+| **O que mudou** | Decide se o PR é só de documentação. Se falhar, o CI roda completo. |
 | **Rust (core, daemon, cli)** | `cargo clippy --locked --all-targets` e `cargo test --locked` com `RUSTFLAGS=-D warnings` (um warning novo quebra). O teste `core_ts_em_dia` falha se alguém alterou um tipo Rust sem commitar o `core.ts` regerado; depois, um passo confere que os testes não mexeram em `app/src/bindings`. |
 | **Compilar frontend** | Confere o My TODO e roda `pnpm build` (`tsc -b` + `vite build`) com Node 24 e pnpm 11. Guarda o `dist` para os dois jobs Tauri. |
 | **Testes do app (1/3 a 3/3)** | Roda `pnpm test --shard=N/3`: os testes de tela em três fatias paralelas, que começam junto com o build. Uma fatia que falha não cancela as outras. |
 | **App (typecheck, testes, build)** | O check obrigatório do app: não roda nada, só exige o sucesso do frontend e das três fatias. |
-| **Rust (core, daemon, cli, Windows)** | O mesmo `cargo clippy --locked --all-targets` e `cargo test --locked` no `windows-latest`, com a CLI falsa pelo `sh` do Git; sem `AV_REQUIRE_SANDBOX` (o sandbox só existe no Linux). O `release.yml` espera este check pelo nome: não o renomeie. |
+| **Rust no Windows** (quatro partes) | No `windows-latest`, com a CLI falsa pelo `sh` do Git e sem `AV_REQUIRE_SANDBOX` (o sandbox só existe no Linux). As partes rodam em paralelo: clippy com o teste de ponta a ponta, testes unitários, e os arquivos de `tests/` divididos pela primeira letra do nome (a-l e o resto). Um arquivo novo entra sozinho em uma delas. |
+| **Rust (core, daemon, cli, Windows)** | Não roda nada, só exige o sucesso das quatro partes. O `release.yml` espera este check pelo nome: não o renomeie. |
 | **Tauri (shell do app)** | Instala `libgtk-4-dev` e `libx11-dev` e roda `cargo clippy --locked -p agent-vision-app --all-targets` e `cargo test --locked -p agent-vision-app` com o `dist` do frontend (o `generate_context!` embute o frontend). |
 | **Tauri (shell do app, Windows)** | `cargo clippy` e `cargo test` do `agent-vision-app` no Windows, que compila o daemon embutido junto. |
+
+### Análise de segurança (CodeQL)
+
+`.github/workflows/codeql.yml` procura falhas de segurança e mostra os alertas na aba **Security** do GitHub.
+Não é um check obrigatório para o merge.
+
+| Linguagem | Quando roda |
+| --- | --- |
+| JavaScript/TypeScript, Python e GitHub Actions | Em todo PR, em todo push na `master` e toda semana |
+| Rust | Em todo push na `master` e toda semana. Leva uns 17 minutos, por isso fica fora dos PRs |
+
+Um alerta novo de Rust só aparece depois do merge. Para conferir antes, rode a análise no seu branch:
+`gh workflow run codeql.yml --ref <branch>`.
+
+Não ligue a configuração padrão do code scanning no GitHub: ela conflita com este workflow.
 
 ## Carga sintética do SQLite
 
