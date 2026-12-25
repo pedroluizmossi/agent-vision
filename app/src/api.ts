@@ -1900,8 +1900,8 @@ export const api = {
   promoteChat: (id: string) => request<Task>(`/tasks/${id}/promote`, { method: "POST" }),
   startNow: (id: string) => request<void>(`/tasks/${id}/start-now`, { method: "POST" }),
   retry: (id: string) => request<Task>(`/tasks/${id}/retry`, { method: "POST" }),
-  /** Responde a uma pergunta que o agent registrou (`question_create`): a letra de uma opção ou um texto. */
-  answerQuestion: (id: string, number: number, answer: { option: string } | { text: string }) =>
+  /** Responde a uma pergunta que o agent registrou (`question_create`): a letra de uma opção ou uma mensagem da conversa. */
+  answerQuestion: (id: string, number: number, answer: { option: string } | ({ text: string } & Omit<MessageOptions, "queue">)) =>
     request<Task>(`/tasks/${id}/questions/${number}/answer`, { method: "POST", body: JSON.stringify(answer) }),
   sendMessage: (id: string, text: string, options: MessageOptions = {}) =>
     request<Task>(`/tasks/${id}/messages`, { method: "POST", body: JSON.stringify({ text, ...options }) }),

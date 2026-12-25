@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use av_core::orchestration::question;
 use av_core::questions::{AgentQuestion, QuestionAnswer, QuestionState};
-use av_core::{ManagerError, TaskSpec, TaskStatus};
+use av_core::{Autonomy, ManagerError, MessageOptions, TaskSpec, TaskStatus};
 use scene::Scene;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -98,6 +98,27 @@ async fn resposta_lida_pela_ferramenta_nao_chega_de_novo_como_mensagem() {
     s.go("pai");
     let done = s.until(task.id, |t| t.status.is_settled()).await;
     assert_eq!((done.turns, done.asking), (1, false));
+}
+
+#[tokio::test]
+async fn resposta_com_anexo_fica_na_fila_mesmo_depois_de_lida() {
+    let s = Scene::new();
+    let task = s.submit("pai").await;
+    s.until(task.id, |t| t.status == TaskStatus::Running).await;
+    call(&s, task.id, "question_create", port()).await.unwrap();
+    let log = s.mgr.save_attachment(task.id, Some("erro.log"), "", b"falhou").unwrap();
+    let options = |autonomy| MessageOptions { attachments: vec![log.clone()], autonomy, ..Default::default() };
+    // Com o agent rodando não há como trocar a autonomia: recusa, e a pergunta segue aberta.
+    let refused = s.mgr.answer_question_with(task.id, 1, &QuestionAnswer::default(), options(Some(Autonomy::ReadOnly)));
+    assert!(matches!(refused, Err(ManagerError::Busy(_))));
+    assert!(questions(&s, task.id)[0].is_open());
+
+    s.mgr.answer_question_with(task.id, 1, &QuestionAnswer::default(), options(None)).unwrap();
+    assert_eq!(call(&s, task.id, "question_wait", json!({ "id": 1 })).await.unwrap()["outcome"], "answered");
+    let queue = s.mgr.get_task(task.id).unwrap().queue;
+    assert_eq!((queue.len(), queue[0].attachments.len()), (1, 1), "a ferramenta não entrega o anexo");
+    s.go("Resposta");
+    s.go("pai");
 }
 
 #[tokio::test]

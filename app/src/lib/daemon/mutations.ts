@@ -132,13 +132,13 @@ export function useSendMessage() {
 
 /**
  * Responde a uma pergunta do agent: a registrada, pelo número; a do fim do turno (`number` nulo), com uma mensagem comum.
- * `option` é a letra; `text`, a resposta escrita ou o texto da opção.
+ * `option` é a letra; `text`, a resposta escrita ou o texto da opção. O resto acompanha a resposta escrita.
  */
 export function useAnswerQuestion() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, number, option, text }: { id: string; number: number | null; option?: string; text: string }) =>
-      number == null ? api.sendMessage(id, text, {}) : api.answerQuestion(id, number, option ? { option } : { text }),
+    mutationFn: ({ id, number, option, text, ...options }: { id: string; number: number | null; option?: string; text: string } & Omit<MessageOptions, "queue">) =>
+      number == null ? api.sendMessage(id, text, options) : api.answerQuestion(id, number, option ? { option } : { text, ...options }),
     onSuccess: (task) => upsertTask(qc, task),
   });
 }

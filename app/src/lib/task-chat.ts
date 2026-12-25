@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { isIdle, type Attachment, type Autonomy, type Task, type TaskEvent } from "@/api";
 import { agentStartup } from "./agent-startup";
-import { useSendMessage, useTaskPartialMode } from "@/lib/daemon";
+import { useAnswerQuestion, useSendMessage, useTaskPartialMode } from "@/lib/daemon";
 import { createTranscript, messageText, metadataOf, updateTranscript, userHistory, type TranscriptMessage } from "@/lib/transcript";
 
 /** Opções de um envio imediato: valem do turno em diante. */
@@ -89,6 +89,7 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
   const history = useMemo(() => userHistory(base), [base]);
   const lastRequest = useMemo(() => lastUserRequest(base), [base]);
   const send = useSendMessage();
+  const answer = useAnswerQuestion();
   // Envio otimista: exibe a bolha do usuário e o estado rodando na hora, até o `user_message` real chegar do daemon.
   const [optimistic, setOptimistic] = useState<{
     taskId: string;
@@ -120,8 +121,9 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
     /** Pedidos do usuário, do mais novo ao mais velho (o ↑ do campo). */
     history,
     lastRequest,
-    sending: send.isPending,
-    send: async (text: string, attachments: Attachment[] = [], options: TurnOptions = {}) => {
+    sending: send.isPending || answer.isPending,
+    /** `question`: o número da pergunta registrada que esta mensagem responde. */
+    send: async (text: string, attachments: Attachment[] = [], options: TurnOptions = {}, question?: number) => {
       if (!running) {
         setOptimistic({
           taskId: task.id,
@@ -138,13 +140,15 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
         });
       }
       try {
-        return await send.mutateAsync({
+        const message = {
           id: task.id,
           text,
           ...(attachments.length ? { attachments: attachments.map((a) => a.name) } : {}),
           // Na fila só o esforço vai com a mensagem.
-          ...(running ? { queue: true, ...(options.effort === undefined ? {} : { effort: options.effort }) } : options),
-        });
+          ...(running ? (options.effort === undefined ? {} : { effort: options.effort }) : options),
+        };
+        if (question != null) return await answer.mutateAsync({ ...message, number: question });
+        return await send.mutateAsync({ ...message, ...(running ? { queue: true } : {}) });
       } catch (err) {
         setOptimistic(null);
         throw err;
