@@ -71,6 +71,8 @@ impl PanelReply {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refused {
     pub problems: Vec<String>,
+    /// Quais painéis tinham erro, por [`id`].
+    pub panels: Vec<String>,
     pub attempt: u32,
     pub max: u32,
 }
@@ -91,6 +93,18 @@ pub fn blocks(text: &str) -> Vec<String> {
     split(text).into_iter().filter_map(|part| if let Part::Panel(code) = part { Some(code) } else { None }).collect()
 }
 
+/// A marca de um painel, a mesma do `panelId` do app: por ela o app sabe qual recolher.
+pub fn id(code: &str) -> String {
+    let (mut a, mut b) = (0xdead_beef_u32, 0x41c6_ce57_u32);
+    for c in code.trim().chars() {
+        a = (a ^ c as u32).wrapping_mul(2_654_435_761);
+        b = (b ^ c as u32).wrapping_mul(1_597_334_677);
+    }
+    a = (a ^ (a >> 16)).wrapping_mul(2_246_822_507) ^ (b ^ (b >> 13)).wrapping_mul(3_266_489_909);
+    b = (b ^ (b >> 16)).wrapping_mul(2_246_822_507) ^ (a ^ (a >> 13)).wrapping_mul(3_266_489_909);
+    format!("{b:08x}{a:08x}")
+}
+
 enum Part {
     Text(String),
     Panel(String),
@@ -108,13 +122,16 @@ fn split(text: &str) -> Vec<Part> {
             push(&mut plain, line);
             continue;
         };
+        // Dentro de uma lista, o bloco vem recuado: o recuo da cerca não é do conteúdo, como no Markdown.
+        let indent = line.len() - line.trim_start_matches(' ').len();
         let (mut body, mut end) = (String::new(), None);
         for line in lines.by_ref() {
             if fence(line).is_some_and(|(m, s, info)| m == mark && s >= size && info.is_empty()) {
                 end = Some(line);
                 break;
             }
-            push(&mut body, line);
+            let lead = line.len() - line.trim_start_matches(' ').len();
+            push(&mut body, &line[lead.min(indent)..]);
         }
         if info.split_whitespace().next() == Some("spec") && starts_like_panel(&body) {
             parts.push(Part::Text(std::mem::take(&mut plain)));
@@ -634,6 +651,19 @@ mod tests {
 
     fn line(path: &str, value: Value) -> String {
         json!({ "op": "add", "path": path, "value": value }).to_string()
+    }
+
+    /// O app tem o mesmo caso em `json-render.test.ts`.
+    #[test]
+    fn a_marca_e_a_mesma_do_app() {
+        assert_eq!(id("{\"op\":\"add\",\"path\":\"/root\",\"value\":\"ação 🎢\"}\n"), "937e59328ba33fc9");
+    }
+
+    #[test]
+    fn o_recuo_da_lista_nao_entra_no_bloco() {
+        let body = panel(&[("t", json!({ "type": "Text", "props": { "text": "oi" }, "children": [] }))]);
+        let indented: String = format!("```spec\n{body}\n```").lines().map(|l| format!("   {l}\n")).collect();
+        assert_eq!(id(&blocks(&format!("1. veja\n\n{indented}"))[0]), id(&body));
     }
 
     /// Um painel com a raiz `r` e estes elementos dentro dela.

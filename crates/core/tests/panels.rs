@@ -83,7 +83,7 @@ impl Drop for Scene {
 
 fn refused(events: &[EventKind]) -> Vec<(u32, u32, usize)> {
     let read = |e: &EventKind| match e {
-        EventKind::PanelRefused { problems, attempt, max } => Some((*attempt, *max, problems.len())),
+        EventKind::PanelRefused { problems, attempt, max, .. } => Some((*attempt, *max, problems.len())),
         _ => None,
     };
     events.iter().filter_map(read).collect()
@@ -99,6 +99,8 @@ async fn o_agent_fica_sabendo_do_erro_e_corrige() {
     s.go();
     let events = s.stops_at(s.submit().id, 2).await;
     assert_eq!(refused(&events), [(1, 2, 1)]);
+    let marked = events.iter().find_map(|e| if let EventKind::PanelRefused { panels, .. } = e { Some(panels.clone()) } else { None });
+    assert_eq!(marked.unwrap(), [av_core::panels::id(&av_core::panels::blocks(&panel(true))[0])], "o app sabe qual painel recolher");
     assert_eq!(from_user(&events), 1, "a correção não aparece como mensagem do usuário");
     let prompts = s.prompts();
     assert!(prompts.contains("não é uma mensagem do usuário") && prompts.contains("o filho `sumiu` não existe"), "{prompts}");

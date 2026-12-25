@@ -32,8 +32,8 @@ Ao clicar num botão de enviar, o que você preencheu vai para o agent como uma 
 - **Nada sai sem clique.** Um botão pode mandar uma mensagem na conversa ou mudar o próprio painel. Leia a mensagem enviada
   como leria uma sua: foi o agent quem escreveu o texto do botão.
 - **Painel com erro volta para o agent.** Se faltar um elemento, um arquivo ou o botão que envia o formulário, o agent-vision
-  pede a correção num turno a mais. A conversa mostra “O painel tinha erro, e o agent recebeu o pedido de correção”; abra a
-  linha para ver os problemas. São até duas correções seguidas, e `AV_PANEL_FIXES` [muda esse limite](ambiente.md).
+  pede a correção num turno a mais. O painel com erro vira a linha “O painel tinha erro, e o agent recebeu o pedido de
+  correção”, e o corrigido aparece abaixo. Abra a linha para ver os problemas e o painel recusado. São até duas correções seguidas, e `AV_PANEL_FIXES` [muda esse limite](ambiente.md).
 - **Painel respondido fica travado**, com o que você preencheu, também depois de fechar o app. Para mandar outra resposta, use
   **Responder de novo**. Se a resposta ainda está na fila e você a tira de lá, o painel volta a valer.
 - **Você passa na frente.** Se houver uma mensagem sua na fila, ela sai no lugar da correção.
@@ -44,7 +44,6 @@ Ao clicar num botão de enviar, o que você preencheu vai para o agent como uma 
   ali, escreva os dados numa mensagem.
 - Bibliotecas de fora, como o React, não carregam na prévia.
 - A correção só vale nas suas conversas e tarefas. Subtarefas, revisões, bots, workflows e itens planejados ficam de fora.
-- O painel com erro continua no histórico, acima do corrigido.
 - O que você preencheu e ainda não enviou se perde ao recarregar a página.
 
 ## Instruções para o agent

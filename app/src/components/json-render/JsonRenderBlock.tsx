@@ -5,7 +5,7 @@ import { Component, useContext, useMemo, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next";
 import { defineRegistry, JSONUIProvider, Renderer, useBoundProp } from "@json-render/react";
 import type { CustomRendererProps } from "streamdown";
-import { CheckIcon, SparklesIcon } from "lucide-react";
+import { CheckIcon, SparklesIcon, WrenchIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Input } from "@ui-sdk/react/input";
@@ -17,7 +17,7 @@ import { toast } from "@ui-sdk/react/toast";
 import { AgentImageTask, TaskImage } from "@/components/AgentImage";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useSendMessage, useTask } from "@/lib/daemon";
-import { isInside } from "@/lib/agent-panel";
+import { isInside, RefusedPanels } from "@/lib/agent-panel";
 import { cx } from "@/lib/cx";
 import { count, shortId } from "@/lib/format";
 import { catalog } from "./catalog";
@@ -188,7 +188,32 @@ class Guard extends Component<{ code: string; fallback: ReactNode; children: Rea
   override render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 
-export default function JsonRenderBlock({ code, isIncomplete }: CustomRendererProps) {
+/** O painel que voltou ao agent com erro fica numa linha só: o corrigido vem abaixo. Fechado, nada dele é montado. */
+function RefusedPanel({ problems, attempt, max, children }: { problems: string[]; attempt: number; max: number; children: ReactNode }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="text-muted-fg my-3 text-xs" onToggle={(e) => { if (e.target === e.currentTarget) setOpen(e.currentTarget.open); }}>
+      <summary className="flex cursor-pointer items-center gap-2">
+        <WrenchIcon aria-hidden className="size-3.5 shrink-0" />{t("agentPanel.fix", { attempt, max })}
+      </summary>
+      {open && (
+        <>
+          <ul className="mt-1 list-disc space-y-0.5 pl-9 wrap-anywhere">{problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>
+          <div className="text-fg">{children}</div>
+        </>
+      )}
+    </details>
+  );
+}
+
+export default function JsonRenderBlock(props: CustomRendererProps) {
+  const refused = useContext(RefusedPanels);
+  const collapsed = !!refused && !props.isIncomplete && refused.panels.includes(panelId(props.code));
+  return collapsed ? <RefusedPanel {...refused}><Panel {...props} /></RefusedPanel> : <Panel {...props} />;
+}
+
+function Panel({ code, isIncomplete }: CustomRendererProps) {
   const { t } = useTranslation();
   const task = useContext(AgentImageTask);
   const send = useSendMessage();

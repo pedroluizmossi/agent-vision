@@ -75,6 +75,33 @@ test("a correção pedida pelo daemon aparece como aviso, e não como mensagem d
   expect(messages.filter((m) => m.role === "user")).toHaveLength(1);
 });
 
+test("o painel com erro fica recolhido numa linha, e o corrigido aparece", async () => {
+  const at = "2026-12-01T00:00:00Z";
+  const one = (text: string) => [add("/root", "r"), add("/elements/r", el("Text", { text }))].join("\n");
+  const transcript = createTranscript();
+  const events = [
+    { seq: 1, ts: at, type: "user_message" as const, text: "mostre" },
+    { seq: 2, ts: at, type: "message" as const, text: `${fence(one("com erro"))}\n\n${fence(one("certo"))}` },
+  ];
+  const before = transcript.update(events);
+  const messages = transcript.update([
+    ...events,
+    { seq: 3, ts: at, type: "panel_refused" as const, problems: ["falta um filho"], panels: [panelId(one("com erro"))], attempt: 1, max: 2 },
+    { seq: 4, ts: at, type: "message" as const, text: fence(one("corrigido")) },
+  ]);
+  expect(messages[1]).not.toBe(before[1]);
+  render(<QueryClientProvider client={new QueryClient()}><Transcript messages={messages} running={false} taskId="t1" /></QueryClientProvider>);
+  expect(await screen.findByText("corrigido")).toBeTruthy();
+  expect(screen.getByText("certo")).toBeTruthy();
+  expect(screen.queryByText("com erro")).toBeNull();
+  const line = screen.getByText(/recebeu o pedido de correção \(1 de 2\)/);
+  const details = line.closest("details")!;
+  details.open = true;
+  fireEvent(details, new Event("toggle"));
+  expect(await screen.findByText("com erro")).toBeTruthy();
+  expect(screen.getByText("falta um filho")).toBeTruthy();
+});
+
 test("sem tarefa, o botão do painel fica desligado", async () => {
   show(fence(FORM));
   expect((await screen.findByRole<HTMLButtonElement>("button", { name: "Enviar" })).disabled).toBe(true);

@@ -56,6 +56,7 @@ import { isEditPreview, ToolEdit } from "./EditPreview";
 import { ChangeRoots, ChangedFilesList, ChangedFilesTotals } from "./ChangedFiles";
 import { ProposalFolder, ServiceProposal } from "./ServiceProposal";
 import { permissionPreview, TRANSCRIPT_LINES } from "@/lib/permissions";
+import { RefusedPanels } from "@/lib/agent-panel";
 import { AgentImageTask, agentMarkdownComponents } from "./AgentImage";
 
 type ToolCall = Extract<MessagePart, { type: "tool-call" }>;
@@ -212,20 +213,22 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
                 {m.role === "user" ? (
                   <UserMessage message={m} agentLink={agentLink} taskId={taskId} />
                 ) : (
-                  <AssistantMessage
-                    message={m}
-                    running={running && m.id === last?.id}
-                    arrived={openedIds !== null && !openedIds.has(m.id)}
-                    animateNew={openedIds !== null}
-                    level={level}
-                    agentLink={agentLink}
-                    taskId={taskId}
-                    // Só a mensagem com pedido aberto recebe a tarefa: as outras não mudam de props e o `memo` vale.
-                    // Só o turno em andamento (a última resposta) responde: pedido aberto de um turno anterior ficou sem decisão.
-                    answerTask={running && taskId && m.id === last?.id && hasOpenPermission(m) ? taskId : undefined}
-                    docked={permissionDock}
-                    result={m.id === last?.id && resultPart >= 0 && !result?.reply ? { part: resultPart, value: result! } : null}
-                  />
+                  <RefusedPanels value={metadataOf(m)?.panelRefused ?? null}>
+                    <AssistantMessage
+                      message={m}
+                      running={running && m.id === last?.id}
+                      arrived={openedIds !== null && !openedIds.has(m.id)}
+                      animateNew={openedIds !== null}
+                      level={level}
+                      agentLink={agentLink}
+                      taskId={taskId}
+                      // Só a mensagem com pedido aberto recebe a tarefa: as outras não mudam de props e o `memo` vale.
+                      // Só o turno em andamento (a última resposta) responde: pedido aberto de um turno anterior ficou sem decisão.
+                      answerTask={running && taskId && m.id === last?.id && hasOpenPermission(m) ? taskId : undefined}
+                      docked={permissionDock}
+                      result={m.id === last?.id && resultPart >= 0 && !result?.reply ? { part: resultPart, value: result! } : null}
+                    />
+                  </RefusedPanels>
                 )}
                 {metadataOf(m)?.rewound && <RewoundRow files={metadataOf(m)!.rewound!.files} />}
               </li>

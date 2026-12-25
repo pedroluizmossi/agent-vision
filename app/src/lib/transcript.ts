@@ -1,3 +1,4 @@
+import type { PanelRefusal } from "./agent-panel";
 import type { MessagePart, UIMessage } from "@tanstack/ai";
 import type {
   Attachment,
@@ -83,7 +84,9 @@ export interface TranscriptMetadata {
   /** Avisos do daemon no turno. */
   notices?: NoticeLine[];
   /** O turno foi aberto pelo daemon para o agent corrigir um painel da resposta anterior. */
-  panelFix?: { problems: string[]; attempt: number; max: number };
+  panelFix?: Omit<PanelRefusal, "panels">;
+  /** Painéis desta resposta que voltaram ao agent com erro: aparecem recolhidos. */
+  panelRefused?: PanelRefusal;
   /** O plano inteiro que o agent mandou neste turno (o `todo_list` do Codex); o último vale. */
   plan?: PlanItem[];
   /** Dá para voltar a esta mensagem do usuário: o `seq` dela no log (ADR 0059). */
@@ -206,12 +209,20 @@ export function createTranscript() {
       }
       case "panel_refused": {
         // Quem chamou o agent foi o daemon, para ele corrigir um painel (ADR 0065).
+        const wrong: TranscriptMessage | null = assistant;
+        const fix = { problems: e.problems, attempt: e.attempt, max: e.max };
         turns++;
         assistant = null;
         turn = null;
         pendingWithoutId = [];
         const { message } = ensureAssistant(e);
-        message.metadata = { ...message.metadata, panelFix: { problems: e.problems, attempt: e.attempt, max: e.max } };
+        // O painel recolhido já conta a correção; sem ele à vista, quem conta é a linha do turno.
+        if (wrong && e.panels?.length) {
+          wrong.metadata = { ...wrong.metadata, panelRefused: { ...fix, panels: e.panels } };
+          touched.add(wrong);
+        } else {
+          message.metadata = { ...message.metadata, panelFix: fix };
+        }
         break;
       }
       case "cli_turn": {

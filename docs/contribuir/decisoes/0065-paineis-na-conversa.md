@@ -51,5 +51,6 @@ botão de enviar que nunca mandava nada ao agent.
 - O que o app conserta sozinho não pode virar erro no daemon. As duas listas precisam andar juntas.
 - A tarefa fica pronta e volta a rodar quando há correção. Quem depende do fim dela pode agir antes.
 - Um script pesado na prévia pode deixar o app lento. O isolamento protege os dados, não o processador.
-- O painel recusado continua no histórico, acima do corrigido.
+- O painel recusado continua no histórico, recolhido numa linha. O evento leva a marca dele, calculada igual no daemon
+  (`panels::id`) e no app (`panelId`).
 - Se todas as CLIs passarem a transmitir os argumentos das ferramentas, vale rever.

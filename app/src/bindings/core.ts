@@ -1018,6 +1018,10 @@ message_id?: string, } | { "type": "rewound", to: number,
  */
 files?: Array<string>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "panel_refused", problems: Array<string>, 
 /**
+ * Quais painéis da resposta anterior tinham erro (`panels::id`): o app os recolhe.
+ */
+panels?: Array<string>, 
+/**
  * Qual correção esta é, desde a última mensagem, e quantas cabem.
  */
 attempt: number, max: number, } | { "type": "terminal", open: boolean, } | { "type": "cli_turn", 
@@ -2846,6 +2850,10 @@ message_id?: string, } | { "type": "rewound", to: number,
  * Os arquivos que voltaram junto.
  */
 files?: Array<string>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "panel_refused", problems: Array<string>, 
+/**
+ * Quais painéis da resposta anterior tinham erro (`panels::id`): o app os recolhe.
+ */
+panels?: Array<string>, 
 /**
  * Qual correção esta é, desde a última mensagem, e quantas cabem.
  */

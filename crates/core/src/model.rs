@@ -1329,6 +1329,10 @@ pub enum EventKind {
     /// `UserMessage`.
     PanelRefused {
         problems: Vec<String>,
+        /// Quais painéis da resposta anterior tinham erro (`panels::id`): o app os recolhe.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[ts(optional, as = "Option<Vec<String>>")]
+        panels: Vec<String>,
         /// Qual correção esta é, desde a última mensagem, e quantas cabem.
         attempt: u32,
         max: u32,

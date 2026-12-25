@@ -833,8 +833,8 @@ impl Runner {
             self.emit(match self.turn.deliveries.clone() {
                 items if !items.is_empty() => EventKind::Delivery { items },
                 _ if self.turn.panel.is_some() => {
-                    let crate::panels::Refused { problems, attempt, max } = self.turn.panel.clone().expect("conferido acima");
-                    EventKind::PanelRefused { problems, attempt, max }
+                    let crate::panels::Refused { problems, panels, attempt, max } = self.turn.panel.clone().expect("conferido acima");
+                    EventKind::PanelRefused { problems, panels, attempt, max }
                 }
                 _ => EventKind::UserMessage {
                     text: self.turn.prompt.clone(), attachments: self.turn.attachments.clone(), message_id: self.turn.message_id.clone(),

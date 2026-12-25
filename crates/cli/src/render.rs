@@ -769,7 +769,7 @@ pub fn event(ev: &TaskEvent) {
                 println!("{time} {}", delivery_line(i));
             }
         }
-        EventKind::PanelRefused { problems, attempt, max } => {
+        EventKind::PanelRefused { problems, attempt, max, .. } => {
             println!("{time} {}", format!("o painel tinha erro; correção pedida ao agent ({attempt} de {max}): {}", one_line(&problems.join(" · "), 200)).yellow());
         }
         EventKind::UserMessage { text, attachments, .. } => {

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, it } from "vitest";
 import { check, compile } from "@/components/json-render/spec";
+import { panelId } from "@/components/json-render/answer";
 import { catalog } from "@/components/json-render/catalog";
 const line = (path: string, value: unknown) => JSON.stringify({ op: "add", path, value });
 const el = (type: string, props: object, children: string[] = [], extra: object = {}) => ({ type, props, children, ...extra });
@@ -34,3 +35,5 @@ it("nunca deixa passar um watch, nem escondido em props", () => {
     expect(check(spec).spec.elements.a).not.toHaveProperty("watch");
   }
 });
+// A mesma marca está em `panels.rs` (`a_marca_e_a_mesma_do_app`): por ela o app sabe qual painel o daemon recusou.
+it("a marca do painel é a mesma do daemon", () => expect(panelId('{"op":"add","path":"/root","value":"ação 🎢"}\n')).toBe("937e59328ba33fc9"));

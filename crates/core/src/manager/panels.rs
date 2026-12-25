@@ -48,7 +48,7 @@ fn message(refused: &Refused) -> String {
     let list: String = refused.problems.iter().map(|p| format!("- {p}\n")).collect();
     format!(
         "[Aviso do agent-vision, não é uma mensagem do usuário] O painel da sua última resposta tem erro:\n\n{list}\n\
-         Mande de novo o bloco ```spec inteiro, corrigido, com uma frase antes dele. Não mude o que estava certo nem \
+         Mande de novo o bloco ```spec inteiro, corrigido, com uma frase antes dele. Se havia mais de um painel, mande só os que têm erro. Não mude o que estava certo nem \
          comente a correção."
     )
 }
@@ -125,9 +125,14 @@ impl Manager {
         }
         let root = crate::paths::canonicalize(Path::new(task.run_dir())).ok();
         let mut problems: Vec<String> = Vec::new();
+        let mut wrong: Vec<String> = Vec::new();
         for (at, block) in blocks.iter().enumerate() {
             let prefix = if blocks.len() > 1 { format!("painel {}: ", at + 1) } else { String::new() };
-            problems.extend(panels::check(block, root.as_deref()).into_iter().map(|p| format!("{prefix}{p}")));
+            let found = panels::check(block, root.as_deref());
+            if !found.is_empty() {
+                wrong.push(panels::id(block));
+            }
+            problems.extend(found.into_iter().map(|p| format!("{prefix}{p}")));
         }
         problems.truncate(MAX_PROBLEMS);
         if problems.is_empty() {
@@ -141,7 +146,7 @@ impl Manager {
             self.publish(BusMessage::TaskEvent(event));
             return Ok(());
         }
-        let refused = Refused { problems, attempt: done + 1, max };
+        let refused = Refused { problems, panels: wrong, attempt: done + 1, max };
         match self.send_locked(id, message(&refused), MessageOptions::default(), TurnOrigin::Panel(refused)) {
             Ok(_) | Err(ManagerError::Busy(_)) => Ok(()),
             // Sem sessão ou com a worktree encerrada não há como continuar; o app já mostra o erro na tela.
