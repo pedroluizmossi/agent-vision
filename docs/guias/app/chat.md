@@ -93,8 +93,12 @@ O topo do chat identifica o agent, o estado e o modelo usado. O botão ao lado d
 - **Servidores**: os [serviços](../servicos.md) do projeto da conversa, com o estado, a porta (que abre no
   navegador) e os botões de rodar, reiniciar e parar; clicar no nome abre o serviço na janela Serviços. O serviço que
   a conversa subiu pelas ferramentas do agent leva **iniciado por esta conversa**. O botão **Abrir Serviços** leva ao gerenciador.
-- **Em segundo plano** (só quando há): os comandos que o Claude Code deixou rodando e que seguram o turno, com o
-  tipo, há quanto tempo rodam e **Parar**. Parado o último, a conversa assenta.
+- **Em segundo plano** (só quando há): os comandos que o agent deixou rodando e que seguram o turno, com o tipo e há
+  quanto tempo rodam. Clique no nome para ver o comando completo e a saída, que se atualiza sozinha enquanto o diálogo
+  está aberto. Se a saída estiver vazia, o comando pode ser do tipo que só escreve no fim. Quando ele termina, o que já
+  tinha aparecido fica na tela até você fechar.
+  **Parar** encerra só aquele comando; parado o último, a conversa assenta. No Oh My Pi não há **Parar**, porque a CLI
+  não encerra um comando sozinho: cancele a tarefa ([o que muda em cada CLI](../../referencia/paridade-entre-clis.md)).
 - **Ferramentas** (conexões, skills e MCP), **Subtarefas**, quando o chat delega, e **Notas**.
 
 O agent usa os mesmos serviços pelas ferramentas `services`, `service_logs`, `service_start`, `service_restart` e

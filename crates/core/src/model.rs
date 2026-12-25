@@ -1534,6 +1534,18 @@ pub struct BackgroundTask {
     pub description: Option<String>,
 }
 
+/// Um comando em segundo plano visto por dentro (`GET /api/tasks/{id}/background/{task_id}`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct BackgroundCommand {
+    /// O comando como o agent o pediu; `None` quando a CLI não conta ou ele já acabou.
+    pub command: Option<String>,
+    /// O fim da saída até agora, sem as cores do terminal; `None` quando não há como ler.
+    pub output: Option<String>,
+    /// O começo da saída ficou de fora.
+    pub cut: bool,
+}
+
 /// Um passo do plano do agent ([`EventKind::Plan`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]

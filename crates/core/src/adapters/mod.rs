@@ -15,6 +15,7 @@
 //!   eventos continua sendo a deste trait sempre que o formato é o mesmo.
 
 pub mod claude;
+pub(crate) mod running;
 pub(crate) mod live;
 pub(crate) mod agy;
 pub(crate) mod codex;
@@ -322,6 +323,8 @@ pub struct ParseState {
     calls: std::collections::HashSet<String>,
     /// Comandos que a CLI passou para o segundo plano e ainda não acabaram (Oh My Pi).
     jobs: std::collections::HashSet<String>,
+    /// Os comandos rodando e a saída deles, para o app.
+    pub(crate) running: running::Running,
     /// O que segura o turno agora e a CLI pode passar para o segundo plano (Claude Code).
     pub(crate) foreground: std::collections::HashSet<String>,
     /// O tamanho da janela do modelo, nas CLIs que o informam à parte do uso (Oh My Pi, Antigravity).

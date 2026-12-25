@@ -430,7 +430,12 @@ pub fn read_line(line: &str, state: &mut ParseState) -> Line {
         return Line { events: vec![EventKind::Raw { line: line.to_owned() }], frame: None };
     };
     track_foreground(&v, &mut state.foreground);
-    Line { events: parse_value(AgentKind::ClaudeCode, &v, state), frame: frame(&v) }
+    state.running.claude_line(&v);
+    let frame = frame(&v);
+    if let Some(Frame::BackgroundTasks(tasks)) = &frame {
+        state.running.keep_tasks(tasks);
+    }
+    Line { events: parse_value(AgentKind::ClaudeCode, &v, state), frame }
 }
 
 /// Mantém os comandos e subagents que seguram o turno. A CLI só registra um comando uns segundos depois de ele começar, e

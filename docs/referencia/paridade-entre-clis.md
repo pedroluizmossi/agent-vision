@@ -83,11 +83,13 @@ uma mensagem e outra da mesma tarefa.
 | Ramificar a conversa | Sim | Sim | Sim | Sim |
 | Trocar o esforço sem reabrir a CLI | Sim | Sim (22) | Sim | Sim (23) |
 | Mandar o comando em andamento para o segundo plano | Sim (24) | Adaptado (25) | Adaptado (26) | Não (27) |
+| Ver o comando em segundo plano e a saída dele | Sim (28) | Sim (29) | Sim | Sim (30) |
+| Parar só um comando em segundo plano | Sim | Sim | Não (31) | Sim |
 
 1. **Codex: Raciocínio aparece enquanto é escrito.** O resumo do raciocínio aparece inteiro, quando acaba. Os pedaços chegam em `item/reasoning/summaryTextDelta`.
 2. **Antigravity: Raciocínio aparece enquanto é escrito.** O raciocínio não aparece na conversa. A CLI informa só quantos tokens ele usou.
 3. **Oh My Pi: Cancelar para o comando.** Com um comando em segundo plano, a CLI não tem um pedido para encerrar só ele: o processo é encerrado, e a próxima mensagem retoma a sessão em outro.
-4. **Oh My Pi: Comando em segundo plano segura a tarefa.** O turno da CLI fica aberto até o comando acabar. A conversa não lista o comando à parte.
+4. **Oh My Pi: Comando em segundo plano segura a tarefa.** O turno da CLI fica aberto até o comando acabar.
 5. **Oh My Pi: Aviso de nova tentativa do provedor.** A CLI tenta algumas vezes por conta própria antes do primeiro aviso, por cerca de 16 segundos no teste.
 6. **Antigravity: Aviso de nova tentativa do provedor.** A CLI diz a tentativa e o motivo, não o máximo nem a hora da próxima. Conferido com a conexão cortada; um erro do servidor do modelo (5xx, limite de uso) não foi testado.
 7. **Oh My Pi: Pergunta registrada, com o agent trabalhando (`question_*`).** As ferramentas chegam pela extensão do agent-vision, por `av_call`.
@@ -111,6 +113,10 @@ uma mensagem e outra da mesma tarefa.
 25. **Codex: Mandar o comando em andamento para o segundo plano.** Uma mensagem curta entra no turno e pede para o agent seguir sem esperar o comando.
 26. **Oh My Pi: Mandar o comando em andamento para o segundo plano.** Uma mensagem curta entra no turno e solta o comando. A CLI também o solta sozinha depois de 60 segundos.
 27. **Antigravity: Mandar o comando em andamento para o segundo plano.** A CLI não tem um pedido para isso, e nem precisa: ela espera um comando por até 10 segundos e o deixa em segundo plano.
+28. **Claude Code: Ver o comando em segundo plano e a saída dele.** Lida do arquivo em que a CLI grava a saída. Um subagent não tem: o trabalho dele aparece na conversa.
+29. **Codex: Ver o comando em segundo plano e a saída dele.** A CLI não manda a primeira linha da saída.
+30. **Antigravity: Ver o comando em segundo plano e a saída dele.** Lida do arquivo em que a CLI grava a saída, na pasta da conversa.
+31. **Oh My Pi: Parar só um comando em segundo plano.** Só dá para cancelar a tarefa, o que encerra o processo da CLI.
 
 <!-- /matriz:hoje -->
 

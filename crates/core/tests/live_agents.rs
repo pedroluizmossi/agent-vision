@@ -35,6 +35,8 @@ finish() { note turn/completed '"turn":{"id":"t'$n'","status":"'"$1"'"}'; }
 start_cmd() {
   ( sleep 3; : > "$ctl/feito" ) & cmd=$!
   note item/started '"item":{"type":"commandExecution","id":"c1","processId":"77","command":"sh -c lento","commandActions":[{"command":"lento"}],"status":"inProgress"}'
+  note item/commandExecution/outputDelta '"itemId":"c1","delta":"linha 1\n"'
+  note item/commandExecution/outputDelta '"itemId":"c1","delta":"linha 2\n"'
 }
 end_cmd() { note item/completed '"item":{"type":"commandExecution","id":"c1","processId":"77","command":"sh -c lento","aggregatedOutput":"oi","exitCode":'"$1"',"status":"'"$2"'"}'; }
 while IFS= read -r line; do
@@ -113,7 +115,8 @@ while IFS= read -r line; do
         *comando*)
           ( sleep 3; : > "$ctl/feito" ) &
           echo '{"type":"tool_execution_start","toolCallId":"c1","toolName":"bash","args":{"command":"lento"}}'
-          echo '{"type":"tool_execution_end","toolCallId":"c1","toolName":"bash","result":{"content":[],"details":{"async":{"state":"running","jobId":"j1"}}}}' ;;
+          echo '{"type":"tool_execution_end","toolCallId":"c1","toolName":"bash","result":{"content":[],"details":{"async":{"state":"running","jobId":"j1"}}}}'
+          printf '%s\n' '{"type":"tool_execution_update","toolCallId":"c1","toolName":"bash","partialResult":{"content":[{"type":"text","text":"linha 1\n"}]}}' ;;
         *corrida*) finish stop; echo '{"type":"prompt_result","status":"completed","sessionSettled":false}'; echo '{"type":"agent_start"}' ;;
       esac
       echo '{"type":"message_start","message":{"role":"user","steering":true}}'
@@ -323,6 +326,10 @@ async fn parar_pelo_app_o_comando_que_o_codex_deixou_assenta_a_tarefa() {
     let s = Cli::new(AgentKind::Codex);
     let id = s.submit("fundo");
     until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+    let seen = s.mgr.background_command(id, "c1").unwrap();
+    assert_eq!((seen.command.as_deref(), seen.output.as_deref(), seen.cut), (Some("lento"), Some("linha 1\nlinha 2\n"), false));
+    // O que não está rodando volta vazio.
+    assert_eq!(s.mgr.background_command(id, "outro").unwrap(), Default::default());
     s.mgr.stop_background(id, "c1").await.unwrap();
     assert_eq!(s.settled(id, 1).await.status, TaskStatus::Completed);
     assert!(s.lines("messages").iter().any(|l| l.contains("backgroundTerminals/terminate") && l.contains("\"77\"")));
@@ -408,8 +415,13 @@ async fn cancelar_o_oh_my_pi_encerra_o_que_foi_para_o_segundo_plano_e_conta_um_f
     s.says(id, "trabalhando").await;
     s.send_now(id, "olha isto");
     s.says(id, "li no meio").await;
+    let seen = s.mgr.background_command(id, "j1").unwrap();
+    assert_eq!((seen.command.as_deref(), seen.output.as_deref()), (Some("lento"), Some("linha 1\n")));
     s.mgr.cancel(id).unwrap();
     assert_eq!(s.settled(id, 1).await.status, TaskStatus::Cancelled);
+    // A lista que o app mostrava esvazia com o processo.
+    let lists: Vec<usize> = s.events(id).iter().filter_map(|e| match e { EventKind::BackgroundTasks { tasks } => Some(tasks.len()), _ => None }).collect();
+    assert_eq!(lists, [1, 0]);
     s.mgr.send_message(id, "oi".into()).unwrap();
     let task = s.settled(id, 2).await;
     assert_eq!(task.status, TaskStatus::Completed);

@@ -259,7 +259,11 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState) -> claude::sess
             claude::session::Line { events: Vec::new(), frame: None }
         }
         _ => {
-            let events = parse_value(AgentKind::Omp, &v, state);
+            let mut events = parse_value(AgentKind::Omp, &v, state);
+            // Só para o app: o turno desta CLI já fica aberto até o comando acabar, sem o quadro da lista.
+            if state.running.omp_line(&v) {
+                events.push(EventKind::BackgroundTasks { tasks: state.running.tasks() });
+            }
             let ended = events.iter().any(|e| matches!(e, EventKind::Result { .. }));
             state.ended = ended || (state.ended && v["type"] != "agent_start");
             let frame = match v["type"].as_str() {

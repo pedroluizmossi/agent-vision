@@ -60,6 +60,7 @@
 //!   dois modos: trocar o prazo reabre o processo vivo pela `session::reconcile`.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -70,8 +71,10 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::adapters::claude::session::{self, BackgroundTask, Control, Frame, PermissionRequest};
+use crate::adapters::running::{MAX_OUTPUT, Output, plain};
 use crate::adapters::{self, Invocation, MCP_TOKEN_ENV, ParseState};
-use crate::model::{AgentKind, BusMessage, EventKind, PermissionBy, TaskEvent, WarmOutcome};
+use crate::model::{AgentKind, BackgroundCommand, BusMessage, EventKind, PermissionBy, TaskEvent, WarmOutcome};
+use crate::nofollow::Dir;
 use crate::process::{CappedLines, Line, Spawned, Tree};
 use crate::store::off_runtime;
 
@@ -241,6 +244,8 @@ pub(super) struct LiveHandle {
     turn_id: Arc<std::sync::Mutex<Option<String>>>,
     /// O token do MCP da tarefa: vive e morre com o processo.
     token: Option<String>,
+    /// Os comandos rodando no processo e a saída deles.
+    running: adapters::running::Running,
 }
 
 impl LiveHandle {
@@ -933,6 +938,7 @@ impl Manager {
         let tree = child.tree().clone();
         let thread_id = Arc::new(std::sync::Mutex::new(turn.resume.clone()));
         let turn_id = Arc::new(std::sync::Mutex::new(None));
+        let state = ParseState::default();
         let (handle, replaced) = {
             let mut map = self.live_map();
             map.serial += 1;
@@ -946,6 +952,7 @@ impl Manager {
                 thread_id: thread_id.clone(),
                 turn_id: turn_id.clone(),
                 token,
+                running: state.running.clone(),
             };
             // Ocupado pelo turno que abre, com o número [`OPEN_CLAIM`].
             let replaced = map.entries.insert(id, Entry { handle: handle.clone(), busy: true, claim: OPEN_CLAIM, idle_since: Instant::now() });
@@ -980,7 +987,7 @@ impl Manager {
             background: Vec::new(),
             note: None,
             late_tx: late_writer(Arc::downgrade(&self.inner), id),
-            state: ParseState::default(),
+            state,
             codex: adapters::codex::CodexLiveState::default(),
             thread_id,
             turn_id,
@@ -1066,6 +1073,19 @@ impl Manager {
         off_runtime(|| self.get_task(id))?;
         let handle = self.live_map().entries.get(&id).map(|e| e.handle.clone()).ok_or(ManagerError::NotRunning(id))?;
         handle.control(Control::StopTask(task_id.to_owned()), CONTROL_TIMEOUT).await.map_err(ManagerError::Invalid)
+    }
+
+    /// O comando em segundo plano `task_id` e o fim da saída dele até agora (ADR 0063). Os campos ficam vazios no que a
+    /// CLI não conta, e também quando ele já acabou. Lê arquivo: chame fora do runtime.
+    pub fn background_command(&self, id: Uuid, task_id: &str) -> super::Result<BackgroundCommand> {
+        self.get_task(id)?;
+        let running = self.live_map().entries.get(&id).map(|e| e.handle.running.clone()).ok_or(ManagerError::NotRunning(id))?;
+        let Some((command, output)) = running.get(task_id) else { return Ok(BackgroundCommand::default()) };
+        let (text, cut) = match output {
+            Output::Text { tail, cut } => (Some(tail), cut),
+            Output::File(path) => read_tail(&path).map_or((None, false), |(text, cut)| (Some(text), cut)),
+        };
+        Ok(BackgroundCommand { command: Some(command).filter(|c| !c.is_empty()), output: text.map(|t| plain(&t)), cut })
     }
 
     /// Grava um aviso no log de uma tarefa sem turno em andamento (o daemon parou um serviço que ela subiu, ADR
@@ -1271,6 +1291,21 @@ async fn opened(slot: &mut Option<oneshot::Receiver<bool>>) -> bool {
         Some(rx) => rx.await.unwrap_or(false),
         None => std::future::pending().await,
     }
+}
+
+/// O fim de um arquivo de saída que a CLI grava, e se o começo ficou de fora. Sem seguir link: o agent alcança a pasta
+/// dele, e um link ali levaria a qualquer arquivo do usuário.
+fn read_tail(path: &Path) -> Option<(String, bool)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let dir = Dir::open(&crate::paths::canonicalize(path.parent()?).ok()?).ok()?;
+    let mut file = dir.open_regular(path.file_name()?).ok()??;
+    let from = file.metadata().ok()?.len().saturating_sub(MAX_OUTPUT as u64);
+    file.seek(SeekFrom::Start(from)).ok()?;
+    let mut bytes = Vec::new();
+    file.take(MAX_OUTPUT as u64).read_to_end(&mut bytes).ok()?;
+    // O corte pode cair no meio de uma letra: começa na linha seguinte.
+    let start = if from > 0 { bytes.iter().position(|b| *b == b'\n').map_or(0, |i| i + 1) } else { 0 };
+    Some((String::from_utf8_lossy(&bytes[start..]).into_owned(), from > 0))
 }
 
 impl Actor {

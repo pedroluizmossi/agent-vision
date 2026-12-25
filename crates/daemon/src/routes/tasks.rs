@@ -55,6 +55,7 @@ pub(crate) fn routes() -> Router<AppState> {
         // Aprovar ou negar uma ferramenta (ADR 0028): sem linha em `scopes.rs`, só o token mestre responde.
         .route("/api/tasks/{id}/permissions/{request_id}", post(answer_permission))
         .route("/api/tasks/{id}/background", post(move_to_background))
+        .route("/api/tasks/{id}/background/{task_id}", get(background_command))
         .route("/api/tasks/{id}/background/{task_id}/stop", post(stop_background))
         .route("/api/tasks/{id}/questions/{number}/answer", post(answer_question))
         .route("/api/tasks/{id}/queue/{item}", delete(unqueue_message))
@@ -850,6 +851,11 @@ async fn move_to_background(State(s): State<AppState>, caller: Caller, Path(id):
     }
     s.manager.move_to_background(id).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// O comando em segundo plano e o fim da saída dele (ADR 0063). Só o token mestre: a saída pode ter qualquer coisa.
+async fn background_command(State(s): State<AppState>, Path((id, task_id)): Path<(Uuid, String)>) -> Response {
+    respond(blocking(&s.manager, move |m| m.background_command(id, &task_id)).await)
 }
 
 /// Encerra um comando que a CLI da tarefa deixou em segundo plano (ADR 0032). `204` quando a CLI recebeu o pedido;
