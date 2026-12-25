@@ -32,7 +32,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
-use crate::model::{AgentKind, Attachment, ContextUse, EventKind, LoginMethod, LoginState, TaskSpec, TokenUsage, ToolImage, UsageLimit};
+use crate::model::{AgentKind, Attachment, Autonomy, ContextUse, EventKind, LoginMethod, LoginState, TaskSpec, TokenUsage, ToolImage, UsageLimit};
 
 /// Limite de caracteres guardado por saída de ferramenta, para não inflar o banco (`AV_TOOL_OUTPUT_CHARS`).
 pub fn tool_output_chars() -> usize {
@@ -42,11 +42,18 @@ pub fn tool_output_chars() -> usize {
     })
 }
 
-/// O Claude Code recebe as ferramentas de plano dele (`TaskCreate`, `TaskUpdate`), que a CLI desliga nos modelos
-/// atuais: é delas que o app tira o plano à vista (ADR 0030). `AV_CLAUDE_PLAN_TOOLS=0` desliga.
+/// O Claude Code recebe uma ferramenta de plano, de onde o app tira o plano à vista (ADR 0030): a `update_plan` do
+/// agent-vision ou, sem o MCP da tarefa, as dele (`TaskCreate`, `TaskUpdate`). `AV_CLAUDE_PLAN_TOOLS=0` desliga.
 pub fn claude_plan_tools() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("AV_CLAUDE_PLAN_TOOLS").map_or(true, |v| v.trim() != "0"))
+}
+
+/// Se os agents são orientados a manter o plano à vista em trabalho longo ([`plan_guide`]), com a ferramenta que o Codex
+/// deixa desligada. `AV_AGENT_PLAN=0` desliga nas quatro CLIs.
+pub fn agent_plan() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("AV_AGENT_PLAN").map_or(true, |v| v.trim() != "0"))
 }
 
 /// Se as tarefas do usuário aprendem a perguntar a ele ([`USER_GUIDE`]). `AV_AGENT_QUESTIONS=0` desliga.
@@ -224,6 +231,14 @@ pub trait Adapter: Sync {
     fn missing_session(&self, line: &str, id: &str) -> bool;
 
     fn invocation(&self, spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation;
+
+    /// Como o agent mantém o plano nesta CLI, para completar [`plan_guide`]; `None`: a ferramenta está desligada.
+    fn plan_tool(&self, turn: &Turn) -> Option<&'static str>;
+
+    /// A CLI recebe a `update_plan` do agent-vision ([`crate::orchestration::UPDATE_PLAN`]) em vez de usar a dela.
+    fn uses_av_plan(&self) -> bool {
+        false
+    }
 
     /// Uma linha JSON da saída; `None` quando ela não é de um tipo que o parser lê.
     fn parse(&self, v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>>;
@@ -416,8 +431,24 @@ fn persona(spec: &TaskSpec, turn: &Turn) -> Option<String> {
     });
     let shared = shared_guide(spec);
     let asking = if turn.subtask { Some(SUBTASK_GUIDE) } else { turn.asks_user.then_some(USER_GUIDE) };
-    let parts: Vec<&str> = role.as_deref().into_iter().chain(non_empty(&spec.instructions)).chain(shared.as_deref()).chain(asking).collect();
+    let plan = plan_guide(spec, turn);
+    let parts: Vec<&str> =
+        role.as_deref().into_iter().chain(non_empty(&spec.instructions)).chain(shared.as_deref()).chain(asking).chain(plan.as_deref()).collect();
     (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
+/// Pede o plano à vista em trabalho longo (ADR 0030): sem isto, as CLIs quase nunca o montam, mesmo com a ferramenta
+/// ligada (o Claude Code deixa a dele atrás do `ToolSearch`). A só leitura fica de fora: ali o Claude Code só recebe as
+/// ferramentas de leitura.
+fn plan_guide(spec: &TaskSpec, turn: &Turn) -> Option<String> {
+    if !agent_plan() || spec.autonomy == Autonomy::ReadOnly {
+        return None;
+    }
+    let tool = of(spec.agent).plan_tool(turn)?;
+    Some(format!(
+        "Em trabalho com várias etapas, mantenha o plano à vista do usuário com {tool}: crie os passos antes de começar e \
+         marque cada um ao iniciar e ao concluir, na mesma mensagem que a próxima chamada de ferramenta. Em pedido simples, não crie plano."
+    ))
 }
 
 /// O que toda subtarefa sabe: quem lê a resposta final é a tarefa que a delegou, e como perguntar a ela. Fica

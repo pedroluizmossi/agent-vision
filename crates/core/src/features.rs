@@ -198,7 +198,6 @@ fn claude(feature: Feature) -> Answer {
         Feature::PartialAnswer
         | Feature::PartialThinking
         | Feature::ToolStart
-        | Feature::Plan
         | Feature::SendNow
         | Feature::StopCommand
         | Feature::Background
@@ -216,6 +215,7 @@ fn claude(feature: Feature) -> Answer {
         | Feature::SideQuestion
         | Feature::RewindConversation
         | Feature::ForkConversation => YES,
+        Feature::Plan => answer(Native, "Pela ferramenta `update_plan` do agent-vision, sempre carregada: a da CLI fica atrás de uma busca que o agent não faz sozinho (conferido com a 2.1.358). Tarefa só leitura não a recebe."),
         Feature::RewindFiles => answer(Native, "Voltam os arquivos que as ferramentas de edição da CLI mudaram ou criaram, inteiros: uma edição sua neles desde então se perde. O que um comando mudou fica."),
         Feature::ContextBreakdown => answer(Available, "Controle `get_context_usage`. Respondeu na 2.1.357, com MCP, skills e o resto em separado."),
         Feature::LiveEffort => YES,
@@ -230,7 +230,6 @@ fn codex(feature: Feature) -> Answer {
     match feature {
         Feature::PartialAnswer
         | Feature::ToolStart
-        | Feature::Plan
         | Feature::SendNow
         | Feature::StopCommand
         | Feature::Background
@@ -246,6 +245,7 @@ fn codex(feature: Feature) -> Answer {
         | Feature::McpStatus
         | Feature::RewindConversation
         | Feature::ForkConversation => YES,
+        Feature::Plan => answer(Native, "A ferramenta `update_plan` vem desligada na 0.179.0; o daemon a liga e orienta o agent a usá-la em trabalho com várias etapas. Conferido só até o pedido ao provedor, sem uma resposta real do modelo."),
         Feature::PartialThinking => answer(Available, "O resumo do raciocínio aparece inteiro, quando acaba. Os pedaços chegam em `item/reasoning/summaryTextDelta`."),
         Feature::BlockingQuestion => answer(Available, "Pedido `item/tool/requestUserInput`, experimental. Não testado aqui."),
         Feature::SideQuestion => answer(Adapted, "A pergunta vai a uma cópia só leitura da conversa, que não é gravada."),
@@ -264,7 +264,6 @@ fn omp(feature: Feature) -> Answer {
         Feature::PartialAnswer
         | Feature::PartialThinking
         | Feature::ToolStart
-        | Feature::Plan
         | Feature::SendNow
         | Feature::TurnUsage
         | Feature::ContextPercent
@@ -273,6 +272,7 @@ fn omp(feature: Feature) -> Answer {
         | Feature::Subagents
         | Feature::TerminalState
         | Feature::ForkConversation => YES,
+        Feature::Plan => answer(Native, "O daemon orienta o agent a usar a ferramenta `todo` em trabalho com várias etapas; no teste, ele não montou o plano sem a orientação."),
         Feature::StopCommand => answer(
             Adapted,
             "Com um comando em segundo plano, a CLI não tem um pedido para encerrar só ele: o processo é encerrado, e a próxima \
@@ -300,7 +300,6 @@ fn agy(feature: Feature) -> Answer {
     match feature {
         Feature::PartialAnswer
         | Feature::ToolStart
-        | Feature::Plan
         | Feature::SendNow
         | Feature::StopCommand
         | Feature::Background
@@ -314,6 +313,7 @@ fn agy(feature: Feature) -> Answer {
         | Feature::McpStatus
         | Feature::RewindConversation
         | Feature::ForkConversation => YES,
+        Feature::Plan => answer(Native, "O agent às vezes monta o plano sozinho; o daemon o orienta a usar `update_steps` em trabalho com várias etapas."),
         Feature::PartialThinking => answer(Unknown, "O raciocínio não aparece na conversa. A CLI informa só quantos tokens ele usou."),
         Feature::Retry => answer(
             Native,

@@ -42,3 +42,47 @@ test("o TodoWrite e o plano do Codex trocam a lista inteira, e apagar tira o pas
   ]);
   expect(planOf(removed)).toBeNull();
 });
+
+const user = { type: "user_message", text: "vai" };
+/** A chamada e o resultado dela, como chegam no log. */
+const call = (id: string, input: object, { error = false, ...extra }: { error?: boolean; parent?: string } = {}) => [
+  { type: "tool_call", id, name: "mcp__agent_vision__update_plan", input, ...extra },
+  { type: "tool_result", id, output: error ? "recusado" : "ok", is_error: error },
+];
+const next = (id: string) => call(id, { advance: true });
+const end = (is_error = false) => ({ type: "result", text: "", is_error });
+const statuses = (...events: object[]) => planOf(transcript([user, ...events]))?.map((i) => i.status);
+const steps = call("a", { steps: ["ler", "mudar", "testar"] });
+const last = [...steps, ...next("b"), ...next("c")];
+
+test("a update_plan do agent-vision: lista inteira, avanço, replanejamento e o último passo fecha com o turno", () => {
+  expect(statuses(...steps)).toEqual(["in_progress", "pending", "pending"]);
+  expect(statuses(...steps, ...next("b"))).toEqual(["completed", "in_progress", "pending"]);
+  // O plano de um subagent e o avanço sem plano não mexem em nada.
+  expect(statuses(...steps, ...call("s", { steps: ["outro"] }, { parent: "x" }))).toEqual(["in_progress", "pending", "pending"]);
+  expect(statuses(...next("b"))).toBeUndefined();
+  expect(statuses(...steps, ...call("b", { steps: ["ler", "refazer"], current: 2 }))).toEqual(["completed", "in_progress"]);
+  expect(statuses(...last, end())).toEqual(["completed", "completed", "completed"]);
+  expect(statuses(...last, end(true))).toEqual(["completed", "completed", "in_progress"]);
+  expect(statuses(...steps, ...next("b"), end())).toEqual(["completed", "in_progress", "pending"]);
+});
+
+test("a chamada da update_plan recusada, ou com um passo que não existe, não muda o plano", () => {
+  const start = ["in_progress", "pending", "pending"];
+  expect(statuses(...steps, ...call("b", { steps: ["x", "y"], current: 5 }, { error: true }))).toEqual(start);
+  expect(statuses(...steps, ...call("b", { steps: Array(13).fill("x") }, { error: true }))).toEqual(start);
+  expect(statuses(...steps, ...call("b", { current: 9 }))).toEqual(start);
+  // Sem o resultado, ainda não se sabe se ela foi aceita.
+  expect(statuses(...steps, next("b")[0]!)).toEqual(start);
+});
+
+test("o último passo da update_plan só fecha no turno em que o plano andou e que não terminou perguntando", () => {
+  const open = ["completed", "completed", "in_progress"];
+  expect(statuses(...last, end(true), user, { type: "message", text: "É isso." }, end())).toEqual(open);
+  expect(statuses(...last, { type: "message", text: "Pergunta: qual porta?" }, end())).toEqual(open);
+  expect(statuses(...last, { type: "tool_call", id: "q", name: "mcp__agent_vision__question_create", input: { text: "Qual porta?" } }, end())).toEqual(open);
+  // Noutro turno, o avanço explícito o fecha.
+  expect(statuses(...last, end(true), user, ...next("d"), end())).toEqual(["completed", "completed", "completed"]);
+  // A regra é só da `update_plan`.
+  expect(statuses(...last, end(true), user, { type: "tool_call", id: "t", name: "TodoWrite", input: { todos: [{ content: "um", status: "in_progress" }] } }, end())).toEqual(["in_progress"]);
+});

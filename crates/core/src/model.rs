@@ -1356,7 +1356,8 @@ pub enum EventKind {
         description: Option<String>,
     },
     /// O plano que o agent mantém enquanto trabalha, inteiro a cada mudança (o `todo_list` do Codex, ADR 0030). O do
-    /// Claude Code não vira este evento: o app o monta das chamadas `TaskCreate`, `TaskUpdate` e `TodoWrite` no log.
+    /// Claude Code não vira este evento: o app o monta das chamadas `update_plan` (ou `TaskCreate`, `TaskUpdate` e
+    /// `TodoWrite`) no log.
     Plan {
         items: Vec<PlanItem>,
     },

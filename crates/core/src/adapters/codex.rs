@@ -25,6 +25,10 @@ impl Adapter for Codex {
         codex_invocation(spec, program, turn)
     }
 
+    fn plan_tool(&self, _turn: &Turn) -> Option<&'static str> {
+        Some("update_plan")
+    }
+
     fn parse(&self, v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
         parse_codex(v, state)
     }
@@ -165,6 +169,7 @@ fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocatio
     if let Some(effort) = effort(spec) {
         args.extend(["-c".into(), format!("model_reasoning_effort=\"{effort}\"")]);
     }
+    args.extend(plan_args());
     let mut env = Vec::new();
     if let Some(o) = &turn.orchestration {
         let (mcp, token) = mcp_args(o);
@@ -426,6 +431,12 @@ impl CodexLiveState {
     }
 }
 
+/// Liga o `update_plan`, que o Codex não oferece por padrão ao modelo (conferido com o 0.179.0, no `exec` e no
+/// `app-server`, pelo pedido que ele manda ao provedor).
+fn plan_args() -> Vec<String> {
+    if super::agent_plan() { vec!["-c".into(), "tools.update_plan.enabled=true".into()] } else { Vec::new() }
+}
+
 fn codex_sandbox_mode(spec: &TaskSpec) -> &'static str {
     match spec.autonomy {
         Autonomy::ReadOnly => "read-only",
@@ -446,6 +457,7 @@ pub(crate) fn live_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) ->
     if let Some(effort) = effort(spec) {
         args.extend(["-c".into(), format!("model_reasoning_effort=\"{effort}\"")]);
     }
+    args.extend(plan_args());
     let mut env = Vec::new();
     if let Some(o) = &turn.orchestration {
         let (mcp, token) = mcp_args(o);

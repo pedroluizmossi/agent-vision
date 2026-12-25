@@ -17,6 +17,18 @@ impl Adapter for ClaudeCode {
         claude_invocation(spec, program, turn)
     }
 
+    fn plan_tool(&self, turn: &Turn) -> Option<&'static str> {
+        super::claude_plan_tools().then_some(match turn.orchestration {
+            Some(_) => "a ferramenta update_plan do agent-vision",
+            None => "TaskCreate e TaskUpdate (se não estiverem carregadas, busque-as com ToolSearch)",
+        })
+    }
+
+    /// A do agent-vision cria a lista numa chamada só e fica sempre carregada; a da CLI pede uma chamada por passo.
+    fn uses_av_plan(&self) -> bool {
+        super::claude_plan_tools()
+    }
+
     fn parse(&self, v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
         parse_claude(v, state)
     }
@@ -165,8 +177,14 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
         env.push((session::STATE_EVENTS_ENV.to_owned(), "1".to_owned()));
         env.push((session::CHECKPOINT_ENV.to_owned(), "1".to_owned()));
     }
+    // Com a `update_plan` do agent-vision, as da CLI só competiriam com ela.
+    let av_plan = super::agent_plan() && spec.autonomy == Autonomy::Full && turn.orchestration.is_some();
     if super::claude_plan_tools() {
-        env.push((PLAN_TOOLS_ENV.to_owned(), "1".to_owned()));
+        if av_plan {
+            args.extend(["--disallowedTools".into(), OWN_PLAN_TOOLS.into()]);
+        } else {
+            env.push((PLAN_TOOLS_ENV.to_owned(), "1".to_owned()));
+        }
     }
     Invocation {
         program,
@@ -182,6 +200,10 @@ pub(super) const FORK_FLAG: &str = "--fork-session";
 
 /// Liga o `TaskCreate` e o `TaskUpdate` do Claude Code, que a CLI só oferece por padrão a modelos antigos.
 pub const PLAN_TOOLS_ENV: &str = "CLAUDE_CODE_ENABLE_TODO_TOOLS";
+
+/// As ferramentas de plano da CLI, negadas junto da `update_plan`: os modelos antigos (Haiku 4.5, Sonnet 4.5) as recebem
+/// mesmo com [`PLAN_TOOLS_ENV`] em `0` (conferido com a 2.1.358).
+const OWN_PLAN_TOOLS: &str = "TaskCreate,TaskUpdate,TaskList,TaskGet,TodoWrite";
 
 /// Alguém pode responder às perguntas do agent: tarefa do usuário, sem pai, que não é revisão nem agendada ou
 /// repetida.

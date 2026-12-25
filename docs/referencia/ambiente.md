@@ -96,7 +96,8 @@ O processo da CLI que fica aberto entre os turnos de uma tarefa (ver
 | -------- | ------ | --------- | -------------- |
 | `AV_CREDENTIAL_TTL_SECS` | `300` | Por quantos segundos o daemon guarda em memória o valor de uma credencial vinda de comando ou do cofre ([Conexões](../guias/conexoes.md#credencial)); um 401/403 do servidor descarta antes. `0` consulta a origem a cada uso (`credential_ttl_secs` de `GET /api/system`). | sim |
 | `AV_STDIO_IDLE_SECS` | `600` | Segundos sem uso até o daemon encerrar o processo de uma conexão stdio; o próximo uso abre outro. `0` vale o padrão (`stdio_idle_secs` de `GET /api/system`). | sim |
-| `AV_CLAUDE_PLAN_TOOLS` | `1` | Com `0`, o Claude Code fica sem as ferramentas de plano (`TaskCreate`, `TaskUpdate`), que a CLI só oferece por padrão a modelos antigos e de onde sai o [plano à vista](../guias/app/tarefa.md#plano-do-agent). |
+| `AV_CLAUDE_PLAN_TOOLS` | `1` | Com `0`, o Claude Code fica sem a ferramenta de plano (a `update_plan` do agent-vision ou, sem o MCP da tarefa, o `TaskCreate` e o `TaskUpdate` da CLI), de onde sai o [plano à vista](../guias/app/tarefa.md#plano-do-agent). |
+| `AV_AGENT_PLAN` | `1` | Com `0`, os agents deixam de ser orientados a manter o [plano à vista](../guias/app/tarefa.md#plano-do-agent) em trabalho com várias etapas, e o Codex fica sem a ferramenta `update_plan`, que ele não oferece por padrão. | sim |
 | `AV_AGENT_QUESTIONS` | `1` | Com `0`, as tarefas suas deixam de receber a orientação de [deixar uma pergunta](../guias/app/tarefa.md#perguntas-do-agent) quando uma escolha é sua, e as ferramentas `question_*`. As subtarefas continuam perguntando a quem as delegou. | sim |
 | `AV_TOOL_OUTPUT_CHARS` | `16000` | Caracteres guardados de cada saída de ferramenta; o que passa é cortado e a conversa mostra o tamanho original. Valores maiores aumentam o banco. |
 
