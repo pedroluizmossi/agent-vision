@@ -714,6 +714,8 @@ struct MessageBody {
     model: Option<String>,
     /// Novo esforço, desta mensagem em diante; vazio volta ao padrão do modelo. Vale também na fila.
     effort: Option<String>,
+    /// O painel que esta mensagem responde (ADR 0065), para o app o mostrar travado.
+    panel: Option<av_core::panels::PanelReply>,
 }
 
 async fn send_message(
@@ -735,13 +737,21 @@ async fn send_message(
     if body.queue && (body.autonomy.is_some() || body.model.is_some()) {
         return Err(error(StatusCode::BAD_REQUEST, "autonomia e modelo valem só no envio imediato, não na fila").into());
     }
+    if body.panel.as_ref().is_some_and(|panel| !panel.is_valid()) {
+        return Err(error(StatusCode::BAD_REQUEST, "painel inválido").into());
+    }
     let attachments = s.manager.resolve_attachments(id, &body.attachments)?;
-    let task = if body.queue {
+    let before = if body.panel.is_some() { s.manager.get_task(id)?.queue.last().map(|q| q.id) } else { None };
+    let mut task = if body.queue {
         s.manager.queue_message_with(id, body.text, attachments, body.effort)?
     } else {
         let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort };
         s.manager.send_message_with(id, body.text, options)?
     };
+    if let Some(panel) = body.panel {
+        let queued = task.queue.last().map(|q| q.id).filter(|last| Some(*last) != before);
+        task = s.manager.record_panel_answer(id, panel, queued)?;
+    }
     Ok((StatusCode::ACCEPTED, Json(task)).into_response())
 }
 

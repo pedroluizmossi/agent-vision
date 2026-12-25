@@ -1579,6 +1579,7 @@ impl Manager {
             connections: None,
             skills: (!agent.skills.is_empty()).then(|| agent.skills.clone()),
             shared_dirs: Vec::new(),
+            panels: false,
             account: None,
         })
     }

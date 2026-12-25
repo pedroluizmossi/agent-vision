@@ -30,7 +30,14 @@ botão de enviar que nunca mandava nada ao agent.
 - **Só na conversa de quem fala com o usuário.** Subtarefa, revisão, bot, passo de workflow e item planejado ficam de fora:
   outra coisa já leu o fim deles.
 - **Um catálogo só.** O app é a fonte, e `panels/catalog.json` é gerado dele. Um teste falha se os dois divergirem.
-- **HTML do agent só na prévia isolada**, num iframe sem script, sem rede e sem acesso ao app.
+- **Uma opção só liga o recurso, para todo o sistema**, desligada de fábrica. A tarefa guarda no envio se aprendeu a montar
+  painéis, e mudar a opção não mexe nas que já existem.
+- **HTML e script do agent só na prévia isolada.** Ela roda numa página fixa do daemon (`GET /api/preview-frame`), com
+  `sandbox` e uma CSP sem rede no cabeçalho. Um `srcdoc` não serve: ele herda a CSP do app desktop, que barra o script. A
+  página executa o script do agent ela mesma, depois de apagar o WebRTC, que a CSP do Chrome não barra. A
+  rota dispensa o token, porque um iframe não manda cabeçalho, e por isso não devolve dado nenhum.
+- **A resposta do usuário fica na tarefa** (`panel_answers`), como as perguntas, e o painel aparece travado.
+- **Fora do app, o painel vira Markdown** (`panels::to_text`).
 
 ## Alternativas descartadas
 
@@ -43,5 +50,6 @@ botão de enviar que nunca mandava nada ao agent.
 - Um painel com erro custa um turno a mais, que gasta tokens.
 - O que o app conserta sozinho não pode virar erro no daemon. As duas listas precisam andar juntas.
 - A tarefa fica pronta e volta a rodar quando há correção. Quem depende do fim dela pode agir antes.
+- Um script pesado na prévia pode deixar o app lento. O isolamento protege os dados, não o processador.
 - O painel recusado continua no histórico, acima do corrigido.
 - Se todas as CLIs passarem a transmitir os argumentos das ferramentas, vale rever.

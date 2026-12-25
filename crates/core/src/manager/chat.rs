@@ -630,6 +630,8 @@ impl Manager {
             .update_task(id, |task| {
                 let before = task.queue.len();
                 task.queue.retain(|q| q.id != item);
+                // O painel volta a valer: a resposta dele nunca saiu.
+                task.panel_answers.retain(|a| a.message != Some(item));
                 task.queue.len() != before
             })?
             .ok_or(ManagerError::NotFound(id))?;

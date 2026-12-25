@@ -13,9 +13,9 @@ keywords: [painel, gráfico, formulário, tabela, json-render, spec, panel, char
 Em vez de só escrever, o agent pode montar um painel na resposta: números em destaque, tabela, gráfico, abas ou um
 formulário que você preenche ali mesmo. O painel aparece na conversa enquanto o agent escreve.
 
-**É experimental e vem desligado:** o agent só monta painéis se receber as instruções desta página. Copie o texto de
-[Instruções para o agent](#instruções-para-o-agent) para as instruções do projeto ou de um preset. Elas valem para as
-próximas tarefas.
+**É experimental e vem desligado.** Para ligar, abra **Configurações → Conversa** e marque **Deixar os agents montarem painéis**.
+A opção vale para todo o sistema, nas tarefas e conversas criadas a partir daí. Ela ensina o agent a montar painéis, o que
+acrescenta cerca de 1.300 tokens a cada conversa.
 
 Depois, peça algo que fique melhor em painel. Por exemplo: “Compare as três opções num painel e deixe eu escolher uma”.
 Ao clicar num botão de enviar, o que você preencheu vai para o agent como uma mensagem sua, visível na conversa.
@@ -23,10 +23,10 @@ Ao clicar num botão de enviar, o que você preencheu vai para o agent como uma 
 ## O que o painel pode fazer
 
 - **Só o que está no catálogo.** O agent escolhe entre os componentes abaixo e o app os desenha com o seu tema. Ele não manda
-  scripts nem endereços.
+  endereços, e script só roda na prévia isolada.
 - **Prévia isolada para ideias de interface.** Peça, por exemplo, “10 ideias de botão para a ação principal”. O agent grava cada
-  uma num arquivo HTML, e o painel mostra todas lado a lado, com hover, foco e animação em CSS. A prévia não roda script, não
-  acessa a rede e não enxerga o app. Um componente React com estado não funciona ali.
+  uma num arquivo HTML, e o painel mostra todas lado a lado, com hover, foco e animação em CSS. O arquivo pode ter
+  script, e a altura se ajusta ao conteúdo. A prévia roda isolada: não acessa a rede, não enxerga o app e não manda mensagens.
 - **Só arquivos da pasta da tarefa.** Imagens e gráficos apontam para um arquivo por caminho relativo, e o daemon confere o
   acesso.
 - **Nada sai sem clique.** Um botão pode mandar uma mensagem na conversa ou mudar o próprio painel. Leia a mensagem enviada
@@ -34,25 +34,29 @@ Ao clicar num botão de enviar, o que você preencheu vai para o agent como uma 
 - **Painel com erro volta para o agent.** Se faltar um elemento, um arquivo ou o botão que envia o formulário, o agent-vision
   pede a correção num turno a mais. A conversa mostra “O painel tinha erro, e o agent recebeu o pedido de correção”; abra a
   linha para ver os problemas. São até duas correções seguidas, e `AV_PANEL_FIXES` [muda esse limite](ambiente.md).
+- **Painel respondido fica travado**, com o que você preencheu, também depois de fechar o app. Para mandar outra resposta, use
+  **Responder de novo**. Se a resposta ainda está na fila e você a tira de lá, o painel volta a valer.
 - **Você passa na frente.** Se houver uma mensagem sua na fila, ela sai no lugar da correção.
 
 ## Limites de hoje
 
-- Só o app desenha. Na CLI `av` e na exportação, o bloco aparece como JSON; por isso as instruções pedem uma conclusão em texto
-  antes dele.
+- Só o app desenha. Na CLI `av` e na exportação da conversa, o painel vira texto: títulos, listas e tabelas. Para responder por
+  ali, escreva os dados numa mensagem.
+- Bibliotecas de fora, como o React, não carregam na prévia.
 - A correção só vale nas suas conversas e tarefas. Subtarefas, revisões, bots, workflows e itens planejados ficam de fora.
 - O painel com erro continua no histórico, acima do corrigido.
 - O que você preencheu e ainda não enviou se perde ao recarregar a página.
-- Um painel já respondido continua ativo e pode ser enviado de novo.
 
 ## Instruções para o agent
+
+É o texto que o agent recebe com a opção ligada.
 
 ````markdown
 # Painéis na conversa
 
 Você pode montar um painel visual na resposta com um bloco ```spec. Use só quando ele comunica melhor que texto: comparação, números, estado de vários itens, ou quando precisa que o usuário preencha mais de um campo. Para uma frase, escreva a frase. Nunca invente dados: use só o que você leu ou o que o usuário disse.
 
-Escreva antes uma ou duas frases com a conclusão, porque quem lê pelo terminal não vê o painel. Depois, o bloco: um objeto JSON por linha, sem linha em branco. Primeiro a raiz, depois /state (se houver), depois os elementos, de cima para baixo: o painel aparece enquanto você escreve.
+Escreva antes uma ou duas frases com a conclusão. Depois, o bloco: um objeto JSON por linha, sem linha em branco. Primeiro a raiz, depois /state (se houver), depois os elementos, de cima para baixo: o painel aparece enquanto você escreve.
 
 ```spec
 {"op":"add","path":"/root","value":"r"}
@@ -72,13 +76,13 @@ Todo elemento tem type, props e children. Todo filho citado precisa existir. Com
 - Input {label, value, placeholder?, multiline?}, Select {label, value, options: [{value, label}]}, Checkbox {label, checked}: ligue value ou checked ao estado com {"$bindState":"/campo"} e ponha o valor inicial em /state
 - Image {path, alt, caption?}: imagem da pasta da tarefa, por caminho relativo a ela
 - LineChart {label, file, x, y, name, unit?, xUnit?, reference?: {name, file}, limit?: {label, value}}: linha lida de um JSON da pasta da tarefa ({"coluna":[números], ...}); x e y são os nomes das colunas. Não copie os números. reference desenha outro arquivo por trás, para comparar. Uma unidade por gráfico; empilhe gráficos com o mesmo eixo x
-- Preview {file, label, height?}: mostra um HTML da pasta da tarefa, isolado. Use para desenhar componentes de interface. O arquivo tem só <style> e o elemento, sem script nem recurso de fora; hover, foco e animação em CSS funcionam. Use as cores do app: --ui-background, --ui-foreground, --ui-muted, --ui-muted-foreground, --ui-border, --ui-primary, --ui-primary-foreground, --ui-destructive, --ui-radius. Um arquivo por ideia; height em pixels, 110 se faltar
+- Preview {file, label, height?}: mostra um HTML da pasta da tarefa, isolado do app. Use para desenhar componentes de interface. O arquivo tem <style>, o elemento e, se precisar, <script> escrito ali mesmo: nada de rede, import nem recurso de fora. A altura se ajusta ao conteúdo; height é a mínima, em pixels. Não use 100vh. Use as cores do app: --ui-background, --ui-foreground, --ui-muted, --ui-muted-foreground, --ui-border, --ui-primary, --ui-primary-foreground, --ui-destructive, --ui-radius. Um arquivo por ideia
 - Slider {label, value, min, max, step?, unit?}: ligue value ao estado
 - Tabs {label, value, options: [{value, label}]}: ligue value ao estado
 - Button {label, primary?}, com on.press
 
 Ações de on.press (uma ou uma lista delas), sempre {"action": nome, "params": {...}}:
-- reply {text, data?}: manda text na conversa como mensagem do usuário, e data junto como JSON. Monte text com {"$template":"... ${/campo}"} e data com {"$state":"/campo"}
+- reply {text, data?}: manda text na conversa como mensagem do usuário, e data junto como uma lista legível. Monte text com {"$template":"... ${/campo}"} e data com {"$state":"/campo"}
 - Você só recebe o que passa por reply; as outras ações ficam só na tela. Botão de enviar, confirmar ou salvar precisa de reply com tudo que foi preenchido, e a confirmação é a sua próxima resposta
 - setState {statePath, value}: muda o estado, por exemplo a etapa atual
 - pushState {statePath, value, clearStatePath?}: acrescenta a uma lista. Em value, "$id" gera um id

@@ -62,6 +62,7 @@ pub(crate) mod tests {
     pub(crate) fn spec(agent: AgentKind) -> TaskSpec {
         TaskSpec {
             shared_dirs: Vec::new(),
+            panels: false,
             agent,
             prompt: "--faça algo".into(),
             cwd: "/tmp".into(),

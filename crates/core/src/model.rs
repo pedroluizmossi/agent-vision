@@ -210,6 +210,11 @@ pub struct TaskSpec {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<String>>")]
     pub shared_dirs: Vec<String>,
+    /// O agent aprende a montar painéis na resposta (ADR 0065). Decidido pelo daemon no envio, pela opção das configurações:
+    /// mudá-la não mexe nas tarefas que já existem.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub panels: bool,
 }
 
 fn is_zero(n: &u8) -> bool {
@@ -936,6 +941,10 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<crate::questions::AgentQuestion>>")]
     pub questions: Vec<crate::questions::AgentQuestion>,
+    /// Os painéis que o usuário já respondeu, para o app os mostrar travados. Gravados só por [`crate::Store::update_task`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<crate::panels::PanelAnswer>>")]
+    pub panel_answers: Vec<crate::panels::PanelAnswer>,
     /// Quando o usuário deu o assunto por encerrado; com o turno ainda aberto, o pedido de concluir no fim.
     /// Não muda `status` (ADR 0021). Campo do usuário: um turno novo, ou um fim que não seja `completed`,
     /// o limpa ([`Task::keeps_closed`]).
@@ -1847,6 +1856,8 @@ pub enum BusMessage {
     TemplatesChanged,
     /// Um agent informou novos limites de uso.
     LimitsUpdated(AgentLimits),
+    /// A opção de painéis mudou (`PUT /api/panels`).
+    PanelsChanged,
     /// O usuário mudou os limites de subtarefas. O cliente relê `GET /api/system`. O daemon só repassa ao token mestre.
     SubtaskLimitsChanged,
     /// Sessões locais das CLIs que ganharam conteúdo na última passada do indexador.

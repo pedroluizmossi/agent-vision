@@ -152,6 +152,7 @@ impl Manager {
         let (model, effort) = model_and_effort(preset, agent, &request);
         let spec = |isolated| TaskSpec {
             shared_dirs: Vec::new(),
+            panels: false,
             agent,
             prompt: request.prompt.clone(),
             // A subtarefa vê o que o pai vê, inclusive quando ele próprio está numa worktree.

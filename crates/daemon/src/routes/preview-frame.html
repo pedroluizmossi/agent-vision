@@ -1,0 +1,67 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>preview</title>
+<style>
+html, body { margin: 0; }
+body { background: var(--ui-background); color: var(--ui-foreground); }
+#preview { display: grid; place-items: center; box-sizing: border-box; padding: 16px; }
+</style>
+</head>
+<body>
+<div id="preview"></div>
+<script nonce="NONCE">
+(() => {
+  // A CSP não cobre a conexão direta: sem isto, um script mandaria dados por UDP. Um quadro dentro deste tem outra origem e, sem a
+  // marca da CSP, não roda script nenhum.
+  for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCIceTransport"]) delete window[name];
+  document.currentScript.remove();
+  const host = window.parent, root = document.getElementById("preview");
+  const tell = (message) => host.postMessage({ preview: message }, "*");
+  // Uma página que cresce com a própria altura não pode redimensionar para sempre.
+  let height = 0, changes = 0, filled = false;
+  const measure = () => {
+    const now = Math.ceil(root.getBoundingClientRect().height);
+    if (Math.abs(now - height) < 2 || changes >= 60) return;
+    height = now;
+    changes++;
+    tell({ height });
+  };
+  const theme = ({ tokens, scheme, font }) => {
+    const style = document.documentElement.style;
+    for (const [name, value] of Object.entries(tokens)) style.setProperty(name, value);
+    style.colorScheme = scheme;
+    document.body.style.font = `14px ${font}`;
+  };
+  window.addEventListener("error", (event) => tell({ error: String(event.message).slice(0, 200) }));
+  window.addEventListener("unhandledrejection", (event) => tell({ error: String(event.reason).slice(0, 200) }));
+  window.addEventListener("message", (event) => {
+    if (event.source !== host || !event.data || typeof event.data !== "object") return;
+    if (event.data.theme) theme(event.data.theme);
+    if (filled || typeof event.data.html !== "string") return;
+    filled = true;
+    root.innerHTML = event.data.html;
+    // A CSP só aceita o script desta página, então é ela que executa os do arquivo, juntos, e liga os `onclick` do HTML no
+    // mesmo escopo.
+    const code = [...root.querySelectorAll("script")].map((script) => (script.remove(), script.textContent)).join("\n;\n");
+    try {
+      const run = (0, eval)(`${code}\n;(function (event, $code) { return eval($code); })`);
+      for (const element of root.querySelectorAll("*")) {
+        for (const { name, value } of [...element.attributes]) {
+          if (!/^on[a-z]+$/i.test(name)) continue;
+          element.removeAttribute(name);
+          element.addEventListener(name.slice(2).toLowerCase(), (event) => run.call(element, event, value));
+        }
+      }
+    } catch (error) {
+      tell({ error: String(error).slice(0, 200) });
+    }
+    new ResizeObserver(measure).observe(root);
+    measure();
+  });
+  tell({ ready: true });
+})();
+</script>
+</body>
+</html>

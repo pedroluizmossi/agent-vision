@@ -230,6 +230,7 @@ impl Manager {
         );
         let spec = TaskSpec {
             shared_dirs: Vec::new(),
+            panels: false,
             agent: preset.agent,
             prompt,
             cwd: task.run_dir().to_owned(),
@@ -579,6 +580,7 @@ impl Manager {
         let program = self
             .resolve_binary(spec.agent)
             .unwrap_or_else(|| PathBuf::from(spec.agent.binary()));
+        let spec = TaskSpec { panels: self.teaches_panels(None, &spec, &Default::default()), ..spec };
         let turn = Turn { asks_user: Self::speaks_to_user(None, &spec), ..Turn::first(&spec) };
         let invocation = adapters::build_invocation(&spec, program, &turn);
         Ok(crate::model::TaskPreview {
@@ -734,6 +736,8 @@ impl Manager {
             None
         };
 
+        spec.panels = self.teaches_panels(parent.map(|p| p.id), &spec, &options.meta);
+
         // As etiquetas são do usuário e acompanham o reenvio; nas tarefas do usuário (não nas
         // subtarefas), as regras de etiqueta automática acrescentam as delas.
         let inherited = retry_of
@@ -780,6 +784,7 @@ impl Manager {
             title: None,
             queue: Vec::new(),
             questions: Vec::new(),
+            panel_answers: Vec::new(),
             closed_at: None,
             commented_at: None,
             terminal: options.terminal,

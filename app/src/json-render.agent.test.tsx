@@ -2,9 +2,11 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
+import { panelId, readable } from "@/components/json-render/answer";
 import { previewBody } from "@/components/json-render/Preview";
 import { Transcript } from "@/components/Transcript";
 import i18n from "@/lib/i18n";
+import { taskDefaults } from "./test/fixtures";
 import { createTranscript } from "@/lib/transcript";
 
 const add = (path: string, value: unknown) => JSON.stringify({ op: "add", path, value });
@@ -37,6 +39,26 @@ test("o formulário do painel só manda a mensagem no clique", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
   await waitFor(() => expect(send).toHaveBeenCalledOnce());
   expect(send.mock.calls[0]!.slice(0, 2)).toEqual(["t1", "Nome: Ana"]);
+});
+
+test("o painel respondido fica travado com o que foi preenchido, e dá para responder de novo", async () => {
+  const id = panelId(FORM);
+  const answered = { ...taskDefaults, id: "t1", panel_answers: [{ id, values: { nome: "Ana", aba: "b" }, at: "2026-12-01T00:01:00Z" }] } as unknown as Task;
+  vi.spyOn(api, "task").mockResolvedValue(answered);
+  const send = vi.spyOn(api, "sendMessage").mockClear().mockResolvedValue(answered);
+  show(fence(FORM), "t1");
+  expect(await screen.findByText(/respondido/)).toBeTruthy();
+  const name = screen.getByRole<HTMLInputElement>("textbox", { name: "Nome" });
+  await waitFor(() => expect(name.value).toBe("Ana"));
+  expect(name.disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Enviar" }).disabled).toBe(true);
+  expect(screen.getByText("escondido")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Responder de novo" }));
+  await waitFor(() => expect(name.disabled).toBe(false));
+  fireEvent.change(name, { target: { value: "Bia" } });
+  fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+  await waitFor(() => expect(send).toHaveBeenCalledOnce());
+  expect(send.mock.calls[0]).toEqual(["t1", "Nome: Bia", { queue: true, panel: { id, values: { nome: "Bia", aba: "b" } } }]);
 });
 
 test("a correção pedida pelo daemon aparece como aviso, e não como mensagem do usuário", async () => {
@@ -77,16 +99,32 @@ test("gráfico não lê caminho de fora da pasta da tarefa", async () => {
   expect(read).not.toHaveBeenCalled();
 });
 
-test("a prévia mostra o HTML do arquivo sem script, sem rede e sem acesso ao app", async () => {
-  const read = vi.spyOn(api, "taskFile").mockResolvedValue({ text: "<style>button{color:red}</style><button>Delegar</button><script>alert(1)</script>" });
+test("a prévia roda na página isolada, recebe o HTML e o tema, e se ajusta à altura do conteúdo", async () => {
+  const read = vi.spyOn(api, "taskFile").mockResolvedValue({ text: "<style>button{color:red}</style><button>Delegar</button><script>go()</script><script src='https://x.test/a.js'></script>" });
   show(fence([add("/root", "r"), add("/elements/r", el("Preview", { label: "Tecla", file: "botoes/01.html" }))].join("\n")), "t1");
   const frame = await screen.findByTitle<HTMLIFrameElement>("Tecla");
-  expect(read).toHaveBeenCalledWith("t1", "botoes/01.html");
-  expect(frame.tagName).toBe("IFRAME");
-  expect(frame.getAttribute("sandbox")).toBe("");
-  expect(frame.srcdoc).toContain("default-src 'none'");
-  expect(frame.srcdoc).toContain("<button>Delegar</button>");
-  expect(frame.srcdoc).not.toContain("<script");
+  await waitFor(() => expect(read).toHaveBeenCalledWith("t1", "botoes/01.html"));
+  expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+  expect(frame.getAttribute("src")).toMatch(/\/api\/preview-frame$/);
+  const post = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  const say = (preview: object, source: MessageEventSource | null = frame.contentWindow) =>
+    fireEvent(window, new MessageEvent("message", { data: { preview }, source }));
+  expect(post).not.toHaveBeenCalled();
+  say({ ready: true });
+  await waitFor(() => expect(post).toHaveBeenCalled());
+  const [sent] = post.mock.calls.at(-1) as unknown as [{ html: string; theme: { tokens: object } }];
+  expect(sent.html).toContain("<button>Delegar</button><script>go()</script>");
+  expect(sent.html).not.toContain("x.test");
+  expect(sent.theme.tokens).toHaveProperty("--ui-background");
+  say({ height: 333 });
+  await waitFor(() => expect(frame.style.height).toBe("333px"));
+  // Uma prévia sem fim não toma a conversa, e outra janela não fala por ela.
+  say({ height: 99999 });
+  await waitFor(() => expect(frame.style.height).toBe("720px"));
+  say({ height: 50 }, window);
+  expect(frame.style.height).toBe("720px");
+  say({ error: "x is not defined" });
+  expect(await screen.findByText(/O script da prévia falhou: x is not defined/)).toBeTruthy();
 });
 
 test("a prévia não lê arquivo de fora da pasta da tarefa", async () => {
@@ -98,10 +136,16 @@ test("a prévia não lê arquivo de fora da pasta da tarefa", async () => {
 
 test("links, metas e quadros saem da prévia; estilo e âncora ficam", () => {
   const html = previewBody(`<meta http-equiv="refresh" content="0;url=https://x.test"><base href="https://x.test"><style>a{color:red}</style>
-    <a href="https://x.test" ping="https://x.test" target="_self">a</a><a href="#b">b</a><iframe src="https://x.test"></iframe>
+    <a href="https://x.test" ping="https://x.test" target="_self">a</a><a href="#b">b</a><iframe src="https://x.test"></iframe><script src="https://x.test"></script>
     <svg><a xlink:href="https://x.test"><animate attributeName="href" to="https://x.test"></animate></a><use href="#i"></use></svg>`);
   expect(html).not.toContain("x.test");
   expect(html).toContain("<style>a{color:red}</style>");
   expect(html).toContain('href="#b"');
   expect(html).toContain('href="#i"');
+});
+
+test("o que o painel manda se lê sem JSON", () => {
+  expect(readable({ titulo: "Bug", sempre: true, notas: "" }, "sim", "não")).toBe("- titulo: Bug\n- sempre: sim\n- notas: —");
+  expect(readable([{ id: "x1", nome: "Testes", feito: false }, "solto"], "sim", "não")).toBe("1. nome: Testes; feito: não\n2. solto");
+  expect(readable({ passos: [{ nome: "a" }] }, "sim", "não")).toBe("- passos:\n  1. nome: a");
 });

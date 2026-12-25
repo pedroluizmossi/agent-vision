@@ -367,6 +367,8 @@ struct UserFields {
     #[serde(default)]
     questions: Vec<crate::questions::AgentQuestion>,
     #[serde(default)]
+    panel_answers: Vec<crate::panels::PanelAnswer>,
+    #[serde(default)]
     source: Option<crate::model::WorkItemRef>,
     #[serde(default)]
     related: Vec<crate::model::WorkItemRef>,
@@ -440,6 +442,7 @@ fn keep_user_fields(conn: &Connection, task: &mut Task) -> anyhow::Result<()> {
         task.title = user.title;
         task.queue = user.queue;
         task.questions = user.questions;
+        task.panel_answers = user.panel_answers;
         task.spec.source = user.source;
         task.spec.related = user.related;
         task.commented_at = user.commented_at;

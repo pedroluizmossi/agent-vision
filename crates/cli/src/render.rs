@@ -641,7 +641,7 @@ pub fn task_detail(t: &Task, model_name: Option<&str>, asks: &[String]) {
     }
     println!("\n{}\n{}", "prompt:".dimmed(), t.spec.prompt);
     if let Some(s) = &t.summary {
-        println!("\n{}\n{}", "resultado:".dimmed(), s);
+        println!("\n{}\n{}", "resultado:".dimmed(), av_core::panels::to_text(s));
     }
 }
 
@@ -763,7 +763,7 @@ pub fn event(ev: &TaskEvent) {
             )
             .dimmed()
         ),
-        EventKind::Message { text } => println!("{time} {text}"),
+        EventKind::Message { text } => println!("{time} {}", av_core::panels::to_text(text)),
         EventKind::Delivery { items } => {
             for i in items {
                 println!("{time} {}", delivery_line(i));
@@ -821,7 +821,7 @@ pub fn event(ev: &TaskEvent) {
                 .unwrap_or_default();
             println!("{time} {head}{}", cost.dimmed());
             if let Some(t) = text {
-                println!("{t}");
+                println!("{}", av_core::panels::to_text(t));
             }
         }
         EventKind::Terminal { open } => {
@@ -1178,6 +1178,7 @@ mod tests {
             title: None,
             queue: Vec::new(),
             questions: Vec::new(),
+            panel_answers: Vec::new(),
             closed_at: None,
             commented_at: None,
             terminal: None,

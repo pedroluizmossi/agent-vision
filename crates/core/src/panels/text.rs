@@ -1,0 +1,216 @@
+//! Um painel como Markdown, para quem não o vê desenhado: a `av` e a exportação.
+
+use std::collections::BTreeMap;
+
+use serde_json::Value;
+
+use super::{FIELDS, MAX_DEPTH, Problems, Spec, children, compile};
+
+pub(super) fn render(code: &str) -> String {
+    let Some(spec) = compile(code, &mut Problems::default()) else { return "_[painel com erro]_".into() };
+    let mut tabs = BTreeMap::new();
+    for element in spec.elements.values().filter(|e| e.get("type").is_some_and(|t| t == "Tabs")) {
+        let props = &element.get("props").cloned().unwrap_or_default();
+        let Some(path) = props["value"]["$bindState"].as_str() else { continue };
+        for option in props["options"].as_array().into_iter().flatten() {
+            if let (Some(value), Some(label)) = (option["value"].as_str(), option["label"].as_str()) {
+                tabs.insert((path.to_owned(), value.to_owned()), label.to_owned());
+            }
+        }
+    }
+    let mut view = View { spec: &spec, tabs, out: String::new() };
+    view.element(&spec.root, None, 0);
+    if spec.elements.values().any(|e| e.get("type").and_then(Value::as_str).is_some_and(|t| FIELDS.contains(&t))) {
+        view.block("_Para responder por aqui, escreva os dados numa mensagem._");
+    }
+    view.out.trim().to_owned()
+}
+
+struct View<'a> {
+    spec: &'a Spec,
+    /// O nome da aba de cada valor do estado.
+    tabs: BTreeMap<(String, String), String>,
+    out: String,
+}
+
+impl View<'_> {
+    /// Um parágrafo, com uma linha vazia antes e depois.
+    fn block(&mut self, text: &str) {
+        let text = text.trim();
+        if !text.is_empty() {
+            self.out = format!("{}\n\n{text}\n\n", self.out.trim_end());
+        }
+    }
+
+    /// Um item de lista, junto dos vizinhos.
+    fn item(&mut self, text: &str) {
+        self.out.push_str("- ");
+        self.out.push_str(text.trim());
+        self.out.push('\n');
+    }
+
+    fn element(&mut self, id: &str, item: Option<&Value>, depth: usize) {
+        let spec = self.spec;
+        let Some(element) = spec.elements.get(id).filter(|_| depth <= MAX_DEPTH) else { return };
+        let visible = &element.get("visible").cloned().unwrap_or_default();
+        if let (Some(path), Some(value)) = (visible["$state"].as_str(), visible["eq"].as_str())
+            && let Some(label) = self.tabs.get(&(path.to_owned(), value.to_owned())).cloned()
+        {
+            self.block(&format!("### {label}"));
+        }
+        let props = element.get("props").cloned().unwrap_or_default();
+        let get = |name: &str| self.plain(&props[name], item);
+        let label = get("label");
+        let detail = |text: String| if text.is_empty() { text } else { format!(" ({text})") };
+        match element.get("type").and_then(Value::as_str).unwrap_or_default() {
+            "Card" => {
+                let (title, description) = (get("title"), get("description"));
+                if !title.is_empty() {
+                    self.block(&format!("**{title}**"));
+                }
+                self.block(&description);
+            }
+            "Text" => {
+                let text = get("text");
+                self.block(&text);
+            }
+            "Badge" => self.item(&format!("[{label}]")),
+            "Metric" => {
+                let text = format!("{label}: **{}**{}", get("value"), detail(get("detail")));
+                self.item(&text);
+            }
+            "Progress" => {
+                let part = props["value"].as_f64().zip(props["max"].as_f64()).filter(|(_, max)| *max > 0.0).map(|(v, max)| v * 100.0 / max);
+                self.item(&format!("{label}: {}", part.map_or("?".into(), |p| format!("{p:.0}%"))));
+            }
+            "Table" => self.table(&props, item),
+            "BarChart" => {
+                self.block(&format!("**{label}**"));
+                for point in props["points"].as_array().into_iter().flatten() {
+                    self.item(&format!("{}: {}", self.plain(&point["label"], item), self.plain(&point["value"], item)));
+                }
+            }
+            "TaskCard" => {
+                let id = get("id");
+                self.item(&format!("tarefa `{}`", id.chars().take(8).collect::<String>()));
+            }
+            "LineChart" => {
+                let file = get("file");
+                self.item(&format!("gráfico “{label}”: `{file}`"));
+            }
+            "Image" => {
+                let text = format!("imagem “{}”: `{}`", get("alt"), get("path"));
+                self.item(&text);
+            }
+            "Preview" => {
+                let file = get("file");
+                self.item(&format!("prévia “{label}”: `{file}`"));
+            }
+            "Select" => {
+                let all: Vec<String> = props["options"].as_array().into_iter().flatten().map(|o| self.plain(&o["label"], item)).collect();
+                let text = format!("{label}: {} ({})", blank(get("value")), all.join(", "));
+                self.item(&text);
+            }
+            "Input" | "Slider" => {
+                let text = format!("{label}: {}", blank(get("value")));
+                self.item(&text);
+            }
+            "Checkbox" => {
+                let mark = if get("checked") == "sim" { "x" } else { " " };
+                self.item(&format!("[{mark}] {label}"));
+            }
+            "Button" => self.item(&format!("botão “{label}”")),
+            _ => {}
+        }
+        let list = element.get("repeat").and_then(|r| r["statePath"].as_str()).and_then(|path| spec.state.pointer(path)).and_then(Value::as_array);
+        match list {
+            Some(list) => list.iter().for_each(|one| children(element).iter().for_each(|child| self.element(child, Some(one), depth + 1))),
+            None => children(element).iter().for_each(|child| self.element(child, item, depth + 1)),
+        }
+    }
+
+    fn table(&mut self, props: &Value, item: Option<&Value>) {
+        let row = |cells: &Value| -> Vec<String> { cells.as_array().into_iter().flatten().map(|c| self.plain(c, item).replace('|', "\\|").replace('\n', " ")).collect() };
+        let head = row(&props["columns"]);
+        let mut lines = vec![format!("| {} |", head.join(" | ")), format!("|{}", " --- |".repeat(head.len()))];
+        lines.extend(props["rows"].as_array().into_iter().flatten().map(|cells| format!("| {} |", row(cells).join(" | "))));
+        self.block(&lines.join("\n"));
+    }
+
+    /// Um valor como texto, com o que ele lê do estado inicial ou do item da lista.
+    fn plain(&self, value: &Value, item: Option<&Value>) -> String {
+        let state = |path: &str| self.spec.state.pointer(path).map(|v| self.plain(v, None)).unwrap_or_default();
+        let field = |name: &str| item.map(|i| if name.is_empty() { i } else { &i[name] }).map(|v| self.plain(v, None)).unwrap_or_default();
+        match value {
+            Value::String(text) => text.clone(),
+            Value::Number(number) => number.to_string(),
+            Value::Bool(on) => if *on { "sim" } else { "não" }.into(),
+            Value::Object(map) => match map.iter().next().map(|(key, inner)| (key.as_str(), inner.as_str())) {
+                Some(("$state" | "$bindState", Some(path))) => state(path),
+                Some(("$item" | "$bindItem", Some(name))) => field(name),
+                Some(("$template", Some(text))) => {
+                    let mut pieces = text.split("${");
+                    let mut out = pieces.next().unwrap_or_default().to_owned();
+                    for piece in pieces {
+                        let (name, rest) = piece.split_once('}').unwrap_or((piece, ""));
+                        out.push_str(&if name.starts_with('/') { state(name) } else { field(name) });
+                        out.push_str(rest);
+                    }
+                    out
+                }
+                _ => String::new(),
+            },
+            _ => String::new(),
+        }
+    }
+}
+
+fn blank(value: String) -> String {
+    if value.is_empty() { "____".into() } else { value }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::super::to_text;
+
+    fn block(state: serde_json::Value, elements: &[(&str, serde_json::Value)]) -> String {
+        let add = |path: String, value: &serde_json::Value| json!({ "op": "add", "path": path, "value": value }).to_string();
+        let mut lines = vec![add("/root".into(), &json!("r")), add("/state".into(), &state)];
+        lines.extend(elements.iter().map(|(id, e)| add(format!("/elements/{id}"), e)));
+        format!("Antes.\n\n```spec\n{}\n```\n\nDepois.", lines.join("\n"))
+    }
+
+    #[test]
+    fn painel_vira_texto_que_se_le_no_terminal() {
+        let text = block(json!({ "aba": "a", "nome": "", "ok": true, "itens": [{ "n": "um" }, { "n": "dois" }] }), &[
+            ("r", json!({ "type": "Stack", "props": {}, "children": ["t", "a", "b"] })),
+            ("t", json!({ "type": "Tabs", "props": { "label": "Ver", "value": { "$bindState": "/aba" }, "options": [{ "value": "a", "label": "Resumo" }, { "value": "b", "label": "Dados" }] } })),
+            ("a", json!({ "type": "Card", "props": { "title": "Testes" }, "children": ["m", "p"], "visible": { "$state": "/aba", "eq": "a" } })),
+            ("m", json!({ "type": "Metric", "props": { "label": "Passaram", "value": 42, "detail": "3 novos" } })),
+            ("p", json!({ "type": "Progress", "props": { "label": "Pronto", "value": 1, "max": 4 } })),
+            ("b", json!({ "type": "Stack", "props": {}, "children": ["x", "l", "i", "c", "e"], "visible": { "$state": "/aba", "eq": "b" } })),
+            ("x", json!({ "type": "Table", "props": { "columns": ["A", "B"], "rows": [["1|2", 3]] } })),
+            ("l", json!({ "type": "Stack", "props": {}, "children": ["li"], "repeat": { "statePath": "/itens" } })),
+            ("li", json!({ "type": "Badge", "props": { "label": { "$template": "${n} de ${/aba}" } } })),
+            ("i", json!({ "type": "Input", "props": { "label": "Nome", "value": { "$bindState": "/nome" } } })),
+            ("c", json!({ "type": "Checkbox", "props": { "label": "Certo", "checked": { "$bindState": "/ok" } } })),
+            ("e", json!({ "type": "Button", "props": { "label": "Enviar" } })),
+        ]);
+        assert_eq!(to_text(&text), "Antes.\n\n### Resumo\n\n**Testes**\n\n- Passaram: **42** (3 novos)\n- Pronto: 25%\n\n### Dados\n\n\
+            | A | B |\n| --- | --- |\n| 1\\|2 | 3 |\n\n- [um de a]\n- [dois de a]\n- Nome: ____\n- [x] Certo\n- botão “Enviar”\n\n\
+            _Para responder por aqui, escreva os dados numa mensagem._\n\nDepois.");
+    }
+
+    #[test]
+    fn o_que_nao_e_painel_fica_como_veio() {
+        for text in ["oi", "```spec\nName: av\n```\n", "a spec\n\n```rust\nfn a() {}\n```"] {
+            assert_eq!(to_text(text), text);
+        }
+        assert_eq!(to_text("```spec\n{\"op\":\"add\"}\n```"), "_[painel com erro]_");
+        // Um ciclo não trava.
+        let cycle = block(json!({}), &[("r", json!({ "type": "Stack", "props": {}, "children": ["r"] }))]);
+        assert_eq!(to_text(&cycle), "Antes.\n\nDepois.");
+    }
+}

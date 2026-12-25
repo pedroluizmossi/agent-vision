@@ -119,7 +119,7 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
                     let _ = writeln!(out, "## {}\n", task.spec.agent.label());
                     last_speaker = "agent";
                 }
-                let _ = writeln!(out, "{}\n", text.trim());
+                let _ = writeln!(out, "{}\n", crate::panels::to_text(text).trim());
             }
             EventKind::Thinking { text } if options.thinking => {
                 let quoted: Vec<String> = text.trim().lines().map(|l| format!("> {l}")).collect();
@@ -160,7 +160,7 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
         }
     }
     if let Some(summary) = task.summary.as_deref().filter(|s| !s.trim().is_empty()) {
-        let _ = writeln!(out, "## Resultado\n\n{}\n", summary.trim());
+        let _ = writeln!(out, "## Resultado\n\n{}\n", crate::panels::to_text(summary).trim());
     }
     out.trim_end().to_owned() + "\n"
 }

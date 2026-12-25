@@ -425,7 +425,7 @@ fn persona(spec: &TaskSpec, turn: &Turn) -> Option<String> {
     });
     let shared = shared_guide(spec);
     let asking = if turn.subtask { Some(SUBTASK_GUIDE) } else { turn.asks_user.then_some(USER_GUIDE) };
-    let parts: Vec<&str> = role.as_deref().into_iter().chain(non_empty(&spec.instructions)).chain(shared.as_deref()).chain(asking).collect();
+    let parts: Vec<&str> = role.as_deref().into_iter().chain(non_empty(&spec.instructions)).chain(shared.as_deref()).chain(asking).chain(spec.panels.then_some(crate::panels::GUIDE)).collect();
     (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 

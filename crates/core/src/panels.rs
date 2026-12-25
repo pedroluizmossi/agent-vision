@@ -9,14 +9,20 @@
 //! - **O texto é de um agent:** nada aqui executa ou segue o que ele diz. Arquivo só dentro da pasta da tarefa, por
 //!   [`crate::nofollow`].
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::Read;
 use std::path::{Component, Path};
 use std::sync::LazyLock;
 
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use uuid::Uuid;
 
 use crate::nofollow::Dir;
+
+mod text;
 
 /// Maior bloco que o app desenha (`MAX_SPEC`).
 const MAX_SPEC: usize = 64 * 1024;
@@ -26,6 +32,40 @@ const MAX_PROBLEM: usize = 240;
 /// Maior arquivo de dados que a conferência abre; o app lê até o limite da rota de arquivos.
 const MAX_DATA: u64 = 4 * 1024 * 1024;
 const MAX_DEPTH: usize = 40;
+
+/// O que ensina o agent a montar painéis. `docs/referencia/paineis.md` mostra o mesmo texto.
+pub const GUIDE: &str = include_str!("panels/guide.md");
+
+/// Um painel que o usuário respondeu.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct PanelAnswer {
+    /// Qual painel, pela marca que o app calcula do conteúdo dele.
+    pub id: String,
+    /// O que estava preenchido; `null` se passou do tamanho guardado.
+    #[ts(type = "unknown")]
+    pub values: Value,
+    /// A mensagem da fila que leva a resposta: tirá-la de lá reabre o painel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub message: Option<Uuid>,
+    pub at: DateTime<Utc>,
+}
+
+/// O que o app manda junto da mensagem que responde a um painel.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PanelReply {
+    pub id: String,
+    #[serde(default)]
+    pub values: Value,
+}
+
+impl PanelReply {
+    pub fn is_valid(&self) -> bool {
+        (1..=64).contains(&self.id.len()) && self.id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    }
+}
 
 /// Um painel recusado: o que vai no evento do turno que pede a correção.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,23 +88,67 @@ const ELEMENT_KEYS: &[&str] = &["visible", "on", "repeat"];
 /// Os blocos `spec` que são painéis. `spec` também é a linguagem dos pacotes RPM: só conta o que começa como um painel, a
 /// mesma regra do `hasPanel` do app.
 pub fn blocks(text: &str) -> Vec<String> {
-    let mut found = Vec::new();
+    split(text).into_iter().filter_map(|part| if let Part::Panel(code) = part { Some(code) } else { None }).collect()
+}
+
+enum Part {
+    Text(String),
+    Panel(String),
+}
+
+fn split(text: &str) -> Vec<Part> {
+    let (mut parts, mut plain) = (Vec::new(), String::new());
     let mut lines = text.lines();
+    let push = |to: &mut String, line: &str| {
+        to.push_str(line);
+        to.push('\n');
+    };
     while let Some(line) = lines.next() {
-        let Some((mark, size, info)) = fence(line) else { continue };
-        let mut body = String::new();
+        let Some((mark, size, info)) = fence(line) else {
+            push(&mut plain, line);
+            continue;
+        };
+        let (mut body, mut end) = (String::new(), None);
         for line in lines.by_ref() {
             if fence(line).is_some_and(|(m, s, info)| m == mark && s >= size && info.is_empty()) {
+                end = Some(line);
                 break;
             }
-            body.push_str(line);
-            body.push('\n');
+            push(&mut body, line);
         }
         if info.split_whitespace().next() == Some("spec") && starts_like_panel(&body) {
-            found.push(body);
+            parts.push(Part::Text(std::mem::take(&mut plain)));
+            parts.push(Part::Panel(body));
+        } else {
+            push(&mut plain, line);
+            plain.push_str(&body);
+            if let Some(end) = end {
+                push(&mut plain, end);
+            }
         }
     }
-    found
+    parts.push(Part::Text(plain));
+    parts
+}
+
+/// O texto com cada painel no lugar do JSON dele, para a `av` e a exportação. Sem painel, o texto como veio.
+pub fn to_text(text: &str) -> Cow<'_, str> {
+    if !text.contains("spec") {
+        return Cow::Borrowed(text);
+    }
+    let parts = split(text);
+    if !parts.iter().any(|part| matches!(part, Part::Panel(_))) {
+        return Cow::Borrowed(text);
+    }
+    let shown: Vec<String> = parts
+        .into_iter()
+        .map(|part| match part {
+            Part::Text(text) => text.trim().to_owned(),
+            Part::Panel(code) => text::render(&code),
+        })
+        .filter(|text| !text.is_empty())
+        .collect();
+    Cow::Owned(shown.join("\n\n"))
 }
 
 /// A marca, o tamanho e o que vem depois numa linha de cerca de código.
@@ -386,8 +470,16 @@ impl Checker<'_> {
                 self.problems.add(format!("`{id}`: o arquivo `{file}` não existe na pasta da tarefa"));
                 continue;
             };
-            if kind == "LineChart" {
-                self.columns(id, file, opened, props);
+            match kind {
+                "LineChart" => self.columns(id, file, opened, props),
+                "Preview" => {
+                    let mut html = String::new();
+                    let read = opened.take(MAX_DATA).read_to_string(&mut html);
+                    if let (Ok(_), Some(part)) = (read, fetches(&html)) {
+                        self.problems.add(format!("`{id}`: `{file}` usa `{part}`, e a prévia não acessa a rede; escreva tudo no arquivo"));
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -516,6 +608,13 @@ fn is_inside(path: &str) -> bool {
     !path.is_empty() && !scheme && !path.starts_with(['/', '\\']) && !path.split(['/', '\\']).any(|part| part == "..")
 }
 
+/// O que a prévia tenta buscar fora do arquivo: nada disso carrega.
+fn fetches(html: &str) -> Option<&'static str> {
+    let html = html.to_ascii_lowercase();
+    let known = ["<script src", "<link", "@import", "url(http", "src=\"http", "src='http", "fetch(", "import("];
+    known.into_iter().find(|part| html.contains(part))
+}
+
 fn open(root: &Path, file: &str) -> Option<std::fs::File> {
     let mut parts: Vec<_> = Path::new(file).components().filter(|c| !matches!(c, Component::CurDir)).collect();
     let Component::Normal(name) = parts.pop()? else { return None };
@@ -570,9 +669,10 @@ mod tests {
 
     #[test]
     fn o_exemplo_das_instrucoes_esta_certo() {
-        let page = include_str!("../../../docs/referencia/paineis.md");
+        let page = include_str!("../../../docs/referencia/paineis.md").replace("\r\n", "\n");
         let (_, taught) = page.split_once("````markdown\n").unwrap();
-        let example = blocks(taught.split_once("\n````").unwrap().0);
+        assert_eq!(taught.split_once("\n````").unwrap().0, GUIDE.replace("\r\n", "\n").trim_end(), "a página mostra outro texto");
+        let example = blocks(GUIDE);
         assert_eq!(example.len(), 1);
         assert_eq!(check(&example[0], None), Vec::<String>::new());
     }

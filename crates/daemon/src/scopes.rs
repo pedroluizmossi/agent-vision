@@ -49,7 +49,7 @@ pub fn is_known(scope: &str) -> bool {
 }
 
 /// Rotas que qualquer identidade alcança, sem escopo.
-pub const PUBLIC: &[(&str, &str)] = &[("GET", "/api/health")];
+pub const PUBLIC: &[(&str, &str)] = &[("GET", "/api/health"), ("GET", "/api/preview-frame")];
 
 /// `(método, padrão da rota exatamente como no .route(...), escopo)`. O que não está aqui é só do
 /// token mestre.

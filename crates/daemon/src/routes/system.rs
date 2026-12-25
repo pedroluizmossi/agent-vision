@@ -41,7 +41,7 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 /// Barato o bastante para a CLI usar como "o daemon está no ar?" e para a aba Sistema reler.
-/// É a única rota sem credencial; sem o token mestre (também com um token com escopo) só diz que está
+/// Responde sem credencial; sem o token mestre (também com um token com escopo) só diz que está
 /// no ar e a versão. Com ele vai também o que muda a toda hora (tarefas, ouvintes, terminais e serviços),
 /// para a aba Sistema não precisar reler `GET /api/system`, que quase não muda.
 async fn health(State(s): State<AppState>, caller: Option<Extension<Caller>>) -> Json<serde_json::Value> {
@@ -214,6 +214,8 @@ struct SystemInfo {
     limits: av_core::Limits,
     /// Os três que o usuário muda no app: faixa, o que está salvo e o que o ambiente trava.
     subtask_limits: av_core::manager::SubtaskLimits,
+    /// As tarefas novas aprendem a montar painéis (`PUT /api/panels`).
+    panels: bool,
     /// As suítes fixas que conferem as entregas (`check` do projeto e do plano), com o comando por extenso.
     check_suites: Vec<serde_json::Value>,
     editor: String,
@@ -296,6 +298,7 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         },
     };
     let shell = av_core::shell::Shell::current();
+    let panels = blocking(&s.manager, |m| m.panels_enabled()).await?;
     let subtask_limits = blocking(&s.manager, |m| m.subtask_limits()).await?;
     Ok(Json(SystemInfo {
         version: env!("CARGO_PKG_VERSION"),
@@ -310,6 +313,7 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         mcp_url: s.manager.orchestration_url().map(str::to_owned),
         limits: s.manager.limits(),
         subtask_limits,
+        panels,
         check_suites: s.manager.check_suites().into_iter().map(|(value, label)| json!({ "value": value, "label": label })).collect(),
         editor: s.system.editor.join(" "),
         editor_source: editor_source(),

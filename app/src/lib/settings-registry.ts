@@ -361,6 +361,7 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("limitWarnPercent", LIMIT_WARN_PERCENTS, (v, t) => (v === "0" ? t("settings.limitWarnOff") : t("settings.limitWarnPercent", { percent: v })), {
     section: "monitoring", block: "monitoring", label: "settings.limitWarn", description: "settings.limitWarnDescription",
   }, "select"),
+  { id: "agentPanels", kind: "panel", section: "conversation", label: "agentPanels.title", description: "agentPanels.description" },
   choice("toolGroups", TOOL_GROUPS, (v, t) => t(`settings.toolGroups.${v}`), {
     section: "conversation", block: "conversation", label: "settings.toolGroups", description: "settings.toolGroupsDescription",
   }),

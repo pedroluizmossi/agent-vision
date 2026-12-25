@@ -1,7 +1,7 @@
 // Painel que o agent monta na resposta: um bloco `spec` com o layout em JSON, desenhado só com os componentes do
 // catálogo. O conteúdo é texto de um agent: nada de URL, script ou comando, HTML só isolado (`Preview`), e toda mensagem
 // exige um clique.
-import { Component, useContext, useMemo, type ReactNode } from "react";
+import { Component, useContext, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { defineRegistry, JSONUIProvider, Renderer, useBoundProp } from "@json-render/react";
 import type { CustomRendererProps } from "streamdown";
@@ -23,6 +23,7 @@ import { count, shortId } from "@/lib/format";
 import { catalog } from "./catalog";
 import { ChartHover, LineChart } from "./LineChart";
 import { Preview } from "./Preview";
+import { PanelLocked, panelId, readable, usePanelStore } from "./answer";
 import { check, compile } from "./spec";
 
 const tones = {
@@ -122,7 +123,7 @@ const { registry } = defineRegistry(catalog, {
     TaskCard: ({ props }) => <LiveTask id={props.id} />,
     Input: ({ props, bindings }) => {
       const [value, set] = useBoundProp<string>(props.value ?? "", bindings?.value);
-      const shared = { value: value ?? "", placeholder: props.placeholder ?? "", "aria-label": props.label, onChange: (e: { target: { value: string } }) => set(e.target.value) };
+      const shared = { disabled: useContext(PanelLocked), value: value ?? "", placeholder: props.placeholder ?? "", "aria-label": props.label, onChange: (e: { target: { value: string } }) => set(e.target.value) };
       return <div className="grid gap-1 text-sm"><span>{props.label}</span>{props.multiline ? <Textarea rows={3} {...shared} /> : <Input {...shared} />}</div>;
     },
     Select: ({ props, bindings }) => {
@@ -131,7 +132,7 @@ const { registry } = defineRegistry(catalog, {
       const options = props.options ?? [];
       return (
         <div className="grid gap-1 text-sm"><span>{props.label}</span>
-          <Select value={value || null} onValueChange={(v) => set(String(v ?? ""))} items={options}>
+          <Select disabled={useContext(PanelLocked)} value={value || null} onValueChange={(v) => set(String(v ?? ""))} items={options}>
             <SelectTrigger aria-label={props.label} className="justify-between"><SelectValue placeholder={t("agentPanel.choose")} /></SelectTrigger>
             <SelectContent>{options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
           </Select>
@@ -142,7 +143,7 @@ const { registry } = defineRegistry(catalog, {
       const [checked, set] = useBoundProp<boolean>(props.checked ?? false, bindings?.checked);
       return (
         <label className="flex items-center gap-2 text-sm">
-          <Checkbox aria-label={props.label} checked={!!checked} onCheckedChange={(v) => set(v === true)}><CheckboxIndicator><CheckIcon aria-hidden /></CheckboxIndicator></Checkbox>
+          <Checkbox disabled={useContext(PanelLocked)} aria-label={props.label} checked={!!checked} onCheckedChange={(v) => set(v === true)}><CheckboxIndicator><CheckIcon aria-hidden /></CheckboxIndicator></Checkbox>
           {props.label}
         </label>
       );
@@ -155,7 +156,7 @@ const { registry } = defineRegistry(catalog, {
       return (
         <label className="grid gap-1 text-sm">
           <span className="flex justify-between gap-2">{props.label}<span className="text-muted-fg tabular-nums">{value}{props.unit && ` ${props.unit}`}</span></span>
-          <input type="range" className="accent-primary w-full" min={props.min} max={props.max} step={props.step ?? 1} value={value ?? props.min} onChange={(e) => set(Number(e.target.value))} />
+          <input type="range" disabled={useContext(PanelLocked)} className="accent-primary w-full" min={props.min} max={props.max} step={props.step ?? 1} value={value ?? props.min} onChange={(e) => set(Number(e.target.value))} />
         </label>
       );
     },
@@ -170,7 +171,7 @@ const { registry } = defineRegistry(catalog, {
     },
     // Sem tarefa (sessão local, prévia) não há a quem responder.
     Button: ({ props, emit }) => (
-      <Button disabled={!useContext(AgentImageTask)} className={cx("w-fit", props.primary && "bg-primary text-primary-fg")} onClick={() => emit("press")}>{props.label}</Button>
+      <Button disabled={[!useContext(AgentImageTask), useContext(PanelLocked)].some(Boolean)} className={cx("w-fit", props.primary && "bg-primary text-primary-fg")} onClick={() => emit("press")}>{props.label}</Button>
     ),
   },
   // Os de verdade vão no JSONUIProvider, com a tarefa da conversa.
@@ -196,18 +197,26 @@ export default function JsonRenderBlock({ code, isIncomplete }: CustomRendererPr
     if (!raw) return { spec: null, error: isIncomplete ? null : "" };
     return isIncomplete ? { spec: raw, error: null } : check(raw);
   }, [raw, isIncomplete]);
+  const id = useMemo(() => panelId(code), [code]);
+  const answers = useTask(task ?? "").data?.panel_answers;
+  const answer = answers?.find((a) => a.id === id);
+  // Reabrir vale até a próxima resposta, que troca a hora.
+  const [reopened, setReopened] = useState<string | null>(null);
+  const locked = !!answer && reopened !== answer.at;
+  const saved = answer?.values && typeof answer.values === "object" ? (answer.values as Record<string, unknown>) : null;
+  const store = usePanelStore(spec?.state, saved);
   const handlers = useMemo(() => ({
     reply: async (params: Record<string, unknown>) => {
-      const data = params.data === undefined ? "" : `\n\n\`\`\`json\n${JSON.stringify(params.data, null, 2)}\n\`\`\``;
-      const text = (String(params.text ?? "").trim() + data).trim();
+      const data = params.data === undefined ? "" : readable(params.data, t("agentPanel.yes"), t("agentPanel.no"));
+      const text = [String(params.text ?? "").trim(), data].filter(Boolean).join("\n\n");
       if (!task || !text) return;
       try {
-        await send.mutateAsync({ id: task, text });
+        await send.mutateAsync({ id: task, text, queue: true, panel: { id, values: store.getSnapshot() } });
       } catch (e) {
         toast.error(e instanceof Error ? e.message : String(e));
       }
     },
-  }), [task, send]);
+  }), [task, send, id, store, t]);
 
   const plain = (
     <div className="border-line my-3 rounded-lg border p-3 text-xs">
@@ -219,14 +228,19 @@ export default function JsonRenderBlock({ code, isIncomplete }: CustomRendererPr
   return (
     <section aria-label={t("agentPanel.label")} className="@container border-line my-3 overflow-hidden rounded-lg border">
       <p className="text-muted-fg border-line bg-muted flex items-center gap-1.5 border-b px-3 py-1 text-xs">
-        <SparklesIcon aria-hidden className="size-3" />{t(isIncomplete ? "agentPanel.arriving" : "agentPanel.title")}
+        <SparklesIcon aria-hidden className="size-3" />{t(isIncomplete ? "agentPanel.arriving" : locked ? "agentPanel.answered" : "agentPanel.title")}
+        {locked && (
+          <button type="button" className="hover:text-fg ml-auto underline underline-offset-2" onClick={() => setReopened(answer.at)}>
+            {t("agentPanel.reopen")}
+          </button>
+        )}
       </p>
       <div className="p-3">
         {spec && (
           <Guard code={code} fallback={isIncomplete ? null : plain}>
-            <ChartHover><JSONUIProvider key={JSON.stringify(spec.state ?? null)} registry={registry} initialState={spec.state} handlers={handlers}>
+            <PanelLocked value={locked || send.isPending}><ChartHover><JSONUIProvider registry={registry} store={store} handlers={handlers}>
               <Renderer spec={spec} registry={registry} loading={isIncomplete} />
-            </JSONUIProvider></ChartHover>
+            </JSONUIProvider></ChartHover></PanelLocked>
           </Guard>
         )}
       </div>

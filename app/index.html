@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!-- O de 128 px: abaixo de 4 KB o Vite o embutiria como data:, que a CSP do app desktop recusa. -->
     <link rel="icon" type="image/png" href="/src-tauri/icons/128x128.png" />
+    <!-- Só a página isolada da prévia de um painel abre num quadro: o script dela não consegue levar a prévia a outro endereço. -->
+    <meta http-equiv="Content-Security-Policy" content="frame-src http://127.0.0.1:*/api/preview-frame http://localhost:*/api/preview-frame" />
     <title>agent-vision</title>
     <script src="/appearance.js"></script>
   </head>
