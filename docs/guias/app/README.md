@@ -219,15 +219,18 @@ mensagem mostram o trecho para revisão antes do envio ao plugin.
 ### Aguardando você
 
 A caixa de entrada do cabeçalho reúne o que espera por você, com o número de itens: perguntas dos agents, entregas
-retidas, revisões de worktree e falhas. Dos chats entram só as perguntas. Com um espaço de trabalho escolhido, valem só os
+retidas, revisões de worktree e falhas. Dos chats entram as perguntas e as aprovações do assistente. Com um espaço de trabalho escolhido, valem só os
 projetos dele.
 
 - **Pergunta**: mostra o texto e as opções. Clicar numa opção, ou escrever outra resposta, manda a mensagem para o agent
   sem sair da tela. Uma tarefa pode ter
   várias, também com o agent trabalhando. A pergunta de uma subtarefa só abre a conversa, porque quem responde é a tarefa que a delegou.
+- **Aprovação**: um pedido do [assistente](assistente.md) ou uma proposta de plano que espera o seu clique, entre os 30 chats mais
+  recentes. Clique para abrir a conversa e responder no cartão. O item sai quando você responde ou o pedido vence, e não
+  se dispensa.
 - O nome abre a tarefa ou o chat, e o **X** dispensa o item, também de **Sua atenção** na
   [visão geral](visao-geral.md). Ele volta se a tarefa mudar. A pergunta com o agent parado no meio do turno não se
-  dispensa: responda ou use **Pular**.
+  dispensa, nem por **Dispensar tudo**: responda ou use **Pular**.
 
 ## Janelas de ferramentas
 
