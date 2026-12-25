@@ -23,6 +23,30 @@ env:
   RUSTFLAGS: -D warnings
 
 jobs:
+  # Um PR que só mexe em documentação pula os jobs do Windows e do Tauri, que não a leem. O Rust no Linux e o app
+  # rodam sempre: são eles que conferem `docs/`. Fora de PR nada é pulado, porque o `release.yml` exige os checks
+  # com sucesso no commit da master.
+  changes:
+    name: O que mudou
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.diff.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+      # O checkout de um PR é o commit de merge: a diferença para o primeiro pai é o PR inteiro. Com
+      # `--no-renames`, um arquivo de código movido para `docs/` também aparece pelo caminho antigo.
+      - id: diff
+        if: github.event_name == 'pull_request'
+        run: |
+          files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          echo "$files"
+          if [[ -n "$files" ]] && ! grep -qvE '^(docs/.*|[^/]+\.md|\.github/pull_request_template\.md)$' <<< "$files"; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          fi
+
   rust:
     name: Rust (core, daemon, cli)
     runs-on: ubuntu-latest
@@ -64,38 +88,78 @@ jobs:
           git status --porcelain app/src/bindings
           test -z "$(git status --porcelain app/src/bindings)"
 
-  # Windows nativo: os mesmos comandos do job `rust`. As CLIs falsas dos testes (`crates/fake-cli`) são
-  # scripts `sh` rodados pelo `sh` do Git, que o runner já tem no PATH. O fim de linha do checkout é LF
-  # (`.gitattributes`): os testes comparam arquivos do repositório byte a byte. Sem `AV_REQUIRE_SANDBOX`:
-  # o sandbox dos plugins só existe no Linux, e os testes dele pulam aqui.
-  # O nome do job é o check que o `release.yml` espera; não mude.
+  # Windows nativo: o mesmo que o job `rust` confere, em partes paralelas. Cada parte compila só os testes que
+  # roda, porque compilar e ligar os executáveis de teste custa metade do tempo. As CLIs falsas dos testes
+  # (`crates/fake-cli`) são scripts `sh` rodados pelo `sh` do Git, que o runner já tem no PATH. O fim de linha do
+  # checkout é LF (`.gitattributes`): os testes comparam arquivos do repositório byte a byte. Sem
+  # `AV_REQUIRE_SANDBOX`: o sandbox dos plugins só existe no Linux, e os testes dele pulam aqui.
   rust-windows:
-    name: Rust (core, daemon, cli, Windows)
+    name: Rust no Windows (${{ matrix.part }})
+    needs: changes
+    # Sem a resposta do `changes` (ele falhou), roda tudo.
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: windows-latest
+    strategy:
+      # Uma parte que falha não cancela as outras: o PR mostra todos os testes quebrados de uma vez.
+      fail-fast: false
+      matrix:
+        include:
+          - part: clippy e e2e
+            tests: --doc
+          - part: testes unitários
+            tests: --lib --bins
+          # Os arquivos de `tests/`, pela primeira letra do nome. O segundo padrão é a negação do primeiro: um
+          # arquivo novo cai sempre em um dos dois. Não use `-p` aqui: muda as features e recompila dependências.
+          - part: integração a-l
+            tests: --test '[a-l]*'
+          - part: integração m-z
+            tests: --test '[!a-l]*'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
           components: clippy
+      # As partes leem o mesmo cache. Só a do clippy grava: é a que compila as dependências das outras.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: rust-windows
-          save-if: ${{ github.ref == 'refs/heads/master' }}
-      - run: cargo clippy --locked --all-targets
+          save-if: ${{ github.ref == 'refs/heads/master' && matrix.part == 'clippy e e2e' }}
+      - if: matrix.part == 'clippy e e2e'
+        run: cargo clippy --locked --all-targets
       # O TEMP do runner vem com nome curto (`C:\Users\RUNNER~1\...`), e o daemon grava o caminho longo
       # (`paths::canonicalize`): os testes que comparam com a pasta temporária usam uma pasta sem nome curto.
-      - run: cargo test --locked
+      - run: cargo test --locked ${{ matrix.tests }}
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - if: matrix.part == 'clippy e e2e'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - run: node --test plugins/todo/tests/*.test.ts
-      - run: cargo build --locked -p av
+      - if: matrix.part == 'clippy e e2e'
+        run: node --test plugins/todo/tests/*.test.ts
+      - if: matrix.part == 'clippy e e2e'
+        run: cargo build --locked -p av
       - name: Testar Todo com daemon temporário no Windows
+        if: matrix.part == 'clippy e e2e'
         run: python scripts/windows-e2e.py
+
+  # Só passa com todas as partes verdes, ou puladas num PR só de documentação. O nome é o check que o
+  # `release.yml` espera; não mude.
+  rust-windows-ok:
+    name: Rust (core, daemon, cli, Windows)
+    needs: [changes, rust-windows]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Exigir todas as partes concluídas
+        env:
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          RESULT: ${{ needs.rust-windows.result }}
+        run: |
+          echo "docs_only=$DOCS_ONLY resultado=$RESULT"
+          [[ "$RESULT" == success || ( "$RESULT" == skipped && "$DOCS_ONLY" == true ) ]]
 
   frontend:
     name: Compilar frontend
@@ -170,7 +234,8 @@ jobs:
 
   tauri:
     name: Tauri (shell do app)
-    needs: frontend
+    needs: [changes, frontend]
+    if: ${{ !cancelled() && needs.frontend.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -199,7 +264,8 @@ jobs:
   # (e o core) no Windows e roda os testes do shell.
   tauri-windows:
     name: Tauri (shell do app, Windows)
-    needs: frontend
+    needs: [changes, frontend]
+    if: ${{ !cancelled() && needs.frontend.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
