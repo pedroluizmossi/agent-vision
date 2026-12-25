@@ -12,10 +12,10 @@
 //! - Conferir o estado e agir acontece sob `Inner.claims`, como no `send_message`.
 //! - **Anexos** ficam em `<dados>/attachments/<tarefa>/`, até [`MAX_ATTACHMENT_BYTES`]: qualquer arquivo não
 //!   vazio. O nome é `<32 hex>-<nome do cliente limpo>` ([`safe_file_name`]): o original vira só letras, números,
-//!   `.`, `_` e `-`, nunca um caminho. **O tipo sai da extensão e do conteúdo juntos ([`kind_of`]), no envio e em
-//!   toda leitura**, nunca só do nome nem do que o cliente diz: imagem, PDF e texto (UTF-8 sem byte nulo) só com o
-//!   conteúdo que confere; o resto, inclusive um `.png` que não é PNG, é [`BINARY_MIME`], que o daemon só serve para
-//!   baixar e nenhuma CLI recebe como imagem. Apagar a tarefa apaga a pasta.
+//!   `.`, `_` e `-`, nunca um caminho. **O tipo sai do conteúdo ([`kind_of`]), no envio e em toda leitura**, nunca só
+//!   do nome nem do que o cliente diz: imagem e PDF pela assinatura (um JPEG com nome `.png` é JPEG), SVG só com a
+//!   extensão dele, texto por ser UTF-8 sem byte nulo. O resto, inclusive um `.png` que não é imagem, é
+//!   [`BINARY_MIME`], que o daemon só serve para baixar e nenhuma CLI recebe como imagem. Apagar a tarefa apaga a pasta.
 //!   Os da primeira mensagem, que chegam antes de a tarefa existir, esperam em `attachments/pending/` e
 //!   passam para a pasta da tarefa no envio; os que ninguém usou somem depois de [`PENDING_TTL_HOURS`].
 //!   A lista deles fica em `first-message.json` na pasta da tarefa: a agendada que o daemon religa, o
@@ -73,6 +73,8 @@ const IMAGE_TYPES: &[(&str, &str)] = &[
 const TEXT_MIME: &str = "text/plain; charset=utf-8";
 /// Tipo de um anexo que não é imagem, PDF nem texto UTF-8: sem prévia, só para baixar.
 pub const BINARY_MIME: &str = "application/octet-stream";
+/// Extensões de texto que um navegador executa ou interpreta: a assinatura de PDF não muda o tipo delas.
+const ACTIVE_TEXT: &[&str] = &["svg", "html", "htm", "xhtml", "xml", "js", "mjs"];
 /// Maior nome de arquivo guardado, sem o prefixo.
 const MAX_FILE_NAME: usize = 80;
 
@@ -303,19 +305,22 @@ fn is_text(bytes: &[u8]) -> bool {
     std::str::from_utf8(bytes).is_ok() && !bytes.contains(&0)
 }
 
-/// Tipo de um arquivo: a extensão diz o que ele seria (imagem, PDF ou texto) e o conteúdo confirma. O que não
-/// confere é [`BINARY_MIME`]: um HTML ou um script com nome de imagem nunca sai com o tipo dela.
+/// Tipo de um arquivo pelo conteúdo. A imagem vale pela assinatura, seja qual for a extensão, como na imagem que o
+/// agent cita (`file-image`); o PDF também, menos com extensão de [`ACTIVE_TEXT`]. SVG é texto que pode levar script:
+/// só com a extensão dele. O que tem nome de imagem ou PDF e outro conteúdo é [`BINARY_MIME`]: um HTML com nome de
+/// imagem nunca sai com o tipo dela.
 fn kind_of(file: &str, bytes: &[u8]) -> &'static str {
+    use crate::images::{Svg, mime};
     let ext = file.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
-    if let Some((_, image)) = IMAGE_TYPES.iter().find(|(e, _)| *e == ext) {
-        return if crate::images::mime(bytes, crate::images::Svg::Accept) == Some(*image) { image } else { BINARY_MIME };
+    let svg = if ext == "svg" { Svg::Accept } else { Svg::Refuse };
+    if let Some(image) = mime(bytes, svg) {
+        return image;
     }
-    match ext.as_str() {
-        "pdf" if bytes.starts_with(b"%PDF") => "application/pdf",
-        "pdf" => BINARY_MIME,
-        _ if is_text(bytes) => TEXT_MIME,
-        _ => BINARY_MIME,
+    if bytes.starts_with(b"%PDF") && !ACTIVE_TEXT.contains(&ext.as_str()) {
+        return "application/pdf";
     }
+    let claims_other = ext == "pdf" || IMAGE_TYPES.iter().any(|(e, _)| *e == ext);
+    if !claims_other && is_text(bytes) { TEXT_MIME } else { BINARY_MIME }
 }
 
 /// O nome do arquivo num nome guardado, sem o prefixo (`.png` nos anexos de antes dos nomes). Só nomes que o daemon
@@ -406,6 +411,10 @@ impl Manager {
     /// Os anexos da tarefa pelos nomes que o cliente recebeu ao guardá-los. O cliente nunca manda
     /// caminho: só o que está na pasta de anexos desta tarefa chega à CLI.
     pub fn resolve_attachments(&self, task: Uuid, names: &[String]) -> Result<Vec<Attachment>> {
+        // Antes de ler: o tipo sai do conteúdo, e a lista vem do cliente.
+        if names.len() > MAX_ATTACHMENTS {
+            return Err(ManagerError::Invalid(format!("uma mensagem leva até {MAX_ATTACHMENTS} anexos")));
+        }
         names
             .iter()
             .map(|name| {
@@ -958,7 +967,8 @@ mod tests {
             ("utf16.csv", "text/csv", b"\xff\xfea\0;\0"),
             ("foto.heic", "image/heic", b"\0\0\0\x14ftypheic\0\0\0\0mif1"),
             ("foto.bmp", "image/bmp", b"BM\x00\x00"),
-            // Extensão de imagem ou PDF com outro conteúdo, mesmo texto.
+            // Extensão de imagem ou PDF com outro conteúdo, mesmo texto; e PDF com extensão de texto ativo.
+            ("pagina.html", "text/html", b"%PDF-1.7\xff"),
             ("falso.pdf", "application/pdf", b"nao e pdf"),
             ("tela.png", "image/png", b"<html><script>alert(1)</script></html>"),
         ] {
@@ -971,6 +981,48 @@ mod tests {
         let limit = vec![0; MAX_ATTACHMENT_BYTES + 1];
         assert!(write_attachment(dir.path(), Some("video.mp4"), "video/mp4", &limit).is_err());
         assert!(write_attachment(dir.path(), Some("video.mp4"), "video/mp4", &limit[1..]).is_ok());
+    }
+
+    #[test]
+    fn imagem_e_pdf_valem_pelo_conteudo_com_qualquer_extensao_no_envio_e_ja_guardados() {
+        use crate::store::Store;
+        let dir = tempfile::tempdir().unwrap();
+        let mgr = Manager::with_binaries(Store::in_memory().unwrap(), Default::default()).unwrap();
+        mgr.set_attachments_dir(dir.path().to_path_buf());
+        let task = Uuid::new_v4();
+        let folder = mgr.attachments_dir(task);
+        let hex = "0123456789abcdef0123456789abcdef";
+        let jpeg = b"\xff\xd8\xff\xe0\0\x10JFIF";
+        for (file, bytes, kind, model) in [
+            ("foto.png", &jpeg[..], "image/jpeg", true),
+            ("foto.jfif", jpeg, "image/jpeg", true),
+            ("foto.jpg", b"RIFF\0\0\0\0WEBP", "image/webp", true),
+            ("captura.svg", b"\x89PNG\r\n\x1a\n", "image/png", true),
+            ("foto.webp", b"\0\0\0\x14ftypavif\0\0\0\0mif1", "image/avif", false),
+            ("contrato.dat", b"%PDF-1.7\xff", "application/pdf", false),
+        ] {
+            let sent = write_attachment(&folder, Some(file), "", bytes).unwrap();
+            let stored = format!("{hex}-{file}");
+            std::fs::write(folder.join(&stored), bytes).unwrap();
+            for name in [sent.name.clone(), stored] {
+                let resolved = mgr.resolve_attachments(task, std::slice::from_ref(&name)).unwrap().remove(0);
+                assert_eq!((resolved.mime.as_str(), resolved.is_model_image()), (kind, model), "{name}");
+                assert_eq!(mgr.read_attachment(task, &name).unwrap().1, kind, "{name}");
+            }
+            assert_eq!(sent.mime, kind);
+        }
+    }
+
+    #[test]
+    fn anexos_demais_sao_recusados_antes_da_leitura() {
+        use crate::store::Store;
+        let mgr = Manager::with_binaries(Store::in_memory().unwrap(), Default::default()).unwrap();
+        // Nenhum existe: o erro é o do limite, não o do primeiro que falta.
+        let names = vec![format!("{}-a.txt", "0".repeat(32)); MAX_ATTACHMENTS + 1];
+        let error = mgr.resolve_attachments(Uuid::new_v4(), &names).unwrap_err().to_string();
+        assert!(error.contains("até 8 anexos"), "{error}");
+        let error = mgr.resolve_attachments(Uuid::new_v4(), &names[1..]).unwrap_err().to_string();
+        assert!(error.contains("não encontrado"), "{error}");
     }
 
     #[test]

@@ -178,13 +178,18 @@ impl Turn {
         self.prompt_listing(|a| !(skip_images && a.is_model_image()))
     }
 
-    /// O prompt com a lista dos anexos que `read` aceita (os que a CLI lê pelo caminho) no fim.
+    /// O prompt com a lista dos anexos que `read` aceita (os que a CLI lê pelo caminho) no fim. O binário vai à
+    /// parte, sem pedir a leitura: a ferramenta de ler arquivos da CLI não o abre.
     fn prompt_listing(&self, read: impl Fn(&Attachment) -> bool) -> String {
-        let list: Vec<String> = self.attachments.iter().filter(|a| read(a)).map(|a| format!("- {}", a.path)).collect();
-        if list.is_empty() {
-            return self.prompt.clone();
+        let (binary, readable): (Vec<_>, Vec<_>) = self.attachments.iter().filter(|a| read(a)).partition(|a| a.mime == crate::manager::BINARY_MIME);
+        let mut text = self.prompt.clone();
+        for (title, files) in [("Arquivos anexados (leia cada um):", readable), ("Arquivos binários anexados, que ficam em:", binary)] {
+            if !files.is_empty() {
+                let list: Vec<String> = files.iter().map(|a| format!("- {}", a.path)).collect();
+                text.push_str(&format!("\n\n{title}\n{}", list.join("\n")));
+            }
         }
-        format!("{}\n\nArquivos anexados (leia cada um):\n{}", self.prompt, list.join("\n"))
+        text
     }
 
     /// Pastas dos anexos, sem repetir, na ordem.

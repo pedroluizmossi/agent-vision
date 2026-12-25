@@ -541,7 +541,7 @@ fn body_field<T: serde::de::DeserializeOwned>(value: Option<serde_json::Value>, 
 }
 
 /// `POST /api/tasks`: o `TaskSpec` com, ao lado, `meta` (mapa inicial), `client_ref` (envio
-/// idempotente) e `attachments` (imagens da primeira mensagem, de `POST /api/attachments`). Responde
+/// idempotente) e `attachments` (arquivos da primeira mensagem, de `POST /api/attachments`). Responde
 /// 201 quando criou e 200 quando devolveu a tarefa que já usava o `client_ref`.
 async fn create_task(
     State(s): State<AppState>,
@@ -555,7 +555,7 @@ async fn create_task(
     let attachments: Vec<String> = body_field(attachments, "attachments")?.unwrap_or_default();
     // Anexo é arquivo gravado pelo daemon: só o token mestre os guarda, e só ele os usa.
     if !attachments.is_empty() && !matches!(caller, Caller::Master) {
-        return Err(forbidden("só o token mestre anexa imagens").into());
+        return Err(forbidden("só o token mestre anexa arquivos").into());
     }
     let mut meta: BTreeMap<String, String> = body_field(meta, "meta")?.unwrap_or_default();
     let client_ref: Option<String> = body_field(client_ref, "client_ref")?;

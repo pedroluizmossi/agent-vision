@@ -129,7 +129,7 @@ Configurações → Conversa):
   arquivo. Uma planilha, um `.zip` ou um vídeo o agent abre com as ferramentas da sua máquina, se a
   [autonomia](../../referencia/autonomia.md) deixar. Imagens (PNG, JPEG, GIF, WebP, AVIF e SVG de até 5 MB) aparecem em
   miniatura, e um clique abre em tamanho grande; PDF e texto UTF-8, como cartão que abre numa aba; os outros, como
-  cartão que baixa o arquivo. Vale o conteúdo: um `.png` que não é PNG vira cartão para baixar.
+  cartão que baixa o arquivo. Vale o conteúdo: um JPEG com nome `.png` aparece como imagem, e um `.png` que não é imagem vira cartão para baixar.
 - **@** cita [arquivos e pastas](delegar.md) ou inclui [contexto do Git, tarefas e conversas](chat.md#contexto-na-mensagem). Para pedir ajuda a um
   [bot](bots.md), escolha o nome dele no mesmo menu.
 - **Modelo e esforço**: o botão ao lado de enviar mostra o que vale ("Sonnet 5.5 ·

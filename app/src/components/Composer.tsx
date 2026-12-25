@@ -66,7 +66,7 @@ import { AgentFace } from "./TaskFace";
  * Campo para continuar a conversa. Com a tarefa rodando, a mensagem vai para a fila do daemon e sai
  * quando o turno acabar; parada, vai na hora, com as opções do turno (modelo e esforço no botão, autonomia na linha). O
  * texto só sai do campo quando o envio dá certo. ↑ e ↓ com o campo vazio (ou mostrando o histórico)
- * percorrem os pedidos anteriores. Arquivos (imagem, PDF, texto) entram por colar, arrastar ou pelo
+ * percorrem os pedidos anteriores. Arquivos de qualquer tipo entram por colar, arrastar ou pelo
  * botão; `@` (ou o botão **Arquivo**) cita um arquivo do projeto.
  */
 export function Composer({

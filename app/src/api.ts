@@ -1923,7 +1923,7 @@ export const api = {
   /** Os últimos `n` eventos, em ordem. */
   recentEvents: (id: string, n: number) => request<TaskEvent[]>(`/tasks/${id}/events?tail=${n}`),
   previewTask: (spec: TaskSpecInput) => request<TaskPreview>("/tasks/preview", { method: "POST", body: JSON.stringify(spec) }),
-  /** `attachments`: imagens da primeira mensagem, guardadas antes por `uploadPendingAttachment`. */
+  /** `attachments`: arquivos da primeira mensagem, guardados antes por `uploadPendingAttachment`. */
   submit: (spec: TaskSubmission) =>
     request<Task>("/tasks", { method: "POST", body: JSON.stringify(spec) }),
   cancel: (id: string) => request<void>(`/tasks/${id}/cancel`, { method: "POST" }),

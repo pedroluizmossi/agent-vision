@@ -630,7 +630,15 @@ mod token_tests {
             let live = live::turn_message(agent, &s, &turn, "u1", Some("t1"));
             for sent in [&inv.stdin, &live] {
                 assert!(sent.contains("- /dados/attachments/t/dados.xlsx") && sent.contains("- /dados/attachments/t/foto.png"), "{agent:?}: {sent}");
+                assert!(sent.contains("Arquivos binários anexados") && !sent.contains("leia cada um"), "{agent:?}: {sent}");
             }
+            // Com um texto junto, só ele vem com o pedido de leitura.
+            let log = Attachment { name: "a.log".into(), path: "/dados/attachments/t/a.log".into(), mime: "text/plain; charset=utf-8".into() };
+            let mixed = Turn { attachments: vec![binary("dados.xlsx"), log], ..turn };
+            let sent = mixed.prompt_with_paths(true);
+            let (read, rest) = sent.split_once("Arquivos binários anexados").unwrap();
+            assert!(read.contains("(leia cada um):\n- /dados/attachments/t/a.log") && !read.contains("dados.xlsx"), "{sent}");
+            assert!(rest.contains("dados.xlsx") && !rest.contains("a.log"), "{sent}");
             for image in ["localImage", "\"type\":\"image\"", "\"mime\""] {
                 assert!(!live.contains(image), "{agent:?}: {live}");
             }

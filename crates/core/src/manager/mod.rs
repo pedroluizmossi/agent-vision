@@ -625,7 +625,7 @@ pub struct SubmitOptions {
     pub meta: std::collections::BTreeMap<String, String>,
     /// Envio idempotente ([`crate::model::valid_client_ref`]).
     pub client_ref: Option<String>,
-    /// Imagens da primeira mensagem: nomes devolvidos por [`Manager::save_pending_attachment`].
+    /// Anexos da primeira mensagem: nomes devolvidos por [`Manager::save_pending_attachment`].
     pub attachments: Vec<String>,
     /// Tarefa de trabalho que esta execução vai atender.
     pub work_id: Option<Uuid>,
