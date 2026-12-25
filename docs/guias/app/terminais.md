@@ -71,3 +71,53 @@ daemon, na pasta da tarefa aberta ou de um projeto: `AV_SHELL` ou, sem ela, no L
 `-l`) e no Windows o `pwsh`, o `powershell` (com `-NoLogo`) ou o `cmd` (ver
 [Ambiente](../../referencia/ambiente.md#serviços)). Por segurança, o daemon só abre o shell em pastas de
 projetos cadastrados ou de worktrees de tarefas (ver [Segurança](../../conceitos/seguranca.md)).
+
+## Executar um comando da conversa
+
+Quando o agent responde com um bloco de comando, o botão **Executar no terminal**, ao lado de copiar e baixar, roda o
+comando sem você copiar e colar. Por exemplo, numa resposta com dois blocos:
+
+```bash
+export PORTA=3000
+```
+
+```bash
+pnpm dev --port $PORTA
+```
+
+O primeiro clique mostra o [painel inferior](painel-inferior.md) e roda o `export` num terminal. O segundo usa o **mesmo
+terminal**, por isso a variável ainda existe. A conversa continua na tela, e o terminal é seu: leia a saída, responda a um `sudo`
+ou digite o próximo comando.
+
+- **Em que terminal roda:** na aba ativa do painel; se ela não servir, no último terminal que esta conversa usou; depois, em
+  outro já aberto na mesma pasta. Se nenhum estiver livre, abre uma aba.
+- **O que é um terminal livre:** um shell parado no prompt, sem nada digitado e na pasta em que o agent trabalha (a worktree,
+  quando a tarefa tem uma; a dica do botão mostra o caminho). Com um comando rodando, um editor aberto, um texto que você não
+  enviou ou depois de um `cd` para outra pasta, ele não recebe nada. A TUI de um agent nunca recebe.
+- **O que roda:** o texto do bloco, sem mudar nada. Um `$ ` no começo da linha, por exemplo, vai junto e dá erro.
+- **Quando roda:** só no clique. Reabrir ou duplicar a aba abre um shell vazio, e recarregar o app não repete o comando.
+- **Quais blocos:** os marcados como `bash`, `sh`, `zsh`, `shell` ou `shellscript`. No Windows, também `powershell`, `pwsh` e
+  `ps1`, ou `cmd` e `bat`, conforme o shell do daemon. O botão espera o bloco chegar inteiro.
+- **Se não rodar:** o app recusa um texto com caracteres que não aparecem na tela e diz qual é o caractere. Se a pasta não
+  existe mais (a worktree foi encerrada, por exemplo), aparece **Não deu para abrir o terminal**. Se um shell novo não chegar ao
+  prompt em 15 segundos, o próprio terminal avisa que o comando não foi executado.
+
+Um `exit` no bloco, ou um `set -e` seguido de um erro, encerra o shell, como se você tivesse digitado. A saída continua na aba.
+
+### Quando abre outra aba sem parecer preciso
+
+O daemon só reaproveita um terminal quando tem certeza de que ele está livre. Ele abre outro, por exemplo:
+
+- depois que você apaga à mão um texto digitado no prompt, até o próximo Enter ou Ctrl+C (no fish, só o Enter);
+- depois que você cola e envia várias linhas, até o próximo comando de uma linha;
+- com `sh` sem editor de linha (o do Debian), bash anterior ao 5.1, zsh com `PROMPT_SP` desligado, ou um `.bashrc` que apaga o
+  `PROMPT_COMMAND` que recebeu;
+- no Windows, sempre (ver [Windows](../../comecar/windows.md#o-que-muda-em-relação-ao-linux)).
+
+### Por dentro
+
+O comando aparece no prompt como se você o tivesse colado. Quando o shell mudaria o texto colado (um comentário no zsh, um `!`, um
+heredoc, aspas que continuam na linha seguinte), o terminal mostra uma linha como `. /tmp/av-6vdYf1/roteiro` e, embaixo dela, o
+comando. É um arquivo só seu, que o shell lê e apaga antes de rodar. O motivo está na
+[ADR 0068](../../contribuir/decisoes/0068-executar-comando-da-conversa.md). Funciona com bash, zsh, fish e sh; com outro shell
+em `AV_SHELL`, o app avisa que não sabe entregar o comando.

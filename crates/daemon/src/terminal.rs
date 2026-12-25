@@ -9,6 +9,8 @@
 //!
 //! - O shell solto é o do daemon (`av_core::shell`: `AV_SHELL`; sem ela, `$SHELL` no Unix e `pwsh`,
 //!   `powershell` ou `cmd` no Windows), com os argumentos da sintaxe dele (`-l`, `-NoLogo`).
+//! - O "Executar no terminal" da conversa ([`run`], ADR 0068) escreve um comando num shell solto que já está aberto e livre, ou
+//!   num novo. O [`Pty`] acompanha a linha de comando de cada terminal para isso (`crate::shell_line`).
 //! - A TUI de um agent abre direto (sem shell), pelo caminho que o `Manager` achou no `PATH`. No Windows,
 //!   o atalho padrão do npm abre pelo Node ou executável. Outros lotes só aceitam argumentos simples
 //!   (`av_core::process::check_pty_args`): o `cmd.exe` leria aspas, `&` e `%` como sintaxe, e o PTY não
@@ -18,18 +20,24 @@
 //!   cliente que relê o scrollback responderia de novo. E a saída só acaba quando o pseudoconsole fecha:
 //!   quando o processo sai, o [`Pty`] larga o master, para o leitor ver o fim e o `exit` ser anunciado.
 
+mod run;
+
+pub use run::RunRequest;
+
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use av_core::AgentKind;
-use av_core::shell::Shell;
+use av_core::shell::{Dialect, Shell};
 use axum::body::Bytes;
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 use uuid::Uuid;
+
+use crate::shell_line::{Line, Reader};
 
 /// Ao passar de `SCROLLBACK_MAX`, descarta o começo até sobrar `SCROLLBACK_KEEP`.
 const SCROLLBACK_MAX: usize = 2 << 20;
@@ -143,7 +151,10 @@ pub type Observer = Box<dyn FnMut(&[u8]) + Send>;
 pub struct Pty {
     /// `None` depois que o processo sai, no Windows (ver o fim de [`Pty::spawn_observed`]).
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
+    /// Quem confere a [`Line`] e depois escreve segura esta trava entre as duas coisas ([`Pty::type_if`]).
     writer: Mutex<Box<dyn Write + Send>>,
+    /// Trava folha, sempre curta: a thread do leitor também a usa.
+    line: Mutex<Line>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     output: Mutex<Output>,
     /// O `portable-pty` chama `setsid` no filho: o PID é também o do grupo de processos e da sessão.
@@ -175,6 +186,11 @@ fn secret_forms(secrets: Vec<crate::vault::Secret>) -> Vec<crate::vault::Secret>
     }
     forms.retain(|form| !form.expose().is_empty());
     forms
+}
+
+fn write_all(writer: &mut Box<dyn Write + Send>, data: &[u8]) -> std::io::Result<()> {
+    writer.write_all(data)?;
+    writer.flush()
 }
 
 /// O que um cliente recebe ao se conectar: tudo que já saiu e, se ainda roda, a saída nova.
@@ -219,21 +235,24 @@ fn cofre_oculta_valores_entre_leituras_do_pty() {
 
 impl Pty {
     /// Abre o PTY e roda `cmd`. `on_exit` roda (numa thread própria) depois de a saída final entrar no
-    /// scrollback e de os clientes receberem [`Chunk::Exit`]. `label` só nomeia as threads.
-    pub fn spawn(
+    /// scrollback e de os clientes receberem [`Chunk::Exit`]. `label` só nomeia as threads. `observe` recebe cada
+    /// pedaço da saída na thread do leitor, antes de ele entrar no scrollback e fora do lock (os serviços procuram a
+    /// porta assim). Precisa ser rápido: o leitor espera por ele.
+    pub fn spawn_observed(
         cmd: CommandBuilder,
         cols: u16,
         rows: u16,
         label: &str,
         on_exit: impl FnOnce(i32) + Send + 'static,
+        observe: Option<Observer>,
+        protected: Vec<crate::vault::Secret>,
     ) -> anyhow::Result<Arc<Pty>> {
-        Self::spawn_observed(cmd, cols, rows, label, on_exit, None, Vec::new())
+        Self::open(cmd, cols, rows, label, on_exit, observe, protected, None)
     }
 
-    /// Como [`Pty::spawn`], com `observe` recebendo cada pedaço da saída na thread do leitor, antes de
-    /// ele entrar no scrollback e fora do lock (os serviços procuram a porta assim). Precisa ser
-    /// rápido: o leitor espera por ele.
-    pub fn spawn_observed(
+    /// `dialect`: o shell interativo que `cmd` abre, para acompanhar o prompt dele.
+    #[allow(clippy::too_many_arguments)]
+    fn open(
         cmd: CommandBuilder,
         cols: u16,
         rows: u16,
@@ -241,6 +260,7 @@ impl Pty {
         on_exit: impl FnOnce(i32) + Send + 'static,
         mut observe: Option<Observer>,
         protected: Vec<crate::vault::Secret>,
+        dialect: Option<Dialect>,
     ) -> anyhow::Result<Arc<Pty>> {
         let pair = native_pty_system().openpty(size(cols, rows))?;
         let mut child = pair.slave.spawn_command(cmd)?;
@@ -257,6 +277,7 @@ impl Pty {
             killer: Mutex::new(child.clone_killer()),
             master: Mutex::new(Some(pair.master)),
             writer: Mutex::new(writer),
+            line: Mutex::new(Line::new(dialect, child.process_id())),
             output: Mutex::new(Output {
                 scrollback: Vec::new(),
                 exit_code: None,
@@ -282,13 +303,8 @@ impl Pty {
                         if let Some(observe) = observe.as_mut() {
                             observe(&chunk);
                         }
-                        let mut out = pty.output.lock().unwrap();
-                        out.scrollback.extend_from_slice(&chunk);
-                        if out.scrollback.len() > SCROLLBACK_MAX {
-                            let excess = out.scrollback.len() - SCROLLBACK_KEEP;
-                            out.scrollback.drain(..excess);
-                        }
-                        let _ = out.tx.send(Chunk::Data(Bytes::from(chunk)));
+                        pty.line.lock().unwrap().output(&chunk);
+                        pty.push(chunk);
                     };
                     loop {
                         let n = match reader.read(&mut buf) {
@@ -298,7 +314,7 @@ impl Pty {
                         match startup.feed(&buf[..n]) {
                             Startup::Waiting => {}
                             Startup::Answer(rest) => {
-                                let _ = pty.write(CURSOR_REPLY);
+                                let _ = pty.send(CURSOR_REPLY);
                                 push(rest);
                             }
                             Startup::Pass(bytes) => push(bytes),
@@ -354,10 +370,78 @@ impl Pty {
         }
     }
 
+    /// Põe `chunk` no scrollback e manda a quem está conectado.
+    fn push(&self, chunk: Vec<u8>) {
+        let mut out = self.output.lock().unwrap();
+        out.scrollback.extend_from_slice(&chunk);
+        if out.scrollback.len() > SCROLLBACK_MAX {
+            let excess = out.scrollback.len() - SCROLLBACK_KEEP;
+            out.scrollback.drain(..excess);
+        }
+        let _ = out.tx.send(Chunk::Data(Bytes::from(chunk)));
+    }
+
+    fn send(&self, data: &[u8]) -> std::io::Result<()> {
+        write_all(&mut self.writer.lock().unwrap(), data)
+    }
+
+    /// A entrada que um cliente mandou.
     pub fn write(&self, data: &[u8]) -> std::io::Result<()> {
         let mut writer = self.writer.lock().unwrap();
-        writer.write_all(data)?;
-        writer.flush()
+        let reader = self.reader();
+        self.line.lock().unwrap().input(data, reader);
+        write_all(&mut writer, data)
+    }
+
+    /// Escreve `data`, um comando inteiro, se `ready` aprovar a linha. Nenhuma outra entrada passa entre a conferência e a
+    /// escrita, e dois pedidos ao mesmo tempo não aprovam a mesma linha.
+    fn type_if(&self, data: &[u8], ready: impl FnOnce(&Line) -> bool) -> std::io::Result<bool> {
+        let mut writer = self.writer.lock().unwrap();
+        {
+            let mut line = self.line.lock().unwrap();
+            if self.exit_code().is_some() || !ready(&line) {
+                return Ok(false);
+            }
+            line.sent_command();
+        }
+        write_all(&mut writer, data)?;
+        Ok(true)
+    }
+
+    /// Quem lê o teclado agora.
+    #[cfg(unix)]
+    fn reader(&self) -> Reader {
+        if self.shell_in_front() {
+            return Reader::Shell;
+        }
+        match self.local_modes() {
+            Some(modes) if modes & libc::ICANON == 0 => Reader::Keys,
+            Some(modes) => Reader::Lines { echo: modes & libc::ECHO != 0 },
+            None => Reader::Shell,
+        }
+    }
+
+    // PENDENTE (Windows): sem grupo em primeiro plano nem modos do terminal, nenhum shell aberto conta como livre
+    // (`Terminal::shell_at`), e o que se digita nele não muda isso.
+    #[cfg(windows)]
+    fn reader(&self) -> Reader {
+        Reader::Shell
+    }
+
+    /// O grupo em primeiro plano é o do próprio processo do terminal: nenhum comando externo está rodando.
+    #[cfg(unix)]
+    fn shell_in_front(&self) -> bool {
+        let front = self.master.lock().unwrap().as_ref().and_then(|master| master.process_group_leader());
+        front.is_some() && front == self.pid.map(|pid| pid as libc::pid_t)
+    }
+
+    #[cfg(unix)]
+    fn local_modes(&self) -> Option<libc::tcflag_t> {
+        let master = self.master.lock().unwrap();
+        let fd = master.as_ref()?.as_raw_fd()?;
+        let mut modes = std::mem::MaybeUninit::<libc::termios>::uninit();
+        // SAFETY: o master segue aberto enquanto a trava está presa, e o `tcgetattr` preenche `modes` quando devolve 0.
+        unsafe { (libc::tcgetattr(fd, modes.as_mut_ptr()) == 0).then(|| modes.assume_init().c_lflag) }
     }
 
     pub fn resize(&self, cols: u16, rows: u16) -> anyhow::Result<()> {
@@ -424,6 +508,11 @@ pub struct Terminal {
     session_id: Option<String>,
     task_id: Option<Uuid>,
     pty: Arc<Pty>,
+    /// O programa aberto, para reconhecer um shell trocado por outro com `exec`.
+    #[cfg_attr(windows, allow(dead_code))]
+    program: PathBuf,
+    opened: std::time::Instant,
+    run: run::RunState,
     /// No Windows, a árvore da CLI de uma tarefa (ver [`task_tree`]); largar o terminal fecha o job.
     _tree: Option<av_core::process::Tree>,
 }
@@ -510,6 +599,13 @@ impl Terminals {
     /// Como [`Terminals::spawn`], com `on_exit` recebendo o código de saída (numa thread própria).
     pub fn spawn_with(&self, program: PathBuf, spec: TerminalSpec, on_exit: impl FnOnce(i32) + Send + 'static)
         -> Result<TerminalInfo, TerminalError> {
+        Ok(self.open(Shell::current(), program, spec, on_exit, false)?.info())
+    }
+
+    /// `shell`: a sintaxe do shell solto (nos testes, um que não é o do daemon). `starting`: o terminal nasce reservado para o
+    /// comando de quem o abre.
+    fn open(&self, shell: &Shell, program: PathBuf, spec: TerminalSpec, on_exit: impl FnOnce(i32) + Send + 'static, starting: bool)
+        -> Result<Arc<Terminal>, TerminalError> {
         let session_id = spec
             .session_id
             .map(|s| s.trim().to_string())
@@ -521,6 +617,7 @@ impl Terminals {
             return Err(TerminalError::Invalid(format!("diretório não existe: {}", spec.cwd)));
         }
 
+        let mut mark_env = Vec::new();
         let args: Vec<String> = match spec.agent {
             Some(agent) => {
                 let resume = resume_args(agent, session_id.as_deref()).into_iter().map(str::to_owned);
@@ -528,19 +625,23 @@ impl Terminals {
             }
             // Shell de login (no PowerShell, com o perfil), para carregar o PATH e os aliases como num
             // terminal comum (`av_core::shell`).
-            None => Shell::current().interactive_args(),
+            None => {
+                let (mark, env) = shell.prompt_mark(std::env::var("PROMPT_COMMAND").ok().as_deref());
+                mark_env = env;
+                [shell.interactive_args(), mark, spec.extra_args.clone()].concat()
+            }
         };
         let launch = if spec.agent.is_some() {
             av_core::process::agent_command(&program)
         } else {
-            std::process::Command::new(program)
+            std::process::Command::new(&program)
         };
         av_core::process::check_pty_args(Path::new(launch.get_program()), &args).map_err(TerminalError::Invalid)?;
         let mut cmd = CommandBuilder::new(launch.get_program());
         cmd.args(launch.get_args());
         cmd.args(&args);
         pty_restored_env(&mut cmd);
-        for (key, value) in &spec.extra_env {
+        for (key, value) in mark_env.iter().chain(&spec.extra_env) {
             cmd.env(key, value);
         }
         cmd.cwd(&spec.cwd);
@@ -555,7 +656,10 @@ impl Terminals {
         }
 
         let id = Uuid::new_v4();
-        let pty = Pty::spawn(cmd, spec.cols, spec.rows, &id.to_string(), on_exit)?;
+        let dialect = if spec.agent.is_none() { shell.dialect() } else { None };
+        let pty = Pty::open(cmd, spec.cols, spec.rows, &id.to_string(), on_exit, None, Vec::new(), dialect)
+            // O erro do PTY no Windows traz a linha de comando, que no PowerShell tem o comando do usuário.
+            .map_err(|e| if starting { anyhow::anyhow!("o shell não abriu em {}", spec.cwd) } else { e })?;
         let tree = match task_tree(&pty, spec.task_id.is_some()) {
             Ok(tree) => tree,
             Err(e) => {
@@ -570,11 +674,13 @@ impl Terminals {
             session_id,
             task_id: spec.task_id,
             pty,
+            program,
+            opened: std::time::Instant::now(),
+            run: run::RunState::new(starting),
             _tree: tree,
         });
-        let info = term.info();
-        self.inner.lock().unwrap().insert(term.id, term);
-        Ok(info)
+        self.inner.lock().unwrap().insert(term.id, term.clone());
+        Ok(term)
     }
 }
 

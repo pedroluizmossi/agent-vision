@@ -29,6 +29,9 @@ projeto no disco do Windows (`C:\...`).
 - **Shell.** Os terminais soltos e os comandos dos serviços usam o `pwsh` (PowerShell 7), se estiver no
   `PATH`, senão o `powershell` (5.1), senão o `cmd`; `AV_SHELL` escolhe outro. Os comandos dos serviços são
   escritos para esse shell ([O shell que roda o comando](../guias/servicos.md#o-shell-que-roda-o-comando)).
+- **Executar no terminal.** O [comando da conversa](../guias/app/terminais.md#executar-um-comando-da-conversa) abre uma aba nova a
+  cada clique: no Windows o daemon ainda não sabe dizer se um terminal aberto está livre. No PowerShell, o comando roda sem
+  aparecer antes da saída. O `cmd` só recebe um comando de uma linha e sem tabs.
 - **Encerrar é à força.** Cada CLI, ferramenta e serviço roda num Job Object, e encerrar mata a árvore
   inteira na hora, sem o prazo do `SIGTERM` do Linux: cancelar uma tarefa, o tempo máximo e o desligamento
   do daemon ([Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md#execução-e-fim-do-turno)). Um serviço recebe

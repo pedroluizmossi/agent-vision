@@ -29,7 +29,7 @@ import { cx } from "@/lib/cx";
 import { panelDraftScope } from "@/lib/drafts";
 import { useAgents, useChats, useTask } from "@/lib/daemon";
 import { basename } from "@/lib/format";
-import { terminalsQuery } from "@/lib/terminals";
+import { terminalsQuery, useOpenPanelTerminal } from "@/lib/terminals";
 import { taskName } from "@/lib/task-name";
 import { ChatView } from "./ChatView";
 import { NewChatForm, useFolders } from "./NewChatForm";
@@ -44,19 +44,6 @@ const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-
 export function chatTitle(task: Pick<Task, "prompt" | "title">): string {
   const line = taskName(task);
   return line.length > 40 ? `${line.slice(0, 39)}…` : line;
-}
-
-function useOpenPanelTerminal() {
-  const { t } = useTranslation();
-  const qc = useQueryClient();
-  return (agent: AgentKind | null, cwd: string) =>
-    api
-      .openTerminal({ agent, cwd, session_id: null, cols: 120, rows: 24 })
-      .then(async (terminal) => {
-        await qc.invalidateQueries({ queryKey: terminalsQuery.queryKey });
-        panel.openTerminal(terminal.id);
-      })
-      .catch((e: Error) => toast.error(t("panel.terminalError"), { description: e.message }));
 }
 
 export function BottomPanel() {

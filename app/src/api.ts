@@ -2057,6 +2057,9 @@ export const api = {
   terminals: () => request<TerminalInfo[]>("/terminals"),
   openTerminal: (target: TerminalTarget & { cols: number; rows: number }) =>
     request<TerminalInfo>("/terminals", { method: "POST", body: JSON.stringify(target) }),
+  /** Roda `command` num shell livre em `cwd`, a começar por `terminals`, ou num novo. Devolve o terminal usado. */
+  runInTerminal: (body: { cwd: string; command: string; terminals: string[]; cols: number; rows: number }) =>
+    request<TerminalInfo>("/terminals/run", { method: "POST", body: JSON.stringify(body) }),
   closeTerminal: (id: string) => request<void>(`/terminals/${id}/close`, { method: "POST" }),
   terminalWsUrl: (id: string) => `${wsBase()}/terminals/${id}/ws`,
   services: () => request<Service[]>("/services"),

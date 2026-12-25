@@ -141,6 +141,11 @@ continuam confiáveis dentro da autonomia escolhida.
   daemon conhece, pelo id, nunca um caminho vindo do cliente.
 - O **terminal** com shell solto só abre em pastas de projetos cadastrados ou de worktrees de tarefas
   (`known_dir` em `routes/terminals.rs`; outra pasta responde 403).
+- **Executar no terminal**, nos blocos de comando da conversa, escreve nesses shells, com a mesma trava, e só num que esteja
+  parado no prompt. O comando é texto do
+  agent e roda com o seu usuário, por isso só sai com o seu clique, e só o token mestre abre terminais: nenhuma ferramenta de
+  agent, token de tarefa, token com escopo ou plugin chega a essa rota. O app recusa texto com marcas bidirecionais ou
+  caracteres invisíveis, que mostrariam um comando e rodariam outro.
 - Os **arquivos da tarefa e do projeto** (`crates/daemon/src/files.rs`) só permitem leitura dentro da
   pasta, sem seguir links simbólicos, com tamanho e quantidade de entradas limitados (ver
   [Arquivos da tarefa](../guias/arquivos-da-tarefa.md)). `resolve-source` confere o caminho com as

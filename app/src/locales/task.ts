@@ -1151,6 +1151,10 @@ export const en = {
 
   "content.copyLabel": "Copy {{label}}",
   "content.copy": "Copy",
+  "content.run": "Run in terminal",
+  "content.run.in": "Run in terminal, in {{folder}}",
+  "content.run.hidden": "The command was not run",
+  "content.run.hiddenDetail": "It has a hidden character ({{code}}), so what would run is not what you see. Copy it and check before running.",
   "content.openFile": "Opens the file in the task editor",
   "content.copied": "Copied",
   "content.markdown.close": "Close",
@@ -2418,6 +2422,10 @@ export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, stri
 
   "content.copyLabel": "Copiar {{label}}",
   "content.copy": "Copiar",
+  "content.run": "Executar no terminal",
+  "content.run.in": "Executar no terminal, em {{folder}}",
+  "content.run.hidden": "O comando não foi executado",
+  "content.run.hiddenDetail": "Ele tem um caractere que não aparece na tela ({{code}}): o que rodaria não é o que você vê. Copie e confira antes de rodar.",
   "content.openFile": "Abre o arquivo no editor da tarefa",
   "content.copied": "Copiado",
   "content.markdown.close": "Fechar",

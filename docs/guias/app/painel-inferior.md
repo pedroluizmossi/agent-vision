@@ -37,6 +37,7 @@ em abas, abaixo de qualquer tela.
   aparece. O lápis ao lado do nome **renomeia** o chat (o nome aparece na aba e nas listas).
 - **Terminal**: o shell do daemon (`AV_SHELL`; sem ela, o seu `$SHELL`) num PTY, na pasta da tarefa aberta ou de um projeto (ver
   [Shell solto](terminais.md#shell-solto)).
+- Um comando da conversa também roda aqui, por [Executar no terminal](terminais.md#executar-um-comando-da-conversa).
 - **Terminal do Claude Code / Oh My Pi / Codex**: a TUI do agent numa conversa nova.
 
 Continuar uma sessão local como **chat do painel** também abre uma aba aqui (ver

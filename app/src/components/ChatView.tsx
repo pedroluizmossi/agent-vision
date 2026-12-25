@@ -33,6 +33,7 @@ import { PluginChat, MessageActions, MessageDraft } from "./PluginSurfaces";
 import { LiveTranscript } from "./Transcript";
 import { RewindScope } from "./RewindMessage";
 import { taskRoots } from "./ChangedFiles";
+import { runDir } from "@/lib/run-command";
 import { ConversationHeader } from "./ConversationHeader";
 import { WaitReason } from "./WaitReason";
 import { FailureHint } from "./FailureHint";
@@ -179,7 +180,7 @@ export function ChatView({ task, compact = false, details }: {
               <RewindScope task={closed ? undefined : task} update={update}>
               <MessageActions key={task.id} task={compact ? undefined : task.id}>
                 <TaskFileLinks task={task}>
-                  <LiveTranscript windowed openAt={readingMessage(task.id)} streaming={running} key={task.id} messages={chat.messages} running={liveRunning} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)}
+                  <LiveTranscript windowed openAt={readingMessage(task.id)} streaming={running} key={task.id} messages={chat.messages} running={liveRunning} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)} runDir={runDir(task)}
                     face={<TaskFaceLine task={task} />} taskFace={(id) => subtaskFace(tree, id)} extras={bots.extras} />
                 </TaskFileLinks>
               </MessageActions>

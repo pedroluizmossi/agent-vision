@@ -31,6 +31,7 @@ mod service_assist;
 mod assistant_tools;
 mod service_tools;
 mod stdio_mcp;
+mod shell_line;
 mod terminal;
 mod task_pulls;
 pub mod token;

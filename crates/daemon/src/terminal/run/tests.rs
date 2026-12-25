@@ -1,0 +1,338 @@
+//! Com os shells de verdade que a máquina tiver (o CI tem o bash) e a pasta do usuário vazia.
+
+use super::*;
+use crate::terminal::{Attach, Chunk};
+use av_core::AgentKind;
+use av_core::shell::Dialect;
+use std::path::PathBuf;
+
+struct Desk {
+    dir: tempfile::TempDir,
+    shell: Shell,
+    terms: Terminals,
+}
+
+/// Uma mesa por shell instalado.
+fn desks(names: &[&str]) -> Vec<Desk> {
+    let found: Vec<Desk> = names.iter().filter_map(|name| which::which(name).ok()).map(desk).collect();
+    assert!(!found.is_empty(), "nenhum shell para testar");
+    found
+}
+
+fn desk(program: PathBuf) -> Desk {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("home")).unwrap();
+    std::fs::create_dir(dir.path().join("p")).unwrap();
+    // Sem ele, o zsh abre o assistente de primeira configuração.
+    std::fs::write(dir.path().join("home/.zshrc"), "").unwrap();
+    Desk { dir, shell: Shell { program, kind: ShellKind::Posix }, terms: Terminals::default() }
+}
+
+impl Desk {
+    fn p(&self, name: &str) -> PathBuf {
+        self.dir.path().join("p").join(name)
+    }
+
+    fn env(&self) -> Vec<(String, String)> {
+        let home = self.dir.path().join("home").display().to_string();
+        ["HOME", "ZDOTDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME"].map(|key| (key.to_owned(), home.clone())).to_vec()
+    }
+
+    fn request(&self, command: &str, terminals: Vec<Uuid>) -> RunRequest {
+        RunRequest { cwd: self.p("").display().to_string(), command: command.into(), terminals, cols: 80, rows: 24 }
+    }
+
+    fn run_preferring(&self, command: &str, terminals: Vec<Uuid>) -> (Uuid, bool) {
+        let (info, opened) = self.terms.run_in(&self.shell, self.request(command, terminals), self.env(), START_MAX).unwrap();
+        if opened {
+            self.answer(info.id);
+        }
+        (info.id, opened)
+    }
+
+    fn run(&self, command: &str) -> (Uuid, bool) {
+        self.run_preferring(command, Vec::new())
+    }
+
+    /// Um shell que o usuário abriu pelo painel.
+    fn open(&self) -> Uuid {
+        let spec = TerminalSpec {
+            agent: None, cwd: self.p("").display().to_string(), session_id: None, cols: 80, rows: 24, config_dir: None, task_id: None,
+            extra_args: Vec::new(), extra_env: self.env(),
+        };
+        let term = self.terms.open(&self.shell, self.shell.program.clone(), spec, |_| {}, false).unwrap();
+        self.answer(term.id);
+        self.wait_free(term.id);
+        term.id
+    }
+
+    /// O fish pergunta quem é o terminal a cada prompt; no app, quem responde é o xterm.
+    fn answer(&self, id: Uuid) {
+        if self.shell.dialect() != Some(Dialect::Fish) {
+            return;
+        }
+        let pty = self.terms.get(id).unwrap().pty();
+        std::thread::spawn(move || {
+            let Attach::Running(seen, mut rx) = pty.attach() else { return };
+            let mut next = Some(axum::body::Bytes::from(seen));
+            while let Some(chunk) = next {
+                if chunk.windows(4).any(|w| w == b"\x1b[0c") {
+                    let _ = pty.write(b"\x1b[?62c");
+                }
+                next = match rx.blocking_recv() {
+                    Ok(Chunk::Data(chunk)) => Some(chunk),
+                    _ => None,
+                };
+            }
+        });
+    }
+
+    fn press(&self, id: Uuid, keys: &str) {
+        self.terms.get(id).unwrap().pty().write(keys.as_bytes()).unwrap();
+    }
+
+    fn output(&self, id: Uuid) -> String {
+        match self.terms.get(id).unwrap().attach() {
+            Attach::Running(out, _) | Attach::Exited(out, _) => String::from_utf8_lossy(&out).into_owned(),
+        }
+    }
+
+    fn wait(&self, id: Uuid, what: &str, ok: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !ok() {
+            assert!(Instant::now() < deadline, "{}: não chegou: {what}. Saída: {:?}", self.shell.program.display(), self.output(id));
+            std::thread::sleep(POLL);
+        }
+    }
+
+    fn state(&self, id: Uuid) -> LineState {
+        self.terms.get(id).unwrap().pty.line.lock().unwrap().state()
+    }
+
+    fn wait_free(&self, id: Uuid) {
+        let term = self.terms.get(id).unwrap();
+        // Depois de entregue o primeiro comando, se o terminal abriu para um.
+        self.wait(id, "o prompt livre", || {
+            !term.run.starting.load(Ordering::SeqCst) && self.state(id) == LineState::Free && term.pty.shell_in_front()
+        });
+    }
+
+    fn wait_file(&self, id: Uuid, name: &str, text: &str) {
+        self.wait(id, &format!("{name} com {text:?}"), || self.read(name) == text);
+    }
+
+    fn read(&self, name: &str) -> String {
+        std::fs::read_to_string(self.p(name)).unwrap_or_default()
+    }
+}
+
+#[test]
+fn cliques_seguidos_usam_o_mesmo_shell_e_guardam_o_estado() {
+    for desk in desks(&["bash", "zsh", "fish", "sh"]) {
+        let (first, opened) = desk.run("export AV_TESTE=um");
+        assert!(opened);
+        desk.wait_free(first);
+        assert_eq!(desk.run("echo \"$AV_TESTE\" >> vezes.txt"), (first, false), "{:?}", desk.shell.program);
+        desk.wait_file(first, "vezes.txt", "um\n");
+        desk.wait_free(first);
+        // Conectar de novo não repete nada.
+        let _ = (desk.output(first), desk.output(first));
+        assert_eq!(desk.run("echo dois >> vezes.txt\necho três >> vezes.txt\n"), (first, false));
+        desk.wait_file(first, "vezes.txt", "um\ndois\ntrês\n");
+        assert_eq!(desk.terms.list().len(), 1);
+    }
+}
+
+#[test]
+fn o_texto_chega_inteiro_e_o_que_ele_le_vem_do_teclado() {
+    for desk in desks(&["bash", "zsh", "sh"]) {
+        // Comentário, tab, aspas dos dois tipos, `!`, `$`, heredoc, laço, Unicode e um `read`.
+        let command = "# comentário: não é comando\nprintf '%s\\n' 'a!b \"c\" $HOME\tação 🚀' > texto.txt\ncat <<'EOF' >> texto.txt\n\t$HOME `x` !!\nEOF\nfor i in 1 2; do\n  echo $i >> texto.txt\ndone\nread resposta\necho \"$resposta\" > lido.txt\n";
+        let id = desk.open();
+        assert_eq!(desk.run(command), (id, false), "{:?}", desk.shell.program);
+        desk.wait_file(id, "texto.txt", "a!b \"c\" $HOME\tação 🚀\n\t$HOME `x` !!\n1\n2\n");
+        assert_eq!(desk.state(id), LineState::Busy, "o `read` ainda espera");
+        std::thread::sleep(Duration::from_millis(200));
+        desk.press(id, "sim\r");
+        desk.wait_file(id, "lido.txt", "sim\n");
+        desk.wait_free(id);
+        assert!(desk.output(id).contains("# comentário"), "o comando aparece no terminal");
+        let script = desk.terms.get(id).unwrap().run.script.lock().unwrap().as_ref().map(|dir| dir.path().exists());
+        assert_eq!(script, Some(false), "o arquivo do comando fica apagado");
+    }
+}
+
+#[test]
+fn ocupado_abre_outro_nao_recebe_nada_e_volta_a_ser_usado() {
+    for desk in desks(&["bash", "zsh", "fish"]) {
+        let busy = desk.open();
+        assert_eq!(desk.run("sleep 60"), (busy, false));
+        desk.wait(busy, "o sleep", || !desk.terms.get(busy).unwrap().pty.shell_in_front());
+        let before = desk.output(busy);
+        let (other, opened) = desk.run_preferring("echo oi >> oi.txt", vec![busy]);
+        assert!(opened && other != busy);
+        desk.wait_file(other, "oi.txt", "oi\n");
+        assert_eq!(desk.output(busy), before, "o ocupado não recebe nada");
+        desk.press(busy, "\x03");
+        if desk.shell.dialect() == Some(Dialect::Fish) {
+            desk.wait(busy, "o prompt", || desk.output(busy).len() > before.len() + 2);
+        }
+        desk.wait_free(busy);
+        assert_eq!(desk.run_preferring("echo de novo >> oi.txt", vec![busy]), (busy, false));
+        desk.wait_file(busy, "oi.txt", "oi\nde novo\n");
+    }
+}
+
+/// Um laço só de builtins roda no grupo do próprio shell.
+#[test]
+fn laco_do_shell_conta_como_ocupado() {
+    for desk in desks(&["bash", "zsh"]) {
+        let id = desk.open();
+        assert_eq!(desk.run("while [ ! -e fim ]; do :; done"), (id, false));
+        std::thread::sleep(Duration::from_millis(400));
+        assert!(desk.terms.get(id).unwrap().pty.shell_in_front());
+        assert!(desk.run("echo a > a.txt").1);
+        std::fs::write(desk.p("fim"), "").unwrap();
+        desk.wait_free(id);
+    }
+}
+
+#[test]
+fn texto_pendente_no_prompt_nao_se_mistura() {
+    for desk in desks(&["bash", "zsh", "fish"]) {
+        let id = desk.open();
+        desk.press(id, "echo rascunho >> r.txt");
+        let (other, opened) = desk.run_preferring("echo limpo >> limpo.txt", vec![id]);
+        assert!(opened && other != id, "{:?}", desk.shell.program);
+        desk.wait_file(other, "limpo.txt", "limpo\n");
+        desk.press(id, "\r");
+        desk.wait_file(id, "r.txt", "rascunho\n");
+        desk.wait_free(id);
+        // Comando incompleto: o prompt de continuação parece um prompt, mas não é livre.
+        desk.press(id, "echo 'aberta\r");
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(desk.state(id), LineState::Busy, "{:?}: {:?}", desk.shell.program, desk.output(id));
+        // O digitado durante um comando sobra para o prompt seguinte.
+        desk.press(id, "'\r");
+        desk.wait_free(id);
+        desk.press(id, "sleep 0.5\r");
+        std::thread::sleep(Duration::from_millis(200));
+        desk.press(id, "sobra");
+        std::thread::sleep(Duration::from_millis(900));
+        assert_eq!(desk.state(id), LineState::Busy, "{:?}: {:?}", desk.shell.program, desk.output(id));
+    }
+}
+
+/// O comando da conversa também pode estar incompleto: o clique seguinte não o completa.
+#[test]
+fn comando_incompleto_deixa_o_terminal_ocupado() {
+    for desk in desks(&["bash", "zsh", "fish"]) {
+        let id = desk.open();
+        assert_eq!(desk.run("echo 'aberta"), (id, false));
+        std::thread::sleep(Duration::from_millis(500));
+        let (other, opened) = desk.run("echo oi > oi.txt");
+        assert!(opened && other != id, "{:?}", desk.shell.program);
+        desk.wait_file(other, "oi.txt", "oi\n");
+    }
+}
+
+#[test]
+fn so_reaproveita_o_shell_que_esta_na_pasta() {
+    for desk in desks(&["bash", "zsh", "fish"]) {
+        std::fs::create_dir(desk.p("sub")).unwrap();
+        let id = desk.open();
+        desk.press(id, "cd sub\r");
+        std::thread::sleep(Duration::from_millis(100));
+        desk.wait_free(id);
+        let (other, opened) = desk.run_preferring("pwd > onde.txt", vec![id]);
+        assert!(opened && other != id);
+        desk.wait(other, "a pasta", || !desk.read("onde.txt").is_empty());
+        assert!(!desk.p("sub/onde.txt").exists());
+        desk.press(id, "cd ..\r");
+        std::thread::sleep(Duration::from_millis(100));
+        desk.wait_free(id);
+        assert_eq!(desk.run_preferring("true", vec![id]), (id, false));
+    }
+}
+
+#[test]
+fn a_ordem_dos_preferidos_vale_e_o_resto_vem_do_mais_novo() {
+    for desk in desks(&["bash"]) {
+        let (a, b, c) = (desk.open(), desk.open(), desk.open());
+        assert_eq!(desk.run_preferring("true", vec![b, a]).0, b);
+        assert_eq!(desk.run("true").0, c);
+        assert!(desk.terms.close(c));
+        desk.wait_free(a);
+        assert_eq!(desk.run_preferring("true", vec![c, a]).0, a, "o encerrado é pulado");
+    }
+}
+
+#[test]
+fn a_tui_de_um_agent_e_outro_programa_no_lugar_do_shell_nunca_recebem() {
+    for desk in desks(&["bash"]) {
+        // Uma TUI que imita um prompt livre.
+        let tui = av_fake_cli::sh(&desk.dir.path().join("claude"), "printf '\\033[?2004h'\nread -r linha\necho \"$linha\" > recebido.txt");
+        let spec = |agent| TerminalSpec {
+            agent, cwd: desk.p("").display().to_string(), session_id: None, cols: 80, rows: 24, config_dir: None, task_id: None,
+            extra_args: Vec::new(), extra_env: Vec::new(),
+        };
+        let agent = desk.terms.open(&desk.shell, tui.clone(), spec(Some(AgentKind::ClaudeCode)), |_| {}, false).unwrap().id;
+        // O shell do usuário trocado pelo mesmo programa, com `exec`: o PID e o grupo não mudam.
+        let swapped = desk.open();
+        desk.press(swapped, &format!("exec {}\r", tui.display()));
+        std::thread::sleep(Duration::from_millis(500));
+        for id in [agent, swapped] {
+            let (used, opened) = desk.run_preferring("true", vec![id]);
+            assert!(opened && used != id);
+            assert!(desk.terms.close(used));
+        }
+        assert!(!desk.p("recebido.txt").exists());
+    }
+}
+
+#[test]
+fn dois_pedidos_ao_mesmo_tempo_nao_caem_no_mesmo_prompt() {
+    for desk in desks(&["bash", "zsh"]) {
+        let id = desk.open();
+        let barrier = std::sync::Barrier::new(2);
+        let used: Vec<_> = std::thread::scope(|scope| {
+            let jobs = ["um", "dois"].map(|name| {
+                let (desk, barrier) = (&desk, &barrier);
+                scope.spawn(move || {
+                    barrier.wait();
+                    desk.run_preferring(&format!("sleep 1; echo {name} > {name}.txt"), vec![id])
+                })
+            });
+            jobs.into_iter().map(|job| job.join().unwrap()).collect()
+        });
+        assert_ne!(used[0].0, used[1].0);
+        assert_eq!(used.iter().filter(|(_, opened)| !opened).count(), 1, "{used:?}");
+        desk.wait_file(id, "um.txt", "um\n");
+        desk.wait_file(id, "dois.txt", "dois\n");
+    }
+}
+
+#[test]
+fn shell_que_nao_fica_pronto_avisa_e_nao_executa_depois() {
+    let desk = desk(PathBuf::from("/bin/false"));
+    // Um zsh que demora para abrir e, quando abre, leria o que estivesse guardado.
+    let slow = av_fake_cli::sh(&desk.dir.path().join("zsh"), "sleep 1\nread -r -t 1 linha\necho \"$linha\" > lido.txt\nsleep 20");
+    let shell = Shell { program: slow, kind: ShellKind::Posix };
+    let (info, _) = desk.terms.run_in(&shell, desk.request("echo a", Vec::new()), desk.env(), Duration::from_millis(400)).unwrap();
+    desk.wait(info.id, "o aviso", || desk.output(info.id).contains("o comando não foi executado"));
+    desk.wait_file(info.id, "lido.txt", "\n");
+}
+
+/// O sh do Debian não tem editor de linha: o comando novo vai depois do silêncio do prompt, e o terminal não é reaproveitado.
+#[test]
+fn shell_sem_editor_recebe_o_comando_uma_vez() {
+    let desk = desk(PathBuf::from("/bin/false"));
+    let plain = av_fake_cli::sh(&desk.dir.path().join("dash"), "printf '$ '\nwhile read -r linha; do eval \"$linha\"; printf '$ '; done");
+    let shell = Shell { program: plain, kind: ShellKind::Posix };
+    let run = || desk.terms.run_in(&shell, desk.request("echo 'a\tb' >> vezes.txt", Vec::new()), desk.env(), START_MAX).unwrap();
+    let (first, _) = run();
+    desk.wait_file(first.id, "vezes.txt", "a\tb\n");
+    let (second, opened) = run();
+    assert!(opened && second.id != first.id);
+    desk.wait_file(second.id, "vezes.txt", "a\tb\na\tb\n");
+}
