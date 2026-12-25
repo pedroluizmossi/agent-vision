@@ -30,6 +30,10 @@ Se você abrir a mesma conversa pelo chat e pela tela da tarefa, a aba mantém a
 última tela que você abriu. Para mudar a ordem, arraste o título de uma aba até outra e solte.
 As abas fixadas ficam à esquerda e só trocam de posição entre si. O app lembra a ordem ao reabrir.
 
+Uma conversa longa abre pelo fim, e as mensagens antigas entram conforme você rola para cima. Para ver tudo de
+uma vez, use **Mostrar N mensagens anteriores**, no topo. Ao trocar de aba e voltar, o chat reabre na mensagem
+em que você parou. Na [tela da tarefa](tarefa.md), a conversa sempre reabre no fim.
+
 Se o agent demorar mais de 20 segundos para iniciar na primeira mensagem, aparece um aviso acima do
 campo. O tempo começa quando o pedido sai da fila e vai até a abertura da sessão ou o primeiro sinal
 de atividade do agent. O aviso mostra a duração até o próximo turno. Para mudar o prazo ou desligar o
