@@ -1,4 +1,4 @@
-export const SECTIONS = ["environment", "usage", "changes", "servers", "tree", "subagents", "background", "tools", "mcp", "notes"] as const;
+export const SECTIONS = ["environment", "github", "usage", "changes", "servers", "tree", "subagents", "background", "tools", "mcp", "notes"] as const;
 export type DetailSection = typeof SECTIONS[number];
 export type DetailLayout = {
   order: DetailSection[];
@@ -7,9 +7,9 @@ export type DetailLayout = {
 };
 
 export const DETAIL_PRESETS = {
-  essential: ["environment", "usage"],
-  development: ["environment", "usage", "changes", "servers", "subagents", "background", "notes"],
-  monitoring: ["environment", "usage", "servers", "tree", "subagents", "background", "tools", "mcp"],
+  essential: ["environment", "github", "usage"],
+  development: ["environment", "github", "usage", "changes", "servers", "subagents", "background", "notes"],
+  monitoring: ["environment", "github", "usage", "servers", "tree", "subagents", "background", "tools", "mcp"],
   complete: SECTIONS,
 } satisfies Record<string, readonly DetailSection[]>;
 
@@ -32,6 +32,11 @@ export function readDetailLayout(raw: unknown): DetailLayout {
   if (order.includes("tree") && !order.includes("subagents")) {
     order.splice(order.indexOf("tree") + 1, 0, "subagents");
     if (hidden.includes("tree") && !hidden.includes("subagents")) hidden.push("subagents");
+  }
+  // Os PRs e as issues entram embaixo do ambiente, onde fica o PR da worktree.
+  if (order.includes("environment") && !order.includes("github")) {
+    order.splice(order.indexOf("environment") + 1, 0, "github");
+    if (hidden.includes("environment")) hidden.push("github");
   }
   const expanded: DetailLayout["expanded"] = {};
   for (const id of SECTIONS) {

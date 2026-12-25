@@ -148,7 +148,7 @@ Arraste pela alça ou use as setas ao lado de cada seção. Só aparecem as seç
 
 | Layout | Seções |
 | --- | --- |
-| Essencial | Ambiente e Contexto e custo |
+| Essencial | Ambiente, PRs e issues e Contexto e custo |
 | Desenvolvimento | Essencial mais Alterações, Servidores, Subagentes, Em segundo plano e Anotações |
 | Monitoramento | Essencial mais Servidores, Árvore de delegação, Subagentes, Em segundo plano, Ferramentas e Servidores MCP da CLI |
 | Completo (padrão) | Todas |

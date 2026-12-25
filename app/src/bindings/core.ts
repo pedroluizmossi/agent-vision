@@ -1183,6 +1183,30 @@ head: GitCommit | null,
  */
 upstream: string | null, ahead: number, behind: number, staged: number, unstaged: number, untracked: number, conflicted: number, };
 
+/**
+ * Um pull request ou uma issue do GitHub ligado à conversa.
+ */
+export type GithubLink = { kind: GithubLinkKind, owner: string, repo: string, number: number, origin: GithubLinkOrigin, 
+/**
+ * O PR que fecha esta issue, em `closes`.
+ */
+closed_by?: number, title?: string, 
+/**
+ * `None`: ainda não consultado, ou o `gh` não alcança.
+ */
+state?: PublishedState, checks?: PullChecks, 
+/**
+ * O usuário tirou: fica guardado para a detecção não o trazer de volta.
+ */
+hidden?: boolean, };
+
+export type GithubLinkKind = "pull" | "issue";
+
+/**
+ * Por que o vínculo existe.
+ */
+export type GithubLinkOrigin = "created" | "cited" | "closes" | "added";
+
 export type GithubSettings = { 
 /**
  * Lista as issues dos projetos cujo remote é do GitHub.
@@ -2676,6 +2700,11 @@ questions?: Array<AgentQuestion>,
  * Os painéis que o usuário já respondeu, para o app os mostrar travados. Gravados só por [`crate::Store::update_task`].
  */
 panel_answers?: Array<PanelAnswer>, 
+/**
+ * Os pull requests e as issues do GitHub ligados à conversa (ADR 0069), inclusive os que o usuário tirou. Gravados só
+ * por [`crate::Store::update_task`].
+ */
+github_links?: Array<GithubLink>, 
 /**
  * Quando o usuário deu o assunto por encerrado; com o turno ainda aberto, o pedido de concluir no fim.
  * Não muda `status` (ADR 0021). Campo do usuário: um turno novo, ou um fim que não seja `completed`,

@@ -79,7 +79,7 @@ test("o painel descarta seções desconhecidas e duplicadas, completa as ausente
     expect(settings.detailWidth).toBe(640);
     expect(settings.detailDensity).toBe("inherit");
     expect(settings.detailLayout).toEqual({
-      order: ["notes", "environment", "usage", "changes", "servers", "tree", "subagents", "background", "tools", "mcp"],
+      order: ["notes", "environment", "github", "usage", "changes", "servers", "tree", "subagents", "background", "tools", "mcp"],
       hidden: ["tree"], expanded: { usage: false },
     });
   } finally {

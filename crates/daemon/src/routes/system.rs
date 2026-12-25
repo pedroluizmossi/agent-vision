@@ -179,7 +179,7 @@ const PANEL_ENV: &[&str] = &[
     "AV_SESSION_SCAN_SECS", "AV_SESSION_WATCH_SECS", "AV_WORK_WATCH_SECS", "AV_BOT_PR_WATCH_SECS",
     "AV_TASK_PR_WATCH_SECS", "AV_SCHEDULES",
     "AV_SERVICE_STOP_SECS", "AV_SERVICE_HEALTH_SECS", "AV_TASK_SERVICES_MAX", "AV_JDK_DIRS",
-    "AV_CREDENTIAL_TTL_SECS", "AV_STDIO_IDLE_SECS", "AV_TOOL_OUTPUT_CHARS", "AV_CLAUDE_PLAN_TOOLS", "AV_AGENT_PLAN", "AV_AGENT_QUESTIONS", "AV_PANEL_FIXES",
+    "AV_CREDENTIAL_TTL_SECS", "AV_STDIO_IDLE_SECS", "AV_TOOL_OUTPUT_CHARS", "AV_CLAUDE_PLAN_TOOLS", "AV_AGENT_PLAN", "AV_AGENT_QUESTIONS", "AV_GITHUB_LINKS", "AV_PANEL_FIXES",
     "AV_CLAUDE_HOMES", "AV_LIMITS_DIR",
     "AV_BENCHMARKS_TTL_HOURS",
 ];
@@ -246,6 +246,8 @@ struct SystemInfo {
     agent_plan: bool,
     /// As tarefas do usuário aprendem a deixar perguntas para ele (`AV_AGENT_QUESTIONS`).
     agent_questions: bool,
+    /// Os PRs e as issues do GitHub entram sozinhos na conversa (`AV_GITHUB_LINKS`).
+    github_links: bool,
     /// Correções seguidas de um painel (`AV_PANEL_FIXES`).
     panel_fixes: u32,
     skills_dir: String,
@@ -337,6 +339,7 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         claude_plan_tools: av_core::adapters::claude_plan_tools(),
         agent_plan: av_core::adapters::agent_plan(),
         agent_questions: av_core::adapters::agent_questions(),
+        github_links: av_core::manager::github_links_enabled(),
         panel_fixes: av_core::adapters::panel_fixes(),
         skills_dir: s.manager.skills_dir().display().to_string(),
         jdk_dirs: av_core::service_profiles::jdk::configured_dirs().iter().map(|p| p.display().to_string()).collect(),

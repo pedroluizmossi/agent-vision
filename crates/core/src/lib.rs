@@ -23,6 +23,7 @@ pub mod features;
 pub mod formats;
 pub mod git;
 pub mod git_remote;
+pub mod github_links;
 pub mod handoff;
 mod html_markdown;
 pub mod images;

@@ -71,7 +71,7 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   `manager/mod.rs`. Invariantes:
   - **A tarefa copia o preset e as instruções do projeto no envio** (`prepare_spec`): editar um preset
     nunca muda tarefas existentes.
-  - Campos do usuário (`pinned`, `notes`, `labels`, `meta`, `chat`, `title`, `queue`, `source`, `related`, `commented_at`, `closed_at`) são gravados só por `Store::update_task`;
+  - Campos do usuário (`pinned`, `notes`, `labels`, `meta`, `chat`, `title`, `queue`, `source`, `related`, `github_links`, `commented_at`, `closed_at`) são gravados só por `Store::update_task`;
     quem grava o andamento (`Runner`, worktrees) usa `Store::save_task_state`. Campo novo desse tipo entra em
     `UserFields` (`store.rs`), e tarefa que já existe nunca é gravada com `Store::save_task`.
   - `Task.status` é o estado do trabalho (ADR 0021): escolha entre `is_idle` (nenhum turno em andamento) e `is_settled`
@@ -136,6 +136,8 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   usuário**, pelo publicador de tarefas (`gh api`, sem `git push`), e a tarefa segue em revisão com a worktree de
   pé. **O texto que vai ao GitHub passa por `redaction::redact`** e sai com as menções desarmadas. Refazer o
   branch só com `rebuild`, depois do `PublishWarn`.
+- `github_links.rs` + `manager/github_links.rs` (ADR 0069): os PRs e issues do GitHub ligados à conversa, achados no fim do turno.
+  **Só lê do GitHub**, e o que o usuário tirou fica `hidden`, para não voltar. O que conta como criação sai de `creates`.
 - `assistant.rs` + `manager/assistant.rs` + `store/assistant.rs` (ADR 0039): o assistente que controla o agent-vision.
   **O poder é da conversa**, não do preset: só a tarefa com a meta `assistant.role` chama as ferramentas
   (`reach_of`), e o namespace `assistant.*` é do daemon. Só o token mestre fala com uma conversa dessas, chama o

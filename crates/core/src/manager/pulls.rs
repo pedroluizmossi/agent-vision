@@ -71,12 +71,12 @@ fn github_of(wt: &TaskWorktree) -> Result<(String, String)> {
     }
 }
 
-async fn github_json(gh: &Path, args: &[&str]) -> Result<serde_json::Value> {
+pub(super) async fn github_json(gh: &Path, args: &[&str]) -> Result<serde_json::Value> {
     let (stdout, truncated) = pr::run_gh_input(gh, args, None, VIEW_BYTES)
         .await
-        .map_err(|e| invalid(clip(&format!("não deu para consultar o pull request: {e:#}"), MAX_REASON)))?;
+        .map_err(|e| invalid(clip(&format!("não deu para consultar o GitHub: {e:#}"), MAX_REASON)))?;
     if truncated {
-        return Err(invalid("a resposta do gh sobre o pull request é grande demais"));
+        return Err(invalid("a resposta do gh é grande demais"));
     }
     serde_json::from_slice(&stdout).map_err(|e| invalid(format!("resposta do gh fora do formato: {e}")))
 }

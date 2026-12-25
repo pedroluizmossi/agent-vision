@@ -394,6 +394,23 @@ request** (publica a correção) e **Consultar o pull request agora**. As mesmas
 Como a publicação é feita e quando ela é recusada estão em
 [Worktrees](../../conceitos/worktrees.md#abrir-um-pull-request).
 
+### PRs e issues da conversa
+
+A seção **PRs e issues** dos detalhes reúne os pull requests e as issues do GitHub ligados à tarefa ou ao chat, de qualquer
+repositório. No fim de cada turno, o agent-vision vincula sozinho:
+
+- o que o agent criou, com `gh pr create`, `gh issue create` ou um servidor MCP do GitHub;
+- o que você citou numa mensagem, pelo endereço completo (`#123` sozinho não conta);
+- as issues que um PR criado na conversa fecha.
+
+Cada linha mostra o número, o título, o estado, os checks do CI e o motivo do vínculo; clique para abrir no GitHub. O estado vem do
+`gh` e se atualiza de tempos em tempos enquanto o PR ou a issue está em aberto. **Consultar no GitHub agora** atualiza na hora.
+
+Use o **X** para tirar um da conversa: ele não volta sozinho. **Vincular outro** inclui um pelo endereço. A seção só aparece quando
+há algum vínculo, só lê do GitHub e não muda o item de origem. O PR da worktree continua em **Ambiente**.
+
+Para desligar a detecção, use `AV_GITHUB_LINKS=0` ([Ambiente](../../referencia/ambiente.md)).
+
 ## Falhas
 
 Quando uma tarefa falha, o daemon lê os erros da CLI e marca a causa provável (`Task.failure`: limite

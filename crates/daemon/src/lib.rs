@@ -3326,6 +3326,17 @@ esac"#
         assert_eq!(linked["source"], json!({ "provider": "github", "id": "7", "title": "Login quebra", "url": "https://github.com/org/app/issues/7" }));
         assert_eq!(call(&app, Method::PUT, &source, Some(json!({ "provider": "github", "id": "404" }))).await.0, StatusCode::NOT_FOUND);
         assert_eq!(manager.get_task(task).unwrap().spec.source.unwrap().id, "7");
+        // PRs e issues da conversa: o `gh` que falha não impede o vínculo, e só o token mestre mexe.
+        let links = format!("/api/tasks/{task}/github-links");
+        let link = |url: &str, linked: bool| Some(json!({ "url": url, "linked": linked }));
+        let (status, with) = call(&app, Method::PUT, &links, link("https://github.com/outra/lib/pull/42", true)).await;
+        assert_eq!((status, &with["github_links"][0]["number"], &with["github_links"][0]["origin"]), (StatusCode::OK, &json!(42), &json!("added")), "{with}");
+        assert_eq!(call(&app, Method::PUT, &links, link("https://github.com/outra/lib", true)).await.0, StatusCode::BAD_REQUEST);
+        let (_, without) = call(&app, Method::PUT, &links, link("https://github.com/outra/lib/pull/42", false)).await;
+        assert_eq!(without["github_links"][0]["hidden"], json!(true), "{without}");
+        assert_eq!(call(&app, Method::POST, &format!("{links}/refresh"), None).await.0, StatusCode::OK);
+        let (_, token) = scoped_token(&app, &["tasks:read", "tasks:write"]).await;
+        assert_eq!(call_with(&app, Method::PUT, &links, link("https://github.com/outra/lib/pull/42", true), Some(&token)).await.0, StatusCode::FORBIDDEN);
         // Referências: promover uma troca de lugar com a origem, e a lista não repete.
         let related = format!("/api/tasks/{task}/related");
         for _ in 0..2 {

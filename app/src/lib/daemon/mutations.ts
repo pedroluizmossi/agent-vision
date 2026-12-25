@@ -261,6 +261,16 @@ export function useTaskPull() {
   };
 }
 
+/** Ligar, tirar e consultar os PRs e as issues do GitHub da conversa (ADR 0069). */
+export function useGithubLinks(id: string) {
+  const qc = useQueryClient();
+  const onSuccess = (task: Task) => upsertTask(qc, task);
+  return {
+    set: useMutation({ mutationFn: ({ url, linked }: { url: string; linked: boolean }) => api.setGithubLink(id, url, linked), onSuccess }),
+    refresh: useMutation({ mutationFn: () => api.refreshGithubLinks(id), onSuccess }),
+  };
+}
+
 export function usePullLink(task: Task) {
   const qc = useQueryClient();
   const candidates = useQuery({
