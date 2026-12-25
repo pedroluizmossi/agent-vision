@@ -117,7 +117,7 @@ Um bot chamado "assistente" vem antes: aí `@assistente` pede ao bot.
 | `projects`, `workspaces`, `presets` | Lista os projetos, os espaços de trabalho e os agents | sempre |
 | `conversations`, `conversation` | Pesquisa tarefas, chats e sessões locais e abre uma conversa | sempre |
 | `task_wait` | Espera uma ou mais tarefas terminarem | sempre |
-| `list_services`, `bots`, `schedules` | Lista os serviços cadastrados, os bots e os agendamentos | sempre |
+| `list_services`, `bots`, `schedules` | Lista os serviços cadastrados, os bots (se estão pausados e o que os dispara) e os agendamentos | sempre |
 | `integrations` | Mostra as integrações de itens de trabalho: o que está configurado e se o `gh` e o `az` estão instalados | sempre |
 | `work_items`, `work_item` | Lista os itens de trabalho de uma fonte de um projeto e abre um deles, com a descrição e os comentários | sempre |
 | `project_add` | Cadastra uma pasta como projeto | conforme o nível |
@@ -170,6 +170,9 @@ conversa, a consulta fica limitada ao projeto dela, inclusive ao abrir uma conve
   do usuário e do agent. `full` inclui também eventos como chamadas e resultados de ferramentas, que podem
   conter dados sensíveis. Os dois modos trazem os últimos 50 eventos por padrão, até 100, em ordem
   cronológica. `has_more` indica eventos anteriores omitidos e `truncated` marca uma prévia abreviada.
+- As duas dizem quando uma tarefa ou um chat está parado, e omitem o campo quando não há o que dizer. `waiting` é o
+  que se espera (`permission` é uma pergunta do agent a você no meio do turno), `asking` marca o turno que acabou com
+  uma pergunta a você, e `failure` traz a causa provável de uma falha.
 
 As ferramentas `tasks` e `task` foram removidas. Para consultar só tarefas, use `conversations` com
 `type: "task"` e abra o resultado com `conversation`. As operações de delegar, esperar e cancelar continuam

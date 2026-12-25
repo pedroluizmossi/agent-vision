@@ -115,6 +115,11 @@ impl ToolSource for Integration {
     fn id(&self) -> String {
         format!("plugin:{}", self.id)
     }
+    /// Além do projeto, a pasta: é por ela que o ai-memory acha o servidor.
+    fn scope(&self) -> String {
+        let context = self.context.as_ref().map(crate::tool_sources::plugin_scope).unwrap_or_default();
+        format!("{context} {}", self.cwd.display())
+    }
     fn prefix(&self) -> Option<&str> {
         Some(&self.id)
     }

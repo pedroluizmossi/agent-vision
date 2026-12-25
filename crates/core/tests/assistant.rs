@@ -459,6 +459,41 @@ async fn delegar_num_repositorio_sem_commits_roda_na_pasta_quando_a_worktree_e_s
     assert!(asked.to_string().contains("commits"), "{asked}");
 }
 
+/// O fim com pergunta aparece nas duas leituras; a tarefa que só terminou não ganha campo nenhum.
+#[tokio::test]
+async fn conversas_mostram_a_tarefa_que_espera_uma_resposta() {
+    for (reply, asking) in [("Pergunta: uso o banco novo?", Some(json!(true))), ("Certo.", None)] {
+        let mgr = answering(Limits::default(), reply);
+        let chat = conversation(&mgr, None).await;
+        let task = settled(&mgr, mgr.submit(spec(&folder(), "migre")).unwrap().id).await;
+        let list = parsed(&mgr.assistant_call(chat.id, "conversations", &json!({})).await.unwrap());
+        let row = list.as_array().unwrap().iter().find(|r| r["id"] == json!(task.id)).unwrap();
+        let detail = parsed(&mgr.assistant_call(chat.id, "conversation", &json!({ "id": task.id })).await.unwrap());
+        for found in [row, &detail] {
+            assert_eq!(found.get("asking").cloned(), asking, "{found}");
+            assert!(found.get("waiting").is_none() && found.get("failure").is_none(), "{found}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn bots_dizem_se_estao_pausados_e_os_tipos_de_gatilho() {
+    use av_core::bots::BotInput;
+    let mgr = manager(Limits::default());
+    let chat = conversation(&mgr, None).await;
+    let input = |value: Value| -> BotInput { serde_json::from_value(value).unwrap() };
+    mgr.save_bot(None, input(json!({ "name": "Quieto", "instructions": "Espere." }))).unwrap();
+    mgr.save_bot(None, input(json!({
+        "name": "Vigia", "instructions": "Veja as falhas.", "paused": true,
+        "triggers": [{ "event": "task_failed", "action": "run" }, { "event": "work_item_added", "action": "run", "enabled": false }],
+    }))).unwrap();
+    let bots = parsed(&mgr.assistant_call(chat.id, "bots", &json!({})).await.unwrap());
+    let bot = |name: &str| bots.as_array().unwrap().iter().find(|b| b["name"] == name).unwrap().clone();
+    assert_eq!((&bot("Quieto")["paused"], &bot("Quieto")["triggers"]), (&json!(false), &json!([])));
+    assert_eq!(bot("Vigia")["paused"], json!(true));
+    assert_eq!(bot("Vigia")["triggers"], json!([{ "event": "task_failed", "enabled": true }, { "event": "work_item_added", "enabled": false }]));
+}
+
 #[tokio::test]
 async fn o_assistente_le_servicos_bots_agendamentos_e_integracoes() {
     let mgr = manager(Limits::default());

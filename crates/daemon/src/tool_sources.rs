@@ -26,12 +26,16 @@
 //! - fonte fora do ar ou lenta (mais de [`LIST_TIMEOUT`]) fica de fora do catálogo com um aviso no log,
 //!   e as outras seguem.
 //!
+//! O catálogo é montado a cada mensagem MCP, então o log passa pelo [`Notices`]: o mesmo motivo da mesma fonte é
+//! avisado uma vez, até mudar ou a fonte voltar.
+//!
 //! O catálogo de cada servidor fica em cache ([`CatalogCache`]) por [`CATALOG_TTL`], com a sessão MCP;
 //! uma falha fica guardada por [`FAILURE_TTL`] para um servidor fora do ar não atrasar todo
 //! `tools/list`. Sessão encerrada pelo servidor ou token recusado apagam a entrada.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use av_core::{Manager, McpServerRef};
@@ -77,7 +81,8 @@ pub(crate) struct SourceCatalog {
 pub(crate) struct Skipped {
     /// A fonte (`mcp:<conexão>`, `skills`, `plugin:<id>`...).
     pub source: String,
-    /// O nome final da ferramenta; vazio quando a fonte inteira ficou de fora.
+    /// O nome final da ferramenta; vazio quando a fonte inteira ficou de fora e na entrada única das ferramentas
+    /// que passaram de [`MAX_TOOLS_PER_SOURCE`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
     pub reason: String,
@@ -87,6 +92,11 @@ pub(crate) struct Skipped {
 pub(crate) trait ToolSource: Send + Sync {
     /// Para log e mensagens: `orchestration`, `code_index`, `mcp:<nome>`, `plugin:<id>`...
     fn id(&self) -> String;
+    /// O que mais, além do [`id`](Self::id), decide se a fonte responde a esta tarefa (o projeto, a lista de skills...).
+    /// Separa os avisos do log de tarefas diferentes; nunca é mostrado. Vazio: vale o mesmo para todas.
+    fn scope(&self) -> String {
+        String::new()
+    }
     /// Prefixo dos nomes (`<prefixo>__<ferramenta>`); `None` mantém o nome original.
     fn prefix(&self) -> Option<&str> {
         None
@@ -147,6 +157,96 @@ fn sanitize(tool: &Value, name: &str) -> Option<Value> {
     Some(Value::Object(out))
 }
 
+/// Avisos lembrados pelo [`Notices`]; ao passar disso, sai o que não aparece há mais tempo.
+const MAX_NOTICES: usize = 512;
+/// Nomes de ferramenta citados num aviso do log.
+const MAX_NAMES_IN_NOTICE: usize = 5;
+
+/// O que mudou num problema desde a última montagem.
+#[derive(Debug, PartialEq, Eq)]
+enum Change {
+    /// Problema novo, ou o mesmo com outro motivo.
+    New,
+    Same,
+    /// O problema acabou.
+    Cleared,
+}
+
+/// Os problemas que já foram para o log, para não repetir o aviso a cada montagem. Guarda só hashes (o motivo pode ser
+/// texto de fora, de qualquer tamanho) e no máximo [`MAX_NOTICES`] entradas: esquecer uma só repete um aviso.
+#[derive(Default)]
+struct Notices {
+    given: Mutex<HashMap<u64, Notice>>,
+    #[cfg(test)]
+    log: Mutex<Vec<String>>,
+}
+
+struct Notice {
+    reason: u64,
+    at: Instant,
+}
+
+fn hash_of(value: impl Hash) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+impl Notices {
+    fn update(&self, key: u64, reason: Option<&str>) -> Change {
+        let mut given = self.given.lock().unwrap();
+        let Some(reason) = reason.map(hash_of) else {
+            return if given.remove(&key).is_some() { Change::Cleared } else { Change::Same };
+        };
+        let notice = Notice { reason, at: Instant::now() };
+        if let Some(known) = given.get_mut(&key) {
+            let changed = known.reason != reason;
+            *known = notice;
+            return if changed { Change::New } else { Change::Same };
+        }
+        if given.len() >= MAX_NOTICES
+            && let Some(oldest) = given.iter().min_by_key(|(_, n)| n.at).map(|(key, _)| *key)
+        {
+            given.remove(&oldest);
+        }
+        given.insert(key, notice);
+        Change::New
+    }
+
+    /// Avisa se o motivo é novo; `None` esquece o problema, para ele ser avisado se voltar.
+    fn warn(&self, key: u64, source: &str, reason: Option<&str>) -> Change {
+        let change = self.update(key, reason);
+        if let (Change::New, Some(reason)) = (&change, reason) {
+            tracing::warn!(source = %source, "{reason}");
+            #[cfg(test)]
+            self.log.lock().unwrap().push(format!("{source}: {reason}"));
+        }
+        change
+    }
+
+    /// A fonte respondeu: registra uma vez se ela estava fora.
+    fn back(&self, key: u64, source: &str) {
+        if self.warn(key, source, None) == Change::Cleared {
+            tracing::info!(source = %source, "ferramentas disponíveis de novo");
+            #[cfg(test)]
+            self.log.lock().unwrap().push(format!("{source}: voltou"));
+        }
+    }
+}
+
+/// Os avisos do daemon. É do processo porque o [`Toolbox`] nasce e morre a cada mensagem.
+static NOTICES: LazyLock<Notices> = LazyLock::new(Notices::default);
+
+/// Texto de um aviso sobre ferramentas descartadas; `None` se não houve nenhuma.
+fn dropped(what: &str, names: &[String]) -> Option<String> {
+    let shown = names.iter().take(MAX_NAMES_IN_NOTICE).map(String::as_str).collect::<Vec<_>>().join(", ");
+    match names.len() {
+        0 => None,
+        n if n > MAX_NAMES_IN_NOTICE => Some(format!("{what}: {shown} e mais {}", n - MAX_NAMES_IN_NOTICE)),
+        _ => Some(format!("{what}: {shown}")),
+    }
+}
+
 /// As ferramentas de uma tarefa, já juntas: o que o `tools/list` devolve e para quem vai cada chamada.
 pub(crate) struct Toolbox {
     sources: Vec<Box<dyn ToolSource>>,
@@ -161,17 +261,14 @@ pub(crate) struct Toolbox {
 impl Toolbox {
     /// Pede o catálogo de todas as fontes em paralelo e aplica as regras do módulo.
     pub(crate) async fn assemble(sources: Vec<Box<dyn ToolSource>>) -> Self {
+        Self::assemble_with(sources, &NOTICES).await
+    }
+
+    async fn assemble_with(sources: Vec<Box<dyn ToolSource>>, notices: &Notices) -> Self {
         let catalogs = futures_util::future::join_all(sources.iter().map(|source| async move {
             match tokio::time::timeout(LIST_TIMEOUT, source.catalog()).await {
-                Ok(Ok(catalog)) => Ok(catalog),
-                Ok(Err(e)) => {
-                    tracing::warn!(source = %source.id(), "ferramentas indisponíveis: {e}");
-                    Err(e)
-                }
-                Err(_) => {
-                    tracing::warn!(source = %source.id(), "ferramentas indisponíveis: não respondeu a tempo");
-                    Err(format!("não respondeu em {} s", LIST_TIMEOUT.as_secs()))
-                }
+                Ok(answer) => answer,
+                Err(_) => Err(format!("não respondeu em {} s", LIST_TIMEOUT.as_secs())),
             }
         }))
         .await;
@@ -179,14 +276,26 @@ impl Toolbox {
         let mut instructions = Vec::new();
         let mut routes = HashMap::new();
         let mut skipped: Vec<Skipped> = Vec::new();
+        // As fontes até aqui: a colisão de nomes depende delas, e não só da fonte que perde.
+        let mut before = 0u64;
         for (index, (source, catalog)) in sources.iter().zip(catalogs).enumerate() {
+            let (id, scope) = (source.id(), source.scope());
+            let outage = hash_of(("outage", &id, &scope));
             let catalog = match catalog {
-                Ok(catalog) => catalog,
+                Ok(catalog) => {
+                    notices.back(outage, &id);
+                    catalog
+                }
                 Err(reason) => {
-                    skipped.push(Skipped { source: source.id(), tool: None, reason });
+                    notices.warn(outage, &id, Some(&format!("ferramentas indisponíveis: {reason}")));
+                    before = hash_of((before, &id, &scope));
+                    skipped.push(Skipped { source: id, tool: None, reason });
                     continue;
                 }
             };
+            // O que a própria fonte tirou (tarefa só leitura, lista da conexão) muda o que sobra para as regras daqui.
+            let view = hash_of((&id, &scope, &catalog.skipped));
+            before = hash_of((before, view));
             let final_name = |original: &str| match source.prefix() {
                 Some(prefix) => format!("{prefix}__{original}"),
                 None => original.to_owned(),
@@ -199,30 +308,30 @@ impl Toolbox {
             };
             let trusted = source.trusted();
             let mut taken = 0usize;
+            let mut excluded = 0usize;
+            let mut invalid = 0usize;
+            let (mut repeated, mut bad_schema) = (Vec::new(), Vec::new());
             let mut seen = HashSet::new();
             for tool in &catalog.tools {
                 let Some(original) = tool["name"].as_str() else { continue };
                 if !seen.insert(original.to_owned()) {
                     continue;
                 }
-                let name = match source.prefix() {
-                    Some(prefix) => format!("{prefix}__{original}"),
-                    None => original.to_owned(),
-                };
+                // Só conta: a fonte pode ter centenas, e o motivo é o mesmo.
+                if !trusted && taken >= MAX_TOOLS_PER_SOURCE {
+                    excluded += 1;
+                    continue;
+                }
+                let name = final_name(original);
                 if !valid_tool_name(&name) {
-                    tracing::warn!(source = %source.id(), "ferramenta com nome inválido descartada");
+                    invalid += 1;
                     skip(&name, "nome fora da regra [A-Za-z0-9_-]{1,64}");
                     continue;
                 }
                 if routes.contains_key(&name) {
-                    tracing::warn!(source = %source.id(), tool = %name, "ferramenta com nome já usado por outra fonte descartada");
                     skip(&name, "nome já usado por outra fonte");
+                    repeated.push(name);
                     continue;
-                }
-                if !trusted && taken >= MAX_TOOLS_PER_SOURCE {
-                    tracing::warn!(source = %source.id(), "mais de {MAX_TOOLS_PER_SOURCE} ferramentas; o resto ficou de fora");
-                    skip(&name, &format!("a fonte passou de {MAX_TOOLS_PER_SOURCE} ferramentas"));
-                    break;
                 }
                 let definition = if trusted {
                     tool.clone()
@@ -230,8 +339,8 @@ impl Toolbox {
                     match sanitize(tool, &name) {
                         Some(definition) => definition,
                         None => {
-                            tracing::warn!(source = %source.id(), tool = %name, "ferramenta com inputSchema grande ou inválido descartada");
                             skip(&name, "inputSchema grande demais ou inválido");
+                            bad_schema.push(name);
                             continue;
                         }
                     }
@@ -240,6 +349,17 @@ impl Toolbox {
                 routes.insert(name, (index, original.to_owned()));
                 tools.push(definition);
             }
+            let over = (excluded > 0).then(|| format!("a fonte passou de {MAX_TOOLS_PER_SOURCE} ferramentas; excluídas: {excluded}"));
+            if let Some(reason) = &over {
+                skipped.push(Skipped { source: id.clone(), tool: None, reason: reason.clone() });
+            }
+            // Uma colisão também muda quantas ferramentas cabem: nesse caso, a conta é desta lista de fontes.
+            let place = if repeated.is_empty() { view } else { before };
+            let invalid = (invalid > 0).then(|| format!("ferramentas com nome inválido descartadas: {invalid}"));
+            notices.warn(hash_of(("invalid", place)), &id, invalid.as_deref());
+            notices.warn(hash_of(("schema", place)), &id, dropped("ferramentas com inputSchema grande ou inválido descartadas", &bad_schema).as_deref());
+            notices.warn(hash_of(("limit", place)), &id, over.as_deref());
+            notices.warn(hash_of(("repeated", before)), &id, dropped("ferramentas com nome já usado por outra fonte descartadas", &repeated).as_deref());
             if let Some(text) = catalog.instructions.filter(|t| !t.trim().is_empty()) {
                 instructions.push(match (trusted, source.prefix()) {
                     (true, _) => text,
@@ -665,6 +785,11 @@ impl ToolSource for HttpServer {
         format!("mcp:{}", self.server.name)
     }
 
+    /// Dois presets antigos podem dar o mesmo nome a servidores diferentes.
+    fn scope(&self) -> String {
+        self.key.clone()
+    }
+
     fn prefix(&self) -> Option<&str> {
         Some(&self.server.name)
     }
@@ -699,9 +824,18 @@ pub(crate) struct PluginTools {
     pub id: String,
 }
 
+/// O que decide se um plugin atende a tarefa: o projeto dela e se ela tem preset (`Host::authorize_tools`).
+pub(crate) fn plugin_scope(context: &Value) -> String {
+    format!("{} {}", context["project_id"], context["preset_id"].is_null())
+}
+
 impl ToolSource for PluginTools {
     fn id(&self) -> String {
         format!("plugin:{}", self.id)
+    }
+
+    fn scope(&self) -> String {
+        plugin_scope(&self.context)
     }
 
     fn prefix(&self) -> Option<&str> {
@@ -805,10 +939,100 @@ mod tests {
         let many: Vec<Value> = (0..MAX_TOOLS_PER_SOURCE + 5).map(|i| json!({ "name": format!("t{i}") })).collect();
         let big = json!({ "content": [{ "type": "text", "text": "x".repeat(MAX_RESULT_BYTES) }] });
         let toolbox = Toolbox::assemble(vec![Box::new(Fixed { id: "mcp:a", prefix: Some("a"), tools: json!(many), result: big })]).await;
-        assert_eq!(toolbox.tools.len(), MAX_TOOLS_PER_SOURCE);
+        // As 64 primeiras, na ordem da fonte, e uma entrada só com o total do resto.
+        let first: Vec<String> = (0..MAX_TOOLS_PER_SOURCE).map(|i| format!("a__t{i}")).collect();
+        assert_eq!(names(&toolbox), first);
+        assert_eq!(toolbox.skipped.len(), 1, "{:?}", toolbox.skipped);
+        let over = &toolbox.skipped[0];
+        assert_eq!((over.source.as_str(), &over.tool), ("mcp:a", &None));
+        assert_eq!(over.reason, "a fonte passou de 64 ferramentas; excluídas: 5");
+        assert!(toolbox.call("a__t64", &json!({})).await.is_none());
         let result = toolbox.call("a__t0", &json!({})).await.unwrap();
         assert_eq!(result["isError"], true);
         assert!(result["content"][0]["text"].as_str().unwrap().contains("passou do limite"));
+    }
+
+    /// Fonte que falha com `Err` ou oferece `Ok` ferramentas, para os avisos do log.
+    struct Flaky {
+        id: &'static str,
+        scope: &'static str,
+        answer: Result<usize, &'static str>,
+    }
+
+    impl ToolSource for Flaky {
+        fn id(&self) -> String {
+            self.id.into()
+        }
+        fn scope(&self) -> String {
+            self.scope.into()
+        }
+        fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
+            let answer = self.answer.map_err(str::to_owned).map(|total| SourceCatalog {
+                tools: (0..total).map(|i| json!({ "name": format!("t{i}") })).collect(),
+                ..Default::default()
+            });
+            Box::pin(async move { answer })
+        }
+        fn call<'a>(&'a self, _: &'a str, _: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+            Box::pin(async { Err("sem chamada".into()) })
+        }
+    }
+
+    /// Monta com uma fonte só e devolve o que foi para o log.
+    async fn logged(notices: &Notices, id: &'static str, scope: &'static str, answer: Result<usize, &'static str>) -> Vec<String> {
+        let toolbox = Toolbox::assemble_with(vec![Box::new(Flaky { id, scope, answer })], notices).await;
+        // O log cala a repetição; a tarefa continua vendo o motivo em toda montagem.
+        assert_eq!(toolbox.skipped.is_empty(), matches!(answer, Ok(total) if total <= MAX_TOOLS_PER_SOURCE));
+        std::mem::take(&mut *notices.log.lock().unwrap())
+    }
+
+    #[tokio::test]
+    async fn o_mesmo_motivo_e_avisado_uma_vez_ate_mudar_ou_a_fonte_voltar() {
+        let notices = Notices::default();
+        let down = "mcp:a: ferramentas indisponíveis: fora do ar";
+        assert_eq!(logged(&notices, "mcp:a", "", Err("fora do ar")).await, [down]);
+        for _ in 0..3 {
+            assert!(logged(&notices, "mcp:a", "", Err("fora do ar")).await.is_empty());
+        }
+        assert_eq!(logged(&notices, "mcp:a", "", Err("sem login")).await, ["mcp:a: ferramentas indisponíveis: sem login"]);
+        assert_eq!(logged(&notices, "mcp:a", "", Ok(1)).await, ["mcp:a: voltou"]);
+        assert!(logged(&notices, "mcp:a", "", Ok(1)).await.is_empty(), "a volta é registrada uma vez");
+        assert_eq!(logged(&notices, "mcp:a", "", Err("fora do ar")).await, [down], "caiu de novo");
+
+        // O teto de ferramentas: uma vez, e de novo só quando o total muda.
+        let over = |n: usize| [format!("mcp:b: a fonte passou de 64 ferramentas; excluídas: {n}")];
+        assert_eq!(logged(&notices, "mcp:b", "", Ok(70)).await, over(6));
+        assert!(logged(&notices, "mcp:b", "", Ok(70)).await.is_empty());
+        assert_eq!(logged(&notices, "mcp:b", "", Ok(71)).await, over(7));
+        assert!(logged(&notices, "mcp:b", "", Ok(64)).await.is_empty());
+        assert_eq!(logged(&notices, "mcp:b", "", Ok(71)).await, over(7));
+    }
+
+    #[tokio::test]
+    async fn avisos_nao_misturam_escopos_nem_crescem_sem_limite() {
+        let notices = Notices::default();
+        // A mesma fonte falha num projeto e atende outro: um não apaga o aviso do outro.
+        assert_eq!(logged(&notices, "plugin:x", "projeto 1", Err("sem preset")).await.len(), 1);
+        for _ in 0..3 {
+            assert!(logged(&notices, "plugin:x", "projeto 2", Ok(1)).await.is_empty());
+            assert!(logged(&notices, "plugin:x", "projeto 1", Err("sem preset")).await.is_empty());
+        }
+
+        // Nomes repetidos dependem das outras fontes da tarefa: com e sem elas, também não alternam.
+        let both = || vec![fixed("a", None, json!([{ "name": "ler" }])), fixed("b", None, json!([{ "name": "ler" }]))];
+        Toolbox::assemble_with(both(), &notices).await;
+        for _ in 0..3 {
+            Toolbox::assemble_with(vec![fixed("b", None, json!([{ "name": "ler" }]))], &notices).await;
+            Toolbox::assemble_with(both(), &notices).await;
+        }
+        assert_eq!(*notices.log.lock().unwrap(), ["b: ferramentas com nome já usado por outra fonte descartadas: ler"]);
+
+        for key in 0..MAX_NOTICES as u64 * 2 {
+            notices.update(key, Some("motivo"));
+        }
+        assert_eq!(notices.given.lock().unwrap().len(), MAX_NOTICES);
+        assert_eq!(notices.update(MAX_NOTICES as u64 * 2 - 1, Some("motivo")), Change::Same, "sai o mais antigo");
+        assert_eq!(notices.update(0, Some("motivo")), Change::New);
     }
 
     fn server(name: &str, url: &str, token_env: Option<&str>) -> McpServerRef {
