@@ -2816,7 +2816,7 @@ account?: string | null,
  */
 chosen_by?: ChosenBy, shared_dirs?: Array<string>, 
 /**
- * O agent aprende a montar painéis na resposta (ADR 0065). Decidido pelo daemon no envio, pela opção das configurações:
+ * O agent aprende a montar painéis na resposta (ADR 0066). Decidido pelo daemon no envio, pela opção das configurações:
  * mudá-la não mexe nas tarefas que já existem.
  */
 panels?: boolean, };
@@ -3180,7 +3180,7 @@ account?: string | null,
  */
 chosen_by?: ChosenBy, shared_dirs?: Array<string>, 
 /**
- * O agent aprende a montar painéis na resposta (ADR 0065). Decidido pelo daemon no envio, pela opção das configurações:
+ * O agent aprende a montar painéis na resposta (ADR 0066). Decidido pelo daemon no envio, pela opção das configurações:
  * mudá-la não mexe nas tarefas que já existem.
  */
 panels?: boolean, };
