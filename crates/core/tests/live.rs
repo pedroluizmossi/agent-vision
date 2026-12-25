@@ -217,8 +217,9 @@ while IFS= read -r line; do
         stop_task) touch "$st/stop"; reply "$rid" '{}' ;;
         background_tasks)
           if [ -f "$st/holding" ]; then
-            rm -f "$st/holding"
+            # A lista sai antes de soltar o turno: o `result` não pode passar na frente dela.
             say '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"fg1","task_type":"local_bash","description":"lento"}]}'
+            rm -f "$st/holding"
           fi
           reply "$rid" '{}' ;;
         end_session) reply "$rid" 'null'; echo fim >> "$ctl/exits"; exit 0 ;;
