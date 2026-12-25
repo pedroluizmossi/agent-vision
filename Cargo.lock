@@ -27,6 +27,7 @@ dependencies = [
  "av-core",
  "av-daemon",
  "glib-sys",
+ "notify-rust",
  "serde",
  "serde_json",
  "tauri",
@@ -34,11 +35,13 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-notification",
  "tauri-plugin-updater",
+ "tauri-runtime",
  "tauri-runtime-cef",
  "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "x11-dl",
 ]
 
 [[package]]

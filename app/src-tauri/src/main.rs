@@ -4,8 +4,10 @@
 #[cfg(target_os = "linux")]
 mod cef_poll;
 mod links;
+mod startup;
 mod update;
 
+use std::process::ExitCode;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -79,7 +81,7 @@ impl OwnDaemon {
 
 static OWN_DAEMON: Mutex<Option<OwnDaemon>> = Mutex::new(None);
 
-/// Token mestre da API do daemon, lido (ou criado) no `setup` antes de o daemon embutido subir.
+/// Token mestre da API do daemon, lido (ou criado) antes de o daemon embutido subir.
 struct DaemonToken(String);
 
 /// A UI pede o token para falar com o daemon (cabeçalho `Authorization` e subprotocolo dos
@@ -103,18 +105,24 @@ fn stop_own_daemon() {
     }
 }
 
-/// Usa um daemon já rodando (ex.: `av daemon`) ou sobe um embutido, que vive enquanto o app estiver
-/// aberto. Devolve o token mestre.
-fn start_daemon() -> anyhow::Result<String> {
-    use std::net::TcpStream;
+/// Lê a configuração do daemon e o token mestre. Fica fora do `setup`, onde um erro vira um panic do Tauri com o CEF
+/// já no ar.
+fn daemon_config() -> anyhow::Result<av_daemon::Config> {
     let mut config = av_daemon::Config::from_env()?;
     // Síncrono, antes do daemon embutido: ele e a UI usam o mesmo token, sem corrida com o
     // `serve` criando o arquivo. Com um daemon já rodando, é o arquivo que ele criou.
     config.token = av_daemon::token::load_or_create(&config.db_path)?;
+    Ok(config)
+}
+
+/// Usa um daemon já rodando (ex.: `av daemon`) ou sobe um embutido, que vive enquanto o app estiver
+/// aberto. Devolve o token mestre.
+fn start_daemon(mut config: av_daemon::Config) -> String {
+    use std::net::TcpStream;
     let token = config.token.clone();
     if TcpStream::connect_timeout(&config.addr, Duration::from_millis(300)).is_ok() {
         tracing::info!(addr = %config.addr, "usando daemon existente");
-        return Ok(token);
+        return token;
     }
     EMBEDDED.store(true, Ordering::Relaxed);
     // Quem desliga o embutido é o app: `av daemon stop` deixaria a janela sem daemon.
@@ -139,7 +147,7 @@ fn start_daemon() -> anyhow::Result<String> {
         }
         let _ = finished.send(());
     });
-    Ok(token)
+    token
 }
 
 /// A UI recebeu o pedido de fechar: está viva, então o próximo pedido volta a perguntar.
@@ -217,7 +225,7 @@ fn allow_loopback(window: &tauri::WebviewWindow) -> tauri::Result<()> {
 }
 
 #[tauri_runtime_cef::cef_entry_point]
-fn main() {
+fn main() -> ExitCode {
     // Primeiro de tudo: só vale para as threads que nascem depois, e o daemon embutido abre várias.
     av_daemon::limit_allocator();
     #[cfg(target_os = "linux")]
@@ -229,7 +237,20 @@ fn main() {
         )
         .init();
 
-    tauri::Builder::default()
+    #[cfg(target_os = "linux")]
+    let display = match startup::check_display() {
+        Ok(display) => display,
+        Err(problem) => return startup::fail(&problem, None),
+    };
+    let config = match daemon_config() {
+        Ok(config) => config,
+        Err(e) => {
+            let reason = "A configuração do daemon não pôde ser lida. Abra o app por um terminal para ver o detalhe.";
+            return startup::fail(reason, Some(&e));
+        }
+    };
+
+    let app = tauri::Builder::default()
         .runtime(cef())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -257,7 +278,7 @@ fn main() {
             use tauri::Manager;
             #[cfg(target_os = "linux")]
             cef_poll::install();
-            let token = start_daemon()?;
+            let token = start_daemon(config);
             app.manage(DaemonToken(token));
             for window in app.webview_windows().values() {
                 if let Err(e) = allow_loopback(window) {
@@ -266,13 +287,25 @@ fn main() {
             }
             Ok(())
         })
-        .build(tauri::generate_context!())
-        .expect("erro ao iniciar o agent-vision")
-        .run(|_app, event| {
-            if let RunEvent::Exit = event {
-                stop_own_daemon();
-            }
-        });
+        .build(tauri::generate_context!());
+    // O GTK já abriu a conexão dele.
+    #[cfg(target_os = "linux")]
+    drop(display);
+    // O daemon embutido só sobe no `setup`, que roda depois daqui: não há o que parar.
+    let app = match app {
+        Ok(app) => app,
+        Err(e) if startup::already_open(&e) => {
+            tracing::info!("o app já está aberto");
+            return ExitCode::SUCCESS;
+        }
+        Err(e) => return startup::fail("A interface não iniciou. Abra o app por um terminal para ver o detalhe.", Some(&e)),
+    };
+    app.run(|_app, event| {
+        if let RunEvent::Exit = event {
+            stop_own_daemon();
+        }
+    });
+    ExitCode::SUCCESS
 }
 
 #[cfg(test)]

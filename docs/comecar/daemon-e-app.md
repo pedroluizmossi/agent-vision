@@ -116,6 +116,32 @@ encerradas na hora pelo Job Object, e os serviços recebem um Ctrl+C antes
 ([Windows](windows.md#o-que-muda-em-relação-ao-linux)). O app espera no máximo o prazo dos serviços mais
 8 s e fecha assim mesmo.
 
+## O app não abre no Linux
+
+O app desktop só roda em X11, também numa sessão Wayland, onde depende do **XWayland** (o motivo está em
+[Wayland e NVIDIA](../guias/app/README.md#wayland-e-nvidia)). Antes de abrir a janela, ele confere se o display da
+variável `DISPLAY` responde, por até 10 s. Se não responder, mostra a notificação **O agent-vision não abriu**, com o
+`DISPLAY` que falhou, repete o motivo na saída de erro e sai com código 1:
+
+```text
+erro: o agent-vision não abriu. Não deu para conectar ao display X11 (DISPLAY=:1). O app precisa do X11 ou, numa sessão Wayland, do XWayland.
+```
+
+A notificação vai pelo D-Bus. Sem um serviço de notificações, abra o app por um terminal para ver o motivo. Depois,
+confira:
+
+| O que conferir | Como | Se falhar |
+| --- | --- | --- |
+| O `DISPLAY` está definido | `echo $DISPLAY` mostra algo como `:1` | Instale o XWayland (Arch/Manjaro: `xorg-xwayland`; Ubuntu: `xwayland`), ligue-o no compositor e entre de novo na sessão. |
+| O XWayland está rodando | `pgrep -a Xwayland` | Alguns compositores só o sobem quando um app conecta. Se ele não subir, entre de novo na sessão. |
+| O socket existe | `ls -l /tmp/.X11-unix/` tem o `X1` do `DISPLAY=:1` | Alguém apagou o arquivo com o XWayland no ar. Entre de novo na sessão. |
+| O servidor aceita a conexão | Abra o app por um terminal: antes do erro aparece a mensagem da libX11, como `Authorization required` | O `XAUTHORITY` aponta para um arquivo de outra sessão, ou o app roda como outro usuário. Abra-o pela sessão atual, com o mesmo usuário dela. |
+
+Outras falhas na abertura, como um `AV_ADDR` inválido, mostram o mesmo aviso, e o detalhe sai no terminal. Abrir o app
+com ele já aberto não é uma falha: a segunda execução termina sem aviso.
+
+O daemon não depende do display: com o app fechado, `av daemon` e a CLI continuam funcionando.
+
 ## Só a UI no navegador
 
 Para desenvolver o frontend sem o Tauri, rode o daemon e o servidor do Vite:
