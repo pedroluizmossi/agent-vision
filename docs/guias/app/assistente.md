@@ -19,7 +19,7 @@ edita arquivos pela própria CLI, e delega o que é longo, paralelo ou merece re
 
 No **Início**, escolha **Orquestrar**. No **Chat**, use **Planejar com agents** para aproveitar o rascunho atual. Você também pode abrir **Orquestração → Novo plano**. Escolha o projeto ou informe o nome na mensagem, descreva a entrega e envie. As instruções exibidas acompanham o objetivo. A conversa usa o nível de autonomia do Assistente. A proposta de plano exige aprovação mesmo no nível total.
 
-A **Central de orquestração** reúne os planos com execução coordenadora dos projetos no escopo selecionado. A paleta de comandos também abre a central. **Pedem atenção** inclui autorizações, revisões, bloqueios e correções. Planos pausados continuam em aberto. **Encerrados** mostra aceitos e cancelados.
+A **Central de orquestração** reúne os planos com execução coordenadora dos projetos no escopo selecionado. A paleta de comandos também abre a central. **Pedem atenção** inclui autorizações, revisões, bloqueios e correções. Planos pausados continuam em aberto. **Encerrados** mostra aceitos e cancelados. Se a lista ou um plano não puder ser lido, a central mostra o erro com **Tentar de novo**. Um plano que já estava na tela continua visível, com o aviso de que pode estar desatualizado.
 
 Cada plano é um cartão, e o que ele espera de você vem primeiro:
 

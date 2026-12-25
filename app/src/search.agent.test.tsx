@@ -87,6 +87,27 @@ test("busca pela paleta abre a tela de resultados e leva à tarefa", async () =>
   await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${task.id}`));
 });
 
+test("a busca mostra o título de uma tarefa renomeada, e não a primeira linha do pedido", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "search").mockResolvedValue([{ task: { ...task, title: "Login da loja" }, hits: [] }]);
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/search?q=login"] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+
+  const results = within(await screen.findByRole("list", { name: "Resultados da busca" }));
+  expect(await results.findByText("implementador: Login da loja")).toBeTruthy();
+  expect(results.queryByText(/corrigir o login quebrado/)).toBeNull();
+});
+
 test("busca mostra as sessões locais das CLIs e leva à sessão", async () => {
   const project = { id: "p1", name: "meu app", path: "/projetos/meu-app", created_at: "2026-11-24T00:00:00Z" };
   const session = {
