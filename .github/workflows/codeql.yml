@@ -1,0 +1,61 @@
+name: CodeQL
+
+# Análise de segurança do código (aba Security do GitHub). Substitui a configuração padrão do code scanning, que não
+# deixa escolher o que roda em cada evento: as duas não convivem, então não ligue a padrão de novo.
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  schedule:
+    # Segundas, 06:23 UTC. Repassa todo o código com as consultas novas do CodeQL.
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+# Num PR, um push novo cancela a análise anterior. Na master, a que está rodando termina.
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, javascript-typescript, python]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+
+  # O Rust leva uns 17 minutos, o dobro do CI: fica fora dos PRs e roda na master e toda semana. Para analisar um
+  # branch antes do merge, rode este workflow à mão nele.
+  analyze-rust:
+    name: CodeQL (rust)
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: rust
+          build-mode: none
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:rust

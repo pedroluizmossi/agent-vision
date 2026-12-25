@@ -111,6 +111,21 @@ mesma branch cancela a execução anterior.
 | **Tauri (shell do app)** | Instala `libgtk-4-dev` e `libx11-dev` e roda `cargo clippy --locked -p agent-vision-app --all-targets` e `cargo test --locked -p agent-vision-app` com o `dist` do frontend (o `generate_context!` embute o frontend). |
 | **Tauri (shell do app, Windows)** | `cargo clippy` e `cargo test` do `agent-vision-app` no Windows, que compila o daemon embutido junto. |
 
+### Análise de segurança (CodeQL)
+
+`.github/workflows/codeql.yml` procura falhas de segurança e mostra os alertas na aba **Security** do GitHub.
+Não é um check obrigatório para o merge.
+
+| Linguagem | Quando roda |
+| --- | --- |
+| JavaScript/TypeScript, Python e GitHub Actions | Em todo PR, em todo push na `master` e toda semana |
+| Rust | Em todo push na `master` e toda semana. Leva uns 17 minutos, por isso fica fora dos PRs |
+
+Um alerta novo de Rust só aparece depois do merge. Para conferir antes, rode a análise no seu branch:
+`gh workflow run codeql.yml --ref <branch>`.
+
+Não ligue a configuração padrão do code scanning no GitHub: ela conflita com este workflow.
+
 ## Carga sintética do SQLite
 
 Rode `cargo run --release -p av-core --example carga -- medio` na raiz.
