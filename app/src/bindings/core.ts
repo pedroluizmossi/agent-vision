@@ -1016,7 +1016,11 @@ message_id?: string, } | { "type": "rewound", to: number,
 /**
  * Os arquivos que voltaram junto.
  */
-files?: Array<string>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "terminal", open: boolean, } | { "type": "cli_turn", 
+files?: Array<string>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "panel_refused", problems: Array<string>, 
+/**
+ * Qual correção esta é, desde a última mensagem, e quantas cabem.
+ */
+attempt: number, max: number, } | { "type": "terminal", open: boolean, } | { "type": "cli_turn", 
 /**
  * O aviso da tarefa em segundo plano que acabou, nas palavras da CLI.
  */
@@ -2815,7 +2819,11 @@ message_id?: string, } | { "type": "rewound", to: number,
 /**
  * Os arquivos que voltaram junto.
  */
-files?: Array<string>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "terminal", open: boolean, } | { "type": "cli_turn", 
+files?: Array<string>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "panel_refused", problems: Array<string>, 
+/**
+ * Qual correção esta é, desde a última mensagem, e quantas cabem.
+ */
+attempt: number, max: number, } | { "type": "terminal", open: boolean, } | { "type": "cli_turn", 
 /**
  * O aviso da tarefa em segundo plano que acabou, nas palavras da CLI.
  */

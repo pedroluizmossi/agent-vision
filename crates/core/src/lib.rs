@@ -37,6 +37,7 @@ pub mod model;
 pub mod nofollow;
 pub mod orchestration;
 pub mod orchestration_profiles;
+pub mod panels;
 pub mod paths;
 pub mod process;
 pub mod questions;

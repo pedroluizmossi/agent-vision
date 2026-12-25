@@ -389,7 +389,7 @@ impl Runner {
             return self.end_waiting(TaskStatus::Cancelled, Some("o plano foi pausado ou a atribuição mudou durante a espera".into()));
         }
         // Só o turno que responde ao usuário libera o conserto depois do diagnóstico.
-        let by_user = !self.cli_turn && !self.recovering && self.turn.deliveries.is_empty();
+        let by_user = !self.cli_turn && !self.recovering && self.turn.deliveries.is_empty() && self.turn.panel.is_none();
         if let Err(error) = self.mgr.begin_work(id, by_user) {
             tracing::error!(task = %id, %error, "não foi possível registrar o início do trabalho");
         }
@@ -827,11 +827,15 @@ impl Runner {
         // A segunda abertura após perder a sessão ainda responde à mesma mensagem.
         if !self.cli_turn && !self.missing_session {
             // No modo por turno a CLI não recebe o id: sem ele no log, o app não oferece voltar a esta mensagem.
-            if self.turn.deliveries.is_empty() && self.mgr.live_enabled(spec.agent) {
+            if self.turn.deliveries.is_empty() && self.turn.panel.is_none() && self.mgr.live_enabled(spec.agent) {
                 self.turn.message_id = Some(Uuid::new_v4().to_string());
             }
             self.emit(match self.turn.deliveries.clone() {
                 items if !items.is_empty() => EventKind::Delivery { items },
+                _ if self.turn.panel.is_some() => {
+                    let crate::panels::Refused { problems, attempt, max } = self.turn.panel.clone().expect("conferido acima");
+                    EventKind::PanelRefused { problems, attempt, max }
+                }
                 _ => EventKind::UserMessage {
                     text: self.turn.prompt.clone(), attachments: self.turn.attachments.clone(), message_id: self.turn.message_id.clone(),
                 },
@@ -1833,7 +1837,7 @@ impl Runner {
         let mut text = self.task.summary.clone().unwrap_or_default();
         for event in events.iter().rev() {
             match &event.kind {
-                EventKind::UserMessage { .. } | EventKind::Rewound { .. } | EventKind::Delivery { .. } | EventKind::Status { .. } => break,
+                EventKind::UserMessage { .. } | EventKind::Rewound { .. } | EventKind::Delivery { .. } | EventKind::PanelRefused { .. } | EventKind::Status { .. } => break,
                 EventKind::Stderr { line } => text.push_str(&format!("\n{line}")),
                 EventKind::Error { message } => text.push_str(&format!("\n{message}")),
                 EventKind::Result { text: Some(t), is_error: true, .. } => text.push_str(&format!("\n{t}")),

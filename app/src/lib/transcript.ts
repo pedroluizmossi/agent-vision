@@ -82,6 +82,8 @@ export interface TranscriptMetadata {
   permissions?: PermissionEntry[];
   /** Avisos do daemon no turno. */
   notices?: NoticeLine[];
+  /** O turno foi aberto pelo daemon para o agent corrigir um painel da resposta anterior. */
+  panelFix?: { problems: string[]; attempt: number; max: number };
   /** O plano inteiro que o agent mandou neste turno (o `todo_list` do Codex); o último vale. */
   plan?: PlanItem[];
   /** Dá para voltar a esta mensagem do usuário: o `seq` dela no log (ADR 0059). */
@@ -200,6 +202,16 @@ export function createTranscript() {
         pendingWithoutId = [];
         const { message } = ensureAssistant(e);
         message.metadata = { ...message.metadata, deliveries: e.items };
+        break;
+      }
+      case "panel_refused": {
+        // Quem chamou o agent foi o daemon, para ele corrigir um painel (ADR 0065).
+        turns++;
+        assistant = null;
+        turn = null;
+        pendingWithoutId = [];
+        const { message } = ensureAssistant(e);
+        message.metadata = { ...message.metadata, panelFix: { problems: e.problems, attempt: e.attempt, max: e.max } };
         break;
       }
       case "cli_turn": {

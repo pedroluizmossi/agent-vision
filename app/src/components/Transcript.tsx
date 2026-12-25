@@ -186,6 +186,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
               >
                 {metadataOf(m)?.section && <SectionDivider section={metadataOf(m)!.section!} />}
                 {metadataOf(m)?.deliveries && <DeliveryRow items={metadataOf(m)!.deliveries!} taskLabel={taskLabel} taskFace={taskFace} />}
+                {metadataOf(m)?.panelFix && <PanelFixRow fix={metadataOf(m)!.panelFix!} />}
                 {metadataOf(m)?.cliTurn && <CliTurnRow summary={metadataOf(m)!.cliTurn!.summary} />}
                 {m.role === "assistant" && face}
                 {m.role === "user" ? (
@@ -331,6 +332,22 @@ function CliTurnRow({ summary }: { summary?: string }) {
 }
 
 /** Aviso do agent-vision no meio do turno (o turno rodou sem a sessão viva, um comando foi encerrado). */
+/** O daemon pediu a correção de um painel: a linha abre os problemas que o agent recebeu. */
+function PanelFixRow({ fix }: { fix: { problems: string[]; attempt: number; max: number } }) {
+  const { t } = useTranslation();
+  return (
+    <details className="text-muted-fg text-xs">
+      <summary className="flex cursor-pointer items-center gap-2">
+        <WrenchIcon aria-hidden className="size-3.5 shrink-0" />
+        {t("agentPanel.fix", { attempt: fix.attempt, max: fix.max })}
+      </summary>
+      <ul className="mt-1 list-disc space-y-0.5 pl-9 wrap-anywhere">
+        {fix.problems.map((problem) => <li key={problem}>{problem}</li>)}
+      </ul>
+    </details>
+  );
+}
+
 function NoticeRow({ notice }: { notice: NoticeLine }) {
   const { t } = useTranslation();
   return (

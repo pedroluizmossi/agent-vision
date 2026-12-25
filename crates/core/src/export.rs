@@ -95,6 +95,14 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
                 let _ = writeln!(out);
                 last_speaker = "";
             }
+            EventKind::PanelRefused { problems, .. } => {
+                let _ = writeln!(out, "> _O painel tinha erro, e o agent-vision pediu a correção:_");
+                for problem in problems {
+                    let _ = writeln!(out, "> - {problem}");
+                }
+                let _ = writeln!(out);
+                last_speaker = "";
+            }
             EventKind::Rewound { .. } => {
                 let _ = writeln!(out, "> _A conversa voltou a uma mensagem anterior: o que veio depois dela, até aqui, saiu do contexto do agent._\n");
                 last_speaker = "";

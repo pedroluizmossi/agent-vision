@@ -207,6 +207,10 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   retroativo**: o que já existia quando ela foi ligada nunca dispara, e uma versão da demanda que já abriu
   execução não abre outra. Em `simulate`, nada inicia.
 - `orchestration_profiles.rs` (ADR 0046): perfis e etapas da orquestração (`per_task` e `on_finish`).
+- `panels.rs` + `manager/panels.rs` (ADR 0065): os painéis que o agent monta na resposta. O catálogo é o do app
+  (`app/src/components/json-render/catalog.ts`): mudou? Rode, em `app/`, `UPDATE_PANEL_CATALOG=1 pnpm vitest run src/json-render-catalog.test.ts`
+  e atualize `docs/referencia/paineis.md`. O que o app conserta sozinho não é erro ali. **Nenhuma mensagem sai de um painel sem clique**, e
+  HTML do agent só no `Preview`, isolado.
 - `handoff.rs` (ADR 0049): continuar a conversa em outra CLI. O que passa de uma para a outra vai nas instruções
   da tarefa nova, **como dado entre `<data>` e com teto de tamanho**.
 - `benchmarks.rs` (+ `benchmarks.rs` do daemon, que faz as chamadas): benchmarks e preços do Artificial Analysis,

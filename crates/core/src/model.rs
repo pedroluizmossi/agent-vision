@@ -1316,6 +1316,14 @@ pub enum EventKind {
     Delivery {
         items: Vec<DeliveryItem>,
     },
+    /// O turno foi aberto pelo daemon para o agent corrigir um painel que ele montou com erro (ADR 0065). Vai no lugar do
+    /// `UserMessage`.
+    PanelRefused {
+        problems: Vec<String>,
+        /// Qual correção esta é, desde a última mensagem, e quantas cabem.
+        attempt: u32,
+        max: u32,
+    },
     /// A conversa passou para o terminal (`open`) ou voltou ao app: o que fica entre os dois veio de lá
     /// (ADR 0019).
     Terminal {

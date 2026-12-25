@@ -76,6 +76,8 @@
 //!   ao reabrir e no desligamento. As regras estão no `//!` de `live.rs`.
 //! - **Entregas** (`deliveries`, ADR 0022): o resultado de toda subtarefa invocada por `delegate`/`send` vai a
 //!   quem a invocou. As regras estão no `//!` de `manager/deliveries.rs`.
+//! - **Painéis com erro** (ADR 0065): o fim do turno confere os painéis da resposta e pode abrir outro para o agent
+//!   corrigir. As regras estão no `//!` de `manager/panels.rs`.
 //! - **Desligamento:** `Manager::shutdown` pede `end_session` aos processos vivos, encerra as CLIs pela árvore de
 //!   processos (`process::Tree`: o grupo no Unix, o Job Object no Windows) e liga `stopping`; o
 //!   `Runner` para sem gravar o fim do turno, e a tarefa fica `running` para a subida seguinte.
@@ -100,6 +102,7 @@ mod live;
 mod local_images;
 mod login;
 mod orchestration_profiles;
+mod panels;
 mod presets;
 mod project_clone;
 mod projects;

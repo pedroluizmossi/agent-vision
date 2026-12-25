@@ -31,13 +31,17 @@ Ao clicar num botão de enviar, o que você preencheu vai para o agent como uma 
   acesso.
 - **Nada sai sem clique.** Um botão pode mandar uma mensagem na conversa ou mudar o próprio painel. Leia a mensagem enviada
   como leria uma sua: foi o agent quem escreveu o texto do botão.
-- **Painel com erro não aparece pela metade.** O app mostra o motivo e o texto recebido.
+- **Painel com erro volta para o agent.** Se faltar um elemento, um arquivo ou o botão que envia o formulário, o agent-vision
+  pede a correção num turno a mais. A conversa mostra “O painel tinha erro, e o agent recebeu o pedido de correção”; abra a
+  linha para ver os problemas. São até duas correções seguidas, e `AV_PANEL_FIXES` [muda esse limite](ambiente.md).
+- **Você passa na frente.** Se houver uma mensagem sua na fila, ela sai no lugar da correção.
 
 ## Limites de hoje
 
 - Só o app desenha. Na CLI `av` e na exportação, o bloco aparece como JSON; por isso as instruções pedem uma conclusão em texto
   antes dele.
-- Quem confere o painel é o app, no fim da resposta. O agent não fica sabendo que ele foi recusado.
+- A correção só vale nas suas conversas e tarefas. Subtarefas, revisões, bots, workflows e itens planejados ficam de fora.
+- O painel com erro continua no histórico, acima do corrigido.
 - O que você preencheu e ainda não enviou se perde ao recarregar a página.
 - Um painel já respondido continua ativo e pode ser enviado de novo.
 

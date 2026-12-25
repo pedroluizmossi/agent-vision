@@ -1836,6 +1836,19 @@ impl Store {
         )
     }
 
+    /// O evento que abriu o último turno e as mensagens do agent desde ele, em ordem.
+    pub(crate) fn turn_messages(&self, task_id: Uuid) -> anyhow::Result<Vec<TaskEvent>> {
+        json_rows(
+            &self.read(),
+            "SELECT data FROM events WHERE task_id = ?1
+             AND seq >= IFNULL((SELECT MAX(seq) FROM events WHERE task_id = ?1
+                 AND json_extract(data, '$.type') IN ('user_message', 'delivery', 'panel_refused', 'cli_turn', 'terminal')), 0)
+             AND json_extract(data, '$.type') IN ('user_message', 'delivery', 'panel_refused', 'cli_turn', 'terminal', 'message')
+             ORDER BY seq",
+            [task_id.to_string()],
+        )
+    }
+
     /// Filtra antes do limite para que ferramentas longas não escondam as mensagens da conversa.
     pub(crate) fn tail_messages(&self, task_id: Uuid, n: usize) -> anyhow::Result<Vec<TaskEvent>> {
         json_rows(

@@ -98,6 +98,7 @@ impl Manager {
     pub(super) fn turn_ended(&self, task: &Task, work_done: bool) {
         self.settled(task, work_done);
         self.deliver(task.id);
+        self.fix_panel(task);
         self.deliver_queued(task.id);
         if task.status.succeeded() && (task.parent_id.is_none() || task.meta.contains_key(crate::assistant::META_FROM)) {
             self.resume_lead(task.id);

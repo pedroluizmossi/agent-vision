@@ -39,6 +39,20 @@ test("o formulário do painel só manda a mensagem no clique", async () => {
   expect(send.mock.calls[0]!.slice(0, 2)).toEqual(["t1", "Nome: Ana"]);
 });
 
+test("a correção pedida pelo daemon aparece como aviso, e não como mensagem do usuário", async () => {
+  const at = "2026-12-01T00:00:00Z";
+  const messages = createTranscript().update([
+    { seq: 1, ts: at, type: "user_message", text: "mostre" },
+    { seq: 2, ts: at, type: "message", text: "primeira" },
+    { seq: 3, ts: at, type: "panel_refused", problems: ["o filho `x` não existe"], attempt: 1, max: 2 },
+    { seq: 4, ts: at, type: "message", text: "corrigido" },
+  ]);
+  render(<QueryClientProvider client={new QueryClient()}><Transcript messages={messages} running={false} taskId="t1" /></QueryClientProvider>);
+  expect(await screen.findByText(/recebeu o pedido de correção \(1 de 2\)/)).toBeTruthy();
+  expect(screen.getByText("o filho `x` não existe")).toBeTruthy();
+  expect(messages.filter((m) => m.role === "user")).toHaveLength(1);
+});
+
 test("sem tarefa, o botão do painel fica desligado", async () => {
   show(fence(FORM));
   expect((await screen.findByRole<HTMLButtonElement>("button", { name: "Enviar" })).disabled).toBe(true);

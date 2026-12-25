@@ -111,6 +111,8 @@ pub(super) enum TurnOrigin {
     Terminal,
     /// O daemon, com o resultado de subtarefas e os avisos que vão de carona.
     Deliveries(Vec<crate::model::DeliveryItem>, Vec<Uuid>),
+    /// O daemon, para o agent corrigir um painel (`manager/panels.rs`).
+    Panel(crate::panels::Refused),
 }
 
 /// O que muda para a CLI entre o turno anterior e este.
@@ -487,6 +489,10 @@ impl Manager {
                 TurnOrigin::Deliveries(items, _) => items.clone(),
                 _ => Vec::new(),
             },
+            panel: match &origin {
+                TurnOrigin::Panel(refused) => Some(refused.clone()),
+                _ => None,
+            },
             // Quem abre a CLI confere na sessão (`Runner::execute`).
             code_mode: false,
             // `Manager::start` marca, como faz com as ferramentas.
@@ -494,7 +500,7 @@ impl Manager {
             asks_user: false,
         };
         let start = match origin {
-            TurnOrigin::User => TurnStart::default(),
+            TurnOrigin::User | TurnOrigin::Panel(_) => TurnStart::default(),
             TurnOrigin::Coordination(targets) => TurnStart {
                 targets, invoked_by: task.parent_id, gated: task.parent_id.is_some(), ..TurnStart::default()
             },
@@ -536,6 +542,7 @@ impl Manager {
             orchestration: None,
             attachments: Vec::new(),
             deliveries: Vec::new(),
+            panel: None,
             code_mode: false,
             subtask: false,
             asks_user: false,
