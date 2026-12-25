@@ -714,7 +714,7 @@ id: string,
  */
 parent: string | null, 
 /**
- * A chamada de ferramenta que o abriu, quando o histórico diz (Claude Code).
+ * A chamada de ferramenta que o abriu, quando a CLI diz (Claude Code e Antigravity).
  */
 call_id: string | null, 
 /**
