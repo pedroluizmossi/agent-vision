@@ -322,7 +322,7 @@ write("sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="htt
 
 // Todo caminho local escrito nas páginas precisa existir na saída.
 for (const file of published.filter((f) => !f.startsWith("docs/diagramas/") || f.endsWith("README.html"))) {
-  const html = read(DIST, file).replace(/<script>[\s\S]*?<\/script>/g, "");
+  const html = read(DIST, file).replace(/<script>[\s\S]*?<\/script[^>]*>/gi, "");
   for (const [, href] of html.matchAll(/\s(?:href|src|poster)="([^"]+)"/g)) {
     if (/^(?:[a-z]+:|\/\/|#)/i.test(href)) continue;
     const target = posix.normalize(posix.join(posix.dirname(file), decodeURI(decode(href)).split("#")[0]));
