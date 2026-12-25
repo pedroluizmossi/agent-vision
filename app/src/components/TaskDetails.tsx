@@ -9,7 +9,7 @@ import { StatusBadge } from "./StatusBadge";
 import { CopyButton } from "./CopyButton";
 import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
 import { runningBackground } from "@/lib/background";
-import { useAgents, useModelName, useTaskEvents } from "@/lib/daemon";
+import { useAgentFeature, useAgents, useModelName, useTaskEvents } from "@/lib/daemon";
 import { cost, count } from "@/lib/format";
 import { descendants } from "@/lib/task-tree";
 import { BotOriginMeta } from "./bots/BotOrigin";
@@ -34,6 +34,7 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
+  const has = useAgentFeature();
   const model = task.model_used ?? task.model;
   const allAccounts = useAgents().data?.find((a) => a.kind === task.agent)?.accounts;
   const showAccount = !!task.account && allAccounts !== undefined && (allAccounts.length !== 1 || allAccounts[0]!.name !== task.account);
@@ -55,7 +56,7 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
   const cacheHit = detailTokens && task.tokens ? cacheHitPercent(task.tokens) : null;
 
   return (
-    <ConversationDetails cwd={task.cwd} worktree={task.worktree} messages={messages} taskId={task.id} running={task.status === "running"} subagentsAlive={alive}
+    <ConversationDetails cwd={task.cwd} worktree={task.worktree} messages={messages} taskId={task.id} running={task.status === "running"} subagentsAlive={alive} stopSubagentsIn={has(task.agent, "stop_background") ? task.id : undefined}
       identity={
         <div className="flex items-center gap-2">
           <TaskFace task={task} size="md" status={task.status} metadata />

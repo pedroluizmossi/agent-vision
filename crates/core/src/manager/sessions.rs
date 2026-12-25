@@ -342,12 +342,14 @@ impl Manager {
         Ok(crate::comms::session_view(&self.inner.store, agent, id)?)
     }
 
-    /// Comunicação de uma tarefa do av: a tarefa que a delegou e as subtarefas.
+    /// Comunicação de uma tarefa do av: a tarefa que a delegou, as subtarefas e os subagentes da CLI.
     pub fn task_comms(&self, id: Uuid) -> Result<crate::comms::CommsView> {
         let task = self.get_task(id)?;
         let tree = self.inner.store.tree(task.root())?;
         let messages = self.delivery_messages(&tree)?;
-        Ok(crate::comms::task_view(&task, &tree, messages))
+        let mut view = crate::comms::task_view(&task, &tree, messages);
+        crate::comms::add_subagents(&mut view, task.spec.agent, &self.cli_subagents(id)?);
+        Ok(view)
     }
 
     /// O que as tarefas da árvore disseram umas às outras: entregas, instruções, relatórios e avisos.
@@ -364,8 +366,12 @@ impl Manager {
         use crate::comms::NodeRef;
         match node {
             NodeRef::Task { id } => {
-                let tree = self.tree(*id)?;
-                crate::comms::task_tree(&tree, self.delivery_messages(&tree)?).ok_or(ManagerError::NotFound(*id))
+                let tasks = self.tree(*id)?;
+                let mut tree = crate::comms::task_tree(&tasks, self.delivery_messages(&tasks)?).ok_or(ManagerError::NotFound(*id))?;
+                for task in &tasks {
+                    crate::comms::add_subagents_to_tree(&mut tree, task.id, task.spec.agent, &self.cli_subagents(task.id)?);
+                }
+                Ok(tree)
             }
             NodeRef::Session { agent, id } => {
                 let mut tree = crate::comms::session_tree(&self.inner.store, *agent, id)?;

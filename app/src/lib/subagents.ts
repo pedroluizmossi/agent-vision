@@ -4,7 +4,7 @@ import { messageText, metadataOf } from "./transcript";
 
 export type SubagentStatus = "running" | "completed" | "failed" | "stopped";
 
-/** Um subagente interno aberto pela própria CLI (Claude Code, Codex, Oh My Pi) ao longo da conversa. */
+/** Um subagente interno aberto pela própria CLI (Claude Code, Codex, Oh My Pi, Antigravity) ao longo da conversa. */
 export interface ConversationSubagent {
   /** ID da chamada de ferramenta (`tool-call`) que abriu o subagente. */
   id: string;
@@ -21,6 +21,8 @@ export interface ConversationSubagent {
   /** Quantas chamadas de ferramenta esse subagente fez (quando a CLI informa `parent`). */
   tools: number;
   status: SubagentStatus;
+  /** As sessões que a chamada diz ter aberto: os subagentes dela no histórico da CLI (`lib/cli-subagents.ts`). */
+  sessions: string[];
 }
 
 type ToolCallPart = Extract<UIMessage["parts"][number], { type: "tool-call" }>;
@@ -28,6 +30,14 @@ type ToolResultPart = Extract<UIMessage["parts"][number], { type: "tool-result" 
 
 /** A resposta do `Agent` do Claude Code em segundo plano: só avisa que ele começou, com o id dele. */
 const ASYNC_LAUNCH = /^\s*Async agent launched/;
+
+/** `threads` (Codex) e `conversationIds` (Antigravity) nos argumentos, e o id na resposta do Claude Code em segundo plano. */
+export function openedSessions(name: string, input: unknown, result: ToolResultPart | undefined): string[] {
+  const args = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const ids = [args.threads, args.conversationIds].flatMap((value) => (Array.isArray(value) ? value : []));
+  const launched = result && launch(name, result)?.agentId;
+  return [...ids, launched].filter((id): id is string => typeof id === "string" && id !== "");
+}
 
 /**
  * A resposta da chamada só confirma que o subagente começou, e o trabalho dele segue depois dela: sempre no
@@ -114,6 +124,7 @@ export function conversationSubagents(
         worker: parsed.worker,
         tools: toolCounts.get(call.id) ?? 0,
         status,
+        sessions: openedSessions(call.name, call.input, result),
       });
     }
   }

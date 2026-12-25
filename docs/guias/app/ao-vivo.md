@@ -94,7 +94,9 @@ Os **ajudantes** de um cartão ficam numa faixa dentro dele, e não como cartõe
 
 - os subagents de uma sessão local: as sessões filhas mexidas na mesma janela, de qualquer nível, no
   máximo 12;
-- as subtarefas de uma tarefa: as ativas e as que terminaram nos últimos 5 min.
+- as subtarefas de uma tarefa ou de um chat: as ativas e as que terminaram nos últimos 5 min;
+- os [subagentes que a CLI abriu](tarefa.md#subagentes-da-cli) na tarefa ou no chat (a ferramenta `Agent` do Claude Code,
+  por exemplo), pelo mesmo tempo. O clique abre a conversa dele ao lado da conversa da tarefa.
 
 A faixa começa aberta, com uma linha para cada ajudante: a última coisa que fez, o modelo ou agent, o
 tempo e o link para a tela dele. Recolhida, mostra só a contagem e um ponto por ajudante (cheio
@@ -105,8 +107,7 @@ ajudante.
 - **Subtarefas como cartões** (a escolha fica em `av.live.subtaskCards`, desligada por padrão) dá
   também um cartão próprio a cada subtarefa. Uma subtarefa cuja mãe já terminou sempre aparece como
   cartão.
-- Os subagents internos da CLI de uma tarefa (a ferramenta Agent, por exemplo) continuam só como linha
-  de ferramenta no cartão da tarefa.
+- Um subagente da CLI não é uma tarefa do agent-vision: não ganha cartão próprio nem conta nos limites de subtarefas.
 
 ## Serviços
 

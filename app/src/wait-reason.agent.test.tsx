@@ -60,6 +60,6 @@ test("a tarefa rodando diz que espera o segundo plano, sem o botão de começar 
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [`/tasks/${background.id}`] }))} /></QueryClientProvider>);
-  expect((await screen.findAllByText("esperando um comando em segundo plano")).length).toBeGreaterThan(0);
+  expect((await screen.findAllByText("esperando o que roda em segundo plano")).length).toBeGreaterThan(0);
   expect(screen.queryByRole("button", { name: "Começar agora" })).toBeNull();
 });

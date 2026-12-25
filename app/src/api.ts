@@ -180,8 +180,8 @@ import type {
 } from "@/bindings/core";
 import type { BenchmarkCache, BenchmarkTier, ModelBenchmark } from "@/bindings/core";
 export type { BenchmarkCache, BenchmarkTier, ModelBenchmark, UsageRecalculated };
-import type { BackgroundCommand, BackgroundTask, ChatKind, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
-export type { BackgroundCommand, BackgroundTask, ChatKind, PlanItem, PlanStatus, StopReason, ToolImage };
+import type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
+export type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, PlanItem, PlanStatus, StopReason, ToolImage };
 import type { ProjectOrigin, PullReport } from "@/bindings/core";
 import type { Feature, McpServer, McpState, RewindPreview } from "@/bindings/core";
 export type { Feature, McpServer, McpState, RewindPreview };
@@ -1586,6 +1586,10 @@ export const api = {
   task: (id: string) => request<Task>(`/tasks/${id}`),
   /** A tarefa raiz e todas as subtarefas delegadas a partir dela, da mais antiga à mais nova. */
   taskTree: (id: string) => request<Task[]>(`/tasks/${id}/tree`),
+  /** Os subagentes que a CLI abriu na tarefa, do histórico dela. */
+  taskSubagents: (id: string) => request<CliSubagent[]>(`/tasks/${id}/subagents`),
+  taskSubagentConversation: (id: string, subagent: string) =>
+    request<ConversationEvent[]>(`/tasks/${id}/subagents/${encodeURIComponent(subagent)}`),
   taskCounts: (filter: TaskFilter = {}) => {
     const params = filterParams(filter).toString();
     return request<TaskCounts>(`/tasks/counts${params ? `?${params}` : ""}`);

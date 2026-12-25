@@ -23,3 +23,12 @@ export function runningBackground(task: Pick<Task, "status">, events: readonly T
   }
   return current.map((item) => ({ ...item, since: since.get(item.task_id)! }));
 }
+
+/** O que segura o turno: comandos, subagentes ou os dois. Sem a lista (a CLI ainda não a mandou), comandos. */
+export function backgroundKind(items: readonly Pick<BackgroundTask, "kind">[]): "command" | "subagent" | "both" {
+  const subagents = items.filter(isSubagent).length;
+  return subagents === 0 ? "command" : subagents === items.length ? "subagent" : "both";
+}
+
+/** O que está em segundo plano é um subagente da CLI, e não um comando. */
+export const isSubagent = (item: Pick<BackgroundTask, "kind">) => item.kind === "local_agent";

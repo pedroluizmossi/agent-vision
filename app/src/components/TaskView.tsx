@@ -61,12 +61,15 @@ import { taskRoots } from "./ChangedFiles";
 import { runDir } from "@/lib/run-command";
 import { Composer } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
+import { SubagentPanel } from "./SubagentPanel";
+import { SubagentScope, useSubagents, type SubagentRoute } from "./SubagentScope";
 import { TranscriptLevelMenu } from "./TranscriptLevelMenu";
 import { useBotRequests } from "./BotRequestCards";
 
-export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) {
+export function TaskView({ task, events, subagent }: { task: Task; events: TaskEvent[]; subagent?: SubagentRoute }) {
   const { t } = useTranslation();
   const chat = useTaskChat(task, events);
+  const subagents = useSubagents(task, chat.messages, events, subagent);
   const setFilesOpen = (open: boolean) => update((state) => ({ ...state, filesOpen: open }));
   const filesTrigger = useRef<HTMLButtonElement>(null);
   const detailsTrigger = useRef<HTMLButtonElement>(null);
@@ -160,6 +163,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const iconButton = HEADER_ICON_BUTTON;
 
   return (
+    <SubagentScope scope={subagents.scope} moved={subagents.moved}>
     <section className="relative flex min-h-0 min-w-0">
       {/* Coluna `minmax(0,1fr)`: o campo segue a largura do transcript via `--av-transcript-w` sem redesenhar no arrasto. */}
       <div ref={columnHost} className="grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,max-content)_minmax(min(20%,4rem),1fr)_minmax(0,max-content)]">
@@ -327,7 +331,9 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
       />}
       </div>
 
-      {detailsOpen && (
+      {subagents.opened ? (
+        <SubagentPanel key={subagents.opened.key} task={task} row={subagents.opened} onClose={subagents.close} />
+      ) : detailsOpen && (
         <TaskSidePanel
           id="task-details"
           label={t("task.details")}
@@ -342,6 +348,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         />
       )}
     </section>
+    </SubagentScope>
   );
 }
 

@@ -93,7 +93,8 @@ atualizar o catálogo não recalcula o histórico ([ADR 0015](../contribuir/deci
 Os subagentes também são indexados: os do Claude Code (`<sessão>/subagents/agent-*.jsonl`), os
 do Codex (rollouts com `thread_source: "subagent"`) e os do Oh My Pi (ferramenta `task` e workers do
 `vibe_spawn`, em `<sessão>/<nome>.jsonl`). O uso deles soma na sessão que os criou, sem contar como
-outra sessão nem aparecer na lista de sessões; os de tarefas do av ficam de fora, como a tarefa.
+outra sessão nem aparecer na lista de sessões; os de tarefas do av ficam de fora, como a tarefa. Eles aparecem na [tela da tarefa](../guias/app/tarefa.md#subagentes-da-cli) por
+uma leitura à parte, que não soma uso nem custo.
 
 Até a versão 0.24, um turno do Codex na sessão viva contava só a última chamada ao modelo, e o custo estimado saía
 abaixo do real. O que já foi gravado não é recalculado: o log não guarda o total de cada turno. Da atualização em

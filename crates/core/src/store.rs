@@ -1899,6 +1899,18 @@ impl Store {
         Ok(tasks.into_iter().filter(|t| !t.status.is_idle() || t.finished_at.unwrap_or(t.created_at) >= since).collect())
     }
 
+    /// As sessões da CLI que a tarefa abriu depois do evento `after`, na ordem.
+    pub(crate) fn session_ids_after(&self, task_id: Uuid, after: u64) -> anyhow::Result<Vec<String>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare_cached(
+            "SELECT json_extract(data, '$.session_id') FROM events
+             WHERE task_id = ?1 AND seq > ?2 AND json_extract(data, '$.type') = 'session_started'
+               AND json_extract(data, '$.session_id') IS NOT NULL ORDER BY seq",
+        )?;
+        let rows = stmt.query_map(params![task_id.to_string(), after as i64], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     /// O último evento da tarefa com esta tag `type` do [`crate::model::EventKind`] (`terminal`,
     /// `session_started`...), sem ler os outros.
     pub fn last_event_of_type(&self, task_id: Uuid, kind: &str) -> anyhow::Result<Option<TaskEvent>> {

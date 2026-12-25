@@ -1,0 +1,107 @@
+// Os subagentes que a CLI da tarefa abriu, pelo histórico dela (`GET /api/tasks/{id}/subagents`), e a ligação de cada
+// um com a chamada da conversa que o abriu. O daemon não avisa pelo WebSocket: a lista é relida enquanto a tarefa roda.
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { api, isIdle, type CliSubagent, type Task, type TaskStatus } from "@/api";
+import type { ConversationSubagent, SubagentStatus } from "./subagents";
+import { transcriptMessages } from "./transcript";
+
+/** De quanto em quanto tempo a lista é relida com a tarefa rodando. */
+const REFRESH_MS = 3_000;
+
+export const SUBAGENT_DOT: Record<SubagentStatus, TaskStatus> = {
+  running: "running",
+  completed: "completed",
+  failed: "failed",
+  stopped: "cancelled",
+};
+
+const EMPTY: CliSubagent[] = [];
+
+export function useCliSubagents(task: Pick<Task, "id" | "status">): CliSubagent[] {
+  const running = !isIdle(task.status);
+  return useQuery({
+    // Com o estado na chave, o fim do turno relê a lista uma última vez.
+    queryKey: ["cli-subagents", task.id, running],
+    queryFn: () => api.taskSubagents(task.id),
+    refetchInterval: running ? REFRESH_MS : false,
+    placeholderData: (previous, query) => (query?.queryKey[1] === task.id ? previous : undefined),
+    staleTime: REFRESH_MS,
+    retry: false,
+  }).data ?? EMPTY;
+}
+
+/** A conversa de um subagente: relida quando a lista diz que ele gravou algo novo. */
+export function useCliSubagentConversation(taskId: string, subagent: CliSubagent) {
+  return useQuery({
+    queryKey: ["cli-subagent-conversation", taskId, subagent.id, subagent.last_event_at, subagent.state, subagent.last?.text],
+    queryFn: async () => {
+      const events = await api.taskSubagentConversation(taskId, subagent.id);
+      const fallback = subagent.started_at ?? subagent.last_event_at;
+      return transcriptMessages(events.map((event, seq) => ({ ...event, seq, ts: event.ts ?? fallback })));
+    },
+    placeholderData: keepPreviousData,
+    staleTime: Infinity,
+    gcTime: 10_000,
+    retry: false,
+  });
+}
+
+/**
+ * Os subagentes que uma chamada abriu. O id da chamada (Claude Code) ou o da sessão (Codex, Antigravity e o Claude Code
+ * em segundo plano) não erram; o nome (Oh My Pi) é único na conversa, porque é o nome do arquivo dele.
+ */
+export function subagentsOf(call: Pick<ConversationSubagent, "id" | "sessions" | "names">, list: readonly CliSubagent[]): CliSubagent[] {
+  const exact = list.filter((s) => s.call_id === call.id || call.sessions.includes(s.id));
+  if (exact.length > 0 || call.sessions.length > 0) return exact;
+  return list.filter((s) => !s.call_id && s.name != null && call.names.includes(s.name));
+}
+
+/** O estado: o fim gravado no histórico vale mais; sem ele, o resultado da chamada, que às vezes chega antes. */
+export function subagentStatus(subagent: CliSubagent, call?: ConversationSubagent): SubagentStatus {
+  if (subagent.state === "completed" || subagent.state === "failed") return subagent.state;
+  return call && (call.status === "completed" || call.status === "failed") ? call.status : subagent.state;
+}
+
+/** Quanto ele trabalhou até agora, em ms. */
+export function subagentDuration(subagent: CliSubagent, status: SubagentStatus, now: number): number | null {
+  if (!subagent.started_at) return null;
+  return Math.max(0, (status === "running" ? now : Date.parse(subagent.last_event_at)) - Date.parse(subagent.started_at));
+}
+
+export interface SubagentRow {
+  key: string;
+  title: string;
+  agentType: string | null;
+  names: string[];
+  status: SubagentStatus;
+  /** A chamada na conversa; sem ela, um subagente aberto por outro. */
+  call?: ConversationSubagent;
+  /** O que o histórico diz dele; sem isso não há conversa para abrir. */
+  subagent?: CliSubagent;
+}
+
+/** As linhas da lista de subagentes: as chamadas da conversa, na ordem, e depois os que só o histórico mostra. */
+export function subagentRows(calls: readonly ConversationSubagent[], list: readonly CliSubagent[]): SubagentRow[] {
+  const shown = new Set<string>();
+  const rows: SubagentRow[] = [];
+  const add = (subagent: CliSubagent, call?: ConversationSubagent, alone = false) => {
+    if (shown.has(subagent.id)) return;
+    shown.add(subagent.id);
+    rows.push({
+      key: subagent.id,
+      title: (alone ? call?.title : null) ?? subagent.title ?? subagent.name ?? subagent.agent_type ?? subagent.id,
+      agentType: subagent.agent_type ?? call?.agentType ?? null,
+      names: subagent.name ? [subagent.name] : [],
+      status: subagentStatus(subagent, call),
+      call,
+      subagent,
+    });
+  };
+  for (const call of calls) {
+    const linked = subagentsOf(call, list);
+    if (linked.length === 0) rows.push({ key: call.id, title: call.title, agentType: call.agentType, names: call.names, status: call.status, call });
+    for (const subagent of linked) add(subagent, call, linked.length === 1);
+  }
+  for (const subagent of list) add(subagent);
+  return rows;
+}

@@ -1321,3 +1321,30 @@ mod parity {
         assert!(by_live.iter().any(|e| matches!(e, EventKind::ToolCall { name, .. } if name == "agent_vision.service_propose")));
     }
 }
+
+/// Pelo esquema do `app-server` 0.179.0 (`ThreadItem`): o começo do subagent vem num item ou no outro, e às vezes nos dois.
+#[test]
+fn codex_mostra_uma_vez_a_chamada_que_abriu_o_subagent() {
+    let item = |method: &str, item: &str| format!(r#"{{"method":"item/{method}","params":{{"threadId":"s1","turnId":"t1","item":{item}}}}}"#);
+    let mut state = ParseState::default();
+    let mut live = codex::CodexLiveState::default();
+    let mut events = Vec::new();
+    for line in [
+        r#"{"method":"thread/started","params":{"thread":{"id":"s1"}}}"#.to_owned(),
+        // Sem a thread, a linha espera.
+        item("started", r#"{"type":"collabAgentToolCall","id":"c1","tool":"spawnAgent","status":"inProgress","senderThreadId":"s1","receiverThreadIds":[],"prompt":"conte","agentsStates":{}}"#),
+        item("completed", r#"{"type":"collabAgentToolCall","id":"c1","tool":"spawnAgent","status":"completed","senderThreadId":"s1","receiverThreadIds":["f1"],"prompt":"conte","agentsStates":{"f1":{"status":"running","message":null}}}"#),
+        item("completed", r#"{"type":"subAgentActivity","id":"a1","kind":"started","agentThreadId":"f1","agentPath":"/root/contar"}"#),
+        item("completed", r#"{"type":"subAgentActivity","id":"a2","kind":"started","agentThreadId":"f2","agentPath":"/root/ler"}"#),
+        item("completed", r#"{"type":"subAgentActivity","id":"a3","kind":"completed","agentThreadId":"f2","agentPath":"/root/ler"}"#),
+        item("completed", r#"{"type":"collabAgentToolCall","id":"c2","tool":"wait","status":"completed","senderThreadId":"s1","receiverThreadIds":["f1"],"prompt":null,"agentsStates":{}}"#),
+    ] {
+        events.extend(codex::read_live_line(&line, &mut state, &mut live).events);
+    }
+    let calls: Vec<_> = events.iter().filter_map(|e| match e {
+        EventKind::ToolCall { id, name, input, .. } => Some((id.clone().unwrap(), name.as_str(), input["threads"][0].as_str().unwrap())),
+        _ => None,
+    }).collect();
+    assert_eq!(calls, [("c1".to_owned(), "spawn_agent", "f1"), ("a2".to_owned(), "spawn_agent", "f2")]);
+    assert_eq!(events.iter().filter(|e| matches!(e, EventKind::ToolResult { is_error: false, .. })).count(), 2);
+}

@@ -16,7 +16,8 @@
 //!
 //! - `desktop` complementa a lista e a busca com metadados locais do Claude Desktop. A origem e o
 //!   título não mudam o arquivo que o leitor abre, nem o índice de uso.
-//! - As sessões filhas, fora da lista, abrem pelo arquivo do índice (`indexed_conversation`).
+//! - As sessões filhas, fora da lista, abrem pelo arquivo do índice (`indexed_conversation`). As que nasceram na sessão
+//!   de uma tarefa são achadas a partir dela, sem o índice nem o limite dos projetos ([`subagents`]).
 //! - Mensagens de outros agents que a CLI não grava como texto (Codex `agent_message`, Oh My Pi
 //!   `irc:incoming` e `async-result`) entram na conversa no envelope `<agent-message from kind encrypted>`,
 //!   que o app lê em `lib/agent-messages.ts`.
@@ -44,6 +45,7 @@ pub use agy::{agy_home, agy_turn};
 mod desktop;
 pub use desktop::ClaudeDesktop;
 pub(crate) use codex_edits::{annotate_codex_edits, has_codex_edits};
+pub mod subagents;
 
 #[derive(Serialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts", rename = "LocalSession")]
@@ -569,6 +571,10 @@ pub fn first_timestamp(path: &Path, cwd: Option<&str>, projects: &[String]) -> O
     if !cwd.is_some_and(|cwd| inside_projects(cwd, projects)) {
         return None;
     }
+    head_timestamp(path)
+}
+
+fn head_timestamp(path: &Path) -> Option<chrono::DateTime<chrono::Utc>> {
     let mut head = Vec::new();
     File::open(path).ok()?.take(16 * 1024).read_to_end(&mut head).ok()?;
     head.split(|b| *b == b'\n').find_map(|line| {

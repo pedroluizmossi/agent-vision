@@ -1601,3 +1601,30 @@ async fn queda_da_cli_com_um_filho_segurando_a_saida_acaba_o_turno() {
     assert_eq!(s.settled(id).await.status, TaskStatus::Failed);
     assert!(start.elapsed() < Duration::from_secs(6), "levou {:?}", start.elapsed());
 }
+
+/// O que segue em segundo plano continua trabalhando mesmo sem ter gravado nada neste turno: a CLI abre um turno quando o
+/// primeiro subagente acaba, com os outros no meio. O que ficou de um turno anterior, não.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn subagente_quieto_so_trabalha_se_a_cli_o_tem_em_segundo_plano() {
+    use av_core::sessions::subagents::CliSubagentState::{Running, Stopped};
+    let s = Live::new(limits(4));
+    let root = s.dir.path().join("contas");
+    s.mgr.set_session_homes(av_core::sessions::Homes { claude: vec![root.join("claude")], codex: root.join("codex"), omp: root.join("omp"), agy: root.join("agy") });
+    let dir = root.join("claude/projects/-proj");
+    std::fs::create_dir_all(dir.join("sessao-viva/subagents")).unwrap();
+    std::fs::write(dir.join("sessao-viva.jsonl"), "{}\n").unwrap();
+    for id in ["bg1", "velho"] {
+        std::fs::write(
+            dir.join(format!("sessao-viva/subagents/agent-{id}.jsonl")),
+            "{\"type\":\"user\",\"isSidechain\":true,\"timestamp\":\"2026-12-25T10:00:01Z\",\"message\":{\"role\":\"user\",\"content\":\"vá\"}}\n",
+        )
+        .unwrap();
+    }
+    let id = s.submit("segundo-plano");
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+    let states = || s.mgr.cli_subagents(id).unwrap().into_iter().map(|one| (one.id, one.state)).collect::<Vec<_>>();
+    assert_eq!(states(), [("bg1".to_owned(), Running), ("velho".to_owned(), Stopped)]);
+    s.mark("bg-done");
+    s.settled(id).await;
+    assert!(states().iter().all(|(_, state)| *state == Stopped));
+}

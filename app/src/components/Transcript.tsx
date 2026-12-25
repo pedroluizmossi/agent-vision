@@ -31,6 +31,9 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import type { DeliveryItem, NodeRef } from "@/api";
 import { placeByTime, type TimelineItem } from "@/lib/transcript-extras";
 import { agentNotes, agentToolCall, type AgentNote, type AgentToolCall } from "@/lib/agent-messages";
+import { subagentsOf } from "@/lib/cli-subagents";
+import { openedSessions } from "@/lib/subagents";
+import { SubagentButton, useMovedWork, useSubagentScope } from "./SubagentScope";
 import { initials, participantColor } from "@/lib/comms";
 import { cx } from "@/lib/cx";
 import { useTranscriptWindow } from "@/hooks/use-transcript-window";
@@ -593,7 +596,10 @@ function SentMessage({ send, result, agentLink }: { send: Extract<AgentToolCall,
   );
 }
 
-/** O agent criou subagentes, teammates ou workers. O pedido e o resultado ficam ao abrir. */
+/**
+ * O agent criou subagentes, teammates ou workers. Cada um que o histórico da CLI mostra vira uma linha que abre a conversa
+ * dele (`SubagentPanel`); sem histórico, o trabalho dele fica aqui dentro. O pedido e o resultado ficam ao abrir.
+ */
 function SpawnActivity({ call, spawn, result, running, agentLink, children }: {
   call: ToolCall;
   spawn: Extract<AgentToolCall, { kind: "spawn" }>;
@@ -604,6 +610,11 @@ function SpawnActivity({ call, spawn, result, running, agentLink, children }: {
   children?: React.ReactNode;
 }) {
   const { t } = useTranslation();
+  const scope = useSubagentScope();
+  const linked = scope
+    ? subagentsOf({ id: call.id, names: spawn.names, sessions: openedSessions(call.name, call.input, result) }, scope.list)
+    : [];
+  const rows = scope && linked.length > 0 ? linked.flatMap((subagent) => scope.rows.find((row) => row.subagent?.id === subagent.id) ?? []) : [];
   const output = typeof result?.content === "string" ? result.content : result?.content == null ? "" : JSON.stringify(result.content);
   const label = spawn.worker
     ? t("transcript.agent.createdWorker", { count: spawn.names.length })
@@ -615,15 +626,19 @@ function SpawnActivity({ call, spawn, result, running, agentLink, children }: {
       <p className="flex flex-wrap items-center gap-1.5 text-sm">
         <BotIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
         {label}
-        {spawn.names.map((name, i) => (
+        {rows.length === 0 && spawn.names.map((name, i) => (
           <span key={`${i}:${name}`} style={agentColor(name)}>
             <AgentName name={name} agentLink={agentLink} />{i < spawn.names.length - 1 ? "," : ""}
           </span>
         ))}
-        {spawn.agentType && <span className="text-muted-fg font-mono text-xs">{spawn.agentType}</span>}
-        {spawn.description && <span className="text-muted-fg">· {spawn.description}</span>}
+        {rows.length === 0 && spawn.agentType && <span className="text-muted-fg font-mono text-xs">{spawn.agentType}</span>}
+        {rows.length === 0 && spawn.description && <span className="text-muted-fg">· {spawn.description}</span>}
       </p>
-      {children}
+      {rows.length > 0 ? (
+        <ul aria-label={t("chat.subagentsList")} className="border-line flex flex-col rounded-lg border p-1">
+          {rows.map((row) => <li key={row.key} className="min-w-0"><SubagentButton row={row} onOpen={scope!.open} /></li>)}
+        </ul>
+      ) : children}
       <Activity
         icon={<WrenchIcon />}
         title={t("transcript.agent.details")}
@@ -667,6 +682,7 @@ const AssistantMessage = memo(function AssistantMessage({
   const { t } = useTranslation();
   const { toolImages: imagesAt, toolDiffs: diffsAt } = useUserSettings();
   const folder = useContext(ProposalFolder);
+  const movedWork = useMovedWork();
   const results = new Map<string, ToolResult>();
   for (const p of message.parts) if (p.type === "tool-result") results.set(p.toolCallId, p);
   const calls = new Set(
@@ -795,7 +811,8 @@ const AssistantMessage = memo(function AssistantMessage({
     drawn.splice(0, drawn.length, ...placed, ...(loose.get(message.parts.length) ?? []));
   }
 
-  // O trabalho de um subagente fica dentro do bloco que o abriu; sem esse bloco na mensagem, fica solto.
+  // O trabalho de um subagente que tem a própria tela não aparece aqui. O dos outros fica dentro do bloco que o abriu; sem
+  // esse bloco na mensagem, fica solto.
   const spawns = new Set(drawn.flatMap((item) => (item.spawn ? [item.key] : [])));
   const draw = (item: PartItem): PartItem => {
     if (!item.spawn) return item;
@@ -810,7 +827,7 @@ const AssistantMessage = memo(function AssistantMessage({
       ),
     };
   };
-  const items = drawn.filter((item) => !spawns.has(parents[item.key] ?? "")).map(draw);
+  const items = drawn.filter((item) => !spawns.has(parents[item.key] ?? "") && !movedWork(item.key, parents)).map(draw);
   const hasPendingTool = running && message.parts.some((p) => p.type === "tool-call" && !results.has(p.id));
   const showWorking = running && !turn?.outcome && !liveText && !hasPendingTool && !hasOpenPermission(message);
 

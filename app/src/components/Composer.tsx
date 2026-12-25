@@ -21,7 +21,7 @@ import { AGENT_LABEL, api, isIdle, isSettled, type Attachment, type Autonomy, ty
 import type { ProviderRetry } from "@/bindings/core";
 import { answeredByField, optionAnswer, questionsForUser, type AnswerChoice } from "@/lib/asked-question";
 import { nextMode } from "@/lib/autonomy";
-import { useAgentFeature, useBots, useCancelTask, useClaudeAccounts, useModels, useMoveToBackground, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage } from "@/lib/daemon";
+import { useAgentFeature, useBots, useCancelTask, useClaudeAccounts, useModels, useMoveToBackground, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage, useTaskEvents } from "@/lib/daemon";
 import { botMention } from "@/lib/bot-mention";
 import { useContextDraft } from "./ContextChips";
 import type { BotContinuation } from "./BotRequestCards";
@@ -31,6 +31,7 @@ import { commandsOf, isCommand } from "@/lib/slash-commands";
 import { useSlashCommands } from "./SlashCommandPicker";
 import { QUESTION_TOOL } from "@/lib/questions";
 import { openPermission } from "@/lib/transcript";
+import { backgroundKind, runningBackground } from "@/lib/background";
 import { turnStatus, type PartialMode, type TurnStatus } from "@/lib/turn-status";
 import { PermissionCard } from "./PermissionCard";
 import { retryText } from "./WaitReason";
@@ -106,6 +107,8 @@ export function Composer({
   const { text, setText } = useTaskDraft(task);
   const scope = taskDraftScope(task.id);
   const status = useMemo(() => turnStatus(task, messages, partialMode), [task, messages, partialMode]);
+  const events = useTaskEvents(task.id).data;
+  const background = useMemo(() => backgroundKind(runningBackground(task, events)), [task, events]);
   const permission = useMemo(() => task.status === "running" ? openPermission(messages) : null, [task.status, messages]);
   // As perguntas que o agent registrou, e a do fim do turno, em que a outra resposta é o próprio campo.
   const questions = questionsForUser(task);
@@ -339,7 +342,7 @@ export function Composer({
             </label>
           </div>
         )}
-        {status && status.kind !== "working" && <TurnStatusLine
+        {status && status.kind !== "working" && <TurnStatusLine background={background}
             status={status} question={permission?.tool === QUESTION_TOOL}
             action={status.kind === "tool" && runsCommand(status.name) && has(task.agent, "to_background")
               ? <ToBackgroundButton key={status.id} taskId={task.id} /> : null}
@@ -550,12 +553,12 @@ function ToBackgroundButton({ taskId }: { taskId: string }) {
   );
 }
 
-function TurnStatusLine({ status, question = false, action = null }: { status: TurnStatus; question?: boolean; action?: React.ReactNode }) {
+function TurnStatusLine({ status, question = false, action = null, background }: { status: TurnStatus; question?: boolean; action?: React.ReactNode; background: "command" | "subagent" | "both" }) {
   const { t } = useTranslation();
   const spin = "animate-spin motion-reduce:animate-none";
   const [icon, text, detail, tone] =
     status.kind === "permission" ? [<ShieldQuestionIcon key="i" />, t(question ? "task.turn.question" : "task.turn.permission"), null, "text-waiting font-medium"]
-    : status.kind === "background" ? [<HourglassIcon key="i" />, t("task.turn.background"), null, "text-running"]
+    : status.kind === "background" ? [<HourglassIcon key="i" />, t(`task.turn.background.${background}`), null, "text-running"]
     : status.kind === "retry" ? [<RotateCcwIcon key="i" className={spin} />, retryLine(status.retry, t), status.retry.reason ?? null, "text-waiting"]
     : status.kind === "thinking" ? [<BrainIcon key="i" className="animate-pulse motion-reduce:animate-none" />, t("task.turn.thinking"), null, "text-muted-fg"]
     : status.kind === "writing" ? [<LoaderCircleIcon key="i" className={spin} />, t("task.turn.writing"), null, "text-muted-fg"]

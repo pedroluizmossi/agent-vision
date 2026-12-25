@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { cloneElement, useMemo, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -25,6 +25,7 @@ import { TaskCli, TaskFace } from "./TaskFace";
 import { AGENT_BRAND } from "@/lib/brands";
 import {
   buildCommsTree,
+  subagentOwners,
   continuesPrevious,
   direction,
   initials,
@@ -61,6 +62,8 @@ interface Names {
   agent: (node: NodeRef) => AgentKind | null;
   /** A tarefa do nó, quando ela está na árvore: o avatar vira o rosto dela (`TaskFace`). */
   task: (node: NodeRef) => Task | null;
+  /** O link de um nó. O subagente da CLI de uma tarefa abre na tela dela; as outras sessões, na delas. */
+  link: (node: NodeRef) => ReactElement<{ className?: string; title?: string; children?: ReactNode }>;
 }
 
 /**
@@ -80,6 +83,8 @@ export function CommsPanel({ node, taskAgents, tasks }: {
   const { commsShowInferred } = useUserSettings();
   const [scope, setScope] = usePersistentState<MessageScope>("av.commsScope", "node");
 
+  const owners = useMemo(() => subagentOwners(tree.data), [tree.data]);
+
   const names = useMemo<Names>(() => {
     const titles = new Map((sessions ?? []).map((s) => [`${s.agent}:${s.id}`, s.title]));
     return {
@@ -87,8 +92,15 @@ export function CommsPanel({ node, taskAgents, tasks }: {
       title: (n) => (n.kind === "session" ? (titles.get(`${n.agent}:${n.id}`) ?? null) : null),
       agent: (n) => nodeAgent(n, taskAgents),
       task: (n) => (n.kind === "task" ? (tasks?.find((other) => other.id === n.id) ?? null) : null),
+      link: (n) => {
+        if (n.kind === "task") return <Link to="/tasks/$taskId" params={{ taskId: n.id }} search={(s) => ({ ...s, subagent: undefined })} />;
+        const owner = owners.get(nodeKey(n)) ?? (node.kind === "task" ? node.id : null);
+        return owner
+          ? <Link to="/tasks/$taskId" params={{ taskId: owner }} search={{ subagent: n.id }} />
+          : <Link to="/sessions/$agent/$sessionId" params={{ agent: n.agent, sessionId: n.id }} />;
+      },
     };
-  }, [sessions, taskAgents, tasks, node]);
+  }, [sessions, taskAgents, tasks, node, owners]);
 
   if (view.isPending) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("comms.loading")}</p>;
   if (view.isError) {
@@ -212,9 +224,7 @@ function NodeName({ node, name, label, names }: {
       </span>
     );
   }
-  const link = node.kind === "task"
-    ? <Link to="/tasks/$taskId" params={{ taskId: node.id }} search={(s) => s} className="min-w-0 truncate" title={text}>{agentName}{text}</Link>
-    : <Link to="/sessions/$agent/$sessionId" params={{ agent: node.agent, sessionId: node.id }} className="min-w-0 truncate" title={text}>{agentName}{text}</Link>;
+  const link = cloneElement(names.link(node), { className: "min-w-0 truncate", title: text }, agentName, text);
   return <span className="inline-flex min-w-0 items-center gap-1.5">{dot}{link}</span>;
 }
 
@@ -363,9 +373,7 @@ function Speaker({ node, name, names, short }: {
   );
   const className = "inline-flex min-w-0 items-baseline gap-0 truncate";
   if (!node || current) return <span className={className}>{text}</span>;
-  return node.kind === "task"
-    ? <Link to="/tasks/$taskId" params={{ taskId: node.id }} search={(s) => s} className={className} title={extra ?? main}>{text}</Link>
-    : <Link to="/sessions/$agent/$sessionId" params={{ agent: node.agent, sessionId: node.id }} className={className} title={extra ?? main}>{text}</Link>;
+  return cloneElement(names.link(node), { className, title: extra ?? main }, text);
 }
 
 function MessageItem({ message, names, short, continued }: {
@@ -495,9 +503,7 @@ function CommsTreeNodeItem({ item, names }: { item: CommsTreeItem; names: Names 
   const text = names.title(item.node) || item.label
     || t(item.node.kind === "task" ? "comms.task" : "comms.session", { id: shortId(item.node.id) });
   const branch = item.children.length > 0;
-  const target = item.node.kind === "task"
-    ? <Link to="/tasks/$taskId" params={{ taskId: item.node.id }} search={(s) => s} />
-    : <Link to="/sessions/$agent/$sessionId" params={{ agent: item.node.agent, sessionId: item.node.id }} />;
+  const target = names.link(item.node);
   return (
     <TreeItem value={item.key} label={text}>
       <TreeItemLabel className="min-w-0 text-sm" title={text} render={current ? undefined : target}>

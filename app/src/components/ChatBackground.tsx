@@ -1,5 +1,5 @@
-// A seção Em segundo plano do painel de detalhes do chat (ADR 0032): o que a CLI deixou rodando e que segura o turno.
-// O nome abre o comando e a saída (ADR 0063), e Parar encerra só ele. Só aparece com a lista cheia.
+// A seção Em segundo plano do painel de detalhes do chat (ADR 0032): os comandos que a CLI deixou rodando e que seguram o
+// turno. Os subagentes têm a própria seção (`ConversationSubagents`). O nome abre o comando e a saída (ADR 0063), e Parar encerra só ele. Só aparece com a lista cheia.
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -8,19 +8,19 @@ import { DetailGroup } from "./DetailGroup";
 import { ChevronRightIcon, TerminalIcon } from "lucide-react";
 import { api, type Task } from "@/api";
 import { useNow } from "@/hooks/use-now";
-import { runningBackground, type RunningBackground } from "@/lib/background";
+import { isSubagent, runningBackground, type RunningBackground } from "@/lib/background";
 import { useAgentFeature, useTaskEvents } from "@/lib/daemon";
 import { elapsed } from "@/lib/format";
 import { BackgroundCommandDialog } from "./BackgroundCommandDialog";
 
 /** O nome de cada tipo que as CLIs mandam. */
-const KINDS: Record<string, string> = { local_bash: "local_bash", run_command: "local_bash", local_agent: "local_agent" };
+const KINDS: Record<string, string> = { local_bash: "local_bash", run_command: "local_bash" };
 
 export function ChatBackground({ task }: { task: Task }) {
   const { t } = useTranslation();
   const has = useAgentFeature();
   const events = useTaskEvents(task.id).data;
-  const items = runningBackground(task, events);
+  const items = runningBackground(task, events).filter((item) => !isSubagent(item));
   const now = useNow(items.length > 0 ? 1000 : 60_000);
   const stop = useMutation({ mutationFn: (taskId: string) => api.stopBackground(task.id, taskId) });
   const [open, setOpen] = useState<RunningBackground | null>(null);
@@ -37,8 +37,7 @@ export function ChatBackground({ task }: { task: Task }) {
           <ul aria-label={t("chat.backgroundList")} className="flex flex-col gap-1">
             {items.map((item) => {
               const name = item.description ?? item.task_id;
-              // O trabalho de um subagent já aparece na conversa.
-              const opens = item.kind !== "local_agent" && has(task.agent, "background_output");
+              const opens = has(task.agent, "background_output");
               const lines = (
                 <>
                   <span className="w-full truncate" title={name}>{name}</span>

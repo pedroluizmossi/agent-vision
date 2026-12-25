@@ -91,6 +91,7 @@ mod avatars;
 mod bots;
 mod browse;
 mod chat;
+mod cli_subagents;
 mod api_tokens;
 mod connections;
 mod delegation;
@@ -356,6 +357,8 @@ struct Inner {
     codex_home: OnceLock<PathBuf>,
     /// Pastas de histórico das CLIs que o indexador de sessões lê. Vazio nos testes.
     session_homes: crate::sessions::SharedHomes,
+    /// O que já foi lido dos subagentes das tarefas ([`cli_subagents`]).
+    cli_subagents: Mutex<cli_subagents::SubagentCache>,
     /// Pastas do Claude Code achadas sozinhas (a principal primeiro), para o modo automático.
     claude_detected: Mutex<Vec<PathBuf>>,
     /// Apelidos das contas do Claude Code, pelo nome da conta.
@@ -820,6 +823,7 @@ impl Manager {
                 usage_limits: Mutex::new(usage_limits),
                 codex_home: OnceLock::new(),
                 session_homes: Default::default(),
+                cli_subagents: Default::default(),
                 claude_detected: Default::default(),
                 claude_labels: Default::default(),
                 limits_dir: OnceLock::new(),

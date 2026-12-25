@@ -110,7 +110,7 @@ Configurações → Conversa):
 - Quando só falta um comando em segundo plano, a mensagem da fila sai na hora, com as imagens, e o comando continua. A que
   pede para reabrir a CLI, como voltar ao esforço **Padrão**, espera e mostra **Sai no fim deste turno**.
 - Com o agent trabalhando, uma linha acima do campo diz o que ele faz agora: **Rodando Bash** com o comando,
-  **Pensando…**, **Escrevendo…**, **Um comando roda em segundo plano**, **O provedor do modelo falhou; tentativa 2 de 10** com o motivo
+  **Pensando…**, **Escrevendo…**, **Um comando roda em segundo plano** (ou **Um subagente trabalha em segundo plano**), **O provedor do modelo falhou; tentativa 2 de 10** com o motivo
   (o aviso some quando o modelo volta), **Esperando você aprovar uma ferramenta** ou **Esperando você responder às perguntas do agent**.
 - **Mandar para o segundo plano** aparece nessa linha quando um comando passa de 3 segundos. O comando continua, e o agent
   volta a responder: use quando um teste ou uma compilação demora e você quer seguir a conversa. No Codex e no Oh My Pi o app
@@ -147,7 +147,7 @@ Configurações → Conversa):
   a CLI informa o tamanho da janela. Com o agent parado, a autonomia (**Somente leitura** ou **Total**) é um menu
   que vale da próxima mensagem em diante. Numa subtarefa, ela não passa da de quem a delegou. O
   modelo que respondeu só aparece quando não é o escolhido. No Codex ele é lido ao fim de cada turno.
-- O que um subagente faz aparece dentro do bloco que o abriu. Uma saída cortada (`AV_TOOL_OUTPUT_CHARS`) diz o
+- Um [subagente da CLI](#subagentes-da-cli) é uma linha que abre a conversa dele. Uma saída cortada (`AV_TOOL_OUTPUT_CHARS`) diz o
   tamanho que tinha, e um turno que parou antes de acabar diz por quê.
 - Depois de um turno que falhou ou foi cancelado, **Repetir a última mensagem** manda o último pedido de
   novo, com os anexos.
@@ -157,6 +157,26 @@ Configurações → Conversa):
 
 O lápis ao lado do título **renomeia** a tarefa: o nome aparece no lugar da primeira linha do pedido na
 lateral, na paleta e nas abas do painel. Vazio volta à primeira linha.
+
+## Subagentes da CLI
+
+O agent de uma tarefa ou de um chat pode abrir subagentes da própria CLI (`Agent` no Claude Code, `spawn_agent` no Codex,
+`task` no Oh My Pi, `invoke_subagent` no Antigravity). Cada um aparece em três lugares, com o estado, o tempo e a última ação:
+
+- **na conversa**, numa linha onde ele foi aberto. O que ele faz não se mistura com a resposta do agent;
+- **no painel de detalhes**, na seção **Subagentes**, com os que trabalham e os que terminaram;
+- no **[Ao vivo](ao-vivo.md#ajudantes)**, na faixa de ajudantes do cartão.
+
+O clique em qualquer um deles abre a conversa do subagente ao lado: o pedido, o raciocínio, as ferramentas, os resultados e a
+resposta. Ela se atualiza sozinha enquanto ele trabalha e continua disponível depois. **Ocupar a tela inteira** dá mais espaço,
+e o X volta para os detalhes da tarefa.
+
+- **Interrompido** quer dizer que o turno acabou antes de ele terminar.
+- **Parar** aparece, no painel, no subagente que está em segundo plano, nas CLIs que aceitam o pedido.
+- O uso e o custo dele já estão nos da tarefa, e não aparecem separados.
+- O app lê o histórico que a CLI grava no computador. Se você apagar esse histórico, a linha continua na conversa, mas os
+  detalhes deixam de abrir.
+- O que muda de uma CLI para outra está na [matriz de compatibilidade](../../referencia/paridade-entre-clis.md).
 
 ## Voltar, ramificar e perguntar em paralelo
 

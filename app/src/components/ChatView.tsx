@@ -40,6 +40,8 @@ import { FailureHint } from "./FailureHint";
 import { HandoffNote } from "./HandoffNote";
 import { QuestionBadge } from "./QuestionBadge";
 import { StallBadge } from "./StallBadge";
+import { SubagentPanel } from "./SubagentPanel";
+import { SubagentScope, useSubagents, type SubagentRoute } from "./SubagentScope";
 import { TranscriptLevelMenu } from "./TranscriptLevelMenu";
 import { useBotRequests } from "./BotRequestCards";
 
@@ -49,9 +51,11 @@ const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-
  * Conversa de uma tarefa: transcript ao vivo e campo para continuar. `compact` (o bot de ajuda) tira
  * a pasta e a autonomia da barra e aperta as margens. O rascunho é o mesmo da tela da tarefa.
  */
-export function ChatView({ task, compact = false, details }: {
+export function ChatView({ task, compact = false, details, subagent }: {
   task: Task;
   compact?: boolean;
+  /** O subagente aberto na URL, na tela de chat. */
+  subagent?: SubagentRoute;
   /** Na tela de chat: o painel de detalhes ao lado, com o botão que o abre e fecha no cabeçalho. */
   details?: { open: boolean; toggle: () => void; render: (messages: ReadonlyArray<UIMessage>, events: TaskEvent[]) => ReactNode };
 }) {
@@ -60,6 +64,10 @@ export function ChatView({ task, compact = false, details }: {
   const eventsQuery = useTaskEvents(task.id);
   const events = eventsQuery.data ?? [];
   const chat = useTaskChat(task, events);
+  const subagents = useSubagents(task, chat.messages, events, subagent);
+  const opened = subagents.opened && (
+    <SubagentPanel key={subagents.opened.key} task={task} row={subagents.opened} onClose={subagents.close} overlay={!details} />
+  );
   const update = useTaskWorkspaceUpdate(task);
   const running = !isIdle(task.status);
   const liveRunning = running || chat.optimisticRunning;
@@ -213,11 +221,13 @@ export function ChatView({ task, compact = false, details }: {
       />
     </div>
   );
-  if (!details) return view;
   return (
-    <div className="av-chat-layout relative flex h-full min-h-0 min-w-0">
-      {view}
-      {details.open && details.render(chat.messages, events)}
-    </div>
+    <SubagentScope scope={subagents.scope} moved={subagents.moved}>
+      {/* Sem o painel ao lado (a janela de baixo, a ajuda), a conversa do subagente cobre a do chat. */}
+      <div className={cx("relative flex h-full min-h-0 min-w-0", details ? "av-chat-layout" : "flex-1")}>
+        {view}
+        {opened || (details?.open && details.render(chat.messages, events))}
+      </div>
+    </SubagentScope>
   );
 }

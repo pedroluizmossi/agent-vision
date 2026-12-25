@@ -411,9 +411,15 @@ function Home() {
   return <Dashboard />;
 }
 
+/** O subagente da CLI aberto ao lado da conversa (`?subagent=`). */
+const validateSubagent = (search: Record<string, unknown>): { subagent?: string } =>
+  typeof search.subagent === "string" && search.subagent ? { subagent: search.subagent } : {};
+
 function TaskPage() {
   const { t } = useTranslation();
   const { taskId } = taskRoute.useParams();
+  const { subagent } = taskRoute.useSearch();
+  const navigate = taskRoute.useNavigate();
   const task = useTask(taskId);
   const events = useTaskEvents(taskId);
   if (task.isPending || (task.data && events.isPending)) return null;
@@ -422,7 +428,8 @@ function TaskPage() {
       <section className="text-muted-fg p-8 text-center text-sm">{t("router.taskNotFound")}</section>
     );
   }
-  return <TaskView key={taskId} task={task.data} events={events.data ?? []} />;
+  return <TaskView key={taskId} task={task.data} events={events.data ?? []}
+    subagent={{ id: subagent, set: (id) => void navigate({ search: (s) => ({ ...s, subagent: id }) }) }} />;
 }
 
 function PageNotFound() {
@@ -455,6 +462,7 @@ const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", com
 const taskRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/tasks/$taskId",
+  validateSearch: validateSubagent,
   component: TaskPage,
 });
 
@@ -490,9 +498,13 @@ const newChatRoute = createRoute({
 const chatRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/chat/$taskId",
+  validateSearch: validateSubagent,
   component: () => {
     const { taskId } = chatRoute.useParams();
-    return <ChatScreen key={taskId} taskId={taskId} />;
+    const { subagent } = chatRoute.useSearch();
+    const navigate = chatRoute.useNavigate();
+    return <ChatScreen key={taskId} taskId={taskId}
+      subagent={{ id: subagent, set: (id) => void navigate({ search: (s) => ({ ...s, subagent: id }) }) }} />;
   },
 });
 

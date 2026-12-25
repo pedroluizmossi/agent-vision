@@ -5941,3 +5941,58 @@ async fn conta_que_saiu_da_lista_nao_vira_a_principal() {
     assert_eq!(done.status, TaskStatus::Failed);
     assert!(done.summary.unwrap().contains("claude-work"));
 }
+
+/// Issue 181: o subagente que a CLI abriu na tarefa aparece na hora, sem varredura nem projeto cadastrado, e o uso dele
+/// segue contado só na tarefa.
+#[tokio::test]
+async fn subagente_da_cli_aparece_na_tarefa_sem_somar_o_uso_de_novo() {
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("proj");
+    std::fs::create_dir_all(&project).unwrap();
+    let project = av_core::paths::canonicalize(&project).unwrap();
+    let homes = av_core::sessions::Homes { claude: vec![root.path().join("claude")], codex: root.path().join("codex"), omp: root.path().join("omp"), agy: root.path().join("agy") };
+    let dir = homes.claude[0].join("projects/-proj");
+    let subagents = dir.join("sess-181/subagents");
+    std::fs::create_dir_all(&subagents).unwrap();
+    let cwd = serde_json::to_string(&project).unwrap();
+    let usage = r#""usage":{"input_tokens":10,"output_tokens":5}"#;
+    std::fs::write(dir.join("sess-181.jsonl"), format!(
+        "{{\"type\":\"user\",\"sessionId\":\"sess-181\",\"cwd\":{cwd},\"timestamp\":\"2026-12-25T10:00:00Z\",\"message\":{{\"content\":\"tarefa\"}}}}\n",
+    )).unwrap();
+    std::fs::write(subagents.join("agent-a1.meta.json"), r#"{"agentType":"Explore","description":"Mapear","toolUseId":"toolu_1"}"#).unwrap();
+    std::fs::write(subagents.join("agent-a1.jsonl"), format!(
+        "{{\"type\":\"user\",\"isSidechain\":true,\"agentId\":\"a1\",\"timestamp\":\"2026-12-25T10:00:01Z\",\"message\":{{\"role\":\"user\",\"content\":\"mapeie as rotas\"}}}}\n\
+         {{\"type\":\"assistant\",\"isSidechain\":true,\"agentId\":\"a1\",\"timestamp\":\"2026-12-25T10:00:02Z\",\"message\":{{\"id\":\"m1\",\"model\":\"m\",\"role\":\"assistant\",\"stop_reason\":\"tool_use\",\"content\":[{{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"Bash\",\"input\":{{\"command\":\"ls\"}}}}],{usage}}}}}\n",
+    )).unwrap();
+
+    let claude = fake_claude(
+        r#"cat >/dev/null
+echo '{"type":"system","subtype":"init","session_id":"sess-181","model":"fake"}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
+    );
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, claude)])).unwrap();
+    mgr.set_session_homes(homes);
+    let task = mgr.submit(TaskSpec { cwd: project.display().to_string(), ..spec() }).unwrap();
+    wait_terminal(&mgr, task.id).await;
+
+    let found = mgr.cli_subagents(task.id).unwrap();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!((found[0].id.as_str(), found[0].call_id.as_deref()), ("a1", Some("toolu_1")));
+    // O fim não foi gravado, mas o turno acabou: ninguém mais trabalha.
+    assert_eq!(found[0].state, av_core::sessions::subagents::CliSubagentState::Stopped);
+    let conversation = serde_json::to_string(&mgr.cli_subagent_conversation(task.id, "a1").unwrap().unwrap()).unwrap();
+    assert!(conversation.contains("mapeie as rotas"), "{conversation}");
+    assert!(mgr.cli_subagent_conversation(task.id, "../sess-181").unwrap().is_none());
+
+    let comms = mgr.task_comms(task.id).unwrap();
+    assert_eq!(comms.children.iter().map(|c| c.label.as_deref()).collect::<Vec<_>>(), [Some("Mapear")]);
+    let tree = mgr.comms_tree(&av_core::comms::NodeRef::Task { id: task.id }).unwrap();
+    assert_eq!(tree.nodes.len(), 2);
+
+    // Com o projeto cadastrado e a varredura feita, o uso do subagente não vira sessão nem soma nada.
+    mgr.add_project(&project.display().to_string(), None).unwrap();
+    mgr.scan_sessions().await.unwrap();
+    assert!(mgr.session_stats(None).await.unwrap().is_empty());
+    assert!(mgr.active_sessions(5).unwrap().is_empty());
+    assert_eq!(mgr.cli_subagents(task.id).unwrap().len(), 1);
+}

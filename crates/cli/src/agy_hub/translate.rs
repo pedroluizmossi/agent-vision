@@ -580,6 +580,11 @@ impl Translator {
             return;
         }
         let done = matches!(status, "DONE" | "ERROR" | "CANCELED");
+        // Só depois de aberto o subagent tem conversa, e a linha dele precisa dizer qual é. Pelo nome da ferramenta: no
+        // começo o hub ainda não dá ao passo o tipo próprio.
+        if name == "invoke_subagent" && !done {
+            return;
+        }
         let call_id = if main { format!("step-{index}") } else { format!("{}-step-{index}", &conversation[..conversation.len().min(8)]) };
         let state = self.conversation(conversation);
         let parent = state.parent.clone();
@@ -610,6 +615,10 @@ impl Translator {
         if kind != "INVOKE_SUBAGENT" || children.is_empty() {
             acts.push(self.step_line(line));
             return;
+        }
+        // Quais conversas a chamada abriu: é por elas que o app liga a linha a cada subagent.
+        if let Some(parameters) = line["tool_info"]["parameters"].as_object_mut() {
+            parameters.insert("conversationIds".into(), json!(children));
         }
         // O hub dá a chamada por feita ao abrir o subagent; aqui ela acaba quando ele acaba, com a resposta dele.
         if first {

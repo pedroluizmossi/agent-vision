@@ -39,6 +39,7 @@ import {
   usageParts,
 } from "@/lib/services";
 import { useActiveSessions } from "@/lib/sessions";
+import { subagentDuration, subagentRows, useCliSubagents, type SubagentRow } from "@/lib/cli-subagents";
 import { backgroundCount } from "@/lib/sidebar-sessions";
 import { toolWindows } from "@/lib/tool-windows";
 import { useUserSettings } from "@/lib/settings-context";
@@ -91,8 +92,8 @@ interface CardFrame {
 /**
  * Mural: serviços com processo no daemon (fim do log pelo WebSocket de cada um) numa faixa própria,
  * e as tarefas ativas (atividade pelo WebSocket) e as sessões locais das CLIs mexidas há
- * pouco (relidas a cada 30 s). Os ajudantes de cada cartão (subagents de uma sessão, subtarefas de
- * uma tarefa) ficam numa faixa dentro dele, e não como cartões soltos. Com poucos cartões eles
+ * pouco (relidas a cada 30 s). Os ajudantes de cada cartão (subagents de uma sessão, subtarefas e
+ * subagentes da CLI de uma tarefa) ficam numa faixa dentro dele, e não como cartões soltos. Com poucos cartões eles
  * crescem para ocupar a tela; o modo foco mostra um só, na área inteira, até sair (botão ou Esc),
  * com os ajudantes numa coluna ao lado.
  */
@@ -635,7 +636,7 @@ function HelperDot({ state }: { state: HelperState }) {
 }
 
 /**
- * A faixa de ajudantes de um cartão (subagents de uma sessão ou subtarefas de uma tarefa): aberta (o
+ * A faixa de ajudantes de um cartão (subagents de uma sessão, ou subtarefas e subagentes da CLI de uma tarefa): aberta (o
  * padrão), uma linha para cada um; recolhida, só a contagem e um ponto por ajudante.
  */
 function HelperStrip({ label, states, children }: { label: string; states: HelperState[]; children: ReactNode }) {
@@ -760,6 +761,24 @@ function SubtaskHelper({ task, now, panel }: { task: Task; now: number; panel?: 
     <HelperRow {...shared} last={lines.at(-1)?.text ?? (live ? waitText(task, t) ?? "" : "")}>{link}</HelperRow>
   );
 }
+
+/** Um subagente da CLI como ajudante da tarefa: o link abre a conversa dele ao lado da conversa da tarefa. */
+function CliSubagentHelper({ task, row, now, panel }: { task: Task; row: SubagentRow; now: number; panel?: boolean }) {
+  const { t } = useTranslation();
+  const subagent = row.subagent!;
+  const time = subagentDuration(subagent, row.status, now);
+  const link = (label: ReactNode) => (
+    <Link to={task.chat ? "/chat/$taskId" : "/tasks/$taskId"} params={{ taskId: task.id }} search={{ subagent: subagent.id }} className={helperLink}>{label}</Link>
+  );
+  const shared = { flipId: subagent.id, state: SUBAGENT_HELPER[row.status], title: row.title, meta: row.agentType ?? subagent.model, time: time == null ? "" : elapsed(time) };
+  return panel ? (
+    <HelperPanel {...shared} lines={subagent.last ? [subagent.last] : []} empty={t("live.waiting")}>{link}</HelperPanel>
+  ) : (
+    <HelperRow {...shared} last={subagent.last?.text}>{link}</HelperRow>
+  );
+}
+
+const SUBAGENT_HELPER: Record<SubagentRow["status"], HelperState> = { running: "active", completed: "done", failed: "failed", stopped: "idle" };
 
 function SessionCard({ session, now, focused, roomy, compact, pin, projectName, onFocus }: { session: ActiveSession; now: number } & CardFrame) {
   const { t } = useTranslation();
@@ -888,7 +907,14 @@ function LiveCard({ task, subtasks, now, focused, roomy, compact, pin, projectNa
   const lines = liveLines(events, focused ? 80 : Number(liveCardLines));
   // Pela última linha: no teto de linhas, a quantidade não muda mais e a lista pararia de rolar.
   const list = useStickToEnd<HTMLOListElement>(`${compact}:${lines.at(-1)?.seq}:${lines.length}:${focused}`);
-  const helpersLabel = t("live.subtaskCount", { count: subtasks.length });
+  // O que terminou segue na faixa pelo mesmo tempo de uma subtarefa.
+  const subagents = subagentRows([], useCliSubagents(task)).filter((row) =>
+    row.status === "running" || now - Date.parse(row.subagent!.last_event_at) < SUBTASK_LINGER_MS);
+  const helpers = subtasks.length + subagents.length;
+  const helpersLabel = [
+    subtasks.length > 0 && t("live.subtaskCount", { count: subtasks.length }),
+    subagents.length > 0 && t("live.subagents", { count: subagents.length }),
+  ].filter(Boolean).join(" · ");
   const stateOf = (sub: Task): HelperState => (!isSettled(sub.status) ? "active" : sub.status === "failed" ? "failed" : "done");
   return (
     <li data-compact={compact || undefined} aria-label={taskTitle(task)} data-flip-id={`task:${task.id}`} className={cx(CARD, cardSize(focused, roomy, compact))}>
@@ -911,12 +937,13 @@ function LiveCard({ task, subtasks, now, focused, roomy, compact, pin, projectNa
         <FocusButton name={taskTitle(task)} focused={focused} onFocus={onFocus} />
         <TaskWorkChip task={task} className="basis-full" /></TaskMenu>
       </div>
-      {subtasks.length > 0 && !focused && (
-        <HelperStrip label={helpersLabel} states={subtasks.map(stateOf)}>
+      {helpers > 0 && !focused && (
+        <HelperStrip label={helpersLabel} states={[...subtasks.map(stateOf), ...subagents.map((row) => SUBAGENT_HELPER[row.status])]}>
           {subtasks.map((sub) => <SubtaskHelper key={sub.id} task={sub} now={now} />)}
+          {subagents.map((row) => <CliSubagentHelper key={row.key} task={task} row={row} now={now} />)}
         </HelperStrip>
       )}
-      <div className={focusBody(focused && subtasks.length > 0)}>
+      <div className={focusBody(focused && helpers > 0)}>
         <ol
           ref={list.ref}
           onScroll={list.onScroll}
@@ -926,9 +953,10 @@ function LiveCard({ task, subtasks, now, focused, roomy, compact, pin, projectNa
           {!lines.length && !waitsForYou(task) && <li className="text-muted-fg">{waitText(task, t) ?? t("live.waiting")}</li>}
           <ActivityList lines={compact ? lines.slice(-1) : lines} compact={compact} />
         </ol>
-        {focused && subtasks.length > 0 && (
+        {focused && helpers > 0 && (
           <HelperColumn label={helpersLabel}>
             {subtasks.map((sub) => <SubtaskHelper key={sub.id} task={sub} now={now} panel />)}
+            {subagents.map((row) => <CliSubagentHelper key={row.key} task={task} row={row} now={now} panel />)}
           </HelperColumn>
         )}
       </div>
