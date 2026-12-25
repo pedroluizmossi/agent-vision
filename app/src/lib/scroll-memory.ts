@@ -1,0 +1,46 @@
+/** Onde a leitura parou: a mensagem no topo da área visível e quanto dela já tinha passado. */
+export type ReadingPoint = { atBottom: boolean; message?: string; offset: number };
+
+// Em memória, por conversa, para trocar de aba sem perder o ponto de leitura. Guarda a mensagem e não a altura:
+// a conversa reabre montando só o fim (`use-transcript-window.ts`), e a altura de antes não vale mais.
+const points = new Map<string, ReadingPoint>();
+const MAX_POINTS = 50;
+
+const rows = (el: HTMLElement) => el.querySelectorAll<HTMLElement>("li[data-message]");
+
+export function rememberReading(taskId: string, el: HTMLElement) {
+  if (points.size >= MAX_POINTS && !points.has(taskId)) {
+    const oldest = points.keys().next().value;
+    if (oldest) points.delete(oldest);
+  }
+  const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+  if (atBottom) {
+    points.set(taskId, { atBottom, offset: 0 });
+    return;
+  }
+  // Busca binária: roda a cada evento de rolagem.
+  const top = el.getBoundingClientRect().top;
+  const all = rows(el);
+  let low = 0;
+  let high = all.length - 1;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (all[middle]!.getBoundingClientRect().bottom > top) high = middle;
+    else low = middle + 1;
+  }
+  const row = all[low];
+  points.set(taskId, { atBottom, message: row?.dataset.message, offset: row ? row.getBoundingClientRect().top - top : 0 });
+}
+
+/** A mensagem em que a leitura parou; nada quando a conversa estava no fim. */
+export const readingMessage = (taskId: string) => points.get(taskId)?.message;
+
+export function restoreReading(taskId: string, el: HTMLElement) {
+  const saved = points.get(taskId);
+  if (!saved?.message) return;
+  const row = Array.from(rows(el)).find((item) => item.dataset.message === saved.message);
+  if (!row) return;
+  // Fora da tela, o `content-visibility: auto` dá a ela uma altura provisória, menor que o trecho já lido.
+  row.style.contentVisibility = "visible";
+  el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - saved.offset;
+}

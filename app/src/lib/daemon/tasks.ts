@@ -25,8 +25,9 @@ function flatten(data: TaskPages): Task[] {
 
 // O WebSocket já preserva as referências dos eventos anteriores. Evita comparar
 // todo o histórico e a janela de atividade a cada evento recebido.
+// Fora da tela ele continua em dia pelo WebSocket: guardar por mais tempo evita baixar tudo ao voltar à conversa.
 export const eventsQuery = (id: string) =>
-  queryOptions({ queryKey: keys.events(id), queryFn: () => api.events(id), structuralSharing: false });
+  queryOptions({ queryKey: keys.events(id), queryFn: () => api.events(id), structuralSharing: false, gcTime: 30 * 60_000 });
 
 export function useDashboardTasks() {
   return useQuery({ queryKey: keys.dashboard, queryFn: () => api.dashboardTasks() });

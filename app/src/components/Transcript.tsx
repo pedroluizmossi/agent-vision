@@ -26,12 +26,14 @@ import {
   XCircleIcon,
 } from "lucide-react";
 import { Avatar, AvatarFallback } from "@ui-sdk/react/avatar";
+import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import type { DeliveryItem, NodeRef } from "@/api";
 import { placeByTime, type TimelineItem } from "@/lib/transcript-extras";
 import { agentNotes, agentToolCall, type AgentNote, type AgentToolCall } from "@/lib/agent-messages";
 import { initials, participantColor } from "@/lib/comms";
 import { cx } from "@/lib/cx";
+import { useTranscriptWindow } from "@/hooks/use-transcript-window";
 import { TEXT_ENTRY_MS } from "@/lib/text-motion";
 import { useUserSettings } from "@/lib/settings-context";
 import type { TranscriptLevel } from "@/lib/user-settings";
@@ -113,6 +115,13 @@ interface Props {
    * (`lib/transcript-extras.ts`). Cada item é um `li` próprio: as mensagens não mudam de identidade por causa dele.
    */
   extras?: ReadonlyArray<TimelineItem<ReactNode>>;
+  /**
+   * Monta só o fim da conversa e traz o resto ao rolar para cima (`hooks/use-transcript-window.ts`). Para telas que
+   * abrem no fim; a sessão local abre no começo e monta tudo.
+   */
+  windowed?: boolean;
+  /** Com `windowed`, a mensagem em que a leitura parou: a conversa já abre com ela montada. */
+  openAt?: string;
 }
 
 type AgentLink = (name: string) => NodeRef | null;
@@ -133,8 +142,9 @@ export function LiveTranscript({ messages, streaming, ...props }: Omit<Props, "m
   return <Transcript {...props} messages={visible} />;
 }
 
-export function Transcript({ messages, running, level: chosen, result, agentLink, taskId, taskLabel, awaiting = 0, animateNew = true, permissionDock = false, roots: rootList, face, taskFace, extras }: Props) {
+export function Transcript({ messages, running, level: chosen, result, agentLink, taskId, taskLabel, awaiting = 0, animateNew = true, permissionDock = false, roots: rootList, face, taskFace, extras, windowed = false, openAt }: Props) {
   const { t } = useTranslation();
+  const { start, list, sentinel, revealAll } = useTranscriptWindow(messages, windowed, openAt);
   // A lista muda de identidade a cada render de quem a monta; pelo texto, o contexto só muda quando as pastas mudam.
   const rootKey = JSON.stringify((rootList ?? []).filter(Boolean));
   const roots = useMemo(() => JSON.parse(rootKey) as string[], [rootKey]);
@@ -155,11 +165,18 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
     <AgentImageTask value={taskId ?? null}>
       <ChangeRoots value={roots}>
       <MarkdownComponents value={agentMarkdownComponents}>
-        <ol className="flex flex-col gap-6" aria-label={t("transcript.label")}>
-          {extrasAt(-1)}
-          {messages.map((m, index) => (
+        <ol ref={list} className="flex flex-col gap-6" aria-label={t("transcript.label")}>
+          {start > 0 ? (
+            <li ref={sentinel} className="flex justify-center">
+              <Button onClick={revealAll} className="text-muted-fg h-auto border-transparent bg-transparent px-2 py-1 text-xs shadow-none">
+                {t("transcript.showEarlier", { count: start })}
+              </Button>
+            </li>
+          ) : extrasAt(-1)}
+          {messages.map((m, index) => index < start ? null : (
             <Fragment key={m.id}>
               <li
+                data-message={m.id}
                 className={cx(
                   metadataOf(m)?.terminal && "border-primary/60 border-s-2 ps-3",
                   // A última mensagem e a resposta mais recente ficam fora do `content-visibility: auto`

@@ -3,7 +3,7 @@ import { useProjectWorkspace } from "@/lib/task-workspace";
 import { SessionMenu } from "@/components/menus/SessionMenu";
 import { DesktopBadge } from "./DesktopBadge";
 import { ToolWindowMenu } from "@/components/workbench/ToolWindowMenu";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useRouterState, useSearch } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
@@ -148,7 +148,11 @@ const SESSION_FILTERS = ["all", "claude_code", "codex", "omp", "agy"] as const;
 // Etiquetas nunca têm espaço (`normalizeLabel`), então este valor não colide com nenhuma.
 const ALL_LABELS = "all labels";
 
-export function ProjectSidebar({
+/**
+ * Trocar de conversa ou de tela não redesenha a barra: ela, os projetos e as linhas são `memo`, e cada parte lê da
+ * rota só o que usa (o item dela que está aberto). Uma propriedade nova destes componentes precisa manter a identidade.
+ */
+export const ProjectSidebar = memo(function ProjectSidebar({
   pluginLinks,
   disabled,
   indicator = "count",
@@ -165,8 +169,7 @@ export function ProjectSidebar({
   const tasks = useTasks(true, scope.param);
   const counts = useTaskCounts(undefined, scope.param);
   const projects = useProjects();
-  const filter = useSearch({ from: "__root__" }).filter ?? "all";
-  const params = useParams({ strict: false });
+  const filter = useSearch({ from: "__root__", select: (s) => s.filter }) ?? "all";
   const navigate = useNavigate();
   const sessions = useProjectSessions();
   const agent = useSidebarState((s) => s.agent);
@@ -180,16 +183,13 @@ export function ProjectSidebar({
     : labelsInUse.map((l) => l.label);
   const settings = useUserSettings();
   // As sessões das tarefas do av já aparecem como tarefas; só entram na lista se pedir.
-  const local = (sessions.data?.sessions ?? []).filter(
+  const local = useMemo(() => (sessions.data?.sessions ?? []).filter(
     (s) => (agent === "all" || s.agent === agent) && (settings.showTaskSessions || !s.task_id),
-  );
+  ), [sessions.data, agent, settings.showTaskSessions]);
   // Sem as contagens do daemon, conta o que já veio, com o mesmo critério do topo.
   const countable = settings.countSubtasks ? (tasks.data ?? []) : (tasks.data ?? []).filter((t) => !t.parent_id);
   const terminals = useQuery(terminalsQuery);
   const now = useNow(30_000);
-  const live = new Set(
-    (terminals.data ?? []).filter((term) => term.exit_code == null && term.session_id).map((term) => `${term.agent}:${term.session_id}`),
-  );
   // Uma consulta só, a mesma do mural ao vivo; no modo compacto, nenhuma.
   const { sessionDetails } = settings;
   const activeSessions = useActiveSessions(Number(settings.liveSessionMinutes), {
@@ -200,15 +200,25 @@ export function ProjectSidebar({
     () => liveSessions(sessionDetails === "compact" ? undefined : activeSessions),
     [sessionDetails, activeSessions],
   );
-  const isSessionActive = (s: LocalSession) =>
-    live.has(`${s.agent}:${s.id}`) ||
-    (sessionActivity === "recent" && !s.archived && now - s.updated_at_ms < RECENT_SESSION_MS);
-  const list = groups(projects.data ?? [], tasks.data ?? [], filter, extra, local, isSessionActive, i18n.resolvedLanguage, settings.countSubtasks)
-    .filter(group => scope.includes(group.project?.id));
-  const selected = list.find((group) =>
-    group.tasks.some((task) => task.id === params.taskId) ||
-    group.sessions.some((session) => session.id === params.sessionId && session.agent === params.agent),
-  );
+  const inScope = scope.includes;
+  const list = useMemo(() => {
+    const live = new Set(
+      (terminals.data ?? []).filter((term) => term.exit_code == null && term.session_id).map((term) => `${term.agent}:${term.session_id}`),
+    );
+    const isSessionActive = (s: LocalSession) =>
+      live.has(`${s.agent}:${s.id}`) ||
+      (sessionActivity === "recent" && !s.archived && now - s.updated_at_ms < RECENT_SESSION_MS);
+    return groups(projects.data ?? [], tasks.data ?? [], filter, extra, local, isSessionActive, i18n.resolvedLanguage, settings.countSubtasks)
+      .filter((group) => inScope(group.project?.id));
+  }, [projects.data, tasks.data, filter, extra, local, terminals.data, sessionActivity, now, i18n.resolvedLanguage, settings.countSubtasks, inScope]);
+  // Só o que está aberto e aparece na barra; uma conversa avulsa não é item daqui e não muda nada.
+  const selection = useParams({ strict: false, select: ({ taskId, agent, sessionId }) => {
+    if (taskId) return list.some((group) => group.tasks.some((task) => task.id === taskId)) ? taskId : undefined;
+    if (!agent || !sessionId) return undefined;
+    return list.some((group) => group.sessions.some((s) => s.id === sessionId && s.agent === agent)) ? `${agent}:${sessionId}` : undefined;
+  } });
+  const selected = selection === undefined ? undefined : list.find((group) =>
+    group.tasks.some((task) => task.id === selection) || group.sessions.some((s) => `${s.agent}:${s.id}` === selection));
   const registered = list.filter((group) => group.project);
   const tree = settings.sidebarFolders
     ? folderTree(registered.map((item) => ({ item, path: item.cwd, name: item.project!.name })), i18n.resolvedLanguage)
@@ -222,7 +232,7 @@ export function ProjectSidebar({
       indicator={indicator}
       live={liveByKey}
       initiallyOpen={group === (selected ?? list[0])}
-      selection={group === selected ? (params.taskId ?? `${params.agent}:${params.sessionId}`) : undefined}
+      selection={group === selected ? selection : undefined}
     />
   );
   const renderLevel = (node: FolderNode<Group>): ReactNode => (
@@ -380,7 +390,7 @@ export function ProjectSidebar({
       </div>
     </aside>
   );
-}
+});
 
 /** Até quantos projetos as pastas começam abertas; acima disso, o usuário abre as que usa. */
 const OPEN_FOLDERS_UP_TO = 12;
@@ -424,7 +434,7 @@ function FolderGroup({ folder, groups, indicator, initiallyOpen, selection, chil
   );
 }
 
-function ProjectGroup({
+const ProjectGroup = memo(function ProjectGroup({
   group,
   filtered,
   indicator,
@@ -482,7 +492,7 @@ function ProjectGroup({
       </CollapsiblePanel>
     </Collapsible>
   );
-}
+});
 
 export function GitSummary({ project, live = true }: { project: Project; live?: boolean }) {
   const git = useProjectGit(project.id, live).data;
@@ -649,7 +659,7 @@ function ShowMore({ remaining, more, less }: { remaining: number; more: () => vo
   );
 }
 
-function GroupItems({ group, live, filtered, label }: { group: Group; live: ReadonlyMap<string, ActiveSession>; filtered: boolean; label: string }) {
+const GroupItems = memo(function GroupItems({ group, live, filtered, label }: { group: Group; live: ReadonlyMap<string, ActiveSession>; filtered: boolean; label: string }) {
   const { project } = group;
   return (
     <>
@@ -659,7 +669,7 @@ function GroupItems({ group, live, filtered, label }: { group: Group; live: Read
       {project && <SessionItems sessions={group.sessions} live={live} label={label} stateKey={`${group.key}:sessions`} />}
     </>
   );
-}
+});
 
 /**
  * As conversas avulsas (os chats do usuário) abertas na pasta do projeto, filtradas pelo daemon. Ficam fora do quadro
@@ -671,7 +681,6 @@ function ChatItems({ project, label, stateKey }: { project: Project; label: stri
   const { t } = useTranslation();
   const mine = useProjectChats(project.id).data ?? EMPTY_TASKS;
   const { tabs, active, open } = usePanel();
-  const navigate = useNavigate();
   const routeChat = useRouterState({ select: (s) => /^\/chat\/([^/]+)/.exec(s.location.pathname)?.[1] });
   const current = open ? tabs.find((tab) => tab.id === active) : undefined;
   const shown = routeChat ?? (current?.kind === "chat" ? current.taskId : undefined);
@@ -687,38 +696,44 @@ function ChatItems({ project, label, stateKey }: { project: Project; label: stri
     <Section title={t("sidebar.chatCount", { count: mine.length })} stateKey={stateKey} reveal={selected >= 0}
       action={<ProjectShortcut project={project} chat />}>
       <ul aria-label={t("sidebar.projectChats", { name: label })} className="flex flex-col gap-0.5">
-        {page.visible.map((chat) => (
-          <li key={chat.id} className="av-entry relative">
-            <TaskMenu task={chat}>
-              <Button
-                onClick={() => void navigate({ to: "/chat/$taskId", params: { taskId: chat.id }, search: (s) => s })}
-                aria-current={chat.id === shown ? "true" : undefined}
-                data-settled={isSettled(chat.status) ? "true" : undefined}
-                title={taskName(chat)}
-                className="av-sidebar-row av-sidebar-chat h-auto w-full justify-start rounded-md border-transparent bg-transparent text-left font-normal shadow-none"
-              >
-                <SidebarRow
-                  mark={<TaskMark task={chat} metadata />}
-                  title={taskName(chat)}
-                  meta={<>
-                    <StatusDot status={chat.status} title={t(`task.status.${chat.status}`)} />
-                    <span className="sr-only">{t(`task.status.${chat.status}`)}: </span>
-                    <TaskCli task={chat} variant="short" />{" "}
-                    <span className="av-chat-time ml-auto shrink-0 tabular-nums">
-                      {isSettled(chat.status) ? <SidebarDate iso={chat.created_at} /> : <TaskDuration task={chat} />}
-                    </span>
-                  </>}
-                />
-              </Button>
-              <EntryMenu name={taskName(chat)} />
-            </TaskMenu>
-          </li>
-        ))}
+        {page.visible.map((chat) => <ChatRow key={chat.id} chat={chat} current={chat.id === shown} />)}
       </ul>
       <ShowMore {...page} />
     </Section>
   );
 }
+
+const ChatRow = memo(function ChatRow({ chat, current }: { chat: Task; current: boolean }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  return (
+    <li className="av-entry relative">
+      <TaskMenu task={chat}>
+        <Button
+          onClick={() => void navigate({ to: "/chat/$taskId", params: { taskId: chat.id }, search: (s) => s })}
+          aria-current={current ? "true" : undefined}
+          data-settled={isSettled(chat.status) ? "true" : undefined}
+          title={taskName(chat)}
+          className="av-sidebar-row av-sidebar-chat h-auto w-full justify-start rounded-md border-transparent bg-transparent text-left font-normal shadow-none"
+        >
+          <SidebarRow
+            mark={<TaskMark task={chat} metadata />}
+            title={taskName(chat)}
+            meta={<>
+              <StatusDot status={chat.status} title={t(`task.status.${chat.status}`)} />
+              <span className="sr-only">{t(`task.status.${chat.status}`)}: </span>
+              <TaskCli task={chat} variant="short" />{" "}
+              <span className="av-chat-time ml-auto shrink-0 tabular-nums">
+                {isSettled(chat.status) ? <SidebarDate iso={chat.created_at} /> : <TaskDuration task={chat} />}
+              </span>
+            </>}
+          />
+        </Button>
+        <EntryMenu name={taskName(chat)} />
+      </TaskMenu>
+    </li>
+  );
+});
 
 /** Épicos, features e tarefas planejadas do projeto; some sem planejamento ou com a opção desligada. */
 function BacklogItems({ project, label, stateKey }: { project: Project; label: string; stateKey: string }) {
@@ -746,7 +761,8 @@ const SUBTASKS_PREFIX = "subtasks:";
 
 function TaskItems({ project, tasks, filtered, label, stateKey }: { project?: Project; tasks: Task[]; filtered: boolean; label: string; stateKey: string }) {
   const { t: translate } = useTranslation();
-  const params = useParams({ strict: false });
+  // Só a tarefa desta lista: abrir a de outro projeto, ou uma conversa avulsa, não redesenha esta.
+  const current = useParams({ strict: false, select: ({ taskId }) => taskId && tasks.some((task) => task.id === taskId) ? taskId : undefined });
   const navigate = useNavigate();
   const flip = useFlip<HTMLDivElement>({ enter: false });
   const expanded = useSidebarState((s) => s.subtasks);
@@ -759,8 +775,8 @@ function TaskItems({ project, tasks, filtered, label, stateKey }: { project?: Pr
     () => nestSubtasks([...tasks].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))),
     [tasks],
   );
-  const selected = nested.findIndex((n) => n.task.id === params.taskId || n.subtasks.some((s) => s.id === params.taskId));
-  const selectedParent = selected >= 0 && nested[selected]!.task.id !== params.taskId ? nested[selected]!.task.id : undefined;
+  const selected = nested.findIndex((n) => n.task.id === current || n.subtasks.some((s) => s.id === current));
+  const selectedParent = selected >= 0 && nested[selected]!.task.id !== current ? nested[selected]!.task.id : undefined;
   useEffect(() => {
     if (selectedParent) setSubtasksOpen(selectedParent, true);
   }, [selectedParent]);
@@ -774,7 +790,7 @@ function TaskItems({ project, tasks, filtered, label, stateKey }: { project?: Pr
             ref={flip}
             aria-label={translate("sidebar.projectTasks", { name: label })}
             className="task-list"
-            value={params.taskId ?? null}
+            value={current ?? null}
             onValueChange={(id) => {
               if (typeof id !== "string") return;
               if (id.startsWith(SUBTASKS_PREFIX)) {
@@ -844,7 +860,7 @@ function NestedToggle({ value, name, total, text, open, mark }: {
   );
 }
 
-function TaskOption({ task: t, progress, nested = false }: { task: Task; progress?: ChildProgress; nested?: boolean }) {
+const TaskOption = memo(function TaskOption({ task: t, progress, nested = false }: { task: Task; progress?: ChildProgress; nested?: boolean }) {
   const { t: translate } = useTranslation();
   return (
     <TaskMenu task={t}>
@@ -899,7 +915,7 @@ function TaskOption({ task: t, progress, nested = false }: { task: Task; progres
       </div>
     </TaskMenu>
   );
-}
+});
 
 /** "Aguardando subtarefas · 3/10", a barra e quantas rodam e esperam na fila. */
 function WaitingProgress({ progress }: { progress?: ChildProgress }) {
@@ -986,8 +1002,10 @@ function useModelNames(agents: ReadonlySet<AgentKind>): ModelNames {
   const codex = useModels("codex", agents.has("codex")).data;
   const omp = useModels("omp", agents.has("omp")).data;
   const agy = useModels("agy", agents.has("agy")).data;
-  const catalog = { codex, omp, agy } as const;
-  return (agent, id) => modelLabel(id, agent === "claude_code" ? undefined : catalog[agent]);
+  return useMemo(() => {
+    const catalog = { codex, omp, agy } as const;
+    return (agent, id) => modelLabel(id, agent === "claude_code" ? undefined : catalog[agent]);
+  }, [codex, omp, agy]);
 }
 
 function SessionCardBody({ session, live, stats, models }: {
@@ -1083,6 +1101,33 @@ function sessionTip(stats: SessionStats, t: TFunction): string | null {
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
+const SessionOption = memo(function SessionOption({ session, live, stats, models }: {
+  session: LocalSession;
+  live: ActiveSession | undefined;
+  stats: SessionStats | undefined;
+  models: ModelNames;
+}) {
+  const { t } = useTranslation();
+  const title = session.title || t("sidebar.untitledSession");
+  const value = sessionKey(session.agent, session.id);
+  return (
+    <SessionMenu session={session}>
+      <div className="av-entry relative min-w-0">
+        <ListboxItem
+          title={title}
+          value={value}
+          data-flip-id={value}
+          label={title}
+          className="av-sidebar-row flex w-full min-w-0 flex-col rounded-md text-left"
+        >
+          <SessionCardBody session={session} live={live} stats={stats} models={models} />
+        </ListboxItem>
+        <EntryMenu name={title} />
+      </div>
+    </SessionMenu>
+  );
+});
+
 function SessionItems({ sessions: all, live, label, stateKey }: {
   sessions: LocalSession[];
   live: ReadonlyMap<string, ActiveSession>;
@@ -1092,22 +1137,23 @@ function SessionItems({ sessions: all, live, label, stateKey }: {
   const { t: translate } = useTranslation();
 
   const flip = useFlip<HTMLDivElement>();
-  const params = useParams({ strict: false });
+  const agent = useParams({ strict: false, select: (p) => p.agent });
+  const sessionId = useParams({ strict: false, select: (p) => p.sessionId });
   const navigate = useNavigate();
   // Só para a idade máxima, em dias; os horários das linhas têm relógio próprio.
   const now = useNow(60_000);
   const { sessionMaxAge, sessionDetails } = useUserSettings();
   const maxAge = Number(sessionMaxAge);
-  const keep = params.agent && params.sessionId ? { agent: params.agent, id: params.sessionId } : undefined;
+  const keep = agent && sessionId ? { agent, id: sessionId } : undefined;
   const { visible: recent, hidden } = recentSessions(all, maxAge, now, keep, live);
   // As vivas vêm antes do corte da página: nenhuma fica atrás de "mostrar mais".
   const sessions = sessionDetails === "compact" ? recent : sortSessions(recent, live);
   const phases = countPhases(sessions, live);
   const expanded = useSidebarState((s) => s.subtasks);
   const childrenOf = (session: LocalSession) => sessionSubagents(sessionDetails, live.get(sessionKey(session.agent, session.id)));
-  const isOpen = (session: { agent: string; id: string }) => session.id === params.sessionId;
+  const isOpen = (session: { agent: string; id: string }) => session.id === sessionId;
   const selected = sessions.findIndex((s) =>
-    s.agent === params.agent && (isOpen(s) || childrenOf(s).some((child) => child.id === params.sessionId)));
+    s.agent === agent && (isOpen(s) || childrenOf(s).some((child) => child.id === sessionId)));
   // Com um subagent aberto na tela, a sessão dele se expande para mostrá-lo.
   const selectedParent = selected >= 0 && !isOpen(sessions[selected]!)
     ? sessionKey(sessions[selected]!.agent, sessions[selected]!.id) : undefined;
@@ -1134,7 +1180,7 @@ function SessionItems({ sessions: all, live, label, stateKey }: {
                 ref={flip}
                 aria-label={translate("sidebar.projectSessions", { name: label })}
                 className="task-list"
-                value={params.agent && params.sessionId ? `${params.agent}:${params.sessionId}` : null}
+                value={agent && sessionId ? `${agent}:${sessionId}` : null}
                 onValueChange={(value) => {
                   if (typeof value !== "string") return;
                   if (value.startsWith(SUBTASKS_PREFIX)) {
@@ -1142,38 +1188,19 @@ function SessionItems({ sessions: all, live, label, stateKey }: {
                     setSubtasksOpen(parent, !expanded[parent]);
                     return;
                   }
-                  for (const { agent, id } of sessions.flatMap((s) => [s, ...childrenOf(s).map((c) => ({ agent: s.agent, id: c.id }))])) {
-                    if (sessionKey(agent, id) !== value) continue;
-                    void navigate({ to: "/sessions/$agent/$sessionId", params: { agent, sessionId: id }, search: (s) => s });
+                  for (const item of sessions.flatMap((s) => [s, ...childrenOf(s).map((c) => ({ agent: s.agent, id: c.id }))])) {
+                    if (sessionKey(item.agent, item.id) !== value) continue;
+                    void navigate({ to: "/sessions/$agent/$sessionId", params: { agent: item.agent, sessionId: item.id }, search: (s) => s });
                     return;
                   }
                 }}
               >
                 {page.visible.flatMap((session) => {
-                  const title = session.title || translate("sidebar.untitledSession");
                   const key = sessionKey(session.agent, session.id);
                   const children = childrenOf(session);
                   const open = !!expanded[`session:${key}`];
                   const items = [
-                    <SessionMenu key={key} session={session}>
-                      <div className="av-entry relative min-w-0">
-                        <ListboxItem
-                          title={title}
-                          value={`${session.agent}:${session.id}`}
-                          data-flip-id={`${session.agent}:${session.id}`}
-                          label={title}
-                          className="av-sidebar-row flex w-full min-w-0 flex-col rounded-md text-left"
-                        >
-                          <SessionCardBody
-                            session={session}
-                            live={live.get(sessionKey(session.agent, session.id))}
-                            stats={stats?.get(sessionKey(session.agent, session.id))}
-                            models={models}
-                          />
-                        </ListboxItem>
-                        <EntryMenu name={title} />
-                      </div>
-                    </SessionMenu>,
+                    <SessionOption key={key} session={session} live={live.get(key)} stats={stats?.get(key)} models={models} />,
                   ];
                   if (children.length > 0) {
                     items.push(

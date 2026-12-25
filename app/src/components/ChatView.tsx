@@ -21,6 +21,7 @@ import { usePromoteChat, useTaskEvents, useTaskTree } from "@/lib/daemon";
 import { ActionButton, ActionMenuItem } from "./ActionButton";
 import { basename } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
+import { readingMessage, rememberReading, restoreReading } from "@/lib/scroll-memory";
 import { useTaskChat } from "@/lib/task-chat";
 import { taskName } from "@/lib/task-name";
 import { TaskFileLinks } from "@/components/FileLinks";
@@ -39,19 +40,6 @@ import { HandoffNote } from "./HandoffNote";
 import { useBotRequests } from "./BotRequestCards";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
-
-// Preserva a posição de scroll em memória por conversa para trocar de aba sem perder o ponto de leitura.
-const scrollMemory = new Map<string, { top: number; atBottom: boolean }>();
-const MAX_SCROLL_MEMORY = 50;
-
-function rememberScroll(taskId: string, el: HTMLElement) {
-  const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-  if (scrollMemory.size >= MAX_SCROLL_MEMORY && !scrollMemory.has(taskId)) {
-    const oldest = scrollMemory.keys().next().value;
-    if (oldest) scrollMemory.delete(oldest);
-  }
-  scrollMemory.set(taskId, { top: el.scrollTop, atBottom });
-}
 
 /**
  * Conversa de uma tarefa: transcript ao vivo e campo para continuar. `compact` (o bot de ajuda) tira
@@ -78,11 +66,17 @@ export function ChatView({ task, compact = false, details }: {
   useLayoutEffect(() => {
     if (!eventsQuery.isSuccess || restoredFor.current === task.id) return;
     restoredFor.current = task.id;
-    const saved = scrollMemory.get(task.id);
     const el = viewportRef.current;
-    if (saved && !saved.atBottom && el) {
-      el.scrollTop = saved.top;
-    }
+    if (!el || !readingMessage(task.id)) return;
+    restoreReading(task.id, el);
+    // O `stickToEnd` leva ao fim na primeira medição. Este observador nasceu depois do dele, então roda em seguida,
+    // no mesmo quadro: a volta ao ponto de leitura solta o fim antes de a tela aparecer.
+    const measured = new ResizeObserver(() => {
+      measured.disconnect();
+      restoreReading(task.id, el);
+    });
+    measured.observe(el);
+    return () => measured.disconnect();
   }, [eventsQuery.isSuccess, task.id]);
   const spent = costText(taskParts(task), useCostDisplay());
   const closed = task.worktree != null && task.worktree.state !== "active";
@@ -165,7 +159,7 @@ export function ChatView({ task, compact = false, details }: {
         {/* Rola pelo teclado (é parada de tabulação); o clique não mostra o anel de foco (ver index.css). */}
         <ScrollAreaViewport
           ref={viewportRef}
-          onScroll={(e) => rememberScroll(task.id, e.currentTarget)}
+          onScroll={(e) => rememberReading(task.id, e.currentTarget)}
           className="h-full overscroll-y-contain"
           {...pointerFocusProps}
         >
@@ -175,7 +169,7 @@ export function ChatView({ task, compact = false, details }: {
               <RewindScope task={closed ? undefined : task} update={update}>
               <MessageActions key={task.id} task={compact ? undefined : task.id}>
                 <TaskFileLinks task={task}>
-                  <LiveTranscript streaming={running} key={task.id} messages={chat.messages} running={liveRunning} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)}
+                  <LiveTranscript windowed openAt={readingMessage(task.id)} streaming={running} key={task.id} messages={chat.messages} running={liveRunning} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)}
                     face={<TaskFaceLine task={task} />} taskFace={(id) => subtaskFace(tree, id)} extras={bots.extras} />
                 </TaskFileLinks>
               </MessageActions>

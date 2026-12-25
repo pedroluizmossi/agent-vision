@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useState } from "react";
+import { createContext, lazy, Suspense, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -30,20 +30,13 @@ export function usePluginWindows() {
   const { t } = useTranslation();
   const { data } = usePlugins();
   const [active, setActive] = useState("");
-  const screens = (data ?? []).flatMap((plugin) => plugin.status !== "enabled" ? [] :
+  const screens = useMemo(() => (data ?? []).flatMap((plugin) => plugin.status !== "enabled" ? [] :
     (plugin.actions ?? []).filter((a) => a.location === "screen")
-      .map((a) => ({ ...a, Icon: pluginIcons[a.icon ?? "puzzle"], plugin: plugin.id, key: plugin.id + "/" + a.id, title: plugin.id + " · " + a.label })));
-  const links = screens.filter((a) => a.sidebar);
-  const windows = screens.filter((a) => a.window);
-  const selected = windows.find((a) => a.key === active) ?? windows[0];
-  useActionHandler("view.togglePluginWindow", () => toolWindows.toggle("plugins", { focus: true }), () => !!selected);
-  return {
-    navigation: screens.filter((a) => a.navigation),
-    stripes: windows.map((a) => ({
-      key: a.key, label: a.title, icon: a.Icon, selected: selected === a,
-      show: () => { setActive(a.key); toolWindows.show("plugins", { focus: true }); },
-    })),
-    links: links.length ? (
+      .map((a) => ({ ...a, Icon: pluginIcons[a.icon ?? "puzzle"], plugin: plugin.id, key: plugin.id + "/" + a.id, title: plugin.id + " · " + a.label }))), [data]);
+  // Memoizado: vai como propriedade para a barra de projetos, que só se redesenha quando ele muda.
+  const links = useMemo(() => {
+    const links = screens.filter((a) => a.sidebar);
+    return links.length ? (
       <nav className="max-h-[30%] shrink-0 overflow-auto border-b border-line p-2" aria-label={t("plugins.window")}>
         {links.map((a) => <div key={a.key} className="flex items-center gap-1">
           <Link className="flex min-w-0 flex-1 items-center gap-2 rounded-md p-2 text-sm no-underline hover:bg-muted aria-[current=page]:bg-muted"
@@ -58,7 +51,18 @@ export function usePluginWindows() {
           }}><PanelRightOpenIcon aria-hidden className="size-4" /></Button>}
         </div>)}
       </nav>
-    ) : null,
+    ) : null;
+  }, [screens, t]);
+  const windows = screens.filter((a) => a.window);
+  const selected = windows.find((a) => a.key === active) ?? windows[0];
+  useActionHandler("view.togglePluginWindow", () => toolWindows.toggle("plugins", { focus: true }), () => !!selected);
+  return {
+    navigation: screens.filter((a) => a.navigation),
+    stripes: windows.map((a) => ({
+      key: a.key, label: a.title, icon: a.Icon, selected: selected === a,
+      show: () => { setActive(a.key); toolWindows.show("plugins", { focus: true }); },
+    })),
+    links,
     panel: selected ? (
       <div className="flex h-full min-h-0 flex-col">
         {windows.length > 1 && <div className="flex gap-1 overflow-auto border-b border-line p-2">
