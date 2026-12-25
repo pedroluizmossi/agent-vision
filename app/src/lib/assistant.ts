@@ -1,6 +1,6 @@
 // O assistente que controla o agent-vision (ADR 0039) no app: quem é a conversa dele, o nível e as mudanças que ele
 // pediu. As regras são do daemon; aqui só se lê e se manda a resposta do usuário.
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, type AssistantAction, type AssistantLevel, type AssistantSettings, type PlannedWorkItem, type PlanProposalEdit, type Task } from "@/api";
 import { invalidatePlannedWork } from "@/lib/planned-work";
 import { upsertTask } from "@/lib/daemon/task-sync";
@@ -76,6 +76,33 @@ export function useSetAssistantLevel() {
 
 export function useAssistantActions(taskId: string, enabled: boolean) {
   return useQuery({ queryKey: assistantActionsKey(taskId), queryFn: () => api.assistantActions(taskId), enabled });
+}
+
+/** Os pedidos que ainda esperam o clique do usuário. */
+export const pendingActions = (actions: AssistantAction[] | undefined) => (actions ?? []).filter((a) => a.state === "pending");
+
+/** De quanto em quanto tempo uma lista com pedido pendente é relida. */
+export const PENDING_RECHECK_MS = 60_000;
+
+/**
+ * Os chats com pedido do assistente esperando o usuário, com os pedidos de cada um. O barramento avisa o pedido novo e
+ * a resposta, mas não o vencimento: quem o decide é o daemon, quando a lista é lida. Por isso ela é relida enquanto
+ * houver um pendente.
+ */
+export function usePendingAssistantActions(chats: Task[]) {
+  const asking = chats.filter(showsAssistantActions);
+  const lists = useQueries({
+    queries: asking.map((chat) => ({
+      queryKey: assistantActionsKey(chat.id),
+      queryFn: () => api.assistantActions(chat.id),
+      staleTime: 5_000,
+      refetchInterval: (query: { state: { data?: AssistantAction[] } }) => (pendingActions(query.state.data).length > 0 ? PENDING_RECHECK_MS : false as const),
+    })),
+  });
+  return asking.flatMap((chat, i) => {
+    const pending = pendingActions(lists[i].data);
+    return pending.length > 0 ? [{ chat, pending }] : [];
+  });
 }
 
 /** O aviso do barramento (`assistant_actions`) relê a lista da conversa. */

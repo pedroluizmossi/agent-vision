@@ -26,6 +26,10 @@ O começo tem o campo, **Quem responde** (o agent), **Onde o chat roda** (a past
 das Configurações. O primeiro envio cria o chat e abre a conversa (`#/chat/<id>`), na largura toda. O campo é o
 mesmo da [tela da tarefa](tarefa.md#campo-da-conversa): fila, anexos, `@` de arquivos e pastas, modelo e esforço.
 
+O que você escreveu e não enviou fica guardado, mesmo ao sair da tela ou fechar o app, até o envio dar certo. Há um rascunho
+para o **Início**, um para o chat sem projeto em foco e um para cada projeto e espaço de trabalho. Só o texto é guardado:
+confira a pasta ao voltar e escolha os anexos de novo.
+
 Se você abrir a mesma conversa pelo chat e pela tela da tarefa, a aba mantém a posição e mostra a
 última tela que você abriu. Para mudar a ordem, arraste o título de uma aba até outra e solte.
 As abas fixadas ficam à esquerda e só trocam de posição entre si. O app lembra a ordem ao reabrir.

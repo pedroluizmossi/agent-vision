@@ -348,6 +348,25 @@ test("a permissão antiga aparece mesmo fora da primeira página do histórico",
   expect(attention.getByText("Ver pedido").closest("a")?.href).toContain("/tasks/antiga");
 });
 
+test("dispensar tudo mantém a tarefa que espera permissão, na Home e no cabeçalho", async () => {
+  vi.spyOn(api, "tasks").mockImplementation(async (_limit, _before, filter) => (filter?.chat ? [] : [
+    { ...created, id: "falhou", status: "failed", title: "Build quebrado", finished_at: "2026-11-24T10:00:00Z" },
+    { ...created, id: "parada", status: "running", waiting: "permission", title: "Autorizar migração" },
+  ]));
+  renderApp();
+  const attention = within(await screen.findByRole("region", { name: "Sua atenção" }));
+  await screen.findByRole("button", { name: "2 aguardando você" });
+  expect(attention.queryByRole("button", { name: "Dispensar Autorizar migração" })).toBeNull();
+
+  fireEvent.click(attention.getByRole("button", { name: "Dispensar tudo" }));
+  expect(attention.queryByText("Build quebrado")).toBeNull();
+  expect(attention.getByText("Autorizar migração")).toBeTruthy();
+  expect(attention.getByRole("button", { name: "Mostrar 1 dispensado" })).toBeTruthy();
+  // Só sobrou o que não se dispensa.
+  expect(attention.queryByRole("button", { name: "Dispensar tudo" })).toBeNull();
+  await screen.findByRole("button", { name: "1 aguardando você" });
+});
+
 test("permite dispensar itens de atenção individualmente ou todos e restaurar", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([
     { ...created, id: "falhou", status: "failed", title: "Build quebrado", finished_at: "2026-11-24T10:00:00Z" },

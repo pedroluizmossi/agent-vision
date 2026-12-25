@@ -1,7 +1,7 @@
 import { useScope, useWorkspaces, workspaceMembers } from "@/lib/workspaces";
 // O chat como tela principal: começar uma conversa (`#/chat`) e continuar uma (`#/chat/<id>`). É o mesmo chat do
 // painel inferior, com a largura toda; o painel continua servindo às conversas laterais.
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -13,6 +13,7 @@ import {
   NetworkIcon,
   MessageSquareIcon,
 } from "lucide-react";
+import { useChatDraft } from "@/hooks/use-chat-draft";
 import { useNow } from "@/hooks/use-now";
 import { api } from "@/api";
 import { useChats, useProjects, useTask } from "@/lib/daemon";
@@ -40,7 +41,8 @@ const RECENT_LIMIT = 4;
 export function NewChatScreen({ projectId, workspaceId, coordinate }: { projectId?: string; workspaceId?: string; coordinate?: boolean }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const [prompt, setPrompt] = useState("");
+  const draft = useChatDraft(workspaceId ? `workspace:${workspaceId}` : projectId ? `project:${projectId}` : "chat");
+  const { setPrompt } = draft;
   const containerRef = useRef<HTMLDivElement>(null);
   const chats = useChats(true, useScope().param).data ?? [];
   const projectQuery = useProjects();
@@ -98,7 +100,7 @@ export function NewChatScreen({ projectId, workspaceId, coordinate }: { projectI
               })}
             prominent
             className="max-w-none p-0"
-            input={{ prompt, setPrompt }}
+            input={draft}
             heading={({ agent, agentOk, project }) => (
               <header className="mb-3 flex flex-col items-center gap-2.5 text-center">
                 <PluginChat key={project?.id} project={project?.id}
