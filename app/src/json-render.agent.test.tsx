@@ -7,7 +7,7 @@ import { previewBody } from "@/components/json-render/Preview";
 import { Transcript } from "@/components/Transcript";
 import i18n from "@/lib/i18n";
 import { taskDefaults } from "./test/fixtures";
-import { createTranscript } from "@/lib/transcript";
+import { createTranscript, withPartial, type TranscriptMessage } from "@/lib/transcript";
 
 const add = (path: string, value: unknown) => JSON.stringify({ op: "add", path, value });
 const el = (type: string, props: object, children: string[] = [], extra: object = {}) => ({ type, props, children, ...extra });
@@ -100,6 +100,26 @@ test("o painel com erro fica recolhido numa linha, e o corrigido aparece", async
   fireEvent(details, new Event("toggle"));
   expect(await screen.findByText("com erro")).toBeTruthy();
   expect(screen.getByText("falta um filho")).toBeTruthy();
+});
+
+test("o painel que chegou aos poucos responde com a marca do texto inteiro", async () => {
+  vi.spyOn(api, "task").mockResolvedValue({ ...taskDefaults, id: "t1" } as unknown as Task);
+  const send = vi.spyOn(api, "sendMessage").mockClear().mockResolvedValue({ id: "t1" } as Task);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const at = "2026-12-01T00:00:00Z";
+  const transcript = createTranscript();
+  const asked = { seq: 1, ts: at, type: "user_message" as const, text: "mostre" };
+  const view = (messages: TranscriptMessage[], running: boolean) => <QueryClientProvider client={client}><Transcript messages={messages} running={running} taskId="t1" /></QueryClientProvider>;
+  const text = fence(FORM);
+  const start = transcript.update([asked]);
+  const partial = (size: number) => withPartial(start, { task_id: "t1", seq: 1, thinking: false, text: text.slice(0, size) });
+  const { rerender } = render(view(partial(text.indexOf('{"op":"add","path":"/elements/so"')), true));
+  expect(await screen.findByRole("button", { name: "Enviar" })).toBeTruthy();
+  rerender(view(transcript.update([asked, { seq: 2, ts: at, type: "message", text }]), false));
+  await waitFor(() => expect(screen.queryByText(/chegando/)).toBeNull());
+  fireEvent.click(await screen.findByRole("button", { name: "Enviar" }));
+  await waitFor(() => expect(send).toHaveBeenCalledOnce());
+  expect(send.mock.calls[0]![2]?.panel?.id).toBe(panelId(FORM));
 });
 
 test("sem tarefa, o botão do painel fica desligado", async () => {

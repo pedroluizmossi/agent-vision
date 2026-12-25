@@ -1,7 +1,7 @@
 // Painel que o agent monta na resposta: um bloco `spec` com o layout em JSON, desenhado só com os componentes do
 // catálogo. O conteúdo é texto de um agent: nada de URL, script ou comando, HTML só isolado (`Preview`), e toda mensagem
 // exige um clique.
-import { Component, useContext, useMemo, useState, type ReactNode } from "react";
+import { Component, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { defineRegistry, JSONUIProvider, Renderer, useBoundProp } from "@json-render/react";
 import type { CustomRendererProps } from "streamdown";
@@ -231,18 +231,20 @@ function Panel({ code, isIncomplete }: CustomRendererProps) {
   const locked = !!answer && reopened !== answer.at;
   const saved = answer?.values && typeof answer.values === "object" ? (answer.values as Record<string, unknown>) : null;
   const store = usePanelStore(spec?.state, saved);
-  const handlers = useMemo(() => ({
-    reply: async (params: Record<string, unknown>) => {
-      const data = params.data === undefined ? "" : readable(params.data, t("agentPanel.yes"), t("agentPanel.no"));
-      const text = [String(params.text ?? "").trim(), data].filter(Boolean).join("\n\n");
-      if (!task || !text) return;
-      try {
-        await send.mutateAsync({ id: task, text, queue: true, panel: { id, values: store.getSnapshot() } });
-      } catch (e) {
-        toast.error(e instanceof Error ? e.message : String(e));
-      }
-    },
-  }), [task, send, id, store, t]);
+  const reply = async (params: Record<string, unknown>) => {
+    const data = params.data === undefined ? "" : readable(params.data, t("agentPanel.yes"), t("agentPanel.no"));
+    const text = [String(params.text ?? "").trim(), data].filter(Boolean).join("\n\n");
+    if (!task || !text) return;
+    try {
+      await send.mutateAsync({ id: task, text, queue: true, panel: { id, values: store.getSnapshot() } });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+  };
+  // A biblioteca guarda os primeiros `handlers` que recebe: com o painel chegando, eles ainda têm a marca do começo do texto.
+  const latest = useRef(reply);
+  useLayoutEffect(() => { latest.current = reply; });
+  const [handlers] = useState(() => ({ reply: (params: Record<string, unknown>) => latest.current(params) }));
 
   const plain = (
     <div className="border-line my-3 rounded-lg border p-3 text-xs">
