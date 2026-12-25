@@ -120,6 +120,7 @@ test("o detalhe da tarefa mostra tokens, turnos, cache e custo informado de cada
   expect(block.getByTitle("800 do cache")).toBeTruthy();
   expect(block.getByTitle("50 para o cache")).toBeTruthy();
   expect(block.getByTitle("Custo que a CLI informou para este modelo").textContent).toMatch(/0,42/);
+  expect(block.getByTitle("100% do custo")).toBeTruthy();
   expect(block.getByText("Modelo não informado")).toBeTruthy();
   expect(block.getByText(/1 turno$/)).toBeTruthy();
 });
@@ -133,7 +134,10 @@ test("com um modelo só, tokens, cache e turnos ficam num bloco, sem repetir em 
     ],
   });
   const details = within(await screen.findByRole("complementary", { name: "Detalhes" }));
+  expect(details.getByText("Uso do cache")).toBeTruthy();
+  expect(details.getByTitle("800 de 2.400 tokens de entrada vieram do cache").textContent).toBe("33%");
   const tokens = details.getByText("Tokens", { selector: "dt" }).parentElement!;
+  expect(within(tokens).getByRole("img", { name: "Distribuição de tokens" })).toBeTruthy();
   expect(within(tokens).getByTitle("2.400 de entrada")).toBeTruthy();
   expect(within(tokens).getByTitle("800 do cache")).toBeTruthy();
   expect(within(tokens).getByText(/3 turnos/)).toBeTruthy();

@@ -1,6 +1,6 @@
 // As imagens que uma ferramenta devolveu (ADR 0029): miniaturas que abrem num visualizador com zoom. O visualizador
 // também abre as imagens que o usuário anexou (ADR 0030).
-import { useState, type KeyboardEvent } from "react";
+import { createContext, useCallback, useContext, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
@@ -10,6 +10,32 @@ import { attachmentLabel, useAttachment } from "@/lib/attachments";
 import { cx } from "@/lib/cx";
 import { ActionMenu, copyText } from "./menus/ActionMenu";
 
+const ToolImageGalleryContext = createContext<((name: string) => boolean) | null>(null);
+
+/**
+ * Galeria compartilhada pelas imagens das ferramentas de uma conversa: abrir qualquer miniatura permite passar para
+ * a próxima ou a anterior mesmo quando cada imagem veio de uma chamada diferente.
+ */
+export function ToolImageGallery({ taskId, names, children }: {
+  taskId?: string;
+  names: string[];
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState<number | null>(null);
+  const openByName = useCallback((name: string) => {
+    const index = names.indexOf(name);
+    if (index < 0) return false;
+    setOpen(index);
+    return true;
+  }, [names]);
+  return (
+    <ToolImageGalleryContext.Provider value={taskId ? openByName : null}>
+      {children}
+      {taskId && <ImageViewer taskId={taskId} names={names} at={open} onMove={setOpen} />}
+    </ToolImageGalleryContext.Provider>
+  );
+}
+
 /**
  * As imagens de uma chamada de ferramenta, em miniatura. Cada uma abre o visualizador, que passa pelas outras e
  * alterna entre caber na tela e o tamanho real (com rolagem para andar pela imagem). Os arquivos vêm da pasta de
@@ -17,8 +43,13 @@ import { ActionMenu, copyText } from "./menus/ActionMenu";
  */
 export function ToolImages({ taskId, images, tool }: { taskId: string; images: ToolImage[]; tool?: string }) {
   const { t } = useTranslation();
+  const openInGallery = useContext(ToolImageGalleryContext);
   const [open, setOpen] = useState<number | null>(null);
   if (images.length === 0) return null;
+  const openAt = (i: number) => {
+    if (openInGallery?.(images[i]!.name)) return;
+    setOpen(i);
+  };
   return (
     <>
       <ul aria-label={tool ? t("transcript.toolImages.label", { name: tool }) : t("transcript.toolImages.labelPlain")}
@@ -26,11 +57,11 @@ export function ToolImages({ taskId, images, tool }: { taskId: string; images: T
         {images.map((image, i) => (
           <li key={`${i}:${image.name}`}>
             <Thumbnail taskId={taskId} image={image}
-              label={t("transcript.toolImages.open", { n: i + 1, count: images.length })} onOpen={() => setOpen(i)} />
+              label={t("transcript.toolImages.open", { n: i + 1, count: images.length })} onOpen={() => openAt(i)} />
           </li>
         ))}
       </ul>
-      <ImageViewer taskId={taskId} names={images.map((i) => i.name)} at={open} onMove={setOpen} />
+      {!openInGallery && <ImageViewer taskId={taskId} names={images.map((i) => i.name)} at={open} onMove={setOpen} />}
     </>
   );
 }

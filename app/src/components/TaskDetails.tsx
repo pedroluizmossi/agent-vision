@@ -9,7 +9,7 @@ import { CopyButton } from "./CopyButton";
 import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
 import { runningBackground } from "@/lib/background";
 import { useModelName, useTaskEvents } from "@/lib/daemon";
-import { cost } from "@/lib/format";
+import { cost, count } from "@/lib/format";
 import { descendants } from "@/lib/task-tree";
 import { BotOriginMeta } from "./bots/BotOrigin";
 import { ChatBackground } from "./ChatBackground";
@@ -18,6 +18,7 @@ import { Meta } from "./DetailMeta";
 import { ContextMeter } from "./DetailSections";
 import { TaskDuration, TreeDuration } from "./LiveTime";
 import { TaskModelUsage } from "./TaskModelUsage";
+import { cacheHitPercent } from "./TokenBreakdown";
 import { TaskNotes } from "./TaskNotes";
 import { TaskPullCard } from "./TaskPullCard";
 import { TaskMcp } from "./TaskMcp";
@@ -48,6 +49,7 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
   const split = costMode === "equivalent" && task.cost_usd != null && task.api_equivalent_usd != null;
   const treeCost = branch.reduce((sum, other) => sum + (taskCost(other, costMode) ?? 0), 0);
   const treeEstimated = costMode === "equivalent" && branch.some((other) => (other.api_equivalent_usd ?? 0) > 0);
+  const cacheHit = detailTokens && task.tokens ? cacheHitPercent(task.tokens) : null;
 
   return (
     <ConversationDetails cwd={task.cwd} worktree={task.worktree} messages={messages} taskId={task.id} running={task.status === "running"} subagentsAlive={alive}
@@ -92,6 +94,16 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
           {shownCost && <Meta label={t("task.cost")} value={costMode === "spent" ? spentText : shownCost} />}
           {split && <Meta label={t("task.spent")} value={spentText} />}
+          {cacheHit != null && task.tokens && (
+            <Meta
+              label={t("task.cacheHit")}
+              value={
+                <span title={t("task.cacheHitHint", { cached: count(task.tokens.cached ?? 0), input: count(task.tokens.input) })}>
+                  {cacheHit}%
+                </span>
+              }
+            />
+          )}
           {task.api_equivalent_usd != null && (costMode === "spent" || split) && (
             <Meta label={t("task.apiEquivalent")} value={t("task.apiEquivalentValue", { cost: cost(task.api_equivalent_usd) })} wide />
           )}
