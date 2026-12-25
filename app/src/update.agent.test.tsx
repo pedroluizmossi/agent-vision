@@ -164,12 +164,12 @@ test("com a procura desligada, ninguém consulta", async () => {
   expect(api.update).not.toHaveBeenCalled();
 });
 
-const brand = { pending: "agent-vision 0.27.0: a 0.28.0 está disponível, ver as novidades", current: "agent-vision 0.27.0: ver as novidades" };
+const pending = "agent-vision 0.27.0: a 0.28.0 está disponível, ver as novidades";
 
 test("o nome no cabeçalho abre as novidades, com as notas de cada versão", async () => {
   desktop(deb);
   renderApp();
-  await press(brand.pending);
+  await press(pending);
   const dialog = await screen.findByRole("dialog", { name: "Novidades" });
   await within(dialog).findByText("Texto da nova");
   expect(within(dialog).getByText("Última publicada").nextElementSibling?.textContent).toBe("0.28.0");
@@ -186,7 +186,7 @@ test("a versão pulada some do botão, mas o ponto e as novidades continuam ofer
   localStorage.setItem("av.update.skipped", "0.28.0");
   desktop(deb);
   renderApp();
-  const button = await screen.findByRole("button", { name: brand.pending });
+  const button = await screen.findByRole("button", { name: pending });
   expect(button.querySelector("[data-update-dot]")).not.toBeNull();
   expect(screen.queryByRole("button", { name: "agent-vision 0.28.0 disponível" })).toBeNull();
   fireEvent.click(button);
@@ -206,7 +206,7 @@ test("sem as notas, as novidades dizem o motivo e levam ao GitHub", async () => 
   vi.spyOn(api, "releases").mockResolvedValue({ enabled: true, releases: [], error: "limite de consultas" });
   desktop(deb);
   renderApp();
-  await press(brand.pending);
+  await press(pending);
   await screen.findByText("limite de consultas");
   await press("Ver no GitHub");
   expect(invoke).toHaveBeenCalledWith("open_url", { url: "https://github.com/pedroluizmossi/agent-vision/releases" });
