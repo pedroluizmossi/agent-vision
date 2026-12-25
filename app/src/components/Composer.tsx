@@ -38,6 +38,7 @@ import { PlanBox } from "./PlanBox";
 import { modelSwitchRereads, taskCacheTtl } from "@/lib/prompt-cache";
 import { useWarmOnTyping } from "@/lib/warm";
 import { cx } from "@/lib/cx";
+import { DEFAULT_CHAT_LAYOUT, type ChatPiece, type ChatSlot } from "@/lib/chat-layout";
 import { basename, count, timeOfDay } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import { useFlip } from "@/lib/use-flip";
@@ -61,6 +62,7 @@ import {
 } from "./ComposerParts";
 import { AnswerOptions, AnswerQuestion } from "./AnswerQuestion";
 import { AgentFace } from "./TaskFace";
+import { chatSlot, useChatLayout, type ChatPieces } from "./ChatSlots";
 
 /**
  * Campo para continuar a conversa. Com a tarefa rodando, a mensagem vai para a fila do daemon e sai
@@ -82,6 +84,7 @@ export function Composer({
   messages = [],
   continuing: continuation = null,
   onContinuingChange,
+  pieces,
 }: {
   task: Task;
   columnWidth?: number | string;
@@ -100,6 +103,8 @@ export function Composer({
    */
   continuing?: BotContinuation | null;
   onContinuingChange?: (next: BotContinuation | null) => void;
+  /** O que a tela tem no cabeçalho e o usuário pode ter trazido para o campo (`lib/chat-layout.ts`). */
+  pieces?: ChatPieces;
 }) {
   const { t } = useTranslation();
   const running = !isIdle(task.status);
@@ -124,20 +129,22 @@ export function Composer({
     setText(current.trim() ? `${current.trimEnd()}\n\n${extra}` : extra);
   };
   const stopper = useStop(task, appendText);
+  const layout = useChatLayout();
+  const rootRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const stopRef = useRef(stopper.stop);
   stopRef.current = stopper.stop;
   // Esc no campo chega aqui pela ação `conversation.stop` (`lib/app-actions.ts`), sem listener de teclado próprio.
   useEffect(() => {
-    const form = formRef.current;
-    if (!form) return;
+    const root = rootRef.current;
+    if (!root) return;
     const onStop = () => void stopRef.current();
-    form.addEventListener(STOP_EVENT, onStop);
+    root.addEventListener(STOP_EVENT, onStop);
     const onMode = () => modeRef.current();
-    form.addEventListener(MODE_EVENT, onMode);
+    root.addEventListener(MODE_EVENT, onMode);
     return () => {
-      form.removeEventListener(STOP_EVENT, onStop);
-      form.removeEventListener(MODE_EVENT, onMode);
+      root.removeEventListener(STOP_EVENT, onStop);
+      root.removeEventListener(MODE_EVENT, onMode);
     };
   }, []);
   const canContinue = task.session_id != null || running;
@@ -295,31 +302,92 @@ export function Composer({
         ? t("task.composer.queuePlaceholder")
         : t("task.composer.placeholder");
   const shownError = error ?? draft.error;
+  const models = useModels(task.agent, false).data ?? [];
+  // Com peças trazidas de fora, a barra pode não caber numa linha; sem elas, o botão do modelo é que encolhe.
+  const wraps = [...layout.slots.tools, ...layout.slots.send].some((id) => !BOX_PIECES.has(id) && !layout.hidden.includes(id));
   const changeMode = !running && !blocked && !permission;
 
+  const own: ChatPieces = {
+    nodes: {
+      plan: showPlan && <PlanBox plan={plan} running={running} />,
+      coordination: showsAssistantActions(task) && (
+        <AssistantActions task={task} prepare={(draft = t("orch.recover")) => {
+          if (!textRef.current.includes(draft)) appendText(draft);
+          requestAnimationFrame(() => formRef.current?.querySelector("textarea")?.focus());
+        }} />
+      ),
+      queue: <QueueList task={task} onEdit={appendText} />,
+      activity: status && status.kind !== "working" && (
+        <TurnStatusLine
+          status={status} question={permission?.tool === QUESTION_TOOL}
+          action={status.kind === "tool" && runsCommand(status.name) && has(task.agent, "to_background")
+            ? <ToBackgroundButton key={status.id} taskId={task.id} /> : null}
+        />
+      ),
+      attach: <AttachButton draft={draft} />,
+      reference: !blocked && mention.picker,
+      commands: !blocked && slash.picker,
+      model: !blocked && (!running || has(task.agent, "live_effort")) && (
+        <TurnOptionsButton agent={task.agent} base={turnBase} options={running ? { effort: options.effort } : options} effortOnly={running}
+          setOptions={running ? ({ effort }) => setOptions({ ...options, effort }) : chooseOptions} />
+      ),
+      stop: running && stopper.can && (
+        <Button
+          aria-label={t("task.composer.stop")}
+          title={t("task.composer.stopHint")}
+          onClick={() => void stopper.stop()} disabled={stopper.busy}
+          className="text-failed size-8 shrink-0 p-0"
+        >
+          <SquareIcon aria-hidden className="size-3.5 fill-current" />
+        </Button>
+      ),
+      send: (
+        <SendButton
+          disabled={!canSubmit}
+          label={t(running ? "task.composer.queue" : "task.composer.send")}
+          title={t(running ? "task.composer.queue" : "task.composer.sendHint")}
+          confirm={t("task.composer.sendConfirm")}
+          icon={running ? <ListPlusIcon aria-hidden className="size-4" /> : undefined}
+        />
+      ),
+      ...conversationLine({
+        task, t, models,
+        folder: project?.name ?? basename(task.cwd),
+        autonomy: running ? task.autonomy : options.autonomy ?? task.autonomy,
+        onAutonomy: running || blocked ? undefined : (autonomy) => setOptions({ ...options, autonomy }),
+      }),
+    },
+    plugin: pieces?.plugin,
+  };
+  const slot = (name: ChatSlot) => chatSlot(layout, name, own, pieces);
+  const guests = permission ? [chatSlot(layout, "tools", { nodes: {} }, pieces), chatSlot(layout, "send", { nodes: {} }, pieces)] : [];
+
   return (
-    <form
-      ref={formRef}
+    <div
+      ref={rootRef}
+      data-ui="composer"
       data-scope="conversation"
       data-conversation-mode={changeMode ? "" : undefined}
       data-conversation-stop={stopper.can && running && !permission ? "" : undefined}
       className={cx("min-h-0 max-w-full overflow-y-auto overscroll-y-contain pt-2 pb-3", columnWidth == null && "px-4 md:px-8")}
       style={{ width: columnWidth }}
-      onSubmit={(e) => {
-        e.preventDefault();
-        submit();
-      }}
       onDragOver={draft.onDragOver}
       onDrop={draft.onDrop}
     >
       <div className={cx("mx-auto flex max-w-4xl flex-col gap-2", columnWidth != null && "px-4 md:px-8")}>
         {startup && <StartupHelp key={task.id} agent={task.agent} startup={startup} />}
-        {showPlan && <PlanBox plan={plan} running={running} />}
-        {showsAssistantActions(task) && <AssistantActions task={task} prepare={(draft = t("orch.recover")) => {
-          if (!textRef.current.includes(draft)) appendText(draft);
-          requestAnimationFrame(() => formRef.current?.querySelector("textarea")?.focus());
-        }} />}
-        <QueueList task={task} onEdit={appendText} />
+        {/* Fora do formulário: o painel de um plugin pode ter o seu, e um não pode ficar dentro do outro. */}
+        {slot("above")}
+        <form
+          ref={formRef}
+          className="flex flex-col gap-2"
+          onSubmit={(e) => {
+            // O envio de um diálogo aberto por uma peça do campo sobe até aqui pela árvore do React: não é desta mensagem.
+            if (e.target !== e.currentTarget) return;
+            e.preventDefault();
+            submit();
+          }}
+        >
         {toAssistant != null && !mentioned && !blocked && (
           <p className="text-muted-fg text-xs">{t("assistant.mention.asks")}</p>
         )}
@@ -339,11 +407,6 @@ export function Composer({
             </label>
           </div>
         )}
-        {status && status.kind !== "working" && <TurnStatusLine
-            status={status} question={permission?.tool === QUESTION_TOOL}
-            action={status.kind === "tool" && runsCommand(status.name) && has(task.agent, "to_background")
-              ? <ToBackgroundButton key={status.id} taskId={task.id} /> : null}
-          />}
         {failedTurn && lastRequest && canContinue && !closed && (
           <div>
             <Button
@@ -374,42 +437,16 @@ export function Composer({
           <AnswerOptions asked={asked} disabled={sending} onAnswer={(option) => void deliver(optionAnswer(option), [], {}, () => {})} />
         )}
         {/* O pedido de permissão aberto toma o lugar do campo: é para onde o olho vai (ADR 0028, fase B da conversa). */}
-        {permission ? <PermissionCard key={permission.requestId} entry={permission} taskId={task.id} docked /> : <MessageBox
+        {permission ? <>
+          <PermissionCard key={permission.requestId} entry={permission} taskId={task.id} docked />
+          {guests.some(Boolean) && <div className="flex flex-wrap items-center gap-1">{guests}</div>}
+        </> : <MessageBox
           draft={draft}
           label={t("task.composer.label")}
           error={shownError}
-          start={
-            <>
-              <AttachButton draft={draft} />
-              {!blocked && mention.picker}
-              {!blocked && slash.picker}
-            </>
-          }
-          end={
-            <>
-              {!blocked && (!running || has(task.agent, "live_effort")) && (
-                <TurnOptionsButton agent={task.agent} base={turnBase} options={running ? { effort: options.effort } : options} effortOnly={running}
-                  setOptions={running ? ({ effort }) => setOptions({ ...options, effort }) : chooseOptions} />
-              )}
-              {running && stopper.can && (
-                <Button
-                  aria-label={t("task.composer.stop")}
-                  title={t("task.composer.stopHint")}
-                  onClick={() => void stopper.stop()} disabled={stopper.busy}
-                  className="text-failed size-8 shrink-0 p-0"
-                >
-                  <SquareIcon aria-hidden className="size-3.5 fill-current" />
-                </Button>
-              )}
-              <SendButton
-                disabled={!canSubmit}
-                label={t(running ? "task.composer.queue" : "task.composer.send")}
-                title={t(running ? "task.composer.queue" : "task.composer.sendHint")}
-                confirm={t("task.composer.sendConfirm")}
-                icon={running ? <ListPlusIcon aria-hidden className="size-4" /> : undefined}
-              />
-            </>
-          }
+          start={slot("tools")}
+          end={slot("send")}
+          wrap={wraps}
         >
           {answering && (
             <div className="text-muted-fg flex min-w-0 items-center gap-1.5 px-3 pt-2 text-xs">
@@ -446,12 +483,8 @@ export function Composer({
             className={MESSAGE_FIELD}
           />
         </MessageBox>}
-        <ConversationLine
-          task={task}
-          folder={project?.name ?? basename(task.cwd)}
-          autonomy={running ? task.autonomy : options.autonomy ?? task.autonomy}
-          onAutonomy={running || blocked ? undefined : (autonomy) => setOptions({ ...options, autonomy })}
-        />
+        <ComposerLine>{slot("line")}</ComposerLine>
+        </form>
       </div>
       <ModelSwitchConfirm
         open={rereading != null}
@@ -460,9 +493,11 @@ export function Composer({
           setRereading(null);
         }}
       />
-    </form>
+    </div>
   );
 }
+
+const BOX_PIECES = new Set<ChatPiece>([...DEFAULT_CHAT_LAYOUT.slots.tools, ...DEFAULT_CHAT_LAYOUT.slots.send]);
 
 /** `task` está abaixo de `root` na árvore (filha, neta...). */
 function isBelow(tree: readonly Task[], task: Task, root: string): boolean {
@@ -594,34 +629,32 @@ function ModelSwitchConfirm({ open, onClose }: { open: boolean; onClose: (confir
 }
 
 /**
- * O que vale na conversa: agent e pasta (fixos), autonomia do próximo envio e quanto da janela está
+ * O que vale na conversa, item a item: agent e pasta (fixos), autonomia do próximo envio e quanto da janela está
  * ocupada (sem o tamanho dela, só os tokens). O modelo que respondeu só aparece se não for o escolhido.
  */
-function ConversationLine({ task, folder, autonomy, onAutonomy }: {
+function conversationLine({ task, folder, autonomy, onAutonomy, models, t }: {
   task: Task;
   folder: string;
   autonomy: Autonomy;
   onAutonomy?: (value: Autonomy) => void;
-}) {
-  const { t } = useTranslation();
-  const known = useModels(task.agent, false).data ?? [];
+  models: NonNullable<ReturnType<typeof useModels>["data"]>;
+  t: TFunction;
+}): ChatPieces["nodes"] {
   const { used, window } = task.context ?? {};
   const percent = used != null && window ? Math.min(100, Math.round((used / window) * 100)) : null;
   const context = used == null ? null : percent == null
     ? t("task.context.tokens", { used: count(used) })
     : t("task.context.window", { percent: count(percent), used: count(used), window: count(window!) });
-  const answered = task.model_used && !answeredAsChosen(known, task.model ?? null, task.model_used)
-    ? known.find((m) => m.id === task.model_used)?.name ?? task.model_used
+  const answered = task.model_used && !answeredAsChosen(models, task.model ?? null, task.model_used)
+    ? models.find((m) => m.id === task.model_used)?.name ?? task.model_used
     : null;
-  return (
-    <ComposerLine>
-      <span className="inline-flex items-center gap-1"><AgentFace agent={task.agent} size="xs" />{AGENT_LABEL[task.agent]}</span>
-      <span className="max-w-64 min-w-0 truncate" title={task.cwd}>{folder}</span>
-      <LineAutonomy value={autonomy} changed={autonomy !== task.autonomy} onChange={onAutonomy} />
-      {answered && <span title={t("task.context.modelHint")}>{t("task.context.answered", { model: answered })}</span>}
-      {context && <span className={cx(percent != null && percent >= 80 && "text-failed")}>{context}</span>}
-    </ComposerLine>
-  );
+  return {
+    agent: <span className="inline-flex items-center gap-1"><AgentFace agent={task.agent} size="xs" />{AGENT_LABEL[task.agent]}</span>,
+    directory: <span className="max-w-64 min-w-0 truncate" title={task.cwd}>{folder}</span>,
+    autonomy: <LineAutonomy value={autonomy} changed={autonomy !== task.autonomy} onChange={onAutonomy} />,
+    answered: answered && <span title={t("task.context.modelHint")}>{t("task.context.answered", { model: answered })}</span>,
+    context: context && <span className={cx(percent != null && percent >= 80 && "text-failed")}>{context}</span>,
+  };
 }
 
 /**

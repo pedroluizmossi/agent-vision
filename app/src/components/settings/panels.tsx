@@ -17,6 +17,7 @@ import { ConnectionsPanel } from "@/components/settings/ConnectionsPanel";
 import { SkillsPanel } from "@/components/settings/SkillsPanel";
 import { ModelLevelsPanel } from "@/components/settings/ModelLevelsPanel";
 import { ResourceLimitsPanel } from "@/components/settings/ResourceLimitsPanel";
+import { OwnStylePanel } from "@/components/settings/OwnStylePanel";
 import { PluginsPanel } from "@/components/settings/PluginsPanel";
 import { SystemPanel } from "@/components/settings/SystemPanel";
 import { PanelBlock } from "@/components/settings/PanelBlock";
@@ -99,6 +100,7 @@ export const SETTINGS_PANELS: Record<string, (props: { target?: string }) => Rea
   claudeAccounts: () => <ClaudeAccountsSettings />,
   bots: () => <BotsPanel />,
   connections: () => <ConnectionsPanel />,
+  ownStyle: () => <OwnStylePanel />,
   vault: () => <VaultPanel />,
   skills: () => <SkillsPanel />,
   integrations: () => <IntegrationsPanel />,

@@ -84,6 +84,7 @@
 //!   `resume_interrupted` (manda `RESUME_MESSAGE` pela sessão).
 
 mod accounts;
+mod appearance;
 mod avatars;
 mod bots;
 mod browse;
@@ -312,6 +313,8 @@ struct Inner {
     attachments_dir: std::sync::RwLock<PathBuf>,
     /// Imagens enviadas para avatar de preset ou bot ([`avatars`]).
     avatars_dir: std::sync::RwLock<PathBuf>,
+    /// O estilo próprio do app e a prévia dele ([`appearance`]). Trava folha.
+    appearance: appearance::State,
     /// Listar modelos abre a CLI (o Claude Code sobe inteiro); o catálogo muda pouco.
     models: TtlCache<AgentKind, Vec<crate::ModelInfo>>,
     /// `<cli> --version`: abrir a CLI demora e a versão muda raramente.
@@ -783,6 +786,7 @@ impl Manager {
                 avatars_dir: std::sync::RwLock::new(
                     std::env::temp_dir().join(format!("agent-vision-avatars-{}", Uuid::new_v4())),
                 ),
+                appearance: appearance::State::new(std::env::temp_dir().join(format!("agent-vision-ui-{}", Uuid::new_v4()))),
                 bot_gh: std::sync::RwLock::new(None),
                 worktrees,
                 models: TtlCache::new(MODELS_TTL),
@@ -841,6 +845,7 @@ impl Manager {
         let manager = Self::build(Store::open(db_path)?, env_binaries(), worktrees, limits, Integrations::default())?;
         manager.set_attachments_dir(db_path.parent().unwrap_or(Path::new(".")).join("attachments"));
         manager.set_avatars_dir(db_path.parent().unwrap_or(Path::new(".")).join("avatars"));
+        manager.set_appearance_dir(db_path.parent().unwrap_or(Path::new(".")).join("ui"));
         let data = db_path.parent().unwrap_or(Path::new("."));
         let projects = std::env::var("AV_PROJECTS").ok().filter(|d| !d.trim().is_empty());
         manager.set_workflows_dir(data.join("workflows"));

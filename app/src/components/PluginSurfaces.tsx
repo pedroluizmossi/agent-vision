@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { MenuItem } from "@ui-sdk/react/menu";
 import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { Button } from "@ui-sdk/react/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle, DrawerTrigger } from "@ui-sdk/react/drawer";
 import { Input } from "@ui-sdk/react/input";
@@ -34,12 +35,13 @@ export function useContributions(location: "chat" | "dashboard" | "message", ena
 
 type Item = ReturnType<typeof useContributions>[number];
 
-function useSurface(item: Item, context: PanelContext, task?: string, open = true) {
+function useSurface(item: Item, context: PanelContext, task?: string, open = true, inline = false) {
   return useQuery({
     queryKey: surfaceKey(item.plugin, item.id, task, context.project_id),
     queryFn: () => api.pluginAction(item.plugin, item.id, task, true, undefined, context),
     enabled: open || !!item.badge,
-    refetchInterval: open && context.surface === "chat" ? false : 30_000,
+    // O painel aberto por cima não se atualiza sozinho; o que fica sempre à vista, sim.
+    refetchInterval: open && context.surface === "chat" && !inline ? false : 30_000,
     refetchOnWindowFocus: context.surface === "dashboard" || !open,
     retry: false, gcTime: 0,
   });
@@ -65,6 +67,39 @@ type ChatProps = ComposeTarget & { task?: string; project?: string };
 export function PluginChat(props: ChatProps) {
   const items = useContributions("chat");
   return items.map((item) => <ChatPanel key={item.key} item={item} {...props} />);
+}
+
+/** A peça de um plugin na conversa: um botão que abre o painel ou, acima do campo, o painel aberto ali mesmo. */
+export function PluginChatPiece({ id, inline, ...props }: ChatProps & { id: string; inline: boolean }) {
+  const item = useContributions("chat").find((other) => other.key === id);
+  if (!item) return null;
+  return inline ? <InlinePanel item={item} {...props} /> : <ChatPanel item={item} {...props} />;
+}
+
+function InlinePanel({ item, task, project, insert, submit }: ChatProps & { item: Item }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(true);
+  const context = { surface: "chat", project_id: project } as const;
+  const panel = useSurface(item, context, task, open, true);
+  const badge = item.badge ? panel.data?.badge : null;
+  // `data-plugin-panel`: Esc e os atalhos do campo não valem com o foco num controle do plugin.
+  return <section aria-label={item.label} data-plugin-panel className="border-line rounded-md border text-sm">
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger className="w-full px-3 py-1.5 text-xs">
+        <item.Icon aria-hidden className="size-3.5 shrink-0 text-primary" />
+        <span className="min-w-0 flex-1 truncate text-left">{item.label}</span>
+        {badge != null && <span className="rounded-pill bg-primary/10 px-1.5 text-primary tabular-nums">{count(badge)}</span>}
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <div className="max-h-56 overflow-y-auto overscroll-y-contain px-3 pb-3">
+          {panel.isError && <p className="text-failed">{panel.error.message || t("plugins.loadError")}</p>}
+          {panel.data && <ComposeContext.Provider value={{ insert, submit }}>
+            <PluginPanel plugin={item.plugin} action={item.id} task={task} data={panel.data} screen context={context} />
+          </ComposeContext.Provider>}
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
+  </section>;
 }
 
 function ChatPanel({ item, task, project, insert, submit }: ChatProps & { item: Item }) {

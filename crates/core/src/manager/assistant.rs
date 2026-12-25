@@ -407,6 +407,19 @@ impl Manager {
                 let mgr = self.clone();
                 super::blocking_op(move || mgr.assistant_plan_proposals(task)).await
             }
+            ActionClass::Read if tool == "appearance" => {
+                let mgr = self.clone();
+                super::blocking_op(move || mgr.assistant_appearance(task)).await
+            }
+            ActionClass::Draft if tool == "appearance_preview" => {
+                let (mgr, arguments) = (self.clone(), arguments.clone());
+                super::blocking_op(move || {
+                    mgr.assistant_conversation(task)?;
+                    mgr.preview_appearance(task, required(&arguments, "css")?, required(&arguments, "summary")?)?;
+                    Ok("a prévia está no app, à espera do usuário: ele mantém ou desfaz. Ela não está gravada.".to_owned())
+                })
+                .await
+            }
             ActionClass::Draft => {
                 let (mgr, arguments) = (self.clone(), arguments.clone());
                 super::blocking_op(move || mgr.assistant_revise_plan(task, &arguments)).await
@@ -1283,6 +1296,16 @@ impl Manager {
     }
 
     /// As propostas de plano da conversa que esperam o usuário, para o assistente saber o que ele já aceitou.
+    fn assistant_appearance(&self, task: Uuid) -> Result<String> {
+        self.assistant_conversation(task)?;
+        let now = self.appearance();
+        let preview = now.draft.as_ref().map(|draft| draft.summary.clone());
+        Ok(pretty(&json!({
+            "css": now.draft.map_or(now.css, |draft| draft.css), "open_preview": preview, "problem": now.problem,
+            "guide": crate::appearance::GUIDE,
+        })))
+    }
+
     fn assistant_plan_proposals(&self, task: Uuid) -> Result<String> {
         self.assistant_conversation(task)?;
         let now = Utc::now();

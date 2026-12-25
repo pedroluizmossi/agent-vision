@@ -105,6 +105,26 @@ no cabeçalho, amarelo no que está escolhido e um selo redondo com a inicial de
 tarefa muda de estado, o nome do estado vira como a palheta de um painel de partidas (a preferência
 **Reduzir animações** desliga).
 
+### Estilo próprio
+
+Peça a aparência em texto, e o [Assistente](../guias/app/assistente.md) escreve o CSS:
+
+1. Abra a paleta e escolha **Mudar a aparência…**, ou use **Mais ações** na conversa.
+2. Clique no que quer mudar, ou em **O app inteiro**.
+3. Escreva o pedido, por exemplo “redondo, roxo e com brilho ao passar o mouse”, e clique em **Pedir**.
+4. A prévia aparece no app inteiro. **Manter** grava, e **Desfazer** volta ao que estava.
+
+Numa conversa, `@assistente deixa o Encerrar verde` faz o mesmo. Um pedido novo parte do estilo que você já tem.
+
+Em **Configurações → Aparência → Estilo próprio** você liga ou desliga o estilo, volta à versão anterior, remove tudo e copia o caminho do
+arquivo. Dá para editá-lo à mão: o app aplica ao salvar.
+
+- **Se um estilo esconder algo**, aperte `Alt+Shift+S` para desligá-lo. A prévia que tira o **Desfazer** do alcance é descartada sozinha.
+- **Pedidos de permissão e aprovações** aparecem sempre com o visual original. Enquanto um está na tela, o estilo fica em pausa.
+- **Nada vem da internet.** O arquivo com `@import`, endereço ou barra invertida não entra em uso, e a tela diz o motivo. Imagem, só
+  embutida (`url("data:image/...")`), e o arquivo tem até 64 KiB.
+- Uma versão nova do app pode desalinhar um estilo. Peça o ajuste ou volte uma versão.
+
 ### Efeitos de vidro
 
 Em **Aparência**, escolha **Vidro** para laterais foscas em tons de azul acinzentado e painéis contínuos.
@@ -230,6 +250,7 @@ ou digite um id. Os modelos bloqueados aparecem com um botão para desbloquear c
 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
+| **Personalizar conversa** | editor | Padrão | onde fica cada peça do cabeçalho e do campo e o que está escondido ([como usar](../guias/app/chat.md#personalizar-a-conversa)) |
 | **Ferramentas na conversa** | Fechadas, Abertas | Fechadas | como os blocos de chamadas de ferramenta da [conversa](../guias/app/tarefa.md#conversa-linha-do-tempo-e-comunicação) começam; o do trabalho atual abre sozinho |
 | **Imagens das ferramentas** | Na conversa, Dentro da ferramenta | Na conversa | onde ficam as imagens que uma ferramenta devolve: abaixo dela, à vista mesmo com o bloco fechado, ou só com a ferramenta aberta |
 

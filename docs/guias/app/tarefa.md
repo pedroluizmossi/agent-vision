@@ -21,6 +21,7 @@ O cabeçalho é uma linha só: o título, o estado e as ações. À direita fica
 botão que mostra ou esconde o painel ao lado. A conversa fica sempre no centro. Chat e sessão local usam o mesmo
 cabeçalho, com título, estado e ações nas mesmas posições; em largura estreita as ações descem juntas para a linha
 de baixo. Na tarefa encerrada, **Reenviar como nova** e **Continuar em tarefa nova** ficam no menu **Mais**.
+Para mudar essas posições, veja [Personalizar a conversa](chat.md#personalizar-a-conversa).
 
 O painel ao lado tem três abas: **Detalhes | Linha do tempo | Comunicação**. Escolher uma aba abre o
 painel, e a escolha fica em `av.taskView`. O agent, o papel, o id, **Copiar pedido** e os links para a tarefa

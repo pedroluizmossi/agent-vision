@@ -12,6 +12,8 @@ export type BlocksOptions = {
   onChange?: (lists: TransferLists) => void;
   /** Ordem das listas para as setas Esquerda e Direita. */
   order?: () => string[];
+  /** Se a lista recebe o bloco; sem isto, qualquer uma recebe. */
+  accepts?: (key: string, list: string) => boolean;
   itemLabel?: (key: string) => string | undefined;
   listLabel?: (list: string) => string | undefined;
   message?: (message: TransferMessage) => string;
@@ -25,6 +27,7 @@ export const blocks = definePrimitive({
     lists: "value",
     onChange: "callback",
     order: "action",
+    accepts: "action",
     itemLabel: "action",
     listLabel: "action",
     message: "action",
@@ -36,6 +39,7 @@ export const blocks = definePrimitive({
   }),
   sync: (options) => ({ lists: options.lists ?? {} }),
   api: (context) => {
+    const accepts = (key: string, list: string) => context.options().accepts?.(key, list) ?? true;
     const transfer = createTransfer(context, {
       key: "lists",
       draft: "moving",
@@ -44,11 +48,12 @@ export const blocks = definePrimitive({
         return false;
       },
       order: () => context.options().order?.() ?? Object.keys(context.store.get().lists),
+      accepts,
       label: (key) => context.options().itemLabel?.(key),
       listLabel: (list) => context.options().listLabel?.(list),
       message: (message) => context.options().message?.(message) ?? "",
     });
-    return { transfer };
+    return { transfer, accepts };
   },
   slots: (slot) => ({
     root: slot<{}, { lists: TransferLists; moving: string | null }>({
@@ -62,7 +67,9 @@ export const blocks = definePrimitive({
     list: slot<{ value: string }>({
       props: { value: "string" },
       role: "list",
-      attrs: (state, { key }) => ({
+      attrs: (state, { key, api }) => ({
+        // A lista que não recebe o bloco em movimento, para a tela apagá-la.
+        "data-refuses": state.moving && !api.accepts(state.moving.key, key) ? "" : undefined,
         "data-over": state.moving && state.moving.from !== key && state.moving.lists[key]?.includes(state.moving.key) ? "" : undefined,
       }),
       bind: (el, { api, key }) => api.transfer.bindList(el, key),

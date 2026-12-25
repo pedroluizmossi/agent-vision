@@ -125,6 +125,7 @@ Um bot chamado "assistente" vem antes: aí `@assistente` pede ao bot.
 | `task_delegate` com `plan` ou `work_id` | Cria e coordena um plano novo ou executa uma feature ou um épico existente | só com o seu clique |
 | `plan_proposal` | Lê a proposta de plano que espera você e o que você já aceitou nela | sempre |
 | `plan_revise` | Muda, acrescenta ou tira itens não aceitos dessa proposta | sempre: ela continua esperando o seu clique |
+| `appearance`, `appearance_preview` | Lê o estilo próprio do app e [mostra uma prévia](../../referencia/configuracoes-do-app.md#estilo-próprio) | sempre: só vale depois de você clicar em **Manter** |
 | `task_message`, `task_cancel` | Manda mensagem a uma tarefa, ou a interrompe | conforme o nível nas tarefas que ele delegou; nas outras, só com o seu clique |
 | `workspace_create` | Cria um espaço de trabalho com os projetos dados | conforme o nível |
 | `preset_create` | Cria um agent (preset), com `read_only` ou `full` | conforme o nível |

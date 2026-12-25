@@ -85,6 +85,8 @@ import { useVersions } from "@/lib/update";
 import { APP_VERSION } from "@/lib/version";
 import { panel, usePanel } from "@/lib/bottom-panel";
 import { isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
+import { CustomStyleHost } from "@/components/CustomStyle";
+import { ChatLayoutHost } from "@/components/ChatLayoutDialog";
 import { Workbench } from "@/components/workbench/Workbench";
 import { WorkbenchSplitPane } from "@/components/workbench/SplitPane";
 import { WorkbenchTabs } from "@/components/workbench/WorkbenchTabs";
@@ -325,6 +327,8 @@ function AppShell() {
           <PresetActionHost />
           <CliLinkActionHost />
           <JobActionHost />
+          <ChatLayoutHost />
+          <CustomStyleHost />
         </TaskWorkspaceProvider>
         </UpdateUserSettingsContext>
       </main>

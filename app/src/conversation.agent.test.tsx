@@ -111,8 +111,9 @@ test("acompanha a largura da conversa ao abrir e fechar Arquivos e mantém o cam
   await screen.findByText("Há um arquivo.", { selector: "p" });
   const input = field();
   const files = screen.getByRole("button", { name: "Arquivos" });
-  const columnWidthVar = () => input.form?.parentElement?.style.getPropertyValue("--av-transcript-w");
-  expect(input.form?.style.width).toBe("var(--av-transcript-w, 100%)");
+  const root = input.closest<HTMLElement>('[data-scope="conversation"]');
+  const columnWidthVar = () => root?.parentElement?.style.getPropertyValue("--av-transcript-w");
+  expect(root?.style.width).toBe("var(--av-transcript-w, 100%)");
   expect(columnWidthVar()).toBe("");
   fireEvent.input(input, { target: { value: "rascunho" } });
 

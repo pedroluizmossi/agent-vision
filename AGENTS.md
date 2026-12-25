@@ -143,6 +143,9 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   mudar passa pelo nível, e o que não tem volta, sai para fora ou grava um comando (`Guarded`) pede o clique em
   qualquer nível. **Sem o clique, só o que uma rota com linha na tabela de escopos já faz**, e **todo pedido tem
   um fim só**. O que ele delega é subtarefa da conversa, e o que uma leitura traz de fora é texto de terceiros.
+- `appearance.rs` + `manager/appearance.rs` (ADR 0067): o estilo próprio do app, um CSS livre em `<dados>/ui`. **O assistente só mostra
+  a prévia; grava o clique do usuário**, e o CSS nunca carrega nada de fora (`check`, também na leitura). Peça ou área nova na
+  tela entra no `GUIDE`.
 - `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é
   um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`).
   O conteúdo do projeto não é confiável: leitura limitada por `ProjectFiles` e comando sempre montado pelo perfil.
@@ -324,6 +327,11 @@ hooks das CLIs sem alterar o turno do agent e `docs.rs` gera a referência. IDs 
   poucos a partir dos eventos do cache (`createTranscript`), e só a última mensagem muda de identidade a
   cada evento: mantenha assim, ou o `memo` das mensagens deixa de valer. A resposta parcial (`task_partial`)
   vive no cache (`keys.partial`), nunca gravada; a fila da conversa é do daemon (`Task.queue`).
+- Layout da conversa (`lib/chat-layout.ts`, `components/ChatSlots.tsx`, ADR 0066): botão ou informação do cabeçalho e do campo é
+  uma peça com id e lugares permitidos, inclusive a de plugin. **Não ponha um botão direto no JSX dessas telas**: declare a peça
+  e entregue o conteúdo em `pieces`. O que traz um pedido ao usuário ou para o agent é `required`.
+- Estilo próprio (`lib/custom-style.ts`, `components/CustomStyle.tsx`, ADR 0067): `data-piece`, `data-ui` e `data-action-id` são contrato
+  com o CSS do usuário, não os renomeie. **Tela que pede autorização chama `useOriginalLook`.**
 - Links para arquivos na resposta (`lib/file-links.ts`, `components/FileLinks.tsx`): viram a tag `av-file` antes do filtro
   de endereços do Streamdown, que barraria `file:`; só abrem o que está nas pastas da tarefa.
 - Markdown com Streamdown e código com Shiki (`lib/highlighter.tsx`); terminal com `xterm.js`.

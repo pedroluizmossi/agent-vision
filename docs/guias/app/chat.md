@@ -76,6 +76,26 @@ Ao enviar, o app consulta o daemon de novo e inclui o contexto na mensagem que o
 no histórico. Se a consulta falhar, confira as referências e tente de novo. Para uma mensagem na fila, vale
 o contexto do momento em que ela entrou na fila.
 
+## Personalizar a conversa
+
+Você escolhe onde fica cada botão e informação do cabeçalho e do campo, e o que esconder. Abra **Mais ações** (na tarefa parada, **Mais**) **→ Personalizar
+conversa…** no cabeçalho, procure **Personalizar conversa** na paleta ou use **Configurações → Conversa**.
+
+O editor desenha a conversa com as peças em cada lugar. Arraste uma peça, ou foque nela, aperte **Espaço**, leve com as setas e
+aperte **Espaço** de novo. O olho mostra ou esconde. A mudança vale na hora, no chat e na [tarefa](tarefa.md).
+
+Por exemplo, para ter os arquivos ao lado do **Anexar**, leve **Arquivos** para **No campo, à esquerda**, ou escolha o layout
+**Ferramentas no campo**. **Foco** esconde o que é só informativo, e **Restaurar padrão** desfaz tudo.
+
+Para guardar a arrumação, escreva um nome, como “revisão”, e clique em **Salvar layout**. Troque entre os prontos e os seus em
+**Mais ações → Layout da conversa**, sem abrir o editor. Salvar com um nome que já existe substitui aquele layout, e o **×** ao lado do nome
+o apaga. Cabem 12. Trocar com uma arrumação ainda sem nome na tela mostra **Desfazer** por alguns segundos.
+
+- Peças com cadeado mudam de lugar, mas não se escondem: avisos, cancelar, parar, enviar, fila, pedidos do assistente e permissões da mensagem.
+- Algumas peças só existem numa das telas, e o nome diz qual. As outras aparecem quando há o que mostrar.
+- O painel de um [plugin](../plugins.md) também é uma peça. Em **Acima do campo** ele fica aberto na conversa; nos outros lugares, é um botão.
+- Na tarefa encerrada, que não tem campo, o que você levou para ele volta ao cabeçalho.
+
 ## Detalhes da conversa
 
 O painel à direita da tela de chat (o botão no cabeçalho da conversa abre e fecha; o app lembra a escolha) traz o

@@ -240,7 +240,7 @@ export const TOOL_BUTTON = "text-muted-fg hover:text-fg size-8 shrink-0 border-t
  * embaixo, a faixa de ferramentas (`start`: anexar, `@`) e de ações (`end`: modelo, enviar). A borda
  * escurece quando algo dentro dela tem foco.
  */
-export function MessageBox({ draft, label, error, start, end, prominent = false, children }: {
+export function MessageBox({ draft, label, error, start, end, prominent = false, wrap = false, children }: {
   draft: AttachmentDraft;
   label: string;
   error: string | null;
@@ -248,12 +248,15 @@ export function MessageBox({ draft, label, error, start, end, prominent = false,
   end?: ReactNode;
   /** Em telas centradas (como o novo chat), usa a superfície elevada do tema e cantos maiores. */
   prominent?: boolean;
+  /** A barra quebra em mais de uma linha quando não cabe. */
+  wrap?: boolean;
   children: ReactNode;
 }) {
   return (
     <Field invalid={error != null} className="flex flex-col gap-1">
       <FieldLabel className="sr-only">{label}</FieldLabel>
       <div
+        data-ui="message-box"
         className={cx(
           "av-message-box border-line flex flex-col border transition-colors",
           prominent
@@ -267,9 +270,9 @@ export function MessageBox({ draft, label, error, start, end, prominent = false,
           </div>
         )}
         {children}
-        <div className={cx("flex items-center gap-0.5", prominent ? "px-2 pb-2" : "px-1.5 pb-1.5")}>
+        <div className={cx("flex items-center gap-0.5", wrap && "flex-wrap", prominent ? "px-2 pb-2" : "px-1.5 pb-1.5")}>
           {start}
-          <div className="ms-auto flex min-w-0 items-center gap-1">{end}</div>
+          <div className={cx("ms-auto flex min-w-0 items-center gap-1", wrap && "flex-wrap justify-end")}>{end}</div>
         </div>
       </div>
       {error && <FieldError match>{error}</FieldError>}

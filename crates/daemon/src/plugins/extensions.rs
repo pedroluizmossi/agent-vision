@@ -27,6 +27,7 @@ pub(super) fn validate_actions(actions: &[Action]) -> Result<(), PluginError> {
             ((a.sidebar || a.window || a.navigation) && a.location != Location::Screen)
                 || (a.badge && !a.sidebar && a.location != Location::Chat)
                 || (a.icon.is_some() && matches!(a.location, Location::Palette | Location::Task | Location::Project | Location::File | Location::Session))
+                || (a.slot.is_some() && a.location != Location::Chat)
                 || !valid_id(&a.id)
                 || !ids.insert(&a.id)
                 || a.label.trim().is_empty()
@@ -244,6 +245,19 @@ pub struct Action {
     pub navigation: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<ScreenIcon>,
+    /// Onde a peça de `chat` começa na conversa. É só sugestão: a arrumação do usuário vale mais (ADR 0066).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<ChatSlot>,
+}
+
+/// Os lugares da conversa que um plugin pode sugerir (`app/src/lib/chat-layout.ts`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatSlot {
+    Actions,
+    Above,
+    Tools,
+    Line,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

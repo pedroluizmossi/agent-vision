@@ -682,6 +682,18 @@ actions = [{id="painel",label="Painel",location="screen",sidebar=true,badge=true
     }
 
     #[test]
+    fn sugere_o_lugar_na_conversa_so_para_chat() {
+        let com = VALIDO.replace("tools = true", r#"tools = true
+actions = [{id="painel",label="Painel",location="chat",slot="above"}]"#);
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = plugin_dir(tmp.path(), "workflow", &com);
+        let m = load(&dir, &known).unwrap();
+        assert_eq!(m.contributes.actions[0].slot, Some(crate::plugins::extensions::ChatSlot::Above));
+        assert!(erro(&com.replace("chat", "dashboard")).contains("ação inválida"));
+        assert!(erro(&com.replace("above", "send")).contains("send"));
+    }
+
+    #[test]
     fn contribuicao_de_work_items_com_rotulo() {
         let com = VALIDO.replace("tools = true", "tools = true\nwork_items = { label = \"Jira\" }");
         let tmp = tempfile::tempdir().unwrap();
