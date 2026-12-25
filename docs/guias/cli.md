@@ -25,12 +25,17 @@ mostram a ajuda de cada comando.
 
 `--json` é global e vale em qualquer posição (`av --json ps` ou `av ps --json`). Ele muda a saída de:
 
-`run`, `ps`, `show`, `wait`, `tree`, `diff`, `logs`, `merge`, `discard`, `watch`, `usage`, `templates`
+`run`, `ps`, `show`, `wait`, `tree`, `diff`, `logs`, `kill`, `start`, `rm`, `send`, `retry`, `merge`,
+`discard`, `watch`, `usage`, `agents`, `presets`, `models`, `templates`
 (inclusive `templates run`), `projects`, `pause`, `resume`, `prune`, `search`, `pin`, `unpin`, `note`,
 `label`, `comment`, `config import`, `favorites` e `plugin`.
 
-- `av logs <id> -f --json`, `av run ... -f --json` e `av templates run ... -f --json` saem em JSONL: um
-  evento por linha até a tarefa terminar.
+- `av logs`, `av run`, `av send`, `av retry` e `av templates run` com `-f --json` saem em JSONL: um evento
+  por linha até a tarefa terminar.
+- `av send` e `av retry` sem `-f` imprimem a tarefa.
+- `av kill`, `av start` e `av rm` confirmam com o ID completo: `{"id", "cancel_requested": true}`,
+  `{"id", "start_requested": true}` e `{"id", "deleted": true}`. O cancelamento é um pedido: para saber
+  quando a tarefa parou, use `av wait`.
 - `av watch --json` imprime uma tarefa em JSON por linha a cada atualização.
 - `av ps --json` não combina com `--csv`.
 
@@ -165,8 +170,10 @@ combina com `-f`. Se uma das cópias falhar no envio, as outras seguem e o `av` 
 av ps                               # tarefas ativas (as que não terminaram)
 av ps -a                            # todas, inclusive as encerradas
 av ps -a -n 100                     # até 100 (padrão: 30)
+av ps --project . --status failed   # as que falharam no projeto da pasta atual
 av show 1f81                        # detalhes de uma tarefa
 av logs 1f81                        # eventos da tarefa
+av logs 1f81 -n 20                  # só os 20 últimos eventos
 av logs 1f81 -f                     # segue ao vivo até a tarefa terminar
 av watch                            # tabela ao vivo das tarefas ativas (Ctrl+C sai)
 av tree 1f81                        # árvore de delegação com status, custo e custo total
@@ -174,6 +181,17 @@ av tree 1f81                        # árvore de delegação com status, custo e
 
 `av logs -f` mostra o histórico e segue os eventos ao vivo; sai com 0 se a tarefa foi concluída e 1 se
 não.
+
+### Filtrar as tarefas de `av ps`
+
+Os filtros se somam: a tarefa precisa passar em todos.
+
+- `-p`, `--project`: nome, pasta, prefixo do ID ou `.` (o projeto da pasta atual). As tarefas de um projeto
+  cadastrado dentro dele ficam de fora.
+- `--agent`: `claude`, `codex`, `omp` ou `agy`.
+- `-s`, `--status`: `queued`, `running`, `waiting`, `blocked`, `review`, `completed`, `failed` ou `cancelled`.
+  Mostra também as encerradas, sem precisar de `-a`.
+- `-l`, `--label`: uma etiqueta.
 
 ### Filtrar os eventos de `av logs`
 
@@ -193,7 +211,13 @@ av logs 1f81 --since 10m --only tool,error   # só ferramentas e erros dos últi
 | `error` | erros e stderr da CLI |
 | `result` | resultado do turno |
 
-Os dois filtros não combinam com `-f`.
+- `-n <N>`, `--tail <N>`: só os últimos N eventos, de 1 a 1000.
+
+| Combinação | Resultado |
+| ---------- | --------- |
+| `-n` com `--since`, `--only` ou os dois | os últimos N dos eventos que passam nos filtros |
+| `-n` com `-f` | os últimos N e depois os novos |
+| `--since` ou `--only` com `-f` | recusada, com ou sem `-n` |
 
 ### `av watch`
 
@@ -206,6 +230,11 @@ av watch --json          # JSONL: a tarefa a cada atualização
 
 Num terminal, redesenha uma tabela em tela cheia. Com a saída redirecionada, imprime uma linha por
 mudança de status. Sai com `Ctrl+C`.
+
+Se o daemon cair ou reiniciar, o `av watch` tenta de novo até ele voltar, com uma espera que cresce até 10
+segundos, e recarrega as tarefas. Enquanto isso, a tabela dá lugar a um aviso. Com a saída redirecionada ou com
+`--json`, o aviso vai para o stderr e, na volta, saem só as tarefas que mudaram. Se o daemon já estiver parado
+quando você abre o `av watch`, ele termina com erro.
 
 ### Esperar terminar
 

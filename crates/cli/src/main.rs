@@ -20,7 +20,7 @@ use anyhow::{Context, bail};
 use av_core::{AgentKind, Autonomy, Project, TaskSpec, TaskStatus, TaskTemplate};
 use clap::{Parser, Subcommand};
 
-use crate::client::Client;
+use crate::client::{Client, TaskQuery};
 
 #[derive(Parser)]
 #[command(name = "av", version, about = "Orquestrador de agents de IA (Claude Code, Codex, Oh My Pi, Antigravity)")]
@@ -29,8 +29,8 @@ struct Cli {
     #[arg(long, global = true, env = "AV_ADDR", default_value = av_daemon::DEFAULT_ADDR)]
     addr: String,
 
-    /// Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, merge, discard, watch, usage,
-    /// templates, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config
+    /// Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, kill, start, rm, send, retry, merge,
+    /// discard, watch, usage, agents, presets, models, templates, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config
     /// import, favorites, bot, schedule, plugin).
     #[arg(long, global = true)]
     json: bool,
@@ -177,8 +177,18 @@ enum Command {
         #[arg(short = 'n', long, default_value_t = 30)]
         limit: usize,
         /// Só as tarefas com esta etiqueta.
-        #[arg(short, long)]
+        #[arg(short, long, value_parser = args::parse_label)]
         label: Option<String>,
+        /// Só as tarefas deste projeto (nome, pasta, prefixo do id ou `.`, o da pasta atual).
+        #[arg(short, long)]
+        project: Option<String>,
+        /// Só as tarefas deste agent: claude, codex, omp ou agy.
+        #[arg(long)]
+        agent: Option<AgentKind>,
+        /// Só as tarefas neste status, inclusive as encerradas (dispensa --all): queued, running, waiting,
+        /// blocked, review, completed, failed ou cancelled.
+        #[arg(short, long, value_parser = args::parse_status)]
+        status: Option<TaskStatus>,
         /// Imprime em CSV (para planilhas) em vez da tabela.
         #[arg(long, conflicts_with = "json")]
         csv: bool,
@@ -189,7 +199,8 @@ enum Command {
     /// Acompanha ao vivo as tarefas ativas (ou as recentes com -a). Sai com Ctrl+C.
     ///
     /// Num terminal, redesenha uma tabela; com a saída redirecionada, imprime uma linha por
-    /// mudança de status; com --json, uma tarefa em JSON por linha a cada atualização.
+    /// mudança de status; com --json, uma tarefa em JSON por linha a cada atualização. Se o
+    /// daemon cair, espera ele voltar e recarrega as tarefas.
     Watch {
         /// Inclui as tarefas finalizadas (as mais recentes).
         #[arg(short, long)]
@@ -267,6 +278,10 @@ enum Command {
         /// Só estes tipos: user, message, thinking, tool, error, result (separados por vírgula).
         #[arg(long, value_delimiter = ',', value_name = "TIPOS", value_parser = args::parse_event_kind, conflicts_with = "follow")]
         only: Vec<args::EventFilter>,
+        /// Só os últimos N eventos (de 1 a 1000). Com --since ou --only, os últimos N dos que passam no filtro;
+        /// com --follow, os últimos N e depois os novos.
+        #[arg(short = 'n', long, value_name = "N", value_parser = args::parse_tail)]
+        tail: Option<usize>,
     },
     /// Exporta a conversa de uma tarefa em Markdown.
     Export {
@@ -755,8 +770,11 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             av_daemon::serve(config, shutdown).await?;
         }
         Command::Agents => {
-            for a in client.agents().await? {
-                render::agent(&a);
+            let agents = client.agents().await?;
+            if cli.json {
+                print_json(&agents)?;
+            } else {
+                agents.iter().for_each(render::agent);
             }
         }
         Command::Run {
@@ -848,7 +866,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 account: None,
             };
             // Só um aviso, no stderr: se a lista não vier, a tarefa vai do mesmo jeito.
-            if let Ok(tasks) = client.tasks(1000, true, None).await
+            if let Ok(tasks) = client.tasks(1000, &TaskQuery { active: true, ..Default::default() }).await
                 && let Some(busy) = mode::busy_folder(&spec, &tasks, chrono::Utc::now())
             {
                 let id = busy.id.simple().to_string();
@@ -860,7 +878,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let task = client.submit(&spec).await?;
             if also.is_empty() {
                 if cli.json && follow {
-                    return follow_jsonl(&client, task.id).await;
+                    return follow_jsonl(&client, task.id, None).await;
                 }
                 if cli.json {
                     print_json(&task)?;
@@ -871,7 +889,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                     println!("{text}");
                 }
                 if follow {
-                    return follow_task(&client, task.id).await;
+                    return follow_task(&client, task.id, None).await;
                 }
                 return Ok(ExitCode::SUCCESS);
             }
@@ -974,13 +992,13 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let task = client.run_template(template.id, project_id, &values).await?;
             if cli.json {
                 if follow {
-                    return follow_jsonl(&client, task.id).await;
+                    return follow_jsonl(&client, task.id, None).await;
                 }
                 print_json(&task)?;
             } else {
                 render::created(&task);
                 if follow {
-                    return follow_task(&client, task.id).await;
+                    return follow_task(&client, task.id, None).await;
                 }
             }
         }
@@ -1007,13 +1025,13 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let task = client.bot_run(bot.id, &prompt.join(" "), project).await?;
             if cli.json {
                 if wait {
-                    return follow_jsonl(&client, task.id).await;
+                    return follow_jsonl(&client, task.id, None).await;
                 }
                 print_json(&task)?;
             } else {
                 println!("{}", render::run_opened(&task, color()));
                 if wait {
-                    return follow_task(&client, task.id).await;
+                    return follow_task(&client, task.id, None).await;
                 }
             }
         }
@@ -1044,13 +1062,13 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let task = client.run_schedule(schedule.id).await?;
             if cli.json {
                 if wait {
-                    return follow_jsonl(&client, task.id).await;
+                    return follow_jsonl(&client, task.id, None).await;
                 }
                 print_json(&task)?;
             } else {
                 println!("{}", render::run_opened(&task, color()));
                 if wait {
-                    return follow_task(&client, task.id).await;
+                    return follow_task(&client, task.id, None).await;
                 }
             }
         }
@@ -1135,14 +1153,27 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             }
         }
         Command::Presets => {
-            for preset in client.presets().await? {
-                render::preset(&preset);
+            let presets = client.presets().await?;
+            if cli.json {
+                print_json(&presets)?;
+            } else {
+                presets.iter().for_each(render::preset);
             }
         }
-        Command::Ps { all, limit, label, csv, sep } => {
+        Command::Ps { all, limit, label, project, agent, status, csv, sep } => {
+            let project = match project {
+                Some(query) => {
+                    let projects = client.projects().await?;
+                    let cwd = std::env::current_dir()?.display().to_string();
+                    Some(args::find_project(&projects, &query, &cwd)?.id)
+                }
+                None => None,
+            };
+            // Um status pedido vale por si: o filtro de ativas esconderia as encerradas.
+            let all = all || status.is_some();
             // O filtro do cliente repete o do daemon: um daemon antigo ignora `active`.
             let tasks: Vec<_> = client
-                .tasks(limit, !all, label.as_deref())
+                .tasks(limit, &TaskQuery { active: !all, label, project, agent, status })
                 .await?
                 .into_iter()
                 .filter(|t| all || !t.status.is_settled())
@@ -1157,8 +1188,11 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             }
         }
         Command::Models { agent, refresh } => {
-            for model in client.models(agent, false, refresh).await? {
-                render::model(&model);
+            let models = client.models(agent, false, refresh).await?;
+            if cli.json {
+                print_json(&models)?;
+            } else {
+                models.iter().for_each(render::model);
             }
         }
         Command::Show { id } => {
@@ -1215,21 +1249,23 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 std::process::exit(code);
             }
         }
-        Command::Logs { id, follow, since, only } => {
+        Command::Logs { id, follow, since, only, tail } => {
             let id = client.resolve(&id).await?;
             if follow && cli.json {
-                return follow_jsonl(&client, id).await;
+                return follow_jsonl(&client, id, tail).await;
             }
             if follow {
-                return follow_task(&client, id).await;
+                return follow_task(&client, id, tail).await;
             }
             let cutoff = since.map(|secs| chrono::Utc::now() - chrono::Duration::seconds(secs.into()));
-            let events: Vec<_> = client
-                .events(id, None)
-                .await?
-                .into_iter()
-                .filter(|ev| args::keep_event(ev, cutoff, &only))
-                .collect();
+            let events = match tail {
+                Some(n) if cutoff.is_none() && only.is_empty() => client.tail_events(id, n).await?,
+                // O daemon corta a cauda antes de qualquer filtro: com filtro, lê tudo e corta aqui.
+                _ => {
+                    let events = client.events(id, None).await?.into_iter().filter(|ev| args::keep_event(ev, cutoff, &only));
+                    args::last(events.collect(), tail.unwrap_or(usize::MAX))
+                }
+            };
             if cli.json {
                 print_json(&events)?;
             } else {
@@ -1289,17 +1325,30 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::Kill { id } => {
             let id = client.resolve(&id).await?;
             client.cancel(id).await?;
-            println!("cancelamento solicitado para {}", render::short(id));
+            if cli.json {
+                // O daemon só aceita o pedido: a tarefa para um instante depois.
+                print_json(&serde_json::json!({ "id": id, "cancel_requested": true }))?;
+            } else {
+                println!("cancelamento solicitado para {}", render::short(id));
+            }
         }
         Command::Start { id } => {
             let id = client.resolve(&id).await?;
             client.start_now(id).await?;
-            println!("tarefa {} começando agora", render::short(id));
+            if cli.json {
+                print_json(&serde_json::json!({ "id": id, "start_requested": true }))?;
+            } else {
+                println!("tarefa {} começando agora", render::short(id));
+            }
         }
         Command::Rm { id } => {
             let id = client.resolve(&id).await?;
             client.delete(id).await?;
-            println!("tarefa {} apagada", render::short(id));
+            if cli.json {
+                print_json(&serde_json::json!({ "id": id, "deleted": true }))?;
+            } else {
+                println!("tarefa {} apagada", render::short(id));
+            }
         }
         Command::Send {
             id,
@@ -1308,17 +1357,31 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         } => {
             let id = client.resolve(&id).await?;
             let task = client.send_message(id, &message.join(" ")).await?;
+            if cli.json {
+                if follow {
+                    return follow_jsonl(&client, id, None).await;
+                }
+                print_json(&task)?;
+                return Ok(ExitCode::SUCCESS);
+            }
             println!("mensagem enviada ({}º turno)", task.turns);
             if follow {
-                return follow_task(&client, id).await;
+                return follow_task(&client, id, None).await;
             }
         }
         Command::Retry { id, follow } => {
             let id = client.resolve(&id).await?;
             let task = client.retry(id).await?;
+            if cli.json {
+                if follow {
+                    return follow_jsonl(&client, task.id, None).await;
+                }
+                print_json(&task)?;
+                return Ok(ExitCode::SUCCESS);
+            }
             render::created(&task);
             if follow {
-                return follow_task(&client, task.id).await;
+                return follow_task(&client, task.id, None).await;
             }
         }
         Command::Pin { id } => pin(&client, &id, true, cli.json).await?,
@@ -1775,16 +1838,16 @@ async fn pin(client: &Client, id: &str, pinned: bool, json: bool) -> anyhow::Res
     }
 }
 
-/// Imprime o histórico e segue ao vivo até o status final. Sai com erro se a tarefa falhar.
-async fn follow_task(client: &Client, id: uuid::Uuid) -> anyhow::Result<ExitCode> {
-    let status = client.follow(id, render::event).await?;
+/// Imprime o histórico (com `tail`, só o fim dele) e segue ao vivo até o status final. Sai com erro se a tarefa falhar.
+async fn follow_task(client: &Client, id: uuid::Uuid, tail: Option<usize>) -> anyhow::Result<ExitCode> {
+    let status = client.follow(id, tail, render::event).await?;
     Ok(exit_for(status))
 }
 
 /// Como `follow_task`, mas em JSONL: um evento por linha, até a tarefa terminar.
-async fn follow_jsonl(client: &Client, id: uuid::Uuid) -> anyhow::Result<ExitCode> {
+async fn follow_jsonl(client: &Client, id: uuid::Uuid, tail: Option<usize>) -> anyhow::Result<ExitCode> {
     let status = client
-        .follow(id, |ev| match serde_json::to_string(ev) {
+        .follow(id, tail, |ev| match serde_json::to_string(ev) {
             Ok(line) => println!("{line}"),
             Err(e) => eprintln!("erro: {e}"),
         })
@@ -2162,6 +2225,41 @@ mod tests {
         let cli = parse(&["ps", "-a", "--label", "bug"]).unwrap();
         assert!(matches!(cli.command, Command::Ps { all: true, label: Some(ref l), .. } if l == "bug"));
         assert!(matches!(parse(&["ps"]).unwrap().command, Command::Ps { label: None, .. }));
+    }
+
+    #[test]
+    fn ps_combina_os_filtros_e_recusa_valor_invalido() {
+        let cli = parse(&["ps", "-a", "--project", ".", "--agent", "claude", "--status", "failed", "--label", "Bug"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Ps {
+                all: true,
+                project: Some(ref p),
+                agent: Some(AgentKind::ClaudeCode),
+                status: Some(TaskStatus::Failed),
+                label: Some(ref l),
+                ..
+            } if p == "." && l == "bug"
+        ));
+        let error = |args: &[&str]| parse(args).err().expect("recusado").to_string();
+        assert!(error(&["ps", "--status", "done"]).contains("completed"));
+        assert!(error(&["ps", "--agent", "gemini"]).contains("claude, codex, omp ou agy"));
+        assert!(error(&["ps", "--label", ""]).contains("vazia"));
+    }
+
+    #[test]
+    fn logs_combina_a_cauda_com_filtros_e_follow() {
+        let tail_of = |args: &[&str]| match parse(args).unwrap().command {
+            Command::Logs { tail, .. } => tail,
+            _ => panic!("não é logs"),
+        };
+        assert_eq!(tail_of(&["logs", "ab"]), None);
+        assert_eq!(tail_of(&["logs", "ab", "-n", "20"]), Some(20));
+        assert_eq!(tail_of(&["logs", "ab", "--tail", "5", "-f"]), Some(5));
+        assert_eq!(tail_of(&["logs", "ab", "-n", "5", "--since", "10m", "--only", "error"]), Some(5));
+        for bad in [&["-n", "0"][..], &["-n", "1001"], &["-n", "5", "-f", "--only", "error"], &["-n", "5", "-f", "--since", "10m"]] {
+            assert!(parse(&[&["logs", "ab"], bad].concat()).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

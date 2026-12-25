@@ -27,6 +27,34 @@ pub struct CreatedToken {
     pub token: String,
 }
 
+/// Filtros de `GET /api/tasks`. Os vazios não filtram.
+#[derive(Debug, Default, Clone)]
+pub struct TaskQuery {
+    /// Só as que o trabalho não acabou.
+    pub active: bool,
+    pub label: Option<String>,
+    /// Tarefas da pasta do projeto, sem as de projetos cadastrados dentro dele.
+    pub project: Option<Uuid>,
+    pub agent: Option<AgentKind>,
+    pub status: Option<TaskStatus>,
+}
+
+/// O daemon respondeu 401. É um tipo próprio para o `av watch` saber que tentar de novo com o mesmo token
+/// não adianta.
+#[derive(Debug)]
+pub struct Unauthorized;
+
+impl std::fmt::Display for Unauthorized {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "o daemon recusou a credencial: o token vem de `AV_TOKEN` ou do arquivo `token` ao lado do banco \
+             (`AV_DB`); confira com `av token show` (depois de `av token rotate`, reinicie o daemon)",
+        )
+    }
+}
+
+impl std::error::Error for Unauthorized {}
+
 pub struct Client {
     addr: String,
     base: String,
@@ -48,8 +76,12 @@ impl Client {
         client
     }
 
+    pub fn addr(&self) -> &str {
+        &self.addr
+    }
+
     /// Relê o token (`AV_TOKEN` ou o arquivo `token` ao lado do banco) e refaz o cliente HTTP.
-    fn reload_token(&self) {
+    pub fn reload_token(&self) {
         let token = av_daemon::token::client_token().unwrap_or_else(|e| {
             eprintln!("aviso: {e:#}");
             None
@@ -59,7 +91,7 @@ impl Client {
 
     /// Só para os testes: um cliente com este token, sem ler `AV_TOKEN` nem o arquivo.
     #[cfg(test)]
-    fn with_token(addr: &str, token: &str) -> Self {
+    pub(crate) fn with_token(addr: &str, token: &str) -> Self {
         let client = Self {
             addr: addr.to_string(),
             base: format!("http://{addr}/api"),
@@ -247,15 +279,23 @@ impl Client {
         self.get("/presets").await
     }
 
-    /// As tarefas mais recentes; `active` deixa só as que o trabalho não acabou e `label`, só as com a
-    /// etiqueta (filtros `?active=` e `?label=` do daemon).
-    pub async fn tasks(&self, limit: usize, active: bool, label: Option<&str>) -> anyhow::Result<Vec<Task>> {
+    /// As tarefas mais recentes que passam nos filtros (o daemon devolve até 1000).
+    pub async fn tasks(&self, limit: usize, query: &TaskQuery) -> anyhow::Result<Vec<Task>> {
         let mut path = format!("/tasks?limit={limit}");
-        if active {
+        if query.active {
             path.push_str("&active=true");
         }
-        if let Some(label) = label {
+        if let Some(label) = &query.label {
             path.push_str(&format!("&label={}", encode(label)));
+        }
+        if let Some(project) = query.project {
+            path.push_str(&format!("&project={project}"));
+        }
+        if let Some(agent) = query.agent {
+            path.push_str(&format!("&agent={}", agent.as_str()));
+        }
+        if let Some(status) = query.status {
+            path.push_str(&format!("&status={}", status.as_str()));
         }
         self.get(&path).await
     }
@@ -328,6 +368,15 @@ impl Client {
 
     pub async fn task(&self, id: Uuid) -> anyhow::Result<Task> {
         self.get(&format!("/tasks/{id}")).await
+    }
+
+    /// Como `task`, com `None` para a que não existe (foi apagada).
+    pub async fn find_task(&self, id: Uuid) -> anyhow::Result<Option<Task>> {
+        let resp = self.http().get(format!("{}/tasks/{id}", self.base)).send().await.map_err(|e| self.connect_error(e))?;
+        if resp.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        decode(resp).await.map(Some)
     }
 
     pub async fn events(&self, id: Uuid, after: Option<u64>) -> anyhow::Result<Vec<TaskEvent>> {
@@ -573,7 +622,10 @@ impl Client {
     pub async fn subscribe(&self) -> anyhow::Result<impl Stream<Item = anyhow::Result<Option<BusMessage>>> + use<>> {
         let (ws, _) = tokio_tungstenite::connect_async(self.ws_request("/api/ws")?)
             .await
-            .map_err(|_| anyhow::anyhow!("não foi possível falar com o daemon em {} (rode `av daemon`)", self.addr))?;
+            .map_err(|e| match e {
+                tokio_tungstenite::tungstenite::Error::Http(resp) if resp.status() == StatusCode::UNAUTHORIZED => Unauthorized.into(),
+                _ => anyhow::anyhow!("não foi possível falar com o daemon em {} (rode `av daemon`)", self.addr),
+            })?;
         Ok(ws.filter_map(|msg| async move {
             match msg {
                 // Só o `resync` vira `None` (recarregar tudo). Uma mensagem que esta CLI não conhece (daemon mais
@@ -752,10 +804,12 @@ impl Client {
         self.get(&format!("/tasks/resolve/prefix?prefix={}", encode(id_or_prefix))).await
     }
 
-    /// Entrega o histórico e depois os eventos ao vivo até o status terminal.
+    /// Entrega o histórico (com `tail`, só os últimos N eventos dele) e depois os eventos ao vivo até o
+    /// status terminal.
     pub async fn follow(
         &self,
         id: Uuid,
+        tail: Option<usize>,
         on_event: impl FnMut(&TaskEvent),
     ) -> anyhow::Result<TaskStatus> {
         let (mut ws, _) = tokio_tungstenite::connect_async(self.ws_request("/api/ws")?)
@@ -764,6 +818,12 @@ impl Client {
         ws.send(Message::Text(serde_json::json!({"kind": "watch", "tasks": [id]}).to_string().into())).await?;
 
         let mut log = FollowLog { last_seq: 0, on_event };
+        if let Some(n) = tail {
+            // O que vem antes da cauda fica para trás: a leitura seguinte parte do último evento dela.
+            for event in self.tail_events(id, n).await? {
+                log.emit(&event);
+            }
+        }
         let status = self.sync_follow(id, &mut log).await?;
         if status.is_settled() {
             return Ok(status);
@@ -900,10 +960,7 @@ async fn check_status(resp: Response) -> anyhow::Result<Response> {
     match status {
         StatusCode::NOT_FOUND | StatusCode::BAD_REQUEST | StatusCode::CONFLICT => bail!("{msg}"),
         StatusCode::FORBIDDEN => bail!("o daemon recusou o pedido: {msg}"),
-        StatusCode::UNAUTHORIZED => bail!(
-            "o daemon recusou a credencial: o token vem de `AV_TOKEN` ou do arquivo `token` ao lado do banco \
-             (`AV_DB`); confira com `av token show` (depois de `av token rotate`, reinicie o daemon)"
-        ),
+        StatusCode::UNAUTHORIZED => Err(Unauthorized.into()),
         _ => bail!("daemon respondeu {status}: {msg}"),
     }
 }
@@ -994,11 +1051,47 @@ pub(crate) mod tests {
             }));
         let (client, server) = mock_client(app).await;
         let mut seen = Vec::new();
-        let status = tokio::time::timeout(Duration::from_secs(5), client.follow(id, |event| seen.push(event.seq)))
+        let status = tokio::time::timeout(Duration::from_secs(5), client.follow(id, None, |event| seen.push(event.seq)))
             .await.unwrap().unwrap();
         assert_eq!(status, TaskStatus::Completed);
         assert_eq!(seen, [1, 2, 3]);
         assert_eq!(*cursors.lock().unwrap(), [0, 1]);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn follow_com_cauda_mostra_so_o_fim_do_historico() {
+        let id = Uuid::new_v4();
+        let queries = Arc::new(Mutex::new(Vec::new()));
+        let app = Router::new()
+            .route("/api/ws", get(move |upgrade: WebSocketUpgrade| async move {
+                upgrade.protocols(["av.v1"]).on_upgrade(move |mut socket| async move {
+                    check_watch(&mut socket, id).await;
+                    let _ = socket.recv().await;
+                })
+            }))
+            .route("/api/tasks/{id}", get(move || async move { Json(task_fixture(id, "completed")) }))
+            .route("/api/tasks/{id}/events", get({
+                let queries = queries.clone();
+                move |Query(query): Query<HashMap<String, u64>>| {
+                    let queries = queries.clone();
+                    async move {
+                        queries.lock().unwrap().push(query.clone());
+                        Json(match (query.get("tail"), query.get("after")) {
+                            (Some(2), None) => vec![message(id, 8), message(id, 9)],
+                            (None, Some(9)) => vec![message(id, 10)],
+                            _ => vec![],
+                        })
+                    }
+                }
+            }));
+        let (client, server) = mock_client(app).await;
+        let mut seen = Vec::new();
+        let status = tokio::time::timeout(Duration::from_secs(5), client.follow(id, Some(2), |event| seen.push(event.seq)))
+            .await.unwrap().unwrap();
+        assert_eq!(status, TaskStatus::Completed);
+        assert_eq!(seen, [8, 9, 10]);
+        assert_eq!(queries.lock().unwrap()[0], HashMap::from([("tail".to_owned(), 2)]));
         server.abort();
     }
 
@@ -1047,7 +1140,7 @@ pub(crate) mod tests {
             }));
         let (client, server) = mock_client(app).await;
         let mut seen = Vec::new();
-        let status = tokio::time::timeout(Duration::from_secs(5), client.follow(id, |event| seen.push(event.seq)))
+        let status = tokio::time::timeout(Duration::from_secs(5), client.follow(id, None, |event| seen.push(event.seq)))
             .await.unwrap().unwrap();
         assert_eq!(status, TaskStatus::Completed);
         assert_eq!(seen, [1, 2, 3, 4, 5, 6]);
@@ -1174,7 +1267,7 @@ pub(crate) mod tests {
 
         // O token criado lê tarefas e não cria token nenhum.
         let ci = Client::with_token(&addr.to_string(), &created.token);
-        assert!(ci.tasks(10, false, None).await.unwrap().is_empty());
+        assert!(ci.tasks(10, &TaskQuery::default()).await.unwrap().is_empty());
         let err = ci.create_token("outro", &["tasks:read".into()]).await.unwrap_err();
         assert!(err.to_string().contains("recusou o pedido"), "{err}");
 
@@ -1183,7 +1276,7 @@ pub(crate) mod tests {
         let found = crate::args::find_api_token(&tokens, prefix).unwrap();
         master.revoke_token(found.id).await.unwrap();
         assert!(master.tokens().await.unwrap().is_empty());
-        let err = ci.tasks(10, false, None).await.unwrap_err();
+        let err = ci.tasks(10, &TaskQuery::default()).await.unwrap_err();
         assert!(err.to_string().contains("recusou a credencial"), "{err}");
 
         let _ = stop.send(());

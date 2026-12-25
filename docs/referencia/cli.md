@@ -15,7 +15,7 @@ Valem em qualquer posição da linha de comando.
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `--addr <ADDR>` | `127.0.0.1:7317` | Endereço do daemon. Variável de ambiente: `AV_ADDR`. |
-| `--json` | - | Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, merge, discard, watch, usage, templates, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config import, favorites, bot, schedule, plugin). |
+| `--json` | - | Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, kill, start, rm, send, retry, merge, discard, watch, usage, agents, presets, models, templates, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config import, favorites, bot, schedule, plugin). |
 
 ## Comandos
 
@@ -254,6 +254,9 @@ av ps [opções]
 | `-a, --all` | - | Inclui tarefas finalizadas. |
 | `-n, --limit <LIMIT>` | `30` | Quantas tarefas mostrar. |
 | `-l, --label <LABEL>` | - | Só as tarefas com esta etiqueta. |
+| `-p, --project <PROJECT>` | - | Só as tarefas deste projeto (nome, pasta, prefixo do id ou `.`, o da pasta atual). |
+| `--agent <AGENT>` | - | Só as tarefas deste agent: claude, codex, omp ou agy. |
+| `-s, --status <STATUS>` | - | Só as tarefas neste status, inclusive as encerradas (dispensa --all): queued, running, waiting, blocked, review, completed, failed ou cancelled. |
 | `--csv` | - | Imprime em CSV (para planilhas) em vez da tabela. |
 | `--sep <SEP>` | `,` | Separador do CSV: `,` (padrão) ou `;` (com vírgula decimal, para o Excel em português). Valores: `,`, `;`. |
 
@@ -261,7 +264,7 @@ av ps [opções]
 
 Acompanha ao vivo as tarefas ativas (ou as recentes com -a). Sai com Ctrl+C.
 
-Num terminal, redesenha uma tabela; com a saída redirecionada, imprime uma linha por mudança de status; com --json, uma tarefa em JSON por linha a cada atualização.
+Num terminal, redesenha uma tabela; com a saída redirecionada, imprime uma linha por mudança de status; com --json, uma tarefa em JSON por linha a cada atualização. Se o daemon cair, espera ele voltar e recarrega as tarefas.
 
 ```sh
 av watch [opções]
@@ -488,6 +491,7 @@ av logs [opções] <ID>
 | `-f, --follow` | - | Acompanha os eventos novos até a tarefa terminar. |
 | `--since <TEMPO>` | - | Só os eventos dos últimos "90s", "10m", "2h". |
 | `--only <TIPOS>` | - | Só estes tipos: user, message, thinking, tool, error, result (separados por vírgula). |
+| `-n, --tail <N>` | - | Só os últimos N eventos (de 1 a 1000). Com --since ou --only, os últimos N dos que passam no filtro; com --follow, os últimos N e depois os novos. |
 
 ### `av export`
 
