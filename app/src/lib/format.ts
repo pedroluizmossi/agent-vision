@@ -169,6 +169,12 @@ export function weekdayDay(iso: string): string {
     : "—";
 }
 
+/** O dia, com o mês por extenso curto e o ano ("25 de dez. de 2026"). */
+export function dateMedium(iso: string): string {
+  const timestamp = Date.parse(iso);
+  return Number.isFinite(timestamp) ? new Intl.DateTimeFormat(i18n.resolvedLanguage, { dateStyle: "medium" }).format(timestamp) : "—";
+}
+
 /** Data e hora sem segundos, com o mês por extenso curto ("12 de dez. de 2026 09:00"). */
 export function dateTimeShort(iso: string): string {
   const timestamp = Date.parse(iso);

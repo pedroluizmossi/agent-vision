@@ -1980,6 +1980,36 @@ cost_usd: number | null, api_equivalent_usd: number | null, cost_estimated: bool
 export type Recurrence = { "every": "once", at: string, } | { "every": "interval", minutes: number, } | { "every": "daily", time: string, weekdays: Array<number>, } | { "every": "monthly", day: number, time: string, };
 
 /**
+ * O que `GET /api/update/releases` devolve.
+ */
+export type ReleaseList = { 
+/**
+ * Falso com `AV_UPDATE_URL=0`: ninguém consulta o GitHub.
+ */
+enabled: boolean, 
+/**
+ * Da mais nova para a mais antiga.
+ */
+releases: Array<ReleaseNotes>, 
+/**
+ * Por que a última consulta não deu certo. As notas lidas antes continuam em `releases`.
+ */
+error: string | null, };
+
+/**
+ * As notas de uma versão publicada.
+ */
+export type ReleaseNotes = { version: string, published_at: string | null, 
+/**
+ * A página da release.
+ */
+url: string, 
+/**
+ * As notas, em Markdown.
+ */
+notes: string, };
+
+/**
  * Resumo de um repositório GitHub associado a um projeto do av.
  */
 export type RepoStatus = { project_id: string, repo: string, url: string, default_branch: string | null, ci: CiState, 

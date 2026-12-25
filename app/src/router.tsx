@@ -18,7 +18,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { NetworkIcon, BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon, WorkflowIcon } from "lucide-react";
+import { NetworkIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon, WorkflowIcon } from "lucide-react";
 import { DAEMON_ADDR } from "@/api";
 import { PluginActionHost } from "@/components/PluginActions";
 import { TitleTooltip } from "@/components/TitleTooltip";
@@ -79,6 +79,10 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { TaskWorkspaceProvider } from "@/lib/task-workspace";
 import { CloseGuard } from "@/components/CloseGuard";
 import { UpdateButton, UpdateHost } from "@/components/UpdateDialog";
+import { NewsHost } from "@/components/NewsDialog";
+import { Brand, VersionMismatch } from "@/components/VersionStatus";
+import { useVersions } from "@/lib/update";
+import { APP_VERSION } from "@/lib/version";
 import { panel, usePanel } from "@/lib/bottom-panel";
 import { isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
 import { Workbench } from "@/components/workbench/Workbench";
@@ -196,12 +200,7 @@ function AppShell() {
             {sidebarCollapsed ? <PanelLeftOpenIcon aria-hidden /> : <PanelLeftCloseIcon aria-hidden />}
           </Button>
         )}
-        <div className="flex shrink-0 items-center gap-2 font-semibold tracking-tight whitespace-nowrap">
-          <span className="bg-primary/15 text-primary grid size-7 place-items-center rounded-lg">
-            <BotIcon aria-hidden className="size-4" />
-          </span>
-          <span className="max-[1650px]:sr-only">agent-vision</span>
-        </div>
+        <Brand />
         <WorkspacePicker disabled={connection !== "online"} />
         <nav
           aria-label={t("nav.main")}
@@ -262,6 +261,7 @@ function AppShell() {
         </div>
       </header>
 
+      {connection === "online" && <VersionMismatch />}
       {connection === "offline" && (
         <p role="status" className="bg-failed/10 border-line border-b px-4 py-2 text-sm">
           <Trans
@@ -271,7 +271,8 @@ function AppShell() {
               addressCode: <code className="font-mono" />,
               commandCode: <code className="font-mono" />,
             }}
-          />
+          />{" "}
+          <span className="text-muted-fg">{t("news.appVersion", { version: APP_VERSION })}</span>
         </p>
       )}
 
@@ -307,6 +308,7 @@ function AppShell() {
           <SetupDialog connection={connection} />
           <CloseGuard />
           <UpdateHost />
+          <NewsHost />
           <TaskActionHost />
           <SessionActionHost />
           <ProjectActionHost />
@@ -352,11 +354,13 @@ const NAV_ICON_LINK =
 
 function ConnectionIndicator({ connection }: { connection: Connection }) {
   const { t } = useTranslation();
+  const { daemon } = useVersions();
   const label = t(`router.${connection}`);
+  const address = t("router.daemonAddress", { address: DAEMON_ADDR });
   return (
     <span
       className="text-muted-fg flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap"
-      title={`${label} · ${t("router.daemonAddress", { address: DAEMON_ADDR })}`}
+      title={[label, address, connection === "online" && daemon && `v${daemon}`].filter(Boolean).join(" · ")}
     >
       <span
         aria-hidden

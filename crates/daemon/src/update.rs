@@ -1,9 +1,10 @@
-//! `GET /api/update`: se saiu uma versão nova do agent-vision (ADR 0062). As regras do manifesto e da assinatura estão em
+//! `GET /api/update`, se saiu uma versão nova do agent-vision (ADR 0062), e `GET /api/update/releases`, as notas (ADR 0064). As regras do manifesto e da assinatura estão em
 //! `av_core::update`; aqui fica a consulta.
 //!
 //! - **O daemon nunca consulta sozinho**: só quando o app pergunta, e o usuário desliga isso em Configurações. O pedido não leva
 //!   nada da máquina nem do usuário. `AV_UPDATE_URL=0` desliga em toda parte.
 //! - A resposta vale por [`FRESH`]; a falha, por [`RETRY`]. `?refresh=true` consulta de novo.
+//! - As notas ficam só em memória, e a falha não apaga as que já vieram.
 //! - Só avisa: quem baixa e instala é o app (`src-tauri`) e a CLI (`av update`).
 //! - Só o token mestre (sem linha em `scopes.rs`).
 
@@ -11,7 +12,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
-use av_core::update::{MAX_MANIFEST_BYTES, Manifest, UpdateStatus, is_allowed_url, manifest_url};
+use av_core::update::{
+    MAX_MANIFEST_BYTES, MAX_RELEASES_BYTES, Manifest, ReleaseList, ReleaseNotes, UpdateStatus, is_allowed_url, manifest_url, parse_releases, releases_url,
+};
 use axum::extract::{Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -56,19 +59,51 @@ pub async fn fetch_manifest(url: &str) -> anyhow::Result<Manifest> {
     Ok(Manifest::parse(&bytes)?)
 }
 
-/// A última consulta.
+async fn fetch_releases(url: &str) -> anyhow::Result<Vec<ReleaseNotes>> {
+    let bytes = fetch(url, MAX_RELEASES_BYTES, TIMEOUT, |_, _| {}).await.context("não deu para ler as notas das versões")?;
+    Ok(parse_releases(&bytes)?)
+}
+
+/// Se uma consulta feita em `at` ainda vale.
+fn is_fresh(at: Instant, failed: bool) -> bool {
+    at.elapsed() < if failed { RETRY } else { FRESH }
+}
+
+/// As últimas consultas.
 pub(crate) struct Updates {
     url: Option<String>,
+    releases_url: Option<String>,
     last: Mutex<Option<(Instant, UpdateStatus)>>,
+    last_releases: Mutex<Option<(Instant, ReleaseList)>>,
 }
 
 impl Updates {
     pub(crate) fn from_env() -> Arc<Self> {
-        Self::new(manifest_url())
+        Self::new(manifest_url(), releases_url())
     }
 
-    fn new(url: Option<String>) -> Arc<Self> {
-        Arc::new(Self { url, last: Mutex::new(None) })
+    fn new(url: Option<String>, releases_url: Option<String>) -> Arc<Self> {
+        Arc::new(Self { url, releases_url, last: Mutex::new(None), last_releases: Mutex::new(None) })
+    }
+
+    async fn releases(&self, refresh: bool) -> ReleaseList {
+        let Some(url) = &self.releases_url else { return ReleaseList { enabled: false, releases: vec![], error: None } };
+        let mut last = self.last_releases.lock().await;
+        if let Some((at, known)) = last.as_ref().filter(|_| !refresh)
+            && is_fresh(*at, known.error.is_some())
+        {
+            return known.clone();
+        }
+        let list = match fetch_releases(url).await {
+            Ok(releases) => ReleaseList { enabled: true, releases, error: None },
+            Err(e) => {
+                tracing::info!("consulta das notas: {e:#}");
+                let releases = last.take().map(|(_, known)| known.releases).unwrap_or_default();
+                ReleaseList { enabled: true, releases, error: Some(format!("{e:#}")) }
+            }
+        };
+        *last = Some((Instant::now(), list.clone()));
+        list
     }
 
     async fn status(&self, refresh: bool) -> UpdateStatus {
@@ -85,7 +120,7 @@ impl Updates {
         // A trava atravessa a consulta: várias janelas perguntando juntas fazem um pedido só.
         let mut last = self.last.lock().await;
         if let Some((at, known)) = last.as_ref().filter(|_| !refresh)
-            && at.elapsed() < if known.error.is_some() { RETRY } else { FRESH }
+            && is_fresh(*at, known.error.is_some())
         {
             return known.clone();
         }
@@ -116,8 +151,12 @@ async fn update(State(s): State<AppState>, Query(query): Query<UpdateQuery>) -> 
     Json(s.updates.status(query.refresh).await)
 }
 
+async fn releases(State(s): State<AppState>, Query(query): Query<UpdateQuery>) -> Json<ReleaseList> {
+    Json(s.updates.releases(query.refresh).await)
+}
+
 pub(crate) fn routes() -> Router<AppState> {
-    Router::new().route("/api/update", get(update))
+    Router::new().route("/api/update", get(update)).route("/api/update/releases", get(releases))
 }
 
 #[cfg(test)]
@@ -141,7 +180,7 @@ mod tests {
     #[tokio::test]
     async fn avisa_da_versao_nova_e_guarda_a_resposta() {
         let (url, hits) = serve(r#"{"version":"999.0.0","platforms":{}}"#).await;
-        let updates = Updates::new(Some(url));
+        let updates = Updates::new(Some(url), None);
         let status = updates.status(false).await;
         assert_eq!((status.available, status.latest.as_deref()), (true, Some("999.0.0")));
         assert!(status.notes_url.unwrap().ends_with("v999.0.0") && status.error.is_none());
@@ -154,12 +193,35 @@ mod tests {
     #[tokio::test]
     async fn falha_vira_motivo_e_desligado_nao_consulta() {
         let (url, _) = serve("não é json").await;
-        let status = Updates::new(Some(url)).status(false).await;
+        let status = Updates::new(Some(url), None).status(false).await;
         assert!(status.enabled && !status.available && status.error.is_some());
-        let status = Updates::new(Some("http://exemplo.com/latest.json".into())).status(false).await;
+        let status = Updates::new(Some("http://exemplo.com/latest.json".into()), None).status(false).await;
         assert!(status.error.unwrap().contains("HTTPS"));
-        let off = Updates::new(None).status(true).await;
+        let off = Updates::new(None, None).status(true).await;
         assert!(!off.enabled && off.checked_at.is_none() && off.error.is_none());
+    }
+
+    #[tokio::test]
+    async fn notas_ficam_na_memoria_e_a_falha_nao_apaga_as_lidas() {
+        let hits = Arc::new(AtomicUsize::new(0));
+        let seen = hits.clone();
+        // A primeira consulta responde; as seguintes falham.
+        let app = Router::new().route("/releases", get(move || {
+            let first = seen.fetch_add(1, Ordering::Relaxed) == 0;
+            async move { if first { r#"[{"tag_name":"v1.2.3","body":"novidade"}]"# } else { "limite de consultas" } }
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/releases", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let updates = Updates::new(None, Some(url));
+        let list = updates.releases(false).await;
+        assert_eq!((list.releases[0].version.as_str(), list.releases[0].notes.as_str(), &list.error), ("1.2.3", "novidade", &None));
+        assert_eq!(updates.releases(false).await, list);
+        assert_eq!(hits.load(Ordering::Relaxed), 1);
+        let failed = updates.releases(true).await;
+        assert!(failed.error.is_some() && failed.releases == list.releases);
+        let off = Updates::new(None, None).releases(true).await;
+        assert!(!off.enabled && off.releases.is_empty() && off.error.is_none());
     }
 
     #[tokio::test]

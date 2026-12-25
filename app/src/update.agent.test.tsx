@@ -1,15 +1,21 @@
 // A atualização do agent-vision: o aviso, o download pelo shell e a espera pelas tarefas (ADR 0062).
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { toast } from "@ui-sdk/react/toast";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, type Task, type UpdateStatus } from "@/api";
-import { isNewer, updater, type UpdateSupport } from "@/lib/update";
+import { api, type ReleaseList, type Task, type UpdateStatus } from "@/api";
+import { Notifications } from "@/components/Notifications";
+import { isNewer, justUpdated, updater, type UpdateSupport } from "@/lib/update";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
 const status: UpdateStatus = {
   enabled: true, current: "0.27.0", latest: "0.28.0", available: true, notes_url: "https://github.com/x/releases/tag/v0.28.0", checked_at: null, error: null,
+};
+const note = (version: string, notes: string) => ({ version, published_at: "2026-12-25T12:00:00Z", url: `https://github.com/x/releases/tag/v${version}`, notes });
+const releases: ReleaseList = {
+  enabled: true, error: null, releases: [note("0.28.0", "## Destaques\n\nTexto da nova"), note("0.27.0", "Texto da atual"), note("0.26.0", "")],
 };
 const deb: UpdateSupport = { version: "0.27.0", package: "deb", asks_password: true };
 const running = { ...taskDefaults, id: "t1", agent: "claude_code", prompt: "p", cwd: "/p", status: "running" } as Task;
@@ -52,6 +58,8 @@ beforeEach(() => {
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "services").mockResolvedValue([]);
   vi.spyOn(api, "update").mockResolvedValue(status);
+  vi.spyOn(api, "releases").mockResolvedValue(releases);
+  vi.spyOn(api, "health").mockResolvedValue({ ok: true, version: "0.27.0" });
 });
 
 afterEach(() => {
@@ -154,4 +162,94 @@ test("com a procura desligada, ninguém consulta", async () => {
   await screen.findByRole("navigation", { name: /./ }).catch(() => null);
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(api.update).not.toHaveBeenCalled();
+});
+
+const pending = "agent-vision 0.27.0: a 0.28.0 está disponível, ver as novidades";
+
+test("o nome no cabeçalho abre as novidades, com as notas de cada versão", async () => {
+  desktop(deb);
+  renderApp();
+  await press(pending);
+  const dialog = await screen.findByRole("dialog", { name: "Novidades" });
+  await within(dialog).findByText("Texto da nova");
+  expect(within(dialog).getByText("Última publicada").nextElementSibling?.textContent).toBe("0.28.0");
+  expect(within(dialog).getByRole("button", { name: /^0\.28\.0 nova/ })).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: /^0\.27\.0 em uso/ }));
+  await within(dialog).findByText("Texto da atual");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Ver no GitHub" }));
+  expect(invoke).toHaveBeenCalledWith("open_url", { url: "https://github.com/x/releases/tag/v0.27.0" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Atualizar para a 0.28.0" }));
+  await screen.findByRole("dialog", { name: "agent-vision 0.28.0" });
+});
+
+test("a versão pulada some do botão, mas o ponto e as novidades continuam oferecendo", async () => {
+  localStorage.setItem("av.update.skipped", "0.28.0");
+  desktop(deb);
+  renderApp();
+  const button = await screen.findByRole("button", { name: pending });
+  expect(button.querySelector("[data-update-dot]")).not.toBeNull();
+  expect(screen.queryByRole("button", { name: "agent-vision 0.28.0 disponível" })).toBeNull();
+  fireEvent.click(button);
+  await screen.findByRole("button", { name: "Atualizar para a 0.28.0" });
+});
+
+test("o diálogo mostra o que muda antes de baixar", async () => {
+  desktop(deb);
+  renderApp();
+  await press("agent-vision 0.28.0 disponível");
+  await within(await screen.findByRole("region", { name: "O que muda nesta versão" })).findByText("Texto da nova");
+  await press("Ver as notas de todas as versões");
+  await screen.findByRole("dialog", { name: "Novidades" });
+});
+
+test("sem as notas, as novidades dizem o motivo e levam ao GitHub", async () => {
+  vi.spyOn(api, "releases").mockResolvedValue({ enabled: true, releases: [], error: "limite de consultas" });
+  desktop(deb);
+  renderApp();
+  await press(pending);
+  await screen.findByText("limite de consultas");
+  await press("Ver no GitHub");
+  expect(invoke).toHaveBeenCalledWith("open_url", { url: "https://github.com/pedroluizmossi/agent-vision/releases" });
+});
+
+test("avisa uma vez depois de atualizar, e nunca na primeira abertura", async () => {
+  expect(justUpdated("0.27.0")).toBe(false);
+  localStorage.setItem("av.update.seen", "0.26.0");
+  expect(justUpdated("0.27.0")).toBe(true);
+  expect(justUpdated("0.27.0")).toBe(false);
+  expect(justUpdated("0.26.0")).toBe(false);
+});
+
+test("o aviso de depois de atualizar leva às novidades, e a preferência o desliga", async () => {
+  localStorage.setItem("av.update.seen", "0.0.1");
+  desktop(deb);
+  renderApp();
+  render(<Notifications />);
+  await press("Ver o que mudou");
+  await screen.findByRole("dialog", { name: "Novidades" });
+  cleanup();
+  toast.dismiss();
+  localStorage.setItem("av.update.seen", "0.0.1");
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", updateNews: false }));
+  renderApp();
+  render(<Notifications />);
+  await waitFor(() => expect(localStorage.getItem("av.update.seen")).not.toBe("0.0.1"));
+  expect(screen.queryByRole("button", { name: "Ver o que mudou" })).toBeNull();
+});
+
+test("avisa quando o app e o daemon estão em versões diferentes", async () => {
+  vi.spyOn(api, "health").mockResolvedValue({ ok: true, version: "0.26.0" });
+  desktop(deb, false);
+  renderApp();
+  await screen.findByText(/O app está na 0\.27\.0 e o daemon na 0\.26\.0/);
+  await press("Dispensar aviso");
+  expect(screen.queryByText(/o daemon na 0\.26\.0/)).toBeNull();
+});
+
+test("a versão fica no rodapé das configurações e leva às novidades", async () => {
+  desktop(deb);
+  renderApp();
+  await press("Configurações");
+  await press("agent-vision 0.27.0 0.28.0 disponível");
+  await screen.findByRole("dialog", { name: "Novidades" });
 });
