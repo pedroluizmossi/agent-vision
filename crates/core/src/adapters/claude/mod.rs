@@ -17,6 +17,18 @@ impl Adapter for ClaudeCode {
         claude_invocation(spec, program, turn)
     }
 
+    fn plan_tool(&self, turn: &Turn) -> Option<&'static str> {
+        super::claude_plan_tools().then_some(match turn.orchestration {
+            Some(_) => "a ferramenta update_plan do agent-vision",
+            None => "TaskCreate e TaskUpdate (se não estiverem carregadas, busque-as com ToolSearch)",
+        })
+    }
+
+    /// A do agent-vision cria a lista numa chamada só e fica sempre carregada; a da CLI pede uma chamada por passo.
+    fn uses_av_plan(&self) -> bool {
+        super::claude_plan_tools()
+    }
+
     fn parse(&self, v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
         parse_claude(v, state)
     }
@@ -165,7 +177,9 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
         env.push((session::STATE_EVENTS_ENV.to_owned(), "1".to_owned()));
         env.push((session::CHECKPOINT_ENV.to_owned(), "1".to_owned()));
     }
-    if super::claude_plan_tools() {
+    // Com a `update_plan` do agent-vision, as da CLI só competiriam com ela.
+    let av_plan = super::agent_plan() && spec.autonomy == Autonomy::Full && turn.orchestration.is_some();
+    if super::claude_plan_tools() && !av_plan {
         env.push((PLAN_TOOLS_ENV.to_owned(), "1".to_owned()));
     }
     Invocation {

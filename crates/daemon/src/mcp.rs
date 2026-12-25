@@ -8,6 +8,7 @@
 //!   (`Manager::uses_review`);
 //! - a `notify_parent`, se a tarefa foi delegada por outra (`Manager::uses_parent_tools`);
 //! - as `question_*`, se ela fala com o usuário (`Manager::asks_user`);
+//! - a `update_plan`, se a CLI usa a do agent-vision (`Manager::uses_plan_tool`);
 //! - ai-memory e code-index pelos plugins oficiais. No Windows, sem sandbox, continuam
 //!   as fontes nativas. Presets antigos no Linux exigem o pacote aprovado, como os novos;
 //! - as dos servidores MCP HTTP do preset (`TaskSpec::mcp_servers`, `Manager::uses_mcp_servers`), com
@@ -43,7 +44,7 @@ use crate::ai_memory::AiMemorySource;
 use crate::service_tools::ServicesSource;
 use crate::routes::{ApiResult, blocking, off_runtime};
 use crate::connections::{ConnectionSource, SkillsSource};
-use crate::tool_sources::{CodeIndexSource, HttpServer, Orchestration, ParentSource, PluginTools, QuestionSource, ReviewSource, Skipped, TerminalOrchestration, ToolSource, Toolbox, text_result};
+use crate::tool_sources::{CodeIndexSource, HttpServer, Orchestration, ParentSource, PlanSource, PluginTools, QuestionSource, ReviewSource, Skipped, TerminalOrchestration, ToolSource, Toolbox, text_result};
 
 /// Revisão do protocolo usada quando o cliente não diz qual quer.
 const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -189,6 +190,9 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
     }
     if Manager::asks_user(&task) {
         out.sources.push(Box::new(QuestionSource { manager: s.manager.clone(), task: id }));
+    }
+    if Manager::uses_plan_tool(&task) {
+        out.sources.push(Box::new(PlanSource));
     }
     match code_index {
         Some(Some(target)) => out.sources.push(Box::new(CodeIndexSource { service: s.code_index.clone(), target })),
@@ -628,6 +632,13 @@ mod tests {
         let listed = rpc(&app, &uri, &token, "tools/list", json!({})).await;
         let names: Vec<&str> = listed["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).filter(|n| n.starts_with("question_")).collect();
         assert_eq!(names, ["question_create", "question_recommend", "question_status", "question_wait", "question_cancel"]);
+        // O plano: sempre carregado no Claude Code, com o pedido errado recusado.
+        let plan = listed["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "update_plan").unwrap();
+        assert_eq!(plan["_meta"]["anthropic/alwaysLoad"], true);
+        for (arguments, error) in [(json!({ "steps": ["ler", "mudar"] }), false), (json!({}), true)] {
+            let done = rpc(&app, &uri, &token, "tools/call", json!({ "name": "update_plan", "arguments": arguments })).await;
+            assert_eq!(done["result"]["isError"], error, "{done}");
+        }
         let asked = rpc(&app, &uri, &token, "tools/call", json!({ "name": "question_create", "arguments": { "text": "Qual porta?", "options": ["8080", "9090"] } })).await;
         assert_eq!(asked["result"]["isError"], false, "{asked}");
         assert!(crate::scopes::required(&axum::http::Method::POST, "/api/tasks/{id}/questions/{number}/answer").is_none());
@@ -730,7 +741,7 @@ mod tests {
         let init = rpc(&app, &uri, &token, "initialize", json!({})).await;
         assert!(init["result"]["instructions"].as_str().unwrap().contains("Ferramentas docs__*"));
         let list = rpc(&app, &uri, &token, "tools/list", json!({})).await;
-        let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).filter(|n| !n.starts_with("question_")).collect();
+        let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).filter(|n| !n.starts_with("question_") && *n != "update_plan").collect();
         // O servidor fora do ar não derruba os outros; nome inválido fica de fora; com prefixo, `delegate`
         // não colide com a orquestração (que esta tarefa nem recebe).
         assert_eq!(names, ["docs__buscar", "docs__delegate"]);

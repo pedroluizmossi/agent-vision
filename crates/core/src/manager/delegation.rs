@@ -336,6 +336,12 @@ impl Manager {
         Self::reports_to_parent(task)
     }
 
+    /// A tarefa recebe a `update_plan` pelo MCP do daemon ([`crate::adapters::Adapter::uses_av_plan`]). A só leitura não: ela
+    /// ligaria o MCP só por isso.
+    pub fn uses_plan_tool(task: &Task) -> bool {
+        crate::adapters::agent_plan() && task.spec.autonomy == Autonomy::Full && crate::adapters::of(task.spec.agent).uses_av_plan()
+    }
+
     /// Quem revisa uma worktree (`TaskSpec::review_of`) ou começa numa com o trabalho de outros passos do workflow recebe a
     /// ferramenta `changes` pelo MCP do daemon.
     pub fn uses_review(task: &Task) -> bool {
@@ -389,6 +395,7 @@ impl Manager {
             && !(Self::uses_parent_tools(task) && task.spec.autonomy != Autonomy::ReadOnly)
             // As perguntas ao usuário, pela mesma regra do aviso ao pai.
             && !(Self::asks_user(task) && task.spec.autonomy != Autonomy::ReadOnly)
+            && !Self::uses_plan_tool(task)
             && !Self::uses_ai_memory(task)
             && !Self::uses_mcp_servers(task)
             && !Self::uses_plugin_tools(task)

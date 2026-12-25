@@ -117,6 +117,20 @@ Avisa a tarefa que delegou você sem parar o seu trabalho: uma mudança que afet
 | `text` | string | sim | O aviso, curto (até 2.000 caracteres). |
 | `urgent` | boolean | não | Faz quem delegou ver o aviso na hora, se estiver esperando. Só para o que muda o trabalho dela agora; um a cada 5 minutos. |
 
+## Plano à vista
+
+A tarefa do Claude Code que não é só leitura recebe a `update_plan`, sempre carregada, para manter o [plano da conversa](../guias/app/tarefa.md#plano-do-agent), menos com `AV_AGENT_PLAN=0` ou `AV_CLAUDE_PLAN_TOOLS=0`. As outras CLIs usam a ferramenta delas.
+
+### `update_plan`
+
+Mantém a lista de passos que o usuário acompanha acima do campo da conversa. Use em trabalho com três ou mais passos; em pedido simples ou pergunta, não. Chame sempre na mesma mensagem que outra ferramenta, para não gastar uma rodada: `steps` com o plano inteiro junto da primeira chamada do trabalho (o primeiro passo já fica em andamento) e `advance` junto da chamada que começa cada passo seguinte. O último fecha sozinho quando o turno acaba bem. Se o plano mudar, ou depois de a conversa ser resumida, mande `steps` de novo com `current`. Não repita a lista no texto.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `steps` | array de string | não | O plano inteiro, na ordem: de 2 a 12 passos curtos (até 7 palavras), sem numeração. |
+| `advance` | boolean | não | Conclui o passo em andamento e começa o próximo. |
+| `current` | number | não | O número do passo em andamento, a partir de 1: os anteriores ficam feitos. Só para replanejar ou pular. |
+
 ## Perguntas ao usuário
 
 A tarefa que fala com o usuário (sem pai, que não é revisão) recebe estas ferramentas para deixar uma pergunta e continuar trabalhando, menos com `AV_AGENT_QUESTIONS=0`. No Oh My Pi elas saem por `av_call`. A só leitura as recebe quando já tem o MCP por outro motivo. A pergunta aparece no app em [Aguardando você](../guias/app/README.md#aguardando-você) e na conversa. **Nenhuma ferramenta responde**: só o usuário, pelo app ou por `POST /api/tasks/{id}/questions/{number}/answer` com o token mestre. Até 5 abertas por tarefa. Se a ferramenta estiver indisponível, o agent pode terminar o turno com a pergunta ([Perguntas do agent](../guias/app/tarefa.md#perguntas-do-agent)).

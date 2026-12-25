@@ -42,3 +42,20 @@ test("o TodoWrite e o plano do Codex trocam a lista inteira, e apagar tira o pas
   ]);
   expect(planOf(removed)).toBeNull();
 });
+
+test("a update_plan do agent-vision: lista inteira, avanço, replanejamento e o último passo fecha com o turno", () => {
+  const call = (id: string, input: object, extra: object = {}) => ({ type: "tool_call", id, name: "mcp__agent_vision__update_plan", input, ...extra });
+  const statuses = (events: object[]) => planOf(transcript([{ type: "user_message", text: "vai" }, ...events]))?.map((i) => i.status);
+  const steps = call("a", { steps: ["ler", "mudar", "testar"] });
+  const next = (id: string) => call(id, { advance: true });
+  expect(statuses([steps])).toEqual(["in_progress", "pending", "pending"]);
+  expect(statuses([steps, next("b")])).toEqual(["completed", "in_progress", "pending"]);
+  // O plano de um subagent e o avanço sem plano não mexem em nada.
+  expect(statuses([steps, call("s", { steps: ["outro"] }, { parent: "x" })])).toEqual(["in_progress", "pending", "pending"]);
+  expect(statuses([next("b")])).toBeUndefined();
+  expect(statuses([steps, call("b", { steps: ["ler", "refazer"], current: 2 })])).toEqual(["completed", "in_progress"]);
+  const end = (is_error: boolean) => ({ type: "result", text: "", is_error });
+  expect(statuses([steps, next("b"), next("c"), end(false)])).toEqual(["completed", "completed", "completed"]);
+  expect(statuses([steps, next("b"), next("c"), end(true)])).toEqual(["completed", "completed", "in_progress"]);
+  expect(statuses([steps, next("b"), end(false)])).toEqual(["completed", "in_progress", "pending"]);
+});
