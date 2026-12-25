@@ -184,13 +184,17 @@ impl Manager {
         blocking(move || git::patch(&wt)).await
     }
 
-    /// Conteúdo de um arquivo no commit de onde a worktree da tarefa partiu.
+    /// Conteúdo de um arquivo no commit de onde a worktree da tarefa parte agora, o mesmo do diff.
     pub async fn task_file_base(&self, id: Uuid, path: String) -> Result<Option<String>> {
         let wt = self.worktree_of(&self.get_task(id)?)?;
         if wt.state != WorktreeState::Active {
             return Err(ManagerError::Invalid("a worktree da tarefa foi encerrada".into()));
         }
-        blocking(move || git::base_text(Path::new(&wt.path), Some(&wt.base), &path)).await
+        blocking(move || {
+            let start = git::start_point(&wt)?.to_string();
+            git::base_text(Path::new(&wt.path), Some(&start), &path)
+        })
+        .await
     }
 
     /// Leva o trabalho da tarefa para a branch atual do projeto e remove a worktree.
@@ -204,6 +208,8 @@ impl Manager {
             let expected = manager.plan_merge_stamp(task).map_err(|e| git::GitError::Invalid(e.to_string()))?;
             let summary = task.spec.prompt.lines().next().unwrap_or_default().trim().to_owned();
             let summary: String = summary.chars().take(72).collect();
+            // Antes de a worktree sair, e o histórico dela junto.
+            wt.start = git::start_point(&wt).ok().map(|start| start.to_string());
             let commit = git::merge_checked(&wt, &summary, expected.as_deref())?;
             wt.commit = Some(commit.to_string());
             wt.state = WorktreeState::Merged;
@@ -219,6 +225,7 @@ impl Manager {
         self.with_worktree(id, move |_, mut wt| {
             let commit = git::contains_work(&into, &wt)?
                 .ok_or_else(|| git::GitError::Invalid("a worktree tem trabalho que a outra não tem".into()))?;
+            wt.start = git::start_point(&wt).ok().map(|start| start.to_string());
             wt.commit = Some(commit.to_string());
             wt.state = WorktreeState::Merged;
             Ok(cleaned(wt))

@@ -253,6 +253,79 @@ async fn tarefa_em_revisao_vira_pr_e_segue_aberta_para_as_correcoes_do_ci() {
     assert_eq!(mgr.discard_worktree(task.id).await.unwrap().status, TaskStatus::Completed);
 }
 
+/// Um commit de `file` por cima da branch `branch`, sem mexer na pasta do projeto.
+fn commit_on(dir: &Path, branch: &str, file: &str) -> String {
+    let repo = git2::Repository::open(dir).unwrap();
+    let parent = repo.find_branch(branch, git2::BranchType::Local).unwrap().get().peel_to_commit().unwrap();
+    let mut tree = repo.treebuilder(Some(&parent.tree().unwrap())).unwrap();
+    tree.insert(file, repo.blob(b"de outra branch\n").unwrap(), 0o100644).unwrap();
+    let tree = repo.find_tree(tree.write().unwrap()).unwrap();
+    let sig = git2::Signature::now("Teste", "teste@example.com").unwrap();
+    repo.commit(Some(&format!("refs/heads/{branch}")), &sig, &sig, file, &tree, &[&parent]).unwrap().to_string()
+}
+
+/// O `git reset --hard <commit>` do agent na worktree, que mantém o arquivo novo sem commit.
+fn reset_to(task: &Task, commit: &str) {
+    let repo = git2::Repository::open(&task.worktree.as_ref().unwrap().path).unwrap();
+    let target = repo.find_object(git2::Oid::from_str(commit).unwrap(), None).unwrap();
+    repo.reset(&target, git2::ResetType::Hard, None).unwrap();
+}
+
+#[tokio::test]
+async fn pr_parte_da_mesma_base_do_diff_quando_a_worktree_vai_para_outro_commit() {
+    let gh = FakeGh::new();
+    let mgr = manager(&gh);
+    let (dir, first) = repo();
+    {
+        let repo = git2::Repository::open(&dir).unwrap();
+        repo.branch("pessoal", &repo.find_commit(git2::Oid::from_str(&first).unwrap()).unwrap(), false).unwrap();
+        repo.set_head("refs/heads/pessoal").unwrap();
+    }
+    let foreign = commit_on(&dir, "pessoal", "pessoal.txt");
+    let main = commit_on(&dir, "main", "novo-na-main.txt");
+    git2::Repository::open(&dir).unwrap().checkout_head(Some(git2::build::CheckoutBuilder::new().force())).unwrap();
+    mgr.add_project(dir.to_str().unwrap(), Some("app".into())).unwrap();
+    let task = wait_idle(&mgr, mgr.submit(spec(&dir)).unwrap().id).await;
+    assert_eq!(task.worktree.as_ref().unwrap().base, foreign);
+    reset_to(&task, &main);
+    let files = |review: av_core::git::TaskReview| review.files.into_iter().map(|f| f.path).collect::<Vec<_>>();
+    assert_eq!(files(mgr.task_review(task.id).await.unwrap()), ["NOTAS.md"]);
+    assert!(mgr.task_file_base(task.id, "novo-na-main.txt".into()).await.unwrap().is_some());
+
+    // O PR nasce sobre a `main`: nem o commit da outra branch, nem os arquivos dela.
+    let branch = format!("{BRANCH}-{}", &task.id.simple().to_string()[..8]);
+    gh.respond(&list(&task.worktree.as_ref().unwrap().branch), "[]");
+    gh.respond(&list(&branch), "[]");
+    let published = "a".repeat(40);
+    answer_publish(&gh, &main, &branch, &published);
+    let pull = mgr.publish_task(task.id, false).await.unwrap().pull.unwrap();
+    assert_eq!(pull.base.as_deref(), Some(main.as_str()));
+    let stdin = gh.stdin();
+    assert!(stdin.contains(&format!("\"parents\":[\"{main}\"]")) && stdin.contains("NOTAS.md"), "{stdin}");
+    assert!(!stdin.contains("pessoal.txt") && !stdin.contains("novo-na-main.txt"), "{stdin}");
+
+    // A base muda de novo depois da publicação: o branch só é refeito com a confirmação.
+    let newer = commit_on(&dir, "main", "mais-novo.txt");
+    reset_to(&task, &newer);
+    gh.respond("api repos/acme/app/pulls/7", &remote(7, &branch, &published).to_string());
+    let warned = mgr.publish_task(task.id, false).await.unwrap_err();
+    assert!(matches!(&warned, ManagerError::PublishWarn(message) if message.contains(&newer[..7])), "{warned}");
+    gh.respond(&format!("api repos/acme/app/git/commits/{newer} --jq .tree.sha"), &"1".repeat(40));
+    gh.respond("api repos/acme/app/git/commits --method POST --input - --jq .sha", &"b".repeat(40));
+    gh.fail("api repos/acme/app/git/refs --method POST --input - --jq .ref", "gh: Reference already exists (HTTP 422)");
+    gh.respond(&format!("api repos/acme/app/git/ref/heads/{branch} --jq .object.sha"), &published);
+    gh.respond(&format!("api repos/acme/app/git/refs/heads/{branch} --method PATCH --input - --jq .ref"), &format!("refs/heads/{branch}"));
+    let rebuilt = mgr.publish_task(task.id, true).await.unwrap().pull.unwrap();
+    assert_eq!((rebuilt.number, rebuilt.base.as_deref()), (7, Some(newer.as_str())));
+    let stdin = gh.stdin();
+    let last = &stdin[stdin.rfind("\"parents\"").unwrap()..];
+    assert!(last.starts_with(&format!("\"parents\":[\"{newer}\"]")) && last.contains("\"force\":true"), "{last}");
+
+    // Mesclada, a worktree e o reflog saem, e o diff continua o mesmo.
+    mgr.merge_worktree(task.id).await.unwrap();
+    assert_eq!(files(mgr.task_review(task.id).await.unwrap()), ["NOTAS.md"]);
+}
+
 #[tokio::test]
 async fn publicar_recusa_sem_worktree_sem_mudanca_e_fora_do_github() {
     let gh = FakeGh::new();

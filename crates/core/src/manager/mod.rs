@@ -205,6 +205,9 @@ pub enum ManagerError {
     ModelBlocked(String),
     #[error("{0}")]
     PublishWarn(String),
+    /// Não dá para saber de que commit a worktree da tarefa parte agora (`git::start_point`).
+    #[error(transparent)]
+    StartUnknown(GitError),
     /// Não dá para abrir um turno na tarefa; o motivo vira o `reason_code` da entrega retida. Para o cliente é
     /// um `invalid`.
     #[error("{1}")]
@@ -241,6 +244,7 @@ impl ManagerError {
             ManagerError::LinkInUse(_) => "link_in_use",
             ManagerError::ModelBlocked(_) => "model_blocked",
             ManagerError::PublishWarn(_) => "publish_warn",
+            ManagerError::StartUnknown(_) => "start_unknown",
             ManagerError::Conflict(_) => "conflict",
             ManagerError::PermissionNotOpen(_) => "permission_not_open",
             ManagerError::Internal(_) => "internal",
@@ -253,6 +257,7 @@ impl From<GitError> for ManagerError {
         match e {
             GitError::Invalid(m) => ManagerError::Invalid(m),
             GitError::Conflict(m) => ManagerError::Conflict(m),
+            GitError::StartUnknown => ManagerError::StartUnknown(e),
             GitError::Other(e) => ManagerError::Internal(e),
         }
     }

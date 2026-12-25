@@ -23,7 +23,7 @@ import {
 } from "@ui-sdk/react/dialog";
 import { toast } from "@ui-sdk/react/toast";
 import { api, isIdle, isSettled, type FileDiff, type Task, type TaskWorktree } from "@/api";
-import { useDiscardWorktree, useMergeWorktree, useTaskReview } from "@/lib/daemon";
+import { isStartUnknown, useDiscardWorktree, useMergeWorktree, useTaskReview } from "@/lib/daemon";
 import { FilePatch, type PatchComments } from "./FilePatch";
 import { reviewMessage, type ReviewComment } from "@/lib/review-comments";
 
@@ -54,7 +54,7 @@ export function ReviewDialog({
   const whole = useTaskReview(task.id, open && worktree.state === "active").data;
   const merge = useMergeWorktree();
   const discard = useDiscardWorktree();
-  const data = review.data;
+  const data = isStartUnknown(review.error) ? undefined : review.data;
   const active = worktree.state === "active";
   const idle = isIdle(task.status);
   // Mesclar e descartar esperam o trabalho acabar, com as entregas das subtarefas.

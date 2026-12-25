@@ -3064,7 +3064,12 @@ export type TaskPull = { url: string, number: number, owner: string, repo: strin
 /**
  * O commit no vínculo ou na última publicação. Atualizar só move o branch se ele ainda estiver aqui.
  */
-commit: string, state: PublishedState, 
+commit: string, 
+/**
+ * O ponto de partida da worktree na última publicação. `None` no PR só vinculado e nos publicados antes de ele ser
+ * guardado, que partiram do commit em que a worktree nasceu.
+ */
+base?: string, state: PublishedState, 
 /**
  * Os checks do último commit, na última consulta; `None` antes da primeira.
  */
@@ -3256,9 +3261,14 @@ path: string,
  */
 dir: string, branch: string, 
 /**
- * Commit de onde a branch partiu.
+ * Commit em que a worktree nasceu. A branch pode ter passado a partir de outro (`git reset`, rebase): quem compara
+ * ou publica usa `git::start_point`.
  */
 base: string, 
+/**
+ * O ponto de partida conferido no começo do último turno e, mesclada, o que valia ao mesclar.
+ */
+start?: string, 
 /**
  * Commit com o trabalho da tarefa, gravado ao mesclar.
  */

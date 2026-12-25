@@ -73,6 +73,8 @@ ou com `av diff`:
 - **Diff:** compara o commit de partida com o estado atual da worktree, incluindo arquivos novos e
   mudanças sem commit. Mostra até 300 arquivos (os outros são contados como omitidos), e o patch de cada
   arquivo é cortado em 256 KiB. Depois do merge, compara com o commit mesclado.
+- **Se a branch passa a partir de outro commit** (`git reset --hard origin/main`, um rebase), o diff, o texto
+  original dos arquivos e o pull request [passam a partir dele também](#de-onde-a-branch-parte).
 - **Patch:** o diff inteiro, sem cortes, em formato `git apply` (`GET /api/tasks/{id}/patch`, que baixa
   `tarefa-<id>.patch`, ou `av diff --patch`).
 
@@ -111,6 +113,25 @@ Enquanto a worktree está aberta, dá para continuar a conversa nela, inclusive 
 feitos nas linhas do diff (**Enviar N comentários ao agent**), abrir um terminal ou o editor nela.
 A [revisão automática](ciclo-da-tarefa.md#revisão-automática) roda na mesma worktree.
 
+### De onde a branch parte
+
+O commit em que a worktree nasceu fica em `base`, mas o agent pode levar a branch para outro. O daemon lê o reflog do
+`HEAD` da worktree para saber de onde ela parte agora:
+
+| O que aconteceu na worktree | De onde o diff parte |
+| --- | --- |
+| Commits, merges, `git commit --amend`, `reset` para um commit da própria tarefa | De onde já partia |
+| `git reset`, `git checkout` ou rebase para um commit de fora da tarefa | Do commit novo |
+| Fast-forward para a branch do projeto ou a principal do remoto, antes do primeiro commit | Do commit novo |
+| Rebase abortado ou desfeito | De onde partia antes dele |
+
+O git apaga as linhas antigas do reflog. Quando a que contaria a troca não existe mais, vale o ponto em que a branch se
+separa da branch do projeto ou da principal do remoto. Se nem isso responde com segurança, o app avisa em vez de mostrar
+o diff, e o pull request não é publicado. Peça ao agent para fazer o rebase da branch sobre a do projeto e o diff volta.
+
+No diff do **Último turno**, uma troca feita no meio do turno também não conta como mudança dele. A tarefa mesclada
+guarda em `start` o ponto de partida que valia ao mesclar.
+
 ## Abrir um pull request
 
 Em vez de mesclar na sua pasta, a tarefa em revisão pode virar um pull request no GitHub (decisão
@@ -135,7 +156,8 @@ durante a publicação, e uma mensagem enviada nesse tempo é entregue quando el
 
 Se o branch do PR recebeu commits que não saíram daqui (o **Update branch** do GitHub, um push de outra pessoa),
 atualizar avisa antes de publicar. **Refazer o branch** publica o trabalho da worktree de novo, a partir do commit
-de partida, e tira esses commits do pull request.
+de partida, e tira esses commits do pull request. O aviso é o mesmo se a worktree passou a
+[partir de outro commit](#de-onde-a-branch-parte) depois da última publicação.
 
 Não publica quando:
 

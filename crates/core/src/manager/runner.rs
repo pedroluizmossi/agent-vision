@@ -799,10 +799,13 @@ impl Runner {
     ) -> anyhow::Result<(TaskStatus, Option<i32>, Option<String>)> {
         // Os adapters leem o diretório de `spec.cwd`; numa worktree ele é outro.
         if let Some(wt) = self.task.worktree.clone().filter(|w| w.state == crate::model::WorktreeState::Active)
-            && let Some(tree) = off_runtime(|| crate::git::snapshot_tree(&wt).ok())
+            && let Some((tree, start)) = off_runtime(|| {
+                Some((crate::git::snapshot_tree(&wt).ok()?, crate::git::start_point(&wt).ok()))
+            })
             && let Some(slot) = self.task.worktree.as_mut()
         {
             slot.turn_base_tree = Some(tree);
+            slot.start = start.map(|start| start.to_string());
             self.save();
         }
         let mut spec = self.task.spec.clone();

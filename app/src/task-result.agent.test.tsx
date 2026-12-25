@@ -218,6 +218,15 @@ test("sem edição registrada na conversa, Alterações usa o diff da worktree",
   expect(list.getByText("src/a.ts")).toBeTruthy();
 });
 
+test("sem saber de onde a tarefa parte, Alterações explica o motivo no lugar do diff", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "do daemon", code: "start_unknown" }), { status: 409 })));
+  renderTask([event(1, { type: "user_message", text: task.prompt })], { ...task, worktree });
+
+  const section = within(await screen.findByRole("region", { name: "Alterações" }));
+  fireEvent.click(section.getByRole("button", { name: /^Alterações/ }));
+  expect((await section.findByRole("alert")).textContent).toContain("não deu para saber de qual ela parte agora");
+});
+
 test("se o diff da worktree falha, Alterações não afirma que nada mudou", async () => {
   vi.spyOn(api, "taskReview").mockRejectedValue(new Error("sem repositório"));
   renderTask([event(1, { type: "user_message", text: task.prompt })], { ...task, worktree });

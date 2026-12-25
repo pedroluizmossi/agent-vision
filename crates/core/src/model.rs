@@ -655,8 +655,13 @@ pub struct TaskWorktree {
     /// Pasta dentro da worktree equivalente ao `cwd` da tarefa; é onde o agent roda.
     pub dir: String,
     pub branch: String,
-    /// Commit de onde a branch partiu.
+    /// Commit em que a worktree nasceu. A branch pode ter passado a partir de outro (`git reset`, rebase): quem compara
+    /// ou publica usa `git::start_point`.
     pub base: String,
+    /// O ponto de partida conferido no começo do último turno e, mesclada, o que valia ao mesclar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub start: Option<String>,
     /// Commit com o trabalho da tarefa, gravado ao mesclar.
     #[serde(default)]
     pub commit: Option<String>,
@@ -681,6 +686,11 @@ pub struct TaskPull {
     pub branch: String,
     /// O commit no vínculo ou na última publicação. Atualizar só move o branch se ele ainda estiver aqui.
     pub commit: String,
+    /// O ponto de partida da worktree na última publicação. `None` no PR só vinculado e nos publicados antes de ele ser
+    /// guardado, que partiram do commit em que a worktree nasceu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub base: Option<String>,
     #[serde(default)]
     pub state: crate::bots::PublishedState,
     /// Os checks do último commit, na última consulta; `None` antes da primeira.

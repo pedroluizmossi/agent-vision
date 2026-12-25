@@ -148,6 +148,7 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
         | ManagerError::Conflict(_)
         | ManagerError::PermissionNotOpen(_)
         | ManagerError::PublishWarn(_)
+        | ManagerError::StartUnknown(_)
         | ManagerError::LinkInUse(_)
         | ManagerError::ModelBlocked(_) => {
             StatusCode::CONFLICT

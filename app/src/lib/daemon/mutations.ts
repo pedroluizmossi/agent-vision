@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type AgentKind, type AnnotateBody, type Autonomy, type IntegrationProvider, type Task, type MessageOptions, type PermissionAnswer, type TaskSubmission } from "@/api";
+import { api, ApiError, type AgentKind, type AnnotateBody, type Autonomy, type IntegrationProvider, type Task, type MessageOptions, type PermissionAnswer, type TaskSubmission } from "@/api";
 import { clearDraft, taskDraftScope } from "@/lib/drafts";
 import { forgetWorkspace } from "@/lib/task-workspace";
 import { CONVERSATION_META } from "@/lib/project-conversation";
@@ -203,6 +203,9 @@ export function useRetryDeliveries() {
 export function useCancelTask() {
   return useMutation({ mutationFn: (id: string) => api.cancel(id) });
 }
+
+/** O daemon não sabe de que commit a tarefa parte agora: o diff que ficou no cache é contra a base antiga e não vale. */
+export const isStartUnknown = (error: unknown) => error instanceof ApiError && error.code === "start_unknown";
 
 // A worktree muda por fora do daemon (o agent, um terminal): relê sempre que a revisão abre.
 export function useTaskReview(

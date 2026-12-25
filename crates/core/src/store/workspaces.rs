@@ -356,6 +356,7 @@ mod tests {
             name: "av-aaaaaaaa".into(),
             branch: "av/teste".into(),
             base: "abc".into(),
+            start: None,
             commit: None,
             turn_base_tree: None,
             state: WorktreeState::Discarded,

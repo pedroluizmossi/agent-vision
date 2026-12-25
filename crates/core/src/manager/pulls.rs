@@ -6,7 +6,8 @@
 //! - **Publicar é sempre um pedido do usuário** ([`Manager::publish_task`]): nada aqui roda sozinho, e o agent
 //!   não tem ferramenta para isso. Atualizar o PR depois de mais um turno é o mesmo pedido de novo.
 //! - **Sem `git push`** (ADR 0004 e 0038): o commit nasce pela API de dados do Git, pelo `gh` já logado
-//!   (`bots::publish`), com o que a worktree mudou desde o commit de partida. Esse commit precisa estar no
+//!   (`bots::publish`), com o que a worktree mudou desde o commit de partida, o mesmo do diff
+//!   (`git::start_point`). Esse commit precisa estar no
 //!   GitHub; senão a publicação é recusada com o motivo. O PR vai contra o branch padrão do repositório.
 //! - **A tarefa continua em revisão, com a worktree de pé**: o PR é mais uma saída, ao lado de mesclar e
 //!   descartar, e a conversa segue aberta para as correções. Com o PR mesclado no GitHub, quem encerra a worktree
@@ -17,7 +18,8 @@
 //! - **Commit de fora no branch pede confirmação**: se o branch do PR não está mais no commit que o daemon
 //!   publicou (o "Update branch" do GitHub, um push de outra pessoa), atualizar responde
 //!   `ManagerError::PublishWarn`. Com `rebuild`, o branch é refeito a partir do commit de partida da worktree, e
-//!   esses commits saem dele.
+//!   esses commits saem dele. O mesmo vale quando a worktree passou a partir de outro commit depois da última
+//!   publicação: um commit em cima do publicado levaria ao PR o que só separa as duas bases.
 //! - **O texto que vai ao GitHub passa pelo filtro de segredos** (`redaction::redact`, em `task_pull`).
 //! - **A consulta do CI só grava com a tarefa parada** ([`Manager::refresh_task_pull`]): um turno em andamento
 //!   grava a tarefa no fim e apagaria o que a consulta escreveu; nesse caso ela devolve a tarefa como está, e a
@@ -106,6 +108,7 @@ fn open_pull(value: &serde_json::Value, owner: &str, repo: &str) -> Result<TaskP
         branch: branch.into(),
         linked: true,
         commit: commit.into(),
+        base: None,
         state: PublishedState::Open,
         checks: None,
         published_at: Utc::now(),
@@ -238,7 +241,7 @@ impl Manager {
 
     async fn publish_claimed(&self, task: Task, wt: TaskWorktree, held: Held, rebuild: bool) -> Result<Task> {
         let id = task.id;
-        let (task, wt, files, held) = blocking_op(move || {
+        let (task, wt, start, files, held) = blocking_op(move || {
             if task.pull.as_ref().is_some_and(|pull| pull.state != PublishedState::Open) {
                 return Err(conflict("o pull request desta tarefa já foi encerrado no GitHub"));
             }
@@ -249,14 +252,15 @@ impl Manager {
             {
                 return Err(conflict("integre o commit do pull request vinculado na worktree antes de publicar"));
             }
-            let files = publish::changed_files(&wt).map_err(|e| match e {
+            let start = crate::git::start_point(&wt)?;
+            let files = publish::changed_files(&wt, start).map_err(|e| match e {
                 PublishError::Stale(message) => conflict(message),
                 PublishError::Other(e) => invalid(clip(&format!("não deu para ler as mudanças da worktree: {e:#}"), MAX_REASON)),
             })?;
             if files.is_empty() {
                 return Err(invalid("a tarefa não mudou nenhum arquivo"));
             }
-            Ok((task, wt, files, held))
+            Ok((task, wt, start.to_string(), files, held))
         })
         .await?;
 
@@ -289,9 +293,18 @@ impl Manager {
                 pr::clip_chars(head, 7)
             )));
         }
+        // O PR só vinculado não tem base guardada: o commit dele está no histórico da worktree, conferido acima.
+        let rebased = previous.as_ref().is_some_and(|pull| !pull.linked && pull.base.as_ref().unwrap_or(&wt.base) != &start);
+        if rebased && !rebuild {
+            return Err(ManagerError::PublishWarn(format!(
+                "a worktree passou a partir de outro commit (@{}) desde a última publicação. Refazer o branch {branch} de \
+                 {owner}/{repo} publica o trabalho a partir dele e tira do pull request os commits publicados antes.",
+                pr::clip_chars(&start, 7)
+            )));
+        }
         // Refeito, o branch volta a partir do commit de partida da worktree, como na primeira publicação.
-        let rebuild = moved.is_some();
-        let parent = previous.as_ref().filter(|_| !rebuild).map_or(wt.base.as_str(), |pull| pull.commit.as_str());
+        let rebuild = moved.is_some() || rebased;
+        let parent = previous.as_ref().filter(|_| !rebuild).map_or(start.as_str(), |pull| pull.commit.as_str());
         let published = publish::publish_to(&gh, previous.as_ref().map(|p| p.number), &PublishRequest {
             owner: &owner,
             repo: &repo,
@@ -301,7 +314,7 @@ impl Manager {
             body: &task_pull::body(&task),
             files: &files,
             expected_head: moved.as_deref().or_else(|| previous.as_ref().map(|pull| pull.commit.as_str())),
-            onto: Onto { tree_of: &wt.base, parent, rebuild },
+            onto: Onto { tree_of: &start, parent, rebuild },
         })
         .await
         .map_err(|e| match e {
@@ -324,6 +337,7 @@ impl Manager {
                     repo,
                     branch: published.branch,
                     commit,
+                    base: Some(start),
                     state: PublishedState::Open,
                     // Commit novo: os checks dele ainda vão rodar.
                     checks: None,
