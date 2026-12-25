@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { CheckIcon, PlusIcon } from "lucide-react";
+import { useBlocker } from "@tanstack/react-router";
+import { CheckIcon, PlusIcon, SendIcon } from "lucide-react";
+import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import {
@@ -42,6 +44,7 @@ import { ConnectionChoices, SkillChoices } from "./ToolChoices";
 import { AgentChip, BrandDot } from "./StatusBadge";
 import { AvatarButton } from "./AvatarPicker";
 import { EntityAvatar } from "./EntityAvatar";
+import { runAction } from "@/lib/actions";
 import { AUTONOMIES } from "@/lib/autonomy";
 import { ActionButton } from "./ActionButton";
 import { usePresetHandlers } from "./PresetActionHost";
@@ -76,10 +79,46 @@ function inputOf(preset: Preset): PresetInput {
 }
 
 /**
+ * Se o formulário difere do que foi aberto. Campo ausente, nulo, desligado e vazio são o mesmo, e a ordem das listas
+ * não conta: ligar e desligar uma opção não é mudança.
+ */
+function presetChanged(base: PresetInput, draft: PresetInput): boolean {
+  const normal = (value: unknown) => {
+    if (value == null || value === false || value === "") return "";
+    if (Array.isArray(value)) return value.length ? value.map((v) => JSON.stringify(v)).sort().join() : "";
+    return JSON.stringify(value);
+  };
+  const keys = new Set([...Object.keys(base), ...Object.keys(draft)] as (keyof PresetInput)[]);
+  return [...keys].some((key) => normal(base[key]) !== normal(draft[key]));
+}
+
+/** "Descartar a edição?": `onDiscard` só no clique; Escape e "Continuar editando" ficam no formulário. */
+function DiscardEdit({ open, onKeep, onDiscard }: { open: boolean; onKeep: () => void; onDiscard: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <AlertDialog open={open} onOpenChange={(next, details) => {
+      if (next) return;
+      if (details.returnValue === "confirm") onDiscard();
+      else onKeep();
+    }}>
+      <AlertDialogBackdrop />
+      <AlertDialogContent className="modal-confirm">
+        <AlertDialogTitle className="text-lg font-semibold">{t("presets.discardTitle")}</AlertDialogTitle>
+        <AlertDialogDescription className="text-muted-fg text-sm">{t("presets.discardHint")}</AlertDialogDescription>
+        <div className="flex justify-end gap-2">
+          <AlertDialogClose>{t("presets.keepEditing")}</AlertDialogClose>
+          <AlertDialogClose value="confirm" className="text-failed">{t("presets.discardConfirm")}</AlertDialogClose>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/**
  * O cadastro de agents (presets): a lista à esquerda e o formulário do escolhido. Mora na tela Agents (`#/agents`) e no
  * diálogo que o assistente de bot abre por cima dele ([`PresetsDialog`]).
  */
-export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, onUse, closeButton, aside, className }: {
+export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, onUse, onDirtyChange, closeButton, aside, className }: {
   /** Liga as consultas que só valem com o editor à vista (uso, modelos, plugins). */
   active: boolean;
   defaults: UserSettings;
@@ -90,6 +129,8 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
   onSaved?: (preset: Preset) => void;
   /** "Usar agora": chamado antes de abrir o Delegar (o diálogo fecha aqui). */
   onUse?: () => void;
+  /** Há (ou deixou de haver) edição sem salvar: quem fecha o diálogo pergunta antes. */
+  onDirtyChange?: (dirty: boolean) => void;
   /** O botão de fechar do diálogo, ao lado de Salvar. */
   closeButton?: ReactNode;
   /** Mais um bloco depois da descrição do preset aberto (a tela mostra os bots que o usam). */
@@ -104,14 +145,30 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
   // Id do preset em edição, `NEW` para um novo, `null` enquanto nada foi escolhido.
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState<PresetInput>(() => blank(defaults));
+  // O preset como foi aberto (ou salvo): o que difere dele é edição pendente.
+  const [base, setBase] = useState(draft);
+  // O que fazer se o usuário descartar a edição (abrir outro preset, um novo...).
+  const [leaving, setLeaving] = useState<{ go: () => void } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const edit = (preset: Preset | null) => {
     setSelected(preset?.id ?? NEW);
     onSelect?.(preset?.id ?? null);
-    setDraft(preset ? inputOf(preset) : blank(defaults));
+    const input = preset ? inputOf(preset) : blank(defaults);
+    setDraft(input);
+    setBase(input);
     setError(null);
   };
+  const dirty = active && selected !== null && presetChanged(base, draft);
+  /** Troca o que está no formulário, perguntando antes se houver edição pendente. */
+  const leave = (go: () => void) => (dirty ? setLeaving({ go }) : go());
+  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
+  // Na tela Agents, fechar é ir para outra tela. O `?preset=` que acompanha a escolha não muda o caminho.
+  const blocker = useBlocker({
+    shouldBlockFn: ({ current, next }) => dirty && current.pathname !== next.pathname,
+    enableBeforeUnload: () => dirty,
+    withResolver: true,
+  });
   // Ao abrir, começa pelo preset pedido (`initialId`), senão pelo primeiro (ou por um novo, se não houver nenhum).
   // Só na abertura: depois, quem troca é o usuário, e um eco atrasado da URL não pode passar por cima da escolha dele.
   const requested = initialId === NEW ? null : presets.find((p) => p.id === initialId) ?? null;
@@ -143,7 +200,7 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
       setSelected(null);
       edit(presets.find((p) => p.id !== gone.id) ?? null);
     },
-    duplicated: edit,
+    duplicated: (copy) => leave(() => edit(copy)),
     used: onUse,
   }, active);
   const canSave = draft.name.trim() !== "" && !save.isPending;
@@ -181,7 +238,7 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
           value={selected}
           onValueChange={(id) => {
             if (typeof id !== "string" || id === selected) return;
-            edit(presets.find((p) => p.id === id) ?? null);
+            leave(() => edit(presets.find((p) => p.id === id) ?? null));
           }}
         >
           {presets.map((p) => (
@@ -210,7 +267,7 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
           ))}
         </Listbox>
         <div className="shrink-0 border-t border-[var(--av-border-subtle)] p-2.5">
-          <Button onClick={() => edit(null)} className="w-full">
+          <Button onClick={() => leave(() => edit(null))} className="w-full">
             <PlusIcon aria-hidden /> {t("presets.new")}
           </Button>
         </div>
@@ -437,7 +494,12 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
             <>
               <ActionButton id="preset.delete" target={{ kind: "preset", preset: current }} className="text-failed mr-auto" />
               <ActionButton id="preset.duplicate" target={{ kind: "preset", preset: current }} />
-              <ActionButton id="preset.useNow" target={{ kind: "preset", preset: current }} />
+              {/* No diálogo, "Usar agora" também fecha o editor: com edição pendente, pergunta antes. */}
+              {dirty && onUse ? (
+                <Button onClick={() => leave(() => runAction("preset.useNow", { kind: "preset", preset: current }))}>
+                  <SendIcon aria-hidden className="size-4" /> <span>{t("presets.useNow")}</span>
+                </Button>
+              ) : <ActionButton id="preset.useNow" target={{ kind: "preset", preset: current }} />}
             </>
           )}
           {closeButton}
@@ -446,6 +508,18 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
           </Button>
         </div>
       </form>
+      <DiscardEdit
+        open={leaving !== null || blocker.status === "blocked"}
+        onKeep={() => {
+          setLeaving(null);
+          blocker.reset?.();
+        }}
+        onDiscard={() => {
+          setLeaving(null);
+          leaving?.go();
+          blocker.proceed?.();
+        }}
+      />
     </div>
   );
 }
@@ -459,8 +533,17 @@ export function PresetsDialog({ open, onOpenChange, defaults, initialId, onSaved
   onSaved?: (preset: Preset) => void;
 }) {
   const { t } = useTranslation();
+  const [dirty, setDirty] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next, details) => {
+      if (!next && dirty) {
+        details.cancel();
+        setDiscarding(true);
+        return;
+      }
+      onOpenChange(next);
+    }}>
       <DialogBackdrop />
       <DialogContent className="modal-lg h-[min(53rem,calc(100dvh-2rem))] gap-5 overflow-hidden">
         <div className="flex shrink-0 flex-col gap-1">
@@ -473,9 +556,18 @@ export function PresetsDialog({ open, onOpenChange, defaults, initialId, onSaved
           initialId={initialId}
           onSaved={onSaved}
           onUse={() => onOpenChange(false)}
+          onDirtyChange={setDirty}
           closeButton={<DialogClose>{t("presets.close")}</DialogClose>}
         />
       </DialogContent>
+      <DiscardEdit
+        open={discarding}
+        onKeep={() => setDiscarding(false)}
+        onDiscard={() => {
+          setDiscarding(false);
+          onOpenChange(false);
+        }}
+      />
     </Dialog>
   );
 }

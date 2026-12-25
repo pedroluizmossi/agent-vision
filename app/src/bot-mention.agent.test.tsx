@@ -393,3 +393,26 @@ test.each([true, false])("workspace oferece só vizinhos diretos e revisa o trec
   await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
   expect(sent.mock.calls[0][1]).toContain("contrato novo");
 });
+
+test("descartar as mudanças do bot só apaga a worktree depois da confirmação", async () => {
+  const done: Task = {
+    ...run, status: "review",
+    worktree: { state: "active", path: "/wt/bot", dir: "/wt/bot", branch: "av/bot", base_commit: "abc", repo: "/home/dev/projeto" } as unknown as Task["worktree"],
+  };
+  vi.spyOn(api, "taskTree").mockResolvedValue([base, done]);
+  const discard = vi.spyOn(api, "discardWorktree").mockResolvedValue(done);
+  renderTask();
+  const card = within(await screen.findByRole("article", { name: "Pedido ao Revisor" }));
+  fireEvent.click(card.getByRole("button", { name: "Descartar as mudanças" }));
+  let sure = within(await screen.findByRole("alertdialog", { name: "Descartar estas mudanças?" }));
+  expect(sure.getByText(/av\/bot/)).toBeTruthy();
+  fireEvent.click(sure.getByRole("button", { name: "Cancelar" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(discard).not.toHaveBeenCalled();
+
+  fireEvent.click(card.getByRole("button", { name: "Descartar as mudanças" }));
+  sure = within(await screen.findByRole("alertdialog", { name: "Descartar estas mudanças?" }));
+  fireEvent.click(sure.getByRole("button", { name: "Descartar" }));
+  await waitFor(() => expect(discard).toHaveBeenCalledTimes(1));
+  expect(discard.mock.calls[0][0]).toBe(done.id);
+});

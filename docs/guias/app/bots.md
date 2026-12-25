@@ -94,7 +94,7 @@ termina, o resultado é entregue à conversa, que continua com ele num turno nov
   conversa como referência, até 12 mensagens e 8.000 caracteres. Anexos não vão ao bot.
 - **Cartão "Pedido ao <bot>":** cada pedido fica no histórico da conversa, no horário em que foi feito, com o
   andamento, o resumo do resultado, o link da tarefa e as ações: **Cancelar** enquanto roda, **Responder ao bot**
-  quando para, e **Trazer as mudanças** ou **Descartar as mudanças** quando ele trabalhou numa worktree. O **×**
+  quando para, e **Trazer as mudanças** ou **Descartar as mudanças** (pede confirmação) quando ele trabalhou numa worktree. O **×**
   esconde o cartão (o app lembra disso); a tarefa do bot e a entrega do resultado continuam.
 - **Responder ao bot** continua a mesma execução, na mesma sessão do bot, em vez de abrir outra: o próximo
   `@<bot>` vai para ela (**Fazer um pedido novo** desfaz).

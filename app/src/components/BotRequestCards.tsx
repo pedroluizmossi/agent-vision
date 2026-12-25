@@ -9,6 +9,7 @@ import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useBots, useCancelTask, useDiscardWorktree, useMergeWorktree, useTaskTree } from "@/lib/daemon";
 import type { TimelineItem } from "@/lib/transcript-extras";
 import { EntityAvatar } from "./EntityAvatar";
+import { Confirm } from "./ReviewDialog";
 import { StatusDot } from "./StatusBadge";
 
 /** Caracteres do resumo do resultado no cartão. */
@@ -137,9 +138,17 @@ function BotRequestCard({ request, avatar, name: botName, onReply, onHide }: {
             <Button className={ACTION} onClick={() => run(merge.mutateAsync(request.id))} disabled={merge.isPending}>
               {t("bots.request.merge")}
             </Button>
-            <Button className={ACTION} onClick={() => run(discard.mutateAsync(request.id))} disabled={discard.isPending}>
-              {t("bots.request.discard")}
-            </Button>
+            {/* A mesma pergunta da revisão: descartar apaga a worktree e o branch, sem volta. */}
+            <Confirm
+              trigger={t("bots.request.discard")}
+              triggerClassName={ACTION}
+              disabled={discard.isPending}
+              title={t("review.discardTitle")}
+              description={t("review.discardDescription", { branch: request.worktree?.branch ?? "" })}
+              confirm={t("review.discard")}
+              destructive
+              onConfirm={() => run(discard.mutateAsync(request.id))}
+            />
           </>
         )}
       </div>
