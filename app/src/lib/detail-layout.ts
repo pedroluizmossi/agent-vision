@@ -28,9 +28,10 @@ export function readDetailLayout(raw: unknown): DetailLayout {
     order.splice(order.indexOf("tools") + 1, 0, "mcp");
     if (hidden.includes("tools") && !hidden.includes("mcp")) hidden.push("mcp");
   }
-  // Subagentes da CLI entram ao lado da árvore de delegação em layouts salvos antes deles existirem.
+  // Subagentes da CLI entram ao lado da árvore de delegação em layouts salvos antes deles existirem, e ocultos com ela.
   if (order.includes("tree") && !order.includes("subagents")) {
     order.splice(order.indexOf("tree") + 1, 0, "subagents");
+    if (hidden.includes("tree") && !hidden.includes("subagents")) hidden.push("subagents");
   }
   const expanded: DetailLayout["expanded"] = {};
   for (const id of SECTIONS) {

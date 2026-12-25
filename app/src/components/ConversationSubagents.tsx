@@ -8,6 +8,7 @@ import { Button } from "@ui-sdk/react/button";
 import type { TaskStatus } from "@/api";
 import { count } from "@/lib/format";
 import { conversationSubagents, type ConversationSubagent, type SubagentStatus } from "@/lib/subagents";
+import { jumpToSubagent } from "@/lib/transcript-reveal";
 import { DetailGroup } from "./DetailGroup";
 import { StatusDot } from "./StatusBadge";
 
@@ -18,13 +19,6 @@ const DOT_STATUS: Record<SubagentStatus, TaskStatus> = {
   stopped: "cancelled",
 };
 
-function jumpToSubagent(id: string) {
-  const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function"
-    ? CSS.escape(id)
-    : id.replace(/["\\]/g, "\\$&");
-  document.querySelector(`[data-subagent="${escaped}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-}
-
 function subagentMeta(item: ConversationSubagent, toolsLabel: string | null): string {
   const parts: string[] = [];
   if (item.agentType && item.agentType !== item.title) parts.push(item.agentType);
@@ -34,12 +28,14 @@ function subagentMeta(item: ConversationSubagent, toolsLabel: string | null): st
   return parts.join(" · ");
 }
 
-export function ConversationSubagents({ messages, running = false }: {
+export function ConversationSubagents({ messages, running = false, alive }: {
   messages: ReadonlyArray<UIMessage>;
   running?: boolean;
+  /** Os ids dos subagentes em segundo plano agora, quando a CLI informa. */
+  alive?: ReadonlySet<string>;
 }) {
   const { t } = useTranslation();
-  const subagents = useMemo(() => conversationSubagents(messages, running), [messages, running]);
+  const subagents = useMemo(() => conversationSubagents(messages, running, alive), [messages, running, alive]);
   if (subagents.length === 0) return null;
 
   const active = subagents.filter((item) => item.status === "running").length;
@@ -60,7 +56,7 @@ export function ConversationSubagents({ messages, running = false }: {
               <Button
                 aria-label={t("chat.subagentsJump", { name: item.title })}
                 title={tooltip}
-                onClick={() => jumpToSubagent(item.id)}
+                onClick={() => jumpToSubagent(item.id, item.messageId)}
                 className="hover:bg-muted flex h-auto w-full min-w-0 items-start justify-start gap-2 border-transparent bg-transparent px-1 py-1 text-start text-sm font-normal shadow-none"
               >
                 <span className="mt-1.5 shrink-0">

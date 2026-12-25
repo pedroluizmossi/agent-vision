@@ -10,6 +10,16 @@ test("um layout salvo antes dos servidores MCP os põe depois de Ferramentas, oc
   expect(readDetailLayout({ order: old, hidden: [], expanded: {} }).hidden).toEqual([]);
 });
 
+test("um layout salvo antes dos Subagentes os oculta junto com a árvore de delegação", () => {
+  const order = SECTIONS.filter((id) => id !== "subagents");
+  // O Essencial como era gravado antes da seção existir.
+  const essential = readDetailLayout({ order, hidden: order.filter((id) => id !== "environment" && id !== "usage"), expanded: {} });
+  expect(essential.order.filter((id) => !essential.hidden.includes(id))).toEqual(["environment", "usage"]);
+  expect(readDetailLayout({ order, hidden: [], expanded: {} }).hidden).toEqual([]);
+  // Quem já escolheu mostrar só os Subagentes mantém a escolha.
+  expect(readDetailLayout({ order: [...SECTIONS], hidden: ["tree"], expanded: {} }).hidden).toEqual(["tree"]);
+});
+
 test("quem já tem os servidores MCP no layout mantém a escolha, e sem layout vale a ordem padrão", () => {
   const order = ["mcp", ...SECTIONS.filter((id) => id !== "mcp")];
   expect(readDetailLayout({ order, hidden: ["tools"], expanded: {} })).toMatchObject({ order, hidden: ["tools"] });

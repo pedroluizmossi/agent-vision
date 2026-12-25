@@ -107,7 +107,7 @@ O topo do chat identifica o agent, o estado e o modelo usado. O botão ao lado d
   a conversa subiu pelas ferramentas do agent leva **iniciado por esta conversa**. O botão **Abrir Serviços** leva ao gerenciador.
 - **Subagentes** (só quando há): os subagentes internos abertos pela própria CLI (`Agent`, `Task`, `spawn_agent`,
   `vibe_spawn`, `task`) ao longo da conversa, com estado, tipo e contagem de ferramentas executadas. Clicar em um
-  item leva a rolagem direto até o bloco dele na conversa.
+  item leva a rolagem direto até o bloco dele na conversa, também quando ele está nas mensagens antigas.
 - **Em segundo plano** (só quando há): os comandos que o agent deixou rodando e que seguram o turno, com o tipo e há
   quanto tempo rodam. Clique no nome para ver o comando completo e a saída, que se atualiza sozinha enquanto o diálogo
   está aberto. Se a saída estiver vazia, o comando pode ser do tipo que só escreve no fim. Quando ele termina, o que já

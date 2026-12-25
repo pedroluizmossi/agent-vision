@@ -16,15 +16,15 @@ export function UpdateNow({ settings, label, description }: CustomProps) {
       <div className="flex flex-col items-end gap-2">
         <VersionTable latest={latest} />
         <div className="flex flex-wrap items-center justify-end gap-2">
-        <span role="status" className={failed ? "text-failed text-sm" : "text-muted-fg text-sm"} title={failed ?? undefined}>
-          {data?.enabled === false ? t("update.off")
-            : failed ? t("update.checkFailed")
-            : latest && !app && !daemon ? t("news.current") : null}
-        </span>
-        {(app || daemon) && <Button data-variant="solid" onClick={() => updater.setOpen(true)}>{t("update.see", { version: latest })}</Button>}
-        <Button disabled={check.isPending || data?.enabled === false} onClick={() => check.mutate()}>
-          {t(check.isPending ? "update.checking" : "update.check")}
-        </Button>
+          <span role="status" className={failed ? "text-failed text-sm" : "text-muted-fg text-sm"} title={failed ?? undefined}>
+            {data?.enabled === false ? t("update.off")
+              : failed ? t("update.checkFailed")
+              : latest && !app && !daemon ? t("news.current") : null}
+          </span>
+          {(app || daemon) && <Button data-variant="solid" onClick={() => updater.setOpen(true)}>{t("update.see", { version: latest })}</Button>}
+          <Button disabled={check.isPending || data?.enabled === false} onClick={() => check.mutate()}>
+            {t(check.isPending ? "update.checking" : "update.check")}
+          </Button>
         </div>
       </div>
     </InlineField>

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { UIMessage } from "@tanstack/ai";
 import { AGENT_LABEL, type Task } from "@/api";
@@ -7,7 +7,8 @@ import { TaskFace } from "./TaskFace";
 import { StatusBadge } from "./StatusBadge";
 import { CopyButton } from "./CopyButton";
 import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
-import { useModelName } from "@/lib/daemon";
+import { runningBackground } from "@/lib/background";
+import { useModelName, useTaskEvents } from "@/lib/daemon";
 import { cost } from "@/lib/format";
 import { descendants } from "@/lib/task-tree";
 import { BotOriginMeta } from "./bots/BotOrigin";
@@ -33,6 +34,9 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
   const { t } = useTranslation();
   const model = task.model_used ?? task.model;
   const modelName = useModelName(task.agent, model);
+  const { status } = task;
+  const events = useTaskEvents(task.id).data;
+  const alive = useMemo(() => new Set(runningBackground({ status }, events).map((item) => item.task_id)), [status, events]);
   const { detailIdentity, detailModelId, detailTokens } = useUserSettings();
   const displayModel = modelName || model || t("task.defaultModel");
   const below = descendants(tree, task.id);
@@ -46,7 +50,7 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
   const treeEstimated = costMode === "equivalent" && branch.some((other) => (other.api_equivalent_usd ?? 0) > 0);
 
   return (
-    <ConversationDetails cwd={task.cwd} worktree={task.worktree} messages={messages} taskId={task.id} running={task.status === "running"}
+    <ConversationDetails cwd={task.cwd} worktree={task.worktree} messages={messages} taskId={task.id} running={task.status === "running"} subagentsAlive={alive}
       identity={
         <div className="flex items-center gap-2">
           <TaskFace task={task} size="md" status={task.status} metadata />

@@ -27,11 +27,38 @@ test("extrai subagentes da CLI com estado, tipo e contagem de ferramentas filhas
   ];
 
   expect(conversationSubagents(messages, true)).toEqual([
-    { id: "a1", title: "Ler specs do A2UI 1.0", names: [], agentType: "web-fetch", worker: false, tools: 2, status: "completed" },
-    { id: "a2", title: "Mapear rotas", names: [], agentType: "Explore", worker: false, tools: 0, status: "failed" },
-    { id: "a3", title: "eco", names: ["eco"], agentType: "explorer", worker: false, tools: 0, status: "running" },
+    { id: "a1", messageId: "m1", title: "Ler specs do A2UI 1.0", names: [], agentType: "web-fetch", worker: false, tools: 2, status: "completed" },
+    { id: "a2", messageId: "m1", title: "Mapear rotas", names: [], agentType: "Explore", worker: false, tools: 0, status: "failed" },
+    { id: "a3", messageId: "m1", title: "eco", names: ["eco"], agentType: "explorer", worker: false, tools: 0, status: "running" },
   ]);
 
   // Com a tarefa parada, um subagente sem resultado não fica como "running".
   expect(conversationSubagents(messages, false)[2]?.status).toBe("stopped");
+});
+
+const call = (id: string, name: string, input: unknown): UIMessage["parts"][number] => ({ type: "tool-call", id, name, arguments: "{}", input, state: "input-complete" });
+const done = (toolCallId: string, content: string): UIMessage["parts"][number] => ({ type: "tool-result", toolCallId, content, state: "complete" });
+const report = (from: string): UIMessage => ({
+  id: "u1", role: "user", parts: [{ type: "text", content: `<agent-message from="${from}" kind="report">\nPRONTO-1\n</agent-message>` }],
+});
+
+test("no Codex, a resposta imediata do spawn_agent não é o fim: ele acaba com o relatório final", () => {
+  const spawn = msg([call("c1", "spawn_agent", { task_name: "eco" }), done("c1", '{"task_name":"/root/eco"}')]);
+  const status = (messages: UIMessage[], running: boolean) => conversationSubagents(messages, running).map((s) => s.status);
+  expect(status([spawn], true)).toEqual(["running"]);
+  expect(status([spawn, report("/root/outro")], true)).toEqual(["running"]);
+  expect(status([spawn, report("/root/eco")], true)).toEqual(["completed"]);
+  // O mesmo nome aberto de novo: o relatório de antes não vale para ele.
+  expect(status([spawn, report("/root/eco"), spawn], true)).toEqual(["completed", "running"]);
+  expect(status([spawn], false)).toEqual(["completed"]);
+});
+
+test("no Claude Code em segundo plano, vale a lista de subagentes vivos", () => {
+  const launched = "Async agent launched successfully. (This tool result is internal metadata)\nagentId: a5659795f68925537 (internal ID)";
+  const messages = [msg([call("a1", "Agent", { description: "Mapear rotas" }), done("a1", launched)])];
+  const status = (running: boolean, alive?: string[]) => conversationSubagents(messages, running, alive && new Set(alive))[0]?.status;
+  expect(status(true, ["a5659795f68925537"])).toBe("running");
+  expect(status(true, ["bk2s3ezep"])).toBe("completed");
+  expect(status(true)).toBe("running");
+  expect(status(false, [])).toBe("completed");
 });
