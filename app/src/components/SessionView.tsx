@@ -19,6 +19,7 @@ import { MessageDraft } from "./PluginSurfaces";
 import { ProposalFolder } from "@/components/ServiceProposal";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "@/components/TaskFiles";
 import { Transcript } from "@/components/Transcript";
+import { TranscriptLevelMenu } from "@/components/TranscriptLevelMenu";
 import { agentLinks, useCommsView } from "@/lib/comms";
 import { useProjects } from "@/lib/daemon";
 import { useSessionDetailsOpen } from "@/lib/layout";
@@ -116,6 +117,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
           </ActionButton>
         </>}
         view={<>
+          <TranscriptLevelMenu />
           {/* No cabeçalho, fora da rolagem: a troca de vista não some quando a conversa rola nem tira altura do chat. */}
           <SegmentedControl
             aria-label={t("session.view")}

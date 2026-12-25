@@ -149,8 +149,8 @@ Arraste pela alça ou use as setas ao lado de cada seção. Só aparecem as seç
 | Layout | Seções |
 | --- | --- |
 | Essencial | Ambiente e Contexto e custo |
-| Desenvolvimento | Essencial mais Alterações, Servidores, Em segundo plano e Anotações |
-| Monitoramento | Essencial mais Servidores, Árvore de delegação, Em segundo plano, Ferramentas e Servidores MCP da CLI |
+| Desenvolvimento | Essencial mais Alterações, Servidores, Subagentes, Em segundo plano e Anotações |
+| Monitoramento | Essencial mais Servidores, Árvore de delegação, Subagentes, Em segundo plano, Ferramentas e Servidores MCP da CLI |
 | Completo (padrão) | Todas |
 
 Aplicar um layout restaura a ordem e a expansão iniciais das seções. Depois, você pode ajustá-las individualmente.

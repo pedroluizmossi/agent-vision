@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { onReveal } from "@/lib/transcript-reveal";
 
 /** Mensagens montadas ao abrir a conversa. Se não enchem a tela, o observador traz as de cima. */
 export const TRANSCRIPT_TAIL = 6;
@@ -72,6 +74,12 @@ export function useTranscriptWindow(messages: ReadonlyArray<Identified>, enabled
     observer.observe(el);
     return () => observer.disconnect();
   }, [start]);
+
+  // O pedido vem de um clique fora da conversa: a mensagem precisa estar montada quando ele voltar.
+  useEffect(() => onReveal((id) => {
+    const index = messages.findIndex((m) => m.id === id);
+    if (index >= 0 && index < start) flushSync(() => reveal(index));
+  }), [messages, start, reveal]);
 
   const revealAll = () => {
     // O botão some com a última leva: o foco vai para a área que rola, e não se perde.

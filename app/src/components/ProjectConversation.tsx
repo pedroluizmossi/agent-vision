@@ -20,6 +20,7 @@ import {
 import { useUserSettings } from "@/lib/settings-context";
 import { taskName } from "@/lib/task-name";
 import { useContextDraft } from "./ContextChips";
+import { ChatDetails } from "./ChatDetails";
 import { ChatView } from "./ChatView";
 import { ComposerLine, LineAutonomy, LineSelect } from "./ComposerLine";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, useAttachmentDraft, useFileMention, useHistoryKeys, useOpeningBot } from "./ComposerParts";
@@ -39,6 +40,7 @@ export function ProjectConversation({ projectId }: { projectId: string }) {
   const conversations = useProjectConversations(projectId);
   const open = useMemo(() => openConversations(conversations.data ?? []), [conversations.data]);
   const [chosen, setChosen] = useState<string | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   // Com um rascunho começado, voltar à tela mostra o começo da conversa em que ele está.
   const [starting, setStarting] = useState(() => hasDraft(startScope(projectId)));
   const shownId = starting ? "" : chosen ?? open[0]?.id ?? "";
@@ -77,7 +79,17 @@ export function ProjectConversation({ projectId }: { projectId: string }) {
           </div>
         </header>
         {task ? (
-          <ChatView key={task.id} task={task} />
+          <ChatView
+            key={task.id}
+            task={task}
+            details={{
+              open: detailsOpen,
+              toggle: () => setDetailsOpen((was) => !was),
+              render: (messages, events) => (
+                <ChatDetails task={task} messages={messages} events={events} onClose={() => setDetailsOpen(false)} />
+              ),
+            }}
+          />
         ) : (
           <StartConversation
             project={project}

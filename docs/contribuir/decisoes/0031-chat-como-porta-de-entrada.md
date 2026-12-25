@@ -27,10 +27,15 @@ Três defeitos nas listas também apareceram:
   projeto da rota, quando ela diz qual é. O começo de chat é um componente só (`NewChatForm`), usado pela tela, pela
   Visão geral e pelo painel, que continua para as conversas laterais. Clicar numa conversa da lateral abre a tela
   de chat.
-- **A tela de chat tem um painel de detalhes** ao lado, recolhível, com o recorte do painel da tarefa que serve a
-  quem conversa: ambiente (pasta, branch, conta, modelo), contexto e custo, as alterações da conversa somadas e o
-  git da pasta, ferramentas, subtarefas e notas. O que é de tarefa delegada (etiquetas, critérios, agenda, linha do
-  tempo, resumo) fica em **Abrir como tarefa**.
+- **A tela de chat tem o mesmo painel lateral da tarefa** (`TaskSidePanel`), recolhível, com as abas **Detalhes**,
+  **Linha do tempo** e **Comunicação**, a identificação e origem da conversa (ID, copiar pedido, pai, retentativa),
+  ambiente (pasta, branch, conta, modelo e metadados extras quando existirem), contexto e custo, alterações da
+  conversa somadas e git da pasta, servidores, subtarefas, subagentes abertos pela CLI, em segundo plano, ferramentas,
+  servidores MCP da CLI, etiquetas, critérios e notas. A conversa do projeto também oferece esse painel recolhível ao
+  lado da conversa. Originalmente esta decisão mantinha um recorte menor e delegava linha do tempo, comunicação,
+  etiquetas e critérios para **Abrir como tarefa**; como o chat é o mesmo `Task` no banco com os mesmos eventos, a
+  paridade evita obrigar a trocar de tela para inspecionar a execução. O resumo final e as ações completas de tarefa
+  continuam em **Abrir como tarefa**.
 - **A origem do chat é um campo do spec** (`TaskSpec.chat_kind`: `panel`, `help`, `planning`; sem ele, `panel`),
   gravado no envio e filtrado pelo daemon (`?chat_kind=`). As listas de conversas do usuário pedem `chat=true`,
   `chat_kind=panel`, `roots=true`; a da lateral pede também o `project`, e o cache dela é relido quando um chat novo
