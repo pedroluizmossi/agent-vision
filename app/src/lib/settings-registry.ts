@@ -430,6 +430,7 @@ export const SETTINGS: readonly SettingDef[] = [
   { id: "maintenance", kind: "panel", section: "maintenance", label: "settings.tab.maintenance", description: "maintenance.description" },
 
   onOff("updateCheck", { section: "system", block: "updates", label: "settings.updateCheck", description: "settings.updateCheckDescription" }),
+  onOff("updateNews", { section: "system", block: "updates", label: "settings.updateNews", description: "settings.updateNewsDescription" }),
   { id: "updateNow", kind: "custom", keys: [], layout: "inline", section: "system", block: "updates", label: "settings.updateNow", description: "settings.updateNowDescription" },
   { id: "resourceLimits", kind: "panel", manualSave: true, section: "system", label: "resourceLimits.title", description: "resourceLimits.description" },
 
@@ -479,6 +480,7 @@ const aliases: Record<string, string> = {
   monitoring: "monitoramento monitoring",
   notifications: "alertas avisos alerts",
   updateCheck: "atualizar atualização nova versão upgrade update release",
+  updateNews: "changelog novidades notas versão release what's new",
   updateNow: "atualizar atualização nova versão upgrade update release",
   resourceLimits: "travando lento engasgo ram processador desempenho performance cgroup slow memory",
 };

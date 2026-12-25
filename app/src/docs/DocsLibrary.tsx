@@ -11,6 +11,7 @@ import { externalHttpsUrl, openExternal } from "@/lib/links";
 import { Markdown } from "@/components/Content";
 import { groups, guidePath, type DocTopic } from "@/lib/documentation";
 import { normalizeSearch } from "@/lib/settings-registry";
+import { APP_VERSION } from "@/lib/version";
 import "./article.css";
 
 const files = import.meta.glob<string>("../../../docs/**/*.md", { query: "?raw", import: "default" });
@@ -144,6 +145,7 @@ export default function DocsLibrary({ initial }: { initial: DocTopic }) {
             </Fragment>
           ))}
         </div>
+        <p className="text-muted-fg shrink-0 px-2 text-xs tabular-nums">agent-vision {APP_VERSION}</p>
       </nav>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="border-line flex shrink-0 items-center gap-2 border-b py-3 ps-5 pe-3">

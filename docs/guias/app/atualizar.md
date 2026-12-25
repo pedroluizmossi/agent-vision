@@ -4,16 +4,30 @@ title_en: Update agent-vision
 category: automation
 order: 80
 icon: Download
-keywords: [atualização, nova versão, upgrade, update, release, instalar]
+keywords: [atualização, nova versão, upgrade, update, release, instalar, novidades, changelog, notas]
 ---
 
 # Atualizar o agent-vision
 
 Quando sai uma versão nova, o cabeçalho do app mostra **Atualizar**. Nada é baixado nem instalado sem você pedir.
 
+## Novidades
+
+A versão que você usa fica no cabeçalho, ao lado do ícone do app. Clique nela para abrir **Novidades**, que mostra:
+
+- a versão do app, a do daemon e a última publicada;
+- **Procurar atualização**, que pergunta na hora, e **Atualizar para a…**, quando há uma nova;
+- as notas das últimas versões, com a sua marcada como **em uso** e as mais novas como **nova**.
+
+O mesmo lugar abre pelo rodapé de **Configurações** e pela paleta (`Ctrl+K`), em **Novidades do agent-vision**. Um ponto no
+ícone do app avisa que há versão nova, também quando você a pulou.
+
+Na primeira abertura depois de atualizar, um aviso oferece **Ver o que mudou**. Sem internet, a janela diz que não conseguiu ler
+as notas e leva à página do GitHub.
+
 ## Pelo app
 
-1. Clique em **Atualizar**. O diálogo mostra a sua versão, a nova e o link **Changelog**.
+1. Clique em **Atualizar**. O diálogo mostra a sua versão e o que muda na nova.
 2. Clique em **Baixar**. Pode fechar o diálogo e continuar trabalhando.
 3. Com o download pronto, escolha:
    - **Reiniciar e atualizar**: o app fecha, troca de versão e abre de novo;
@@ -24,7 +38,7 @@ Por exemplo: com duas tarefas rodando, o diálogo diz "2 tarefas em andamento se
 terminarem**, feche o diálogo e siga a conversa. As tarefas agendadas para mais tarde não seguram a espera. Os serviços ligados
 param com o app, e o diálogo avisa quantos são.
 
-**Pular esta versão** esconde o aviso até sair a seguinte. Se a instalação falhar, por exemplo porque você cancelou a senha, o
+**Pular esta versão** esconde o botão até sair a seguinte. Ela continua disponível em **Novidades**. Se a instalação falhar, por exemplo porque você cancelou a senha, o
 app continua aberto na versão atual e mostra o motivo.
 
 | Como você instalou | O que acontece |
@@ -48,15 +62,17 @@ av update --restart   # e reinicia o daemon
 ```
 
 Se você roda o daemon à parte (`av daemon`), ele continua na versão antiga até reiniciar, o que encerra as tarefas em
-andamento. Por isso o `av update` só reinicia com `--restart`. O app avisa quando o daemon separado ficou para trás. Num daemon
+andamento. Por isso o `av update` só reinicia com `--restart`. Com o app e o daemon em versões diferentes,
+uma faixa no topo do app diz quais são e como resolver. Num daemon
 mantido pelo systemd, use `av update` e reinicie a unidade.
 
 Se o `av` está numa pasta em que você não pode gravar, o comando para e a versão atual fica como estava.
 
 ## Desligar
 
-**Configurações → Sistema → Atualizações** tem **Procurar versão nova**, ligado por padrão, e **Procurar agora**. A consulta pede
-um arquivo público ao GitHub e não envia nada seu nem da sua máquina. Para desligar no app, no daemon e na CLI de uma vez,
+**Configurações → Sistema → Atualizações** tem **Procurar versão nova** e **Mostrar o que mudou depois de atualizar**, ligados por
+padrão, e **Procurar agora**. A consulta pede um arquivo público ao GitHub e não envia nada seu nem da sua máquina. As notas vêm
+da lista pública de releases, só quando você abre **Novidades**, o diálogo da atualização ou procura na hora. Para desligar no app, no daemon e na CLI de uma vez,
 defina [`AV_UPDATE_URL=0`](../../referencia/ambiente.md#endereço-armazenamento-e-segurança).
 
 ## Por dentro: como sei que o arquivo é o certo?

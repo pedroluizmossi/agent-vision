@@ -207,7 +207,8 @@ O `av-core` não faz rede. O daemon faz requisições HTTP em poucos lugares:
   conexão: quem pode criar tarefas escolhe conexões pelo nome, mas não qual credencial vai para qual URL.
 - **Saúde dos serviços** (`crates/daemon/src/service.rs`): só host local, como descrito acima.
 - **Versão nova** (`crates/daemon/src/update.rs`): o `latest.json` público da release, só quando o app pergunta, sem dado seu nem
-  da máquina. O app desktop e o `av update` baixam o pacote e só instalam com a assinatura do projeto
+  da máquina. As notas das versões vêm da lista pública de releases (`api.github.com`), quando você as abre ou procura uma versão,
+  e são tratadas como texto de fora. O app desktop e o `av update` baixam o pacote e só instalam com a assinatura do projeto
   ([Atualizar](../guias/app/atualizar.md)).
 
 GitHub e Azure DevOps passam pelas CLIs `gh` e `az`, que já têm o login; o daemon roda essas CLIs e

@@ -218,7 +218,7 @@ nav .logo{font:800 23px Gabarito,sans-serif;margin-right:auto;gap:8px}nav .logo 
 @media(max-width:900px){.inst .two{grid-template-columns:1fr}}
 </style>
 <section class="band inst" id="instalar"><div class="in"><div class="two">
-<div><h2>Instale e mande a primeira tarefa</h2><p class="lead">O app já traz tudo o que precisa. Basta ter uma das CLIs instalada e com login.</p>
+<div><h2>Instale e mande a primeira tarefa</h2><p class="lead">O app já traz tudo o que precisa. Basta ter uma das CLIs instalada e com login.</p><p id="ver" hidden></p>
 <div class="get"><a id="lin" href="https://github.com/pedroluizmossi/agent-vision/releases/latest">Linux<small>.deb, .rpm e AppImage</small></a><a id="win" href="https://github.com/pedroluizmossi/agent-vision/releases/latest">Windows<small>.msi e .exe</small></a></div></div>
 <div><div class="tabs" role="tablist" aria-label="Comandos"><button role="tab" id="t1" aria-controls="p1" aria-selected="true" type="button">Usar o av</button><button role="tab" id="t2" aria-controls="p2" aria-selected="false" type="button">Compilar</button></div>
 <div class="term"><pre id="p1" role="tabpanel" aria-labelledby="t1" tabindex="0"><i># uma pergunta, sem alterar nada</i>
@@ -381,6 +381,8 @@ paint();
 AV.load().then(list => {
   const latest = list[0], points = AV.highlights(latest.body).slice(0, 4);
   if (!points.length) return;
+  $('ver').replaceChildren('Versão atual: ', Object.assign(document.createElement('a'), { href: 'novidades.html', textContent: latest.tag }));
+  $('ver').hidden = false;
   $('newsum').textContent = `A ${latest.tag} saiu em ${AV.day(latest.date)}. Estes são os destaques:`;
   $('news').replaceChildren(...points.map(h => {
     const li = document.createElement('li'), title = document.createElement('h3'), text = document.createElement('p');

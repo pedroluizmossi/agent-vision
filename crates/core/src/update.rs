@@ -7,6 +7,8 @@
 //!   ([`verify`]), feita com a chave de [`PUBLIC_KEY`], que cobre também a **versão** e o **nome do arquivo**. Sem isso, um
 //!   manifesto trocado poderia oferecer uma versão antiga, com assinatura boa, como se fosse nova.
 //! - O endereço das notas é montado aqui, a partir da versão já validada, e nunca vem do manifesto.
+//! - **As notas são texto de fora** ([`parse_releases`]): rascunho, pré-lançamento e tag que não é uma versão ficam de fora, e
+//!   cada texto tem teto. Elas só informam; não decidem o que é instalado.
 //! - Nada é instalado sem o usuário pedir.
 
 use std::collections::BTreeMap;
@@ -23,6 +25,13 @@ pub const PUBLIC_KEY: &str = include_str!("update.pub");
 const MANIFEST_URL: &str = "https://github.com/pedroluizmossi/agent-vision/releases/latest/download/latest.json";
 const RELEASES_URL: &str = "https://github.com/pedroluizmossi/agent-vision/releases/tag/v";
 
+/// As releases mais recentes, com as notas de cada uma.
+const NOTES_URL: &str = "https://api.github.com/repos/pedroluizmossi/agent-vision/releases?per_page=30";
+
+/// Maior lista de releases aceita: ela traz também os arquivos de cada uma.
+pub const MAX_RELEASES_BYTES: usize = 8 << 20;
+/// Maior texto de notas guardado de uma versão.
+const MAX_NOTES_BYTES: usize = 64 << 10;
 /// Maior manifesto aceito.
 pub const MAX_MANIFEST_BYTES: usize = 1 << 20;
 /// Maior pacote da CLI aceito.
@@ -62,8 +71,34 @@ pub struct UpdateStatus {
     pub error: Option<String>,
 }
 
+/// As notas de uma versão publicada.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ReleaseNotes {
+    pub version: String,
+    pub published_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// A página da release.
+    pub url: String,
+    /// As notas, em Markdown.
+    pub notes: String,
+}
+
+/// O que `GET /api/update/releases` devolve.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ReleaseList {
+    /// Falso com `AV_UPDATE_URL=0`: ninguém consulta o GitHub.
+    pub enabled: bool,
+    /// Da mais nova para a mais antiga.
+    pub releases: Vec<ReleaseNotes>,
+    /// Por que a última consulta não deu certo. As notas lidas antes continuam em `releases`.
+    pub error: Option<String>,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum UpdateError {
+    #[error("a lista de versões é inválida: {0}")]
+    Releases(String),
     #[error("o manifesto da versão nova é inválido: {0}")]
     Manifest(String),
     #[error("a versão {0} não tem um pacote para este sistema")]
@@ -83,6 +118,40 @@ fn manifest_url_from(var: Option<String>) -> Option<String> {
         Some("0") => None,
         Some(url) => Some(url.to_owned()),
     }
+}
+
+/// De onde saem as notas. `None` com `AV_UPDATE_URL=0`; um espelho do manifesto não muda este endereço.
+pub fn releases_url() -> Option<String> {
+    manifest_url().map(|_| NOTES_URL.to_owned())
+}
+
+/// As releases publicadas, da mais nova para a mais antiga, a partir da resposta da API do GitHub.
+pub fn parse_releases(bytes: &[u8]) -> Result<Vec<ReleaseNotes>, UpdateError> {
+    #[derive(Deserialize)]
+    struct Release {
+        tag_name: String,
+        #[serde(default)]
+        draft: bool,
+        #[serde(default)]
+        prerelease: bool,
+        published_at: Option<chrono::DateTime<chrono::Utc>>,
+        body: Option<String>,
+    }
+    let list: Vec<Release> = serde_json::from_slice(bytes).map_err(|e| UpdateError::Releases(e.to_string()))?;
+    let mut found: Vec<(Version, Release)> = list
+        .into_iter()
+        .filter(|r| !r.draft && !r.prerelease)
+        .filter_map(|r| Some((Version::parse(r.tag_name.strip_prefix('v')?).ok()?, r)))
+        .collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    Ok(found
+        .into_iter()
+        .map(|(version, r)| {
+            let mut notes = r.body.unwrap_or_default().replace('\r', "");
+            notes.truncate(notes.floor_char_boundary(MAX_NOTES_BYTES));
+            ReleaseNotes { url: format!("{RELEASES_URL}{version}"), version: version.to_string(), published_at: r.published_at, notes }
+        })
+        .collect())
 }
 
 /// Só HTTPS, menos numa máquina local (testes e espelhos locais).
@@ -189,6 +258,24 @@ mod tests {
         assert!(manifest.notes_url().ends_with("/releases/tag/v0.28.0"));
         assert!(matches!(manifest.cli_package(), Err(UpdateError::NoPackage(_))));
         assert!(Manifest::parse(br#"{"version":"../../x","platforms":{}}"#).is_err());
+    }
+
+    #[test]
+    fn notas_so_das_versoes_publicadas_da_mais_nova_para_a_mais_antiga() {
+        let long = "é".repeat(MAX_NOTES_BYTES);
+        let body = serde_json::json!([
+            { "tag_name": "v0.9.0", "published_at": "2026-12-01T10:00:00Z", "body": "antiga\r\nlinha" },
+            { "tag_name": "v0.10.0", "published_at": null, "body": long, "html_url": "https://exemplo.com/falso" },
+            { "tag_name": "v0.11.0", "draft": true, "body": "rascunho" },
+            { "tag_name": "v0.12.0-beta.1", "prerelease": true, "body": "beta" },
+            { "tag_name": "../../x", "body": "tag estranha" },
+            { "tag_name": "v0.8.0", "body": null },
+        ]);
+        let list = parse_releases(body.to_string().as_bytes()).unwrap();
+        assert_eq!(list.iter().map(|r| r.version.as_str()).collect::<Vec<_>>(), ["0.10.0", "0.9.0", "0.8.0"]);
+        assert!(list[0].notes.len() <= MAX_NOTES_BYTES && list[0].url.ends_with("/releases/tag/v0.10.0") && !list[0].url.contains("exemplo"));
+        assert_eq!((list[1].notes.as_str(), list[2].notes.as_str()), ("antiga\nlinha", ""));
+        assert!(parse_releases(b"{}").is_err());
     }
 
     #[test]

@@ -60,6 +60,8 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Novo agendamento | - | Tarefas | - | sim | `schedules.new` |
 | Paleta de comandos | `Ctrl+K` | Ajuda | campo de texto | não | `palette.open` |
 | Documentação | - | Ajuda | - | sim | `help.docs` |
+| A versão que você usa, a mais recente e as notas de cada uma. | - | Ajuda | - | sim | `help.news` |
+| Pergunta agora ao GitHub qual é a última versão. | - | Ajuda | - | sim | `help.update` |
 | Idioma e tema, agents, projeto, padrões de delegação, ligações e a primeira tarefa. | - | Ajuda | - | sim | `help.setup` |
 | Esta lista de atalhos | `?` | Ajuda | - | sim | `help.shortcuts` |
 | Perguntar ao assistente (code-index) | `Alt+3` | Ajuda | - | sim | `help.assistant` |
