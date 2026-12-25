@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type Task, type TerminalInfo } from "@/api";
+import { api, type Attachment, type Task, type TaskEvent, type TerminalInfo } from "@/api";
 import { panel } from "@/lib/bottom-panel";
+import { keys } from "@/lib/daemon/cache";
 import { setLastLocation } from "@/lib/sidebar-state";
 import type { UserSettings } from "@/lib/user-settings";
 import { createAppRouter } from "@/router";
@@ -48,7 +49,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup({ strict = false, route = "/", settings }: { strict?: boolean; route?: string; settings?: Partial<UserSettings> } = {}) {
+const routerAt = (route: string) => createAppRouter(createMemoryHistory({ initialEntries: [route] }));
+
+function setup({ strict = false, route = "/", router = routerAt(route), settings }: {
+  strict?: boolean; route?: string; router?: ReturnType<typeof routerAt>; settings?: Partial<UserSettings>;
+} = {}) {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
@@ -71,10 +76,11 @@ function setup({ strict = false, route = "/", settings }: { strict?: boolean; ro
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [route] }))} />
+      <RouterProvider router={router} />
     </QueryClientProvider>,
     { reactStrictMode: strict },
   );
+  return client;
 }
 
 const openPanel = async () => {
@@ -546,7 +552,9 @@ test("as edições do Codex mostram o total e as linhas por arquivo na conversa 
 });
 
 test("os detalhes do chat mostram os servidores do projeto e o que roda em segundo plano, com os controles", async () => {
-  setup({ route: `/chat/${chat.id}` });
+  const client = setup({ route: `/chat/${chat.id}` });
+  const agents = await api.agents();
+  vi.spyOn(api, "agents").mockResolvedValue(agents.map((agent) => ({ ...agent, features: ["background_output", "stop_background"] })));
   vi.spyOn(api, "task").mockResolvedValue({ ...chat, status: "running", worktree: null });
   const api_ = {
     id: "s1", project_id: project.id, name: "API", command: "pnpm dev", cwd: "", env: {}, created_at: "", updated_at: "",
@@ -578,6 +586,24 @@ test("os detalhes do chat mostram os servidores do projeto e o que roda em segun
   expect(within(background).getByText(/Comando · há/)).toBeTruthy();
   fireEvent.click(within(background).getByRole("button", { name: "Parar npm run build -- --watch" }));
   await waitFor(() => expect(stopBackground).toHaveBeenCalledWith(chat.id, "b1"));
+
+  const read = vi.spyOn(api, "backgroundCommand").mockResolvedValue({ command: "npm run build -- --watch --mode dev", output: "pronto em 2 s", cut: true });
+  fireEvent.click(within(background).getByRole("button", { name: "Ver npm run build -- --watch" }));
+  const dialog = await screen.findByRole("dialog", { name: "npm run build -- --watch" });
+  expect(await within(dialog).findByText("npm run build -- --watch --mode dev")).toBeTruthy();
+  expect(within(dialog).getByText("pronto em 2 s")).toBeTruthy();
+  expect(within(dialog).getByText("Só o fim da saída aparece aqui.")).toBeTruthy();
+  expect(read).toHaveBeenCalledWith(chat.id, "b1");
+
+  // O comando acabou: a lista esvazia, e o que já tinha chegado fica na tela.
+  read.mockResolvedValue({ command: null, output: null, cut: false });
+  act(() => {
+    client.setQueryData<TaskEvent[]>(keys.events(chat.id), (old) => [
+      ...(old ?? []), { type: "background_tasks", tasks: [], task_id: chat.id, seq: 3, ts: chat.created_at },
+    ]);
+  });
+  expect(await within(dialog).findByText("Terminou")).toBeTruthy();
+  expect(within(dialog).getByText("pronto em 2 s")).toBeTruthy();
 });
 
 test("sem serviço cadastrado o painel do chat oferece abrir a janela Serviços; tarefa parada não tem segundo plano", async () => {
@@ -717,4 +743,41 @@ test("a tela cheia gravada continua quando a abertura reabre a última tela", as
   // A navegação seguinte, do usuário, restaura o painel encaixado.
   fireEvent.click(screen.getByRole("link", { name: "Quadro" }));
   await waitFor(() => expect(fullscreen.getAttribute("aria-pressed")).toBe("false"));
+});
+
+test("o chat novo mantém o texto e o print ao trocar de aba e voltar, e recomeça vazio depois do envio", async () => {
+  const router = routerAt("/chat");
+  setup({ router, strict: true });
+  let finishUpload = (_: Attachment) => {};
+  vi.spyOn(api, "uploadPendingAttachment").mockReturnValue(new Promise((resolve) => { finishUpload = resolve; }));
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
+  const open = async () => {
+    const form = await within(await screen.findByRole("region", { name: "Chat" })).findByRole("form", { name: "Novo chat" });
+    return { form, field: within(form).getByRole("textbox", { name: "Mensagem" }) as HTMLTextAreaElement };
+  };
+  const first = await open();
+  fireEvent.input(first.field, { target: { value: "o que tem no print?" } });
+  fireEvent.paste(first.field, { clipboardData: { files: [new File(["x"], "tela.png", { type: "image/png" })] } });
+  await within(first.form).findByRole("button", { name: "Tirar tela.png" });
+
+  // O envio do print ao daemon termina com a tela do chat fechada.
+  await act(() => router.navigate({ to: "/usage" }));
+  await waitFor(() => expect(first.form.isConnected).toBe(false));
+  await act(async () => finishUpload({ name: "abc.png", path: "/dados/pending/abc.png", mime: "image/png" }));
+
+  // O Chat aberto de um projeto traz o mesmo rascunho.
+  await act(() => router.navigate({ to: "/chat", search: { project: project.id } }));
+  const back = await open();
+  expect(back.field.value).toBe("o que tem no print?");
+  expect(within(back.form).getByRole("button", { name: "Tirar tela.png" })).toBeTruthy();
+  const send = within(back.form).getByRole("button", { name: "Enviar" }) as HTMLButtonElement;
+  await waitFor(() => expect(send.disabled).toBe(false));
+  fireEvent.click(send);
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ prompt: "o que tem no print?", attachments: ["abc.png"] })));
+
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/chat/${chat.id}`));
+  await act(() => router.navigate({ to: "/chat" }));
+  const again = await open();
+  expect(again.field.value).toBe("");
+  expect(within(again.form).queryByRole("button", { name: "Tirar tela.png" })).toBeNull();
 });

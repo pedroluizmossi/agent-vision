@@ -7,6 +7,7 @@ import { XIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api";
 import { queryClient } from "@/lib/daemon";
+import { preloadScreens } from "@/lib/lazy-screen";
 import { router } from "@/router";
 import "@/index.css";
 
@@ -38,3 +39,6 @@ createRoot(document.getElementById("root")!).render(
     </QueryClientProvider>
   </StrictMode>,
 );
+
+// Depois da abertura, para não disputar com a primeira tela.
+setTimeout(() => void preloadScreens(), 1_000);

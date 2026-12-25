@@ -19,7 +19,7 @@ import {
 } from "@ui-sdk/react/alert-dialog";
 import { AGENT_LABEL, api, isIdle, isSettled, type Attachment, type Autonomy, type Task } from "@/api";
 import type { ProviderRetry } from "@/bindings/core";
-import { optionAnswer, questionsForUser } from "@/lib/asked-question";
+import { answeredByField, optionAnswer, questionsForUser, type AnswerChoice } from "@/lib/asked-question";
 import { nextMode } from "@/lib/autonomy";
 import { useAgentFeature, useBots, useCancelTask, useClaudeAccounts, useModels, useMoveToBackground, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage } from "@/lib/daemon";
 import { botMention } from "@/lib/bot-mention";
@@ -27,7 +27,7 @@ import { useContextDraft } from "./ContextChips";
 import type { BotContinuation } from "./BotRequestCards";
 import { MODE_EVENT, STOP_EVENT } from "@/lib/app-actions";
 import { planOf } from "@/lib/plan";
-import { commandsOf } from "@/lib/slash-commands";
+import { commandsOf, isCommand } from "@/lib/slash-commands";
 import { useSlashCommands } from "./SlashCommandPicker";
 import { QUESTION_TOOL } from "@/lib/questions";
 import { openPermission } from "@/lib/transcript";
@@ -43,9 +43,10 @@ import { projectOf } from "@/lib/projects";
 import { useFlip } from "@/lib/use-flip";
 import type { Startup } from "@/lib/agent-startup";
 import { StartupHelp } from "./StartupHelp";
+import { taskDraftScope, useDraftState } from "@/lib/drafts";
 import { useTaskDraft } from "@/lib/task-workspace";
 import { runsCommand } from "@/lib/permissions";
-import { answeredAsChosen, changedOptions, queuedEffort, type LastRequest, type TurnOptions } from "@/lib/task-chat";
+import { answeredAsChosen, changedOptions, NO_OPTIONS, queuedEffort, type LastRequest, type TurnOptions } from "@/lib/task-chat";
 import { ComposerLine, LineAutonomy } from "./ComposerLine";
 import {
   AttachButton,
@@ -90,7 +91,7 @@ export function Composer({
   history: string[];
   lastRequest: LastRequest | null;
   closed: boolean;
-  onSend: (text: string, attachments: Attachment[], options: TurnOptions) => Promise<unknown>;
+  onSend: (text: string, attachments: Attachment[], options: TurnOptions, question?: number) => Promise<unknown>;
   /** A conversa: dela saem a linha do que o turno faz e o pedido de permissão aberto, que fica no lugar do campo. */
   messages?: ReadonlyArray<UIMessage>;
   /**
@@ -103,11 +104,15 @@ export function Composer({
   const { t } = useTranslation();
   const running = !isIdle(task.status);
   const { text, setText } = useTaskDraft(task);
+  const scope = taskDraftScope(task.id);
   const status = useMemo(() => turnStatus(task, messages, partialMode), [task, messages, partialMode]);
   const permission = useMemo(() => task.status === "running" ? openPermission(messages) : null, [task.status, messages]);
   // As perguntas que o agent registrou, e a do fim do turno, em que a outra resposta é o próprio campo.
   const questions = questionsForUser(task);
   const asked = questions.find((q) => q.number == null)?.asked;
+  // Com uma pergunta registrada aberta, a mensagem do campo é a resposta dela, até o usuário dizer que não é.
+  const [choice, setChoice] = useState<AnswerChoice & { task: string }>({ task: task.id });
+  const target = answeredByField(questions, choice.task === task.id ? choice : {});
   // O plano fica à vista enquanto o agent trabalha ou falta algum passo.
   const plan = useMemo(() => planOf(messages), [messages]);
   const showPlan = plan && (running || plan.some((item) => item.status !== "completed"));
@@ -137,7 +142,7 @@ export function Composer({
   }, []);
   const canContinue = task.session_id != null || running;
   const blocked = closed || !canContinue;
-  const draft = useAttachmentDraft((file) => api.uploadAttachment(task.id, file), blocked);
+  const draft = useAttachmentDraft((file) => api.uploadAttachment(task.id, file), blocked, scope);
   const keys = useHistoryKeys(history, text, setText);
   const project = projectOf(task.origin_dir ?? task.cwd, useProjects().data ?? []);
   const slash = useSlashCommands(useMemo(() => commandsOf(messages), [messages]), text, setText, inputRef, TOOL_BUTTON);
@@ -161,11 +166,13 @@ export function Composer({
   const continues = continuing != null && mentioned?.bot.id === continuing.botId;
   // `@assistente` chama o assistente de dentro desta conversa; na dele próprio, é só texto.
   const toAssistant = isAssistantConversation(task) ? null : assistantMention(text);
-  const context = useContextDraft(project?.id, task.id);
+  // Bot, assistente e comando da CLI têm outro destino: não respondem a pergunta.
+  const answering = blocked || mentioned || toAssistant != null || isCommand(text) ? undefined : target;
+  const context = useContextDraft(project?.id, task.id, scope);
   const mention = useFileMention(project?.id, text, setText, slash.ref, bots, context);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const [options, setOptions] = useState<TurnOptions>({});
+  const [options, setOptions] = useDraftState(scope, "options", NO_OPTIONS);
   const has = useAgentFeature();
   // Rodando, só o esforço muda, e a partir do que a fila já pediu.
   const turnBase = running ? { ...task, effort: queuedEffort(task) } : task;
@@ -187,11 +194,11 @@ export function Composer({
   /** Devolve ao campo o que não foi, antes do que foi digitado enquanto o envio corria. */
   const giveBack = (value: string) => setText([value, textRef.current].filter((part) => part.trim()).join("\n\n"));
 
-  const deliver = async (value: string, attachments: Attachment[], turn: TurnOptions, restore: () => void, withContext = false) => {
+  const deliver = async (value: string, attachments: Attachment[], turn: TurnOptions, restore: () => void, withContext = false, question?: number) => {
     setSending(true);
     setError(null);
     try {
-      await onSend(withContext ? await context.resolve(value) : value, attachments, turn);
+      await onSend(withContext ? await context.resolve(value) : value, attachments, turn, question);
       if (withContext) context.clear();
       return true;
     } catch (e) {
@@ -272,8 +279,8 @@ export function Composer({
     void deliver(value, ready, turn, () => {
       giveBack(value);
       draft.restore(kept);
-    }, context.hasItems).then((sent) => {
-      if (sent) setOptions(running ? ({ effort: _, ...rest }) => rest : {});
+    }, context.hasItems, answering?.number).then((sent) => {
+      if (sent) setOptions(running ? ({ effort: _, ...rest }) => rest : NO_OPTIONS);
     });
   };
 
@@ -282,6 +289,8 @@ export function Composer({
     ? t("task.composer.worktreeClosed")
     : !canContinue
       ? t("task.composer.noSession")
+      : answering
+        ? t(answering.asked.options.length ? "question.fieldPlaceholder" : "question.answerPlaceholder")
       : running
         ? t("task.composer.queuePlaceholder")
         : t("task.composer.placeholder");
@@ -346,8 +355,19 @@ export function Composer({
           </div>
         )}
         {!blocked && questions.filter((q) => q.number != null).map((question) => (
-          <section key={question.number} aria-label={t("question.registered", { number: question.number })} className="border-waiting/50 rounded-md border p-2">
-            <AnswerQuestion task={task} question={question} />
+          <section key={question.number} aria-label={t("question.registered", { number: question.number })} className={cx("rounded-md border p-2", question.number === target?.number ? "border-waiting/50" : "border-line")}>
+            {/* Um campo só: a resposta escrita sai do campo da conversa. Sem ele (um pedido aberto), o cartão tem o seu. */}
+            <AnswerQuestion task={task} question={question} written={permission ? undefined : question.number === target?.number ? null : (
+              <Button
+                className="text-muted-fg h-auto self-start border-transparent bg-transparent px-0 py-0 text-xs underline shadow-none"
+                onClick={() => {
+                  setChoice({ task: task.id, number: question.number! });
+                  formRef.current?.querySelector<HTMLTextAreaElement>(".av-message-box textarea")?.focus();
+                }}
+              >
+                {t("question.answerInField")}
+              </Button>
+            )} />
           </section>
         ))}
         {asked && !running && !blocked && (
@@ -391,6 +411,20 @@ export function Composer({
             </>
           }
         >
+          {answering && (
+            <div className="text-muted-fg flex min-w-0 items-center gap-1.5 px-3 pt-2 text-xs">
+              <span className="text-waiting shrink-0 font-medium">{t("question.answering", { number: answering.number })}</span>
+              <span className="min-w-0 flex-1 truncate" title={answering.asked.question}>{answering.asked.question}</span>
+              <Button
+                className="text-muted-fg h-auto shrink-0 border-transparent bg-transparent p-0.5 shadow-none"
+                aria-label={t("question.notAnswer")}
+                title={t("question.notAnswer")}
+                onClick={() => setChoice({ task: task.id, aside: Math.max(...questions.map((q) => q.number ?? 0)) })}
+              >
+                <XIcon aria-hidden className="size-3.5" />
+              </Button>
+            </div>
+          )}
           {context.chips}
           <Textarea
             ref={mention.ref}

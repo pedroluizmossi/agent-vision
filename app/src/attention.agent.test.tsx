@@ -136,6 +136,15 @@ test("na conversa, as opções ficam acima do campo", async () => {
   await waitFor(() => expect(send.mock.calls[0]!.slice(0, 2)).toEqual([base.id, "A) Manter por uma versão"]));
 });
 
+/** Escreve no campo da conversa e envia. */
+async function write(text: string) {
+  const field = screen.getByRole("textbox", { name: "Continuar a conversa" });
+  fireEvent.input(field, { target: { value: text } });
+  const send = () => screen.getByRole("button", { name: /^(Enviar ao agent|Pôr na fila)/ }) as HTMLButtonElement;
+  await waitFor(() => expect(send().disabled).toBe(false));
+  fireEvent.click(send());
+}
+
 const registered = {
   number: 2, text: "Qual porta?", options: ["8080", "9090"], recommended: "B", reason: "está livre",
   context: "A API antiga usa 8080.", state: "open" as const, created_at: ts,
@@ -162,11 +171,46 @@ test("na conversa, a registrada tem o cartão dela acima do campo, também com o
   tasks = [working];
   const answer = vi.spyOn(api, "answerQuestion").mockResolvedValue(working);
   renderAt(`/tasks/${base.id}`);
+  const send = vi.spyOn(api, "sendMessage").mockResolvedValue(working);
   const card = within(await screen.findByRole("region", { name: "Pergunta #2 do agent" }));
-  fireEvent.input(card.getByRole("textbox", { name: "Outra resposta" }), { target: { value: "use a 7000" } });
-  fireEvent.click(card.getByRole("button", { name: "Enviar resposta" }));
+  // Um campo só: a resposta escrita é a mensagem da conversa.
+  expect(card.queryByRole("textbox")).toBeNull();
+  expect(screen.getByText("Respondendo à pergunta #2")).toBeTruthy();
+  await write("use a 7000");
   await waitFor(() => expect(answer).toHaveBeenCalledWith(base.id, 2, { text: "use a 7000" }));
+  expect(send).not.toHaveBeenCalled();
   expect(screen.queryByRole("region", { name: "Pergunta #1 do agent" })).toBeNull();
+});
+
+test("comando da CLI e mensagem comum não respondem a pergunta, e dá para voltar a responder", async () => {
+  tasks = [working];
+  const answer = vi.spyOn(api, "answerQuestion").mockResolvedValue(working);
+  const send = vi.spyOn(api, "sendMessage").mockResolvedValue(working);
+  renderAt(`/tasks/${base.id}`);
+  await screen.findByText("Respondendo à pergunta #2");
+  await write("/compact");
+  await waitFor(() => expect(send).toHaveBeenCalledWith(base.id, "/compact", { queue: true }));
+
+  fireEvent.click(await screen.findByRole("button", { name: "Mandar como mensagem comum, sem responder à pergunta" }));
+  await write("outro assunto");
+  await waitFor(() => expect(send).toHaveBeenCalledWith(base.id, "outro assunto", { queue: true }));
+  expect(answer).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Responder pelo campo da conversa" }));
+  await write("a 7000");
+  await waitFor(() => expect(answer).toHaveBeenCalledWith(base.id, 2, { text: "a 7000" }));
+});
+
+test("com duas perguntas, o campo responde à mais antiga ou à escolhida", async () => {
+  tasks = [{ ...working, questions: [registered, { ...registered, number: 3, text: "Qual banco?" }] }];
+  const answer = vi.spyOn(api, "answerQuestion").mockResolvedValue(tasks[0]!);
+  renderAt(`/tasks/${base.id}`);
+  await screen.findByText("Respondendo à pergunta #2");
+  const other = within(screen.getByRole("region", { name: "Pergunta #3 do agent" }));
+  fireEvent.click(other.getByRole("button", { name: "Responder pelo campo da conversa" }));
+  await screen.findByText("Respondendo à pergunta #3");
+  await write("sqlite");
+  await waitFor(() => expect(answer).toHaveBeenCalledWith(base.id, 3, { text: "sqlite" }));
 });
 
 test("a pergunta livre repetida no resumo tem um só cartão e uma só resposta", async () => {
@@ -176,8 +220,8 @@ test("a pergunta livre repetida no resumo tem um só cartão e uma só resposta"
   renderAt(`/tasks/${base.id}`);
   const card = within(await screen.findByRole("region", { name: "Pergunta #3 do agent" }));
   expect(screen.queryByRole("region", { name: "Terminou o turno com uma pergunta" })).toBeNull();
-  fireEvent.input(card.getByRole("textbox"), { target: { value: "7 de maio" } });
-  fireEvent.click(card.getByRole("button", { name: "Enviar resposta" }));
+  expect(card.queryByRole("textbox")).toBeNull();
+  await write("7 de maio");
   await waitFor(() => expect(answer).toHaveBeenCalledWith(base.id, 3, { text: "7 de maio" }));
   expect(answer).toHaveBeenCalledTimes(1);
 });

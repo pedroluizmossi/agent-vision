@@ -2,7 +2,7 @@ import { useCallback } from "react";
 import { usePersistentState } from "./use-persistent-state";
 
 /** O lugar onde o chat novo é escrito: cada um tem o próprio rascunho. */
-export type ChatDraftContext = "home" | "chat" | `project:${string}` | `workspace:${string}`;
+export type ChatDraftContext = "home" | "chat" | `workspace:${string}`;
 
 export const chatDraftKey = (context: ChatDraftContext) => `av.chatDraft.${context}`;
 

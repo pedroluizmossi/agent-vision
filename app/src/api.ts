@@ -177,8 +177,8 @@ import type {
 } from "@/bindings/core";
 import type { BenchmarkCache, BenchmarkTier, ModelBenchmark } from "@/bindings/core";
 export type { BenchmarkCache, BenchmarkTier, ModelBenchmark, UsageRecalculated };
-import type { BackgroundTask, ChatKind, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
-export type { BackgroundTask, ChatKind, PlanItem, PlanStatus, StopReason, ToolImage };
+import type { BackgroundCommand, BackgroundTask, ChatKind, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
+export type { BackgroundCommand, BackgroundTask, ChatKind, PlanItem, PlanStatus, StopReason, ToolImage };
 import type { ProjectOrigin, PullReport } from "@/bindings/core";
 import type { Feature, McpServer, McpState, RewindPreview } from "@/bindings/core";
 export type { Feature, McpServer, McpState, RewindPreview };
@@ -1900,8 +1900,8 @@ export const api = {
   promoteChat: (id: string) => request<Task>(`/tasks/${id}/promote`, { method: "POST" }),
   startNow: (id: string) => request<void>(`/tasks/${id}/start-now`, { method: "POST" }),
   retry: (id: string) => request<Task>(`/tasks/${id}/retry`, { method: "POST" }),
-  /** Responde a uma pergunta que o agent registrou (`question_create`): a letra de uma opção ou um texto. */
-  answerQuestion: (id: string, number: number, answer: { option: string } | { text: string }) =>
+  /** Responde a uma pergunta que o agent registrou (`question_create`): a letra de uma opção ou uma mensagem da conversa. */
+  answerQuestion: (id: string, number: number, answer: { option: string } | ({ text: string } & Omit<MessageOptions, "queue">)) =>
     request<Task>(`/tasks/${id}/questions/${number}/answer`, { method: "POST", body: JSON.stringify(answer) }),
   sendMessage: (id: string, text: string, options: MessageOptions = {}) =>
     request<Task>(`/tasks/${id}/messages`, { method: "POST", body: JSON.stringify({ text, ...options }) }),
@@ -1924,6 +1924,9 @@ export const api = {
   /** Passa para o segundo plano o comando que segura o agent, para ele voltar a responder. */
   moveToBackground: (id: string) => request<void>(`/tasks/${id}/background`, { method: "POST" }),
   /** Encerra um comando que o Claude Code da tarefa deixou em segundo plano (ADR 0032); o fim chega pelo evento. */
+  /** O comando em segundo plano e o fim da saída dele até agora. */
+  backgroundCommand: (id: string, taskId: string) =>
+    request<BackgroundCommand>(`/tasks/${id}/background/${encodeURIComponent(taskId)}`),
   stopBackground: (id: string, taskId: string) =>
     request<void>(`/tasks/${id}/background/${encodeURIComponent(taskId)}/stop`, { method: "POST" }),
   /** Abre o processo vivo da tarefa antes da mensagem (o usuário está digitando); não muda nada na tarefa. */

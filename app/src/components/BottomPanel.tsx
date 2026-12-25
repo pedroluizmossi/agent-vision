@@ -26,6 +26,7 @@ import i18n from "@/lib/i18n";
 import { AGENT_LABEL, api, isIdle, type AgentKind, type Task } from "@/api";
 import { panel, usePanel, type PanelTab } from "@/lib/bottom-panel";
 import { cx } from "@/lib/cx";
+import { panelDraftScope } from "@/lib/drafts";
 import { useAgents, useChats, useTask } from "@/lib/daemon";
 import { basename } from "@/lib/format";
 import { terminalsQuery } from "@/lib/terminals";
@@ -354,7 +355,7 @@ function TerminalTab({ tabId, terminalId }: { tabId: string; terminalId: string 
 }
 
 function ChatTab({ tab }: { tab: Extract<PanelTab, { kind: "chat" }> }) {
-  if (!tab.taskId) return <NewChatForm onStarted={(task) => panel.bindChat(tab.id, task.id)} />;
+  if (!tab.taskId) return <NewChatForm key={tab.id} scope={panelDraftScope(tab.id)} onStarted={(task) => panel.bindChat(tab.id, task.id)} />;
   return <ChatConversation taskId={tab.taskId} />;
 }
 

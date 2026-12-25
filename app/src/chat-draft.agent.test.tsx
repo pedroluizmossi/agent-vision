@@ -85,7 +85,7 @@ const leave = async (router: Router) => {
 test("o rascunho volta depois de navegar e de reabrir o app, cada contexto com o seu", async () => {
   const router = renderAt("/");
   await write("da home");
-  const places = ["/chat", "/chat?project=p1", "/chat?project=p2", "/chat?workspace=loja"];
+  const places = ["/chat", "/chat?workspace=loja"];
   for (const place of places) {
     await leave(router);
     await go(router, place);
@@ -98,9 +98,11 @@ test("o rascunho volta depois de navegar e de reabrir o app, cada contexto com o
     await go(router, place);
     expect((await field()).value).toBe(`em ${place}`);
   }
-  // Direto de um projeto para o outro, sem passar por outra tela.
-  await go(router, "/chat?project=p1");
-  await waitFor(async () => expect((await field()).value).toBe("em /chat?project=p1"));
+  // A tela de chat tem um rascunho só, qualquer que seja o projeto em foco.
+  for (const place of ["/chat?project=p1", "/chat?project=p2"]) {
+    await go(router, place);
+    await waitFor(async () => expect((await field()).value).toBe("em /chat"));
+  }
 
   await leave(router);
   await go(router, "/");
@@ -170,6 +172,8 @@ test("com o Assistente escolhido, nem a dica nem o seletor falam em bot, e o env
   // Numa pasta de projeto, a promessa vale: a dica aparece.
   await screen.findByText(/A conversa abre com um pedido ao Revisor/);
 
+  // Sem texto, o rascunho solta a pasta em que começou.
+  await write("");
   await leave(router);
   localStorage.setItem("av.chatFolder", JSON.stringify("@assistant"));
   await go(router, "/chat");

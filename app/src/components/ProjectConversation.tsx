@@ -7,6 +7,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { api, type Autonomy, type Project, type Task } from "@/api";
 import { cx } from "@/lib/cx";
+import { clearDraft, hasDraft, useDraftState, useDropEmptyDraft } from "@/lib/drafts";
 import { usePresets, useProjectConversations, useProjects, useSubmitTask, useTask, useTaskTree } from "@/lib/daemon";
 import { modePresets } from "@/lib/delegate-modes";
 import { count, relative } from "@/lib/format";
@@ -38,7 +39,8 @@ export function ProjectConversation({ projectId }: { projectId: string }) {
   const conversations = useProjectConversations(projectId);
   const open = useMemo(() => openConversations(conversations.data ?? []), [conversations.data]);
   const [chosen, setChosen] = useState<string | null>(null);
-  const [starting, setStarting] = useState(false);
+  // Com um rascunho começado, voltar à tela mostra o começo da conversa em que ele está.
+  const [starting, setStarting] = useState(() => hasDraft(startScope(projectId)));
   const shownId = starting ? "" : chosen ?? open[0]?.id ?? "";
   const task = useTask(shownId).data ?? null;
 
@@ -92,6 +94,8 @@ export function ProjectConversation({ projectId }: { projectId: string }) {
   );
 }
 
+const startScope = (projectId: string) => `conversation:${projectId}`;
+
 /** O começo: a primeira mensagem abre a tarefa coordenadora na pasta do projeto, marcada como conversa. */
 function StartConversation({ project, history, onStarted }: {
   project: Project;
@@ -104,18 +108,20 @@ function StartConversation({ project, history, onStarted }: {
   const coordinator = modePresets(presets, settings.coordinatorPreset).coordinator;
   const effective = effectiveProject(project, useWorkspaces().data ?? []);
   const agent = coordinator?.agent ?? effective.defaults?.agent ?? settings.agent;
-  const [chosenAutonomy, setAutonomy] = useState<Autonomy | null>(null);
+  const scope = startScope(project.id);
+  const [chosenAutonomy, setAutonomy] = useDraftState<Autonomy | null>(scope, "autonomy", null);
   const autonomy = chosenAutonomy ?? coordinator?.autonomy ?? effective.defaults?.autonomy ?? settings.autonomy;
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useDraftState(scope, "prompt", "");
   const [error, setError] = useState<string | null>(null);
   const submit = useSubmitTask();
   // Vai até o pedido ao bot voltar: a conversa já existe, e enviar de novo abriria outra.
-  const [sending, setSending] = useState(false);
-  const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file));
+  const [sending, setSending] = useDraftState(scope, "sending", false);
+  const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file), false, scope);
   const keys = useHistoryKeys([...new Set(history.filter(Boolean))], prompt, setPrompt);
   // `@bot` na primeira mensagem: a conversa abre e o pedido vai ao bot (`useOpeningBot`).
   const bot = useOpeningBot(prompt);
-  const context = useContextDraft(project.id);
+  const context = useContextDraft(project.id, undefined, scope);
+  useDropEmptyDraft(scope, prompt !== "" || draft.pending.length > 0 || context.hasItems);
   const mention = useFileMention(project.id, prompt, setPrompt, undefined, bot.bots, context);
   const canSend = prompt.trim() !== "" && !context.busy && !sending && !draft.uploading;
 
@@ -147,7 +153,7 @@ function StartConversation({ project, history, onStarted }: {
       });
       context.clear();
       await bot.ask(task);
-      setPrompt("");
+      clearDraft(scope);
       onStarted(task);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

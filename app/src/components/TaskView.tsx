@@ -310,7 +310,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
                   <RewindScope task={archived || worktreeClosed ? undefined : task} update={update}>
                   <MessageActions key={task.id} task={task.id}>
                     <TaskFileLinks task={task}>
-                      <LiveTranscript streaming={running} messages={chat.messages} running={running} result={result} taskId={task.id} roots={taskRoots(task)}
+                      <LiveTranscript windowed streaming={running} messages={chat.messages} running={running} result={result} taskId={task.id} roots={taskRoots(task)}
                         taskLabel={(id) => labels.get(id)} taskFace={(id) => subtaskFace(tree, id)} face={<TaskFaceLine task={task} />} awaiting={task.status === "waiting" ? pending : 0}
                         permissionDock={!archived} extras={bots.extras} />
                     </TaskFileLinks>

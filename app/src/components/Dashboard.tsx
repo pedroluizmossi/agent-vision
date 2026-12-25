@@ -47,6 +47,7 @@ import { modelBrand } from "@/lib/brands";
 import { runAction } from "@/lib/actions";
 import { useAgents, useDashboardTasks, useModelName, useProjects, useSchedules, useSubmitTask, useTasks, useUsage } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
+import { useDraftState } from "@/lib/drafts";
 import { useFlip } from "@/lib/use-flip";
 import { PluginWidget, useContributions } from "./PluginSurfaces";
 import { HOME_ZONES, readHomeLayout, useHomeLayout, type HomeBlock, type HomeLayout, type HomeZone } from "@/lib/layout";
@@ -488,10 +489,12 @@ function FoldedWidget({ title, children }: { title: string; children: ReactNode 
   );
 }
 
+const HOME_DRAFT = "home";
+
 function HomeComposer({ projects, offline }: { projects: Project[]; offline: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [mode, setMode] = useState("ask");
+  const [mode, setMode] = useDraftState(HOME_DRAFT, "mode", "ask");
   const [expanded, setExpanded] = useState(false);
   const draft = useChatDraft("home");
   return (
@@ -510,6 +513,7 @@ function HomeComposer({ projects, offline }: { projects: Project[]; offline: boo
       </div>
       <div hidden={mode === "delegate"}>
         <NewChatForm
+          scope={HOME_DRAFT}
           coordinate={mode === "coordinate"}
           className="max-w-none p-0"
           heading={false}

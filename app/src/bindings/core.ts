@@ -209,7 +209,7 @@ reason?: string, state: QuestionState,
  */
 answer?: string, 
 /**
- * A mensagem da fila que leva a resposta, se ela não saiu na hora.
+ * A mensagem da fila que leva a resposta, se ela não saiu na hora e não tem nada além do que está em `answer`.
  */
 message?: string, created_at: string, };
 
@@ -305,6 +305,23 @@ assigned_to_me: boolean,
  * Só a sprint atual do time.
  */
 current_sprint: boolean, };
+
+/**
+ * Um comando em segundo plano visto por dentro (`GET /api/tasks/{id}/background/{task_id}`).
+ */
+export type BackgroundCommand = { 
+/**
+ * O comando como o agent o pediu; `None` quando a CLI não conta ou ele já acabou.
+ */
+command: string | null, 
+/**
+ * O fim da saída até agora, sem as cores do terminal; `None` quando não há como ler.
+ */
+output: string | null, 
+/**
+ * O começo da saída ficou de fora.
+ */
+cut: boolean, };
 
 /**
  * Um comando em segundo plano da CLI ([`EventKind::BackgroundTasks`]).
@@ -1084,7 +1101,7 @@ export type FailureKind = "rate_limit" | "auth" | "network" | "context" | "timeo
 /**
  * Um recurso do agent-vision que depende da CLI.
  */
-export type Feature = "partial_answer" | "partial_thinking" | "tool_start" | "plan" | "send_now" | "stop_command" | "background" | "turn_usage" | "context_percent" | "retry" | "choices_at_turn_end" | "registered_question" | "blocking_question" | "read_only_tools" | "login_check" | "subagents" | "terminal_state" | "mcp_status" | "side_question" | "rewind_conversation" | "rewind_files" | "fork_conversation" | "context_breakdown" | "live_effort" | "to_background";
+export type Feature = "partial_answer" | "partial_thinking" | "tool_start" | "plan" | "send_now" | "stop_command" | "background" | "turn_usage" | "context_percent" | "retry" | "choices_at_turn_end" | "registered_question" | "blocking_question" | "read_only_tools" | "login_check" | "subagents" | "terminal_state" | "mcp_status" | "side_question" | "rewind_conversation" | "rewind_files" | "fork_conversation" | "context_breakdown" | "live_effort" | "to_background" | "background_output" | "stop_background";
 
 export type FileChange = "added" | "modified" | "deleted" | "renamed";
 

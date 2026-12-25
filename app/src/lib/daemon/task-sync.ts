@@ -55,7 +55,7 @@ export function upsertTask(qc: QueryClient, task: Task) {
     qc.setQueryData<Task[]>(keys.chats, (old) =>
       old && (mine ? [task, ...old.filter((t) => t.id !== task.id)] : old.filter((t) => t.id !== task.id)),
     );
-    syncProjectChats(qc, task, mine);
+    syncProjectChats(qc, task, mine, before);
   }
   qc.setQueryData<TaskPages>(keys.tasks, (old) => {
     if (!old) return old;
@@ -144,12 +144,15 @@ function syncConversations(qc: QueryClient, task: Task) {
 /**
  * As conversas de cada projeto: a que já está numa lista é trocada ou sai dela; uma conversa nova faz a lista
  * ser relida, porque só o daemon sabe de qual projeto ela é (projetos aninhados ficam de fora do de cima).
+ * Uma conversa já conhecida, na mesma pasta, que não está na lista é de outro projeto: reler a cada evento dela não
+ * mudaria nada.
  */
-function syncProjectChats(qc: QueryClient, task: Task, mine: boolean) {
+function syncProjectChats(qc: QueryClient, task: Task, mine: boolean, before: Task | null | undefined) {
+  const placed = !!before && isUserChat(before) && before.cwd === task.cwd && before.origin_dir === task.origin_dir;
   for (const [key, tasks] of qc.getQueriesData<Task[]>({ queryKey: ["project-chats"] })) {
     if (tasks?.some((t) => t.id === task.id)) {
       qc.setQueryData<Task[]>(key, mine ? tasks.map((t) => (t.id === task.id ? task : t)) : tasks.filter((t) => t.id !== task.id));
-    } else if (mine) void qc.invalidateQueries({ queryKey: key, exact: true });
+    } else if (mine && !placed) void qc.invalidateQueries({ queryKey: key, exact: true });
   }
 }
 

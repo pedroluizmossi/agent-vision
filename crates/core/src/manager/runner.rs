@@ -55,6 +55,8 @@ struct Runner {
     keeps_token: bool,
     /// Só uma retomada do plano pode repetir a abertura, antes de qualquer trabalho.
     recoverable: bool,
+    /// A última lista de comandos em segundo plano mostrada tinha algum.
+    listed: bool,
     recovering: bool,
     missing_session: bool,
     /// A CLI informou o contexto neste turno.
@@ -311,6 +313,7 @@ impl Manager {
             unconfirmed: !start.deliveries.is_empty(),
             cli_turn,
             keeps_token: false,
+            listed: false,
             recoverable: !start.targets.is_empty() || start.recovery.is_some(),
             recovering: start.recovery.is_some(),
             missing_session: false,
@@ -1221,7 +1224,7 @@ impl Runner {
             handle.closed().await;
         }
         // O turno acabou sem a lista esvaziar (cancelado, processo caído): o que estava nela não roda mais.
-        if !lt.background.is_empty() {
+        if self.listed || !lt.background.is_empty() {
             self.emit(EventKind::BackgroundTasks { tasks: Vec::new() });
             self.flush_events();
         }
@@ -1664,6 +1667,9 @@ impl Runner {
     }
 
     fn emit(&mut self, mut kind: EventKind) {
+        if let EventKind::BackgroundTasks { tasks } = &kind {
+            self.listed = !tasks.is_empty();
+        }
         if matches!(kind, EventKind::ToolCall { .. } | EventKind::Message { .. } | EventKind::Thinking { .. }
             | EventKind::ToolResult { .. } | EventKind::Result { is_error: false, .. }) {
             self.recoverable = false;

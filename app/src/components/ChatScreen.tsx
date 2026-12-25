@@ -41,7 +41,10 @@ const RECENT_LIMIT = 4;
 export function NewChatScreen({ projectId, workspaceId, coordinate }: { projectId?: string; workspaceId?: string; coordinate?: boolean }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const draft = useChatDraft(workspaceId ? `workspace:${workspaceId}` : projectId ? `project:${projectId}` : "chat");
+  // Um rascunho só, com a pasta em que ele começou: o Chat do cabeçalho muda o projeto em foco conforme a tela de origem.
+  const scope = workspaceId ? `chat:${workspaceId}` : "chat";
+  // O texto é gravado e sobrevive ao app; o resto do rascunho (`scope`) fica em memória.
+  const draft = useChatDraft(workspaceId ? `workspace:${workspaceId}` : "chat");
   const { setPrompt } = draft;
   const containerRef = useRef<HTMLDivElement>(null);
   const chats = useChats(true, useScope().param).data ?? [];
@@ -91,6 +94,7 @@ export function NewChatScreen({ projectId, workspaceId, coordinate }: { projectI
         <div className="flex flex-col gap-4">
           {space && spaceFolders.length === 0 && <p role="alert" className="text-failed text-center text-sm">{t("ws.chatEmpty")}</p>}
           <NewChatForm
+            scope={scope}
             projectId={projectId}
             {...(space
               ? { own: { folders: spaceFolders, send: ({ attachments = [], ...input }) => api.openWorkspaceChat(space.id, { ...input, attachments }) } }

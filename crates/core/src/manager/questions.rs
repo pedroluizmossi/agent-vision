@@ -3,7 +3,8 @@
 //! - **Só a tarefa que fala com o usuário pergunta** ([`Manager::asks_user`]), e só nas próprias perguntas: quem chama é
 //!   provado pelo token da tarefa no MCP. **Nenhuma ferramenta responde**: responder é a rota do token mestre.
 //! - **A resposta é uma mensagem comum**: abre um turno na tarefa parada ou entra na fila da que está rodando.
-//! - Se o agent a lê antes, por `question_status` ou `question_wait`, ela sai da fila, para não chegar duas vezes.
+//! - Se o agent a lê antes, por `question_status` ou `question_wait`, ela sai da fila, para não chegar duas vezes. A que
+//!   leva mais do que a ferramenta mostra (anexo, esforço, texto cortado) fica na fila.
 //! - O turno que acaba com pergunta aberta deixa a tarefa em `asking`, como o que termina com "Pergunta:": o trabalho não
 //!   acabou.
 //! - Tudo sob `claims`, como a fila.
@@ -12,6 +13,7 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
+use super::chat::{MessageOptions, TurnOrigin};
 use super::{Manager, ManagerError, Result};
 use crate::model::{BusMessage, Task, TaskStatus};
 use crate::questions::{AgentQuestion, MAX_KEPT, MAX_OPEN, QuestionAnswer, QuestionInput, QuestionState};
@@ -130,20 +132,36 @@ impl Manager {
     /// A resposta do usuário. A mensagem sai antes de a pergunta fechar: se ela não pode ser entregue (worktree
     /// encerrada), a pergunta continua aberta e o erro volta.
     pub fn answer_question(&self, id: Uuid, number: u32, answer: &QuestionAnswer) -> Result<Task> {
+        self.answer_question_with(id, number, answer, MessageOptions::default())
+    }
+
+    /// [`Manager::answer_question`] com o que acompanha uma mensagem da conversa. Autonomia e modelo só valem no envio
+    /// imediato, como em [`Manager::send_message_with`]: com a tarefa ocupada, `Busy`.
+    pub fn answer_question_with(&self, id: Uuid, number: u32, answer: &QuestionAnswer, options: MessageOptions) -> Result<Task> {
         let _claim = self.inner.claims.lock(id);
         let before = self.get_task(id)?;
         let question = find(&before, number)?;
         if !question.is_open() {
             return Err(conflict(format!("a pergunta #{number} não está mais aberta")));
         }
-        let text = question.answer_text(answer).map_err(ManagerError::Invalid)?;
-        let sent = self.queue_locked(id, format!("Resposta à pergunta #{number} (\"{}\"): {text}", question.text), Vec::new(), None)?;
+        let text = match question.answer_text(answer) {
+            Err(_) if !options.attachments.is_empty() && answer.option.is_none() => "veja o anexo".to_owned(),
+            text => text.map_err(ManagerError::Invalid)?,
+        };
+        let extra = !options.attachments.is_empty() || options.effort.is_some();
+        let prompt = format!("Resposta à pergunta #{number} (\"{}\"): {text}", question.text);
+        let sent = if before.status.is_idle() && !self.engaged(id) {
+            self.send_locked(id, prompt, options, TurnOrigin::User)?
+        } else if options.autonomy.is_some() || options.model.is_some() {
+            return Err(ManagerError::Busy(id));
+        } else {
+            self.queue_locked(id, prompt, options.attachments, options.effort)?
+        };
         let message = sent.queue.iter().map(|q| q.id).find(|item| !before.queue.iter().any(|q| q.id == *item));
         self.change_questions(id, |task| {
             if let Some(question) = task.questions.iter_mut().find(|q| q.number == number) {
-                question.state = QuestionState::Answered;
-                question.answer = Some(text);
-                question.message = message;
+                let whole = question.answered(&text);
+                question.message = message.filter(|_| whole && !extra);
             }
         })
     }

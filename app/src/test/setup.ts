@@ -3,6 +3,7 @@ import { afterEach, beforeEach, vi } from "vitest";
 import { api } from "@/api";
 import { resetSidebarState } from "@/lib/sidebar-state";
 import { workbenchTabs } from "@/lib/workbench-tabs";
+import { resetDrafts } from "@/lib/drafts";
 import { panel } from "@/lib/bottom-panel";
 
 // Com a suíte inteira em paralelo, montar o app às vezes passa de 1 s; `findBy*`/`waitFor` esperam até 5 s.
@@ -20,6 +21,7 @@ beforeEach(() => {
   localStorage.removeItem("av.layout.windows");
   localStorage.removeItem("av.layout.panel");
   panel.reload();
+  resetDrafts();
   vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [], unreadable: 0 });
   vi.spyOn(api, "activeSessions").mockResolvedValue([]);
   vi.spyOn(api, "terminals").mockResolvedValue([]);

@@ -17,7 +17,7 @@ pub const MAX_OPTIONS: usize = 6;
 const MAX_TEXT: usize = 300;
 const MAX_CONTEXT: usize = 2_000;
 const MAX_LABEL: usize = 200;
-/// Tamanho da resposta escrita, como o da resposta ao `AskUserQuestion`.
+/// O que a pergunta guarda da resposta escrita. A mensagem leva o texto inteiro.
 pub const MAX_ANSWER: usize = 2_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
@@ -56,7 +56,7 @@ pub struct AgentQuestion {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub answer: Option<String>,
-    /// A mensagem da fila que leva a resposta, se ela não saiu na hora.
+    /// A mensagem da fila que leva a resposta, se ela não saiu na hora e não tem nada além do que está em `answer`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub message: Option<Uuid>,
@@ -163,10 +163,18 @@ impl AgentQuestion {
             return self.option(option).map(|(letter, label)| format!("{letter}) {label}"));
         }
         match answer.text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
-            Some(text) if text.chars().count() > MAX_ANSWER => Err(format!("a resposta passa de {MAX_ANSWER} caracteres")),
             Some(text) => Ok(text.to_owned()),
             None => Err("escolha uma opção ou escreva a resposta".into()),
         }
+    }
+
+    /// Fecha a pergunta com a resposta. `false`: o texto não coube inteiro, e só a mensagem o tem.
+    pub(crate) fn answered(&mut self, text: &str) -> bool {
+        let kept = cut(text, MAX_ANSWER);
+        let whole = kept == text;
+        self.state = QuestionState::Answered;
+        self.answer = Some(kept);
+        whole
     }
 }
 
@@ -198,12 +206,18 @@ mod tests {
         let by = |option: Option<&str>, text: Option<&str>| made.answer_text(&QuestionAnswer { option: option.map(Into::into), text: text.map(Into::into) });
         assert_eq!(by(Some("a"), None).unwrap(), "A) Manter");
         assert_eq!(by(None, Some(" depende ")).unwrap(), "depende");
-        for bad in [by(Some("C"), None), by(Some("1"), None), by(Some("AB"), None), by(None, Some(" ")), by(None, None), by(None, Some(&"x".repeat(MAX_ANSWER + 1)))] {
+        for bad in [by(Some("C"), None), by(Some("1"), None), by(Some("AB"), None), by(None, Some(" ")), by(None, None)] {
             assert!(bad.is_err());
         }
         // `option` vazio ou só com espaços cai na resposta escrita.
         assert_eq!(by(Some(""), Some("depende")).unwrap(), "depende");
         assert_eq!(by(Some("   "), Some("outro")).unwrap(), "outro");
+        // Uma mensagem longa da conversa também responde; a pergunta guarda só o começo.
+        let long = "x".repeat(MAX_ANSWER + 1);
+        assert_eq!(by(None, Some(&long)).unwrap(), long);
+        let mut kept = made.clone();
+        assert!(!kept.answered(&long));
+        assert_eq!(kept.answer.unwrap().chars().count(), MAX_ANSWER);
     }
 
     #[test]

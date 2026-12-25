@@ -26,13 +26,21 @@ O começo tem o campo, **Quem responde** (o agent), **Onde o chat roda** (a past
 das Configurações. O primeiro envio cria o chat e abre a conversa (`#/chat/<id>`), na largura toda. O campo é o
 mesmo da [tela da tarefa](tarefa.md#campo-da-conversa): fila, anexos, `@` de arquivos e pastas, modelo e esforço.
 
-O que você escreveu e não enviou fica guardado, mesmo ao sair da tela ou fechar o app, até o envio dar certo. Há um rascunho
-para o **Início**, um para o chat sem projeto em foco e um para cada projeto e espaço de trabalho. Só o texto é guardado:
-confira a pasta ao voltar e escolha os anexos de novo.
+O que você ainda não enviou (texto, anexos, referências, pasta e opções) continua no campo quando você vai a outra
+aba e volta, até o envio dar certo. A tela de chat tem um rascunho só, com a pasta em que ele começou: abrir o **Chat** a
+partir de outro projeto traz o mesmo rascunho. O bloco da Visão geral, cada aba do painel inferior, a conversa de cada
+projeto ou espaço e a **Ajuda** têm os seus. Fechar a aba do painel descarta o dela.
+
+Ao fechar ou recarregar o app, só o texto da Visão geral e o da tela de chat (com um rascunho para cada espaço de
+trabalho) são recuperados: confira a pasta ao voltar e escolha os anexos de novo.
 
 Se você abrir a mesma conversa pelo chat e pela tela da tarefa, a aba mantém a posição e mostra a
 última tela que você abriu. Para mudar a ordem, arraste o título de uma aba até outra e solte.
 As abas fixadas ficam à esquerda e só trocam de posição entre si. O app lembra a ordem ao reabrir.
+
+Uma conversa longa abre pelo fim, e as mensagens antigas entram conforme você rola para cima. Para ver tudo de
+uma vez, use **Mostrar N mensagens anteriores**, no topo. Ao trocar de aba e voltar, o chat reabre na mensagem
+em que você parou. Na [tela da tarefa](tarefa.md), a conversa sempre reabre no fim.
 
 Se o agent demorar mais de 20 segundos para iniciar na primeira mensagem, aparece um aviso acima do
 campo. O tempo começa quando o pedido sai da fila e vai até a abertura da sessão ou o primeiro sinal
@@ -97,8 +105,12 @@ O topo do chat identifica o agent, o estado e o modelo usado. O botão ao lado d
 - **Servidores**: os [serviços](../servicos.md) do projeto da conversa, com o estado, a porta (que abre no
   navegador) e os botões de rodar, reiniciar e parar; clicar no nome abre o serviço na janela Serviços. O serviço que
   a conversa subiu pelas ferramentas do agent leva **iniciado por esta conversa**. O botão **Abrir Serviços** leva ao gerenciador.
-- **Em segundo plano** (só quando há): os comandos que o Claude Code deixou rodando e que seguram o turno, com o
-  tipo, há quanto tempo rodam e **Parar**. Parado o último, a conversa assenta.
+- **Em segundo plano** (só quando há): os comandos que o agent deixou rodando e que seguram o turno, com o tipo e há
+  quanto tempo rodam. Clique no nome para ver o comando completo e a saída, que se atualiza sozinha enquanto o diálogo
+  está aberto. Se a saída estiver vazia, o comando pode ser do tipo que só escreve no fim. Quando ele termina, o que já
+  tinha aparecido fica na tela até você fechar.
+  **Parar** encerra só aquele comando; parado o último, a conversa assenta. No Oh My Pi não há **Parar**, porque a CLI
+  não encerra um comando sozinho: cancele a tarefa ([o que muda em cada CLI](../../referencia/paridade-entre-clis.md)).
 - **Ferramentas** (conexões, skills e MCP), **Subtarefas**, quando o chat delega, e **Notas**.
 
 O agent usa os mesmos serviços pelas ferramentas `services`, `service_logs`, `service_start`, `service_restart` e

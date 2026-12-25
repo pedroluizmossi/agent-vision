@@ -725,8 +725,16 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState, live: &mut Code
                 events = started;
                 if let (Some(id), Some(process)) = (str_field(&item["id"]), str_field(&item["processId"])) {
                     let text = item["commandActions"][0]["command"].as_str().or(item["command"].as_str()).unwrap_or_default().to_owned();
+                    state.running.start(&id, &text);
+                    // O item já é o id na lista do segundo plano.
+                    state.running.detach(&id, &id, None);
                     live.commands.push(Command { item: id, process, text, background: false });
                 }
+            }
+        }
+        "item/commandExecution/outputDelta" => {
+            if let (Some(id), Some(piece)) = (params["itemId"].as_str(), params["delta"].as_str()) {
+                state.running.append(id, piece);
             }
         }
         "item/completed" => {
@@ -752,6 +760,7 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState, live: &mut Code
                 }
                 _ => {
                     events = item_completed(item, state).unwrap_or_default();
+                    state.running.end(item["id"].as_str().unwrap_or_default());
                     if let Some(at) = live.commands.iter().position(|c| item["id"] == c.item.as_str()) {
                         // Um comando que passou do turno acabou: a lista do segundo plano muda.
                         if live.commands.remove(at).background {

@@ -271,10 +271,13 @@ chaves com o prefixo `av.`:
 | `lib/dnd.ts` | `av.dnd` | Até quando o "Não perturbe" cala os avisos de tarefa. |
 | `lib/update.ts` | `av.update.skipped` | A versão que você pulou, para o aviso de atualização não voltar. |
 | `lib/summary-reminder.ts` | `av.summarySent` | O dia do último aviso de resumo, para não avisar duas vezes. |
-| `hooks/use-chat-draft.ts` | `av.chatDraft.<contexto>` | A primeira mensagem não enviada, uma por contexto: `home` (o bloco do **Início**), `chat` (chat novo sem projeto em foco), `project:<id>` e `workspace:<id>`. Some quando o envio dá certo. |
+| `hooks/use-chat-draft.ts` | `av.chatDraft.<contexto>` | A primeira mensagem não enviada, uma por contexto: `home` (o bloco do **Início**), `chat` (a tela de chat) e `workspace:<id>` (o chat de um espaço). Some quando o envio dá certo. |
 | `hooks/use-persistent-state.ts` | `av.delegateDraft`, `av.delegateDraftItem` e outras | O rascunho não enviado do Delegar, o item cujo texto está nele e escolhas de cada tela (por exemplo `av.board`, `av.usage`, `av.taskTable`, `av.taskView`). |
 
 Essas chaves valem só naquele navegador ou naquela instalação do app.
+
+Os anexos e as opções não enviados de cada campo de mensagem, e o texto do chat novo, ficam só na memória do app
+(`lib/drafts.ts`): resistem à troca de aba e somem ao fechar ou recarregar.
 
 **Nunca** ficam no `localStorage` tarefas, eventos, projetos, presets ou histórico: eles vêm sempre da
 API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivado das tarefas do daemon

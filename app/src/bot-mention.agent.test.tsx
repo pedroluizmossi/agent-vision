@@ -58,7 +58,7 @@ beforeEach(() => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   localStorage.removeItem("av.workspace");
   // O rascunho do chat novo fica guardado: um teste não pode começar com o do anterior.
-  localStorage.removeItem("av.chatDraft.project:p1");
+  localStorage.removeItem("av.chatDraft.chat");
   vi.restoreAllMocks();
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;

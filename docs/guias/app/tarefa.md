@@ -150,7 +150,8 @@ Configurações → Conversa):
 - Depois de um turno que falhou ou foi cancelado, **Repetir a última mensagem** manda o último pedido de
   novo, com os anexos.
 - Se o envio for recusado (por exemplo, worktree encerrada), o texto continua no campo.
-- O rascunho fica guardado por tarefa, mesmo ao fechar o app.
+- O rascunho fica guardado por tarefa: o texto, mesmo ao fechar o app; os anexos, as referências do `@` e a
+  escolha de modelo, esforço e autonomia, ao trocar de aba e voltar, enquanto o app estiver aberto.
 
 O lápis ao lado do título **renomeia** a tarefa: o nome aparece no lugar da primeira linha do pedido na
 lateral, na paleta e nas abas do painel. Vazio volta à primeira linha.
@@ -217,8 +218,12 @@ Se ele repetir a mesma pergunta no fim do turno, o app mantém o cartão numerad
 A pergunta aparece no **Aguardando você** e num cartão acima do campo
 da conversa, com o contexto, as opções e o motivo da recomendação. Podem ser até cinco abertas por tarefa.
 
+- **Escolha uma opção ou escreva no campo da conversa.** Com uma pergunta aberta, o campo mostra **Respondendo à pergunta
+  #1**, e a mensagem vale como resposta, com os anexos dela. Para falar de outra coisa e deixar a pergunta aberta, use o **X** desse aviso.
+  Com várias abertas, o campo responde à mais antiga; **Responder pelo campo da conversa**, no cartão, escolhe outra.
+  Comandos (`/compact`) e pedidos a um bot ou ao assistente não contam como resposta.
 - **Você responde quando quiser.** Com o agent trabalhando, a resposta entra na [fila](#campo-da-conversa) e sai no fim do
-  turno. Se ele a ler antes pela ferramenta, ela não chega duas vezes.
+  turno. Se ele a ler antes pela ferramenta, ela só chega de novo se tiver anexo, esforço próprio ou texto muito longo.
 - **Se ele terminar com perguntas abertas**, a tarefa mostra que fez uma pergunta, e a sua resposta abre outro turno.
 - O agent pode mudar a recomendação ou desistir da pergunta, mas nunca responder por você.
 
