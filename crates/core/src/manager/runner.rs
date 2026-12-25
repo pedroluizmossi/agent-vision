@@ -797,6 +797,7 @@ impl Runner {
         program: PathBuf,
         cancel: &mut oneshot::Receiver<()>,
     ) -> anyhow::Result<(TaskStatus, Option<i32>, Option<String>)> {
+        self.task.note_pull();
         // Os adapters leem o diretório de `spec.cwd`; numa worktree ele é outro.
         if let Some(mut wt) = self.task.worktree.clone().filter(|w| w.state == crate::model::WorktreeState::Active)
             && let Some(tree) = off_runtime(|| crate::git::snapshot_tree(&wt).ok())

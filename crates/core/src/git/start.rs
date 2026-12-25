@@ -212,6 +212,10 @@ impl<R: Deref<Target = Refs>> Walk<'_, R> {
     /// quando já têm um commit que é trabalho dela.
     fn trunk(&self) -> Vec<Oid> {
         let has_work = |tip: Oid| {
+            // O commit pode não ter chegado aqui por um fetch: aí a ponta também não o tem.
+            if self.refs.published.iter().any(|commit| contains(self.repo, tip, *commit).unwrap_or(false)) {
+                return true;
+            }
             let heads = self.heads.iter().chain(self.left.iter().map(|(head, _)| head)).chain([&self.at]);
             heads.filter_map(|head| self.repo.merge_base(tip, *head).ok())
                 .any(|meet| self.known.get(&meet).is_some_and(|start| start.commit != meet))
@@ -354,13 +358,20 @@ struct Refs {
     /// Também são tronco, se não tiverem trabalho da tarefa ([`Walk::trunk`]): a branch atual do projeto, o upstream dela
     /// e a principal de um remoto com o nome da branch em que a worktree está.
     shared: Vec<Oid>,
+    /// O que o pull request da tarefa já teve (`TaskWorktree.published`).
+    published: Vec<Oid>,
     /// As outras branches, fora a da própria tarefa e as de outras tarefas (`av/…`).
     others: Vec<Oid>,
 }
 
 impl Refs {
     fn read(repo: &Repository, wt: &TaskWorktree) -> Self {
-        let mut refs = Self { trunk: Vec::new(), shared: Vec::new(), others: Vec::new() };
+        let mut refs = Self {
+            trunk: Vec::new(),
+            shared: Vec::new(),
+            published: wt.published.iter().filter_map(|commit| Oid::from_str(commit).ok()).collect(),
+            others: Vec::new(),
+        };
         let current = repo.head().ok().filter(|h| h.is_branch()).and_then(|h| h.shorthand().ok().map(str::to_owned));
         let mine = |name: &str| name == wt.branch || Some(name) == current.as_deref();
 

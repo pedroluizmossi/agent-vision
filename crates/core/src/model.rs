@@ -669,6 +669,10 @@ pub struct TaskWorktree {
     /// último é o ponto mais recente; os de antes, o fim de cada linha de histórico que a branch deixou.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trail: Vec<StartMark>,
+    /// Os commits que o pull request da tarefa já teve. O publicado pela API não descende do trabalho da worktree, mas é o
+    /// mesmo trabalho: a branch que o contém não serve de ponto de partida ([`Task::note_pull`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub published: Vec<String>,
     /// Commit com o trabalho da tarefa, gravado ao mesclar.
     #[serde(default)]
     pub commit: Option<String>,
@@ -1073,6 +1077,16 @@ impl Task {
     /// Consumo da tarefa, somando gasto e equivalente em API dos turnos por assinatura.
     pub fn consumed_usd(&self) -> f64 {
         self.cost_usd.unwrap_or(0.0) + self.api_equivalent_usd.unwrap_or(0.0)
+    }
+
+    /// Guarda na worktree o commit atual do pull request, publicado ou vinculado. Também o de um PR aberto antes de
+    /// `TaskWorktree.published` existir.
+    pub(crate) fn note_pull(&mut self) {
+        if let (Some(pull), Some(wt)) = (&self.pull, &mut self.worktree)
+            && !wt.published.contains(&pull.commit)
+        {
+            wt.published.push(pull.commit.clone());
+        }
     }
 
     /// A worktree da própria tarefa ainda está aberta (a de quem só revisa é de outra tarefa).

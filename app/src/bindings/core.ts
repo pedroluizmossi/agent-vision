@@ -3292,6 +3292,11 @@ start_unknown?: boolean,
  */
 trail?: Array<StartMark>, 
 /**
+ * Os commits que o pull request da tarefa já teve. O publicado pela API não descende do trabalho da worktree, mas é o
+ * mesmo trabalho: a branch que o contém não serve de ponto de partida ([`Task::note_pull`]).
+ */
+published?: Array<string>, 
+/**
  * Commit com o trabalho da tarefa, gravado ao mesclar.
  */
 commit: string | null, 

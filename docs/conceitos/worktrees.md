@@ -118,7 +118,7 @@ A [revisão automática](ciclo-da-tarefa.md#revisão-automática) roda na mesma 
 O commit em que a worktree nasceu fica em `base`, mas o agent pode levar a branch para outro. O daemon lê o reflog do
 `HEAD` da worktree para saber de onde ela parte agora. O **tronco** é a branch atual do projeto, o upstream dela e a
 `main` ou `master`, local e de cada remoto. A branch do projeto deixa de contar enquanto for a da própria tarefa, como
-depois de um `git checkout` dela para testar.
+depois de um `git checkout` dela, ou da branch do pull request, para testar.
 
 | O que aconteceu na worktree | De onde o diff parte |
 | --- | --- |
@@ -132,6 +132,10 @@ depois de um `git checkout` dela para testar.
 
 Na dúvida, o diff mostra a mais em vez de esconder o que a tarefa fez. Para trabalhar sobre outra branch sem ver o
 conteúdo dela no diff, deixe o projeto nela antes de delegar.
+
+Um caso para conferir antes de publicar: o trabalho da tarefa foi integrado à mão numa branch do projeto que não é a
+`main` (uma `dev`, por exemplo), e a worktree fez rebase para ela. O diff mostra também o que é da `dev`, e o primeiro
+pull request levaria esses arquivos.
 
 No começo e no fim de cada turno, o daemon grava onde o `HEAD` estava e a base dali (`trail`). Mesclar, apagar ou trocar
 de branch no projeto depois disso não muda a base já conferida.

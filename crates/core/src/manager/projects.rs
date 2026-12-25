@@ -148,7 +148,8 @@ impl Manager {
             Ok::<_, git::GitError>(
                 tasks
                     .into_iter()
-                    .filter_map(|task| {
+                    .filter_map(|mut task| {
+                        task.note_pull();
                         let wt = task.worktree?;
                         let (check, error) = match git::merge_check(&wt) {
                             Ok(check) => (Some(check), None),
@@ -266,8 +267,10 @@ impl Manager {
     }
 
     fn worktree_of(&self, task: &Task) -> Result<TaskWorktree> {
+        let mut task = task.clone();
+        // O PR publicado antes de os commits dele serem guardados.
+        task.note_pull();
         task.worktree
-            .clone()
             .ok_or_else(|| ManagerError::Invalid("a tarefa não rodou numa worktree".into()))
     }
 

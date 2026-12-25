@@ -359,6 +359,7 @@ pub fn create_worktree(cwd: &Path, dest: &Path, id: &str) -> Result<TaskWorktree
         start: None,
         start_unknown: false,
         trail: Vec::new(),
+        published: Vec::new(),
         commit: None,
         turn_base_tree: None,
         state: WorktreeState::Active,

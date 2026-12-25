@@ -359,6 +359,7 @@ mod tests {
             start: None,
             start_unknown: false,
             trail: Vec::new(),
+            published: Vec::new(),
             commit: None,
             turn_base_tree: None,
             state: WorktreeState::Discarded,

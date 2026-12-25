@@ -330,6 +330,75 @@ async fn pr_parte_da_mesma_base_do_diff_quando_a_worktree_vai_para_outro_commit(
 }
 
 #[tokio::test]
+async fn projeto_na_branch_do_pr_publicado_nao_esconde_o_trabalho_da_tarefa() {
+    let files = |review: av_core::git::TaskReview| review.files.into_iter().map(|f| f.path).collect::<Vec<_>>();
+    let go_to = |dir: &Path, branch: &str| {
+        let repo = git2::Repository::open(dir).unwrap();
+        repo.set_head(&format!("refs/heads/{branch}")).unwrap();
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force())).unwrap();
+    };
+    // Publicado agora, publicado e atualizado, e só vinculado.
+    for case in ["publicado", "atualizado", "vinculado"] {
+        let gh = FakeGh::new();
+        let mgr = manager(&gh);
+        let (dir, base) = repo();
+        mgr.add_project(dir.to_str().unwrap(), Some("app".into())).unwrap();
+        let task = wait_idle(&mgr, mgr.submit(spec(&dir)).unwrap().id).await;
+        let branch = format!("{BRANCH}-{}", &task.id.simple().to_string()[..8]);
+        // O commit que a API monta: a árvore da worktree, direto sobre o ponto de partida.
+        let api_commit = |parent: &str, body: &str| {
+            let repo = git2::Repository::open(&dir).unwrap();
+            let parent = repo.find_commit(git2::Oid::from_str(parent).unwrap()).unwrap();
+            let mut tree = repo.treebuilder(Some(&parent.tree().unwrap())).unwrap();
+            tree.insert("NOTAS.md", repo.blob(body.as_bytes()).unwrap(), 0o100644).unwrap();
+            let tree = repo.find_tree(tree.write().unwrap()).unwrap();
+            let sig = git2::Signature::now("GitHub", "api@example.com").unwrap();
+            repo.commit(None, &sig, &sig, "publicado", &tree, &[&parent]).unwrap().to_string()
+        };
+        let mut published = api_commit(&base, "linha\n");
+        gh.respond(&list(&task.worktree.as_ref().unwrap().branch), "[]");
+        gh.respond(&list(&branch), "[]");
+        gh.respond("api repos/acme/app/pulls/7", &remote(7, &branch, &published).to_string());
+        if case == "vinculado" {
+            mgr.link_task_pull(task.id, "7").await.unwrap();
+        } else {
+            answer_publish(&gh, &base, &branch, &published);
+            mgr.publish_task(task.id, false).await.unwrap();
+        }
+        if case == "atualizado" {
+            // O que está na branch do projeto parte do primeiro commit publicado, e não do último.
+            gh.respond("api repos/acme/app/git/commits --method POST --input - --jq .sha", &api_commit(&published, "outra\n"));
+            let updated = mgr.publish_task(task.id, false).await.unwrap();
+            assert_ne!(updated.pull.unwrap().commit, published);
+        } else {
+            published = mgr.get_task(task.id).unwrap().pull.unwrap().commit;
+        }
+
+        // Alguém commita na branch do PR, o projeto vai para ela e a worktree também.
+        {
+            let repo = git2::Repository::open(&dir).unwrap();
+            repo.branch("teste", &repo.find_commit(git2::Oid::from_str(&published).unwrap()).unwrap(), false).unwrap();
+        }
+        let suggested = commit_on(&dir, "teste", "sug.txt");
+        go_to(&dir, "teste");
+        reset_to(&task, &suggested);
+        assert_eq!(files(mgr.task_review(task.id).await.unwrap()), ["NOTAS.md", "sug.txt"], "{case}");
+        // Mais turnos do que os pontos guardados, e o projeto de volta à `main`.
+        for _ in 0..if case == "publicado" { 22 } else { 1 } {
+            mgr.send_message(task.id, "siga".into()).unwrap();
+            wait_idle(&mgr, task.id).await;
+            reset_to(&task, &base);
+            reset_to(&task, &suggested);
+        }
+        assert_eq!(files(mgr.task_review(task.id).await.unwrap()), ["NOTAS.md", "sug.txt"], "{case}");
+        go_to(&dir, "main");
+        assert_eq!(files(mgr.task_review(task.id).await.unwrap()), ["NOTAS.md", "sug.txt"], "{case}");
+        mgr.merge_worktree(task.id).await.unwrap();
+        assert!(dir.join("sug.txt").exists() && dir.join("NOTAS.md").exists(), "{case}");
+    }
+}
+
+#[tokio::test]
 async fn publicar_recusa_sem_worktree_sem_mudanca_e_fora_do_github() {
     let gh = FakeGh::new();
     let mgr = manager(&gh);

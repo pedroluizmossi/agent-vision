@@ -196,6 +196,7 @@ impl Manager {
                 return Err(conflict("a worktree ou o vínculo mudou durante a consulta"));
             }
             task.pull = Some(pull);
+            task.note_pull();
             mgr.inner.store.save_task_state(&mut task)?;
             mgr.publish(BusMessage::TaskUpdated(task.clone()));
             Ok(task)
@@ -329,6 +330,7 @@ impl Manager {
                 let _claim = mgr.inner.claims.lock(id);
                 let mut task = mgr.get_task(id)?;
                 let now = Utc::now();
+                task.note_pull();
                 task.pull = Some(TaskPull {
                     url: published.url,
                     number: published.number,
@@ -344,6 +346,7 @@ impl Manager {
                     published_at: previous.map_or(now, |pull| pull.published_at),
                     checked_at: None,
                 });
+                task.note_pull();
                 mgr.inner.store.save_task_state(&mut task)?;
                 mgr.publish(BusMessage::TaskUpdated(task.clone()));
                 task
