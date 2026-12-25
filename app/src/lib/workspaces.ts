@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, type Project, type Workspace } from "@/api";
 import { useProjects } from "./daemon/projects";
@@ -35,8 +35,10 @@ export function useProjectScope() {
 export function useScope() {
   const scope = useProjectScope();
   const spaces = useWorkspaces();
-  return { scope, spaces: spaces.data ?? EMPTY, param: scopeParam(scope),
-    includes: (id?: string) => (scope !== "unassigned" || !!spaces.data) && inScope(id, scope, spaces.data ?? EMPTY) };
+  // Estável enquanto o recorte não muda: a barra de projetos depende dele para não refazer a lista.
+  const includes = useCallback((id?: string) =>
+    (scope !== "unassigned" || !!spaces.data) && inScope(id, scope, spaces.data ?? EMPTY), [scope, spaces.data]);
+  return { scope, spaces: spaces.data ?? EMPTY, param: scopeParam(scope), includes };
 }
 
 export function effectiveProject(project: Project, spaces: Workspace[]): Project {
