@@ -21,7 +21,7 @@ function useAccountText({ accounts, account, from, missing }: RunAccount) {
 export function LineAccount({ run, onChange }: { run: RunAccount; onChange: (account: string) => void }) {
   const { t } = useTranslation();
   const { items, hint } = useAccountText(run);
-  if (!run.accounts.length) return null;
+  if (!run.accounts.length && !run.missing) return null;
   return (
     <LineSelect
       label={t("delegate.account")}
@@ -38,7 +38,7 @@ export function LineAccount({ run, onChange }: { run: RunAccount; onChange: (acc
 export function AccountField({ run, onChange, className }: { run: RunAccount; onChange: (account: string) => void; className?: string }) {
   const { t } = useTranslation();
   const { items, hint } = useAccountText(run);
-  if (!run.accounts.length) return null;
+  if (!run.accounts.length && !run.missing) return null;
   return (
     <Field className={className}>
       <FieldLabel>{t("delegate.account")}</FieldLabel>

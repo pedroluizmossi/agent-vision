@@ -34,7 +34,7 @@ impl Manager {
     }
 
     /// Recusa uma conta que o daemon não conhece.
-    pub(super) fn check_account(&self, account: Option<&str>) -> Result<()> {
+    pub fn check_account(&self, account: Option<&str>) -> Result<()> {
         match account.filter(|a| self.claude_home_for(a).is_none()) {
             Some(account) => Err(unknown_account(account)),
             None => Ok(()),

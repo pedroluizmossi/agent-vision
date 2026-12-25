@@ -1018,6 +1018,7 @@ impl Manager {
         if kind != AgentKind::ClaudeCode {
             return Ok(None);
         }
+        let account = account.map(str::trim).filter(|a| !a.is_empty());
         self.check_account(account)?;
         Ok(account.map(str::to_owned).or_else(|| self.default_account(kind)))
     }

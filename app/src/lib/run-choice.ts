@@ -129,16 +129,22 @@ export function useAccounts(agent: AgentKind | null | undefined): AccountInfo[] 
 
 /**
  * A conta de um envio: a escolhida ali ou a que o daemon usaria. `account` é a que vale (para a lista de modelos e o
- * aviso de limite) e `missing` diz que ela não está mais na lista, e o envio seria recusado.
+ * aviso de limite) e `missing` diz que ela não está mais na lista, e o envio seria recusado. Mesmo com uma só conta na
+ * lista, continua visível quando a conta que seria usada sumiu (ou quando o usuário trocou para corrigir).
  */
 export function useRunAccount(agent: AgentKind | null | undefined, chosen: string | null, choice: RunChoice | undefined) {
-  const accounts = useAccounts(agent);
+  const agentInfo = useAgents().data?.find((a) => a.kind === agent);
+  const known = agentInfo?.accounts ?? NO_ACCOUNTS;
   const settled = choice?.agent === agent ? choice : undefined;
-  const account = accounts.length ? (chosen ?? settled?.account ?? accounts[0]!.name) : null;
+  const candidate = chosen ?? settled?.account ?? null;
+  const missing = agentInfo !== undefined && candidate !== null && !known.some((a) => a.name === candidate);
+  const show = known.length > 1 || missing || chosen !== null;
+  const accounts = show ? known : NO_ACCOUNTS;
+  const account = show ? (candidate ?? known[0]?.name ?? null) : null;
   return {
     accounts,
     account,
     from: chosen ? ("request" as const) : (settled?.chosen_by.account ?? null),
-    missing: account !== null && !accounts.some((a) => a.name === account),
+    missing,
   };
 }

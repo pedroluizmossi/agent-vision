@@ -81,6 +81,22 @@ async fn start(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json
     let language = body.language.unwrap_or_default();
     let current = body.current;
     let (agent, account) = (body.agent, body.account);
+    let resolved = {
+        let (dir, request) = (project.path.clone(), av_core::RunRequest { agent: Some(agent), model, effort, account });
+        match blocking(&s.manager, move |m| {
+            let resolved = m.run_choice(Some(&dir), None, request)?;
+            if resolved.account.is_some() && agent != AgentKind::ClaudeCode {
+                return Err(ManagerError::Invalid("só o Claude Code tem conta".into()));
+            }
+            m.check_account(resolved.account.as_deref())?;
+            Ok(resolved)
+        })
+        .await
+        {
+            Ok(resolved) => resolved,
+            Err(e) => return manager_error(e),
+        }
+    };
     let manager = s.manager.clone();
     let spec = JobSpec::new(JOB, id.to_string()).cancellable().subject(project.name.clone());
     crate::routes::jobs::accepted(s.manager.start_job(spec, move |job| async move {
@@ -104,15 +120,11 @@ async fn start(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json
         });
         job.progress(2, 2, Some("model".into()));
         let cwd = PathBuf::from(&project.path);
-        let choice = {
-            let (dir, request) = (project.path.clone(), av_core::RunRequest { agent: Some(agent), model, effort, account });
-            blocking(&manager, move |m| m.run_choice(Some(&dir), None, request)).await?
-        };
         let ask = crate::agent_cli::Ask {
             agent,
-            model: choice.model.as_deref(),
-            effort: choice.effort.as_deref(),
-            account: choice.account.as_deref(),
+            model: resolved.model.as_deref(),
+            effort: resolved.effort.as_deref(),
+            account: resolved.account.as_deref(),
             cwd: &cwd,
             prompt: &prompt,
             timeout: TIMEOUT,

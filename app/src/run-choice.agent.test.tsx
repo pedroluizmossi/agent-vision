@@ -81,6 +81,19 @@ test("com uma conta só, o novo chat não mostra o seletor", async () => {
   expect(screen.queryByRole("combobox", { name: "Conta do Claude Code" })).toBeNull();
 });
 
+test("com uma conta só e um padrão apontando para conta removida, o seletor aparece e deixa corrigir", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const submit = openChat([{ name: "claude" }]);
+  vi.mocked(api.runChoice).mockResolvedValue(runChoice({ account: "claude-work", chosen_by: { account: "project" } }));
+  const picker = await screen.findByRole("combobox", { name: "Conta do Claude Code" });
+  await waitFor(() => expect(picker.textContent).toContain("claude-work"));
+  const picked = await agent.act({ steps: [{ ref: "Conta do Claude Code", action: "setValue", args: ["claude"] }] });
+  expect(picked.ok, picked.error?.message).toBe(true);
+  await send();
+  await waitFor(() => expect(submit).toHaveBeenCalled());
+  expect(submit.mock.calls[0]![0]).toMatchObject({ agent: "claude_code", account: "claude", chat: true });
+});
+
 test("os padrões que o navegador guardava vão para o daemon uma vez e saem dali", async () => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", agent: "codex", defaultModels: { codex: "gpt" }, claudeAccount: "claude-work" }));
   openChat();
