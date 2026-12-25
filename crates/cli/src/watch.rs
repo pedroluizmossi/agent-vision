@@ -1,16 +1,21 @@
 //! `av watch`: acompanha as tarefas ao vivo pelo WebSocket do daemon.
+//!
+//! O WebSocket só traz mudanças, então o estado vem do REST em três horas: na abertura, depois de um `resync` e a
+//! cada reconexão. Nas duas últimas a lista nova substitui a antiga, e as linhas e o JSON mostram só o que mudou.
+//! Sem daemon na abertura é erro; depois disso, a queda dele vira espera crescente até ele voltar.
+//! Na saída padrão só saem tarefas: os avisos de conexão vão para o stderr.
 
 use std::collections::HashMap;
 use std::io::{IsTerminal, Write};
+use std::pin::Pin;
 use std::time::Duration;
 
-use anyhow::bail;
 use av_core::{BusMessage, Task, TaskEvent, TaskStatus};
 use chrono::Utc;
-use futures_util::StreamExt;
+use futures_util::{Stream, StreamExt};
 use uuid::Uuid;
 
-use crate::client::Client;
+use crate::client::{Client, TaskQuery, Unauthorized};
 use crate::render;
 
 /// Como a saída é entregue: tabela redesenhada (terminal), uma linha por mudança de status
@@ -23,6 +28,14 @@ enum Mode {
 }
 
 const ACTIVITY_TAIL: usize = 200;
+
+/// Espera antes de reconectar: dobra a cada tentativa que falha, até o teto.
+const RETRY_MIN: Duration = Duration::from_millis(500);
+const RETRY_MAX: Duration = Duration::from_secs(10);
+/// Quanto uma tentativa espera o daemon aceitar o WebSocket.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+type Bus = Pin<Box<dyn Stream<Item = anyhow::Result<Option<BusMessage>>> + Send>>;
 
 fn latest_activity(events: &[TaskEvent]) -> Option<String> {
     events.iter().rev().find_map(|event| render::activity(&event.kind))
@@ -39,10 +52,16 @@ async fn load_activity(client: &Client, id: Uuid) -> Option<String> {
     latest_activity(&client.events(id, None).await.ok()?)
 }
 
-struct Watch {
+struct Watch<W> {
     all: bool,
     limit: usize,
     mode: Mode,
+    out: W,
+    state: State,
+}
+
+#[derive(Default)]
+struct State {
     tasks: HashMap<Uuid, Task>,
     /// Ferramenta ou mensagem mais recente de cada tarefa.
     activity: HashMap<Uuid, String>,
@@ -73,82 +92,177 @@ pub async fn run(client: &Client, all: bool, limit: usize, json: bool) -> anyhow
         (false, true) => Mode::Screen,
         (false, false) => Mode::Lines,
     };
-    // Assina antes de carregar o estado para não perder mudanças no intervalo.
-    let mut bus = Box::pin(client.subscribe().await?);
-    let mut watch = Watch { all, limit, mode, tasks: HashMap::new(), activity: HashMap::new() };
-    watch.load(client).await?;
-
-    let _guard = (mode == Mode::Screen).then(ScreenGuard::enter);
-    watch.snapshot()?;
-    let mut tick = tokio::time::interval(Duration::from_secs(1));
-    loop {
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => break,
-            _ = tick.tick() => watch.draw(),
-            msg = bus.next() => match msg {
-                None => bail!("o daemon fechou a conexão"),
-                Some(Err(e)) => return Err(e.context("conexão com o daemon caiu")),
-                // `resync`: ficamos para trás; recarrega pelo REST.
-                Some(Ok(None)) => {
-                    // Recomeça do zero: o que terminou ou foi apagado no intervalo não vem na lista nova e
-                    // ficaria na tela como estava (rodando) para sempre.
-                    watch.tasks.clear();
-                    watch.load(client).await?;
-                    let Watch { tasks, activity, .. } = &mut watch;
-                    activity.retain(|id, _| tasks.contains_key(id));
-                    watch.draw();
-                }
-                Some(Ok(Some(bus))) => watch.handle(bus)?,
-            },
-        }
+    let mut watch = Watch { all, limit, mode, out: std::io::stdout(), state: State::default() };
+    // Em volta de tudo: o Ctrl+C sai também no meio de uma leitura ou da espera para reconectar.
+    tokio::select! {
+        biased;
+        _ = tokio::signal::ctrl_c() => Ok(()),
+        result = watch.run(client) => result,
     }
-    Ok(())
 }
 
-impl Watch {
-    /// Carrega as tarefas e, das que ainda rodam, a atividade mais recente.
-    async fn load(&mut self, client: &Client) -> anyhow::Result<()> {
+impl<W: Write> Watch<W> {
+    /// Segue até um erro que tentar de novo não resolve (a saída fechou, o token não vale).
+    async fn run(&mut self, client: &Client) -> anyhow::Result<()> {
+        let (mut bus, state) = self.open(client).await?;
+        self.state = state;
+        let _guard = (self.mode == Mode::Screen).then(ScreenGuard::enter);
+        self.snapshot()?;
+        loop {
+            let lost = self.listen(client, &mut bus).await?;
+            bus = self.reconnect(client, lost).await?;
+        }
+    }
+
+    /// Assina o barramento e lê o estado, nesta ordem, para não perder mudanças no intervalo.
+    async fn open(&self, client: &Client) -> anyhow::Result<(Bus, State)> {
+        let bus = tokio::time::timeout(CONNECT_TIMEOUT, client.subscribe())
+            .await
+            .map_err(|_| anyhow::anyhow!("o daemon em {} não respondeu", client.addr()))??;
+        Ok((Box::pin(bus), self.fetch(client).await?))
+    }
+
+    /// Mostra as mudanças até a conexão cair, e devolve o motivo da queda.
+    async fn listen(&mut self, client: &Client, bus: &mut Bus) -> anyhow::Result<anyhow::Error> {
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        loop {
+            tokio::select! {
+                _ = tick.tick() => self.draw()?,
+                msg = bus.next() => match msg {
+                    None => return Ok(anyhow::anyhow!("o daemon fechou a conexão")),
+                    Some(Err(e)) => return Ok(e),
+                    // `resync`: ficamos para trás; recarrega pelo REST.
+                    Some(Ok(None)) => match self.fetch(client).await {
+                        Ok(state) => self.replace(state)?,
+                        Err(e) => return Ok(e),
+                    },
+                    Some(Ok(Some(msg))) => self.handle(msg)?,
+                },
+            }
+        }
+    }
+
+    /// Tenta até o daemon voltar e troca o estado pelo atual.
+    async fn reconnect(&mut self, client: &Client, lost: anyhow::Error) -> anyhow::Result<Bus> {
+        if self.mode != Mode::Screen {
+            eprintln!("aviso: conexão com o daemon caiu ({lost:#}); tentando de novo");
+        }
+        self.state.activity.clear();
+        let mut wait = RETRY_MIN;
+        let mut token_reloaded = false;
+        loop {
+            if self.mode == Mode::Screen {
+                write!(self.out, "{}", render::screen(&render::watch_offline(client.addr())))?;
+                self.out.flush()?;
+            }
+            tokio::time::sleep(wait).await;
+            match self.open(client).await {
+                Ok((bus, state)) => {
+                    if self.mode != Mode::Screen {
+                        eprintln!("aviso: conexão com o daemon refeita");
+                    }
+                    self.replace(state)?;
+                    return Ok(bus);
+                }
+                // O token pode ter sido trocado com o daemon parado (`av token rotate`): relê uma vez.
+                Err(e) if e.is::<Unauthorized>() => {
+                    if token_reloaded {
+                        return Err(e);
+                    }
+                    token_reloaded = true;
+                    client.reload_token();
+                }
+                Err(_) => wait = (wait * 2).min(RETRY_MAX),
+            }
+        }
+    }
+
+    /// Lê as tarefas e, na tela, a atividade mais recente das que ainda rodam.
+    async fn fetch(&self, client: &Client) -> anyhow::Result<State> {
         // Sem `--all`, todas as ativas (até 1000), não só as `limit` mostradas: quando uma termina, a
         // próxima já está no mapa.
-        let tasks = if self.all { client.tasks(self.limit, false, None).await? } else { client.tasks(1000, true, None).await? };
+        let limit = if self.all { self.limit } else { 1000 };
+        let tasks = client.tasks(limit, &TaskQuery { active: !self.all, ..Default::default() }).await?;
+        let mut state = State::default();
         for task in tasks {
-            if self.mode == Mode::Screen
-                && !task.status.is_idle()
-                && !self.activity.contains_key(&task.id)
-                && let Some(activity) = load_activity(client, task.id).await
-            {
-                self.activity.insert(task.id, activity);
+            if self.mode == Mode::Screen {
+                let activity = match self.state.activity.get(&task.id) {
+                    Some(known) => Some(known.clone()),
+                    None if !task.status.is_idle() => load_activity(client, task.id).await,
+                    None => None,
+                };
+                if let Some(activity) = activity {
+                    state.activity.insert(task.id, activity);
+                }
             }
-            self.tasks.insert(task.id, task);
+            state.tasks.insert(task.id, task);
         }
-        Ok(())
+        // As linhas e o JSON contam o fim de cada tarefa: a que acabou no intervalo não vem na lista das ativas.
+        if self.mode != Mode::Screen {
+            for (id, task) in &self.state.tasks {
+                if !task.status.is_settled()
+                    && !state.tasks.contains_key(id)
+                    && let Some(task) = client.find_task(*id).await?
+                {
+                    state.tasks.insert(*id, task);
+                }
+            }
+        }
+        Ok(state)
+    }
+
+    /// Troca o estado inteiro, para o que terminou ou foi apagado no intervalo não ficar como estava, e mostra
+    /// o que mudou.
+    fn replace(&mut self, state: State) -> anyhow::Result<()> {
+        let old = std::mem::replace(&mut self.state, state);
+        let mut tasks: Vec<&Task> = self.state.tasks.values().collect();
+        tasks.sort_by_key(|t| (t.created_at, t.id));
+        let now = Utc::now();
+        for task in tasks {
+            let before = old.tasks.get(&task.id);
+            match self.mode {
+                Mode::Screen => break,
+                Mode::Lines if before.map(|t| t.status) != Some(task.status) => {
+                    writeln!(self.out, "{}", render::watch_status_line(task, now))?;
+                }
+                Mode::Lines => {}
+                Mode::Json => {
+                    let line = serde_json::to_string(task)?;
+                    if before.map(serde_json::to_string).transpose()?.as_ref() != Some(&line) {
+                        writeln!(self.out, "{line}")?;
+                    }
+                }
+            }
+        }
+        self.forget_old();
+        self.draw()
     }
 
     fn shown(&self) -> Vec<&Task> {
-        render::watch_select(self.tasks.values(), self.all, self.limit)
+        render::watch_select(self.state.tasks.values(), self.all, self.limit)
     }
 
     /// Primeira saída: o quadro, ou uma linha/objeto por tarefa mostrada (da mais antiga).
-    fn snapshot(&self) -> anyhow::Result<()> {
+    fn snapshot(&mut self) -> anyhow::Result<()> {
         let now = Utc::now();
-        for task in self.shown().into_iter().rev() {
+        for task in render::watch_select(self.state.tasks.values(), self.all, self.limit).into_iter().rev() {
             match self.mode {
                 Mode::Screen => {}
-                Mode::Lines => println!("{}", render::watch_status_line(task, now)),
-                Mode::Json => println!("{}", serde_json::to_string(task)?),
+                Mode::Lines => writeln!(self.out, "{}", render::watch_status_line(task, now))?,
+                Mode::Json => writeln!(self.out, "{}", serde_json::to_string(task)?)?,
             }
         }
-        self.draw();
-        Ok(())
+        self.draw()
     }
 
-    fn draw(&self) {
+    fn draw(&mut self) -> anyhow::Result<()> {
         if self.mode != Mode::Screen {
-            return;
+            return Ok(());
         }
-        let frame = render::watch_frame(&self.shown(), &self.activity, self.all, Utc::now(), true);
-        print!("{}", render::screen(&frame));
-        let _ = std::io::stdout().flush();
+        let frame = render::watch_frame(&self.shown(), &self.state.activity, self.all, Utc::now(), true);
+        write!(self.out, "{}", render::screen(&frame))?;
+        self.out.flush()?;
+        Ok(())
     }
 
     fn handle(&mut self, msg: BusMessage) -> anyhow::Result<()> {
@@ -156,47 +270,46 @@ impl Watch {
             // Chats do painel ficam fora, como na primeira carga (a lista do REST não os traz) e no `av ps`.
             BusMessage::TaskUpdated(task) if task.spec.chat => {}
             BusMessage::TaskUpdated(task) => {
-                let before: Option<TaskStatus> = self.tasks.get(&task.id).map(|t| t.status);
+                let before: Option<TaskStatus> = self.state.tasks.get(&task.id).map(|t| t.status);
                 match self.mode {
-                    Mode::Json => println!("{}", serde_json::to_string(&task)?),
+                    Mode::Json => writeln!(self.out, "{}", serde_json::to_string(&task)?)?,
                     Mode::Lines if before != Some(task.status) => {
-                        println!("{}", render::watch_status_line(&task, Utc::now()))
+                        writeln!(self.out, "{}", render::watch_status_line(&task, Utc::now()))?
                     }
                     _ => {}
                 }
                 if task.status.is_idle() {
-                    self.activity.remove(&task.id);
+                    self.state.activity.remove(&task.id);
                 }
-                self.tasks.insert(task.id, task);
+                self.state.tasks.insert(task.id, task);
                 self.forget_old();
             }
             BusMessage::TaskEvent(ev) if self.mode == Mode::Screen => {
                 if let Some(a) = render::activity(&ev.kind) {
-                    self.activity.insert(ev.task_id, a);
+                    self.state.activity.insert(ev.task_id, a);
                 }
             }
             BusMessage::TaskDeleted(id) => {
-                self.tasks.remove(&id);
-                self.activity.remove(&id);
+                self.state.tasks.remove(&id);
+                self.state.activity.remove(&id);
             }
             _ => return Ok(()),
         }
-        self.draw();
-        Ok(())
+        self.draw()
     }
 
     /// Não deixa o mapa crescer sem fim num `av watch` longo: só as encerradas mais antigas saem.
     fn forget_old(&mut self) {
         let keep = self.limit.max(50) * 2;
-        if self.tasks.len() <= keep {
+        if self.state.tasks.len() <= keep {
             return;
         }
         let mut done: Vec<(chrono::DateTime<Utc>, Uuid)> =
-            self.tasks.values().filter(|t| t.status.is_settled()).map(|t| (t.created_at, t.id)).collect();
+            self.state.tasks.values().filter(|t| t.status.is_settled()).map(|t| (t.created_at, t.id)).collect();
         done.sort();
-        let extra = self.tasks.len() - keep;
+        let extra = self.state.tasks.len() - keep;
         for (_, id) in done.into_iter().take(extra) {
-            self.tasks.remove(&id);
+            self.state.tasks.remove(&id);
         }
     }
 }
@@ -241,13 +354,192 @@ mod tests {
             (Mode::Screen, Some("atividade recente")),
             (Mode::Screen, Some("atividade antiga")),
         ] {
-            let mut watch = Watch { all: false, limit: 20, mode, tasks: HashMap::new(), activity: HashMap::new() };
-            watch.load(&client).await.unwrap();
+            let mut watch = Watch { all: false, limit: 20, mode, out: Vec::new(), state: State::default() };
+            watch.state = watch.fetch(&client).await.unwrap();
             assert_eq!(watch.shown().iter().map(|task| task.id).collect::<Vec<_>>(), [id]);
-            assert_eq!(watch.activity.get(&id).map(String::as_str), expected);
+            assert_eq!(watch.state.activity.get(&id).map(String::as_str), expected);
         }
         let tail = Some(format!("tail={ACTIVITY_TAIL}"));
         assert_eq!(*queries.lock().unwrap(), [tail.clone(), tail, None]);
         server.abort();
+    }
+
+    /// Um daemon falso num runtime próprio: largá-lo fecha a porta e as conexões, como na morte do processo.
+    struct FakeDaemon {
+        addr: std::net::SocketAddr,
+        runtime: Option<tokio::runtime::Runtime>,
+    }
+
+    impl FakeDaemon {
+        /// `active` é a lista das ativas; `others`, as que só saem pelo id. O barramento manda `live` e fica aberto.
+        fn start(addr: &str, active: Vec<Task>, others: Vec<Task>, live: Option<Task>) -> Self {
+            use axum::extract::{Path, WebSocketUpgrade, ws};
+            use axum::http::StatusCode;
+            let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+            // O WebSocket só fala depois da lista: a ordem da saída fica certa.
+            let listed = Arc::new(tokio::sync::Notify::new());
+            let app = Router::new()
+                .route("/api/ws", get({
+                    let listed = listed.clone();
+                    move |upgrade: WebSocketUpgrade| async move {
+                        upgrade.on_upgrade(move |mut socket| async move {
+                            listed.notified().await;
+                            if let Some(task) = live {
+                                let text = serde_json::to_string(&BusMessage::TaskUpdated(task)).unwrap();
+                                socket.send(ws::Message::Text(text.into())).await.unwrap();
+                            }
+                            let _ = socket.recv().await;
+                        })
+                    }
+                }))
+                .route("/api/tasks", get(move || async move {
+                    listed.notify_one();
+                    Json(active)
+                }))
+                .route("/api/tasks/{id}/events", get(|| async { Json(Vec::<TaskEvent>::new()) }))
+                .route("/api/tasks/{id}", get(move |Path(id): Path<Uuid>| async move {
+                    others.into_iter().find(|t| t.id == id).map(Json).ok_or(StatusCode::NOT_FOUND)
+                }));
+            let listener = runtime.block_on(tokio::net::TcpListener::bind(addr)).unwrap();
+            let addr = listener.local_addr().unwrap();
+            runtime.spawn(async move { axum::serve(listener, app).await.unwrap() });
+            Self { addr, runtime: Some(runtime) }
+        }
+    }
+
+    impl Drop for FakeDaemon {
+        fn drop(&mut self) {
+            if let Some(runtime) = self.runtime.take() {
+                runtime.shutdown_timeout(Duration::from_secs(2));
+            }
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct Output(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Output {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Output {
+        fn text(&self) -> String {
+            String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+        }
+
+        fn wait_for(&self, what: &str, done: impl Fn(&str) -> bool) -> String {
+            let start = std::time::Instant::now();
+            loop {
+                let text = self.text();
+                if done(&text) {
+                    return text;
+                }
+                assert!(start.elapsed() < Duration::from_secs(20), "{what} não apareceu em:\n{text}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
+
+    fn named(n: u128, prompt: &str, status: &str) -> Task {
+        let mut task = task_fixture(Uuid::from_u128(n << 96), status);
+        task.spec.prompt = prompt.into();
+        task
+    }
+
+    /// Roda o `av watch` de verdade enquanto o daemon cai e volta na mesma porta, e devolve a saída de antes e a
+    /// de depois da volta. No intervalo, uma tarefa terminou, outra foi apagada, a terceira segue rodando e
+    /// chegou uma nova; depois da volta, o barramento avisa que a que seguia falhou.
+    fn watch_through_restart(mode: Mode) -> (String, String) {
+        let (ends, gone, stays) = (named(1, "termina", "running"), named(2, "apagada", "running"), named(3, "segue", "running"));
+        let first = FakeDaemon::start("127.0.0.1:0", vec![ends, gone, stays.clone()], vec![], None);
+        let addr = first.addr.to_string();
+        let output = Output::default();
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let watcher = std::thread::spawn({
+            let (addr, out) = (addr.clone(), output.clone());
+            move || {
+                let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+                let client = Client::with_token(&addr, av_daemon::TEST_TOKEN);
+                let mut watch = Watch { all: false, limit: 20, mode, out, state: State::default() };
+                runtime.block_on(async {
+                    tokio::select! {
+                        _ = stopped => None,
+                        result = watch.run(&client) => Some(result),
+                    }
+                })
+            }
+        });
+        output.wait_for("a primeira lista", |t| ["termina", "apagada", "segue"].iter().all(|p| t.contains(p)));
+        drop(first);
+        if mode == Mode::Screen {
+            output.wait_for("o aviso na tela", |t| t.contains("sem conexão com o daemon"));
+        }
+        let before = output.text();
+        let second = FakeDaemon::start(
+            &addr,
+            vec![stays, named(4, "nova", "running")],
+            vec![named(1, "termina", "completed")],
+            Some(named(3, "segue", "failed")),
+        );
+        let after = output.wait_for("a mudança depois da volta", |t| {
+            let t = &t[before.len()..];
+            // Na tela, a que falhou sai do quadro das ativas.
+            if mode == Mode::Screen { t.rsplit("\x1b[H").next().is_some_and(|f| f.contains("nova") && !f.contains("segue")) }
+            else { t.lines().any(|l| l.contains("segue")) }
+        })[before.len()..].to_owned();
+        let _ = stop.send(());
+        let ended = watcher.join().unwrap();
+        assert!(ended.is_none(), "o watch saiu sozinho: {ended:?}");
+        drop(second);
+        (before, after)
+    }
+
+    #[test]
+    fn watch_reconecta_na_tela_sem_deixar_tarefa_antiga() {
+        let (before, after) = watch_through_restart(Mode::Screen);
+        let offline = before.rsplit("\x1b[H").next().unwrap();
+        assert!(offline.contains("sem conexão") && !offline.contains("segue"), "{offline}");
+        assert!(after.contains("nova"));
+        assert!(!after.contains("termina") && !after.contains("apagada"), "{after}");
+    }
+
+    #[test]
+    fn watch_reconecta_nas_linhas_e_conta_so_o_que_mudou() {
+        let (_, after) = watch_through_restart(Mode::Lines);
+        let lines: Vec<&str> = after.lines().collect();
+        assert_eq!(lines.len(), 3, "{after}");
+        assert!(lines[0].contains("concluída") && lines[0].contains("termina"), "{after}");
+        assert!(lines[1].contains("rodando") && lines[1].contains("nova"), "{after}");
+        assert!(lines[2].contains("falhou") && lines[2].contains("segue"), "{after}");
+    }
+
+    #[test]
+    fn watch_reconecta_no_json_so_com_tarefas_na_saida() {
+        let (before, after) = watch_through_restart(Mode::Json);
+        let read = |text: &str| -> Vec<(String, TaskStatus)> {
+            text.lines().map(|l| serde_json::from_str::<Task>(l).unwrap()).map(|t| (t.spec.prompt, t.status)).collect()
+        };
+        assert_eq!(read(&before).len(), 3);
+        assert_eq!(read(&after), [
+            ("termina".to_owned(), TaskStatus::Completed),
+            ("nova".to_owned(), TaskStatus::Running),
+            ("segue".to_owned(), TaskStatus::Failed),
+        ]);
+    }
+
+    #[tokio::test]
+    async fn watch_sem_daemon_na_abertura_continua_sendo_erro() {
+        let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+        let client = Client::with_token(&addr, av_daemon::TEST_TOKEN);
+        let mut watch = Watch { all: false, limit: 20, mode: Mode::Json, out: Vec::new(), state: State::default() };
+        let err = tokio::time::timeout(Duration::from_secs(5), watch.run(&client)).await.unwrap().unwrap_err();
+        assert!(err.to_string().contains("av daemon"), "{err}");
     }
 }

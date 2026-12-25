@@ -1675,6 +1675,11 @@ pub fn watch_frame(
     out
 }
 
+/// O quadro do `av watch` sem conexão. Sai sem as tarefas: as da última leitura pareceriam ainda rodando.
+pub fn watch_offline(addr: &str) -> String {
+    format!("av watch · sem conexão com o daemon em {addr} · tentando de novo · Ctrl+C sai\n")
+}
+
 /// Prepara um quadro para redesenhar a tela no lugar: volta o cursor ao início, apaga o resto de
 /// cada linha e o que sobrar embaixo (sem limpar a tela inteira, que pisca).
 pub fn screen(frame: &str) -> String {

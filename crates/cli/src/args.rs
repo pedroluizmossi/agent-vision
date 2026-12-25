@@ -2,7 +2,7 @@
 //! etiquetas (`+bug -refactor`) e as cópias de uma tarefa para `--also`.
 
 use anyhow::bail;
-use av_core::{AgentKind, TaskSpec};
+use av_core::{AgentKind, TaskSpec, TaskStatus};
 use chrono::{DateTime, Days, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 
 /// Formatos de data e hora aceitos em `--at`, no fuso local.
@@ -169,6 +169,33 @@ pub fn parse_event_kind(text: &str) -> Result<EventFilter, String> {
         "result" => EventFilter::Result,
         other => return Err(format!("tipo desconhecido: {other} (use user, message, thinking, tool, error ou result)")),
     })
+}
+
+/// `av logs -n`: de 1 ao teto de `events?tail=` no daemon, que cortaria um número maior sem avisar.
+pub fn parse_tail(text: &str) -> Result<usize, String> {
+    const MAX: usize = 1000;
+    text.trim()
+        .parse()
+        .ok()
+        .filter(|n| (1..=MAX).contains(n))
+        .ok_or_else(|| format!("quantidade inválida: {text} (use de 1 a {MAX}; sem -n saem todos os eventos)"))
+}
+
+/// Status que `av ps --status` aceita.
+pub fn parse_status(text: &str) -> Result<TaskStatus, String> {
+    text.trim().to_ascii_lowercase().parse().map_err(|e| {
+        format!("{e} (use queued, running, waiting, blocked, review, completed, failed ou cancelled)")
+    })
+}
+
+/// Etiqueta de `av ps --label`, normalizada como no daemon. Vazia é erro: o daemon a trataria como sem filtro.
+pub fn parse_label(text: &str) -> Result<String, String> {
+    av_core::normalize_label(text)?.ok_or_else(|| "a etiqueta está vazia".into())
+}
+
+/// Os `n` últimos itens da lista.
+pub fn last<T>(mut list: Vec<T>, n: usize) -> Vec<T> {
+    list.split_off(list.len().saturating_sub(n))
 }
 
 /// Se o evento entra em `av logs`: depois de `since` e de um dos tipos pedidos (vazio: todos).
@@ -508,6 +535,27 @@ mod tests {
         assert!(!keep_event(&msg, cutoff, &[EventFilter::Error, EventFilter::Tool]));
         assert!(keep_event(&tool, None, &[EventFilter::Tool]));
         assert!(parse_event_kind("nada").is_err());
+    }
+
+    #[test]
+    fn cauda_vai_de_um_ao_teto_do_daemon() {
+        assert_eq!(parse_tail("20"), Ok(20));
+        assert_eq!(parse_tail("1000"), Ok(1000));
+        for bad in ["0", "1001", "-3", "x"] {
+            assert!(parse_tail(bad).unwrap_err().contains("de 1 a 1000"), "{bad}");
+        }
+        assert_eq!(last(vec![1, 2, 3], 2), [2, 3]);
+        assert_eq!(last(vec![1], 5), [1]);
+    }
+
+    #[test]
+    fn status_e_etiqueta_invalidos_dizem_o_que_vale() {
+        assert_eq!(parse_status("Failed"), Ok(TaskStatus::Failed));
+        let err = parse_status("done").unwrap_err();
+        assert!(err.contains("done") && err.contains("completed"), "{err}");
+        assert_eq!(parse_label("Novo Item").unwrap(), "novo-item");
+        assert!(parse_label(" ").unwrap_err().contains("vazia"));
+        assert!(parse_label("com/barra").is_err());
     }
 
     #[test]
