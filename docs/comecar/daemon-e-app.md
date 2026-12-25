@@ -135,6 +135,10 @@ confira:
 | O `DISPLAY` está definido | `echo $DISPLAY` mostra algo como `:1` | Instale o XWayland (Arch/Manjaro: `xorg-xwayland`; Ubuntu: `xwayland`), ligue-o no compositor e entre de novo na sessão. |
 | O XWayland está rodando | `pgrep -a Xwayland` | Alguns compositores só o sobem quando um app conecta. Se ele não subir, entre de novo na sessão. |
 | O socket existe | `ls -l /tmp/.X11-unix/` tem o `X1` do `DISPLAY=:1` | Alguém apagou o arquivo com o XWayland no ar. Entre de novo na sessão. |
+| O servidor aceita a conexão | Abra o app por um terminal: antes do erro aparece a mensagem da libX11, como `Authorization required` | O `XAUTHORITY` aponta para um arquivo de outra sessão, ou o app roda como outro usuário. Abra-o pela sessão atual, com o mesmo usuário dela. |
+
+Outras falhas na abertura, como um `AV_ADDR` inválido, mostram o mesmo aviso, e o detalhe sai no terminal. Abrir o app
+com ele já aberto não é uma falha: a segunda execução termina sem aviso.
 
 O daemon não depende do display: com o app fechado, `av daemon` e a CLI continuam funcionando.
 

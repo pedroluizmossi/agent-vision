@@ -9,6 +9,9 @@
 //! - **A conexão da conferência só fecha depois que o GTK abre a dele**: um servidor sem outros clientes reinicia, ou
 //!   termina (`-terminate`, comum no XWayland sob demanda), quando o último sai.
 //! - Na dúvida (sem libX11, sem thread), o app segue e o GTK decide.
+//! - **O que pode falhar roda antes do Tauri**, também a configuração do daemon (`daemon_config`, no `main.rs`): um erro no
+//!   `setup` vira um panic, e encerrar o CEF no meio da abertura pode derrubar o processo.
+//! - **Abrir o app de novo não é falha** (`already_open`): o CEF avisa a instância que já está no ar e se recusa a iniciar.
 //! - **A notificação vem por último e tem prazo**: ela vai pelo D-Bus, que também pode faltar, e nunca segura o erro.
 
 use std::process::ExitCode;
@@ -28,6 +31,15 @@ pub fn fail(reason: &str, detail: Option<&dyn std::fmt::Debug>) -> ExitCode {
         tracing::warn!("não deu para mostrar a notificação do erro: {e}");
     }
     ExitCode::FAILURE
+}
+
+/// O `build` falhou porque o app já está aberto? O CEF passou o pedido para a primeira instância, e o erro do Tauri é o
+/// mesmo de um CEF que não iniciou: só o código de saída os separa.
+pub fn already_open(error: &tauri::Error) -> bool {
+    use tauri_runtime_cef::cef::{get_exit_code, sys::cef_resultcode_t::CEF_RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED};
+    // Nos outros erros o CEF nem chegou a iniciar, e o código só vale depois disso.
+    matches!(error, tauri::Error::Runtime(tauri_runtime::Error::WebviewRuntimeNotInstalled))
+        && get_exit_code() == CEF_RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED as i32
 }
 
 #[cfg(target_os = "linux")]
