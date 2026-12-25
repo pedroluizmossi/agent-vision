@@ -98,6 +98,7 @@ O processo da CLI que fica aberto entre os turnos de uma tarefa (ver
 | `AV_STDIO_IDLE_SECS` | `600` | Segundos sem uso até o daemon encerrar o processo de uma conexão stdio; o próximo uso abre outro. `0` vale o padrão (`stdio_idle_secs` de `GET /api/system`). | sim |
 | `AV_CLAUDE_PLAN_TOOLS` | `1` | Com `0`, o Claude Code fica sem a ferramenta de plano (a `update_plan` do agent-vision ou, sem o MCP da tarefa, o `TaskCreate` e o `TaskUpdate` da CLI), de onde sai o [plano à vista](../guias/app/tarefa.md#plano-do-agent). |
 | `AV_AGENT_PLAN` | `1` | Com `0`, os agents deixam de ser orientados a manter o [plano à vista](../guias/app/tarefa.md#plano-do-agent) em trabalho com várias etapas, e o Codex fica sem a ferramenta `update_plan`, que ele não oferece por padrão. | sim |
+| `AV_PANEL_FIXES` | `2` | Quantas vezes seguidas o agent-vision pede ao agent que corrija um [painel](paineis.md) com erro, de 0 a 5. Cada pedido é um turno a mais. Com `0`, só o app avisa. | sim |
 | `AV_AGENT_QUESTIONS` | `1` | Com `0`, as tarefas suas deixam de receber a orientação de [deixar uma pergunta](../guias/app/tarefa.md#perguntas-do-agent) quando uma escolha é sua, e as ferramentas `question_*`. As subtarefas continuam perguntando a quem as delegou. | sim |
 | `AV_TOOL_OUTPUT_CHARS` | `16000` | Caracteres guardados de cada saída de ferramenta; o que passa é cortado e a conversa mostra o tamanho original. Valores maiores aumentam o banco. |
 

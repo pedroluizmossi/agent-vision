@@ -81,7 +81,7 @@ fn no_mentions(text: &str) -> String {
 pub fn body(task: &Task) -> String {
     let mut out = format!("## Pedido\n\n{}\n", no_mentions(&clip(&task.spec.prompt, MAX_PROMPT_CHARS)));
     if let Some(summary) = task.summary.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        out.push_str(&format!("\n## Resultado\n\n{}\n", no_mentions(&clip(summary, MAX_SUMMARY_CHARS))));
+        out.push_str(&format!("\n## Resultado\n\n{}\n", no_mentions(&clip(&crate::panels::to_text(summary), MAX_SUMMARY_CHARS))));
     }
     let model = task.model_used.as_deref().or(task.spec.model.as_deref()).filter(|m| !m.is_empty());
     out.push_str(&format!(

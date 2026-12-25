@@ -156,7 +156,7 @@ fn task_text(task: &Task) -> String {
             } else {
                 "Motivo do fim"
             };
-            out.push_str(&format!("\n\n{label}:\n{}", clip(summary, MAX_INPUT)));
+            out.push_str(&format!("\n\n{label}:\n{}", clip(&av_core::panels::to_text(summary), MAX_INPUT)));
         }
         None => out.push_str("\n\nSem resposta ainda."),
     }

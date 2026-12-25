@@ -41,7 +41,7 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 /// Barato o bastante para a CLI usar como "o daemon está no ar?" e para a aba Sistema reler.
-/// É a única rota sem credencial; sem o token mestre (também com um token com escopo) só diz que está
+/// Responde sem credencial; sem o token mestre (também com um token com escopo) só diz que está
 /// no ar e a versão. Com ele vai também o que muda a toda hora (tarefas, ouvintes, terminais e serviços),
 /// para a aba Sistema não precisar reler `GET /api/system`, que quase não muda.
 async fn health(State(s): State<AppState>, caller: Option<Extension<Caller>>) -> Json<serde_json::Value> {
@@ -179,7 +179,7 @@ const PANEL_ENV: &[&str] = &[
     "AV_SESSION_SCAN_SECS", "AV_SESSION_WATCH_SECS", "AV_WORK_WATCH_SECS", "AV_BOT_PR_WATCH_SECS",
     "AV_TASK_PR_WATCH_SECS", "AV_SCHEDULES",
     "AV_SERVICE_STOP_SECS", "AV_SERVICE_HEALTH_SECS", "AV_TASK_SERVICES_MAX", "AV_JDK_DIRS",
-    "AV_CREDENTIAL_TTL_SECS", "AV_STDIO_IDLE_SECS", "AV_TOOL_OUTPUT_CHARS", "AV_CLAUDE_PLAN_TOOLS", "AV_AGENT_PLAN", "AV_AGENT_QUESTIONS",
+    "AV_CREDENTIAL_TTL_SECS", "AV_STDIO_IDLE_SECS", "AV_TOOL_OUTPUT_CHARS", "AV_CLAUDE_PLAN_TOOLS", "AV_AGENT_PLAN", "AV_AGENT_QUESTIONS", "AV_PANEL_FIXES",
     "AV_CLAUDE_HOMES", "AV_LIMITS_DIR",
     "AV_BENCHMARKS_TTL_HOURS",
 ];
@@ -214,6 +214,8 @@ struct SystemInfo {
     limits: av_core::Limits,
     /// Os três que o usuário muda no app: faixa, o que está salvo e o que o ambiente trava.
     subtask_limits: av_core::manager::SubtaskLimits,
+    /// As tarefas novas aprendem a montar painéis (`PUT /api/panels`).
+    panels: bool,
     /// As suítes fixas que conferem as entregas (`check` do projeto e do plano), com o comando por extenso.
     check_suites: Vec<serde_json::Value>,
     editor: String,
@@ -244,6 +246,8 @@ struct SystemInfo {
     agent_plan: bool,
     /// As tarefas do usuário aprendem a deixar perguntas para ele (`AV_AGENT_QUESTIONS`).
     agent_questions: bool,
+    /// Correções seguidas de um painel (`AV_PANEL_FIXES`).
+    panel_fixes: u32,
     skills_dir: String,
     /// Pastas extras de JDKs das sugestões de serviço (`AV_JDK_DIRS`), além dos lugares conhecidos.
     jdk_dirs: Vec<String>,
@@ -296,6 +300,7 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         },
     };
     let shell = av_core::shell::Shell::current();
+    let panels = blocking(&s.manager, |m| m.panels_enabled()).await?;
     let subtask_limits = blocking(&s.manager, |m| m.subtask_limits()).await?;
     Ok(Json(SystemInfo {
         version: env!("CARGO_PKG_VERSION"),
@@ -310,6 +315,7 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         mcp_url: s.manager.orchestration_url().map(str::to_owned),
         limits: s.manager.limits(),
         subtask_limits,
+        panels,
         check_suites: s.manager.check_suites().into_iter().map(|(value, label)| json!({ "value": value, "label": label })).collect(),
         editor: s.system.editor.join(" "),
         editor_source: editor_source(),
@@ -331,6 +337,7 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         claude_plan_tools: av_core::adapters::claude_plan_tools(),
         agent_plan: av_core::adapters::agent_plan(),
         agent_questions: av_core::adapters::agent_questions(),
+        panel_fixes: av_core::adapters::panel_fixes(),
         skills_dir: s.manager.skills_dir().display().to_string(),
         jdk_dirs: av_core::service_profiles::jdk::configured_dirs().iter().map(|p| p.display().to_string()).collect(),
         plugins_dir: s.plugins.dir().map(|p| p.display().to_string()),

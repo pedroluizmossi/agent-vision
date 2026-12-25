@@ -1,3 +1,4 @@
+import { panelsAsText } from "@/lib/agent-panel-text";
 import type { TFunction } from "i18next";
 import type { FileDiff, Task } from "@/api";
 
@@ -7,7 +8,7 @@ const MAX_SUMMARY = 3000;
 /** Prompt de uma tarefa nova que continua esta: pedido, resultado, branch e arquivos alterados. */
 export function followUpPrompt(task: Task, files: Pick<FileDiff, "path" | "additions" | "deletions">[], t: TFunction): string {
   const parts = [t("followUp.intro"), "", t("followUp.request"), task.prompt.trim()];
-  const summary = task.summary?.trim();
+  const summary = panelsAsText(task.summary?.trim() ?? "");
   if (summary) {
     parts.push("", t("followUp.result"), summary.length > MAX_SUMMARY ? `${summary.slice(0, MAX_SUMMARY)}…` : summary);
   }

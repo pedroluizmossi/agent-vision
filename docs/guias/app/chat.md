@@ -76,6 +76,11 @@ Ao enviar, o app consulta o daemon de novo e inclui o contexto na mensagem que o
 no histórico. Se a consulta falhar, confira as referências e tente de novo. Para uma mensagem na fila, vale
 o contexto do momento em que ela entrou na fila.
 
+## Painéis na resposta
+
+O agent pode montar tabelas, gráficos e formulários dentro da resposta. É experimental e vem desligado:
+ligue em **Configurações → Conversa** e veja [Painéis montados pelo agent](../../referencia/paineis.md).
+
 ## Detalhes da conversa
 
 O painel à direita da tela de chat (o botão no cabeçalho da conversa abre e fecha; o app lembra a escolha) traz o

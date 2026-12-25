@@ -525,6 +525,8 @@ export interface MessageOptions {
   effort?: string;
   /** Com a tarefa rodando, a mensagem espera o turno acabar em vez de ser recusada. */
   queue?: boolean;
+  /** O painel que a mensagem responde, com o que estava preenchido. */
+  panel?: { id: string; values: unknown };
 }
 
 export type BusMessage =
@@ -617,6 +619,8 @@ export interface SystemInfo {
   };
   /** Os limites de subtarefas que mudam pelo app: faixa, o que está salvo e o que o ambiente trava. */
   subtask_limits?: SubtaskLimits;
+  /** As tarefas novas aprendem a montar painéis. */
+  panels?: boolean;
   /** Editor de "Abrir no editor" (`AV_EDITOR`). */
   editor?: string;
   /** `env` quando veio de `AV_EDITOR`; `path`, o padrão do daemon. */
@@ -693,6 +697,8 @@ export interface SystemInfo {
   agent_plan?: boolean;
   /** As tarefas do usuário aprendem a deixar perguntas para ele (`AV_AGENT_QUESTIONS`). */
   agent_questions?: boolean;
+  /** Quantas vezes seguidas o daemon pede a correção de um painel (`AV_PANEL_FIXES`; 0: nunca). */
+  panel_fixes?: number;
   /** Biblioteca de skills (`AV_SKILLS_DIR` ou `skills` ao lado do banco). */
   skills_dir?: string;
 }
@@ -2078,6 +2084,10 @@ export const api = {
   update: (refresh = false) => request<UpdateStatus>(`/update${refresh ? "?refresh=true" : ""}`),
   releases: (refresh = false) => request<ReleaseList>(`/update/releases${refresh ? "?refresh=true" : ""}`),
   /** Só os campos enviados mudam; `null` volta ao padrão. */
+  /** Liga os painéis montados pelo agent para todo o sistema. */
+  savePanels: (enabled: boolean) => request<{ enabled: boolean }>("/panels", { method: "PUT", body: JSON.stringify({ enabled }) }),
+  /** A página isolada da prévia de um painel: fixa e sem credencial. */
+  previewFrame: () => `${base()}/preview-frame`,
   saveSubtaskLimits: (change: Partial<Record<keyof SubtaskLimits, number | null>>) =>
     request<SubtaskLimits>("/subtask-limits", { method: "PUT", body: JSON.stringify(change) }),
   saveResourceLimits: (settings: ResourceLimits) =>

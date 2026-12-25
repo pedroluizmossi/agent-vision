@@ -1,3 +1,4 @@
+import { panelsAsText } from "@/lib/agent-panel-text";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MessageCircleQuestionIcon } from "lucide-react";
@@ -31,7 +32,7 @@ export function SubtaskTalk({ task }: { task: Task }) {
         <MessageCircleQuestionIcon aria-hidden className="size-4" /> {t("question.title")}
       </span>
       <div data-question-text className={cx("min-w-0 break-words", long && (open ? "max-h-[40vh] overflow-y-auto" : "max-h-24 overflow-hidden"))}>
-        <Markdown text={task.summary} />
+        <Markdown text={panelsAsText(task.summary)} />
       </div>
       {long && (
         <Button onClick={() => setOpen(!open)} aria-expanded={open}

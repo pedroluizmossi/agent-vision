@@ -62,6 +62,12 @@ pub fn agent_questions() -> bool {
     *ON.get_or_init(|| std::env::var("AV_AGENT_QUESTIONS").map_or(true, |v| v.trim() != "0"))
 }
 
+/// Quantas vezes seguidas o daemon pede ao agent que corrija um painel (ADR 0066). `AV_PANEL_FIXES=0` desliga.
+pub fn panel_fixes() -> u32 {
+    static MAX: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *MAX.get_or_init(|| std::env::var("AV_PANEL_FIXES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(2).min(5))
+}
+
 /// Processo a ser executado. O prompt vai por stdin para não depender de
 /// escaping de argumentos (e para prompts que começam com `-`).
 #[derive(Debug, Clone)]
@@ -136,6 +142,8 @@ pub struct Turn {
     pub attachments: Vec<Attachment>,
     /// Entregas de subtarefas que este turno leva: foi o daemon que o abriu, não o usuário.
     pub deliveries: Vec<crate::model::DeliveryItem>,
+    /// Um painel da resposta anterior tem erro: foi o daemon que abriu este turno, para o agent corrigir.
+    pub panel: Option<crate::panels::Refused>,
     /// A sessão retomada é do Code Mode do Claude Code, que recusa continuá-la com ele desligado.
     pub code_mode: bool,
     /// A tarefa foi delegada por outra, que recebe a resposta final: o prompt de sistema ensina a perguntar.
@@ -154,6 +162,7 @@ impl Turn {
             orchestration: None,
             attachments: Vec::new(),
             deliveries: Vec::new(),
+            panel: None,
             code_mode: false,
             subtask: false,
             asks_user: false,
@@ -432,8 +441,9 @@ fn persona(spec: &TaskSpec, turn: &Turn) -> Option<String> {
     let shared = shared_guide(spec);
     let asking = if turn.subtask { Some(SUBTASK_GUIDE) } else { turn.asks_user.then_some(USER_GUIDE) };
     let plan = plan_guide(spec, turn);
+    let panels = spec.panels.then_some(crate::panels::GUIDE);
     let parts: Vec<&str> =
-        role.as_deref().into_iter().chain(non_empty(&spec.instructions)).chain(shared.as_deref()).chain(asking).chain(plan.as_deref()).collect();
+        role.as_deref().into_iter().chain(non_empty(&spec.instructions)).chain(shared.as_deref()).chain(asking).chain(plan.as_deref()).chain(panels).collect();
     (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 

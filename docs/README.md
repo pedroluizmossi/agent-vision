@@ -57,6 +57,7 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 
 - [CLI](referencia/cli.md) *(gerada)* · [Ferramentas MCP](referencia/mcp.md) *(gerada)* ·
   [Atalhos](referencia/atalhos.md) *(gerada)*
+- [Painéis na conversa](referencia/paineis.md): o que o agent pode montar na resposta e como ligar.
 - [API REST](referencia/api-rest.md) · [WebSocket](referencia/websocket.md)
 - [Formato dos workflows](referencia/workflows.md): o YAML de cada passo, as referências e as condições
 - [Plugins: manifesto e protocolo](referencia/plugins.md): o `plugin.toml`, o JSON-RPC, a ponte para a API,

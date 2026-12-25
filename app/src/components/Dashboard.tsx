@@ -1,3 +1,4 @@
+import { panelsAsText } from "@/lib/agent-panel-text";
 import { TaskByIdMenu } from "@/components/menus/TaskMenu";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -801,7 +802,7 @@ function TaskRow({
   const project = projectOf(task.cwd, projects);
   const price = costText(taskParts(task), useCostDisplay());
   const title = homeTitle(task);
-  const summary = task.summary && plainText(task.summary);
+  const summary = task.summary && plainText(panelsAsText(task.summary));
   const asked = questionText(task) ?? (task.asking ? summary : null);
   return (
     <li data-flip-id={task.id} className="av-enter border-line hover:bg-muted relative flex flex-wrap items-center gap-3 rounded-lg border p-3 transition-colors">

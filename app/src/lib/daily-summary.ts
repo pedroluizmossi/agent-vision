@@ -1,3 +1,4 @@
+import { panelsAsText } from "@/lib/agent-panel-text";
 import type { TFunction } from "i18next";
 import { taskCost, type CostDisplay } from "@/lib/cost";
 import { AGENT_LABEL, succeeded, type Project, type Task } from "@/api";
@@ -51,7 +52,7 @@ export function dailySummary(
     for (const task of list) {
       const mark = succeeded(task.status) ? "x" : " ";
       const state = succeeded(task.status) ? "" : ` _(${t(`task.status.${task.status}`)})_`;
-      const result = task.summary?.trim().split("\n", 1)[0].slice(0, 160);
+      const result = panelsAsText(task.summary?.trim() ?? "").split("\n", 1)[0].slice(0, 160);
       lines.push(`- [${mark}] ${taskTitle(task).split("\n", 1)[0]} — ${AGENT_LABEL[task.agent]}${state}${result ? `: ${result}` : ""}`);
     }
     lines.push("");

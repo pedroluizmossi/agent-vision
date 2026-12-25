@@ -52,7 +52,7 @@ fn standing(events: &[TaskEvent]) -> Vec<Said<'_>> {
     for e in events {
         match &e.kind {
             EventKind::UserMessage { text, message_id, .. } => found.push((e.seq, Some((text, message_id.as_deref())))),
-            EventKind::Delivery { .. } => found.push((e.seq, None)),
+            EventKind::Delivery { .. } | EventKind::PanelRefused { .. } => found.push((e.seq, None)),
             EventKind::Rewound { to, .. } => found.retain(|(seq, _)| seq < to),
             _ => {}
         }

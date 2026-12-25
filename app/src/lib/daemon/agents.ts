@@ -63,6 +63,15 @@ export function useSaveSubtaskLimits() {
   });
 }
 
+/** Liga ou desliga os painéis montados pelo agent, para todo o sistema. */
+export function useSavePanels() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: api.savePanels,
+    onSuccess: ({ enabled }) => qc.setQueryData<SystemInfo>(["system"], (info) => info && { ...info, panels: enabled }),
+  });
+}
+
 /** Intervalo da saúde (tarefas, ouvintes, gasto) enquanto a aba Sistema está aberta. */
 export const HEALTH_INTERVAL = 5000;
 

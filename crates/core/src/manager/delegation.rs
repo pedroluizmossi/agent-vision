@@ -146,6 +146,7 @@ impl Manager {
             .min(parent.spec.autonomy);
         let spec = |isolated| TaskSpec {
             shared_dirs: Vec::new(),
+            panels: false,
             agent,
             prompt: request.prompt.clone(),
             // A subtarefa vê o que o pai vê, inclusive quando ele próprio está numa worktree.

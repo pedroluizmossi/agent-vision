@@ -48,7 +48,7 @@ Checagens em `crates/daemon/src/lib.rs` (`guard`), aplicadas a todas as rotas, i
 - **Acesso da janela ao daemon**: o Chromium do app pergunta antes de uma página falar com outros programas
   do computador, e o daemon é um deles. O app libera esse acesso para si ao abrir, sem mostrar o pedido. A rede
   local e as outras permissões continuam perguntando, e a CSP limita a janela ao endereço do daemon.
-- **Credencial em toda rota** (ver abaixo), menos `GET /api/health`. Sem ela, `401` com
+- **Credencial em toda rota** (ver abaixo), menos `GET /api/health` e `GET /api/preview-frame`. Sem ela, `401` com
   `{"error": "...", "code": "unauthorized"}`.
 
 Não afrouxe essas checagens.
@@ -66,6 +66,10 @@ Decisão: [ADR 0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-iden
   cabeçalho: o app pede os subprotocolos `av.v1` e `av.token.<token>` (`Sec-WebSocket-Protocol`), e o
   daemon responde com `av.v1`. No `pnpm dev` pelo navegador, o proxy do Vite lê o arquivo e põe o
   cabeçalho, e o token não chega ao JavaScript. A comparação é em tempo constante.
+- **`GET /api/preview-frame` é livre**: devolve sempre a mesma página, sem dado nenhum. É nela que roda a prévia de HTML de um
+  [painel](../referencia/paineis.md), com o script do agent isolado: sem rede, sem armazenamento e sem acesso ao app.
+  **Limite conhecido:** se o script tenta abrir um site, o Chrome conecta ao servidor antes de barrar. Nenhum dado vai no pedido,
+  mas o nome do servidor pode aparecer numa consulta de DNS.
 - **`GET /api/health` é livre**: sem o token, só responde `ok` e a versão; com ele, o resto.
 - **Token por tarefa no MCP.** `/mcp/{task}` só aceita o token daquela tarefa, criado quando o turno
   abre e descartado quando ele acaba (e no desligamento), só em memória. A tarefa aberta no terminal

@@ -14,6 +14,7 @@ export function agentStartup(task: Task, events: readonly TaskEvent[], streaming
     switch (event.type) {
       case "terminal":
       case "cli_turn":
+      case "panel_refused":
         return null;
       case "user_message":
       case "delivery":

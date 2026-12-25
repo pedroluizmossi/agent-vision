@@ -210,6 +210,11 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   retroativo**: o que já existia quando ela foi ligada nunca dispara, e uma versão da demanda que já abriu
   execução não abre outra. Em `simulate`, nada inicia.
 - `orchestration_profiles.rs` (ADR 0046): perfis e etapas da orquestração (`per_task` e `on_finish`).
+- `panels.rs` + `manager/panels.rs` (ADR 0066): os painéis que o agent monta na resposta. O catálogo é o do app
+  (`app/src/components/json-render/catalog.ts`): mudou? Rode, em `app/`, `UPDATE_PANEL_CATALOG=1 pnpm vitest run src/json-render-catalog.test.ts`
+  e atualize `docs/referencia/paineis.md`. O que o app conserta sozinho não é erro ali. O texto que ensina o agent é o `panels/guide.md`, repetido na página
+  (um teste compara). **Nenhuma mensagem sai de um painel sem clique**, e HTML e script do agent só rodam no `Preview`, na página
+  isolada de `routes/panels.rs` do daemon: não afrouxe a CSP dela.
 - `handoff.rs` (ADR 0049): continuar a conversa em outra CLI. O que passa de uma para a outra vai nas instruções
   da tarefa nova, **como dado entre `<data>` e com teto de tamanho**.
 - `benchmarks.rs` (+ `benchmarks.rs` do daemon, que faz as chamadas): benchmarks e preços do Artificial Analysis,
@@ -230,7 +235,7 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
 
 - `lib.rs`: `router()` junta as rotas e aplica as camadas; `Config::from_env()`; a segurança (`guard`): só
   `127.0.0.1`, `Host` local (contra DNS rebinding), `Origin` numa lista permitida e o token mestre em toda
-  rota menos `GET /api/health` (`Authorization: Bearer`, ou o subprotocolo `av.token.<token>` no WebSocket;
+  rota menos `GET /api/health` e a página fixa `GET /api/preview-frame` (`Authorization: Bearer`, ou o subprotocolo `av.token.<token>` no WebSocket;
   os handlers de WebSocket respondem `.protocols(["av.v1"])`). **Não afrouxe essas checagens: o daemon
   executa processos com acesso ao disco.** Detalhes em `docs/conceitos/seguranca.md`. Nos testes,
   `Config::for_tests()` (com `TEST_TOKEN`) e o helper `call`, que manda o token.

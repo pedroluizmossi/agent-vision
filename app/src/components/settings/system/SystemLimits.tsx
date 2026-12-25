@@ -152,6 +152,11 @@ export function SessionRows({ info }: { info: SystemInfo }) {
           {t(info.agent_questions ? "settings.system.agentQuestionsOn" : "settings.system.agentQuestionsOff")}
         </SystemRow>
       )}
+      {info.panel_fixes != null && (
+        <SystemRow id="panelFixes">
+          {info.panel_fixes > 0 ? t("settings.system.panelFixesValue", { count: info.panel_fixes }) : t("settings.system.panelFixesOff")}
+        </SystemRow>
+      )}
       {info.tool_output_chars != null && (
         <SystemRow id="toolOutput">{t("settings.system.toolOutputValue", { count: info.tool_output_chars })}</SystemRow>
       )}

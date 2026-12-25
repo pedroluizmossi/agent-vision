@@ -44,6 +44,7 @@ fn manager(bin: PathBuf) -> Manager {
 fn spec() -> TaskSpec {
     TaskSpec {
         shared_dirs: Vec::new(),
+        panels: false,
         agent: AgentKind::ClaudeCode,
         prompt: "diga oi".into(),
         cwd: std::env::temp_dir().display().to_string(),

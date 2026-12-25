@@ -98,6 +98,7 @@ export const SYSTEM_FIELDS: readonly SystemField[] = [
   f("sessions", "claudePlanTools", "claudePlanTools", "AV_CLAUDE_PLAN_TOOLS", { keywords: "plano plan" }),
   f("sessions", "agentPlan", "agentPlan", "AV_AGENT_PLAN", { keywords: "plano plan passos steps", doc: "guias/app/tarefa.md#plano-do-agent" }),
   f("sessions", "agentQuestions", "agentQuestions", "AV_AGENT_QUESTIONS", { keywords: "perguntas questions", doc: "guias/app/tarefa.md#perguntas-do-agent" }),
+  f("sessions", "panelFixes", "panelFixes", "AV_PANEL_FIXES", { keywords: "painel painéis panel spec", doc: "referencia/paineis.md" }),
   f("sessions", "toolOutput", "toolOutput", "AV_TOOL_OUTPUT_CHARS"),
   f("sessions", "sessionScan", "sessionScan", "AV_SESSION_SCAN_SECS", { doc: `${ENV}#sessões-locais-e-contas` }),
   f("sessions", "sessionWatch", "sessionWatch", "AV_SESSION_WATCH_SECS", { doc: `${ENV}#sessões-locais-e-contas` }),

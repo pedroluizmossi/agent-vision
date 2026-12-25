@@ -410,6 +410,7 @@ impl Manager {
         }
         let spec = TaskSpec {
             shared_dirs: Vec::new(),
+            panels: false,
             agent: self.pick_agent(preset.as_ref(), &project)?,
             prompt: {
                 let asked = if prompt.is_empty() { MISSION_ONLY.to_owned() } else { prompt.clone() };

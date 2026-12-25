@@ -287,6 +287,7 @@ async fn continue_session(
     }
     let spec = TaskSpec {
         shared_dirs: Vec::new(),
+        panels: false,
         agent,
         prompt: body.prompt,
         cwd,
@@ -356,6 +357,7 @@ async fn hand_off(
     let instructions = av_core::handoff::handoff_instructions(from, title.as_deref(), &events);
     let spec = TaskSpec {
         shared_dirs: Vec::new(),
+        panels: false,
         agent: to,
         prompt: body.prompt,
         cwd,

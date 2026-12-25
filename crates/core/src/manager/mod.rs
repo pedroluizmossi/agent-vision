@@ -77,6 +77,8 @@
 //!   ao reabrir e no desligamento. As regras estão no `//!` de `live.rs`.
 //! - **Entregas** (`deliveries`, ADR 0022): o resultado de toda subtarefa invocada por `delegate`/`send` vai a
 //!   quem a invocou. As regras estão no `//!` de `manager/deliveries.rs`.
+//! - **Painéis com erro** (ADR 0066): o fim do turno confere os painéis da resposta e pode abrir outro para o agent
+//!   corrigir. As regras estão no `//!` de `manager/panels.rs`.
 //! - **Desligamento:** `Manager::shutdown` pede `end_session` aos processos vivos, encerra as CLIs pela árvore de
 //!   processos (`process::Tree`: o grupo no Unix, o Job Object no Windows) e liga `stopping`; o
 //!   `Runner` para sem gravar o fim do turno, e a tarefa fica `running` para a subida seguinte.
@@ -101,6 +103,7 @@ mod live;
 mod local_images;
 mod login;
 mod orchestration_profiles;
+mod panels;
 mod presets;
 mod project_clone;
 mod projects;
@@ -724,6 +727,13 @@ impl Manager {
                 store.append_event(&crate::model::TaskEvent {
                     task_id: task.id, seq, ts: Utc::now(), kind: crate::model::EventKind::Terminal { open: false },
                 })?;
+                task.finished_at = Some(Utc::now());
+                task.waiting = None;
+                store.close_turn(&mut task, TaskStatus::Completed, None, None)?;
+                continue;
+            }
+            // Só a correção de um painel ficou pela metade: o trabalho já estava pronto, e o resultado continua gravado.
+            if matches!(store.turn_messages(task.id)?.first().map(|e| &e.kind), Some(crate::model::EventKind::PanelRefused { .. })) {
                 task.finished_at = Some(Utc::now());
                 task.waiting = None;
                 store.close_turn(&mut task, TaskStatus::Completed, None, None)?;

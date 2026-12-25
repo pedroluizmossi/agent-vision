@@ -95,6 +95,14 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
                 let _ = writeln!(out);
                 last_speaker = "";
             }
+            EventKind::PanelRefused { problems, .. } => {
+                let _ = writeln!(out, "> _O painel tinha erro, e o agent-vision pediu a correção:_");
+                for problem in problems {
+                    let _ = writeln!(out, "> - {problem}");
+                }
+                let _ = writeln!(out);
+                last_speaker = "";
+            }
             EventKind::Rewound { .. } => {
                 let _ = writeln!(out, "> _A conversa voltou a uma mensagem anterior: o que veio depois dela, até aqui, saiu do contexto do agent._\n");
                 last_speaker = "";
@@ -111,7 +119,7 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
                     let _ = writeln!(out, "## {}\n", task.spec.agent.label());
                     last_speaker = "agent";
                 }
-                let _ = writeln!(out, "{}\n", text.trim());
+                let _ = writeln!(out, "{}\n", crate::panels::to_text(text).trim());
             }
             EventKind::Thinking { text } if options.thinking => {
                 let quoted: Vec<String> = text.trim().lines().map(|l| format!("> {l}")).collect();
@@ -152,7 +160,7 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
         }
     }
     if let Some(summary) = task.summary.as_deref().filter(|s| !s.trim().is_empty()) {
-        let _ = writeln!(out, "## Resultado\n\n{}\n", summary.trim());
+        let _ = writeln!(out, "## Resultado\n\n{}\n", crate::panels::to_text(summary).trim());
     }
     out.trim_end().to_owned() + "\n"
 }

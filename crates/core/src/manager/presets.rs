@@ -416,6 +416,7 @@ impl Manager {
         let preset_id = input.preset_id.filter(|id| self.presets().is_ok_and(|all| all.iter().any(|p| p.id == *id)));
         let spec = TaskSpec {
             shared_dirs: Vec::new(),
+            panels: false,
             agent: input.agent,
             prompt: input.prompt,
             cwd: project.path,

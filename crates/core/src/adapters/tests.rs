@@ -88,6 +88,7 @@ pub(crate) mod tests {
     pub(crate) fn spec(agent: AgentKind) -> TaskSpec {
         TaskSpec {
             shared_dirs: Vec::new(),
+            panels: false,
             agent,
             prompt: "--faça algo".into(),
             cwd: "/tmp".into(),
@@ -297,6 +298,7 @@ pub(crate) mod tests {
             orchestration: None,
             attachments: vec![],
             deliveries: Vec::new(),
+            panel: None,
             code_mode: false,
             subtask: false,
             asks_user: false,
@@ -564,6 +566,7 @@ mod token_tests {
                 Attachment { name: "b.jpg".into(), path: "/dados/attachments/t/b.jpg".into(), mime: "image/jpeg".into() },
             ],
             deliveries: Vec::new(),
+            panel: None,
             code_mode: false,
             subtask: false,
             asks_user: false,

@@ -1,3 +1,4 @@
+import { panelsAsText } from "@/lib/agent-panel-text";
 import { MenuItem } from "@ui-sdk/react/menu";
 import { TaskMenu } from "@/components/menus/TaskMenu";
 import { useMemo, useState, type ReactNode } from "react";
@@ -234,7 +235,7 @@ function FailedRow({ task }: { task: Task }) {
   return (
     <li aria-label={name} className="flex min-w-0 flex-col gap-1 px-2 py-1.5">
       <TaskLink task={task} />
-      {task.summary && <p className="text-muted-fg line-clamp-2 px-1 text-xs">{task.summary}</p>}
+      {task.summary && <p className="text-muted-fg line-clamp-2 px-1 text-xs">{panelsAsText(task.summary)}</p>}
       <div className="px-1">
         <Confirm
           trigger={<><RotateCcwIcon aria-hidden className="size-3.5" /> {t("reviewQueue.retry")}</>}

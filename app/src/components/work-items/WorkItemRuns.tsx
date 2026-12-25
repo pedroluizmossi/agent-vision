@@ -1,3 +1,4 @@
+import { panelsAsText } from "@/lib/agent-panel-text";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
@@ -75,7 +76,7 @@ function RunRow({ task, projects, now }: { task: Task; projects: Project[]; now:
     task.started_at && (task.turns > 1 ? t("workItems.lastTurn", { time: duration(task, now) }) : duration(task, now)),
     costText(taskParts(task), mode),
   ].filter(Boolean).join(" · ");
-  const summary = task.summary ? plainText(task.summary) : "";
+  const summary = task.summary ? plainText(panelsAsText(task.summary)) : "";
   return (
     <li>
       <Link

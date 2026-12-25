@@ -482,7 +482,7 @@ struct AppState {
     allowed_origins: std::sync::Arc<Vec<String>>,
     check_host: bool,
     addr: std::net::SocketAddr,
-    /// Token mestre: o `guard` exige em toda rota, menos `/api/health` e o MCP (que tem token por tarefa).
+    /// Token mestre: o `guard` exige em toda rota, menos `/api/health`, `/api/preview-frame` e o MCP (que tem token por tarefa).
     token: std::sync::Arc<str>,
     /// Último uso de cada token com escopo, para gravar `last_used_at` no máximo uma vez por minuto.
     api_token_uses: std::sync::Arc<routes::tokens::Uses>,
@@ -658,6 +658,7 @@ pub(crate) fn router_parts(
         .merge(routes::assistant::routes())
         .merge(routes::ws::routes())
         .merge(routes::jobs::routes())
+        .merge(routes::panels::routes())
         .merge(routes::work::routes())
         .merge(work_watch::routes())
         .merge(service_assist::routes())
@@ -718,7 +719,7 @@ async fn version_header(mut resp: Response) -> Response {
 /// - `Host` local (bloqueia DNS rebinding) quando ouvindo em loopback;
 /// - `Origin` ausente (CLI) ou numa lista conhecida (bloqueia sites quaisquer no navegador);
 /// - credencial (`Authorization: Bearer`, ou o subprotocolo `av.token.<token>` num pedido de
-///   WebSocket) em toda rota, menos `GET /api/health`: o token mestre ([`scopes::Caller::Master`]) ou
+///   WebSocket) em toda rota, menos `GET /api/health` e `GET /api/preview-frame`: o token mestre ([`scopes::Caller::Master`]) ou
 ///   um token com escopo ([`scopes::Caller::External`]), que vira a extensão [`scopes::Caller`] do
 ///   pedido para [`scopes::enforce`] conferir a rota; em `/mcp/{task}`, só o token daquela tarefa, e
 ///   os outros são recusados ali.
@@ -759,13 +760,14 @@ async fn guard(State(state): State<AppState>, mut req: Request, next: Next) -> R
     if matches!(req.extensions().get::<scopes::Caller>(), Some(scopes::Caller::Plugin { .. })) {
         return next.run(req).await;
     }
-    let health = path == "/api/health" && req.method() == Method::GET;
+    // A saúde e a página fixa da prévia (`routes/panels.rs`), que não tem nada do daemon.
+    let open = matches!(path, "/api/health" | "/api/preview-frame") && req.method() == Method::GET;
     req.extensions_mut().remove::<scopes::Caller>();
     match caller_from(&state, req.headers()) {
         Some(caller) => {
             req.extensions_mut().insert(caller);
         }
-        None if health => {}
+        None if open => {}
         None => return unauthorized(),
     }
     next.run(req).await

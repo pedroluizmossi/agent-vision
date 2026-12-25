@@ -47,6 +47,10 @@ struct Runner {
     gated: bool,
     /// O item planejado aceitou o fim do turno (`finish_work`).
     work_done: bool,
+    /// Num turno que corrige um painel, o resultado que a tarefa já tinha.
+    before_fix: Option<Option<String>>,
+    /// A correção do painel não terminou: a tarefa voltou ao que era.
+    fix_failed: bool,
     /// O turno leva entregas e a CLI ainda não escreveu nada.
     unconfirmed: bool,
     /// O turno foi aberto pela CLI da sessão viva, sem mensagem (`Manager::open_cli_turn`): não espera nada, só lê.
@@ -310,6 +314,8 @@ impl Manager {
             ticket,
             gated: start.gated,
             work_done: false,
+            before_fix: None,
+            fix_failed: false,
             unconfirmed: !start.deliveries.is_empty(),
             cli_turn,
             keeps_token: false,
@@ -352,6 +358,7 @@ impl Runner {
     /// O turno inteiro e, quando ele acaba, os avisos de fim de subtarefa: para o pai desta tarefa
     /// (ela terminou) e para ela mesma (parou, e alguma subtarefa dela pode já ter terminado).
     async fn run(mut self, program: PathBuf, cancel: oneshot::Receiver<()>) {
+        self.before_fix = self.turn.panel.as_ref().map(|_| self.task.summary.clone());
         self.turn(program, cancel).await;
         // Qualquer que seja o fim do turno (concluído, cancelado, desligamento), a CLI não está mais
         // aberta e o token do MCP desta tarefa deixa de valer. Na sessão viva, o token cai com o processo.
@@ -363,7 +370,7 @@ impl Runner {
         if self.mgr.stopping() || !self.task.status.is_idle() {
             return;
         }
-        off_runtime(|| self.mgr.turn_ended(&self.task, self.work_done));
+        off_runtime(|| self.mgr.turn_ended_with(&self.task, self.work_done, !self.fix_failed));
     }
 
     async fn turn(&mut self, program: PathBuf, mut cancel: oneshot::Receiver<()>) {
@@ -389,7 +396,7 @@ impl Runner {
             return self.end_waiting(TaskStatus::Cancelled, Some("o plano foi pausado ou a atribuição mudou durante a espera".into()));
         }
         // Só o turno que responde ao usuário libera o conserto depois do diagnóstico.
-        let by_user = !self.cli_turn && !self.recovering && self.turn.deliveries.is_empty();
+        let by_user = !self.cli_turn && !self.recovering && self.turn.deliveries.is_empty() && self.turn.panel.is_none();
         if let Err(error) = self.mgr.begin_work(id, by_user) {
             tracing::error!(task = %id, %error, "não foi possível registrar o início do trabalho");
         }
@@ -827,11 +834,15 @@ impl Runner {
         // A segunda abertura após perder a sessão ainda responde à mesma mensagem.
         if !self.cli_turn && !self.missing_session {
             // No modo por turno a CLI não recebe o id: sem ele no log, o app não oferece voltar a esta mensagem.
-            if self.turn.deliveries.is_empty() && self.mgr.live_enabled(spec.agent) {
+            if self.turn.deliveries.is_empty() && self.turn.panel.is_none() && self.mgr.live_enabled(spec.agent) {
                 self.turn.message_id = Some(Uuid::new_v4().to_string());
             }
             self.emit(match self.turn.deliveries.clone() {
                 items if !items.is_empty() => EventKind::Delivery { items },
+                _ if self.turn.panel.is_some() => {
+                    let crate::panels::Refused { problems, panels, attempt, max } = self.turn.panel.clone().expect("conferido acima");
+                    EventKind::PanelRefused { problems, panels, attempt, max }
+                }
                 _ => EventKind::UserMessage {
                     text: self.turn.prompt.clone(), attachments: self.turn.attachments.clone(), message_id: self.turn.message_id.clone(),
                 },
@@ -1833,7 +1844,7 @@ impl Runner {
         let mut text = self.task.summary.clone().unwrap_or_default();
         for event in events.iter().rev() {
             match &event.kind {
-                EventKind::UserMessage { .. } | EventKind::Rewound { .. } | EventKind::Delivery { .. } | EventKind::Status { .. } => break,
+                EventKind::UserMessage { .. } | EventKind::Rewound { .. } | EventKind::Delivery { .. } | EventKind::PanelRefused { .. } | EventKind::Status { .. } => break,
                 EventKind::Stderr { line } => text.push_str(&format!("\n{line}")),
                 EventKind::Error { message } => text.push_str(&format!("\n{message}")),
                 EventKind::Result { text: Some(t), is_error: true, .. } => text.push_str(&format!("\n{t}")),
@@ -1875,6 +1886,10 @@ impl Runner {
 
     /// Fim do turno: grava o estado do trabalho, com o evento.
     fn finish(&mut self, status: TaskStatus) {
+        let status = match self.before_fix.take() {
+            Some(before) => self.end_fix(status, before),
+            None => status,
+        };
         self.task.waiting = None;
         self.task.retry = None;
         // O contexto deste turno, uma vez só: `Task.context` guarda só o último.
@@ -1892,6 +1907,27 @@ impl Runner {
         self.seq = seq;
         // A próxima da fila não espera o que vem depois do fim do turno.
         self.ticket = None;
+    }
+
+    /// O fim do turno que corrige um painel (ADR 0066). O trabalho já estava pronto, e um defeito na tela não o desfaz: se a
+    /// correção falha ou é interrompida, a tarefa volta ao que era; se dá certo, o resultado só troca o painel.
+    fn end_fix(&mut self, status: TaskStatus, before: Option<String>) -> TaskStatus {
+        let wrong = self.turn.panel.as_ref().map(|refused| refused.panels.clone()).unwrap_or_default();
+        if status.succeeded() {
+            // Sem texto novo, o que está em `summary` ainda é o de antes.
+            if let (Some(before), Some(fix)) = (&before, &self.task.summary)
+                && before != fix
+            {
+                self.task.summary = Some(crate::panels::replace_panels(before, &wrong, fix));
+            }
+            return status;
+        }
+        self.fix_failed = true;
+        self.task.summary = before;
+        self.task.failure = None;
+        self.task.exit_code = None;
+        self.emit(EventKind::Notice { text: "A correção do painel não terminou. O resultado da tarefa continua o mesmo.".into() });
+        TaskStatus::Completed
     }
 
     fn park(&self, parked: bool) {

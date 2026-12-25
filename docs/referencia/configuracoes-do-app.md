@@ -228,6 +228,9 @@ ou digite um id. Os modelos bloqueados aparecem com um botão para desbloquear c
 
 ### Conversa
 
+**Deixar os agents montarem painéis** **(daemon)**, desligado: o agent pode responder com gráficos, tabelas e formulários. Vale
+para todo o sistema, nas tarefas e conversas novas. Veja [Painéis montados pelo agent](paineis.md).
+
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Ferramentas na conversa** | Fechadas, Abertas | Fechadas | como os blocos de chamadas de ferramenta da [conversa](../guias/app/tarefa.md#conversa-linha-do-tempo-e-comunicação) começam; o do trabalho atual abre sozinho |
