@@ -474,9 +474,13 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
             }
             let mut out = pretty(&brief(&task, usize::MAX));
             if task.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Active) {
-                let review = mgr.task_review(task.id).await?;
                 out.push_str("\n\n");
-                out.push_str(&diff_text(&review, None));
+                match mgr.task_review(task.id).await {
+                    Ok(review) => out.push_str(&diff_text(&review, None)),
+                    // A resposta da subtarefa vale sem o diff.
+                    Err(e @ ManagerError::StartUnknown(_)) => out.push_str(&format!("(diff indisponível: {e})")),
+                    Err(e) => return Err(e),
+                }
             }
             out
         }

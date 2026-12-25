@@ -210,6 +210,8 @@ impl Manager {
                 .map(|f| format!("--- {} (+{} -{})\n{}", f.path, f.additions, f.deletions, f.patch))
                 .collect::<Vec<_>>()
                 .join("\n"),
+            // O revisor roda na worktree e pode ver o histórico por conta própria.
+            Err(e @ git::GitError::StartUnknown) => format!("(diff indisponível: {e})"),
             Err(e) => {
                 tracing::warn!(task = %task.id, "sem diff para revisar: {e}");
                 return;

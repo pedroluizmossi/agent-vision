@@ -18,7 +18,7 @@ import { TAB_BAR_CLASS, TAB_BUTTON_CLASS, TAB_CLOSE_CLASS, TAB_WRAP_CLASS, middl
 import { askPrompt, projectRelative, type DelegatePrefill } from "@/lib/ask-agent";
 import { isApple } from "@/lib/keymap";
 import { runAction } from "@/lib/actions";
-import { isStartUnknown, useProjectChanges, useProjects, useTaskReview } from "@/lib/daemon";
+import { useProjectChanges, useProjects, useTaskReview } from "@/lib/daemon";
 import { projectOf } from "@/lib/projects";
 import { layoutStorage } from "@/lib/layout";
 import { useUserSettings } from "@/lib/settings-context";
@@ -212,7 +212,6 @@ export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: (
   const { t } = useTranslation();
   const { changes, workspace: { filesOpen, tab, active }, update } = files;
   const review = "query" in changes ? changes.query : null;
-  const listed = review && !isStartUnknown(review.error) ? review.data?.files : undefined;
   const open = (path: string, mode: FileTab["mode"]) => update((state) => openFile(state, path, mode));
 
   if (!filesOpen) return <aside id="task-files" hidden />;
@@ -246,9 +245,9 @@ export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: (
             <>
               {review.isPending && <p role="status" className="av-shimmer">{t("review.loading")}</p>}
               {review.isError && <p role="alert" className="text-failed text-sm">{review.error.message}</p>}
-              {listed?.length === 0 && <p className="text-muted-fg text-sm">{"empty" in changes && changes.empty}</p>}
+              {review.data?.files.length === 0 && <p className="text-muted-fg text-sm">{"empty" in changes && changes.empty}</p>}
               <ul>
-                {listed?.map((file) => {
+                {review.data?.files.map((file) => {
                   const target = {
                     ...fileActions(files, file.path),
                     open: () => open(file.path, file.change === "added" && files.available ? "view" : "diff"),

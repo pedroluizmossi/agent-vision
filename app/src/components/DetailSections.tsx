@@ -110,9 +110,8 @@ export function ChangesSection({ messages, git, projectId, projectRoot, cwd, tas
   const fromGit = reviewable && changes.length === 0;
   const review = useTaskReview(taskId ?? "", reviewable && (state.open || fromGit),
     4000, worktree?.state === "active" ? (state.open ? 4000 : 15_000) : false);
-  const unknownStart = isStartUnknown(review.error);
-  const reviewed = fromGit && !unknownStart ? review.data : undefined;
-  const reviewError = unknownStart ? review.error?.message : t("chat.gitChangesError");
+  const reviewed = fromGit ? review.data : undefined;
+  const reviewError = isStartUnknown(review.error) ? review.error?.message : t("chat.gitChangesError");
   const folder = worktree?.dir ?? cwd;
   const root = worktree?.path ?? projectRoot;
   const destination = worktree ? { taskId } : { projectId };

@@ -21,7 +21,7 @@ use git2::{
 };
 use serde::{Deserialize, Serialize};
 
-pub(crate) use start::start_point;
+pub(crate) use start::{mark_start, start_point};
 
 use crate::model::{TaskWorktree, WorktreeState};
 
@@ -357,6 +357,7 @@ pub fn create_worktree(cwd: &Path, dest: &Path, id: &str) -> Result<TaskWorktree
         branch: branch_name,
         base: head.id().to_string(),
         start: None,
+        trail: Vec::new(),
         commit: None,
         turn_base_tree: None,
         state: WorktreeState::Active,
@@ -521,8 +522,18 @@ pub fn review_since(wt: &TaskWorktree, tree_oid: &str) -> Result<TaskReview, Git
         let mut options = git2::MergeOptions::new();
         options.file_favor(git2::FileFavor::Theirs);
         let mut moved = repo.merge_trees(&old, &tree, &new, Some(&options))?;
-        if moved.has_conflicts() {
-            return Err(GitError::StartUnknown);
+        // Um lado apagou o que o outro mudou: também aqui vale a base nova.
+        let conflicts: Vec<_> = moved.conflicts()?.filter_map(|c| c.ok()).collect();
+        for conflict in conflicts {
+            let sides = [&conflict.ancestor, &conflict.our, &conflict.their].into_iter().flatten();
+            for path in sides.map(|entry| &entry.path).collect::<std::collections::BTreeSet<_>>() {
+                moved.conflict_remove(Path::new(&*String::from_utf8_lossy(path)))?;
+            }
+            if let Some(mut entry) = conflict.their {
+                // Os bits 12 e 13 são o estágio do conflito; zero é o arquivo resolvido.
+                entry.flags &= !0x3000;
+                moved.add(&entry)?;
+            }
         }
         tree = repo.find_tree(moved.write_tree_to(&repo)?)?;
     }
@@ -1890,6 +1901,10 @@ mod tests {
         git(&wt.path, &["merge", "-q", "--ff-only", "ajudante"]);
         assert_eq!(start_point(&wt).unwrap().to_string(), main);
         assert_eq!(paths(&review(&wt).unwrap()), ["ajuda.txt"]);
+        // O `update-ref` não diz para que serve: a base fica, e o diff mostra a mais.
+        commit(&repo, "b.txt", "b\n", "a main andou de novo");
+        git(&wt.path, &["update-ref", "refs/heads/av/base-ff", "main"]);
+        assert_eq!(start_point(&wt).unwrap().to_string(), main);
         remove_worktree(&wt).unwrap();
         fs::remove_dir_all(dir).unwrap();
     }
@@ -1927,16 +1942,17 @@ mod tests {
         git(&wt.path, &["reset", "-q", "--hard", "main"]);
         let log = Repository::open(&wt.path).unwrap().path().join("logs").join("HEAD");
         fs::remove_file(&log).unwrap();
-        // O projeto está noutra branch, que se separa antes: a `main` diz que há uma base mais adiante.
         save(&wt, "tarefa.txt", "t\n");
         fs::remove_file(&log).unwrap();
+        // Outra branch se separa mais adiante do que a `main`: não dá para saber qual delas é a base.
+        git(&wt.path, &["branch", "outra", "HEAD"]);
         assert!(matches!(review(&wt), Err(GitError::StartUnknown)));
         assert!(matches!(merge_check(&wt), Err(GitError::StartUnknown)));
-        // Com o projeto na `main`, a separação é uma só.
-        git(&dir.display().to_string(), &["checkout", "-q", "main"]);
+        git(&wt.path, &["branch", "-q", "-D", "outra"]);
         assert_eq!(start_point(&wt).unwrap().to_string(), main);
         assert_eq!(paths(&review(&wt).unwrap()), ["tarefa.txt"]);
         // E com tudo já integrado, o diff vazio esconderia o trabalho.
+        git(&dir.display().to_string(), &["checkout", "-q", "main"]);
         git(&dir.display().to_string(), &["merge", "-q", "--ff-only", "av/base-duvida"]);
         assert!(matches!(review(&wt), Err(GitError::StartUnknown)));
         remove_worktree(&wt).unwrap();
@@ -1956,5 +1972,228 @@ mod tests {
         assert_eq!(paths(&review_since(&wt, &foto).unwrap()), ["agora.txt"]);
         remove_worktree(&wt).unwrap();
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Projeto com a `main` num remoto e uma worktree que nasceu dela.
+    fn com_remoto(name: &str) -> (std::path::PathBuf, Repository, String, TaskWorktree) {
+        let (dir, repo) = repo_with_commit(name);
+        let remote = temp_dir("remoto").display().to_string();
+        git(&remote, &["init", "-q", "--bare", "-b", "main"]);
+        git(&dir.display().to_string(), &["remote", "add", "origin", &remote]);
+        git(&dir.display().to_string(), &["push", "-q", "origin", "main"]);
+        let wt = worktree(&dir, name);
+        (dir, repo, remote, wt)
+    }
+
+    /// Outra pessoa (ou o CI) grava um commit na branch do remoto.
+    fn commit_no_remoto(remote: &str, branch: &str, file: &str) {
+        let clone = temp_dir("clone").display().to_string();
+        git(&clone, &["clone", "-q", "-b", branch, remote, "."]);
+        fs::write(Path::new(&clone).join(file), "de fora\n").unwrap();
+        git(&clone, &["add", "-A"]);
+        git(&clone, &["commit", "-q", "-m", file]);
+        git(&clone, &["push", "-q", "origin", branch]);
+        fs::remove_dir_all(clone).unwrap();
+    }
+
+    fn assert_diff(wt: &TaskWorktree, expected: &[&str]) {
+        assert_eq!(paths(&review(wt).unwrap()), expected);
+    }
+
+    #[test]
+    fn pull_rebase_da_branch_publicada_nao_esconde_o_que_ja_estava_nela() {
+        let (_dir, _repo, remote, wt) = com_remoto("propria-pull");
+        save(&wt, "w1.txt", "1\n");
+        save(&wt, "w2.txt", "2\n");
+        git(&wt.path, &["push", "-q", "-u", "origin", &wt.branch]);
+        commit_no_remoto(&remote, &wt.branch, "ci.txt");
+        save(&wt, "w3.txt", "3\n");
+        git(&wt.path, &["pull", "-q", "--rebase"]);
+        assert_diff(&wt, &["ci.txt", "w1.txt", "w2.txt", "w3.txt"]);
+    }
+
+    #[test]
+    fn reset_para_a_branch_publicada_nao_deixa_o_diff_vazio() {
+        let (_dir, _repo, remote, wt) = com_remoto("propria-reset");
+        save(&wt, "w1.txt", "1\n");
+        git(&wt.path, &["push", "-q", "-u", "origin", &wt.branch]);
+        commit_no_remoto(&remote, &wt.branch, "ci.txt");
+        save(&wt, "w2.txt", "2\n");
+        git(&wt.path, &["fetch", "-q"]);
+        git(&wt.path, &["reset", "-q", "--hard", &format!("origin/{}", wt.branch)]);
+        assert_diff(&wt, &["ci.txt", "w1.txt"]);
+        merge(&wt, "trabalho").unwrap();
+    }
+
+    #[test]
+    fn branch_com_nome_proprio_segue_a_mesma_regra() {
+        let (_dir, _repo, remote, wt) = com_remoto("nome-proprio");
+        git(&wt.path, &["checkout", "-q", "-b", "minha"]);
+        save(&wt, "w1.txt", "1\n");
+        git(&wt.path, &["push", "-q", "-u", "origin", "minha"]);
+        commit_no_remoto(&remote, "minha", "ci.txt");
+        save(&wt, "w2.txt", "2\n");
+        git(&wt.path, &["pull", "-q", "--rebase"]);
+        assert_diff(&wt, &["ci.txt", "w1.txt", "w2.txt"]);
+    }
+
+    /// A worktree que um subagente da CLI abre a partir de `from`, com um commit dele.
+    fn ajudante(wt: &TaskWorktree, from: &str) -> TaskWorktree {
+        let path = temp_dir("ajudante").join("wt").display().to_string();
+        git(&wt.path, &["worktree", "add", "-q", "-b", "worktree-agent-x", &path, from]);
+        let helper = TaskWorktree { path, branch: "worktree-agent-x".into(), ..wt.clone() };
+        save(&helper, "h1.txt", "h\n");
+        helper
+    }
+
+    #[test]
+    fn reset_para_a_branch_de_um_subagente_mostra_o_trabalho_dele() {
+        let (_dir, _repo, _remote, wt) = com_remoto("ajudante-reset");
+        save(&wt, "w1.txt", "1\n");
+        ajudante(&wt, "HEAD");
+        git(&wt.path, &["reset", "-q", "--hard", "worktree-agent-x"]);
+        assert_diff(&wt, &["h1.txt", "w1.txt"]);
+        merge(&wt, "trabalho").unwrap();
+    }
+
+    #[test]
+    fn rebase_sobre_a_branch_de_um_subagente_da_mesma_base_mostra_o_trabalho_dele() {
+        let (_dir, _repo, _remote, wt) = com_remoto("ajudante-rebase");
+        ajudante(&wt, "HEAD");
+        save(&wt, "w1.txt", "1\n");
+        git(&wt.path, &["rebase", "-q", "worktree-agent-x"]);
+        assert_diff(&wt, &["h1.txt", "w1.txt"]);
+    }
+
+    #[test]
+    fn rebase_sobre_um_subagente_aberto_da_main_mais_nova_parte_dela() {
+        let (_dir, repo, _remote, wt) = com_remoto("ajudante-novo");
+        save(&wt, "w1.txt", "1\n");
+        let main = commit(&repo, "b.txt", "b\n", "a main andou").to_string();
+        ajudante(&wt, "main");
+        git(&wt.path, &["rebase", "-q", "worktree-agent-x"]);
+        assert_eq!(start_point(&wt).unwrap().to_string(), main);
+        assert_diff(&wt, &["h1.txt", "w1.txt"]);
+    }
+
+    #[test]
+    fn reset_para_a_branch_do_pull_request_publicada_pela_api_mostra_o_trabalho() {
+        let (dir, repo, _remote, wt) = com_remoto("api-reset");
+        save(&wt, "w1.txt", "1\n");
+        // A API monta um commit só, sobre o ponto de partida, com a árvore da worktree.
+        let tree = repo.find_commit(Repository::open(&wt.path).unwrap().head().unwrap().target().unwrap()).unwrap().tree().unwrap();
+        let base = repo.find_commit(Oid::from_str(&wt.base).unwrap()).unwrap();
+        let sig = Signature::now("GitHub", "api@example.com").unwrap();
+        let published = repo.commit(None, &sig, &sig, "publicado", &tree, &[&base]).unwrap();
+        git(&dir.display().to_string(), &["push", "-q", "origin", &format!("{published}:refs/heads/agent-vision/tarefa")]);
+        git(&wt.path, &["fetch", "-q"]);
+        git(&wt.path, &["reset", "-q", "--hard", "origin/agent-vision/tarefa"]);
+        assert_diff(&wt, &["w1.txt"]);
+
+        // Também quando a tarefa já partia de outra base ao voltar para ela.
+        commit(&repo, "b.txt", "b\n", "a main andou");
+        git(&wt.path, &["reset", "-q", "--hard", "main"]);
+        save(&wt, "w2.txt", "2\n");
+        git(&wt.path, &["reset", "-q", "--hard", "origin/agent-vision/tarefa"]);
+        assert_diff(&wt, &["w1.txt"]);
+    }
+
+    #[test]
+    fn entrega_trazida_por_reset_continua_no_diff_com_a_subtarefa_encerrada() {
+        let (dir, _repo) = repo_with_commit("fixa-av");
+        let mut wt = worktree(&dir, "fixa-av");
+        let sub = worktree(&dir, "fixa-sub");
+        save(&sub, "entrega.txt", "e\n");
+        git(&wt.path, &["reset", "-q", "--hard", &sub.branch]);
+        mark_start(&mut wt).unwrap();
+        remove_worktree(&sub).unwrap();
+        assert_diff(&wt, &["entrega.txt"]);
+    }
+
+    #[test]
+    fn trabalho_do_ajudante_integrado_a_mao_depois_do_turno_continua_no_diff() {
+        let (dir, _repo) = repo_with_commit("fixa-ff");
+        let mut wt = worktree(&dir, "fixa-ff");
+        ajudante(&wt, "HEAD");
+        git(&wt.path, &["merge", "-q", "--ff-only", "worktree-agent-x"]);
+        mark_start(&mut wt).unwrap();
+        git(&dir.display().to_string(), &["merge", "-q", "--ff-only", "worktree-agent-x"]);
+        assert_diff(&wt, &["h1.txt"]);
+    }
+
+    #[test]
+    fn base_decidida_num_turno_nao_muda_quando_o_projeto_troca_de_branch() {
+        for step in [["reset", "-q", "--hard", "dev"], ["merge", "-q", "--ff-only", "dev"]] {
+            let (dir, repo) = repo_with_commit("fixa-dev");
+            let project = dir.display().to_string();
+            let mut wt = worktree(&dir, "fixa-dev");
+            git(&project, &["checkout", "-q", "-b", "dev"]);
+            let dev = commit(&repo, "dev.txt", "d\n", "a dev andou").to_string();
+            git(&wt.path, &step);
+            save(&wt, "w1.txt", "1\n");
+            mark_start(&mut wt).unwrap();
+            git(&project, &["checkout", "-q", "main"]);
+            git(&project, &["branch", "-q", "-D", "dev"]);
+            assert_eq!(start_point(&wt).unwrap().to_string(), dev, "{step:?}");
+            // As linhas novas do reflog seguem dali, e desfazer volta ao que valia antes.
+            save(&wt, "w2.txt", "2\n");
+            assert_diff(&wt, &["w1.txt", "w2.txt"]);
+            let before = wt.trail.len();
+            mark_start(&mut wt).unwrap();
+            assert_eq!(wt.trail.len(), before, "a mesma linha guarda um ponto só");
+            git(&wt.path, &["reset", "-q", "--hard", &wt.base]);
+            assert_eq!(start_point(&wt).unwrap().to_string(), wt.base);
+        }
+    }
+
+    #[test]
+    fn rebase_apagado_do_reflog_vira_duvida() {
+        let (dir, repo) = repo_with_commit("sem-linha");
+        let mut wt = worktree(&dir, "sem-linha");
+        save(&wt, "w1.txt", "1\n");
+        let sem_ponto = wt.clone();
+        mark_start(&mut wt).unwrap();
+        let main = commit(&repo, "b.txt", "b\n", "a main andou").to_string();
+        git(&wt.path, &["rebase", "-q", "main"]);
+        let mut depois = wt.clone();
+        mark_start(&mut depois).unwrap();
+        git(&wt.path, &["reflog", "expire", "--expire=now", "--all"]);
+        assert!(matches!(review(&sem_ponto), Err(GitError::StartUnknown)));
+        assert!(matches!(review(&wt), Err(GitError::StartUnknown)), "o ponto guardado é de antes do rebase");
+        assert_eq!(start_point(&depois).unwrap().to_string(), main, "conferida antes de o reflog sair");
+        // Uma linha nova por cima não apaga a dúvida.
+        save(&wt, "w2.txt", "2\n");
+        assert!(matches!(review(&sem_ponto), Err(GitError::StartUnknown)));
+        assert_diff(&depois, &["w1.txt", "w2.txt"]);
+    }
+
+    #[test]
+    fn rebase_que_o_reflog_nunca_registrou_vira_duvida() {
+        let (dir, repo) = repo_with_commit("sem-log");
+        let wt = worktree(&dir, "sem-log");
+        repo.config().unwrap().set_bool("core.logAllRefUpdates", false).unwrap();
+        save(&wt, "w1.txt", "1\n");
+        assert_diff(&wt, &["w1.txt"]);
+        let log = Repository::open(&wt.path).unwrap().path().join("logs").join("HEAD");
+        let _ = fs::remove_file(&log);
+        commit(&repo, "b.txt", "b\n", "a main andou");
+        git(&wt.path, &["rebase", "-q", "main"]);
+        assert!(matches!(review(&wt), Err(GitError::StartUnknown)));
+    }
+
+    #[test]
+    fn diff_do_turno_segue_quando_a_base_nova_apagou_um_arquivo_da_tarefa() {
+        let (dir, repo) = repo_with_commit("turno-apagado");
+        let mut wt = worktree(&dir, "turno-apagado");
+        save(&wt, "a.txt", "da tarefa\n");
+        let foto = snapshot_tree(&wt).unwrap();
+        wt.start = Some(start_point(&wt).unwrap().to_string());
+        let project = dir.display().to_string();
+        git(&project, &["rm", "-q", "a.txt"]);
+        git(&project, &["commit", "-q", "-m", "a main apagou"]);
+        drop(repo);
+        git(&wt.path, &["reset", "-q", "--hard", "main"]);
+        save(&wt, "agora.txt", "deste turno\n");
+        assert_eq!(paths(&review_since(&wt, &foto).unwrap()), ["agora.txt"]);
     }
 }

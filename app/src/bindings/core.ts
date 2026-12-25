@@ -2538,6 +2538,19 @@ export type StageGate = "auto" | "ask";
 export type StageKind = { "type": "implement" } | { "type": "review" } | { "type": "human_review" } | { "type": "integrate" } | { "type": "bot", bot_id: string, prompt?: string | null, } | { "type": "preset", preset_id: string, prompt: string, };
 
 /**
+ * Um ponto do histórico de uma worktree em que a base dela foi conferida (`TaskWorktree.trail`).
+ */
+export type StartMark = { head: string, start: string, 
+/**
+ * O commit de partida foi reescrito pela tarefa e saiu do histórico.
+ */
+rewritten?: boolean, 
+/**
+ * Quando, em segundos.
+ */
+at: number, };
+
+/**
  * Situação do statusline de uma conta.
  */
 export type StatuslineState = "none" | "other" | "installed";
@@ -3269,6 +3282,11 @@ base: string,
  * O ponto de partida conferido no começo do último turno e, mesclada, o que valia ao mesclar.
  */
 start?: string, 
+/**
+ * Onde o HEAD estava e de onde a branch partia, conferidos no começo e no fim de cada turno (`git::mark_start`). O
+ * último é o ponto mais recente; os de antes, o fim de cada linha de histórico que a branch deixou.
+ */
+trail?: Array<StartMark>, 
 /**
  * Commit com o trabalho da tarefa, gravado ao mesclar.
  */

@@ -286,7 +286,10 @@ async fn pr_parte_da_mesma_base_do_diff_quando_a_worktree_vai_para_outro_commit(
     git2::Repository::open(&dir).unwrap().checkout_head(Some(git2::build::CheckoutBuilder::new().force())).unwrap();
     mgr.add_project(dir.to_str().unwrap(), Some("app".into())).unwrap();
     let task = wait_idle(&mgr, mgr.submit(spec(&dir)).unwrap().id).await;
-    assert_eq!(task.worktree.as_ref().unwrap().base, foreign);
+    let wt = task.worktree.as_ref().unwrap();
+    assert_eq!(wt.base, foreign);
+    // O fim do turno guarda a base conferida.
+    assert_eq!(wt.trail.iter().map(|mark| (mark.head.as_str(), mark.start.as_str())).collect::<Vec<_>>(), [(foreign.as_str(), foreign.as_str())]);
     reset_to(&task, &main);
     let files = |review: av_core::git::TaskReview| review.files.into_iter().map(|f| f.path).collect::<Vec<_>>();
     assert_eq!(files(mgr.task_review(task.id).await.unwrap()), ["NOTAS.md"]);

@@ -6,16 +6,19 @@
 //!
 //! # Regras
 //!
-//! - **Quem diz que a base mudou é o reflog do HEAD da worktree**, nunca a comparação com outras branches: o trabalho da
-//!   tarefa também chega a elas (um merge à mão, um push), e a base andaria por cima dele.
-//! - Um salto (`reset`, `checkout`, começo de um rebase) para um commit que já era da tarefa mantém a base que valia ali:
-//!   desfazer um commit, reordenar os próprios commits e abortar um rebase não mudam nada.
-//! - Um commit que só outra tarefa tem (branch `av/…`) é trabalho entregue, e não uma base nova.
-//! - O fast-forward só muda a base antes do primeiro commit da tarefa, e só para um commit da branch do projeto ou da
-//!   principal de um remoto: o de uma branch de ajudante é trabalho dela.
-//! - Sem o registro do salto (o git apaga os antigos), vale o ponto em que a branch se separa da do projeto ou da
-//!   principal, se nenhuma outra branch o contradisser. Fora isso, [`GitError::StartUnknown`]: **melhor nenhum diff do
-//!   que um enganoso.**
+//! - **Esconder trabalho da tarefa é pior do que mostrar a mais, e não saber vira [`GitError::StartUnknown`].**
+//! - Quem diz que a base mudou é o reflog do HEAD da worktree: comparar com outras branches não basta, porque o trabalho
+//!   da tarefa também chega a elas (um merge à mão, um push).
+//! - Um salto (`reset`, `checkout`, começo de um rebase) para um commit que já era da tarefa volta à base que valia ali.
+//!   Para um commit do tronco ([`Refs::trunk`]), ele é a base nova.
+//! - **Para um commit fora do tronco, ele nunca é a base**: pode ter trabalho da tarefa (a branch dela com um commit de
+//!   outra pessoa, a de um subagente, a do pull request). Vale a mais nova entre as bases que a tarefa já teve e o ponto
+//!   em que ele se separa do tronco ([`Walk::outside`]).
+//! - O fast-forward só muda a base antes do primeiro commit da tarefa, e só para um commit do tronco.
+//! - **A decisão é tomada uma vez**: o começo e o fim de cada turno gravam onde o HEAD estava e a base dali
+//!   ([`mark_start`], `TaskWorktree.trail`), e só as linhas de depois dependem das branches de agora.
+//! - O HEAD andou sem o reflog contar (linha apagada pelo `gc`, escrita desligada): a base continua se o tronco não se
+//!   separa mais adiante; senão, não há como saber ([`Walk::gap`]).
 
 use std::cell::LazyCell;
 use std::collections::HashMap;
@@ -24,10 +27,12 @@ use std::ops::Deref;
 use git2::{BranchType, Oid, Repository};
 
 use super::GitError;
-use crate::model::{TaskWorktree, WorktreeState};
+use crate::model::{StartMark, TaskWorktree, WorktreeState};
 
 /// Quantos commits de uma vez só a leitura do histórico percorre atrás do que já conhece.
 const MAX_CHAIN: usize = 5_000;
+/// Pontos guardados por worktree. Um novo só entra quando o HEAD sai da linha em que estava.
+const MAX_TRAIL: usize = 20;
 
 /// Uma base e se o commit dela foi reescrito pela tarefa (`git commit --amend` antes do primeiro commit): ele sai do
 /// histórico, mas a diferença até ele continua sendo o que a tarefa mudou.
@@ -66,7 +71,7 @@ fn step(message: &str) -> Step {
 pub(crate) fn start_point(wt: &TaskWorktree) -> Result<Oid, GitError> {
     let base = Oid::from_str(&wt.base)?;
     match wt.state {
-        WorktreeState::Active => active(wt, base),
+        WorktreeState::Active => Ok(follow(wt, base)?.0.commit),
         WorktreeState::Merged => {
             if let Some(start) = &wt.start {
                 return Ok(Oid::from_str(start)?);
@@ -82,16 +87,12 @@ pub(crate) fn start_point(wt: &TaskWorktree) -> Result<Oid, GitError> {
     }
 }
 
-fn active(wt: &TaskWorktree, base: Oid) -> Result<Oid, GitError> {
-    let repo = Repository::open(&wt.path)?;
-    let head = repo.head()?.peel_to_commit()?.id();
-    // Só um salto precisa das branches.
-    let refs = LazyCell::new(|| Refs::read(&repo, wt));
-    let start = follow(&repo, &refs, base, head)?;
-    if start.rewritten || contains(&repo, head, start.commit)? {
-        return Ok(start.commit);
-    }
-    refs.fork_point(&repo, head)?.ok_or(GitError::StartUnknown)
+/// Confere a base e a guarda em `wt.trail`, para as próximas leituras partirem daqui. Sem saber a base, o que estava
+/// guardado fica: as linhas do reflog desde então ainda podem responder. Quem chama grava a tarefa.
+pub(crate) fn mark_start(wt: &mut TaskWorktree) -> Result<Oid, GitError> {
+    let (start, trail) = follow(wt, Oid::from_str(&wt.base)?)?;
+    wt.trail = trail;
+    Ok(start.commit)
 }
 
 /// `commit` está no histórico de `tip` (ou é ele).
@@ -99,86 +100,221 @@ fn contains(repo: &Repository, tip: Oid, commit: Oid) -> Result<bool, git2::Erro
     Ok(tip == commit || repo.graph_descendant_of(tip, commit)?)
 }
 
-/// Refaz os passos do HEAD, do mais antigo ao mais novo, com a base que valia em cada commit.
-fn follow(repo: &Repository, refs: &impl Deref<Target = Refs>, base: Oid, head: Oid) -> Result<Start, GitError> {
-    let mut at = base;
-    let mut start = Start { commit: base, rewritten: false };
-    let mut known = HashMap::from([(base, start)]);
-    // Sem reflog legível, vale a conferência de quem chama.
+/// Refaz os passos do HEAD desde o último ponto guardado. Devolve a base e os pontos a guardar.
+fn follow(wt: &TaskWorktree, base: Oid) -> Result<(Start, Vec<StartMark>), GitError> {
+    let repo = Repository::open(&wt.path)?;
+    let head = repo.head()?.peel_to_commit()?.id();
+    let first = Start { commit: base, rewritten: false };
+    let (mut at, mut start, mut since) = (base, first, None);
+    if let Some(mark) = wt.trail.last() {
+        at = Oid::from_str(&mark.head)?;
+        start = Start { commit: Oid::from_str(&mark.start)?, rewritten: mark.rewritten };
+        since = Some(mark.at);
+    }
+
     let log = repo.reflog("HEAD").ok();
-    for entry in log.iter().flat_map(|log| log.iter().rev()) {
-        // Um passo que o reflog não tem (linha apagada, escrita desligada): segue de onde estava.
-        if entry.id_old() != at && !entry.id_old().is_zero() {
-            (at, start) = advance(repo, &mut known, start, entry.id_old());
-        }
-        let new = entry.id_new();
-        if new == at || new.is_zero() {
-            continue;
-        }
-        if let Some(before) = known.get(&new) {
-            (at, start) = (new, *before);
-            continue;
-        }
-        let moved = match step(entry.message().ok().flatten().unwrap_or_default()) {
-            // O commit pode ter saído do repositório: sem ele, nada a conferir.
-            _ if repo.find_commit(new).is_err() => false,
-            Step::Jump => !refs.only_in_tasks(repo, new)?,
-            Step::FastForward => at == start.commit && refs.in_trunk(repo, new)?,
-            Step::Amend => {
-                start.rewritten |= at == start.commit;
-                false
-            }
-            Step::Advance => false,
-        };
-        if moved {
-            at = new;
-            start = Start { commit: new, rewritten: false };
-            known.insert(new, start);
-        } else {
-            (at, start) = advance(repo, &mut known, start, new);
+    let mut entries: Vec<_> = log.iter().flat_map(|log| log.iter().rev()).collect();
+    if let Some(since) = since {
+        // Sem a linha que levou até o ponto guardado, a hora separa o que veio depois dele.
+        match entries.iter().rposition(|entry| entry.id_new() == at) {
+            Some(last) => drop(entries.drain(..=last)),
+            None => entries.retain(|entry| entry.committer().when().seconds() >= since),
         }
     }
-    if at != head {
-        (_, start) = advance(repo, &mut known, start, head);
+    if entries.is_empty() && at == head && since.is_some() {
+        return Ok((start, wt.trail.clone()));
     }
-    Ok(start)
+
+    let refs = LazyCell::new(|| Refs::read(&repo, wt));
+    let mut walk = Walk { repo: &repo, refs: &refs, known: HashMap::from([(base, first)]), at, start: Some(start), left: Vec::new() };
+    walk.remember(&wt.trail)?;
+    for entry in &entries {
+        if entry.id_old() != walk.at && !entry.id_old().is_zero() {
+            walk.gap(entry.id_old())?;
+        }
+        if entry.id_new() != walk.at && !entry.id_new().is_zero() {
+            walk.step(entry.id_new(), step(entry.message().ok().flatten().unwrap_or_default()))?;
+        }
+    }
+    if walk.at != head {
+        walk.gap(head)?;
+    }
+
+    let start = match walk.start {
+        Some(start) if start.rewritten || contains(&repo, head, start.commit)? => start,
+        // A base antiga ainda no histórico não diz se a branch passou a partir de outra mais nova.
+        None if contains(&repo, head, base)? => return Err(GitError::StartUnknown),
+        _ => Start { commit: refs.fork_point(&repo, head)?.ok_or(GitError::StartUnknown)?, rewritten: false },
+    };
+    let mut trail = wt.trail.clone();
+    trail.extend(walk.left.iter().map(|(head, start)| mark(*head, *start)));
+    // Na mesma linha, o ponto novo toma o lugar do anterior.
+    if trail.last().is_some_and(|last| last.start == start.commit.to_string() && last.rewritten == start.rewritten
+        && Oid::from_str(&last.head).is_ok_and(|last| contains(&repo, head, last).unwrap_or(false)))
+    {
+        trail.pop();
+    }
+    trail.push(mark(head, start));
+    trail.drain(..trail.len().saturating_sub(MAX_TRAIL));
+    Ok((start, trail))
 }
 
-/// O HEAD chegou a `new` sem trocar de base: `new` e os commits até o último conhecido são da tarefa.
-fn advance(repo: &Repository, known: &mut HashMap<Oid, Start>, start: Start, new: Oid) -> (Oid, Start) {
-    if let Some(before) = known.get(&new) {
-        return (new, *before);
+fn mark(head: Oid, start: Start) -> StartMark {
+    StartMark {
+        head: head.to_string(),
+        start: start.commit.to_string(),
+        rewritten: start.rewritten,
+        at: chrono::Utc::now().timestamp(),
     }
-    let mut chain = vec![new];
-    let mut next = repo.find_commit(new).ok().and_then(|c| c.parent_id(0).ok());
-    while let Some(id) = next {
-        if known.contains_key(&id) {
-            known.extend(chain.iter().map(|id| (*id, start)));
-            break;
+}
+
+/// O caminho do HEAD, com a base que valia em cada commit da tarefa.
+struct Walk<'a, R> {
+    repo: &'a Repository,
+    /// Só lidas quando algum passo precisa delas.
+    refs: &'a R,
+    known: HashMap<Oid, Start>,
+    at: Oid,
+    /// `None`: o HEAD andou sem registro, e a base ficou em dúvida.
+    start: Option<Start>,
+    /// Onde o HEAD estava ao sair de cada linha, e a base dela.
+    left: Vec<(Oid, Start)>,
+}
+
+impl<R: Deref<Target = Refs>> Walk<'_, R> {
+    /// Os commits da tarefa nas linhas já guardadas.
+    fn remember(&mut self, trail: &[StartMark]) -> Result<(), GitError> {
+        for mark in trail {
+            let (head, commit) = (Oid::from_str(&mark.head)?, Oid::from_str(&mark.start)?);
+            self.known.entry(commit).or_insert(Start { commit, rewritten: false });
+            self.learn(head, Start { commit, rewritten: mark.rewritten });
         }
-        if chain.len() == MAX_CHAIN {
-            break;
-        }
-        chain.push(id);
-        next = repo.find_commit(id).ok().and_then(|c| c.parent_id(0).ok());
+        Ok(())
     }
-    known.insert(new, start);
-    (new, start)
+
+    /// `new` e os commits até o último conhecido são da tarefa, com a base `start`.
+    fn learn(&mut self, new: Oid, start: Start) {
+        let mut chain = vec![new];
+        let parent = |id: Oid| self.repo.find_commit(id).ok().and_then(|c| c.parent_id(0).ok());
+        let mut next = parent(new);
+        while let Some(id) = next.filter(|_| chain.len() < MAX_CHAIN) {
+            if self.known.contains_key(&id) {
+                self.known.extend(chain.iter().map(|id| (*id, start)));
+                break;
+            }
+            chain.push(id);
+            next = parent(id);
+        }
+        self.known.insert(new, start);
+    }
+
+    /// Põe o HEAD em `new`, com a base `start`.
+    fn go(&mut self, new: Oid, start: Option<Start>) {
+        if let Some(before) = self.start
+            && !self.repo.graph_descendant_of(new, self.at).unwrap_or(false)
+        {
+            self.left.push((self.at, before));
+        }
+        (self.at, self.start) = (new, start);
+        if let Some(start) = start && !self.known.contains_key(&new) {
+            self.learn(new, start);
+        }
+    }
+
+    fn step(&mut self, new: Oid, step: Step) -> Result<(), GitError> {
+        if let Some(before) = self.known.get(&new) {
+            self.go(new, Some(*before));
+            return Ok(());
+        }
+        let first = self.start.is_some_and(|start| start.commit == self.at);
+        let start = match step {
+            // O commit pode ter saído do repositório: sem ele, nada a conferir.
+            _ if self.repo.find_commit(new).is_err() => self.start,
+            Step::Jump if self.refs.in_trunk(self.repo, new)? => Some(Start { commit: new, rewritten: false }),
+            Step::Jump => self.outside(new)?,
+            Step::FastForward if first && self.refs.in_trunk(self.repo, new)? => Some(Start { commit: new, rewritten: false }),
+            Step::Amend if first => self.start.map(|start| Start { rewritten: true, ..start }),
+            Step::FastForward | Step::Amend | Step::Advance => self.start,
+        };
+        self.go(new, start);
+        Ok(())
+    }
+
+    /// A base de `new`, que está fora do tronco: a mais nova entre as que a tarefa já teve e o ponto em que ele se separa
+    /// do tronco. O que há dali até `new` aparece no diff, seja de quem for.
+    fn outside(&self, new: Oid) -> Result<Option<Start>, GitError> {
+        let mut starts: Vec<Oid> = self.known.values().map(|start| start.commit).collect();
+        for fork in self.refs.trunk_forks(self.repo, new) {
+            // O tronco pode já ter trabalho da tarefa, integrado à mão.
+            starts.push(self.known.get(&fork).map_or(fork, |start| start.commit));
+        }
+        starts.sort();
+        starts.dedup();
+        let mut inside = Vec::new();
+        for start in starts {
+            if contains(self.repo, new, start)? {
+                inside.push(start);
+            }
+        }
+        if inside.is_empty() {
+            let meet = self.repo.merge_base(new, self.at).ok();
+            return Ok(meet.and_then(|meet| self.known.get(&meet)).copied());
+        }
+        Ok(newest(self.repo, &inside)?.map(|commit| Start { commit, rewritten: false }))
+    }
+
+    /// O HEAD apareceu em `new` sem o reflog contar como.
+    fn gap(&mut self, new: Oid) -> Result<(), GitError> {
+        let start = match (self.known.get(&new), self.start) {
+            (Some(before), _) => Some(*before),
+            (None, Some(start)) if self.repo.find_commit(new).is_ok() => {
+                let follows = contains(self.repo, new, if start.rewritten { self.at } else { start.commit })?;
+                (follows && !self.trunk_beyond(new, start)?).then_some(start)
+            }
+            (None, _) => None,
+        };
+        self.go(new, start);
+        Ok(())
+    }
+
+    /// O tronco se separa de `new` depois de `start`: a branch pode ter passado a partir dali.
+    fn trunk_beyond(&self, new: Oid, start: Start) -> Result<bool, GitError> {
+        for fork in self.refs.trunk_forks(self.repo, new) {
+            if self.known.get(&fork) != Some(&start) && !contains(self.repo, start.commit, fork)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
+/// O commit que tem todos os outros no histórico.
+fn newest(repo: &Repository, commits: &[Oid]) -> Result<Option<Oid>, git2::Error> {
+    let Some(mut best) = commits.first().copied() else { return Ok(None) };
+    for commit in commits {
+        if repo.graph_descendant_of(*commit, best)? {
+            best = *commit;
+        }
+    }
+    for commit in commits {
+        if !contains(repo, best, *commit)? {
+            return Ok(None);
+        }
+    }
+    Ok(Some(best))
 }
 
 /// As pontas das branches do repositório, pelo que dizem sobre a origem de um commit.
 struct Refs {
-    /// A branch atual do projeto, o upstream dela e a principal de cada remoto.
+    /// O que não é trabalho da tarefa: a branch atual do projeto, o upstream dela e a principal, local e de cada remoto.
     trunk: Vec<Oid>,
-    /// As outras branches, fora a da própria tarefa.
+    /// As outras branches, fora a da própria tarefa e as de outras tarefas (`av/…`).
     others: Vec<Oid>,
-    /// As branches de outras tarefas (`av/…`).
-    tasks: Vec<Oid>,
 }
 
 impl Refs {
     fn read(repo: &Repository, wt: &TaskWorktree) -> Self {
-        let mut refs = Self { trunk: Vec::new(), others: Vec::new(), tasks: Vec::new() };
+        let mut refs = Self { trunk: Vec::new(), others: Vec::new() };
         let current = repo.head().ok().filter(|h| h.is_branch()).and_then(|h| h.shorthand().ok().map(str::to_owned));
         let mine = |name: &str| name == wt.branch || Some(name) == current.as_deref();
 
@@ -200,18 +336,16 @@ impl Refs {
                 BranchType::Local => full.as_str(),
                 BranchType::Remote => full.split_once('/').map_or("", |(_, name)| name),
             };
-            if mine(name) {
+            if mine(name) || name.starts_with("av/") {
                 continue;
             }
-            if name.starts_with("av/") {
-                refs.tasks.push(tip);
-            } else if kind == BranchType::Remote && matches!(name, "HEAD" | "main" | "master") {
+            if matches!(name, "main" | "master") || (kind == BranchType::Remote && name == "HEAD") {
                 refs.trunk.push(tip);
             } else {
                 refs.others.push(tip);
             }
         }
-        for tips in [&mut refs.trunk, &mut refs.others, &mut refs.tasks] {
+        for tips in [&mut refs.trunk, &mut refs.others] {
             tips.sort();
             tips.dedup();
         }
@@ -219,43 +353,32 @@ impl Refs {
     }
 
     fn in_trunk(&self, repo: &Repository, commit: Oid) -> Result<bool, git2::Error> {
-        any_contains(repo, &self.trunk, commit)
-    }
-
-    /// Está na branch de outra tarefa e em nenhuma outra.
-    fn only_in_tasks(&self, repo: &Repository, commit: Oid) -> Result<bool, git2::Error> {
-        Ok(any_contains(repo, &self.tasks, commit)?
-            && !any_contains(repo, &self.trunk, commit)?
-            && !any_contains(repo, &self.others, commit)?)
-    }
-
-    /// Onde `head` se separa da branch do projeto ou da principal. `None` se não dá para afirmar: `head` inteiro já está
-    /// lá (o trabalho pode ter sido integrado à mão), ou há outra branch que se separa dele mais adiante.
-    fn fork_point(&self, repo: &Repository, head: Oid) -> Result<Option<Oid>, git2::Error> {
-        let forks = |tips: &[Oid]| -> Vec<Oid> { tips.iter().filter_map(|tip| repo.merge_base(head, *tip).ok()).collect() };
-        let trunk = forks(&self.trunk);
-        let Some(mut best) = trunk.first().copied() else { return Ok(None) };
-        for fork in &trunk {
-            if repo.graph_descendant_of(*fork, best)? {
-                best = *fork;
+        for tip in &self.trunk {
+            if contains(repo, *tip, commit)? {
+                return Ok(true);
             }
         }
-        for fork in trunk.iter().chain(&forks(&self.others)) {
-            if !contains(repo, best, *fork)? {
+        Ok(false)
+    }
+
+    /// Onde `commit` se separa de cada branch do tronco.
+    fn trunk_forks(&self, repo: &Repository, commit: Oid) -> Vec<Oid> {
+        self.trunk.iter().filter_map(|tip| repo.merge_base(commit, *tip).ok()).collect()
+    }
+
+    /// Onde `head` se separa do tronco. `None` se não dá para afirmar: `head` inteiro já está lá (o trabalho pode ter sido
+    /// integrado à mão), ou há outra branch que se separa dele mais adiante.
+    fn fork_point(&self, repo: &Repository, head: Oid) -> Result<Option<Oid>, git2::Error> {
+        let Some(best) = newest(repo, &self.trunk_forks(repo, head))?.filter(|best| *best != head) else { return Ok(None) };
+        for tip in &self.others {
+            if let Ok(fork) = repo.merge_base(head, *tip)
+                && !contains(repo, best, fork)?
+            {
                 return Ok(None);
             }
         }
-        Ok((best != head).then_some(best))
+        Ok(Some(best))
     }
-}
-
-fn any_contains(repo: &Repository, tips: &[Oid], commit: Oid) -> Result<bool, git2::Error> {
-    for tip in tips {
-        if contains(repo, *tip, commit)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
 }
 
 #[cfg(test)]

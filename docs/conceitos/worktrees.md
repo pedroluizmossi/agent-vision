@@ -116,18 +116,29 @@ A [revisão automática](ciclo-da-tarefa.md#revisão-automática) roda na mesma 
 ### De onde a branch parte
 
 O commit em que a worktree nasceu fica em `base`, mas o agent pode levar a branch para outro. O daemon lê o reflog do
-`HEAD` da worktree para saber de onde ela parte agora:
+`HEAD` da worktree para saber de onde ela parte agora. O **tronco** é a branch atual do projeto, o upstream dela e a
+`main` ou `master`, local e de cada remoto.
 
 | O que aconteceu na worktree | De onde o diff parte |
 | --- | --- |
-| Commits, merges, `git commit --amend`, `reset` para um commit da própria tarefa | De onde já partia |
-| `git reset`, `git checkout` ou rebase para um commit de fora da tarefa | Do commit novo |
-| Fast-forward para a branch do projeto ou a principal do remoto, antes do primeiro commit | Do commit novo |
-| Rebase abortado ou desfeito | De onde partia antes dele |
+| Commits, `git commit --amend`, `reset` para um commit da própria tarefa, rebase abortado ou desfeito | De onde partia naquele ponto |
+| `git reset`, `git checkout` ou rebase para um commit do tronco | Do commit novo |
+| O mesmo para um commit fora do tronco: a branch da tarefa publicada, a de um subagente, outra branch do projeto | Da base mais nova que o commit contém: uma que a tarefa já teve ou o ponto em que ele se separa do tronco. O que há dali em diante aparece no diff, também o que é de outra pessoa |
+| Fast-forward para o tronco, antes do primeiro commit | Do commit novo |
+| Fast-forward para uma branch fora do tronco | De onde já partia, com os commits trazidos no diff |
+| `git merge main` | De onde já partia, com o que veio da `main` no diff |
+| `git update-ref` na branch da worktree | De onde já partia, mesmo se a branch foi para um commit do tronco |
 
-O git apaga as linhas antigas do reflog. Quando a que contaria a troca não existe mais, vale o ponto em que a branch se
-separa da branch do projeto ou da principal do remoto. Se nem isso responde com segurança, o app avisa em vez de mostrar
-o diff, e o pull request não é publicado. Peça ao agent para fazer o rebase da branch sobre a do projeto e o diff volta.
+Na dúvida, o diff mostra a mais em vez de esconder o que a tarefa fez. Para trabalhar sobre outra branch sem ver o
+conteúdo dela no diff, deixe o projeto nela antes de delegar.
+
+No começo e no fim de cada turno, o daemon grava onde o `HEAD` estava e a base dali (`trail`). Mesclar, apagar ou trocar
+de branch no projeto depois disso não muda a base já conferida.
+
+O git apaga as linhas antigas do reflog. Se o `HEAD` andou sem registro e o tronco se separa da branch mais adiante do
+que a base conhecida, não há como saber de onde ela parte: o app avisa em vez de mostrar o diff, e o pull request não é
+publicado. Peça ao agent para fazer o rebase da branch sobre a do projeto e o diff volta. **Mesclar** continua valendo,
+no app e no `av merge`, porque segue o histórico do git e não a base.
 
 No diff do **Último turno**, uma troca feita no meio do turno também não conta como mudança dele. A tarefa mesclada
 guarda em `start` o ponto de partida que valia ao mesclar.

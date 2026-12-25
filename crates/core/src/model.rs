@@ -662,6 +662,10 @@ pub struct TaskWorktree {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub start: Option<String>,
+    /// Onde o HEAD estava e de onde a branch partia, conferidos no começo e no fim de cada turno (`git::mark_start`). O
+    /// último é o ponto mais recente; os de antes, o fim de cada linha de histórico que a branch deixou.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trail: Vec<StartMark>,
     /// Commit com o trabalho da tarefa, gravado ao mesclar.
     #[serde(default)]
     pub commit: Option<String>,
@@ -673,6 +677,19 @@ pub struct TaskWorktree {
     /// está na pasta). O daemon tenta de novo até conseguir.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cleanup_pending: bool,
+}
+
+/// Um ponto do histórico de uma worktree em que a base dela foi conferida (`TaskWorktree.trail`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct StartMark {
+    pub head: String,
+    pub start: String,
+    /// O commit de partida foi reescrito pela tarefa e saiu do histórico.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rewritten: bool,
+    /// Quando, em segundos.
+    pub at: i64,
 }
 
 /// O pull request de uma tarefa isolada: o trabalho da worktree publicado no GitHub (ADR 0038).
