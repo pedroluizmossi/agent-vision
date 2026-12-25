@@ -344,7 +344,8 @@ hooks das CLIs sem alterar o turno do agent e `docs.rs` gera a referência. IDs 
 
 `main.rs` usa um daemon já rodando ou sobe o embutido (o `serve` do `av-daemon` numa task do runtime do
 Tauri, no Linux e no Windows) e o desliga no `RunEvent::Exit`, que para os serviços e as CLIs pela árvore de
-processos. `links.rs` (`open_url`) abre só `https://` (e `http://` em host local).
+processos. `startup.rs` confere o display X11 antes do Tauri e conta por que o app não abriu. `links.rs`
+(`open_url`) abre só `https://` (e `http://` em host local).
 
 ## Adicionar ou mudar um agent
 

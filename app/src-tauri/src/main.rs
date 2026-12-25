@@ -4,8 +4,10 @@
 #[cfg(target_os = "linux")]
 mod cef_poll;
 mod links;
+mod startup;
 mod update;
 
+use std::process::ExitCode;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -217,7 +219,7 @@ fn allow_loopback(window: &tauri::WebviewWindow) -> tauri::Result<()> {
 }
 
 #[tauri_runtime_cef::cef_entry_point]
-fn main() {
+fn main() -> ExitCode {
     // Primeiro de tudo: só vale para as threads que nascem depois, e o daemon embutido abre várias.
     av_daemon::limit_allocator();
     #[cfg(target_os = "linux")]
@@ -229,7 +231,13 @@ fn main() {
         )
         .init();
 
-    tauri::Builder::default()
+    #[cfg(target_os = "linux")]
+    let display = match startup::check_display() {
+        Ok(display) => display,
+        Err(problem) => return startup::fail(&problem, None),
+    };
+
+    let app = tauri::Builder::default()
         .runtime(cef())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -266,13 +274,21 @@ fn main() {
             }
             Ok(())
         })
-        .build(tauri::generate_context!())
-        .expect("erro ao iniciar o agent-vision")
-        .run(|_app, event| {
-            if let RunEvent::Exit = event {
-                stop_own_daemon();
-            }
-        });
+        .build(tauri::generate_context!());
+    // O GTK já abriu a conexão dele.
+    #[cfg(target_os = "linux")]
+    drop(display);
+    // O daemon embutido só sobe no `setup`, que roda depois daqui: não há o que parar.
+    let app = match app {
+        Ok(app) => app,
+        Err(e) => return startup::fail("A interface não iniciou. Abra o app por um terminal para ver o detalhe.", Some(&e)),
+    };
+    app.run(|_app, event| {
+        if let RunEvent::Exit = event {
+            stop_own_daemon();
+        }
+    });
+    ExitCode::SUCCESS
 }
 
 #[cfg(test)]

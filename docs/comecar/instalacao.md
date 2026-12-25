@@ -12,6 +12,7 @@ desktop. Esta página lista o que precisa estar instalado e como compilar e inst
 | Node + pnpm | compilar o frontend do app |
 | `claude`, `codex`, `omp` e/ou `agy` no `PATH`, com login feito | os agents que recebem as tarefas; basta uma delas |
 | `gtk4` >= 4.14 (só Linux) | o app desktop (Tauri 3 + CEF; Arch/Manjaro: `sudo pacman -S gtk4`, Ubuntu 24.04+: `sudo apt install libgtk-4-dev libx11-dev`) |
+| XWayland (só Linux com Wayland) | o app desktop, que roda em X11 ([O app não abre no Linux](daemon-e-app.md#o-app-não-abre-no-linux)) |
 | Visual Studio Build Tools com C++ + CMake e Ninja (só Windows) | compilar no Windows (o libgit2, o SQLite e o wrapper do CEF são compilados junto) |
 | `gh` logado (opcional) | integração com o GitHub |
 | `az` com a extensão `azure-devops`, logado (opcional) | integração com o Azure DevOps |

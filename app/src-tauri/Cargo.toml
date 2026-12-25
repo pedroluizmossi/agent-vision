@@ -27,3 +27,7 @@ tauri-plugin-updater = { version = "3.0.0-alpha.3", default-features = false, fe
 
 [target.'cfg(target_os = "linux")'.dependencies]
 glib-sys = "0.22"
+# Confere o display e avisa que o app não abriu (`src/startup.rs`). Já vinham com o `tauri-runtime-cef` e o
+# `tauri-plugin-notification`.
+notify-rust = "4"
+x11-dl = "2"

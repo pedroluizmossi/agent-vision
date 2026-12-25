@@ -320,6 +320,8 @@ o crash `Error 71` do WebKitGTK em Wayland + NVIDIA ou manter a fluidez em monit
 
 - No Linux, o `tauri-runtime-cef` roda o host GTK4 em X11/Xwayland (`--ozone-platform=x11` e
   `GDK_BACKEND=x11`) e o diálogo de pasta usa o `xdg-portal` (sem misturar GTK3 no processo).
+  Sem o XWayland o app não abre: veja
+  [O app não abre no Linux](../../comecar/daemon-e-app.md#o-app-não-abre-no-linux).
 - O app define `RESOURCE_NAME` e `prgname` como `agent-vision-app` antes do GTK iniciar, para casar
   o `WM_CLASS` da janela com o arquivo `.desktop`.
 - As duas mudanças valem só para o app: terminais, serviços, agents e o editor abertos pelo daemon

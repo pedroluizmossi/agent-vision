@@ -27,6 +27,7 @@ dependencies = [
  "av-core",
  "av-daemon",
  "glib-sys",
+ "notify-rust",
  "serde",
  "serde_json",
  "tauri",
@@ -39,6 +40,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "x11-dl",
 ]
 
 [[package]]
