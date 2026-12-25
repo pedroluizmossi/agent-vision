@@ -2,7 +2,8 @@ import { defineCatalog } from "@json-render/core";
 import { schema } from "@json-render/react/schema";
 import { z } from "zod";
 
-// O que o agent pode montar na conversa. Só dados: nada de HTML, URL, script ou comando. Componente novo entra também em
+// O que o agent pode montar na conversa. Só dados: nada de URL, script ou comando, e HTML só num arquivo mostrado pelo
+// `Preview`, isolado do app. Componente novo entra também em
 // `docs/referencia/paineis.md`, de onde o agent aprende o catálogo (há um teste).
 const tone = z.enum(["neutral", "info", "success", "warning", "danger"]);
 const text = z.string().max(2000);
@@ -65,6 +66,10 @@ export const catalog = defineCatalog(schema, {
     Image: {
       props: z.object({ path: z.string(), alt: text, caption: text.nullish() }),
       description: "Imagem PNG, JPEG ou WebP da pasta da tarefa.",
+    },
+    Preview: {
+      props: z.object({ file: z.string(), label: text, height: z.number().int().min(40).max(600).nullish() }),
+      description: "Prévia isolada de um arquivo HTML e CSS da pasta da tarefa.",
     },
     Slider: {
       props: z.object({ label: text, value: z.number().nullish(), min: z.number(), max: z.number(), step: z.number().positive().nullish(), unit: z.string().nullish() }),

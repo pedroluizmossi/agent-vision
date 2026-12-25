@@ -1,5 +1,6 @@
 // Painel que o agent monta na resposta: um bloco `spec` com o layout em JSON, desenhado só com os componentes do
-// catálogo. O conteúdo é texto de um agent: nada de HTML, URL, script ou comando, e toda mensagem exige um clique.
+// catálogo. O conteúdo é texto de um agent: nada de URL, script ou comando, HTML só isolado (`Preview`), e toda mensagem
+// exige um clique.
 import { Component, useContext, useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { defineRegistry, JSONUIProvider, Renderer, useBoundProp } from "@json-render/react";
@@ -21,6 +22,7 @@ import { cx } from "@/lib/cx";
 import { count, shortId } from "@/lib/format";
 import { catalog } from "./catalog";
 import { ChartHover, LineChart } from "./LineChart";
+import { Preview } from "./Preview";
 import { check, compile } from "./spec";
 
 const tones = {
@@ -146,6 +148,7 @@ const { registry } = defineRegistry(catalog, {
       );
     },
     LineChart: ({ props }) => <LineChart {...props} />,
+    Preview: ({ props }) => <Preview {...props} />,
     Image: ({ props }) => <Picture {...props} />,
     Slider: ({ props, bindings }) => {
       const [value, set] = useBoundProp<number>(props.value ?? props.min, bindings?.value);

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
+import { previewBody } from "@/components/json-render/Preview";
 import { Transcript } from "@/components/Transcript";
 import i18n from "@/lib/i18n";
 import { createTranscript } from "@/lib/transcript";
@@ -60,4 +61,33 @@ test("gráfico não lê caminho de fora da pasta da tarefa", async () => {
   show(fence([add("/root", "r"), add("/elements/r", el("LineChart", { label: "Tempo", file: "../fora.json", x: "x", y: "y", name: "Agora" }))].join("\n")), "t1");
   expect(await screen.findByText(/não foi possível ler/)).toBeTruthy();
   expect(read).not.toHaveBeenCalled();
+});
+
+test("a prévia mostra o HTML do arquivo sem script, sem rede e sem acesso ao app", async () => {
+  const read = vi.spyOn(api, "taskFile").mockResolvedValue({ text: "<style>button{color:red}</style><button>Delegar</button><script>alert(1)</script>" });
+  show(fence([add("/root", "r"), add("/elements/r", el("Preview", { label: "Tecla", file: "botoes/01.html" }))].join("\n")), "t1");
+  const frame = await screen.findByTitle<HTMLIFrameElement>("Tecla");
+  expect(read).toHaveBeenCalledWith("t1", "botoes/01.html");
+  expect(frame.tagName).toBe("IFRAME");
+  expect(frame.getAttribute("sandbox")).toBe("");
+  expect(frame.srcdoc).toContain("default-src 'none'");
+  expect(frame.srcdoc).toContain("<button>Delegar</button>");
+  expect(frame.srcdoc).not.toContain("<script");
+});
+
+test("a prévia não lê arquivo de fora da pasta da tarefa", async () => {
+  const read = vi.spyOn(api, "taskFile").mockClear();
+  show(fence([add("/root", "r"), add("/elements/r", el("Preview", { label: "Tecla", file: "/etc/passwd" }))].join("\n")), "t1");
+  expect(await screen.findByText(/não foi possível ler/)).toBeTruthy();
+  expect(read).not.toHaveBeenCalled();
+});
+
+test("links, metas e quadros saem da prévia; estilo e âncora ficam", () => {
+  const html = previewBody(`<meta http-equiv="refresh" content="0;url=https://x.test"><base href="https://x.test"><style>a{color:red}</style>
+    <a href="https://x.test" ping="https://x.test" target="_self">a</a><a href="#b">b</a><iframe src="https://x.test"></iframe>
+    <svg><a xlink:href="https://x.test"><animate attributeName="href" to="https://x.test"></animate></a><use href="#i"></use></svg>`);
+  expect(html).not.toContain("x.test");
+  expect(html).toContain("<style>a{color:red}</style>");
+  expect(html).toContain('href="#b"');
+  expect(html).toContain('href="#i"');
 });

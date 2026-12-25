@@ -23,7 +23,10 @@ Ao clicar num botão de enviar, o que você preencheu vai para o agent como uma 
 ## O que o painel pode fazer
 
 - **Só o que está no catálogo.** O agent escolhe entre os componentes abaixo e o app os desenha com o seu tema. Ele não manda
-  HTML, scripts nem endereços.
+  scripts nem endereços.
+- **Prévia isolada para ideias de interface.** Peça, por exemplo, “10 ideias de botão para a ação principal”. O agent grava cada
+  uma num arquivo HTML, e o painel mostra todas lado a lado, com hover, foco e animação em CSS. A prévia não roda script, não
+  acessa a rede e não enxerga o app. Um componente React com estado não funciona ali.
 - **Só arquivos da pasta da tarefa.** Imagens e gráficos apontam para um arquivo por caminho relativo, e o daemon confere o
   acesso.
 - **Nada sai sem clique.** Um botão pode mandar uma mensagem na conversa ou mudar o próprio painel. Leia a mensagem enviada
@@ -65,6 +68,7 @@ Todo elemento tem type, props e children. Todo filho citado precisa existir. Com
 - Input {label, value, placeholder?, multiline?}, Select {label, value, options: [{value, label}]}, Checkbox {label, checked}: ligue value ou checked ao estado com {"$bindState":"/campo"} e ponha o valor inicial em /state
 - Image {path, alt, caption?}: imagem da pasta da tarefa, por caminho relativo a ela
 - LineChart {label, file, x, y, name, unit?, xUnit?, reference?: {name, file}, limit?: {label, value}}: linha lida de um JSON da pasta da tarefa ({"coluna":[números], ...}); x e y são os nomes das colunas. Não copie os números. reference desenha outro arquivo por trás, para comparar. Uma unidade por gráfico; empilhe gráficos com o mesmo eixo x
+- Preview {file, label, height?}: mostra um HTML da pasta da tarefa, isolado. Use para desenhar componentes de interface. O arquivo tem só <style> e o elemento, sem script nem recurso de fora; hover, foco e animação em CSS funcionam. Use as cores do app: --ui-background, --ui-foreground, --ui-muted, --ui-muted-foreground, --ui-border, --ui-primary, --ui-primary-foreground, --ui-destructive, --ui-radius. Um arquivo por ideia; height em pixels, 110 se faltar
 - Slider {label, value, min, max, step?, unit?}: ligue value ao estado
 - Tabs {label, value, options: [{value, label}]}: ligue value ao estado
 - Button {label, primary?}, com on.press
