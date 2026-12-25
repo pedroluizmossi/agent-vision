@@ -144,3 +144,13 @@ async fn a_mensagem_do_usuario_na_fila_passa_na_frente() {
     assert!(refused(&events).is_empty());
     assert_eq!(from_user(&events), 2);
 }
+
+#[tokio::test]
+async fn a_correcao_nao_reabre_a_tarefa_concluida() {
+    let s = Scene::new(&[panel(true), panel(false)]);
+    let task = s.submit();
+    s.mgr.set_closed(task.id, true).unwrap();
+    s.go();
+    assert!(refused(&s.stops_at(task.id, 1).await).is_empty());
+    assert!(s.mgr.get_task(task.id).unwrap().closed_at.is_some());
+}

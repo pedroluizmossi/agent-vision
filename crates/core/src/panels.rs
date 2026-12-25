@@ -32,6 +32,8 @@ const MAX_PROBLEM: usize = 240;
 /// Maior arquivo de dados que a conferência abre; o app lê até o limite da rota de arquivos.
 const MAX_DATA: u64 = 4 * 1024 * 1024;
 const MAX_DEPTH: usize = 40;
+/// Partes de um `path`. Sem este teto, um bloco pequeno monta um valor tão fundo que percorrê-lo estoura a pilha do daemon.
+const MAX_PATH: usize = 32;
 
 /// O que ensina o agent a montar painéis. `docs/referencia/paineis.md` mostra o mesmo texto.
 pub const GUIDE: &str = include_str!("panels/guide.md");
@@ -263,6 +265,9 @@ fn apply(doc: &mut Value, line: &str) -> Result<(), String> {
     if keys.is_empty() || !matches!(keys[0].as_str(), "root" | "elements" | "state") {
         return Err(format!("path `{path}` não existe; use /root, /elements/<id> ou /state"));
     }
+    if keys.len() > MAX_PATH {
+        return Err(format!("o path tem mais de {MAX_PATH} partes"));
+    }
     // O app devolve estes ao elemento; o resto solto se perderia.
     if keys[0] == "elements" && keys.len() == 2 && let Some(Value::Object(element)) = &mut value {
         for key in ELEMENT_KEYS {
@@ -448,7 +453,7 @@ impl Checker<'_> {
             }
             let mut bound = BTreeSet::new();
             state_paths(element.get("props").unwrap_or(&Value::Null), &mut bound);
-            let binds = ["value", "checked"].iter().any(|prop| element["props"].get(prop).is_some_and(|v| v.get("$bindState").is_some() || v.get("$bindItem").is_some()));
+            let binds = ["value", "checked"].iter().any(|prop| element.get("props").and_then(|props| props.get(prop)).is_some_and(|v| v.get("$bindState").is_some() || v.get("$bindItem").is_some()));
             if !binds {
                 self.problems.add(format!("`{id}`: o campo não guarda o que a pessoa preenche; ligue-o com $bindState"));
             } else if kind == "Input" || !bound.iter().any(|path| shows.contains(path)) {

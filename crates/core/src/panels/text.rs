@@ -4,9 +4,15 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
-use super::{FIELDS, MAX_DEPTH, Problems, Spec, children, compile};
+use super::{FIELDS, MAX_DEPTH, MAX_SPEC, Problems, Spec, children, compile};
+
+/// Elementos escritos de um painel: um filho repetido em cada nível dobraria o trabalho a cada um.
+const MAX_DRAWN: usize = 2_000;
 
 pub(super) fn render(code: &str) -> String {
+    if code.len() > MAX_SPEC {
+        return "_[painel com erro]_".into();
+    }
     let Some(spec) = compile(code, &mut Problems::default()) else { return "_[painel com erro]_".into() };
     let mut tabs = BTreeMap::new();
     for element in spec.elements.values().filter(|e| e.get("type").is_some_and(|t| t == "Tabs")) {
@@ -18,7 +24,7 @@ pub(super) fn render(code: &str) -> String {
             }
         }
     }
-    let mut view = View { spec: &spec, tabs, out: String::new() };
+    let mut view = View { spec: &spec, tabs, out: String::new(), drawn: 0 };
     view.element(&spec.root, None, 0);
     if spec.elements.values().any(|e| e.get("type").and_then(Value::as_str).is_some_and(|t| FIELDS.contains(&t))) {
         view.block("_Para responder por aqui, escreva os dados numa mensagem._");
@@ -31,6 +37,7 @@ struct View<'a> {
     /// O nome da aba de cada valor do estado.
     tabs: BTreeMap<(String, String), String>,
     out: String,
+    drawn: usize,
 }
 
 impl View<'_> {
@@ -51,6 +58,10 @@ impl View<'_> {
 
     fn element(&mut self, id: &str, item: Option<&Value>, depth: usize) {
         let spec = self.spec;
+        self.drawn += 1;
+        if self.drawn > MAX_DRAWN || self.out.len() > MAX_SPEC {
+            return;
+        }
         let Some(element) = spec.elements.get(id).filter(|_| depth <= MAX_DEPTH) else { return };
         let visible = &element.get("visible").cloned().unwrap_or_default();
         if let (Some(path), Some(value)) = (visible["$state"].as_str(), visible["eq"].as_str())
@@ -139,12 +150,10 @@ impl View<'_> {
 
     /// Um valor como texto, com o que ele lê do estado inicial ou do item da lista.
     fn plain(&self, value: &Value, item: Option<&Value>) -> String {
-        let state = |path: &str| self.spec.state.pointer(path).map(|v| self.plain(v, None)).unwrap_or_default();
-        let field = |name: &str| item.map(|i| if name.is_empty() { i } else { &i[name] }).map(|v| self.plain(v, None)).unwrap_or_default();
+        // O que o estado guarda é dado: uma expressão ali dentro não se resolve, senão ela poderia apontar para si mesma.
+        let state = |path: &str| self.spec.state.pointer(path).map(scalar).unwrap_or_default();
+        let field = |name: &str| item.map(|i| if name.is_empty() { i } else { &i[name] }).map(scalar).unwrap_or_default();
         match value {
-            Value::String(text) => text.clone(),
-            Value::Number(number) => number.to_string(),
-            Value::Bool(on) => if *on { "sim" } else { "não" }.into(),
             Value::Object(map) => match map.iter().next().map(|(key, inner)| (key.as_str(), inner.as_str())) {
                 Some(("$state" | "$bindState", Some(path))) => state(path),
                 Some(("$item" | "$bindItem", Some(name))) => field(name),
@@ -152,6 +161,9 @@ impl View<'_> {
                     let mut pieces = text.split("${");
                     let mut out = pieces.next().unwrap_or_default().to_owned();
                     for piece in pieces {
+                        if out.len() > MAX_SPEC {
+                            break;
+                        }
                         let (name, rest) = piece.split_once('}').unwrap_or((piece, ""));
                         out.push_str(&if name.starts_with('/') { state(name) } else { field(name) });
                         out.push_str(rest);
@@ -160,8 +172,17 @@ impl View<'_> {
                 }
                 _ => String::new(),
             },
-            _ => String::new(),
+            other => scalar(other),
         }
+    }
+}
+
+fn scalar(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Number(number) => number.to_string(),
+        Value::Bool(on) => if *on { "sim" } else { "não" }.into(),
+        _ => String::new(),
     }
 }
 
@@ -172,6 +193,29 @@ fn blank(value: String) -> String {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+
+    /// O texto é de um agent: nenhum bloco pequeno pode prender ou derrubar o daemon.
+    #[test]
+    fn bloco_hostil_termina() {
+        let run = |doc: serde_json::Value| super::render(&doc.to_string());
+        let twice: serde_json::Map<_, _> =
+            (0..40).map(|i| (format!("e{i}"), json!({ "type": "Stack", "props": {}, "children": [format!("e{}", i + 1), format!("e{}", i + 1)] }))).collect();
+        run(json!({ "root": "e0", "elements": twice }));
+        let own = json!({ "root": "t", "state": { "a": { "$state": "/a" } }, "elements": { "t": { "type": "Text", "props": { "text": { "$state": "/a" } } } } });
+        assert_eq!(run(own), "");
+        let deep = format!("{{\"op\":\"add\",\"path\":\"/state{}\",\"value\":1}}", "/".repeat(48_000));
+        assert_eq!(super::render(&deep), "_[painel com erro]_");
+        assert!(!super::super::check(&deep, None).is_empty());
+    }
+
+    #[test]
+    fn campo_sem_props_e_erro_e_nao_panico() {
+        for kind in ["Input", "Select", "Checkbox", "Slider"] {
+            let doc = json!({ "root": "i", "elements": { "i": { "type": kind } } }).to_string();
+            assert!(!super::super::check(&doc, None).is_empty(), "{kind}");
+            super::render(&doc);
+        }
+    }
 
     use super::super::to_text;
 

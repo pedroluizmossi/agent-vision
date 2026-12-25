@@ -37,6 +37,8 @@ fn read_elsewhere(meta: &BTreeMap<String, String>) -> bool {
 
 fn wants_check(task: &Task) -> bool {
     task.parent_id.is_none()
+        // Concluída pela pessoa: um turno novo a reabriria.
+        && task.closed_at.is_none()
         && task.spec.review_of.is_none()
         && !(task.status == TaskStatus::Review && task.spec.review_with.is_some())
         && matches!(task.status, TaskStatus::Completed | TaskStatus::Review)
@@ -95,8 +97,12 @@ impl Manager {
         if self.stopping() || panel_fixes() == 0 || !wants_check(ended) {
             return;
         }
-        if let Err(error) = self.fix_panel_within(ended.id, ended.turns, panel_fixes()) {
-            tracing::warn!(task = %ended.id, "não deu para conferir os painéis da resposta: {error}");
+        // O bloco é texto de um agent: um pânico aqui não pode cortar o que ainda vem depois do turno (a fila, o líder).
+        let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.fix_panel_within(ended.id, ended.turns, panel_fixes())));
+        match checked {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::warn!(task = %ended.id, "não deu para conferir os painéis da resposta: {error}"),
+            Err(_) => tracing::error!(task = %ended.id, "a conferência dos painéis da resposta falhou"),
         }
     }
 
