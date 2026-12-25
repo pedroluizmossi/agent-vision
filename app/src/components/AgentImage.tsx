@@ -60,7 +60,7 @@ function AgentImage({ src, alt }: { src: string; alt: string }) {
   );
 }
 
-function TaskImage({ taskId, source, alt, local = false }: { taskId: string; source: string; alt: string; local?: boolean }) {
+export function TaskImage({ taskId, source, alt, local = false }: { taskId: string; source: string; alt: string; local?: boolean }) {
   const { t } = useTranslation();
   const image = useQuery({
     queryKey: [local ? "task-file-image" : "task-remote-image", taskId, source],

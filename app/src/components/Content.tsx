@@ -1,16 +1,23 @@
 import { ActionMenu, copyText } from "./menus/ActionMenu";
-import { createContext, useContext, useMemo, useState, type ComponentProps } from "react";
+import { createContext, lazy, Suspense, useContext, useMemo, useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { defaultRemarkPlugins, defaultTranslations, Streamdown, type Components } from "streamdown";
+import { defaultRemarkPlugins, defaultTranslations, Streamdown, type Components, type CustomRendererProps } from "streamdown";
 import { Button } from "@ui-sdk/react/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 import { FileLink } from "@/components/FileLinks";
 import { cx } from "@/lib/cx";
 import { fileLink } from "@/lib/file-links";
+import { hasPanel } from "@/lib/agent-panel";
 import { useMermaid } from "@/lib/mermaid";
 import { useTextMotion } from "@/lib/text-motion";
+
+const JsonRenderBlock = lazy(() => import("./json-render/JsonRenderBlock"));
+const specRenderers = [{
+  language: "spec",
+  component: (props: CustomRendererProps) => <Suspense fallback={null}><JsonRenderBlock {...props} /></Suspense>,
+}];
 
 /** Onde abre a tela cheia (tabela, diagrama): dentro do diálogo de quem a pediu, senão ele a deixa inerte. */
 const markdownPortal = () => document.activeElement?.closest<HTMLElement>('[role="dialog"]:not([data-streamdown])') ?? document.body;
@@ -102,7 +109,10 @@ export function Markdown({ text, className, live = false, caret = false, compone
   // Estável enquanto os de quem chama forem: senão o Streamdown refaz tudo a cada render.
   const shown = useMemo(() => (chosen ? { ...fileComponents, ...chosen } : fileComponents), [chosen]);
   const motion = useTextMotion();
-  const plugins = useMermaid(text);
+  const mermaid = useMermaid(text);
+  // Só na conversa de um agent (`inherited`): o texto de um work item não monta painel.
+  const panels = !!inherited && !components && hasPanel(text);
+  const plugins = useMemo(() => (panels ? { ...mermaid, renderers: specRenderers } : mermaid), [panels, mermaid]);
   const translations = useMemo(
     () => Object.fromEntries(markdownLabels.map((key) => [key, t(`content.markdown.${key}`)])),
     [t],

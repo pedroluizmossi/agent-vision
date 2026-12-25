@@ -1,0 +1,232 @@
+// Painel que o agent monta na resposta: um bloco `spec` com o layout em JSON, desenhado só com os componentes do
+// catálogo. O conteúdo é texto de um agent: nada de HTML, URL, script ou comando, e toda mensagem exige um clique.
+import { Component, useContext, useMemo, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { defineRegistry, JSONUIProvider, Renderer, useBoundProp } from "@json-render/react";
+import type { CustomRendererProps } from "streamdown";
+import { CheckIcon, SparklesIcon } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
+import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
+import { Input } from "@ui-sdk/react/input";
+import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
+import { Textarea } from "@ui-sdk/react/textarea";
+import { toast } from "@ui-sdk/react/toast";
+import { AgentImageTask, TaskImage } from "@/components/AgentImage";
+import { StatusBadge } from "@/components/StatusBadge";
+import { useSendMessage, useTask } from "@/lib/daemon";
+import { isInside } from "@/lib/agent-panel";
+import { cx } from "@/lib/cx";
+import { count, shortId } from "@/lib/format";
+import { catalog } from "./catalog";
+import { ChartHover, LineChart } from "./LineChart";
+import { check, compile } from "./spec";
+
+const tones = {
+  neutral: "text-muted-fg", info: "text-running", success: "text-completed", warning: "text-cancelled", danger: "text-failed",
+};
+const columns = { 1: "", 2: "@md:grid-cols-2", 3: "@md:grid-cols-3", 4: "@md:grid-cols-2 @2xl:grid-cols-4" } as Record<number, string>;
+
+function LiveTask({ id }: { id: string }) {
+  const { t } = useTranslation();
+  const { data } = useTask(id);
+  if (!data) return <p className="text-muted-fg text-sm">{t("agentPanel.taskMissing", { id: shortId(id) })}</p>;
+  return (
+    <a href={`#/tasks/${data.id}`} className="border-line hover:bg-muted flex items-center gap-3 rounded-md border px-3 py-2 text-sm">
+      <span className="min-w-0 flex-1 truncate">{data.title || data.prompt}</span>
+      <StatusBadge status={data.status} />
+    </a>
+  );
+}
+
+function Picture({ path, alt, caption }: { path: string; alt: string; caption?: string | null }) {
+  const task = useContext(AgentImageTask);
+  if (!task || !isInside(path)) return <p className="text-muted-fg text-xs">{alt}</p>;
+  return (
+    <figure className="min-w-0">
+      <TaskImage taskId={task} source={path} local alt={alt} />
+      {caption && <figcaption className="text-muted-fg text-xs">{caption}</figcaption>}
+    </figure>
+  );
+}
+
+const { registry } = defineRegistry(catalog, {
+  components: {
+    Stack: ({ props, children }) => (
+      <div className={cx("flex min-w-0 gap-3", props.direction === "horizontal" ? "flex-wrap items-center" : "flex-col")}>{children}</div>
+    ),
+    Grid: ({ props, children }) => <div className={cx("grid gap-3", columns[props.columns])}>{children}</div>,
+    Card: ({ props, children }) => (
+      <section className="border-line bg-surface min-w-0 space-y-3 rounded-lg border p-3">
+        {(props.title || props.description) && (
+          <header>
+            {props.title && <h4 className={cx("text-sm font-semibold", props.tone && props.tone !== "neutral" && tones[props.tone])}>{props.title}</h4>}
+            {props.description && <p className="text-muted-fg text-xs">{props.description}</p>}
+          </header>
+        )}
+        {children}
+      </section>
+    ),
+    Text: ({ props }) => <p className={cx("text-sm whitespace-pre-wrap", props.muted && "text-muted-fg")}>{props.text}</p>,
+    Badge: ({ props }) => (
+      <span className={cx("inline-flex w-fit items-center gap-1.5 rounded-pill bg-current/10 px-2 py-0.5 text-xs font-medium", tones[props.tone ?? "neutral"])}>
+        <span aria-hidden className="size-1.5 rounded-pill bg-current" />{props.label}
+      </span>
+    ),
+    Metric: ({ props }) => (
+      <div className="min-w-0">
+        <p className="text-muted-fg text-xs">{props.label}</p>
+        <p className={cx("text-xl font-semibold tabular-nums", props.tone && props.tone !== "neutral" && tones[props.tone])}>
+          {typeof props.value === "number" ? count(props.value) : props.value}
+        </p>
+        {props.detail && <p className="text-muted-fg text-xs">{props.detail}</p>}
+      </div>
+    ),
+    Table: ({ props }) => (
+      <div className="border-line overflow-x-auto rounded-md border">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-muted"><tr>{(props.columns ?? []).map((c, i) => <th key={i} scope="col" className="px-3 py-1.5 font-medium">{c}</th>)}</tr></thead>
+          <tbody>{(props.rows ?? []).map((row, i) => (
+            <tr key={i} className="border-line border-t">{row.map((cell, j) => <td key={j} className="px-3 py-1.5 tabular-nums">{cell}</td>)}</tr>
+          ))}</tbody>
+        </table>
+      </div>
+    ),
+    BarChart: ({ props }) => {
+      const points = props.points ?? [];
+      const max = Math.max(...points.map((p) => p.value), 0) || 1;
+      return (
+        <figure className="space-y-2">
+          <figcaption className="text-sm font-medium">{props.label}</figcaption>
+          {points.map((p, i) => (
+            <div key={i} className="grid grid-cols-[30%_1fr_auto] items-center gap-3 text-sm">
+              <span className="truncate">{p.label}</span>
+              <div aria-hidden className="bg-muted h-2 overflow-hidden rounded-pill"><div className="bg-primary h-full rounded-pill" style={{ width: `${(p.value / max) * 100}%` }} /></div>
+              <span className="tabular-nums">{count(p.value)}</span>
+            </div>
+          ))}
+        </figure>
+      );
+    },
+    Progress: ({ props }) => (
+      <div className="grid gap-1.5">
+        <div className="text-muted-fg flex justify-between text-xs"><span>{props.label}</span><span className="tabular-nums">{Math.round((props.value * 100) / props.max)}%</span></div>
+        <Progress aria-label={props.label} value={props.value} max={props.max}>
+          <ProgressTrack className="bg-muted h-2 overflow-hidden rounded-pill"><ProgressIndicator className="bg-completed h-full rounded-pill" /></ProgressTrack>
+        </Progress>
+      </div>
+    ),
+    TaskCard: ({ props }) => <LiveTask id={props.id} />,
+    Input: ({ props, bindings }) => {
+      const [value, set] = useBoundProp<string>(props.value ?? "", bindings?.value);
+      const shared = { value: value ?? "", placeholder: props.placeholder ?? "", "aria-label": props.label, onChange: (e: { target: { value: string } }) => set(e.target.value) };
+      return <div className="grid gap-1 text-sm"><span>{props.label}</span>{props.multiline ? <Textarea rows={3} {...shared} /> : <Input {...shared} />}</div>;
+    },
+    Select: ({ props, bindings }) => {
+      const { t } = useTranslation();
+      const [value, set] = useBoundProp<string>(props.value ?? "", bindings?.value);
+      const options = props.options ?? [];
+      return (
+        <div className="grid gap-1 text-sm"><span>{props.label}</span>
+          <Select value={value || null} onValueChange={(v) => set(String(v ?? ""))} items={options}>
+            <SelectTrigger aria-label={props.label} className="justify-between"><SelectValue placeholder={t("agentPanel.choose")} /></SelectTrigger>
+            <SelectContent>{options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+      );
+    },
+    Checkbox: ({ props, bindings }) => {
+      const [checked, set] = useBoundProp<boolean>(props.checked ?? false, bindings?.checked);
+      return (
+        <label className="flex items-center gap-2 text-sm">
+          <Checkbox aria-label={props.label} checked={!!checked} onCheckedChange={(v) => set(v === true)}><CheckboxIndicator><CheckIcon aria-hidden /></CheckboxIndicator></Checkbox>
+          {props.label}
+        </label>
+      );
+    },
+    LineChart: ({ props }) => <LineChart {...props} />,
+    Image: ({ props }) => <Picture {...props} />,
+    Slider: ({ props, bindings }) => {
+      const [value, set] = useBoundProp<number>(props.value ?? props.min, bindings?.value);
+      return (
+        <label className="grid gap-1 text-sm">
+          <span className="flex justify-between gap-2">{props.label}<span className="text-muted-fg tabular-nums">{value}{props.unit && ` ${props.unit}`}</span></span>
+          <input type="range" className="accent-primary w-full" min={props.min} max={props.max} step={props.step ?? 1} value={value ?? props.min} onChange={(e) => set(Number(e.target.value))} />
+        </label>
+      );
+    },
+    Tabs: ({ props, bindings }) => {
+      const options = props.options ?? [];
+      const [value, set] = useBoundProp<string>(props.value ?? options[0]?.value ?? "", bindings?.value);
+      return (
+        <Tabs value={value || null} onValueChange={(v) => v && set(String(v))}>
+          <TabsList aria-label={props.label} className="flex-wrap">{options.map((o) => <TabsTab key={o.value} value={o.value}>{o.label}</TabsTab>)}</TabsList>
+        </Tabs>
+      );
+    },
+    // Sem tarefa (sessão local, prévia) não há a quem responder.
+    Button: ({ props, emit }) => (
+      <Button disabled={!useContext(AgentImageTask)} className={cx("w-fit", props.primary && "bg-primary text-primary-fg")} onClick={() => emit("press")}>{props.label}</Button>
+    ),
+  },
+  // Os de verdade vão no JSONUIProvider, com a tarefa da conversa.
+  actions: { reply: async () => {} },
+});
+
+/** Um componente com erro não pode derrubar a conversa. Chegou mais um trecho: tenta de novo, sem refazer o que já está na tela. */
+class Guard extends Component<{ code: string; fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  override componentDidUpdate(before: { code: string }) {
+    if (this.state.failed && before.code !== this.props.code) this.setState({ failed: false });
+  }
+  override render() { return this.state.failed ? this.props.fallback : this.props.children; }
+}
+
+export default function JsonRenderBlock({ code, isIncomplete }: CustomRendererProps) {
+  const { t } = useTranslation();
+  const task = useContext(AgentImageTask);
+  const send = useSendMessage();
+  const raw = useMemo(() => compile(code), [code]);
+  const { spec, error } = useMemo(() => {
+    if (!raw) return { spec: null, error: isIncomplete ? null : "" };
+    return isIncomplete ? { spec: raw, error: null } : check(raw);
+  }, [raw, isIncomplete]);
+  const handlers = useMemo(() => ({
+    reply: async (params: Record<string, unknown>) => {
+      const data = params.data === undefined ? "" : `\n\n\`\`\`json\n${JSON.stringify(params.data, null, 2)}\n\`\`\``;
+      const text = (String(params.text ?? "").trim() + data).trim();
+      if (!task || !text) return;
+      try {
+        await send.mutateAsync({ id: task, text });
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : String(e));
+      }
+    },
+  }), [task, send]);
+
+  const plain = (
+    <div className="border-line my-3 rounded-lg border p-3 text-xs">
+      <p className="text-failed mb-2 wrap-anywhere">{t("agentPanel.refused", { reason: error || t(raw ? "agentPanel.invalid" : "agentPanel.unreadable") })}</p>
+      <pre className="max-h-40 overflow-auto whitespace-pre-wrap">{code}</pre>
+    </div>
+  );
+  if (error !== null) return plain;
+  return (
+    <section aria-label={t("agentPanel.label")} className="@container border-line my-3 overflow-hidden rounded-lg border">
+      <p className="text-muted-fg border-line bg-muted flex items-center gap-1.5 border-b px-3 py-1 text-xs">
+        <SparklesIcon aria-hidden className="size-3" />{t(isIncomplete ? "agentPanel.arriving" : "agentPanel.title")}
+      </p>
+      <div className="p-3">
+        {spec && (
+          <Guard code={code} fallback={isIncomplete ? null : plain}>
+            <ChartHover><JSONUIProvider key={JSON.stringify(spec.state ?? null)} registry={registry} initialState={spec.state} handlers={handlers}>
+              <Renderer spec={spec} registry={registry} loading={isIncomplete} />
+            </JSONUIProvider></ChartHover>
+          </Guard>
+        )}
+      </div>
+    </section>
+  );
+}
