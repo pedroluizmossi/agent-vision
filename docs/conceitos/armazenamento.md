@@ -275,6 +275,9 @@ chaves com o prefixo `av.`:
 
 Essas chaves valem só naquele navegador ou naquela instalação do app.
 
+Os anexos e as opções não enviados de cada campo de mensagem, e o texto do chat novo, ficam só na memória do app
+(`lib/drafts.ts`): resistem à troca de aba e somem ao fechar ou recarregar.
+
 **Nunca** ficam no `localStorage` tarefas, eventos, projetos, presets ou histórico: eles vêm sempre da
 API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivado das tarefas do daemon
 (`lib/prompt-history.ts`). Assim, abrir o app em outra janela ou no navegador mostra os mesmos dados.

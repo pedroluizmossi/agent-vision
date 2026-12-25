@@ -13,6 +13,9 @@ export interface TurnOptions {
   effort?: string;
 }
 
+/** Nada escolhido para o próximo envio. */
+export const NO_OPTIONS: TurnOptions = {};
+
 /** O esforço que a próxima mensagem encontra: o da última da fila que o muda, ou o da tarefa. */
 export function queuedEffort(task: Pick<Task, "effort" | "queue">): string | null {
   const queued = task.queue?.findLast((item) => item.effort !== undefined)?.effort;

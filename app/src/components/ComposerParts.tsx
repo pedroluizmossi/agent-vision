@@ -23,6 +23,7 @@ import { attachableFiles, isImage, useObjectUrl } from "@/lib/attachments";
 import { providerBrand } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 import { useBots, useModels, usePrefetchModels, useRunBot } from "@/lib/daemon";
+import { useDraftState } from "@/lib/drafts";
 import { insertReference, typedMention } from "@/lib/file-match";
 import { botMention, insertBotMention } from "@/lib/bot-mention";
 import { groupByProvider, modelDetail } from "@/lib/model-groups";
@@ -46,14 +47,17 @@ export interface PendingAttachment {
   saved: Attachment | null;
 }
 
+const NO_FILES: PendingAttachment[] = [];
+
 /**
  * Arquivos do campo (imagem, PDF, texto). `upload` guarda cada arquivo no daemon assim que ele entra (na tarefa, ou como
- * pendente antes de a tarefa existir); o envio só libera quando todos estiverem guardados.
+ * pendente antes de a tarefa existir); o envio só libera quando todos estiverem guardados. Com `scope`
+ * (`lib/drafts.ts`), os arquivos continuam no campo depois de trocar de aba e voltar.
  */
-export function useAttachmentDraft(upload: (file: File) => Promise<Attachment>, disabled = false) {
+export function useAttachmentDraft(upload: (file: File) => Promise<Attachment>, disabled = false, scope?: string) {
   const { t } = useTranslation();
-  const [pending, setPending] = useState<PendingAttachment[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useDraftState(scope, "files", NO_FILES);
+  const [error, setError] = useDraftState<string | null>(scope, "filesError", null);
 
   const addFiles = (files: File[]) => {
     if (disabled || !files.length) return;

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type AgentKind, type AnnotateBody, type Autonomy, type IntegrationProvider, type Task, type MessageOptions, type PermissionAnswer, type TaskSubmission } from "@/api";
+import { clearDraft, taskDraftScope } from "@/lib/drafts";
 import { forgetWorkspace } from "@/lib/task-workspace";
 import { CONVERSATION_META } from "@/lib/project-conversation";
 import { USER_CHATS } from "@/lib/chats";
@@ -290,6 +291,7 @@ export function useDeleteTask() {
     onSuccess: (_, id) => {
       removeTask(qc, id);
       forgetWorkspace(id);
+      clearDraft(taskDraftScope(id));
     },
   });
 }
