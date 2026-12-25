@@ -285,7 +285,7 @@ test("enquanto o catálogo de outro agent carrega, o menu e o botão dizem isso 
 
 test("a carga do catálogo sobrevive ao StrictMode e ao menu fechado no meio", async () => {
   // Fora da tela inicial: ali outros componentes observam o catálogo e escondem o cancelamento.
-  localStorage.setItem("av.chatAgent", JSON.stringify("codex"));
+  await api.saveRunDefaults({ agent: "codex", models: {}, account: null });
   setup({ strict: true, route: "/live" });
   vi.spyOn(api, "agents").mockResolvedValue([
     { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
@@ -293,7 +293,7 @@ test("a carga do catálogo sobrevive ao StrictMode e ao menu fechado no meio", a
   ]);
   const model = (id: string, name: string) => ({ id, name, description: null, provider: null, default: true, efforts: [], default_effort: null });
   let arrive = () => {};
-  const models = vi.spyOn(api, "models").mockImplementation((kind, signal) => kind === "codex"
+  const models = vi.spyOn(api, "models").mockImplementation((kind, _account, signal) => kind === "codex"
     ? Promise.resolve([model("gpt-6.2-sol", "GPT-6.2 Sol")])
     : new Promise((resolve, reject) => {
         signal?.addEventListener("abort", () => reject(new Error("cancelada")));

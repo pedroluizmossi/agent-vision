@@ -15,7 +15,7 @@ type ModelUsage = NonNullable<Task["usage_by_model"]>[number];
 
 export function TaskModelUsage({ task }: { task: Task }) {
   const { t } = useTranslation();
-  const { data: models } = useModels(task.agent, false);
+  const { data: models } = useModels(task.agent, false, task.account);
   const byModel = task.usage_by_model ?? [];
   const nameOf = (usage: ModelUsage) =>
     usage.model ? (models?.find((m) => m.id === usage.model)?.name ?? usage.model) : t("task.byModelUnknown");

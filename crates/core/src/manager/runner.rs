@@ -250,7 +250,7 @@ impl Manager {
     /// O comando da CLI de uma tarefa, no modo por turno e na sessão viva: argumentos e ambiente da invocação, a
     /// marca [`adapters::TASK_ENV`], a pasta, as três saídas em pipe e a conta da tarefa. Abra com
     /// `process::spawn_agent`.
-    pub(super) fn agent_command(&self, spec: &TaskSpec, inv: &Invocation) -> Command {
+    pub(super) fn agent_command(&self, spec: &TaskSpec, inv: &Invocation) -> super::Result<Command> {
         let mut cmd = Command::from(crate::process::agent_command(&inv.program));
         cmd.args(&inv.args)
             .envs(inv.env.iter().map(|(k, v)| (k, v)))
@@ -263,8 +263,8 @@ impl Manager {
             // Evita que a CLI filha ache que está aninhada numa sessão do Claude Code.
             .env_remove("CLAUDECODE")
             .env_remove("CLAUDE_CODE_ENTRYPOINT");
-        // A conta da tarefa: a CLI lê login e histórico da pasta dela.
-        if let Some(home) = spec.account.as_deref().and_then(|a| self.claude_home_for(a)) {
+        // A conta da tarefa: a CLI lê login e histórico da pasta dela. A que saiu da lista não vira a principal.
+        if let Some(home) = self.account_home(spec)? {
             for (name, value) in adapters::of(spec.agent).account_env(&home) {
                 match value {
                     Some(value) => cmd.env(name, value),
@@ -272,7 +272,7 @@ impl Manager {
                 };
             }
         }
-        cmd
+        Ok(cmd)
     }
 
     pub(super) fn start(&self, task: Task, program: PathBuf, turn: Turn, seq: u64, start: TurnStart) -> anyhow::Result<Task> {
@@ -859,7 +859,7 @@ impl Runner {
             return Ok((TaskStatus::Failed, None, None));
         }
         let inv = claude::with_cache_ttl(adapters::build_invocation(&spec, program, &self.turn), self.cache_ttl);
-        let mut cmd = self.mgr.agent_command(&spec, &inv);
+        let mut cmd = self.mgr.agent_command(&spec, &inv)?;
         // Árvore própria (grupo de processos, ou Job Object dentro do job das tarefas no Windows).
         let mut child = crate::process::spawn_agent(&mut cmd)?;
         self.mgr.inner.children.lock().unwrap().insert(self.task.id, child.tree().clone());
@@ -1097,7 +1097,7 @@ impl Runner {
             o.token = self.mgr.issue_task_token(id);
         }
         let inv = self.mgr.live_invocation(id, spec, program.to_path_buf(), &self.turn, self.cache_ttl);
-        let cmd = self.mgr.agent_command(spec, &inv);
+        let cmd = self.mgr.agent_command(spec, &inv).map_err(|e| Some(e.to_string()))?;
         self.mgr.live_open(id, spec.agent, cmd, inv, spec, &self.turn).await.map_err(|reason| {
             Some(format!("a sessão viva do {} não abriu ({reason}); este turno rodou no modo por turno", spec.agent.label()))
         })

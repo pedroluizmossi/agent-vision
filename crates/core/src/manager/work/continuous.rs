@@ -407,11 +407,9 @@ impl Manager {
             autonomy = autonomy.min(ceiling);
         }
         let spec: crate::TaskSpec = serde_json::from_value(serde_json::json!({
-            "agent": preset.map(|p| p.agent).or(defaults.agent).unwrap_or_else(|| self.default_agent()),
+            "agent": self.pick_agent(preset, project)?,
             "prompt": "",
             "cwd": project.path,
-            "model": preset.and_then(|p| p.model.clone()),
-            "effort": preset.and_then(|p| p.effort.clone()),
             "autonomy": autonomy,
             "isolated": preset.map(|p| p.isolated).or(defaults.isolated).unwrap_or(false),
             "preset_id": preset.map(|p| p.id),

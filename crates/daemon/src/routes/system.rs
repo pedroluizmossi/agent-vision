@@ -356,6 +356,8 @@ struct ModelsQuery {
     /// Só o que já está em cache, sem abrir a CLI (vazio se nada foi consultado).
     #[serde(default)]
     cached: bool,
+    /// Conta do Claude Code de quem é o catálogo; sem ela, a principal.
+    account: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -385,9 +387,9 @@ async fn agent_models(
     Query(q): Query<ModelsQuery>,
 ) -> Response {
     if q.cached {
-        return Json(s.manager.cached_models(kind)).into_response();
+        return Json(s.manager.cached_models(kind, q.account.as_deref())).into_response();
     }
-    respond(s.manager.models(kind, q.refresh).await)
+    respond(s.manager.models(kind, q.account.as_deref(), q.refresh).await)
 }
 
 #[cfg(test)]

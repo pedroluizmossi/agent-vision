@@ -78,7 +78,9 @@ pub fn also_specs(base: &TaskSpec, also: &[AgentKind]) -> Vec<TaskSpec> {
             continue;
         }
         seen.push(agent);
-        out.push(TaskSpec { agent, model: None, effort: None, isolated: true, ..base.clone() });
+        // Modelo, esforço e conta são da CLI pedida.
+        let account = base.account.clone().filter(|_| agent == AgentKind::ClaudeCode);
+        out.push(TaskSpec { agent, model: None, effort: None, account, isolated: true, ..base.clone() });
     }
     out
 }
@@ -622,6 +624,7 @@ mod tests {
             connections: None,
             skills: None,
             account: None,
+            chosen_by: None,
         };
         let specs = also_specs(&base, &[AgentKind::Codex, AgentKind::ClaudeCode, AgentKind::Omp, AgentKind::Codex]);
         let agents: Vec<AgentKind> = specs.iter().map(|s| s.agent).collect();

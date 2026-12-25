@@ -198,6 +198,8 @@ import type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, T
 export type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, ToolRule };
 import type { CacheTtl, WarmOutcome } from "@/bindings/core";
 export type { CacheTtl, WarmOutcome };
+import type { ChoiceSource, RunChoice, RunDefaults, SavedRunDefaults } from "@/bindings/core";
+export type { ChoiceSource, RunChoice, RunDefaults, SavedRunDefaults };
 import type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder } from "@/bindings/core";
 export type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder };
 import type {
@@ -1548,8 +1550,21 @@ export const api = {
   deletePreset: (id: string) => request<void>(`/presets/${id}`, { method: "DELETE" }),
   duplicatePreset: (id: string) => request<Preset>(`/presets/${id}/duplicate`, { method: "POST" }),
   agents: () => request<AgentInfo[]>("/agents"),
-  models: (kind: AgentKind, signal?: AbortSignal) =>
-    request<ModelInfo[]>(`/agents/${kind}/models`, { signal }),
+  /** `account` é a conta do Claude Code de quem é o catálogo; sem ela, a principal. */
+  models: (kind: AgentKind, account?: string | null, signal?: AbortSignal) =>
+    request<ModelInfo[]>(`/agents/${kind}/models${accountQuery(account)}`, { signal }),
+  runDefaults: () => request<SavedRunDefaults>("/run-defaults"),
+  /** `onlyIfUnset`: os padrões que este app guardava no navegador, que não passam por cima dos do daemon. */
+  saveRunDefaults: (defaults: RunDefaults, onlyIfUnset = false) =>
+    request<SavedRunDefaults>("/run-defaults", { method: "PUT", body: JSON.stringify({ defaults, ...(onlyIfUnset ? { only_if_unset: true } : {}) }) }),
+  /** Com que CLI, conta, modelo e esforço uma tarefa enviada agora rodaria, e de onde sai cada um. */
+  runChoice: ({ cwd, presetId, agent }: { cwd?: string | null; presetId?: string | null; agent?: AgentKind | null }) => {
+    const params = new URLSearchParams();
+    if (cwd) params.set("cwd", cwd);
+    if (presetId) params.set("preset_id", presetId);
+    if (agent) params.set("agent", agent);
+    return request<RunChoice>(`/run-choice?${params}`);
+  },
   dashboardTasks: () => request<TaskSummary[]>("/tasks/dashboard"),
   tasks: (limit = 200, before?: string, filter: TaskFilter = {}) => {
     const params = filterParams(filter, new URLSearchParams({ limit: String(limit) }));
@@ -1999,6 +2014,7 @@ export const api = {
     agent: AgentKind;
     model?: string | null;
     effort?: string | null;
+    account?: string;
     current?: ServiceInput | null;
     language?: string;
   }) => request<Job>(`/projects/${projectId}/services/assist`, { method: "POST", body: JSON.stringify(body) }),

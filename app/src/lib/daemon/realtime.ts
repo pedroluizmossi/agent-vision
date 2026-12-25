@@ -315,8 +315,18 @@ export function useDaemonSync(): Connection {
         // Os avisos aparecem na comunicação das tarefas.
         else if (bus.kind === "task_note") void qc.invalidateQueries({ queryKey: [COMMS_KEY], predicate: (q) => String(q.queryKey[2]).startsWith("task:") });
         else if (bus.kind === "assistant_actions") void invalidateAssistantActions(qc, bus.data.task_id);
-        else if (bus.kind === "projects_changed") void invalidateProjects(qc);
-        else if (bus.kind === "presets_changed") void qc.invalidateQueries({ queryKey: keys.presets });
+        else if (bus.kind === "projects_changed") {
+          void invalidateProjects(qc);
+          void qc.invalidateQueries({ queryKey: ["run-choice"] });
+        }
+        else if (bus.kind === "presets_changed") {
+          void qc.invalidateQueries({ queryKey: keys.presets });
+          void qc.invalidateQueries({ queryKey: ["run-choice"] });
+        }
+        else if (bus.kind === "run_defaults_changed") {
+          void qc.invalidateQueries({ queryKey: ["run-defaults"] });
+          void qc.invalidateQueries({ queryKey: ["run-choice"] });
+        }
         else if (bus.kind === "templates_changed") void qc.invalidateQueries({ queryKey: keys.templates });
         else if (bus.kind === "limits_updated") {
           qc.setQueryData<AgentLimits[]>(keys.limits, (list) =>

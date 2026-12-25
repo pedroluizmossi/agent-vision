@@ -74,7 +74,8 @@ av run claude "..." --timeout 30m                    # encerra a CLI se o turno 
 | `<agent>` | `claude`, `codex`, `omp` ou o nome de um preset |
 | `-C`, `--cwd` | pasta de trabalho (padrão: a atual) |
 | `-r`, `--role` | função atribuída ao agent (ex.: revisor, implementador) |
-| `-m`, `--model` | modelo (veja `av models`) |
+| `-m`, `--model` | modelo (veja `av models`); padrão: o do preset, ou o seu modelo padrão para a CLI |
+| `--account` | conta do Claude Code (ex.: `claude-work`); padrão: a do projeto da pasta, ou a sua ([regra](app/contas.md#com-que-conta-uma-tarefa-roda)) |
 | `-e`, `--effort` | esforço de raciocínio (`low`, `medium`, `high`...; veja `av models`) |
 | `-a`, `--autonomy` | `read-only` ou `full`; padrão: a do preset, ou `full` ([Autonomia](../referencia/autonomia.md)) |
 | `-w`, `--worktree` | roda numa worktree e branch próprias (`av/<id>`) |

@@ -1,4 +1,3 @@
-import { effectiveProject, useWorkspaces } from "@/lib/workspaces";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
@@ -8,6 +7,7 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import { MessageCircleQuestionIcon } from "lucide-react";
 import { AGENT_LABEL, isSettled, type Project } from "@/api";
 import { useSubmitTask, useTask } from "@/lib/daemon";
+import { useRunChoice } from "@/lib/run-choice";
 import { useUserSettings } from "@/lib/settings-context";
 import { Markdown } from "./Content";
 import { StatusBadge } from "./StatusBadge";
@@ -16,8 +16,7 @@ import { StatusBadge } from "./StatusBadge";
 export function QuickAsk({ project }: { project: Project }) {
   const { t } = useTranslation();
   const settings = useUserSettings();
-  const effective = effectiveProject(project, useWorkspaces().data ?? []);
-  const agent = effective.defaults?.agent ?? settings.agent;
+  const agent = useRunChoice({ cwd: project.path })?.agent ?? settings.agent;
   const [question, setQuestion] = useState("");
   const [taskId, setTaskId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

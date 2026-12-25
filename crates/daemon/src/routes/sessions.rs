@@ -317,6 +317,7 @@ async fn continue_session(
         connections: None,
         skills: None,
         account,
+        chosen_by: None,
     };
     if let Some(denied) = super::tasks::plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd) {
         return Err(denied.into());
@@ -359,7 +360,7 @@ async fn hand_off(
         prompt: body.prompt,
         cwd,
         role: body.role.filter(|r| !r.trim().is_empty()),
-        model: body.model.filter(|m| !m.trim().is_empty()),
+        model: body.model,
         effort: body.effort,
         autonomy: body.autonomy,
         isolated: false,
@@ -384,8 +385,9 @@ async fn hand_off(
         plugin_tools: Vec::new(),
         connections: None,
         skills: None,
-        // A conta é do Claude Code da sessão de origem; a outra CLI usa a dela.
+        // Ida para o Claude Code: a conta sai do projeto e dos padrões, como em qualquer envio.
         account: None,
+        chosen_by: None,
     };
     if let Some(denied) = super::tasks::plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd) {
         return Err(denied.into());

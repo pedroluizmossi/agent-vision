@@ -34,6 +34,7 @@ import { BrandDot } from "./StatusBadge";
  */
 export function ModelFields({
   agent,
+  account,
   enabled,
   model,
   effort,
@@ -41,6 +42,8 @@ export function ModelFields({
   onEffortChange,
 }: {
   agent: AgentKind;
+  /** Conta do Claude Code de quem é o catálogo; sem ela, a principal. */
+  account?: string | null;
   /** Consultar o catálogo abre a CLI; só com o formulário à vista e o agent instalado. */
   enabled: boolean;
   model: string | null;
@@ -50,7 +53,7 @@ export function ModelFields({
 }) {
   const { t } = useTranslation();
   const showBenchmarks = useUserSettings().showModelBenchmarks;
-  const models = useModels(agent, enabled);
+  const models = useModels(agent, enabled, account);
   const benchmarks = useBenchmarks(enabled && showBenchmarks);
   const benchmarkList = showBenchmarks ? benchmarks.data?.cache?.models : undefined;
   const defaultModel = models.data?.find((m) => m.default);

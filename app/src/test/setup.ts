@@ -5,6 +5,7 @@ import { resetSidebarState } from "@/lib/sidebar-state";
 import { workbenchTabs } from "@/lib/workbench-tabs";
 import { resetDrafts } from "@/lib/drafts";
 import { panel } from "@/lib/bottom-panel";
+import { mockRunDefaults } from "./run-choice";
 
 // Com a suíte inteira em paralelo, montar o app às vezes passa de 1 s; `findBy*`/`waitFor` esperam até 5 s.
 configure({ asyncUtilTimeout: 5000 });
@@ -27,6 +28,7 @@ beforeEach(() => {
   vi.spyOn(api, "terminals").mockResolvedValue([]);
   vi.spyOn(api, "githubStatus").mockResolvedValue([]);
   vi.spyOn(api, "workflowRuns").mockResolvedValue([]);
+  mockRunDefaults();
 });
 
 // Lacunas do jsdom que os componentes do ui-sdk usam (ver skill ui-sdk, testing.md).

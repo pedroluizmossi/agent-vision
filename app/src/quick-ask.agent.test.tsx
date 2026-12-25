@@ -6,6 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
+import { runChoice } from "@/test/run-choice";
 
 const agent = createAgent();
 
@@ -34,6 +35,7 @@ test("pergunta rápida cria tarefa só leitura e mostra a resposta na visão do 
   vi.spyOn(api, "usage").mockResolvedValue([]);
   vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [], unreadable: 0 });
   vi.spyOn(api, "projectCommits").mockResolvedValue(null);
+  const choice = vi.spyOn(api, "runChoice").mockResolvedValue(runChoice({ agent: "codex", agent_from: "project" }));
   const submit = vi.spyOn(api, "submit").mockResolvedValue(answered);
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
@@ -45,6 +47,7 @@ test("pergunta rápida cria tarefa só leitura e mostra a resposta na visão do 
   render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/projects/p1"] }))} /></QueryClientProvider>);
 
   await screen.findByText(/O Codex responde só lendo/);
+  expect(choice).toHaveBeenCalledWith(expect.objectContaining({ cwd: "/projetos/meu app" }));
   {
     const result = await agent.act({ steps: [{ ref: "Pergunta rápida sobre o projeto", action: "setValue", args: ["onde o login é validado?"] }] });
     expect(result.ok, result.error?.message).toBe(true);

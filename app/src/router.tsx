@@ -18,6 +18,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
+import { toast } from "@ui-sdk/react/toast";
 import { NetworkIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon, WorkflowIcon } from "lucide-react";
 import { DAEMON_ADDR } from "@/api";
 import { PluginActionHost } from "@/components/PluginActions";
@@ -82,6 +83,7 @@ import { UpdateButton, UpdateHost } from "@/components/UpdateDialog";
 import { NewsHost } from "@/components/NewsDialog";
 import { Brand, VersionMismatch } from "@/components/VersionStatus";
 import { useVersions } from "@/lib/update";
+import { splitSettings, useSaveRunDefaults, useSettingsWithRunDefaults } from "@/lib/run-choice";
 import { APP_VERSION } from "@/lib/version";
 import { panel, usePanel } from "@/lib/bottom-panel";
 import { isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
@@ -132,15 +134,20 @@ function ScreenLoading() {
 
 function AppShell() {
   const { t } = useTranslation();
-  const [settings, setSettings] = useState(loadUserSettings);
+  const [local, setLocal] = useState(loadUserSettings);
+  const settings = useSettingsWithRunDefaults(local);
+  const saveRunDefaults = useSaveRunDefaults().mutate;
   // Funcional: duas mudanças no mesmo instante (um controle que grava dois campos) não se perdem.
   const updateSettings = useCallback((patch: Partial<UserSettings>) => {
-    setSettings((current) => {
-      const next = { ...current, ...patch };
+    const { run, local: own } = splitSettings(patch);
+    if (run) saveRunDefaults(run, { onError: (e) => toast.error(t("settings.runDefaultsError"), { description: e.message }) });
+    if (Object.keys(own).length === 0) return;
+    setLocal((current) => {
+      const next = { ...current, ...own };
       saveUserSettings(next);
       return next;
     });
-  }, []);
+  }, [saveRunDefaults, t]);
   useGlassWallpaper(settings);
   useLayoutEffect(() => applyAppearance(document.documentElement, settings), [settings]);
   useLayoutEffect(() => {

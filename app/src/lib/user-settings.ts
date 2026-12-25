@@ -698,8 +698,38 @@ function readCliFaces(value: unknown): Partial<Record<AgentKind, Avatar>> {
   return out;
 }
 
+/** Os padrões de execução moram no daemon (ADR 0065, `lib/run-choice.ts`): aqui só ficam até serem levados para lá. */
+const RUN_KEYS = ["agent", "defaultModels", "claudeAccount"] as const;
+
+const storedSettings = (): Record<string, unknown> => {
+  const saved = readValue(KEY);
+  return saved && typeof saved === "object" && !Array.isArray(saved) ? { ...saved } : {};
+};
+
 export function saveUserSettings(settings: UserSettings) {
-  localStorage.setItem(KEY, JSON.stringify(settings));
+  const old = storedSettings();
+  const next: Record<string, unknown> = { ...settings };
+  for (const key of RUN_KEYS) {
+    delete next[key];
+    // Ainda não levado para o daemon: gravar outra preferência não o perde.
+    if (key in old) next[key] = old[key];
+  }
+  localStorage.setItem(KEY, JSON.stringify(next));
+}
+
+/** Os padrões de execução que uma versão anterior deixou no navegador; `null` se não há nenhum. */
+export function legacyRunSettings(): Pick<UserSettings, (typeof RUN_KEYS)[number]> | null {
+  const old = storedSettings();
+  if (!RUN_KEYS.some((key) => key in old) && readValue("av.agent") === null) return null;
+  return loadUserSettings();
+}
+
+export function dropLegacyRunSettings() {
+  localStorage.removeItem("av.agent");
+  const old = storedSettings();
+  if (!RUN_KEYS.some((key) => key in old)) return;
+  for (const key of RUN_KEYS) delete old[key];
+  localStorage.setItem(KEY, JSON.stringify(old));
 }
 
 /** Atributo do `<html>` de cada preferência de aparência; `public/appearance.js` repete a lista. */

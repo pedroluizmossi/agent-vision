@@ -179,7 +179,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                     onModelChange={set.model}
                     onEffortChange={set.effort}
                     onAutonomyChange={set.autonomy}
-                    account={fields.account}
+                    run={form.run}
                     onAccountChange={set.account}
                   />
                   <RunSection

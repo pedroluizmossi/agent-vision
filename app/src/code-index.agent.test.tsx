@@ -282,7 +282,7 @@ test("o botão de ajuda pergunta ao assistente no projeto da tela e abre a conve
   fireEvent.input(panel.getByRole("textbox", { name: "Pergunta" }), { target: { value: "onde fica o login?" } });
   fireEvent.click(panel.getByRole("button", { name: "Perguntar" }));
   await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
-    agent: "claude_code", model: "sonnet", autonomy: "read_only", preset_id: "assistente", chat: true, cwd: project.path, prompt: "onde fica o login?",
+    agent: "claude_code", autonomy: "read_only", preset_id: "assistente", chat: true, cwd: project.path, prompt: "onde fica o login?",
   })));
   expect(ensure).toHaveBeenCalled();
   // A conversa aberta fica guardada e o painel mostra o chat.

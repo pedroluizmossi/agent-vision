@@ -229,7 +229,7 @@ test("o passo Agents mostra as CLIs, a versão, as contas e o login de cada uma"
   await waitFor(() => expect(login.mock.calls.filter(([kind]) => kind === "codex").length).toBe(2));
 });
 
-test("com mais de uma conta do Claude Code, o passo Agents dá apelido e escolhe a conta com que o Delegar começa", async () => {
+test("com mais de uma conta do Claude Code, o passo Agents dá apelido e escolhe a conta padrão", async () => {
   const save = vi.spyOn(api, "setClaudeAccounts").mockImplementation(async (setting) => ({
     ...accounts,
     accounts: accounts.accounts.map((a) => ({ ...a, label: setting.folders.find((f) => f.path === a.path)?.label ?? undefined })),
@@ -246,10 +246,10 @@ test("com mais de uma conta do Claude Code, o passo Agents dá apelido e escolhe
   // O compacto fica sem a escolha das pastas e sem o statusline (estão em Configurações → Contas).
   expect(section.queryByRole("switch", { name: "Achar as pastas sozinho" })).toBeNull();
   {
-    const result = await agent.act({ steps: [{ ref: "Conta com que o Delegar começa", action: "setValue", args: ["Trabalho"] }] });
+    const result = await agent.act({ steps: [{ ref: "Conta das tarefas novas", action: "setValue", args: ["Trabalho"] }] });
     expect(result.ok, result.error?.message).toBe(true);
   }
-  expect(loadUserSettings().claudeAccount).toBe("claude-work");
+  await waitFor(async () => expect((await api.runDefaults()).defaults).toMatchObject({ account: "claude-work" }));
 });
 
 test("todo passo pode ser pulado, dá para voltar, e fechar dispensa o assistente", async () => {
@@ -291,7 +291,8 @@ test("o passo Como você delega grava agent, autonomia e worktree, mostra o logi
     { ref: "Isolar as tarefas numa worktree", action: "setChecked", args: [true] },
   ] });
   expect(result.ok, result.error?.message).toBe(true);
-  expect(loadUserSettings()).toMatchObject({ agent: "codex", autonomy: "read_only", delegateIsolated: true });
+  await waitFor(async () => expect((await api.runDefaults()).defaults).toMatchObject({ agent: "codex" }));
+  expect(loadUserSettings()).toMatchObject({ autonomy: "read_only", delegateIsolated: true });
   fireEvent.click(view.getByRole("button", { name: "Gerenciar presets" }));
   // O editor de agents abre por cima do assistente, sem perder o passo.
   expect(await screen.findByRole("dialog", { name: "Agents" })).toBeTruthy();
@@ -312,7 +313,7 @@ test("sem login no agent padrão, o passo Como você delega avisa e prefere um a
   const view = await wizard();
   const agents = within(view.getByRole("radiogroup", { name: "Agent padrão" }));
   expect(await agents.findByText("Sem login")).toBeTruthy();
-  await waitFor(() => expect(loadUserSettings().agent).toBe("codex"));
+  await waitFor(async () => expect((await api.runDefaults()).defaults.agent).toBe("codex"));
   expect((agents.getByRole("radio", { name: "Codex" }) as HTMLElement).getAttribute("aria-checked")).toBe("true");
 });
 

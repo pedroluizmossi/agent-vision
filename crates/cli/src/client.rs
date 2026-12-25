@@ -271,8 +271,9 @@ impl Client {
     }
 
     /// Catálogo de modelos da CLI. `cached` não abre a CLI: só o que o daemon já consultou.
-    pub async fn models(&self, kind: AgentKind, cached: bool, refresh: bool) -> anyhow::Result<Vec<ModelInfo>> {
-        self.get(&format!("/agents/{}/models?cached={cached}&refresh={refresh}", kind.as_str())).await
+    pub async fn models(&self, kind: AgentKind, account: Option<&str>, cached: bool, refresh: bool) -> anyhow::Result<Vec<ModelInfo>> {
+        let account = account.map(|a| format!("&account={}", encode(a))).unwrap_or_default();
+        self.get(&format!("/agents/{}/models?cached={cached}&refresh={refresh}{account}", kind.as_str())).await
     }
 
     pub async fn presets(&self) -> anyhow::Result<Vec<av_core::Preset>> {

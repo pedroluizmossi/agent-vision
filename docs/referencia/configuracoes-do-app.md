@@ -196,8 +196,8 @@ ou digite um id. Os modelos bloqueados aparecem com um botão para desbloquear c
 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
-| **Agent padrão** | Claude Code, Codex, Oh My Pi | Claude Code | agent que o Delegar e o Delegar rápido usam |
-| **Modelo padrão por agent** | um campo por CLI (o id de `av models`) | vazio (padrão da CLI) | modelo que o Delegar escolhe ao selecionar o agent |
+| **Agent padrão** (daemon) | Claude Code, Codex, Oh My Pi, Antigravity | Claude Code | agent de quem não escolheu nenhum: Delegar, chats, bots e agendamentos, quando nem o preset nem o projeto dizem |
+| **Modelo padrão por agent** (daemon) | um campo por CLI (o id de `av models`) | vazio (padrão da CLI) | modelo de todo envio que não diz qual e não usa preset, também de bots, workflows e do `av run` |
 | **Níveis de modelo** (daemon) | CLI, modelo e esforço do Leve, do Médio e do Forte | Claude Code com `haiku`, `sonnet` e `opus` | quem atende cada nível quando um agent delega ([Níveis de modelo](../guias/niveis-de-modelo.md)) |
 
 ### Autonomia e permissões
@@ -304,7 +304,7 @@ conta** / **Parar de repassar**). Ver [Contas do Claude Code](../guias/app/conta
 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
-| **Conta com que o Delegar começa** | a do daemon, ou uma das outras contas | a do daemon | a conta do Claude Code das tarefas novas; o Delegar ainda deixa trocar a cada pedido. Só se escolhe com mais de uma conta |
+| **Conta das tarefas novas** (daemon) | a principal, ou uma das outras contas | a principal | a conta do Claude Code de todo envio que não diz qual; um projeto pode ter a dele ([regra](../guias/app/contas.md#com-que-conta-uma-tarefa-roda)). Só se escolhe com mais de uma conta |
 
 ## Cofre
 

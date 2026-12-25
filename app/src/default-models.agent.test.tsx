@@ -46,7 +46,9 @@ test("modelo padrão do agent é gravado na hora e preenchido no Delegar", async
   const settings = within(await screen.findByRole("dialog", { name: "Configurações" }));
   fireEvent.click(settings.getByRole("tab", { name: "Agents e modelos" }));
   fireEvent.change(settings.getByRole("combobox", { name: "Codex" }), { target: { value: "gpt-6.2-sol" } });
-  await waitFor(() => expect(JSON.parse(localStorage.getItem("av.settings")!).defaultModels).toEqual({ codex: "gpt-6.2-sol" }));
+  // Mora no daemon: bots, agendamentos e `av run` usam o mesmo.
+  await waitFor(async () => expect((await api.runDefaults()).defaults).toMatchObject({ models: { codex: "gpt-6.2-sol" } }));
+  expect(localStorage.getItem("av.settings")).not.toContain("gpt-6.2-sol");
 
   const trigger = await screen.findByRole("button", { name: "Novo trabalho" });
   await waitFor(() => expect(trigger).toHaveProperty("disabled", false));

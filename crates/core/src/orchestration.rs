@@ -510,7 +510,7 @@ fn run_sync(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Resu
                     return Err(ManagerError::Invalid(format!("a CLI do {} não está instalada", kind.label())));
                 }
                 let models: Vec<Value> = mgr
-                    .cached_models(kind)
+                    .cached_models(kind, None)
                     .into_iter()
                     .map(|m| json!({ "id": m.id, "name": m.name, "default": m.default, "efforts": m.efforts }))
                     .collect();
@@ -536,7 +536,7 @@ fn run_sync(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Resu
                 .into_iter()
                 .filter(|a| a.available)
                 .map(|a| {
-                    let models = mgr.cached_models(a.kind);
+                    let models = mgr.cached_models(a.kind, None);
                     json!({
                         "agent": a.kind.as_str(),
                         "label": a.label,
@@ -555,7 +555,7 @@ fn run_sync(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Resu
                 .filter(|a| a.available)
                 .map(|a| {
                     let models: Vec<Value> = mgr
-                        .cached_models(a.kind)
+                        .cached_models(a.kind, None)
                         .into_iter()
                         .map(|m| {
                             json!({ "id": m.id, "name": m.name, "default": m.default, "efforts": m.efforts })
@@ -594,14 +594,17 @@ fn run_sync(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Resu
             fn parse<T: std::str::FromStr<Err = String>>(value: Option<&str>) -> Result<Option<T>, ManagerError> {
                 value.map(str::parse).transpose().map_err(ManagerError::Invalid)
             }
-            let (mut agent, mut model, mut effort) = (parse(text("agent"))?, text("model").map(str::to_owned), text("effort").map(str::to_owned));
+            // Texto vazio de um agent é "não informei"; no envio, é o padrão da CLI.
+            let asked = |key| text(key).map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned);
+            let (mut agent, mut model, mut effort) = (parse(text("agent"))?, asked("model"), asked("effort"));
             if let Some(level) = parse::<ModelLevel>(text("level"))? {
                 // O preset já diz a CLI e o modelo: o nível os trocaria sem quem pediu perceber.
                 if text("preset").is_some_and(|p| !p.trim().is_empty()) {
                     return Err(ManagerError::Invalid("use `preset` ou `level`, não os dois: o preset já tem CLI e modelo".into()));
                 }
                 let target = mgr.model_levels()?.resolve(level, agent, model, effort).map_err(ManagerError::Invalid)?;
-                (agent, model, effort) = (Some(target.agent), target.model, target.effort);
+                // O nível sem modelo escolheu o padrão da CLI: não desce para o padrão do usuário.
+                (agent, model, effort) = (Some(target.agent), Some(target.model.unwrap_or_default()), Some(target.effort.unwrap_or_default()));
             }
             let request = Delegation {
                 preset: text("preset").map(str::to_owned),

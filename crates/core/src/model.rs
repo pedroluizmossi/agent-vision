@@ -116,7 +116,8 @@ pub struct TaskSpec {
     pub role: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
-    /// Esforço de raciocínio (`low`, `high`...). Vazio usa o padrão da CLI.
+    /// Esforço de raciocínio (`low`, `high`...). No envio, como em `model`: ausente, o daemon escolhe
+    /// ([`crate::run_choice`]); texto vazio é o padrão da CLI. Gravado, `None` é o padrão da CLI.
     #[serde(default)]
     pub effort: Option<String>,
     #[serde(default)]
@@ -203,9 +204,14 @@ pub struct TaskSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skills: Option<Vec<String>>,
     /// Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
-    /// `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
+    /// `~/.claude-work`, ver [`crate::sessions::claude_account`]). Sem ela no envio, o daemon escolhe
+    /// ([`crate::run_choice`]) e grava o nome; só tarefa antiga fica sem, e roda na conta principal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    /// De onde saíram o modelo, o esforço e a conta. Só o daemon grava; o que vier no envio é ignorado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub chosen_by: Option<crate::run_choice::ChosenBy>,
     // Pastas adicionais do espaço, sempre recalculadas pelo daemon no envio.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<String>>")]
@@ -1841,6 +1847,8 @@ pub enum BusMessage {
     LimitsUpdated(AgentLimits),
     /// O usuário mudou os limites de subtarefas. O cliente relê `GET /api/system`. O daemon só repassa ao token mestre.
     SubtaskLimitsChanged,
+    /// O usuário mudou os padrões de execução ([`crate::run_choice::RunDefaults`]). Só o token mestre recebe.
+    RunDefaultsChanged,
     /// Sessões locais das CLIs que ganharam conteúdo na última passada do indexador.
     SessionsChanged(Vec<SessionRef>),
     /// Os serviços mudaram: configuração (criar, editar, apagar, projeto removido) ou estado de
@@ -1950,6 +1958,10 @@ pub struct ProjectDefaults {
     pub autonomy: Option<Autonomy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub isolated: Option<bool>,
+    /// Conta do Claude Code das tarefas do projeto. É desta máquina: não vai na exportação.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub account: Option<String>,
 }
 
 impl ProjectDefaults {
@@ -3051,6 +3063,9 @@ pub struct WorkspaceChatInput {
     #[serde(default)]
     #[ts(optional)]
     pub effort: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub account: Option<String>,
     #[serde(default)]
     pub autonomy: Autonomy,
     // A pasta de um dos projetos do espaço.

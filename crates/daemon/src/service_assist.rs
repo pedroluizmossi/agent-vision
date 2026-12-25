@@ -45,6 +45,9 @@ struct AssistBody {
     model: Option<String>,
     #[serde(default)]
     effort: Option<String>,
+    /// Conta do Claude Code; ausente, a do projeto ou a dos padrões.
+    #[serde(default)]
+    account: Option<String>,
     /// O que o formulário já tem.
     #[serde(default)]
     current: Option<ServiceInput>,
@@ -53,9 +56,10 @@ struct AssistBody {
     language: Option<String>,
 }
 
-/// Modelo e esforço vão para o argv da CLI: só o formato de um id, sem começar por `-`.
+/// Modelo e esforço vão para o argv da CLI: só o formato de um id, sem começar por `-`. Texto vazio é o padrão da CLI, e
+/// ausente segue os padrões do usuário (`av_core::run_choice`).
 fn choice(value: Option<String>, what: &str) -> Result<Option<String>, ManagerError> {
-    let Some(value) = value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()) else { return Ok(None) };
+    let Some(value) = value.map(|v| v.trim().to_owned()) else { return Ok(None) };
     let valid = value.len() <= MAX_CHOICE
         && !value.starts_with('-')
         && value.chars().all(|c| c.is_ascii_alphanumeric() || "._:/-@[]".contains(c));
@@ -76,7 +80,7 @@ async fn start(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json
     }
     let language = body.language.unwrap_or_default();
     let current = body.current;
-    let agent = body.agent;
+    let (agent, account) = (body.agent, body.account);
     let manager = s.manager.clone();
     let spec = JobSpec::new(JOB, id.to_string()).cancellable().subject(project.name.clone());
     crate::routes::jobs::accepted(s.manager.start_job(spec, move |job| async move {
@@ -100,10 +104,15 @@ async fn start(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json
         });
         job.progress(2, 2, Some("model".into()));
         let cwd = PathBuf::from(&project.path);
+        let choice = {
+            let (dir, request) = (project.path.clone(), av_core::RunRequest { agent: Some(agent), model, effort, account });
+            blocking(&manager, move |m| m.run_choice(Some(&dir), None, request)).await?
+        };
         let ask = crate::agent_cli::Ask {
             agent,
-            model: model.as_deref(),
-            effort: effort.as_deref(),
+            model: choice.model.as_deref(),
+            effort: choice.effort.as_deref(),
+            account: choice.account.as_deref(),
             cwd: &cwd,
             prompt: &prompt,
             timeout: TIMEOUT,
@@ -123,7 +132,7 @@ mod tests {
     #[test]
     fn modelo_e_esforco_so_no_formato_de_um_id() {
         assert_eq!(choice(None, "modelo").unwrap(), None);
-        assert_eq!(choice(Some("  ".into()), "modelo").unwrap(), None);
+        assert_eq!(choice(Some("  ".into()), "modelo").unwrap().as_deref(), Some(""));
         assert_eq!(choice(Some("claude-opus-5-5[1m]".into()), "modelo").unwrap().as_deref(), Some("claude-opus-5-5[1m]"));
         assert_eq!(choice(Some("openai/gpt-5.5".into()), "modelo").unwrap().as_deref(), Some("openai/gpt-5.5"));
         assert!(choice(Some("--dangerously-skip-permissions".into()), "modelo").is_err());

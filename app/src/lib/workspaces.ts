@@ -52,6 +52,7 @@ export function effectiveProject(project: Project, spaces: Workspace[]): Project
     preset_id: local?.preset_id ?? inherited.preset_id,
     autonomy: local?.autonomy ?? inherited.autonomy,
     isolated: local?.isolated ?? inherited.isolated,
+    account: local?.account ?? inherited.account,
   } };
 }
 

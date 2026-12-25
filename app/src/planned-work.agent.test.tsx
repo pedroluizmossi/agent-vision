@@ -397,8 +397,11 @@ test("trocar de agent restaura o modelo configurado e envia o esforço padrão",
 
   await sendPlanningMessage(assistant);
   await waitFor(() => expect(submitTask).toHaveBeenCalledWith(expect.objectContaining({
-    agent: "codex", model: "gpt-padrao", effort: null,
+    agent: "codex",
   })));
+  // O modelo e o esforço que ninguém mexeu ficam com o daemon.
+  expect(submitTask.mock.calls[0]![0]).not.toHaveProperty("model");
+  expect(submitTask.mock.calls[0]![0]).not.toHaveProperty("effort");
 });
 
 test("o assistente não consulta modelos quando não há um agent instalado", async () => {
@@ -445,7 +448,7 @@ test("a feature recebe tarefas do assistente, mas só salva as que passaram pelo
   const apply = await editor.findByRole("button", { name: "Aplicar sugestão: Novos itens filhos" });
   expect(editor.getByText("Claude Code · claude-sonnet")).toBeTruthy();
   expect(submit).toHaveBeenCalledWith(expect.objectContaining({
-    prompt: expect.stringContaining('"kind":"feature"'), model: null, effort: null,
+    prompt: expect.stringContaining('"kind":"feature"'),
   }));
   expect(editor.queryByRole("group", { name: "Nova tarefa 1" })).toBeNull();
   expect(create).not.toHaveBeenCalled();

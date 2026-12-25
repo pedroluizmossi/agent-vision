@@ -197,8 +197,8 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
       const changed = changedOptions(preset, options);
       const task = await submit.mutateAsync({
         agent: preset.agent,
-        model: changed.model !== undefined ? changed.model || null : preset.model,
-        effort: changed.effort !== undefined ? changed.effort || null : preset.effort,
+        ...(changed.model !== undefined ? { model: changed.model } : {}),
+        ...(changed.effort !== undefined ? { effort: changed.effort } : {}),
         autonomy: preset.autonomy,
         preset_id: preset.id,
         chat: true,

@@ -144,7 +144,7 @@ impl Manager {
         if let Some(price) = custom.get(model) {
             return Some(*price);
         }
-        let omp = self.models(AgentKind::Omp, false).await.ok();
+        let omp = self.models(AgentKind::Omp, None, false).await.ok();
         let benchmark_price = || -> Option<crate::model::ModelPrice> {
             let cache: Option<crate::benchmarks::BenchmarkCache> =
                 crate::store::off_runtime(|| self.load_setting(crate::benchmarks::CACHE_KEY)).ok().flatten();

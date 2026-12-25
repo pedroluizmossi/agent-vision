@@ -62,6 +62,23 @@ test("padrões do projeto são salvos na visão do projeto", async () => {
   );
 });
 
+test("com mais de uma conta do Claude Code, o projeto guarda a dele", async () => {
+  const project = { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" };
+  setup(project);
+  vi.mocked(api.agents).mockResolvedValue([
+    { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true, accounts: [{ name: "claude" }, { name: "claude-work", label: "work" }] },
+  ]);
+  const update = vi.spyOn(api, "updateProject").mockImplementation(async (_id, body) => ({ ...project, ...body }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/projects/p1"] }))} /></QueryClientProvider>);
+  const section = await screen.findByRole("region", { name: "Padrões ao delegar" });
+  await within(section).findByRole("combobox", { name: "Conta do Claude Code" });
+  const result = await agent.act({ steps: [{ ref: "Padrões ao delegar > Conta do Claude Code", action: "setValue", args: ["claude-work"] }] });
+  expect(result.ok, result.error?.message).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Salvar padrões" }));
+  await waitFor(() => expect(update).toHaveBeenCalledWith("p1", { defaults: { account: "claude-work" } }));
+});
+
 test("o Delegar usa os padrões do projeto escolhido", async () => {
   setup({
     id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z",
