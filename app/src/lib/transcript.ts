@@ -208,7 +208,7 @@ export function createTranscript() {
         break;
       }
       case "panel_refused": {
-        // Quem chamou o agent foi o daemon, para ele corrigir um painel (ADR 0065).
+        // Quem chamou o agent foi o daemon, para ele corrigir um painel (ADR 0066).
         const wrong: TranscriptMessage | null = assistant;
         const fix = { problems: e.problems, attempt: e.attempt, max: e.max };
         turns++;

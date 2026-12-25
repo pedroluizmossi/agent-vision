@@ -189,8 +189,9 @@ test("a autonomia padrão muda e restaurar volta só a linha ou a seção", asyn
   // Só a linha alterada mostra o restaurar.
   expect(dialog.queryByRole("button", { name: "Restore default: Warn about repeated requests in Delegate" })).toBeNull();
   fireEvent.click(dialog.getByRole("button", { name: "Restore default: Default agent" }));
-  expect(dialog.getByRole("radio", { name: "Claude Code" }).getAttribute("aria-checked")).toBe("true");
-  expect(loadUserSettings()).toMatchObject({ agent: "claude_code", autonomy: "full", taskTimeout: "60" });
+  await waitFor(() => expect(dialog.getByRole("radio", { name: "Claude Code" }).getAttribute("aria-checked")).toBe("true"));
+  await waitFor(async () => expect((await api.runDefaults()).defaults).toMatchObject({ agent: "claude_code" }));
+  expect(loadUserSettings()).toMatchObject({ autonomy: "full", taskTimeout: "60" });
   openTab("Autonomy and permissions");
   // A seção volta inteira, e as outras seções ficam como estavam.
   fireEvent.click(dialog.getByRole("button", { name: "Restore section defaults" }));
@@ -291,5 +292,5 @@ test("o campo de modelo consulta a CLI ao abrir e omite os modelos bloqueados", 
   const item = await screen.findByRole("option", { name: /Modelo Alfa/ });
   expect(screen.queryByRole("option", { name: /Modelo Beta/ })).toBeNull();
   fireEvent.click(item);
-  await waitFor(() => expect(loadUserSettings().defaultModels.codex).toBe("alpha"));
+  await waitFor(async () => expect((await api.runDefaults()).defaults).toMatchObject({ models: { codex: "alpha" } }));
 });

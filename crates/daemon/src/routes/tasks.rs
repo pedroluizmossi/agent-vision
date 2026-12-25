@@ -714,7 +714,7 @@ struct MessageBody {
     model: Option<String>,
     /// Novo esforço, desta mensagem em diante; vazio volta ao padrão do modelo. Vale também na fila.
     effort: Option<String>,
-    /// O painel que esta mensagem responde (ADR 0065), para o app o mostrar travado.
+    /// O painel que esta mensagem responde (ADR 0066), para o app o mostrar travado.
     panel: Option<av_core::panels::PanelReply>,
 }
 

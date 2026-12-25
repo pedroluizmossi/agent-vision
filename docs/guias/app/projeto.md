@@ -102,6 +102,10 @@ projeto, se houver) e mostra a resposta ali mesmo quando ela fica pronta.
 projeto. O [Delegar tarefa](delegar.md) preenche isso ao escolher o projeto (por cima das preferências
 do app), e ainda dá para mudar antes de enviar.
 
+Com mais de uma conta do Claude Code, há também a **Conta do Claude Code**: tudo o que roda no projeto gasta dela, também
+os chats, os bots e os agendamentos (ver [Com que conta uma tarefa roda](contas.md#com-que-conta-uma-tarefa-roda)). Ela é
+desta máquina, e não vai na exportação das configurações.
+
 ## Instruções do projeto
 
 **Instruções do projeto** guarda um contexto fixo (como um `AGENTS.md` do app: ferramentas, comandos de

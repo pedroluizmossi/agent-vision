@@ -1,4 +1,4 @@
-//! O painel com erro volta ao agent (ADR 0065), com uma CLI falsa que responde um texto por turno.
+//! O painel com erro volta ao agent (ADR 0066), com uma CLI falsa que responde um texto por turno.
 
 use std::collections::HashMap;
 use std::path::PathBuf;

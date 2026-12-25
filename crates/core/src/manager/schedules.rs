@@ -431,12 +431,12 @@ impl Manager {
                 let spec = TaskSpec {
                     shared_dirs: Vec::new(),
                     panels: false,
-                    agent: preset.map(|p| p.agent).or(defaults.agent).unwrap_or_else(|| self.default_agent()),
+                    agent: self.pick_agent(preset, &project)?,
                     prompt: prompt.clone(),
                     cwd: project.path.clone(),
                     role: None,
-                    model: preset.and_then(|p| p.model.clone()),
-                    effort: preset.and_then(|p| p.effort.clone()),
+                    model: None,
+                    effort: None,
                     // Ninguém aprova nada numa execução agendada.
                     autonomy: preset.map(|p| p.autonomy).or(defaults.autonomy).unwrap_or_default(),
                     isolated: preset.map(|p| p.isolated).or(defaults.isolated).unwrap_or(false),
@@ -462,6 +462,7 @@ impl Manager {
                     connections: None,
                     skills: None,
                     account: None,
+                    chosen_by: None,
                 };
                 let meta = BTreeMap::from([
                     ("schedule.id".to_owned(), schedule.id.to_string()),

@@ -3,14 +3,11 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LoaderIcon, SparklesIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
-import { api, type AgentKind, type ServiceDraft, type ServiceInput } from "@/api";
-import { useAgents } from "@/lib/daemon";
+import { api, type ServiceDraft, type ServiceInput } from "@/api";
 import { cost } from "@/lib/format";
 import { isRunning, useCancelJob, useJobs, useStartJob } from "@/lib/jobs";
-import { useUserSettings } from "@/lib/settings-context";
 import { cx } from "@/lib/cx";
-import { ModelFields } from "./ModelFields";
+import { RunFields, useRunFields } from "./RunFields";
 
 /** O rascunho que o job devolveu em `result`, se tiver o formato esperado. */
 export function assistDraft(result: unknown): ServiceDraft | null {
@@ -33,15 +30,9 @@ export function ServiceAssistant({ projectId, current, onApply, className }: {
   className?: string;
 }) {
   const { t, i18n } = useTranslation();
-  const settings = useUserSettings();
   const project = useEffectiveProjects().find((candidate) => candidate.id === projectId);
-  const agents = (useAgents().data ?? []).filter((agent) => agent.available);
-  const preferred = project?.defaults?.agent ?? settings.agent;
-  const [selection, setSelection] = useState<{ agent: AgentKind; model?: string | null; effort?: string | null }>();
-  const agent = agents.find(({ kind }) => kind === (selection?.agent ?? preferred))?.kind ?? agents[0]?.kind;
-  const choices = selection?.agent === agent ? selection : undefined;
-  const model = choices?.model !== undefined ? choices.model : (agent && settings.defaultModels[agent]) || null;
-  const effort = choices?.effort ?? null;
+  const fields = useRunFields(project?.path);
+  const { agent } = fields;
   const [jobId, setJobId] = useState<string | null>(null);
   const [applied, setApplied] = useState<string | null>(null);
   const start = useStartJob((args: Parameters<typeof api.assistService>[1]) => api.assistService(projectId, args));
@@ -55,7 +46,7 @@ export function ServiceAssistant({ projectId, current, onApply, className }: {
     if (!agent) return;
     setApplied(null);
     start.mutate(
-      { agent, model, effort, current, language: i18n.resolvedLanguage ?? "en" },
+      { agent, ...fields.request, current, language: i18n.resolvedLanguage ?? "en" },
       { onSuccess: (started) => setJobId(started.id) },
     );
   };
@@ -75,21 +66,7 @@ export function ServiceAssistant({ projectId, current, onApply, className }: {
         ) : (
           // Uma coluna: a lateral é estreita para agent, modelo e esforço lado a lado.
           <fieldset disabled={running} className="grid min-w-0 grid-cols-1 gap-3 [&_[data-slot=field-description]]:hidden">
-            <div className="flex min-w-0 flex-col gap-[calc(var(--ui-spacing)*1.5)]">
-              <Select value={agent} items={agents.map(({ kind, label }) => ({ value: kind, label }))}
-                onValueChange={(value) => { if (value && value !== agent) setSelection({ agent: value }); }}>
-                <SelectLabel>{t("services.assist.agent")}</SelectLabel>
-                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>{agents.map(({ kind, label }) => <SelectItem key={kind} value={kind}>{label}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-            <ModelFields agent={agent} enabled model={model} effort={effort}
-              onModelChange={(value) => setSelection((previous) => ({
-                agent, effort: previous?.agent === agent ? previous.effort : null, model: value,
-              }))}
-              onEffortChange={(value) => setSelection((previous) => ({
-                agent, model: previous?.agent === agent ? previous.model : undefined, effort: value,
-              }))} />
+            <RunFields fields={fields} label={t("services.assist.agent")} />
           </fieldset>
         )}
         {running && (

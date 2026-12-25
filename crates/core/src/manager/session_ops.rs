@@ -183,7 +183,7 @@ impl Manager {
         .await
         .map_err(|e| e.to_string())??;
         let inv = crate::adapters::omp::side_invocation(&spec, program, question, dir.path(), &copy);
-        let mut child = crate::process::spawn_agent(&mut self.agent_command(&spec, &inv)).map_err(|e| crate::process::spawn_error(&inv.program, &e))?;
+        let mut child = crate::process::spawn_agent(&mut self.agent_command(&spec, &inv).map_err(|e| e.to_string())?).map_err(|e| crate::process::spawn_error(&inv.program, &e))?;
         let (stdin, stdout) = (child.stdin.take(), child.stdout.take());
         let run = async {
             use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -385,7 +385,7 @@ impl Manager {
         spec.related.clear();
         spec.criteria.clear();
         let meta = [(FORK_META.to_owned(), id.to_string())].into();
-        off_runtime(|| self.submit_inner_with(spec, None, None, Some(session), SubmitOptions { meta, fork: !copies, ..Default::default() }))
+        off_runtime(|| self.submit_inner_with(spec, None, None, Some(session), SubmitOptions { meta, fork: !copies, settled: true, ..Default::default() }))
     }
 
     async fn copy_session(&self, agent: AgentKind, handle: &LiveHandle) -> Result<String> {

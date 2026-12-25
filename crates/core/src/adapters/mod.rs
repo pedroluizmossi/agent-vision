@@ -62,7 +62,7 @@ pub fn agent_questions() -> bool {
     *ON.get_or_init(|| std::env::var("AV_AGENT_QUESTIONS").map_or(true, |v| v.trim() != "0"))
 }
 
-/// Quantas vezes seguidas o daemon pede ao agent que corrija um painel (ADR 0065). `AV_PANEL_FIXES=0` desliga.
+/// Quantas vezes seguidas o daemon pede ao agent que corrija um painel (ADR 0066). `AV_PANEL_FIXES=0` desliga.
 pub fn panel_fixes() -> u32 {
     static MAX: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *MAX.get_or_init(|| std::env::var("AV_PANEL_FIXES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(2).min(5))

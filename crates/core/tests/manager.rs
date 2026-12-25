@@ -75,6 +75,7 @@ fn spec() -> TaskSpec {
         connections: None,
         skills: None,
         account: None,
+        chosen_by: None,
     }
 }
 
@@ -3326,6 +3327,7 @@ async fn padroes_do_projeto_sao_salvos_e_validados() {
         preset_id: Some(preset.id),
         autonomy: Some(Autonomy::ReadOnly),
         isolated: Some(true),
+        account: None,
     };
     let saved = mgr.update_project(project.id, None, None, Some(defaults.clone())).unwrap();
     assert_eq!(saved.defaults, defaults);
@@ -5410,7 +5412,7 @@ async fn conversa_no_espaco_leva_as_outras_pastas_e_o_mapa_do_cadastro() {
         name: "Outro".into(), projects: vec![front.id, fora.id], shared_folders: true, ..Default::default()
     }).unwrap();
     let input = |cwd: &str| av_core::WorkspaceChatInput {
-        prompt: "onde o front chama a rota?".into(), agent: av_core::AgentKind::ClaudeCode, model: None, effort: None,
+        prompt: "onde o front chama a rota?".into(), agent: av_core::AgentKind::ClaudeCode, model: None, effort: None, account: None,
         autonomy: av_core::Autonomy::ReadOnly, cwd: cwd.into(), attachments: Vec::new(),
     };
     assert!(m.open_workspace_chat(space.id, input(&fora.path)).is_err(), "pasta fora do espaço");
@@ -5839,4 +5841,103 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#));
     mgr.apply_remote_work_status(project.id, a.id, a.revision, WorkStatus::Accepted).unwrap();
     assert_eq!(mgr.get_task(lead).unwrap().turns, 2, "a coordenadora não foi avisada");
     wait_terminal(&mgr, lead).await;
+}
+
+/// Um Manager com duas contas do Claude Code e uma CLI falsa que conta a pasta e o modelo com que abriu.
+fn two_accounts(root: &std::path::Path) -> Manager {
+    let claude = fake_claude(
+        r#"cat >/dev/null
+echo '{"type":"system","subtype":"init","session_id":"s1","model":"fake"}'
+model=nenhum; while [ $# -gt 0 ]; do [ "$1" = "--model" ] && model=$2; shift; done
+printf '{"type":"result","subtype":"success","is_error":false,"result":"%s %s"}\n' "$(basename "$(printf '%s' "$CLAUDE_CONFIG_DIR" | tr '\\' /)")" "$model""#,
+    );
+    let mgr = manager(claude);
+    mgr.set_session_homes(av_core::sessions::Homes {
+        claude: vec![root.join(".claude"), root.join(".claude-work")],
+        codex: root.join("codex"), omp: root.join("omp"), agy: root.join("agy"),
+    });
+    mgr
+}
+
+#[tokio::test]
+async fn os_padroes_do_usuario_valem_em_todo_envio_e_ficam_gravados_na_tarefa() {
+    use av_core::{ChoiceSource, RunDefaults};
+    let root = tempfile::tempdir().unwrap();
+    let project_dir = root.path().join("proj");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let mgr = two_accounts(root.path());
+    let project = mgr.add_project(&project_dir.display().to_string(), None).unwrap();
+    let here = || TaskSpec { cwd: project.path.clone(), agent: AgentKind::ClaudeCode, model: None, ..spec() };
+
+    // Sem padrão nenhum: a principal, com o nome gravado.
+    let plain = mgr.submit(here()).unwrap();
+    assert_eq!((plain.spec.account.as_deref(), plain.spec.model.as_deref()), (Some("claude"), None));
+
+    let defaults = RunDefaults { models: [(AgentKind::ClaudeCode, "sonnet".to_owned())].into(), account: Some("claude-work".into()), agent: None };
+    assert!(!mgr.run_defaults().unwrap().saved);
+    assert!(mgr.set_run_defaults(RunDefaults { account: Some("outra".into()), ..Default::default() }, false).is_err());
+    mgr.set_run_defaults(defaults.clone(), true).unwrap();
+    // Outro app que ainda traz os antigos não passa por cima.
+    assert_eq!(mgr.set_run_defaults(RunDefaults::default(), true).unwrap().defaults, defaults);
+
+    let task = mgr.submit(here()).unwrap();
+    let by = task.spec.chosen_by.unwrap();
+    assert_eq!((by.account, by.model), (Some(ChoiceSource::Defaults), ChoiceSource::Defaults));
+    assert_eq!(wait_terminal(&mgr, task.id).await.summary.as_deref(), Some(".claude-work sonnet"));
+
+    // O projeto vence o padrão geral, e o pedido vence os dois; texto vazio é o padrão da CLI.
+    let own = av_core::ProjectDefaults { account: Some("claude".into()), ..Default::default() };
+    mgr.update_project(project.id, None, None, Some(own)).unwrap();
+    let task = mgr.submit(TaskSpec { model: Some(String::new()), ..here() }).unwrap();
+    assert_eq!((task.spec.account.as_deref(), task.spec.model.as_deref()), (Some("claude"), None));
+    assert_eq!(task.spec.chosen_by.unwrap().account, Some(ChoiceSource::Project));
+    let asked = mgr.submit(TaskSpec { account: Some("claude-work".into()), ..here() }).unwrap();
+    assert_eq!(asked.spec.account.as_deref(), Some("claude-work"));
+
+    // O reenvio repete a escolha: o padrão da CLI não vira o do usuário.
+    wait_terminal(&mgr, task.id).await;
+    let again = mgr.retry(task.id).unwrap();
+    assert_eq!((again.spec.account.as_deref(), again.spec.model.as_deref()), (Some("claude"), None));
+    assert_eq!(again.spec.chosen_by, task.spec.chosen_by);
+    let unknown = av_core::ProjectDefaults { account: Some("outra".into()), ..Default::default() };
+    assert!(mgr.update_project(project.id, None, None, Some(unknown)).is_err());
+}
+
+#[tokio::test]
+async fn subtarefa_gasta_da_conta_de_quem_a_abriu_mesmo_com_outra_cli_no_meio() {
+    let root = tempfile::tempdir().unwrap();
+    let answer = r#"cat >/dev/null; echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#;
+    let bin = fake_claude(answer);
+    let bins = HashMap::from([(AgentKind::ClaudeCode, bin.clone()), (AgentKind::Codex, bin)]);
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), bins).unwrap();
+    mgr.set_session_homes(av_core::sessions::Homes {
+        claude: vec![root.path().join(".claude"), root.path().join(".claude-work")],
+        codex: root.path().join("codex"), omp: root.path().join("omp"), agy: root.path().join("agy"),
+    });
+    let top = mgr.submit(TaskSpec { account: Some("claude-work".into()), ..spec() }).unwrap();
+    let request = |agent| av_core::Delegation { agent: Some(agent), isolated: Some(false), ..delegation("oi") };
+    let middle = mgr.delegate(top.id, request(AgentKind::Codex)).unwrap();
+    assert_eq!((middle.spec.account.as_deref(), middle.spec.chosen_by.unwrap().account), (None, None));
+    let bottom = mgr.delegate(middle.id, request(AgentKind::ClaudeCode)).unwrap();
+    assert_eq!(bottom.spec.account.as_deref(), Some("claude-work"));
+    assert_eq!(bottom.spec.chosen_by.unwrap().account, Some(av_core::ChoiceSource::Parent));
+}
+
+#[tokio::test]
+async fn conta_que_saiu_da_lista_nao_vira_a_principal() {
+    let root = tempfile::tempdir().unwrap();
+    let mgr = two_accounts(root.path());
+    let task = mgr.submit(TaskSpec { account: Some("claude-work".into()), ..spec() }).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    mgr.set_claude_accounts(av_core::model::ClaudeAccountsSetting { automatic: false, folders: vec![] }).unwrap();
+
+    let error = mgr.retry(task.id).unwrap_err().to_string();
+    assert!(error.contains("claude-work") && error.contains("Contas"), "{error}");
+    // A mensagem na conversa que já existe também não troca de conta: o turno falha dizendo o motivo.
+    mgr.send_message(task.id, "continue".into()).unwrap();
+    let mut done = wait_terminal(&mgr, task.id).await;
+    while done.turns < 2 { tokio::time::sleep(Duration::from_millis(20)).await; done = mgr.get_task(task.id).unwrap(); }
+    let done = wait_terminal(&mgr, done.id).await;
+    assert_eq!(done.status, TaskStatus::Failed);
+    assert!(done.summary.unwrap().contains("claude-work"));
 }

@@ -39,7 +39,7 @@ async fn create_terminal(State(s): State<AppState>, Json(mut spec): Json<Termina
         spec.agent = Some(task.spec.agent);
         spec.cwd = task.run_dir().to_owned();
         spec.session_id.clone_from(&task.session_id);
-        spec.config_dir = task.spec.account.as_deref().and_then(|a| s.manager.claude_home_for(a));
+        spec.config_dir = s.manager.account_home(&task.spec)?;
         // Numa task própria: o turno aberto por `begin_terminal_turn` só fecha quando o PTY existe (ou falha).
         // Se o cliente desistir do pedido no meio, a tarefa não pode ficar "rodando" até o daemon reiniciar.
         return tokio::spawn(task_terminal(s, spec, task_id))

@@ -325,7 +325,7 @@ test("modo e Opções do Delegar são preferências, e valor inválido volta ao 
   expect(loadUserSettings()).toMatchObject({ delegateMode: "review", delegateOptionsOpen: true });
 });
 
-test("a conta com que o Delegar começa é preferência da aba Contas, e o Delegar já abre com ela", async () => {
+test("a conta padrão da aba Contas é gravada no daemon, para valer em todo envio", async () => {
   setupDaemon();
   vi.spyOn(api, "agents").mockResolvedValue([
     { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true,
@@ -338,12 +338,12 @@ test("a conta com que o Delegar começa é preferência da aba Contas, e o Deleg
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Contas" }));
-  await dialog.findByText("Conta com que o Delegar começa");
+  await dialog.findByText("Conta das tarefas novas");
   {
-    const result = await agent.act({ steps: [{ ref: "Conta com que o Delegar começa", action: "setValue", args: ["Trabalho"] }] });
+    const result = await agent.act({ steps: [{ ref: "Conta das tarefas novas", action: "setValue", args: ["Trabalho"] }] });
     expect(result.ok, result.error?.message).toBe(true);
   }
-  expect(loadUserSettings().claudeAccount).toBe("claude-work");
+  await waitFor(async () => expect((await api.runDefaults()).defaults).toMatchObject({ account: "claude-work" }));
   localStorage.setItem("av.settings", JSON.stringify({ claudeAccount: 3 }));
   expect(loadUserSettings().claudeAccount).toBe("");
 });

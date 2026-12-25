@@ -151,6 +151,9 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   `UPDATE_REFERENCE_DOCS=1 cargo test -p av-core matriz_em_dia`.
 - `levels.rs` (ADR 0051): os níveis `light`, `standard` e `strong` do `delegate` e quem atende cada um. O nível vira CLI e
   modelo só na abertura da tarefa, e não se mistura com preset.
+- `run_choice.rs` + `manager/run_choice.rs` (ADR 0065): com que CLI, conta, modelo e esforço a tarefa roda. **A regra mora só ali**: quem monta um
+  `TaskSpec` deixa `None` no que ninguém pediu (texto vazio é o padrão da CLI), e o app pergunta por `useRunChoice`, sem repetir a ordem das
+  camadas. Quem reenvia uma spec já resolvida usa `SubmitOptions::settled`. A pasta da conta sai de `account_home`, que recusa a que saiu da lista.
 - `limits.rs` (ADR 0048): o limite opcional de CPU e memória, um cgroup só para a soma do que o daemon abre (Linux com
   systemd). O processo entra por `limits::confine`, que `process::spawn`, `Tree::adopt` e o terminal já chamam. Falha aberta.
 - `sessions.rs`, `session_stats.rs`: sessões locais das CLIs, **só dentro dos projetos cadastrados e somente
@@ -207,7 +210,7 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   retroativo**: o que já existia quando ela foi ligada nunca dispara, e uma versão da demanda que já abriu
   execução não abre outra. Em `simulate`, nada inicia.
 - `orchestration_profiles.rs` (ADR 0046): perfis e etapas da orquestração (`per_task` e `on_finish`).
-- `panels.rs` + `manager/panels.rs` (ADR 0065): os painéis que o agent monta na resposta. O catálogo é o do app
+- `panels.rs` + `manager/panels.rs` (ADR 0066): os painéis que o agent monta na resposta. O catálogo é o do app
   (`app/src/components/json-render/catalog.ts`): mudou? Rode, em `app/`, `UPDATE_PANEL_CATALOG=1 pnpm vitest run src/json-render-catalog.test.ts`
   e atualize `docs/referencia/paineis.md`. O que o app conserta sozinho não é erro ali. O texto que ensina o agent é o `panels/guide.md`, repetido na página
   (um teste compara). **Nenhuma mensagem sai de um painel sem clique**, e HTML e script do agent só rodam no `Preview`, na página

@@ -16,7 +16,7 @@ export function useSetClaudeAccounts() {
     onSuccess: (accounts) => {
       qc.setQueryData(["claude-accounts"], accounts);
       // As sessões da conta que saiu somem do índice já; as da conta nova chegam pela releitura.
-      for (const key of ["agents", "limits", "system", "usage", "hour-activity", "tool-usage", "session-stats", "session-stat", "local-sessions", "active-sessions", "comms"]) {
+      for (const key of ["agents", "limits", "system", "usage", "hour-activity", "tool-usage", "session-stats", "session-stat", "local-sessions", "active-sessions", "comms", "run-choice"]) {
         void qc.invalidateQueries({ queryKey: [key] });
       }
     },

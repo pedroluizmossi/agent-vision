@@ -119,6 +119,7 @@ pub(crate) mod tests {
             connections: None,
             skills: None,
             account: None,
+            chosen_by: None,
         }
     }
 

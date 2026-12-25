@@ -69,6 +69,10 @@ impl Manager {
         {
             return Err(ManagerError::PresetNotFound(p));
         }
+        let before = id.map(|id| self.workspaces().map(|all| all.into_iter().find(|x| x.id == id))).transpose()?.flatten();
+        if before.is_none_or(|b| b.defaults.account != w.defaults.account) {
+            self.check_account(w.defaults.account.as_deref())?;
+        }
         w.connections = connections::validate_names(&w.connections, "conexões do espaço")
             .map_err(ManagerError::Invalid)?;
         w.skills =
@@ -130,6 +134,7 @@ impl Manager {
                 d.autonomy = d.autonomy.or(w.defaults.autonomy);
                 d.isolated = d.isolated.or(w.defaults.isolated);
                 d.preset_id = d.preset_id.or(w.defaults.preset_id);
+                d.account = d.account.take().or_else(|| w.defaults.account.clone());
             }
         }
         Ok(project)
@@ -174,7 +179,7 @@ impl Manager {
         let context = workspace_map(&space.name, &entries, instructions);
         let spec: TaskSpec = serde_json::from_value(serde_json::json!({
             "agent": input.agent, "prompt": input.prompt, "cwd": here.path, "model": input.model, "effort": input.effort,
-            "autonomy": input.autonomy, "chat": true,
+            "account": input.account, "autonomy": input.autonomy, "chat": true,
         }))
         .map_err(anyhow::Error::from)?;
         let options = SubmitOptions {

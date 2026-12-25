@@ -1,4 +1,4 @@
-# 0065. Painéis na conversa: escritos no texto, conferidos pelo daemon
+# 0066. Painéis na conversa: escritos no texto, conferidos pelo daemon
 
 - **Estado:** aceita
 - **Data:** 2026-12-25 ([issue 195](https://github.com/pedroluizmossi/agent-vision/issues/195))

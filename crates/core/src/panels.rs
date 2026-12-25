@@ -1,4 +1,4 @@
-//! Os painéis que o agent monta na resposta (ADR 0065): acha os blocos `spec` de um texto e confere cada um, para o agent
+//! Os painéis que o agent monta na resposta (ADR 0066): acha os blocos `spec` de um texto e confere cada um, para o agent
 //! saber o que errou. Quem desenha é o app (`app/src/components/json-render`); quem devolve o erro é `manager/panels.rs`.
 //!
 //! - **O catálogo vem do app** (`panels/catalog.json`, regerado por `src/json-render-catalog.test.ts`): componente ou campo

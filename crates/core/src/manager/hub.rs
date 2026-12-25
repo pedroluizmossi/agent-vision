@@ -281,14 +281,13 @@ impl Manager {
         };
         self.program_for(agent)?;
         let autonomy = request.autonomy.or(preset.map(|p| p.autonomy)).unwrap_or_default().min(caller.ceiling);
-        let (model, effort) = super::delegation::model_and_effort(preset, agent, &request);
         let spec: TaskSpec = serde_json::from_value(serde_json::json!({
             "agent": agent,
             "prompt": request.prompt,
             "cwd": caller.cwd,
             "role": request.role,
-            "model": model,
-            "effort": effort,
+            "model": super::delegation::asked(&request.model),
+            "effort": super::delegation::asked(&request.effort),
             "autonomy": autonomy,
             "preset_id": preset.map(|p| p.id),
             "review_of": request.review,

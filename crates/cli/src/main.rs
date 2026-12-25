@@ -85,9 +85,12 @@ enum Command {
         /// Função atribuída ao agent (ex.: revisor, implementador).
         #[arg(short, long)]
         role: Option<String>,
-        /// Modelo da CLI (veja `av models`). Padrão: o do preset, ou o da CLI.
+        /// Modelo da CLI (veja `av models`). Padrão: o do preset, ou o seu modelo padrão para a CLI.
         #[arg(short, long)]
         model: Option<String>,
+        /// Conta do Claude Code (ex.: claude-work). Padrão: a do projeto da pasta, ou a sua conta padrão.
+        #[arg(long, value_name = "CONTA")]
+        account: Option<String>,
         /// Esforço de raciocínio (low, medium, high...; veja `av models`).
         #[arg(short, long)]
         effort: Option<String>,
@@ -249,6 +252,9 @@ enum Command {
         /// Consulta a CLI de novo em vez de usar o catálogo guardado pelo daemon.
         #[arg(short, long)]
         refresh: bool,
+        /// Conta do Claude Code de quem é o catálogo (ex.: claude-work). Padrão: a principal.
+        #[arg(long, value_name = "CONTA")]
+        account: Option<String>,
     },
     /// Mostra detalhes de uma tarefa.
     Show {
@@ -783,6 +789,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             cwd,
             role,
             model,
+            account,
             effort,
             autonomy,
             worktree,
@@ -864,7 +871,8 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 plugin_tools: Vec::new(),
                 connections: None,
                 skills: None,
-                account: None,
+                account,
+                chosen_by: None,
             };
             // Só um aviso, no stderr: se a lista não vier, a tarefa vai do mesmo jeito.
             if let Ok(tasks) = client.tasks(1000, &TaskQuery { active: true, ..Default::default() }).await
@@ -1188,8 +1196,8 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 render::task_table(&tasks, all);
             }
         }
-        Command::Models { agent, refresh } => {
-            let models = client.models(agent, false, refresh).await?;
+        Command::Models { agent, refresh, account } => {
+            let models = client.models(agent, account.as_deref(), false, refresh).await?;
             if cli.json {
                 print_json(&models)?;
             } else {
@@ -1206,7 +1214,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             // Só o catálogo em cache: abrir a CLI para achar um nome deixaria o `show` lento.
             let name = match &task.spec.model {
                 Some(model) => client
-                    .models(task.spec.agent, true, false)
+                    .models(task.spec.agent, task.spec.account.as_deref(), true, false)
                     .await
                     .unwrap_or_default()
                     .into_iter()

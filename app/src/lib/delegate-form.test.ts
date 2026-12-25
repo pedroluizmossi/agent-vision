@@ -29,7 +29,6 @@ const DEFAULTS: DelegateDefaults = {
   autonomy: "full",
   taskTimeout: "30",
   defaultModels: { codex: "gpt-5" },
-  claudeAccount: "",
 };
 
 function preset(extra: Partial<Preset> = {}): Preset {
@@ -90,13 +89,12 @@ const ctx = (extra: Partial<SpecContext> = {}): SpecContext => ({
   ...extra,
 });
 
-test("abrir volta aos padrões, com o modelo padrão do agent, e não tem a conta", () => {
+test("abrir volta aos padrões, com o modelo padrão do agent e a conta por conta do daemon", () => {
   expect(initialFields(DEFAULTS).timeout).toBe(30);
   expect(initialFields(DEFAULTS).account).toBeNull();
-  expect(initialFields({ ...DEFAULTS, claudeAccount: "claude-work" }).account).toBe("claude-work");
   const open = openFields({ ...DEFAULTS, agent: "codex" }, "proj");
   expect(open).toMatchObject({ agent: "codex", projectId: "proj", model: "gpt-5", role: "", alsoTo: [], criteria: "" });
-  expect("account" in open).toBe(false);
+  expect(open.account).toBeNull();
 });
 
 test("escolher um preset preenche agent, modelo, esforço, autonomia e worktree", () => {
@@ -210,8 +208,8 @@ test("o pedido só leva os campos opcionais quando valem", () => {
     cwd: "/home/dev/projeto",
     role: "revisor",
     preset_id: null,
-    model: null,
-    effort: null,
+    model: "",
+    effort: "",
     autonomy: "full",
     isolated: false,
     source: null,

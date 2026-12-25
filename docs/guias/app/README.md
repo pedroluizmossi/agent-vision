@@ -276,8 +276,8 @@ um modal no centro da tela com o app esmaecido atrás. São seis passos, e todo 
    Claude Code e o login de cada uma. A CLI ausente mostra como instalar. O login vem do comando de status da
    própria CLI (`claude auth status`, `codex login status`), conferido quando um passo precisa dele (e guardado
    por alguns minutos) ou em **Conferir de novo**; o Oh My Pi não tem esse comando, então mostra só binário e
-   versão. Com mais de uma conta do Claude Code, o passo dá o apelido de cada uma e escolhe a **Conta com que o
-   Delegar começa** (as mesmas peças de [Configurações → Contas](contas.md)).
+   versão. Com mais de uma conta do Claude Code, o passo dá o apelido de cada uma e escolhe a **Conta das
+   tarefas novas** (as mesmas peças de [Configurações → Contas](contas.md)).
 3. **Projeto**: o mesmo cadastro do **Adicionar projeto**, mais as pastas onde as CLIs já têm sessões e que
    ainda não são projetos (só o caminho, as CLIs e a data da última sessão). Cadastrada a pasta, o assistente
    mostra o que o daemon vê nela: se é repositório git, se tem `AGENTS.md` ou `CLAUDE.md` e se tem remoto do

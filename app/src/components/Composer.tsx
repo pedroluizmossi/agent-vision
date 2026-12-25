@@ -388,7 +388,7 @@ export function Composer({
           end={
             <>
               {!blocked && (!running || has(task.agent, "live_effort")) && (
-                <TurnOptionsButton agent={task.agent} base={turnBase} options={running ? { effort: options.effort } : options} effortOnly={running}
+                <TurnOptionsButton agent={task.agent} account={task.account} base={turnBase} options={running ? { effort: options.effort } : options} effortOnly={running}
                   setOptions={running ? ({ effort }) => setOptions({ ...options, effort }) : chooseOptions} />
               )}
               {running && stopper.can && (
@@ -604,7 +604,7 @@ function ConversationLine({ task, folder, autonomy, onAutonomy }: {
   onAutonomy?: (value: Autonomy) => void;
 }) {
   const { t } = useTranslation();
-  const known = useModels(task.agent, false).data ?? [];
+  const known = useModels(task.agent, false, task.account).data ?? [];
   const { used, window } = task.context ?? {};
   const percent = used != null && window ? Math.min(100, Math.round((used / window) * 100)) : null;
   const context = used == null ? null : percent == null

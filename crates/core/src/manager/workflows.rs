@@ -1534,14 +1534,19 @@ impl Manager {
         };
         // O nível traz CLI, modelo e esforço; do preset ficam as instruções, a autonomia e o isolamento.
         let target = match level {
-            Some(level) => self.model_levels()?.resolve(level, None, None, agent.effort.clone()).map_err(invalid)?,
+            Some(level) => {
+                let target = self.model_levels()?.resolve(level, None, None, agent.effort.clone()).map_err(invalid)?;
+                // O nível sem modelo escolheu o padrão da CLI: não desce para o do usuário.
+                let settled = |text: Option<String>| Some(text.unwrap_or_default());
+                crate::levels::LevelTarget { agent: target.agent, model: settled(target.model), effort: settled(target.effort) }
+            }
             None => crate::levels::LevelTarget {
                 agent: agent
                     .agent
                     .or(preset.as_ref().map(|p| p.agent))
                     .ok_or_else(|| invalid(format!("o passo `{}` não diz a CLI", step.id)))?,
-                model: agent.model.clone().or_else(|| preset.as_ref().and_then(|p| p.model.clone())),
-                effort: agent.effort.clone().or_else(|| preset.as_ref().and_then(|p| p.effort.clone())),
+                model: agent.model.clone(),
+                effort: agent.effort.clone(),
             },
         };
         let ceiling = agent.permission.autonomy();
@@ -1581,6 +1586,7 @@ impl Manager {
             shared_dirs: Vec::new(),
             panels: false,
             account: None,
+            chosen_by: None,
         })
     }
 

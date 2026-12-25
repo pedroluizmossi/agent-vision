@@ -4,6 +4,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { AGENT_LABEL, isAgentKind, type Project, type ProjectDefaults } from "@/api";
+import { useAccounts } from "@/lib/run-choice";
 import { useWorkspaces } from "@/lib/workspaces";
 import { usePresets, useUpdateProject } from "@/lib/daemon";
 
@@ -22,6 +23,8 @@ export function ProjectDefaultsForm({ project, onDraft }: {
   const fallback = (value?: string, key = "projectDefaults.app") =>
     value ? t("ws.inherit", { value }) : t(key);
   const inheritedPreset = presets.find(p => p.id === inherited?.preset_id);
+  const accounts = useAccounts("claude_code");
+  const accountName = (name: string) => accounts.find((a) => a.name === name)?.label || name;
   const saved = project.defaults ?? {};
   const [draft, setDraft] = useState<ProjectDefaults>(saved);
   const [status, setStatus] = useState<string | null>(null);
@@ -71,6 +74,15 @@ export function ProjectDefaultsForm({ project, onDraft }: {
         {choose(t("projectDefaults.worktree"), draft.isolated == null ? ANY : draft.isolated ? "yes" : "no",
           [[ANY, fallback(inherited?.isolated == null ? undefined : t(inherited.isolated ? "projectDefaults.yes" : "projectDefaults.no"))], ["yes", t("projectDefaults.yes")], ["no", t("projectDefaults.no")]],
           (v) => setDraft((d) => ({ ...d, isolated: v === ANY ? null : v === "yes" })))}
+        {(accounts.length > 0 || draft.account) && choose(t("delegate.account"), draft.account ?? ANY,
+          [
+            [ANY, fallback(inherited?.account ? accountName(inherited.account) : undefined)],
+            ...accounts.map((a): [string, string] => [a.name, accountName(a.name)]),
+            // A que saiu da lista continua à vista: é ela que faz o envio ser recusado.
+            ...(draft.account && !accounts.some((a) => a.name === draft.account)
+              ? [[draft.account, t("settings.claudeAccountMissing", { name: draft.account })] as [string, string]] : []),
+          ],
+          (v) => setDraft((d) => ({ ...d, account: v === ANY ? undefined : v })))}
       </div>
       {!onDraft && <div className="flex items-center gap-3">
         <Button onClick={() => void save()} disabled={!dirty || update.isPending} className="bg-primary text-primary-fg border-primary">
@@ -88,5 +100,6 @@ function normalize(d: ProjectDefaults): ProjectDefaults {
     ...(d.preset_id ? { preset_id: d.preset_id } : {}),
     ...(d.autonomy ? { autonomy: d.autonomy } : {}),
     ...(d.isolated != null ? { isolated: d.isolated } : {}),
+    ...(d.account ? { account: d.account } : {}),
   };
 }

@@ -130,6 +130,7 @@ Chaves conhecidas de `settings`:
 | `usage_limits` | Os últimos limites de uso dos planos, por agent e conta. |
 | `model_prices` | Preços de modelo definidos por você. |
 | `subtask_limits` | Os [limites de subtarefas](../referencia/ambiente.md#limites-de-subtarefas) escolhidos no app: `{max_active?, max_depth?, max_tree_tasks?}`. |
+| `run_defaults` | O agent, o modelo por CLI e a conta padrão de toda tarefa nova ([ADR 0065](../contribuir/decisoes/0065-escolha-de-execucao.md)). |
 | `model_levels` | Quem atende cada [nível de modelo](../guias/niveis-de-modelo.md). |
 | `favorite_prompts` | Os prompts favoritos. |
 | `label_rules` | As regras de etiqueta automática. |
@@ -256,7 +257,7 @@ chaves com o prefixo `av.`:
 
 | Onde | Chaves | O que guarda |
 | ---- | ------ | ------------ |
-| `lib/user-settings.ts` | `av.settings` | As preferências de **Configurações** (idioma, tema, padrões de delegação, notificações, atalhos...). Ver [Configurações do app](../referencia/configuracoes-do-app.md). |
+| `lib/user-settings.ts` | `av.settings` | As preferências de **Configurações** (idioma, tema, autonomia padrão, notificações, atalhos...). O agent, o modelo e a conta padrão ficam no daemon (`run_defaults`); os que uma versão antiga deixou aqui vão para lá na abertura. Ver [Configurações do app](../referencia/configuracoes-do-app.md). |
 | `lib/layout.ts` | `av.layout.*` | Tamanhos dos painéis, detalhes da tarefa e blocos da visão geral. |
 | `lib/dismissed-attention.ts` | `av.attention.dismissed` | O que você dispensou de **Sua atenção** e de **Aguardando você**, com o estado de cada item na hora. |
 | `lib/tool-windows.ts` | `av.layout.windows` | Posição, visibilidade, flutuar e tela cheia das janelas de ferramentas. |

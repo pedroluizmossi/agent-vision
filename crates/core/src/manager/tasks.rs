@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::adapters::{self, Turn};
 use crate::git;
-use crate::model::{AgentKind, Autonomy, CancelledBy, Task, TaskSpec, TaskStatus, WorktreeState};
+use crate::model::{Autonomy, CancelledBy, Task, TaskSpec, TaskStatus, WorktreeState};
 
 use crate::store::deliveries::TurnStart;
 use super::{Manager, ManagerError, Result, RESUME_MESSAGE, SubmitOptions};
@@ -41,7 +41,7 @@ impl Manager {
             tracing::warn!(task = %task.id, "não deu para copiar os anexos para a próxima repetição: {e}");
             Vec::new()
         });
-        let options = SubmitOptions { attachments, ..Default::default() };
+        let options = SubmitOptions { attachments, settled: true, ..Default::default() };
         if let Err(e) = self.submit_inner_with(spec, None, None, None, options) {
             tracing::warn!(task = %task.id, "não deu para agendar a próxima repetição: {e}");
         }
@@ -139,7 +139,7 @@ impl Manager {
         // A sessão pode ser a de uma tarefa com o processo vivo aberto (ADR 0028): ele fecha antes.
         self.close_live_session(spec.agent, session_id.trim());
         spec.isolated = false;
-        self.submit_inner_with(spec, None, None, Some(session_id), SubmitOptions { client_ref: None, ..options })
+        self.submit_inner_with(spec, None, None, Some(session_id), SubmitOptions { client_ref: None, settled: true, ..options })
     }
 
     /// Reenvia uma tarefa com a mesma especificação, como uma nova tarefa.
@@ -191,7 +191,7 @@ impl Manager {
         meta.remove(super::hub::BOT_TERMINAL_META);
         crate::model::validate_meta(&meta).map_err(ManagerError::Invalid)?;
         let attachments = self.copy_first_attachments(id)?;
-        let options = SubmitOptions { meta, attachments, invoked, ..Default::default() };
+        let options = SubmitOptions { meta, attachments, invoked, settled: true, ..Default::default() };
         self.submit_inner_with(original.spec, Some(id), parent.as_ref(), None, options)
     }
 
@@ -260,7 +260,8 @@ impl Manager {
             plugin_tools: Vec::new(),
             connections: None,
             skills: None,
-            account: task.spec.account.clone().filter(|_| preset.agent == AgentKind::ClaudeCode && task.spec.agent == AgentKind::ClaudeCode),
+            account: None,
+            chosen_by: None,
         };
         if let Err(e) = self.submit_inner(spec, None, Some(task), None) {
             tracing::warn!(task = %task.id, "a revisão automática não começou: {e}");
@@ -458,27 +459,20 @@ impl Manager {
 
     /// O que o envio faz com o pedido antes de abrir a CLI: copia o preset, acrescenta critérios
     /// e instruções do projeto, normaliza a pasta. Usado no envio e na prévia.
-    fn prepare_spec(&self, mut spec: TaskSpec, workspace: Option<(String, Vec<String>)>) -> Result<TaskSpec> {
+    fn prepare_spec(&self, mut spec: TaskSpec, workspace: Option<(String, Vec<String>)>, parent: Option<&Task>, settled: bool) -> Result<TaskSpec> {
         if spec.prompt.trim().is_empty() {
             return Err(ManagerError::Invalid("o prompt não pode ser vazio".into()));
         }
         spec.related = crate::model::normalize_related(spec.source.as_ref(), std::mem::take(&mut spec.related))
             .map_err(ManagerError::Invalid)?;
         spec.criteria = spec.criteria.iter().map(|c| c.trim().to_owned()).filter(|c| !c.is_empty()).collect();
-        spec.account = spec.account.take().map(|a| a.trim().to_owned()).filter(|a| !a.is_empty());
-        if let Some(account) = &spec.account {
-            if spec.agent != AgentKind::ClaudeCode {
-                return Err(ManagerError::Invalid("só o Claude Code tem conta".into()));
-            }
-            if self.claude_home_for(account).is_none() {
-                return Err(ManagerError::Invalid(format!("conta do Claude Code desconhecida: {account}")));
-            }
-        }
         let mut preset_tools: (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+        let mut chosen_preset = None;
         if let Some(id) = spec.preset_id {
             let presets = self.presets()?;
             let preset = presets.iter().find(|p| p.id == id).cloned().ok_or(ManagerError::PresetNotFound(id))?;
             preset_tools = (preset.connections.clone(), preset.skills.clone());
+            chosen_preset = Some(preset.clone());
             spec.role = Some(preset.name);
             // A missão e os vínculos de um bot (`Manager::bot_run`) ficam depois das instruções do preset, também
             // no reenvio, que recompõe as instruções a partir do preset.
@@ -520,12 +514,6 @@ impl Manager {
         if spec.timeout_secs.is_some_and(|s| s == 0 || s > 86_400) {
             return Err(ManagerError::Invalid("o tempo máximo precisa ficar entre 1 segundo e 24 horas".into()));
         }
-        spec.effort = spec.effort.map(|e| e.trim().to_owned()).filter(|e| !e.is_empty());
-        if let Some(effort) = spec.effort.as_deref().filter(|e| !crate::model::valid_effort(e)) {
-            return Err(ManagerError::Invalid(format!("esforço inválido: {effort}")));
-        }
-        // Vale para toda origem: app, `av`, MCP `delegate`, bots e agendamentos.
-        self.check_model(spec.agent, spec.model.as_deref())?;
         let cwd = expand_home(&spec.cwd);
         if !cwd.is_dir() {
             return Err(ManagerError::Invalid(format!(
@@ -539,6 +527,12 @@ impl Manager {
             .to_string();
         // Instruções do projeto (o mais específico que contém a pasta) vão junto, copiadas no envio.
         let project = self.project_for_dir(&spec.cwd)?;
+        self.settle_choice(&mut spec, chosen_preset.as_ref(), project.as_ref(), parent, settled)?;
+        if let Some(effort) = spec.effort.as_deref().filter(|e| !crate::model::valid_effort(e)) {
+            return Err(ManagerError::Invalid(format!("esforço inválido: {effort}")));
+        }
+        // Vale para toda origem: app, `av`, MCP `delegate`, bots e agendamentos.
+        self.check_model(spec.agent, spec.model.as_deref())?;
         if spec.preset_id.is_none() && let Some(select) = self.inner.default_plugins.get() {
             spec.plugin_tools = crate::model::validate_plugin_tools(&select(project.as_ref().map(|p| p.id)))
                 .map_err(ManagerError::Invalid)?;
@@ -571,12 +565,12 @@ impl Manager {
     /// Só para os testes: o que o envio faria com o pedido.
     #[doc(hidden)]
     pub fn prepare_spec_for_tests(&self, spec: TaskSpec) -> Result<TaskSpec> {
-        self.prepare_spec(spec, None)
+        self.prepare_spec(spec, None, None, false)
     }
 
     /// Como a tarefa seria enviada, sem criar nada: as instruções finais e o comando da CLI.
     pub fn preview(&self, spec: TaskSpec) -> Result<crate::model::TaskPreview> {
-        let spec = self.prepare_spec(spec, None)?;
+        let spec = self.prepare_spec(spec, None, None, false)?;
         let program = self
             .resolve_binary(spec.agent)
             .unwrap_or_else(|| PathBuf::from(spec.agent.binary()));
@@ -671,7 +665,7 @@ impl Manager {
             }
             Some((project, work))
         } else { None };
-        let mut spec = self.prepare_spec(spec, workspace)?;
+        let mut spec = self.prepare_spec(spec, workspace, parent, options.settled)?;
         // A conversa do assistente roda com a autonomia do nível dela (ADR 0039), venha o que vier do cliente.
         if let Some(autonomy) = self.assistant_spec_autonomy(&options.meta, parent)? {
             spec.autonomy = autonomy;

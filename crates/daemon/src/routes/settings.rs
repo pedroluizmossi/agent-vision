@@ -1,6 +1,6 @@
 //! Configurações guardadas no daemon: limites, exportação/importação, favoritos, regras de etiqueta e contas do Claude.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -17,6 +17,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/label-rules", get(label_rules).put(set_label_rules))
         .route("/api/blocked-models", get(blocked_models).put(set_blocked_models))
         .route("/api/model-levels", get(model_levels).put(save_model_levels))
+        .route("/api/run-defaults", get(run_defaults).put(set_run_defaults))
+        .route("/api/run-choice", get(run_choice))
         .route("/api/accounts/claude", get(claude_accounts).put(set_claude_accounts))
         .route("/api/accounts/claude/{account}/statusline", post(install_claude_statusline).delete(remove_claude_statusline))
         .route("/api/accounts/claude/{account}/cache-ttl", put(set_claude_cache_ttl))
@@ -64,6 +66,41 @@ async fn model_levels(State(s): State<AppState>) -> Response {
 
 async fn save_model_levels(State(s): State<AppState>, Json(levels): Json<av_core::levels::ModelLevels>) -> Response {
     respond(blocking(&s.manager, move |m| m.save_model_levels(levels)).await)
+}
+
+/// Os padrões de execução do usuário (ADR 0065): configuração do daemon, só do token mestre (sem linha em `scopes::ROUTES`).
+async fn run_defaults(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| m.run_defaults()).await)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RunDefaultsBody {
+    defaults: av_core::RunDefaults,
+    /// Só grava se nada foi gravado ainda: os padrões que o app guardava antes de eles morarem aqui.
+    #[serde(default)]
+    only_if_unset: bool,
+}
+
+async fn set_run_defaults(State(s): State<AppState>, Json(body): Json<RunDefaultsBody>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_run_defaults(body.defaults, body.only_if_unset)).await)
+}
+
+#[derive(serde::Deserialize)]
+struct RunChoiceQuery {
+    /// Pasta em que a tarefa rodaria: dela saem os padrões do projeto.
+    cwd: Option<String>,
+    preset_id: Option<uuid::Uuid>,
+    agent: Option<av_core::AgentKind>,
+    model: Option<String>,
+    effort: Option<String>,
+    account: Option<String>,
+}
+
+/// Com que CLI, conta, modelo e esforço uma tarefa enviada agora rodaria, e de onde sai cada um. Não cria nada.
+async fn run_choice(State(s): State<AppState>, Query(q): Query<RunChoiceQuery>) -> Response {
+    let request = av_core::RunRequest { agent: q.agent, model: q.model, effort: q.effort, account: q.account };
+    respond(blocking(&s.manager, move |m| m.run_choice(q.cwd.as_deref(), q.preset_id, request)).await)
 }
 
 async fn label_rules(State(s): State<AppState>) -> Response {

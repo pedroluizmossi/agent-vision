@@ -25,11 +25,27 @@ CLAUDE_CONFIG_DIR=~/.claude-work claude
 - Na [visão geral](visao-geral.md#limites-do-plano) e no [Uso](uso.md), cada conta tem o próprio cartão
   de **Limites do plano**, com o nome da pasta ou o apelido.
 - Continuar uma sessão (ou abrir no terminal) usa a conta dela.
-- A API aceita `account` no envio de uma tarefa do Claude Code. Com mais de uma conta, o
-  [Delegar](delegar.md#modelo-e-esforço) mostra o seletor **Conta do Claude Code** (`GET /api/agents`
-  traz as contas em `accounts`). Ele começa pela **Conta com que o Delegar começa**, escolhida em
-  **Configurações → Contas** ou no passo Agents do [assistente de configuração](README.md#primeiros-passos)
-  (preferência do app; o padrão é a conta do daemon).
+
+## Com que conta uma tarefa roda
+
+Com mais de uma conta, o [novo chat](chat.md#onde-começa) e o [Delegar](delegar.md#modelo-e-esforço) mostram o seletor
+**Conta do Claude Code**, já na conta que seria usada. A primeira resposta desta lista vale:
+
+1. a conta que você escolheu naquele envio (na CLI, `av run --account claude-work`; na API, `account`);
+2. a conta da tarefa que abriu esta, numa subtarefa ou revisão;
+3. a conta do projeto, em [Padrões ao delegar](projeto.md#padrões-ao-delegar), ou a do espaço de que ele herda;
+4. a **Conta das tarefas novas**, em **Configurações → Contas** ou no passo Agents do
+   [assistente de configuração](README.md#primeiros-passos);
+5. a conta principal.
+
+A regra é a mesma para chats, bots, agendamentos, workflows e o `av run`. Por exemplo: com a conta `work` nos padrões do
+projeto da empresa, tudo o que rodar ali usa a `work`, sem escolher a cada vez.
+
+A tarefa guarda a conta do envio, e os detalhes dela mostram qual é e de onde saiu. Mudar um padrão vale só para as
+próximas. Se a conta de uma tarefa sair da lista, a mensagem seguinte falha e diz o motivo, em vez de gastar da principal:
+ponha a pasta de volta em **Configurações → Contas** ou mande um pedido novo com outra conta.
+
+Cada conta pode ter os próprios modelos: a lista do seletor de modelo é a da conta escolhida.
 
 ## Configurações → Contas
 

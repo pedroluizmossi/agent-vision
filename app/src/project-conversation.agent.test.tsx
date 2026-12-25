@@ -161,9 +161,8 @@ test("sem conversa, a primeira mensagem abre o coordenador na raiz do projeto, m
     agent: "claude_code",
     prompt: "Revise o fluxo de pedidos",
     cwd: project.path,
+    // Modelo, esforço e conta do preset e dos padrões entram no daemon.
     preset_id: "lead",
-    model: "opus",
-    effort: "high",
     // Autonomia total do preset só por escolha de quem envia; a coordenadora fica na pasta do projeto.
     autonomy: "full",
     isolated: false,

@@ -8,7 +8,7 @@ import { DEFAULT_COORDINATOR, type UserSettings } from "@/lib/user-settings";
 export type Schedule = { at: string; daily: boolean };
 
 /** Padrões das preferências que o formulário usa. */
-export type DelegateDefaults = Pick<UserSettings, "agent" | "autonomy" | "taskTimeout" | "defaultModels" | "claudeAccount">;
+export type DelegateDefaults = Pick<UserSettings, "agent" | "autonomy" | "taskTimeout" | "defaultModels">;
 
 /** Os campos do formulário que não ficam guardados no navegador (o rascunho fica). */
 export interface DelegateFields {
@@ -22,7 +22,7 @@ export interface DelegateFields {
   /** `null` = padrão do agent. O Combobox guarda o id e mostra o nome amigável. */
   model: string | null;
   effort: string | null;
-  /** Conta do Claude Code; `null` = a do daemon. Começa pela preferência `claudeAccount` e fica entre envios. */
+  /** Conta do Claude Code escolhida para este pedido; `null` = a que o daemon usaria (`lib/run-choice.ts`). */
   account: string | null;
   /** Issue ou work item de onde a tarefa sai; vale só para o projeto em que foi escolhido. */
   source: WorkItemRef | null;
@@ -83,7 +83,7 @@ export function initialFields(defaults: DelegateDefaults): DelegateFields {
     presetIsolate: null,
     model: null,
     effort: null,
-    account: defaults.claudeAccount || null,
+    account: null,
     source: null,
     related: [],
     after: null,
@@ -96,9 +96,10 @@ export function initialFields(defaults: DelegateDefaults): DelegateFields {
   };
 }
 
-/** Ao abrir: tudo volta aos padrões, menos a conta. Os padrões do projeto vêm por cima (`projectDefaultsPatch`). */
-export function openFields(defaults: DelegateDefaults, projectId: string | null): Omit<DelegateFields, "account"> {
+/** Ao abrir: tudo volta aos padrões. Os do projeto vêm por cima (`projectDefaultsPatch`). */
+export function openFields(defaults: DelegateDefaults, projectId: string | null): DelegateFields {
   return {
+    account: null,
     agent: defaults.agent,
     projectId,
     autonomy: defaults.autonomy,
@@ -297,8 +298,9 @@ export function buildSpec(fields: DelegateFields, { prompt, cwd, preset, presets
     cwd,
     role: preset ? null : role.trim() || null,
     preset_id: preset?.id ?? null,
-    model: model?.trim() || null,
-    effort,
+    // O formulário mostra o que vai rodar: em branco é o padrão da CLI, que o daemon recebe como texto vazio.
+    model: model?.trim() ?? "",
+    effort: effort ?? "",
     autonomy,
     isolated,
     source,

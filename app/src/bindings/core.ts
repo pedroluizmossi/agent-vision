@@ -557,7 +557,7 @@ export type BuiltinProvider = "github" | "azure_devops";
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "run_defaults_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
 
 /**
  * Prazo do cache de prompt de uma conta do Claude Code (ADR 0028), passado à CLI por
@@ -581,6 +581,20 @@ export type CandidateStatus = "new" | "same" | "updated" | "different";
  * delas. A subtarefa de um chat herda a marca e a origem.
  */
 export type ChatKind = "panel" | "help" | "planning";
+
+/**
+ * De que camada saiu uma escolha.
+ */
+export type ChoiceSource = "request" | "parent" | "preset" | "project" | "defaults" | "cli";
+
+/**
+ * De onde saíram a conta, o modelo e o esforço de uma tarefa. Só o daemon grava.
+ */
+export type ChosenBy = { model: ChoiceSource, effort: ChoiceSource, 
+/**
+ * `None` na CLI que não tem conta.
+ */
+account?: ChoiceSource, };
 
 /**
  * Estado do CI no último commit da branch padrão.
@@ -1862,7 +1876,11 @@ export type ProjectCommit = { task: Task | null, id: string, short_id: string, s
 /**
  * Padrões de delegação de um projeto. Vazios: valem as preferências do usuário.
  */
-export type ProjectDefaults = { agent?: AgentKind | null, preset_id?: string | null, autonomy?: Autonomy | null, isolated?: boolean | null, };
+export type ProjectDefaults = { agent?: AgentKind | null, preset_id?: string | null, autonomy?: Autonomy | null, isolated?: boolean | null, 
+/**
+ * Conta do Claude Code das tarefas do projeto. É desta máquina: não vai na exportação.
+ */
+account?: string, };
 
 /**
  * O clone que criou a pasta de um projeto.
@@ -2085,9 +2103,32 @@ files_error: string | null, };
 export type RuleBehavior = "allow" | "deny" | "ask";
 
 /**
+ * Com o que a tarefa roda (`GET /api/run-choice`, que o app mostra antes do envio).
+ */
+export type RunChoice = { agent: AgentKind, agent_from: ChoiceSource, model: string | null, effort: string | null, account: string | null, chosen_by: ChosenBy, };
+
+/**
+ * Os padrões gerais do usuário. Vazio: a primeira CLI instalada, a conta principal e o modelo padrão de cada CLI.
+ */
+export type RunDefaults = { agent: AgentKind | null, 
+/**
+ * Modelo de cada CLI; a que falta usa o padrão dela.
+ */
+models: Partial<Record<AgentKind, string>>, 
+/**
+ * Conta do Claude Code (o nome da pasta, `claude-work`).
+ */
+account: string | null, };
+
+/**
  * De onde veio uma execução do bot ([`BotRunInput`]); vai em `meta` `bot.source`.
  */
 export type RunSource = "manual" | "schedule" | "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added";
+
+/**
+ * `GET /api/run-defaults`. `saved: false`: o usuário ainda não gravou nenhum (o app manda os que tinha guardado).
+ */
+export type SavedRunDefaults = { saved: boolean, defaults: RunDefaults, };
 
 /**
  * Um agendamento: quando ([`Recurrence`]) e o quê ([`ScheduleTarget`]), com o resultado da última vez.
@@ -2658,7 +2699,8 @@ terminal?: TerminalOrigin, agent: AgentKind, prompt: string, cwd: string,
  */
 role: string | null, model: string | null, 
 /**
- * Esforço de raciocínio (`low`, `high`...). Vazio usa o padrão da CLI.
+ * Esforço de raciocínio (`low`, `high`...). No envio, como em `model`: ausente, o daemon escolhe
+ * ([`crate::run_choice`]); texto vazio é o padrão da CLI. Gravado, `None` é o padrão da CLI.
  */
 effort: string | null, autonomy: Autonomy, 
 /**
@@ -2765,9 +2807,14 @@ connections?: Array<string> | null,
 skills?: Array<string> | null, 
 /**
  * Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
- * `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
+ * `~/.claude-work`, ver [`crate::sessions::claude_account`]). Sem ela no envio, o daemon escolhe
+ * ([`crate::run_choice`]) e grava o nome; só tarefa antiga fica sem, e roda na conta principal.
  */
-account?: string | null, shared_dirs?: Array<string>, 
+account?: string | null, 
+/**
+ * De onde saíram o modelo, o esforço e a conta. Só o daemon grava; o que vier no envio é ignorado.
+ */
+chosen_by?: ChosenBy, shared_dirs?: Array<string>, 
 /**
  * O agent aprende a montar painéis na resposta (ADR 0065). Decidido pelo daemon no envio, pela opção das configurações:
  * mudá-la não mexe nas tarefas que já existem.
@@ -3016,7 +3063,8 @@ export type TaskSpec = { agent: AgentKind, prompt: string, cwd: string,
  */
 role: string | null, model: string | null, 
 /**
- * Esforço de raciocínio (`low`, `high`...). Vazio usa o padrão da CLI.
+ * Esforço de raciocínio (`low`, `high`...). No envio, como em `model`: ausente, o daemon escolhe
+ * ([`crate::run_choice`]); texto vazio é o padrão da CLI. Gravado, `None` é o padrão da CLI.
  */
 effort: string | null, autonomy: Autonomy, 
 /**
@@ -3123,9 +3171,14 @@ connections?: Array<string> | null,
 skills?: Array<string> | null, 
 /**
  * Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
- * `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
+ * `~/.claude-work`, ver [`crate::sessions::claude_account`]). Sem ela no envio, o daemon escolhe
+ * ([`crate::run_choice`]) e grava o nome; só tarefa antiga fica sem, e roda na conta principal.
  */
-account?: string | null, shared_dirs?: Array<string>, 
+account?: string | null, 
+/**
+ * De onde saíram o modelo, o esforço e a conta. Só o daemon grava; o que vier no envio é ignorado.
+ */
+chosen_by?: ChosenBy, shared_dirs?: Array<string>, 
 /**
  * O agent aprende a montar painéis na resposta (ADR 0065). Decidido pelo daemon no envio, pela opção das configurações:
  * mudá-la não mexe nas tarefas que já existem.
@@ -3956,7 +4009,7 @@ export type Workspace = { id: string, name: string, instructions: string, defaul
  * Pedido de uma conversa no espaço de trabalho (ADR 0056). As outras pastas e o mapa do espaço saem do cadastro,
  * nunca daqui.
  */
-export type WorkspaceChatInput = { prompt: string, agent: AgentKind, model?: string, effort?: string, autonomy: Autonomy, cwd: string, attachments: Array<string>, };
+export type WorkspaceChatInput = { prompt: string, agent: AgentKind, model?: string, effort?: string, account?: string, autonomy: Autonomy, cwd: string, attachments: Array<string>, };
 
 /**
  * A worktree aberta de uma tarefa e o que o merge dela encontraria agora (`GET /api/worktrees/checks`).

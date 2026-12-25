@@ -1,4 +1,4 @@
-//! O painel com erro volta ao agent (ADR 0065).
+//! O painel com erro volta ao agent (ADR 0066).
 //!
 //! - Só na conversa de quem fala com o usuário: subtarefa, revisão, bot, passo de workflow e item planejado ficam de fora,
 //!   porque outra coisa já leu o fim deles.

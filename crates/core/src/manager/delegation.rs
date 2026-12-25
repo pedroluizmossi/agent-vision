@@ -3,19 +3,14 @@
 use uuid::Uuid;
 
 use crate::adapters::Orchestration;
-use crate::model::{AgentKind, Autonomy, Preset, Task, TaskSpec, TaskStatus};
+use crate::model::{Autonomy, Preset, Task, TaskSpec, TaskStatus};
 
 use super::{Delegation, Manager, ManagerError, Result, SubmitOptions};
 
-/// O modelo e o esforço de uma delegação. Os do preset são do agent dele: com outro `agent` no pedido, ficam de fora. Se
-/// o pedido troca o modelo do preset sem informar o esforço, o do modelo antigo também não é herdado.
-pub(super) fn model_and_effort(preset: Option<&Preset>, agent: AgentKind, request: &Delegation) -> (Option<String>, Option<String>) {
-    let clean = |text: &Option<String>| text.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
-    let preset = preset.filter(|p| p.agent == agent);
-    let (asked, preset_model) = (clean(&request.model), preset.and_then(|p| p.model.clone()));
-    let same_model = asked.is_none() || asked == preset_model;
-    let effort = clean(&request.effort).or_else(|| preset.filter(|_| same_model).and_then(|p| p.effort.clone()));
-    (asked.or(preset_model), effort)
+/// O modelo (ou esforço) de uma delegação como vai no envio. Só espaços é um agent que não informou; o texto vazio é o
+/// nível que escolheu o padrão da CLI ([`crate::run_choice`]).
+pub(super) fn asked(text: &Option<String>) -> Option<String> {
+    text.clone().filter(|t| t.is_empty() || !t.trim().is_empty())
 }
 
 impl Manager {
@@ -149,7 +144,6 @@ impl Manager {
             .or(preset.map(|p| p.autonomy))
             .unwrap_or(parent.spec.autonomy)
             .min(parent.spec.autonomy);
-        let (model, effort) = model_and_effort(preset, agent, &request);
         let spec = |isolated| TaskSpec {
             shared_dirs: Vec::new(),
             panels: false,
@@ -158,8 +152,9 @@ impl Manager {
             // A subtarefa vê o que o pai vê, inclusive quando ele próprio está numa worktree.
             cwd: parent.run_dir().to_owned(),
             role: request.role.clone(),
-            model: model.clone(),
-            effort: effort.clone(),
+            // O que não foi pedido sai do preset, do projeto e dos padrões no envio (`run_choice`), e a conta, desta tarefa.
+            model: asked(&request.model),
+            effort: asked(&request.effort),
             autonomy,
             isolated,
             // A subtarefa trabalha no mesmo item que o pai.
@@ -186,8 +181,8 @@ impl Manager {
             plugin_tools: Vec::new(),
             connections: None,
             skills: None,
-            // Subtarefa do Claude Code de um pai do Claude Code: na mesma conta.
-            account: parent.spec.account.clone().filter(|_| agent == AgentKind::ClaudeCode && parent.spec.agent == AgentKind::ClaudeCode),
+            account: None,
+            chosen_by: None,
         };
         // Uma tarefa planejada: a subtarefa responde por ela (`bind_work_execution` confere a coordenação).
         let submit = |isolated| self.submit_inner_with(spec(isolated), previous, Some(&parent), None,

@@ -421,8 +421,9 @@ impl Manager {
             prompt: input.prompt,
             cwd: project.path,
             role: if preset_id.is_some() { None } else { input.role },
-            model: input.model,
-            effort: input.effort,
+            // O modelo de tarefa guarda a escolha feita: vazio é o padrão da CLI.
+            model: Some(input.model.unwrap_or_default()),
+            effort: Some(input.effort.unwrap_or_default()),
             autonomy: input.autonomy,
             isolated: input.isolated,
             source: None,
@@ -447,6 +448,7 @@ impl Manager {
             connections: None,
             skills: None,
             account: None,
+            chosen_by: None,
         };
         check(&spec)?;
         self.submit_with(spec, options).map(|(task, _)| task)

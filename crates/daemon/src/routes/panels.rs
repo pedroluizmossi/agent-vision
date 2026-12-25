@@ -1,4 +1,4 @@
-//! Os painéis que o agent monta na conversa (ADR 0065): a opção que liga o recurso e a página isolada em que a prévia de
+//! Os painéis que o agent monta na conversa (ADR 0066): a opção que liga o recurso e a página isolada em que a prévia de
 //! HTML roda.
 //!
 //! - **`GET /api/preview-frame` não tem credencial**, porque um iframe não manda cabeçalho. Ela devolve sempre a mesma

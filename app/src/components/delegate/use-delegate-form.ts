@@ -34,6 +34,7 @@ import {
   type DelegateFields,
   type Schedule,
 } from "@/lib/delegate-form";
+import { useRunAccount, useRunChoice } from "@/lib/run-choice";
 import { deriveMode, folderConflict, isDelegateMode, modePatch, modePresets, modeUnavailable, offeredModes, projectOverridesMode, type DelegateMode } from "@/lib/delegate-modes";
 import { useAttachmentDraft } from "@/components/ComposerParts";
 import { toWorkItemRef } from "@/components/WorkItems";
@@ -81,14 +82,6 @@ export function useDelegateForm(defaults: UserSettings) {
   const [open, setOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [fields, dispatch] = useReducer(delegateReducer, defaults, initialFields);
-  // A conta padrão mudou nas Configurações (ou no assistente): o próximo pedido já sai por ela.
-  const defaultAccount = defaults.claudeAccount || null;
-  const accountDefault = useRef(defaultAccount);
-  useEffect(() => {
-    if (accountDefault.current === defaultAccount) return;
-    accountDefault.current = defaultAccount;
-    dispatch({ type: "patch", patch: { account: defaultAccount } });
-  }, [defaultAccount]);
   const latestFields = useRef(fields);
   useLayoutEffect(() => {
     latestFields.current = fields;
@@ -146,6 +139,8 @@ export function useDelegateForm(defaults: UserSettings) {
   const selected = agents.find((a) => a.kind === fields.agent);
   const project = projects.find((p) => p.id === fields.projectId);
   const cwd = project?.path ?? "";
+  // A conta que ninguém escolheu aqui é a que o daemon usaria nesta pasta.
+  const run = useRunAccount(fields.agent, fields.account, useRunChoice({ cwd, presetId: preset?.id, agent: fields.agent }, open));
   const history = useMemo(() => recentPrompts(allTasks), [allTasks]);
   const waitable = useMemo(() => waitableTasks(allTasks, project, projects), [allTasks, project, projects]);
   // Pedido repetido: compara o prompt (com debounce) às tarefas que o app já tem.
@@ -474,6 +469,7 @@ export function useDelegateForm(defaults: UserSettings) {
 
   return {
     open,
+    run,
     planned,
     setOpen,
     optionsOpen,

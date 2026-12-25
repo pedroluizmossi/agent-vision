@@ -473,6 +473,9 @@ impl Manager {
             {
                 return Err(ManagerError::PresetNotFound(id));
             }
+            if defaults.account != project.defaults.account {
+                self.check_account(defaults.account.as_deref())?;
+            }
             project.defaults = defaults;
         }
         self.inner.store.update_project(&project)?;

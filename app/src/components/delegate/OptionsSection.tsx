@@ -16,7 +16,7 @@ export function OptionsSection({ form, children }: { form: DelegateForm; childre
   const summary = [
     fields.role.trim(),
     selected?.label ?? AGENT_LABEL[fields.agent],
-    fields.account,
+    form.run.accounts.find((a) => a.name === form.run.account)?.label || form.run.account,
     fields.model,
     fields.effort,
     fields.autonomy !== "full" && t(`delegate.autonomy.${fields.autonomy}`),

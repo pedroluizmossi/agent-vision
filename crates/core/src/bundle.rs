@@ -649,6 +649,8 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
             preset_id,
             autonomy: item.autonomy,
             isolated: item.isolated,
+            // A conta é desta máquina: o arquivo não a traz, e importar não a apaga.
+            account: project.defaults.account.clone(),
         };
         mgr.update_project(project.id, None, Some(item.instructions), Some(defaults))?;
         drop_new_skills(&mut item.skills, &new_skills, &format!("projeto {}", item.path), &mut report);
