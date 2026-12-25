@@ -1,7 +1,7 @@
 import { DocsDialog } from "@/components/DocsDialog";
 import { runAction } from "@/lib/actions";
 import { useDialogAction, configureShortcuts, setActionRoute, useShortcutDispatcher } from "@/lib/actions";
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type JSX } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import {
@@ -51,6 +51,7 @@ import { DndButton } from "@/components/DndButton";
 import { Onboarding } from "@/components/Onboarding";
 import { useSummaryReminder } from "@/lib/summary-reminder";
 import { TaskView } from "@/components/TaskView";
+import { lazyScreen as createLazyScreen } from "@/lib/lazy-screen";
 import {
   useDaemonSync,
   useAgents,
@@ -107,7 +108,7 @@ const SessionView = lazyScreen(() => import("@/components/SessionView").then((m)
 const UsageView = lazyScreen(() => import("@/components/UsageView").then((m) => m.UsageView));
 const NewChatScreen = lazyScreen(() => import("@/components/ChatScreen").then((m) => m.NewChatScreen));
 const ChatScreen = lazyScreen(() => import("@/components/ChatScreen").then((m) => m.ChatScreen));
-const TerminalPage = lazyScreen(() => import("@/components/TerminalView").then((m) => m.TerminalPage));
+const TerminalPage = lazyScreen(() => import("@/components/TerminalView").then((m) => m.TerminalPage), { preload: false });
 const BotsScreen = lazyScreen(() => import("@/components/bots/BotsScreen").then((m) => m.BotsScreen));
 const BotScreen = lazyScreen(() => import("@/components/bots/BotScreen").then((m) => m.BotScreen));
 const LinksScreen = lazyScreen(() => import("@/components/bots/LinksScreen").then((m) => m.LinksScreen));
@@ -116,15 +117,8 @@ const SchedulesScreen = lazyScreen(() => import("@/components/bots/SchedulesScre
 const WorkflowsScreen = lazyScreen(() => import("@/components/workflows/WorkflowsScreen").then((m) => m.WorkflowsScreen));
 const WorkflowEditor = lazyScreen(() => import("@/components/workflows/WorkflowEditor").then((m) => m.WorkflowEditor));
 
-function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>) {
-  const Lazy = lazy(() => load().then((component) => ({ default: component })));
-  return function Screen(props: P) {
-    return (
-      <Suspense fallback={<ScreenLoading />}>
-        <Lazy {...(props as P & JSX.IntrinsicAttributes)} />
-      </Suspense>
-    );
-  };
+function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>, options?: { preload: boolean }) {
+  return createLazyScreen(load, { fallback: <ScreenLoading />, ...options });
 }
 
 function ScreenLoading() {
