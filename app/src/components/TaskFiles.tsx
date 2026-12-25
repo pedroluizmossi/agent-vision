@@ -2,8 +2,8 @@ import { targetAction } from "@/lib/context-menus/registry";
 import { MenuItem } from "@ui-sdk/react/menu";
 import { useOpenInEditor } from "./OpenInEditor";
 import { ActionMenu, copyText } from "./menus/ActionMenu";
-import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
-import { useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { useQueries, useQuery, useQueryClient, type QueryKey, type UseQueryResult } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ChevronRightIcon, FileIcon, FolderIcon, SparklesIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -12,6 +12,7 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
 import { api, type Project, type Task, type TaskFileListing, type TaskReview } from "@/api";
 import { useElementAtLeast } from "@/hooks/use-element-width";
+import { useOnScreen } from "@/hooks/use-on-screen";
 import { cx } from "@/lib/cx";
 import { TAB_BAR_CLASS, TAB_BUTTON_CLASS, TAB_CLOSE_CLASS, TAB_WRAP_CLASS, middleClickClose } from "./TabStrip";
 import { askPrompt, projectRelative, type DelegatePrefill } from "@/lib/ask-agent";
@@ -44,6 +45,34 @@ const fileApi = {
   base: (scope: FileScope, path: string) =>
     scope.kind === "task" ? api.taskFileBase(scope.id, path) : api.projectFileBase(scope.id, path),
 };
+
+const REREAD_MS = 4000;
+
+/**
+ * Leitura do disco: relê ao reabrir (`staleTime` 0). À vista (`seen`), relê também de tempos em tempos quando nada avisa
+ * da mudança (`blind`) ou para sair de uma falha. O que nunca abriu (binário, grande demais) não entra no intervalo,
+ * para não alternar entre o erro e "carregando".
+ */
+const diskRead = (seen: boolean, blind: boolean) => ({
+  retry: false,
+  staleTime: 0,
+  refetchInterval: ({ state }: { state: { data: unknown; status: string } }) =>
+    seen && state.data !== undefined && (blind || state.status === "error") ? REREAD_MS : false,
+} as const);
+
+/** Relê as consultas em uso que começam por `keys` quando `signature` varia. */
+function useRereadOn(signature: string | undefined, ...keys: QueryKey[]) {
+  const client = useQueryClient();
+  const last = useRef(signature);
+  useEffect(() => {
+    if (last.current === signature) return;
+    last.current = signature;
+    for (const queryKey of keys) void client.invalidateQueries({ queryKey });
+  });
+}
+
+/** A lista de mudanças não existe (pasta sem git ou compartilhada) ou parou de responder: não dá para esperar por ela. */
+const withoutChanges = (changes: Changes) => "unavailable" in changes || changes.query.isError;
 
 /** Largura a partir da qual os arquivos ficam ao lado da conversa, e não embaixo. */
 const SIDE_BY_SIDE = 672;
@@ -378,23 +407,32 @@ function OpenFiles({ files }: { files: FilesContext }) {
 function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
   const { t } = useTranslation();
   const { scope, available, update } = files;
-  const { path, mode } = tab;
+  const { path } = tab;
   const editor = useRef<CodeEditorHandle>(null);
   const review = "query" in files.changes ? files.changes.query.data : undefined;
   const change = review?.files.find((file) => file.path === path);
   const deleted = change?.change === "deleted";
+  // Apagado com a aba aberta: não há mais o que ver, só o que saiu.
+  const mode = deleted ? "diff" : tab.mode;
+  const [ref, seen] = useOnScreen<HTMLDivElement>();
+  // O patch inteiro muda com qualquer edição, mesmo com as mesmas contagens de linhas. Sem ele (arquivo fora da lista,
+  // que pode ser um ignorado pelo git, ou patch cortado), a mudança só aparece relendo.
+  const patched = !!change && !change.truncated;
+  const blind = !patched || withoutChanges(files.changes);
   const queryKey = [`${scope.kind}-file`, scope.id, path];
   const query = useQuery({
-    queryKey, queryFn: () => fileApi.read(scope, path), enabled: available && !deleted, retry: false,
+    queryKey, queryFn: () => fileApi.read(scope, path), enabled: available && !deleted, ...diskRead(seen, blind),
   });
   const richDiff = mode === "diff" && available && !!change && !change.binary;
   const basePath = change?.old_path ?? path;
+  const baseKey = [`${scope.kind}-base`, scope.id, basePath];
   const base = useQuery({
-    queryKey: [`${scope.kind}-base`, scope.id, basePath],
+    queryKey: baseKey,
     queryFn: () => fileApi.base(scope, basePath),
     enabled: richDiff && change?.change !== "added",
-    retry: false,
+    ...diskRead(seen, blind),
   });
+  useRereadOn(change && JSON.stringify([change.change, change.additions, change.deletions, change.patch]), queryKey, baseKey);
   const content = query.data;
   const onReference = files.onReference;
   const reference = onReference && (() => {
@@ -462,7 +500,7 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
   }
 
   return (
-    <div role="tabpanel" aria-label={path} className="flex min-h-0 flex-1 flex-col">
+    <div ref={ref} role="tabpanel" aria-label={path} className="flex min-h-0 flex-1 flex-col">
       <ActionMenu target={fileTarget} extra={<>
         <ExternalEditor scope={scope} />
       </>}><div className="border-line flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
@@ -478,6 +516,10 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
           </Button>
         )}
       </div></ActionMenu>
+      {/* A nova leitura falhou: o texto abaixo é o da última que deu certo. */}
+      {available && !deleted && content && query.isError && (
+        <p role="alert" className="text-failed border-line shrink-0 border-b px-3 py-1.5 text-sm">{query.error.message}</p>
+      )}
       <div className="relative min-h-0 flex-1">
         <Suspense fallback={<Loading />}>{body}</Suspense>
       </div>
@@ -500,19 +542,30 @@ function FileTree({ active, selected, onSelect, files }: {
   const { t } = useTranslation();
   const { scope } = files;
   const [expanded, setExpanded] = useState<string[]>([]);
+  const [ref, seen] = useOnScreen<HTMLDivElement>();
   const paths = ["", ...expanded];
   const dirs = useQueries({
     queries: paths.map((path) => ({
       queryKey: [`${scope.kind}-files`, scope.id, path],
       queryFn: () => fileApi.list(scope, path),
       enabled: active,
-      retry: false,
+      ...diskRead(seen, withoutChanges(files.changes)),
     })),
   });
+  // Só o que entra, sai ou muda de nome altera a árvore.
+  const review = "query" in files.changes ? files.changes.query.data : undefined;
+  const moved = review?.files.filter((file) => file.change !== "modified").map((file) => [file.change, file.path, file.old_path]);
+  useRereadOn(JSON.stringify(moved ?? []), [`${scope.kind}-files`, scope.id]);
   const listings = new Map(paths.map((path, index) => [path, dirs[index].data]));
-  const error = dirs.find((dir) => dir.isError)?.error;
+  // Uma pasta expandida que foi apagada falha na nova leitura, mas já saiu da listagem de quem a continha.
+  const listed = (path: string) => {
+    if (!path) return true;
+    const cut = path.lastIndexOf("/", path.length - 2) + 1;
+    return !!listings.get(path.slice(0, cut))?.entries.some((entry) => entry.directory && entry.name === path.slice(cut, -1));
+  };
+  const error = dirs.find((dir, index) => dir.isError && listed(paths[index]))?.error;
   return (
-    <>
+    <div ref={ref}>
       {active && dirs.some((dir) => dir.isPending) && <p role="status" className="av-shimmer">{t("taskFiles.loading")}</p>}
       {error && <p role="alert" className="text-failed text-sm">{error.message}</p>}
       {dirs.some((dir) => dir.data?.truncated) && <p className="text-muted-fg text-sm">{t("taskFiles.limited")}</p>}
@@ -528,7 +581,7 @@ function FileTree({ active, selected, onSelect, files }: {
       >
         <FileTreeItems parent="" listings={listings} files={files} open={onSelect} />
       </Tree>
-    </>
+    </div>
   );
 }
 
