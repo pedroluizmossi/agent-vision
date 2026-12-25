@@ -41,7 +41,8 @@ import { Input } from "@ui-sdk/react/input";
 import { Tabs, TabsList, TabsPanel, TabsTab, TabsTabIcon } from "@ui-sdk/react/tabs";
 import { SettingRow } from "@/components/settings/SettingRow";
 import { SETTINGS_PANELS } from "@/components/settings/panels";
-import { useDialogAction } from "@/lib/actions";
+import { runAction, useDialogAction } from "@/lib/actions";
+import { VersionLine } from "@/components/VersionStatus";
 import { cx } from "@/lib/cx";
 import {
   SECTION_GROUPS,
@@ -232,6 +233,10 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
                 ))}
               </div>
             </TabsList>
+            <VersionLine onOpen={() => {
+              setOpen(false);
+              runAction("help.news");
+            }} />
           </div>
           <div ref={content} className="flex min-h-0 min-w-0 flex-1 flex-col">
             <header className="border-line flex shrink-0 items-center justify-between gap-2 border-b py-3 ps-5 pe-3">

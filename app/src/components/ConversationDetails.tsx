@@ -11,6 +11,7 @@ import { FolderIcon, ChartPieIcon, XIcon } from "lucide-react";
 import type { TaskWorktree } from "@/api";
 import { cx } from "@/lib/cx";
 import { ChatServers } from "./ChatServers";
+import { ConversationSubagents } from "./ConversationSubagents";
 import { BranchMeta, ChangesSection, useFolderGit } from "./DetailSections";
 import { Meta } from "./DetailMeta";
 
@@ -68,11 +69,12 @@ export function DetailsPanel({ id, label, closeLabel, onClose, width, selector, 
   );
 }
 
-export function ConversationDetails({ cwd, worktree, messages, taskId, identity, sections, environment, pull, usageLabel, usage, children }: {
+export function ConversationDetails({ cwd, worktree, messages, taskId, running, identity, sections, environment, pull, usageLabel, usage, children }: {
   cwd: string | null;
   worktree?: TaskWorktree | null;
   messages: ReadonlyArray<UIMessage>;
   taskId?: string;
+  running?: boolean;
   identity?: ReactNode;
   sections?: Partial<Record<DetailSection, ReactNode>>;
   environment: ReactNode;
@@ -103,6 +105,7 @@ export function ConversationDetails({ cwd, worktree, messages, taskId, identity,
     changes: <ChangesSection key={taskId ?? cwd} messages={messages} git={git} projectId={project?.id}
       cwd={cwd} projectRoot={project?.path} taskId={taskId} worktree={worktree} roots={[worktree?.path, worktree?.repo, cwd]} />,
     servers: project && <ChatServers projectId={project.id} taskId={taskId} worktreeOpen={worktree?.state === "active"} />,
+    subagents: <ConversationSubagents messages={messages} running={running} />,
   };
   const visible = detailLayout.order.filter(id => content[id] && !detailLayout.hidden.includes(id));
   return (

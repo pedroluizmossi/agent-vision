@@ -1,4 +1,4 @@
-export const SECTIONS = ["environment", "usage", "changes", "servers", "tree", "background", "tools", "mcp", "notes"] as const;
+export const SECTIONS = ["environment", "usage", "changes", "servers", "tree", "subagents", "background", "tools", "mcp", "notes"] as const;
 export type DetailSection = typeof SECTIONS[number];
 export type DetailLayout = {
   order: DetailSection[];
@@ -8,8 +8,8 @@ export type DetailLayout = {
 
 export const DETAIL_PRESETS = {
   essential: ["environment", "usage"],
-  development: ["environment", "usage", "changes", "servers", "background", "notes"],
-  monitoring: ["environment", "usage", "servers", "tree", "background", "tools", "mcp"],
+  development: ["environment", "usage", "changes", "servers", "subagents", "background", "notes"],
+  monitoring: ["environment", "usage", "servers", "tree", "subagents", "background", "tools", "mcp"],
   complete: SECTIONS,
 } satisfies Record<string, readonly DetailSection[]>;
 
@@ -27,6 +27,10 @@ export function readDetailLayout(raw: unknown): DetailLayout {
   if (order.includes("tools") && !order.includes("mcp")) {
     order.splice(order.indexOf("tools") + 1, 0, "mcp");
     if (hidden.includes("tools") && !hidden.includes("mcp")) hidden.push("mcp");
+  }
+  // Subagentes da CLI entram ao lado da árvore de delegação em layouts salvos antes deles existirem.
+  if (order.includes("tree") && !order.includes("subagents")) {
+    order.splice(order.indexOf("tree") + 1, 0, "subagents");
   }
   const expanded: DetailLayout["expanded"] = {};
   for (const id of SECTIONS) {

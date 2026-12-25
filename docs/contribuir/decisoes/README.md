@@ -104,3 +104,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0061](0061-conversa-com-comando-rodando.md) | Conversar com um comando rodando | 2026-12-24 |
 | [0062](0062-atualizacao-pelo-app-e-pela-cli.md) | Atualização pelo app e pela CLI | 2026-12-24 |
 | [0063](0063-ver-o-comando-em-segundo-plano.md) | Ver o comando em segundo plano | 2026-12-24 |
+| [0064](0064-novidades-dentro-do-app.md) | As novidades de cada versão dentro do app | 2026-12-25 |

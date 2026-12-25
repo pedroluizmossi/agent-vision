@@ -781,3 +781,65 @@ test("o chat novo mantém o texto e o print ao trocar de aba e voltar, e recome�
   expect(again.field.value).toBe("");
   expect(within(again.form).queryByRole("button", { name: "Tirar tela.png" })).toBeNull();
 });
+
+test("o painel de detalhes lista os subagentes internos da CLI com estado e salta até eles na conversa", async () => {
+  setup({ route: `/chat/${chat.id}` });
+  vi.spyOn(api, "task").mockResolvedValue({ ...chat, status: "running", worktree: null });
+  vi.spyOn(api, "events").mockResolvedValue([
+    { type: "user_message", text: chat.prompt, task_id: chat.id, seq: 1, ts: chat.created_at },
+    {
+      type: "tool_call",
+      id: "sub-1",
+      name: "Agent",
+      input: { subagent_type: "web-fetch", description: "Ler specs do A2UI 1.0" },
+      task_id: chat.id,
+      seq: 2,
+      ts: chat.created_at,
+    },
+    {
+      type: "tool_call",
+      id: "wf-1",
+      name: "WebFetch",
+      input: { url: "https://example.com" },
+      parent: "sub-1",
+      task_id: chat.id,
+      seq: 3,
+      ts: chat.created_at,
+    },
+    { type: "tool_result", id: "wf-1", output: "ok", is_error: false, parent: "sub-1", task_id: chat.id, seq: 4, ts: chat.created_at },
+    { type: "tool_result", id: "sub-1", output: "pronto", is_error: false, task_id: chat.id, seq: 5, ts: chat.created_at },
+    {
+      type: "tool_call",
+      id: "sub-2",
+      name: "Agent",
+      input: { subagent_type: "web-fetch", description: "Ler specs do MCP Apps" },
+      task_id: chat.id,
+      seq: 6,
+      ts: chat.created_at,
+    },
+  ]);
+
+  const details = await screen.findByRole("complementary", { name: "Detalhes da conversa" });
+  const list = await within(details).findByRole("list", { name: "Subagentes abertos pela CLI" });
+  expect(within(details).getByText("1 de 2 ativos")).toBeTruthy();
+
+  const items = within(list).getAllByRole("listitem");
+  expect(items).toHaveLength(2);
+  expect(items[0]?.textContent).toContain("Ler specs do A2UI 1.0");
+  expect(items[0]?.textContent).toContain("web-fetch · 1 ferramenta");
+  expect(items[1]?.textContent).toContain("Ler specs do MCP Apps");
+
+  const target = document.querySelector('[data-subagent="sub-1"]') as HTMLElement;
+  expect(target).toBeTruthy();
+  const scroll = vi.fn();
+  target.scrollIntoView = scroll;
+  fireEvent.click(within(list).getByRole("button", { name: "Ir até Ler specs do A2UI 1.0 na conversa" }));
+  expect(scroll).toHaveBeenCalledWith({ behavior: "smooth", block: "center" });
+
+  // O painel do chat compartilha as abas Linha do tempo e Comunicação com a tela de tarefa.
+  fireEvent.click(within(details).getByRole("radio", { name: "Linha do tempo" }));
+  expect(await within(details).findByRole("treegrid", { name: "Linha do tempo da tarefa" })).toBeTruthy();
+  fireEvent.click(within(details).getByRole("radio", { name: "Comunicação" }));
+  expect(await within(details).findByRole("heading", { name: "Comunicação" })).toBeTruthy();
+  fireEvent.click(within(details).getByRole("radio", { name: "Detalhes" }));
+});

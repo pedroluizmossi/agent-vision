@@ -85,6 +85,8 @@ import type {
   IntegrationSettings,
   ResourceLimits,
   ResourceLimitsStatus,
+  ReleaseList,
+  ReleaseNotes,
   UpdateStatus,
   SubtaskLimit,
   SubtaskLimits,
@@ -367,6 +369,8 @@ export type {
   IntegrationSettings,
   ResourceLimits,
   ResourceLimitsStatus,
+  ReleaseList,
+  ReleaseNotes,
   UpdateStatus,
   SubtaskLimit,
   SubtaskLimits,
@@ -2054,6 +2058,7 @@ export const api = {
   resourceLimits: () => request<ResourceLimitsStatus>("/resource-limits"),
   /** Se saiu uma versão nova. O daemon guarda a resposta por horas; `refresh` consulta de novo. */
   update: (refresh = false) => request<UpdateStatus>(`/update${refresh ? "?refresh=true" : ""}`),
+  releases: (refresh = false) => request<ReleaseList>(`/update/releases${refresh ? "?refresh=true" : ""}`),
   /** Só os campos enviados mudam; `null` volta ao padrão. */
   saveSubtaskLimits: (change: Partial<Record<keyof SubtaskLimits, number | null>>) =>
     request<SubtaskLimits>("/subtask-limits", { method: "PUT", body: JSON.stringify(change) }),

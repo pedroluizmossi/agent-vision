@@ -7,9 +7,11 @@ import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progre
 import { DownloadIcon } from "lucide-react";
 import { useUserSettings } from "@/lib/settings-context";
 import { bytes } from "@/lib/format";
+import { runAction } from "@/lib/actions";
 import { openExternal } from "@/lib/links";
 import { useWorkspaceStore } from "@/lib/task-workspace";
-import { interrupted, skippedVersion, skipVersion, updater, useUpdate, useUpdater } from "@/lib/update";
+import { interrupted, skippedVersion, skipVersion, updater, useReleases, useUpdate, useUpdater } from "@/lib/update";
+import { ReleaseText } from "./ReleaseNotes";
 
 const WAIT_POLL_MS = 5000;
 
@@ -78,6 +80,7 @@ export function UpdateHost() {
   const { support, latest } = update;
   const version = state.version ?? latest;
   const notes = update.status.data?.notes_url;
+  const release = useReleases(state.open, latest).data?.releases.find((r) => r.version === version);
   const tasks = losses.data?.tasks ?? 0;
   const services = losses.data?.services ?? 0;
   const downloads = update.app && support?.package != null;
@@ -85,17 +88,23 @@ export function UpdateHost() {
   return (
     <Dialog open={state.open} onOpenChange={updater.setOpen}>
       <DialogBackdrop />
-      <DialogContent className="modal-sm">
+      <DialogContent className="modal-md">
         <DialogTitle className="text-lg font-semibold">{t("update.title", { version })}</DialogTitle>
         <DialogDescription className="text-muted-fg text-sm">
           {update.app ? t("update.using", { version: support?.version }) : t("update.usingDaemon", { version: update.status.data?.current })}
         </DialogDescription>
         <div className="flex min-w-0 flex-col gap-3 text-sm">
-          {notes && (
-            <Button className="self-start border-transparent bg-transparent px-0 underline shadow-none" onClick={() => void openExternal(notes)}>
-              {t("update.notes")}
-            </Button>
+          {release && (
+            <section aria-label={t("update.whatsNew")} tabIndex={0} className="border-line max-h-[min(24rem,45dvh)] overflow-y-auto overscroll-contain rounded-md border px-4 py-3">
+              <ReleaseText release={release} />
+            </section>
           )}
+          <Button className="self-start border-transparent bg-transparent px-0 underline shadow-none" onClick={() => {
+            updater.setOpen(false);
+            runAction("help.news");
+          }}>
+            {t("update.allNews")}
+          </Button>
           {phase === "downloading" && (
             <Progress value={state.total ? state.downloaded : null} max={state.total ?? 100} aria-label={t("update.downloading")}>
               <p className="text-muted-fg mb-1 text-xs">

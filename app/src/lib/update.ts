@@ -1,13 +1,15 @@
 // A atualização do agent-vision (ADR 0062). O daemon diz se há versão nova; quem baixa e instala é o shell do desktop
 // (`app/src-tauri/src/update.rs`). O andamento é deste processo do app, e não do daemon: por isso mora aqui, e não no cache.
 import { useSyncExternalStore } from "react";
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Task } from "@/api";
 import { hasProcess } from "@/lib/services";
 import { daemonEmbedded, tauri } from "@/lib/tauri";
+import { APP_VERSION } from "@/lib/version";
 
 const CHECK_INTERVAL = 6 * 3_600_000;
 const SKIPPED = "av.update.skipped";
+const SEEN = "av.update.seen";
 const PROGRESS = "av://update-progress";
 
 /** O que o shell responde em `update_support`. */
@@ -101,11 +103,53 @@ const supportQuery = queryOptions({
 
 const embeddedQuery = queryOptions({ queryKey: ["daemon-embedded"], queryFn: daemonEmbedded, staleTime: Infinity, gcTime: Infinity });
 
+// Sem token a saúde também traz a versão. O WebSocket que reconecta relê: o daemon pode ter voltado em outra.
+const daemonVersionQuery = queryOptions({ queryKey: ["daemon-version"], queryFn: async () => (await api.health()).version, retry: false, staleTime: Infinity });
+
+/** As versões em uso, sem perguntar nada para fora. `behind`: quem ficou para trás quando o app e o daemon diferem. */
+export function useVersions() {
+  const app = useQuery(supportQuery).data?.version ?? APP_VERSION;
+  const daemon = useQuery(daemonVersionQuery).data ?? null;
+  const behind = isNewer(app, daemon) ? "daemon" as const : isNewer(daemon, app) ? "app" as const : null;
+  return { app, daemon, behind };
+}
+
+/** As notas das versões. `latest`, quando já se sabe dela, força uma leitura nova se as notas guardadas não a tiverem. */
+export function useReleases(enabled: boolean, latest: string | null) {
+  return useQuery({
+    queryKey: ["update-releases", latest],
+    queryFn: async () => {
+      const list = await api.releases();
+      const missing = latest !== null && list.enabled && !list.error && !list.releases.some((r) => r.version === latest);
+      return missing ? api.releases(true) : list;
+    },
+    enabled,
+    retry: false,
+    staleTime: CHECK_INTERVAL,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Procura na hora, também com a procura automática desligada, e relê as notas que estiverem na tela. */
+export function useUpdateCheck() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const [status] = await Promise.all([api.update(true), api.releases(true).catch(() => null)]);
+      return status;
+    },
+    onSuccess: (status) => {
+      client.setQueryData(updateQuery.queryKey, status);
+      void client.invalidateQueries({ queryKey: ["update-releases"] });
+    },
+  });
+}
+
 /** O que há para atualizar, juntando o daemon e o app. `enabled` falso: não pergunta. */
 export function useUpdate(enabled: boolean) {
   const status = useQuery({ ...updateQuery, enabled, refetchInterval: CHECK_INTERVAL });
-  const support = useQuery({ ...supportQuery, enabled }).data ?? null;
-  const embedded = useQuery({ ...embeddedQuery, enabled }).data ?? false;
+  const support = useQuery(supportQuery).data ?? null;
+  const embedded = useQuery(embeddedQuery).data ?? false;
   const latest = status.data?.latest ?? null;
   return {
     status,
@@ -134,6 +178,17 @@ export function skipVersion(version: string) {
     // Sem armazenamento, o aviso volta na próxima abertura.
   }
   patch({ open: false });
+}
+
+/** Se esta versão é mais nova que a da última abertura, e guarda a de agora. A primeira abertura não conta. */
+export function justUpdated(version: string): boolean {
+  try {
+    const seen = localStorage.getItem(SEEN);
+    if (seen !== version) localStorage.setItem(SEEN, version);
+    return isNewer(version, seen);
+  } catch {
+    return false;
+  }
 }
 
 const scheduled = (task: Task) => task.waiting === "schedule";

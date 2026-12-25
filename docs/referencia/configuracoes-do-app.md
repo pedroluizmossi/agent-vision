@@ -149,8 +149,8 @@ Arraste pela alça ou use as setas ao lado de cada seção. Só aparecem as seç
 | Layout | Seções |
 | --- | --- |
 | Essencial | Ambiente e Contexto e custo |
-| Desenvolvimento | Essencial mais Alterações, Servidores, Em segundo plano e Anotações |
-| Monitoramento | Essencial mais Servidores, Árvore de delegação, Em segundo plano, Ferramentas e Servidores MCP da CLI |
+| Desenvolvimento | Essencial mais Alterações, Servidores, Subagentes, Em segundo plano e Anotações |
+| Monitoramento | Essencial mais Servidores, Árvore de delegação, Subagentes, Em segundo plano, Ferramentas e Servidores MCP da CLI |
 | Completo (padrão) | Todas |
 
 Aplicar um layout restaura a ordem e a expansão iniciais das seções. Depois, você pode ajustá-las individualmente.
@@ -355,7 +355,8 @@ modelos e configurações, worktrees abertas). Ver [Manutenção](../guias/app/m
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Procurar versão nova** | ligado, desligado | ligado | pergunta ao GitHub qual é a última versão, ao abrir e a cada 6 horas, e avisa no cabeçalho |
-| **Versão do agent-vision** | **Procurar agora** | | consulta na hora, também com a procura automática desligada |
+| **Mostrar o que mudou depois de atualizar** | ligado, desligado | ligado | na primeira abertura em uma versão nova, um aviso leva às notas dela |
+| **Versão do agent-vision** | **Procurar agora** | | mostra a versão do app, a do daemon e a última publicada; consulta na hora, também com a procura automática desligada |
 
 **Limite de CPU e memória** (daemon), desligado por padrão e só no Linux com systemd: um teto para a soma de tarefas,
 serviços e terminais, para um build pesado não travar o app e o resto do computador

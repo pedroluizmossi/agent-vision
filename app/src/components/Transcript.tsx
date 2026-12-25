@@ -561,7 +561,7 @@ function SpawnActivity({ call, spawn, result, running, agentLink, children }: {
       ? t("transcript.agent.createdTeammate")
       : t("transcript.agent.createdSubagent", { count: Math.max(spawn.names.length, 1) });
   return (
-    <div className="flex flex-col gap-1">
+    <div data-subagent={call.id} className="flex flex-col gap-1">
       <p className="flex flex-wrap items-center gap-1.5 text-sm">
         <BotIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
         {label}

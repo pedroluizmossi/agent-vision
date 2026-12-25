@@ -4,7 +4,7 @@ import { SECTIONS, readDetailLayout } from "./detail-layout";
 test("um layout salvo antes dos servidores MCP os põe depois de Ferramentas, ocultos se elas estavam", () => {
   const old = ["notes", "tools", "environment", "usage", "changes", "servers", "tree", "background"];
   expect(readDetailLayout({ order: old, hidden: ["tools"], expanded: {} })).toMatchObject({
-    order: ["notes", "tools", "mcp", "environment", "usage", "changes", "servers", "tree", "background"],
+    order: ["notes", "tools", "mcp", "environment", "usage", "changes", "servers", "tree", "subagents", "background"],
     hidden: ["tools", "mcp"],
   });
   expect(readDetailLayout({ order: old, hidden: [], expanded: {} }).hidden).toEqual([]);

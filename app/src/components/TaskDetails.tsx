@@ -46,7 +46,7 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
   const treeEstimated = costMode === "equivalent" && branch.some((other) => (other.api_equivalent_usd ?? 0) > 0);
 
   return (
-    <ConversationDetails cwd={task.cwd} worktree={task.worktree} messages={messages} taskId={task.id}
+    <ConversationDetails cwd={task.cwd} worktree={task.worktree} messages={messages} taskId={task.id} running={task.status === "running"}
       identity={
         <div className="flex items-center gap-2">
           <TaskFace task={task} size="md" status={task.status} metadata />
