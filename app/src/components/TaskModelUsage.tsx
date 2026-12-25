@@ -44,6 +44,14 @@ export function TaskModelUsage({ task }: { task: Task }) {
     );
   }
 
+  const totalReported = byModel.reduce((acc, usage) => acc + (usage.reported_usd ?? 0), 0);
+  const byCost = totalReported > 0;
+  const totalTokens = byModel.reduce((acc, usage) => acc + usage.tokens.input + usage.tokens.output, 0);
+  const shareOf = (usage: ModelUsage) => {
+    if (byCost) return ((usage.reported_usd ?? 0) / totalReported) * 100;
+    return totalTokens > 0 ? ((usage.tokens.input + usage.tokens.output) / totalTokens) * 100 : 0;
+  };
+
   return (
     <>
       {task.tokens && <Meta label={t("task.tokens")} value={<TokenBreakdown tokens={task.tokens} showCache vertical />} wide />}
@@ -57,16 +65,28 @@ export function TaskModelUsage({ task }: { task: Task }) {
               {t("task.byModelCount", { count: byModel.length })}
             </CollapsibleTrigger>
             <CollapsiblePanel>
-              <ul aria-label={t("task.byModel")} className="flex flex-col gap-1 pt-1 text-sm">
-                {byModel.map((usage) => (
-                  <li key={usage.model} className="min-w-0">
-                    <span className="flex min-w-0 items-baseline gap-2">
-                      <span className="min-w-0 truncate font-medium" title={usage.model || undefined}>{nameOf(usage)}</span>
-                      <span className="ms-auto">{facts(usage)}</span>
-                    </span>
-                    <TokenBreakdown tokens={usage.tokens} showCache vertical />
-                  </li>
-                ))}
+              <ul aria-label={t("task.byModel")} className="divide-y divide-[var(--av-border-subtle)] pt-1.5 text-sm">
+                {byModel.map((usage) => {
+                  const share = shareOf(usage);
+                  return (
+                    <li key={usage.model} className="flex min-w-0 flex-col gap-1.5 py-2 first:pt-0.5 last:pb-0">
+                      <span className="flex min-w-0 items-baseline gap-2">
+                        <span className="min-w-0 truncate text-xs font-medium" title={usage.model || undefined}>{nameOf(usage)}</span>
+                        <span className="ms-auto">{facts(usage)}</span>
+                      </span>
+                      <span
+                        className="bg-muted block h-1 w-full overflow-hidden rounded-pill"
+                        title={t(byCost ? "task.byModelShare" : "task.byModelShareTokens", { percent: Math.round(share) })}
+                      >
+                        <span
+                          className="bg-primary/80 block h-full rounded-pill"
+                          style={{ width: share > 0 ? `${Math.max(share, 1.5)}%` : "0%" }}
+                        />
+                      </span>
+                      <TokenBreakdown tokens={usage.tokens} showCache />
+                    </li>
+                  );
+                })}
               </ul>
             </CollapsiblePanel>
           </Collapsible>

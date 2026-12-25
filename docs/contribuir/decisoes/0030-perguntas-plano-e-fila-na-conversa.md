@@ -48,6 +48,14 @@ As sondas com o Claude Code 2.1.337 (Haiku) mostraram:
 - **O plano sai do log, no app** (`lib/plan.ts`): a última foto do `TodoWrite` ou do `plan`, ou a soma dos
   `TaskCreate` (casados pelo "Task #N" do resultado) e `TaskUpdate`. O adapter não guarda estado entre turnos para
   isso, e conversas antigas também mostram o plano.
+- **Ligar a ferramenta não basta** (2026-12-25): em 76 conversas do Claude Code nenhuma teve plano, porque a CLI a deixa
+  atrás do `ToolSearch`. O texto de sistema agora pede o plano em trabalho com várias etapas, nas quatro CLIs
+  (`Adapter::plan_tool`, `AV_AGENT_PLAN`), e o Codex recebe `tools.update_plan.enabled=true`.
+- **No Claude Code, o plano sai da `update_plan` do agent-vision** (2026-12-25), sempre carregada (`anthropic/alwaysLoad`),
+  como o Claude Desktop faz: a lista inteira numa chamada e um `advance` por passo, junto de outra ferramenta. O daemon só
+  confere o pedido, e o app monta a lista do log; o passo final fecha com o turno, e o plano de um subagent não conta. O
+  `TaskCreate` fica para a tarefa sem o MCP do daemon. Numa tarefa de seis etapas (três rodadas, cache aquecido), o custo
+  médio sem plano, com `TaskCreate` e com `update_plan` foi de US$ 0,23, 0,30 e 0,26 no Sonnet e 0,48, 0,60 e 0,49 no Opus.
 
 ### "Enviar agora" e a ordem da fila
 

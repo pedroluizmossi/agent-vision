@@ -691,6 +691,8 @@ export interface SystemInfo {
   tool_output_chars?: number;
   /** O Claude Code recebe as ferramentas de plano, de onde sai o plano à vista (`AV_CLAUDE_PLAN_TOOLS`). */
   claude_plan_tools?: boolean;
+  /** Os agents são orientados a manter o plano à vista em trabalho longo (`AV_AGENT_PLAN`). */
+  agent_plan?: boolean;
   /** As tarefas do usuário aprendem a deixar perguntas para ele (`AV_AGENT_QUESTIONS`). */
   agent_questions?: boolean;
   /** Biblioteca de skills (`AV_SKILLS_DIR` ou `skills` ao lado do banco). */

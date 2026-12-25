@@ -96,6 +96,7 @@ export const SYSTEM_FIELDS: readonly SystemField[] = [
   f("sessions", "liveBackground", "liveBackground", "AV_LIVE_BACKGROUND_SECS"),
   f("sessions", "permissionTimeout", "permissionTimeout", "AV_PERMISSION_TIMEOUT_SECS", { keywords: "permissão ask aprovação", doc: "referencia/autonomia.md" }),
   f("sessions", "claudePlanTools", "claudePlanTools", "AV_CLAUDE_PLAN_TOOLS", { keywords: "plano plan" }),
+  f("sessions", "agentPlan", "agentPlan", "AV_AGENT_PLAN", { keywords: "plano plan passos steps", doc: "guias/app/tarefa.md#plano-do-agent" }),
   f("sessions", "agentQuestions", "agentQuestions", "AV_AGENT_QUESTIONS", { keywords: "perguntas questions", doc: "guias/app/tarefa.md#perguntas-do-agent" }),
   f("sessions", "toolOutput", "toolOutput", "AV_TOOL_OUTPUT_CHARS"),
   f("sessions", "sessionScan", "sessionScan", "AV_SESSION_SCAN_SECS", { doc: `${ENV}#sessões-locais-e-contas` }),
