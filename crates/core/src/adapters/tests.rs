@@ -619,6 +619,25 @@ mod token_tests {
     }
 
     #[test]
+    fn anexo_binario_vai_pelo_caminho_nas_quatro_clis_e_nunca_como_imagem() {
+        let binary = |name: &str| Attachment { name: name.into(), path: format!("/dados/attachments/t/{name}"), mime: "application/octet-stream".into() };
+        for agent in [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::Omp, AgentKind::Agy] {
+            let s = spec(agent);
+            // O `foto.png` chegou com nome de imagem, mas o conteúdo não confere.
+            let turn = Turn { attachments: vec![binary("dados.xlsx"), binary("foto.png")], ..Turn::first(&s) };
+            let inv = build_invocation(&s, "cli".into(), &turn);
+            assert!(!inv.args.iter().any(|a| a.starts_with("--image")), "{agent:?}: {:?}", inv.args);
+            let live = live::turn_message(agent, &s, &turn, "u1", Some("t1"));
+            for sent in [&inv.stdin, &live] {
+                assert!(sent.contains("- /dados/attachments/t/dados.xlsx") && sent.contains("- /dados/attachments/t/foto.png"), "{agent:?}: {sent}");
+            }
+            for image in ["localImage", "\"type\":\"image\"", "\"mime\""] {
+                assert!(!live.contains(image), "{agent:?}: {live}");
+            }
+        }
+    }
+
+    #[test]
     fn claude_pede_e_le_os_pedacos_da_resposta() {
         let inv = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &Turn::first(&spec(AgentKind::ClaudeCode)));
         assert!(inv.args.contains(&"--include-partial-messages".to_string()));

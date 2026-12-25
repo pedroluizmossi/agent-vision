@@ -299,10 +299,10 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   quando o projeto sai da lista.
 - **Workflows:** pasta `workflows` ao lado do banco, um arquivo YAML por workflow. Só o que está ali roda: o daemon
   não lê workflows da pasta de um projeto.
-- **Anexos das mensagens:** pasta `attachments` ao lado do banco, uma subpasta por tarefa, com as
-  arquivos anexados à conversa (imagens, PDF e texto; nome `<32 hex>-<nome limpo>`, gerado pelo daemon). As da primeira mensagem esperam o envio em
-  `attachments/pending` (as que ninguém usa somem em 24 horas), e a lista
-  delas fica em `first-message.json` na subpasta da tarefa, para o agendamento e os reenvios. Apagar a tarefa apaga a subpasta
+- **Anexos das mensagens:** pasta `attachments` ao lado do banco, uma subpasta por tarefa, com os
+  arquivos anexados à conversa (de qualquer tipo; nome `<32 hex>-<nome limpo>`, gerado pelo daemon). Os da primeira mensagem esperam o envio em
+  `attachments/pending` (os que ninguém usa somem em 24 horas), e a lista
+  deles fica em `first-message.json` na subpasta da tarefa, para o agendamento e os reenvios. Apagar a tarefa apaga a subpasta
   ([API REST](../referencia/api-rest.md)). As imagens que as ferramentas devolvem ficam na mesma subpasta, com o
   nome `<32 hex do SHA-256>-ferramenta.<ext>` (a mesma imagem vira um arquivo só); o evento `tool_result` guarda
   só o nome e o tipo, em `images`, nunca o base64 ([0029](../contribuir/decisoes/0029-imagens-das-ferramentas.md)).

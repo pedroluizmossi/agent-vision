@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ApiError, api, type AgentInfo, type Project, type Task, type TaskEvent } from "@/api";
+import { ApiError, api, type AgentInfo, type Attachment, type Project, type Task, type TaskEvent } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
@@ -350,6 +350,29 @@ test("arquivo que não é imagem aparece como cartão com o nome, no campo e na 
   const list = await screen.findByRole("list", { name: "Arquivos anexados" });
   expect(within(list).getByText("dados.csv")).toBeTruthy();
   expect(within(list).queryByRole("img")).toBeNull();
+});
+
+test("o campo aceita qualquer arquivo, e o que não é imagem de verdade perde a miniatura ao ser guardado", async () => {
+  vi.spyOn(api, "events").mockResolvedValue([]);
+  renderTask(base);
+  let finish = (_: Attachment) => {};
+  const upload = vi.spyOn(api, "uploadAttachment").mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+  await waitFor(() => expect(document.querySelector('input[type="file"]')).toBeTruthy());
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  expect(input.accept).toBe("");
+  const fake = new File(["<html>"], "tela.png", { type: "image/png" });
+  fireEvent.change(input, { target: { files: [fake] } });
+  const list = await screen.findByRole("list", { name: "Arquivos anexados" });
+  expect(await within(list).findByRole("img", { name: "tela.png" })).toBeTruthy();
+  finish({ name: "abc-tela.png", path: "/dados/tela.png", mime: "application/octet-stream" });
+  await waitFor(() => expect(within(list).queryByRole("img")).toBeNull());
+  expect(within(list).getByText("tela.png")).toBeTruthy();
+  // O grande demais nem sai do app.
+  const video = new File(["x"], "video.mp4", { type: "video/mp4" });
+  Object.defineProperty(video, "size", { value: (10 << 20) + 1 });
+  fireEvent.change(input, { target: { files: [video] } });
+  expect(await screen.findByText("video.mp4 passa de 10 MB, o limite por arquivo")).toBeTruthy();
+  expect(upload).toHaveBeenCalledTimes(1);
 });
 
 test("@ no campo abre os arquivos do projeto e cita o escolhido", async () => {

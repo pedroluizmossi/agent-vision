@@ -10,10 +10,12 @@
 //!   depois de um `result` que acabou bem, já vai dentro do turno em andamento (`Runner::pull_queue`), sem
 //!   somar em `turns`.
 //! - Conferir o estado e agir acontece sob `Inner.claims`, como no `send_message`.
-//! - **Anexos** ficam em `<dados>/attachments/<tarefa>/`, até [`MAX_ATTACHMENT_BYTES`]: imagens, PDF e
-//!   texto (código, logs, dados: qualquer UTF-8 sem byte nulo). O nome é `<32 hex>-<nome do cliente limpo>`
-//!   ([`safe_file_name`]): o original vira só letras, números, `.`, `_` e `-`, nunca um caminho, e o tipo
-//!   sai da extensão e do conteúdo, não do que o cliente diz. Apagar a tarefa apaga a pasta.
+//! - **Anexos** ficam em `<dados>/attachments/<tarefa>/`, até [`MAX_ATTACHMENT_BYTES`]: qualquer arquivo não
+//!   vazio. O nome é `<32 hex>-<nome do cliente limpo>` ([`safe_file_name`]): o original vira só letras, números,
+//!   `.`, `_` e `-`, nunca um caminho. **O tipo sai da extensão e do conteúdo juntos ([`kind_of`]), no envio e em
+//!   toda leitura**, nunca só do nome nem do que o cliente diz: imagem, PDF e texto (UTF-8 sem byte nulo) só com o
+//!   conteúdo que confere; o resto, inclusive um `.png` que não é PNG, é [`BINARY_MIME`], que o daemon só serve para
+//!   baixar e nenhuma CLI recebe como imagem. Apagar a tarefa apaga a pasta.
 //!   Os da primeira mensagem, que chegam antes de a tarefa existir, esperam em `attachments/pending/` e
 //!   passam para a pasta da tarefa no envio; os que ninguém usou somem depois de [`PENDING_TTL_HOURS`].
 //!   A lista deles fica em `first-message.json` na pasta da tarefa: a agendada que o daemon religa, o
@@ -69,6 +71,8 @@ const IMAGE_TYPES: &[(&str, &str)] = &[
 ];
 /// Tipo de um anexo de texto (o daemon serve como texto puro, nunca como HTML ou script).
 const TEXT_MIME: &str = "text/plain; charset=utf-8";
+/// Tipo de um anexo que não é imagem, PDF nem texto UTF-8: sem prévia, só para baixar.
+pub const BINARY_MIME: &str = "application/octet-stream";
 /// Maior nome de arquivo guardado, sem o prefixo.
 const MAX_FILE_NAME: usize = 80;
 
@@ -165,7 +169,7 @@ impl Manager {
             return Err(ManagerError::Invalid(format!("uma mensagem leva até {MAX_ATTACHMENTS} anexos")));
         }
         for name in names {
-            attachment_mime(name)?;
+            stored_file(name)?;
             if !self.pending_dir().join(name).is_file() {
                 return Err(ManagerError::Invalid(format!("anexo não encontrado: {name}")));
             }
@@ -187,10 +191,10 @@ impl Manager {
         names
             .iter()
             .map(|name| {
-                let mime = attachment_mime(name)?;
-                let path = dir.join(name);
-                std::fs::rename(self.pending_dir().join(name), &path)
+                stored_file(name)?;
+                std::fs::rename(self.pending_dir().join(name), dir.join(name))
                     .map_err(|e| ManagerError::Invalid(format!("anexo não encontrado: {name} ({e})")))?;
+                let (path, mime) = self.attachment_file(task, name)?;
                 Ok(Attachment { name: name.clone(), path: path.display().to_string(), mime: mime.to_owned() })
             })
             .collect()
@@ -226,8 +230,7 @@ impl Manager {
     }
 }
 
-/// Grava os bytes na pasta dada, com o prefixo aleatório e o nome do cliente limpo. O tipo vem da
-/// extensão e do conteúdo: imagem pela extensão, PDF pela assinatura, o resto só se for texto.
+/// Grava os bytes na pasta dada, com o prefixo aleatório e o nome do cliente limpo. O tipo vem de [`kind_of`].
 fn write_attachment(dir: &std::path::Path, name: Option<&str>, mime: &str, bytes: &[u8]) -> Result<Attachment> {
     if bytes.is_empty() {
         return Err(ManagerError::Invalid("anexo vazio".into()));
@@ -235,19 +238,8 @@ fn write_attachment(dir: &std::path::Path, name: Option<&str>, mime: &str, bytes
     if bytes.len() > MAX_ATTACHMENT_BYTES {
         return Err(ManagerError::Invalid(format!("o anexo passa de {} MB", MAX_ATTACHMENT_BYTES >> 20)));
     }
-    let file = safe_file_name(name, mime);
-    let kind = mime_of(&file);
-    let accepted = match kind {
-        "application/pdf" => bytes.starts_with(b"%PDF"),
-        TEXT_MIME => std::str::from_utf8(bytes).is_ok() && !bytes.contains(&0),
-        // Imagem confere pela assinatura: uma extensão de imagem com outro conteúdo não passa.
-        image => crate::images::mime(bytes, crate::images::Svg::Accept) == Some(image),
-    };
-    if !accepted {
-        return Err(ManagerError::Invalid(
-            "tipo de arquivo não aceito: só imagens (PNG, JPEG, GIF, WebP, AVIF, SVG), PDF e arquivos de texto".into(),
-        ));
-    }
+    let file = safe_file_name(name, missing_ext(mime, bytes));
+    let kind = kind_of(&file, bytes);
     std::fs::create_dir_all(dir).map_err(anyhow::Error::from)?;
     let name = format!("{}-{file}", Uuid::new_v4().simple());
     let path = dir.join(&name);
@@ -264,15 +256,27 @@ fn tool_image_file(bytes: &[u8], mime: &str) -> String {
     format!("{hash}-ferramenta.{ext}")
 }
 
+/// A extensão de um arquivo que chegou sem uma: a da imagem que os bytes mostram, a do tipo que o cliente diz
+/// (imagem ou PDF), `txt` para texto e `bin` para o resto.
+fn missing_ext(mime: &str, bytes: &[u8]) -> &'static str {
+    let mime = crate::images::mime(bytes, crate::images::Svg::Accept).unwrap_or(mime);
+    match IMAGE_TYPES.iter().find(|(_, m)| *m == mime) {
+        Some((ext, _)) => ext,
+        None if mime == "application/pdf" => "pdf",
+        None if is_text(bytes) => "txt",
+        None => "bin",
+    }
+}
+
 /// O nome do cliente reduzido a letras e números ASCII, `.`, `_` e `-`, sem pasta, até
-/// [`MAX_FILE_NAME`] caracteres e sempre com extensão (a do tipo, se faltar). Sem nome, `arquivo`.
-pub fn safe_file_name(name: Option<&str>, mime: &str) -> String {
+/// [`MAX_FILE_NAME`] caracteres e sempre com extensão (`missing`, se faltar). Sem nome, `arquivo`.
+pub fn safe_file_name(name: Option<&str>, missing: &str) -> String {
     let base = name.unwrap_or_default().rsplit(['/', '\\']).next().unwrap_or_default();
     let mut clean: String = base
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '-' })
         .collect();
-    // `..` seguido é recusado depois na leitura do anexo (`attachment_mime`): vira um `.` só.
+    // `..` seguido é recusado depois na leitura do anexo ([`stored_file`]): vira um `.` só.
     while clean.contains("..") {
         clean = clean.replace("..", ".");
     }
@@ -282,10 +286,7 @@ pub fn safe_file_name(name: Option<&str>, mime: &str) -> String {
     }
     let (stem, ext) = match clean.rsplit_once('.') {
         Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() && ext.len() <= 10 => (stem.to_owned(), ext.to_ascii_lowercase()),
-        _ => {
-            let ext = IMAGE_TYPES.iter().find(|(_, m)| *m == mime).map(|(e, _)| *e).unwrap_or(if mime == "application/pdf" { "pdf" } else { "txt" });
-            (clean, ext.to_owned())
-        }
+        _ => (clean, missing.to_owned()),
     };
     let room = MAX_FILE_NAME.saturating_sub(ext.len() + 1).max(1);
     let stem: String = stem.chars().take(room).collect();
@@ -297,19 +298,29 @@ pub fn safe_file_name(name: Option<&str>, mime: &str) -> String {
     format!("{stem}.{ext}")
 }
 
-/// Tipo de um arquivo pela extensão: imagem, PDF ou texto.
-fn mime_of(file: &str) -> &'static str {
-    let ext = file.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
-    IMAGE_TYPES
-        .iter()
-        .find(|(e, _)| *e == ext)
-        .map(|(_, m)| *m)
-        .unwrap_or(if ext == "pdf" { "application/pdf" } else { TEXT_MIME })
+/// Texto que o app mostra e o agent lê direto: UTF-8 sem byte nulo.
+fn is_text(bytes: &[u8]) -> bool {
+    std::str::from_utf8(bytes).is_ok() && !bytes.contains(&0)
 }
 
-/// Tipo de um anexo pelo nome guardado. Só nomes que o daemon gerou: 32 hexadecimais e, depois, `-` e um
-/// nome limpo ([`safe_file_name`]) ou `.` e a extensão (anexos de antes dos nomes), sem `/` nem `\\`.
-fn attachment_mime(name: &str) -> Result<&'static str> {
+/// Tipo de um arquivo: a extensão diz o que ele seria (imagem, PDF ou texto) e o conteúdo confirma. O que não
+/// confere é [`BINARY_MIME`]: um HTML ou um script com nome de imagem nunca sai com o tipo dela.
+fn kind_of(file: &str, bytes: &[u8]) -> &'static str {
+    let ext = file.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    if let Some((_, image)) = IMAGE_TYPES.iter().find(|(e, _)| *e == ext) {
+        return if crate::images::mime(bytes, crate::images::Svg::Accept) == Some(*image) { image } else { BINARY_MIME };
+    }
+    match ext.as_str() {
+        "pdf" if bytes.starts_with(b"%PDF") => "application/pdf",
+        "pdf" => BINARY_MIME,
+        _ if is_text(bytes) => TEXT_MIME,
+        _ => BINARY_MIME,
+    }
+}
+
+/// O nome do arquivo num nome guardado, sem o prefixo (`.png` nos anexos de antes dos nomes). Só nomes que o daemon
+/// gerou: 32 hexadecimais e, depois, `-` e um nome limpo ([`safe_file_name`]) ou `.` e a extensão, sem `/` nem `\\`.
+fn stored_file(name: &str) -> Result<&str> {
     let invalid = || ManagerError::Invalid("anexo inválido".into());
     let (prefix, rest) = name.split_at_checked(32).ok_or_else(invalid)?;
     let file = rest.strip_prefix('-').or_else(|| rest.strip_prefix('.')).ok_or_else(invalid)?;
@@ -323,7 +334,7 @@ fn attachment_mime(name: &str) -> Result<&'static str> {
         return Err(invalid());
     }
     // No formato antigo o resto é só a extensão (`<hex>.png`).
-    Ok(if rest.starts_with('.') { mime_of(rest) } else { mime_of(file) })
+    Ok(if rest.starts_with('.') { rest } else { file })
 }
 
 /// Apaga os anexos pendentes mais velhos que [`PENDING_TTL_HOURS`].
@@ -339,14 +350,22 @@ fn drop_expired(dir: &std::path::Path) {
 }
 
 impl Manager {
-    /// Caminho e tipo de um anexo da tarefa, pelo nome. Só nomes que o daemon gerou (sem `/` nem `..`).
+    /// Caminho e tipo de um anexo da tarefa, pelo nome. Lê o arquivo, porque o tipo depende do conteúdo.
     pub fn attachment_file(&self, task: Uuid, name: &str) -> Result<(PathBuf, &'static str)> {
-        let mime = attachment_mime(name)?;
+        let (_, mime) = self.read_attachment(task, name)?;
+        Ok((self.attachments_dir(task).join(name), mime))
+    }
+
+    /// Conteúdo e tipo de um anexo da tarefa, pelo nome. Só nomes que o daemon gerou (sem `/` nem `..`).
+    pub fn read_attachment(&self, task: Uuid, name: &str) -> Result<(Vec<u8>, &'static str)> {
+        let file = stored_file(name)?;
         let path = self.attachments_dir(task).join(name);
         if !path.is_file() {
             return Err(ManagerError::Invalid("anexo não encontrado".into()));
         }
-        Ok((path, mime))
+        let bytes = std::fs::read(path).map_err(anyhow::Error::from)?;
+        let mime = kind_of(file, &bytes);
+        Ok((bytes, mime))
     }
 
     /// Grava na pasta de anexos as imagens que uma ferramenta devolveu (`EventKind::ToolResult.images`) e tira os
@@ -885,36 +904,34 @@ mod tests {
 
     #[test]
     fn nome_do_cliente_vira_um_nome_limpo_sem_pasta() {
-        assert_eq!(safe_file_name(Some("../../etc/passwd"), ""), "passwd.txt");
-        assert_eq!(safe_file_name(Some("C:\\Users\\eu\\relatório final.PDF"), ""), "relat-rio-final.pdf");
-        assert_eq!(safe_file_name(Some(".env"), ""), "env.txt");
-        assert_eq!(safe_file_name(None, "image/png"), "arquivo.png");
-        assert_eq!(safe_file_name(Some("captura"), "image/jpeg"), "captura.jpg");
-        let long = safe_file_name(Some(&format!("{}.rs", "a".repeat(200))), "");
+        assert_eq!(safe_file_name(Some("../../etc/passwd"), "txt"), "passwd.txt");
+        assert_eq!(safe_file_name(Some("C:\\Users\\eu\\relatório final.PDF"), "txt"), "relat-rio-final.pdf");
+        assert_eq!(safe_file_name(Some(".env"), "txt"), "env.txt");
+        assert_eq!(safe_file_name(None, "png"), "arquivo.png");
+        assert_eq!(safe_file_name(Some("captura"), "jpg"), "captura.jpg");
+        let long = safe_file_name(Some(&format!("{}.rs", "a".repeat(200))), "txt");
         assert!(long.len() <= MAX_FILE_NAME && long.ends_with(".rs"));
     }
 
     #[test]
     fn nome_limpo_sempre_passa_na_leitura_do_anexo() {
         let hex = "0123456789abcdef0123456789abcdef";
-        assert_eq!(safe_file_name(Some("notas..v2.txt"), ""), "notas.v2.txt");
+        assert_eq!(safe_file_name(Some("notas..v2.txt"), "txt"), "notas.v2.txt");
         // O corte do nome longo cai num `.`.
         let room = MAX_FILE_NAME - 3;
         let cut = format!("{}.{}.md", "a".repeat(room - 1), "b".repeat(10));
         for name in ["notas..v2.txt", "a...b", cut.as_str()] {
-            let clean = safe_file_name(Some(name), "");
-            assert!(attachment_mime(&format!("{hex}-{clean}")).is_ok(), "{name} -> {clean}");
+            let clean = safe_file_name(Some(name), "txt");
+            assert!(stored_file(&format!("{hex}-{clean}")).is_ok(), "{name} -> {clean}");
         }
     }
 
     #[test]
     fn so_nomes_gerados_pelo_daemon_valem() {
         let hex = "0123456789abcdef0123456789abcdef";
-        assert_eq!(attachment_mime(&format!("{hex}-tela.png")).unwrap(), "image/png");
-        assert_eq!(attachment_mime(&format!("{hex}-doc.pdf")).unwrap(), "application/pdf");
-        assert_eq!(attachment_mime(&format!("{hex}-main.rs")).unwrap(), TEXT_MIME);
+        assert_eq!(stored_file(&format!("{hex}-tela.png")).unwrap(), "tela.png");
         // Formato de antes dos nomes.
-        assert_eq!(attachment_mime(&format!("{hex}.webp")).unwrap(), "image/webp");
+        assert_eq!(stored_file(&format!("{hex}.webp")).unwrap(), ".webp");
         for bad in [
             format!("{hex}-../x.png"),
             format!("{hex}./etc/passwd"),
@@ -923,18 +940,81 @@ mod tests {
             "../../etc/passwd".to_owned(),
             format!("{}-x.png", "z".repeat(32)),
         ] {
-            assert!(attachment_mime(&bad).is_err(), "{bad}");
+            assert!(stored_file(&bad).is_err(), "{bad}");
         }
     }
 
     #[test]
-    fn so_aceita_imagem_pdf_e_texto() {
+    fn aceita_qualquer_arquivo_e_so_da_tipo_ao_que_confere() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(write_attachment(dir.path(), Some("a.zip"), "application/zip", b"PK\x03\x04\x00").is_err());
-        assert!(write_attachment(dir.path(), Some("a.bin"), "", &[0xff, 0xfe, 0x00]).is_err());
-        assert!(write_attachment(dir.path(), Some("a.pdf"), "application/pdf", b"%PDF-1.7").is_ok());
-        let csv = write_attachment(dir.path(), Some("dados.csv"), "text/csv", b"a;b\n1;2").unwrap();
-        assert_eq!(csv.mime, TEXT_MIME);
+        let save = |name: &str, mime: &str, bytes: &[u8]| write_attachment(dir.path(), Some(name), mime, bytes).unwrap();
+        assert_eq!(save("a.pdf", "application/pdf", b"%PDF-1.7").mime, "application/pdf");
+        assert_eq!(save("dados.csv", "text/csv", b"a;b\n1;2").mime, TEXT_MIME);
+        for (name, mime, bytes) in [
+            ("a.zip", "application/zip", &b"PK\x03\x04\x00"[..]),
+            ("planilha.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", b"PK\x03\x04\x14\x00"),
+            // CSV em Latin-1 ("ação") e em UTF-16.
+            ("latin1.csv", "text/csv", b"a\xe7\xe3o;1"),
+            ("utf16.csv", "text/csv", b"\xff\xfea\0;\0"),
+            ("foto.heic", "image/heic", b"\0\0\0\x14ftypheic\0\0\0\0mif1"),
+            ("foto.bmp", "image/bmp", b"BM\x00\x00"),
+            // Extensão de imagem ou PDF com outro conteúdo, mesmo texto.
+            ("falso.pdf", "application/pdf", b"nao e pdf"),
+            ("tela.png", "image/png", b"<html><script>alert(1)</script></html>"),
+        ] {
+            let saved = save(name, mime, bytes);
+            assert_eq!(saved.mime, BINARY_MIME, "{name}");
+            assert!(!saved.is_model_image(), "{name}");
+            assert!(saved.name.ends_with(&format!("-{name}")), "{}", saved.name);
+        }
+        assert!(write_attachment(dir.path(), Some("vazio.zip"), "application/zip", b"").is_err());
+        let limit = vec![0; MAX_ATTACHMENT_BYTES + 1];
+        assert!(write_attachment(dir.path(), Some("video.mp4"), "video/mp4", &limit).is_err());
+        assert!(write_attachment(dir.path(), Some("video.mp4"), "video/mp4", &limit[1..]).is_ok());
+    }
+
+    #[test]
+    fn arquivo_sem_extensao_ganha_a_do_conteudo() {
+        let dir = tempfile::tempdir().unwrap();
+        let png = b"\x89PNG\r\n\x1a\n";
+        for (name, mime, bytes, file, kind) in [
+            (Some("app"), "application/octet-stream", &b"\x7fELF\0"[..], "-app.bin", BINARY_MIME),
+            (None, "", b"\xff\0", "-arquivo.bin", BINARY_MIME),
+            (Some("LICENSE"), "application/octet-stream", b"MIT", "-LICENSE.txt", TEXT_MIME),
+            (Some("captura"), "application/octet-stream", png, "-captura.png", "image/png"),
+        ] {
+            let saved = write_attachment(dir.path(), name, mime, bytes).unwrap();
+            assert!(saved.name.ends_with(file), "{}", saved.name);
+            assert_eq!(saved.mime, kind);
+        }
+    }
+
+    #[test]
+    fn a_leitura_confere_o_conteudo_e_anexo_antigo_continua_abrindo() {
+        use crate::store::Store;
+        let dir = tempfile::tempdir().unwrap();
+        let mgr = Manager::with_binaries(Store::in_memory().unwrap(), Default::default()).unwrap();
+        mgr.set_attachments_dir(dir.path().to_path_buf());
+        let task = Uuid::new_v4();
+        std::fs::create_dir_all(mgr.attachments_dir(task)).unwrap();
+        let hex = "0123456789abcdef0123456789abcdef";
+        for (file, bytes, kind) in [
+            // De antes dos nomes, e os três tipos que já entravam.
+            (".webp", &b"RIFF\0\0\0\0WEBP"[..], "image/webp"),
+            ("-tela.png", b"\x89PNG\r\n\x1a\n", "image/png"),
+            ("-doc.pdf", b"%PDF-1.7", "application/pdf"),
+            ("-main.rs", b"fn main() {}", TEXT_MIME),
+            // O nome sozinho não decide.
+            ("-dados.zip", b"PK\x03\x04\x00", BINARY_MIME),
+            ("-notas.txt", b"\xe7\xe3o", BINARY_MIME),
+            ("-foto.png", b"<script>alert(1)</script>", BINARY_MIME),
+        ] {
+            let name = format!("{hex}{file}");
+            std::fs::write(mgr.attachments_dir(task).join(&name), bytes).unwrap();
+            assert_eq!(mgr.read_attachment(task, &name).unwrap(), (bytes.to_vec(), kind), "{file}");
+            let resolved = mgr.resolve_attachments(task, std::slice::from_ref(&name)).unwrap();
+            assert_eq!(resolved[0].mime, kind, "{file}");
+        }
     }
 
     #[test]
@@ -944,14 +1024,17 @@ mod tests {
         let saved = write_attachment(dir.path(), Some("diagrama.svg"), "image/svg+xml", svg).unwrap();
         assert_eq!(saved.mime, "image/svg+xml");
         assert!(saved.name.ends_with("-diagrama.svg"));
-        assert_eq!(attachment_mime(&saved.name).unwrap(), "image/svg+xml");
         let avif = b"\0\0\0\x14ftypavif\0\0\0\0mif1rest";
         let saved = write_attachment(dir.path(), Some("foto.avif"), "image/avif", avif).unwrap();
         assert_eq!(saved.mime, "image/avif");
-        // HTML com a extensão de SVG não passa, nem SVG com outra extensão de imagem.
-        assert!(write_attachment(dir.path(), Some("pagina.svg"), "image/svg+xml", b"<!DOCTYPE html><html></html>").is_err());
-        assert!(write_attachment(dir.path(), Some("tela.png"), "image/png", svg).is_err());
-        assert!(write_attachment(dir.path(), Some("foto.avif"), "image/avif", b"\0\0\0\x14ftypheic\0\0\0\0mif1").is_err());
+        // HTML com a extensão de SVG não vira imagem, nem SVG com outra extensão de imagem.
+        for (name, bytes) in [
+            ("pagina.svg", &b"<!DOCTYPE html><html></html>"[..]),
+            ("tela.png", svg),
+            ("foto.avif", b"\0\0\0\x14ftypheic\0\0\0\0mif1"),
+        ] {
+            assert_eq!(write_attachment(dir.path(), Some(name), "image/png", bytes).unwrap().mime, BINARY_MIME, "{name}");
+        }
     }
 
     #[test]

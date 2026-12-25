@@ -135,7 +135,7 @@ pub struct Turn {
     pub message_id: Option<String>,
     /// `None`: a tarefa roda sem as ferramentas de orquestração.
     pub orchestration: Option<Orchestration>,
-    /// Arquivos anexados à mensagem (imagens, PDF, texto). As imagens PNG, JPEG, GIF e WebP
+    /// Arquivos anexados à mensagem (qualquer tipo). As imagens PNG, JPEG, GIF e WebP
     /// ([`crate::model::MODEL_IMAGE_TYPES`]) vão ao Codex por `--image` e, na sessão viva do Claude Code, como bloco
     /// `image` da mensagem (ADR 0030); o resto (SVG e AVIF também) vai pelo caminho no fim do prompt (lido pela
     /// ferramenta de leitura da CLI), com a pasta liberada no Claude.

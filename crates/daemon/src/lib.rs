@@ -3535,15 +3535,41 @@ esac"#
         let task = manager.submit(spec).unwrap();
         let uri = format!("/api/tasks/{}/attachments", task.id);
 
-        // Imagem, PDF ou texto; binário fica de fora. O nome vem do daemon e o arquivo volta pelo GET.
-        let (status, _, _) = call_bytes(&app, &uri, "application/zip", b"PK\x03\x04\x00", TEST_TOKEN).await;
+        // Qualquer arquivo não vazio. O nome vem do daemon e o arquivo volta pelo GET.
+        let (status, _, _) = call_bytes(&app, &uri, "application/zip", b"", TEST_TOKEN).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
+        // Binário, e o que tem nome de imagem sem ser uma, só se baixa: nunca sai com o tipo do nome.
+        let html = b"<!DOCTYPE html><script>alert(1)</script>";
+        for (file, mime, bytes) in [
+            ("dados.zip", "application/zip", &b"PK\x03\x04\x00"[..]),
+            ("latin1.csv", "text/csv", b"a\xe7\xe3o;1"),
+            ("tela.png", "image/png", html),
+            ("pagina.svg", "image/svg+xml", html),
+            ("falso.pdf", "application/pdf", html),
+        ] {
+            use tower::ServiceExt;
+            let (status, body, _) = call_bytes(&app, &format!("{uri}?name={file}"), mime, bytes, TEST_TOKEN).await;
+            assert_eq!(status, StatusCode::CREATED, "{file}");
+            let saved: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(saved["mime"], "application/octet-stream", "{file}");
+            let req = axum::http::Request::builder()
+                .uri(format!("{uri}/{}", saved["name"].as_str().unwrap()))
+                .header(header::HOST, "127.0.0.1:7317")
+                .header(header::AUTHORIZATION, format!("Bearer {TEST_TOKEN}"))
+                .body(axum::body::Body::empty())
+                .unwrap();
+            let resp = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+            assert_eq!(resp.headers()[header::CONTENT_TYPE], "application/octet-stream");
+            assert_eq!(resp.headers()[header::CONTENT_DISPOSITION], format!("attachment; filename=\"{file}\""));
+            assert_eq!(resp.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+            assert_eq!(resp.headers()[header::CONTENT_SECURITY_POLICY], crate::routes::FILE_CSP);
+            assert_eq!(axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap(), bytes);
+        }
         let (status, body, _) = call_bytes(&app, &format!("{uri}?name=build.log"), "", b"falhou", TEST_TOKEN).await;
         assert_eq!(status, StatusCode::CREATED);
         let log: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert!(log["name"].as_str().unwrap().ends_with("-build.log"), "{log}");
-        let (status, _, _) = call_bytes(&app, &uri, "text/plain", b"\x00\xff", TEST_TOKEN).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
         let (status, body, _) = call_bytes(&app, &uri, "image/png", b"\x89PNG\r\n\x1a\n", TEST_TOKEN).await;
         assert_eq!(status, StatusCode::CREATED);
         let attachment: serde_json::Value = serde_json::from_slice(&body).unwrap();
@@ -3567,8 +3593,6 @@ esac"#
         assert_eq!(status, StatusCode::CREATED);
         let attachment: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(attachment["mime"], "image/svg+xml");
-        let (status, _, _) = call_bytes(&app, &format!("{uri}?name=pagina.svg"), "image/svg+xml", b"<!DOCTYPE html><html></html>", TEST_TOKEN).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
         {
             use tower::ServiceExt;
             let req = axum::http::Request::builder()
@@ -3580,6 +3604,7 @@ esac"#
             let resp = app.clone().oneshot(req).await.unwrap();
             assert_eq!(resp.status(), StatusCode::OK);
             assert_eq!(resp.headers()[header::CONTENT_TYPE], "image/svg+xml");
+            assert!(!resp.headers().contains_key(header::CONTENT_DISPOSITION));
             assert_eq!(resp.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
             assert_eq!(resp.headers()[header::CONTENT_SECURITY_POLICY], crate::routes::FILE_CSP);
             assert!(crate::routes::FILE_CSP.starts_with("sandbox;") && crate::routes::FILE_CSP.contains("default-src 'none'"));

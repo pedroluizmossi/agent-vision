@@ -1368,7 +1368,7 @@ async function exportTask(id: string, tools: boolean): Promise<string> {
   return resp.text();
 }
 
-/** Guarda um arquivo (imagem, PDF ou texto) para anexar a uma mensagem (`POST /tasks/{id}/attachments`). */
+/** Guarda um arquivo de qualquer tipo para anexar a uma mensagem (`POST /tasks/{id}/attachments`). */
 /** `?name=` com o nome do arquivo (o daemon o limpa e usa no nome guardado). */
 const attachmentQuery = (file: Blob) => (file instanceof File && file.name ? `?name=${encodeURIComponent(file.name)}` : "");
 

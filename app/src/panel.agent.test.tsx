@@ -172,7 +172,7 @@ test("o painel não repete a conversa que já está aberta na tela", async () =>
   expect(within(region).queryByRole("textbox", { name: "Continuar a conversa" })).toBeNull();
 });
 
-test("a primeira mensagem do chat leva imagem e o histórico traz os pedidos dos chats recentes", async () => {
+test("a primeira mensagem do chat leva imagem e binário, e o histórico traz os pedidos dos chats recentes", async () => {
   setup();
   vi.spyOn(api, "tasks").mockImplementation(async (_limit, _before, filter) => (filter?.chat ? [{ ...chat, id: "antigo", prompt: "pedido antigo" }] : []));
   const upload = vi.spyOn(api, "uploadPendingAttachment").mockResolvedValue({ name: "abc.png", path: "/dados/pending/abc.png", mime: "image/png" });
@@ -191,13 +191,16 @@ test("a primeira mensagem do chat leva imagem e o histórico traz os pedidos dos
   fireEvent.change(form.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [image] } });
   await waitFor(() => expect(upload).toHaveBeenCalledWith(image));
   expect(await within(form).findByRole("button", { name: "Tirar tela.png" })).toBeTruthy();
+  upload.mockResolvedValueOnce({ name: "def.zip", path: "/dados/pending/def.zip", mime: "application/octet-stream" });
+  fireEvent.change(form.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [new File(["PK"], "dados.zip", { type: "application/zip" })] } });
+  expect(await within(form).findByRole("button", { name: "Tirar dados.zip" })).toBeTruthy();
   fireEvent.input(field, { target: { value: "o que tem na tela?" } });
   await waitFor(() => expect(within(form).getByRole("combobox", { name: "Onde o chat roda" }).textContent).toContain("meu app"));
   fireEvent.click(within(form).getByRole("button", { name: "Enviar" }));
   await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
     prompt: "o que tem na tela?",
     chat: true,
-    attachments: ["abc.png"],
+    attachments: ["abc.png", "def.zip"],
   })));
 });
 

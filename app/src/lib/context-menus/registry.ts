@@ -1,7 +1,7 @@
 import { CopyIcon, DownloadIcon, ExternalLinkIcon, ZoomInIcon, type LucideIcon } from "lucide-react";
 import { defineActions, resolveAction, runAction } from "@/lib/actions";
 import type { DelegatePrefill } from "@/lib/ask-agent";
-import { copyImageFromUrl, saveImageFromUrl } from "@/lib/image-actions";
+import { copyImageFromUrl, saveFromUrl } from "@/lib/image-actions";
 import { openExternal } from "@/lib/links";
 
 import type { ActionTarget as MenuTarget, Open } from "@/lib/action-target";
@@ -77,7 +77,7 @@ register("tab", [
 register("image", [
   { id: "open", title: "image.enlarge", icon: ZoomInIcon, group: 0, order: 0, run: (x) => x.open() },
   { id: "copy", title: "image.copy", icon: CopyIcon, group: 0, order: 1, run: (x) => { void copyImageFromUrl(x.src); } },
-  { id: "save", title: "image.save", icon: DownloadIcon, group: 0, order: 2, run: (x) => saveImageFromUrl(x.src, x.filename) },
+  { id: "save", title: "image.save", icon: DownloadIcon, group: 0, order: 2, run: (x) => saveFromUrl(x.src, x.filename) },
   { id: "copyPath", title: "sidebar.copyPath", icon: CopyIcon, group: 1, order: 0, when: (x) => !!x.path, run: (x) => { if (x.path) x.copy(x.path); } },
   { id: "copyUrl", title: "image.copyUrl", icon: CopyIcon, group: 1, order: 1, when: (x) => !!x.url, run: (x) => { if (x.url) x.copy(x.url); } },
   { id: "openBrowser", title: "workItems.openInBrowser", icon: ExternalLinkIcon, group: 1, order: 2, when: (x) => !!x.url, run: (x) => { if (x.url) void openExternal(x.url); } },

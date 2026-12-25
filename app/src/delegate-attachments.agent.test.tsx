@@ -108,11 +108,25 @@ test("colar e arrastar anexam, fechar o diálogo mantém e dá para tirar", asyn
   expect(again.getByRole("button", { name: "Tirar erro.log" })).toBeTruthy();
 });
 
+test("binário também vai com a tarefa", async () => {
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(task);
+  uploads.mockResolvedValueOnce({ name: "a1.xlsx", path: "/p/a1.xlsx", mime: "application/octet-stream" });
+  const { root, dialog } = await openWithPrompt();
+  const input = root.querySelector<HTMLInputElement>('input[type="file"]')!;
+  expect(input.accept).toBe("");
+  const sheet = new File(["PK"], "vendas.xlsx", { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  fireEvent.change(input, { target: { files: [sheet] } });
+  await dialog.findByRole("button", { name: "Tirar vendas.xlsx" });
+  expect(uploads).toHaveBeenLastCalledWith(sheet);
+  await send(dialog);
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ attachments: ["a1.xlsx"] })));
+});
+
 test("arquivo recusado mostra o motivo", async () => {
-  uploads.mockRejectedValueOnce(new Error("tipo de arquivo não aceito"));
+  uploads.mockRejectedValueOnce(new Error("anexo vazio"));
   const { dialog, prompt } = await openWithPrompt();
   fireEvent.paste(prompt, { clipboardData: { files: [file] } });
-  expect((await dialog.findByRole("alert")).textContent).toContain("tipo de arquivo não aceito");
+  expect((await dialog.findByRole("alert")).textContent).toContain("anexo vazio");
 });
 
 test("na comparação cada tarefa leva a própria cópia", async () => {

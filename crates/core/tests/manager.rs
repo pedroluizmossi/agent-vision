@@ -4877,18 +4877,20 @@ async fn mensagem_com_anexo_autonomia_e_modelo() {
     let task = mgr.submit(spec()).unwrap();
     wait_terminal(&mgr, task.id).await;
 
-    // Só imagem, e o nome do arquivo é do daemon.
-    // Binário que não é imagem nem PDF fica de fora; o nome do cliente vira parte do nome guardado.
-    assert!(mgr.save_attachment(task.id, Some("app.zip"), "application/zip", b"PK\x03\x04\x00").is_err());
-    assert!(mgr.save_attachment(task.id, Some("falso.pdf"), "application/pdf", b"nao e pdf").is_err());
-    // Imagem confere pela assinatura: a extensão sozinha não basta.
-    assert!(mgr.save_attachment(task.id, Some("tela.png"), "image/png", b"<svg onload=alert(1)>").is_err());
+    // O nome do cliente vira parte do nome guardado. Binário entra, sem tipo próprio, e a imagem confere pela
+    // assinatura: a extensão sozinha não basta.
+    let zip = mgr.save_attachment(task.id, Some("app.zip"), "application/zip", b"PK\x03\x04\x00").unwrap();
+    assert!(zip.name.ends_with("-app.zip") && zip.mime == "application/octet-stream");
+    let fake = mgr.save_attachment(task.id, Some("tela.png"), "image/png", b"<svg onload=alert(1)>").unwrap();
+    assert_eq!(fake.mime, "application/octet-stream");
     let png = mgr.save_attachment(task.id, Some("../../tela.png"), "image/png", b"\x89PNG\r\n\x1a\n").unwrap();
     assert!(png.path.starts_with(&dir.path().display().to_string()) && png.name.ends_with("-tela.png"));
     let log = mgr.save_attachment(task.id, Some("erro do build.log"), "", b"falhou").unwrap();
     assert!(log.name.ends_with("-erro-do-build.log") && log.mime.starts_with("text/plain"));
     assert!(mgr.resolve_attachments(task.id, &["../../etc/passwd".into()]).is_err());
-    let resolved = mgr.resolve_attachments(task.id, std::slice::from_ref(&png.name)).unwrap();
+    // O tipo volta igual pelo nome guardado, que é só o que o cliente manda.
+    let resolved = mgr.resolve_attachments(task.id, &[png.name.clone(), zip.name.clone(), fake.name.clone()]).unwrap();
+    assert_eq!(resolved, [png.clone(), zip, fake]);
 
     let options = av_core::MessageOptions {
         attachments: resolved,
@@ -4905,7 +4907,7 @@ async fn mensagem_com_anexo_autonomia_e_modelo() {
     );
     wait_terminal(&mgr, task.id).await;
     let events = mgr.events(task.id, None).unwrap();
-    assert!(events.iter().any(|e| matches!(&e.kind, EventKind::UserMessage { attachments, .. } if attachments.len() == 1)));
+    assert!(events.iter().any(|e| matches!(&e.kind, EventKind::UserMessage { attachments, .. } if attachments.len() == 3)));
     // A CLI recebeu a autonomia, o modelo e a pasta do anexo.
     assert!(events.iter().any(|e| matches!(&e.kind, EventKind::Message { text }
         if text.contains("--dangerously-skip-permissions") && text.contains("--model opus") && text.contains("--effort high") && text.contains("--add-dir"))));

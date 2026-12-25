@@ -257,7 +257,7 @@ export type AssistantSettings = { level: AssistantLevel,
 actions_per_hour: number, };
 
 /**
- * Arquivo anexado a uma mensagem (imagem, PDF ou texto), guardado na pasta de anexos do daemon.
+ * Arquivo anexado a uma mensagem (qualquer tipo), guardado na pasta de anexos do daemon.
  */
 export type Attachment = { 
 /**
@@ -269,7 +269,8 @@ name: string,
  */
 path: string, 
 /**
- * Tipo do conteúdo (`image/png`, `application/pdf`, `text/plain; charset=utf-8`).
+ * Tipo do conteúdo (`image/png`, `application/pdf`, `text/plain; charset=utf-8`). O que não é imagem, PDF nem
+ * texto UTF-8 é `application/octet-stream`, só para baixar.
  */
 mime: string, };
 
@@ -1020,7 +1021,7 @@ commit?: string, } | { "type": "compacted", trigger?: CompactTrigger,
  */
 before?: number, after?: number, duration_ms?: number, } | { "type": "user_message", text: string, 
 /**
- * Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
+ * Arquivos anexados à mensagem, guardados pelo daemon.
  */
 attachments?: Array<Attachment>, 
 /**
@@ -2915,7 +2916,7 @@ commit?: string, } | { "type": "compacted", trigger?: CompactTrigger,
  */
 before?: number, after?: number, duration_ms?: number, } | { "type": "user_message", text: string, 
 /**
- * Arquivos anexados à mensagem (imagens, PDF, texto), guardados pelo daemon.
+ * Arquivos anexados à mensagem, guardados pelo daemon.
  */
 attachments?: Array<Attachment>, 
 /**

@@ -197,6 +197,11 @@ continuam confiáveis dentro da autonomia escolhida.
   mostra num `<img>` com URL `blob:` (onde o navegador não roda script nem busca nada) e nunca o abre numa aba, e
   toda resposta do daemon que serve imagem ou anexo vai com `x-content-type-options: nosniff` e
   `Content-Security-Policy: sandbox; default-src 'none'`, para quem abrir a URL direto.
+- **Anexos da conversa**: qualquer arquivo entra, mas só sai com tipo próprio o que o conteúdo confirma, conferido no
+  envio e de novo a cada leitura: imagem e PDF pela assinatura, texto por ser UTF-8 sem byte nulo. O resto (`.zip`,
+  `.xlsx`, texto em Latin-1, um `.png` que na verdade é HTML) é `application/octet-stream`: o daemon o serve com
+  `Content-Disposition: attachment`, o app o mostra só como cartão para baixar, e nenhuma CLI o recebe como imagem. O
+  daemon não abre nem examina o arquivo: quem o lê é o agent, com as ferramentas e a autonomia da tarefa.
 - **URL de saúde dos serviços**: só host local, conferido de novo antes de cada consulta, sem
   redirecionamento nem proxy.
 - **Links no app desktop**: o comando `open_url` (`app/src-tauri/src/links.rs`) só abre `https://` e,

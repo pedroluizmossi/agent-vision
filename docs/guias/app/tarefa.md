@@ -123,12 +123,13 @@ Configurações → Conversa):
   caixa sem ir ao agent, para você rever; a que tem anexo fica na fila, porque o anexo não volta para o campo. Com
   subtarefas ativas, parar também as cancelaria: o campo não oferece, e o cabeçalho (ou o topo do chat) mostra
   **Cancelar tudo**, que pergunta antes. O atalho muda em Configurações → Atalhos.
-- **Anexar arquivo** (ou colar, ou arrastar para o campo): imagem (PNG, JPEG, GIF, WebP, AVIF, SVG), PDF ou texto
-  (código, logs, CSV, JSON...), até 10 MB (SVG até 5 MB). O Codex recebe as imagens PNG, JPEG, GIF e WebP direto,
+- **Anexar arquivo** (ou colar, ou arrastar para o campo): qualquer arquivo não vazio de até 10 MB. O Codex recebe as imagens PNG, JPEG, GIF e WebP direto,
   e a sessão viva do Claude Code também, dentro da mensagem (até 3,75 MB cada e 12 MB somadas); o resto (SVG e
   AVIF, que os modelos não recebem como imagem, também), e tudo no Oh My Pi, vai pelo caminho e a CLI lê o
-  arquivo. Imagens aparecem em miniatura, e um clique abre em tamanho grande; os
-  outros, como cartão com o nome.
+  arquivo. Uma planilha, um `.zip` ou um vídeo o agent abre com as ferramentas da sua máquina, se a
+  [autonomia](../../referencia/autonomia.md) deixar. Imagens (PNG, JPEG, GIF, WebP, AVIF e SVG de até 5 MB) aparecem em
+  miniatura, e um clique abre em tamanho grande; PDF e texto UTF-8, como cartão que abre numa aba; os outros, como
+  cartão que baixa o arquivo. Vale o conteúdo: um `.png` que não é PNG vira cartão para baixar.
 - **@** cita [arquivos e pastas](delegar.md) ou inclui [contexto do Git, tarefas e conversas](chat.md#contexto-na-mensagem). Para pedir ajuda a um
   [bot](bots.md), escolha o nome dele no mesmo menu.
 - **Modelo e esforço**: o botão ao lado de enviar mostra o que vale ("Sonnet 5.5 ·
