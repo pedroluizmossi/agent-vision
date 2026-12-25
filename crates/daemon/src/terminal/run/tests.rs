@@ -12,9 +12,14 @@ struct Desk {
     terms: Terminals,
 }
 
-/// Uma mesa por shell instalado.
+/// Uma mesa por shell instalado. O `sh` só entra quando é o bash: o dash (Debian e Ubuntu) não tem editor de linha e nunca é
+/// reaproveitado (`dash_de_verdade_roda_uma_vez_e_nao_e_reaproveitado`).
 fn desks(names: &[&str]) -> Vec<Desk> {
-    let found: Vec<Desk> = names.iter().filter_map(|name| which::which(name).ok()).map(desk).collect();
+    let reusable = |name: &str, program: &PathBuf| name != "sh" || program.canonicalize().is_ok_and(|p| p.ends_with("bash"));
+    let found: Vec<Desk> = names.iter()
+        .filter_map(|name| which::which(name).ok().filter(|program| reusable(name, program)))
+        .map(desk)
+        .collect();
     assert!(!found.is_empty(), "nenhum shell para testar");
     found
 }
@@ -335,4 +340,17 @@ fn shell_sem_editor_recebe_o_comando_uma_vez() {
     let (second, opened) = run();
     assert!(opened && second.id != first.id);
     desk.wait_file(second.id, "vezes.txt", "a\tb\na\tb\n");
+}
+
+#[test]
+fn dash_de_verdade_roda_uma_vez_e_nao_e_reaproveitado() {
+    let Ok(program) = which::which("dash") else { return };
+    let desk = desk(program);
+    let command = "# comentário\ncat <<'EOF' >> vezes.txt\n\ta!b $HOME ação\nEOF\n";
+    let (first, opened) = desk.run(command);
+    assert!(opened);
+    desk.wait_file(first, "vezes.txt", "\ta!b $HOME ação\n");
+    let (second, opened) = desk.run(command);
+    assert!(opened && second != first);
+    desk.wait_file(second, "vezes.txt", "\ta!b $HOME ação\n\ta!b $HOME ação\n");
 }
