@@ -73,6 +73,8 @@ ou com `av diff`:
 - **Diff:** compara o commit de partida com o estado atual da worktree, incluindo arquivos novos e
   mudanças sem commit. Mostra até 300 arquivos (os outros são contados como omitidos), e o patch de cada
   arquivo é cortado em 256 KiB. Depois do merge, compara com o commit mesclado.
+- **Se a branch passa a partir de outro commit** (`git reset --hard origin/main`, um rebase), o diff, o texto
+  original dos arquivos e o pull request [passam a partir dele também](#de-onde-a-branch-parte).
 - **Patch:** o diff inteiro, sem cortes, em formato `git apply` (`GET /api/tasks/{id}/patch`, que baixa
   `tarefa-<id>.patch`, ou `av diff --patch`).
 
@@ -111,6 +113,43 @@ Enquanto a worktree está aberta, dá para continuar a conversa nela, inclusive 
 feitos nas linhas do diff (**Enviar N comentários ao agent**), abrir um terminal ou o editor nela.
 A [revisão automática](ciclo-da-tarefa.md#revisão-automática) roda na mesma worktree.
 
+### De onde a branch parte
+
+O commit em que a worktree nasceu fica em `base`, mas o agent pode levar a branch para outro. O daemon lê o reflog do
+`HEAD` da worktree para saber de onde ela parte agora. O **tronco** é a branch atual do projeto, o upstream dela e a
+`main` ou `master`, local e de cada remoto. A branch do projeto deixa de contar enquanto for a da própria tarefa, como
+depois de um `git checkout` dela, ou da branch do pull request, para testar.
+
+| O que aconteceu na worktree | De onde o diff parte |
+| --- | --- |
+| Commits, `git commit --amend`, `reset` para um commit da própria tarefa, rebase abortado ou desfeito | De onde partia naquele ponto |
+| `git reset`, `git checkout` ou rebase para um commit do tronco | Do commit novo |
+| O mesmo para um commit fora do tronco: a branch da tarefa publicada, a de um subagente, outra branch do projeto | Da base mais nova que o commit contém: uma que a tarefa já teve ou o ponto em que ele se separa do tronco. O que há dali em diante aparece no diff, também o que é de outra pessoa |
+| Fast-forward para o tronco, antes do primeiro commit | Do commit novo |
+| Fast-forward para uma branch fora do tronco | De onde já partia, com os commits trazidos no diff |
+| `git merge main` | De onde já partia, com o que veio da `main` no diff |
+| `git update-ref` na branch da worktree | De onde já partia, mesmo se a branch foi para um commit do tronco |
+
+Na dúvida, o diff mostra a mais em vez de esconder o que a tarefa fez. Para trabalhar sobre outra branch sem ver o
+conteúdo dela no diff, deixe o projeto nela antes de delegar.
+
+Um caso para conferir antes de publicar: o trabalho da tarefa foi integrado à mão numa branch do projeto que não é a
+`main` (uma `dev`, por exemplo), e a worktree fez rebase para ela. O diff mostra também o que é da `dev`, e o primeiro
+pull request levaria esses arquivos.
+
+No começo e no fim de cada turno, o daemon grava onde o `HEAD` estava e a base dali (`trail`). Mesclar, apagar ou trocar
+de branch no projeto depois disso não muda a base já conferida.
+
+O git apaga as linhas antigas do reflog. Se o `HEAD` andou sem registro e o tronco se separa da branch mais adiante do
+que a base conhecida, não há como saber de onde ela parte: o app avisa em vez de mostrar o diff, e o pull request não é
+publicado. Peça ao agent para rodar `git rebase --force-rebase <branch do projeto>` na worktree e o diff volta. Sem o
+`--force-rebase`, uma branch que já está sobre a do projeto não muda, e o reflog segue sem o registro. **Mesclar**
+continua valendo, no app e no `av merge`, porque segue o histórico do git e não a base. A tarefa mesclada assim continua
+com o aviso no lugar do diff.
+
+No diff do **Último turno**, uma troca feita no meio do turno também não conta como mudança dele. A tarefa mesclada
+guarda em `start` o ponto de partida que valia ao mesclar.
+
 ## Abrir um pull request
 
 Em vez de mesclar na sua pasta, a tarefa em revisão pode virar um pull request no GitHub (decisão
@@ -135,7 +174,8 @@ durante a publicação, e uma mensagem enviada nesse tempo é entregue quando el
 
 Se o branch do PR recebeu commits que não saíram daqui (o **Update branch** do GitHub, um push de outra pessoa),
 atualizar avisa antes de publicar. **Refazer o branch** publica o trabalho da worktree de novo, a partir do commit
-de partida, e tira esses commits do pull request.
+de partida, e tira esses commits do pull request. O aviso é o mesmo se a worktree passou a
+[partir de outro commit](#de-onde-a-branch-parte) depois da última publicação.
 
 Não publica quando:
 

@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createAgent } from "@ui-sdk/react/agent";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, type Project, type Task, type TaskReview, type TaskWorktree } from "@/api";
+import { api, ApiError, type Project, type Task, type TaskReview, type TaskWorktree } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
@@ -409,6 +409,41 @@ test("o menu da árvore copia o caminho sem abrir o arquivo", async () => {
   fireEvent.click(await screen.findByRole("menuitem", { name: "Copiar caminho" }));
   expect(writeText).toHaveBeenCalledWith("código.ts");
   expect(read).not.toHaveBeenCalled();
+});
+
+const unknown = () => new ApiError("sem saber de onde a branch parte", 409, "start_unknown");
+const openReview = async () => {
+  fireEvent.click(await screen.findByRole("button", { name: "Revisar mudanças" }));
+  return within(await screen.findByRole("dialog", { name: "Mudanças desta tarefa" }));
+};
+
+test("sem saber de onde a tarefa parte, o diff de antes some e mesclar continua valendo, como no daemon", async () => {
+  const read = vi.spyOn(api, "taskReview").mockResolvedValue(review);
+  renderApp();
+  let dialog = await openReview();
+  await dialog.findByText(/Arquivos alterados: 1/);
+  fireEvent.click(dialog.getByRole("button", { name: "Fechar" }));
+  read.mockRejectedValue(unknown());
+  dialog = await openReview();
+  expect((await dialog.findByRole("alert")).textContent).toContain("sem saber de onde a branch parte");
+  expect(dialog.queryByText(/Arquivos alterados/)).toBeNull();
+  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Mesclar" }).disabled).toBe(false);
+});
+
+test("se o último turno não pode ser lido, dá para voltar para Tudo", async () => {
+  const turned = { ...task, worktree: { ...worktree, turn_base_tree: "abc" } };
+  vi.spyOn(api, "task").mockResolvedValue(turned);
+  vi.spyOn(api, "tasks").mockResolvedValue([turned]);
+  vi.spyOn(api, "taskReview").mockImplementation(async (_id, scope) => {
+    if (scope === "last_turn") throw new Error("falhou");
+    return review;
+  });
+  renderApp();
+  const dialog = await openReview();
+  fireEvent.click(await dialog.findByRole("button", { name: "Último turno" }));
+  await dialog.findByRole("alert");
+  fireEvent.click(dialog.getByRole("button", { name: "Tudo" }));
+  expect(await dialog.findByText(/Arquivos alterados: 1/)).toBeTruthy();
 });
 
 test("o último turno sem mudanças não desliga o Mesclar", async () => {

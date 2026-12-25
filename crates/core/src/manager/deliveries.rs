@@ -59,6 +59,13 @@ impl Manager {
     /// Fecha um turno: solta a tarefa, aplica a declaração do item e grava o estado do trabalho. Devolve se o
     /// item aceitou o fim ([`Manager::finish_work`]). Depois, sem trava, vem [`Manager::turn_ended`].
     pub(super) fn close_turn(&self, task: &mut Task, status: TaskStatus, seq: Option<u64>) -> bool {
+        task.note_pull();
+        // As branches de agora são as que o turno viu: a base que elas dizem fica gravada com o fim dele.
+        if let Some(wt) = task.worktree.as_mut().filter(|w| w.state == crate::model::WorktreeState::Active)
+            && let Err(error) = crate::git::mark_start(wt)
+        {
+            tracing::debug!(task = %task.id, "sem saber de onde a worktree parte: {error}");
+        }
         let _claim = self.inner.claims.lock(task.id);
         self.inner.running.lock().unwrap().remove(&task.id);
         self.close_locked(task, status, seq)

@@ -23,7 +23,7 @@ import {
 } from "@ui-sdk/react/dialog";
 import { toast } from "@ui-sdk/react/toast";
 import { api, isIdle, isSettled, type FileDiff, type Task, type TaskWorktree } from "@/api";
-import { useDiscardWorktree, useMergeWorktree, useTaskReview } from "@/lib/daemon";
+import { isStartUnknown, useDiscardWorktree, useMergeWorktree, useTaskReview } from "@/lib/daemon";
 import { FilePatch, type PatchComments } from "./FilePatch";
 import { reviewMessage, type ReviewComment } from "@/lib/review-comments";
 
@@ -51,7 +51,10 @@ export function ReviewDialog({
   const effectiveScope = hasTurnDiff ? scope : "all";
   const review = useTaskReview(task.id, open && worktree.state !== "discarded", 0, undefined, effectiveScope);
   // Mesclar leva tudo, qualquer que seja o recorte mostrado (em "Tudo", é a mesma consulta).
-  const whole = useTaskReview(task.id, open && worktree.state === "active").data;
+  const all = useTaskReview(task.id, open && worktree.state === "active");
+  const whole = all.data;
+  // O merge segue o histórico do git e não depende da base: sem o diff, ele continua valendo, como no daemon.
+  const blind = isStartUnknown(all.error);
   const merge = useMergeWorktree();
   const discard = useDiscardWorktree();
   const data = review.data;
@@ -108,6 +111,30 @@ export function ReviewDialog({
           </DialogDescription>
         </div>
 
+        {hasTurnDiff && (
+          <div role="group" aria-label={t("review.scope.all")} className="border-line bg-muted/40 inline-flex self-start rounded-md border p-0.5 text-xs">
+            <button
+              type="button"
+              aria-pressed={effectiveScope === "all"}
+              onClick={() => setScope("all")}
+              className={effectiveScope === "all"
+                ? "bg-bg text-fg rounded-xs px-2 py-0.5 font-medium shadow-2xs"
+                : "text-muted-fg hover:text-fg rounded-xs px-2 py-0.5"}
+            >
+              {t("review.scope.all")}
+            </button>
+            <button
+              type="button"
+              aria-pressed={effectiveScope === "last_turn"}
+              onClick={() => setScope("last_turn")}
+              className={effectiveScope === "last_turn"
+                ? "bg-bg text-fg rounded-xs px-2 py-0.5 font-medium shadow-2xs"
+                : "text-muted-fg hover:text-fg rounded-xs px-2 py-0.5"}
+            >
+              {t("review.scope.lastTurn")}
+            </button>
+          </div>
+        )}
         {review.isPending && <p role="status" className="av-shimmer text-muted-fg text-sm">{t("review.loading")}</p>}
         {review.isError && <p role="alert" className="text-failed text-sm">{review.error.message}</p>}
         {data && (
@@ -118,30 +145,6 @@ export function ReviewDialog({
                 <span className="text-completed tabular-nums">+{data.additions}</span>{" "}
                 <span className="text-failed tabular-nums">−{data.deletions}</span>
               </p>
-              {hasTurnDiff && (
-                <div role="group" aria-label={t("review.scope.all")} className="border-line bg-muted/40 inline-flex rounded-md border p-0.5 text-xs">
-                  <button
-                    type="button"
-                    aria-pressed={effectiveScope === "all"}
-                    onClick={() => setScope("all")}
-                    className={effectiveScope === "all"
-                      ? "bg-bg text-fg rounded-xs px-2 py-0.5 font-medium shadow-2xs"
-                      : "text-muted-fg hover:text-fg rounded-xs px-2 py-0.5"}
-                  >
-                    {t("review.scope.all")}
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={effectiveScope === "last_turn"}
-                    onClick={() => setScope("last_turn")}
-                    className={effectiveScope === "last_turn"
-                      ? "bg-bg text-fg rounded-xs px-2 py-0.5 font-medium shadow-2xs"
-                      : "text-muted-fg hover:text-fg rounded-xs px-2 py-0.5"}
-                  >
-                    {t("review.scope.lastTurn")}
-                  </button>
-                </div>
-              )}
               {data.files.length > 0 && (
                 <Button onClick={() => void downloadPatch()}>
                   <DownloadIcon aria-hidden /> {t("review.downloadPatch")}
@@ -197,15 +200,15 @@ export function ReviewDialog({
             <Confirm
               trigger={<><GitMergeIcon aria-hidden /> {target ? t("review.mergeInto", { branch: target }) : t("review.merge")}</>}
               triggerClassName="bg-primary text-primary-fg border-primary"
-              disabled={!settled || busy || !whole || whole.files.length === 0 || target == null}
+              disabled={!settled || busy || !(blind || (whole && whole.files.length > 0 && target != null))}
               title={t("review.mergeTitle")}
-              description={t("review.mergeDescription", { branch: target ?? "" })}
+              description={blind ? t("review.mergeBlind") : t("review.mergeDescription", { branch: target ?? "" })}
               confirm={t("review.merge")}
               onConfirm={() =>
                 merge
                   .mutateAsync(task.id)
                   .then(() => {
-                    toast.success(t("review.merged", { branch: target ?? "" }));
+                    toast.success(target ? t("review.merged", { branch: target }) : t("review.mergedBlind"));
                     setOpen(false);
                   })
                   .catch((e: Error) => toast.error(t("review.mergeError"), { description: e.message }))

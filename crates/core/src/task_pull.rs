@@ -230,6 +230,7 @@ mod tests {
             branch: "av/x".into(),
             linked: false,
             commit: "a".repeat(40),
+            base: None,
             state: PublishedState::Open,
             checks: None,
             published_at: chrono::Utc::now(),

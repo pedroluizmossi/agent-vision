@@ -1275,6 +1275,7 @@ const ERROR_CODES = new Set([
   "workflow_not_found",
   "link_in_use",
   "model_blocked",
+  "start_unknown",
 ]);
 
 /** Monta o erro de uma resposta recusada: JSON do daemon (`error` e `code`) ou texto puro do axum. */

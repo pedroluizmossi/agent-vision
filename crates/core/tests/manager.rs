@@ -1424,6 +1424,43 @@ async fn limite_de_subtarefas_simultaneas() {
 }
 
 #[tokio::test]
+async fn result_devolve_a_resposta_da_subtarefa_sem_saber_de_onde_ela_parte() {
+    use av_core::orchestration::call;
+    use serde_json::json;
+
+    let project = git_project();
+    let mgr = manager(fake_claude(ORCHESTRATED));
+    let parent = mgr
+        .submit(TaskSpec { prompt: "espera".into(), cwd: project.display().to_string(), autonomy: Autonomy::Full, ..spec() })
+        .unwrap();
+    running(&mgr, parent.id).await;
+    let created = call(&mgr, parent.id, "delegate", &json!({ "agent": "claude", "prompt": "da subtarefa" })).await.unwrap();
+    let created: serde_json::Value = serde_json::from_str(&created).unwrap();
+    call(&mgr, parent.id, "wait", &json!({ "timeout_seconds": 10 })).await.unwrap();
+    let child = mgr.get_task(created["id"].as_str().unwrap().parse().unwrap()).unwrap();
+
+    // A worktree foi para um commit mais novo do projeto, e o reflog que contaria isso não existe mais.
+    let repo = git2::Repository::open(&project).unwrap();
+    let old = repo.head().unwrap().peel_to_commit().unwrap();
+    let sig = git2::Signature::now("Teste", "teste@example.com").unwrap();
+    let new = repo.commit(Some("HEAD"), &sig, &sig, "o projeto andou", &old.tree().unwrap(), &[&old]).unwrap();
+    let worktree = git2::Repository::open(&child.worktree.as_ref().unwrap().path).unwrap();
+    worktree.reset(&worktree.find_object(new, None).unwrap(), git2::ResetType::Hard, None).unwrap();
+    std::fs::remove_file(worktree.path().join("logs").join("HEAD")).unwrap();
+    assert!(matches!(mgr.task_review(child.id).await, Err(av_core::ManagerError::StartUnknown(_))));
+
+    let result = call(&mgr, parent.id, "result", &json!({ "id": child.id.to_string() })).await.unwrap();
+    assert!(result.contains(": \"ok\"") && result.contains("diff indisponível"), "{result}");
+
+    // Mesclar vale assim mesmo, e o aviso não vira um diff contra a base antiga.
+    drop((worktree, old));
+    mgr.merge_worktree(child.id).await.unwrap();
+    assert!(project.join("feito.txt").exists());
+    assert!(matches!(mgr.task_review(child.id).await, Err(av_core::ManagerError::StartUnknown(_))));
+    mgr.cancel(parent.id).unwrap();
+}
+
+#[tokio::test]
 async fn ferramentas_delegam_esperam_e_mesclam_na_worktree_do_pai() {
     use av_core::orchestration::call;
     use serde_json::json;

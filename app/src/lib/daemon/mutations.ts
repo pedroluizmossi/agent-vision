@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type AgentKind, type AnnotateBody, type Autonomy, type IntegrationProvider, type Task, type MessageOptions, type PermissionAnswer, type TaskSubmission } from "@/api";
+import { api, ApiError, type AgentKind, type AnnotateBody, type Autonomy, type IntegrationProvider, type Task, type MessageOptions, type PermissionAnswer, type TaskSubmission } from "@/api";
 import { clearDraft, taskDraftScope } from "@/lib/drafts";
 import { forgetWorkspace } from "@/lib/task-workspace";
 import { CONVERSATION_META } from "@/lib/project-conversation";
@@ -204,7 +204,11 @@ export function useCancelTask() {
   return useMutation({ mutationFn: (id: string) => api.cancel(id) });
 }
 
-// A worktree muda por fora do daemon (o agent, um terminal): relê sempre que a revisão abre.
+/** O daemon não sabe de que commit a tarefa parte agora. */
+export const isStartUnknown = (error: unknown) => error instanceof ApiError && error.code === "start_unknown";
+
+// A worktree muda por fora do daemon (o agent, um terminal): relê sempre que a revisão abre. Sem saber de onde ela
+// parte, o diff que ficou no cache é contra a base antiga: ninguém o recebe.
 export function useTaskReview(
   id: string,
   enabled: boolean,
@@ -212,7 +216,7 @@ export function useTaskReview(
   refetchInterval?: number | false,
   scope: "all" | "last_turn" = "all",
 ) {
-  return useQuery({
+  const query = useQuery({
     queryKey: scope === "last_turn" ? [...keys.review(id), "last_turn"] : keys.review(id),
     queryFn: () => (scope === "last_turn" ? api.taskReview(id, scope) : api.taskReview(id)),
     enabled,
@@ -220,6 +224,7 @@ export function useTaskReview(
     refetchInterval,
     retry: false,
   });
+  return isStartUnknown(query.error) ? { ...query, data: undefined } as typeof query : query;
 }
 
 // A pasta do projeto muda por fora (agents, editor, terminal): relê enquanto o painel está aberto.

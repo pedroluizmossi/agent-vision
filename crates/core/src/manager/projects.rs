@@ -148,7 +148,8 @@ impl Manager {
             Ok::<_, git::GitError>(
                 tasks
                     .into_iter()
-                    .filter_map(|task| {
+                    .filter_map(|mut task| {
+                        task.note_pull();
                         let wt = task.worktree?;
                         let (check, error) = match git::merge_check(&wt) {
                             Ok(check) => (Some(check), None),
@@ -184,13 +185,17 @@ impl Manager {
         blocking(move || git::patch(&wt)).await
     }
 
-    /// Conteúdo de um arquivo no commit de onde a worktree da tarefa partiu.
+    /// Conteúdo de um arquivo no commit de onde a worktree da tarefa parte agora, o mesmo do diff.
     pub async fn task_file_base(&self, id: Uuid, path: String) -> Result<Option<String>> {
         let wt = self.worktree_of(&self.get_task(id)?)?;
         if wt.state != WorktreeState::Active {
             return Err(ManagerError::Invalid("a worktree da tarefa foi encerrada".into()));
         }
-        blocking(move || git::base_text(Path::new(&wt.path), Some(&wt.base), &path)).await
+        blocking(move || {
+            let start = git::start_point(&wt)?.to_string();
+            git::base_text(Path::new(&wt.path), Some(&start), &path)
+        })
+        .await
     }
 
     /// Leva o trabalho da tarefa para a branch atual do projeto e remove a worktree.
@@ -204,6 +209,8 @@ impl Manager {
             let expected = manager.plan_merge_stamp(task).map_err(|e| git::GitError::Invalid(e.to_string()))?;
             let summary = task.spec.prompt.lines().next().unwrap_or_default().trim().to_owned();
             let summary: String = summary.chars().take(72).collect();
+            // Antes de a worktree sair, e o histórico dela junto.
+            git::settle_start(&mut wt);
             let commit = git::merge_checked(&wt, &summary, expected.as_deref())?;
             wt.commit = Some(commit.to_string());
             wt.state = WorktreeState::Merged;
@@ -219,6 +226,7 @@ impl Manager {
         self.with_worktree(id, move |_, mut wt| {
             let commit = git::contains_work(&into, &wt)?
                 .ok_or_else(|| git::GitError::Invalid("a worktree tem trabalho que a outra não tem".into()))?;
+            git::settle_start(&mut wt);
             wt.commit = Some(commit.to_string());
             wt.state = WorktreeState::Merged;
             Ok(cleaned(wt))
@@ -259,8 +267,10 @@ impl Manager {
     }
 
     fn worktree_of(&self, task: &Task) -> Result<TaskWorktree> {
+        let mut task = task.clone();
+        // O PR publicado antes de os commits dele serem guardados.
+        task.note_pull();
         task.worktree
-            .clone()
             .ok_or_else(|| ManagerError::Invalid("a tarefa não rodou numa worktree".into()))
     }
 

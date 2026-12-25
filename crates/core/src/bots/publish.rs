@@ -56,10 +56,9 @@ fn valid_path(path: &str) -> bool {
         && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
 }
 
-/// Os arquivos que a tarefa mudou em relação ao commit de partida (`wt.base`). Worktree ativa: a pasta, com
+/// Os arquivos que a tarefa mudou em relação a `start`, o commit de onde ela parte (`git::start_point`). Worktree ativa: a pasta, com
 /// arquivos novos e mudanças sem commit; mesclada: o commit mesclado. Descartada: erro.
-pub fn changed_files(wt: &TaskWorktree) -> Result<Vec<ChangedFile>, PublishError> {
-    let base = Oid::from_str(&wt.base).context("commit de partida inválido na worktree")?;
+pub fn changed_files(wt: &TaskWorktree, start: Oid) -> Result<Vec<ChangedFile>, PublishError> {
     let mut options = DiffOptions::new();
     options.include_untracked(true).recurse_untracked_dirs(true);
     let (repo, merged) = match wt.state {
@@ -70,7 +69,7 @@ pub fn changed_files(wt: &TaskWorktree) -> Result<Vec<ChangedFile>, PublishError
         }
         WorktreeState::Discarded => return Err(PublishError::Stale("as mudanças desta edição foram descartadas".into())),
     };
-    let old = repo.find_commit(base).context("o commit de partida da worktree sumiu")?.tree()?;
+    let old = repo.find_commit(start).context("o commit de partida da worktree sumiu")?.tree()?;
     let diff = match merged {
         Some(commit) => repo.diff_tree_to_tree(Some(&old), Some(&repo.find_commit(commit)?.tree()?), Some(&mut options))?,
         None => repo.diff_tree_to_workdir_with_index(Some(&old), Some(&mut options))?,
@@ -172,7 +171,7 @@ pub struct PublishRequest<'a> {
 
 /// De onde o commit de uma publicação parte, quando não é do branch padrão.
 pub struct Onto<'a> {
-    /// O commit cuja tree os arquivos alteram: o de onde a worktree partiu. Precisa estar no GitHub.
+    /// O commit cuja tree os arquivos alteram: o de onde a worktree parte. Precisa estar no GitHub.
     pub tree_of: &'a str,
     /// O pai do commit novo: o mesmo, na primeira publicação; depois, o commit publicado antes.
     pub parent: &'a str,

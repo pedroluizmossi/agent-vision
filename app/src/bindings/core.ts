@@ -2539,6 +2539,19 @@ export type StageGate = "auto" | "ask";
 export type StageKind = { "type": "implement" } | { "type": "review" } | { "type": "human_review" } | { "type": "integrate" } | { "type": "bot", bot_id: string, prompt?: string | null, } | { "type": "preset", preset_id: string, prompt: string, };
 
 /**
+ * Um ponto do histórico de uma worktree em que a base dela foi conferida (`TaskWorktree.trail`).
+ */
+export type StartMark = { head: string, start: string, 
+/**
+ * O commit de partida foi reescrito pela tarefa e saiu do histórico.
+ */
+rewritten?: boolean, 
+/**
+ * Quando, em segundos.
+ */
+at: number, };
+
+/**
  * Situação do statusline de uma conta.
  */
 export type StatuslineState = "none" | "other" | "installed";
@@ -3065,7 +3078,12 @@ export type TaskPull = { url: string, number: number, owner: string, repo: strin
 /**
  * O commit no vínculo ou na última publicação. Atualizar só move o branch se ele ainda estiver aqui.
  */
-commit: string, state: PublishedState, 
+commit: string, 
+/**
+ * O ponto de partida da worktree na última publicação. `None` no PR só vinculado e nos publicados antes de ele ser
+ * guardado, que partiram do commit em que a worktree nasceu.
+ */
+base?: string, state: PublishedState, 
 /**
  * Os checks do último commit, na última consulta; `None` antes da primeira.
  */
@@ -3257,9 +3275,28 @@ path: string,
  */
 dir: string, branch: string, 
 /**
- * Commit de onde a branch partiu.
+ * Commit em que a worktree nasceu. A branch pode ter passado a partir de outro (`git reset`, rebase): quem compara
+ * ou publica usa `git::start_point`.
  */
 base: string, 
+/**
+ * O ponto de partida conferido no começo do último turno e, mesclada, o que valia ao mesclar.
+ */
+start?: string, 
+/**
+ * Mesclada sem que desse para saber de onde ela partia: o diff continua sem resposta.
+ */
+start_unknown?: boolean, 
+/**
+ * Onde o HEAD estava e de onde a branch partia, conferidos no começo e no fim de cada turno (`git::mark_start`). O
+ * último é o ponto mais recente; os de antes, o fim de cada linha de histórico que a branch deixou.
+ */
+trail?: Array<StartMark>, 
+/**
+ * Os commits que o pull request da tarefa já teve. O publicado pela API não descende do trabalho da worktree, mas é o
+ * mesmo trabalho: a branch que o contém não serve de ponto de partida ([`Task::note_pull`]).
+ */
+published?: Array<string>, 
 /**
  * Commit com o trabalho da tarefa, gravado ao mesclar.
  */

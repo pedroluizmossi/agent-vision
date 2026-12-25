@@ -32,7 +32,9 @@ com o `gh` ([0033](0033-bot-de-documentacao.md)).
    tem commits que não saíram daqui (o "Update branch" do GitHub, um push de outra pessoa), a publicação avisa
    (`ManagerError::PublishWarn`, `409` `publish_warn`) em vez de apagar; com a confirmação do usuário
    (`rebuild`), o branch é refeito a partir do commit de partida da worktree, forçado, e esses commits saem dele.
-   Integrar os commits de fora exigiria um merge de três vias pela API; refazer é o que o estado da worktree
+   O mesmo aviso vale quando a worktree passou a partir de outro commit depois da última publicação
+   ([de onde a branch parte](../../conceitos/worktrees.md#de-onde-a-branch-parte)): `TaskPull.base` guarda o ponto de
+   partida publicado. Integrar os commits de fora exigiria um merge de três vias pela API; refazer é o que o estado da worktree
    garante.
 5. **O CI volta para a conversa por pedido.** Uma vigia (`AV_TASK_PR_WATCH_SECS`) e um botão consultam o estado
    e os checks pelo `gh pr view`. **Enviar falhas do CI ao agent** manda uma mensagem comum do usuário com os

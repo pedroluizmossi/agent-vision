@@ -655,8 +655,24 @@ pub struct TaskWorktree {
     /// Pasta dentro da worktree equivalente ao `cwd` da tarefa; é onde o agent roda.
     pub dir: String,
     pub branch: String,
-    /// Commit de onde a branch partiu.
+    /// Commit em que a worktree nasceu. A branch pode ter passado a partir de outro (`git reset`, rebase): quem compara
+    /// ou publica usa `git::start_point`.
     pub base: String,
+    /// O ponto de partida conferido no começo do último turno e, mesclada, o que valia ao mesclar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub start: Option<String>,
+    /// Mesclada sem que desse para saber de onde ela partia: o diff continua sem resposta.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub start_unknown: bool,
+    /// Onde o HEAD estava e de onde a branch partia, conferidos no começo e no fim de cada turno (`git::mark_start`). O
+    /// último é o ponto mais recente; os de antes, o fim de cada linha de histórico que a branch deixou.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trail: Vec<StartMark>,
+    /// Os commits que o pull request da tarefa já teve. O publicado pela API não descende do trabalho da worktree, mas é o
+    /// mesmo trabalho: a branch que o contém não serve de ponto de partida ([`Task::note_pull`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub published: Vec<String>,
     /// Commit com o trabalho da tarefa, gravado ao mesclar.
     #[serde(default)]
     pub commit: Option<String>,
@@ -670,6 +686,19 @@ pub struct TaskWorktree {
     pub cleanup_pending: bool,
 }
 
+/// Um ponto do histórico de uma worktree em que a base dela foi conferida (`TaskWorktree.trail`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct StartMark {
+    pub head: String,
+    pub start: String,
+    /// O commit de partida foi reescrito pela tarefa e saiu do histórico.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rewritten: bool,
+    /// Quando, em segundos.
+    pub at: i64,
+}
+
 /// O pull request de uma tarefa isolada: o trabalho da worktree publicado no GitHub (ADR 0038).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
@@ -681,6 +710,11 @@ pub struct TaskPull {
     pub branch: String,
     /// O commit no vínculo ou na última publicação. Atualizar só move o branch se ele ainda estiver aqui.
     pub commit: String,
+    /// O ponto de partida da worktree na última publicação. `None` no PR só vinculado e nos publicados antes de ele ser
+    /// guardado, que partiram do commit em que a worktree nasceu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub base: Option<String>,
     #[serde(default)]
     pub state: crate::bots::PublishedState,
     /// Os checks do último commit, na última consulta; `None` antes da primeira.
@@ -1043,6 +1077,16 @@ impl Task {
     /// Consumo da tarefa, somando gasto e equivalente em API dos turnos por assinatura.
     pub fn consumed_usd(&self) -> f64 {
         self.cost_usd.unwrap_or(0.0) + self.api_equivalent_usd.unwrap_or(0.0)
+    }
+
+    /// Guarda na worktree o commit atual do pull request, publicado ou vinculado. Também o de um PR aberto antes de
+    /// `TaskWorktree.published` existir.
+    pub(crate) fn note_pull(&mut self) {
+        if let (Some(pull), Some(wt)) = (&self.pull, &mut self.worktree)
+            && !wt.published.contains(&pull.commit)
+        {
+            wt.published.push(pull.commit.clone());
+        }
     }
 
     /// A worktree da própria tarefa ainda está aberta (a de quem só revisa é de outra tarefa).

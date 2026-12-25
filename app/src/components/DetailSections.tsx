@@ -13,7 +13,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import { Meter, MeterIndicator, MeterLabel, MeterTrack, MeterValue } from "@ui-sdk/react/meter";
 import { ChevronRightIcon, FileDiffIcon, EyeIcon } from "lucide-react";
 import type { FileDiff, GitInfo, Project, Task, TaskWorktree } from "@/api";
-import { useProjectChanges, useProjectGit, useProjects, useTaskReview } from "@/lib/daemon";
+import { isStartUnknown, useProjectChanges, useProjectGit, useProjects, useTaskReview } from "@/lib/daemon";
 import { compactCount, count } from "@/lib/format";
 import { cx } from "@/lib/cx";
 import { projectOf } from "@/lib/projects";
@@ -111,6 +111,7 @@ export function ChangesSection({ messages, git, projectId, projectRoot, cwd, tas
   const review = useTaskReview(taskId ?? "", reviewable && (state.open || fromGit),
     4000, worktree?.state === "active" ? (state.open ? 4000 : 15_000) : false);
   const reviewed = fromGit ? review.data : undefined;
+  const reviewError = isStartUnknown(review.error) ? review.error?.message : t("chat.gitChangesError");
   const folder = worktree?.dir ?? cwd;
   const root = worktree?.path ?? projectRoot;
   const destination = worktree ? { taskId } : { projectId };
@@ -131,7 +132,7 @@ export function ChangesSection({ messages, git, projectId, projectRoot, cwd, tas
             <span className="text-muted-fg ms-auto flex min-w-0 flex-wrap items-center justify-end gap-x-1 font-normal">
               {changes.length ? <ChangedFilesTotals changes={changes} />
                 : reviewed?.files.length ? <ChangedFilesTotals changes={reviewed.files.map(reviewChange)} omitted={reviewed.omitted} />
-                : fromGit && !reviewed ? <span title={t(review.isError ? "chat.gitChangesError" : "review.loading")}>—</span>
+                : fromGit && !reviewed ? <span title={review.isError ? reviewError : t("review.loading")}>—</span>
                 : pending ? <span title={t("chat.gitPending", { count: pending })}>{t("details.pending", { value: count(pending) })}</span>
                 : count(0)}
             </span>
@@ -142,7 +143,7 @@ export function ChangesSection({ messages, git, projectId, projectRoot, cwd, tas
           <div className="flex flex-col gap-2 pt-2">
             {fromGit && !reviewed ? (
               review.isError
-                ? <p role="alert" className="text-failed text-xs">{t("chat.gitChangesError")}</p>
+                ? <p role="alert" className="text-failed text-xs">{reviewError}</p>
                 : <p role="status" className="text-muted-fg text-xs">{t("review.loading")}</p>
             ) : reviewed?.files.length ? (
               <>
