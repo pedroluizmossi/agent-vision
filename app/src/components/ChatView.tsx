@@ -14,7 +14,7 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from "@ui-sdk/react/scroll-area";
-import { isIdle, type Task } from "@/api";
+import { isIdle, type Task, type TaskEvent } from "@/api";
 import { cx } from "@/lib/cx";
 import { pointerFocusProps } from "@/lib/pointer-focus";
 import { usePromoteChat, useTaskEvents, useTaskTree } from "@/lib/daemon";
@@ -37,6 +37,9 @@ import { ConversationHeader } from "./ConversationHeader";
 import { WaitReason } from "./WaitReason";
 import { FailureHint } from "./FailureHint";
 import { HandoffNote } from "./HandoffNote";
+import { QuestionBadge } from "./QuestionBadge";
+import { StallBadge } from "./StallBadge";
+import { TranscriptLevelMenu } from "./TranscriptLevelMenu";
 import { useBotRequests } from "./BotRequestCards";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
@@ -49,7 +52,7 @@ export function ChatView({ task, compact = false, details }: {
   task: Task;
   compact?: boolean;
   /** Na tela de chat: o painel de detalhes ao lado, com o botão que o abre e fecha no cabeçalho. */
-  details?: { open: boolean; toggle: () => void; render: (messages: ReadonlyArray<UIMessage>) => ReactNode };
+  details?: { open: boolean; toggle: () => void; render: (messages: ReadonlyArray<UIMessage>, events: TaskEvent[]) => ReactNode };
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -104,6 +107,8 @@ export function ChatView({ task, compact = false, details }: {
           {!compact && <span>{t(`delegate.autonomy.${task.autonomy}`)}</span>}
           {spent && <span className="tabular-nums">{spent}</span>}
           <WaitReason task={task} />
+          {!compact && <StallBadge task={task} />}
+          {!compact && <QuestionBadge task={task} />}
         </>}
         actions={<>
           {!compact && <PluginChat key={task.id} task={task.id}
@@ -143,17 +148,22 @@ export function ChatView({ task, compact = false, details }: {
             </>
           )}
         </>}
-        view={details && (
-            <Button
-              aria-expanded={details.open}
-              aria-label={t(details.open ? "chat.hideDetails" : "chat.showDetails")}
-              title={t(details.open ? "chat.hideDetails" : "chat.showDetails")}
-              onClick={details.toggle}
-              className={ghost}
-            >
-              <PanelRightIcon aria-hidden className="size-3.5" />
-            </Button>
-          )}
+        view={(!compact || details) && (
+          <>
+            {!compact && <TranscriptLevelMenu />}
+            {details && (
+              <Button
+                aria-expanded={details.open}
+                aria-label={t(details.open ? "chat.hideDetails" : "chat.showDetails")}
+                title={t(details.open ? "chat.hideDetails" : "chat.showDetails")}
+                onClick={details.toggle}
+                className={ghost}
+              >
+                <PanelRightIcon aria-hidden className="size-3.5" />
+              </Button>
+            )}
+          </>
+        )}
       />
       <ScrollArea stickToEnd aria-label={t("panel.conversation")} className="relative min-h-0 min-w-0 rounded-none border-0">
         {/* Rola pelo teclado (é parada de tabulação); o clique não mostra o anel de foco (ver index.css). */}
@@ -206,7 +216,7 @@ export function ChatView({ task, compact = false, details }: {
   return (
     <div className="av-chat-layout relative flex h-full min-h-0 min-w-0">
       {view}
-      {details.open && details.render(chat.messages)}
+      {details.open && details.render(chat.messages, events)}
     </div>
   );
 }

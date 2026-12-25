@@ -105,6 +105,9 @@ O topo do chat identifica o agent, o estado e o modelo usado. O botão ao lado d
 - **Servidores**: os [serviços](../servicos.md) do projeto da conversa, com o estado, a porta (que abre no
   navegador) e os botões de rodar, reiniciar e parar; clicar no nome abre o serviço na janela Serviços. O serviço que
   a conversa subiu pelas ferramentas do agent leva **iniciado por esta conversa**. O botão **Abrir Serviços** leva ao gerenciador.
+- **Subagentes** (só quando há): os subagentes internos abertos pela própria CLI (`Agent`, `Task`, `spawn_agent`,
+  `vibe_spawn`, `task`) ao longo da conversa, com estado, tipo e contagem de ferramentas executadas. Clicar em um
+  item leva a rolagem direto até o bloco dele na conversa, também quando ele está nas mensagens antigas.
 - **Em segundo plano** (só quando há): os comandos que o agent deixou rodando e que seguram o turno, com o tipo e há
   quanto tempo rodam. Clique no nome para ver o comando completo e a saída, que se atualiza sozinha enquanto o diálogo
   está aberto. Se a saída estiver vazia, o comando pode ser do tipo que só escreve no fim. Quando ele termina, o que já
@@ -121,8 +124,10 @@ cartão com o comando, a pasta e o porquê, e **Revisar e salvar** abre o diálo
 até você salvar). Depois de salvo, o cartão diz **Cadastrado** e leva o serviço à janela Serviços. Quando você encerra a conversa, o serviço que ela subiu para, a menos que você o tenha iniciado ou
 reiniciado pelo app depois (decisão [0032](../../contribuir/decisoes/0032-servicos-e-segundo-plano-na-conversa.md)).
 
-Etiquetas, critérios, agenda, linha do tempo, comunicação e resumo ficam em **Abrir como tarefa**. Em telas
-estreitas o painel cobre a conversa.
+O topo do painel alterna entre **Detalhes**, **Linha do tempo** e **Comunicação**, exatamente como na
+[tela da tarefa](tarefa.md#detalhes), e também inclui identificação/origem, etiquetas, critérios e metadados extras
+quando presentes. Na conversa do projeto, o botão do painel no cabeçalho abre esse mesmo painel lateral. Em telas
+estreitas o painel cobre a conversa. O resumo final e as ações completas de tarefa continuam em **Abrir como tarefa**.
 
 ## Onde ficam as conversas
 

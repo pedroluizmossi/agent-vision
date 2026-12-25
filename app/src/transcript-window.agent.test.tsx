@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Transcript } from "@/components/Transcript";
 import { openingStart, TRANSCRIPT_PAGE, TRANSCRIPT_TAIL } from "@/hooks/use-transcript-window";
+import { jumpToSubagent } from "@/lib/transcript-reveal";
 import i18n from "@/lib/i18n";
 import { createTranscript } from "@/lib/transcript";
 
@@ -75,4 +76,19 @@ test("reabre alcançando a mensagem em que a leitura parou, e sem `windowed` mon
   unmount();
   render(<Transcript messages={messages} running={false} />);
   expect(shown()).toHaveLength(30);
+});
+
+test("ir até um subagente antigo monta a mensagem dele antes de rolar", () => {
+  const events = Array.from({ length: 30 }, (_, i) => (
+    { seq: i + 1, ts, type: i % 2 ? "message" : "user_message", text: `texto ${i + 1}.` }
+  )) as unknown[];
+  events[3] = { seq: 4, ts, type: "tool_call", id: "sub-1", name: "Agent", input: { description: "Ler specs" } };
+  const messages = createTranscript().update(events as never);
+  render(<Transcript windowed messages={messages} running={false} />);
+  expect(document.querySelector('[data-subagent="sub-1"]')).toBeNull();
+  const scrolled: Element[] = [];
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) { scrolled.push(this); });
+  act(() => jumpToSubagent("sub-1", "a-4"));
+  expect(scrolled).toEqual([document.querySelector('[data-subagent="sub-1"]')]);
+  scroll.mockRestore();
 });
