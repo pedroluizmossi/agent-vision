@@ -52,7 +52,9 @@ const SPAWNED = /^\s*Spawned\b/;
  */
 export function openedNames(name: string, asked: string[], result: ToolResultPart | undefined): string[] {
   const text = name === "task" && typeof result?.content === "string" ? result.content : "";
-  const given = [...text.matchAll(/^- `([^`]+)` \(job /gm), ...text.matchAll(/<task-result id="([^"]+)"/g)].map((match) => match[1]!);
+  // Um só: "Spawned agent `um` (job `um`)."; vários: uma linha "- `um` (job `um`)" para cada.
+  const jobs = SPAWNED.test(text) ? text.matchAll(/`([^`]+)` \(job `/g) : [];
+  const given = [...jobs, ...text.matchAll(/<task-result id="([^"]+)"/g)].map((match) => match[1]!);
   return given.length > 0 ? [...new Set(given)] : asked;
 }
 

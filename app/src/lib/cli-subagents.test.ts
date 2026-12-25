@@ -73,9 +73,9 @@ describe("o estado é o do histórico", () => {
 test("no Oh My Pi, o nome repetido abre o segundo, com o nome que a resposta deu", () => {
   const [first, second] = calls([
     { type: "tool_call", id: "o1", name: "task", input: { tasks: [{ name: "um" }] } },
-    { type: "tool_result", id: "o1", output: "Spawned background agent.\n- `um` (job `um`)", is_error: false },
+    { type: "tool_result", id: "o1", output: "Spawned agent `um` (job `um`).", is_error: false },
     { type: "tool_call", id: "o2", name: "task", input: { tasks: [{ name: "um" }] } },
-    { type: "tool_result", id: "o2", output: "Spawned background agent.\n- `um-2` (job `um-2`)", is_error: false },
+    { type: "tool_result", id: "o2", output: "Spawned agent `um-2` (job `um-2`).", is_error: false },
   ]);
   const list = [sub({ id: "1", name: "um" }), sub({ id: "2", name: "um-2" })];
   expect([first!, second!].map((call) => subagentsOf(call, list).map((s) => s.id))).toEqual([["1"], ["2"]]);
