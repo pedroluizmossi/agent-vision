@@ -5980,3 +5980,149 @@ async fn conta_que_saiu_da_lista_nao_vira_a_principal() {
     assert_eq!(done.status, TaskStatus::Failed);
     assert!(done.summary.unwrap().contains("claude-work"));
 }
+
+/// Issue 181: o subagente que a CLI abriu na tarefa aparece na hora, sem varredura nem projeto cadastrado, e o uso dele
+/// segue contado só na tarefa.
+#[tokio::test]
+async fn subagente_da_cli_aparece_na_tarefa_sem_somar_o_uso_de_novo() {
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("proj");
+    std::fs::create_dir_all(&project).unwrap();
+    let project = av_core::paths::canonicalize(&project).unwrap();
+    let homes = av_core::sessions::Homes { claude: vec![root.path().join("claude")], codex: root.path().join("codex"), omp: root.path().join("omp"), agy: root.path().join("agy") };
+    let dir = homes.claude[0].join("projects/-proj");
+    let subagents = dir.join("sess-181/subagents");
+    std::fs::create_dir_all(&subagents).unwrap();
+    let cwd = serde_json::to_string(&project).unwrap();
+    let usage = r#""usage":{"input_tokens":10,"output_tokens":5}"#;
+    std::fs::write(dir.join("sess-181.jsonl"), format!(
+        "{{\"type\":\"user\",\"sessionId\":\"sess-181\",\"cwd\":{cwd},\"timestamp\":\"2026-12-25T10:00:00Z\",\"message\":{{\"content\":\"tarefa\"}}}}\n",
+    )).unwrap();
+    std::fs::write(subagents.join("agent-a1.meta.json"), r#"{"agentType":"Explore","description":"Mapear","toolUseId":"toolu_1"}"#).unwrap();
+    std::fs::write(subagents.join("agent-a1.jsonl"), format!(
+        "{{\"type\":\"user\",\"isSidechain\":true,\"agentId\":\"a1\",\"timestamp\":\"2026-12-25T10:00:01Z\",\"message\":{{\"role\":\"user\",\"content\":\"mapeie as rotas\"}}}}\n\
+         {{\"type\":\"assistant\",\"isSidechain\":true,\"agentId\":\"a1\",\"timestamp\":\"2026-12-25T10:00:02Z\",\"message\":{{\"id\":\"m1\",\"model\":\"m\",\"role\":\"assistant\",\"stop_reason\":\"tool_use\",\"content\":[{{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"Bash\",\"input\":{{\"command\":\"ls\"}}}}],{usage}}}}}\n",
+    )).unwrap();
+
+    let claude = fake_claude(
+        r#"cat >/dev/null
+echo '{"type":"system","subtype":"init","session_id":"sess-181","model":"fake"}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
+    );
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, claude)])).unwrap();
+    mgr.set_session_homes(homes);
+    let task = mgr.submit(TaskSpec { cwd: project.display().to_string(), ..spec() }).unwrap();
+    wait_terminal(&mgr, task.id).await;
+
+    let found = mgr.cli_subagents(task.id).unwrap();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!((found[0].id.as_str(), found[0].call_id.as_deref()), ("a1", Some("toolu_1")));
+    // O fim não foi gravado, mas o turno acabou: ninguém mais trabalha.
+    assert_eq!(found[0].state, av_core::sessions::subagents::CliSubagentState::Stopped);
+    let conversation = serde_json::to_string(&mgr.cli_subagent_conversation(task.id, "a1").unwrap().unwrap()).unwrap();
+    assert!(conversation.contains("mapeie as rotas"), "{conversation}");
+    assert!(mgr.cli_subagent_conversation(task.id, "../sess-181").unwrap().is_none());
+
+    let comms = mgr.task_comms(task.id).unwrap();
+    assert_eq!(comms.children.iter().map(|c| c.label.as_deref()).collect::<Vec<_>>(), [Some("Mapear")]);
+    let tree = mgr.comms_tree(&av_core::comms::NodeRef::Task { id: task.id }).unwrap();
+    assert_eq!(tree.nodes.len(), 2);
+
+    // Com o projeto cadastrado e a varredura feita, o uso do subagente não vira sessão nem soma nada.
+    mgr.add_project(&project.display().to_string(), None).unwrap();
+    mgr.scan_sessions().await.unwrap();
+    assert!(mgr.session_stats(None).await.unwrap().is_empty());
+    assert!(mgr.active_sessions(5).unwrap().is_empty());
+    assert_eq!(mgr.cli_subagents(task.id).unwrap().len(), 1);
+}
+
+/// Na fila ainda não há turno: o subagente que o cancelamento deixou pelo caminho não volta a trabalhar.
+#[tokio::test]
+async fn subagente_interrompido_segue_parado_com_a_tarefa_na_fila() {
+    use av_core::sessions::subagents::CliSubagentState::Stopped;
+    let root = tempfile::tempdir().unwrap();
+    let homes = av_core::sessions::Homes { claude: vec![root.path().join("claude")], codex: root.path().join("codex"), omp: root.path().join("omp"), agy: root.path().join("agy") };
+    let dir = homes.claude[0].join("projects/-proj");
+    std::fs::create_dir_all(dir.join("sess-fila/subagents")).unwrap();
+    std::fs::write(dir.join("sess-fila.jsonl"), "{}\n").unwrap();
+    let claude = fake_claude(
+        r#"cat >/dev/null
+echo '{"type":"system","subtype":"init","session_id":"sess-fila","model":"fake"}'
+sleep 20"#,
+    );
+    let limits = av_core::manager::Limits { max_running: Some(1), ..Default::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, claude)]), limits).unwrap();
+    mgr.set_session_homes(homes);
+    let cwd = root.path().display().to_string();
+    let task = mgr.submit(TaskSpec { cwd: cwd.clone(), ..spec() }).unwrap();
+    let started = |id: Uuid| {
+        let mgr = &mgr;
+        async move {
+            for _ in 0..200 {
+                if mgr.get_task(id).unwrap().session_id.is_some() { return; }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            panic!("a tarefa não começou");
+        }
+    };
+    started(task.id).await;
+    // Gravou neste turno, que é cancelado no meio.
+    let ts = chrono::Utc::now().to_rfc3339();
+    std::fs::write(dir.join("sess-fila/subagents/agent-a1.jsonl"),
+        format!("{{\"type\":\"user\",\"isSidechain\":true,\"timestamp\":\"{ts}\",\"message\":{{\"role\":\"user\",\"content\":\"vá\"}}}}\n")).unwrap();
+    mgr.cancel(task.id).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    let other = mgr.submit(TaskSpec { cwd, ..spec() }).unwrap();
+    started(other.id).await;
+    mgr.send_message(task.id, "continue".into()).unwrap();
+    assert_eq!(mgr.get_task(task.id).unwrap().status, TaskStatus::Queued);
+    assert_eq!(mgr.cli_subagents(task.id).unwrap()[0].state, Stopped);
+    mgr.cancel(other.id).unwrap();
+    mgr.cancel(task.id).unwrap();
+}
+
+/// O histórico não gravou o fim, mas quem o abriu esperou por ele e já teve a resposta: não fica trabalhando até o turno
+/// acabar. O que gravou algo depois da resposta foi retomado, e o que só foi lançado segue trabalhando.
+#[tokio::test]
+async fn resposta_da_chamada_encerra_o_subagente_que_parou_sem_gravar_o_fim() {
+    use av_core::sessions::subagents::CliSubagentState::{Completed, Failed, Running};
+    let root = tempfile::tempdir().unwrap();
+    let homes = av_core::sessions::Homes { claude: vec![root.path().join("claude")], codex: root.path().join("codex"), omp: root.path().join("omp"), agy: root.path().join("agy") };
+    let dir = homes.claude[0].join("projects/-proj");
+    let subagents = dir.join("sess-resp/subagents");
+    std::fs::create_dir_all(&subagents).unwrap();
+    std::fs::write(dir.join("sess-resp.jsonl"), "{}\n").unwrap();
+    let write = |id: &str, at: chrono::DateTime<chrono::Utc>| {
+        std::fs::write(subagents.join(format!("agent-{id}.meta.json")), format!("{{\"toolUseId\":\"t-{id}\"}}")).unwrap();
+        std::fs::write(subagents.join(format!("agent-{id}.jsonl")),
+            format!("{{\"type\":\"user\",\"isSidechain\":true,\"timestamp\":\"{}\",\"message\":{{\"role\":\"user\",\"content\":\"vá\"}}}}\n", at.to_rfc3339())).unwrap();
+    };
+    let claude = fake_claude(
+        r#"cat >/dev/null
+echo '{"type":"system","subtype":"init","session_id":"sess-resp","model":"fake"}'
+for id in certo falhou retomado; do
+  echo '{"type":"assistant","message":{"id":"m-'$id'","model":"fake","content":[{"type":"tool_use","id":"t-'$id'","name":"Agent","input":{}}]}}'
+  erro=false; [ $id = falhou ] && erro=true
+  echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t-'$id'","content":"ok","is_error":'$erro'}]}}'
+done
+echo '{"type":"assistant","message":{"id":"m-l","model":"fake","content":[{"type":"tool_use","id":"t-lancado","name":"Agent","input":{}}]}}'
+echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t-lancado","content":"Async agent launched successfully."}]}}'
+sleep 20"#,
+    );
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, claude)])).unwrap();
+    mgr.set_session_homes(homes);
+    let task = mgr.submit(TaskSpec { cwd: root.path().display().to_string(), ..spec() }).unwrap();
+    let answers = || mgr.events(task.id, None).unwrap().into_iter().filter(|e| matches!(e.kind, EventKind::ToolResult { .. })).map(|e| e.ts).collect::<Vec<_>>();
+    for _ in 0..200 {
+        if answers().len() == 4 { break; }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let answered = answers();
+    assert_eq!(answered.len(), 4);
+    for id in ["certo", "falhou"] { write(id, answered[0]); }
+    for id in ["retomado", "lancado"] { write(id, answered[3] + chrono::Duration::seconds(1)); }
+    let mut states: Vec<_> = mgr.cli_subagents(task.id).unwrap().into_iter().map(|s| (s.id, s.state)).collect();
+    states.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(states, [("certo".into(), Completed), ("falhou".into(), Failed), ("lancado".into(), Running), ("retomado".into(), Running)]);
+    mgr.cancel(task.id).unwrap();
+}

@@ -92,6 +92,18 @@ export function pendingReason(m: AgentMessage): PendingReason | null {
   return null;
 }
 
+/** A tarefa em que cada sessão da árvore nasceu: os subagentes que a CLI dela abriu, de qualquer nível. */
+export function subagentOwners(tree: CommsTree | undefined): Map<string, string> {
+  const owners = new Map<string, string>();
+  // Em largura: o pai vem sempre antes.
+  for (const { node, parent } of tree?.nodes ?? []) {
+    if (node.kind !== "session" || !parent) continue;
+    const owner = parent.kind === "task" ? parent.id : owners.get(nodeKey(parent));
+    if (owner) owners.set(nodeKey(node), owner);
+  }
+  return owners;
+}
+
 /** Nó da árvore montada a partir da lista em largura de `GET /comms/tree`. */
 export interface CommsTreeItem {
   node: NodeRef;

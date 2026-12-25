@@ -24,6 +24,7 @@ import { taskName } from "@/lib/task-name";
 import { ChatDetails } from "./ChatDetails";
 import { PluginChat } from "./PluginSurfaces";
 import { ChatView } from "./ChatView";
+import type { SubagentRoute } from "./SubagentScope";
 import { NewChatForm, type Folder } from "./NewChatForm";
 import { StatusDot } from "./StatusBadge";
 import { AgentFace, TaskMark } from "./TaskFace";
@@ -190,7 +191,7 @@ export function NewChatScreen({ projectId, workspaceId, coordinate }: { projectI
   );
 }
 
-export function ChatScreen({ taskId }: { taskId: string }) {
+export function ChatScreen({ taskId, subagent }: { taskId: string; subagent?: SubagentRoute }) {
   const { t } = useTranslation();
   const task = useTask(taskId);
   const [open, setOpen] = useChatDetailsOpen();
@@ -200,6 +201,7 @@ export function ChatScreen({ taskId }: { taskId: string }) {
     <section aria-label={t("chat.screen")} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <ChatView
         task={task.data}
+        subagent={subagent}
         details={{
           open,
           toggle: () => setOpen(!open),

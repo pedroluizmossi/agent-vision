@@ -27,9 +27,9 @@ test("extrai subagentes da CLI com estado, tipo e contagem de ferramentas filhas
   ];
 
   expect(conversationSubagents(messages, true)).toEqual([
-    { id: "a1", messageId: "m1", title: "Ler specs do A2UI 1.0", names: [], agentType: "web-fetch", worker: false, tools: 2, status: "completed" },
-    { id: "a2", messageId: "m1", title: "Mapear rotas", names: [], agentType: "Explore", worker: false, tools: 0, status: "failed" },
-    { id: "a3", messageId: "m1", title: "eco", names: ["eco"], agentType: "explorer", worker: false, tools: 0, status: "running" },
+    { id: "a1", messageId: "m1", title: "Ler specs do A2UI 1.0", names: [], agentType: "web-fetch", worker: false, tools: 2, status: "completed", sessions: [], opened: [], launched: false },
+    { id: "a2", messageId: "m1", title: "Mapear rotas", names: [], agentType: "Explore", worker: false, tools: 0, status: "failed", sessions: [], opened: [], launched: false },
+    { id: "a3", messageId: "m1", title: "eco", names: ["eco"], agentType: "explorer", worker: false, tools: 0, status: "running", sessions: [], opened: ["eco"], launched: false },
   ]);
 
   // Com a tarefa parada, um subagente sem resultado não fica como "running".
@@ -61,4 +61,14 @@ test("no Claude Code em segundo plano, vale a lista de subagentes vivos", () => 
   expect(status(true, ["bk2s3ezep"])).toBe("completed");
   expect(status(true)).toBe("running");
   expect(status(false, [])).toBe("completed");
+});
+
+test("no Oh My Pi, o task só avisa o começo, e o wait traz o relatório pelo nome que a CLI deu", () => {
+  const spawn = [call("o1", "task", { tasks: [{ name: "um" }] }), done("o1", "Spawned agent `um-2` (job `um-2`).")];
+  const wait = (text: string) => [call("w1", "wait", {}), done("w1", text)];
+  const status = (parts: UIMessage["parts"]) => conversationSubagents([msg(parts)], true)[0]?.status;
+  expect(status(spawn)).toBe("running");
+  expect(status([...spawn, ...wait("## Still Running (1)")])).toBe("running");
+  expect(status([...spawn, ...wait('<task-result id="um" status="completed">')])).toBe("running");
+  expect(status([...spawn, ...wait('<task-result id="um-2" status="completed">')])).toBe("completed");
 });

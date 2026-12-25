@@ -134,6 +134,41 @@ pub(super) fn sessions(home: &Path, roots: &Roots, unreadable: &mut usize) -> Ve
     }
 }
 
+/// Uma subconversa ([`children`]).
+pub(super) struct Child {
+    pub id: String,
+    pub parent: String,
+    pub title: Option<String>,
+    pub path: PathBuf,
+}
+
+/// As subconversas de `root` (`parent_conversation_id`) que já têm transcript, com as delas, até `depth` níveis.
+pub(super) fn children(home: &Path, root: &str, depth: usize) -> Vec<Child> {
+    let db = home.join("conversation_summaries.db");
+    if !safe_id(root) || !db.is_file() {
+        return Vec::new();
+    }
+    let mut rows = read_db(&db).unwrap_or_else(|e| {
+        tracing::debug!("subconversas do Antigravity em {}: {e}", db.display());
+        Vec::new()
+    });
+    let mut out = Vec::new();
+    let mut parents = vec![root.to_owned()];
+    for _ in 0..depth {
+        let (found, rest): (Vec<_>, Vec<_>) = rows.into_iter().partition(|row| row.parent.as_ref().is_some_and(|p| parents.contains(p)));
+        rows = rest;
+        if found.is_empty() {
+            break;
+        }
+        parents = found.iter().map(|row| row.id.clone()).collect();
+        out.extend(found.into_iter().filter_map(|row| {
+            let path = transcript(home, &row.id);
+            path.is_file().then(|| Child { id: row.id, parent: row.parent.unwrap_or_default(), title: row.title, path })
+        }));
+    }
+    out
+}
+
 struct DbRow {
     id: String,
     title: Option<String>,

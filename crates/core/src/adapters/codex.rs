@@ -310,8 +310,31 @@ fn item_call(item: &Value) -> Option<(&'static str, String, Value)> {
         }
         "file_change" | "fileChange" => ("files", "file_change".into(), file_changes(&item["changes"])),
         "web_search" | "webSearch" => ("search", "web_search".into(), json!({ "query": item["query"] })),
+        // Os dois jeitos de dizer que um subagent nasceu. Com o nome e os campos da ferramenta do Codex; `threads` diz
+        // quais sessões são as dele.
+        "collab_tool_call" | "collabAgentToolCall" if matches!(item["tool"].as_str(), Some("spawn_agent" | "spawnAgent")) => {
+            let threads = either(item, "receiver_thread_ids", "receiverThreadIds");
+            ("spawn", "spawn_agent".into(), json!({ "message": item["prompt"], "threads": threads }))
+        }
+        "subAgentActivity" if item["kind"] == "started" => {
+            ("spawn", "spawn_agent".into(), json!({ "task_name": item["agentPath"], "threads": [item["agentThreadId"]] }))
+        }
         _ => return None,
     })
+}
+
+/// Marca as threads da chamada como vistas; `false`: todas já eram, e a chamada já está na conversa.
+fn new_threads(input: &Value, state: &mut ParseState) -> bool {
+    let threads: Vec<&str> = input["threads"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let new = threads.iter().filter(|t| state.spawned.insert((**t).to_owned())).count();
+    threads.is_empty() || new > 0
+}
+
+/// A resposta de uma chamada que abriu subagents: o que o Codex diz de cada um. Ela só confirma o começo.
+fn spawn_states(item: &Value) -> String {
+    let states = either(item, "agents_states", "agentsStates").as_object();
+    let messages = states.into_iter().flatten().filter_map(|(_, state)| state["message"].as_str());
+    messages.filter(|m| !m.trim().is_empty()).collect::<Vec<_>>().join("\n\n")
 }
 
 /// Os arquivos de uma edição como `{path, kind, added?, removed?}`. A sessão viva manda o tipo dentro de um objeto e o
@@ -351,6 +374,10 @@ fn item_started(item: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> 
     if kind == "search" && item["query"].as_str().is_none_or(|q| q.trim().is_empty()) {
         return Some(Vec::new());
     }
+    // O subagent que ainda não tem thread espera o fim da chamada: é por ela que o app abre a conversa dele.
+    if kind == "spawn" && (input["threads"].as_array().is_none_or(Vec::is_empty) || !new_threads(&input, state)) {
+        return Some(Vec::new());
+    }
     state.calls.insert(id.clone());
     Some(vec![EventKind::ToolCall { id: Some(id), name, input, parent: None }])
 }
@@ -360,6 +387,9 @@ fn item_completed(item: &Value, state: &mut ParseState) -> Option<Vec<EventKind>
     let (kind, name, input) = item_call(item)?;
     let id = str_field(&item["id"]);
     let mut out = Vec::new();
+    if kind == "spawn" && !new_threads(&input, state) && !id.as_ref().is_some_and(|id| state.calls.contains(id)) {
+        return Some(out);
+    }
     if !id.as_ref().is_some_and(|id| state.calls.remove(id)) {
         out.push(EventKind::ToolCall { id: id.clone(), name, input, parent: None });
     }
@@ -375,6 +405,7 @@ fn item_completed(item: &Value, state: &mut ParseState) -> Option<Vec<EventKind>
             tool_result_of(id, if failed { &item["error"] } else { &item["result"] }, failed, None)
         }
         "search" => tool_result_of(id, &item["results"], failed, None),
+        "spawn" => tool_result(id, &spawn_states(item), failed, None, Vec::new()),
         // O que mudou já está na chamada.
         _ => tool_result(id, "", failed, None, Vec::new()),
     });

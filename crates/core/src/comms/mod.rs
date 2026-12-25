@@ -863,6 +863,42 @@ pub fn task_view(task: &Task, tree: &[Task], mut messages: Vec<AgentMessage>) ->
     CommsView { node, parents, children, messages }
 }
 
+/// Põe na comunicação de uma tarefa os subagentes que a CLI dela abriu, depois das subtarefas. Os que outro subagente
+/// abriu ficam só na árvore ([`add_subagents_to_tree`]).
+pub fn add_subagents(view: &mut CommsView, agent: AgentKind, subagents: &[crate::sessions::subagents::CliSubagent]) {
+    let parent = view.node.clone();
+    view.children.extend(subagents.iter().filter(|s| s.parent.is_none()).map(|s| AgentLink {
+        parent: parent.clone(),
+        child: Some(session(agent, &s.id)),
+        kind: LinkKind::Subagent,
+        confidence: Confidence::Exact,
+        label: s.title.clone().or_else(|| s.name.clone()),
+        agent_type: s.agent_type.clone(),
+        prompt: None,
+        prompt_state: ContentState::Missing,
+        created_at: s.started_at,
+    }));
+}
+
+/// Os mesmos subagentes na árvore, debaixo da tarefa `task` (ou do subagente que abriu cada um).
+pub fn add_subagents_to_tree(tree: &mut CommsTree, task: Uuid, agent: AgentKind, subagents: &[crate::sessions::subagents::CliSubagent]) {
+    let root = NodeRef::Task { id: task };
+    let Some(base) = tree.nodes.iter().find(|n| n.node == root).map(|n| n.depth) else { return };
+    let mut depths: HashMap<&str, u32> = HashMap::new();
+    for s in subagents {
+        if tree.nodes.len() >= MAX_TREE_NODES {
+            tree.truncated = true;
+            return;
+        }
+        let (parent, depth) = match s.parent.as_deref().and_then(|p| Some((p, *depths.get(p)?))) {
+            Some((parent, depth)) => (session(agent, parent), depth + 1),
+            None => (root.clone(), base + 1),
+        };
+        depths.insert(&s.id, depth);
+        tree.nodes.push(TreeNode { node: session(agent, &s.id), parent: Some(parent), label: s.title.clone().or_else(|| s.name.clone()), depth });
+    }
+}
+
 /// As entregas de subtarefas de uma árvore, pelo log das tarefas: cada item é o relatório final da filha para
 /// quem a invocou. Uma entrega repetida (a CLI caiu antes de confirmar) é uma mensagem só, com o último envio.
 pub fn delivery_messages(tree: &[Task], events: &[TaskEvent], deliveries: &[Delivery]) -> Vec<AgentMessage> {

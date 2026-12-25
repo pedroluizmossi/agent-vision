@@ -353,6 +353,8 @@ pub struct ParseState {
     step: Option<u64>,
     /// Chamadas de ferramenta já mostradas e ainda sem resultado (Codex).
     calls: std::collections::HashSet<String>,
+    /// Codex: as threads dos subagents que já apareceram. O mesmo começo pode vir em dois tipos de item.
+    spawned: std::collections::HashSet<String>,
     /// Comandos que a CLI passou para o segundo plano e ainda não acabaram (Oh My Pi).
     jobs: std::collections::HashSet<String>,
     /// Os comandos rodando e a saída deles, para o app.

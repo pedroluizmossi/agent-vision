@@ -101,7 +101,7 @@ impl Feature {
             Feature::BlockingQuestion => "Pergunta que para o turno até a resposta",
             Feature::ReadOnlyTools => "Ferramentas do agent-vision em só leitura",
             Feature::LoginCheck => "Conferir o login",
-            Feature::Subagents => "Árvore de subagents da CLI",
+            Feature::Subagents => "Subagents da CLI: estado e conversa de cada um",
             Feature::TerminalState => "Estado das sessões do terminal",
             Feature::McpStatus => "Ver quais servidores MCP do usuário conectaram",
             Feature::SideQuestion => "Pergunta paralela, sem parar o trabalho",
@@ -209,12 +209,12 @@ fn claude(feature: Feature) -> Answer {
         | Feature::BlockingQuestion
         | Feature::ReadOnlyTools
         | Feature::LoginCheck
-        | Feature::Subagents
         | Feature::TerminalState
         | Feature::McpStatus
         | Feature::SideQuestion
         | Feature::RewindConversation
         | Feature::ForkConversation => YES,
+        Feature::Subagents => answer(Native, "Nas tarefas, nos chats e nas sessões do terminal. Conferido com a 2.1.358."),
         Feature::Plan => answer(Native, "Pela ferramenta `update_plan` do agent-vision, sempre carregada: a da CLI fica atrás de uma busca que o agent não faz sozinho (conferido com a 2.1.358). Tarefa só leitura não a recebe."),
         Feature::RewindFiles => answer(Native, "Voltam os arquivos que as ferramentas de edição da CLI mudaram ou criaram, inteiros: uma edição sua neles desde então se perde. O que um comando mudou fica."),
         Feature::ContextBreakdown => answer(Available, "Controle `get_context_usage`. Respondeu na 2.1.357, com MCP, skills e o resto em separado."),
@@ -240,11 +240,11 @@ fn codex(feature: Feature) -> Answer {
         | Feature::RegisteredQuestion
         | Feature::ReadOnlyTools
         | Feature::LoginCheck
-        | Feature::Subagents
         | Feature::TerminalState
         | Feature::McpStatus
         | Feature::RewindConversation
         | Feature::ForkConversation => YES,
+        Feature::Subagents => answer(Native, "Nas sessões do terminal, com registros reais. Nas tarefas e nos chats, pelo esquema do `app-server` 0.179.0 e com registros de teste: falta conferir com uma execução real."),
         Feature::Plan => answer(Native, "A ferramenta `update_plan` vem desligada na 0.179.0; o daemon a liga e orienta o agent a usá-la em trabalho com várias etapas. Conferido só até o pedido ao provedor, sem uma resposta real do modelo."),
         Feature::PartialThinking => answer(Available, "O resumo do raciocínio aparece inteiro, quando acaba. Os pedaços chegam em `item/reasoning/summaryTextDelta`."),
         Feature::BlockingQuestion => answer(Available, "Pedido `item/tool/requestUserInput`, experimental. Não testado aqui."),
@@ -269,9 +269,9 @@ fn omp(feature: Feature) -> Answer {
         | Feature::ContextPercent
         | Feature::ChoicesAtTurnEnd
         | Feature::ReadOnlyTools
-        | Feature::Subagents
         | Feature::TerminalState
         | Feature::ForkConversation => YES,
+        Feature::Subagents => answer(Native, "Nas tarefas, nos chats e nas sessões do terminal. Conferido com a 19.8.6."),
         Feature::Plan => answer(Native, "O daemon orienta o agent a usar a ferramenta `todo` em trabalho com várias etapas; no teste, ele não montou o plano sem a orientação."),
         Feature::StopCommand => answer(
             Adapted,
@@ -320,7 +320,7 @@ fn agy(feature: Feature) -> Answer {
             "A CLI diz a tentativa e o motivo, não o máximo nem a hora da próxima. Conferido com a conexão cortada; um erro do \
              servidor do modelo (5xx, limite de uso) não foi testado.",
         ),
-        Feature::Subagents => answer(Adapted, "As ferramentas do subagent aparecem dentro da chamada que o abriu. A árvore das sessões abertas no terminal não."),
+        Feature::Subagents => answer(Adapted, "Nas tarefas e nos chats. Conferido com a 1.6.4. Nas sessões abertas no terminal, não."),
         Feature::TerminalState => answer(Missing, "A ponte só vê as conversas que ela mesma abre."),
         Feature::SideQuestion => answer(Adapted, "A pergunta vai a uma cópia só leitura da conversa, apagada no fim."),
         Feature::RewindFiles => answer(Native, "Voltam os arquivos que as ferramentas de edição da CLI mudaram ou criaram, inteiros: uma edição sua neles desde então se perde. O que um comando mudou fica."),

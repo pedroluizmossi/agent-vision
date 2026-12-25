@@ -175,11 +175,15 @@ fn subagent_segura_o_turno_e_aparece_dentro_da_chamada_que_o_abriu() {
     let mut t = translator(false, false);
     t.sending(Sent::Turn);
     t.update(MAIN, &running(&[(0, user())]));
+    // Sem a conversa dele ainda, a linha espera.
+    assert!(t.update(MAIN, &running(&[(2, tool("GENERIC", "GENERATING", "invoke_subagent", json!({ "Prompt": "conte" })))])).is_empty());
     let mut spawn = tool("INVOKE_SUBAGENT", "DONE", "invoke_subagent", json!({ "Prompt": "conte" }));
     spawn["invokeSubagent"] = json!({ "results": [{ "conversationId": CHILD }] });
     let opened = t.update(MAIN, &running(&[(2, spawn)]));
     assert!(opened.contains(&Act::Follow(CHILD.into())));
     assert_eq!(lines(&opened).iter().map(|l| l["step_update"]["state"].clone()).collect::<Vec<_>>(), ["ACTIVE"]);
+    // É por aqui que o app acha a conversa dele.
+    assert_eq!(lines(&opened)[0]["step_update"]["tool_info"]["parameters"]["conversationIds"], json!([CHILD]));
     // O pai para para esperar: não é o fim do turno.
     assert!(t.update(MAIN, &state("IDLE", false, &[])).is_empty());
     let mut command = tool("RUN_COMMAND", "DONE", "run_command", json!({ "CommandLine": "ls" }));

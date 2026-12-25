@@ -39,6 +39,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/tasks/{id}/events", get(task_events))
         .route("/api/tasks/{id}/export", get(export_task))
         .route("/api/tasks/{id}/tree", get(task_tree))
+        .route("/api/tasks/{id}/subagents", get(cli_subagents))
+        .route("/api/tasks/{id}/subagents/{subagent}", get(cli_subagent_conversation))
         .route("/api/tasks/{id}/cancel", post(cancel_task))
         .route("/api/tasks/{id}/start-now", post(start_now))
         .route("/api/tasks/{id}/retry", post(retry_task))
@@ -882,6 +884,19 @@ async fn move_to_background(State(s): State<AppState>, caller: Caller, Path(id):
     }
     s.manager.move_to_background(id).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Os subagentes que a CLI abriu na tarefa, com o estado e a última ação. Vem do histórico dela, sem o índice.
+async fn cli_subagents(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(blocking(&s.manager, move |m| m.cli_subagents(id)).await)
+}
+
+/// A conversa de um subagente da tarefa, no formato da conversa de uma sessão.
+async fn cli_subagent_conversation(State(s): State<AppState>, Path((id, subagent)): Path<(Uuid, String)>) -> ApiResult {
+    match blocking(&s.manager, move |m| m.cli_subagent_conversation(id, &subagent)).await? {
+        Some(events) => Ok(Json(events).into_response()),
+        None => Err(error(StatusCode::NOT_FOUND, "subagente não encontrado nesta tarefa").into()),
+    }
 }
 
 /// O comando em segundo plano e o fim da saída dele (ADR 0063). Só o token mestre: a saída pode ter qualquer coisa.

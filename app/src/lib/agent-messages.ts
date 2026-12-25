@@ -99,7 +99,7 @@ const isEncrypted = (text: string | null) => !!text && /^gAAAA[\w-]{20,}/.test(t
 
 /**
  * Lê uma chamada de ferramenta de comunicação: `SendMessage` e `Agent`/`Task` (Claude Code),
- * `send_message` e `spawn_agent` (Codex), `vibe_send`, `vibe_spawn`, `task` e `write` em `agent://<nome>`
+ * `send_message` e `spawn_agent` (Codex), `invoke_subagent` (Antigravity), `vibe_send`, `vibe_spawn`, `task` e `write` em `agent://<nome>`
  * (Oh My Pi). Outras ferramentas devolvem `null`.
  */
 export function agentToolCall(name: string, input: unknown): AgentToolCall | null {
@@ -142,6 +142,16 @@ export function agentToolCall(name: string, input: unknown): AgentToolCall | nul
         encrypted: isEncrypted(message),
       };
     }
+    case "invoke_subagent":
+      return {
+        kind: "spawn",
+        names: [],
+        agentType: str(args.TypeName),
+        description: str(args.Role),
+        prompt: str(args.Prompt),
+        worker: false,
+        encrypted: false,
+      };
     case "vibe_spawn":
       return { kind: "spawn", names: [str(args.name)].filter((n): n is string => !!n), agentType: str(args.cli), description: null, prompt: str(args.prompt), worker: true, encrypted: false };
     case "task": {

@@ -1899,6 +1899,42 @@ impl Store {
         Ok(tasks.into_iter().filter(|t| !t.status.is_idle() || t.finished_at.unwrap_or(t.created_at) >= since).collect())
     }
 
+    /// O que o log diz dos subagentes da CLI depois do evento `after`, na ordem ([`SubagentTrace`]). Só os campos usados.
+    pub(crate) fn subagent_traces_after(&self, task_id: Uuid, after: u64) -> anyhow::Result<Vec<SubagentTrace>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare_cached(
+            "SELECT json_extract(data, '$.type'), COALESCE(json_extract(data, '$.session_id'), json_extract(data, '$.id')),
+                    json_extract(data, '$.input.conversationIds'), json_extract(data, '$.ts'), json_extract(data, '$.is_error'),
+                    substr(json_extract(data, '$.output'), 1, 40)
+             FROM events WHERE task_id = ?1 AND seq > ?2
+               AND (json_extract(data, '$.type') IN ('session_started', 'tool_result')
+                    OR (json_extract(data, '$.type') = 'tool_call' AND json_extract(data, '$.name') = 'invoke_subagent'))
+             ORDER BY seq",
+        )?;
+        let rows = stmt.query_map(params![task_id.to_string(), after as i64], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?,
+                r.get::<_, Option<String>>(3)?, r.get::<_, Option<bool>>(4)?, r.get::<_, Option<String>>(5)?))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (kind, id, opened, ts, is_error, output) = row?;
+            let Some(id) = id else { continue };
+            match (kind.as_str(), utc(ts)) {
+                ("session_started", _) => out.push(SubagentTrace::Session(id)),
+                ("tool_call", _) => {
+                    let sessions = opened.and_then(|o| serde_json::from_str(&o).ok()).unwrap_or_default();
+                    out.push(SubagentTrace::Opened { call: id, sessions });
+                }
+                // A resposta do Claude Code que só avisa o começo não encerra ninguém.
+                (_, Some(at)) if !output.unwrap_or_default().trim_start().starts_with("Async agent launched") => {
+                    out.push(SubagentTrace::Answered { call: id, at, failed: is_error == Some(true) });
+                }
+                _ => {}
+            }
+        }
+        Ok(out)
+    }
+
     /// O último evento da tarefa com esta tag `type` do [`crate::model::EventKind`] (`terminal`,
     /// `session_started`...), sem ler os outros.
     pub fn last_event_of_type(&self, task_id: Uuid, kind: &str) -> anyhow::Result<Option<TaskEvent>> {
@@ -1908,6 +1944,17 @@ impl Store {
             params![task_id.to_string(), kind],
         )
     }
+}
+
+/// Um evento do log que ajuda a acompanhar os subagentes da CLI ([`Store::subagent_traces_after`]).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum SubagentTrace {
+    /// A CLI abriu esta sessão.
+    Session(String),
+    /// A chamada abriu estas conversas (Antigravity).
+    Opened { call: String, sessions: Vec<String> },
+    /// A chamada teve resposta.
+    Answered { call: String, at: DateTime<Utc>, failed: bool },
 }
 
 /// Sessão no índice ([`Store::indexed_session`]).

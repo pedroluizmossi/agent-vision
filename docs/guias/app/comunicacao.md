@@ -19,7 +19,8 @@ A aba **Comunicação** fica na [sessão local](sessoes.md), ao lado de **Conver
 
 - quem criou aquele agent;
 - os subagentes, teammates (agent teams do Claude Code) e subtarefas que ele criou, com o tipo, o
-  rótulo e o tipo de agent;
+  rótulo e o tipo de agent. Na tarefa, o nome de um [subagente da CLI](tarefa.md#subagentes-da-cli) abre a conversa dele; as
+  mensagens entre os dois não aparecem no fio;
 - a árvore inteira, com o agent de cada nó e quantas mensagens ele trocou;
 - o fio de mensagens como um chat em grupo, em ordem de horário.
 

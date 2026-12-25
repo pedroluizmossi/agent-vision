@@ -162,6 +162,8 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   leitura: nunca escreva nessas pastas.** As exceções são o statusline (`statusline.rs`) e ligar as CLIs ao
   agent-vision (`cli_link.rs`), e só a pedido do usuário. `session_folders` olha fora dos projetos só atrás do caminho e da
   data, para o assistente de configuração sugerir pastas (rota só do token mestre).
+- `sessions/subagents.rs` + `manager/cli_subagents.rs` (ADR 0070): os subagentes que a CLI abriu numa tarefa, lidos do histórico a
+  partir da sessão dela. **É só para mostrar: não passa pelo índice nem pelo uso**, e um subagente só abre pelo id que saiu da lista.
 - `connections.rs` (ADR 0013): conexões, os servidores MCP do usuário. **A credencial é só referência**
   (variável do daemon ou comando), nunca o valor. A tarefa guarda a lista de nomes resolvida no envio
   (`resolve`); a definição vem do cadastro na hora da chamada. O que vem de bundle entra desligado.

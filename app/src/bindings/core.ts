@@ -703,6 +703,44 @@ export type CliStatus = { provider: BuiltinProvider, binary: string,
 path: string | null, };
 
 /**
+ * Um subagente da CLI numa tarefa (`GET /api/tasks/{id}/subagents`).
+ */
+export type CliSubagent = { 
+/**
+ * Id da sessão dele na CLI: é por ele que a conversa abre.
+ */
+id: string, 
+/**
+ * O subagente que o abriu; `None` quando foi o agent da tarefa.
+ */
+parent: string | null, 
+/**
+ * A chamada de ferramenta que o abriu, quando a CLI diz (Claude Code e Antigravity).
+ */
+call_id: string | null, 
+/**
+ * O nome com que o agent o chama (Codex, Oh My Pi).
+ */
+name: string | null, 
+/**
+ * O que ele foi fazer, ou o nome.
+ */
+title: string | null, agent_type: string | null, model: string | null, state: CliSubagentState, started_at: string | null, 
+/**
+ * O horário do fim da conversa dele. Não é o do arquivo: o Oh My Pi volta a gravar ali quando a sessão principal fecha.
+ */
+last_event_at: string, 
+/**
+ * A última coisa que ele fez.
+ */
+last: ActiveLine | null, };
+
+/**
+ * O que se sabe do trabalho de um subagente.
+ */
+export type CliSubagentState = "running" | "completed" | "failed" | "stopped";
+
+/**
  * Como a ligação entre as pontas foi feita.
  */
 export type CommsConfidence = "exact" | "inferred" | "unresolved";
