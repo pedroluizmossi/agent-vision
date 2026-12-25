@@ -52,9 +52,13 @@ const answer = async (button: string) => {
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 };
 
-async function renderScreen() {
-  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/agents"] }));
+async function renderScreen(start = "/agents") {
+  const router = createAppRouter(createMemoryHistory({ initialEntries: [start] }));
   render(<QueryClientProvider client={client()}><RouterProvider router={router} /></QueryClientProvider>);
+  if (start !== "/agents") {
+    await screen.findByRole("button", { name: "Novo trabalho" });
+    await router.navigate({ to: "/agents" });
+  }
   await waitFor(() => expect(name().value).toBe("Revisor"));
   return router;
 }
@@ -92,6 +96,33 @@ test("criar um preset com edição pendente pergunta antes", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Novo preset" }));
   await answer("Descartar");
   await waitFor(() => expect(name().value).toBe(""));
+});
+
+// Sem edição, a cópia abre direto: coberto em `preset-actions.agent.test.tsx`.
+test("duplicar com edição pendente cria a cópia e pergunta antes de abri-la", async () => {
+  const presets = [reviewer, builder];
+  vi.spyOn(api, "presets").mockImplementation(async () => [...presets]);
+  const duplicate = vi.spyOn(api, "duplicatePreset").mockImplementation(async () => {
+    const n = presets.length - 1;
+    const copy: Preset = { ...reviewer, id: `copia-${n}`, name: `Revisor (cópia ${n})` };
+    presets.push(copy);
+    return copy;
+  });
+  // O editor assume a ação do host do shell por montar depois dele. No app é sempre assim; aqui, com a tela já carregada
+  // por outro teste, abrir direto em `/agents` montaria os dois juntos.
+  await renderScreen("/");
+  type("Revisor novo");
+  fireEvent.click(screen.getByRole("button", { name: "Duplicar" }));
+  await answer("Continuar editando");
+  expect(duplicate).toHaveBeenCalledExactlyOnceWith("rev");
+  expect(await screen.findByRole("option", { name: /Revisor \(cópia 1\)/ })).toBeTruthy();
+  expect(screen.getByRole("form", { name: "Preset Revisor" })).toBeTruthy();
+  expect(name().value).toBe("Revisor novo");
+
+  fireEvent.click(screen.getByRole("button", { name: "Duplicar" }));
+  await answer("Descartar");
+  await waitFor(() => expect(name().value).toBe("Revisor (cópia 2)"));
+  expect(screen.getByRole("form", { name: "Preset Revisor (cópia 2)" })).toBeTruthy();
 });
 
 test("sem edição, ou com ela desfeita, trocar e criar não perguntam", async () => {

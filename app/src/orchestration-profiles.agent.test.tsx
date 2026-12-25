@@ -1,6 +1,7 @@
 // O diálogo de perfis de orquestração: confirmar antes de apagar, ids de etapa únicos, erro no formulário e textos por idioma.
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { toast } from "@ui-sdk/react/toast";
 import i18n from "i18next";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type Bot, type OrchestrationProfile, type OrchestrationStage } from "@/api";
@@ -62,6 +63,20 @@ test("apagar um perfil pede confirmação, e cancelar não apaga", async () => {
   expect(remove).not.toHaveBeenCalled();
   fireEvent.click((await ask()).getByRole("button", { name: "Apagar" }));
   await waitFor(() => expect(remove).toHaveBeenCalledWith("meu"));
+});
+
+test("a falha ao apagar um perfil avisa com o motivo, e ele continua na lista", async () => {
+  vi.spyOn(api, "deleteOrchestrationProfile").mockRejectedValue(new Error("perfil em uso por um plano"));
+  const error = vi.spyOn(toast, "error");
+  const dialog = await open();
+  fireEvent.click(await dialog.findByRole("button", { name: "Apagar o perfil Meu fluxo" }));
+  const confirm = within(await screen.findByRole("alertdialog", { name: "Apagar o perfil Meu fluxo?" }));
+  fireEvent.click(confirm.getByRole("button", { name: "Apagar" }));
+  await waitFor(() => expect(error).toHaveBeenCalledWith("Não foi possível apagar o perfil", { description: "perfil em uso por um plano" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(dialog.getByText("Meu fluxo")).toBeTruthy();
+  // Dá para tentar de novo.
+  await waitFor(() => expect(dialog.getByRole("button", { name: "Apagar o perfil Meu fluxo" })).toHaveProperty("disabled", false));
 });
 
 test.each([[["Primeira"]], [["Segunda"]], [["Segunda", "Primeira"]]])("tirar %j e adicionar etapas mantém os ids únicos e salva", async (gone) => {
