@@ -1179,6 +1179,7 @@ mod tests {
             queue: Vec::new(),
             questions: Vec::new(),
             panel_answers: Vec::new(),
+            github_links: Vec::new(),
             closed_at: None,
             commented_at: None,
             terminal: None,

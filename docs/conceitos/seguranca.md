@@ -154,6 +154,8 @@ continuam confiáveis dentro da autonomia escolhida.
   pasta da tarefa, na dos anexos dela ou na da conversa dela no Antigravity (`brain/<sessão>`), sem seguir links, fora de
   `.git`, até 10 MB e conferida pelos bytes. Caminho de rede nem é tocado
   (`crates/core/src/manager/local_images.rs`).
+- A **imagem local citada na resposta** só abre da pasta da tarefa ou da pasta de anexos dela, sem seguir links e conferida
+  pelos bytes (`file-image`). Um caminho de fora, como `/tmp`, não é lido.
 - Um **serviço** só roda com a pasta e o `env_file` dentro do projeto.
 
 ### Conteúdo não confiável

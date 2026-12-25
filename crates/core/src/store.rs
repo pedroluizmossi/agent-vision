@@ -368,6 +368,9 @@ struct UserFields {
     questions: Vec<crate::questions::AgentQuestion>,
     #[serde(default)]
     panel_answers: Vec<crate::panels::PanelAnswer>,
+    /// Do daemon e do usuário, por fora do turno.
+    #[serde(default)]
+    github_links: Vec<crate::github_links::GithubLink>,
     #[serde(default)]
     source: Option<crate::model::WorkItemRef>,
     #[serde(default)]
@@ -443,6 +446,7 @@ fn keep_user_fields(conn: &Connection, task: &mut Task) -> anyhow::Result<()> {
         task.queue = user.queue;
         task.questions = user.questions;
         task.panel_answers = user.panel_answers;
+        task.github_links = user.github_links;
         task.spec.source = user.source;
         task.spec.related = user.related;
         task.commented_at = user.commented_at;
@@ -653,6 +657,8 @@ impl Store {
              CREATE INDEX IF NOT EXISTS tasks_cwd_origin ON tasks(COALESCE(json_extract(data, '$.origin_dir'), json_extract(data, '$.cwd')));
              CREATE INDEX IF NOT EXISTS tasks_parent ON tasks(json_extract(data, '$.parent_id'));
              CREATE INDEX IF NOT EXISTS tasks_source ON tasks(json_extract(data, '$.source.id'));
+             CREATE INDEX IF NOT EXISTS tasks_github_links ON tasks(created_at)
+                 WHERE json_extract(data, '$.github_links') IS NOT NULL;
              CREATE INDEX IF NOT EXISTS tasks_related ON tasks(json_array_length(data, '$.related'));
              -- Envio idempotente: um `client_ref` só aparece numa tarefa, também sob concorrência.
              CREATE UNIQUE INDEX IF NOT EXISTS tasks_client_ref ON tasks(json_extract(data, '$.client_ref'))
@@ -1871,6 +1877,26 @@ impl Store {
             "SELECT data FROM events WHERE task_id = ?1 AND seq > ?2 ORDER BY seq",
             params![task_id.to_string(), after],
         )
+    }
+
+    /// Os eventos que podem ligar um pull request ou uma issue à conversa ([`crate::github_links::detect`]), sem ler os outros.
+    pub(crate) fn events_about_github(&self, task_id: Uuid) -> anyhow::Result<Vec<TaskEvent>> {
+        json_rows(
+            &self.read(),
+            "SELECT data FROM events WHERE task_id = ?1 AND (data LIKE '%github.com/%' OR data LIKE '%pr create%'
+                 OR data LIKE '%issue create%' OR data LIKE '%create_pull_request%' OR data LIKE '%create_issue%') ORDER BY seq",
+            params![task_id.to_string()],
+        )
+    }
+
+    /// As tarefas com vínculos do GitHub e atividade desde `since`, das mais novas às mais antigas.
+    pub(crate) fn tasks_with_github_links(&self, since: DateTime<Utc>) -> anyhow::Result<Vec<Task>> {
+        let tasks: Vec<Task> = json_rows(
+            &self.read(),
+            "SELECT data FROM tasks WHERE json_extract(data, '$.github_links') IS NOT NULL ORDER BY created_at DESC",
+            [],
+        )?;
+        Ok(tasks.into_iter().filter(|t| !t.status.is_idle() || t.finished_at.unwrap_or(t.created_at) >= since).collect())
     }
 
     /// O último evento da tarefa com esta tag `type` do [`crate::model::EventKind`] (`terminal`,

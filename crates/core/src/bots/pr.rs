@@ -54,7 +54,7 @@ pub fn parse_url(input: &str) -> Result<PullRef, String> {
     }
 }
 
-fn build_ref(owner: &str, repo: &str, number: &str) -> Option<PullRef> {
+pub(crate) fn build_ref(owner: &str, repo: &str, number: &str) -> Option<PullRef> {
     if !valid_owner(owner) || !valid_repo(repo) {
         return None;
     }

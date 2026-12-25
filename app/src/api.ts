@@ -156,6 +156,7 @@ import type {
   TaskSpec,
   TaskStatus,
   TaskTemplate,
+  GithubLink,
   TaskPull,
   TaskWorktree,
   TemplateInput,
@@ -442,6 +443,7 @@ export type {
   TaskSpec,
   TaskStatus,
   TaskTemplate,
+  GithubLink,
   TaskPull,
   TaskWorktree,
   TemplateInput,
@@ -697,6 +699,8 @@ export interface SystemInfo {
   agent_plan?: boolean;
   /** As tarefas do usuário aprendem a deixar perguntas para ele (`AV_AGENT_QUESTIONS`). */
   agent_questions?: boolean;
+  /** Os PRs e as issues do GitHub entram sozinhos na conversa (`AV_GITHUB_LINKS`). */
+  github_links?: boolean;
   /** Quantas vezes seguidas o daemon pede a correção de um painel (`AV_PANEL_FIXES`; 0: nunca). */
   panel_fixes?: number;
   /** Biblioteca de skills (`AV_SKILLS_DIR` ou `skills` ao lado do banco). */
@@ -1888,8 +1892,8 @@ export const api = {
     request<WorkItem>(`/projects/${projectId}/work-items/${encodeURIComponent(id)}?provider=${encodeURIComponent(provider)}`),
   workItemImage,
   taskRemoteImage,
-  taskFileImage: async (id: string, path: string): Promise<Blob> => {
-    const resp = await fetch(`${base()}/tasks/${id}/file-image?${new URLSearchParams({ path })}`, { headers: await authHeaders() });
+  taskFileImage: async (id: string, path: string, attachments = false): Promise<Blob> => {
+    const resp = await fetch(`${base()}/tasks/${id}/file-image?${new URLSearchParams({ path, ...(attachments ? { attachments: "true" } : {}) })}`, { headers: await authHeaders() });
     if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
     return resp.blob();
   },
@@ -2052,6 +2056,10 @@ export const api = {
   linkTaskPull: (id: string, reference: string) =>
     request<Task>(`/tasks/${id}/pull/link`, { method: "POST", body: JSON.stringify({ reference }) }),
   refreshTaskPull: (id: string) => request<Task>(`/tasks/${id}/pull/refresh`, { method: "POST" }),
+  /** Liga um PR ou issue do GitHub à conversa, ou o tira dela (ADR 0069). */
+  setGithubLink: (id: string, url: string, linked: boolean) =>
+    request<Task>(`/tasks/${id}/github-links`, { method: "PUT", body: JSON.stringify({ url, linked }) }),
+  refreshGithubLinks: (id: string) => request<Task>(`/tasks/${id}/github-links/refresh`, { method: "POST" }),
   /** Manda ao agent, na conversa, os checks do pull request que falharam. */
   fixTaskPull: (id: string) => request<Task>(`/tasks/${id}/pull/fix`, { method: "POST" }),
   terminals: () => request<TerminalInfo[]>("/terminals"),

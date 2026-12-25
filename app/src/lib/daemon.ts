@@ -125,6 +125,7 @@ export {
   useMergeWorktree,
   useTaskPull,
   usePullLink,
+  useGithubLinks,
   useDiscardWorktree,
   useDeleteTask,
 } from "./daemon/mutations";

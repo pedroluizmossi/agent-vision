@@ -102,6 +102,7 @@ impl Manager {
     /// `check_panels`: falso depois de uma correção que não terminou, que não se tenta de novo sozinha.
     pub(super) fn turn_ended_with(&self, task: &Task, work_done: bool, check_panels: bool) {
         self.settled(task, work_done);
+        self.github_links_after_turn(task.id);
         self.deliver(task.id);
         if check_panels {
             self.fix_panel(task);

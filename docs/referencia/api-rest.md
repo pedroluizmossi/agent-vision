@@ -271,6 +271,8 @@ Só `agent`, `prompt` e `cwd` são obrigatórios.
 | POST | `/api/tasks/{id}/pull/link` | Vincula um PR aberto do mesmo repositório pelo número ou URL, com `{"reference":"#42"}`. Aceita tarefa sem PR ou com PR fechado, em repouso e com worktree ativa. Devolve a tarefa sem publicar mudanças. O campo `pull.linked` vale `true` até a primeira publicação. Só com o token mestre. |
 | POST | `/api/tasks/{id}/pull/refresh` | Consulta agora o estado (`open`, `merged`, `closed`) e os checks do PR (`checks: {passed, failed, pending, failing: [{name, url?}]}`) e devolve a tarefa. Com um turno em andamento, devolve a tarefa sem gravar. Só com o token mestre. |
 | POST | `/api/tasks/{id}/pull/fix` | Consulta o PR e manda ao agent, na conversa, os checks que falharam; devolve a tarefa com o turno aberto. 400 se nenhum check falhou; 409 com o PR encerrado. Só com o token mestre. |
+| PUT | `/api/tasks/{id}/github-links` | Vincula à conversa um pull request ou uma issue do GitHub (`{"url": "https://github.com/dono/repo/pull/42", "linked": true}`) ou o tira (`linked: false`; a detecção não o traz de volta). Devolve a tarefa, com a lista em `github_links`. 400 se o endereço não for de um PR ou de uma issue. Só com o token mestre. |
+| POST | `/api/tasks/{id}/github-links/refresh` | Consulta agora no GitHub o título, o estado e os checks dos vínculos e devolve a tarefa. Só com o token mestre. |
 | GET | `/api/worktrees` | Worktrees abertas `{open: [{task, size_bytes, size_partial}], orphans: [pasta]}`. |
 | GET | `/api/worktrees/checks` | O que o merge de cada worktree aberta (as 50 mais novas) encontraria agora, simulado sem gravar nada: `[{task_id, repo, check, error}]`, com `check` = `{paths, files, additions, deletions, target_branch, conflicts, local_changes}` ou `null` e o motivo em `error`. Só o token mestre. |
 
@@ -280,7 +282,7 @@ Regras de caminho e limites em [Arquivos da tarefa](../guias/arquivos-da-tarefa.
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/tasks/{id}/file-image?path=` | Imagem da pasta da tarefa (PNG, JPEG, GIF, WebP, AVIF ou SVG, até 10 MiB; SVG até 5 MiB), só com o token mestre. |
+| GET | `/api/tasks/{id}/file-image?path=` | Imagem da pasta da tarefa (PNG, JPEG, GIF, WebP, AVIF ou SVG, até 10 MiB; SVG até 5 MiB), só com o token mestre. Com `attachments=true`, o caminho parte da pasta de anexos da tarefa. |
 | GET | `/api/tasks/{id}/files?path=` | Lista uma pasta da tarefa como `{entries: [{name, directory}], truncated}`; caminho vazio lista a raiz. |
 | GET | `/api/tasks/{id}/file?path=` | Lê um arquivo existente como `{text}`. |
 | GET | `/api/tasks/{id}/base?path=` | Texto do arquivo no commit de partida da worktree (`null` se não existia), para o diff do editor. |

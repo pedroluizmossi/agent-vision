@@ -225,7 +225,7 @@ test("o painel de detalhes guarda o layout, a ordem, a largura e as preferência
   await run({ ref: "Desenvolvimento", action: "press" });
   expect(loadUserSettings().detailLayout.hidden).toEqual(["tree", "tools", "mcp"]);
   await run({ ref: "Mover Ambiente para baixo", action: "press" });
-  expect(loadUserSettings().detailLayout.order[0]).toBe("usage");
+  expect(loadUserSettings().detailLayout.order[0]).toBe("github");
   await check("Mostrar serviços parados", false);
   expect(loadUserSettings().detailStopped).toBe(false);
   const width = screen.getByRole("spinbutton", { name: "Largura do painel (px)" });

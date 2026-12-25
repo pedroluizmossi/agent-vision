@@ -951,6 +951,11 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<crate::panels::PanelAnswer>>")]
     pub panel_answers: Vec<crate::panels::PanelAnswer>,
+    /// Os pull requests e as issues do GitHub ligados à conversa (ADR 0069), inclusive os que o usuário tirou. Gravados só
+    /// por [`crate::Store::update_task`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<crate::github_links::GithubLink>>")]
+    pub github_links: Vec<crate::github_links::GithubLink>,
     /// Quando o usuário deu o assunto por encerrado; com o turno ainda aberto, o pedido de concluir no fim.
     /// Não muda `status` (ADR 0021). Campo do usuário: um turno novo, ou um fim que não seja `completed`,
     /// o limpa ([`Task::keeps_closed`]).

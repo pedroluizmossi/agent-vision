@@ -150,6 +150,8 @@ pub struct Turn {
     pub subtask: bool,
     /// Quem lê a resposta final é o usuário, e o prompt de sistema ensina a perguntar a ele ([`USER_GUIDE`]).
     pub asks_user: bool,
+    /// A pasta de anexos da tarefa: o prompt de sistema ensina a mostrar por ela uma imagem na resposta ([`images_guide`]).
+    pub images_dir: Option<String>,
 }
 
 impl Turn {
@@ -166,6 +168,7 @@ impl Turn {
             code_mode: false,
             subtask: false,
             asks_user: false,
+            images_dir: None,
         }
     }
 
@@ -440,11 +443,23 @@ fn persona(spec: &TaskSpec, turn: &Turn) -> Option<String> {
     });
     let shared = shared_guide(spec);
     let asking = if turn.subtask { Some(SUBTASK_GUIDE) } else { turn.asks_user.then_some(USER_GUIDE) };
+    let images = images_guide(spec, turn);
     let plan = plan_guide(spec, turn);
     let panels = spec.panels.then_some(crate::panels::GUIDE);
     let parts: Vec<&str> =
-        role.as_deref().into_iter().chain(non_empty(&spec.instructions)).chain(shared.as_deref()).chain(asking).chain(plan.as_deref()).chain(panels).collect();
+        role.as_deref().into_iter().chain(non_empty(&spec.instructions)).chain(shared.as_deref()).chain(asking).chain(images.as_deref()).chain(plan.as_deref()).chain(panels).collect();
     (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
+/// Como mostrar uma imagem ao usuário (ADR 0029): a conversa só abre as das pastas da tarefa, e o agent costuma gravar em
+/// `/tmp` e citar o caminho como código, que não vira imagem. A pasta não muda entre os turnos, e o prompt também não. A só
+/// leitura não grava arquivo.
+fn images_guide(spec: &TaskSpec, turn: &Turn) -> Option<String> {
+    let dir = turn.images_dir.as_deref().filter(|_| turn.asks_user && !turn.subtask && spec.autonomy != Autonomy::ReadOnly)?;
+    Some(format!(
+        "Para mostrar ao usuário uma imagem ou um GIF que você gerou, copie o arquivo para {dir} (crie a pasta se faltar) e cite-o na \
+         resposta como ![descrição](caminho absoluto), sem espaços no nome. Fora dessa pasta e da pasta de trabalho, ele não aparece."
+    ))
 }
 
 /// Pede o plano à vista em trabalho longo (ADR 0030): sem isto, as CLIs quase nunca o montam, mesmo com a ferramenta

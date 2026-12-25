@@ -80,6 +80,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/tasks/{id}/pull/link", post(link_pull))
         .route("/api/tasks/{id}/pull/refresh", post(refresh_pull))
         .route("/api/tasks/{id}/pull/fix", post(fix_pull))
+        .route("/api/tasks/{id}/github-links", put(set_github_link))
+        .route("/api/tasks/{id}/github-links/refresh", post(refresh_github_links))
         .route("/api/tasks/{id}/worktree/discard", post(discard_worktree))
         .route("/api/tasks/{id}/base", get(task_file_base))
 }
@@ -1085,6 +1087,27 @@ async fn refresh_pull(State(s): State<AppState>, Path(id): Path<Uuid>) -> Respon
 /// Manda ao agent, na conversa da tarefa, os checks do pull request que falharam.
 async fn fix_pull(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
     respond(s.manager.fix_task_pull(id).await)
+}
+
+#[derive(Deserialize)]
+struct GithubLinkBody {
+    url: String,
+    linked: bool,
+}
+
+/// Liga um PR ou issue do GitHub à conversa, ou o tira dela (ADR 0069). Sem linha na tabela de escopos, como as demais
+/// rotas de PR: a consulta usa o login do `gh`.
+async fn set_github_link(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<GithubLinkBody>) -> ApiResult {
+    let linked = body.linked;
+    let task = blocking(&s.manager, move |m| m.set_github_link(id, &body.url, linked)).await?;
+    // Sem resposta do `gh`, o vínculo fica, só sem o estado.
+    let task = if linked { s.manager.refresh_github_links(id).await.unwrap_or(task) } else { task };
+    Ok(Json(task).into_response())
+}
+
+/// Consulta agora o estado dos PRs e das issues ligados à conversa.
+async fn refresh_github_links(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(s.manager.refresh_github_links(id).await)
 }
 
 async fn discard_worktree(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {

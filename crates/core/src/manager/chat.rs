@@ -501,6 +501,7 @@ impl Manager {
             // `Manager::start` marca, como faz com as ferramentas.
             subtask: false,
             asks_user: false,
+            images_dir: None,
         };
         let start = match origin {
             TurnOrigin::User | TurnOrigin::Panel(_) => TurnStart::default(),
@@ -549,6 +550,7 @@ impl Manager {
             code_mode: false,
             subtask: false,
             asks_user: false,
+            images_dir: None,
         };
         Ok(self.start_runner(task, program, turn, seq, TurnStart::default(), true)?)
     }
