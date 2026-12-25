@@ -10,7 +10,8 @@ import { api, type Project } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { runAction } from "@/lib/actions";
 import { keys as queryKeys, useChats, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
-import { changedOptions, type TurnOptions } from "@/lib/task-chat";
+import { clearDraft, useDraftState, useDropEmptyDraft } from "@/lib/drafts";
+import { changedOptions, NO_OPTIONS } from "@/lib/task-chat";
 import { projectOf } from "@/lib/projects";
 import { ChatView } from "./ChatView";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
@@ -153,6 +154,8 @@ function ResizeGrip({ size, onResize }: { size: Size; onResize: (size: Size) => 
   );
 }
 
+const HELP_DRAFT = "help";
+
 function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: (taskId: string) => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -162,12 +165,13 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
   const [stored, setStored] = usePersistentState<string | null>("av.help.project", null);
   const choice = stored ?? screen?.id ?? NONE;
   const project = choice === NONE ? null : (projects.find((p) => p.id === choice) ?? null);
-  const [question, setQuestion] = useState("");
+  const [question, setQuestion] = useDraftState(HELP_DRAFT, "prompt", "");
   const [error, setError] = useState<string | null>(null);
-  const [options, setOptions] = useState<TurnOptions>({});
+  const [options, setOptions] = useDraftState(HELP_DRAFT, "options", NO_OPTIONS);
   // Cobre também a busca do preset, antes do envio: `submit.isPending` só vale depois dela.
-  const [sending, setSending] = useState(false);
-  const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file));
+  const [sending, setSending] = useDraftState(HELP_DRAFT, "sending", false);
+  const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file), false, HELP_DRAFT);
+  useDropEmptyDraft(HELP_DRAFT, question !== "" || draft.pending.length > 0);
   const history = [...new Set((useChats().data ?? []).map((chat) => chat.prompt.trim()).filter(Boolean))];
   const historyKeys = useHistoryKeys(history, question, setQuestion);
   const mention = useFileMention(project?.id, question, setQuestion);
@@ -203,6 +207,7 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
         prompt: text.trim(),
         ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
       });
+      clearDraft(HELP_DRAFT);
       onStarted(task.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

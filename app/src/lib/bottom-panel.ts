@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { clearDraft, panelDraftScope } from "@/lib/drafts";
 import { toolWindows, useLayout } from "@/lib/tool-windows";
 
 /**
@@ -127,6 +128,7 @@ export const panel = {
     if (i === -1) return;
     const tabs = before.filter((t) => t.id !== id);
     const active = was === id ? (tabs[Math.min(i, tabs.length - 1)]?.id ?? null) : was;
+    clearDraft(panelDraftScope(id));
     set({ tabs, active });
     if (tabs.length === 0) toolWindows.hide(CONSOLE);
   },

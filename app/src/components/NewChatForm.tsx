@@ -1,7 +1,7 @@
 import { useScope, useEffectiveProjects } from "@/lib/workspaces";
 // O começo de um chat: o campo, o agent, a pasta e a autonomia. O painel inferior, a tela de chat e a Home usam o
 // mesmo formulário; quem chama decide para onde a conversa vai depois do primeiro envio.
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { NetworkIcon, ArrowUpRightIcon } from "lucide-react";
@@ -12,11 +12,12 @@ import { usePersistentState } from "@/hooks/use-persistent-state";
 import { ASSISTANT_CONVERSATION, ASSISTANT_FOLDER, ASSISTANT_ROLE, PLAN_REQUEST, useAssistantSettings } from "@/lib/assistant";
 import { profileInstruction, useOrchestrationProfiles } from "@/lib/orchestration";
 import { cx } from "@/lib/cx";
+import { clearDraft, useDraftState, useDropEmptyDraft } from "@/lib/drafts";
 import { useAgents, useChats, usePrefetchModels, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
 import { basename } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import { useUserSettings } from "@/lib/settings-context";
-import type { TurnOptions } from "@/lib/task-chat";
+import { NO_OPTIONS } from "@/lib/task-chat";
 import { useContextDraft } from "./ContextChips";
 import { ComposerLine, LineAutonomy, LineSelect } from "./ComposerLine";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys, useOpeningBot } from "./ComposerParts";
@@ -59,7 +60,9 @@ export interface NewChatHeadingContext {
 
 export type OwnChatInput = { agent: AgentKind; prompt: string; cwd: string; autonomy: Autonomy; model?: string; effort?: string; attachments?: string[] };
 
-export function NewChatForm({ coordinate, onCoordinate, onStarted, projectId, heading, className, showOptions = true, prominent = false, input, own }: {
+export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projectId, heading, className, showOptions = true, prominent = false, input, own }: {
+  /** Onde o rascunho fica (`lib/drafts.ts`) ao trocar de aba; sem ele, some com o formulário. */
+  scope?: string;
   coordinate?: boolean;
   onCoordinate?: (active: boolean) => void;
   onStarted: (task: Task) => void;
@@ -82,23 +85,23 @@ export function NewChatForm({ coordinate, onCoordinate, onStarted, projectId, he
   const prefetchModels = usePrefetchModels();
   const [agent, setAgent] = usePersistentState<AgentKind>("av.chatAgent", settings.agent);
   const [remembered, remember] = usePersistentState<string | null>("av.chatFolder", null);
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useDraftState<string | null>(scope, "folder", null);
   const open = useFolders({ id: projectId, path: picked });
   const folders = own?.folders ?? open;
   const focused = projectId ? folders.find((f) => f.key === projectId)?.path : undefined;
   const chosen = picked ?? (own ? null : focused ?? remembered);
-  const [sending, setSending] = useState(false);
+  const [sending, setSending] = useDraftState(scope, "sending", false);
   const setChosen = (path: string) => {
     setPicked(path);
     if (!own) remember(path);
   };
   // `null`: segue o padrão do projeto da pasta, senão a preferência do app (como o Delegar).
-  const [chosenAutonomy, setAutonomy] = useState<Autonomy | null>(null);
-  const [draftPrompt, setDraftPrompt] = useState("");
+  const [chosenAutonomy, setAutonomy] = useDraftState<Autonomy | null>(scope, "autonomy", null);
+  const [draftPrompt, setDraftPrompt] = useDraftState(scope, "prompt", "");
   const { prompt, setPrompt } = input ?? { prompt: draftPrompt, setPrompt: setDraftPrompt };
   const [error, setError] = useState<string | null>(null);
-  const [options, setOptions] = useState<TurnOptions>({});
-  const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file));
+  const [options, setOptions] = useDraftState(scope, "options", NO_OPTIONS);
+  const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file), false, scope);
   // O ↑ traz os pedidos dos chats recentes.
   const recent = useChats(true, useScope().param).data ?? [];
   const history = [...new Set(recent.map((chat) => chat.prompt.trim()).filter(Boolean))];
@@ -108,10 +111,8 @@ export function NewChatForm({ coordinate, onCoordinate, onStarted, projectId, he
   const assistant = !own && (coordinate || chosen === ASSISTANT_FOLDER || folders.length === 0);
   const assistantLevel = useAssistantSettings(assistant).data?.level;
   const folder = assistant ? undefined : (folders.find((f) => f.path === chosen) ?? folders[0]);
-  // Fixe o destino quando o rascunho começar, mesmo que a pasta tenha sido sugerida.
-  if (prompt && folder && !picked) setPicked(folder.path);
   const projects = useEffectiveProjects();
-  const [target, setTarget] = useState<string | null>(null);
+  const [target, setTarget] = useDraftState<string | null>(scope, "target", null);
   const [profileId, setProfileId] = usePersistentState<string>("av.orchProfile", "standard");
   const orchProfiles = useOrchestrationProfiles(Boolean(coordinate)).data ?? [];
   const chosenProfile = orchProfiles.find((p) => p.id === profileId) ?? orchProfiles[0];
@@ -123,11 +124,24 @@ export function NewChatForm({ coordinate, onCoordinate, onStarted, projectId, he
   const [engaged, setEngaged] = useState(false);
   // `@bot` na primeira mensagem: a conversa abre e o pedido vai ao bot (`useOpeningBot`).
   const bot = useOpeningBot(prompt, engaged);
-  const context = useContextDraft(project?.id);
+  const context = useContextDraft(project?.id, undefined, scope);
+  const started = prompt !== "" || draft.pending.length > 0 || context.hasItems;
+  useDropEmptyDraft(scope, started);
+  // Fixe o destino quando o rascunho começar, mesmo que a pasta tenha sido sugerida.
+  const suggested = started && !picked ? folder?.path : undefined;
+  useEffect(() => {
+    if (suggested) setPicked(suggested);
+  }, [suggested, setPicked]);
   const mention = useFileMention(project?.id, prompt, setPrompt, undefined, bot.bots, context);
   const agentOk = agents.some((a) => a.kind === agent);
-  const [opening, setOpening] = useState(false);
+  const [opening, setOpening] = useDraftState(scope, "opening", false);
   const canSend = !(coordinate && context.hasItems) && (assistant || !!folder) && agentOk && prompt.trim() !== "" && !context.busy && !submit.isPending && !opening && !sending && !draft.uploading;
+
+  /** A conversa abriu: o rascunho acabou, mesmo que o formulário já tenha saído da tela. */
+  const finish = (task: Task) => {
+    if (scope) clearDraft(scope);
+    onStarted(task);
+  };
 
   /** A conversa do assistente: um chat na pasta vazia dele, com a marca que só o token mestre grava. */
   const sendToAssistant = async () => {
@@ -152,7 +166,7 @@ export function NewChatForm({ coordinate, onCoordinate, onStarted, projectId, he
         ...(options.effort ? { effort: options.effort } : {}),
         ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
       });
-      onStarted(task);
+      finish(task);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -187,7 +201,7 @@ export function NewChatForm({ coordinate, onCoordinate, onStarted, projectId, he
       const task = await (own ? own.send(request) : submit.mutateAsync({ ...request, chat: true }));
       context.clear();
       await bot.ask(task);
-      onStarted(task);
+      finish(task);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

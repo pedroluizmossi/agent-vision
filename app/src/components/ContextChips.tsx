@@ -5,6 +5,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { FileIcon, GitBranchIcon, ListTodoIcon, MessagesSquareIcon, XIcon } from "lucide-react";
 import { api } from "@/api";
+import { useDraftState } from "@/lib/drafts";
 import { contextKey, type ContextOption } from "@/lib/context/registry";
 
 const MAX_REFS = 5;
@@ -54,18 +55,29 @@ function ContextChip({ option, projectId, taskId, remove, busy, previews }: {
   );
 }
 
-export function useContextDraft(projectId?: string, taskId?: string) {
+interface ContextRefs {
+  projectId?: string;
+  taskId?: string;
+  items: ContextOption[];
+}
+const NO_REFS: ContextRefs = { items: [] };
+
+/** As referências do `@` no campo. Com `scope` (`lib/drafts.ts`), continuam nele depois de trocar de aba e voltar. */
+export function useContextDraft(projectId?: string, taskId?: string, scope?: string) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState<{ projectId?: string; taskId?: string; items: ContextOption[] }>({ projectId, taskId, items: [] });
+  const [draft, setDraft] = useDraftState(scope, "context", NO_REFS);
   const [previews] = useState(() => new WeakMap<ContextOption, string>());
   const [busy, setBusy] = useState(false);
   // Nunca reaproveite referências ao trocar de projeto ou de conversa.
-  if (draft.projectId !== projectId || draft.taskId !== taskId) setDraft({ projectId, taskId, items: [] });
-  const { items } = draft;
-  const clear = () => setDraft(current => current === draft ? { ...current, items: [] } : current);
+  const stale = draft !== NO_REFS && (draft.projectId !== projectId || draft.taskId !== taskId);
+  useEffect(() => {
+    if (stale) setDraft(NO_REFS);
+  }, [stale, setDraft]);
+  const { items } = stale ? NO_REFS : draft;
+  const clear = () => setDraft(current => current === draft ? NO_REFS : current);
   const add = (option: ContextOption) => {
     if (busy || items.length >= MAX_REFS || items.some(item => contextKey(item.ref) === contextKey(option.ref))) return;
-    setDraft({ ...draft, items: [...items, option] });
+    setDraft({ projectId, taskId, items: [...items, option] });
   };
   const [review, setReview] = useState<{ draft: typeof draft; text: string[] }>();
   useEffect(() => {

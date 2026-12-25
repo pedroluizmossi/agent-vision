@@ -1,7 +1,7 @@
 import { useScope, useWorkspaces, workspaceMembers } from "@/lib/workspaces";
 // O chat como tela principal: começar uma conversa (`#/chat`) e continuar uma (`#/chat/<id>`). É o mesmo chat do
 // painel inferior, com a largura toda; o painel continua servindo às conversas laterais.
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -17,6 +17,7 @@ import { useNow } from "@/hooks/use-now";
 import { api } from "@/api";
 import { useChats, useProjects, useTask } from "@/lib/daemon";
 import { relative } from "@/lib/format";
+import { useDraftState } from "@/lib/drafts";
 import { useChatDetailsOpen } from "@/lib/layout";
 import { projectOf } from "@/lib/projects";
 import { taskName } from "@/lib/task-name";
@@ -40,7 +41,9 @@ const RECENT_LIMIT = 4;
 export function NewChatScreen({ projectId, workspaceId, coordinate }: { projectId?: string; workspaceId?: string; coordinate?: boolean }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const [prompt, setPrompt] = useState("");
+  // Um rascunho só, com a pasta em que ele começou: o Chat do cabeçalho muda o projeto em foco conforme a tela de origem.
+  const scope = workspaceId ? `chat:${workspaceId}` : "chat";
+  const [prompt, setPrompt] = useDraftState(scope, "prompt", "");
   const containerRef = useRef<HTMLDivElement>(null);
   const chats = useChats(true, useScope().param).data ?? [];
   const projectQuery = useProjects();
@@ -89,6 +92,7 @@ export function NewChatScreen({ projectId, workspaceId, coordinate }: { projectI
         <div className="flex flex-col gap-4">
           {space && spaceFolders.length === 0 && <p role="alert" className="text-failed text-center text-sm">{t("ws.chatEmpty")}</p>}
           <NewChatForm
+            scope={scope}
             projectId={projectId}
             {...(space
               ? { own: { folders: spaceFolders, send: ({ attachments = [], ...input }) => api.openWorkspaceChat(space.id, { ...input, attachments }) } }

@@ -43,9 +43,10 @@ import { projectOf } from "@/lib/projects";
 import { useFlip } from "@/lib/use-flip";
 import type { Startup } from "@/lib/agent-startup";
 import { StartupHelp } from "./StartupHelp";
+import { taskDraftScope, useDraftState } from "@/lib/drafts";
 import { useTaskDraft } from "@/lib/task-workspace";
 import { runsCommand } from "@/lib/permissions";
-import { answeredAsChosen, changedOptions, queuedEffort, type LastRequest, type TurnOptions } from "@/lib/task-chat";
+import { answeredAsChosen, changedOptions, NO_OPTIONS, queuedEffort, type LastRequest, type TurnOptions } from "@/lib/task-chat";
 import { ComposerLine, LineAutonomy } from "./ComposerLine";
 import {
   AttachButton,
@@ -103,6 +104,7 @@ export function Composer({
   const { t } = useTranslation();
   const running = !isIdle(task.status);
   const { text, setText } = useTaskDraft(task);
+  const scope = taskDraftScope(task.id);
   const status = useMemo(() => turnStatus(task, messages, partialMode), [task, messages, partialMode]);
   const permission = useMemo(() => task.status === "running" ? openPermission(messages) : null, [task.status, messages]);
   // As perguntas que o agent registrou, e a do fim do turno, em que a outra resposta é o próprio campo.
@@ -140,7 +142,7 @@ export function Composer({
   }, []);
   const canContinue = task.session_id != null || running;
   const blocked = closed || !canContinue;
-  const draft = useAttachmentDraft((file) => api.uploadAttachment(task.id, file), blocked);
+  const draft = useAttachmentDraft((file) => api.uploadAttachment(task.id, file), blocked, scope);
   const keys = useHistoryKeys(history, text, setText);
   const project = projectOf(task.origin_dir ?? task.cwd, useProjects().data ?? []);
   const slash = useSlashCommands(useMemo(() => commandsOf(messages), [messages]), text, setText, inputRef, TOOL_BUTTON);
@@ -166,11 +168,11 @@ export function Composer({
   const toAssistant = isAssistantConversation(task) ? null : assistantMention(text);
   // Bot, assistente e comando da CLI têm outro destino: não respondem a pergunta.
   const answering = blocked || mentioned || toAssistant != null || isCommand(text) ? undefined : target;
-  const context = useContextDraft(project?.id, task.id);
+  const context = useContextDraft(project?.id, task.id, scope);
   const mention = useFileMention(project?.id, text, setText, slash.ref, bots, context);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const [options, setOptions] = useState<TurnOptions>({});
+  const [options, setOptions] = useDraftState(scope, "options", NO_OPTIONS);
   const has = useAgentFeature();
   // Rodando, só o esforço muda, e a partir do que a fila já pediu.
   const turnBase = running ? { ...task, effort: queuedEffort(task) } : task;
@@ -278,7 +280,7 @@ export function Composer({
       giveBack(value);
       draft.restore(kept);
     }, context.hasItems, answering?.number).then((sent) => {
-      if (sent) setOptions(running ? ({ effort: _, ...rest }) => rest : {});
+      if (sent) setOptions(running ? ({ effort: _, ...rest }) => rest : NO_OPTIONS);
     });
   };
 

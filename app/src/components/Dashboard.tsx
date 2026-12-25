@@ -46,6 +46,7 @@ import { modelBrand } from "@/lib/brands";
 import { runAction } from "@/lib/actions";
 import { useAgents, useDashboardTasks, useModelName, useProjects, useSchedules, useSubmitTask, useTasks, useUsage } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
+import { useDraftState } from "@/lib/drafts";
 import { useFlip } from "@/lib/use-flip";
 import { PluginWidget, useContributions } from "./PluginSurfaces";
 import { HOME_ZONES, readHomeLayout, useHomeLayout, type HomeBlock, type HomeLayout, type HomeZone } from "@/lib/layout";
@@ -479,12 +480,14 @@ function FoldedWidget({ title, children }: { title: string; children: ReactNode 
   );
 }
 
+const HOME_DRAFT = "home";
+
 function HomeComposer({ projects, offline }: { projects: Project[]; offline: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [mode, setMode] = useState("ask");
+  const [mode, setMode] = useDraftState(HOME_DRAFT, "mode", "ask");
   const [expanded, setExpanded] = useState(false);
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useDraftState(HOME_DRAFT, "prompt", "");
   return (
     <section aria-label={t("chat.newTitle")} className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -501,6 +504,7 @@ function HomeComposer({ projects, offline }: { projects: Project[]; offline: boo
       </div>
       <div hidden={mode === "delegate"}>
         <NewChatForm
+          scope={HOME_DRAFT}
           coordinate={mode === "coordinate"}
           className="max-w-none p-0"
           heading={false}

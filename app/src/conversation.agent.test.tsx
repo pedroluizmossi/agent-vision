@@ -92,6 +92,7 @@ function renderTask(task: Task) {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  return router;
 }
 
 const field = () => screen.getByRole("textbox", { name: "Continuar a conversa" }) as HTMLTextAreaElement;
@@ -218,6 +219,26 @@ test("anexa uma imagem e manda o nome que o daemon devolveu", async () => {
   await waitFor(() => expect((screen.getByRole("button", { name: "Enviar ao agent" }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole("button", { name: "Enviar ao agent" }));
   await waitFor(() => expect(sent).toHaveBeenCalledWith(base.id, "", { attachments: ["abc.png"] }));
+});
+
+test("o anexo e as opções não enviados continuam no campo da tarefa ao sair da tela e voltar", async () => {
+  const router = renderTask(base);
+  await screen.findByText("Há um arquivo.", { selector: "p" });
+  vi.spyOn(api, "uploadAttachment").mockResolvedValue({ name: "abc.png", path: "/dados/abc.png", mime: "image/png" });
+  fireEvent.input(field(), { target: { value: "veja o print" } });
+  fireEvent.paste(field(), { clipboardData: { files: [new File(["x"], "tela.png", { type: "image/png" })] } });
+  await screen.findByRole("button", { name: "Tirar tela.png" });
+
+  await act(() => router.navigate({ to: "/usage" }));
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Continuar a conversa" })).toBeNull());
+  await act(() => router.navigate({ to: "/tasks/$taskId", params: { taskId: base.id } }));
+  expect(await screen.findByRole("button", { name: "Tirar tela.png" })).toBeTruthy();
+  expect(field().value).toBe("veja o print");
+
+  const sent = vi.spyOn(api, "sendMessage").mockResolvedValue({ ...base, status: "queued" });
+  fireEvent.click(screen.getByRole("button", { name: "Enviar ao agent" }));
+  await waitFor(() => expect(sent).toHaveBeenCalledWith(base.id, "veja o print", { attachments: ["abc.png"] }));
+  expect(screen.queryByRole("button", { name: "Tirar tela.png" })).toBeNull();
 });
 
 test("renomeia a tarefa e repete a última mensagem depois de uma falha", async () => {

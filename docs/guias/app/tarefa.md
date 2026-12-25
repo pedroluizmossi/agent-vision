@@ -150,7 +150,8 @@ Configurações → Conversa):
 - Depois de um turno que falhou ou foi cancelado, **Repetir a última mensagem** manda o último pedido de
   novo, com os anexos.
 - Se o envio for recusado (por exemplo, worktree encerrada), o texto continua no campo.
-- O rascunho fica guardado por tarefa, mesmo ao fechar o app.
+- O rascunho fica guardado por tarefa: o texto, mesmo ao fechar o app; os anexos, as referências do `@` e a
+  escolha de modelo, esforço e autonomia, ao trocar de aba e voltar, enquanto o app estiver aberto.
 
 O lápis ao lado do título **renomeia** a tarefa: o nome aparece no lugar da primeira linha do pedido na
 lateral, na paleta e nas abas do painel. Vazio volta à primeira linha.
