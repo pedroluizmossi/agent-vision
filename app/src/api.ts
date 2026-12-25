@@ -1888,8 +1888,8 @@ export const api = {
     request<WorkItem>(`/projects/${projectId}/work-items/${encodeURIComponent(id)}?provider=${encodeURIComponent(provider)}`),
   workItemImage,
   taskRemoteImage,
-  taskFileImage: async (id: string, path: string): Promise<Blob> => {
-    const resp = await fetch(`${base()}/tasks/${id}/file-image?${new URLSearchParams({ path })}`, { headers: await authHeaders() });
+  taskFileImage: async (id: string, path: string, attachments = false): Promise<Blob> => {
+    const resp = await fetch(`${base()}/tasks/${id}/file-image?${new URLSearchParams({ path, ...(attachments ? { attachments: "true" } : {}) })}`, { headers: await authHeaders() });
     if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
     return resp.blob();
   },

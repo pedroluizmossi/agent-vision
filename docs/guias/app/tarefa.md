@@ -22,7 +22,8 @@ botão que mostra ou esconde o painel ao lado. A conversa fica sempre no centro.
 cabeçalho, com título, estado e ações nas mesmas posições; em largura estreita as ações descem juntas para a linha
 de baixo. Na tarefa encerrada, **Reenviar como nova** e **Continuar em tarefa nova** ficam no menu **Mais**.
 
-O painel ao lado tem três abas: **Detalhes | Linha do tempo | Comunicação**. Escolher uma aba abre o
+O painel ao lado tem três abas: **Detalhes | Linha do tempo | Comunicação**. Só a aba ativa mostra o
+nome; as outras mostram o ícone, com o nome ao passar o mouse. Escolher uma aba abre o
 painel, e a escolha fica em `av.taskView`. O agent, o papel, o id, **Copiar pedido** e os links para a tarefa
 refeita e para quem delegou ficam no topo de **Detalhes**.
 
@@ -61,7 +62,7 @@ Configurações → Conversa):
   A imagem que o Codex gera
   (`image_gen`) não vem no stream: no fim do turno, o daemon lê as de `~/.codex/generated_images/<sessão>/` gravadas
   durante o turno e as mostra como uma ferramenta `image_gen`, depois da resposta. Uma imagem que o agent cita na
-  resposta (`![...](caminho)`) por caminho absoluto dentro da pasta da tarefa também aparece em miniatura. Na
+  resposta (`![...](caminho)`) por caminho absoluto dentro da pasta da tarefa, ou da pasta de anexos dela, também aparece em miniatura. Na
   conversa aberta no terminal, a imagem fica só como `[imagem]` na saída. Um SVG (um diagrama do Excalidraw, um
   Mermaid exportado) aparece só como imagem, nunca como página: o script que ele leve não roda, e o anexo SVG não
   abre numa aba nova. O app desktop no Linux desenha AVIF só se o WebKitGTK instalado tiver suporte; sem ele, a
@@ -247,7 +248,7 @@ orientação. No Codex e no Antigravity ela vai no começo da conversa, então v
 chamadas a mais; `AV_AGENT_PLAN=0` desliga a orientação.
 
 O Claude Code deixa a ferramenta de plano dele escondida, então recebe uma do agent-vision, sempre à mão
-([Ferramentas MCP](../../referencia/mcp.md#plano-à-vista)); o passo final fecha sozinho quando o turno acaba bem, sem uma pergunta a você. No Codex, o
+([Ferramentas MCP](../../referencia/mcp.md#plano-à-vista)); o passo final fecha sozinho quando o turno acaba bem. No Codex, o
 daemon liga a da própria CLI (`AV_CLAUDE_PLAN_TOOLS` e `AV_AGENT_PLAN`, ver [Variáveis de ambiente](../../referencia/ambiente.md)).
 
 ## Imagens na resposta do agent
@@ -255,7 +256,9 @@ daemon liga a da própria CLI (`AV_CLAUDE_PLAN_TOOLS` e `AV_AGENT_PLAN`, ver [Va
 Uma imagem de fora (`https`) que o agent põe na resposta não carrega sozinha: no lugar dela fica o botão **Mostrar
 imagem de exemplo.com**. Com o clique, o daemon baixa a imagem (só endereço público, sem credencial, até 10 MB) e
 ela aparece na conversa; clicar nela amplia. O app nunca fala com o servidor da imagem. Uma imagem com caminho
-local mostra só o texto alternativo.
+local aparece se estiver na pasta da tarefa ou na de anexos dela (`<dados>/attachments/<id>`); de outro lugar, como
+`/tmp`, fica só o texto alternativo. A tarefa que fala com você já sabe disso: para mostrar uma imagem ou um GIF que
+gerou, o agent copia o arquivo para a pasta de anexos. Um GIF aparece animado.
 
 ## Resultado
 

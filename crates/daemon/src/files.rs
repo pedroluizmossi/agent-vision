@@ -62,10 +62,11 @@ impl From<io::Error> for FileError {
     }
 }
 
-/// De onde vêm os arquivos: a pasta de uma tarefa (ou a worktree dela) ou a de um projeto.
+/// De onde vêm os arquivos: a pasta de uma tarefa (ou a worktree dela), a dos anexos dela ou a de um projeto.
 #[derive(Clone, Copy)]
 enum Scope {
     Task,
+    Attachments,
     Project,
 }
 
@@ -85,13 +86,22 @@ pub(crate) async fn read(
     run(state, Scope::Task, id, move |root| read_path(root, &query.path)).await
 }
 
+#[derive(Deserialize)]
+pub(crate) struct ImageQuery {
+    path: String,
+    /// `path` parte da pasta de anexos da tarefa, onde o agent deixa o que quer mostrar, e não da pasta de trabalho.
+    #[serde(default)]
+    attachments: bool,
+}
+
 /// Imagem citada na conversa. Rota de arquivo, exclusiva do token mestre como o editor.
 pub(crate) async fn image(
     State(state): State<AppState>,
     RoutePath(id): RoutePath<Uuid>,
-    Query(query): Query<FileQuery>,
+    Query(query): Query<ImageQuery>,
 ) -> Response {
-    run_response(state, Scope::Task, id, move |root| {
+    let scope = if query.attachments { Scope::Attachments } else { Scope::Task };
+    run_response(state, scope, id, move |root| {
         let (mime, bytes) = read_image(root, &query.path)?;
         let headers = [
             ("content-type", mime),
@@ -174,6 +184,11 @@ async fn run_response(
     let root = match scope {
         Scope::Project => match state.manager.project_path(id) {
             Ok(path) => path,
+            Err(err) => return manager_error(err),
+        },
+        // Vale também com a worktree encerrada: a pasta é do daemon.
+        Scope::Attachments => match state.manager.get_task(id) {
+            Ok(_) => state.manager.attachments_dir(id),
             Err(err) => return manager_error(err),
         },
         Scope::Task => match state.manager.get_task(id) {

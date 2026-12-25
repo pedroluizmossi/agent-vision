@@ -4,11 +4,6 @@ import { useMemo } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { UIMessage } from "@tanstack/ai";
-import {
-  SegmentedControl,
-  SegmentedControlIndicator,
-  SegmentedControlItem,
-} from "@ui-sdk/react/segmented-control";
 import type { Task, TaskEvent } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { dateTime, shortId } from "@/lib/format";
@@ -22,10 +17,10 @@ import { TaskCriteria } from "./TaskCriteria";
 import { TaskDetails } from "./TaskDetails";
 import { TaskCli, TaskFace } from "./TaskFace";
 import { TaskLabels } from "./TaskLabels";
+import { TaskPanelTabs, type TaskPanelView } from "./TaskPanelTabs";
 import { TaskSource } from "./TaskSource";
 import { TaskTimeline } from "./TaskTimeline";
 
-export type TaskPanelView = "details" | "timeline" | "comms";
 const PANEL_VIEWS: readonly TaskPanelView[] = ["details", "timeline", "comms"];
 
 export function TaskSidePanel({
@@ -58,19 +53,7 @@ export function TaskSidePanel({
       label={label}
       width={view === "details" ? undefined : "w-[min(36rem,100%)] lg:w-[28rem] xl:w-[34rem]"}
       onClose={onClose}
-      selector={
-        <SegmentedControl
-          aria-label={t("task.view")}
-          value={view}
-          onValueChange={(value) => value && setView(value as TaskPanelView)}
-          className="min-w-0 flex-wrap"
-        >
-          <SegmentedControlIndicator />
-          <SegmentedControlItem value="details" className="flex-auto px-1.5 text-xs">{t("task.details")}</SegmentedControlItem>
-          <SegmentedControlItem value="timeline" className="flex-auto px-1.5 text-xs">{t("task.view.timeline")}</SegmentedControlItem>
-          <SegmentedControlItem value="comms" className="flex-auto px-1.5 text-xs">{t("task.view.comms")}</SegmentedControlItem>
-        </SegmentedControl>
-      }
+      selector={<TaskPanelTabs view={view} onChange={setView} />}
     >
       <h2 className="sr-only">{t(view === "details" ? "task.details" : `task.view.${view}`)}</h2>
       {view === "comms" ? (

@@ -167,10 +167,22 @@ test("PNG da pasta da tarefa citado por caminho absoluto vira miniatura e abre a
   </QueryClientProvider>);
   fireEvent.click(await screen.findByRole("button", { name: "Ampliar Corujinha" }));
   expect(await screen.findByRole("dialog", { name: "Corujinha" })).toBeTruthy();
-  expect(load).toHaveBeenCalledWith("t1", "icons/corujinha.png");
+  expect(load).toHaveBeenCalledWith("t1", "icons/corujinha.png", false);
   expect(load).toHaveBeenCalledTimes(1);
   // Fora da pasta da tarefa, fica o texto alternativo.
   expect(screen.getByText("Fora")).toBeTruthy();
+});
+
+test("GIF da pasta de anexos da tarefa aparece na resposta; o de outra tarefa, não", async () => {
+  await i18n.changeLanguage("pt-BR");
+  const load = vi.spyOn(api, "taskFileImage").mockResolvedValue(new Blob(["GIF89a"], { type: "image/gif" }));
+  const text = "![Fila](/dados/attachments/t1/fila.gif)\n\n![Outra](/dados/attachments/t2/fila.gif)\n\n![Sobe](/dados/attachments/t1/../t2/a.gif)";
+  render(<QueryClientProvider client={new QueryClient()}>
+    <Transcript messages={createTranscript().update([{ seq: 1, ts, type: "message", text }])} running={false} taskId="t1" roots={["/projeto"]} />
+  </QueryClientProvider>);
+  expect(await screen.findByRole("button", { name: "Ampliar Fila" })).toBeTruthy();
+  expect(load.mock.calls).toEqual([["t1", "fila.gif", true]]);
+  expect(screen.getByText("Outra")).toBeTruthy();
 });
 
 test("SVG com script aparece como imagem na conversa, nunca como HTML nem link para abrir", async () => {
@@ -247,8 +259,8 @@ test("SVG e AVIF da pasta da tarefa citados pelo agent também viram miniatura",
     <Transcript messages={createTranscript().update(events)} running={false} taskId="t1" roots={["/projeto"]} />
   </QueryClientProvider>);
   expect(await screen.findByRole("button", { name: "Ampliar Fluxo" })).toBeTruthy();
-  expect(load).toHaveBeenCalledWith("t1", "docs/fluxo.svg");
-  expect(load).toHaveBeenCalledWith("t1", "foto.avif");
+  expect(load).toHaveBeenCalledWith("t1", "docs/fluxo.svg", false);
+  expect(load).toHaveBeenCalledWith("t1", "foto.avif", false);
 });
 
 test("imagens citadas com file:// (imagem ou link) dentro da pasta da tarefa carregam sem [blocked]", async () => {
@@ -265,8 +277,8 @@ test("imagens citadas com file:// (imagem ou link) dentro da pasta da tarefa car
   </QueryClientProvider>);
   expect(await screen.findByRole("button", { name: "Ampliar cute_agents.jpg" })).toBeTruthy();
   expect(await screen.findByRole("button", { name: "Ampliar Preview" })).toBeTruthy();
-  expect(load).toHaveBeenCalledWith("t1", ".gemini/cute_agents.jpg");
-  expect(load).toHaveBeenCalledWith("t1", "preview.png");
+  expect(load).toHaveBeenCalledWith("t1", ".gemini/cute_agents.jpg", false);
+  expect(load).toHaveBeenCalledWith("t1", "preview.png", false);
   expect(load).toHaveBeenCalledTimes(2);
   expect(screen.queryByText(/\[blocked\]/)).toBeNull();
   expect(screen.getByText("fora.png")).toBeTruthy();

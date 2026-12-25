@@ -25,19 +25,22 @@ export const agentMarkdownComponents: Components = {
 };
 
 /**
- * Imagem que o agent citou por caminho absoluto dentro da pasta da tarefa (o Codex cita assim o que gerou), relativa
- * a ela; o daemon confere de novo. Caminho relativo não chega aqui: o Streamdown o reescreve como `/caminho`, que
+ * Imagem que o agent citou por caminho absoluto dentro da pasta da tarefa (o Codex cita assim o que gerou) ou da pasta
+ * de anexos dela (`<dados>/attachments/<id>`, onde ele deixa o que quer mostrar), relativa a ela; o daemon confere de novo. Caminho relativo não chega aqui: o Streamdown o reescreve como `/caminho`, que
  * fica igual a um absoluto de fora da pasta.
  */
-function imagePath(src: string, root: string | null | undefined): string | null {
+function imagePath(src: string, root: string | null | undefined, taskId: string): { path: string; attachments: boolean } | null {
   let path: string;
   try { path = decodeURIComponent(src); } catch { return null; }
   // `file:///C:/...` normalizado como `/C:/...` para passar pelo sanitizador do Markdown.
   if (/^\/[A-Za-z]:\//.test(path)) path = path.slice(1);
-  if (!root || path.startsWith("//") || !/\.(png|jpe?g|gif|webp|avif|svg)$/i.test(path)) return null;
+  if (path.startsWith("//") || !/\.(png|jpe?g|gif|webp|avif|svg)$/i.test(path)) return null;
   if (!path.startsWith("/") && !isWindowsPath(path)) return null;
-  const relative = relativeTo(path, root);
-  return relative && !relative.split(/[\\/]/).includes("..") ? relative : null;
+  if (path.split(/[\\/]/).includes("..")) return null;
+  const [, attached] = path.replaceAll("\\", "/").split(`/attachments/${taskId}/`);
+  if (attached) return { path: attached, attachments: true };
+  const relative = root ? relativeTo(path, root) : null;
+  return relative ? { path: relative, attachments: false } : null;
 }
 
 function AgentImage({ src, alt }: { src: string; alt: string }) {
@@ -45,8 +48,8 @@ function AgentImage({ src, alt }: { src: string; alt: string }) {
   const taskId = useContext(AgentImageTask);
   const [shown, setShown] = useState(false);
   const root = useContext(ChangeRoots)[0];
-  const path = imagePath(src, root);
-  if (taskId && path) return <TaskImage taskId={taskId} source={path} local alt={alt} />;
+  const file = taskId ? imagePath(src, root, taskId) : null;
+  if (taskId && file) return <TaskImage taskId={taskId} source={file.path} local attachments={file.attachments} alt={alt} />;
   const url = externalHttpsUrl(src);
   if (!url) return alt ? <span className="text-muted-fg">{alt}</span> : null;
   if (!taskId) return <ImageCard url={url.href} alt={alt} note={url.host} />;
@@ -60,15 +63,17 @@ function AgentImage({ src, alt }: { src: string; alt: string }) {
   );
 }
 
-export function TaskImage({ taskId, source, alt, local = false, version = null }: {
+export function TaskImage({ taskId, source, alt, local = false, attachments = false, version = null }: {
   taskId: string; source: string; alt: string; local?: boolean;
+  /** `source` parte da pasta de anexos da tarefa, não da pasta de trabalho. */
+  attachments?: boolean;
   /** O que muda quando o mesmo caminho pode ter outro conteúdo (a mensagem que mostra a imagem). */
   version?: string | null;
 }) {
   const { t } = useTranslation();
   const image = useQuery({
-    queryKey: [local ? "task-file-image" : "task-remote-image", taskId, source, version],
-    queryFn: () => local ? api.taskFileImage(taskId, source) : api.taskRemoteImage(taskId, source),
+    queryKey: [local ? "task-file-image" : "task-remote-image", taskId, source, attachments, version],
+    queryFn: () => local ? api.taskFileImage(taskId, source, attachments) : api.taskRemoteImage(taskId, source),
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 60_000,
     retry: false,

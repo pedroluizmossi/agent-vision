@@ -3586,6 +3586,24 @@ esac"#
             assert_eq!(resp.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
             assert_eq!(resp.headers()[header::CONTENT_SECURITY_POLICY], crate::routes::FILE_CSP);
         }
+        // O que o agent copiou para a pasta de anexos aparece com qualquer nome, só dali, e nunca por link.
+        let anexos = manager.attachments_dir(task.id);
+        std::fs::write(anexos.join("fila.gif"), b"GIF89a").unwrap();
+        std::fs::write(dir.path().join("anexos/fora.gif"), b"GIF89a").unwrap();
+        let image = format!("/api/tasks/{}/file-image?attachments=true&path=", task.id);
+        let (status, _) = call(&app, Method::GET, &format!("{image}fila.gif"), None).await;
+        assert_eq!(status, StatusCode::OK);
+        for bad in ["..%2Ffora.gif", "sumiu.gif", "%2Fetc%2Fpasswd"] {
+            let (status, _) = call(&app, Method::GET, &format!("{image}{bad}"), None).await;
+            assert!(status.is_client_error(), "{bad}: {status}");
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.path().join("anexos/fora.gif"), anexos.join("link.gif")).unwrap();
+            let (status, _) = call(&app, Method::GET, &format!("{image}link.gif"), None).await;
+            assert!(!status.is_success(), "{status}");
+        }
+
         let (status, _) = call(&app, Method::GET, &format!("{uri}/..%2F..%2Fetc%2Fpasswd"), None).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
 

@@ -288,6 +288,7 @@ impl Manager {
         turn.orchestration = self.orchestration_for(&task);
         turn.subtask = Self::reports_to_parent(&task);
         turn.asks_user = Self::asks_user(&task);
+        turn.images_dir = Some(self.attachments_dir(task.id).display().to_string());
         self.inner.store.start_turn(&mut task, &start)?;
         self.publish(BusMessage::TaskUpdated(task.clone()));
 

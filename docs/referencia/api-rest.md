@@ -280,7 +280,7 @@ Regras de caminho e limites em [Arquivos da tarefa](../guias/arquivos-da-tarefa.
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/tasks/{id}/file-image?path=` | Imagem da pasta da tarefa (PNG, JPEG, GIF, WebP, AVIF ou SVG, até 10 MiB; SVG até 5 MiB), só com o token mestre. |
+| GET | `/api/tasks/{id}/file-image?path=` | Imagem da pasta da tarefa (PNG, JPEG, GIF, WebP, AVIF ou SVG, até 10 MiB; SVG até 5 MiB), só com o token mestre. Com `attachments=true`, o caminho parte da pasta de anexos da tarefa. |
 | GET | `/api/tasks/{id}/files?path=` | Lista uma pasta da tarefa como `{entries: [{name, directory}], truncated}`; caminho vazio lista a raiz. |
 | GET | `/api/tasks/{id}/file?path=` | Lê um arquivo existente como `{text}`. |
 | GET | `/api/tasks/{id}/base?path=` | Texto do arquivo no commit de partida da worktree (`null` se não existia), para o diff do editor. |

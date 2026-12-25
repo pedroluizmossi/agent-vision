@@ -53,6 +53,9 @@ transcript da CLI.
   (`manager/local_images.rs`), só das pastas da tarefa e da conversa, sem seguir link. Copiar, em vez de servir o caminho
   sob demanda, mantém a imagem depois que o rascunho some e não cria rota que lê um caminho dito pelo agent. A leitura do
   Codex (`image_view`) pode usar o mesmo caminho. Vídeo e arquivos citados por comandos do shell ficam de fora.
+- **Imagem citada na resposta (2026-12-25):** o agent gravava um GIF em `/tmp` e citava o caminho, que a conversa não abre.
+  A pasta de anexos da tarefa também vale para a imagem citada (`file-image?attachments=true`, com a mesma leitura sem
+  seguir link), e o prompt de sistema da tarefa do usuário manda copiar para lá. `/tmp` continua fora: é de toda a máquina.
 
 ## Alternativas consideradas
 

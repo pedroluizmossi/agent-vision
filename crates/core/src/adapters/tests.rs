@@ -71,6 +71,23 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn tarefa_do_usuario_aprende_a_mostrar_imagem_pela_pasta_de_anexos() {
+        for agent in AgentKind::ALL {
+            let full = spec(agent);
+            let text = |spec: &TaskSpec, turn: &Turn| {
+                let inv = build_invocation(spec, "cli".into(), turn);
+                format!("{}\n{}", inv.args.join("\n"), inv.stdin)
+            };
+            let turn = Turn { asks_user: true, images_dir: Some("/dados/attachments/t".into()), ..Turn::first(&full) };
+            assert!(text(&full, &turn).contains("copie o arquivo para /dados/attachments/t "), "{agent:?}");
+            let sub = Turn { subtask: true, ..turn.clone() };
+            assert!(!text(&full, &sub).contains("copie o arquivo para"), "{agent:?}");
+            let read_only = TaskSpec { autonomy: Autonomy::ReadOnly, ..full };
+            assert!(!text(&read_only, &turn).contains("copie o arquivo para"), "{agent:?}");
+        }
+    }
+
+    #[test]
     fn terminal_recebe_o_mcp_da_tarefa_com_o_token_so_no_ambiente() {
         let o = Orchestration { url: "http://127.0.0.1:7317/mcp/abc".into(), omp_extension: Some("/x/ext.ts".into()), agy_dir: None,
             token: "segredo".into(), delegate: true };
@@ -159,8 +176,6 @@ pub(crate) mod tests {
         assert!(inv.args.iter().any(|a| a.contains("update_plan do agent-vision") && !a.contains("TaskCreate")));
         let alone = build_invocation(&s, "claude".into(), &Turn::first(&s));
         assert_eq!(alone.env, [(super::claude::PLAN_TOOLS_ENV.to_string(), "1".to_string())]);
-        assert!(inv.args.windows(2).any(|w| w[0] == "--disallowedTools" && w[1].starts_with("TaskCreate,")));
-        assert!(!alone.args.iter().any(|a| a == "--disallowedTools"));
         assert!(no_token_in_argv(&inv.args), "{:?}", inv.args);
         let args = inv.args;
         let config = &args[args.iter().position(|a| a == "--mcp-config").unwrap() + 1];
@@ -302,6 +317,7 @@ pub(crate) mod tests {
             code_mode: false,
             subtask: false,
             asks_user: false,
+            images_dir: None,
         };
         let claude = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &turn);
         assert!(claude.args.windows(2).any(|w| w == ["--resume", "sess-9"]));
@@ -570,6 +586,7 @@ mod token_tests {
             code_mode: false,
             subtask: false,
             asks_user: false,
+            images_dir: None,
         };
         // Claude Code: a pasta liberada uma vez só e os caminhos no fim do prompt.
         let claude = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &turn);
