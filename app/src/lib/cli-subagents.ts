@@ -1,5 +1,6 @@
 // Os subagentes que a CLI da tarefa abriu, pelo histórico dela (`GET /api/tasks/{id}/subagents`), e a ligação de cada
 // um com a chamada da conversa que o abriu. O daemon não avisa pelo WebSocket: a lista é relida enquanto a tarefa roda.
+import { useEffect, useRef } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api, isIdle, type CliSubagent, type Task, type TaskStatus } from "@/api";
 import type { ConversationSubagent, SubagentStatus } from "./subagents";
@@ -20,15 +21,22 @@ const EMPTY: CliSubagent[] = [];
 export function useCliSubagents(task: Pick<Task, "id" | "status">): { list: CliSubagent[]; loaded: boolean } {
   const running = !isIdle(task.status);
   const query = useQuery({
-    // Com o estado na chave, o fim do turno relê a lista uma última vez.
-    queryKey: ["cli-subagents", task.id, running],
+    queryKey: ["cli-subagents", task.id],
     queryFn: () => api.taskSubagents(task.id),
     refetchInterval: running ? REFRESH_MS : false,
-    placeholderData: (previous, query) => (query?.queryKey[1] === task.id ? previous : undefined),
     staleTime: REFRESH_MS,
     retry: false,
   });
-  return { list: query.data ?? EMPTY, loaded: query.isSuccess && !query.isPlaceholderData };
+  // O começo e o fim do turno releem: no fim, é a última leitura.
+  const { refetch } = query;
+  const before = useRef(running);
+  useEffect(() => {
+    if (before.current === running) return;
+    before.current = running;
+    void refetch();
+  }, [running, refetch]);
+  // Uma lista guardada de antes não serve para dizer que um subagente não existe.
+  return { list: query.data ?? EMPTY, loaded: query.isSuccess && !query.isFetching && !query.isStale };
 }
 
 /** A conversa de um subagente: relida quando a lista diz que ele gravou algo novo. */
@@ -58,8 +66,8 @@ export function subagentsOf(call: Pick<ConversationSubagent, "id" | "sessions" |
 }
 
 /**
- * O estado é o do histórico: ele sabe se um subagente em segundo plano acabou e se um que já tinha acabado voltou ao
- * trabalho. A resposta da chamada só decide quando ele parou sem o fim gravado e quem o abriu esperou por ela.
+ * O estado é o do daemon, que junta o histórico e o log: ele sabe se um subagente em segundo plano acabou e se um que já
+ * tinha acabado voltou ao trabalho. A resposta da chamada só decide quando ele parou sem o fim gravado e quem o abriu esperou por ela.
  */
 export function subagentStatus(subagent: CliSubagent, call?: ConversationSubagent): SubagentStatus {
   if (subagent.state !== "stopped" || !call || call.launched) return subagent.state;

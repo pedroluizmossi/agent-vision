@@ -6041,3 +6041,49 @@ sleep 20"#,
     mgr.cancel(other.id).unwrap();
     mgr.cancel(task.id).unwrap();
 }
+
+/// O histórico não gravou o fim, mas quem o abriu esperou por ele e já teve a resposta: não fica trabalhando até o turno
+/// acabar. O que gravou algo depois da resposta foi retomado, e o que só foi lançado segue trabalhando.
+#[tokio::test]
+async fn resposta_da_chamada_encerra_o_subagente_que_parou_sem_gravar_o_fim() {
+    use av_core::sessions::subagents::CliSubagentState::{Completed, Failed, Running};
+    let root = tempfile::tempdir().unwrap();
+    let homes = av_core::sessions::Homes { claude: vec![root.path().join("claude")], codex: root.path().join("codex"), omp: root.path().join("omp"), agy: root.path().join("agy") };
+    let dir = homes.claude[0].join("projects/-proj");
+    let subagents = dir.join("sess-resp/subagents");
+    std::fs::create_dir_all(&subagents).unwrap();
+    std::fs::write(dir.join("sess-resp.jsonl"), "{}\n").unwrap();
+    let write = |id: &str, at: chrono::DateTime<chrono::Utc>| {
+        std::fs::write(subagents.join(format!("agent-{id}.meta.json")), format!("{{\"toolUseId\":\"t-{id}\"}}")).unwrap();
+        std::fs::write(subagents.join(format!("agent-{id}.jsonl")),
+            format!("{{\"type\":\"user\",\"isSidechain\":true,\"timestamp\":\"{}\",\"message\":{{\"role\":\"user\",\"content\":\"vá\"}}}}\n", at.to_rfc3339())).unwrap();
+    };
+    let claude = fake_claude(
+        r#"cat >/dev/null
+echo '{"type":"system","subtype":"init","session_id":"sess-resp","model":"fake"}'
+for id in certo falhou retomado; do
+  echo '{"type":"assistant","message":{"id":"m-'$id'","model":"fake","content":[{"type":"tool_use","id":"t-'$id'","name":"Agent","input":{}}]}}'
+  erro=false; [ $id = falhou ] && erro=true
+  echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t-'$id'","content":"ok","is_error":'$erro'}]}}'
+done
+echo '{"type":"assistant","message":{"id":"m-l","model":"fake","content":[{"type":"tool_use","id":"t-lancado","name":"Agent","input":{}}]}}'
+echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t-lancado","content":"Async agent launched successfully."}]}}'
+sleep 20"#,
+    );
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, claude)])).unwrap();
+    mgr.set_session_homes(homes);
+    let task = mgr.submit(TaskSpec { cwd: root.path().display().to_string(), ..spec() }).unwrap();
+    let answers = || mgr.events(task.id, None).unwrap().into_iter().filter(|e| matches!(e.kind, EventKind::ToolResult { .. })).map(|e| e.ts).collect::<Vec<_>>();
+    for _ in 0..200 {
+        if answers().len() == 4 { break; }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let answered = answers();
+    assert_eq!(answered.len(), 4);
+    for id in ["certo", "falhou"] { write(id, answered[0]); }
+    for id in ["retomado", "lancado"] { write(id, answered[3] + chrono::Duration::seconds(1)); }
+    let mut states: Vec<_> = mgr.cli_subagents(task.id).unwrap().into_iter().map(|s| (s.id, s.state)).collect();
+    states.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(states, [("certo".into(), Completed), ("falhou".into(), Failed), ("lancado".into(), Running), ("retomado".into(), Running)]);
+    mgr.cancel(task.id).unwrap();
+}

@@ -100,6 +100,21 @@ test("aberto pela lista do painel, o foco volta para a linha; na tela inteira, a
   expect(covered.hasAttribute("inert")).toBe(false);
 });
 
+test("o painel aberto continua aberto no fim do turno, com a lista antiga no cache ou uma leitura vazia", async () => {
+  const { client, router } = setup(`/chat/${chat.id}`);
+  // Do turno anterior, sem o subagente deste.
+  client.setQueryData(["cli-subagents", chat.id], [two[1]], { updatedAt: Date.now() - 60_000 });
+  fireEvent.click((await screen.findAllByRole("button", { name: "Ver o que Mapear rotas fez" }))[0]!);
+  await screen.findByRole("complementary", { name: "Subagente: Mapear rotas" });
+  const read = vi.spyOn(api, "taskSubagents").mockResolvedValue([sub({ state: "completed" }), two[1]!]);
+  act(() => { client.setQueryData(["task", chat.id], { ...chat, status: "completed", finished_at: now }); });
+  await waitFor(() => expect(read).toHaveBeenCalled());
+  expect(screen.getByRole("complementary", { name: "Subagente: Mapear rotas" })).toBeTruthy();
+  read.mockResolvedValue([]);
+  await act(async () => { await client.refetchQueries({ queryKey: ["cli-subagents", chat.id] }); });
+  expect(router.state.location.search).toMatchObject({ subagent: "a1" });
+});
+
 test("um subagente de outra tarefa na URL é descartado", async () => {
   const { router } = setup(`/chat/${chat.id}?subagent=de-outra`);
   await screen.findAllByRole("button", { name: "Ver o que Contar testes fez" });
@@ -112,7 +127,7 @@ test("a conversa aberta acompanha o que o subagente grava", async () => {
   expect(await within(panel).findByText("resposta de a1")).toBeTruthy();
   conversation.mockResolvedValue([{ ts: now, type: "message", text: "achei 12 rotas" }]);
   const later = new Date(Date.now() + 5_000).toISOString();
-  act(() => { client.setQueryData(["cli-subagents", chat.id, true], [sub({ last_event_at: later, state: "completed" }), two[1]]); });
+  act(() => { client.setQueryData(["cli-subagents", chat.id], [sub({ last_event_at: later, state: "completed" }), two[1]]); });
   expect(await within(panel).findByText("achei 12 rotas")).toBeTruthy();
 });
 

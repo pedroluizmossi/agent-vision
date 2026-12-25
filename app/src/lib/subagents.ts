@@ -43,6 +43,7 @@ export function openedSessions(name: string, input: unknown, result: ToolResultP
   return [...ids, launched].filter((id): id is string => typeof id === "string" && id !== "");
 }
 
+const TASK_RESULT = /<task-result id="([^"]+)"/g;
 /** A resposta do `task` do Oh My Pi em segundo plano: sai na hora, com o nome que cada um ganhou. */
 const SPAWNED = /^\s*Spawned\b/;
 
@@ -54,7 +55,7 @@ export function openedNames(name: string, asked: string[], result: ToolResultPar
   const text = name === "task" && typeof result?.content === "string" ? result.content : "";
   // Um só: "Spawned agent `um` (job `um`)."; vários: uma linha "- `um` (job `um`)" para cada.
   const jobs = SPAWNED.test(text) ? text.matchAll(/`([^`]+)` \(job `/g) : [];
-  const given = [...jobs, ...text.matchAll(/<task-result id="([^"]+)"/g)].map((match) => match[1]!);
+  const given = [...jobs, ...text.matchAll(TASK_RESULT)].map((match) => match[1]!);
   return given.length > 0 ? [...new Set(given)] : asked;
 }
 
@@ -86,19 +87,27 @@ export function conversationSubagents(
 ): ConversationSubagent[] {
   const results = new Map<string, ToolResultPart>();
   const toolCounts = new Map<string, number>();
-  // A última mensagem com o relatório final de cada agent: o nome pode ser usado de novo depois.
+  // Onde está o último relatório final de cada agent, contando as partes da conversa: o nome pode ser usado de novo depois.
   const reports = new Map<string, number>();
+  const names = new Map<string, string>();
+  let position = 0;
 
-  for (const [index, message] of messages.entries()) {
+  for (const message of messages) {
     if (message.role === "user") {
       for (const note of agentNotes(messageText(message)) ?? []) {
-        if (note.kind === "message" && note.report) reports.set(note.from, index);
+        if (note.kind === "message" && note.report) reports.set(note.from, position);
       }
     }
     const parents = metadataOf(message)?.parents;
     for (const part of message.parts) {
+      position += 1;
+      if (part.type === "tool-call") names.set(part.id, part.name);
       if (part.type === "tool-result") {
         results.set(part.toolCallId, part);
+        // No Oh My Pi, quem espera com o `wait` recebe os relatórios na resposta dele.
+        if (names.get(part.toolCallId) === "wait" && typeof part.content === "string") {
+          for (const match of part.content.matchAll(TASK_RESULT)) reports.set(match[1]!, position);
+        }
       } else if (part.type === "tool-call" && parents) {
         const parentId = parents[part.id];
         if (parentId && parentId !== part.id) {
@@ -109,8 +118,10 @@ export function conversationSubagents(
   }
 
   const out: ConversationSubagent[] = [];
-  for (const [index, message] of messages.entries()) {
+  position = 0;
+  for (const message of messages) {
     for (const part of message.parts) {
+      position += 1;
       if (part.type !== "tool-call") continue;
       const call: ToolCallPart = part;
       const parsed = agentToolCall(call.name, call.input);
@@ -118,7 +129,9 @@ export function conversationSubagents(
 
       const result = results.get(call.id);
       const launched = result && launch(call.name, result);
-      const reported = parsed.names.length > 0 && parsed.names.every((name) => (reports.get(name) ?? -1) > index);
+      const opened = openedNames(call.name, parsed.names, result);
+      const at = position;
+      const reported = opened.length > 0 && opened.every((name) => (reports.get(name) ?? -1) > at);
       const working = launched && running && !reported
         && (!launched.agentId || !alive || alive.has(launched.agentId));
       const status: SubagentStatus = result?.state === "error"
@@ -144,7 +157,7 @@ export function conversationSubagents(
         tools: toolCounts.get(call.id) ?? 0,
         status,
         sessions: openedSessions(call.name, call.input, result),
-        opened: openedNames(call.name, parsed.names, result),
+        opened,
         launched: !!launched,
       });
     }

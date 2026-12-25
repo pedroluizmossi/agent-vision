@@ -49,7 +49,7 @@ pub struct CliSubagent {
     pub id: String,
     /// O subagente que o abriu; `None` quando foi o agent da tarefa.
     pub parent: Option<String>,
-    /// A chamada de ferramenta que o abriu, quando o histórico diz (Claude Code).
+    /// A chamada de ferramenta que o abriu, quando a CLI diz (Claude Code e Antigravity).
     pub call_id: Option<String>,
     /// O nome com que o agent o chama (Codex, Oh My Pi).
     pub name: Option<String>,

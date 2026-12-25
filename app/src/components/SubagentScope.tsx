@@ -64,18 +64,16 @@ export function useSubagents(task: Task, messages: ReadonlyArray<UIMessage>, eve
     origin.current = { el: document.activeElement?.closest("[data-opens-subagent]") ?? null, id };
     latest.current(id);
   }, []);
+  const returning = useRef(false);
   const close = useCallback(() => {
+    returning.current = true;
     latest.current(undefined);
-    // O foco volta à linha que abriu os detalhes. A do painel sai da tela enquanto eles estão abertos: acha a nova pelo id.
-    requestAnimationFrame(() => {
-      const from = origin.current;
-      const row = from?.el?.isConnected ? from.el : [...document.querySelectorAll<HTMLElement>("[data-opens-subagent]")]
-        .find((el) => el.dataset.opensSubagent === from?.id);
-      (row as HTMLElement | undefined)?.focus();
-    });
   }, []);
-  // Um id que não é desta tarefa: os links levam a busca de uma tela para a outra.
-  const stray = !!route?.id && loaded && !list.some((subagent) => subagent.id === route.id);
+  // Um id que não é desta tarefa: os links levam a busca de uma tela para a outra. O que já apareceu aqui é dela, mesmo que
+  // uma leitura falhe.
+  const known = useRef<string>(undefined);
+  if (route?.id && list.some((subagent) => subagent.id === route.id)) known.current = route.id;
+  const stray = !!route?.id && loaded && known.current !== route.id;
   useEffect(() => { if (stray) latest.current(undefined, true); }, [stray]);
   // Quem criou quem mudou: a aba Comunicação relê.
   const qc = useQueryClient();
@@ -90,7 +88,18 @@ export function useSubagents(task: Task, messages: ReadonlyArray<UIMessage>, eve
   const calls = useMemo(() => conversationSubagents(messages, running, alive), [messages, running, alive]);
   const scope = useMemo<Subagents>(() => ({ list, rows: subagentRows(calls, list), open }), [calls, list, open]);
   const moved = useMemo(() => calls.filter((call) => subagentsOf(call, list).length > 0).map((call) => call.id).join("\n"), [calls, list]);
-  return { scope, moved, close, opened: scope.rows.find((row) => row.subagent && row.subagent.id === opened) };
+  const shown = scope.rows.find((row) => row.subagent && row.subagent.id === opened);
+  // Depois que o painel saiu, o foco volta à linha que o abriu. A da lista do painel é outra: acha a nova pelo id.
+  const closed = !shown;
+  useEffect(() => {
+    if (!closed || !returning.current) return;
+    returning.current = false;
+    const from = origin.current;
+    const row = from?.el?.isConnected ? from.el : [...document.querySelectorAll<HTMLElement>("[data-opens-subagent]")]
+      .find((el) => el.dataset.opensSubagent === from?.id);
+    (row as HTMLElement | undefined)?.focus();
+  }, [closed]);
+  return { scope, moved, close, opened: shown };
 }
 
 export function SubagentScope({ scope, moved = "", children }: { scope: Subagents; moved?: string; children: ReactNode }) {

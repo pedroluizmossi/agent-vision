@@ -4,10 +4,12 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::{Manager, ManagerError, Result};
 use crate::model::{EventKind, Task, TaskStatus};
+use crate::store::SubagentTrace;
 use crate::sessions::subagents::{self, CliSubagent, CliSubagentState, Found};
 
 /// Quantas tarefas o cache lembra antes de recomeçar.
@@ -25,6 +27,10 @@ struct TaskCache {
     /// Até que evento o log foi lido e as sessões que a tarefa já usou (voltar a conversa troca a sessão).
     seen: u64,
     sessions: Vec<String>,
+    /// A chamada que abriu cada subagente, quando só o log diz (Antigravity).
+    calls: HashMap<String, String>,
+    /// Quando cada chamada teve resposta, e se foi um erro.
+    answers: HashMap<String, (DateTime<Utc>, bool)>,
 }
 
 impl SubagentCache {
@@ -33,7 +39,7 @@ impl SubagentCache {
         if tasks.len() >= MAX_TASKS && !tasks.contains_key(&id) {
             tasks.clear();
         }
-        let new = || TaskCache { files: subagents::Cache::new(self.rollouts.clone()), seen: 0, sessions: Vec::new() };
+        let new = || TaskCache { files: subagents::Cache::new(self.rollouts.clone()), seen: 0, sessions: Vec::new(), calls: HashMap::new(), answers: HashMap::new() };
         tasks.entry(id).or_insert_with(|| Arc::new(Mutex::new(new()))).clone()
     }
 }
@@ -73,6 +79,16 @@ impl Manager {
         // Na fila não há turno: `started_at` ainda é o do anterior.
         let working = task.status == TaskStatus::Running;
         let mut background: Option<Vec<String>> = None;
+        for one in &mut found {
+            let view = &mut one.view;
+            view.call_id = view.call_id.take().or_else(|| cache.calls.get(&view.id).cloned());
+            // Parou sem gravar o fim, mas quem o abriu esperou por ele e já teve a resposta. Se ele gravou algo depois
+            // dela, foi retomado.
+            let answer = view.call_id.as_ref().and_then(|call| cache.answers.get(call));
+            if let Some((at, failed)) = answer && view.state == CliSubagentState::Running && *at >= view.last_event_at {
+                view.state = if *failed { CliSubagentState::Failed } else { CliSubagentState::Completed };
+            }
+        }
         for one in found.iter_mut().filter(|f| f.view.state == CliSubagentState::Running) {
             let quiet = task.started_at.is_some_and(|turn| one.view.last_event_at < turn);
             if working && quiet && background.is_none() {
@@ -98,9 +114,14 @@ impl Manager {
     fn task_sessions(&self, task: &Task, cache: &mut TaskCache) -> Result<Vec<String>> {
         let last = self.inner.store.last_seq(task.id)?;
         if last > cache.seen {
-            for session in self.inner.store.session_ids_after(task.id, cache.seen)? {
-                if !cache.sessions.contains(&session) {
-                    cache.sessions.push(session);
+            for trace in self.inner.store.subagent_traces_after(task.id, cache.seen)? {
+                match trace {
+                    SubagentTrace::Session(session) if cache.sessions.contains(&session) => {}
+                    SubagentTrace::Session(session) => cache.sessions.push(session),
+                    SubagentTrace::Opened { call, sessions } => cache.calls.extend(sessions.into_iter().map(|s| (s, call.clone()))),
+                    SubagentTrace::Answered { call, at, failed } => {
+                        cache.answers.insert(call, (at, failed));
+                    }
                 }
             }
             cache.seen = last;
