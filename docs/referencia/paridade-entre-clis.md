@@ -62,61 +62,65 @@ uma mensagem e outra da mesma tarefa.
 | Resposta aparece enquanto é escrita | Sim | Sim | Sim | Sim |
 | Raciocínio aparece enquanto é escrito | Sim | Falta fazer (1) | Sim | Não levantado (2) |
 | Ferramenta aparece ao começar | Sim | Sim | Sim | Sim |
-| Plano do agent | Sim | Sim | Sim | Sim |
+| Plano do agent | Sim (3) | Sim (4) | Sim (5) | Sim (6) |
 | Mensagem no meio do turno (**Enviar agora**) | Sim | Sim | Sim | Sim |
-| Cancelar para o comando | Sim | Sim | Adaptado (3) | Sim |
-| Comando em segundo plano segura a tarefa | Sim | Sim | Sim (4) | Sim |
+| Cancelar para o comando | Sim | Sim | Adaptado (7) | Sim |
+| Comando em segundo plano segura a tarefa | Sim | Sim | Sim (8) | Sim |
 | Uso soma todas as chamadas do turno | Sim | Sim | Sim | Sim |
 | Contexto em porcentagem | Sim | Sim | Sim | Sim |
-| Aviso de nova tentativa do provedor | Sim | Sim | Sim (5) | Sim (6) |
+| Aviso de nova tentativa do provedor | Sim | Sim | Sim (9) | Sim (10) |
 | Pergunta com opções no fim do turno | Sim | Sim | Sim | Sim |
-| Pergunta registrada, com o agent trabalhando (`question_*`) | Sim | Sim | Adaptado (7) | Sim |
-| Pergunta que para o turno até a resposta | Sim | Falta fazer (8) | Falta fazer (9) | Sim |
+| Pergunta registrada, com o agent trabalhando (`question_*`) | Sim | Sim | Adaptado (11) | Sim |
+| Pergunta que para o turno até a resposta | Sim | Falta fazer (12) | Falta fazer (13) | Sim |
 | Ferramentas do agent-vision em só leitura | Sim | Sim | Sim | Sim |
-| Conferir o login | Sim | Sim | Não (10) | Sim |
-| Árvore de subagents da CLI | Sim | Sim | Sim | Adaptado (11) |
-| Estado das sessões do terminal | Sim | Sim | Sim | Não (12) |
-| Ver quais servidores MCP do usuário conectaram | Sim | Sim | Não (13) | Sim |
-| Pergunta paralela, sem parar o trabalho | Sim | Adaptado (14) | Adaptado (15) | Adaptado (16) |
-| Voltar a conversa a uma mensagem | Sim | Sim | Adaptado (17) | Sim |
-| Voltar os arquivos a uma mensagem | Sim (18) | Não (19) | Não (20) | Sim (21) |
+| Conferir o login | Sim | Sim | Não (14) | Sim |
+| Árvore de subagents da CLI | Sim | Sim | Sim | Adaptado (15) |
+| Estado das sessões do terminal | Sim | Sim | Sim | Não (16) |
+| Ver quais servidores MCP do usuário conectaram | Sim | Sim | Não (17) | Sim |
+| Pergunta paralela, sem parar o trabalho | Sim | Adaptado (18) | Adaptado (19) | Adaptado (20) |
+| Voltar a conversa a uma mensagem | Sim | Sim | Adaptado (21) | Sim |
+| Voltar os arquivos a uma mensagem | Sim (22) | Não (23) | Não (24) | Sim (25) |
 | Ramificar a conversa | Sim | Sim | Sim | Sim |
-| Trocar o esforço sem reabrir a CLI | Sim | Sim (22) | Sim | Sim (23) |
-| Mandar o comando em andamento para o segundo plano | Sim (24) | Adaptado (25) | Adaptado (26) | Não (27) |
-| Ver o comando em segundo plano e a saída dele | Sim (28) | Sim (29) | Sim | Sim (30) |
-| Parar só um comando em segundo plano | Sim | Sim | Não (31) | Sim |
+| Trocar o esforço sem reabrir a CLI | Sim | Sim (26) | Sim | Sim (27) |
+| Mandar o comando em andamento para o segundo plano | Sim (28) | Adaptado (29) | Adaptado (30) | Não (31) |
+| Ver o comando em segundo plano e a saída dele | Sim (32) | Sim (33) | Sim | Sim (34) |
+| Parar só um comando em segundo plano | Sim | Sim | Não (35) | Sim |
 
 1. **Codex: Raciocínio aparece enquanto é escrito.** O resumo do raciocínio aparece inteiro, quando acaba. Os pedaços chegam em `item/reasoning/summaryTextDelta`.
 2. **Antigravity: Raciocínio aparece enquanto é escrito.** O raciocínio não aparece na conversa. A CLI informa só quantos tokens ele usou.
-3. **Oh My Pi: Cancelar para o comando.** Com um comando em segundo plano, a CLI não tem um pedido para encerrar só ele: o processo é encerrado, e a próxima mensagem retoma a sessão em outro.
-4. **Oh My Pi: Comando em segundo plano segura a tarefa.** O turno da CLI fica aberto até o comando acabar.
-5. **Oh My Pi: Aviso de nova tentativa do provedor.** A CLI tenta algumas vezes por conta própria antes do primeiro aviso, por cerca de 16 segundos no teste.
-6. **Antigravity: Aviso de nova tentativa do provedor.** A CLI diz a tentativa e o motivo, não o máximo nem a hora da próxima. Conferido com a conexão cortada; um erro do servidor do modelo (5xx, limite de uso) não foi testado.
-7. **Oh My Pi: Pergunta registrada, com o agent trabalhando (`question_*`).** As ferramentas chegam pela extensão do agent-vision, por `av_call`.
-8. **Codex: Pergunta que para o turno até a resposta.** Pedido `item/tool/requestUserInput`, experimental. Não testado aqui.
-9. **Oh My Pi: Pergunta que para o turno até a resposta.** Comando `set_ask_dialog` do modo RPC. Não testado aqui.
-10. **Oh My Pi: Conferir o login.** A CLI não tem um comando de status de login.
-11. **Antigravity: Árvore de subagents da CLI.** As ferramentas do subagent aparecem dentro da chamada que o abriu. A árvore das sessões abertas no terminal não.
-12. **Antigravity: Estado das sessões do terminal.** A ponte só vê as conversas que ela mesma abre.
-13. **Oh My Pi: Ver quais servidores MCP do usuário conectaram.** A CLI diz quais servidores estão ligados, não se eles conectaram.
-14. **Codex: Pergunta paralela, sem parar o trabalho.** A pergunta vai a uma cópia só leitura da conversa, que não é gravada.
-15. **Oh My Pi: Pergunta paralela, sem parar o trabalho.** A pergunta vai a outro processo, só leitura, sobre uma cópia temporária da sessão. É a mais demorada.
-16. **Antigravity: Pergunta paralela, sem parar o trabalho.** A pergunta vai a uma cópia só leitura da conversa, apagada no fim.
-17. **Oh My Pi: Voltar a conversa a uma mensagem.** A CLI grava uma sessão nova até antes da mensagem, e a tarefa passa para ela. A antiga continua na lista de sessões.
-18. **Claude Code: Voltar os arquivos a uma mensagem.** Voltam os arquivos que as ferramentas de edição da CLI mudaram ou criaram, inteiros: uma edição sua neles desde então se perde. O que um comando mudou fica.
-19. **Codex: Voltar os arquivos a uma mensagem.** O `thread/revert` muda só o histórico: a descrição dele diz que os arquivos ficam como estão.
-20. **Oh My Pi: Voltar os arquivos a uma mensagem.** Voltar a conversa não mexe nos arquivos (conferido com a 19.8.6).
-21. **Antigravity: Voltar os arquivos a uma mensagem.** Voltam os arquivos que as ferramentas de edição da CLI mudaram ou criaram, inteiros: uma edição sua neles desde então se perde. O que um comando mudou fica.
-22. **Codex: Trocar o esforço sem reabrir a CLI.** Vale a partir do turno seguinte. No meio de um turno, a CLI depende de um recurso ainda em desenvolvimento.
-23. **Antigravity: Trocar o esforço sem reabrir a CLI.** O esforço escolhe a variante do modelo, que vai em cada mensagem.
-24. **Claude Code: Mandar o comando em andamento para o segundo plano.** Também passa os subagents que seguram o turno. A CLI só aceita uns segundos depois de o comando começar.
-25. **Codex: Mandar o comando em andamento para o segundo plano.** Uma mensagem curta entra no turno e pede para o agent seguir sem esperar o comando.
-26. **Oh My Pi: Mandar o comando em andamento para o segundo plano.** Uma mensagem curta entra no turno e solta o comando. A CLI também o solta sozinha depois de 60 segundos.
-27. **Antigravity: Mandar o comando em andamento para o segundo plano.** A CLI não tem um pedido para isso, e nem precisa: ela espera um comando por até 10 segundos e o deixa em segundo plano.
-28. **Claude Code: Ver o comando em segundo plano e a saída dele.** Lida do arquivo em que a CLI grava a saída. Um subagent não tem: o trabalho dele aparece na conversa.
-29. **Codex: Ver o comando em segundo plano e a saída dele.** A CLI não manda a primeira linha da saída.
-30. **Antigravity: Ver o comando em segundo plano e a saída dele.** Lida do arquivo em que a CLI grava a saída, na pasta da conversa.
-31. **Oh My Pi: Parar só um comando em segundo plano.** Só dá para cancelar a tarefa, o que encerra o processo da CLI.
+3. **Claude Code: Plano do agent.** Pela ferramenta `update_plan` do agent-vision, sempre carregada: a da CLI fica atrás de uma busca que o agent não faz sozinho (conferido com a 2.1.358). Tarefa só leitura não a recebe.
+4. **Codex: Plano do agent.** A ferramenta `update_plan` vem desligada na 0.179.0; o daemon a liga e orienta o agent a usá-la em trabalho com várias etapas. Conferido só até o pedido ao provedor, sem uma resposta real do modelo.
+5. **Oh My Pi: Plano do agent.** O daemon orienta o agent a usar a ferramenta `todo` em trabalho com várias etapas; no teste, ele não montou o plano sem a orientação.
+6. **Antigravity: Plano do agent.** O agent às vezes monta o plano sozinho; o daemon o orienta a usar `update_steps` em trabalho com várias etapas.
+7. **Oh My Pi: Cancelar para o comando.** Com um comando em segundo plano, a CLI não tem um pedido para encerrar só ele: o processo é encerrado, e a próxima mensagem retoma a sessão em outro.
+8. **Oh My Pi: Comando em segundo plano segura a tarefa.** O turno da CLI fica aberto até o comando acabar.
+9. **Oh My Pi: Aviso de nova tentativa do provedor.** A CLI tenta algumas vezes por conta própria antes do primeiro aviso, por cerca de 16 segundos no teste.
+10. **Antigravity: Aviso de nova tentativa do provedor.** A CLI diz a tentativa e o motivo, não o máximo nem a hora da próxima. Conferido com a conexão cortada; um erro do servidor do modelo (5xx, limite de uso) não foi testado.
+11. **Oh My Pi: Pergunta registrada, com o agent trabalhando (`question_*`).** As ferramentas chegam pela extensão do agent-vision, por `av_call`.
+12. **Codex: Pergunta que para o turno até a resposta.** Pedido `item/tool/requestUserInput`, experimental. Não testado aqui.
+13. **Oh My Pi: Pergunta que para o turno até a resposta.** Comando `set_ask_dialog` do modo RPC. Não testado aqui.
+14. **Oh My Pi: Conferir o login.** A CLI não tem um comando de status de login.
+15. **Antigravity: Árvore de subagents da CLI.** As ferramentas do subagent aparecem dentro da chamada que o abriu. A árvore das sessões abertas no terminal não.
+16. **Antigravity: Estado das sessões do terminal.** A ponte só vê as conversas que ela mesma abre.
+17. **Oh My Pi: Ver quais servidores MCP do usuário conectaram.** A CLI diz quais servidores estão ligados, não se eles conectaram.
+18. **Codex: Pergunta paralela, sem parar o trabalho.** A pergunta vai a uma cópia só leitura da conversa, que não é gravada.
+19. **Oh My Pi: Pergunta paralela, sem parar o trabalho.** A pergunta vai a outro processo, só leitura, sobre uma cópia temporária da sessão. É a mais demorada.
+20. **Antigravity: Pergunta paralela, sem parar o trabalho.** A pergunta vai a uma cópia só leitura da conversa, apagada no fim.
+21. **Oh My Pi: Voltar a conversa a uma mensagem.** A CLI grava uma sessão nova até antes da mensagem, e a tarefa passa para ela. A antiga continua na lista de sessões.
+22. **Claude Code: Voltar os arquivos a uma mensagem.** Voltam os arquivos que as ferramentas de edição da CLI mudaram ou criaram, inteiros: uma edição sua neles desde então se perde. O que um comando mudou fica.
+23. **Codex: Voltar os arquivos a uma mensagem.** O `thread/revert` muda só o histórico: a descrição dele diz que os arquivos ficam como estão.
+24. **Oh My Pi: Voltar os arquivos a uma mensagem.** Voltar a conversa não mexe nos arquivos (conferido com a 19.8.6).
+25. **Antigravity: Voltar os arquivos a uma mensagem.** Voltam os arquivos que as ferramentas de edição da CLI mudaram ou criaram, inteiros: uma edição sua neles desde então se perde. O que um comando mudou fica.
+26. **Codex: Trocar o esforço sem reabrir a CLI.** Vale a partir do turno seguinte. No meio de um turno, a CLI depende de um recurso ainda em desenvolvimento.
+27. **Antigravity: Trocar o esforço sem reabrir a CLI.** O esforço escolhe a variante do modelo, que vai em cada mensagem.
+28. **Claude Code: Mandar o comando em andamento para o segundo plano.** Também passa os subagents que seguram o turno. A CLI só aceita uns segundos depois de o comando começar.
+29. **Codex: Mandar o comando em andamento para o segundo plano.** Uma mensagem curta entra no turno e pede para o agent seguir sem esperar o comando.
+30. **Oh My Pi: Mandar o comando em andamento para o segundo plano.** Uma mensagem curta entra no turno e solta o comando. A CLI também o solta sozinha depois de 60 segundos.
+31. **Antigravity: Mandar o comando em andamento para o segundo plano.** A CLI não tem um pedido para isso, e nem precisa: ela espera um comando por até 10 segundos e o deixa em segundo plano.
+32. **Claude Code: Ver o comando em segundo plano e a saída dele.** Lida do arquivo em que a CLI grava a saída. Um subagent não tem: o trabalho dele aparece na conversa.
+33. **Codex: Ver o comando em segundo plano e a saída dele.** A CLI não manda a primeira linha da saída.
+34. **Antigravity: Ver o comando em segundo plano e a saída dele.** Lida do arquivo em que a CLI grava a saída, na pasta da conversa.
+35. **Oh My Pi: Parar só um comando em segundo plano.** Só dá para cancelar a tarefa, o que encerra o processo da CLI.
 
 <!-- /matriz:hoje -->
 

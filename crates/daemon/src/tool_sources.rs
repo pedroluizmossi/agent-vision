@@ -579,6 +579,48 @@ impl ToolSource for ParentSource {
     }
 }
 
+// ------------------------------------------------------------------ plano
+
+/// A `update_plan`, para a CLI que usa a do agent-vision (`Manager::uses_plan_tool`).
+pub(crate) struct PlanSource;
+
+impl ToolSource for PlanSource {
+    fn id(&self) -> String {
+        "plan".into()
+    }
+
+    fn trusted(&self) -> bool {
+        true
+    }
+
+    fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
+        Box::pin(async {
+            let tool = &av_core::orchestration::UPDATE_PLAN;
+            Ok(SourceCatalog {
+                tools: vec![json!({
+                    "name": tool.name,
+                    "description": tool.doc,
+                    "inputSchema": av_core::orchestration::input_schema(tool),
+                    // Sem isto, o Claude Code a deixa atrás do `ToolSearch`, e o agent quase nunca vai buscá-la.
+                    "_meta": { "anthropic/alwaysLoad": true },
+                })],
+                ..Default::default()
+            })
+        })
+    }
+
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+        Box::pin(async move {
+            if tool != av_core::orchestration::UPDATE_PLAN.name {
+                return Err(format!("ferramenta desconhecida: {tool}"));
+            }
+            let outcome = av_core::orchestration::update_plan(arguments);
+            let is_error = outcome.is_err();
+            Ok(text_result(outcome.unwrap_or_else(|e| e), is_error))
+        })
+    }
+}
+
 // ------------------------------------------------------------------ perguntas
 
 /// As ferramentas `question_*`, para a tarefa que fala com o usuário (`Manager::asks_user`).

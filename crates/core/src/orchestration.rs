@@ -780,6 +780,43 @@ pub const NOTIFY_PARENT: Tool = Tool {
     ],
 };
 
+/// O plano à vista do usuário (ADR 0030), para a CLI que não tem uma ferramenta boa para isso
+/// ([`Manager::uses_plan_tool`]). O daemon só confere o pedido: a lista sai do log, no app (`lib/plan.ts`).
+pub const UPDATE_PLAN: Tool = Tool {
+    name: "update_plan",
+    doc: "Mantém a lista de passos que o usuário acompanha acima do campo da conversa. Use em trabalho com três ou mais \
+          passos; em pedido simples ou pergunta, não. Chame sempre na mesma mensagem que outra ferramenta, para não gastar \
+          uma rodada: `steps` com o plano inteiro junto da primeira chamada do trabalho (o primeiro passo já fica em \
+          andamento) e `advance` junto da chamada que começa cada passo seguinte. O último fecha sozinho quando o turno \
+          acaba bem; se ele ficar para outro turno, mande `advance` ao concluí-lo. Se o plano mudar, ou depois de a conversa ser resumida, mande `steps` de novo com `current`. Não \
+          repita a lista no texto.",
+    params: &[
+        param("steps", ParamKind::TextList, false, "O plano inteiro, na ordem: de 2 a 12 passos curtos (até 7 palavras), sem numeração."),
+        param("advance", ParamKind::Flag, false, "Conclui o passo em andamento e começa o próximo."),
+        param("current", ParamKind::Number, false, "O número do passo em andamento, a partir de 1: os anteriores ficam feitos. Só para replanejar ou pular."),
+    ],
+};
+
+/// Passos aceitos numa chamada de [`UPDATE_PLAN`].
+const MAX_STEPS: usize = 12;
+
+/// Confere uma chamada de [`UPDATE_PLAN`]. A resposta é mínima: ela volta para o contexto do agent a cada passo.
+pub fn update_plan(args: &Value) -> Result<String, String> {
+    let steps = match &args["steps"] {
+        Value::Null => None,
+        Value::Array(list) if (1..=MAX_STEPS).contains(&list.len()) && list.iter().all(|s| s.as_str().is_some_and(|s| !s.trim().is_empty())) => Some(list.len()),
+        _ => return Err(format!("`steps` é uma lista de 1 a {MAX_STEPS} textos")),
+    };
+    let current = match &args["current"] {
+        Value::Null => None,
+        value => Some(value.as_u64().filter(|n| *n >= 1 && steps.is_none_or(|len| *n <= len as u64)).ok_or("`current` é o número de um passo, a partir de 1")?),
+    };
+    if steps.is_none() && current.is_none() && args["advance"] != true {
+        return Err("mande `steps`, `advance` ou `current`".into());
+    }
+    Ok("ok".into())
+}
+
 const QUESTION: Param = param("id", ParamKind::Number, true, "O número da pergunta.");
 
 /// As perguntas ao usuário sem parar o trabalho ([`crate::questions`]). Ficam fora de `TOOLS` porque valem também para quem
@@ -1093,6 +1130,16 @@ fn pretty(value: &Value) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn update_plan_recusa_o_pedido_vazio_e_o_passo_que_nao_existe() {
+        for ok in [json!({"steps": ["a", "b"]}), json!({"advance": true}), json!({"current": 3}), json!({"steps": ["a", "b"], "current": 2})] {
+            assert!(update_plan(&ok).is_ok(), "{ok}");
+        }
+        for bad in [json!({}), json!({"advance": false}), json!({"steps": []}), json!({"steps": ["a", " "]}), json!({"steps": vec!["x"; 13]}), json!({"steps": ["a"], "current": 2}), json!({"current": 0})] {
+            assert!(update_plan(&bad).is_err(), "{bad}");
+        }
+    }
+
     /// `docs/referencia/mcp.md`, gerada de [`TOOLS`] e [`input_schema`] (o que o `tools/list` devolve).
     fn referencia_mcp() -> String {
         let mut out = String::from(
@@ -1136,6 +1183,13 @@ mod tests {
         );
         out.push_str(&format!("> {PARENT_INSTRUCTIONS}\n\n"));
         out.push_str(&tool_section(&NOTIFY_PARENT));
+        out.push_str(
+            "## Plano à vista\n\n\
+             A tarefa do Claude Code que não é só leitura recebe a `update_plan`, sempre carregada, para manter o \
+             [plano da conversa](../guias/app/tarefa.md#plano-do-agent), menos com `AV_AGENT_PLAN=0` ou \
+             `AV_CLAUDE_PLAN_TOOLS=0`. As outras CLIs usam a ferramenta delas.\n\n",
+        );
+        out.push_str(&tool_section(&UPDATE_PLAN));
         out.push_str(
             "## Perguntas ao usuário\n\n\
              A tarefa que fala com o usuário (sem pai, que não é revisão) recebe estas ferramentas para deixar uma pergunta \

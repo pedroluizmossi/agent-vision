@@ -14,13 +14,39 @@ pub(crate) mod tests {
         let claude = build_invocation(&no_role, "claude".into(), &sub(&no_role)).args;
         let system = &claude[claude.iter().position(|a| a == "--append-system-prompt").unwrap() + 1];
         assert!(system.contains("\"Pergunta:\"") && system.contains("notify_parent"), "{system}");
-        assert!(!build_invocation(&no_role, "claude".into(), &Turn::first(&no_role)).args.contains(&"--append-system-prompt".to_string()));
+        let alone = build_invocation(&no_role, "claude".into(), &Turn::first(&no_role)).args;
+        assert!(!alone.iter().any(|a| a.contains("notify_parent")), "{alone:?}");
 
         let omp = build_invocation(&spec(AgentKind::Omp), "omp".into(), &sub(&spec(AgentKind::Omp))).args;
         assert!(omp.iter().any(|a| a.starts_with("--append-system-prompt=") && a.contains(SUBTASK_GUIDE)));
         // O Codex leva a orientação no primeiro turno, antes do prompt.
         let codex = build_invocation(&spec(AgentKind::Codex), "codex".into(), &sub(&spec(AgentKind::Codex)));
         assert!(codex.stdin.contains(SUBTASK_GUIDE) && codex.stdin.ends_with("--faça algo"), "{}", codex.stdin);
+    }
+
+    #[test]
+    fn as_quatro_clis_aprendem_a_manter_o_plano_com_a_ferramenta_delas() {
+        for (agent, tool) in [
+            (AgentKind::ClaudeCode, "ToolSearch"),
+            (AgentKind::Codex, "com update_plan:"),
+            (AgentKind::Omp, "com a ferramenta todo:"),
+            (AgentKind::Agy, "com update_steps:"),
+        ] {
+            let full = spec(agent);
+            let text = |s: &TaskSpec| {
+                let inv = build_invocation(s, "cli".into(), &Turn::first(s));
+                format!("{}\n{}", inv.args.join("\n"), inv.stdin)
+            };
+            let guided = text(&full);
+            assert!(guided.contains("mantenha o plano à vista") && guided.contains(tool), "{agent:?}: {guided}");
+            let read_only = TaskSpec { autonomy: Autonomy::ReadOnly, ..full };
+            assert!(!text(&read_only).contains("mantenha o plano à vista"), "{agent:?}");
+        }
+        // O Codex só oferece a ferramenta com a opção, nos dois jeitos de abrir.
+        let s = spec(AgentKind::Codex);
+        for inv in [build_invocation(&s, "codex".into(), &Turn::first(&s)), super::codex::live_invocation(&s, "codex".into(), &Turn::first(&s))] {
+            assert!(inv.args.windows(2).any(|w| w == ["-c", "tools.update_plan.enabled=true"]), "{:?}", inv.args);
+        }
     }
 
     #[test]
@@ -127,9 +153,13 @@ pub(crate) mod tests {
 
         let s = spec(AgentKind::ClaudeCode);
         let inv = build_invocation(&s, "claude".into(), &turn(&s));
-        // O token e, no Claude Code, as ferramentas de plano (ADR 0030).
-        let plan = (super::claude::PLAN_TOOLS_ENV.to_string(), "1".to_string());
-        assert_eq!(inv.env, [token_env[0].clone(), plan]);
+        // Com o MCP, o plano sai da `update_plan` do agent-vision, e as ferramentas da CLI ficam desligadas (ADR 0030).
+        assert_eq!(inv.env, token_env);
+        assert!(inv.args.iter().any(|a| a.contains("update_plan do agent-vision") && !a.contains("TaskCreate")));
+        let alone = build_invocation(&s, "claude".into(), &Turn::first(&s));
+        assert_eq!(alone.env, [(super::claude::PLAN_TOOLS_ENV.to_string(), "1".to_string())]);
+        assert!(inv.args.windows(2).any(|w| w[0] == "--disallowedTools" && w[1].starts_with("TaskCreate,")));
+        assert!(!alone.args.iter().any(|a| a == "--disallowedTools"));
         assert!(no_token_in_argv(&inv.args), "{:?}", inv.args);
         let args = inv.args;
         let config = &args[args.iter().position(|a| a == "--mcp-config").unwrap() + 1];
