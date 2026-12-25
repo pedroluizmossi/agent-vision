@@ -3283,6 +3283,10 @@ base: string,
  */
 start?: string, 
 /**
+ * Mesclada sem que desse para saber de onde ela partia: o diff continua sem resposta.
+ */
+start_unknown?: boolean, 
+/**
  * Onde o HEAD estava e de onde a branch partia, conferidos no começo e no fim de cada turno (`git::mark_start`). O
  * último é o ponto mais recente; os de antes, o fim de cada linha de histórico que a branch deixou.
  */

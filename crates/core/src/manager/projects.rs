@@ -209,7 +209,7 @@ impl Manager {
             let summary = task.spec.prompt.lines().next().unwrap_or_default().trim().to_owned();
             let summary: String = summary.chars().take(72).collect();
             // Antes de a worktree sair, e o histórico dela junto.
-            wt.start = git::start_point(&wt).ok().map(|start| start.to_string());
+            git::settle_start(&mut wt);
             let commit = git::merge_checked(&wt, &summary, expected.as_deref())?;
             wt.commit = Some(commit.to_string());
             wt.state = WorktreeState::Merged;
@@ -225,7 +225,7 @@ impl Manager {
         self.with_worktree(id, move |_, mut wt| {
             let commit = git::contains_work(&into, &wt)?
                 .ok_or_else(|| git::GitError::Invalid("a worktree tem trabalho que a outra não tem".into()))?;
-            wt.start = git::start_point(&wt).ok().map(|start| start.to_string());
+            git::settle_start(&mut wt);
             wt.commit = Some(commit.to_string());
             wt.state = WorktreeState::Merged;
             Ok(cleaned(wt))

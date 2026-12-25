@@ -21,7 +21,7 @@ use git2::{
 };
 use serde::{Deserialize, Serialize};
 
-pub(crate) use start::{mark_start, start_point};
+pub(crate) use start::{mark_start, settle_start, start_point};
 
 use crate::model::{TaskWorktree, WorktreeState};
 
@@ -216,8 +216,8 @@ pub enum GitError {
     Conflict(String),
     /// A branch da tarefa não parte mais do commit em que a worktree nasceu, e o repositório não diz de qual ([`start_point`]).
     #[error(
-        "a branch da tarefa não parte mais do commit em que a worktree nasceu, e não deu para saber de qual ela parte agora: \
-         peça ao agent para fazer o rebase dela sobre a branch do projeto"
+        "a branch da tarefa não parte mais do commit em que a worktree nasceu, e não deu para saber de qual ela parte agora. \
+         Com a worktree aberta, peça ao agent para rodar `git rebase --force-rebase <branch do projeto>`"
     )]
     StartUnknown,
     #[error(transparent)]
@@ -357,6 +357,7 @@ pub fn create_worktree(cwd: &Path, dest: &Path, id: &str) -> Result<TaskWorktree
         branch: branch_name,
         base: head.id().to_string(),
         start: None,
+        start_unknown: false,
         trail: Vec::new(),
         commit: None,
         turn_base_tree: None,
@@ -2195,5 +2196,91 @@ mod tests {
         git(&wt.path, &["reset", "-q", "--hard", "main"]);
         save(&wt, "agora.txt", "deste turno\n");
         assert_eq!(paths(&review_since(&wt, &foto).unwrap()), ["agora.txt"]);
+    }
+
+    #[test]
+    fn projeto_na_branch_da_tarefa_nao_a_torna_base() {
+        // O usuário abre a branch publicada na pasta do projeto para testar, e depois volta à `main`.
+        let (dir, _repo, remote, mut wt) = com_remoto("projeto-teste");
+        let project = dir.display().to_string();
+        save(&wt, "w1.txt", "1\n");
+        git(&wt.path, &["push", "-q", "-u", "origin", &wt.branch]);
+        commit_no_remoto(&remote, &wt.branch, "ci.txt");
+        git(&project, &["fetch", "-q"]);
+        let published = format!("origin/{}", wt.branch);
+        git(&project, &["checkout", "-q", "-b", "teste", &published]);
+        git(&wt.path, &["reset", "-q", "--hard", &published]);
+        assert_diff(&wt, &["ci.txt", "w1.txt"]);
+        mark_start(&mut wt).unwrap();
+        git(&project, &["checkout", "-q", "main"]);
+        assert_diff(&wt, &["ci.txt", "w1.txt"]);
+        merge(&wt, "trabalho").unwrap();
+    }
+
+    #[test]
+    fn projeto_com_o_head_solto_na_branch_da_tarefa_nao_a_torna_base() {
+        let (dir, _repo, remote, mut wt) = com_remoto("projeto-solto");
+        let project = dir.display().to_string();
+        save(&wt, "w1.txt", "1\n");
+        git(&wt.path, &["push", "-q", "-u", "origin", &wt.branch]);
+        commit_no_remoto(&remote, &wt.branch, "ci.txt");
+        save(&wt, "w2.txt", "2\n");
+        git(&project, &["fetch", "-q"]);
+        git(&project, &["checkout", "-q", "--detach", &format!("origin/{}", wt.branch)]);
+        git(&wt.path, &["pull", "-q", "--rebase"]);
+        assert_diff(&wt, &["ci.txt", "w1.txt", "w2.txt"]);
+        mark_start(&mut wt).unwrap();
+        git(&project, &["checkout", "-q", "main"]);
+        assert_diff(&wt, &["ci.txt", "w1.txt", "w2.txt"]);
+    }
+
+    #[test]
+    fn main_do_remoto_e_base_tambem_com_a_worktree_na_main() {
+        let (dir, repo, _remote, wt) = com_remoto("worktree-main");
+        let project = dir.display().to_string();
+        let main = commit(&repo, "b.txt", "b\n", "a main andou").to_string();
+        git(&project, &["push", "-q", "origin", "main"]);
+        git(&project, &["checkout", "-q", "-b", "outra", &wt.base]);
+        git(&wt.path, &["checkout", "-q", "main"]);
+        save(&wt, "w1.txt", "1\n");
+        assert_eq!(start_point(&wt).unwrap().to_string(), main);
+        assert_diff(&wt, &["w1.txt"]);
+    }
+
+    #[test]
+    fn data_antiga_no_commit_nao_tira_a_linha_do_reflog() {
+        let (dir, repo) = repo_with_commit("data-antiga");
+        let mut wt = worktree(&dir, "data-antiga");
+        mark_start(&mut wt).unwrap();
+        let main = commit(&repo, "b.txt", "b\n", "a main andou").to_string();
+        let out = std::process::Command::new("git").current_dir(&wt.path).args(["reset", "-q", "--hard", "main"])
+            .env("GIT_COMMITTER_DATE", "2001-01-01T00:00:00Z").output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(start_point(&wt).unwrap().to_string(), main);
+    }
+
+    #[test]
+    fn aviso_continua_depois_de_mesclar_e_o_rebase_forcado_o_resolve() {
+        let (dir, repo) = repo_with_commit("aviso");
+        let mut wt = worktree(&dir, "aviso");
+        save(&wt, "w1.txt", "1\n");
+        let main = commit(&repo, "b.txt", "b\n", "a main andou").to_string();
+        git(&wt.path, &["rebase", "-q", "main"]);
+        git(&wt.path, &["reflog", "expire", "--expire=now", "--all"]);
+        assert!(matches!(review(&wt), Err(GitError::StartUnknown)));
+        // A mesma situação, mesclada como está.
+        let mut merged = wt.clone();
+        settle_start(&mut merged);
+        merged.commit = Some(Repository::open(&wt.path).unwrap().head().unwrap().target().unwrap().to_string());
+        merged.state = WorktreeState::Merged;
+        assert!(matches!(review(&merged), Err(GitError::StartUnknown)));
+        // O que o aviso pede: sem o `--force-rebase` o git não registra nada, porque a branch já está ali.
+        git(&wt.path, &["rebase", "-q", "main"]);
+        assert!(matches!(review(&wt), Err(GitError::StartUnknown)));
+        git(&wt.path, &["rebase", "-q", "--force-rebase", "main"]);
+        assert_eq!(start_point(&wt).unwrap().to_string(), main);
+        assert_diff(&wt, &["w1.txt"]);
+        settle_start(&mut wt);
+        assert_eq!((wt.start.as_deref(), wt.start_unknown), (Some(main.as_str()), false));
     }
 }

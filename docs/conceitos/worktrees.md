@@ -117,7 +117,8 @@ A [revisão automática](ciclo-da-tarefa.md#revisão-automática) roda na mesma 
 
 O commit em que a worktree nasceu fica em `base`, mas o agent pode levar a branch para outro. O daemon lê o reflog do
 `HEAD` da worktree para saber de onde ela parte agora. O **tronco** é a branch atual do projeto, o upstream dela e a
-`main` ou `master`, local e de cada remoto.
+`main` ou `master`, local e de cada remoto. A branch do projeto deixa de contar enquanto for a da própria tarefa, como
+depois de um `git checkout` dela para testar.
 
 | O que aconteceu na worktree | De onde o diff parte |
 | --- | --- |
@@ -137,8 +138,10 @@ de branch no projeto depois disso não muda a base já conferida.
 
 O git apaga as linhas antigas do reflog. Se o `HEAD` andou sem registro e o tronco se separa da branch mais adiante do
 que a base conhecida, não há como saber de onde ela parte: o app avisa em vez de mostrar o diff, e o pull request não é
-publicado. Peça ao agent para fazer o rebase da branch sobre a do projeto e o diff volta. **Mesclar** continua valendo,
-no app e no `av merge`, porque segue o histórico do git e não a base.
+publicado. Peça ao agent para rodar `git rebase --force-rebase <branch do projeto>` na worktree e o diff volta. Sem o
+`--force-rebase`, uma branch que já está sobre a do projeto não muda, e o reflog segue sem o registro. **Mesclar**
+continua valendo, no app e no `av merge`, porque segue o histórico do git e não a base. A tarefa mesclada assim continua
+com o aviso no lugar do diff.
 
 No diff do **Último turno**, uma troca feita no meio do turno também não conta como mudança dele. A tarefa mesclada
 guarda em `start` o ponto de partida que valia ao mesclar.

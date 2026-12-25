@@ -357,6 +357,7 @@ mod tests {
             branch: "av/teste".into(),
             base: "abc".into(),
             start: None,
+            start_unknown: false,
             trail: Vec::new(),
             commit: None,
             turn_base_tree: None,

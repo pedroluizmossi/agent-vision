@@ -662,6 +662,9 @@ pub struct TaskWorktree {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub start: Option<String>,
+    /// Mesclada sem que desse para saber de onde ela partia: o diff continua sem resposta.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub start_unknown: bool,
     /// Onde o HEAD estava e de onde a branch partia, conferidos no começo e no fim de cada turno (`git::mark_start`). O
     /// último é o ponto mais recente; os de antes, o fim de cada linha de histórico que a branch deixou.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

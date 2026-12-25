@@ -1451,6 +1451,12 @@ async fn result_devolve_a_resposta_da_subtarefa_sem_saber_de_onde_ela_parte() {
 
     let result = call(&mgr, parent.id, "result", &json!({ "id": child.id.to_string() })).await.unwrap();
     assert!(result.contains(": \"ok\"") && result.contains("diff indisponível"), "{result}");
+
+    // Mesclar vale assim mesmo, e o aviso não vira um diff contra a base antiga.
+    drop((worktree, old));
+    mgr.merge_worktree(child.id).await.unwrap();
+    assert!(project.join("feito.txt").exists());
+    assert!(matches!(mgr.task_review(child.id).await, Err(av_core::ManagerError::StartUnknown(_))));
     mgr.cancel(parent.id).unwrap();
 }
 
