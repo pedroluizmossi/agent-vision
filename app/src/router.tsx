@@ -432,7 +432,7 @@ function ConversationPage({ taskId, at, subagent }: { taskId: string; at: "tasks
   // A tela só monta com o endereço decidido: senão ela aparece aqui e monta de novo no endereço certo.
   if (isPending) return null;
   const home = task && conversationRoute(task);
-  if (home && (at === "tasks" ? home === "/chat/$taskId" : !task.chat)) {
+  if (home && home !== `/${at}/$taskId`) {
     return <Navigate to={home} params={{ taskId }} search={(s) => s} replace />;
   }
   return <ConversationScreen taskId={taskId} subagent={subagent} />;

@@ -335,7 +335,7 @@ async fn continue_session(
     let manager = s.manager.clone();
     let task = blocking(&manager, move |m| {
         let task = m.continue_session_with(spec, id, options)?;
-        named(m, task, place.title)
+        Ok(named(m, task, place.title))
     })
     .await?;
     Ok((StatusCode::CREATED, Json(task)).into_response())
@@ -349,11 +349,27 @@ fn origin(caller: &crate::scopes::Caller, agent: AgentKind, id: &str) -> std::co
     meta
 }
 
-fn named(manager: &Manager, task: av_core::Task, title: Option<String>) -> Result<av_core::Task, ManagerError> {
-    match title.filter(|t| !t.trim().is_empty()) {
-        Some(title) => manager.rename_task(task.id, Some(title)),
-        None => Ok(task),
+/// O nome da sessão na conversa nova. Ela já está rodando aqui: um nome que não serve não pode virar erro do pedido,
+/// que quem chamou repetiria, abrindo outra conversa na mesma sessão.
+fn named(manager: &Manager, task: av_core::Task, title: Option<String>) -> av_core::Task {
+    let Some(title) = title.as_deref().and_then(short_title) else { return task };
+    match manager.rename_task(task.id, Some(title)) {
+        Ok(named) => named,
+        Err(e) => {
+            tracing::warn!(task = %task.id, "a conversa ficou sem o nome da sessão: {e}");
+            task
+        }
     }
+}
+
+/// O título da sessão é o começo do primeiro pedido e pode passar do limite do nome de uma tarefa.
+fn short_title(title: &str) -> Option<String> {
+    let title = title.trim();
+    if title.chars().count() <= av_core::MAX_TITLE_CHARS {
+        return (!title.is_empty()).then(|| title.to_owned());
+    }
+    let cut: String = title.chars().take(av_core::MAX_TITLE_CHARS - 1).collect();
+    Some(format!("{}…", cut.trim_end()))
 }
 
 /// Uma tarefa nova em `to`, na pasta da sessão, com o histórico dela nas instruções ([`av_core::handoff`]).
@@ -420,7 +436,7 @@ async fn hand_off(
     let manager = s.manager.clone();
     let task = blocking(&manager, move |m| {
         let (task, _) = m.submit_with(spec, options)?;
-        named(m, task, place.title)
+        Ok(named(m, task, place.title))
     })
     .await?;
     Ok((StatusCode::CREATED, Json(task)).into_response())
@@ -429,6 +445,15 @@ async fn hand_off(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn titulo_longo_da_sessao_cabe_no_nome_da_tarefa() {
+        let max = av_core::MAX_TITLE_CHARS;
+        assert_eq!(short_title(" Ajustar o login ").as_deref(), Some("Ajustar o login"));
+        assert_eq!(short_title(&"é".repeat(max)), Some("é".repeat(max)));
+        assert_eq!(short_title(&"é".repeat(max + 1)), Some(format!("{}…", "é".repeat(max - 1))));
+        assert_eq!(short_title("  "), None);
+    }
 
     #[test]
     fn sessao_do_indice_so_vale_dentro_de_um_projeto() {

@@ -64,7 +64,7 @@ pub mod work_watch;
 pub mod workflows;
 
 pub use git::{FileChange, FileDiff, GitCommit, GitInfo, TaskReview};
-pub use manager::{BOT_RUNS_PER_HOUR, Delegation, Health, Limits, Manager, ManagerError, MessageOptions, PermissionAnswer, ProjectRepoStatus, RESUME_MESSAGE, SubmitOptions, TaskServices, TerminalTurn};
+pub use manager::{BOT_RUNS_PER_HOUR, Delegation, Health, Limits, MAX_TITLE_CHARS, Manager, ManagerError, MessageOptions, PermissionAnswer, ProjectRepoStatus, RESUME_MESSAGE, SubmitOptions, TaskServices, TerminalTurn};
 pub use model::*;
 pub use run_choice::{ChoiceSource, ChosenBy, RunChoice, RunDefaults, RunRequest, SavedRunDefaults};
 pub use store::Store;

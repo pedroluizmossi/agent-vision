@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
@@ -84,6 +84,19 @@ test("responder na tela da sessão a continua como chat e abre a conversa, sem d
   expect(screen.queryByRole("dialog")).toBeNull();
   // A aba da sessão virou a do chat, em vez de ficar ao lado dela.
   expect(workbenchTabs.get().tabs.map((tab) => tab.key)).toEqual([`/chat/${chat.id}`]);
+});
+
+test("dois envios seguidos abrem uma conversa só", async () => {
+  const { router, start } = open();
+  const view = await screen.findByRole("form", { name: "Responder à sessão" });
+  fireEvent.input(within(view).getByRole("textbox", { name: "Mensagem" }), { target: { value: "siga" } });
+  await waitFor(async () => expect(sendButton(await reply()).disabled).toBe(false));
+  act(() => {
+    fireEvent.submit(view);
+    fireEvent.submit(view);
+  });
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/chat/${chat.id}`));
+  expect(start).toHaveBeenCalledOnce();
 });
 
 test("os anexos vão com a resposta, e o texto volta a aparecer se o envio falhar", async () => {

@@ -37,6 +37,7 @@ import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useActionHandler, type ActionContext } from "@/lib/actions";
 import { colorResolver } from "@/lib/appearance";
+import { conversationRoute } from "@/lib/chats";
 import { cx } from "@/lib/cx";
 import { TAB_BAR_CLASS } from "./TabStrip";
 import { openExternal } from "@/lib/links";
@@ -454,9 +455,7 @@ function StartedBy({ taskId }: { taskId: string }) {
       aria-label={label}
       title={label}
       onClick={() =>
-        void (task?.chat
-          ? navigate({ to: "/chat/$taskId", params: { taskId } })
-          : navigate({ to: "/tasks/$taskId", params: { taskId } }))} disabled={!task}
+        task && void navigate({ to: conversationRoute(task), params: { taskId } })} disabled={!task}
       className={ghost}
     >
       <BotIcon aria-hidden className="size-4" />

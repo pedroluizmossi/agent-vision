@@ -20,7 +20,7 @@ import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { ActivityIcon, AlertTriangleIcon, BrainIcon, CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, HourglassIcon, WrenchIcon, Maximize2Icon, Minimize2Icon, RadioIcon, ScrollTextIcon, SendIcon, ServerIcon } from "lucide-react";
 import { AGENT_LABEL, isSettled, succeeded, type ActiveSession, type Project, type Service, type ServiceUsage, type Task } from "@/api";
 import { useChats, useRunningActivity, useProjects, useTaskActivity, useTasks } from "@/lib/daemon";
-import { isUserChat } from "@/lib/chats";
+import { conversationRoute, isUserChat } from "@/lib/chats";
 import { openExternal } from "@/lib/links";
 import { toolAction, toolDetail, activityItems, byStart, liveLines, minutesSince, type LiveLine } from "@/lib/live";
 import { logPatterns } from "@/lib/log-format";
@@ -464,7 +464,7 @@ function LiveEmpty({ tasks, recentOnly }: { tasks: Task[]; recentOnly?: boolean 
             {recent.map((task) => (
               <li key={task.id}>
                 <TaskMenu task={task}><Link
-                  to={task.chat ? "/chat/$taskId" : "/tasks/$taskId"}
+                  to={conversationRoute(task)}
                   params={{ taskId: task.id }}
                   className="hover:bg-muted flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm no-underline"
                 >
@@ -768,7 +768,7 @@ function CliSubagentHelper({ task, row, now, panel }: { task: Task; row: Subagen
   const subagent = row.subagent!;
   const time = subagentDuration(subagent, row.status, now);
   const link = (label: ReactNode) => (
-    <Link to={task.chat ? "/chat/$taskId" : "/tasks/$taskId"} params={{ taskId: task.id }} search={{ subagent: subagent.id }} className={helperLink}>{label}</Link>
+    <Link to={conversationRoute(task)} params={{ taskId: task.id }} search={{ subagent: subagent.id }} className={helperLink}>{label}</Link>
   );
   const shared = { flipId: subagent.id, state: SUBAGENT_HELPER[row.status], title: row.title, meta: row.agentType ?? subagent.model, time: time == null ? "" : elapsed(time) };
   return panel ? (
@@ -922,7 +922,7 @@ function LiveCard({ task, subtasks, now, focused, roomy, compact, pin, projectNa
         <TaskMenu task={task}><TaskMark task={task} metadata showName size="md" status={task.status} />
         <TaskCli task={task} />
         <Link
-          to={task.chat ? "/chat/$taskId" : "/tasks/$taskId"}
+          to={conversationRoute(task)}
           params={{ taskId: task.id }}
           className="min-w-0 flex-[1_1_9rem] truncate text-sm font-medium no-underline hover:underline"
         >

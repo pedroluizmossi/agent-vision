@@ -81,15 +81,19 @@ test("os filtros da lateral valem para os chats", async () => {
   expect(await screen.findByText("Nenhuma conversa com esse filtro.")).toBeTruthy();
 });
 
-test("o selo do projeto e os filtros contam os chats em andamento, e só com a opção ligada", async () => {
+test("o selo do projeto e as contagens dos filtros incluem os chats, e só com a opção ligada", async () => {
   const busy = make("c4", "conversa rodando", { status: "running", finished_at: null });
   vi.spyOn(api, "dashboardTasks").mockResolvedValue([busy]);
   open();
   const trigger = await screen.findByRole("button", { name: /^Projeto app/ });
   await waitFor(() => expect(trigger.querySelector("[data-activity]")?.textContent).toContain("1 em andamento"));
+  expect(api.taskCounts).toHaveBeenCalledWith({ roots: true, chat: "all", chat_kind: "panel" });
+  expect(api.taskCounts).not.toHaveBeenCalledWith({ roots: true });
   cleanup();
+  vi.mocked(api.taskCounts).mockClear();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, countChats: false }));
   open();
   await list();
   expect(document.querySelector("[data-activity]")).toBeNull();
+  expect(api.taskCounts).toHaveBeenCalledWith({ roots: true });
 });
