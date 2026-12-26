@@ -82,8 +82,8 @@ test("as subtarefas ficam dentro da mãe, recolhidas, e o contador conta só as 
   expect(toggle).toBe("Mostrar 2 subtarefas (Rodando)");
   expect(last).toContain("subtarefa órfã");
   expect(screen.getByText("Tarefas · 2")).toBeTruthy();
-  expect(api.taskCounts).toHaveBeenCalledWith({ roots: true });
-  expect(api.taskCounts).not.toHaveBeenCalledWith({});
+  expect(api.taskCounts).toHaveBeenCalledWith({ roots: true, chat: "all", chat_kind: "panel" });
+  expect(api.taskCounts).not.toHaveBeenCalledWith({ chat: "all", chat_kind: "panel" });
 
   fireEvent.click(screen.getByRole("option", { name: "Mostrar 2 subtarefas (Rodando)" }));
   await waitFor(() => expect(options("Tarefas — meu app")).toHaveLength(5));
@@ -101,8 +101,8 @@ test("com as preferências, conta as subtarefas e lista a sessão da tarefa com 
   const router = renderApp();
   const sessions = await screen.findByRole("listbox", { name: "Sessões — meu app" });
   await waitFor(() => expect(within(sessions).getAllByRole("option")).toHaveLength(2));
-  expect(api.taskCounts).toHaveBeenCalledWith({});
-  expect(api.taskCounts).not.toHaveBeenCalledWith({ roots: true });
+  expect(api.taskCounts).toHaveBeenCalledWith({ chat: "all", chat_kind: "panel" });
+  expect(vi.mocked(api.taskCounts).mock.calls.some(([filter]) => filter?.roots)).toBe(false);
 
   const owned = within(sessions).getByRole("option", { name: /sessão da tarefa/ });
   fireEvent.click(within(owned).getByRole("link", { name: "Abrir a tarefa do av dona desta sessão" }));

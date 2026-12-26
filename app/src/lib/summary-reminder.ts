@@ -1,12 +1,11 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { taskCost, type CostDisplay } from "@/lib/cost";
 import i18next from "i18next";
 import { succeeded, type Task } from "@/api";
 import { useNow } from "@/hooks/use-now";
-import { useTasks } from "@/lib/daemon";
 import { money } from "@/lib/format";
 import { notifySummary } from "@/lib/notify";
-import { periodRange } from "@/lib/daily-summary";
+import { periodRange, summaryTasks, withChats } from "@/lib/daily-summary";
 import type { UserSettings } from "@/lib/user-settings";
 
 const SENT_KEY = "av.summarySent";
@@ -29,7 +28,7 @@ export function summaryLine(tasks: Task[], now: Date, mode: CostDisplay = "equiv
   const done = today.filter((task) => succeeded(task.status)).length;
   const failed = today.filter((task) => task.status === "failed").length;
   const cost = today.reduce((sum, task) => sum + (taskCost(task, mode) ?? 0), 0);
-  return i18next.t("summary.totals", { count: today.length, done, failed, cost: money(cost) });
+  return withChats(i18next.t("summary.totals", { count: today.length, done, failed, cost: money(cost) }), today, i18next.t);
 }
 
 function readSent(): string | null {
@@ -42,19 +41,23 @@ function readSent(): string | null {
 
 /** No horário escolhido, avisa uma vez por dia com o resumo do dia (o app precisa estar aberto). */
 export function useSummaryReminder(settings: UserSettings) {
-  const tasks = useTasks().data;
+  const sending = useRef(false);
   const now = useNow(60_000);
   const time = settings.summaryTime;
   useEffect(() => {
-    if (time === "off" || !tasks || !settings.notifications) return;
+    if (time === "off" || !settings.notifications || sending.current) return;
     const date = new Date(now);
     if (!summaryDue(date, time, readSent())) return;
-    try {
-      localStorage.setItem(SENT_KEY, localDay(date));
-    } catch {
-      // Sem armazenamento, o pior caso é avisar de novo depois de recarregar.
-    }
-    const line = summaryLine(tasks, date, settings.costDisplay);
-    if (line) notifySummary(i18next.t("notify.summary"), line);
-  }, [now, time, tasks, settings.notifications, settings.costDisplay]);
+    sending.current = true;
+    // Sem resposta do daemon, o dia segue sem aviso e a volta seguinte do relógio tenta de novo.
+    void summaryTasks(settings.countChats, date).then((tasks) => {
+      try {
+        localStorage.setItem(SENT_KEY, localDay(date));
+      } catch {
+        // Sem armazenamento, o pior caso é avisar de novo depois de recarregar.
+      }
+      const line = summaryLine(tasks, date, settings.costDisplay);
+      if (line) notifySummary(i18next.t("notify.summary"), line);
+    }, () => {}).finally(() => { sending.current = false; });
+  }, [now, time, settings.notifications, settings.costDisplay, settings.countChats]);
 }

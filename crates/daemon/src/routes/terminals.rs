@@ -57,7 +57,7 @@ async fn create_terminal(State(s): State<AppState>, Json(mut spec): Json<Termina
             .await
             .ok()
             .flatten()
-            .and_then(|(_, account)| account);
+            .and_then(|place| place.account);
         spec.config_dir = account.and_then(|a| s.manager.claude_home_for(&a));
     }
     let program = match spec.agent {

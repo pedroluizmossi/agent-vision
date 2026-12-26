@@ -100,7 +100,7 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `tasks_status_created` | estado, criação, id e indicador de chat | páginas por estado e contagens |
 | `tasks_retry` | `$.retry_of`, só nos reenvios | falhas sem nova tentativa |
 | `tasks_asking` | id das tarefas com pergunta | perguntas pendentes |
-| `tasks_recent` | estado, fim ou criação e id das concluídas sem pergunta e sem chat | últimas conclusões do Início |
+| `tasks_recent_all` | estado, fim ou criação e id das concluídas sem pergunta | últimas conclusões do Início |
 | `tasks_root` | `$.root_id` | a árvore de delegação |
 | `tasks_parent` | `$.parent_id` | subtarefas |
 | `tasks_cwd` | `$.cwd` | filtro por pasta ou projeto |
@@ -258,11 +258,11 @@ chaves com o prefixo `av.`:
 | Onde | Chaves | O que guarda |
 | ---- | ------ | ------------ |
 | `lib/user-settings.ts` | `av.settings` | As preferências de **Configurações** (idioma, tema, autonomia padrão, notificações, atalhos...). O agent, o modelo e a conta padrão ficam no daemon (`run_defaults`); os que uma versão antiga deixou aqui vão para lá na abertura. Ver [Configurações do app](../referencia/configuracoes-do-app.md). |
-| `lib/layout.ts` | `av.layout.*` | Tamanhos dos painéis, detalhes da tarefa e blocos da visão geral. |
+| `lib/layout.ts` | `av.layout.*` | Tamanhos dos painéis, detalhes da sessão e blocos da visão geral. |
 | `lib/dismissed-attention.ts` | `av.attention.dismissed` | O que você dispensou de **Sua atenção** e de **Aguardando você**, com o estado de cada item na hora. |
 | `lib/tool-windows.ts` | `av.layout.windows` | Posição, visibilidade, flutuar e tela cheia das janelas de ferramentas. |
 | `lib/bottom-panel.ts` | `av.layout.panel` | Abas abertas do painel inferior. |
-| `lib/task-workspace.tsx` | `av.workspace` | Abas de arquivos e mensagem não enviada, por tarefa ou projeto. |
+| `lib/task-workspace.tsx` | `av.workspace` | Abas de arquivos, por tarefa ou projeto, e mensagem não enviada, por tarefa ou sessão local. |
 | `lib/sidebar-state.ts` | `av.sidebar` | Projetos expandidos, seções recolhidas, filtro de sessões e última tela. |
 | `lib/work-items.ts` | `av.workItems` | Projeto, fonte, filtros, agrupamento e grupos recolhidos da janela Work Items. |
 | `lib/setup-wizard.ts` | `av.setup` | Se o assistente de configuração foi concluído ou dispensado, os passos pulados e feitos e se o guia **Primeiros passos** foi escondido. Nunca concluído nem dispensado, é também o sinal para abrir o assistente com o daemon fora do ar. |

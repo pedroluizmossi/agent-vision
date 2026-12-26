@@ -1,6 +1,6 @@
 # 0049. Continuar uma conversa com outro agent
 
-- **Estado:** aceita
+- **Estado:** aceita; a [0072](0072-uma-tela-so-de-conversa.md) pôs o campo de resposta na tela da sessão
 - **Data:** 2026-12-18
 
 ## Contexto

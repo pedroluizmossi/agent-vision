@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { ongoingCount } from "@/api";
 import { useTaskCounts } from "@/lib/daemon";
+import type { UserSettings } from "@/lib/user-settings";
 
 export const APP_TITLE = "agent-vision";
 
@@ -24,8 +25,8 @@ function looking() {
 
 // O "visto" fica num ref, não em estado: o hook roda no shell, e re-renderizar o app inteiro a cada
 // foco da janela só para o título não vale a pena.
-export function useDocumentTitle(enabled = true, countSubtasks?: boolean) {
-  const { data: counts } = useTaskCounts(countSubtasks);
+export function useDocumentTitle(enabled = true, prefs?: Pick<UserSettings, "countSubtasks" | "countChats">) {
+  const { data: counts } = useTaskCounts(prefs);
   const failed = counts?.failed;
   const running = ongoingCount(counts);
   const seen = useRef<number>(undefined);

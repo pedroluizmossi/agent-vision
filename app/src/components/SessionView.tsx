@@ -1,29 +1,34 @@
 import { SessionMenu } from "@/components/menus/SessionMenu";
 import { DesktopBadge } from "./DesktopBadge";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { UIMessage } from "@tanstack/ai";
-import { ArrowRightLeftIcon, FolderOpenIcon, PanelRightIcon, PlayIcon, SquareTerminalIcon } from "lucide-react";
+import { EllipsisIcon, FolderOpenIcon, PanelRightIcon, SquareTerminalIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
+import { Menu, MenuContent, MenuTrigger } from "@ui-sdk/react/menu";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { useStickToBottom } from "@/hooks/use-stick-to-bottom";
+import { useReadingPoint } from "@/hooks/use-reading-point";
+import { useTranscriptWidth } from "@/hooks/use-transcript-width";
 import { CommsPanel } from "@/components/CommsPanel";
 import type { AgentKind, Project } from "@/api";
 import { AgentChip } from "@/components/StatusBadge";
-import { ActionButton } from "@/components/ActionButton";
-import { SessionExport } from "@/components/SessionExport";
+import { ActionButton, ActionMenuItem } from "@/components/ActionButton";
 import { ConversationHeader, HEADER_ICON_BUTTON as iconButton } from "@/components/ConversationHeader";
 import { SessionDetails } from "@/components/SessionDetails";
 import { MessageDraft } from "./PluginSurfaces";
 import { ProposalFolder } from "@/components/ServiceProposal";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "@/components/TaskFiles";
+import { ConversationScroll } from "@/components/ConversationScroll";
+import { SessionFileLinks } from "@/components/FileLinks";
+import { SessionComposer, SessionOwner } from "@/components/SessionComposer";
 import { Transcript } from "@/components/Transcript";
 import { TranscriptLevelMenu } from "@/components/TranscriptLevelMenu";
 import { agentLinks, useCommsView } from "@/lib/comms";
 import { useProjects } from "@/lib/daemon";
 import { useSessionDetailsOpen } from "@/lib/layout";
 import { projectOf } from "@/lib/projects";
+import { useSessionDraftUpdate } from "@/lib/task-workspace";
 import { useLocalSession, useSessionConversation } from "@/lib/sessions";
 
 /** Projeto cadastrado que contém `cwd` (o mais específico, se houver projetos aninhados). */
@@ -52,9 +57,16 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
   // Os nomes de agents na conversa (`delta`, `team-lead`) viram link pela comunicação da sessão.
   const comms = useCommsView({ kind: "session", agent: (session?.agent ?? agent) as AgentKind, id: sessionId });
   const agentLink = useMemo(() => agentLinks(comms.data), [comms.data]);
-  // A conversa se atualiza sozinha (aviso `sessions_changed`): quem está no fim continua no fim.
-  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
-  useStickToBottom(scroller, view === "conversation" ? conversation.data : undefined);
+  const key = `${agent}:${sessionId}`;
+  const reading = useReadingPoint(`session:${key}`, conversation.data !== undefined);
+  const { host: columnHost, setViewport } = useTranscriptWidth(filesOpen || files.workspace.files.length > 0);
+  const setReadingViewport = reading.ref;
+  const viewport = useCallback((element: HTMLDivElement | null) => {
+    setViewport(element);
+    setReadingViewport(element);
+  }, [setViewport, setReadingViewport]);
+  const updateDraft = useSessionDraftUpdate(agent, sessionId);
+  const replying = found.main && !!session?.cwd && !!project && !session.task_id;
 
   if (!session) {
     const message = found.isLoading
@@ -65,13 +77,16 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
     return <p role={list.isError ? "alert" : "status"} className="text-muted-fg p-8 text-sm">{message}</p>;
   }
 
-  const conversationView = (
-    <div ref={setScroller} className="min-h-0 min-w-0 overflow-y-auto overscroll-y-contain">
+  const target = { kind: "session" as const, session, projectId: project?.id };
+  const conversationView = view === "comms" ? (
+    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain">
       <div className="mx-auto w-full max-w-5xl space-y-4 px-4 py-5 md:px-8">
-        <h2 className="sr-only">{t(`session.view.${view}`)}</h2>
-        {view === "comms" ? (
-          <CommsPanel node={{ kind: "session", agent: session.agent, id: session.id }} />
-        ) : <>
+        <h2 className="sr-only">{t("session.view.comms")}</h2>
+        <CommsPanel node={{ kind: "session", agent: session.agent, id: session.id }} />
+      </div>
+    </div>
+  ) : (
+    <ConversationScroll key={key} viewportRef={viewport} onScroll={reading.onScroll}>
         {conversation.isPending && <p role="status" className="av-shimmer text-muted-fg text-sm">{t("session.conversationLoading")}</p>}
         {conversation.isError && (
           <div className="flex flex-wrap items-center gap-3">
@@ -84,15 +99,15 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
         {conversation.data && (conversation.data.length > 0
           ? (
             <ProposalFolder value={session.cwd}>
-              <MessageDraft cwd={session.cwd ?? ""}>
-                <Transcript key={`${session.agent}:${session.id}`} messages={conversation.data} running={false} agentLink={agentLink} roots={[session.cwd]} />
+              <MessageDraft cwd={session.cwd ?? ""} update={replying ? updateDraft : undefined}>
+                <SessionFileLinks cwd={session.cwd} project={project}>
+                  <Transcript key={key} windowed openAt={reading.openAt} messages={conversation.data} running={false} agentLink={agentLink} roots={[session.cwd]} />
+                </SessionFileLinks>
               </MessageDraft>
             </ProposalFolder>
           )
           : <p className="text-muted-fg text-sm">{t("session.empty")}</p>)}
-        </>}
-      </div>
-    </div>
+    </ConversationScroll>
   );
   return (
     <section aria-labelledby="session-title" className="grid min-h-0 min-w-0 grid-rows-[minmax(0,max-content)_minmax(min(20%,4rem),1fr)]">
@@ -105,16 +120,18 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
         }
         status={<span className="text-muted-fg text-sm">{t(session.archived ? "session.archived" : "session.local")}</span>}
         actions={<>
-          <SessionExport session={session} />
-          <ActionButton id="session.resume" target={{ kind: "session", session, projectId: project?.id }}>
-            <PlayIcon aria-hidden /> {t("session.continue")}
-          </ActionButton>
-          <ActionButton id="session.handoff" target={{ kind: "session", session, projectId: project?.id }}>
-            <ArrowRightLeftIcon aria-hidden /> {t("session.handoff")}
-          </ActionButton>
-          <ActionButton id="session.openTerminal" target={{ kind: "session", session }}>
+          <ActionButton id="session.openTerminal" target={target}>
             <SquareTerminalIcon aria-hidden /> {t("terminal.open")}
           </ActionButton>
+          <Menu>
+            <MenuTrigger>
+              <EllipsisIcon aria-hidden /> {t("task.more")}
+            </MenuTrigger>
+            <MenuContent className="min-w-60">
+              {["session.resume", "session.handoff", "session.copyMarkdown", "session.export", "session.copyId"].map((id) =>
+                <ActionMenuItem key={id} id={id} target={target} />)}
+            </MenuContent>
+          </Menu>
         </>}
         view={<>
           <TranscriptLevelMenu />
@@ -155,7 +172,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
         </>}
       />
       <div className="relative flex min-h-0 min-w-0">
-        <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
+        <div ref={columnHost} className="av-chat-reading grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(min(20%,4rem),1fr)_minmax(0,max-content)]">
           <FilesSplit
             open={filesOpen && !!project}
             main={project ? <EditorSplit files={files}>{conversationView}</EditorSplit> : conversationView}
@@ -169,6 +186,8 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
               />
             )}
           />
+          {session.task_id ? <SessionOwner taskId={session.task_id} />
+            : replying && <SessionComposer key={key} session={session} project={project} messages={conversation.data ?? NO_MESSAGES} />}
         </div>
         {detailsOpen && (
           <SessionDetails

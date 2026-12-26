@@ -34,6 +34,20 @@ test("o resumo de ontem não leva a tarefa criada à meia-noite de hoje", () => 
   expect(summaries.dailySummary(tasks, [], "today", now, t)).toContain("meia-noite");
 });
 
+test("o resumo pede a semana inteira, página por página, com os chats só quando a opção vale", async () => {
+  const now = new Date(2026, 10, 24, 15, 0);
+  const page = Array.from({ length: 1000 }, (_, i) => ({ ...taskDefaults, id: `t${i}` }) as Task);
+  const list = vi.spyOn(api, "tasks").mockResolvedValueOnce(page).mockResolvedValueOnce([page[0]!]).mockResolvedValue([]);
+  expect(await summaries.summaryTasks(true, now)).toHaveLength(1001);
+  const since = new Date(2026, 10, 18).toISOString();
+  expect(list.mock.calls).toEqual([
+    [1000, undefined, { since, chat: "all", chat_kind: "panel" }],
+    [1000, "t999", { since, chat: "all", chat_kind: "panel" }],
+  ]);
+  await summaries.summaryTasks(false, now);
+  expect(list).toHaveBeenLastCalledWith(1000, undefined, { since });
+});
+
 test("resumo do dia agrupa por projeto e copia o Markdown", async () => {
   const now = new Date().toISOString();
   const base: Task = { ...taskDefaults,
@@ -45,6 +59,7 @@ test("resumo do dia agrupa por projeto e copia o Markdown", async () => {
     base,
     { ...base, id: "bbbbbbbb-2222-3333-4444-555555555555", prompt: "corrigir o login", status: "failed", cost_usd: 0.5, summary: null, cwd: "/outro" },
     { ...base, id: "cccccccc-2222-3333-4444-555555555555", prompt: "subtarefa", parent_id: base.id },
+    { ...base, id: "ffffffff-2222-3333-4444-555555555555", prompt: "tirar uma dúvida", chat: true, cost_usd: null, summary: null },
     { ...base, id: "dddddddd-2222-3333-4444-555555555555", prompt: "antiga", created_at: "2020-01-01T00:00:00Z" },
     {
       ...base, id: "eeeeeeee-2222-3333-4444-555555555555", prompt: "trocar o hash", finished_at: now,
@@ -76,11 +91,12 @@ test("resumo do dia agrupa por projeto e copia o Markdown", async () => {
   const preview = dialog.getByLabelText("Prévia do resumo");
   await waitFor(() => expect(preview.textContent).toContain("### meu app"));
   const text = preview.textContent!.replace(/ /g, " ");
-  expect(text).toContain("3 tarefas, 2 concluídas, 1 com falha, US$ 3,50.");
+  expect(text).toContain("4 tarefas, 3 concluídas, 1 com falha, US$ 3,50. Inclui 1 chat.");
   expect(text).toContain("- [x] migrar o banco — Codex: Migração aplicada.");
   expect(text).toContain("### Fora de projetos\n\n- [ ] corrigir o login — Codex _(Falhou)_");
   expect(text.indexOf("### Fora de projetos")).toBeLessThan(text.indexOf("### meu app"));
   expect(text.indexOf("- [x] migrar o banco")).toBeLessThan(text.indexOf("- [x] trocar o hash"));
+  expect(text).toContain("- [x] tirar uma dúvida — Codex");
   expect(text).not.toContain("subtarefa");
   expect(text).not.toContain("antiga");
   fireEvent.click(dialog.getByRole("button", { name: "Copiar Markdown" }));

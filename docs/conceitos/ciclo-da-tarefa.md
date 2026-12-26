@@ -460,10 +460,11 @@ As mudanças de estado de toda tarefa também ficam no [feed de mudanças](armaz
   estão no banco (`Store::save_task_state`), para o fim da tarefa não apagar o que foi marcado durante a
   execução.
 
-## Chats do painel
+## Chats
 
-Uma conversa aberta no painel inferior é uma tarefa com `chat: true`: tem o mesmo ciclo, custo, busca e
-continuação, mas fica fora do quadro, das listas, das contagens e do CSV, a menos que o filtro peça.
+Uma conversa aberta no [Chat](../guias/app/chat.md) ou no painel inferior é uma tarefa com `chat: true`: tem o mesmo ciclo, custo, busca e
+continuação. A API só a põe nas listas, nas contagens e no CSV quando o filtro pede (`chat`), e a CLI não pede. O app pede,
+e por isso os chats do usuário aparecem no [quadro](../guias/app/quadro.md#chats) com as tarefas.
 **Virar tarefa** (`POST /api/tasks/{id}/promote`) desliga a marca.
 
 ## Limpeza

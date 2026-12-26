@@ -11,7 +11,7 @@ import { useAnnotateTask } from "@/lib/daemon";
 import { taskName } from "@/lib/task-name";
 import { ActionButton } from "./ActionButton";
 
-/** Põe um chat do painel no quadro e nas listas (**Virar tarefa**). */
+/** Passa um chat das conversas para a lista de tarefas (**Virar tarefa**). */
 export function PromoteChatButton({ task, className }: { task: Task; className?: string }) {
   const { t } = useTranslation();
   return (

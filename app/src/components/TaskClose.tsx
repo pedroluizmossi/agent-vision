@@ -16,9 +16,14 @@ export function ClosedBadge({ task }: { task: Task }) {
 }
 
 /** No lugar do campo de mensagem de uma tarefa encerrada. */
-export function ClosedNotice() {
+export function ClosedNotice({ reopen }: { /** Onde o cabeçalho não traz o botão de reabrir (`ChatView`). */ reopen?: Task }) {
   const { t } = useTranslation();
-  return <p role="status" className="text-muted-fg border-line border-t px-4 py-3 text-center text-sm">{t("taskClose.notice")}</p>;
+  return (
+    <div className="text-muted-fg border-line flex flex-wrap items-center justify-center gap-3 border-t px-4 py-3 text-sm">
+      <p role="status">{t("taskClose.notice")}</p>
+      {reopen && <CloseTaskButton task={reopen} />}
+    </div>
+  );
 }
 
 /** Encerrar e reabrir (`task.toggleClosed`); com item vinculado, o `TaskActionHost` abre o comentário depois. */

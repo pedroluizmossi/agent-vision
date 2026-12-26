@@ -343,6 +343,10 @@ hooks das CLIs sem alterar o turno do agent e `docs.rs` gera a referência. IDs 
   no app.
 - Mural ao vivo: ajudantes (subagents e subtarefas) ficam dentro do cartão do pai; não crie cartão solto
   para ajudante, a não ser pela opção do usuário.
+- Tela de conversa (ADR 0072): `TaskView` serve a tarefa e o chat, e recurso novo entra nela; `ChatView` é a versão estreita do
+  painel de baixo, da Ajuda e da conversa do projeto. Link para uma conversa sai de `conversationRoute` (`lib/chats.ts`), nunca
+  de um `/tasks/` fixo. Lista ou número novo que junta tarefas segue `countChats` e pede `WITH_CHATS`. A sessão
+  local é só lida: responder (`SessionComposer`) a continua como chat.
 - Conversa (`lib/task-chat.ts`, `lib/transcript.ts`, `components/Composer.tsx`): o transcript é montado aos
   poucos a partir dos eventos do cache (`createTranscript`), e só a última mensagem muda de identidade a
   cada evento: mantenha assim, ou o `memo` das mensagens deixa de valer. A resposta parcial (`task_partial`)

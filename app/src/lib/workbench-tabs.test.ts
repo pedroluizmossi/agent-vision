@@ -177,3 +177,16 @@ it("restaura uma única aba com a rota ativa e a fixação de duplicatas antigas
     activeKey: "/chat/a", splitKey: null, tabs: [{ key: "/chat/a", pinned: true }],
   });
 });
+
+it("a aba ativa muda de endereço no mesmo lugar, sem duplicar a que já está aberta", () => {
+  workbenchTabs.syncRoute("/sessions/codex/s1");
+  workbenchTabs.syncRoute("/tasks/b");
+  // Só a ativa muda: a sessão que não está à frente fica como está.
+  workbenchTabs.replaceActive("/sessions/codex/s1", "/chat/a");
+  expect(workbenchTabs.get().tabs.map((t) => t.key)).toEqual(["/sessions/codex/s1", "/tasks/b"]);
+  workbenchTabs.syncRoute("/sessions/codex/s1");
+  workbenchTabs.replaceActive("/sessions/codex/s1", "/chat/a");
+  expect(workbenchTabs.get()).toMatchObject({ activeKey: "/chat/a", tabs: [{ key: "/chat/a" }, { key: "/tasks/b" }] });
+  workbenchTabs.replaceActive("/chat/a", "/tasks/b");
+  expect(workbenchTabs.get().tabs.map((t) => t.key)).toEqual(["/chat/a", "/tasks/b"]);
+});

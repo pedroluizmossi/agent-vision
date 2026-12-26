@@ -339,7 +339,7 @@ test("o projeto mostra só a quantidade de tarefas ativas, como número ou indic
   vi.spyOn(api, "tasks").mockResolvedValue([running, queued, makeTask(3), makeTask(4)]);
   renderApp();
   const header = await screen.findByRole("button", { name: "Projeto app" });
-  await waitFor(() => expect(header.querySelector("[data-activity=count]")?.textContent).toContain("2 tarefas ativas"));
+  await waitFor(() => expect(header.querySelector("[data-activity=count]")?.textContent).toContain("2 em andamento"));
   expect(within(header).queryByText("4")).toBeNull();
   cleanup();
 
@@ -347,7 +347,7 @@ test("o projeto mostra só a quantidade de tarefas ativas, como número ou indic
   renderApp();
   const again = await screen.findByRole("button", { name: "Projeto app" });
   await waitFor(() => expect(again.querySelector("[data-activity=dot]")).not.toBeNull());
-  expect(again.querySelector("[data-activity=dot]")?.textContent).toBe("2 tarefas ativas");
+  expect(again.querySelector("[data-activity=dot]")?.textContent).toBe("2 em andamento");
 });
 
 test("o cabeçalho do projeto mostra a branch, as mudanças locais e a distância do remoto", async () => {

@@ -43,8 +43,8 @@ export function ExecutionsView({ projectId, q, onItem }: BoardScreenProps) {
   // Sem `boardSubtasks`, os grupos trazem só as tarefas principais e a mãe resume as subtarefas.
   const roots = settings.boardSubtasks ? undefined : true;
   const filter: BoardFilter = useMemo(
-    () => ({ project: projectId ?? scope.param, agent: prefs.agent, q, label, period: prefs.period, roots }),
-    [projectId, scope.param, prefs.agent, prefs.period, q, label, roots],
+    () => ({ project: projectId ?? scope.param, agent: prefs.agent, q, label, period: prefs.period, roots, chats: settings.countChats }),
+    [projectId, scope.param, prefs.agent, prefs.period, q, label, roots, settings.countChats],
   );
   // Num projeto só não há o que separar por projeto.
   const groupBy: Grouping = projectId && prefs.groupBy === "project" ? "none" : prefs.groupBy;

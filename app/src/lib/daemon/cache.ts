@@ -34,6 +34,10 @@ export const keys = {
   agents: ["agents"] as const,
   dashboard: ["dashboard-tasks"] as const,
   tasks: ["tasks"] as const,
+  /** Tarefas e chats do usuário na mesma lista paginada (a tabela). */
+  allTasks: ["scoped", "all-tasks"] as const,
+  /** O que o resumo do período lê ao abrir. */
+  summaryTasks: (chats: boolean) => ["summary-tasks", chats] as const,
   task: (id: string) => ["task", id] as const,
   counts: ["task-counts"] as const,
   worktreeChecks: ["worktree-checks"] as const,
@@ -79,6 +83,8 @@ export const keys = {
   conversations: (projectId: string) => ["project-conversations", projectId] as const,
   /** Chats do usuário abertos na pasta de um projeto (`lib/chats.ts`). */
   projectChats: (projectId: string) => ["project-chats", projectId] as const,
+  /** O que os chats do usuário delegaram, de todos os projetos. */
+  chatSubtasks: ["chat-subtasks"] as const,
   /** Bots: tudo debaixo de `BOTS_KEY`, para uma mutação reler o bot inteiro. */
   bots: BOTS_KEY,
   bot: (id: string) => [...BOTS_KEY, id] as const,

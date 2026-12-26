@@ -14,7 +14,7 @@ direita, pela paleta (**Mostrar ou ocultar a janela Revisão**) ou com `Alt+7`. 
 janelas de ferramentas.
 
 O número no botão soma as tarefas em revisão e as bloqueadas. As listas e o número incluem subtarefas só com
-**Contar subtarefas** ligado.
+**Contar subtarefas** ligado, também as delegadas por um [chat](chat.md).
 
 ## O que aparece
 

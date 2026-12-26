@@ -3943,7 +3943,7 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#));
         while mgr.get_task(chat.id).unwrap().status != TaskStatus::Running { tokio::time::sleep(Duration::from_millis(10)).await; }
     }).await.unwrap();
     let child = mgr.delegate(chat.id, av_core::Delegation { isolated: Some(false), ..delegation("ajude") }).unwrap();
-    assert!(child.spec.chat && child.spec.chat_kind == ChatKind::Help, "a filha fica fora do quadro como o pai");
+    assert!(child.spec.chat && child.spec.chat_kind == ChatKind::Help, "a filha leva a marca do pai");
     let normal = mgr.submit(TaskSpec { cwd, ..spec() }).unwrap();
     let ids = |filter: TaskFilter| {
         let mut ids = mgr.list_tasks(50, None, &filter).unwrap().into_iter().map(|t| t.id).collect::<Vec<_>>();

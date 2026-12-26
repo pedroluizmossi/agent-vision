@@ -185,6 +185,6 @@ test("continuar a sessão pelo menu deixa o destino e a instrução para o usuá
   fireEvent.contextMenu(await list.findByText("Sessão espera"));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Continuar sessão" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Continuar esta sessão" }));
-  expect(dialog.getByText("Chat do painel")).toBeTruthy();
+  expect(dialog.getByText("Chat")).toBeTruthy();
   expect(dialog.getByText("Tarefa")).toBeTruthy();
 });

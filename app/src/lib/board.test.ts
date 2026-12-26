@@ -129,8 +129,19 @@ test("só as principais: o filtro vai ao daemon e o WebSocket não põe subtaref
   const sub = task({ id: "s1", parent_id: "t1", root_id: "t1", finished_at: new Date().toISOString() });
   const mother = task({ finished_at: new Date().toISOString() });
   expect(toTaskFilter({ period: "all", roots: true }).roots).toBe(true);
-  expect(toTaskFilter({ period: "all" }).roots).toBeUndefined();
+  expect(toTaskFilter({ period: "all" as const }).roots).toBeUndefined();
   expect(matchesBoard(sub, { period: "all", roots: true }, [project])).toBe(false);
   expect(matchesBoard(mother, { period: "all", roots: true }, [project])).toBe(true);
-  expect(matchesBoard(sub, { period: "all" }, [project])).toBe(true);
+  expect(matchesBoard(sub, { period: "all" as const }, [project])).toBe(true);
+});
+
+test("os chats só entram no recorte que os pede, e nunca os da ajuda", () => {
+  const projects = [project, nested];
+  const now = Date.parse("2026-11-24T12:00:00Z");
+  const chat = task({ chat: true });
+  expect(matchesBoard(chat, { period: "all" as const }, projects, now)).toBe(false);
+  expect(matchesBoard(chat, { period: "all" as const, chats: true }, projects, now)).toBe(true);
+  expect(matchesBoard({ ...chat, chat_kind: "help" }, { period: "all" as const, chats: true }, projects, now)).toBe(false);
+  expect(toTaskFilter({ period: "all" as const, chats: true })).toMatchObject({ chat: "all", chat_kind: "panel" });
+  expect(toTaskFilter({ period: "all" as const })).not.toHaveProperty("chat");
 });

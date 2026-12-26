@@ -13,7 +13,7 @@ import {
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { toast } from "@ui-sdk/react/toast";
 import { ClipboardCopyIcon, NotebookTextIcon } from "lucide-react";
-import { useProjects, useTasks } from "@/lib/daemon";
+import { useProjects, useSummaryTasks } from "@/lib/daemon";
 import { SUMMARY_PERIODS, dailySummary, releaseNotes, type SummaryPeriod } from "@/lib/daily-summary";
 import { useCostDisplay } from "@/lib/cost";
 
@@ -23,7 +23,7 @@ export function DailySummaryDialog() {
   const [open, setOpen] = useState(false);
   const [period, setPeriod] = useState<SummaryPeriod>("today");
   const [kind, setKind] = useState<"summary" | "notes">("summary");
-  const tasks = useTasks(open).data ?? [];
+  const tasks = useSummaryTasks(open).data ?? [];
   const projects = useProjects().data ?? [];
   const costMode = useCostDisplay();
   let text = "";

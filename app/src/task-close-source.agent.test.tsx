@@ -80,7 +80,7 @@ test("encerrar deixa só reabrir, e reabrir devolve as ações", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Encerrar" }));
   expect(await screen.findByText("Encerrada")).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(screen.getByText("Tarefa encerrada. Reabra para continuar a conversa.")).toBeTruthy();
+  expect(screen.getByText("Conversa encerrada. Reabra para continuar.")).toBeTruthy();
   for (const name of ["Reenviar como nova", "Continuar em tarefa nova", "Abrir no terminal", "Encerrar"]) {
     expect(screen.queryByRole("button", { name })).toBeNull();
   }
@@ -91,7 +91,7 @@ test("encerrar deixa só reabrir, e reabrir devolve as ações", async () => {
   // Reabrir devolve o reenviar, agora no menu "Mais".
   fireEvent.click(screen.getByRole("button", { name: "Mais" }));
   expect(await screen.findByRole("menuitem", { name: "Reenviar como nova" })).toBeTruthy();
-  expect(screen.queryByText("Tarefa encerrada. Reabra para continuar a conversa.")).toBeNull();
+  expect(screen.queryByText("Conversa encerrada. Reabra para continuar.")).toBeNull();
 });
 
 test("encerrar com item vinculado oferece o comentário, sem publicar sozinho", async () => {

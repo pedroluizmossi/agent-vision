@@ -129,8 +129,8 @@ test("a tarefa de um agendamento leva aos agendamentos, e os detalhes dizem quem
   setupDaemon();
   const router = renderApp("/tasks/t-agenda");
   const badge = await screen.findByRole("link", { name: "Aberta pelo bot Relatório: Agendamento Diário" });
-  const details = screen.queryByRole("complementary", { name: "Detalhes" })
-    ?? (fireEvent.click(screen.getByRole("button", { name: "Mostrar detalhes" })), await screen.findByRole("complementary", { name: "Detalhes" }));
+  const details = screen.queryByRole("complementary", { name: "Detalhes da conversa" })
+    ?? (fireEvent.click(screen.getByRole("button", { name: "Mostrar detalhes" })), await screen.findByRole("complementary", { name: "Detalhes da conversa" }));
   const panel = within(details);
   expect(panel.getByRole("link", { name: "Relatório" })).toBeTruthy();
   expect(panel.getByText("Aberta por")).toBeTruthy();

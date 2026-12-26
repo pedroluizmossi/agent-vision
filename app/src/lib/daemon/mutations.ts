@@ -1,18 +1,23 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, type AgentKind, type AnnotateBody, type Autonomy, type ConversationLink, type IntegrationProvider, type Task, type MessageOptions, type PermissionAnswer, type TaskSubmission } from "@/api";
+import { api, ApiError, isSettled, type AgentKind, type AnnotateBody, type ContinueSessionInput, type ConversationLink, type IntegrationProvider, type Task, type TaskSummary, type MessageOptions, type PermissionAnswer, type TaskSubmission } from "@/api";
 import { clearDraft, taskDraftScope } from "@/lib/drafts";
 import { forgetWorkspace } from "@/lib/task-workspace";
 import { CONVERSATION_META } from "@/lib/project-conversation";
-import { USER_CHATS } from "@/lib/chats";
+import { CHAT_SUBTASKS, USER_CHATS, isChatSubtask } from "@/lib/chats";
 import { keys } from "./cache";
+import { dashboardQuery } from "./tasks";
 import { upsertTask, removeTask, addTask } from "./task-sync";
 
 export function useContinueSession() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ agent, sessionId, prompt, autonomy, chat, to }: { agent: AgentKind; sessionId: string; prompt: string; autonomy: Autonomy; chat: boolean; to?: AgentKind }) =>
-      api.continueSession(agent, sessionId, { prompt, autonomy, chat, ...(to && to !== agent ? { to } : {}) }),
-    onSuccess: (task) => addTask(qc, task),
+    mutationFn: ({ agent, sessionId, to, ...input }: ContinueSessionInput & { agent: AgentKind; sessionId: string }) =>
+      api.continueSession(agent, sessionId, { ...input, ...(to && to !== agent ? { to } : {}) }),
+    onSuccess: (task) => {
+      addTask(qc, task);
+      // A sessão passa a dizer de qual conversa é (`task_id`).
+      void qc.invalidateQueries({ queryKey: ["local-sessions"] });
+    },
   });
 }
 
@@ -97,6 +102,23 @@ export function useProjectChats(projectId: string) {
     queryFn: () => api.tasks(PROJECT_CHATS, undefined, { ...USER_CHATS, project: projectId }),
   });
 }
+
+/** Quantas subtarefas de chats o app acompanha: as mais novas, de todos os projetos numa consulta só. */
+const RECENT_CHAT_SUBTASKS = 200;
+
+const onlySubtasks = (tasks: Task[]) => tasks.filter(isChatSubtask);
+
+/** As subtarefas recentes dos chats do usuário, para a lateral e o "Aguardando você". */
+export function useChatSubtasks() {
+  return useQuery({ queryKey: keys.chatSubtasks, queryFn: () => api.tasks(RECENT_CHAT_SUBTASKS, undefined, CHAT_SUBTASKS), select: onlySubtasks });
+}
+
+/** As conversas do usuário ainda em andamento, de todos os projetos: o recorte do Início as traz inteiras. */
+export function useActiveChats() {
+  return useQuery({ ...dashboardQuery, select: activeChats });
+}
+
+const activeChats = (rows: TaskSummary[]) => rows.filter((row) => row.chat && !isSettled(row.status));
 
 export function usePromoteChat() {
   const qc = useQueryClient();

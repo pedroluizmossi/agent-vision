@@ -18,8 +18,8 @@ abrir no editor ou no terminal. Os arquivos da tarefa (painel de arquivos e edit
 ## Cabeçalho e painel
 
 O cabeçalho é uma linha só: o título, o estado e as ações. À direita ficam **Detalhe da conversa**, **Arquivos** e o
-botão que mostra ou esconde o painel ao lado. A conversa fica sempre no centro. Chat e sessão local usam o mesmo
-cabeçalho, com título, estado e ações nas mesmas posições; em largura estreita as ações descem juntas para a linha
+botão que mostra ou esconde o painel ao lado. A conversa fica sempre no centro. O [chat](chat.md) usa esta mesma
+tela, e a [sessão local](sessoes.md), o mesmo cabeçalho; em largura estreita as ações descem juntas para a linha
 de baixo. Na tarefa encerrada, **Reenviar como nova** e **Continuar em tarefa nova** ficam no menu **Mais**.
 
 O painel ao lado tem três abas: **Detalhes | Linha do tempo | Comunicação**. Só a aba ativa mostra o
@@ -351,12 +351,13 @@ da tarefa, digite e tecle Enter (as que já existem aparecem como sugestão).
 
 ### Fixar
 
-O alfinete ao lado do estado **fixa** a tarefa no topo da lista do projeto, na lateral.
+O alfinete ao lado do estado **fixa** a tarefa ou o chat no topo da lista do projeto, na lateral.
 
 ## Menu Mais
 
-As ações menos usadas de uma tarefa parada ficam no menu **Mais**: **Editar e reenviar**, **Comparar**,
-**Comentar na issue**, **Abrir no editor**, **Exportar** e **Excluir**.
+As ações menos usadas da tarefa ou do chat ficam no menu **Mais**: **Editar e reenviar**, **Comparar**,
+**Comentar na issue**, **Abrir no editor**, **Exportar** e **Excluir**. Cada uma aparece quando vale para a conversa. No
+chat, **Virar tarefa** também fica ali.
 
 - **Reenviar** manda a tarefa igual, como tarefa nova. **Editar e reenviar** e **Continuar em tarefa
   nova** abrem o Delegar preenchido (ver [Delegar tarefa](delegar.md#reaproveitar-uma-tarefa)).

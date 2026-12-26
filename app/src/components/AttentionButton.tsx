@@ -4,14 +4,15 @@ import { useNavigate } from "@tanstack/react-router";
 import { CircleAlertIcon, CircleXIcon, EyeIcon, InboxIcon, MessageCircleQuestionIcon, ShieldQuestionIcon, WorkflowIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
-import type { AssistantAction, Task, WorkflowRunItem } from "@/api";
+import type { AssistantAction, Project, Task, WorkflowRunItem } from "@/api";
 import { AnswerQuestion } from "@/components/AnswerQuestion";
 import { PermissionCard } from "@/components/PermissionCard";
 import { TaskFace } from "@/components/TaskFace";
 import { asksUser, questionsForUser } from "@/lib/asked-question";
 import { usePendingAssistantActions } from "@/lib/assistant";
 import { cx } from "@/lib/cx";
-import { useChats, useProjects, useTaskActivity, useTasks } from "@/lib/daemon";
+import { conversationRoute } from "@/lib/chats";
+import { useChats, useChatSubtasks, useProjects, useTaskActivity, useTasks } from "@/lib/daemon";
 import { useWorkflowRuns } from "@/lib/daemon/workflows";
 import { useDismissedAttention } from "@/lib/dismissed-attention";
 import { attentionTaskKey, attentionTaskStamp, isTaskDismissed, waitsPermission } from "@/lib/home-tasks";
@@ -59,20 +60,25 @@ const KIND_STYLE: Record<AttentionKind, { icon: typeof EyeIcon; tone: string }> 
 
 const OPEN_RUNS = { open: true };
 const NO_RUNS: WorkflowRunItem[] = [];
+const NO_TASKS: Task[] = [];
+const NO_PROJECTS: Project[] = [];
 
 const when = (task: Task) => Date.parse(task.finished_at ?? task.created_at);
 
 /**
  * Inbox único de "Aguardando você" no cabeçalho: as perguntas dos agents, que se respondem ali mesmo, as tarefas
- * bloqueadas, as revisões de worktree, as falhas recentes e os workflows parados numa confirmação. Dos chats entram as
- * perguntas e, nos 30 mais recentes, os pedidos do assistente que esperam aprovação; da tarefa de um workflow que ainda roda, também: o trabalho dela é de um passo seguinte, e não da pessoa.
+ * bloqueadas, as revisões de worktree, as falhas recentes e os workflows parados numa confirmação. Os chats (os 30 mais
+ * recentes) e o que eles delegaram entram pelos mesmos motivos, mais os pedidos do assistente que esperam aprovação; da tarefa de um workflow que ainda roda, também: o trabalho dela é de um passo seguinte, e não da pessoa.
  */
 export function AttentionButton() {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const scope = useScope();
+  const { includes } = scope;
   const { data: tasks = [] } = useTasks(true, scope.param);
   const { data: chats = [] } = useChats(true, scope.param);
+  const { data: delegated = NO_TASKS } = useChatSubtasks();
+  const { data: projects = NO_PROJECTS } = useProjects();
   const { data: openRuns = NO_RUNS } = useWorkflowRuns(OPEN_RUNS);
   const [dismissed, setDismissed] = useDismissedAttention();
   const waiting = openRuns.filter((run) => run.status === "waiting_human" && scope.includes(run.project));
@@ -82,12 +88,13 @@ export function AttentionButton() {
   const items = useMemo(() => {
     const asks = (item: AttentionItem | null) => item?.kind === "permission" || item?.kind === "question";
     const running = new Set(openRuns.map((run) => run.id));
-    const talking = chats.map(classify).filter(asks);
-    return [...tasks.map(classify).filter((item) => asks(item) || !running.has(item?.task.meta?.[WORKFLOW_RUN_META] ?? "")), ...talking]
+    const inScope = (task: Task) => includes(projectOf(task.origin_dir ?? task.cwd, projects)?.id);
+    return [...tasks, ...chats, ...delegated.filter(inScope)].map(classify)
+      .filter((item) => asks(item) || !running.has(item?.task.meta?.[WORKFLOW_RUN_META] ?? ""))
       .filter((item): item is AttentionItem => !!item && !isTaskDismissed(dismissed, item.task))
       .sort((a, b) => a.priority - b.priority || when(b.task) - when(a.task))
       .slice(0, 20);
-  }, [tasks, chats, dismissed, openRuns]);
+  }, [tasks, chats, delegated, projects, includes, dismissed, openRuns]);
 
   const urgent = approvals.length > 0 || items.some((i) => i.kind === "permission" || i.kind === "blocked" || i.kind === "failed");
   const total = items.length + waiting.length + approvals.length;
@@ -212,7 +219,7 @@ function AttentionRow({ item: { task, kind }, onOpen, onDismiss }: { item: Atten
           aria-label={t("attention.open", { title })}
           onClick={() => {
             onOpen();
-            void navigate({ to: task.chat ? "/chat/$taskId" : "/tasks/$taskId", params: { taskId: task.id } });
+            void navigate({ to: conversationRoute(task), params: { taskId: task.id } });
           }}
           className="hover:bg-muted flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-1.5 text-start text-xs transition-colors"
         >

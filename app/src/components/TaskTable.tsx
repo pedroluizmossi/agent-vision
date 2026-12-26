@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle";
 import { ArrowDownIcon, ArrowUpIcon, BotMessageSquareIcon, DownloadIcon, FilterXIcon, TableIcon, TagIcon } from "lucide-react";
 import { AGENT_LABEL } from "@/api";
-import { useBots, useProjects, useTasks } from "@/lib/daemon";
+import { useBots, useProjects, useTasksAndChats } from "@/lib/daemon";
 import { dateTime, duration, shortId } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { taskTitle } from "@/lib/task-actions";
@@ -24,8 +24,9 @@ import { defaultCsvSeparator } from "@/lib/usage-csv";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { BrandDot, STATUS_BG, StatusBadge } from "./StatusBadge";
 import { EntityAvatar } from "./EntityAvatar";
-import { TaskCli, TaskMark } from "./TaskFace";
+import { ChatMark, TaskCli, TaskMark } from "./TaskFace";
 import { AGENT_BRAND } from "@/lib/brands";
+import { conversationRoute } from "@/lib/chats";
 import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
 
@@ -42,7 +43,7 @@ interface Props {
 export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} }: Props) {
   const { t, i18n } = useTranslation();
   const scope = useScope();
-  const query = useTasks(true, scope.param);
+  const query = useTasksAndChats(scope.param);
   const projects = (useProjects().data ?? []).filter(p => scope.includes(p.id));
   // As linhas deslizam ao reordenar (pela coluna escolhida ou por uma tarefa que muda).
   const flip = useFlip<HTMLTableSectionElement>({ enter: false });
@@ -241,7 +242,7 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
           {rows.map((task) => (
             <tr key={task.id} data-flip-id={task.id} className="border-line hover:bg-muted/40 border-b transition-colors">
               <td className="max-w-80 py-1.5">
-                <TaskMenu task={task}><Link to="/tasks/$taskId" params={{ taskId: task.id }} className="block truncate">{taskTitle(task)}</Link></TaskMenu>
+                <TaskMenu task={task}><Link to={conversationRoute(task)} params={{ taskId: task.id }} className="flex min-w-0 items-center gap-1.5"><ChatMark task={task} /><span className="truncate">{taskTitle(task)}</span></Link></TaskMenu>
                 <span className="text-muted-fg flex items-center gap-1.5 font-mono text-xs">{shortId(task.id)}</span>
               </td>
               <td className="text-muted-fg py-1.5 text-xs">{dateTime(task.created_at)}</td>

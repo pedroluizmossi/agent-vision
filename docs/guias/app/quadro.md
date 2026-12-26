@@ -129,6 +129,14 @@ tarefa parada** (padrão 10 min) ganha o aviso "sem atividade há N min" no quad
 na tela dela. O daemon guarda em memória a hora do último evento de cada CLI aberta
 (`GET /api/tasks/activity`).
 
+### Chats
+
+Os seus [chats](chat.md) entram nas Execuções junto com as tarefas, com uma marca de chat ao lado do estado, e abrem na tela
+de chat. Os da Ajuda e os do planejamento ficam de fora. Na visão Trabalho só há tarefas planejadas.
+
+**Chats no quadro e nas contagens** (Configurações → Geral) desligado deixa só as tarefas aqui, nas contagens, na página do
+projeto, na tabela, no CSV e no resumo do dia. As conversas continuam na lateral e em **Aguardando você**.
+
 ### Subtarefas
 
 As subtarefas delegadas pelos agents não viram linhas próprias nem entram nas contagens dos estados:

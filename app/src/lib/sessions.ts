@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { ApiError, api, type AgentKind, type SessionStats } from "@/api";
 import { useProjects } from "@/lib/daemon";
 import { isRunning, useLatestJob, useStartJob } from "@/lib/jobs";
+import { useUserSettings } from "@/lib/settings-context";
+import { terminalsQuery } from "@/lib/terminals";
 import { transcriptMessages } from "@/lib/transcript";
 
 // Tipos gerados de `crates/core/src/sessions.rs` (ver `app/src/bindings/core.ts`).
@@ -31,6 +33,8 @@ export function useLocalSession(agent: AgentKind, id: string) {
   });
   return {
     session: listed ?? indexed.data,
+    /** Está na lista: é uma sessão principal, que a CLI sabe retomar (a de um subagente não é). */
+    main: listed !== undefined,
     isLoading: list.isLoading || (!listed && indexed.isLoading && indexed.fetchStatus !== "idle"),
     isError: list.isError,
     list,
@@ -51,6 +55,38 @@ export function useSessionConversation(session: LocalSession | undefined) {
     staleTime: Infinity,
     retry: false,
   });
+}
+
+/** O que a sessão já tinha quando uma conversa do app a continuou. Não muda mais: fica fora do aviso `sessions_changed`. */
+export function useEarlierConversation(origin: { agent: AgentKind; sessionId: string } | null, before: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["earlier-conversation", origin?.agent, origin?.sessionId, before],
+    queryFn: async () => {
+      const events = await api.sessionConversation(origin!.agent, origin!.sessionId);
+      // A sessão retomada segue no mesmo histórico: o que veio depois já está na conversa.
+      const limit = Date.parse(before);
+      const next = events.findIndex((event) => event.ts != null && Date.parse(event.ts) >= limit);
+      return transcriptMessages(timestampEvents(next < 0 ? events : events.slice(0, next), before))
+        // Os ids saem da ordem no histórico: sem o prefixo, repetiriam os da conversa que vem embaixo.
+        .map((message) => ({ ...message, id: `earlier-${message.id}` }));
+    },
+    enabled: enabled && origin !== null,
+    staleTime: Infinity,
+    retry: false,
+  });
+}
+
+/**
+ * Se a sessão ainda pode estar aberta fora daqui: num `terminal` do app, com um turno em andamento (`busy`) ou mexida há
+ * pouco (`recent`). Responder junto faria duas CLIs escreverem na mesma sessão.
+ */
+export function useSessionElsewhere(session: LocalSession): "terminal" | "busy" | "recent" | null {
+  const minutes = Number(useUserSettings().liveSessionMinutes);
+  const active = useActiveSessions(minutes, { staleTime: 30_000 }).data?.find((s) => s.agent === session.agent && s.id === session.id);
+  const terminals = useQuery(terminalsQuery).data;
+  if (terminals?.some((term) => term.exit_code == null && term.agent === session.agent && term.session_id === session.id)) return "terminal";
+  if (!active || active.phase === "ended") return null;
+  return active.phase === "running" || active.phase === "background" ? "busy" : "recent";
 }
 
 export function tauriCore() {

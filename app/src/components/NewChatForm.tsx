@@ -31,11 +31,11 @@ export interface Folder {
   path: string;
 }
 
-/** Onde abrir um terminal: a pasta da tarefa aberta (ou a worktree dela) e as dos projetos. */
+/** Onde abrir um terminal: a pasta da conversa aberta (ou a worktree dela) e as dos projetos. */
 export function useFolders(keep?: { id?: string; path?: string | null }): Folder[] {
   const { t } = useTranslation();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const taskId = /^\/tasks\/([^/]+)/.exec(pathname)?.[1] ?? "";
+  const taskId = /^\/(?:tasks|chat)\/([^/]+)/.exec(pathname)?.[1] ?? "";
   const task = useTask(taskId).data;
   const scope = useScope();
   const projects = useProjects().data ?? [];
@@ -70,7 +70,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   onStarted: (task: Task) => void;
   /** O projeto em foco (a rota de onde o chat foi aberto): vale até você escolher outra pasta. */
   projectId?: string;
-  /** Título acima do campo; sem ele, a dica de que chats ficam fora do quadro. */
+  /** Título acima do campo; sem ele, uma dica de como começar. */
   heading?: ReactNode | ((ctx: NewChatHeadingContext) => ReactNode);
   className?: string;
   showOptions?: boolean;

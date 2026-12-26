@@ -48,8 +48,8 @@ custo dela passa do valor escolhido. Vazio desliga (o padrão).
 ## Resumo do dia
 
 Em **Configurações → Notificações → Resumo do dia como notificação**, escolha um horário (9h, 12h, 17h,
-18h ou 20h; desligado por padrão). Uma vez por dia, com o app aberto, chega um aviso com as tarefas de
-hoje, quantas concluíram, quantas falharam e o custo.
+18h ou 20h; desligado por padrão). Uma vez por dia, com o app aberto, chega um aviso com as tarefas e os
+chats de hoje, quantas concluíram, quantas falharam e o custo.
 
 ## Não perturbe
 

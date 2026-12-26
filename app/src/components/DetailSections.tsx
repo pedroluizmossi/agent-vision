@@ -13,7 +13,8 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import { Meter, MeterIndicator, MeterLabel, MeterTrack, MeterValue } from "@ui-sdk/react/meter";
 import { ChevronRightIcon, FileDiffIcon, EyeIcon } from "lucide-react";
 import type { FileDiff, GitInfo, Project, Task, TaskWorktree } from "@/api";
-import { isStartUnknown, useProjectChanges, useProjectGit, useProjects, useTaskReview } from "@/lib/daemon";
+import { conversationRoute } from "@/lib/chats";
+import { isStartUnknown, useProjectChanges, useProjectGit, useProjects, useTask, useTaskReview } from "@/lib/daemon";
 import { compactCount, count } from "@/lib/format";
 import { cx } from "@/lib/cx";
 import { projectOf } from "@/lib/projects";
@@ -232,13 +233,14 @@ function DetailFile({ path, label, projectId, taskId, file, available }: {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const store = useWorkspaceStore();
+  const task = useTask(taskId ?? "").data;
   const valid = path && !path.split(/[\\/]/).includes("..") && (taskId || projectId);
   const view = valid && available && !file?.binary && file?.change !== "deleted";
   const diff = valid && file;
   function open(mode: FileMode) {
     if (!path || !valid) return;
     openWorkspaceFile(store, taskId ?? projectWorkspaceKey(projectId!), path, mode);
-    if (taskId) void navigate({ to: "/tasks/$taskId", params: { taskId }, search: s => s });
+    if (taskId) void navigate({ to: task ? conversationRoute(task) : "/tasks/$taskId", params: { taskId }, search: s => s });
     else if (projectId) void navigate({ to: "/projects/$projectId", params: { projectId } });
   }
   return (

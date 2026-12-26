@@ -123,7 +123,7 @@ test("com os rostos desligados, nada de rosto: fica o nome da CLI e o selo do bo
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", agentFaces: false }));
   renderAt(`/tasks/${parent.id}`);
   const conversation = await screen.findByRole("list", { name: "Conversa com o agent" });
-  await within(conversation).findByText("Tudo certo.");
+  await within(conversation).findAllByText("Tudo certo.");
   expect(document.querySelector("[data-face]")).toBeNull();
   expect(within(conversation).queryByText("Revisor")).toBeNull();
 });

@@ -46,6 +46,7 @@ import { RepoStatusBlock } from "./RepoStatusBlock";
 import { BotsHomeBlock } from "./bots/BotsHome";
 import { modelBrand } from "@/lib/brands";
 import { runAction } from "@/lib/actions";
+import { conversationRoute } from "@/lib/chats";
 import { useAgents, useDashboardTasks, useModelName, useProjects, useSchedules, useSubmitTask, useTasks, useUsage } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import { useDraftState } from "@/lib/drafts";
@@ -177,7 +178,7 @@ export function Dashboard() {
                   <RotateCcwIcon aria-hidden /> <span>{t("home.retryAction")}</span>
                 </ActionButton>
               ) : (
-                <Button render={<Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} />} className="no-underline">
+                <Button render={<Link to={conversationRoute(task)} params={{ taskId: task.id }} search={(s) => s} />} className="no-underline">
                   {t(waitsForYou(task) ? "home.permission" : asks(task) ? "home.reply" : "home.inspect")}
                   <ArrowRightIcon aria-hidden />
                 </Button>
@@ -264,7 +265,7 @@ export function Dashboard() {
         </div>
         <FlipList>{recent.slice(0, ROWS).map((task) => (
           <li key={task.id} data-flip-id={task.id} className="border-line flex items-center gap-3 border-b py-1.5">
-            <TaskByIdMenu id={task.id}><Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} title={task.title || task.prompt} className="min-w-0 flex-1 truncate text-sm no-underline hover:underline">{homeTitle(task)}</Link></TaskByIdMenu>
+            <TaskByIdMenu id={task.id}><Link to={conversationRoute(task)} params={{ taskId: task.id }} search={(s) => s} title={task.title || task.prompt} className="min-w-0 flex-1 truncate text-sm no-underline hover:underline">{homeTitle(task)}</Link></TaskByIdMenu>
             <StatusBadge status={task.status} />
             <span className="text-muted-fg text-xs tabular-nums">{costText(taskParts(task), costMode) ?? "—"}</span>
           </li>
@@ -809,7 +810,7 @@ function TaskRow({
       <TaskByIdMenu id={task.id}><TaskMark task={task} metadata />
       <div className="min-w-0 flex-[1_1_13rem]">
         <Link
-          to="/tasks/$taskId"
+          to={conversationRoute(task)}
           params={{ taskId: task.id }}
           search={(s) => s}
           title={task.title || task.prompt}

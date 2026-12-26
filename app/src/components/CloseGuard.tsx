@@ -20,9 +20,10 @@ interface Pending {
 }
 
 
+/** Fechar para tudo: contam também os chats, inclusive os da Ajuda e do planejamento. */
 async function activeTasks(): Promise<number> {
   try {
-    const counts = await api.taskCounts();
+    const counts = await api.taskCounts({ chat: "all" });
     return counts.queued + counts.running;
   } catch {
     return 0;

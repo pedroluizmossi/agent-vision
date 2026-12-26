@@ -1,5 +1,6 @@
 import { isSettled, type AgentKind, type Project, type Task, type TaskEvent, type TaskFilter } from "@/api";
 import { toolSummary } from "@/lib/format";
+import { isListed, WITH_CHATS } from "@/lib/chats";
 import { projectOf } from "@/lib/projects";
 
 /** Grupos da visão Execuções, um por estado da tarefa, na ordem da tela. */
@@ -21,6 +22,8 @@ export interface BoardFilter {
   period: Period;
   /** Só as tarefas principais: as subtarefas ficam resumidas na linha da mãe. */
   roots?: boolean;
+  /** Também os chats do usuário e o que eles delegaram (Configurações → Quadro e contagens). */
+  chats?: boolean;
 }
 
 /** Concluída numa worktree que ainda não foi mesclada nem descartada. */
@@ -46,12 +49,13 @@ export function toTaskFilter(filter: BoardFilter, now = Date.now()): TaskFilter 
     since: periodStart(filter.period, now),
     label: filter.label || undefined,
     roots: filter.roots || undefined,
+    ...(filter.chats ? WITH_CHATS : {}),
   };
 }
 
 /** O mesmo critério do daemon, para o WebSocket saber em quais listas a tarefa cabe. */
 export function matchesBoard(task: Task, filter: BoardFilter, projects: Project[], now = Date.now()): boolean {
-  if (task.chat) return false;
+  if (task.chat && !(filter.chats && isListed(task))) return false;
   if (filter.roots && task.parent_id) return false;
   if (filter.agent && task.agent !== filter.agent) return false;
   if (filter.project) {

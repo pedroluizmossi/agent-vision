@@ -16,7 +16,8 @@ tarefas, conversas e sessões locais (`#/search`) e a comparação lado a lado (
 ## Todas as tarefas
 
 **Todas as tarefas** (`#/tasks`, pela paleta de comandos) é uma tabela com data, estado, agent, tempo e
-custo.
+custo. Os [chats](chat.md) entram nela com uma marca
+([como tirar](quadro.md#chats)).
 
 - Ordenável por coluna (a ordem fica em `av.taskTable`), com as subtarefas opcionais e "carregar mais"
   para as antigas.

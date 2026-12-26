@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Input } from "@ui-sdk/react/input";
 import { SearchIcon } from "lucide-react";
+import { conversationRoute } from "@/lib/chats";
 import { useProjects, useSearch } from "@/lib/daemon";
 import { projectOf } from "@/lib/projects";
 import { snippetParts } from "@/lib/search";
@@ -61,7 +62,7 @@ export function SearchView({ q }: { q: string }) {
         {results.map(({ task, hits }) => (
           <li key={task.id}>
             <TaskMenu task={task}><Link
-              to="/tasks/$taskId"
+              to={conversationRoute(task)}
               params={{ taskId: task.id }}
               className="border-line hover:bg-muted flex flex-col gap-2 rounded-lg border px-4 py-3 text-sm no-underline"
             >

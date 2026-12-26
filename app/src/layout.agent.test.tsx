@@ -157,19 +157,19 @@ test("com uma aba aberta, a barra de abas ganha uma linha própria em janelas me
 test("os detalhes da tarefa recolhem e a escolha vale para as próximas", async () => {
   renderApp(`/tasks/${task.id}`);
   await screen.findByRole("heading", { name: "faça algo" });
-  const details = screen.getByRole("complementary", { name: "Detalhes" });
+  const details = screen.getByRole("complementary", { name: "Detalhes da conversa" });
   expect(within(details).getByText("Diretório")).toBeTruthy();
   const toggle = screen.getByRole("button", { name: "Ocultar detalhes" });
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   fireEvent.click(toggle);
-  expect(screen.queryByRole("complementary", { name: "Detalhes" })).toBeNull();
+  expect(screen.queryByRole("complementary", { name: "Detalhes da conversa" })).toBeNull();
   const show = screen.getByRole("button", { name: "Mostrar detalhes" });
   expect(show.getAttribute("aria-expanded")).toBe("false");
-  expect(localStorage.getItem("av.layout.taskDetails")).toBe("false");
+  expect(JSON.parse(localStorage.getItem("av.settings")!).detailsOpen).toBe(false);
   // O painel lateral também fecha pelo próprio botão e devolve o foco ao botão do cabeçalho.
   fireEvent.click(show);
-  fireEvent.click(within(screen.getByRole("complementary", { name: "Detalhes" })).getByRole("button", { name: "Fechar detalhes" }));
-  expect(screen.queryByRole("complementary", { name: "Detalhes" })).toBeNull();
+  fireEvent.click(within(screen.getByRole("complementary", { name: "Detalhes da conversa" })).getByRole("button", { name: "Fechar detalhes" }));
+  expect(screen.queryByRole("complementary", { name: "Detalhes da conversa" })).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Mostrar detalhes" }));
 });
 
@@ -177,7 +177,7 @@ test("a tarefa criada por um plugin mostra a origem nos detalhes", async () => {
   vi.spyOn(api, "task").mockResolvedValue({ ...task, meta: { "workflow.by": "plugin", "workflow.etapa": "2" } });
   renderApp(`/tasks/${task.id}`);
   await screen.findByRole("heading", { name: "faça algo" });
-  const details = screen.getByRole("complementary", { name: "Detalhes" });
+  const details = screen.getByRole("complementary", { name: "Detalhes da conversa" });
   expect(within(details).getByText("Criada por")).toBeTruthy();
   expect(within(details).getByText("Plugin workflow")).toBeTruthy();
 });

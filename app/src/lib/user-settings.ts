@@ -304,6 +304,8 @@ export type UserSettings = {
   boardSprint: boolean;
   /** Contagens do topo e da lateral somam as subtarefas; desligado, só as tarefas principais. */
   countSubtasks: boolean;
+  /** Os chats do usuário entram no quadro, nas contagens, na tabela, no CSV e no resumo do dia. */
+  countChats: boolean;
   /** Tarefas que falharam na janela Revisão: nenhuma, as de hoje ou as da última semana. */
   reviewFailures: ReviewFailures;
   /** Sessões locais que pertencem a uma tarefa do av aparecem na lista de sessões da lateral. */
@@ -463,6 +465,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   boardSubtasks: false,
   boardSprint: false,
   countSubtasks: false,
+  countChats: true,
   reviewFailures: "day",
   showTaskSessions: false,
   sidebarBacklog: true,
@@ -647,6 +650,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     boardSubtasks: bool(values.boardSubtasks, d.boardSubtasks),
     boardSprint: bool(values.boardSprint, d.boardSprint),
     countSubtasks: bool(values.countSubtasks, d.countSubtasks),
+    countChats: bool(values.countChats, d.countChats),
     reviewFailures: oneOf(REVIEW_FAILURES, values.reviewFailures, d.reviewFailures),
     showTaskSessions: bool(values.showTaskSessions, d.showTaskSessions),
     sidebarBacklog: bool(values.sidebarBacklog, d.sidebarBacklog),

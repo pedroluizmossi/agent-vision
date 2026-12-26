@@ -2924,7 +2924,7 @@ criteria?: Array<string>,
  */
 timeout_secs?: number | null, 
 /**
- * Conversa solta do painel inferior: fica fora do quadro e das listas, a menos que o filtro
+ * Conversa solta: fica fora das listas e das contagens, a menos que o filtro
  * peça (`TaskFilter.chat`). [`crate::Manager::promote_chat`] a transforma em tarefa comum.
  */
 chat?: boolean, 
@@ -3293,7 +3293,7 @@ criteria?: Array<string>,
  */
 timeout_secs?: number | null, 
 /**
- * Conversa solta do painel inferior: fica fora do quadro e das listas, a menos que o filtro
+ * Conversa solta: fica fora das listas e das contagens, a menos que o filtro
  * peça (`TaskFilter.chat`). [`crate::Manager::promote_chat`] a transforma em tarefa comum.
  */
 chat?: boolean, 
@@ -3358,7 +3358,11 @@ export type TaskStatus = "queued" | "running" | "waiting" | "blocked" | "review"
  * Projeção de leitura do Início. Desserializada diretamente do JSON de uma tarefa,
  * sem carregar instruções, anexos, fila de mensagens ou histórico de consumo.
  */
-export type TaskSummary = { id: string, status: TaskStatus, created_at: string, started_at: string | null, finished_at: string | null, session_id: string | null, cost_usd: number | null, cost_estimated?: boolean, api_equivalent_usd?: number | null, summary: string | null, retry_of: string | null, worktree: TaskWorktree | null, parent_id: string | null, failure?: FailureKind | null, asking?: boolean, waiting?: WaitReason | null, retry?: ProviderRetry, questions?: Array<AgentQuestion>, meta?: { [key in string]: string }, title?: string, agent: AgentKind, prompt: string, cwd: string, role: string | null, source: WorkItemRef | null, preset_id: string | null, after?: string | null, start_at?: string | null, };
+export type TaskSummary = { id: string, status: TaskStatus, created_at: string, started_at: string | null, finished_at: string | null, session_id: string | null, cost_usd: number | null, cost_estimated?: boolean, api_equivalent_usd?: number | null, summary: string | null, retry_of: string | null, worktree: TaskWorktree | null, parent_id: string | null, failure?: FailureKind | null, asking?: boolean, waiting?: WaitReason | null, retry?: ProviderRetry, questions?: Array<AgentQuestion>, meta?: { [key in string]: string }, title?: string, agent: AgentKind, prompt: string, cwd: string, 
+/**
+ * Conversa do Chat: o app abre a tela dela em `/chat`.
+ */
+chat?: boolean, role: string | null, source: WorkItemRef | null, preset_id: string | null, after?: string | null, start_at?: string | null, };
 
 /**
  * Modelo de tarefa: um envio que se repete (prompt, agent ou preset, projeto e opções), salvo

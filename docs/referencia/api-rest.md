@@ -120,7 +120,7 @@ Arquivo: `crates/daemon/src/routes/tasks.rs` (mais as rotas de arquivos, editor 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/tasks?limit=&before=` | Tarefas, mais recentes primeiro. `limit` padrão 200, máximo 1000; `before` é o id da última tarefa da página anterior (paginação por cursor). Aceita os [filtros](#filtros-de-tarefas). |
-| GET | `/api/tasks/dashboard` | Resumos (`TaskSummary[]`) de tarefas ativas, revisões, perguntas, falhas sem reenvio e as cinco últimas concluídas sem pergunta, sem chats. |
+| GET | `/api/tasks/dashboard` | Resumos (`TaskSummary[]`) de tarefas ativas, revisões, perguntas, falhas sem reenvio e as cinco últimas concluídas sem pergunta. Inclui as conversas do usuário e o que elas delegaram, com `chat: true`; as da Ajuda e as do planejamento ficam de fora. |
 | GET | `/api/tasks/counts` | Quantidade por status (`queued`, `running`, `waiting`, `blocked`, `review`, `completed`, `failed`, `cancelled`); cada tarefa conta num só. Aceita os filtros, exceto `status` e `active`. |
 | GET | `/api/tasks/export.csv?sep=&limit=` | As tarefas do filtro (os mesmos de `/api/tasks`, até 5000) em CSV com BOM. `sep` é `,` (padrão) ou `;` (com vírgula decimal); outro valor responde 400. |
 | GET | `/api/tasks/activity` | `[{id, last_event_at}]` das tarefas com a CLI aberta agora. |
@@ -143,7 +143,7 @@ inválido responde 400.
 - `label`: só as tarefas com esta etiqueta (normalizada como no `annotate`).
 - `chat`: os chats do painel inferior ficam de fora sem o parâmetro (ou com `false`); `true` traz só
   os chats, `all` traz chats e tarefas.
-- `chat_kind`: com `chat=true`, só os chats desta origem: `panel` (as conversas do usuário: painel, tela de chat
+- `chat_kind`: com `chat=true` ou `all`, só os chats desta origem (com `all` e `panel`, as tarefas comuns seguem na lista): `panel` (as conversas do usuário: painel, tela de chat
   e sessões continuadas), `help` (o bot de ajuda) ou `planning` (o assistente do planejamento).
 - `roots`: `true` só as tarefas principais (sem pai); `false` só as subtarefas.
 - `active`: `true` só as tarefas cujo trabalho não acabou (`queued`, `running`, `waiting` ou `blocked`;
@@ -252,7 +252,7 @@ Só `agent`, `prompt` e `cwd` são obrigatórios.
 | `review_with` | Preset que revisa o diff da worktree quando a tarefa conclui (vira uma subtarefa na mesma worktree). |
 | `criteria` | Critérios de aceite: vão para as instruções do agent e para a revisão automática. |
 | `timeout_secs` | Tempo máximo de cada turno; passado, a CLI é encerrada e a tarefa falha. |
-| `chat` | Conversa solta do painel inferior: fica fora do quadro, das listas e das contagens. As subtarefas que ela delega nascem com a marca, e `POST /api/tasks/{id}/promote` tira a marca da árvore inteira. |
+| `chat` | Conversa solta: as listas, as contagens e o CSV só a trazem com o filtro `chat`. As subtarefas que ela delega nascem com a marca, e `POST /api/tasks/{id}/promote` tira a marca da árvore inteira. |
 | `chat_kind` | De onde veio o chat: `panel` (padrão), `help` ou `planning`. |
 | `account` | Conta do Claude Code que roda a tarefa (nome da pasta de configuração, como `claude-work`). Ausente, o daemon escolhe ([regra](../guias/app/contas.md#com-que-conta-uma-tarefa-roda)) e grava o nome; a conta fora da lista é recusada. A tarefa traz em `chosen_by` (`{model, effort, account?}`) de onde saiu cada escolha: `request`, `parent`, `preset`, `project`, `defaults` ou `cli`. |
 | `connections`, `skills` | Nomes das [conexões e skills](../guias/conexoes.md) que a tarefa recebe pelo MCP do daemon. Ausentes, o envio junta as que valem em toda tarefa, as do projeto e as do preset; uma lista vale como veio (o Delegar liga e desliga), e um nome que não existe responde 404 (`connection_not_found` ou `skill_not_found`). A tarefa guarda a lista resolvida. Mandar uma lista é só do token mestre: outro token recebe 403 (ver [Segurança](../conceitos/seguranca.md)), e o mesmo vale para as listas de projetos e presets. |
@@ -366,7 +366,7 @@ lidas, e sempre só leitura.
 | GET | `/api/sessions/{agent}/{id}` | Conversa de uma sessão local (mensagens, raciocínio e ferramentas). |
 | GET | `/api/sessions/{agent}/{id}/stats` | As mesmas estatísticas de `/api/sessions/stats` para uma sessão; 404 se ainda não foi indexada. |
 | GET | `/api/sessions/{agent}/{id}/info` | Dados de uma sessão indexada no formato da lista, com `parent`. Abre as sessões filhas (subagents, teammates, workers), que `/api/sessions` não mostra; 404 se ainda não foi indexada. |
-| POST | `/api/sessions/{agent}/{id}/continue` | Continua uma sessão local (de um projeto cadastrado) como tarefa do daemon `{prompt, autonomy?, model?, effort?, role?, chat?, to?}`, retomando a sessão no primeiro turno. `chat: true` vira chat do painel inferior. `to` é outra CLI: em vez de retomar, abre uma tarefa nela com o histórico da sessão nas instruções (pedido original, arquivos tocados e últimas mensagens, até 20 mil caracteres, entre `<data>`), `meta` `handoff.agent` e `handoff.session` e o nome da sessão; ver [ADR 0049](../contribuir/decisoes/0049-continuar-com-outro-agent.md). |
+| POST | `/api/sessions/{agent}/{id}/continue` | Continua uma sessão local (de um projeto cadastrado) como tarefa do daemon `{prompt, autonomy?, model?, effort?, role?, chat?, to?, attachments?}`, retomando a sessão no primeiro turno, com o nome dela e, em `meta`, `handoff.agent` e `handoff.session`. `chat: true` vira chat, fora do quadro. `attachments` são nomes de `POST /api/attachments`, só com o token mestre. `to` é outra CLI: em vez de retomar, abre uma tarefa nela com o histórico da sessão nas instruções (pedido original, arquivos tocados e últimas mensagens, até 20 mil caracteres, entre `<data>`); ver [ADR 0049](../contribuir/decisoes/0049-continuar-com-outro-agent.md). |
 | GET | `/api/sessions/{agent}/{id}/comms` | Comunicação da sessão. Formato [abaixo](#comunicação). |
 | GET | `/api/tasks/{id}/comms` | A mesma visão para uma tarefa do av (pai, subtarefas da árvore de delegação e as entregas entre elas). |
 | GET | `/api/comms/tree?agent=&id=` ou `?task=` | Árvore inteira do nó (sobe até a raiz e desce pelos filhos): `{root, nodes: [{node, parent, label, depth}], messages, truncated}`, até 500 nós. |

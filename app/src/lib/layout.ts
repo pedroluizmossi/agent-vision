@@ -108,13 +108,8 @@ export function keepAbsentPlugins(raw: unknown, next: HomeLayout, extras: HomeBl
   return { zones, hidden: [...next.hidden, ...absent(value.hidden)] };
 }
 
-/** Detalhes da tarefa (diretório, modelo, custo, subtarefas) abertos ou recolhidos. */
-export function useTaskDetailsOpen() {
-  return usePersistentState(`${PREFIX}taskDetails`, true);
-}
-
-/** Detalhes da conversa (ambiente, contexto, alterações) abertos ou recolhidos na tela de chat. */
-export function useChatDetailsOpen() {
+/** Detalhes da conversa (ambiente, contexto, alterações, subtarefas) abertos ou recolhidos, na tarefa e no chat. */
+export function useConversationDetailsOpen() {
   const { detailsOpen } = useUserSettings();
   const update = useUpdateUserSettings();
   return [detailsOpen, (open: boolean) => update({ detailsOpen: open })] as const;

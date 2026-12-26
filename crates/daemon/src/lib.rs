@@ -958,7 +958,9 @@ mod tests {
         std::fs::write(folder.join("s1.jsonl"), text).unwrap();
         // Uma CLI falsa: a máquina de teste não tem o `omp`, e o envio confere o binário.
         let omp = av_fake_cli::sh(&dir.path().join("omp-falso"), "exit 0");
-        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::Omp, omp)].into()).unwrap();
+        let claude = av_fake_cli::sh(&dir.path().join("claude-falso"), "exit 0");
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::Omp, omp), (AgentKind::ClaudeCode, claude)].into()).unwrap();
+        manager.set_attachments_dir(dir.path().join("anexos"));
         manager.set_session_homes(av_core::sessions::Homes {
             claude: vec![dir.path().join("claude")],
             codex: dir.path().join("codex"),
@@ -980,7 +982,22 @@ mod tests {
         assert!(instructions.contains("- anotacoes.md"));
         assert!(instructions.contains("Criei o arquivo."));
         assert_eq!(full.spec.prompt, "continue");
-        // A mesma CLI retoma a sessão, como antes; sessão que não existe é 404.
+        // A mesma CLI retoma a sessão, com o nome dela, a origem em `meta` e os anexos da mensagem.
+        let file = manager.save_pending_attachment(Some("erro.txt"), "text/plain", b"falhou").unwrap();
+        let body = json!({"prompt": "siga", "chat": true, "attachments": [file.name]});
+        let (status, resumed) = call(&app, Method::POST, "/api/sessions/claude_code/s1/continue", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{resumed}");
+        assert_eq!(resumed["session_id"], "s1");
+        assert_eq!(resumed["title"], task["title"]);
+        assert!(resumed["title"].is_string(), "{resumed}");
+        assert_eq!(resumed["meta"]["handoff.agent"], "claude_code");
+        assert_eq!(resumed["meta"]["handoff.session"], "s1");
+        let id: uuid::Uuid = resumed["id"].as_str().unwrap().parse().unwrap();
+        assert_eq!(manager.resolve_attachments(id, &[file.name]).unwrap().len(), 1);
+        // O reenvio começa outra sessão: não diz que continua aquela.
+        let again = manager.retry(id).unwrap();
+        assert!(!again.meta.contains_key("handoff.session"), "{:?}", again.meta);
+        // Sessão que não existe é 404.
         let body = json!({"prompt": "x", "to": "omp"});
         assert_eq!(call(&app, Method::POST, "/api/sessions/claude_code/nenhuma/continue", Some(body)).await.0, StatusCode::NOT_FOUND);
     }

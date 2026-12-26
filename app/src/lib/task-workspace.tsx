@@ -208,6 +208,23 @@ export function useTaskDraft(task: Task) {
   return { text, setText };
 }
 
+/** A resposta que está sendo escrita na tela de uma sessão local: fica com ela até virar a primeira mensagem do chat. */
+export function useSessionDraft(agent: string, sessionId: string) {
+  const store = useWorkspaceStore();
+  const key = `session:${agent}:${sessionId}`;
+  const { subscribe, read, update } = useWorkspaceAccess(key, "all");
+  const text = useSyncExternalStore(subscribe, () => read().message);
+  return {
+    text,
+    setText: (message: string) => update((state) => ({ ...state, message })),
+    forget: () => store.forget(key),
+  };
+}
+
+export function useSessionDraftUpdate(agent: string, sessionId: string) {
+  return useWorkspaceAccess(`session:${agent}:${sessionId}`, "all").update;
+}
+
 export const projectWorkspaceKey = (projectId: string) => `project:${projectId}`;
 
 /** Sessões locais compartilham os abas de arquivos do projeto. */

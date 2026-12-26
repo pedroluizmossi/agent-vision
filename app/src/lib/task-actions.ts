@@ -45,4 +45,6 @@ export function useBulkMessage() {
   };
 }
 
-export const taskTitle = (task: Pick<Task, "source" | "parent_id" | "role" | "prompt">) => itemTitle(task) || task.role || task.prompt;
+/** O nome que o usuário deu vale primeiro; sem ele, o do item, a função ou o pedido. */
+export const taskTitle = (task: Pick<Task, "source" | "parent_id" | "role" | "prompt" | "title">) =>
+  task.title?.trim() || itemTitle(task) || task.role || task.prompt;

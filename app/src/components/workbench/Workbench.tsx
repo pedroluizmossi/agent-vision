@@ -10,6 +10,7 @@ import { useActionKeysLabel } from "@/components/ActionKeys";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cx } from "@/lib/cx";
 import { useTaskCounts } from "@/lib/daemon";
+import { useUserSettings } from "@/lib/settings-context";
 import { layoutStorage } from "@/lib/layout";
 import { isUp, useServices } from "@/lib/services";
 import { unseenCount, useWorkWatch } from "@/lib/work-watch";
@@ -102,7 +103,9 @@ function Frame({ id, floating = false, maximized = false, children }: {
 }
 
 function useBadgeCount(id: string) {
-  const counts = useTaskCounts().data;
+  // A janela Revisão mostra os chats sempre; o selo conta o que ela lista.
+  const { countSubtasks } = useUserSettings();
+  const counts = useTaskCounts({ countSubtasks, countChats: true }).data;
   const watch = useWorkWatch(id === "workItems").data;
   const services = useServices(id === "services").data;
   if (id === "services") return services?.filter((service) => isUp(service.status)).length ?? 0;
