@@ -84,16 +84,20 @@ Configurações → Conversa):
   [segundo plano](../../conceitos/ciclo-da-tarefa.md#sessão-viva) terminou), a resposta abre com a
   linha **O agent voltou a falar sozinho**, que mostra o aviso da CLI. Os avisos do agent-vision no meio de um
   turno (o turno rodou sem a sessão viva, um comando foi encerrado) aparecem como **Aviso do agent-vision**.
-- **Linha do tempo**: cada passo (mensagens, chamadas de ferramenta, pensamentos, resultado e erros)
-  com o horário relativo ao primeiro turno, a duração e uma barra proporcional. Também aparecem a troca de modelo
-  entre turnos, as perguntas do agent (a barra é o tempo até a resposta), as entregas de subtarefas, os comandos em
-  segundo plano, os turnos que a CLI abriu sozinha, as voltas na conversa, a ida ao terminal, os avisos do
-  agent-vision, as novas tentativas depois de uma falha do provedor (com o motivo), a compactação do contexto, a mudança
-  de esforço ou autonomia, a worktree mesclada ou descartada, a parada do agent-vision no meio do turno, o cancelamento
-  (e quem cancelou) e a falha. O resumo traz a duração total (com o tempo parado entre os turnos),
-  chamadas e tempo por ferramenta e a ferramenta mais lenta. **Só ferramentas** filtra os passos, e numa
-  tarefa em execução o passo atual aparece como em andamento. A chamada que espera a anterior acabar (a troca de
-  passo do plano, ler ou editar um arquivo ao lado de um comando) aparece como **na fila**, e essa espera não entra na duração dela.
+- **Linha do tempo**: um bloco por turno, que é um pedido seu ou uma vez em que o agent voltou sozinho. Cada bloco traz a hora,
+  a duração, o custo, os erros e uma faixa com o tempo gasto em ferramentas, no modelo, em compactação ou à sua espera.
+  O tempo parado entre os turnos não entra. O último turno começa aberto; clicar num bloco (ou **Enter** nele) o abre ou fecha.
+  - **Passos**: a barra compara a duração com a do passo mais longo do turno, e os que mais pesam ficam em destaque. A
+    hora em que cada um começou aparece ao passar o mouse. Mensagem e pensamento não têm duração própria.
+  - **O que aparece**: além das ferramentas e das mensagens, a troca de modelo, as perguntas do agent (a barra é o tempo até
+    a resposta), as entregas de subtarefas, os comandos em segundo plano, as voltas na conversa, a ida ao terminal, os avisos
+    do agent-vision, as novas tentativas depois de uma falha do provedor (com o motivo), a compactação do contexto, a mudança
+    de esforço ou autonomia, a worktree mesclada ou descartada, a parada do agent-vision no meio do turno, o cancelamento
+    (e quem cancelou) e a falha.
+  - **Só ferramentas** filtra os passos, e **Agrupar rápidos** junta as chamadas seguidas de menos de um segundo.
+  - **Ferramentas mais usadas** abre as chamadas e o tempo por ferramenta, com a mais lenta.
+  - Em execução, a chamada que espera a anterior acabar (a troca de passo do plano, ler ou editar um arquivo ao lado de um
+    comando) aparece como **na fila**, e essa espera não entra na duração dela.
 - **Comunicação**: ver [Comunicação entre agents](comunicacao.md).
 
 ## Achar um ponto da conversa

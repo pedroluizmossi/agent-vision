@@ -269,3 +269,9 @@ test("o relógio só troca os passos em andamento, com o mesmo resultado de mont
   // Um relógio atrasado em relação ao daemon não encolhe nada.
   expect(timelineAt(base, start)).toBe(base);
 });
+
+test("a pasta do começo do comando sai do resumo, e o comando fica", () => {
+  const { steps } = buildTimeline(log([0, { ...toolCall("a", "Bash"), input: { command: "cd /home/dev/projeto && pnpm test" } }], [1, { ...toolCall("b", "Bash"), input: { command: "cd /tmp" } }]),
+    { origin: null, running: false, now: 0 });
+  expect(steps.map((s) => s.summary)).toEqual(["pnpm test", "cd /tmp"]);
+});

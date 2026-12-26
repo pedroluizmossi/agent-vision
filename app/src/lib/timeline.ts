@@ -79,6 +79,9 @@ const time = (ts: string) => {
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
+/** Quase todo comando começa entrando na pasta, e isso esconderia o que ele faz. */
+const LEADING_CD = /^\s*cd\s+\S+\s*(?:&&|;|\n)\s*/;
+
 /** O turno acabou: nada que ele abriu continua rodando. */
 const SETTLED: ReadonlySet<TaskStatus> = new Set(["review", "completed", "failed", "cancelled"]);
 
@@ -204,7 +207,7 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
         if (event.id != null) open.set(event.id, { parent: event.parent, result: resultIndex });
         return step("tool", event.seq, start, end, {
           name: event.name,
-          summary: oneLine(toolSummary(event.input)),
+          summary: oneLine(toolSummary(event.input).replace(LEADING_CD, "")),
           isError,
           ...(queued ? { queued } : {}),
         });
@@ -293,6 +296,10 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
   return { steps, origin, total: Math.max(0, finish - origin) };
 }
 
+/** O passo em andamento cresce até `total`; os outros continuam os mesmos objetos. */
+export const growStep = (step: TimelineStep, total: number): TimelineStep =>
+  step.running ? { ...step, duration: Math.max(0, total - step.start) } : step;
+
 /** A mesma linha do tempo em `now`: só os passos em andamento mudam, e os outros continuam sendo os mesmos objetos. */
 export function timelineAt(timeline: Timeline, now: number): Timeline {
   const total = Math.max(timeline.total, now - timeline.origin);
@@ -300,7 +307,7 @@ export function timelineAt(timeline: Timeline, now: number): Timeline {
   return {
     ...timeline,
     total,
-    steps: timeline.steps.map((step) => (step.running ? { ...step, duration: Math.max(0, total - step.start) } : step)),
+    steps: timeline.steps.map((step) => growStep(step, total)),
   };
 }
 
