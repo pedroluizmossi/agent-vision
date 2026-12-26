@@ -94,11 +94,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_opcao_liga_e_aparece_no_sistema() {
+    async fn a_opcao_desliga_e_aparece_no_sistema() {
         let app = app();
-        assert_eq!(call(&app, Method::GET, "/api/system", None, true).await.1["panels"], false);
-        assert_eq!(call(&app, Method::PUT, "/api/panels", Some(json!({ "enabled": true })), true).await, (StatusCode::OK, json!({ "enabled": true })));
         assert_eq!(call(&app, Method::GET, "/api/system", None, true).await.1["panels"], true);
+        assert_eq!(call(&app, Method::PUT, "/api/panels", Some(json!({ "enabled": false })), true).await, (StatusCode::OK, json!({ "enabled": false })));
+        assert_eq!(call(&app, Method::GET, "/api/system", None, true).await.1["panels"], false);
         assert!(call(&app, Method::PUT, "/api/panels", Some(json!({})), true).await.0.is_client_error());
     }
 

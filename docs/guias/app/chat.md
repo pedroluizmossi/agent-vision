@@ -78,8 +78,8 @@ o contexto do momento em que ela entrou na fila.
 
 ## Painéis na resposta
 
-O agent pode montar tabelas, gráficos e formulários dentro da resposta. É experimental e vem desligado:
-ligue em **Configurações → Conversa** e veja [Painéis montados pelo agent](../../referencia/paineis.md).
+O agent pode montar tabelas, gráficos e formulários dentro da resposta. É experimental e vem ligado:
+desligue em **Configurações → Conversa** e veja [Painéis montados pelo agent](../../referencia/paineis.md).
 
 ## Detalhes da conversa
 
