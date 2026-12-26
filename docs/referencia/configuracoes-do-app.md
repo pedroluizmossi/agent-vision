@@ -236,6 +236,12 @@ para todo o sistema, nas tarefas e conversas novas. Veja [Painéis montados pelo
 | --- | --- | --- | --- |
 | **Ferramentas na conversa** | Fechadas, Abertas | Fechadas | como os blocos de chamadas de ferramenta da [conversa](../guias/app/tarefa.md#conversa-linha-do-tempo-e-comunicação) começam; o do trabalho atual abre sozinho |
 | **Imagens das ferramentas** | Na conversa, Dentro da ferramenta | Na conversa | onde ficam as imagens que uma ferramenta devolve: abaixo dela, à vista mesmo com o bloco fechado, ou só com a ferramenta aberta |
+| **Edições do agent** | Na conversa, Dentro da ferramenta | Na conversa | onde fica o diff de uma edição ou de um arquivo novo: abaixo da ferramenta, à vista mesmo com o bloco fechado, ou só com a ferramenta aberta |
+| **Índice da conversa** | Automático, Só os traços, Desligado | Automático | a [lista de pedidos, turnos e subtarefas](../guias/app/tarefa.md#achar-um-ponto-da-conversa) ao lado da conversa; em Automático, vira traços quando falta espaço |
+| **Marcar o que é novo** | Ligado, Desligado | Ligado | a linha “Novo desde que você saiu”, onde a conversa continuou com ela fechada ou com a janela escondida |
+| **Botão Citar ao selecionar** | Ligado, Desligado | Ligado | selecionar um texto da conversa mostra **Citar**, que o põe no campo; o menu da mensagem continua citando a mensagem inteira |
+| **Abrir subtarefa do índice** | Ao lado, Na tela inteira | Ao lado | onde abre a subtarefa clicada no índice; restaurar o padrão volta também a largura do painel |
+| **Detalhe da conversa** | Normal, Pensamento, Detalhado | Pensamento | o que a conversa mostra: respostas e ferramentas; mais o raciocínio do modelo; ou também as linhas técnicas da CLI. O cabeçalho da conversa muda a mesma opção |
 
 ### Editor
 
