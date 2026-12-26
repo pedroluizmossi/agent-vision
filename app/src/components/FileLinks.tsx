@@ -3,10 +3,10 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import type { Task } from "@/api";
+import type { Project, Task } from "@/api";
 import { conversationRoute } from "@/lib/chats";
 import { insideRoots } from "@/lib/file-links";
-import { openWorkspaceFile, useWorkspaceStore } from "@/lib/task-workspace";
+import { openProjectFile, openWorkspaceFile, useWorkspaceStore } from "@/lib/task-workspace";
 
 interface Opener {
   roots: readonly string[];
@@ -34,6 +34,18 @@ export function TaskFileLinks({ task, children }: { task: Task; children: ReactN
       void navigate({ to, params: { taskId: id }, search: (s) => s });
     },
   } : null, [available, path, dir, repo, cwd, id, to, store, navigate]);
+  return <FileOpener value={opener}>{children}</FileOpener>;
+}
+
+/** Os arquivos citados numa sessão local abrem no editor do projeto dela, ao lado da conversa. */
+export function SessionFileLinks({ cwd, project, children }: { cwd: string | null; project: Project | undefined; children: ReactNode }) {
+  const store = useWorkspaceStore();
+  const [id, path] = [project?.id, project?.path];
+  const opener = useMemo<Opener | null>(() => id && path ? {
+    roots: [path],
+    base: cwd ?? path,
+    open: (file, line) => openProjectFile(store, id, file, line),
+  } : null, [id, path, cwd, store]);
   return <FileOpener value={opener}>{children}</FileOpener>;
 }
 

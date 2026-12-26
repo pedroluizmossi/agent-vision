@@ -68,7 +68,8 @@ function setup() {
 }
 
 async function openDialog() {
-  fireEvent.click(await screen.findByRole("button", { name: "Continuar sessão" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Mais" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Continuar sessão" }));
   return within(await screen.findByRole("dialog", { name: "Continuar esta sessão" }));
 }
 
@@ -94,17 +95,16 @@ test("sessão local continua como tarefa do daemon", async () => {
   expect(JSON.parse(localStorage.getItem("av.continueTarget")!)).toBe("task");
 });
 
-test("sessão local continua como chat do painel, sem sair da sessão", async () => {
+test("sessão local continua como chat e abre a conversa na tela de Chat", async () => {
   const { start, router } = setup();
+  start.mockResolvedValue({ ...task, chat: true });
+  vi.mocked(api.task).mockResolvedValue({ ...task, chat: true });
   const dialog = await openDialog();
-  expect(dialog.getByRole("radio", { name: "Chat do painel" }).getAttribute("aria-checked")).toBe("true");
+  expect(dialog.getByRole("radio", { name: "Chat" }).getAttribute("aria-checked")).toBe("true");
   await type("continue daqui");
   fireEvent.click(dialog.getByRole("button", { name: "Continuar" }));
   await waitFor(() =>
     expect(start).toHaveBeenCalledWith("claude_code", "s-local", { prompt: "continue daqui", autonomy: "read_only", chat: true }),
   );
-  await waitFor(() => expect(JSON.parse(localStorage.getItem("av.layout.windows")!).visible.bottom).toBe("console"));
-  const saved = JSON.parse(localStorage.getItem("av.layout.panel")!);
-  expect(saved.tabs).toContainEqual(expect.objectContaining({ kind: "chat", taskId: task.id }));
-  expect(router.state.location.pathname).toBe("/sessions/claude_code/s-local");
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/chat/${task.id}`));
 });

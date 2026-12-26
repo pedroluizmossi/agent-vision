@@ -189,6 +189,11 @@ impl Manager {
         meta.extend(extra);
         // A sessão do terminal que pediu a execução do bot não alcança o reenvio, que é de quem reenviou.
         meta.remove(super::hub::BOT_TERMINAL_META);
+        // O reenvio não retoma a sessão da mesma CLI; o de outra CLI leva o histórico nas instruções e continua marcado.
+        if meta.get("handoff.agent").is_some_and(|from| from == original.spec.agent.as_str()) {
+            meta.remove("handoff.agent");
+            meta.remove("handoff.session");
+        }
         crate::model::validate_meta(&meta).map_err(ManagerError::Invalid)?;
         let attachments = self.copy_first_attachments(id)?;
         let options = SubmitOptions { meta, attachments, invoked, settled: true, ..Default::default() };

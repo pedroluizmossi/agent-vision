@@ -1027,6 +1027,20 @@ export interface TerminalInfo extends TerminalTarget {
   task_id: string | null;
 }
 
+/** A mensagem que continua uma sessão local (`POST /sessions/{agent}/{id}/continue`). */
+export interface ContinueSessionInput {
+  prompt: string;
+  autonomy: Autonomy;
+  chat?: boolean;
+  /** Outra CLI: ela recebe o histórico da sessão como contexto. */
+  to?: AgentKind;
+  /** Vazios: o padrão da CLI. */
+  model?: string;
+  effort?: string;
+  /** Nomes devolvidos por `uploadPendingAttachment`. */
+  attachments?: string[];
+}
+
 /** De onde vêm as linhas de uso (`?source=`). */
 export type UsageSource = "tasks" | "sessions" | "all";
 
@@ -1630,7 +1644,7 @@ export const api = {
       body: JSON.stringify({ days, include_review: includeReview, dry_run: dryRun }),
     }),
   /** Continua uma sessão local da CLI como tarefa (ou chat do painel, com `chat`) do daemon, na pasta da sessão. */
-  continueSession: (agent: AgentKind, sessionId: string, body: { prompt: string; autonomy: Autonomy; chat?: boolean; to?: AgentKind }) =>
+  continueSession: (agent: AgentKind, sessionId: string, body: ContinueSessionInput) =>
     request<Task>(`/sessions/${agent}/${encodeURIComponent(sessionId)}/continue`, {
       method: "POST",
       body: JSON.stringify(body),

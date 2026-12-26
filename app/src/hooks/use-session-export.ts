@@ -1,8 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Menu, MenuContent, MenuTrigger } from "@ui-sdk/react/menu";
-import { ActionMenuItem } from "./ActionButton";
 import { toast } from "@ui-sdk/react/toast";
-import { FileTextIcon } from "lucide-react";
 import { api } from "@/api";
 import type { LocalSession } from "@/lib/sessions";
 import { sessionMarkdown } from "@/lib/session-markdown";
@@ -34,19 +31,4 @@ export function useSessionExport() {
       toast.error(t("export.error"), { description: e instanceof Error ? e.message : undefined });
     }
   };
-}
-
-export function SessionExport({ session }: { session: LocalSession }) {
-  const { t } = useTranslation();
-  return (
-    <Menu>
-      <MenuTrigger>
-        <FileTextIcon aria-hidden /> {t("export.menu")}
-      </MenuTrigger>
-      <MenuContent className="min-w-48">
-        <ActionMenuItem id="session.copyMarkdown" target={{ kind: "session", session }} />
-        <ActionMenuItem id="session.export" target={{ kind: "session", session }} />
-      </MenuContent>
-    </Menu>
-  );
 }

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, type AgentKind, type AnnotateBody, type Autonomy, type ConversationLink, type IntegrationProvider, type Task, type MessageOptions, type PermissionAnswer, type TaskSubmission } from "@/api";
+import { api, ApiError, type AgentKind, type AnnotateBody, type ContinueSessionInput, type ConversationLink, type IntegrationProvider, type Task, type MessageOptions, type PermissionAnswer, type TaskSubmission } from "@/api";
 import { clearDraft, taskDraftScope } from "@/lib/drafts";
 import { forgetWorkspace } from "@/lib/task-workspace";
 import { CONVERSATION_META } from "@/lib/project-conversation";
@@ -10,9 +10,13 @@ import { upsertTask, removeTask, addTask } from "./task-sync";
 export function useContinueSession() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ agent, sessionId, prompt, autonomy, chat, to }: { agent: AgentKind; sessionId: string; prompt: string; autonomy: Autonomy; chat: boolean; to?: AgentKind }) =>
-      api.continueSession(agent, sessionId, { prompt, autonomy, chat, ...(to && to !== agent ? { to } : {}) }),
-    onSuccess: (task) => addTask(qc, task),
+    mutationFn: ({ agent, sessionId, to, ...input }: ContinueSessionInput & { agent: AgentKind; sessionId: string }) =>
+      api.continueSession(agent, sessionId, { ...input, ...(to && to !== agent ? { to } : {}) }),
+    onSuccess: (task) => {
+      addTask(qc, task);
+      // A sessão passa a dizer de qual conversa é (`task_id`).
+      void qc.invalidateQueries({ queryKey: ["local-sessions"] });
+    },
   });
 }
 

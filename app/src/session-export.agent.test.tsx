@@ -36,7 +36,7 @@ test("a sessão local exporta a conversa em Markdown", async () => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/sessions/codex/s-local"] }))} /></QueryClientProvider>);
-  fireEvent.click(await screen.findByRole("button", { name: "Exportar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Mais" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Copiar como Markdown" }));
   await waitFor(() => expect(writeText).toHaveBeenCalled());
   const md = writeText.mock.calls[0][0] as string;

@@ -18,11 +18,11 @@ você pode mover ou esconder os blocos.
 - **Resumo do trabalho** mostra os totais de tarefas em execução e concluídas do cabeçalho e quantos
   itens aparecem em **Sua atenção**. Com o custo de hoje ligado, as barras mostram o gasto dos últimos
   sete dias, incluindo hoje. Passe o mouse para ver cada valor ou abra [Uso](uso.md).
-- **Agora** reúne duas listas. As pendências e as execuções vêm do histórico inteiro, mesmo antes de carregar as páginas antigas. **Sua atenção** prioriza pedidos de permissão, falhas ainda sem reenvio,
+- **Agora** reúne duas listas. As pendências e as execuções vêm do histórico inteiro, mesmo antes de carregar as páginas antigas, e incluem os chats. **Sua atenção** prioriza pedidos de permissão, falhas ainda sem reenvio,
   perguntas, entregas retidas, revisões e decisões de planejamento. **Ver pedido** e **Responder** abrem
   a tarefa. **Revisar** abre as mudanças da worktree e **Reenviar** cria uma nova tentativa.
   **Em andamento** mostra a fila e a atividade mais recente das outras tarefas, com acesso ao mural ao vivo.
-- **Concluídas recentemente** mostra até cinco tarefas pelo horário de término, sem repetir as que
+- **Concluídas recentemente** mostra até cinco tarefas e conversas pelo horário de término, sem repetir as que
   aguardam revisão ou resposta. **Agents** aparece quando falta alguma CLI.
 - **Perguntar** começa uma conversa na pasta escolhida e abre a [tela de chat](chat.md). Trocar entre
   **Perguntar** e **Delegar** mantém o texto. O botão de ajustes mostra as opções extras do modo ativo.

@@ -12,8 +12,9 @@ keywords: ["por dentro", "mensagem", "inside", "message"]
 
 O chat é a conversa direta com um agent numa pasta de projeto, como abrir o Claude Code no terminal: você escreve,
 o agent trabalha ali mesmo e responde. Por baixo é uma tarefa com `chat: true` (custo, sessão viva, fila,
-aprovações e continuação como as outras), mas fora do quadro, das listas e das contagens. **Virar tarefa** a põe no
-quadro. As decisões estão no [ADR 0031](../../contribuir/decisoes/0031-chat-como-porta-de-entrada.md).
+aprovações e continuação como as outras), mas fora do quadro e das contagens. **Virar tarefa**, no menu **Mais**, a põe no
+quadro. As decisões estão nos ADRs [0031](../../contribuir/decisoes/0031-chat-como-porta-de-entrada.md) e
+[0072](../../contribuir/decisoes/0072-uma-tela-so-de-conversa.md).
 
 ## Onde começa
 
@@ -34,14 +35,16 @@ projeto ou espaço e a **Ajuda** têm os seus. Fechar a aba do painel descarta o
 Ao fechar ou recarregar o app, só o texto da Visão geral e o da tela de chat (com um rascunho para cada espaço de
 trabalho) são recuperados: confira a pasta ao voltar e escolha os anexos de novo.
 
-Se você abrir a mesma conversa pelo chat e pela tela da tarefa, a aba mantém a posição e mostra a
-última tela que você abriu. Para mudar a ordem, arraste o título de uma aba até outra e solte.
+A tela é a mesma da [tarefa](tarefa.md): arquivos e editor ao lado, terminal, **Encerrar**, o menu **Mais** e os avisos.
+Um link de tarefa para um chat abre aqui, e um arquivo citado na resposta abre ao lado da conversa.
+
+Cada conversa ocupa uma aba. Para mudar a ordem, arraste o título de uma aba até outra e solte.
 As abas fixadas ficam à esquerda e só trocam de posição entre si. O app lembra a ordem ao reabrir.
 Em janelas com menos de 1920 px de largura, as abas ficam numa linha própria, abaixo dos botões.
 
 Uma conversa longa abre pelo fim, e as mensagens antigas entram conforme você rola para cima. Para ver tudo de
-uma vez, use **Mostrar N mensagens anteriores**, no topo. Ao trocar de aba e voltar, o chat reabre na mensagem
-em que você parou. Na [tela da tarefa](tarefa.md), a conversa sempre reabre no fim.
+uma vez, use **Mostrar N mensagens anteriores**, no topo. Ao trocar de aba e voltar, a conversa reabre na
+mensagem em que você parou, seja chat, tarefa ou sessão local.
 
 Se o agent demorar mais de 20 segundos para iniciar na primeira mensagem, aparece um aviso acima do
 campo. O tempo começa quando o pedido sai da fila e vai até a abertura da sessão ou o primeiro sinal
@@ -133,18 +136,22 @@ reiniciado pelo app depois (decisão [0032](../../contribuir/decisoes/0032-servi
 O topo do painel alterna entre **Detalhes**, **Linha do tempo** e **Comunicação**, exatamente como na
 [tela da tarefa](tarefa.md#detalhes), e também inclui identificação/origem, etiquetas, critérios e metadados extras
 quando presentes. Na conversa do projeto, o botão do painel no cabeçalho abre esse mesmo painel lateral. Em telas
-estreitas o painel cobre a conversa. O resumo final e as ações completas de tarefa continuam em **Abrir como tarefa**.
+estreitas o painel cobre a conversa.
 
 ## Onde ficam as conversas
 
 - Na lateral, cada projeto lista em **Conversas** os chats abertos na pasta dele, lidos do daemon já filtrados pelo
-  projeto; clicar abre a conversa na tela de chat, e a aberta fica marcada.
+  projeto; clicar abre a conversa na tela de chat, e a aberta fica marcada. As [fixadas](tarefa.md#fixar) ficam no topo, os
+  filtros de estado, fixadas e etiqueta da lateral valem para elas, e as subtarefas que o chat delegou ficam dentro dele.
+- As mais recentes também estão na [paleta de comandos](atalhos-e-paleta.md) e, ao terminar, no [Início](visao-geral.md).
+- Uma falha, uma entrega retida ou uma worktree para revisar entra em [**Aguardando você**](README.md#aguardando-você), também quando
+  é de uma subtarefa do chat.
 - **+ → Chats recentes**, no painel, reabre um dos últimos de todos os projetos.
 - O **↑** no campo vazio do começo traz os pedidos dos chats recentes.
 
 Essas listas mostram só as suas conversas (`chat_kind` `panel`): as do bot de **Ajuda** e as do assistente do
 planejamento ficam nas telas delas. Uma subtarefa que o chat delega também fica fora do quadro, junto com ele, e
-**Virar tarefa** leva a árvore inteira para o quadro.
+**Virar tarefa** leva a árvore inteira para lá.
 
 ## No campo da conversa
 

@@ -15,7 +15,8 @@ export function ConversationNotices({ task }: { task: Task }) {
       <HeldDelivery task={task} />
       <SubtaskTalk task={task} />
       <ResumeInterrupted task={task} />
-      <HandoffNote task={task} />
+      {/* Retomada pela mesma CLI, a conversa anterior já se abre no topo das mensagens (`EarlierConversation`). */}
+      {task.meta?.["handoff.agent"] !== task.agent && <HandoffNote task={task} />}
       <FailureHint task={task} />
     </>
   );

@@ -33,16 +33,15 @@ em abas, abaixo de qualquer tela.
   modelo e esforço) e, depois, o campo é o da [tela da tarefa](tarefa.md#campo-da-conversa), com o mesmo rascunho.
   **Virar tarefa** (`POST /api/tasks/{id}/promote`) põe o chat no quadro, com as subtarefas dele; **Chats recentes**
   reabre uma das suas conversas (`GET /api/tasks?chat=true&chat_kind=panel`). Um chat que já está aberto na tela
-  principal (pela tela de chat ou pela da tarefa) não se repete no painel, que só avisa isso; em tela cheia ele
+  principal não se repete no painel, que só avisa isso; em tela cheia ele
   aparece. O lápis ao lado do nome **renomeia** o chat (o nome aparece na aba e nas listas).
 - **Terminal**: o shell do daemon (`AV_SHELL`; sem ela, o seu `$SHELL`) num PTY, na pasta da tarefa aberta ou de um projeto (ver
   [Shell solto](terminais.md#shell-solto)).
 - Um comando da conversa também roda aqui, por [Executar no terminal](terminais.md#executar-um-comando-da-conversa).
 - **Terminal do Claude Code / Oh My Pi / Codex**: a TUI do agent numa conversa nova.
 
-Continuar uma sessão local como **chat do painel** também abre uma aba aqui (ver
-[Sessões locais](sessoes.md#continuar-sessão)). O chat é o mesmo da tela da tarefa e da janela
-**Ajuda**.
+O chat daqui é a versão estreita da [tela de chat](chat.md): para ter os arquivos ao lado e todas as ações, use
+**Abrir a conversa**.
 
 ## Fechar
 

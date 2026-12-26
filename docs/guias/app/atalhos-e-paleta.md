@@ -18,7 +18,7 @@ desligar as teclas. A lista completa de ações e teclas padrão está em
 A **paleta de comandos** abre com `Ctrl+K` (`⌘K` no macOS) ou pelo botão de busca no cabeçalho.
 
 - Navega para a visão geral, o quadro, as sessões, o quadro de um projeto, a visão de um projeto ou uma
-  tarefa recente (busca pelo prompt, id, agent ou função).
+  tarefa ou conversa recente (busca pelo prompt, id, agent ou função).
 - Roda as ações do app (delegar, presets, configurações, janelas...), cada uma com o atalho em vigor ao
   lado. É por ela que se chega, por exemplo, a **Todas as tarefas**, **Parar todas as tarefas** e **Restaurar o
   layout padrão das janelas**.

@@ -9,7 +9,7 @@ import { closeHandoff, openHandoff, useHandoffRequest } from "@/lib/handoff";
 import { useOpenTerminal } from "@/lib/terminals";
 import { ContinueSessionDialog } from "./ContinueSessionDialog";
 import { copyText } from "./menus/ActionMenu";
-import { useSessionExport } from "./SessionExport";
+import { useSessionExport } from "@/hooks/use-session-export";
 
 /** Quem executa as ações de sessão (`lib/actions/sessions.ts`), montado uma vez no shell. */
 export function SessionActionHost() {

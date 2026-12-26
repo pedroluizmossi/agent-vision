@@ -1,6 +1,6 @@
 # 0031. O chat é uma porta de entrada do app
 
-- **Estado:** aceita
+- **Estado:** aceita; a [0072](0072-uma-tela-so-de-conversa.md) uniu a tela do chat à da tarefa
 - **Data:** 2026-12-05
 
 ## Contexto

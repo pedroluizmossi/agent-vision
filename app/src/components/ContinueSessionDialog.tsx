@@ -17,7 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@ui-sdk/react/textarea";
 import { PlayIcon, SendIcon } from "lucide-react";
 import { AGENT_LABEL, type AgentKind, type Autonomy } from "@/api";
-import { panel } from "@/lib/bottom-panel";
+import { conversationRoute } from "@/lib/chats";
 import { useAgents, useContinueSession } from "@/lib/daemon";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useUserSettings } from "@/lib/settings-context";
@@ -25,7 +25,7 @@ import { useUserSettings } from "@/lib/settings-context";
 type Target = "chat" | "task";
 
 /**
- * Continua uma sessão local da CLI como chat do painel ou tarefa do daemon, com uma nova instrução. Em "Continuar
+ * Continua uma sessão local da CLI como chat ou tarefa do daemon, com uma nova instrução. Em "Continuar
  * com", a mesma CLI retoma a sessão; outra recebe o histórico dela como contexto (ADR 0049). `handoff` abre já
  * numa outra CLI instalada.
  */
@@ -56,12 +56,10 @@ export function ContinueSessionDialog({ agent, sessionId, cwd, onDismiss, handof
     if (!prompt.trim() || start.isPending) return;
     setError(null);
     try {
-      const chat = target === "chat";
-      const task = await start.mutateAsync({ agent, sessionId, prompt, autonomy, chat, to });
+      const task = await start.mutateAsync({ agent, sessionId, prompt, autonomy, chat: target === "chat", to });
       setOpen(false);
       setPrompt("");
-      if (chat) panel.openChat(task.id);
-      else void navigate({ to: "/tasks/$taskId", params: { taskId: task.id } });
+      void navigate({ to: conversationRoute(task), params: { taskId: task.id }, search: (s) => s });
     } catch (e) {
       setError(e instanceof Error ? e.message : "");
     }

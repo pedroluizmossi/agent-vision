@@ -10,7 +10,7 @@ routes: ["/sessions", "/sessions/$agent/$sessionId"]
 # Sessões locais
 
 As conversas que você teve com o Claude Code, o Codex e o Oh My Pi fora do app, nos projetos
-cadastrados. O daemon só lê o histórico das CLIs; o app deixa ler, buscar, exportar, continuar e abrir
+cadastrados. O daemon só lê o histórico das CLIs; o app deixa ler, responder, buscar, exportar e abrir
 essas sessões no terminal (`#/sessions/<agent>/<id>`).
 
 ## Claude Desktop
@@ -49,7 +49,8 @@ A seção **Sessões** da lateral lista as sessões dos projetos cadastrados (ve
 
 Selecione uma sessão para ler a conversa e expandir as chamadas de ferramenta. As mensagens trocadas
 com outros agents aparecem como mensagens do agent, e a aba **Comunicação** mostra a árvore e o fio de
-mensagens (ver [Comunicação entre agents](comunicacao.md)).
+mensagens (ver [Comunicação entre agents](comunicacao.md)). A conversa abre no fim e, ao voltar a ela, na mensagem em que você
+parou. Um arquivo do projeto citado na resposta abre ao lado.
 
 O botão **Arquivos** da sessão abre a pasta do projeto: a aba **Alterados** mostra o que mudou desde o
 último commit (com arquivos novos) e **Todos** navega pela pasta. Os arquivos abrem no mesmo editor da
@@ -69,30 +70,36 @@ O painel à direita (o botão no cabeçalho abre e fecha; o app lembra a escolha
   git da pasta.
 - **Servidores**: os [serviços](../servicos.md) do projeto, com os mesmos controles.
 
-Contexto, ferramentas, subtarefas e notas são de tarefa e não aparecem; **Continuar sessão** cria a tarefa que os tem.
+Contexto, ferramentas, subtarefas e notas aparecem depois que você [responde](#responder-à-sessão): a conversa vira um chat, que os tem.
 
 ## Exportar
 
-**Exportar**, numa sessão local, copia ou baixa a conversa dela em Markdown, no mesmo formato das
+No menu **Mais**, **Copiar como Markdown** e **Baixar arquivo .md** levam a conversa da sessão, no mesmo formato das
 tarefas.
+
+## Responder à sessão
+
+Escreva no campo embaixo da conversa e envie. O agent retoma a sessão (`--resume`) na pasta dela, e a conversa passa para o
+[Chat](chat.md), com o nome da sessão: ao vivo, com custo, fila, notificações e tudo o que um chat tem. O campo aceita
+anexos, `@` de arquivos e contexto, modelo, esforço e autonomia. O que você não enviou continua nele quando você volta.
+
+- **Mostrar a conversa anterior**, no topo do chat, traz as mensagens de antes, lidas do histórico da CLI.
+- Uma sessão do Claude Code continua na conta dela (ver [Contas do Claude Code](contas.md)).
+- Se a sessão estiver aberta num terminal do app, trabalhando ou tiver se mexido há pouco, um aviso aparece acima do campo.
+  Feche o terminal antes de responder: duas CLIs na mesma sessão misturam as respostas.
+- A sessão que já é de uma conversa do app mostra **Abrir a conversa** no lugar do campo.
+- A sessão de um subagente é só leitura.
 
 ## Continuar sessão
 
-**Continuar sessão**, numa sessão local de um projeto cadastrado, retoma aquela sessão (`--resume`) com
-uma nova instrução, na pasta da sessão e sem worktree, de um destes jeitos:
-
-- como **chat do painel**: abre embaixo, sem sair da tela (ver [Painel inferior](painel-inferior.md));
-- como **tarefa** do quadro.
-
-A escolha fica lembrada. Daí em diante é uma tarefa como as outras: ao vivo, com custo, mensagens e
-notificações (o chat pode ser promovido a tarefa depois). Continuar uma sessão do Claude Code usa a
-conta dela (ver [Contas do Claude Code](contas.md)).
+Para levar a sessão ao quadro, use **Mais → Continuar sessão** e escolha **Tarefa** em **Continuar em**. O diálogo também
+continua como **Chat**, e o destino escolhido fica lembrado. As duas rodam na pasta da sessão, sem worktree.
 
 ## Continuar com outro agent
 
 Quando a sessão parou (acabou a cota, o login venceu), **Continuar com outro agent** segue a conversa noutra CLI. Fica
-no menu `…` da sessão, no menu da tarefa ou do chat parado e no aviso de falha por limite de uso ou login. No diálogo,
-**Continuar com** escolhe a CLI: a mesma retoma a sessão; outra começa uma conversa nova que recebe, como contexto, o
+no menu **Mais** da sessão, da tarefa e do chat parados e no aviso de falha por limite de uso ou login. No campo da sessão, a
+escolha é a primeira da linha de baixo. **Continuar com** escolhe a CLI: a mesma retoma a sessão; outra começa uma conversa nova que recebe, como contexto, o
 pedido original, os arquivos que a sessão tocou e as últimas mensagens (até 20 mil caracteres). A outra CLI não abre a
 sessão anterior: ela deve conferir os arquivos antes de supor o que foi feito. A conversa nova mostra no topo de qual
 sessão veio, com o link. O porquê está na [ADR 0049](../../contribuir/decisoes/0049-continuar-com-outro-agent.md).

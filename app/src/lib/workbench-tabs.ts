@@ -202,6 +202,15 @@ export const workbenchTabs = {
     commit({ ...s, tabs, activeKey: key });
   },
 
+  /** A tela da aba ativa virou outra (a sessão que passou a ser um chat): a aba segue com o endereço novo, no lugar dela. */
+  replaceActive(from: string, rawHref: string) {
+    const href = normalizeHref(rawHref);
+    const key = tabKeyOf(href);
+    const s = current();
+    if (s.activeKey !== from || s.tabs.some((t) => identity(t.key) === identity(key))) return;
+    commit({ ...s, tabs: s.tabs.map((t) => (t.key === from ? { ...t, key, href } : t)), activeKey: key });
+  },
+
   /**
    * Fecha uma aba. Devolve o `href` para onde navegar se a aba fechada era a ativa (ou `null`
    * se a aba ativa não mudou). Abas fixadas ignoram fechamento acidental a menos que `force` seja `true`.

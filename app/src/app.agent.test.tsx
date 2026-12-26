@@ -399,7 +399,7 @@ test("a tarefa mostra a árvore que delegou e o custo somado", async () => {
     status: "running", finished_at: null, cost_usd: 0.2, parent_id: task.id, root_id: task.id,
   };
   const grandchild: Task = { ...child, id: "neta", role: "testador", cost_usd: 0.25, parent_id: child.id };
-  vi.spyOn(api, "tasks").mockResolvedValue([task, child]);
+  vi.spyOn(api, "tasks").mockImplementation(async (_limit, _before, filter) => filter?.chat ? [] : [task, child]);
   vi.spyOn(api, "taskTree").mockResolvedValue([task, child, grandchild]);
   renderApp();
 

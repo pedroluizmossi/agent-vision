@@ -145,8 +145,8 @@ canto do cabeçalho.
   também abre o menu.
 - Cada projeto lista as tarefas dele. A lista carrega 50 tarefas por vez (**Carregar tarefas mais
   antigas**).
-- O alfinete ao lado do estado **fixa** a tarefa no topo da lista do projeto.
-- As subtarefas ficam dentro da tarefa mãe, recolhidas: abaixo dela, uma linha **↳ N** com a cor do
+- O alfinete ao lado do estado **fixa** a tarefa ou o chat no topo da lista do projeto.
+- As subtarefas ficam dentro da tarefa ou do chat que as delegou, recolhidas: abaixo dela, uma linha **↳ N** com a cor do
   estado do grupo (rodando, senão falhou, senão concluída) abre e fecha a lista. A escolha fica em
   `av.sidebar`.
 - Uma tarefa que **aguarda subtarefas** mostra quantas das diretas já acabaram (`3/10`), a barra e quantas rodam
@@ -174,7 +174,7 @@ No cabeçalho de projeto também dá para usar o botão ⋯ ou focar o nome e pr
 | Onde clicar | Ações disponíveis conforme o estado do item |
 | --- | --- |
 | Projeto na lateral | Abrir visão geral, conversa, quadro, planejamento, arquivos ou configurações. Delegar, abrir editor ou terminal, copiar caminho, exportar CSV, pausar, retomar, parar tarefas ou remover o projeto. Uma pasta fora dos projetos oferece cadastro. |
-| Tarefa ou chat | Abrir a tarefa completa, renomear, fixar, editar e reenviar, copiar prompt, link ou conversa, baixar Markdown, encerrar ou reabrir. Conforme o estado, iniciar agora, continuar em nova tarefa, comparar, revisar, comentar na origem, abrir editor ou terminal, reenviar, cancelar ou excluir. Um chat pode virar tarefa do quadro. |
+| Tarefa ou chat | Abrir a conversa, renomear, fixar, editar e reenviar, copiar prompt, link ou conversa, baixar Markdown, encerrar ou reabrir. Conforme o estado, iniciar agora, continuar em nova tarefa, comparar, revisar, comentar na origem, abrir editor ou terminal, reenviar, cancelar ou excluir. Um chat pode virar tarefa do quadro. |
 | Sessão e subagent | Abrir e copiar ID. Para sessões disponíveis, copiar ou baixar a conversa e abrir no terminal quando há pasta. **Continuar sessão** pede o destino (chat ou tarefa) e a próxima instrução. |
 | Arquivo na árvore, na lista de alterações ou na aba | Abrir, comparar mudanças, copiar caminho relativo, referenciar no chat, pedir ao agent ou abrir a pasta de trabalho no editor externo. |
 | Mensagem ou código | Copiar e abrir uma tarefa com o texto preenchido. **Continuar em novo chat** abre a mensagem em um formulário para revisar antes do envio. Em conversa editável, **Citar na resposta** acrescenta a mensagem ao rascunho. Selecionar parte do texto preserva o menu nativo. |
@@ -219,7 +219,8 @@ mensagem mostram o trecho para revisão antes do envio ao plugin.
 ### Aguardando você
 
 A caixa de entrada do cabeçalho reúne o que espera por você, com o número de itens: perguntas dos agents, entregas
-retidas, revisões de worktree e falhas. Dos chats entram as perguntas e as aprovações do assistente. Com um espaço de trabalho escolhido, valem só os
+retidas, revisões de worktree e falhas, das tarefas, dos chats e do que eles delegaram. Dos chats entram também as
+aprovações do assistente. Com um espaço de trabalho escolhido, valem só os
 projetos dele.
 
 - **Pergunta**: mostra o texto e as opções. Clicar numa opção, ou escrever outra resposta, manda a mensagem para o agent

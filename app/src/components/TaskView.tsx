@@ -3,7 +3,7 @@ import { ActionButton, ActionMenuItem } from "./ActionButton";
 import { runAction } from "@/lib/actions";
 import { MessageActions, MessageDraft, PluginChat } from "./PluginSurfaces";
 import { PluginMenuItems } from "./PluginActions";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
@@ -16,14 +16,6 @@ import {
 } from "lucide-react";
 import { Menu, MenuContent, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import { Button } from "@ui-sdk/react/button";
-import {
-  ScrollArea,
-  ScrollAreaContent,
-  ScrollAreaScrollbar,
-  ScrollAreaScrollToEnd,
-  ScrollAreaThumb,
-  ScrollAreaViewport,
-} from "@ui-sdk/react/scroll-area";
 import { isIdle, isSettled, succeeded, type Task, type TaskEvent } from "@/api";
 import { childProgress, openDeliveries } from "@/lib/task-tree";
 import { useDeliveries, useTaskTree } from "@/lib/daemon";
@@ -31,9 +23,9 @@ import { terminalsQuery } from "@/lib/terminals";
 import { useTaskChat } from "@/lib/task-chat";
 import { taskHeading, taskName } from "@/lib/task-name";
 import { cx } from "@/lib/cx";
-import { pointerFocusProps } from "@/lib/pointer-focus";
 import { useConversationDetailsOpen } from "@/lib/layout";
 import { useReadingPoint } from "@/hooks/use-reading-point";
+import { useTranscriptWidth } from "@/hooks/use-transcript-width";
 import { basename } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { StatusBadge } from "./StatusBadge";
@@ -50,6 +42,8 @@ import { descendants } from "@/lib/task-tree";
 import { PinButton } from "./TaskNotes";
 import { StartNowButton, WaitReason } from "./WaitReason";
 import { ConversationNotices } from "./ConversationNotices";
+import { ConversationScroll } from "./ConversationScroll";
+import { EarlierConversation } from "./EarlierConversation";
 import { StallBadge } from "./StallBadge";
 import { QuestionBadge } from "./QuestionBadge";
 import { ConversationHeader, HEADER_ICON_BUTTON } from "./ConversationHeader";
@@ -79,7 +73,6 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
   const filesTrigger = useRef<HTMLButtonElement>(null);
   const detailsTrigger = useRef<HTMLButtonElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
-  const columnHost = useRef<HTMLDivElement>(null);
   const reading = useReadingPoint(task.id, true);
   const referenceFile = (reference: string) => {
     update((state) => ({
@@ -90,34 +83,14 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
   };
   const files = useTaskFiles(task, referenceFile);
   const { workspace: { filesOpen }, update } = files;
-  // Só sincroniza a largura do Composer por CSS quando arquivos ou editor dividem a coluna; sem estado React,
-  // arrastar as laterais não redesenha a conversa nem os painéis a cada pixel.
-  const splitOpen = filesOpen || files.workspace.files.length > 0;
-  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+  const { host: columnHost, setViewport } = useTranscriptWidth(filesOpen || files.workspace.files.length > 0);
   const setReadingViewport = reading.ref;
   const transcriptViewport = useCallback((element: HTMLDivElement | null) => {
     setViewport(element);
     setReadingViewport(element);
-  }, [setReadingViewport]);
-  useEffect(() => {
-    const host = columnHost.current;
-    if (!viewport || !splitOpen) {
-      host?.style.removeProperty("--av-transcript-w");
-      return;
-    }
-    const sync = (entries?: ResizeObserverEntry[]) => {
-      const observed = entries?.[0]?.borderBoxSize?.[0]?.inlineSize ?? entries?.[0]?.contentRect?.width;
-      const width = observed && observed > 0 ? observed : viewport.getBoundingClientRect().width;
-      if (width > 0) columnHost.current?.style.setProperty("--av-transcript-w", `${width}px`);
-    };
-    sync();
-    const observer = new ResizeObserver((entries) => sync(entries));
-    observer.observe(viewport);
-    return () => {
-      observer.disconnect();
-      host?.style.removeProperty("--av-transcript-w");
-    };
-  }, [viewport, splitOpen]);
+  }, [setViewport, setReadingViewport]);
+  // Aqui, e não no componente: abrir um arquivo divide a coluna e remonta a conversa.
+  const [earlierOpen, setEarlierOpen] = useState(false);
 
   // Recolher o painel deixa mais espaço para a conversa; vale para todas as conversas.
   const [detailsOpen, setDetailsOpen] = useConversationDetailsOpen();
@@ -274,39 +247,20 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
       <FilesSplit
         open={filesOpen}
         main={<EditorSplit files={files}>
-          <ScrollArea stickToEnd aria-label={t("task.view.conversation")} className="relative min-h-0 min-w-0 flex-1 rounded-none border-0">
-            {/* Rola pelo teclado (é parada de tabulação); o clique não mostra o anel de foco (ver index.css). */}
-            <ScrollAreaViewport
-              ref={transcriptViewport}
-              onScroll={(e) => reading.onScroll(e.currentTarget)}
-              className="h-full overscroll-y-contain"
-              {...pointerFocusProps}
-            >
-              <ScrollAreaContent className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-5 md:px-8">
-                <h2 className="sr-only">{t("task.view.conversation")}</h2>
-                <MessageDraft cwd={task.cwd} update={archived || worktreeClosed ? undefined : update}>
-                  <RewindScope task={archived || worktreeClosed ? undefined : task} update={update}>
-                  <MessageActions key={task.id} task={task.id}>
-                    <TaskFileLinks task={task}>
-                      <LiveTranscript windowed openAt={reading.openAt} streaming={running} messages={chat.messages} running={liveRunning} result={result} taskId={task.id} roots={taskRoots(task)} runDir={runDir(task)}
-                        taskLabel={(id) => labels.get(id)} taskFace={(id) => subtaskFace(tree, id)} face={<TaskFaceLine task={task} />} awaiting={task.status === "waiting" ? pending : 0}
-                        permissionDock={!archived} extras={bots.extras} />
-                    </TaskFileLinks>
-                  </MessageActions>
-                  </RewindScope>
-                </MessageDraft>
-              </ScrollAreaContent>
-            </ScrollAreaViewport>
-            <ScrollAreaScrollbar>
-              <ScrollAreaThumb />
-            </ScrollAreaScrollbar>
-            <ScrollAreaScrollToEnd
-              aria-label={t("task.scrollToEnd")}
-              className="bg-bg absolute right-6 bottom-4 transition-opacity not-data-visible:pointer-events-none not-data-visible:opacity-0"
-            >
-              <ArrowDownIcon aria-hidden />
-            </ScrollAreaScrollToEnd>
-          </ScrollArea>
+          <ConversationScroll viewportRef={transcriptViewport} onScroll={reading.onScroll}>
+            <EarlierConversation task={task} open={earlierOpen} onOpenChange={setEarlierOpen} />
+            <MessageDraft cwd={task.cwd} update={archived || worktreeClosed ? undefined : update}>
+              <RewindScope task={archived || worktreeClosed ? undefined : task} update={update}>
+              <MessageActions key={task.id} task={task.id}>
+                <TaskFileLinks task={task}>
+                  <LiveTranscript windowed openAt={reading.openAt} streaming={running} messages={chat.messages} running={liveRunning} result={result} taskId={task.id} roots={taskRoots(task)} runDir={runDir(task)}
+                    taskLabel={(id) => labels.get(id)} taskFace={(id) => subtaskFace(tree, id)} face={<TaskFaceLine task={task} />} awaiting={task.status === "waiting" ? pending : 0}
+                    permissionDock={!archived} extras={bots.extras} />
+                </TaskFileLinks>
+              </MessageActions>
+              </RewindScope>
+            </MessageDraft>
+          </ConversationScroll>
         </EditorSplit>}
         files={
           <FilesPanel

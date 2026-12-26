@@ -1519,6 +1519,13 @@ impl SessionList {
     }
 }
 
+/// Onde uma sessão continua: a pasta e a conta (Claude Code) em que nasceu, com o nome dela.
+pub struct SessionPlace {
+    pub cwd: String,
+    pub account: Option<String>,
+    pub title: Option<String>,
+}
+
 /// Lê as sessões e lembra onde está o arquivo de cada uma, para abrir a conversa sem varrer
 /// tudo de novo.
 pub struct SessionReader {
@@ -1560,11 +1567,11 @@ impl SessionReader {
         list
     }
 
-    /// Pasta e conta (Claude Code) de uma sessão que está num projeto cadastrado, para continuá-la
+    /// Pasta, conta (Claude Code) e nome de uma sessão que está num projeto cadastrado, para continuá-la
     /// como tarefa ou no terminal.
-    pub fn session_place(&self, projects: Vec<String>, agent: Agent, id: &str) -> Option<(String, Option<String>)> {
+    pub fn session_place(&self, projects: Vec<String>, agent: Agent, id: &str) -> Option<SessionPlace> {
         let session = self.list(projects).sessions.into_iter().find(|s| s.agent == agent && s.id == id)?;
-        Some((session.cwd?, session.account))
+        Some(SessionPlace { cwd: session.cwd?, account: session.account, title: session.title })
     }
 
     /// Sessões (as [`SEARCH_MAX_SESSIONS`] mais recentes) cujo título ou conversa têm todas as
