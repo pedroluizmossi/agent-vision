@@ -30,6 +30,14 @@ pub fn open_url(url: String) -> Result<(), String> {
     let mut command = Command::new("xdg-open");
     #[cfg(target_os = "windows")]
     let mut command = Command::new("explorer");
+    // O navegador recebe o ambiente de antes do app: com o `GDK_BACKEND=x11` do CEF, o Firefox em Wayland não acha a
+    // janela que já está aberta e sobe outra.
+    for (key, value) in av_core::process::restored_env() {
+        match value {
+            Some(value) => command.env(key, value),
+            None => command.env_remove(key),
+        };
+    }
     command
         .arg(&url)
         .stdin(Stdio::null())

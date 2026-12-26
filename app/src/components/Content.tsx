@@ -8,10 +8,12 @@ import {
 import { Button } from "@ui-sdk/react/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
+import { linkSafety } from "@/components/ExternalLinkDialog";
 import { FileLink } from "@/components/FileLinks";
 import { cx } from "@/lib/cx";
 import { fileLink } from "@/lib/file-links";
 import { hasPanel, PanelPlace } from "@/lib/agent-panel";
+import { markdownPortal } from "@/lib/markdown-portal";
 import { useMermaid } from "@/lib/mermaid";
 import { useTextMotion } from "@/lib/text-motion";
 
@@ -21,8 +23,6 @@ const specRenderers = [{
   component: (props: CustomRendererProps) => <Suspense fallback={null}><JsonRenderBlock {...props} /></Suspense>,
 }];
 
-/** Onde abre a tela cheia (tabela, diagrama): dentro do diálogo de quem a pediu, senão ele a deixa inerte. */
-const markdownPortal = () => document.activeElement?.closest<HTMLElement>('[role="dialog"]:not([data-streamdown])') ?? document.body;
 const markdownLabels = Object.keys(defaultTranslations);
 const LOCAL_IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|svg)$/i;
 
@@ -134,6 +134,7 @@ export function Markdown({ text, className, live = false, caret = false, compone
       remarkPlugins={!components && inherited ? agentRemarkPlugins : remarkPlugins}
       allowedTags={allowedTags}
       portal={markdownPortal}
+      linkSafety={linkSafety}
       tableMaxHeight={0}
       mode={components ? "static" : undefined}
       components={shown}
