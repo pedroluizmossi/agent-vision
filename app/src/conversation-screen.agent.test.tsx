@@ -66,6 +66,15 @@ test("um link de tarefa para um chat fica no Chat, com o cabeçalho e o Mais da 
   }
 });
 
+test.each([
+  ["a subtarefa de um chat", { parent_id: "pai", root_id: "pai" }],
+  ["o chat da Ajuda", { chat_kind: "help" as const }],
+])("%s aberta pelo endereço do Chat passa para o de tarefa", async (_, over) => {
+  const { router } = open(`/chat/${chat.id}`, { ...chat, ...over });
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${chat.id}`));
+  expect(await screen.findByRole("textbox", { name: "Continuar a conversa" })).toBeTruthy();
+});
+
 test("o arquivo citado abre ao lado do chat, sem sair dele", async () => {
   const { router } = open(`/chat/${chat.id}`, chat);
   const view = await conversation();

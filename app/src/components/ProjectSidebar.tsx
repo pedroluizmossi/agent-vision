@@ -195,7 +195,8 @@ export const ProjectSidebar = memo(function ProjectSidebar({
   // Sem as contagens do daemon, conta o que já veio, com o mesmo critério do topo.
   const chats = useChats(settings.countChats, scope.param).data;
   const delegated = useChatSubtasks().data;
-  const countable = [...(tasks.data ?? []), ...(settings.countChats ? [...(chats ?? []), ...(delegated ?? [])] : [])]
+  const delegatedHere = (delegated ?? []).filter((t) => scope.includes(projectOf(t.origin_dir ?? t.cwd, projects.data ?? [])?.id));
+  const countable = [...(tasks.data ?? []), ...(settings.countChats ? [...(chats ?? []), ...delegatedHere] : [])]
     .filter((t) => settings.countSubtasks || !t.parent_id);
   const activeChats = useActiveChats().data;
   const terminals = useQuery(terminalsQuery);

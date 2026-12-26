@@ -92,8 +92,9 @@ anexos, `@` de arquivos e contexto, modelo, esforço e autonomia. O que você n�
 
 ## Continuar sessão
 
-Para levar a sessão ao quadro, use **Mais → Continuar sessão** e escolha **Tarefa** em **Continuar em**. O diálogo também
-continua como **Chat**, e o destino escolhido fica lembrado. As duas rodam na pasta da sessão, sem worktree.
+Para continuar a sessão como tarefa, e não como chat, use **Mais → Continuar sessão** e escolha **Tarefa** em **Continuar
+em**. O diálogo também continua como **Chat**, e o destino escolhido fica lembrado. As duas rodam na pasta da sessão, sem
+worktree.
 
 ## Continuar com outro agent
 

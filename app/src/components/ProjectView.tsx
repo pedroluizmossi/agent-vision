@@ -7,11 +7,11 @@ import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
 import { FolderOpenIcon, GitBranchIcon, ListTreeIcon, MessagesSquareIcon, PauseIcon, PlayIcon, PlusIcon, SquareKanbanIcon } from "lucide-react";
 import { activeCount, isSettled, type Task } from "@/api";
-import { useBoardCounts, useChatSubtasks, useProjectChats, useProjectGit, useProjects, useTasks, useTemplates, useUsage } from "@/lib/daemon";
+import { useActiveChats, useBoardCounts, useChatSubtasks, useProjectChats, useProjectGit, useProjects, useTasks, useTemplates, useUsage } from "@/lib/daemon";
 import { useRepoStatus } from "@/lib/repo-status";
 import { sessionKey, useProjectSessions, useSessionStatsMap } from "@/lib/sessions";
 import { SessionCost } from "@/components/SessionStats";
-import { projectOf } from "@/lib/projects";
+import { activeInProject, projectOf } from "@/lib/projects";
 import { runAction } from "@/lib/actions";
 import { count, money, relative, shortId } from "@/lib/format";
 import { rowCost, useCostDisplay } from "@/lib/cost";
@@ -56,6 +56,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const loaded = useTasks().data ?? NONE;
   const chats = useProjectChats(projectId).data ?? NONE;
   const delegated = useChatSubtasks().data ?? NONE;
+  const activeChats = useActiveChats().data;
   const tasks = useMemo(
     () => countChats ? [...loaded, ...chats.filter(isUserChat), ...delegated].sort((a, b) => b.created_at.localeCompare(a.created_at)) : loaded,
     [countChats, loaded, chats, delegated],
@@ -101,7 +102,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
           <ActionButton id="project.pause" target={{ kind: "project", project, cwd: project.path }} pressed={!!project.paused} hint={t("pause.hint")}>
             {project.paused ? <PlayIcon aria-hidden /> : <PauseIcon aria-hidden />} {t(project.paused ? "pause.resume" : "pause.pause")}
           </ActionButton>
-          <StopAllButton project={{ id: projectId, name: project.name }} active={active.filter((t) => !t.parent_id).length} />
+          <StopAllButton project={{ id: projectId, name: project.name }} active={activeInProject(projectId, projects, loaded, activeChats)} />
           <ActionButton id="project.openEditor" target={{ kind: "project", project, cwd: project.path }} hint={t("editor.hint")} />
           <ActionButton id="project.exportTasks" target={{ kind: "project", project, cwd: project.path }} />
           <Button render={<Link to="/board/$projectId" params={{ projectId }} search={(s) => ({ ...s, view: "plan" })} />}>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { UIMessage } from "@tanstack/ai";
@@ -52,8 +52,11 @@ export function SessionComposer({ session, project, messages }: {
   const elsewhere = useSessionElsewhere(session);
   const canSend = agentOk && text.trim() !== "" && !context.busy && !sending && !draft.uploading;
 
+  // Dois envios antes de a tela redesenhar abririam duas conversas na mesma sessão.
+  const inFlight = useRef(false);
   const send = async () => {
-    if (!canSend) return;
+    if (!canSend || inFlight.current) return;
+    inFlight.current = true;
     setError(null);
     setSending(true);
     try {
@@ -77,6 +80,7 @@ export function SessionComposer({ session, project, messages }: {
     } catch (e) {
       setError((e instanceof Error && e.message) || t("session.continueError"));
     } finally {
+      inFlight.current = false;
       setSending(false);
     }
   };

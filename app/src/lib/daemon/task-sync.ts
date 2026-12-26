@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { isIdle, type Project, type SearchResult, type Task, type TaskSummary } from "@/api";
+import { isIdle, type Project, type SearchResult, type Task, type TaskFilter, type TaskSummary } from "@/api";
 import { refreshSoon } from "@/lib/task-invalidations";
 import { COMMS_KEY } from "@/lib/comms";
 import { itemRefs } from "@/lib/work-items";
@@ -34,11 +34,7 @@ export function upsertTask(qc: QueryClient, task: Task) {
       ...page, tasks: page.tasks.map(t => t.id === task.id ? task : t),
     })) };
   });
-  if (!before && isListed(task)) refreshSoon(qc, keys.allTasks);
-  qc.setQueriesData<TaskPages>({ queryKey: keys.allTasks }, (data) => {
-    if (!data?.pages.some((page) => page.tasks.some((t) => t.id === task.id))) return data;
-    return { ...data, pages: data.pages.map((page) => ({ ...page, tasks: page.tasks.map((t) => (t.id === task.id ? task : t)) })) };
-  });
+  syncAllTasks(qc, task, !before || !!before.chat !== !!task.chat);
   if (task.chat || before?.chat) {
     qc.setQueriesData<Task[]>({ queryKey: ["scoped", "chats"] }, data =>
       isUserChat(task) ? data?.map(t => t.id === task.id ? task : t) : data?.filter(t => t.id !== task.id));
@@ -94,7 +90,10 @@ export function upsertTask(qc: QueryClient, task: Task) {
   if (relabeled) void qc.invalidateQueries({ queryKey: keys.labels });
   syncBoard(qc, task, changed || relabeled || before?.finished_at !== task.finished_at);
   if (task.parent_id) {
-    qc.setQueriesData<Task[]>({ queryKey: keys.boardSubtasks }, (old) => old && [task, ...old.filter((t) => t.id !== task.id)]);
+    for (const [key] of qc.getQueriesData<Task[]>({ queryKey: keys.boardSubtasks })) {
+      const fits = inList(task, key.at(-1) === true);
+      qc.setQueryData<Task[]>(key, (old) => old && [...(fits ? [task] : []), ...old.filter((t) => t.id !== task.id)]);
+    }
   }
   if (task.source || task.related?.length) syncSourceTasks(qc, task);
   syncConversations(qc, task);
@@ -113,6 +112,24 @@ export function upsertTask(qc: QueryClient, task: Task) {
     // O daemon grava o uso a cada turno (`Runner::save_usage`) e publica a tarefa com o custo novo: só
     // então o uso das tarefas (o custo de hoje, a tela Uso) relê, não a cada evento da conversa.
     void qc.invalidateQueries({ queryKey: ["usage"], predicate: (q) => q.queryKey[2] === "tasks" });
+  }
+}
+
+/** Se a tarefa entra numa lista que pediu os chats (`WITH_CHATS`) ou só as tarefas comuns. */
+const inList = (task: Task, withChats: boolean) => (withChats ? isListed(task) : !task.chat);
+
+/** Cada tabela do cache tem o próprio filtro: quem deixou de caber sai, e só relê a que ganhou uma linha (`entered`). */
+function syncAllTasks(qc: QueryClient, task: Task, entered: boolean) {
+  for (const [key, data] of qc.getQueriesData<TaskPages>({ queryKey: keys.allTasks })) {
+    if (!data) continue;
+    const fits = inList(task, (key.at(-1) as TaskFilter).chat === "all");
+    if (!data.pages.some((page) => page.tasks.some((t) => t.id === task.id))) {
+      if (fits && entered) refreshSoon(qc, key);
+    } else {
+      qc.setQueryData<TaskPages>(key, fits
+        ? { ...data, pages: data.pages.map((page) => ({ ...page, tasks: page.tasks.map((t) => (t.id === task.id ? task : t)) })) }
+        : withoutTask(data, task.id));
+    }
   }
 }
 

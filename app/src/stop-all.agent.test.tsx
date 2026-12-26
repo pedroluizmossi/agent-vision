@@ -52,3 +52,27 @@ test("parar tudo pede confirmação no projeto e na paleta", async () => {
   fireEvent.click(global.getByRole("button", { name: "Parar" }));
   await waitFor(() => expect(cancelAll).toHaveBeenLastCalledWith(undefined));
 });
+
+test("com os chats fora das contagens, parar tudo no projeto ainda alcança o chat rodando", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "dashboardTasks").mockResolvedValue([{ ...running, chat: true }, { ...running, id: "outro", cwd: "/outra", chat: true }]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
+  vi.spyOn(api, "projects").mockResolvedValue([{ id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" }]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "projectGit").mockResolvedValue(null);
+  vi.spyOn(api, "usage").mockResolvedValue([]);
+  vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [], unreadable: 0 });
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", countChats: false }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/projects/p1"] }))} /></QueryClientProvider>);
+
+  const button = await screen.findByRole("button", { name: "Parar tudo" });
+  await waitFor(() => expect(button).toHaveProperty("disabled", false));
+  fireEvent.click(button);
+  expect((await screen.findByRole("alertdialog", { name: "Parar todas as tarefas de meu app" })).textContent).toContain("1 tarefa");
+});

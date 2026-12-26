@@ -6,13 +6,13 @@ import { CheckIcon } from "lucide-react";
 import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { toast } from "@ui-sdk/react/toast";
-import { api, isSettled, type Project } from "@/api";
+import { api, type Project } from "@/api";
 import { invalidateActions, useActionHandler, type ActionContext } from "@/lib/actions";
 import { projectOfTarget, projectTargetOf, type ProjectTarget } from "@/lib/actions/projects";
 import { useActiveChats, useAddProject, useProjects, useRemoveProject, useTasks } from "@/lib/daemon";
 import { isRunning, useJobs, useStartJob } from "@/lib/jobs";
 import { WITH_CHATS } from "@/lib/chats";
-import { projectOf } from "@/lib/projects";
+import { activeInProject } from "@/lib/projects";
 import { useUserSettings } from "@/lib/settings-context";
 import { useOpenTerminal } from "@/lib/terminals";
 import { downloadTasksCsv } from "./ExportTasksButton";
@@ -48,11 +48,7 @@ export function ProjectActionHost() {
   };
   const error = (key: string) => (e: Error) => void toast.error(t(key), { description: e.message });
   // Tarefas e chats de topo ainda ativos no projeto: parar tudo só vale com algum.
-  const active = (project: Project) => [
-    ...(tasks ?? []).map((task) => ({ ...task, dir: task.origin_dir ?? task.cwd })),
-    ...(chats ?? []).map((chat) => ({ ...chat, dir: chat.worktree?.repo ?? chat.cwd })),
-  ].filter((task) => !task.parent_id && !isSettled(task.status) &&
-    projectOf(task.dir, projects)?.id === project.id).length;
+  const active = (project: Project) => activeInProject(project.id, projects, tasks, chats);
   const free = (op: string) => (ctx: ActionContext) => !busy.has(`${op}:${projectTargetOf(ctx)?.cwd}`);
 
   // As listas abaixo são fixas: os hooks rodam sempre na mesma ordem.

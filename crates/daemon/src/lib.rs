@@ -955,7 +955,10 @@ mod tests {
                     {"type": "text", "text": "Criei o arquivo."}]}}),
         ];
         let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
-        std::fs::write(folder.join("s1.jsonl"), text).unwrap();
+        std::fs::write(folder.join("s1.jsonl"), &text).unwrap();
+        // O título da sessão é o começo do primeiro pedido, e passa do que o nome de uma tarefa aceita.
+        let long = "revise o cadastro de clientes ".repeat(10);
+        std::fs::write(folder.join("s2.jsonl"), text.replace("crie o arquivo anotacoes.md", &long).replace("\"s1\"", "\"s2\"")).unwrap();
         // Uma CLI falsa: a máquina de teste não tem o `omp`, e o envio confere o binário.
         let omp = av_fake_cli::sh(&dir.path().join("omp-falso"), "exit 0");
         let claude = av_fake_cli::sh(&dir.path().join("claude-falso"), "exit 0");
@@ -997,6 +1000,15 @@ mod tests {
         // O reenvio começa outra sessão: não diz que continua aquela.
         let again = manager.retry(id).unwrap();
         assert!(!again.meta.contains_key("handoff.session"), "{:?}", again.meta);
+        // O nome longo é encurtado: um erro depois de a conversa abrir faria quem chamou abrir outra.
+        for to in ["claude_code", "omp"] {
+            let body = json!({"prompt": "siga", "chat": true, "to": to});
+            let (status, task) = call(&app, Method::POST, "/api/sessions/claude_code/s2/continue", Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{to}: {task}");
+            let title = task["title"].as_str().unwrap();
+            assert!(title.starts_with("revise o cadastro") && title.ends_with('…'), "{title}");
+            assert!(title.chars().count() <= av_core::MAX_TITLE_CHARS, "{title}");
+        }
         // Sessão que não existe é 404.
         let body = json!({"prompt": "x", "to": "omp"});
         assert_eq!(call(&app, Method::POST, "/api/sessions/claude_code/nenhuma/continue", Some(body)).await.0, StatusCode::NOT_FOUND);
