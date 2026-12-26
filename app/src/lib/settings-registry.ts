@@ -22,7 +22,7 @@ import {
   LIMIT_WARN_PERCENTS,
   LIVE_SESSION_MINUTES,
   LIVE_CARD_LINES,
-  CONVERSATION_INDEX, MOTIONS, SUBTASK_OPENS, TEXT_ANIMATIONS, TOOL_DIFFS, TOOL_GROUPS, TOOL_IMAGES, TRANSCRIPT_LEVELS,
+  CONVERSATION_INDEX, MESSAGES_DURING_TURN, MOTIONS, SUBTASK_OPENS, TEXT_ANIMATIONS, TOOL_DIFFS, TOOL_GROUPS, TOOL_IMAGES, TRANSCRIPT_LEVELS,
   NOTIFY_CHANNELS,
   RADII,
   REPO_STATUS_REFRESH_MINUTES,
@@ -362,6 +362,9 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("limitWarnPercent", LIMIT_WARN_PERCENTS, (v, t) => (v === "0" ? t("settings.limitWarnOff") : t("settings.limitWarnPercent", { percent: v })), {
     section: "monitoring", block: "monitoring", label: "settings.limitWarn", description: "settings.limitWarnDescription",
   }, "select"),
+  choice("messageDuringTurn", MESSAGES_DURING_TURN, (v, t) => t(`settings.messageDuringTurn.${v}`), {
+    section: "conversation", block: "conversation", label: "settings.messageDuringTurn", description: "settings.messageDuringTurnDescription",
+  }),
   { id: "agentPanels", kind: "panel", section: "conversation", label: "agentPanels.title", description: "agentPanels.description" },
   choice("toolGroups", TOOL_GROUPS, (v, t) => t(`settings.toolGroups.${v}`), {
     section: "conversation", block: "conversation", label: "settings.toolGroups", description: "settings.toolGroupsDescription",

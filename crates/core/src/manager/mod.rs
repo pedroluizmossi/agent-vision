@@ -68,8 +68,8 @@
 //!   do processo (`live::Actor`) nunca espera `claims` no laço dele: abrir o turno da CLI roda à parte.
 //! - **Sessão viva do Claude Code** (`live`, ADR 0028): um processo por tarefa, aberto no primeiro turno e
 //!   mantido entre os turnos, no mapa `live`, separado de `running`. Só o `Manager` escreve no stdin, e nunca duas
-//!   mensagens sem um `result` entre elas, fora o "enviar agora" da fila (`Control::SendNow`, ADR 0030). Todo turno, pedido pelo daemon ou aberto pela CLI
-//!   (`open_cli_turn`), passa por `Store::start_turn` e por `close_turn`, que acontece uma vez, com a CLI quieta
+//!   mensagens sem um `result` entre elas, fora o que entra no meio do turno: o "enviar agora" da fila (`Control::SendNow`, ADR 0030) e a mensagem com `enter_turn`
+//!   (ADR 0073). Todo turno, pedido pelo daemon ou aberto pela CLI (`open_cli_turn`), passa por `Store::start_turn` e por `close_turn`, que acontece uma vez, com a CLI quieta
 //!   (um `result` sem comando em segundo plano vivo); até lá a tarefa fica `running`, com `WaitReason::Background`
 //!   enquanto só o segundo plano roda. A entrega do turno é confirmada pelo `command_lifecycle` (ou o eco) da
 //!   mensagem. Com o processo vivo, o `cancel` manda `interrupt`, e o token do MCP é o do processo, não o do

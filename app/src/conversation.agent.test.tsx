@@ -154,24 +154,25 @@ test("↑ no campo vazio traz o pedido anterior e ↓ volta", async () => {
   expect(field().value).toBe("");
 });
 
-test("com o agent rodando, a mensagem vai para a fila e dá para tirá-la", async () => {
+test("com o agent rodando, a mensagem entra no turno e dá para tirá-la antes de lida", async () => {
   const running: Task = { ...base, status: "running", finished_at: null, summary: null };
   setup(running);
   renderTask(running);
   await screen.findByText("Há um arquivo.", { selector: "p" });
   expect(field().disabled).toBe(false);
-  const queued: Task = { ...running, queue: [{ id: "q1", text: "rode os testes", created_at: "2026-11-24T00:00:02Z" }] };
+  const queued: Task = { ...running, queue: [{ id: "q1", text: "rode os testes", created_at: "2026-11-24T00:00:02Z", enter_turn: true }] };
   const sent = vi.spyOn(api, "sendMessage").mockResolvedValue(queued);
   const result = await agent.act({
     steps: [
       { ref: "Continuar a conversa", action: "setValue", args: ["rode os testes"] },
-      { ref: "Pôr na fila para depois deste turno", action: "press" },
+      { ref: "Enviar para este turno", action: "press" },
     ],
   });
   expect(result.ok, result.error?.message).toBe(true);
-  await waitFor(() => expect(sent).toHaveBeenCalledWith(running.id, "rode os testes", { queue: true }));
+  await waitFor(() => expect(sent).toHaveBeenCalledWith(running.id, "rode os testes", { queue: true, enter_turn: true }));
   const list = await screen.findByRole("region", { name: "1 mensagem esperando para sair" });
   expect(within(list).getByText("rode os testes")).toBeTruthy();
+  expect(within(list).getByRole("status").textContent).toBe("Entra depois da etapa atual");
   expect(field().value).toBe("");
 
   const removed = vi.spyOn(api, "unqueueMessage").mockResolvedValue({ ...running, queue: [] });

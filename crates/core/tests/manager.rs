@@ -4934,6 +4934,7 @@ async fn mensagem_com_anexo_autonomia_e_modelo() {
         autonomy: Some(av_core::Autonomy::Full),
         model: Some("opus".into()),
         effort: Some("high".into()),
+        ..Default::default()
     };
     let bad = av_core::MessageOptions { effort: Some("high\" -x".into()), ..Default::default() };
     assert!(mgr.send_message_with(task.id, "veja".into(), bad).is_err());

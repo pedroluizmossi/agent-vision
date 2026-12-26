@@ -2117,7 +2117,11 @@ effort?: string, created_at: string,
  * Ela podia sair já, mas este turno não a recebe (roda sem a sessão viva, ou ela pede outro processo da CLI): sai quando
  * ele acabar.
  */
-at_turn_end?: boolean, };
+at_turn_end?: boolean, 
+/**
+ * Entra no turno em andamento assim que o agent puder ler, em vez de esperar o fim dele (ADR 0073).
+ */
+enter_turn?: boolean, };
 
 /**
  * Uma execução recente de um bot, só o que a lista mostra.

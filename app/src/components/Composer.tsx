@@ -28,6 +28,7 @@ import type { BotContinuation } from "./BotRequestCards";
 import { MODE_EVENT, STOP_EVENT } from "@/lib/app-actions";
 import { planOf } from "@/lib/plan";
 import { commandsOf, isCommand } from "@/lib/slash-commands";
+import { useUserSettings } from "@/lib/settings-context";
 import { useSlashCommands } from "./SlashCommandPicker";
 import { QUESTION_TOOL } from "@/lib/questions";
 import { openPermission } from "@/lib/transcript";
@@ -65,8 +66,8 @@ import { AnswerOptions, AnswerQuestion } from "./AnswerQuestion";
 import { AgentFace } from "./TaskFace";
 
 /**
- * Campo para continuar a conversa. Com a tarefa rodando, a mensagem vai para a fila do daemon e sai
- * quando o turno acabar; parada, vai na hora, com as opções do turno (modelo e esforço no botão, autonomia na linha). O
+ * Campo para continuar a conversa. Com a tarefa rodando, a mensagem vai para a fila do daemon e entra no
+ * turno depois da etapa atual (ou espera o fim dele, por `messageDuringTurn`); parada, vai na hora, com as opções do turno (modelo e esforço no botão, autonomia na linha). O
  * texto só sai do campo quando o envio dá certo. ↑ e ↓ com o campo vazio (ou mostrando o histórico)
  * percorrem os pedidos anteriores. Arquivos de qualquer tipo entram por colar, arrastar ou pelo
  * botão; `@` (ou o botão **Arquivo**) cita um arquivo do projeto.
@@ -105,6 +106,7 @@ export function Composer({
 }) {
   const { t } = useTranslation();
   const running = !isIdle(task.status);
+  const enters = useUserSettings().messageDuringTurn === "enter";
   const { text, setText } = useTaskDraft(task);
   const scope = taskDraftScope(task.id);
   const status = useMemo(() => turnStatus(task, messages, partialMode), [task, messages, partialMode]);
@@ -297,8 +299,11 @@ export function Composer({
       : answering
         ? t(answering.asked.options.length ? "question.fieldPlaceholder" : "question.answerPlaceholder")
       : running
-        ? t("task.composer.queuePlaceholder")
+        ? t(enters ? "task.composer.enterPlaceholder" : "task.composer.queuePlaceholder")
         : t("task.composer.placeholder");
+  // O comando da CLI espera o fim do turno mesmo assim.
+  const queues = running && (!enters || isCommand(text));
+  const sendLabel = queues ? "task.composer.queue" : running ? "task.composer.enter" : "task.composer.send";
   const shownError = error ?? draft.error;
   const changeMode = !running && !blocked && !permission;
 
@@ -408,10 +413,10 @@ export function Composer({
               )}
               <SendButton
                 disabled={!canSubmit}
-                label={t(running ? "task.composer.queue" : "task.composer.send")}
-                title={t(running ? "task.composer.queue" : "task.composer.sendHint")}
+                label={t(sendLabel)}
+                title={t(running ? sendLabel : "task.composer.sendHint")}
                 confirm={t("task.composer.sendConfirm")}
-                icon={running ? <ListPlusIcon aria-hidden className="size-4" /> : undefined}
+                icon={queues ? <ListPlusIcon aria-hidden className="size-4" /> : undefined}
               />
             </>
           }
@@ -656,6 +661,9 @@ function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => voi
               <span role="status" className="text-muted-fg shrink-0 text-xs" title={t("task.queue.atTurnEndHint", { agent: AGENT_LABEL[task.agent] })}>
                 {t("task.queue.atTurnEnd")}
               </span>
+            )}
+            {item.enter_turn && !item.at_turn_end && task.status === "running" && (
+              <span role="status" className="text-muted-fg shrink-0 text-xs">{t("task.queue.enters")}</span>
             )}
             {item.effort !== undefined && (
               <span className="text-muted-fg shrink-0 text-xs">

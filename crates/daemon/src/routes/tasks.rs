@@ -722,6 +722,9 @@ struct MessageBody {
     effort: Option<String>,
     /// O painel que esta mensagem responde (ADR 0066), para o app o mostrar travado.
     panel: Option<av_core::panels::PanelReply>,
+    /// Com `queue` e um turno em andamento, entra nele em vez de esperar o fim (ADR 0073).
+    #[serde(default)]
+    enter_turn: bool,
 }
 
 async fn send_message(
@@ -751,9 +754,10 @@ async fn send_message(
     let attachments = blocking(&s.manager, move |m| m.resolve_attachments(id, &names)).await?;
     let before = if body.panel.is_some() { s.manager.get_task(id)?.queue.last().map(|q| q.id) } else { None };
     let mut task = if body.queue {
-        s.manager.queue_message_with(id, body.text, attachments, body.effort)?
+        let options = av_core::MessageOptions { attachments, effort: body.effort, enter_turn: body.enter_turn, ..Default::default() };
+        s.manager.queue_message_opts(id, body.text, options)?
     } else {
-        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort };
+        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn };
         s.manager.send_message_with(id, body.text, options)?
     };
     if let Some(panel) = body.panel {
@@ -861,6 +865,8 @@ struct AnswerBody {
     autonomy: Option<av_core::Autonomy>,
     model: Option<String>,
     effort: Option<String>,
+    #[serde(default)]
+    enter_turn: bool,
 }
 
 /// Responde a uma pergunta que o agent deixou (`question_create`): `{option}` com a letra ou `{text}`. Devolve a tarefa. Só
@@ -872,7 +878,7 @@ async fn answer_question(
 ) -> Response {
     let answer = move |m: &av_core::Manager| {
         let attachments = m.resolve_attachments(id, &body.attachments)?;
-        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort };
+        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn };
         m.answer_question_with(id, number, &body.answer, options)
     };
     respond(blocking(&s.manager, answer).await)

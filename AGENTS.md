@@ -91,7 +91,7 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
 - `manager/live.rs` (ADR 0028): a sessão viva, um processo da CLI por tarefa mantido entre os turnos, no
   mapa `live` (trava folha, como `running`). O que muda de uma CLI para outra no meio do turno (entregar mensagem,
   encerrar comandos, soltar o agent de um comando, trocar o esforço) sai de `adapters/live.rs` (ADRs 0052 e 0061), e o teste `parity` compara as quatro. **Só o `Manager`
-  escreve no stdin, e nunca duas mensagens sem um `result` entre elas**, fora o "enviar agora" da fila (ADR 0030). Todo turno, também o que a
+  escreve no stdin, e nunca duas mensagens sem um `result` entre elas**, fora o que entra no meio do turno (ADRs 0030 e 0073: no Claude Code ela só sai da fila quando o modelo a lê, e parar o turno a retira antes). Todo turno, também o que a
   CLI abre sozinha, passa por `start_turn` e por `close_turn`. A resposta do `initialize` (com a conta) nunca vai
   para log, evento ou banco. Ocupar, soltar, aquecer e fechar o processo: regras no `//!`.
   - **Pedidos da CLI:** só a pergunta do agent (`AskUserQuestion`) espera o usuário, em tarefa sem pai; o resto é negado

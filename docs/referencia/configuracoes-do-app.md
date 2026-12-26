@@ -234,6 +234,7 @@ para todo o sistema, nas tarefas e conversas novas. Veja [Painéis montados pelo
 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
+| **Mensagem com o agent trabalhando** | Entra no turno, Espera na fila | Entra no turno | se a [mensagem mandada no meio do trabalho](../guias/app/tarefa.md#campo-da-conversa) é lida depois da etapa atual ou só quando o turno acaba |
 | **Ferramentas na conversa** | Fechadas, Abertas | Fechadas | como os blocos de chamadas de ferramenta da [conversa](../guias/app/tarefa.md#conversa-linha-do-tempo-e-comunicação) começam; o do trabalho atual abre sozinho |
 | **Imagens das ferramentas** | Na conversa, Dentro da ferramenta | Na conversa | onde ficam as imagens que uma ferramenta devolve: abaixo dela, à vista mesmo com o bloco fechado, ou só com a ferramenta aberta |
 

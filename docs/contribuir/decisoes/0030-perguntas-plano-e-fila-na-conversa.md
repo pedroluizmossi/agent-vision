@@ -2,6 +2,7 @@
 
 - **Estado:** aceita
 - **Data:** 2026-12-05
+- A mensagem passou a entrar no turno sozinha na [0073](0073-mensagem-entra-no-turno.md).
 - No Antigravity, "enviar agora" e as perguntas mudaram na [0057](0057-hub-do-antigravity.md).
 
 ## Contexto

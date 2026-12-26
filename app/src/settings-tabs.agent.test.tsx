@@ -239,6 +239,22 @@ test("edições do agent: na conversa por padrão, dentro da ferramenta pela aba
   expect(loadUserSettings().toolDiffs).toBe("inline");
 });
 
+test("mensagem com o agent trabalhando: entra no turno por padrão, espera na fila pela aba Conversa e validada na leitura", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  expect(loadUserSettings().messageDuringTurn).toBe("enter");
+  renderApp();
+  await screen.findByRole("button", { name: "Configurações" });
+  await agent.act({ steps: [{ ref: "Configurações", action: "press" }] });
+  await screen.findByRole("dialog", { name: "Configurações" });
+  openTab("Conversa");
+  const result = await agent.act({ steps: [{ ref: "Mensagem com o agent trabalhando", action: "setValue", args: ["Espera na fila"] }] });
+  expect(result.ok, result.error?.message).toBe(true);
+  await waitFor(() => expect(loadUserSettings().messageDuringTurn).toBe("queue"));
+  localStorage.setItem("av.settings", JSON.stringify({ messageDuringTurn: "sim" }));
+  expect(loadUserSettings().messageDuringTurn).toBe("enter");
+});
+
 test("detalhe da conversa: Pensamento por padrão, trocado na aba Conversa e validado na leitura", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));

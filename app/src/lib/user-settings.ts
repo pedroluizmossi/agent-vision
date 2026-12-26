@@ -50,6 +50,8 @@ export const TOOL_IMAGES = ["inline", "inside"] as const;
 export const TOOL_DIFFS = ["inline", "inside"] as const;
 export const CONVERSATION_INDEX = ["auto", "compact", "off"] as const;
 export const SUBTASK_OPENS = ["beside", "full"] as const;
+/** O que acontece com a mensagem mandada enquanto o agent trabalha: entra no turno em andamento ou espera o fim dele. */
+export const MESSAGES_DURING_TURN = ["enter", "queue"] as const;
 export const TRANSCRIPT_LEVELS = ["normal", "thinking", "detailed"] as const;
 export const ACTIVITY_INDICATORS = ["count", "dot"] as const;
 /** O que o cartão de uma sessão mostra na lateral. */
@@ -213,6 +215,8 @@ export type UserSettings = {
   toolImages: ToolImages;
   /** O diff das edições à vista na conversa, mesmo com o bloco fechado, ou só dentro da ferramenta. */
   toolDiffs: ToolDiffs;
+  /** Mensagem mandada com o agent trabalhando (ADR 0073). */
+  messageDuringTurn: (typeof MESSAGES_DURING_TURN)[number];
   /**
    * Quanto a conversa mostra: só falas e ferramentas (`normal`), também o raciocínio (`thinking`) ou também as
    * linhas técnicas da CLI (`detailed`).
@@ -420,6 +424,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   toolGroups: "collapsed",
   toolImages: "inline",
   toolDiffs: "inline",
+  messageDuringTurn: "enter",
   transcriptLevel: "thinking",
   conversationIndex: "auto",
   quoteSelection: true,
@@ -612,6 +617,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     newMessagesLine: bool(values.newMessagesLine, d.newMessagesLine),
     subtaskOpen: oneOf(SUBTASK_OPENS, values.subtaskOpen, d.subtaskOpen),
     subtaskWidth: typeof values.subtaskWidth === "number" && Number.isFinite(values.subtaskWidth) ? subtaskWidth(values.subtaskWidth) : d.subtaskWidth,
+    messageDuringTurn: oneOf(MESSAGES_DURING_TURN, values.messageDuringTurn, d.messageDuringTurn),
     transcriptLevel: oneOf(TRANSCRIPT_LEVELS, values.transcriptLevel, d.transcriptLevel),
     codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),
     terminalFullBleed: bool(values.terminalFullBleed, d.terminalFullBleed),

@@ -519,6 +519,8 @@ export interface MessageOptions {
   queue?: boolean;
   /** O painel que a mensagem responde, com o que estava preenchido. */
   panel?: { id: string; values: unknown };
+  /** Na fila, entra no turno em andamento assim que o agent puder ler (ADR 0073). */
+  enter_turn?: boolean;
 }
 
 export type BusMessage =

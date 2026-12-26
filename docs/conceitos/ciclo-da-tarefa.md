@@ -356,6 +356,13 @@ Os pedidos abertos ficam só na memória do daemon, junto do processo: não sobr
 da tarefa (`--timeout`) para enquanto ela espera uma resposta e volta a correr depois da decisão. Cancelar a
 tarefa com um pedido aberto funciona como sempre: o turno assenta `cancelled` e o processo segue vivo.
 
+### Mensagem no meio do turno
+
+Uma mensagem com `enter_turn` (o padrão do app, [ADR 0073](../contribuir/decisoes/0073-mensagem-entra-no-turno.md)) entra no turno
+em andamento da sessão viva sem interromper nada, na ordem da fila. No Claude Code, ela só sai da fila quando o modelo a lê: tirá-la
+antes ou parar o turno faz a CLI esquecê-la, e na segunda opção ela continua na fila. Nas outras CLIs, vai pelo mesmo pedido do
+**Enviar agora**, uma de cada vez. O que impede o **Enviar agora** de entrar no turno também vale aqui.
+
 ### Enviar agora
 
 "Enviar agora" de uma mensagem da fila (`POST /api/tasks/{id}/queue/{item}/send`) manda na hora com a tarefa
