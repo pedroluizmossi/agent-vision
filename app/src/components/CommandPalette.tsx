@@ -35,7 +35,7 @@ import { AGENT_LABEL, api, isSettled, type Task } from "@/api";
 import { taskName } from "@/lib/task-name";
 import { StatusBadge } from "@/components/StatusBadge";
 import { conversationRoute, isUserChat } from "@/lib/chats";
-import { useChats, useProjects, useTasks, useTemplates } from "@/lib/daemon";
+import { useActiveChats, useChats, useProjects, useTasks, useTemplates } from "@/lib/daemon";
 import { useWorkIndex } from "@/lib/planned-work";
 import { useUserSettings } from "@/lib/settings-context";
 import { cx } from "@/lib/cx";
@@ -99,6 +99,7 @@ export function CommandPalette() {
   const { launch } = useLaunchTemplate();
   const idQuery = taskIdQuery(query);
   const chats = useChats(open).data;
+  const activeChats = useActiveChats().data ?? [];
   const recent = useMemo(() => [...tasks.filter((task) => !task.parent_id), ...(chats ?? []).filter(isUserChat)]
     .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, RECENT_TASKS), [tasks, chats]);
 
@@ -301,7 +302,7 @@ export function CommandPalette() {
         </DialogContent>
       </Dialog>
       <TemplatesDialog />
-      <StopAllButton active={tasks.filter((task) => !task.parent_id && !isSettled(task.status)).length} />
+      <StopAllButton active={[...tasks, ...activeChats].filter((task) => !task.parent_id && !isSettled(task.status)).length} />
       <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
     </>
   );

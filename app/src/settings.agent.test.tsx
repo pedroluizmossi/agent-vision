@@ -12,6 +12,7 @@ test("preferências gerais e da lateral são editáveis pelo agent e gravadas na
   await check("Gasto de hoje no cabeçalho", false);
   await check("Mostrar custo da árvore nos cartões", false);
   await check("Contar subtarefas", true);
+  await check("Chats no quadro e nas contagens", false);
   await run(option("Falhas na Revisão", "Últimos 7 dias"));
   await check("Subtarefas como cartões no quadro", true);
   await check("Painel da sprint no quadro", true);
@@ -29,7 +30,7 @@ test("preferências gerais e da lateral são editáveis pelo agent e gravadas na
   await check("Manter itens aceitos na barra lateral", true);
   await check("Backlog na barra lateral", false);
   expect(saved()).toMatchObject({
-    titleCounts: false, showCostToday: false, boardTreeCost: false, countSubtasks: true, reviewFailures: "week", boardSubtasks: true, boardSprint: true,
+    titleCounts: false, showCostToday: false, boardTreeCost: false, countSubtasks: true, countChats: false, reviewFailures: "week", boardSubtasks: true, boardSprint: true,
     sidebarDensity: "comfortable", sidebarTitleLines: "1", sidebarDates: "hidden", sidebarFolders: false, sidebarGit: false, sidebarFilters: true,
     activityIndicator: "dot", sessionMaxAge: "30", sessionDetails: "state", showTaskSessions: true,
     sidebarBacklog: false, sidebarBacklogAccepted: true,

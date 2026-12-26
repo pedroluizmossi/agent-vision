@@ -137,7 +137,7 @@ export function ChatView({ task, compact = false, details, subagent }: {
             </Menu>
           ) : (
             <>
-              {task.chat ? <PromoteChatButton task={task} className={cx(ghost, "text-xs")} /> : <span>{t("panel.onBoard")}</span>}
+              {task.chat ? <PromoteChatButton task={task} className={cx(ghost, "text-xs")} /> : <span>{t("panel.isTask")}</span>}
               <Button
                 className={cx(ghost, "text-xs")}
                 onClick={openFull}

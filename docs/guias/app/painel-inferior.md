@@ -31,7 +31,7 @@ em abas, abaixo de qualquer tela.
 - **Novo chat no painel**: a mesma conversa da [tela de chat](chat.md), aqui ao lado da tela atual, para uma
   pergunta rápida sem sair de onde você está. Começa como lá (**Quem responde**, **Onde o chat roda**, autonomia, anexos, `@`,
   modelo e esforço) e, depois, o campo é o da [tela da tarefa](tarefa.md#campo-da-conversa), com o mesmo rascunho.
-  **Virar tarefa** (`POST /api/tasks/{id}/promote`) põe o chat no quadro, com as subtarefas dele; **Chats recentes**
+  **Virar tarefa** (`POST /api/tasks/{id}/promote`) passa o chat para a lista de tarefas, com as subtarefas dele; **Chats recentes**
   reabre uma das suas conversas (`GET /api/tasks?chat=true&chat_kind=panel`). Um chat que já está aberto na tela
   principal não se repete no painel, que só avisa isso; em tela cheia ele
   aparece. O lápis ao lado do nome **renomeia** o chat (o nome aparece na aba e nas listas).

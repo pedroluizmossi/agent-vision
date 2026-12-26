@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -79,4 +79,17 @@ test("os filtros da lateral valem para os chats", async () => {
   await waitFor(async () => expect(titles(await list())).toEqual(["conversa com falha"]));
   await act(() => router.navigate({ to: ".", search: (s) => ({ ...s, filter: "active" as const }) }));
   expect(await screen.findByText("Nenhuma conversa com esse filtro.")).toBeTruthy();
+});
+
+test("o selo do projeto e os filtros contam os chats em andamento, e só com a opção ligada", async () => {
+  const busy = make("c4", "conversa rodando", { status: "running", finished_at: null });
+  vi.spyOn(api, "dashboardTasks").mockResolvedValue([busy]);
+  open();
+  const trigger = await screen.findByRole("button", { name: /^Projeto app/ });
+  await waitFor(() => expect(trigger.querySelector("[data-activity]")?.textContent).toContain("1 em andamento"));
+  cleanup();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, countChats: false }));
+  open();
+  await list();
+  expect(document.querySelector("[data-activity]")).toBeNull();
 });

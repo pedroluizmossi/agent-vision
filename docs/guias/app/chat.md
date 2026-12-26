@@ -12,8 +12,8 @@ keywords: ["por dentro", "mensagem", "inside", "message"]
 
 O chat é a conversa direta com um agent numa pasta de projeto, como abrir o Claude Code no terminal: você escreve,
 o agent trabalha ali mesmo e responde. Por baixo é uma tarefa com `chat: true` (custo, sessão viva, fila,
-aprovações e continuação como as outras), mas fora do quadro e das contagens. **Virar tarefa**, no menu **Mais**, a põe no
-quadro. As decisões estão nos ADRs [0031](../../contribuir/decisoes/0031-chat-como-porta-de-entrada.md) e
+aprovações e continuação como as outras). Ele aparece no [quadro](quadro.md#chats), nas contagens e no resumo do dia, com
+uma marca de chat. **Virar tarefa**, no menu **Mais**, o tira das conversas e o passa para a lista de tarefas. As decisões estão nos ADRs [0031](../../contribuir/decisoes/0031-chat-como-porta-de-entrada.md) e
 [0072](../../contribuir/decisoes/0072-uma-tela-so-de-conversa.md).
 
 ## Onde começa
@@ -150,8 +150,8 @@ estreitas o painel cobre a conversa.
 - O **↑** no campo vazio do começo traz os pedidos dos chats recentes.
 
 Essas listas mostram só as suas conversas (`chat_kind` `panel`): as do bot de **Ajuda** e as do assistente do
-planejamento ficam nas telas delas. Uma subtarefa que o chat delega também fica fora do quadro, junto com ele, e
-**Virar tarefa** leva a árvore inteira para lá.
+planejamento ficam nas telas delas. Uma subtarefa que o chat delega o acompanha: **Virar
+tarefa** leva a árvore inteira para a lista de tarefas.
 
 ## No campo da conversa
 

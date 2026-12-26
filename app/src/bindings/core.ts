@@ -2924,7 +2924,7 @@ criteria?: Array<string>,
  */
 timeout_secs?: number | null, 
 /**
- * Conversa solta do painel inferior: fica fora do quadro e das listas, a menos que o filtro
+ * Conversa solta: fica fora das listas e das contagens, a menos que o filtro
  * peça (`TaskFilter.chat`). [`crate::Manager::promote_chat`] a transforma em tarefa comum.
  */
 chat?: boolean, 
@@ -3293,7 +3293,7 @@ criteria?: Array<string>,
  */
 timeout_secs?: number | null, 
 /**
- * Conversa solta do painel inferior: fica fora do quadro e das listas, a menos que o filtro
+ * Conversa solta: fica fora das listas e das contagens, a menos que o filtro
  * peça (`TaskFilter.chat`). [`crate::Manager::promote_chat`] a transforma em tarefa comum.
  */
 chat?: boolean, 

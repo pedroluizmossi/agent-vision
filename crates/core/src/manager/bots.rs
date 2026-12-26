@@ -439,7 +439,7 @@ impl Manager {
             review_of: None,
             criteria: Vec::new(),
             timeout_secs: None,
-            // Subtarefa de um chat fica fora do quadro como ele, como no `delegate`.
+            // Subtarefa de um chat leva a marca dele, como no `delegate`.
             chat: parent.as_ref().is_some_and(|p| p.spec.chat),
             chat_kind: parent.as_ref().map(|p| p.spec.chat_kind).unwrap_or_default(),
             code_index: false,

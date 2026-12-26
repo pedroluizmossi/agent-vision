@@ -172,7 +172,7 @@ impl Manager {
             review_of: request.review,
             criteria: Vec::new(),
             timeout_secs: request.work_item.and(self.limits().work_timeout_secs),
-            // A subtarefa de um chat fica fora do quadro como ele, e vai junto quando ele vira tarefa.
+            // A subtarefa de um chat leva a marca dele, e vai junto quando ele vira tarefa.
             chat: parent.spec.chat,
             chat_kind: parent.spec.chat_kind,
             code_index: false,

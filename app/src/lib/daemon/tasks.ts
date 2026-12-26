@@ -1,6 +1,9 @@
 import { QueryClient, infiniteQueryOptions, queryOptions, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api, type Task } from "@/api";
 import { useUserSettings } from "@/lib/settings-context";
+import type { UserSettings } from "@/lib/user-settings";
+import { WITH_CHATS } from "@/lib/chats";
+import { summaryTasks } from "@/lib/daily-summary";
 import { columnQuery, toTaskFilter, type BoardFilter, type Column } from "@/lib/board";
 import { TASK_PAGE, BOARD_PAGE, ACTIVITY_TAIL, keys, type TaskPage, type TaskPages } from "./cache";
 
@@ -29,8 +32,10 @@ function flatten(data: TaskPages): Task[] {
 export const eventsQuery = (id: string) =>
   queryOptions({ queryKey: keys.events(id), queryFn: () => api.events(id), structuralSharing: false, gcTime: 30 * 60_000 });
 
+export const dashboardQuery = queryOptions({ queryKey: keys.dashboard, queryFn: () => api.dashboardTasks() });
+
 export function useDashboardTasks() {
-  return useQuery({ queryKey: keys.dashboard, queryFn: () => api.dashboardTasks() });
+  return useQuery(dashboardQuery);
 }
 
 export function useTasks(enabled = true, scope?: string) {
@@ -44,6 +49,27 @@ export function useTasks(enabled = true, scope?: string) {
     getNextPageParam: tasksQuery.getNextPageParam,
     select: flatten, enabled,
   });
+}
+
+/** As tarefas e, com `countChats`, os chats do usuário, na mesma ordem e paginação. */
+export function useTasksAndChats(scope?: string) {
+  const filter = { ...(useUserSettings().countChats ? WITH_CHATS : {}), ...(scope ? { project: scope } : {}) };
+  return useInfiniteQuery({
+    queryKey: [...keys.allTasks, filter],
+    queryFn: async ({ pageParam }): Promise<TaskPage> => {
+      const tasks = await api.tasks(TASK_PAGE, pageParam, filter);
+      return { tasks, more: tasks.length === TASK_PAGE };
+    },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: tasksQuery.getNextPageParam,
+    select: flatten,
+  });
+}
+
+/** O que os agents fizeram na última semana, para o resumo e as notas de versão; relido a cada abertura. */
+export function useSummaryTasks(enabled: boolean) {
+  const { countChats } = useUserSettings();
+  return useQuery({ queryKey: keys.summaryTasks(countChats), queryFn: () => summaryTasks(countChats), enabled, staleTime: 0 });
 }
 
 export function cachedTask(qc: QueryClient, id: string) {
@@ -72,15 +98,16 @@ export function useTask(id: string) {
 }
 
 /**
- * Contagens do topo e da lateral: só as tarefas principais, a menos que `countSubtasks` peça todas.
- * Fora do `UserSettingsContext` (o shell do app), quem chama passa a preferência.
+ * Contagens do topo e da lateral: só as principais, a menos que `countSubtasks` peça todas, com os chats do usuário
+ * enquanto `countChats` valer. Fora do `UserSettingsContext` (o shell do app), quem chama passa as preferências.
  */
-export function useTaskCounts(countSubtasks?: boolean, project?: string) {
-  const fromContext = useUserSettings().countSubtasks;
-  const roots = !(countSubtasks ?? fromContext);
+export function useTaskCounts(prefs?: Pick<UserSettings, "countSubtasks" | "countChats">, project?: string) {
+  const fromContext = useUserSettings();
+  const { countSubtasks, countChats: chats } = prefs ?? fromContext;
+  const roots = !countSubtasks;
   return useQuery({
-    queryKey: [...keys.counts, { roots, project }],
-    queryFn: () => api.taskCounts({ ...(roots ? { roots: true } : {}), ...(project ? { project } : {}) }),
+    queryKey: [...keys.counts, { roots, chats, project }],
+    queryFn: () => api.taskCounts({ ...(roots ? { roots: true } : {}), ...(chats ? WITH_CHATS : {}), ...(project ? { project } : {}) }),
   });
 }
 
@@ -104,9 +131,10 @@ const BOARD_SUBTASKS = 200;
 
 /** Subtarefas recentes (`roots=false`); daemon antigo traz todas, e quem usa olha só as que têm pai. */
 export function useBoardSubtasks(enabled: boolean) {
+  const { countChats } = useUserSettings();
   return useQuery({
-    queryKey: keys.boardSubtasks,
-    queryFn: () => api.tasks(BOARD_SUBTASKS, undefined, { roots: false }),
+    queryKey: [...keys.boardSubtasks, countChats],
+    queryFn: () => api.tasks(BOARD_SUBTASKS, undefined, { roots: false, ...(countChats ? WITH_CHATS : {}) }),
     enabled,
   });
 }

@@ -95,6 +95,6 @@ test("a visão do projeto exporta as tarefas dele em CSV com ponto e vírgula", 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/projects/p1"] }))} /></QueryClientProvider>);
   fireEvent.click(await screen.findByRole("button", { name: "Exportar tarefas (CSV)" }));
-  await waitFor(() => expect(csv).toHaveBeenCalledWith({ project: "p1" }, ";"));
+  await waitFor(() => expect(csv).toHaveBeenCalledWith({ project: "p1", chat: "all", chat_kind: "panel" }, ";"));
   await waitFor(() => expect(created).toHaveBeenCalled());
 });

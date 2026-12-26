@@ -18,7 +18,7 @@ comandos) junta num lugar o estado de um projeto e as configurações que valem 
 ## O que a tela mostra
 
 - O estado do git, quantas tarefas rodam, aguardam revisão e falharam, e o custo dos últimos 30 dias.
-- As tarefas ativas e as terminadas há pouco, as sessões locais e os modelos de tarefa ligados ao
+- As tarefas e os chats ativos e os terminados há pouco, as sessões locais e os modelos de tarefa ligados ao
   projeto, com atalhos para o quadro e para delegar ali.
 - **Commits recentes**: o histórico da branch atual, marcando os commits que vieram de tarefas
   mescladas, com link para cada tarefa.
@@ -122,7 +122,7 @@ tarefas que já existem.
 - **Parar tudo** cancela de uma vez as tarefas rodando ou na fila daquele projeto (com as subtarefas).
   Na paleta de comandos, **Parar todas as tarefas** faz o mesmo para todos os projetos. Os dois pedem
   confirmação, e as worktrees ficam para revisar.
-- **Exportar tarefas (CSV)** baixa as tarefas do projeto numa planilha (id, data, estado, agent,
+- **Exportar tarefas (CSV)** baixa as tarefas e os chats do projeto numa planilha (id, data, estado, agent,
   modelo, função, prompt, custo, duração, branch, etiquetas); em português, com `;` e vírgula decimal.
 - **Abrir no editor** abre a pasta do projeto no seu editor (ver
   [Tela da tarefa](tarefa.md#abrir-no-editor)).

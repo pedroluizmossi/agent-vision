@@ -23,12 +23,14 @@ import { toolWindows } from "@/lib/tool-windows";
 import { selectWorkItem } from "@/lib/work-items";
 import { unseenMention, useWorkWatch } from "@/lib/work-watch";
 import { useNow } from "@/hooks/use-now";
+import { conversationRoute } from "@/lib/chats";
+import { useUserSettings } from "@/lib/settings-context";
 import { JobItem } from "./JobItem";
 import { UpcomingSchedule } from "./bots/BotsHome";
 import { StatusBadge } from "./StatusBadge";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
 import { WorkItemKind } from "./work-items/WorkItemKind";
-import { AgentFace, TaskCli, TaskMark } from "./TaskFace";
+import { AgentFace, ChatMark, TaskCli, TaskMark } from "./TaskFace";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 const ROW = "flex min-w-0 flex-col gap-1 px-3 py-2";
@@ -44,7 +46,8 @@ export function ActivityPanel() {
   const jobs = useJobs().data ?? [];
   const scope = useScope();
   const projects = useProjects().data ?? [];
-  const filter = { ...ALL_TASKS, project: scope.param };
+  const { countChats } = useUserSettings();
+  const filter = { ...ALL_TASKS, project: scope.param, chats: countChats };
   const running = useBoardColumn(filter, "running", 50).data ?? [];
   const queued = useBoardColumn(filter, "queued", 50).data ?? [];
   const services = (useServices().data ?? []).filter((service) => scope.includes(service.project_id) && hasProcess(service.status));
@@ -159,8 +162,8 @@ function Group({ id, title, count, hidden, children }: { id: string; title: stri
 function TaskRow({ task }: { task: Task }) {
   return (
     <li>
-      <TaskMenu task={task}><Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} className={cx(ROW, "hover:bg-muted/60")}>
-        <span className="truncate text-sm">{taskName(task)}</span>
+      <TaskMenu task={task}><Link to={conversationRoute(task)} params={{ taskId: task.id }} search={(s) => s} className={cx(ROW, "hover:bg-muted/60")}>
+        <span className="flex min-w-0 items-center gap-1.5 text-sm"><ChatMark task={task} /><span className="truncate">{taskName(task)}</span></span>
         <span className="text-muted-fg flex items-center gap-2 text-xs">
           <StatusBadge status={task.status} />
           <TaskMark task={task} metadata />

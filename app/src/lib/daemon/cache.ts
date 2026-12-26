@@ -34,6 +34,10 @@ export const keys = {
   agents: ["agents"] as const,
   dashboard: ["dashboard-tasks"] as const,
   tasks: ["tasks"] as const,
+  /** Tarefas e chats do usuário na mesma lista paginada (a tabela). */
+  allTasks: ["scoped", "all-tasks"] as const,
+  /** O que o resumo do período lê ao abrir. */
+  summaryTasks: (chats: boolean) => ["summary-tasks", chats] as const,
   task: (id: string) => ["task", id] as const,
   counts: ["task-counts"] as const,
   worktreeChecks: ["worktree-checks"] as const,

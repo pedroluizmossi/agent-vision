@@ -6,8 +6,8 @@ import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
 import { FolderOpenIcon, GitBranchIcon, ListTreeIcon, MessagesSquareIcon, PauseIcon, PlayIcon, PlusIcon, SquareKanbanIcon } from "lucide-react";
-import { activeCount, isSettled } from "@/api";
-import { useBoardCounts, useProjectGit, useProjects, useTasks, useTemplates, useUsage } from "@/lib/daemon";
+import { activeCount, isSettled, type Task } from "@/api";
+import { useBoardCounts, useChatSubtasks, useProjectChats, useProjectGit, useProjects, useTasks, useTemplates, useUsage } from "@/lib/daemon";
 import { useRepoStatus } from "@/lib/repo-status";
 import { sessionKey, useProjectSessions, useSessionStatsMap } from "@/lib/sessions";
 import { SessionCost } from "@/components/SessionStats";
@@ -16,6 +16,8 @@ import { runAction } from "@/lib/actions";
 import { count, money, relative, shortId } from "@/lib/format";
 import { rowCost, useCostDisplay } from "@/lib/cost";
 import { taskTitle } from "@/lib/task-actions";
+import { conversationRoute, isUserChat } from "@/lib/chats";
+import { useUserSettings } from "@/lib/settings-context";
 import { AgentChip, StatusBadge } from "./StatusBadge";
 import { ActionButton } from "./ActionButton";
 import { StopAllButton } from "./StopAllButton";
@@ -33,6 +35,8 @@ import { RepoStatusSummary } from "./RepoStatusSummary";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "./TaskFiles";
 import { ProjectBots } from "./bots/ProjectBots";
 
+const NONE: Task[] = [];
+
 /**
  * Tudo de um projeto num lugar: git, tarefas abertas, custo do mês, sessões e modelos. Os arquivos
  * do projeto abrem no editor ao lado (o mesmo workspace `project:<id>` das sessões locais); é aqui que
@@ -45,10 +49,17 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const files = useProjectFiles(project);
   const { workspace: { filesOpen }, update } = files;
   const filesTrigger = useRef<HTMLButtonElement>(null);
+  const { countChats } = useUserSettings();
   const git = useProjectGit(project?.id).data;
   const repoStatus = useRepoStatus().data?.find(({ project }) => project.id === projectId);
-  const counts = useBoardCounts({ project: projectId, period: "all" }, !!project).data;
-  const tasks = useTasks().data ?? [];
+  const counts = useBoardCounts({ project: projectId, period: "all", chats: countChats }, !!project).data;
+  const loaded = useTasks().data ?? NONE;
+  const chats = useProjectChats(projectId).data ?? NONE;
+  const delegated = useChatSubtasks().data ?? NONE;
+  const tasks = useMemo(
+    () => countChats ? [...loaded, ...chats.filter(isUserChat), ...delegated].sort((a, b) => b.created_at.localeCompare(a.created_at)) : loaded,
+    [countChats, loaded, chats, delegated],
+  );
   const usage = useUsage(30).data ?? [];
   const sessions = useProjectSessions().data?.sessions ?? [];
   const sessionStats = useSessionStatsMap().data;
@@ -211,7 +222,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function TaskList({ title, empty, tasks, now }: { title: string; empty: string; tasks: ReturnType<typeof useTasks>["data"] & object; now: number }) {
+function TaskList({ title, empty, tasks, now }: { title: string; empty: string; tasks: Task[]; now: number }) {
   return (
     <section aria-label={title} className="flex flex-col gap-2">
       <h2 className="text-sm font-medium">{title}</h2>
@@ -220,7 +231,7 @@ function TaskList({ title, empty, tasks, now }: { title: string; empty: string; 
           {tasks.map((task) => (
             <li key={task.id} className="flex items-center gap-2">
               <StatusBadge status={task.status} />
-              <TaskMenu task={task}><Link to="/tasks/$taskId" params={{ taskId: task.id }} className="min-w-0 flex-1 truncate">{taskTitle(task)}</Link></TaskMenu>
+              <TaskMenu task={task}><Link to={conversationRoute(task)} params={{ taskId: task.id }} className="min-w-0 flex-1 truncate">{taskTitle(task)}</Link></TaskMenu>
               <span className="text-muted-fg font-mono text-xs">{shortId(task.id)}</span>
               <span className="text-muted-fg text-xs">{relative(task.created_at, now)}</span>
             </li>

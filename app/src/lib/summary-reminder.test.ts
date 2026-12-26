@@ -20,4 +20,5 @@ test("a linha do resumo conta só as tarefas de hoje do usuário", async () => {
   const tasks = [task("completed", today), task("failed", today), task("completed", today, "pai"), task("completed", new Date(2026, 10, 23, 10, 0))];
   expect(summaryLine(tasks, now)).toEqual(expect.stringMatching(/^2 tarefas, 1 concluídas, 1 com falha, US\$\s2,00\.$/));
   expect(summaryLine([], now)).toBeNull();
+  expect(summaryLine([task("completed", today), { ...task("completed", today), chat: true }], now)).toMatch(/^2 tarefas, .*\. Inclui 1 chat\.$/);
 });

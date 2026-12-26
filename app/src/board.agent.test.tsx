@@ -69,6 +69,7 @@ let tasks = initialTasks;
 // O daemon de mentira aplica os mesmos filtros que o de verdade.
 function matches(task: Task, filter: TaskFilter) {
   if (filter.status && task.status !== filter.status) return false;
+  if (filter.chat === true ? !task.chat : !filter.chat && task.chat) return false;
   if (filter.roots !== undefined && !task.parent_id !== filter.roots) return false;
   if (filter.agent && task.agent !== filter.agent) return false;
   if (filter.project) {
@@ -82,8 +83,8 @@ function matches(task: Task, filter: TaskFilter) {
 // Sem filtro (cabeçalho e visão geral) responde números fixos, com tarefas além das carregadas.
 const fixedCounts: TaskCounts = { ...taskCountsDefaults, queued: 2, running: 1, completed: 8, failed: 2, review: 1 };
 function counts(filter?: TaskFilter): Promise<TaskCounts> {
-  // O cabeçalho pede só as principais (`roots`), sem nenhum outro recorte.
-  const { roots: _, ...rest } = filter ?? {};
+  // O cabeçalho pede as principais (`roots`) com os chats, sem nenhum outro recorte.
+  const { roots: _, chat: _chat, chat_kind: _kind, ...rest } = filter ?? {};
   if (Object.values(rest).every((value) => value === undefined)) return Promise.resolve(fixedCounts);
   filter = filter!;
   const shown = tasks.filter((task) => matches(task, filter));
@@ -434,7 +435,7 @@ test("por padrão as subtarefas ficam na linha da mãe, com chips, contagem e li
   // As colunas pedem só as principais; a mãe descobre as subtarefas pela consulta à parte.
   const filters = vi.mocked(api.tasks).mock.calls.map(([, , filter]) => filter);
   expect(filters.filter((f) => f?.status).every((f) => f?.roots === true)).toBe(true);
-  expect(filters).toContainEqual({ roots: false });
+  expect(filters).toContainEqual({ roots: false, chat: "all", chat_kind: "panel" });
   expect(screen.queryByRole("rowgroup", { name: "Rodando" })?.textContent).not.toContain("parte-b");
   expect(column("Concluída").queryByRole("link", { name: "parte-a" })).toBeNull();
 
@@ -460,9 +461,32 @@ test("com a preferência ligada, as subtarefas voltam a ser linhas próprias", a
   await openBoard();
   expect(await column("Concluída").findByRole("link", { name: "parte-a" })).toBeTruthy();
   // As listas de conversas pedem `roots` à parte; as do quadro, não.
-  expect(vi.mocked(api.tasks).mock.calls.some(([, , filter]) => filter?.roots !== undefined && !filter?.chat)).toBe(false);
+  expect(vi.mocked(api.tasks).mock.calls.some(([, , filter]) => filter?.roots !== undefined && filter.chat !== true)).toBe(false);
   expect(within(rowOf("planejador"))
     .queryByRole("button", { name: /subtarefas? \(concluídas/ })).toBeNull();
+});
+
+test("o chat entra no quadro com a marca dele e abre na tela de chat", async () => {
+  tasks = [...initialTasks, makeTask("conversa", "completed", { chat: true })];
+  const router = await openBoard();
+  const row = rowOf("conversa");
+  expect(within(row).getByText("Chat:")).toBeTruthy();
+  expect(within(rowOf("revisor")).queryByText("Chat:")).toBeNull();
+  fireEvent.click(within(row).getByRole("link", { name: "conversa" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/chat/conversa"));
+});
+
+test("com a opção desligada, o quadro e as contagens ficam só com tarefas", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", countChats: false }));
+  tasks = [...initialTasks, makeTask("conversa", "completed", { chat: true })];
+  await openBoard();
+  expect(column("Concluída").getByRole("link", { name: "revisor" })).toBeTruthy();
+  expect(column("Concluída").queryByRole("link", { name: "conversa" })).toBeNull();
+  const board = vi.mocked(api.tasks).mock.calls.map(([, , filter]) => filter).filter((filter) => filter?.status);
+  expect(board.length).toBeGreaterThan(0);
+  expect(board.every((filter) => filter?.chat === undefined)).toBe(true);
+  // O selo da Revisão conta o que a janela dela mostra, com os chats.
+  expect(api.taskCounts).toHaveBeenCalledWith({ roots: true });
 });
 
 test("uma tarefa que termina muda de grupo pelo WebSocket", async () => {

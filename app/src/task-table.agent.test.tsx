@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
@@ -46,4 +46,35 @@ test("tabela de tarefas ordena por custo e esconde subtarefas", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Incluir subtarefas" }));
   expect(names()).toContain("filha");
   expect(JSON.parse(localStorage.getItem("av.taskTable")!)).toEqual({ key: "cost", dir: "asc" });
+});
+
+test("a tabela traz os chats, com a marca e o link deles, e recebe o novo pelo WebSocket", async () => {
+  let all = [t("aaaaaaaa-1", "tarefa comum", {}), t("bbbbbbbb-1", "conversa", { chat: true })];
+  vi.spyOn(api, "tasks").mockImplementation(async (_limit, _before, filter) =>
+    all.filter((task) => filter?.chat === "all" || !!task.chat === !!filter?.chat));
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  let socket!: { onmessage?: (m: { data: string }) => void };
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    onmessage?: (m: { data: string }) => void;
+    constructor() { socket = this; queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/tasks"] }))} /></QueryClientProvider>);
+  const table = within(await screen.findByRole("table", { name: "Todas as tarefas" }));
+  const chat = await table.findByRole("link", { name: /^Chat:\s*conversa$/ });
+  expect(chat.getAttribute("href")).toContain("/chat/bbbbbbbb-1");
+  expect(table.getByRole("link", { name: "tarefa comum" }).getAttribute("href")).toContain("/tasks/aaaaaaaa-1");
+
+  const fresh = t("cccccccc-1", "conversa nova", { chat: true, status: "running" });
+  all = [...all, fresh];
+  act(() => socket.onmessage?.({ data: JSON.stringify({ kind: "task_updated", data: fresh }) }));
+  expect(await table.findByRole("link", { name: /^Chat:\s*conversa nova$/ })).toBeTruthy();
+  // A que já está na lista é trocada no lugar.
+  act(() => socket.onmessage?.({ data: JSON.stringify({ kind: "task_updated", data: { ...all[1]!, title: "outro nome" } }) }));
+  expect(await table.findByRole("link", { name: /^Chat:\s*outro nome$/ })).toBeTruthy();
 });

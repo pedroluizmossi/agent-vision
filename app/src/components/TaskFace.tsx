@@ -11,9 +11,12 @@
  *   (para com a preferência de movimento).
  */
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { MessageSquareIcon } from "lucide-react";
 import { AGENT_SHORT_LABEL, AGENT_LABEL, type AgentKind, type Task, type TaskStatus } from "@/api";
 import { CLI_FACE, cliFace, taskFace, type Face } from "@/lib/agent-faces";
 import { taskOrigin } from "@/lib/bot-origin";
+import { isUserChat } from "@/lib/chats";
 import { cx } from "@/lib/cx";
 import { useBots, usePresets } from "@/lib/daemon";
 import { useUserSettings } from "@/lib/settings-context";
@@ -132,6 +135,18 @@ export function TaskMark({ task, className, status, size = "xs", metadata, showN
     <span className={cx("inline-flex shrink-0 items-center gap-1", className)}>
       {face}
       <BotMark task={task} />
+    </span>
+  );
+}
+
+/** O que separa a conversa da tarefa nas listas que juntam as duas (quadro, tabela, Atividade). */
+export function ChatMark({ task }: { task: Task }) {
+  const { t } = useTranslation();
+  if (!isUserChat(task)) return null;
+  return (
+    <span title={t("chat.mark")} className="text-muted-fg shrink-0">
+      <MessageSquareIcon aria-hidden className="size-3.5" />
+      <span className="sr-only">{t("chat.mark")}: </span>
     </span>
   );
 }

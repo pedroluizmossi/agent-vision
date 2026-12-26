@@ -8,12 +8,13 @@ import { CheckIcon, ChevronRightIcon, MessagesSquareIcon } from "lucide-react";
 import type { PlannedWorkItem, PlannedWorkLink, Task } from "@/api";
 import type { Column } from "@/lib/board";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
+import { conversationRoute } from "@/lib/chats";
 import { cx } from "@/lib/cx";
 import { useModelName } from "@/lib/daemon";
 import { count } from "@/lib/format";
 import { taskTitle } from "@/lib/task-actions";
 import { StatusDot } from "@/components/StatusBadge";
-import { TaskCli, TaskMark } from "@/components/TaskFace";
+import { ChatMark, TaskCli, TaskMark } from "@/components/TaskFace";
 import { LabelList } from "@/components/TaskLabels";
 import { CELL, taskSearch } from "./list-view";
 import { RowActions } from "./RowActions";
@@ -117,8 +118,9 @@ export const ExecutionRow = memo(function ExecutionRow({
                 <ChevronRightIcon aria-hidden className={cx("size-3.5", open && "rotate-90")} />
               </Button>
               <StatusDot status={task.status} />
+              <ChatMark task={task} />
               <Link
-                to="/tasks/$taskId"
+                to={conversationRoute(task)}
                 params={{ taskId: task.id }}
                 search={taskSearch}
                 data-task-link=""

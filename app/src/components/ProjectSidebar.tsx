@@ -20,11 +20,11 @@ import { Toggle } from "@ui-sdk/react/toggle";
 import { ChevronRightIcon, CornerDownRightIcon, EllipsisIcon, FolderPlusIcon, FoldersIcon, HandIcon, HourglassIcon, MessageSquareIcon, MessageSquarePlusIcon, PinIcon, PlusIcon, SlidersHorizontalIcon, RotateCwIcon, TagIcon } from "lucide-react";
 import { LocalGitSummary } from "./LocalGitSummary";
 import { SidebarBacklogTree, useSidebarBacklog } from "./SidebarBacklog";
-import { AGENT_LABEL, AGENT_SHORT_LABEL, activeCount, isSettled, type ActiveSession, type AgentKind, type Project, type SessionStats, type Task, type TaskCounts, type TaskStatus } from "@/api";
+import { AGENT_LABEL, AGENT_SHORT_LABEL, activeCount, isSettled, type ActiveSession, type AgentKind, type Project, type SessionStats, type Task, type TaskCounts, type TaskStatus, type TaskSummary } from "@/api";
 import type { ActiveChild } from "@/bindings/core";
 import { useNow } from "@/hooks/use-now";
 import { conversationRoute } from "@/lib/chats";
-import { useChatSubtasks, useLabels, useModels, useProjectChats, useProjectGit, useProjects, useTaskCounts, useTasks } from "@/lib/daemon";
+import { useActiveChats, useChats, useChatSubtasks, useLabels, useModels, useProjectChats, useProjectGit, useProjects, useTaskCounts, useTasks } from "@/lib/daemon";
 import { usePanel } from "@/lib/bottom-panel";
 import { AGENT_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
@@ -112,6 +112,7 @@ function groups(
   isSessionActive: (session: LocalSession) => boolean,
   locale: string | undefined,
   countSubtasks = false,
+  activeChats: TaskSummary[] = [],
 ): Group[] {
   const group = (key: string, cwd: string, project?: Project): Group =>
     ({ key, project, cwd, tasks: [], sessions: [], activeTasks: 0, activeSessions: 0 });
@@ -131,6 +132,10 @@ function groups(
     if (shown.has(task)) target.tasks.push(task);
     // O selo do projeto segue "Contar subtarefas", como o filtro "Ativas" do topo.
     if (!isSettled(task.status) && (countSubtasks || !task.parent_id)) target.activeTasks++;
+  }
+  for (const chat of activeChats) {
+    const target = registered.get(projectOf(chat.worktree?.repo ?? chat.cwd, projects)?.id ?? "");
+    if (target && (countSubtasks || !chat.parent_id)) target.activeTasks++;
   }
   for (const session of sessions) {
     const project = projectOf(session.cwd, projects);
@@ -188,7 +193,11 @@ export const ProjectSidebar = memo(function ProjectSidebar({
     (s) => (agent === "all" || s.agent === agent) && (settings.showTaskSessions || !s.task_id),
   ), [sessions.data, agent, settings.showTaskSessions]);
   // Sem as contagens do daemon, conta o que já veio, com o mesmo critério do topo.
-  const countable = settings.countSubtasks ? (tasks.data ?? []) : (tasks.data ?? []).filter((t) => !t.parent_id);
+  const chats = useChats(settings.countChats, scope.param).data;
+  const delegated = useChatSubtasks().data;
+  const countable = [...(tasks.data ?? []), ...(settings.countChats ? [...(chats ?? []), ...(delegated ?? [])] : [])]
+    .filter((t) => settings.countSubtasks || !t.parent_id);
+  const activeChats = useActiveChats().data;
   const terminals = useQuery(terminalsQuery);
   const now = useNow(30_000);
   // Uma consulta só, a mesma do mural ao vivo; no modo compacto, nenhuma.
@@ -209,9 +218,10 @@ export const ProjectSidebar = memo(function ProjectSidebar({
     const isSessionActive = (s: LocalSession) =>
       live.has(`${s.agent}:${s.id}`) ||
       (sessionActivity === "recent" && !s.archived && now - s.updated_at_ms < RECENT_SESSION_MS);
-    return groups(projects.data ?? [], tasks.data ?? [], filter, extra, local, isSessionActive, i18n.resolvedLanguage, settings.countSubtasks)
+    return groups(projects.data ?? [], tasks.data ?? [], filter, extra, local, isSessionActive, i18n.resolvedLanguage, settings.countSubtasks,
+      settings.countChats ? activeChats : undefined)
       .filter((group) => inScope(group.project?.id));
-  }, [projects.data, tasks.data, filter, extra, local, terminals.data, sessionActivity, now, i18n.resolvedLanguage, settings.countSubtasks, inScope]);
+  }, [projects.data, tasks.data, filter, extra, local, terminals.data, sessionActivity, now, i18n.resolvedLanguage, settings.countSubtasks, settings.countChats, activeChats, inScope]);
   // Só o que está aberto e aparece na barra; uma conversa avulsa não é item daqui e não muda nada.
   const selection = useParams({ strict: false, select: ({ taskId, agent, sessionId }) => {
     if (taskId) return list.some((group) => group.tasks.some((task) => task.id === taskId)) ? taskId : undefined;
@@ -675,8 +685,8 @@ const GroupItems = memo(function GroupItems({ group, live, filtered, label }: { 
 const EMPTY_TASKS: Task[] = [];
 
 /**
- * As conversas avulsas (os chats do usuário) abertas na pasta do projeto, filtradas pelo daemon. Ficam fora do quadro
- * e da lista de tarefas, mas se comportam como ela: fixadas primeiro, os mesmos filtros e o que cada uma delegou
+ * As conversas avulsas (os chats do usuário) abertas na pasta do projeto, filtradas pelo daemon. Ficam numa seção
+ * própria, que se comporta como a de tarefas: fixadas primeiro, os mesmos filtros e o que cada uma delegou
  * dentro dela. Clicar abre a conversa na tela de chat. O atalho de novo chat aparece mesmo sem conversas.
  */
 function ChatItems({ project, label, stateKey }: { project: Project; label: string; stateKey: string }) {

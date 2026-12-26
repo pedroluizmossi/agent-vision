@@ -69,6 +69,8 @@ test("com o daemon embutido e tarefas rodando, pergunta antes de fechar", async 
   handler!({ payload: { embedded: true } });
   const dialog = await screen.findByRole("alertdialog", { name: "Fechar o agent-vision?" });
   expect(within(dialog).getByText(/2 tarefas estão rodando/)).toBeTruthy();
+  // Fechar também para os chats, até os da Ajuda.
+  expect(api.taskCounts).toHaveBeenCalledWith({ chat: "all" });
   expect(invoke).not.toHaveBeenCalledWith("confirm_close");
 
   fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));

@@ -120,6 +120,7 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("showCostToday", { section: "general", block: "window", label: "settings.showCostToday", description: "settings.showCostTodayDescription" }),
   onOff("showActivityButton", { section: "general", block: "window", label: "settings.showActivityButton", description: "settings.showActivityButtonDescription" }),
   onOff("countSubtasks", { section: "general", block: "window", label: "settings.countSubtasks", description: "settings.countSubtasksDescription" }),
+  onOff("countChats", { section: "general", block: "window", label: "settings.countChats", description: "settings.countChatsDescription" }),
   choice("reviewFailures", REVIEW_FAILURES, (v, t) => t(`settings.reviewFailures.${v}`), {
     section: "general", block: "window", label: "settings.reviewFailures", description: "settings.reviewFailuresDescription",
   }),

@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, type AgentKind, type AnnotateBody, type ContinueSessionInput, type ConversationLink, type IntegrationProvider, type Task, type MessageOptions, type PermissionAnswer, type TaskSubmission } from "@/api";
+import { api, ApiError, isSettled, type AgentKind, type AnnotateBody, type ContinueSessionInput, type ConversationLink, type IntegrationProvider, type Task, type TaskSummary, type MessageOptions, type PermissionAnswer, type TaskSubmission } from "@/api";
 import { clearDraft, taskDraftScope } from "@/lib/drafts";
 import { forgetWorkspace } from "@/lib/task-workspace";
 import { CONVERSATION_META } from "@/lib/project-conversation";
 import { CHAT_SUBTASKS, USER_CHATS, isChatSubtask } from "@/lib/chats";
 import { keys } from "./cache";
+import { dashboardQuery } from "./tasks";
 import { upsertTask, removeTask, addTask } from "./task-sync";
 
 export function useContinueSession() {
@@ -111,6 +112,13 @@ const onlySubtasks = (tasks: Task[]) => tasks.filter(isChatSubtask);
 export function useChatSubtasks() {
   return useQuery({ queryKey: keys.chatSubtasks, queryFn: () => api.tasks(RECENT_CHAT_SUBTASKS, undefined, CHAT_SUBTASKS), select: onlySubtasks });
 }
+
+/** As conversas do usuário ainda em andamento, de todos os projetos: o recorte do Início as traz inteiras. */
+export function useActiveChats() {
+  return useQuery({ ...dashboardQuery, select: activeChats });
+}
+
+const activeChats = (rows: TaskSummary[]) => rows.filter((row) => row.chat && !isSettled(row.status));
 
 export function usePromoteChat() {
   const qc = useQueryClient();

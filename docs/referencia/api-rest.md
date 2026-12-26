@@ -143,7 +143,7 @@ inválido responde 400.
 - `label`: só as tarefas com esta etiqueta (normalizada como no `annotate`).
 - `chat`: os chats do painel inferior ficam de fora sem o parâmetro (ou com `false`); `true` traz só
   os chats, `all` traz chats e tarefas.
-- `chat_kind`: com `chat=true`, só os chats desta origem: `panel` (as conversas do usuário: painel, tela de chat
+- `chat_kind`: com `chat=true` ou `all`, só os chats desta origem (com `all` e `panel`, as tarefas comuns seguem na lista): `panel` (as conversas do usuário: painel, tela de chat
   e sessões continuadas), `help` (o bot de ajuda) ou `planning` (o assistente do planejamento).
 - `roots`: `true` só as tarefas principais (sem pai); `false` só as subtarefas.
 - `active`: `true` só as tarefas cujo trabalho não acabou (`queued`, `running`, `waiting` ou `blocked`;
@@ -252,7 +252,7 @@ Só `agent`, `prompt` e `cwd` são obrigatórios.
 | `review_with` | Preset que revisa o diff da worktree quando a tarefa conclui (vira uma subtarefa na mesma worktree). |
 | `criteria` | Critérios de aceite: vão para as instruções do agent e para a revisão automática. |
 | `timeout_secs` | Tempo máximo de cada turno; passado, a CLI é encerrada e a tarefa falha. |
-| `chat` | Conversa solta do painel inferior: fica fora do quadro, das listas e das contagens. As subtarefas que ela delega nascem com a marca, e `POST /api/tasks/{id}/promote` tira a marca da árvore inteira. |
+| `chat` | Conversa solta: as listas, as contagens e o CSV só a trazem com o filtro `chat`. As subtarefas que ela delega nascem com a marca, e `POST /api/tasks/{id}/promote` tira a marca da árvore inteira. |
 | `chat_kind` | De onde veio o chat: `panel` (padrão), `help` ou `planning`. |
 | `account` | Conta do Claude Code que roda a tarefa (nome da pasta de configuração, como `claude-work`). Ausente, o daemon escolhe ([regra](../guias/app/contas.md#com-que-conta-uma-tarefa-roda)) e grava o nome; a conta fora da lista é recusada. A tarefa traz em `chosen_by` (`{model, effort, account?}`) de onde saiu cada escolha: `request`, `parent`, `preset`, `project`, `defaults` ou `cli`. |
 | `connections`, `skills` | Nomes das [conexões e skills](../guias/conexoes.md) que a tarefa recebe pelo MCP do daemon. Ausentes, o envio junta as que valem em toda tarefa, as do projeto e as do preset; uma lista vale como veio (o Delegar liga e desliga), e um nome que não existe responde 404 (`connection_not_found` ou `skill_not_found`). A tarefa guarda a lista resolvida. Mandar uma lista é só do token mestre: outro token recebe 403 (ver [Segurança](../conceitos/seguranca.md)), e o mesmo vale para as listas de projetos e presets. |

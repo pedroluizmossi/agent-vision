@@ -161,7 +161,7 @@ function AppShell() {
   }, [settings.language]);
   useRestoreLastLocation();
   setItemTitles(settings.taskItemTitle);
-  useDocumentTitle(settings.titleCounts, settings.countSubtasks);
+  useDocumentTitle(settings.titleCounts, settings);
   useSummaryReminder(settings);
   const connection = useDaemonSync();
   useProviders();

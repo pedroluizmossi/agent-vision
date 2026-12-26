@@ -328,7 +328,7 @@ impl Manager {
             "preset_id": preset.id,
         }))
         .map_err(|e| invalid(format!("pedido fora do formato: {e}")))?;
-        // Subtarefa de um chat fica fora do quadro como ele.
+        // Subtarefa de um chat leva a marca dele.
         spec.chat = parent.spec.chat;
         spec.chat_kind = parent.spec.chat_kind;
         let meta = BTreeMap::from([

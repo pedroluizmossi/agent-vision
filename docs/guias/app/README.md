@@ -174,7 +174,7 @@ No cabeçalho de projeto também dá para usar o botão ⋯ ou focar o nome e pr
 | Onde clicar | Ações disponíveis conforme o estado do item |
 | --- | --- |
 | Projeto na lateral | Abrir visão geral, conversa, quadro, planejamento, arquivos ou configurações. Delegar, abrir editor ou terminal, copiar caminho, exportar CSV, pausar, retomar, parar tarefas ou remover o projeto. Uma pasta fora dos projetos oferece cadastro. |
-| Tarefa ou chat | Abrir a conversa, renomear, fixar, editar e reenviar, copiar prompt, link ou conversa, baixar Markdown, encerrar ou reabrir. Conforme o estado, iniciar agora, continuar em nova tarefa, comparar, revisar, comentar na origem, abrir editor ou terminal, reenviar, cancelar ou excluir. Um chat pode virar tarefa do quadro. |
+| Tarefa ou chat | Abrir a conversa, renomear, fixar, editar e reenviar, copiar prompt, link ou conversa, baixar Markdown, encerrar ou reabrir. Conforme o estado, iniciar agora, continuar em nova tarefa, comparar, revisar, comentar na origem, abrir editor ou terminal, reenviar, cancelar ou excluir. Um chat pode virar tarefa. |
 | Sessão e subagent | Abrir e copiar ID. Para sessões disponíveis, copiar ou baixar a conversa e abrir no terminal quando há pasta. **Continuar sessão** pede o destino (chat ou tarefa) e a próxima instrução. |
 | Arquivo na árvore, na lista de alterações ou na aba | Abrir, comparar mudanças, copiar caminho relativo, referenciar no chat, pedir ao agent ou abrir a pasta de trabalho no editor externo. |
 | Mensagem ou código | Copiar e abrir uma tarefa com o texto preenchido. **Continuar em novo chat** abre a mensagem em um formulário para revisar antes do envio. Em conversa editável, **Citar na resposta** acrescenta a mensagem ao rascunho. Selecionar parte do texto preserva o menu nativo. |
@@ -201,7 +201,8 @@ mensagem mostram o trecho para revisão antes do envio ao plugin.
 - As contagens do resumo de [Atividade](atividade.md), dos filtros da lateral e do título da
   janela contam só as tarefas principais, não as subtarefas que os agents delegaram: um pedido que
   delegou a outros dois agents conta uma vez. **Contar subtarefas** (Configurações → Geral) soma as
-  subtarefas também.
+  subtarefas também. Os seus [chats](chat.md) contam junto, a menos que você desligue
+  [**Chats no quadro e nas contagens**](quadro.md#chats).
 - **Em execução**, no cabeçalho, no título da janela e na Home, é o que saiu da fila e não acabou: rodando,
   aguardando subtarefas ou com entrega retida. A dica do cabeçalho e a Home dizem quantas estão em cada espera.
 - O título da janela mostra quantas tarefas estão em execução e quantas falharam desde a última vez que você

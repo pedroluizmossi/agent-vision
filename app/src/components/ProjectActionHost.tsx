@@ -9,9 +9,11 @@ import { toast } from "@ui-sdk/react/toast";
 import { api, isSettled, type Project } from "@/api";
 import { invalidateActions, useActionHandler, type ActionContext } from "@/lib/actions";
 import { projectOfTarget, projectTargetOf, type ProjectTarget } from "@/lib/actions/projects";
-import { useAddProject, useProjects, useRemoveProject, useTasks } from "@/lib/daemon";
+import { useActiveChats, useAddProject, useProjects, useRemoveProject, useTasks } from "@/lib/daemon";
 import { isRunning, useJobs, useStartJob } from "@/lib/jobs";
+import { WITH_CHATS } from "@/lib/chats";
 import { projectOf } from "@/lib/projects";
+import { useUserSettings } from "@/lib/settings-context";
 import { useOpenTerminal } from "@/lib/terminals";
 import { downloadTasksCsv } from "./ExportTasksButton";
 import { copyText } from "./menus/ActionMenu";
@@ -26,13 +28,15 @@ export function ProjectActionHost() {
   const qc = useQueryClient();
   const projects = useProjects().data ?? [];
   const tasks = useTasks().data;
+  const chats = useActiveChats().data;
+  const { countChats } = useUserSettings();
   const add = useAddProject();
   const terminal = useOpenTerminal();
   const fetchProject = useStartJob(api.fetchProject);
   const jobs = useJobs().data;
   const [modal, setModal] = useState<Modal>();
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-  useEffect(() => { invalidateActions(); }, [busy, jobs, tasks]);
+  useEffect(() => { invalidateActions(); }, [busy, jobs, tasks, chats]);
 
   const track = <T,>(key: string, work: () => Promise<T>) => {
     setBusy((prev) => new Set(prev).add(key));
@@ -43,9 +47,12 @@ export function ProjectActionHost() {
     }));
   };
   const error = (key: string) => (e: Error) => void toast.error(t(key), { description: e.message });
-  // Tarefas de topo ainda ativas no projeto: parar tudo só vale com alguma.
-  const active = (project: Project) => (tasks ?? []).filter((task) => !task.parent_id && !isSettled(task.status) &&
-    projectOf(task.origin_dir ?? task.cwd, projects)?.id === project.id).length;
+  // Tarefas e chats de topo ainda ativos no projeto: parar tudo só vale com algum.
+  const active = (project: Project) => [
+    ...(tasks ?? []).map((task) => ({ ...task, dir: task.origin_dir ?? task.cwd })),
+    ...(chats ?? []).map((chat) => ({ ...chat, dir: chat.worktree?.repo ?? chat.cwd })),
+  ].filter((task) => !task.parent_id && !isSettled(task.status) &&
+    projectOf(task.dir, projects)?.id === project.id).length;
   const free = (op: string) => (ctx: ActionContext) => !busy.has(`${op}:${projectTargetOf(ctx)?.cwd}`);
 
   // As listas abaixo são fixas: os hooks rodam sempre na mesma ordem.
@@ -63,7 +70,7 @@ export function ProjectActionHost() {
     (r) => void toast.success(t("editor.opened"), { description: r.opened }), error("editor.error")));
   handle("project.openTerminal", (_, target) => track(`terminal:${target.cwd}`, () =>
     terminal.mutateAsync({ agent: null, cwd: target.cwd, session_id: null })).catch(error("terminal.openError")), free("terminal"));
-  handle("project.exportTasks", (project) => downloadTasksCsv({ project: project.id }, project.name, t, i18n.resolvedLanguage));
+  handle("project.exportTasks", (project) => downloadTasksCsv({ project: project.id, ...(countChats ? WITH_CHATS : {}) }, project.name, t, i18n.resolvedLanguage));
   handle("project.pause", (project) => track(`pause:${project.path}`, () => api.pauseProject(project.id, !project.paused)).then(() => {
     void qc.invalidateQueries({ queryKey: ["projects"] });
     toast.success(t(project.paused ? "pause.resumed" : "pause.paused", { name: project.name }));

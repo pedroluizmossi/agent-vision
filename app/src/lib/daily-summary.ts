@@ -1,7 +1,8 @@
 import { panelsAsText } from "@/lib/agent-panel-text";
 import type { TFunction } from "i18next";
 import { taskCost, type CostDisplay } from "@/lib/cost";
-import { AGENT_LABEL, succeeded, type Project, type Task } from "@/api";
+import { AGENT_LABEL, api, succeeded, type Project, type Task } from "@/api";
+import { WITH_CHATS } from "@/lib/chats";
 import { money } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import { taskTitle } from "@/lib/task-actions";
@@ -23,6 +24,20 @@ function within(at: number, [from, to]: [Date, Date], period: SummaryPeriod): bo
   return at >= from.getTime() && (period === "yesterday" ? at < to.getTime() : at <= to.getTime());
 }
 
+/** O teto de `GET /api/tasks` por página. */
+const SUMMARY_PAGE = 1000;
+
+/** Tudo do maior período (a semana), com ou sem os chats: as páginas das listas podem não chegar até o começo dele. */
+export async function summaryTasks(chats: boolean, now = new Date()): Promise<Task[]> {
+  const filter = { since: periodRange("week", now)[0].toISOString(), ...(chats ? WITH_CHATS : {}) };
+  const all: Task[] = [];
+  for (;;) {
+    const page = await api.tasks(SUMMARY_PAGE, all.at(-1)?.id, filter);
+    all.push(...page);
+    if (page.length < SUMMARY_PAGE) return all;
+  }
+}
+
 function groupByProject(tasks: Task[], projects: Project[], t: TFunction): [string, Task[]][] {
   const groups = new Map<string, Task[]>();
   const outside = t("summary.outside");
@@ -35,7 +50,13 @@ function groupByProject(tasks: Task[], projects: Project[], t: TFunction): [stri
   return [...groups].sort(([a], [b]) => a.localeCompare(b));
 }
 
-/** Tarefas do usuário criadas no período, agrupadas por projeto, num Markdown para colar em status/daily. */
+/** Diz quantos do total são chats: sem isso, uma conversa passaria por tarefa. */
+export function withChats(totals: string, tasks: Task[], t: TFunction): string {
+  const chats = tasks.filter((task) => task.chat).length;
+  return chats > 0 ? `${totals} ${t("summary.chats", { count: chats })}` : totals;
+}
+
+/** Tarefas e chats do usuário criados no período, agrupados por projeto, num Markdown para colar em status/daily. */
 export function dailySummary(
   tasks: Task[], projects: Project[], period: SummaryPeriod, now: Date, t: TFunction, mode: CostDisplay = "equivalent",
 ): string {
@@ -46,7 +67,7 @@ export function dailySummary(
   const total = inRange.reduce((sum, task) => sum + (taskCost(task, mode) ?? 0), 0);
   const done = inRange.filter((task) => succeeded(task.status)).length;
   const failed = inRange.filter((task) => task.status === "failed").length;
-  lines.push(t("summary.totals", { count: inRange.length, done, failed, cost: money(total) }), "");
+  lines.push(withChats(t("summary.totals", { count: inRange.length, done, failed, cost: money(total) }), inRange, t), "");
   for (const [name, list] of groupByProject(inRange, projects, t)) {
     lines.push(`### ${name}`, "");
     for (const task of list) {

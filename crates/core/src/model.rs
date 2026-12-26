@@ -170,7 +170,7 @@ pub struct TaskSpec {
     /// Tempo máximo de cada turno, em segundos: passado, a CLI é encerrada e a tarefa falha.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_secs: Option<u32>,
-    /// Conversa solta do painel inferior: fica fora do quadro e das listas, a menos que o filtro
+    /// Conversa solta: fica fora das listas e das contagens, a menos que o filtro
     /// peça (`TaskFilter.chat`). [`crate::Manager::promote_chat`] a transforma em tarefa comum.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chat: bool,

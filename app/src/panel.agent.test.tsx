@@ -127,7 +127,7 @@ test("um chat solto começa com a autonomia padrão, fica fora da lateral e pode
 
   fireEvent.click(within(region).getByRole("button", { name: "Virar tarefa" }));
   await waitFor(() => expect(promote).toHaveBeenCalledWith(chat.id));
-  expect(await within(region).findByText("no quadro")).toBeTruthy();
+  expect(await within(region).findByText("tarefa")).toBeTruthy();
 
   // O painel e as abas voltam depois de esconder e mostrar.
   fireEvent.click(within(region).getByRole("button", { name: "Esconder painel" }));

@@ -5,7 +5,7 @@ import { COMMS_KEY } from "@/lib/comms";
 import { itemRefs } from "@/lib/work-items";
 import { columnOf, matchesBoard } from "@/lib/board";
 import { isProjectConversation } from "@/lib/project-conversation";
-import { isChatSubtask, isUserChat } from "@/lib/chats";
+import { isChatSubtask, isListed, isUserChat } from "@/lib/chats";
 import { keys, type TaskPages } from "./cache";
 import { cachedTask } from "./tasks";
 
@@ -34,6 +34,11 @@ export function upsertTask(qc: QueryClient, task: Task) {
       ...page, tasks: page.tasks.map(t => t.id === task.id ? task : t),
     })) };
   });
+  if (!before && isListed(task)) refreshSoon(qc, keys.allTasks);
+  qc.setQueriesData<TaskPages>({ queryKey: keys.allTasks }, (data) => {
+    if (!data?.pages.some((page) => page.tasks.some((t) => t.id === task.id))) return data;
+    return { ...data, pages: data.pages.map((page) => ({ ...page, tasks: page.tasks.map((t) => (t.id === task.id ? task : t)) })) };
+  });
   if (task.chat || before?.chat) {
     qc.setQueriesData<Task[]>({ queryKey: ["scoped", "chats"] }, data =>
       isUserChat(task) ? data?.map(t => t.id === task.id ? task : t) : data?.filter(t => t.id !== task.id));
@@ -46,8 +51,7 @@ export function upsertTask(qc: QueryClient, task: Task) {
     qc.setQueryData<TaskSummary[]>(keys.dashboard, (rows) =>
       rows?.some((row) => row.id === task.id) ? rows.map((row) => row.id === task.id ? task : row) : rows);
   }
-  // Chats ficam fora da lista (o daemon também os tira da lista e das contagens); só os do usuário vão às listas
-  // de conversas.
+  // Os chats têm listas próprias; só os do usuário vão às de conversas.
   if (task.chat || before?.chat) {
     const mine = isUserChat(task);
     qc.setQueryData<Task[]>(keys.chats, (old) =>
@@ -90,7 +94,7 @@ export function upsertTask(qc: QueryClient, task: Task) {
   if (relabeled) void qc.invalidateQueries({ queryKey: keys.labels });
   syncBoard(qc, task, changed || relabeled || before?.finished_at !== task.finished_at);
   if (task.parent_id) {
-    qc.setQueryData<Task[]>(keys.boardSubtasks, (old) => old && [task, ...old.filter((t) => t.id !== task.id)]);
+    qc.setQueriesData<Task[]>({ queryKey: keys.boardSubtasks }, (old) => old && [task, ...old.filter((t) => t.id !== task.id)]);
   }
   if (task.source || task.related?.length) syncSourceTasks(qc, task);
   syncConversations(qc, task);
@@ -161,6 +165,7 @@ function syncProjectChats(qc: QueryClient, task: Task, mine: boolean, before: Ta
 
 export function removeTask(qc: QueryClient, id: string) {
   qc.setQueriesData<TaskPages>({ queryKey: ["scoped", "tasks"] }, data => data && withoutTask(data, id));
+  qc.setQueriesData<TaskPages>({ queryKey: keys.allTasks }, (data) => data && withoutTask(data, id));
   qc.setQueriesData<Task[]>({ queryKey: ["scoped", "chats"] }, data => data?.filter(t => t.id !== id));
   qc.setQueriesData<SearchResult[]>({ queryKey: ["scoped", "search"] }, data => data?.filter(hit => hit.task.id !== id));
   qc.setQueriesData<SearchResult[]>({ queryKey: ["search"] }, data => data?.filter(hit => hit.task.id !== id));
@@ -173,7 +178,7 @@ export function removeTask(qc: QueryClient, id: string) {
   );
   qc.setQueryData(keys.task(id), null);
   qc.setQueryData<Task[]>(keys.chats, (old) => old?.filter((t) => t.id !== id));
-  qc.setQueryData<Task[]>(keys.boardSubtasks, (old) => old?.filter((t) => t.id !== id));
+  qc.setQueriesData<Task[]>({ queryKey: keys.boardSubtasks }, (old) => old?.filter((t) => t.id !== id));
   qc.setQueryData<Task[]>(keys.chatSubtasks, (old) => old?.filter((t) => t.id !== id));
   for (const [key, data] of qc.getQueriesData<Task[]>({ queryKey: ["source-tasks"] })) {
     if (data?.some((t) => t.id === id)) qc.setQueryData(key, data.filter((t) => t.id !== id));

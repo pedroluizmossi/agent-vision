@@ -70,7 +70,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   onStarted: (task: Task) => void;
   /** O projeto em foco (a rota de onde o chat foi aberto): vale até você escolher outra pasta. */
   projectId?: string;
-  /** Título acima do campo; sem ele, a dica de que chats ficam fora do quadro. */
+  /** Título acima do campo; sem ele, uma dica de como começar. */
   heading?: ReactNode | ((ctx: NewChatHeadingContext) => ReactNode);
   className?: string;
   showOptions?: boolean;

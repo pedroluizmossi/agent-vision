@@ -101,7 +101,8 @@ Sem nenhum bot nem agendamento, o bloco explica o que é um bot e oferece **Novo
 
 **Resumo** monta em Markdown o que os agents fizeram hoje, ontem ou nos últimos 7 dias: totais
 (tarefas, concluídas, falhas, custo) e, por projeto, uma lista de tarefas com o agent e a primeira
-linha do resultado, pronta para copiar num status ou na daily.
+linha do resultado, pronta para copiar num status ou na daily. Os chats começados no período entram junto, e o total diz
+quantos são.
 
 A aba **Notas de versão** lista só as tarefas mescladas no período, por projeto, com o commit de cada
 uma.
