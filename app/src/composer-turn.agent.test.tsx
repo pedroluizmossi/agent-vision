@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -157,14 +157,35 @@ test("com o agent trabalhando, o esforço muda na próxima mensagem da fila e o 
   const box = await screen.findByRole("textbox", { name: "Continuar a conversa" });
   fireEvent.input(box, { target: { value: "continue" } });
   fireEvent.submit(box.closest("form")!);
-  await waitFor(() => expect(send).toHaveBeenCalledWith(base.id, "continue", { queue: true, effort: "low" }));
+  await waitFor(() => expect(send).toHaveBeenCalledWith(base.id, "continue", { queue: true, enter_turn: true, effort: "low" }));
 
   const strip = await screen.findByRole("region", { name: "1 mensagem esperando para sair" });
   expect(strip.textContent).toContain("Esforço: Baixo");
   // A mensagem seguinte já parte do esforço que a fila pediu: não o repete.
   fireEvent.input(box, { target: { value: "e mais isto" } });
   fireEvent.submit(box.closest("form")!);
-  await waitFor(() => expect(send).toHaveBeenLastCalledWith(base.id, "e mais isto", { queue: true }));
+  await waitFor(() => expect(send).toHaveBeenLastCalledWith(base.id, "e mais isto", { queue: true, enter_turn: true }));
+});
+
+test("com a fila escolhida, ou num comando da CLI, a mensagem espera o fim do turno", async () => {
+  setup(base, working);
+  const send = vi.spyOn(api, "sendMessage").mockResolvedValue(base);
+  renderTask(base);
+  const box = await screen.findByRole("textbox", { name: "Continuar a conversa" });
+  expect(field().placeholder).toBe("O agent está trabalhando; ele lê a mensagem depois da etapa atual");
+  fireEvent.input(box, { target: { value: "/compact" } });
+  await screen.findByRole("button", { name: "Pôr na fila para depois deste turno" });
+  fireEvent.submit(box.closest("form")!);
+  await waitFor(() => expect(send).toHaveBeenLastCalledWith(base.id, "/compact", { queue: true }));
+
+  cleanup();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, messageDuringTurn: "queue" }));
+  renderTask(base);
+  const queued = await screen.findByRole("textbox", { name: "Continuar a conversa" });
+  expect(field().placeholder).toBe("O agent está trabalhando; a mensagem espera na fila");
+  fireEvent.input(queued, { target: { value: "depois disso" } });
+  fireEvent.submit(queued.closest("form")!);
+  await waitFor(() => expect(send).toHaveBeenLastCalledWith(base.id, "depois disso", { queue: true }));
 });
 
 test("um comando demorado pode ir para o segundo plano, na CLI que deixa", async () => {

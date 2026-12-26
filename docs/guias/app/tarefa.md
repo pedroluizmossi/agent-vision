@@ -124,8 +124,11 @@ abri-la. **Índice da conversa**, em Configurações → Conversa, deixa só os 
 
 - **Enter** envia, **Shift+Enter** quebra a linha. Com o campo vazio, **↑** traz os pedidos anteriores
   (e **↓** volta).
-- Com o agent trabalhando o campo continua livre: a mensagem vai para a **fila** e sai sozinha quando o
-  turno acaba bem, uma por turno, na ordem. A fila aparece numa faixa acima do campo: **Enviar agora** manda a
+- Com o agent trabalhando o campo continua livre: a mensagem **entra no turno**, e o agent a lê depois da etapa atual, sem
+  parar o que está fazendo. Até lá ela fica na **fila**, com o aviso **Entra depois da etapa atual**. Com **Mensagem com o
+  agent trabalhando** em **Espera na fila** (Configurações → Conversa), ou num comando da CLI (`/compact`), ela só sai quando o
+  turno acaba bem, uma por turno, na ordem.
+- A fila aparece numa faixa acima do campo: **Enviar agora** manda a
   mensagem sem esperar (com o agent parado, na hora; no meio de um turno, ela entra nele
   sem cancelar o trabalho, e o agent a lê depois da etapa atual; sem a
   [sessão viva](../../conceitos/ciclo-da-tarefa.md#enviar-agora), ela vai para o começo da fila com o aviso **Sai no fim

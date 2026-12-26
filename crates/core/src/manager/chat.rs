@@ -89,6 +89,8 @@ pub struct MessageOptions {
     pub model: Option<String>,
     /// Novo esforço de raciocínio, do turno em diante (`Some("")` volta ao padrão do modelo).
     pub effort: Option<String>,
+    /// Com um turno em andamento, entra nele em vez de esperar o fim (ADR 0073).
+    pub enter_turn: bool,
 }
 
 impl From<&QueuedMessage> for MessageOptions {
@@ -591,11 +593,18 @@ impl Manager {
 
     /// [`Manager::queue_message`] com o esforço que vale desta mensagem em diante.
     pub fn queue_message_with(&self, id: Uuid, text: String, attachments: Vec<Attachment>, effort: Option<String>) -> Result<Task> {
-        let _claim = self.inner.claims.lock(id);
-        self.queue_locked(id, text, attachments, effort)
+        self.queue_message_opts(id, text, MessageOptions { attachments, effort, ..Default::default() })
     }
 
-    pub(super) fn queue_locked(&self, id: Uuid, text: String, attachments: Vec<Attachment>, effort: Option<String>) -> Result<Task> {
+    /// [`Manager::queue_message`] com o que vale na fila: anexos, esforço e [`MessageOptions::enter_turn`]. Com ele, na
+    /// sessão viva, a mensagem entra no turno em andamento sem interromper nada, na ordem da fila (ADR 0073).
+    pub fn queue_message_opts(&self, id: Uuid, text: String, options: MessageOptions) -> Result<Task> {
+        let _claim = self.inner.claims.lock(id);
+        self.queue_locked(id, text, options)
+    }
+
+    pub(super) fn queue_locked(&self, id: Uuid, text: String, options: MessageOptions) -> Result<Task> {
+        let MessageOptions { attachments, effort, enter_turn, .. } = options;
         validate_message(&text, &attachments)?;
         let effort = clean_effort(effort)?;
         let task = self.get_task(id)?;
@@ -603,7 +612,8 @@ impl Manager {
         if !busy && task.queue.is_empty() {
             return self.send_locked(id, text, MessageOptions { attachments, effort, ..Default::default() }, TurnOrigin::User);
         }
-        let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, effort, created_at: Utc::now(), at_turn_end: false };
+        let at_turn_end = enter_turn && task.status == TaskStatus::Running && !self.live_open_for(id);
+        let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, effort, created_at: Utc::now(), at_turn_end, enter_turn };
         let (task, _) = self
             .inner
             .store
@@ -641,8 +651,8 @@ impl Manager {
     }
 
     /// Tira da fila a mensagem que acabou de ser entregue.
-    fn remove_queued(&self, id: Uuid, item: Uuid) {
-        self.inner.send_now.lock().unwrap().remove(&id);
+    pub(super) fn remove_queued(&self, id: Uuid, item: Uuid) {
+        self.forget_send_now(id, item);
         match self.inner.store.update_task(id, |task| {
             let before = task.queue.len();
             task.queue.retain(|q| q.id != item);
@@ -790,7 +800,7 @@ impl Manager {
                 if self.wants_send_now(id).is_some() {
                     return Ok(());
                 }
-                let task = self.queue_locked(id, BACKGROUND_MESSAGE.into(), Vec::new(), None)?;
+                let task = self.queue_locked(id, BACKGROUND_MESSAGE.into(), MessageOptions::default())?;
                 let item = task.queue.last().map(|q| q.id).ok_or_else(nothing)?;
                 self.send_queued_now_locked(id, item).map(|_| ())
             }),
@@ -800,6 +810,14 @@ impl Manager {
     /// A mensagem que o usuário mandou entregar já, se ela ainda é a primeira da fila.
     pub(super) fn wants_send_now(&self, id: Uuid) -> Option<Uuid> {
         self.inner.send_now.lock().unwrap().get(&id).copied()
+    }
+
+    /// O pedido de entregar já `item` foi atendido (ou `item` saiu da fila).
+    pub(super) fn forget_send_now(&self, id: Uuid, item: Uuid) {
+        let mut wanted = self.inner.send_now.lock().unwrap();
+        if wanted.get(&id) == Some(&item) {
+            wanted.remove(&id);
+        }
     }
 
     /// Fim de um turno: se ele concluiu e há fila, manda a primeira mensagem.

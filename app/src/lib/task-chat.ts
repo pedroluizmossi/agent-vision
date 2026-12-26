@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { isIdle, type Attachment, type Autonomy, type Task, type TaskEvent } from "@/api";
 import { agentStartup } from "./agent-startup";
 import { useAnswerQuestion, useSendMessage, useTaskPartialMode } from "@/lib/daemon";
+import { isCommand } from "@/lib/slash-commands";
+import { useUserSettings } from "@/lib/settings-context";
 import { createTranscript, messageText, metadataOf, updateTranscript, userHistory, type TranscriptMessage } from "@/lib/transcript";
 
 /** Opções de um envio imediato: valem do turno em diante. */
@@ -77,7 +79,7 @@ export interface LastRequest {
 /**
  * A conversa de uma tarefa. O transcript vem dos eventos no cache (montado aos poucos: só a última
  * mensagem muda a cada evento), e o LiveTranscript acrescenta a resposta parcial. Enviar com a
- * tarefa rodando põe a mensagem na fila do daemon; parada, manda na hora com as opções do turno.
+ * tarefa rodando põe a mensagem na fila do daemon, de onde ela entra no turno (`messageDuringTurn`); parada, manda na hora com as opções do turno.
  */
 export function useTaskChat(task: Task, events: TaskEvent[]) {
   const running = !isIdle(task.status);
@@ -93,6 +95,7 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
   const lastRequest = useMemo(() => lastUserRequest(base), [base]);
   const send = useSendMessage();
   const answer = useAnswerQuestion();
+  const { messageDuringTurn } = useUserSettings();
   // Envio otimista: exibe a bolha do usuário e o estado rodando na hora, até o `user_message` real chegar do daemon.
   const [optimistic, setOptimistic] = useState<{
     taskId: string;
@@ -149,6 +152,8 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
           ...(attachments.length ? { attachments: attachments.map((a) => a.name) } : {}),
           // Na fila só o esforço vai com a mensagem.
           ...(running ? (options.effort === undefined ? {} : { effort: options.effort }) : options),
+          // Um comando da CLI só vale como mensagem própria: no meio do turno ele seria só texto.
+          ...(running && messageDuringTurn === "enter" && !isCommand(text) ? { enter_turn: true } : {}),
         };
         if (question != null) return await answer.mutateAsync({ ...message, number: question });
         return await send.mutateAsync({ ...message, ...(running ? { queue: true } : {}) });

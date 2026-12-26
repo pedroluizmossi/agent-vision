@@ -365,6 +365,20 @@ async fn enviar_agora_entra_no_turno_em_andamento() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_mensagem_entra_sozinha_no_turno_em_andamento() {
+    for agent in [AgentKind::Codex, AgentKind::Omp, AgentKind::Agy] {
+        let s = Cli::new(agent);
+        let id = s.submit("espera");
+        s.says(id, "trabalhando").await;
+        let options = av_core::MessageOptions { enter_turn: true, ..Default::default() };
+        s.mgr.queue_message_opts(id, "olha isto".into(), options).unwrap();
+        let task = s.settled(id, 1).await;
+        assert_eq!((task.status, task.summary.as_deref()), (TaskStatus::Completed, Some("li no meio")), "{agent:?}");
+        assert_eq!((s.sent(id, "olha isto"), results(&s.events(id)), task.queue.len()), (1, 1, 0), "{agent:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn sem_a_sessao_viva_a_fila_diz_que_a_mensagem_sai_no_fim_do_turno() {
     for live in [true, false] {
         let mut s = Cli::new(AgentKind::Omp);

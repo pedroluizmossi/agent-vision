@@ -112,3 +112,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0070](0070-subagentes-da-cli-pelo-historico.md) | Subagentes da CLI nas tarefas, lidos do histórico | 2026-12-25 |
 | [0071](0071-provedores-por-capacidade.md) | Integrações como provedores: o core define a capacidade, o plugin atende | 2026-12-25 |
 | [0072](0072-uma-tela-so-de-conversa.md) | Uma tela só para tarefa, chat e sessão | 2026-12-26 |
+| [0073](0073-mensagem-entra-no-turno.md) | A mensagem entra no turno em andamento por padrão | 2026-12-26 |

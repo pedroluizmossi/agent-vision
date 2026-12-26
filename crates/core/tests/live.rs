@@ -162,6 +162,11 @@ turn() {
   case "$2" in *espera*)
     while [ ! -f "$ctl/go" ] && [ ! -f "$st/interrupt" ] && [ ! -f "$st/sendnow" ]; do pause 0.02; done ;;
   esac
+  # Entre duas etapas a CLI lê sozinha a mensagem que chegou no meio do turno.
+  case "$2" in *etapas*)
+    while [ ! -f "$ctl/etapa" ] && [ ! -f "$st/interrupt" ] && [ ! -f "$st/sendnow" ]; do pause 0.02; done
+    [ -f "$st/pending-line" ] && [ ! -f "$st/interrupt" ] && touch "$st/sendnow" ;;
+  esac
   if [ -f "$st/sendnow" ]; then
     rm -f "$st/sendnow"
     p=$(field uuid "$(cat "$st/pending-line")")
@@ -217,6 +222,13 @@ while IFS= read -r line; do
             *'"send_now":true'*) touch "$st/sendnow"; reply "$rid" '{"still_queued":["'"$(field uuid "$(cat "$st/pending-line")")"'"],"send_now":"delivering"}' ;;
             *) touch "$st/interrupt"; reply "$rid" '{"still_queued":[]}' ;;
           esac ;;
+        cancel_async_message)
+          u=$(field message_uuid "$line")
+          if grep -qs "$u" "$st/pending-line"; then
+            rm -f "$st/pending-line"
+            say '{"type":"command_lifecycle","command_uuid":"'"$u"'","state":"cancelled"}'
+          fi
+          reply "$rid" '{}' ;;
         stop_task) touch "$st/stop"; reply "$rid" '{}' ;;
         background_tasks)
           if [ -f "$st/holding" ]; then
@@ -300,6 +312,10 @@ impl Live {
 
     fn events(&self, id: Uuid) -> Vec<EventKind> {
         self.mgr.events(id, None).unwrap().into_iter().map(|e| e.kind).collect()
+    }
+
+    fn user_messages(&self, id: Uuid) -> Vec<String> {
+        self.events(id).into_iter().filter_map(|e| match e { EventKind::UserMessage { text, .. } => Some(text), _ => None }).collect()
     }
 
     /// Espera a CLI escrever a mensagem `text` no log da tarefa.
@@ -576,6 +592,89 @@ async fn enviar_agora_entra_no_turno_em_andamento_e_a_fila_segue_depois() {
         _ => None,
     }).collect();
     assert_eq!(users, ["espera", "agora", "primeira"]);
+}
+
+fn entering() -> av_core::MessageOptions {
+    av_core::MessageOptions { enter_turn: true, ..Default::default() }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_mensagem_entra_sozinha_no_turno_sem_interromper_nada() {
+    let s = Live::new(limits(4));
+    let id = s.submit("etapas");
+    s.says(id, "trabalhando").await;
+    let task = s.mgr.queue_message_opts(id, "olha isto".into(), entering()).unwrap();
+    assert!(!task.queue[0].at_turn_end);
+    // Escrita na CLI, ela segue na fila até o modelo a ler.
+    wait(|| s.lines("messages").len() == 2).await;
+    assert_eq!(s.mgr.get_task(id).unwrap().queue.len(), 1);
+    assert_eq!(s.user_messages(id), ["etapas"]);
+    s.mark("etapa");
+    let task = s.settled(id).await;
+    assert_eq!((task.status, task.turns, task.queue.len()), (TaskStatus::Completed, 1, 0));
+    assert_eq!(s.user_messages(id), ["etapas", "olha isto"]);
+    assert_eq!(s.lines("messages").len(), 2);
+    assert!(!s.lines("controls").iter().any(|c| c == "interrupt"), "{:?}", s.lines("controls"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_mensagem_que_cruza_com_o_fim_do_turno_abre_o_seguinte_uma_vez() {
+    let s = Live::new(limits(4));
+    let id = s.submit("espera");
+    s.says(id, "trabalhando").await;
+    s.mgr.queue_message_opts(id, "olha isto".into(), entering()).unwrap();
+    wait(|| s.lines("messages").len() == 2).await;
+    s.mark("go");
+    let task = s.settled(id).await;
+    assert_eq!((task.status, task.queue.len()), (TaskStatus::Completed, 0));
+    assert_eq!(s.user_messages(id), ["espera", "olha isto"]);
+    assert_eq!(s.lines("messages").len(), 2);
+    let events = s.events(id);
+    assert_eq!(events.iter().filter(|e| matches!(e, EventKind::Result { .. })).count(), 2);
+    assert!(!events.iter().any(|e| matches!(e, EventKind::CliTurn { .. })), "{events:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn parar_o_turno_guarda_na_fila_a_mensagem_que_o_agent_nao_leu() {
+    let s = Live::new(limits(4));
+    let id = s.submit("espera");
+    s.says(id, "trabalhando").await;
+    s.mgr.queue_message_opts(id, "olha isto".into(), entering()).unwrap();
+    wait(|| s.lines("messages").len() == 2).await;
+    s.mgr.cancel(id).unwrap();
+    let task = s.settled(id).await;
+    assert_eq!((task.status, task.queue.len()), (TaskStatus::Cancelled, 1));
+    // A CLI a esquece antes de ser interrompida: sem isso, abriria um turno com ela.
+    let controls: Vec<String> = s.lines("controls").into_iter().filter(|c| c == "interrupt" || c == "cancel_async_message").collect();
+    assert_eq!(controls, ["cancel_async_message", "interrupt"]);
+    assert_eq!(s.user_messages(id), ["espera"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn tirar_da_fila_a_mensagem_ja_escrita_faz_a_cli_a_esquecer() {
+    let s = Live::new(limits(4));
+    let id = s.submit("etapas");
+    s.says(id, "trabalhando").await;
+    let item = s.mgr.queue_message_opts(id, "olha isto".into(), entering()).unwrap().queue[0].id;
+    wait(|| s.lines("messages").len() == 2).await;
+    s.mgr.unqueue_message(id, item).unwrap();
+    wait(|| s.lines("controls").iter().any(|c| c == "cancel_async_message")).await;
+    s.mark("etapa");
+    assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
+    assert_eq!(s.user_messages(id), ["etapas"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn enviar_agora_apressa_a_mensagem_que_ja_ia_entrar_sem_repetir() {
+    let s = Live::new(limits(4));
+    let id = s.submit("etapas");
+    s.says(id, "trabalhando").await;
+    let item = s.mgr.queue_message_opts(id, "olha isto".into(), entering()).unwrap().queue[0].id;
+    wait(|| s.lines("messages").len() == 2).await;
+    s.mgr.send_queued_now(id, item).unwrap();
+    let task = s.settled(id).await;
+    assert_eq!((task.status, task.turns), (TaskStatus::Completed, 1));
+    assert_eq!((s.lines("messages").len(), s.user_messages(id).len()), (2, 2));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1627,4 +1726,52 @@ async fn subagente_quieto_so_trabalha_se_a_cli_o_tem_em_segundo_plano() {
     s.mark("bg-done");
     s.settled(id).await;
     assert!(states().iter().all(|(_, state)| *state == Stopped));
+}
+
+/// A mensagem que entra sozinha no turno (ADR 0073), e a que o turno parado deixa na fila, com a CLI de verdade:
+/// `cargo test -p av-core --test live fumaca_da_mensagem -- --ignored --nocapture`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "chama o Claude Code de verdade e gasta"]
+async fn fumaca_da_mensagem_no_meio_do_turno() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = std::env::var_os("AV_CLAUDE_BIN").map(std::path::PathBuf::from).unwrap_or_else(|| "claude".into());
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, bin)]), limits(2)).unwrap();
+    let open = || {
+        let spec = serde_json::json!({
+            "agent": "claude_code", "cwd": dir.path(), "autonomy": "full", "model": "haiku",
+            "prompt": "Rode com o Bash, em primeiro plano, `sleep 8; echo ok`. Depois responda em uma frase curta.",
+        });
+        mgr.submit(serde_json::from_value(spec).unwrap()).unwrap().id
+    };
+    let events = |id| mgr.events(id, None).unwrap().into_iter().map(|e| e.kind).collect::<Vec<_>>();
+    let until = |id, done: fn(&Task, &[EventKind]) -> bool| {
+        let (mgr, events) = (mgr.clone(), &events);
+        async move {
+            tokio::time::timeout(Duration::from_secs(60), async {
+                while !done(&mgr.get_task(id).unwrap(), &events(id)) {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            })
+            .await
+            .unwrap_or_else(|_| panic!("{:?}", events(id)))
+        }
+    };
+    let (reads, stopped) = (open(), open());
+    for id in [reads, stopped] {
+        until(id, |_, events| events.iter().any(|e| matches!(e, EventKind::ToolCall { .. }))).await;
+        mgr.queue_message_opts(id, "Inclua também a palavra BANANA na resposta.".into(), entering()).unwrap();
+    }
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    mgr.cancel(stopped).unwrap();
+    until(stopped, |task, _| task.status.is_settled()).await;
+    until(reads, |task, _| task.status.is_settled()).await;
+    let task = mgr.get_task(reads).unwrap();
+    assert_eq!((task.status, task.queue.len()), (TaskStatus::Completed, 0));
+    assert!(task.summary.unwrap_or_default().contains("BANANA"), "{:?}", events(reads));
+    assert_eq!(events(reads).iter().filter(|e| matches!(e, EventKind::Result { .. })).count(), 1);
+    // Parada, a mensagem segue na fila e nenhum turno abre com ela.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let task = mgr.get_task(stopped).unwrap();
+    assert_eq!((task.status, task.queue.len(), task.turns), (TaskStatus::Cancelled, 1, 1));
+    mgr.shutdown().await;
 }

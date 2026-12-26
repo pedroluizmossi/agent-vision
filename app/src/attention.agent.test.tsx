@@ -140,7 +140,7 @@ test("na conversa, as opções ficam acima do campo", async () => {
 async function write(text: string) {
   const field = screen.getByRole("textbox", { name: "Continuar a conversa" });
   fireEvent.input(field, { target: { value: text } });
-  const send = () => screen.getByRole("button", { name: /^(Enviar ao agent|Pôr na fila)/ }) as HTMLButtonElement;
+  const send = () => screen.getByRole("button", { name: /^(Enviar ao agent|Enviar para este turno|Pôr na fila)/ }) as HTMLButtonElement;
   await waitFor(() => expect(send().disabled).toBe(false));
   fireEvent.click(send());
 }
@@ -177,7 +177,7 @@ test("na conversa, a registrada tem o cartão dela acima do campo, também com o
   expect(card.queryByRole("textbox")).toBeNull();
   expect(screen.getByText("Respondendo à pergunta #2")).toBeTruthy();
   await write("use a 7000");
-  await waitFor(() => expect(answer).toHaveBeenCalledWith(base.id, 2, { text: "use a 7000" }));
+  await waitFor(() => expect(answer).toHaveBeenCalledWith(base.id, 2, { text: "use a 7000", enter_turn: true }));
   expect(send).not.toHaveBeenCalled();
   expect(screen.queryByRole("region", { name: "Pergunta #1 do agent" })).toBeNull();
 });
@@ -193,12 +193,12 @@ test("comando da CLI e mensagem comum não respondem a pergunta, e dá para volt
 
   fireEvent.click(await screen.findByRole("button", { name: "Mandar como mensagem comum, sem responder à pergunta" }));
   await write("outro assunto");
-  await waitFor(() => expect(send).toHaveBeenCalledWith(base.id, "outro assunto", { queue: true }));
+  await waitFor(() => expect(send).toHaveBeenCalledWith(base.id, "outro assunto", { queue: true, enter_turn: true }));
   expect(answer).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByRole("button", { name: "Responder pelo campo da conversa" }));
   await write("a 7000");
-  await waitFor(() => expect(answer).toHaveBeenCalledWith(base.id, 2, { text: "a 7000" }));
+  await waitFor(() => expect(answer).toHaveBeenCalledWith(base.id, 2, { text: "a 7000", enter_turn: true }));
 });
 
 test("com duas perguntas, o campo responde à mais antiga ou à escolhida", async () => {
@@ -210,7 +210,7 @@ test("com duas perguntas, o campo responde à mais antiga ou à escolhida", asyn
   fireEvent.click(other.getByRole("button", { name: "Responder pelo campo da conversa" }));
   await screen.findByText("Respondendo à pergunta #3");
   await write("sqlite");
-  await waitFor(() => expect(answer).toHaveBeenCalledWith(base.id, 3, { text: "sqlite" }));
+  await waitFor(() => expect(answer).toHaveBeenCalledWith(base.id, 3, { text: "sqlite", enter_turn: true }));
 });
 
 test("a pergunta livre repetida no resumo tem um só cartão e uma só resposta", async () => {

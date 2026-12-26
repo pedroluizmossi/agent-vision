@@ -155,7 +155,7 @@ impl Manager {
         } else if options.autonomy.is_some() || options.model.is_some() {
             return Err(ManagerError::Busy(id));
         } else {
-            self.queue_locked(id, prompt, options.attachments, options.effort)?
+            self.queue_locked(id, prompt, options)?
         };
         let message = sent.queue.iter().map(|q| q.id).find(|item| !before.queue.iter().any(|q| q.id == *item));
         self.change_questions(id, |task| {

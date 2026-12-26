@@ -12,7 +12,7 @@
 //! - **Pedido que o host não sabe atender é recusado na hora** ([`refuse`]): `can_use_tool` malformado vira `deny`,
 //!   outro `control_request` vira erro. Pedido cancelado pela CLI ([`Frame::RequestCancelled`]) não tem resposta.
 //! - As linhas montadas aqui vão sem o `\n`: quem escreve no stdin põe uma por linha, e nunca duas mensagens sem um
-//!   `result` entre elas, fora a que vai seguida de [`Control::SendNow`].
+//!   `result` entre elas, fora as que entram no meio do turno (ADRs 0030 e 0073).
 //! - Formatos conferidos com a CLI real (2.1.334); as linhas estão em `fixtures/claude_live_*.jsonl`.
 
 use std::path::{Path, PathBuf};
@@ -245,6 +245,10 @@ pub enum Control {
     /// duas. A resposta traz `send_now: "delivering"`. Uma CLI que não conhece o campo só interrompe: a mensagem
     /// abre o turno seguinte.
     SendNow(String),
+    /// Tira da fila da CLI a mensagem com este `uuid`, escrita no meio do turno, se o modelo ainda não a leu: o
+    /// `command_lifecycle` dela fecha com `cancelled`. Já lida, nada muda. Vai antes do [`Control::Interrupt`]: interrompida, a
+    /// CLI abre um turno com o que sobrou na fila.
+    CancelMessage(String),
     /// `default`, `acceptEdits`, `plan`, `dontAsk`...: vale a partir da próxima ferramenta.
     SetPermissionMode(String),
     /// O modelo da próxima resposta. Relê a conversa sem cache na primeira.
@@ -267,6 +271,7 @@ impl Control {
             Control::Initialize => json!({ "subtype": "initialize" }),
             Control::Interrupt => json!({ "subtype": "interrupt" }),
             Control::SendNow(uuid) => json!({ "subtype": "interrupt", "send_now": true, "message_uuid": uuid }),
+            Control::CancelMessage(uuid) => json!({ "subtype": "cancel_async_message", "message_uuid": uuid }),
             Control::SetPermissionMode(mode) => json!({ "subtype": "set_permission_mode", "mode": mode }),
             Control::SetModel(model) => json!({ "subtype": "set_model", "model": model }),
             Control::SetEffort(effort) => json!({ "subtype": "apply_flag_settings", "settings": { "effortLevel": effort } }),

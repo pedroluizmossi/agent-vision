@@ -1883,6 +1883,10 @@ pub struct QueuedMessage {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub at_turn_end: bool,
+    /// Entra no turno em andamento assim que o agent puder ler, em vez de esperar o fim dele (ADR 0073).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub enter_turn: bool,
 }
 
 /// Resposta parcial de uma tarefa, publicada enquanto o agent escreve ([`EventKind::Partial`]).

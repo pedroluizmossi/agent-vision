@@ -375,7 +375,7 @@ impl Manager {
         }
         if action == "redirect" {
             // A mesma trava cobre a versão e a entrega. Só registre o que entrou na fila ou abriu turno.
-            self.queue_locked(id, value.as_str().unwrap_or_default().to_owned(), vec![], None)?;
+            self.queue_locked(id, value.as_str().unwrap_or_default().to_owned(), Default::default())?;
             self.inner
                 .store
                 .write_work(|c| record(c, id, v::control(c, id)?, action, &value))?;
