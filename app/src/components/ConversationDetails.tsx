@@ -15,12 +15,14 @@ import { ConversationSubagents } from "./ConversationSubagents";
 import { BranchMeta, ChangesSection, useFolderGit } from "./DetailSections";
 import { Meta } from "./DetailMeta";
 
-export function DetailsPanel({ id, label, closeLabel, onClose, width, selector, children }: {
+export function DetailsPanel({ id, label, closeLabel, onClose, width, resize, selector, children }: {
   id?: string;
   label: string;
   closeLabel?: string;
   onClose: () => void;
   width?: string;
+  /** Um painel com largura própria, ajustada pela borda; sem ele, a do painel de detalhes. */
+  resize?: { label: string; value: number; clamp: (width: number) => number; save: (width: number) => void };
   selector?: ReactNode;
   children: ReactNode;
 }) {
@@ -29,7 +31,8 @@ export function DetailsPanel({ id, label, closeLabel, onClose, width, selector, 
   const update = useUpdateUserSettings();
   const [preview, setPreview] = useState<number>();
   const start = useRef<number | null>(null);
-  const size = preview ?? settings.detailWidth;
+  const { value, clamp, save } = resize ?? { value: settings.detailWidth, clamp: detailWidth, save: (next: number) => update({ detailWidth: next }) };
+  const size = preview ?? value;
   const close = closeLabel ?? t("task.closeDetails");
   return (
     <aside id={id} data-dragging={preview !== undefined ? "" : undefined} data-density={settings.detailDensity} data-reduce-motion={settings.detailMotion}
@@ -37,28 +40,28 @@ export function DetailsPanel({ id, label, closeLabel, onClose, width, selector, 
       "av-details border-line absolute inset-y-0 end-0 z-10 flex flex-col border-s shadow-lg lg:relative lg:shadow-none",
       width ?? "max-w-full lg:max-w-[max(280px,60%)]",
     )}>
-      {!width && <button type="button" aria-label={t("details.resize")} title={t("details.resize")}
+      {!width && <button type="button" aria-label={resize?.label ?? t("details.resize")} title={resize?.label ?? t("details.resize")}
         className="hover:bg-primary/40 focus-visible:bg-primary/40 absolute inset-y-0 -start-1 z-10 hidden w-2 touch-none cursor-ew-resize lg:block"
         onKeyDown={e => {
           if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
           e.preventDefault();
-          update({ detailWidth: detailWidth(size + (e.key === "ArrowLeft" ? 8 : -8)) });
+          save(clamp(size + (e.key === "ArrowLeft" ? 8 : -8)));
         }}
         onPointerDown={e => {
           if (e.button !== 0) return;
           start.current = e.clientX + e.currentTarget.parentElement!.getBoundingClientRect().width;
           e.currentTarget.setPointerCapture(e.pointerId);
         }}
-        onPointerMove={e => { if (start.current !== null) setPreview(detailWidth(start.current - e.clientX)); }}
+        onPointerMove={e => { if (start.current !== null) setPreview(clamp(start.current - e.clientX)); }}
         onLostPointerCapture={() => {
-          if (preview !== undefined) update({ detailWidth: preview });
+          if (preview !== undefined) save(preview);
           setPreview(undefined);
           start.current = null;
         }}
       />}
       <div className="border-line grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 border-b px-3 py-2">
         {selector ?? <h2 className="text-sm font-medium">{label}</h2>}
-        {!width && <DetailMenu />}
+        {!width && !resize && <DetailMenu />}
         <Button aria-label={close} title={close} onClick={onClose}
           className="text-muted-fg size-7 self-start border-transparent bg-transparent p-0 shadow-none">
           <XIcon aria-hidden />

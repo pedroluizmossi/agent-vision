@@ -8,6 +8,19 @@ const MAX_POINTS = 50;
 
 const rows = (el: HTMLElement) => el.querySelectorAll<HTMLElement>("li[data-message]");
 
+/** A primeira mensagem que passa de `y`. Busca binária: roda a cada evento de rolagem. */
+export function messageAt(el: HTMLElement, y: number): HTMLElement | undefined {
+  const all = rows(el);
+  let low = 0;
+  let high = all.length - 1;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (all[middle]!.getBoundingClientRect().bottom > y) high = middle;
+    else low = middle + 1;
+  }
+  return all[low];
+}
+
 export function rememberReading(taskId: string, el: HTMLElement) {
   if (points.size >= MAX_POINTS && !points.has(taskId)) {
     const oldest = points.keys().next().value;
@@ -18,17 +31,8 @@ export function rememberReading(taskId: string, el: HTMLElement) {
     points.set(taskId, { atBottom, offset: 0 });
     return;
   }
-  // Busca binária: roda a cada evento de rolagem.
   const top = el.getBoundingClientRect().top;
-  const all = rows(el);
-  let low = 0;
-  let high = all.length - 1;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (all[middle]!.getBoundingClientRect().bottom > top) high = middle;
-    else low = middle + 1;
-  }
-  const row = all[low];
+  const row = messageAt(el, top);
   points.set(taskId, { atBottom, message: row?.dataset.message, offset: row ? row.getBoundingClientRect().top - top : 0 });
 }
 

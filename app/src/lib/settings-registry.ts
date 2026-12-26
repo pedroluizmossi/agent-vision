@@ -22,7 +22,7 @@ import {
   LIMIT_WARN_PERCENTS,
   LIVE_SESSION_MINUTES,
   LIVE_CARD_LINES,
-  MOTIONS, TEXT_ANIMATIONS, TOOL_DIFFS, TOOL_GROUPS, TOOL_IMAGES, TRANSCRIPT_LEVELS,
+  CONVERSATION_INDEX, MOTIONS, SUBTASK_OPENS, TEXT_ANIMATIONS, TOOL_DIFFS, TOOL_GROUPS, TOOL_IMAGES, TRANSCRIPT_LEVELS,
   NOTIFY_CHANNELS,
   RADII,
   REPO_STATUS_REFRESH_MINUTES,
@@ -372,6 +372,19 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("toolDiffs", TOOL_DIFFS, (v, t) => t(`settings.toolDiffs.${v}`), {
     section: "conversation", block: "conversation", label: "settings.toolDiffs", description: "settings.toolDiffsDescription",
   }),
+  choice("conversationIndex", CONVERSATION_INDEX, (v, t) => t(`settings.conversationIndex.${v}`), {
+    section: "conversation", block: "conversation", label: "settings.conversationIndex", description: "settings.conversationIndexDescription",
+  }),
+  onOff("newMessagesLine", { section: "conversation", block: "conversation", label: "settings.newMessagesLine", description: "settings.newMessagesLineDescription" }),
+  onOff("quoteSelection", { section: "conversation", block: "conversation", label: "settings.quoteSelection", description: "settings.quoteSelectionDescription" }),
+  {
+    // A largura vem do arrasto da borda do painel: restaurar volta as duas.
+    id: "subtaskOpen", kind: "choice", keys: ["subtaskOpen", "subtaskWidth"], section: "conversation", block: "conversation",
+    label: "settings.subtaskOpen", description: "settings.subtaskOpenDescription",
+    options: (t) => SUBTASK_OPENS.map((v) => [v, t(`settings.subtaskOpen.${v}`)]),
+    get: (s) => s.subtaskOpen,
+    set: (v) => (v === "beside" || v === "full" ? { subtaskOpen: v } : null),
+  },
   choice("transcriptLevel", TRANSCRIPT_LEVELS, (v, t) => t(`transcript.level.${v}`), {
     section: "conversation", block: "conversation", label: "settings.transcriptLevel", description: "settings.transcriptLevelDescription",
   }),

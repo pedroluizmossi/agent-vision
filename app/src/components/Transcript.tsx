@@ -35,6 +35,7 @@ import { subagentsOf } from "@/lib/cli-subagents";
 import { openedNames, openedSessions } from "@/lib/subagents";
 import { SubagentButton, useMovedWork, useSubagentScope } from "./SubagentScope";
 import { initials, participantColor } from "@/lib/comms";
+import { OpenBeside } from "./SubtaskPanel";
 import { cx } from "@/lib/cx";
 import { useTranscriptWindow } from "@/hooks/use-transcript-window";
 import { TEXT_ENTRY_MS } from "@/lib/text-motion";
@@ -131,6 +132,8 @@ interface Props {
   windowed?: boolean;
   /** Com `windowed`, a mensagem em que a leitura parou: a conversa já abre com ela montada. */
   openAt?: string;
+  /** A primeira mensagem que chegou com a pessoa fora da conversa: leva a linha "Novo desde que você saiu". */
+  newFrom?: string;
 }
 
 /** A mensagem de cada item da conversa. Só o texto do agent a repassa como `PanelPlace`. */
@@ -152,7 +155,7 @@ export function LiveTranscript({ messages, streaming, ...props }: Omit<Props, "m
   return <Transcript {...props} messages={visible} />;
 }
 
-export function Transcript({ messages, running, level: chosen, result, agentLink, taskId, taskLabel, awaiting = 0, animateNew = true, permissionDock = false, roots: rootList, runDir, face, taskFace, extras, windowed = false, openAt }: Props) {
+export function Transcript({ messages, running, level: chosen, result, agentLink, taskId, taskLabel, awaiting = 0, animateNew = true, permissionDock = false, roots: rootList, runDir, face, taskFace, extras, windowed = false, openAt, newFrom }: Props) {
   const { t } = useTranslation();
   const { start, list, sentinel, revealAll } = useTranscriptWindow(messages, windowed, openAt);
   // A lista muda de identidade a cada render de quem a monta; pelo texto, o contexto só muda quando as pastas mudam.
@@ -213,6 +216,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
                   index < messages.length - 1 && m.id !== last?.id && "av-transcript-item",
                 )}
               >
+                {m.id === newFrom && <NewDivider />}
                 {metadataOf(m)?.section && <SectionDivider section={metadataOf(m)!.section!} />}
                 {metadataOf(m)?.deliveries && <DeliveryRow items={metadataOf(m)!.deliveries!} taskLabel={taskLabel} taskFace={taskFace} />}
                 {metadataOf(m)?.panelFix && <PanelFixRow fix={metadataOf(m)!.panelFix!} />}
@@ -291,6 +295,17 @@ function SectionDivider({ section }: { section: "terminal" | "app" }) {
   );
 }
 
+function NewDivider() {
+  const { t } = useTranslation();
+  return (
+    <div role="separator" data-new-messages aria-label={t("conversationNav.new")} className="text-primary mb-4 flex items-center gap-3 text-xs font-medium">
+      <span aria-hidden className="border-primary/50 flex-1 border-t" />
+      {t("conversationNav.new")}
+      <span aria-hidden className="border-primary/50 flex-1 border-t" />
+    </div>
+  );
+}
+
 /** Resultados de subtarefas que o daemon trouxe: uma linha que abre, nunca um balão do usuário. */
 function DeliveryRow({ items, taskLabel, taskFace }: {
   items: DeliveryItem[];
@@ -325,6 +340,7 @@ function DeliveryRow({ items, taskLabel, taskFace }: {
                     <Link to="/tasks/$taskId" params={{ taskId: item.child }} search={(s) => s} className="min-w-0 truncate">
                       {name(item.child)}
                     </Link>
+                    <OpenBeside id={item.child} name={name(item.child)} />
                   </>
                 ) : <span className="text-muted-fg">{t("transcript.deliveryDeleted", { id: shortId(item.child) })}</span>}
               </span>

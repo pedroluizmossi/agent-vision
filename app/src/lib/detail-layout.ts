@@ -48,3 +48,4 @@ export function readDetailLayout(raw: unknown): DetailLayout {
 }
 
 export const detailWidth = (n: number) => Math.round(Math.max(280, Math.min(640, n)));
+export const subtaskWidth = (n: number) => Math.round(Math.max(320, Math.min(1000, n)));
