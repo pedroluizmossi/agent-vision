@@ -1,5 +1,6 @@
 // O nome de um arquivo citado na resposta do agent: dentro da pasta da tarefa, abre no editor do app, na linha citada;
 // fora dela, é só o nome, com o caminho na dica.
+import { useWorktreeEnd } from "@/lib/worktree-end";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -20,7 +21,9 @@ const FileOpener = createContext<Opener | null>(null);
 export function TaskFileLinks({ task, children }: { task: Task; children: ReactNode }) {
   const navigate = useNavigate();
   const store = useWorkspaceStore();
-  const { id, cwd, worktree } = task;
+  const { back } = useWorktreeEnd(task);
+  const { id, cwd } = task;
+  const worktree = back ? null : task.worktree;
   const [path, dir, repo] = [worktree?.path, worktree?.dir, worktree?.repo];
   const available = !worktree || worktree.state === "active";
   const opener = useMemo<Opener | null>(() => available ? {

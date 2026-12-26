@@ -101,8 +101,17 @@ Só uma tarefa parada pode ser mesclada ou descartada, e sem revisor rodando na 
 revisão (a automática ou a pedida com `review`) estiver na fila ou rodando, mesclar e descartar são recusados com
 "um revisor ainda roda nesta worktree"; espere ela terminar ou cancele-a. Apagar a tarefa, que leva a worktree
 junto, é recusado do mesmo jeito, e uma revisão não abre numa worktree que está sendo mesclada, descartada ou
-publicada. O mesmo vale enquanto um passo de workflow trabalha nela. Depois de mesclar ou descartar, a
-worktree deixa de existir e a conversa não pode ser retomada; reenvie como tarefa nova.
+publicada. O mesmo vale enquanto um passo de workflow trabalha nela.
+
+### A conversa depois da worktree
+
+Depois de mesclar ou descartar, a worktree deixa de existir:
+
+- **No chat do Claude Code**, a conversa continua, agora na pasta do projeto. O agent recebe um aviso, uma vez, de que
+  a worktree acabou e de onde ele está. O diff do que foi mesclado continua em **Revisar mudanças**.
+  Voltar a uma mensagem anterior ao fim da worktree volta só a conversa: os arquivos de lá não existem mais.
+- **Nas tarefas, nas subtarefas e nas outras CLIs**, a conversa não pode ser retomada; reenvie como tarefa nova. O que
+  cada CLI atende está na [paridade entre CLIs](../referencia/paridade-entre-clis.md).
 
 Antes de remover a pasta, o daemon fecha as sessões paradas que ainda estão nela, a da tarefa e as de quem a
 revisou. Se mesmo assim a pasta não sair (no Windows, basta um programa ou terminal aberto nela), o merge ou o

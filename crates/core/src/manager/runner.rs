@@ -853,6 +853,11 @@ impl Runner {
                 },
             });
         }
+        // Depois do registro: o aviso é para o agent, não uma fala do usuário.
+        if !self.cli_turn && let Some(note) = left_worktree(&mut self.task) {
+            self.turn.prompt.push_str(&note);
+            self.save();
+        }
         let mut notice = None;
         if self.mgr.live_enabled(spec.agent) {
             match self.live(&spec, &program, cancel).await {
@@ -1981,6 +1986,26 @@ impl Runner {
 /// Windows, o Job Object na hora.
 async fn terminate(child: &mut Spawned) {
     child.terminate(TERMINATE_GRACE).await;
+}
+
+/// O aviso, uma vez só, de que a worktree da conversa acabou: o agent ainda tem os caminhos dela no contexto.
+fn left_worktree(task: &mut Task) -> Option<String> {
+    if !task.back_in_project() {
+        return None;
+    }
+    let cwd = task.spec.cwd.clone();
+    let wt = task.worktree.as_mut().filter(|w| !w.left)?;
+    wt.left = true;
+    let end = match (wt.state, &wt.commit) {
+        (crate::model::WorktreeState::Merged, Some(commit)) => format!("mesclada no projeto (commit {commit})"),
+        (crate::model::WorktreeState::Merged, None) => "mesclada no projeto".into(),
+        _ => "descartada, com o que não foi mesclado".into(),
+    };
+    Some(format!(
+        "\n\n[agent-vision] A worktree em que você trabalhava ({}) foi {end} e não existe mais. Você está agora na pasta do \
+         projeto, {cwd}: não use os caminhos antigos.",
+        wt.path
+    ))
 }
 
 #[cfg(test)]

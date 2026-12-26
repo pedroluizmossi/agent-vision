@@ -1,3 +1,4 @@
+import { useWorktreeEnd } from "@/lib/worktree-end";
 import { TaskMenu } from "./menus/TaskMenu";
 import { ActionButton, ActionMenuItem } from "./ActionButton";
 import { runAction } from "@/lib/actions";
@@ -117,8 +118,8 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
   const terminals = useQuery({ ...terminalsQuery, enabled: running, refetchInterval: running ? 5_000 : false });
   const inTerminal = running && !!terminals.data?.some((term) => term.task_id === task.id && term.exit_code == null);
   const worktree = task.worktree ?? null;
-  // Sem a worktree não existe mais a pasta onde a sessão do agent foi gravada.
-  const worktreeClosed = worktree != null && worktree.state !== "active";
+  // Sem a worktree a conversa acaba, menos no chat que volta à pasta do projeto.
+  const worktreeClosed = useWorktreeEnd(task).ended;
   // Os pedidos a bots desta conversa: no histórico, pelo horário; "Responder ao bot" vai ao campo.
   const bots = useBotRequests(task, archived || worktreeClosed, (text) => update((state) => ({ ...state, message: text })));
   const treeQuery = useTaskTree(task);
@@ -208,7 +209,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
               {inTerminal && (
                 <>
                   <OpenTerminalButton
-                    target={{ agent: task.agent, cwd: worktree?.dir ?? task.cwd, session_id: task.session_id, task_id: task.id }}
+                    target={{ agent: task.agent, cwd: runDir(task), session_id: task.session_id, task_id: task.id }}
                   />
                   <span className="text-muted-fg text-sm" role="status">{t("task.inTerminal")}</span>
                 </>
@@ -224,7 +225,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
               {worktree && <ReviewDialog task={task} worktree={worktree} />}
               {!archived && task.session_id && !worktreeClosed && (
                 <OpenTerminalButton
-                  target={{ agent: task.agent, cwd: worktree?.dir ?? task.cwd, session_id: task.session_id, task_id: task.id }}
+                  target={{ agent: task.agent, cwd: runDir(task), session_id: task.session_id, task_id: task.id }}
                 />
               )}
               {!archived && !settled && cancelButton}

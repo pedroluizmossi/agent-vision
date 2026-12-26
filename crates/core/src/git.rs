@@ -364,6 +364,7 @@ pub fn create_worktree(cwd: &Path, dest: &Path, id: &str) -> Result<TaskWorktree
         turn_base_tree: None,
         state: WorktreeState::Active,
         cleanup_pending: false,
+        left: false,
     })
 }
 

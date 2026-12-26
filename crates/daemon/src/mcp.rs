@@ -235,7 +235,7 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
         } else if Manager::reviewed_task(&task).is_some_and(|owner| owner != id) {
             // O passo de workflow que continua na worktree de outro: idem.
             Some("o passo roda na worktree de outra tarefa")
-        } else if task.worktree.is_some() && !crate::service::worktree_open(&task) {
+        } else if task.ended_with_worktree() {
             Some("a worktree da tarefa foi encerrada")
         } else {
             None

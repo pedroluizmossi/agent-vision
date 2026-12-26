@@ -16,7 +16,7 @@
 use std::path::{Path, PathBuf};
 
 use av_core::git;
-use av_core::{Manager, ManagerError, Project, Task, WorktreeState};
+use av_core::{Manager, ManagerError, Project, Task};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -166,7 +166,7 @@ fn task_text(task: &Task) -> String {
 /// Pasta lida pelo `@git`: a da tarefa de destino, se houver, senão a do projeto.
 fn git_dir(project: &Project, target: Option<&Task>) -> Result<PathBuf, ManagerError> {
     let Some(task) = target else { return Ok(PathBuf::from(&project.path)) };
-    if (task.spec.isolated && task.worktree.is_none()) || task.worktree.as_ref().is_some_and(|w| w.state != WorktreeState::Active) {
+    if (task.spec.isolated && task.worktree.is_none()) || task.ended_with_worktree() {
         return Err(ManagerError::Invalid("a worktree da tarefa de destino não está mais aberta".into()));
     }
     let dir = PathBuf::from(task.run_dir());

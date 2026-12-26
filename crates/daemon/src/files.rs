@@ -192,6 +192,7 @@ async fn run_response(
             Err(err) => return manager_error(err),
         },
         Scope::Task => match state.manager.get_task(id) {
+            Ok(task) if task.back_in_project() => PathBuf::from(task.spec.cwd),
             Ok(task) => match task.worktree {
                 Some(wt) if wt.state == WorktreeState::Active => PathBuf::from(wt.path),
                 Some(_) => return error(StatusCode::GONE, "a worktree da tarefa foi encerrada"),

@@ -14,7 +14,8 @@ export function runsInShell(language: string, shell: ShellKind | undefined): boo
 }
 
 /** A pasta em que o agent da tarefa roda, como o `Task::run_dir` do daemon. */
-export const runDir = (task: { cwd: string; worktree: { dir: string } | null }) => task.worktree?.dir ?? task.cwd;
+export const runDir = ({ cwd, worktree, chat }: { cwd: string; chat?: boolean; worktree: { dir: string; state?: string } | null }) =>
+  !worktree || (chat && worktree.state !== undefined && worktree.state !== "active") ? cwd : worktree.dir;
 
 /** O texto acaba dentro de um bloco cercado que ainda não fechou. */
 export function hasOpenFence(text: string): boolean {

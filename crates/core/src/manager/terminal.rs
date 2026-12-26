@@ -22,7 +22,7 @@ use tokio::sync::oneshot;
 use uuid::Uuid;
 
 use super::{Manager, ManagerError, Result};
-use crate::model::{BusMessage, EventKind, Task, TaskEvent, TaskStatus, WorktreeState};
+use crate::model::{BusMessage, EventKind, Task, TaskEvent, TaskStatus};
 use crate::session_stats::{ParseState, parse_lines};
 use crate::sessions::ConversationKind;
 use crate::store::off_runtime;
@@ -135,7 +135,7 @@ impl Manager {
         // Duas CLIs na mesma sessão, nunca: o processo vivo da tarefa (ADR 0028) fecha antes do PTY abrir.
         self.close_live(id, super::live::Close::Terminal);
         let Some(session) = task.session_id.clone() else { return Ok(None) };
-        if task.worktree.as_ref().is_some_and(|w| w.state != WorktreeState::Active) {
+        if task.ended_with_worktree() {
             return Ok(None);
         }
         let mut mark = TerminalMark {

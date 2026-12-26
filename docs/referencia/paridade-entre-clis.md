@@ -85,6 +85,7 @@ uma mensagem e outra da mesma tarefa.
 | Mandar o comando em andamento para o segundo plano | Sim (31) | Adaptado (32) | Adaptado (33) | Não (34) |
 | Ver o comando em segundo plano e a saída dele | Sim (35) | Sim (36) | Sim | Sim (37) |
 | Parar só um comando em segundo plano | Sim | Sim | Não (38) | Sim |
+| O chat segue na pasta do projeto depois que a worktree dele acaba | Sim (39) | Não levantado (40) | Não levantado (41) | Não (42) |
 
 1. **Codex: Raciocínio aparece enquanto é escrito.** O resumo do raciocínio aparece inteiro, quando acaba. Os pedaços chegam em `item/reasoning/summaryTextDelta`.
 2. **Antigravity: Raciocínio aparece enquanto é escrito.** O raciocínio não aparece na conversa. A CLI informa só quantos tokens ele usou.
@@ -124,6 +125,10 @@ uma mensagem e outra da mesma tarefa.
 36. **Codex: Ver o comando em segundo plano e a saída dele.** A CLI não manda a primeira linha da saída.
 37. **Antigravity: Ver o comando em segundo plano e a saída dele.** Lida do arquivo em que a CLI grava a saída, na pasta da conversa.
 38. **Oh My Pi: Parar só um comando em segundo plano.** Só dá para cancelar a tarefa, o que encerra o processo da CLI.
+39. **Claude Code: O chat segue na pasta do projeto depois que a worktree dele acaba.** Conferido com a worktree já apagada: a memória da conversa continua.
+40. **Codex: O chat segue na pasta do projeto depois que a worktree dele acaba.** O protocolo aceita a pasta ao retomar. Falta conferir com uma execução real.
+41. **Oh My Pi: O chat segue na pasta do projeto depois que a worktree dele acaba.** Aberta a cada mensagem, a CLI recusa a conversa cuja pasta não existe mais. No modo RPC ela abre, mas falta conferir em que pasta trabalha.
+42. **Antigravity: O chat segue na pasta do projeto depois que a worktree dele acaba.** A conversa retomada continua presa à pasta em que nasceu, e os comandos falham quando ela não existe mais.
 
 <!-- /matriz:hoje -->
 

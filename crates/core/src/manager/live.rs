@@ -753,7 +753,7 @@ impl Manager {
             return Ok(WarmOutcome::Busy);
         }
         let Some(session) = task.session_id.clone() else { return Ok(WarmOutcome::NoSession) };
-        if task.worktree.as_ref().is_some_and(|w| w.state != crate::model::WorktreeState::Active) {
+        if task.ended_with_worktree() {
             return Ok(WarmOutcome::NoSession);
         }
         if self.live_map().entries.contains_key(&id) {

@@ -34,7 +34,7 @@ use chrono::Utc;
 use uuid::Uuid;
 
 use crate::adapters::Turn;
-use crate::model::{Attachment, Autonomy, BusMessage, DeliveryReason, EventKind, QueuedMessage, SettingChange, Task, TaskEvent, TaskSpec, TaskStatus, TurnSetting, WorktreeState};
+use crate::model::{Attachment, Autonomy, BusMessage, DeliveryReason, EventKind, QueuedMessage, SettingChange, Task, TaskEvent, TaskSpec, TaskStatus, TurnSetting};
 
 use super::{Manager, ManagerError, Result};
 use crate::store::deliveries::TurnStart;
@@ -450,7 +450,7 @@ impl Manager {
         let work = self.work_for_execution(id)?;
         let _work_claim = work.map(|work| self.inner.claims.lock(work));
         self.ensure_work_resumable(id)?;
-        if task.worktree.as_ref().is_some_and(|w| w.state != WorktreeState::Active) {
+        if task.ended_with_worktree() || (work.is_some() && task.back_in_project()) {
             return Err(ManagerError::Refused(
                 DeliveryReason::WorktreeClosed,
                 match work {

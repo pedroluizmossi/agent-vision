@@ -1,3 +1,4 @@
+import { useWorktreeEnd } from "@/lib/worktree-end";
 import { TaskMenu } from "@/components/menus/TaskMenu";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -91,7 +92,7 @@ export function ChatView({ task, compact = false, details, subagent }: {
     return () => measured.disconnect();
   }, [eventsQuery.isSuccess, task.id]);
   const spent = costText(taskParts(task), useCostDisplay());
-  const closed = task.worktree != null && task.worktree.state !== "active";
+  const closed = useWorktreeEnd(task).ended;
   // Rostos de quem entregou resultado (as subtarefas, como os pedidos a bots).
   const tree = useTaskTree(task).data;
   // Os pedidos a bots desta conversa: no histórico, pelo horário; "Responder ao bot" vai ao campo.

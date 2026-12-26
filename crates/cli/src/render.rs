@@ -1325,6 +1325,7 @@ mod tests {
             turn_base_tree: None,
             state: WorktreeState::Merged,
             cleanup_pending: false,
+            left: false,
         });
         let m = strip(&merged(&t));
         assert!(m.contains("(commit 01234567)") && m.contains("branch av/00000000 removidas"), "{m}");
@@ -1389,6 +1390,7 @@ mod tests {
             turn_base_tree: None,
             state: WorktreeState::Active,
             cleanup_pending: false,
+            left: false,
         });
         assert!(default_comment(&t).ends_with("(o agent não deixou mensagem final)\n\nBranch: av/00000005"));
     }

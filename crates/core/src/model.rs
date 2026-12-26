@@ -684,6 +684,9 @@ pub struct TaskWorktree {
     /// está na pasta). O daemon tenta de novo até conseguir.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cleanup_pending: bool,
+    /// O agent já foi avisado de que a worktree acabou e a conversa voltou à pasta do projeto ([`Task::back_in_project`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub left: bool,
 }
 
 /// Um ponto do histórico de uma worktree em que a base dela foi conferida (`TaskWorktree.trail`).
@@ -1071,7 +1074,21 @@ impl Task {
 
     /// Onde o agent roda: a worktree da tarefa, se houver, ou a pasta do projeto.
     pub fn run_dir(&self) -> &str {
-        self.worktree.as_ref().map_or(&self.spec.cwd, |w| &w.dir)
+        self.worktree.as_ref().filter(|_| !self.back_in_project()).map_or(&self.spec.cwd, |w| &w.dir)
+    }
+
+    /// A worktree foi mesclada ou descartada e a conversa segue na pasta do projeto. Só nos chats, e só na CLI que retoma
+    /// a sessão em outra pasta: na tarefa, na subtarefa e na execução, o fim da worktree é o fim do trabalho.
+    pub fn back_in_project(&self) -> bool {
+        self.spec.chat
+            && self.parent_id.is_none()
+            && self.worktree.as_ref().is_some_and(|w| w.state != WorktreeState::Active)
+            && crate::features::support(self.spec.agent, crate::features::Feature::ChangeFolder).support.works()
+    }
+
+    /// A worktree foi encerrada e a conversa acabou com ela.
+    pub fn ended_with_worktree(&self) -> bool {
+        self.worktree.as_ref().is_some_and(|w| w.state != WorktreeState::Active) && !self.back_in_project()
     }
 
     /// Consumo da tarefa, somando gasto e equivalente em API dos turnos por assinatura.

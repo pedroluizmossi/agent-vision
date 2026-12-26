@@ -20,7 +20,7 @@ use super::live::{Close, LiveHandle};
 use super::{Manager, ManagerError, Result, SubmitOptions};
 use crate::adapters::ops::{self, CodexSide, McpServer, Target};
 use crate::features::Feature;
-use crate::model::{AgentKind, Autonomy, BusMessage, EventKind, Task, TaskEvent, WarmOutcome, WorktreeState};
+use crate::model::{AgentKind, Autonomy, BusMessage, EventKind, Task, TaskEvent, WarmOutcome};
 use crate::store::off_runtime;
 
 /// Prazo de um pedido que a CLI responde sem chamar o modelo.
@@ -79,6 +79,13 @@ fn target(events: &[TaskEvent], seq: u64) -> Result<Target> {
 
 fn refused(what: &str) -> impl FnOnce(String) -> ManagerError + '_ {
     move |reason| ManagerError::Invalid(format!("{what}: {reason}"))
+}
+
+const FILES_GONE: &str = "a worktree em que esses arquivos estavam já foi encerrada; só a conversa pode voltar";
+
+/// A worktree da conversa acabou depois da mensagem `seq`: os arquivos de lá para cá estavam numa pasta que não existe.
+fn worktree_closed_since(events: &[TaskEvent], seq: u64) -> bool {
+    events.iter().any(|e| e.seq > seq && matches!(e.kind, EventKind::WorktreeClosed { .. }))
 }
 
 impl Manager {
@@ -218,7 +225,7 @@ impl Manager {
         if !task.status.is_idle() || self.engaged(id) {
             return Err(ManagerError::Busy(id));
         }
-        if task.worktree.as_ref().is_some_and(|w| w.state != WorktreeState::Active) {
+        if task.ended_with_worktree() {
             return Err(ManagerError::Invalid("a worktree desta tarefa já foi encerrada".into()));
         }
         Ok(task)
@@ -242,12 +249,15 @@ impl Manager {
     pub async fn rewind_preview(&self, id: Uuid, seq: u64) -> Result<RewindPreview> {
         let task = off_runtime(|| self.get_task(id))?;
         self.need(&task, Feature::RewindConversation)?;
-        let target = target(&off_runtime(|| self.inner.store.events(id, None))?, seq)?;
+        let events = off_runtime(|| self.inner.store.events(id, None))?;
+        let target = target(&events, seq)?;
         let agent = task.spec.agent;
         let handle = self.session_handle(id).await?;
         let at = self.locate(agent, &handle, &target).await?;
         let mut preview = RewindPreview { text: target.text, files: None, files_error: None };
-        if self.has_feature(agent, Feature::RewindFiles) && ops::rewind_preview_line(agent, "", &at).is_some() {
+        if self.has_feature(agent, Feature::RewindFiles) && worktree_closed_since(&events, seq) {
+            preview.files_error = Some(FILES_GONE.into());
+        } else if self.has_feature(agent, Feature::RewindFiles) && ops::rewind_preview_line(agent, "", &at).is_some() {
             let outcome = handle.query(move |rid| ops::rewind_preview_line(agent, rid, &at).unwrap_or_default(), QUERY_TIMEOUT).await;
             match outcome.and_then(|v| ops::rewind_files(&v)) {
                 Ok(files) => preview.files = Some(files),
@@ -271,14 +281,21 @@ impl Manager {
             self.need(&task, Feature::RewindFiles)?;
         }
         // Um pedido que não vale é recusado sem abrir a CLI. Ela abre antes da trava, que `warm_session` também pega.
-        target(&off_runtime(|| self.inner.store.events(id, None))?, seq)?;
+        let events = off_runtime(|| self.inner.store.events(id, None))?;
+        target(&events, seq)?;
+        if files && worktree_closed_since(&events, seq) {
+            return Err(ManagerError::Invalid(FILES_GONE.into()));
+        }
         self.session_handle(id).await?;
         let _claim = self.inner.claims.lock(id);
         let mut task = off_runtime(|| self.at_rest(id))?;
         if !task.queue.is_empty() {
             return Err(ManagerError::Invalid("há mensagens na fila desta conversa; tire-as antes de voltar".into()));
         }
-        let target = target(&off_runtime(|| self.inner.store.events(id, None))?, seq)?;
+        let events = off_runtime(|| self.inner.store.events(id, None))?;
+        let target = target(&events, seq)?;
+        // O aviso de que a worktree acabou sai da conversa junto: o turno seguinte o repete.
+        let told_again = worktree_closed_since(&events, seq) && task.worktree.as_mut().is_some_and(|w| std::mem::take(&mut w.left));
         let agent = task.spec.agent;
         let gone = || ManagerError::Invalid("a sessão da CLI fechou; tente de novo".into());
         let busy = self.live_occupy(id).ok_or_else(gone)?;
@@ -288,8 +305,11 @@ impl Manager {
         self.close_live(id, Close::Rewound);
         let (changed, session) = outcome?;
         off_runtime(|| {
+            let moved = session.is_some();
             if let Some(session) = session {
                 task.session_id = Some(session);
+            }
+            if moved || told_again {
                 self.inner.store.save_task_state(&mut task)?;
                 self.publish(BusMessage::TaskUpdated(task.clone()));
             }
@@ -430,5 +450,13 @@ mod tests {
         for gone in [0, 1, 2, 5, 99] {
             assert!(target(&log, gone).is_err(), "{gone}");
         }
+    }
+
+    #[test]
+    fn os_arquivos_nao_voltam_para_antes_do_fim_da_worktree() {
+        let closed = EventKind::WorktreeClosed { state: crate::model::WorktreeState::Merged, commit: None };
+        let log = events(vec![says("a"), says("b"), closed, says("c")]);
+        assert!(worktree_closed_since(&log, 1));
+        assert!(!worktree_closed_since(&log, 3));
     }
 }

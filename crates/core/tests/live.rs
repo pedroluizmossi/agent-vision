@@ -665,6 +665,44 @@ async fn mesclar_fecha_tambem_a_sessao_de_quem_revisou() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_chat_segue_no_projeto_depois_da_worktree_e_a_tarefa_nao() {
+    let s = Live::new(limits(4));
+    let sig = git2::Signature::now("Teste", "teste@example.com").unwrap();
+    let repo = git2::Repository::init(s.dir.path().join("cwd")).unwrap();
+    let tree = repo.find_tree(repo.index().unwrap().write_tree().unwrap()).unwrap();
+    repo.commit(Some("HEAD"), &sig, &sig, "base", &tree, &[]).unwrap();
+    let isolated = |chat| TaskSpec { isolated: true, chat, ..s.spec("oi") };
+
+    for merge in [true, false] {
+        let id = s.mgr.submit(isolated(true)).unwrap().id;
+        let worktree = s.settled(id).await.worktree.unwrap();
+        if merge {
+            std::fs::write(std::path::Path::new(&worktree.path).join("novo.txt"), "x").unwrap();
+            s.mgr.merge_worktree(id).await.unwrap();
+        } else {
+            s.mgr.discard_worktree(id).await.unwrap();
+        }
+        let before = s.lines("messages").len();
+        s.mgr.send_message(id, "e agora".into()).unwrap();
+        let task = s.turns(id, 2).await;
+        assert_eq!((task.status, task.run_dir()), (TaskStatus::Completed, task.spec.cwd.as_str()));
+        assert!(s.lines("opens").last().unwrap().contains("--resume sessao-viva"));
+        let told = s.lines("messages")[before..].join("\n");
+        assert!(told.contains("não existe mais") && told.contains(&worktree.name), "{told}");
+        // O aviso é só para o agent, e uma vez só.
+        assert!(s.events(id).iter().any(|e| matches!(e, EventKind::UserMessage { text, .. } if text == "e agora")));
+        s.mgr.send_message(id, "mais uma".into()).unwrap();
+        s.turns(id, 3).await;
+        assert!(!s.lines("messages").last().unwrap().contains("não existe mais"));
+    }
+
+    let id = s.mgr.submit(isolated(false)).unwrap().id;
+    s.settled(id).await;
+    s.mgr.discard_worktree(id).await.unwrap();
+    assert!(s.mgr.send_message(id, "e agora".into()).is_err());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn teto_fecha_o_ocioso_mais_antigo_e_com_todos_ocupados_roda_por_turno() {
     let s = Live::new(limits(1));
     let a = s.submit("oi");

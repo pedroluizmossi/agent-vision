@@ -1162,7 +1162,7 @@ export type FailureKind = "rate_limit" | "auth" | "network" | "context" | "timeo
 /**
  * Um recurso do agent-vision que depende da CLI.
  */
-export type Feature = "partial_answer" | "partial_thinking" | "tool_start" | "plan" | "send_now" | "stop_command" | "background" | "turn_usage" | "context_percent" | "retry" | "choices_at_turn_end" | "registered_question" | "blocking_question" | "read_only_tools" | "login_check" | "subagents" | "terminal_state" | "mcp_status" | "side_question" | "rewind_conversation" | "rewind_files" | "fork_conversation" | "context_breakdown" | "live_effort" | "to_background" | "background_output" | "stop_background";
+export type Feature = "partial_answer" | "partial_thinking" | "tool_start" | "plan" | "send_now" | "stop_command" | "background" | "turn_usage" | "context_percent" | "retry" | "choices_at_turn_end" | "registered_question" | "blocking_question" | "read_only_tools" | "login_check" | "subagents" | "terminal_state" | "mcp_status" | "side_question" | "rewind_conversation" | "rewind_files" | "fork_conversation" | "context_breakdown" | "live_effort" | "to_background" | "background_output" | "stop_background" | "change_folder";
 
 export type FileChange = "added" | "modified" | "deleted" | "renamed";
 
@@ -3347,7 +3347,11 @@ turn_base_tree?: string | null, state: WorktreeState,
  * A worktree foi mesclada ou descartada, mas a pasta ou a branch não saiu (no Windows, um processo ainda
  * está na pasta). O daemon tenta de novo até conseguir.
  */
-cleanup_pending?: boolean, };
+cleanup_pending?: boolean, 
+/**
+ * O agent já foi avisado de que a worktree acabou e a conversa voltou à pasta do projeto ([`Task::back_in_project`]).
+ */
+left?: boolean, };
 
 /**
  * O que o usuário edita num modelo de tarefa.

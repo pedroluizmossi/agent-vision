@@ -1,3 +1,4 @@
+import { useWorktreeEnd } from "@/lib/worktree-end";
 import { targetAction } from "@/lib/context-menus/registry";
 import { MenuItem } from "@ui-sdk/react/menu";
 import { useOpenInEditor } from "./OpenInEditor";
@@ -136,6 +137,7 @@ export interface FilesContext {
 export function useTaskFiles(task: Task, onReference: (text: string) => void): FilesContext {
   const { t } = useTranslation();
   const worktree = task.worktree;
+  const { back } = useWorktreeEnd(task);
   const { workspace, update } = useTaskWorkspace(task);
   const { data: projects = [] } = useProjects();
   const projectPath = projectOf(task.origin_dir ?? task.cwd, projects)?.path;
@@ -145,19 +147,19 @@ export function useTaskFiles(task: Task, onReference: (text: string) => void): F
   );
   return {
     scope: { kind: "task", id: task.id },
-    subtitle: worktree?.branch ?? task.cwd,
-    subtitleTitle: worktree?.path ?? task.cwd,
+    subtitle: (back ? null : worktree?.branch) ?? task.cwd,
+    subtitleTitle: (back ? null : worktree?.path) ?? task.cwd,
     changedLabel: t("taskFiles.changed"),
     changes: (!worktree || worktree.state === "discarded")
       ? { unavailable: t(worktree ? "taskFiles.closed" : "taskFiles.shared") }
       : { query: review, empty: t("taskFiles.none") },
-    available: worktree == null || worktree.state === "active",
+    available: worktree == null || worktree.state === "active" || back,
     workspace,
     update,
     // Pela regra de caminhos (`lib/paths.ts`): no Windows o separador é `\\` e a comparação ignora maiúsculas e a barra do fim.
-    onReference: (path) => onReference(worktree && !samePath(worktree.dir, worktree.path) ? joinPath(worktree.path, path) : path),
+    onReference: (path) => onReference(worktree && !back && !samePath(worktree.dir, worktree.path) ? joinPath(worktree.path, path) : path),
     // Com worktree os caminhos partem da raiz dela, que corresponde ao repositório do projeto.
-    ask: { cwd: task.cwd, path: (path) => projectRelative(path, worktree?.repo ?? task.cwd, projectPath) },
+    ask: { cwd: task.cwd, path: (path) => projectRelative(path, (back ? null : worktree?.repo) ?? task.cwd, projectPath) },
   };
 }
 
