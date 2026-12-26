@@ -39,7 +39,8 @@ function updated(plan: Entry[] | null, input: Record<string, unknown>): Entry[] 
 export function planOf(messages: ReadonlyArray<UIMessage>): PlanItem[] | null {
   let plan: Entry[] | null = null;
   const creating = new Map<string, PlanItem>();
-  // Chamadas da `update_plan` à espera do resultado: a recusada não vale.
+  // Chamadas da `update_plan` à espera do resultado. Elas já valem no que se mostra (`shown`): o Claude Code só as executa
+  // quando a chamada anterior da mesma mensagem acaba, o que pode levar minutos. A recusada deixa de valer ao voltar.
   const updating = new Map<string, Record<string, unknown>>();
   for (const message of messages) {
     if (message.role !== "assistant") continue;
@@ -99,6 +100,10 @@ export function planOf(messages: ReadonlyArray<UIMessage>): PlanItem[] | null {
     const outcome = metadataOf(message)?.turn?.outcome;
     const finished = !!outcome && !outcome.isError && !outcome.stop && !asked && !askedQuestion(ending);
     if (moved && finished && plan?.at(-1)?.status === "in_progress") plan = placed(plan, plan.length + 1);
+    // O turno acabou sem o resultado: a chamada não rodou.
+    if (outcome) updating.clear();
   }
-  return plan && plan.length > 0 ? plan.map(({ text: label, status }) => ({ text: label, status })) : null;
+  let shown = plan;
+  for (const input of updating.values()) shown = updated(shown, input);
+  return shown && shown.length > 0 ? shown.map(({ text: label, status }) => ({ text: label, status })) : null;
 }

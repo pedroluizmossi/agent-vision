@@ -166,10 +166,28 @@ test("em execução, o passo atual aparece em andamento e a duração cresce", a
 
   const current = within(grid).getAllByRole("row").at(-1)!;
   expect(current.getAttribute("data-running")).toBe("true");
-  const progress = within(current).getByText(/^em andamento · /);
+  const progress = within(current).getByTitle(/^em andamento · /);
+  expect(progress.textContent).toMatch(/^em andamento · [\d,]+\s*s$/);
   const first = progress.textContent;
   await waitFor(() => expect(progress.textContent).not.toBe(first), { timeout: 3000 });
-  expect(within(grid).getAllByText(/^em andamento/)).toHaveLength(1);
+  expect(within(grid).getAllByTitle(/^em andamento/)).toHaveLength(1);
+});
+
+test("a chamada que espera o comando ao lado aparece na fila, e não em andamento", async () => {
+  const base = Date.now() - 20_000;
+  const running: Task = { ...task, status: "running", started_at: at(base, 0), finished_at: null, cost_usd: null, summary: null };
+  const plan = { type: "tool_call", id: "toolu_4", name: "mcp__agent_vision__update_plan", input: { advance: true }, ts: at(base, 18), task_id: task.id, seq: 20 } as TaskEvent;
+  vi.spyOn(api, "task").mockResolvedValue(running);
+  vi.spyOn(api, "tasks").mockResolvedValue([running]);
+  vi.spyOn(api, "taskTree").mockResolvedValue([running]);
+  vi.spyOn(api, "events").mockResolvedValue([...eventsFrom(base, false), plan]);
+  localStorage.setItem("av.taskView", '"timeline"');
+  renderApp();
+  const grid = await screen.findByRole("treegrid", { name: "Linha do tempo da tarefa" });
+
+  const waiting = within(grid).getAllByRole("row").at(-1)!;
+  expect(within(waiting).getByText("na fila").title).toMatch(/^Espera a chamada anterior acabar · /);
+  expect(within(grid).getAllByTitle(/^em andamento/)).toHaveLength(1);
 });
 
 test("a troca de modelo entre turnos aparece com os dois nomes, no horário contado do primeiro turno", async () => {

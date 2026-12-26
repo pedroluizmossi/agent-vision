@@ -20,6 +20,8 @@ export interface TimelineStep {
   duration: number;
   /** Passo ainda sem fim, numa tarefa em execução. */
   running: boolean;
+  /** Chamada que ainda espera a anterior acabar: a CLI não começou a executá-la. */
+  queued?: boolean;
   isError: boolean;
   /** Nome da ferramenta (`tool`). */
   name: string | null;
@@ -80,8 +82,17 @@ const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 /** O turno acabou: nada que ele abriu continua rodando. */
 const SETTLED: ReadonlySet<TaskStatus> = new Set(["review", "completed", "failed", "cancelled"]);
 
+/**
+ * Ferramentas que respondem na hora. Quando uma delas demora ao lado de outra chamada, o tempo foi espera: o Claude Code
+ * recebe várias chamadas numa mensagem e só executa a seguinte quando a anterior acaba. O log não diz quando a execução
+ * começou, e nas outras ferramentas (`Bash`) a demora pode ser delas mesmo.
+ */
+const INSTANT: ReadonlySet<string> = new Set(["mcp__agent_vision__update_plan", "Read", "Edit", "Write"]);
+
 export interface Timeline {
   steps: TimelineStep[];
+  /** O instante (ms desde a época) de que os passos contam. */
+  origin: number;
   /** Do início ao último evento, ou até agora se a tarefa roda. */
   total: number;
 }
@@ -133,6 +144,8 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
   const settles = (event: TimelineEvent) => event.type === "status" && SETTLED.has(event.status);
 
   const matched = new Set<number>();
+  /** Chamadas sem resultado até aqui, com quem as fez e o índice do resultado (-1 se não há). */
+  const open = new Map<string, { parent?: string; result: number }>();
   const background = new Set<string>();
   let model: string | null = null;
   const useModel = (seq: number, at: number, used: string | null | undefined) => {
@@ -146,6 +159,8 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
 
   ordered.forEach(({ event, at }, index) => {
     const next = ordered[index + 1]?.at ?? null;
+    if (event.type === "tool_result" && event.id != null) open.delete(event.id);
+    if (settles(event)) open.clear();
     switch (event.type) {
       case "user_message":
         return step("user", event.seq, at, next, { summary: oneLine(event.text) });
@@ -177,10 +192,21 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
         const isError = result?.event.type === "tool_result" && result.event.is_error;
         // Interrompida num turno que já acabou, não está mais em andamento.
         const end = result?.at ?? (event.id == null || !options.running ? next : after(index, settles));
-        return step("tool", event.seq, at, end, {
+        let start = at;
+        let queued = false;
+        if (INSTANT.has(event.name)) {
+          for (const other of open.values()) {
+            if (other.parent !== event.parent) continue;
+            if (other.result < 0) queued ||= end == null && options.running;
+            else if (resultIndex < 0 || other.result < resultIndex) start = Math.max(start, ordered[other.result]!.at);
+          }
+        }
+        if (event.id != null) open.set(event.id, { parent: event.parent, result: resultIndex });
+        return step("tool", event.seq, start, end, {
           name: event.name,
           summary: oneLine(toolSummary(event.input)),
           isError,
+          ...(queued ? { queued } : {}),
         });
       }
       case "session_started":
@@ -264,7 +290,18 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
         return;
     }
   });
-  return { steps, total: Math.max(0, finish - origin) };
+  return { steps, origin, total: Math.max(0, finish - origin) };
+}
+
+/** A mesma linha do tempo em `now`: só os passos em andamento mudam, e os outros continuam sendo os mesmos objetos. */
+export function timelineAt(timeline: Timeline, now: number): Timeline {
+  const total = Math.max(timeline.total, now - timeline.origin);
+  if (total === timeline.total) return timeline;
+  return {
+    ...timeline,
+    total,
+    steps: timeline.steps.map((step) => (step.running ? { ...step, duration: Math.max(0, total - step.start) } : step)),
+  };
 }
 
 export function summarizeTimeline(
@@ -279,8 +316,9 @@ export function summarizeTimeline(
     toolCalls += 1;
     const entry = usage.get(step.name) ?? { name: step.name, calls: 0, total: 0 };
     entry.calls += 1;
-    entry.total += step.duration;
     usage.set(step.name, entry);
+    if (step.queued) continue;
+    entry.total += step.duration;
     if (!slowest || step.duration > slowest.duration) slowest = step;
   }
   const tools = [...usage.values()]
