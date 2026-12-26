@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangleIcon,
@@ -35,10 +36,11 @@ import {
   WaterfallRowHeader,
 } from "@ui-sdk/react/waterfall";
 import { isIdle, type Task, type TaskEvent } from "@/api";
+import { useVisibleRows } from "@/hooks/use-visible-rows";
 import { cx } from "@/lib/cx";
 import { cost, count, elapsed } from "@/lib/format";
 import { modelLabel } from "@/lib/sidebar-sessions";
-import { buildTimeline, summarizeTimeline, type StepKind, type TimelineStep } from "@/lib/timeline";
+import { buildTimeline, summarizeTimeline, timelineAt, type StepKind, type TimelineStep } from "@/lib/timeline";
 
 const ICON: Record<StepKind, LucideIcon> = {
   user: UserIcon,
@@ -97,6 +99,8 @@ const BAR: Record<StepKind, string> = {
 };
 
 const ROW = "grid grid-cols-[minmax(0,3fr)_4.5rem_6.5rem_minmax(5rem,2fr)] items-center gap-3";
+/** Altura de toda linha, em px (`h-7`): é ela que diz quais linhas estão à vista. */
+const ROW_HEIGHT = 28;
 
 /** Relógio que só anda enquanto a tarefa roda; parada, a linha do tempo não re-renderiza. */
 function useClock(running: boolean) {
@@ -118,42 +122,26 @@ export function TaskTimeline({ task, events }: { task: Task; events: TaskEvent[]
   const uid = useId();
   const origin = task.started_at ? Date.parse(task.started_at) : null;
 
-  const { steps, total } = useMemo(
-    () => buildTimeline(events, { origin, running, now, prompt: task.prompt }),
-    [events, origin, running, now, task.prompt],
+  // Montar custa o histórico inteiro: só quando chega evento. O relógio mexe apenas nos passos em andamento.
+  const base = useMemo(
+    () => buildTimeline(events, { origin, running, now: origin ?? Date.now(), prompt: task.prompt }),
+    [events, origin, running, task.prompt],
   );
+  const { steps, total } = useMemo(() => (running ? timelineAt(base, now) : base), [base, running, now]);
   const summary = useMemo(() => summarizeTimeline(steps, { total }), [steps, total]);
-  const shown = toolsOnly ? steps.filter((step) => step.kind === "tool") : steps;
-  const label = (step: TimelineStep) => step.name ?? t(`timeline.kind.${step.kind}`);
-  // O que depende do idioma ou do nome do modelo; o resto do resumo já vem pronto.
-  const detail = (step: TimelineStep) => {
-    if (step.models) {
-      const [from, to] = [modelLabel(step.models.from), modelLabel(step.models.to)];
-      // Ids diferentes com o mesmo nome curto: mostra os ids, senão a troca não diria nada.
-      return from === to ? `${step.models.from} → ${step.models.to}` : `${from} → ${to}`;
-    }
-    if (step.cancelledBy) return t(`timeline.cancelledBy.${step.cancelledBy}`);
-    if (step.changes) {
-      return step.changes.map(({ setting, from, to }) => {
-        const value = (v: string | null) => (v == null ? t("timeline.defaultValue") : setting === "autonomy" ? t(`task.autonomy.${v}`) : v);
-        return `${t(setting === "autonomy" ? "task.autonomy" : "effortSelect.label")}: ${value(from)} → ${value(to)}`;
-      }).join(" · ");
-    }
-    if (step.tokens) {
-      const { before, after } = step.tokens;
-      if (before != null && after != null) return t("timeline.compactedTo", { before, after });
-      return before != null ? t("timeline.compactedFrom", { before }) : "";
-    }
-    const counted = step.attempt ? [step.attempt.number, step.attempt.max].filter((n) => n != null).join("/") : step.kind === "delivery" ? t("timeline.delivered", { count: step.count })
-      : step.kind === "rewound" && step.count ? t("timeline.rewoundFiles", { count: step.count }) : "";
-    return [counted, step.summary].filter(Boolean).join(" · ");
-  };
-  const items = shown.map((step) => ({
-    value: step.id,
-    label: label(step),
-    start: step.start,
-    duration: step.duration,
-  }));
+  const shown = useMemo(() => (toolsOnly ? steps.filter((step) => step.kind === "tool") : steps), [steps, toolsOnly]);
+  const items = useMemo(
+    () => shown.map((step) => ({ value: step.id, label: stepLabel(step, t), start: step.start, duration: step.duration })),
+    [shown, t],
+  );
+  const { list, start, end, reveal } = useVisibleRows(shown.length, ROW_HEIGHT);
+  // A linha com o foco continua montada fora da vista, senão rolar a tela o perderia.
+  const [focused, setFocused] = useState<string | null>(null);
+  const rows = shown.slice(start, end).map((step, i) => ({ step, index: start + i }));
+  const kept = focused === null ? -1 : shown.findIndex((step) => step.id === focused);
+  if (kept >= 0 && kept < start) rows.unshift({ step: shown[kept]!, index: kept });
+  else if (kept >= end) rows.push({ step: shown[kept]!, index: kept });
+  const barLabel = useCallback((_item: unknown, details: { start: string; duration: string }) => t("timeline.barLabel", details), [t]);
   const busiest = Math.max(1, ...summary.tools.map((tool) => tool.total));
 
   return (
@@ -212,10 +200,15 @@ export function TaskTimeline({ task, events }: { task: Task; events: TaskEvent[]
       ) : (
         <Waterfall
           aria-label={t("timeline.label")}
+          aria-rowcount={shown.length + 1}
           items={items}
+          onHighlight={(value, { index }) => {
+            setFocused(value);
+            reveal(index);
+          }}
           range={[0, Math.max(total, 1)]}
           format={elapsed}
-          getBarLabel={(_item, details) => t("timeline.barLabel", details)}
+          getBarLabel={barLabel}
           className="flex flex-col text-sm"
         >
           <WaterfallHeaderRow className={cx(ROW, "border-line text-muted-fg border-b pb-1.5 text-xs")}>
@@ -224,55 +217,100 @@ export function TaskTimeline({ task, events }: { task: Task; events: TaskEvent[]
             <WaterfallColumnHeader className="text-end">{t("timeline.column.duration")}</WaterfallColumnHeader>
             <WaterfallColumnHeader>{t("timeline.column.bar")}</WaterfallColumnHeader>
           </WaterfallHeaderRow>
-          {shown.map((step) => {
-            const Icon = ICON[step.kind];
-            const summary = detail(step);
-            return (
-              <WaterfallRow
-                key={step.id}
-                value={step.id}
-                data-kind={step.kind}
-                data-running={step.running || undefined}
-                className={cx(ROW, "hover:bg-muted rounded-md py-1 outline-offset-0 data-selected:bg-muted")}
-              >
-                <WaterfallRowHeader className="flex min-w-0 items-center gap-2">
-                  <Icon aria-hidden className={cx("size-3.5 shrink-0", step.isError ? "text-failed" : "text-muted-fg")} />
-                  <span className={cx("shrink-0", step.kind === "tool" ? "font-mono text-xs" : "text-xs font-medium")}>
-                    {label(step)}
-                  </span>
-                  {summary && (
-                    <span className="text-muted-fg min-w-0 truncate text-xs" title={summary}>
-                      {summary}
-                    </span>
-                  )}
-                  {step.kind === "result" && step.costUsd != null && (
-                    <span className="text-muted-fg shrink-0 text-xs tabular-nums">{cost(step.costUsd)}</span>
-                  )}
-                </WaterfallRowHeader>
-                <WaterfallCell id={`${uid}-${step.id}-start`} className="text-muted-fg text-end text-xs tabular-nums">
-                  {t("timeline.offset", { time: elapsed(step.start) })}
-                </WaterfallCell>
-                <WaterfallCell id={`${uid}-${step.id}-duration`} className={cx("text-end text-xs tabular-nums", step.running && "text-running")}>
-                  {step.running
-                    ? t("timeline.inProgress", { time: elapsed(step.duration) })
-                    : elapsed(step.duration)}
-                </WaterfallCell>
-                <WaterfallBar
-                  className={cx(
-                    "relative h-5 before:absolute before:inset-y-1 before:start-(--waterfall-start)",
-                    "before:w-(--waterfall-size) before:min-w-0.5 before:rounded-pill before:content-['']",
-                    step.isError ? "before:bg-failed" : BAR[step.kind],
-                    step.running && "before:animate-pulse",
-                  )}
-                />
-              </WaterfallRow>
-            );
-          })}
+          <div ref={list} role="rowgroup" className="relative" style={{ height: shown.length * ROW_HEIGHT }}>
+            {rows.map(({ step, index }) => <StepRow key={step.id} step={step} index={index} uid={uid} onFocus={setFocused} />)}
+          </div>
         </Waterfall>
       )}
     </div>
   );
 }
+
+const stepLabel = (step: TimelineStep, t: TFunction) => step.name ?? t(`timeline.kind.${step.kind}`);
+
+/** O que depende do idioma ou do nome do modelo; o resto do resumo já vem pronto. */
+function stepDetail(step: TimelineStep, t: TFunction): string {
+  if (step.models) {
+    const [from, to] = [modelLabel(step.models.from), modelLabel(step.models.to)];
+    // Ids diferentes com o mesmo nome curto: mostra os ids, senão a troca não diria nada.
+    return from === to ? `${step.models.from} → ${step.models.to}` : `${from} → ${to}`;
+  }
+  if (step.cancelledBy) return t(`timeline.cancelledBy.${step.cancelledBy}`);
+  if (step.changes) {
+    return step.changes.map(({ setting, from, to }) => {
+      const value = (v: string | null) => (v == null ? t("timeline.defaultValue") : setting === "autonomy" ? t(`task.autonomy.${v}`) : v);
+      return `${t(setting === "autonomy" ? "task.autonomy" : "effortSelect.label")}: ${value(from)} → ${value(to)}`;
+    }).join(" · ");
+  }
+  if (step.tokens) {
+    const { before, after } = step.tokens;
+    if (before != null && after != null) return t("timeline.compactedTo", { before, after });
+    return before != null ? t("timeline.compactedFrom", { before }) : "";
+  }
+  const counted = step.attempt ? [step.attempt.number, step.attempt.max].filter((n) => n != null).join("/") : step.kind === "delivery" ? t("timeline.delivered", { count: step.count })
+    : step.kind === "rewound" && step.count ? t("timeline.rewoundFiles", { count: step.count }) : "";
+  return [counted, step.summary].filter(Boolean).join(" · ");
+}
+
+/** Uma linha: com o relógio andando, só as que mudaram são refeitas. */
+const StepRow = memo(function StepRow({ step, index, uid, onFocus }: {
+  step: TimelineStep;
+  index: number;
+  uid: string;
+  onFocus: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  const Icon = ICON[step.kind];
+  const summary = stepDetail(step, t);
+  return (
+    <WaterfallRow
+      aria-rowindex={index + 2}
+      value={step.id}
+      data-kind={step.kind}
+      data-running={step.running || undefined}
+      className={cx(ROW, "hover:bg-muted absolute inset-x-0 h-7 rounded-md outline-offset-0 data-selected:bg-muted")}
+      style={{ top: index * ROW_HEIGHT }}
+      onFocus={() => onFocus(step.id)}
+    >
+      <WaterfallRowHeader className="flex min-w-0 items-center gap-2">
+        <Icon aria-hidden className={cx("size-3.5 shrink-0", step.isError ? "text-failed" : "text-muted-fg")} />
+        <span className={cx("shrink-0", step.kind === "tool" ? "max-w-[calc(100%-1.875rem)] truncate font-mono text-xs" : "text-xs font-medium")}>
+          {stepLabel(step, t)}
+        </span>
+        {summary && (
+          <span className="text-muted-fg min-w-0 truncate text-xs" title={summary}>
+            {summary}
+          </span>
+        )}
+        {step.kind === "result" && step.costUsd != null && (
+          <span className="text-muted-fg shrink-0 text-xs tabular-nums">{cost(step.costUsd)}</span>
+        )}
+      </WaterfallRowHeader>
+      <WaterfallCell id={`${uid}-${step.id}-start`} className="text-muted-fg text-end text-xs tabular-nums">
+        {t("timeline.offset", { time: elapsed(step.start) })}
+      </WaterfallCell>
+      <WaterfallCell id={`${uid}-${step.id}-duration`} className={cx("truncate text-end text-xs tabular-nums", step.queued ? "text-muted-fg" : step.running && "text-running")}>
+        {step.queued ? (
+          <span title={t("timeline.queuedHint", { time: elapsed(step.duration) })}>{t("timeline.queued")}</span>
+        ) : step.running ? (
+          // Em andamento, a cor diz o estado: o texto inteiro quebraria a linha, que tem altura fixa.
+          <span title={t("timeline.inProgress", { time: elapsed(step.duration) })}>
+            <span className="sr-only">{t("timeline.inProgress", { time: "" })}</span>
+            {elapsed(step.duration)}
+          </span>
+        ) : elapsed(step.duration)}
+      </WaterfallCell>
+      <WaterfallBar
+        className={cx(
+          "relative h-5 before:absolute before:inset-y-1 before:start-(--waterfall-start)",
+          "before:w-(--waterfall-size) before:min-w-0.5 before:rounded-pill before:content-['']",
+          step.isError ? "before:bg-failed" : step.queued ? "before:bg-queued" : BAR[step.kind],
+          step.running && !step.queued && "before:animate-pulse",
+        )}
+      />
+    </WaterfallRow>
+  );
+});
 
 function Stat({ label, value, detail }: { label: string; value: string; detail?: string }) {
   return (

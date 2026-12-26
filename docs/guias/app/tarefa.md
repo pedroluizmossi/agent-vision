@@ -92,7 +92,8 @@ Configurações → Conversa):
   de esforço ou autonomia, a worktree mesclada ou descartada, a parada do agent-vision no meio do turno, o cancelamento
   (e quem cancelou) e a falha. O resumo traz a duração total (com o tempo parado entre os turnos),
   chamadas e tempo por ferramenta e a ferramenta mais lenta. **Só ferramentas** filtra os passos, e numa
-  tarefa em execução o passo atual aparece como em andamento.
+  tarefa em execução o passo atual aparece como em andamento. A chamada que espera a anterior acabar (a troca de
+  passo do plano, ler ou editar um arquivo ao lado de um comando) aparece como **na fila**, e essa espera não entra na duração dela.
 - **Comunicação**: ver [Comunicação entre agents](comunicacao.md).
 
 ## Campo da conversa
@@ -264,7 +265,7 @@ delegou ([Comunicação entre agents](comunicacao.md)).
 
 Quando o agent monta uma lista de passos (a `update_plan` do agent-vision no Claude Code, o plano do
 Codex, o `todo` do Oh My Pi, o `update_steps` do Antigravity), ela aparece numa faixa acima do campo: **Plano · 2 de 5 feitos**, com o passo em andamento. Clicar abre a
-lista inteira. A faixa fica enquanto o agent trabalha ou enquanto houver passo por fazer. O plano sai do log da
+lista inteira. O passo muda assim que o agent pede, mesmo que a chamada ainda espere um comando acabar. A faixa fica enquanto o agent trabalha ou enquanto houver passo por fazer. O plano sai do log da
 tarefa, então vale também para conversas antigas.
 
 O daemon orienta as quatro CLIs a montar o plano quando o trabalho tem várias etapas; num pedido simples, ele não

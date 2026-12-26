@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { TaskEvent } from "@/api";
-import { buildTimeline, summarizeTimeline } from "./timeline";
+import { buildTimeline, summarizeTimeline, timelineAt } from "./timeline";
 
 const start = Date.parse("2026-11-24T10:00:00Z");
 const at = (seconds: number) => new Date(start + seconds * 1000).toISOString();
@@ -230,4 +230,42 @@ test("os eventos do daemon viram passos, com quem cancelou e o que mudou", () =>
   expect(cancelled!.cancelledBy).toBe("parent");
   expect(settings!.changes).toEqual([{ setting: "effort", from: null, to: "high" }]);
   expect(merged!.summary).toBe("01234567");
+});
+
+const PLAN = "mcp__agent_vision__update_plan";
+const toolCall = (id: string, name: string, extra: object = {}) => ({ type: "tool_call", id, name, input: {}, ...extra });
+const toolDone = (id: string) => ({ type: "tool_result", id, output: "ok", is_error: false });
+
+test("a chamada instantânea que esperou a anterior conta só o tempo dela", () => {
+  const events = log([0, toolCall("sh", "Bash")], [1, toolCall("p", PLAN)], [130, toolDone("sh")], [131, toolDone("p")]);
+  expect(brief(events)).toEqual([["tool", 0, 130_000, false], ["tool", 130_000, 1000, false]]);
+  // Outra ferramenta pode ter demorado sozinha, e o subagente não espera a chamada da conversa.
+  expect(brief(log([0, toolCall("a", "Bash")], [1, toolCall("b", "Bash")], [130, toolDone("a")], [131, toolDone("b")]))[1]).toEqual(["tool", 1000, 130_000, false]);
+  expect(brief(log([0, toolCall("a", "Bash")], [1, toolCall("b", "Read", { parent: "x" })], [130, toolDone("a")], [131, toolDone("b")]))[1]).toEqual(["tool", 1000, 130_000, false]);
+  // Rodou ao lado de um comando que continuou: não esperou nada.
+  expect(brief(log([0, toolCall("a", "Bash")], [1, toolCall("b", "Read")], [2, toolDone("b")], [130, toolDone("a")]))[1]).toEqual(["tool", 1000, 1000, false]);
+});
+
+test("enquanto a anterior roda, a chamada instantânea está na fila e fica fora do tempo por ferramenta", () => {
+  const events = log([0, toolCall("sh", "Bash")], [1, toolCall("p", PLAN)]);
+  const { steps, total } = buildTimeline(events, { origin: null, running: true, now: start + 60_000 });
+  expect(steps.map((s) => !!s.queued)).toEqual([false, true]);
+  const { tools, slowest } = summarizeTimeline(steps, { total });
+  expect(tools.find((tool) => tool.name === PLAN)).toMatchObject({ calls: 1, total: 0 });
+  expect(slowest?.name).toBe("Bash");
+  // Acabou a anterior, ela roda.
+  const after = buildTimeline([...events, ...log([0, {}], [0, {}], [70, toolDone("sh")]).slice(2)], { origin: null, running: true, now: start + 71_000 });
+  expect(after.steps[1]).toMatchObject({ start: 70_000, duration: 1000, running: true });
+  expect(after.steps[1]!.queued).toBeUndefined();
+});
+
+test("o relógio só troca os passos em andamento, com o mesmo resultado de montar tudo de novo", () => {
+  const running = events.slice(0, 9);
+  const base = buildTimeline(running, { origin: start, running: true, now: 0 });
+  const later = timelineAt(base, start + 30_000);
+  expect(later).toEqual(buildTimeline(running, { origin: start, running: true, now: start + 30_000 }));
+  expect(later.steps[0]).toBe(base.steps[0]);
+  expect(later.steps.at(-1)).not.toBe(base.steps.at(-1));
+  // Um relógio atrasado em relação ao daemon não encolhe nada.
+  expect(timelineAt(base, start)).toBe(base);
 });

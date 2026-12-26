@@ -72,8 +72,17 @@ test("a chamada da update_plan recusada, ou com um passo que não existe, não m
   expect(statuses(...steps, ...call("b", { steps: ["x", "y"], current: 5 }, { error: true }))).toEqual(start);
   expect(statuses(...steps, ...call("b", { steps: Array(13).fill("x") }, { error: true }))).toEqual(start);
   expect(statuses(...steps, ...call("b", { current: 9 }))).toEqual(start);
-  // Sem o resultado, ainda não se sabe se ela foi aceita.
-  expect(statuses(...steps, next("b")[0]!)).toEqual(start);
+});
+
+test("a update_plan vale já na chamada, enquanto espera o comando ao lado, e deixa de valer se for recusada", () => {
+  const waiting = [...steps, { type: "tool_call", id: "sh", name: "Bash", input: { command: "make" } }, next("b")[0]!];
+  expect(statuses(...waiting)).toEqual(["completed", "in_progress", "pending"]);
+  // Dois avanços à espera contam os dois; o resultado do primeiro não o conta de novo.
+  expect(statuses(...waiting, next("c")[0]!)).toEqual(["completed", "completed", "in_progress"]);
+  expect(statuses(...waiting, next("c")[0]!, next("b")[1]!)).toEqual(["completed", "completed", "in_progress"]);
+  expect(statuses(...waiting, call("b", {}, { error: true })[1]!)).toEqual(["in_progress", "pending", "pending"]);
+  // O turno acabou sem ela rodar.
+  expect(statuses(...waiting, end())).toEqual(["in_progress", "pending", "pending"]);
 });
 
 test("o último passo da update_plan só fecha no turno em que o plano andou e que não terminou perguntando", () => {
