@@ -8,6 +8,9 @@ interface Seen { id: string; parts: number }
 const marks = new Map<string, Seen>();
 const MAX_MARKS = 200;
 
+/** Esquece tudo: cada teste começa sem conversas vistas. */
+export const forgetSeen = () => marks.clear();
+
 function remember(taskId: string, messages: ReadonlyArray<UIMessage>) {
   // O envio otimista troca de id quando o daemon confirma.
   const last = messages.findLast((message) => !message.id.startsWith("optimistic-"));

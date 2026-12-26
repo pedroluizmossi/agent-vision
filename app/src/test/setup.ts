@@ -7,6 +7,7 @@ import { workbenchTabs } from "@/lib/workbench-tabs";
 import { resetDrafts } from "@/lib/drafts";
 import { panel } from "@/lib/bottom-panel";
 import { mockRunDefaults } from "./run-choice";
+import { forgetSeen } from "@/lib/last-seen";
 
 // Com a suíte inteira em paralelo, montar o app às vezes passa de 1 s; `findBy*`/`waitFor` esperam até 5 s.
 configure({ asyncUtilTimeout: 5000 });
@@ -87,3 +88,6 @@ afterEach(async () => {
 
 // O jsdom não mede trechos de texto (a busca na conversa e o botão Citar).
 Range.prototype.getBoundingClientRect ??= () => new DOMRect();
+
+// O que já foi visto fica em memória, e os testes de um arquivo repetem o id da tarefa.
+afterEach(forgetSeen);
