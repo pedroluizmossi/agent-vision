@@ -44,7 +44,7 @@ use av_core::Manager;
 use av_core::process::{CappedLines, Line};
 use axum::Router;
 use futures_util::future::BoxFuture;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 #[cfg(not(windows))]
 use tokio::process::Child;
 #[cfg(windows)]
@@ -136,11 +136,15 @@ pub struct HostOptions {
     pub timings: Timings,
     pub availability: AvailabilityFn,
     pub bridge: bridge::Limits,
+    /// Quem manda os pedidos HTTPS dos plugins. Os testes trocam a rede.
+    pub(crate) http: super::http::Sender,
+    /// O login de todo domínio dos oficiais, nos testes: nenhuma CLI é aberta.
+    pub(crate) login: Option<&'static str>,
 }
 
 impl Default for HostOptions {
     fn default() -> Self {
-        Self { timings: Timings::default(), availability, bridge: bridge::Limits::default() }
+        Self { timings: Timings::default(), availability, bridge: bridge::Limits::default(), http: super::http::network(), login: None }
     }
 }
 
@@ -166,6 +170,14 @@ pub struct Hosts {
     defaults: Mutex<Vec<(String, super::extensions::Extensions)>>,
     /// Registro independente do processo. Um restart não abre uma janela sem veto.
     hooks: Mutex<Vec<(String, Vec<super::extensions::Hook>)>>,
+    /// Os provedores agora (`providers.rs`), para quem pergunta não ir ao banco.
+    snapshot: std::sync::RwLock<Arc<super::providers::Snapshot>>,
+    pub(crate) files: Arc<super::files::Files>,
+    pub(crate) logins: Arc<super::embedded::Logins>,
+    /// Pedidos HTTPS ao mesmo tempo, por plugin oficial.
+    embedded_http: Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>,
+    /// As credenciais do `http/request` dos plugins de fora.
+    credentials: OnceLock<Arc<crate::credentials::Credentials>>,
 }
 
 /// Um plugin com processo (rodando, subindo, ou parado com o estado guardado).
@@ -198,7 +210,37 @@ struct Status {
 enum Demand {
     Extension,
     Tools,
-    WorkItems,
+    Provider,
+}
+
+/// O que roda o plugin: um processo no sandbox ou, num que já vem com o app, uma thread do daemon.
+enum Body {
+    Process(Box<Child>),
+    Embedded { ended: tokio::sync::oneshot::Receiver<()>, over: bool },
+}
+
+impl Body {
+    /// Espera acabar e devolve o motivo. Dá para cancelar e chamar de novo.
+    async fn wait(&mut self) -> String {
+        match self {
+            Body::Process(child) => exit_reason(child.wait().await),
+            Body::Embedded { ended, over } => {
+                if !*over {
+                    let _ = ended.await;
+                    *over = true;
+                }
+                "o plugin encerrou".into()
+            }
+        }
+    }
+
+    /// Encerra. A thread de um embutido sai sozinha: o canal dela já fechou.
+    async fn stop(&mut self, grace: Duration) {
+        match self {
+            Body::Process(child) => stop_plugin(child, grace).await,
+            Body::Embedded { .. } => drop(tokio::time::timeout(grace, self.wait()).await),
+        }
+    }
 }
 
 /// Fim de uma sessão do processo.
@@ -237,7 +279,7 @@ impl Host {
     fn new(plugin: ApprovedPlugin, log: Arc<PluginLog>) -> Self {
         let contributes = &plugin.manifest.contributes;
         // Ferramentas e fonte de work items sobem sob demanda; só eventos (ou nada a atender) pede ficar no ar.
-        let always_on = plugin.extensions.cron.is_some() || plugin.extensions.interval_secs.is_some() || contributes.events || (!contributes.tools && contributes.work_items.is_none());
+        let always_on = plugin.extensions.cron.is_some() || plugin.extensions.interval_secs.is_some() || contributes.events || (!contributes.tools && plugin.manifest.provides.is_none());
         Self {
             in_hook: Arc::default(),
             id: plugin.manifest.id.clone(),
@@ -313,7 +355,7 @@ fn same_content(running: &mut Option<String>, now: &Option<String>) -> bool {
 
 impl Hosts {
     pub fn new(registry: Arc<Registry>, manager: Manager, logs_dir: Option<PathBuf>, options: HostOptions) -> Arc<Self> {
-        Arc::new(Self {
+        let hosts = Arc::new(Self {
             registry,
             manager,
             router: OnceLock::new(),
@@ -329,7 +371,41 @@ impl Hosts {
             defaults: Mutex::default(),
             workers: Mutex::default(),
             metrics: Mutex::default(),
-        })
+            snapshot: Default::default(),
+            files: Arc::default(),
+            logins: Arc::default(),
+            embedded_http: Mutex::default(),
+            credentials: OnceLock::new(),
+        });
+        // Os que já vêm com o app valem desde a montagem: o roteador atende antes do `start`.
+        match hosts.registry.approved(&hosts.manager) {
+            Ok(approved) => hosts.refresh_providers(&approved, &[], |_| false),
+            Err(e) => tracing::warn!("plugins: não deu para ler os plugins ligados: {e}"),
+        }
+        hosts
+    }
+
+    pub(crate) fn snapshot(&self) -> Arc<super::providers::Snapshot> {
+        self.snapshot.read().unwrap().clone()
+    }
+
+    pub(super) fn set_snapshot(&self, next: super::providers::Snapshot) {
+        *self.snapshot.write().unwrap() = Arc::new(next);
+    }
+
+    pub(super) fn manager(&self) -> &Manager {
+        &self.manager
+    }
+
+    fn credentials(&self) -> Arc<crate::credentials::Credentials> {
+        self.credentials.get_or_init(|| {
+            let ttl = Duration::from_secs(crate::credentials::DEFAULT_TTL_SECS);
+            let credentials = crate::credentials::Credentials::new(ttl);
+            Arc::new(match self.vault.get() {
+                Some(vault) => credentials.with_vault(vault.clone()),
+                None => credentials,
+            })
+        }).clone()
     }
 
     /// Liga a ponte ao roteador do daemon (uma vez, logo depois de montá-lo).
@@ -394,14 +470,26 @@ impl Hosts {
     /// Reconcilia com o registro: encerra o que não está mais ligado e aprovado (ou cujo manifesto
     /// mudou), avisa mudança de configuração e sobe o que deve ficar sempre rodando.
     pub async fn sync(self: &Arc<Self>) {
-        if !self.started.load(Ordering::SeqCst) || self.closing.load(Ordering::SeqCst) {
-            return;
-        }
         let _guard = self.sync_lock.lock().await;
         if self.closing.load(Ordering::SeqCst) { return; }
         let (registry, manager) = (self.registry.clone(), self.manager.clone());
-        let approved = match tokio::task::spawn_blocking(move || registry.approved(&manager)).await {
-            Ok(Ok(list)) => list,
+        // Antes do `start`, só os que já vêm com o app: nenhum processo sobe.
+        let started = self.started.load(Ordering::SeqCst);
+        let availability = self.options.availability;
+        let read = move || {
+            let mut approved = registry.approved(&manager)?;
+            let off = if started { registry.disabled_providers(&manager, &approved)? } else { Vec::new() };
+            approved.retain(|p| started || p.embedded);
+            // O teste do sandbox fica guardado depois da primeira vez.
+            let outside = approved.iter().any(|p| !p.embedded && p.manifest.provides.is_some());
+            let sandboxed = outside && matches!(availability(), Availability::Ready { .. });
+            Ok::<_, super::PluginError>((approved, off, sandboxed))
+        };
+        let approved = match tokio::task::spawn_blocking(read).await {
+            Ok(Ok((list, off, sandboxed))) => {
+                self.refresh_providers(&list, &off, |p| if cfg!(windows) { p.windows_trusted } else { sandboxed });
+                list
+            }
             Ok(Err(e)) => {
                 tracing::warn!("plugins: não deu para ler os plugins aprovados: {e}");
                 return;
@@ -508,7 +596,7 @@ impl Hosts {
     /// quedas e o `crashed`, e reconcilia, o que sobe de novo o plugin que roda com o daemon (o sob demanda
     /// volta na próxima chamada). Quem chama confere antes que ele está ligado e aprovado.
     pub async fn restart(self: &Arc<Self>, id: &str) {
-        if !self.started.load(Ordering::SeqCst) || self.closing.load(Ordering::SeqCst) {
+        if self.closing.load(Ordering::SeqCst) {
             return;
         }
         {
@@ -590,7 +678,7 @@ impl Hosts {
             // Uma falha passageira ao subir (credencial indisponível) conta como queda: tenta de novo com
             // espera, até o teto de quedas, em vez de travar o plugin até desligar e ligar.
             let end = match self.spawn_process(&host, &mut stop).await {
-                Ok((child, peer)) => self.run_session(&host, child, peer, &mut stop).await,
+                Ok((body, peer)) => self.run_session(&host, body, peer, &mut stop).await,
                 Err(LaunchError::Blocked(reason)) => return self.set(&host, Runtime::Blocked(reason), None),
                 Err(LaunchError::Failed(reason)) => return self.set(&host, Runtime::Crashed(reason), None),
                 Err(LaunchError::Transient(reason)) => End::Crashed(reason),
@@ -646,8 +734,11 @@ impl Hosts {
         self: &Arc<Self>,
         host: &Arc<Host>,
         stop: &mut watch::Receiver<bool>,
-    ) -> Result<(Child, Peer), LaunchError> {
+    ) -> Result<(Body, Peer), LaunchError> {
         let plugin = host.plugin.lock().unwrap().clone();
+        if plugin.embedded {
+            return self.start_embedded(host, &plugin, stop).await;
+        }
         let trusted = cfg!(windows) && plugin.windows_trusted && plugin.digest.is_some();
         let check = self.options.availability;
         match tokio::task::spawn_blocking(check).await {
@@ -691,17 +782,8 @@ impl Hosts {
                 }
             }
         });
-        let handler = Arc::new(PluginHandler {
-            in_hook: host.in_hook.clone(),
-            hosts: Arc::downgrade(self),
-            policy: Arc::new(plugin.extensions.clone()),
-            limits: plugin.extensions.limits.clone(),
-            plugin_id: plugin.manifest.id.clone(),
-            caller: caller_for(&plugin),
-            log: host.log.clone(),
-        });
         let log = host.log.clone();
-        let mut peer = rpc::start(stdout, stdin, handler, Arc::new(move |line| log.host(&line)));
+        let mut peer = rpc::start(stdout, stdin, self.handler(host, &plugin), Arc::new(move |line| log.host(&line)));
         let mode = if trusted { "sem sandbox, por autorização no Windows" } else { "no sandbox" };
         host.log.host(&format!("processo aberto {mode} (pid {})", child.id().unwrap_or_default()));
         peer.metrics = self.metrics.lock().unwrap().entry(host.id.clone()).or_default().clone();
@@ -723,7 +805,7 @@ impl Hosts {
             .and_then(|v| super::protocol::negotiate(&v))) {
             Some(Ok(protocol)) => {
                 peer.protocol = protocol;
-                Ok((child, peer))
+                Ok((Body::Process(Box::new(child)), peer))
             }
             None => {
                 peer.close("encerrado pelo hospedeiro durante o initialize");
@@ -738,7 +820,62 @@ impl Hosts {
         }
     }
 
-    async fn run_session(self: &Arc<Self>, host: &Arc<Host>, mut child: Child, peer: Peer, stop: &mut watch::Receiver<bool>) -> End {
+    fn handler(self: &Arc<Self>, host: &Arc<Host>, plugin: &ApprovedPlugin) -> Arc<PluginHandler> {
+        Arc::new(PluginHandler {
+            in_hook: host.in_hook.clone(),
+            hosts: Arc::downgrade(self),
+            policy: Arc::new(plugin.extensions.clone()),
+            limits: plugin.extensions.limits.clone(),
+            plugin_id: plugin.manifest.id.clone(),
+            caller: caller_for(plugin),
+            log: host.log.clone(),
+        })
+    }
+
+    /// Sobe um plugin que já vem com o app, pelo mesmo protocolo ([`super::embedded`]).
+    async fn start_embedded(
+        self: &Arc<Self>,
+        host: &Arc<Host>,
+        plugin: &ApprovedPlugin,
+        stop: &mut watch::Receiver<bool>,
+    ) -> Result<(Body, Peer), LaunchError> {
+        let failed = LaunchError::Failed;
+        let embedded = super::embedded::get(&plugin.manifest.id).ok_or_else(|| failed("plugin desconhecido".into()))?;
+        let (output, input, ended) = super::embedded::start(embedded).map_err(|e| failed(format!("não deu para abrir a thread: {e}")))?;
+        let log = host.log.clone();
+        let mut peer = rpc::start(output, input, self.handler(host, plugin), Arc::new(move |line| log.host(&line)));
+        peer.metrics = self.metrics.lock().unwrap().entry(host.id.clone()).or_default().clone();
+        let mut body = Body::Embedded { ended, over: false };
+        let init = json!({
+            "protocol": super::protocol::offer(),
+            "api": plugin.manifest.api,
+            "plugin": { "id": plugin.manifest.id, "version": plugin.manifest.version },
+            "config": plugin.config,
+            "data_dir": "",
+        });
+        let reply = tokio::select! {
+            reply = peer.request("initialize", init, self.options.timings.init) => Some(reply),
+            _ = stop.wait_for(|s| *s) => None,
+        };
+        let Some(reply) = reply else {
+            peer.close("encerrado pelo hospedeiro durante o initialize");
+            body.stop(self.options.timings.stop_grace).await;
+            return Err(LaunchError::Stopped);
+        };
+        match reply.map_err(|e| e.message).and_then(|v| super::protocol::negotiate(&v)) {
+            Ok(protocol) => {
+                peer.protocol = protocol;
+                Ok((body, peer))
+            }
+            Err(reason) => {
+                peer.close(reason.clone());
+                body.stop(self.options.timings.stop_grace).await;
+                Err(failed(format!("o initialize falhou: {reason}")))
+            }
+        }
+    }
+
+    async fn run_session(self: &Arc<Self>, host: &Arc<Host>, mut body: Body, peer: Peer, stop: &mut watch::Receiver<bool>) -> End {
         let t = self.options.timings.clone();
         host.touch();
         *host.catalog.lock().unwrap() = None;
@@ -754,7 +891,7 @@ impl Hosts {
         let end = loop {
             let idle_at = tokio::time::Instant::from_std(*host.last_used.lock().unwrap() + t.idle);
             tokio::select! {
-                status = child.wait() => break End::Crashed(exit_reason(status)),
+                reason = body.wait() => break End::Crashed(reason),
                 reason = peer.closed() => break End::Crashed(reason),
                 _ = async { let _ = stop.wait_for(|s| *s).await; } => break End::Stopped,
                 _ = tokio::time::sleep_until(idle_at), if !host.always_on => {
@@ -769,8 +906,8 @@ impl Hosts {
         };
         // A saída fecha junto com o fim do processo: se ele saiu, o código diz mais que o motivo da conexão.
         let end = match end {
-            End::Crashed(reason) => match tokio::time::timeout(Duration::from_millis(500), child.wait()).await {
-                Ok(status) => End::Crashed(exit_reason(status)),
+            End::Crashed(reason) => match tokio::time::timeout(Duration::from_millis(500), body.wait()).await {
+                Ok(exit) => End::Crashed(exit),
                 Err(_) => End::Crashed(reason),
             },
             other => other,
@@ -784,7 +921,7 @@ impl Hosts {
             let _ = peer.request("shutdown", Value::Null, t.shutdown).await;
         }
         peer.close("encerrado pelo hospedeiro");
-        stop_plugin(&mut child, t.stop_grace).await;
+        body.stop(t.stop_grace).await;
         end
     }
 
@@ -839,7 +976,8 @@ impl Hosts {
     /// O hospedeiro de um plugin ligado, aprovado e que contribui `what` (cria se ainda não existe).
     async fn demand_host(self: &Arc<Self>, id: &str, what: Demand) -> Result<Arc<Host>, String> {
         let _guard = self.sync_lock.lock().await;
-        if !self.started.load(Ordering::SeqCst) || self.closing.load(Ordering::SeqCst) {
+        let runs = self.started.load(Ordering::SeqCst) || super::embedded::get(id).is_some();
+        if !runs || self.closing.load(Ordering::SeqCst) {
             return Err("os plugins não rodam neste daemon".into());
         }
         let (registry, manager, owned) = (self.registry.clone(), self.manager.clone(), id.to_owned());
@@ -851,8 +989,8 @@ impl Hosts {
         let contributes = &plugin.manifest.contributes;
         match what {
             Demand::Tools if !contributes.tools => return Err(format!("o plugin {id} não oferece ferramentas")),
-            Demand::WorkItems if contributes.work_items.is_none() => {
-                return Err(format!("o plugin {id} não é fonte de work items"));
+            Demand::Provider if plugin.manifest.provides.is_none() => {
+                return Err(format!("o plugin {id} não é um provedor"));
             }
             _ => {}
         }
@@ -905,39 +1043,8 @@ impl Hosts {
         self.demand_host(id, Demand::Tools).await
     }
 
-    /// As fontes de work items que valem agora: plugins ligados, aprovados, com `contributes.work_items` e
-    /// não bloqueados (sem sandbox, nada roda), como `(id, rótulo)`. Vazio se os plugins não rodam aqui.
-    pub(crate) async fn work_item_sources(self: &Arc<Self>, project: &str) -> Vec<(String, String)> {
-        if !self.started.load(Ordering::SeqCst) || self.closing.load(Ordering::SeqCst) {
-            return Vec::new();
-        }
-        let (registry, manager) = (self.registry.clone(), self.manager.clone());
-        let approved = match tokio::task::spawn_blocking(move || registry.approved(&manager)).await {
-            Ok(Ok(list)) => list,
-            _ => return Vec::new(),
-        };
-        let with_source: Vec<_> = approved
-            .into_iter()
-            .filter(|p| !cfg!(windows) || p.windows_trusted)
-            .filter(|p| p.extensions.project(Some(project)).is_ok())
-            .filter_map(|p| p.manifest.contributes.work_items.map(|w| (p.manifest.id, w.label)))
-            .collect();
-        if with_source.is_empty() {
-            return with_source;
-        }
-        // O teste do sandbox fica guardado depois da primeira vez.
-        let sandbox = tokio::task::spawn_blocking(self.options.availability).await;
-        if !cfg!(windows) && !matches!(sandbox, Ok(Availability::Ready { .. })) {
-            return Vec::new();
-        }
-        with_source
-            .into_iter()
-            .filter(|(id, _)| !matches!(self.runtime(id), Some(Runtime::Blocked(_))))
-            .collect()
-    }
-
-    /// Um pedido `work_items/*` ao plugin (sobe o sob demanda), com prazo.
-    pub(crate) async fn work_items_request(
+    /// Um pedido do contrato dos provedores ao plugin (sobe o sob demanda), com prazo.
+    pub(crate) async fn provider_request(
         self: &Arc<Self>,
         id: &str,
         method: &str,
@@ -947,7 +1054,7 @@ impl Hosts {
         // Um prazo só para o pedido inteiro, contando a subida do plugin sob demanda.
         let deadline = tokio::time::Instant::now() + timeout;
         let expired = || RpcError::new(rpc::TIMEOUT, format!("o plugin {id} não respondeu a tempo"));
-        let host = self.demand_host(id, Demand::WorkItems).await.map_err(|e| RpcError::new(rpc::REFUSED, e))?;
+        let host = tokio::time::timeout_at(deadline, self.demand_host(id, Demand::Provider)).await.map_err(|_| expired())?.map_err(|e| RpcError::new(rpc::REFUSED, e))?;
         let _call = host.begin_call();
         let peer = tokio::time::timeout_at(deadline, self.ensure_running(&host))
             .await
@@ -958,10 +1065,121 @@ impl Hosts {
             return Err(expired());
         }
         let mut params = params;
-        if let Some(config) = host.project_config(&params["project"]["id"]).map_err(|e| RpcError::new(rpc::REFUSED, e))? {
-            params["config"] = config;
+        // O usuário pode ter acabado de entrar, ou de trocar de conta: testar e publicar usam a de agora.
+        if matches!(method, "account/test" | "pulls/publish") {
+            self.logins.forget(id);
+        }
+        // `config` já vem no teste de uma configuração ainda não salva. Sem projeto no pedido, vale a do `initialize`: quem
+        // confere o repositório é `PluginProviders::call`.
+        if params["config"].is_null() && !params["project"].is_null() {
+            let config = host.project_config(&params["project"]["id"]).map_err(|e| RpcError::new(rpc::REFUSED, e))?;
+            match config {
+                Some(config) => params["config"] = config,
+                None => drop(params.as_object_mut().and_then(|p| p.remove("config"))),
+            }
         }
         peer.request(method, params, timeout).await
+    }
+
+    /// O login de um plugin que já vem com o app para um domínio. `None`: o domínio não é dele.
+    pub(super) async fn login(
+        &self,
+        embedded: &super::embedded::Embedded,
+        (host, path): (&str, &str),
+        config: &Map<String, Value>,
+        tries: &mut super::embedded::Tries,
+    ) -> Option<Result<super::embedded::Authorization, String>> {
+        match self.options.login {
+            Some(_) if tries.count() > 0 => Some(Err("sem outro login".into())),
+            Some(token) if !(embedded.official.auth)(host, config).is_empty() => Some(Ok(super::embedded::Authorization(token.to_owned()))),
+            Some(_) => None,
+            None => self.logins.get(embedded, (host, path), config, tries).await,
+        }
+    }
+
+    /// `http/request`: confere o domínio, põe a credencial e manda ([`super::http`]).
+    async fn http_request(&self, id: &str, policy: &super::extensions::Extensions, params: Value) -> Result<Value, RpcError> {
+        use super::http::{self, Credential, Scheme};
+        let request: http::Request =
+            serde_json::from_value(params).map_err(|e| RpcError::new(rpc::INVALID_PARAMS, format!("pedido inválido: {e}")))?;
+        let refused = |why: String| RpcError::new(rpc::REFUSED, why);
+        let target = http::check(&request)?;
+        let host = target.1.host_str().unwrap_or_default().to_owned();
+        if let Some(embedded) = super::embedded::get(id) {
+            return self.embedded_request(embedded, &request, target, &host).await;
+        }
+        let grant = policy.http.iter().find(|g| g.host == host);
+        for last in [false, true] {
+            let credential = {
+                let grant = grant.ok_or_else(|| refused(format!("{host} não está liberado em Acessos e extensões")))?;
+                match &grant.auth {
+                    None => None,
+                    Some(auth) => {
+                        let value = self.credentials().get(&auth.source).await.map_err(|_| refused(format!("credencial de {host} indisponível")))?;
+                        Some(match &auth.scheme {
+                            Scheme::Bearer => Credential { header: "authorization".into(), value: super::embedded::Authorization(format!("Bearer {value}")) },
+                            Scheme::Basic => {
+                                let (user, password) = value.split_once(':').unwrap_or(("", &value));
+                                Credential { header: "authorization".into(), value: super::embedded::Authorization(http::basic(user, password)) }
+                            }
+                            Scheme::Header(name) => Credential { header: name.clone(), value: super::embedded::Authorization(value) },
+                        })
+                    }
+                }
+            };
+            let call = http::prepare(&request, target.clone(), credential.as_ref(), false, &self.files, id)?;
+            let answer = (self.options.http)(call).await.map_err(|e| RpcError::new(rpc::INTERNAL, e))?;
+            // O login guardado pode ter vencido: resolve de novo, uma vez.
+            if answer.status == 401 && credential.is_some() && !last {
+                if let Some(auth) = grant.and_then(|g| g.auth.as_ref()) {
+                    self.credentials().invalidate(&auth.source);
+                }
+                continue;
+            }
+            return Ok(http::reply(answer, request.save, &self.files, id));
+        }
+        unreachable!("a segunda volta sempre responde")
+    }
+
+    /// O pedido de um oficial. O login que o serviço recusa dá lugar ao seguinte (outro tenant do `az`, ou o mesmo, que a CLI
+    /// acabou de renovar), até acabarem: aí vale a resposta do serviço.
+    async fn embedded_request(
+        &self,
+        embedded: &super::embedded::Embedded,
+        request: &super::http::Request,
+        target: (reqwest::Method, reqwest::Url),
+        host: &str,
+    ) -> Result<Value, RpcError> {
+        use super::http::{self, Credential};
+        let id = embedded.manifest.id.as_str();
+        let mut tries = super::embedded::Tries::default();
+        let mut answer = None;
+        while tries.count() < MAX_LOGINS {
+            let config = self.snapshot().configs.get(id).cloned().unwrap_or_default();
+            let value = match self.login(embedded, (host, target.1.path()), &config, &mut tries).await {
+                None => return Err(RpcError::new(rpc::REFUSED, format!("{host} não é um domínio deste plugin"))),
+                Some(Ok(value)) => value,
+                Some(Err(_)) if answer.is_some() => break,
+                Some(Err(why)) => return Err(RpcError::new(rpc::REFUSED, why)),
+            };
+            let credential = Credential { header: "authorization".into(), value: value.clone() };
+            let call = http::prepare(request, target.clone(), Some(&credential), true, &self.files, id)?;
+            let got = {
+                // Só durante o envio, e um teto por plugin: a espera por um login não segura os outros.
+                let turns = self.embedded_http.lock().unwrap().entry(embedded.manifest.id.clone())
+                    .or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(EMBEDDED_HTTP))).clone();
+                let _turn = turns.acquire_owned().await.map_err(|_| RpcError::new(rpc::CLOSED, "o daemon está encerrando"))?;
+                (self.options.http)(call).await.map_err(|e| RpcError::new(rpc::INTERNAL, e))?
+            };
+            let done = !(embedded.official.refused)(got.status);
+            answer = Some(got);
+            if done {
+                break;
+            }
+            tries.refuse(value);
+        }
+        let answer = answer.ok_or_else(|| RpcError::new(rpc::INTERNAL, "sem resposta"))?;
+        Ok(http::reply(answer, request.save, &self.files, id))
     }
 
     /// Um aviso no log do plugin (o que o hospedeiro descartou do que ele mandou, por exemplo).
@@ -1275,6 +1493,13 @@ pub fn caller_for(plugin: &ApprovedPlugin) -> Caller {
     }
 }
 
+/// Pedidos de um oficial na fila ao mesmo tempo.
+const EMBEDDED_INCOMING: usize = 512;
+/// Quantos de cada um saem para a rede juntos.
+const EMBEDDED_HTTP: usize = 16;
+/// Logins tentados num pedido antes de desistir.
+const MAX_LOGINS: usize = 8;
+
 /// O que o plugin pede ao daemon: `api` (pela ponte) e `log`.
 struct PluginHandler {
     in_hook: Arc<tokio::sync::Mutex<()>>,
@@ -1298,8 +1523,21 @@ impl PluginHandler {
 }
 
 impl Handler for PluginHandler {
+    /// Os oficiais atendem o app inteiro (telas, vigias, bots): o que passa do teto espera a vez em `http_request`.
+    fn max_incoming(&self) -> usize {
+        if super::embedded::get(&self.plugin_id).is_some() { EMBEDDED_INCOMING } else { rpc::MAX_INCOMING }
+    }
+
     fn request(&self, method: String, params: Value) -> BoxFuture<'static, Result<Value, RpcError>> {
         match method.as_str() {
+            "http/request" => {
+                let hosts = self.hosts.upgrade();
+                let (policy, id) = (self.policy.clone(), self.plugin_id.clone());
+                Box::pin(async move {
+                    let hosts = hosts.ok_or_else(|| RpcError::new(rpc::CLOSED, "o daemon está encerrando"))?;
+                    hosts.http_request(&id, &policy, params).await
+                })
+            }
             "https/get" => {
                 let limits = self.limits.clone();
                 Box::pin(async move {

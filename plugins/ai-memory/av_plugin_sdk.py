@@ -33,6 +33,11 @@ CLOSED = -32000  # a conexão fechou antes da resposta
 TIMEOUT = -32001  # o outro lado não respondeu no prazo
 BUSY = -32002  # pedidos demais ao mesmo tempo
 REFUSED = -32003  # a ponte recusou o pedido `api`
+# Respostas de um provedor (`docs/referencia/provedores.md`).
+INVALID = 400  # um estado que o item não aceita, uma configuração incompleta
+NOT_FOUND = 404  # o item, o repositório ou o pull request não existe
+CONFLICT = 409  # o destino mudou desde que a operação começou
+DISABLED = 410  # o recurso está desligado no serviço (as issues de um repositório)
 
 # Prazo de um pedido `api` (o da ponte é 330 s).
 API_TIMEOUT = 340.0
@@ -183,6 +188,15 @@ class Context:
 
     def https_get(self, url):
         return self._request("https/get", {"url": url})
+
+    def http(self, method, url, headers=None, json=None, save=False):
+        """Um pedido HTTPS a um domínio liberado em ``http`` (Acessos e extensões). A credencial é posta pelo daemon, e o
+        plugin não a vê. ``json``: o corpo; um ``{"$file": id}`` vira o conteúdo do arquivo em base64. ``save``: a resposta
+        fica num arquivo do daemon. Devolve ``{"status": ..., "text": ..., "file": ...}``."""
+        params = {"method": method, "url": url, "headers": headers or {}, "save": save}
+        if json is not None:
+            params["json"] = json
+        return self._request("http/request", params)
 
     def _request(self, method, params):
         with self._pending_lock:

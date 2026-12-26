@@ -316,7 +316,7 @@ A chave do Artificial Analysis é exclusiva do provedor e exige recadastro em Be
 
 ## Integrações
 
-A seção **GitHub e Azure DevOps** agrupa as preferências de repositórios e work items.
+A seção **Integrações** agrupa as preferências de repositórios e work items.
 **Benchmarks**, **Webhooks** e **Plugins** têm entradas próprias na lateral. O Code Index fica no cartão do plugin no Linux e tem entrada própria no Windows.
 
 | Opção | Valores | Padrão | O que faz |
@@ -325,7 +325,7 @@ A seção **GitHub e Azure DevOps** agrupa as preferências de repositórios e w
 | **Intervalo de atualização do GitHub** | 1, 5, 10, 15, 30 min | 5 min | frequência de atualização na visão geral e na tela do projeto |
 | **Encurtar os títulos dos work items** | Ligado, Desligado | Ligado | ver [Janela Work items](../guias/integracoes/github.md#janela-work-items) |
 | **Tags que indicam bloqueio** | texto, separado por vírgula | `blocked, bloqueado, bloqueada, impedido, impedida` | destaca o item na janela Work items; vale também a tag que começa com uma delas (`bloqueado-externo`) |
-| GitHub e Azure DevOps **(daemon)** | | | ver [GitHub](../guias/integracoes/github.md) e [Azure DevOps](../guias/integracoes/azure-devops.md) |
+| Provedores **(daemon)** | | | ver [GitHub](../guias/integracoes/github.md) e [Azure DevOps](../guias/integracoes/azure-devops.md) |
 | code-index **(daemon)** | | | ver [code-index](../guias/integracoes/code-index.md) |
 
 ## Tokens da API
@@ -403,7 +403,7 @@ deles leva a **Configurar**.
 - **Atenção**: cada problema encontrado, os erros primeiro, com **Ver**, que abre o grupo e destaca a linha.
   Entram: CLI com `AV_*_BIN` apontando para um caminho que não existe (a CLI que só falta no PATH não é
   problema, a não ser que falte todas), CLI que não responde a `--version`, `gh`/`az` sem login ou com
-  caminho errado, `az` sem a extensão `azure-devops`, editor não encontrado, sandbox dos plugins
+  caminho errado, editor não encontrado, sandbox dos plugins
   indisponível (menos no sistema sem sandbox), plugins com falha ou bloqueados, atualizações perdidas,
   linhas de log desconhecidas e benchmarks desatualizados.
 - **Grupos**, que abrem e fecham (pelo teclado também: o título é um botão). Um grupo com problema abre

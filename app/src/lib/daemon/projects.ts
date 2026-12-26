@@ -1,5 +1,5 @@
 import { QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type ContinuousPolicy, type IntegrationProvider, type IntegrationSettings, type Project, type ProjectDefaults } from "@/api";
+import { api, type ContinuousPolicy, type IntegrationProvider, type Project, type ProjectDefaults } from "@/api";
 import { itemHome } from "@/lib/work-item-sources";
 import { type ItemSource } from "@/lib/work-items";
 import { keys } from "./cache";
@@ -137,25 +137,11 @@ export function useSetWorkItemState() {
   });
 }
 
-/** Configuração das integrações (tela de configurações) e onde estão `gh` e `az`. */
-export function useIntegrationSettings(enabled: boolean) {
-  return useQuery({ queryKey: keys.integrationSettings, queryFn: api.integrationSettings, enabled, retry: false });
-}
-
-export function useSaveIntegrationSettings() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (settings: IntegrationSettings) => api.saveIntegrationSettings(settings),
-    onSuccess: (settings) => {
-      // O formulário volta a mostrar o cache ao salvar: com o valor gravado já nele, não pisca o antigo até o
-      // refetch (e uma edição nesse intervalo não parte do valor velho).
-      qc.setQueryData<Awaited<ReturnType<typeof api.integrationSettings>>>(keys.integrationSettings, (old) => old && { ...old, settings });
-      void qc.invalidateQueries({ queryKey: keys.integrationSettings });
-      // As fontes e as listas dos projetos dependem da configuração.
-      void qc.invalidateQueries({ queryKey: ["integrations"] });
-      qc.removeQueries({ queryKey: ["work-items"] });
-    },
-  });
+/** A configuração de um provedor mudou, ou ele foi ligado ou desligado: tudo o que veio dele é relido. */
+export function invalidateProviders(qc: QueryClient) {
+  for (const queryKey of [keys.providers, keys.repoStatus, ["integrations"], ["work-items"], ["work-item"], ["system-tools"]]) {
+    void qc.invalidateQueries({ queryKey });
+  }
 }
 
 export function invalidateProjects(qc: QueryClient) {
@@ -165,7 +151,7 @@ export function invalidateProjects(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: ["board"] });
   void qc.invalidateQueries({ queryKey: ["board-counts"] });
   void qc.invalidateQueries({ queryKey: keys.counts });
-  void qc.cancelQueries({ queryKey: keys.githubStatus }).then(() => qc.invalidateQueries({ queryKey: keys.githubStatus }));
+  void qc.cancelQueries({ queryKey: keys.repoStatus }).then(() => qc.invalidateQueries({ queryKey: keys.repoStatus }));
   // A pasta que virou projeto sai das sugestões do assistente.
   void qc.invalidateQueries({ queryKey: keys.sessionFolders });
   return qc.invalidateQueries({ queryKey: keys.projects });

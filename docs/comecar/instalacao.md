@@ -15,7 +15,7 @@ desktop. Esta página lista o que precisa estar instalado e como compilar e inst
 | XWayland (só Linux com Wayland) | o app desktop, que roda em X11 ([O app não abre no Linux](daemon-e-app.md#o-app-não-abre-no-linux)) |
 | Visual Studio Build Tools com C++ + CMake e Ninja (só Windows) | compilar no Windows (o libgit2, o SQLite e o wrapper do CEF são compilados junto) |
 | `gh` logado (opcional) | integração com o GitHub |
-| `az` com a extensão `azure-devops`, logado (opcional) | integração com o Azure DevOps |
+| `az` logado (opcional) | integração com o Azure DevOps |
 
 Se uma CLI não estiver no `PATH`, aponte o binário com `AV_CLAUDE_BIN`, `AV_CODEX_BIN`, `AV_OMP_BIN` ou `AV_AGY_BIN`
 (veja [Ambiente](../referencia/ambiente.md)). `av agents` mostra quais CLIs o daemon encontrou.

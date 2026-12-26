@@ -162,10 +162,10 @@ disso o disparo fica no **Histórico** do bot com o motivo, e o PR é tentado de
 como dado, num bloco à parte, nunca como instrução: no lugar da variável fica só uma referência ao bloco.
 
 **Eventos de PR.** A vigia (`AV_BOT_PR_WATCH_SECS`, ver [Variáveis de ambiente](../../referencia/ambiente.md))
-lista pelo `gh` os PRs abertos dos projetos de origem dos vínculos de cada bot que tem um gatilho ligado. Ao ligar
+lista os PRs abertos dos projetos de origem dos vínculos de cada bot que tem um gatilho ligado. Ao ligar
 um gatilho, os PRs que já estavam abertos **não** disparam: a primeira volta só registra o que existe. O que já foi
 visto fica gravado, e reiniciar o daemon não repete nada. A mesma combinação de bot, gatilho, PR e commit abre uma
-tarefa só. Precisa do [`gh`](../integracoes/github.md) com login; só GitHub.
+tarefa só. Precisa de um provedor de [pull requests](../../referencia/provedores.md#capacidades) ligado, como o [GitHub](../integracoes/github.md).
 
 **Tarefa que falhou.** O daemon acompanha as tarefas em andamento e dispara quando uma delas falha; a que já tinha
 falhado antes (e que você fixa ou renomeia depois) não dispara, nem a interrompida pela parada do daemon. Com

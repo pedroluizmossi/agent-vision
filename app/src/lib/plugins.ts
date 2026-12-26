@@ -2,6 +2,7 @@
 // lista (`lib/daemon.ts`); mudança na pasta não é avisada: as mutações daqui e o botão Recarregar releem.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
+import { invalidateProviders } from "@/lib/daemon/projects";
 import { useLastError } from "@/lib/mutation-state";
 import { api, type ApiScope, type PluginInfo, type PluginManifest, type PluginPermissions } from "@/api";
 
@@ -29,6 +30,7 @@ function useListUpdate() {
   return (plugin: PluginInfo) => {
     qc.setQueryData<PluginInfo[]>(KEY, (list) => list?.map((p) => (p.id === plugin.id ? plugin : p)));
     void qc.invalidateQueries({ queryKey: KEY });
+    invalidateProviders(qc);
   };
 }
 
@@ -97,6 +99,7 @@ export function useSavePluginConfig(id: string) {
     onSuccess: (config) => {
       qc.setQueryData([...KEY, id, "config"], config);
       invalidatePluginSurfaces(qc, id);
+      invalidateProviders(qc);
     },
   });
 }

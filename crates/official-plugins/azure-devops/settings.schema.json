@@ -1,0 +1,22 @@
+{
+  "fields": [
+    { "key": "work_items", "label": "Listar os work items dos projetos", "type": "boolean", "default": true },
+    { "key": "board", "label": "Link do board", "type": "text", "default": "",
+      "description": "Cole o endereço do board, como https://dev.azure.com/org/Projeto/_boards/board/t/Time/Stories. A organização, o projeto e o time do endereço valem sobre os campos abaixo." },
+    { "key": "organization", "label": "Organização", "type": "text", "default": "",
+      "description": "https://dev.azure.com/org. Só sem o link do board. Vazio: a do remote do git." },
+    { "key": "project", "label": "Projeto", "type": "text", "default": "" },
+    { "key": "team", "label": "Time", "type": "text", "default": "",
+      "description": "O time cujo board vale. Vazio: o projeto inteiro." },
+    { "key": "backlog", "label": "Nível do backlog", "type": "select", "default": "auto",
+      "options": [
+        { "value": "auto", "label": "O do link, ou todos" },
+        { "value": "all", "label": "Todos os tipos" },
+        { "value": "requirements", "label": "Histórias e requisitos" },
+        { "value": "features", "label": "Features" },
+        { "value": "epics", "label": "Epics" }
+      ] },
+    { "key": "assigned_to_me", "label": "Só os atribuídos a mim", "type": "boolean", "default": false },
+    { "key": "current_sprint", "label": "Só a sprint atual do time", "type": "boolean", "default": false }
+  ]
+}

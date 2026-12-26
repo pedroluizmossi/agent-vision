@@ -1,12 +1,17 @@
 //! Cadastro de bots, execução manual e gatilhos automáticos.
 
+mod provider;
+
 use std::collections::HashMap;
+use std::sync::Arc;
 use av_core::bots::{events::PullFire, Bot, BotEventKind, BotInput, BotLinkInput, BotRunInput, BotTriggerInput, LinkEdit, PullRef, RunSource, TriggerAction, TriggerEvent};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use av_core::{AgentKind, Autonomy, Manager, ManagerError, PresetInput, Project, Store};
+use av_core::providers::pulls::RepoId;
 use chrono::Utc;
+use provider::Fake;
 use uuid::Uuid;
 
 fn fake_claude(body: &str) -> PathBuf {
@@ -16,6 +21,8 @@ fn fake_claude(body: &str) -> PathBuf {
 }
 
 fn manager() -> Manager {
+    // As regras de endereço dos provedores, que dizem onde mora cada item.
+    Fake::new();
     let bin = fake_claude(r#"echo '{"type":"result","subtype":"success","result":"ok"}'"#);
     Manager::with_binaries(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, bin)])).unwrap()
 }
@@ -71,7 +78,7 @@ fn input(mgr: &Manager, name: &str, links: Vec<BotLinkInput>) -> BotInput {
 }
 
 fn pull(number: u32) -> PullRef {
-    PullRef { owner: "acme".into(), repo: "api".into(), number }
+    PullRef::new(&RepoId { provider: "github".parse().unwrap(), host: "github.com".into(), owner: "acme".into(), repo: "api".into() }, number)
 }
 
 fn preset(mgr: &Manager, name: &str, autonomy: Autonomy) -> av_core::Preset {
@@ -211,53 +218,6 @@ async fn wait_settled(mgr: &Manager, id: Uuid) {
     .expect("tarefa não terminou a tempo");
 }
 
-struct FakeGh {
-    dir: PathBuf,
-    program: PathBuf,
-}
-
-/// A chave de uma chamada: os argumentos juntos por espaço, com o que não é letra ou número trocado por `_`.
-fn gh_key(args: &str) -> String {
-    args.bytes().map(|b| if b.is_ascii_alphanumeric() { b as char } else { '_' }).take(200).collect()
-}
-
-impl FakeGh {
-    fn new() -> Self {
-        let dir = folder();
-        std::fs::create_dir_all(dir.join("r")).unwrap();
-        let root = av_fake_cli::sh_path(&dir);
-        let program = av_fake_cli::sh(&dir.join("gh"), &format!(
-            r#"dir='{root}'
-printf '%s\n' "$*" >> "$dir/calls.log"
-case "$*" in *"--input -"*|*"--body-file -"*) cat >> "$dir/stdin.log"; printf '\n' >> "$dir/stdin.log";; esac
-key=$(printf '%s' "$*" | tr -c 'A-Za-z0-9' '_' | cut -c1-200)
-if [ -f "$dir/r/$key" ]; then cat "$dir/r/$key"; exit 0; fi
-if [ -f "$dir/r/$key.err" ]; then cat "$dir/r/$key.err" >&2; exit 1; fi
-echo "gh falso: sem resposta para $*" >&2
-exit 1"#
-        ));
-        Self { dir, program }
-    }
-
-    fn respond(&self, args: &str, body: &str) {
-        let key = gh_key(args);
-        let _ = std::fs::remove_file(self.dir.join("r").join(format!("{key}.err")));
-        std::fs::write(self.dir.join("r").join(key), body).unwrap();
-    }
-
-    fn calls(&self) -> Vec<String> {
-        std::fs::read_to_string(self.dir.join("calls.log")).unwrap_or_default().lines().map(str::to_owned).collect()
-    }
-
-    /// A chamada falha com `text` no stderr.
-    fn fail(&self, args: &str, text: &str) {
-        let key = gh_key(args);
-        let _ = std::fs::remove_file(self.dir.join("r").join(&key));
-        std::fs::write(self.dir.join("r").join(format!("{key}.err")), text).unwrap();
-    }
-
-}
-
 #[tokio::test]
 async fn execucao_do_bot_leva_missao_vinculos_e_meta_e_pausado_so_aceita_o_pedido_manual() {
     let Setup { mgr, source, docs, bot } = setup();
@@ -341,17 +301,16 @@ async fn execucao_do_bot_leva_missao_vinculos_e_meta_e_pausado_so_aceita_o_pedid
     }
 }
 
-/// Um projeto `api` (remote `acme/api`) e `docs`, num banco em arquivo, com o `gh` falso e um bot com gatilhos de
+/// Um projeto `api` (remote `acme/api`) e `docs`, num banco em arquivo, com o provedor falso e um bot com gatilhos de
 /// Os gatilhos pull_opened e pull_updated abrem execuções.
 struct Triggered {
     db: PathBuf,
-    gh: FakeGh,
+    fake: Fake,
     bot: Bot,
     bin: PathBuf,
 }
 
-const LIST_OPEN: &str =
-    "pr list --repo acme/api --state open --search sort:updated-desc --json number,title,url,headRefOid,createdAt,updatedAt,state --limit 30";
+const LIST_OPEN: &str = "pulls/list open";
 
 fn triggered() -> (Manager, Triggered) {
     triggered_with(av_core::Limits::default())
@@ -361,8 +320,8 @@ fn triggered_with(limits: av_core::Limits) -> (Manager, Triggered) {
     let db = folder().join("av.db");
     let bin = fake_claude(r#"echo '{"type":"result","subtype":"success","result":"ok"}'"#);
     let mgr = Manager::with_limits(Store::open(&db).unwrap(), HashMap::from([(AgentKind::ClaudeCode, bin.clone())]), limits).unwrap();
-    let gh = FakeGh::new();
-    mgr.set_bot_gh(Some(gh.program.clone()));
+    let fake = Fake::new();
+    mgr.providers().set_host(Arc::new(fake.clone()));
     let api = project(&mgr, &repo(Some("https://github.com/acme/api.git")), "api");
     let docs = project(&mgr, &repo(None), "docs");
     let trigger = |event, action, prompt: &str| BotTriggerInput { id: None, event, enabled: None, action, prompt: prompt.into() };
@@ -376,15 +335,12 @@ fn triggered_with(limits: av_core::Limits) -> (Manager, Triggered) {
             ..input(&mgr, "Revisor", vec![link(api.id, docs.id)])
         })
         .unwrap();
-    (mgr, Triggered { db, gh, bot, bin })
+    (mgr, Triggered { db, fake, bot, bin })
 }
 
-fn open_pulls(gh: &FakeGh, pulls: &[(u32, char)]) {
-    let list: Vec<serde_json::Value> = pulls
-        .iter()
-        .map(|(n, sha)| serde_json::json!({ "number": n, "title": format!("PR {n}"), "url": "", "headRefOid": sha.to_string().repeat(40), "updatedAt": "", "state": "OPEN" }))
-        .collect();
-    gh.respond(LIST_OPEN, &serde_json::Value::Array(list).to_string());
+fn open_pulls(fake: &Fake, pulls: &[(u32, char)]) {
+    let list: Vec<serde_json::Value> = pulls.iter().map(|(n, sha)| provider::pull(*n, "x", &sha.to_string().repeat(40))).collect();
+    fake.respond(LIST_OPEN, serde_json::json!({ "pulls": list }));
 }
 
 /// (evento, ação, número) do que disparou.
@@ -396,12 +352,12 @@ fn fired(fires: &[PullFire]) -> Vec<(TriggerEvent, u32)> {
 async fn gatilhos_de_pr_nao_disparam_na_primeira_volta_e_disparam_uma_vez_cada() {
     let (mgr, t) = triggered();
     // Primeira volta: os PRs que já estavam abertos só ficam registrados.
-    open_pulls(&t.gh, &[(1, 'a'), (2, 'b')]);
+    open_pulls(&t.fake, &[(1, 'a'), (2, 'b')]);
     assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty());
     assert!(mgr.bot_runs(t.bot.id, 10).unwrap().is_empty());
 
     // PR novo: dispara os dois gatilhos de `pull_opened`, uma vez.
-    open_pulls(&t.gh, &[(1, 'a'), (2, 'b'), (3, 'c')]);
+    open_pulls(&t.fake, &[(1, 'a'), (2, 'b'), (3, 'c')]);
     let fires = mgr.bot_watch_pulls(t.bot.id).await.unwrap();
     assert_eq!(fired(&fires), vec![(TriggerEvent::PullOpened, 3)]);
     let Ok(task) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
@@ -417,7 +373,7 @@ async fn gatilhos_de_pr_nao_disparam_na_primeira_volta_e_disparam_uma_vez_cada()
     assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty(), "o mesmo PR não dispara de novo");
 
     // Commit novo num PR visto: só `pull_updated`.
-    open_pulls(&t.gh, &[(1, 'd'), (2, 'b'), (3, 'c')]);
+    open_pulls(&t.fake, &[(1, 'd'), (2, 'b'), (3, 'c')]);
     let fires = mgr.bot_watch_pulls(t.bot.id).await.unwrap();
     assert_eq!(fired(&fires), vec![(TriggerEvent::PullUpdated, 1)]);
     let Ok(updated) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
@@ -433,7 +389,7 @@ async fn gatilhos_de_pr_nao_disparam_na_primeira_volta_e_disparam_uma_vez_cada()
     }
     drop(mgr);
     let mgr = Manager::with_binaries(Store::open(&t.db).unwrap(), HashMap::from([(AgentKind::ClaudeCode, t.bin.clone())])).unwrap();
-    mgr.set_bot_gh(Some(t.gh.program.clone()));
+    mgr.providers().set_host(Arc::new(t.fake.clone()));
     assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty());
     assert_eq!(mgr.bot_runs(t.bot.id, 10).unwrap().len(), runs.len());
 
@@ -445,19 +401,19 @@ async fn gatilhos_de_pr_nao_disparam_na_primeira_volta_e_disparam_uma_vez_cada()
         ..BotInput { name: "Revisor".into(), ..BotInput::default() }
     };
     mgr.save_bot(Some(t.bot.id), edit(false, t.bot.link_ids.clone())).unwrap();
-    open_pulls(&t.gh, &[(1, 'd'), (2, 'b'), (3, 'c'), (4, 'e')]);
+    open_pulls(&t.fake, &[(1, 'd'), (2, 'b'), (3, 'c'), (4, 'e')]);
     mgr.save_bot(Some(t.bot.id), edit(true, t.bot.link_ids.clone())).unwrap();
     assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty(), "o PR 4 abriu com o gatilho desligado");
-    open_pulls(&t.gh, &[(1, 'd'), (2, 'b'), (3, 'c'), (4, 'e'), (5, 'f')]);
+    open_pulls(&t.fake, &[(1, 'd'), (2, 'b'), (3, 'c'), (4, 'e'), (5, 'f')]);
     assert_eq!(fired(&mgr.bot_watch_pulls(t.bot.id).await.unwrap()).iter().map(|f| f.1).collect::<Vec<_>>(), vec![5]);
 
     // Tirar o vínculo esquece o repositório: devolvido, recomeça pela primeira volta (não dispara pelo passado).
     mgr.save_bot(Some(t.bot.id), edit(true, Vec::new())).unwrap();
     assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty());
-    open_pulls(&t.gh, &[(1, 'd'), (2, 'b'), (3, 'c'), (4, 'e'), (5, 'f'), (6, '9')]);
+    open_pulls(&t.fake, &[(1, 'd'), (2, 'b'), (3, 'c'), (4, 'e'), (5, 'f'), (6, '9')]);
     mgr.save_bot(Some(t.bot.id), edit(true, t.bot.link_ids.clone())).unwrap();
     assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty(), "o PR 6 abriu sem o vínculo");
-    open_pulls(&t.gh, &[(1, 'd'), (2, 'b'), (3, 'c'), (4, 'e'), (5, 'f'), (6, '9'), (7, '8')]);
+    open_pulls(&t.fake, &[(1, 'd'), (2, 'b'), (3, 'c'), (4, 'e'), (5, 'f'), (6, '9'), (7, '8')]);
     assert_eq!(fired(&mgr.bot_watch_pulls(t.bot.id).await.unwrap()).iter().map(|f| f.1).collect::<Vec<_>>(), vec![7]);
     for run in mgr.bot_runs(t.bot.id, 20).unwrap() {
         wait_settled(&mgr, run.id).await;
@@ -501,12 +457,12 @@ async fn execucao_sem_ninguem_olhando_fica_abaixo_do_teto_dos_vinculos_e_do_proj
 }
 
 #[tokio::test]
-async fn gatilho_pausado_ou_com_gh_falhando_nao_dispara() {
+async fn gatilho_pausado_ou_com_o_provedor_falhando_nao_dispara() {
     let (mgr, t) = triggered();
-    // O `gh` falha: nada dispara nem fica registrado.
-    t.gh.fail(LIST_OPEN, "gh: HTTP 502");
+    // O provedor falha: nada dispara nem fica registrado.
+    t.fake.fail(LIST_OPEN, av_core::integrations::IntegrationError::Service("502".into()));
     assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty());
-    open_pulls(&t.gh, &[(1, 'a')]);
+    open_pulls(&t.fake, &[(1, 'a')]);
     assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty(), "primeira volta de verdade");
     // Pausado: não lê o GitHub.
     let paused = BotInput {
@@ -517,10 +473,10 @@ async fn gatilho_pausado_ou_com_gh_falhando_nao_dispara() {
         ..BotInput { name: "Revisor".into(), ..BotInput::default() }
     };
     mgr.save_bot(Some(t.bot.id), paused).unwrap();
-    let calls = t.gh.calls().len();
-    open_pulls(&t.gh, &[(1, 'a'), (2, 'b')]);
+    let calls = t.fake.calls().len();
+    open_pulls(&t.fake, &[(1, 'a'), (2, 'b')]);
     assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty());
-    assert_eq!(t.gh.calls().len(), calls);
+    assert_eq!(t.fake.calls().len(), calls);
 }
 
 #[test]
@@ -720,9 +676,9 @@ async fn teto_por_hora_barra_as_execucoes_por_evento_e_nao_o_pedido_direto() {
 #[tokio::test]
 async fn pr_barrado_pelo_teto_nao_fica_lembrado_e_e_tentado_de_novo() {
     let (mgr, t) = triggered_with(av_core::Limits { bot_runs_per_hour: 1, ..av_core::Limits::default() });
-    open_pulls(&t.gh, &[(1, 'a')]);
+    open_pulls(&t.fake, &[(1, 'a')]);
     assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty());
-    open_pulls(&t.gh, &[(1, 'a'), (2, 'b'), (3, 'c')]);
+    open_pulls(&t.fake, &[(1, 'a'), (2, 'b'), (3, 'c')]);
     let fires = mgr.bot_watch_pulls(t.bot.id).await.unwrap();
     let runs: Vec<(u32, bool)> =
         fires.iter().filter(|f| f.event == TriggerEvent::PullOpened).map(|f| (f.pull.number, f.outcome.is_ok())).collect();
@@ -935,6 +891,22 @@ async fn issue_de_mesmo_numero_em_outro_repositorio_tambem_dispara() {
     assert_eq!(read("acme/site", &["40"]).len(), 1);
     assert!(read("acme/docs", &["12", "30", "40"]).is_empty(), "esta o trabalho contínuo iniciou");
     for run in mgr.bot_runs(bot.id, 20).unwrap() {
+        wait_settled(&mgr, run.id).await;
+    }
+}
+
+/// Desligar o plugin do provedor e religar não apaga o que já foi visto: o PR aberto no intervalo dispara.
+#[tokio::test]
+async fn provedor_religado_continua_de_onde_parou() {
+    let (mgr, t) = triggered();
+    open_pulls(&t.fake, &[(1, 'a')]);
+    assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty());
+    mgr.providers().set_host(Arc::new(t.fake.clone().without_github()));
+    open_pulls(&t.fake, &[(1, 'a'), (2, 'b')]);
+    assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty(), "desligado, nada é consultado");
+    mgr.providers().set_host(Arc::new(t.fake.clone()));
+    assert_eq!(fired(&mgr.bot_watch_pulls(t.bot.id).await.unwrap()), vec![(TriggerEvent::PullOpened, 2)]);
+    for run in mgr.bot_runs(t.bot.id, 10).unwrap() {
         wait_settled(&mgr, run.id).await;
     }
 }

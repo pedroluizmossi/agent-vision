@@ -17,6 +17,7 @@ import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
 import type { WorkIndex } from "@/lib/planned-work";
+import { providerOf } from "@/lib/providers";
 import { useUserSettings } from "@/lib/settings-context";
 import { commonPrefix, parseTags, shortTitle } from "@/lib/work-item-list";
 import { sourceBrand, sourceName } from "@/lib/work-item-sources";
@@ -160,7 +161,9 @@ export function Inbox({ inbox, keys, groups, collapsed, onGroup, kinds, allKinds
             )}
           </InputGroup>
           <div className="flex flex-wrap gap-1">
-            <Toggle pressed={view.mine} onPressedChange={(mine) => update({ mine })} className={cx(chip, view.mine ? on : off)}>{t("workItems.mine")}</Toggle>
+            {inbox.mine && (
+              <Toggle pressed={view.mine} onPressedChange={(mine) => update({ mine })} className={cx(chip, view.mine ? on : off)}>{t("workItems.mine")}</Toggle>
+            )}
             {inbox.sprint && (
               <Toggle pressed={view.sprint} onPressedChange={(sprint) => update({ sprint })} className={cx(chip, view.sprint ? on : off)}>{t("workItems.sprint")}</Toggle>
             )}
@@ -268,7 +271,7 @@ export function InboxCard({ entry, place, index, projects, runs, busy, targets, 
         context={context}
         parent={item.parent && short(item.parent.title).title}
         place={place}
-        showAssignees={!view.mine}
+        showAssignees={!view.mine || !providerOf(entry.provider)?.work_items.filters.includes("mine")}
         blockedTags={parseTags(settings.workItemBlockedTags)}
         now={now}
         summary={summary}

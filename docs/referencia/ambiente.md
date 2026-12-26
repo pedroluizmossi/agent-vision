@@ -87,7 +87,7 @@ O processo da CLI que fica aberto entre os turnos de uma tarefa (ver
 | -------- | ------ | --------- | -------------- |
 | `AV_CLAUDE_HOMES` | vazio | Pastas das contas do Claude Code, separadas por `:` (`;` no Windows), além da principal (`CLAUDE_CONFIG_DIR` ou `~/.claude`, a que as tarefas usam). Sem a variável, o daemon acha `~/.claude` e `~/.claude-*` que têm a pasta `projects`. | sim |
 | `AV_SESSION_SCAN_SECS` | `60` | Intervalo da indexação das sessões locais, em segundos; `0` desliga. | sim |
-| `AV_WORK_WATCH_SECS` | `300` | Intervalo da [vigia dos work items](../guias/integracoes/azure-devops.md#vigia-do-board), em segundos: relê o board de cada fonte embutida e avisa o que mudou (o item novo dispara os gatilhos `work_item_added` dos [bots](../guias/app/bots.md#eventos)). Mínimo `60`; `0` desliga. | sim |
+| `AV_WORK_WATCH_SECS` | `300` | Intervalo da [vigia dos work items](../guias/integracoes/azure-devops.md#vigia-do-board), em segundos: relê o board de cada fonte ligada e avisa o que mudou (o item novo dispara os gatilhos `work_item_added` dos [bots](../guias/app/bots.md#eventos)). Mínimo `60`; `0` desliga. | sim |
 | `AV_SESSION_WATCH_SECS` | `3` | Intervalo do laço que relê só as sessões locais mexidas nos últimos 10 min, para a tela da sessão, a lista e o mural acompanharem ao vivo; `0` desliga. | sim |
 
 ### Conexões
@@ -120,12 +120,13 @@ O processo da CLI que fica aberto entre os turnos de uma tarefa (ver
 | `AV_CODEX_BIN` | `codex` no PATH | CLI do Codex. | sim (CLIs de agents) |
 | `AV_OMP_BIN` | `omp` no PATH | CLI do Oh My Pi. | sim (CLIs de agents) |
 | `AV_AGY_BIN` | `agy` no PATH | CLI do Google Antigravity. | sim (CLIs de agents) |
-| `AV_GH_BIN` | `gh` no PATH | Integração com o GitHub. | sim (Ferramentas das integrações) |
-| `AV_AZ_BIN` | `az` no PATH | Integração com o Azure DevOps. | sim (Ferramentas das integrações) |
-| `AV_GITHUB_STATUS_SECS` | `180` | Validade do cache remoto do estado do GitHub, em segundos (`limits.github_status_secs` de `GET /api/system`). Com `0`, o daemon não guarda o resultado remoto entre consultas; requisições simultâneas ainda podem compartilhar uma consulta em andamento. | sim (**Cache do estado do GitHub (AV_GITHUB_STATUS_SECS)**) |
-| `AV_BOT_PR_WATCH_SECS` | `300` | Intervalo da vigia dos [bots](../guias/app/bots.md#eventos), em segundos: lista pelo `gh` os PRs dos projetos de origem e dispara os gatilhos de PR. Mínimo `60`; `0` desliga (`bot_pr_watch_secs` de `GET /api/system`). | sim |
-| `AV_TASK_PR_WATCH_SECS` | `120` | Intervalo, em segundos, da vigia dos [pull requests das tarefas](../conceitos/worktrees.md#abrir-um-pull-request): consulta pelo `gh` o estado e os checks de cada tarefa com PR aberto e dos PRs e issues da conversa. `0` desliga; o mínimo é 30 (`task_pr_watch_secs` de `GET /api/system`). | sim |
-| `AV_GITHUB_LINKS` | `1` | `0` desliga a detecção e a consulta periódica dos [PRs e issues da conversa](../guias/app/tarefa.md#prs-e-issues-da-conversa) (`github_links` de `GET /api/system`). Vincular e tirar pelo app continua valendo. | sim |
+| `AV_GH_BIN` | `gh` no PATH | De onde sai o login do [GitHub](../guias/integracoes/github.md). | sim (Ferramentas das integrações) |
+| `AV_AZ_BIN` | `az` no PATH | De onde sai o login do [Azure DevOps](../guias/integracoes/azure-devops.md). | sim (Ferramentas das integrações) |
+| `AZURE_DEVOPS_EXT_PAT` | sem valor | Token pessoal do [Azure DevOps](../guias/integracoes/azure-devops.md). Vale antes do `az login`; recusado, o daemon passa ao login do `az`. | não |
+| `AV_GITHUB_STATUS_SECS` | `180` | Validade do cache do estado remoto dos repositórios, em segundos (`limits.github_status_secs` de `GET /api/system`). Com `0`, o daemon não guarda o resultado remoto entre consultas; requisições simultâneas ainda podem compartilhar uma consulta em andamento. | sim (**Cache do estado dos repositórios (AV_GITHUB_STATUS_SECS)**) |
+| `AV_BOT_PR_WATCH_SECS` | `300` | Intervalo da vigia dos [bots](../guias/app/bots.md#eventos), em segundos: lista os PRs dos projetos de origem e dispara os gatilhos de PR. Mínimo `60`; `0` desliga (`bot_pr_watch_secs` de `GET /api/system`). | sim |
+| `AV_TASK_PR_WATCH_SECS` | `120` | Intervalo, em segundos, da vigia dos [pull requests das tarefas](../conceitos/worktrees.md#abrir-um-pull-request): consulta o estado e os checks de cada tarefa com PR aberto e dos PRs e issues da conversa. `0` desliga; o mínimo é 30 (`task_pr_watch_secs` de `GET /api/system`). | sim |
+| `AV_GITHUB_LINKS` | `1` | `0` desliga a detecção e a consulta periódica dos [PRs e issues da conversa](../guias/app/tarefa.md#prs-e-issues-da-conversa) (`conversation_links` de `GET /api/system`). Vincular e tirar pelo app continua valendo. | sim |
 | `AV_SCHEDULES` | ligado | Relógio dos [agendamentos](../guias/app/agendamentos.md): a cada 15 s o daemon abre as execuções com a hora marcada vencida, e na subida roda uma vez as que passaram da hora com ele desligado (só as com **Recuperar**). `0` (ou `false`, `off`, `no`) desliga: os agendamentos continuam cadastrados e o **Rodar agora** continua valendo (`schedules_enabled` de `GET /api/system`). | sim |
 | `AV_AI_MEMORY_BIN` | `ai-memory` no PATH | CLI do [ai-memory](../guias/integracoes/ai-memory.md), usada pelo plugin oficial e pela integração nativa no Windows. Lida ao subir o daemon (`ai_memory_bin` de `GET /api/system`). | sim |
 | `AV_BENCHMARKS_TTL_HOURS` | `24` | Validade em horas do cache local de benchmarks do Artificial Analysis antes de ser marcado como desatualizado (`benchmarks.ttl_hours` de `GET /api/system`). O daemon nunca atualiza sozinho em segundo plano; `0` marca sempre como desatualizado. | sim |

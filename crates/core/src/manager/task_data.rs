@@ -151,7 +151,7 @@ impl Manager {
                 .map(|s| {
                     let homes = match &s.home {
                         None => Vec::new(),
-                        Some(url) => crate::integrations::item_home(&s.provider, url)
+                        Some(url) => crate::providers::rules::item_home(&s.provider, url)
                             .ok_or_else(|| ManagerError::Invalid(format!("endereço que a fonte não reconhece: {url}")))?,
                     };
                     let (provider, ids) = (s.provider.as_str().to_owned(), s.ids.clone());

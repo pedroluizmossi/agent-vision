@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, type AgentKind, type AnnotateBody, type Autonomy, type IntegrationProvider, type Task, type MessageOptions, type PermissionAnswer, type TaskSubmission } from "@/api";
+import { api, ApiError, type AgentKind, type AnnotateBody, type Autonomy, type ConversationLink, type IntegrationProvider, type Task, type MessageOptions, type PermissionAnswer, type TaskSubmission } from "@/api";
 import { clearDraft, taskDraftScope } from "@/lib/drafts";
 import { forgetWorkspace } from "@/lib/task-workspace";
 import { CONVERSATION_META } from "@/lib/project-conversation";
@@ -267,12 +267,13 @@ export function useTaskPull() {
 }
 
 /** Ligar, tirar e consultar os PRs e as issues do GitHub da conversa (ADR 0069). */
-export function useGithubLinks(id: string) {
+export function useTaskLinks(id: string) {
   const qc = useQueryClient();
   const onSuccess = (task: Task) => upsertTask(qc, task);
   return {
-    set: useMutation({ mutationFn: ({ url, linked }: { url: string; linked: boolean }) => api.setGithubLink(id, url, linked), onSuccess }),
-    refresh: useMutation({ mutationFn: () => api.refreshGithubLinks(id), onSuccess }),
+    add: useMutation({ mutationFn: (url: string) => api.addLink(id, url), onSuccess }),
+    remove: useMutation({ mutationFn: (link: ConversationLink) => api.removeLink(id, link), onSuccess }),
+    refresh: useMutation({ mutationFn: () => api.refreshLinks(id), onSuccess }),
   };
 }
 

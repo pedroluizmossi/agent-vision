@@ -19,7 +19,7 @@ const task: Task = { ...taskDefaults,
 };
 
 const pull: TaskPull = {
-  url: "https://github.com/dono/app/pull/7", number: 7, owner: "dono", repo: "app", branch: "av/troque-o-titulo-11111111",
+  url: "https://github.com/dono/app/pull/7", number: 7, provider: "github", host: "github.com", owner: "dono", repo: "app", branch: "av/troque-o-titulo-11111111",
   commit: "a".repeat(40), state: "open", published_at: "2026-12-14T00:01:00Z",
 };
 
@@ -89,7 +89,7 @@ test("pull request mesclado pede para descartar a worktree e não oferece public
   renderApp({ ...task, pull: { ...pull, state: "merged" } });
   const card = within(await screen.findByRole("region", { name: "Pull request" }));
   expect(card.getByText("mesclado")).toBeTruthy();
-  expect(card.getByText("Mesclado no GitHub. Descarte a worktree para encerrar a tarefa.")).toBeTruthy();
+  expect(card.getByText("Mesclado. Descarte a worktree para encerrar a tarefa.")).toBeTruthy();
   expect(card.queryByRole("button", { name: /pull request$/ })).toBeNull();
 });
 

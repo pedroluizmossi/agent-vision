@@ -10,16 +10,18 @@ quadro como mais uma fonte, com o nome que o manifesto dá.
 - Por padrão, a fonte vale para todo projeto cadastrado enquanto o plugin está ligado, aprovado e não bloqueado;
   o plugin decide o que devolver para cada projeto (recebe id, pasta e nome dele em cada pedido).
   Desligado, sem aprovação ou sem sandbox, a fonte some da lista.
-- Não há formulário em **Configurações → GitHub e Azure DevOps**: o que a fonte precisa (servidor, projeto, filtro)
+- A fonte aparece em **Configurações → Integrações**, e o que ela precisa (servidor, projeto, filtro)
   fica na configuração do próprio plugin, na seção **Plugins**. As [extensões](../../referencia/extensoes.md) permitem vincular credenciais e restringir os projetos atendidos.
 - O plugin sobe sob demanda, no primeiro pedido, e para depois de 10 minutos sem uso. Cada pedido tem 30 s.
 
 ## O que funciona
 
-Tudo o que as fontes embutidas fazem: listar (até cinco páginas de 50 itens, guardados por um minuto), buscar, abrir o
+Tudo o que o GitHub e o Azure DevOps fazem: listar (até cinco páginas de 50 itens, guardados por um minuto), buscar, abrir o
 detalhe, delegar a partir do item, comentar o resultado de uma tarefa e
-[mudar o estado](github.md#mudar-o-estado-do-item). Os filtros **Atribuídos a mim** e **Sprint atual** são
-das embutidas e não chegam ao plugin. O id do item é texto (`PROJ-12`, `org/repo#3`), não só número.
+[mudar o estado](github.md#mudar-o-estado-do-item). Um plugin que declara mais
+em `[provides]` ganha também os filtros **Atribuídos a mim** e **Sprint atual**, as colunas do board, as imagens com login, os pull requests e
+o CI ([Provedores](../../referencia/provedores.md)). O id do item é texto (`PROJ-12`, `org/repo#3`), não só número. A vigia e o gatilho de item
+novo dos bots valem também para estas fontes, e por isso o plugin sobe a cada volta dela (`AV_WORK_WATCH_SECS`).
 
 ## O que o daemon confere
 

@@ -19,7 +19,7 @@ const board: IntegrationInfo = {
   url: "https://dev.azure.com/acme/Loja/_boards",
   binary: "az",
   available: true,
-  sprint: true,
+  mine: true, sprint: true,
 };
 const item = (id: string, title: string, column: string): WorkItem => ({
   ...workItemDefaults,
@@ -153,7 +153,7 @@ test("projeto sem GitHub nem Azure DevOps aponta para as integrações", async (
   vi.mocked(api.projectIntegrations).mockResolvedValue([]);
   renderApp();
   const view = await panel();
-  expect(await view.findByText(/loja não tem remote do GitHub nem board do Azure DevOps/)).toBeTruthy();
+  expect(await view.findByText(/Nenhuma fonte de itens vale para loja/)).toBeTruthy();
   expect(view.getByRole("button", { name: "Abrir integrações" })).toBeTruthy();
 });
 

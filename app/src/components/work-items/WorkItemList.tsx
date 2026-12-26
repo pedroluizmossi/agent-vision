@@ -16,7 +16,7 @@ import { WorkItemRow } from "./WorkItemRow";
  * Os itens em grupos recolhíveis. ↑/↓, Home e End andam pelos itens abertos e Enter abre o detalhe. Durante
  * uma busca todos os grupos abrem: um resultado escondido pareceria não existir.
  */
-export function WorkItemList({ projectId, provider, items, filters, onClearFilters, summaries, columns, view, onView, searching, selected, compact, focusItem, onFocused, onOpen }: {
+export function WorkItemList({ projectId, provider, items, filters, onClearFilters, summaries, columns, view, showAssignees, onView, searching, selected, compact, focusItem, onFocused, onOpen }: {
   projectId: string;
   provider: IntegrationProvider;
   items: readonly WorkItem[];
@@ -25,6 +25,7 @@ export function WorkItemList({ projectId, provider, items, filters, onClearFilte
   summaries: ReadonlyMap<string, SourceTasksSummary>;
   columns: readonly string[] | undefined;
   view: WorkItemsView;
+  showAssignees: boolean;
   onView: (patch: Partial<WorkItemsView>) => void;
   searching: boolean;
   selected: string | null;
@@ -114,7 +115,7 @@ export function WorkItemList({ projectId, provider, items, filters, onClearFilte
                     short={settings.workItemShortTitles ? shortTitle(item.title, common) : { title: item.title, context: [] }}
                     parent={item.parent && (settings.workItemShortTitles ? shortTitle(item.parent.title, common).title : item.parent.title)}
                     place={group.type === "named" && view.grouping === "column" ? null : item.column ?? item.state}
-                    showAssignees={!view.mine}
+                    showAssignees={showAssignees}
                     blockedTags={blocked}
                     now={now}
                     summary={summaries.get(item.id)}

@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, type IntegrationInfo, type IntegrationSettings, type Project, type Task, type WorkItem } from "@/api";
+import official from "@/bindings/providers.json";
+import { api, type IntegrationInfo, type PluginInfo, type Project, type Provider, type Task, type WorkItem } from "@/api";
 import { createAppRouter } from "@/router";
 import { integrationInfoDefaults, taskDefaults, workItemDefaults, taskCountsDefaults } from "@/test/fixtures";
 
@@ -14,7 +15,7 @@ const github: IntegrationInfo = { ...integrationInfoDefaults,
   url: "https://github.com/dono/app",
   binary: "gh",
   available: true,
-};
+mine: true, };
 const issue: WorkItem = { ...workItemDefaults,
   provider: "github",
   id: "12",
@@ -186,7 +187,7 @@ const board: IntegrationInfo = { ...integrationInfoDefaults,
   url: "https://dev.azure.com/contoso/Projeto%20Exemplo/_boards/board/t/EQUIPE",
   binary: "az",
   available: true,
-};
+mine: true, };
 const story: WorkItem = { ...workItemDefaults,
   provider: "azure_devops",
   id: "345",
@@ -221,84 +222,76 @@ test("com repositório no GitHub e board no Azure, escolhe de onde puxar o item"
   expect(api.workItem).toHaveBeenCalledWith("p1", "azure_devops", "345");
 });
 
-const defaults: IntegrationSettings = {
-  github: { enabled: true, assigned_to_me: false },
-  azure_devops: {
-    enabled: true,
-    organization: "",
-    project: "",
-    team: "",
-    backlog: "all",
-    assigned_to_me: false,
-    current_sprint: false,
+const plugin = (id: string, name: string, provider: string): PluginInfo => ({
+  id, status: "enabled", dir: "", embedded: true, has_settings: true, enabled: true, changes: [], runtime: "not_started",
+  manifest: {
+    id, name, version: "1.0.0", api: 1, command: ["embutido"], contributes: { events: false, tools: false },
+    provides: { provider, label: name, capabilities: ["work_items", "account"] },
+    permissions: { network: false, scopes: [], max_autonomy: null },
   },
-};
+});
 
-async function openIntegrationsSettings() {
-  vi.spyOn(api, "integrationSettings").mockResolvedValue({
-    settings: defaults,
-    clis: [
-      { provider: "github", binary: "gh", path: "/usr/bin/gh" },
-      { provider: "azure_devops", binary: "az", path: "/usr/bin/az" },
-    ],
+/** Os dois provedores que já vêm com o app, com o `az` fora do PATH. */
+async function openProviders() {
+  const cli = (binary: string, found: boolean) => ({ binary, env_var: "", login: `${binary} login`, found });
+  vi.spyOn(api, "providers").mockResolvedValue(
+    (official as Provider[]).map((p) => ({ ...p, cli: p.id === "github" ? cli("gh", true) : cli("az", false) })),
+  );
+  vi.spyOn(api, "plugins").mockResolvedValue([plugin("github", "GitHub", "github"), plugin("azure-devops", "Azure DevOps", "azure_devops")]);
+  vi.spyOn(api, "pluginConfig").mockResolvedValue({
+    schema: { fields: [
+      { key: "board", label: "Link do board", type: "text", default: "" },
+      { key: "assigned_to_me", label: "Só os atribuídos a mim", type: "boolean", default: false },
+    ] },
+    values: { board: "", assigned_to_me: false },
   });
   renderApp();
   await screen.findByText("conectado");
   fireEvent.click(screen.getByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(dialog.getByRole("tab", { name: "GitHub e Azure DevOps" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Integrações" }));
   await dialog.findByRole("region", { name: "Azure DevOps" });
   return dialog;
 }
 
-test("a URL do board preenche o Azure DevOps nas configurações e o Salvar do painel grava no daemon", async () => {
-  const dialog = await openIntegrationsSettings();
+test("cada provedor mostra o que oferece, testa o que está na tela e salva a configuração do plugin", async () => {
+  const dialog = await openProviders();
+  const github = within(dialog.getByRole("region", { name: "GitHub" }));
   const azure = within(dialog.getByRole("region", { name: "Azure DevOps" }));
-  fireEvent.input(azure.getByRole("textbox", { name: "URL do board" }), {
-    target: { value: "https://dev.azure.com/contoso/Projeto%20Exemplo/_boards/board/t/EQUIPE/Stories" },
-  });
-  expect(azure.getByRole<HTMLInputElement>("textbox", { name: "Organização" }).value).toBe("https://dev.azure.com/contoso");
-  expect(azure.getByRole<HTMLInputElement>("textbox", { name: "Projeto" }).value).toBe("Projeto Exemplo");
-  expect(azure.getByRole<HTMLInputElement>("textbox", { name: "Time" }).value).toBe("EQUIPE");
-  fireEvent.click(azure.getByRole("switch", { name: "Só a sprint atual" }));
+  const offered = (card: typeof github, name: string) =>
+    within(card.getByRole("list", { name: `O que ${name} oferece` })).getAllByRole("listitem").map((li) => li.textContent);
+  expect(offered(github, "GitHub")).toContain("Pull requests e CI");
+  expect(offered(azure, "Azure DevOps")).toEqual(["Itens de trabalho", "Teste de conexão"]);
+  expect(github.queryByRole("alert")).toBeNull();
+  expect(azure.getByRole("alert").textContent).toContain("az login");
 
-  const tested = vi.spyOn(api, "testIntegration").mockResolvedValue({ account: null, items: 7 });
+  fireEvent.click(azure.getByRole("button", { name: "Configurações", description: "Azure DevOps" }));
+  const url = "https://dev.azure.com/contoso/Loja/_boards/board/t/EQUIPE/Stories";
+  fireEvent.change(await azure.findByRole("textbox", { name: "Link do board" }), { target: { value: url } });
+  const tested = vi.spyOn(api, "testProvider").mockResolvedValue({ account: null, items: 7 });
   fireEvent.click(azure.getByRole("button", { name: "Testar conexão com Azure DevOps" }));
   expect(await azure.findByText("Conectado: 7 work items abertos encontrados")).toBeTruthy();
-  expect(tested).toHaveBeenCalledWith("azure_devops", expect.objectContaining({
-    azure_devops: expect.objectContaining({ team: "EQUIPE", backlog: "requirements", current_sprint: true }),
-  }));
+  expect(tested).toHaveBeenCalledWith("azure_devops", { board: url, assigned_to_me: false });
 
-  const github = within(dialog.getByRole("region", { name: "GitHub" }));
-  fireEvent.click(github.getByRole("switch", { name: "Só atribuídos a mim" }));
-
-  const saved = vi.spyOn(api, "saveIntegrationSettings").mockImplementation(async (s) => s);
-  fireEvent.click(dialog.getByRole("button", { name: "Salvar integrações" }));
-  await waitFor(() =>
-    expect(saved).toHaveBeenCalledWith({
-      github: { enabled: true, assigned_to_me: true },
-      azure_devops: {
-        enabled: true,
-        organization: "https://dev.azure.com/contoso",
-        project: "Projeto Exemplo",
-        team: "EQUIPE",
-        backlog: "requirements",
-        assigned_to_me: false,
-        current_sprint: true,
-      },
-    }),
-  );
-  // O painel grava no daemon e continua aberto, sem mudanças pendentes.
-  expect(await dialog.findByText("Integrações salvas.")).toBeTruthy();
-  expect((dialog.getByRole("button", { name: "Salvar integrações" }) as HTMLButtonElement).disabled).toBe(true);
+  const saved = vi.spyOn(api, "savePluginConfig").mockRejectedValueOnce(new Error("valor recusado"));
+  fireEvent.click(azure.getByRole("button", { name: "Salvar" }));
+  expect((await azure.findByText("valor recusado")).getAttribute("role")).toBe("alert");
+  expect(saved).toHaveBeenCalledWith("azure-devops", { board: url, assigned_to_me: false });
 });
 
-test("erro ao salvar as integrações mantém o diálogo aberto com a mensagem", async () => {
-  const dialog = await openIntegrationsSettings();
-  const github = within(dialog.getByRole("region", { name: "GitHub" }));
-  fireEvent.click(github.getByRole("switch", { name: "Usar o GitHub" }));
-  vi.spyOn(api, "saveIntegrationSettings").mockRejectedValue(new Error("informe o projeto do Azure DevOps"));
-  fireEvent.click(dialog.getByRole("button", { name: "Salvar integrações" }));
-  expect(await dialog.findByText(/Não foi possível salvar as integrações.*informe o projeto/)).toBeTruthy();
-  expect(screen.getByRole("dialog", { name: "Configurações" })).toBeTruthy();
+test("desligar um provedor é um clique, e ligar de novo não pede aprovação", async () => {
+  const dialog = await openProviders();
+  const github = () => within(dialog.getByRole("region", { name: "GitHub" }));
+  const off: PluginInfo = { ...plugin("github", "GitHub", "github"), status: "disabled", enabled: false };
+  const disable = vi.spyOn(api, "disablePlugin").mockResolvedValue(off);
+  vi.spyOn(api, "plugins").mockResolvedValue([off, plugin("azure-devops", "Azure DevOps", "azure_devops")]);
+  vi.spyOn(api, "providers").mockResolvedValue((official as Provider[]).map((p) => ({ ...p, enabled: p.id !== "github" })));
+  fireEvent.click(github().getByRole("button", { name: "Desligar" }));
+  expect(await github().findByText(/nada é consultado neste serviço/)).toBeTruthy();
+  expect(disable).toHaveBeenCalledWith("github");
+
+  const enable = vi.spyOn(api, "enablePlugin").mockResolvedValue(plugin("github", "GitHub", "github"));
+  fireEvent.click(await github().findByRole("button", { name: "Ligar" }));
+  await waitFor(() => expect(enable).toHaveBeenCalled());
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
 });

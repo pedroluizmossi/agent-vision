@@ -5,22 +5,21 @@
 //!
 //! - **Publicar é sempre um pedido do usuário** ([`Manager::publish_task`]): nada aqui roda sozinho, e o agent
 //!   não tem ferramenta para isso. Atualizar o PR depois de mais um turno é o mesmo pedido de novo.
-//! - **Sem `git push`** (ADR 0004 e 0038): o commit nasce pela API de dados do Git, pelo `gh` já logado
-//!   (`bots::publish`), com o que a worktree mudou desde o commit de partida, o mesmo do diff
-//!   (`git::start_point`). Esse commit precisa estar no
-//!   GitHub; senão a publicação é recusada com o motivo. O PR vai contra o branch padrão do repositório.
+//! - **Sem `git push`** (ADR 0004 e 0038): o commit nasce pela API do provedor do repositório (`providers::pulls`),
+//!   com o que a worktree mudou desde o commit de partida, o mesmo do diff (`git::start_point`). Esse commit precisa
+//!   estar lá; senão a publicação é recusada com o motivo. O PR vai contra o branch padrão do repositório.
 //! - **A tarefa continua em revisão, com a worktree de pé**: o PR é mais uma saída, ao lado de mesclar e
-//!   descartar, e a conversa segue aberta para as correções. Com o PR mesclado no GitHub, quem encerra a worktree
+//!   descartar, e a conversa segue aberta para as correções. Com o PR mesclado, quem encerra a worktree
 //!   é o usuário (descartar): o daemon não apaga trabalho local por conta de um estado remoto.
 //! - **A worktree fica ocupada durante a publicação** (`Inner.merging`, como no merge): nenhum turno abre no meio,
 //!   e o que chega nesse tempo é entregue depois, **também quando a publicação falha**. A sessão viva da tarefa
 //!   (ADR 0028) continua aberta: a worktree não vai embora (`Manager::hold_worktree`).
 //! - **Commit de fora no branch pede confirmação**: se o branch do PR não está mais no commit que o daemon
-//!   publicou (o "Update branch" do GitHub, um push de outra pessoa), atualizar responde
+//!   publicou (o "Update branch" do serviço, um push de outra pessoa), atualizar responde
 //!   `ManagerError::PublishWarn`. Com `rebuild`, o branch é refeito a partir do commit de partida da worktree, e
 //!   esses commits saem dele. O mesmo vale quando a worktree passou a partir de outro commit depois da última
 //!   publicação: um commit em cima do publicado levaria ao PR o que só separa as duas bases.
-//! - **O texto que vai ao GitHub passa pelo filtro de segredos** (`redaction::redact`, em `task_pull`).
+//! - **O texto que sai daqui passa pelo filtro de segredos** (`redaction::redact`, em `task_pull`).
 //! - **A consulta do CI só grava com a tarefa parada** ([`Manager::refresh_task_pull`]): um turno em andamento
 //!   grava a tarefa no fim e apagaria o que a consulta escreveu; nesse caso ela devolve a tarefa como está, e a
 //!   próxima consulta grava.
@@ -32,17 +31,18 @@ use std::path::Path;
 use chrono::Utc;
 use uuid::Uuid;
 
-use crate::bots::publish::{self, Onto, PublishError, PublishRequest};
-use crate::bots::{PublishedState, pr};
-use crate::integrations::{self, Remote};
+use crate::bots::PublishedState;
+use crate::bots::publish::{self, PublishError};
+use crate::integrations::IntegrationError;
 use crate::model::{BusMessage, Task, TaskPull, TaskWorktree};
+use crate::providers::pulls::{self, Publish, PullView, RepoId};
+use crate::providers::rules::{link_url, parse_link};
+use crate::providers::{Capability, LinkKind, Providers};
 use crate::task_pull;
 
-use super::bot_registry::{clip, conflict};
+use super::bot_registry::{clip, conflict, repo_offering};
 use super::{Manager, ManagerError, MessageOptions, Result, blocking_op};
 
-/// Limite para as consultas de PRs e checks pelo gh.
-const VIEW_BYTES: usize = 2 * 1024 * 1024;
 const MAX_REASON: usize = 600;
 
 /// Solta a worktree ocupada pela publicação, também se quem pediu desistir no meio.
@@ -61,53 +61,35 @@ fn invalid(message: impl Into<String>) -> ManagerError {
     ManagerError::Invalid(message.into())
 }
 
-/// O repositório do GitHub da worktree (pelo remote do repositório de origem).
-fn github_of(wt: &TaskWorktree) -> Result<(String, String)> {
-    match integrations::detect(Path::new(&wt.repo)) {
-        Ok(Some(Remote::Github { host, owner, repo })) if host.eq_ignore_ascii_case("github.com") => {
-            pr::check_repo(&owner, &repo).map_err(|e| invalid(e.to_string()))?;
-            Ok((owner, repo))
-        }
-        Ok(_) => Err(invalid("o repositório da tarefa não tem remote no github.com")),
-        Err(e) => Err(invalid(clip(&format!("não deu para ler o remote do repositório: {e:#}"), MAX_REASON))),
+fn failed(e: IntegrationError) -> ManagerError {
+    match e {
+        IntegrationError::Conflict(message) => conflict(message),
+        e => invalid(clip(&e.to_string(), MAX_REASON)),
     }
 }
 
-pub(super) async fn github_json(gh: &Path, args: &[&str]) -> Result<serde_json::Value> {
-    let (stdout, truncated) = pr::run_gh_input(gh, args, None, VIEW_BYTES)
-        .await
-        .map_err(|e| invalid(clip(&format!("não deu para consultar o GitHub: {e:#}"), MAX_REASON)))?;
-    if truncated {
-        return Err(invalid("a resposta do gh é grande demais"));
+/// O PR aberto como a tarefa o guarda. O publicador escreve no repositório de origem: a branch de um fork não serve.
+fn open_pull(repo: &RepoId, found: PullView) -> Result<TaskPull> {
+    if !found.same_repo {
+        return Err(invalid("as duas branches do pull request precisam estar no repositório da tarefa"));
     }
-    serde_json::from_slice(&stdout).map_err(|e| invalid(format!("resposta do gh fora do formato: {e}")))
-}
-
-/// O publicador escreve no repositório de origem. Um fork com branch de mesmo nome não serve.
-fn open_pull(value: &serde_json::Value, owner: &str, repo: &str) -> Result<TaskPull> {
-    let full = format!("{owner}/{repo}");
-    for side in ["head", "base"] {
-        if !value[side]["repo"]["full_name"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(&full)) {
-            return Err(invalid("as duas branches do pull request precisam estar no repositório da tarefa"));
-        }
+    if found.state != PublishedState::Open {
+        return Err(conflict("o pull request já foi encerrado"));
     }
-    if value["state"] != "open" {
-        return Err(conflict("o pull request já foi encerrado no GitHub"));
+    if !crate::providers::pulls::valid_ref_name(&found.branch) {
+        return Err(invalid("a branch do pull request tem um nome que o agent-vision não consegue publicar"));
     }
-    let number = value["number"].as_u64().and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0)
-        .ok_or_else(|| invalid("número de pull request inválido"))?;
-    let branch = value["head"]["ref"].as_str().filter(|s| pr::valid_ref_name(s))
-        .ok_or_else(|| invalid("branch do pull request inválida"))?;
-    let commit = value["head"]["sha"].as_str().filter(|s| pr::valid_sha(s, 40))
-        .ok_or_else(|| invalid("commit do pull request inválido"))?;
+    let RepoId { provider, host, owner, repo: name } = repo.clone();
     Ok(TaskPull {
-        url: format!("https://github.com/{full}/pull/{number}"),
-        number,
-        owner: owner.into(),
-        repo: repo.into(),
-        branch: branch.into(),
+        url: link_url(&provider, LinkKind::Pull, &host, &owner, &name, found.number),
+        number: found.number,
+        provider,
+        host,
+        owner,
+        repo: name,
+        branch: found.branch,
         linked: true,
-        commit: commit.into(),
+        commit: found.commit,
         base: None,
         state: PublishedState::Open,
         checks: None,
@@ -116,16 +98,15 @@ fn open_pull(value: &serde_json::Value, owner: &str, repo: &str) -> Result<TaskP
     })
 }
 
-async fn by_number(gh: &Path, owner: &str, repo: &str, number: u32) -> Result<TaskPull> {
-    let json = github_json(gh, &["api", &format!("repos/{owner}/{repo}/pulls/{number}")]).await?;
-    let pull = open_pull(&json, owner, repo)?;
-    if pull.number != number {
-        return Err(invalid("o GitHub devolveu outro pull request"));
-    }
-    Ok(pull)
+fn repo_of(pull: &TaskPull) -> RepoId {
+    RepoId { provider: pull.provider.clone(), host: pull.host.clone(), owner: pull.owner.clone(), repo: pull.repo.clone() }
 }
 
-async fn candidates(gh: &Path, task: &Task, wt: &TaskWorktree, owner: &str, repo: &str) -> Result<Vec<TaskPull>> {
+async fn by_number(providers: &Providers, repo: &RepoId, number: u32) -> Result<TaskPull> {
+    open_pull(repo, pulls::view(providers, Capability::Pulls, repo, number).await.map_err(failed)?)
+}
+
+async fn candidates(providers: &Providers, task: &Task, wt: &TaskWorktree, repo: &RepoId) -> Result<Vec<TaskPull>> {
     let generated = task_pull::branch_name(task);
     let mut branches = vec![wt.branch.as_str()];
     if generated != wt.branch {
@@ -133,22 +114,29 @@ async fn candidates(gh: &Path, task: &Task, wt: &TaskWorktree, owner: &str, repo
     }
     let mut found = Vec::new();
     for branch in branches {
-        let json = github_json(gh, &[
-            "api", &format!("repos/{owner}/{repo}/pulls"), "--method", "GET",
-            "-f", "state=open", "-f", &format!("head={owner}:{branch}"),
-        ]).await?;
-        for value in json.as_array().ok_or_else(|| invalid("lista de pull requests inválida"))? {
-            let pull = open_pull(value, owner, repo)?;
-            if pull.branch == branch {
-                found.push(pull);
-            }
+        for pull in pulls::find(providers, repo, branch).await.map_err(failed)? {
+            found.push(open_pull(repo, pull)?);
         }
     }
     Ok(found)
 }
 
+/// O número do PR que o usuário indicou: `12`, `#12`, `dono/repo#12` ou o endereço. Só do repositório da tarefa.
+fn asked_number(input: &str, repo: &RepoId) -> Result<u32> {
+    let input = input.trim();
+    let other = || invalid("o pull request pertence a outro repositório");
+    if let Some(link) = parse_link(input).filter(|link| link.kind == LinkKind::Pull) {
+        let found = RepoId { provider: link.provider, host: link.host, owner: link.owner, repo: link.repo };
+        return if found.same(repo) { Ok(link.number) } else { Err(other()) };
+    }
+    let (full, number) = input.split_once('#').unwrap_or(("", input));
+    let number = number.parse::<u32>().ok().filter(|n| *n > 0);
+    let number = number.ok_or_else(|| invalid("endereço de PR inválido: use o link dele ou o número"))?;
+    if full.is_empty() || full.eq_ignore_ascii_case(&repo.full()) { Ok(number) } else { Err(other()) }
+}
+
 impl Manager {
-    async fn link_context(&self, id: Uuid) -> Result<(Task, TaskWorktree, String, String)> {
+    async fn link_context(&self, id: Uuid) -> Result<(Task, TaskWorktree, RepoId)> {
         let mgr = self.clone();
         blocking_op(move || {
             let task = mgr.get_task(id)?;
@@ -159,32 +147,22 @@ impl Manager {
                 return Err(conflict("a tarefa já tem um pull request aberto ou mesclado"));
             }
             let wt = task.worktree.clone().ok_or_else(|| invalid("tarefa sem worktree"))?;
-            let (owner, repo) = github_of(&wt)?;
-            Ok((task, wt, owner, repo))
+            let repo = repo_offering(&mgr.inner.providers, Path::new(&wt.repo), Capability::Pulls)?;
+            Ok((task, wt, repo))
         }).await
     }
 
     /// Consulta sem gravar. A escolha do vínculo é do usuário, inclusive quando há vários destinos.
     pub async fn find_task_pulls(&self, id: Uuid) -> Result<Vec<TaskPull>> {
-        let (task, wt, owner, repo) = self.link_context(id).await?;
-        candidates(&self.bot_gh(), &task, &wt, &owner, &repo).await
+        let (task, wt, repo) = self.link_context(id).await?;
+        candidates(&self.inner.providers, &task, &wt, &repo).await
     }
 
-    /// Vincula sem publicar. Revalida o PR no GitHub e o estado local depois da consulta.
+    /// Vincula sem publicar. Revalida o PR no provedor e o estado local depois da consulta.
     pub async fn link_task_pull(&self, id: Uuid, input: &str) -> Result<Task> {
-        let (snapshot, _, owner, repo) = self.link_context(id).await?;
-        let input = input.trim();
-        let number = match input.strip_prefix('#').unwrap_or(input).parse::<u32>() {
-            Ok(n) if n > 0 => n,
-            _ => {
-                let reference = pr::parse_url(input).map_err(invalid)?;
-                if !reference.owner.eq_ignore_ascii_case(&owner) || !reference.repo.eq_ignore_ascii_case(&repo) {
-                    return Err(invalid("o pull request pertence a outro repositório"));
-                }
-                reference.number
-            }
-        };
-        let pull = by_number(&self.bot_gh(), &owner, &repo, number).await?;
+        let (snapshot, _, repo) = self.link_context(id).await?;
+        let number = asked_number(input, &repo)?;
+        let pull = by_number(&self.inner.providers, &repo, number).await?;
         let mgr = self.clone();
         blocking_op(move || {
             let _claim = mgr.inner.claims.lock(id);
@@ -244,7 +222,7 @@ impl Manager {
         let id = task.id;
         let (task, wt, start, files, held) = blocking_op(move || {
             if task.pull.as_ref().is_some_and(|pull| pull.state != PublishedState::Open) {
-                return Err(conflict("o pull request desta tarefa já foi encerrado no GitHub"));
+                return Err(conflict("o pull request desta tarefa já foi encerrado"));
             }
             // A publicação monta a árvore inteira a partir da base da tarefa. Preservar
             // só a ascendência do PR não preservaria os arquivos que faltam na worktree.
@@ -265,22 +243,25 @@ impl Manager {
         })
         .await?;
 
-        let (owner, repo) = github_of(&wt)?;
+        let origin = std::path::PathBuf::from(&wt.repo);
+        let mgr = self.clone();
+        let repo = blocking_op(move || repo_offering(&mgr.inner.providers, &origin, Capability::Pulls)).await?;
+        let full = repo.full();
         let previous = task.pull.clone();
         let branch = previous.as_ref().map_or_else(|| task_pull::branch_name(&task), |pull| pull.branch.clone());
-        let gh = self.bot_gh();
+        let providers = &self.inner.providers;
         // Também cobre a publicação pelo menu e a corrida entre abrir o painel e clicar.
         let moved = if let Some(pull) = &previous {
-            if !pull.owner.eq_ignore_ascii_case(&owner) || !pull.repo.eq_ignore_ascii_case(&repo) {
+            if !repo_of(pull).same(&repo) {
                 return Err(conflict("o remote da tarefa mudou desde o vínculo"));
             }
-            let current = by_number(&gh, &owner, &repo, pull.number).await?;
+            let current = by_number(providers, &repo, pull.number).await?;
             if current.branch != branch {
-                return Err(conflict("a branch do pull request mudou no GitHub"));
+                return Err(conflict("a branch do pull request mudou no serviço"));
             }
             (current.commit != pull.commit).then_some(current.commit)
         } else {
-            if let Some(pull) = candidates(&gh, &task, &wt, &owner, &repo).await?.first() {
+            if let Some(pull) = candidates(providers, &task, &wt, &repo).await?.first() {
                 return Err(conflict(format!("já existe o pull request #{}. Vincule-o no painel da tarefa", pull.number)));
             }
             None
@@ -289,9 +270,9 @@ impl Manager {
             && !rebuild
         {
             return Err(ManagerError::PublishWarn(format!(
-                "o branch {branch} de {owner}/{repo} tem commits que não saíram daqui (@{}). Refazer o branch publica o \
+                "o branch {branch} de {full} tem commits que não saíram daqui (@{}). Refazer o branch publica o \
                  trabalho da worktree de novo e tira esses commits do pull request.",
-                pr::clip_chars(head, 7)
+                head.get(..7).unwrap_or(head)
             )));
         }
         // O PR só vinculado não tem base guardada: o commit dele está no histórico da worktree, conferido acima.
@@ -299,30 +280,30 @@ impl Manager {
         if rebased && !rebuild {
             return Err(ManagerError::PublishWarn(format!(
                 "a worktree passou a partir de outro commit (@{}) desde a última publicação. Refazer o branch {branch} de \
-                 {owner}/{repo} publica o trabalho a partir dele e tira do pull request os commits publicados antes.",
-                pr::clip_chars(&start, 7)
+                 {full} publica o trabalho a partir dele e tira do pull request os commits publicados antes.",
+                start.get(..7).unwrap_or(&start)
             )));
         }
         // Refeito, o branch volta a partir do commit de partida da worktree, como na primeira publicação.
         let rebuild = moved.is_some() || rebased;
         let parent = previous.as_ref().filter(|_| !rebuild).map_or(start.as_str(), |pull| pull.commit.as_str());
-        let published = publish::publish_to(&gh, previous.as_ref().map(|p| p.number), &PublishRequest {
-            owner: &owner,
-            repo: &repo,
+        let published = pulls::publish(providers, &repo, Publish {
+            number: previous.as_ref().map(|p| p.number),
             branch: &branch,
             title: &task_pull::title(&task),
             message: &task_pull::commit_message(&task),
             body: &task_pull::body(&task),
-            files: &files,
-            expected_head: moved.as_deref().or_else(|| previous.as_ref().map(|pull| pull.commit.as_str())),
-            onto: Onto { tree_of: &start, parent, rebuild },
+            files,
+            start: &start,
+            parent,
+            expected: moved.as_deref().or_else(|| previous.as_ref().map(|pull| pull.commit.as_str())),
+            rebuild,
         })
         .await
         .map_err(|e| match e {
-            PublishError::Stale(message) => conflict(message),
-            PublishError::Other(e) => invalid(clip(&format!("não deu para publicar em {owner}/{repo}: {e:#}"), MAX_REASON)),
+            IntegrationError::Conflict(message) => conflict(message),
+            e => invalid(clip(&format!("não deu para publicar em {full}: {e}"), MAX_REASON)),
         })?;
-        let commit = published.commit.clone().ok_or_else(|| invalid("a publicação não devolveu o commit"))?;
 
         let mgr = self.clone();
         blocking_op(move || {
@@ -335,10 +316,12 @@ impl Manager {
                     url: published.url,
                     number: published.number,
                     linked: false,
-                    owner,
-                    repo,
-                    branch: published.branch,
-                    commit,
+                    provider: repo.provider,
+                    host: repo.host,
+                    owner: repo.owner,
+                    repo: repo.repo,
+                    branch,
+                    commit: published.commit,
                     base: Some(start),
                     state: PublishedState::Open,
                     // Commit novo: os checks dele ainda vão rodar.
@@ -357,17 +340,15 @@ impl Manager {
         .await
     }
 
-    /// Consulta o estado e os checks do pull request da tarefa no GitHub e grava o que mudou.
+    /// Consulta o estado e os checks do pull request da tarefa e grava o que mudou.
     pub async fn refresh_task_pull(&self, id: Uuid) -> Result<Task> {
         let mgr = self.clone();
         let task = blocking_op(move || mgr.get_task(id)).await?;
         let pull = task.pull.clone().ok_or_else(|| invalid("a tarefa não tem pull request"))?;
-        let gh = self.bot_gh();
-        let repo = format!("{}/{}", pull.owner, pull.repo);
-        let number = pull.number.to_string();
-        let args = ["pr", "view", number.as_str(), "--repo", repo.as_str(), "--json", "state,statusCheckRollup"];
-        let view = github_json(&gh, &args).await?;
-        let (state, checks) = task_pull::parse_view(&view).map_err(invalid)?;
+        let found = pulls::view(&self.inner.providers, Capability::Pulls, &repo_of(&pull), pull.number).await.map_err(failed)?;
+        let (state, hidden) = (found.state, found.checks_error);
+        // Sem poder ler os checks, o estado do PR ainda é gravado, os últimos checks ficam e o motivo é dito.
+        let checks = if hidden.is_some() { None } else { Some(found.checks.unwrap_or_default()) };
 
         let mgr = self.clone();
         blocking_op(move || {
@@ -380,15 +361,20 @@ impl Manager {
             let Some(current) = task.pull.as_mut().filter(|current| current.number == pull.number && current.commit == pull.commit) else {
                 return Ok(task);
             };
-            let changed = current.state != state || current.checks.as_ref() != Some(&checks);
+            let changed = current.state != state || checks.as_ref().is_some_and(|checks| current.checks.as_ref() != Some(checks));
             current.state = state;
-            current.checks = Some(checks);
+            if checks.is_some() {
+                current.checks = checks;
+            }
             current.checked_at = Some(Utc::now());
             if changed {
                 mgr.inner.store.save_task_state(&mut task)?;
                 mgr.publish(BusMessage::TaskUpdated(task.clone()));
             }
-            Ok(task)
+            match hidden {
+                Some(why) => Err(invalid(format!("não deu para ler os checks: {why}"))),
+                None => Ok(task),
+            }
         })
         .await
     }
@@ -398,7 +384,7 @@ impl Manager {
         let task = self.refresh_task_pull(id).await?;
         let pull = task.pull.as_ref().ok_or_else(|| invalid("a tarefa não tem pull request"))?;
         if pull.state != PublishedState::Open {
-            return Err(conflict("o pull request desta tarefa já foi encerrado no GitHub"));
+            return Err(conflict("o pull request desta tarefa já foi encerrado"));
         }
         let message = task_pull::failures_message(pull).ok_or_else(|| invalid("nenhum check do pull request falhou"))?;
         let mgr = self.clone();

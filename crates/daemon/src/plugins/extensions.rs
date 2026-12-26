@@ -18,6 +18,8 @@ pub struct Extensions {
     pub only_listed_projects: bool,
     pub live_events: bool,
     pub credentials: BTreeMap<String, CredentialSource>,
+    /// Domínios do `http/request`, cada um com a credencial que o daemon põe no pedido e o plugin não vê.
+    pub http: Vec<super::http::Grant>,
 }
 
 pub(super) fn validate_actions(actions: &[Action]) -> Result<(), PluginError> {
@@ -73,9 +75,10 @@ impl Extensions {
                 "use intervalo ou cron UTC de cinco campos com próxima ocorrência".into(),
             ));
         }
+        super::http::validate(&mut self.http).map_err(PluginError::Invalid)?;
         self.limits.validate()?;
         validate_actions(&self.actions)?;
-        if self.restricted() && !self.credentials.is_empty() {
+        if self.restricted() && (!self.credentials.is_empty() || self.http.iter().any(|g| g.auth.is_some())) {
             return Err(PluginError::Invalid(
                 "use credenciais no projeto, não globais".into(),
             ));

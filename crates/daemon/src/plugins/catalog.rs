@@ -10,7 +10,9 @@ pub fn list() -> serde_json::Value {
     let mut catalog: serde_json::Value =
         serde_json::from_str(include_str!("../../../../plugins/catalog.json")).unwrap();
     for entry in catalog["plugins"].as_array_mut().unwrap() {
-        entry.as_object_mut().unwrap().remove("files");
+        let entry = entry.as_object_mut().unwrap();
+        entry.remove("files");
+        entry.remove("previous");
     }
     catalog
 }
@@ -62,18 +64,49 @@ fn separa_arquivos_por_id_e_descarta_area_temporaria() {
 /// As pontes do daemon só atendem pacotes idênticos aos embutidos, inclusive os modos.
 /// Os dois pacotes são planos (sem subpastas).
 pub(crate) fn integration(id: &str, digest: Option<&str>) -> bool {
+    matches!(id, "ai-memory" | "code-index") && digest.is_some() && self::digest(id).as_deref() == digest
+}
+
+/// Os ids do catálogo.
+pub(crate) fn ids() -> Vec<&'static str> {
+    let mut ids: Vec<_> = FILES.iter().map(|f| f.0).collect();
+    ids.dedup();
+    ids
+}
+
+/// O conteúdo é o de um pacote que uma versão anterior do app instalava (`previous` do catálogo).
+pub(crate) fn was_official(id: &str, digest: &str) -> bool {
+    static CATALOG: std::sync::LazyLock<serde_json::Value> =
+        std::sync::LazyLock::new(|| serde_json::from_str(include_str!("../../../../plugins/catalog.json")).unwrap());
+    let plugins = CATALOG["plugins"].as_array().into_iter().flatten();
+    plugins.filter(|p| p["id"] == id).flat_map(|p| p["previous"].as_array().into_iter().flatten()).any(|d| d == digest)
+}
+
+/// O resumo do pacote que este app traz, igual ao da pasta instalada ([`super::digest`]).
+pub(crate) fn digest(id: &str) -> Option<String> {
     use sha2::{Digest, Sha256};
-    if !matches!(id, "ai-memory" | "code-index") || digest.is_none() {
-        return false;
+    // Na ordem de uma varredura: cada pasta antes do que tem dentro.
+    let mut entries = std::collections::BTreeMap::<Vec<&str>, Option<(&[u8], bool)>>::new();
+    for &(_, path, bytes, executable) in FILES.iter().filter(|f| f.0 == id) {
+        let parts: Vec<&str> = path.split('/').collect();
+        for depth in 1..parts.len() {
+            entries.insert(parts[..depth].to_vec(), None);
+        }
+        entries.insert(parts, Some((bytes, executable)));
     }
-    let mut files: Vec<_> = FILES.iter().filter(|f| f.0 == id).collect();
-    files.sort_by_key(|f| f.1);
+    if entries.is_empty() {
+        return None;
+    }
     let mut hash = Sha256::new();
-    for &(_, path, bytes, executable) in files {
-        let mut payload = vec![u8::from(executable)];
-        payload.extend_from_slice(&Sha256::digest(bytes));
-        super::digest::record(&mut hash, b'F', path, &payload);
+    for (path, file) in entries {
+        let mut payload = Vec::new();
+        if let Some((bytes, executable)) = file {
+            // Fora do Unix a pasta não guarda o bit de execução.
+            payload.push(u8::from(executable && cfg!(unix)));
+            payload.extend_from_slice(&Sha256::digest(bytes));
+        }
+        super::digest::record(&mut hash, if file.is_some() { b'F' } else { b'D' }, &path.join("/"), &payload);
     }
     let hex: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    digest == Some(format!("sha256:{hex}").as_str())
+    Some(format!("sha256:{hex}"))
 }

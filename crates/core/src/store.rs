@@ -368,9 +368,10 @@ struct UserFields {
     questions: Vec<crate::questions::AgentQuestion>,
     #[serde(default)]
     panel_answers: Vec<crate::panels::PanelAnswer>,
-    /// Do daemon e do usuário, por fora do turno.
-    #[serde(default)]
-    github_links: Vec<crate::github_links::GithubLink>,
+    /// Do daemon e do usuário, por fora do turno. O nome antigo é o de antes dos provedores (ADR 0071): sem ele, a
+    /// primeira gravação do turno apagaria os vínculos que já estavam no banco.
+    #[serde(default, alias = "github_links")]
+    links: Vec<crate::conversation_links::ConversationLink>,
     #[serde(default)]
     source: Option<crate::model::WorkItemRef>,
     #[serde(default)]
@@ -446,7 +447,7 @@ fn keep_user_fields(conn: &Connection, task: &mut Task) -> anyhow::Result<()> {
         task.queue = user.queue;
         task.questions = user.questions;
         task.panel_answers = user.panel_answers;
-        task.github_links = user.github_links;
+        task.links = user.links;
         task.spec.source = user.source;
         task.spec.related = user.related;
         task.commented_at = user.commented_at;
@@ -659,6 +660,8 @@ impl Store {
              CREATE INDEX IF NOT EXISTS tasks_source ON tasks(json_extract(data, '$.source.id'));
              CREATE INDEX IF NOT EXISTS tasks_github_links ON tasks(created_at)
                  WHERE json_extract(data, '$.github_links') IS NOT NULL;
+             CREATE INDEX IF NOT EXISTS tasks_links ON tasks(created_at)
+                 WHERE json_extract(data, '$.links') IS NOT NULL;
              CREATE INDEX IF NOT EXISTS tasks_related ON tasks(json_array_length(data, '$.related'));
              -- Envio idempotente: um `client_ref` só aparece numa tarefa, também sob concorrência.
              CREATE UNIQUE INDEX IF NOT EXISTS tasks_client_ref ON tasks(json_extract(data, '$.client_ref'))
@@ -1879,21 +1882,27 @@ impl Store {
         )
     }
 
-    /// Os eventos que podem ligar um pull request ou uma issue à conversa ([`crate::github_links::detect`]), sem ler os outros.
-    pub(crate) fn events_about_github(&self, task_id: Uuid) -> anyhow::Result<Vec<TaskEvent>> {
+    /// Os eventos que podem ligar um pull request ou uma issue à conversa ([`crate::conversation_links::detect`]), sem ler os outros.
+    pub(crate) fn events_with_links(&self, task_id: Uuid) -> anyhow::Result<Vec<TaskEvent>> {
+        // O que procurar sai das regras dos provedores.
+        let hints = serde_json::to_string(&crate::providers::rules::link_hints())?;
         json_rows(
             &self.read(),
-            "SELECT data FROM events WHERE task_id = ?1 AND (data LIKE '%github.com/%' OR data LIKE '%pr create%'
-                 OR data LIKE '%issue create%' OR data LIKE '%create_pull_request%' OR data LIKE '%create_issue%') ORDER BY seq",
-            params![task_id.to_string()],
+            "SELECT data FROM events WHERE task_id = ?1
+                 AND EXISTS (SELECT 1 FROM json_each(?2) hint WHERE instr(events.data, hint.value) > 0) ORDER BY seq",
+            params![task_id.to_string(), hints],
         )
     }
 
-    /// As tarefas com vínculos do GitHub e atividade desde `since`, das mais novas às mais antigas.
-    pub(crate) fn tasks_with_github_links(&self, since: DateTime<Utc>) -> anyhow::Result<Vec<Task>> {
+    /// As tarefas com vínculos e atividade desde `since`, das mais novas às mais antigas.
+    pub(crate) fn tasks_with_links(&self, since: DateTime<Utc>) -> anyhow::Result<Vec<Task>> {
         let tasks: Vec<Task> = json_rows(
             &self.read(),
-            "SELECT data FROM tasks WHERE json_extract(data, '$.github_links') IS NOT NULL ORDER BY created_at DESC",
+            // Dois `SELECT` para cada um usar o índice dele; `github_links` é o nome antigo do campo.
+            "SELECT data FROM (
+                 SELECT data, created_at FROM tasks WHERE json_extract(data, '$.links') IS NOT NULL
+                 UNION ALL SELECT data, created_at FROM tasks WHERE json_extract(data, '$.github_links') IS NOT NULL
+             ) ORDER BY created_at DESC",
             [],
         )?;
         Ok(tasks.into_iter().filter(|t| !t.status.is_idle() || t.finished_at.unwrap_or(t.created_at) >= since).collect())
@@ -3220,21 +3229,20 @@ mod tests {
 
     #[test]
     fn filtra_pelos_itens_de_origem() {
-        use crate::integrations::Provider;
         let store = Store::in_memory().unwrap();
-        let from = |created: &str, provider: Provider, id: &str| {
+        let from = |created: &str, provider: &str, id: &str| {
             let mut t = task(created, "codex", None, "completed", 0.0);
             t.spec.source = Some(crate::model::WorkItemRef {
-                provider: provider.id(),
+                provider: provider.parse().unwrap(),
                 id: id.into(),
                 title: "t".into(),
                 url: format!("https://x/{id}"),
             });
             t
         };
-        let a = from("2026-11-24T10:00:00Z", Provider::AzureDevops, "345");
-        let b = from("2026-11-24T11:00:00Z", Provider::AzureDevops, "346");
-        let c = from("2026-11-24T12:00:00Z", Provider::Github, "345");
+        let a = from("2026-11-24T10:00:00Z", "azure_devops", "345");
+        let b = from("2026-11-24T11:00:00Z", "azure_devops", "346");
+        let c = from("2026-11-24T12:00:00Z", "github", "345");
         let d = task("2026-11-24T13:00:00Z", "codex", None, "running", 0.0);
         for t in [&a, &b, &c, &d] {
             store.save_task(t).unwrap();
@@ -3255,10 +3263,12 @@ mod tests {
 
     #[test]
     fn itens_de_origem_por_lugar_e_por_referencia() {
-        use crate::integrations::{Provider, item_home};
+        use crate::integrations::ProviderId;
+        use crate::providers::rules::item_home;
+        let github = ProviderId::new("github").unwrap();
         let store = Store::in_memory().unwrap();
         let link = |url: &str| crate::model::WorkItemRef {
-            provider: Provider::Github.id(), id: "12".into(), title: "t".into(), url: url.into(),
+            provider: github.clone(), id: "12".into(), title: "t".into(), url: url.into(),
         };
         let here = "https://github.com/Dono/app/issues/12";
         let elsewhere = "https://github.com/dono/app-2/issues/12";
@@ -3273,7 +3283,7 @@ mod tests {
             tasks.push(t.id);
         }
         let found = |home: bool, related: bool| {
-            let homes = if home { item_home(&Provider::Github.id(), "https://github.com/dono/app").unwrap() } else { Vec::new() };
+            let homes = if home { item_home(&github, "https://github.com/dono/app").unwrap() } else { Vec::new() };
             let source = StoreSource { provider: "github".into(), ids: vec!["12".into()], homes, related };
             let filter = StoreFilter { source: Some(source), ..StoreFilter::default() };
             let mut ids: Vec<_> = store.list_tasks(10, None, &filter).unwrap().into_iter().map(|t| t.id).collect();

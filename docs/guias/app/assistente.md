@@ -118,7 +118,7 @@ Um bot chamado "assistente" vem antes: aí `@assistente` pede ao bot.
 | `conversations`, `conversation` | Pesquisa tarefas, chats e sessões locais e abre uma conversa | sempre |
 | `task_wait` | Espera uma ou mais tarefas terminarem | sempre |
 | `list_services`, `bots`, `schedules` | Lista os serviços cadastrados, os bots (se estão pausados e o que os dispara) e os agendamentos | sempre |
-| `integrations` | Mostra as integrações de itens de trabalho: o que está configurado e se o `gh` e o `az` estão instalados | sempre |
+| `integrations` | Mostra os provedores ligados, o que cada um atende e as fontes de itens do projeto | sempre |
 | `work_items`, `work_item` | Lista os itens de trabalho de uma fonte de um projeto e abre um deles, com a descrição e os comentários | sempre |
 | `project_add` | Cadastra uma pasta como projeto | conforme o nível |
 | `task_delegate` | Cria uma tarefa num projeto, para outro agent executar | conforme o nível |

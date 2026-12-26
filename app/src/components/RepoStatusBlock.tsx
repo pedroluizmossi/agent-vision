@@ -2,13 +2,13 @@ import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
 import { RefreshCwIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { needsAttention, useGithubStatus } from "@/lib/github-status";
-import { GithubStatusError, RepoStatusSummary } from "./RepoStatusSummary";
+import { needsAttention, useRepoStatus } from "@/lib/repo-status";
+import { RepoStatusError, RepoStatusSummary } from "./RepoStatusSummary";
 
 export function RepoStatusBlock() {
   const { t } = useTranslation();
-  const { data, error, isFetching, refresh } = useGithubStatus();
-  const repos = data?.filter((repo) => repo.github.error || needsAttention(repo)) ?? [];
+  const { data, error, isFetching, refresh } = useRepoStatus();
+  const repos = data?.filter((repo) => repo.remote.error || needsAttention(repo)) ?? [];
   const title = t("home.repoStatus");
   const refreshLabel = t("home.repoStatus.refresh");
 
@@ -27,7 +27,7 @@ export function RepoStatusBlock() {
           <RefreshCwIcon aria-hidden className={isFetching ? "motion-safe:animate-spin" : undefined} />
         </Button>
       </div>
-      {error && <GithubStatusError error={error} />}
+      {error && <RepoStatusError error={error} />}
       {repos.length > 0 && (
         <ul className="mt-2 flex flex-col gap-1.5">
           {repos.map((repo) => (

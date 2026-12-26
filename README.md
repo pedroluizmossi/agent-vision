@@ -51,7 +51,7 @@ pull request que abre, ou escrever um relatório toda segunda às 9h. Ele roda q
 ou numa hora marcada ([Bots](docs/guias/app/bots.md), [Agendamentos](docs/guias/app/agendamentos.md)).
 
 **Trazer o trabalho de onde ele já está.** Issues do GitHub e work items do Azure DevOps aparecem no quadro e
-viram tarefas. O agent-vision usa as CLIs `gh` e `az` que você já tem logadas
+viram tarefas. O agent-vision usa o login das CLIs `gh` e `az` que você já tem
 ([GitHub](docs/guias/integracoes/github.md), [Azure DevOps](docs/guias/integracoes/azure-devops.md)).
 
 ## Como é o app

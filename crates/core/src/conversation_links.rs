@@ -1,40 +1,35 @@
 //! Os pull requests e as issues do GitHub ligados a uma conversa (ADR 0069): as partes puras. Quem lê os eventos, chama
-//! o `gh` e grava é `manager/github_links.rs`.
+//! o `gh` e grava é `manager/links.rs`.
 //!
 //! # Regras
 //!
 //! - **Três origens entram sozinhas**: o que o agent criou, o que o usuário citou numa mensagem dele e as issues que um PR
 //!   ligado fecha. O que o agent só leu ou citou na resposta fica de fora.
-//! - **"Criado" pede a prova**: a chamada tem `gh pr create`/`gh issue create` e o endereço vem sozinho numa linha da saída,
-//!   como o `gh` escreve; ou é a ferramenta de um MCP que cria. Um endereço no meio de um texto não conta.
-//! - **Só `github.com`, de qualquer repositório.** O endereço é texto do agent ou do usuário: dono, repositório e número
+//! - **"Criado" pede a prova**: a chamada tem um comando que o provedor declara (`gh pr create`) e o endereço vem sozinho
+//!   numa linha da saída, como a CLI escreve; ou é a ferramenta de um MCP que cria. Um endereço no meio de um texto não conta.
+//! - **Só os hosts dos provedores, de qualquer repositório** (`provides.links`). O endereço é texto do agent ou do usuário: dono, repositório e número
 //!   são conferidos, e só eles são guardados.
-//! - **O número é a identidade**: no GitHub, PR e issue do mesmo repositório nunca repetem número.
-//! - **O que o usuário tirou não volta** ([`GithubLink::hidden`]), a não ser que ele mesmo o ligue de novo.
+//! - **O número é a identidade**: num repositório, PR e issue não repetem número.
+//! - **O que o usuário tirou não volta** ([`ConversationLink::hidden`]), a não ser que ele mesmo o ligue de novo.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::bots::{PublishedState, PullRef, pr};
+use crate::bots::PublishedState;
+use crate::integrations::ProviderId;
 use crate::model::{EventKind, PullChecks};
+use crate::providers::LinkKind;
+use crate::providers::pulls::RepoId;
+use crate::providers::rules::{self, FoundLink};
 
 /// Quantos vínculos uma tarefa guarda, contando os que o usuário tirou.
 pub const MAX_LINKS: usize = 50;
-const MAX_TITLE_CHARS: usize = 200;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export, export_to = "core.ts")]
-#[serde(rename_all = "snake_case")]
-pub enum GithubLinkKind {
-    Pull,
-    Issue,
-}
 
 /// Por que o vínculo existe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
-pub enum GithubLinkOrigin {
+pub enum LinkOrigin {
     /// O agent criou nesta conversa.
     Created,
     /// O usuário citou numa mensagem.
@@ -45,15 +40,19 @@ pub enum GithubLinkOrigin {
     Added,
 }
 
-/// Um pull request ou uma issue do GitHub ligado à conversa.
+/// Um pull request ou uma issue ligado à conversa.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
-pub struct GithubLink {
-    pub kind: GithubLinkKind,
+pub struct ConversationLink {
+    pub kind: LinkKind,
+    #[serde(default = "crate::providers::legacy::provider")]
+    pub provider: ProviderId,
+    #[serde(default = "crate::providers::legacy::host")]
+    pub host: String,
     pub owner: String,
     pub repo: String,
     pub number: u32,
-    pub origin: GithubLinkOrigin,
+    pub origin: LinkOrigin,
     /// O PR que fecha esta issue, em `closes`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -61,7 +60,7 @@ pub struct GithubLink {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub title: Option<String>,
-    /// `None`: ainda não consultado, ou o `gh` não alcança.
+    /// `None`: ainda não consultado, ou o provedor não respondeu.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub state: Option<PublishedState>,
@@ -73,90 +72,75 @@ pub struct GithubLink {
     pub hidden: bool,
 }
 
-/// `dono/repo` em minúsculas (o GitHub não diferencia) e o número.
+/// `host/dono/repo` em minúsculas (os serviços não diferenciam) e o número.
 pub type LinkKey = (String, u32);
 
-impl GithubLink {
+impl ConversationLink {
     pub fn key(&self) -> LinkKey {
-        (self.full_repo().to_ascii_lowercase(), self.number)
+        let repo = format!("{}/{}", self.host, self.full_repo()).to_lowercase();
+        let own = self.kind == LinkKind::Issue && rules::separate_numbers(&self.provider);
+        (if own { format!("{repo}#issue") } else { repo }, self.number)
+    }
+
+    pub fn repo_id(&self) -> RepoId {
+        RepoId { provider: self.provider.clone(), host: self.host.clone(), owner: self.owner.clone(), repo: self.repo.clone() }
     }
 
     pub fn full_repo(&self) -> String {
         format!("{}/{}", self.owner, self.repo)
     }
 
-    fn new(kind: GithubLinkKind, found: PullRef, origin: GithubLinkOrigin) -> Self {
-        Self { kind, owner: found.owner, repo: found.repo, number: found.number, origin, closed_by: None, title: None, state: None, checks: None, hidden: false }
+    pub fn new(found: FoundLink, origin: LinkOrigin) -> Self {
+        let FoundLink { provider, kind, host, owner, repo, number } = found;
+        Self { kind, provider, host, owner, repo, number, origin, closed_by: None, title: None, state: None, checks: None, hidden: false }
     }
 }
 
-/// O que o GitHub diz de um vínculo.
+/// O que o provedor diz de um vínculo.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkView {
     pub title: Option<String>,
     pub state: PublishedState,
     pub checks: Option<PullChecks>,
     /// As issues que o PR fecha.
-    pub closes: Vec<GithubLink>,
+    pub closes: Vec<ConversationLink>,
 }
 
-/// Os endereços de PR e issue do `github.com` num texto, sem repetir.
-pub fn links_in(text: &str, origin: GithubLinkOrigin) -> Vec<GithubLink> {
-    const HOST: &str = "github.com/";
-    let mut found: Vec<GithubLink> = Vec::new();
-    for (at, _) in text.match_indices(HOST) {
-        // `api.github.com` e `meugithub.com` são outros endereços.
-        let before = text[..at].strip_suffix("www.").unwrap_or(&text[..at]);
-        if before.chars().next_back().is_some_and(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_')) {
-            continue;
-        }
-        let mut parts = text[at + HOST.len()..].splitn(4, '/');
-        let (Some(owner), Some(repo), Some(kind), Some(rest)) = (parts.next(), parts.next(), parts.next(), parts.next()) else { continue };
-        let kind = match kind {
-            "pull" => GithubLinkKind::Pull,
-            "issues" => GithubLinkKind::Issue,
-            _ => continue,
-        };
-        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-        if rest[digits..].chars().next().is_some_and(|c| c.is_alphanumeric() || matches!(c, '-' | '_')) {
-            continue;
-        }
-        if let Some(found_ref) = pr::build_ref(owner, repo, &rest[..digits]) {
-            let link = GithubLink::new(kind, found_ref, origin);
-            if !found.iter().any(|other| other.key() == link.key()) {
-                found.push(link);
-            }
+/// Os endereços de PR e issue num texto, sem repetir.
+pub fn links_in(text: &str, origin: LinkOrigin) -> Vec<ConversationLink> {
+    let mut found: Vec<ConversationLink> = Vec::new();
+    for link in rules::links_in(text) {
+        let link = ConversationLink::new(link, origin);
+        if !found.iter().any(|other| other.key() == link.key()) {
+            found.push(link);
         }
     }
     found
 }
 
-/// O que a chamada cria, se cria: pelo `gh` num comando, ou pela ferramenta de um MCP do GitHub.
-fn creates(name: &str, input: &Value) -> Vec<(GithubLinkKind, bool)> {
-    let by_tool = |tool: &str| name.ends_with(tool);
-    if by_tool("create_pull_request") {
-        return vec![(GithubLinkKind::Pull, false)];
+/// O que a chamada cria, se cria: por um comando que o provedor declara, ou pela ferramenta de um MCP.
+fn creates(name: &str, input: &Value) -> Vec<(LinkKind, bool)> {
+    if name.ends_with("create_pull_request") {
+        return vec![(LinkKind::Pull, false)];
     }
-    if by_tool("create_issue") {
-        return vec![(GithubLinkKind::Issue, false)];
+    if name.ends_with("create_issue") {
+        return vec![(LinkKind::Issue, false)];
     }
     let text = input.to_string();
-    if !text.contains("gh ") {
-        return Vec::new();
-    }
-    [("pr create", GithubLinkKind::Pull), ("issue create", GithubLinkKind::Issue)]
-        .into_iter()
-        .filter(|(command, _)| text.contains(command))
-        .map(|(_, kind)| (kind, true))
-        .collect()
+    let runs = |command: &str| {
+        // Pode haver opções no meio (`gh -R x pr create`).
+        let (program, rest) = command.split_once(' ').unwrap_or((command, ""));
+        text.contains(&format!("{program} ")) && text.contains(rest)
+    };
+    rules::creators().into_iter().filter(|c| runs(&c.command)).map(|c| (c.kind, true)).collect()
 }
 
-fn created_in(creates: &[(GithubLinkKind, bool)], output: &str) -> Vec<GithubLink> {
+fn created_in(creates: &[(LinkKind, bool)], output: &str) -> Vec<ConversationLink> {
     let mut out = Vec::new();
     for (kind, by_command) in creates {
-        let of_kind = |text: &str| links_in(text, GithubLinkOrigin::Created).into_iter().filter(|l| l.kind == *kind).collect::<Vec<_>>();
+        let of_kind = |text: &str| links_in(text, LinkOrigin::Created).into_iter().filter(|l| l.kind == *kind).collect::<Vec<_>>();
         if *by_command {
-            for line in output.lines().map(str::trim).filter(|l| l.starts_with("https://github.com/") && !l.contains(char::is_whitespace)) {
+            for line in output.lines().map(str::trim).filter(|l| l.starts_with("https://") && !l.contains(char::is_whitespace)) {
                 out.extend(of_kind(line));
             }
         } else {
@@ -167,12 +151,12 @@ fn created_in(creates: &[(GithubLinkKind, bool)], output: &str) -> Vec<GithubLin
 }
 
 /// O que a conversa liga: o citado pelo usuário e o criado pelo agent, na ordem em que apareceu.
-pub fn detect<'a>(events: impl IntoIterator<Item = &'a EventKind>) -> Vec<GithubLink> {
+pub fn detect<'a>(events: impl IntoIterator<Item = &'a EventKind>) -> Vec<ConversationLink> {
     let mut calls = std::collections::HashMap::new();
     let mut out = Vec::new();
     for event in events {
         match event {
-            EventKind::UserMessage { text, .. } => out.extend(links_in(text, GithubLinkOrigin::Cited)),
+            EventKind::UserMessage { text, .. } => out.extend(links_in(text, LinkOrigin::Cited)),
             EventKind::ToolCall { id: Some(id), name, input, .. } => {
                 let kinds = creates(name, input);
                 if !kinds.is_empty() {
@@ -191,11 +175,11 @@ pub fn detect<'a>(events: impl IntoIterator<Item = &'a EventKind>) -> Vec<Github
 }
 
 /// Junta um achado aos vínculos da tarefa. Devolve se mudou algo.
-pub fn merge(links: &mut Vec<GithubLink>, found: GithubLink) -> bool {
+pub fn merge(links: &mut Vec<ConversationLink>, found: ConversationLink) -> bool {
     if let Some(known) = links.iter_mut().find(|l| l.key() == found.key()) {
         // Criar diz mais do que citar; o resto fica com o primeiro motivo.
-        if found.origin == GithubLinkOrigin::Created && known.origin != GithubLinkOrigin::Created {
-            known.origin = GithubLinkOrigin::Created;
+        if found.origin == LinkOrigin::Created && known.origin != LinkOrigin::Created {
+            known.origin = LinkOrigin::Created;
             known.kind = found.kind;
             known.closed_by = None;
             return true;
@@ -209,25 +193,13 @@ pub fn merge(links: &mut Vec<GithubLink>, found: GithubLink) -> bool {
     true
 }
 
-/// Põe no vínculo o que o GitHub respondeu. Devolve se mudou algo.
-pub fn apply(link: &mut GithubLink, view: &LinkView) -> bool {
+/// Põe no vínculo o que o provedor respondeu. Devolve se mudou algo.
+pub fn apply(link: &mut ConversationLink, view: &LinkView) -> bool {
     let before = link.clone();
     link.title = view.title.clone().or_else(|| link.title.take());
     link.state = Some(view.state);
     link.checks = view.checks.clone();
     *link != before
-}
-
-/// Lê o `gh pr view` ou o `gh issue view` de `link`.
-pub fn parse_view(link: &GithubLink, json: &Value) -> Result<LinkView, String> {
-    let (state, checks) = crate::task_pull::parse_view(json)?;
-    let title = json["title"].as_str().map(str::trim).filter(|t| !t.is_empty()).map(|t| t.chars().take(MAX_TITLE_CHARS).collect());
-    let closes = json["closingIssuesReferences"].as_array().map(Vec::as_slice).unwrap_or_default().iter()
-        .filter_map(|issue| issue["url"].as_str())
-        .flat_map(|url| links_in(url, GithubLinkOrigin::Closes))
-        .map(|issue| GithubLink { closed_by: Some(link.number), ..issue })
-        .collect();
-    Ok(LinkView { title, state, checks: (link.kind == GithubLinkKind::Pull).then_some(checks), closes })
 }
 
 #[cfg(test)]
@@ -236,7 +208,7 @@ mod tests {
 
     use super::*;
 
-    fn names(links: &[GithubLink]) -> Vec<String> {
+    fn names(links: &[ConversationLink]) -> Vec<String> {
         links.iter().map(|l| format!("{:?} {}#{} {:?}", l.kind, l.full_repo(), l.number, l.origin)).collect()
     }
 
@@ -258,7 +230,7 @@ mod tests {
             https://www.github.com/acme/app/pull/12. Não: https://api.github.com/acme/app/pull/1 https://meugithub.com/a/b/pull/2 \
             https://github.com/acme/app/pull/new/branch https://github.com/acme/app/pull/3abc https://github.com/acme/app/pull/0 \
             https://github.com/-x/app/pull/4 https://gitlab.com/acme/app/pull/5 github.com/";
-        assert_eq!(names(&links_in(text, GithubLinkOrigin::Cited)), ["Pull acme/app#12 Cited", "Issue Outro/lib.rs#7 Cited"]);
+        assert_eq!(names(&links_in(text, LinkOrigin::Cited)), ["Pull acme/app#12 Cited", "Issue Outro/lib.rs#7 Cited"]);
     }
 
     #[test]
@@ -288,30 +260,22 @@ mod tests {
     fn juntar_nao_repete_nao_traz_de_volta_e_tem_teto() {
         let link = |n: u32, origin| links_in(&format!("https://github.com/acme/app/pull/{n}"), origin).remove(0);
         let mut links = Vec::new();
-        assert!(merge(&mut links, link(1, GithubLinkOrigin::Cited)));
-        assert!(!merge(&mut links, link(1, GithubLinkOrigin::Closes)));
-        assert!(merge(&mut links, link(1, GithubLinkOrigin::Created)) && links[0].origin == GithubLinkOrigin::Created);
+        assert!(merge(&mut links, link(1, LinkOrigin::Cited)));
+        assert!(!merge(&mut links, link(1, LinkOrigin::Closes)));
+        assert!(merge(&mut links, link(1, LinkOrigin::Created)) && links[0].origin == LinkOrigin::Created);
         links[0].hidden = true;
-        assert!(!merge(&mut links, link(1, GithubLinkOrigin::Created)) && links[0].hidden);
+        assert!(!merge(&mut links, link(1, LinkOrigin::Created)) && links[0].hidden);
         for n in 2..200 {
-            merge(&mut links, link(n, GithubLinkOrigin::Cited));
+            merge(&mut links, link(n, LinkOrigin::Cited));
         }
         assert_eq!(links.len(), MAX_LINKS);
     }
 
     #[test]
-    fn le_o_estado_e_as_issues_que_o_pr_fecha() {
-        let pull = links_in("https://github.com/acme/app/pull/2", GithubLinkOrigin::Created).remove(0);
-        let view = parse_view(&pull, &json!({
-            "state": "OPEN", "title": " Corrige ", "statusCheckRollup": [{ "status": "COMPLETED", "conclusion": "SUCCESS" }],
-            "closingIssuesReferences": [{ "number": 1, "url": "https://github.com/acme/web/issues/1" }],
-        })).unwrap();
-        assert_eq!((view.title.as_deref(), view.checks.as_ref().map(|c| c.passed)), (Some("Corrige"), Some(1)));
-        assert_eq!((names(&view.closes), view.closes[0].closed_by), (vec!["Issue acme/web#1 Closes".to_owned()], Some(2)));
-        let mut link = pull.clone();
+    fn o_estado_entra_no_vinculo_uma_vez() {
+        let mut link = links_in("https://github.com/acme/app/pull/2", LinkOrigin::Created).remove(0);
+        let view = LinkView { title: Some("Corrige".into()), state: PublishedState::Open, checks: None, closes: Vec::new() };
         assert!(apply(&mut link, &view) && !apply(&mut link, &view));
-        let issue = GithubLink { kind: GithubLinkKind::Issue, ..pull };
-        assert!(parse_view(&issue, &json!({ "state": "CLOSED" })).unwrap().checks.is_none());
-        assert!(parse_view(&issue, &json!({ "state": "?" })).is_err());
+        assert!(!apply(&mut link, &LinkView { title: None, ..view }), "sem título, fica o de antes");
     }
 }

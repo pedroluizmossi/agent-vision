@@ -77,6 +77,7 @@ import { tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, val
 import { validateBoardSearch } from "@/lib/board-view-search";
 import { BOT_TABS, type BotTab } from "@/lib/bots";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { useProviders } from "@/lib/providers";
 import { TaskWorkspaceProvider } from "@/lib/task-workspace";
 import { CloseGuard } from "@/components/CloseGuard";
 import { UpdateButton, UpdateHost } from "@/components/UpdateDialog";
@@ -162,6 +163,7 @@ function AppShell() {
   useDocumentTitle(settings.titleCounts, settings.countSubtasks);
   useSummaryReminder(settings);
   const connection = useDaemonSync();
+  useProviders();
   const layout = useLayout();
   const pluginWindows = usePluginWindows();
   const sidebarCollapsed = !isVisible(layout, "projects");

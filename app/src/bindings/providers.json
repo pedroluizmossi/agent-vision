@@ -1,0 +1,212 @@
+[
+  {
+    "id": "github",
+    "plugin": "github",
+    "label": "GitHub",
+    "capabilities": [
+      "work_items",
+      "pulls",
+      "repo_status",
+      "links",
+      "git_auth",
+      "account"
+    ],
+    "enabled": true,
+    "official": true,
+    "cli": null,
+    "work_items": {
+      "source": true,
+      "numeric_ids": true,
+      "columns": false,
+      "mentions": false,
+      "images": false,
+      "filters": [
+        "mine"
+      ],
+      "markdown_comments": true,
+      "closed_states": [
+        "closed"
+      ]
+    },
+    "rules": {
+      "remotes": [
+        {
+          "host": "github.com",
+          "path": "{owner}/{repo}",
+          "owner": "{owner}",
+          "repo": "{repo}",
+          "label": "{owner}/{repo}",
+          "web": "https://{host}/{owner}/{repo}"
+        },
+        {
+          "host": "{tenant}.ghe.com",
+          "path": "{owner}/{repo}",
+          "owner": "{owner}",
+          "repo": "{repo}",
+          "label": "{owner}/{repo}",
+          "web": "https://{host}/{owner}/{repo}"
+        }
+      ],
+      "links": [
+        {
+          "kind": "pull",
+          "host": "github.com",
+          "path": "{owner}/{repo}/pull/{number}",
+          "owner": "{owner}",
+          "repo": "{repo}",
+          "web": ""
+        },
+        {
+          "kind": "issue",
+          "host": "github.com",
+          "path": "{owner}/{repo}/issues/{number}",
+          "owner": "{owner}",
+          "repo": "{repo}",
+          "web": ""
+        },
+        {
+          "kind": "pull",
+          "host": "{tenant}.ghe.com",
+          "path": "{owner}/{repo}/pull/{number}",
+          "owner": "{owner}",
+          "repo": "{repo}",
+          "web": ""
+        },
+        {
+          "kind": "issue",
+          "host": "{tenant}.ghe.com",
+          "path": "{owner}/{repo}/issues/{number}",
+          "owner": "{owner}",
+          "repo": "{repo}",
+          "web": ""
+        }
+      ],
+      "places": [
+        {
+          "host": "*",
+          "path": "{owner}/{repo}",
+          "homes": [
+            "https://{host}/{owner}/{repo}/"
+          ],
+          "items": [
+            "{owner}/{repo}/issues/{id}"
+          ]
+        }
+      ],
+      "creators": [
+        {
+          "kind": "pull",
+          "command": "gh pr create"
+        },
+        {
+          "kind": "issue",
+          "command": "gh issue create"
+        }
+      ],
+      "separate_numbers": false
+    }
+  },
+  {
+    "id": "azure_devops",
+    "plugin": "azure-devops",
+    "label": "Azure DevOps",
+    "capabilities": [
+      "work_items",
+      "account"
+    ],
+    "enabled": true,
+    "official": true,
+    "cli": null,
+    "work_items": {
+      "source": true,
+      "numeric_ids": true,
+      "columns": true,
+      "mentions": true,
+      "images": true,
+      "filters": [
+        "mine",
+        "sprint"
+      ],
+      "markdown_comments": false,
+      "closed_states": []
+    },
+    "rules": {
+      "remotes": [
+        {
+          "host": "dev.azure.com",
+          "path": "{org}/{project}/_git/{repo}",
+          "owner": "{org}/{project}",
+          "repo": "{repo}",
+          "label": "{org}/{project}",
+          "web": "https://dev.azure.com/{org}/{project}/_workitems"
+        },
+        {
+          "host": "ssh.dev.azure.com",
+          "path": "v3/{org}/{project}/{repo}",
+          "canonical": "dev.azure.com",
+          "owner": "{org}/{project}",
+          "repo": "{repo}",
+          "label": "{org}/{project}",
+          "web": "https://dev.azure.com/{org}/{project}/_workitems"
+        },
+        {
+          "host": "vs-ssh.visualstudio.com",
+          "path": "v3/{org}/{project}/{repo}",
+          "canonical": "dev.azure.com",
+          "owner": "{org}/{project}",
+          "repo": "{repo}",
+          "label": "{org}/{project}",
+          "web": "https://dev.azure.com/{org}/{project}/_workitems"
+        },
+        {
+          "host": "{org}.visualstudio.com",
+          "path": "DefaultCollection/{project}/_git/{repo}",
+          "owner": "{project}",
+          "repo": "{repo}",
+          "label": "{org}/{project}",
+          "web": "https://{org}.visualstudio.com/{project}/_workitems"
+        },
+        {
+          "host": "{org}.visualstudio.com",
+          "path": "{project}/_git/{repo}",
+          "owner": "{project}",
+          "repo": "{repo}",
+          "label": "{org}/{project}",
+          "web": "https://{org}.visualstudio.com/{project}/_workitems"
+        }
+      ],
+      "links": [],
+      "places": [
+        {
+          "host": "dev.azure.com",
+          "path": "{org}",
+          "homes": [
+            "https://dev.azure.com/{org}/",
+            "https://{org}.visualstudio.com/"
+          ],
+          "items": [
+            "{org}/_workitems/edit/{id}",
+            "{org}/{project}/_workitems/edit/{id}",
+            "?workitem={id}"
+          ]
+        },
+        {
+          "host": "{org}.visualstudio.com",
+          "path": "",
+          "homes": [
+            "https://dev.azure.com/{org}/",
+            "https://{org}.visualstudio.com/"
+          ],
+          "items": [
+            "_workitems/edit/{id}",
+            "{project}/_workitems/edit/{id}",
+            "DefaultCollection/{project}/_workitems/edit/{id}",
+            "?workitem={id}"
+          ]
+        }
+      ],
+      "creators": [],
+      "separate_numbers": false
+    }
+  }
+]

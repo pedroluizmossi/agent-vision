@@ -156,6 +156,7 @@ export function WorkItemsPanel() {
                     onQuery={setQuery}
                     view={view}
                     onView={update}
+                    hasMine={!!source?.mine}
                     hasSprint={!!source?.sprint}
                     items={list}
                     filters={local}
@@ -207,6 +208,7 @@ export function WorkItemsPanel() {
                           summaries={summaries}
                           columns={columns}
                           view={view}
+                          showAssignees={!filters.mine}
                           onView={update}
                           searching={q !== ""}
                           selected={selected}

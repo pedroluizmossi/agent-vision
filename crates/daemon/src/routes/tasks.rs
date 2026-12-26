@@ -82,8 +82,10 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/tasks/{id}/pull/link", post(link_pull))
         .route("/api/tasks/{id}/pull/refresh", post(refresh_pull))
         .route("/api/tasks/{id}/pull/fix", post(fix_pull))
-        .route("/api/tasks/{id}/github-links", put(set_github_link))
-        .route("/api/tasks/{id}/github-links/refresh", post(refresh_github_links))
+        .route("/api/tasks/{id}/links", put(set_link))
+        .route("/api/tasks/{id}/links/refresh", post(refresh_links))
+        .route("/api/tasks/{id}/github-links", put(set_link))
+        .route("/api/tasks/{id}/github-links/refresh", post(refresh_links))
         .route("/api/tasks/{id}/worktree/discard", post(discard_worktree))
         .route("/api/tasks/{id}/base", get(task_file_base))
 }
@@ -1106,24 +1108,41 @@ async fn fix_pull(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
 }
 
 #[derive(Deserialize)]
-struct GithubLinkBody {
+struct LinkBody {
+    /// O endereço. Para tirar, basta `target`.
+    #[serde(default)]
     url: String,
     linked: bool,
+    #[serde(default)]
+    target: Option<LinkTarget>,
 }
 
-/// Liga um PR ou issue do GitHub à conversa, ou o tira dela (ADR 0069). Sem linha na tabela de escopos, como as demais
-/// rotas de PR: a consulta usa o login do `gh`.
-async fn set_github_link(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<GithubLinkBody>) -> ApiResult {
+#[derive(Deserialize)]
+struct LinkTarget {
+    kind: av_core::providers::LinkKind,
+    host: String,
+    owner: String,
+    repo: String,
+    number: u32,
+}
+
+/// Liga um PR ou issue à conversa, ou o tira dela (ADR 0069). Sem linha na tabela de escopos, como as demais
+/// rotas de PR: a consulta usa o login do provedor.
+async fn set_link(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<LinkBody>) -> ApiResult {
     let linked = body.linked;
-    let task = blocking(&s.manager, move |m| m.set_github_link(id, &body.url, linked)).await?;
-    // Sem resposta do `gh`, o vínculo fica, só sem o estado.
-    let task = if linked { s.manager.refresh_github_links(id).await.unwrap_or(task) } else { task };
+    if let (false, Some(t)) = (linked, body.target) {
+        let task = blocking(&s.manager, move |m| m.hide_link(id, t.kind, &t.host, &t.owner, &t.repo, t.number)).await?;
+        return Ok(Json(task).into_response());
+    }
+    let task = blocking(&s.manager, move |m| m.set_link(id, &body.url, linked)).await?;
+    // Sem resposta do provedor, o vínculo fica, só sem o estado.
+    let task = if linked { s.manager.refresh_links(id).await.unwrap_or(task) } else { task };
     Ok(Json(task).into_response())
 }
 
 /// Consulta agora o estado dos PRs e das issues ligados à conversa.
-async fn refresh_github_links(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    respond(s.manager.refresh_github_links(id).await)
+async fn refresh_links(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(s.manager.refresh_links(id).await)
 }
 
 async fn discard_worktree(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
@@ -1133,7 +1152,6 @@ async fn discard_worktree(State(s): State<AppState>, Path(id): Path<Uuid>) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
-    use av_core::integrations::Provider;
 
     fn source(provider: Option<&str>, ids: Option<&str>) -> Result<TaskFilter, ManagerError> {
         FilterQuery { source: provider.map(Into::into), source_ids: ids.map(Into::into), ..FilterQuery::default() }
@@ -1146,7 +1164,7 @@ mod tests {
         assert_eq!(
             filter.source,
             Some(SourceFilter {
-                provider: Provider::AzureDevops.id(), ids: vec!["345".into(), "346".into()], home: None, related: false,
+                provider: "azure_devops".parse().unwrap(), ids: vec!["345".into(), "346".into()], home: None, related: false,
             })
         );
         assert_eq!(source(None, None).unwrap().source, None);

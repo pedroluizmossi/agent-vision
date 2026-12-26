@@ -1,0 +1,9 @@
+{
+  "fields": [
+    { "key": "work_items", "label": "Listar as issues dos projetos", "type": "boolean", "default": true,
+      "description": "Vale para os projetos cujo remote do git está no GitHub. Desligado, os pull requests e o CI continuam." },
+    { "key": "assigned_to_me", "label": "Só as atribuídas a mim", "type": "boolean", "default": false },
+    { "key": "hosts", "label": "Hosts do GitHub Enterprise", "type": "text", "default": "",
+      "description": "Separados por vírgula, como git.empresa.com. github.com e *.ghe.com já valem. O gh precisa ter login em cada um." }
+  ]
+}

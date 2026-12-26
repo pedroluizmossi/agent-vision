@@ -98,7 +98,7 @@ mod delegation;
 mod deliveries;
 mod bot_registry;
 pub mod hub;
-mod github_links;
+mod conversation_links;
 mod jobs;
 mod limits;
 mod live;
@@ -143,7 +143,7 @@ pub use services::TaskServices;
 pub use browse::{DirEntry, DirListing, FoundProject, ProjectDiscovery};
 pub use stats::EstimateQuery;
 pub use avatars::MAX_AVATAR_BYTES;
-pub use github_links::github_links_enabled;
+pub use conversation_links::links_enabled;
 pub use project_clone::{CLONE_JOB, CLONE_SCOPE, CloneOptions, FETCH_JOB};
 pub use connections::TOOL_CALLS_DAYS;
 pub use chat::{BINARY_MIME, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_QUEUE, MAX_TITLE_CHARS, MessageOptions};
@@ -287,7 +287,6 @@ pub struct ServiceTransition {
 type DefaultPlugins = dyn Fn(Option<Uuid>) -> Vec<String> + Send + Sync;
 
 struct Inner {
-    bot_gh: std::sync::RwLock<Option<std::path::PathBuf>>,
     service_transitions: broadcast::Sender<ServiceTransition>,
     default_plugins: OnceLock<Arc<DefaultPlugins>>,
     task_gate: OnceLock<Arc<TaskGate>>,
@@ -331,9 +330,11 @@ struct Inner {
     versions: TtlCache<AgentKind, String>,
     /// Status de repositórios grandes demora; várias janelas pedem o mesmo projeto.
     git: TtlCache<Uuid, Option<crate::GitInfo>>,
+    /// Quem atende as capacidades (issues, PRs, CI...): os plugins, que o daemon registra.
+    providers: Arc<crate::providers::Providers>,
     integrations: Arc<Integrations>,
     /// Só o estado remoto. O git local tem seu próprio cache e invalidação.
-    github: TtlCache<(), Vec<RepoStatus>>,
+    repos: TtlCache<(), Vec<RepoStatus>>,
     /// Endpoint MCP do daemon (sem o id da tarefa); vazio enquanto ninguém ligou a orquestração.
     orchestration: OnceLock<Orchestration>,
     /// O `av` da ponte do Antigravity ([`Manager::set_agy_bridge`]).
@@ -476,13 +477,13 @@ pub struct Health {
     pub formats: Vec<crate::formats::FormatStats>,
 }
 
-/// Estado local e remoto de um projeto cadastrado com remote do GitHub.
+/// Estado local e remoto de um projeto cadastrado, quando o provedor dele resume o repositório.
 #[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct ProjectRepoStatus {
     pub project: Project,
     pub git: Option<crate::GitInfo>,
-    pub github: RepoStatus,
+    pub remote: RepoStatus,
 }
 
 /// Limites do gerenciador e validade do cache de estado do GitHub.
@@ -691,7 +692,7 @@ impl Manager {
             .map(PathBuf::from)
             .unwrap_or_else(|| std::env::temp_dir().join("agent-vision-worktrees"));
         let limits = Limits { live_sessions: 0, ..Limits::from_env() };
-        Self::build(store, binaries, worktrees, limits, Integrations::default())
+        Self::build(store, binaries, worktrees, limits)
     }
 
     /// Como [`Manager::with_binaries`], com limites explícitos em vez dos do ambiente.
@@ -701,13 +702,7 @@ impl Manager {
         limits: Limits,
     ) -> anyhow::Result<Self> {
         let worktrees = std::env::temp_dir().join("agent-vision-worktrees");
-        Self::build(store, binaries, worktrees, limits, Integrations::default())
-    }
-
-    /// Usa integrações explícitas, por exemplo com as CLIs substituídas nos testes.
-    pub fn with_integrations(store: Store, limits: Limits, integrations: Integrations) -> anyhow::Result<Self> {
-        let worktrees = std::env::temp_dir().join("agent-vision-worktrees");
-        Self::build(store, env_binaries(), worktrees, limits, integrations)
+        Self::build(store, binaries, worktrees, limits)
     }
 
     fn build(
@@ -715,8 +710,8 @@ impl Manager {
         binaries: HashMap<AgentKind, PathBuf>,
         worktrees: PathBuf,
         limits: Limits,
-        integrations: Integrations,
     ) -> anyhow::Result<Self> {
+        let providers = Arc::new(crate::providers::Providers::default());
         // Processos de uma execução anterior do daemon morreram com ele.
         store.reset_sending()?;
         let mut interrupted = Vec::new();
@@ -808,13 +803,13 @@ impl Manager {
                 avatars_dir: std::sync::RwLock::new(
                     std::env::temp_dir().join(format!("agent-vision-avatars-{}", Uuid::new_v4())),
                 ),
-                bot_gh: std::sync::RwLock::new(None),
                 worktrees,
                 models: TtlCache::new(MODELS_TTL),
                 versions: TtlCache::new(MODELS_TTL),
                 git: TtlCache::new(GIT_TTL),
-                integrations: Arc::new(integrations),
-                github: TtlCache::new(Duration::from_secs(limits.github_status_secs)),
+                integrations: Arc::new(Integrations::new(providers.clone())),
+                providers,
+                repos: TtlCache::new(Duration::from_secs(limits.github_status_secs)),
                 orchestration: OnceLock::new(),
                 agy_bridge: OnceLock::new(),
                 task_tokens: Mutex::new(HashMap::new()),
@@ -864,7 +859,7 @@ impl Manager {
         let worktrees = std::env::var_os("AV_WORKTREES").map(PathBuf::from).unwrap_or_else(|| {
             db_path.parent().unwrap_or(Path::new(".")).join("worktrees")
         });
-        let manager = Self::build(Store::open(db_path)?, env_binaries(), worktrees, limits, Integrations::default())?;
+        let manager = Self::build(Store::open(db_path)?, env_binaries(), worktrees, limits)?;
         manager.set_attachments_dir(db_path.parent().unwrap_or(Path::new(".")).join("attachments"));
         manager.set_avatars_dir(db_path.parent().unwrap_or(Path::new(".")).join("avatars"));
         let data = db_path.parent().unwrap_or(Path::new("."));

@@ -55,7 +55,7 @@ async fn write_item(State(s): State<AppState>, Path((id, project)): Path<(String
     let method = if input.id.is_some() { "work_items/update" } else { "work_items/create" };
     let params = json!({"project":{"id":project.id,"path":project.path,"name":project.name},
         "id":input.id,"title":input.title,"body":input.body});
-    let value = s.plugin_hosts.work_items_request(&id, method, params, crate::plugins::work_items::TIMEOUT)
+    let value = s.plugin_hosts.provider_request(&id, method, params, crate::plugins::providers::TIMEOUT)
         .await.map_err(|e| match e.code {
             // Recusado antes de chegar ao plugin (desligado, sem a contribuição, projeto fora da política).
             crate::plugins::rpc::REFUSED => super::error(StatusCode::CONFLICT, &e.message),
@@ -142,7 +142,7 @@ impl From<PluginError> for ApiError {
 fn plugin_error(e: PluginError) -> Response {
     let status = match &e {
         PluginError::NotFound(_) => StatusCode::NOT_FOUND,
-        PluginError::Invalid(_) => StatusCode::BAD_REQUEST,
+        PluginError::Invalid(_) | PluginError::Embedded(_) => StatusCode::BAD_REQUEST,
         PluginError::ManifestInvalid(_)
         | PluginError::ApprovalMismatch
         | PluginError::NotEnabled(_)
@@ -192,6 +192,7 @@ async fn config(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult 
 }
 
 async fn save_config(State(s): State<AppState>, Path(id): Path<String>, Json(values): Json<Map<String, Value>>) -> ApiResult {
+    crate::plugins::providers::check_config(&s.plugin_hosts, &id, &values).await?;
     let config = blocking(&s, move |registry, manager| registry.set_config(manager, &id, values)).await?;
     // O plugin rodando recebe `config_changed`.
     s.plugin_hosts.sync().await;
@@ -260,6 +261,10 @@ scopes = ["tasks:read"]
         (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
     }
 
+    fn fluxo(list: &Value) -> &Value {
+        list.as_array().unwrap().iter().find(|p| p["id"] == "fluxo").unwrap()
+    }
+
     #[tokio::test]
     async fn rotas_de_plugins_exigem_o_token_mestre() {
         let tmp = tempfile::tempdir().unwrap();
@@ -295,7 +300,7 @@ scopes = ["tasks:read"]
         }
         // Nada mudou sem credencial.
         let (_, list) = call(&app, Method::GET, "/api/plugins", None, Some(TEST_TOKEN)).await;
-        assert_eq!(list[0]["status"], "disabled");
+        assert_eq!(fluxo(&list)["status"], "disabled");
     }
 
     #[tokio::test]
@@ -323,7 +328,7 @@ scopes = ["tasks:read"]
             let (_, read) = call(&app, Method::GET, uri, None, t).await;
             assert_eq!(read,saved);
             let (_, list) = call(&app, Method::GET, "/api/plugins", None, t).await;
-            assert_eq!(list[0]["actions"],policy["actions"]);
+            assert_eq!(fluxo(&list)["actions"],policy["actions"]);
             assert!(!list.to_string().contains("API_TOKEN"));
             assert_eq!(call(&app, Method::POST, "/api/plugins/fluxo/disable", None, t).await.0,200);
         }
@@ -337,10 +342,10 @@ scopes = ["tasks:read"]
 
         let (status, list) = call(&app, Method::GET, "/api/plugins", None, t).await;
         assert_eq!(status, 200);
-        assert_eq!(list[0]["id"], "fluxo");
-        assert_eq!(list[0]["status"], "disabled");
-        assert_eq!(list[0]["runtime"], "not_started");
-        assert_eq!(list[0]["manifest"]["permissions"], json!({ "network": true, "scopes": ["tasks:read"], "max_autonomy": null }));
+        assert_eq!(fluxo(&list)["id"], "fluxo");
+        assert_eq!(fluxo(&list)["status"], "disabled");
+        assert_eq!(fluxo(&list)["runtime"], "not_started");
+        assert_eq!(fluxo(&list)["manifest"]["permissions"], json!({ "network": true, "scopes": ["tasks:read"], "max_autonomy": null }));
 
         // Permissões que não batem: 409, e continua desligado.
         let errado = json!({ "network": false, "scopes": ["tasks:read"], "command": ["bin/plugin"] });

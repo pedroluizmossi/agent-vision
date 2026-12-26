@@ -69,20 +69,19 @@ pendentes entre agents** (1, 3, 7 ou 30; padrão 7). Cada linha abre a sessão d
 ## Repositórios
 
 O bloco **Repositórios** mostra o estado do CI da branch padrão, pull requests e issues dos projetos
-cadastrados com remote GitHub. Cada um desses projetos também tem um resumo na própria
+cadastrados cujo provedor resume o repositório, como o GitHub. Cada um desses projetos também tem um resumo na própria
 [visão do projeto](projeto.md).
 
 - Por padrão, o bloco mostra só repositórios que precisam de atenção, com os erros de consulta sempre
   visíveis. Embaixo, uma linha diz quantos repositórios sem pendências ficaram ocultos, com
   **Mostrar todos**; com todos à mostra, **Só o que pede atenção** volta ao filtro.
 - O app verifica atualizações a cada 5 minutos.
-- Em **Configurações → GitHub e Azure DevOps**, dá para desligar o filtro do bloco (**Mostrar só repositórios
+- Em **Configurações → Integrações**, dá para desligar o filtro do bloco (**Mostrar só repositórios
   que precisam de atenção**) e escolher um intervalo de 1, 5, 10, 15 ou 30 minutos para a visão geral e
-  a tela do projeto (**Intervalo de atualização do GitHub**).
+  a tela do projeto (**Intervalo de atualização dos repositórios**).
 
-Se a consulta falhar por falta de autenticação, o app sugere `gh auth login`. O av reconhece remotes
-`*.ghe.com`; para um host Enterprise próprio, configure-o no `gh` com `gh auth login --hostname <host>`
-ou indique-o em `GH_HOST` (mais em [GitHub](../integracoes/github.md)).
+Se a consulta falhar por falta de autenticação, a mensagem diz o comando de login. O av reconhece remotes
+`*.ghe.com`; para um host Enterprise próprio, veja [GitHub](../integracoes/github.md#configuração).
 
 ## Bots e agendamentos
 

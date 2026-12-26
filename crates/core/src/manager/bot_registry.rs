@@ -1,15 +1,15 @@
 //! Cadastro de bots, validação de vínculos e histórico de gatilhos.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
 
 use chrono::Utc;
 use uuid::Uuid;
 
 use super::{Manager, ManagerError, Result};
-use crate::bots::{Bot, BotEvent, BotEventKind, BotInput, BotTrigger, MAX_BOT_NAME, MAX_GLOBS, MAX_LINKS, MAX_TRIGGERS, PullRef, pr};
-use crate::integrations::{self, Remote};
+use crate::bots::{Bot, BotEvent, BotEventKind, BotInput, BotTrigger, MAX_BOT_NAME, MAX_GLOBS, MAX_LINKS, MAX_TRIGGERS, PullRef};
 use crate::model::Project;
+use crate::providers::pulls::RepoId;
+use crate::providers::{Capability, Providers};
 use crate::store::bots as db;
 
 /// Papel de um vínculo, em caracteres.
@@ -43,12 +43,11 @@ pub(super) fn clip(text: &str, max: usize) -> String {
     format!("{}…", text[..text.floor_char_boundary(max - '…'.len_utf8())].trim_end())
 }
 
-/// O PR é um endereço do GitHub que faz sentido (os nomes vão para o SQL como parâmetro e para a tela).
+/// O PR é um endereço que faz sentido (os nomes vão para o SQL como parâmetro e para a tela).
 pub(super) fn check_pull(pull: &PullRef) -> Result<()> {
-    let name = |part: &str| {
-        !part.is_empty() && part.len() <= 100 && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-    };
-    if !name(&pull.owner) || !name(&pull.repo) || pull.number == 0 {
+    use crate::providers::rules::valid_part;
+    let owner = pull.owner.split('/').all(valid_part) && pull.owner.len() <= 200;
+    if !owner || !valid_part(&pull.repo) || !pull.host.split('.').all(valid_part) || pull.number == 0 {
         return Err(invalid("endereço de PR inválido"));
     }
     Ok(())
@@ -206,23 +205,20 @@ impl Manager {
     }
 }
 
-pub(super) fn github_of(project: &Project) -> Result<(String, String)> {
-    match integrations::detect(std::path::Path::new(&project.path)) {
-        Ok(Some(Remote::Github { host, owner, repo })) if host.eq_ignore_ascii_case("github.com") => Ok((owner, repo)),
-        Ok(_) => Err(invalid(format!("o projeto {} não tem remote no github.com", project.name))),
-        Err(e) => Err(invalid(clip(&format!("não deu para ler o remote de {}: {e:#}", project.name), 1_000))),
-    }
+/// O repositório do projeto, num provedor que lista pull requests.
+pub(super) fn pulls_of(providers: &Providers, project: &Project) -> Result<RepoId> {
+    repo_offering(providers, std::path::Path::new(&project.path), Capability::Pulls)
 }
 
-impl Manager {
-    /// Troca o `gh` do bot (testes); `None` volta a `AV_GH_BIN` ou o do `PATH`.
-    pub fn set_bot_gh(&self, gh: Option<PathBuf>) {
-        *self.inner.bot_gh.write().unwrap_or_else(|p| p.into_inner()) = gh;
-    }
-
-    pub(super) fn bot_gh(&self) -> PathBuf {
-        let configured = self.inner.bot_gh.read().unwrap_or_else(|p| p.into_inner()).clone();
-        configured.unwrap_or_else(pr::gh_program)
+/// O repositório da pasta, num provedor ligado que oferece a capacidade; senão, o motivo.
+pub(super) fn repo_offering(providers: &Providers, path: &std::path::Path, capability: Capability) -> Result<RepoId> {
+    let remote = crate::providers::detect(path).map_err(|e| invalid(clip(&format!("não deu para ler o remote do repositório: {e:#}"), 600)))?;
+    let remote = remote.ok_or_else(|| invalid("o repositório não tem remote de um provedor conhecido"))?;
+    match providers.get(&remote.provider) {
+        Some(info) if info.offers(capability) => Ok(RepoId::from(&remote)),
+        Some(info) if info.enabled => Err(invalid(format!("{} não oferece pull requests no agent-vision", info.label))),
+        Some(info) => Err(invalid(crate::integrations::IntegrationError::Off(info.label, info.plugin).to_string())),
+        None => Err(invalid(format!("nenhum plugin ligado atende {}", remote.host))),
     }
 }
 

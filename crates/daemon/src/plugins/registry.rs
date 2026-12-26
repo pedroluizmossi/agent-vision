@@ -25,6 +25,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::embedded::{self, Embedded};
 use super::manifest::{self, Manifest, SettingsSchema, clip};
 
 /// Quantas subpastas a varredura olha, no máximo.
@@ -94,11 +95,12 @@ pub struct Approval {
 /// As contribuições do manifesto que entram na aprovação, em ordem fixa.
 fn contributions(m: &Manifest) -> Vec<String> {
     let c = &m.contributes;
-    [("events", c.events), ("tools", c.tools), ("work_items", c.work_items.is_some())]
-        .into_iter()
-        .filter(|(_, on)| *on)
-        .map(|(name, _)| name.to_owned())
-        .collect()
+    let old = [("events", c.events), ("tools", c.tools), ("work_items", c.work_items.is_some())];
+    let old = old.into_iter().filter(|(_, on)| *on).map(|(name, _)| name.to_owned());
+    // Um provedor novo ou com mais capacidades recebe mais do que o aprovado: código de pull requests, por exemplo.
+    let provided = m.provides.iter().filter(|_| c.work_items.is_none()).flat_map(|p| &p.capabilities);
+    let provided = provided.filter_map(|c| Some(format!("provides:{}", serde_json::to_value(c).ok()?.as_str()?)));
+    old.chain(provided).collect()
 }
 
 /// Corpo de `POST /api/plugins/{id}/enable`: as permissões que a tela mostrou.
@@ -199,6 +201,8 @@ pub struct PluginInfo {
     pub manifest: Option<Manifest>,
     /// Tem esquema de configurações.
     pub has_settings: bool,
+    /// Já vem com o app: não tem pasta, aprovação nem remoção.
+    pub embedded: bool,
     pub enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub approved: Option<Approval>,
@@ -260,6 +264,8 @@ pub struct ApprovedPlugin {
     pub config: Map<String, Value>,
     /// Resumo do conteúdo da pasta agora (o hospedeiro reinicia quando ele muda).
     pub digest: Option<String>,
+    /// Um plugin que já vem com o app, no lugar de um processo.
+    pub embedded: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -278,6 +284,9 @@ pub enum PluginError {
     /// Já existe um plugin com esse id na pasta (409).
     #[error("o plugin {0} já está instalado")]
     AlreadyInstalled(String),
+    /// O pedido não vale para um plugin que já vem com o app (400).
+    #[error("o plugin {0} já vem com o app: só dá para ligar, desligar e configurar")]
+    Embedded(String),
     /// O pedido só vale para um plugin ligado e aprovado (409).
     #[error("o plugin {0} não está ligado (ou precisa de nova aprovação)")]
     NotEnabled(String),
@@ -296,6 +305,7 @@ impl PluginError {
             PluginError::ApprovalMismatch => "approval_mismatch",
             PluginError::NotEnabled(_) => "plugin_not_enabled",
             PluginError::AlreadyInstalled(_) => "plugin_already_installed",
+            PluginError::Embedded(_) => "plugin_embedded",
             PluginError::Io(_) => "internal",
             PluginError::Manager(e) => e.code(),
         }
@@ -337,9 +347,10 @@ impl Registry {
     fn finish_official(&self, manager: &Manager, id: &str, staging: &super::dev::Staging) -> Result<PluginInfo, PluginError> {
         let source = staging.root.join(id);
         let target = self.dir().ok_or_else(|| PluginError::Io("pasta de plugins indisponível".into()))?.join(id);
-        // Já instalado antes do manifesto: o 409 não depende de o programa do plugin existir nesta máquina.
+        // Já instalado antes do manifesto: a resposta não depende de o programa do plugin existir nesta máquina.
         if std::fs::symlink_metadata(&target).is_ok() {
-            return Err(PluginError::AlreadyInstalled(clip(id, 64)));
+            let old = digest_of(&target).is_some_and(|d| super::catalog::was_official(id, &d));
+            return if old { self.update_official(manager, id, &source, &target) } else { Err(PluginError::AlreadyInstalled(clip(id, 64))) };
         }
         if self.manifest(&source)?.id != id {
             return Err(PluginError::Invalid("id inválido".into()));
@@ -351,9 +362,68 @@ impl Registry {
         Ok(self.info(id.to_owned(), &target, &stored))
     }
 
-    /// Todos os plugins da pasta, em ordem de `id`. Pasta ausente: lista vazia.
+    /// Troca o pacote instalado pelo que o app traz, com a `data/`, a configuração e as permissões adicionais. A aprovação
+    /// passa ao conteúdo novo só se o manifesto pede o mesmo: o pacote é do próprio app, e o que mudou é o código dele.
+    /// Quem chama já conferiu que a pasta é um pacote oficial de antes: a que o usuário fez ou mexeu nunca é trocada.
+    fn update_official(&self, manager: &Manager, id: &str, source: &Path, target: &Path) -> Result<PluginInfo, PluginError> {
+        let io = |e: std::io::Error| PluginError::Io(e.to_string());
+        let mut stored = load_stored(manager, id)?;
+        let manifest = self.manifest(source)?;
+        // Quem estava valendo: sem aprovação, ou com a pasta mexida à mão, o usuário aprova de novo.
+        let approved = self.approved_one(manager, id, target)?.is_some();
+        let same = stored.approved.as_ref().is_some_and(|a| changes(a, &manifest).is_empty());
+        let old = target.with_file_name(format!(".av-old-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::rename(target, &old).map_err(io)?;
+        if let Err(e) = std::fs::rename(source, target) {
+            std::fs::rename(&old, target).map_err(io)?;
+            return Err(io(e));
+        }
+        let data = old.join("data");
+        if data.is_dir()
+            && let Err(e) = std::fs::rename(&data, target.join("data"))
+        {
+            // Sem o estado do plugin, a troca não vale: volta tudo (no Windows, um arquivo aberto impede a mudança).
+            std::fs::rename(target, source).and_then(|()| std::fs::rename(&old, target)).map_err(io)?;
+            return Err(io(e));
+        }
+        // Só arquivos do pacote antigo: o estado do plugin já está no lugar novo.
+        let _ = std::fs::remove_dir_all(&old);
+        if approved && same {
+            stored.approved = Some(Approval { digest: digest_of(target), ..approval_of(&manifest) });
+        }
+        stored.generation = uuid::Uuid::new_v4();
+        manager.save_setting(&setting_key(id), &stored)?;
+        Ok(self.info(id.to_owned(), target, &stored))
+    }
+
+    /// Atualiza, na subida do daemon, os pacotes oficiais que estavam como uma versão anterior do app os instalou. O que o
+    /// usuário mexeu fica como está, sem trocar nada.
+    pub fn update_unchanged_official(&self, manager: &Manager) {
+        self.update_official_where(manager, super::catalog::was_official);
+    }
+
+    fn update_official_where(&self, manager: &Manager, was_official: impl Fn(&str, &str) -> bool) {
+        let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(dir) = self.dir() else { return };
+        for id in super::catalog::ids() {
+            let target = dir.join(id);
+            if !target.is_dir() || !digest_of(&target).is_some_and(|d| was_official(id, &d)) {
+                continue;
+            }
+            let updated = super::catalog::stage(dir, id).and_then(|staging| self.update_official(manager, id, &staging.root.join(id), &target));
+            match updated {
+                Ok(_) => tracing::info!(plugin = id, "pacote oficial atualizado para o desta versão do app"),
+                Err(e) => tracing::warn!(plugin = id, "não deu para atualizar o pacote oficial: {e}"),
+            }
+        }
+    }
+
+    /// Todos os plugins, em ordem de `id`: os que já vêm com o app e os da pasta. Pasta ausente: lista vazia.
     pub fn list(&self, manager: &Manager) -> Result<Vec<PluginInfo>, PluginError> {
         let mut out = Vec::new();
+        for e in embedded::all() {
+            out.push(embedded_info(e, &embedded_stored(manager, e)?));
+        }
         for folder in self.folders()? {
             let name = folder.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
             let stored = if manifest::valid_id(&name) { load_stored(manager, &name)? } else { Stored::default() };
@@ -365,12 +435,18 @@ impl Registry {
 
     /// Um plugin da pasta, como na lista.
     pub fn get(&self, manager: &Manager, id: &str) -> Result<PluginInfo, PluginError> {
+        if let Some(e) = embedded::get(id) {
+            return Ok(embedded_info(e, &embedded_stored(manager, e)?));
+        }
         let folder = self.folder(id)?;
         Ok(self.info(id.to_owned(), &folder, &load_stored(manager, id)?))
     }
 
     pub fn extensions(&self, manager: &Manager, id: &str, update: Option<super::extensions::Extensions>) -> Result<super::extensions::Extensions, PluginError> {
         let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
+        if embedded::get(id).is_some() {
+            return Err(PluginError::Embedded(id.to_owned()));
+        }
         let plugin = self.approved_plugin(manager, id)?.ok_or_else(|| PluginError::NotEnabled(clip(id, 64)))?;
         let Some(mut policy) = update else { return Ok(plugin.extensions) };
         policy.validate()?;
@@ -406,6 +482,9 @@ impl Registry {
     /// Liga o plugin com as permissões que o usuário aprovou; elas precisam ser as do manifesto atual.
     pub fn enable(&self, manager: &Manager, id: &str, request: EnableRequest) -> Result<PluginInfo, PluginError> {
         let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(e) = embedded::get(id) {
+            return switch_embedded(manager, e, true);
+        }
         let folder = self.folder(id)?;
         let manifest = self.manifest(&folder)?;
         let seen = super::Permissions {
@@ -451,6 +530,9 @@ impl Registry {
     /// Desliga. A aprovação antiga fica registrada, mas ligar de novo pede as permissões outra vez.
     pub fn disable(&self, manager: &Manager, id: &str) -> Result<PluginInfo, PluginError> {
         let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(e) = embedded::get(id) {
+            return switch_embedded(manager, e, false);
+        }
         let folder = self.folder(id)?;
         let mut stored = load_stored(manager, id)?;
         stored.extensions = Default::default();
@@ -461,9 +543,7 @@ impl Registry {
     }
 
     pub fn config(&self, manager: &Manager, id: &str) -> Result<PluginConfig, PluginError> {
-        let folder = self.folder(id)?;
-        let manifest = self.manifest(&folder)?;
-        let stored = load_stored(manager, id)?;
+        let (manifest, stored) = self.with_stored(manager, id)?;
         let values = manifest
             .settings_schema
             .as_ref()
@@ -474,8 +554,7 @@ impl Registry {
 
     pub fn set_config(&self, manager: &Manager, id: &str, values: Map<String, Value>) -> Result<PluginConfig, PluginError> {
         let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
-        let folder = self.folder(id)?;
-        let manifest = self.manifest(&folder)?;
+        let (manifest, mut stored) = self.with_stored(manager, id)?;
         let Some(schema) = manifest.settings_schema else {
             if values.is_empty() {
                 return Ok(PluginConfig { schema: None, values });
@@ -483,21 +562,30 @@ impl Registry {
             return Err(PluginError::Invalid("este plugin não tem configurações".into()));
         };
         schema.validate_values(&values).map_err(PluginError::Invalid)?;
-        let mut stored = load_stored(manager, id)?;
         stored.config = schema.to_store(&values).map_err(PluginError::Invalid)?;
         manager.save_setting(&setting_key(id), &stored)?;
         let values = schema.effective(&stored.config);
         Ok(PluginConfig { schema: Some(schema), values })
     }
 
-    /// Erro `NotFound` se o plugin não está na pasta.
+    fn with_stored(&self, manager: &Manager, id: &str) -> Result<(Manifest, Stored), PluginError> {
+        if let Some(e) = embedded::get(id) {
+            return Ok((e.manifest.clone(), embedded_stored(manager, e)?));
+        }
+        Ok((self.manifest(&self.folder(id)?)?, load_stored(manager, id)?))
+    }
+
+    /// Erro `NotFound` se o plugin não existe.
     pub fn exists(&self, id: &str) -> Result<(), PluginError> {
+        if embedded::get(id).is_some() {
+            return Ok(());
+        }
         self.folder(id).map(|_| ())
     }
 
     /// Os plugins que o hospedeiro pode subir: ligados, com manifesto válido e a aprovação batendo.
     pub fn approved(&self, manager: &Manager) -> Result<Vec<ApprovedPlugin>, PluginError> {
-        let mut out = Vec::new();
+        let mut out = approved_embedded(manager)?;
         for folder in self.folders()? {
             let Some(id) = folder.file_name().and_then(|n| n.to_str()).filter(|n| manifest::valid_id(n)) else {
                 continue;
@@ -510,8 +598,30 @@ impl Registry {
         Ok(out)
     }
 
+    /// Os provedores de fora que o usuário já aprovou, com o mesmo manifesto, e que agora não estão valendo.
+    pub fn disabled_providers(&self, manager: &Manager, approved: &[ApprovedPlugin]) -> Result<Vec<Manifest>, PluginError> {
+        let mut out = Vec::new();
+        for folder in self.folders()? {
+            let Some(id) = folder.file_name().and_then(|n| n.to_str()).filter(|n| manifest::valid_id(n)) else { continue };
+            if approved.iter().any(|p| p.manifest.id == id) {
+                continue;
+            }
+            let Some(old) = load_stored(manager, id)?.approved else { continue };
+            if let Ok(manifest) = self.manifest(&folder)
+                && manifest.provides.is_some()
+                && changes(&old, &manifest).is_empty()
+            {
+                out.push(manifest);
+            }
+        }
+        Ok(out)
+    }
+
     /// "Este plugin está ligado e aprovado?" Devolve o que o hospedeiro precisa para subi-lo.
     pub fn approved_plugin(&self, manager: &Manager, id: &str) -> Result<Option<ApprovedPlugin>, PluginError> {
+        if embedded::get(id).is_some() {
+            return Ok(approved_embedded(manager)?.into_iter().find(|p| p.manifest.id == id));
+        }
         let folder = self.folder(id)?;
         self.approved_one(manager, id, &folder)
     }
@@ -532,7 +642,7 @@ impl Registry {
             .unwrap_or_default();
         let digest = digest_of(folder);
         if requires_approval(id, &stored, digest.as_ref()) { return Ok(None); }
-        Ok(Some(ApprovedPlugin { windows_trusted: stored.windows_trusted, generation: stored.generation, extensions: stored.extensions, dir: folder.to_owned(), data_dir: folder.join("data"), manifest, config, digest }))
+        Ok(Some(ApprovedPlugin { windows_trusted: stored.windows_trusted, generation: stored.generation, extensions: stored.extensions, dir: folder.to_owned(), data_dir: folder.join("data"), manifest, config, digest, embedded: false }))
     }
 
     fn manifest(&self, folder: &Path) -> Result<Manifest, PluginError> {
@@ -563,6 +673,7 @@ impl Registry {
             (PluginStatus::NeedsApproval, vec!["digest"])
         } else { (status, changes) };
         PluginInfo {
+            embedded: false,
             actions: if status == PluginStatus::Enabled { stored.extensions.actions.clone() } else { Vec::new() },
             id,
             status,
@@ -619,6 +730,94 @@ impl Registry {
 
 fn load_stored(manager: &Manager, id: &str) -> Result<Stored, PluginError> {
     Ok(manager.load_setting::<Option<Stored>>(&setting_key(id))?.unwrap_or_default())
+}
+
+/// O estado de um plugin que já vem com o app. Ligado enquanto o usuário não desligar.
+fn embedded_stored(manager: &Manager, e: &Embedded) -> Result<Stored, PluginError> {
+    // Com uma aprovação, é o estado de um plugin de fora que usava este id antes de ele ser reservado.
+    let stored = manager.load_setting::<Option<Stored>>(&setting_key(&e.manifest.id))?.filter(|s| s.approved.is_none());
+    Ok(stored.unwrap_or_else(|| Stored { enabled: true, ..Default::default() }))
+}
+
+fn embedded_info(e: &Embedded, stored: &Stored) -> PluginInfo {
+    PluginInfo {
+        actions: Vec::new(),
+        id: e.manifest.id.clone(),
+        status: if stored.enabled { PluginStatus::Enabled } else { PluginStatus::Disabled },
+        error: None,
+        dir: String::new(),
+        manifest: Some(e.manifest.clone()),
+        has_settings: e.manifest.settings_schema.is_some(),
+        embedded: true,
+        enabled: stored.enabled,
+        approved: None,
+        approved_at: None,
+        changes: Vec::new(),
+        digest: None,
+        content_changed: false,
+        runtime: RuntimeState::NotStarted,
+        runtime_reason: None,
+    }
+}
+
+fn switch_embedded(manager: &Manager, e: &Embedded, enabled: bool) -> Result<PluginInfo, PluginError> {
+    let mut stored = embedded_stored(manager, e)?;
+    stored.enabled = enabled;
+    stored.generation = uuid::Uuid::new_v4();
+    manager.save_setting(&setting_key(&e.manifest.id), &stored)?;
+    Ok(embedded_info(e, &stored))
+}
+
+fn approved_embedded(manager: &Manager) -> Result<Vec<ApprovedPlugin>, PluginError> {
+    let mut out = Vec::new();
+    for e in embedded::all() {
+        let stored = embedded_stored(manager, e)?;
+        if stored.enabled {
+            out.push(ApprovedPlugin {
+                windows_trusted: false,
+                generation: stored.generation,
+                extensions: Default::default(),
+                config: e.manifest.settings_schema.as_ref().map(|schema| schema.effective(&stored.config)).unwrap_or_default(),
+                manifest: e.manifest.clone(),
+                dir: PathBuf::new(),
+                data_dir: PathBuf::new(),
+                digest: None,
+                embedded: true,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// Passa a configuração antiga do GitHub e do Azure DevOps (`integrations`) para os plugins deles, uma vez. A antiga
+/// fica no banco: uma versão anterior do app ainda a lê.
+pub fn migrate_integrations(manager: &Manager, enterprise_hosts: &[String]) -> Result<(), PluginError> {
+    let old = manager.load_setting::<Option<Value>>("integrations")?;
+    for e in embedded::all() {
+        let key = setting_key(&e.manifest.id);
+        if manager.load_setting::<Option<Stored>>(&key)?.is_some_and(|s| s.approved.is_none()) {
+            continue;
+        }
+        let mut config = Map::new();
+        let part = old.as_ref().map(|o| &o[if e.manifest.id == "github" { "github" } else { "azure_devops" }]).and_then(Value::as_object);
+        for (name, value) in part.into_iter().flatten() {
+            // "Desligado" ali só escondia a lista de itens; os pull requests e o CI continuavam.
+            // "Todos os tipos" era o padrão, gravado mesmo por quem não escolheu. Sem o link do board, `auto` dá o mesmo.
+            if name == "backlog" && value == "all" {
+                continue;
+            }
+            config.insert(if name == "enabled" { "work_items".into() } else { name.clone() }, value.clone());
+        }
+        if e.manifest.id == "github" && !enterprise_hosts.is_empty() {
+            config.insert("hosts".into(), enterprise_hosts.join(", ").into());
+        }
+        let Some(schema) = e.manifest.settings_schema.as_ref().filter(|_| !config.is_empty()) else { continue };
+        // Só o que o esquema conhece e aceita: um valor estranho não impede o resto.
+        config.retain(|name, value| schema.validate_values(&Map::from_iter([(name.clone(), value.clone())])).is_ok());
+        let stored = Stored { enabled: true, config: schema.to_store(&config).map_err(PluginError::Invalid)?, ..Default::default() };
+        manager.save_setting(&key, &stored)?;
+    }
+    Ok(())
 }
 
 fn approval_of(m: &Manifest) -> Approval {
@@ -733,6 +932,15 @@ max_autonomy = "full"
         std::fs::write(dir.join("settings.schema.json"), ESQUEMA).unwrap();
         std::fs::write(dir.join(manifest::MANIFEST_FILE), manifesto.replace("ID", id)).unwrap();
         dir
+    }
+
+    /// Só os da pasta: os que já vêm com o app estão sempre na lista.
+    fn folder(list: Vec<PluginInfo>) -> Vec<PluginInfo> {
+        list.into_iter().filter(|p| !p.embedded).collect()
+    }
+
+    fn outside(list: Vec<ApprovedPlugin>) -> Vec<ApprovedPlugin> {
+        list.into_iter().filter(|p| !p.embedded).collect()
     }
 
     fn manager() -> Manager {
@@ -851,9 +1059,9 @@ max_autonomy = "full"
     fn pasta_vazia_ou_ausente_da_lista_vazia() {
         let tmp = tempfile::tempdir().unwrap();
         let m = manager();
-        assert!(Registry::new(Some(tmp.path().join("nao-existe"))).list(&m).unwrap().is_empty());
-        assert!(Registry::new(Some(tmp.path().to_owned())).list(&m).unwrap().is_empty());
-        assert!(Registry::new(None).list(&m).unwrap().is_empty());
+        assert!(folder(Registry::new(Some(tmp.path().join("nao-existe"))).list(&m).unwrap()).is_empty());
+        assert!(folder(Registry::new(Some(tmp.path().to_owned())).list(&m).unwrap()).is_empty());
+        assert!(folder(Registry::new(None).list(&m).unwrap()).is_empty());
     }
 
     #[test]
@@ -863,7 +1071,7 @@ max_autonomy = "full"
         escrever(tmp.path(), "ruim", &MANIFESTO.replace("api = 1", "api = 9"));
         std::fs::create_dir(tmp.path().join(".oculta")).unwrap();
         std::fs::write(tmp.path().join("arquivo-solto"), "").unwrap();
-        let list = Registry::new(Some(tmp.path().to_owned())).list(&manager()).unwrap();
+        let list = folder(Registry::new(Some(tmp.path().to_owned())).list(&manager()).unwrap());
         assert_eq!(list.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["bom", "ruim"]);
         assert_eq!(list[0].status, PluginStatus::Disabled);
         assert!(list[0].manifest.is_some() && list[0].has_settings);
@@ -883,7 +1091,7 @@ max_autonomy = "full"
             return;
         }
         let registry = Registry::new(Some(plugins));
-        assert!(registry.list(&manager()).unwrap().is_empty());
+        assert!(folder(registry.list(&manager()).unwrap()).is_empty());
         assert!(matches!(registry.get(&manager(), "fora"), Err(PluginError::NotFound(_))));
     }
 
@@ -894,7 +1102,7 @@ max_autonomy = "full"
         let registry = Registry::new(Some(tmp.path().to_owned()));
         let m = manager();
         assert_eq!(registry.get(&m, "fluxo").unwrap().status, PluginStatus::Disabled);
-        assert!(registry.approved(&m).unwrap().is_empty());
+        assert!(outside(registry.approved(&m).unwrap()).is_empty());
 
         // Ordem dos escopos não importa.
         let ligado = registry.enable(&m, "fluxo", pedido(&["tasks:write", "tasks:read"], Some(Autonomy::Full))).unwrap();
@@ -908,7 +1116,7 @@ max_autonomy = "full"
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(std::fs::metadata(&data).unwrap().permissions().mode() & 0o777, 0o700);
         }
-        let aprovados = registry.approved(&m).unwrap();
+        let aprovados = outside(registry.approved(&m).unwrap());
         assert_eq!(aprovados.len(), 1);
         assert_eq!(aprovados[0].data_dir, data);
         assert_eq!(aprovados[0].config.get("limit"), Some(&json!(3)));
@@ -924,7 +1132,7 @@ max_autonomy = "full"
         let mudou = registry.get(&m, "fluxo").unwrap();
         assert_eq!(mudou.status, PluginStatus::NeedsApproval);
         assert_eq!(mudou.changes, vec!["contributes"]);
-        assert!(registry.approved(&m).unwrap().is_empty());
+        assert!(outside(registry.approved(&m).unwrap()).is_empty());
         std::fs::write(dir.join("plugin.toml"), manifesto.replace("ID", "fluxo")).unwrap();
         assert_eq!(registry.get(&m, "fluxo").unwrap().status, PluginStatus::NeedsApproval);
 
@@ -934,7 +1142,7 @@ max_autonomy = "full"
         let info = registry.get(&m, "fluxo").unwrap();
         assert_eq!(info.status, PluginStatus::NeedsApproval);
         assert_eq!(info.changes, ["network"]);
-        assert!(registry.approved(&m).unwrap().is_empty());
+        assert!(outside(registry.approved(&m).unwrap()).is_empty());
         assert!(registry.approved_plugin(&m, "fluxo").unwrap().is_none());
 
         // Aprovar de novo com o que a tela mostra agora.
@@ -951,7 +1159,7 @@ max_autonomy = "full"
         let mudou = registry.get(&m, "fluxo").unwrap();
         assert_eq!(mudou.status, PluginStatus::NeedsApproval);
         assert!(mudou.content_changed && mudou.digest != aprovado.digest);
-        assert!(registry.approved(&m).unwrap().is_empty());
+        assert!(outside(registry.approved(&m).unwrap()).is_empty());
         // A `data` não conta.
         std::fs::write(dir.join("data/estado"), "x").unwrap();
         assert_eq!(registry.get(&m, "fluxo").unwrap().digest, mudou.digest);
@@ -959,7 +1167,7 @@ max_autonomy = "full"
         // Desligar mantém a pasta data.
         assert_eq!(registry.disable(&m, "fluxo").unwrap().status, PluginStatus::Disabled);
         assert!(data.is_dir());
-        assert!(registry.approved(&m).unwrap().is_empty());
+        assert!(outside(registry.approved(&m).unwrap()).is_empty());
     }
 
     #[test]
@@ -998,7 +1206,7 @@ max_autonomy = "full"
         assert_eq!(info.status, PluginStatus::NeedsApproval);
         assert!(info.approved.as_ref().unwrap().digest.is_none() && info.digest.is_some());
         assert!(!info.content_changed, "sem resumo aprovado, não há com o que comparar");
-        assert!(registry.approved(&m).unwrap().is_empty());
+        assert!(outside(registry.approved(&m).unwrap()).is_empty());
     }
 
     #[test]
@@ -1050,5 +1258,76 @@ max_autonomy = "full"
         assert!(matches!(registry.set_config(&m, "fluxo", obj(json!({ "senha": "x" }))), Err(PluginError::Invalid(_))));
         // A configuração não liga nem desliga o plugin.
         assert_eq!(registry.get(&m, "fluxo").unwrap().status, PluginStatus::Disabled);
+    }
+
+    #[test]
+    fn os_que_ja_vem_com_o_app_ligam_sozinhos_e_so_mudam_de_estado_e_configuracao() {
+        let tmp = tempfile::tempdir().unwrap();
+        // Uma pasta com o id de um deles não o substitui.
+        escrever(tmp.path(), "github", MANIFESTO);
+        let (registry, m) = (Registry::new(Some(tmp.path().to_owned())), manager());
+        let ids = |m: &Manager| registry.approved(m).unwrap().into_iter().map(|p| (p.manifest.id, p.embedded)).collect::<Vec<_>>();
+        assert_eq!(ids(&m), [("azure-devops".to_owned(), true), ("github".to_owned(), true)]);
+        assert!(registry.list(&m).unwrap().iter().any(|p| p.id == "github" && p.status == PluginStatus::Invalid), "a pasta aparece com o motivo");
+        registry.set_config(&m, "github", Map::from_iter([("hosts".into(), "git.empresa.com".into())])).unwrap();
+        assert_eq!(registry.disable(&m, "github").unwrap().status, PluginStatus::Disabled);
+        assert_eq!(ids(&m), [("azure-devops".to_owned(), true)]);
+        assert_eq!(registry.config(&m, "github").unwrap().values["hosts"], "git.empresa.com", "a configuração fica");
+        registry.enable(&m, "github", pedido(&[], None)).unwrap();
+        assert_eq!(ids(&m).len(), 2);
+        assert!(matches!(registry.extensions(&m, "github", Some(Default::default())), Err(PluginError::Embedded(_))));
+    }
+
+    #[test]
+    fn a_configuracao_antiga_das_integracoes_passa_uma_vez_para_os_plugins() {
+        let m = manager();
+        let old = serde_json::json!({
+            "github": { "enabled": true, "assigned_to_me": true },
+            "azure_devops": { "enabled": false, "organization": "https://dev.azure.com/org", "project": "P", "team": "T", "backlog": "features", "assigned_to_me": false, "current_sprint": true }
+        });
+        m.save_setting("integrations", &old).unwrap();
+        migrate_integrations(&m, &["git.empresa.com".into()]).unwrap();
+        let registry = Registry::new(None);
+        let values = |id: &str| registry.config(&m, id).unwrap().values;
+        assert_eq!((&values("github")["assigned_to_me"], &values("github")["hosts"], &values("github")["work_items"]), (&true.into(), &"git.empresa.com".into(), &true.into()));
+        let azure = values("azure-devops");
+        assert_eq!((&azure["work_items"], &azure["team"], &azure["backlog"], &azure["current_sprint"]), (&false.into(), &"T".into(), &"features".into(), &true.into()));
+        assert_eq!(registry.approved(&m).unwrap().len(), 2, "desligado ali só escondia os itens: o plugin segue ligado");
+        // O que o usuário mudar depois não é desfeito na próxima subida.
+        registry.set_config(&m, "github", Map::new()).unwrap();
+        migrate_integrations(&m, &["git.empresa.com".into()]).unwrap();
+        assert_eq!(values("github")["hosts"], "");
+        // Sem nada salvo, nada é gravado, e os padrões valem.
+        let fresh = manager();
+        migrate_integrations(&fresh, &[]).unwrap();
+        assert!(fresh.load_setting::<Option<Value>>("plugin:github").unwrap().is_none());
+    }
+
+    #[test]
+    fn pacote_oficial_de_antes_acompanha_o_app_e_o_do_usuario_fica() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (registry, m) = (Registry::new(Some(tmp.path().to_owned())), manager());
+        // O pacote de uma versão anterior: o de hoje, com outro conteúdo num arquivo.
+        let staging = super::super::catalog::stage(tmp.path(), "ai-memory").unwrap();
+        let dir = tmp.path().join("ai-memory");
+        std::fs::rename(staging.root.join("ai-memory"), &dir).unwrap();
+        std::fs::write(dir.join("README.md"), "versão antiga").unwrap();
+        std::fs::create_dir(dir.join("data")).unwrap();
+        std::fs::write(dir.join("data/estado"), "fica").unwrap();
+        let old = digest_of(&dir).unwrap();
+        let Ok(manifest) = registry.manifest(&dir) else { return }; // Sem o Python na máquina, o manifesto não resolve.
+        let stored = Stored { enabled: true, approved: Some(Approval { digest: Some(old.clone()), ..approval_of(&manifest) }), ..Default::default() };
+        m.save_setting(&setting_key("ai-memory"), &stored).unwrap();
+        // Conteúdo que nenhuma versão distribuiu é do usuário: não é trocado, nem na subida nem ao instalar.
+        registry.update_unchanged_official(&m);
+        assert_eq!(digest_of(&dir).unwrap(), old);
+        assert!(matches!(registry.install_official(&m, "ai-memory"), Err(PluginError::AlreadyInstalled(_))));
+
+        registry.update_official_where(&m, |_, digest| digest == old);
+        assert_eq!(digest_of(&dir), super::super::catalog::digest("ai-memory"));
+        assert!(super::super::catalog::integration("ai-memory", digest_of(&dir).as_deref()), "a integração volta a valer");
+        assert_eq!(std::fs::read_to_string(dir.join("data/estado")).unwrap(), "fica");
+        assert_eq!(registry.get(&m, "ai-memory").unwrap().status, PluginStatus::Enabled, "o mesmo pedido continua aprovado");
+        assert!(std::fs::read_dir(tmp.path()).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().starts_with(".av-old")));
     }
 }

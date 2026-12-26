@@ -288,25 +288,6 @@ export type Autonomy = "read_only" | "full";
  */
 export type Avatar = { "kind": "art", id: string, } | { "kind": "icon", icon: string, color: string, } | { "kind": "image", id: string, };
 
-export type AzureSettings = { enabled: boolean, 
-/**
- * URL da organização (`https://dev.azure.com/org`). Vazio: usa o remote do git, se for do
- * Azure DevOps.
- */
-organization: string, project: string, 
-/**
- * Time cujo board vale (as áreas dele). Vazio: o projeto inteiro.
- */
-team: string, backlog: BacklogLevel, 
-/**
- * Só os itens atribuídos a quem está logado no `az`.
- */
-assigned_to_me: boolean, 
-/**
- * Só a sprint atual do time.
- */
-current_sprint: boolean, };
-
 /**
  * Um comando em segundo plano visto por dentro (`GET /api/tasks/{id}/background/{task_id}`).
  */
@@ -336,11 +317,6 @@ task_id: string,
  * `local_bash`, `local_agent`...
  */
 kind?: string, description?: string, };
-
-/**
- * Nível do backlog do Azure Boards: qual categoria de work item listar.
- */
-export type BacklogLevel = "all" | "requirements" | "features" | "epics";
 
 /**
  * Snapshot local da última consulta bem-sucedida à API do Artificial Analysis.
@@ -551,11 +527,6 @@ prompt: string, };
 export type BotTriggerInput = { id?: string, event: TriggerEvent, enabled?: boolean, action: TriggerAction, prompt: string, };
 
 /**
- * As duas fontes embutidas: o que só elas têm (CLI, variável do binário, checagens, configuração).
- */
-export type BuiltinProvider = "github" | "azure_devops";
-
-/**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
 export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "run_defaults_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
@@ -575,6 +546,11 @@ export type CancelledBy = "user" | "parent" | "terminal" | "workflow" | "assista
  * Uma candidata comparada com a biblioteca.
  */
 export type CandidateStatus = "new" | "same" | "updated" | "different";
+
+/**
+ * O que um provedor sabe fazer. O reconhecimento de endereços não é uma capacidade: são as regras do manifesto.
+ */
+export type Capability = "work_items" | "pulls" | "repo_status" | "links" | "git_auth" | "account";
 
 /**
  * De onde veio um chat ([`TaskSpec::chat`]). As conversas do usuário (o painel, a lateral, a tela de chat e as
@@ -692,15 +668,6 @@ command_found: boolean,
  * A skill que ensina a usar o agent-vision (`cli_skill.rs`) e onde ela fica.
  */
 skill: SkillState, skill_path: string, session_hooks?: boolean | null, };
-
-/**
- * Situação da CLI de um serviço.
- */
-export type CliStatus = { provider: BuiltinProvider, binary: string, 
-/**
- * Caminho encontrado, se houver.
- */
-path: string | null, };
 
 /**
  * Um subagente da CLI numa tarefa (`GET /api/tasks/{id}/subagents`).
@@ -854,11 +821,11 @@ export type ConnectionInput = { name: string, description: string, transport: Co
  */
 export type ConnectionTest = { 
 /**
- * Conta logada na CLI, quando ela informa (GitHub).
+ * Conta logada, quando o serviço diz.
  */
 account: string | null, 
 /**
- * Itens que a configuração encontrou (Azure DevOps).
+ * Itens que a configuração encontrou, quando o provedor conta.
  */
 items: number | null, };
 
@@ -948,6 +915,30 @@ clock: boolean, decisions: Array<ContinuousDecision>, runs: Array<ContinuousRun>
 export type ConversationEvent = { ts: string | null, } & ({ "type": "user_message", text: string, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, } | { "type": "tool_result", id: string, output: string, is_error: boolean, });
 
 export type ConversationKind = { "type": "user_message", text: string, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, } | { "type": "tool_result", id: string, output: string, is_error: boolean, };
+
+/**
+ * Um pull request ou uma issue ligado à conversa.
+ */
+export type ConversationLink = { kind: ConversationLinkKind, provider: IntegrationProvider, host: string, owner: string, repo: string, number: number, origin: LinkOrigin, 
+/**
+ * O PR que fecha esta issue, em `closes`.
+ */
+closed_by?: number, title?: string, 
+/**
+ * `None`: ainda não consultado, ou o provedor não respondeu.
+ */
+state?: PublishedState, checks?: PullChecks, 
+/**
+ * O usuário tirou: fica guardado para a detecção não o trazer de volta.
+ */
+hidden?: boolean, };
+
+export type ConversationLinkKind = "pull" | "issue";
+
+/**
+ * O comando que cria um pull request ou uma issue, para ligar à conversa o que o agent criou.
+ */
+export type CreatorRule = { kind: ConversationLinkKind, command: string, };
 
 export type Credential = { source: CredentialSource, target: CredentialTarget, };
 
@@ -1223,40 +1214,6 @@ head: GitCommit | null,
 upstream: string | null, ahead: number, behind: number, staged: number, unstaged: number, untracked: number, conflicted: number, };
 
 /**
- * Um pull request ou uma issue do GitHub ligado à conversa.
- */
-export type GithubLink = { kind: GithubLinkKind, owner: string, repo: string, number: number, origin: GithubLinkOrigin, 
-/**
- * O PR que fecha esta issue, em `closes`.
- */
-closed_by?: number, title?: string, 
-/**
- * `None`: ainda não consultado, ou o `gh` não alcança.
- */
-state?: PublishedState, checks?: PullChecks, 
-/**
- * O usuário tirou: fica guardado para a detecção não o trazer de volta.
- */
-hidden?: boolean, };
-
-export type GithubLinkKind = "pull" | "issue";
-
-/**
- * Por que o vínculo existe.
- */
-export type GithubLinkOrigin = "created" | "cited" | "closes" | "added";
-
-export type GithubSettings = { 
-/**
- * Lista as issues dos projetos cujo remote é do GitHub.
- */
-enabled: boolean, 
-/**
- * Só as issues atribuídas a quem está logado no `gh`.
- */
-assigned_to_me: boolean, };
-
-/**
  * Atividade por dia da semana e hora local (`GET /api/stats/hours`): tarefas criadas naquela hora
  * ou, nas sessões locais, sessões que tiveram uso nela.
  */
@@ -1284,45 +1241,80 @@ warnings: Array<string>, };
  */
 export type IntegrationInfo = { provider: IntegrationProvider, 
 /**
- * Nome da fonte para a tela (`GitHub`, `Azure DevOps` ou o rótulo do plugin).
+ * Nome da fonte para a tela (`GitHub`, `Azure DevOps`, `Jira`).
  */
 name: string, 
 /**
- * `dono/repo` ou `org/projeto/time` (numa fonte de plugin, o rótulo dela).
+ * O recorte do projeto (`dono/repo`, `org/projeto/time`), ou o nome da fonte.
  */
 label: string, 
 /**
- * Repositório ou board no navegador (vazio numa fonte de plugin sem página).
+ * Repositório ou board no navegador; vazio numa fonte sem página.
  */
 url: string, 
 /**
- * A CLI da fonte embutida (`gh`, `az`); vazio numa fonte externa.
- */
-binary: string, 
-/**
- * A CLI foi encontrada no PATH do daemon (a fonte externa listada está sempre disponível).
+ * A fonte pode ser consultada: a CLI que guarda o login, se ela usa uma, foi encontrada.
  */
 available: boolean, 
 /**
- * O board tem time configurado: dá para filtrar pela sprint atual (só Azure DevOps).
+ * A CLI que guarda o login; vazio quando a fonte não usa uma.
  */
-sprint: boolean, };
+binary: string, 
+/**
+ * Dá para filtrar pela sprint atual.
+ */
+sprint: boolean, 
+/**
+ * Dá para filtrar pelos itens de quem está logado.
+ */
+mine: boolean, };
 
 /**
  * Id da fonte de um item (`github`, `azure_devops` ou o id de uma fonte externa, como um plugin):
  * texto no formato `[a-z][a-z0-9_-]{1,31}`.
  *
- * É um texto, e não um enum, para que fontes de fora do core (plugins) caibam sem mexer aqui. O JSON é o
+ * É um texto, e não um enum, para que provedores novos caibam sem mexer aqui. O JSON é o
  * mesmo de quando era um enum (`"github"`, `"azure_devops"`): tarefas e filtros antigos continuam
- * valendo. O que é só das duas fontes embutidas (binário da CLI, `AV_GH_BIN`/`AV_AZ_BIN`, checagens)
- * fica em [`Provider`].
+ * valendo. O id é do provedor, não do plugin que o atende (`azure_devops` é do plugin `azure-devops`).
  */
 export type IntegrationProvider = string;
 
 /**
- * Configuração das integrações, guardada pelo daemon e editada na tela de configurações.
+ * O que a fonte de itens tem além do básico.
  */
-export type IntegrationSettings = { github: GithubSettings, azure_devops: AzureSettings, };
+export type ItemFeatures = { 
+/**
+ * Atende `work_items/source`: o plugin diz, por projeto, se há fonte e com que nome. Sem isso, vale para todos.
+ */
+source: boolean, 
+/**
+ * O id é só dígitos, com `#` opcional na frente.
+ */
+numeric_ids: boolean, 
+/**
+ * Atende `work_items/columns`.
+ */
+columns: boolean, 
+/**
+ * Atende `work_items/mentions`.
+ */
+mentions: boolean, 
+/**
+ * Atende `work_items/image`.
+ */
+images: boolean, 
+/**
+ * Os filtros que `work_items/list` aceita: `mine` e `sprint`.
+ */
+filters: Array<string>, 
+/**
+ * O comentário publicado é mostrado como Markdown.
+ */
+markdown_comments: boolean, 
+/**
+ * Os ids de estado que fecham o item. Vazio: o app decide pelo nome.
+ */
+closed_states: Array<string>, };
 
 /**
  * Uma operação em segundo plano.
@@ -1395,6 +1387,20 @@ export type LinkEdit = "off" | "propose" | "allowed";
  * Tipo da ligação pai → filho.
  */
 export type LinkKind = "subagent" | "delegate" | "worker";
+
+/**
+ * Por que o vínculo existe.
+ */
+export type LinkOrigin = "created" | "cited" | "closes" | "added";
+
+/**
+ * O endereço de um pull request ou de uma issue, com `{number}`.
+ */
+export type LinkRule = { kind: ConversationLinkKind, host: string, path: string, owner: string, repo: string, 
+/**
+ * O endereço a partir de `{host}`, `{owner}`, `{repo}` e `{number}`. Vazio: o host e o caminho da regra.
+ */
+web: string, };
 
 /**
  * Um vínculo com os bots que o usam (`GET /api/links`).
@@ -1676,6 +1682,23 @@ export type PermissionBy = "user" | "timeout" | "cancelled" | "shutdown";
  * `.claude/settings*.json` (ADR 0028). O app mostra cada uma e devolve o índice.
  */
 export type PermissionSuggestion = { "type": "add_rules", rules: Array<ToolRule>, behavior: RuleBehavior, } | { "type": "set_mode", mode: SuggestedMode, } | { "type": "add_directories", directories: Array<string>, };
+
+/**
+ * Onde moram os itens de um endereço: o repositório, a organização. O mesmo número em outro lugar é outro item.
+ */
+export type PlaceRule = { host: string, 
+/**
+ * O começo do caminho; o resto do endereço não importa.
+ */
+path: string, 
+/**
+ * Os começos de endereço equivalentes, com `/` no fim. O primeiro é a chave do lugar.
+ */
+homes: Array<string>, 
+/**
+ * Os endereços de um item, com `{id}`: um caminho inteiro, ou `?parâmetro={id}`.
+ */
+items: Array<string>, };
 
 /**
  * Um passo do plano do agent ([`EventKind::Plan`]).
@@ -1963,9 +1986,47 @@ recent: boolean,
 fetched_at: string, };
 
 /**
- * Estado local e remoto de um projeto cadastrado com remote do GitHub.
+ * Estado local e remoto de um projeto cadastrado, quando o provedor dele resume o repositório.
  */
-export type ProjectRepoStatus = { project: Project, git: GitInfo | null, github: RepoStatus, };
+export type ProjectRepoStatus = { project: Project, git: GitInfo | null, remote: RepoStatus, };
+
+/**
+ * Um provedor, como o app e o core o veem.
+ */
+export type Provider = { id: IntegrationProvider, 
+/**
+ * O plugin que o atende.
+ */
+plugin: string, 
+/**
+ * Nome para a tela.
+ */
+label: string, capabilities: Array<Capability>, 
+/**
+ * O plugin está ligado e pode rodar. Desligado, o provedor só serve para reconhecer endereços.
+ */
+enabled: boolean, 
+/**
+ * Já vem com o app.
+ */
+official: boolean, cli: ProviderCli | null, work_items: ItemFeatures, rules: UrlRules, };
+
+/**
+ * A CLI que guarda o login do serviço, quando o provedor usa uma.
+ */
+export type ProviderCli = { binary: string, 
+/**
+ * A variável que troca o executável.
+ */
+env_var: string, 
+/**
+ * O comando que faz o login.
+ */
+login: string, 
+/**
+ * Foi encontrada no PATH do daemon.
+ */
+found: boolean, };
 
 /**
  * Uma nova tentativa da CLI depois de uma falha do provedor do modelo ([`Task::retry`]). Campo ausente: a CLI não disse.
@@ -2001,15 +2062,6 @@ subtasks: number,
  */
 skipped: number, dry_run: boolean, };
 
-/**
- * O PR aberto no destino pela publicação.
- */
-export type PublishedPull = { url: string, number: number, branch: string, state: PublishedState, 
-/**
- * O commit que o bot pôs no branch. Publicar de novo só move o branch se ele ainda estiver nesse commit.
- */
-commit?: string | null, };
-
 export type PublishedState = "open" | "merged" | "closed";
 
 export type PullCheck = { name: string, url?: string, };
@@ -2026,9 +2078,9 @@ failing: Array<PullCheck>, };
 export type PullKept = "local_changes" | "diverged" | "no_upstream" | "busy";
 
 /**
- * Um PR do GitHub, pelo endereço.
+ * Um pull request, pelo endereço.
  */
-export type PullRef = { owner: string, repo: string, number: number, };
+export type PullRef = { provider: IntegrationProvider, host: string, owner: string, repo: string, number: number, };
 
 /**
  * O que a atualização de um projeto clonado pelo agent-vision fez ([`pull_from_mirror`]).
@@ -2116,13 +2168,39 @@ url: string,
 notes: string, };
 
 /**
- * Resumo de um repositório GitHub associado a um projeto do av.
+ * O remote do git de um repositório.
+ */
+export type RemoteRule = { host: string, path: string, 
+/**
+ * O host que vale para o repositório, quando o do endereço é só o do SSH.
+ */
+canonical?: string, owner: string, repo: string, 
+/**
+ * Nome curto para a tela.
+ */
+label: string, 
+/**
+ * A página no navegador.
+ */
+web: string, };
+
+/**
+ * As páginas das contagens de [`RepoStatus`].
+ */
+export type RepoLinks = { open_prs: string | null, my_prs: string | null, my_prs_failing: string | null, review_requested: string | null, open_issues: string | null, };
+
+/**
+ * Resumo do repositório de um projeto, na hospedagem dele.
  */
 export type RepoStatus = { project_id: string, repo: string, url: string, default_branch: string | null, ci: CiState, 
 /**
- * Link de um dos dez primeiros checks da branch padrão, com preferência por falhas.
+ * Link de um dos checks da branch padrão, com preferência por falhas.
  */
-ci_url: string | null, open_prs: number, my_prs: number, my_prs_failing: number, review_requested: number, open_issues: number, pushed_at: string | null, error: string | null, };
+ci_url: string | null, open_prs: number, my_prs: number, my_prs_failing: number, review_requested: number, open_issues: number, pushed_at: string | null, 
+/**
+ * A página de cada contagem, quando o provedor diz.
+ */
+links: RepoLinks, error: string | null, };
 
 /**
  * A escolha do usuário, em porcentagem do computador.
@@ -2753,10 +2831,10 @@ questions?: Array<AgentQuestion>,
  */
 panel_answers?: Array<PanelAnswer>, 
 /**
- * Os pull requests e as issues do GitHub ligados à conversa (ADR 0069), inclusive os que o usuário tirou. Gravados só
- * por [`crate::Store::update_task`].
+ * Os pull requests e as issues ligados à conversa (ADR 0069), inclusive os que o usuário tirou. Gravados só por
+ * [`crate::Store::update_task`]. `github_links` é o nome antigo, de quando só o GitHub valia.
  */
-github_links?: Array<GithubLink>, 
+links?: Array<ConversationLink>, 
 /**
  * Quando o usuário deu o assunto por encerrado; com o turno ainda aberto, o pedido de concluir no fim.
  * Não muda `status` (ADR 0021). Campo do usuário: um turno novo, ou um fim que não seja `completed`,
@@ -3110,9 +3188,9 @@ stdin: string,
 labels: Array<string>, };
 
 /**
- * O pull request de uma tarefa isolada: o trabalho da worktree publicado no GitHub (ADR 0038).
+ * O pull request de uma tarefa isolada: o trabalho da worktree publicado no provedor do repositório (ADR 0038).
  */
-export type TaskPull = { url: string, number: number, owner: string, repo: string, branch: string, 
+export type TaskPull = { url: string, number: number, provider: IntegrationProvider, host: string, owner: string, repo: string, branch: string, 
 /**
  * O commit no vínculo ou na última publicação. Atualizar só move o branch se ele ainda estiver aqui.
  */
@@ -3381,30 +3459,29 @@ cached?: number,
 cache_write?: number, };
 
 /**
- * Estado real de uma CLI de integração (`GET /api/system/tools`).
+ * O login de um serviço conferido de verdade (`GET /api/system/tools`): a CLI que o guarda, a versão e a conta.
  */
-export type ToolCheck = { provider: BuiltinProvider, binary: string, 
+export type ToolCheck = { provider: IntegrationProvider, 
 /**
- * O que o daemon procura: o valor de `env_var`, quando definida, ou o nome padrão (`binary`). O
- * daemon sempre manda os três (opcionais no app só por daemons antigos).
+ * Nome do provedor para a tela.
  */
-requested?: string | null, source?: BinarySource | null, 
+name: string, binary: string, 
 /**
- * A variável que troca o executável (`AV_GH_BIN`, `AV_AZ_BIN`).
+ * O que o daemon procura: o valor de `env_var`, quando definida, ou o nome padrão (`binary`).
  */
-env_var?: string | null, 
+requested: string, source: BinarySource, env_var: string, 
+/**
+ * O comando que faz o login.
+ */
+login: string, 
 /**
  * Caminho encontrado; `None`: não está instalada (ou `requested` não existe).
  */
 path: string | null, version: string | null, 
 /**
- * Conta logada. Sem ela e com `error`, o login falhou (ou a CLI não alcançou o serviço).
+ * Conta logada, quando o serviço diz.
  */
-account: string | null, 
-/**
- * Versão da extensão `azure-devops` do `az`; `None` quando não está instalada.
- */
-extension: string | null, error: string | null, };
+account: string | null, error: string | null, };
 
 /**
  * Imagem que uma ferramenta devolveu. O adapter a tira do texto com os bytes em `data`; o `Runner` grava os
@@ -3484,6 +3561,15 @@ error: string | null, };
  * A pasta da CLI de onde a skill veio, comparada com a cópia da biblioteca.
  */
 export type Upstream = "same" | "changed" | "missing";
+
+/**
+ * As regras de um provedor.
+ */
+export type UrlRules = { remotes: Array<RemoteRule>, links: Array<LinkRule>, places: Array<PlaceRule>, creators: Array<CreatorRule>, 
+/**
+ * Pull requests e issues têm cada um a sua numeração (no GitLab, `!5` e `#5` são coisas diferentes).
+ */
+separate_numbers: boolean, };
 
 export type UsageAttempt = { task_id: string, retry_of: string | null, parent_id: string | null, logical_id: string, project: UsageProject, agent: AgentKind, preset_id: string | null, preset_label: string | null, result: TaskStatus, started_at: string | null, finished_at: string | null, partial: boolean, };
 
@@ -3616,7 +3702,7 @@ export type WaitReason = "schedule" | "dependency" | "slot" | "paused" | "subtas
 export type WarmOutcome = "opened" | "already_open" | "no_slot" | "busy" | "no_session" | "unsupported" | "failed";
 
 /**
- * Issue do GitHub ou work item do Azure DevOps.
+ * Uma issue, um work item, um cartão: o item de trabalho de uma fonte.
  */
 export type WorkItem = { provider: IntegrationProvider, 
 /**
@@ -3624,7 +3710,7 @@ export type WorkItem = { provider: IntegrationProvider,
  */
 id: string, title: string, 
 /**
- * Tipo no Azure DevOps (`Bug`, `User Story`); `None` no GitHub.
+ * Tipo na fonte (`Bug`, `User Story`), se ela tem.
  */
 kind: string | null, state: string | null, 
 /**
@@ -3632,11 +3718,11 @@ kind: string | null, state: string | null,
  */
 url: string, 
 /**
- * Labels do GitHub ou tags do Azure DevOps.
+ * Labels ou tags.
  */
 labels: Array<string>, assignees: Array<string>, updated_at: string | null, 
 /**
- * Coluna do board (Azure Boards).
+ * Coluna do board.
  */
 column: string | null, 
 /**
@@ -3644,11 +3730,11 @@ column: string | null,
  */
 body: string | null, 
 /**
- * Item pai (Feature, Epic). Só no Azure DevOps.
+ * Item pai (Feature, Epic).
  */
 parent: WorkItemRelative | null, 
 /**
- * Itens filhos (as Tasks de uma User Story). Só no Azure DevOps e só ao buscar um item.
+ * Itens filhos (as Tasks de uma User Story). Só ao buscar um item.
  */
 children: Array<WorkItemRelative>, 
 /**
@@ -3656,7 +3742,7 @@ children: Array<WorkItemRelative>,
  */
 comments: Array<WorkItemComment>, 
 /**
- * Os arquivos anexados ao item. Só no Azure DevOps e só ao buscar um item.
+ * Os arquivos anexados ao item. Só ao buscar um item.
  */
 attachments: Array<WorkItemAttachment>, 
 /**
@@ -3742,8 +3828,7 @@ export type WorkItemMention = { provider: IntegrationProvider, id: string, title
  */
 export type WorkItemPull = { number: number, 
 /**
- * Vazio quando a fonte não diz de que repositório ele é: o Azure DevOps guarda, nos do GitHub, um id
- * interno que a API dele não traduz.
+ * Vazio quando a fonte não diz de que repositório ele é.
  */
 url: string | null, };
 
@@ -3762,7 +3847,7 @@ export type WorkItemRelative = { id: string, title: string, kind: string | null,
  */
 export type WorkItemState = { 
 /**
- * O que vai em `set_state` (`open`/`closed` no GitHub, o nome do estado no Azure DevOps).
+ * O que vai em `set_state` (`closed`, o nome do estado).
  */
 id: string, label: string, 
 /**

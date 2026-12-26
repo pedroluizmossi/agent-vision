@@ -4,7 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type ProjectRepoStatus, type RepoStatus } from "@/api";
-import { needsAttention } from "@/lib/github-status";
+import { needsAttention } from "@/lib/repo-status";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults } from "@/test/fixtures";
 
@@ -14,15 +14,21 @@ const noRemoteData = {
   open_prs: 0, my_prs: 0, my_prs_failing: 0, review_requested: 0, open_issues: 0,
 };
 
-function repo(id: string, name: string, github: Partial<RepoStatus> = {}): ProjectRepoStatus {
+function repo(id: string, name: string, remote: Partial<RepoStatus> = {}): ProjectRepoStatus {
+  const page = (path: string, q: string) => `https://github.example.com/acme/${id}/${path}?${new URLSearchParams({ q })}`;
   return {
     project: { id, name, path: `/projetos/${id}`, created_at: "2026-11-24T00:00:00Z" },
     git: null,
-    github: {
+    remote: {
       project_id: id, repo: `acme/${id}`, url: `https://github.example.com/acme/${id}`,
       default_branch: "main", ci: "success", ci_url: null, pushed_at: null,
       open_prs: 2, my_prs: 1, my_prs_failing: 0, review_requested: 0, open_issues: 3, error: null,
-      ...github,
+      links: {
+        open_prs: page("pulls", "is:pr is:open"), my_prs: page("pulls", "is:pr is:open author:@me"),
+        my_prs_failing: page("pulls", "is:pr is:open author:@me status:failure"),
+        review_requested: page("pulls", "is:pr is:open review-requested:@me"), open_issues: page("issues", "is:issue is:open"),
+      },
+      ...remote,
     },
   };
 }
@@ -73,14 +79,14 @@ test("o filtro padrão mostra o que precisa de atenção e mantém erros visíve
   const auth = repo("auth", "Repositório privado", { ...noRemoteData, error: "HTTP 401: Bad credentials" });
   const rows = [healthy, red, failing, review, local, auth];
   vi.spyOn(api, "projects").mockResolvedValue(rows.map(({ project }) => project));
-  vi.spyOn(api, "githubStatus").mockResolvedValue(rows);
+  vi.spyOn(api, "repoStatus").mockResolvedValue(rows);
   renderApp();
 
   const repos = await block();
   await repos.findByRole("link", { name: "CI vermelho" });
   for (const { project } of rows.slice(1)) expect(repos.getByRole("link", { name: project.name })).toBeTruthy();
   expect(repos.queryByRole("link", { name: "Saudável" })).toBeNull();
-  expect(repos.getByRole("alert").textContent).toContain("gh auth login");
+  expect(repos.getByRole("alert").textContent).toContain("Bad credentials");
   expect(repos.getByText("feat/local")).toBeTruthy();
   expect(repos.getByText("±1")).toBeTruthy();
   expect(repos.getByText("↑2")).toBeTruthy();
@@ -100,22 +106,22 @@ test("exibe CI e contagens disponíveis junto do aviso de dados parciais", async
     error: "Consulta de revisões falhou",
   });
   const branchOnly = repo("branch-only", "Projeto com branch", {
-    ...noRemoteData, default_branch: "main", error: partial.github.error,
+    ...noRemoteData, default_branch: "main", error: partial.remote.error,
   });
   vi.spyOn(api, "projects").mockResolvedValue([partial.project, branchOnly.project]);
-  vi.spyOn(api, "githubStatus").mockResolvedValue([partial, branchOnly]);
+  vi.spyOn(api, "repoStatus").mockResolvedValue([partial, branchOnly]);
   renderApp();
 
   const repos = await block();
   const row = within((await repos.findByRole("link", { name: partial.project.name })).closest("li")!);
-  expect(row.getByRole("alert").textContent).toContain(partial.github.error);
-  expect(row.getByRole("link", { name: "CI falhou" }).getAttribute("href")).toBe(partial.github.ci_url);
+  expect(row.getByRole("alert").textContent).toContain(partial.remote.error);
+  expect(row.getByRole("link", { name: "CI falhou" }).getAttribute("href")).toBe(partial.remote.ci_url);
   expect(row.getByRole("link", { name: "2 PRs abertos" })).toBeTruthy();
   expect(row.getByRole("link", { name: "1 PR seu com falha no CI" })).toBeTruthy();
   expect(row.queryByRole("link", { name: /revisões pedidas/ })).toBeNull();
 
   const branchRow = within(repos.getByRole("link", { name: branchOnly.project.name }).closest("li")!);
-  expect(branchRow.getByRole("alert").textContent).toContain("Alguns dados do GitHub estão indisponíveis.");
+  expect(branchRow.getByRole("alert").textContent).toContain("Alguns dados do repositório estão indisponíveis.");
   expect(branchRow.queryByText("Sem CI")).toBeNull();
   expect(branchRow.getAllByRole("link")).toHaveLength(1);
 });
@@ -123,9 +129,10 @@ test("exibe CI e contagens disponíveis junto do aviso de dados parciais", async
 test("valida links de repositórios com pendências e abre links HTTPS no GitHub Enterprise", async () => {
 
   const healthy = repo("healthy", "Saudável", { review_requested: 1 });
-  const unsafe = repo("unsafe", "URL inválida", { my_prs_failing: 1, ci_url: "javascript:alert(1)", url: "https://user:pass@github.example.com/acme/unsafe" });
+  const unsafe = repo("unsafe", "URL inválida", { my_prs_failing: 1, ci_url: "javascript:alert(1)", url: "https://user:pass@github.example.com/acme/unsafe",
+    links: { open_prs: "https://user:pass@github.example.com/x", my_prs: null, my_prs_failing: "javascript:alert(1)", review_requested: "http://x.com", open_issues: null } });
   vi.spyOn(api, "projects").mockResolvedValue([healthy.project, unsafe.project]);
-  vi.spyOn(api, "githubStatus").mockResolvedValue([healthy, unsafe]);
+  vi.spyOn(api, "repoStatus").mockResolvedValue([healthy, unsafe]);
   const open = vi.spyOn(window, "open").mockImplementation(() => null);
   renderApp();
 
@@ -146,19 +153,19 @@ test("valida links de repositórios com pendências e abre links HTTPS no GitHub
 
 test("a atualização força a API e o link do projeto reutiliza o resumo atualizado do cache", async () => {
   const first = repo("app", "Meu app", { ci: "failure", ci_url: "https://github.example.com/acme/app/actions/runs/42" });
-  const updated = { ...first, github: { ...first.github, ci: "pending" as const, review_requested: 2 } };
-  const status = vi.spyOn(api, "githubStatus").mockResolvedValueOnce([first]).mockResolvedValue([updated]);
+  const updated = { ...first, remote: { ...first.remote, ci: "pending" as const, review_requested: 2 } };
+  const status = vi.spyOn(api, "repoStatus").mockResolvedValueOnce([first]).mockResolvedValue([updated]);
   vi.spyOn(api, "projects").mockResolvedValue([first.project]);
   const open = vi.spyOn(window, "open").mockImplementation(() => null);
   const router = renderApp();
 
   const repos = await block();
   const failedCi = await repos.findByRole("link", { name: "CI falhou" });
-  expect(failedCi.getAttribute("href")).toBe(first.github.ci_url);
+  expect(failedCi.getAttribute("href")).toBe(first.remote.ci_url);
   expect(failedCi.classList.contains("text-failed")).toBe(true);
   expect(failedCi.querySelector('[aria-hidden="true"].rounded-pill.bg-current')).toBeTruthy();
   fireEvent.click(failedCi);
-  expect(open).toHaveBeenCalledWith(first.github.ci_url, "_blank", "noopener,noreferrer");
+  expect(open).toHaveBeenCalledWith(first.remote.ci_url, "_blank", "noopener,noreferrer");
   {
     const result = await agent.act({ steps: [{ ref: "Atualizar repositórios", action: "press" }] });
     expect(result.ok, result.error?.message).toBe(true);
@@ -180,7 +187,7 @@ test("a lista é atualizada depois de adicionar e remover projetos", async () =>
   const added = repo("added", "Projeto novo", { ci: "failure" });
   const existing = repo("local", "Projeto sem GitHub").project;
   const projects = vi.spyOn(api, "projects").mockResolvedValue([existing]);
-  const status = vi.spyOn(api, "githubStatus").mockResolvedValue([]);
+  const status = vi.spyOn(api, "repoStatus").mockResolvedValue([]);
   const addProject = vi.spyOn(api, "addProject").mockImplementation(async () => {
     projects.mockResolvedValue([existing, added.project]);
     status.mockResolvedValue([added]);
@@ -220,14 +227,14 @@ test("mostra carregamento e permite recuperar de erro na consulta", async () => 
   vi.spyOn(api, "projects").mockResolvedValue([privateRepo.project]);
   let reject!: (reason: Error) => void;
   const request = new Promise<ProjectRepoStatus[]>((_, fail) => { reject = fail; });
-  vi.spyOn(api, "githubStatus").mockReturnValueOnce(request).mockResolvedValue([]);
+  vi.spyOn(api, "repoStatus").mockReturnValueOnce(request).mockResolvedValue([]);
   renderApp();
 
-  await waitFor(() => expect(api.githubStatus).toHaveBeenCalled());
+  await waitFor(() => expect(api.repoStatus).toHaveBeenCalled());
   expect(screen.queryByRole("region", { name: "Repositórios" })).toBeNull();
   reject(new ApiError("GitHub rejected the request", 401));
   const repos = await block();
-  expect((await repos.findByRole("alert")).textContent).toContain("gh auth login");
+  expect((await repos.findByRole("alert")).textContent).toContain("GitHub rejected the request");
   fireEvent.click(repos.getByRole("button", { name: "Atualizar repositórios" }));
   await waitFor(() => expect(screen.queryByRole("region", { name: "Repositórios" })).toBeNull());
 });
@@ -236,14 +243,14 @@ test("mantém a instrução de login do daemon para o host do GitHub Enterprise"
   const command = "gh auth login --hostname github.example.com";
   const privateRepo = repo("private", "Projeto privado", { ...noRemoteData, error: `Authentication required. Run: ${command}` });
   vi.spyOn(api, "projects").mockResolvedValue([privateRepo.project]);
-  vi.spyOn(api, "githubStatus").mockResolvedValue([privateRepo]);
+  vi.spyOn(api, "repoStatus").mockResolvedValue([privateRepo]);
   renderApp();
 
   const repos = await block();
   const alert = await repos.findByRole("alert");
   expect(alert.textContent).toContain(command);
   expect(alert.textContent?.match(/gh auth login/g)).toHaveLength(1);
-  expect(alert.textContent).toContain("Não foi possível ler o estado no GitHub.");
+  expect(alert.textContent).toContain("Não foi possível ler o estado do repositório.");
   expect(repos.queryByText("Sem CI")).toBeNull();
   expect(repos.getAllByRole("link")).toHaveLength(1);
 });

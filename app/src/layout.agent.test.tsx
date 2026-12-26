@@ -49,7 +49,7 @@ beforeEach(() => {
   vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, completed: 1 });
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
-  vi.spyOn(api, "githubStatus").mockResolvedValue([]);
+  vi.spyOn(api, "repoStatus").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "events").mockResolvedValue([]);
   vi.spyOn(api, "terminals").mockResolvedValue([]);

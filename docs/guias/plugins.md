@@ -17,9 +17,15 @@ A decisão de arquitetura está em
 [0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-identidades.md); o manifesto campo a campo e o
 protocolo, em [Plugins: manifesto e protocolo](../referencia/plugins.md).
 
+## Os que já vêm com o app
+
+[GitHub](integracoes/github.md) e [Azure DevOps](integracoes/azure-devops.md) são plugins compilados com o app. Eles já vêm ligados e não têm
+pasta, aprovação nem extensões: dá para **Desligar**, **Ligar**, configurar e ver os logs, aqui ou em **Configurações → Integrações**. O id
+deles é reservado, e uma pasta com o mesmo nome aparece como inválida.
+
 ## Catálogo oficial
 
-Abra **Configurações → Plugins → Plugins oficiais** para ver os itens incluídos no daemon. Na CLI use `av plugin catalog` e `av plugin install-official <id>`. Veja como configurar o [My TODO](../../plugins/todo/README.md) para organizar pendências pessoais. Instalar deixa o plugin desligado e preserva instalações existentes. Para rodar, revise as permissões e ligue o plugin.
+Abra **Configurações → Plugins → Plugins oficiais** para ver os itens incluídos no daemon. Na CLI use `av plugin catalog` e `av plugin install-official <id>`. Veja como configurar o [My TODO](../../plugins/todo/README.md) para organizar pendências pessoais. Instalar deixa o plugin desligado. Quando o app traz outra versão de um pacote oficial que você não modificou, o daemon o troca ao subir, com a pasta `data/` e a configuração no lugar; a aprovação continua se ele pede o mesmo. Um pacote modificado fica como está. Para rodar, revise as permissões e ligue o plugin.
 
 ### Ferramentas externas
 
@@ -142,6 +148,11 @@ Um plugin com `contributes.tools` oferece ferramentas às tarefas de um preset q
 oferecem ferramentas). Os agents
 dessas tarefas veem as ferramentas como `<id do plugin>__<ferramenta>`, pelo mesmo MCP do daemon que leva as
 ferramentas de orquestração. As outras tarefas não as veem nem conseguem chamá-las.
+
+## Integrações
+
+Um plugin com `[provides]` é um [provedor](../referencia/provedores.md): atende itens de trabalho, pull requests, CI e outras capacidades, como o
+GitHub. Ele aparece em **Configurações → Integrações**.
 
 ## Fonte de work items
 

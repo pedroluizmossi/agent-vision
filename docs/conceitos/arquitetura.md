@@ -134,8 +134,10 @@ gravado no SQLite.
 
 ### Onde entram os sistemas externos
 
-O core concentra as regras de domínio. O daemon faz as chamadas de rede do AV, integra
-as CLIs `gh` e `az` e entrega notificações ao [webhook](../guias/integracoes/webhook.md).
+O core concentra as regras de domínio e define o que cada integração pode oferecer, sem conhecer
+nenhum serviço. Quem fala com o GitHub, o Azure DevOps ou outro serviço é um plugin, o
+[provedor](../referencia/provedores.md). O daemon faz as chamadas de rede do AV, com o login do usuário,
+e entrega notificações ao [webhook](../guias/integracoes/webhook.md).
 As CLIs de agents se comunicam com seus próprios provedores. Ao consultar
 [sessões anteriores](../guias/app/sessoes.md), o daemon lê o histórico local dos projetos
 cadastrados sem modificar os arquivos das sessões.

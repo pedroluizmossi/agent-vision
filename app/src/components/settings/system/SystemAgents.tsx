@@ -164,12 +164,12 @@ export function ToolsSection({ active, editor = true, title }: { active: boolean
 
 function IntegrationItem({ tool }: { tool: ToolCheck }) {
   const { t } = useTranslation();
-  const ok = !!tool.path && !tool.error && (tool.provider !== "azure_devops" || !!tool.extension);
+  const ok = !!tool.path && !tool.error;
   // Fora do PATH e sem variável: não instalada, o que só importa para quem usa a integração.
   const state: State = ok ? "ok" : !tool.path ? (tool.source === "env" ? "problem" : "missing") : "problem";
   return (
     <ToolItem field={`tool.${tool.provider}`} state={state}
-      title={<>{t(tool.provider === "github" ? "settings.system.toolGithub" : "settings.system.toolAzure")}{" "}
+      title={<>{tool.name}{" "}
         <code className="text-muted-fg font-mono text-xs">{tool.binary}</code></>}>
       <BinaryLines binary={tool.binary} requested={tool.requested} source={tool.source} env={tool.env_var} path={tool.path} />
       {tool.path && (
@@ -179,17 +179,10 @@ function IntegrationItem({ tool }: { tool: ToolCheck }) {
           </span>
           {tool.account ? (
             <span className="text-xs">{t("settings.system.loggedAs", { account: tool.account })}</span>
+          ) : tool.error ? (
+            <span className="text-failed min-w-0 break-words text-xs">{t("settings.system.notLogged", { error: tool.error })}</span>
           ) : (
-            <span className="text-failed min-w-0 break-words text-xs">
-              {t("settings.system.notLogged", { error: tool.error ?? t("settings.system.noAccount") })}
-            </span>
-          )}
-          {tool.provider === "azure_devops" && (
-            tool.extension ? (
-              <span className="text-muted-fg text-xs">{t("settings.system.azExtension", { version: tool.extension })}</span>
-            ) : (
-              <span className="text-failed text-xs">{t("settings.system.azExtensionMissing")}</span>
-            )
+            <span className="text-xs">{t("settings.system.loggedIn")}</span>
           )}
         </>
       )}

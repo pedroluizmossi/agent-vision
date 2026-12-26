@@ -62,6 +62,8 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 - [Formato dos workflows](referencia/workflows.md): o YAML de cada passo, as referências e as condições
 - [Plugins: manifesto e protocolo](referencia/plugins.md): o `plugin.toml`, o JSON-RPC, a ponte para a API,
   eventos, ferramentas e limites.
+- [Provedores: as capacidades de um plugin](referencia/provedores.md): itens de trabalho, pull requests, estado dos
+  repositórios, links e login do Git, e o que o plugin responde em cada uma.
 - [Variáveis de ambiente](referencia/ambiente.md) · [Configurações do app](referencia/configuracoes-do-app.md)
 - [Autonomia](referencia/autonomia.md) · [Compatibilidade entre as CLIs](referencia/paridade-entre-clis.md) · [Consumo de memória e CPU](referencia/consumo-de-recursos.md)
 

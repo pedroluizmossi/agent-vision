@@ -1,7 +1,6 @@
 //! Bots, vínculos e gatilhos de execução. Cada gatilho abre uma tarefa comum.
 
 pub mod events;
-pub mod pr;
 pub mod publish;
 
 use chrono::{DateTime, Utc};
@@ -9,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::model::Autonomy;
+use crate::providers::pulls::RepoId;
 
 /// Tamanho máximo do nome de um bot.
 pub const MAX_BOT_NAME: usize = 40;
@@ -471,43 +471,42 @@ pub fn bot_block(instructions: &str) -> Option<&str> {
     Some(&instructions[start..end])
 }
 
-/// Um PR do GitHub, pelo endereço.
+pub(crate) fn clip_chars(text: &str, max: usize) -> &str {
+    text.char_indices().nth(max).map_or(text, |(end, _)| &text[..end])
+}
+
+/// Um pull request, pelo endereço.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct PullRef {
+    #[serde(default = "crate::providers::legacy::provider")]
+    pub provider: crate::integrations::ProviderId,
+    #[serde(default = "crate::providers::legacy::host")]
+    pub host: String,
     pub owner: String,
     pub repo: String,
     pub number: u32,
 }
 
 impl PullRef {
-    /// `https://github.com/<owner>/<repo>`, em minúsculas: a "home" que distingue o mesmo número em outro repositório.
+    pub fn new(repo: &RepoId, number: u32) -> Self {
+        let RepoId { provider, host, owner, repo } = repo.clone();
+        Self { provider, host, owner, repo, number }
+    }
+
+    /// `https://<host>/<owner>/<repo>`, em minúsculas: a "home" que distingue o mesmo número em outro repositório.
     pub fn home(&self) -> String {
-        format!("https://github.com/{}/{}", self.owner, self.repo).to_lowercase()
+        format!("https://{}/{}/{}", self.host, self.owner, self.repo).to_lowercase()
     }
 
     pub fn url(&self) -> String {
-        format!("https://github.com/{}/{}/pull/{}", self.owner, self.repo, self.number)
+        crate::providers::rules::link_url(&self.provider, crate::providers::LinkKind::Pull, &self.host, &self.owner, &self.repo, self.number)
     }
 
     /// `owner/repo#n`.
     pub fn label(&self) -> String {
         format!("{}/{}#{}", self.owner, self.repo, self.number)
     }
-}
-
-/// O PR aberto no destino pela publicação.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export, export_to = "core.ts")]
-pub struct PublishedPull {
-    pub url: String,
-    pub number: u32,
-    pub branch: String,
-    #[serde(default)]
-    pub state: PublishedState,
-    /// O commit que o bot pôs no branch. Publicar de novo só move o branch se ele ainda estiver nesse commit.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub commit: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]

@@ -19,6 +19,7 @@ const jira: IntegrationInfo = {
   url: "",
   binary: "",
   available: true,
+  mine: false,
 };
 const github: IntegrationInfo = {
   ...integrationInfoDefaults,
@@ -28,6 +29,7 @@ const github: IntegrationInfo = {
   url: "https://github.com/dono/loja",
   binary: "gh",
   available: true,
+  mine: true,
 };
 const item = (id: string, title: string, state: string, extra: Partial<WorkItem> = {}): WorkItem => ({
   ...workItemDefaults,
@@ -92,7 +94,9 @@ test("a fonte de um plugin aparece com o nome do daemon, número igual ao id e s
   const sources = await view.findByRole("radiogroup", { name: "Origem do item" });
   expect(within(sources).getByRole("radio", { name: "GitHub" })).toBeTruthy();
   fireEvent.click(within(sources).getByRole("radio", { name: "Jira" }));
-  await waitFor(() => expect(api.workItems).toHaveBeenLastCalledWith("p1", "jira", "", expect.anything(), { mine: true }));
+  await waitFor(() => expect(api.workItems).toHaveBeenLastCalledWith("p1", "jira", "", expect.anything(), {}));
+  // O plugin não declarou o filtro: o botão não aparece, em vez de não fazer nada.
+  expect(view.queryByRole("button", { name: "Atribuídos a mim" })).toBeNull();
   expect(JSON.parse(localStorage.getItem("av.workItems")!)).toMatchObject({ provider: "jira" });
 
   const row = await view.findByRole("button", { name: /^PROJ-12\s*Tela branca no login/ });

@@ -40,8 +40,8 @@ const agents: AgentInfo[] = [
 ];
 const tools: SystemTools = {
   integrations: [
-    { provider: "github", binary: "gh", requested: "gh", source: "path", env_var: "AV_GH_BIN", path: "/usr/bin/gh", version: "2.63.0", account: "ana", extension: null, error: null },
-    { provider: "azure_devops", binary: "az", requested: "/opt/az", source: "env", env_var: "AV_AZ_BIN", path: null, version: null, account: null, extension: null, error: null },
+    { provider: "github", name: "GitHub", login: "gh auth login", binary: "gh", requested: "gh", source: "path", env_var: "AV_GH_BIN", path: "/usr/bin/gh", version: "2.63.0", account: "ana", error: null },
+    { provider: "azure_devops", name: "Azure DevOps", login: "az login", binary: "az", requested: "/opt/az", source: "env", env_var: "AV_AZ_BIN", path: null, version: null, account: null, error: null },
   ],
   editor: { command: "code", path: null },
   ai_memory: { requested: "ai-memory", source: "path", env_var: "AV_AI_MEMORY_BIN", path: null },

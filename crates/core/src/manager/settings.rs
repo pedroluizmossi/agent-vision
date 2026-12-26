@@ -1,12 +1,10 @@
-//! Configurações gravadas na tabela `settings`: favoritos, regras de etiqueta e integrações.
+//! Configurações gravadas na tabela `settings`: favoritos e regras de etiqueta.
 
 use crate::limits::{self, ResourceLimits, ResourceLimitsStatus};
 use crate::model::TaskSpec;
 
 use super::{Manager, ManagerError, Result};
 
-/// Chave da configuração das integrações na tabela `settings`.
-const INTEGRATIONS_KEY: &str = "integrations";
 
 /// Chave da tabela `settings` com os prompts favoritos.
 const FAVORITES_KEY: &str = "favorite_prompts";
@@ -194,25 +192,6 @@ impl Manager {
         let data = serde_json::to_string(&levels).map_err(anyhow::Error::from)?;
         self.inner.store.set_setting(crate::levels::SETTINGS_KEY, &data)?;
         Ok(levels)
-    }
-
-    /// Configuração das integrações; a padrão se nunca foi salva.
-    pub fn integration_settings(&self) -> Result<crate::integrations::IntegrationSettings> {
-        Ok(match self.inner.store.setting(INTEGRATIONS_KEY)? {
-            Some(data) => serde_json::from_str(&data).map_err(anyhow::Error::from)?,
-            None => Default::default(),
-        })
-    }
-
-    /// Valida e grava a configuração das integrações.
-    pub fn save_integration_settings(
-        &self,
-        settings: crate::integrations::IntegrationSettings,
-    ) -> Result<crate::integrations::IntegrationSettings> {
-        let settings = settings.normalized().map_err(|e| ManagerError::Invalid(e.to_string()))?;
-        let data = serde_json::to_string(&settings).map_err(anyhow::Error::from)?;
-        self.inner.store.set_setting(INTEGRATIONS_KEY, &data)?;
-        Ok(settings)
     }
 }
 

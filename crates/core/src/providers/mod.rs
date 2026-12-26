@@ -1,0 +1,292 @@
+//! Os provedores: quem atende cada capacidade do agent-vision (issues, pull requests, CI, clone...), sempre um plugin
+//! (ADR 0071). O core define o que cada capacidade pede e devolve; quem fala com o serviço é o plugin.
+//!
+//! # Regras
+//!
+//! - **Uma porta só** ([`ProviderHost`]), que o daemon atende com os plugins. O core não sabe o que é um plugin, não
+//!   abre CLI de serviço e não tem rede.
+//! - **As telas e as regras perguntam pela capacidade** ([`Providers::with`]), nunca pelo nome do provedor.
+//! - **O que volta não é confiável**: cada capacidade confere a resposta antes de usar (`integrations::untrusted` nos
+//!   itens, [`pulls`] nos pull requests).
+//! - **O contrato** (métodos, campos e limites) está em `docs/referencia/provedores.md`; mudou aqui, mude lá.
+
+use std::future::Future;
+use std::path::Path;
+use std::pin::Pin;
+use std::sync::{Arc, RwLock};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::integrations::{IntegrationError, ProviderId};
+
+pub mod pulls;
+pub mod rules;
+
+pub use rules::{LinkKind, Remote, UrlRules};
+
+/// O que um provedor sabe fazer. O reconhecimento de endereços não é uma capacidade: são as regras do manifesto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum Capability {
+    /// `work_items/*`: a janela Work items, a Entrada, o Delegar, o planejamento e a vigia.
+    WorkItems,
+    /// `pulls/*`: o pull request da tarefa, com os checks, e os gatilhos de PR dos bots.
+    Pulls,
+    /// `repos/status`: o resumo do repositório nos projetos.
+    RepoStatus,
+    /// `pulls/view` e `issues/view`: os pull requests e issues ligados à conversa.
+    Links,
+    /// O login do git ao clonar e atualizar um projeto.
+    GitAuth,
+    /// `account/test`: testar a conexão.
+    Account,
+}
+
+/// O que a fonte de itens tem além do básico.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(default, deny_unknown_fields)]
+pub struct ItemFeatures {
+    /// Atende `work_items/source`: o plugin diz, por projeto, se há fonte e com que nome. Sem isso, vale para todos.
+    pub source: bool,
+    /// O id é só dígitos, com `#` opcional na frente.
+    pub numeric_ids: bool,
+    /// Atende `work_items/columns`.
+    pub columns: bool,
+    /// Atende `work_items/mentions`.
+    pub mentions: bool,
+    /// Atende `work_items/image`.
+    pub images: bool,
+    /// Os filtros que `work_items/list` aceita: `mine` e `sprint`.
+    pub filters: Vec<String>,
+    /// O comentário publicado é mostrado como Markdown.
+    pub markdown_comments: bool,
+    /// Os ids de estado que fecham o item. Vazio: o app decide pelo nome.
+    pub closed_states: Vec<String>,
+}
+
+/// A CLI que guarda o login do serviço, quando o provedor usa uma.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ProviderCli {
+    pub binary: String,
+    /// A variável que troca o executável.
+    pub env_var: String,
+    /// O comando que faz o login.
+    pub login: String,
+    /// Foi encontrada no PATH do daemon.
+    pub found: bool,
+}
+
+/// O login de um serviço conferido de verdade (`GET /api/system/tools`): a CLI que o guarda, a versão e a conta.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ToolCheck {
+    pub provider: ProviderId,
+    /// Nome do provedor para a tela.
+    pub name: String,
+    pub binary: String,
+    /// O que o daemon procura: o valor de `env_var`, quando definida, ou o nome padrão (`binary`).
+    pub requested: String,
+    pub source: crate::model::BinarySource,
+    pub env_var: String,
+    /// O comando que faz o login.
+    pub login: String,
+    /// Caminho encontrado; `None`: não está instalada (ou `requested` não existe).
+    pub path: Option<String>,
+    pub version: Option<String>,
+    /// Conta logada, quando o serviço diz.
+    pub account: Option<String>,
+    pub error: Option<String>,
+}
+
+/// Resultado de "Testar conexão".
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ConnectionTest {
+    /// Conta logada, quando o serviço diz.
+    pub account: Option<String>,
+    /// Itens que a configuração encontrou, quando o provedor conta.
+    pub items: Option<usize>,
+}
+
+/// Um provedor, como o app e o core o veem.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "Provider")]
+pub struct ProviderInfo {
+    pub id: ProviderId,
+    /// O plugin que o atende.
+    pub plugin: String,
+    /// Nome para a tela.
+    pub label: String,
+    pub capabilities: Vec<Capability>,
+    /// O plugin está ligado e pode rodar. Desligado, o provedor só serve para reconhecer endereços.
+    pub enabled: bool,
+    /// Já vem com o app.
+    #[serde(default)]
+    pub official: bool,
+    #[serde(default)]
+    pub cli: Option<ProviderCli>,
+    #[serde(default)]
+    pub work_items: ItemFeatures,
+    #[serde(default)]
+    pub rules: UrlRules,
+}
+
+impl ProviderInfo {
+    pub fn offers(&self, capability: Capability) -> bool {
+        self.enabled && self.capabilities.contains(&capability)
+    }
+}
+
+pub type Reply<'a> = Pin<Box<dyn Future<Output = Result<Value, IntegrationError>> + Send + 'a>>;
+
+/// Quem hospeda os provedores: o daemon, com os plugins.
+pub trait ProviderHost: Send + Sync {
+    /// Todos os provedores, ligados ou não, os oficiais primeiro. Barato: é uma foto em memória.
+    fn providers(&self) -> Arc<Vec<ProviderInfo>>;
+    /// O provedor vale para este projeto? Sem projeto cadastrado, só se ele não tem restrição.
+    fn serves(&self, provider: &ProviderId, project: Option<uuid::Uuid>) -> bool;
+    /// Um pedido do contrato. `params.project.id`, quando vem, escolhe a configuração do projeto.
+    fn call<'a>(&'a self, provider: &'a ProviderId, method: &'a str, params: Value) -> Reply<'a>;
+    /// Deixa um conteúdo à disposição do provedor até o [`Files`] sair de escopo, e devolve o id dele.
+    fn put_file(&self, provider: &ProviderId, bytes: Vec<u8>) -> String;
+    /// Tira um conteúdo que o provedor guardou.
+    fn take_file(&self, provider: &ProviderId, id: &str) -> Option<Vec<u8>>;
+    /// Um aviso no log do provedor: o que o core descartou do que ele mandou.
+    fn warn(&self, provider: &ProviderId, line: &str);
+    /// O `credential.helper` do git para um host, já como o git espera, se algum provedor ligado o atende.
+    fn git_helper(&self, host: &str) -> Option<String>;
+}
+
+/// Os provedores do `Manager`. Sem [`Providers::set_host`], não há nenhum.
+#[derive(Default)]
+pub struct Providers {
+    host: RwLock<Option<Arc<dyn ProviderHost>>>,
+}
+
+impl Providers {
+    pub fn set_host(&self, host: Arc<dyn ProviderHost>) {
+        *self.host.write().unwrap_or_else(|e| e.into_inner()) = Some(host);
+    }
+
+    pub fn host(&self) -> Option<Arc<dyn ProviderHost>> {
+        self.host.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn all(&self) -> Arc<Vec<ProviderInfo>> {
+        self.host().map(|h| h.providers()).unwrap_or_default()
+    }
+
+    pub fn get(&self, id: &ProviderId) -> Option<ProviderInfo> {
+        self.all().iter().find(|p| p.id == *id).cloned()
+    }
+
+    /// Os provedores ligados que oferecem a capacidade.
+    pub fn with(&self, capability: Capability) -> Vec<ProviderInfo> {
+        self.all().iter().filter(|p| p.offers(capability)).cloned().collect()
+    }
+
+    /// Pede ao provedor, se ele está ligado e oferece a capacidade.
+    pub async fn call(&self, id: &ProviderId, capability: Capability, method: &str, params: Value) -> Result<Value, IntegrationError> {
+        let host = self.host().ok_or_else(|| IntegrationError::NotConfigured(id.to_string()))?;
+        let info = host.providers().iter().find(|p| p.id == *id).cloned();
+        match info {
+            None => Err(IntegrationError::NotConfigured(id.to_string())),
+            Some(info) if !info.enabled => Err(IntegrationError::Off(info.label, info.plugin)),
+            Some(info) if !info.capabilities.contains(&capability) => Err(IntegrationError::Unsupported(info.label)),
+            Some(_) => host.call(id, method, params).await,
+        }
+    }
+
+    /// O provedor atende o projeto (um plugin pode estar preso a alguns).
+    pub fn serves(&self, id: &ProviderId, project: uuid::Uuid) -> bool {
+        self.host().is_some_and(|host| host.serves(id, Some(project)))
+    }
+
+    pub fn git_helper(&self, host: &str) -> Option<String> {
+        self.host()?.git_helper(host)
+    }
+}
+
+/// Os arquivos de uma operação: somem quando ela acaba, tenha dado certo ou não.
+pub struct Files {
+    host: Arc<dyn ProviderHost>,
+    provider: ProviderId,
+    ids: Vec<String>,
+}
+
+impl Files {
+    pub fn new(host: Arc<dyn ProviderHost>, provider: ProviderId) -> Self {
+        Self { host, provider, ids: Vec::new() }
+    }
+
+    pub fn put(&mut self, bytes: Vec<u8>) -> String {
+        let id = self.host.put_file(&self.provider, bytes);
+        self.ids.push(id.clone());
+        id
+    }
+}
+
+impl Drop for Files {
+    fn drop(&mut self) {
+        for id in &self.ids {
+            self.host.take_file(&self.provider, id);
+        }
+    }
+}
+
+/// O que valia para tudo antes de o provedor ser gravado (ADR 0071): só para ler tarefas antigas.
+pub(crate) mod legacy {
+    use crate::integrations::ProviderId;
+
+    pub(crate) fn provider() -> ProviderId {
+        ProviderId::new("github").expect("id válido")
+    }
+
+    pub(crate) fn host() -> String {
+        "github.com".into()
+    }
+}
+
+/// O repositório que contém `path`, pelo remote: `origin`, depois `upstream`, depois o primeiro reconhecido. `None` fora
+/// de um repositório ou sem remote de um provedor conhecido.
+pub fn detect(path: &Path) -> anyhow::Result<Option<Remote>> {
+    let repo = match git2::Repository::discover(path) {
+        Ok(repo) => repo,
+        Err(e) if e.code() == git2::ErrorCode::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let names = repo.remotes()?;
+    let mut names: Vec<&str> = names.iter().filter_map(|name| name.ok().flatten()).collect();
+    names.sort_by_key(|name| match *name {
+        "origin" => 0,
+        "upstream" => 1,
+        _ => 2,
+    });
+    let mut remotes = names.into_iter().filter_map(|name| repo.find_remote(name).ok());
+    Ok(remotes.find_map(|remote| remote.url().ok().and_then(rules::parse_remote)))
+}
+
+/// As regras e os provedores oficiais nos testes do core, lidos dos manifestos de verdade.
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::rules::{Registered, UrlRules};
+    use super::*;
+
+    pub(crate) fn official() -> Vec<Registered> {
+        [include_str!("../../../official-plugins/github/plugin.toml"), include_str!("../../../official-plugins/azure-devops/plugin.toml")]
+            .into_iter()
+            .map(|text| {
+                let manifest: toml::Value = toml::from_str(text).unwrap();
+                let provides = manifest["provides"].clone();
+                Registered {
+                    provider: ProviderId::new(provides["provider"].as_str().unwrap()).unwrap(),
+                    rules: provides.try_into::<UrlRules>().unwrap(),
+                }
+            })
+            .collect()
+    }
+}

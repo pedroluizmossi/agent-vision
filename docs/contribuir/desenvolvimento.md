@@ -102,6 +102,7 @@ o token) na UI, e `AV_ALLOWED_ORIGINS` se a UI não estiver na porta 1420. Ver
 crates/core    (av-core)    domínio, adapters das CLIs, Manager e SQLite
 crates/daemon  (av-daemon)  axum: REST + WebSocket em 127.0.0.1:7317, terminais PTY
 crates/cli     (av)         CLI; `av daemon` sobe o daemon
+crates/official-plugins (av-official-plugins) GitHub e Azure DevOps como plugins compilados com o daemon
 app/                        React + Vite (UI)
 app/src-tauri               shell Tauri; sobe um daemon embutido
 ```

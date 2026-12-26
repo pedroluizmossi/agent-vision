@@ -1,12 +1,11 @@
-//! Vigia dos work items: de tempos em tempos relê a lista padrão de cada board das fontes embutidas e
+//! Vigia dos work items: de tempos em tempos relê a lista padrão de cada board das fontes e
 //! avisa o que mudou (`BusMessage::WorkWatchChanged`). A comparação é do core (`av_core::work_watch`).
 //!
 //! Regras:
 //! - **Uma leitura por board**, não por projeto: projetos com a mesma chave
 //!   (`Integrations::board_key`) dividem a consulta. A leitura atualiza a lista guardada do core, e o app
-//!   relê dela sem chamar a CLI de novo.
-//! - Só as fontes embutidas (`gh`, `az`), com o login que a CLI já tem: o daemon não guarda token. Fontes de
-//!   plugin ficam de fora.
+//!   relê dela sem consultar a fonte de novo.
+//! - Vale para toda fonte ligada, de qualquer plugin: uma leitura sobe o que roda sob demanda.
 //! - **Tudo só em memória** (são dados da empresa e de clientes). Reiniciar o daemon esquece o que já foi
 //!   visto; a primeira leitura de cada board serve só de referência e não avisa nada.
 //! - Intervalo em `AV_WORK_WATCH_SECS` (padrão 300, mínimo 60, 0 desliga). Depois de um erro, o board espera
@@ -224,16 +223,16 @@ impl WorkWatch {
 /// Uma passada: descobre os boards dos projetos, lê os que estão na hora e avisa pelo barramento.
 async fn run_once(s: &AppState) {
     let manager = s.manager.clone();
-    let (projects, settings) = match blocking(&manager, |m| Ok((m.projects()?, m.integration_settings()?))).await {
+    let projects = match blocking(&manager, |m| m.projects()).await {
         Ok(read) => read,
         Err(e) => return tracing::warn!("vigia dos work items: não deu para ler os projetos: {e}"),
     };
     let mut found: HashMap<String, (ProviderId, String, Vec<ProjectRef>)> = HashMap::new();
     for project in projects {
         let project = ProjectRef { id: Some(project.id), path: PathBuf::from(&project.path), name: project.name };
-        let Ok(sources) = s.integrations.sources(project.clone(), &settings).await else { continue };
-        for source in sources.into_iter().filter(|source| source.provider.builtin().is_some() && source.available) {
-            let Ok(key) = s.integrations.board_key(project.clone(), source.provider.clone(), &settings).await else {
+        let Ok(sources) = s.integrations.sources(project.clone()).await else { continue };
+        for source in sources.into_iter().filter(|source| source.available) {
+            let Ok(key) = s.integrations.board_key(project.clone(), source.provider.clone()).await else {
                 continue;
             };
             found.entry(key).or_insert_with(|| (source.provider, source.label, Vec::new())).2.push(project.clone());
@@ -245,11 +244,11 @@ async fn run_once(s: &AppState) {
     let mut changes = Vec::new();
     let mut reads: Vec<(String, Vec<WorkItem>)> = Vec::new();
     for (key, provider, project) in s.work_watch.plan(found) {
-        let items = s.integrations.list(project.clone(), provider.clone(), &settings, None, true).await;
+        let items = s.integrations.list(project.clone(), provider.clone(), Default::default(), None, true).await;
         let read = match items {
             Ok(items) => {
                 // Menções são um extra: sem elas a leitura da lista continua valendo.
-                let mentions = match s.integrations.mentions(project, provider.clone(), &settings).await {
+                let mentions = match s.integrations.mentions(project, provider.clone()).await {
                     Ok(mentions) => Some(mentions),
                     Err(e) => {
                         tracing::debug!(%provider, "vigia dos work items: menções: {e}");

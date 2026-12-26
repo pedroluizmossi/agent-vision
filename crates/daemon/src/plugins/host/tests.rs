@@ -105,6 +105,11 @@ fn manifesto_sh(id: &str, script: &str) -> String {
     format!("id = \"{id}\"\nname = \"{id}\"\nversion = \"1\"\napi = 1\ncommand = [\"/bin/sh\", \"-c\", {script:?}]\n")
 }
 
+/// Um plugin na lista da API: os que já vêm com o app também estão nela.
+fn of(list: &Value, id: &str) -> Value {
+    list.as_array().unwrap().iter().find(|p| p["id"] == id).cloned().unwrap_or_default()
+}
+
 struct Daemon {
     _tmp: tempfile::TempDir,
     root: PathBuf,
@@ -338,6 +343,116 @@ done"#;
     d.hosts.shutdown().await;
 }
 
+/// O caminho inteiro do `http/request` de um plugin de fora: o daemon põe a credencial, o plugin só vê a resposta, e o
+/// domínio fora da política não sai da máquina.
+#[tokio::test]
+async fn http_de_plugin_de_fora_so_no_dominio_liberado_e_sem_ver_a_credencial() {
+    if !sandbox_ready() { return; }
+    let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = sent.clone();
+    let http: crate::plugins::http::Sender = Arc::new(move |call| {
+        let auth = call.headers.iter().find(|(name, _)| name == "authorization").map(|(_, v)| v.to_str().unwrap().to_owned());
+        assert!(!call.trusted_host, "o host de um plugin de fora não alcança a rede interna");
+        seen.lock().unwrap().push((call.url.to_string(), auth));
+        Box::pin(async { Ok(crate::plugins::http::Answer { status: 200, body: b"resposta_do_servico".to_vec() }) })
+    });
+    let d = Daemon::new(HostOptions { timings: fast(), http, ..HostOptions::default() });
+    let script = r#"
+while IFS= read -r line; do
+  case "$line" in
+    *initialize*)
+      echo '{"jsonrpc":"2.0","id":1,"result":{}}';
+      echo '{"jsonrpc":"2.0","id":71,"method":"http/request","params":{"method":"GET","url":"https://api.liberado.com/x"}}';
+      echo '{"jsonrpc":"2.0","id":72,"method":"http/request","params":{"method":"GET","url":"https://api.outro.com/x"}}' ;;
+    *shutdown*) exit ;;
+    *) echo "veio $line" >&2 ;;
+  esac;
+done"#;
+    d.install("teste", &manifesto_sh("teste", &script.lines().map(str::trim).collect::<Vec<_>>().join(" ")), None);
+    d.enable("teste").await;
+    let source = json!({ "from": "command", "command": ["/bin/echo", "segredo_teste"] });
+    let policy = json!({ "http": [{ "host": "api.liberado.com", "auth": { "source": source } }] });
+    let (code, value) = d.call(Method::PUT, "/api/plugins/teste/extensions", Some(policy)).await;
+    assert_eq!(code, 200, "{value}");
+    d.wait_log("teste", 10, |line| line.contains("resposta_do_servico")).await;
+    d.wait_log("teste", 10, |line| line.contains("api.outro.com não está liberado")).await;
+    let log = d.log("teste").join("\n");
+    assert!(!log.contains("Bearer") && !log.contains("segredo_teste"), "{log}");
+    assert_eq!(*sent.lock().unwrap(), [("https://api.liberado.com/x".to_owned(), Some("Bearer segredo_teste".to_owned()))]);
+    d.hosts.shutdown().await;
+}
+
+/// Um provedor de fora, com repositório: preso a um projeto só recebe o dele; desligado, continua na lista para os vínculos
+/// salvos abrirem e saírem.
+#[tokio::test]
+async fn provedor_de_fora_respeita_os_projetos_e_desligado_continua_conhecido() {
+    if !sandbox_ready() { return; }
+    let d = Daemon::sandboxed();
+    let script = r#"
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed 's/.*"id":\([0-9][0-9]*\).*/\1/');
+  case "$line" in
+    *'"initialize"'*) echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{}}" ;;
+    *'"shutdown"'*) exit ;;
+    *'"issues/view"'*) echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"title\":\"T\",\"state\":\"open\"}}" ;;
+  esac;
+done"#;
+    let manifest = manifesto_sh("gitlab", &script.lines().map(str::trim).collect::<Vec<_>>().join(" ")) + r#"
+[provides]
+label = "GitLab"
+capabilities = ["links"]
+[[provides.remotes]]
+host = "gitlab.com"
+path = "{owner}/{repo}"
+[[provides.links]]
+kind = "issue"
+host = "gitlab.com"
+path = "{owner}/{repo}/-/issues/{number}"
+"#;
+    let project = d.manager.projects().unwrap()[0].clone();
+    git2::Repository::init(&project.path).unwrap().remote("origin", "https://gitlab.com/time/app").unwrap();
+    d.install("gitlab", &manifest, None);
+    let listed = async || {
+        let (_, list) = d.call(Method::GET, "/api/providers", None).await;
+        list.as_array().unwrap().iter().find(|p| p["id"] == "gitlab").map(|p| p["enabled"].clone())
+    };
+    d.hosts.sync().await;
+    assert_eq!(listed().await, None, "nunca aprovado, as regras dele não valem");
+    d.enable("gitlab").await;
+    assert_eq!(listed().await, Some(json!(true)));
+    let policy = json!({ "only_listed_projects": true, "projects": { project.id.to_string(): { "enabled": true } } });
+    let (code, value) = d.call(Method::PUT, "/api/plugins/gitlab/extensions", Some(policy.clone())).await;
+    assert_eq!(code, 200, "{value}");
+    let ask = async |owner: &str| {
+        let repo = av_core::providers::pulls::RepoId { provider: "gitlab".parse().unwrap(), host: "gitlab.com".into(), owner: owner.into(), repo: "app".into() };
+        let mut answer = Err(String::new());
+        // As regras de endereço são do processo, e os outros testes sobem daemons sem este plugin: põe as deste e insiste.
+        for _ in 0..50 {
+            let rules = d.hosts.snapshot().list.iter().map(|p| av_core::providers::rules::Registered { provider: p.id.clone(), rules: p.rules.clone() }).collect();
+            av_core::providers::rules::register(rules);
+            answer = av_core::providers::pulls::issue(&d.manager.providers(), &repo, 1).await.map(|found| found.0).map_err(|e| e.to_string());
+            if answer.is_ok() {
+                break;
+            }
+        }
+        answer
+    };
+    // Uma regra num projeto só não fecha os outros: sem lista fechada, eles seguem valendo.
+    let other = d.root.join("outro");
+    git2::Repository::init(&other).unwrap().remote("origin", "https://gitlab.com/solto/app").unwrap();
+    d.manager.add_project(other.to_str().unwrap(), None).unwrap();
+    let open = json!({ "projects": { project.id.to_string(): { "enabled": false } } });
+    assert_eq!(d.call(Method::PUT, "/api/plugins/gitlab/extensions", Some(open)).await.0, 200);
+    assert_eq!(ask("solto").await, Ok(Some("T".into())));
+    assert!(ask("time").await.unwrap_err().contains("limitado a certos projetos"));
+    assert_eq!(d.call(Method::PUT, "/api/plugins/gitlab/extensions", Some(policy)).await.0, 200);
+    assert_eq!(ask("Time").await, Ok(Some("T".into())));
+    assert!(ask("solto").await.unwrap_err().contains("limitado a certos projetos"));
+    d.disable("gitlab").await;
+    assert_eq!(listed().await, Some(json!(false)), "desligado, mas conhecido");
+    d.hosts.shutdown().await;
+}
+
 #[tokio::test]
 async fn plugin_que_trava_no_initialize_fica_crashed() {
     if !sandbox_ready() {
@@ -355,8 +470,8 @@ async fn plugin_que_trava_no_initialize_fica_crashed() {
     tokio::time::sleep(Duration::from_millis(600)).await;
     assert!(matches!(d.hosts.runtime("travado"), Some(Runtime::Crashed(_))));
     let (_, list) = d.call(Method::GET, "/api/plugins", None).await;
-    assert_eq!(list[0]["runtime"], "crashed");
-    assert!(list[0]["runtime_reason"].as_str().unwrap().contains("initialize"));
+    assert_eq!(of(&list, "travado")["runtime"], "crashed");
+    assert!(of(&list, "travado")["runtime_reason"].as_str().unwrap().contains("initialize"));
     // Desligar e ligar tenta de novo.
     d.disable("travado").await;
     d.enable("travado").await;
@@ -434,7 +549,7 @@ async fn sem_sandbox_fica_bloqueado_e_nada_roda() {
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(!marca.exists(), "o programa do plugin rodou sem sandbox");
     let (_, list) = d.call(Method::GET, "/api/plugins", None).await;
-    assert_eq!(list[0]["runtime"], "blocked");
+    assert_eq!(of(&list, "bloqueado")["runtime"], "blocked");
     let (_, system) = d.call(Method::GET, "/api/system", None).await;
     assert_eq!(system["plugin_sandbox"], json!({ "available": false, "kind": "missing", "reason": "bubblewrap ausente (teste)" }));
     d.hosts.shutdown().await;
@@ -629,7 +744,7 @@ async fn fonte_de_work_items_do_plugin_aparece_atende_e_some() {
     d.hosts.sync().await;
     assert!(!matches!(d.hosts.runtime("exemplo"), Some(Runtime::Running)), "sob demanda não sobe sozinho");
     let (_, sources) = d.call(Method::GET, &format!("{base}/integrations"), None).await;
-    assert_eq!(sources, json!([{ "provider": "exemplo", "name": "Exemplo", "label": "Exemplo", "url": "", "binary": "", "available": true, "sprint": false }]));
+    assert_eq!(sources, json!([{ "provider": "exemplo", "name": "Exemplo", "label": "Exemplo", "url": "", "binary": "", "available": true, "sprint": false, "mine": false }]));
 
     let (status, items) = d.call(Method::GET, &format!("{base}/work-items?provider=exemplo&q=segundo"), None).await;
     assert_eq!(status, 200, "{items}");
@@ -659,7 +774,7 @@ async fn fonte_de_work_items_do_plugin_aparece_atende_e_some() {
     // Desligado, a fonte some e não atende mais.
     d.disable("exemplo").await;
     assert!(providers(&d, project.id).await.is_empty());
-    assert_eq!(d.call(Method::GET, &format!("{base}/work-items?provider=exemplo"), None).await.0, 400);
+    assert_eq!(d.call(Method::GET, &format!("{base}/work-items?provider=exemplo"), None).await.0, 409, "diz que o plugin está desligado");
     d.hosts.shutdown().await;
 }
 
@@ -838,7 +953,7 @@ async fn conteudo_novo_com_o_mesmo_manifesto_reinicia_sem_pedir_aprovacao() {
     assert_eq!(warning.level.as_deref(), Some("warn"));
     assert!(warning.line.contains(&crate::plugins::digest::short(&aprovado)), "{}", warning.line);
     let (_, list) = d.call(Method::GET, "/api/plugins", None).await;
-    let mutante = &list[0];
+    let mutante = &of(&list, "mutante");
     assert_eq!(mutante["status"], "enabled", "{mutante}");
     assert_eq!(mutante["content_changed"], true);
     assert_ne!(mutante["digest"], mutante["approved"]["digest"]);

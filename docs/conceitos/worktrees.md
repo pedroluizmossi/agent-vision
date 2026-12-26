@@ -152,22 +152,23 @@ guarda em `start` o ponto de partida que valia ao mesclar.
 
 ## Abrir um pull request
 
-Em vez de mesclar na sua pasta, a tarefa em revisão pode virar um pull request no GitHub (decisão
+Em vez de mesclar na sua pasta, a tarefa em revisão pode virar um pull request no serviço do repositório, se o provedor dele
+atende [`pulls`](../referencia/provedores.md#capacidades), como o GitHub (decisão
 [0038](../contribuir/decisoes/0038-pull-request-da-tarefa.md)). **Abrir pull request**, nos detalhes da tarefa,
 ou **Verificar duplicatas e abrir pull request**, no menu, executa estes passos.
 
 1. lê o que a worktree mudou desde o commit de partida (arquivos novos e mudanças sem commit incluídos);
-2. cria o commit no GitHub pela API, com o `gh` já logado, numa branch `av/<título>-<id>`. Não há `git push`: o
+2. cria o commit pela API do serviço, com o seu login, numa branch `av/<título>-<id>`. Não há `git push`: o
    binário `git` executaria a config e os hooks de pastas que os agents editam;
 3. abre o PR contra o branch padrão do repositório, com o pedido e a resposta final do agent no corpo. O título, a
    mensagem do commit e o corpo passam pelo filtro de segredos, e as menções `@nome` são desarmadas.
 
 Antes de criar uma branch, o daemon procura PRs abertos nas branches da worktree e da publicação.
 Se encontrar algum, a criação para e você pode [vincular o PR nos detalhes](../guias/app/tarefa.md#pull-request).
-Se a consulta falhar, tente novamente quando a conexão com o GitHub voltar.
+Se a consulta falhar, tente novamente quando a conexão com o serviço voltar.
 
 A tarefa **continua em revisão, com a worktree aberta**, e passa a mostrar o PR e os checks do CI. O daemon
-consulta o GitHub a cada `AV_TASK_PR_WATCH_SECS` (ou em **Consultar o pull request agora**). Com um check
+consulta o serviço a cada `AV_TASK_PR_WATCH_SECS` (ou em **Consultar o pull request agora**). Com um check
 falhando, **Enviar falhas do CI ao agent** continua a conversa com a lista do que falhou; depois da correção,
 **Atualizar pull request** publica um commit novo em cima do anterior. A sessão viva da tarefa continua aberta
 durante a publicação, e uma mensagem enviada nesse tempo é entregue quando ela termina, tenha dado certo ou não.

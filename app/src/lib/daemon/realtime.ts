@@ -18,7 +18,7 @@ import { upsertLimits } from "@/lib/limits";
 import type { AgentLimits } from "@/api";
 import { ACTIVITY_TAIL, keys } from "./cache";
 import { eventsQuery, cachedTask } from "./tasks";
-import { invalidateProjects } from "./projects";
+import { invalidateProjects, invalidateProviders } from "./projects";
 import { workflowKeys } from "./workflows";
 import { upsertTask, removeTask } from "./task-sync";
 
@@ -339,6 +339,7 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "plugins_changed") {
           void qc.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
           void qc.invalidateQueries({ queryKey: keys.codeIndexSettings });
+          invalidateProviders(qc);
         }
         else if (bus.kind === "workflows_changed") void qc.invalidateQueries({ queryKey: WORKFLOWS_KEY });
         else if (bus.kind === "workflow_run_changed") {

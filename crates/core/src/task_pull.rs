@@ -1,27 +1,19 @@
-//! O pull request de uma tarefa isolada (ADR 0038): as partes puras. Quem fala com o `gh` e grava a tarefa é
-//! `manager/pulls.rs`; quem monta o commit é o publicador de tarefas (`bots::publish`).
+//! O pull request de uma tarefa isolada (ADR 0038): as partes puras. Quem consulta o provedor e grava a tarefa é
+//! `manager/pulls.rs`; quem monta o commit é o plugin dele.
 //!
 //! # Regras
 //!
 //! - **O nome do branch sai do título da tarefa** ([`branch_name`]): `av/<título em minúsculas>-<id>`, só com o
 //!   que cabe num caminho da API. Publicar de novo usa o branch gravado na tarefa, nunca um nome novo.
 //! - **O corpo do PR é texto da tarefa** ([`body`]): o pedido do usuário e a resposta final do agent, com teto. As
-//!   menções (`@nome`) são desarmadas: quem escreveu o texto foi um modelo, e o GitHub avisaria gente de verdade.
-//! - **Tudo o que vai ao GitHub passa pelo filtro de segredos** (`redaction::redact`): título, mensagem do commit e
+//!   menções (`@nome`) são desarmadas: quem escreveu o texto foi um modelo, e o serviço avisaria gente de verdade.
+//! - **Tudo o que sai daqui passa pelo filtro de segredos** (`redaction::redact`): título, mensagem do commit e
 //!   corpo. O repositório pode ser público, e o pedido pode citar uma chave.
-//! - **Os checks vêm de `gh pr view --json statusCheckRollup`** ([`parse_checks`]): cada item conta como passou,
-//!   falhou ou pendente, e os que falharam vão com nome e endereço, até [`MAX_FAILING`]. Formato desconhecido
-//!   conta como pendente, nunca como passou.
 //! - **O aviso ao agent** ([`failures_message`]) só cita os checks que falharam e o endereço de cada um; o log do
 //!   CI não é copiado para a conversa.
 
-use serde_json::Value;
+use crate::model::{Task, TaskPull};
 
-use crate::bots::PublishedState;
-use crate::model::{PullCheck, PullChecks, Task, TaskPull};
-
-/// Quantos checks com falha a tarefa guarda.
-pub const MAX_FAILING: usize = 20;
 const MAX_SLUG_CHARS: usize = 40;
 const MAX_TITLE_CHARS: usize = 72;
 const MAX_PROMPT_CHARS: usize = 4_000;
@@ -71,7 +63,7 @@ fn clip(text: &str, max: usize) -> String {
     format!("{}…", text.chars().take(max).collect::<String>().trim_end())
 }
 
-/// O texto como pode ir ao GitHub: sem segredos (`redaction::redact`) e com as menções desarmadas, um espaço de
+/// O texto como pode sair daqui: sem segredos (`redaction::redact`) e com as menções desarmadas, um espaço de
 /// largura zero depois de cada `@`.
 fn no_mentions(text: &str) -> String {
     crate::redaction::redact(text).replace('@', "@\u{200b}")
@@ -98,44 +90,6 @@ pub fn commit_message(task: &Task) -> String {
     format!("{}\n\nTarefa {} do agent-vision ({}).", title(task), &task.id.simple().to_string()[..8], task.spec.agent.label())
 }
 
-/// O que `gh pr view --json state,statusCheckRollup` diz do PR.
-pub fn parse_view(json: &Value) -> Result<(PublishedState, PullChecks), String> {
-    let state = match json["state"].as_str().unwrap_or_default() {
-        "OPEN" => PublishedState::Open,
-        "MERGED" => PublishedState::Merged,
-        "CLOSED" => PublishedState::Closed,
-        other => return Err(format!("estado de PR desconhecido: {}", other.chars().take(40).collect::<String>())),
-    };
-    Ok((state, parse_checks(&json["statusCheckRollup"])))
-}
-
-/// Conta os itens de `statusCheckRollup` (check runs e status de commit).
-pub fn parse_checks(rollup: &Value) -> PullChecks {
-    let mut checks = PullChecks::default();
-    for item in rollup.as_array().map(Vec::as_slice).unwrap_or_default() {
-        let text = |field: &str| item[field].as_str().unwrap_or_default();
-        // Check run: `status` e, terminado, `conclusion`. Status de commit: só `state`.
-        let outcome = match (text("status"), text("conclusion"), text("state")) {
-            ("COMPLETED", "SUCCESS" | "NEUTRAL" | "SKIPPED", _) | ("", "", "SUCCESS") => Some(true),
-            ("COMPLETED", _, _) | ("", "", "FAILURE" | "ERROR") => Some(false),
-            _ => None,
-        };
-        match outcome {
-            Some(true) => checks.passed += 1,
-            None => checks.pending += 1,
-            Some(false) => {
-                checks.failed += 1;
-                if checks.failing.len() < MAX_FAILING {
-                    let name = [text("workflowName"), text("name"), text("context")].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" / ");
-                    let url = [text("detailsUrl"), text("targetUrl")].into_iter().find(|url| url.starts_with("https://")).map(str::to_owned);
-                    checks.failing.push(PullCheck { name: clip(if name.is_empty() { "check" } else { &name }, 200), url });
-                }
-            }
-        }
-    }
-    checks
-}
-
 /// A mensagem que leva as falhas do CI ao agent. `None`: nenhum check falhou.
 pub fn failures_message(pull: &TaskPull) -> Option<String> {
     let checks = pull.checks.as_ref().filter(|c| c.failed > 0)?;
@@ -150,7 +104,7 @@ pub fn failures_message(pull: &TaskPull) -> Option<String> {
         }
     }
     out.push_str(
-        "\nVeja o que falhou (por exemplo com `gh run view --log-failed`, ou rodando o mesmo comando aqui), corrija na \
+        "\nVeja o que falhou (pela CLI do serviço, ou rodando o mesmo comando aqui), corrija na \
          worktree e diga o que mudou. Não faça push: o usuário atualiza o pull request pelo agent-vision.",
     );
     Some(out)
@@ -161,6 +115,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::bots::PublishedState;
+    use crate::model::{PullCheck, PullChecks};
 
     fn task(title: Option<&str>, prompt: &str) -> Task {
         let mut task: Task = serde_json::from_value(json!({
@@ -180,7 +136,7 @@ mod tests {
         assert_eq!(branch_name(&task(None, "\n# Objetivo\n\nMelhorar")), "av/objetivo-6f9619ff");
         assert_eq!(branch_name(&task(None, "日本語")), "av/6f9619ff");
         let long = branch_name(&task(Some(&"palavra ".repeat(30)), "x"));
-        assert!(long.len() <= "av/".len() + MAX_SLUG_CHARS + 9 && !long.contains("--") && crate::bots::pr::valid_ref_name(&long), "{long}");
+        assert!(long.len() <= "av/".len() + MAX_SLUG_CHARS + 9 && !long.contains("--") && crate::providers::pulls::valid_ref_name(&long), "{long}");
     }
 
     #[test]
@@ -198,33 +154,12 @@ mod tests {
     }
 
     #[test]
-    fn checks_contados_e_os_que_falharam_com_endereco() {
-        let view = json!({ "state": "OPEN", "statusCheckRollup": [
-            { "__typename": "CheckRun", "name": "test", "workflowName": "CI", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": "https://github.com/o/r/actions/runs/1/job/2" },
-            { "__typename": "CheckRun", "name": "clippy", "workflowName": "CI", "status": "COMPLETED", "conclusion": "SUCCESS" },
-            { "__typename": "CheckRun", "name": "docs", "status": "COMPLETED", "conclusion": "SKIPPED" },
-            { "__typename": "CheckRun", "name": "app", "status": "IN_PROGRESS", "conclusion": "" },
-            { "__typename": "CheckRun", "name": "lento", "status": "COMPLETED", "conclusion": "TIMED_OUT", "detailsUrl": "javascript:alert(1)" },
-            { "__typename": "StatusContext", "context": "deploy/preview", "state": "ERROR", "targetUrl": "https://exemplo.dev/x" },
-            { "__typename": "StatusContext", "context": "cla", "state": "SUCCESS" },
-            { "__typename": "StatusContext", "context": "novo", "state": "EXPECTED" },
-            { "formato": "que ninguém conhece" },
-        ] });
-        let (state, checks) = parse_view(&view).unwrap();
-        assert_eq!(state, PublishedState::Open);
-        assert_eq!((checks.passed, checks.failed, checks.pending), (3, 3, 3));
-        assert_eq!(checks.failing[0], PullCheck { name: "CI / test".into(), url: Some("https://github.com/o/r/actions/runs/1/job/2".into()) });
-        assert_eq!(checks.failing[1], PullCheck { name: "lento".into(), url: None });
-        assert_eq!(checks.failing[2].name, "deploy/preview");
-        assert!(parse_view(&json!({ "state": "DRAFT" })).is_err());
-        assert_eq!(parse_view(&json!({ "state": "MERGED" })).unwrap(), (PublishedState::Merged, PullChecks::default()));
-    }
-
-    #[test]
     fn aviso_ao_agent_so_quando_ha_falha() {
         let mut pull = TaskPull {
             url: "https://github.com/o/r/pull/7".into(),
             number: 7,
+            provider: crate::providers::legacy::provider(),
+            host: crate::providers::legacy::host(),
             owner: "o".into(),
             repo: "r".into(),
             branch: "av/x".into(),

@@ -4,16 +4,16 @@ import { api, type ProjectRepoStatus } from "@/api";
 import { keys } from "@/lib/daemon";
 import { useUserSettings } from "@/lib/settings-context";
 
-export function useGithubStatus() {
+export function useRepoStatus() {
   const interval = useUserSettings().repoStatusRefreshMinutes * 60_000;
   const qc = useQueryClient();
   const forceRefresh = useRef(false);
   const query = useQuery({
-    queryKey: keys.githubStatus,
+    queryKey: keys.repoStatus,
     queryFn: () => {
-      if (!forceRefresh.current) return api.githubStatus();
+      if (!forceRefresh.current) return api.repoStatus();
       forceRefresh.current = false;
-      return api.githubStatus(true);
+      return api.repoStatus(true);
     },
     retry: false,
     staleTime: interval,
@@ -22,7 +22,7 @@ export function useGithubStatus() {
 
   const refresh = async () => {
     // A atualização manual usa a mesma consulta para compartilhar o carregamento e o resultado.
-    await qc.cancelQueries({ queryKey: keys.githubStatus });
+    await qc.cancelQueries({ queryKey: keys.repoStatus });
     forceRefresh.current = true;
     return query.refetch();
   };
@@ -30,6 +30,6 @@ export function useGithubStatus() {
   return { ...query, refresh };
 }
 
-export function needsAttention({ git, github }: ProjectRepoStatus): boolean {
-  return github.ci === "failure" || github.my_prs_failing > 0 || github.review_requested > 0 || (git?.ahead ?? 0) > 0;
+export function needsAttention({ git, remote }: ProjectRepoStatus): boolean {
+  return remote.ci === "failure" || remote.my_prs_failing > 0 || remote.review_requested > 0 || (git?.ahead ?? 0) > 0;
 }

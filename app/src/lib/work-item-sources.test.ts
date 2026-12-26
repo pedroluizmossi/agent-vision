@@ -1,9 +1,7 @@
 import { expect, test } from "vitest";
-import { closesItem, isBuiltinProvider, itemNumber, sourceBrand } from "./work-item-sources";
+import { closesItem, itemNumber, sourceBrand } from "./work-item-sources";
 
 test("as embutidas têm marca e número próprios; outra fonte usa o padrão", () => {
-  expect(isBuiltinProvider("github") && isBuiltinProvider("azure_devops")).toBe(true);
-  expect(isBuiltinProvider("jira") || isBuiltinProvider("toString")).toBe(false);
   expect([sourceBrand("github"), sourceBrand("azure_devops"), sourceBrand("jira")]).toEqual(["github", "azure", "other"]);
   expect(itemNumber("github", "12")).toBe("#12");
   expect(itemNumber("azure_devops", "345", "Bug")).toBe("Bug 345");

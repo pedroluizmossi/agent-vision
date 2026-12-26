@@ -109,7 +109,7 @@ function ProjectDetection({ project }: { project: Project }) {
   const files = useProjectFileIndex(project.id, true);
   const integrations = useProjectIntegrations(project.id);
   const instructions = ["AGENTS.md", "CLAUDE.md"].filter((name) => files.data?.files.includes(name));
-  const remotes = (integrations.data ?? []).filter((i) => i.provider === "github" || i.provider === "azure_devops");
+  const remotes = (integrations.data ?? []).filter((i) => i.url);
   return (
     <section aria-labelledby="setup-project-detected" className="border-line flex flex-col gap-2 rounded-lg border p-4 text-sm">
       <h3 id="setup-project-detected" className="text-sm font-semibold">

@@ -17,7 +17,7 @@
 //!   idempotente. O pedido aceita `{{bot.name}}` e `{{project.name}}`.
 //! - **Execuções** ([`Manager::bot_runs`]) são as tarefas com `meta` `bot.id`.
 //! - **Gatilhos de PR** ([`Manager::bot_watch_pulls`], chamado pela vigia do daemon a cada volta): para o bot não
-//!   pausado com gatilho ligado, lista pelo `gh` os PRs abertos (e os mesclados, se algum gatilho é
+//!   pausado com gatilho ligado, lista pelo provedor os PRs abertos (e os mesclados, se algum gatilho é
 //!   `pull_merged`) de cada repositório de origem dos vínculos e decide por `bots::events::plan`. A ação roda
 //!   antes de lembrar o PR (a repetição usa o mesmo client_ref:
 //!   `bot:{bot}:{gatilho}:{número}:{sha}`); a ação que falha fica lembrada, com o
@@ -47,7 +47,7 @@ use chrono::Utc;
 use uuid::Uuid;
 
 use super::bot_registry::{
-    MAX_LINK_INSTRUCTIONS, MAX_ROLE, clip, event, github_of, globs, invalid,
+    MAX_LINK_INSTRUCTIONS, MAX_ROLE, clip, event, pulls_of, globs, invalid,
 };
 use super::{Manager, ManagerError, Result, SubmitOptions};
 use crate::bots::events::{self, ListedPull, PullFire, Seen, TriggerFire};
@@ -55,7 +55,7 @@ use crate::bots::{
     BOT_BLOCK_END, BOT_BLOCK_START, Bot, BotEventKind, BotLink, BotLinkInput, BotRef, BotRunInput, BotSummary,
     BotTrigger, LinkEdit, LinkSummary, MAX_RECENT_RUNS, PullRef, RecentRun, RunSource, TriggerEvent,
 };
-use crate::integrations::Provider;
+use crate::providers::pulls::RepoId;
 use crate::model::{Autonomy, Project, Task, TaskFilter, TaskSpec, WorkItemRef};
 use crate::store::bots::{self as db, SeenRow};
 use crate::store::off_runtime;
@@ -129,9 +129,9 @@ fn edit_text(edit: LinkEdit) -> &'static str {
     }
 }
 
-/// `https://github.com/<owner>/<repo>` em minúsculas, como [`PullRef::home`].
-fn home_of(owner: &str, repo: &str) -> String {
-    format!("https://github.com/{owner}/{repo}").to_lowercase()
+/// A home do repositório, como [`PullRef::home`].
+fn home_of(repo: &RepoId) -> String {
+    PullRef::new(repo, 1).home()
 }
 
 /// O bloco do bot nas instruções da execução: missão, vínculos e o PR que disparou.
@@ -394,7 +394,7 @@ impl Manager {
             .pull
             .iter()
             .map(|pull| WorkItemRef {
-                provider: Provider::Github.id(),
+                provider: pull.provider.clone(),
                 id: pull.number.to_string(),
                 title: pull.label(),
                 url: pull.url(),
@@ -669,7 +669,7 @@ impl Manager {
     // --------------------------------------------------------------- gatilhos
 
     /// Uma volta dos gatilhos de PR do bot (regras no `//!`): devolve o que disparou, com o que cada ação abriu.
-    /// A falha do `gh` num repositório fica no log e não impede os outros.
+    /// A falha do provedor num repositório fica no log e não impede os outros.
     pub async fn bot_watch_pulls(&self, bot: Uuid) -> Result<Vec<PullFire>> {
         let bot = off_runtime(|| self.bot(bot))?;
         let enabled: Vec<BotTrigger> = if bot.paused {
@@ -684,36 +684,42 @@ impl Manager {
         }
         // Os repositórios de origem dos vínculos, sem repetir.
         let projects = off_runtime(|| self.projects())?;
-        let mut repos: Vec<(Project, String, String)> = Vec::new();
+        let mut repos: Vec<(Project, RepoId)> = Vec::new();
+        // Com o provedor desligado não há consulta, mas o que já foi visto fica: religado, continua de onde parou.
+        let mut paused: Vec<String> = Vec::new();
         for link in &bot.links {
             let Some(project) = projects.iter().find(|p| p.id == link.from_project) else { continue };
-            match github_of(project) {
-                Ok((owner, repo)) => {
-                    if !repos.iter().any(|(_, o, r)| home_of(o, r) == home_of(&owner, &repo)) {
-                        repos.push((project.clone(), owner, repo));
+            match pulls_of(&self.inner.providers, project) {
+                Ok(repo) => {
+                    if !repos.iter().any(|(_, known)| known.same(&repo)) {
+                        repos.push((project.clone(), repo));
                     }
                 }
-                Err(e) => tracing::debug!(bot = %bot.id, "sem gatilhos de PR em {}: {e}", project.name),
+                Err(e) => {
+                    tracing::debug!(bot = %bot.id, "sem gatilhos de PR em {}: {e}", project.name);
+                    if let Ok(Some(remote)) = crate::providers::detect(std::path::Path::new(&project.path)) {
+                        paused.push(home_of(&RepoId::from(&remote)));
+                    }
+                }
             }
         }
         // O repositório que saiu dos vínculos é esquecido: devolvido, recomeça pela primeira volta.
-        let homes: Vec<String> = repos.iter().map(|(_, owner, repo)| home_of(owner, repo)).collect();
+        let homes: Vec<String> = repos.iter().map(|(_, repo)| home_of(repo)).chain(paused).collect();
         off_runtime(|| self.inner.store.write_bots(|tx| Ok(db::forget_seen(tx, bot.id, &keep, Some(&homes))?)))?;
-        let gh = self.bot_gh();
         let wants_merged = enabled.iter().any(|t| t.event == TriggerEvent::PullMerged);
         let mut fires = Vec::new();
-        for (project, owner, repo) in repos {
-            let home = home_of(&owner, &repo);
-            let open = match events::list(&gh, &owner, &repo, false).await {
+        for (project, repo) in repos {
+            let home = home_of(&repo);
+            let open = match events::list(&self.inner.providers, &repo, false).await {
                 Ok(open) => open,
                 Err(e) => {
-                    tracing::warn!(bot = %bot.id, "gatilhos de PR: não deu para listar os PRs de {owner}/{repo}: {e:#}");
+                    tracing::warn!(bot = %bot.id, "gatilhos de PR: não deu para listar os PRs de {}: {e}", repo.full());
                     continue;
                 }
             };
             let merged = if wants_merged {
-                events::list(&gh, &owner, &repo, true).await.unwrap_or_else(|e| {
-                    tracing::warn!(bot = %bot.id, "gatilhos de PR: não deu para listar os PRs mesclados de {owner}/{repo}: {e:#}");
+                events::list(&self.inner.providers, &repo, true).await.unwrap_or_else(|e| {
+                    tracing::warn!(bot = %bot.id, "gatilhos de PR: não deu para listar os PRs mesclados de {}: {e}", repo.full());
                     Vec::new()
                 })
             } else {

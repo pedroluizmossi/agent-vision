@@ -9,7 +9,8 @@ use chrono::Utc;
 use uuid::Uuid;
 
 use crate::git::{self, TaskReview};
-use crate::integrations::{self, Integrations, Remote};
+use crate::integrations::Integrations;
+use crate::providers::{self, Capability, Providers};
 use crate::model::{BusMessage, EventKind, OpenWorktree, Project, Task, TaskEvent, TaskWorktree, WorktreeCheck, WorktreeReport, WorktreeState};
 
 use super::{Manager, ManagerError, ProjectRepoStatus, Result, blocking, blocking_op};
@@ -403,24 +404,36 @@ impl Manager {
         self.inner.integrations.clone()
     }
 
-    /// Consulta o GitHub só para os projetos cadastrados cujo remote foi reconhecido.
-    pub async fn github_status(&self, force: bool) -> Result<Vec<ProjectRepoStatus>> {
-        let github = self
+    /// Quem atende cada capacidade. O daemon registra os plugins com [`Providers::set_host`].
+    pub fn providers(&self) -> Arc<Providers> {
+        self.inner.providers.clone()
+    }
+
+    /// A configuração ou a lista dos provedores mudou: o que foi guardado deles não vale mais.
+    pub fn providers_changed(&self) {
+        self.inner.integrations.forget();
+        self.inner.repos.clear();
+    }
+
+    /// O resumo do repositório dos projetos cujo provedor, ligado, sabe dizer.
+    pub async fn repo_status(&self, force: bool) -> Result<Vec<ProjectRepoStatus>> {
+        let found = self
             .inner
-            .github
+            .repos
             .get_coalescing(
                 (),
                 force,
                 |statuses| statuses.is_empty() || statuses.iter().any(|repo| repo.error.is_none()),
                 || async {
                     let manager = self.clone();
+                    let offering: Vec<_> = self.inner.providers.with(Capability::RepoStatus).into_iter().map(|p| p.id).collect();
                     // Leia os projetos dentro do carregamento. Após clear(), a consulta antiga fica
                     // separada da entrada usada pelas próximas chamadas.
                     let repos = tokio::task::spawn_blocking(move || {
                         let mut repos = Vec::new();
                         for project in manager.projects()? {
-                            match integrations::detect(Path::new(&project.path)) {
-                                Ok(Some(remote @ Remote::Github { .. })) => repos.push((project.id, remote)),
+                            match providers::detect(Path::new(&project.path)) {
+                                Ok(Some(remote)) if offering.contains(&remote.provider) && manager.inner.providers.serves(&remote.provider, project.id) => repos.push((project.id, remote)),
                                 Ok(_) => {}
                                 Err(e) => tracing::warn!("não deu para ler o remote de {}: {e}", project.path),
                             }
@@ -429,7 +442,7 @@ impl Manager {
                     })
                     .await
                     .map_err(anyhow::Error::from)??;
-                    Ok::<_, ManagerError>(self.inner.integrations.github_status(&repos).await)
+                    Ok::<_, ManagerError>(providers::pulls::status(&self.inner.providers, &repos).await)
                 },
             )
             .await?;
@@ -438,10 +451,10 @@ impl Manager {
         let projects = tokio::task::spawn_blocking(move || manager.projects())
             .await
             .map_err(anyhow::Error::from)??;
-        let mut github: HashMap<_, _> = github.into_iter().map(|repo| (repo.project_id, repo)).collect();
+        let mut found: HashMap<_, _> = found.into_iter().map(|repo| (repo.project_id, repo)).collect();
         let mut result = Vec::new();
         for project in projects {
-            let Some(github) = github.remove(&project.id) else { continue };
+            let Some(remote) = found.remove(&project.id) else { continue };
             let git = match self.project_git(project.id).await {
                 Ok(git) => git,
                 // O projeto pode ter sido removido durante a consulta.
@@ -451,7 +464,7 @@ impl Manager {
                     None
                 }
             };
-            result.push(ProjectRepoStatus { project, git, github });
+            result.push(ProjectRepoStatus { project, git, remote });
         }
         Ok(result)
     }
@@ -568,7 +581,7 @@ impl Manager {
                 project.path
             )));
         }
-        self.inner.github.clear();
+        self.inner.repos.clear();
         self.publish(BusMessage::ProjectsChanged);
         Ok(project)
     }
@@ -581,7 +594,7 @@ impl Manager {
             return Err(ManagerError::ProjectNotFound(id));
         }
         self.drop_mirror(id);
-        self.inner.github.clear();
+        self.inner.repos.clear();
         self.drop_from_bots(None, Some(id));
         self.drop_from_schedules(super::schedules::DeletedTarget::Project(id));
         self.publish(BusMessage::ProjectsChanged);

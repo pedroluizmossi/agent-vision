@@ -11,7 +11,7 @@
 //!   resposta ou URL.
 //! - **Conteúdo não confiável:** resumos escritos por LLM e títulos da wiki são dado. O daemon repassa só
 //!   campos conhecidos, com tamanho limitado e links só `http(s)`, e o app mostra tudo como texto.
-//! - **Projeto → repo:** pelo remote do git (`integrations::detect`), comparado com a `source` (URL do
+//! - **Projeto → repo:** pelo remote do git (`providers::detect`), comparado com a `source` (URL do
 //!   git) de cada repo do índice; sem `source` reconhecível, pelo nome (`dono__repo` ou `repo`).
 //! - Resposta com teto de [`MAX_RESPONSE_BYTES`] (generoso: a lista de repos de um índice grande cabe
 //!   folgada) e o corpo de erro, de [`MAX_ERROR_BYTES`]; passou, o pedido falha em vez de juntar tudo.
@@ -24,7 +24,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use av_core::git::CommitDistance;
-use av_core::integrations::Remote;
+use av_core::providers::rules::parse_remote;
+use av_core::providers::{Remote, detect};
 use axum::Json;
 use axum::extract::{Path as RoutePath, Query, State};
 use axum::http::StatusCode;
@@ -441,20 +442,12 @@ fn display_name(name: &str, org: Option<&str>) -> String {
 
 /// Chave de comparação de remotes, sem diferenciar maiúsculas.
 fn remote_key(remote: &Remote) -> String {
-    match remote {
-        Remote::Github { host, owner, repo } => format!("github:{host}/{owner}/{repo}"),
-        Remote::AzureDevops { organization, project, repo } => {
-            format!("azure:{}/{project}/{repo}", organization.trim_end_matches('/'))
-        }
-    }
-    .to_lowercase()
+    format!("{}:{}/{}/{}", remote.provider, remote.host, remote.owner, remote.repo).to_lowercase()
 }
 
+/// O nome e o dono, quando ele é uma palavra só (o índice usa `dono__repo`).
 fn remote_repo(remote: &Remote) -> (&str, Option<&str>) {
-    match remote {
-        Remote::Github { owner, repo, .. } => (repo, Some(owner)),
-        Remote::AzureDevops { repo, .. } => (repo, None),
-    }
+    (&remote.repo, (!remote.owner.contains('/')).then_some(remote.owner.as_str()))
 }
 
 /// O repo do índice que corresponde ao remote do projeto.
@@ -462,7 +455,7 @@ fn find_repo<'a>(rows: &'a [Value], remote: &Remote) -> Option<&'a Value> {
     let code = || rows.iter().filter(|r| r["kind"].as_str() != Some("docs"));
     let key = remote_key(remote);
     code()
-        .find(|r| r["source"].as_str().and_then(Remote::parse).is_some_and(|s| remote_key(&s) == key))
+        .find(|r| r["source"].as_str().and_then(parse_remote).is_some_and(|s| remote_key(&s) == key))
         .or_else(|| {
             let (repo, owner) = remote_repo(remote);
             let prefixed = owner.map(|o| format!("{o}__{repo}"));
@@ -737,13 +730,13 @@ impl CodeIndex {
                 let rows = get_json(&self.client, target, &format!("/api/v1/repos?name={}", encode(repo))).await?;
                 match find_repo(rows.as_array().map(Vec::as_slice).unwrap_or_default(), remote) {
                     Some(found) => found.clone(),
-                    None => return Ok(ProjectIndex::NotIndexed { remote: remote.label() }),
+                    None => return Ok(ProjectIndex::NotIndexed { remote: remote.label.clone() }),
                 }
             }
-            None => return Ok(ProjectIndex::NotIndexed { remote: remote.label() }),
+            None => return Ok(ProjectIndex::NotIndexed { remote: remote.label.clone() }),
         };
         if found["status"].as_str() != Some("indexed") && found["commit"].is_null() {
-            return Ok(ProjectIndex::NotIndexed { remote: remote.label() });
+            return Ok(ProjectIndex::NotIndexed { remote: remote.label.clone() });
         }
         let base = format!("/api/v1/repos/{}", encode(found["name"].as_str().unwrap_or_default()));
         let paths = [
@@ -1000,7 +993,7 @@ pub(crate) async fn project(
         let path = path.clone();
         tokio::task::spawn_blocking(move || {
             let (connection, target) = resolve(&settings, &env_var);
-            let remote = av_core::integrations::detect(&path);
+            let remote = detect(&path);
             (connection, target, remote)
         })
         .await
@@ -1047,7 +1040,7 @@ pub(crate) async fn project(
                 .unwrap_or_default()
                 .into_iter()
                 .filter_map(|p| {
-                    let remote = av_core::integrations::detect(Path::new(&p.path)).ok().flatten()?;
+                    let remote = detect(Path::new(&p.path)).ok().flatten()?;
                     Some((p.id, p.name, remote))
                 })
                 .collect();
@@ -1128,12 +1121,13 @@ mod tests {
 
     #[test]
     fn acha_o_repo_pela_url_do_git_ou_pelo_nome() {
+        crate::plugins::embedded::register_rules();
         let rows = vec![
             json!({ "name": "docs__wiki", "kind": "docs", "source": "https://github.com/acme/app.git" }),
             json!({ "name": "acme__app-frontend", "kind": "code", "source": "https://github.com/acme/app-frontend.git" }),
             json!({ "name": "acme__app", "kind": "code", "source": "https://github.com/ACME/App.git" }),
         ];
-        let remote = Remote::parse("git@github.com:acme/app.git").unwrap();
+        let remote = parse_remote("git@github.com:acme/app.git").unwrap();
         assert_eq!(find_repo(&rows, &remote).unwrap()["name"], "acme__app");
         let by_name = vec![json!({ "name": "acme__app", "kind": "code", "source": null })];
         assert_eq!(find_repo(&by_name, &remote).unwrap()["name"], "acme__app");
@@ -1142,14 +1136,15 @@ mod tests {
 
     #[test]
     fn liga_quem_usa_aos_projetos_locais() {
+        crate::plugins::embedded::register_rules();
         let card = sample_card();
         let deps = sample_deps();
         let mut o = build_overview("https://i", &sample_repo(), Sections { card: Some(&card), central: None, docs: None, deps: Some(&deps) }, vec![]);
         let current = Uuid::new_v4();
         let backend = Uuid::new_v4();
         let projects = vec![
-            (current, "pedidos".to_owned(), Remote::parse("https://github.com/acme/pedidos.git").unwrap()),
-            (backend, "app backend".to_owned(), Remote::parse("git@github.com:ACME/app-backend.git").unwrap()),
+            (current, "pedidos".to_owned(), parse_remote("https://github.com/acme/pedidos.git").unwrap()),
+            (backend, "app backend".to_owned(), parse_remote("git@github.com:ACME/app-backend.git").unwrap()),
         ];
         link_projects(&mut o.used_by, &projects, current);
         assert_eq!(o.used_by[0].project_id, Some(backend));
@@ -1284,6 +1279,7 @@ mod tests {
 
     #[tokio::test]
     async fn consulta_o_servidor_com_o_token_so_no_header() {
+        crate::plugins::embedded::register_rules();
         use axum::extract::{Path as P, RawQuery};
         use axum::http::HeaderMap;
         use axum::routing::get;
@@ -1318,7 +1314,7 @@ mod tests {
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
         let service = CodeIndex::default();
-        let remote = Remote::parse("https://github.com/acme/pedidos.git").unwrap();
+        let remote = parse_remote("https://github.com/acme/pedidos.git").unwrap();
         let target = Target { url: url.clone(), token: "cix_teste".into() };
         let ProjectIndex::Indexed(o) = service.fetch(&target, &remote).await.unwrap() else { panic!("esperava indexado") };
         assert_eq!(o.repo.name, "acme__pedidos");
@@ -1332,7 +1328,7 @@ mod tests {
         assert_eq!(err.status, Some(401));
         assert!(!err.message.contains("cix_outro"));
 
-        let other = Remote::parse("https://github.com/acme/outro.git").unwrap();
+        let other = parse_remote("https://github.com/acme/outro.git").unwrap();
         let ProjectIndex::NotIndexed { remote } = service.fetch(&target, &other).await.unwrap() else {
             panic!("esperava fora do índice")
         };

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { UIMessage } from "@tanstack/ai";
 import { AGENT_LABEL, type Task } from "@/api";
 import { useUserSettings } from "@/lib/settings-context";
-import { TaskGithubLinks } from "./TaskGithubLinks";
+import { TaskLinks } from "./TaskLinks";
 import { TaskFace } from "./TaskFace";
 import { StatusBadge } from "./StatusBadge";
 import { CopyButton } from "./CopyButton";
@@ -74,7 +74,7 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
         </div>
       }
       sections={{
-        github: <TaskGithubLinks task={task} />,
+        github: <TaskLinks task={task} />,
         background: <ChatBackground task={task} />,
         tree: <TaskTree task={task} tasks={tree} />,
         tools: <TaskTools task={task} />,

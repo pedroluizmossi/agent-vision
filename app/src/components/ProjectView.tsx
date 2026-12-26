@@ -8,7 +8,7 @@ import { Button } from "@ui-sdk/react/button";
 import { FolderOpenIcon, GitBranchIcon, ListTreeIcon, MessagesSquareIcon, PauseIcon, PlayIcon, PlusIcon, SquareKanbanIcon } from "lucide-react";
 import { activeCount, isSettled } from "@/api";
 import { useBoardCounts, useProjectGit, useProjects, useTasks, useTemplates, useUsage } from "@/lib/daemon";
-import { useGithubStatus } from "@/lib/github-status";
+import { useRepoStatus } from "@/lib/repo-status";
 import { sessionKey, useProjectSessions, useSessionStatsMap } from "@/lib/sessions";
 import { SessionCost } from "@/components/SessionStats";
 import { projectOf } from "@/lib/projects";
@@ -46,7 +46,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const { workspace: { filesOpen }, update } = files;
   const filesTrigger = useRef<HTMLButtonElement>(null);
   const git = useProjectGit(project?.id).data;
-  const repoStatus = useGithubStatus().data?.find(({ project }) => project.id === projectId);
+  const repoStatus = useRepoStatus().data?.find(({ project }) => project.id === projectId);
   const counts = useBoardCounts({ project: projectId, period: "all" }, !!project).data;
   const tasks = useTasks().data ?? [];
   const usage = useUsage(30).data ?? [];

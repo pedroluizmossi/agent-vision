@@ -30,7 +30,7 @@
         },
         {
           "path": "av_plugin_sdk.py",
-          "sha256": "d53450a247d9f1932ceea403e0b2dc25e40a2530945fb1f1b2bada12adc9075f",
+          "sha256": "78edb1f40dbf70a4023da591cfaf853c00183b8f2637a4c7a7fe340114541eb1",
           "executable": false
         },
         {
@@ -48,6 +48,11 @@
           "sha256": "c0388fe4940d721510df85f2b55a804d9003d3d5744ac04a8a0e02ec851afbdb",
           "executable": false
         }
+      ],
+      "previous": [
+        "sha256:0115681fa09bd11019d932f520eb5443e4dd7f7d403c9e77ea3b856775d0206f",
+        "sha256:f3eac313f9a53c66056ae24c6ade593704b55b42b0ccbfbb4fee5a41c8f193a3",
+        "sha256:3797cb623898008ea46148ebf176079a90400f51559e9e1c037cf59f026086b0"
       ]
     },
     {
@@ -79,7 +84,7 @@
         },
         {
           "path": "av_plugin_sdk.py",
-          "sha256": "d53450a247d9f1932ceea403e0b2dc25e40a2530945fb1f1b2bada12adc9075f",
+          "sha256": "78edb1f40dbf70a4023da591cfaf853c00183b8f2637a4c7a7fe340114541eb1",
           "executable": false
         },
         {
@@ -97,6 +102,11 @@
           "sha256": "28c4310505c27ab3408e0dc574a1547c3d6c0ee54adf0ee8172e946f326dd4ba",
           "executable": false
         }
+      ],
+      "previous": [
+        "sha256:bc0ae6ae287b1874dd4d92dfc48c65c82403d6f0619012b60c608cd8ffb0ed89",
+        "sha256:4819701b45cacad005accf425ebd2534841094773c38c311032d14342ebf4029",
+        "sha256:7749958d7203dcbed690cf903ab93dc4ed610795e97acf1ddcf95566bf85bf9f"
       ]
     },
     {
@@ -128,7 +138,7 @@
         },
         {
           "path": "av-plugin-sdk.ts",
-          "sha256": "3731cea28f29dff9cd19432bdab5d93bfb3a51576127d006af059a562a29bb8c",
+          "sha256": "4b36e53351a67dfa23343243014006b7fec1b5b57063ecb088beb2fafdaa6c5e",
           "executable": false
         },
         {
@@ -166,6 +176,17 @@
           "sha256": "69e07610828d1c13bfab292637cdd4b3ceb65a51f855a0c374bec5ae6b3e8983",
           "executable": false
         }
+      ],
+      "previous": [
+        "sha256:c357238926bdb5c444256e7307262a2779545093a75a6f47c317085aa146158f",
+        "sha256:43124d3b7229a0388249b6fe01ddec0c3516f2b719b2ec3af72d162610b0a77c",
+        "sha256:a7230912d72bce3f5f87f83f72b805916ed172631d70d4095060a137a1353c78",
+        "sha256:b5bce7c1763ab81a13e5d062614560b80394a19e85a62807163d7551b0bee297",
+        "sha256:b6373ee93fa790ce070e821ec076f4133c7217b255eec9ae31eb94f690773675",
+        "sha256:f83d732aac202be737b385ccf33cd1e40b01e6becacca7727fb3ca98571664a5",
+        "sha256:de98943f6eb47578fbcf5bb6875c2d83ca436ce15c378f0b97eb1c80516f3bc9",
+        "sha256:0892cd6682c4572ed6478e15559bfbee906f4a464e43a62da50215e0d46bab37",
+        "sha256:1bf0f9d92a152b349a1ca2f32383fcbd7744c06475474ddeb8534c4b3abb2f5a"
       ]
     }
   ]

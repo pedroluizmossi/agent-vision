@@ -147,9 +147,9 @@ export function SessionRows({ info }: { info: SystemInfo }) {
           {t(info.agent_plan ? "settings.system.agentPlanOn" : "settings.system.agentPlanOff")}
         </SystemRow>
       )}
-      {info.github_links != null && (
+      {info.conversation_links != null && (
         <SystemRow id="githubLinks">
-          {t(info.github_links ? "settings.system.githubLinksOn" : "settings.system.githubLinksOff")}
+          {t(info.conversation_links ? "settings.system.githubLinksOn" : "settings.system.githubLinksOff")}
         </SystemRow>
       )}
       {info.agent_questions != null && (
