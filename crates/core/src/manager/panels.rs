@@ -6,7 +6,7 @@
 //!   pausado, não há correção.
 //! - No máximo [`panel_fixes`] vezes seguidas, contadas pelo evento que abriu o turno. Esgotadas, um aviso na conversa diz o
 //!   que continua errado.
-//! - **Ligar** é uma opção só, para todo o sistema ([`KEY`]), desligada de fábrica. Ela decide se a tarefa nova aprende a
+//! - **Ligar** é uma opção só, para todo o sistema ([`KEY`]), ligada de fábrica. Ela decide se a tarefa nova aprende a
 //!   montar painéis (`TaskSpec::panels`); a conferência vale para qualquer painel, também o de quem ensinou à mão.
 //! - **A resposta do usuário** fica na tarefa (`Task::panel_answers`), como as perguntas: o app mostra o painel travado, com
 //!   o que foi preenchido. O id é do app; aqui ele é só um texto opaco.
@@ -23,7 +23,7 @@ use crate::adapters::panel_fixes;
 use crate::model::{BusMessage, EventKind, Task, TaskEvent, TaskSpec, TaskStatus};
 use crate::panels::{self, MAX_PROBLEMS, PanelAnswer, PanelReply, Refused};
 
-/// Chave na tabela `settings`: `true` ou `false`.
+/// Chave na tabela `settings`: `true` ou `false`. Sem ela, vale ligado; o `false` de quem desligou continua valendo.
 const KEY: &str = "panels";
 /// Respostas que a tarefa guarda; as mais antigas saem primeiro.
 const MAX_ANSWERS: usize = 20;
@@ -58,7 +58,7 @@ fn message(refused: &Refused) -> String {
 impl Manager {
     /// Se as tarefas novas aprendem a montar painéis.
     pub fn panels_enabled(&self) -> super::Result<bool> {
-        Ok(self.inner.store.setting(KEY)?.as_deref() == Some("true"))
+        Ok(self.inner.store.setting(KEY)?.as_deref() != Some("false"))
     }
 
     pub fn set_panels(&self, enabled: bool) -> super::Result<bool> {
@@ -173,10 +173,12 @@ mod tests {
         let m = Manager::with_limits(crate::Store::in_memory().unwrap(), Default::default(), Default::default()).unwrap();
         let spec: TaskSpec = serde_json::from_value(json!({ "agent": "codex", "prompt": "p", "cwd": "/" })).unwrap();
         let none = BTreeMap::new();
-        assert!(!m.panels_enabled().unwrap() && !m.teaches_panels(None, &spec, &none), "desligada de fábrica");
+        assert!(m.panels_enabled().unwrap() && m.teaches_panels(None, &spec, &none), "ligada de fábrica");
         let mut bus = m.subscribe();
-        assert!(m.set_panels(true).unwrap() && m.set_panels(true).unwrap());
+        assert!(!m.set_panels(false).unwrap() && !m.set_panels(false).unwrap());
         assert!(matches!(bus.try_recv(), Ok(BusMessage::PanelsChanged)) && bus.try_recv().is_err());
+        assert!(!m.panels_enabled().unwrap() && !m.teaches_panels(None, &spec, &none), "a escolha de quem desligou vale");
+        assert!(m.set_panels(true).unwrap());
         assert!(m.teaches_panels(None, &spec, &none));
         assert!(!m.teaches_panels(Some(Uuid::new_v4()), &spec, &none));
         assert!(!m.teaches_panels(None, &TaskSpec { review_of: Some(Uuid::new_v4()), ..spec.clone() }, &none));

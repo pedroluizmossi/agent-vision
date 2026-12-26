@@ -32,8 +32,10 @@ botão de enviar que nunca mandava nada ao agent.
 - **Só na conversa de quem fala com o usuário.** Subtarefa, revisão, bot, passo de workflow e item planejado ficam de fora:
   outra coisa já leu o fim deles.
 - **Um catálogo só.** O app é a fonte, e `panels/catalog.json` é gerado dele. Um teste falha se os dois divergirem.
-- **Uma opção só liga o recurso, para todo o sistema**, desligada de fábrica. A tarefa guarda no envio se aprendeu a montar
+- **Uma opção só liga o recurso, para todo o sistema**, ligada de fábrica. A tarefa guarda no envio se aprendeu a montar
   painéis, e mudar a opção não mexe nas que já existem.
+  Ela nasceu desligada e passou a vir ligada: sem o guia, o agent não sabe que o painel existe e responde só com texto. Quem
+  já tinha desligado continua com ela desligada, e o custo é de cerca de 2.000 tokens por conversa.
 - **HTML e script do agent só na prévia isolada.** Ela roda numa página fixa do daemon (`GET /api/preview-frame`), com
   `sandbox` e uma CSP sem rede no cabeçalho. Um `srcdoc` não serve: ele herda a CSP do app desktop, que barra o script. A
   página executa o script do agent ela mesma, depois de apagar o WebRTC, que a CSP do Chrome não barra. A
