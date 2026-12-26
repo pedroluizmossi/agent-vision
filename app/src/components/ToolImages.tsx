@@ -141,8 +141,9 @@ function Viewer({ taskId, names, at, onMove }: { taskId: string; names: string[]
             {t("transcript.toolImages.error")}
           </p>
         ) : url ? (
+          // Ajustada, o botão encolhe com a janela: com a largura natural da imagem, o `max-w-full` dela não a limitaria.
           <button type="button" aria-label={zoom} title={zoom} onClick={() => setActual(!actual)}
-            className={cx("block shrink-0", actual ? "cursor-zoom-out" : "m-auto cursor-zoom-in")}>
+            className={cx("block", actual ? "shrink-0 cursor-zoom-out" : "m-auto max-w-full min-w-0 cursor-zoom-in")}>
             <img src={url} alt={t("transcript.toolImages.title", { n: at + 1, count: names.length })} onError={() => setBroken(url)}
               className={cx("block", actual ? "max-w-none" : "max-h-[75vh] max-w-full object-contain")} />
           </button>
