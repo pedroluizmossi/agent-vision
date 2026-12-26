@@ -1,4 +1,4 @@
-import { detailWidth, readDetailLayout, type DetailLayout } from "./detail-layout";
+import { detailWidth, readDetailLayout, subtaskWidth, type DetailLayout } from "./detail-layout";
 import { readKeymap, type Keymap } from "@/lib/keymap";
 import { isAgentKind, type AgentKind, type Autonomy, type Avatar } from "@/api";
 import { DEFAULT_MAIN_SURFACE_COLOR, MAIN_SURFACES, hexColor, surfaceTone, type MainSurface } from "@/lib/main-surface";
@@ -48,6 +48,8 @@ export const TOOL_GROUPS = ["collapsed", "expanded"] as const;
 /** Onde ficam as imagens que uma ferramenta devolve: abaixo dela, à vista, ou só dentro da ferramenta aberta. */
 export const TOOL_IMAGES = ["inline", "inside"] as const;
 export const TOOL_DIFFS = ["inline", "inside"] as const;
+export const CONVERSATION_INDEX = ["auto", "compact", "off"] as const;
+export const SUBTASK_OPENS = ["beside", "full"] as const;
 export const TRANSCRIPT_LEVELS = ["normal", "thinking", "detailed"] as const;
 export const ACTIVITY_INDICATORS = ["count", "dot"] as const;
 /** O que o cartão de uma sessão mostra na lateral. */
@@ -132,6 +134,7 @@ export type TextAnimation = (typeof TEXT_ANIMATIONS)[number];
 export type ToolGroups = (typeof TOOL_GROUPS)[number];
 export type ToolImages = (typeof TOOL_IMAGES)[number];
 export type ToolDiffs = (typeof TOOL_DIFFS)[number];
+export type ConversationIndexMode = (typeof CONVERSATION_INDEX)[number];
 export type TranscriptLevel = (typeof TRANSCRIPT_LEVELS)[number];
 export type ActivityIndicator = (typeof ACTIVITY_INDICATORS)[number];
 /** O que conta como sessão ativa: terminal aberto, ou também uso recente do histórico. */
@@ -215,6 +218,16 @@ export type UserSettings = {
    * linhas técnicas da CLI (`detailed`).
    */
   transcriptLevel: TranscriptLevel;
+  /** O índice ao lado da conversa: lista quando cabe (`auto`), sempre em traços (`compact`) ou nenhum (`off`). */
+  conversationIndex: ConversationIndexMode;
+  /** O botão **Citar** ao selecionar um trecho da conversa. */
+  quoteSelection: boolean;
+  /** A linha "Novo desde que você saiu" e o botão que leva até ela. */
+  newMessagesLine: boolean;
+  /** O clique numa subtarefa do índice: ao lado da conversa ou na tela dela. */
+  subtaskOpen: (typeof SUBTASK_OPENS)[number];
+  /** Largura do painel da subtarefa, em px. */
+  subtaskWidth: number;
   codeFontSize: CodeFontSize;
   /** Terminal ocupando a área inteira da tela ou janela, sem margem nem cantos arredondados. */
   terminalFullBleed: boolean;
@@ -408,6 +421,11 @@ export const DEFAULT_SETTINGS: UserSettings = {
   toolImages: "inline",
   toolDiffs: "inline",
   transcriptLevel: "thinking",
+  conversationIndex: "auto",
+  quoteSelection: true,
+  newMessagesLine: true,
+  subtaskOpen: "beside",
+  subtaskWidth: 576,
   codeFontSize: "13",
   terminalFullBleed: false,
   terminalGpu: true,
@@ -589,6 +607,11 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     toolGroups: oneOf(TOOL_GROUPS, values.toolGroups, d.toolGroups),
     toolImages: oneOf(TOOL_IMAGES, values.toolImages, d.toolImages),
     toolDiffs: oneOf(TOOL_DIFFS, values.toolDiffs, d.toolDiffs),
+    conversationIndex: oneOf(CONVERSATION_INDEX, values.conversationIndex, d.conversationIndex),
+    quoteSelection: bool(values.quoteSelection, d.quoteSelection),
+    newMessagesLine: bool(values.newMessagesLine, d.newMessagesLine),
+    subtaskOpen: oneOf(SUBTASK_OPENS, values.subtaskOpen, d.subtaskOpen),
+    subtaskWidth: typeof values.subtaskWidth === "number" && Number.isFinite(values.subtaskWidth) ? subtaskWidth(values.subtaskWidth) : d.subtaskWidth,
     transcriptLevel: oneOf(TRANSCRIPT_LEVELS, values.transcriptLevel, d.transcriptLevel),
     codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),
     terminalFullBleed: bool(values.terminalFullBleed, d.terminalFullBleed),

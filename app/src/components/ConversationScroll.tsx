@@ -12,9 +12,11 @@ import {
 import { pointerFocusProps } from "@/lib/pointer-focus";
 
 /** A coluna que rola nas telas de conversa: abre no fim, acompanha quem está nele e oferece voltar. */
-export function ConversationScroll({ viewportRef, onScroll, children }: {
+export function ConversationScroll({ viewportRef, onScroll, overlay, children }: {
   viewportRef: Ref<HTMLDivElement>;
   onScroll: (el: HTMLElement) => void;
+  /** O que fica parado por cima da conversa (`ConversationNavigator`). */
+  overlay?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -32,6 +34,7 @@ export function ConversationScroll({ viewportRef, onScroll, children }: {
           {children}
         </ScrollAreaContent>
       </ScrollAreaViewport>
+      {overlay}
       <ScrollAreaScrollbar>
         <ScrollAreaThumb />
       </ScrollAreaScrollbar>
