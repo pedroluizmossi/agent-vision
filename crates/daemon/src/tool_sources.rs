@@ -414,6 +414,24 @@ impl Toolbox {
     }
 }
 
+/// As ferramentas que o Claude Code recebe carregadas, sem passar pelo `ToolSearch`: as que têm uma concorrente à mão (a
+/// `Agent`, o servidor subido pelo `Bash`) ou que quase toda conversa usa. O esquema delas ocupa contexto em toda tarefa que as
+/// recebe: não ponha aqui a que só serve depois de outra (`result`, `merge`, `service_logs`).
+const ALWAYS_LOADED: [&str; 6] = ["update_plan", "delegate", "list_agents", "services", "service_start", "question_create"];
+
+/// Uma ferramenta da tabela do core no formato do `tools/list`.
+pub(crate) fn listed(tool: &av_core::orchestration::Tool) -> Value {
+    let mut out = json!({
+        "name": tool.name,
+        "description": tool.doc,
+        "inputSchema": av_core::orchestration::input_schema(tool),
+    });
+    if ALWAYS_LOADED.contains(&tool.name) {
+        out["_meta"] = json!({ "anthropic/alwaysLoad": true });
+    }
+    out
+}
+
 // ------------------------------------------------------------ orquestração
 
 /// As ferramentas de delegação (`TOOLS`), para a tarefa que pode delegar.
@@ -437,18 +455,7 @@ impl ToolSource for Orchestration {
                 tools: av_core::orchestration::TOOLS
                     .iter()
                     .chain(av_core::orchestration::BOT_TOOLS)
-                    .map(|t| {
-                        let mut tool = json!({
-                            "name": t.name,
-                            "description": t.doc,
-                            "inputSchema": av_core::orchestration::input_schema(t),
-                        });
-                        // Atrás do `ToolSearch`, elas perdem para a `Agent` do Claude Code, que já vem carregada.
-                        if matches!(t.name, "delegate" | "list_agents") {
-                            tool["_meta"] = json!({ "anthropic/alwaysLoad": true });
-                        }
-                        tool
-                    })
+                    .map(listed)
                     .collect(),
                 instructions: Some(av_core::orchestration::INSTRUCTIONS.to_owned()),
                 ..Default::default()
@@ -604,13 +611,7 @@ impl ToolSource for PlanSource {
         Box::pin(async {
             let tool = &av_core::orchestration::UPDATE_PLAN;
             Ok(SourceCatalog {
-                tools: vec![json!({
-                    "name": tool.name,
-                    "description": tool.doc,
-                    "inputSchema": av_core::orchestration::input_schema(tool),
-                    // Sem isto, o Claude Code a deixa atrás do `ToolSearch`, e o agent quase nunca vai buscá-la.
-                    "_meta": { "anthropic/alwaysLoad": true },
-                })],
+                tools: vec![listed(tool)],
                 ..Default::default()
             })
         })
@@ -647,15 +648,8 @@ impl ToolSource for QuestionSource {
 
     fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
         Box::pin(async {
-            let tool = |tool: &av_core::orchestration::Tool| {
-                json!({
-                    "name": tool.name,
-                    "description": tool.doc,
-                    "inputSchema": av_core::orchestration::input_schema(tool),
-                })
-            };
             Ok(SourceCatalog {
-                tools: av_core::orchestration::QUESTION_TOOLS.iter().map(tool).collect(),
+                tools: av_core::orchestration::QUESTION_TOOLS.iter().map(listed).collect(),
                 instructions: Some(av_core::orchestration::QUESTION_INSTRUCTIONS.to_owned()),
                 ..Default::default()
             })

@@ -635,6 +635,7 @@ mod tests {
         // Para delegar, o agent não depende do `ToolSearch`; o resto da orquestração ele busca quando precisa.
         let loaded = |name: &str| listed["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == name).unwrap()["_meta"]["anthropic/alwaysLoad"] == true;
         assert!(loaded("delegate") && loaded("list_agents") && !loaded("merge"));
+        assert!(loaded("question_create") && !loaded("question_status"));
         // O plano: sempre carregado no Claude Code, com o pedido errado recusado.
         let plan = listed["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "update_plan").unwrap();
         assert_eq!(plan["_meta"]["anthropic/alwaysLoad"], true);
