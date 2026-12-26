@@ -437,11 +437,18 @@ impl ToolSource for Orchestration {
                 tools: av_core::orchestration::TOOLS
                     .iter()
                     .chain(av_core::orchestration::BOT_TOOLS)
-                    .map(|t| json!({
-                        "name": t.name,
-                        "description": t.doc,
-                        "inputSchema": av_core::orchestration::input_schema(t),
-                    }))
+                    .map(|t| {
+                        let mut tool = json!({
+                            "name": t.name,
+                            "description": t.doc,
+                            "inputSchema": av_core::orchestration::input_schema(t),
+                        });
+                        // Atrás do `ToolSearch`, elas perdem para a `Agent` do Claude Code, que já vem carregada.
+                        if matches!(t.name, "delegate" | "list_agents") {
+                            tool["_meta"] = json!({ "anthropic/alwaysLoad": true });
+                        }
+                        tool
+                    })
                     .collect(),
                 instructions: Some(av_core::orchestration::INSTRUCTIONS.to_owned()),
                 ..Default::default()

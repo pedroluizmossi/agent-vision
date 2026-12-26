@@ -168,6 +168,10 @@ O agent de uma tarefa ou de um chat pode abrir subagentes da própria CLI (`Agen
 - **no painel de detalhes**, na seção **Subagentes**, com os que trabalham e os que terminaram;
 - no **[Ao vivo](ao-vivo.md#ajudantes)**, na faixa de ajudantes do cartão.
 
+Para revisar, implementar ou investigar em paralelo, o agent é orientado a abrir uma [subtarefa](../orquestracao.md) do
+agent-vision, que usa os seus presets e modelos. O subagente da CLI fica para buscas rápidas e para o que precisa do contexto da
+conversa ou de mudanças ainda sem commit. É uma preferência, não um bloqueio: se quiser um deles, peça.
+
 O clique em qualquer um deles abre a conversa do subagente ao lado: o pedido, o raciocínio, as ferramentas, os resultados e a
 resposta. Ela se atualiza sozinha enquanto ele trabalha e continua disponível depois. **Ocupar a tela inteira** dá mais espaço,
 e o X volta para os detalhes da tarefa.

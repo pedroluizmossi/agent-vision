@@ -50,6 +50,22 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn quem_pode_delegar_aprende_a_preferir_o_agent_vision_nas_quatro_clis() {
+        for agent in AgentKind::ALL {
+            let spec = spec(agent);
+            let guided = |delegate: Option<bool>| {
+                let orchestration = delegate.map(|delegate| Orchestration {
+                    url: "http://127.0.0.1:1/mcp".into(), omp_extension: None, agy_dir: None, token: "t".into(), delegate });
+                let inv = build_invocation(&spec, "cli".into(), &Turn { orchestration, ..Turn::first(&spec) });
+                format!("{}\n{}", inv.args.join("\n"), inv.stdin).contains(DELEGATE_GUIDE)
+            };
+            assert!(guided(Some(true)), "{agent:?}");
+            // Sem a ferramenta, a orientação mandaria usar o que não existe.
+            assert!(!guided(Some(false)) && !guided(None), "{agent:?}");
+        }
+    }
+
+    #[test]
     fn tarefa_do_usuario_aprende_a_perguntar_a_ele_nas_quatro_clis() {
         for agent in AgentKind::ALL {
             let spec = spec(agent);

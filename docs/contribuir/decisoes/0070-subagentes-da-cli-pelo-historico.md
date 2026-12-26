@@ -29,6 +29,11 @@ isolada roda numa worktree fora dos projetos cadastrados, que o índice não lê
 
 O subagente continua sendo da CLI: não vira tarefa, não ganha worktree e não conta nos limites de subtarefas.
 
+**Para delegar, o agent é orientado a preferir o agent-vision** (2026-12-25, `DELEGATE_GUIDE`). Em duas semanas, as tarefas do Claude
+Code chamaram a `Agent` 23 vezes e a `delegate` 4: a primeira já vem carregada, e a segunda ficava atrás do `ToolSearch`. Agora
+`delegate` e `list_agents` vêm sempre carregadas (`anthropic/alwaysLoad`). Os subagentes da CLI não foram desligados, porque a
+subtarefa não recebe o contexto da conversa nem, na worktree, o que ainda não tem commit.
+
 ## Alternativas
 
 - **Tirar a marca das sessões puladas e filtrar o custo em cada consulta.** Todo ponto de uso teria de lembrar do filtro, e ainda
