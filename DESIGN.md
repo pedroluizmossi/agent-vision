@@ -356,8 +356,8 @@ altura máxima de `100dvh - 2rem` e rolagem. O modal só escolhe a largura, com 
 - Lista que muda sozinha (o daemon reordena, move de coluna, tira e põe) usa `useFlip` (`lib/use-flip.ts`):
   `ref` no contêiner e `data-flip-id` em cada item; quem muda de lugar desliza da posição antiga até a nova.
   Hoje: tarefas e sessões da lateral, a lista de execuções (um contêiner só, para a linha viajar entre
-  estados), cartões e ajudantes do Ao vivo, listas da Home, tabela de tarefas e fila da conversa. Lista nova
-  que mude de ordem entra do mesmo jeito; em lista com `av-enter`, passe `{ enter: false }`.
+  estados), cartões e ajudantes do Ao vivo, listas da Home, tabela de tarefas, fila da conversa e
+  abas abertas. Lista nova que mude de ordem entra do mesmo jeito; em lista com `av-enter`, passe `{ enter: false }`.
 - A preferência **Reduzir animações** (`data-av-motion`: seguir o sistema, sempre, nunca) zera
   animações e transições no app inteiro. Toda animação nova usa CSS
   (`animation`/`transition`) para cair nessa regra, ou confere `motion-reduce:`.

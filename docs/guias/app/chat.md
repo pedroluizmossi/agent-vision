@@ -37,6 +37,7 @@ trabalho) são recuperados: confira a pasta ao voltar e escolha os anexos de nov
 Se você abrir a mesma conversa pelo chat e pela tela da tarefa, a aba mantém a posição e mostra a
 última tela que você abriu. Para mudar a ordem, arraste o título de uma aba até outra e solte.
 As abas fixadas ficam à esquerda e só trocam de posição entre si. O app lembra a ordem ao reabrir.
+Em janelas com menos de 1920 px de largura, as abas ficam numa linha própria, abaixo dos botões.
 
 Uma conversa longa abre pelo fim, e as mensagens antigas entram conforme você rola para cima. Para ver tudo de
 uma vez, use **Mostrar N mensagens anteriores**, no topo. Ao trocar de aba e voltar, o chat reabre na mensagem
