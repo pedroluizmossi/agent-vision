@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { runAction } from "@/lib/actions";
 import { createAppRouter } from "@/router";
@@ -160,7 +160,16 @@ test("respeita a preferência workbenchTabs desligada", async () => {
   expect(screen.queryByRole("tablist", { name: "Abas abertas" })).toBeNull();
 });
 
-test("arrastar uma aba inativa muda a ordem sem navegar", async () => {
+test("arrastar uma aba inativa muda a ordem, com as abas deslizando, sem navegar", async () => {
+  // O jsdom não tem a Web Animations nem layout: cada aba mede a posição pela ordem no DOM.
+  const animate = vi.fn((_frames: Keyframe[]) => ({ cancel() {} }));
+  Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: animate });
+  onTestFinished(() => { delete (HTMLElement.prototype as Partial<HTMLElement>).animate; });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const tabs = [...(this.closest("[role=tablist]")?.querySelectorAll("[data-flip-id]") ?? [])];
+    const index = this.dataset.flipId ? tabs.indexOf(this) : 0;
+    return new DOMRect(index * 100, 0, 100, 32);
+  });
   const { router } = renderApp(["/tasks/task-a"]);
   const bar = await screen.findByRole("tablist", { name: "Abas abertas" });
   const first = await within(bar).findByRole("tab", { name: "Corrigir login" });
@@ -175,6 +184,10 @@ test("arrastar uma aba inativa muda a ordem sem navegar", async () => {
   fireEvent.pointerUp(first, { ...pointer, clientX: 160 });
   fireEvent.click(first, { detail: 1 });
   expect(within(bar).getAllByRole("tab")[0]).toBe(second);
+  await waitFor(() => expect(animate.mock.calls.map(([frames]) => frames[0]!.transform)).toEqual([
+    "translate(100px, 0px)",
+    "translate(-100px, 0px)",
+  ]));
   expect(router.state.location.pathname).toBe("/tasks/task-b");
   expect(JSON.parse(localStorage.getItem("av.workbenchTabs")!).tabs[0].key).toBe("/tasks/task-b");
 });

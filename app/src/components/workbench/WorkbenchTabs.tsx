@@ -38,6 +38,7 @@ import { cx } from "@/lib/cx";
 import { useBots, useProjects, useTask, useTasks } from "@/lib/daemon";
 import { useLocalSession } from "@/lib/sessions";
 import { taskName } from "@/lib/task-name";
+import { useFlip } from "@/lib/use-flip";
 import { useWorkbenchTabs, workbenchTabs, type WorkbenchTab } from "@/lib/workbench-tabs";
 
 export interface PluginTabEntry {
@@ -244,6 +245,7 @@ function TabItemView({
       <MenuContextTrigger className="contents" aria-label={t("tabs.options", { title: meta.label })}>
         <div
           data-tab-key={tab.key}
+          data-flip-id={tab.key}
           data-drop-target={overKey === tab.key ? "" : undefined}
           className={cx(
             TAB_WRAP_CLASS,
@@ -361,6 +363,8 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
   const suppressClick = useRef(false);
   const [overKey, setOverKey] = useState<string | null>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
+  // Quem muda de lugar (arraste, fixar, fechar a vizinha) desliza até a posição nova.
+  const flipRef = useFlip<HTMLDivElement>({ enter: false });
 
   useEffect(() => {
     workbenchTabs.syncRoute(href);
@@ -448,9 +452,14 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
   return (
     <div
       data-workbench-tabs=""
-      className="order-last flex w-full min-w-0 flex-1 items-center gap-1 lg:order-none lg:w-auto lg:border-l lg:border-[var(--av-border-subtle)] lg:pl-2"
+      className={cx(
+        "flex min-w-0 shrink-0 items-center gap-1 min-[1920px]:flex-1 min-[1920px]:border-l min-[1920px]:border-[var(--av-border-subtle)] min-[1920px]:pl-2",
+        // Sem abas, uma linha só para o "+" seria espaço perdido: ele fica junto dos botões.
+        tabs.length > 0 && "order-last w-full min-[1920px]:order-none min-[1920px]:w-auto",
+      )}
     >
       <div
+        ref={flipRef}
         role="tablist"
         onPointerDown={start}
         onPointerMove={(event) => {

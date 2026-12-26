@@ -194,7 +194,12 @@ function AppShell() {
     <UserSettingsContext value={settings}>
     <TitleTooltip />
     <div className="relative flex h-dvh flex-col overflow-clip">
-      <header className="app-header border-line flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2 lg:flex-nowrap 2xl:gap-4">
+      {/* Os botões fixos ocupam uns 1100 px: com a barra de abas, a linha única só vale quando sobra largura para
+          ela (o mesmo limite de `WorkbenchTabs`); antes disso, as abas ficam numa linha própria. */}
+      <header className={cx(
+        "app-header border-line flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2 2xl:gap-4",
+        settings.workbenchTabs ? "min-[1920px]:flex-nowrap" : "lg:flex-nowrap",
+      )}>
         {/* Com as faixas, o botão "Projetos" da faixa alterna a lateral; sem elas, este é o único controle visível. */}
         {!settings.toolWindowStripes && (
           <Button
@@ -243,7 +248,7 @@ function AppShell() {
           </Button>)}
         </nav>
         {settings.workbenchTabs && <WorkbenchTabs pluginNavigation={pluginWindows.navigation} />}
-        <div className={cx("flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1 2xl:gap-2", !settings.workbenchTabs && "ml-auto")}>
+        <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1 2xl:gap-2">
           <CommandPalette />
           <ConnectionIndicator connection={connection} />
           <UpdateButton />

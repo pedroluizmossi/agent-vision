@@ -137,7 +137,21 @@ test("o cabeçalho mantém nome acessível nos controles que perdem o rótulo em
   expect(header.getByRole("button", { name: /Buscar|paleta/i })).toBeTruthy();
   expect(header.getByRole("button", { name: "Novo trabalho" })).toBeTruthy();
   expect(header.getByRole("navigation", { name: /./ })).toBeTruthy();
-  expect(banner.className).toContain("lg:flex-nowrap");
+  // Com a barra de abas, a linha única só começa quando sobra largura para ela; antes, as abas têm linha própria
+  // (e o "+" sozinho, sem abas, não ocupa uma).
+  expect(banner.className).toContain("min-[1920px]:flex-nowrap");
+  expect(banner.className).not.toContain("lg:flex-nowrap");
+  const tabs = banner.querySelector("[data-workbench-tabs]")!;
+  expect(tabs.className).not.toContain("w-full");
+  expect(tabs.className).toContain("min-[1920px]:flex-1");
+});
+
+test("com uma aba aberta, a barra de abas ganha uma linha própria em janelas menores", async () => {
+  localStorage.setItem("av.workbenchTabs", JSON.stringify({ tabs: [{ key: "/tasks", href: "/tasks" }], activeKey: null }));
+  renderApp();
+  await screen.findByRole("heading", { name: "Visão geral" });
+  const tabs = screen.getAllByRole("banner")[0]!.querySelector("[data-workbench-tabs]")!;
+  expect(tabs.className).toContain("order-last w-full");
 });
 
 test("os detalhes da tarefa recolhem e a escolha vale para as próximas", async () => {
