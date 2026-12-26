@@ -1,5 +1,5 @@
 import { TaskMenu } from "@/components/menus/TaskMenu";
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowDownIcon, ArrowUpRightIcon, EllipsisIcon, PanelRightIcon, SquareIcon } from "lucide-react";
@@ -14,14 +14,15 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from "@ui-sdk/react/scroll-area";
-import { isIdle, type Task, type TaskEvent } from "@/api";
+import { isIdle, isSettled, type Task, type TaskEvent } from "@/api";
 import { cx } from "@/lib/cx";
 import { pointerFocusProps } from "@/lib/pointer-focus";
 import { usePromoteChat, useTaskEvents, useTaskTree } from "@/lib/daemon";
 import { ActionButton, ActionMenuItem } from "./ActionButton";
 import { basename } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
-import { readingMessage, rememberReading, restoreReading } from "@/lib/scroll-memory";
+import { useReadingPoint } from "@/hooks/use-reading-point";
+import { conversationRoute } from "@/lib/chats";
 import { useTaskChat } from "@/lib/task-chat";
 import { taskName } from "@/lib/task-name";
 import { TaskFileLinks } from "@/components/FileLinks";
@@ -35,8 +36,11 @@ import { RewindScope } from "./RewindMessage";
 import { taskRoots } from "./ChangedFiles";
 import { runDir } from "@/lib/run-command";
 import { ConversationHeader } from "./ConversationHeader";
-import { WaitReason } from "./WaitReason";
+import { StartNowButton, WaitReason } from "./WaitReason";
 import { FailureHint } from "./FailureHint";
+import { HeldDelivery } from "./ConversationNotices";
+import { ResumeInterrupted } from "./ResumeInterrupted";
+import { ClosedNotice } from "./TaskClose";
 import { HandoffNote } from "./HandoffNote";
 import { QuestionBadge } from "./QuestionBadge";
 import { StallBadge } from "./StallBadge";
@@ -70,28 +74,13 @@ export function ChatView({ task, compact = false, details, subagent }: {
   );
   const update = useTaskWorkspaceUpdate(task);
   const running = !isIdle(task.status);
+  const openFull = () => void navigate({ to: conversationRoute(task), params: { taskId: task.id }, search: (s) => s });
   const liveRunning = running || chat.optimisticRunning;
   const promote = usePromoteChat();
-  const viewportRef = useRef<HTMLDivElement>(null);
-  const restoredFor = useRef<string | null>(null);
-
-  useLayoutEffect(() => {
-    if (!eventsQuery.isSuccess || restoredFor.current === task.id) return;
-    restoredFor.current = task.id;
-    const el = viewportRef.current;
-    if (!el || !readingMessage(task.id)) return;
-    restoreReading(task.id, el);
-    // O `stickToEnd` leva ao fim na primeira medição. Este observador nasceu depois do dele, então roda em seguida,
-    // no mesmo quadro: a volta ao ponto de leitura solta o fim antes de a tela aparecer.
-    const measured = new ResizeObserver(() => {
-      measured.disconnect();
-      restoreReading(task.id, el);
-    });
-    measured.observe(el);
-    return () => measured.disconnect();
-  }, [eventsQuery.isSuccess, task.id]);
+  const reading = useReadingPoint(task.id, eventsQuery.isSuccess);
   const spent = costText(taskParts(task), useCostDisplay());
-  const closed = task.worktree != null && task.worktree.state !== "active";
+  const archived = isSettled(task.status) && task.closed_at != null;
+  const closed = archived || task.worktree != null && task.worktree.state !== "active";
   // Rostos de quem entregou resultado (as subtarefas, como os pedidos a bots).
   const tree = useTaskTree(task).data;
   // Os pedidos a bots desta conversa: no histórico, pelo horário; "Responder ao bot" vai ao campo.
@@ -116,6 +105,7 @@ export function ChatView({ task, compact = false, details, subagent }: {
           {!compact && <span>{t(`delegate.autonomy.${task.autonomy}`)}</span>}
           {spent && <span className="tabular-nums">{spent}</span>}
           <WaitReason task={task} />
+          {!compact && <StartNowButton task={task} />}
           {!compact && <StallBadge task={task} />}
           {!compact && <QuestionBadge task={task} />}
         </>}
@@ -139,7 +129,7 @@ export function ChatView({ task, compact = false, details, subagent }: {
                     {t("panel.promote")}
                   </MenuItem>
                 )}
-                <MenuItem onSelect={() => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s })}>
+                <MenuItem onSelect={openFull}>
                   {t("panel.openFull")}
                 </MenuItem>
                 {["task.aside", "task.fork"].map((id) => <ActionMenuItem key={id} id={id} target={{ kind: "task", task }} />)}
@@ -150,7 +140,7 @@ export function ChatView({ task, compact = false, details, subagent }: {
               {task.chat ? <PromoteChatButton task={task} className={cx(ghost, "text-xs")} /> : <span>{t("panel.onBoard")}</span>}
               <Button
                 className={cx(ghost, "text-xs")}
-                onClick={() => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s })}
+                onClick={openFull}
               >
                 <ArrowUpRightIcon aria-hidden className="size-3.5" /> {t("panel.openFull")}
               </Button>
@@ -177,8 +167,8 @@ export function ChatView({ task, compact = false, details, subagent }: {
       <ScrollArea stickToEnd aria-label={t("panel.conversation")} className="relative min-h-0 min-w-0 rounded-none border-0">
         {/* Rola pelo teclado (é parada de tabulação); o clique não mostra o anel de foco (ver index.css). */}
         <ScrollAreaViewport
-          ref={viewportRef}
-          onScroll={(e) => rememberReading(task.id, e.currentTarget)}
+          ref={reading.ref}
+          onScroll={(e) => reading.onScroll(e.currentTarget)}
           className="h-full overscroll-y-contain"
           {...pointerFocusProps}
         >
@@ -188,13 +178,13 @@ export function ChatView({ task, compact = false, details, subagent }: {
               <RewindScope task={closed ? undefined : task} update={update}>
               <MessageActions key={task.id} task={compact ? undefined : task.id}>
                 <TaskFileLinks task={task}>
-                  <LiveTranscript windowed openAt={readingMessage(task.id)} streaming={running} key={task.id} messages={chat.messages} running={liveRunning} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)} runDir={runDir(task)}
+                  <LiveTranscript windowed openAt={reading.openAt} streaming={running} key={task.id} messages={chat.messages} running={liveRunning} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)} runDir={runDir(task)}
                     face={<TaskFaceLine task={task} />} taskFace={(id) => subtaskFace(tree, id)} extras={bots.extras} />
                 </TaskFileLinks>
               </MessageActions>
               </RewindScope>
             </MessageDraft>
-            {!compact && <FailureHint task={task} />}
+            {!compact && <><HeldDelivery task={task} /><ResumeInterrupted task={task} /><FailureHint task={task} /></>}
           </ScrollAreaContent>
         </ScrollAreaViewport>
         <ScrollAreaScrollbar>
@@ -207,7 +197,7 @@ export function ChatView({ task, compact = false, details, subagent }: {
           <ArrowDownIcon aria-hidden />
         </ScrollAreaScrollToEnd>
       </ScrollArea>
-      <Composer
+      {archived ? <ClosedNotice reopen={task} /> : <Composer
         task={task}
         startup={chat.startup}
         partialMode={chat.partialMode}
@@ -218,7 +208,7 @@ export function ChatView({ task, compact = false, details, subagent }: {
         messages={chat.messages}
         continuing={bots.continuing}
         onContinuingChange={bots.setContinuing}
-      />
+      />}
     </div>
   );
   return (

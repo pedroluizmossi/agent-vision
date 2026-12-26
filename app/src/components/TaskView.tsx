@@ -1,9 +1,9 @@
 import { TaskMenu } from "./menus/TaskMenu";
 import { ActionButton, ActionMenuItem } from "./ActionButton";
 import { runAction } from "@/lib/actions";
-import { MessageActions, MessageDraft } from "./PluginSurfaces";
+import { MessageActions, MessageDraft, PluginChat } from "./PluginSurfaces";
 import { PluginMenuItems } from "./PluginActions";
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
@@ -25,19 +25,22 @@ import {
   ScrollAreaViewport,
 } from "@ui-sdk/react/scroll-area";
 import { isIdle, isSettled, succeeded, type Task, type TaskEvent } from "@/api";
-import { childProgress, deliveryReasonKey, openDeliveries } from "@/lib/task-tree";
+import { childProgress, openDeliveries } from "@/lib/task-tree";
 import { useDeliveries, useTaskTree } from "@/lib/daemon";
 import { terminalsQuery } from "@/lib/terminals";
 import { useTaskChat } from "@/lib/task-chat";
 import { taskHeading, taskName } from "@/lib/task-name";
 import { cx } from "@/lib/cx";
 import { pointerFocusProps } from "@/lib/pointer-focus";
-import { useTaskDetailsOpen } from "@/lib/layout";
+import { useConversationDetailsOpen } from "@/lib/layout";
+import { useReadingPoint } from "@/hooks/use-reading-point";
+import { basename } from "@/lib/format";
+import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { StatusBadge } from "./StatusBadge";
-import { subtaskFace, TaskFace, TaskFaceLine } from "./TaskFace";
+import { subtaskFace, TaskCli, TaskFace, TaskFaceLine } from "./TaskFace";
 import { TaskWorkTrail } from "./WorkTrail";
 import { ClosedBadge, ClosedNotice, CloseTaskButton } from "./TaskClose";
-import { ExportItems, ExportMenu } from "./TaskExport";
+import { ExportItems } from "./TaskExport";
 import { Confirm, ReviewDialog } from "./ReviewDialog";
 import { OpenTerminalButton } from "./OpenTerminalButton";
 import { TaskFileLinks } from "./FileLinks";
@@ -45,13 +48,10 @@ import { EditorSplit, FilesPanel, FilesSplit, useTaskFiles } from "./TaskFiles";
 import { TaskSidePanel } from "./TaskSidePanel";
 import { descendants } from "@/lib/task-tree";
 import { PinButton } from "./TaskNotes";
-import { ResumeInterrupted } from "./ResumeInterrupted";
 import { StartNowButton, WaitReason } from "./WaitReason";
-import { FailureHint } from "./FailureHint";
-import { HandoffNote } from "./HandoffNote";
+import { ConversationNotices } from "./ConversationNotices";
 import { StallBadge } from "./StallBadge";
 import { QuestionBadge } from "./QuestionBadge";
-import { SubtaskTalk } from "./SubtaskTalk";
 import { ConversationHeader, HEADER_ICON_BUTTON } from "./ConversationHeader";
 import { BotOriginBadge } from "./bots/BotOrigin";
 import { WorkflowOriginBadge } from "./workflows/WorkflowOrigin";
@@ -60,12 +60,17 @@ import { RewindScope } from "./RewindMessage";
 import { taskRoots } from "./ChangedFiles";
 import { runDir } from "@/lib/run-command";
 import { Composer } from "./Composer";
-import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
+import { RenameTaskButton } from "./ConversationActions";
 import { SubagentPanel } from "./SubagentPanel";
 import { SubagentScope, useSubagents, type SubagentRoute } from "./SubagentScope";
 import { TranscriptLevelMenu } from "./TranscriptLevelMenu";
 import { useBotRequests } from "./BotRequestCards";
 
+/**
+ * A conversa inteira de uma tarefa ou de um chat: a mesma tela para os dois. "Estar no quadro" é só um atributo; o
+ * que muda no chat é o que não faz sentido numa conversa que continua, como o cartão do resultado e "Concluída" a
+ * cada resposta. O painel de baixo e a ajuda usam a versão estreita (`ChatView`).
+ */
 export function TaskView({ task, events, subagent }: { task: Task; events: TaskEvent[]; subagent?: SubagentRoute }) {
   const { t } = useTranslation();
   const chat = useTaskChat(task, events);
@@ -75,6 +80,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
   const detailsTrigger = useRef<HTMLButtonElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const columnHost = useRef<HTMLDivElement>(null);
+  const reading = useReadingPoint(task.id, true);
   const referenceFile = (reference: string) => {
     update((state) => ({
       ...state,
@@ -87,29 +93,36 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
   // Só sincroniza a largura do Composer por CSS quando arquivos ou editor dividem a coluna; sem estado React,
   // arrastar as laterais não redesenha a conversa nem os painéis a cada pixel.
   const splitOpen = filesOpen || files.workspace.files.length > 0;
+  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+  const setReadingViewport = reading.ref;
   const transcriptViewport = useCallback((element: HTMLDivElement | null) => {
+    setViewport(element);
+    setReadingViewport(element);
+  }, [setReadingViewport]);
+  useEffect(() => {
     const host = columnHost.current;
-    if (!element || !splitOpen) {
+    if (!viewport || !splitOpen) {
       host?.style.removeProperty("--av-transcript-w");
       return;
     }
     const sync = (entries?: ResizeObserverEntry[]) => {
       const observed = entries?.[0]?.borderBoxSize?.[0]?.inlineSize ?? entries?.[0]?.contentRect?.width;
-      const width = observed && observed > 0 ? observed : element.getBoundingClientRect().width;
+      const width = observed && observed > 0 ? observed : viewport.getBoundingClientRect().width;
       if (width > 0) columnHost.current?.style.setProperty("--av-transcript-w", `${width}px`);
     };
     sync();
     const observer = new ResizeObserver((entries) => sync(entries));
-    observer.observe(element);
+    observer.observe(viewport);
     return () => {
       observer.disconnect();
-      columnHost.current?.style.removeProperty("--av-transcript-w");
+      host?.style.removeProperty("--av-transcript-w");
     };
-  }, [splitOpen]);
+  }, [viewport, splitOpen]);
 
-  // Recolher o painel deixa mais espaço para a conversa; vale para todas as tarefas.
-  const [detailsOpen, setDetailsOpen] = useTaskDetailsOpen();
+  // Recolher o painel deixa mais espaço para a conversa; vale para todas as conversas.
+  const [detailsOpen, setDetailsOpen] = useConversationDetailsOpen();
   const running = !isIdle(task.status);
+  const liveRunning = running || chat.optimisticRunning;
   const settled = isSettled(task.status);
   // Encerrada pelo usuário: a tela só deixa reabrir, até uma mensagem por fora (CLI, API) reabrir sozinha.
   const archived = settled && task.closed_at != null;
@@ -125,7 +138,8 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
   const tree = useMemo(() => treeQuery.data ?? [], [treeQuery.data]);
   const below = descendants(tree, task.id);
 
-  const result: TaskResult | null = !running && task.summary
+  // No chat a última resposta já é o resultado: sem o cartão que fecha uma tarefa.
+  const result: TaskResult | null = !running && !task.chat && task.summary
     ? { text: task.summary, failed: settled && !succeeded(task.status), reply: !settled }
     : null;
   const progress = childProgress(tree).get(task.id);
@@ -140,6 +154,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
       document.getElementById(RESULT_ID)?.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" }),
     );
   };
+  const spent = costText(taskParts(task), useCostDisplay());
   const target = { kind: "task" as const, task };
   // A rota de cancelar alcança as subtarefas: com alguma ativa, o botão diz isso e pergunta antes.
   const cancelButton = activeBelow > 0 || (!running && !settled) ? (
@@ -164,16 +179,17 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
 
   return (
     <SubagentScope scope={subagents.scope} moved={subagents.moved}>
-    <section className="relative flex min-h-0 min-w-0">
+    <section aria-label={task.chat ? t("chat.screen") : undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+      <div className="av-chat-layout relative flex h-full min-h-0 min-w-0">
       {/* Coluna `minmax(0,1fr)`: o campo segue a largura do transcript via `--av-transcript-w` sem redesenhar no arrasto. */}
-      <div ref={columnHost} className="grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,max-content)_minmax(min(20%,4rem),1fr)_minmax(0,max-content)]">
+      <div ref={columnHost} className="av-chat-reading grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,max-content)_minmax(min(20%,4rem),1fr)_minmax(0,max-content)]">
       {/*
         Uma linha só: título, estado e ações. Quem é o agent, o id e de onde veio a tarefa ficam no painel de
         detalhes; linha do tempo, comunicação e resumo, nas abas dele. A conversa ganha a altura.
       */}
       <ConversationHeader
         top={<TaskWorkTrail task={task} />}
-        lead={<TaskFace task={task} size="md" status={task.status} />}
+        lead={<span className="flex items-center gap-1.5"><TaskFace task={task} size="md" status={task.status} /><TaskCli task={task} /></span>}
         title={<>
           <TaskMenu task={task}><h1 title={task.prompt} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
             {taskHeading(task)}
@@ -182,20 +198,25 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
         </>}
         status={<>
             <span className="inline-flex items-center gap-1.5">
-              {!(archived && task.status === "completed") && <StatusBadge status={task.status} className="text-sm" />}
+              {/* Entre um turno e outro, um chat não está "concluído": está à espera da próxima mensagem. */}
+              {!(task.status === "completed" && (archived || task.chat)) && <StatusBadge status={task.status} className="text-sm" />}
               {task.status === "waiting" && progress && (
                 <span className="text-waiting text-sm tabular-nums">{t("task.childProgress", { done: progress.settled, total: progress.total })}</span>
               )}
             </span>
             <ClosedBadge task={task} />
             <PinButton task={task} />
-            {task.chat && <ChatBadge task={task} />}
             <BotOriginBadge task={task} />
             <WorkflowOriginBadge task={task} />
             <WaitReason task={task} className="text-sm" />
             <StartNowButton task={task} />
             <StallBadge task={task} className="text-sm" />
             <QuestionBadge task={task} className="text-sm" />
+            <span className="text-muted-fg flex min-w-0 items-center gap-2 text-xs">
+              <code className="min-w-0 truncate font-mono" title={task.cwd}>{basename(task.cwd)}</code>
+              <span>{t(`delegate.autonomy.${task.autonomy}`)}</span>
+              {spent && <span className="tabular-nums">{spent}</span>}
+            </span>
             {result && !result.reply && (
               <Button onClick={showResult} className={cx(ghost, result.failed ? "text-failed" : "text-completed")}>
                 <ArrowDownIcon aria-hidden /> {t(result.failed ? "task.goToReason" : "task.goToResult")}
@@ -203,36 +224,23 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
             )}
         </>}
         // Ações e botões de exibição num grupo só (o do cabeçalho): quebram juntos, sem uma linha a mais.
-        actions={running ? (
-            <>
-              {inTerminal && (
-                <>
-                  <OpenTerminalButton
-                    target={{ agent: task.agent, cwd: worktree?.dir ?? task.cwd, session_id: task.session_id, task_id: task.id }}
-                  />
-                  <span className="text-muted-fg text-sm" role="status">{t("task.inTerminal")}</span>
-                </>
-              )}
-              {worktree && <ReviewDialog task={task} worktree={worktree} />}
-              <ExportMenu task={task} />
-              <CloseTaskButton key={task.id} task={task} />
-              {/* Sem subtarefas ativas, parar fica ao lado de Enviar (Esc); aqui só o "Cancelar tudo", que pergunta. */}
-              {activeBelow > 0 && cancelButton}
-            </>
-          ) : (
-            <>
-              {worktree && <ReviewDialog task={task} worktree={worktree} />}
-              {!archived && task.session_id && !worktreeClosed && (
-                <OpenTerminalButton
-                  target={{ agent: task.agent, cwd: worktree?.dir ?? task.cwd, session_id: task.session_id, task_id: task.id }}
-                />
-              )}
-              {!archived && !settled && cancelButton}
-              <CloseTaskButton key={task.id} task={task} />
-              {/* Reenviar e continuar ficam no "Mais": a barra guarda as ações frequentes. */}
-              <MoreActions task={task} />
-            </>
+        actions={<>
+          <PluginChat key={task.id} task={task.id}
+            insert={(text) => update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") }))}
+            submit={archived || worktreeClosed ? undefined : chat.send} />
+          {worktree && <ReviewDialog task={task} worktree={worktree} />}
+          {(running ? inTerminal : !archived && task.session_id && !worktreeClosed) && (
+            <OpenTerminalButton
+              target={{ agent: task.agent, cwd: worktree?.dir ?? task.cwd, session_id: task.session_id, task_id: task.id }}
+            />
           )}
+          {inTerminal && <span className="text-muted-fg text-sm" role="status">{t("task.inTerminal")}</span>}
+          {/* Rodando sem subtarefas ativas, parar fica ao lado de Enviar (Esc); aqui só o "Cancelar tudo", que pergunta. */}
+          {(running ? activeBelow > 0 : !archived && !settled) && cancelButton}
+          <CloseTaskButton key={task.id} task={task} />
+          {/* As menos usadas ficam no "Mais"; cada uma só aparece quando vale para a conversa. */}
+          <MoreActions task={task} />
+        </>}
         // O que a tela mostra: detalhe da conversa, arquivos e o painel ao lado.
         view={<>
             <TranscriptLevelMenu />
@@ -260,11 +268,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
             </Button>
         </>}
       >
-        {task.status === "blocked" && <HeldDelivery task={task} />}
-        <SubtaskTalk task={task} />
-        <ResumeInterrupted task={task} />
-        <HandoffNote task={task} />
-        <FailureHint task={task} />
+        <ConversationNotices task={task} />
       </ConversationHeader>
 
       <FilesSplit
@@ -274,6 +278,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
             {/* Rola pelo teclado (é parada de tabulação); o clique não mostra o anel de foco (ver index.css). */}
             <ScrollAreaViewport
               ref={transcriptViewport}
+              onScroll={(e) => reading.onScroll(e.currentTarget)}
               className="h-full overscroll-y-contain"
               {...pointerFocusProps}
             >
@@ -283,7 +288,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
                   <RewindScope task={archived || worktreeClosed ? undefined : task} update={update}>
                   <MessageActions key={task.id} task={task.id}>
                     <TaskFileLinks task={task}>
-                      <LiveTranscript windowed streaming={running} messages={chat.messages} running={running} result={result} taskId={task.id} roots={taskRoots(task)} runDir={runDir(task)}
+                      <LiveTranscript windowed openAt={reading.openAt} streaming={running} messages={chat.messages} running={liveRunning} result={result} taskId={task.id} roots={taskRoots(task)} runDir={runDir(task)}
                         taskLabel={(id) => labels.get(id)} taskFace={(id) => subtaskFace(tree, id)} face={<TaskFaceLine task={task} />} awaiting={task.status === "waiting" ? pending : 0}
                         permissionDock={!archived} extras={bots.extras} />
                     </TaskFileLinks>
@@ -336,7 +341,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
       ) : detailsOpen && (
         <TaskSidePanel
           id="task-details"
-          label={t("task.details")}
+          label={t("chat.details")}
           task={task}
           messages={chat.messages}
           events={events}
@@ -347,28 +352,13 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
           }}
         />
       )}
+      </div>
     </section>
     </SubagentScope>
   );
 }
 
-/** Por que a entrega está retida, e o pedido de tentar de novo. */
-function HeldDelivery({ task }: { task: Task }) {
-  const { t } = useTranslation();
-  const held = (useDeliveries(task.id, true).data ?? []).filter((delivery) => delivery.state === "held");
-  const reasons = [...new Set(held.map((delivery) => {
-    const key = deliveryReasonKey(delivery);
-    return key ? t(key) : delivery.reason;
-  }).filter(Boolean))];
-  return (
-    <div role="status" className="text-blocked flex flex-wrap items-center gap-2 text-sm">
-      <span className="min-w-0">{reasons.length > 0 ? reasons.join(" · ") : t("task.held")}</span>
-      <ActionButton id="task.retryDelivery" target={{ kind: "task", task }} />
-    </div>
-  );
-}
-
-/** Ações menos usadas de uma tarefa, num menu só; quem executa (e abre os diálogos) é o `TaskActionHost`. */
+/** Ações menos usadas da conversa, num menu só; quem executa (e abre os diálogos) é o `TaskActionHost`. */
 function MoreActions({ task }: { task: Task }) {
   const { t } = useTranslation();
   const target = { kind: "task" as const, task };
@@ -379,7 +369,7 @@ function MoreActions({ task }: { task: Task }) {
       </MenuTrigger>
       <MenuContent className="min-w-60">
         <PluginMenuItems source={{ task: task.id }} />
-        {["task.retry", "task.edit", "task.continue", "task.aside", "task.fork", "task.compare", "task.comment", "task.openEditor"].map((id) =>
+        {["task.promote", "task.retry", "task.edit", "task.continue", "task.handoff", "task.aside", "task.fork", "task.compare", "task.comment", "task.openEditor"].map((id) =>
           <ActionMenuItem key={id} id={id} target={target} className="" />)}
         <MenuSub>
           <MenuSubTrigger>
@@ -393,16 +383,5 @@ function MoreActions({ task }: { task: Task }) {
         <ActionMenuItem id="task.delete" target={target} />
       </MenuContent>
     </Menu>
-  );
-}
-
-/** Chat do painel aberto como tarefa: avisa que ele está fora do quadro e oferece trazê-lo. */
-function ChatBadge({ task }: { task: Task }) {
-  const { t } = useTranslation();
-  return (
-    <span className="text-muted-fg flex items-center gap-2 text-xs">
-      <span className="border-line rounded-pill border px-2 py-0.5">{t("task.chatBadge")}</span>
-      <PromoteChatButton task={task} className="h-auto px-2 py-0.5 text-xs" />
-    </span>
   );
 }

@@ -474,9 +474,9 @@ test("a tela de chat mostra os detalhes da conversa ao lado e o botão os escond
   fireEvent.click(edits);
   expect(within(details).queryByRole("list", { name: "Arquivos que a conversa mudou" })).toBeNull();
 
-  fireEvent.click(screen.getByRole("button", { name: "Esconder os detalhes da conversa" }));
+  fireEvent.click(screen.getByRole("button", { name: "Ocultar detalhes" }));
   await waitFor(() => expect(screen.queryByRole("complementary", { name: "Detalhes da conversa" })).toBeNull());
-  fireEvent.click(screen.getByRole("button", { name: "Mostrar os detalhes da conversa" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mostrar detalhes" }));
   expect(await screen.findByRole("complementary", { name: "Detalhes da conversa" })).toBeTruthy();
 });
 
@@ -500,7 +500,7 @@ test("os detalhes da tarefa têm as seções do chat: branch, contexto, alteraç
     { type: "tool_call", id: "e1", name: "Edit", input: { file_path: `${project.path}/src/auth.ts`, old_string: "a", new_string: "b" }, task_id: chat.id, seq: 2, ts: chat.created_at },
     { type: "tool_result", id: "e1", output: "ok", is_error: false, task_id: chat.id, seq: 3, ts: chat.created_at },
   ]);
-  const details = await screen.findByRole("complementary", { name: "Detalhes" });
+  const details = await screen.findByRole("complementary", { name: "Detalhes da conversa" });
   expect(await within(details).findByText("main")).toBeTruthy();
   const environment = within(details).getByRole("region", { name: "Ambiente" });
   expect(within(environment).getByRole("button", { name: "Copiar diretório" })).toBeTruthy();
@@ -661,8 +661,8 @@ test("personalização rápida oculta seções e lembra a largura e o recolhimen
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   expect(panel.queryByRole("region", { name: "Alterações" })).toBeNull();
   fireEvent.click(panel.getByRole("button", { name: "Ambiente" }));
-  fireEvent.click(screen.getByRole("button", { name: "Esconder os detalhes da conversa" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Mostrar os detalhes da conversa" }));
+  fireEvent.click(screen.getByRole("button", { name: "Ocultar detalhes" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Mostrar detalhes" }));
   const restored = await screen.findByRole("complementary", { name: "Detalhes da conversa" });
   expect(restored.style.width).toBe("360px");
   expect(within(restored).getByRole("button", { name: "Ambiente" }).getAttribute("aria-expanded")).toBe("false");

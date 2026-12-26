@@ -34,6 +34,7 @@ import { toast } from "@ui-sdk/react/toast";
 import { AGENT_LABEL, api, isSettled, type Task } from "@/api";
 import { taskName } from "@/lib/task-name";
 import { StatusBadge } from "@/components/StatusBadge";
+import { conversationRoute } from "@/lib/chats";
 import { useProjects, useTasks, useTemplates } from "@/lib/daemon";
 import { useWorkIndex } from "@/lib/planned-work";
 import { useUserSettings } from "@/lib/settings-context";
@@ -130,7 +131,7 @@ export function CommandPalette() {
     else if (kind === "search") void navigate({ to: "/search", search: query.trim() ? { q: query.trim() } : {} });
     else if (kind === "open-id") {
       void findTaskById(id, tasks).then((task) => {
-        if (task) void navigate({ to: "/tasks/$taskId", params: { taskId: task.id } });
+        if (task) void navigate({ to: conversationRoute(task), params: { taskId: task.id } });
         else toast.error(t("palette.taskNotFound", { id: query.trim() }));
       });
     }

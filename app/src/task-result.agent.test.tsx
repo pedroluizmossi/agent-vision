@@ -96,7 +96,7 @@ test("um motivo de falha diferente da última resposta vira um cartão próprio 
 
 test("os detalhes marcam o custo estimado do Codex e o equivalente em API da assinatura", async () => {
   renderTask([], { ...task, agent: "codex", cost_usd: 1.25, cost_estimated: true, api_equivalent_usd: 2.5 });
-  const details = within(await screen.findByRole("complementary", { name: "Detalhes" }));
+  const details = within(await screen.findByRole("complementary", { name: "Detalhes da conversa" }));
   expect(await details.findByText("~US$ 1,25 (estimado pelos tokens)")).toBeTruthy();
   expect(details.getByText("Equivalente em API")).toBeTruthy();
   expect(details.getByText("~US$ 2,50 (plano por assinatura, não é gasto)")).toBeTruthy();
@@ -133,7 +133,7 @@ test("com um modelo só, tokens, cache e turnos ficam num bloco, sem repetir em 
       { model: "claude-opus-5-5", tokens: { input: 1200, output: 300, cached: 800, cache_write: 50 }, turns: 3, reported_usd: 0.42 },
     ],
   });
-  const details = within(await screen.findByRole("complementary", { name: "Detalhes" }));
+  const details = within(await screen.findByRole("complementary", { name: "Detalhes da conversa" }));
   expect(details.getByText("Uso do cache")).toBeTruthy();
   expect(details.getByTitle("800 de 2.400 tokens de entrada vieram do cache").textContent).toBe("33%");
   const tokens = details.getByText("Tokens", { selector: "dt" }).parentElement!;

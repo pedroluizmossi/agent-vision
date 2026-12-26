@@ -4,6 +4,7 @@ import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { Task } from "@/api";
+import { conversationRoute } from "@/lib/chats";
 import { insideRoots } from "@/lib/file-links";
 import { openWorkspaceFile, useWorkspaceStore } from "@/lib/task-workspace";
 
@@ -21,6 +22,7 @@ export function TaskFileLinks({ task, children }: { task: Task; children: ReactN
   const navigate = useNavigate();
   const store = useWorkspaceStore();
   const { id, cwd, worktree } = task;
+  const to = conversationRoute(task);
   const [path, dir, repo] = [worktree?.path, worktree?.dir, worktree?.repo];
   const available = !worktree || worktree.state === "active";
   const opener = useMemo<Opener | null>(() => available ? {
@@ -29,9 +31,9 @@ export function TaskFileLinks({ task, children }: { task: Task; children: ReactN
     base: dir ?? cwd,
     open: (file, line) => {
       openWorkspaceFile(store, id, file, "view", line);
-      void navigate({ to: "/tasks/$taskId", params: { taskId: id }, search: (s) => s });
+      void navigate({ to, params: { taskId: id }, search: (s) => s });
     },
-  } : null, [available, path, dir, repo, cwd, id, store, navigate]);
+  } : null, [available, path, dir, repo, cwd, id, to, store, navigate]);
   return <FileOpener value={opener}>{children}</FileOpener>;
 }
 

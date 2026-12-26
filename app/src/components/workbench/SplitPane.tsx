@@ -3,24 +3,14 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeftToLineIcon, Columns2Icon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { TaskView } from "@/components/TaskView";
-import { useProjects, useTask, useTaskEvents } from "@/lib/daemon";
+import { ConversationScreen } from "@/components/ConversationScreen";
+import { useProjects, useTask } from "@/lib/daemon";
 import { taskName } from "@/lib/task-name";
 import { useWorkbenchTabs, workbenchTabs } from "@/lib/workbench-tabs";
 
-const ChatScreen = lazy(() => import("@/components/ChatScreen").then((m) => ({ default: m.ChatScreen })));
 const ProjectView = lazy(() => import("@/components/ProjectView").then((m) => ({ default: m.ProjectView })));
 const Board = lazy(() => import("@/components/Board").then((m) => ({ default: m.Board })));
 const SessionView = lazy(() => import("@/components/SessionView").then((m) => ({ default: m.SessionView })));
-
-function SplitTask({ taskId }: { taskId: string }) {
-  const { t } = useTranslation();
-  const task = useTask(taskId);
-  const events = useTaskEvents(taskId);
-  if (task.isPending || (task.data && events.isPending)) return null;
-  if (!task.data) return <p className="text-muted-fg p-6 text-sm">{t("router.taskNotFound")}</p>;
-  return <TaskView key={taskId} task={task.data} events={events.data ?? []} />;
-}
 
 function SplitTitle({ tabKey }: { tabKey: string }) {
   const { t } = useTranslation();
@@ -44,10 +34,8 @@ function SplitTitle({ tabKey }: { tabKey: string }) {
 
 function SplitContent({ tabKey }: { tabKey: string }) {
   const { t } = useTranslation();
-  const taskMatch = /^\/tasks\/([^/]+)$/.exec(tabKey);
-  if (taskMatch) return <SplitTask taskId={taskMatch[1]!} />;
-  const chatMatch = /^\/chat\/([^/]+)$/.exec(tabKey);
-  if (chatMatch) return <ChatScreen key={chatMatch[1]!} taskId={chatMatch[1]!} />;
+  const taskMatch = /^\/(?:tasks|chat)\/([^/]+)$/.exec(tabKey);
+  if (taskMatch) return <ConversationScreen taskId={taskMatch[1]!} />;
   const projectMatch = /^\/projects\/([^/]+)$/.exec(tabKey);
   if (projectMatch) return <ProjectView key={projectMatch[1]!} projectId={projectMatch[1]!} />;
   const boardMatch = /^\/board\/([^/]+)$/.exec(tabKey);

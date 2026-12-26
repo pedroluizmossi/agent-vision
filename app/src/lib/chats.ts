@@ -7,3 +7,7 @@ export const USER_CHATS = { chat: true, chat_kind: "panel", roots: true } as con
 
 export const isUserChat = (task: Pick<Task, "chat" | "chat_kind" | "parent_id">): boolean =>
   !!task.chat && (task.chat_kind ?? "panel") === "panel" && !task.parent_id;
+
+/** O endereço da conversa: a do usuário mora em `/chat`, as demais em `/tasks`. A tela é a mesma nas duas. */
+export const conversationRoute = (task: Pick<Task, "chat" | "chat_kind" | "parent_id">) =>
+  isUserChat(task) ? "/chat/$taskId" as const : "/tasks/$taskId" as const;

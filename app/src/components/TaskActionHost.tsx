@@ -6,6 +6,7 @@ import { createDialogController } from "@ui-sdk/react/dialog";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
 import { toast } from "@ui-sdk/react/toast";
+import { conversationRoute } from "@/lib/chats";
 import { AGENT_LABEL, ApiError, api, isIdle, isSettled, type Feature, type Task } from "@/api";
 import { invalidateActions, runAction, useActionHandler, type ActionContext } from "@/lib/actions";
 import { fullTaskOf, taskOf, type TaskData } from "@/lib/actions/tasks";
@@ -69,7 +70,7 @@ export function TaskActionHost() {
   const error = (key: string) => (e: Error) => void toast.error(t(key), { description: e.message });
   const free = (op: string) => (ctx: ActionContext) => { const task = taskOf(ctx); return !!task && !busy.has(`${op}:${task.id}`); };
   // A visão e o item abertos são do Quadro e não vão para a tela da tarefa.
-  const open = (id: string) => void navigate({ to: "/tasks/$taskId", params: { taskId: id }, search: taskSearch });
+  const open = (task: TaskData) => void navigate({ to: conversationRoute(task), params: { taskId: task.id }, search: taskSearch });
 
   // As listas abaixo são fixas: os hooks rodam sempre na mesma ordem.
   const handleData = (id: string, run: (task: TaskData, ctx: ActionContext) => unknown, op?: string) =>
@@ -90,7 +91,7 @@ export function TaskActionHost() {
     .then(() => void toast(t("board.cancelled")), error("task.cancelError"));
   const doExport = (action: ExportAction) => (task: TaskData) => track(`export:${task.id}`, () => exportTask(task, action, t));
 
-  handleData("task.open", (task) => open(task.id));
+  handleData("task.open", open);
   handle("task.rename", (task) => setModal({ kind: "rename", task }));
   handleData("task.review", (task) => setModal({ kind: "review", task }));
   handle("task.delete", (task) => setModal({ kind: "delete", task }));
@@ -98,7 +99,7 @@ export function TaskActionHost() {
   handleData("task.cancel", (task, ctx) => ctx.surface === "button" ? doCancel(task) : setModal({ kind: "cancel", task }), "cancel");
   handleData("task.retry", (task, ctx) => track(`retry:${task.id}`, () => retry.mutateAsync(task.id)).then((next) => {
     // Quem está na tarefa vai para a nova; das listas, só o aviso.
-    if (ctx.params.taskId === task.id) open(next.id);
+    if (ctx.params.taskId === task.id) open(next);
     else toast.success(t("home.retried"));
   }, error("task.retryError")), "retry");
   handleData("task.merge", (task) => track(`merge:${task.id}`, () => merge.mutateAsync(task.id))
@@ -184,9 +185,7 @@ export function TaskActionHost() {
     {modal?.kind === "aside" && <AsideDialog task={modal.task} close={dismiss} />}
     {modal?.kind === "fork" && <ForkDialog task={modal.task} close={dismiss} opened={(next) => {
       dismiss();
-      // O ramo de um chat continua no Chat.
-      if (next.chat) void navigate({ to: "/chat/$taskId", params: { taskId: next.id } });
-      else open(next.id);
+      open(next);
     }} />}
     {modal?.kind === "delete" && <RemoveDialog task={modal.task} close={dismiss} />}
     {rebuilding && <AlertDialog open onOpenChange={(next, details) => {

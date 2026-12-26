@@ -6,6 +6,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import {
   Link,
+  Navigate,
   Outlet,
   createHashHistory,
   createRootRoute,
@@ -51,14 +52,15 @@ import { AttentionButton } from "@/components/AttentionButton";
 import { DndButton } from "@/components/DndButton";
 import { Onboarding } from "@/components/Onboarding";
 import { useSummaryReminder } from "@/lib/summary-reminder";
-import { TaskView } from "@/components/TaskView";
+import { ConversationScreen } from "@/components/ConversationScreen";
+import type { SubagentRoute } from "@/components/SubagentScope";
+import { conversationRoute } from "@/lib/chats";
 import { lazyScreen as createLazyScreen } from "@/lib/lazy-screen";
 import {
   useDaemonSync,
   useAgents,
   useProjects,
   useTask,
-  useTaskEvents,
   useTasks,
   type Connection,
 } from "@/lib/daemon";
@@ -114,7 +116,6 @@ const ProjectConversation = lazyScreen(() => import("@/components/ProjectConvers
 const SessionView = lazyScreen(() => import("@/components/SessionView").then((m) => m.SessionView));
 const UsageView = lazyScreen(() => import("@/components/UsageView").then((m) => m.UsageView));
 const NewChatScreen = lazyScreen(() => import("@/components/ChatScreen").then((m) => m.NewChatScreen));
-const ChatScreen = lazyScreen(() => import("@/components/ChatScreen").then((m) => m.ChatScreen));
 const TerminalPage = lazyScreen(() => import("@/components/TerminalView").then((m) => m.TerminalPage), { preload: false });
 const BotsScreen = lazyScreen(() => import("@/components/bots/BotsScreen").then((m) => m.BotsScreen));
 const BotScreen = lazyScreen(() => import("@/components/bots/BotScreen").then((m) => m.BotScreen));
@@ -422,20 +423,26 @@ function Home() {
 const validateSubagent = (search: Record<string, unknown>): { subagent?: string } =>
   typeof search.subagent === "string" && search.subagent ? { subagent: search.subagent } : {};
 
+/**
+ * A mesma tela em `/tasks/$taskId` e `/chat/$taskId`. O endereço segue o que a conversa é agora: um link para a
+ * tarefa que é um chat continua no Chat, e o chat que virou tarefa passa para o endereço dela.
+ */
+function ConversationPage({ taskId, at, subagent }: { taskId: string; at: "tasks" | "chat"; subagent: SubagentRoute }) {
+  const { data: task, isPending } = useTask(taskId);
+  // A tela só monta com o endereço decidido: senão ela aparece aqui e monta de novo no endereço certo.
+  if (isPending) return null;
+  const home = task && conversationRoute(task);
+  if (home && (at === "tasks" ? home === "/chat/$taskId" : !task.chat)) {
+    return <Navigate to={home} params={{ taskId }} search={(s) => s} replace />;
+  }
+  return <ConversationScreen taskId={taskId} subagent={subagent} />;
+}
+
 function TaskPage() {
-  const { t } = useTranslation();
   const { taskId } = taskRoute.useParams();
   const { subagent } = taskRoute.useSearch();
   const navigate = taskRoute.useNavigate();
-  const task = useTask(taskId);
-  const events = useTaskEvents(taskId);
-  if (task.isPending || (task.data && events.isPending)) return null;
-  if (!task.data) {
-    return (
-      <section className="text-muted-fg p-8 text-center text-sm">{t("router.taskNotFound")}</section>
-    );
-  }
-  return <TaskView key={taskId} task={task.data} events={events.data ?? []}
+  return <ConversationPage taskId={taskId} at="tasks"
     subagent={{ id: subagent, set: (id, replace) => void navigate({ search: (s) => ({ ...s, subagent: id }), replace }) }} />;
 }
 
@@ -510,7 +517,7 @@ const chatRoute = createRoute({
     const { taskId } = chatRoute.useParams();
     const { subagent } = chatRoute.useSearch();
     const navigate = chatRoute.useNavigate();
-    return <ChatScreen key={taskId} taskId={taskId}
+    return <ConversationPage taskId={taskId} at="chat"
       subagent={{ id: subagent, set: (id, replace) => void navigate({ search: (s) => ({ ...s, subagent: id }), replace }) }} />;
   },
 });

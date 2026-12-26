@@ -16,15 +16,11 @@ import {
 import { useChatDraft } from "@/hooks/use-chat-draft";
 import { useNow } from "@/hooks/use-now";
 import { api } from "@/api";
-import { useChats, useProjects, useTask } from "@/lib/daemon";
+import { useChats, useProjects } from "@/lib/daemon";
 import { relative } from "@/lib/format";
-import { useChatDetailsOpen } from "@/lib/layout";
 import { projectOf } from "@/lib/projects";
 import { taskName } from "@/lib/task-name";
-import { ChatDetails } from "./ChatDetails";
 import { PluginChat } from "./PluginSurfaces";
-import { ChatView } from "./ChatView";
-import type { SubagentRoute } from "./SubagentScope";
 import { NewChatForm, type Folder } from "./NewChatForm";
 import { StatusDot } from "./StatusBadge";
 import { AgentFace, TaskMark } from "./TaskFace";
@@ -187,27 +183,6 @@ export function NewChatScreen({ projectId, workspaceId, coordinate }: { projectI
           </section>
         )}
       </div>
-    </section>
-  );
-}
-
-export function ChatScreen({ taskId, subagent }: { taskId: string; subagent?: SubagentRoute }) {
-  const { t } = useTranslation();
-  const task = useTask(taskId);
-  const [open, setOpen] = useChatDetailsOpen();
-  if (task.isPending) return null;
-  if (!task.data) return <p role="status" className="text-muted-fg p-8 text-center text-sm">{t("panel.chatGone")}</p>;
-  return (
-    <section aria-label={t("chat.screen")} className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <ChatView
-        task={task.data}
-        subagent={subagent}
-        details={{
-          open,
-          toggle: () => setOpen(!open),
-          render: (messages, events) => <ChatDetails task={task.data!} messages={messages} events={events} onClose={() => setOpen(false)} />,
-        }}
-      />
     </section>
   );
 }
