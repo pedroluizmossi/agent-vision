@@ -5,7 +5,7 @@ import { COMMS_KEY } from "@/lib/comms";
 import { itemRefs } from "@/lib/work-items";
 import { columnOf, matchesBoard } from "@/lib/board";
 import { isProjectConversation } from "@/lib/project-conversation";
-import { isUserChat } from "@/lib/chats";
+import { isChatSubtask, isUserChat } from "@/lib/chats";
 import { keys, type TaskPages } from "./cache";
 import { cachedTask } from "./tasks";
 
@@ -39,14 +39,12 @@ export function upsertTask(qc: QueryClient, task: Task) {
       isUserChat(task) ? data?.map(t => t.id === task.id ? task : t) : data?.filter(t => t.id !== task.id));
   }
   const worktreeChanged = before?.worktree?.state !== task.worktree?.state;
-  if (!task.chat || !before?.chat) {
-    // Só o daemon sabe quais conclusões e reenvios entram no recorte.
-    if (changed || finished || !!before?.asking !== !!task.asking || before?.waiting !== task.waiting) {
-      void qc.invalidateQueries({ queryKey: keys.dashboard });
-    } else {
-      qc.setQueryData<TaskSummary[]>(keys.dashboard, (rows) =>
-        rows?.some((row) => row.id === task.id) ? rows.map((row) => row.id === task.id ? task : row) : rows);
-    }
+  // Só o daemon sabe quais conclusões e reenvios entram no recorte.
+  if (changed || finished || !!before?.asking !== !!task.asking || before?.waiting !== task.waiting) {
+    void qc.invalidateQueries({ queryKey: keys.dashboard });
+  } else {
+    qc.setQueryData<TaskSummary[]>(keys.dashboard, (rows) =>
+      rows?.some((row) => row.id === task.id) ? rows.map((row) => row.id === task.id ? task : row) : rows);
   }
   // Chats ficam fora da lista (o daemon também os tira da lista e das contagens); só os do usuário vão às listas
   // de conversas.
@@ -56,6 +54,11 @@ export function upsertTask(qc: QueryClient, task: Task) {
       old && (mine ? [task, ...old.filter((t) => t.id !== task.id)] : old.filter((t) => t.id !== task.id)),
     );
     syncProjectChats(qc, task, mine, before);
+    qc.setQueryData<Task[]>(keys.chatSubtasks, (old) => {
+      if (!old) return old;
+      if (!isChatSubtask(task)) return old.filter((t) => t.id !== task.id);
+      return old.some((t) => t.id === task.id) ? old.map((t) => (t.id === task.id ? task : t)) : [task, ...old];
+    });
   }
   qc.setQueryData<TaskPages>(keys.tasks, (old) => {
     if (!old) return old;
@@ -171,6 +174,7 @@ export function removeTask(qc: QueryClient, id: string) {
   qc.setQueryData(keys.task(id), null);
   qc.setQueryData<Task[]>(keys.chats, (old) => old?.filter((t) => t.id !== id));
   qc.setQueryData<Task[]>(keys.boardSubtasks, (old) => old?.filter((t) => t.id !== id));
+  qc.setQueryData<Task[]>(keys.chatSubtasks, (old) => old?.filter((t) => t.id !== id));
   for (const [key, data] of qc.getQueriesData<Task[]>({ queryKey: ["source-tasks"] })) {
     if (data?.some((t) => t.id === id)) qc.setQueryData(key, data.filter((t) => t.id !== id));
   }

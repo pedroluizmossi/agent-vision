@@ -651,10 +651,10 @@ impl Store {
              CREATE INDEX IF NOT EXISTS tasks_retry ON tasks(json_extract(data, '$.retry_of'))
                  WHERE json_extract(data, '$.retry_of') IS NOT NULL;
              CREATE INDEX IF NOT EXISTS tasks_asking ON tasks(id) WHERE json_extract(data, '$.asking') = 1;
-             CREATE INDEX IF NOT EXISTS tasks_recent ON tasks(
+             DROP INDEX IF EXISTS tasks_recent;
+             CREATE INDEX IF NOT EXISTS tasks_recent_all ON tasks(
                  status, coalesce(json_extract(data, '$.finished_at'), created_at) DESC, id DESC
-             ) WHERE status = 'completed' AND ifnull(json_extract(data, '$.chat'), 0) = 0
-                 AND ifnull(json_extract(data, '$.asking'), 0) = 0;
+             ) WHERE status = 'completed' AND ifnull(json_extract(data, '$.asking'), 0) = 0;
              CREATE INDEX IF NOT EXISTS tasks_cwd_origin ON tasks(COALESCE(json_extract(data, '$.origin_dir'), json_extract(data, '$.cwd')));
              CREATE INDEX IF NOT EXISTS tasks_parent ON tasks(json_extract(data, '$.parent_id'));
              CREATE INDEX IF NOT EXISTS tasks_source ON tasks(json_extract(data, '$.source.id'));
@@ -1024,7 +1024,8 @@ impl Store {
         Ok(out)
     }
 
-    /// Recorte do Início independente do cursor do histórico. Uma única leitura para
+    /// Recorte do Início independente do cursor do histórico, com os chats do usuário e o que eles delegam (o bot
+    /// de ajuda e o assistente do planejamento ficam nas telas deles). Uma única leitura para
     /// que uma tarefa que acabou não suma entre a consulta de ativas e a de recentes.
     pub fn dashboard_tasks(&self) -> anyhow::Result<Vec<crate::TaskSummary>> {
         let sql = Self::dashboard_sql();
@@ -1042,18 +1043,18 @@ impl Store {
         format!(
             "WITH recentes AS (
                 SELECT id FROM tasks WHERE status = 'completed'
-                  AND ifnull(json_extract(data, '$.chat'), 0) = 0
                   AND ifnull(json_extract(data, '$.asking'), 0) = 0
+                  AND ifnull(json_extract(data, '$.chat_kind'), 'panel') = 'panel'
                 ORDER BY coalesce(json_extract(data, '$.finished_at'), created_at) DESC, id DESC LIMIT 5
              ), pendentes AS (
                 SELECT id FROM tasks WHERE status IN {UNSETTLED} OR status = 'review'
                 UNION ALL SELECT id FROM tasks WHERE json_extract(data, '$.asking') = 1
                 UNION ALL SELECT id FROM tasks WHERE status = 'failed'
                   AND id NOT IN (SELECT json_extract(data, '$.retry_of') FROM tasks
-                      WHERE json_extract(data, '$.retry_of') IS NOT NULL AND ifnull(json_extract(data, '$.chat'), 0) = 0)
+                      WHERE json_extract(data, '$.retry_of') IS NOT NULL)
              )
              SELECT data FROM tasks WHERE id IN (SELECT id FROM pendentes UNION ALL SELECT id FROM recentes)
-               AND ifnull(json_extract(data, '$.chat'), 0) = 0
+               AND ifnull(json_extract(data, '$.chat_kind'), 'panel') = 'panel'
              ORDER BY created_at DESC, id DESC"
         )
     }
@@ -2637,21 +2638,24 @@ mod tests {
         reenvio.retry_of = Some(falha.id);
         let mut chat = antiga("running");
         chat.spec.chat = true;
+        let mut ajuda = antiga("running");
+        ajuda.spec.chat = true;
+        ajuda.spec.chat_kind = crate::model::ChatKind::Help;
         let espera = antiga("running");
         let revisao = antiga("review");
         let pendente = antiga("failed");
-        for t in [&pergunta, &falha, &reenvio, &chat, &espera, &revisao, &pendente] {
+        for t in [&pergunta, &falha, &reenvio, &chat, &ajuda, &espera, &revisao, &pendente] {
             store.save_task(t).unwrap();
         }
         for _ in 0..60 {
             store.save_task(&task("2026-02-01T00:00:00Z", "codex", None, "completed", 0.)).unwrap();
         }
         let ids: Vec<_> = store.dashboard_tasks().unwrap().into_iter().map(|t| t.id).collect();
-        assert_eq!(ids.len(), 9);
-        for t in [pergunta, espera, revisao, pendente] {
+        assert_eq!(ids.len(), 10);
+        for t in [pergunta, chat, espera, revisao, pendente] {
             assert!(ids.contains(&t.id));
         }
-        for t in [chat, falha, reenvio] {
+        for t in [ajuda, falha, reenvio] {
             assert!(!ids.contains(&t.id));
         }
     }
@@ -2950,7 +2954,7 @@ mod tests {
         let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {}", Store::dashboard_sql())).unwrap();
         let plan = stmt.query_map([], |row| row.get::<_, String>(3)).unwrap()
             .collect::<rusqlite::Result<Vec<_>>>().unwrap();
-        for name in ["tasks_asking", "tasks_retry", "tasks_recent"] {
+        for name in ["tasks_asking", "tasks_retry", "tasks_recent_all"] {
             assert!(plan.iter().any(|step| step.contains(name)), "{name}: {plan:?}");
         }
         assert!(!plan.iter().any(|step| step == "SCAN tasks"), "{plan:?}");

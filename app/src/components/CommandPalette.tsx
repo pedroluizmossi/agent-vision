@@ -34,8 +34,8 @@ import { toast } from "@ui-sdk/react/toast";
 import { AGENT_LABEL, api, isSettled, type Task } from "@/api";
 import { taskName } from "@/lib/task-name";
 import { StatusBadge } from "@/components/StatusBadge";
-import { conversationRoute } from "@/lib/chats";
-import { useProjects, useTasks, useTemplates } from "@/lib/daemon";
+import { conversationRoute, isUserChat } from "@/lib/chats";
+import { useChats, useProjects, useTasks, useTemplates } from "@/lib/daemon";
 import { useWorkIndex } from "@/lib/planned-work";
 import { useUserSettings } from "@/lib/settings-context";
 import { cx } from "@/lib/cx";
@@ -98,7 +98,9 @@ export function CommandPalette() {
   const work = useWorkIndex(showWork && open).items;
   const { launch } = useLaunchTemplate();
   const idQuery = taskIdQuery(query);
-  const recent = useMemo(() => tasks.filter((task) => !task.parent_id).slice(0, RECENT_TASKS), [tasks]);
+  const chats = useChats(open).data;
+  const recent = useMemo(() => [...tasks.filter((task) => !task.parent_id), ...(chats ?? []).filter(isUserChat)]
+    .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, RECENT_TASKS), [tasks, chats]);
 
   useDialogAction("help.shortcuts", () => setHelpOpen(true));
   useDialogAction("palette.open", () => {
@@ -118,7 +120,10 @@ export function CommandPalette() {
       // O diálogo da paleta precisa fechar antes que outro diálogo modal abra.
       setTimeout(() => runAction(id, undefined, "palette"), 0);
     } else if (kind === "project") void navigate({ to: "/projects/$projectId", params: { projectId: id } });
-    else if (kind === "task") void navigate({ to: "/tasks/$taskId", params: { taskId: id } });
+    else if (kind === "task") {
+      const task = recent.find((other) => other.id === id);
+      void navigate({ to: task ? conversationRoute(task) : "/tasks/$taskId", params: { taskId: id } });
+    }
     else if (kind === "work") {
       const [projectId, item] = id.split("/");
       if (projectId && item) void navigate({ to: "/board/$projectId", params: { projectId }, search: (s) => ({ ...s, view: "plan", item }) });

@@ -864,6 +864,9 @@ pub struct TaskSummary {
     pub agent: AgentKind,
     pub prompt: String,
     pub cwd: String,
+    /// Conversa do Chat: o app abre a tela dela em `/chat`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chat: bool,
     #[serde(default)]
     pub role: Option<String>,
     #[serde(default)]

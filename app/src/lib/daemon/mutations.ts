@@ -3,7 +3,7 @@ import { api, ApiError, type AgentKind, type AnnotateBody, type Autonomy, type C
 import { clearDraft, taskDraftScope } from "@/lib/drafts";
 import { forgetWorkspace } from "@/lib/task-workspace";
 import { CONVERSATION_META } from "@/lib/project-conversation";
-import { USER_CHATS } from "@/lib/chats";
+import { CHAT_SUBTASKS, USER_CHATS, isChatSubtask } from "@/lib/chats";
 import { keys } from "./cache";
 import { upsertTask, removeTask, addTask } from "./task-sync";
 
@@ -96,6 +96,16 @@ export function useProjectChats(projectId: string) {
     queryKey: keys.projectChats(projectId),
     queryFn: () => api.tasks(PROJECT_CHATS, undefined, { ...USER_CHATS, project: projectId }),
   });
+}
+
+/** Quantas subtarefas de chats o app acompanha: as mais novas, de todos os projetos numa consulta só. */
+const RECENT_CHAT_SUBTASKS = 200;
+
+const onlySubtasks = (tasks: Task[]) => tasks.filter(isChatSubtask);
+
+/** As subtarefas recentes dos chats do usuário, para a lateral e o "Aguardando você". */
+export function useChatSubtasks() {
+  return useQuery({ queryKey: keys.chatSubtasks, queryFn: () => api.tasks(RECENT_CHAT_SUBTASKS, undefined, CHAT_SUBTASKS), select: onlySubtasks });
 }
 
 export function usePromoteChat() {

@@ -80,6 +80,19 @@ test("paleta de comandos abre as páginas dos projetos e tarefas recentes", asyn
   await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${task.id}`));
 });
 
+test("os chats entram nas conversas recentes da paleta e abrem no Chat", async () => {
+  setupDaemon();
+  const chat: Task = { ...task, id: "c0ffee00-2222-3333-4444-555555555555", prompt: "onde fica o login?", chat: true };
+  vi.spyOn(api, "tasks").mockImplementation(async (_limit, _before, filter) => (filter?.chat ? [chat] : [task]));
+  vi.spyOn(api, "task").mockImplementation(async (id) => (id === chat.id ? chat : task));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const router = renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Paleta de comandos" }));
+  const palette = within(await screen.findByRole("dialog", { name: "Paleta de comandos" }));
+  fireEvent.click(await palette.findByRole("option", { name: /onde fica o login/ }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/chat/${chat.id}`));
+});
+
 test("atalhos de uma tecla navegam, mostram a ajuda e podem ser desligados", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));

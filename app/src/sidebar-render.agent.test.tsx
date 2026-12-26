@@ -1,17 +1,18 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import type { ReactElement } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type Project, type Task } from "@/api";
 import { resetSidebarState } from "@/lib/sidebar-state";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
-// Cada linha da barra desenha um `SidebarRow`: os títulos aqui dizem quais foram refeitas.
+// Cada linha da barra desenha um `SidebarRow`: o pedido de cada uma diz quais foram refeitas.
 const drawn = vi.hoisted(() => [] as unknown[]);
 vi.mock("@/components/SidebarRow", async (original) => {
   const { SidebarRow } = await original<typeof import("@/components/SidebarRow")>();
-  return { SidebarRow: (props: Parameters<typeof SidebarRow>[0]) => { drawn.push(props.title); return <SidebarRow {...props} />; } };
+  return { SidebarRow: (props: Parameters<typeof SidebarRow>[0]) => { drawn.push((props.mark as ReactElement<{ task?: Task }>).props.task?.prompt); return <SidebarRow {...props} />; } };
 });
 
 const app: Project = { id: "p1", name: "app", path: "/app", created_at: "2026-11-24T00:00:00Z" };

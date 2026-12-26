@@ -9,6 +9,7 @@ import { toast } from "@ui-sdk/react/toast";
 import { FileDiffIcon, GitMergeIcon, MinusIcon, RefreshCwIcon, RotateCcwIcon, SendIcon } from "lucide-react";
 import { AGENT_LABEL, type Task, type WorktreeCheck } from "@/api";
 import type { BoardFilter } from "@/lib/board";
+import { conversationRoute } from "@/lib/chats";
 import { cx } from "@/lib/cx";
 import { useBoardColumn, useMergeWorktree, useRetryTask, useSendMessage, useTasks, useWorktreeChecks } from "@/lib/daemon";
 import { basename } from "@/lib/format";
@@ -35,10 +36,10 @@ export function ReviewPanel() {
   const { t } = useTranslation();
   const { countSubtasks, reviewFailures } = useUserSettings();
   const roots = countSubtasks ? undefined : true;
-  const all: BoardFilter = { period: "all", roots };
+  const all: BoardFilter = { period: "all", roots, chats: true };
   const review = useBoardColumn(all, "review", PAGE);
   const blocked = useBoardColumn(all, "blocked", PAGE);
-  const failed = useBoardColumn({ period: reviewFailures === "week" ? "week" : "day", roots }, "failed", PAGE);
+  const failed = useBoardColumn({ period: reviewFailures === "week" ? "week" : "day", roots, chats: true }, "failed", PAGE);
   const tasks = useTasks();
   const checks = useWorktreeChecks();
   const [reviewing, setReviewing] = useState<string | null>(null);
@@ -126,7 +127,7 @@ function TaskLink({ task, children, extra }: { task: Task; children?: ReactNode;
   // Como no resto do app: a preferência "Custo mostrado" (assinatura, equivalente da API) vale aqui também.
   const spent = costText(taskParts(task), useCostDisplay());
   return (
-    <TaskMenu task={task} extra={extra}><Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} className="hover:bg-muted/60 flex min-w-0 flex-col gap-0.5 rounded-md px-1 py-0.5 no-underline">
+    <TaskMenu task={task} extra={extra}><Link to={conversationRoute(task)} params={{ taskId: task.id }} search={(s) => s} className="hover:bg-muted/60 flex min-w-0 flex-col gap-0.5 rounded-md px-1 py-0.5 no-underline">
       <span className="truncate text-sm">{taskName(task)}</span>
       <span className="text-muted-fg flex min-w-0 flex-wrap items-center gap-x-2 text-xs">
         <span>{AGENT_LABEL[task.agent]}</span>

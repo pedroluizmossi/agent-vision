@@ -105,6 +105,7 @@ export {
   useProjectConversations,
   useChats,
   useProjectChats,
+  useChatSubtasks,
   usePromoteChat,
   useRetryTask,
   useTaskTree,

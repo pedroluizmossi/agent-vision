@@ -283,3 +283,18 @@ test("uma dispensa gravada não esconde a tarefa que espera permissão", async (
   renderAt();
   await screen.findByRole("button", { name: "1 aguardando você" });
 });
+
+test("a falha de um chat e a revisão do que ele delegou também esperam você", async () => {
+  tasks = [];
+  const failed = { ...chat, asking: false, summary: null, status: "failed" as const, prompt: "chat que falhou" };
+  const review = { ...chat, id: "88888888-2222-3333-4444-555555555555", asking: false, summary: null, status: "review" as const,
+    prompt: "parte delegada", parent_id: failed.id, root_id: failed.id };
+  vi.mocked(api.tasks).mockImplementation(async (_limit, _before, filter) =>
+    !filter?.chat ? [] : filter.roots === false ? [review] : [failed]);
+  chats = [failed, review];
+  const router = renderAt();
+  await openInbox("2 aguardando você");
+  expect(await screen.findByRole("button", { name: "Abrir parte delegada" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Abrir chat que falhou" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/chat/${failed.id}`));
+});

@@ -79,6 +79,8 @@ export const keys = {
   conversations: (projectId: string) => ["project-conversations", projectId] as const,
   /** Chats do usuário abertos na pasta de um projeto (`lib/chats.ts`). */
   projectChats: (projectId: string) => ["project-chats", projectId] as const,
+  /** O que os chats do usuário delegaram, de todos os projetos. */
+  chatSubtasks: ["chat-subtasks"] as const,
   /** Bots: tudo debaixo de `BOTS_KEY`, para uma mutação reler o bot inteiro. */
   bots: BOTS_KEY,
   bot: (id: string) => [...BOTS_KEY, id] as const,
