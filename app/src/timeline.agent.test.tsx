@@ -110,35 +110,67 @@ test("a linha do tempo mostra os passos, a duração de cada um e o resumo por f
   expect(screen.queryByRole("switch", { name: "Detalhes técnicos" })).toBeNull();
   expect(localStorage.getItem("av.taskView")).toBe('"timeline"');
 
-  const total = screen.getByText("Duração total").nextElementSibling!;
-  expect(total.textContent).toMatch(/23\s*s/);
-  expect(screen.getByText("Chamadas de ferramenta").nextElementSibling!.textContent).toBe("3");
-  expect(screen.getByText("Ferramenta mais lenta").nextElementSibling!.textContent).toMatch(/Bash · 12\s*s.*pnpm test/);
-  const tools = screen.getByRole("region", { name: "Ferramentas mais usadas" });
+  expect(screen.getByText(/^23\s*s trabalhando$/)).toBeTruthy();
+  expect(screen.getByText(/^Ferramentas mais usadas · 3 chamadas$/)).toBeTruthy();
+  expect(screen.getByText(/^Ferramenta mais lenta/).textContent).toMatch(/Bash · 12\s*s.*pnpm test/);
+  const tools = screen.getByRole("list", { name: "Ferramentas mais usadas" });
   expect(within(tools).getByText("Bash").parentElement!.textContent).toMatch(/2 chamadas · 16\s*s/);
   expect(within(tools).getByText("Read").parentElement!.textContent).toMatch(/1 chamada · 1\s*s/);
 
-  const rows = within(grid).getAllByRole("row").slice(1);
+  const [turn, ...rows] = within(grid).getAllByRole("row").slice(1);
+  expect(turn!.getAttribute("aria-expanded")).toBe("true");
+  expect(turn!.textContent).toMatch(/corrija o teste.*23\s*s.*5 passos.*1 erro.*0,12/);
   expect(rows.map((row) => within(row).getByRole("rowheader").textContent)).toEqual([
-    expect.stringContaining("Você"),
     expect.stringContaining("Read"),
     expect.stringContaining("Bash"),
     expect.stringContaining("Bash"),
     expect.stringContaining("Resposta"),
     expect.stringContaining("Resultado"),
   ]);
-  const failing = rows[2];
+  const failing = rows[1]!;
   expect(within(failing).getByText("pnpm test")).toBeTruthy();
-  expect(within(failing).getByText(/^\+4/)).toBeTruthy();
-  expect(failing.querySelector("[data-slot='waterfall-bar']")!.className).toContain("before:bg-failed");
-  expect(within(failing).getByRole("gridcell", { name: /dura 12\s*s/ })).toBeTruthy();
+  expect(failing.title).toMatch(/^Começou às /);
+  const bar = within(failing).getByRole("gridcell", { name: /dura 12\s*s/ }).firstElementChild as HTMLElement;
+  expect(bar.className).toContain("bg-failed");
+  // É o passo mais longo do turno: enche a coluna.
+  expect(bar.style.width).toBe("100%");
 
   await act(async () => {
     fireEvent.click(screen.getByRole("switch", { name: "Só ferramentas" }));
   });
-  const onlyTools = within(grid).getAllByRole("row").slice(1);
-  expect(onlyTools).toHaveLength(3);
-  expect(within(grid).queryByText("Você")).toBeNull();
+  expect(within(grid).getAllByRole("row").slice(2)).toHaveLength(3);
+  expect(within(grid).queryByText("Resposta")).toBeNull();
+});
+
+test("só o último turno começa aberto, e cada um abre e fecha com o clique ou o teclado", async () => {
+  const second = [
+    { type: "user_message", text: "agora publique", ts: at(start, 600) },
+    { type: "tool_call", id: "p1", name: "Bash", input: { command: "cd /tmp/x && git push" }, ts: at(start, 601) },
+    { type: "tool_result", id: "p1", output: "", is_error: false, ts: at(start, 601.2) },
+    { type: "tool_call", id: "p2", name: "Read", input: { file_path: "b.ts" }, ts: at(start, 602) },
+    { type: "tool_result", id: "p2", output: "", is_error: false, ts: at(start, 602.1) },
+  ].map((e, i) => ({ ...e, task_id: task.id, seq: 20 + i }) as TaskEvent);
+  vi.spyOn(api, "events").mockResolvedValue([...eventsFrom(start, true), ...second]);
+  renderApp();
+  const grid = await openTimeline();
+  const row = (label: string) => within(grid).getByText(label).closest<HTMLElement>("[role='row']")!;
+
+  expect(row("corrija o teste").getAttribute("aria-expanded")).toBe("false");
+  expect(within(grid).queryByText("pnpm test")).toBeNull();
+  // A pasta do começo do comando sai do resumo.
+  expect(row("git push")).toBeTruthy();
+
+  await act(async () => { fireEvent.click(row("corrija o teste")); });
+  expect(row("corrija o teste").getAttribute("aria-expanded")).toBe("true");
+  expect(row("pnpm test")).toBeTruthy();
+  await act(async () => { fireEvent.keyDown(row("corrija o teste"), { key: "Enter" }); });
+  expect(within(grid).queryByText("pnpm test")).toBeNull();
+
+  await act(async () => { fireEvent.click(screen.getByRole("switch", { name: "Agrupar rápidos" })); });
+  expect(within(grid).queryByText("git push")).toBeNull();
+  await act(async () => { fireEvent.click(row("2 rápidos")); });
+  expect(row("git push").getAttribute("aria-level")).toBe("3");
+  expect(localStorage.getItem("av.timelineGroup")).toBe("true");
 });
 
 test("um agent alterna para a linha do tempo pelos controles nomeados", async () => {
@@ -190,7 +222,7 @@ test("a chamada que espera o comando ao lado aparece na fila, e não em andament
   expect(within(grid).getAllByTitle(/^em andamento/)).toHaveLength(1);
 });
 
-test("a troca de modelo entre turnos aparece com os dois nomes, no horário contado do primeiro turno", async () => {
+test("a troca de modelo entre turnos aparece com os dois nomes, no turno em que ela aconteceu", async () => {
   const second = [
     { type: "user_message", text: "continue", ts: at(start, 60) },
     { type: "session_started", session_id: "s1", model: "claude-opus-5-6", ts: at(start, 61) },
@@ -205,8 +237,8 @@ test("a troca de modelo entre turnos aparece com os dois nomes, no horário cont
 
   const row = within(grid).getByText("Opus 5.5 → Opus 5.6").closest<HTMLElement>("[role='row']")!;
   expect(within(row).getByText("Modelo")).toBeTruthy();
-  expect(within(row).getByText(/^\+1 min/)).toBeTruthy();
-  expect(within(grid).getByText("src/a.test.ts").closest<HTMLElement>("[role='row']")!.textContent).toMatch(/\+2/);
+  // O turno anterior começa fechado, e o novo conta desde o pedido dele.
+  expect(within(grid).queryByText("src/a.test.ts")).toBeNull();
 });
 
 test("mostra quem cancelou, a nova tentativa, a compactação e a mudança de opções", async () => {
