@@ -12,7 +12,7 @@ import type { UserSettings } from "@/lib/user-settings";
 import type { CustomProps } from "./settings/custom";
 
 const labels = {
-  environment: "chat.env", github: "githubLinks.title", usage: "chat.contextCost", changes: "chat.changes", servers: "chat.servers",
+  environment: "chat.env", github: "taskLinks.title", usage: "chat.contextCost", changes: "chat.changes", servers: "chat.servers",
   tree: "task.tree.label", subagents: "chat.subagents", background: "chat.background", tools: "taskTools.title", mcp: "taskMcp.title", notes: "task.notes",
 };
 

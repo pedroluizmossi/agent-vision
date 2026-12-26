@@ -423,18 +423,18 @@ impl Manager {
         }
     }
 
-    /// As leituras das integrações: consultam o `gh` e o `az`, que já têm o login. O que vem de um item é texto de
+    /// As leituras das integrações: consultam o provedor, com o login que ele já tem. O que vem de um item é texto de
     /// terceiros, e sai marcado assim.
     async fn assistant_integrations(&self, task: Uuid, tool: &str, arguments: &Value) -> Result<String> {
         let (mgr, wanted) = (self.clone(), text(arguments, "project").map(str::to_owned));
-        let (settings, project) = super::blocking_op(move || {
+        let project = super::blocking_op(move || {
             mgr.assistant_conversation(task)?;
             let projects = mgr.projects()?;
             let project = match &wanted {
                 Some(wanted) => Some(mgr.assistant_project(&projects, wanted)?.clone()),
                 None => None,
             };
-            Ok((mgr.integration_settings()?, project))
+            Ok(project)
         })
         .await?;
         let integrations = self.integrations();
@@ -445,15 +445,18 @@ impl Manager {
         Ok(pretty(&match tool {
             "integrations" => {
                 let sources = match &project {
-                    Some(project) => Some(integrations.sources(target(project), &settings).await.map_err(failed)?),
+                    Some(project) => Some(integrations.sources(target(project)).await.map_err(failed)?),
                     None => None,
                 };
-                json!({ "settings": settings, "clis": integrations.status(), "project": project.map(|p| p.name), "sources": sources })
+                let providers: Vec<Value> = self.inner.providers.all().iter()
+                    .map(|p| json!({ "provider": p.id, "name": p.label, "plugin": p.plugin, "enabled": p.enabled, "capabilities": p.capabilities, "cli": p.cli }))
+                    .collect();
+                json!({ "providers": providers, "project": project.map(|p| p.name), "sources": sources })
             }
             "work_items" => {
                 let project = project.as_ref().ok_or_else(needs_project)?;
                 let provider = required(arguments, "provider")?.parse::<ProviderId>().map_err(invalid)?;
-                let items = integrations.list(target(project), provider, &settings, text(arguments, "query"), false).await.map_err(failed)?;
+                let items = integrations.list(target(project), provider, Default::default(), text(arguments, "query"), false).await.map_err(failed)?;
                 let rows: Vec<Value> = items
                     .iter()
                     .take(MAX_TASKS)
@@ -464,7 +467,7 @@ impl Manager {
             _ => {
                 let project = project.as_ref().ok_or_else(needs_project)?;
                 let provider = required(arguments, "provider")?.parse::<ProviderId>().map_err(invalid)?;
-                let item = integrations.get(target(project), provider, &settings, required(arguments, "id")?).await.map_err(failed)?;
+                let item = integrations.get(target(project), provider, required(arguments, "id")?).await.map_err(failed)?;
                 let comments: Vec<Value> = item.comments.iter().rev().take(10).rev().map(|c| serde_json::to_value(c).unwrap_or_default()).collect();
                 json!({
                     "note": NOTE, "id": item.id, "title": item.title, "kind": item.kind, "state": item.state, "url": item.url,

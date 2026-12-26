@@ -205,8 +205,8 @@ impl Manager {
         let partial = target.with_file_name(format!("{PARTIAL}{id}"));
         let (keep_mirror, keep_partial) = (Discard(Some(mirror.clone())), Discard(Some(partial.clone())));
 
-        let gh = self.inner.integrations.github_cli();
-        git_remote::mirror(job, &source, branch.as_deref(), recent, &mirror, gh.as_deref()).await?;
+        let helper = self.inner.providers.git_helper(&source.host);
+        git_remote::mirror(job, &source, branch.as_deref(), recent, &mirror, helper.as_deref()).await?;
         git_remote::checkout(job, &mirror, branch.as_deref(), &partial).await?;
         job.check_cancelled()?;
 
@@ -247,8 +247,8 @@ impl Manager {
                     "a cópia que o agent-vision usa para falar com o remoto sumiu; atualize pelo git na pasta do projeto".into(),
                 ));
             }
-            let gh = manager.inner.integrations.github_cli();
-            git_remote::refresh(&job, &source, &mirror, gh.as_deref()).await?;
+            let helper = manager.inner.providers.git_helper(&source.host);
+            git_remote::refresh(&job, &source, &mirror, helper.as_deref()).await?;
             job.check_cancelled()?;
             let report = blocking_op(move || {
                 let busy = manager.working_in(&path)?;

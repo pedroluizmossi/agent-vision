@@ -18,6 +18,8 @@ use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 use av_core::Autonomy;
+use av_core::integrations::ProviderId;
+use av_core::providers::{Capability, ItemFeatures, ProviderInfo, UrlRules, rules};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -66,7 +68,32 @@ struct RawManifest {
     #[serde(default)]
     contributes: RawContributes,
     #[serde(default)]
+    provides: Option<RawProvides>,
+    #[serde(default)]
     permissions: RawPermissions,
+}
+
+/// `[provides]`: o provedor que o plugin é, e o que ele atende (`docs/referencia/provedores.md`).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawProvides {
+    #[serde(default)]
+    provider: Option<String>,
+    label: String,
+    capabilities: Vec<Capability>,
+    /// A chave da configuração com os hosts do usuário, separados por vírgula.
+    #[serde(default)]
+    extra_hosts: Option<String>,
+    #[serde(default)]
+    work_items: ItemFeatures,
+    #[serde(default)]
+    remotes: Vec<rules::RemoteRule>,
+    #[serde(default)]
+    links: Vec<rules::LinkRule>,
+    #[serde(default)]
+    places: Vec<rules::PlaceRule>,
+    #[serde(default)]
+    creators: Vec<rules::CreatorRule>,
 }
 
 #[derive(Deserialize, Default)]
@@ -115,6 +142,9 @@ pub struct Manifest {
     /// Como está no manifesto (o que o usuário aprova e vê na tela).
     pub command: Vec<String>,
     pub contributes: Contributes,
+    /// O provedor que o plugin é, também quando o manifesto só tem o `contributes.work_items` antigo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provides: Option<Provides>,
     pub permissions: Permissions,
     /// Programa do `command[0]` resolvido (links seguidos): o que o hospedeiro executa.
     #[serde(skip)]
@@ -146,6 +176,48 @@ pub struct Contributes {
 pub struct WorkItemsContribution {
     /// Nome da fonte na tela (até [`MAX_SOURCE_LABEL`] caracteres).
     pub label: String,
+}
+
+/// O provedor de um plugin, já conferido.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Provides {
+    pub provider: ProviderId,
+    pub label: String,
+    pub capabilities: Vec<Capability>,
+    #[serde(skip)]
+    pub extra_hosts: Option<String>,
+    #[serde(skip)]
+    pub work_items: ItemFeatures,
+    #[serde(skip)]
+    pub rules: UrlRules,
+    /// `account/test` diz a conta sem depender da configuração.
+    #[serde(skip)]
+    pub reports_account: bool,
+}
+
+impl Provides {
+    /// Como o core o vê, com os hosts que o usuário acrescentou na configuração.
+    pub fn info(&self, plugin: &str, config: &Map<String, Value>, enabled: bool) -> ProviderInfo {
+        let hosts = self.extra_hosts.as_ref().and_then(|key| config.get(key)).and_then(Value::as_str).unwrap_or_default();
+        let hosts: Vec<String> = hosts.split(',').map(|h| h.trim().to_ascii_lowercase()).filter(|h| !h.is_empty()).collect();
+        ProviderInfo {
+            id: self.provider.clone(),
+            plugin: plugin.to_owned(),
+            label: self.label.clone(),
+            capabilities: self.capabilities.clone(),
+            enabled,
+            official: false,
+            cli: None,
+            work_items: self.work_items.clone(),
+            rules: self.rules.clone().with_hosts(&hosts),
+        }
+    }
+
+    /// O domínio em que o login é conferido.
+    pub fn login_host(&self) -> String {
+        let host = self.rules.remotes.first().map(|r| r.host.clone()).unwrap_or_default();
+        if self.reports_account { format!("api.{host}") } else { host }
+    }
 }
 
 /// Teto do rótulo da fonte de work items.
@@ -217,12 +289,11 @@ pub fn load_as(dir: &Path, folder: Option<&str>, is_known_scope: &dyn Fn(&str) -
 
     let permissions = check_permissions(raw.permissions, is_known_scope)?;
 
+    if super::embedded::get(&raw.id).is_some() {
+        return Err(format!("o id `{}` é de um plugin que já vem com o app", raw.id));
+    }
     let work_items = match raw.contributes.work_items {
         Some(w) => {
-            // As embutidas têm o mesmo espaço de ids (`azure_devops` não cabe num id de plugin).
-            if raw.id == av_core::integrations::ProviderId::GITHUB {
-                return Err("um plugin com o id `github` não pode ser fonte de work items (é o id da integração embutida)".into());
-            }
             Some(WorkItemsContribution { label: clean_line("contributes.work_items.label", &w.label, MAX_SOURCE_LABEL)? })
         }
         None => None,
@@ -235,6 +306,22 @@ pub fn load_as(dir: &Path, folder: Option<&str>, is_known_scope: &dyn Fn(&str) -
             Some(SettingsSchema::parse(&text)?)
         }
         None => None,
+    };
+
+    let provides = match (raw.provides, &work_items) {
+        (Some(_), Some(_)) => return Err("use `[provides]` ou `contributes.work_items`, não os dois".into()),
+        (Some(p), None) => Some(check_provides(&raw.id, p, false)?),
+        // A forma antiga: só a capacidade de itens, para todo projeto.
+        (None, Some(w)) => Some(Provides {
+            provider: ProviderId::new(raw.id.clone())?,
+            label: w.label.clone(),
+            capabilities: vec![Capability::WorkItems],
+            extra_hosts: None,
+            work_items: ItemFeatures::default(),
+            rules: UrlRules::default(),
+            reports_account: false,
+        }),
+        (None, None) => None,
     };
 
     Ok(Manifest {
@@ -251,9 +338,63 @@ pub fn load_as(dir: &Path, folder: Option<&str>, is_known_scope: &dyn Fn(&str) -
             settings: raw.contributes.settings,
             work_items,
         },
+        provides,
         permissions,
         program,
         settings_schema,
+    })
+}
+
+fn check_provides(id: &str, raw: RawProvides, official: bool) -> Result<Provides, String> {
+    let provider = raw.provider.unwrap_or_else(|| id.to_owned());
+    // Um provedor com o id de outro receberia as tarefas e os vínculos dele.
+    if !official && provider != id {
+        return Err("`provides.provider` precisa ser o id do plugin".into());
+    }
+    if raw.capabilities.is_empty() {
+        return Err("`provides.capabilities` precisa ter pelo menos uma capacidade".into());
+    }
+    let mut capabilities = raw.capabilities;
+    capabilities.dedup();
+    // O login do git é um comando que roda como o usuário, fora do sandbox.
+    if !official && capabilities.contains(&Capability::GitAuth) {
+        return Err("`git_auth` só vale para os plugins que vêm com o app".into());
+    }
+    if raw.work_items.filters.iter().any(|f| !matches!(f.as_str(), "mine" | "sprint")) || raw.work_items.closed_states.len() > MAX_OPTIONS {
+        return Err("`provides.work_items` tem um filtro desconhecido ou estados demais".into());
+    }
+    let rules = UrlRules { remotes: raw.remotes, links: raw.links, places: raw.places, creators: raw.creators };
+    if !official {
+        rules.validate()?;
+    }
+    let reports_account = capabilities.contains(&Capability::Account) && capabilities.contains(&Capability::GitAuth);
+    Ok(Provides {
+        provider: ProviderId::new(provider)?,
+        label: clean_line("provides.label", &raw.label, MAX_SOURCE_LABEL)?,
+        capabilities,
+        extra_hosts: raw.extra_hosts,
+        work_items: raw.work_items,
+        rules,
+        reports_account,
+    })
+}
+
+/// O manifesto de um plugin compilado com o daemon: mesmo formato, sem pasta nem programa.
+pub(crate) fn embedded(text: &str, schema: &str) -> Result<Manifest, String> {
+    let raw: RawManifest = toml::from_str(text).map_err(|e| e.to_string())?;
+    let provides = raw.provides.map(|p| check_provides(&raw.id, p, true)).transpose()?;
+    Ok(Manifest {
+        name: raw.name,
+        version: raw.version,
+        api: raw.api,
+        description: raw.description,
+        command: raw.command,
+        contributes: Contributes { actions: Vec::new(), events: false, tools: false, settings: raw.contributes.settings, work_items: None },
+        provides,
+        permissions: Permissions { network: false, scopes: Vec::new(), max_autonomy: None },
+        program: PathBuf::new(),
+        settings_schema: Some(SettingsSchema::parse(schema)?),
+        id: raw.id,
     })
 }
 

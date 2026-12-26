@@ -6,25 +6,24 @@ resultado funcionam igual ao GitHub e estão descritos em [GitHub](github.md#del
 
 ## Requisitos
 
-O daemon usa a CLI oficial `az` com a extensão `azure-devops`, com o login que você já tem nela
-(`az login` ou `az devops login`); ele não guarda token nenhum. `GET /api/system/tools`, usado pelo diálogo de
-Configurações, mostra a versão, a conta e se a extensão está instalada.
+O login é o que você já tem no `az`: rode `az login` uma vez. O daemon pede ao `az` um token do Azure DevOps, usa só nos pedidos à sua
+organização e não o grava. A extensão `azure-devops` não é necessária.
 
-```sh
-az extension add --name azure-devops
-az login
-```
+Para usar um token pessoal, defina `AZURE_DEVOPS_EXT_PAT` no ambiente do daemon. Ele vale antes do `az login`; se o serviço o recusar
+(um token vencido), o daemon passa ao login do `az`. Com mais de um tenant no `az`, ele acha o da organização. O token que o `az devops login`
+guarda no chaveiro não é lido.
 
 ## Configuração
 
-Em **Configurações → GitHub e Azure DevOps → Azure DevOps**:
+O Azure DevOps é um [plugin que já vem com o app](../plugins.md#os-que-já-vêm-com-o-app), ligado de início. Em **Configurações →
+Integrações → Azure DevOps**, abra **Configurações**:
 
-- Cole a URL do board, por exemplo `https://dev.azure.com/org/Projeto/_boards/board/t/Time/Stories`:
-  organização, projeto, time e nível do backlog são preenchidos.
-- **só atribuídos a mim** e **só a sprint atual**.
-- **Testar conexão** confere a CLI e o login com o que está na tela, antes de salvar.
+- Cole o **Link do board**, por exemplo `https://dev.azure.com/org/Projeto/_boards/board/t/Time/Stories`. Ele vale para a organização, o
+  projeto e o time, mesmo com os campos de baixo preenchidos. O nível do backlog do endereço vale com **O do link, ou todos**.
+- **Só os atribuídos a mim** e **Só a sprint atual do time**.
+- **Testar conexão** confere o login com o que está na tela, antes de salvar.
 
-A configuração fica no SQLite do daemon (tabela `settings`, chave `integrations`).
+A configuração fica no SQLite do daemon (tabela `settings`, chave `plugin:azure-devops`).
 
 ## Board configurado ou remote
 
@@ -36,20 +35,19 @@ A configuração fica no SQLite do daemon (tabela `settings`, chave `integration
 
 A lista segue o board do time:
 
-- as áreas do time (`az boards area team list`);
+- as áreas do time;
 - o nível do backlog (Stories = categoria de requisitos: User Story, PBI, Requirement ou Issue);
 - os itens não encerrados (fora dos estados Closed, Done, Removed, Completed e Cut), com a coluna do board
   de cada um. Resolved conta como aberto: o item ainda espera verificação ou deploy.
 
 Com o time configurado, o daemon lê também as colunas do board do nível escolhido, na ordem dele (em
-**todos** os níveis, vale o de requisitos), por `az devops invoke` nos recursos `backlogs` e `columns` da
-área `work`. Elas ordenam os painéis do app e ficam guardadas por cinco minutos. Sem time não há board.
+**todos** os níveis, vale o de requisitos). Elas ordenam os painéis do app e ficam guardadas por cinco minutos. Sem time não há board.
 
 Trazer um item para o plano ([GitHub](github.md#trazer-um-item-para-o-plano)) usa, por projeto, o nível
 escolhido para cada tipo (User Story, Bug, Feature, Epic...).
 
-Ao abrir um item, o daemon busca também o pai e os filhos (até 50, numa consulta WIQL por id) e os
-comentários (por `az devops invoke`). Se essas consultas extras falharem, o item vem sem elas. Além do
+Ao abrir um item, o daemon busca também o pai e os filhos (até 50) e os
+comentários. Se essas consultas extras falharem, o item vem sem elas. Além do
 que o GitHub traz, as instruções do Delegar ganham os passos para reproduzir, os critérios de aceite, o
 item pai e os filhos.
 
@@ -60,7 +58,7 @@ com recuo por classe), tabelas, código, links e imagens. O que é texto é esca
 item aparece como foi escrito. Um JSON colado com um item de lista por linha vira um bloco de código. Campo que o
 Azure DevOps já guarda em Markdown não é convertido. É esse Markdown que vai nas instruções do Delegar.
 
-- **Imagem anexada ao item** (`/_apis/wit/attachments/` da organização): o daemon baixa pelo `az`, com o seu login, e
+- **Imagem anexada ao item** (`/_apis/wit/attachments/` da organização): o daemon baixa com o seu login, e
   o app mostra na janela **Work items**. Só png, jpeg, gif, webp e avif, até 10 MB (SVG não, por ser conteúdo de terceiros).
 - **Imagem de outro site** (Zendesk, GitHub...): o daemon também baixa e o app mostra, sem credencial, cookie nem
   `Referer`. Só `https` na porta padrão, só a que está no texto do item, até 10 MB e 20 s, e nunca de um endereço da
@@ -71,9 +69,9 @@ Azure DevOps já guarda em Markdown não é convertido. É esse Markdown que vai
 
 ## Vigia do board
 
-O daemon relê de tempos em tempos a lista de cada board, com o seu login do `az` (padrão: a cada 5 min,
+O daemon relê de tempos em tempos a lista de cada board, com o seu login (padrão: a cada 5 min,
 `AV_WORK_WATCH_SECS`). Projetos que usam o mesmo board dividem a leitura. A mesma vigia vale para os repositórios
-do GitHub, pelo `gh`; fontes de plugin ficam de fora. Comparando com a leitura anterior, ela avisa:
+do GitHub e para as fontes dos outros plugins ligados. Comparando com a leitura anterior, ela avisa:
 
 - item que entrou na lista (novo no board ou atribuído a você) ou que saiu dela (fechado, reatribuído, movido de
   área ou apagado);
@@ -99,5 +97,5 @@ O motivo do bloqueio é um campo criado por cada processo: vale o `Custom.*` com
 "imped", "bloque" ou "block" no nome. Pull requests do Azure Repos abrem direto; nos do GitHub, o Azure DevOps
 não informa o repositório, e o botão abre o item.
 
-O comentário do resultado é publicado com `az boards work-item update --discussion`, e a mudança de
+O comentário do resultado entra na discussão do item, e a mudança de
 estado usa os estados do tipo do item ([Mudar o estado do item](github.md#mudar-o-estado-do-item)).

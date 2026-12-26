@@ -9,13 +9,20 @@
 //!   as ferramentas, e guarda o log ([`logs`]).
 //! - [`rpc`]: o JSON-RPC por linha na entrada e saída padrão do plugin.
 //! - [`bridge`]: o método `api` do plugin, repassado ao roteador do daemon com a identidade dele.
-//! - [`work_items`]: as fontes de work items dos plugins, registradas no `Integrations` do core.
+//! - [`providers`]: os plugins como provedores do core (issues, pull requests, CI...), com o que o manifesto declara em
+//!   `[provides]`.
+//! - [`embedded`]: os oficiais compilados com o daemon (GitHub e Azure DevOps), que rodam sem processo.
+//! - [`http`]: o pedido HTTPS com a credencial que o plugin não vê, e [`files`], os conteúdos por referência.
 //! - [`digest`]: o resumo SHA-256 do conteúdo da pasta (sem `data/`), gravado na aprovação.
 //! - [`dev`]: o que a CLI usa para quem escreve plugins (`av plugin validate`...), público como
 //!   `av_daemon::plugin_dev`.
 
 pub mod extensions;
 mod access;
+pub(crate) mod embedded;
+pub(crate) mod files;
+pub mod http;
+pub(crate) mod providers;
 pub(crate) mod catalog;
 pub(crate) mod integration;
 mod protocol;
@@ -29,7 +36,6 @@ pub mod logs;
 pub mod manifest;
 pub mod registry;
 pub mod rpc;
-pub mod work_items;
 
 pub use manifest::Permissions;
 pub use registry::{LogLine, PluginError, PluginInfo, Registry};

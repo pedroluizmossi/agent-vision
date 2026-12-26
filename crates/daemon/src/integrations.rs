@@ -1,11 +1,10 @@
-//! Rotas das integrações: configuração (tela de configurações) e itens de trabalho dos projetos
-//! (issues do GitHub, work items do Azure DevOps e as fontes dos plugins, `plugins/work_items.rs`): lista,
-//! detalhe, comentário e mudança de estado. O provedor é um id de texto (`ProviderId`); depois de mudar o
-//! estado, o core descarta as listas guardadas da fonte.
+//! Rotas dos provedores (`av_core::providers`): quais há e o que cada um atende, o teste da conexão, o resumo dos
+//! repositórios e os itens de trabalho dos projetos (lista, detalhe, comentário e mudança de estado). A configuração de
+//! um provedor é a do plugin dele (`/api/plugins/{id}/config`).
 
 use std::path::PathBuf;
 
-use av_core::integrations::{IntegrationError, IntegrationSettings, ProjectRef, Provider, ProviderId};
+use av_core::integrations::{Filters, IntegrationError, ProjectRef, ProviderId};
 use av_core::model::WorkItemRef;
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -19,13 +18,45 @@ use crate::AppState;
 use crate::routes::{ApiResult, blocking, error, respond};
 
 #[derive(Deserialize)]
-pub(crate) struct GithubStatusQuery {
+pub(crate) struct StatusQuery {
     #[serde(default)]
     refresh: bool,
 }
 
-pub(crate) async fn github_status(State(s): State<AppState>, Query(q): Query<GithubStatusQuery>) -> Response {
-    respond(s.manager.github_status(q.refresh).await)
+/// O resumo do repositório de cada projeto cujo provedor sabe dizer.
+pub(crate) async fn repo_status(State(s): State<AppState>, Query(q): Query<StatusQuery>) -> Response {
+    respond(s.manager.repo_status(q.refresh).await)
+}
+
+/// O nome antigo da rota, com o campo `github` que ela devolvia.
+pub(crate) async fn github_status(State(s): State<AppState>, Query(q): Query<StatusQuery>) -> ApiResult {
+    let list = s.manager.repo_status(q.refresh).await?;
+    let old: Vec<_> = list.into_iter().map(|p| json!({ "project": p.project, "git": p.git, "github": p.remote })).collect();
+    Ok(Json(old).into_response())
+}
+
+/// Os provedores, ligados ou não, com as capacidades e as regras de endereço de cada um.
+pub(crate) async fn providers(State(s): State<AppState>) -> Response {
+    Json(s.manager.providers().all().as_ref()).into_response()
+}
+
+#[derive(Deserialize)]
+pub(crate) struct TestBody {
+    /// A configuração da tela, ainda não salva. Sem ela, a salva.
+    config: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
+/// Confere o login (e a configuração) de um provedor. Só o token mestre.
+pub(crate) async fn test_provider(State(s): State<AppState>, Path(id): Path<ProviderId>, Json(body): Json<TestBody>) -> ApiResult {
+    use av_core::providers::Capability;
+    let info = s.manager.providers().get(&id).ok_or_else(|| IntegrationError::NotConfigured(id.to_string()))?;
+    if !info.enabled {
+        return Err(IntegrationError::Off(info.label, info.plugin).into());
+    }
+    if !info.offers(Capability::Account) {
+        return Err(IntegrationError::Unsupported(info.label).into());
+    }
+    Ok(Json(crate::plugins::providers::test(&s.plugin_hosts, &info.plugin, body.config).await?).into_response())
 }
 
 /// O projeto (id, pasta e nome), ou a resposta de erro pronta.
@@ -34,15 +65,8 @@ fn project_ref(s: &AppState, id: Uuid) -> ApiResult<ProjectRef> {
     Ok(ProjectRef { id: Some(p.id), path: PathBuf::from(p.path), name: p.name })
 }
 
-/// Projeto e configuração atual.
-fn context(s: &AppState, id: Uuid) -> ApiResult<(ProjectRef, IntegrationSettings)> {
-    let project = project_ref(s, id)?;
-    let settings = s.manager.integration_settings()?;
-    Ok((project, settings))
-}
-
 /// O projeto cadastrado que contém a pasta (o mais específico); fora deles, só a pasta (valem só as
-/// fontes embutidas, que dependem do remote).
+/// fontes que saem do remote).
 fn project_for_dir(s: &AppState, dir: &str) -> ApiResult<ProjectRef> {
     let projects = s.manager.projects()?;
     let path = std::path::Path::new(dir);
@@ -56,17 +80,20 @@ fn project_for_dir(s: &AppState, dir: &str) -> ApiResult<ProjectRef> {
 
 pub(crate) fn integration_error(e: IntegrationError) -> Response {
     let status = match &e {
-        // O app relê as fontes do projeto ao ver este código: o GitHub já não está entre elas.
+        // O app relê as fontes do projeto ao ver este código: esta já não está entre elas.
         IntegrationError::IssuesDisabled(_) => {
             let body = json!({ "error": e.to_string(), "code": "issues_disabled" });
             return (StatusCode::CONFLICT, Json(body)).into_response();
         }
-        IntegrationError::NotConfigured(_) | IntegrationError::Missing(..) | IntegrationError::Invalid(_) => {
-            StatusCode::BAD_REQUEST
+        IntegrationError::NotConfigured(_) | IntegrationError::Invalid(_) | IntegrationError::Unsupported(_) => StatusCode::BAD_REQUEST,
+        IntegrationError::Off(..) => {
+            let body = json!({ "error": e.to_string(), "code": "provider_off" });
+            return (StatusCode::CONFLICT, Json(body)).into_response();
         }
+        IntegrationError::Conflict(_) => StatusCode::CONFLICT,
         IntegrationError::NotFound(_) => StatusCode::NOT_FOUND,
-        // A CLI respondeu com erro: sem login, sem acesso ou fora do ar.
-        IntegrationError::Cli(_) => StatusCode::BAD_GATEWAY,
+        // O serviço respondeu com erro: sem login, sem acesso ou fora do ar.
+        IntegrationError::Service(_) => StatusCode::BAD_GATEWAY,
         IntegrationError::Other(_) => {
             tracing::error!("erro na integração: {e}");
             StatusCode::INTERNAL_SERVER_ERROR
@@ -75,44 +102,22 @@ pub(crate) fn integration_error(e: IntegrationError) -> Response {
     error(status, &e.to_string())
 }
 
-/// Configuração salva e onde estão `gh` e `az`.
-pub(crate) async fn get_settings(State(s): State<AppState>) -> ApiResult {
-    let settings = s.manager.integration_settings()?;
-    Ok(Json(json!({ "settings": settings, "clis": s.integrations.status() })).into_response())
-}
-
-pub(crate) async fn save_settings(State(s): State<AppState>, Json(settings): Json<IntegrationSettings>) -> Response {
-    s.integrations.forget_issues_off();
-    respond(s.manager.save_integration_settings(settings))
-}
-
-#[derive(Deserialize)]
-pub(crate) struct TestBody {
-    provider: Provider,
-    /// A configuração da tela, ainda não salva.
-    settings: IntegrationSettings,
-}
-
-pub(crate) async fn test_connection(State(s): State<AppState>, Json(body): Json<TestBody>) -> ApiResult {
-    Ok(Json(s.integrations.test(body.provider, body.settings).await?).into_response())
-}
-
-/// Fontes de itens que valem para o projeto (pode haver GitHub e Azure DevOps juntos).
+/// Fontes de itens que valem para o projeto (pode haver mais de uma).
 pub(crate) async fn project_sources(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
-    let (project, settings) = context(&s, id)?;
-    Ok(Json(s.integrations.sources(project, &settings).await?).into_response())
+    let project = project_ref(&s, id)?;
+    Ok(Json(s.integrations.sources(project).await?).into_response())
 }
 
 #[derive(Deserialize)]
 pub(crate) struct WorkItemsQuery {
     provider: ProviderId,
     q: Option<String>,
-    /// Ignora a lista guardada (1 minuto) e consulta a CLI de novo.
+    /// Ignora a lista guardada (1 minuto) e consulta a fonte de novo.
     #[serde(default)]
     refresh: bool,
     /// Troca, só nesta consulta, o "atribuídos a mim" da configuração (janela Work Items).
     mine: Option<bool>,
-    /// Troca, só nesta consulta, o "sprint atual" do Azure DevOps (precisa do time configurado).
+    /// Troca, só nesta consulta, o "sprint atual" (a fonte precisa saber o time).
     sprint: Option<bool>,
 }
 
@@ -129,19 +134,10 @@ pub(crate) async fn work_items(
     Path(id): Path<Uuid>,
     Query(q): Query<WorkItemsQuery>,
 ) -> ApiResult {
-    let (project, mut settings) = context(&s, id)?;
-    if let Some(mine) = q.mine {
-        settings.github.assigned_to_me = mine;
-        settings.azure_devops.assigned_to_me = mine;
-    }
-    if let Some(sprint) = q.sprint {
-        if sprint && settings.azure_devops.team.trim().is_empty() {
-            return Err(error(StatusCode::BAD_REQUEST, "a sprint atual depende do time (Configurações → Integrações)").into());
-        }
-        settings.azure_devops.current_sprint = sprint;
-    }
+    let project = project_ref(&s, id)?;
+    let filters = Filters { mine: q.mine, sprint: q.sprint };
     let provider = q.provider.clone();
-    let items = s.integrations.list(project, q.provider, &settings, q.q.as_deref(), q.refresh).await?;
+    let items = s.integrations.list(project, q.provider, filters, q.q.as_deref(), q.refresh).await?;
     let policies = blocking(&s.manager, move |m| m.work_policies(id)).await?;
     let policy = policies.iter().find(|p| p.provider == provider);
     let listed: Vec<_> = items.into_iter()
@@ -161,8 +157,8 @@ pub(crate) async fn work_item_columns(
     Path(id): Path<Uuid>,
     Query(q): Query<ProviderQuery>,
 ) -> ApiResult {
-    let (project, settings) = context(&s, id)?;
-    Ok(Json(s.integrations.columns(project, q.provider, &settings).await?).into_response())
+    let project = project_ref(&s, id)?;
+    Ok(Json(s.integrations.columns(project, q.provider).await?).into_response())
 }
 
 pub(crate) async fn work_item(
@@ -170,8 +166,8 @@ pub(crate) async fn work_item(
     Path((id, item)): Path<(Uuid, String)>,
     Query(q): Query<ProviderQuery>,
 ) -> ApiResult {
-    let (project, settings) = context(&s, id)?;
-    Ok(Json(s.integrations.get(project, q.provider, &settings, &item).await?).into_response())
+    let project = project_ref(&s, id)?;
+    Ok(Json(s.integrations.get(project, q.provider, &item).await?).into_response())
 }
 
 #[derive(Deserialize)]
@@ -187,23 +183,19 @@ pub(crate) async fn work_item_image(
     Path((id, item)): Path<(Uuid, String)>,
     Query(q): Query<ImageQuery>,
 ) -> ApiResult {
-    let (project, settings) = context(&s, id)?;
-    // Anexo da fonte sai por ela, com o login; imagem de fora, direto, se estiver no item.
-    let image = match s.integrations.owns_image(project.clone(), q.provider.clone(), &settings, &item, &q.url).await {
-        Err(e) => Err(e),
-        Ok(true) => s.integrations.image(project, q.provider, &settings, &item, &q.url).await,
-        Ok(false) => match s.integrations.item_text(project, q.provider, &settings, &item).await {
-            Err(e) => Err(e),
-            Ok(text) if !crate::remote_image::mentions(&text, &q.url) => {
-                Err(IntegrationError::Invalid("a imagem não está neste item, ou não é https".into()))
-            }
-            Ok(_) => crate::remote_image::fetch(&q.url)
-                .await
-                .map(|(bytes, mime)| av_core::integrations::ItemImage { mime, bytes })
-                .map_err(IntegrationError::Cli),
-        },
+    let project = project_ref(&s, id)?;
+    // Só o que está no item. Anexo da fonte sai por ela, com o login; imagem de fora, direto.
+    let text = s.integrations.item_text(project.clone(), q.provider.clone(), &item).await?;
+    if !crate::remote_image::mentions(&text, &q.url) {
+        return Err(IntegrationError::Invalid("a imagem não está neste item, ou não é https".into()).into());
+    }
+    let image = match s.integrations.image(project, q.provider, &item, &q.url).await? {
+        Some(image) => image,
+        None => {
+            let (bytes, mime) = crate::remote_image::fetch(&q.url).await.map_err(IntegrationError::Service)?;
+            av_core::integrations::ItemImage { mime, bytes }
+        }
     };
-    let image = image?;
     Ok((
         [
             (header::CONTENT_TYPE, image.mime),
@@ -222,8 +214,8 @@ pub(crate) async fn work_item_states(
     Path((id, item)): Path<(Uuid, String)>,
     Query(q): Query<ProviderQuery>,
 ) -> ApiResult {
-    let (project, settings) = context(&s, id)?;
-    Ok(Json(s.integrations.states(project, q.provider, &settings, &item).await?).into_response())
+    let project = project_ref(&s, id)?;
+    Ok(Json(s.integrations.states(project, q.provider, &item).await?).into_response())
 }
 
 #[derive(Deserialize)]
@@ -233,15 +225,14 @@ pub(crate) struct StateBody {
     state: String,
 }
 
-/// Muda o estado do item na origem (`gh issue close`/`reopen`, `az boards work-item update --state` ou o
-/// plugin da fonte).
+/// Muda o estado do item na origem.
 pub(crate) async fn set_work_item_state(
     State(s): State<AppState>,
     Path((id, item)): Path<(Uuid, String)>,
     Json(body): Json<StateBody>,
 ) -> ApiResult {
-    let (project, settings) = context(&s, id)?;
-    s.integrations.set_state(project, body.provider.clone(), &settings, &item, &body.state).await?;
+    let project = project_ref(&s, id)?;
+    s.integrations.set_state(project, body.provider.clone(), &item, &body.state).await?;
     s.work_watch.note_state(&body.provider, &item, body.state.trim());
     Ok(Json(json!({ "ok": true })).into_response())
 }
@@ -266,9 +257,8 @@ pub(crate) async fn set_task_source(
 /// O item como a fonte do projeto da tarefa o descreve.
 async fn read_item(s: &AppState, id: Uuid, body: SourceBody) -> ApiResult<WorkItemRef> {
     let task = s.manager.get_task(id)?;
-    let settings = s.manager.integration_settings()?;
     let project = project_for_dir(s, &task.spec.cwd)?;
-    let item = s.integrations.get(project, body.provider, &settings, &body.id).await?;
+    let item = s.integrations.get(project, body.provider, &body.id).await?;
     Ok(WorkItemRef { provider: item.provider, id: item.id, title: item.title, url: item.url })
 }
 
@@ -312,10 +302,9 @@ pub(crate) async fn comment_on_source(
     let Some(source) = task.spec.source.clone() else {
         return Err(error(StatusCode::BAD_REQUEST, "a tarefa não saiu de uma issue nem de um work item").into());
     };
-    let settings = s.manager.integration_settings()?;
     // A fonte vale para a pasta do projeto: a mesma regra de quando o item foi escolhido.
     let project = project_for_dir(&s, &task.spec.cwd)?;
-    s.integrations.comment(project, source.provider.clone(), &settings, &source.id, &body.body).await?;
+    s.integrations.comment(project, source.provider.clone(), &source.id, &body.body).await?;
     s.work_watch.note_comment(&source.provider, &source.id);
     // O comentário já saiu: falhar ao registrar não pode virar um erro que convide a publicar de novo.
     let item = source.clone();

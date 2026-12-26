@@ -28,7 +28,7 @@ import { StatusDot } from "./StatusBadge";
 import { cx } from "@/lib/cx";
 import { useProjectIntegrations, useWorkItems, workItemQuery } from "@/lib/daemon";
 import { openExternal } from "@/lib/links";
-import { isBuiltinProvider, itemNumber, parseItemLink, sourceOfLink, sourceBrand, sourceItemLabel, sourceName } from "@/lib/work-item-sources";
+import { itemNumber, parseItemLink, sourceOfLink, sourceBrand, sourceName, sourceTitle } from "@/lib/work-item-sources";
 
 /** `#12` no GitHub; `Bug 345` ou `#345` no Azure DevOps; o próprio id numa fonte de plugin. */
 export function workItemNumber(item: Pick<WorkItem, "provider" | "id"> & { kind?: string | null }) {
@@ -135,7 +135,7 @@ export function WorkItemPicker({
 
   if (!integration || !base) return null;
   // "Issue do GitHub" nas embutidas; o nome que o daemon manda numa fonte de plugin.
-  const label = isBuiltinProvider(provider) ? sourceItemLabel(t, provider) : sourceName(t, provider, integration);
+  const label = sourceTitle(t, provider, integration);
   // Projeto com repositório no GitHub e board no Azure DevOps: escolhe de onde puxar.
   const switcher = sources.length > 1 && !value && (
     <SegmentedControl

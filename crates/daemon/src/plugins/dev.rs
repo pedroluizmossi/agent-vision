@@ -37,6 +37,11 @@ pub fn valid_id(id: &str) -> bool {
     manifest::valid_id(id)
 }
 
+/// O id é de um plugin que já vem com o app: nenhum outro pode usá-lo.
+pub fn reserved_id(id: &str) -> bool {
+    super::embedded::get(id).is_some()
+}
+
 pub use super::manifest::{MANIFEST_FILE, Manifest};
 use super::manifest;
 pub use crate::sandbox::Availability;

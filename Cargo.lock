@@ -403,8 +403,10 @@ dependencies = [
  "anyhow",
  "av-core",
  "av-fake-cli",
+ "av-official-plugins",
  "av-plugin-sdk",
  "axum",
+ "base64 0.23.1",
  "chrono",
  "cron",
  "dirs 7.0.0",
@@ -422,6 +424,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-util",
  "toml",
  "tower",
  "tower-http 0.7.1",
@@ -433,6 +436,16 @@ dependencies = [
 [[package]]
 name = "av-fake-cli"
 version = "0.30.0"
+
+[[package]]
+name = "av-official-plugins"
+version = "0.30.0"
+dependencies = [
+ "av-plugin-sdk",
+ "serde",
+ "serde_json",
+ "uuid",
+]
 
 [[package]]
 name = "av-plugin-sdk"

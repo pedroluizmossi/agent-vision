@@ -182,10 +182,10 @@ continuam confiáveis dentro da autonomia escolhida.
   erro de ferramenta. Cada resposta HTTP tem teto de 4 MiB, inclusive no SSE. O ai-memory vem da CLI
   dele (`ai-memory call`, `crates/daemon/src/ai_memory.rs`), com uma lista fixa de ferramentas, o projeto
   fixado no da tarefa e as que gravam só para quem não é só leitura.
-- **Work items de uma fonte de plugin** (`crates/daemon/src/plugins/work_items.rs`, regras em
+- **Work items de uma fonte de plugin** (`crates/daemon/src/plugins/providers.rs`, regras em
   `av_core::integrations::untrusted`): o que o plugin devolve vai para a tela e para o prompt. Só os campos
   conhecidos de um item passam, sem caracteres de controle e com tetos (título 300 caracteres, descrição
-  20.000, comentários os 10 últimos com 4.000 cada, até 50 itens por página, 20 rótulos, 50 filhos); o
+  200.000, comentários os 10 últimos com 4.000 cada, até 50 itens por página, 20 rótulos, 50 filhos); o
   provedor é sempre o id do plugin, o link só `https://` (o resto vira vazio), as datas são conferidas, e um
   item fora do formato é descartado com aviso no log do plugin. O id do item é `[A-Za-z0-9._:#/-]{1,128}`.
   Cada pedido tem 30 s.
@@ -228,8 +228,12 @@ O `av-core` não faz rede. O daemon faz requisições HTTP em poucos lugares:
   e são tratadas como texto de fora. O app desktop e o `av update` baixam o pacote e só instalam com a assinatura do projeto
   ([Atualizar](../guias/app/atualizar.md)).
 
-GitHub e Azure DevOps passam pelas CLIs `gh` e `az`, que já têm o login; o daemon roda essas CLIs e
-não guarda tokens. As CLIs dos agents falam com os provedores por conta própria.
+- **[Provedores](../referencia/provedores.md):** o plugin de uma integração pede a requisição e o daemon a faz (`http/request`), só nos
+  domínios liberados: os do serviço, no GitHub e no Azure DevOps; os que você aprovou, nos outros. A credencial é posta pelo daemon e o
+  plugin não a recebe. O login do GitHub e do Azure DevOps sai de `gh auth token` e `az account get-access-token`, ou da variável
+  `AZURE_DEVOPS_EXT_PAT`, e fica só em memória, por até 5 minutos. Um redirecionamento só é seguido para o mesmo host.
+
+As CLIs dos agents falam com os provedores por conta própria.
 
 ### Pastas das CLIs e segredos
 
@@ -246,8 +250,8 @@ não guarda tokens. As CLIs dos agents falam com os provedores por conta própri
   O daemon não lê arquivo de credencial; o Oh My Pi, sem comando de status, não é conferido. Só o token
   mestre.
 - **Credenciais de terceiros.** O [cofre](../guias/conexoes.md#cofre) usa o chaveiro do sistema.
-  O token mestre continua no arquivo `0600` descrito acima. GitHub e Azure DevOps passam pelas CLIs `gh` e `az`, que já têm o
-  login. O token do code-index vem do ambiente ou do arquivo do `code-index login`, nunca é salvo no
+  O token mestre continua no arquivo `0600` descrito acima. O login do GitHub e do Azure DevOps sai das CLIs `gh` e `az` e
+  fica só em memória. O token do code-index vem do ambiente ou do arquivo do `code-index login`, nunca é salvo no
   banco, não sai nas respostas da API e não chega à CLI do agent: o daemon repassa as chamadas MCP com
   o token. As conexões guardam só a **referência** da credencial: o nome de uma variável de ambiente do
   daemon, o comando que a imprime ou o nome no cofre.
@@ -294,6 +298,10 @@ configurou:
   nenhum.
 
 ### Sandbox dos plugins
+
+O sandbox vale para código de fora. O GitHub e o Azure DevOps já vêm com o app, compilados junto com o daemon: têm a mesma origem dele,
+rodam no mesmo processo e não pedem aprovação. Eles usam o mesmo contrato dos outros plugins, sem acesso ao token do serviço nem ao
+conteúdo dos arquivos que um pull request publica (decisão [0071](../contribuir/decisoes/0071-provedores-por-capacidade.md)).
 
 **Windows.** O modo de confiança inicia o plugin com as permissões da conta que roda o daemon.
 O plugin pode ler credenciais, modificar arquivos, iniciar programas e acessar a rede, mesmo com

@@ -1,0 +1,168 @@
+# Provedores: o contrato das capacidades
+
+Um **provedor** é um plugin que atende uma ou mais capacidades do agent-vision: itens de trabalho, pull requests, CI. GitHub e
+Azure DevOps são provedores que já vêm com o app; um GitLab ou um Jira entra pelo mesmo contrato, sem mudar o core. O protocolo de
+base (JSON-RPC por linha, prazos, limites) está em [Plugins: manifesto e protocolo](plugins.md). A decisão é a
+[0071](../contribuir/decisoes/0071-provedores-por-capacidade.md).
+
+## O manifesto
+
+```toml
+[provides]
+label = "GitLab"
+capabilities = ["work_items", "pulls", "links"]
+
+[provides.work_items]
+source = true
+numeric_ids = true
+filters = ["mine"]
+
+[[provides.remotes]]
+host = "gitlab.com"
+path = "{owner}/{repo}"
+
+[[provides.links]]
+kind = "pull"
+host = "gitlab.com"
+path = "{owner}/{repo}/-/merge_requests/{number}"
+```
+
+| Campo | Regra |
+| --- | --- |
+| `label` | Nome na tela, até 40 caracteres. |
+| `capabilities` | Pelo menos uma das [capacidades](#capacidades). |
+| `extra_hosts` | A chave da configuração em que o usuário escreve os hosts dele, separados por vírgula. Cada um repete as regras do primeiro `remotes`. |
+| `work_items` | O que a fonte de itens tem [além do básico](#itens-de-trabalho). |
+| `remotes`, `links`, `places`, `creators` | As [regras de endereço](#regras-de-endereço). |
+
+O id do provedor é o id do plugin. `contributes.work_items = { label = "Jira" }` continua valendo: é a forma curta de um provedor só
+com `work_items`, que vale para todo projeto. Um manifesto usa uma das duas. Passar a oferecer outra capacidade pede nova aprovação.
+
+## Capacidades
+
+| Capacidade | Métodos | Onde aparece |
+| --- | --- | --- |
+| `work_items` | `work_items/*` | Work items, Entrada, Delegar, planejamento, Assistente, vigia e gatilho de item dos bots |
+| `pulls` | `pulls/view`, `find`, `list`, `publish` | Pull request da tarefa, com os checks, e gatilhos de PR dos bots |
+| `repo_status` | `repos/status` | Resumo dos repositórios |
+| `links` | `pulls/view`, `issues/view` | PRs e issues da conversa |
+| `account` | `account/test` | **Testar conexão** |
+| `git_auth` | nenhum | Login do git ao clonar. Só nos plugins que vêm com o app: é um comando fora do sandbox. |
+
+Um método que o plugin não implementa responde `-32601`, e o app diz que o serviço não oferece aquilo.
+
+## Regras de endereço
+
+Servem para o core reconhecer um endereço sem perguntar ao plugin. Um `{nome}` no host é um rótulo entre pontos; no caminho, um
+segmento inteiro. `{number}` e `{id}` só casam com dígitos. O host precisa de pelo menos dois rótulos fixos (`{time}.atlassian.net`).
+Se dois provedores declaram o mesmo endereço, vale o que vem com o app.
+
+| Regra | Campos |
+| --- | --- |
+| `remotes`: o remote do git | `host` e `path`. Opcionais: `owner`, `repo`, `label`, `web` (a página) e `canonical` (o host que vale, quando o do endereço é só o do SSH). |
+| `links`: um pull request ou uma issue | `kind` (`pull` ou `issue`), `host` e `path` com `{number}`. Opcional: `web`, o endereço a partir de `{host}`, `{owner}`, `{repo}` e `{number}`. |
+| `places`: onde moram os itens | `host`, `path` (o começo do caminho), `homes` (os começos de endereço equivalentes, com `/` no fim) e `items` (os endereços de um item, como `{owner}/{repo}/issues/{id}` ou `?workitem={id}`). O mesmo número em outro lugar é outro item. |
+| `creators`: o comando que cria | `kind` e `command` (`glab mr create`). O que o agent criar com ele entra nos [vínculos da conversa](../guias/app/tarefa.md#prs-e-issues-da-conversa). |
+
+## Os pedidos
+
+Os pedidos `work_items/*` levam `project` (`{id, path, name, remote}`), com `remote` nulo ou `{provider, host, owner, repo}`, e
+`filters`. Os outros levam `repo` (`{host, owner, repo}`). `config` vem quando o projeto tem uma configuração própria ou quando o
+usuário testa uma que ainda não salvou; sem ela, vale a do `initialize`. O prazo é de 30 s, 60 s em `repos/status` e 10 min em
+`pulls/publish`.
+
+Para um erro do serviço, use um destes códigos. A mensagem chega ao usuário:
+
+| Código | Quando | Na API |
+| --- | --- | --- |
+| `400` | O pedido não serve: um estado que o item não aceita, uma configuração incompleta | 400 |
+| `404` | O item, o repositório ou o pull request não existe | 404 |
+| `409` | O destino mudou desde que a operação começou | 409 |
+| `410` | As issues do repositório estão desligadas: a fonte sai do projeto por 6 h | 409, `issues_disabled` |
+| outro | Qualquer outra falha | 502 |
+
+O que volta é conteúdo não confiável. O core confere número, SHA, branch, datas e endereços (só `https://`), corta os textos e
+recusa a resposta fora do formato, com o motivo no log do plugin.
+
+### Itens de trabalho
+
+`list`, `get`, `comment`, `states` e `set_state` estão em [Fonte de work items](plugins.md#fonte-de-work-items). Um provedor
+declara o que tem a mais em `[provides.work_items]`:
+
+| Campo | O que muda |
+| --- | --- |
+| `source` | O plugin diz, por projeto, se há fonte. Sem ele, ela vale para todo projeto cadastrado. |
+| `numeric_ids` | O id é só dígitos, com `#` opcional. |
+| `filters` | `mine` e `sprint`: os botões aparecem, e `filters` chega em `list` (`{"mine": true}`). Sem a chave, vale a configuração. |
+| `columns`, `mentions`, `images` | Atende `work_items/columns`, `mentions` e `image`. |
+| `markdown_comments` | O comentário publicado é mostrado como Markdown. |
+| `closed_states` | Os ids de estado que fecham o item e pedem confirmação. Vazio: o app decide pelo nome. |
+
+| Método | Resposta |
+| --- | --- |
+| `work_items/source` | `{"source": null}` se o projeto não tem fonte, ou `{"source": {key, label, url, filters}}`. `key` identifica o recorte: projetos com a mesma dividem as listas e a vigia. Um filtro da configuração que muda a lista entra nela. Não consulte o serviço aqui. |
+| `work_items/columns` | `{"columns": ["Novo", "Feito"]}`, na ordem do board (até 50). |
+| `work_items/mentions` | `{"items": [...]}`: os itens que citaram o usuário há pouco. |
+| `work_items/image` (`id`, `url`) | `{"file": "<id>"}` com o [conteúdo guardado](#arquivos-por-referência), ou `{"file": null}` se o endereço não é do serviço (o daemon tenta sem login). |
+
+Além dos campos de sempre, `get` pode trazer `attachments` (`[{name, size, url}]`) e `pulls` (`[{number, url}]`).
+
+### Pull requests
+
+Um pull request é `{number, title, state, branch, commit, same_repo, created_at}`, com `state` `open`, `merged` ou `closed` e
+`commit` com o SHA inteiro. `same_repo: false` é o de um fork.
+
+| Método | Pedido | Resposta |
+| --- | --- | --- |
+| `pulls/view` | `number` | `{"pull": {..., checks, closes}}`. `checks` é `{passed, pending, failed, failing: [{name, url}]}` do último commit; `closes`, as issues que ele fecha (`[{owner, repo, number}]`). |
+| `pulls/find` | `branch` | `{"pulls": [...]}`: os abertos que saem dela. |
+| `pulls/list` | `state` (`open` ou `merged`), `limit` | `{"pulls": [...]}`, os mexidos por último primeiro. |
+| `pulls/publish` | [abaixo](#publicar) | `{number, commit, url}` |
+| `issues/view` | `number` | `{title, state}` |
+
+#### Publicar
+
+O pedido traz `branch`, `title`, `message` (do commit), `body`, `files` (`[{path, executable, file}]`, com `file` nulo no arquivo
+apagado), `start`, `parent`, `expected`, `rebuild` e `number` (nulo: abra um pull request; senão, só atualize a branch dele). O texto
+já vem sem segredos e com as menções desarmadas, e quem pede é sempre o usuário.
+
+1. O commit novo tem a árvore de `start` com os `files` por cima e `parent` como pai. Se `start` não está no serviço, responda `409`.
+2. Se a branch existe e não está em `expected`, responda `409`: alguém empurrou ali.
+3. Só mova a branch para um commit que não descende do atual com `rebuild: true`. Nunca mova a branch padrão.
+
+### Estado do repositório
+
+`repos/status` recebe `repos` (`[{id, host, owner, repo}]`) e devolve `{"repos": [{id, repo, url, default_branch, ci, ci_url,
+open_prs, my_prs, my_prs_failing, review_requested, open_issues, pushed_at, links, error}]}`. `ci` é `success`, `failure`, `pending` ou
+`none`. `links` traz a página de cada contagem, com o nome dela. Um repositório com `error` não impede os outros, e pode vir com parte dos dados.
+
+### Conta
+
+`account/test` devolve `{account, items}`: a conta logada, se o serviço diz, e quantos itens a configuração encontrou.
+
+## Chamadas com o login do usuário
+
+`http/request` faz um pedido HTTPS pelo plugin. O daemon põe a credencial, e o plugin não a recebe.
+
+```json
+{"jsonrpc":"2.0","id":3,"method":"http/request","params":{"method":"POST","url":"https://empresa.atlassian.net/rest/api/3/search/jql","headers":{"accept":"application/json"},"json":{"jql":"assignee = currentUser()"}}}
+{"jsonrpc":"2.0","id":3,"result":{"status":200,"text":"{\"issues\":[]}"}}
+```
+
+- **Domínios:** só os que o usuário liberou em `http`, nas [extensões](extensoes.md#chamadas-com-credencial). HTTPS na porta padrão. Funciona com
+  `permissions.network = false`.
+- **Cabeçalhos:** `accept`, `accept-language`, `content-type`, `if-match`, `if-none-match` e `x-*`. O de autenticação é do daemon.
+- **Redirecionamento:** só num `GET` e para o mesmo host.
+- **Limites:** 60 s e 8 MB de resposta. Um `404` não é erro de protocolo: vem em `status`.
+- **401:** o daemon resolve a credencial de novo e repete o pedido uma vez.
+
+### Arquivos por referência
+
+Uma mensagem do protocolo tem 1 MiB, então os conteúdos grandes ficam no daemon e o plugin só vê o id. No corpo, `{"$file": "<id>"}`
+vira o conteúdo em base64: `{"content": {"$file": "f1"}, "encoding": "base64"}`. Com `save: true`, a resposta (até 12 MB) fica guardada
+e volta como `file`. Cada id é só do plugin a que foi entregue e some no fim da operação, ou em 10 min.
+
+## Os que vêm com o app
+
+Ficam em `crates/official-plugins`, com o manifesto e o esquema em `github/` e `azure-devops/`. Rodam numa thread do daemon, por um
+canal em memória, com este mesmo contrato. Já vêm ligados e não têm pasta, aprovação nem extensões. O id deles é reservado.

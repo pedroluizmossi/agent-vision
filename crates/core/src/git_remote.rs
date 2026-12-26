@@ -2,7 +2,7 @@
 //!
 //! O resto do core lê repositórios com a libgit2 ([`crate::git`]), porque os agents editam as pastas e o
 //! binário `git` executa comandos da configuração do repositório. Ela foi compilada sem rede, e o login do
-//! usuário (credential helpers, `gh`, chaves SSH) é do binário. **Este módulo é a única exceção**, com estas regras:
+//! usuário (credential helpers, a CLI do provedor, chaves SSH) é do binário. **Este módulo é a única exceção**, com estas regras:
 //!
 //! - **O `git` só roda em dois lugares:** no espelho (um repositório `--bare` em `<dados>/git`, que nenhum
 //!   agent recebe) e na pasta nova que ele mesmo acaba de criar a partir do espelho, antes de virar projeto.
@@ -191,14 +191,14 @@ pub fn check_branch(branch: &str) -> Result<()> {
     Ok(())
 }
 
-/// Cria o espelho. `gh`: a CLI do GitHub, usada como mais uma fonte de login.
+/// Cria o espelho. `helper`: o `credential.helper` do provedor do host, usado como mais uma fonte de login.
 pub(crate) async fn mirror(
     job: &JobHandle,
     source: &Source,
     branch: Option<&str>,
     recent: bool,
     dir: &Path,
-    gh: Option<&Path>,
+    helper: Option<&str>,
 ) -> Result<()> {
     let mut args: Vec<OsString> = ["clone", "--bare", "--template=", "--no-recurse-submodules", "--progress"].map(Into::into).into();
     if recent {
@@ -210,17 +210,17 @@ pub(crate) async fn mirror(
     }
     args.extend(["--".into(), source.url.clone().into(), dir.into()]);
     let cwd = dir.parent().unwrap_or(Path::new("."));
-    run(job, cwd, source.protocols, gh, args).await
+    run(job, cwd, source.protocols, helper.map(|h| (source.host.as_str(), h)), args).await
 }
 
 /// Traz as novidades para o espelho. Sem `--depth`, mesmo no parcial: o limite do histórico não anda, e a
 /// cópia do projeto não perde o elo com os commits que já tem.
-pub(crate) async fn refresh(job: &JobHandle, source: &Source, dir: &Path, gh: Option<&Path>) -> Result<()> {
+pub(crate) async fn refresh(job: &JobHandle, source: &Source, dir: &Path, helper: Option<&str>) -> Result<()> {
     let args = ["fetch", "--prune", "--no-recurse-submodules", "--progress", "--", &source.url, "+refs/heads/*:refs/heads/*"];
     // `--git-dir` explícito: se a pasta do espelho sumiu, o git não procura um repositório nas pastas de cima.
     let mut full: Vec<OsString> = vec!["--git-dir".into(), dir.into()];
     full.extend(args.map(OsString::from));
-    run(job, dir, source.protocols, gh, full).await
+    run(job, dir, source.protocols, helper.map(|h| (source.host.as_str(), h)), full).await
 }
 
 /// Cria a pasta do projeto a partir do espelho. O `origin` dela ainda aponta para o espelho.
@@ -234,7 +234,7 @@ pub(crate) async fn checkout(job: &JobHandle, mirror: &Path, branch: Option<&str
     run(job, dir.parent().unwrap_or(Path::new(".")), "file", None, args).await
 }
 
-async fn run(job: &JobHandle, cwd: &Path, protocols: &str, gh: Option<&Path>, args: Vec<OsString>) -> Result<()> {
+async fn run(job: &JobHandle, cwd: &Path, protocols: &str, helper: Option<(&str, &str)>, args: Vec<OsString>) -> Result<()> {
     job.check_cancelled()?;
     let git = which::which("git").map_err(|_| invalid("o git não está instalado (ou não está no PATH do daemon)"))?;
     let mut cmd = Command::new(&git);
@@ -250,10 +250,9 @@ async fn run(job: &JobHandle, cwd: &Path, protocols: &str, gh: Option<&Path>, ar
     for config in ["core.hooksPath=/dev/null", "core.fsmonitor=false", "submodule.recurse=false", "gc.auto=0", "maintenance.auto=false"] {
         cmd.args(["-c", config]);
     }
-    if let Some(gh) = gh {
+    if let Some((host, helper)) = helper {
         // Entra depois dos helpers do usuário: o git só pergunta a este se os outros não souberem.
-        let gh = gh.to_string_lossy().replace('\\', "/").replace('\'', r"'\''");
-        cmd.args(["-c", &format!("credential.https://github.com.helper=!'{gh}' auth git-credential")]);
+        cmd.args(["-c", &format!("credential.https://{host}.helper={helper}")]);
     }
     cmd.args(args)
         .env("LC_ALL", "C")

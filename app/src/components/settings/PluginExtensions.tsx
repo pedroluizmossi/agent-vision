@@ -15,7 +15,9 @@ type Policy = Record<string, unknown>;
 const numbers = ["interval_secs", "cpu_secs", "address_space_mib", "file_mib"] as const;
 // Os mínimos que o daemon aceita (`Extensions::validate`, `Limits::validate`).
 const MIN: Record<(typeof numbers)[number], number> = { interval_secs: 60, cpu_secs: 1, address_space_mib: 32, file_mib: 1 };
-const fields = ["credentials", "projects", "actions"] as const;
+const fields = ["credentials", "http", "projects", "actions"] as const;
+// Os campos que são listas; os outros são objetos.
+const lists: readonly string[] = ["http", "actions"];
 const flags = ["live_events", "only_listed_projects", "tools_without_preset", "before_submit", "before_merge"] as const;
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 const key = (id: string) => [...PLUGINS_KEY, id, "extensions"];
@@ -32,7 +34,7 @@ function draft(policy: Policy): Record<string, string | boolean> {
   const limits = (policy.limits ?? {}) as Policy;
   const hooks = (policy.hooks ?? []) as string[];
   return {
-    ...Object.fromEntries(fields.map((k) => [k, pretty(policy[k] ?? (k === "actions" ? [] : {}))])),
+    ...Object.fromEntries(fields.map((k) => [k, pretty(policy[k] ?? (lists.includes(k) ? [] : {}))])),
     ...Object.fromEntries(numbers.map((k) => [k, String((k === "interval_secs" ? policy[k] : limits[k]) ?? "")])),
     ...Object.fromEntries(flags.map((k) => [k, hooks.includes(k) || policy[k] === true])),
     cron: String(policy.cron ?? ""),
@@ -81,7 +83,7 @@ function Editor({ id, initial, suggestions }: { id: string; initial: Policy; sug
       const policy: Policy = {};
       for (const name of fields) {
         const data: unknown = JSON.parse(String(values[name]));
-        if (!data || typeof data !== "object" || Array.isArray(data) !== (name === "actions")) throw new Error();
+        if (!data || typeof data !== "object" || Array.isArray(data) !== lists.includes(name)) throw new Error();
         policy[name] = data;
       }
       const limits: Policy = { https_hosts: String(values.hosts).split("\n").map((h) => h.trim().toLowerCase()).filter(Boolean) };

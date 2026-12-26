@@ -292,6 +292,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         Ok(n) => tracing::info!("{n} tarefa(s) agendada(s) voltaram a esperar o horário"),
         Err(e) => tracing::warn!("não deu para religar as tarefas agendadas: {e}"),
     }
+    plugins::embedded::register_rules();
     match manager.resume_interrupted() {
         0 => {}
         n => tracing::info!("{n} tarefa(s) interrompida(s) pelo reinício continuaram sozinhas"),
@@ -313,6 +314,20 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     // Pastas de dados de serviços de tarefas que acabaram com o daemon parado.
     services.sweep_task_data();
     // Plugins ligados e aprovados sobem agora (os sob demanda, na primeira chamada de ferramenta).
+    {
+        // Antes de o primeiro plugin subir: a configuração que era do daemon passa aos plugins, e os pacotes oficiais que o
+        // usuário não mexeu acompanham a versão do app.
+        let (registry, manager) = (state.plugins.clone(), state.manager.clone());
+        let ready = tokio::task::spawn_blocking(move || {
+            if let Err(e) = plugins::registry::migrate_integrations(&manager, &plugins::embedded::enterprise_hosts()) {
+                tracing::warn!("plugins: a configuração antiga das integrações não foi aproveitada: {e}");
+            }
+            registry.update_unchanged_official(&manager);
+        });
+        if let Err(e) = ready.await {
+            tracing::warn!("plugins: preparação interrompida: {e}");
+        }
+    }
     plugin_hosts.start();
     plugin_hosts.sync().await;
     // Depois dos plugins: um passo que chama uma ferramenta precisa do hospedeiro de pé.
@@ -563,8 +578,8 @@ pub(crate) fn router_parts(
     // Log dos plugins ao lado do banco, fora da pasta de cada plugin (ele não apaga o próprio log).
     let plugin_logs = config.db_path.parent().filter(|_| !config.db_path.as_os_str().is_empty()).map(|d| d.join("plugin-logs"));
     let plugin_hosts = plugins::host::Hosts::new(registry.clone(), manager.clone(), plugin_logs, plugin_options);
-    // As fontes de work items dos plugins entram nas integrações do core pelo ponto de extensão dele.
-    manager.integrations().set_external(std::sync::Arc::new(plugins::work_items::PluginSources::new(&plugin_hosts)));
+    // Quem atende issues, pull requests, CI e o resto são os plugins: o core só conhece as capacidades.
+    manager.providers().set_host(std::sync::Arc::new(plugins::providers::PluginProviders::new(&plugin_hosts)));
     // Os passos de workflow que rodam fora do core (a ferramenta de um plugin) passam pelo hospedeiro.
     manager.set_workflow_steps(workflow_steps::DaemonSteps::new(&plugin_hosts));
     let api_stop = config.api_shutdown.then(std::sync::Arc::default);
@@ -674,6 +689,9 @@ pub(crate) fn router_parts(
         .merge(routes::schedules::routes())
         .merge(routes::workflows::routes())
         // Handlers que moram nos próprios módulos (editor, integrações, webhook, code-index e MCP).
+        .route("/api/providers", get(integrations::providers))
+        .route("/api/providers/{id}/test", post(integrations::test_provider))
+        .route("/api/repos/status", get(integrations::repo_status))
         .route("/api/github/status", get(integrations::github_status))
         .route("/api/tasks/{id}/open-editor", post(editor::open_task))
         .route("/api/projects/{id}/open-editor", post(editor::open_project))
@@ -681,8 +699,6 @@ pub(crate) fn router_parts(
         .route("/api/tasks/{id}/related", post(integrations::add_task_related).delete(integrations::remove_task_related))
         .route("/api/tasks/{id}/source/comment", post(integrations::comment_on_source))
         .route("/api/projects/{id}/integrations", get(integrations::project_sources))
-        .route("/api/integrations", get(integrations::get_settings).post(integrations::save_settings))
-        .route("/api/integrations/test", post(integrations::test_connection))
         .route("/api/webhook", get(webhook::get_settings).post(webhook::save_settings))
         .route("/api/webhook/test", post(webhook::test))
         .route("/api/code-index", get(code_index::get_settings).post(code_index::save_settings))
@@ -1054,17 +1070,32 @@ mod tests {
         (status, serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null))
     }
 
-    fn github_status_app(dir: &std::path::Path, script: &str) -> (Router, Manager) {
-        use av_core::integrations::{Integrations, Provider};
+    /// O que os plugins oficiais pediram à rede: método, endereço e corpo.
+    type Sent = std::sync::Arc<std::sync::Mutex<Vec<(String, String, serde_json::Value)>>>;
 
-        let gh = av_fake_cli::sh(&dir.join("gh"), &format!("[ \"$1 $2\" = 'api graphql' ] || exit 1\n{script}"));
-        let integrations = Integrations::with_binaries([(Provider::Github, gh)].into());
-        let config = Config {
-            limits: av_core::Limits { github_status_secs: 42, ..av_core::Limits::default() },
-            ..Config::for_tests()
-        };
-        let manager = Manager::with_integrations(av_core::Store::in_memory().unwrap(), config.limits, integrations).unwrap();
-        (router(manager.clone(), &config), manager)
+    /// O roteador com os plugins de verdade e a rede falsa: `net` responde cada pedido com o status e o corpo.
+    fn app_with_network(
+        manager: &Manager,
+        config: &Config,
+        net: impl Fn(&str, &str, &serde_json::Value) -> (u16, Vec<u8>) + Send + Sync + 'static,
+    ) -> (Router, Sent) {
+        let sent = Sent::default();
+        let log = sent.clone();
+        let http: plugins::http::Sender = std::sync::Arc::new(move |call| {
+            let auth = call.headers.iter().find(|(name, _)| name == "authorization").map(|(_, value)| value.to_str().unwrap().to_owned());
+            assert_eq!(auth.as_deref(), Some("Bearer teste"), "todo pedido sai com o login");
+            let body = call.body.as_deref().map(|b| serde_json::from_slice(b).unwrap()).unwrap_or_default();
+            let (status, answer) = net(call.method.as_str(), call.url.as_str(), &body);
+            log.lock().unwrap().push((call.method.to_string(), call.url.to_string(), body));
+            Box::pin(async move { Ok(plugins::http::Answer { status, body: answer }) })
+        });
+        let options = plugins::host::HostOptions { http, login: Some("Bearer teste"), ..Default::default() };
+        let app = router_parts(manager.clone(), config, services_for(manager, config), options).0;
+        (app, sent)
+    }
+
+    fn ok(body: serde_json::Value) -> (u16, Vec<u8>) {
+        (200, body.to_string().into_bytes())
     }
 
     fn repo_com_remote(path: PathBuf, remote: &str) -> PathBuf {
@@ -1077,15 +1108,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn github_status_filtra_projetos_e_atualiza_o_cache() {
+    async fn estado_dos_repositorios_filtra_projetos_e_atualiza_o_cache() {
         use tower::ServiceExt;
 
         let dir = tempfile::tempdir().unwrap();
-        let log = dir.path().join("gh.log");
-        let script = format!(
-            "echo consulta >> '{}'\ncat <<'JSON'\n{}\nJSON\n",
-            av_fake_cli::sh_path(&log),
-            json!({ "data": {
+        let config = Config {
+            limits: av_core::Limits { github_status_secs: 42, ..av_core::Limits::default() },
+            ..Config::for_tests()
+        };
+        let manager = Manager::with_limits(av_core::Store::in_memory().unwrap(), Default::default(), config.limits).unwrap();
+        let (app, sent) = app_with_network(&manager, &config, |_, _, _| {
+            ok(json!({ "data": {
                 "viewer": { "login": "alguem" },
                 "r0": { "defaultBranchRef": { "name": "main", "target": { "statusCheckRollup": { "state": "SUCCESS" } } },
                         "pullRequests": { "totalCount": 3 }, "issues": { "totalCount": 0 } },
@@ -1093,17 +1126,16 @@ mod tests {
                 "r0_failing": { "issueCount": 0 },
                 "r0_review": { "issueCount": 0 },
                 "r1": null
-            } })
-        );
-        let (app, manager) = github_status_app(dir.path(), &script);
+            } }))
+        });
         let sem_remote = dir.path().join("sem-remote");
         std::fs::create_dir(&sem_remote).unwrap();
         manager.add_project(sem_remote.to_str().unwrap(), None).unwrap();
         let azure = repo_com_remote(dir.path().join("azure"), "https://dev.azure.com/org/projeto/_git/repo");
         manager.add_project(azure.to_str().unwrap(), None).unwrap();
-        let consultas = || std::fs::read_to_string(&log).unwrap_or_default().lines().count();
-        let rota = "/api/github/status";
-        let refresh = "/api/github/status?refresh=true";
+        let consultas = || sent.lock().unwrap().len();
+        let rota = "/api/repos/status";
+        let refresh = "/api/repos/status?refresh=true";
         assert_eq!(call(&app, Method::GET, rota, None).await, (StatusCode::OK, json!([])));
         assert_eq!(consultas(), 0);
 
@@ -1121,10 +1153,10 @@ mod tests {
         assert_eq!(body.as_array().unwrap().len(), 1);
         assert_eq!(body[0]["project"]["id"], json!(primeiro.id));
         assert_eq!(body[0]["git"]["root"], primeiro.path);
-        assert_eq!(body[0]["github"]["repo"], "org/primeiro");
-        assert_eq!(body[0]["github"]["project_id"], json!(primeiro.id));
-        assert_eq!(body[0]["github"]["ci"], "success");
-        assert_eq!(body[0]["github"]["open_prs"], 3);
+        assert_eq!(body[0]["remote"]["repo"], "org/primeiro");
+        assert_eq!(body[0]["remote"]["project_id"], json!(primeiro.id));
+        assert_eq!(body[0]["remote"]["ci"], "success");
+        assert_eq!(body[0]["remote"]["open_prs"], 3);
         assert_eq!(call(&app, Method::GET, rota, None).await, (status, body.clone()));
         assert_eq!(consultas(), 1);
 
@@ -1138,7 +1170,7 @@ mod tests {
         let projetos = body.as_array().unwrap();
         assert_eq!(projetos.len(), 2);
         assert!(projetos.iter().any(|p| p["project"]["id"] == json!(segundo.id)));
-        assert_eq!(projetos.iter().filter(|p| p["github"]["error"].is_string()).count(), 1);
+        assert_eq!(projetos.iter().filter(|p| p["remote"]["error"].is_string()).count(), 1);
         assert_eq!(call(&app, Method::GET, rota, None).await, (StatusCode::OK, body));
         assert_eq!(consultas(), 3);
         manager.remove_project(primeiro.id).unwrap();
@@ -1147,44 +1179,49 @@ mod tests {
         assert_eq!(body[0]["project"]["id"], json!(segundo.id));
         assert_eq!(consultas(), 4);
 
+        // O nome antigo da rota, com o campo de antes.
+        let (_, old) = call(&app, Method::GET, "/api/github/status", None).await;
+        assert_eq!(old[0]["github"], body[0]["remote"]);
+        // Desligado, o provedor não é consultado e o projeto sai da lista.
+        assert_eq!(call(&app, Method::POST, "/api/plugins/github/disable", None).await.0, StatusCode::OK);
+        assert_eq!(call(&app, Method::GET, rota, None).await, (StatusCode::OK, json!([])));
+        assert_eq!(consultas(), 4);
+
         let (status, system) = call(&app, Method::GET, "/api/system", None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(system["limits"]["github_status_secs"], 42);
     }
 
     #[tokio::test]
-    async fn github_status_recupera_de_falha_geral_sem_refresh() {
+    async fn estado_dos_repositorios_recupera_de_falha_geral_sem_refresh() {
         let dir = tempfile::tempdir().unwrap();
-        let (app, manager) = github_status_app(dir.path(), r#"
-if [ ! -f "$0.consultado" ]; then
-    touch "$0.consultado"
-    echo 'gh auth login' >&2
-    exit 1
-fi
-cat <<'JSON'
-{"data":{
-    "viewer":{"login":"alguem"},
-    "r0":{"pullRequests":{"totalCount":3},"issues":{"totalCount":0}},
-    "r0_mine":{"issueCount":0},
-    "r0_failing":{"issueCount":0},
-    "r0_review":{"issueCount":0}
-}}
-JSON
-"#);
+        let config = Config::for_tests();
+        let manager = Manager::with_limits(av_core::Store::in_memory().unwrap(), Default::default(), av_core::Limits::default()).unwrap();
+        let first = std::sync::atomic::AtomicBool::new(true);
+        let (app, _) = app_with_network(&manager, &config, move |_, _, _| {
+            if first.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                return (502, Vec::new());
+            }
+            ok(json!({ "data": {
+                "viewer": { "login": "alguem" },
+                "r0": { "nameWithOwner": "org/projeto", "pullRequests": { "totalCount": 3 }, "issues": { "totalCount": 0 } },
+                "r0_mine": { "issueCount": 0 }, "r0_failing": { "issueCount": 0 }, "r0_review": { "issueCount": 0 }
+            } }))
+        });
         let projeto = repo_com_remote(dir.path().join("projeto"), "https://github.com/org/projeto.git");
         manager.add_project(projeto.to_str().unwrap(), None).unwrap();
-        let rota = "/api/github/status";
+        let rota = "/api/repos/status";
 
         let (status, body) = call(&app, Method::GET, rota, None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body.as_array().unwrap().len(), 1);
-        assert!(body[0]["github"]["error"].is_string());
+        assert!(body[0]["remote"]["error"].is_string());
 
         let (status, body) = call(&app, Method::GET, rota, None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body.as_array().unwrap().len(), 1);
-        assert!(body[0]["github"]["error"].is_null());
-        assert_eq!(body[0]["github"]["open_prs"], 3);
+        assert!(body[0]["remote"]["error"].is_null());
+        assert_eq!(body[0]["remote"]["open_prs"], 3);
     }
 
     #[tokio::test]
@@ -1577,29 +1614,33 @@ JSON
         let unknown = format!("/api/projects/{}/work-items?provider=github", Uuid::new_v4());
         assert_eq!(call(&app, Method::GET, &unknown, None).await.0, StatusCode::NOT_FOUND);
 
-        // Configuração das integrações: padrão, salva normalizada, inválida recusada.
-        let (status, current) = call(&app, Method::GET, "/api/integrations", None).await;
+        // Os provedores já vêm ligados, e a configuração de cada um é a do plugin.
+        let (status, providers) = call(&app, Method::GET, "/api/providers", None).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(current["settings"]["github"]["enabled"], true);
-        assert_eq!(current["clis"].as_array().unwrap().len(), 2);
-        let board = json!({
-            "github": { "enabled": true, "assigned_to_me": true },
-            "azure_devops": {
-                "enabled": true, "organization": "contoso", "project": "Projeto Exemplo",
-                "team": "EQUIPE", "backlog": "requirements", "assigned_to_me": false, "current_sprint": true
-            }
-        });
-        let (status, saved) = call(&app, Method::POST, "/api/integrations", Some(board)).await;
-        assert_eq!(status, StatusCode::OK, "{saved}");
-        assert_eq!(saved["azure_devops"]["organization"], "https://dev.azure.com/contoso");
-        let (_, current) = call(&app, Method::GET, "/api/integrations", None).await;
-        assert_eq!(current["settings"], saved);
+        let on: Vec<_> = providers.as_array().unwrap().iter().map(|p| (p["id"].as_str().unwrap(), p["enabled"].as_bool().unwrap())).collect();
+        assert_eq!(on, [("github", true), ("azure_devops", true)]);
+        let config = "/api/plugins/azure-devops/config";
+        let board = json!({ "organization": "contoso", "project": "Projeto Exemplo", "team": "EQUIPE", "backlog": "requirements" });
+        let (status, saved) = call(&app, Method::PUT, config, Some(board)).await;
+        assert_eq!((status, &saved["values"]["team"]), (StatusCode::OK, &json!("EQUIPE")), "{saved}");
         // Com o board salvo, o Azure DevOps vale para qualquer projeto.
         let (_, sources) = call(&app, Method::GET, &format!("{uri}/integrations"), None).await;
-        assert_eq!(sources[0]["provider"], "azure_devops");
-        assert_eq!(sources[0]["label"], "contoso/Projeto Exemplo/EQUIPE");
-        let bad = json!({ "azure_devops": { "organization": "acme" } });
-        assert_eq!(call(&app, Method::POST, "/api/integrations", Some(bad)).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!((&sources[0]["provider"], &sources[0]["label"], &sources[0]["sprint"]),
+            (&json!("azure_devops"), &json!("contoso/Projeto Exemplo/EQUIPE"), &json!(true)), "{sources}");
+        let bad = json!({ "backlog": "outro" });
+        assert_eq!(call(&app, Method::PUT, config, Some(bad)).await.0, StatusCode::BAD_REQUEST);
+        // O que o esquema não vê, o plugin recusa ao salvar, com o motivo; o que valia continua.
+        for bad in [json!({ "organization": "contoso" }), json!({ "board": "https://dev.azure.com/contoso" }), json!({ "current_sprint": true })] {
+            let (status, why) = call(&app, Method::PUT, config, Some(bad.clone())).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{bad} {why}");
+        }
+        assert_eq!(call(&app, Method::GET, config, None).await.1["values"]["team"], "EQUIPE");
+        // Desligado, a fonte some e o motivo é dito; não tem pasta para remover nem extensões para aplicar.
+        assert_eq!(call(&app, Method::POST, "/api/plugins/azure-devops/disable", None).await.0, StatusCode::OK);
+        assert_eq!(call(&app, Method::GET, &format!("{uri}/integrations"), None).await.1, json!([]));
+        let (status, off) = call(&app, Method::GET, &format!("{uri}/work-items?provider=azure_devops"), None).await;
+        assert_eq!((status, &off["code"]), (StatusCode::CONFLICT, &json!("provider_off")));
+        assert_eq!(call(&app, Method::PUT, "/api/plugins/github/extensions", Some(json!({}))).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(call(&app, Method::DELETE, &uri, None).await.0, StatusCode::NO_CONTENT);
         assert_eq!(call(&app, Method::GET, &format!("{uri}/git"), None).await.0, StatusCode::NOT_FOUND);
         assert_eq!(call(&app, Method::DELETE, &uri, None).await.0, StatusCode::NOT_FOUND);
@@ -3183,19 +3224,12 @@ JSON
 
     #[tokio::test]
     async fn estado_do_work_item_pelas_rotas_com_escopo() {
-        use av_core::integrations::{Integrations, Provider};
-
         let dir = tempfile::tempdir().unwrap();
-        let log = dir.path().join("gh.log");
-        let script = format!(
-            "echo \"$@\" >> '{}'\ncase \"$2\" in\n  view) echo '{{\"state\":\"OPEN\",\"url\":\"https://github.com/org/app/issues/7\"}}' ;;\n  close|reopen) ;;\n  *) exit 1 ;;\nesac",
-            av_fake_cli::sh_path(&log)
-        );
-        let gh = av_fake_cli::sh(&dir.path().join("gh"), &script);
-        let integrations = Integrations::with_binaries([(Provider::Github, gh)].into());
-        let manager =
-            Manager::with_integrations(av_core::Store::in_memory().unwrap(), av_core::Limits::default(), integrations).unwrap();
-        let app = router(manager.clone(), &Config::for_tests());
+        let manager = Manager::with_limits(av_core::Store::in_memory().unwrap(), Default::default(), av_core::Limits::default()).unwrap();
+        let (app, sent) = app_with_network(&manager, &Config::for_tests(), |_, _, _| {
+            ok(json!({ "data": { "repository": { "issueOrPullRequest": { "__typename": "Issue", "state": "OPEN" } } } }))
+        });
+        let closed = || sent.lock().unwrap().iter().filter(|(verb, url, _)| verb == "PATCH" && url == "https://api.github.com/repos/org/app/issues/7").count();
         let path = repo_com_remote(dir.path().join("app"), "https://github.com/org/app.git");
         let project = manager.add_project(path.to_str().unwrap(), None).unwrap();
         let states = format!("/api/projects/{}/work-items/7/states?provider=github", project.id);
@@ -3208,13 +3242,13 @@ JSON
         assert_eq!(body, json!([{ "id": "open", "label": "Open", "current": true }, { "id": "closed", "label": "Closed", "current": false }]));
         let (status, body) = call_with(&app, Method::POST, &state, Some(close.clone()), Some(&reader)).await;
         assert_eq!((status, body["code"].as_str()), (StatusCode::FORBIDDEN, Some("forbidden")), "{body}");
-        assert!(!std::fs::read_to_string(&log).unwrap().contains("issue close"));
+        assert_eq!(closed(), 0);
 
         let (_, writer) = scoped_token(&app, &["work_items:write"]).await;
         assert_eq!(call_with(&app, Method::GET, &states, None, Some(&writer)).await.0, StatusCode::FORBIDDEN);
         let (status, body) = call_with(&app, Method::POST, &state, Some(close), Some(&writer)).await;
         assert_eq!((status, body), (StatusCode::OK, json!({ "ok": true })));
-        assert!(std::fs::read_to_string(&log).unwrap().contains("issue close 7 --repo org/app"));
+        assert_eq!(closed(), 1);
         // Estado fora da lista, fonte sem configuração e item fora do formato.
         let bad = json!({ "provider": "github", "state": "merged" });
         assert_eq!(call(&app, Method::POST, &state, Some(bad)).await.0, StatusCode::BAD_REQUEST);
@@ -3236,23 +3270,20 @@ JSON
 
     #[tokio::test]
     async fn imagem_do_work_item_so_com_o_token_mestre() {
-        use av_core::integrations::{Integrations, Provider};
-
         let dir = tempfile::tempdir().unwrap();
         let guid = "1ab2c3d4-0000-4000-8000-00000000000f";
         let url = format!("https://dev.azure.com/acme/_apis/wit/attachments/{guid}");
-        let script = format!(
-            r#"case "$*" in
-  *"--resource attachments"*) while [ "$1" != "--out-file" ]; do shift; done; printf 'GIF89a...' > "$2" ;;
-  *"--resource comments"*) echo '{{"comments":[]}}' ;;
-  *) echo '{{"id":7,"fields":{{"System.Title":"x","System.Description":"<img src={url}><img src=https://127.0.0.1/interno.png>"}}}}' ;;
-esac"#
-        );
-        let az = av_fake_cli::sh(&dir.path().join("az"), &script);
-        let integrations = Integrations::with_binaries([(Provider::AzureDevops, az)].into());
-        let manager =
-            Manager::with_integrations(av_core::Store::in_memory().unwrap(), av_core::Limits::default(), integrations).unwrap();
-        let app = router(manager.clone(), &Config::for_tests());
+        let manager = Manager::with_limits(av_core::Store::in_memory().unwrap(), Default::default(), av_core::Limits::default()).unwrap();
+        let text = format!("<img src={url}><img src=https://127.0.0.1/interno.png>");
+        let (app, _) = app_with_network(&manager, &Config::for_tests(), move |_, url, _| {
+            if url.contains("/attachments/") {
+                (200, b"GIF89a...".to_vec())
+            } else if url.contains("/comments") {
+                ok(json!({ "comments": [] }))
+            } else {
+                ok(json!({ "id": 7, "fields": { "System.Title": "x", "System.Description": text } }))
+            }
+        });
         let path = repo_com_remote(dir.path().join("app"), "https://dev.azure.com/acme/Loja/_git/app");
         let project = manager.add_project(path.to_str().unwrap(), None).unwrap();
         let uri = |url: &str| format!("/api/projects/{}/work-items/7/image?provider=azure_devops&url={url}", project.id);
@@ -3280,16 +3311,7 @@ esac"#
 
     #[tokio::test]
     async fn trazer_item_da_fonte_cria_o_vinculo_e_nao_escreve_nela() {
-        use av_core::integrations::{Integrations, Provider};
-
         let dir = tempfile::tempdir().unwrap();
-        let log = dir.path().join("gh.log");
-        let script = format!(
-            "echo \"$@\" >> '{}'\n[ \"$2\" = view ] || exit 1\ncase \"$3\" in\n  404) echo 'GraphQL: Could not resolve to an issue or pull request with the number of 404.' >&2; exit 1 ;;\n  500) echo 'sem rede' >&2; exit 1 ;;\nesac\necho '{{\"number\":'$3',\"title\":\"Login quebra\",\"body\":\"A tela fica branca\",\"state\":\"OPEN\",\"url\":\"https://github.com/org/app/issues/'$3'\"}}'",
-            av_fake_cli::sh_path(&log)
-        );
-        let gh = av_fake_cli::sh(&dir.path().join("gh"), &script);
-        let integrations = Integrations::with_binaries([(Provider::Github, gh)].into());
         let store = av_core::Store::in_memory().unwrap();
         let task = uuid::Uuid::new_v4();
         let old: av_core::Task = serde_json::from_value(json!({
@@ -3299,8 +3321,13 @@ esac"#
             "session_id": null, "cost_usd": null, "summary": null, "retry_of": null,
         })).unwrap();
         store.save_task(&old).unwrap();
-        let manager = Manager::with_integrations(store, av_core::Limits::default(), integrations).unwrap();
-        let app = router(manager.clone(), &Config::for_tests());
+        let manager = Manager::with_limits(store, Default::default(), av_core::Limits::default()).unwrap();
+        let (app, sent) = app_with_network(&manager, &Config::for_tests(), |_, _, body| match body["variables"]["number"].as_u64() {
+            Some(404) => ok(json!({ "data": { "repository": { "issueOrPullRequest": null } }, "errors": [{ "type": "NOT_FOUND", "message": "x" }] })),
+            Some(500) => (502, Vec::new()),
+            number => ok(json!({ "data": { "repository": { "issueOrPullRequest": { "__typename": "Issue", "number": number, "title": "Login quebra",
+                "body": "A tela fica branca", "state": "OPEN", "url": format!("https://github.com/org/app/issues/{}", number.unwrap_or_default()) } } } })),
+        });
         let path = repo_com_remote(dir.path().join("app"), "https://github.com/org/app.git");
         let project = manager.add_project(path.to_str().unwrap(), None).unwrap().id;
         let work = format!("/api/projects/{project}/work");
@@ -3326,14 +3353,14 @@ esac"#
         assert_eq!(linked["source"], json!({ "provider": "github", "id": "7", "title": "Login quebra", "url": "https://github.com/org/app/issues/7" }));
         assert_eq!(call(&app, Method::PUT, &source, Some(json!({ "provider": "github", "id": "404" }))).await.0, StatusCode::NOT_FOUND);
         assert_eq!(manager.get_task(task).unwrap().spec.source.unwrap().id, "7");
-        // PRs e issues da conversa: o `gh` que falha não impede o vínculo, e só o token mestre mexe.
-        let links = format!("/api/tasks/{task}/github-links");
+        // PRs e issues da conversa: o provedor que falha não impede o vínculo, e só o token mestre mexe.
+        let links = format!("/api/tasks/{task}/links");
         let link = |url: &str, linked: bool| Some(json!({ "url": url, "linked": linked }));
         let (status, with) = call(&app, Method::PUT, &links, link("https://github.com/outra/lib/pull/42", true)).await;
-        assert_eq!((status, &with["github_links"][0]["number"], &with["github_links"][0]["origin"]), (StatusCode::OK, &json!(42), &json!("added")), "{with}");
+        assert_eq!((status, &with["links"][0]["number"], &with["links"][0]["origin"]), (StatusCode::OK, &json!(42), &json!("added")), "{with}");
         assert_eq!(call(&app, Method::PUT, &links, link("https://github.com/outra/lib", true)).await.0, StatusCode::BAD_REQUEST);
         let (_, without) = call(&app, Method::PUT, &links, link("https://github.com/outra/lib/pull/42", false)).await;
-        assert_eq!(without["github_links"][0]["hidden"], json!(true), "{without}");
+        assert_eq!(without["links"][0]["hidden"], json!(true), "{without}");
         assert_eq!(call(&app, Method::POST, &format!("{links}/refresh"), None).await.0, StatusCode::OK);
         let (_, token) = scoped_token(&app, &["tasks:read", "tasks:write"]).await;
         assert_eq!(call_with(&app, Method::PUT, &links, link("https://github.com/outra/lib/pull/42", true), Some(&token)).await.0, StatusCode::FORBIDDEN);
@@ -3381,7 +3408,7 @@ esac"#
         let missing = format!("/api/projects/{}/work/import", uuid::Uuid::new_v4());
         assert_eq!(call(&app, Method::POST, &missing, Some(body("8"))).await.0, StatusCode::NOT_FOUND);
         assert_eq!(manager.work_items(project).unwrap().len(), 2);
-        assert!(std::fs::read_to_string(&log).unwrap().lines().all(|call| call.starts_with("issue view")));
+        assert!(sent.lock().unwrap().iter().all(|(_, url, _)| url.ends_with("/graphql")), "nada é escrito na fonte");
 
         // O plano é só do token mestre; as colunas da fonte, de quem lê os work items.
         let every: Vec<&str> = scopes::ALL.iter().map(|(name, _)| *name).collect();

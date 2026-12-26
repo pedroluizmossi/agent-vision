@@ -316,7 +316,7 @@ reabrir. Uma mensagem por fora (CLI ou API) reabre sozinha. Com a tarefa rodando
 vale se ela acabar bem. Com a worktree aberta, mescle ou descarte antes. Com item vinculado, encerrar abre o
 comentário do resultado para você revisar; nada é publicado sem confirmar. A pergunta não volta depois que você
 comenta, e **Configurações → Planejamento → Comentar no item ao encerrar** a desliga. **Prévia**, no comentário, mostra
-como ele vai sair: Markdown no GitHub, texto puro no Azure DevOps e nas fontes de plugins.
+como ele vai sair: Markdown no GitHub, texto puro no Azure DevOps e onde a fonte não diz o formato.
 
 A tarefa principal vinculada a um item aparece como **#número · título** (um nome dado por você vale mais;
 **Nome da tarefa pelo item vinculado** desliga). Os detalhes também listam os itens de referência.
@@ -412,7 +412,7 @@ informe o número ou a URL. As duas branches precisam estar no mesmo repositóri
 O vínculo também pode substituir um PR fechado. Vincular não publica mudanças.
 
 Se a consulta não encontrar um PR e a tarefa ainda não tiver vínculo, **Abrir pull request** publica
-o que a tarefa mudou numa branch do GitHub e abre o PR, com a worktree ainda aberta. O daemon
+o que a tarefa mudou numa branch nova e abre o PR, com a worktree ainda aberta. O daemon
 repete a consulta antes de criar o PR. Depois disso o bloco mostra o PR, o estado dele e
 os checks do CI, com **Enviar falhas do CI ao agent** (continua a conversa com o que falhou), **Atualizar pull
 request** (publica a correção) e **Consultar o pull request agora**. As mesmas ações estão no menu da tarefa.
@@ -421,15 +421,15 @@ Como a publicação é feita e quando ela é recusada estão em
 
 ### PRs e issues da conversa
 
-A seção **PRs e issues** dos detalhes reúne os pull requests e as issues do GitHub ligados à tarefa ou ao chat, de qualquer
+A seção **PRs e issues** dos detalhes reúne os pull requests e as issues ligados à tarefa ou ao chat, de qualquer
 repositório. No fim de cada turno, o agent-vision vincula sozinho:
 
-- o que o agent criou, com `gh pr create`, `gh issue create` ou um servidor MCP do GitHub;
+- o que o agent criou, com um comando que o provedor declara (`gh pr create`, `gh issue create`) ou por um servidor MCP;
 - o que você citou numa mensagem, pelo endereço completo (`#123` sozinho não conta);
 - as issues que um PR criado na conversa fecha.
 
-Cada linha mostra o número, o título, o estado, os checks do CI e o motivo do vínculo; clique para abrir no GitHub. O estado vem do
-`gh` e se atualiza de tempos em tempos enquanto o PR ou a issue está em aberto. **Consultar no GitHub agora** atualiza na hora.
+Cada linha mostra o número, o título, o estado, os checks do CI e o motivo do vínculo; clique para abrir no navegador. O estado vem do
+[provedor](../../referencia/provedores.md) e se atualiza de tempos em tempos enquanto o PR ou a issue está em aberto. **Consultar agora** atualiza na hora.
 
 Use o **X** para tirar um da conversa: ele não volta sozinho. **Vincular outro** inclui um pelo endereço. A seção só aparece quando
 há algum vínculo, só lê do GitHub e não muda o item de origem. O PR da worktree continua em **Ambiente**.

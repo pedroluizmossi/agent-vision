@@ -1,0 +1,64 @@
+id = "github"
+name = "GitHub"
+version = "1.0.0"
+api = 1
+description = "Issues, pull requests, CI, estado dos repositórios e login do git, com o login que o gh já tem."
+command = ["embutido"]
+
+[contributes]
+settings = "settings.schema.json"
+
+[provides]
+provider = "github"
+label = "GitHub"
+capabilities = ["work_items", "pulls", "repo_status", "links", "git_auth", "account"]
+extra_hosts = "hosts"
+
+[provides.work_items]
+source = true
+numeric_ids = true
+filters = ["mine"]
+markdown_comments = true
+closed_states = ["closed"]
+
+[[provides.remotes]]
+host = "github.com"
+path = "{owner}/{repo}"
+
+[[provides.remotes]]
+host = "{tenant}.ghe.com"
+path = "{owner}/{repo}"
+
+[[provides.links]]
+kind = "pull"
+host = "github.com"
+path = "{owner}/{repo}/pull/{number}"
+
+[[provides.links]]
+kind = "issue"
+host = "github.com"
+path = "{owner}/{repo}/issues/{number}"
+
+[[provides.links]]
+kind = "pull"
+host = "{tenant}.ghe.com"
+path = "{owner}/{repo}/pull/{number}"
+
+[[provides.links]]
+kind = "issue"
+host = "{tenant}.ghe.com"
+path = "{owner}/{repo}/issues/{number}"
+
+[[provides.places]]
+host = "*"
+path = "{owner}/{repo}"
+homes = ["https://{host}/{owner}/{repo}/"]
+items = ["{owner}/{repo}/issues/{id}"]
+
+[[provides.creators]]
+kind = "pull"
+command = "gh pr create"
+
+[[provides.creators]]
+kind = "issue"
+command = "gh issue create"

@@ -34,15 +34,12 @@ import type {
   AgentLink,
   AgentMessage,
   Autonomy,
-  AzureSettings,
   BinarySource,
-  BacklogLevel,
   CiState,
   ClaudeAccount,
   ClaudeAccounts,
   ClaudeAccountsSetting,
   ClaudeFolder,
-  CliStatus,
   CliLink,
   Connection,
   ConnectionCandidate,
@@ -64,6 +61,7 @@ import type {
   CommsTree,
   CommsTreeNode,
   CommsView,
+  Capability,
   ConnectionTest,
   ConversationEvent,
   ConversationKind,
@@ -76,13 +74,10 @@ import type {
   FormatStats,
   GitCommit,
   GitInfo,
-  GithubSettings,
   HourActivity,
   ImportReport,
-  BuiltinProvider,
   IntegrationInfo,
   IntegrationProvider,
-  IntegrationSettings,
   ResourceLimits,
   ResourceLimitsStatus,
   ReleaseList,
@@ -156,11 +151,12 @@ import type {
   TaskSpec,
   TaskStatus,
   TaskTemplate,
-  GithubLink,
+  ConversationLink,
   TaskPull,
   TaskWorktree,
   TemplateInput,
   TokenUsage,
+  Provider,
   ToolCheck,
   ToolUsage,
   UnknownType,
@@ -245,7 +241,6 @@ import type {
   BotEvent,
   BotEventKind,
   LinkEdit,
-  PublishedPull,
   PublishedState,
   PullRef,
 } from "@/bindings/core";
@@ -253,7 +248,6 @@ export type {
   BotEvent,
   BotEventKind,
   LinkEdit,
-  PublishedPull,
   PublishedState,
   PullRef,
 };
@@ -321,15 +315,12 @@ export type {
   AgentLink,
   AgentMessage,
   Autonomy,
-  AzureSettings,
   BinarySource,
-  BacklogLevel,
   CiState,
   ClaudeAccount,
   ClaudeAccounts,
   ClaudeAccountsSetting,
   ClaudeFolder,
-  CliStatus,
   CliLink,
   Connection,
   ConnectionCandidate,
@@ -351,6 +342,7 @@ export type {
   CommsTree,
   CommsTreeNode,
   CommsView,
+  Capability,
   ConnectionTest,
   ConversationEvent,
   ConversationKind,
@@ -363,13 +355,10 @@ export type {
   FormatStats,
   GitCommit,
   GitInfo,
-  GithubSettings,
   HourActivity,
   ImportReport,
-  BuiltinProvider,
   IntegrationInfo,
   IntegrationProvider,
-  IntegrationSettings,
   ResourceLimits,
   ResourceLimitsStatus,
   ReleaseList,
@@ -443,11 +432,12 @@ export type {
   TaskSpec,
   TaskStatus,
   TaskTemplate,
-  GithubLink,
+  ConversationLink,
   TaskPull,
   TaskWorktree,
   TemplateInput,
   TokenUsage,
+  Provider,
   ToolCheck,
   ToolUsage,
   UnknownType,
@@ -700,7 +690,7 @@ export interface SystemInfo {
   /** As tarefas do usuário aprendem a deixar perguntas para ele (`AV_AGENT_QUESTIONS`). */
   agent_questions?: boolean;
   /** Os PRs e as issues do GitHub entram sozinhos na conversa (`AV_GITHUB_LINKS`). */
-  github_links?: boolean;
+  conversation_links?: boolean;
   /** Quantas vezes seguidas o daemon pede a correção de um painel (`AV_PANEL_FIXES`; 0: nunca). */
   panel_fixes?: number;
   /** Biblioteca de skills (`AV_SKILLS_DIR` ou `skills` ao lado do banco). */
@@ -834,6 +824,8 @@ export interface PluginManifest {
   description?: string;
   command: string[];
   contributes: { actions?: PluginAction[]; events: boolean; tools: boolean; settings?: string; work_items?: { label: string } };
+  /** O provedor que o plugin é, e o que ele atende. */
+  provides?: { provider: IntegrationProvider; label: string; capabilities: Capability[] };
   permissions: PluginPermissions;
 }
 
@@ -900,6 +892,8 @@ export interface PluginInfo {
   dir: string;
   manifest?: PluginManifest;
   has_settings: boolean;
+  /** Já vem com o app: sem pasta, aprovação nem extensões. */
+  embedded?: boolean;
   enabled: boolean;
   approved?: PluginApproval;
   approved_at?: string;
@@ -1838,8 +1832,8 @@ export const api = {
   projectDeliveries: (id: string) =>
     request<DeliveryGroup[]>(`/projects/${id}/deliveries?days=30&tz_offset=${-new Date().getTimezoneOffset()}`),
   projectGit: (id: string) => request<GitInfo | null>(`/projects/${id}/git`),
-  githubStatus: (refresh?: boolean) =>
-    request<ProjectRepoStatus[]>(`/github/status${refresh ? "?refresh=true" : ""}`),
+  repoStatus: (refresh?: boolean) =>
+    request<ProjectRepoStatus[]>(`/repos/status${refresh ? "?refresh=true" : ""}`),
   projectIntegrations: (id: string) => request<IntegrationInfo[]>(`/projects/${id}/integrations`),
   planState: (id: string, signal?: AbortSignal) => request<PlanState>(`/plans/${id}`, { signal }),
   planCommand: (id: string, body: { version: string; action: string; value?: string | number }) =>
@@ -1918,11 +1912,11 @@ export const api = {
   /** Marca como vistas as mudanças do item, para todos os clientes. */
   markWorkItemSeen: (provider: IntegrationProvider, id: string) =>
     request<void>("/work-watch/seen", { method: "POST", body: JSON.stringify({ provider, id }) }),
-  integrationSettings: () => request<{ settings: IntegrationSettings; clis: CliStatus[] }>("/integrations"),
-  saveIntegrationSettings: (settings: IntegrationSettings) =>
-    request<IntegrationSettings>("/integrations", { method: "POST", body: JSON.stringify(settings) }),
-  testIntegration: (provider: BuiltinProvider, settings: IntegrationSettings) =>
-    request<ConnectionTest>("/integrations/test", { method: "POST", body: JSON.stringify({ provider, settings }) }),
+  /** Quem atende issues, pull requests, CI...: os plugins, com o que cada um oferece. */
+  providers: () => request<Provider[]>("/providers"),
+  /** Confere o login e a configuração de um provedor; `config` é a da tela, ainda não salva. */
+  testProvider: (provider: IntegrationProvider, config?: Record<string, unknown>) =>
+    request<ConnectionTest>(`/providers/${encodeURIComponent(provider)}/test`, { method: "POST", body: JSON.stringify({ config }) }),
   events: (id: string, after?: number) =>
     request<TaskEvent[]>(`/tasks/${id}/events${after != null ? `?after=${after}` : ""}`),
   /** Os últimos `n` eventos, em ordem. */
@@ -2061,10 +2055,13 @@ export const api = {
   linkTaskPull: (id: string, reference: string) =>
     request<Task>(`/tasks/${id}/pull/link`, { method: "POST", body: JSON.stringify({ reference }) }),
   refreshTaskPull: (id: string) => request<Task>(`/tasks/${id}/pull/refresh`, { method: "POST" }),
-  /** Liga um PR ou issue do GitHub à conversa, ou o tira dela (ADR 0069). */
-  setGithubLink: (id: string, url: string, linked: boolean) =>
-    request<Task>(`/tasks/${id}/github-links`, { method: "PUT", body: JSON.stringify({ url, linked }) }),
-  refreshGithubLinks: (id: string) => request<Task>(`/tasks/${id}/github-links/refresh`, { method: "POST" }),
+  /** Liga um PR ou issue à conversa pelo endereço (ADR 0069). */
+  addLink: (id: string, url: string) =>
+    request<Task>(`/tasks/${id}/links`, { method: "PUT", body: JSON.stringify({ url, linked: true }) }),
+  /** Tira um vínculo da conversa. Vai pelo que ele é: o plugin que sabe o endereço pode estar desligado. */
+  removeLink: (id: string, { host, owner, repo, number }: Pick<ConversationLink, "host" | "owner" | "repo" | "number">) =>
+    request<Task>(`/tasks/${id}/links`, { method: "PUT", body: JSON.stringify({ target: { host, owner, repo, number }, linked: false }) }),
+  refreshLinks: (id: string) => request<Task>(`/tasks/${id}/links/refresh`, { method: "POST" }),
   /** Manda ao agent, na conversa, os checks do pull request que falharam. */
   fixTaskPull: (id: string) => request<Task>(`/tasks/${id}/pull/fix`, { method: "POST" }),
   terminals: () => request<TerminalInfo[]>("/terminals"),

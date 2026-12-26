@@ -7,6 +7,9 @@ license.workspace = true
 [dependencies]
 keyring = "4.2"
 av-core = { workspace = true }
+# GitHub e Azure DevOps, os plugins que já vêm com o app (`plugins/embedded.rs`).
+av-official-plugins = { workspace = true }
+base64 = "0.23"
 anyhow = "1"
 axum = { version = "0.8", features = ["ws"] }
 chrono = "0.4"
@@ -23,6 +26,8 @@ thiserror = "2"
 toml = { workspace = true }
 tokio = { version = "1", features = ["full"] }
 # `oneshot` no roteador: a ponte dos plugins (`plugins/bridge.rs`) repassa o pedido em processo.
+# A ponte entre o canal em memória e a thread de um plugin oficial.
+tokio-util = { version = "0.7", features = ["io-util"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7", features = ["cors", "trace"] }
 tracing = "0.1"

@@ -1,0 +1,72 @@
+//! Um daemon falso para os testes: fala o protocolo com o plugin por canais e responde os pedidos HTTPS.
+
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+use serde_json::{Value, json};
+
+use crate::Official;
+
+struct Pipe(Receiver<Vec<u8>>, VecDeque<u8>);
+
+impl Read for Pipe {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.1.is_empty() {
+            match self.0.recv() {
+                Ok(bytes) => self.1.extend(bytes),
+                Err(_) => return Ok(0),
+            }
+        }
+        self.1.read(buf)
+    }
+}
+
+struct End(Sender<Vec<u8>>);
+
+impl Write for End {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.send(buf.to_vec()).map_err(|_| std::io::ErrorKind::BrokenPipe)?;
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// O que o plugin pediu à rede: método, endereço e corpo.
+pub(crate) type Sent = (String, String, Value);
+
+/// Faz um pedido ao plugin. `net` responde cada chamada HTTPS com o status e o corpo. Devolve o resultado (ou o erro, em
+/// `error`) e as chamadas, na ordem.
+pub(crate) fn ask(official: &'static Official, method: &str, params: Value, mut net: impl FnMut(&str, &str, &Value) -> (u16, Value)) -> (Value, Vec<Sent>) {
+    let (to_plugin, plugin_in) = channel();
+    let (plugin_out, from_plugin) = channel();
+    let plugin = std::thread::spawn(move || official.run(Box::new(BufReader::new(Pipe(plugin_in, VecDeque::new()))), Box::new(End(plugin_out))));
+    let mut lines = BufReader::new(Pipe(from_plugin, VecDeque::new())).lines();
+    let send = |value: Value| to_plugin.send(format!("{value}\n").into_bytes()).unwrap();
+    send(json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "api": 1, "plugin": { "id": "teste", "version": "1" }, "config": {}, "data_dir": "" } }));
+    lines.next().unwrap().unwrap();
+    send(json!({ "jsonrpc": "2.0", "id": 2, "method": method, "params": params }));
+    let mut sent = Vec::new();
+    let reply = loop {
+        let message: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+        if message["method"] == "http/request" {
+            let p = &message["params"];
+            let (verb, url) = (p["method"].as_str().unwrap().to_owned(), p["url"].as_str().unwrap().to_owned());
+            let (status, body) = net(&verb, &url, &p["json"]);
+            sent.push((verb, url, p["json"].clone()));
+            let mut result = json!({ "status": status, "text": if body.is_null() { String::new() } else { body.to_string() } });
+            if p["save"] == true {
+                result["file"] = json!("arquivo");
+            }
+            send(json!({ "jsonrpc": "2.0", "id": message["id"], "result": result }));
+        } else if message["id"] == 2 {
+            break if message["error"].is_null() { message["result"].clone() } else { json!({ "error": message["error"] }) };
+        }
+    };
+    drop(to_plugin);
+    plugin.join().unwrap().unwrap();
+    (reply, sent)
+}

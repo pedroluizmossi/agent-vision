@@ -70,6 +70,14 @@ pub mod codes {
     pub const BUSY: i64 = -32002;
     /// A ponte recusou o pedido `api` (caminho, método, tamanho, prazo).
     pub const REFUSED: i64 = -32003;
+    /// O que foi pedido não serve: um estado que o item não aceita, uma configuração incompleta.
+    pub const INVALID: i64 = 400;
+    /// O item, o repositório ou o pull request não existe.
+    pub const NOT_FOUND: i64 = 404;
+    /// O destino mudou desde que a operação começou (a branch tem commits de outra pessoa, por exemplo).
+    pub const CONFLICT: i64 = 409;
+    /// O serviço existe, mas o recurso está desligado nele (as issues de um repositório).
+    pub const DISABLED: i64 = 410;
 }
 
 /// Prazo de um pedido `api` (o da ponte é 330 s; folga para a resposta chegar).
@@ -227,6 +235,73 @@ pub struct Project {
     /// daemon manda em `params.config`. Vazia quando o daemon não mandou.
     #[serde(default, skip_serializing_if = "Map::is_empty")]
     pub config: Map<String, Value>,
+    /// O repositório do projeto, quando o remote dele é de um provedor conhecido.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<Remote>,
+}
+
+/// O repositório remoto de um projeto, lido pelas regras `provides.remotes` do provedor.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Remote {
+    /// O provedor que reconheceu o endereço.
+    #[serde(default)]
+    pub provider: String,
+    pub host: String,
+    pub owner: String,
+    pub repo: String,
+}
+
+/// Um pedido HTTPS mediado ([`Context::http`]). O daemon confere o domínio e põe a credencial, que o plugin não vê.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct HttpRequest {
+    pub method: String,
+    pub url: String,
+    #[serde(skip_serializing_if = "Map::is_empty")]
+    pub headers: Map<String, Value>,
+    /// O corpo em JSON. Um valor `{"$file": "<id>"}` vira o conteúdo do arquivo em base64.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub json: Option<Value>,
+    /// Guarda a resposta num arquivo do daemon e devolve só o id dele.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub save: bool,
+}
+
+impl HttpRequest {
+    pub fn new(method: &str, url: impl Into<String>) -> Self {
+        Self { method: method.into(), url: url.into(), ..Self::default() }
+    }
+
+    pub fn json(mut self, body: Value) -> Self {
+        self.json = Some(body);
+        self
+    }
+
+    pub fn header(mut self, name: &str, value: &str) -> Self {
+        self.headers.insert(name.into(), value.into());
+        self
+    }
+}
+
+/// A resposta de [`Context::http`]. Um `404` não é erro de protocolo: vem em `status`.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct HttpResponse {
+    pub status: u16,
+    #[serde(default)]
+    pub text: String,
+    /// O id do arquivo, quando o pedido tinha `save`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+}
+
+impl HttpResponse {
+    pub fn is_success(&self) -> bool {
+        (200..300).contains(&self.status)
+    }
+
+    /// O corpo em JSON, ou `null` se não for.
+    pub fn json(&self) -> Value {
+        serde_json::from_str(&self.text).unwrap_or(Value::Null)
+    }
 }
 
 /// Um work item, com os campos que o daemon conhece (os outros ficam em `extra`: `parent`, `children`,
@@ -417,6 +492,12 @@ impl Context {
 
     pub fn https_get(&self, url: &str) -> Result<Value, Error> {
         self.request("https/get", json!({"url":url}))
+    }
+
+    /// Um pedido HTTPS a um domínio aprovado em `http` (Acessos e extensões), com a credencial posta pelo daemon.
+    pub fn http(&self, request: &HttpRequest) -> Result<HttpResponse, Error> {
+        serde_json::from_value(self.request("http/request", to_value(request)?)?)
+            .map_err(|e| Error::with_code(codes::INTERNAL, format!("resposta HTTP fora do formato: {e}")))
     }
 
     fn send(&self, message: &Value) {

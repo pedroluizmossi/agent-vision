@@ -288,7 +288,7 @@ um modal no centro da tela com o app esmaecido atrás. São seis passos, e todo 
    Embaixo, os **Presets prontos** que o daemon criou na primeira subida (nome, agent e para que servem), com
    **Gerenciar presets**.
 5. **Ligações** (opcional): ligar as CLIs ao agent-vision, importar os servidores MCP delas como conexões e o
-   estado do `gh` e do `az` para os work items. Nada acontece sem clique. Sem a CLI `av` no `PATH` do daemon
+   estado das integrações. Nada acontece sem clique. Sem a CLI `av` no `PATH` do daemon
    (o caso comum com o daemon embutido do app), o bloco explica como instalá-la e tem **Conferir de novo**.
 6. **Primeira tarefa**: pedidos prontos só leitura que abrem o Delegar preenchido com o projeto do passo 3,
    ou **Escrever o meu**. **Quem faz** escolhe o agent padrão ou um dos presets. Se a CLI disse que o agent

@@ -12,6 +12,22 @@ Exemplo de política para um plugin de confiança que precisa autenticar no GitH
 
 Também aceita `{"from":"command","command":["pass","show","github"]}`. O comando roda como o usuário do daemon, fora do sandbox. Só cadastre comandos confiáveis. Até oito referências. O daemon entrega cada valor em `initialize.credentials` pelo stdin, pois o bubblewrap expõe os argumentos de ambiente. O plugin recebe o segredo em claro e pode copiá-lo ou transmiti-lo. Confira o código inclusive ao atualizar. Não devolva segredos em resultados ou logs.
 
+## Chamadas com credencial
+
+`http` libera domínios para o [`http/request`](provedores.md#chamadas-com-o-login-do-usuário), cada um com a credencial que o daemon põe no pedido. Ao
+contrário de `credentials`, o plugin não recebe o valor.
+
+```json
+{"http":[
+  {"host":"empresa.atlassian.net","auth":{"source":{"from":"vault","name":"jira"},"scheme":"basic"}},
+  {"host":"api.exemplo.com","auth":{"source":{"from":"env","var":"EXEMPLO_KEY"},"scheme":{"header":"X-Api-Key"}}}
+]}
+```
+
+`source` é uma variável, um comando ou um segredo do [cofre](../guias/conexoes.md#cofre). `scheme` é `bearer` (o padrão), `basic` (o valor é `usuário:senha`) ou
+`{"header": "<nome>"}`. Sem `auth`, o pedido sai sem credencial. Até 16 domínios, com o nome exato, só de endereço público. Liberar um domínio vale
+para qualquer método (`GET`, `POST`...). Com restrição de projeto, `http` não aceita `auth`.
+
 ## Ferramentas
 
 `tools_without_preset: true` oferece o plugin a novas tarefas sem preset nos projetos permitidos. Só o usuário concede esse acesso. No máximo oito plugins ativos podem receber a opção. Ela vem desligada. Na revogação, as tarefas que já tinham o plugin sem preset perdem o acesso nas próximas chamadas.
@@ -34,7 +50,7 @@ A fila é compartilhada por eventos e agenda. Cada categoria preserva a ordem de
 
 ## Projetos
 
-`projects` associa o UUID de cada projeto a `{"enabled":true,"config":{}}`. Use `only_listed_projects:true` para excluir projetos sem regra e tarefas sem projeto. A regra vale no catálogo e chamada das ferramentas e nas fontes de work items. As chaves locais sobrepõem as globais em `context.config` das ferramentas e `config` de work items. Com uma regra de projeto ou lista fechada, o daemon filtra o feed, os eventos, as ações de tarefa e os ganchos por projeto. Sem projeto identificável, omite os eventos, inclusive exclusões sem tarefa disponível. Notificações globais de serviços ficam de fora. A ponte REST restrita aceita somente GET de tarefa pelo UUID e GET de `health`, `git` ou `commits` do projeto, ainda sujeitos aos escopos do manifesto.
+`projects` associa o UUID de cada projeto a `{"enabled":true,"config":{}}`. Use `only_listed_projects:true` para excluir projetos sem regra e tarefas sem projeto. A regra vale no catálogo e chamada das ferramentas, nas fontes de work items e nos pedidos sobre repositórios (pull requests, CI e links), que só chegam para o repositório de um projeto permitido. As chaves locais sobrepõem as globais em `context.config` das ferramentas e `config` de work items. Com uma regra de projeto ou lista fechada, o daemon filtra o feed, os eventos, as ações de tarefa e os ganchos por projeto. Sem projeto identificável, omite os eventos, inclusive exclusões sem tarefa disponível. Notificações globais de serviços ficam de fora. A ponte REST restrita aceita somente GET de tarefa pelo UUID e GET de `health`, `git` ou `commits` do projeto, ainda sujeitos aos escopos do manifesto.
 
 Com restrição de projeto, coloque as referências de credenciais dentro do projeto e use um único projeto habilitado em lista fechada. Cada instalação usa um processo e uma pasta de dados. Para separar segredos de equipes diferentes, use instalações com IDs distintos. Não compartilhe a mesma pasta de dados entre equipes.
 

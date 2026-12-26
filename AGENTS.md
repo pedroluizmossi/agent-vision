@@ -27,6 +27,7 @@ crates/core    (av-core)    domínio, adapters das CLIs, Manager e SQLite
 crates/daemon  (av-daemon)  axum: REST + WebSocket em 127.0.0.1:7317, terminais PTY, MCP, plugins
 crates/cli     (av)         CLI; `av daemon` sobe o daemon
 crates/plugin-sdk (av-plugin-sdk) SDKs dos plugins (Rust, `ts/`, `python/`; um arquivo cada, que o `av plugin new` copia)
+crates/official-plugins (av-official-plugins) GitHub e Azure DevOps, compilados com o daemon e falando o mesmo protocolo
 crates/fake-cli (av-fake-cli) CLI falsa dos testes (só de teste)
 app/                        React + Vite (UI)
 app/src-tauri               shell Tauri; sobe um daemon embutido
@@ -39,7 +40,13 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   Use `cargo build -p agent-vision-app` ou `pnpm tauri build`.
 - **Plugins oficiais** (`plugins/`): o build do daemon confere o SHA-256 de cada arquivo em `plugins/catalog.json`,
   e cada plugin leva uma cópia do SDK. Mudou um arquivo de plugin oficial ou um SDK de `crates/plugin-sdk`? Rode
-  `python3 scripts/plugin-catalog.py`, que iguala as cópias e regera o catálogo, e commite o resultado.
+  `python3 scripts/plugin-catalog.py`, que iguala as cópias e regera o catálogo, e commite o resultado. O resumo do pacote já lançado vai para `previous`: é por ele que o daemon sabe que pode trocar
+  o pacote instalado sem apagar mudança do usuário.
+- **Provedores** (ADR 0071): o core conhece **capacidades** (`work_items`, `pulls`, `repo_status`, `links`, `git_auth`,
+  `account`), nunca um site pelo nome. GitHub e Azure DevOps são plugins de `crates/official-plugins`, que **não
+  depende do core nem do daemon**. Tela, rota ou regra nova que valha para um provedor sai da capacidade ou do que o
+  manifesto declara em `[provides]`, sem `if` por id. Mudou o `[provides]` de um deles? Regere o que os testes do app
+  leem com `UPDATE_PROVIDERS=1 cargo test -p av-daemon provedores_do_app_em_dia`.
 - **Plataformas** (ADR 0027): daemon, CLI e app nativos no Linux e no Windows; não há suporte a macOS. O que
   difere entre os dois fica atrás de três módulos do core: **processo só por `av_core::process`**
   (`spawn`/`spawn_agent`, ou `Tree::adopt` para o PTY: um `Command::spawn` direto fica fora do Job Object no
@@ -71,7 +78,7 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   `manager/mod.rs`. Invariantes:
   - **A tarefa copia o preset e as instruções do projeto no envio** (`prepare_spec`): editar um preset
     nunca muda tarefas existentes.
-  - Campos do usuário (`pinned`, `notes`, `labels`, `meta`, `chat`, `title`, `queue`, `source`, `related`, `github_links`, `commented_at`, `closed_at`) são gravados só por `Store::update_task`;
+  - Campos do usuário (`pinned`, `notes`, `labels`, `meta`, `chat`, `title`, `queue`, `source`, `related`, `links`, `commented_at`, `closed_at`) são gravados só por `Store::update_task`;
     quem grava o andamento (`Runner`, worktrees) usa `Store::save_task_state`. Campo novo desse tipo entra em
     `UserFields` (`store.rs`), e tarefa que já existe nunca é gravada com `Store::save_task`.
   - `Task.status` é o estado do trabalho (ADR 0021): escolha entre `is_idle` (nenhum turno em andamento) e `is_settled`
@@ -133,11 +140,11 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   comando**, nem no `env_file` (conteúdo do projeto); quem dá a porta e a pasta é o daemon. Serviço sem nenhuma
   marca não sobe para uma tarefa.
 - `task_pull.rs` + `manager/pulls.rs` (ADR 0038): o pull request da tarefa isolada. **Publicar é sempre pedido do
-  usuário**, pelo publicador de tarefas (`gh api`, sem `git push`), e a tarefa segue em revisão com a worktree de
-  pé. **O texto que vai ao GitHub passa por `redaction::redact`** e sai com as menções desarmadas. Refazer o
+  usuário**, pela capacidade `pulls` do provedor (sem `git push`), e a tarefa segue em revisão com a worktree de
+  pé. **O texto que sai passa por `redaction::redact`** e sai com as menções desarmadas. Refazer o
   branch só com `rebuild`, depois do `PublishWarn`.
-- `github_links.rs` + `manager/github_links.rs` (ADR 0069): os PRs e issues do GitHub ligados à conversa, achados no fim do turno.
-  **Só lê do GitHub**, e o que o usuário tirou fica `hidden`, para não voltar. O que conta como criação sai de `creates`.
+- `conversation_links.rs` + `manager/conversation_links.rs` (ADR 0069): os PRs e itens ligados à conversa, achados no fim do turno
+  pelas regras de link dos provedores. **Só lê do provedor**, e o que o usuário tirou fica `hidden`, para não voltar. O que conta como criação sai de `creates`.
 - `assistant.rs` + `manager/assistant.rs` + `store/assistant.rs` (ADR 0039): o assistente que controla o agent-vision.
   **O poder é da conversa**, não do preset: só a tarefa com a meta `assistant.role` chama as ferramentas
   (`reach_of`), e o namespace `assistant.*` é do daemon. Só o token mestre fala com uma conversa dessas, chama o
@@ -196,11 +203,11 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   Windows) e a sintaxe dele. Terminais soltos, serviços, perfis de serviço e o "Configurar com IA" montam o
   comando por `Shell`/`Syntax`; **dado do usuário nunca entra entre aspas montadas à mão** (base64 no
   PowerShell, linha crua no cmd).
-- `integrations.rs`: GitHub e Azure DevOps pelas CLIs `gh`/`az`, que já têm o login; o daemon não guarda
-  tokens. O HTML dos itens vira Markdown em `html_markdown.rs`, e imagem só sai se estiver no texto do item (de
+- `providers/` (ADR 0071): a porta `ProviderHost`, que o daemon atende com os plugins, e as regras de endereço de
+  cada provedor (`rules.rs`). **Resposta de provedor é conteúdo de fora**, mesmo a de um oficial.
+- `integrations.rs`: os work items por cima dessa porta. Imagem só sai se estiver no texto do item (de
   fora, por `remote_image.rs` do daemon: **nunca afrouxe a checagem de endereço público**, a URL é de quem escreveu
-  o item). O provedor de um item é `ProviderId` (texto); fontes de fora do core (plugins) entram por
-  `ExternalSources`, e o que devolvem passa por `untrusted`.
+  o item). O provedor de um item é `ProviderId` (texto), e o que o plugin devolve passa por `untrusted`.
 - `manager/local_images.rs` (ADR 0029): a imagem que a CLI só cita pelo caminho (Antigravity), copiada na hora do
   evento. **O caminho é texto do agent**: só as pastas da tarefa e da conversa dela, por `nofollow`.
 - `update.rs` (ADR 0062) + `update.rs` do daemon, da CLI (`av update`) e do `app/src-tauri`: a versão nova. **O manifesto não é confiável: quem decide
@@ -265,7 +272,9 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
 - `plugins/` + `sandbox/`: plugins (ADR 0011, protocolo em `docs/referencia/plugins.md`). **Nenhum caminho
   abre processo de plugin sem `sandbox::command`**, e o encerramento é por `sandbox::stop`. O manifesto é
   conteúdo não confiável. A `meta` `<id>.by = "plugin"` só o daemon grava. Rotas `/api/plugins*` só com o
-  token mestre.
+  token mestre. **Só os oficiais compilados (`embedded.rs`) rodam sem sandbox e já ligados**: o id deles é reservado e
+  nada em disco vira um. `http.rs` faz a requisição do plugin e põe a credencial, **só para o domínio liberado, sem
+  seguir redirecionamento com o login**: o token nunca vai para o plugin, o log ou a resposta.
 - `editor.rs`: só abre pastas de tarefas e projetos que o daemon conhece, nunca um caminho vindo do cliente.
 - `terminal.rs`: shell solto só em pastas que `known_dir` aceita (projetos e worktrees). O "Executar no terminal" (`terminal/run.rs`,
   ADR 0068) escreve num shell livre: **conferir e escrever é uma operação só (`Pty::type_if`), e na dúvida ele não está livre**
@@ -281,8 +290,8 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
 - `ai_memory.rs`: ferramentas do ai-memory por preset (`ai_memory`). **O daemon chama a CLI (`ai-memory call`)
   na pasta da tarefa, nunca na worktree, e não guarda credencial do ai-memory**; escopo e lista de ferramentas
   fixos, regras no `//!`.
-- `work_watch.rs` (+ `av_core::work_watch`, que compara): a vigia dos work items. Relê cada board das fontes
-  embutidas de tempos em tempos (`AV_WORK_WATCH_SECS`) e avisa pelo barramento; **tudo só em memória**.
+- `work_watch.rs` (+ `av_core::work_watch`, que compara): a vigia dos work items. Relê cada board de toda
+  fonte de tempos em tempos (`AV_WORK_WATCH_SECS`) e avisa pelo barramento; **tudo só em memória**.
 - `bots.rs` e `routes/bots.rs` (ADR 0034) recebem os gatilhos e expõem o cadastro de bots e vínculos.
   A vigia de PRs usa `AV_BOT_PR_WATCH_SECS`. As rotas dos bots exigem o token mestre.
 - `scheduler.rs` + `routes/schedules.rs` (ADR 0034): o relógio dos agendamentos (a cada 15 s, `AV_SCHEDULES`);

@@ -37,10 +37,10 @@ pub(super) async fn bind(State(s): State<AppState>, Path((project, id)): ItemPat
 
 async fn bind_link(s: &AppState, project: Uuid, id: Uuid, body: Bind) -> Result<ExternalWork> {
     let item = blocking(&s.manager, move |m| m.work_item(project, id)).await?;
-    let (project_ref, settings) = context(s, project).await?;
-    let remote = s.integrations.get(project_ref.clone(), body.provider.clone(), &settings, &body.item).await
+    let project_ref = context(s, project).await?;
+    let remote = s.integrations.get(project_ref.clone(), body.provider.clone(), &body.item).await
         .map_err(|e| conflict(format!("não foi possível verificar o item remoto: {e}")))?;
-    let remote_state = current_state(s, project_ref, body.provider.clone(), &settings, &remote.id).await;
+    let remote_state = current_state(s, project_ref, body.provider.clone(), &remote.id).await;
     let link = ExternalWork { provider: body.provider, item: remote.id, url: remote.url,
         remote_state, synced_at: None, error: None, local_status: item.status };
     let saved = link.clone();
@@ -57,9 +57,9 @@ pub(super) struct Import { provider: ProviderId, item: String, #[serde(default)]
 /// Traz um item da fonte: lê lá e cria o item já vinculado aqui. Não escreve na fonte.
 pub(super) async fn import(State(s): State<AppState>, Path(project): Path<Uuid>, Json(body): Json<Import>) -> super::ApiResult {
     let _guard = s.work_sync.lock().await;
-    let (project_ref, settings) = context(&s, project).await?;
-    let remote = s.integrations.get(project_ref.clone(), body.provider.clone(), &settings, &body.item).await?;
-    let state = current_state(&s, project_ref, body.provider, &settings, &remote.id).await;
+    let project_ref = context(&s, project).await?;
+    let remote = s.integrations.get(project_ref.clone(), body.provider.clone(), &body.item).await?;
+    let state = current_state(&s, project_ref, body.provider, &remote.id).await;
     let imported = blocking(&s.manager, move |m| {
         let kind = match body.kind {
             Some(kind) => kind,
@@ -77,8 +77,8 @@ pub(super) async fn import(State(s): State<AppState>, Path(project): Path<Uuid>,
 }
 
 /// O estado atual na fonte; sem ele, a primeira sincronização o lê.
-async fn current_state(s: &AppState, project: ProjectRef, provider: ProviderId, settings: &av_core::integrations::IntegrationSettings, item: &str) -> Option<String> {
-    s.integrations.states(project, provider, settings, item).await.ok()
+async fn current_state(s: &AppState, project: ProjectRef, provider: ProviderId, item: &str) -> Option<String> {
+    s.integrations.states(project, provider, item).await.ok()
         .and_then(|rows| rows.into_iter().find(|row| row.current).map(|row| row.id))
 }
 
@@ -95,10 +95,10 @@ pub(super) async fn sync(State(s): State<AppState>, Path((project, id)): ItemPat
     respond(reconcile(&s, project, id, false, direction).await)
 }
 
-async fn context(s: &AppState, id: Uuid) -> Result<(ProjectRef, av_core::integrations::IntegrationSettings)> {
+async fn context(s: &AppState, id: Uuid) -> Result<ProjectRef> {
     blocking(&s.manager, move |m| {
         let project = m.project(id)?;
-        Ok((ProjectRef { id: Some(id), path: project.path.into(), name: project.name }, m.integration_settings()?))
+        Ok(ProjectRef { id: Some(id), path: project.path.into(), name: project.name })
     }).await
 }
 
@@ -146,11 +146,11 @@ async fn reconcile(s: &AppState, project: Uuid, id: Uuid, automatic: bool, direc
     let policy = policies.iter().find(|p| p.provider == link.provider);
     if automatic && !policy.is_some_and(|p| p.mode == SyncMode::Automatic) { return Ok(Some(link)); }
     let result = async {
-        let (project_ref, settings) = context(s, project).await?;
-        let remote = s.integrations.get(project_ref.clone(), link.provider.clone(), &settings, &link.item).await
+        let project_ref = context(s, project).await?;
+        let remote = s.integrations.get(project_ref.clone(), link.provider.clone(), &link.item).await
             .map_err(|e| conflict(format!("falha ao consultar o item remoto: {e}")))?;
         if remote.url != link.url { return Err(conflict("o destino remoto mudou; refaça o vínculo")); }
-        let states = s.integrations.states(project_ref.clone(), link.provider.clone(), &settings, &link.item).await
+        let states = s.integrations.states(project_ref.clone(), link.provider.clone(), &link.item).await
             .map_err(|e| conflict(format!("falha ao consultar o estado remoto: {e}")))?;
         let observed = states.iter().find(|state| state.current).ok_or_else(|| conflict("estado remoto não verificável"))?;
         let decision = match policy {
@@ -170,9 +170,9 @@ async fn reconcile(s: &AppState, project: Uuid, id: Uuid, automatic: bool, direc
                     if m.work_item(project, id)?.revision != item.revision { return Err(conflict("item mudou antes da publicação")); }
                     Ok(())
                 }).await?;
-                s.integrations.set_state(project_ref.clone(), link.provider.clone(), &settings, &link.item, target).await
+                s.integrations.set_state(project_ref.clone(), link.provider.clone(), &link.item, target).await
                     .map_err(|e| conflict(format!("falha ao publicar o estado remoto: {e}")))?;
-                let verified = s.integrations.states(project_ref, link.provider.clone(), &settings, &link.item).await
+                let verified = s.integrations.states(project_ref, link.provider.clone(), &link.item).await
                     .map_err(|e| conflict(format!("não foi possível verificar a publicação: {e}")))?;
                 if !verified.iter().any(|state| state.current && state.id == target) {
                     return Err(conflict("o provedor não confirmou o estado publicado"));

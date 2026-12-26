@@ -154,8 +154,7 @@ export function systemProblems({ system, health, agents, versionErrors, tools, p
   for (const tool of tools?.integrations ?? []) {
     const field = `tool.${tool.provider}`;
     if (brokenEnv(tool)) add(field, "error", "toolConfigured", { name: tool.binary, env: tool.env_var ?? "", path: tool.requested ?? "" });
-    else if (tool.path && !tool.account && tool.error) add(field, "warning", "toolLogin", { name: tool.binary });
-    if (tool.path && tool.provider === "azure_devops" && !tool.extension) add(field, "warning", "azExtension");
+    else if (tool.path && tool.error) add(field, "warning", "toolLogin", { name: tool.binary });
   }
   if (tools && !tools.editor.path) add("tool.editor", "warning", "editorMissing", { command: tools.editor.command });
   if (tools?.ai_memory && brokenEnv(tools.ai_memory)) {
@@ -257,7 +256,7 @@ export function diagnosticReport(input: ReportInput, { hidePaths }: { hidePaths:
       ["service_stop_secs", system.service_stop_secs], ["service_health_secs", system.service_health_secs],
       ["task_services_max", system.task_services_max], ["credential_ttl_secs", system.credential_ttl_secs],
       ["stdio_idle_secs", system.stdio_idle_secs], ["tool_output_chars", system.tool_output_chars],
-      ["claude_plan_tools", system.claude_plan_tools], ["agent_plan", system.agent_plan], ["agent_questions", system.agent_questions], ["github_links", system.github_links], ["panel_fixes", system.panel_fixes],
+      ["claude_plan_tools", system.claude_plan_tools], ["agent_plan", system.agent_plan], ["agent_questions", system.agent_questions], ["conversation_links", system.conversation_links], ["panel_fixes", system.panel_fixes],
     ] as const) row(key, v(value));
 
     section("plugins");
@@ -298,7 +297,7 @@ export function diagnosticReport(input: ReportInput, { hidePaths }: { hidePaths:
   if (tools) {
     section("tools");
     for (const tool of tools.integrations) {
-      row(tool.binary, `source=${v(tool.source)} requested=${p(tool.requested)} path=${p(tool.path)} version=${v(tool.version)} logged_in=${!!tool.account}${tool.provider === "azure_devops" ? ` extension=${v(tool.extension)}` : ""}`);
+      row(tool.binary, `source=${v(tool.source)} requested=${p(tool.requested)} path=${p(tool.path)} version=${v(tool.version)} logged_in=${!!tool.path && !tool.error}`);
     }
     row("editor", `source=${v(tools.editor.source)} requested=${p(tools.editor.requested ?? tools.editor.command)} path=${p(tools.editor.path)}`);
     if (tools.ai_memory) row("ai-memory", `source=${tools.ai_memory.source} requested=${p(tools.ai_memory.requested)} path=${p(tools.ai_memory.path)}`);

@@ -14,14 +14,11 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@ui-sdk/react/dialog";
-import { Input } from "@ui-sdk/react/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
-import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import { api, type PluginInfo, type PluginManifest, type PluginRuntime, type PluginSettingField, type PluginStatus } from "@/api";
+import { type PluginInfo, type PluginManifest, type PluginRuntime, type PluginStatus } from "@/api";
 import { PluginCatalog } from "./PluginCatalog";
+import { PluginConfigForm } from "./PluginConfigForm";
 import { PluginExtensions } from "./PluginExtensions";
 import { CodeIndexSettings } from "@/components/CodeIndexSettings";
-import { InlineField } from "@/components/settings/custom";
 import { cx } from "@/lib/cx";
 import { useSystem } from "@/lib/daemon";
 import { dateTime } from "@/lib/format";
@@ -30,11 +27,9 @@ import {
   scopeLabel,
   useApiScopes,
   useEnablePlugin,
-  usePluginConfig,
   usePluginLogs,
   usePluginOpError,
   usePlugins,
-  useSavePluginConfig,
 } from "@/lib/plugins";
 
 /**
@@ -76,7 +71,7 @@ export function PluginsPanel() {
       ) : (
         <ul className="flex flex-col gap-3" aria-label={t("plugins.list")}>
           {list.map((plugin) => (
-            <PluginCard key={plugin.dir} plugin={plugin} />
+            <PluginCard key={plugin.id + plugin.dir} plugin={plugin} />
           ))}
         </ul>
       )}
@@ -129,11 +124,12 @@ function PluginCard({ plugin }: { plugin: PluginInfo }) {
   const [open, setOpen] = useState<"config" | "logs" | "extensions" | null>(null);
   const manifest = plugin.manifest;
   const name = manifest?.name ?? plugin.id;
+  const provider = plugin.embedded ? manifest?.provides?.provider : undefined;
   const toggle = (panel: "config" | "logs" | "extensions") => setOpen((current) => (current === panel ? null : panel));
   return (
     <RowMenu disabled={!manifest} items={<>
       {plugin.status === "enabled" ? <>
-        <MenuItem onSelect={() => toggle("extensions")}>{t("plugins.extensions")}</MenuItem>
+        {!plugin.embedded && <MenuItem onSelect={() => toggle("extensions")}>{t("plugins.extensions")}</MenuItem>}
         <ActionMenuItem id="plugins.restart" target={target}>{t("plugins.restart")}</ActionMenuItem>
       </> : <ActionMenuItem id="plugins.approve" target={target} />}
       {plugin.has_settings && <MenuItem onSelect={() => toggle("config")}>{t("plugins.settings")}</MenuItem>}
@@ -148,6 +144,7 @@ function PluginCard({ plugin }: { plugin: PluginInfo }) {
         <span className="text-sm font-medium break-all">{name}</span>
         {manifest && <span className="text-muted-fg text-xs tabular-nums">{manifest.version}</span>}
         <StatusPill status={plugin.status} />
+        {plugin.embedded && <span className="text-muted-fg text-xs">{t("plugins.embedded")}</span>}
       </div>
       {manifest?.description && <p className="text-muted-fg text-sm whitespace-pre-line">{manifest.description}</p>}
       {plugin.status === "invalid" && (
@@ -187,16 +184,18 @@ function PluginCard({ plugin }: { plugin: PluginInfo }) {
           </span>
         </p>
       )}
-      <p className="text-muted-fg font-mono text-xs break-all">{plugin.dir}</p>
+      {plugin.dir && <p className="text-muted-fg font-mono text-xs break-all">{plugin.dir}</p>}
 
       {manifest && (
         <div className="flex flex-wrap items-center gap-2">
           {plugin.status === "enabled" ? (
             <>
               <ActionButton id="plugins.disable" target={target} />
-              <Button aria-expanded={open === "extensions"} onClick={() => toggle("extensions")}>
-                <ShieldCheckIcon aria-hidden /> {t("plugins.extensions")}
-              </Button>
+              {!plugin.embedded && (
+                <Button aria-expanded={open === "extensions"} onClick={() => toggle("extensions")}>
+                  <ShieldCheckIcon aria-hidden /> {t("plugins.extensions")}
+                </Button>
+              )}
               <ActionButton id="plugins.restart" target={target} />
             </>
           ) : (
@@ -217,7 +216,7 @@ function PluginCard({ plugin }: { plugin: PluginInfo }) {
       )}
       {error && <p role="alert" className="text-failed text-sm">{error.message}</p>}
       {open === "extensions" && plugin.status === "enabled" && <PluginExtensions id={plugin.id} suggestions={plugin.manifest?.contributes.actions} />}
-      {open === "config" && <PluginConfigForm id={plugin.id} name={name} active={plugin.status === "enabled"} />}
+      {open === "config" && <PluginConfigForm id={plugin.id} name={name} active={plugin.status === "enabled"} provider={provider} />}
       {open === "config" && plugin.id === "code-index" && plugin.status === "enabled" && <CodeIndexSettings />}
       {open === "logs" && <PluginLogs id={plugin.id} name={name} />}
     </li></RowMenu>
@@ -362,6 +361,11 @@ export function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null;
                   manifest.contributes.tools && t("plugins.approve.offersTools"),
                   manifest.contributes.work_items &&
                     t("plugins.approve.offersWorkItems", { label: manifest.contributes.work_items.label }),
+                  manifest.provides && !manifest.contributes.work_items &&
+                    t("plugins.approve.offersProvider", {
+                      label: manifest.provides.label,
+                      list: manifest.provides.capabilities.map((c) => t(`integrations.capability.${c}`)).join(", "),
+                    }),
                 ]
                   .filter(Boolean)
                   .join("; ") || t("plugins.approve.offersNothing")}
@@ -456,127 +460,6 @@ export function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null;
         )}
       </DialogContent>
     </Dialog>
-  );
-}
-
-/** Formulário gerado do esquema do plugin; o daemon confere de novo ao salvar. */
-function PluginConfigForm({ id, name, active }: { id: string; name: string; active: boolean }) {
-  const [testing, setTesting] = useState(false);
-  const { t } = useTranslation();
-  const config = usePluginConfig(id, true);
-  const save = useSavePluginConfig(id);
-  const [draft, setDraft] = useState<Record<string, unknown> | null>(null);
-  const [status, setStatus] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
-  const probe = async () => {
-    setTesting(true);
-    setStatus(null);
-    try {
-      const result = await api.probePlugin(id);
-      setStatus({ kind: "ok", text: t(result.transport === "cli" ? "plugins.cliReady" : "plugins.serverReady") });
-    } catch (error) {
-      setStatus({ kind: "error", text: error instanceof Error ? error.message : t("connections.testError") });
-    } finally {
-      setTesting(false);
-    }
-  };
-  const saved = config.data?.values;
-  const values = draft ?? saved ?? {};
-  const fields = (config.data?.schema?.fields ?? []).filter((field) => id !== "ai-memory" || field.key === "transport");
-  const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
-
-  if (config.isError) return <p role="alert" className="text-failed text-sm">{config.error.message}</p>;
-  if (!config.data) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("plugins.loading")}</p>;
-
-  const set = (key: string, value: unknown) => {
-    setDraft({ ...values, [key]: value });
-    setStatus(null);
-  };
-  const submit = async () => {
-    if (!draft) return;
-    try {
-      await save.mutateAsync(draft);
-      setDraft(null);
-      setStatus({ kind: "ok", text: t("plugins.configSaved") });
-    } catch (e) {
-      setStatus({ kind: "error", text: e instanceof Error ? e.message : t("plugins.configError") });
-    }
-  };
-
-  return (
-    <form
-      aria-label={t("plugins.settingsOf", { name })}
-      className="border-line flex flex-col gap-3 border-t pt-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void submit();
-      }}
-    >
-      {fields.length === 0 && <p className="text-muted-fg text-sm">{t("plugins.noSettings")}</p>}
-      {fields.map((field) => (
-        <ConfigField key={field.key} field={field} value={values[field.key]} onChange={(v) => set(field.key, v)} />
-      ))}
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {status && (
-          <p role={status.kind === "error" ? "alert" : "status"} className={cx("text-sm", status.kind === "error" ? "text-failed" : "text-muted-fg")}>
-            {status.text}
-          </p>
-        )}
-        {active && (id === "ai-memory" || id === "code-index") && (
-          <Button type="button" disabled={dirty || testing || save.isPending} onClick={() => void probe()}>
-            {t("plugins.probe")}
-          </Button>
-        )}
-        <Button type="submit" disabled={!dirty || save.isPending || testing} className="bg-primary text-primary-fg border-primary">
-          {t("plugins.saveSettings")}
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-function ConfigField({ field, value, onChange }: { field: PluginSettingField; value: unknown; onChange: (v: unknown) => void }) {
-  if (field.type === "boolean") {
-    return (
-      <InlineField label={field.label} description={field.description}>
-        <Switch checked={value === true} onCheckedChange={(checked) => onChange(checked)}>
-          <SwitchThumb />
-        </Switch>
-      </InlineField>
-    );
-  }
-  if (field.type === "select") {
-    const options = field.options ?? [];
-    return (
-      <InlineField label={field.label} description={field.description}>
-        <Select
-          value={typeof value === "string" ? value : null}
-          onValueChange={(v) => typeof v === "string" && onChange(v)}
-          items={options}
-        >
-          <SelectTrigger className="w-44 justify-between">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </InlineField>
-    );
-  }
-  const number = field.type === "number";
-  return (
-    <InlineField label={field.label} description={field.description}>
-      <Input
-        className="w-44"
-        type={number ? "number" : "text"}
-        value={value == null ? "" : String(value)}
-        onChange={(e) => {
-          const text = e.currentTarget.value;
-          if (!number) onChange(text);
-          else onChange(text.trim() === "" || Number.isNaN(Number(text)) ? null : Number(text));
-        }}
-      />
-    </InlineField>
   );
 }
 

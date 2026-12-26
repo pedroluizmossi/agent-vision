@@ -52,8 +52,8 @@ export const SYSTEM_FIELDS: readonly SystemField[] = [
   { id: "cli.codex", group: "clis", name: "Codex", env: ["AV_CODEX_BIN"], keywords: "cli agent openai" },
   { id: "cli.omp", group: "clis", name: "Oh My Pi", env: ["AV_OMP_BIN"], keywords: "omp cli agent" },
   { id: "cli.agy", group: "clis", name: "Antigravity", env: ["AV_AGY_BIN"], keywords: "agy gemini cli agent" },
-  f("clis", "tool.github", "toolGithub", "AV_GH_BIN", { keywords: "gh" }),
-  f("clis", "tool.azure_devops", "toolAzure", "AV_AZ_BIN", { keywords: "az azure" }),
+  { id: "tool.github", group: "clis", name: "GitHub", env: ["AV_GH_BIN"], keywords: "gh" },
+  { id: "tool.azure_devops", group: "clis", name: "Azure DevOps", env: ["AV_AZ_BIN"], keywords: "az azure" },
   f("clis", "tool.editor", "toolEditor", "AV_EDITOR", { keywords: "code vscode" }),
   { id: "tool.ai_memory", group: "clis", name: "ai-memory", env: ["AV_AI_MEMORY_BIN"], keywords: "memória memory", doc: "guias/integracoes/ai-memory.md" },
 

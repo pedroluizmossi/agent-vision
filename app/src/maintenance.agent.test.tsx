@@ -17,7 +17,6 @@ test("manutenção conta antes de apagar tarefas antigas", async () => {
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
-  vi.spyOn(api, "integrationSettings").mockResolvedValue({ github: { enabled: false, assigned_only: false }, azure_devops: null } as never);
   const prune = vi.spyOn(api, "prune")
     .mockResolvedValueOnce({ tasks: 4, subtasks: 2, skipped: 0, dry_run: true })
     .mockResolvedValueOnce({ tasks: 3, subtasks: 2, skipped: 1, dry_run: false });
@@ -70,7 +69,6 @@ test("worktrees abertas mostram tamanho e descartam só depois de confirmar", as
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
-  vi.spyOn(api, "integrationSettings").mockResolvedValue({ github: { enabled: false, assigned_only: false }, azure_devops: null } as never);
   const report = vi.spyOn(api, "worktrees")
     .mockResolvedValueOnce({ open: [{ task, size_bytes: 2_500_000, size_partial: false }], orphans: ["/wt/av-velha"] })
     .mockResolvedValue({ open: [], orphans: [] });
@@ -103,7 +101,6 @@ test("importa presets, modelos e bots de um arquivo JSON e mostra os avisos", as
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "worktrees").mockResolvedValue({ open: [], orphans: [] });
-  vi.spyOn(api, "integrationSettings").mockResolvedValue({ github: { enabled: false, assigned_only: false }, azure_devops: null } as never);
   const imported = vi.spyOn(api, "importConfig").mockResolvedValue({
     presets_created: 1, presets_updated: 1, templates_created: 1, templates_updated: 0, projects_updated: 1,
     label_rules_added: 2, favorites_added: 3, connections_created: 0, skills_created: 0,

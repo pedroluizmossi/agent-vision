@@ -27,7 +27,6 @@ test("modelo padrão do agent é gravado na hora e preenchido no Delegar", async
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "projectIntegrations").mockResolvedValue([]);
   vi.spyOn(api, "models").mockResolvedValue([]);
-  vi.spyOn(api, "integrationSettings").mockResolvedValue({ github: { enabled: false, assigned_only: false }, azure_devops: null } as never);
   vi.spyOn(api, "agents").mockResolvedValue([
     { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
     { kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true },

@@ -1,5 +1,7 @@
 //! O assistente que controla o agent-vision (ADR 0039): quem recebe as ferramentas, os dois níveis, a regra da
 //! pasta, o teto por hora e o fim de cada pedido, com uma CLI falsa.
+mod provider;
+
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -497,17 +499,17 @@ async fn bots_dizem_se_estao_pausados_e_os_tipos_de_gatilho() {
 #[tokio::test]
 async fn o_assistente_le_servicos_bots_agendamentos_e_integracoes() {
     let mgr = manager(Limits::default());
+    mgr.providers().set_host(std::sync::Arc::new(provider::Fake::new()));
     let chat = conversation(&mgr, None).await;
     let project = mgr.add_project(folder().to_str().unwrap(), Some("App".into())).unwrap();
     for tool in ["list_services", "bots", "schedules"] {
         let listed = parsed(&mgr.assistant_call(chat.id, tool, &json!({})).await.unwrap());
         assert!(listed.is_array(), "{tool}: {listed}");
     }
-    // As integrações dizem o que está configurado e se a CLI de cada fonte existe; com o projeto, as fontes dele.
+    // As integrações dizem os provedores e o que cada um atende; com o projeto, as fontes dele.
     let all = parsed(&mgr.assistant_call(chat.id, "integrations", &json!({})).await.unwrap());
-    assert!(all["settings"]["azure_devops"].is_object() && all["sources"].is_null(), "{all}");
-    let clis: Vec<&str> = all["clis"].as_array().unwrap().iter().filter_map(|c| c["binary"].as_str()).collect();
-    assert_eq!(clis, ["gh", "az"]);
+    let names: Vec<&str> = all["providers"].as_array().unwrap().iter().filter_map(|p| p["provider"].as_str()).collect();
+    assert_eq!((names, &all["sources"]), (vec!["github", "azure_devops"], &json!(null)), "{all}");
     let scoped = parsed(&mgr.assistant_call(chat.id, "integrations", &json!({ "project": project.id })).await.unwrap());
     assert!(scoped["sources"].is_array() && scoped["project"] == json!("App"), "{scoped}");
     // Item de trabalho pede o projeto e uma fonte que exista.

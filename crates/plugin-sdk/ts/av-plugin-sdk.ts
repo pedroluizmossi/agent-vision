@@ -36,6 +36,15 @@ export const codes = {
   BUSY: -32002,
   /** A ponte recusou o pedido `api`. */
   REFUSED: -32003,
+  // Respostas de um provedor (docs/referencia/provedores.md).
+  /** Um estado que o item não aceita, uma configuração incompleta. */
+  INVALID: 400,
+  /** O item, o repositório ou o pull request não existe. */
+  NOT_FOUND: 404,
+  /** O destino mudou desde que a operação começou. */
+  CONFLICT: 409,
+  /** O recurso está desligado no serviço (as issues de um repositório). */
+  DISABLED: 410,
 } as const;
 
 /** Prazo de um pedido `api` (o da ponte é 330 s). */
@@ -170,6 +179,8 @@ export interface Project {
   name: string;
   /** A configuração efetiva para este projeto (a global com as chaves do projeto por cima). */
   config?: Config;
+  /** O repositório do projeto, quando o remote dele é de um provedor conhecido. */
+  remote?: { provider: string; host: string; owner: string; repo: string };
 }
 
 /** Um work item. O daemon confere tudo (formato do id, tetos, `https://`). */
@@ -242,6 +253,14 @@ export class Context {
   credential(name: string) { return this.credentials[name]; }
   readFile(project_id: string, path: string) { return this.request("project/read", { project_id, path }); }
   httpsGet(url: string) { return this.request("https/get", { url }); }
+  /**
+   * Um pedido HTTPS a um domínio liberado em `http` (Acessos e extensões). A credencial é posta pelo daemon, e o plugin não
+   * a vê. `json`: o corpo; um `{"$file": id}` vira o conteúdo do arquivo em base64. `save`: a resposta fica num arquivo do
+   * daemon, e volta só o id dele.
+   */
+  http(method: string, url: string, options: { headers?: Record<string, string>; json?: unknown; save?: boolean } = {}) {
+    return this.request("http/request", { method, url, headers: {}, save: false, ...options }) as Promise<{ status: number; text: string; file?: string }>;
+  }
   #closed = false;
 
   constructor(write: (line: string) => void) {

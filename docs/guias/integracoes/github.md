@@ -7,17 +7,23 @@ item, a janela **Work items**, o comentário do resultado e a mudança de estado
 
 ## Configuração
 
-Em **Configurações → GitHub e Azure DevOps → GitHub**:
+O GitHub é um [plugin que já vem com o app](../plugins.md#os-que-já-vêm-com-o-app), ligado de início. Em **Configurações → Integrações →
+GitHub**, abra **Configurações**:
 
-- liga/desliga;
-- **só atribuídas a mim**;
-- **Testar conexão** confere a CLI e o login com o que está na tela, antes de salvar.
+- **Listar as issues dos projetos.** Desligado, os pull requests, o CI e os vínculos continuam;
+- **Só as atribuídas a mim**;
+- **Hosts do GitHub Enterprise**, separados por vírgula;
+- **Testar conexão** confere o login com o que está na tela, antes de salvar.
 
-A integração vale para os projetos cujo remote do git está no GitHub: `github.com`, hosts `*.ghe.com` e
-hosts do GitHub Enterprise configurados no `gh` (`GH_HOST` ou uma entrada no `hosts.yml` dele).
+**Desligar** para tudo: issues, estado dos repositórios, pull requests das tarefas, vínculos da conversa e gatilhos de PR dos bots. O que já
+está vinculado continua guardado.
 
-O daemon usa a CLI oficial `gh`, com o login que você já tem nela (`gh auth login`); ele não guarda token
-nenhum. A configuração fica no SQLite do daemon (tabela `settings`, chave `integrations`).
+A integração vale para os projetos cujo remote do git está no GitHub: `github.com`, `*.ghe.com` e os hosts escritos na
+configuração. Os que o `gh` já conhecia são preenchidos na primeira vez que esta versão sobe.
+
+O login é o que você já tem no `gh` (`gh auth login`, ou `gh auth login --hostname <host>` em cada servidor próprio). O daemon o pede ao
+`gh`, usa só nos pedidos à API do GitHub e não o grava ([Segurança](../../conceitos/seguranca.md)). A configuração fica no SQLite do
+daemon (tabela `settings`, chave `plugin:github`).
 
 ## Delegar a partir de um item
 
@@ -42,7 +48,7 @@ as duas fontes, escolha antes entre GitHub e Azure DevOps.
   projeto), o Delegar avisa e oferece **Vincular**, ou **Adicionar como referência** se já houver um vinculado.
   O texto não muda. Link de outra organização ou repositório é recusado.
 
-A lista traz até 50 itens. O daemon guarda cada lista por um minuto; as chamadas às CLIs têm 30 s de
+A lista traz até 50 itens. O daemon guarda cada lista por um minuto; as chamadas ao serviço têm 30 s de
 limite.
 
 ## Trazer um item para o plano
@@ -72,7 +78,7 @@ board, ou pelo estado nas issues.
   atual (ou, sem esse dado, há quanto tempo mudou), as tags e, sem **Atribuídos a mim**, o responsável. Os
   `[colchetes]` e códigos do começo do título vão para a linha de baixo, e o prefixo que a maioria repete
   some; o título inteiro fica no tooltip e no detalhe. Isso e as tags que indicam bloqueio se ajustam em
-  **Configurações → GitHub e Azure DevOps**.
+  **Configurações → Integrações**.
 - `↑` e `↓` andam pelos itens, e `Enter` abre. Com a janela larga, o item abre ao lado da lista, que
   encolhe com a busca e os filtros; ali as ações de cada item aparecem no mouse ou no foco.
 - Cada item diz quantas tarefas saíram dele e o estado (rodando, se alguma está ativa; senão o da mais recente),
@@ -84,16 +90,13 @@ board, ou pelo estado nas issues.
   recentes e as tarefas do item.
 - **Delegar** abre o Delegar com o projeto e o item já escolhidos. O botão também está em cada item
   da lista, e o menu ao lado abre no navegador e muda o estado.
-- O botão de atualizar consulta a CLI de novo, sem a cópia de um minuto do daemon.
+- O botão de atualizar consulta a fonte de novo, sem a cópia de um minuto do daemon.
 
 ## Comentar o resultado
 
 Numa tarefa parada que saiu de uma issue ou work item, **Comentar na issue** (ou **no work item**) abre o
 resultado da tarefa (mensagem final, branch e custo) num campo editável e publica como comentário, com o
-seu login:
-
-- GitHub: `gh issue comment`.
-- Azure DevOps: `az boards work-item update --discussion`.
+seu login.
 
 ## Mudar o estado do item
 
@@ -102,13 +105,10 @@ pode ir (o atual vem marcado). Escolher um muda o item na origem, com o seu logi
 que o fecha (`closed` no GitHub; Closed, Done, Removed, Resolved e afins nas outras fontes) pede
 confirmação antes. Um erro da origem aparece na hora, e a lista é relida depois.
 
-- **GitHub:** `open` e `closed`, por `gh issue reopen` e `gh issue close`. A fonte lista só issues; se o
-  número for de um pull request (o `gh issue view` também os acha), só o estado atual aparece e mudar é
-  recusado.
-- **Azure DevOps:** os estados do tipo do item no processo do projeto (lidos pela API REST com
-  `az devops invoke --resource workItemTypeStates`, já que o `az boards` não lista), e a mudança por
-  `az boards work-item update --state`. Se a lista falhar, só o estado atual aparece; um estado que o
-  processo não aceita volta com a mensagem do `az`.
+- **GitHub:** `open` e `closed`. A fonte lista só issues; se o número for de um pull request, só o estado atual aparece e
+  mudar é recusado.
+- **Azure DevOps:** os estados do tipo do item no processo do projeto. Se a lista falhar, só o estado atual aparece; um
+  estado que o processo não aceita volta com a mensagem do serviço.
 - **Fonte de plugin:** os estados e a mudança são os que o plugin oferece
   ([Fonte por plugin](fonte-por-plugin.md)).
 
@@ -120,17 +120,13 @@ daemon guardava da fonte.
 
 ## Estado dos repositórios
 
-Além das issues, o daemon consulta o estado dos repositórios GitHub dos projetos cadastrados (CI, PRs,
-issues) com `gh api graphql`, em lotes de até 50 repositórios por host. O resultado fica num cache próprio
-com validade `AV_GITHUB_STATUS_SECS` (padrão 180 s; ver [Ambiente](../../referencia/ambiente.md));
-adicionar ou remover um projeto invalida o cache. Rota: `GET /api/github/status` (ver
+Além das issues, o daemon consulta o estado dos repositórios do GitHub dos projetos cadastrados (CI, PRs, issues), em lotes de até 50
+por host. O resultado fica num cache próprio com validade `AV_GITHUB_STATUS_SECS` (padrão 180 s; ver
+[Ambiente](../../referencia/ambiente.md)); adicionar ou remover um projeto invalida o cache. Rota: `GET /api/repos/status` (ver
 [API REST](../../referencia/api-rest.md)).
 
 ## Por dentro
 
-As integrações ficam em `crates/core/src/integrations.rs`, atrás da trait `Integration` (listar, ler,
-comentar, estados, mudar o estado e colunas do board). O provedor de um item é um id de texto (`github`, `azure_devops` ou o
-id de um plugin); as duas embutidas são variantes em `Provider`/`Source`, e as fontes de fora do core
-chegam pelo ponto de extensão `ExternalSources`, que o daemon preenche com as dos plugins. Abrir PRs ainda
-não existe. As rotas (`/api/integrations*`, `/api/projects/{id}/integrations`, `/work-items`) estão na
+O código fica em `crates/official-plugins/src/github.rs`, atrás do [contrato dos provedores](../../referencia/provedores.md). O core
+(`crates/core/src/integrations.rs` e `providers/`) não conhece o GitHub: pergunta pela capacidade. As rotas estão na
 [API REST](../../referencia/api-rest.md).

@@ -14,11 +14,13 @@ export const off = "border-line text-muted-fg";
 export const on = "border-fg bg-muted text-fg";
 
 /** Busca, filtros e agrupamento da lista. Tipo e tag filtram o que já veio; os outros consultam a fonte. */
-export function WorkItemFilters({ query, onQuery, view, onView, hasSprint, items, filters, onFilters }: {
+export function WorkItemFilters({ query, onQuery, view, onView, hasMine, hasSprint, items, filters, onFilters }: {
   query: string;
   onQuery: (query: string) => void;
   view: WorkItemsView;
   onView: (patch: Partial<WorkItemsView>) => void;
+  /** A fonte sabe filtrar pelos itens de quem está logado. */
+  hasMine: boolean;
   hasSprint: boolean;
   items: readonly WorkItem[];
   filters: ListFilters;
@@ -42,9 +44,11 @@ export function WorkItemFilters({ query, onQuery, view, onView, hasSprint, items
         className="min-w-0 text-sm"
       />
       <div className="flex flex-wrap items-center gap-1">
-        <Toggle pressed={view.mine} onPressedChange={(mine) => onView({ mine })} className={cx(chip, view.mine ? on : off)}>
-          {t("workItems.mine")}
-        </Toggle>
+        {hasMine && (
+          <Toggle pressed={view.mine} onPressedChange={(mine) => onView({ mine })} className={cx(chip, view.mine ? on : off)}>
+            {t("workItems.mine")}
+          </Toggle>
+        )}
         {hasSprint && (
           <Toggle pressed={view.sprint} onPressedChange={(sprint) => onView({ sprint })} className={cx(chip, view.sprint ? on : off)}>
             {t("workItems.sprint")}

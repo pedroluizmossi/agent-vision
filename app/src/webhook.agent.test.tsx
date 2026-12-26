@@ -23,7 +23,6 @@ test("webhook é testado com o rascunho e salvo no daemon", async () => {
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [], unreadable: 0 });
   vi.spyOn(api, "agents").mockResolvedValue([]);
-  vi.spyOn(api, "integrationSettings").mockResolvedValue({ github: { enabled: false, assigned_only: false }, azure_devops: null } as never);
   vi.spyOn(api, "webhook").mockResolvedValue(initial);
   const test = vi.spyOn(api, "testWebhook")
     .mockRejectedValueOnce(new ApiError("o webhook respondeu 404 Not Found", 502))

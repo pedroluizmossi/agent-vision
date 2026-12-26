@@ -9,9 +9,9 @@ afterEach(resetSettingsTest);
 
 const systemTools = {
   integrations: [
-    { provider: "github" as const, binary: "gh", requested: "gh", source: "path" as const, env_var: "AV_GH_BIN", path: "/usr/bin/gh", version: "2.63.0", account: "ana", extension: null, error: null },
+    { provider: "github" as const, name: "GitHub", login: "gh auth login", binary: "gh", requested: "gh", source: "path" as const, env_var: "AV_GH_BIN", path: "/usr/bin/gh", version: "2.63.0", account: "ana", error: null },
     {
-      provider: "azure_devops" as const, binary: "az", requested: "az", source: "path" as const, env_var: "AV_AZ_BIN", path: "/usr/bin/az", version: "2.67.0", account: null, extension: null,
+      provider: "azure_devops" as const, name: "Azure DevOps", login: "az login", binary: "az", requested: "az", source: "path" as const, env_var: "AV_AZ_BIN", path: "/usr/bin/az", version: "2.67.0", account: null,
       error: "Please run 'az login' to setup account.",
     },
   ],
@@ -133,7 +133,6 @@ test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores p
   expect(within(items[0]!).getByRole("img", { name: "funcionando" })).toBeTruthy();
   expect(items[0]!.textContent).toContain("logado como ana");
   expect(within(items[1]!).getByRole("img", { name: "precisa de atenção" })).toBeTruthy();
-  expect(items[1]!.textContent).toContain("sem a extensão azure-devops");
   expect(within(items[2]!).getByRole("img", { name: "não instalada" })).toBeTruthy();
   expect(within(items[3]!).getByRole("img", { name: "opcional, não instalada" })).toBeTruthy();
   fireEvent.click(within(dialog).getByRole("button", { name: "Verificar de novo" }));
@@ -179,7 +178,7 @@ test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores p
   expect(await value("Credencial de comando ou cofre guardada por")).toBe("Consultar a cada uso");
   expect(await value("Conexão stdio ociosa fechada depois de")).toBe("10 min");
   fireEvent.click(group("Automações e agendamentos"));
-  expect(await value("Cache do estado do GitHub")).toBe("Consultar a cada uso");
+  expect(await value("Cache do estado dos repositórios")).toBe("Consultar a cada uso");
   expect(await value("Relógio dos agendamentos")).toBe("a cada 15 s");
 
   // Benchmarks: a origem da chave, nunca o valor.

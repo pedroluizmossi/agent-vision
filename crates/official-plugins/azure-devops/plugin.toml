@@ -1,0 +1,71 @@
+id = "azure-devops"
+name = "Azure DevOps"
+version = "1.0.0"
+api = 1
+description = "Work items e boards do Azure DevOps, com o login que o az já tem."
+command = ["embutido"]
+
+[contributes]
+settings = "settings.schema.json"
+
+[provides]
+provider = "azure_devops"
+label = "Azure DevOps"
+capabilities = ["work_items", "account"]
+
+[provides.work_items]
+source = true
+numeric_ids = true
+columns = true
+mentions = true
+images = true
+filters = ["mine", "sprint"]
+
+[[provides.remotes]]
+host = "dev.azure.com"
+path = "{org}/{project}/_git/{repo}"
+owner = "{org}/{project}"
+label = "{org}/{project}"
+web = "https://dev.azure.com/{org}/{project}/_workitems"
+
+[[provides.remotes]]
+host = "ssh.dev.azure.com"
+path = "v3/{org}/{project}/{repo}"
+canonical = "dev.azure.com"
+owner = "{org}/{project}"
+label = "{org}/{project}"
+web = "https://dev.azure.com/{org}/{project}/_workitems"
+
+[[provides.remotes]]
+host = "vs-ssh.visualstudio.com"
+path = "v3/{org}/{project}/{repo}"
+canonical = "dev.azure.com"
+owner = "{org}/{project}"
+label = "{org}/{project}"
+web = "https://dev.azure.com/{org}/{project}/_workitems"
+
+[[provides.remotes]]
+host = "{org}.visualstudio.com"
+path = "DefaultCollection/{project}/_git/{repo}"
+owner = "{project}"
+label = "{org}/{project}"
+web = "https://{org}.visualstudio.com/{project}/_workitems"
+
+[[provides.remotes]]
+host = "{org}.visualstudio.com"
+path = "{project}/_git/{repo}"
+owner = "{project}"
+label = "{org}/{project}"
+web = "https://{org}.visualstudio.com/{project}/_workitems"
+
+[[provides.places]]
+host = "dev.azure.com"
+path = "{org}"
+homes = ["https://dev.azure.com/{org}/", "https://{org}.visualstudio.com/"]
+items = ["{org}/_workitems/edit/{id}", "{org}/{project}/_workitems/edit/{id}", "?workitem={id}"]
+
+[[provides.places]]
+host = "{org}.visualstudio.com"
+path = ""
+homes = ["https://dev.azure.com/{org}/", "https://{org}.visualstudio.com/"]
+items = ["_workitems/edit/{id}", "{project}/_workitems/edit/{id}", "DefaultCollection/{project}/_workitems/edit/{id}", "?workitem={id}"]

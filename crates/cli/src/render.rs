@@ -1179,7 +1179,7 @@ mod tests {
             queue: Vec::new(),
             questions: Vec::new(),
             panel_answers: Vec::new(),
-            github_links: Vec::new(),
+            links: Vec::new(),
             closed_at: None,
             commented_at: None,
             terminal: None,
@@ -2653,6 +2653,17 @@ pub fn plugins_text(list: &[crate::plugin::PluginEntry], color: bool) -> String 
     list.iter().map(|p| format!("{}\n", plugin_line(p, color))).collect()
 }
 
+fn capability_text(name: &str) -> &str {
+    match name {
+        "work_items" => "itens de trabalho",
+        "pulls" => "pull requests e CI",
+        "repo_status" => "estado do repositório",
+        "links" => "vínculos da conversa",
+        "account" => "teste de conexão",
+        other => other,
+    }
+}
+
 /// O que o plugin pede, antes de ligar: rede, cada escopo com a descrição, a autonomia máxima (com o
 /// aviso de que pode executar código), o comando e o que oferece. `changes`: o que mudou desde a última
 /// aprovação.
@@ -2704,6 +2715,9 @@ pub fn plugin_permissions_for_host(m: &crate::plugin::ManifestView, changes: &[S
     }
     if let Some(w) = &c.work_items {
         offers.push(format!("fonte de work items ({})", w.label));
+    } else if let Some(p) = &m.provides {
+        let list: Vec<&str> = p.capabilities.iter().map(|c| capability_text(c)).collect();
+        offers.push(format!("integração com {} ({})", p.label, list.join(", ")));
     }
     out.push_str(&format!("Oferece: {}\n", if offers.is_empty() { "nada além de rodar".to_owned() } else { offers.join("; ") }));
     let mode = if windows { "sem sandbox" } else { "no sandbox" };
@@ -2898,6 +2912,9 @@ mod plugin_tests {
         let mut m = manifest();
         m.permissions = Default::default();
         m.contributes = Default::default();
+        m.provides = Some(crate::plugin::ProvidesView { label: "GitLab".into(), capabilities: vec!["work_items".into(), "pulls".into()] });
+        assert!(plugin_permissions(&m, &[], &[]).contains("Oferece: integração com GitLab (itens de trabalho, pull requests e CI)\n"));
+        m.provides = None;
         let text = plugin_permissions(&m, &[], &[]);
         assert!(text.contains("Escopos da API: nenhum\n") && text.contains("Oferece: nada além de rodar\n"));
         assert!(!text.contains("executar código") && !text.contains("Autonomia"));

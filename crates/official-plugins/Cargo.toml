@@ -1,0 +1,15 @@
+[package]
+name = "av-official-plugins"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Os plugins oficiais do GitHub e do Azure DevOps, compilados junto com o daemon."
+
+# De propósito sem `av-core` e `av-daemon`: um plugin oficial só alcança o que o protocolo oferece a qualquer plugin
+# (`docs/referencia/provedores.md`). O compilador garante.
+[dependencies]
+av-plugin-sdk = { workspace = true }
+serde = "1"
+serde_json = "1"
+uuid = "1"

@@ -6,7 +6,7 @@ import { toast } from "@ui-sdk/react/toast";
 import { ApiError, api, type IntegrationInfo, type PlannedWorkItem, type PlannedWorkKind, type Project, type ListedWorkItem } from "@/api";
 import { keys, sourceTasksQuery, useRefreshWorkItems, type WorkItemFilters } from "@/lib/daemon";
 import { invalidatePlannedWork, type WorkIndex } from "@/lib/planned-work";
-import { isBuiltinProvider } from "@/lib/work-item-sources";
+import { providerOf, useProviders } from "@/lib/providers";
 import { summarizeSourceTasks, useWorkItemsView, type SourceTasksSummary } from "@/lib/work-items";
 import { broughtItems, entryKey, inboxEntries, sourceQuery, type InboxEntry } from "./model";
 
@@ -26,11 +26,11 @@ function joinSources(projects: Project[], infos: (IntegrationInfo[] | undefined)
   const sources = new Map<string, InboxSource>();
   projects.forEach((project, i) => {
     for (const info of infos[i] ?? []) {
-      const scope = isBuiltinProvider(info.provider) ? info.label : project.id;
+      const scope = providerOf(info.provider)?.work_items.source ? info.label : project.id;
       const key = `${info.provider} ${scope}`;
       const seen = sources.get(key);
       if (seen) seen.projectIds.push(project.id);
-      else sources.set(key, { info, projectIds: [project.id], filters: { mine: view.mine, ...(info.sprint && { sprint: view.sprint }) } });
+      else sources.set(key, { info, projectIds: [project.id], filters: { ...(info.mine && { mine: view.mine }), ...(info.sprint && { sprint: view.sprint }) } });
     }
   });
   return [...sources.values()];
@@ -40,6 +40,7 @@ function joinSources(projects: Project[], infos: (IntegrationInfo[] | undefined)
 export function useInbox(projects: Project[], index: WorkIndex, { q, ready }: { q?: string; ready: boolean }) {
   const { t } = useTranslation();
   const [view] = useWorkItemsView();
+  useProviders();
   const integrations = useQueries({
     queries: projects.map((project) => ({
       queryKey: keys.integrations(project.id),
@@ -63,7 +64,7 @@ export function useInbox(projects: Project[], index: WorkIndex, { q, ready }: { 
   const term = sourceQuery(q);
   const found = useQueries({
     queries: (term ? available : []).map(({ info, projectIds }) => {
-      const filters: WorkItemFilters = { mine: false, ...(info.sprint && { sprint: false }) };
+      const filters: WorkItemFilters = { ...(info.mine && { mine: false }), ...(info.sprint && { sprint: false }) };
       return {
         queryKey: keys.workItems(projectIds[0]!, info.provider, term, filters),
         queryFn: ({ signal }: { signal: AbortSignal }): Promise<ListedWorkItem[]> =>
@@ -127,6 +128,7 @@ export function useInbox(projects: Project[], index: WorkIndex, { q, ready }: { 
     loading: !ready || integrations.some((query) => query.isPending) || lists.some((query) => query.isPending),
     /** Nenhum projeto tem fonte de itens. */
     empty: ready && sources.length === 0 && failures.length === 0 && !integrations.some((query) => query.isPending),
+    mine: sources.some(({ info }) => info.mine),
     sprint: sources.some(({ info }) => info.sprint),
     refreshing,
     refresh: async () => {

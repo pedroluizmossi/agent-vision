@@ -37,8 +37,8 @@ pub const MAX_BAD_LINES: usize = 20;
 pub const MAX_INCOMING: usize = 8;
 /// Mensagens do daemon na fila de escrita (o plugin que não lê a entrada trava quem manda).
 const OUTGOING_QUEUE: usize = 256;
-/// Caracteres de uma linha inválida que vão para o log.
-const LOGGED_CHARS: usize = 200;
+/// Caracteres da mensagem de erro do plugin, que chega ao usuário.
+const ERROR_CHARS: usize = 1000;
 
 /// Códigos de erro do JSON-RPC (os de -32000 a -32099 são do agent-vision).
 pub const METHOD_NOT_FOUND: i64 = -32601;
@@ -77,6 +77,10 @@ pub trait Handler: Send + Sync + 'static {
     fn request(&self, method: String, params: Value) -> BoxFuture<'static, Result<Value, RpcError>>;
     /// Uma notificação (sem `id`).
     fn notification(&self, method: String, params: Value);
+    /// Pedidos do plugin atendidos ao mesmo tempo; o que passa leva [`BUSY`].
+    fn max_incoming(&self) -> usize {
+        MAX_INCOMING
+    }
 }
 
 /// Para onde vão os avisos da conexão (linhas inválidas, linha longa demais...).
@@ -254,7 +258,7 @@ async fn write_loop<W: AsyncWrite + Unpin>(mut writer: W, mut rx: mpsc::Receiver
 async fn read_loop<R: AsyncRead + Unpin>(reader: R, peer: Peer, handler: Arc<dyn Handler>, log: Logger) {
     let mut lines = CappedLines::new(reader, MAX_LINE);
     let mut closed = peer.shared.closed.subscribe();
-    let incoming = Arc::new(Semaphore::new(MAX_INCOMING));
+    let incoming = Arc::new(Semaphore::new(handler.max_incoming()));
     let bad = AtomicUsize::new(0);
     let reason = loop {
         let line = tokio::select! {
@@ -316,7 +320,7 @@ fn dispatch(text: &str, peer: &Peer, handler: &Arc<dyn Handler>, incoming: &Arc<
         }
         (Some(Value::String(method)), Some(id @ (Value::Number(_) | Value::String(_)))) => {
             let Ok(permit) = incoming.clone().try_acquire_owned() else {
-                let error = RpcError::new(BUSY, format!("o plugin passou de {MAX_INCOMING} pedidos ao mesmo tempo"));
+                let error = RpcError::new(BUSY, format!("o plugin passou de {} pedidos ao mesmo tempo", handler.max_incoming()));
                 // Sem vaga, sem tarefa: com a fila de escrita cheia, a resposta é descartada.
                 let _ = peer.shared.out.try_send(reply(id, Err(error)));
                 return Ok(());
@@ -362,10 +366,10 @@ fn for_log(text: &str) -> String {
     text.chars().take(2 * super::logs::MAX_LINE_CHARS).collect()
 }
 
-/// Começo de um texto para o log, sem caracteres de controle.
+/// O começo da mensagem, sem caracteres de controle.
 fn cut(text: &str) -> String {
-    let mut out: String = text.chars().take(LOGGED_CHARS).map(|c| if c.is_control() { ' ' } else { c }).collect();
-    if text.chars().count() > LOGGED_CHARS {
+    let mut out: String = text.chars().take(ERROR_CHARS).map(|c| if c.is_control() { ' ' } else { c }).collect();
+    if text.chars().count() > ERROR_CHARS {
         out.push('…');
     }
     out

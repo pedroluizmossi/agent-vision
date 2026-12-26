@@ -2,7 +2,7 @@
 resolver = "3"
 members = ["crates/*", "app/src-tauri"]
 # O app Tauri usa GTK4 + CEF (Tauri 3); fica fora do build padrão do workspace.
-default-members = ["crates/core", "crates/daemon", "crates/cli", "crates/fake-cli", "crates/plugin-sdk"]
+default-members = ["crates/core", "crates/daemon", "crates/cli", "crates/fake-cli", "crates/plugin-sdk", "crates/official-plugins"]
 
 [workspace.package]
 version = "0.30.0"
@@ -16,6 +16,8 @@ av-daemon = { path = "crates/daemon" }
 av-fake-cli = { path = "crates/fake-cli" }
 # SDK dos plugins em Rust (`crates/plugin-sdk`): o plugin de exemplo do daemon usa.
 av-plugin-sdk = { path = "crates/plugin-sdk" }
+# Os plugins oficiais do GitHub e do Azure DevOps, que o daemon roda pelo mesmo protocolo dos outros.
+av-official-plugins = { path = "crates/official-plugins" }
 # Hash dos tokens com escopo da API (o daemon guarda só o SHA-256).
 sha2 = "0.11"
 # Manifesto dos plugins (`plugin.toml`, `crates/daemon/src/plugins/manifest.rs`).

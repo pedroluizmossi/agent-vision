@@ -699,12 +699,16 @@ pub struct StartMark {
     pub at: i64,
 }
 
-/// O pull request de uma tarefa isolada: o trabalho da worktree publicado no GitHub (ADR 0038).
+/// O pull request de uma tarefa isolada: o trabalho da worktree publicado no provedor do repositório (ADR 0038).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct TaskPull {
     pub url: String,
     pub number: u32,
+    #[serde(default = "crate::providers::legacy::provider")]
+    pub provider: crate::integrations::ProviderId,
+    #[serde(default = "crate::providers::legacy::host")]
+    pub host: String,
     pub owner: String,
     pub repo: String,
     pub branch: String,
@@ -985,11 +989,11 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<crate::panels::PanelAnswer>>")]
     pub panel_answers: Vec<crate::panels::PanelAnswer>,
-    /// Os pull requests e as issues do GitHub ligados à conversa (ADR 0069), inclusive os que o usuário tirou. Gravados só
-    /// por [`crate::Store::update_task`].
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[ts(optional, as = "Option<Vec<crate::github_links::GithubLink>>")]
-    pub github_links: Vec<crate::github_links::GithubLink>,
+    /// Os pull requests e as issues ligados à conversa (ADR 0069), inclusive os que o usuário tirou. Gravados só por
+    /// [`crate::Store::update_task`]. `github_links` é o nome antigo, de quando só o GitHub valia.
+    #[serde(default, alias = "github_links", skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<crate::conversation_links::ConversationLink>>")]
+    pub links: Vec<crate::conversation_links::ConversationLink>,
     /// Quando o usuário deu o assunto por encerrado; com o turno ainda aberto, o pedido de concluir no fim.
     /// Não muda `status` (ADR 0021). Campo do usuário: um turno novo, ou um fim que não seja `completed`,
     /// o limpa ([`Task::keeps_closed`]).

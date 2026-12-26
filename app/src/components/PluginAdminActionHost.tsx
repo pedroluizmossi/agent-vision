@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ApprovalDialog } from "@/components/settings/PluginsPanel";
 import { useBusyKeys, useTargetHandler } from "@/lib/action-host";
 import { officialPluginOf, pluginOf } from "@/lib/actions/plugins";
-import { useDisablePlugin, useInstallOfficialPlugin, usePlugins, useRestartPlugin } from "@/lib/plugins";
+import { useDisablePlugin, useEnablePlugin, useInstallOfficialPlugin, usePlugins, useRestartPlugin } from "@/lib/plugins";
 
 /**
  * Quem executa as ações de plugin instalado e do catálogo oficial (`lib/actions/plugins.ts`), montado uma vez no
@@ -10,6 +10,7 @@ import { useDisablePlugin, useInstallOfficialPlugin, usePlugins, useRestartPlugi
  * catálogo (`useInstallError`), não num aviso solto.
  */
 export function PluginAdminActionHost() {
+  const enable = useEnablePlugin();
   const disable = useDisablePlugin();
   const restart = useRestartPlugin();
   const install = useInstallOfficialPlugin();
@@ -20,7 +21,11 @@ export function PluginAdminActionHost() {
   const approving = approvingId == null ? undefined : plugins.data?.find((p) => p.id === approvingId);
   const quiet = () => undefined;
 
-  useTargetHandler("plugins.approve", pluginOf, ({ plugin }) => setApprovingId(plugin.id));
+  // O que já vem com o app não tem o que aprovar: é código dele.
+  useTargetHandler("plugins.approve", pluginOf, ({ plugin }) => {
+    if (!plugin.embedded || !plugin.manifest) return setApprovingId(plugin.id);
+    enable.mutateAsync({ id: plugin.id, manifest: plugin.manifest }).catch(quiet);
+  });
   useTargetHandler("plugins.restart", pluginOf, ({ plugin }) =>
     track(`restart:${plugin.id}`, () => restart.mutateAsync(plugin.id)).catch(quiet),
   ({ plugin }) => !busy.has(`restart:${plugin.id}`));

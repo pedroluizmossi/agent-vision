@@ -60,7 +60,7 @@ A leitura é estrita: um campo que o daemon não conhece invalida o manifesto. O
 
 | Campo | Obrigatório | Regra |
 | ----- | ----------- | ----- |
-| `id` | sim | `^[a-z][a-z0-9-]{1,31}$`, igual ao nome da pasta. É também o prefixo das ferramentas e o namespace de `meta` do plugin. |
+| `id` | sim | `^[a-z][a-z0-9-]{1,31}$`, igual ao nome da pasta. `github` e `azure-devops` são dos plugins que já vêm com o app. É também o prefixo das ferramentas e o namespace de `meta` do plugin. |
 | `name` | sim | Até 80 caracteres, sem caracteres de controle. |
 | `version` | sim | Até 32 caracteres entre letras, números, `.`, `+` e `-`. A versão entra no SHA-256. Veja [aprovação](../guias/plugins.md#aprovação). |
 | `api` | sim | Versão do protocolo entre daemon e plugin. Hoje só `1`. |
@@ -70,7 +70,8 @@ A leitura é estrita: um campo que o daemon não conhece invalida o manifesto. O
 | `contributes.events` | não | Recebe as mudanças das tarefas (pedido [`changes`](#changes)). Plugin com eventos sobe junto com o daemon. |
 | `contributes.tools` | não | Oferece ferramentas MCP aos agents ([`tools/list` e `tools/call`](#toolslist-e-toolscall)). Plugin só com ferramentas sobe sob demanda. |
 | `contributes.settings` | não | Arquivo do esquema das configurações, dentro da pasta ([abaixo](#esquema-das-configurações)). |
-| `contributes.work_items` | não | `{ label = "Jira" }`: o plugin é uma fonte de work items ([`work_items/*`](#fonte-de-work-items)), com o id dele como id da fonte e `label` (1 a 40 caracteres, sem controle) como nome na tela. Sobe sob demanda. Um plugin com o id `github` não pode ter esta contribuição (é o id da integração embutida). |
+| `contributes.work_items` | não | `{ label = "Jira" }`: o plugin é uma fonte de work items ([`work_items/*`](#fonte-de-work-items)), com o id dele como id da fonte e `label` (1 a 40 caracteres, sem controle) como nome na tela. Sobe sob demanda. É a forma curta de `[provides]`. |
+| `provides` | não | O [provedor](provedores.md) que o plugin é: as capacidades que atende (itens, pull requests, CI...) e as regras de endereço. |
 | `permissions.network` | não | No sandbox do Linux, rede ligada ou desligada (padrão desligada). No Windows o AV não restringe a rede. Não existe lista de domínios: o sandbox não teria como aplicar. |
 | `permissions.scopes` | não | Escopos da API que o plugin usa ([abaixo](#escopos)). Escopo desconhecido invalida o manifesto. |
 | `permissions.max_autonomy` | não | `read_only` ou `full` (`edit`, de manifestos antigos, vale `full`): teto da autonomia das tarefas que o plugin cria ou continua. Só vale com `tasks:write` (padrão `read_only`); sem ele, é erro. |
@@ -169,7 +170,7 @@ Códigos de erro do agent-vision, além dos do JSON-RPC (`-32600`, `-32601`, `-3
 
 Para um erro do próprio plugin (estado recusado, item que o serviço não aceita), use um código fora da faixa
 reservada do JSON-RPC (de `-32768` a `-32000`): o SDK em Rust usa `1`. O daemon não olha o código, só a
-mensagem.
+mensagem. Os códigos `400`, `404`, `409` e `410` têm sentido próprio nos pedidos de um [provedor](provedores.md#os-pedidos).
 
 ### Do daemon para o plugin
 
@@ -230,6 +231,10 @@ Só com `contributes.tools`, quando uma tarefa autorizada abre o MCP do daemon
 O `tools/list` tem **10 s** (contando a subida do plugin sob demanda) e o `tools/call`, **120 s**. O
 catálogo fica guardado por 60 s enquanto o plugin roda.
 
+#### Os pedidos de um provedor
+
+Só com `[provides]`: `pulls/*`, `repos/status`, `account/test` e os outros de [Provedores](provedores.md).
+
 #### `work_items/list`, `work_items/get`, `work_items/comment`, `work_items/states` e `work_items/set_state`
 
 Só com `contributes.work_items` ([Fonte de work items](#fonte-de-work-items)).
@@ -260,6 +265,11 @@ Chama a API REST do daemon com a identidade do plugin ([Ponte para a API](#ponte
 números ou booleanos, ou listas deles, que repetem a chave) e `body` (opcional, JSON). O resultado é
 `{status, body}`: `body` é o JSON da resposta, texto quando ela não é JSON (CSV, Markdown) e `null` quando
 vazia. Um `403` ou `404` da API **não** é erro de protocolo: vem em `status`.
+
+#### `http/request`
+
+Um pedido HTTPS com a credencial posta pelo daemon, que o plugin não recebe. Contrato em
+[Provedores](provedores.md#chamadas-com-o-login-do-usuário).
 
 #### `log`
 
@@ -340,7 +350,7 @@ plugin sobe sob demanda e cada pedido tem **30 s** (contando a subida). Todo ped
 {"jsonrpc":"2.0","id":5,"result":{"items":[{"id":"PROJ-12","title":"Tela branca no login","kind":"Bug","state":"To Do","url":"https://empresa.atlassian.net/browse/PROJ-12","labels":["ui"],"assignees":["ana"],"updated_at":"2026-11-28T12:00:00Z"}]}}
 ```
 
-Um item tem os campos de `WorkItem` da [API](api-rest.md#integrações-github-azure-devops-e-fontes-de-plugins):
+Um item tem os campos de `WorkItem` da [API](api-rest.md#integrações):
 `id` e `title` (obrigatórios), `kind`, `state`, `column` (agrupa a lista, como a coluna do board), `url`,
 `labels`, `assignees`, `updated_at`, `body`, `parent`, `children` e `related` (`{id, title, kind, state, url}`),
 `priority`, `blocked`, `blocked_reason`, `state_changed_at`, `due_at`, `comment_count`, `sprint`, `created_by`,
@@ -354,7 +364,7 @@ usuário (502 na API).
   plugin ganha um aviso (`work_items/list: item 3 descartado: ...`). Em `get`, um item fora do formato é
   erro 502.
 - O provedor é sempre o id do plugin, não importa o que vier.
-- Textos sem caracteres de controle e com tetos: `title` 300 caracteres, `body` 20.000 (corta com `…`),
+- Textos sem caracteres de controle e com tetos: `title` 300 caracteres, `body` 200.000 (corta com `…`),
   `kind`/`state`/`column`/rótulos/pessoas 100, até 20 `labels` e 20 `assignees`, até 50 `children` e 50 `related`, `blocked_reason` 200, os 10
   últimos `comments` com até 4.000 caracteres cada, até 50 `states`.
 - `url` só `https://` (até 2.048 caracteres, sem espaço); outro esquema vira vazio.

@@ -38,7 +38,7 @@ const overview = {
 };
 const board: IntegrationInfo = {
   ...integrationInfoDefaults, provider: "azure_devops", label: "acme/Loja/Time", url: "https://dev.azure.com/acme/Loja/_boards",
-  binary: "az", available: true, sprint: true,
+  binary: "az", available: true, mine: true, sprint: true,
 };
 const work = (id: string, title: string, column: string, kind = "User Story"): ListedWorkItem => ({
   ...workItemDefaults, provider: "azure_devops", id, title, kind, state: "Active", column,
@@ -132,7 +132,7 @@ test("a busca da Entrada vai à fonte, fora dos filtros e dos 50 listados, e mos
   const inbox = await column("Entrada");
   await inbox.findByRole("link", { name: "Pagar com Pix" });
   list.mockClear();
-  const search = inbox.getByRole("textbox", { name: "Buscar no Azure DevOps, GitHub e outras fontes" });
+  const search = inbox.getByRole("textbox", { name: "Buscar nas fontes de itens" });
   fireEvent.input(search, { target: { value: "f" } });
   fireEvent.input(search, { target: { value: "frete antigo" } });
   expect(await inbox.findByRole("link", { name: "Frete antigo do legado" })).toBeTruthy();

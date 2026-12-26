@@ -120,7 +120,7 @@ Chaves conhecidas de `settings`:
 
 | Chave | Conteúdo |
 | ----- | -------- |
-| `integrations` | Configuração do GitHub e do Azure DevOps. |
+| `integrations` | A configuração do GitHub e do Azure DevOps de antes de eles virarem plugins. Lida uma vez, na primeira subida, para passar à dos plugins (`plugin:github` e `plugin:azure-devops`). |
 | `webhook` | O webhook de fim de tarefa. |
 | `webhook_cursor` | Até onde o webhook já leu o feed de mudanças (ver [Webhook](../guias/integracoes/webhook.md#quando-avisa)). |
 | `code_index` | A integração com o code-index. |
@@ -138,7 +138,7 @@ Chaves conhecidas de `settings`:
 | `skill_sources` | De onde veio cada skill importada: `{<nome>: {origin, place, place_name?, path, hash, imported_at}}`. O `hash` é o do conteúdo logo depois de importar, para saber se ela foi editada e se a pasta de origem mudou. |
 | `presets_seeded`, `comms_index_version` | Marcas internas: os presets de exemplo já foram criados uma vez; versão do extrator do índice de comunicação. |
 
-Nenhuma delas guarda token: as integrações usam o login das CLIs `gh` e `az` e do `code-index`. Os
+Nenhuma delas guarda token: as integrações usam o login das CLIs dos serviços e do `code-index`. Os
 tokens com escopo que o próprio daemon emite ficam em `api_tokens`, só o hash.
 
 ### Feed de mudanças

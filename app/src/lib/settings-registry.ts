@@ -477,6 +477,7 @@ const aliases: Record<string, string> = {
   connections: "mcp servidores servers",
   vault: "chaveiro credenciais segredos senha secret keyring",
   shortcuts: "hotkeys keybindings teclado",
+  integrations: "github azure devops gh az gitlab jira issues",
   webhook: "webhooks",
   monitoring: "monitoramento monitoring",
   notifications: "alertas avisos alerts",

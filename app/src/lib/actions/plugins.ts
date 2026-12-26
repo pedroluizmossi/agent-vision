@@ -27,6 +27,6 @@ export const PLUGIN_ACTIONS = [
   plugin("plugins.disable", "plugins.disable", PowerOffIcon, [1, 0], {
     rule: manifest((p) => p.status === "enabled" || p.status === "needs_approval"),
   }),
-  // A tela só oferece o que ainda não está instalado; o daemon recusa substituir um id existente.
+  // A tela só oferece o que ainda não está instalado.
   resourceAction("official-plugin", officialPluginOf)("plugins.install", "plugins.install", DownloadIcon, [0, 0]),
 ];

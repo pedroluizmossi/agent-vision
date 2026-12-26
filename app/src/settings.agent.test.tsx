@@ -72,7 +72,7 @@ test("preferências da tela da tarefa, de integrações e de atalhos são editá
   await check("Mostrar mensagens inferidas", false);
   openTab("Benchmarks");
   await check("Mostrar benchmarks de modelos nos seletores e em Uso", false);
-  openTab("GitHub e Azure DevOps");
+  openTab("Integrações");
   await check("Encurtar os títulos dos work items", false);
   await run({ ref: "Tags que indicam bloqueio", action: "setValue", args: ["parado"] });
   openTab("Atalhos");
@@ -145,19 +145,12 @@ test("preferências inválidas de repositórios voltam ao padrão", () => {
 test("a aba Integrações grava na hora o intervalo de repositórios", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  vi.spyOn(api, "integrationSettings").mockResolvedValue({
-    settings: {
-      github: { enabled: true, assigned_to_me: true },
-      azure_devops: { enabled: false, organization: "", project: "", team: "", backlog: "all", assigned_to_me: false, current_sprint: false },
-    },
-    clis: [],
-  });
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(dialog.getByRole("tab", { name: "GitHub e Azure DevOps" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Integrações" }));
   for (const step of [
-    { ref: "Intervalo de atualização do GitHub", action: "setValue", args: ["15 min"] },
+    { ref: "Intervalo de atualização dos repositórios", action: "setValue", args: ["15 min"] },
   ] satisfies Parameters<typeof agent.act>[0]["steps"]) {
     {
       const result = await agent.act({ steps: [step] });

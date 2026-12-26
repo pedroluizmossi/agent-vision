@@ -781,7 +781,7 @@ impl Manager {
             queue: Vec::new(),
             questions: Vec::new(),
             panel_answers: Vec::new(),
-            github_links: Vec::new(),
+            links: Vec::new(),
             closed_at: None,
             commented_at: None,
             terminal: options.terminal,

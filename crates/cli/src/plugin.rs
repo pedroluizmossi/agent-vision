@@ -181,6 +181,9 @@ pub struct PluginEntry {
     pub manifest: Option<ManifestView>,
     #[serde(default)]
     pub has_settings: bool,
+    /// Já vem com o app: não tem pasta, aprovação nem remoção.
+    #[serde(default)]
+    pub embedded: bool,
     #[serde(default)]
     pub enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -213,8 +216,18 @@ pub struct ManifestView {
     pub command: Vec<String>,
     #[serde(default)]
     pub contributes: ContributesView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provides: Option<ProvidesView>,
     #[serde(default)]
     pub permissions: PermissionsView,
+}
+
+/// O serviço que o plugin integra e o que ele atende (`[provides]`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ProvidesView {
+    pub label: String,
+    #[serde(default)]
+    pub capabilities: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -382,6 +395,16 @@ pub async fn run(client: &Client, action: PluginAction, json_out: bool) -> anyho
                 eprintln!("{} já está ligado", manifest.name);
                 return Ok(ExitCode::SUCCESS);
             }
+            if entry.embedded {
+                // É código do próprio app: não há permissão a aprovar.
+                let info = client.enable_plugin(&id, &manifest.approval()).await?;
+                if json_out {
+                    print_json(&info)?;
+                } else {
+                    println!("{}", render::plugin_line(&info, color()));
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
             eprint!("{}", render::plugin_permissions_for_host(manifest, &entry.changes, av_daemon::plugin_dev::scope_descriptions(), windows));
             if let Some(digest) = &entry.digest {
                 eprintln!("Conteúdo da pasta (SHA-256, sem data/): {digest}");
@@ -489,6 +512,9 @@ pub async fn run(client: &Client, action: PluginAction, json_out: bool) -> anyho
             client.ensure_daemon().await?;
             let plugins_dir = plugins_dir(client).await?;
             let entry = find(client, &id).await?;
+            if entry.embedded {
+                bail!("{id} já vem com o app e não tem pasta para apagar: use `av plugin disable {id}` para desligá-lo");
+            }
             eprintln!(
                 "Isto apaga {} inteira, inclusive data/ (o estado do plugin), e não dá para desfazer. A configuração no banco fica.",
                 entry.dir
@@ -931,6 +957,11 @@ mod tests {
         std::fs::write(dir.join("s.json"), r#"{"fields": [{"key": "limit", "label": "Limite", "type": "number", "default": 2}]}"#).unwrap();
     }
 
+    /// O estado do plugin de teste; os que vêm no app também estão na lista.
+    async fn status(client: &Client) -> String {
+        client.plugins().await.unwrap().into_iter().find(|p| p.id == "fluxo").expect("fluxo na lista").status
+    }
+
     #[tokio::test]
     async fn ligar_configurar_e_desligar_pelo_av_plugin() {
         let tmp = tempfile::tempdir().unwrap();
@@ -942,11 +973,10 @@ mod tests {
         let config = av_daemon::Config { db_path: tmp.path().join("agent-vision.db"), ..av_daemon::Config::for_tests() };
         let (client, daemon, stop) = crate::client::tests::test_daemon(config).await;
 
-        let list = client.plugins().await.unwrap();
-        assert_eq!((list[0].id.as_str(), list[0].status.as_str()), ("fluxo", "disabled"));
+        assert_eq!(status(&client).await, "disabled");
         let enable = PluginAction::Enable { id: "fluxo".into(), yes: true, trust_windows: cfg!(windows), no_actions: false };
         assert_eq!(run(&client, enable, true).await.unwrap(), ExitCode::SUCCESS);
-        assert_eq!(client.plugins().await.unwrap()[0].status, "enabled");
+        assert_eq!(status(&client).await, "enabled");
         assert!(tmp.path().join("plugins/fluxo/data").is_dir());
         let extensions = client.plugin_extensions("fluxo", None).await.unwrap();
         assert_eq!(extensions["actions"], json!([{"id":"resumo","label":"Resumo","location":"screen"}]));
@@ -971,7 +1001,7 @@ mod tests {
         assert!(run(&client, PluginAction::Config { action: set }, true).await.is_err());
 
         assert_eq!(run(&client, PluginAction::Disable { id: "fluxo".into() }, true).await.unwrap(), ExitCode::SUCCESS);
-        assert_eq!(client.plugins().await.unwrap()[0].status, "disabled");
+        assert_eq!(status(&client).await, "disabled");
         let err = run(&client, PluginAction::Enable { id: "nada".into(), yes: true, trust_windows: cfg!(windows), no_actions: false }, true).await.unwrap_err();
         assert!(err.to_string().contains("plugin não encontrado: nada"), "{err}");
         let _ = stop.send(());
@@ -997,7 +1027,7 @@ mod tests {
         assert_eq!(id.as_deref(), Some("fluxo"));
         assert!(plugins_dir.join("fluxo/plugin.toml").is_file());
         // Copiou, mas não ligou.
-        assert_eq!(client.plugins().await.unwrap()[0].status, "disabled");
+        assert_eq!(status(&client).await, "disabled");
 
         assert_eq!(run(&client, PluginAction::Enable { id: "fluxo".into(), yes: true, trust_windows: cfg!(windows), no_actions: false }, true).await.unwrap(), ExitCode::SUCCESS);
         std::fs::write(source.join("novo.txt"), "x").unwrap();
@@ -1005,7 +1035,7 @@ mod tests {
         assert!(plugins_dir.join("fluxo/novo.txt").is_file());
         // No Windows, o modo sem sandbox exige nova aprovação mesmo sem escopos sensíveis.
         let expected = if cfg!(windows) { "needs_approval" } else { "enabled" };
-        assert_eq!(client.plugins().await.unwrap()[0].status, expected);
+        assert_eq!(status(&client).await, expected);
         let log = client.plugin_logs("fluxo").await.unwrap();
         assert_eq!(log.iter().any(|l| l.line.contains("reiniciando a pedido do usuário")), !cfg!(windows), "{log:?}");
 
@@ -1029,7 +1059,7 @@ mod tests {
         let install = |yes: bool| PluginAction::Install { path: source.clone(), yes };
         assert_eq!(run(&client, install(false), true).await.unwrap(), ExitCode::SUCCESS);
         assert!(installed.join("plugin.toml").is_file());
-        assert_eq!(client.plugins().await.unwrap()[0].status, "disabled", "instalar nunca liga");
+        assert_eq!(status(&client).await, "disabled", "instalar nunca liga");
 
         // Ligado, com estado em `data` e configuração: a reinstalação (que pergunta; aqui `--yes`) preserva.
         assert_eq!(run(&client, PluginAction::Enable { id: "fluxo".into(), yes: true, trust_windows: cfg!(windows), no_actions: false }, true).await.unwrap(), ExitCode::SUCCESS);
@@ -1043,7 +1073,7 @@ mod tests {
         assert!(installed.join("novo.txt").is_file());
         assert_eq!(std::fs::read_to_string(installed.join("data/estado")).unwrap(), "meu");
         assert_eq!(client.plugin_config("fluxo").await.unwrap().values["limit"], json!(9));
-        assert_eq!(client.plugins().await.unwrap()[0].status, "needs_approval");
+        assert_eq!(status(&client).await, "needs_approval");
 
         // Não é pasta nem .tar.gz.
         let solto = tmp.path().join("solto.txt");
@@ -1054,7 +1084,7 @@ mod tests {
         assert!(installed.exists());
         assert_eq!(run(&client, PluginAction::Rm { id: "fluxo".into(), yes: true }, true).await.unwrap(), ExitCode::SUCCESS);
         assert!(!installed.exists());
-        assert!(client.plugins().await.unwrap().is_empty());
+        assert!(client.plugins().await.unwrap().iter().all(|p| p.embedded), "só sobram os que vêm no app");
         let _ = stop.send(());
         daemon.await.unwrap().unwrap();
     }

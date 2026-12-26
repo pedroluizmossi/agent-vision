@@ -76,7 +76,7 @@ function setup({ projects = [] as Project[], logins = loggedIn, presets = [] as 
   vi.spyOn(api, "projectGit").mockResolvedValue({ root: "/home/ana/app", branch: "main", head: null, upstream: null, ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0 });
   vi.spyOn(api, "projectFileIndex").mockResolvedValue({ files: ["AGENTS.md", "src/main.rs"], truncated: false });
   vi.spyOn(api, "projectIntegrations").mockResolvedValue([
-    { provider: "github", name: "GitHub", label: "ana/app", url: "https://github.com/ana/app", binary: "gh", available: true, sprint: false },
+    { provider: "github", name: "GitHub", label: "ana/app", url: "https://github.com/ana/app", binary: "gh", available: true, sprint: false, mine: false },
   ]);
   const cliLinks = vi.spyOn(api, "cliLinks").mockResolvedValue({ av, clis: [] });
   vi.spyOn(api, "connections").mockResolvedValue([]);

@@ -327,7 +327,7 @@ Sem parâmetros.
 
 ### `integrations`
 
-As integrações de itens de trabalho (GitHub, Azure DevOps e fontes de plugins): se cada uma está ligada, a organização, o projeto e o time configurados e se a CLI dela (`gh`, `az`) está instalada. Com `project`, as fontes que valem para aquele projeto e se cada uma está disponível.
+Os provedores ligados ao agent-vision (GitHub, Azure DevOps e os de plugins): se cada um está ligado, o que ele atende (itens, pull requests, CI) e se a CLI que guarda o login dele foi encontrada. Com `project`, as fontes de itens que valem para aquele projeto.
 
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|

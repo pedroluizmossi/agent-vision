@@ -1,6 +1,7 @@
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
-import { api } from "@/api";
+import { api, type Provider } from "@/api";
+import official from "@/bindings/providers.json";
 import { resetSidebarState } from "@/lib/sidebar-state";
 import { workbenchTabs } from "@/lib/workbench-tabs";
 import { resetDrafts } from "@/lib/drafts";
@@ -26,7 +27,8 @@ beforeEach(() => {
   vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [], unreadable: 0 });
   vi.spyOn(api, "activeSessions").mockResolvedValue([]);
   vi.spyOn(api, "terminals").mockResolvedValue([]);
-  vi.spyOn(api, "githubStatus").mockResolvedValue([]);
+  vi.spyOn(api, "repoStatus").mockResolvedValue([]);
+  vi.spyOn(api, "providers").mockResolvedValue(official as Provider[]);
   vi.spyOn(api, "workflowRuns").mockResolvedValue([]);
   mockRunDefaults();
 });

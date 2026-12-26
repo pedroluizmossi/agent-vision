@@ -7,7 +7,7 @@ import { LINKS_KEY } from "@/lib/bots";
 import { SCHEDULES_KEY } from "@/lib/schedules";
 import { type WorkItemFilters } from "./projects";
 
-/** O repositório tem as issues desligadas: o daemon já tirou o GitHub das fontes do projeto, e a lista é relida. */
+/** O repositório tem as issues desligadas: o daemon já tirou a fonte do projeto, e a lista é relida. */
 export function followDisabledIssues(client: () => QueryClient) {
   return new QueryCache({
     onError: (error) => {
@@ -41,7 +41,7 @@ export const keys = {
   usage: (days: number, source: UsageSource = "tasks") => ["usage", days, source] as const,
   projects: ["projects"] as const,
   sessionFolders: ["session-folders"] as const,
-  githubStatus: ["github-status"] as const,
+  repoStatus: ["repo-status"] as const,
   codeIndexSettings: ["code-index"] as const,
   codeIndex: (projectId: string) => ["code-index", "project", projectId] as const,
   events: (id: string) => ["events", id] as const,
@@ -55,7 +55,7 @@ export const keys = {
   board: (filter: BoardFilter, column: Column, pageSize: number) => ["board", filter, column, pageSize] as const,
   boardCounts: (filter: BoardFilter) => ["board-counts", filter] as const,
   activity: (id: string) => ["activity", id] as const,
-  integrationSettings: ["integration-settings"] as const,
+  providers: ["providers"] as const,
   integrations: (projectId: string) => ["integrations", projectId] as const,
   workItems: (projectId: string, provider: IntegrationProvider, q: string, filters: WorkItemFilters = {}) =>
     ["work-items", projectId, provider, q, filters] as const,

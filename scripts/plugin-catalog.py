@@ -78,6 +78,32 @@ def entry(folder, output):
     return dict(**meta, files=files)
 
 
+def package_digest(files):
+    """O resumo da pasta instalada, como `crates/daemon/src/plugins/digest.rs` o calcula."""
+    entries = {}
+    for item in files:
+        parts = item["path"].split("/")
+        for depth in range(1, len(parts)):
+            entries["/".join(parts[:depth])] = (b"D", b"")
+        entries[item["path"]] = (b"F", bytes([item["executable"]]) + bytes.fromhex(item["sha256"]))
+    digest = hashlib.sha256()
+    # A ordem é a de uma varredura: cada pasta antes do que tem dentro.
+    for path in sorted(entries, key=lambda name: name.encode().split(b"/")):
+        kind, data = entries[path]
+        name = path.encode()
+        digest.update(kind + len(name).to_bytes(8, "little") + name + len(data).to_bytes(8, "little") + data)
+    return "sha256:" + digest.hexdigest()
+
+
+def with_previous(plugin, known):
+    """Guarda o resumo dos pacotes já distribuídos: na subida, o daemon troca o que ainda está como um deles."""
+    previous = list(known.get("previous", []))
+    if known and package_digest(known["files"]) not in (package_digest(plugin["files"]), *previous):
+        previous.append(package_digest(known["files"]))
+    current = package_digest(plugin["files"])
+    return dict(**plugin, previous=[digest for digest in previous if digest != current])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
@@ -88,8 +114,10 @@ def main():
     if args.check and stale:
         raise SystemExit("cópia do SDK desatualizada (" + ", ".join(stale) + "), rode python3 scripts/plugin-catalog.py")
     plugins = [entry(folder, args.output) for folder in folders]
-    text = json.dumps({"version": 1, "plugins": plugins}, indent=2, ensure_ascii=False) + "\n"
     path = ROOT / "catalog.json"
+    known = {p["id"]: p for p in json.loads(path.read_text(encoding="utf-8"))["plugins"]} if path.is_file() else {}
+    plugins = [with_previous(plugin, known.get(plugin["id"], {})) for plugin in plugins]
+    text = json.dumps({"version": 1, "plugins": plugins}, indent=2, ensure_ascii=False) + "\n"
     if args.check:
         if path.read_text(encoding="utf-8") != text:
             raise SystemExit("catálogo desatualizado, rode python3 scripts/plugin-catalog.py")

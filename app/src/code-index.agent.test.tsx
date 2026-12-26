@@ -61,7 +61,7 @@ beforeEach(() => {
   vi.spyOn(api, "projectCommits").mockResolvedValue(null);
   vi.spyOn(api, "usage").mockResolvedValue([]);
   vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [], unreadable: 0 });
-  vi.spyOn(api, "githubStatus").mockResolvedValue([]);
+  vi.spyOn(api, "repoStatus").mockResolvedValue([]);
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
     constructor() { queueMicrotask(() => this.onopen?.()); }
@@ -192,13 +192,6 @@ test("erro do servidor mostra a mensagem e tentar de novo passa por cima do cach
 
 test("no Windows, Configurações → Code Index testa e salva o code-index sem mostrar o token", async () => {
   vi.spyOn(api, "health").mockResolvedValue({ native_integrations: true } as Awaited<ReturnType<typeof api.health>>);
-  vi.spyOn(api, "integrationSettings").mockResolvedValue({
-    settings: {
-      github: { enabled: true, assigned_to_me: true },
-      azure_devops: { enabled: false, organization: "", project: "", team: "", backlog: "all", assigned_to_me: false, current_sprint: false },
-    },
-    clis: [],
-  });
   const connection = {
     url: "http://localhost:8765", url_origin: "file" as const, token_origin: "file" as const,
     credentials_file: "/home/x/.config/code-index/credentials.toml", insecure: false, problem: null,

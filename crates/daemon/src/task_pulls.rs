@@ -1,7 +1,7 @@
 //! A vigia dos pull requests das tarefas (ADR 0038): de tempos em tempos (`AV_TASK_PR_WATCH_SECS`), consulta no
 //! GitHub o estado e os checks de cada tarefa com PR aberto e a worktree de pé, pelo `gh` já logado
 //! (`Manager::refresh_task_pull`). O que mudou chega ao app pelo barramento, como qualquer mudança de tarefa. Na mesma
-//! volta, atualiza os PRs e as issues ligados às conversas recentes (`Manager::watch_github_links`, ADR 0069).
+//! volta, atualiza os PRs e as issues ligados às conversas recentes (`Manager::watch_links`, ADR 0069).
 //!
 //! Regras:
 //! - Só consulta: a vigia nunca publica, nunca manda mensagem ao agent e nunca mexe na worktree.
@@ -38,7 +38,7 @@ async fn watch_once(manager: &Manager) {
             tracing::debug!(%task, "pull request da tarefa não consultado: {e}");
         }
     }
-    if let Err(e) = manager.watch_github_links().await {
+    if let Err(e) = manager.watch_links().await {
         tracing::warn!("vigia dos vínculos do GitHub: {e}");
     }
 }

@@ -42,8 +42,6 @@ export {
   workItemQuery,
   useWorkItemStates,
   useSetWorkItemState,
-  useIntegrationSettings,
-  useSaveIntegrationSettings,
   useDirectoryListing,
   useAddProject, useAddProjects, useDiscoverProjects,
   useSetProjectCheck,
@@ -126,7 +124,7 @@ export {
   useMergeWorktree,
   useTaskPull,
   usePullLink,
-  useGithubLinks,
+  useTaskLinks,
   useDiscardWorktree,
   useDeleteTask,
 } from "./daemon/mutations";

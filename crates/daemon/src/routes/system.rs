@@ -132,10 +132,10 @@ impl Binary {
     }
 }
 
-/// Confere as ferramentas externas de verdade: `gh` e `az` (versão e login), o editor e a CLI do
+/// Confere as ferramentas externas de verdade: a CLI que guarda o login de cada provedor (versão e conta), o editor e a CLI do
 /// ai-memory (só se ela existe: abrir o `ai-memory` fica com quem o usa).
 async fn system_tools(State(s): State<AppState>) -> Json<serde_json::Value> {
-    let integrations = s.integrations.check().await;
+    let integrations = crate::plugins::providers::check_logins(&s.plugin_hosts).await;
     let program = s.system.editor.first().cloned().unwrap_or_default();
     let mut editor = Binary::resolve("AV_EDITOR", Some(program), "");
     editor.source = editor_source();
@@ -224,7 +224,7 @@ struct SystemInfo {
     session_scan_secs: u64,
     session_watch_secs: u64,
     work_watch_secs: u64,
-    /// Vigia de PRs dos bots (`AV_BOT_PR_WATCH_SECS`): relê os PRs acompanhados pelo `gh`.
+    /// Vigia de PRs dos bots (`AV_BOT_PR_WATCH_SECS`): relê os PRs acompanhados.
     bot_pr_watch_secs: u64,
     task_pr_watch_secs: u64,
     /// Relógio dos agendamentos (`AV_SCHEDULES`): desligado, nada roda sozinho na hora marcada.
@@ -247,7 +247,7 @@ struct SystemInfo {
     /// As tarefas do usuário aprendem a deixar perguntas para ele (`AV_AGENT_QUESTIONS`).
     agent_questions: bool,
     /// Os PRs e as issues do GitHub entram sozinhos na conversa (`AV_GITHUB_LINKS`).
-    github_links: bool,
+    conversation_links: bool,
     /// Correções seguidas de um painel (`AV_PANEL_FIXES`).
     panel_fixes: u32,
     skills_dir: String,
@@ -339,7 +339,7 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         claude_plan_tools: av_core::adapters::claude_plan_tools(),
         agent_plan: av_core::adapters::agent_plan(),
         agent_questions: av_core::adapters::agent_questions(),
-        github_links: av_core::manager::github_links_enabled(),
+        conversation_links: av_core::manager::links_enabled(),
         panel_fixes: av_core::adapters::panel_fixes(),
         skills_dir: s.manager.skills_dir().display().to_string(),
         jdk_dirs: av_core::service_profiles::jdk::configured_dirs().iter().map(|p| p.display().to_string()).collect(),

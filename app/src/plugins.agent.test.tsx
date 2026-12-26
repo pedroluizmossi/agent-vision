@@ -428,9 +428,10 @@ test("a tela do plugin renderiza texto e campos sem interpretar HTML", async () 
 });
 
 test("revisa permissões antes de salvar e revoga pelo cartão do plugin", async () => {
+  const http = [{ host: "api.exemplo.com", auth: { source: { from: "command", argv: ["gh", "auth", "token"] } } }];
   setupDaemon();
   vi.spyOn(api, "plugins").mockResolvedValue([enabled]);
-  vi.spyOn(api, "pluginExtensions").mockResolvedValue({ interval_secs: 60 });
+  vi.spyOn(api, "pluginExtensions").mockResolvedValue({ interval_secs: 60, http });
   const save = vi.spyOn(api, "setPluginExtensions").mockImplementation(async (_, value) => value);
   const dialog = await openPlugins();
   const view = within(dialog);
@@ -445,7 +446,7 @@ test("revisa permissões antes de salvar e revoga pelo cartão do plugin", async
   fireEvent.click(view.getByText("Revisar alterações"));
   expect(save).not.toHaveBeenCalled();
   fireEvent.click(view.getByText("Aplicar e reiniciar"));
-  await waitFor(() => expect(save).toHaveBeenCalledWith("workflow", expect.objectContaining({ credentials: refs, interval_secs: 90 })));
+  await waitFor(() => expect(save).toHaveBeenCalledWith("workflow", expect.objectContaining({ credentials: refs, http, interval_secs: 90 })));
   fireEvent.click(await view.findByText("Revogar extensões"));
   fireEvent.click(view.getByText("Aplicar e reiniciar"));
   await waitFor(() => expect(save).toHaveBeenLastCalledWith("workflow", {}));
