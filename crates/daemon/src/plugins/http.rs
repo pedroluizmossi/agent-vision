@@ -23,6 +23,8 @@ use super::files::Files;
 use super::rpc::{INVALID_PARAMS, REFUSED, RpcError};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
+/// Um servidor fora da rede (a VPN caiu) não pode levar o prazo do pedido inteiro.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 /// Teto da resposta em texto.
 const MAX_TEXT: usize = 8 * 1024 * 1024;
 /// Teto da resposta guardada em arquivo.
@@ -209,7 +211,7 @@ pub(crate) fn prepare(
 
 async fn send(call: Call) -> Result<Answer, String> {
     let host = call.url.host_str().unwrap_or_default().to_owned();
-    let mut builder = reqwest::Client::builder().https_only(true).referer(false).timeout(TIMEOUT).redirect(reqwest::redirect::Policy::none());
+    let mut builder = reqwest::Client::builder().https_only(true).referer(false).timeout(TIMEOUT).connect_timeout(CONNECT_TIMEOUT).redirect(reqwest::redirect::Policy::none());
     if !call.trusted_host {
         let addresses = crate::remote_image::addresses(&call.url).await?;
         builder = builder.no_proxy().resolve_to_addrs(&host, &addresses);

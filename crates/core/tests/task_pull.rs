@@ -131,10 +131,17 @@ async fn tarefa_em_revisao_vira_pr_e_segue_aberta_para_as_correcoes_do_ci() {
     // O CI: um check falhou.
     let mut failing = provider::pull(7, &branch, &first);
     failing["checks"] = json!({ "passed": 1, "pending": 0, "failed": 1, "failing": [{ "name": "CI / test", "url": "https://ci/2" }] });
-    fake.respond("pulls/view 7", json!({ "pull": failing }));
+    fake.respond("pulls/view 7", json!({ "pull": failing.clone() }));
     let checked = mgr.refresh_task_pull(task.id).await.unwrap();
     let checks = checked.pull.as_ref().unwrap().checks.clone().unwrap();
     assert_eq!((checks.passed, checks.failed, checks.pending), (1, 1, 0));
+    // O login deixou de poder ler os checks: o motivo é dito, e os últimos ficam em vez de virar "nenhum".
+    let mut hidden = provider::pull(7, &branch, &first);
+    hidden["checks_error"] = json!("sem permissão");
+    fake.respond("pulls/view 7", json!({ "pull": hidden }));
+    assert!(mgr.refresh_task_pull(task.id).await.unwrap_err().to_string().contains("sem permissão"));
+    assert_eq!(mgr.get_task(task.id).unwrap().pull.unwrap().checks, Some(checks));
+    fake.respond("pulls/view 7", json!({ "pull": failing }));
     assert_eq!(mgr.tasks_with_open_pull().unwrap(), vec![task.id]);
 
     // As falhas vão ao agent como mais um turno da conversa; depois dele, a tarefa volta à revisão com o PR.

@@ -71,6 +71,8 @@ pub struct PullView {
     pub created_at: Option<DateTime<Utc>>,
     /// Só em [`view`].
     pub checks: Option<PullChecks>,
+    /// Por que os checks não vieram (o login não pode lê-los). O resto do pull request vale.
+    pub checks_error: Option<String>,
     pub closes: Vec<(RepoId, u32)>,
 }
 
@@ -136,6 +138,7 @@ fn pull(value: &Value, repo: &RepoId) -> Result<PullView> {
         same_repo: value["same_repo"].as_bool().unwrap_or(false),
         created_at: value["created_at"].as_str().and_then(|at| at.parse().ok()),
         checks: value["checks"].is_object().then(|| checks(&value["checks"])),
+        checks_error: untrusted::label(&value["checks_error"]),
         closes: closes.collect(),
     })
 }

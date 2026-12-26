@@ -247,3 +247,13 @@ fn a_conta_vale_se_um_dos_hosts_responder() {
     assert_eq!(test(&["git.empresa.com"]), json!({ "account": "ana (git.empresa.com)" }));
     assert!(test(&[])["error"]["message"].as_str().unwrap().contains("gh auth login"), "{}", test(&[]));
 }
+
+#[test]
+fn sem_permissao_para_os_checks_o_pr_ainda_vem() {
+    let pull = json!({ "number": 7, "title": "T", "state": "OPEN", "headRefName": "b", "headRefOid": "a".repeat(40), "isCrossRepository": false,
+        "commits": { "nodes": [{ "commit": { "statusCheckRollup": null } }] } });
+    let reply = json!({ "data": { "repository": { "pullRequest": pull } },
+        "errors": [{ "message": "Resource not accessible", "path": ["repository", "pullRequest", "commits", "nodes", 0, "commit", "statusCheckRollup"] }] });
+    let (out, _) = ask(&OFFICIAL, "pulls/view", json!({ "repo": { "host": "github.com", "owner": "dono", "repo": "app" }, "number": 7 }), move |_, _, _| (200, reply.clone()));
+    assert_eq!((&out["pull"]["number"], &out["pull"]["checks"], &out["pull"]["checks_error"]), (&json!(7), &Value::Null, &json!("Resource not accessible")), "{out}");
+}

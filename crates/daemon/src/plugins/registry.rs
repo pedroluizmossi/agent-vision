@@ -734,7 +734,8 @@ fn load_stored(manager: &Manager, id: &str) -> Result<Stored, PluginError> {
 
 /// O estado de um plugin que já vem com o app. Ligado enquanto o usuário não desligar.
 fn embedded_stored(manager: &Manager, e: &Embedded) -> Result<Stored, PluginError> {
-    let stored = manager.load_setting::<Option<Stored>>(&setting_key(&e.manifest.id))?;
+    // Com uma aprovação, é o estado de um plugin de fora que usava este id antes de ele ser reservado.
+    let stored = manager.load_setting::<Option<Stored>>(&setting_key(&e.manifest.id))?.filter(|s| s.approved.is_none());
     Ok(stored.unwrap_or_else(|| Stored { enabled: true, ..Default::default() }))
 }
 
@@ -794,7 +795,7 @@ pub fn migrate_integrations(manager: &Manager, enterprise_hosts: &[String]) -> R
     let old = manager.load_setting::<Option<Value>>("integrations")?;
     for e in embedded::all() {
         let key = setting_key(&e.manifest.id);
-        if manager.load_setting::<Option<Stored>>(&key)?.is_some() {
+        if manager.load_setting::<Option<Stored>>(&key)?.is_some_and(|s| s.approved.is_none()) {
             continue;
         }
         let mut config = Map::new();

@@ -120,6 +120,8 @@ pub struct UrlRules {
     pub links: Vec<LinkRule>,
     pub places: Vec<PlaceRule>,
     pub creators: Vec<CreatorRule>,
+    /// Pull requests e issues têm cada um a sua numeração (no GitLab, `!5` e `#5` são coisas diferentes).
+    pub separate_numbers: bool,
 }
 
 /// O repositório de um remote.
@@ -437,6 +439,11 @@ pub fn link_url(provider: &ProviderId, kind: LinkKind, host: &str, owner: &str, 
     [("host", host), ("owner", &owner), ("repo", &encode(repo)), ("number", &number.to_string())]
         .into_iter()
         .fold(template, |out, (name, value)| out.replace(&format!("{{{name}}}"), value))
+}
+
+/// O provedor numera pull requests e issues em separado.
+pub fn separate_numbers(provider: &ProviderId) -> bool {
+    current().iter().any(|r| r.provider == *provider && r.rules.separate_numbers)
 }
 
 /// Os comandos que criam um pull request ou uma issue.

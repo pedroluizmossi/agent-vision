@@ -174,8 +174,8 @@ pub struct Hosts {
     snapshot: std::sync::RwLock<Arc<super::providers::Snapshot>>,
     pub(crate) files: Arc<super::files::Files>,
     pub(crate) logins: Arc<super::embedded::Logins>,
-    /// Pedidos HTTPS dos oficiais ao mesmo tempo.
-    embedded_http: tokio::sync::Semaphore,
+    /// Pedidos HTTPS ao mesmo tempo, por plugin oficial.
+    embedded_http: Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>,
     /// As credenciais do `http/request` dos plugins de fora.
     credentials: OnceLock<Arc<crate::credentials::Credentials>>,
 }
@@ -374,7 +374,7 @@ impl Hosts {
             snapshot: Default::default(),
             files: Arc::default(),
             logins: Arc::default(),
-            embedded_http: tokio::sync::Semaphore::new(EMBEDDED_HTTP),
+            embedded_http: Mutex::default(),
             credentials: OnceLock::new(),
         });
         // Os que já vêm com o app valem desde a montagem: o roteador atende antes do `start`.
@@ -1054,7 +1054,7 @@ impl Hosts {
         // Um prazo só para o pedido inteiro, contando a subida do plugin sob demanda.
         let deadline = tokio::time::Instant::now() + timeout;
         let expired = || RpcError::new(rpc::TIMEOUT, format!("o plugin {id} não respondeu a tempo"));
-        let host = self.demand_host(id, Demand::Provider).await.map_err(|e| RpcError::new(rpc::REFUSED, e))?;
+        let host = tokio::time::timeout_at(deadline, self.demand_host(id, Demand::Provider)).await.map_err(|_| expired())?.map_err(|e| RpcError::new(rpc::REFUSED, e))?;
         let _call = host.begin_call();
         let peer = tokio::time::timeout_at(deadline, self.ensure_running(&host))
             .await
@@ -1087,13 +1087,13 @@ impl Hosts {
         embedded: &super::embedded::Embedded,
         (host, path): (&str, &str),
         config: &Map<String, Value>,
-        refused: &[super::embedded::Authorization],
+        tries: &mut super::embedded::Tries,
     ) -> Option<Result<super::embedded::Authorization, String>> {
         match self.options.login {
-            Some(_) if !refused.is_empty() => Some(Err("sem outro login".into())),
+            Some(_) if tries.count() > 0 => Some(Err("sem outro login".into())),
             Some(token) if !(embedded.official.auth)(host, config).is_empty() => Some(Ok(super::embedded::Authorization(token.to_owned()))),
             Some(_) => None,
-            None => self.logins.get(embedded, (host, path), config, refused).await,
+            None => self.logins.get(embedded, (host, path), config, tries).await,
         }
     }
 
@@ -1152,12 +1152,11 @@ impl Hosts {
     ) -> Result<Value, RpcError> {
         use super::http::{self, Credential};
         let id = embedded.manifest.id.as_str();
-        let _turn = self.embedded_http.acquire().await.map_err(|_| RpcError::new(rpc::CLOSED, "o daemon está encerrando"))?;
-        let mut refused: Vec<super::embedded::Authorization> = Vec::new();
+        let mut tries = super::embedded::Tries::default();
         let mut answer = None;
-        while refused.len() < MAX_LOGINS {
+        while tries.count() < MAX_LOGINS {
             let config = self.snapshot().configs.get(id).cloned().unwrap_or_default();
-            let value = match self.login(embedded, (host, target.1.path()), &config, &refused).await {
+            let value = match self.login(embedded, (host, target.1.path()), &config, &mut tries).await {
                 None => return Err(RpcError::new(rpc::REFUSED, format!("{host} não é um domínio deste plugin"))),
                 Some(Ok(value)) => value,
                 Some(Err(_)) if answer.is_some() => break,
@@ -1165,13 +1164,19 @@ impl Hosts {
             };
             let credential = Credential { header: "authorization".into(), value: value.clone() };
             let call = http::prepare(request, target.clone(), Some(&credential), true, &self.files, id)?;
-            let got = (self.options.http)(call).await.map_err(|e| RpcError::new(rpc::INTERNAL, e))?;
+            let got = {
+                // Só durante o envio, e um teto por plugin: a espera por um login não segura os outros.
+                let turns = self.embedded_http.lock().unwrap().entry(embedded.manifest.id.clone())
+                    .or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(EMBEDDED_HTTP))).clone();
+                let _turn = turns.acquire_owned().await.map_err(|_| RpcError::new(rpc::CLOSED, "o daemon está encerrando"))?;
+                (self.options.http)(call).await.map_err(|e| RpcError::new(rpc::INTERNAL, e))?
+            };
             let done = !(embedded.official.refused)(got.status);
             answer = Some(got);
             if done {
                 break;
             }
-            refused.push(value);
+            tries.refuse(value);
         }
         let answer = answer.ok_or_else(|| RpcError::new(rpc::INTERNAL, "sem resposta"))?;
         Ok(http::reply(answer, request.save, &self.files, id))
@@ -1490,7 +1495,7 @@ pub fn caller_for(plugin: &ApprovedPlugin) -> Caller {
 
 /// Pedidos de um oficial na fila ao mesmo tempo.
 const EMBEDDED_INCOMING: usize = 512;
-/// Quantos deles saem para a rede juntos.
+/// Quantos de cada um saem para a rede juntos.
 const EMBEDDED_HTTP: usize = 16;
 /// Logins tentados num pedido antes de desistir.
 const MAX_LOGINS: usize = 8;

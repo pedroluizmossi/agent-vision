@@ -188,8 +188,8 @@ async fn only_allowed(hosts: &Arc<Hosts>, provider: &ProviderId, policy: Extensi
     }
     let (manager, wanted) = (hosts.manager().clone(), provider.clone());
     let allowed = tokio::task::spawn_blocking(move || {
-        let ids = policy.projects.keys().filter(|id| policy.project(Some(id)).is_ok()).filter_map(|id| id.parse().ok());
-        let remotes = ids.filter_map(|id| av_core::providers::detect(&manager.project_path(id).ok()?).ok()?);
+        let projects = manager.projects().unwrap_or_default().into_iter().filter(|p| policy.project(Some(&p.id.to_string())).is_ok());
+        let remotes = projects.filter_map(|p| av_core::providers::detect(std::path::Path::new(&p.path)).ok()?);
         remotes.filter(|r| r.provider == wanted).map(|r| [r.host, r.owner, r.repo].map(|t| t.to_lowercase())).collect::<Vec<_>>()
     }).await.map_err(|e| IntegrationError::Other(e.to_string()))?;
     let fits = |repo: &Value| allowed.contains(&["host", "owner", "repo"].map(|key| repo[key].as_str().unwrap_or_default().to_lowercase()));
@@ -249,7 +249,7 @@ pub(crate) async fn check_logins(hosts: &Arc<Hosts>) -> Vec<ToolCheck> {
                     },
                     Some(config) => {
                         hosts.logins.forget(&e.manifest.id);
-                        check.error = hosts.login(e, (&provides.login_host(), ""), &config, &[]).await.and_then(Result::err);
+                        check.error = hosts.login(e, (&provides.login_host(), ""), &config, &mut embedded::Tries::default()).await.and_then(Result::err);
                     }
                 }
             };

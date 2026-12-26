@@ -201,6 +201,11 @@ impl Providers {
         }
     }
 
+    /// O provedor atende o projeto (um plugin pode estar preso a alguns).
+    pub fn serves(&self, id: &ProviderId, project: uuid::Uuid) -> bool {
+        self.host().is_some_and(|host| host.serves(id, Some(project)))
+    }
+
     pub fn git_helper(&self, host: &str) -> Option<String> {
         self.host()?.git_helper(host)
     }

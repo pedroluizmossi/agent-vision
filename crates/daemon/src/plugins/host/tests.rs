@@ -421,14 +421,33 @@ path = "{owner}/{repo}/-/issues/{number}"
     d.enable("gitlab").await;
     assert_eq!(listed().await, Some(json!(true)));
     let policy = json!({ "only_listed_projects": true, "projects": { project.id.to_string(): { "enabled": true } } });
-    let (code, value) = d.call(Method::PUT, "/api/plugins/gitlab/extensions", Some(policy)).await;
+    let (code, value) = d.call(Method::PUT, "/api/plugins/gitlab/extensions", Some(policy.clone())).await;
     assert_eq!(code, 200, "{value}");
     let ask = async |owner: &str| {
         let repo = av_core::providers::pulls::RepoId { provider: "gitlab".parse().unwrap(), host: "gitlab.com".into(), owner: owner.into(), repo: "app".into() };
-        av_core::providers::pulls::issue(&d.manager.providers(), &repo, 1).await.map(|found| found.0).map_err(|e| e.to_string())
+        let mut answer = Err(String::new());
+        // As regras de endereço são do processo, e os outros testes sobem daemons sem este plugin: põe as deste e insiste.
+        for _ in 0..50 {
+            let rules = d.hosts.snapshot().list.iter().map(|p| av_core::providers::rules::Registered { provider: p.id.clone(), rules: p.rules.clone() }).collect();
+            av_core::providers::rules::register(rules);
+            answer = av_core::providers::pulls::issue(&d.manager.providers(), &repo, 1).await.map(|found| found.0).map_err(|e| e.to_string());
+            if answer.is_ok() {
+                break;
+            }
+        }
+        answer
     };
+    // Uma regra num projeto só não fecha os outros: sem lista fechada, eles seguem valendo.
+    let other = d.root.join("outro");
+    git2::Repository::init(&other).unwrap().remote("origin", "https://gitlab.com/solto/app").unwrap();
+    d.manager.add_project(other.to_str().unwrap(), None).unwrap();
+    let open = json!({ "projects": { project.id.to_string(): { "enabled": false } } });
+    assert_eq!(d.call(Method::PUT, "/api/plugins/gitlab/extensions", Some(open)).await.0, 200);
+    assert_eq!(ask("solto").await, Ok(Some("T".into())));
+    assert!(ask("time").await.unwrap_err().contains("limitado a certos projetos"));
+    assert_eq!(d.call(Method::PUT, "/api/plugins/gitlab/extensions", Some(policy)).await.0, 200);
     assert_eq!(ask("Time").await, Ok(Some("T".into())));
-    assert!(ask("outro").await.unwrap_err().contains("limitado a certos projetos"));
+    assert!(ask("solto").await.unwrap_err().contains("limitado a certos projetos"));
     d.disable("gitlab").await;
     assert_eq!(listed().await, Some(json!(false)), "desligado, mas conhecido");
     d.hosts.shutdown().await;

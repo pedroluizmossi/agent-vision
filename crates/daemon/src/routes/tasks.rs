@@ -1119,6 +1119,7 @@ struct LinkBody {
 
 #[derive(Deserialize)]
 struct LinkTarget {
+    kind: av_core::providers::LinkKind,
     host: String,
     owner: String,
     repo: String,
@@ -1130,7 +1131,7 @@ struct LinkTarget {
 async fn set_link(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<LinkBody>) -> ApiResult {
     let linked = body.linked;
     if let (false, Some(t)) = (linked, body.target) {
-        let task = blocking(&s.manager, move |m| m.hide_link(id, &t.host, &t.owner, &t.repo, t.number)).await?;
+        let task = blocking(&s.manager, move |m| m.hide_link(id, t.kind, &t.host, &t.owner, &t.repo, t.number)).await?;
         return Ok(Json(task).into_response());
     }
     let task = blocking(&s.manager, move |m| m.set_link(id, &body.url, linked)).await?;

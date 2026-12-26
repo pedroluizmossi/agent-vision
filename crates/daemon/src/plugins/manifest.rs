@@ -94,6 +94,8 @@ struct RawProvides {
     places: Vec<rules::PlaceRule>,
     #[serde(default)]
     creators: Vec<rules::CreatorRule>,
+    #[serde(default)]
+    separate_numbers: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -363,7 +365,7 @@ fn check_provides(id: &str, raw: RawProvides, official: bool) -> Result<Provides
     if raw.work_items.filters.iter().any(|f| !matches!(f.as_str(), "mine" | "sprint")) || raw.work_items.closed_states.len() > MAX_OPTIONS {
         return Err("`provides.work_items` tem um filtro desconhecido ou estados demais".into());
     }
-    let rules = UrlRules { remotes: raw.remotes, links: raw.links, places: raw.places, creators: raw.creators };
+    let rules = UrlRules { remotes: raw.remotes, links: raw.links, places: raw.places, creators: raw.creators, separate_numbers: raw.separate_numbers };
     if !official {
         rules.validate()?;
     }

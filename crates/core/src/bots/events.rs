@@ -488,7 +488,7 @@ mod tests {
         let repo = RepoId { provider: ProviderId::new("github").unwrap(), host: "github.com".into(), owner: "acme".into(), repo: "api".into() };
         let view = PullView {
             number: 7, title: Some("Token de 1 h".into()), state: super::super::PublishedState::Open, branch: "x".into(), commit: "a".repeat(40),
-            same_repo: true, created_at: None, checks: None, closes: Vec::new(),
+            same_repo: true, created_at: None, checks: None, checks_error: None, closes: Vec::new(),
         };
         let list = [listed(&repo, view)];
         assert_eq!(list[0].url, "https://github.com/acme/api/pull/7", "o endereço sai do número");

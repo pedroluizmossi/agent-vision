@@ -346,7 +346,9 @@ impl Manager {
         let task = blocking_op(move || mgr.get_task(id)).await?;
         let pull = task.pull.clone().ok_or_else(|| invalid("a tarefa não tem pull request"))?;
         let found = pulls::view(&self.inner.providers, Capability::Pulls, &repo_of(&pull), pull.number).await.map_err(failed)?;
-        let (state, checks) = (found.state, found.checks.unwrap_or_default());
+        let (state, hidden) = (found.state, found.checks_error);
+        // Sem poder ler os checks, o estado do PR ainda é gravado, os últimos checks ficam e o motivo é dito.
+        let checks = if hidden.is_some() { None } else { Some(found.checks.unwrap_or_default()) };
 
         let mgr = self.clone();
         blocking_op(move || {
@@ -359,15 +361,20 @@ impl Manager {
             let Some(current) = task.pull.as_mut().filter(|current| current.number == pull.number && current.commit == pull.commit) else {
                 return Ok(task);
             };
-            let changed = current.state != state || current.checks.as_ref() != Some(&checks);
+            let changed = current.state != state || checks.as_ref().is_some_and(|checks| current.checks.as_ref() != Some(checks));
             current.state = state;
-            current.checks = Some(checks);
+            if checks.is_some() {
+                current.checks = checks;
+            }
             current.checked_at = Some(Utc::now());
             if changed {
                 mgr.inner.store.save_task_state(&mut task)?;
                 mgr.publish(BusMessage::TaskUpdated(task.clone()));
             }
-            Ok(task)
+            match hidden {
+                Some(why) => Err(invalid(format!("não deu para ler os checks: {why}"))),
+                None => Ok(task),
+            }
         })
         .await
     }

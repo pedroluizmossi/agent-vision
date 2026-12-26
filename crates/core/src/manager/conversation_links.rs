@@ -114,10 +114,10 @@ impl Manager {
     }
 
     /// O usuário tira um vínculo da lista, pelo que ele é: o plugin que sabe o endereço pode nem existir mais.
-    pub fn hide_link(&self, id: Uuid, host: &str, owner: &str, repo: &str, number: u32) -> Result<Task> {
+    pub fn hide_link(&self, id: Uuid, kind: LinkKind, host: &str, owner: &str, repo: &str, number: u32) -> Result<Task> {
         let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
         self.change_links(id, |links| {
-            let found = links.iter_mut().find(|l| !l.hidden && l.number == number && same(&l.host, host) && same(&l.owner, owner) && same(&l.repo, repo));
+            let found = links.iter_mut().find(|l| !l.hidden && l.kind == kind && l.number == number && same(&l.host, host) && same(&l.owner, owner) && same(&l.repo, repo));
             found.map(|link| link.hidden = true).is_some()
         })
     }

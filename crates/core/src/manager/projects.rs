@@ -433,7 +433,7 @@ impl Manager {
                         let mut repos = Vec::new();
                         for project in manager.projects()? {
                             match providers::detect(Path::new(&project.path)) {
-                                Ok(Some(remote)) if offering.contains(&remote.provider) => repos.push((project.id, remote)),
+                                Ok(Some(remote)) if offering.contains(&remote.provider) && manager.inner.providers.serves(&remote.provider, project.id) => repos.push((project.id, remote)),
                                 Ok(_) => {}
                                 Err(e) => tracing::warn!("não deu para ler o remote de {}: {e}", project.path),
                             }

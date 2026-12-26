@@ -341,7 +341,7 @@ fn view(ctx: &Context, repo: &Repo, wanted: u64) -> Result<Value, Error> {
         "query($owner: String!, $name: String!, $number: Int!, $after: String) {{ repository(owner: $owner, name: $name) {{ \
            pullRequest(number: $number) {{ {PULL} {CHECKS} closingIssuesReferences(first: 50) {{ nodes {{ number repository {{ name owner {{ login }} }} }} }} }} }} }}"
     );
-    let (mut checks, mut after, mut out) = (Checks::default(), Value::Null, Value::Null);
+    let (mut checks, mut after, mut out, mut problem) = (Checks::default(), Value::Null, Value::Null, None);
     for page in 0..CHECK_PAGES {
         let mut vars = repo.vars();
         vars["number"] = json!(wanted);
@@ -351,7 +351,7 @@ fn view(ctx: &Context, repo: &Repo, wanted: u64) -> Result<Value, Error> {
         // Sem permissão para ler os checks eles vêm nulos, com o motivo em `errors`: não é o mesmo que não ter check.
         let hidden = |e: &&Value| e["path"].as_array().is_some_and(|path| path.iter().any(|p| p == "commits"));
         if let Some(error) = reply["errors"].as_array().into_iter().flatten().find(hidden) {
-            return Err(Error::new(clip(error["message"].as_str().unwrap_or("o GitHub não devolveu os checks"), 400)));
+            problem = Some(clip(error["message"].as_str().unwrap_or("o GitHub não devolveu os checks"), 200));
         }
         if page == 0 {
             out = pull(found).ok_or_else(|| Error::new("pull request fora do formato"))?;
@@ -367,7 +367,10 @@ fn view(ctx: &Context, repo: &Repo, wanted: u64) -> Result<Value, Error> {
         }
         after = contexts["pageInfo"]["endCursor"].clone();
     }
-    out["checks"] = checks.value();
+    match problem {
+        Some(why) => out["checks_error"] = json!(why),
+        None => out["checks"] = checks.value(),
+    }
     Ok(json!({ "pull": out }))
 }
 

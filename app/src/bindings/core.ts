@@ -3565,7 +3565,11 @@ export type Upstream = "same" | "changed" | "missing";
 /**
  * As regras de um provedor.
  */
-export type UrlRules = { remotes: Array<RemoteRule>, links: Array<LinkRule>, places: Array<PlaceRule>, creators: Array<CreatorRule>, };
+export type UrlRules = { remotes: Array<RemoteRule>, links: Array<LinkRule>, places: Array<PlaceRule>, creators: Array<CreatorRule>, 
+/**
+ * Pull requests e issues têm cada um a sua numeração (no GitLab, `!5` e `#5` são coisas diferentes).
+ */
+separate_numbers: boolean, };
 
 export type UsageAttempt = { task_id: string, retry_of: string | null, parent_id: string | null, logical_id: string, project: UsageProject, agent: AgentKind, preset_id: string | null, preset_label: string | null, result: TaskStatus, started_at: string | null, finished_at: string | null, partial: boolean, };
 

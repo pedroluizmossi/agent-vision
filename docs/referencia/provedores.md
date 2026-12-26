@@ -33,6 +33,7 @@ path = "{owner}/{repo}/-/merge_requests/{number}"
 | `capabilities` | Pelo menos uma das [capacidades](#capacidades). |
 | `extra_hosts` | A chave da configuração em que o usuário escreve os hosts dele, separados por vírgula. Cada um repete as regras do primeiro `remotes`. |
 | `work_items` | O que a fonte de itens tem [além do básico](#itens-de-trabalho). |
+| `separate_numbers` | `true` se PRs e issues têm numerações separadas, como o `!5` e o `#5` do GitLab. |
 | `remotes`, `links`, `places`, `creators` | As [regras de endereço](#regras-de-endereço). |
 
 O id do provedor é o id do plugin. `contributes.work_items = { label = "Jira" }` continua valendo: é a forma curta de um provedor só
@@ -114,7 +115,7 @@ Um pull request é `{number, title, state, branch, commit, same_repo, created_at
 
 | Método | Pedido | Resposta |
 | --- | --- | --- |
-| `pulls/view` | `number` | `{"pull": {..., checks, closes}}`. `checks` é `{passed, pending, failed, failing: [{name, url}]}` do último commit; `closes`, as issues que ele fecha (`[{owner, repo, number}]`). |
+| `pulls/view` | `number` | `{"pull": {..., checks, closes}}`. `checks` é `{passed, pending, failed, failing: [{name, url}]}` do último commit; Sem permissão para ler os checks, mande `checks` nulo e o motivo em `checks_error`. `closes`, as issues que ele fecha (`[{owner, repo, number}]`). |
 | `pulls/find` | `branch` | `{"pulls": [...]}`: os abertos que saem dela. |
 | `pulls/list` | `state` (`open` ou `merged`), `limit` | `{"pulls": [...]}`, os mexidos por último primeiro. |
 | `pulls/publish` | [abaixo](#publicar) | `{number, commit, url}` |

@@ -77,7 +77,9 @@ pub type LinkKey = (String, u32);
 
 impl ConversationLink {
     pub fn key(&self) -> LinkKey {
-        (format!("{}/{}", self.host, self.full_repo()).to_lowercase(), self.number)
+        let repo = format!("{}/{}", self.host, self.full_repo()).to_lowercase();
+        let own = self.kind == LinkKind::Issue && rules::separate_numbers(&self.provider);
+        (if own { format!("{repo}#issue") } else { repo }, self.number)
     }
 
     pub fn repo_id(&self) -> RepoId {

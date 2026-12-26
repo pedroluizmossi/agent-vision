@@ -2059,8 +2059,8 @@ export const api = {
   addLink: (id: string, url: string) =>
     request<Task>(`/tasks/${id}/links`, { method: "PUT", body: JSON.stringify({ url, linked: true }) }),
   /** Tira um vínculo da conversa. Vai pelo que ele é: o plugin que sabe o endereço pode estar desligado. */
-  removeLink: (id: string, { host, owner, repo, number }: Pick<ConversationLink, "host" | "owner" | "repo" | "number">) =>
-    request<Task>(`/tasks/${id}/links`, { method: "PUT", body: JSON.stringify({ target: { host, owner, repo, number }, linked: false }) }),
+  removeLink: (id: string, { kind, host, owner, repo, number }: Pick<ConversationLink, "kind" | "host" | "owner" | "repo" | "number">) =>
+    request<Task>(`/tasks/${id}/links`, { method: "PUT", body: JSON.stringify({ target: { kind, host, owner, repo, number }, linked: false }) }),
   refreshLinks: (id: string) => request<Task>(`/tasks/${id}/links/refresh`, { method: "POST" }),
   /** Manda ao agent, na conversa, os checks do pull request que falharam. */
   fixTaskPull: (id: string) => request<Task>(`/tasks/${id}/pull/fix`, { method: "POST" }),

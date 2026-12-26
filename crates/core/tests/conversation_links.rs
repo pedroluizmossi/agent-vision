@@ -132,8 +132,9 @@ async fn vinculos_de_antes_do_provedor_continuam_lendo() {
     assert!(saved["github_links"].is_null() && saved["links"][0]["provider"] == "github", "{saved}");
 }
 
+/// Uma tarefa agendada, que nunca roda: o executável só precisa existir (o CI não tem as CLIs).
 fn setup_task() -> Task {
-    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, std::env::current_exe().unwrap())])).unwrap();
     let spec = serde_json::from_value(json!({ "agent": "claude_code", "prompt": "oi", "cwd": std::env::temp_dir(), "run_at": "2099-01-01T00:00:00Z" })).unwrap();
     mgr.submit(spec).unwrap()
 }

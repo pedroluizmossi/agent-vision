@@ -42,7 +42,7 @@ export function TaskLinks({ task }: { task: Task }) {
               : checks.pending > 0 ? t("pull.checksPending", { count: checks.pending, formatted: count(checks.pending) })
                 : checks.passed > 0 ? t("pull.checksPassed", { count: checks.passed, formatted: count(checks.passed) }) : null;
           return (
-            <li key={`${link.host}/${name}`.toLowerCase()} className="flex min-w-0 items-start gap-2">
+            <li key={`${link.kind} ${link.host}/${name}`.toLowerCase()} className="flex min-w-0 items-start gap-2">
               <Icon aria-hidden className={cx("mt-0.5 size-3.5 shrink-0", link.state ? STATE_TONE[link.state] : "text-muted-fg")} />
               <div className="min-w-0 flex-1">
                 <button type="button" disabled={!href} onClick={() => void openExternal(href)} title={`${name}${link.title ? ` · ${link.title}` : ""}`}
