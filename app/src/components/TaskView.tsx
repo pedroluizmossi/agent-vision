@@ -5,6 +5,7 @@ import { MessageActions, MessageDraft, PluginChat } from "./PluginSurfaces";
 import { PluginMenuItems } from "./PluginActions";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import {
   ArrowDownIcon,
@@ -12,6 +13,7 @@ import {
   FileTextIcon,
   FolderOpenIcon,
   PanelRightIcon,
+  SearchIcon,
   SquareIcon,
 } from "lucide-react";
 import { Menu, MenuContent, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
@@ -42,6 +44,11 @@ import { descendants } from "@/lib/task-tree";
 import { PinButton } from "./TaskNotes";
 import { StartNowButton, WaitReason } from "./WaitReason";
 import { ConversationNotices } from "./ConversationNotices";
+import { ConversationNavigator } from "./ConversationNavigator";
+import { QuoteSelection } from "./QuoteSelection";
+import { SubtaskPanel, SubtaskScope } from "./SubtaskPanel";
+import { useUserSettings } from "@/lib/settings-context";
+import { useNewSince } from "@/lib/last-seen";
 import { ConversationScroll } from "./ConversationScroll";
 import { EarlierConversation } from "./EarlierConversation";
 import { StallBadge } from "./StallBadge";
@@ -74,6 +81,10 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
   const detailsTrigger = useRef<HTMLButtonElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const reading = useReadingPoint(task.id, true);
+  const { subtaskOpen, newMessagesLine } = useUserSettings();
+  const since = useNewSince(task.id, chat.messages);
+  const newFrom = newMessagesLine ? since : undefined;
+  const navigate = useNavigate();
   const referenceFile = (reference: string) => {
     update((state) => ({
       ...state,
@@ -85,7 +96,9 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
   const { workspace: { filesOpen }, update } = files;
   const { host: columnHost, setViewport } = useTranscriptWidth(filesOpen || files.workspace.files.length > 0);
   const setReadingViewport = reading.ref;
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const transcriptViewport = useCallback((element: HTMLDivElement | null) => {
+    setScroller(element);
     setViewport(element);
     setReadingViewport(element);
   }, [setViewport, setReadingViewport]);
@@ -110,6 +123,24 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
   const treeQuery = useTaskTree(task);
   const tree = useMemo(() => treeQuery.data ?? [], [treeQuery.data]);
   const below = descendants(tree, task.id);
+
+  // A subtarefa aberta ao lado da conversa. O subagente aberto pela URL tem a vez no mesmo lugar.
+  const [beside, setBeside] = useState<string>();
+  const { close: closeSubagent } = subagents;
+  const openBeside = useCallback((id: string) => {
+    closeSubagent();
+    setBeside(id);
+  }, [closeSubagent]);
+  const openSubtask = (id: string) => {
+    if (subtaskOpen === "beside") openBeside(id);
+    else void navigate({ to: "/tasks/$taskId", params: { taskId: id }, search: (s) => s });
+  };
+  const subtask = beside ? tree.find((other) => other.id === beside) : undefined;
+  const focusComposer = () => requestAnimationFrame(() => {
+    const field = composer.current;
+    field?.focus();
+    field?.setSelectionRange(field.value.length, field.value.length);
+  });
 
   // No chat a última resposta já é o resultado: sem o cartão que fecha uma tarefa.
   const result: TaskResult | null = !running && !task.chat && task.summary
@@ -151,6 +182,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
   const iconButton = HEADER_ICON_BUTTON;
 
   return (
+    <SubtaskScope value={openBeside}>
     <SubagentScope scope={subagents.scope} moved={subagents.moved}>
     <section aria-label={task.chat ? t("chat.screen") : undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
       <div className="av-chat-layout relative flex h-full min-h-0 min-w-0">
@@ -217,6 +249,10 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
         // O que a tela mostra: detalhe da conversa, arquivos e o painel ao lado.
         view={<>
             <TranscriptLevelMenu />
+            <Button aria-label={t("conversationNav.find")} title={t("conversationNav.find")}
+              onClick={() => runAction("conversation.find", undefined, "button")} className={iconButton}>
+              <SearchIcon aria-hidden />
+            </Button>
             <Button
               ref={filesTrigger}
               aria-expanded={filesOpen}
@@ -247,13 +283,16 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
       <FilesSplit
         open={filesOpen}
         main={<EditorSplit files={files}>
-          <ConversationScroll viewportRef={transcriptViewport} onScroll={reading.onScroll}>
+          <ConversationScroll viewportRef={transcriptViewport} onScroll={reading.onScroll}
+            overlay={<ConversationNavigator task={task} tree={tree} messages={chat.messages} running={liveRunning}
+              viewport={scroller} newFrom={newFrom} onSubtask={openSubtask} />}>
             <EarlierConversation task={task} open={earlierOpen} onOpenChange={setEarlierOpen} />
             <MessageDraft cwd={task.cwd} update={archived || worktreeClosed ? undefined : update}>
+              <QuoteSelection root={scroller} onQuoted={focusComposer} />
               <RewindScope task={archived || worktreeClosed ? undefined : task} update={update}>
               <MessageActions key={task.id} task={task.id}>
                 <TaskFileLinks task={task}>
-                  <LiveTranscript windowed openAt={reading.openAt} streaming={running} messages={chat.messages} running={liveRunning} result={result} taskId={task.id} roots={taskRoots(task)} runDir={runDir(task)}
+                  <LiveTranscript windowed newFrom={newFrom} openAt={reading.openAt} streaming={running} messages={chat.messages} running={liveRunning} result={result} taskId={task.id} roots={taskRoots(task)} runDir={runDir(task)}
                     taskLabel={(id) => labels.get(id)} taskFace={(id) => subtaskFace(tree, id)} face={<TaskFaceLine task={task} />} awaiting={task.status === "waiting" ? pending : 0}
                     permissionDock={!archived} extras={bots.extras} />
                 </TaskFileLinks>
@@ -292,6 +331,8 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
 
       {subagents.opened ? (
         <SubagentPanel key={subagents.opened.key} task={task} row={subagents.opened} onClose={subagents.close} />
+      ) : subtask ? (
+        <SubtaskPanel key={subtask.id} task={subtask} onClose={() => { setBeside(undefined); scroller?.focus({ preventScroll: true }); }} />
       ) : detailsOpen && (
         <TaskSidePanel
           id="task-details"
@@ -309,6 +350,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
       </div>
     </section>
     </SubagentScope>
+    </SubtaskScope>
   );
 }
 

@@ -116,6 +116,9 @@ export function MessageDraft({ cwd, update, children }: {
   return <Draft.Provider value={value}>{children}</Draft.Provider>;
 }
 
+/** Põe um texto no campo como citação; nada quando a conversa não aceita mensagem. */
+export const useQuote = () => useContext(Draft).quote;
+
 export function MessageMenu({ text, children }: { text: string; children: ReactNode }) {
   const actions = useContext(Messages);
   const draft = useContext(Draft);

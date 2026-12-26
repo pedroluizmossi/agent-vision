@@ -95,6 +95,26 @@ Configurações → Conversa):
   tarefa em execução o passo atual aparece como em andamento.
 - **Comunicação**: ver [Comunicação entre agents](comunicacao.md).
 
+## Achar um ponto da conversa
+
+Ao lado da conversa, **Nesta conversa** lista cada pedido seu, os turnos que o agent abriu sozinho e as subtarefas. Clique
+numa linha para ir até ela; a do que está na tela fica marcada. A linha também mostra o que falhou, o que está rodando e o
+que espera uma resposta sua. Sem espaço ao lado do texto, a lista vira traços na borda: passe o mouse ou clique neles para
+abri-la. **Índice da conversa**, em Configurações → Conversa, deixa só os traços ou desliga.
+
+- **Buscar**: `Ctrl+F` ou a lupa do cabeçalho procura em todos os pedidos e respostas, também nos que a tela ainda não
+  carregou, sem diferenciar maiúsculas e acentos. `Enter` vai à próxima mensagem encontrada, `Shift+Enter` volta e `Esc`
+  fecha. O conteúdo das ferramentas e o raciocínio ficam de fora.
+- **Pular entre pedidos**: `Alt+↑` e `Alt+↓`. `Alt+P` leva à pergunta em aberto ou à falha que nenhum turno posterior resolveu.
+- **Novo desde que você saiu**: a linha marca o que chegou com a conversa fechada ou a janela escondida. Se ela ficou acima
+  do que aparece na tela, um botão leva até lá. Se a resposta cresceu enquanto você estava fora, a linha fica antes dela
+  inteira. Recarregar o app esquece esse ponto. **Marcar o que é novo** (Configurações → Conversa) desliga a linha.
+- **Subtarefa ao lado**: clicar numa subtarefa do índice, ou no botão dela numa entrega, abre a conversa dela no lugar do
+  painel de detalhes, com o campo para falar com ela. Arraste a borda para mudar a largura. **Abrir subtarefa do índice**
+  (Configurações → Conversa) troca o clique no índice para a tela inteira.
+- **Citar um trecho**: selecione o texto e clique em **Citar**. O trecho entra no campo como citação. **Botão Citar ao
+  selecionar** (Configurações → Conversa) desliga o botão.
+
 ## Campo da conversa
 
 - **Enter** envia, **Shift+Enter** quebra a linha. Com o campo vazio, **↑** traz os pedidos anteriores

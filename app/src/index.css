@@ -1294,6 +1294,15 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
   }
 }
 
+/* A busca na conversa (`ConversationFind.tsx`) marca os trechos sem mexer no DOM das mensagens. */
+::highlight(av-find) {
+  background-color: color-mix(in oklab, var(--ui-primary) 30%, transparent);
+}
+::highlight(av-find-current) {
+  background-color: var(--ui-primary);
+  color: var(--ui-primary-foreground);
+}
+
 /* Mensagens antigas da conversa (`Transcript.tsx`): pulam layout e pintura fora da tela.
    A folga do recorte preserva sombras e anéis de foco sem mexer no layout (nem na borda de
    mensagens do terminal). A última mensagem e a resposta ativa ficam sem a classe. */

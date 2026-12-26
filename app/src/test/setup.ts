@@ -84,3 +84,6 @@ afterEach(async () => {
   localStorage.removeItem("av.workbenchTabs");
   workbenchTabs.reset();
 });
+
+// O jsdom não mede trechos de texto (a busca na conversa e o botão Citar).
+Range.prototype.getBoundingClientRect ??= () => new DOMRect();

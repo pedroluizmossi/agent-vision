@@ -1,8 +1,10 @@
 import { canRunService, type ServiceAction } from "./services";
 import { isTarget } from "./action-target";
 import {
+  ArrowDownIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
+  ArrowUpIcon,
   NetworkIcon,
   ActivityIcon,
   HammerIcon,
@@ -16,6 +18,7 @@ import {
   CalendarClockIcon,
   CalendarPlusIcon,
   ChartColumnIcon,
+  CircleHelpIcon,
   ClipboardListIcon,
   DownloadIcon,
   FileDiffIcon,
@@ -291,6 +294,17 @@ export const APP_ACTIONS: ActionDef[] = [
       return true;
     },
   },
+  // Tratadas pela conversa aberta (`ConversationNavigator`). Sem uma, as teclas seguem para quem mais as use.
+  ...(
+    [
+      ["conversation.find", "conversationNav.find", ["mod+f"], SearchIcon, ["buscar", "procurar", "find", "search", "conversa"]],
+      ["conversation.previous", "conversationNav.previous", ["alt+arrowup"], ArrowUpIcon, ["pedido", "anterior", "previous", "prompt"]],
+      ["conversation.next", "conversationNav.next", ["alt+arrowdown"], ArrowDownIcon, ["pedido", "seguinte", "next", "prompt"]],
+      ["conversation.pending", "conversationNav.pending", ["alt+p"], CircleHelpIcon, ["pergunta", "falha", "pendência", "question", "failure"]],
+    ] as const
+  ).map(([id, title, keys, icon, keywords]): ActionDef => ({
+    id, title, icon, keys: [...keys], keywords: [...keywords], category: "tasks", allowIn: ["input"],
+  })),
   {
     // Como o Shift+Tab do Claude Code, sem tirar do Shift+Tab a volta do foco: troca o modo da próxima mensagem.
     id: "conversation.cycleMode",
