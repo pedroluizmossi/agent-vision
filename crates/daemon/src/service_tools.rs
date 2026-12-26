@@ -24,7 +24,7 @@
 
 use std::path::PathBuf;
 
-use av_core::orchestration::{SERVICE_CONTROL, SERVICE_INSTRUCTIONS, SERVICE_TOOLS, input_schema};
+use av_core::orchestration::{SERVICE_CONTROL, SERVICE_INSTRUCTIONS, SERVICE_TOOLS};
 use av_core::{Manager, ServiceConfig};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
@@ -32,7 +32,7 @@ use uuid::Uuid;
 
 use crate::routes::blocking;
 use crate::service::{ServiceError, ServiceState, Services, TaskPlace, run_id};
-use crate::tool_sources::{SourceCatalog, ToolSource, text_result};
+use crate::tool_sources::{SourceCatalog, ToolSource, listed, text_result};
 
 /// Linhas de `service_logs` sem o argumento.
 const DEFAULT_LINES: usize = 200;
@@ -68,11 +68,7 @@ impl ToolSource for ServicesSource {
             for tool in SERVICE_TOOLS {
                 match self.control_off.filter(|_| SERVICE_CONTROL.contains(&tool.name)) {
                     Some(reason) => catalog.skipped.push((tool.name.to_owned(), reason.to_owned())),
-                    None => catalog.tools.push(json!({
-                        "name": tool.name,
-                        "description": tool.doc,
-                        "inputSchema": input_schema(tool),
-                    })),
+                    None => catalog.tools.push(listed(tool)),
                 }
             }
             Ok(catalog)
@@ -392,6 +388,10 @@ mod tests {
         let s = setup();
         let me = Uuid::new_v4();
         let tools = source(&s, Some(me), None);
+        // Subir pelo agent-vision não pode custar uma busca a mais que subir pelo `Bash`.
+        let catalog = tools.catalog().await.unwrap().tools;
+        let loaded: Vec<&str> = catalog.iter().filter(|t| t["_meta"]["anthropic/alwaysLoad"] == true).filter_map(|t| t["name"].as_str()).collect();
+        assert_eq!(loaded, ["services", "service_start"]);
         let (wrong, is_error) = call(&tools, "service_start", json!({ "name": "web" })).await;
         assert!(is_error && wrong.contains("os cadastrados são: API"), "{wrong}");
 

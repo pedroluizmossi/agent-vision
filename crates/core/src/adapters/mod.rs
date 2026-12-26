@@ -452,9 +452,10 @@ fn persona(spec: &TaskSpec, turn: &Turn) -> Option<String> {
     let asking = if turn.subtask { Some(SUBTASK_GUIDE) } else { turn.asks_user.then_some(USER_GUIDE) };
     let images = images_guide(spec, turn);
     let plan = plan_guide(spec, turn);
+    let delegating = turn.orchestration.as_ref().is_some_and(|o| o.delegate).then_some(DELEGATE_GUIDE);
     let panels = spec.panels.then_some(crate::panels::GUIDE);
     let parts: Vec<&str> =
-        role.as_deref().into_iter().chain(non_empty(&spec.instructions)).chain(shared.as_deref()).chain(asking).chain(images.as_deref()).chain(plan.as_deref()).chain(panels).collect();
+        role.as_deref().into_iter().chain(non_empty(&spec.instructions)).chain(shared.as_deref()).chain(asking).chain(images.as_deref()).chain(plan.as_deref()).chain(delegating).chain(panels).collect();
     (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
@@ -495,6 +496,13 @@ agent-vision, use-a para avisar algo sem parar o trabalho.";
 /// depois da abertura da sessão, o prefixo ainda é reconhecido por [`crate::model::asks_question`].
 pub(crate) const USER_GUIDE: &str = "Para pedir informação ou decisão ao usuário, use question_create mesmo se estiver bloqueado. \
 Não repita a pergunta. Se a ferramenta faltar ou falhar, comece com “Pergunta:”.";
+
+/// Só para quem pode delegar. Sem isto, a CLI abre os subagents dela, que não são tarefas: não usam os presets nem os níveis
+/// do usuário, e ele não os acompanha nem responde por eles.
+pub(crate) const DELEGATE_GUIDE: &str = "Para passar trabalho a outro agent (revisar, implementar, investigar em paralelo), use a \
+ferramenta delegate do agent-vision em vez dos subagents da sua CLI: a subtarefa usa os presets e os modelos do usuário, e ele a \
+acompanha no app. Os subagents da CLI ficam para uma busca rápida, para quando o trabalho precisa do contexto desta conversa ou de \
+mudanças ainda sem commit, ou quando o usuário os pedir.";
 
 /// Nome comum para as janelas que as CLIs chamam de jeitos diferentes.
 pub(crate) fn limit_window(name: &str) -> String {

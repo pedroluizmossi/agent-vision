@@ -132,3 +132,10 @@ Regras:
 - **Guardar a lista do segundo plano num campo da tarefa.** Seria estado que o `Runner` grava a cada mudança e que
   ficaria errado depois de o daemon cair. O evento acompanha a conversa, e a regra de só valer com a tarefa
   `running` cobre a queda sem gravação nenhuma.
+
+## Atualização (2026-12-25): `services` e `service_start` sempre carregadas
+
+Em duas semanas, 14 de 46 chats do Claude Code subiram um servidor pelo `Bash` e nenhum usou `service_start`, embora a
+orientação do servidor MCP já pedisse isso. As ferramentas ficavam atrás do `ToolSearch`. Agora as duas vêm sempre carregadas
+(`ALWAYS_LOADED`, em `tool_sources.rs`), como `delegate`, `list_agents`, `update_plan` e `question_create`. As outras continuam
+sob demanda, porque o esquema de cada uma ocupa contexto em toda tarefa.

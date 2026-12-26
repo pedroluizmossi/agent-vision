@@ -632,6 +632,10 @@ mod tests {
         let listed = rpc(&app, &uri, &token, "tools/list", json!({})).await;
         let names: Vec<&str> = listed["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).filter(|n| n.starts_with("question_")).collect();
         assert_eq!(names, ["question_create", "question_recommend", "question_status", "question_wait", "question_cancel"]);
+        // Para delegar, o agent não depende do `ToolSearch`; o resto da orquestração ele busca quando precisa.
+        let loaded = |name: &str| listed["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == name).unwrap()["_meta"]["anthropic/alwaysLoad"] == true;
+        assert!(loaded("delegate") && loaded("list_agents") && !loaded("merge"));
+        assert!(loaded("question_create") && !loaded("question_status"));
         // O plano: sempre carregado no Claude Code, com o pedido errado recusado.
         let plan = listed["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "update_plan").unwrap();
         assert_eq!(plan["_meta"]["anthropic/alwaysLoad"], true);
