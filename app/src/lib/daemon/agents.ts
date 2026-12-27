@@ -24,8 +24,8 @@ export function useCheckSuites() {
 
 /** O shell que roda os comandos dos serviços (`shell` e `shell_kind` de `GET /api/system`); não muda com o
  * daemon no ar, então é lido uma vez. */
-export function useDaemonShell() {
-  const { data } = useQuery({ queryKey: ["system"], queryFn: () => api.system(), retry: false, staleTime: Infinity });
+export function useDaemonShell(enabled = true) {
+  const { data } = useQuery({ queryKey: ["system"], queryFn: () => api.system(), enabled, retry: false, staleTime: Infinity });
   return data?.shell_kind ? { program: data.shell ?? "", kind: data.shell_kind } : undefined;
 }
 
