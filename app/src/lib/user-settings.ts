@@ -426,7 +426,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   toolDiffs: "inline",
   messageDuringTurn: "enter",
   transcriptLevel: "thinking",
-  conversationIndex: "auto",
+  conversationIndex: "compact",
   quoteSelection: true,
   newMessagesLine: true,
   subtaskOpen: "beside",
