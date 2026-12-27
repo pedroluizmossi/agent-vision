@@ -1,0 +1,3 @@
+# O monaco-editor fixa um dompurify com falha conhecida (GHSA de `SAFE_FOR_TEMPLATES`). Tire quando ele passar da 3.5.0.
+overrides:
+  "monaco-editor>dompurify": ^3.5.0

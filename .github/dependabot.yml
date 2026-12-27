@@ -19,6 +19,10 @@ updates:
     groups:
       app:
         update-types: [minor, patch]
+    ignore:
+      # O Vitest 5.1 não lê o `Blob` do jsdom 31.3 (vitest-dev/vitest#12301). Tire quando o Vitest 5.2 entrar.
+      - dependency-name: jsdom
+        versions: ["31.3.0"]
 
   - package-ecosystem: npm
     directory: /site
