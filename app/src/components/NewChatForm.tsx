@@ -106,7 +106,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   const { prompt, setPrompt } = input ?? { prompt: draftPrompt, setPrompt: setDraftPrompt };
   const [error, setError] = useState<string | null>(null);
   const [options, setOptions] = useDraftState(scope, "options", NO_OPTIONS);
-  const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file), false, scope);
+  const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file), false, scope, { text: prompt, setText: setPrompt });
   // O ↑ traz os pedidos dos chats recentes.
   const recent = useChats(true, useScope().param).data ?? [];
   const history = [...new Set(recent.map((chat) => chat.prompt.trim()).filter(Boolean))];

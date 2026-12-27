@@ -45,6 +45,7 @@ import { fileChanges, inputFiles, workCounts, workKind, type FileChange, type Wo
 import { cost, count, elapsed, shortId, timeOfDay, toolSummary } from "@/lib/format";
 import { attachmentLabel, canOpenInTab, isDownloadOnly, isImage, useAttachment } from "@/lib/attachments";
 import { AttachmentDownload } from "./AttachmentDownload";
+import { ImageNumber } from "./ComposerParts";
 import { useTaskPartial } from "@/lib/daemon";
 import { resultPlace, withPartial, type TranscriptMessage, hasOpenPermission, messageText, metadataOf, turnOf, type NoticeLine, type PermissionEntry, type TechnicalLine } from "@/lib/transcript";
 import type { Attachment, ToolImage } from "@/api";
@@ -485,7 +486,7 @@ function UserAttachments({ taskId, attachments }: { taskId: string; attachments:
     <>
       <ul className="flex max-w-[85%] flex-wrap justify-end gap-2">
         {attachments.map((a) => (
-          <AttachmentImage key={a.name} taskId={taskId} attachment={a} onOpen={() => setOpen(images.indexOf(a.name))} />
+          <AttachmentImage key={a.name} taskId={taskId} attachment={a} number={images.indexOf(a.name) + 1} onOpen={() => setOpen(images.indexOf(a.name))} />
         ))}
       </ul>
       <ImageViewer taskId={taskId} names={images} at={open} onMove={setOpen} />
@@ -496,7 +497,7 @@ function UserAttachments({ taskId, attachments }: { taskId: string; attachments:
 /** Arquivo anexado a um pedido: imagem em miniatura (abre o visualizador), o resto como cartão com o nome, que abre
  * numa aba nova ou, se for binário, baixa. Uma imagem que o navegador não desenha (AVIF num WebKitGTK antigo) vira o
  * cartão. */
-function AttachmentImage({ taskId, attachment, onOpen }: { taskId: string; attachment: Attachment; onOpen: () => void }) {
+function AttachmentImage({ taskId, attachment, number, onOpen }: { taskId: string; attachment: Attachment; /** A posição entre as imagens da mensagem. */ number: number; onOpen: () => void }) {
   const { t } = useTranslation();
   // O binário só é buscado no clique.
   const { url, type } = useAttachment(taskId, attachment.name, !isDownloadOnly(attachment.mime));
@@ -516,7 +517,8 @@ function AttachmentImage({ taskId, attachment, onOpen }: { taskId: string; attac
     );
   }
   return (
-    <li className="border-line bg-muted size-24 overflow-hidden rounded-lg border">
+    <li className="border-line bg-muted relative size-24 overflow-hidden rounded-lg border">
+      <ImageNumber number={number} />
       {url && (
         <ActionMenu target={{ kind: "image", src: url, filename: label, path: attachment.path, open: onOpen, copy: copyText }}>
           <button type="button" onClick={onOpen} className="block size-full cursor-zoom-in"

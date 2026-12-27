@@ -43,6 +43,7 @@ import { PlanBox } from "./PlanBox";
 import { modelSwitchRereads, taskCacheTtl } from "@/lib/prompt-cache";
 import { useWarmOnTyping } from "@/lib/warm";
 import { cx } from "@/lib/cx";
+import { shiftImageMarks } from "@/lib/image-marks";
 import { basename, timeOfDay } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import { useFlip } from "@/lib/use-flip";
@@ -60,6 +61,7 @@ import {
   MessageBox,
   SendButton,
   TurnOptionsButton,
+  imagesOf,
   useAttachmentDraft,
   useFileMention,
   useHistoryKeys,
@@ -151,7 +153,7 @@ export function Composer({
   }, []);
   const canContinue = running || canResume(task);
   const blocked = closed || !canContinue;
-  const draft = useAttachmentDraft((file) => api.uploadAttachment(task.id, file), blocked, scope);
+  const draft = useAttachmentDraft((file) => api.uploadAttachment(task.id, file), blocked, scope, { text, setText });
   const keys = useHistoryKeys(history, text, setText);
   const project = projectOf(task.origin_dir ?? task.cwd, useProjects().data ?? []);
   const slash = useSlashCommands(task.agent, useMemo(() => commandsOf(messages), [messages]), text, setText, inputRef, TOOL_BUTTON);
@@ -201,7 +203,7 @@ export function Composer({
   };
 
   /** Devolve ao campo o que não foi, antes do que foi digitado enquanto o envio corria. */
-  const giveBack = (value: string) => setText([value, textRef.current].filter((part) => part.trim()).join("\n\n"));
+  const giveBack = (value: string, images = 0) => setText([value, shiftImageMarks(textRef.current, images)].filter((part) => part.trim()).join("\n\n"));
 
   const deliver = async (value: string, attachments: Attachment[], turn: TurnOptions, restore: () => void, withContext = false, question?: number) => {
     setSending(true);
@@ -286,7 +288,7 @@ export function Composer({
     setText("");
     keys.reset();
     void deliver(value, ready, turn, () => {
-      giveBack(value);
+      giveBack(value, imagesOf(kept).length);
       draft.restore(kept);
     }, context.hasItems, answering?.number).then((sent) => {
       if (sent) setOptions(running ? ({ effort: _, ...rest }) => rest : NO_OPTIONS);

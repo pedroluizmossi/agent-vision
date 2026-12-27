@@ -7,6 +7,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { AGENT_LABEL, api, isIdle, type Attachment, type PlannedWorkChildInput, type PlannedWorkItem } from "@/api";
 import { attachmentLabel, canOpenInTab, isDownloadOnly, isImage, useAttachment } from "@/lib/attachments";
+import { stripImageMarks } from "@/lib/image-marks";
 import { eventsQuery, useAgents, useModels, useSendMessage, useSubmitTask, useTask, useTaskPartial } from "@/lib/daemon";
 import {
   ASSISTANT_INSTRUCTIONS, assistantPrompt, assistantReplies, liveReplyText, parseAssistantReply,
@@ -14,7 +15,7 @@ import {
 } from "@/lib/planned-work-assistant";
 import { useUserSettings } from "@/lib/settings-context";
 import { AttachmentDownload } from "./AttachmentDownload";
-import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
+import { AttachButton, ImageNumber, MESSAGE_FIELD, MessageBox, SendButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
 import { Markdown } from "./Content";
 import { RunFields, useRunFields } from "./RunFields";
 
@@ -73,6 +74,8 @@ export function PlannedWorkAssistant({ open, projectId, itemId, items, draft, ap
   const attachments = useAttachmentDraft(
     (file) => taskId ? api.uploadAttachment(taskId, file) : api.uploadPendingAttachment(file),
     requestPending || restart || !project || !agent,
+    undefined,
+    { text: question, setText: setQuestion },
   );
   const history = useMemo(() => exchanges.map(({ question }) => question).reverse(), [exchanges]);
   const historyKeys = useHistoryKeys(history, question, setQuestion);
@@ -161,7 +164,8 @@ export function PlannedWorkAssistant({ open, projectId, itemId, items, draft, ap
                 {exchange.attachments.length > 0 && (
                   <ul aria-label={t("task.composer.attachments")} className="mt-2 flex flex-wrap gap-2">
                     {exchange.attachments.map((attachment) => (
-                      <SentAttachment key={attachment.name} taskId={taskId} attachment={attachment} />
+                      <SentAttachment key={attachment.name} taskId={taskId} attachment={attachment}
+                        number={exchange.attachments.filter((a) => isImage(a.mime)).indexOf(attachment) + 1} />
                     ))}
                   </ul>
                 )}
@@ -184,6 +188,7 @@ export function PlannedWorkAssistant({ open, projectId, itemId, items, draft, ap
         setTaskId("");
         setExchanges([]);
         attachments.take();
+        setQuestion(stripImageMarks);
         historyKeys.reset();
         send.reset();
         submit.reset();
@@ -222,7 +227,7 @@ export function PlannedWorkAssistant({ open, projectId, itemId, items, draft, ap
 
 /** Um anexo enviado: miniatura ou cartão, que abre numa aba nova. SVG fica só na miniatura, sem abrir como documento
  * (`canOpenInTab`); o binário só se baixa; a imagem que o navegador não desenha vira o cartão. */
-function SentAttachment({ taskId, attachment }: { taskId: string; attachment: Attachment }) {
+function SentAttachment({ taskId, attachment, number }: { taskId: string; attachment: Attachment; /** 0: não é imagem. */ number: number }) {
   const { t } = useTranslation();
   const { url, type } = useAttachment(taskId, attachment.name, !isDownloadOnly(attachment.mime));
   const [broken, setBroken] = useState(false);
@@ -234,12 +239,13 @@ function SentAttachment({ taskId, attachment }: { taskId: string; attachment: At
     ? <img src={url ?? undefined} alt={name} onError={() => setBroken(true)} className="size-16 object-cover" />
     : <><FileTextIcon aria-hidden className="ms-2 size-4 shrink-0" /><span className="py-2 pe-2">{name}</span></>;
   return (
-    <li className="border-line bg-bg max-w-full overflow-hidden rounded-md border text-xs">
+    <li className="border-line bg-bg relative max-w-full overflow-hidden rounded-md border text-xs">
       {!url ? <span className="block px-2 py-2">{name}</span>
         : canOpenInTab(type) ? (
           <a href={url} target="_blank" rel="noreferrer" aria-label={t("transcript.openAttachment", { name })}
             className="flex items-center gap-2">{content}</a>
         ) : <span className="flex items-center gap-2">{content}</span>}
+      {number > 0 && url && !broken && <ImageNumber number={number} />}
     </li>
   );
 }

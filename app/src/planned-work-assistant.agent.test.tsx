@@ -152,7 +152,7 @@ test("envia anexos no primeiro turno e nos seguintes, sem perdê-los se o envio 
   fireEvent.keyDown(question, { key: "Enter", shiftKey: true });
   expect(submit).not.toHaveBeenCalled();
   fireEvent.keyDown(question, { key: "Enter" });
-  expect(await dialog.findByText("Como ler o mapa?")).toBeTruthy();
+  expect(await dialog.findByText("Como ler o mapa? [Imagem 1]")).toBeTruthy();
   expect(submit).toHaveBeenCalledWith(expect.objectContaining({
     autonomy: "read_only", attachments: [firstAttachment.name],
   }));

@@ -771,12 +771,12 @@ test("o chat novo mantÃ©m o texto e o print ao trocar de aba e voltar, e recomeÃ
   // O Chat aberto de um projeto traz o mesmo rascunho.
   await act(() => router.navigate({ to: "/chat", search: { project: project.id } }));
   const back = await open();
-  expect(back.field.value).toBe("o que tem no print?");
+  expect(back.field.value).toBe("o que tem no print? [Imagem 1] ");
   expect(within(back.form).getByRole("button", { name: "Tirar tela.png" })).toBeTruthy();
   const send = within(back.form).getByRole("button", { name: "Enviar" }) as HTMLButtonElement;
   await waitFor(() => expect(send.disabled).toBe(false));
   fireEvent.click(send);
-  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ prompt: "o que tem no print?", attachments: ["abc.png"] })));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ prompt: "o que tem no print? [Imagem 1]", attachments: ["abc.png"] })));
 
   await waitFor(() => expect(router.state.location.pathname).toBe(`/chat/${chat.id}`));
   await act(() => router.navigate({ to: "/chat" }));

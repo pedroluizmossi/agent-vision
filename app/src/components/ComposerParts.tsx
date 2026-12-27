@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState, type ClipboardEvent, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
 import { ArrowUpIcon, ChevronDownIcon, ChevronRightIcon, FileTextIcon, PaperclipIcon, XIcon } from "lucide-react";
@@ -25,6 +25,7 @@ import { cx } from "@/lib/cx";
 import { useBots, useModels, usePrefetchModels, useRunBot } from "@/lib/daemon";
 import { useDraftState } from "@/lib/drafts";
 import { insertReference, typedMention } from "@/lib/file-match";
+import { dropImageMark, insertImageMarks, stripImageMarks } from "@/lib/image-marks";
 import { botMention, insertBotMention } from "@/lib/bot-mention";
 import { groupByProvider, modelDetail } from "@/lib/model-groups";
 import { visibleModels } from "@/lib/model-visibility";
@@ -52,16 +53,52 @@ const NO_FILES: PendingAttachment[] = [];
 /**
  * Arquivos do campo, de qualquer tipo. `upload` guarda cada arquivo no daemon assim que ele entra (na tarefa, ou como
  * pendente antes de a tarefa existir); o envio só libera quando todos estiverem guardados. Com `scope`
- * (`lib/drafts.ts`), os arquivos continuam no campo depois de trocar de aba e voltar.
+ * (`lib/drafts.ts`), os arquivos continuam no campo depois de trocar de aba e voltar. Com `field`, cada imagem deixa
+ * no texto, onde está o cursor, o marcador com o número dela (`lib/image-marks.ts`).
  */
-export function useAttachmentDraft(upload: (file: File) => Promise<Attachment>, disabled = false, scope?: string) {
+export function useAttachmentDraft(
+  upload: (file: File) => Promise<Attachment>,
+  disabled = false,
+  scope?: string,
+  field?: { text: string; setText: (text: string) => void },
+) {
   const { t } = useTranslation();
   const [pending, setPending] = useDraftState(scope, "files", NO_FILES);
   const [error, setError] = useDraftState<string | null>(scope, "filesError", null);
+  // O envio de um arquivo pode falhar bem depois: vale o que está no campo naquela hora.
+  const latest = useRef({ pending, field });
+  latest.current = { pending, field };
+  // Fora da tela, o texto pode já ser outro: o arquivo que falhou sai, mas o texto não é regravado.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => void (mounted.current = false);
+  }, []);
 
-  const addFiles = (files: File[]) => {
+  const remove = (key: string) => {
+    const { pending, field } = latest.current;
+    const at = imagesOf(pending).findIndex((p) => p.key === key);
+    if (field && mounted.current && at >= 0) field.setText(dropImageMark(field.text, at + 1));
+    setPending((list) => list.filter((p) => p.key !== key));
+  };
+
+  /** `input` é o campo de texto: diz onde o marcador entra. Sem ele, no fim. */
+  const addFiles = (files: File[], input?: HTMLTextAreaElement | null) => {
     if (disabled || !files.length) return;
     setError(null);
+    const first = imagesOf(pending).length + 1;
+    const marks = files
+      .filter((file) => file.size <= MAX_ATTACHMENT_BYTES && isImage(file.type))
+      .map((_, i) => `[${t("task.composer.imageNumber", { number: first + i })}]`);
+    if (field && marks.length) {
+      const end = field.text.length;
+      const next = insertImageMarks(field.text, marks, input?.selectionStart ?? end, input?.selectionEnd ?? end);
+      field.setText(next.text);
+      requestAnimationFrame(() => {
+        input?.focus();
+        input?.setSelectionRange(next.caret, next.caret);
+      });
+    }
     for (const file of files) {
       if (file.size > MAX_ATTACHMENT_BYTES) {
         setError(t("task.composer.fileTooLarge", { name: file.name }));
@@ -72,7 +109,7 @@ export function useAttachmentDraft(upload: (file: File) => Promise<Attachment>, 
       upload(file).then(
         (saved) => setPending((list) => list.map((p) => (p.key === key ? { ...p, saved } : p))),
         (e: Error) => {
-          setPending((list) => list.filter((p) => p.key !== key));
+          remove(key);
           setError(`${t("task.composer.uploadError")}: ${e.message}`);
         },
       );
@@ -86,7 +123,7 @@ export function useAttachmentDraft(upload: (file: File) => Promise<Attachment>, 
     uploading: pending.some((p) => !p.saved),
     ready: pending.flatMap((p) => (p.saved ? [p.saved] : [])),
     addFiles,
-    remove: (key: string) => setPending((list) => list.filter((p) => p.key !== key)),
+    remove,
     /** Esvazia o campo e devolve o que havia, para voltar se o envio falhar. */
     take: () => {
       const kept = pending;
@@ -99,7 +136,7 @@ export function useAttachmentDraft(upload: (file: File) => Promise<Attachment>, 
       const files = attachableFiles(e.clipboardData?.files);
       if (!files.length) return;
       e.preventDefault();
-      addFiles(files);
+      addFiles(files, e.currentTarget);
     },
     onDragOver: (e: DragEvent<HTMLElement>) => {
       if (!disabled && e.dataTransfer?.types.includes("Files")) e.preventDefault();
@@ -108,10 +145,16 @@ export function useAttachmentDraft(upload: (file: File) => Promise<Attachment>, 
       const files = attachableFiles(e.dataTransfer?.files);
       if (!files.length) return;
       e.preventDefault();
-      addFiles(files);
+      addFiles(files, e.currentTarget.querySelector<HTMLTextAreaElement>(MESSAGE_INPUT));
     },
   };
 }
+
+/** O campo de texto da caixa de mensagem (`MessageBox`). */
+const MESSAGE_INPUT = ".av-message-box textarea";
+
+/** As imagens do campo, na ordem que as numera. Vale o tipo do arquivo, que não muda depois de guardado. */
+export const imagesOf = (list: PendingAttachment[]) => list.filter((p) => isImage(p.file.type));
 
 export type AttachmentDraft = ReturnType<typeof useAttachmentDraft>;
 
@@ -119,14 +162,26 @@ export type AttachmentDraft = ReturnType<typeof useAttachmentDraft>;
 export function AttachmentStrip({ draft }: { draft: AttachmentDraft }) {
   const { t } = useTranslation();
   if (!draft.pending.length) return null;
+  const images = imagesOf(draft.pending);
   return (
     <ul aria-label={t("task.composer.attachments")} className="flex flex-wrap gap-2">
-      {draft.pending.map((p) => <PendingThumb key={p.key} item={p} onRemove={() => draft.remove(p.key)} />)}
+      {draft.pending.map((p) => <PendingThumb key={p.key} item={p} number={images.indexOf(p) + 1} onRemove={() => draft.remove(p.key)} />)}
     </ul>
   );
 }
 
-function PendingThumb({ item, onRemove }: { item: PendingAttachment; onRemove: () => void }) {
+/** O número da imagem na mensagem, sobre a miniatura: o mesmo do marcador `[Imagem 1]` no texto. */
+export function ImageNumber({ number }: { number: number }) {
+  const { t } = useTranslation();
+  return (
+    <span className="bg-bg/80 text-fg pointer-events-none absolute bottom-0.5 left-0.5 rounded-sm px-1 text-xs font-medium tabular-nums">
+      <span className="sr-only">{t("task.composer.imageNumber", { number })}</span>
+      <span aria-hidden>{number}</span>
+    </span>
+  );
+}
+
+function PendingThumb({ item, number, onRemove }: { item: PendingAttachment; /** 0: não é imagem. */ number: number; onRemove: () => void }) {
   const { t } = useTranslation();
   // A imagem que o navegador não desenha (AVIF num WebKitGTK antigo) fica como cartão com o nome.
   const [broken, setBroken] = useState(false);
@@ -152,6 +207,7 @@ function PendingThumb({ item, onRemove }: { item: PendingAttachment; onRemove: (
           <span className="min-w-0 truncate text-xs">{name}</span>
         </>
       )}
+      {number > 0 && <ImageNumber number={number} />}
       {!item.saved && <span className="sr-only">{t("task.composer.uploading")}</span>}
       <button
         type="button"
@@ -182,7 +238,7 @@ export function AttachButton({ draft, className, children }: {
         multiple
         hidden
         onChange={(e) => {
-          draft.addFiles(attachableFiles(e.currentTarget.files));
+          draft.addFiles(attachableFiles(e.currentTarget.files), e.currentTarget.closest("form")?.querySelector<HTMLTextAreaElement>(MESSAGE_INPUT));
           e.currentTarget.value = "";
         }}
       />
@@ -202,9 +258,10 @@ export function AttachButton({ draft, className, children }: {
 /**
  * ↑ com o campo vazio (ou mostrando o histórico) traz o pedido anterior; ↓ volta. `history` vai do
  * mais novo para o mais velho. Devolve o `onKeyDown` do campo, o `onChange` que sai do histórico ao
- * editar e o `reset` para depois do envio.
+ * editar e o `reset` para depois do envio. As imagens do pedido não voltam, nem os marcadores delas.
  */
-export function useHistoryKeys(history: string[], text: string, setText: (text: string) => void) {
+export function useHistoryKeys(entries: string[], text: string, setText: (text: string) => void) {
+  const history = useMemo(() => entries.map(stripImageMarks).filter(Boolean), [entries]);
   // Posição no histórico (-1: o texto digitado).
   const [at, setAt] = useState(-1);
   return {

@@ -170,7 +170,7 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
   const [options, setOptions] = useDraftState(HELP_DRAFT, "options", NO_OPTIONS);
   // Cobre também a busca do preset, antes do envio: `submit.isPending` só vale depois dela.
   const [sending, setSending] = useDraftState(HELP_DRAFT, "sending", false);
-  const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file), false, HELP_DRAFT);
+  const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file), false, HELP_DRAFT, { text: question, setText: setQuestion });
   useDropEmptyDraft(HELP_DRAFT, question !== "" || draft.pending.length > 0);
   const history = [...new Set((useChats().data ?? []).map((chat) => chat.prompt.trim()).filter(Boolean))];
   const historyKeys = useHistoryKeys(history, question, setQuestion);

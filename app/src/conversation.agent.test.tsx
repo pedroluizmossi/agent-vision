@@ -219,7 +219,44 @@ test("anexa uma imagem e manda o nome que o daemon devolveu", async () => {
   const sent = vi.spyOn(api, "sendMessage").mockResolvedValue({ ...base, status: "queued" });
   await waitFor(() => expect((screen.getByRole("button", { name: "Enviar ao agent" }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole("button", { name: "Enviar ao agent" }));
-  await waitFor(() => expect(sent).toHaveBeenCalledWith(base.id, "", { attachments: ["abc.png"] }));
+  await waitFor(() => expect(sent).toHaveBeenCalledWith(base.id, "[Imagem 1]", { attachments: ["abc.png"] }));
+});
+
+test("cada imagem marca no texto a posição e a ordem dela, e tirar uma renumera as outras", async () => {
+  renderTask(base);
+  await screen.findByText("Há um arquivo.", { selector: "p" });
+  let failThird = (_: Error) => {};
+  vi.spyOn(api, "uploadAttachment").mockImplementation((_, sent) => {
+    const file = sent as File;
+    return file.name === "c.png"
+    ? new Promise((_, reject) => { failThird = reject; })
+    : Promise.resolve({ name: file.name, path: `/dados/${file.name}`, mime: file.type });
+  });
+  const paste = (name: string, type = "image/png") => fireEvent.paste(field(), { clipboardData: { files: [new File(["x"], name, { type })] } });
+  const thumb = (name: string) => screen.getByRole("button", { name: `Tirar ${name}` }).closest("li")!;
+
+  fireEvent.input(field(), { target: { value: "antes depois" } });
+  field().setSelectionRange(5, 5);
+  paste("a.png");
+  await waitFor(() => expect(field().selectionStart).toBe("antes [Imagem 1]".length));
+  expect(field().value).toBe("antes [Imagem 1] depois");
+  field().setSelectionRange(field().value.length, field().value.length);
+  paste("notas.txt", "text/plain");
+  paste("b.png");
+  expect(field().value).toBe("antes [Imagem 1] depois [Imagem 2] ");
+  expect(within(thumb("b.png")).getByText("Imagem 2")).toBeTruthy();
+  expect(within(thumb("notas.txt")).queryByText(/^Imagem/)).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Tirar a.png" }));
+  expect(field().value).toBe("antes depois [Imagem 1] ");
+  expect(within(thumb("b.png")).getByText("Imagem 1")).toBeTruthy();
+
+  // O arquivo que o daemon recusou leva o marcador dele.
+  field().setSelectionRange(field().value.length, field().value.length);
+  paste("c.png");
+  expect(field().value).toBe("antes depois [Imagem 1] [Imagem 2] ");
+  await act(async () => failThird(new Error("recusado")));
+  expect(field().value).toBe("antes depois [Imagem 1] ");
 });
 
 test("o anexo e as opções não enviados continuam no campo da tarefa ao sair da tela e voltar", async () => {
@@ -234,11 +271,11 @@ test("o anexo e as opções não enviados continuam no campo da tarefa ao sair d
   await waitFor(() => expect(screen.queryByRole("textbox", { name: "Continuar a conversa" })).toBeNull());
   await act(() => router.navigate({ to: "/tasks/$taskId", params: { taskId: base.id } }));
   expect(await screen.findByRole("button", { name: "Tirar tela.png" })).toBeTruthy();
-  expect(field().value).toBe("veja o print");
+  expect(field().value).toBe("veja o print [Imagem 1] ");
 
   const sent = vi.spyOn(api, "sendMessage").mockResolvedValue({ ...base, status: "queued" });
   fireEvent.click(screen.getByRole("button", { name: "Enviar ao agent" }));
-  await waitFor(() => expect(sent).toHaveBeenCalledWith(base.id, "veja o print", { attachments: ["abc.png"] }));
+  await waitFor(() => expect(sent).toHaveBeenCalledWith(base.id, "veja o print [Imagem 1]", { attachments: ["abc.png"] }));
   expect(screen.queryByRole("button", { name: "Tirar tela.png" })).toBeNull();
 });
 

@@ -43,7 +43,7 @@ export function SessionComposer({ session, project, messages }: {
   const agent = chosen ?? session.agent;
   const agentOk = agents.includes(agent);
   const autonomy = chosenAutonomy ?? project?.defaults?.autonomy ?? settings.autonomy;
-  const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file), false, scope);
+  const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file), false, scope, { text, setText });
   const context = useContextDraft(project?.id, undefined, scope);
   useDropEmptyDraft(scope, text !== "" || draft.pending.length > 0 || context.hasItems);
   const history = useMemo(() => userHistory(messages), [messages]);

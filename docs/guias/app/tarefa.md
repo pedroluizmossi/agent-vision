@@ -151,7 +151,9 @@ conversa**, em Configurações → Conversa, deixa a lista aberta quando há esp
   caixa sem ir ao agent, para você rever; a que tem anexo fica na fila, porque o anexo não volta para o campo. Com
   subtarefas ativas, parar também as cancelaria: o campo não oferece, e o cabeçalho (ou o topo do chat) mostra
   **Cancelar tudo**, que pergunta antes. O atalho muda em Configurações → Atalhos.
-- **Anexar arquivo** (ou colar, ou arrastar para o campo): qualquer arquivo não vazio de até 10 MB. O Codex recebe as imagens PNG, JPEG, GIF e WebP direto,
+- **Anexar arquivo** (ou colar, ou arrastar para o campo): qualquer arquivo não vazio de até 10 MB. Cada imagem deixa
+  no texto, onde está o cursor, um marcador como `[Imagem 1]`, com o mesmo número da miniatura; tirar uma imagem
+  renumera as outras. O Codex recebe as imagens PNG, JPEG, GIF e WebP direto,
   e a sessão viva do Claude Code também, dentro da mensagem (até 3,75 MB cada e 12 MB somadas); o resto (SVG e
   AVIF, que os modelos não recebem como imagem, também), e tudo no Oh My Pi, vai pelo caminho e a CLI lê o
   arquivo. Uma planilha, um `.zip` ou um vídeo o agent abre com as ferramentas da sua máquina, se a

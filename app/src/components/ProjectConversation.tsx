@@ -128,7 +128,7 @@ function StartConversation({ project, history, onStarted }: {
   const submit = useSubmitTask();
   // Vai até o pedido ao bot voltar: a conversa já existe, e enviar de novo abriria outra.
   const [sending, setSending] = useDraftState(scope, "sending", false);
-  const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file), false, scope);
+  const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file), false, scope, { text: prompt, setText: setPrompt });
   const keys = useHistoryKeys([...new Set(history.filter(Boolean))], prompt, setPrompt);
   // `@bot` na primeira mensagem: a conversa abre e o pedido vai ao bot (`useOpeningBot`).
   const bot = useOpeningBot(prompt);
