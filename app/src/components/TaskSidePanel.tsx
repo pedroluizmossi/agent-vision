@@ -1,6 +1,6 @@
 // Painel lateral compartilhado por tarefas e chats: abas Detalhes, Linha do tempo e Comunicação,
 // com a faixa de origem da tarefa, etiquetas, critérios e metadados extras de ambiente.
-import { useMemo } from "react";
+import { useDeferredValue, useMemo } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { UIMessage } from "@tanstack/ai";
@@ -42,6 +42,9 @@ export function TaskSidePanel({
   // "conversation", de antes de a conversa ficar sempre no centro, vira "details".
   const [storedView, setView] = usePersistentState<TaskPanelView>("av.taskView", "details");
   const view: TaskPanelView = PANEL_VIEWS.includes(storedView) ? storedView : "details";
+  // Trocar de conversa remonta a tela inteira. A conversa aparece primeiro, e o conteúdo daqui (o pedaço mais pesado depois
+  // dela) entra num render que não segura esse quadro; a moldura já ocupa o lugar, e nada muda de posição.
+  const ready = useDeferredValue(true, false);
   const plugin = pluginOrigin(task.meta);
   const taskAgents = useMemo(() => new Map([...tree, task].map((other) => [other.id, other.agent])), [tree, task]);
 
@@ -54,7 +57,7 @@ export function TaskSidePanel({
       selector={<TaskPanelTabs view={view} onChange={setView} />}
     >
       <h2 className="sr-only">{t(view === "details" ? "task.details" : `task.view.${view}`)}</h2>
-      {view === "comms" ? (
+      {!ready ? null : view === "comms" ? (
         <div className="px-4 py-4"><CommsPanel node={{ kind: "task", id: task.id }} taskAgents={taskAgents} tasks={tree} /></div>
       ) : view === "timeline" ? (
         <div className="px-4 py-4"><TaskTimeline task={task} events={events} /></div>

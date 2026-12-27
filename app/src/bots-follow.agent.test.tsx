@@ -132,7 +132,7 @@ test("a tarefa de um agendamento leva aos agendamentos, e os detalhes dizem quem
   const details = screen.queryByRole("complementary", { name: "Detalhes da conversa" })
     ?? (fireEvent.click(screen.getByRole("button", { name: "Mostrar detalhes" })), await screen.findByRole("complementary", { name: "Detalhes da conversa" }));
   const panel = within(details);
-  expect(panel.getByRole("link", { name: "Relatório" })).toBeTruthy();
+  expect(await panel.findByRole("link", { name: "Relatório" })).toBeTruthy();
   expect(panel.getByText("Aberta por")).toBeTruthy();
   fireEvent.click(badge);
   await waitFor(() => expect(router.state.location.pathname).toBe("/schedules"));

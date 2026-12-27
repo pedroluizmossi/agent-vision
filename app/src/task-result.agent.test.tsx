@@ -71,7 +71,7 @@ test("o resultado é a última resposta do agent em destaque, sem repetir o text
   const heading = screen.getByRole("heading", { level: 1, name: "revise o PR" });
   expect(screen.getAllByRole("heading", { level: 1 })).toEqual([heading]);
   expect(within(heading.closest("header")!).queryByText("Revisor")).toBeNull();
-  expect(within(document.getElementById("task-details")!).getByText("Revisor")).toBeTruthy();
+  expect(await within(document.getElementById("task-details")!).findByText("Revisor")).toBeTruthy();
 
   scroll.mockClear();
   fireEvent.click(screen.getByRole("button", { name: "Ver resultado" }));
@@ -134,7 +134,7 @@ test("com um modelo só, tokens, cache e turnos ficam num bloco, sem repetir em 
     ],
   });
   const details = within(await screen.findByRole("complementary", { name: "Detalhes da conversa" }));
-  expect(details.getByText("Uso do cache")).toBeTruthy();
+  expect(await details.findByText("Uso do cache")).toBeTruthy();
   expect(details.getByTitle("800 de 2.400 tokens de entrada vieram do cache").textContent).toBe("33%");
   const tokens = details.getByText("Tokens", { selector: "dt" }).parentElement!;
   expect(within(tokens).getByRole("img", { name: "Distribuição de tokens" })).toBeTruthy();

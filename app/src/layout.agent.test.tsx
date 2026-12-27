@@ -160,7 +160,7 @@ test("os detalhes da tarefa recolhem e a escolha vale para as próximas", async 
   renderApp(`/tasks/${task.id}`);
   await screen.findByRole("heading", { name: "faça algo" });
   const details = screen.getByRole("complementary", { name: "Detalhes da conversa" });
-  expect(within(details).getByText("Diretório")).toBeTruthy();
+  expect(await within(details).findByText("Diretório")).toBeTruthy();
   const toggle = screen.getByRole("button", { name: "Ocultar detalhes" });
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   fireEvent.click(toggle);
@@ -180,7 +180,7 @@ test("a tarefa criada por um plugin mostra a origem nos detalhes", async () => {
   renderApp(`/tasks/${task.id}`);
   await screen.findByRole("heading", { name: "faça algo" });
   const details = screen.getByRole("complementary", { name: "Detalhes da conversa" });
-  expect(within(details).getByText("Criada por")).toBeTruthy();
+  expect(await within(details).findByText("Criada por")).toBeTruthy();
   expect(within(details).getByText("Plugin workflow")).toBeTruthy();
 });
 

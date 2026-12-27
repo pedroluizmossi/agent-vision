@@ -109,7 +109,7 @@ test("revisa o diff da worktree e mescla só depois de confirmar", async () => {
     .mockResolvedValue({ ...task, status: "completed", worktree: { ...worktree, state: "merged", commit: "def", cleanup_pending: true } });
   renderApp();
   await screen.findByRole("heading", { name: "troque o título" });
-  expect(screen.getByText("av/av-11111111")).toBeTruthy();
+  expect(await screen.findByText("av/av-11111111")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Revisar mudanças" }));
   const dialog = await screen.findByRole("dialog", { name: "Mudanças desta tarefa" });

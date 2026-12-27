@@ -437,7 +437,7 @@ test("a tela de chat mostra os detalhes da conversa ao lado e o botão os escond
     { type: "message", text: "Em src/auth.", task_id: chat.id, seq: 4, ts: chat.created_at },
   ]);
   const details = await screen.findByRole("complementary", { name: "Detalhes da conversa" });
-  expect(within(details).getByTitle(project.path)).toBeTruthy();
+  expect(await within(details).findByTitle(project.path)).toBeTruthy();
   expect(await within(details).findByText("main")).toBeTruthy();
   const environment = within(details).getByRole("region", { name: "Ambiente" });
   expect(within(environment).getByText("Autonomia", { selector: "dt" })).toBeTruthy();
@@ -653,7 +653,7 @@ test("personalização rápida oculta seções e lembra a largura e o recolhimen
   setup({ route: `/chat/${chat.id}` });
   vi.spyOn(api, "task").mockResolvedValue({ ...chat, context: { used: 5300 } });
   const panel = within(await screen.findByRole("complementary", { name: "Detalhes da conversa" }));
-  expect(panel.getByText("Limite não informado")).toBeTruthy();
+  expect(await panel.findByText("Limite não informado")).toBeTruthy();
   expect(panel.queryByRole("meter")).toBeNull();
   fireEvent.keyDown(panel.getByRole("button", { name: "Redimensionar painel de detalhes" }), { key: "ArrowLeft" });
   fireEvent.click(panel.getByRole("button", { name: "Personalizar painel" }));
@@ -671,7 +671,7 @@ test("personalização rápida oculta seções e lembra a largura e o recolhimen
 test("aplicar um layout restaura a expansão mesmo sem lembrar as seções", async () => {
   setup({ route: `/chat/${chat.id}`, settings: { detailRemember: false } });
   const details = within(await screen.findByRole("complementary", { name: "Detalhes da conversa" }));
-  const ambiente = details.getByRole("button", { name: "Ambiente" });
+  const ambiente = await details.findByRole("button", { name: "Ambiente" });
   fireEvent.click(ambiente);
   expect(ambiente.getAttribute("aria-expanded")).toBe("false");
 

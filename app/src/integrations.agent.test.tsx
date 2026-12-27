@@ -175,7 +175,7 @@ test("a tarefa mostra a issue de origem e abre no navegador", async () => {
   vi.spyOn(api, "task").mockResolvedValue(task);
   renderApp(`/tasks/${task.id}`);
   await screen.findByRole("heading", { name: "#12 · Login quebra" });
-  const link = screen.getByRole("link", { name: /#12\s*Login quebra/ });
+  const link = await screen.findByRole("link", { name: /#12\s*Login quebra/ });
   expect(link.closest("div")!.textContent).toContain("Issue do GitHub");
   fireEvent.click(link);
   expect(opened).toHaveBeenCalledWith(issue.url, "_blank", "noopener,noreferrer");
