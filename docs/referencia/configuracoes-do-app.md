@@ -33,7 +33,7 @@ continua encontrando essas opções. Ao reativar a preferência, o app recupera 
 | --- | --- | --- | --- |
 | **Idioma** | Inglês, Português (Brasil), Sistema | Sistema | idioma da interface; **Sistema** segue o idioma do navegador ou do sistema (português se for `pt*`, senão inglês), também quando ele muda com o app aberto |
 | **Contagem no título da janela** | Ligado, Desligado | Ligado | tarefas em execução (inclusive aguardando subtarefas ou com entrega retida) e falhas não vistas no título, como `(2 ▶ · 1 ✕) agent-vision` |
-| **Gasto de hoje no cabeçalho** | Ligado, Desligado | Ligado | soma o que as tarefas e as sessões locais das CLIs consumiram hoje (fuso local), como a tela Uso |
+| **Gasto de hoje na Atividade** | Ligado, Desligado | Ligado | soma o que as tarefas e as sessões locais das CLIs consumiram hoje (fuso local), como a tela Uso |
 | **Janela de ajuda** | Ligado, Desligado | Ligado | a janela **Ajuda** do assistente do [code-index](../guias/integracoes/code-index.md) (`Alt+3`) |
 | **Contar subtarefas** | Ligado, Desligado | Desligado | as contagens do topo, da lateral e do título somam as subtarefas delegadas pelos agents |
 | **Chats no quadro e nas contagens** | Ligado, Desligado | Ligado | os seus chats e o que eles delegam entram no quadro, nas contagens, na página do projeto, na tabela, no CSV e no resumo do dia ([Quadro](../guias/app/quadro.md#chats)) |
@@ -89,7 +89,7 @@ Para manter colunas alinhadas no terminal, prefira uma das fontes Mono.
 | **Identificação da CLI** | Ao lado do nome, Sobreposto ao avatar, Oculto | Ao lado do nome | para bots e presets, mostra a CLI depois do nome no chat, na segunda linha da lateral, nos metadados do quadro e em um selo no mural. A sobreposição usa o ícone oficial no canto inferior direito. Ocultar mantém o avatar principal. |
 | **Estado no rosto** | Ligado, Desligado | Desligado | anel na cor do estado em volta do rosto no cabeçalho, no chat e no mural, que pulsa enquanto a tarefa roda (para com **Reduzir animações**). Só com os rostos ligados |
 | **Rostos das CLIs** | um logotipo, uma arte, um ícone ou uma imagem por CLI | ícones oficiais do Claude Code, Codex e Oh My Pi | **Usar o padrão** restaura o ícone oficial da CLI. Bots e presets mantêm seus avatares. O logotipo do Google Antigravity também está disponível na galeria |
-| **Barras das janelas de ferramentas** | Ligado, Desligado | Ligado | faixas com os botões das [janelas de ferramentas](../guias/app/README.md#janelas-de-ferramentas) nas bordas; os botões do cabeçalho e os atalhos valem de qualquer jeito |
+| **Barras das janelas de ferramentas** | Ligado, Desligado | Ligado | faixas com os botões das [janelas de ferramentas](../guias/app/README.md#janelas-de-ferramentas) nas bordas, mais a documentação; desligadas, **Atividade**, **Chats e terminais** e a documentação vão para o cabeçalho |
 
 O tema **Anime** combina rosa e índigo com retícula de mangá no cabeçalho e sombras marcadas nos
 painéis.

@@ -16,6 +16,7 @@ import { AGENT_LABEL, type AgentKind } from "@/api";
 import { AvatarButton } from "@/components/AvatarPicker";
 import { CLI_FACE } from "@/lib/agent-faces";
 import { KeymapSettings } from "@/components/KeymapSettings";
+import { DndButton } from "@/components/DndButton";
 import { useAgents, usePresets } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import { notifyTest, requestSystemPermission, systemPermission, type SystemPermission } from "@/lib/notify";
@@ -498,6 +499,10 @@ function NotifyTest({ settings, label, description }: CustomProps) {
   );
 }
 
+function Dnd({ label, description }: CustomProps) {
+  return <InlineField label={label} description={description}><DndButton /></InlineField>;
+}
+
 /** Permissão do sistema para os avisos: o estado e, enquanto ninguém respondeu, o pedido por clique. */
 function NotifyPermission({ settings, disabled, label, description }: CustomProps) {
   const { t } = useTranslation();
@@ -596,6 +601,7 @@ export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> 
   costAlert: CostAlert,
   workItemBlockedTags: WorkItemBlockedTags,
   notifyTest: NotifyTest,
+  dnd: Dnd,
   updateNow: UpdateNow,
   notifyPermission: NotifyPermission,
   claudeAccount: ClaudeAccount,

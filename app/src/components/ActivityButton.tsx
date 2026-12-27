@@ -31,12 +31,60 @@ function CostToday({ close }: { close?: () => void }) {
 }
 
 export function ActivityButton() {
-  const { showActivityButton, showCostToday } = useUserSettings();
+  const { showActivityButton, showCostToday, toolWindowStripes } = useUserSettings();
+  // Com as faixas, a janela Atividade tem o próprio botão, com a contagem.
+  if (toolWindowStripes) return null;
   if (!showActivityButton) return showCostToday ? <CostToday /> : null;
-  return <ActivitySummary showCost={showCostToday} />;
+  return <ActivitySummary />;
 }
 
-function ActivitySummary({ showCost }: { showCost: boolean }) {
+/** As tarefas por estado, cada uma com o caminho para a tabela filtrada, e o gasto de hoje. */
+export function ActivityCounts({ onPick }: { onPick?: () => void }) {
+  const { t, i18n } = useTranslation();
+  const { showCostToday } = useUserSettings();
+  const scope = useScope();
+  const jobs = useJobs().data?.filter(isRunning).length ?? 0;
+  const { data: counts } = useTaskCounts(undefined, scope.param);
+  const services = useServices().data?.filter(s => scope.includes(s.project_id) && hasProcess(s.status)).length ?? 0;
+  const running = ongoingCount(counts);
+  const review = counts?.review ?? 0;
+  const hint = (["waiting", "blocked"] as const)
+    .filter(status => counts?.[status])
+    .map(status => t(`task.tree.count.${status}`, { count: counts?.[status] }))
+    .join(" · ");
+  const rows = [
+    { status: "running,waiting,blocked", value: running, name: t("live.running"), Icon: ActivityIcon, tone: "text-running" },
+    { status: "queued", value: counts?.queued, name: t("task.status.queued"), Icon: ClockIcon, tone: "text-muted-fg" },
+    { status: "review", value: review, name: t("projectView.review"), Icon: EyeIcon, tone: "text-primary" },
+    { status: "completed", value: counts?.completed, name: t("activity.completed"), Icon: CircleCheckIcon, tone: "text-completed" },
+    { status: "failed", value: counts?.failed, name: t("activity.failures"), Icon: CircleXIcon, tone: "text-failed" },
+  ];
+  const number = (n: number) => n.toLocaleString(i18n.resolvedLanguage);
+  return (
+    <>
+      <div className="flex flex-col">
+        {rows.map(({ status, value, name, Icon, tone }) => (
+          <Button key={status} render={<Link to="/tasks" search={s => ({ filter: s.filter, status })} />}
+            aria-label={counts && value != null ? `${name} ${number(value)}` : name}
+            onClick={onPick} title={status.startsWith("running") && hint ? hint : undefined}
+            className="justify-start no-underline gap-2 border-transparent bg-transparent px-2 shadow-none">
+            <Icon aria-hidden className={tone} />{name}
+            <span className="ml-auto tabular-nums">{counts && value != null ? number(value) : "—"}</span>
+          </Button>
+        ))}
+      </div>
+      {(jobs > 0 || services > 0) && (
+        <div className="text-muted-fg border-line flex justify-between border-t px-2 pt-2 text-xs">
+          <span>{t("activity.globalJobs")} · {number(jobs)}</span>
+          <span>{t("activity.services")} · {number(services)}</span>
+        </div>
+      )}
+      {showCostToday && <CostToday close={onPick} />}
+    </>
+  );
+}
+
+function ActivitySummary() {
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
   const visible = isVisible(useLayout(), "activity");
@@ -52,17 +100,6 @@ function ActivitySummary({ showCost }: { showCost: boolean }) {
     total > 0 && t("activity.running", { count: total }),
     review > 0 && `${t("projectView.review")} · ${review.toLocaleString(i18n.resolvedLanguage)}`,
   ].filter(Boolean).join(" · ");
-  const hint = (["waiting", "blocked"] as const)
-    .filter(status => counts?.[status])
-    .map(status => t(`task.tree.count.${status}`, { count: counts?.[status] }))
-    .join(" · ");
-  const rows = [
-    { status: "running,waiting,blocked", value: running, name: t("live.running"), Icon: ActivityIcon, tone: "text-running" },
-    { status: "queued", value: counts?.queued, name: t("task.status.queued"), Icon: ClockIcon, tone: "text-muted-fg" },
-    { status: "review", value: review, name: t("projectView.review"), Icon: EyeIcon, tone: "text-primary" },
-    { status: "completed", value: counts?.completed, name: t("activity.completed"), Icon: CircleCheckIcon, tone: "text-completed" },
-    { status: "failed", value: counts?.failed, name: t("activity.failures"), Icon: CircleXIcon, tone: "text-failed" },
-  ];
   const number = (n: number) => n.toLocaleString(i18n.resolvedLanguage);
   const close = () => setOpen(false);
   return (
@@ -75,24 +112,7 @@ function ActivitySummary({ showCost }: { showCost: boolean }) {
       </PopoverTrigger>
       <PopoverContent className="flex w-72 max-w-[90vw] flex-col gap-2">
         <PopoverTitle>{t("activity.title")}</PopoverTitle>
-        <div className="flex flex-col">
-          {rows.map(({ status, value, name, Icon, tone }) => (
-            <Button key={status} render={<Link to="/tasks" search={s => ({ filter: s.filter, status })} />}
-              aria-label={counts && value != null ? `${name} ${number(value)}` : name}
-              onClick={close} title={status.startsWith("running") && hint ? hint : undefined}
-              className="justify-start no-underline gap-2 border-transparent bg-transparent px-2 shadow-none">
-              <Icon aria-hidden className={tone} />{name}
-              <span className="ml-auto tabular-nums">{counts && value != null ? number(value) : "—"}</span>
-            </Button>
-          ))}
-        </div>
-        {(jobs > 0 || services > 0) && (
-          <div className="text-muted-fg border-line flex justify-between border-t px-2 pt-2 text-xs">
-            <span>{t("activity.globalJobs")} · {number(jobs)}</span>
-            <span>{t("activity.services")} · {number(services)}</span>
-          </div>
-        )}
-        {showCost && <CostToday close={close} />}
+        <ActivityCounts onPick={close} />
         <Button onClick={() => { close(); runAction("view.toggleActivity", undefined, "button"); }}>
           {t(visible ? "activity.hide" : "activity.full")} <ArrowRightIcon aria-hidden />
         </Button>

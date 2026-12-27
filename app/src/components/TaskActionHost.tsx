@@ -123,6 +123,7 @@ export function TaskActionHost() {
   handleData("task.copyMarkdown", doExport("copy"), "export");
   handleData("task.copyChat", doExport("copy-chat"), "export");
   handleData("task.copyLink", doExport("link"), "export");
+  handleData("task.copyId", (task) => copyText(task.id));
   handle("task.copyPrompt", (task) => copyText(task.prompt));
   handleData("task.openEditor", (task) => api.openTaskInEditor(task.id).then(
     (r) => void toast.success(t("editor.opened"), { description: r.opened }), error("editor.error")));

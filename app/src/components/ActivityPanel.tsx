@@ -25,6 +25,7 @@ import { unseenMention, useWorkWatch } from "@/lib/work-watch";
 import { useNow } from "@/hooks/use-now";
 import { conversationRoute } from "@/lib/chats";
 import { useUserSettings } from "@/lib/settings-context";
+import { ActivityCounts } from "./ActivityButton";
 import { JobItem } from "./JobItem";
 import { UpcomingSchedule } from "./bots/BotsHome";
 import { StatusBadge } from "./StatusBadge";
@@ -74,6 +75,7 @@ export function ActivityPanel() {
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="border-line flex flex-col gap-1 border-b px-1 py-2"><ActivityCounts /></div>
         {empty && <p className="text-muted-fg px-3 py-4 text-sm">{t("activity.empty")}</p>}
         <Group id="activity-jobs" title={t("activity.jobs")} count={active.length} hidden={active.length === 0}>
           {active.map((job) => <JobItem key={job.id} job={job} />)}

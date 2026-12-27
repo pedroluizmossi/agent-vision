@@ -129,10 +129,12 @@ test("o cabeçalho mantém nome acessível nos controles que perdem o rótulo em
   const header = within(banner);
   // O estado da conexão continua no texto (escondido só visualmente) e na dica.
   const online = await header.findByText("conectado");
-  expect(online.className).toContain("sr-only");
+  expect(online.parentElement!.className).toContain("sr-only");
   expect(online.parentElement!.title).toContain("conectado");
   expect(online.parentElement!.title).toContain("Daemon em");
-  expect(header.getByRole("button", { name: "Chats e terminais em tela cheia" }).title).not.toBe("");
+  // O que as faixas já abrem não se repete no topo; a documentação fica no pé da direita.
+  for (const name of ["Chats e terminais em tela cheia", /^Atividade/, "Documentação", /^Não perturbe/]) expect(header.queryByRole("button", { name })).toBeNull();
+  expect(screen.getByRole("button", { name: "Documentação" })).toBeTruthy();
   expect(header.queryByRole("button", { name: "Mostrar ou esconder o painel" })).toBeNull();
   expect(header.getByRole("button", { name: /Buscar|paleta/i })).toBeTruthy();
   expect(header.getByRole("button", { name: "Novo trabalho" })).toBeTruthy();
@@ -254,8 +256,8 @@ test("trocar de espaço no topo atualiza a atividade e mantém o recolhimento ju
   fireEvent.click(await screen.findByRole("button", { name: "Loja 1" }));
   fireEvent.click(await screen.findByRole("button", { name: "Recolher espaço" }));
   fireEvent.click(screen.getByRole("button", { name: "Expandir espaço" }));
-  fireEvent.click(await screen.findByRole("button", { name: /Atividade · 2 itens rodando/ }));
-  const summary = within(await screen.findByRole("dialog", { name: "Atividade" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Atividade: 2 itens rodando" }));
+  const summary = within(await screen.findByRole("region", { name: "Atividade" }));
   fireEvent.click(summary.getByRole("link", { name: "Executando 2" }));
   await screen.findByRole("table");
   expect(api.tasks).toHaveBeenCalledWith(expect.any(Number), undefined, { project: "workspace:loja" });

@@ -118,7 +118,7 @@ export const SETTINGS: readonly SettingDef[] = [
   }),
   onOff("titleCounts", { section: "general", block: "window", label: "settings.titleCounts", description: "settings.titleCountsDescription" }),
   onOff("showCostToday", { section: "general", block: "window", label: "settings.showCostToday", description: "settings.showCostTodayDescription" }),
-  onOff("showActivityButton", { section: "general", block: "window", label: "settings.showActivityButton", description: "settings.showActivityButtonDescription" }),
+  onOff("showActivityButton", { section: "general", block: "window", label: "settings.showActivityButton", description: "settings.showActivityButtonDescription", disabledWhen: (s) => s.toolWindowStripes }),
   onOff("countSubtasks", { section: "general", block: "window", label: "settings.countSubtasks", description: "settings.countSubtasksDescription" }),
   onOff("countChats", { section: "general", block: "window", label: "settings.countChats", description: "settings.countChatsDescription" }),
   choice("reviewFailures", REVIEW_FAILURES, (v, t) => t(`settings.reviewFailures.${v}`), {
@@ -296,6 +296,10 @@ export const SETTINGS: readonly SettingDef[] = [
     id: "notifyPermission", kind: "custom", keys: [], layout: "inline",
     section: "notifications", block: "tasks", label: "settings.notifyPermission", description: "settings.notifyPermissionDescription",
     disabledWhen: notificationsOff,
+  },
+  {
+    id: "dnd", kind: "custom", keys: [], layout: "inline",
+    section: "notifications", block: "tasks", label: "dnd.label", description: "dnd.description",
   },
   {
     id: "notifyTest", kind: "custom", keys: [], layout: "inline",

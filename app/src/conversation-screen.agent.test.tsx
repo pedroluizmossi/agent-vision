@@ -55,13 +55,13 @@ test("um link de tarefa para um chat fica no Chat, com o cabeçalho e o Mais da 
   const { router } = open(`/tasks/${chat.id}`, chat);
   const view = await conversation();
   expect(router.state.location.pathname).toBe(`/chat/${chat.id}`);
-  for (const name of ["Encerrar", "Fixar no topo da lateral", "Abrir no terminal", "Arquivos"]) {
+  for (const name of ["Fixar no topo da lateral", "Abrir no terminal", "Arquivos"]) {
     expect(view.getByRole("button", { name }), name).toBeTruthy();
   }
   // A resposta de um chat não vira o cartão que fecha uma tarefa.
   expect(view.queryByRole("button", { name: "Ver resultado" })).toBeNull();
   fireEvent.click(view.getByRole("button", { name: "Mais" }));
-  for (const name of ["Virar tarefa", "Reenviar como nova", "Continuar em tarefa nova", "Exportar", "Excluir"]) {
+  for (const name of ["Encerrar", "Copiar ID", "Virar tarefa", "Reenviar como nova", "Continuar em tarefa nova", "Exportar", "Excluir"]) {
     expect(await screen.findByRole("menuitem", { name }), name).toBeTruthy();
   }
 });

@@ -169,7 +169,7 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
       setQuery("");
       setFocus(null);
     }}>
-      <DialogTrigger aria-label={t("settings.title")} title={t("settings.title")}>
+      <DialogTrigger aria-label={t("settings.title")} title={t("settings.title")} className="text-muted-fg hover:text-fg border-transparent bg-transparent px-2 shadow-none">
         <SettingsIcon aria-hidden="true" />
       </DialogTrigger>
       <DialogBackdrop />

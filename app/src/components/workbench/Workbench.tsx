@@ -2,14 +2,18 @@ import { createPortal } from "react-dom";
 import { PluginStripes, type PluginStripe } from "../PluginWindows";
 import { useContext, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { PuzzleIcon, ActivityIcon, ClipboardListIcon, FileDiffIcon, FolderTreeIcon, MessageCircleQuestionIcon, ServerIcon, PanelBottomIcon, type LucideIcon } from "lucide-react";
+import { BookOpenIcon, PuzzleIcon, ActivityIcon, ClipboardListIcon, FileDiffIcon, FolderTreeIcon, ServerIcon, SparklesIcon, PanelBottomIcon, type LucideIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { useActionKeysLabel } from "@/components/ActionKeys";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cx } from "@/lib/cx";
+import { ongoingCount } from "@/api";
+import { runAction } from "@/lib/actions";
 import { useTaskCounts } from "@/lib/daemon";
+import { isRunning, useJobs } from "@/lib/jobs";
+import { useScope } from "@/lib/workspaces";
 import { useUserSettings } from "@/lib/settings-context";
 import { layoutStorage } from "@/lib/layout";
 import { isUp, useServices } from "@/lib/services";
@@ -32,7 +36,7 @@ const DRAG_TYPE = "application/x-av-tool-window";
 export const TOOL_WINDOW_UI: Record<string, { icon: LucideIcon; label: string; action: string }> = {
   projects: { icon: FolderTreeIcon, label: "sidebar.projects", action: "view.toggleSidebar" },
   console: { icon: PanelBottomIcon, label: "panel.consoleLabel", action: "view.togglePanel" },
-  help: { icon: MessageCircleQuestionIcon, label: "help.open", action: "help.assistant" },
+  help: { icon: SparklesIcon, label: "help.open", action: "help.assistant" },
   services: { icon: ServerIcon, label: "services.title", action: "view.toggleServices" },
   workItems: { icon: ClipboardListIcon, label: "workItems.title", action: "view.toggleWorkItems" },
   activity: { icon: ActivityIcon, label: "activity.title", action: "view.toggleActivity" },
@@ -108,6 +112,10 @@ function useBadgeCount(id: string) {
   const counts = useTaskCounts({ countSubtasks, countChats: true }).data;
   const watch = useWorkWatch(id === "workItems").data;
   const services = useServices(id === "services").data;
+  const scope = useScope();
+  const jobs = useJobs().data;
+  const inScope = useTaskCounts(undefined, scope.param).data;
+  if (id === "activity") return ongoingCount(inScope) + (jobs?.filter(isRunning).length ?? 0);
   if (id === "services") return services?.filter((service) => isUp(service.status)).length ?? 0;
   if (id === "workItems") return unseenCount(watch);
   return id === "review" ? (counts?.review ?? 0) + (counts?.blocked ?? 0) : 0;
@@ -116,6 +124,7 @@ function useBadgeCount(id: string) {
 const BADGE_LABEL: Record<string, string> = {
   review: "reviewQueue.pending",
   services: "live.services",
+  activity: "activity.running",
   workItems: "workWatch.freshCount",
 };
 
@@ -155,7 +164,9 @@ function StripeButton({ id, layout, anchor, plugin }: { plugin?: PluginStripe; i
         >
           <Icon aria-hidden className="size-[18px]" />
           {count > 0 && (
-            <span aria-hidden className="bg-primary text-primary-fg rounded-pill absolute -end-0.5 -top-0.5 min-w-4 px-1 text-center text-[0.625rem] leading-4 tabular-nums">
+            // O que só está rodando não pede ação: a contagem fica neutra.
+            <span aria-hidden className={cx("rounded-pill absolute -end-0.5 -top-0.5 min-w-4 px-1 text-center text-[0.625rem] leading-4 tabular-nums",
+              id === "activity" ? "bg-muted text-running" : "bg-primary text-primary-fg")}>
               {count > 99 ? "99+" : count}
             </span>
           )}
@@ -217,6 +228,23 @@ function StripeGroup({ anchor, available, layout, className }: {
   );
 }
 
+/** A documentação do app, no pé da faixa: abre um diálogo, não uma janela, então não se arrasta. */
+function DocsStripeButton() {
+  const { t } = useTranslation();
+  const label = t("docs.title");
+  return (
+    <Tooltip delay={300}>
+      <TooltipTrigger
+        render={<Button aria-label={label} onClick={() => runAction("help.docs", undefined, "button")}
+          className="text-muted-fg hover:text-fg hover:bg-muted focus-visible:outline-ring mt-auto size-8 border-transparent bg-transparent p-0 shadow-none focus-visible:outline-2" />}
+      >
+        <BookOpenIcon aria-hidden className="size-[18px]" />
+      </TooltipTrigger>
+      <TooltipContent sideOffset={8} side="left">{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 function Stripe({ side, available, layout }: { side: "left" | "right"; available: readonly string[]; layout: Layout }) {
   const { t } = useTranslation();
   return (
@@ -234,7 +262,10 @@ function Stripe({ side, available, layout }: { side: "left" | "right"; available
           <StripeGroup anchor="bottom" available={available} layout={layout} className="mt-auto" />
         </>
       ) : (
-        <StripeGroup anchor="right" available={available} layout={layout} />
+        <>
+          <StripeGroup anchor="right" available={available} layout={layout} />
+          <DocsStripeButton />
+        </>
       )}
     </div>
   );

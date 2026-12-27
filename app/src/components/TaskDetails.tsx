@@ -4,7 +4,6 @@ import type { UIMessage } from "@tanstack/ai";
 import { AGENT_LABEL, type Task } from "@/api";
 import { useUserSettings } from "@/lib/settings-context";
 import { TaskLinks } from "./TaskLinks";
-import { TaskFace } from "./TaskFace";
 import { StatusBadge } from "./StatusBadge";
 import { CopyButton } from "./CopyButton";
 import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
@@ -58,19 +57,19 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
   return (
     <ConversationDetails cwd={task.cwd} worktree={task.worktree} messages={messages} taskId={task.id} running={task.status === "running"} subagentsAlive={alive} stopSubagentsIn={has(task.agent, "stop_background") ? task.id : undefined}
       identity={
-        <div className="flex items-center gap-2">
-          <TaskFace task={task} size="md" status={task.status} metadata />
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center justify-between gap-1 text-sm font-semibold">
-              {AGENT_LABEL[task.agent]}
-              <StatusBadge status={task.status} className="text-xs font-normal" />
-            </div>
-            <div className="text-muted-fg flex items-center gap-1 text-xs">
-              <span className="truncate" title={model || displayModel}>{displayModel}</span>
-              {model && <CopyButton text={model} label={t("details.model")} className="shrink-0" />}
-            </div>
-            {detailModelId && model && model !== displayModel && <code className="text-muted-fg block wrap-anywhere text-xs">{model}</code>}
+        // O rosto já está no cabeçalho da conversa, ao lado.
+        <div>
+          <div className="flex min-w-0 items-baseline gap-2 text-sm">
+            <span className="shrink-0 font-semibold">{AGENT_LABEL[task.agent]}</span>
+            <span className="text-muted-fg min-w-0 flex-1 truncate text-xs" title={model || displayModel}>{displayModel}</span>
+            <StatusBadge status={task.status} className="shrink-0 text-xs font-normal" />
           </div>
+          {detailModelId && model && (
+            <div className="text-muted-fg flex items-center gap-1 text-xs">
+              <code className="wrap-anywhere">{model}</code>
+              <CopyButton text={model} label={t("details.model")} className="shrink-0" />
+            </div>
+          )}
         </div>
       }
       sections={{

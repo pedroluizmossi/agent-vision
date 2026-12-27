@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
+import { cx } from "@/lib/cx";
 import { useTranslation } from "react-i18next";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { BellIcon, BellOffIcon } from "lucide-react";
 import { useNow } from "@/hooks/use-now";
 import { DND_EVENT, dndUntil, nextMorning, setDnd } from "@/lib/dnd";
-import { timeOfDay } from "@/lib/format";
+import { shortTime } from "@/lib/format";
 
-/** Cala os avisos de fim de tarefa por um tempo, sem mexer nas configurações. */
-export function DndButton() {
+/** Cala os avisos de fim de tarefa por um tempo, sem mexer nas configurações. No cabeçalho (`onlyActive`), só aparece ligado: é quando importa saber que os avisos estão calados. */
+export function DndButton({ onlyActive = false }: { onlyActive?: boolean }) {
   const { t } = useTranslation();
   const now = useNow(60_000);
   const [, bump] = useState(0);
@@ -17,7 +18,8 @@ export function DndButton() {
     return () => window.removeEventListener(DND_EVENT, update);
   }, []);
   const until = dndUntil(now);
-  const label = until ? t("dnd.activeUntil", { time: timeOfDay(new Date(until).toISOString()) }) : t("dnd.label");
+  const label = until ? t("dnd.activeUntil", { time: shortTime(new Date(until).toISOString()) }) : t("dnd.label");
+  if (onlyActive && !until) return null;
   return (
     <Menu onAction={(value) => {
       const current = Date.now();
@@ -25,8 +27,9 @@ export function DndButton() {
       else if (value === "morning") setDnd(nextMorning(current));
       else setDnd(null);
     }}>
-      <MenuTrigger aria-label={label} title={label} className={until ? "text-primary" : undefined}>
+      <MenuTrigger aria-label={label} title={label} className={cx("gap-1.5", until != null && "text-primary", onlyActive && "border-transparent bg-transparent px-2 text-xs shadow-none")}>
         {until ? <BellOffIcon aria-hidden /> : <BellIcon aria-hidden />}
+        {onlyActive ? <span>{t("dnd.until", { time: shortTime(new Date(until!).toISOString()) })}</span> : <span>{label}</span>}
       </MenuTrigger>
       <MenuContent className="min-w-48">
         <MenuItem value="hour">{t("dnd.hour")}</MenuItem>

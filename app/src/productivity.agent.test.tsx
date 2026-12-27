@@ -107,7 +107,8 @@ test("copiar o prompt e o resultado da tarefa avisa por toast", async () => {
   const error = vi.spyOn(toast, "error");
   renderApp(`/tasks/${done.id}`);
 
-  fireEvent.click(await screen.findByRole("button", { name: "Copiar prompt" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Mais" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Copiar prompt" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledWith("corrigir o login quebrado"));
   await waitFor(() => expect(success).toHaveBeenCalledWith("Copiado para a área de transferência"));
 
@@ -185,10 +186,10 @@ function mockUsage() {
     source === "tasks" ? [row(key(new Date(yesterday)), 1, 5), row(key(today), 2, 1.23)] : []);
 }
 
-test("cabeçalho mostra o gasto de hoje pelo uso agregado, sem o consumo de ontem", async () => {
+test("a Atividade mostra o gasto de hoje pelo uso agregado, sem o consumo de ontem", async () => {
   mockUsage();
   renderApp();
-  fireEvent.click(await screen.findByRole("button", { name: /Atividade · 1 item rodando/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Atividade: 1 item rodando" }));
   expect(await screen.findByText(/^US\$\s?1,23 hoje$/)).toBeTruthy();
 });
 
@@ -196,7 +197,7 @@ test("gasto de hoje some com a opção desligada", async () => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", showCostToday: false }));
   mockUsage();
   renderApp();
-  fireEvent.click(await screen.findByRole("button", { name: /Atividade · 1 item rodando/ }));
-  await screen.findByRole("dialog", { name: "Atividade" });
+  fireEvent.click(await screen.findByRole("button", { name: "Atividade: 1 item rodando" }));
+  await screen.findByRole("region", { name: "Atividade" });
   expect(screen.queryByText(/hoje$/)).toBeNull();
 });

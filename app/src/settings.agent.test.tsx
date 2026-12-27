@@ -9,7 +9,7 @@ afterEach(resetSettingsTest);
 test("preferências gerais e da lateral são editáveis pelo agent e gravadas na hora", async () => {
   await openSettings();
   await check("Contagem no título da janela", false);
-  await check("Gasto de hoje no cabeçalho", false);
+  await check("Gasto de hoje na Atividade", false);
   await check("Mostrar custo da árvore nos cartões", false);
   await check("Contar subtarefas", true);
   await check("Chats no quadro e nas contagens", false);

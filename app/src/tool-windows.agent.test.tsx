@@ -176,7 +176,7 @@ test("a dica da faixa informa se o clique abre, esconde ou restaura o painel", a
   expect(hint()).toContain("Abrir chats e terminais (Ctrl+J)");
   fireEvent.click(button);
   expect(hint()).toContain("Esconder painel (Ctrl+J)");
-  fireEvent.click(screen.getByRole("button", { name: "Chats e terminais em tela cheia" }));
+  fireEvent.click(screen.getByRole("button", { name: "Ocupar a janela" }));
   expect(hint()).toBe("Restaurar painel encaixado");
   fireEvent.click(button);
   expect(hint()).toContain("Esconder painel (Ctrl+J)");

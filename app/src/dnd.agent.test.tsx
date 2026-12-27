@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { toast } from "@ui-sdk/react/toast";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
+import { runAction } from "@/lib/actions";
 import { notifyTaskFinished } from "@/lib/notify";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults } from "@/test/fixtures";
@@ -20,7 +21,7 @@ const failed = {
   session_id: null, cost_usd: null, summary: null, retry_of: null, failure: "network",
 } as unknown as Task;
 
-test("não perturbe pelo cabeçalho cala os avisos até ser desligado", async () => {
+test("não perturbe cala os avisos até ser desligado, e só então aparece no topo", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
@@ -36,15 +37,16 @@ test("não perturbe pelo cabeçalho cala os avisos até ser desligado", async ()
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory())} /></QueryClientProvider>);
 
-  fireEvent.click(await screen.findByRole("button", { name: "Não perturbe" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Silenciar por 1 hora" }));
+  await screen.findByRole("button", { name: "Configurações" });
+  expect(screen.queryByRole("button", { name: /^Não perturbe/ })).toBeNull();
+  act(() => runAction("app.dnd.hour"));
   const active = await screen.findByRole("button", { name: /^Não perturbe até / });
   notifyTaskFinished(failed);
   expect(error).not.toHaveBeenCalled();
 
   fireEvent.click(active);
   fireEvent.click(await screen.findByRole("menuitem", { name: "Voltar a avisar" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Não perturbe" })).toBeTruthy());
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^Não perturbe/ })).toBeNull());
   notifyTaskFinished(failed);
   expect(error).toHaveBeenCalledWith(expect.any(String), { description: "Problema de rede. corrigir o login" });
 });

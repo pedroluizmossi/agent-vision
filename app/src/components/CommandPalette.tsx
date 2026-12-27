@@ -162,9 +162,8 @@ export function CommandPalette() {
         setOpen(next);
       }}>
         <DialogTrigger aria-label={t("palette.open")} title={t("palette.open")}
-          className="text-muted-fg gap-2">
+          className="text-muted-fg hover:text-fg gap-2 border-transparent bg-transparent px-2 shadow-none">
           <SearchIcon aria-hidden />
-          <span className="hidden 2xl:inline">{t("palette.search")}</span>
           <ActionKeys id="palette.open" first className="hidden opacity-70 2xl:flex" />
         </DialogTrigger>
         <DialogBackdrop />

@@ -53,5 +53,6 @@ chats de hoje, quantas concluíram, quantas falharam e o custo.
 
 ## Não perturbe
 
-O sino do cabeçalho é o **Não perturbe**: cala os avisos de fim de tarefa e de custo por 1 hora ou até
+O **Não perturbe** fica em Configurações → Notificações e na paleta. Ligado, o horário em que acaba aparece no
+cabeçalho, e um clique nele muda ou desliga. Ele cala os avisos de fim de tarefa e de custo por 1 hora ou até
 amanhã às 8h, sem mudar as configurações. Fica só neste app, em `av.dnd`.

@@ -341,7 +341,7 @@ Nos detalhes, **Vincular item** liga a tarefa já criada a um item da fonte do p
 desvincular. Só a ligação muda: o texto do item não vai para o agent, nada é escrito na fonte e as subtarefas
 existentes ficam como estão. Numa execução de item planejado, a origem vem do item e não muda por aqui.
 
-**Encerrar** marca que você deu o assunto por encerrado, sem mudar o estado da tarefa. Encerrada, a tela troca o
+**Encerrar**, no menu **Mais** (`⋯`), marca que você deu o assunto por encerrado, sem mudar o estado da tarefa. Encerrada, a tela troca o
 selo **Concluída** por **Encerrada** e só oferece **Reabrir** e o menu **Mais**; o campo de mensagem sai até
 reabrir. Uma mensagem por fora (CLI ou API) reabre sozinha. Com a tarefa rodando, **Encerrar quando terminar**
 vale se ela acabar bem. Com a worktree aberta, mescle ou descarte antes. Com item vinculado, encerrar abre o

@@ -11,11 +11,9 @@ import { pluginOrigin } from "@/lib/task-origin";
 import { timeoutLabel } from "@/lib/timeout";
 import { CommsPanel } from "./CommsPanel";
 import { DetailsPanel } from "./ConversationDetails";
-import { CopyButton } from "./CopyButton";
 import { Meta } from "./DetailMeta";
 import { TaskCriteria } from "./TaskCriteria";
 import { TaskDetails } from "./TaskDetails";
-import { TaskCli, TaskFace } from "./TaskFace";
 import { TaskLabels } from "./TaskLabels";
 import { TaskPanelTabs, type TaskPanelView } from "./TaskPanelTabs";
 import { TaskSource } from "./TaskSource";
@@ -62,19 +60,15 @@ export function TaskSidePanel({
         <div className="px-4 py-4"><TaskTimeline task={task} events={events} /></div>
       ) : (
         <>
-          <div className="px-4 pt-4">
-            {/* Quem fez e de onde veio: saiu do cabeçalho para a conversa ganhar altura. */}
+          {/* De onde veio; quem fez está na linha de baixo e no cabeçalho. */}
+          {(task.role || task.retry_of || task.parent_id) && <div className="px-4 pt-4">
             <div className="text-muted-fg flex flex-wrap items-center gap-2 text-sm">
-              <TaskFace task={task} metadata size="sm" />
-              <TaskCli task={task} />
               {task.role && (
                 <span className="capitalize">
                   <span className="sr-only">{t("task.role")}: </span>
                   {task.role}
                 </span>
               )}
-              <code className="font-mono text-xs">{shortId(task.id)}</code>
-              <CopyButton text={task.prompt} label={t("task.copyPrompt")} />
               {task.retry_of && (
                 <Link
                   to="/tasks/$taskId"
@@ -96,7 +90,7 @@ export function TaskSidePanel({
                 </Link>
               )}
             </div>
-          </div>
+          </div>}
           <TaskDetails task={task} messages={messages} tree={tree} environment={
             <>
               {plugin && <Meta label={t("task.createdBy")} value={t("task.createdByPlugin", { id: plugin })} wide />}

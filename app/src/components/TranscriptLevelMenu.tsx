@@ -19,10 +19,9 @@ export function TranscriptLevelMenu({ className }: { className?: string }) {
       <MenuTrigger
         aria-label={label}
         title={`${label}: ${t(`transcript.level.${level}`)}`}
-        className={cx("text-muted-fg hover:text-fg h-8 gap-1.5 border-transparent bg-transparent px-2 text-xs shadow-none", className)}
+        className={cx("text-muted-fg hover:text-fg size-8 border-transparent bg-transparent p-0 shadow-none", className)}
       >
-        <EyeIcon aria-hidden className="size-3.5" />
-        <span>{t(`transcript.level.${level}`)}</span>
+        <EyeIcon aria-hidden />
       </MenuTrigger>
       <MenuContent className="min-w-44">
         <MenuRadioGroup

@@ -242,7 +242,8 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
           {inTerminal && <span className="text-muted-fg text-sm" role="status">{t("task.inTerminal")}</span>}
           {/* Rodando sem subtarefas ativas, parar fica ao lado de Enviar (Esc); aqui só o "Cancelar tudo", que pergunta. */}
           {(running ? activeBelow > 0 : !archived && !settled) && cancelButton}
-          <CloseTaskButton key={task.id} task={task} />
+          {/* Encerrar fica no "Mais"; reabrir ou desfazer continua à vista. */}
+          {task.closed_at && <CloseTaskButton key={task.id} task={task} />}
           {/* As menos usadas ficam no "Mais"; cada uma só aparece quando vale para a conversa. */}
           <MoreActions task={task} />
         </>}
@@ -360,12 +361,14 @@ function MoreActions({ task }: { task: Task }) {
   const target = { kind: "task" as const, task };
   return (
     <Menu>
-      <MenuTrigger>
-        <EllipsisIcon aria-hidden /> {t("task.more")}
+      <MenuTrigger aria-label={t("task.more")} title={t("task.more")} className={HEADER_ICON_BUTTON}>
+        <EllipsisIcon aria-hidden />
       </MenuTrigger>
       <MenuContent className="min-w-60">
         <PluginMenuItems source={{ task: task.id }} />
-        {["task.promote", "task.retry", "task.edit", "task.continue", "task.handoff", "task.aside", "task.fork", "task.compare", "task.comment", "task.openEditor"].map((id) =>
+        {!task.closed_at && <ActionMenuItem id="task.toggleClosed" target={target} className=""
+          hint={task.status === "review" ? t("taskClose.reviewFirst") : undefined} />}
+        {["task.promote", "task.retry", "task.edit", "task.continue", "task.handoff", "task.aside", "task.fork", "task.compare", "task.comment", "task.openEditor", "task.copyPrompt", "task.copyId"].map((id) =>
           <ActionMenuItem key={id} id={id} target={target} className="" />)}
         <MenuSub>
           <MenuSubTrigger>

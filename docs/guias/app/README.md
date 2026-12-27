@@ -19,7 +19,7 @@ sobrevivam ao app, rode `av daemon` separadamente.
 
 ## Documentação no app
 
-O livro na barra superior abre **Documentação** no assunto da tela atual. A mesma ação está na paleta
+O livro no pé da faixa da direita (ou no cabeçalho, sem as faixas) abre **Documentação** no assunto da tela atual. A mesma ação está na paleta
 (`Ctrl+K`). Para consultar um painel específico, abra **Documentação** no menu de opções dele.
 A busca filtra títulos, categorias e palavras-chave. A paleta também encontra guias pelo assunto. `Enter` abre o primeiro resultado. Com a busca vazia, o guia ativo
 mostra as seções na lateral. Clique em uma para ir ao trecho ou no nome do guia para recolher a lista.
@@ -203,19 +203,21 @@ mensagem mostram o trecho para revisão antes do envio ao plugin.
   delegou a outros dois agents conta uma vez. **Contar subtarefas** (Configurações → Geral) soma as
   subtarefas também. Os seus [chats](chat.md) contam junto, a menos que você desligue
   [**Chats no quadro e nas contagens**](quadro.md#chats).
-- **Em execução**, no cabeçalho, no título da janela e na Home, é o que saiu da fila e não acabou: rodando,
-  aguardando subtarefas ou com entrega retida. A dica do cabeçalho e a Home dizem quantas estão em cada espera.
+- **Em execução**, na Atividade, no título da janela e na Home, é o que saiu da fila e não acabou: rodando,
+  aguardando subtarefas ou com entrega retida. A dica da Atividade e a Home dizem quantas estão em cada espera.
 - O título da janela mostra quantas tarefas estão em execução e quantas falharam desde a última vez que você
   olhou, por exemplo `(2 ▶ · 1 ✕) agent-vision` (desligue em **Configurações → Geral → Contagem no
   título da janela**).
-- O resumo no cabeçalho soma o que as tarefas e as sessões locais das CLIs consumiram hoje (fuso local), pelo
+- O resumo no alto da janela [Atividade](atividade.md) soma o que as tarefas e as sessões locais das CLIs consumiram hoje (fuso local), pelo
   momento de cada turno, como a tela **Uso**: uma tarefa criada ontem e retomada hoje entra com o que
   gastou hoje. O valor se atualiza a cada turno que muda o custo de uma tarefa e segue
-  **Configurações → Uso e custos → Custo mostrado**, por exemplo `US$ 1,23 hoje` (desligue em **Configurações → Geral → Gasto de hoje no cabeçalho**).
+  **Configurações → Uso e custos → Custo mostrado**, por exemplo `US$ 1,23 hoje` (desligue em **Configurações → Geral → Gasto de hoje na Atividade**).
 - A caixa de entrada é o [**Aguardando você**](#aguardando-você).
-- O sino é o **Não perturbe** (ver [Notificações](notificacoes.md#não-perturbe)).
-- Também ficam no cabeçalho **Ao vivo**, **Uso**, a busca (paleta de comandos) e
-  **Chats e terminais**.
+- Também ficam no cabeçalho as telas, a busca (paleta de comandos), as Configurações e **Novo trabalho**.
+- Dois avisos só aparecem quando existem: o daemon conectando ou fora do ar, e o **Não perturbe** ligado (ver
+  [Notificações](notificacoes.md#não-perturbe)).
+- **Atividade**, **Chats e terminais** e a documentação ficam nas [faixas das janelas de ferramentas](#janelas-de-ferramentas).
+  Com as faixas desligadas, os três passam para o cabeçalho.
 
 ### Aguardando você
 
@@ -250,7 +252,8 @@ ferramentas** ficam em volta da tela atual:
 - Cada janela fica numa posição (esquerda, direita ou embaixo), com um botão nas faixas das bordas da
   tela. Clicar no botão abre e fecha. O botão da janela aberta ganha uma borda na cor de destaque.
   Passe o mouse ou navegue até um botão com o teclado para ver o nome da ferramenta e seu atalho.
-  O botão de **Serviços** mostra quantos serviços estão rodando em todos os projetos.
+  O botão de **Serviços** mostra quantos serviços estão rodando em todos os projetos, e o de **Atividade**, quantas
+  tarefas e jobs.
 - Arrastar o botão para outra faixa, ou **Mover para** no menu ⋮ da janela, muda a posição.
 - Uma janela por posição aparece de cada vez, e a largura (ou altura) de cada uma fica salva.
 - O menu ⋮ também tem **Ocupar a tela** (a janela toma o lugar da tela atual, que continua aberta por

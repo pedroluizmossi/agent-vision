@@ -15,7 +15,7 @@ export function PinButton({ task }: { task: Task }) {
   return (
     <ActionButton id={pinned ? "task.unpin" : "task.pin"} target={{ kind: "task", task }} pressed={pinned}
       aria-label={t(pinned ? "task.unpin" : "task.pin")} hint={t(pinned ? "task.unpin" : "task.pin")}
-      className={pinned ? "text-primary" : "text-muted-fg"}>
+      className={`size-8 border-transparent bg-transparent p-0 shadow-none ${pinned ? "text-primary" : "text-muted-fg hover:text-fg"}`}>
       {pinned ? <PinOffIcon aria-hidden /> : <PinIcon aria-hidden />}
     </ActionButton>
   );

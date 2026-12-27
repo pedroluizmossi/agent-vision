@@ -12,6 +12,8 @@ import {
   SquareIcon,
   RotateCwIcon,
   PencilIcon,
+  BellIcon,
+  BellOffIcon,
   BookOpenIcon,
   BotIcon,
   BotMessageSquareIcon,
@@ -27,7 +29,6 @@ import {
   KeyboardIcon,
   LinkIcon,
   LayoutTemplateIcon,
-  MessageCircleQuestionIcon,
   MessageSquareIcon,
   MessageSquarePlusIcon,
   MessagesSquareIcon,
@@ -51,6 +52,7 @@ import {
   XIcon,
   WorkflowIcon,
 } from "lucide-react";
+import { dndUntil, nextMorning, setDnd } from "@/lib/dnd";
 import { defineActions, runAction, type ActionContext, type ActionDef } from "@/lib/actions";
 import { panel } from "@/lib/bottom-panel";
 import { toolWindows } from "@/lib/tool-windows";
@@ -176,6 +178,15 @@ export const APP_ACTIONS: ActionDef[] = [
     allowIn: ["input"],
     palette: false,
   },
+  ...([["hour", BellOffIcon], ["morning", BellOffIcon], ["off", BellIcon]] as const).map(([until, icon]): ActionDef => ({
+    id: `app.dnd.${until}`,
+    title: `dnd.${until}`,
+    icon,
+    category: "view",
+    keywords: ["não perturbe", "do not disturb", "silenciar", "mute", "notificações", "notifications"],
+    visible: () => until !== "off" || dndUntil() != null,
+    run: () => setDnd(until === "off" ? null : until === "hour" ? Date.now() + 3_600_000 : nextMorning(Date.now())),
+  })),
   {
     id: "help.docs",
     title: "docs.title",
@@ -362,7 +373,7 @@ export const APP_ACTIONS: ActionDef[] = [
   {
     id: "help.assistant",
     title: "help.palette",
-    icon: MessageCircleQuestionIcon,
+    icon: SparklesIcon,
     category: "help",
     keywords: ["ajuda", "help", "code-index", "pergunta", "question"],
     keys: ["alt+3"],

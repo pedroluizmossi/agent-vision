@@ -231,7 +231,6 @@ test("a janela Atividade lista os três próximos agendamentos", async () => {
   vi.spyOn(api, "services").mockResolvedValue([]);
   renderApp();
   fireEvent.click((await screen.findAllByRole("button", { name: /^Atividade/ }))[0]!);
-  fireEvent.click(await screen.findByRole("button", { name: "Ver atividade completa" }));
   const panel = within(await screen.findByRole("region", { name: "Atividade" }));
   const section = within(await panel.findByRole("region", { name: /^Próximos agendamentos/ }));
   await waitFor(() =>
@@ -245,7 +244,6 @@ test("o grupo Próximos agendamentos conta todos os ligados, mesmo mostrando tr�
   vi.spyOn(api, "services").mockResolvedValue([]);
   renderApp();
   fireEvent.click((await screen.findAllByRole("button", { name: /^Atividade/ }))[0]!);
-  fireEvent.click(await screen.findByRole("button", { name: "Ver atividade completa" }));
   const panel = within(await screen.findByRole("region", { name: "Atividade" }));
   // Quatro ligados com próxima data (o desligado fica de fora); a lista mostra os três primeiros.
   const section = within(await panel.findByRole("region", { name: "Próximos agendamentos 4" }));

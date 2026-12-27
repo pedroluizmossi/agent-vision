@@ -94,7 +94,8 @@ function renderApp(path = "/") {
 const settings = (extra: object) =>
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", notifyChannel: "app", ...extra }));
 
-test("o botão do topo conta o que roda e a Atividade junta jobs, tarefas, serviços e terminais", async () => {
+test("sem as faixas, o botão do topo conta o que roda e a Atividade junta jobs, tarefas, serviços e terminais", async () => {
+  settings({ toolWindowStripes: false });
   renderApp();
   // Um job, uma tarefa e um serviço.
   const button = await screen.findByRole("button", { name: /Atividade · 3 itens rodando/ });
@@ -125,6 +126,7 @@ test("o botão do topo conta o que roda e a Atividade junta jobs, tarefas, servi
 });
 
 test("o fim de um job pelo WebSocket avisa, mesmo sem a tela que o pediu", async () => {
+  settings({ toolWindowStripes: false });
   const success = vi.spyOn(toast, "success");
   renderApp();
   await screen.findByRole("button", { name: /Atividade · 3 itens rodando/ });
@@ -136,7 +138,7 @@ test("o fim de um job pelo WebSocket avisa, mesmo sem a tela que o pediu", async
   expect(await screen.findByRole("button", { name: /Atividade · 2 itens rodando/ })).toBeTruthy();
 
   // Com o aviso de jobs desligado, a falha só aparece na Atividade.
-  settings({ notifyJobs: false });
+  settings({ notifyJobs: false, toolWindowStripes: false });
   const error = vi.spyOn(toast, "error");
   const other: Job = { ...summary, id: "j2", target: "task:t9" };
   FakeSocket.last!.emit("job_changed", other);
@@ -159,7 +161,7 @@ test("as preferências põem os jobs no mural e na lateral e escondem o botão d
   expect(screen.queryByRole("region", { name: "Rodando em segundo plano" })).toBeNull();
   first.unmount();
 
-  settings({ liveJobs: false, sidebarJobs: true, showActivityButton: false });
+  settings({ liveJobs: false, sidebarJobs: true, showActivityButton: false, toolWindowStripes: false });
   renderApp("/live");
   const side = within(await screen.findByRole("region", { name: "Rodando em segundo plano" }));
   expect(side.getByRole("listitem", { name: "Atualização de benchmarks" })).toBeTruthy();
@@ -190,4 +192,15 @@ test("a documentação observa só o tipo e horário dos últimos seis eventos e
   await waitFor(() => expect(client.getQueryData(["docs-traffic"])).toBeUndefined());
   emit();
   expect(client.getQueryData(["docs-traffic"])).toBeUndefined();
+});
+
+test("com as faixas, a contagem fica no botão da janela e o resumo dentro dela, sem repetir no topo", async () => {
+  renderApp();
+  // Um job e uma tarefa; os serviços têm o próprio botão.
+  const button = await screen.findByRole("button", { name: "Atividade: 2 itens rodando" });
+  expect(button.closest("header")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Atividade · / })).toBeNull();
+  fireEvent.click(button);
+  const panel = within(await screen.findByRole("region", { name: "Atividade" }));
+  expect(panel.getByRole("link", { name: "Executando 1" }).getAttribute("href")).toContain("status=running");
 });

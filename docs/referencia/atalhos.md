@@ -30,6 +30,9 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Ir para as sessões | `G` depois `S` | Ir para | - | sim | `go.sessions` |
 | Começar um chat na tela principal, no projeto que você está vendo | `C` ou `Ctrl+Shift+O` | Ir para | - | sim | `go.newChat` |
 | Abrir a conversa do projeto | - | Ir para | - | sim | `go.projectConversation` |
+| Silenciar por 1 hora | - | Exibição | - | sim | `app.dnd.hour` |
+| Silenciar até amanhã às 8h | - | Exibição | - | sim | `app.dnd.morning` |
+| Voltar a avisar | - | Exibição | - | sim | `app.dnd.off` |
 | Configurações | - | Exibição | - | sim | `app.settings` |
 | Mostrar ou ocultar a lateral | `[` ou `Alt+1` | Exibição | - | sim | `view.toggleSidebar` |
 | Mostrar ou esconder o painel de chats e terminais | `Ctrl+J` ou `Alt+2` | Exibição | campo de texto, editor, terminal | sim | `view.togglePanel` |

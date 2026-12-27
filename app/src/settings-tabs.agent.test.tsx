@@ -84,14 +84,14 @@ test("contagem no título da janela segue a preferência", async () => {
   await waitFor(() => expect(document.title).toBe("(2 ▶) agent-vision"));
 });
 
-test("a principal que espera subtarefas conta como em execução no título e no cabeçalho", async () => {
+test("a principal que espera subtarefas conta como em execução no título e na Atividade", async () => {
   setupDaemon();
   vi.mocked(api.taskCounts).mockResolvedValue({ ...taskCountsDefaults, queued: 5, waiting: 2, blocked: 1, completed: 3, review: 1, failed: 4 });
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   renderApp();
   await waitFor(() => expect(document.title).toBe("(3 ▶) agent-vision"));
-  fireEvent.click(await screen.findByRole("button", { name: /Atividade · 3 itens rodando/ }));
-  const summary = within(await screen.findByRole("dialog", { name: "Atividade" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Atividade: 3 itens rodando" }));
+  const summary = within(await screen.findByRole("region", { name: "Atividade" }));
   expect(summary.getByTitle("2 aguardando subtarefas · 1 com entrega retida").textContent).toContain("3");
   expect(summary.getByRole("link", { name: "Concluídas 3" })).toBeTruthy();
   expect(summary.getByRole("link", { name: "Aguardando revisão 1" })).toBeTruthy();

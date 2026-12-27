@@ -22,6 +22,12 @@ function open(task: Task) {
   render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [`/tasks/${task.id}`] }))} /></QueryClientProvider>);
 }
 
+/** Encerrar mora no menu "Mais" da conversa. */
+async function inMenu(name: string) {
+  fireEvent.click(await screen.findByRole("button", { name: "Mais" }));
+  return screen.findByRole("menuitem", { name });
+}
+
 beforeEach(() => {
   localStorage.clear();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false }));
@@ -67,7 +73,7 @@ test("execução planejada mostra a origem sem deixar trocar", async () => {
     accepted_at: null, revision: 1 } as PlannedWorkItem;
   vi.mocked(api.plannedWorkOverview).mockResolvedValue({ items: [work], executions: [{ execution_id: base.id, item_id: "w1" }], links: [] });
   open({ ...base, source });
-  await screen.findByRole("button", { name: "Encerrar" });
+  await screen.findByRole("button", { name: "Mais" });
   const details = within(document.getElementById("task-details")!);
   expect(await details.findByRole("link", { name: /Checkout/ })).toBeTruthy();
   await waitFor(() => expect(screen.queryByRole("button", { name: "Desvincular item" })).toBeNull());
@@ -77,7 +83,7 @@ test("execução planejada mostra a origem sem deixar trocar", async () => {
 test("encerrar deixa só reabrir, e reabrir devolve as ações", async () => {
   const close = vi.spyOn(api, "closeTask").mockImplementation(async (_id, closed) => ({ ...base, ...(closed && { closed_at: closedAt }) }));
   open(base);
-  fireEvent.click(await screen.findByRole("button", { name: "Encerrar" }));
+  fireEvent.click(await inMenu("Encerrar"));
   expect(await screen.findByText("Encerrada")).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.getByText("Conversa encerrada. Reabra para continuar.")).toBeTruthy();
@@ -99,7 +105,7 @@ test("encerrar com item vinculado oferece o comentário, sem publicar sozinho", 
   vi.spyOn(api, "closeTask").mockResolvedValue({ ...linked, closed_at: closedAt });
   const comment = vi.spyOn(api, "commentOnSource").mockRejectedValue(new ApiError("não", 500));
   open(linked);
-  fireEvent.click(await screen.findByRole("button", { name: "Encerrar" }));
+  fireEvent.click(await inMenu("Encerrar"));
   expect(await screen.findByRole("dialog")).toBeTruthy();
   expect(comment).not.toHaveBeenCalled();
 });
@@ -108,24 +114,24 @@ test("rodando, o pedido fica para o fim e pode ser desfeito", async () => {
   const running = { ...base, status: "running", finished_at: null } as Task;
   vi.spyOn(api, "closeTask").mockImplementation(async (_id, closed) => ({ ...running, ...(closed && { closed_at: closedAt }) }));
   open(running);
-  fireEvent.click(await screen.findByRole("button", { name: "Encerrar quando terminar" }));
+  fireEvent.click(await inMenu("Encerrar quando terminar"));
   expect(await screen.findByText("Será encerrada ao terminar")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Não encerrar ao terminar" }));
-  expect(await screen.findByRole("button", { name: "Encerrar quando terminar" })).toBeTruthy();
+  expect(await inMenu("Encerrar quando terminar")).toBeTruthy();
 });
 
 test("com a worktree aberta, pede mesclar ou descartar antes", async () => {
   open({ ...base, status: "review" });
-  const button = await screen.findByRole("button", { name: "Encerrar" }) as HTMLButtonElement;
-  expect(button.disabled).toBe(true);
-  expect(button.title).toBe("Mescle ou descarte a worktree antes de encerrar");
+  const item = await inMenu("Encerrar");
+  expect(item.getAttribute("aria-disabled")).toBe("true");
+  expect(item.title).toBe("Mescle ou descarte a worktree antes de encerrar");
 });
 
 test("depois de comentar, ou com a opção em Nunca, encerrar não abre o comentário", async () => {
   const linked = { ...base, source, commented_at: closedAt };
   vi.spyOn(api, "closeTask").mockResolvedValue({ ...linked, closed_at: closedAt });
   open(linked);
-  fireEvent.click(await screen.findByRole("button", { name: "Encerrar" }));
+  fireEvent.click(await inMenu("Encerrar"));
   expect(await screen.findByText("Encerrada")).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
 });
@@ -134,14 +140,14 @@ test("com Comentar no item ao encerrar em Nunca, encerrar só encerra", async ()
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, commentOnClose: "never" }));
   vi.spyOn(api, "closeTask").mockResolvedValue({ ...base, source, closed_at: closedAt });
   open({ ...base, source });
-  fireEvent.click(await screen.findByRole("button", { name: "Encerrar" }));
+  fireEvent.click(await inMenu("Encerrar"));
   expect(await screen.findByText("Encerrada")).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 test("a prévia mostra o texto puro que o Azure DevOps recebe, e a edição se mantém", async () => {
   open({ ...base, source, summary: "**forte**" });
-  fireEvent.click(await screen.findByRole("button", { name: "Encerrar" }).then(() => screen.getByRole("button", { name: "Mais" })));
+  fireEvent.click(await screen.findByRole("button", { name: "Mais" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: /Comentar/ }));
   const dialog = within(await screen.findByRole("dialog"));
   fireEvent.click(dialog.getByRole("radio", { name: "Prévia" }));

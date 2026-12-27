@@ -391,7 +391,7 @@ test("Ctrl+J abre e fecha o painel", async () => {
 });
 
 test("o botão do cabeçalho abre o painel na janela toda e fecha no segundo clique", async () => {
-  setup();
+  setup({ settings: { toolWindowStripes: false } });
   const fullscreen = await screen.findByRole("button", { name: "Chats e terminais em tela cheia" });
   fireEvent.click(fullscreen);
   const region = await screen.findByRole("region", { name: "Painel" });
@@ -719,7 +719,7 @@ test("a documentação preserva o rascunho do chat e exibe métricas no modo ao 
 });
 
 test("navegar para outra tela restaura o painel com a aba aberta", async () => {
-  setup();
+  setup({ settings: { toolWindowStripes: false } });
   const fullscreen = await screen.findByRole("button", { name: "Chats e terminais em tela cheia" });
   fireEvent.click(fullscreen);
   const panelRegion = await screen.findByRole("region", { name: "Painel" });
@@ -738,7 +738,7 @@ test("navegar para outra tela restaura o painel com a aba aberta", async () => {
 test("a tela cheia gravada continua quando a abertura reabre a última tela", async () => {
   setLastLocation("/chat");
   panel.toggleFullscreen();
-  setup();
+  setup({ settings: { toolWindowStripes: false } });
   // A abertura troca a tela inicial pela última: isso não é uma navegação do usuário.
   await waitFor(() => expect(screen.getByRole("link", { name: "Chat" }).getAttribute("aria-current")).toBe("page"));
   const fullscreen = screen.getByRole("button", { name: "Chats e terminais em tela cheia" });

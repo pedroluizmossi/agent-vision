@@ -257,7 +257,8 @@ function AppShell() {
           <UpdateButton />
           <AttentionButton />
           <ActivityButton />
-          <Button
+          {/* Com as faixas, os botões delas já abrem estas janelas; aqui seriam repetidos. */}
+          {!settings.toolWindowStripes && <Button
             aria-label={t("panel.fullscreen")}
             title={t(fullscreen ? "panel.hide" : "panel.fullscreenHint")}
             aria-pressed={fullscreen}
@@ -266,10 +267,10 @@ function AppShell() {
           >
             <SquareTerminalIcon aria-hidden />
             <span className="hidden text-sm min-[1800px]:inline">{t("panel.consoleLabel")}</span>
-          </Button>
-          <DndButton />
+          </Button>}
+          <DndButton onlyActive />
           <PluginActionHost />
-          <DocsDialog pathname={pathname} maximized={layout.maximized} />
+          <DocsDialog trigger={!settings.toolWindowStripes} pathname={pathname} maximized={layout.maximized} />
           <SettingsDialog settings={settings} onChange={updateSettings} />
           <DelegateDialog disabled={connection !== "online"} defaults={settings} />
           <BotDialogs />
@@ -374,20 +375,19 @@ function ConnectionIndicator({ connection }: { connection: Connection }) {
   const address = t("router.daemonAddress", { address: DAEMON_ADDR });
   return (
     <span
-      className="text-muted-fg flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap"
+      // Conectado é o normal: só o leitor de tela ouve. Os outros estados aparecem, com o texto.
+      className={cx("text-muted-fg flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap", connection === "online" && "sr-only")}
       title={[label, address, connection === "online" && daemon && `v${daemon}`].filter(Boolean).join(" · ")}
     >
       <span
         aria-hidden
         className={cx(
           "size-2 rounded-pill",
-          connection === "online" && "bg-completed",
           connection === "connecting" && "bg-queued animate-pulse",
           connection === "offline" && "bg-failed",
         )}
       />
-      {/* Conectado é o normal: fica só o ponto; os outros estados sempre trazem o texto. */}
-      <span className={cx(connection === "online" && "sr-only")}>{label}</span>
+      <span>{label}</span>
     </span>
   );
 }
