@@ -692,6 +692,23 @@
     background-color: var(--av-glass-overlay);
   }
 
+  /* Command dentro de um popover (os menus de `/` e `@`): uma moldura só, a do popover. */
+  :root [data-slot="popover-content"]:has(> [data-slot="command"]) {
+    gap: 0;
+    max-width: none;
+    padding: 0;
+    overflow: hidden;
+
+    & > [data-slot="command"] {
+      width: 100%;
+      min-height: 0;
+      border: 0;
+      background: transparent;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+
   /* Command dentro de um modal (a paleta): o modal já é a caixa, então o Command ocupa o modal inteiro,
      sem borda, fundo ou vidro próprios, e a lista cresce até a altura do modal em vez dos 18rem do
      ui-sdk. Depois das regras do vidro, com a mesma especificidade, para vencê-las. */

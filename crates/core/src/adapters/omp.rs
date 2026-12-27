@@ -126,9 +126,61 @@ fn format_prompt(turn: &Turn) -> String {
     }
 }
 
-/// Comando `prompt` no stdin do `--mode rpc` do Oh My Pi (uma linha NDJSON, sem `\n`).
-pub(crate) fn live_turn_message(turn: &Turn, id: &str) -> String {
-    serde_json::json!({ "id": id, "type": "prompt", "message": format_prompt(turn) }).to_string()
+/// Os comandos embutidos que vão ao menu. Os outros mudam a sessão por trás do daemon (`/move`, `/model`), publicam
+/// (`/share`) ou só servem à TUI.
+const BUILTINS: &[&str] = &["compact", "context", "usage"];
+
+/// Marca o id do `/compact`: a CLI responde que não chamou o agent antes de compactar, e o turno acaba com a compactação.
+const COMPACT_PREFIX: &str = "compact-";
+
+/// O pedido da lista de comandos.
+pub(crate) fn live_commands_line(id: &str) -> String {
+    serde_json::json!({ "id": id, "type": "get_available_commands" }).to_string()
+}
+
+/// Os comandos que o daemon oferece. Os de código (`custom` e `extension`) ficam de fora: eles podem abrir um diálogo que
+/// ninguém responde, e o turno não acabaria (conferido com o `/review` do 19.8.14).
+fn slash_commands(list: &Value) -> Option<Vec<live::SlashCommand>> {
+    let offered = |c: &&Value| match c["source"].as_str() {
+        Some("builtin") => c["name"].as_str().is_some_and(|n| BUILTINS.contains(&n)),
+        Some("skill" | "file" | "mcp_prompt") => true,
+        _ => false,
+    };
+    Some(list.as_array()?.iter().filter(offered).filter_map(|c| {
+        let command = live::SlashCommand::named(str_field(&c["name"])?).described(&c["description"]);
+        Some(live::SlashCommand { skill: c["source"] == "skill", ..command })
+    }).collect())
+}
+
+/// Comando `prompt` no stdin do `--mode rpc` do Oh My Pi (uma linha NDJSON, sem `\n`). Só um comando da lista vai com a barra na
+/// frente; em só leitura, nem os de arquivo e de MCP.
+pub(crate) fn live_turn_message(spec: &TaskSpec, turn: &Turn, id: &str, commands: &[live::SlashCommand]) -> String {
+    let command = live::command_of(commands, &turn.prompt).map(|(c, _)| c.name.as_str());
+    let command = command.filter(|c| spec.autonomy == Autonomy::Full || BUILTINS.contains(c) || c.starts_with("skill:"));
+    let (id, message) = match command {
+        Some("compact") => (format!("{COMPACT_PREFIX}{id}"), turn.prompt.trim_start().to_owned()),
+        Some(_) => (id.to_owned(), turn.prompt_with_paths(false).trim_start().to_owned()),
+        None => (id.to_owned(), format_prompt(turn)),
+    };
+    serde_json::json!({ "id": id, "type": "prompt", "message": message }).to_string()
+}
+
+/// O fim de um turno que não chamou o modelo: o que o comando escreveu é a resposta.
+fn local_end(text: Option<String>, stop: Option<StopReason>, state: &mut ParseState) -> Vec<EventKind> {
+    state.ended = true;
+    let mut events: Vec<EventKind> = text.iter().map(|text| EventKind::Message { text: text.clone() }).collect();
+    events.push(EventKind::Result {
+        text,
+        is_error: stop.is_some(),
+        cost_usd: None,
+        duration_ms: None,
+        tokens: None,
+        model: state.model.clone(),
+        stop,
+        by_model: Vec::new(),
+        cumulative: Default::default(),
+    });
+    events
 }
 
 /// Comando `steer`: a mensagem entra no turno em andamento, e a ferramenta que roda passa para o segundo plano. Sem turno,
@@ -178,10 +230,35 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState) -> claude::sess
                 outcome: Ok(serde_json::Value::Null),
             }),
         },
-        Some("available_commands_update" | "thinking_level_changed") => {
-            claude::session::Line { events: Vec::new(), frame: None }
+        Some("available_commands_update") => {
+            state.commands = slash_commands(&v["commands"]);
+            claude::session::Line::default()
+        }
+        Some("thinking_level_changed" | "manual_compaction_start") => claude::session::Line::default(),
+        Some("command_output") => {
+            if !std::mem::take(&mut state.skip_output) {
+                state.output.push_str(v["text"].as_str().unwrap_or_default());
+            }
+            claude::session::Line::default()
+        }
+        Some("manual_compaction_end") => {
+            let aborted = v["aborted"] == true;
+            state.skip_output = !aborted;
+            let done = v["result"].is_object();
+            let stop = if aborted { Some(StopReason::Aborted) } else { (!done && v["skipped"] != true).then_some(StopReason::Error) };
+            let mut events = Vec::new();
+            if done {
+                events.push(EventKind::Compacted {
+                    trigger: Some(CompactTrigger::Manual), before: v["result"]["tokensBefore"].as_u64(), after: None, duration_ms: None,
+                });
+            }
+            events.extend(local_end(str_field(&v["errorMessage"]), stop, state));
+            claude::session::Line { events, frame: Some(claude::session::Frame::TurnEnded(claude::session::TurnEnd::default())) }
         }
         Some("response") => {
+            if v["command"] == "get_available_commands" && v["success"] == true {
+                state.commands = slash_commands(&v["data"]["commands"]);
+            }
             if v["command"].as_str() == Some("get_state") && v["success"] == true {
                 let mut events = Vec::new();
                 if let Some(id) = str_field(&v["data"]["sessionId"]) {
@@ -191,7 +268,7 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState) -> claude::sess
                     }
                     // Vai com o uso da próxima resposta: sozinho, o tamanho da janela não diz nada.
                     state.window = v["data"]["contextUsage"]["contextWindow"].as_u64().or_else(|| v["data"]["model"]["contextWindow"].as_u64());
-                    events.push(EventKind::SessionStarted { session_id: id, model, commands: Vec::new() });
+                    events.push(EventKind::SessionStarted { session_id: id, model, commands: Vec::new(), command_details: Vec::new() });
                 }
                 return claude::session::Line { events, frame: None };
             }
@@ -221,6 +298,17 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState) -> claude::sess
                     };
                 }
                 state.ended = false;
+                let output = std::mem::take(&mut state.output);
+                let compacting = v["id"].as_str().is_some_and(|id| id.starts_with(COMPACT_PREFIX));
+                if v["data"]["agentInvoked"] == false && !compacting {
+                    // As barras do `/context` são texto alinhado.
+                    let text = Some(output.trim()).filter(|t| !t.is_empty());
+                    let text = text.map(|t| if t.contains("```") { t.to_owned() } else { format!("```\n{t}\n```") });
+                    return claude::session::Line {
+                        events: local_end(text, None, state),
+                        frame: Some(claude::session::Frame::TurnEnded(claude::session::TurnEnd::default())),
+                    };
+                }
                 return claude::session::Line { events: Vec::new(), frame: None };
             }
             if let Some(request_id) = str_field(&v["id"]) {
@@ -300,7 +388,7 @@ fn parse_omp(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
     match v["type"].as_str() {
         Some("session") => {
             if let Some(id) = str_field(&v["id"]) {
-                out.push(EventKind::SessionStarted { session_id: id, model: None, commands: Vec::new() });
+                out.push(EventKind::SessionStarted { session_id: id, model: None, commands: Vec::new(), command_details: Vec::new() });
             }
         }
         // Pedaços da resposta do assistente enquanto ela é gerada.

@@ -308,7 +308,7 @@ test("a linha do campo mostra agent, pasta, autonomia e contexto, e o modelo só
   await screen.findByText("Há um arquivo.", { selector: "p" });
   const form = screen.getByRole("textbox", { name: "Continuar a conversa" }).closest("form")!;
   expect(within(form).getByText("Respondeu: claude-sonnet-5-5")).toBeTruthy();
-  expect(within(form).getByText(/Contexto: 10%/)).toBeTruthy();
+  expect(within(form).getByRole("button", { name: /^Contexto: 10%/ })).toBeTruthy();
   // Agent e pasta não mudam numa conversa; só a autonomia é escolha.
   expect(within(form).getAllByRole("combobox").map((el) => el.getAttribute("aria-label"))).toEqual([
     "Permissões da mensagem",
@@ -493,4 +493,37 @@ test("o detalhe da conversa esconde ou mostra o raciocínio e as linhas técnica
   await waitFor(() => expect(screen.queryByRole("button", { name: /Raciocínio/ })).toBeNull());
   expect(screen.queryByText(/sessão s1/)).toBeNull();
   expect(JSON.parse(localStorage.getItem("av.settings")!).transcriptLevel).toBe("normal");
+});
+
+test("o anel de uso abre o contexto e só os limites da conta da conversa", async () => {
+  const full: Task = { ...base, context: { used: 10, window: 100 } };
+  const entry = { agent: "claude_code" as const, plan: "Max", updated_at: new Date().toISOString() };
+  vi.spyOn(api, "limits").mockResolvedValue([
+    { ...entry, account: "outra", limits: [{ window: "five_hour", used_percent: 88, status: null, resets_at: null }] },
+    { ...entry, account: null, limits: [{ window: "weekly", used_percent: 53, status: null, resets_at: null }] },
+  ] as unknown as Awaited<ReturnType<typeof api.limits>>);
+  vi.spyOn(api, "task").mockResolvedValue(full);
+  vi.spyOn(api, "tasks").mockResolvedValue([full]);
+  renderTask(full);
+  fireEvent.click(await screen.findByRole("button", { name: /^Contexto: 10%/ }));
+  const limits = within(await screen.findByRole("region", { name: "Limites do plano" }));
+  expect(limits.getByRole("meter", { name: "Semanal" }).getAttribute("aria-valuenow")).toBe("53");
+  expect(limits.queryByText("5 horas")).toBeNull();
+});
+
+test("a barra abre os comandos em grupos, com a descrição, e o escolhido vira recente", async () => {
+  const command_details = [{ name: "compact", skill: false, description: "Resume a conversa" }, { name: "pdf", skill: true, description: "Lê PDFs" }];
+  const listed = { type: "session_started", session_id: "s1", commands: ["compact", "pdf"], command_details, task_id: base.id, seq: 9, ts: "2026-11-24T00:00:02Z" } as unknown as TaskEvent;
+  vi.spyOn(api, "events").mockResolvedValue([...events, listed]);
+  renderTask(base);
+  await screen.findByRole("button", { name: "Comandos de barra" });
+  fireEvent.input(field(), { target: { value: "/" } });
+  expect(await screen.findByText("Skills")).toBeTruthy();
+  expect(screen.getByText("Lê PDFs")).toBeTruthy();
+  fireEvent.click(screen.getByText("/pdf"));
+  await waitFor(() => expect(field().value).toBe("/pdf "));
+  fireEvent.click(screen.getByRole("button", { name: "Comandos de barra" }));
+  expect(await screen.findByText("Recentes")).toBeTruthy();
+  expect(screen.getAllByText("/pdf", { selector: "span" })).toHaveLength(1);
+  expect(screen.queryByText("Skills")).toBeNull();
 });

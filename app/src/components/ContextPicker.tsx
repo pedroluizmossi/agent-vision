@@ -85,21 +85,20 @@ export function ContextPicker({
         <AtSignIcon aria-hidden className={iconOnly ? "size-4" : "size-3.5"} />
         {!iconOnly && <> <span>{t("delegate.reference")}</span></>}
       </PopoverTrigger>
-      <PopoverContent className="flex w-[min(28rem,90vw)] flex-col gap-2">
+      <PopoverContent className="w-[min(28rem,90vw)]">
         <PopoverTitle className="sr-only">{t("delegate.insertReference")}</PopoverTitle>
-        {sourceId && <Button className="self-start text-xs" onClick={() => { setSourceId(undefined); setQuery(""); }}>
+        {sourceId && <Button className="m-2 self-start text-xs" onClick={() => { setSourceId(undefined); setQuery(""); }}>
           {t("ws.back")} · {source?.name}
         </Button>}
-        <Command filter={false} onAction={pick} query={query} onQueryChange={setQuery}
-          className="flex min-h-0 flex-col gap-2">
+        <Command filter={false} onAction={pick} query={query} onQueryChange={setQuery}>
           <CommandInput aria-label={t("delegate.searchReferences")} placeholder={t("delegate.searchReferencesPlaceholder")} />
-          <CommandEmpty className="text-muted-fg p-2 text-sm">
+          <CommandEmpty>
             {empty}
           </CommandEmpty>
-          <CommandList className="max-h-72 overflow-y-auto">
+          <CommandList>
             {matches.length > 0 && (
               <CommandGroup>
-                <CommandGroupLabel className="text-muted-fg px-2 py-1 text-xs">{t("ws.context")}</CommandGroupLabel>
+                <CommandGroupLabel>{t("ws.context")}</CommandGroupLabel>
                 {matches.map(p => <CommandItem key={p.id} value={"project:" + p.id} label={p.name}>
                   <FolderIcon aria-hidden className="size-4" />
                   <span className="truncate text-sm">{p.name}</span>
@@ -109,7 +108,7 @@ export function ContextPicker({
             )}
             {groups.map(({ id, label, items }) => (
               <CommandGroup key={id}>
-                <CommandGroupLabel className="text-muted-fg px-2 py-1 text-xs">{t(label)}</CommandGroupLabel>
+                <CommandGroupLabel>{t(label)}</CommandGroupLabel>
                 {items.map(({ value, choice }) => {
                   if (choice.kind === "bot") {
                     const { bot } = choice;

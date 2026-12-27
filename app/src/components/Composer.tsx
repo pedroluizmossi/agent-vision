@@ -27,6 +27,7 @@ import { useContextDraft } from "./ContextChips";
 import type { BotContinuation } from "./BotRequestCards";
 import { MODE_EVENT, STOP_EVENT } from "@/lib/app-actions";
 import { planOf } from "@/lib/plan";
+import { ConversationUsage } from "./ConversationUsage";
 import { commandsOf, isCommand } from "@/lib/slash-commands";
 import { useUserSettings } from "@/lib/settings-context";
 import { useSlashCommands } from "./SlashCommandPicker";
@@ -41,7 +42,7 @@ import { PlanBox } from "./PlanBox";
 import { modelSwitchRereads, taskCacheTtl } from "@/lib/prompt-cache";
 import { useWarmOnTyping } from "@/lib/warm";
 import { cx } from "@/lib/cx";
-import { basename, count, timeOfDay } from "@/lib/format";
+import { basename, timeOfDay } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import { useFlip } from "@/lib/use-flip";
 import type { Startup } from "@/lib/agent-startup";
@@ -152,7 +153,7 @@ export function Composer({
   const draft = useAttachmentDraft((file) => api.uploadAttachment(task.id, file), blocked, scope);
   const keys = useHistoryKeys(history, text, setText);
   const project = projectOf(task.origin_dir ?? task.cwd, useProjects().data ?? []);
-  const slash = useSlashCommands(useMemo(() => commandsOf(messages), [messages]), text, setText, inputRef, TOOL_BUTTON);
+  const slash = useSlashCommands(task.agent, useMemo(() => commandsOf(messages), [messages]), text, setText, inputRef, TOOL_BUTTON);
   // `@bot` (issue #57): a mensagem que começa com a menção vira pedido ao bot, aberto como subtarefa desta conversa.
   const bots = useBots(!blocked).data;
   const runBot = useRunBot();
@@ -604,8 +605,8 @@ function ModelSwitchConfirm({ open, onClose }: { open: boolean; onClose: (confir
 }
 
 /**
- * O que vale na conversa: agent e pasta (fixos), autonomia do próximo envio e quanto da janela está
- * ocupada (sem o tamanho dela, só os tokens). O modelo que respondeu só aparece se não for o escolhido.
+ * O que vale na conversa: agent e pasta (fixos), autonomia do próximo envio e o anel de uso
+ * ({@link ConversationUsage}). O modelo que respondeu só aparece se não for o escolhido.
  */
 function ConversationLine({ task, folder, autonomy, onAutonomy }: {
   task: Task;
@@ -615,11 +616,6 @@ function ConversationLine({ task, folder, autonomy, onAutonomy }: {
 }) {
   const { t } = useTranslation();
   const known = useModels(task.agent, false, task.account).data ?? [];
-  const { used, window } = task.context ?? {};
-  const percent = used != null && window ? Math.min(100, Math.round((used / window) * 100)) : null;
-  const context = used == null ? null : percent == null
-    ? t("task.context.tokens", { used: count(used) })
-    : t("task.context.window", { percent: count(percent), used: count(used), window: count(window!) });
   const answered = task.model_used && !answeredAsChosen(known, task.model ?? null, task.model_used)
     ? known.find((m) => m.id === task.model_used)?.name ?? task.model_used
     : null;
@@ -629,7 +625,7 @@ function ConversationLine({ task, folder, autonomy, onAutonomy }: {
       <span className="max-w-64 min-w-0 truncate" title={task.cwd}>{folder}</span>
       <LineAutonomy value={autonomy} changed={autonomy !== task.autonomy} onChange={onAutonomy} />
       {answered && <span title={t("task.context.modelHint")}>{t("task.context.answered", { model: answered })}</span>}
-      {context && <span className={cx(percent != null && percent >= 80 && "text-failed")}>{context}</span>}
+      <ConversationUsage task={task} />
     </ComposerLine>
   );
 }

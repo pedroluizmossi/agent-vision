@@ -17,6 +17,10 @@
 //!   para não segurar a conversa, e respondem numa linha `response` com `data`. A cópia de uma pergunta paralela só lê e é
 //!   apagada no fim.
 //!
+//! - **O comando de barra vai como um item próprio** (`slashCommand`), com o que o hub disse dele em `GetSlashCommands`: num
+//!   texto, o `/plan` chega ao modelo sem a instrução (conferido com o 1.6.4). O `/compact`, que o hub não atende por
+//!   mensagem, fica fora da lista.
+//!
 //! Entrada: `user`, `steer`, `interrupt`, `stop_task`, esses pedidos e `control_response` (a resposta a uma pergunta). Saída: as linhas do
 //! `stream-json` do `agy` e as `{"event":"hub"}`, que `av_core::adapters::agy` lê.
 
@@ -263,15 +267,23 @@ impl Session {
     }
 
     /// O pedido `SendUserCascadeMessage` de uma mensagem do daemon, sempre com o modelo, as regras e as pastas.
-    fn message(&mut self, line: &Value, steer: bool) -> Value {
+    /// `command`: o comando de barra que abre o texto, e o resto dele.
+    fn message(&mut self, line: &Value, steer: bool, command: Option<(Value, String)>) -> Value {
         for dir in line["dirs"].as_array().into_iter().flatten().filter_map(Value::as_str).filter_map(folder_uri) {
             if !self.workspace.contains(&dir) {
                 self.workspace.push(dir);
             }
         }
+        let mut items = vec![json!({ "text": line["text"] })];
+        if let Some((info, rest)) = command {
+            items = vec![json!({ "item": { "slashCommand": { "info": info } } })];
+            if !rest.is_empty() {
+                items.push(json!({ "text": format!(" {rest}") }));
+            }
+        }
         let mut body = json!({
             "cascadeId": self.id,
-            "items": [{ "text": line["text"] }],
+            "items": items,
             "cascadeConfig": self.config(self.read_only),
         });
         // O campo `images` é aceito e ignorado: a imagem só chega ao modelo por `media`.
@@ -283,6 +295,31 @@ impl Session {
             body["deliveryStrategy"] = json!("MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION");
         }
         body
+    }
+}
+
+/// O texto de um item de uma mensagem do usuário, como ele a escreveu.
+fn said_by(item: &Value) -> Option<String> {
+    let command = item["item"]["slashCommand"]["info"]["name"].as_str().map(|name| format!("/{name}"));
+    command.or_else(|| item["text"].as_str().map(str::to_owned))
+}
+
+/// Os comandos de barra da conversa, pedidos ao hub uma vez: o que ele diz de cada um. O comando sem instrução para o modelo
+/// (`/compact`) não funciona numa mensagem.
+type Commands = Arc<tokio::sync::OnceCell<Vec<Value>>>;
+
+async fn load_commands<'a>(commands: &'a Commands, hub: &Hub, config: Value) -> &'a [Value] {
+    let ask = async || {
+        let reply = hub.call("GetSlashCommands", &json!({ "cascadeConfig": config })).await?;
+        let works = |c: &&Value| c["info"]["name"].is_string() && c["info"]["modelFacingText"].as_str().is_some_and(|t| !t.is_empty());
+        anyhow::Ok(reply["commands"].as_array().into_iter().flatten().filter(works).cloned().collect())
+    };
+    match commands.get_or_try_init(ask).await {
+        Ok(list) => list,
+        Err(e) => {
+            eprintln!("av agy-hub: sem os comandos de barra: {e:#}");
+            &[]
+        }
     }
 }
 
@@ -315,8 +352,8 @@ impl Aside {
                     .enumerate()
                     .filter(|(_, s)| step_is(s, "USER_INPUT"))
                     .map(|(i, s)| {
-                        let said: Vec<&str> = s["userInput"]["items"].as_array().into_iter().flatten().filter_map(|t| t["text"].as_str()).collect();
-                        json!({ "step": i.saturating_sub(1), "text": said.join("") })
+                        let said: Vec<String> = s["userInput"]["items"].as_array().into_iter().flatten().filter_map(said_by).collect();
+                        json!({ "step": i.saturating_sub(1), "text": said.concat() })
                     })
                     .collect();
                 Ok(json!({ "messages": messages }))
@@ -536,6 +573,7 @@ struct Bridge {
     translator: Translator,
     updates: mpsc::UnboundedSender<Update>,
     out: mpsc::UnboundedSender<Value>,
+    commands: Commands,
     /// Quedas seguidas da conversa de cada subagent.
     drops: HashMap<String, u32>,
     /// A conversa voltou a um ponto anterior: o que o tradutor já mostrou não vale mais, e a mudança que a própria volta causa
@@ -619,7 +657,14 @@ impl Bridge {
 
     async fn send(&mut self, line: &Value, message: Sent) -> Vec<Act> {
         let steer = matches!(message, Sent::Steer(_));
-        let body = self.session.message(line, steer);
+        let command = match line["text"].as_str().and_then(av_core::adapters::split_command) {
+            Some((name, rest)) => {
+                let known = load_commands(&self.commands, &self.hub, self.session.config(self.session.read_only)).await;
+                known.iter().find(|c| c["info"]["name"] == name).map(|c| (c["info"].clone(), rest.to_owned()))
+            }
+            None => None,
+        };
+        let body = self.session.message(line, steer, command);
         self.translator.sending(message.clone());
         let outcome = self.hub.call("SendUserCascadeMessage", &body).await;
         if let Sent::Steer(uuid) = &message {
@@ -694,7 +739,18 @@ async fn talk(
 ) -> anyhow::Result<()> {
     let (updates, mut states) = mpsc::unbounded_channel();
     tokio::spawn(hub.clone().follow(session.id.clone(), updates.clone()));
-    let mut bridge = Bridge { hub, session, translator, updates, out, drops: HashMap::new(), reverted: false };
+    let commands = Commands::default();
+    {
+        let (hub, config, commands, out) = (hub.clone(), session.config(session.read_only), commands.clone(), out.clone());
+        tokio::spawn(async move {
+            let about = |c: &Value| json!({ "name": c["info"]["name"], "description": c["description"], "skill": c["info"]["type"] == "SLASH_COMMAND_TYPE_SKILL" });
+            let list: Vec<Value> = load_commands(&commands, &hub, config).await.iter().map(about).collect();
+            if !list.is_empty() {
+                let _ = out.send(hub_line("commands", json!({ "commands": list })));
+            }
+        });
+    }
+    let mut bridge = Bridge { hub, session, translator, updates, out, commands, drops: HashMap::new(), reverted: false };
     bridge.say(json!({ "event": "init", "conversation_id": bridge.session.id }));
     let mut lines = input.lines();
     let mut announced = false;

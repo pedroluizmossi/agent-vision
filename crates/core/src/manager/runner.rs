@@ -1174,7 +1174,7 @@ impl Runner {
             let uuid = self.turn.message_id.clone().unwrap_or_else(|| Uuid::new_v4().to_string());
             // A mensagem lê as imagens anexadas do disco.
             let thread_id = handle.thread_id();
-            let line = off_runtime(|| adapters::live::turn_message(spec.agent, spec, &self.turn, &uuid, thread_id.as_deref()));
+            let line = off_runtime(|| adapters::live::turn_message(spec.agent, spec, &self.turn, &uuid, thread_id.as_deref(), &handle.commands()));
             if !handle.write(line) {
                 return Ok((TaskStatus::Failed, None, Some("a sessão viva fechou antes de receber a mensagem".into())));
             }
@@ -1629,7 +1629,7 @@ impl Runner {
         };
         let uuid = Uuid::new_v4().to_string();
         let thread_id = handle.thread_id();
-        let line = off_runtime(|| adapters::live::turn_message(spec.agent, &fit.spec, &fit.turn, &uuid, thread_id.as_deref()));
+        let line = off_runtime(|| adapters::live::turn_message(spec.agent, &fit.spec, &fit.turn, &uuid, thread_id.as_deref(), &handle.commands()));
         fit.controls.into_iter().for_each(|control| handle.adopt(control));
         if !handle.write(line) {
             return None;
@@ -1682,7 +1682,7 @@ impl Runner {
         }
         let Some(steer) = lt.unread_steer(adapters::live::keeps_queue(spec.agent)) else { return };
         let thread_id = handle.thread_id();
-        let line = off_runtime(|| adapters::live::turn_message(spec.agent, spec, &steer.turn, &steer.uuid, thread_id.as_deref()));
+        let line = off_runtime(|| adapters::live::turn_message(spec.agent, spec, &steer.turn, &steer.uuid, thread_id.as_deref(), &handle.commands()));
         handle.write(line);
         lt.awaiting = true;
         lt.closed = false;
@@ -1722,7 +1722,7 @@ impl Runner {
             let line = if steers {
                 adapters::live::steer_message(spec.agent, &turn, &uuid, thread_id.as_deref(), turn_id.as_deref())
             } else {
-                Some(adapters::live::turn_message(spec.agent, &spec, &turn, &uuid, thread_id.as_deref()))
+                Some(adapters::live::turn_message(spec.agent, &spec, &turn, &uuid, thread_id.as_deref(), &handle.commands()))
             };
             let Some(line) = line else { return false };
             controls.into_iter().for_each(|control| handle.adopt(control));

@@ -22,6 +22,7 @@ pub(crate) mod codex;
 pub(crate) mod omp;
 pub(crate) mod ops;
 
+pub use live::split_command;
 pub use ops::{McpServer, McpState};
 
 pub(crate) use claude::claude_limits;
@@ -336,6 +337,9 @@ pub fn build_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invoc
 }
 
 
+/// Quantos comandos de barra o `SessionStarted` guarda: a lista vai ao log.
+pub(crate) const MAX_COMMANDS: usize = 300;
+
 /// Estado mantido entre linhas de um mesmo processo.
 #[derive(Debug, Default)]
 pub struct ParseState {
@@ -365,6 +369,12 @@ pub struct ParseState {
     window: Option<u64>,
     /// O `Result` deste turno já saiu, na CLI que conta o fim dele em duas linhas (Oh My Pi).
     ended: bool,
+    /// A lista de comandos de barra que a última linha trouxe, para o dono do processo ([`live::SlashCommand`]).
+    pub(crate) commands: Option<Vec<live::SlashCommand>>,
+    /// O que um comando local do Oh My Pi escreveu até aqui (`/context`).
+    output: String,
+    /// A próxima saída de comando só repete o fim da compactação (Oh My Pi).
+    skip_output: bool,
 }
 
 impl ParseState {

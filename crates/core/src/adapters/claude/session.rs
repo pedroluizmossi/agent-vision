@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::adapters::live::SlashCommand;
 use crate::adapters::{CODE_MODE_ENV, Invocation, MCP_TOKEN_ENV, ParseState, Turn, parse_value};
 use crate::model::{AgentKind, EventKind, TaskSpec};
 
@@ -424,6 +425,16 @@ pub struct Line {
     pub frame: Option<Frame>,
 }
 
+/// Os comandos que a resposta do `initialize` lista: dela só eles saem, nunca a conta.
+fn commands_of(v: &Value) -> Option<Vec<SlashCommand>> {
+    let list = v["response"]["response"]["commands"].as_array().filter(|_| v["type"] == "control_response")?;
+    let read = |c: &Value| {
+        let command = SlashCommand::named(c["name"].as_str()?).described(&c["description"]);
+        Some(SlashCommand { skill: c["builtin"] != true, ..command })
+    };
+    Some(list.iter().filter_map(read).collect())
+}
+
 /// Lê uma linha da saída: um parse do JSON para os eventos ([`parse_value`], que também conta o formato em
 /// `state.tally`) e para o [`frame`]. Linha que não é JSON vira `EventKind::Raw`, como no modo por turno.
 pub fn read_line(line: &str, state: &mut ParseState) -> Line {
@@ -436,6 +447,9 @@ pub fn read_line(line: &str, state: &mut ParseState) -> Line {
     };
     track_foreground(&v, &mut state.foreground);
     state.running.claude_line(&v);
+    if let Some(commands) = commands_of(&v) {
+        state.commands = Some(commands);
+    }
     let frame = frame(&v);
     if let Some(Frame::BackgroundTasks(tasks)) = &frame {
         state.running.keep_tasks(tasks);

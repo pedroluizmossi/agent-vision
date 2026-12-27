@@ -176,8 +176,8 @@ import type {
 } from "@/bindings/core";
 import type { BenchmarkCache, BenchmarkTier, ModelBenchmark } from "@/bindings/core";
 export type { BenchmarkCache, BenchmarkTier, ModelBenchmark, UsageRecalculated };
-import type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
-export type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, PlanItem, PlanStatus, StopReason, ToolImage };
+import type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
+export type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage };
 import type { ProjectOrigin, PullReport } from "@/bindings/core";
 import type { Feature, McpServer, McpState, RewindPreview } from "@/bindings/core";
 export type { Feature, McpServer, McpState, RewindPreview };

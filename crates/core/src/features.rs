@@ -39,6 +39,7 @@ pub enum Feature {
     RewindConversation,
     RewindFiles,
     ForkConversation,
+    SlashCommands,
     ContextBreakdown,
     LiveEffort,
     ToBackground,
@@ -48,7 +49,7 @@ pub enum Feature {
 
 impl Feature {
     /// Na ordem da página.
-    pub const ALL: [Feature; 27] = [
+    pub const ALL: [Feature; 28] = [
         Feature::PartialAnswer,
         Feature::PartialThinking,
         Feature::ToolStart,
@@ -71,6 +72,7 @@ impl Feature {
         Feature::RewindConversation,
         Feature::RewindFiles,
         Feature::ForkConversation,
+        Feature::SlashCommands,
         Feature::ContextBreakdown,
         Feature::LiveEffort,
         Feature::ToBackground,
@@ -108,6 +110,7 @@ impl Feature {
             Feature::RewindConversation => "Voltar a conversa a uma mensagem",
             Feature::RewindFiles => "Voltar os arquivos a uma mensagem",
             Feature::ForkConversation => "Ramificar a conversa",
+            Feature::SlashCommands => "Comandos de barra e skills no campo da conversa (`/`)",
             Feature::ContextBreakdown => "O que ocupa o contexto, por parte",
             Feature::LiveEffort => "Trocar o esforço sem reabrir a CLI",
             Feature::ToBackground => "Mandar o comando em andamento para o segundo plano",
@@ -217,6 +220,7 @@ fn claude(feature: Feature) -> Answer {
         Feature::Subagents => answer(Native, "Nas tarefas, nos chats e nas sessões do terminal. Conferido com a 2.1.358."),
         Feature::Plan => answer(Native, "Pela ferramenta `update_plan` do agent-vision, sempre carregada: a da CLI fica atrás de uma busca que o agent não faz sozinho (conferido com a 2.1.358). Tarefa só leitura não a recebe."),
         Feature::RewindFiles => answer(Native, "Voltam os arquivos que as ferramentas de edição da CLI mudaram ou criaram, inteiros: uma edição sua neles desde então se perde. O que um comando mudou fica."),
+        Feature::SlashCommands => answer(Native, "Os embutidos, os do projeto e as skills. Os que só servem à TUI ficam de fora."),
         Feature::ContextBreakdown => answer(Available, "Controle `get_context_usage`. Respondeu na 2.1.357, com MCP, skills e o resto em separado."),
         Feature::LiveEffort => YES,
         Feature::ToBackground => answer(Native, "Também passa os subagents que seguram o turno. A CLI só aceita uns segundos depois de o comando começar."),
@@ -250,6 +254,7 @@ fn codex(feature: Feature) -> Answer {
         Feature::BlockingQuestion => answer(Available, "Pedido `item/tool/requestUserInput`, experimental. Não testado aqui."),
         Feature::SideQuestion => answer(Adapted, "A pergunta vai a uma cópia só leitura da conversa, que não é gravada."),
         Feature::RewindFiles => answer(Missing, "O `thread/revert` muda só o histórico: a descrição dele diz que os arquivos ficam como estão."),
+        Feature::SlashCommands => answer(Adapted, "`/compact`, `/review` e as skills, cada um pelo pedido próprio do `app-server`, só com a sessão viva. O `/review` e o `/compact` foram conferidos só até o turno abrir, sem resposta do modelo."),
         Feature::ContextBreakdown => UNKNOWN,
         Feature::LiveEffort => answer(Native, "Vale a partir do turno seguinte. No meio de um turno, a CLI depende de um recurso ainda em desenvolvimento."),
         Feature::ToBackground => answer(Adapted, "Uma mensagem curta entra no turno e pede para o agent seguir sem esperar o comando."),
@@ -287,6 +292,7 @@ fn omp(feature: Feature) -> Answer {
         Feature::SideQuestion => answer(Adapted, "A pergunta vai a outro processo, só leitura, sobre uma cópia temporária da sessão. É a mais demorada."),
         Feature::RewindConversation => answer(Adapted, "A CLI grava uma sessão nova até antes da mensagem, e a tarefa passa para ela. A antiga continua na lista de sessões."),
         Feature::RewindFiles => answer(Missing, "Voltar a conversa não mexe nos arquivos (conferido com a 19.8.6)."),
+        Feature::SlashCommands => answer(Native, "`/compact`, `/context`, `/usage`, as skills, os comandos em arquivo e os prompts de MCP, só com a sessão viva. Os que são código (`/review`) ficam de fora: podem abrir um diálogo que ninguém responde. Conferido com a 19.8.14."),
         Feature::ContextBreakdown => UNKNOWN,
         Feature::LiveEffort => YES,
         Feature::ToBackground => answer(Adapted, "Uma mensagem curta entra no turno e solta o comando. A CLI também o solta sozinha depois de 60 segundos."),
@@ -324,6 +330,7 @@ fn agy(feature: Feature) -> Answer {
         Feature::TerminalState => answer(Missing, "A ponte só vê as conversas que ela mesma abre."),
         Feature::SideQuestion => answer(Adapted, "A pergunta vai a uma cópia só leitura da conversa, apagada no fim."),
         Feature::RewindFiles => answer(Native, "Voltam os arquivos que as ferramentas de edição da CLI mudaram ou criaram, inteiros: uma edição sua neles desde então se perde. O que um comando mudou fica."),
+        Feature::SlashCommands => answer(Native, "Os da CLI (`/plan`, `/goal`...) e as skills, só com a sessão viva. O `/compact` não funciona por mensagem e fica de fora."),
         Feature::ContextBreakdown => UNKNOWN,
         Feature::LiveEffort => answer(Native, "O esforço escolhe a variante do modelo, que vai em cada mensagem."),
         Feature::ToBackground => answer(Missing, "A CLI não tem um pedido para isso, e nem precisa: ela espera um comando por até 10 segundos e o deixa em segundo plano."),

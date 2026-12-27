@@ -72,6 +72,8 @@ while IFS= read -r line; do
           note item/started '"item":{"type":"userMessage","id":"u1","clientId":"'"$uuid"'"}'
           usage; say 'li no meio'; finish completed ;;
       esac ;;
+    *'"method":"skills/list"'*) echo '{"id":"av-commands","result":{"data":[{"cwd":"/","skills":[{"name":"eco","path":"/s/eco/SKILL.md","enabled":true}],"errors":[]}]}}' ;;
+    *'"method":"thread/compact/start"'*) printf '{"id":"%s","result":{}}\n' "$id"; begin; note item/completed '"item":{"type":"contextCompaction","id":"x1"}'; finish completed ;;
     *'"method":"thread/settings/'*) printf '{"id":"%s","result":{}}\n' "$id" ;;
     *'"method":"turn/interrupt"'*) printf '{"id":"%s","result":{}}\n' "$id"; usage; finish interrupted ;;
     *backgroundTerminals*)
@@ -92,6 +94,9 @@ while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed 's/.*"id":"\([^"]*\)".*/\1/')
   ok() { printf '{"id":"%s","type":"response","command":"%s","success":true}\n' "$id" "$1"; }
   case "$line" in
+    *'"type":"get_available_commands"'*) printf '{"id":"%s","type":"response","command":"get_available_commands","success":true,"data":{"commands":[{"name":"compact","source":"builtin"},{"name":"skill:eco","source":"skill"}]}}\n' "$id" ;;
+    *'"id":"compact-'*) printf '{"id":"%s","type":"response","command":"prompt","success":true,"data":{"agentInvoked":false}}\n' "$id"
+      echo '{"type":"manual_compaction_start"}'; echo '{"type":"manual_compaction_end","aborted":false,"result":{"summary":"s","tokensBefore":900}}'; echo '{"type":"command_output","text":"Compactada"}' ;;
     *'"type":"get_state"'*) echo '{"type":"response","command":"get_state","success":true,"data":{"sessionId":"omp-1","model":{"id":"m"},"contextUsage":{"contextWindow":5000}}}' ;;
     *'"type":"prompt"'*)
       ok prompt; echo '{"type":"agent_start"}'
@@ -134,6 +139,7 @@ if [ -f "$ctl/sem-hub" ]; then hub '"type":"ready","error":"versão antiga"'; ex
 echo '{"event":"init","conversation_id":"agy-1"}'
 hub '"type":"ready"'
 hub '"type":"window","tokens":5000'
+hub '"type":"commands","commands":[{"name":"plan","description":"Planeja"}]'
 n=0
 step() { printf '{"event":"step_update","step_update":{%s}}\n' "$1"; }
 say() { step '"step_index":1,"step_type":"agent_response","state":"DONE","text":"'"$1"'","usage":{"input_tokens":100,"output_tokens":1}'; }
@@ -670,4 +676,33 @@ async fn a_espera_da_cli_falsa_termina_quando_a_pasta_de_controle_some() {
         .expect("a CLI ficou esperando um sinal que não pode mais chegar")
         .unwrap();
     assert!(status.success());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversa_ganha_os_comandos_da_cli_uma_vez() {
+    for (agent, first) in [(AgentKind::Codex, "compact"), (AgentKind::Omp, "compact"), (AgentKind::Agy, "plan")] {
+        let cli = Cli::new(agent);
+        let id = cli.submit("oi");
+        cli.settled(id, 1).await;
+        cli.mgr.send_message(id, "de novo".into()).unwrap();
+        cli.settled(id, 2).await;
+        let lists: Vec<Vec<String>> = cli.events(id).into_iter().filter_map(|e| match e { EventKind::SessionStarted { commands, command_details, .. } if !commands.is_empty() => { assert_eq!(command_details.len(), commands.len()); Some(commands) } _ => None }).collect();
+        assert_eq!(lists.len(), 1, "{agent:?}: {lists:?}");
+        assert_eq!(lists[0][0], first, "{agent:?}");
+    }
+}
+
+/// Também quando é o comando que abre o processo: a lista chega antes de a mensagem sair.
+#[tokio::test(flavor = "multi_thread")]
+async fn compact_compacta_e_fecha_o_turno_no_codex_e_no_oh_my_pi() {
+    for agent in [AgentKind::Codex, AgentKind::Omp] {
+        let cli = Cli::new(agent);
+        let id = cli.submit("/compact");
+        let task = cli.settled(id, 1).await;
+        assert_eq!(task.status, TaskStatus::Completed, "{agent:?}");
+        assert!(cli.events(id).iter().any(|e| matches!(e, EventKind::Compacted { .. })), "{agent:?}");
+        cli.mgr.send_message(id, "segue".into()).unwrap();
+        cli.settled(id, 2).await;
+        assert_eq!(results(&cli.events(id)), 2, "{agent:?}");
+    }
 }
