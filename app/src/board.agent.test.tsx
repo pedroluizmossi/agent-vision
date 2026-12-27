@@ -776,15 +776,15 @@ test("Shift+clique seleciona um intervalo do grupo e Concluir sai do modo", asyn
   expect(screen.getByRole("button", { name: "Selecionar" })).toBeTruthy();
 });
 
-test("mensagem em lote continua a conversa das tarefas paradas que têm sessão", async () => {
-  tasks = initialTasks.map((t) => (t.id === failed.id || t.id === completed.id ? { ...t, session_id: `s-${t.id}` } : t));
+test("mensagem em lote continua a conversa das tarefas paradas que podem seguir", async () => {
+  tasks = initialTasks.map((t) => (t.id === failed.id ? { ...t, session_id: `s-${t.id}` } : t));
   await openBoard();
   fireEvent.click(screen.getByRole("button", { name: "Selecionar" }));
   fireEvent.click(await screen.findByRole("checkbox", { name: "Selecionar testador" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "Selecionar revisor" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "Selecionar migrador" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "Selecionar antiga" }));
-  // A que roda e a que não tem sessão ficam de fora.
+  // A que falhou antes de abrir a sessão entra; a que roda e a que concluiu sem sessão ficam de fora.
   const button = bulkBar().getByRole("button", { name: "Mensagem 2" });
   const send = vi.spyOn(api, "sendMessage").mockImplementation(async (id) => makeTask(id, "queued"));
   const success = vi.spyOn(toast, "success");
@@ -797,7 +797,7 @@ test("mensagem em lote continua a conversa das tarefas paradas que têm sessão"
   fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
   await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
   expect(send).toHaveBeenCalledWith(failed.id, "rode os testes");
-  expect(send).toHaveBeenCalledWith(completed.id, "rode os testes");
+  expect(send).toHaveBeenCalledWith(retriedFailure.id, "rode os testes");
   await waitFor(() => expect(success).toHaveBeenCalledWith("2 tarefas continuaram"));
 });
 
