@@ -145,7 +145,7 @@ export function ConversationNavigator({ task, tree, messages, running, viewport,
   return (
     <div className="pointer-events-none absolute inset-0 z-[1]">
       {mode !== "off" && (
-        <ConversationIndex viewport={viewport} compact={mode === "compact"} entries={entries} current={current}
+        <ConversationIndex viewport={viewport} messages={messages} compact={mode === "compact"} entries={entries} current={current}
           found={query.trim() ? new Set(found) : null} newFrom={newFrom} onOpen={openEntry} />
       )}
       {find && <ConversationFind query={find.query} onQuery={search} at={at} total={found.length} onStep={step} onClose={closeFind} focus={find.focus} />}

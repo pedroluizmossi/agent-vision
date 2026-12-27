@@ -6,6 +6,8 @@ import { asksUser } from "./asked-question";
 import { taskName } from "./task-name";
 import { hasOpenPermission, messageText, metadataOf, turnOf } from "./transcript";
 
+export type IndexNote = "approved" | "approvedFailed" | "denied" | "expired" | "answer";
+
 /** Uma linha do índice da conversa: um pedido, um turno que o agent abriu sozinho ou uma subtarefa. */
 export interface IndexEntry {
   key: string;
@@ -19,16 +21,41 @@ export interface IndexEntry {
   status: TaskStatus | null;
   /** Espera uma resposta do usuário. */
   asking: boolean;
+  /** Quando começou, em milissegundos; `NaN` sem data. */
+  at: number;
+  /** O pedido foi escrito pelo daemon a partir de um clique: `text` traz só o que interessa. */
+  note?: IndexNote;
+  /** Quantas subtarefas entregaram resultado, numa linha `delivery`. */
+  results?: number;
   task?: Task;
 }
 
-const firstLine = (text: string) => text.split("\n").map((line) => line.trim()).find((line) => line && !line.startsWith(">"))
-  ?? text.trim().replace(/^>\s*/, "").split("\n")[0]!;
+/** Símbolos de fontes de terminal (Nerd Fonts), que viram quadradinhos fora dele. */
+const PRIVATE_USE = /[\uE000-\uF8FF\u{F0000}-\u{10FFFD}]/gu;
 
-function requestText(message: UIMessage): string {
+function firstLine(text: string): string {
+  const lines = text.replace(PRIVATE_USE, "").split("\n").map((line) => line.trim().replace(/\s{2,}/g, " "));
+  const own = lines.filter((line) => line && !line.startsWith(">"));
+  return own.find((line) => /[\p{L}\p{N}]/u.test(line)) ?? own[0] ?? lines.find(Boolean)?.replace(/^>\s*/, "") ?? "";
+}
+
+/** Os textos que o daemon escreve no lugar do usuário (`assistant::outcome_message` e `manager/questions.rs`). */
+const NOTES: readonly [IndexNote, RegExp][] = [
+  ["approved", /^\[agent-vision\] O usuário aprovou: (.+?)\.?(?:\n|$)/],
+  ["approvedFailed", /^\[agent-vision\] O usuário aprovou, mas a execução falhou: (.+?)\.?(?:\n|$)/],
+  ["denied", /^\[agent-vision\] O usuário recusou: (.+?)\.(?: Não tente de novo sem ele pedir\.)?(?:\n|$)/],
+  ["expired", /^\[agent-vision\] O pedido venceu sem resposta do usuário: (.+?)\.?(?:\n|$)/],
+  ["answer", /^Resposta à pergunta #\d+ \("[\s\S]*?"\): ([\s\S]+)/],
+];
+
+function requestText(message: UIMessage): Pick<IndexEntry, "text" | "note"> {
   const text = messageText(message);
-  const note = agentNotes(text)?.[0];
-  return firstLine((note?.kind === "message" ? note.body : note ? note.from : text).slice(0, 2000)).slice(0, 200);
+  for (const [note, pattern] of NOTES) {
+    const found = pattern.exec(text)?.[1];
+    if (found) return { note, text: firstLine(found.slice(0, 2000)).slice(0, 200) };
+  }
+  const agent = agentNotes(text)?.[0];
+  return { text: firstLine((agent?.kind === "message" ? agent.body : agent ? agent.from : text).slice(0, 2000)).slice(0, 200) };
 }
 
 const time = (value: Date | string | undefined) => (value ? new Date(value).getTime() : NaN);
@@ -40,17 +67,24 @@ export function conversationIndex(
   tree: readonly Task[],
   running: boolean,
 ): IndexEntry[] {
-  const turns: (IndexEntry & { at: number })[] = [];
+  const turns: IndexEntry[] = [];
+  const names = new Map(tree.map((other) => [other.id, taskName(other)]));
   for (const message of messages) {
     const meta = metadataOf(message);
     let entry = turns.at(-1);
     const alone = message.role !== "user" && (meta?.deliveries || meta?.cliTurn);
     if (message.role === "user" || alone || !entry) {
       entry = {
-        key: message.id, message: message.id, messages: [], text: message.role === "user" ? requestText(message) : "",
+        key: message.id, message: message.id, messages: [], text: "",
         kind: message.role === "user" ? "request" : meta?.deliveries ? "delivery" : "agent",
         status: null, asking: false, at: time(message.createdAt),
       };
+      if (message.role === "user") Object.assign(entry, requestText(message));
+      else if (meta?.deliveries) {
+        const from = new Set(meta.deliveries.map((item) => item.child));
+        entry.results = from.size;
+        entry.text = [...from].flatMap((id) => names.get(id) ?? []).join(", ");
+      }
       turns.push(entry);
     }
     entry.messages.push(message.id);
@@ -67,14 +101,21 @@ export function conversationIndex(
   const out: IndexEntry[] = [];
   const children = tree.filter((other) => other.parent_id === task.id)
     .sort((a, b) => time(a.created_at) - time(b.created_at));
-  turns.forEach(({ at: _, ...entry }, index) => {
-    out.push(entry);
+  turns.forEach((entry, index) => {
+    const before = out.at(-1);
+    // Entregas seguidas são uma linha só: o que muda de uma para a outra é a subtarefa.
+    if (entry.kind === "delivery" && before?.kind === "delivery") {
+      out[out.length - 1] = {
+        ...before, messages: [...before.messages, ...entry.messages], status: entry.status, asking: before.asking || entry.asking,
+        results: (before.results ?? 0) + (entry.results ?? 0), text: [before.text, entry.text].filter(Boolean).join(", "),
+      };
+    } else out.push(entry);
     const next = turns[index + 1]?.at ?? Infinity;
     while (children.length > 0 && (!(time(children[0]!.created_at) >= next) || index === turns.length - 1)) {
       const child = children.shift()!;
       out.push({
         key: `task-${child.id}`, message: entry.message, messages: [], kind: "subtask", text: taskName(child),
-        status: child.status, asking: asksUser(child), task: child,
+        status: child.status, asking: asksUser(child), at: time(child.created_at), task: child,
       });
     }
   });
@@ -104,6 +145,18 @@ export function fold(text: string): string {
 
 /** O texto como a pessoa o lê: sem as marcas do Markdown que somem na tela. */
 const readable = (text: string) => text.replace(/\]\([^)\s]*\)/g, "").replace(/\*\*|__|`|\[|^#{1,6} /gm, "");
+
+/** O que a prévia de uma linha mostra: o pedido e o começo da conclusão, que é o último texto da resposta. */
+export function entryPreview(entry: IndexEntry, messages: ReadonlyArray<UIMessage>): { request: string; reply: string } {
+  const clip = (text: string) => readable(panelsAsText(text)).replace(PRIVATE_USE, "").trim().slice(0, 600);
+  if (entry.task) return { request: entry.text, reply: clip(entry.task.summary ?? "") };
+  const own = messages.filter((message) => entry.messages.includes(message.id));
+  const asked = own.find((message) => message.role === "user");
+  const written = own.filter((message) => message.role === "assistant")
+    .flatMap((message) => message.parts.flatMap((part) => (part.type === "text" && part.content.trim() ? part.content : [])));
+  const plain = asked && !entry.note && !agentNotes(messageText(asked));
+  return { request: plain ? clip(messageText(asked)) : entry.text, reply: clip(written.at(-1) ?? "") };
+}
 
 const folded = new WeakMap<UIMessage, string>();
 

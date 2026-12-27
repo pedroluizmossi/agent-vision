@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task, type TaskEvent } from "@/api";
-import { indexRoom } from "@/components/ConversationIndex";
+import { indexRoom, overList } from "@/components/ConversationIndex";
 import { createAppRouter } from "@/router";
 import { keys } from "@/lib/daemon/cache";
 import { loadUserSettings } from "@/lib/user-settings";
@@ -164,4 +164,21 @@ test("a lista só aparece onde cabe ao lado da coluna", () => {
   expect(indexRoom(1480, 896)).toMatchObject({ kind: "list" });
   expect(indexRoom(1200, 896)).toEqual({ kind: "ticks" });
   expect(indexRoom(400, 400)).toEqual({ kind: "none" });
+});
+
+test("aberta por cima, a lista só esconde o fundo quando cobre o texto", () => {
+  expect(overList(1700, 896)).toEqual({ width: 340, covers: false });
+  expect(overList(1440, 896)).toEqual({ width: 292, covers: false });
+  expect(overList(1200, 896)).toEqual({ width: 340, covers: true });
+});
+
+test("o mouse abre a lista depois de um instante e Esc a fecha", async () => {
+  open();
+  const nav = await index();
+  fireEvent.pointerEnter(nav, { pointerType: "mouse" });
+  expect(within(nav).queryByRole("button", { name: /abre o PR/ })).toBeNull();
+  const row = await within(nav).findByRole("button", { name: /abre o PR/ });
+  expect(row.getAttribute("title")).toBeNull();
+  fireEvent.keyDown(row, { key: "Escape" });
+  await waitFor(() => expect(within(nav).queryByRole("button", { name: /abre o PR/ })).toBeNull());
 });
