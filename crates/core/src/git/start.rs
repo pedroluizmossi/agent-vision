@@ -388,7 +388,7 @@ impl Refs {
         for (branch, kind) in repo.branches(None).into_iter().flatten().flatten() {
             let Ok(tip) = branch.get().peel_to_commit().map(|c| c.id()) else { continue };
             // Fora do UTF-8, é uma branch qualquer.
-            let full = branch.name().ok().flatten().unwrap_or_default().to_owned();
+            let full = branch.name().ok().unwrap_or_default().to_owned();
             let name = match kind {
                 BranchType::Local => full.as_str(),
                 BranchType::Remote => full.split_once('/').map_or("", |(_, name)| name),

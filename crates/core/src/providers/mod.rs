@@ -264,7 +264,7 @@ pub fn detect(path: &Path) -> anyhow::Result<Option<Remote>> {
         Err(e) => return Err(e.into()),
     };
     let names = repo.remotes()?;
-    let mut names: Vec<&str> = names.iter().filter_map(|name| name.ok().flatten()).collect();
+    let mut names: Vec<&str> = names.iter().filter_map(|name| name.ok()).collect();
     names.sort_by_key(|name| match *name {
         "origin" => 0,
         "upstream" => 1,

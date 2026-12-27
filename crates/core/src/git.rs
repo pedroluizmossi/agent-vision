@@ -115,7 +115,7 @@ fn inspect_status(
         && let Ok(local) = repo.find_branch(name, BranchType::Local)
         && let Ok(remote) = local.upstream()
     {
-        upstream = remote.name().ok().flatten().map(str::to_owned);
+        upstream = remote.name().ok().map(str::to_owned);
         if let Some(target) = remote.get().target() {
             (ahead, behind) = repo.graph_ahead_behind(commit.id(), target)?;
         }
@@ -150,7 +150,7 @@ fn inspect_status(
                 prefix.push('/');
             }
         }
-        let mut options = StatusOptions::new();
+        let mut options = status_options();
         options
             .include_untracked(true)
             .recurse_untracked_dirs(paths.is_some())
@@ -367,9 +367,24 @@ pub fn create_worktree(cwd: &Path, dest: &Path, id: &str) -> Result<TaskWorktree
     })
 }
 
+/// Opções de status que só leem. Sem isto, a libgit2 regrava o índice do repositório ao conferir a pasta e
+/// disputa a trava dele com o git do agent ou do usuário.
+fn status_options() -> StatusOptions {
+    let mut options = StatusOptions::new();
+    options.update_index(false);
+    options
+}
+
+/// Opções de diff que só leem, pelo mesmo motivo de [`status_options`].
+pub(crate) fn diff_options() -> DiffOptions {
+    let mut options = DiffOptions::new();
+    options.update_index(false);
+    options
+}
+
 /// Opções de diff que trazem os arquivos novos (com o conteúdo) e as pastas novas inteiras.
 fn untracked_options() -> DiffOptions {
-    let mut options = DiffOptions::new();
+    let mut options = diff_options();
     options.include_untracked(true).recurse_untracked_dirs(true).show_untracked_content(true);
     options
 }
@@ -476,7 +491,7 @@ fn current_tree(repo: &Repository) -> Result<Oid, GitError> {
 /// Repositórios git criados dentro da pasta de `repo` sem serem submódulos dele, com a barra no fim.
 fn nested_repositories(repo: &Repository) -> Result<Vec<String>, GitError> {
     let root = repo.workdir().unwrap_or(Path::new(""));
-    let mut options = StatusOptions::new();
+    let mut options = status_options();
     options.include_untracked(true).recurse_untracked_dirs(true).include_ignored(false).no_refresh(true);
     Ok(repo
         .statuses(Some(&mut options))?
@@ -582,7 +597,7 @@ pub fn working_changes(path: &Path) -> Result<Option<TaskReview>, GitError> {
     let tree = repo.head().and_then(|h| h.peel_to_tree()).ok();
     let mut options = untracked_options();
     if !prefix.is_empty() {
-        options.pathspec(format!("{prefix}/")).disable_pathspec_match(true);
+        options.pathspec(format!("{prefix}/"))?.disable_pathspec_match(true);
     }
     let diff = repo.diff_tree_to_workdir_with_index(tree.as_ref(), Some(&mut options))?;
     let mut review = summarize(diff, target_branch)?;
@@ -780,7 +795,7 @@ pub(crate) fn carry(from: &TaskWorktree, into: &TaskWorktree, summary: &str) -> 
 /// Se `into` já tem todo o trabalho de `from`: nada solto na pasta, e o último commit dela está na branch de `into`.
 pub(crate) fn contains_work(into: &TaskWorktree, from: &TaskWorktree) -> Result<Option<Oid>, GitError> {
     let repo = Repository::open(&from.path)?;
-    let mut options = StatusOptions::new();
+    let mut options = status_options();
     options.include_untracked(true).include_ignored(false).no_refresh(true);
     if !repo.statuses(Some(&mut options))?.is_empty() {
         return Ok(None);
@@ -955,7 +970,7 @@ pub fn merge_check(wt: &TaskWorktree) -> Result<MergeCheck, GitError> {
         .flat_map(|d| [d.old_file().path().map(Path::to_path_buf), d.new_file().path().map(Path::to_path_buf)])
         .flatten()
         .collect();
-    let mut options = StatusOptions::new();
+    let mut options = status_options();
     options.include_untracked(true).recurse_untracked_dirs(true).include_ignored(false).no_refresh(true);
     for status in project.statuses(Some(&mut options))?.iter() {
         if let Ok(path) = status.path()
@@ -1029,14 +1044,14 @@ pub fn file_index(path: &Path) -> anyhow::Result<(Vec<String>, bool)> {
             files.insert(rel.to_owned());
         }
     }
-    let mut options = StatusOptions::new();
+    let mut options = status_options();
     options
         .include_untracked(true)
         .recurse_untracked_dirs(true)
         .include_ignored(false)
         .exclude_submodules(true);
     if !prefix.is_empty() {
-        options.pathspec(&prefix);
+        options.pathspec(&prefix)?;
     }
     for status in repo.statuses(Some(&mut options))?.iter() {
         if status.status().contains(git2::Status::WT_NEW)
@@ -1224,7 +1239,7 @@ pub(crate) fn pull_from_mirror(path: &Path, mirror: &Path, busy: bool) -> anyhow
     if report.behind == 0 {
         return Ok(report);
     }
-    let mut status = StatusOptions::new();
+    let mut status = status_options();
     status.include_untracked(false).include_ignored(false).exclude_submodules(true);
     report.kept = if busy {
         Some(PullKept::Busy)
@@ -1287,7 +1302,7 @@ fn keep_shallow(repo: &Repository, mirror: &Path) -> anyhow::Result<()> {
 /// nenhuma branch do remoto tem. `None`: nada.
 pub(crate) fn unsaved_work(path: &Path) -> anyhow::Result<Option<&'static str>> {
     let mut repo = Repository::open(path)?;
-    let mut status = StatusOptions::new();
+    let mut status = status_options();
     status.include_untracked(true).include_ignored(false);
     if !repo.statuses(Some(&mut status))?.is_empty() {
         return Ok(Some("há mudanças não commitadas"));
@@ -1353,6 +1368,25 @@ mod tests {
         assert_eq!(distance_to(&dir, "").unwrap(), None);
         let outside = temp_dir("distance-outside");
         assert_eq!(distance_to(&outside, short).unwrap(), None);
+    }
+
+    #[test]
+    fn ler_o_estado_e_o_diff_nao_regrava_o_indice() {
+        let dir = temp_dir("read-only-index");
+        let repo = Repository::init(&dir).unwrap();
+        commit(&repo, "a.txt", "1", "primeiro");
+        // Mesmo conteúdo com outra data: é quando a libgit2 atualizaria o índice por conta própria.
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        fs::File::options().write(true).open(dir.join("a.txt")).unwrap().set_modified(old).unwrap();
+        let index = || fs::read(repo.path().join("index")).unwrap();
+        let before = index();
+        inspect_within(&dir, None).unwrap().unwrap();
+        assert_eq!(index(), before, "status");
+        let tree = repo.head().unwrap().peel_to_tree().unwrap();
+        let diff = repo.diff_tree_to_workdir_with_index(Some(&tree), Some(&mut untracked_options())).unwrap();
+        assert_eq!(diff.deltas().len(), 0);
+        assert_eq!(index(), before, "diff");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -5,7 +5,7 @@ use std::io::Read;
 use std::path::Path;
 
 use anyhow::{Context, anyhow};
-use git2::{Delta, DiffOptions, FileMode, Oid, Repository};
+use git2::{Delta, FileMode, Oid, Repository};
 
 use super::clip_chars;
 use crate::model::{TaskWorktree, WorktreeState};
@@ -54,7 +54,7 @@ fn valid_path(path: &str) -> bool {
 /// Os arquivos que a tarefa mudou em relação a `start`, o commit de onde ela parte (`git::start_point`). Worktree ativa: a pasta, com
 /// arquivos novos e mudanças sem commit; mesclada: o commit mesclado. Descartada: erro.
 pub fn changed_files(wt: &TaskWorktree, start: Oid) -> Result<Vec<ChangedFile>, PublishError> {
-    let mut options = DiffOptions::new();
+    let mut options = crate::git::diff_options();
     options.include_untracked(true).recurse_untracked_dirs(true);
     let (repo, merged) = match wt.state {
         WorktreeState::Active => (Repository::open(&wt.path).context("abrir a worktree da tarefa")?, None),

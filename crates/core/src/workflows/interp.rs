@@ -29,7 +29,7 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use git2::{DiffFormat, DiffOptions, DiffStatsFormat, Repository};
+use git2::{DiffFormat, DiffStatsFormat, Repository};
 
 /// Teto do texto de `git.diff` e de `git.diff_stat`; o que passa é cortado com um aviso no fim.
 pub const MAX_GIT_BYTES: usize = 256 * 1024;
@@ -557,7 +557,7 @@ fn git_facts(dir: &Path, max: usize) -> Result<GitFacts, String> {
     let fail = |e: git2::Error| format!("não deu para ler o git do projeto: {}", e.message());
     let repo = Repository::discover(dir).map_err(|_| "a pasta do projeto não está num repositório git".to_owned())?;
     let tree = repo.head().and_then(|h| h.peel_to_tree()).ok();
-    let mut options = DiffOptions::new();
+    let mut options = crate::git::diff_options();
     options.include_untracked(true).recurse_untracked_dirs(true).show_untracked_content(true);
     let diff = repo.diff_tree_to_workdir_with_index(tree.as_ref(), Some(&mut options)).map_err(fail)?;
     let stat = diff.stats().and_then(|s| s.to_buf(DiffStatsFormat::FULL, 80)).map_err(fail)?;
