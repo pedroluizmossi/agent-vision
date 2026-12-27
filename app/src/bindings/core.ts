@@ -708,6 +708,15 @@ last: ActiveLine | null, };
 export type CliSubagentState = "running" | "completed" | "failed" | "stopped";
 
 /**
+ * Um comando de barra ou uma skill, para o menu do campo da conversa.
+ */
+export type CommandDetail = { name: string, skill: boolean, 
+/**
+ * Nas palavras da CLI, encurtada.
+ */
+description?: string, };
+
+/**
  * Como a ligação entre as pontas foi feita.
  */
 export type CommsConfidence = "exact" | "inferred" | "unresolved";
@@ -1106,7 +1115,11 @@ answers?: { [key in string]: string }, } | { "type": "session_started", session_
  * Os comandos de barra que a CLI aceita nesta sessão (comandos embutidos, do projeto e skills, sem a
  * barra), quando ela informa: o campo da conversa os oferece ao digitar `/`.
  */
-commands?: Array<string>, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
+commands?: Array<string>, 
+/**
+ * O que a CLI diz de cada comando. Vem uma vez por processo, e não a cada turno: as descrições pesam no log.
+ */
+command_details?: Array<CommandDetail>, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).
@@ -1153,7 +1166,7 @@ export type FailureKind = "rate_limit" | "auth" | "network" | "context" | "timeo
 /**
  * Um recurso do agent-vision que depende da CLI.
  */
-export type Feature = "partial_answer" | "partial_thinking" | "tool_start" | "plan" | "send_now" | "stop_command" | "background" | "turn_usage" | "context_percent" | "retry" | "choices_at_turn_end" | "registered_question" | "blocking_question" | "read_only_tools" | "login_check" | "subagents" | "terminal_state" | "mcp_status" | "side_question" | "rewind_conversation" | "rewind_files" | "fork_conversation" | "context_breakdown" | "live_effort" | "to_background" | "background_output" | "stop_background";
+export type Feature = "partial_answer" | "partial_thinking" | "tool_start" | "plan" | "send_now" | "stop_command" | "background" | "turn_usage" | "context_percent" | "retry" | "choices_at_turn_end" | "registered_question" | "blocking_question" | "read_only_tools" | "login_check" | "subagents" | "terminal_state" | "mcp_status" | "side_question" | "rewind_conversation" | "rewind_files" | "fork_conversation" | "slash_commands" | "context_breakdown" | "live_effort" | "to_background" | "background_output" | "stop_background";
 
 export type FileChange = "added" | "modified" | "deleted" | "renamed";
 
@@ -2009,7 +2022,12 @@ enabled: boolean,
 /**
  * Já vem com o app.
  */
-official: boolean, cli: ProviderCli | null, work_items: ItemFeatures, rules: UrlRules, };
+official: boolean, 
+/**
+ * O assistente, no nível total, abre e atualiza sem o clique o pull request do que ele delegou. É a configuração
+ * `auto_pulls` do plugin, e só um oficial a tem: um de fora sempre pede o clique.
+ */
+auto_pulls: boolean, cli: ProviderCli | null, work_items: ItemFeatures, rules: UrlRules, };
 
 /**
  * A CLI que guarda o login do serviço, quando o provedor usa uma.
@@ -3105,7 +3123,11 @@ answers?: { [key in string]: string }, } | { "type": "session_started", session_
  * Os comandos de barra que a CLI aceita nesta sessão (comandos embutidos, do projeto e skills, sem a
  * barra), quando ela informa: o campo da conversa os oferece ao digitar `/`.
  */
-commands?: Array<string>, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
+commands?: Array<string>, 
+/**
+ * O que a CLI diz de cada comando. Vem uma vez por processo, e não a cada turno: as descrições pesam no log.
+ */
+command_details?: Array<CommandDetail>, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", 
 /**
  * Liga a chamada ao seu resultado. `None` quando a CLI não fornece
  * ou quando a ação já chega concluída (ex.: `file_change` do Codex).

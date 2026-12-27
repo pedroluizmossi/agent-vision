@@ -5,8 +5,10 @@ import { useTranslation } from "react-i18next";
 import { LoaderCircleIcon, SquareTerminalIcon } from "lucide-react";
 import { CodeBlock, CodeBlockCopyButton, CodeBlockDownloadButton, type CustomRenderer, type CustomRendererProps } from "streamdown";
 import { toast } from "@ui-sdk/react/toast";
-import { useSystem } from "@/lib/daemon";
-import { hiddenCharacter, isUnfinished, runsInShell, SHELL_LANGUAGES, WINDOWS_LANGUAGES } from "@/lib/run-command";
+import { useDaemonShell } from "@/lib/daemon";
+import {
+  hiddenCharacter, isUnfinished, PLAIN, PLAIN_COMMAND, remarkPlainCommands, runsInShell, SHELL_LANGUAGES, WINDOWS_LANGUAGES, withoutLooseFence,
+} from "@/lib/run-command";
 import { useRunInTerminal } from "@/lib/terminals";
 import { AgentImageTask } from "./AgentImage";
 import { Markdown } from "./Content";
@@ -17,26 +19,36 @@ export const RunFolder = createContext<string | null>(null);
 const AnswerText = createContext("");
 
 // Fora do componente: a identidade não muda, senão o Streamdown refaz tudo a cada render.
-const renderers: CustomRenderer[] = [{ language: [...SHELL_LANGUAGES, ...WINDOWS_LANGUAGES], component: CommandBlock }];
+const renderers: CustomRenderer[] = [{ language: [...SHELL_LANGUAGES, ...WINDOWS_LANGUAGES, PLAIN, PLAIN_COMMAND], component: CommandBlock }];
+const extraRemark = [remarkPlainCommands];
 
-/** O Markdown de uma resposta do agent. O resto da conversa (pedidos, entregas, prévias) usa o [`Markdown`] comum. */
-export function AnswerMarkdown(props: Omit<ComponentProps<typeof Markdown>, "renderers">) {
+/**
+ * O Markdown de uma resposta do agent. O resto da conversa (pedidos, entregas, prévias) usa o [`Markdown`] comum.
+ * `arriving`: o texto ainda não chegou inteiro.
+ */
+export function AnswerMarkdown({ arriving = false, ...props }: Omit<ComponentProps<typeof Markdown>, "renderers" | "extraRemark"> & { arriving?: boolean }) {
   const folder = useContext(RunFolder);
-  return <AnswerText value={folder ? props.text : ""}><Markdown {...props} renderers={folder ? renderers : undefined} /></AnswerText>;
+  return (
+    <AnswerText value={folder ? props.text : ""}>
+      <Markdown {...props} text={folder && arriving ? withoutLooseFence(props.text) : props.text}
+        renderers={folder ? renderers : undefined} extraRemark={folder ? extraRemark : undefined} />
+    </AnswerText>
+  );
 }
 
 /** O segundo clique de um duplo pode chegar depois da resposta, que é rápida num terminal já aberto. */
 const HOLD_MS = 600;
 
-/** O mesmo bloco que o Streamdown monta, com um botão a mais. */
-function CommandBlock({ code, language, isIncomplete, meta }: CustomRendererProps) {
+/** O mesmo bloco que o Streamdown monta, com um botão a mais. O sem linguagem aparece, copia e baixa como sem linguagem. */
+function CommandBlock({ code, language: found, isIncomplete, meta }: CustomRendererProps) {
+  const language = found === PLAIN || found === PLAIN_COMMAND ? "" : found;
   const startLine = Number(/startLine=(\d+)/.exec(meta ?? "")?.[1]) || undefined;
   return (
-    <CodeBlock className={`language-${language}`} code={code} language={language} isIncomplete={isIncomplete}
+    <CodeBlock className={language && `language-${language}`} code={code} language={language} isIncomplete={isIncomplete}
       startLine={startLine} lineNumbers={!/\bnoLineNumbers\b/.test(meta ?? "")}>
       <CodeBlockDownloadButton code={code} language={language} />
       <CodeBlockCopyButton />
-      <RunButton code={code} language={language} incomplete={isIncomplete} />
+      <RunButton code={code} language={found} incomplete={isIncomplete} />
     </CodeBlock>
   );
 }
@@ -45,7 +57,7 @@ function RunButton({ code, language, incomplete }: { code: string; language: str
   const { t } = useTranslation();
   const folder = useContext(RunFolder);
   const text = useContext(AnswerText);
-  const shell = useSystem(WINDOWS_LANGUAGES.includes(language)).data?.shell_kind;
+  const shell = useDaemonShell(language === PLAIN_COMMAND || WINDOWS_LANGUAGES.includes(language))?.kind;
   const runInTerminal = useRunInTerminal(useContext(AgentImageTask) ?? "");
   const [opening, setOpening] = useState(false);
   // O segundo clique também pode chegar antes de o estado mudar.

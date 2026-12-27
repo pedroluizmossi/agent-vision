@@ -127,6 +127,10 @@ pub struct ProviderInfo {
     /// Já vem com o app.
     #[serde(default)]
     pub official: bool,
+    /// O assistente, no nível total, abre e atualiza sem o clique o pull request do que ele delegou. É a configuração
+    /// `auto_pulls` do plugin, e só um oficial a tem: um de fora sempre pede o clique.
+    #[serde(default)]
+    pub auto_pulls: bool,
     #[serde(default)]
     pub cli: Option<ProviderCli>,
     #[serde(default)]

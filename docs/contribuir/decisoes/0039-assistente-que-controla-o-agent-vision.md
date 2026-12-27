@@ -62,6 +62,10 @@ shell, lê ou grava arquivos ou mexe na configuração do daemon fica fora da ta
    ali quem executa é a resposta do usuário, numa rota do token mestre, como no "propõe e o usuário salva" do
    `service_propose`. Mensagem e cancelamento sem clique valem só nas tarefas que a conversa delegou
    (`assistant.from`); nas outras, pedem o clique. Uma conversa do assistente nunca é alvo de outra.
+   *Revisto em 2026-12-27.* Abrir e atualizar pull request passou para a segunda classe, como exceção à regra das rotas:
+   no nível total, executa sem o clique quando a conversa delegou a tarefa e o plugin oficial do provedor tem `auto_pulls`
+   ligado (o padrão). O clique protegia pouco: no total, a sessão já roda `gh pr create`. A escolha é do plugin, só o token
+   mestre a muda, e o assistente nunca refaz o branch. Um plugin de fora não tem a opção e sempre pede o clique.
 4. **Dois níveis, e o padrão é o total.** O nível é uma configuração do daemon (`settings`), mudada só com o
    token mestre, em Configurações; cada conversa pode ser baixada para "perguntar" ou devolvida ao padrão.
    Na primeira vez que o assistente abre, o app diz o que o nível total libera e onde mudar.

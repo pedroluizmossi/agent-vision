@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use crate::adapters::claude::session::{self, Control, Line, Reconcile};
 use crate::adapters::codex::CodexLiveState;
 use crate::adapters::{Invocation, ParseState, Turn, agy, claude, codex, omp};
-use crate::model::{AgentKind, CacheTtl, TaskSpec};
+use crate::model::{AgentKind, CacheTtl, CommandDetail, TaskSpec};
 
 /// Invocação para abrir o processo de sessão viva do `spec.agent` (sempre com `stdin` vazio e aberto). `bridge`: o `av`, que
 /// serve de ponte para o Antigravity; sem ele, essa CLI não tem sessão viva (`Manager::live_enabled`). `attachments`: a pasta
@@ -99,19 +99,87 @@ pub(crate) fn reconcile_effort(agent: AgentKind, current: &Invocation, next: &In
     }
 }
 
-/// Monta a linha NDJSON de entrada para iniciar um turno na sessão viva.
+/// Um comando de barra que a sessão aceita, sem a barra. O campo da conversa os oferece, e só um deles sai da mensagem como
+/// comando: qualquer outro texto com `/` na frente é para o modelo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SlashCommand {
+    pub name: String,
+    /// O arquivo da skill, na CLI que o pede de volta (Codex).
+    pub path: Option<String>,
+    pub skill: bool,
+    pub description: Option<String>,
+}
+
+/// Maior descrição guardada: ela aparece numa linha do menu, e a de uma skill pode ter parágrafos.
+const MAX_DESCRIPTION: usize = 200;
+
+impl SlashCommand {
+    pub(crate) fn named(name: impl Into<String>) -> Self {
+        Self { name: name.into(), path: None, skill: false, description: None }
+    }
+
+    /// Com a descrição da CLI, numa linha só.
+    pub(crate) fn described(self, description: &serde_json::Value) -> Self {
+        let words = description.as_str().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut text: String = words.chars().take(MAX_DESCRIPTION).collect();
+        if text.len() < words.len() {
+            text.push('…');
+        }
+        Self { description: Some(text).filter(|t| !t.is_empty()), ..self }
+    }
+
+    pub(crate) fn detail(&self) -> CommandDetail {
+        CommandDetail { name: self.name.clone(), skill: self.skill, description: self.description.clone() }
+    }
+}
+
+/// O nome e o resto de um texto que começa como um comando (`/compact foco`), e não como um caminho (`/home/x`).
+pub fn split_command(text: &str) -> Option<(&str, &str)> {
+    let text = text.trim_start().strip_prefix('/')?;
+    let (name, rest) = text.split_at(text.find(char::is_whitespace).unwrap_or(text.len()));
+    let valid = !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | ':' | '.' | '-'));
+    valid.then(|| (name, rest.trim()))
+}
+
+/// O comando de `known` que abre `text`, com o resto do texto.
+pub(crate) fn command_of<'a, 't>(known: &'a [SlashCommand], text: &'t str) -> Option<(&'a SlashCommand, &'t str)> {
+    let (name, rest) = split_command(text)?;
+    Some((known.iter().find(|c| c.name == name)?, rest))
+}
+
+/// A CLI diz os nomes no começo de cada turno (`init`): do que ela contou na abertura, só valem as descrições.
+pub(crate) fn names_every_turn(agent: AgentKind) -> bool {
+    agent == AgentKind::ClaudeCode
+}
+
+/// O id do pedido da lista de comandos.
+pub(crate) const COMMANDS_ID: &str = "av-commands";
+
+/// O pedido da lista de comandos, na CLI que não a manda sozinha.
+pub(crate) fn commands_line(agent: AgentKind, cwd: &str) -> Option<String> {
+    match agent {
+        AgentKind::Codex => Some(codex::live_skills_line(COMMANDS_ID, cwd)),
+        AgentKind::Omp => Some(omp::live_commands_line(COMMANDS_ID)),
+        // O Claude Code a manda no `init` de cada turno, e a ponte do Antigravity, ao abrir.
+        AgentKind::ClaudeCode | AgentKind::Agy => None,
+    }
+}
+
+/// Monta a linha NDJSON de entrada para iniciar um turno na sessão viva. `commands`: os que a sessão aceita. No Claude Code e
+/// na ponte do Antigravity, quem reconhece o comando é o outro lado.
 pub(crate) fn turn_message(
     agent: AgentKind,
     spec: &TaskSpec,
     turn: &Turn,
     uuid: &str,
     thread_id: Option<&str>,
+    commands: &[SlashCommand],
 ) -> String {
     match agent {
         AgentKind::ClaudeCode => session::turn_message(turn, uuid),
         AgentKind::Agy => agy::live_turn_message(spec, turn, uuid),
-        AgentKind::Omp => omp::live_turn_message(turn, uuid),
-        AgentKind::Codex => codex::live_turn_message(spec, turn, thread_id.unwrap_or(""), uuid),
+        AgentKind::Omp => omp::live_turn_message(spec, turn, uuid, commands),
+        AgentKind::Codex => codex::live_turn_message(spec, turn, thread_id.unwrap_or(""), uuid, commands),
     }
 }
 

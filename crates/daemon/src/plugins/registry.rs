@@ -1279,6 +1279,19 @@ max_autonomy = "full"
     }
 
     #[test]
+    fn publicar_sem_o_clique_vem_ligado_e_a_configuracao_do_plugin_desliga() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (registry, m) = (Registry::new(Some(tmp.path().to_owned())), manager());
+        let auto = |m: &Manager| {
+            let list = crate::plugins::providers::snapshot(&registry.approved(m).unwrap(), &[], |_| true).list;
+            list.iter().map(|p| (p.plugin.clone(), p.auto_pulls)).collect::<std::collections::BTreeMap<_, _>>()
+        };
+        assert!(auto(&m)["github"] && auto(&m)["azure-devops"]);
+        registry.set_config(&m, "github", Map::from_iter([("auto_pulls".into(), false.into())])).unwrap();
+        assert!(!auto(&m)["github"] && auto(&m)["azure-devops"], "cada plugin tem a sua");
+    }
+
+    #[test]
     fn a_configuracao_antiga_das_integracoes_passa_uma_vez_para_os_plugins() {
         let m = manager();
         let old = serde_json::json!({

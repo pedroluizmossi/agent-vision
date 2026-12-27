@@ -8,8 +8,8 @@
 //!   vira um pedido pendente (`assistant_actions`) e a ferramenta devolve "pendente" na hora: a chamada não fica
 //!   esperando o clique. No nível total ela executa, e o registro fica do mesmo jeito.
 //! - **O que não tem volta, sai para fora ou grava um comando pede o clique em qualquer nível**
-//!   (`ActionClass::Guarded`): mesclar e descartar worktree, abrir pull request, apagar tarefa, remover projeto e
-//!   cadastrar serviço. Mensagem e cancelamento sem clique só nas tarefas que a conversa delegou
+//!   (`ActionClass::Guarded`): mesclar e descartar worktree, apagar tarefa, remover projeto e cadastrar serviço.
+//!   Publicar um pull request segue o nível, se a configuração do plugin permite (`ProviderInfo::auto_pulls`). Mensagem, cancelamento e pull request sem clique só nas tarefas que a conversa delegou
 //!   (`assistant.from`); nas outras, pedem o clique também. Uma conversa do assistente nunca é alvo de outra.
 //! - **A execução roda fora da trava da conversa**: o pedido é gravado (pendente, ou já decidido pelo nível, que é
 //!   o que o teto por hora conta) sob `claims`, a trava é solta e só então a mudança executa, porque mesclar e
@@ -47,6 +47,8 @@ use uuid::Uuid;
 
 use crate::integrations::{ProjectRef, ProviderId};
 use crate::assistant::{self, ActionClass, ActionState, AssistantAction, AssistantLevel, AssistantSettings, DecidedBy, Reach};
+use crate::providers::Capability;
+use crate::task_pull::PullText;
 use crate::work::WorkItem;
 use crate::model::{AgentKind, Autonomy, BusMessage, Preset, PresetInput, Project, ProjectScope, ServiceInput, Task, TaskFilter, TaskSpec, TaskStatus, Workspace};
 
@@ -625,9 +627,15 @@ impl Manager {
             Opened::Pending(text) => return Ok(text),
             Opened::Run(run) => *run,
         };
-        let outcome = self.assistant_execute(&conversation, &action.tool, &action.arguments).await;
-        self.assistant_finish(task, action.id, &outcome).await?;
-        outcome
+        // Numa task própria: a CLI que desiste da chamada não larga uma publicação no meio nem o registro sem fim.
+        let mgr = self.clone();
+        tokio::spawn(async move {
+            let outcome = mgr.assistant_execute(&conversation, &action.tool, &action.arguments).await;
+            mgr.assistant_finish(task, action.id, &outcome).await?;
+            outcome
+        })
+        .await
+        .map_err(|e| invalid(format!("a mudança parou no meio: {e}")))?
     }
 
     /// Confere e grava o pedido, sob a trava da conversa: pendente, ou já decidido pelo nível (e então quem chama
@@ -722,7 +730,7 @@ impl Manager {
             // Valem para todos os projetos, ou criam um novo.
             "project_add" | "workspace_create" | "preset_create" => outside(None),
             "task_delegate" => outside(prepared["project"].as_str().and_then(|id| id.parse().ok())),
-            "task_message" | "task_cancel" => {
+            "task_message" | "task_cancel" | "pull_publish" => {
                 let target = self.assistant_target(arguments)?;
                 outside(project_of_task(&target)?)
             }
@@ -797,13 +805,32 @@ impl Manager {
                 });
                 (prepared, Some("grava um comando que roda na sua máquina".to_owned()))
             }
-            "worktree_merge" | "worktree_discard" | "pull_publish" => {
+            "pull_publish" => {
+                let target = self.assistant_target(arguments)?;
+                let wt = target.worktree.as_ref().filter(|_| target.has_open_worktree());
+                let wt = wt.ok_or_else(|| invalid("a tarefa não tem uma worktree aberta"))?;
+                let repo = super::bot_registry::repo_offering(&self.inner.providers, Path::new(&wt.repo), Capability::Pulls)?;
+                let provider = self.inner.providers.get(&repo.provider);
+                let reason = if !own(&target) {
+                    foreign()
+                } else if provider.as_ref().is_some_and(|p| p.auto_pulls) {
+                    None
+                } else {
+                    Some(format!("a configuração do plugin {} pede a sua aprovação", provider.map(|p| p.label).unwrap_or_default()))
+                };
+                let title = text(arguments, "title").map(|t| assistant::clip(t, crate::task_pull::MAX_GIVEN_TITLE_CHARS));
+                let body = text(arguments, "body");
+                if body.is_some_and(|b| b.chars().count() > crate::task_pull::MAX_GIVEN_BODY_CHARS) {
+                    return Err(invalid(format!("a descrição passa de {} caracteres", crate::task_pull::MAX_GIVEN_BODY_CHARS)));
+                }
+                (json!({ "id": target.id, "title": task_title(&target), "pull_title": title, "pull_body": body }), reason)
+            }
+            "worktree_merge" | "worktree_discard" => {
                 let target = self.assistant_target(arguments)?;
                 if !target.has_open_worktree() {
                     return Err(invalid("a tarefa não tem uma worktree aberta"));
                 }
-                let why = if tool == "pull_publish" { "publica no GitHub" } else { "não tem volta" };
-                (json!({ "id": target.id, "title": task_title(&target) }), Some(why.to_owned()))
+                (json!({ "id": target.id, "title": task_title(&target) }), Some("não tem volta".to_owned()))
             }
             "task_delete" => {
                 let target = self.assistant_target(arguments)?;
@@ -1013,7 +1040,10 @@ impl Manager {
             "worktree_merge" => self.merge_worktree(id()?).await.map(closed),
             "worktree_discard" => self.discard_worktree(id()?).await.map(closed),
             "pull_publish" => {
-                let task = self.publish_task(id()?, false).await?;
+                let task = {
+                    let given = PullText { title: text(arguments, "pull_title").map(str::to_owned), body: text(arguments, "pull_body").map(str::to_owned) };
+                    self.publish_task_with(id()?, false, given).await?
+                };
                 let pull = task.pull.as_ref();
                 Ok(pretty(&json!({ "id": task.id, "pull_request": pull.map(|p| p.url.as_str()), "number": pull.map(|p| p.number) })))
             }

@@ -233,7 +233,7 @@ fn parse_codex(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                 out.push(EventKind::SessionStarted {
                     session_id: id.to_string(),
                     model: None,
-                    commands: Vec::new(),
+                    commands: Vec::new(), command_details: Vec::new(),
                 });
             }
         }
@@ -588,14 +588,52 @@ pub(crate) fn live_stop_commands(id: &str, state: &CodexLiveState) -> Option<Str
     Some(json!({ "jsonrpc": "2.0", "id": id, "method": "thread/backgroundTerminals/clean", "params": params }).to_string())
 }
 
+/// O pedido das skills que valem em `cwd`.
+pub(crate) fn live_skills_line(id: &str, cwd: &str) -> String {
+    json!({ "jsonrpc": "2.0", "id": id, "method": "skills/list", "params": { "cwds": [cwd] } }).to_string()
+}
+
+/// Os comandos da TUI do Codex que o `app-server` tem como pedido, e as skills ligadas.
+fn slash_commands(result: &Value) -> Vec<live::SlashCommand> {
+    let skills = result["data"].as_array().into_iter().flatten().flat_map(|e| e["skills"].as_array().into_iter().flatten());
+    let skills = skills.filter(|s| s["enabled"] != false).filter_map(|s| {
+        let short = [&s["interface"]["shortDescription"], &s["shortDescription"]].into_iter().find(|d| d.is_string());
+        let command = live::SlashCommand::named(str_field(&s["name"])?).described(short.unwrap_or(&s["description"]));
+        Some(live::SlashCommand { path: Some(str_field(&s["path"])?), skill: true, ..command })
+    });
+    ["compact", "review"].map(live::SlashCommand::named).into_iter().chain(skills).collect()
+}
+
 /// Inicia um turno (`turn/start`) na thread aberta do `codex app-server`.
 /// `uuid`: o id da mensagem, que a CLI guarda no `clientId` dela.
-pub(crate) fn live_turn_message(spec: &TaskSpec, turn: &Turn, thread_id: &str, uuid: &str) -> String {
+///
+/// O `app-server` não lê comandos no texto: `/compact` e `/review` são pedidos próprios, que também abrem um turno, e a skill
+/// vai como um item ao lado da menção (`$nome`).
+pub(crate) fn live_turn_message(spec: &TaskSpec, turn: &Turn, thread_id: &str, uuid: &str, commands: &[live::SlashCommand]) -> String {
     let id = format!("turn-{uuid}");
+    let mut input = live_input(turn);
+    if let Some((command, rest)) = live::command_of(commands, &turn.prompt) {
+        let request = |method: &str, params: Value| json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }).to_string();
+        match (command.name.as_str(), &command.path) {
+            (name, Some(path)) => {
+                let mentioned = Turn { prompt: format!("${name} {rest}").trim_end().to_owned(), ..turn.clone() };
+                input = live_input(&mentioned);
+                if let Some(items) = input.as_array_mut() {
+                    items.push(json!({ "type": "skill", "name": name, "path": path }));
+                }
+            }
+            ("compact", None) => return request("thread/compact/start", json!({ "threadId": thread_id })),
+            ("review", None) => {
+                let target = if rest.is_empty() { json!({ "type": "uncommittedChanges" }) } else { json!({ "type": "custom", "instructions": rest }) };
+                return request("review/start", json!({ "threadId": thread_id, "target": target }));
+            }
+            _ => {}
+        }
+    }
     let mut params = serde_json::Map::new();
     params.insert("clientUserMessageId".into(), serde_json::json!(uuid));
     params.insert("threadId".into(), serde_json::json!(thread_id));
-    params.insert("input".into(), live_input(turn));
+    params.insert("input".into(), input);
     if let Some(model) = non_empty(&spec.model) {
         params.insert("model".into(), serde_json::json!(model));
     }
@@ -677,6 +715,9 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState, live: &mut Code
             };
         }
         let result = v.get("result").cloned().unwrap_or(serde_json::Value::Null);
+        if request_id == live::COMMANDS_ID {
+            state.commands = Some(slash_commands(&result));
+        }
         if let Some(tid) = result["thread"]["id"].as_str() {
             live.thread_id = Some(tid.to_owned());
         }
@@ -710,12 +751,13 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState, live: &mut Code
                 events.push(EventKind::SessionStarted {
                     session_id: tid.to_owned(),
                     model: live.model.clone(),
-                    commands: Vec::new(),
+                    commands: Vec::new(), command_details: Vec::new(),
                 });
             }
         }
         "turn/started" => {
-            if let Some(turn_id) = params["turn"]["id"].as_str() {
+            // O `/review` corre num turno dentro do que o pedido abriu: quem acaba, e quem se interrompe, é o de fora.
+            if let Some(turn_id) = params["turn"]["rootTurnId"].as_str().or(params["turn"]["id"].as_str()) {
                 live.turn_id = Some(turn_id.to_owned());
             }
             live.partial.clear();

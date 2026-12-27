@@ -1,6 +1,7 @@
 import type { PanelRefusal } from "./agent-panel";
 import type { MessagePart, UIMessage } from "@tanstack/ai";
 import type {
+  CommandDetail,
   Attachment,
   DeliveryItem,
   EventKind,
@@ -97,6 +98,8 @@ export interface TranscriptMetadata {
   rewound?: { files: number };
   /** Os comandos de barra que a CLI informou no começo do turno (`session_started`). */
   commands?: string[];
+  /** O que a CLI diz deles, uma vez por processo. */
+  commandDetails?: CommandDetail[];
 }
 
 export type TranscriptMessage = UIMessage & { metadata?: TranscriptMetadata };
@@ -350,6 +353,7 @@ export function createTranscript() {
           model: e.model,
         });
         if (e.commands?.length) message.metadata = { ...message.metadata, commands: e.commands };
+        if (e.command_details?.length) message.metadata = { ...message.metadata, commandDetails: e.command_details };
         break;
       }
       case "status":

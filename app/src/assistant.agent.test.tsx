@@ -89,6 +89,8 @@ test("o pedido pendente aparece na conversa e aprovar manda a resposta ao daemon
   expect(pending.getByText("Cadastrar o projeto Loja em /home/dev/loja")).toBeTruthy();
   expect(pending.getByText("Por que pergunta: o nível do assistente é perguntar")).toBeTruthy();
   expect(requests.getByText("1 pedido esperando você")).toBeTruthy();
+  // Sem plano na conversa, não há atalho para a central.
+  expect(requests.queryByRole("link", { name: "Central de orquestração" })).toBeNull();
   // O nível desta conversa segue o padrão do daemon até o usuário escolher outro.
   expect(requests.getByRole("combobox", { name: "Nível do assistente nesta conversa" }).textContent).toContain("Padrão (Total)");
 
@@ -178,6 +180,8 @@ test("a prévia do plano mostra critérios e dependências antes de decidir", as
   const decide = vi.spyOn(api, "decideAssistantAction").mockResolvedValue({ ...proposal, state: "denied" });
   renderApp(`/chat/${chat.id}`);
   const preview = within(await screen.findByRole("region", { name: "Prévia do plano" }));
+  const requests = within(screen.getByRole("region", { name: "Mudanças do assistente" }));
+  expect(requests.getByRole("link", { name: "Central de orquestração" })).toBeTruthy();
   expect(preview.getByText(/Repetições por item 1.*Correções 2.*Revisor/)).toBeTruthy();
   expect(preview.getByText(/Custos sem medição são desconhecidos/)).toBeTruthy();
   expect(preview.getByText("Depende de API")).toBeTruthy();

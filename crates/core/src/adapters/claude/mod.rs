@@ -232,9 +232,6 @@ fn mcp_args(o: &Orchestration, allowed: String) -> (Vec<String>, Vec<(String, St
 }
 
 
-/// Quantos comandos de barra o `SessionStarted` guarda: a lista vai ao log a cada turno.
-const MAX_COMMANDS: usize = 300;
-
 /// `None` quando a linha não é de um tipo que o parser lê.
 fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
     let mut out = Vec::new();
@@ -277,6 +274,7 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                         .take(MAX_COMMANDS)
                         .map(String::from)
                         .collect(),
+                    command_details: Vec::new(),
                 });
             }
         }

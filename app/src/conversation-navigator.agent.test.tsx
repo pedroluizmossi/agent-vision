@@ -153,6 +153,12 @@ test("a borda do painel da subtarefa ajusta só a largura dele", async () => {
   expect(loadUserSettings()).toMatchObject({ subtaskWidth: 584, detailWidth: 352 });
 });
 
+test("sem escolha salva, o índice fica só nos traços; quem escolheu Automático continua nele", () => {
+  expect(loadUserSettings().conversationIndex).toBe("compact");
+  localStorage.setItem("av.settings", JSON.stringify({ conversationIndex: "auto" }));
+  expect(loadUserSettings().conversationIndex).toBe("auto");
+});
+
 test("a lista só aparece onde cabe ao lado da coluna", () => {
   expect(indexRoom(2104, 896)).toMatchObject({ kind: "list", width: 304 });
   expect(indexRoom(1480, 896)).toMatchObject({ kind: "list" });

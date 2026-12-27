@@ -259,6 +259,7 @@ chaves com o prefixo `av.`:
 | ---- | ------ | ------------ |
 | `lib/user-settings.ts` | `av.settings` | As preferências de **Configurações** (idioma, tema, autonomia padrão, notificações, atalhos...). O agent, o modelo e a conta padrão ficam no daemon (`run_defaults`); os que uma versão antiga deixou aqui vão para lá na abertura. Ver [Configurações do app](../referencia/configuracoes-do-app.md). |
 | `lib/layout.ts` | `av.layout.*` | Tamanhos dos painéis, detalhes da sessão e blocos da visão geral. |
+| `lib/slash-commands.ts` | `av.commands.recent` | Os últimos comandos escolhidos no menu `/`, por CLI. |
 | `lib/dismissed-attention.ts` | `av.attention.dismissed` | O que você dispensou de **Sua atenção** e de **Aguardando você**, com o estado de cada item na hora. |
 | `lib/tool-windows.ts` | `av.layout.windows` | Posição, visibilidade, flutuar e tela cheia das janelas de ferramentas. |
 | `lib/bottom-panel.ts` | `av.layout.panel` | Abas abertas do painel inferior. |

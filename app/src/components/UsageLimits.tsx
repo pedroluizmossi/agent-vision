@@ -75,10 +75,7 @@ export function UsageLimitsPanel({ alertsOnly = false }: { alertsOnly?: boolean 
 
 function AgentLimitsRow({ entry, account, now }: { entry: AgentLimits; account: string | null; now: number }) {
   const { t } = useTranslation();
-  const warn = Number(useUserSettings().limitWarnPercent);
   const label = AGENT_LABEL[entry.agent];
-  const views = entry.limits.map((limit) => limitView(limit, warn, now));
-  const list = new Intl.ListFormat(i18n.resolvedLanguage, { type: "conjunction" });
   return (
     <li aria-label={account ? `${label} · ${account}` : label} className="border-line flex flex-col gap-2 rounded-lg border px-3 py-2 text-sm">
       <div className="flex min-w-0 items-center gap-2">
@@ -90,16 +87,27 @@ function AgentLimitsRow({ entry, account, now }: { entry: AgentLimits; account: 
           {t("limits.updated", { when: relative(entry.updated_at, now) })}
         </span>
       </div>
-      {/* Todas as janelas renovadas desde a última leitura: uma linha só, sem barras zeradas repetidas. */}
-      {views.length > 0 && views.every((view) => view.renewed) ? (
-        <p className="text-muted-fg text-xs">
-          {t("limits.allRenewed", { windows: list.format(views.map((view) => windowLabel(view.window, t))) })}
-        </p>
-      ) : views.map((view) => (
-        <LimitMeter key={view.window} view={view} agent={entry.agent} now={now} />
-      ))}
+      <PlanLimits entry={entry} />
     </li>
   );
+}
+
+/** As janelas do plano de uma conta, com o uso e a renovação de cada uma. */
+export function PlanLimits({ entry }: { entry: AgentLimits }) {
+  const { t } = useTranslation();
+  const now = useNow(60_000);
+  const warn = Number(useUserSettings().limitWarnPercent);
+  const views = entry.limits.map((limit) => limitView(limit, warn, now));
+  // Todas as janelas renovadas desde a última leitura: uma linha só, sem barras zeradas repetidas.
+  if (views.length > 0 && views.every((view) => view.renewed)) {
+    const list = new Intl.ListFormat(i18n.resolvedLanguage, { type: "conjunction" });
+    return (
+      <p className="text-muted-fg text-xs">
+        {t("limits.allRenewed", { windows: list.format(views.map((view) => windowLabel(view.window, t))) })}
+      </p>
+    );
+  }
+  return views.map((view) => <LimitMeter key={view.window} view={view} agent={entry.agent} now={now} />);
 }
 
 function LimitMeter({ view, agent, now }: { view: LimitView; agent: AgentKind; now: number }) {

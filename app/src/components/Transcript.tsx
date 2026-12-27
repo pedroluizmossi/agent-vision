@@ -1042,7 +1042,7 @@ function WorkGroup({ calls, live, children }: { calls: WorkInfo[]; live: boolean
 }
 
 /** O Markdown da resposta: o único lugar em que um bloco `spec` vira painel e um de comando ganha **Executar no terminal**. */
-function AgentText(props: { text: string; live?: boolean; caret?: boolean }) {
+function AgentText(props: { text: string; live?: boolean; caret?: boolean; arriving?: boolean }) {
   return <PanelPlace value={useContext(MessageId)}><AnswerMarkdown {...props} /></PanelPlace>;
 }
 
@@ -1058,7 +1058,7 @@ function TextPart({ text, live, caret, busy }: { text: string; live: boolean; ca
   }, [live, busy]);
   return (
     <div aria-live={busy ? "polite" : undefined} aria-busy={busy || undefined}>
-      <MessageMenu text={busy ? text : panelsAsText(text)}><AgentText text={text} live={live && (busy || !entered)} caret={caret} /></MessageMenu>
+      <MessageMenu text={busy ? text : panelsAsText(text)}><AgentText text={text} live={live && (busy || !entered)} caret={caret} arriving={busy} /></MessageMenu>
     </div>
   );
 }

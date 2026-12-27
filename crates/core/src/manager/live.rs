@@ -71,6 +71,7 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::adapters::claude::session::{self, BackgroundTask, Control, Frame, PermissionRequest};
+use crate::adapters::live::SlashCommand;
 use crate::adapters::running::{MAX_OUTPUT, Output, plain};
 use crate::adapters::{self, Invocation, MCP_TOKEN_ENV, ParseState};
 use crate::model::{AgentKind, BackgroundCommand, BusMessage, EventKind, PermissionBy, TaskEvent, WarmOutcome};
@@ -83,6 +84,8 @@ use super::{Inner, Manager, ManagerError};
 
 /// Prazo da resposta ao `initialize` na abertura (a CLI real responde em 0,5 s; a partida a frio é mais lenta).
 pub(super) const INIT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Prazo da lista de comandos de barra, quando a primeira mensagem do processo parece um.
+const COMMANDS_TIMEOUT: Duration = Duration::from_secs(10);
 /// Prazo da resposta a um controle de antes da mensagem (modo de permissão, modelo).
 pub(super) const CONTROL_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -242,6 +245,8 @@ pub(super) struct LiveHandle {
     thread_id: Arc<std::sync::Mutex<Option<String>>>,
     /// O turno em andamento nela.
     turn_id: Arc<std::sync::Mutex<Option<String>>>,
+    /// Os comandos de barra que a sessão aceita.
+    commands: Arc<std::sync::Mutex<Vec<SlashCommand>>>,
     /// O token do MCP da tarefa: vive e morre com o processo.
     token: Option<String>,
     /// Os comandos rodando no processo e a saída deles.
@@ -255,6 +260,10 @@ impl LiveHandle {
 
     pub(super) fn thread_id(&self) -> Option<String> {
         self.thread_id.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    pub(super) fn commands(&self) -> Vec<SlashCommand> {
+        self.commands.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
     pub(super) fn turn_id(&self) -> Option<String> {
@@ -941,6 +950,7 @@ impl Manager {
         let tree = child.tree().clone();
         let thread_id = Arc::new(std::sync::Mutex::new(turn.resume.clone()));
         let turn_id = Arc::new(std::sync::Mutex::new(None));
+        let commands = Arc::new(std::sync::Mutex::new(Vec::new()));
         let state = ParseState::default();
         let (handle, replaced) = {
             let mut map = self.live_map();
@@ -954,6 +964,7 @@ impl Manager {
                 current: Arc::new(std::sync::Mutex::new(inv)),
                 thread_id: thread_id.clone(),
                 turn_id: turn_id.clone(),
+                commands: commands.clone(),
                 token,
                 running: state.running.clone(),
             };
@@ -994,6 +1005,9 @@ impl Manager {
             codex: adapters::codex::CodexLiveState::default(),
             thread_id,
             turn_id,
+            commands,
+            session: None,
+            announce: false,
             next: 0,
             idle: Duration::from_secs(self.limits().live_idle_secs),
             idle_since: Instant::now(),
@@ -1027,6 +1041,16 @@ impl Manager {
                 }
             }
         };
+        // A mensagem que abre o processo pode ser um comando: sem a lista, ele iria como texto. Uma CLI sem o pedido segue sem ela.
+        if handshake.is_ok() && let Some(line) = adapters::live::commands_line(agent, &spec.cwd) {
+            if adapters::live::split_command(&turn.prompt).is_some() {
+                if let Err(reason) = handle.raw_request(adapters::live::COMMANDS_ID, line, COMMANDS_TIMEOUT).await {
+                    tracing::info!(task = %id, "a CLI não disse os comandos de barra: {reason}");
+                }
+            } else {
+                let _ = handle.write(line);
+            }
+        }
         if let Err(reason) = handshake {
             drop(guard);
             handle.closed().await;
@@ -1261,6 +1285,11 @@ struct Actor {
     codex: adapters::codex::CodexLiveState,
     thread_id: Arc<std::sync::Mutex<Option<String>>>,
     turn_id: Arc<std::sync::Mutex<Option<String>>>,
+    commands: Arc<std::sync::Mutex<Vec<SlashCommand>>>,
+    /// A sessão que a CLI disse ter aberto.
+    session: Option<String>,
+    /// A lista de comandos mudou e nenhum turno a gravou ainda ([`Actor::announce`]).
+    announce: bool,
     next: u64,
     idle: Duration,
     idle_since: Instant,
@@ -1645,6 +1674,16 @@ impl Actor {
             }
         }
         self.turn_id.lock().unwrap_or_else(|p| p.into_inner()).clone_from(&self.codex.turn_id);
+        if let Some(commands) = self.state.commands.take() {
+            let mut known = self.commands.lock().unwrap_or_else(|p| p.into_inner());
+            self.announce |= *known != commands;
+            *known = commands;
+        }
+        for event in &line.events {
+            if let EventKind::SessionStarted { session_id, .. } = event {
+                self.session = Some(session_id.clone());
+            }
+        }
         if let Some(mgr) = self.manager() {
             mgr.note_formats(self.agent, crate::formats::FormatSource::Stream, std::mem::take(&mut self.state.tally));
         }
@@ -1681,6 +1720,23 @@ impl Actor {
         if !line.events.is_empty() || line.frame.is_some() {
             self.deliver(Out::Line(line));
         }
+        self.announce();
+    }
+
+    /// Grava os comandos de barra no turno preso, para o campo da conversa. Fora de um turno, espera o próximo: a saída sem
+    /// turno não leva a sessão ([`Self::late`]).
+    fn announce(&mut self) {
+        if !self.announce || self.turn.is_none() {
+            return;
+        }
+        let Some(session_id) = self.session.clone() else { return };
+        self.announce = false;
+        let mut known = self.commands.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        known.truncate(adapters::MAX_COMMANDS);
+        let names_here = !adapters::live::names_every_turn(self.agent);
+        let commands = known.iter().filter(|_| names_here).map(|c| c.name.clone()).collect();
+        let command_details = known.iter().map(SlashCommand::detail).collect();
+        self.deliver(Out::Line(session::Line { events: vec![EventKind::SessionStarted { session_id, model: None, commands, command_details }], frame: None }));
     }
 
     /// O que um quadro diz ao processo sem turno preso: a lista do segundo plano sempre; o aviso de tarefa que acabou

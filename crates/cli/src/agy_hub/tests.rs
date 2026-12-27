@@ -358,12 +358,12 @@ fn toda_mensagem_leva_as_regras_do_so_leitura_e_as_do_usuario() {
     let mut session = Session { id: MAIN.into(), model: json!({ "model": "M1" }), models: Default::default(), read_only: true, deny: vec!["read_file(/segredo)".into()], workspace: Vec::new() };
     let grants = |body: &Value| body["cascadeConfig"]["plannerConfig"]["toolConfig"]["permissionConfig"]["effectiveGrants"].clone();
     for steer in [false, true] {
-        let body = session.message(&json!({ "text": "oi" }), steer);
+        let body = session.message(&json!({ "text": "oi" }), steer, None);
         assert_eq!(grants(&body), json!({ "allow": ["mcp(agent_vision/*)"], "deny": ["read_file(/segredo)", "command(*)", "write_file(*)"] }));
         assert_eq!(body["deliveryStrategy"].is_string(), steer);
     }
     session.read_only = false;
-    assert_eq!(grants(&session.message(&json!({ "text": "oi" }), false))["deny"], json!(["read_file(/segredo)"]));
+    assert_eq!(grants(&session.message(&json!({ "text": "oi" }), false, None))["deny"], json!(["read_file(/segredo)"]));
 }
 
 #[test]
@@ -373,8 +373,8 @@ fn imagem_vai_na_mensagem_e_a_pasta_do_anexo_fica_no_workspace() {
     std::fs::write(&path, b"png").unwrap();
     let mut session = Session { id: MAIN.into(), model: Value::Null, models: Default::default(), read_only: false, deny: Vec::new(), workspace: Vec::new() };
     let line = json!({ "text": "veja", "images": [{ "path": path, "mime": "image/png" }], "dirs": [dir.path()] });
-    assert_eq!(session.message(&line, true)["media"], json!([{ "mimeType": "image/png", "inlineData": "cG5n" }]));
-    assert_eq!(session.message(&line, false)["cascadeConfig"]["dynamicWorkspaceUris"].as_array().unwrap().len(), 1);
+    assert_eq!(session.message(&line, true, None)["media"], json!([{ "mimeType": "image/png", "inlineData": "cG5n" }]));
+    assert_eq!(session.message(&line, false, None)["cascadeConfig"]["dynamicWorkspaceUris"].as_array().unwrap().len(), 1);
 }
 
 #[test]
@@ -504,6 +504,10 @@ mod bridge {
         .into_response()
     }
 
+    fn plan_command() -> Value {
+        json!({ "name": "plan", "modelFacingText": "planeje", "type": "SLASH_COMMAND_TYPE_SYSTEM" })
+    }
+
     struct Scene {
         fake: Fake,
         input: tokio::io::DuplexStream,
@@ -516,6 +520,8 @@ mod bridge {
         async fn open(read_only: bool, token: &str) -> Self {
             let fake = Fake::default();
             let app = axum::Router::new().route(&format!("/{SERVICE}/{{method}}"), axum::routing::post(serve_call)).with_state(fake.clone());
+            let commands = json!({ "commands": [{ "info": plan_command(), "description": "Planeja" }, { "info": { "name": "compact" } }] });
+            fake.answers.lock().unwrap().insert(("GetSlashCommands".into(), String::new()), commands);
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let base = format!("http://{}", listener.local_addr().unwrap());
             tokio::spawn(async move { axum::serve(listener, app).await });
@@ -683,6 +689,23 @@ mod bridge {
         assert_eq!(s.result().await["response"], "pronto");
         drop(s.input);
         s.task.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn comando_de_barra_vai_com_a_instrucao_do_hub_e_o_resto_vai_como_texto() {
+        let mut s = Scene::open(false, TOKEN).await;
+        let plan = plan_command();
+        assert_eq!(s.hub("commands").await["commands"], json!([{ "name": "plan", "description": "Planeja", "skill": false }]));
+        let mut sent = Vec::new();
+        for (i, text) in ["/plan a tela", "/compact", "/home/x existe?"].into_iter().enumerate() {
+            s.send(json!({ "type": "user", "text": text })).await;
+            sent.push(s.called("SendUserCascadeMessage", i + 1).await["items"].clone());
+        }
+        assert_eq!(sent[0], json!([{ "item": { "slashCommand": { "info": plan } } }, { "text": " a tela" }]));
+        assert_eq!(sent[1], json!([{ "text": "/compact" }]));
+        assert_eq!(sent[2], json!([{ "text": "/home/x existe?" }]));
+        // Voltar acha a mensagem pelo texto que o usuário escreveu.
+        assert_eq!(sent[0].as_array().unwrap().iter().filter_map(said_by).collect::<String>(), "/plan a tela");
     }
 
     #[tokio::test]

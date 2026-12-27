@@ -1,15 +1,16 @@
 import type { UIMessage } from "@tanstack/ai";
 import { expect, test } from "vitest";
-import { commandsOf, rankCommands, typedSlash, withCommand } from "./slash-commands";
+import { commandsOf, groupCommands, rankCommands, recentCommands, rememberCommand, typedSlash, withCommand } from "./slash-commands";
 
 test("a lista é a do turno mais recente que a trouxe", () => {
   const messages = [
-    { id: "a1", role: "assistant", parts: [], metadata: { commands: ["compact"] } },
+    { id: "a1", role: "assistant", parts: [], metadata: { commands: ["compact"], commandDetails: [{ name: "compact", skill: false, description: "Resume" }] } },
     { id: "u1", role: "user", parts: [] },
     { id: "a2", role: "assistant", parts: [], metadata: { commands: ["compact", "code-review"] } },
     { id: "a3", role: "assistant", parts: [], metadata: {} },
   ] as unknown as UIMessage[];
-  expect(commandsOf(messages)).toEqual(["compact", "code-review"]);
+  // A descrição vem uma vez por processo, num turno anterior.
+  expect(commandsOf(messages)).toEqual([{ name: "compact", skill: false, description: "Resume" }, { name: "code-review", skill: false }]);
   expect(commandsOf([])).toEqual([]);
 });
 
@@ -20,10 +21,23 @@ test("a barra só abre o menu com o campo vazio", () => {
 });
 
 test("a busca põe os que começam com o texto antes dos que só o contêm", () => {
-  const all = ["review", "code-review", "compact", "context"];
-  expect(rankCommands(all, "/co")).toEqual(["code-review", "compact", "context"]);
-  expect(rankCommands(all, "rev")).toEqual(["review", "code-review"]);
-  expect(rankCommands(all, "")).toEqual(all);
+  const all = ["review", "code-review", "compact", "context"].map((name) => ({ name, skill: false }));
+  const names = (query: string) => rankCommands(all, query).map((c) => c.name);
+  expect(names("/co")).toEqual(["code-review", "compact", "context"]);
+  expect(names("rev")).toEqual(["review", "code-review"]);
+  expect(names("")).toEqual(["review", "code-review", "compact", "context"]);
+});
+
+test("os recentes desta CLI abrem o menu e somem na busca, sem repetir nem cortar a lista", () => {
+  const all = Array.from({ length: 70 }, (_, i) => ({ name: `c${i}`, skill: i >= 10 }));
+  for (const name of ["c1", "c2", "sumiu", "c30", "c1"]) rememberCommand("codex", name);
+  expect(recentCommands("codex")).toEqual(["c1", "c30", "sumiu", "c2"]);
+  expect(recentCommands("omp")).toEqual([]);
+  const open = groupCommands(all, recentCommands("codex"), "");
+  expect(open.recent.map((c) => c.name)).toEqual(["c1", "c30", "c2"]);
+  expect([open.commands.length, open.skills.length]).toEqual([8, 59]);
+  expect(groupCommands(all, recentCommands("codex"), "/c30")).toMatchObject({ recent: [], commands: [], skills: [{ name: "c30" }] });
+  localStorage.clear();
 });
 
 test("escolher o comando troca a barra digitada e mantém o resto", () => {

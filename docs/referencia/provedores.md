@@ -125,7 +125,8 @@ Um pull request é `{number, title, state, branch, commit, same_repo, created_at
 
 O pedido traz `branch`, `title`, `message` (do commit), `body`, `files` (`[{path, executable, file}]`, com `file` nulo no arquivo
 apagado), `start`, `parent`, `expected`, `rebuild` e `number` (nulo: abra um pull request; senão, só atualize a branch dele). O texto
-já vem sem segredos e com as menções desarmadas, e quem pede é sempre o usuário.
+já vem sem segredos e com as menções desarmadas, e quem pede é o usuário. Num provedor que vem com o app, o assistente também pode
+publicar sem o clique ([Pull requests](../guias/app/assistente.md#pull-requests)); num plugin de fora, nunca.
 
 1. O commit novo tem a árvore de `start` com os `files` por cima e `parent` como pai. Se `start` não está no serviço, responda `409`.
 2. Se a branch existe e não está em `expected`, responda `409`: alguém empurrou ali.

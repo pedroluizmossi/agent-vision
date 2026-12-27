@@ -1,7 +1,7 @@
 {
   "name": "agent-vision-app",
   "private": true,
-  "version": "0.31.0",
+  "version": "0.32.0",
   "type": "module",
   "license": "MIT",
   "scripts": {
@@ -33,7 +33,7 @@
     "@streamdown/cjk": "^1.0.8",
     "@streamdown/code": "^2.0.2",
     "@streamdown/math": "^1.1.0",
-    "@streamdown/mermaid": "^1.0.6",
+    "@streamdown/mermaid": "^2.0.0",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/ai": "^1.16.0",
     "@tanstack/react-query": "^5.108.9",

@@ -155,10 +155,19 @@ tarefa** leva a árvore inteira para a lista de tarefas.
 
 ## No campo da conversa
 
-- **/** no campo vazio (ou o botão **/**) abre os comandos de barra que o Claude Code informou na sessão: os
-  embutidos, os do projeto e as skills (`/compact`, `/code-review`...). O escolhido vai no começo da mensagem, e
-  quem o executa é a CLI. Os que só funcionam na TUI ficam de fora. Nos outros agents, e antes do primeiro turno, o
-  menu não aparece.
+- **/** no campo vazio (ou o botão **/**) abre os comandos de barra e as skills que a CLI do agent informou na sessão. O
+  escolhido vai no começo da mensagem, e quem o executa é a CLI. Os que só funcionam na TUI ficam de fora, e antes do
+  primeiro turno o menu não aparece. Os que você escolheu por último com aquela CLI vêm no topo, depois os comandos e as
+  skills, cada um com a descrição que a CLI dá. O que cada CLI oferece:
+  - **Claude Code**: os embutidos, os do projeto e as skills (`/compact`, `/code-review`...).
+  - **Codex**: `/compact`, `/review` (as mudanças sem commit, ou o que você escrever depois dele) e as skills.
+  - **Oh My Pi**: `/compact`, `/context`, `/usage`, as skills (`/skill:nome`), os comandos em arquivo e os prompts de MCP.
+  - **Antigravity**: os da CLI (`/plan`, `/goal`...) e as skills. O `/compact` não está disponível.
+
+  No Codex, no Oh My Pi e no Antigravity, o menu depende da [sessão viva](../../conceitos/ciclo-da-tarefa.md#sessão-viva).
+- O **anel** na linha abaixo do campo mostra quanto da janela do modelo a conversa ocupa. Ele muda de cor a partir de
+  80% e de 95%. Clique para ver os tokens e os limites do plano da conta que responde, quando a CLI os informa;
+  **Ver tudo** abre a tela de uso.
 - **Alt+M** alterna a próxima mensagem entre **Total** e **Somente leitura**, como o Shift+Tab do
   Claude Code (o Shift+Tab continua voltando o foco). O
   atalho muda em Configurações → Atalhos.

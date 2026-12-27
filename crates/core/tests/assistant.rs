@@ -1061,3 +1061,63 @@ async fn conversas_unificam_chats_e_sessoes_sem_vazar_outro_projeto() {
         assert!(mgr.assistant_call(scoped.id,tool,&args).await.is_err(), "{tool} {args}");
     }
 }
+
+/// Um assistente cuja CLI muda um arquivo, com uma tarefa isolada delegada por ele num repositório do GitHub.
+async fn with_isolated_task(fake: &provider::Fake, level: Option<&str>) -> (Manager, Task, Task) {
+    let claude = av_fake_cli::sh(&folder().join("claude"), r#"echo "linha" >> NOTAS.md
+echo '{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}'
+echo '{"type":"result","subtype":"success","result":"Feito."}'"#);
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, claude)])).unwrap();
+    mgr.providers().set_host(std::sync::Arc::new(fake.clone()));
+    let chat = conversation(&mgr, None).await;
+    let dir = repo();
+    git2::Repository::open(&dir).unwrap().remote("origin", "git@github.com:acme/app.git").unwrap();
+    mgr.add_project(dir.to_str().unwrap(), Some("App".into())).unwrap();
+    let reply = mgr.assistant_call(chat.id, "task_delegate", &json!({ "project": "App", "prompt": "Anote", "isolated": true })).await.unwrap();
+    let task = settled(&mgr, parsed(&reply)["id"].as_str().unwrap().parse().unwrap()).await;
+    assert!(task.has_open_worktree());
+    for branch in [&task.worktree.as_ref().unwrap().branch, &av_core::task_pull::branch_name(&task)] {
+        fake.respond(&format!("pulls/find {branch}"), json!({ "pulls": [] }));
+    }
+    fake.respond("pulls/publish", json!({ "number": 7, "commit": "a".repeat(40), "url": "https://x/" }));
+    if let Some(level) = level {
+        mgr.set_meta(chat.id, BTreeMap::from([(META_LEVEL.to_owned(), Some(level.to_owned()))]), None).unwrap();
+    }
+    (mgr, chat, task)
+}
+
+#[tokio::test]
+async fn o_plugin_libera_o_pull_request_do_que_a_conversa_delegou() {
+    let fake = provider::Fake::new();
+    let (mgr, chat, task) = with_isolated_task(&fake, None).await;
+    let ask = json!({ "id": task.id, "title": "fix: anota", "body": "## Resumo\n\nAnota." });
+    let reply = parsed(&mgr.assistant_call(chat.id, "pull_publish", &ask).await.unwrap());
+    assert_eq!((&reply["number"], &reply["pull_request"]), (&json!(7), &json!("https://github.com/acme/app/pull/7")));
+    let sent = fake.last("pulls/publish");
+    assert_eq!(sent["title"], "fix: anota");
+    assert!(sent["body"].as_str().unwrap().starts_with("## Resumo\n\nAnota."), "{sent}");
+    let done = mgr.assistant_actions(chat.id).unwrap().into_iter().find(|a| a.tool == "pull_publish").unwrap();
+    assert_eq!((done.state, done.decided_by), (ActionState::Done, Some(DecidedBy::Level)), "fica no registro");
+
+    // De outra conversa, o mesmo pedido espera o clique.
+    let other = conversation(&mgr, None).await;
+    let reply = mgr.assistant_call(other.id, "pull_publish", &json!({ "id": task.id })).await.unwrap();
+    assert!(reply.starts_with("pendente") && reply.contains("não foi delegada"), "{reply}");
+}
+
+#[tokio::test]
+async fn sem_a_liberacao_do_plugin_ou_no_nivel_perguntar_o_pull_request_espera_o_clique() {
+    for (fake, level, why) in [
+        (provider::Fake::new().asking_to_publish(), None, "plugin GitHub"),
+        (provider::Fake::new(), Some("ask"), "nível do assistente"),
+    ] {
+        let (mgr, chat, task) = with_isolated_task(&fake, level).await;
+        let reply = mgr.assistant_call(chat.id, "pull_publish", &json!({ "id": task.id, "title": "fix: anota" })).await.unwrap();
+        assert!(reply.starts_with("pendente") && reply.contains(why), "{reply}");
+        assert!(!fake.calls().iter().any(|c| c == "pulls/publish"));
+        let pending = mgr.assistant_actions(chat.id).unwrap().into_iter().find(|a| a.state == ActionState::Pending).unwrap();
+        // O texto que ele escreveu também vale depois do clique.
+        assert_eq!(mgr.assistant_decide(chat.id, pending.id, true).await.unwrap().state, ActionState::Done);
+        assert_eq!(fake.last("pulls/publish")["title"], "fix: anota");
+    }
+}

@@ -384,7 +384,7 @@ pub(crate) mod tests {
         ];
         let events: Vec<_> = lines.into_iter().flat_map(|line| parse_line(AgentKind::Omp, line, &mut state)).collect();
         assert_eq!(events, vec![
-            EventKind::SessionStarted { session_id: "omp-1".into(), model: None, commands: Vec::new() },
+            EventKind::SessionStarted { session_id: "omp-1".into(), model: None, commands: Vec::new(), command_details: Vec::new() },
             EventKind::Context { used: Some(180), window: None },
             EventKind::Thinking { text: "Análise".into() },
             EventKind::ToolCall { id: Some("call-1".into()), name: "read".into(), input: json!({"path":"README.md"}), parent: None },
@@ -412,6 +412,7 @@ pub(crate) mod tests {
                 session_id: "s1".into(),
                 model: Some("opus".into()),
                 commands: vec!["compact".into(), "code-review".into()],
+                command_details: Vec::new(),
             }]
         );
     }
@@ -432,7 +433,7 @@ pub(crate) mod tests {
         assert_eq!(
             events,
             vec![
-                EventKind::SessionStarted { session_id: "s1".into(), model: Some("opus".into()), commands: Vec::new() },
+                EventKind::SessionStarted { session_id: "s1".into(), model: Some("opus".into()), commands: Vec::new(), command_details: Vec::new() },
                 EventKind::Message { text: "Olá".into() },
                 EventKind::ToolCall {
                     id: Some("tu1".into()),
@@ -643,7 +644,7 @@ mod token_tests {
             let turn = Turn { attachments: vec![binary("dados.xlsx"), binary("foto.png")], ..Turn::first(&s) };
             let inv = build_invocation(&s, "cli".into(), &turn);
             assert!(!inv.args.iter().any(|a| a.starts_with("--image")), "{agent:?}: {:?}", inv.args);
-            let live = live::turn_message(agent, &s, &turn, "u1", Some("t1"));
+            let live = live::turn_message(agent, &s, &turn, "u1", Some("t1"), &[]);
             for sent in [&inv.stdin, &live] {
                 assert!(sent.contains("- /dados/attachments/t/dados.xlsx") && sent.contains("- /dados/attachments/t/foto.png"), "{agent:?}: {sent}");
                 assert!(sent.contains("Arquivos binários anexados") && !sent.contains("leia cada um"), "{agent:?}: {sent}");
@@ -1049,7 +1050,7 @@ mod agy {
     fn le_o_stream_real_de_dois_turnos() {
         let (events, state) = events(include_str!("fixtures/agy1.jsonl"));
         assert!(state.tally.unknown.is_empty(), "{:?}", state.tally.unknown);
-        assert_eq!(events[0], EventKind::SessionStarted { session_id: "id-agy-1".into(), model: None, commands: Vec::new() });
+        assert_eq!(events[0], EventKind::SessionStarted { session_id: "id-agy-1".into(), model: None, commands: Vec::new(), command_details: Vec::new() });
         let calls: Vec<_> = events.iter().filter_map(|e| match e {
             EventKind::ToolCall { id, name, input, .. } => Some((id.clone().unwrap(), name.clone(), input.clone())),
             _ => None,
@@ -1203,6 +1204,92 @@ mod parity {
             r#"{"type":"auto_compaction_end","action":"context-full","result":{"summary":"s","tokensBefore":900},"aborted":false,"willRetry":false}"#,
         ]);
         assert_eq!(events, [EventKind::Compacted { trigger: Some(crate::model::CompactTrigger::Auto), before: Some(900), after: None, duration_ms: None }]);
+    }
+
+    fn known() -> Vec<live::SlashCommand> {
+        let skill = live::SlashCommand { path: Some("/s/SKILL.md".into()), skill: true, ..live::SlashCommand::named("pdf:pdf") };
+        ["compact", "review", "context", "skill:x", "init"].map(live::SlashCommand::named).into_iter().chain([skill]).collect()
+    }
+
+    fn sent(agent: AgentKind, autonomy: Autonomy, prompt: &str) -> Value {
+        let spec: TaskSpec = serde_json::from_value(json!({ "agent": agent, "prompt": prompt, "cwd": "/p", "autonomy": autonomy })).unwrap();
+        serde_json::from_str(&live::turn_message(agent, &spec, &Turn::first(&spec), "u1", Some("t1"), &known())).unwrap()
+    }
+
+    #[test]
+    fn comando_de_barra_do_codex_vira_o_pedido_dele() {
+        let sent = |prompt: &str| sent(AgentKind::Codex, Autonomy::Full, prompt);
+        assert_eq!(sent("/compact")["method"], "thread/compact/start");
+        assert_eq!(sent("/review")["params"]["target"], json!({ "type": "uncommittedChanges" }));
+        assert_eq!(sent("/review veja os locks")["params"]["target"], json!({ "type": "custom", "instructions": "veja os locks" }));
+        let skill = sent("/pdf:pdf leia a.pdf");
+        assert_eq!(skill["method"], "turn/start");
+        assert_eq!(skill["params"]["input"], json!([{ "type": "text", "text": "$pdf:pdf leia a.pdf" }, { "type": "skill", "name": "pdf:pdf", "path": "/s/SKILL.md" }]));
+        for text in ["/home/x existe?", "/nada disso", "compact"] {
+            assert_eq!(sent(text)["params"]["input"][0]["text"], text);
+        }
+        let mut state = ParseState::default();
+        let mut codex = codex::CodexLiveState::default();
+        let line = r#"{"id":"av-commands","result":{"data":[{"skills":[{"name":"a","path":"/a","enabled":true},{"name":"b","path":"/b","enabled":false}]}]}}"#;
+        live::read_line(AgentKind::Codex, line, &mut state, &mut codex);
+        assert_eq!(state.commands.unwrap().iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["compact", "review", "a"]);
+    }
+
+    #[test]
+    fn so_um_comando_da_lista_sai_com_a_barra_no_oh_my_pi() {
+        let sent = |autonomy, prompt: &str| sent(AgentKind::Omp, autonomy, prompt);
+        assert_eq!(sent(Autonomy::Full, "/skill:x agora")["message"], "/skill:x agora");
+        assert_eq!(sent(Autonomy::Full, "/compact")["id"], "compact-u1");
+        // Fora da lista (`/move` mudaria a pasta por trás do daemon) e, em só leitura, o que vem de um arquivo do projeto.
+        assert_eq!(sent(Autonomy::Full, "/move /tmp")["message"], "Instrução:\n/move /tmp");
+        assert_eq!(sent(Autonomy::ReadOnly, "/init")["message"], "Instrução:\n/init");
+        assert_eq!(sent(Autonomy::ReadOnly, "/skill:x")["message"], "/skill:x");
+        let mut state = ParseState::default();
+        let line = r#"{"type":"available_commands_update","commands":[{"name":"move","source":"builtin"},{"name":"compact","source":"builtin"},{"name":"skill:x","source":"skill"},{"name":"review","source":"custom"},{"name":"init","source":"file"}]}"#;
+        omp::read_live_line(line, &mut state);
+        let read: Vec<(String, bool)> = state.commands.unwrap().into_iter().map(|c| (c.name, c.skill)).collect();
+        assert_eq!(read, [("compact".into(), false), ("skill:x".into(), true), ("init".into(), false)]);
+    }
+
+    #[test]
+    fn descricoes_do_claude_saem_do_initialize_sem_a_conta() {
+        let mut state = ParseState::default();
+        let long = "palavra ".repeat(60);
+        let line = json!({ "type": "control_response", "response": { "subtype": "success", "request_id": "r", "response": {
+            "commands": [{ "name": "compact", "description": "Libera\n contexto", "builtin": true }, { "name": "pdf", "description": long }],
+            "account": { "email": "x@y" },
+        } } });
+        claude::session::read_line(&line.to_string(), &mut state);
+        let details: Vec<_> = state.commands.unwrap().iter().map(live::SlashCommand::detail).collect();
+        assert_eq!((details[0].skill, details[0].description.as_deref()), (false, Some("Libera contexto")));
+        assert!(details[1].skill);
+        assert_eq!(details[1].description.as_ref().unwrap().chars().count(), 201);
+    }
+
+    #[test]
+    fn comando_local_do_oh_my_pi_fecha_o_turno_uma_vez() {
+        let results = |events: &[EventKind]| events.iter().filter_map(|e| match e {
+            EventKind::Result { text, is_error, .. } => Some((text.clone(), *is_error)),
+            _ => None,
+        }).collect::<Vec<_>>();
+        let context = [
+            r#"{"type":"command_output","text":"1% usado"}"#,
+            r#"{"id":"u1","type":"response","command":"prompt","success":true,"data":{"agentInvoked":false}}"#,
+        ];
+        let (events, ends) = read(AgentKind::Omp, &context);
+        assert_eq!((results(&events), ends), (vec![(Some("```\n1% usado\n```".into()), false)], 1));
+        let compact = |end: &str| {
+            let lines = [r#"{"id":"compact-u1","type":"response","command":"prompt","success":true,"data":{"agentInvoked":false}}"#, r#"{"type":"manual_compaction_start"}"#, end,
+                r#"{"type":"command_output","text":"repetido"}"#, context[0], context[1]];
+            let (events, ends) = read(AgentKind::Omp, &lines);
+            assert_eq!(ends, 2);
+            // A saída que repete o fim da compactação não entra no comando seguinte.
+            assert_eq!(results(&events)[1].0.as_deref(), Some("```\n1% usado\n```"));
+            (events.iter().any(|e| matches!(e, EventKind::Compacted { before: Some(900), .. })), results(&events)[0].clone())
+        };
+        assert_eq!(compact(r#"{"type":"manual_compaction_end","aborted":false,"result":{"summary":"s","tokensBefore":900}}"#), (true, (None, false)));
+        assert_eq!(compact(r#"{"type":"manual_compaction_end","aborted":false,"skipped":true,"errorMessage":"pequena"}"#), (false, (Some("pequena".into()), false)));
+        assert_eq!(compact(r#"{"type":"manual_compaction_end","aborted":false,"errorMessage":"sem rede"}"#), (false, (Some("sem rede".into()), true)));
     }
 
     /// As linhas do turno, no formato da sessão viva de cada CLI.

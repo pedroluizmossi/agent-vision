@@ -8,7 +8,7 @@ import { Markdown } from "@/components/Content";
 import { Transcript } from "@/components/Transcript";
 import i18n from "@/lib/i18n";
 import { panel, usePanel } from "@/lib/bottom-panel";
-import { createTranscript, type TranscriptMessage } from "@/lib/transcript";
+import { createTranscript, withPartial, type TranscriptMessage } from "@/lib/transcript";
 
 const folder = "/w/1/app";
 const terminal: TerminalInfo = { id: "t1", agent: null, cwd: folder, session_id: null, exit_code: null, task_id: null };
@@ -163,4 +163,71 @@ test("o painel e o botão aparecem na mesma resposta", async () => {
   render(view(answer(`${fence("spec", spec)}\n\n${fence("bash", "ls")}`), { taskId: "conversa-2" }));
   expect((await screen.findByText("dentro do painel")).closest("pre")).toBeNull();
   await waitFor(() => expect(buttons()).toHaveLength(1));
+});
+
+const system = (shell_kind?: "posix" | "powershell") =>
+  vi.spyOn(api, "system").mockResolvedValue({ shell_kind } as Awaited<ReturnType<typeof api.system>>);
+const plain = "cd /home/ana/jogo\ngit pull\ncargo run --release -p game";
+
+test("o bloco sem linguagem que é um comando tem o botão e roda o texto exato; o que não é, não", async () => {
+  system("posix");
+  const blocks = ["$ ls\na.txt", "src/\n└── a.ts", "git é uma ferramenta", '{"a": 1}'].map((code) => fence("", code));
+  const others = ["text", "console"].map((language) => fence(language, "git pull"));
+  render(view(answer([fence("", plain), ...blocks, ...others, "    git fetch"].join("\n\n"))));
+  const button = await screen.findByRole("button", { name: NAME });
+  await screen.findByText("git fetch");
+  expect(buttons()).toHaveLength(1);
+  fireEvent.click(button);
+  await waitFor(() => expect(open.mock.calls[0]![0].command).toBe(`${plain}\n`));
+});
+
+test("o bloco sem linguagem aparece como no resto do app, com um botão a mais", async () => {
+  system("posix");
+  const text = `${fence("", "nada de comando")}\n\n${fence("", plain)}`;
+  render(<><div data-testid="resposta">{view(answer(text))}</div><div data-testid="fora"><Markdown text={text} /></div></>);
+  const button = await screen.findByRole("button", { name: NAME });
+  expect(screen.getByTestId("fora").contains(button)).toBe(false);
+  button.remove();
+  const html = (id: string) => [...screen.getByTestId(id).querySelectorAll('[data-streamdown="code-block"]')].map((block) => block.outerHTML);
+  expect(html("fora")).toHaveLength(2);
+  expect(html("resposta")).toEqual(html("fora"));
+});
+
+test.each([undefined, "powershell"] as const)("sem um shell POSIX no daemon (%s), o bloco sem linguagem não é adivinhado", async (kind) => {
+  const read = system(kind);
+  render(view(answer(`${fence("", plain)}\n\n${fence("bash", "ls")}`)));
+  await waitFor(() => expect(read).toHaveBeenCalled());
+  await waitFor(() => expect(buttons()).toHaveLength(1));
+  await act(async () => {});
+  expect(buttons()).toHaveLength(1);
+});
+
+test("enquanto o bloco sem linguagem chega, o botão só aparece no fim, uma vez, sem remontar o bloco", async () => {
+  system("posix");
+  // A resposta ao vivo é o texto parcial; no fim, o texto gravado a substitui.
+  const text = `Rode:\n\n${fence("", "git pull\n```bash\ncargo test")}\n\n${fence("", "git pull\ncargo test")}\n`;
+  const client = new QueryClient();
+  const show = (messages: TranscriptMessage[], running: boolean) => (
+    <QueryClientProvider client={client}><Transcript messages={messages} running={running} runDir={folder} /></QueryClientProvider>
+  );
+  const live = (partial: string) => show(withPartial([], { task_id: "t", seq: 0, text: partial, thinking: false }), true);
+  const { rerender } = render(live("Rode"));
+  await act(async () => {});
+  const seen: number[] = [];
+  let block: Element | null = null;
+  for (let end = 1; end <= text.length; end++) {
+    rerender(live(text.slice(0, end)));
+    await act(async () => {});
+    seen.push(buttons().length);
+    const first = document.querySelector('[data-streamdown="code-block"]');
+    if (block) expect(first).toBe(block);
+    block = first;
+  }
+  await waitFor(() => expect(buttons()).toHaveLength(1));
+  expect(seen.slice(0, -1).every((count) => count === 0)).toBe(true);
+  // O texto gravado chega sem a quebra de linha do fim.
+  rerender(show(answer(text.trimEnd()), false));
+  seen.push(buttons().length);
+  expect(seen.filter((count, i) => i > 0 && count < seen[i - 1]!)).toEqual([]);
+  expect(block).not.toBeNull();
 });

@@ -56,6 +56,7 @@ pub(crate) fn snapshot(approved: &[ApprovedPlugin], off: &[Manifest], runs: impl
         let mut info = provides.info(&e.manifest.id, &config, on.is_some());
         let cli = &e.official.cli;
         info.official = true;
+        info.auto_pulls = auto_pulls(&config);
         info.cli = Some(ProviderCli {
             binary: cli.binary.into(),
             env_var: cli.env_var.into(),
@@ -82,11 +83,16 @@ pub(crate) fn snapshot(approved: &[ApprovedPlugin], off: &[Manifest], runs: impl
     out
 }
 
+/// A configuração dos oficiais que libera o assistente a publicar sem o clique. Sem o campo gravado, vale ligada.
+fn auto_pulls(config: &Map<String, Value>) -> bool {
+    config.get("auto_pulls").and_then(Value::as_bool).unwrap_or(true)
+}
+
 /// Os oficiais como o app os conhece antes de o daemon responder: a configuração padrão, sem a CLI, que é da máquina.
 #[cfg(test)]
 fn defaults() -> String {
     let list: Vec<ProviderInfo> = embedded::all().iter()
-        .map(|e| ProviderInfo { official: true, ..e.manifest.provides.as_ref().unwrap().info(&e.manifest.id, &Map::new(), true) })
+        .map(|e| ProviderInfo { official: true, auto_pulls: auto_pulls(&Map::new()), ..e.manifest.provides.as_ref().unwrap().info(&e.manifest.id, &Map::new(), true) })
         .collect();
     serde_json::to_string_pretty(&list).unwrap() + "\n"
 }

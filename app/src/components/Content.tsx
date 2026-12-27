@@ -96,15 +96,17 @@ export const MarkdownComponents = createContext<Components | undefined>(undefine
  * Markdown do app. `live`: o texto está chegando agora (anima só o que é novo, ver `lib/text-motion.ts`);
  * `caret`: mostra o cursor no fim enquanto `live`. `components` troca como as tags aparecem (os work items); o
  * objeto precisa ser estável, e o texto é lido como pronto, sem completar o Markdown que ficou aberto. Sem ele,
- * valem os de [`MarkdownComponents`]. `renderers` troca o bloco de código de algumas linguagens (objeto estável também).
+ * valem os de [`MarkdownComponents`]. `renderers` troca o bloco de código de algumas linguagens e `extraRemark` acrescenta
+ * plugins de remark (objetos estáveis também).
  */
-export function Markdown({ text, className, live = false, caret = false, components, renderers }: {
+export function Markdown({ text, className, live = false, caret = false, components, renderers, extraRemark }: {
   text: string;
   className?: string;
   live?: boolean;
   caret?: boolean;
   components?: Components;
   renderers?: CustomRenderer[];
+  extraRemark?: Plugins;
 }) {
   const { t } = useTranslation();
   const inherited = useContext(MarkdownComponents);
@@ -120,6 +122,8 @@ export function Markdown({ text, className, live = false, caret = false, compone
     const blocks = [...(panels ? specRenderers : []), ...(renderers ?? [])];
     return blocks.length ? { ...mermaid, renderers: blocks } : mermaid;
   }, [panels, mermaid, renderers]);
+  const files = !components && inherited ? agentRemarkPlugins : remarkPlugins;
+  const remark = useMemo(() => (extraRemark ? [...files!, ...extraRemark] : files), [files, extraRemark]);
   const translations = useMemo(
     () => Object.fromEntries(markdownLabels.map((key) => [key, t(`content.markdown.${key}`)])),
     [t],
@@ -131,7 +135,7 @@ export function Markdown({ text, className, live = false, caret = false, compone
       className={cx("av-markdown text-sm leading-relaxed [&>*:first-child]:mt-0", className)}
       translations={translations}
       plugins={plugins}
-      remarkPlugins={!components && inherited ? agentRemarkPlugins : remarkPlugins}
+      remarkPlugins={remark}
       allowedTags={allowedTags}
       portal={markdownPortal}
       linkSafety={linkSafety}

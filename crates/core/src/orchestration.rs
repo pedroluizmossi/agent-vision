@@ -1238,13 +1238,14 @@ mod tests {
              subtarefa dela e só muda sem clique o projeto daquela conversa. Nenhuma outra tarefa, subtarefa ou sessão \
              do terminal vê estas ferramentas.\n\n\
              - As que só leem (`projects`, `workspaces`, `presets`, `conversations`, `conversation`, `task_wait`) executam sempre.\n\
-             - `project_add`, `task_delegate`, `task_message`, `task_cancel`, `workspace_create` e `preset_create` \
+             - `project_add`, `task_delegate`, `task_message`, `task_cancel`, `workspace_create`, `preset_create` e `pull_publish` \
              seguem o nível: em **perguntar** a chamada devolve `pendente` na hora e o resultado chega ao assistente \
              numa mensagem, depois do clique do usuário; em **total** executam, até o teto por hora \
              (`AV_ASSISTANT_ACTIONS_PER_HOUR`).\n\
              - Pedem o clique em qualquer nível: `task_delegate` com `work_id` ou `plan`, `service_create`, `worktree_merge`, `worktree_discard`, \
-             `pull_publish`, `task_delete` e `project_remove`; `project_add` numa pasta fora da pasta do usuário ou \
-             que não é um repositório git; e `task_message` e `task_cancel` numa tarefa que a conversa não delegou.\n\
+             `task_delete` e `project_remove`; `project_add` numa pasta fora da pasta do usuário ou \
+             que não é um repositório git; `task_message`, `task_cancel` e `pull_publish` numa tarefa que a conversa não delegou; e `pull_publish` com a \
+             publicação automática desligada no plugin, ou num provedor de terceiros.\n\
              - Na conversa chamada por `@assistente`, o que sai do projeto dela pede o clique também: delegar ou \
              falar com tarefa de outro projeto, `project_add`, `workspace_create` e `preset_create`.\n\
              - Uma conversa do assistente nunca é alvo destas ferramentas, e nenhuma delas muda o nível.\n\n",

@@ -3,8 +3,9 @@
 //!
 //! # Regras
 //!
-//! - **Publicar é sempre um pedido do usuário** ([`Manager::publish_task`]): nada aqui roda sozinho, e o agent
-//!   não tem ferramenta para isso. Atualizar o PR depois de mais um turno é o mesmo pedido de novo.
+//! - **Publicar é um pedido do usuário ou do assistente** ([`Manager::publish_task`]): nada aqui roda sozinho, e o agent
+//!   da tarefa não tem ferramenta para isso. O assistente só publica sem clique o que ele delegou, no nível total e com
+//!   a configuração do plugin (`ProviderInfo::auto_pulls`), e nunca refaz o branch. Atualizar o PR depois de mais um turno é o mesmo pedido de novo.
 //! - **Sem `git push`** (ADR 0004 e 0038): o commit nasce pela API do provedor do repositório (`providers::pulls`),
 //!   com o que a worktree mudou desde o commit de partida, o mesmo do diff (`git::start_point`). Esse commit precisa
 //!   estar lá; senão a publicação é recusada com o motivo. O PR vai contra o branch padrão do repositório.
@@ -38,7 +39,7 @@ use crate::model::{BusMessage, Task, TaskPull, TaskWorktree};
 use crate::providers::pulls::{self, Publish, PullView, RepoId};
 use crate::providers::rules::{link_url, parse_link};
 use crate::providers::{Capability, LinkKind, Providers};
-use crate::task_pull;
+use crate::task_pull::{self, PullText};
 
 use super::bot_registry::{clip, conflict, repo_offering};
 use super::{Manager, ManagerError, MessageOptions, Result, blocking_op};
@@ -185,7 +186,12 @@ impl Manager {
     /// desde a última publicação. `rebuild`: refaz o branch quando ele tem commits que não saíram daqui (sem isso,
     /// `PublishWarn`).
     pub async fn publish_task(&self, id: Uuid, rebuild: bool) -> Result<Task> {
-        let (claimed, result) = self.publish_held(id, rebuild).await;
+        self.publish_task_with(id, rebuild, PullText::default()).await
+    }
+
+    /// Como [`Self::publish_task`], com o título e a descrição escritos por quem pediu. Só valem ao abrir.
+    pub async fn publish_task_with(&self, id: Uuid, rebuild: bool, given: PullText) -> Result<Task> {
+        let (claimed, result) = self.publish_held(id, rebuild, given).await;
         if claimed {
             // O que chegou enquanto a worktree estava ocupada, tenha a publicação dado certo ou não.
             let mgr = self.clone();
@@ -203,7 +209,7 @@ impl Manager {
     }
 
     /// A publicação, com a worktree ocupada do começo ao fim. O `bool` diz se ela chegou a ser ocupada.
-    async fn publish_held(&self, id: Uuid, rebuild: bool) -> (bool, Result<Task>) {
+    async fn publish_held(&self, id: Uuid, rebuild: bool, given: PullText) -> (bool, Result<Task>) {
         let mgr = self.clone();
         let claimed = blocking_op(move || {
             let (task, wt, busy) = mgr.hold_worktree(id)?;
@@ -213,12 +219,12 @@ impl Manager {
         })
         .await;
         match claimed {
-            Ok((task, wt, held)) => (true, self.publish_claimed(task, wt, held, rebuild).await),
+            Ok((task, wt, held)) => (true, self.publish_claimed(task, wt, held, rebuild, given).await),
             Err(e) => (false, Err(e)),
         }
     }
 
-    async fn publish_claimed(&self, task: Task, wt: TaskWorktree, held: Held, rebuild: bool) -> Result<Task> {
+    async fn publish_claimed(&self, task: Task, wt: TaskWorktree, held: Held, rebuild: bool, given: PullText) -> Result<Task> {
         let id = task.id;
         let (task, wt, start, files, held) = blocking_op(move || {
             if task.pull.as_ref().is_some_and(|pull| pull.state != PublishedState::Open) {
@@ -290,9 +296,9 @@ impl Manager {
         let published = pulls::publish(providers, &repo, Publish {
             number: previous.as_ref().map(|p| p.number),
             branch: &branch,
-            title: &task_pull::title(&task),
+            title: &task_pull::pull_title(&task, &given),
             message: &task_pull::commit_message(&task),
-            body: &task_pull::body(&task),
+            body: &task_pull::pull_body(&task, &given),
             files,
             start: &start,
             parent,

@@ -19,7 +19,7 @@ edita arquivos pela própria CLI, e delega o que é longo, paralelo ou merece re
 
 No **Início**, escolha **Orquestrar**. No **Chat**, use **Planejar com agents** para aproveitar o rascunho atual. Você também pode abrir **Orquestração → Novo plano**. Escolha o projeto ou informe o nome na mensagem, descreva a entrega e envie. As instruções exibidas acompanham o objetivo. A conversa usa o nível de autonomia do Assistente. A proposta de plano exige aprovação mesmo no nível total.
 
-A **Central de orquestração** reúne os planos com execução coordenadora dos projetos no escopo selecionado. A paleta de comandos também abre a central. **Pedem atenção** inclui autorizações, revisões, bloqueios e correções. Planos pausados continuam em aberto. **Encerrados** mostra aceitos e cancelados. Se a lista ou um plano não puder ser lido, a central mostra o erro com **Tentar de novo**. Um plano que já estava na tela continua visível, com o aviso de que pode estar desatualizado.
+A **Central de orquestração** reúne os planos com execução coordenadora dos projetos no escopo selecionado. A paleta de comandos também abre a central. Na conversa do Assistente, o link para ela aparece quando a conversa pediu um plano ou tem uma proposta. **Pedem atenção** inclui autorizações, revisões, bloqueios e correções. Planos pausados continuam em aberto. **Encerrados** mostra aceitos e cancelados. Se a lista ou um plano não puder ser lido, a central mostra o erro com **Tentar de novo**. Um plano que já estava na tela continua visível, com o aviso de que pode estar desatualizado.
 
 Cada plano é um cartão, e o que ele espera de você vem primeiro:
 
@@ -130,7 +130,7 @@ Um bot chamado "assistente" vem antes: aí `@assistente` pede ao bot.
 | `preset_create` | Cria um agent (preset), com `read_only` ou `full` | conforme o nível |
 | `service_create` | Cadastra um serviço (um comando de shell) num projeto | só com o seu clique |
 | `worktree_merge`, `worktree_discard` | Mescla ou joga fora o trabalho de uma tarefa isolada | só com o seu clique |
-| `pull_publish` | Abre ou atualiza o pull request de uma tarefa isolada | só com o seu clique |
+| `pull_publish` | Abre ou atualiza o pull request de uma tarefa isolada, com título e descrição no modelo do projeto | conforme o nível nas tarefas que ele delegou, se o [plugin permite](#pull-requests); nas outras, só com o seu clique |
 | `task_delete`, `project_remove` | Apaga uma tarefa, ou tira um projeto do cadastro | só com o seu clique |
 
 Para [executar uma feature](backlog.md#executar-uma-feature) pelo Assistente principal, informe o projeto e o
@@ -198,10 +198,9 @@ ferramenta para mudar o nível.
 
 Mesmo no nível total:
 
-- **o que não tem volta, publica para fora ou grava um comando pede o clique**: mesclar e descartar worktree,
-  abrir pull request, apagar tarefa, remover projeto e cadastrar serviço. O cartão desses pedidos traz o aviso em amarelo
+- **o que não tem volta ou grava um comando pede o clique**: mesclar e descartar worktree, apagar tarefa, remover projeto e cadastrar serviço. O cartão desses pedidos traz o aviso em amarelo
   **Sempre pede o seu clique, em qualquer nível**;
-- **mensagem e cancelamento numa tarefa que ele não delegou pedem o clique**;
+- **mensagem, cancelamento e pull request de uma tarefa que ele não delegou pedem o clique**;
 - **uma pasta fora da sua pasta de usuário, ou que não é um repositório git, pede o clique** antes de virar
   projeto;
 - **há um teto de mudanças sem aprovação por hora**, por conversa (`AV_ASSISTANT_ACTIONS_PER_HOUR`, padrão 30).
@@ -210,6 +209,16 @@ Mesmo no nível total:
 
 Um pedido sem resposta vence em 24 horas e não executa mais. Cada pedido tem um fim só: um segundo clique não
 executa de novo.
+
+### Pull requests
+
+No nível total, ele abre e atualiza sem perguntar o pull request das tarefas que delegou, e a publicação fica no histórico da
+conversa. Para voltar a aprovar cada uma, desligue **O assistente publica pull requests sozinho** em **Configurações →
+Integrações**, nas configurações do [GitHub](../integracoes/github.md) ou do [Azure DevOps](../integracoes/azure-devops.md). A
+escolha vale para todos os repositórios daquele serviço. Pull request por plugin de terceiros sempre pede o clique.
+
+O título e a descrição valem ao abrir: atualizar só leva os commits. Refazer um branch que recebeu commits de fora continua sendo
+um pedido seu, no painel da tarefa.
 
 ## O registro
 

@@ -102,10 +102,10 @@ Configurações → Conversa):
 
 ## Achar um ponto da conversa
 
-Ao lado da conversa, **Nesta conversa** lista cada pedido seu, os turnos que o agent abriu sozinho e as subtarefas. Clique
-numa linha para ir até ela; a do que está na tela fica marcada. A linha também mostra o que falhou, o que está rodando e o
-que espera uma resposta sua. Sem espaço ao lado do texto, a lista vira traços na borda: passe o mouse ou clique neles para
-abri-la. **Índice da conversa**, em Configurações → Conversa, deixa só os traços ou desliga.
+Os traços na borda da conversa são o índice dela: passe o mouse ou clique neles para abrir **Nesta conversa**, que lista
+cada pedido seu, os turnos que o agent abriu sozinho e as subtarefas. Clique numa linha para ir até ela; a do que está na
+tela fica marcada. A linha também mostra o que falhou, o que está rodando e o que espera uma resposta sua. **Índice da
+conversa**, em Configurações → Conversa, deixa a lista aberta quando há espaço (Automático) ou desliga.
 
 - **Buscar**: `Ctrl+F` ou a lupa do cabeçalho procura em todos os pedidos e respostas, também nos que a tela ainda não
   carregou, sem diferenciar maiúsculas e acentos. `Enter` vai à próxima mensagem encontrada, `Shift+Enter` volta e `Esc`

@@ -49,3 +49,21 @@ mostra, nem cair dentro de um programa que esteja usando o terminal.
   (`read -e`, `vared`) ou um atalho do shell que ponha texto no prompt seguinte (`print -z`, `push-line` do zsh).
 - **PENDENTE no Windows:** o ConPTY não informa o programa em primeiro plano nem a pasta atual do shell, então cada clique abre uma
   aba. No PowerShell, o texto vai em `-NoExit -EncodedCommand`. Nada disso foi conferido no Windows.
+
+## Atualização (2026-12-27): blocos sem linguagem
+
+O agent às vezes abre a cerca só com as três crases, e o comando ficava sem o botão. As instruções dos agents não mudam: o app
+reconhece o comando (`looksLikeCommand`, em `app/src/lib/run-command.ts`).
+
+- **Todos os comandos do bloco precisam ser reconhecidos.** O texto é separado como um shell o separaria, e cada comando tem de ser um
+  programa de uma lista, com argumentos plausíveis para ele. Uma linha desconhecida derruba o bloco. Oferecer executar uma saída ou
+  uma frase é pior do que não oferecer um comando.
+- **O que não dá para conferir fica de fora:** substituição de comando, subshell, heredoc, laços, lugares a preencher (`<branch>`) e
+  sessões copiadas com o prompt. Só o bloco cercado conta, não o recuado.
+- **Só com `shell_kind` igual a `posix`.** Enquanto o app não sabe qual é o shell do daemon, ele não oferece.
+- **O bloco não pisca nem é remontado.** O Streamdown não procura renderer para um bloco sem linguagem, então um plugin de remark, só
+  nas respostas, dá uma linguagem interna a todos eles, e o mesmo componente os desenha do começo ao fim. O reconhecimento espera a
+  cerca final, com a linha dela completa.
+
+Descartado: aceitar qualquer primeira palavra com cara de programa, ou usar a detecção de linguagem de um realçador. As duas confundem
+frases, logs e configurações com comandos. O preço da lista é que um programa ausente dela fica sem o botão até entrar.

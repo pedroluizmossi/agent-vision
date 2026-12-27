@@ -84,7 +84,9 @@ seguida das instruções.
 - Claude Code: `--resume <id>`.
 - Codex: `exec resume … <id>`.
 - Oh My Pi: `--resume=<id>`, com o novo prompt pelo stdin. Um prompt que começa com `/` vai prefixado por
-  `Instrução:` para não ser tratado como comando local da CLI.
+  `Instrução:` para não ser tratado como comando local da CLI. Na sessão viva, os
+  [comandos do menu](../guias/app/chat.md#no-campo-da-conversa) vão como comando; em somente leitura, só `/compact`,
+  `/context`, `/usage` e as skills.
 - Antigravity: `--conversation <id>`, com o prompt pelo stdin numa mensagem `stream-json`
   (`{"event":"user","message":{"content":"..."}}`) e `--disable-slash-commands`. A CLI recusa imagem no stdin: os
   anexos vão pelo caminho no fim do prompt, com a pasta deles no `--add-dir`. Na sessão viva, a imagem vai na mensagem.

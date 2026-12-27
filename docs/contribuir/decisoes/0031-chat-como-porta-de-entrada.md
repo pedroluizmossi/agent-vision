@@ -48,7 +48,10 @@ Três defeitos nas listas também apareceram:
 - **Os comandos de barra vêm da CLI.** O `system/init` do Claude Code traz `slash_commands` (embutidos, do projeto e
   skills) e, à parte, `terminal_slash_commands` (só da TUI). O adapter guarda os primeiros em
   `SessionStarted.commands`, sem os internos (`__`), e o campo da conversa os oferece ao digitar `/` no campo vazio.
-  O comando vai como texto da mensagem; quem o executa é a CLI.
+  O comando vai como texto da mensagem; quem o executa é a CLI. As outras CLIs informam a lista por um pedido
+  (`skills/list` no Codex, `get_available_commands` no Oh My Pi, `GetSlashCommands` no hub do Antigravity), e o daemon só
+  trata como comando o que está nela: qualquer outro texto com `/` segue para o modelo. No Oh My Pi, ficam de fora os
+  embutidos que mudam a sessão por trás do daemon e os que são código, que podem abrir um diálogo sem ninguém para responder.
 - **Atalho de modo `Alt+M`**: Pode editar → Perguntar → Somente leitura. Total fica fora (tem aviso próprio no
   menu). Não é o Shift+Tab do Claude Code: no app ele volta o foco, e tirá-lo quebraria a navegação por teclado; o
   atalho pode ser trocado em Configurações → Atalhos.

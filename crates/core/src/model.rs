@@ -1475,6 +1475,9 @@ pub enum EventKind {
         /// barra), quando ela informa: o campo da conversa os oferece ao digitar `/`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         commands: Vec<String>,
+        /// O que a CLI diz de cada comando. Vem uma vez por processo, e não a cada turno: as descrições pesam no log.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        command_details: Vec<CommandDetail>,
     },
     Message {
         text: String,
@@ -1675,6 +1678,19 @@ pub enum CompactTrigger {
     /// O usuário pediu (`/compact`).
     Manual,
     Auto,
+}
+
+/// Um comando de barra ou uma skill, para o menu do campo da conversa.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct CommandDetail {
+    pub name: String,
+    #[serde(default)]
+    pub skill: bool,
+    /// Nas palavras da CLI, encurtada.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub description: Option<String>,
 }
 
 /// Uma opção da tarefa que mudou entre dois turnos ([`EventKind::SettingsChanged`]). `None`: o padrão da CLI.

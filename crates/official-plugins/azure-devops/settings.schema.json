@@ -17,6 +17,8 @@
         { "value": "epics", "label": "Epics" }
       ] },
     { "key": "assigned_to_me", "label": "Só os atribuídos a mim", "type": "boolean", "default": false },
-    { "key": "current_sprint", "label": "Só a sprint atual do time", "type": "boolean", "default": false }
+    { "key": "current_sprint", "label": "Só a sprint atual do time", "type": "boolean", "default": false },
+    { "key": "auto_pulls", "label": "O assistente publica pull requests sozinho", "type": "boolean", "default": true,
+      "description": "No nível Total, abre e atualiza sem perguntar o pull request das tarefas que ele delegou. Desligado, espera o seu clique." }
   ]
 }

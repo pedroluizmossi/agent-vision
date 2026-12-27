@@ -14,7 +14,7 @@
 //!   pedido segue esperando o clique. O item que o usuário aceitou não muda por ferramenta, e aprovar diz qual
 //!   versão ([`plan_version`]) estava na tela: ninguém aprova um texto que não viu.
 //! - **Sem o clique, só o que uma rota com linha na tabela de escopos do daemon já faz.** O que é só do token
-//!   mestre (cadastrar um serviço, abrir um pull request) só entra na classe que sempre pede o clique: quem
+//!   mestre (cadastrar um serviço) só entra na classe que sempre pede o clique: quem
 //!   executa, então, é a resposta do usuário, numa rota do token mestre.
 //! - **Mensagem e cancelamento sem clique só nas tarefas que a conversa criou** ([`META_FROM`]); nas outras,
 //!   pedem o clique.
@@ -474,9 +474,16 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "pull_publish",
-        doc: "Abre no GitHub o pull request com o trabalho de uma tarefa isolada em revisão, ou leva para ele o que \
-              mudou. Publica para fora: sempre espera o usuário aprovar.",
-        params: &[param("id", ParamKind::Text, true, "O id da tarefa, ou o começo dele.")],
+        doc: "Abre o pull request com o trabalho de uma tarefa isolada em revisão, ou leva para ele o que mudou. \
+              Publica para fora: no nível total executa na hora se a tarefa foi delegada por esta conversa e a \
+              configuração do plugin do provedor permite; senão, espera o usuário aprovar.",
+        params: &[
+            param("id", ParamKind::Text, true, "O id da tarefa, ou o começo dele."),
+            param("title", ParamKind::Text, false, "O título, no padrão do projeto. Só vale ao abrir. Sem ele, sai o da tarefa."),
+            param("body", ParamKind::Text, false, "A descrição em Markdown. Se o repositório tem um modelo de pull request \
+                (como .github/pull_request_template.md), leia e preencha com o que foi feito e verificado. Só vale ao abrir. \
+                Sem ela, saem o pedido e a resposta da tarefa."),
+        ],
     },
     Tool {
         name: "task_delete",
@@ -498,8 +505,8 @@ pub fn class_of(tool: &str) -> Option<ActionClass> {
         "projects" | "workspaces" | "presets" | "conversations" | "conversation" | "task_wait" | "list_services" | "bots" | "schedules" | "integrations"
         | "work_items" | "work_item" | "plan_proposal" => Some(ActionClass::Read),
         "plan_revise" => Some(ActionClass::Draft),
-        "project_add" | "task_delegate" | "task_message" | "task_cancel" | "workspace_create" | "preset_create" => Some(ActionClass::Change),
-        "service_create" | "worktree_merge" | "worktree_discard" | "pull_publish" | "task_delete" | "project_remove" => Some(ActionClass::Guarded),
+        "project_add" | "task_delegate" | "task_message" | "task_cancel" | "workspace_create" | "preset_create" | "pull_publish" => Some(ActionClass::Change),
+        "service_create" | "worktree_merge" | "worktree_discard" | "task_delete" | "project_remove" => Some(ActionClass::Guarded),
         _ => None,
     }
 }
@@ -509,9 +516,10 @@ pub const INSTRUCTIONS: &str = "Você controla o agent-vision por estas ferramen
 `presets`, `conversations`, `conversation`, `task_wait`, `list_services`, `bots`, `schedules`, `integrations`, `work_items`, `work_item` e `plan_proposal` \
 só leem: use-as para responder antes de perguntar ao usuário. `project_add`, `task_delegate`, `task_message`, `task_cancel`, \
 `workspace_create` e `preset_create` mudam o agent-vision: conforme o nível que o usuário escolheu, executam na hora \
-ou ficam pendentes até ele aprovar na conversa. `service_create`, `worktree_merge`, `worktree_discard`, \
-`pull_publish`, `task_delete` e `project_remove` sempre esperam a aprovação dele, e mensagem ou cancelamento numa \
-tarefa que você não delegou também. Quando a resposta for \"pendente\", diga ao usuário o que está esperando a \
+ou ficam pendentes até ele aprovar na conversa. `pull_publish` também segue o nível, mas a \
+configuração do plugin pode pedir a aprovação: ao abrir, mande `title` e `body` no modelo do projeto. `service_create`, \
+`worktree_merge`, `worktree_discard`, `task_delete` e `project_remove` sempre esperam a aprovação dele, e mensagem, \
+cancelamento ou pull request de uma tarefa que você não delegou também. Quando a resposta for \"pendente\", diga ao usuário o que está esperando a \
 aprovação dele e pare: o resultado chega numa mensagem, e repetir a chamada só cria outro pedido. Só peça o que não \
 tem volta quando o usuário pediu isso com clareza. No nível total a sua própria sessão roda comandos e edita arquivos: faça direto o que é rápido. No nível perguntar \
 ela é só leitura. Para trabalho longo, em paralelo ou no código de um projeto, cadastre o projeto se preciso e \
@@ -633,7 +641,10 @@ pub fn summarize(tool: &str, arguments: &Value) -> String {
         "service_create" => format!("Cadastrar em {} o serviço {}: {}", text("project_name"), text("name"), text("command")),
         "worktree_merge" => format!("Mesclar no projeto o trabalho da tarefa {}", text("title")),
         "worktree_discard" => format!("Descartar a worktree e o trabalho da tarefa {}", text("title")),
-        "pull_publish" => format!("Abrir ou atualizar no GitHub o pull request da tarefa {}", text("title")),
+        "pull_publish" => match text("pull_title") {
+            "" => format!("Abrir ou atualizar o pull request da tarefa {}", text("title")),
+            pull => format!("Abrir ou atualizar o pull request \"{pull}\" da tarefa {}", text("title")),
+        },
         "task_delete" => format!("Apagar a tarefa {} e as subtarefas dela", text("title")),
         "project_remove" => format!("Remover do cadastro o projeto {} ({})", text("project_name"), text("path")),
         other => other.to_owned(),
@@ -776,8 +787,10 @@ mod tests {
         names.dedup();
         assert_eq!(names.len(), TOOLS.len());
         assert_eq!(class_of("project_add"), Some(ActionClass::Change));
+        // Publicar segue o nível e a configuração do plugin do provedor.
+        assert_eq!(class_of("pull_publish"), Some(ActionClass::Change));
         // O que não tem volta, sai para fora ou grava um comando pede o clique em qualquer nível.
-        for guarded in ["service_create", "worktree_merge", "worktree_discard", "pull_publish", "task_delete", "project_remove"] {
+        for guarded in ["service_create", "worktree_merge", "worktree_discard", "task_delete", "project_remove"] {
             assert_eq!(class_of(guarded), Some(ActionClass::Guarded), "{guarded}");
         }
         assert_eq!(class_of("conversations"), Some(ActionClass::Read));

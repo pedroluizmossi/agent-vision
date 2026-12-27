@@ -344,6 +344,12 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState) -> claude::sess
         return Line { events: vec![EventKind::Raw { line: text.to_owned() }], frame: None };
     };
     let events = parse_value(AgentKind::Agy, &v, state);
+    if v["hub"]["type"] == "commands" {
+        state.commands = Some(v["hub"]["commands"].as_array().into_iter().flatten().filter_map(|c| {
+            let command = super::live::SlashCommand::named(str_field(&c["name"])?).described(&c["description"]);
+            Some(super::live::SlashCommand { skill: c["skill"] == true, ..command })
+        }).collect());
+    }
     let frame = match v["event"].as_str() {
         Some("result") => Some(Frame::TurnEnded(TurnEnd::default())),
         Some("hub") => hub_frame(&v["hub"]),
@@ -504,7 +510,7 @@ fn parse_agy(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
             state.step = None;
             state.partial = None;
             if let Some(id) = str_field(&v["conversation_id"]) {
-                out.push(EventKind::SessionStarted { session_id: id, model: None, commands: Vec::new() });
+                out.push(EventKind::SessionStarted { session_id: id, model: None, commands: Vec::new(), command_details: Vec::new() });
             }
         }
         Some("step_update") => {

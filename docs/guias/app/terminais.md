@@ -98,6 +98,11 @@ ou digite o próximo comando.
 - **Quando roda:** só no clique. Reabrir ou duplicar a aba abre um shell vazio, e recarregar o app não repete o comando.
 - **Quais blocos:** os marcados como `bash`, `sh`, `zsh`, `shell` ou `shellscript`. No Windows, também `powershell`, `pwsh` e
   `ps1`, ou `cmd` e `bat`, conforme o shell do daemon. O botão espera o bloco chegar inteiro.
+- **E sem linguagem?** Um bloco que o agent abriu só com as três crases ganha o botão quando todas as linhas são claramente
+  comandos: programas conhecidos, como `cd`, `git pull` ou `cargo run`, com os argumentos que eles costumam receber, ou um script,
+  como `./instalar.sh`. Comentários, variáveis antes do comando, `sudo`, `&&`, pipes e `\` no fim da linha também valem. Na dúvida, o
+  bloco fica só com baixar e copiar: é o caso de saídas, listas de caminhos, linhas com `$ ` na frente, `$(...)`, heredocs e
+  programas que o app não conhece. Isso só vale com um shell POSIX no daemon, não com o PowerShell ou o `cmd`.
 - **Se não rodar:** o app recusa um texto com caracteres que não aparecem na tela e diz qual é o caractere. Se a pasta não
   existe mais (a worktree foi encerrada, por exemplo), aparece **Não deu para abrir o terminal**. Se um shell novo não chegar ao
   prompt em 15 segundos, o próprio terminal avisa que o comando não foi executado.
