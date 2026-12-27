@@ -878,6 +878,23 @@ impl Runner {
                 },
             });
         }
+        // Depois do log, que guarda só o que o usuário escreveu. Um comando da CLI tomaria o texto como argumento.
+        if self.task.turns > 1 && self.turn.resume.is_none() && !self.cli_turn && !self.missing_session
+            && self.turn.deliveries.is_empty() && self.turn.panel.is_none() && adapters::live::split_command(&self.turn.prompt).is_none()
+        {
+            self.flush_events();
+            match off_runtime(|| self.mgr.unread_requests(&self.task, &self.turn.prompt)) {
+                Ok((context, attachments)) => {
+                    self.turn.prompt.push_str(&context);
+                    for file in attachments {
+                        if !self.turn.attachments.iter().any(|a| a.name == file.name) && Path::new(&file.path).is_file() {
+                            self.turn.attachments.push(file);
+                        }
+                    }
+                }
+                Err(e) => tracing::warn!(task = %self.task.id, "a sessão nova abre sem as mensagens de antes: {e}"),
+            }
+        }
         let mut notice = None;
         if self.mgr.live_enabled(spec.agent) {
             match self.live(&spec, &program, cancel).await {

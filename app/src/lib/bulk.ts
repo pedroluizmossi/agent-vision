@@ -23,9 +23,16 @@ export function bulkApplies(action: BulkAction, task: Task): boolean {
 
 export const bulkTargets = (action: BulkAction, tasks: Task[]) => tasks.filter((task) => bulkApplies(action, task));
 
-/** Tarefas que aceitam uma nova mensagem: com a CLI fechada, com sessão e com a worktree (se houver) aberta. */
+/**
+ * Se a conversa parada pode seguir: com sessão, ou parada antes de a CLI abrir uma (falha ou cancelamento), quando a
+ * mensagem abre uma sessão nova. A mesma regra do daemon (`send_locked`).
+ */
+export const canResume = (task: Pick<Task, "status" | "session_id">) =>
+  task.session_id != null || task.status === "failed" || task.status === "cancelled";
+
+/** Tarefas que aceitam uma nova mensagem: com a CLI fechada, que podem seguir e com a worktree (se houver) aberta. */
 export const canMessage = (task: Task) =>
-  isIdle(task.status) && task.session_id != null && (!task.worktree || task.worktree.state === "active");
+  isIdle(task.status) && canResume(task) && (!task.worktree || task.worktree.state === "active");
 
 /**
  * Os ids entre `anchor` e `target` (inclusive) na ordem da coluna, para o Shift+clique.

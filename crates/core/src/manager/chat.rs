@@ -46,6 +46,10 @@ pub const MAX_ATTACHMENT_BYTES: usize = 10 << 20;
 pub const MAX_ATTACHMENTS: usize = 8;
 /// Mais mensagens na fila de uma tarefa.
 pub const MAX_QUEUE: usize = 20;
+/// Quantas mensagens de antes a sessão nova recebe ([`Manager::unread_requests`]).
+const UNREAD_MESSAGES: usize = 12;
+/// O teto de cada uma, em caracteres.
+const UNREAD_MAX_CHARS: usize = 20_000;
 /// Quanto um anexo guardado antes da tarefa espera o envio.
 pub const PENDING_TTL_HOURS: u64 = 24;
 /// Quanto o pedido de segundo plano espera a CLI registrar o comando que acabou de começar.
@@ -463,7 +467,10 @@ impl Manager {
         }
         self.check_plan_running(&task)?;
         let session = task.session_id.clone();
-        if session.is_none() && !matches!(origin, TurnOrigin::Coordination(_) | TurnOrigin::Recovery(..)) {
+        // O turno que parou antes de a CLI abrir a sessão não deixa a conversa sem saída: a mensagem do usuário abre uma
+        // nova, com o que já foi pedido (`Manager::unread_requests`).
+        let reopens = matches!(origin, TurnOrigin::User) && matches!(task.status, TaskStatus::Failed | TaskStatus::Cancelled);
+        if session.is_none() && !reopens && !matches!(origin, TurnOrigin::Coordination(_) | TurnOrigin::Recovery(..)) {
             return Err(ManagerError::Refused(DeliveryReason::NoSession, "a tarefa não registrou sessão; não há como continuar".into()));
         }
         let before = task.spec.clone();
@@ -548,6 +555,41 @@ impl Manager {
             }
         };
         Ok(self.start(task, program, turn, seq, start)?)
+    }
+
+    /// O que a conversa já tinha quando a mensagem `prompt` abre uma sessão nova, porque a tarefa parou antes de a CLI
+    /// registrar a dela: o texto para juntar ao pedido e os anexos das mensagens de antes. O log já tem `prompt`.
+    pub(super) fn unread_requests(&self, task: &Task, prompt: &str) -> Result<(String, Vec<Attachment>)> {
+        let mut attachments = Vec::new();
+        let mut earlier: Vec<(&str, String)> = Vec::new();
+        let events = self.inner.store.tail_messages(task.id, UNREAD_MESSAGES)?;
+        // Cancelada ainda na fila, a primeira mensagem não chegou ao log.
+        if !events.iter().any(|e| matches!(&e.kind, EventKind::UserMessage { text, .. } if *text == task.spec.prompt)) {
+            earlier.push(("Usuário", task.spec.prompt.clone()));
+            attachments.extend(self.first_attachments(task.id));
+        }
+        for event in events {
+            match event.kind {
+                EventKind::UserMessage { text, attachments: files, .. } => {
+                    attachments.extend(files);
+                    earlier.push(("Usuário", text));
+                }
+                EventKind::Message { text } => earlier.push((task.spec.agent.label(), text)),
+                _ => {}
+            }
+        }
+        let blocks: Vec<String> = earlier
+            .iter()
+            .filter(|(_, text)| !text.trim().is_empty() && !prompt.contains(text.as_str()))
+            .map(|(who, text)| format!("{who}: {}", text.chars().take(UNREAD_MAX_CHARS).collect::<String>()))
+            .collect();
+        if blocks.is_empty() {
+            return Ok((String::new(), attachments));
+        }
+        // Um `</data>` no meio fecharia o bloco antes da hora.
+        let blocks = blocks.join("\n\n").replace("</data>", "</ data>");
+        let text = format!("\n\nAntes desta mensagem, a conversa parou sem você ver o que está abaixo. Use como contexto; o pedido atual é o de cima.\n<data>\n{blocks}\n</data>");
+        Ok((text, attachments))
     }
 
     /// A CLI da sessão viva abriu um turno sozinha (um comando em segundo plano acabou) com a tarefa sem turno

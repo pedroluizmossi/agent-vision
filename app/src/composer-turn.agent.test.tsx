@@ -319,6 +319,19 @@ test("o primeiro pedido mostra a espera mesmo antes de a sessão viva passar a r
   expect(await screen.findByText(/Aguardando o início do Claude Code há/)).toBeTruthy();
 });
 
+test("a primeira mensagem cancelada antes de a CLI abrir a sessão não trava o campo", async () => {
+  const task = { ...base, status: "cancelled" as const, session_id: null, finished_at: ts };
+  setup(task, [working[0]!]);
+  const send = vi.spyOn(api, "sendMessage").mockResolvedValue({ ...task, status: "queued", turns: 2 });
+  renderTask(task);
+  const input = await screen.findByPlaceholderText<HTMLTextAreaElement>("Mensagem para o agent");
+  expect(input.disabled).toBe(false);
+  fireEvent.input(input, { target: { value: "agora vai" } });
+  fireEvent.click(screen.getByRole("button", { name: "Enviar ao agent" }));
+  await waitFor(() => expect(send).toHaveBeenCalled());
+  expect(send.mock.calls[0]!.slice(0, 2)).toEqual([task.id, "agora vai"]);
+});
+
 test("a duração fica no primeiro turno e não inclui a fila nem o trabalho após o início", async () => {
   const start = Date.now() - 90_000;
   setup(base, [

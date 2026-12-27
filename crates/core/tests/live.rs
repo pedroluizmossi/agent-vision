@@ -1645,6 +1645,35 @@ async fn cancelar_enquanto_a_sessao_abre_nao_manda_a_mensagem() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mensagem_depois_de_cancelar_a_primeira_abre_uma_sessao_nova_com_o_que_foi_pedido() {
+    let s = slow_init(limits(1));
+    s.mark("demora-init");
+    let id = s.submit("primeiro pedido");
+    wait(|| s.lines("abrindo").len() == 1).await;
+    s.mgr.cancel(id).unwrap();
+    let cancelled = s.settled(id).await;
+    assert_eq!((cancelled.status, cancelled.session_id), (TaskStatus::Cancelled, None));
+    s.mark("init-go");
+
+    s.mgr.send_message(id, "segundo pedido".into()).unwrap();
+    let done = s.turns(id, 2).await;
+    assert_eq!((done.status, done.session_id.as_deref()), (TaskStatus::Completed, Some("sessao-viva")));
+    assert_eq!(s.opens(), (2, 0), "abre sem `--resume`");
+    let sent = s.lines("messages").join("\n");
+    assert!(sent.contains("segundo pedido") && sent.contains("primeiro pedido"), "{sent}");
+    // O log guarda só o que o usuário escreveu.
+    let asked: Vec<_> = s.mgr.events(id, None).unwrap().into_iter()
+        .filter_map(|e| match e.kind { EventKind::UserMessage { text, .. } => Some(text), _ => None })
+        .collect();
+    assert_eq!(asked, ["primeiro pedido", "segundo pedido"]);
+
+    // Com a sessão registrada, o contexto não se repete.
+    s.mgr.send_message(id, "terceiro pedido".into()).unwrap();
+    s.turns(id, 3).await;
+    assert_eq!(s.lines("messages").join("\n").matches("primeiro pedido").count(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn aquecer_termina_mesmo_se_quem_pediu_desistir() {
     let s = slow_init(Limits { live_idle_secs: 1, ..limits(1) });
     let id = s.submit("oi");

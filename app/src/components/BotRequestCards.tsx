@@ -6,6 +6,7 @@ import { toast } from "@ui-sdk/react/toast";
 import { Button } from "@ui-sdk/react/button";
 import { isIdle, isSettled, type Bot, type Task } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
+import { canResume } from "@/lib/bulk";
 import { useBots, useCancelTask, useDiscardWorktree, useMergeWorktree, useTaskTree } from "@/lib/daemon";
 import type { TimelineItem } from "@/lib/transcript-extras";
 import { EntityAvatar } from "./EntityAvatar";
@@ -75,7 +76,7 @@ function useBotRequestItems(task: Task, onReply?: (run: Task, bot: string) => vo
 
 /** Se a conversa aceita mensagem (e, então, "Responder ao bot"). A mesma regra do `Composer`. */
 function canReply(task: Task, closed: boolean): boolean {
-  return !closed && (task.session_id != null || !isIdle(task.status));
+  return !closed && (canResume(task) || !isIdle(task.status));
 }
 
 /**

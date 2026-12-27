@@ -1,3 +1,4 @@
+import { canResume } from "@/lib/bulk";
 import { panelsAsText } from "@/lib/agent-panel-text";
 import { MenuItem } from "@ui-sdk/react/menu";
 import { TaskMenu } from "@/components/menus/TaskMenu";
@@ -167,7 +168,7 @@ function ReviewRow({ task, item, onReview }: { task: Task; item: WorktreeCheck |
     <li aria-label={name} className="flex min-w-0 flex-col gap-1 px-2 py-1.5">
       <TaskLink task={task} extra={<>
         {check && block === null && <MenuItem onSelect={() => setMerging(true)} disabled={merge.isPending}>{t("review.mergeInto", { branch })}</MenuItem>}
-        {block === "conflicts" && task.session_id && <MenuItem onSelect={() => setFixing(true)} disabled={send.isPending}>{t("reviewQueue.askFix")}</MenuItem>}
+        {block === "conflicts" && canResume(task) && <MenuItem onSelect={() => setFixing(true)} disabled={send.isPending}>{t("reviewQueue.askFix")}</MenuItem>}
       </>}>
         {check && (
           <span className="tabular-nums">
@@ -203,7 +204,7 @@ function ReviewRow({ task, item, onReview }: { task: Task; item: WorktreeCheck |
             }
           />
         )}
-        {block === "conflicts" && task.session_id && (
+        {block === "conflicts" && canResume(task) && (
           <Confirm open={fixing} setOpen={setFixing}
             trigger={<><SendIcon aria-hidden className="size-3.5" /> {t("reviewQueue.askFix")}</>}
             triggerClassName={small}

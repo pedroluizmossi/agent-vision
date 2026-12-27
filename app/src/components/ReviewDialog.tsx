@@ -23,6 +23,7 @@ import {
 } from "@ui-sdk/react/dialog";
 import { toast } from "@ui-sdk/react/toast";
 import { api, isIdle, isSettled, type FileDiff, type Task, type TaskWorktree } from "@/api";
+import { canResume } from "@/lib/bulk";
 import { isStartUnknown, useDiscardWorktree, useMergeWorktree, useTaskReview } from "@/lib/daemon";
 import { FilePatch, type PatchComments } from "./FilePatch";
 import { reviewMessage, type ReviewComment } from "@/lib/review-comments";
@@ -67,7 +68,7 @@ export function ReviewDialog({
   // Comentários por linha: ficam só na memória até virarem uma mensagem para o agent.
   const [comments, setComments] = useState<ReviewComment[]>([]);
   const [sending, setSending] = useState(false);
-  const canComment = active && task.session_id != null;
+  const canComment = active && canResume(task);
   const downloadPatch = async () => {
     try {
       const url = URL.createObjectURL(await api.taskPatch(task.id));

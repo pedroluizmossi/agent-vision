@@ -1,4 +1,5 @@
 import { AssistantActions } from "./AssistantActions";
+import { canResume } from "@/lib/bulk";
 import { assistantMention, isAssistantConversation, showsAssistantActions } from "@/lib/assistant";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { UIMessage } from "@tanstack/ai";
@@ -148,7 +149,7 @@ export function Composer({
       form.removeEventListener(MODE_EVENT, onMode);
     };
   }, []);
-  const canContinue = task.session_id != null || running;
+  const canContinue = running || canResume(task);
   const blocked = closed || !canContinue;
   const draft = useAttachmentDraft((file) => api.uploadAttachment(task.id, file), blocked, scope);
   const keys = useHistoryKeys(history, text, setText);

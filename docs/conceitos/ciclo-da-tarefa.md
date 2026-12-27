@@ -250,13 +250,17 @@ Uma tarefa parada pode receber outra instrução (`POST /api/tasks/{id}/messages
 mensagem no chat da tarefa). O daemon:
 
 1. recusa se a tarefa ainda está rodando ou na fila, se a worktree dela já foi mesclada ou descartada
-   (reenvie como tarefa nova), se ela não registrou sessão;
+   (reenvie como tarefa nova), ou se ela concluiu sem registrar sessão;
 2. volta a tarefa para `queued`, limpa resultado, código de saída e a marca de interrompida, e soma um
    em `turns`;
 3. abre a CLI de novo retomando a sessão (`--resume` no Claude Code e no Oh My Pi, `resume` no Codex),
    com a mensagem como prompt. O turno refaz todas as esperas do começo: o horário já passou, a
    dependência é conferida de novo (se a tarefa anterior foi apagada, a continuação é cancelada), e
    pausa e vaga valem como no envio.
+
+Se a tarefa falhou ou foi cancelada antes de a CLI registrar a sessão (a primeira mensagem parada logo no começo,
+por exemplo), a mensagem abre uma sessão nova, na mesma tarefa. O que já tinha sido pedido vai junto, com os
+anexos, e o log mostra só o que você escreveu.
 
 O turno usa o processo que ficou aberto ([sessão viva](#sessão-viva)); no modo por turno, cada um é um processo
 novo. Custo e tokens são somados por turno.
