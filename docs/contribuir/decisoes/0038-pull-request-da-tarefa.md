@@ -20,7 +20,8 @@ com o `gh` ([0033](0033-bot-de-documentacao.md)).
 
 1. **O pull request é uma terceira saída da revisão**, ao lado de mesclar e descartar
    (`Manager::publish_task`). Publicar é sempre um pedido do usuário: não há ferramenta do agent para isso, e
-   as rotas ficam fora da tabela de escopos.
+   as rotas ficam fora da tabela de escopos. *Revisto em 2026-12-27:* o assistente também publica o que delegou
+   ([0039](0039-assistente-que-controla-o-agent-vision.md), item 5).
 2. **O publicador é o do bot de documentação** (`bots::publish`), com um modo a mais: o commit parte do
    commit de onde a worktree partiu, e não do branch padrão. Esse commit precisa estar no GitHub; senão a
    publicação é recusada com o motivo. Sem a conferência arquivo por arquivo do bot: o repositório é do próprio

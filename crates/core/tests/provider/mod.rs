@@ -36,6 +36,7 @@ fn official(text: &str) -> ProviderInfo {
         capabilities: provides["capabilities"].clone().try_into().unwrap(),
         enabled: true,
         official: true,
+        auto_pulls: true,
         cli: None,
         work_items: provides["work_items"].clone().try_into().unwrap(),
         rules: provides.try_into::<UrlRules>().unwrap(),
@@ -72,6 +73,12 @@ impl Fake {
     /// O mesmo provedor com o GitHub desligado pelo usuário.
     pub fn without_github(self) -> Self {
         let list = self.list.iter().cloned().map(|p| ProviderInfo { enabled: p.id != "github", ..p }).collect();
+        Self { list: Arc::new(list), ..self }
+    }
+
+    /// O usuário desligou a publicação sem clique.
+    pub fn asking_to_publish(self) -> Self {
+        let list = self.list.iter().cloned().map(|p| ProviderInfo { auto_pulls: false, ..p }).collect();
         Self { list: Arc::new(list), ..self }
     }
 
@@ -146,6 +153,7 @@ pub fn jira(work_items: ItemFeatures) -> ProviderInfo {
         capabilities: vec![Capability::WorkItems],
         enabled: true,
         official: false,
+        auto_pulls: false,
         cli: None,
         work_items,
         rules: UrlRules::default(),

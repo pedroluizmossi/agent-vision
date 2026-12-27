@@ -139,8 +139,8 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   do projeto e na worktree de cada tarefa. **Só nos valores do ambiente e na URL de saúde, nunca no texto do
   comando**, nem no `env_file` (conteúdo do projeto); quem dá a porta e a pasta é o daemon. Serviço sem nenhuma
   marca não sobe para uma tarefa.
-- `task_pull.rs` + `manager/pulls.rs` (ADR 0038): o pull request da tarefa isolada. **Publicar é sempre pedido do
-  usuário**, pela capacidade `pulls` do provedor (sem `git push`), e a tarefa segue em revisão com a worktree de
+- `task_pull.rs` + `manager/pulls.rs` (ADR 0038): o pull request da tarefa isolada. **Publicar é pedido do
+  usuário, ou do assistente para o que ele delegou (`auto_pulls` do plugin oficial, ADR 0039)**, pela capacidade `pulls` do provedor (sem `git push`), e a tarefa segue em revisão com a worktree de
   pé. **O texto que sai passa por `redaction::redact`** e sai com as menções desarmadas. Refazer o
   branch só com `rebuild`, depois do `PublishWarn`.
 - `conversation_links.rs` + `manager/conversation_links.rs` (ADR 0069): os PRs e itens ligados à conversa, achados no fim do turno

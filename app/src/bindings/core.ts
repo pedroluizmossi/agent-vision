@@ -2022,7 +2022,12 @@ enabled: boolean,
 /**
  * Já vem com o app.
  */
-official: boolean, cli: ProviderCli | null, work_items: ItemFeatures, rules: UrlRules, };
+official: boolean, 
+/**
+ * O assistente, no nível total, abre e atualiza sem o clique o pull request do que ele delegou. É a configuração
+ * `auto_pulls` do plugin, e só um oficial a tem: um de fora sempre pede o clique.
+ */
+auto_pulls: boolean, cli: ProviderCli | null, work_items: ItemFeatures, rules: UrlRules, };
 
 /**
  * A CLI que guarda o login do serviço, quando o provedor usa uma.

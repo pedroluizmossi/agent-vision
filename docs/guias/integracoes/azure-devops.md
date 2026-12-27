@@ -21,6 +21,8 @@ Integrações → Azure DevOps**, abra **Configurações**:
 - Cole o **Link do board**, por exemplo `https://dev.azure.com/org/Projeto/_boards/board/t/Time/Stories`. Ele vale para a organização, o
   projeto e o time, mesmo com os campos de baixo preenchidos. O nível do backlog do endereço vale com **O do link, ou todos**.
 - **Só os atribuídos a mim** e **Só a sprint atual do time**.
+- **O assistente publica pull requests sozinho** (ligado). Vale no nível Total, para as tarefas que ele delegou; ver
+  [Pull requests do assistente](../app/assistente.md#pull-requests).
 - **Testar conexão** confere o login com o que está na tela, antes de salvar.
 
 A configuração fica no SQLite do daemon (tabela `settings`, chave `plugin:azure-devops`).

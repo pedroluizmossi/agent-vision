@@ -209,6 +209,7 @@ impl Provides {
             capabilities: self.capabilities.clone(),
             enabled,
             official: false,
+            auto_pulls: false,
             cli: None,
             work_items: self.work_items.clone(),
             rules: self.rules.clone().with_hosts(&hosts),

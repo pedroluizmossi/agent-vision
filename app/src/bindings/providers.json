@@ -13,6 +13,7 @@
     ],
     "enabled": true,
     "official": true,
+    "auto_pulls": true,
     "cli": null,
     "work_items": {
       "source": true,
@@ -116,6 +117,7 @@
     ],
     "enabled": true,
     "official": true,
+    "auto_pulls": true,
     "cli": null,
     "work_items": {
       "source": true,

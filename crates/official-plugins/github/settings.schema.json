@@ -4,6 +4,8 @@
       "description": "Vale para os projetos cujo remote do git está no GitHub. Desligado, os pull requests e o CI continuam." },
     { "key": "assigned_to_me", "label": "Só as atribuídas a mim", "type": "boolean", "default": false },
     { "key": "hosts", "label": "Hosts do GitHub Enterprise", "type": "text", "default": "",
-      "description": "Separados por vírgula, como git.empresa.com. github.com e *.ghe.com já valem. O gh precisa ter login em cada um." }
+      "description": "Separados por vírgula, como git.empresa.com. github.com e *.ghe.com já valem. O gh precisa ter login em cada um." },
+    { "key": "auto_pulls", "label": "O assistente publica pull requests sozinho", "type": "boolean", "default": true,
+      "description": "No nível Total, abre e atualiza sem perguntar o pull request das tarefas que ele delegou. Desligado, espera o seu clique." }
   ]
 }

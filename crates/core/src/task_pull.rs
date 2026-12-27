@@ -18,6 +18,16 @@ const MAX_SLUG_CHARS: usize = 40;
 const MAX_TITLE_CHARS: usize = 72;
 const MAX_PROMPT_CHARS: usize = 4_000;
 const MAX_SUMMARY_CHARS: usize = 8_000;
+/// O título e a descrição escritos por quem pediu a publicação.
+pub const MAX_GIVEN_TITLE_CHARS: usize = 200;
+pub const MAX_GIVEN_BODY_CHARS: usize = 20_000;
+
+/// O texto do PR escrito por quem pediu, no modelo do projeto. O que faltar sai da tarefa.
+#[derive(Debug, Clone, Default)]
+pub struct PullText {
+    pub title: Option<String>,
+    pub body: Option<String>,
+}
 
 /// A primeira linha com texto do título da tarefa (ou do pedido), até 72 caracteres, sem menções: ela vai no
 /// título do PR e na mensagem do commit.
@@ -75,14 +85,33 @@ pub fn body(task: &Task) -> String {
     if let Some(summary) = task.summary.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         out.push_str(&format!("\n## Resultado\n\n{}\n", no_mentions(&clip(&crate::panels::to_text(summary), MAX_SUMMARY_CHARS))));
     }
+    out.push_str(&origin(task));
+    out
+}
+
+/// De onde o PR veio, no fim da descrição.
+fn origin(task: &Task) -> String {
     let model = task.model_used.as_deref().or(task.spec.model.as_deref()).filter(|m| !m.is_empty());
-    out.push_str(&format!(
+    format!(
         "\n---\nAberto pelo agent-vision a partir da tarefa `{}` ({}{}).\n",
         &task.id.simple().to_string()[..8],
         task.spec.agent.label(),
         model.map(|m| format!(", {m}")).unwrap_or_default()
-    ));
-    out
+    )
+}
+
+/// O título do PR: o pedido, numa linha, ou o da tarefa.
+pub fn pull_title(task: &Task, given: &PullText) -> String {
+    let line = given.title.as_deref().map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|t| !t.is_empty());
+    line.map_or_else(|| title(task), |t| no_mentions(&clip(&t, MAX_GIVEN_TITLE_CHARS)))
+}
+
+/// A descrição do PR: a pedida, com a origem no fim, ou a da tarefa.
+pub fn pull_body(task: &Task, given: &PullText) -> String {
+    match given.body.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
+        Some(text) => format!("{}\n{}", no_mentions(&clip(text, MAX_GIVEN_BODY_CHARS)), origin(task)),
+        None => body(task),
+    }
 }
 
 /// A mensagem do commit: o título e, embaixo, a tarefa de origem.
@@ -151,6 +180,18 @@ mod tests {
         let body = super::body(&secret);
         assert!(!body.contains("hunter2hunter2") && !body.contains("abcdefghijklmnopqrstuvwxyz012345"), "{body}");
         assert!(commit_message(&t).starts_with("Corrija o bug do @\u{200b}time\n\nTarefa 6f9619ff"));
+    }
+
+    #[test]
+    fn texto_de_quem_pediu_vale_sem_segredos_nem_mencoes() {
+        let t = task(None, "Corrija o login");
+        let given = PullText { title: Some("fix: corrige\no login de @ana".into()), body: Some("## Resumo\n\npassword=hunter2hunter2 @time".into()) };
+        assert_eq!(pull_title(&t, &given), "fix: corrige o login de @\u{200b}ana");
+        let text = pull_body(&t, &given);
+        assert!(text.starts_with("## Resumo") && text.contains("tarefa `6f9619ff`") && !text.contains("## Pedido"), "{text}");
+        assert!(!text.contains("hunter2hunter2") && !text.contains("@time"), "{text}");
+        let blank = PullText { title: Some(" ".into()), body: Some(String::new()) };
+        assert_eq!((pull_title(&t, &blank), pull_body(&t, &blank)), (title(&t), body(&t)));
     }
 
     #[test]
