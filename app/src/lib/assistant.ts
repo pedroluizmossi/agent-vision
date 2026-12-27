@@ -24,8 +24,15 @@ export function requestsPlan(task: Task) {
     || previousRequests.some(suffix => task.prompt.trimEnd().endsWith(suffix)));
 }
 
+/** Os pedidos que propõem um plano ou delegam a execução de um. */
+const planActions = (actions: AssistantAction[]) =>
+  actions.filter(a => a.tool === "task_delegate" && a.arguments && typeof a.arguments === "object" && ("work_id" in a.arguments && !!a.arguments.work_id || "plan" in a.arguments && Array.isArray(a.arguments.plan) && a.arguments.plan.length > 0));
+
+/** A conversa trata de um plano: pediu um, tem uma proposta ou o pôs em execução. */
+export const orchestrates = (task: Task, actions: AssistantAction[]) => requestsPlan(task) || planActions(actions).length > 0;
+
 export function proposalPhase(task: Task, actions: AssistantAction[]) {
-  const plans = actions.filter(a => a.tool === "task_delegate" && a.arguments && typeof a.arguments === "object" && ("work_id" in a.arguments && !!a.arguments.work_id || "plan" in a.arguments && Array.isArray(a.arguments.plan) && a.arguments.plan.length > 0));
+  const plans = planActions(actions);
   if (plans.some(a => a.state === "pending")) return "pending";
   if (plans.length || !requestsPlan(task) || task.closed_at || task.status === "cancelled") return null;
   if (task.status === "queued" || task.status === "running") return "preparing";

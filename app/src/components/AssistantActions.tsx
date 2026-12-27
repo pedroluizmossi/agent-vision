@@ -9,7 +9,7 @@ import { toast } from "@ui-sdk/react/toast";
 import { Link } from "@tanstack/react-router";
 import { NetworkIcon, CheckIcon, ChevronRightIcon, MessageSquareTextIcon, ShieldQuestionIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import type { AssistantAction, AssistantLevel, Task } from "@/api";
-import { proposalPhase, conversationLevel, isAssistantConversation, isOpenProposal, isPlanProposal, proposalItems, useAssistantActions, useAssistantSettings, useDecideAssistantAction, useSetConversationLevel } from "@/lib/assistant";
+import { proposalPhase, conversationLevel, isAssistantConversation, isOpenProposal, isPlanProposal, orchestrates, proposalItems, useAssistantActions, useAssistantSettings, useDecideAssistantAction, useSetConversationLevel } from "@/lib/assistant";
 import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
 import { PlanPanel } from "./PlanPanel";
@@ -44,9 +44,9 @@ export function AssistantActions({ task, prepare }: { task: Task; /** Põe um pe
   return (
     <section aria-label={t("assistant.actions.title")} className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Link to="/orchestration" search={s => s} className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline">
+        {orchestrates(task, actions) && <Link to="/orchestration" search={s => s} className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline">
           <NetworkIcon aria-hidden className="size-4" />{t("orch.title")}
-        </Link>
+        </Link>}
         <h3 className="text-muted-fg text-xs font-medium">
           {pending.length > 0 ? t("assistant.actions.pending", { count: pending.length, formatted: count(pending.length) }) : t("assistant.actions.title")}
         </h3>
