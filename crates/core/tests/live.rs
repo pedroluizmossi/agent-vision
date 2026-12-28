@@ -1224,6 +1224,37 @@ async fn prazo_do_cache_da_conta_vai_no_ambiente_e_trocar_reabre() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn code_mode_nasce_com_a_sessao_e_a_opcao_nao_mexe_na_conversa_aberta() {
+    for (enabled, recorded) in [(true, true), (false, false), (true, false)] {
+        let s = Live::new(limits(4));
+        with_account(&s);
+        s.mgr.set_code_mode(enabled).unwrap();
+        let id = s.submit("espera");
+        s.says(id, "trabalhando").await;
+        // O que a CLI grava ao abrir. No último caso ela recusou o modo pedido.
+        let dir = s.dir.path().join("claude-home/projects/-cwd");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("sessao-viva.jsonl"), format!("{{\"type\":\"repl-mode\",\"replMode\":{recorded},\"sessionId\":\"sessao-viva\"}}\n")).unwrap();
+
+        // Mudar no meio do turno não o derruba, e a conversa segue no mesmo processo.
+        s.mgr.set_code_mode(!enabled).unwrap();
+        s.mark("go");
+        assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
+        s.mgr.send_message(id, "de novo".into()).unwrap();
+        assert_eq!(s.turns(id, 2).await.status, TaskStatus::Completed);
+        assert_eq!(s.opens(), (1, 0), "opção {enabled}, sessão {recorded}");
+        let on = r#"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1""#;
+        assert_eq!(s.lines("opens")[0].contains(on), enabled);
+
+        // Reaberta, retoma no modo da sessão, não no da opção.
+        s.mgr.set_compaction(AgentKind::ClaudeCode, Some(120_000)).unwrap();
+        s.mgr.send_message(id, "outra vez".into()).unwrap();
+        s.turns(id, 3).await;
+        assert_eq!((s.opens(), s.lines("opens")[1].contains(on)), ((2, 0), recorded));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn limite_de_compactacao_vale_na_conversa_aberta_e_aparece_no_contexto() {
     use av_core::{AgentKind::ClaudeCode, CompactionLimit};
     let s = Live::new(limits(4));

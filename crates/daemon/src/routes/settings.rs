@@ -21,6 +21,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/run-choice", get(run_choice))
         .route("/api/compaction", get(compaction_settings))
         .route("/api/compaction/{agent}", put(set_compaction))
+        .route("/api/claude-code-mode", get(code_mode).put(set_code_mode))
         .route("/api/accounts/claude", get(claude_accounts).put(set_claude_accounts))
         .route("/api/accounts/claude/{account}/statusline", post(install_claude_statusline).delete(remove_claude_statusline))
         .route("/api/accounts/claude/{account}/cache-ttl", put(set_claude_cache_ttl))
@@ -40,6 +41,21 @@ struct CompactionBody {
 
 async fn set_compaction(State(s): State<AppState>, Path(agent): Path<av_core::AgentKind>, Json(body): Json<CompactionBody>) -> Response {
     respond(blocking(&s.manager, move |m| m.set_compaction(agent, body.tokens)).await)
+}
+
+/// O Code Mode das sessões novas do Claude Code: só do token mestre (sem linha em `scopes::ROUTES`).
+async fn code_mode(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| m.code_mode()).await)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CodeModeBody {
+    enabled: bool,
+}
+
+async fn set_code_mode(State(s): State<AppState>, Json(body): Json<CodeModeBody>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_code_mode(body.enabled)).await)
 }
 
 #[derive(serde::Deserialize)]

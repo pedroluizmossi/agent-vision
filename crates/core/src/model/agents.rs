@@ -32,6 +32,15 @@ pub struct ModelInfo {
     pub blocked: bool,
 }
 
+/// O Code Mode (experimental) do Claude Code nas sessões novas (`Manager::code_mode`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct CodeModeSetting {
+    pub enabled: bool,
+    /// Os `settings.json` do Claude Code com o modo desligado: nas contas deles a CLI ignora a opção.
+    pub blocked_by: Vec<String>,
+}
+
 /// Modelos que nenhuma tarefa nova pode pedir, por CLI (ids do catálogo, como vão em `--model`). Gravado na
 /// tabela `settings` e conferido no envio (`Manager::prepare_spec`), qualquer que seja a origem do pedido.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]

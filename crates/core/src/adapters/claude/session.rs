@@ -82,9 +82,16 @@ const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 /// para acrescentar pasta (só `addDirectories` na resposta a uma permissão). O token do MCP não conta: ele vive
 /// com o processo.
 pub fn reconcile(open: &Invocation, next: &Invocation) -> Reconcile {
-    let (a, b) = (Args::of(&open.args), Args::of(&next.args));
+    let (mut a, b) = (Args::of(&open.args), Args::of(&next.args));
+    // Aberto para o Code Mode, mas a sessão que ele gravou não é: a CLI recusou o modo, e o processo já está sem ele.
+    let (on, off) = (settings(true), settings(false));
+    if b.rest.contains(&off.as_str()) {
+        a.rest.iter_mut().filter(|arg| **arg == on).for_each(|arg| *arg = &off);
+    }
     let env = |inv: &Invocation| -> Vec<(String, Option<String>)> {
-        inv.env.iter().map(|(k, v)| (k.clone(), (k != MCP_TOKEN_ENV).then(|| v.clone()))).collect()
+        // O Code Mode já conta no `--settings`.
+        let env = inv.env.iter().filter(|(k, _)| k != CODE_MODE_ENV);
+        env.map(|(k, v)| (k.clone(), (k != MCP_TOKEN_ENV).then(|| v.clone()))).collect()
     };
     if open.program != next.program || a.rest != b.rest || env(open) != env(next) || !b.dirs.iter().all(|d| a.dirs.contains(d)) {
         return Reconcile::Reopen;
@@ -1140,6 +1147,14 @@ mod tests {
         let with_mcp = next(&s, &mcp("http://127.0.0.1:7317/mcp/a", "t1"));
         assert_eq!(reconcile(&with_mcp, &next(&s, &mcp("http://127.0.0.1:7317/mcp/a", "t2"))), Reconcile::Keep(Vec::new()));
         assert_eq!(reconcile(&with_mcp, &next(&s, &mcp("http://127.0.0.1:7317/mcp/b", "t1"))), Reconcile::Reopen);
+
+        // Code Mode: o processo segue no modo dele e só reabre para retomar uma sessão que é do modo. Se a CLI o recusou
+        // na abertura, a sessão diz que não é, e não há o que reabrir.
+        let code = Turn { code_mode: true, ..first.clone() };
+        let in_code = next(&s, &code);
+        assert_eq!(reconcile(&in_code, &next(&s, &Turn { code_mode: true, ..later.clone() })), Reconcile::Keep(Vec::new()));
+        assert_eq!(reconcile(&open, &in_code), Reconcile::Reopen);
+        assert_eq!(reconcile(&in_code, &next(&s, &later)), Reconcile::Keep(Vec::new()));
 
         // Anexo numa pasta que o processo já liberou serve; numa pasta nova, reabre.
         let attach = |path: &str| Turn { attachments: vec![crate::model::Attachment { name: "a".into(), path: path.into(), mime: "text/plain".into() }], ..first.clone() };

@@ -534,7 +534,7 @@ impl Manager {
                 TurnOrigin::Panel(refused) => Some(refused.clone()),
                 _ => None,
             },
-            // Quem abre a CLI confere na sessão (`Runner::execute`).
+            // Quem abre a CLI decide pela sessão (`Runner::execute`).
             code_mode: false,
             // `Manager::start` marca, como faz com as ferramentas.
             subtask: false,

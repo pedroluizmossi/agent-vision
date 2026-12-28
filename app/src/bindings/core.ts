@@ -717,6 +717,15 @@ export type CodeDoc = { title: string, url: string | null, };
 
 export type CodeFile = { path: string, callers: number, files: number, symbol: string | null, line: number | null, };
 
+/**
+ * O Code Mode (experimental) do Claude Code nas sessões novas (`Manager::code_mode`).
+ */
+export type CodeModeSetting = { enabled: boolean, 
+/**
+ * Os `settings.json` do Claude Code com o modo desligado: nas contas deles a CLI ignora a opção.
+ */
+blocked_by: Array<string>, };
+
 export type CodeOverview = { 
 /**
  * O nome do índice, para a tela.

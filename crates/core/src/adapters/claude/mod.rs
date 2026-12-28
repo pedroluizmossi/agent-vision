@@ -123,7 +123,7 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
             args.push(FORK_FLAG.into());
         }
     }
-    // Fixo nos dois sentidos: o modo não muda com a configuração do usuário, só com a sessão retomada.
+    // Fixo nos dois sentidos: quem decide é o turno, e um `settings.json` com o modo ligado não o liga aqui.
     let settings = if live { session::settings(turn.code_mode) } else { code_mode_settings(turn.code_mode) };
     args.extend(["--settings".into(), settings]);
     for dir in turn.attachment_dirs() {
@@ -172,6 +172,10 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
         if read_only_mcp {
             args.push("--strict-mcp-config".into());
         }
+    }
+    // Um `"0"` herdado do ambiente do daemon vetaria o `--settings`.
+    if turn.code_mode {
+        env.push((CODE_MODE_ENV.to_owned(), "1".to_owned()));
     }
     if live {
         env.push((session::STATE_EVENTS_ENV.to_owned(), "1".to_owned()));

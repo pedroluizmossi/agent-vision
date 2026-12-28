@@ -509,6 +509,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn code_mode_nasce_desligado_e_so_o_token_mestre_muda() {
+        let manager = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let uri = "/api/claude-code-mode";
+        assert_eq!(call(&app, uri).await, (200.try_into().unwrap(), json!({ "enabled": false, "blocked_by": [] })));
+        let (status, body) = send(&app, Method::PUT, uri, json!({ "enabled": true }), TEST_TOKEN).await;
+        assert_eq!((status, &body["enabled"]), (200, &json!(true)));
+        assert_eq!(call(&app, uri).await.1["enabled"], true);
+
+        let every: Vec<&str> = crate::scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (_, created) = send(&app, Method::POST, "/api/tokens", json!({ "name": "tudo", "scopes": every }), TEST_TOKEN).await;
+        let (status, _) = send(&app, Method::PUT, uri, json!({ "enabled": false }), created["token"].as_str().unwrap()).await;
+        assert_eq!(status, 403);
+    }
+
+    #[tokio::test]
     async fn limites_de_subtarefas_mudam_na_hora_so_pelo_token_mestre() {
         use av_core::manager::PinnedLimits;
         let limits = av_core::Limits {

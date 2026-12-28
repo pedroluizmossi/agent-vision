@@ -159,7 +159,8 @@ pub const TASK_ENV: &str = "AV_TASK";
 pub const CODE_MODE_ENV: &str = "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE";
 
 /// Valor de `--settings` que fixa o Code Mode. Com `-p`, o Claude Code só o liga por aqui (a variável do
-/// processo não basta), e o que vem aqui vale sobre o `settings.json` do usuário.
+/// processo não basta). Um `"0"` aqui, no `settings.json` do usuário ou no ambiente do processo desliga: basta um deles
+/// (conferido com a 2.1.358).
 pub fn code_mode_settings(on: bool) -> String {
     json!({ "env": { CODE_MODE_ENV: if on { "1" } else { "0" } } }).to_string()
 }
@@ -190,7 +191,8 @@ pub struct Turn {
     pub deliveries: Vec<crate::model::DeliveryItem>,
     /// Um painel da resposta anterior tem erro: foi o daemon que abriu este turno, para o agent corrigir.
     pub panel: Option<crate::panels::Refused>,
-    /// A sessão retomada é do Code Mode do Claude Code, que recusa continuá-la com ele desligado.
+    /// O turno roda em Code Mode do Claude Code: a sessão retomada é dele ou, numa nova, a opção do usuário está ligada
+    /// (`manager/code_mode.rs`).
     pub code_mode: bool,
     /// A tarefa foi delegada por outra, que recebe a resposta final: o prompt de sistema ensina a perguntar.
     pub subtask: bool,

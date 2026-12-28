@@ -579,7 +579,9 @@ impl Manager {
             .resolve_binary(spec.agent)
             .unwrap_or_else(|| PathBuf::from(spec.agent.binary()));
         let spec = TaskSpec { panels: self.teaches_panels(None, &spec, &Default::default()), ..spec };
-        let turn = Turn { asks_user: Self::speaks_to_user(None, &spec), ..Turn::first(&spec) };
+        let turn = Turn {
+            asks_user: Self::speaks_to_user(None, &spec), code_mode: self.new_session_code_mode(spec.agent), ..Turn::first(&spec)
+        };
         let invocation = adapters::build_invocation(&spec, program, &turn);
         Ok(crate::model::TaskPreview {
             instructions: spec.instructions.clone(),

@@ -197,8 +197,8 @@ export type { ServiceDraft };
 import type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, ToolRule } from "@/bindings/core";
 export type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, ToolRule };
 import type { CacheTtl, WarmOutcome } from "@/bindings/core";
-import type { CompactionLimit, CompactionSetting, InheritedLimit } from "@/bindings/core";
-export type { CompactionLimit, CompactionSetting, InheritedLimit };
+import type { CodeModeSetting, CompactionLimit, CompactionSetting, InheritedLimit } from "@/bindings/core";
+export type { CodeModeSetting, CompactionLimit, CompactionSetting, InheritedLimit };
 export type { CacheTtl, WarmOutcome };
 import type { ChoiceSource, RunChoice, RunDefaults, SavedRunDefaults } from "@/bindings/core";
 export type { ChoiceSource, RunChoice, RunDefaults, SavedRunDefaults };
@@ -2074,6 +2074,10 @@ export const api = {
   blockedModels: () => request<BlockedModels>("/blocked-models"),
   setBlockedModels: (blocked: BlockedModels) =>
     request<BlockedModels>("/blocked-models", { method: "PUT", body: JSON.stringify(blocked) }),
+  /** O Code Mode das sessões novas do Claude Code. */
+  codeMode: () => request<CodeModeSetting>("/claude-code-mode"),
+  setCodeMode: (enabled: boolean) =>
+    request<CodeModeSetting>("/claude-code-mode", { method: "PUT", body: JSON.stringify({ enabled }) }),
   /** O limite de compactação de cada CLI (ADR 0075); `null` herda dela. */
   compaction: () => request<CompactionSetting[]>("/compaction"),
   setCompaction: (agent: AgentKind, tokens: number | null) =>

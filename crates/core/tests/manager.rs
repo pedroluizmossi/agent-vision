@@ -2348,28 +2348,72 @@ async fn subtarefa_esperando_nao_ocupa_vaga_da_arvore() {
     cleanup(dir);
 }
 
-#[tokio::test]
-async fn continuar_sessao_do_code_mode_retoma_com_o_modo_ligado() {
-    let home = tempfile::tempdir().unwrap();
-    let dir = home.path().join("projects/-projeto");
+/// Responde com os argumentos que recebeu.
+const ECHO_ARGS: &str = r#"read prompt
+echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $(echo "$*" | tr '\n' ' ' | tr -d '"' | sed 's/\\/\\\\/g')\"}""#;
+
+/// Um `Manager` com a pasta do Claude Code em `home` e as sessões `sess-code` (em Code Mode) e `sess-comum`.
+fn with_code_mode_sessions(home: &std::path::Path, bin: PathBuf) -> Manager {
+    let dir = home.join("projects/-projeto");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("sess-code.jsonl"), "{\"type\":\"repl-mode\",\"replMode\":true,\"sessionId\":\"sess-code\"}\n").unwrap();
     std::fs::write(dir.join("sess-comum.jsonl"), "{\"type\":\"user\",\"sessionId\":\"sess-comum\"}\n").unwrap();
-    let bin = fake_claude(
-        r#"read prompt
-echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"args: $(echo "$*" | tr '\n' ' ' | tr -d '"' | sed 's/\\/\\\\/g')\"}""#,
-    );
     let mgr = manager(bin);
     mgr.set_session_homes(av_core::sessions::Homes {
-        claude: vec![home.path().to_owned()],
-        codex: home.path().join("codex"),
-        omp: home.path().join("omp"), agy: home.path().join("agy"),
+        claude: vec![home.to_owned()], codex: home.join("codex"), omp: home.join("omp"), agy: home.join("agy"),
     });
-    for (session, mode) in [("sess-code", "1"), ("sess-comum", "0")] {
-        let task = mgr.continue_session(spec(), session.into()).unwrap();
-        let done = wait_terminal(&mgr, task.id).await;
-        let args = done.summary.unwrap();
-        assert!(args.contains(&format!("CLAUDE_CODE_EXPERIMENTAL_CODE_MODE:{mode}")), "{args}");
+    mgr
+}
+
+fn code_mode_arg(on: bool) -> String {
+    format!("CLAUDE_CODE_EXPERIMENTAL_CODE_MODE:{}", u8::from(on))
+}
+
+#[tokio::test]
+async fn sessao_retomada_segue_o_proprio_code_mode_seja_qual_for_a_opcao() {
+    let home = tempfile::tempdir().unwrap();
+    let mgr = with_code_mode_sessions(home.path(), fake_claude(ECHO_ARGS));
+    for enabled in [false, true] {
+        mgr.set_code_mode(enabled).unwrap();
+        for (session, on) in [("sess-code", true), ("sess-comum", false)] {
+            let task = mgr.continue_session(spec(), session.into()).unwrap();
+            let args = wait_terminal(&mgr, task.id).await.summary.unwrap();
+            assert!(args.contains(&code_mode_arg(on)), "opção {enabled}, {session}: {args}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn sessao_nova_do_claude_segue_a_opcao_do_code_mode() {
+    let mgr = manager(fake_claude(ECHO_ARGS));
+    assert!(!mgr.code_mode().unwrap().enabled);
+    let run = async |spec: TaskSpec| wait_terminal(&mgr, mgr.submit(spec).unwrap().id).await.summary.unwrap();
+    let args = run(spec()).await;
+    assert!(args.contains(&code_mode_arg(false)), "{args}");
+
+    assert!(mgr.set_code_mode(true).unwrap().enabled);
+    let args = run(spec()).await;
+    assert!(args.contains(&code_mode_arg(true)), "{args}");
+    let args = run(TaskSpec { autonomy: Autonomy::ReadOnly, ..spec() }).await;
+    assert!(args.contains(&code_mode_arg(true)) && args.contains("--tools Read,Grep,Glob"), "{args}");
+    // A prévia mostra o mesmo comando, e as outras CLIs não têm o modo.
+    assert!(mgr.preview(spec()).unwrap().args.iter().any(|a| a.contains("CODE_MODE\":\"1")));
+    assert!(AgentKind::ALL.into_iter().all(|a| mgr.new_session_code_mode(a) == (a == AgentKind::ClaudeCode)));
+
+    mgr.set_code_mode(false).unwrap();
+    let args = run(spec()).await;
+    assert!(args.contains(&code_mode_arg(false)), "{args}");
+}
+
+#[tokio::test]
+async fn code_mode_conta_os_settings_que_o_desligam() {
+    let home = tempfile::tempdir().unwrap();
+    let mgr = with_code_mode_sessions(home.path(), fake_claude(ECHO_ARGS));
+    let file = home.path().join("settings.json");
+    for (value, blocks) in [("0", true), ("1", false)] {
+        std::fs::write(&file, format!(r#"{{"env":{{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"{value}"}}}}"#)).unwrap();
+        let blocked = mgr.code_mode().unwrap().blocked_by;
+        assert_eq!(blocked, if blocks { vec![file.display().to_string()] } else { vec![] });
     }
 }
 
@@ -5621,7 +5665,8 @@ async fn coordenadora_so_recupera_a_sessao_pedida_e_uma_unica_vez() {
     for (diagnostic, retries) in [("No conversation found with session ID: sessao", 1),
         ("No conversation found with session ID: outra", 0), ("Login expired", 0)] {
         let dir = tempfile::tempdir().unwrap();
-        let mgr = manager(fake_claude(&format!(r#"if [ -f iniciou ]; then
+        let mgr = manager(fake_claude(&format!(r#"echo "$*" >> argumentos
+if [ -f iniciou ]; then
 echo "{diagnostic}" >&2
 exit 1
 fi
@@ -5638,11 +5683,16 @@ echo '{{"type":"result","subtype":"success","result":"ok"}}'"#)));
         let id = mgr.submit_with(TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Full, ..spec() },
             av_core::SubmitOptions { work_id: Some(feature), ..Default::default() }).unwrap().0.id;
         wait_terminal(&mgr, id).await;
+        mgr.set_code_mode(true).unwrap();
         mgr.transition_work_item(project.id, a, WorkAction::Accept, false).unwrap();
         assert_eq!(wait_terminal(&mgr, id).await.status, TaskStatus::Failed);
         let events = mgr.events(id, None).unwrap();
         assert_eq!(events.iter().filter(|e| matches!(&e.kind, EventKind::Notice { text } if text.contains("Retomando o plano"))).count(), retries);
         assert_eq!(events.iter().filter(|e| matches!(&e.kind, EventKind::UserMessage { .. })).count(), 2);
+        // Ligado depois da primeira sessão, o Code Mode só vale na que o recomeço abre.
+        let opened = std::fs::read_to_string(dir.path().join("argumentos")).unwrap();
+        let modes: Vec<bool> = opened.lines().filter(|l| l.contains("CODE_MODE")).map(|l| l.contains(r#"CODE_MODE":"1""#)).collect();
+        assert_eq!(modes, [vec![false, false], vec![true; retries]].concat());
     }
 }
 

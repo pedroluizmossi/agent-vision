@@ -280,10 +280,23 @@ pub(crate) mod tests {
         let on = Turn { code_mode: true, resume: Some("s1".into()), ..Turn::first(&s) };
         assert_eq!(settings(&on).as_deref(), Some(r#"{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}"#));
 
+        // O ambiente do daemon pode trazer um "0", que vetaria o modo.
+        let env = |turn: &Turn| build_invocation(&s, "claude".into(), turn).env.into_iter().find(|(k, _)| k == CODE_MODE_ENV).map(|(_, v)| v);
+        assert_eq!((env(&off), env(&on).as_deref()), (None, Some("1")));
+
+        // Retomada ou nova, com ou sem o MCP do daemon: só as ferramentas de leitura, sem pedir permissão.
         let read_only = TaskSpec { autonomy: Autonomy::ReadOnly, ..s.clone() };
-        let args = build_invocation(&read_only, "claude".into(), &on).args;
-        assert!(args.windows(2).any(|w| w == ["--tools", "Read,Grep,Glob"]), "{args:?}");
-        assert!(args.windows(2).any(|w| w == ["--permission-mode", "dontAsk"]));
+        let new = Turn { resume: None, ..on.clone() };
+        let mcp = Turn {
+            orchestration: Some(Orchestration { url: "http://127.0.0.1:7317/mcp/a".into(), omp_extension: None, agy_dir: None, token: "t".into(), delegate: true }),
+            ..new.clone()
+        };
+        for turn in [&on, &new, &mcp] {
+            let args = build_invocation(&read_only, "claude".into(), turn).args;
+            assert!(args.windows(2).any(|w| w == ["--tools", "Read,Grep,Glob"]), "{args:?}");
+            assert!(args.windows(2).any(|w| w == ["--permission-mode", "dontAsk"]));
+            assert!(!args.iter().any(|a| a == "--dangerously-skip-permissions"));
+        }
     }
 
     #[test]

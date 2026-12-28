@@ -446,7 +446,6 @@ impl Runner {
             if let Some(o) = &self.turn.orchestration { self.mgr.drop_task_token(id, &o.token); }
             self.turn.orchestration = off_runtime(|| self.mgr.orchestration_for(&self.task));
             self.turn.resume = None;
-            self.turn.code_mode = false;
             self.turn.prompt.push_str(&context);
             self.task.session_id = None;
             self.task.meter = None;
@@ -836,10 +835,8 @@ impl Runner {
         let mut spec = self.task.spec.clone();
         spec.cwd = self.task.run_dir().to_owned();
         self.tuning = off_runtime(|| self.mgr.tuning_for(&spec));
-        if let Some(session) = self.turn.resume.clone() {
-            let home = spec.account.as_deref().and_then(|a| self.mgr.claude_home_for(a));
-            self.turn.code_mode = off_runtime(|| self.mgr.session_code_mode(spec.agent, &session, home.as_deref()));
-        }
+        // Também no recomeço depois de perder a sessão, que abre uma nova.
+        self.turn.code_mode = off_runtime(|| self.mgr.turn_code_mode(&spec, self.turn.resume.as_deref()));
         // Sessão retomada sem marca, ou num processo novo (ela pode ter andado por fora da conta): pergunta à CLI o que ela
         // já acumulava, antes de abrir.
         if self.turn.resume.is_some()

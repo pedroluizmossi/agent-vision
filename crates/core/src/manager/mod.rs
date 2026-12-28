@@ -94,6 +94,7 @@ mod bots;
 mod browse;
 mod chat;
 mod cli_subagents;
+mod code_mode;
 mod api_tokens;
 mod compaction;
 mod connections;

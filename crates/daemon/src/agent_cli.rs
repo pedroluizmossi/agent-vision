@@ -53,7 +53,8 @@ pub(crate) async fn ask(manager: &Manager, ask: Ask<'_>, cancelled: impl Fn() ->
         "agent": agent, "prompt": prompt, "cwd": cwd.display().to_string(), "autonomy": "read_only", "model": model,
         "effort": effort, "account": account,
     }))?;
-    let invocation = av_core::adapters::build_invocation(&spec, program, &av_core::adapters::Turn::first(&spec));
+    let turn = av_core::adapters::Turn { code_mode: manager.new_session_code_mode(agent), ..av_core::adapters::Turn::first(&spec) };
+    let invocation = av_core::adapters::build_invocation(&spec, program, &turn);
     let mut command = tokio::process::Command::from(av_core::process::agent_command(&invocation.program));
     command
         .args(&invocation.args)

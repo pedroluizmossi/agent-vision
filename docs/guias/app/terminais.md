@@ -32,11 +32,28 @@ mesmo diretório, retomando a conversa:
   em lote só aceitam argumentos simples para evitar que o interpretador execute partes do pedido como comandos.
 - Uma sessão do Claude Code abre com a conta dela (ver [Contas do Claude Code](contas.md)); a conta
   padrão (`~/.claude`) abre sem `CLAUDE_CONFIG_DIR`, para a CLI achar os servidores MCP do `~/.claude.json`.
+- Uma sessão do Claude Code em [Code Mode](#code-mode-do-claude-code) reabre com o modo ligado.
 
-- Uma sessão do Claude Code em Code Mode (`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`, experimental) reabre com o
-  modo ligado, porque a CLI recusa retomá-la sem ele; continuar a sessão como tarefa faz o mesmo. As demais
-  tarefas rodam com o modo desligado, seja qual for a configuração do usuário. As chamadas feitas dentro de
-  um script só aparecem quando ele termina, que é quando a CLI as grava.
+## Code Mode do Claude Code
+
+No Code Mode, experimental, o Claude Code escreve scripts que chamam as ferramentas por dentro, em vez de chamar uma por
+vez. Para usá-lo, ligue **Abrir conversas novas em Code Mode** em **Configurações → Agents e modelos → Code Mode do Claude Code
+(experimental)**. A opção nasce desligada e fica no daemon.
+
+| Sessão | Modo |
+| --- | --- |
+| Nova, de tarefa, chat, subtarefa, agendamento, bot ou assistente | o da opção, na hora em que a sessão abre |
+| Retomada, bifurcada ou aberta no terminal | o modo em que ela nasceu, seja qual for a opção |
+| Terminal avulso novo | o do `settings.json` do Claude Code, sem o agent-vision |
+
+- Mudar a opção não interrompe um turno nem troca o modo de uma conversa que já existe.
+- **O `settings.json` do Claude Code pode vetar a opção.** Com `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE` em `"0"` no `env` do arquivo da
+  conta, a CLI abre sem o modo, e uma sessão em Code Mode retomada ali passa a rodar sem ele. O painel mostra qual arquivo o
+  desliga. Tire a variável dele para usar o modo.
+- Em só leitura, o script só alcança as ferramentas de leitura e as do agent-vision.
+- Numa tarefa ou num chat, as chamadas do script aparecem uma a uma. Numa sessão local ou no terminal, só aparecem quando ele
+  termina, que é quando a CLI as grava.
+- O Claude Code decide para quais contas e versões o modo existe. Quando ele não está disponível, a conversa roda sem ele.
 
 ### Terminal de uma tarefa
 
