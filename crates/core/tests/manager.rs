@@ -1749,17 +1749,16 @@ async fn plugins_com_ferramentas_sao_copiados_no_envio_e_nao_escolhidos_pelo_cli
 }
 
 #[test]
-fn autonomia_aceita_so_leitura_e_total_e_ignora_lista_de_comandos_antiga() {
-    for old in ["edit", "ask"] {
-        assert!(serde_json::from_value::<Autonomy>(serde_json::json!(old)).is_err(), "{old}");
-        assert!(old.parse::<Autonomy>().is_err(), "{old}");
+fn nomes_antigos_de_autonomia_viram_total_e_a_lista_de_comandos_e_ignorada() {
+    // Bancos, bundles e clientes de antes da ADR 0050.
+    for old in ["edit", "ask", "full"] {
+        assert_eq!(serde_json::from_value::<Autonomy>(serde_json::json!(old)).unwrap(), Autonomy::Full, "{old}");
+        assert_eq!(old.parse::<Autonomy>().unwrap(), Autonomy::Full, "{old}");
     }
-    assert_eq!(serde_json::from_value::<Autonomy>(serde_json::json!("full")).unwrap(), Autonomy::Full);
-    assert_eq!("full".parse::<Autonomy>().unwrap(), Autonomy::Full);
     assert_eq!(serde_json::to_value(Autonomy::Full).unwrap(), "full");
     assert_eq!(serde_json::from_value::<Autonomy>(serde_json::json!("read_only")).unwrap(), Autonomy::ReadOnly);
     let input: av_core::PresetInput = serde_json::from_value(serde_json::json!({
-        "name": "Antigo", "agent": "claude_code", "autonomy": "full", "commands": ["gh"]
+        "name": "Antigo", "agent": "claude_code", "autonomy": "edit", "commands": ["gh"]
     })).unwrap();
     assert_eq!(input.autonomy, Autonomy::Full);
 }
