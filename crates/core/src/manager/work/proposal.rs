@@ -1,4 +1,4 @@
-//! O rascunho do Assistente só ganha IDs locais no daemon. A prévia não grava itens.
+//! O rascunho do plano (do Assistente ou da orquestração direta) só ganha IDs locais no daemon. A prévia não grava itens.
 //! Na aprovação, a transação confere de novo as referências e grava toda a árvore.
 //! Antes dela o usuário pode editar um item por vez ([`Manager::edit_plan`]) e aceitar os que estão bons, e o
 //! assistente revisa os demais a pedido dele ([`Manager::revise_plan`]): o que não foi citado não é tocado, e o
@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::assistant::PlanEdit;
 
-use super::{Manager, Result, Uuid, WorkFields, WorkItem, WorkKind, MAX_WORK_DESCENDANTS, conflict, db, invalid, new_item, validate};
+use super::{Manager, Result, Uuid, WorkFields, WorkItem, WorkKind, WorkStatus, MAX_WORK_DESCENDANTS, conflict, db, invalid, new_item, validate};
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -109,6 +109,19 @@ fn check(existing: &[WorkItem], plan: &[WorkItem]) -> Result<()> {
         validate(&all, item)?;
     }
     Ok(())
+}
+
+/// Confere o plano e as dependências de fora de novo e grava a árvore inteira.
+fn save_plan(tx: &rusqlite::Transaction<'_>, project: Uuid, plan: &[WorkItem], refs: &[(Uuid, i64)]) -> Result<Uuid> {
+    let existing = db::list(tx, project)?;
+    check(&existing, plan)?;
+    if plan[0].project_id != project || refs.iter().any(|(id, revision)| {
+        !existing.iter().any(|item| item.id == *id && item.revision == *revision)
+    }) {
+        return Err(conflict("as dependências mudaram. Peça uma nova prévia"));
+    }
+    for item in plan { db::save(tx, item)?; }
+    Ok(plan[0].id)
 }
 
 impl Manager {
@@ -236,16 +249,28 @@ impl Manager {
     }
 
     pub(in crate::manager) fn approve_plan(&self, project: Uuid, plan: &[WorkItem], refs: &[(Uuid, i64)]) -> Result<Uuid> {
+        self.inner.store.write_work(|tx| save_plan(tx, project, plan, refs))
+    }
+
+    /// Grava o plano aprovado já com `execution`, uma conversa que existe, coordenando o objetivo (ADR 0076): numa
+    /// transação só, para não sobrar um plano sem quem o conduza nem uma conversa liberada sem plano. Quem chama segura
+    /// `claims` da conversa.
+    pub(in crate::manager) fn approve_plan_for(&self, project: Uuid, plan: &[WorkItem], refs: &[(Uuid, i64)], execution: Uuid) -> Result<Uuid> {
+        let goal = plan.first().ok_or_else(|| invalid("plano vazio"))?.id;
+        let _claim = self.inner.claims.lock(goal);
         self.inner.store.write_work(|tx| {
-            let existing = db::list(tx, project)?;
-            check(&existing, plan)?;
-            if plan[0].project_id != project || refs.iter().any(|(id, revision)| {
-                !existing.iter().any(|item| item.id == *id && item.revision == *revision)
-            }) {
-                return Err(conflict("as dependências mudaram. Peça uma nova prévia"));
+            if db::execution_item_id(tx, execution)?.is_some() {
+                return Err(conflict("esta conversa já coordena um plano"));
             }
-            for item in plan { db::save(tx, item)?; }
-            Ok(plan[0].id)
+            save_plan(tx, project, plan, refs)?;
+            let mut lead = plan[0].clone();
+            lead.execution_id = Some(execution);
+            lead.status = WorkStatus::InProgress;
+            lead.revision += 1;
+            db::save(tx, &lead)?;
+            db::adopt(tx, &lead, execution)?;
+            super::watch_blocked(tx, &lead, execution)?;
+            Ok(goal)
         })
     }
 }

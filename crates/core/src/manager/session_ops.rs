@@ -345,7 +345,7 @@ impl Manager {
         if prompt.trim().is_empty() {
             return Err(ManagerError::Invalid("escreva a mensagem que abre o novo ramo".into()));
         }
-        if task.parent_id.is_some() || crate::assistant::is_conversation(&task) {
+        if task.parent_id.is_some() || crate::assistant::is_conversation(&task) || crate::direct::is_direct(&task) {
             return Err(ManagerError::Invalid("só uma tarefa ou conversa sua pode ser ramificada".into()));
         }
         // Antes de copiar a sessão na CLI: um pedido que não vale não deixa uma cópia para trás.

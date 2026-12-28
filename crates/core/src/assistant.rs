@@ -406,7 +406,7 @@ pub const TOOLS: &[Tool] = &[
               idêntico, e mexer num item aceito é recusado. A proposta continua esperando a aprovação dele.",
         params: &[
             param("proposal", ParamKind::Text, false, "O id da proposta, de `plan_proposal`. Só é preciso se houver mais de uma."),
-            param("changes", ParamKind::Text, true, r#"Texto JSON com update, remove e add, cada um opcional. update: lista de {item, title, description, criteria, dependencies, review_required, integration_required}, com item (id ou título atual) e só os campos que mudam. remove: lista de ids ou títulos. add: lista de {parent, item}, com parent (id ou título; sem ele, o objetivo do plano) e item no formato de um filho de plan em task_delegate. dependencies leva títulos do plano ou ids."#),
+            param("changes", ParamKind::Text, true, r#"Texto JSON com update, remove e add, cada um opcional. update: lista de {item, title, description, criteria, dependencies, review_required, integration_required}, com item (id ou título atual) e só os campos que mudam. remove: lista de ids ou títulos. add: lista de {parent, item}, com parent (id ou título; sem ele, o objetivo do plano) e item no formato de um filho de plan. dependencies leva títulos do plano ou ids."#),
         ],
     },
     Tool {
@@ -625,6 +625,7 @@ pub fn summarize(tool: &str, arguments: &Value) -> String {
                 if arguments["isolated"].as_bool() == Some(true) { ", isolada" } else { "" },
             )
         }
+        crate::direct::PROPOSE => format!("Criar e coordenar aqui {}", text("work_title")),
         "task_message" => {
             let first = text("text").lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default();
             format!("Mandar mensagem à tarefa {}: {first}", text("title"))

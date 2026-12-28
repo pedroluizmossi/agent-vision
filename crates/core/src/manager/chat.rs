@@ -475,7 +475,8 @@ impl Manager {
         }
         let before = task.spec.clone();
         // Na conversa do assistente quem manda é o nível, que pode ter mudado desde o último turno (ADR 0039).
-        let leveled = self.assistant_turn_autonomy(&task)?;
+        // Na orquestração direta, o plano aprovado ou não (ADR 0076).
+        let leveled = self.assistant_turn_autonomy(&task)?.or_else(|| self.direct_turn_autonomy(&task));
         if let Some(autonomy) = leveled {
             task.spec.autonomy = autonomy;
         }

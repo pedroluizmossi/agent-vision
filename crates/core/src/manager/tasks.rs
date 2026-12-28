@@ -204,6 +204,7 @@ impl Manager {
     /// com o diff no prompt. A resposta fica na árvore da tarefa.
     pub(super) fn start_review(&self, task: &Task) {
         let (Some(preset_id), Some(wt)) = (task.spec.review_with, task.worktree.clone()) else { return };
+        if self.awaiting_plan(task) { return; }
         let Ok(Some(preset)) = self.presets().map(|all| all.into_iter().find(|p| p.id == preset_id)) else {
             tracing::warn!(task = %task.id, "preset de revisão {preset_id} não existe mais");
             return;
@@ -673,6 +674,8 @@ impl Manager {
         if let Some(autonomy) = self.assistant_spec_autonomy(&options.meta, parent)? {
             spec.autonomy = autonomy;
         }
+        // E a orquestração direta, com a do momento dela: planejando ou coordenando (ADR 0076).
+        self.prepare_direct(&mut spec, &options, parent, work.is_some(), retry_of.is_some())?;
         self.check_gate(&spec, parent.map(|p| p.id), None)?;
         if let Some(id) = spec.review_with
             && !self.presets()?.iter().any(|p| p.id == id)

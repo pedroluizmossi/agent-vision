@@ -6,6 +6,9 @@
 //! responsável pela sua tarefa. O pai acompanha os filhos: começa quando um filho começa, vai para
 //! revisão quando todos são aceitos (o aceite do conjunto continua explícito) e volta a andar quando
 //! um filho é reaberto.
+//!
+//! A coordenadora nasce ligada ao item ([`Manager::bind_work_execution`]) ou, na orquestração direta (ADR 0076), é uma conversa
+//! que já existia e passa a responder por ele quando o plano dela é aprovado ([`Manager::approve_plan_for`]).
 
 mod coordination;
 mod proposal;
@@ -236,6 +239,16 @@ fn active(conn: &Connection, execution: Uuid) -> anyhow::Result<bool> {
         [execution.to_string()], |row| row.get(0))?)
 }
 
+/// Vigia as tarefas de `lead` que ainda não podem começar: quando liberarem, a coordenadora é retomada.
+fn watch_blocked(conn: &Connection, lead: &WorkItem, execution: Uuid) -> anyhow::Result<()> {
+    for target in tasks_below(&db::list(conn, lead.project_id)?, lead) {
+        if target.status == WorkStatus::Open && target.execution_id.is_none() && !ready(conn, target)? {
+            db::watch(conn, lead, target, execution)?;
+        }
+    }
+    Ok(())
+}
+
 /// `id` fica abaixo de `ancestor` na hierarquia.
 fn descends(items: &[WorkItem], id: Uuid, ancestor: Uuid) -> bool {
     let mut current = items.iter().find(|i| i.id == id).and_then(|i| i.fields.parent_id);
@@ -456,7 +469,7 @@ impl Manager {
         let _claim = self.inner.claims.lock(execution);
         let task = self.get_task(execution)?;
         let refuse = |why: &str| Err(conflict(why));
-        if task.parent_id.is_some() || task.spec.chat { return refuse("só uma tarefa principal pode responder pelo item"); }
+        if task.parent_id.is_some() || task.spec.chat || crate::direct::is_direct(&task) { return refuse("só uma tarefa principal pode responder pelo item"); }
         if !task.status.succeeded() { return refuse("a execução não terminou bem"); }
         if !task.spec.source.as_ref().is_some_and(|source| crate::integrations::same_remote(source, remote)) {
             return refuse("a execução não saiu deste item");
@@ -565,7 +578,7 @@ impl Manager {
     pub(super) fn bind_work_execution(&self, project: Uuid, id: Uuid, revision: i64, task: &Task, start: &crate::store::deliveries::TurnStart) -> Result<()> {
         let assistant = task.parent_id.filter(|p| task.meta.get(crate::assistant::META_FROM) == Some(&p.to_string()))
             .map(|id| self.get_task(id)).transpose()?.is_some_and(|p| crate::assistant::is_conversation(&p));
-        let may_coordinate = (task.parent_id.is_none() || assistant) && self.can_delegate(task);
+        let may_coordinate = (task.parent_id.is_none() || assistant) && self.may_delegate(task);
         let _claim = self.inner.claims.lock(id);
         self.inner.store.write_work(|conn| {
             let mut item = bindable(conn, project, id, revision, task.retry_of)?;
@@ -595,11 +608,7 @@ impl Manager {
             outcomes::record_item(conn, &item, outcomes::Event::Attempt);
             crate::Store::record_invocation(conn, task, start, false)?;
             if item.kind != WorkKind::Task && may_coordinate {
-                for target in tasks_below(&db::list(conn, project)?, &item) {
-                    if target.status == WorkStatus::Open && target.execution_id.is_none() && !ready(conn, target)? {
-                        db::watch(conn, &item, target, task.id)?;
-                    }
-                }
+                watch_blocked(conn, &item, task.id)?;
             }
             start_ancestors(conn, &item)?;
             Ok(())

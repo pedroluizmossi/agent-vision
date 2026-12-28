@@ -77,6 +77,8 @@
 //!   ao reabrir e no desligamento. As regras estão no `//!` de `live.rs`.
 //! - **Entregas** (`deliveries`, ADR 0022): o resultado de toda subtarefa invocada por `delegate`/`send` vai a
 //!   quem a invocou. As regras estão no `//!` de `manager/deliveries.rs`.
+//! - **Orquestração direta** (`direct`, ADR 0076): a tarefa raiz que propõe o plano e, aprovada, vira a coordenadora dele. Até lá
+//!   `check_tree_room` e `can_delegate` a recusam. As regras estão no `//!` de `manager/direct.rs`.
 //! - **Painéis com erro** (ADR 0066): o fim do turno confere os painéis da resposta e pode abrir outro para o agent
 //!   corrigir. As regras estão no `//!` de `manager/panels.rs`.
 //! - **Desligamento:** `Manager::shutdown` pede `end_session` aos processos vivos, encerra as CLIs pela árvore de
@@ -118,6 +120,7 @@ mod runner;
 mod schedules;
 mod pulls;
 mod assistant;
+mod direct;
 mod services;
 mod session_ops;
 mod sessions;

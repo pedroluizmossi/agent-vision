@@ -1194,6 +1194,26 @@ mod agy {
 mod parity {
     use super::*;
 
+    /// A aprovação do plano (ADR 0076) troca a autonomia entre dois turnos. O processo vivo tem de reabrir em todas: é na
+    /// abertura que a CLI lê a lista de ferramentas, e sem isso a conversa coordenaria sem as de delegação.
+    #[test]
+    fn passar_de_so_leitura_a_full_reabre_a_sessao_viva_em_cada_cli() {
+        use crate::adapters::{Tuning, live};
+        use super::claude::session::Reconcile;
+        let orchestration = Some(crate::adapters::Orchestration {
+            url: "http://127.0.0.1:7317/mcp/t".into(), token: "t".into(), omp_extension: None, agy_dir: None, delegate: false,
+        });
+        for agent in AgentKind::ALL {
+            let inv = |autonomy: &str| {
+                let spec: TaskSpec = serde_json::from_value(serde_json::json!({ "agent": agent, "prompt": "oi", "cwd": "/p", "autonomy": autonomy })).unwrap();
+                let turn = Turn { resume: Some("s1".into()), orchestration: orchestration.clone(), ..Turn::first(&spec) };
+                live::invocation(&spec, "cli".into(), &turn, &Tuning::default(), None, std::path::Path::new("/anexos"))
+            };
+            assert_eq!(live::reconcile(agent, &inv("read_only"), &inv("full")), Reconcile::Reopen, "{agent:?}");
+            assert_eq!(live::reconcile(agent, &inv("read_only"), &inv("read_only")), Reconcile::Keep(Vec::new()), "{agent:?}");
+        }
+    }
+
     #[test]
     fn limite_de_compactacao_em_cada_cli() {
         use crate::adapters::{Tuning, live};

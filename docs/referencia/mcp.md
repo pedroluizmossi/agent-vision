@@ -398,7 +398,7 @@ Muda itens da proposta de plano que espera o usuário, sem propor de novo. O que
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|
 | `proposal` | string | não | O id da proposta, de `plan_proposal`. Só é preciso se houver mais de uma. |
-| `changes` | string | sim | Texto JSON com update, remove e add, cada um opcional. update: lista de {item, title, description, criteria, dependencies, review_required, integration_required}, com item (id ou título atual) e só os campos que mudam. remove: lista de ids ou títulos. add: lista de {parent, item}, com parent (id ou título; sem ele, o objetivo do plano) e item no formato de um filho de plan em task_delegate. dependencies leva títulos do plano ou ids. |
+| `changes` | string | sim | Texto JSON com update, remove e add, cada um opcional. update: lista de {item, title, description, criteria, dependencies, review_required, integration_required}, com item (id ou título atual) e só os campos que mudam. remove: lista de ids ou títulos. add: lista de {parent, item}, com parent (id ou título; sem ele, o objetivo do plano) e item no formato de um filho de plan. dependencies leva títulos do plano ou ids. |
 
 ### `task_message`
 
@@ -493,6 +493,26 @@ Tira um projeto do cadastro do agent-vision (a pasta e os arquivos ficam). Leva 
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|
 | `project` | string | sim | O projeto: o id ou o nome. |
+
+## Orquestração direta
+
+A conversa que orquestra um pedido num projeto (decisão 0076) recebe estas ferramentas enquanto não tem um plano aprovado, e só ela: a tarefa sem mãe com a marca `orchestration.role`, que só o token mestre grava. O projeto é o da pasta dela, e nenhuma das outras ferramentas do assistente a aceita.
+
+- Até a aprovação, a conversa é só leitura e não abre subtarefa por caminho nenhum.
+- Quem aprova é o usuário, no cartão da conversa ou pela rota do token mestre. Nenhuma ferramenta aprova.
+- Aprovada, ela passa a coordenar o objetivo na mesma sessão, com as [ferramentas](#ferramentas) de delegação e as do planejamento, e deixa de receber estas.
+- `plan_proposal` e `plan_revise` são as mesmas do [assistente](#assistente).
+
+> Esta conversa orquestra um pedido neste projeto. Agora você planeja: a sua sessão é só leitura e não delega. Leia o que precisar do projeto, pergunte ao usuário só o que impede formular o plano e registre a proposta uma vez com `plan_propose`: um objetivo com tarefas pequenas, critérios verificáveis e dependências só onde uma tarefa precisa do resultado de outra. Decisões em aberto vão em `notes`. Quando a resposta for "pendente", diga em poucas linhas o que propôs e encerre o turno: quem aprova é o usuário, no cartão da conversa, e você não aprova o próprio plano. Se ele pedir mudança, leia `plan_proposal` e mude com `plan_revise` só o que ele pediu, sem tocar nos itens que ele aceitou. Aprovado o plano, chega uma mensagem do agent-vision, e aí você coordena nesta mesma conversa, com as ferramentas de delegação.
+
+### `plan_propose`
+
+Registra o plano deste pedido para o usuário aprovar na conversa. Nada executa antes da aprovação dele. Vale para o projeto desta conversa, um plano por vez. Depois de aprovado, é esta conversa que o coordena.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `plan` | string | sim | Texto JSON com kind (feature ou epic), title, description, criteria (lista de textos) e children. Cada filho repete o formato. Épico contém features, feature contém tarefas de kind task. Tarefas aceitam dependencies (títulos únicos do plano ou UUIDs locais), review_required e integration_required. |
+| `notes` | string | não | O que o usuário precisa saber para decidir: decisões em aberto, riscos e o que ficou de fora. |
 
 ## Bots
 

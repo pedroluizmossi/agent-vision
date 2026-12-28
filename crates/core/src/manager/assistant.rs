@@ -61,16 +61,16 @@ const DEFAULT_WAIT_SECS: u64 = 60;
 /// Abaixo do prazo de uma chamada de ferramenta do daemon.
 const MAX_WAIT_SECS: u64 = 100;
 const MAX_WAIT_IDS: usize = 20;
-const MAX_PROMPT_CHARS: usize = 60_000;
+pub(super) const MAX_PROMPT_CHARS: usize = 60_000;
 const MAX_TEXT_CHARS: usize = 2_000;
 /// Caracteres da descrição de um item de trabalho que o assistente recebe.
 const MAX_ITEM_CHARS: usize = 12_000;
 
-fn invalid(message: impl Into<String>) -> ManagerError {
+pub(super) fn invalid(message: impl Into<String>) -> ManagerError {
     ManagerError::Invalid(message.into())
 }
 
-fn text<'a>(arguments: &'a Value, field: &str) -> Option<&'a str> {
+pub(super) fn text<'a>(arguments: &'a Value, field: &str) -> Option<&'a str> {
     arguments[field].as_str().map(str::trim).filter(|value| !value.is_empty())
 }
 
@@ -79,8 +79,8 @@ fn already_answered() -> ManagerError {
 }
 
 /// O pedido é a proposta de um plano que ainda não está no backlog.
-fn is_new_plan(action: &AssistantAction) -> bool {
-    action.tool == "task_delegate" && action.arguments["new_plan"] == true
+pub(super) fn is_new_plan(action: &AssistantAction) -> bool {
+    matches!(action.tool.as_str(), "task_delegate" | crate::direct::PROPOSE) && action.arguments["new_plan"] == true
 }
 
 fn set_accepted(arguments: &mut Value, item: Uuid, accepted: bool) {
@@ -116,7 +116,7 @@ fn check_plan_version(arguments: &Value, seen: u64) -> Result<()> {
     Err(ManagerError::Conflict("a proposta mudou depois de aberta na tela. Confira como ela ficou e tente de novo".into()))
 }
 
-fn required<'a>(arguments: &'a Value, field: &str) -> Result<&'a str> {
+pub(super) fn required<'a>(arguments: &'a Value, field: &str) -> Result<&'a str> {
     text(arguments, field).ok_or_else(|| invalid(format!("o argumento `{field}` é obrigatório")))
 }
 
@@ -134,7 +134,7 @@ fn task_title(task: &Task) -> String {
     assistant::clip(text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default(), 100)
 }
 
-fn pretty(value: &Value) -> String {
+pub(super) fn pretty(value: &Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_default()
 }
 
@@ -349,7 +349,7 @@ impl Manager {
     }
 
     /// Avisa quem acompanha a conversa do assistente, e a conversa que a chamou, de que os pedidos mudaram.
-    fn assistant_notify(&self, task: Uuid) {
+    pub(super) fn assistant_notify(&self, task: Uuid) {
         self.publish(BusMessage::AssistantActions { task_id: task });
         if let Some(parent) = self.get_task(task).ok().and_then(|t| t.parent_id) {
             self.publish(BusMessage::AssistantActions { task_id: parent });
@@ -365,12 +365,22 @@ impl Manager {
         Ok(task)
     }
 
+    /// A conversa `id` que propõe planos: a do assistente ou a orquestração direta (ADR 0076). As duas guardam a proposta no
+    /// mesmo registro, com as mesmas regras; as ferramentas de cada uma conferem antes de qual se trata.
+    fn planning_conversation(&self, id: Uuid) -> Result<Task> {
+        let task = self.get_task(id)?;
+        if !assistant::is_conversation(&task) && !crate::direct::is_direct(&task) {
+            return Err(invalid("esta tarefa não é uma conversa do assistente nem uma orquestração"));
+        }
+        Ok(task)
+    }
+
     /// As mudanças que a conversa pediu, da mais antiga para a mais nova. Os pedidos que passaram do prazo saem
     /// daqui já vencidos.
     pub fn assistant_actions(&self, task: Uuid) -> Result<Vec<AssistantAction>> {
         let asked = self.get_task(task)?;
         // A conversa que chamou o assistente (`@assistente`) mostra os pedidos das conversas que ela abriu.
-        let conversations: Vec<Uuid> = if assistant::is_conversation(&asked) {
+        let conversations: Vec<Uuid> = if assistant::is_conversation(&asked) || crate::direct::is_direct(&asked) {
             vec![task]
         } else if asked.meta.contains_key(assistant::META_ASKED) {
             self.descendants(&asked)?.into_iter().filter(|t| t.parent_id == Some(task) && assistant::is_conversation(t)).map(|t| t.id).collect()
@@ -405,11 +415,19 @@ impl Manager {
             ActionClass::Read if matches!(tool, "integrations" | "work_items" | "work_item") => self.assistant_integrations(task, tool, arguments).await,
             ActionClass::Read if tool == "plan_proposal" => {
                 let mgr = self.clone();
-                super::blocking_op(move || mgr.assistant_plan_proposals(task)).await
+                super::blocking_op(move || {
+                    mgr.assistant_conversation(task)?;
+                    mgr.plan_proposals(task)
+                })
+                .await
             }
             ActionClass::Draft => {
                 let (mgr, arguments) = (self.clone(), arguments.clone());
-                super::blocking_op(move || mgr.assistant_revise_plan(task, &arguments)).await
+                super::blocking_op(move || {
+                    mgr.assistant_conversation(task)?;
+                    mgr.revise_proposal(task, &arguments)
+                })
+                .await
             }
             ActionClass::Read => {
                 let (mgr, tool, arguments) = (self.clone(), tool.to_owned(), arguments.clone());
@@ -905,7 +923,7 @@ impl Manager {
     }
 
     /// Políticas exibidas na prévia e conferidas de novo antes de gravar o plano.
-    fn supervision_preview(&self) -> Result<Value> {
+    pub(super) fn supervision_preview(&self) -> Result<Value> {
         let limits = self.limits();
         let fallback = match limits.work_fallback_preset {
             Some(id) => self.presets()?.into_iter().find(|p| p.id == id)
@@ -916,6 +934,28 @@ impl Manager {
             "retries":limits.work_retries, "corrections":limits.work_corrections,
             "timeout":limits.work_timeout_secs, "delay":limits.retry_delay_secs, "fallback":fallback
         }))
+    }
+
+    /// Os itens de fora do plano de que ele depende: a revisão de cada um, que a aprovação confere, e o que a prévia mostra.
+    pub(super) fn plan_references(&self, project: Uuid, plan: &[WorkItem]) -> Result<(Vec<(Uuid, i64)>, Vec<Value>)> {
+        let outside = self.work_items(project)?.into_iter()
+            .filter(|item| !plan.iter().any(|i| i.id == item.id) && plan.iter().any(|i| i.fields.dependencies.contains(&item.id)));
+        Ok(outside.map(|item| ((item.id, item.revision), json!({"id": item.id, "title": item.fields.title, "status":item.status}))).unzip())
+    }
+
+    /// O usuário aprova o que a prévia mostrou, e a pasta ou os limites podem ter mudado depois dela.
+    pub(super) fn check_plan_preview(&self, arguments: &Value, project: &Project) -> Result<()> {
+        let max_active = self.limits().max_active;
+        if arguments["max_active"] != json!(max_active) {
+            return Err(invalid(format!(
+                "o limite de subtarefas simultâneas mudou de {} para {max_active} depois desta prévia. Peça uma nova prévia",
+                arguments["max_active"]
+            )));
+        }
+        if arguments["supervision"] != self.supervision_preview()? || arguments["cwd"] != project.path {
+            return Err(invalid("a pasta ou os limites mudaram. Peça uma nova prévia"));
+        }
+        Ok(())
     }
 
     /// Os argumentos de `task_delegate` conferidos: o projeto achado, o agent e a autonomia já com o teto.
@@ -993,12 +1033,7 @@ impl Manager {
                 plan.push(item);
                 plan.extend(self.work_items(project.id)?.into_iter().filter(|i| i.id != id && revisions.iter().any(|(k, _)| *k == i.id)));
             }
-            for item in self.work_items(project.id)? {
-                if !plan.iter().any(|i| i.id == item.id) && plan.iter().any(|i| i.fields.dependencies.contains(&item.id)) {
-                    refs.push((item.id, item.revision));
-                    referenced.push(json!({"id": item.id, "title": item.fields.title, "status":item.status}));
-                }
-            }
+            (refs, referenced) = self.plan_references(project.id, &plan)?;
         }
         let work = plan.first();
         let can_edit = autonomy != Autonomy::ReadOnly;
@@ -1056,6 +1091,7 @@ impl Manager {
     fn assistant_execute_now(&self, conversation: &Task, tool: &str, arguments: &Value) -> Result<String> {
         let uuid = |field: &str| arguments[field].as_str().and_then(|id| id.parse::<Uuid>().ok()).ok_or_else(|| invalid(format!("pedido sem `{field}`")));
         match tool {
+            crate::direct::PROPOSE => self.approve_direct(conversation.id, arguments),
             "project_add" => {
                 let path = required(arguments, "path")?;
                 let project = self.add_project(path, text(arguments, "name").map(str::to_owned))?;
@@ -1080,22 +1116,13 @@ impl Manager {
                     if project.paused || conversation.closed_at.is_some() || conversation.status == crate::TaskStatus::Cancelled {
                         return Err(invalid("projeto pausado ou conversa encerrada"));
                     }
-                    // O usuário aprova o que a prévia mostrou, e os limites podem ter mudado em Configurações.
+                    self.check_plan_preview(arguments, &project)?;
                     let limits = self.limits();
-                    if arguments["max_active"] != json!(limits.max_active) {
-                        return Err(invalid(format!(
-                            "o limite de subtarefas simultâneas mudou de {} para {} depois desta prévia. Peça uma nova prévia",
-                            arguments["max_active"], limits.max_active
-                        )));
-                    }
                     if limits.max_depth < 2 {
                         return Err(invalid(format!(
                             "a coordenação precisa de dois níveis de subtarefas, e o limite agora é {}. Aumente-o em Configurações → Sistema e peça uma nova prévia",
                             limits.max_depth
                         )));
-                    }
-                    if arguments["supervision"] != self.supervision_preview()? || arguments["cwd"] != project.path {
-                        return Err(invalid("a pasta ou os limites mudaram. Peça uma nova prévia"));
                     }
                     if arguments["preset"].is_string() {
                         let preset_id = uuid("preset")?;
@@ -1225,7 +1252,7 @@ impl Manager {
     /// A proposta de um plano novo que ainda espera o usuário, com o projeto e os itens dela. Quem chama segura
     /// `claims` da conversa.
     fn open_proposal(&self, task: Uuid, action: Uuid) -> Result<(AssistantAction, Uuid, Vec<WorkItem>)> {
-        self.assistant_conversation(task)?;
+        self.planning_conversation(task)?;
         let found = self.inner.store.assistant_action(action)?.filter(|a| a.task_id == task).ok_or_else(|| invalid("pedido não encontrado nesta conversa"))?;
         if found.state != ActionState::Pending || found.overdue(Utc::now()) {
             return Err(already_answered());
@@ -1311,21 +1338,20 @@ impl Manager {
         Ok(found)
     }
 
-    /// As propostas de plano da conversa que esperam o usuário, para o assistente saber o que ele já aceitou.
-    fn assistant_plan_proposals(&self, task: Uuid) -> Result<String> {
-        self.assistant_conversation(task)?;
+    /// As propostas de plano da conversa que esperam o usuário, para o agent saber o que ele já aceitou. Quem chama já
+    /// conferiu de que conversa se trata.
+    pub(super) fn plan_proposals(&self, task: Uuid) -> Result<String> {
         let now = Utc::now();
         let open = self.inner.store.assistant_actions(task)?;
         let open = open.iter().filter(|a| a.state == ActionState::Pending && !a.overdue(now) && is_new_plan(a));
         Ok(pretty(&Value::Array(open.map(proposal_view).collect())))
     }
 
-    /// A revisão que o assistente faz numa proposta a pedido do usuário (`plan_revise`). `revised` guarda como cada
+    /// A revisão que o agent faz numa proposta a pedido do usuário (`plan_revise`). `revised` guarda como cada
     /// item estava antes da última revisão (nulo no item novo) e `removed`, os títulos que saíram.
-    fn assistant_revise_plan(&self, task: Uuid, arguments: &Value) -> Result<String> {
+    pub(super) fn revise_proposal(&self, task: Uuid, arguments: &Value) -> Result<String> {
         let changes = required(arguments, "changes")?;
         let _claim = self.inner.claims.lock(task);
-        self.assistant_conversation(task)?;
         let now = Utc::now();
         let action = match text(arguments, "proposal") {
             Some(id) => id.parse::<Uuid>().map_err(|_| invalid("`proposal` inválido: use o id de plan_proposal"))?,
@@ -1386,7 +1412,7 @@ impl Manager {
         let mgr = self.clone();
         let (conversation, found, run) = super::blocking_op(move || {
             let _claim = mgr.inner.claims.lock(task);
-            let conversation = mgr.assistant_conversation(task)?;
+            let conversation = mgr.planning_conversation(task)?;
             let found = mgr.inner.store.assistant_action(action)?.filter(|a| a.task_id == task).ok_or_else(|| invalid("pedido não encontrado nesta conversa"))?;
             if found.state != ActionState::Pending {
                 return Err(ManagerError::Conflict("este pedido já foi respondido".into()));
@@ -1416,7 +1442,11 @@ impl Manager {
         super::blocking_op(move || {
             let closed = mgr.inner.store.assistant_action(action)?.ok_or_else(|| invalid("pedido não encontrado"))?;
             mgr.assistant_notify(task);
-            mgr.assistant_report(&closed);
+            if closed.tool == crate::direct::PROPOSE && closed.state == ActionState::Done {
+                mgr.start_direct(&closed);
+            } else {
+                mgr.assistant_report(&closed);
+            }
             Ok(closed)
         })
         .await

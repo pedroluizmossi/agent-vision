@@ -209,6 +209,9 @@ impl Manager {
     /// (`max_depth`), subtarefas criadas (`max_tree_tasks`). Quem chama segura
     /// `claims.lock(parent.root())` da conferência até a gravação.
     pub(super) fn check_tree_room(&self, parent: &Task) -> Result<()> {
+        if self.awaiting_plan(parent) {
+            return Err(ManagerError::Conflict("esta orquestração ainda não tem um plano aprovado: nenhuma subtarefa abre antes disso".into()));
+        }
         if self.plan_paused(parent) { return Err(ManagerError::Conflict("plano pausado ou cancelado".into())); }
         let limits = self.limits();
         let tree = self.inner.store.tree(parent.root())?;
@@ -292,6 +295,12 @@ impl Manager {
     /// Quem só lê não delega (a subtarefa também só leria), nem a revisão (só devolve o parecer), nem quem já está no
     /// último nível.
     pub fn can_delegate(&self, task: &Task) -> bool {
+        self.may_delegate(task) && !self.awaiting_plan(task)
+    }
+
+    /// [`Self::can_delegate`] sem a espera do plano (ADR 0076): é o que se confere de uma execução que ainda está sendo ligada
+    /// ao item dela.
+    pub(super) fn may_delegate(&self, task: &Task) -> bool {
         if task.spec.autonomy == Autonomy::ReadOnly || task.spec.review_of.is_some() {
             return false;
         }
@@ -385,6 +394,8 @@ impl Manager {
             && !Self::uses_skills(task)
             // A conversa do assistente (ADR 0039) só age pelas ferramentas dele.
             && !Self::uses_assistant_tools(task)
+            // A orquestração que ainda não tem plano aprovado (ADR 0076) o propõe por ferramenta.
+            && !self.uses_direct_tools(task)
             && !delegate
             && !self.work_tools_scope(task).is_ok_and(|scope| scope.is_some())
         {

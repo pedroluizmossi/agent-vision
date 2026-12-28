@@ -1255,6 +1255,19 @@ mod tests {
             out.push_str(&tool_section(tool));
         }
         out.push_str(
+            "## Orquestração direta\n\n\
+             A conversa que orquestra um pedido num projeto (decisão 0076) recebe estas ferramentas enquanto não tem um plano \
+             aprovado, e só ela: a tarefa sem mãe com a marca `orchestration.role`, que só o token mestre grava. O projeto é o da \
+             pasta dela, e nenhuma das outras ferramentas do assistente a aceita.\n\n\
+             - Até a aprovação, a conversa é só leitura e não abre subtarefa por caminho nenhum.\n\
+             - Quem aprova é o usuário, no cartão da conversa ou pela rota do token mestre. Nenhuma ferramenta aprova.\n\
+             - Aprovada, ela passa a coordenar o objetivo na mesma sessão, com as [ferramentas](#ferramentas) de delegação e as do \
+             planejamento, e deixa de receber estas.\n\
+             - `plan_proposal` e `plan_revise` são as mesmas do [assistente](#assistente).\n\n",
+        );
+        out.push_str(&format!("> {}\n\n", crate::direct::INSTRUCTIONS));
+        out.push_str(&tool_section(&crate::direct::TOOLS[0]));
+        out.push_str(
             "## Bots\n\n\
              As tarefas que podem delegar e as sessões do terminal (`av mcp`) recebem também as ferramentas dos \
              [bots](../guias/app/bots.md) (decisão 0034). Claude Code e Codex as recebem pelo MCP do daemon; o Oh My Pi \
@@ -1308,7 +1321,7 @@ mod tests {
         let crate_dir = std::env::var_os("CARGO_MANIFEST_DIR").expect("rode pelo cargo");
         let path = std::path::Path::new(&crate_dir).join("../../docs/referencia/mcp.md");
         let page = referencia_mcp();
-        for tool in TOOLS.iter().chain([&NOTIFY_PARENT]).chain(QUESTION_TOOLS).chain(SERVICE_TOOLS).chain(crate::assistant::TOOLS).chain(BOT_TOOLS) {
+        for tool in TOOLS.iter().chain([&NOTIFY_PARENT]).chain(QUESTION_TOOLS).chain(SERVICE_TOOLS).chain(crate::assistant::TOOLS).chain(crate::direct::TOOLS).chain(BOT_TOOLS) {
             assert!(page.contains(&format!("### `{}`", tool.name)), "{}", tool.name);
         }
         // Sem CRLF: num checkout antigo do Windows (de antes do `eol=lf` do `.gitattributes`) só o fim de linha difere.
