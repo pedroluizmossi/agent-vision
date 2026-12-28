@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -14,6 +14,7 @@ import { isRunning, useJobs, useStartJob } from "@/lib/jobs";
 import { WITH_CHATS } from "@/lib/chats";
 import { activeInProject } from "@/lib/projects";
 import { useUserSettings } from "@/lib/settings-context";
+import { hideFolder, syncHiddenFolders } from "@/lib/sidebar-state";
 import { useOpenTerminal } from "@/lib/terminals";
 import { downloadTasksCsv } from "./ExportTasksButton";
 import { copyText } from "./menus/ActionMenu";
@@ -26,7 +27,8 @@ export function ProjectActionHost() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const projects = useProjects().data ?? [];
+  const registered = useProjects().data;
+  const projects = registered ?? [];
   const tasks = useTasks().data;
   const chats = useActiveChats().data;
   const { countChats } = useUserSettings();
@@ -37,6 +39,14 @@ export function ProjectActionHost() {
   const [modal, setModal] = useState<Modal>();
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => { invalidateActions(); }, [busy, jobs, tasks, chats]);
+
+  // Pela lista, e não pelo clique em remover: vale também para o que a CLI, o assistente ou outra janela mudam.
+  const before = useRef<Project[]>([]);
+  useEffect(() => {
+    if (!registered) return;
+    syncHiddenFolders(before.current, registered);
+    before.current = registered;
+  }, [registered]);
 
   const track = <T,>(key: string, work: () => Promise<T>) => {
     setBusy((prev) => new Set(prev).add(key));
@@ -84,6 +94,11 @@ export function ProjectActionHost() {
     const target = projectTargetOf(ctx);
     if (!target) return false;
     void copyText(target.cwd, "sidebar.pathCopied");
+  });
+  useActionHandler("project.hide", (ctx) => {
+    const target = projectTargetOf(ctx);
+    if (!target || target.project) return false;
+    hideFolder(target.cwd);
   });
   useActionHandler("project.add", (ctx) => {
     const target = projectTargetOf(ctx);

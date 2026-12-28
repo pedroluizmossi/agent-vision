@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from "react";
+import type { Project } from "@/api";
+import { type HiddenFolder, hideIn, showIn, syncProjects } from "./hidden-folders";
 
 /**
  * Estado da lateral que sobrevive a reabrir o app (`av.sidebar` no localStorage).
@@ -18,16 +20,25 @@ export type SidebarState = {
   label: string | null;
   /** Tarefa principal → subtarefas abertas na lista. Só guarda as abertas: fechada é o padrão. */
   subtasks: Record<string, boolean>;
+  /** Pastas fora dos projetos que o usuário tirou da lateral (`lib/hidden-folders.ts`). */
+  hidden: HiddenFolder[];
   /** Última tela aberta (caminho + busca do router), para reabrir onde parou. */
   last: string | null;
 };
 
 const KEY = "av.sidebar";
-const DEFAULT: SidebarState = { open: {}, collapsed: {}, agent: "all", pinnedOnly: false, label: null, subtasks: {}, last: null };
+const DEFAULT: SidebarState = { open: {}, collapsed: {}, agent: "all", pinnedOnly: false, label: null, subtasks: {}, hidden: [], last: null };
 
 function record(value: unknown): Record<string, boolean> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   return Object.fromEntries(Object.entries(value).filter(([, v]) => typeof v === "boolean"));
+}
+
+function hiddenFolders(value: unknown): HiddenFolder[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((x) => !!x && typeof x.path === "string" && !!x.path && Number.isFinite(x.at))
+    .map((x) => ({ path: x.path, at: x.at, tree: x.tree === true }));
 }
 
 function load(): SidebarState {
@@ -42,6 +53,7 @@ function load(): SidebarState {
       pinnedOnly: saved.pinnedOnly === true,
       label: typeof saved.label === "string" && saved.label.trim() ? saved.label : null,
       subtasks: record(saved.subtasks),
+      hidden: hiddenFolders(saved.hidden),
       last: typeof saved.last === "string" && saved.last.startsWith("/") ? saved.last : null,
     };
   } catch {
@@ -118,6 +130,27 @@ export function setTaskPinnedOnly(pinnedOnly: boolean) {
 
 export function setTaskLabel(label: string | null) {
   updateSidebarState((s) => (s.label === label ? s : { ...s, label }));
+}
+
+function setHidden(change: (hidden: HiddenFolder[]) => HiddenFolder[]) {
+  updateSidebarState((s) => {
+    const hidden = change(s.hidden);
+    return hidden === s.hidden ? s : { ...s, hidden };
+  });
+}
+
+/** Tira a pasta da lateral até ela receber uma tarefa nova. Não apaga nada. */
+export function hideFolder(path: string) {
+  setHidden((hidden) => hideIn(hidden, path, Date.now()));
+}
+
+export function showFolder(path: string) {
+  setHidden((hidden) => showIn(hidden, path));
+}
+
+/** Acompanha o cadastro: oculta a pasta do projeto que saiu e desfaz a ocultação da que virou projeto. */
+export function syncHiddenFolders(before: readonly Project[], now: readonly Project[]) {
+  setHidden((hidden) => syncProjects(hidden, before, now, Date.now()));
 }
 
 export function setLastLocation(last: string) {
