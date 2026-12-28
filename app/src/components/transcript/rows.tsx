@@ -27,10 +27,11 @@ export function SectionDivider({ section }: { section: "terminal" | "app" }) {
   );
 }
 
-export function NewDivider() {
+/** `inside`: entre as partes de uma resposta, que já têm espaço entre si. */
+export function NewDivider({ inside = false }: { inside?: boolean }) {
   const { t } = useTranslation();
   return (
-    <div role="separator" data-new-messages aria-label={t("conversationNav.new")} className="text-primary mb-4 flex items-center gap-3 text-xs font-medium">
+    <div role="separator" data-new-messages aria-label={t("conversationNav.new")} className={cx("text-primary flex items-center gap-3 text-xs font-medium", !inside && "mb-4")}>
       <span aria-hidden className="border-primary/50 flex-1 border-t" />
       {t("conversationNav.new")}
       <span aria-hidden className="border-primary/50 flex-1 border-t" />

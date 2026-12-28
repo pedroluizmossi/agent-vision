@@ -4,7 +4,7 @@ import { runAction } from "@/lib/actions";
 import { MessageActions, MessageDraft, PluginChat } from "./PluginSurfaces";
 import { PluginMenuItems } from "./PluginActions";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import {
@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { Menu, MenuContent, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import { Button } from "@ui-sdk/react/button";
-import { isIdle, isSettled, succeeded, type Task, type TaskEvent } from "@/api";
+import { isIdle, isSettled, succeeded, type Task, type TaskEvent, type TaskPartial } from "@/api";
 import { childProgress, openDeliveries } from "@/lib/task-tree";
 import { useDeliveries, useTaskTree } from "@/lib/daemon";
 import { terminalsQuery } from "@/lib/terminals";
@@ -49,7 +49,9 @@ import { ConversationNavigator } from "./ConversationNavigator";
 import { SelectionActions } from "./SelectionActions";
 import { SubtaskPanel, SubtaskScope } from "./SubtaskPanel";
 import { useUserSettings } from "@/lib/settings-context";
+import { keys } from "@/lib/daemon/cache";
 import { useNewSince } from "@/lib/last-seen";
+import { withPartialText } from "@/lib/transcript";
 import { ConversationScroll } from "./ConversationScroll";
 import { EarlierConversation } from "./EarlierConversation";
 import { StallBadge } from "./StallBadge";
@@ -83,8 +85,6 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
   const composer = useRef<HTMLTextAreaElement>(null);
   const reading = useReadingPoint(task.id, true);
   const { subtaskOpen, newMessagesLine } = useUserSettings();
-  const since = useNewSince(task.id, chat.messages);
-  const newFrom = newMessagesLine ? since : undefined;
   const navigate = useNavigate();
   const referenceFile = (reference: string) => {
     update((state) => ({
@@ -98,6 +98,12 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
   const { host: columnHost, setViewport } = useTranscriptWidth(filesOpen || files.workspace.files.length > 0);
   const setReadingViewport = reading.ref;
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const client = useQueryClient();
+  // Lida só na hora de marcar: seguir a resposta parcial redesenharia a tela a cada pedaço.
+  const news = useNewSince(task.id, chat.messages, scroller, () => withPartialText(
+    chat.messages, isIdle(task.status) ? null : client.getQueryData<TaskPartial | null>(keys.partial(task.id)),
+  ));
+  const newFrom = newMessagesLine ? news.from : undefined;
   const transcriptViewport = useCallback((element: HTMLDivElement | null) => {
     setScroller(element);
     setViewport(element);
@@ -288,7 +294,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
         main={<EditorSplit files={files}>
           <ConversationScroll viewportRef={transcriptViewport} onScroll={reading.onScroll}
             overlay={<ConversationNavigator task={task} tree={tree} messages={chat.messages} running={liveRunning}
-              viewport={scroller} newFrom={newFrom} onSubtask={openSubtask} />}>
+              viewport={scroller} newFrom={newFrom} notice={news.notice} onDismissNotice={news.dismiss} onSubtask={openSubtask} />}>
             <EarlierConversation task={task} open={earlierOpen} onOpenChange={setEarlierOpen} />
             <MessageDraft cwd={task.cwd} update={archived || worktreeClosed ? undefined : update}>
               <RewindScope task={archived || worktreeClosed ? undefined : task} update={update}>
@@ -325,7 +331,10 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
         history={chat.history}
         lastRequest={chat.lastRequest}
         closed={worktreeClosed}
-        onSend={chat.send}
+        onSend={(...args) => {
+          news.caughtUp();
+          return chat.send(...args);
+        }}
         messages={chat.messages}
         continuing={bots.continuing}
         onContinuingChange={bots.setContinuing}

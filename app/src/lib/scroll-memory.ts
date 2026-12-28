@@ -21,12 +21,15 @@ export function messageAt(el: HTMLElement, y: number): HTMLElement | undefined {
   return all[low];
 }
 
+/** A conversa está no fim, com a folga de quem parou quase nele. */
+export const atEnd = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+
 export function rememberReading(taskId: string, el: HTMLElement) {
   if (points.size >= MAX_POINTS && !points.has(taskId)) {
     const oldest = points.keys().next().value;
     if (oldest) points.delete(oldest);
   }
-  const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+  const atBottom = atEnd(el);
   if (atBottom) {
     points.set(taskId, { atBottom, offset: 0 });
     return;

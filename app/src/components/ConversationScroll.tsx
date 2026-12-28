@@ -21,7 +21,7 @@ export function ConversationScroll({ viewportRef, onScroll, overlay, children }:
 }) {
   const { t } = useTranslation();
   return (
-    <ScrollArea stickToEnd aria-label={t("task.view.conversation")} className="relative min-h-0 min-w-0 flex-1 rounded-none border-0">
+    <ScrollArea stickToEnd aria-label={t("task.view.conversation")} className="group/scroll relative min-h-0 min-w-0 flex-1 rounded-none border-0">
       {/* Rola pelo teclado (é parada de tabulação); o clique não mostra o anel de foco (ver index.css). */}
       <ScrollAreaViewport
         ref={viewportRef}
@@ -38,9 +38,10 @@ export function ConversationScroll({ viewportRef, onScroll, overlay, children }:
       <ScrollAreaScrollbar>
         <ScrollAreaThumb />
       </ScrollAreaScrollbar>
+      {/* Com novidade abaixo, o aviso dela (`NewMessagesButton`) fica no lugar deste botão. */}
       <ScrollAreaScrollToEnd
         aria-label={t("task.scrollToEnd")}
-        className="bg-bg absolute right-6 bottom-4 transition-opacity not-data-visible:pointer-events-none not-data-visible:opacity-0"
+        className="bg-bg absolute right-6 bottom-4 transition-opacity not-data-visible:pointer-events-none not-data-visible:opacity-0 group-has-[[data-news=below]]/scroll:hidden"
       >
         <ArrowDownIcon aria-hidden />
       </ScrollAreaScrollToEnd>
