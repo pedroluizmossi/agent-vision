@@ -20,6 +20,8 @@ uma marca de chat. **Virar tarefa**, no menu **Mais**, o tira das conversas e o 
 
 - **Chat** no cabeçalho, ou a tecla **C** (e `Ctrl+Shift+O`), abre a tela de chat (`#/chat`). Aberta da página ou do
   quadro de um projeto, a pasta já começa nele (`#/chat?project=<id>`); senão, na última usada.
+- **Planejar com agents** transforma o rascunho numa [orquestração](assistente.md#orquestração-direta): a conversa propõe um
+  plano e, aprovado, coordena os agents nela mesma.
 - O bloco **Novo chat** da [Visão geral](visao-geral.md) é o mesmo começo, sem sair da tela inicial.
 - **+ → Novo chat no painel** abre a conversa ao lado da tela atual, no [painel inferior](painel-inferior.md).
 

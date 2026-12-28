@@ -26,6 +26,9 @@ A sequência inteira, com links para o código, está no
 Toda tarefa com autonomia `full` recebe as ferramentas de delegação. Ficam de fora:
 
 - quem roda em `read-only` não recebe (a subtarefa também só leria);
+- uma [orquestração direta](app/assistente.md#orquestração-direta) sem plano aprovado não recebe, e nenhum outro caminho
+  abre subtarefa nela. Ela tem só `plan_propose`, `plan_proposal` e `plan_revise`; aprovado o plano, troca essas três pelas de
+  delegação;
 - quem revisa uma worktree não recebe (só devolve o parecer);
 - uma tarefa de preset com **Pode delegar para** vazio não recebe (ver
   [Presets](presets-e-modelos.md#como-funciona));
@@ -176,7 +179,7 @@ Para mudar os três, abra **Configurações → Sistema → Orquestração e fil
   Com menos níveis, a chamada que ela fizer é recusada. Com mais, ela pode só ver as ferramentas de delegação quando o
   processo reabrir (por exemplo, depois de ficar ocioso).
 
-Uma prévia de plano do [assistente](app/assistente.md) mostra quantas subtarefas rodam ao mesmo tempo. Se esse limite
+Uma [prévia de plano](app/assistente.md#rever-a-proposta) mostra quantas subtarefas rodam ao mesmo tempo. Se esse limite
 mudar antes de você aprovar, a aprovação falha e diz o que mudou: peça uma nova prévia.
 
 Ver [Ambiente](../referencia/ambiente.md) e [Custos e limites](../conceitos/custos-e-limites.md).

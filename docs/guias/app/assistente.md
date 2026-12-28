@@ -17,9 +17,43 @@ edita arquivos pela própria CLI, e delega o que é longo, paralelo ou merece re
 
 ## Orquestrar uma entrega
 
-No **Início**, escolha **Orquestrar**. No **Chat**, use **Planejar com agents** para aproveitar o rascunho atual. Você também pode abrir **Orquestração → Novo plano**. Escolha o projeto ou informe o nome na mensagem, descreva a entrega e envie. As instruções exibidas acompanham o objetivo. A conversa usa o nível de autonomia do Assistente. A proposta de plano exige aprovação mesmo no nível total.
+Há dois começos, e a execução do plano é a mesma nos dois:
 
-A **Central de orquestração** reúne os planos com execução coordenadora dos projetos no escopo selecionado. A paleta de comandos também abre a central. Na conversa do Assistente, o link para ela aparece quando a conversa pediu um plano ou tem uma proposta. **Pedem atenção** inclui autorizações, revisões, bloqueios e correções. Planos pausados continuam em aberto. **Encerrados** mostra aceitos e cancelados. Se a lista ou um plano não puder ser lido, a central mostra o erro com **Tentar de novo**. Um plano que já estava na tela continua visível, com o aviso de que pode estar desatualizado.
+- **Um projeto, um chat só:** use **Orquestrar** ou **Planejar com agents**. A conversa propõe o plano e ela mesma o
+  coordena.
+- **Vários projetos ou mais de uma orquestração:** [peça ao Assistente](#do-pedido-ao-plano). Cada plano aprovado vira
+  uma conversa abaixo da dele.
+
+### Orquestração direta
+
+1. No **Início**, escolha **Orquestrar**. No **Chat**, use **Planejar com agents** para aproveitar o rascunho atual, ou
+   abra **Orquestração → Novo plano**.
+2. Em **Projeto do plano**, confira o projeto. Com mais de um e nenhum escolhido, o envio espera a escolha. Sem projeto
+   cadastrado, cadastre um ou fale com o Assistente.
+3. Descreva a entrega e envie. As instruções exibidas e o perfil escolhido acompanham o objetivo. `@` cita arquivos e
+   outras referências do projeto.
+4. O cartão **Plano desta conversa** mostra a proposta. [Edite, aceite por item ou peça ajustes](#rever-a-proposta), e
+   aprove.
+5. Aprovado, o agent continua na mesma sessão e na mesma worktree, agora como coordenador. O cartão passa a mostrar o
+   andamento, as perguntas, o custo e a entrega.
+
+Até a aprovação a conversa é **só leitura** e não abre subtarefa nenhuma: ela lê o projeto, mas não roda comandos, então
+não consulta uma issue pelo `gh` nem executa testes para planejar. O que vem de fora vai no pedido, como texto, anexo ou
+referência. Com a aprovação ela passa a ter autonomia completa. Por isso a barra de mensagem não deixa trocar a autonomia
+dessa conversa.
+
+Ela alcança só o projeto escolhido e as subtarefas que abrir. Não recebe as ferramentas do Assistente, não aprova o
+próprio plano, e um token com escopo ou um plugin não manda mensagem a ela. Cada conversa coordena um plano: para outro
+objetivo, abra outra. Se você recusar a proposta, ela pode propor de novo. Aceito o objetivo no quadro, a conversa só
+recebe mensagens se ele for reaberto.
+
+A conversa roda numa worktree própria, criada já na proposta, se o perfil pedir isolamento e o projeto for um repositório
+git com ao menos um commit. Senão, roda na pasta do projeto. Se você desistir do plano, descarte a worktree como a de
+qualquer tarefa. A decisão está no [ADR 0076](../../contribuir/decisoes/0076-orquestracao-direta.md).
+
+### Central de orquestração
+
+A **Central de orquestração** reúne os planos com execução coordenadora dos projetos no escopo selecionado. A paleta de comandos também abre a central. O link para ela aparece na orquestração direta e na conversa do Assistente que tem um plano ou uma proposta. **Pedem atenção** inclui autorizações, revisões, bloqueios e correções. Planos pausados continuam em aberto. **Encerrados** mostra aceitos e cancelados. Se a lista ou um plano não puder ser lido, a central mostra o erro com **Tentar de novo**. Um plano que já estava na tela continua visível, com o aviso de que pode estar desatualizado.
 
 Cada plano é um cartão, e o que ele espera de você vem primeiro:
 
@@ -39,7 +73,7 @@ Cada plano é um cartão, e o que ele espera de você vem primeiro:
   São registros do daemon; a evidência de cada critério continua sendo texto do agent, e o resumo lembra de
   conferir o diff.
 
-A central também mostra pedidos de orquestração entre as 30 conversas recentes do escopo. Um turno concluído pode ter apenas uma resposta em texto. Nesse caso, abra a conversa e use **Preparar pedido de proposta**. O botão só preenche a mensagem. Confira as perguntas, edite e envie. A coordenação começa após a aprovação pelo cartão.
+A central também mostra as orquestrações que ainda não têm plano entre as 30 conversas recentes do escopo. Um turno concluído pode ter apenas uma resposta em texto. Nesse caso, abra a conversa e use **Preparar pedido de proposta**. O botão só preenche a mensagem. Confira as perguntas, edite e envie. A coordenação começa após a aprovação pelo cartão.
 
 A barra conta tarefas aceitas, sem contar a feature e o épico como tarefas extras. Uma barra cheia ainda pode exigir testes e aceite final. A última decisão vem dos registros do daemon. **Acompanhar** mostra a equipe, dependências, evidências e histórico, incluindo repetições e redistribuições. **Orientar** abre o campo de mensagem para a coordenadora. **Abrir no quadro** leva ao detalhe do item.
 
@@ -63,33 +97,44 @@ do item. O plano só começa com a sua aprovação, inclusive no nível total.
 A prévia mostra o pedido, quem coordena, a autonomia, a pasta ou worktree, os limites de paralelismo e
 custo, os critérios de cada item e as dependências. Confira também quais tarefas exigem revisão e integração.
 
+### Rever a proposta
+
+Vale igual na conversa do Assistente e na orquestração direta.
+
 Para mudar parte de um plano novo, use **Editar** no item: título, descrição, critérios, dependências e as exigências
 de revisão e integração. Só aquele item muda. Os outros, o pedido ao coordenador e os limites ficam idênticos, porque
-a edição não passa pelo assistente. O item ganha a marca **Editado**, mostra o que o assistente tinha proposto e pode
+a edição não passa pelo agent. O item ganha a marca **Editado**, mostra o que o agent tinha proposto e pode
 voltar ao original em **Restaurar**. O que você escreve conta como aceito. Um plano que já existe se edita no backlog. Se o pedido ao coordenador divergir
 do item editado, vale o item. Se a proposta mudar em outra janela, a edição ou a aprovação feita sobre a versão
 antiga é recusada.
 
-Para o assistente rever só uma parte:
+Para o agent rever só uma parte:
 
 1. Clique em **Aceitar** nos itens que estão bons. O aceite trava o texto do item, mas não executa nada.
 2. Clique em **Pedir ajustes nos demais**. O botão escreve o pedido no campo da mensagem, com os itens que faltam.
    Diga o que mudar e envie. Escrever o pedido direto no chat também vale.
-3. O assistente muda a mesma proposta: altera, acrescenta ou tira itens. Os alterados ganham a marca **Revisado**, com
+3. O agent muda a mesma proposta: altera, acrescenta ou tira itens. Os alterados ganham a marca **Revisado**, com
    o texto de antes, e os acrescentados, **Novo**.
 
-O daemon recusa qualquer mudança do assistente num item aceito, também a retirada de algo de que ele depende. Para
+O daemon recusa qualquer mudança do agent num item aceito, também a retirada de algo de que ele depende. Para
 liberar o item, clique de novo em **Aceito**. O que você não citar deve ficar igual, e só muda com a marca à vista.
 O plano só começa quando você aprova a proposta, e aprovar leva todos os itens, aceitos ou não: com parte aceita, o
-botão vira **Aprovar todos**. Se o assistente revisar a proposta enquanto você aprova, confira o que mudou e aprove de novo.
+botão vira **Aprovar todos**. Se o agent revisar a proposta enquanto você aprova, confira o que mudou e aprove de novo.
 
-Para trocar o objetivo do plano, recuse a proposta e peça outra. O assistente recebe o que você editou. Recusar
+Para trocar o objetivo do plano, recuse a proposta e peça outra. O agent recebe o que você editou. Recusar
 mantém o backlog intacto.
 
-Ao aprovar, o daemon confere o plano novamente, grava os novos itens juntos e inicia a
-[coordenação](backlog.md#executar-uma-feature). Os resultados voltam à conversa. Se uma dependência
+### Depois de aprovar
+
+O daemon confere o plano novamente, grava os novos itens juntos e inicia a
+[coordenação](backlog.md#executar-uma-feature). No Assistente ela é outra conversa, e os resultados voltam para a dele. Se uma dependência
 mudar enquanto a proposta estiver aberta, peça outra prévia. Se o plano tiver sido salvo mas a execução
 não puder começar, o resultado informa o ID para continuar pelo backlog.
+
+O Assistente pode ter mais de uma orquestração ao mesmo tempo e é o pai de todas. A conversa dele mostra um cartão por
+orquestração, com o estado, os arquivos alterados, o custo e o que cada uma espera de você. Enquanto alguma não foi
+aceita nem cancelada, o cabeçalho diz quantas estão em andamento, em vez de mostrar a conversa como concluída. Nos
+detalhes, **Alterações** soma os arquivos delas e separa por orquestração.
 
 ## De dentro de outra conversa
 

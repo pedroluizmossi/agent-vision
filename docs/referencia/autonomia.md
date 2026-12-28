@@ -36,6 +36,8 @@ valem `full`.
 - O **Claude Code** recusa o `full` quando roda como root no Linux: rode o daemon com um usuário comum.
 - Uma tarefa `read-only` não recebe as ferramentas de delegação em nenhuma CLI (ver
   [Orquestração](../guias/orquestracao.md)).
+- Numa [orquestração direta](../guias/app/assistente.md#orquestração-direta) quem decide é o daemon, a cada turno: `read-only` até
+  você aprovar o plano, `full` depois. O que vier no envio ou na mensagem não muda isso.
 - As ferramentas de fora do daemon ([conexões e skills](../guias/conexoes.md),
   plugins) e a `changes` da revisão chegam às quatro CLIs nos dois níveis: ao Oh My Pi pela extensão
   (`av_tools` e `av_call`), às outras pelo MCP do daemon. Em `read-only` o Oh My Pi carrega só essa extensão. Numa tarefa `read-only`, cada conexão entrega só as ferramentas de leitura

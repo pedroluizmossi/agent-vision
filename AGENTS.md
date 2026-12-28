@@ -152,6 +152,9 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   mudar passa pelo nível, e o que não tem volta, sai para fora ou grava um comando (`Guarded`) pede o clique em
   qualquer nível. **Sem o clique, só o que uma rota com linha na tabela de escopos já faz**, e **todo pedido tem
   um fim só**. O que ele delega é subtarefa da conversa, e o que uma leitura traz de fora é texto de terceiros.
+- `direct.rs` + `manager/direct.rs` (ADR 0076): a orquestração direta, a conversa raiz que propõe o plano e o coordena ela mesma. **Sem
+  plano aprovado ela é só leitura e não abre subtarefa por caminho nenhum** (`awaiting_plan`), nunca recebe as ferramentas do
+  assistente, e só o token mestre aprova. Caminho novo que crie subtarefa passa por `check_tree_room`.
 - `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é
   um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`).
   O conteúdo do projeto não é confiável: leitura limitada por `ProjectFiles` e comando sempre montado pelo perfil.
@@ -291,6 +294,7 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   que o usuário salva pelo diálogo), e o log passa pelo filtro de segredos.
 - `assistant_tools.rs` + `routes/assistant.rs` (ADR 0039): as ferramentas do assistente como fonte MCP da conversa
   dele e as rotas de nível e de resposta aos pedidos, **todas só do token mestre**.
+- `direct_tools.rs`: as ferramentas da orquestração direta (ADR 0076) como fonte MCP, só enquanto ela não tem plano aprovado.
 - `plugins/local.rs` + `plugins/cli.rs` (ADR 0074): os pedidos `server/*` e `cli/run`, **só dos oficiais**: o servidor do próprio usuário
   e a CLI dele (ai-memory e Code Index). O plugin recebe o endereço, nunca o token, e a pasta é a que o daemon pôs no contexto. O que
   sabe de cada serviço fica no plugin: **nada de `if` por id no daemon, no core ou no app**.

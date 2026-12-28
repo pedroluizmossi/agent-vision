@@ -2,7 +2,7 @@
 
 - **Estado:** aceita
 - **Data:** 2026-12-27
-- **Complementa:** [0018](0018-execucao-coordenada-de-features.md), [0039](0039-assistente-que-controla-o-agent-vision.md) e [0046](0046-perfis-e-etapas-de-orquestracao.md)
+- **Complementa:** [0018](0018-feature-executada-por-um-coordenador.md), [0039](0039-assistente-que-controla-o-agent-vision.md) e [0046](0046-perfis-e-etapas-de-orquestracao.md)
 
 ## Contexto
 
