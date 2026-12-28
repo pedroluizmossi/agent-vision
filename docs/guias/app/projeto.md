@@ -22,8 +22,8 @@ comandos) junta num lugar o estado de um projeto e as configurações que valem 
   projeto, com atalhos para o quadro e para delegar ali.
 - **Commits recentes**: o histórico da branch atual, marcando os commits que vieram de tarefas
   mescladas, com link para cada tarefa.
-- O resumo do GitHub (CI, PRs e issues), quando o projeto tem remote GitHub (ver
-  [GitHub](../integracoes/github.md)), e a seção do índice de código, quando configurado (ver
+- O resumo do repositório (CI, PRs e issues), quando o provedor do remote o oferece, como o
+  [GitHub](../integracoes/github.md), e a seção do índice de código, quando configurado (ver
   [code-index](../integracoes/code-index.md)).
 - O visualizador de arquivos do projeto (ver [Arquivos da tarefa](../arquivos-da-tarefa.md)).
 
@@ -41,7 +41,8 @@ clone termina. O andamento fica no diálogo e na [Atividade](atividade.md), ent�
 | **Só o histórico recente** | Baixa os últimos 50 commits de cada branch. Ajuda em repositórios grandes. |
 
 O clone usa o login do Git da máquina onde o daemon roda: `gh auth login` no GitHub, o credential helper ou a chave
-SSH. Se o servidor SSH ainda não for conhecido, conecte a ele uma vez pelo terminal. Submódulos e arquivos do Git LFS
+SSH. Sem acesso por `https`, o erro diz o comando de login
+quando o provedor do endereço tem um. Se o servidor SSH ainda não for conhecido, conecte a ele uma vez pelo terminal. Submódulos e arquivos do Git LFS
 não são baixados. Rode `git submodule update --init` ou `git lfs pull` na pasta se precisar deles.
 
 **Buscar do remoto**, no menu do projeto, traz as novidades. A branch atual só avança se não houver mudanças locais,

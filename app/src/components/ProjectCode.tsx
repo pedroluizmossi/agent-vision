@@ -193,7 +193,7 @@ function Overview({ project, overview, refreshing, onRefresh, refreshError }: {
   );
 }
 
-/** Dono no DDD, camada, linguagem, commit indexado e onde o HEAD local está em relação a ele. */
+/** Donos, camada, linguagem, commit indexado e onde o HEAD local está em relação a ele. */
 function Meta({ overview }: { overview: CodeOverview }) {
   const { t } = useTranslation();
   const { repo, local } = overview;

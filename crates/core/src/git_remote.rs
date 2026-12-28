@@ -191,14 +191,23 @@ pub fn check_branch(branch: &str) -> Result<()> {
     Ok(())
 }
 
-/// Cria o espelho. `helper`: o `credential.helper` do provedor do host, usado como mais uma fonte de login.
+/// O que o provedor do endereço sabe do login.
+#[derive(Debug, Default)]
+pub(crate) struct Login {
+    /// O `credential.helper` do provedor, usado como mais uma fonte de login.
+    pub helper: Option<String>,
+    /// Como entrar nele, para a mensagem de falta de acesso (``GitHub por https: `gh auth login` ``).
+    pub hint: Option<String>,
+}
+
+/// Cria o espelho.
 pub(crate) async fn mirror(
     job: &JobHandle,
     source: &Source,
     branch: Option<&str>,
     recent: bool,
     dir: &Path,
-    helper: Option<&str>,
+    login: &Login,
 ) -> Result<()> {
     let mut args: Vec<OsString> = ["clone", "--bare", "--template=", "--no-recurse-submodules", "--progress"].map(Into::into).into();
     if recent {
@@ -210,17 +219,17 @@ pub(crate) async fn mirror(
     }
     args.extend(["--".into(), source.url.clone().into(), dir.into()]);
     let cwd = dir.parent().unwrap_or(Path::new("."));
-    run(job, cwd, source.protocols, helper.map(|h| (source.host.as_str(), h)), args).await
+    run(job, cwd, source.protocols, Some((&source.host, login)), args).await
 }
 
 /// Traz as novidades para o espelho. Sem `--depth`, mesmo no parcial: o limite do histórico não anda, e a
 /// cópia do projeto não perde o elo com os commits que já tem.
-pub(crate) async fn refresh(job: &JobHandle, source: &Source, dir: &Path, helper: Option<&str>) -> Result<()> {
+pub(crate) async fn refresh(job: &JobHandle, source: &Source, dir: &Path, login: &Login) -> Result<()> {
     let args = ["fetch", "--prune", "--no-recurse-submodules", "--progress", "--", &source.url, "+refs/heads/*:refs/heads/*"];
     // `--git-dir` explícito: se a pasta do espelho sumiu, o git não procura um repositório nas pastas de cima.
     let mut full: Vec<OsString> = vec!["--git-dir".into(), dir.into()];
     full.extend(args.map(OsString::from));
-    run(job, dir, source.protocols, helper.map(|h| (source.host.as_str(), h)), full).await
+    run(job, dir, source.protocols, Some((&source.host, login)), full).await
 }
 
 /// Cria a pasta do projeto a partir do espelho. O `origin` dela ainda aponta para o espelho.
@@ -234,7 +243,7 @@ pub(crate) async fn checkout(job: &JobHandle, mirror: &Path, branch: Option<&str
     run(job, dir.parent().unwrap_or(Path::new(".")), "file", None, args).await
 }
 
-async fn run(job: &JobHandle, cwd: &Path, protocols: &str, helper: Option<(&str, &str)>, args: Vec<OsString>) -> Result<()> {
+async fn run(job: &JobHandle, cwd: &Path, protocols: &str, login: Option<(&str, &Login)>, args: Vec<OsString>) -> Result<()> {
     job.check_cancelled()?;
     let git = which::which("git").map_err(|_| invalid("o git não está instalado (ou não está no PATH do daemon)"))?;
     let mut cmd = Command::new(&git);
@@ -250,7 +259,7 @@ async fn run(job: &JobHandle, cwd: &Path, protocols: &str, helper: Option<(&str,
     for config in ["core.hooksPath=/dev/null", "core.fsmonitor=false", "submodule.recurse=false", "gc.auto=0", "maintenance.auto=false"] {
         cmd.args(["-c", config]);
     }
-    if let Some((host, helper)) = helper {
+    if let Some((host, Login { helper: Some(helper), .. })) = login {
         // Entra depois dos helpers do usuário: o git só pergunta a este se os outros não souberem.
         cmd.args(["-c", &format!("credential.https://{host}.helper={helper}")]);
     }
@@ -295,7 +304,7 @@ async fn run(job: &JobHandle, cwd: &Path, protocols: &str, helper: Option<(&str,
     }
     let status = child.wait().await.map_err(anyhow::Error::from)?;
     job.check_cancelled()?;
-    if status.success() { Ok(()) } else { Err(invalid(explain(&progress.tail()))) }
+    if status.success() { Ok(()) } else { Err(invalid(explain(&progress.tail(), login.and_then(|(_, login)| login.hint.as_deref())))) }
 }
 
 /// Se a configuração do usuário já escolhe o comando do SSH (uma chave própria): aí ele fica como está.
@@ -361,14 +370,15 @@ impl Progress {
 }
 
 /// O motivo da falha numa frase. O texto do servidor não é confiável: sai curto e sem segredos.
-fn explain(stderr: &str) -> String {
+fn explain(stderr: &str, hint: Option<&str>) -> String {
     let text = stderr.to_ascii_lowercase();
     let has = |needles: &[&str]| needles.iter().any(|needle| text.contains(needle));
     if has(&["host key verification failed"]) {
         return "o servidor SSH ainda não é conhecido por esta máquina: conecte a ele uma vez pelo terminal".into();
     }
     if has(&["could not read username", "could not read password", "authentication failed", "permission denied (", "terminal prompts disabled"]) {
-        return "sem acesso ao repositório: confira o login do git ou a chave SSH desta máquina (no GitHub por https, `gh auth login`)".into();
+        let hint = hint.map(|hint| format!(" ({hint})")).unwrap_or_default();
+        return format!("sem acesso ao repositório: confira o login do git ou a chave SSH desta máquina{hint}");
     }
     if has(&["repository not found", "does not exist", "not found"]) && !has(&["remote branch"]) {
         return "repositório não encontrado, ou sem acesso a ele com o login desta máquina".into();
@@ -459,12 +469,15 @@ mod tests {
         progress.feed(b"git@host: Permission denied (publickey).\r");
         progress.feed(b"\nfatal: Could not read from remote repository.\n");
         assert_eq!(progress.tail(), "git@host: Permission denied (publickey).\nfatal: Could not read from remote repository.\n");
-        assert!(explain(&progress.tail()).contains("sem acesso"));
+        assert!(explain(&progress.tail(), None).contains("sem acesso"));
     }
 
     #[test]
     fn explica_as_falhas_comuns() {
-        assert!(explain("fatal: could not read Username for 'https://github.com': terminal prompts disabled").contains("gh auth login"));
+        let explain = |stderr| explain(stderr, None);
+        let no_login = "fatal: could not read Username for 'https://git.empresa.com': terminal prompts disabled";
+        assert_eq!(explain(no_login), "sem acesso ao repositório: confira o login do git ou a chave SSH desta máquina");
+        assert!(super::explain(no_login, Some("Forja por https: `forja login`")).ends_with("desta máquina (Forja por https: `forja login`)"));
         assert!(explain("fatal: Remote branch x not found in upstream origin").contains("branch"));
         assert!(explain("remote: Repository not found.\nfatal: repository 'x' not found").contains("não encontrado"));
         assert_eq!(explain("aviso\nfatal: outra coisa"), "fatal: outra coisa");

@@ -18,6 +18,7 @@ use std::sync::{Arc, RwLock};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::git_remote::{Login, Source};
 use crate::integrations::{IntegrationError, ProjectRef, ProviderId};
 
 pub mod code;
@@ -219,8 +220,16 @@ impl Providers {
         self.host().is_some_and(|host| host.serves(id, Some(project)))
     }
 
-    pub fn git_helper(&self, host: &str) -> Option<String> {
-        self.host()?.git_helper(host)
+    /// O que se sabe do login de um repositório. A dica só vem do provedor dono do endereço, e só em `https`: por SSH,
+    /// a chave é da máquina.
+    pub(crate) fn git_login(&self, source: &Source) -> Login {
+        let Some(host) = self.host() else { return Login::default() };
+        let owner = source.url.starts_with("https://").then(|| rules::parse_remote(&source.url)).flatten();
+        let hint = owner.and_then(|remote| {
+            let info = self.get(&remote.provider).filter(|info| info.capabilities.contains(&Capability::GitAuth))?;
+            Some(format!("{} por https: `{}`", info.label, info.cli?.login))
+        });
+        Login { helper: host.git_helper(&source.host), hint }
     }
 }
 
@@ -311,5 +320,61 @@ pub(crate) mod testing {
                 }
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Fake(Arc<Vec<ProviderInfo>>);
+
+    impl ProviderHost for Fake {
+        fn providers(&self) -> Arc<Vec<ProviderInfo>> {
+            self.0.clone()
+        }
+        fn serves(&self, _: &ProviderId, _: Option<uuid::Uuid>) -> bool {
+            true
+        }
+        fn call<'a>(&'a self, provider: &'a ProviderId, _: &'a str, _: Value) -> Reply<'a> {
+            Box::pin(async { Err(IntegrationError::NotConfigured(provider.to_string())) })
+        }
+        fn put_file(&self, _: &ProviderId, _: Vec<u8>) -> String {
+            String::new()
+        }
+        fn take_file(&self, _: &ProviderId, _: &str) -> Option<Vec<u8>> {
+            None
+        }
+        fn warn(&self, _: &ProviderId, _: &str) {}
+        fn git_helper(&self, _: &str) -> Option<String> {
+            None
+        }
+    }
+
+    #[test]
+    fn a_dica_de_login_do_clone_e_do_provedor_do_endereco() {
+        let info = |id: &str, label: &str, capability: Capability, login: &str| ProviderInfo {
+            id: ProviderId::new(id).unwrap(),
+            plugin: id.into(),
+            label: label.into(),
+            capabilities: vec![capability],
+            enabled: true,
+            official: true,
+            auto_pulls: false,
+            cli: Some(ProviderCli { binary: "x".into(), env_var: "X".into(), login: login.into(), found: true }),
+            work_items: ItemFeatures::default(),
+            rules: UrlRules::default(),
+        };
+        let providers = Providers::default();
+        let hint = |providers: &Providers, url: &str| providers.git_login(&Source::parse(url).unwrap()).hint;
+        assert_eq!(hint(&providers, "https://github.com/dono/app"), None, "sem provedores");
+        providers.set_host(Arc::new(Fake(Arc::new(vec![
+            info("github", "GitHub", Capability::GitAuth, "gh auth login"),
+            info("azure_devops", "Azure DevOps", Capability::WorkItems, "az login"),
+        ]))));
+        assert_eq!(hint(&providers, "https://github.com/dono/app").as_deref(), Some("GitHub por https: `gh auth login`"));
+        for url in ["https://gitlab.com/dono/app", "git@github.com:dono/app.git", "https://dev.azure.com/org/P/_git/app"] {
+            assert_eq!(hint(&providers, url), None, "{url}");
+        }
     }
 }
