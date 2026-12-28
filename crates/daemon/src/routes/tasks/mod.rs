@@ -56,6 +56,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/tasks/{id}/retry", post(turns::retry_task))
         .route("/api/tasks/{id}/deliveries", get(task_deliveries))
         .route("/api/tasks/{id}/notes", get(task_notes))
+        .route("/api/tasks/{id}/watches", get(task_watches))
+        .route("/api/tasks/{id}/watches/{watch}", delete(cancel_watch))
         .route("/api/tasks/{id}/deliveries/retry", post(retry_deliveries))
         .route("/api/tasks/{id}/messages", post(turns::send_message))
         .route("/api/tasks/{id}/warm", post(turns::warm_session))
@@ -341,6 +343,14 @@ async fn task_deliveries(State(s): State<AppState>, Path(id): Path<Uuid>) -> Res
 
 async fn task_notes(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
     respond(blocking(&s.manager, move |m| m.task_notes(id)).await)
+}
+
+async fn task_watches(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(blocking(&s.manager, move |m| m.watches(id)).await)
+}
+
+async fn cancel_watch(State(s): State<AppState>, Path((id, watch)): Path<(Uuid, Uuid)>) -> Response {
+    respond(blocking(&s.manager, move |m| m.cancel_watch(id, watch)).await)
 }
 
 async fn retry_deliveries(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {

@@ -85,7 +85,10 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   Uma tarefa só alcança as próprias subtarefas; autonomia nunca maior que a do pai (`Manager::delegate`).
 - `questions.rs` + `manager/questions.rs` (ADR 0053): as perguntas que o agent deixa para o usuário (`question_*`), guardadas na
   tarefa como a fila. **Nenhuma ferramenta responde**: só a rota do token mestre, e a resposta é uma mensagem comum.
-- `manager/subtask_limits.rs` (ADR 0060): os três limites de subtarefas que mudam pelo app sem reiniciar (ambiente, depois
+- `store/watches.rs` + `manager/watches.rs` (ADR 0079): as esperas (`watch*`), uma conversa avisada do fim de uma tarefa que não delegou. **O banco
+  decide que aconteceu, na transação do alvo, e a espera nunca muda o estado de quem espera.** O alvo passa pelo alcance (`Scope`), e o
+  inexistente e o fora do alcance dão o mesmo erro.
+- `manager/subtask_limits.rs` (ADR 0060): os limites de subtarefas e de esperas que mudam pelo app sem reiniciar (ambiente, depois
   banco, depois padrão). **Leia o limite por `Manager::limits` na hora de conferir, sem guardar cópia.**
 - `service_vars.rs` (ADR 0037): as marcas `{port}`, `{port.<nome>}` e `{data}` que deixam um serviço rodar na pasta
   do projeto e na worktree de cada tarefa. **Só nos valores do ambiente e na URL de saúde, nunca no texto do

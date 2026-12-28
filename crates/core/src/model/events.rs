@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{AgentKind, AgentLimits, DeliveryItem, Task, TaskStatus, TokenUsage, UsageLimit, WorktreeState};
+use super::{AgentKind, AgentLimits, DeliveryItem, Task, TaskStatus, TokenUsage, UsageLimit, WatchItem, WorktreeState};
 
 /// Evento normalizado, independente da CLI que o produziu.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
@@ -73,6 +73,11 @@ pub enum EventKind {
     /// O turno foi aberto pelo daemon para entregar o resultado de subtarefas (ADR 0022).
     Delivery {
         items: Vec<DeliveryItem>,
+    },
+    /// O turno foi aberto pelo daemon porque algo que a conversa acompanhava aconteceu (ADR 0079). Vai no lugar do
+    /// `UserMessage`.
+    Watched {
+        items: Vec<WatchItem>,
     },
     /// O turno foi aberto pelo daemon para o agent corrigir um painel que ele montou com erro (ADR 0066). Vai no lugar do
     /// `UserMessage`.
@@ -643,6 +648,8 @@ pub enum BusMessage {
     /// Uma subtarefa avisou quem a delegou (`notify_parent`). Só os ids: o cliente relê os avisos das duas
     /// (`GET /api/tasks/{id}/notes`).
     TaskNote { parent: Uuid, child: Uuid },
+    /// As esperas de uma conversa mudaram (ADR 0079). Só o id: o cliente relê a lista (`GET /api/tasks/{id}/watches`).
+    TaskWatches { task_id: Uuid },
     /// As mudanças que o assistente pediu numa conversa mudaram (ADR 0039): um pedido novo, uma resposta, uma
     /// execução. Só o id: o cliente relê a lista (`GET /api/tasks/{id}/assistant/actions`). O daemon só repassa
     /// ao token mestre.

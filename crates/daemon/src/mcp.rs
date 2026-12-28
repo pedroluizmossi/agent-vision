@@ -8,6 +8,7 @@
 //!   (`Manager::uses_review`);
 //! - a `notify_parent`, se a tarefa foi delegada por outra (`Manager::uses_parent_tools`);
 //! - as `question_*`, se ela fala com o usuário (`Manager::asks_user`);
+//! - as `watch*`, se ela pode acompanhar tarefas que não delegou (`Manager::uses_watches`, ADR 0079);
 //! - as de propor o plano, se é uma orquestração direta sem plano aprovado (`Manager::uses_direct_tools`, ADR 0076);
 //! - a `update_plan`, se a CLI usa a do agent-vision (`Manager::uses_plan_tool`);
 //! - ai-memory e code-index pelos plugins oficiais. No Windows, sem sandbox, continuam
@@ -44,7 +45,7 @@ use crate::AppState;
 use crate::service_tools::ServicesSource;
 use crate::routes::{ApiResult, blocking, off_runtime};
 use crate::connections::{ConnectionSource, SkillsSource};
-use crate::tool_sources::{HttpServer, Orchestration, ParentSource, PlanSource, PluginTools, QuestionSource, ReviewSource, Skipped, TerminalOrchestration, ToolSource, Toolbox, text_result};
+use crate::tool_sources::{HttpServer, Orchestration, ParentSource, PlanSource, PluginTools, QuestionSource, ReviewSource, Skipped, TerminalOrchestration, ToolSource, Toolbox, WatchSource, text_result};
 
 /// Revisão do protocolo usada quando o cliente não diz qual quer.
 const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -119,6 +120,7 @@ struct TaskRead {
     delegate: bool,
     /// Orquestração direta à espera da aprovação do plano.
     direct: bool,
+    watches: bool,
     /// `None`: o preset não liga o code-index; `Some(None)`: liga, mas a integração não está configurada.
     connections: Result<Vec<Connection>, av_core::ManagerError>,
     /// O projeto da pasta da tarefa, dono dos serviços que ela alcança (ADR 0032).
@@ -134,6 +136,7 @@ fn read_task(manager: &Manager, id: Uuid) -> Result<TaskRead, av_core::ManagerEr
         coordinates: manager.work_coordinated(task.id).ok().flatten(),
         delegate: manager.can_delegate(&task),
         direct: manager.uses_direct_tools(&task),
+        watches: manager.uses_watches(&task),
         connections: read_connections(manager, names),
         project: manager.project_for_dir(&task.spec.cwd).ok().flatten().map(|p| p.id),
         task,
@@ -156,7 +159,7 @@ pub(crate) async fn sources(s: &AppState, id: Uuid, token: Option<String>) -> As
 
 /// Monta as fontes a partir do que [`read_task`] leu.
 fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> Assembled {
-    let TaskRead { task, work_scope, coordinates, delegate, direct, connections, project } = read;
+    let TaskRead { task, work_scope, coordinates, delegate, direct, watches, connections, project } = read;
     let mut out = Assembled { sources: Vec::new(), delegate, skipped: Vec::new() };
     if delegate {
         out.sources.push(Box::new(Orchestration { manager: s.manager.clone(), task: id }));
@@ -183,6 +186,9 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
     }
     if Manager::asks_user(&task) {
         out.sources.push(Box::new(QuestionSource { manager: s.manager.clone(), task: id }));
+    }
+    if watches {
+        out.sources.push(Box::new(WatchSource { manager: s.manager.clone(), task: id }));
     }
     if Manager::uses_plan_tool(&task) {
         out.sources.push(Box::new(PlanSource));
@@ -805,7 +811,7 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
         let init = rpc(&app, &uri, &token, "initialize", json!({})).await;
         assert!(init["result"]["instructions"].as_str().unwrap().contains("Ferramentas docs__*"));
         let list = rpc(&app, &uri, &token, "tools/list", json!({})).await;
-        let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).filter(|n| !n.starts_with("question_") && *n != "update_plan").collect();
+        let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).filter(|n| !n.starts_with("question_") && !n.starts_with("watch") && *n != "update_plan").collect();
         // O servidor fora do ar não derruba os outros; nome inválido fica de fora; com prefixo, `delegate`
         // não colide com a orquestração (que esta tarefa nem recebe).
         assert_eq!(names, ["docs__buscar", "docs__delegate"]);
@@ -947,7 +953,7 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
         let mut names: Vec<String> = Vec::new();
         for _ in 0..50 {
             let list = rpc(&app, &uri, &token, "tools/list", json!({})).await;
-            names = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).filter(|n| !n.starts_with("question_")).collect();
+            names = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).filter(|n| !n.starts_with("question_") && !n.starts_with("watch")).collect();
             if names.iter().any(|n| n.starts_with("fake__")) {
                 break;
             }

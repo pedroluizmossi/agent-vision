@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::model::{LabelCount, Task, TaskCounts, TaskStatus};
 use super::changes::record_change;
-use super::{Store, StoreFilter, TurnUsage, UNSETTLED, assistant, deliveries, json_row, json_rows, notes, usage};
+use super::{Store, StoreFilter, TurnUsage, UNSETTLED, assistant, deliveries, json_row, json_rows, notes, usage, watches};
 
 /// Campos da tarefa que só o usuário muda ([`Store::update_task`]); quem grava o andamento
 /// ([`Store::save_task_state`]) mantém os que estão no banco.
@@ -117,6 +117,7 @@ pub(super) fn upsert_task(conn: &Connection, task: &Task) -> anyhow::Result<()> 
         Some(_) => {}
     }
     deliveries::task_saved(conn, task)?;
+    watches::task_saved(conn, task)?;
     usage::task_saved(conn, task)?;
     Ok(())
 }
@@ -374,6 +375,7 @@ impl Store {
         tx.execute("DELETE FROM events WHERE task_id = ?1", [id.to_string()])?;
         deliveries::task_deleted(&tx, id)?;
         notes::task_deleted(&tx, id)?;
+        watches::task_deleted(&tx, id)?;
         assistant::task_deleted(&tx, id)?;
         let previous: Option<String> = tx
             .query_row("DELETE FROM tasks WHERE id = ?1 RETURNING status", [id.to_string()], |r| r.get(0))

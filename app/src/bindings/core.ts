@@ -529,7 +529,7 @@ export type BotTriggerInput = { id?: string, event: TriggerEvent, enabled?: bool
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "run_defaults_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "run_defaults_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "task_watches", "data": { task_id: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
 
 /**
  * Prazo do cache de prompt de uma conta do Claude Code (ADR 0028), passado à CLI por
@@ -1172,7 +1172,7 @@ message_id?: string, } | { "type": "rewound", to: number,
 /**
  * Os arquivos que voltaram junto.
  */
-files?: Array<string>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "panel_refused", problems: Array<string>, 
+files?: Array<string>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "watched", items: Array<WatchItem>, } | { "type": "panel_refused", problems: Array<string>, 
 /**
  * Quais painéis da resposta anterior tinham erro (`panels::id`): o app os recolhe.
  */
@@ -2913,9 +2913,9 @@ min: number, max: number, env_var: string,
 locked: boolean, };
 
 /**
- * Os três limites (`subtask_limits` de `GET /api/system` e a resposta de `PUT /api/subtask-limits`).
+ * Os limites (`subtask_limits` de `GET /api/system` e a resposta de `PUT /api/subtask-limits`).
  */
-export type SubtaskLimits = { max_active: SubtaskLimit, max_depth: SubtaskLimit, max_tree_tasks: SubtaskLimit, };
+export type SubtaskLimits = { max_active: SubtaskLimit, max_depth: SubtaskLimit, max_tree_tasks: SubtaskLimit, max_watches: SubtaskLimit, };
 
 /**
  * Os modos de permissão que uma sugestão liga: os que não mudam a autonomia da tarefa.
@@ -3263,7 +3263,7 @@ message_id?: string, } | { "type": "rewound", to: number,
 /**
  * Os arquivos que voltaram junto.
  */
-files?: Array<string>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "panel_refused", problems: Array<string>, 
+files?: Array<string>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "watched", items: Array<WatchItem>, } | { "type": "panel_refused", problems: Array<string>, 
 /**
  * Quais painéis da resposta anterior tinham erro (`panels::id`): o app os recolhe.
  */
@@ -3930,6 +3930,46 @@ export type WaitReason = "schedule" | "dependency" | "slot" | "paused" | "subtas
  * O que `POST /api/tasks/{id}/warm` fez: abrir a sessão viva antes da primeira mensagem (ADR 0028).
  */
 export type WarmOutcome = "opened" | "already_open" | "no_slot" | "busy" | "no_session" | "unsupported" | "failed";
+
+/**
+ * Uma espera de uma conversa por uma tarefa ou um chat.
+ */
+export type Watch = { id: string, 
+/**
+ * A conversa que pediu.
+ */
+waiter: string, target: string, 
+/**
+ * O nome do alvo quando a espera foi pedida: vale também depois de ele ser apagado.
+ */
+title: string, state: WatchState, 
+/**
+ * `null` enquanto nada aconteceu.
+ */
+outcome: WatchOutcome | null, deadline: string, reason: string | null, created_at: string, updated_at: string, };
+
+/**
+ * Um aviso dentro do turno que o levou à conversa.
+ */
+export type WatchItem = { watch: string, target: string, title: string, outcome: WatchOutcome, 
+/**
+ * O estado do alvo na hora do aviso. `null`: foi apagado.
+ */
+status: TaskStatus | null, 
+/**
+ * O começo da resposta final do alvo.
+ */
+summary: string | null, };
+
+/**
+ * O que encerrou uma espera.
+ */
+export type WatchOutcome = "finished" | "failed" | "cancelled" | "question" | "deleted" | "expired";
+
+/**
+ * Onde está uma espera.
+ */
+export type WatchState = "waiting" | "ready" | "sending" | "held" | "delivered" | "cancelled";
 
 /**
  * Uma issue, um work item, um cartão: o item de trabalho de uma fonte.

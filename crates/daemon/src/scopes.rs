@@ -64,6 +64,7 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     // Tentar de novo uma entrega retida (`/deliveries/retry`) abre um turno: só o mestre.
     ("GET", "/api/tasks/{id}/deliveries", "tasks:read"),
     ("GET", "/api/tasks/{id}/notes", "tasks:read"),
+    ("GET", "/api/tasks/{id}/watches", "tasks:read"),
     ("POST", "/api/tasks/wait", "tasks:read"),
     ("GET", "/api/search", "tasks:read"),
     ("GET", "/api/labels", "tasks:read"),
@@ -92,6 +93,8 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     // Parar um comando em segundo plano da tarefa é menos que cancelá-la (ADR 0032).
     ("POST", "/api/tasks/{id}/background/{task_id}/stop", "tasks:write"),
     ("POST", "/api/tasks/{id}/background", "tasks:write"),
+    // Retirar uma espera é menos que cancelar a tarefa.
+    ("DELETE", "/api/tasks/{id}/watches/{watch}", "tasks:write"),
     ("POST", "/api/tasks/{id}/retry", "tasks:write"),
     ("POST", "/api/tasks/{id}/start-now", "tasks:write"),
     ("POST", "/api/tasks/{id}/annotate", "tasks:write"),

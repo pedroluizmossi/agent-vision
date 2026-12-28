@@ -72,7 +72,7 @@ export function conversationIndex(
   for (const message of messages) {
     const meta = metadataOf(message);
     let entry = turns.at(-1);
-    const alone = message.role !== "user" && (meta?.deliveries || meta?.cliTurn);
+    const alone = message.role !== "user" && (meta?.deliveries || meta?.watched || meta?.cliTurn);
     if (message.role === "user" || alone || !entry) {
       entry = {
         key: message.id, message: message.id, messages: [], text: "",

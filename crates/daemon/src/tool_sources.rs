@@ -663,6 +663,42 @@ impl ToolSource for QuestionSource {
     }
 }
 
+// ------------------------------------------------------------------ esperas
+
+/// As ferramentas `watch*`, para a conversa que pode acompanhar outras (`Manager::uses_watches`, ADR 0079).
+pub(crate) struct WatchSource {
+    pub manager: Manager,
+    pub task: Uuid,
+}
+
+impl ToolSource for WatchSource {
+    fn id(&self) -> String {
+        "watches".into()
+    }
+
+    fn trusted(&self) -> bool {
+        true
+    }
+
+    fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
+        Box::pin(async {
+            Ok(SourceCatalog {
+                tools: av_core::orchestration::WATCH_TOOLS.iter().map(listed).collect(),
+                instructions: Some(av_core::orchestration::WATCH_INSTRUCTIONS.to_owned()),
+                ..Default::default()
+            })
+        })
+    }
+
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+        Box::pin(async move {
+            let outcome = av_core::orchestration::watch(&self.manager, self.task, tool, arguments);
+            let is_error = outcome.is_err();
+            Ok(text_result(outcome.unwrap_or_else(|e| e), is_error))
+        })
+    }
+}
+
 // ------------------------------------------------- servidor HTTP do preset
 
 /// Catálogo e sessão de um servidor MCP, guardados por chave (URL + credencial).

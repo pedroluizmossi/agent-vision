@@ -130,6 +130,12 @@ pub fn event(ev: &TaskEvent) {
                 println!("{time} {}", delivery_line(i));
             }
         }
+        EventKind::Watched { items } => {
+            for i in items {
+                let what = format!("aviso: {} ({}) {}", one_line(&i.title, 80), &i.target.simple().to_string()[..8], i.text());
+                println!("{time} {}", what.yellow());
+            }
+        }
         EventKind::PanelRefused { problems, attempt, max, .. } => {
             println!("{time} {}", format!("o painel tinha erro; correção pedida ao agent ({attempt} de {max}): {}", one_line(&problems.join(" · "), 200)).yellow());
         }

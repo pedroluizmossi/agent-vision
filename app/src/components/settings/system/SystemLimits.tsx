@@ -18,9 +18,9 @@ export function OrchestrationRows({ info }: { info: SystemInfo }) {
   const limits = info.limits;
   const editable = info.subtask_limits;
   // Um daemon antigo não manda `subtask_limits`: a linha só mostra o valor.
-  const subtaskRow = (id: string, field: keyof SubtaskLimits) => editable
+  const subtaskRow = (id: string, field: keyof SubtaskLimits) => editable?.[field]
     ? <SubtaskLimitRow id={id} field={field} limit={editable[field]} />
-    : <SystemRow id={id}>{count(limits[field])}</SystemRow>;
+    : limits[field] != null && <SystemRow id={id}>{count(limits[field])}</SystemRow>;
   return (
     <SystemRows>
       <SystemRow id="mcp" mono copy={info.mcp_url}>{info.mcp_url ?? t("settings.system.mcpOff")}</SystemRow>
@@ -42,6 +42,7 @@ export function OrchestrationRows({ info }: { info: SystemInfo }) {
             : t("settings.system.treeTasksWindowAll")}
         </SystemRow>
       )}
+      {subtaskRow("maxWatches", "max_watches")}
       <SystemRow id="maxRunning">{limits.max_running != null ? count(limits.max_running) : t("settings.system.noLimit")}</SystemRow>
       <SystemRow id="retryDelay">
         {limits.retry_delay_secs != null ? t("settings.system.retryDelayValue", { span: duration(limits.retry_delay_secs) }) : "—"}
@@ -68,7 +69,7 @@ export function OrchestrationRows({ info }: { info: SystemInfo }) {
   );
 }
 
-/** Um limite de subtarefas: salva no Enter ou ao sair do campo, e o daemon aplica na hora. Travado se a variável o define. */
+/** Um limite de orquestração: salva no Enter ou ao sair do campo, e o daemon aplica na hora. Travado se a variável o define. */
 function SubtaskLimitRow({ id, field, limit }: { id: string; field: keyof SubtaskLimits; limit: SubtaskLimit }) {
   const { t } = useTranslation();
   const save = useSaveSubtaskLimits();

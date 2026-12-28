@@ -18,6 +18,7 @@ export function agentStartup(task: Task, events: readonly TaskEvent[], streaming
         return null;
       case "user_message":
       case "delivery":
+      case "watched":
         if (start !== null) return null;
         start = Date.parse(event.ts);
         if (!Number.isFinite(start)) return null;

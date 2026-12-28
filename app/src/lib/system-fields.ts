@@ -85,6 +85,7 @@ export const SYSTEM_FIELDS: readonly SystemField[] = [
   f("orchestration", "workTimeout", "workTimeout", "AV_WORK_TIMEOUT_SECS", { keywords: "plano prazo timeout" }),
   f("orchestration", "workFallback", "workFallback", "AV_WORK_FALLBACK_PRESET", { keywords: "plano preset fallback" }),
   f("orchestration", "treeTasksWindow", "treeTasksWindow", "AV_TREE_TASKS_WINDOW_HOURS", { keywords: "janela window subtarefas" }),
+  f("orchestration", "maxWatches", "maxWatches", "AV_MAX_WATCHES", { keywords: "watch esperar aviso acompanhar wait notify limite limit", doc: "guias/orquestracao.md#esperar-algo-que-não-foi-delegado" }),
   f("orchestration", "maxRunning", "maxRunning", "AV_MAX_RUNNING", { keywords: "fila queue" }),
   f("orchestration", "retryDelay", "retryDelay", "AV_RETRY_DELAY", { keywords: "retry tentativa", doc: "conceitos/ciclo-da-tarefa.md#tentativa-automática" }),
   f("orchestration", "autoPrune", "autoPrune", "AV_PRUNE_DAYS"),

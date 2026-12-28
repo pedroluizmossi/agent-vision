@@ -3,9 +3,9 @@
 import { Fragment, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { BellIcon, ChevronRightIcon, MessageSquareIcon, InboxIcon, InfoIcon, TerminalIcon, WrenchIcon } from "lucide-react";
+import { BellIcon, BellRingIcon, ChevronRightIcon, MessageSquareIcon, InboxIcon, InfoIcon, TerminalIcon, WrenchIcon } from "lucide-react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
-import type { DeliveryItem } from "@/api";
+import type { DeliveryItem, WatchItem } from "@/api";
 import { OpenBeside } from "@/components/SubtaskPanel";
 import { cx } from "@/lib/cx";
 import { shortId, timeOfDay } from "@/lib/format";
@@ -75,6 +75,37 @@ export function DeliveryRow({ items, taskLabel, taskFace }: {
                     <OpenBeside id={item.child} name={name(item.child)} />
                   </>
                 ) : <span className="text-muted-fg">{t("transcript.deliveryDeleted", { id: shortId(item.child) })}</span>}
+              </span>
+              {item.summary && <Markdown text={item.summary} className="text-muted-fg text-sm" />}
+            </li>
+          ))}
+        </ul>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
+/** O que a conversa acompanhava aconteceu, e o daemon abriu este turno para contar. */
+export function WatchedRow({ items }: { items: WatchItem[] }) {
+  const { t } = useTranslation();
+  return (
+    <Collapsible className="border-line mb-3 rounded-lg border">
+      <CollapsibleTrigger className="text-muted-fg hover:text-fg group flex h-auto w-full items-center gap-2 border-0 bg-transparent px-3 py-2 text-start text-xs">
+        <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
+        <BellRingIcon aria-hidden className="size-3.5 shrink-0" />
+        <span className="min-w-0 truncate">
+          {items.length === 1 ? `${items[0]!.title} · ${t(`watch.outcome.${items[0]!.outcome}`)}` : t("watch.happened", { count: items.length })}
+        </span>
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <ul className="border-line divide-line flex flex-col divide-y border-t">
+          {items.map((item) => (
+            <li key={item.watch} className="flex min-w-0 flex-col gap-1.5 px-3 py-2">
+              <span className="flex min-w-0 items-center gap-2 text-sm">
+                {item.status ? (
+                  <Link to="/tasks/$taskId" params={{ taskId: item.target }} search={(s) => s} className="min-w-0 truncate">{item.title}</Link>
+                ) : <span className="min-w-0 truncate">{item.title}</span>}
+                <span className="text-muted-fg shrink-0 text-xs">{t(`watch.outcome.${item.outcome}`)}</span>
               </span>
               {item.summary && <Markdown text={item.summary} className="text-muted-fg text-sm" />}
             </li>

@@ -77,6 +77,8 @@
 //!   ao reabrir e no desligamento. As regras estão no `//!` de `live.rs`.
 //! - **Entregas** (`deliveries`, ADR 0022): o resultado de toda subtarefa invocada por `delegate`/`send` vai a
 //!   quem a invocou. As regras estão no `//!` de `manager/deliveries.rs`.
+//! - **Esperas** (`watches`, ADR 0079): uma conversa acompanha uma tarefa que não delegou e é acordada quando ela para. Não mudam o
+//!   estado de quem espera. As regras estão no `//!` de `manager/watches.rs`.
 //! - **Orquestração direta** (`direct`, ADR 0076): a tarefa raiz que propõe o plano e, aprovada, vira a coordenadora dele. Até lá
 //!   `check_tree_room` e `can_delegate` a recusam. As regras estão no `//!` de `manager/direct.rs`.
 //! - **Painéis com erro** (ADR 0066): o fim do turno confere os painéis da resposta e pode abrir outro para o agent
@@ -134,6 +136,8 @@ mod task_data;
 mod tasks;
 mod terminal;
 mod vault;
+mod watches;
+pub use watches::{Watching, title as watch_title};
 mod work;
 mod workflows;
 
@@ -508,6 +512,9 @@ pub struct Limits {
     /// (`AV_TREE_TASKS_WINDOW_HOURS`); `0` conta todas.
     #[serde(default)]
     pub tree_tasks_window_hours: u32,
+    /// Esperas abertas por conversa (`AV_MAX_WATCHES`, ADR 0079); `0` tira as ferramentas.
+    #[serde(default)]
+    pub max_watches: u32,
     /// Supervisão das tarefas de um plano, por coordenadora e item.
     pub work_retries: u8,
     pub work_corrections: u8,
@@ -567,6 +574,7 @@ impl Default for Limits {
             max_active: 10,
             max_tree_tasks: 50,
             tree_tasks_window_hours: TREE_TASKS_WINDOW_HOURS,
+            max_watches: 5,
             work_retries: 1,
             work_corrections: 2,
             work_timeout_secs: None,
@@ -599,17 +607,20 @@ impl Limits {
         }
         let default = Self::default();
         let (max_depth, max_active, max_tree_tasks) = (parse(get("AV_MAX_DEPTH")), parse(get("AV_MAX_SUBTASKS")), parse(get("AV_MAX_TREE_TASKS")));
+        let max_watches = parse(get("AV_MAX_WATCHES"));
         Self {
             pinned: PinnedLimits {
                 max_active: max_active.is_some(),
                 max_depth: max_depth.is_some(),
                 max_tree_tasks: max_tree_tasks.is_some(),
+                max_watches: max_watches.is_some(),
             },
             max_depth: max_depth.unwrap_or(default.max_depth),
             // Com 0 nenhuma subtarefa abriria: o mínimo é 1.
             max_active: max_active.unwrap_or(default.max_active).max(1),
             max_tree_tasks: max_tree_tasks.unwrap_or(default.max_tree_tasks),
             tree_tasks_window_hours: parse(get("AV_TREE_TASKS_WINDOW_HOURS")).unwrap_or(default.tree_tasks_window_hours),
+            max_watches: max_watches.unwrap_or(default.max_watches),
             work_retries: parse(get("AV_WORK_RETRIES")).unwrap_or(default.work_retries),
             work_corrections: parse(get("AV_WORK_CORRECTIONS")).unwrap_or(default.work_corrections),
             work_timeout_secs: parse(get("AV_WORK_TIMEOUT_SECS")).filter(|n| (1..=86400).contains(n)),

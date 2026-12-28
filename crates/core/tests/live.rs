@@ -27,8 +27,7 @@ use std::time::Duration;
 
 use av_core::manager::{Limits, Manager};
 use av_core::{
-    AgentKind, Autonomy, EventKind, PermissionAnswer, PermissionBy, Store, Task, TaskSpec, TaskStatus, WaitReason,
-};
+    AgentKind, Autonomy, EventKind, PermissionAnswer, PermissionBy, Store, Task, TaskSpec, TaskStatus, WaitReason, WatchOutcome};
 use scene::until;
 use uuid::Uuid;
 
@@ -1866,4 +1865,34 @@ async fn fumaca_da_mensagem_no_meio_do_turno() {
     let task = mgr.get_task(stopped).unwrap();
     assert_eq!((task.status, task.queue.len(), task.turns), (TaskStatus::Cancelled, 1, 1));
     mgr.shutdown().await;
+}
+
+/// Quem acompanha a tarefa (ADR 0079) sabe da pergunta no meio do turno, que para o trabalho sem acabar o turno.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pergunta_no_meio_do_turno_avisa_quem_acompanha() {
+    let s = Live::new(limits(4));
+    let watching = tokio::spawn(s.mgr.clone().run_watches());
+    let waiter = s.submit("oi");
+    s.settled(waiter).await;
+    // Dois alvos: um já parado na pergunta quando a espera é pedida, e outro que ainda chega nela.
+    let asked = s.submit("pergunta");
+    until(&s.mgr, asked, |t| t.waiting == Some(WaitReason::Permission)).await;
+    let av_core::manager::Watching::Already(item) = s.mgr.watch(waiter, &asked.to_string(), None).unwrap() else { panic!("ficou esperando") };
+    assert_eq!((item.outcome, item.status, item.summary.as_deref()), (WatchOutcome::Question, Some(TaskStatus::Running), Some("Chá ou café?")));
+
+    let first = s.submit("espera");
+    let later = s.mgr.submit(TaskSpec { after: Some(first), ..s.spec("pergunta") }).unwrap().id;
+    assert!(matches!(s.mgr.watch(waiter, &later.to_string(), None).unwrap(), av_core::manager::Watching::Waiting(_)));
+    s.mark("go");
+    let told = || s.events(waiter).into_iter().find_map(|e| if let EventKind::Watched { items } = e { items.into_iter().next() } else { None });
+    wait(|| told().is_some()).await;
+    let item = told().unwrap();
+    assert_eq!((item.target, item.outcome, item.summary.as_deref()), (later, WatchOutcome::Question, Some("Chá ou café?")));
+    // Respondida, a tarefa acaba sem avisar de novo.
+    let request = s.asked(later).await;
+    s.mgr.answer_permission(later, &request, PermissionAnswer::default()).await.unwrap();
+    s.settled(later).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(s.mgr.get_task(waiter).unwrap().turns, 2);
+    watching.abort();
 }

@@ -222,6 +222,21 @@ export function useRetryDeliveries() {
   });
 }
 
+/** As esperas abertas da conversa. O barramento avisa quando mudam (`task_watches`). */
+export function useWatches(id: string, enabled: boolean) {
+  return useQuery({ queryKey: keys.watches(id), queryFn: () => api.watches(id), enabled, retry: false });
+}
+
+export function useCancelWatch(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (watch: string) => api.cancelWatch(id, watch),
+    onSuccess: (list) => qc.setQueryData(keys.watches(id), list),
+    // Ela pode ter saído no meio do clique: a lista de agora diz o que ficou.
+    onError: () => void qc.invalidateQueries({ queryKey: keys.watches(id) }),
+  });
+}
+
 export function useCancelTask() {
   return useMutation({ mutationFn: (id: string) => api.cancel(id) });
 }

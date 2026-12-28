@@ -42,6 +42,7 @@ ausente, salvo quando a tabela diz outra coisa.
 | `AV_MAX_SUBTASKS` | `10` | Subtarefas **rodando** ao mesmo tempo, por árvore (nas tarefas dos terminais, por projeto). As outras esperam na fila. Mínimo 1. | sim, [editável](#limites-de-subtarefas) |
 | `AV_MAX_TREE_TASKS` | `50` | Subtarefas criadas por árvore (nas tarefas dos terminais, por sessão) dentro da janela de `AV_TREE_TASKS_WINDOW_HOURS`. Acima, o `delegate` é recusado até as mais antigas saírem da janela. Com `0`, sempre. | sim, [editável](#limites-de-subtarefas) |
 | `AV_TREE_TASKS_WINDOW_HOURS` | `24` | Horas para trás em que uma subtarefa criada conta em `AV_MAX_TREE_TASKS`, pela data de criação. `0` conta todas, desde o começo da árvore ou da sessão. | sim |
+| `AV_MAX_WATCHES` | `5` | [Esperas](../guias/orquestracao.md#esperar-algo-que-não-foi-delegado) abertas por conversa. Com `0`, os agents não recebem as ferramentas. | sim, [editável](#limites-de-subtarefas) |
 | `AV_WORK_RETRIES` | `1` | Repetições automáticas por item do plano e coordenadora. Zero desativa. A espera usa `AV_RETRY_DELAY`. | sim |
 | `AV_WORK_CORRECTIONS` | `2` | Rodadas de correção por item e coordenadora. Zero desativa. | sim |
 | `AV_WORK_TIMEOUT_SECS` | vazio | Prazo de execução de cada turno de uma subtarefa planejada em segundos (1 a 86400). | sim |
@@ -53,7 +54,7 @@ ausente, salvo quando a tabela diz outra coisa.
 
 #### Limites de subtarefas
 
-`AV_MAX_DEPTH`, `AV_MAX_SUBTASKS` e `AV_MAX_TREE_TASKS` também mudam em
+`AV_MAX_DEPTH`, `AV_MAX_SUBTASKS`, `AV_MAX_TREE_TASKS` e `AV_MAX_WATCHES` também mudam em
 [Configurações → Sistema](configuracoes-do-app.md#limites-de-subtarefas), sem reiniciar o daemon. Vale, nesta ordem:
 
 1. a variável de ambiente, se tiver um valor válido;

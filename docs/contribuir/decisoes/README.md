@@ -116,3 +116,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0074](0074-integracoes-locais-como-oficiais.md) | ai-memory e Code Index como oficiais compilados, e ferramentas em todos os oficiais | 2026-12-27 |
 | [0075](0075-limite-de-compactacao.md) | Limite de compactação herdado da CLI, com um só lugar para mudar | 2026-12-27 |
 | [0076](0076-orquestracao-direta.md) | Orquestração direta, em um chat só | 2026-12-27 |
+| [0079](0079-esperas-por-tarefas-de-fora.md) | Uma conversa pode esperar uma tarefa que ela não delegou | 2026-12-28 |

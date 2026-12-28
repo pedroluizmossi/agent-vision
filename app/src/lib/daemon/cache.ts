@@ -76,6 +76,8 @@ export const keys = {
   /** Árvore de delegação, pela tarefa raiz. */
   tree: (root: string) => ["tree", root] as const,
   deliveries: (id: string) => ["deliveries", id] as const,
+  /** O que a conversa espera de fora (ADR 0079). */
+  watches: (id: string) => ["watches", id] as const,
   limits: ["limits"] as const,
   /** Subtarefas recentes, para o quadro saber quais cartões têm subtarefas sem carregá-las nas colunas. */
   boardSubtasks: ["board-subtasks"] as const,

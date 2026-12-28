@@ -7,7 +7,7 @@ import { QUESTION_TOOL, questionsOf } from "@/lib/questions";
 
 export type StepKind =
   | "user" | "tool" | "message" | "thinking" | "result" | "error"
-  | "model" | "question" | "permission" | "delivery" | "panelFix" | "cliTurn" | "rewound"
+  | "model" | "question" | "permission" | "delivery" | "watched" | "panelFix" | "cliTurn" | "rewound"
   | "terminalOpen" | "terminalClosed" | "notice" | "background" | "cancelled" | "failed"
   | "retry" | "compacted" | "interrupted" | "settings" | "merged" | "discarded";
 
@@ -258,6 +258,8 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
           summary: oneLine(event.items.map((item) => item.summary ?? "").filter(Boolean).join(" · ")),
           count: event.items.length,
         });
+      case "watched":
+        return step("watched", event.seq, at, at, { summary: oneLine(event.items.map((item) => item.title).join(" · ")) });
       case "panel_refused":
         return step("panelFix", event.seq, at, at, { summary: oneLine(event.problems.join(" · ")) });
       case "cli_turn":

@@ -78,6 +78,8 @@ export function upsertTask(qc: QueryClient, task: Task) {
   qc.setQueryData(keys.task(task.id), task);
   // Entregas: mudam com quem as espera e com a subtarefa que as produz.
   void qc.invalidateQueries({ queryKey: keys.deliveries(task.id) });
+  // Um turno que abre ou acaba leva avisos, e cancelar a conversa retira as esperas dela.
+  if (before?.status !== task.status) void qc.invalidateQueries({ queryKey: keys.watches(task.id) });
   if (task.parent_id) void qc.invalidateQueries({ queryKey: keys.deliveries(task.parent_id) });
   // Subtarefa nova ou que mudou: quem mostra a árvore relê.
   if (task.root_id) {

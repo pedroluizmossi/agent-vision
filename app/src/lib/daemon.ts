@@ -120,6 +120,8 @@ export {
   useLiveLimits,
   useDeliveries,
   useRetryDeliveries,
+  useWatches,
+  useCancelWatch,
   useCancelTask,
   isStartUnknown,
   useTaskReview,

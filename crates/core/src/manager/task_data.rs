@@ -442,6 +442,9 @@ impl Manager {
         }
         if changed {
             self.publish(BusMessage::TaskUpdated(task.clone()));
+            if closed {
+                self.drop_watches(id);
+            }
         }
         Ok(task)
     }

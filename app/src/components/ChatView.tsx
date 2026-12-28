@@ -40,6 +40,7 @@ import { ConversationHeader } from "./ConversationHeader";
 import { StartNowButton, WaitReason } from "./WaitReason";
 import { FailureHint } from "./FailureHint";
 import { HeldDelivery } from "./ConversationNotices";
+import { Watches } from "./Watches";
 import { ResumeInterrupted } from "./ResumeInterrupted";
 import { ClosedNotice } from "./TaskClose";
 import { HandoffNote } from "./HandoffNote";
@@ -186,7 +187,7 @@ export function ChatView({ task, compact = false, details, subagent }: {
               </MessageActions>
               </RewindScope>
             </MessageDraft>
-            {!compact && <><HeldDelivery task={task} /><ResumeInterrupted task={task} /><FailureHint task={task} /></>}
+            {!compact && <><HeldDelivery task={task} /><Watches task={task} /><ResumeInterrupted task={task} /><FailureHint task={task} /></>}
           </ScrollAreaContent>
         </ScrollAreaViewport>
         <ScrollAreaScrollbar>
