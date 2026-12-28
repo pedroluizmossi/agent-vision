@@ -1,0 +1,35 @@
+#!/bin/sh
+# O `xvfb-run` que o build do AppImage enxerga: troca `-d` (o Xvfb escolhe o display e pode tomar o da sessão) por
+# `-a` (o primeiro sem `/tmp/.X<n>-lock`, a partir do :99) e repassa o resto. O motivo está em `../xvfb.mjs`.
+set -eu
+
+left=$# options=1 auto=
+while [ "$left" -gt 0 ]; do
+	arg=$1
+	shift
+	left=$((left - 1))
+	if [ "$options" ]; then
+		case $arg in
+			-d | --auto-display)
+				arg=-a auto=1
+				;;
+			# O valor da opção vem no argumento seguinte.
+			-[efnpsw] | --error-file | --auth-file | --server-num | --xauth-protocol | --server-args | --wait)
+				if [ "$left" -gt 0 ]; then
+					set -- "$@" "$arg"
+					arg=$1
+					shift
+					left=$((left - 1))
+				fi
+				;;
+			-- | [!-]*)
+				options=
+				# O `-d` só segue com o Xvfb pronto; o `-a` espera um tempo fixo. A última `-w` vale: volta aos 3 s padrão.
+				[ -z "$auto" ] || set -- "$@" -w 3
+				;;
+		esac
+	fi
+	set -- "$@" "$arg"
+done
+
+exec "${XVFB_RUN_REAL:?rode pelo pnpm tauri}" "$@"
