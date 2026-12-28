@@ -183,7 +183,8 @@ fn stderr_error(rest: &str) -> String {
 }
 
 /// O texto de uma falha com o que a CLI sabe dela: o estado (`status`, ou o do código gRPC ou HTTP) e se repetir resolve,
-/// nas marcas que `FailureKind::classify` lê. Sem `retryable` (o hub não o manda), só as falhas passageiras do servidor contam.
+/// nas marcas que `FailureKind::classify` lê. Sem `retryable` (o hub não o manda), só contam as falhas passageiras do
+/// servidor e a conexão cortada, que a CLI escreve como `unexpected EOF`: fora daqui, o mesmo texto é também erro de sintaxe do shell.
 pub fn failure_text(message: &str, status: Option<&str>, code: Option<u64>, retryable: Option<bool>) -> String {
     let known = match code {
         Some(4 | 504) => Some("DEADLINE_EXCEEDED"),
@@ -194,7 +195,8 @@ pub fn failure_text(message: &str, status: Option<&str>, code: Option<u64>, retr
         _ => None,
     };
     let status = status.filter(|s| !s.is_empty() && *s != "UNKNOWN").or(known);
-    let retryable = retryable.or_else(|| matches!(status, Some("DEADLINE_EXCEEDED" | "UNAVAILABLE")).then_some(true));
+    let passing = matches!(status, Some("DEADLINE_EXCEEDED" | "UNAVAILABLE")) || message.to_lowercase().contains("unexpected eof");
+    let retryable = retryable.or_else(|| passing.then_some(true));
     let mark = retryable.map(|yes| if yes { RETRYABLE_MARK } else { FINAL_MARK });
     let details: Vec<&str> = status.filter(|s| !message.contains(s)).into_iter().chain(mark).collect();
     if details.is_empty() { message.to_owned() } else { format!("{message} ({})", details.join("; ")) }

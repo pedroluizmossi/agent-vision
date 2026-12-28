@@ -146,4 +146,6 @@ fn reconhece_as_causas_comuns_de_falha() {
     assert_eq!(FailureKind::classify("HTTP 401: credenciais"), Some(FailureKind::Auth));
     assert_eq!(FailureKind::classify("stream error: connect ECONNREFUSED 1.2.3.4:443"), Some(FailureKind::Network));
     assert_eq!(FailureKind::classify("o teste falhou"), None);
+    // Erro de sintaxe do shell na saída de qualquer CLI: não é a rede.
+    assert_eq!(FailureKind::classify("bash: -c: line 1: unexpected EOF while looking for matching `\"'"), None);
 }

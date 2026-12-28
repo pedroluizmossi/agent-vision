@@ -1151,6 +1151,7 @@ mod agy {
         use crate::model::FailureKind::*;
         assert_eq!(classify("falhou", Some("UNAVAILABLE"), Some(503), Some(true)), Some(Network));
         assert_eq!(classify("falhou", None, Some(14), None), Some(Network), "o hub só manda o código");
+        assert_eq!(classify("request failed: unexpected EOF", None, Some(2), None), Some(Network), "a conexão cortada, pelo hub");
         assert_eq!(classify("falhou", None, Some(8), None), Some(RateLimit));
         assert_eq!(classify("falhou", Some("UNAUTHENTICATED"), Some(16), Some(false)), Some(Auth));
         assert_eq!(classify("network issue: x509", None, Some(2), Some(false)), None, "repetir não resolve");

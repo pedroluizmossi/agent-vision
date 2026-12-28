@@ -188,7 +188,7 @@ impl FailureKind {
         } else if text.contains(FINAL_MARK) {
             // Um certificado recusado também cita a rede, mas repetir dá no mesmo.
             None
-        } else if text.contains(RETRYABLE_MARK) || has(&["econnrefused", "enotfound", "network", "connection refused", "connection reset", "fetch failed", "timed out", "getaddrinfo", "dns error", "unexpected eof"]) {
+        } else if text.contains(RETRYABLE_MARK) || has(&["econnrefused", "enotfound", "network", "connection refused", "connection reset", "fetch failed", "timed out", "getaddrinfo", "dns error"]) {
             Some(Self::Network)
         } else {
             None
