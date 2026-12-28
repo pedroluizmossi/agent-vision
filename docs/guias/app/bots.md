@@ -43,7 +43,7 @@ passos (agent, bot, vínculos, quando age, acompanhar), cada um com o atalho par
 ### Agents
 
 A tela do bot tem o bloco **Agent**, com o rosto, a CLI, o modelo, a autonomia e as
-ferramentas (code-index, ai-memory) do agent, e o atalho **Abrir em Agents**. Mudar o agent muda as próximas
+ferramentas de plugins do agent, e o atalho **Abrir em Agents**. Mudar o agent muda as próximas
 execuções de todos os bots que o usam.
 
 ## Criar um bot

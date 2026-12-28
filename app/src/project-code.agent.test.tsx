@@ -2,15 +2,16 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, type CodeIndexOverview, type Preset, type Task } from "@/api";
+import { api, type Preset, type ProjectCode, type Task } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
 const project = { id: "p1", name: "pedidos", path: "/projetos/pedidos", created_at: "2026-11-24T00:00:00Z" };
 const estoque = { id: "p2", name: "estoque", path: "/projetos/estoque", created_at: "2026-11-24T00:00:00Z" };
 
-const overview: CodeIndexOverview = {
+const overview: Extract<ProjectCode, { status: "indexed" }> = {
   status: "indexed",
+  provider: "Code Index",
   server: "https://indice.exemplo.com",
   repo: {
     name: "acme__pedidos", display_name: "pedidos", status: "indexed", language: "Java", layer: "backend",
@@ -82,7 +83,7 @@ function renderAt(path: string) {
 }
 
 async function section() {
-  const heading = await screen.findByRole("heading", { name: "code-index", level: 2 });
+  const heading = await screen.findByRole("heading", { name: "Code Index", level: 2 });
   return within(heading.closest("section")!);
 }
 
@@ -92,7 +93,7 @@ async function delegatePrompt() {
 }
 
 test("a visão do projeto mostra o que o code-index sabe do repositório", async () => {
-  vi.spyOn(api, "projectCodeIndex").mockResolvedValue(overview);
+  vi.spyOn(api, "projectCode").mockResolvedValue(overview);
   renderAt("/projects/p1");
   const ci = await section();
   expect(ci.getByText("Serviço de pedidos da loja.")).toBeTruthy();
@@ -120,7 +121,7 @@ test("a visão do projeto mostra o que o code-index sabe do repositório", async
 
 test("com muitas bibliotecas vulneráveis, as demais ficam atrás de Mostrar todas", async () => {
   const libs = Array.from({ length: 6 }, (_, i) => ({ lib: `lib-${i}`, version: "1.0", worst: "LOW", ids: [] }));
-  vi.spyOn(api, "projectCodeIndex").mockResolvedValue({ ...overview, vulnerabilities: { ...overview.vulnerabilities!, libs } });
+  vi.spyOn(api, "projectCode").mockResolvedValue({ ...overview, vulnerabilities: { ...overview.vulnerabilities!, libs } });
   renderAt("/projects/p1");
   const ci = await section();
   expect(ci.getByTitle("lib-3")).toBeTruthy();
@@ -131,7 +132,7 @@ test("com muitas bibliotecas vulneráveis, as demais ficam atrás de Mostrar tod
 
 test("resumo longo começa recolhido e abre em Mostrar mais", async () => {
   const summary = "Serviço de pedidos. ".repeat(20).trim();
-  vi.spyOn(api, "projectCodeIndex").mockResolvedValue({ ...overview, repo: { ...overview.repo, summary } });
+  vi.spyOn(api, "projectCode").mockResolvedValue({ ...overview, repo: { ...overview.repo, summary } });
   renderAt("/projects/p1");
   const ci = await section();
   const toggle = ci.getByRole("button", { name: "Mostrar mais" });
@@ -142,7 +143,7 @@ test("resumo longo começa recolhido e abre em Mostrar mais", async () => {
 });
 
 test("um arquivo central abre o Delegar com a referência no projeto", async () => {
-  vi.spyOn(api, "projectCodeIndex").mockResolvedValue(overview);
+  vi.spyOn(api, "projectCode").mockResolvedValue(overview);
   renderAt("/projects/p1");
   const ci = await section();
   fireEvent.click(ci.getByRole("button", { name: "Perguntar a um agent sobre src/main/Pedido.java" }));
@@ -152,7 +153,7 @@ test("um arquivo central abre o Delegar com a referência no projeto", async () 
 });
 
 test("delegar correção monta o prompt com as bibliotecas vulneráveis", async () => {
-  vi.spyOn(api, "projectCodeIndex").mockResolvedValue(overview);
+  vi.spyOn(api, "projectCode").mockResolvedValue(overview);
   renderAt("/projects/p1");
   const ci = await section();
   fireEvent.click(ci.getByRole("button", { name: "Delegar correção" }));
@@ -163,65 +164,35 @@ test("delegar correção monta o prompt com as bibliotecas vulneráveis", async 
 });
 
 test("fora do índice vira uma linha", async () => {
-  const lookup = vi.spyOn(api, "projectCodeIndex").mockResolvedValue({ status: "not_indexed", remote: "acme/pedidos" });
+  const lookup = vi.spyOn(api, "projectCode").mockResolvedValue({ status: "not_indexed", provider: "Code Index", remote: "acme/pedidos" });
   renderAt("/projects/p1");
-  expect(await screen.findByText("acme/pedidos não está no code-index.")).toBeTruthy();
+  expect(await screen.findByText("acme/pedidos não está no Code Index.")).toBeTruthy();
   expect(lookup).toHaveBeenCalledWith("p1");
 });
 
 test("sem configuração não mostra nada", async () => {
-  vi.spyOn(api, "projectCodeIndex").mockResolvedValue({ status: "not_configured", problem: "sem servidor" });
+  vi.spyOn(api, "projectCode").mockResolvedValue({ status: "not_configured", provider: "Code Index", problem: "sem servidor" });
   renderAt("/projects/p1");
   await screen.findByRole("heading", { name: "pedidos", level: 1 });
-  await waitFor(() => expect(api.projectCodeIndex).toHaveBeenCalled());
-  expect(screen.queryByText("Consultando o code-index…")).toBeNull();
-  expect(screen.queryByRole("heading", { name: "code-index" })).toBeNull();
+  await waitFor(() => expect(api.projectCode).toHaveBeenCalled());
+  expect(screen.queryByText("Consultando o índice de código…")).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Code Index" })).toBeNull();
   expect(screen.queryByText(/sem servidor/)).toBeNull();
 });
 
 test("erro do servidor mostra a mensagem e tentar de novo passa por cima do cache", async () => {
-  const lookup = vi.spyOn(api, "projectCodeIndex")
+  const lookup = vi.spyOn(api, "projectCode")
     .mockRejectedValueOnce(new Error("o code-index recusou o token (HTTP 401)"))
     .mockResolvedValue(overview);
   renderAt("/projects/p1");
-  expect(await screen.findByText("Não foi possível consultar o code-index: o code-index recusou o token (HTTP 401)")).toBeTruthy();
+  expect(await screen.findByText("Não foi possível consultar o índice de código: o code-index recusou o token (HTTP 401)")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
   await waitFor(() => expect(lookup).toHaveBeenCalledWith("p1", true));
   expect(await screen.findByText("Serviço de pedidos da loja.")).toBeTruthy();
 });
 
-test("no Windows, Configurações → Code Index testa e salva o code-index sem mostrar o token", async () => {
-  vi.spyOn(api, "health").mockResolvedValue({ native_integrations: true } as Awaited<ReturnType<typeof api.health>>);
-  const connection = {
-    url: "http://localhost:8765", url_origin: "file" as const, token_origin: "file" as const,
-    credentials_file: "/home/x/.config/code-index/credentials.toml", insecure: false, problem: null,
-  };
-  vi.spyOn(api, "codeIndex").mockResolvedValue({ settings: { enabled: true, url: "" }, connection });
-  const test = vi.spyOn(api, "testCodeIndex").mockResolvedValue({
-    url: "http://localhost:8765", subject: "ana@exemplo.com", scopes: ["search:read"], can_read: true,
-  });
-  const save = vi.spyOn(api, "saveCodeIndex").mockImplementation(async (settings) => ({
-    settings, connection: { ...connection, url: settings.url, url_origin: "settings", token_origin: null, problem: "sem token" },
-  }));
-  renderAt("/");
-  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
-  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(await dialog.findByRole("tab", { name: "Code Index" }));
-  const block = within((await dialog.findByRole("heading", { name: "code-index" })).closest("section")!);
-  expect(block.getByText("Usando http://localhost:8765, com o token de `code-index login`.")).toBeTruthy();
-
-  fireEvent.click(block.getByRole("button", { name: "Testar conexão" }));
-  expect(await block.findByText("Conectado a http://localhost:8765 como ana@exemplo.com.")).toBeTruthy();
-  expect(test).toHaveBeenCalledWith({ enabled: true, url: "" });
-
-  fireEvent.input(block.getByRole("textbox", { name: "Servidor" }), { target: { value: "https://indice.exemplo.com" } });
-  fireEvent.click(block.getByRole("button", { name: "Salvar code-index" }));
-  await waitFor(() => expect(save).toHaveBeenCalledWith({ enabled: true, url: "https://indice.exemplo.com" }));
-  expect(await block.findByText("Configuração do code-index salva.")).toBeTruthy();
-});
-
 test("quem usa liga ao projeto local e delega a atualização em cada dependente", async () => {
-  vi.spyOn(api, "projectCodeIndex").mockResolvedValue(overview);
+  vi.spyOn(api, "projectCode").mockResolvedValue(overview);
   const submit = vi.spyOn(api, "submit").mockImplementation(async (spec) => ({ ...taskDefaults, id: "nova", status: "queued", ...spec } as Task));
   renderAt("/projects/p1");
   const ci = await section();
@@ -239,7 +210,7 @@ test("quem usa liga ao projeto local e delega a atualização em cada dependente
 });
 
 test("bibliotecas internas desatualizadas viram um pedido de atualização", async () => {
-  vi.spyOn(api, "projectCodeIndex").mockResolvedValue(overview);
+  vi.spyOn(api, "projectCode").mockResolvedValue(overview);
   renderAt("/projects/p1");
   const ci = await section();
   const block = within(ci.getByRole("heading", { name: "Bibliotecas internas desatualizadas" }).closest("section")!);
@@ -251,19 +222,16 @@ test("bibliotecas internas desatualizadas viram um pedido de atualização", asy
 });
 
 const assistant: Preset = {
-  id: "assistente", name: "Assistente code-index", description: "", agent: "claude_code", model: "sonnet", effort: null,
-  autonomy: "read_only", isolated: false, instructions: "Use o code-index.", delegates_to: [], code_index: true,
+  id: "assistente", name: "Assistente de ajuda", description: "", agent: "claude_code", model: "sonnet", effort: null,
+  autonomy: "read_only", isolated: false, instructions: "Use o índice.", delegates_to: [],
   created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
 };
 
 test("o botão de ajuda pergunta ao assistente no projeto da tela e abre a conversa", async () => {
-  vi.spyOn(api, "projectCodeIndex").mockResolvedValue({ status: "not_indexed", remote: "acme/pedidos" });
-  vi.spyOn(api, "codeIndex").mockResolvedValue({
-    settings: { enabled: true, url: "" },
-    connection: { url: "http://localhost:8765", url_origin: "file", token_origin: "file", credentials_file: null, insecure: false, problem: null },
-  });
-  const ensure = vi.spyOn(api, "codeIndexAssistant").mockResolvedValue({ preset: assistant, cwd: "/dados/help" });
-  const chat: Task = { ...taskDefaults, id: "chat-1", agent: "claude_code", prompt: "onde fica o login?", cwd: project.path, status: "running", chat: true, role: "Assistente code-index" } as Task;
+  vi.spyOn(api, "projectCode").mockResolvedValue({ status: "not_indexed", provider: "Code Index", remote: "acme/pedidos" });
+  vi.spyOn(api, "helpReady").mockResolvedValue({ ready: true });
+  const ensure = vi.spyOn(api, "helpAssistant").mockResolvedValue({ preset: assistant, cwd: "/dados/help" });
+  const chat: Task = { ...taskDefaults, id: "chat-1", agent: "claude_code", prompt: "onde fica o login?", cwd: project.path, status: "running", chat: true, role: "Assistente de ajuda" } as Task;
   const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
   vi.spyOn(api, "task").mockResolvedValue(chat);
   vi.spyOn(api, "events").mockResolvedValue([]);
@@ -284,12 +252,9 @@ test("o botão de ajuda pergunta ao assistente no projeto da tela e abre a conve
 });
 
 test("a primeira pergunta ao assistente leva imagem", async () => {
-  vi.spyOn(api, "projectCodeIndex").mockResolvedValue({ status: "not_indexed", remote: "acme/pedidos" });
-  vi.spyOn(api, "codeIndex").mockResolvedValue({
-    settings: { enabled: true, url: "" },
-    connection: { url: "http://localhost:8765", url_origin: "file", token_origin: "file", credentials_file: null, insecure: false, problem: null },
-  });
-  vi.spyOn(api, "codeIndexAssistant").mockResolvedValue({ preset: assistant, cwd: "/dados/help" });
+  vi.spyOn(api, "projectCode").mockResolvedValue({ status: "not_indexed", provider: "Code Index", remote: "acme/pedidos" });
+  vi.spyOn(api, "helpReady").mockResolvedValue({ ready: true });
+  vi.spyOn(api, "helpAssistant").mockResolvedValue({ preset: assistant, cwd: "/dados/help" });
   const upload = vi.spyOn(api, "uploadPendingAttachment").mockResolvedValue({ name: "abc.png", path: "/dados/pending/abc.png", mime: "image/png" });
   const chat: Task = { ...taskDefaults, id: "chat-1", agent: "claude_code", prompt: "que erro é esse?", cwd: project.path, status: "running", chat: true } as Task;
   const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
@@ -312,17 +277,14 @@ test("a primeira pergunta ao assistente leva imagem", async () => {
   })));
 });
 
-test("sem o code-index configurado o bot avisa; a preferência esconde o botão", async () => {
-  vi.spyOn(api, "projectCodeIndex").mockResolvedValue({ status: "not_configured", problem: "sem servidor" });
-  vi.spyOn(api, "codeIndex").mockResolvedValue({
-    settings: { enabled: true, url: "" },
-    connection: { url: null, url_origin: null, token_origin: null, credentials_file: null, insecure: false, problem: "sem servidor" },
-  });
+test("sem índice de código o bot avisa; a preferência esconde o botão", async () => {
+  vi.spyOn(api, "projectCode").mockResolvedValue({ status: "not_configured", provider: "Code Index", problem: "sem servidor" });
+  vi.spyOn(api, "helpReady").mockResolvedValue({ ready: false });
   renderAt("/");
   fireEvent.click(await screen.findByRole("button", { name: "Perguntar ao assistente" }));
   const panel = within(await screen.findByRole("region", { name: "Ajuda" }));
   // Sem projeto e sem índice não há de onde responder: o envio fica bloqueado.
-  expect(await panel.findByText(/O code-index não está configurado. Configure, ou escolha um projeto/)).toBeTruthy();
+  expect(await panel.findByText(/Nenhum índice de código está configurado. Configure, ou escolha um projeto/)).toBeTruthy();
   fireEvent.input(panel.getByRole("textbox", { name: "Pergunta" }), { target: { value: "oi" } });
   expect(panel.getByRole("button", { name: "Perguntar" }).hasAttribute("disabled")).toBe(true);
   fireEvent.click(panel.getByRole("button", { name: "Fechar a ajuda" }));
@@ -336,11 +298,8 @@ test("sem o code-index configurado o bot avisa; a preferência esconde o botão"
 });
 
 test("fora de um projeto, a pergunta vai sem projeto, na pasta do assistente", async () => {
-  vi.spyOn(api, "codeIndex").mockResolvedValue({
-    settings: { enabled: true, url: "" },
-    connection: { url: "http://localhost:8765", url_origin: "file", token_origin: "file", credentials_file: null, insecure: false, problem: null },
-  });
-  vi.spyOn(api, "codeIndexAssistant").mockResolvedValue({ preset: assistant, cwd: "/dados/help" });
+  vi.spyOn(api, "helpReady").mockResolvedValue({ ready: true });
+  vi.spyOn(api, "helpAssistant").mockResolvedValue({ preset: assistant, cwd: "/dados/help" });
   const chat: Task = { ...taskDefaults, id: "chat-2", agent: "claude_code", prompt: "x", cwd: "/dados/help", status: "running", chat: true } as Task;
   const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
   vi.spyOn(api, "task").mockResolvedValue(chat);
@@ -348,7 +307,7 @@ test("fora de um projeto, a pergunta vai sem projeto, na pasta do assistente", a
   renderAt("/");
   fireEvent.click(await screen.findByRole("button", { name: "Perguntar ao assistente" }));
   const panel = within(await screen.findByRole("region", { name: "Ajuda" }));
-  expect(panel.getByRole("combobox", { name: "Projeto usado como contexto" }).textContent).toContain("Sem projeto (só o code-index)");
+  expect(panel.getByRole("combobox", { name: "Projeto usado como contexto" }).textContent).toContain("Sem projeto (só o índice de código)");
   fireEvent.click(panel.getByRole("button", { name: "Que repositório cuida do envio de e-mail?" }));
   await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
     cwd: "/dados/help", prompt: "Que repositório cuida do envio de e-mail?", preset_id: "assistente",
@@ -356,10 +315,7 @@ test("fora de um projeto, a pergunta vai sem projeto, na pasta do assistente", a
 });
 
 test("o painel de ajuda redimensiona pela alça e guarda o tamanho", async () => {
-  vi.spyOn(api, "codeIndex").mockResolvedValue({
-    settings: { enabled: true, url: "" },
-    connection: { url: "http://localhost:8765", url_origin: "file", token_origin: "file", credentials_file: null, insecure: false, problem: null },
-  });
+  vi.spyOn(api, "helpReady").mockResolvedValue({ ready: true });
   renderAt("/");
   fireEvent.click(await screen.findByRole("button", { name: "Perguntar ao assistente" }));
   const region = await screen.findByRole("region", { name: "Ajuda" });
@@ -379,9 +335,9 @@ test("o painel de ajuda redimensiona pela alça e guarda o tamanho", async () =>
 });
 
 test("dois cliques em Perguntar abrem uma conversa só", async () => {
-  vi.spyOn(api, "projectCodeIndex").mockResolvedValue({ status: "not_indexed", remote: "acme/pedidos" });
+  vi.spyOn(api, "projectCode").mockResolvedValue({ status: "not_indexed", provider: "Code Index", remote: "acme/pedidos" });
   let ready = () => {};
-  vi.spyOn(api, "codeIndexAssistant").mockImplementation(() => new Promise((resolve) => {
+  vi.spyOn(api, "helpAssistant").mockImplementation(() => new Promise((resolve) => {
     ready = () => resolve({ preset: assistant, cwd: "/dados/help" });
   }));
   const chat: Task = { ...taskDefaults, id: "chat-1", agent: "claude_code", prompt: "oi", cwd: project.path, status: "running", chat: true } as Task;
@@ -394,7 +350,7 @@ test("dois cliques em Perguntar abrem uma conversa só", async () => {
   const panel = within(await screen.findByRole("region", { name: "Ajuda" }));
   const suggestion = panel.getByRole<HTMLButtonElement>("button", { name: "O que o pedidos faz e por onde começo a ler?" });
   fireEvent.click(suggestion);
-  await waitFor(() => expect(api.codeIndexAssistant).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(api.helpAssistant).toHaveBeenCalledTimes(1));
   expect(suggestion.disabled).toBe(true);
   fireEvent.submit(panel.getByRole("form", { name: panel.getByRole("form").getAttribute("aria-label")! }));
   fireEvent.click(suggestion);

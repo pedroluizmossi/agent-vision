@@ -11,10 +11,10 @@ const projects: Project[] = [{ id: "p-api", name: "api", path: "/src/api", creat
 
 const investigator: Preset = {
   id: "inv", name: "Investigador", description: "Explora o código.", agent: "claude_code", model: null, effort: null,
-  autonomy: "full", isolated: false, instructions: "", delegates_to: [], code_index: false, plugin_tools: ["code-index", "ai-memory"],
+  autonomy: "full", isolated: false, instructions: "", delegates_to: [], plugin_tools: ["code-index", "ai-memory"],
   created_at: now, updated_at: now,
 };
-const reviewer: Preset = { ...investigator, id: "rev", name: "Revisor", code_index: false, ai_memory: false };
+const reviewer: Preset = { ...investigator, id: "rev", name: "Revisor", plugin_tools: [] };
 
 const bot: Bot = {
   id: "b1", name: "Relatório diário", description: "Resume o dia.", avatar: null, preset_id: "inv",

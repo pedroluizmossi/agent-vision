@@ -18,7 +18,7 @@ import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton,
 import { ToolWindowMenu, useToolWindow } from "./workbench/ToolWindowMenu";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
-/** Valor do seletor para a conversa sem projeto (só o code-index). */
+/** Valor do seletor para a conversa sem projeto (só o índice de código). */
 const NONE = "none";
 
 /** Tamanho do painel, em px. O CSS ainda limita ao que cabe na janela. */
@@ -47,9 +47,9 @@ function useScreenProject(projects: Project[]): Project | null {
 }
 
 /**
- * Chat de ajuda flutuante. Cada conversa é uma tarefa `chat` do preset "Assistente code-index"
+ * Chat de ajuda flutuante. Cada conversa é uma tarefa `chat` do assistente de ajuda
  * (criado na primeira pergunta se não existir). Sem projeto, roda na pasta própria do assistente e
- * responde só pelo code-index; com projeto, também lê os arquivos dele. A conversa aberta e o
+ * responde só pelo índice de código; com projeto, também lê os arquivos dele. A conversa aberta e o
  * tamanho do painel ficam guardados.
  */
 export function HelpPanel({ onClose }: { onClose: () => void }) {
@@ -177,9 +177,8 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
   const mention = useFileMention(project?.id, question, setQuestion);
   // O preset do assistente só é buscado (e criado, na primeira vez) quando o usuário abre as opções.
   const [wantAssistant, setWantAssistant] = useState(false);
-  const assistant = useQuery({ queryKey: ["code-index-assistant"], queryFn: api.codeIndexAssistant, enabled: wantAssistant, staleTime: 60_000 }).data;
-  const connection = useQuery({ queryKey: queryKeys.codeIndexSettings, queryFn: api.codeIndex, staleTime: 60_000 }).data;
-  const indexReady = connection ? connection.settings.enabled && !connection.connection.problem : true;
+  const assistant = useQuery({ queryKey: ["help-assistant"], queryFn: api.helpAssistant, enabled: wantAssistant, staleTime: 60_000 }).data;
+  const indexReady = useQuery({ queryKey: queryKeys.helpReady, queryFn: api.helpReady, staleTime: 60_000 }).data?.ready ?? true;
   // Sem projeto e sem índice, o assistente não teria de onde tirar a resposta.
   const nothingToRead = !project && !indexReady;
   const canSend = !nothingToRead && question.trim() !== "" && !sending && !draft.uploading;
@@ -192,7 +191,7 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
     setError(null);
     setSending(true);
     try {
-      const { preset, cwd } = await api.codeIndexAssistant();
+      const { preset, cwd } = await api.helpAssistant();
       void qc.invalidateQueries({ queryKey: queryKeys.presets });
       const changed = changedOptions(preset, options);
       const task = await submit.mutateAsync({

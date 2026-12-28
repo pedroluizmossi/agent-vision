@@ -68,8 +68,6 @@ fn spec() -> TaskSpec {
         timeout_secs: None,
         chat: false,
         chat_kind: Default::default(),
-        code_index: false,
-        ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
         connections: None,
@@ -1585,46 +1583,23 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"ok"}}'"#,
 }
 
 #[tokio::test]
-async fn o_assistente_do_code_index_le_pelo_mcp_mas_nao_delega() {
-    let bin = fake_claude(
-        r#"read prompt
-printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}\n' "$(echo "$@" | tr -d '"\\\n')""#,
-    );
-    let mgr = manager(bin);
-    mgr.enable_orchestration("http://127.0.0.1:7317/mcp/");
-
-    // O assistente nasce sob demanda; pedir de novo devolve o mesmo preset.
-    assert!(!mgr.has_code_index_assistant().unwrap());
-    let assistant = mgr.ensure_code_index_assistant().unwrap();
-    assert!(assistant.code_index);
+async fn o_assistente_de_ajuda_nasce_sob_demanda_e_so_le() {
+    let mgr = manager(fake_claude("read prompt"));
+    // Nasce sob demanda; pedir de novo devolve o mesmo preset.
+    assert!(!mgr.has_help_assistant().unwrap());
+    let assistant = mgr.ensure_help_assistant().unwrap();
+    assert!(assistant.plugin_tools.is_empty(), "sem provedor no core, nenhum índice de código");
     assert_eq!(assistant.autonomy, Autonomy::ReadOnly);
-    assert_eq!(mgr.ensure_code_index_assistant().unwrap().id, assistant.id);
+    assert_eq!(mgr.ensure_help_assistant().unwrap().id, assistant.id);
     let presets = mgr.presets().unwrap();
     assert_eq!(presets.len(), 5, "o assistente e os quatro de trabalho");
     for preset in presets {
-        // No Linux o acesso dos presets de trabalho depende da escolha do plugin.
-        assert_eq!(preset.code_index, preset.id == assistant.id || cfg!(windows), "preset {}", preset.name);
+        assert!(preset.plugin_tools.is_empty(), "os plugins do preset {} são escolha do usuário", preset.name);
     }
-
-    // O acesso vem do preset, e a tarefa só leitura recebe o MCP do daemon para as ferramentas.
-    let task = mgr
-        .submit(TaskSpec { preset_id: Some(assistant.id), autonomy: Autonomy::ReadOnly, ..spec() })
-        .unwrap();
-    assert!(task.spec.code_index);
-    let done = wait_terminal(&mgr, task.id).await;
-    let args = done.summary.clone().unwrap();
-    assert!(args.contains(&format!("http://127.0.0.1:7317/mcp/{}", task.id)), "{args}");
-    assert!(!mgr.can_delegate(&done), "só lê e o preset não delega");
-    assert!(Manager::uses_code_index(&done));
-
-    // O Oh My Pi também recebe, pela extensão, mesmo só lendo.
-    let mut omp = done.clone();
-    omp.spec.agent = AgentKind::Omp;
-    assert!(Manager::uses_code_index(&omp));
 
     // Apagado, o assistente volta com o nome padrão.
     mgr.delete_preset(assistant.id).unwrap();
-    assert_ne!(mgr.ensure_code_index_assistant().unwrap().id, assistant.id);
+    assert_ne!(mgr.ensure_help_assistant().unwrap().id, assistant.id);
 }
 
 // ------------------------------------------------------------------ presets
@@ -1640,8 +1615,6 @@ fn preset_input(name: &str) -> av_core::PresetInput {
         isolated: false,
         instructions: "Responda sempre em versos.".into(),
         delegates_to: Vec::new(),
-        code_index: false,
-        ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
         connections: Vec::new(),
@@ -1651,7 +1624,7 @@ fn preset_input(name: &str) -> av_core::PresetInput {
 }
 
 #[tokio::test]
-async fn preset_com_ai_memory_leva_o_mcp_do_daemon_a_tarefa_que_so_le() {
+async fn preset_com_plugin_leva_o_mcp_do_daemon_a_tarefa_que_so_le() {
     let bin = fake_claude(
         r#"read prompt
 printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}\n' "$(echo "$@" | tr -d '"\\\n')""#,
@@ -1659,25 +1632,24 @@ printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}\n' 
     let mgr = manager(bin);
     mgr.enable_orchestration("http://127.0.0.1:7317/mcp/");
     let preset = mgr
-        .create_preset(av_core::PresetInput { ai_memory: true, autonomy: Autonomy::ReadOnly, ..preset_input("Com memória") })
+        .create_preset(av_core::PresetInput { plugin_tools: vec!["ai-memory".into()], autonomy: Autonomy::ReadOnly, ..preset_input("Com memória") })
         .unwrap();
-    assert!(preset.ai_memory);
 
     // O acesso vem do preset: a tarefa só leitura, que não delega, recebe o MCP do daemon só por ele.
     let task = mgr.submit(TaskSpec { preset_id: Some(preset.id), ..spec() }).unwrap();
-    assert!(task.spec.ai_memory);
+    assert_eq!(task.spec.plugin_tools, ["ai-memory"]);
     let done = wait_terminal(&mgr, task.id).await;
     let args = done.summary.clone().unwrap();
     assert!(args.contains(&format!("http://127.0.0.1:7317/mcp/{}", task.id)), "{args}");
     assert!(!mgr.can_delegate(&done));
-    assert!(Manager::uses_ai_memory(&done));
+    assert!(Manager::uses_plugin_tools(&done));
 
     // O Oh My Pi também recebe, e sem o preset a tarefa não pede o MCP.
     let mut omp = done.clone();
     omp.spec.agent = AgentKind::Omp;
-    assert!(Manager::uses_ai_memory(&omp));
+    assert!(Manager::uses_plugin_tools(&omp));
     let plain = mgr.submit(spec()).unwrap();
-    assert!(!plain.spec.ai_memory);
+    assert!(plain.spec.plugin_tools.is_empty());
     let args = wait_terminal(&mgr, plain.id).await.summary.unwrap();
     assert!(!args.contains("/mcp/"), "{args}");
 }
@@ -1855,10 +1827,8 @@ async fn presets_padrao_de_um_banco_antigo_sao_marcados_e_atualizados() {
     assert_eq!(by_id(lead.id).delegates_to, vec![reviewer.id, mine.id]);
     assert_eq!(by_id(reviewer.id).model.as_deref(), Some("opus"));
     assert_eq!(by_id(mine.id), &mine);
-    // As integrações nativas só são padrão no Windows.
     let updated = by_id(reviewer.id);
     assert_eq!(updated.autonomy, Autonomy::Full);
-    assert_eq!((updated.code_index, updated.ai_memory), (cfg!(windows), cfg!(windows)));
 
     // Editar mantém a marca, duplicar não a copia, e a subida seguinte não desfaz a edição.
     let mut input = preset_input("Líder");
@@ -3628,8 +3598,6 @@ async fn duplicar_preset_copia_tudo_com_nome_livre() {
     let original = mgr
         .create_preset(av_core::PresetInput {
             delegates_to: vec![target.id],
-            code_index: false,
-            ai_memory: false,
             mcp_servers: vec![mcp_server("jira", Some("JIRA_TOKEN"))],
             ..preset_input("Poeta")
         })
@@ -5690,7 +5658,7 @@ async fn com_uma_cli_so_os_padroes_nascem_nela() {
         let mgr = Manager::with_binaries(Store::in_memory().unwrap(), only(agent)).unwrap();
         assert_eq!(mgr.default_agent(), agent);
         mgr.ensure_assistant_preset(None, None).unwrap();
-        let help = mgr.ensure_code_index_assistant().unwrap();
+        let help = mgr.ensure_help_assistant().unwrap();
         assert_eq!(help.model.as_deref(), (agent == AgentKind::ClaudeCode).then_some("sonnet"));
         for preset in mgr.presets().unwrap() {
             assert_eq!(preset.agent, agent, "{}", preset.name);

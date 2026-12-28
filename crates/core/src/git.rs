@@ -1127,9 +1127,10 @@ pub fn recent_commits(path: &Path, limit: usize) -> anyhow::Result<Option<Vec<Gi
     Ok(Some(out))
 }
 
-/// Distância entre o HEAD da pasta e um commit conhecido por outra ferramenta (ex.: o que o
-/// code-index indexou).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// Distância entre o HEAD da pasta e um commit conhecido por outra ferramenta (ex.: o que um
+/// índice de código indexou).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 pub struct CommitDistance {
     /// HEAD local, abreviado.
     pub head: String,

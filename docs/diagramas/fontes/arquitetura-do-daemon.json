@@ -17,7 +17,7 @@
     {
       "id": "ext-integracoes",
       "type": "external",
-      "label": "gh · az · code-index",
+      "label": "gh · az · ai-memory · índice",
       "sublabel": "CLIs logadas · servidor",
       "pos": [
         40,
@@ -34,9 +34,9 @@
           "end_line": 65
         },
         {
-          "path": "crates/daemon/src/code_index.rs",
-          "line": 251,
-          "end_line": 253
+          "path": "crates/daemon/src/plugins/local.rs",
+          "line": 1,
+          "end_line": 12
         }
       ]
     },
@@ -44,7 +44,7 @@
       "id": "integracoes",
       "type": "backend",
       "label": "Integrações",
-      "sublabel": "GitHub, Azure, code-index",
+      "sublabel": "plugins oficiais",
       "pos": [
         300,
         40
@@ -64,9 +64,9 @@
           "line": 986
         },
         {
-          "path": "crates/daemon/src/code_index.rs",
-          "line": 788,
-          "end_line": 790
+          "path": "crates/daemon/src/plugins/local.rs",
+          "line": 1,
+          "end_line": 12
         }
       ]
     },
@@ -665,7 +665,7 @@
       "items": [
         "Todas as rotas passam pelo guard: Host local quando ouve em loopback e Origin numa lista conhecida.",
         "No MCP, o id da tarefa no caminho diz quem chama; a permissão é conferida também no tools/call.",
-        "Sessões locais das CLIs são só leitura; o token do code-index nunca chega à CLI."
+        "Sessões locais das CLIs são só leitura; o token do servidor do usuário nunca chega ao plugin nem à CLI."
       ]
     },
     {

@@ -104,6 +104,16 @@ def with_previous(plugin, known):
     return dict(**plugin, previous=[digest for digest in previous if digest != current])
 
 
+def with_retired(retired, known, current):
+    """Os resumos dos pacotes que saíram da pasta: o daemon tira o que instalou, se ninguém mexeu."""
+    out = dict(retired)
+    for plugin in known.values():
+        if plugin["id"] not in current:
+            digests = [*out.get(plugin["id"], []), *plugin.get("previous", []), package_digest(plugin["files"])]
+            out[plugin["id"]] = list(dict.fromkeys(digests))
+    return dict(sorted(out.items()))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
@@ -115,9 +125,11 @@ def main():
         raise SystemExit("cópia do SDK desatualizada (" + ", ".join(stale) + "), rode python3 scripts/plugin-catalog.py")
     plugins = [entry(folder, args.output) for folder in folders]
     path = ROOT / "catalog.json"
-    known = {p["id"]: p for p in json.loads(path.read_text(encoding="utf-8"))["plugins"]} if path.is_file() else {}
+    old = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"plugins": []}
+    known = {p["id"]: p for p in old["plugins"]}
     plugins = [with_previous(plugin, known.get(plugin["id"], {})) for plugin in plugins]
-    text = json.dumps({"version": 1, "plugins": plugins}, indent=2, ensure_ascii=False) + "\n"
+    retired = with_retired(old.get("retired", {}), known, {plugin["id"] for plugin in plugins})
+    text = json.dumps({"version": 1, "plugins": plugins, "retired": retired}, indent=2, ensure_ascii=False) + "\n"
     if args.check:
         if path.read_text(encoding="utf-8") != text:
             raise SystemExit("catálogo desatualizado, rode python3 scripts/plugin-catalog.py")

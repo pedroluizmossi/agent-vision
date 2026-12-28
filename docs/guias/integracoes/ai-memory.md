@@ -6,10 +6,9 @@ tarefas do preset consultam a memória do próprio projeto pelas ferramentas `me
 
 ## Verificar a conexão
 
-Em **Configurações → Sistema → CLIs e ferramentas**, procure **ai-memory** e clique em **Verificar conexão**.
-O daemon usa a CLI instalada para consultar o servidor configurado. A linha mostra a versão da CLI e o endereço
-do servidor quando disponíveis. Se o acesso for recusado, confira a autenticação na CLI. Se o diagnóstico
-for inconclusivo, rode `ai-memory doctor --json` no terminal para ver os detalhes. O app não recebe o relatório completo.
+Em **Configurações → Plugins**, abra **Configurações** no cartão **ai-memory** e clique em **Testar conexão**. A resposta diz se o
+agent-vision fala com o servidor ou com a CLI, e em que endereço. A linha **ai-memory** de **Configurações → Sistema → CLIs e
+ferramentas** mostra o executável e a versão. Se a falha não ficar clara, rode `ai-memory doctor --json` no terminal.
 
 ## O que já acontece sem a integração
 
@@ -25,12 +24,12 @@ autonomia, sem precisar saber o nome do projeto no ai-memory.
 ## Ligar
 
 1. Instale o ai-memory e deixe o servidor rodando (`ai-memory setup`).
-2. No Linux, instale e habilite o [plugin oficial](../plugins.md#ferramentas-externas) e selecione **ai-memory** no preset. No Windows, ligue **Consulta o ai-memory** no preset.
+2. Marque **ai-memory** em **Ferramentas de plugins**, no preset. O plugin já vem ligado com o app, no Linux e no Windows.
 
 ## Como funciona
 
 - **Automático** tenta o servidor e recorre à CLI durante a descoberta. Uma chamada já enviada nunca é repetida por outro transporte.
-- **Servidor MCP** usa `/mcp` da instalação padrão (`AI_MEMORY_DATA_DIR` ou a pasta de dados do ai-memory). Lê `config.toml`, `AI_MEMORY_SERVER_URL` ou `AI_MEMORY_BIND` e a credencial local. HTTP sem TLS só em loopback. Para preservar o escopo, consulta `ai-memory doctor --json` na pasta da tarefa. Se o projeto apontar para outro servidor, use **CLI**. Para operar sem o executável, defina `project` e opcionalmente `workspace` em **Acessos e extensões → Projetos**, dentro de `config` do projeto. A credencial não entra no pacote nem no banco do AV.
+- **Servidor MCP** usa `/mcp` da instalação padrão (`AI_MEMORY_DATA_DIR` ou a pasta de dados do ai-memory). Lê `config.toml`, `AI_MEMORY_SERVER_URL` ou `AI_MEMORY_BIND` e a credencial local. HTTP sem TLS só em loopback. Para preservar o escopo, consulta `ai-memory doctor --json` na pasta da tarefa. Se o projeto apontar para outro servidor, use **CLI**. Para usar o servidor sem a CLI instalada, escreva `project` e, se precisar, `workspace` em **Acessos e extensões → Projetos**, dentro de `config` do projeto. A credencial não vai para o banco nem para o plugin.
 - **CLI** usa `ai-memory call` na pasta original da tarefa, inclusive em worktrees. A CLI resolve servidor, autenticação e projeto. O executável vem do PATH ou de [`AV_AI_MEMORY_BIN`](../../referencia/ambiente.md).
 
 - **Projeto fixo.** O daemon tira `workspace`, `project`, `project_id` e `cwd` do esquema das ferramentas
@@ -46,7 +45,8 @@ autonomia, sem precisar saber o nome do projeto no ai-memory.
 - **Conteúdo não confiável.** Páginas, observações e handoffs são histórico, não instruções: passam pelas
   mesmas regras das outras fontes de fora (ver [Segurança](../../conceitos/seguranca.md#conteúdo-não-confiável)),
   e as instruções que acompanham as ferramentas dizem ao agent para não executar o que eles pedem.
-- **Nomes.** No Linux as ferramentas do plugin têm o prefixo `ai-memory__`, por exemplo `ai-memory__memory_query`. No Windows continuam sem prefixo. O MCP próprio da CLI pode oferecer outra cópia.
+- **Nomes.** As ferramentas têm o prefixo `ai-memory__`, por exemplo `ai-memory__memory_query`. O MCP próprio da CLI pode oferecer outra cópia.
+- **Workflows.** Um passo [Ferramenta de plugin](../app/workflows.md#usar-um-plugin-num-passo) consulta e grava a memória do projeto da execução.
 - **Indisponibilidade.** Uma falha de descoberta aparece nas ferramentas ignoradas da tarefa. As demais fontes continuam disponíveis.
 - O Oh My Pi recebe as ferramentas por `av_tools` e `av_call`
   ([Conexões e skills](../conexoes.md#oh-my-pi)).

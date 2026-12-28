@@ -46,8 +46,8 @@ export const keys = {
   projects: ["projects"] as const,
   sessionFolders: ["session-folders"] as const,
   repoStatus: ["repo-status"] as const,
-  codeIndexSettings: ["code-index"] as const,
-  codeIndex: (projectId: string) => ["code-index", "project", projectId] as const,
+  helpReady: ["help-ready"] as const,
+  projectCode: (projectId: string) => ["project-code", projectId] as const,
   events: (id: string) => ["events", id] as const,
   /** Resposta sendo gerada (`task_partial`); some quando chega um evento gravado depois dela. */
   partial: (id: string) => ["partial", id] as const,

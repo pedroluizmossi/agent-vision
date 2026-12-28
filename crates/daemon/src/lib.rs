@@ -4,9 +4,7 @@
 //! então fechar a UI não interrompe nada.
 
 mod agent_cli;
-mod ai_memory;
 mod benchmarks;
-mod code_index;
 mod connections;
 mod credentials;
 mod bots;
@@ -100,9 +98,6 @@ pub struct Config {
     /// o daemon embutido no app e o `av daemon --exit-on-eof`, que termina com quem segura a entrada
     /// padrão dele. Desligá-los por fora deixaria o dono (a janela do app, por exemplo) sem daemon.
     pub api_shutdown: bool,
-    /// CLI falsa compartilhada pelo roteador e pelas fontes MCP, sem mudar o ambiente dos outros testes.
-    #[cfg(test)]
-    pub(crate) ai_memory_bin: Option<PathBuf>,
     /// Por quanto tempo o valor de uma credencial vinda de comando fica guardado (`AV_CREDENTIAL_TTL_SECS`,
     /// padrão 300).
     pub credential_ttl_secs: u64,
@@ -182,8 +177,6 @@ impl Config {
             limits: av_core::Limits::from_env(),
             token: String::new(),
             api_shutdown: true,
-            #[cfg(test)]
-            ai_memory_bin: None,
             credential_ttl_secs: std::env::var("AV_CREDENTIAL_TTL_SECS")
                 .ok()
                 .and_then(|v| v.trim().parse().ok())
@@ -222,8 +215,6 @@ impl Config {
             limits: av_core::Limits::default(),
             token: TEST_TOKEN.into(),
             api_shutdown: true,
-            #[cfg(test)]
-            ai_memory_bin: None,
             credential_ttl_secs: credentials::DEFAULT_TTL_SECS,
             stdio_idle_secs: stdio_mcp::DEFAULT_IDLE_SECS,
             work_watch_secs: 0,
@@ -322,6 +313,10 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
             if let Err(e) = plugins::registry::migrate_integrations(&manager, &plugins::embedded::enterprise_hosts()) {
                 tracing::warn!("plugins: a configuração antiga das integrações não foi aproveitada: {e}");
             }
+            if let Err(e) = plugins::registry::migrate_retired(&manager) {
+                tracing::warn!("plugins: o que valia no ai-memory e no Code Index antigos não foi aproveitado: {e}");
+            }
+            registry.remove_retired();
             registry.update_unchanged_official(&manager);
         });
         if let Err(e) = ready.await {
@@ -488,9 +483,7 @@ struct AppState {
     terminals: Terminals,
     services: Services,
     integrations: std::sync::Arc<av_core::integrations::Integrations>,
-    code_index: std::sync::Arc<code_index::CodeIndex>,
-    /// Catálogo da CLI do ai-memory, para as tarefas cujo preset o liga (`ai_memory.rs`).
-    ai_memory: std::sync::Arc<ai_memory::AiMemory>,
+    code: std::sync::Arc<routes::code::CodeCache>,
     /// Cliente e cache dos servidores MCP dos presets (`tool_sources.rs`).
     mcp_servers: std::sync::Arc<tool_sources::McpServers>,
     /// Conexões: servidores HTTP e stdio do usuário, credenciais (`connections.rs`).
@@ -592,13 +585,9 @@ pub(crate) fn router_parts(
     let connections = std::sync::Arc::new(connections);
     plugin_hosts.vault.set(vault.clone()).ok();
     services.set_vault(vault.clone());
-    let memory = ai_memory::AiMemory::default();
-    #[cfg(test)]
-    let memory = config.ai_memory_bin.clone().map(ai_memory::AiMemory::with_bin).unwrap_or(memory);
     let state = AppState {
         integrations: manager.integrations(),
-        code_index: std::sync::Arc::default(),
-        ai_memory: std::sync::Arc::new(memory),
+        code: std::sync::Arc::default(),
         mcp_servers: std::sync::Arc::default(),
         connections: connections.clone(),
         manager,
@@ -675,6 +664,7 @@ pub(crate) fn router_parts(
         .merge(routes::ws::routes())
         .merge(routes::jobs::routes())
         .merge(routes::panels::routes())
+        .merge(routes::code::routes())
         .merge(routes::work::routes())
         .merge(work_watch::routes())
         .merge(service_assist::routes())
@@ -688,7 +678,7 @@ pub(crate) fn router_parts(
         .merge(routes::bots::routes())
         .merge(routes::schedules::routes())
         .merge(routes::workflows::routes())
-        // Handlers que moram nos próprios módulos (editor, integrações, webhook, code-index e MCP).
+        // Handlers que moram nos próprios módulos (editor, integrações, webhook e MCP).
         .route("/api/providers", get(integrations::providers))
         .route("/api/providers/{id}/test", post(integrations::test_provider))
         .route("/api/repos/status", get(integrations::repo_status))
@@ -701,10 +691,6 @@ pub(crate) fn router_parts(
         .route("/api/projects/{id}/integrations", get(integrations::project_sources))
         .route("/api/webhook", get(webhook::get_settings).post(webhook::save_settings))
         .route("/api/webhook/test", post(webhook::test))
-        .route("/api/code-index", get(code_index::get_settings).post(code_index::save_settings))
-        .route("/api/code-index/test", post(code_index::test))
-        .route("/api/code-index/assistant", post(code_index::assistant))
-        .route("/api/projects/{id}/code-index", get(code_index::project))
         .route("/api/projects/{id}/work-items", get(integrations::work_items))
         .route("/api/projects/{id}/work-item-columns", get(integrations::work_item_columns))
         .route("/api/projects/{id}/work-items/{item}", get(integrations::work_item))
@@ -1647,7 +1633,7 @@ mod tests {
         let (status, providers) = call(&app, Method::GET, "/api/providers", None).await;
         assert_eq!(status, StatusCode::OK);
         let on: Vec<_> = providers.as_array().unwrap().iter().map(|p| (p["id"].as_str().unwrap(), p["enabled"].as_bool().unwrap())).collect();
-        assert_eq!(on, [("github", true), ("azure_devops", true)]);
+        assert_eq!(on, [("github", true), ("azure_devops", true), ("ai-memory", true), ("code-index", true)]);
         let config = "/api/plugins/azure-devops/config";
         let board = json!({ "organization": "contoso", "project": "Projeto Exemplo", "team": "EQUIPE", "backlog": "requirements" });
         let (status, saved) = call(&app, Method::PUT, config, Some(board)).await;
@@ -1664,12 +1650,12 @@ mod tests {
             assert_eq!(status, StatusCode::BAD_REQUEST, "{bad} {why}");
         }
         assert_eq!(call(&app, Method::GET, config, None).await.1["values"]["team"], "EQUIPE");
-        // Desligado, a fonte some e o motivo é dito; não tem pasta para remover nem extensões para aplicar.
+        // Desligado, a fonte some e o motivo é dito; não tem pasta para remover nem as extensões do sandbox.
         assert_eq!(call(&app, Method::POST, "/api/plugins/azure-devops/disable", None).await.0, StatusCode::OK);
         assert_eq!(call(&app, Method::GET, &format!("{uri}/integrations"), None).await.1, json!([]));
         let (status, off) = call(&app, Method::GET, &format!("{uri}/work-items?provider=azure_devops"), None).await;
         assert_eq!((status, &off["code"]), (StatusCode::CONFLICT, &json!("provider_off")));
-        assert_eq!(call(&app, Method::PUT, "/api/plugins/github/extensions", Some(json!({}))).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call(&app, Method::PUT, "/api/plugins/github/extensions", Some(json!({ "interval_secs": 90 }))).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(call(&app, Method::DELETE, &uri, None).await.0, StatusCode::NO_CONTENT);
         assert_eq!(call(&app, Method::GET, &format!("{uri}/git"), None).await.0, StatusCode::NOT_FOUND);
         assert_eq!(call(&app, Method::DELETE, &uri, None).await.0, StatusCode::NOT_FOUND);
@@ -1867,18 +1853,15 @@ mod tests {
         .unwrap();
         let config = Config::for_tests();
         let app = router(manager.clone(), &config);
-        // O code-index desligado: a tarefa existe, mas sem ferramentas de leitura nem de delegação.
-        let (status, _) = call(&app, Method::POST, "/api/code-index", Some(json!({ "enabled": false, "url": "" }))).await;
-        assert_eq!(status, StatusCode::OK);
-        // Sem o code-index configurado a ajuda não cria o preset; o que já existe continua valendo.
-        let (status, _) = call(&app, Method::POST, "/api/code-index/assistant", None).await;
+        // Sem um índice de código configurado a ajuda não cria o preset; o que já existe continua valendo.
+        let (status, _) = call(&app, Method::POST, "/api/help/assistant", None).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert!(!manager.has_code_index_assistant().unwrap());
-        manager.ensure_code_index_assistant().unwrap();
-        let (status, body) = call(&app, Method::POST, "/api/code-index/assistant", None).await;
+        assert!(!manager.has_help_assistant().unwrap());
+        manager.ensure_help_assistant().unwrap();
+        let (status, body) = call(&app, Method::POST, "/api/help/assistant", None).await;
         assert_eq!(status, StatusCode::OK);
         let preset = &body["preset"];
-        assert_eq!(preset["code_index"], true);
+        assert_eq!(preset["plugin_tools"], json!(["code-index"]), "o plugin que conhece o código");
         // Sem projeto, a conversa roda numa pasta própria do assistente, criada pela rota.
         let dir = PathBuf::from(body["cwd"].as_str().unwrap());
         assert!(dir.is_dir(), "{dir:?}");

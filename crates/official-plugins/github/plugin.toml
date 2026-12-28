@@ -6,6 +6,7 @@ description = "Issues, pull requests, CI, estado dos repositórios e login do gi
 command = ["embutido"]
 
 [contributes]
+tools = true
 settings = "settings.schema.json"
 
 [provides]

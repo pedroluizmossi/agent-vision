@@ -140,11 +140,13 @@ pub struct HostOptions {
     pub(crate) http: super::http::Sender,
     /// O login de todo domínio dos oficiais, nos testes: nenhuma CLI é aberta.
     pub(crate) login: Option<&'static str>,
+    /// O ambiente em que os oficiais acham o servidor e a CLI do usuário.
+    pub(crate) env: super::local::Env,
 }
 
 impl Default for HostOptions {
     fn default() -> Self {
-        Self { timings: Timings::default(), availability, bridge: bridge::Limits::default(), http: super::http::network(), login: None }
+        Self { timings: Timings::default(), availability, bridge: bridge::Limits::default(), http: super::http::network(), login: None, env: super::local::daemon_env() }
     }
 }
 
@@ -176,6 +178,7 @@ pub struct Hosts {
     pub(crate) logins: Arc<super::embedded::Logins>,
     /// Pedidos HTTPS ao mesmo tempo, por plugin oficial.
     embedded_http: Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>,
+    pub(crate) local: super::local::Local,
     /// As credenciais do `http/request` dos plugins de fora.
     credentials: OnceLock<Arc<crate::credentials::Credentials>>,
 }
@@ -194,7 +197,8 @@ struct Host {
     /// Chamadas RPC em curso: impede o encerramento por ociosidade no meio de um pedido.
     in_flight: AtomicUsize,
     crashes: Mutex<VecDeque<Instant>>,
-    catalog: Mutex<Option<(Instant, SourceCatalog)>>,
+    /// O catálogo de ferramentas, por projeto: a configuração dele pode mudar o que o plugin oferece.
+    catalogs: Mutex<HashMap<String, (Instant, SourceCatalog)>>,
     task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     log: Arc<PluginLog>,
 }
@@ -261,7 +265,9 @@ enum LaunchError {
 
 impl Host {
     fn authorize_tools(&self, context: &Value) -> Result<(), String> {
-        if context["preset_id"].is_null() && !self.plugin.lock().unwrap().extensions.tools_without_preset {
+        let plugin = self.plugin.lock().unwrap();
+        // Um oficial é código do app: quem o escolhe é o preset, ou a pessoa que escreveu o workflow.
+        if context["preset_id"].is_null() && !plugin.embedded && !plugin.extensions.tools_without_preset {
             return Err("ferramentas sem preset não autorizadas".into())
         }
         Ok(())
@@ -290,7 +296,7 @@ impl Host {
             last_used: Mutex::new(Instant::now()),
             in_flight: AtomicUsize::new(0),
             crashes: Mutex::new(VecDeque::new()),
-            catalog: Mutex::new(None),
+            catalogs: Mutex::default(),
             task: Mutex::new(None),
             log,
         }
@@ -375,6 +381,7 @@ impl Hosts {
             files: Arc::default(),
             logins: Arc::default(),
             embedded_http: Mutex::default(),
+            local: Default::default(),
             credentials: OnceLock::new(),
         });
         // Os que já vêm com o app valem desde a montagem: o roteador atende antes do `start`.
@@ -540,7 +547,7 @@ impl Hosts {
                             changed
                         };
                         if changed && let Some(peer) = host.status.borrow().peer.clone() {
-                            *host.catalog.lock().unwrap() = None;
+                            host.catalogs.lock().unwrap().clear();
                             host.log.host("configuração alterada");
                             let _ = peer.notify("config_changed", json!({ "config": plugin.config }));
                         }
@@ -878,7 +885,7 @@ impl Hosts {
     async fn run_session(self: &Arc<Self>, host: &Arc<Host>, mut body: Body, peer: Peer, stop: &mut watch::Receiver<bool>) -> End {
         let t = self.options.timings.clone();
         host.touch();
-        *host.catalog.lock().unwrap() = None;
+        host.catalogs.lock().unwrap().clear();
         self.set(host, Runtime::Running, Some(peer.clone()));
         let events = host
             .plugin
@@ -915,7 +922,7 @@ impl Hosts {
         if let Some(events) = events {
             events.abort();
         }
-        *host.catalog.lock().unwrap() = None;
+        host.catalogs.lock().unwrap().clear();
         if matches!(end, End::Stopped | End::Idle) && !peer.is_closed() {
             // Não importa a resposta: dá a chance de gravar o estado e sair sozinho.
             let _ = peer.request("shutdown", Value::Null, t.shutdown).await;
@@ -997,10 +1004,7 @@ impl Hosts {
         let mut hosts = self.hosts.lock().unwrap();
         if let Some(current) = hosts.get(id) {
             let old = current.plugin.lock().unwrap();
-            if old.extensions != plugin.extensions || old.manifest != plugin.manifest
-                || (matches!(id, "ai-memory" | "code-index")
-                    && (old.digest != plugin.digest || old.generation != plugin.generation || old.config != plugin.config))
-            {
+            if old.extensions != plugin.extensions || old.manifest != plugin.manifest {
                 return Err("permissões em transição, tente novamente".into());
             }
         }
@@ -1008,35 +1012,38 @@ impl Hosts {
         Ok(host.clone())
     }
 
-    /// Reconfere a aprovação, a política e a origem inclusive na chamada. A resposta do
-    /// plugin nunca escolhe executável, URL, diretório, projeto ou credencial.
-    pub(crate) async fn integration(self: &Arc<Self>, id: &str, context: Option<&Value>) -> Result<(Value, Value), String> {
-        let host = self.tools_host(id).await?;
-        // Sem contexto só na sondagem do token mestre, que não executa ferramentas.
-        if let Some(ctx) = context {
-            host.authorize_tools(ctx)?;
-        }
-        let config = {
+    /// O contexto de uma chamada de ferramenta como o plugin o recebe. Um provedor recebe também o projeto; um oficial, a
+    /// configuração em vigor e a pasta em que a CLI dele roda.
+    async fn tool_context(&self, host: &Host, context: &Value) -> Result<Value, String> {
+        let mut out = context.clone();
+        let (embedded, provider, config) = {
             let plugin = host.plugin.lock().unwrap();
-            if !super::catalog::integration(id, plugin.digest.as_deref()) {
-                return Err("a integração exige o pacote do catálogo oficial".into());
-            }
-            let mut config = plugin.config.clone();
-            // Uma coordenada global misturaria a memória de repositórios diferentes.
-            config.remove("workspace");
-            config.remove("project");
-            if let Some(ctx) = context
-                && let Some(local) = plugin.extensions.project(ctx["project_id"].as_str())?
-            {
-                config.extend(local.config.clone());
-            }
-            Value::Object(config)
+            (plugin.embedded, plugin.manifest.provides.is_some(), plugin.config.clone())
         };
-        let _call = host.begin_call();
-        let peer = self.ensure_running(&host).await?;
-        let plan = peer.request("integration/resolve", json!({"config": config}), crate::tool_sources::LIST_TIMEOUT)
-            .await.map_err(|e| e.message)?;
-        Ok((config, plan))
+        match host.project_config(&context["project_id"])? {
+            Some(config) => out["config"] = config,
+            None if embedded => out["config"] = Value::Object(config),
+            None => {}
+        }
+        if !embedded {
+            out.as_object_mut().map(|o| o.remove("folder"));
+        }
+        let id = context["project_id"].as_str().and_then(|id| id.parse::<uuid::Uuid>().ok());
+        if let Some(id) = id.filter(|_| provider) {
+            let manager = self.manager.clone();
+            let project = tokio::task::spawn_blocking(move || {
+                let project = manager.project(id).ok()?;
+                let remote = av_core::providers::detect(std::path::Path::new(&project.path)).ok().flatten();
+                Some(av_core::providers::project_value(&project.into(), remote.as_ref()))
+            });
+            if let Some(project) = project.await.ok().flatten() {
+                if embedded && out["folder"].is_null() {
+                    out["folder"] = project["path"].clone();
+                }
+                out["project"] = project;
+            }
+        }
+        Ok(out)
     }
 
     async fn tools_host(self: &Arc<Self>, id: &str) -> Result<Arc<Host>, String> {
@@ -1069,6 +1076,9 @@ impl Hosts {
         if matches!(method, "account/test" | "pulls/publish") {
             self.logins.forget(id);
         }
+        if method == "account/test" {
+            self.local.forget();
+        }
         // `config` já vem no teste de uma configuração ainda não salva. Sem projeto no pedido, vale a do `initialize`: quem
         // confere o repositório é `PluginProviders::call`.
         if params["config"].is_null() && !params["project"].is_null() {
@@ -1079,6 +1089,17 @@ impl Hosts {
             }
         }
         peer.request(method, params, timeout).await
+    }
+
+    /// A configuração de um oficial em vigor num projeto. Vazia: o plugin é de fora ou está desligado.
+    pub(crate) fn effective_config(&self, plugin: &str, project: uuid::Uuid) -> Map<String, Value> {
+        self.snapshot().config_in(plugin, Some(&project.to_string()))
+    }
+
+    /// Há por onde o plugin falar com o serviço dele nesta máquina ([`super::local::ready`]). De um plugin de fora, só ele sabe.
+    pub(crate) fn ready(&self, plugin: &str) -> bool {
+        let config = self.snapshot().configs.get(plugin).cloned().unwrap_or_default();
+        super::embedded::get(plugin).is_none_or(|e| super::local::ready(e.official, &config, &self.options.env))
     }
 
     /// O login de um plugin que já vem com o app para um domínio. `None`: o domínio não é dele.
@@ -1192,17 +1213,17 @@ impl Hosts {
         let host = self.tools_host(id).await?;
         host.authorize_tools(context)?;
         host.project_config(&context["project_id"])?;
-        if let Some((at, catalog)) = host.catalog.lock().unwrap().clone()
-            && at.elapsed() < CATALOG_TTL
-            && matches!(host.runtime(), Runtime::Running)
-        {
+        let key = context["project_id"].as_str().unwrap_or_default().to_owned();
+        let known = host.catalogs.lock().unwrap().get(&key).filter(|(at, _)| at.elapsed() < CATALOG_TTL).map(|(_, c)| c.clone());
+        if let Some(catalog) = known.filter(|_| matches!(host.runtime(), Runtime::Running)) {
             host.touch();
-            return Ok(catalog);
+            return Ok(for_autonomy(catalog, context));
         }
         let _call = host.begin_call();
         let peer = self.ensure_running(&host).await?;
+        let full = self.tool_context(&host, context).await?;
         let listed = peer
-            .request("tools/list", json!({}), crate::tool_sources::LIST_TIMEOUT)
+            .request("tools/list", json!({ "context": full }), crate::tool_sources::LIST_TIMEOUT)
             .await
             .map_err(|e| e.message)?;
         let catalog = SourceCatalog {
@@ -1210,12 +1231,11 @@ impl Hosts {
             instructions: listed["instructions"].as_str().map(str::to_owned),
             ..Default::default()
         };
-        *host.catalog.lock().unwrap() = Some((Instant::now(), catalog.clone()));
-        Ok(catalog)
+        host.catalogs.lock().unwrap().insert(key, (Instant::now(), catalog.clone()));
+        Ok(for_autonomy(catalog, context))
     }
 
-    /// As ferramentas que um passo de workflow pode chamar no projeto, de todos os plugins ligados. As integrações embutidas
-    /// (`ai-memory`, `code-index`) ficam de fora: elas só existem dentro de uma tarefa.
+    /// As ferramentas que um passo de workflow pode chamar no projeto, de todos os plugins ligados.
     pub(crate) async fn workflow_tools(self: &Arc<Self>, project: Option<uuid::Uuid>) -> crate::tool_sources::Toolbox {
         let (registry, manager) = (self.registry.clone(), self.manager.clone());
         let approved = tokio::task::spawn_blocking(move || registry.approved(&manager)).await;
@@ -1225,7 +1245,9 @@ impl Hosts {
             .and_then(Result::ok)
             .unwrap_or_default()
             .into_iter()
-            .filter(|p| p.manifest.contributes.tools && !matches!(p.manifest.id.as_str(), "ai-memory" | "code-index"))
+            .filter(|p| p.manifest.contributes.tools)
+            // Um oficial sem o serviço nesta máquina não é uma falha a mostrar: ninguém o pediu.
+            .filter(|p| super::embedded::get(&p.manifest.id).is_none_or(|e| super::local::ready(e.official, &p.config, &self.options.env)))
             .map(|p| {
                 let source = crate::tool_sources::PluginTools { context: context.clone(), hosts: self.clone(), id: p.manifest.id };
                 Box::new(source) as Box<dyn crate::tool_sources::ToolSource>
@@ -1349,9 +1371,11 @@ impl Hosts {
         host.authorize_tools(context)?;
         let _call = host.begin_call();
         let peer = self.ensure_running(&host).await?;
-        let mut context = context.clone();
-        if let Some(config) = host.project_config(&context["project_id"])? {
-            context["config"] = config;
+        let context = self.tool_context(&host, context).await?;
+        let mut arguments = arguments.clone();
+        // O que sai para um site passa pelo filtro de segredos, como o texto de um pull request.
+        if super::embedded::get(id).is_some_and(|e| e.official.server.is_none()) {
+            redact(&mut arguments);
         }
         peer.request("tools/call", json!({ "name": tool, "arguments": arguments, "context": context }), crate::tool_sources::CALL_TIMEOUT)
             .await
@@ -1451,6 +1475,26 @@ impl Hosts {
     }
 }
 
+/// Numa tarefa que só lê, sai a ferramenta que diz que grava (`annotations.readOnlyHint: false`).
+fn for_autonomy(mut catalog: SourceCatalog, context: &Value) -> SourceCatalog {
+    if context["autonomy"] == json!(av_core::Autonomy::ReadOnly) {
+        let (writes, reads): (Vec<_>, Vec<_>) = catalog.tools.into_iter().partition(|tool| tool["annotations"]["readOnlyHint"] == false);
+        catalog.tools = reads;
+        let name = |tool: &Value| tool["name"].as_str().unwrap_or_default().to_owned();
+        catalog.skipped.extend(writes.iter().map(|tool| (name(tool), "a tarefa só lê".to_owned())));
+    }
+    catalog
+}
+
+fn redact(value: &mut Value) {
+    match value {
+        Value::String(text) => *text = av_core::redaction::redact(text),
+        Value::Array(list) => list.iter_mut().for_each(redact),
+        Value::Object(map) => map.values_mut().for_each(redact),
+        _ => {}
+    }
+}
+
 /// Espera um aviso de tarefa no barramento (os eventos da conversa não mudam o feed).
 async fn task_changed(bus: &mut tokio::sync::broadcast::Receiver<av_core::BusMessage>, poll: Duration) {
     use tokio::sync::broadcast::error::RecvError;
@@ -1497,6 +1541,8 @@ pub fn caller_for(plugin: &ApprovedPlugin) -> Caller {
 const EMBEDDED_INCOMING: usize = 512;
 /// Quantos de cada um saem para a rede juntos.
 const EMBEDDED_HTTP: usize = 16;
+/// Endereços lidos por pedido `remotes/parse`.
+const MAX_REMOTES: usize = 1000;
 /// Logins tentados num pedido antes de desistir.
 const MAX_LOGINS: usize = 8;
 
@@ -1537,6 +1583,20 @@ impl Handler for PluginHandler {
                     let hosts = hosts.ok_or_else(|| RpcError::new(rpc::CLOSED, "o daemon está encerrando"))?;
                     hosts.http_request(&id, &policy, params).await
                 })
+            }
+            "server/info" | "server/request" | "server/tools" | "server/call" | "cli/run" => {
+                let (hosts, embedded) = (self.hosts.upgrade(), super::embedded::get(&self.plugin_id));
+                Box::pin(async move {
+                    let embedded = embedded.ok_or_else(|| RpcError::new(rpc::REFUSED, "só um plugin que vem com o app pode pedir isso"))?;
+                    let hosts = hosts.ok_or_else(|| RpcError::new(rpc::CLOSED, "o daemon está encerrando"))?;
+                    hosts.local.request(embedded, &hosts.options.env, &method, params).await
+                })
+            }
+            "remotes/parse" => {
+                // Só lê o texto: as regras dos provedores ligados dizem que repositório é cada endereço.
+                let read = |url: &Value| url.as_str().and_then(av_core::providers::rules::parse_remote).map(|r| av_core::providers::remote_value(&r));
+                let remotes: Vec<_> = params["urls"].as_array().into_iter().flatten().take(MAX_REMOTES).map(read).collect();
+                Box::pin(async move { Ok(json!({ "remotes": remotes })) })
             }
             "https/get" => {
                 let limits = self.limits.clone();

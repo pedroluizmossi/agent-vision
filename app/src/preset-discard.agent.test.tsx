@@ -14,7 +14,7 @@ import { taskCountsDefaults } from "@/test/fixtures";
 
 const reviewer: Preset = {
   id: "rev", name: "Revisor", description: "revisa diffs", agent: "codex", model: null, effort: null, autonomy: "read_only",
-  isolated: false, instructions: "Seja direto.", delegates_to: [], code_index: false, created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
+  isolated: false, instructions: "Seja direto.", delegates_to: [], created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
 };
 const builder: Preset = { ...reviewer, id: "imp", name: "Implementador", description: "implementa" };
 const ASK = "Descartar a edição?";

@@ -179,6 +179,8 @@ export type { BenchmarkCache, BenchmarkTier, ModelBenchmark, UsageRecalculated }
 import type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
 export type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage };
 import type { ProjectOrigin, PullReport } from "@/bindings/core";
+import type { CodeDependent, CodeOverview, LibUse, ProjectCode } from "@/bindings/core";
+export type { CodeDependent, CodeOverview, LibUse, ProjectCode };
 import type { Feature, McpServer, McpState, RewindPreview } from "@/bindings/core";
 export type { Feature, McpServer, McpState, RewindPreview };
 export type { ProjectOrigin, PullReport };
@@ -674,9 +676,6 @@ export interface SystemInfo {
   plugin_sandbox?: PluginSandbox;
   /** O bubblewrap pedido em `AV_BWRAP_BIN` (Linux); `null` usa o do PATH. */
   bwrap_bin?: string | null;
-  /** A CLI do ai-memory pedida em `AV_AI_MEMORY_BIN`; `null` usa a do PATH. */
-  native_integrations?: boolean;
-  ai_memory_bin?: string | null;
   /** Linhas de log das CLIs lidas e as que nenhum parser reconheceu, desde a subida. */
   formats?: FormatStats[];
   /** Validade da credencial de conexão vinda de comando, em segundos (`AV_CREDENTIAL_TTL_SECS`). */
@@ -918,6 +917,8 @@ export interface PluginSettingField {
   options?: { value: string; label: string }[];
   default?: unknown;
   description?: string;
+  /** Só vale na configuração de um projeto. */
+  project_only?: boolean;
 }
 
 export interface PluginConfig {
@@ -939,7 +940,6 @@ export interface PluginLogLine {
  * token mestre. É o que a aba Sistema relê a toda hora; o resto fica em `SystemInfo`.
  */
 export interface DaemonHealth {
-  native_integrations?: boolean;
   ok: boolean;
   version: string;
   uptime_secs?: number;
@@ -989,8 +989,6 @@ export interface ToolBinary {
 export interface SystemTools {
   integrations: ToolCheck[];
   editor: { command: string; path: string | null } & Partial<Omit<ToolBinary, "path">>;
-  /** A CLI do ai-memory (`AV_AI_MEMORY_BIN` ou `ai-memory` do PATH); falta em daemons antigos. */
-  ai_memory?: ToolBinary;
 }
 
 /** Estado de execução de um serviço (só na memória do daemon). */
@@ -1092,108 +1090,6 @@ export interface WebhookSettings {
   /** Etiquetas; vazia avisa de todas as tarefas. */
   labels?: string[];
 }
-
-/** Integração com o code-index (configuração do daemon, `GET/POST /code-index`). O login é o do `code-index login`. */
-export interface CodeIndexSettings {
-  enabled: boolean;
-  /** Servidor; vazio usa o do ambiente ou do `code-index login`. */
-  url: string;
-}
-
-export type CodeIndexOrigin = "settings" | "env" | "file";
-
-/** Como o daemon alcança o code-index (nunca inclui o token). */
-export interface CodeIndexConnection {
-  url: string | null;
-  url_origin: CodeIndexOrigin | null;
-  token_origin: CodeIndexOrigin | null;
-  credentials_file: string | null;
-  /** `http://` fora desta máquina: o token trafega sem TLS. */
-  insecure: boolean;
-  /** Por que não dá para consultar; `null` quando há URL e token. */
-  problem: string | null;
-}
-
-export interface CodeIndexTest {
-  url: string;
-  subject: string | null;
-  scopes: string[];
-  can_read: boolean;
-}
-
-export interface CodeIndexRepo {
-  name: string;
-  display_name: string;
-  status: string | null;
-  language: string | null;
-  layer: string | null;
-  owners: string[];
-  summary: string | null;
-  tags: string[];
-  card_stale: boolean;
-  commit: string | null;
-  indexed_at: string | null;
-  default_branch: string | null;
-  files: number;
-}
-
-export interface CodeIndexOverview {
-  status: "indexed";
-  server: string;
-  repo: CodeIndexRepo;
-  /** HEAD local contra o commit indexado; `null` quando o clone não tem esse commit. */
-  local: { head: string; ahead: number; behind: number } | null;
-  entrypoints: string[];
-  central_files: { path: string; callers: number; files: number; symbol: string | null; line: number | null }[];
-  docs: { title: string; url: string | null }[];
-  docs_total: number;
-  api_pages: number;
-  uses: number;
-  /** Repos que usam este, com o projeto local correspondente quando houver. */
-  used_by: CodeIndexDependent[];
-  used_by_total: number;
-  /** Bibliotecas internas que este repo usa numa versão anterior à última. */
-  outdated: (CodeIndexLibUse & { repo: string })[];
-  vulnerabilities: {
-    critical: number;
-    high: number;
-    medium: number;
-    low: number;
-    stale: boolean;
-    fetched_at: string | null;
-    project_url: string | null;
-    libs: { lib: string; version: string | null; worst: string | null; ids: string[] }[];
-  } | null;
-  /** Seções que o servidor não entregou. */
-  partial: string[];
-  fetched_at: string;
-}
-
-export interface CodeIndexLibUse {
-  lib: string;
-  version: string | null;
-  latest: string | null;
-  behind: boolean;
-  /** Manifesto onde a versão é declarada, no repo que usa. */
-  path: string | null;
-  line: number | null;
-}
-
-export interface CodeIndexDependent {
-  name: string;
-  display_name: string;
-  project_id: string | null;
-  project_name: string | null;
-  libs: CodeIndexLibUse[];
-}
-
-/** O que o code-index sabe do repositório do projeto (`GET /projects/{id}/code-index`). */
-export type ProjectCodeIndex =
-  | { status: "disabled" }
-  | { status: "not_configured"; problem: string }
-  | { status: "no_remote" }
-  | { status: "not_indexed"; remote: string }
-  | CodeIndexOverview;
 
 /** Pacote portátil de presets e modelos (`GET /config/export`); o daemon valida na importação. */
 export type ConfigBundle = { version: number; presets: unknown[]; templates: unknown[] };
@@ -1549,11 +1445,6 @@ export const api = {
   taskPatch,
   exportTasksCsv,
   health: () => request<DaemonHealth>("/health"),
-  aiMemoryDiagnostic: () => request<{
-    state: "ready" | "offline" | "access_denied" | "unknown";
-    version: string | null;
-    server: string | null;
-  }>("/system/ai-memory"),
   systemTools: () => request<SystemTools>("/system/tools"),
   system: () => request<SystemInfo>("/system"),
   liveSessions: () => request<LiveSessionsResponse>("/system/live-sessions"),
@@ -1726,8 +1617,6 @@ export const api = {
   pluginExtensions: (id: string) => request<Record<string, unknown>>(`/plugins/${encodeURIComponent(id)}/extensions`),
   setPluginExtensions: (id: string, policy: Record<string, unknown>) =>
     request<Record<string, unknown>>(`/plugins/${encodeURIComponent(id)}/extensions`, { method: "PUT", body: JSON.stringify(policy) }),
-  probePlugin: (id: string) =>
-    request<{ transport: "server" | "cli"; tools: number }>(`/plugins/${encodeURIComponent(id)}/probe`, { method: "POST" }),
   pluginDiagnostics: (id: string) => request<PluginDiagnostics>(`/plugins/${encodeURIComponent(id)}/diagnostics`),
   pluginAction: (plugin: string, action: string, task_id?: string, screen = false, interaction?: PluginInteraction, context?: PluginMenuContext | { surface: "dashboard" | "chat" | "message"; project_id?: string }) =>
     request<PluginPanelData>(`/plugins/${encodeURIComponent(plugin)}/actions/${encodeURIComponent(action)}`, {
@@ -1750,7 +1639,6 @@ export const api = {
   /** Manda um aviso de exemplo com a configuração da tela, sem salvar. */
   testWebhook: (settings: WebhookSettings) =>
     request<{ ok: boolean }>("/webhook/test", { method: "POST", body: JSON.stringify(settings) }),
-  codeIndex: () => request<{ settings: CodeIndexSettings; connection: CodeIndexConnection }>("/code-index"),
   benchmarks: () => request<BenchmarkSnapshot>("/benchmarks"),
   saveBenchmarkSettings: (settings: BenchmarkSettings) =>
     request<BenchmarkSnapshot>("/benchmarks/settings", { method: "PUT", body: JSON.stringify(settings) }),
@@ -1762,15 +1650,13 @@ export const api = {
   deleteBenchmarkKey: () => request<void>("/benchmarks/key", { method: "DELETE" }),
   refreshBenchmarks: () => request<Job>("/benchmarks/refresh", { method: "POST" }),
   clearBenchmarkCache: () => request<void>("/benchmarks/cache", { method: "DELETE" }),
-  saveCodeIndex: (settings: CodeIndexSettings) =>
-    request<{ settings: CodeIndexSettings; connection: CodeIndexConnection }>("/code-index", { method: "POST", body: JSON.stringify(settings) }),
-  /** Confere a conexão com a configuração da tela, sem salvar. */
-  testCodeIndex: (settings: CodeIndexSettings) =>
-    request<CodeIndexTest>("/code-index/test", { method: "POST", body: JSON.stringify(settings) }),
-  /** O agent de ajuda (preset "Assistente code-index", o existente ou um novo) e a pasta das conversas sem projeto. */
-  codeIndexAssistant: () => request<{ preset: Preset; cwd: string }>("/code-index/assistant", { method: "POST" }),
-  projectCodeIndex: (id: string, refresh = false) =>
-    request<ProjectCodeIndex>(`/projects/${id}/code-index${refresh ? "?refresh=true" : ""}`),
+  /** Há um índice de código para o assistente de ajuda consultar. */
+  helpReady: () => request<{ ready: boolean }>("/help/assistant"),
+  /** O assistente de ajuda (o preset que existe ou um novo) e a pasta das conversas sem projeto. */
+  helpAssistant: () => request<{ preset: Preset; cwd: string }>("/help/assistant", { method: "POST" }),
+  /** O que um índice de código sabe do repositório do projeto. */
+  projectCode: (id: string, refresh = false) =>
+    request<ProjectCode>(`/projects/${id}/code${refresh ? "?refresh=true" : ""}`),
   /** Vincula a tarefa a um item; o título e o endereço vêm da fonte. */
   setTaskSource: (id: string, provider: IntegrationProvider, item: string) =>
     request<Task>(`/tasks/${id}/source`, { method: "PUT", body: JSON.stringify({ provider, id: item }) }),

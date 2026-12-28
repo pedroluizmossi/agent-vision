@@ -8,7 +8,7 @@ import { taskCountsDefaults } from "@/test/fixtures";
 
 const reviewer: Preset = {
   id: "rev", name: "Revisor", description: "", agent: "claude_code", model: null, effort: null, autonomy: "read_only",
-  isolated: false, instructions: "", delegates_to: [], code_index: false, mcp_servers: [],
+  isolated: false, instructions: "", delegates_to: [], mcp_servers: [],
   plugin_tools: ["antigo"],
   created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
 };
@@ -34,23 +34,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("o preset escolhe os plugins ligados que oferecem ferramentas", async () => {
+async function openPresets(preset: Preset, plugins: PluginInfo[]) {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
-  vi.spyOn(api, "presets").mockResolvedValue([reviewer]);
+  vi.spyOn(api, "presets").mockResolvedValue([preset]);
   vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "models").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([
     { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
   ]);
   vi.spyOn(api, "presetUsage").mockResolvedValue([]);
-  vi.spyOn(api, "plugins").mockResolvedValue([
-    plugin("jira", "Jira", "enabled", true),
-    plugin("so-eventos", "Só eventos", "enabled", false),
-    plugin("desligado", "Desligado", "disabled", true),
-  ]);
-  const update = vi.spyOn(api, "updatePreset").mockImplementation(async (id, input) => ({ ...reviewer, ...input, id }));
+  vi.spyOn(api, "plugins").mockResolvedValue(plugins);
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
     constructor() { queueMicrotask(() => this.onopen?.()); }
@@ -63,7 +58,21 @@ test("o preset escolhe os plugins ligados que oferecem ferramentas", async () =>
   vi.spyOn(api, "botSummaries").mockResolvedValue([]);
   render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/agents"] }))} /></QueryClientProvider>);
   await screen.findByRole("heading", { level: 1, name: "Agents" });
-  const dialog = within(document.body);
+  return within(document.body);
+}
+
+test("no Oh My Pi o aviso diz que as ferramentas chegam por av_call", async () => {
+  const dialog = await openPresets({ ...reviewer, agent: "omp" }, [plugin("ai-memory", "ai-memory", "enabled", true)]);
+  expect(await dialog.findByText(/No Oh My Pi, as ferramentas de plugin chegam por av_tools e av_call/)).toBeTruthy();
+});
+
+test("o preset escolhe os plugins ligados que oferecem ferramentas", async () => {
+  const update = vi.spyOn(api, "updatePreset").mockImplementation(async (id, input) => ({ ...reviewer, ...input, id }));
+  const dialog = await openPresets(reviewer, [
+    plugin("jira", "Jira", "enabled", true),
+    plugin("so-eventos", "Só eventos", "enabled", false),
+    plugin("desligado", "Desligado", "disabled", true),
+  ]);
   const section = within(await dialog.findByRole("group", { name: "Ferramentas de plugins" }));
   // Só o ligado com ferramentas, mais o já escolhido que saiu da lista (com aviso, para tirar).
   const jira = await section.findByRole("checkbox", { name: /Jira/ });

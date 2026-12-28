@@ -33,7 +33,7 @@ import {
   type PresetUsage,
 } from "@/api";
 import { usePresetUsage, usePresets, useSavePreset } from "@/lib/daemon";
-import { useNativeIntegrations, usePlugins } from "@/lib/plugins";
+import { usePlugins } from "@/lib/plugins";
 import { count, money } from "@/lib/format";
 import { presetCost, useCostDisplay } from "@/lib/cost";
 import type { UserSettings } from "@/lib/user-settings";
@@ -63,8 +63,6 @@ function blank(defaults: UserSettings): PresetInput {
     isolated: false,
     instructions: "",
     delegates_to: [],
-    code_index: false,
-    ai_memory: false,
     mcp_servers: [],
     plugin_tools: [],
     connections: [],
@@ -139,7 +137,6 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
 }) {
   const { t } = useTranslation();
   const { data: presets = [], isPending: presetsLoading } = usePresets();
-  const native = useNativeIntegrations(active);
   const usage = usePresetUsage(30, active).data ?? [];
   const save = useSavePreset();
   // Id do preset em edição, `NEW` para um novo, `null` enquanto nada foi escolhido.
@@ -379,36 +376,6 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
           </div>
         </Field>
 
-        {native && <>
-          <Field>
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex min-w-0 flex-col gap-1">
-                <FieldLabel>{t("presets.codeIndex")}</FieldLabel>
-                <FieldDescription>
-                  {draft.agent === "omp" ? t("presets.codeIndexOmp") : t("presets.codeIndexHint")}
-                </FieldDescription>
-              </div>
-              <Switch checked={draft.code_index} onCheckedChange={(value) => set("code_index", value)}>
-                <SwitchThumb />
-              </Switch>
-            </div>
-          </Field>
-
-          <Field>
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex min-w-0 flex-col gap-1">
-                <FieldLabel>{t("presets.aiMemory")}</FieldLabel>
-                <FieldDescription>
-                  {draft.agent === "omp" ? t("presets.aiMemoryOmp") : t("presets.aiMemoryHint")}
-                </FieldDescription>
-              </div>
-              <Switch checked={draft.ai_memory ?? false} onCheckedChange={(value) => set("ai_memory", value)}>
-                <SwitchThumb />
-              </Switch>
-            </div>
-          </Field>
-        </>}
-
         <ConnectionChoices
           selected={draft.connections ?? []}
           enabled={active}
@@ -425,14 +392,9 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
 
         <PluginToolsFields
           selected={draft.plugin_tools ?? []}
-          legacy={native ? [] : [draft.ai_memory && "ai-memory", draft.code_index && "code-index"].filter((id): id is string => !!id)}
           omp={draft.agent === "omp"}
           open={active}
-          onChange={(next, id) => setDraft((prev) => ({
-            ...prev, plugin_tools: next,
-            ...(id === "ai-memory" && { ai_memory: false }),
-            ...(id === "code-index" && { code_index: false }),
-          }))}
+          onChange={(next) => set("plugin_tools", next)}
         />
 
         </div>
@@ -582,16 +544,14 @@ const MAX_PLUGIN_TOOLS = 8;
  */
 function PluginToolsFields({
   selected,
-  legacy,
   omp,
   open,
   onChange,
 }: {
   selected: string[];
-  legacy: string[];
   omp: boolean;
   open: boolean;
-  onChange: (ids: string[], id: string) => void;
+  onChange: (ids: string[]) => void;
 }) {
   const { t } = useTranslation();
   const plugins = usePlugins(open);
@@ -602,7 +562,7 @@ function PluginToolsFields({
     ...missing.map((id) => ({ id, name: id, gone: true })),
   ];
   const toggle = (id: string, on: boolean) =>
-    onChange(on ? [...selected.filter((s) => s !== id), id] : selected.filter((s) => s !== id), id);
+    onChange(on ? [...selected.filter((s) => s !== id), id] : selected.filter((s) => s !== id));
   if (!rows.length && !plugins.isError) return null;
   return (
     <FieldSet>
@@ -610,7 +570,7 @@ function PluginToolsFields({
       <FieldDescription>{omp ? t("presets.pluginsOmp") : t("presets.pluginsHint")}</FieldDescription>
       {plugins.isError && <p role="alert" className="text-failed text-sm">{plugins.error.message}</p>}
       {rows.map((row) => {
-        const checked = selected.includes(row.id) || legacy.includes(row.id);
+        const checked = selected.includes(row.id);
         return (
           <label key={row.id} className="flex items-start gap-2 text-sm">
             <Checkbox

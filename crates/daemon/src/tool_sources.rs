@@ -3,8 +3,6 @@
 //! Cada fonte implementa [`ToolSource`]: diz o próprio catálogo e atende a chamada de uma ferramenta
 //! dele. Hoje são três:
 //! - [`Orchestration`]: as tabelas `TOOLS` e `BOT_TOOLS` do core, sem prefixo; a única fonte confiável.
-//! - [`CodeIndexSource`]: o MCP do code-index, sem prefixo (os agents já usam `search_code`...).
-//! - [`crate::ai_memory::AiMemorySource`]: as ferramentas `memory_*` do ai-memory, sem prefixo, pela CLI.
 //! - [`HttpServer`]: um servidor MCP HTTP do preset ([`av_core::McpServerRef`]), com prefixo
 //!   `<nome>__<ferramenta>`.
 //!
@@ -17,7 +15,7 @@
 //! **Descrição, instruções e resultado de uma fonte de fora são conteúdo não confiável que vai para um
 //! agent.** Por isso, fora da orquestração:
 //! - nome final (já com prefixo) só `[A-Za-z0-9_-]{1,64}`; o que foge disso é descartado;
-//! - colisão de nomes: ganha quem veio antes (orquestração, code-index, servidores na ordem do preset);
+//! - colisão de nomes: ganha quem veio antes (orquestração, servidores na ordem do preset);
 //! - descrição até [`MAX_DESCRIPTION`] caracteres, instruções até [`MAX_INSTRUCTIONS`], `inputSchema`
 //!   até [`MAX_SCHEMA_BYTES`] (acima, a ferramenta é descartada), até [`MAX_TOOLS_PER_SOURCE`]
 //!   ferramentas por fonte; só `name`, `title`, `description` e `inputSchema` passam;
@@ -90,7 +88,7 @@ pub(crate) struct Skipped {
 
 /// Uma origem de ferramentas para as tarefas.
 pub(crate) trait ToolSource: Send + Sync {
-    /// Para log e mensagens: `orchestration`, `code_index`, `mcp:<nome>`, `plugin:<id>`...
+    /// Para log e mensagens: `orchestration`, `mcp:<nome>`, `plugin:<id>`...
     fn id(&self) -> String;
     /// O que mais, além do [`id`](Self::id), decide se a fonte responde a esta tarefa (o projeto, a lista de skills...).
     /// Separa os avisos do log de tarefas diferentes; nunca é mostrado. Vazio: vale o mesmo para todas.
@@ -662,31 +660,6 @@ impl ToolSource for QuestionSource {
             let is_error = outcome.is_err();
             Ok(text_result(outcome.unwrap_or_else(|e| e), is_error))
         })
-    }
-}
-
-// --------------------------------------------------------------- code-index
-
-/// As ferramentas do MCP do code-index, sem prefixo.
-pub(crate) struct CodeIndexSource {
-    pub service: Arc<crate::code_index::CodeIndex>,
-    pub target: crate::code_index::Target,
-}
-
-impl ToolSource for CodeIndexSource {
-    fn id(&self) -> String {
-        "code_index".into()
-    }
-
-    fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
-        Box::pin(async {
-            let catalog = self.service.catalog(&self.target).await.map_err(|e| e.to_string())?;
-            Ok(SourceCatalog { tools: catalog.tools, instructions: catalog.instructions, ..Default::default() })
-        })
-    }
-
-    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
-        Box::pin(async move { self.service.call_tool(&self.target, tool, arguments).await.map_err(|e| e.to_string()) })
     }
 }
 

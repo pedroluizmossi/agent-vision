@@ -1,0 +1,14 @@
+{
+  "fields": [
+    { "key": "transport", "label": "Conexão", "type": "select", "default": "auto",
+      "options": [
+        { "value": "auto", "label": "Automático" },
+        { "value": "server", "label": "Servidor MCP" },
+        { "value": "cli", "label": "CLI" }
+      ],
+      "description": "O automático tenta o servidor e, se ele não responder, a CLI." },
+    { "key": "workspace", "label": "Workspace no servidor", "type": "text", "default": "", "project_only": true },
+    { "key": "project", "label": "Projeto no servidor", "type": "text", "default": "", "project_only": true,
+      "description": "Só para usar o servidor sem a CLI instalada, que é quem descobre o projeto pela pasta." }
+  ]
+}

@@ -6,6 +6,7 @@ description = "Work items e boards do Azure DevOps, com o login que o az já tem
 command = ["embutido"]
 
 [contributes]
+tools = true
 settings = "settings.schema.json"
 
 [provides]

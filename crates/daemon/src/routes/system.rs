@@ -27,7 +27,6 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/shutdown", post(shutdown))
         .route("/api/system", get(system))
         .route("/api/system/tools", get(system_tools))
-        .route("/api/system/ai-memory", get(ai_memory_diagnostic))
         .route("/api/resource-limits", get(resource_limits).put(set_resource_limits))
         .route("/api/subtask-limits", put(set_subtask_limits))
         .route("/api/system/live-sessions", get(live_sessions))
@@ -53,7 +52,6 @@ async fn health(State(s): State<AppState>, caller: Option<Extension<Caller>>) ->
     Json(json!({
         "ok": true,
         "version": env!("CARGO_PKG_VERSION"),
-        "native_integrations": cfg!(windows),
         "uptime_secs": (chrono::Utc::now() - s.system.started_at).num_seconds().max(0),
         "tasks": health.as_ref().map(|h| json!({ "running": h.running, "queued": h.queued, "processes": h.processes })),
         "subscribers": health.as_ref().map(|h| h.subscribers),
@@ -132,14 +130,13 @@ impl Binary {
     }
 }
 
-/// Confere as ferramentas externas de verdade: a CLI que guarda o login de cada provedor (versão e conta), o editor e a CLI do
-/// ai-memory (só se ela existe: abrir o `ai-memory` fica com quem o usa).
+/// Confere as ferramentas externas de verdade: a CLI que guarda o login de cada provedor (versão e conta) e o
+/// editor.
 async fn system_tools(State(s): State<AppState>) -> Json<serde_json::Value> {
     let integrations = crate::plugins::providers::check_logins(&s.plugin_hosts).await;
     let program = s.system.editor.first().cloned().unwrap_or_default();
     let mut editor = Binary::resolve("AV_EDITOR", Some(program), "");
     editor.source = editor_source();
-    let ai_memory = Binary::resolve("AV_AI_MEMORY_BIN", crate::ai_memory::configured_bin(), "ai-memory");
     Json(json!({
         "integrations": integrations,
         "editor": {
@@ -149,13 +146,7 @@ async fn system_tools(State(s): State<AppState>) -> Json<serde_json::Value> {
             "source": editor.source,
             "env_var": editor.env_var,
         },
-        "ai_memory": ai_memory,
     }))
-}
-
-/// Sem entrada em scopes.rs. Executar a CLI de diagnóstico é exclusivo do token mestre.
-async fn ai_memory_diagnostic(State(s): State<AppState>) -> Json<serde_json::Value> {
-    Json(s.ai_memory.diagnostic().await)
 }
 
 /// O editor veio de `AV_EDITOR` ou é o padrão (`code`).
@@ -258,9 +249,6 @@ struct SystemInfo {
     /// Sandbox dos plugins: a ferramenta e a versão, ou por que está indisponível (plugins bloqueados).
     windows_plugin_trust: bool,
     plugin_sandbox: SandboxInfo,
-    native_integrations: bool,
-    /// A CLI do ai-memory pedida em `AV_AI_MEMORY_BIN`; vazio: o `ai-memory` do PATH.
-    ai_memory_bin: Option<String>,
     /// O bubblewrap pedido em `AV_BWRAP_BIN` (Linux); vazio: o `bwrap` do PATH.
     bwrap_bin: Option<String>,
     claude_homes: Vec<String>,
@@ -346,8 +334,6 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         plugins_dir: s.plugins.dir().map(|p| p.display().to_string()),
         windows_plugin_trust: cfg!(windows),
         plugin_sandbox,
-        native_integrations: cfg!(windows),
-        ai_memory_bin: crate::ai_memory::configured_bin(),
         bwrap_bin: std::env::var("AV_BWRAP_BIN").ok().filter(|v| !v.trim().is_empty()),
         claude_homes: s.manager.claude_homes(),
         limits_dir: s.manager.limits_dir().map(|p| p.display().to_string()),
@@ -538,9 +524,9 @@ mod tests {
 
     #[test]
     fn binario_vazio_vale_o_padrao_do_path() {
-        let padrao = super::Binary::resolve("AV_AI_MEMORY_BIN", Some("  ".into()), "ai-memory");
-        assert_eq!((padrao.requested.as_str(), padrao.source), ("ai-memory", av_core::BinarySource::Path));
-        let pedido = super::Binary::resolve("AV_AI_MEMORY_BIN", Some("/nao/existe/ai-memory".into()), "ai-memory");
-        assert_eq!((pedido.requested.as_str(), pedido.source, pedido.path), ("/nao/existe/ai-memory", av_core::BinarySource::Env, None));
+        let padrao = super::Binary::resolve("AV_TESTE_BIN", Some("  ".into()), "teste");
+        assert_eq!((padrao.requested.as_str(), padrao.source), ("teste", av_core::BinarySource::Path));
+        let pedido = super::Binary::resolve("AV_TESTE_BIN", Some("/nao/existe/teste".into()), "teste");
+        assert_eq!((pedido.requested.as_str(), pedido.source, pedido.path), ("/nao/existe/teste", av_core::BinarySource::Env, None));
     }
 }

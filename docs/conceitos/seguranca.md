@@ -106,7 +106,7 @@ daemon para garantir isso.
 
 - **Fora de qualquer escopo** (só o mestre): tudo o que abre shell, lê ou grava arquivos (terminais,
   arquivos da tarefa e do projeto, diff da worktree e do projeto, `@arquivo`), serviços, abrir no
-  editor, configurações do daemon (integrações, webhook, code-index, contas, favoritos, regras de
+  editor, configurações do daemon (webhook, plugins, contas, favoritos, regras de
   etiqueta, exportar e importar), os próprios tokens, o sistema (`/api/system`, `/api/usage`, versões,
   modelos e login das CLIs, que abrem processos), as pastas sugeridas pelas sessões, a reindexação das sessões e tudo das
   [conexões e skills](#conexões-e-skills): cadastro, teste, importação, ligar as CLIs e o MCP do terminal
@@ -171,17 +171,18 @@ continuam confiáveis dentro da autonomia escolhida.
   `https`, SSH e `http` local, sem senha e sem transportes que executam comandos. Um token com `projects:clone` só
   alcança os servidores de `AV_CLONE_HOSTS` e **lê, com o seu login, qualquer repositório desses servidores** a que você
   tem acesso. Dê esse escopo só a quem pode ver tudo isso.
-- **code-index**: a resposta do índice não é confiável. O daemon só aceita campos conhecidos, com
-  tamanho limitado.
-- **Ferramentas MCP de fora** (code-index, ai-memory, conexões e plugins, `crates/daemon/src/tool_sources.rs`):
+- **Visão do código** (`crates/core/src/providers/code.rs`): a resposta de um índice não é confiável. Só passam campos conhecidos,
+  com tamanho limitado e links só `http(s)`.
+- **Ferramentas MCP de fora** (conexões e plugins, `crates/daemon/src/tool_sources.rs`):
   descrição, instruções e resultado vão para um agent e não são confiáveis. Só passam `name`, `title`,
   `description` e `inputSchema`; o nome final só `[A-Za-z0-9_-]{1,64}`; descrição até 4.000 caracteres,
   instruções até 8.000 (marcadas como texto do servidor), `inputSchema` até 32 KiB (acima, a ferramenta
   sai), até 64 ferramentas por servidor. Nome que colide com o de outra fonte perde (a orquestração vem
   primeiro). O `tools/call` só atende nome do catálogo daquela tarefa, e o resultado passa de 512 KiB vira
-  erro de ferramenta. Cada resposta HTTP tem teto de 4 MiB, inclusive no SSE. O ai-memory vem da CLI
-  dele (`ai-memory call`, `crates/daemon/src/ai_memory.rs`), com uma lista fixa de ferramentas, o projeto
-  fixado no da tarefa e as que gravam só para quem não é só leitura.
+  erro de ferramenta. Cada resposta HTTP tem teto de 4 MiB, inclusive no SSE. A tarefa só leitura não recebe a
+  ferramenta de plugin que diz que grava (`annotations.readOnlyHint: false`). O ai-memory tem uma lista fixa de ferramentas e o
+  projeto fixado no da tarefa. O que uma ferramenta do GitHub ou do Azure DevOps manda passa pelo filtro de segredos, e só alcança o
+  repositório ou o board do projeto.
 - **Work items de uma fonte de plugin** (`crates/daemon/src/plugins/providers.rs`, regras em
   `av_core::integrations::untrusted`): o que o plugin devolve vai para a tela e para o prompt. Só os campos
   conhecidos de um item passam, sem caracteres de controle e com tetos (título 300 caracteres, descrição
@@ -214,8 +215,10 @@ O `av-core` não faz rede. O daemon faz requisições HTTP em poucos lugares:
 
 - **Webhook** (`crates/daemon/src/webhook.rs`): o POST de fim de tarefa, para a URL que o usuário
   configurou ([Webhook](../guias/integracoes/webhook.md)).
-- **code-index** (`crates/daemon/src/code_index.rs`): o servidor configurado, com o login do
-  `code-index login`, que o daemon lê e não guarda.
+- **Servidor do ai-memory e do Code Index** (`crates/daemon/src/plugins/local.rs`): só para esses dois plugins oficiais, no endereço da
+  configuração ou da instalação do usuário, com o login dela, que o daemon lê e não guarda. O ai-memory só aceita `https://` ou
+  loopback; o Code Index aceita `http://` fora da máquina, e o teste da conexão avisa que o token vai em claro. Um plugin de fora não
+  tem esse caminho, nem o de rodar a CLI.
 - **Conexões HTTP** (e os servidores MCP antigos dos presets, `crates/daemon/src/mcp_client.rs`): só
   quando uma tarefa que as tem abre o MCP do daemon, ou uma sessão do terminal o `av mcp`. URL
   `https://`, ou `http://` só em loopback (o token não trafega sem TLS fora da máquina); redirecionamento

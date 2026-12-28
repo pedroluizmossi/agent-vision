@@ -157,9 +157,6 @@ export function systemProblems({ system, health, agents, versionErrors, tools, p
     else if (tool.path && tool.error) add(field, "warning", "toolLogin", { name: tool.binary });
   }
   if (tools && !tools.editor.path) add("tool.editor", "warning", "editorMissing", { command: tools.editor.command });
-  if (tools?.ai_memory && brokenEnv(tools.ai_memory)) {
-    add("tool.ai_memory", "error", "toolConfigured", { name: "ai-memory", env: tools.ai_memory.env_var, path: tools.ai_memory.requested });
-  }
 
   const sandbox = system?.plugin_sandbox;
   if (sandbox && !sandbox.available && sandbox.kind !== "unsupported") add("pluginSandbox", "warning", "sandbox");
@@ -227,7 +224,6 @@ export function diagnosticReport(input: ReportInput, { hidePaths }: { hidePaths:
     row("executable", p(system.executable));
     row("started_at", system.started_at);
     if (health?.uptime_secs != null) row("uptime_secs", String(health.uptime_secs));
-    row("platform_native_integrations", v(system.native_integrations));
     row("db_path", p(system.db_path));
     if (health?.db_bytes != null) row("db_bytes", String(health.db_bytes));
     row("worktrees", p(system.worktrees));
@@ -300,7 +296,6 @@ export function diagnosticReport(input: ReportInput, { hidePaths }: { hidePaths:
       row(tool.binary, `source=${v(tool.source)} requested=${p(tool.requested)} path=${p(tool.path)} version=${v(tool.version)} logged_in=${!!tool.path && !tool.error}`);
     }
     row("editor", `source=${v(tools.editor.source)} requested=${p(tools.editor.requested ?? tools.editor.command)} path=${p(tools.editor.path)}`);
-    if (tools.ai_memory) row("ai-memory", `source=${tools.ai_memory.source} requested=${p(tools.ai_memory.requested)} path=${p(tools.ai_memory.path)}`);
   }
 
   section("attention");

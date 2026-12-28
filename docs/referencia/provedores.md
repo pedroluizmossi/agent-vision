@@ -48,6 +48,7 @@ com `work_items`, que vale para todo projeto. Um manifesto usa uma das duas. Pas
 | `repo_status` | `repos/status` | Resumo dos repositórios |
 | `links` | `pulls/view`, `issues/view` | PRs e issues da conversa |
 | `account` | `account/test` | **Testar conexão** |
+| `code_insights` | `code/overview` | [A visão do código](#código) no projeto e o assistente de ajuda |
 | `git_auth` | nenhum | Login do git ao clonar. Só nos plugins que vêm com o app: é um comando fora do sandbox. |
 
 Um método que o plugin não implementa responde `-32601`, e o app diz que o serviço não oferece aquilo.
@@ -79,6 +80,7 @@ Para um erro do serviço, use um destes códigos. A mensagem chega ao usuário:
 | `400` | O pedido não serve: um estado que o item não aceita, uma configuração incompleta | 400 |
 | `404` | O item, o repositório ou o pull request não existe | 404 |
 | `409` | O destino mudou desde que a operação começou | 409 |
+| `412` | Falta o servidor, o programa ou o login nesta máquina | 400 |
 | `410` | As issues do repositório estão desligadas: a fonte sai do projeto por 6 h | 409, `issues_disabled` |
 | outro | Qualquer outra falha | 502 |
 
@@ -140,7 +142,27 @@ open_prs, my_prs, my_prs_failing, review_requested, open_issues, pushed_at, link
 
 ### Conta
 
-`account/test` devolve `{account, items}`: a conta logada, se o serviço diz, e quantos itens a configuração encontrou.
+`account/test` devolve `{account, items, note}`: a conta logada, se o serviço diz, quantos itens a configuração encontrou e uma linha
+sobre a conexão, como o servidor em uso.
+
+### Código
+
+`code/overview` recebe `project` e devolve `{"overview": null}` se o repositório não está no índice, ou `{"overview": {...}}`. Só
+`repo.name` é obrigatório. Responda `410` se a visão não vale neste projeto.
+
+| Campo | Conteúdo |
+| --- | --- |
+| `server` | O endereço do índice. |
+| `repo` | `{name, display_name, status, language, layer, owners, summary, tags, card_stale, commit, indexed_at, default_branch, files}`. O app compara `commit` com o HEAD local. |
+| `entrypoints`, `central_files` | Por onde começar. Um arquivo é `{path, callers, files, symbol, line}`. |
+| `docs`, `docs_total`, `api_pages` | A documentação ligada, `[{title, url}]`, e as contagens. |
+| `used_by`, `used_by_total`, `uses` | Quem usa: `[{name, display_name, owner, repo, libs}]`. `owner` e `repo` ligam o item a um projeto cadastrado. |
+| `outdated` | Bibliotecas atrás da última versão: `{repo, lib, version, latest, behind, path, line}`. `libs` tem o mesmo formato, sem `repo`. |
+| `vulnerabilities` | `{critical, high, medium, low, stale, fetched_at, project_url, libs}`, com `libs` `[{lib, version, worst, ids}]`. |
+| `partial` | As seções que falharam: `card`, `central_files`, `docs` ou `vulnerabilities`. |
+
+`remotes/parse`, do plugin para o daemon, recebe `{"urls": [...]}` (até 1.000 endereços do git) e devolve em `remotes`, na mesma ordem, o
+`{provider, host, owner, repo}` de cada um, ou `null`. Serve para achar o projeto numa lista de repositórios.
 
 ## Chamadas com o login do usuário
 
@@ -166,5 +188,15 @@ e volta como `file`. Cada id é só do plugin a que foi entregue e some no fim d
 
 ## Os que vêm com o app
 
-Ficam em `crates/official-plugins`, com o manifesto e o esquema em `github/` e `azure-devops/`. Rodam numa thread do daemon, por um
-canal em memória, com este mesmo contrato. Já vêm ligados e não têm pasta, aprovação nem extensões. O id deles é reservado.
+Ficam em `crates/official-plugins`, cada um com o manifesto e o esquema na pasta do seu id. Rodam numa thread do daemon, por um canal em
+memória, com este mesmo contrato. Já vêm ligados e não têm pasta nem aprovação. O id deles é reservado.
+
+O ai-memory e o Code Index falam com um servidor do próprio usuário ou com a CLI dele. Para isso há pedidos que só um oficial faz; a um
+plugin de fora, o daemon responde `-32003`:
+
+| Pedido | O que faz |
+| --- | --- |
+| `server/info` | `{config}` → `{url}`: o endereço do servidor, sem o login. |
+| `server/request` | `{config, path}` → `{status, text}`: um `GET` no servidor. |
+| `server/tools`, `server/call` | As ferramentas do MCP do servidor (`/mcp`) e a chamada de uma: `{config, name, arguments}`. |
+| `cli/run` | `{args, folder, timeout_ms}` → `{ok, stdout, stderr}`: a CLI do plugin, sem shell, na pasta que o daemon mandou no contexto. |

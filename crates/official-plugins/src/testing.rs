@@ -40,6 +40,28 @@ pub(crate) type Sent = (String, String, Value);
 /// Faz um pedido ao plugin. `net` responde cada chamada HTTPS com o status e o corpo. Devolve o resultado (ou o erro, em
 /// `error`) e as chamadas, na ordem.
 pub(crate) fn ask(official: &'static Official, method: &str, params: Value, mut net: impl FnMut(&str, &str, &Value) -> (u16, Value)) -> (Value, Vec<Sent>) {
+    let mut sent = Vec::new();
+    let reply = ask_daemon(official, method, params, |asked, p| {
+        assert_eq!(asked, "http/request");
+        let (verb, url) = (p["method"].as_str().unwrap().to_owned(), p["url"].as_str().unwrap().to_owned());
+        let (status, body) = net(&verb, &url, &p["json"]);
+        sent.push((verb, url, p["json"].clone()));
+        let mut result = json!({ "status": status, "text": if body.is_null() { String::new() } else { body.to_string() } });
+        if p["save"] == true {
+            result["file"] = json!("arquivo");
+        }
+        Ok(result)
+    });
+    (reply, sent)
+}
+
+/// Como [`ask`], com o daemon inteiro nas mãos do teste: `daemon` responde cada pedido, ou o recusa com código e mensagem.
+pub(crate) fn ask_daemon(
+    official: &'static Official,
+    method: &str,
+    params: Value,
+    mut daemon: impl FnMut(&str, &Value) -> Result<Value, (i64, &'static str)>,
+) -> Value {
     let (to_plugin, plugin_in) = channel();
     let (plugin_out, from_plugin) = channel();
     let plugin = std::thread::spawn(move || official.run(Box::new(BufReader::new(Pipe(plugin_in, VecDeque::new()))), Box::new(End(plugin_out))));
@@ -49,24 +71,18 @@ pub(crate) fn ask(official: &'static Official, method: &str, params: Value, mut 
         "api": 1, "plugin": { "id": "teste", "version": "1" }, "config": {}, "data_dir": "" } }));
     lines.next().unwrap().unwrap();
     send(json!({ "jsonrpc": "2.0", "id": 2, "method": method, "params": params }));
-    let mut sent = Vec::new();
     let reply = loop {
         let message: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
-        if message["method"] == "http/request" {
-            let p = &message["params"];
-            let (verb, url) = (p["method"].as_str().unwrap().to_owned(), p["url"].as_str().unwrap().to_owned());
-            let (status, body) = net(&verb, &url, &p["json"]);
-            sent.push((verb, url, p["json"].clone()));
-            let mut result = json!({ "status": status, "text": if body.is_null() { String::new() } else { body.to_string() } });
-            if p["save"] == true {
-                result["file"] = json!("arquivo");
-            }
-            send(json!({ "jsonrpc": "2.0", "id": message["id"], "result": result }));
-        } else if message["id"] == 2 {
+        if let Some(asked) = message["method"].as_str().filter(|_| !message["id"].is_null()) {
+            send(match daemon(asked, &message["params"]) {
+                Ok(result) => json!({ "jsonrpc": "2.0", "id": message["id"], "result": result }),
+                Err((code, why)) => json!({ "jsonrpc": "2.0", "id": message["id"], "error": { "code": code, "message": why } }),
+            });
+        } else if message["id"] == 2 && message["method"].is_null() {
             break if message["error"].is_null() { message["result"].clone() } else { json!({ "error": message["error"] }) };
         }
     };
     drop(to_plugin);
     plugin.join().unwrap().unwrap();
-    (reply, sent)
+    reply
 }

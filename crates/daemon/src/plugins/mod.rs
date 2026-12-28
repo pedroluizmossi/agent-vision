@@ -11,7 +11,8 @@
 //! - [`bridge`]: o método `api` do plugin, repassado ao roteador do daemon com a identidade dele.
 //! - [`providers`]: os plugins como provedores do core (issues, pull requests, CI...), com o que o manifesto declara em
 //!   `[provides]`.
-//! - [`embedded`]: os oficiais compilados com o daemon (GitHub e Azure DevOps), que rodam sem processo.
+//! - [`embedded`]: os oficiais compilados com o daemon (GitHub, Azure DevOps, ai-memory e Code Index), que rodam sem processo.
+//! - [`local`]: o servidor do próprio usuário e a CLI ([`cli`]) de um oficial, que o daemon alcança por ele.
 //! - [`http`]: o pedido HTTPS com a credencial que o plugin não vê, e [`files`], os conteúdos por referência.
 //! - [`digest`]: o resumo SHA-256 do conteúdo da pasta (sem `data/`), gravado na aprovação.
 //! - [`dev`]: o que a CLI usa para quem escreve plugins (`av plugin validate`...), público como
@@ -24,7 +25,8 @@ pub(crate) mod files;
 pub mod http;
 pub(crate) mod providers;
 pub(crate) mod catalog;
-pub(crate) mod integration;
+pub(crate) mod cli;
+pub(crate) mod local;
 mod protocol;
 pub(crate) mod panels;
 pub mod bridge;

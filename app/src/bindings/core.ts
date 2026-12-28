@@ -550,7 +550,7 @@ export type CandidateStatus = "new" | "same" | "updated" | "different";
 /**
  * O que um provedor sabe fazer. O reconhecimento de endereços não é uma capacidade: são as regras do manifesto.
  */
-export type Capability = "work_items" | "pulls" | "repo_status" | "links" | "git_auth" | "account";
+export type Capability = "work_items" | "pulls" | "repo_status" | "links" | "git_auth" | "account" | "code_insights";
 
 /**
  * De onde veio um chat ([`TaskSpec::chat`]). As conversas do usuário (o painel, a lateral, a tela de chat e as
@@ -707,6 +707,48 @@ last: ActiveLine | null, };
  */
 export type CliSubagentState = "running" | "completed" | "failed" | "stopped";
 
+export type CodeDependent = { name: string, display_name: string, 
+/**
+ * Projeto cadastrado no agent-vision com o mesmo repositório (pelo remote do git).
+ */
+project_id: string | null, project_name: string | null, libs: Array<LibUse>, };
+
+export type CodeDoc = { title: string, url: string | null, };
+
+export type CodeFile = { path: string, callers: number, files: number, symbol: string | null, line: number | null, };
+
+export type CodeOverview = { 
+/**
+ * O nome do índice, para a tela.
+ */
+provider: string, server: string | null, repo: CodeRepo, 
+/**
+ * HEAD local contra o commit indexado; `None` quando o clone não tem esse commit.
+ */
+local: CommitDistance | null, entrypoints: Array<string>, central_files: Array<CodeFile>, docs: Array<CodeDoc>, docs_total: number, 
+/**
+ * Páginas geradas das especificações OpenAPI, contadas à parte.
+ */
+api_pages: number, uses: number, 
+/**
+ * Repos que usam este, ligados aos projetos locais quando houver.
+ */
+used_by: Array<CodeDependent>, used_by_total: number, 
+/**
+ * Bibliotecas internas que este repo usa numa versão anterior à última.
+ */
+outdated: Array<OutdatedLib>, vulnerabilities: Vulnerabilities | null, 
+/**
+ * Seções que não vieram (erro do serviço); o resto vale.
+ */
+partial: Array<string>, fetched_at: string, };
+
+export type CodeRepo = { name: string, display_name: string, status: string | null, language: string | null, layer: string | null, owners: Array<string>, summary: string | null, tags: Array<string>, 
+/**
+ * O resumo é de um commit anterior ao indexado.
+ */
+card_stale: boolean, commit: string | null, indexed_at: string | null, default_branch: string | null, files: number, };
+
 /**
  * Um comando de barra ou uma skill, para o menu do campo da conversa.
  */
@@ -715,6 +757,24 @@ export type CommandDetail = { name: string, skill: boolean,
  * Nas palavras da CLI, encurtada.
  */
 description?: string, };
+
+/**
+ * Distância entre o HEAD da pasta e um commit conhecido por outra ferramenta (ex.: o que um
+ * índice de código indexou).
+ */
+export type CommitDistance = { 
+/**
+ * HEAD local, abreviado.
+ */
+head: string, 
+/**
+ * Commits do HEAD que o outro commit não tem.
+ */
+ahead: number, 
+/**
+ * Commits do outro que o HEAD não tem.
+ */
+behind: number, };
 
 /**
  * Como a ligação entre as pontas foi feita.
@@ -836,7 +896,11 @@ account: string | null,
 /**
  * Itens que a configuração encontrou, quando o provedor conta.
  */
-items: number | null, };
+items: number | null, 
+/**
+ * Por onde ele fala e o que vale saber disso: o servidor em uso, um endereço sem criptografia.
+ */
+note: string | null, };
 
 /**
  * Uso de uma ferramenta num período.
@@ -1387,6 +1451,15 @@ export type LevelTarget = { agent: AgentKind,
 model: string | null, effort: string | null, };
 
 /**
+ * Uma lib interna usada por um repo: a versão dele e a última publicada.
+ */
+export type LibUse = { lib: string, version: string | null, latest: string | null, behind: boolean, 
+/**
+ * Onde a versão é declarada (manifesto), no repo que usa.
+ */
+path: string | null, line: number | null, };
+
+/**
  * Situação de uma janela de limite de uso.
  */
 export type LimitStatus = "allowed" | "warning" | "rejected";
@@ -1668,6 +1741,16 @@ export type OrchestrationProfileInput = { id: string | null, name: string, descr
  */
 export type OrchestrationStage = { id: string, label: string, kind: StageKind, gate: StageGate, on_failure: StageFailure, };
 
+export type OutdatedLib = { 
+/**
+ * Repo que publica a lib.
+ */
+repo: string, lib: string, version: string | null, latest: string | null, behind: boolean, 
+/**
+ * Onde a versão é declarada (manifesto), no repo que usa.
+ */
+path: string | null, line: number | null, };
+
 /**
  * Um painel que o usuário respondeu.
  */
@@ -1866,14 +1949,6 @@ isolated: boolean, instructions: string,
  */
 delegates_to: Array<string>, 
 /**
- * As tarefas do preset consultam o code-index (ver [`TaskSpec::code_index`]).
- */
-code_index: boolean, 
-/**
- * As tarefas do preset consultam o ai-memory (ver [`TaskSpec::ai_memory`]).
- */
-ai_memory?: boolean, 
-/**
  * Servidores MCP HTTP das tarefas do preset (ver [`TaskSpec::mcp_servers`]).
  */
 mcp_servers?: Array<McpServerRef>, 
@@ -1902,7 +1977,7 @@ avatar?: Avatar | null, created_at: string, updated_at: string, };
 /**
  * O que o usuário edita num preset; o daemon cuida de id e datas.
  */
-export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, code_index: boolean, ai_memory?: boolean, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, connections?: Array<string>, skills?: Array<string>, avatar?: Avatar | null, };
+export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, connections?: Array<string>, skills?: Array<string>, avatar?: Avatar | null, };
 
 /**
  * Uso de um preset num período (`GET /api/stats/presets`).
@@ -1966,6 +2041,11 @@ check_command?: string | null,
  * De onde o agent-vision clonou a pasta (ADR 0047); `None` numa pasta que já existia. Só o daemon grava.
  */
 origin?: ProjectOrigin | null, };
+
+/**
+ * `GET /api/projects/{id}/code`.
+ */
+export type ProjectCode = { "status": "disabled" } | { "status": "not_configured", provider: string, problem: string, } | { "status": "no_remote" } | { "status": "not_indexed", provider: string, remote: string, } | { "status": "indexed" } & CodeOverview;
 
 /**
  * Commit da branch do projeto e, se veio do merge de uma tarefa, qual (`GET /api/projects/{id}/commits`).
@@ -2955,17 +3035,6 @@ chat?: boolean,
  */
 chat_kind?: ChatKind, 
 /**
- * Recebe as ferramentas do code-index (busca de código e documentação) pelo MCP do daemon.
- * Vem do preset ([`Preset::code_index`]); só leitura, o token fica no daemon.
- */
-code_index?: boolean, 
-/**
- * Recebe as ferramentas do ai-memory (memória de longo prazo dos projetos) pelo MCP do daemon,
- * que as chama pela CLI `ai-memory` na pasta da tarefa: o escopo é o projeto dela. Vem do preset
- * ([`Preset::ai_memory`]).
- */
-ai_memory?: boolean, 
-/**
  * Servidores MCP HTTP cujas ferramentas o daemon repassa à tarefa (`<nome>__<ferramenta>`).
  * Vem do preset ([`Preset::mcp_servers`]); sem preset, a lista não pode levar `token_env`.
  */
@@ -3328,17 +3397,6 @@ chat?: boolean,
  */
 chat_kind?: ChatKind, 
 /**
- * Recebe as ferramentas do code-index (busca de código e documentação) pelo MCP do daemon.
- * Vem do preset ([`Preset::code_index`]); só leitura, o token fica no daemon.
- */
-code_index?: boolean, 
-/**
- * Recebe as ferramentas do ai-memory (memória de longo prazo dos projetos) pelo MCP do daemon,
- * que as chama pela CLI `ai-memory` na pasta da tarefa: o escopo é o projeto dela. Vem do preset
- * ([`Preset::ai_memory`]).
- */
-ai_memory?: boolean, 
-/**
  * Servidores MCP HTTP cujas ferramentas o daemon repassa à tarefa (`<nome>__<ferramenta>`).
  * Vem do preset ([`Preset::mcp_servers`]); sem preset, a lista não pode levar `token_env`.
  */
@@ -3511,7 +3569,11 @@ path: string | null, version: string | null,
 /**
  * Conta logada, quando o serviço diz.
  */
-account: string | null, error: string | null, };
+account: string | null, error: string | null, 
+/**
+ * Faltar não é um problema: o serviço é do próprio usuário, e ele pode não usar.
+ */
+optional: boolean, };
 
 /**
  * Imagem que uma ferramenta devolveu. O adapter a tira do texto com os bytes em `data`; o `Runner` grava os
@@ -3720,6 +3782,14 @@ export type UsageSubjects = { counted: Array<string>, failed: Array<string>, };
  * feature e para o épico dela; os níveis não se somam entre si.
  */
 export type UsageWorkSpend = { kind: PlannedWorkKind, id: string, spent_usd: number | null, api_equivalent_usd: number | null, observations: number, unpriced_observations: number, };
+
+export type Vulnerabilities = { critical: number, high: number, medium: number, low: number, 
+/**
+ * A cópia que o índice tem está velha.
+ */
+stale: boolean, fetched_at: string | null, project_url: string | null, libs: Array<VulnerableLib>, };
+
+export type VulnerableLib = { lib: string, version: string | null, worst: string | null, ids: Array<string>, };
 
 /**
  * Motivo da espera de uma tarefa na fila.

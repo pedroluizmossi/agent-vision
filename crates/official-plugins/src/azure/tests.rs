@@ -219,3 +219,21 @@ fn a_credencial_so_vale_nos_dominios_do_azure_devops() {
         assert!(auth(host, &Map::new()).is_empty(), "{host}");
     }
 }
+
+#[test]
+fn as_ferramentas_usam_o_board_do_projeto_e_so_as_que_gravam_o_dizem() {
+    let (listed, _) = ask(&OFFICIAL, "tools/list", json!({}), |_, _, _| (500, Value::Null));
+    let writes: Vec<_> = listed["tools"].as_array().unwrap().iter()
+        .filter(|t| t["annotations"]["readOnlyHint"] == false).map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(writes, ["item_set_state", "comment"]);
+
+    let context = json!({ "project": { "remote": null }, "config": config(json!({})) });
+    let call = |name: &str, arguments: Value| {
+        ask(&OFFICIAL, "tools/call", json!({ "name": name, "arguments": arguments, "context": context }), |_, _, _| (200, json!({})))
+    };
+    let (reply, sent) = call("item_set_state", json!({ "number": 7, "state": "Closed" }));
+    assert_eq!(reply["structuredContent"], json!({ "number": "7", "state": "Closed" }), "{reply}");
+    assert_eq!((sent[0].0.as_str(), sent[0].1.split('?').next().unwrap()), ("PATCH", "https://dev.azure.com/org/_apis/wit/workitems/7"));
+    let (refused, sent) = call("comment", json!({ "number": 7 }));
+    assert_eq!((refused["isError"] == true, sent.len()), (true, 0), "sem texto não há comentário");
+}

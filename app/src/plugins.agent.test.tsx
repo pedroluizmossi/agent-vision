@@ -725,18 +725,42 @@ test("revogar um plugin invalida também uma ação já resolvida e remove o ata
   expect(invoke).not.toHaveBeenCalled();
 });
 
-test("o plugin oficial verifica o transporte salvo sem enviar uma tarefa", async () => {
+const memory: PluginInfo = {
+  ...enabled, id: "ai-memory", embedded: true, has_settings: true,
+  manifest: { ...workflow, id: "ai-memory", name: "ai-memory", provides: { provider: "ai-memory", label: "ai-memory", capabilities: ["account"] } },
+};
+
+test("o oficial testa a conexão com o que está na tela e guarda o campo de projeto para o projeto", async () => {
   setupDaemon();
-  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, id: "ai-memory", manifest: { ...workflow, id: "ai-memory", name: "ai-memory" } }]);
-  vi.spyOn(api, "pluginConfig").mockResolvedValue({ schema: null, values: {} });
-  const probe = vi.spyOn(api, "probePlugin").mockResolvedValue({ transport: "server", tools: 8 });
-  const dialog = await openPlugins();
-  expect(within(dialog).queryByRole("tab", { name: "Code Index" })).toBeNull();
-  const card = await within(dialog).findByRole("listitem", { name: "ai-memory" });
-  fireEvent.click(within(card).getByRole("button", { name: "Configurações" }));
-  fireEvent.click(await within(card).findByRole("button", { name: "Verificar transporte" }));
-  expect(await within(card).findByText("Catálogo do servidor MCP disponível.")).toBeTruthy();
-  expect(probe).toHaveBeenCalledWith("ai-memory");
+  vi.spyOn(api, "plugins").mockResolvedValue([memory]);
+  vi.spyOn(api, "pluginConfig").mockResolvedValue({
+    schema: { fields: [{ key: "transport", label: "Conexão", type: "text" }, { key: "project", label: "Projeto no servidor", type: "text", project_only: true }] },
+    values: { transport: "auto" },
+  });
+  const tested = vi.spyOn(api, "testProvider").mockResolvedValue({ account: null, items: null, note: "Servidor MCP em http://127.0.0.1:49374" });
+  const card = within(await within(await openPlugins()).findByRole("listitem", { name: "ai-memory" }));
+  fireEvent.click(card.getByRole("button", { name: "Configurações" }));
+  fireEvent.click(await card.findByRole("button", { name: "Testar conexão com ai-memory" }));
+  expect(await card.findByText(/Servidor MCP em http:\/\/127.0.0.1:49374/)).toBeTruthy();
+  expect(tested).toHaveBeenCalledWith("ai-memory", { transport: "auto" });
+  expect(card.queryByRole("textbox", { name: "Projeto no servidor" })).toBeNull();
+});
+
+test("num oficial, os acessos só tratam dos projetos e das tarefas sem preset", async () => {
+  setupDaemon();
+  vi.spyOn(api, "plugins").mockResolvedValue([memory]);
+  vi.spyOn(api, "pluginExtensions").mockResolvedValue({});
+  const save = vi.spyOn(api, "setPluginExtensions").mockImplementation(async (_, value) => value);
+  const card = within(await within(await openPlugins()).findByRole("listitem", { name: "ai-memory" }));
+  fireEvent.click(card.getByRole("button", { name: "Acessos e extensões" }));
+  expect(await card.findAllByRole("switch")).toHaveLength(2);
+  expect(card.getAllByRole("textbox")).toHaveLength(1);
+  fireEvent.change(card.getByRole("textbox"), { target: { value: '{"p1":{"enabled":true,"config":{"project":"app"}}}' } });
+  fireEvent.click(card.getByRole("button", { name: "Revisar alterações" }));
+  fireEvent.click(await card.findByRole("button", { name: "Aplicar e reiniciar" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith("ai-memory", {
+    projects: { p1: { enabled: true, config: { project: "app" } } }, only_listed_projects: false, tools_without_preset: false,
+  }));
 });
 
 test("o plugin só recebe o vínculo com o cofre após a revisão", async () => {

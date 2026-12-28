@@ -1,4 +1,5 @@
-//! Os plugins oficiais que o daemon já traz: GitHub ([`github`]) e Azure DevOps ([`azure`]).
+//! Os plugins oficiais que o daemon já traz: GitHub ([`github`]), Azure DevOps ([`azure`]), ai-memory ([`ai_memory`]) e
+//! Code Index ([`code_index`]).
 //!
 //! Eles falam o mesmo protocolo de qualquer plugin (`docs/referencia/provedores.md`): o daemon manda pedidos JSON-RPC e
 //! eles respondem. A diferença é onde rodam: numa thread do daemon, por um canal em memória, porque são código do
@@ -7,15 +8,23 @@
 //! - **Só o protocolo.** O crate não depende do `av-core` nem do `av-daemon`: o que falta aqui falta para todo plugin.
 //! - **Nenhum segredo.** O plugin pede a requisição ([`av_plugin_sdk::Context::http`]) e o daemon põe a credencial, só
 //!   nos endereços de [`Official::auth`]. O token nunca chega aqui.
-//! - **Nenhum processo.** As CLIs `gh` e `az` são só a fonte do login, e quem as abre é o daemon ([`Auth::Command`]).
+//! - **Nenhum processo.** As CLIs `gh` e `az` são só a fonte do login, e quem as abre é o daemon ([`Auth::Command`]). O
+//!   ai-memory e o Code Index também falam pela CLI ([`Official::runs_cli`]): o plugin pede, e o daemon abre só ela.
+//! - **O servidor do próprio usuário** ([`Official::server`]): onde ele está e com que login sai de uma função pura, que o
+//!   daemon chama. O plugin pede um caminho dele e nunca vê o endereço nem o token.
 
 use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
 
-use serde_json::{Map, Value};
+use av_plugin_sdk::{Error, codes};
+use serde_json::{Map, Value, json};
 
+pub mod ai_memory;
 pub mod azure;
+pub mod code_index;
 pub mod github;
 mod html_markdown;
+mod local;
 
 /// Como o daemon consegue a credencial de um endereço. Vale a primeira que existir e que o serviço não recusar.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,6 +62,23 @@ pub struct Cli {
     pub login: &'static str,
 }
 
+/// O servidor do usuário com que o plugin fala, e o login dele. Sem `Debug`: o token não vai para log por engano.
+pub struct Server {
+    /// Sem `/` no fim.
+    pub url: String,
+    pub token: String,
+}
+
+/// O que a função de [`Official::server`] lê da máquina. Os testes trocam.
+pub struct Machine<'a> {
+    pub env: &'a dyn Fn(&str) -> Option<String>,
+    pub home: Option<PathBuf>,
+    pub read: &'a dyn Fn(&Path) -> Option<String>,
+}
+
+/// Onde está o servidor, com a configuração do plugin. O erro diz o que falta, e chega ao usuário.
+pub type ServerOf = fn(config: &Map<String, Value>, machine: &Machine) -> Result<Server, String>;
+
 /// Os dois lados da conversa com o daemon.
 pub type Input = Box<dyn BufRead + Send>;
 pub type Output = Box<dyn Write + Send>;
@@ -71,6 +97,10 @@ pub struct Official {
     pub refused: fn(status: u16) -> bool,
     /// Como o git faz login num host. `None`: o plugin não atende.
     pub git_helper: fn(host: &str, config: &Map<String, Value>) -> Option<GitHelper>,
+    /// O servidor do usuário, para os pedidos `server/*`. `None`: o plugin não fala com um.
+    pub server: Option<ServerOf>,
+    /// O plugin pede ao daemon que rode a CLI dele (`cli/run`).
+    pub runs_cli: bool,
     run: fn(Input, Output) -> std::io::Result<()>,
 }
 
@@ -82,7 +112,60 @@ impl Official {
 }
 
 /// Todos, na ordem da tela.
-pub const ALL: &[Official] = &[github::OFFICIAL, azure::OFFICIAL];
+pub const ALL: &[Official] = &[github::OFFICIAL, azure::OFFICIAL, ai_memory::OFFICIAL, code_index::OFFICIAL];
+
+// ------------------------------------------------------------- ferramentas
+
+/// Uma ferramenta para `tools/list`. `read`: só consulta, e por isso também vai para a tarefa que só lê.
+pub(crate) fn tool(name: &str, description: &str, read: bool, properties: Value, required: &[&str]) -> Value {
+    json!({
+        "name": name,
+        "description": description,
+        "inputSchema": { "type": "object", "properties": properties, "required": required, "additionalProperties": false },
+        "annotations": { "readOnlyHint": read },
+    })
+}
+
+/// O resultado de uma ferramenta no formato do MCP. O que o serviço recusou é erro da ferramenta, que o agent lê; o que falhou
+/// no caminho até ele continua erro do protocolo.
+pub(crate) fn tool_result(result: Result<Value, Error>) -> Result<Value, Error> {
+    match result {
+        Ok(value) => {
+            let text = serde_json::to_string_pretty(&value).unwrap_or_default();
+            Ok(json!({ "content": [{ "type": "text", "text": text }], "structuredContent": value, "isError": false }))
+        }
+        Err(e) if e.code > 0 => Ok(tool_error(&e.message)),
+        Err(e) => Err(e),
+    }
+}
+
+pub(crate) fn tool_error(message: &str) -> Value {
+    json!({ "content": [{ "type": "text", "text": message }], "isError": true })
+}
+
+/// O número de um item, como o agent o escreveu: `12`, `"12"` ou `"#12"`.
+pub(crate) fn item_id(arguments: &Value) -> Result<String, Error> {
+    let id = match &arguments["number"] {
+        Value::String(text) => text.trim().trim_start_matches('#').to_owned(),
+        Value::Number(number) => number.to_string(),
+        _ => String::new(),
+    };
+    let valid = !id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit());
+    if valid { Ok(id) } else { Err(invalid("informe o número do item em `number`")) }
+}
+
+/// Um texto obrigatório dos argumentos.
+pub(crate) fn required<'a>(arguments: &'a Value, key: &str) -> Result<&'a str, Error> {
+    arguments[key].as_str().filter(|text| !text.trim().is_empty()).ok_or_else(|| invalid(format!("`{key}` não pode ficar vazio")))
+}
+
+/// O item de uma resposta `work_items/get`, que vem nulo quando não existe.
+pub(crate) fn found(reply: Value) -> Result<Value, Error> {
+    match &reply["item"] {
+        Value::Null => Err(Error::with_code(codes::NOT_FOUND, "item não encontrado")),
+        item => Ok(item.clone()),
+    }
+}
 
 /// O pedido não serve; a mensagem chega ao usuário.
 pub(crate) fn invalid(message: impl Into<String>) -> av_plugin_sdk::Error {

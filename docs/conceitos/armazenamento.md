@@ -83,7 +83,7 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `vault_names` | `name`, `created_at` | Nomes cadastrados no [cofre](../guias/conexoes.md#cofre). O valor fica no chaveiro do sistema. |
 | `vault_events` | `id`, `name`, `action`, `at` | Últimas 100 mudanças por nome, sem valores. O histórico sobrevive à exclusão. |
 | `connections` | `name`, `data` | As [conexões](../guias/conexoes.md) (servidores MCP do usuário). A credencial é só a referência (nome no cofre, variável ou comando), nunca o valor. |
-| `tool_calls` | `id`, `at`, `origin`, `task_id`, `source`, `tool`, `ms`, `ok` | Uma linha por chamada de ferramenta de fora (conexões, skills, code-index, ai-memory, plugins), da tarefa (`origin = task`) ou do terminal (`terminal`). Retenção de 30 dias, podada de vez em quando na própria gravação. Índice `tool_calls_at`. |
+| `tool_calls` | `id`, `at`, `origin`, `task_id`, `source`, `tool`, `ms`, `ok` | Uma linha por chamada de ferramenta de fora (conexões, skills, plugins), da tarefa (`origin = task`) ou do terminal (`terminal`). Retenção de 30 dias, podada de vez em quando na própria gravação. Índice `tool_calls_at`. |
 | `schedules` | `id`, `data` | Os [agendamentos](../guias/app/agendamentos.md) (`Schedule` em JSON): recorrência, alvo (bot ou tarefa) e o resultado da última vez (`next_run`, `last_run`, `last_task`, `last_error`). Quem dispara relê e grava na mesma transação, para não apagar a edição do usuário feita no meio. Apagar o agendamento não apaga as tarefas que ele abriu (elas guardam `meta` `schedule.id`). |
 | `bots`, `links` | `id`, `data` | Os [bots](../guias/app/bots.md) e os vínculos entre projetos, cadastro próprio que vários bots usam. O bot guarda só `link_ids`; os vínculos vêm resolvidos na leitura. O histórico dos gatilhos fica em `bot_events`. |
 | `bot_seen` | `bot_id`, `trigger_id`, `home`, `number`, `head_sha`, `state`, `at` | Os PRs que cada gatilho de PR já viu, para não disparar de novo depois de reiniciar; a linha de `number` 0 marca a primeira volta (que só registra). Desligar o gatilho ou pausar o bot apaga as linhas dele ao salvar, e o repositório que sai dos vínculos é apagado na volta seguinte da vigia. |
@@ -123,7 +123,7 @@ Chaves conhecidas de `settings`:
 | `integrations` | A configuração do GitHub e do Azure DevOps de antes de eles virarem plugins. Lida uma vez, na primeira subida, para passar à dos plugins (`plugin:github` e `plugin:azure-devops`). |
 | `webhook` | O webhook de fim de tarefa. |
 | `webhook_cursor` | Até onde o webhook já leu o feed de mudanças (ver [Webhook](../guias/integracoes/webhook.md#quando-avisa)). |
-| `code_index` | A integração com o code-index. |
+| `code_index` | O endereço e o liga/desliga do code-index de antes de ele virar plugin. Lida na primeira subida, para passar ao `plugin:code-index`. |
 | `plugin:<id>` | Um por plugin: `{enabled, approved: {network, scopes, max_autonomy, command, version, contributes, digest}, approved_at, config}` (`digest`: o resumo SHA-256 do conteúdo da pasta na aprovação; falta nas aprovações antigas). Ver [Plugins](../guias/plugins.md). |
 | `plugin-cursor:<id>` | Até onde o plugin com `contributes.events` confirmou o feed de mudanças (um número). Ver [Plugins: manifesto e protocolo](../referencia/plugins.md#changes). |
 | `claude_accounts` | As contas do Claude Code e os apelidos. |

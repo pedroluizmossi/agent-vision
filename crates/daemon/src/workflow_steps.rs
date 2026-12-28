@@ -2,7 +2,7 @@
 //!
 //! - **O passo `tool` vira um `tools/call` no plugin**, o mesmo pedido que um agent faz pelo MCP: o plugin não precisa
 //!   saber que é um workflow. O contexto leva a execução, o passo e o projeto. Valem as regras do hospedeiro: plugin
-//!   ligado e aprovado, projeto permitido e ferramentas liberadas pelo usuário (`Hosts::call_tool`).
+//!   ligado e aprovado, projeto permitido e ferramentas liberadas pelo usuário (`Hosts::call_tool`). As dos oficiais já estão.
 //! - **`start` não bloqueia nem chama o `Manager` na mesma pilha**: o motor está com a trava da execução na mão. O fim
 //!   volta por `spawn_blocking`.
 //! - O que o plugin devolve é conteúdo não confiável: o motor o guarda com teto e o entrega a um agent entre `<data>`.
@@ -85,11 +85,6 @@ async fn run(hosts: Weak<Hosts>, run: Uuid, step: &str, request: ExternalRequest
     let ExternalRequest::Tool { plugin, tool, arguments, project, timeout_secs } = request else {
         return ExternalResult::Failed("este daemon ainda não executa passos `http` e `command`".into());
     };
-    if matches!(plugin.as_str(), "ai-memory" | "code-index") {
-        return ExternalResult::Failed(format!(
-            "plugin {plugin}: integrações embutidas só podem ser usadas dentro de tarefas de agent"
-        ));
-    }
     let Some(hosts) = hosts.upgrade() else { return ExternalResult::Failed("o hospedeiro de plugins encerrou".into()) };
     let context = json!({ "workflow_run": run, "workflow_step": step, "project_id": project, "preset_id": null });
     let arguments = Value::Object(arguments);
@@ -155,23 +150,6 @@ mod tests {
         match read(&big) {
             ExternalResult::Failed(msg) => assert!(msg.contains("limite"), "{msg}"),
             other => panic!("esperava falha por tamanho, veio {other:?}"),
-        }
-    }
-
-    #[tokio::test]
-    async fn bloqueia_integracoes_embutidas_em_passo_de_workflow() {
-        for plugin in ["ai-memory", "code-index"] {
-            let req = ExternalRequest::Tool {
-                plugin: plugin.into(),
-                tool: "search".into(),
-                arguments: serde_json::Map::new(),
-                project: Uuid::new_v4(),
-                timeout_secs: 5,
-            };
-            match run(Weak::new(), Uuid::new_v4(), "passo", req).await {
-                ExternalResult::Failed(msg) => assert!(msg.contains("integrações embutidas"), "{plugin}: {msg}"),
-                other => panic!("esperava recusa para {plugin}, veio {other:?}"),
-            }
         }
     }
 

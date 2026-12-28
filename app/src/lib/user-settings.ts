@@ -258,7 +258,7 @@ export type UserSettings = {
   /** Mensagens ligadas por texto e horário (sem a chave da CLI) na aba Comunicação. */
   commsShowInferred: boolean;
   repoStatusRefreshMinutes: RepoStatusRefreshMinutes;
-  /** Janela de ajuda do assistente (code-index). */
+  /** Janela do assistente de ajuda. */
   helpBot: boolean;
   /** Faixas com os botões das janelas de ferramentas nas bordas da tela. */
   toolWindowStripes: boolean;

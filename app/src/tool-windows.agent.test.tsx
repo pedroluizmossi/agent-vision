@@ -30,10 +30,7 @@ beforeEach(() => {
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "services").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
-  vi.spyOn(api, "codeIndex").mockResolvedValue({
-    settings: { enabled: true, url: "" },
-    connection: { url: "http://localhost:8765", url_origin: "file", token_origin: "file", credentials_file: null, insecure: false, problem: null },
-  });
+  vi.spyOn(api, "helpReady").mockResolvedValue({ ready: true });
 });
 
 afterEach(() => {

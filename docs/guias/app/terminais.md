@@ -43,8 +43,8 @@ mesmo diretório, retomando a conversa:
 O terminal de uma tarefa roda como um **turno** dela
 ([ADR 0019](../../contribuir/decisoes/0019-terminal-da-tarefa-abre-um-turno.md)):
 
-- A CLI recebe o mesmo MCP do chat: delegar, `wait`, `send`, `merge`, o backlog, as conexões, as skills e o
-  code-index, além dos servidores MCP do seu usuário. O token da tarefa vai só pela variável `AV_MCP_TOKEN`.
+- A CLI recebe o mesmo MCP do chat: delegar, `wait`, `send`, `merge`, o backlog, as conexões, as skills e as
+  ferramentas de plugins, além dos servidores MCP do seu usuário. O token da tarefa vai só pela variável `AV_MCP_TOKEN`.
 - Enquanto o terminal está aberto, a tarefa aparece como **rodando**. A conversa no app mostra o aviso e põe
   as mensagens na fila, que sai quando o terminal fecha; **Abrir no terminal** volta para ele.
 - A conversa do app acompanha o terminal: o que foi escrito lá aparece entre os divisores **Continuado no

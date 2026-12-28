@@ -14,7 +14,7 @@ Um preset é um agent já configurado para um papel:
 - se roda em worktree própria;
 - instruções;
 - para quais presets pode delegar (**Pode delegar para**);
-- ferramentas dos [plugins habilitados](plugins.md#ferramentas-externas);
+- ferramentas dos [plugins ligados](plugins.md#os-que-já-vêm-com-o-app);
 - **Conexões** e **Skills** (ver [abaixo](#conexões-e-skills)).
 
 Ficam no banco do daemon (tabela `presets`) e são editados no app em **Bots → Agents** (ou **Agents** na paleta),
@@ -42,7 +42,7 @@ fica quando você edita ou renomeia o preset, e uma cópia feita com **Duplicar*
 - **Prontos para trabalhar**: Tech lead, Implementador, Revisor e Investigador vêm com autonomia
   **Total** e, no Windows, as integrações nativas. No Linux os plugins são opcionais. O Revisor e o
   Investigador rodam comandos para conferir (testes, `git log`, `gh`, `az`), mas as instruções pedem que não
-  alterem arquivos. O Assistente code-index, que é a ajuda do app, continua só leitura.
+  alterem arquivos. O Assistente de ajuda, continua só leitura.
 - **Referências**: nas instruções, `{{preset:<id>}}` cita outro preset e vira o nome atual dele no envio, então
   renomear não quebra o texto. Num bundle a referência vai pelo nome e volta a ser id ao importar.
 - **Revisão**: o Tech lead delega ao Revisor com `review`, e ele acha o diff sozinho (ver
@@ -70,7 +70,7 @@ fica quando você edita ou renomeia o preset, e uma cópia feita com **Duplicar*
 - **Pode delegar para**: com a lista vazia, as tarefas do preset não recebem as ferramentas de
   delegação. Com presets marcados, só delegam para eles. Uma tarefa sem preset continua livre para
   delegar a qualquer preset ou agent.
-- Os plugins [Code Index](integracoes/code-index.md) e [ai-memory](integracoes/ai-memory.md) oferecem ferramentas pelo MCP do daemon. No Windows os controles correspondentes continuam no preset. A memória só aceita gravação quando a tarefa permite escrita.
+- Os plugins oferecem ferramentas pelo MCP do daemon: o [Code Index](integracoes/code-index.md), o [ai-memory](integracoes/ai-memory.md), o GitHub, o Azure DevOps e os que você instalar. As que gravam só chegam à tarefa que pode escrever.
 
 ### Conexões e skills
 

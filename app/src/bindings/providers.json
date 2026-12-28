@@ -210,5 +210,64 @@
       "creators": [],
       "separate_numbers": false
     }
+  },
+  {
+    "id": "ai-memory",
+    "plugin": "ai-memory",
+    "label": "ai-memory",
+    "capabilities": [
+      "account"
+    ],
+    "enabled": true,
+    "official": true,
+    "auto_pulls": false,
+    "cli": null,
+    "work_items": {
+      "source": false,
+      "numeric_ids": false,
+      "columns": false,
+      "mentions": false,
+      "images": false,
+      "filters": [],
+      "markdown_comments": false,
+      "closed_states": []
+    },
+    "rules": {
+      "remotes": [],
+      "links": [],
+      "places": [],
+      "creators": [],
+      "separate_numbers": false
+    }
+  },
+  {
+    "id": "code-index",
+    "plugin": "code-index",
+    "label": "Code Index",
+    "capabilities": [
+      "code_insights",
+      "account"
+    ],
+    "enabled": true,
+    "official": true,
+    "auto_pulls": false,
+    "cli": null,
+    "work_items": {
+      "source": false,
+      "numeric_ids": false,
+      "columns": false,
+      "mentions": false,
+      "images": false,
+      "filters": [],
+      "markdown_comments": false,
+      "closed_states": []
+    },
+    "rules": {
+      "remotes": [],
+      "links": [],
+      "places": [],
+      "creators": [],
+      "separate_numbers": false
+    }
   }
 ]

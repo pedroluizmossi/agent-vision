@@ -370,7 +370,8 @@ fn check_provides(id: &str, raw: RawProvides, official: bool) -> Result<Provides
     if !official {
         rules.validate()?;
     }
-    let reports_account = capabilities.contains(&Capability::Account) && capabilities.contains(&Capability::GitAuth);
+    // Sem um endereço a que o login pertença, só o próprio plugin sabe se ele serve.
+    let reports_account = capabilities.contains(&Capability::Account) && (capabilities.contains(&Capability::GitAuth) || rules.remotes.is_empty());
     Ok(Provides {
         provider: ProviderId::new(provider)?,
         label: clean_line("provides.label", &raw.label, MAX_SOURCE_LABEL)?,
@@ -392,7 +393,7 @@ pub(crate) fn embedded(text: &str, schema: &str) -> Result<Manifest, String> {
         api: raw.api,
         description: raw.description,
         command: raw.command,
-        contributes: Contributes { actions: Vec::new(), events: false, tools: false, settings: raw.contributes.settings, work_items: None },
+        contributes: Contributes { actions: Vec::new(), events: false, tools: raw.contributes.tools, settings: raw.contributes.settings, work_items: None },
         provides,
         permissions: Permissions { network: false, scopes: Vec::new(), max_autonomy: None },
         program: PathBuf::new(),
@@ -531,6 +532,9 @@ pub struct SettingField {
     pub default: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// Só faz sentido num projeto (o nome dele no serviço): fica fora da configuração geral.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub project_only: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -665,7 +669,10 @@ impl SettingsSchema {
     /// `default` novo de uma versão seguinte do plugin chega aos campos que o usuário não mudou.
     pub fn to_store(&self, values: &Map<String, Value>) -> Result<Map<String, Value>, String> {
         let mut out = self.check_values(values)?;
-        out.retain(|key, value| self.fields.iter().find(|f| &f.key == key).and_then(|f| f.default.as_ref()) != Some(value));
+        out.retain(|key, value| {
+            let field = self.fields.iter().find(|f| &f.key == key);
+            field.is_some_and(|f| !f.project_only && f.default.as_ref() != Some(value))
+        });
         Ok(out)
     }
 
@@ -674,6 +681,7 @@ impl SettingsSchema {
     pub fn effective(&self, stored: &Map<String, Value>) -> Map<String, Value> {
         self.fields
             .iter()
+            .filter(|field| !field.project_only)
             .filter_map(|field| {
                 let value = stored
                     .get(&field.key)

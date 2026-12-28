@@ -267,7 +267,7 @@ test("editor da skill: avisa do cabeçalho, renomeia e grava outro arquivo", asy
 
 const reviewer: Preset = {
   id: "rev", name: "Revisor", description: "", agent: "claude_code", model: null, effort: null, autonomy: "read_only",
-  isolated: false, instructions: "", delegates_to: [], code_index: false,
+  isolated: false, instructions: "", delegates_to: [],
   created_at: now, updated_at: now,
 };
 

@@ -60,7 +60,7 @@ A leitura é estrita: um campo que o daemon não conhece invalida o manifesto. O
 
 | Campo | Obrigatório | Regra |
 | ----- | ----------- | ----- |
-| `id` | sim | `^[a-z][a-z0-9-]{1,31}$`, igual ao nome da pasta. `github` e `azure-devops` são dos plugins que já vêm com o app. É também o prefixo das ferramentas e o namespace de `meta` do plugin. |
+| `id` | sim | `^[a-z][a-z0-9-]{1,31}$`, igual ao nome da pasta. `github`, `azure-devops`, `ai-memory` e `code-index` são dos plugins que já vêm com o app. É também o prefixo das ferramentas e o namespace de `meta` do plugin. |
 | `name` | sim | Até 80 caracteres, sem caracteres de controle. |
 | `version` | sim | Até 32 caracteres entre letras, números, `.`, `+` e `-`. A versão entra no SHA-256. Veja [aprovação](../guias/plugins.md#aprovação). |
 | `api` | sim | Versão do protocolo entre daemon e plugin. Hoje só `1`. |
@@ -120,6 +120,8 @@ O arquivo de `contributes.settings` é JSON (até 64 KiB) num formato fechado, n
 - `key`: `^[a-z][a-z0-9_]{0,63}$`, sem repetir. `label` até 80 caracteres, `description` até 300.
 - `type`: `text` (até 4096 caracteres), `number`, `boolean` ou `select` (com 1 a 50 `options`; só ele as aceita).
 - `default`: opcional, do tipo do campo.
+- `project_only`: `true` num campo que só faz sentido por projeto. Ele fica fora da configuração geral e vale na dos
+  [projetos](extensoes.md).
 - **Campo secreto é recusado** (`"secret": true`, `"type": "password"` e afins): a configuração fica no
   banco em texto claro e aparece na tela. Para autenticação, vincule [referências de credenciais](extensoes.md#credenciais) pelo token mestre.
 
@@ -222,14 +224,17 @@ Só com `contributes.tools`, quando uma tarefa autorizada abre o MCP do daemon
 ([Ferramentas](#ferramentas)). Mesmo formato do MCP:
 
 ```json
-{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}
+{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{"context":{"project_id":"0193…","preset_id":null}}}
 {"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"eco","description":"Devolve o texto recebido.","inputSchema":{"type":"object","properties":{"texto":{"type":"string"}}}}],"instructions":"Ferramentas de exemplo."}}
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"eco","arguments":{"texto":"olá"}}}
 {"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"olá"}]}}
 ```
 
 O `tools/list` tem **10 s** (contando a subida do plugin sob demanda) e o `tools/call`, **120 s**. O
-catálogo fica guardado por 60 s enquanto o plugin roda.
+catálogo fica guardado por 60 s, por projeto, enquanto o plugin roda.
+
+Os dois recebem o `context` ([Ferramentas](#ferramentas)). Num [provedor](provedores.md), ele traz também `project`, no formato dos
+pedidos `work_items/*`. Diga em `annotations.readOnlyHint` se a ferramenta só consulta: a que vem com `false` não chega à tarefa que só lê.
 
 #### Os pedidos de um provedor
 

@@ -43,7 +43,6 @@ function preset(extra: Partial<Preset> = {}): Preset {
     isolated: true,
     instructions: "",
     delegates_to: [],
-    code_index: false,
     created_at: "2026-11-24T00:00:00Z",
     updated_at: "2026-11-24T00:00:00Z",
     ...extra,

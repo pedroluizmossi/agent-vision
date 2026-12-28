@@ -1,0 +1,14 @@
+id = "code-index"
+name = "Code Index"
+version = "2.0.0"
+api = 1
+description = "Pesquisa código, símbolos e relações, e mostra no projeto o que o índice sabe do repositório."
+command = ["embutido"]
+
+[contributes]
+tools = true
+settings = "settings.schema.json"
+
+[provides]
+label = "Code Index"
+capabilities = ["code_insights", "account"]

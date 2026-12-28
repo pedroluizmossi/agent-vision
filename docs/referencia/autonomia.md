@@ -36,7 +36,7 @@ valem `full`.
 - O **Claude Code** recusa o `full` quando roda como root no Linux: rode o daemon com um usuário comum.
 - Uma tarefa `read-only` não recebe as ferramentas de delegação em nenhuma CLI (ver
   [Orquestração](../guias/orquestracao.md)).
-- As ferramentas de fora do daemon (code-index, ai-memory, [conexões e skills](../guias/conexoes.md),
+- As ferramentas de fora do daemon ([conexões e skills](../guias/conexoes.md),
   plugins) e a `changes` da revisão chegam às quatro CLIs nos dois níveis: ao Oh My Pi pela extensão
   (`av_tools` e `av_call`), às outras pelo MCP do daemon. Em `read-only` o Oh My Pi carrega só essa extensão. Numa tarefa `read-only`, cada conexão entrega só as ferramentas de leitura
   ([Tarefas só leitura](../guias/conexoes.md#tarefas-só-leitura)).
@@ -45,7 +45,7 @@ valem `full`.
 
 ### Exceção: Claude Code só leitura com ferramentas do daemon
 
-Uma tarefa `read-only` do Claude Code que recebe o MCP do daemon sem poder delegar (preset com integrações nativas, conexões, skills, servidores MCP antigos ou ferramentas de plugin)
+Uma tarefa `read-only` do Claude Code que recebe o MCP do daemon sem poder delegar (preset com conexões, skills, servidores MCP antigos ou ferramentas de plugin)
 roda com:
 
 ```sh

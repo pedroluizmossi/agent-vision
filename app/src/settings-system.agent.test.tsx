@@ -9,14 +9,14 @@ afterEach(resetSettingsTest);
 
 const systemTools = {
   integrations: [
-    { provider: "github" as const, name: "GitHub", login: "gh auth login", binary: "gh", requested: "gh", source: "path" as const, env_var: "AV_GH_BIN", path: "/usr/bin/gh", version: "2.63.0", account: "ana", error: null },
+    { provider: "github" as const, name: "GitHub", login: "gh auth login", binary: "gh", requested: "gh", source: "path" as const, env_var: "AV_GH_BIN", path: "/usr/bin/gh", version: "2.63.0", account: "ana", error: null, optional: false },
     {
       provider: "azure_devops" as const, name: "Azure DevOps", login: "az login", binary: "az", requested: "az", source: "path" as const, env_var: "AV_AZ_BIN", path: "/usr/bin/az", version: "2.67.0", account: null,
-      error: "Please run 'az login' to setup account.",
+      error: "Please run 'az login' to setup account.", optional: false,
     },
+    { provider: "ai-memory" as const, name: "ai-memory", login: "ai-memory setup", binary: "ai-memory", requested: "ai-memory", source: "path" as const, env_var: "AV_AI_MEMORY_BIN", path: null, version: null, account: null, error: "não instalado", optional: true },
   ],
   editor: { command: "code", path: null, requested: "code", source: "path" as const, env_var: "AV_EDITOR" },
-  ai_memory: { requested: "ai-memory", source: "path" as const, env_var: "AV_AI_MEMORY_BIN", path: null },
 };
 
 const systemAgents = [
@@ -97,7 +97,7 @@ test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores p
   const group = (name: string) => within(dialog).getByRole("button", { name: new RegExp(`^${name}`) });
 
   // Resumo no topo.
-  expect((await within(dialog).findAllByRole("status")).some((s) => s.textContent === "conectado")).toBe(true);
+  await waitFor(() => expect(within(dialog).getAllByRole("status").some((s) => s.textContent === "conectado")).toBe(true));
   expect(await value("Versão")).toBe("0.1.0");
   expect(await value("No ar há")).toBe("2 h");
   expect(await value("Tarefas ativas")).toBe("2 rodando, 1 na fila3 processos de CLI");
@@ -443,26 +443,17 @@ test("o limite mudado em outra janela aparece pelo aviso do WebSocket", async ()
   await waitFor(() => expect(field.value).toBe("3"));
 });
 
-test("o ai-memory só consulta a conexão a pedido e substitui o diagnóstico ao verificar de novo", async () => {
+test("a CLI de um serviço opcional que falta aparece como opcional, sem alarme", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   vi.spyOn(api, "agents").mockResolvedValue(systemAgents);
   vi.spyOn(api, "system").mockResolvedValue(systemInfoDefaults);
-  vi.spyOn(api, "systemTools").mockResolvedValue({
-    ...systemTools, ai_memory: { ...systemTools.ai_memory, path: "/bin/ai-memory" },
-  });
-  const check = vi.spyOn(api, "aiMemoryDiagnostic")
-    .mockResolvedValueOnce({ state: "ready", version: "3.7.7", server: "http://127.0.0.1:49374" })
-    .mockResolvedValueOnce({ state: "access_denied", version: null, server: null });
+  vi.spyOn(api, "systemTools").mockResolvedValue(systemTools);
   const { dialog, group } = await openSystem();
   await within(dialog).findByRole("button", { name: /^CLIs e ferramentas/ });
   const section = group("CLIs e ferramentas");
   if (section.getAttribute("aria-expanded") === "false") fireEvent.click(section);
-  const button = await within(dialog).findByRole("button", { name: "Verificar conexão" });
-  expect(check).not.toHaveBeenCalled();
-  fireEvent.click(button);
-  await within(dialog).findByText("Conectado · http://127.0.0.1:49374 · v3.7.7");
-  fireEvent.click(button);
-  await within(dialog).findByText(/Acesso recusado. Confira a autenticação/);
-  expect(within(dialog).queryByText(/127.0.0.1:49374/)).toBeNull();
+  const row = await waitFor(() => dialog.querySelector<HTMLElement>('[data-system-field="tool.ai-memory"]')!);
+  expect(within(row).getByText("(opcional)")).toBeTruthy();
+  expect(row.querySelector(".text-failed, .bg-failed")).toBeNull();
 });

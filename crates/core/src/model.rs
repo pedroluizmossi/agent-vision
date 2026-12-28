@@ -104,9 +104,27 @@ pub fn valid_effort(effort: &str) -> bool {
         && effort.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+/// A leitura aceita os campos antigos ([`crate::legacy_tools`]); a escrita é a derivada.
+macro_rules! reads_legacy_tools {
+    ($type:ident) => {
+        impl<'de> Deserialize<'de> for $type {
+            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                crate::legacy_tools::read(deserializer, |inner| $type::deserialize(inner), |out: &mut $type| &mut out.plugin_tools)
+            }
+        }
+
+        impl Serialize for $type {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                $type::serialize(self, serializer)
+            }
+        }
+    };
+}
+
 /// O que foi delegado: qual agent, com qual papel, fazendo o quê, onde.
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
+#[serde(remote = "Self")]
 pub struct TaskSpec {
     pub agent: AgentKind,
     pub prompt: String,
@@ -177,15 +195,6 @@ pub struct TaskSpec {
     /// De onde veio o chat (só vale com `chat`): as listas de conversas do usuário mostram só as do painel.
     #[serde(default, skip_serializing_if = "ChatKind::is_panel")]
     pub chat_kind: ChatKind,
-    /// Recebe as ferramentas do code-index (busca de código e documentação) pelo MCP do daemon.
-    /// Vem do preset ([`Preset::code_index`]); só leitura, o token fica no daemon.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub code_index: bool,
-    /// Recebe as ferramentas do ai-memory (memória de longo prazo dos projetos) pelo MCP do daemon,
-    /// que as chama pela CLI `ai-memory` na pasta da tarefa: o escopo é o projeto dela. Vem do preset
-    /// ([`Preset::ai_memory`]).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub ai_memory: bool,
     /// Servidores MCP HTTP cujas ferramentas o daemon repassa à tarefa (`<nome>__<ferramenta>`).
     /// Vem do preset ([`Preset::mcp_servers`]); sem preset, a lista não pode levar `token_env`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -222,6 +231,8 @@ pub struct TaskSpec {
     #[ts(optional, as = "Option<bool>")]
     pub panels: bool,
 }
+
+reads_legacy_tools!(TaskSpec);
 
 fn is_zero(n: &u8) -> bool {
     *n == 0
@@ -266,6 +277,7 @@ impl Avatar {
 /// pelo app, pela CLI ou por outro agent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
+#[serde(remote = "Self")]
 pub struct Preset {
     pub id: Uuid,
     /// Único, sem diferenciar maiúsculas. É por ele que agents e a CLI escolhem o preset.
@@ -288,12 +300,6 @@ pub struct Preset {
     /// Presets que este pode chamar. Vazio: não delega.
     #[serde(default)]
     pub delegates_to: Vec<Uuid>,
-    /// As tarefas do preset consultam o code-index (ver [`TaskSpec::code_index`]).
-    #[serde(default)]
-    pub code_index: bool,
-    /// As tarefas do preset consultam o ai-memory (ver [`TaskSpec::ai_memory`]).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub ai_memory: bool,
     /// Servidores MCP HTTP das tarefas do preset (ver [`TaskSpec::mcp_servers`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mcp_servers: Vec<McpServerRef>,
@@ -317,9 +323,12 @@ pub struct Preset {
     pub updated_at: DateTime<Utc>,
 }
 
+reads_legacy_tools!(Preset);
+
 /// O que o usuário edita num preset; o daemon cuida de id e datas.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
+#[serde(remote = "Self")]
 pub struct PresetInput {
     pub name: String,
     #[serde(default)]
@@ -337,10 +346,6 @@ pub struct PresetInput {
     pub instructions: String,
     #[serde(default)]
     pub delegates_to: Vec<Uuid>,
-    #[serde(default)]
-    pub code_index: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub ai_memory: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mcp_servers: Vec<McpServerRef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -352,6 +357,8 @@ pub struct PresetInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar: Option<Avatar>,
 }
+
+reads_legacy_tools!(PresetInput);
 
 /// Quantos plugins um preset pode listar em `plugin_tools`.
 pub const MAX_PLUGIN_TOOLS: usize = 8;

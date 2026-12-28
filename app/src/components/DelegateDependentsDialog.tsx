@@ -9,8 +9,8 @@ import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
 import { CheckIcon, GitForkIcon } from "lucide-react";
-import { type CodeIndexDependent } from "@/api";
-import { dependentPrompt } from "@/lib/code-index";
+import { type CodeDependent } from "@/api";
+import { dependentPrompt } from "@/lib/project-code";
 import { useProjects, useSubmitTask } from "@/lib/daemon";
 import { RunFields, useRunFields } from "./RunFields";
 
@@ -18,7 +18,7 @@ import { RunFields, useRunFields } from "./RunFields";
  * Uma tarefa por projeto local que usa este repo, para atualizar o que vem dele. Cada uma roda numa
  * worktree própria (quando a pasta é git), e o prompt de cada projeto lista só as libs dele.
  */
-export function DelegateDependentsDialog({ source, dependents }: { source: string; dependents: CodeIndexDependent[] }) {
+export function DelegateDependentsDialog({ source, dependents }: { source: string; dependents: CodeDependent[] }) {
   const { t } = useTranslation();
   const projects = useProjects().data ?? [];
   const submit = useSubmitTask();
@@ -42,8 +42,8 @@ export function DelegateDependentsDialog({ source, dependents }: { source: strin
       const project = projects.find((p) => p.id === d.project_id);
       if (!project) continue;
       const prompt = dependentPrompt(source, d.libs, {
-        intro: (repo) => t("codeIndex.dependentsIntro", { repo }),
-        instructions: t("codeIndex.dependentsInstructions"),
+        intro: (repo) => t("projectCode.dependentsIntro", { repo }),
+        instructions: t("projectCode.dependentsInstructions"),
       });
       try {
         await submit.mutateAsync({
@@ -56,8 +56,8 @@ export function DelegateDependentsDialog({ source, dependents }: { source: strin
       }
     }
     setBusy(false);
-    if (created > 0) toast.success(t("codeIndex.dependentsCreated", { count: created }));
-    if (failed.length > 0) toast.error(t("codeIndex.dependentsFailed"), { description: failed.join("\n") });
+    if (created > 0) toast.success(t("projectCode.dependentsCreated", { count: created }));
+    if (failed.length > 0) toast.error(t("projectCode.dependentsFailed"), { description: failed.join("\n") });
     if (failed.length === 0) setOpen(false);
   };
 
@@ -70,7 +70,7 @@ export function DelegateDependentsDialog({ source, dependents }: { source: strin
       setOpen(next);
     }}>
       <DialogTrigger className="mt-1 h-7 gap-1 self-start px-2 text-xs">
-        <GitForkIcon aria-hidden className="size-3.5" /> <span>{t("codeIndex.delegateDependents", { count: local.length })}</span>
+        <GitForkIcon aria-hidden className="size-3.5" /> <span>{t("projectCode.delegateDependents", { count: local.length })}</span>
       </DialogTrigger>
       <DialogBackdrop />
       <DialogContent className="modal-sm">
@@ -79,11 +79,11 @@ export function DelegateDependentsDialog({ source, dependents }: { source: strin
           void send();
         }}>
           <div className="flex flex-col gap-1">
-            <DialogTitle className="text-lg font-semibold">{t("codeIndex.dependentsTitle")}</DialogTitle>
-            <DialogDescription className="text-muted-fg text-sm">{t("codeIndex.dependentsDescription", { repo: source })}</DialogDescription>
+            <DialogTitle className="text-lg font-semibold">{t("projectCode.dependentsTitle")}</DialogTitle>
+            <DialogDescription className="text-muted-fg text-sm">{t("projectCode.dependentsDescription", { repo: source })}</DialogDescription>
           </div>
           <fieldset className="flex flex-col gap-2">
-            <legend className="mb-1 text-sm">{t("codeIndex.dependentsProjects")}</legend>
+            <legend className="mb-1 text-sm">{t("projectCode.dependentsProjects")}</legend>
             {local.map((d) => {
               const behind = d.libs.filter((l) => l.behind);
               return (
@@ -101,7 +101,7 @@ export function DelegateDependentsDialog({ source, dependents }: { source: strin
                     <span className="text-muted-fg truncate text-xs">
                       {behind.length > 0
                         ? behind.map((l) => `${l.lib} ${l.version ?? "?"} → ${l.latest ?? "?"}`).join(" · ")
-                        : t("codeIndex.dependentsUpToDate")}
+                        : t("projectCode.dependentsUpToDate")}
                     </span>
                   </span>
                 </label>
@@ -114,18 +114,18 @@ export function DelegateDependentsDialog({ source, dependents }: { source: strin
               <Checkbox checked={isolated} onCheckedChange={(v) => setIsolated(v === true)}>
                 <CheckboxIndicator><CheckIcon aria-hidden="true" /></CheckboxIndicator>
               </Checkbox>
-              {t("codeIndex.dependentsIsolated")}
+              {t("projectCode.dependentsIsolated")}
             </label>
           </div>
           <Field>
-            <FieldLabel>{t("codeIndex.dependentsExtra")}</FieldLabel>
+            <FieldLabel>{t("projectCode.dependentsExtra")}</FieldLabel>
             <Textarea autoResize value={extra} onValueChange={setExtra} className="max-h-40 min-h-12" />
-            <FieldDescription>{t("codeIndex.dependentsExtraHint")}</FieldDescription>
+            <FieldDescription>{t("projectCode.dependentsExtraHint")}</FieldDescription>
           </Field>
           <div className="flex justify-end gap-2">
             <DialogClose>{t("projects.cancel")}</DialogClose>
             <Button type="submit" disabled={busy || selected.size === 0 || !agent} className="bg-primary text-primary-fg border-primary">
-              {t("codeIndex.dependentsSend", { count: selected.size })}
+              {t("projectCode.dependentsSend", { count: selected.size })}
             </Button>
           </div>
         </form>

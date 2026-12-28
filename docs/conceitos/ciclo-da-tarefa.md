@@ -89,7 +89,7 @@ Ao receber uma tarefa (`POST /api/tasks`, `av run`, o **Delegar tarefa** do app 
 MCP), o daemon prepara o pedido (`prepare_spec`, o mesmo que gera a prévia do envio) e depois o valida:
 
 - **Copia o preset**, se houver: o nome vira a função (`role`), e vêm junto as instruções, para quais
-  presets ela pode delegar e o acesso ao code-index.
+  presets ela pode delegar e os plugins que ela usa.
 - **Acrescenta as instruções do projeto** mais específico que contém a pasta, depois das do preset.
 - **Critérios de aceite** (até 20) entram nas instruções, normalizados, sem repetir num reenvio, e vão
   também para o prompt da revisão automática.

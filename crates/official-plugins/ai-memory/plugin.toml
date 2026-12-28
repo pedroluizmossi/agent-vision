@@ -1,0 +1,14 @@
+id = "ai-memory"
+name = "ai-memory"
+version = "2.0.0"
+api = 1
+description = "Consulta e grava a memória de longo prazo do projeto, com a instalação do ai-memory desta máquina."
+command = ["embutido"]
+
+[contributes]
+tools = true
+settings = "settings.schema.json"
+
+[provides]
+label = "ai-memory"
+capabilities = ["account"]

@@ -280,7 +280,7 @@ test("preset que executa features: Tech lead por padrão, escolhido entre os pre
   setupDaemon();
   const preset = (id: string, name: string) => ({
     id, name, description: "", agent: "claude_code" as const, model: null, effort: null, autonomy: "full" as const,
-    isolated: false, instructions: "", delegates_to: [], code_index: false, ai_memory: false,
+    isolated: false, instructions: "", delegates_to: [],
     mcp_servers: [], plugin_tools: [], connections: [], skills: [], created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
   });
   vi.spyOn(api, "presets").mockResolvedValue([{ ...preset("lead", "Tech lead"), builtin: "tech_lead" }, preset("0b7e2a4c-5d1f-4c8e-9a30-6f2d8e1b7c55", "Coordenador")]);

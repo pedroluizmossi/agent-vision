@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
-import type { CodeIndexOverview } from "@/api";
-import { dependentPrompt, drift, libLine, outdatedPrompt, vulnLabel, vulnPrompt } from "@/lib/code-index";
+import type { CodeOverview } from "@/api";
+import { dependentPrompt, drift, libLine, outdatedPrompt, vulnLabel, vulnPrompt } from "@/lib/project-code";
 
-const vulns: NonNullable<CodeIndexOverview["vulnerabilities"]> = {
+const vulns: NonNullable<CodeOverview["vulnerabilities"]> = {
   critical: 1, high: 0, medium: 0, low: 0, stale: false, fetched_at: null, project_url: null,
   libs: [
     { lib: "org.jsoup:jsoup", version: "1.18.1", worst: "CRITICAL", ids: ["CVE-1"] },
@@ -18,7 +18,7 @@ test("cada biblioteca vira uma linha com versão, gravidade e ids", () => {
 });
 
 test("posição do HEAD em relação ao commit indexado", () => {
-  const at = (local: CodeIndexOverview["local"]) => drift({ local } as CodeIndexOverview);
+  const at = (local: CodeOverview["local"]) => drift({ local } as CodeOverview);
   expect(at(null)).toBe("unknown");
   expect(at({ head: "a", ahead: 0, behind: 0 })).toBe("same");
   expect(at({ head: "a", ahead: 2, behind: 0 })).toBe("ahead");

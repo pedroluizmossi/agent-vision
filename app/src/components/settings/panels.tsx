@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { BlockedModelsSettings } from "@/components/BlockedModelsSettings";
 import { ClaudeAccountsSettings } from "@/components/ClaudeAccountsSettings";
-import { CodeIndexSettings } from "@/components/CodeIndexSettings";
 import { LabelRulesSettings } from "@/components/LabelRulesSettings";
 import { MaintenancePanel } from "@/components/MaintenancePanel";
 import { WebhookSettings } from "@/components/WebhookSettings";
@@ -38,7 +37,6 @@ export const SETTINGS_PANELS: Record<string, (props: { target?: string }) => Rea
   vault: () => <VaultPanel />,
   skills: () => <SkillsPanel />,
   integrations: () => <ProvidersPanel />,
-  codeIndex: () => <CodeIndexSettings />,
   benchmarks: () => <BenchmarksPanel />,
   apiTokens: () => <ApiTokensPanel />,
   plugins: () => <PluginsPanel />,

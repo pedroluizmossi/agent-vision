@@ -39,8 +39,6 @@ fn preset_input(name: &str) -> PresetInput {
         isolated: true,
         instructions: String::new(),
         delegates_to: Vec::new(),
-        code_index: false,
-        ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
         connections: Vec::new(),

@@ -442,8 +442,6 @@ impl Manager {
             // Subtarefa de um chat leva a marca dele, como no `delegate`.
             chat: parent.as_ref().is_some_and(|p| p.spec.chat),
             chat_kind: parent.as_ref().map(|p| p.spec.chat_kind).unwrap_or_default(),
-            code_index: false,
-            ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
             connections: None,

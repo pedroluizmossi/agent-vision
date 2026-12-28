@@ -2,114 +2,6 @@
   "version": 1,
   "plugins": [
     {
-      "id": "ai-memory",
-      "name": "ai-memory",
-      "version": "1.0.0",
-      "api": 1,
-      "description": "Consulta e grava memórias do projeto com a instalação externa do ai-memory. O daemon acessa o servidor ou a CLI em nome da tarefa.",
-      "publisher": "agent-vision",
-      "category": "development",
-      "runtime": "Python 3",
-      "license": "MIT",
-      "tags": [
-        "ai-memory",
-        "mcp",
-        "cli"
-      ],
-      "path": "plugins/ai-memory",
-      "files": [
-        {
-          "path": "LICENSE",
-          "sha256": "ec95f423d2d04c6942a570fb03ec568809a10845583a72aefa482d246252dfe4",
-          "executable": false
-        },
-        {
-          "path": "README.md",
-          "sha256": "ceae47199ef85eef4b85f2b4c6f437285c645291b1f8d5d64f0e5a57c3d339ed",
-          "executable": false
-        },
-        {
-          "path": "av_plugin_sdk.py",
-          "sha256": "78edb1f40dbf70a4023da591cfaf853c00183b8f2637a4c7a7fe340114541eb1",
-          "executable": false
-        },
-        {
-          "path": "main.py",
-          "sha256": "434047b49e15714d6c8ffe7307511d8162286ba64eeaa5b5a62936dae277f6e0",
-          "executable": false
-        },
-        {
-          "path": "plugin.toml",
-          "sha256": "38c7dade6d7f5b15b973a3e93f5f377bf40628e2741bbfb1c70264ef57e3e38b",
-          "executable": false
-        },
-        {
-          "path": "settings.schema.json",
-          "sha256": "c0388fe4940d721510df85f2b55a804d9003d3d5744ac04a8a0e02ec851afbdb",
-          "executable": false
-        }
-      ],
-      "previous": [
-        "sha256:0115681fa09bd11019d932f520eb5443e4dd7f7d403c9e77ea3b856775d0206f",
-        "sha256:f3eac313f9a53c66056ae24c6ade593704b55b42b0ccbfbb4fee5a41c8f193a3",
-        "sha256:3797cb623898008ea46148ebf176079a90400f51559e9e1c037cf59f026086b0"
-      ]
-    },
-    {
-      "id": "code-index",
-      "name": "Code Index",
-      "version": "1.0.0",
-      "api": 1,
-      "description": "Pesquisa código, símbolos e relações com o login ou a CLI do Code Index. O daemon acessa o servidor ou a CLI em nome da tarefa.",
-      "publisher": "agent-vision",
-      "category": "development",
-      "runtime": "Python 3",
-      "license": "MIT",
-      "tags": [
-        "code-index",
-        "mcp",
-        "cli"
-      ],
-      "path": "plugins/code-index",
-      "files": [
-        {
-          "path": "LICENSE",
-          "sha256": "ec95f423d2d04c6942a570fb03ec568809a10845583a72aefa482d246252dfe4",
-          "executable": false
-        },
-        {
-          "path": "README.md",
-          "sha256": "b9625f782afb88c4b48a1cb739ff9a875f007ae77be15bdf1343bbd30c0f3d2a",
-          "executable": false
-        },
-        {
-          "path": "av_plugin_sdk.py",
-          "sha256": "78edb1f40dbf70a4023da591cfaf853c00183b8f2637a4c7a7fe340114541eb1",
-          "executable": false
-        },
-        {
-          "path": "main.py",
-          "sha256": "6e2c63b6a417bf26d2f80771c36695d671461fbe6fefd9bddc31a8b64161b08f",
-          "executable": false
-        },
-        {
-          "path": "plugin.toml",
-          "sha256": "8bba847544029af0a89a44d1993cecb31a982d7a4ae4c8a1a1521c78c958ae66",
-          "executable": false
-        },
-        {
-          "path": "settings.schema.json",
-          "sha256": "28c4310505c27ab3408e0dc574a1547c3d6c0ee54adf0ee8172e946f326dd4ba",
-          "executable": false
-        }
-      ],
-      "previous": [
-        "sha256:bc0ae6ae287b1874dd4d92dfc48c65c82403d6f0619012b60c608cd8ffb0ed89",
-        "sha256:4819701b45cacad005accf425ebd2534841094773c38c311032d14342ebf4029",
-        "sha256:7749958d7203dcbed690cf903ab93dc4ed610795e97acf1ddcf95566bf85bf9f"
-      ]
-    },
-    {
       "id": "todo",
       "name": "My TODO",
       "version": "0.3.0",
@@ -189,5 +81,19 @@
         "sha256:1bf0f9d92a152b349a1ca2f32383fcbd7744c06475474ddeb8534c4b3abb2f5a"
       ]
     }
-  ]
+  ],
+  "retired": {
+    "ai-memory": [
+      "sha256:0115681fa09bd11019d932f520eb5443e4dd7f7d403c9e77ea3b856775d0206f",
+      "sha256:f3eac313f9a53c66056ae24c6ade593704b55b42b0ccbfbb4fee5a41c8f193a3",
+      "sha256:3797cb623898008ea46148ebf176079a90400f51559e9e1c037cf59f026086b0",
+      "sha256:263b7ed81175a774f02e92bbe1fc66c70f4c1e21ecf17d5e4c93dcb596588284"
+    ],
+    "code-index": [
+      "sha256:bc0ae6ae287b1874dd4d92dfc48c65c82403d6f0619012b60c608cd8ffb0ed89",
+      "sha256:4819701b45cacad005accf425ebd2534841094773c38c311032d14342ebf4029",
+      "sha256:7749958d7203dcbed690cf903ab93dc4ed610795e97acf1ddcf95566bf85bf9f",
+      "sha256:6729b874c4d6c33e5d861498a60fb3769d6b23a66808e27c2f2623aecdd99f38"
+    ]
+  }
 }

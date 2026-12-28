@@ -19,19 +19,31 @@ protocolo, em [Plugins: manifesto e protocolo](../referencia/plugins.md).
 
 ## Os que já vêm com o app
 
-[GitHub](integracoes/github.md) e [Azure DevOps](integracoes/azure-devops.md) são plugins compilados com o app. Eles já vêm ligados e não têm
-pasta, aprovação nem extensões: dá para **Desligar**, **Ligar**, configurar e ver os logs, aqui ou em **Configurações → Integrações**. O id
-deles é reservado, e uma pasta com o mesmo nome aparece como inválida.
+[GitHub](integracoes/github.md), [Azure DevOps](integracoes/azure-devops.md), [ai-memory](integracoes/ai-memory.md) e
+[Code Index](integracoes/code-index.md) são plugins compilados com o app. Eles já vêm ligados, não têm pasta e não pedem aprovação: dá
+para **Desligar**, **Ligar**, configurar, testar a conexão e ver os logs. O id deles é reservado, e uma pasta com o mesmo nome aparece
+como inválida.
+
+Ligado não quer dizer em uso. As ferramentas de cada um só chegam às tarefas dos presets em que você o marcar, em **Agents →
+Ferramentas de plugins**. Os [workflows](app/workflows.md#usar-um-plugin-num-passo) podem usá-las direto. Uma tarefa que só lê
+recebe só as que consultam.
+
+| Plugin | Consulta | Grava |
+| --- | --- | --- |
+| GitHub | `issue_list`, `issue_get`, `pull_list`, `pull_get` | `issue_create`, `issue_set_state`, `comment` |
+| Azure DevOps | `item_list`, `item_get`, `item_states` | `item_set_state`, `comment` |
+| ai-memory | `memory_query`, `memory_read_page` e [outras](integracoes/ai-memory.md#como-funciona) | `memory_write_page` e outras |
+| Code Index | as buscas do índice | nenhuma |
+
+As do GitHub e do Azure DevOps valem só para o repositório ou o board do projeto da tarefa, com o seu login. O nome completo leva o id
+do plugin, como `github__comment`.
+
+Em **Acessos e extensões** você limita um deles a certos projetos, muda a configuração em cada projeto e escolhe se as tarefas sem
+preset também o recebem.
 
 ## Catálogo oficial
 
 Abra **Configurações → Plugins → Plugins oficiais** para ver os itens incluídos no daemon. Na CLI use `av plugin catalog` e `av plugin install-official <id>`. Veja como configurar o [My TODO](../../plugins/todo/README.md) para organizar pendências pessoais. Instalar deixa o plugin desligado. Quando o app traz outra versão de um pacote oficial que você não modificou, o daemon o troca ao subir, com a pasta `data/` e a configuração no lugar; a aprovação continua se ele pede o mesmo. Um pacote modificado fica como está. Para rodar, revise as permissões e ligue o plugin.
-
-### Ferramentas externas
-
-No Linux, [ai-memory](integracoes/ai-memory.md) e [Code Index](integracoes/code-index.md) são plugins opcionais. Cada pacote usa Python 3 do sistema e o sandbox do AV. Instale e configure a ferramenta externa separadamente. Depois de ligar o plugin, abra **Configurações** no cartão dele, escolha **Automático**, **Servidor MCP** ou **CLI** e salve. **Verificar transporte** consulta o catálogo do servidor ou detecta a CLI. O teste usa a configuração global e não executa uma tarefa.
-
-Em **Agents**, marque o plugin no preset desejado. Presets e tarefas anteriores que já tinham acesso voltam a recebê-lo quando você aprova o pacote oficial. Não há instalação automática. Desativar ou remover o plugin revoga a ponte do AV e mantém intactos o programa externo, a configuração e os hooks das CLIs. No Windows os controles nativos continuam disponíveis.
 
 ### Integrar uma tela ao app
 

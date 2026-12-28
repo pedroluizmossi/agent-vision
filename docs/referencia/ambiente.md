@@ -128,7 +128,7 @@ O processo da CLI que fica aberto entre os turnos de uma tarefa (ver
 | `AV_TASK_PR_WATCH_SECS` | `120` | Intervalo, em segundos, da vigia dos [pull requests das tarefas](../conceitos/worktrees.md#abrir-um-pull-request): consulta o estado e os checks de cada tarefa com PR aberto e dos PRs e issues da conversa. `0` desliga; o mínimo é 30 (`task_pr_watch_secs` de `GET /api/system`). | sim |
 | `AV_GITHUB_LINKS` | `1` | `0` desliga a detecção e a consulta periódica dos [PRs e issues da conversa](../guias/app/tarefa.md#prs-e-issues-da-conversa) (`conversation_links` de `GET /api/system`). Vincular e tirar pelo app continua valendo. | sim |
 | `AV_SCHEDULES` | ligado | Relógio dos [agendamentos](../guias/app/agendamentos.md): a cada 15 s o daemon abre as execuções com a hora marcada vencida, e na subida roda uma vez as que passaram da hora com ele desligado (só as com **Recuperar**). `0` (ou `false`, `off`, `no`) desliga: os agendamentos continuam cadastrados e o **Rodar agora** continua valendo (`schedules_enabled` de `GET /api/system`). | sim |
-| `AV_AI_MEMORY_BIN` | `ai-memory` no PATH | CLI do [ai-memory](../guias/integracoes/ai-memory.md), usada pelo plugin oficial e pela integração nativa no Windows. Lida ao subir o daemon (`ai_memory_bin` de `GET /api/system`). | sim |
+| `AV_AI_MEMORY_BIN` | `ai-memory` no PATH | CLI do [ai-memory](../guias/integracoes/ai-memory.md), usada pelo plugin dele (`integrations` de `GET /api/system/tools`). | sim |
 | `AV_BENCHMARKS_TTL_HOURS` | `24` | Validade em horas do cache local de benchmarks do Artificial Analysis antes de ser marcado como desatualizado (`benchmarks.ttl_hours` de `GET /api/system`). O daemon nunca atualiza sozinho em segundo plano; `0` marca sempre como desatualizado. | sim |
 | `AV_EDITOR` | `code` | Programa e argumentos do **Abrir no editor** (ex.: `zed`, `code -n`, `idea`). Caminho com espaço: o valor inteiro, se for o arquivo do programa, ou entre aspas (`"C:\Program Files\Microsoft VS Code\bin\code.cmd" -n`). | sim |
 | `AV_BWRAP_BIN` | `bwrap` no PATH | Só no Linux: o bubblewrap do [sandbox dos plugins](../conceitos/seguranca.md#sandbox-dos-plugins). Sem ele, ou se o teste real do sandbox falhar, os plugins ficam bloqueados. O daemon testa uma vez, ao subir; instalar depois pede reiniciar (`bwrap_bin` e `plugin_sandbox` de `GET /api/system`). | sim (e o estado do sandbox também na seção **Plugins**) |
@@ -163,7 +163,7 @@ O processo de um plugin não recebe nenhuma variável do daemon: só `PATH`, `HO
 | Variável | Padrão | Descrição |
 | -------- | ------ | --------- |
 | `CODE_INDEX_URL`, `CODE_INDEX_TOKEN` | vazio | Servidor e token do code-index, que vencem o arquivo do `code-index login` (ver [code-index](../guias/integracoes/code-index.md)). |
-| `CODE_INDEX_BIN` | `code-index` no PATH | Executável externo do plugin Code Index no modo CLI. |
+| `CODE_INDEX_BIN` | `code-index` no PATH | CLI do code-index, usada pelo plugin **Code Index**. |
 | `CODE_INDEX_CREDENTIALS` | `$XDG_CONFIG_HOME/code-index/credentials.toml` | O arquivo do `code-index login`. |
 | `HOME` (Unix), `USERPROFILE` (Windows) | do sistema | A pasta do usuário (o `~` desta página), de onde saem `~/.claude`, `~/.codex`, `~/.omp/agent`, `~/.gemini` (Antigravity) e `~/.config/gh` (no Windows, o `gh` usa `%APPDATA%\GitHub CLI`). Vazia vale como ausente. No Windows o daemon não lê `HOME` (costuma vir do Git Bash, como `/c/Users/...`): sem `USERPROFILE`, usa a pasta do perfil que o sistema informa, a mesma das CLIs. Regra única em `crates/core/src/paths.rs`. |
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Conta principal do Claude Code, a que as tarefas usam. |
@@ -175,7 +175,7 @@ O processo de um plugin não recebe nenhuma variável do daemon: só `PATH`, `HO
 Toda variável `AV_*` do daemon aparece na aba **Sistema**, menos `AV_ALLOWED_ORIGINS` (e
 `AV_MCP_URL`, `AV_MCP_DELEGATE`, `AV_PLUGIN_ID`, `AV_PLUGIN_API`, `AV_REAL_PROJECT` e `AV_REQUIRE_SANDBOX`, que não configuram o daemon). As CLIs de agents aparecem pelo
 caminho pedido (o valor de `AV_*_BIN` ou o nome padrão), a origem e o caminho achado (`requested`,
-`source`, `env_var` e `path` de `GET /api/agents`); `gh`, `az`, o editor e o ai-memory pelo
+`source`, `env_var` e `path` de `GET /api/agents`); as CLIs dos plugins oficiais (`gh`, `az`, `ai-memory`, `code-index`) e o editor pelo
 `GET /api/system/tools`, com os mesmos campos; e o resto pelos campos de `GET /api/system`. Cada linha diz
 se o valor é o padrão ou veio do ambiente pelo `env_set` de `GET /api/system`: só os **nomes** das
 variáveis da aba que estão definidas (lista fechada em `PANEL_ENV`, `crates/daemon/src/routes/system.rs`,

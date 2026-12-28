@@ -1,4 +1,4 @@
-//! Os plugins oficiais compilados com o daemon (`av-official-plugins`, ADR 0071): GitHub e Azure DevOps.
+//! Os plugins oficiais compilados com o daemon (`av-official-plugins`, ADRs 0071 e 0074): GitHub, Azure DevOps, ai-memory e Code Index.
 //!
 //! Falam o protocolo de qualquer plugin, por um canal em memória ([`start`]) no lugar da entrada e saída de um
 //! processo. O que muda é a confiança: são código do próprio app, então já vêm ligados, sem aprovação nem sandbox, e
@@ -418,10 +418,11 @@ mod tests {
     #[test]
     fn os_oficiais_tem_manifesto_valido_e_ids_reservados() {
         let ids: Vec<&str> = all().iter().map(|e| e.manifest.id.as_str()).collect();
-        assert_eq!(ids, ["github", "azure-devops"]);
+        assert_eq!(ids, ["github", "azure-devops", "ai-memory", "code-index"]);
         for e in all() {
             let provides = e.manifest.provides.as_ref().unwrap();
-            assert!(!provides.capabilities.is_empty() && !provides.rules.remotes.is_empty(), "{}", e.manifest.id);
+            let place = !provides.rules.remotes.is_empty() || e.official.server.is_some();
+            assert!(!provides.capabilities.is_empty() && place && e.manifest.contributes.tools, "{}", e.manifest.id);
         }
     }
 }

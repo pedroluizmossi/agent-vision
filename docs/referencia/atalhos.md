@@ -71,7 +71,7 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Pergunta agora ao GitHub qual é a última versão. | - | Ajuda | - | sim | `help.update` |
 | Idioma e tema, agents, projeto, padrões de delegação, ligações e a primeira tarefa. | - | Ajuda | - | sim | `help.setup` |
 | Esta lista de atalhos | `?` | Ajuda | - | sim | `help.shortcuts` |
-| Perguntar ao assistente (code-index) | `Alt+3` | Ajuda | - | sim | `help.assistant` |
+| Perguntar ao assistente de ajuda | `Alt+3` | Ajuda | - | sim | `help.assistant` |
 
 ## Quadro
 

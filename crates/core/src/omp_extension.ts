@@ -1,6 +1,6 @@
 // Gerado pelo agent-vision; não edite. Expõe ao Oh My Pi as ferramentas que as outras CLIs recebem pelo
 // MCP do daemon: as de orquestração (só quando a tarefa pode delegar) e, por `av_tools` e `av_call`,
-// todo o resto do catálogo da tarefa (conexões, skills, code-index, ai-memory, plugins). Sem a variável
+// todo o resto do catálogo da tarefa (conexões, skills, plugins). Sem a variável
 // de ambiente, não registra nada.
 const TOOLS = __TOOLS__;
 
@@ -75,8 +75,8 @@ export default function agentVision(pi) {
 		name: "av_tools",
 		label: "agent-vision: ferramentas",
 		description:
-			"Lista as ferramentas que o agent-vision entrega a esta tarefa (conexões MCP, skills, code-index, " +
-			"ai-memory, plugins), com o esquema dos argumentos e as instruções de cada fonte. Use antes de av_call.",
+			"Lista as ferramentas que o agent-vision entrega a esta tarefa (conexões MCP, skills, " +
+			"plugins), com o esquema dos argumentos e as instruções de cada fonte. Use antes de av_call.",
 		parameters: z.object({}),
 		approval,
 		async execute(_toolCallId, _params, ...rest) {

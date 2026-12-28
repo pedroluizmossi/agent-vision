@@ -29,7 +29,7 @@ import { ProjectTerminalDelegation } from "./ProjectTerminalDelegation";
 import { ContinuousWork } from "./ContinuousWork";
 import { ProjectDeliveries } from "./ProjectDeliveries";
 import { ProjectCommits } from "./ProjectCommits";
-import { ProjectCodeIndex } from "./ProjectCodeIndex";
+import { ProjectCode } from "./ProjectCode";
 import { ProjectIcon } from "./ProjectIcon";
 import { RepoStatusSummary } from "./RepoStatusSummary";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "./TaskFiles";
@@ -141,7 +141,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
         </section>
       )}
 
-      <ProjectCodeIndex project={project} />
+      <ProjectCode project={project} />
 
       <ProjectTerminalDelegation project={project} />
 

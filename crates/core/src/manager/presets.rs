@@ -73,8 +73,6 @@ impl Manager {
             isolated: input.isolated,
             instructions: input.instructions.trim().to_owned(),
             delegates_to,
-            code_index: input.code_index,
-            ai_memory: input.ai_memory,
             mcp_servers: Vec::new(),
             plugin_tools,
             connections,
@@ -92,16 +90,16 @@ impl Manager {
         Ok(preset)
     }
 
-    /// Se o agent de ajuda já existe (o daemon só cria um com o code-index configurado).
-    pub fn has_code_index_assistant(&self) -> Result<bool> {
-        let key = crate::presets::CODE_INDEX_ASSISTANT;
+    /// Se o agent de ajuda já existe (o daemon só cria um com um índice de código configurado).
+    pub fn has_help_assistant(&self) -> Result<bool> {
+        let key = crate::presets::HELP_ASSISTANT;
         Ok(self.presets()?.iter().any(|p| p.builtin.as_deref() == Some(key)))
     }
 
-    /// O agent de ajuda do app ([`crate::presets::CODE_INDEX_ASSISTANT`]): devolve o preset com essa
-    /// marca, se existir (mesmo editado ou renomeado), ou o cria.
-    pub fn ensure_code_index_assistant(&self) -> Result<Preset> {
-        let key = crate::presets::CODE_INDEX_ASSISTANT;
+    /// O agent de ajuda do app ([`crate::presets::HELP_ASSISTANT`]): devolve o preset com essa
+    /// marca, se existir (mesmo editado ou renomeado), ou o cria, com os plugins que conhecem o código dos projetos.
+    pub fn ensure_help_assistant(&self) -> Result<Preset> {
+        let key = crate::presets::HELP_ASSISTANT;
         if let Some(found) = self.presets()?.into_iter().find(|p| p.builtin.as_deref() == Some(key)) {
             return Ok(found);
         }
@@ -109,6 +107,7 @@ impl Manager {
         let mut input = definition.input;
         input.agent = crate::presets::pick_agent(definition.agents, |agent| self.resolve_binary(agent).is_some());
         input.model = crate::presets::default_model(key, input.agent);
+        input.plugin_tools = self.providers().with(crate::providers::Capability::CodeInsights).into_iter().map(|p| p.plugin).collect();
         // Um preset do usuário com o mesmo nome não impede a ajuda de existir.
         let taken: Vec<String> = self.presets()?.into_iter().map(|p| p.name).collect();
         if taken.iter().any(|name| name.eq_ignore_ascii_case(&input.name)) {
@@ -210,8 +209,8 @@ impl Manager {
                 }
                 // Apagado pelo usuário: não volta.
                 None if !fresh => continue,
-                // Depende do code-index, que só o daemon sabe se está configurado: nasce sob demanda.
-                None if key == crate::presets::CODE_INDEX_ASSISTANT => continue,
+                // Depende de um índice de código, que só o daemon sabe se está configurado: nasce sob demanda.
+                None if key == crate::presets::HELP_ASSISTANT => continue,
                 None => {
                     let input = definition.input;
                     let now = Utc::now();
@@ -226,8 +225,6 @@ impl Manager {
                         isolated: input.isolated,
                         instructions: input.instructions,
                         delegates_to: delegates,
-                        code_index: input.code_index,
-                        ai_memory: input.ai_memory,
                         mcp_servers: Vec::new(),
                         plugin_tools: Vec::new(),
                         connections: Vec::new(),
@@ -291,8 +288,6 @@ impl Manager {
             isolated: original.isolated,
             instructions: original.instructions.clone(),
             delegates_to: original.delegates_to.clone(),
-            code_index: original.code_index,
-            ai_memory: original.ai_memory,
             mcp_servers: original.mcp_servers.clone(),
             plugin_tools: original.plugin_tools.clone(),
             connections: original.connections.clone(),
@@ -441,8 +436,6 @@ impl Manager {
             timeout_secs: None,
             chat: false,
             chat_kind: Default::default(),
-            code_index: false,
-            ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
             connections: None,

@@ -131,11 +131,11 @@ async fn run(command: &[String]) -> Result<String, String> {
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
-    // O executável recém-gravado pode estar "ocupado" (`ETXTBSY`): a mesma espera curta do ai-memory.
+    // O executável recém-gravado pode estar "ocupado" (`ETXTBSY`): a mesma espera curta das CLIs dos plugins.
     let mut attempt = 0;
     let mut child = loop {
         match command.spawn() {
-            Err(e) if crate::ai_memory::text_busy(&e) && attempt < 5 => {
+            Err(e) if crate::plugins::cli::text_busy(&e) && attempt < 5 => {
                 attempt += 1;
                 tokio::time::sleep(Duration::from_millis(10 << attempt)).await;
             }

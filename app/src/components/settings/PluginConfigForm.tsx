@@ -25,27 +25,24 @@ export function PluginConfigForm({ id, name, active, provider }: {
   const [status, setStatus] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const saved = config.data?.values;
   const values = draft ?? saved ?? {};
-  const probePlugin = async () => {
-    const result = await api.probePlugin(id);
-    return t(result.transport === "cli" ? "plugins.cliReady" : "plugins.serverReady");
-  };
   const testProvider = async (provider: IntegrationProvider) => {
     const result = await api.testProvider(provider, values);
-    if (result.account) return t("integrations.connectedAs", { account: result.account });
-    return result.items == null ? t("integrations.connected") : t("integrations.itemsFound", { count: result.items });
+    const found = result.account ? t("integrations.connectedAs", { account: result.account })
+      : result.items == null ? t("integrations.connected") : t("integrations.itemsFound", { count: result.items });
+    return result.note ? `${found} ${result.note}` : found;
   };
-  const probe = async () => {
+  const test = async (provider: IntegrationProvider) => {
     setTesting(true);
     setStatus(null);
     try {
-      setStatus({ kind: "ok", text: provider ? await testProvider(provider) : await probePlugin() });
+      setStatus({ kind: "ok", text: await testProvider(provider) });
     } catch (error) {
       setStatus({ kind: "error", text: error instanceof Error ? error.message : t("connections.testError") });
     } finally {
       setTesting(false);
     }
   };
-  const fields = (config.data?.schema?.fields ?? []).filter((field) => id !== "ai-memory" || field.key === "transport");
+  const fields = (config.data?.schema?.fields ?? []).filter((field) => !field.project_only);
   const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
 
   if (config.isError) return <p role="alert" className="text-failed text-sm">{config.error.message}</p>;
@@ -85,10 +82,10 @@ export function PluginConfigForm({ id, name, active, provider }: {
             {status.text}
           </p>
         )}
-        {active && (provider || id === "ai-memory" || id === "code-index") && (
-          <Button type="button" disabled={(dirty && !provider) || testing || save.isPending} onClick={() => void probe()}
-            aria-label={provider ? t("integrations.testNamed", { name }) : undefined}>
-            {provider ? t(testing ? "integrations.testing" : "integrations.test") : t("plugins.probe")}
+        {active && provider && (
+          <Button type="button" disabled={testing || save.isPending} onClick={() => void test(provider)}
+            aria-label={t("integrations.testNamed", { name })}>
+            {t(testing ? "integrations.testing" : "integrations.test")}
           </Button>
         )}
         <Button type="submit" disabled={!dirty || save.isPending || testing} className="bg-primary text-primary-fg border-primary">

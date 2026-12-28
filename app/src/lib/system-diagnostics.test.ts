@@ -40,11 +40,11 @@ const agents: AgentInfo[] = [
 ];
 const tools: SystemTools = {
   integrations: [
-    { provider: "github", name: "GitHub", login: "gh auth login", binary: "gh", requested: "gh", source: "path", env_var: "AV_GH_BIN", path: "/usr/bin/gh", version: "2.63.0", account: "ana", error: null },
-    { provider: "azure_devops", name: "Azure DevOps", login: "az login", binary: "az", requested: "/opt/az", source: "env", env_var: "AV_AZ_BIN", path: null, version: null, account: null, error: null },
+    { provider: "github", name: "GitHub", login: "gh auth login", binary: "gh", requested: "gh", source: "path", env_var: "AV_GH_BIN", path: "/usr/bin/gh", version: "2.63.0", account: "ana", error: null, optional: false },
+    { provider: "azure_devops", name: "Azure DevOps", login: "az login", binary: "az", requested: "/opt/az", source: "env", env_var: "AV_AZ_BIN", path: null, version: null, account: null, error: null, optional: false },
+    { provider: "ai-memory", name: "ai-memory", login: "ai-memory setup", binary: "ai-memory", requested: "ai-memory", source: "path", env_var: "AV_AI_MEMORY_BIN", path: null, version: null, account: null, error: "não instalado", optional: true },
   ],
   editor: { command: "code", path: null },
-  ai_memory: { requested: "ai-memory", source: "path", env_var: "AV_AI_MEMORY_BIN", path: null },
 };
 const plugin = (status: PluginInfo["status"], runtime: PluginInfo["runtime"]) => ({ status, runtime }) as PluginInfo;
 
@@ -66,7 +66,7 @@ test("os problemas apontam a linha, o grupo e vêm com os erros primeiro", () =>
     "warning busLagged busLagged",
   ]);
   // A CLI que falta no PATH não é problema (pode não ser usada), nem o ai-memory, que é opcional.
-  expect(problems.some((p) => p.field === "cli.agy" || p.field === "tool.ai_memory")).toBe(false);
+  expect(problems.some((p) => p.field === "cli.agy" || p.field === "tool.ai-memory")).toBe(false);
   expect(problemGroups(problems)).toEqual(["clis", "plugins", "daemon"]);
   // Plataforma sem sandbox não é defeito.
   expect(systemProblems({ system: { ...system, plugin_sandbox: { available: false, kind: "unsupported", reason: "Windows" } } })).toEqual([]);

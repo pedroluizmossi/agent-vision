@@ -55,7 +55,8 @@ export const SYSTEM_FIELDS: readonly SystemField[] = [
   { id: "tool.github", group: "clis", name: "GitHub", env: ["AV_GH_BIN"], keywords: "gh" },
   { id: "tool.azure_devops", group: "clis", name: "Azure DevOps", env: ["AV_AZ_BIN"], keywords: "az azure" },
   f("clis", "tool.editor", "toolEditor", "AV_EDITOR", { keywords: "code vscode" }),
-  { id: "tool.ai_memory", group: "clis", name: "ai-memory", env: ["AV_AI_MEMORY_BIN"], keywords: "memória memory", doc: "guias/integracoes/ai-memory.md" },
+  { id: "tool.code-index", group: "clis", name: "Code Index", env: ["CODE_INDEX_BIN"], keywords: "índice index", doc: "guias/integracoes/code-index.md" },
+  { id: "tool.ai-memory", group: "clis", name: "ai-memory", env: ["AV_AI_MEMORY_BIN"], keywords: "memória memory", doc: "guias/integracoes/ai-memory.md" },
 
   f("daemon", "status", "status", undefined, { keywords: "online offline conexão connection" }),
   f("daemon", "address", "address", "AV_ADDR", { keywords: "porta port" }),

@@ -268,7 +268,7 @@ test("cada provedor mostra o que oferece, testa o que está na tela e salva a co
   fireEvent.click(azure.getByRole("button", { name: "Configurações", description: "Azure DevOps" }));
   const url = "https://dev.azure.com/contoso/Loja/_boards/board/t/EQUIPE/Stories";
   fireEvent.change(await azure.findByRole("textbox", { name: "Link do board" }), { target: { value: url } });
-  const tested = vi.spyOn(api, "testProvider").mockResolvedValue({ account: null, items: 7 });
+  const tested = vi.spyOn(api, "testProvider").mockResolvedValue({ account: null, items: 7, note: null });
   fireEvent.click(azure.getByRole("button", { name: "Testar conexão com Azure DevOps" }));
   expect(await azure.findByText("Conectado: 7 work items abertos encontrados")).toBeTruthy();
   expect(tested).toHaveBeenCalledWith("azure_devops", { board: url, assigned_to_me: false });

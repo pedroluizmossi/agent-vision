@@ -40,11 +40,10 @@ use uuid::Uuid;
 use av_core::connections::Connection;
 
 use crate::AppState;
-use crate::ai_memory::AiMemorySource;
 use crate::service_tools::ServicesSource;
 use crate::routes::{ApiResult, blocking, off_runtime};
 use crate::connections::{ConnectionSource, SkillsSource};
-use crate::tool_sources::{CodeIndexSource, HttpServer, Orchestration, ParentSource, PlanSource, PluginTools, QuestionSource, ReviewSource, Skipped, TerminalOrchestration, ToolSource, Toolbox, text_result};
+use crate::tool_sources::{HttpServer, Orchestration, ParentSource, PlanSource, PluginTools, QuestionSource, ReviewSource, Skipped, TerminalOrchestration, ToolSource, Toolbox, text_result};
 
 /// Revisão do protocolo usada quando o cliente não diz qual quer.
 const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -118,32 +117,19 @@ struct TaskRead {
     coordinates: Option<av_core::work::WorkItem>,
     delegate: bool,
     /// `None`: o preset não liga o code-index; `Some(None)`: liga, mas a integração não está configurada.
-    code_index: Option<Option<crate::code_index::Target>>,
     connections: Result<Vec<Connection>, av_core::ManagerError>,
     /// O projeto da pasta da tarefa, dono dos serviços que ela alcança (ADR 0032).
     project: Option<Uuid>,
 }
 
 /// Lê a tarefa e o que as fontes dela pedem. Só a falta da tarefa é erro; o resto que falhar fica de fora.
-fn read_task(manager: &Manager, plugins: &crate::plugins::Registry, code_index: &crate::code_index::CodeIndex, id: Uuid) -> Result<TaskRead, av_core::ManagerError> {
-    let mut task = manager.get_task(id)?;
-    // Compatibilidade de leitura, sem modificar o snapshot ou conceder acesso a homônimos.
-    if cfg!(unix) {
-        for (id, legacy) in [("ai-memory", Manager::uses_ai_memory(&task)), ("code-index", Manager::uses_code_index(&task))] {
-            if legacy && !task.spec.plugin_tools.iter().any(|name| name == id)
-                && let Ok(Some(plugin)) = plugins.approved_plugin(manager, id)
-                && crate::plugins::catalog::integration(id, plugin.digest.as_deref())
-            {
-                task.spec.plugin_tools.push(id.into());
-            }
-        }
-    }
+fn read_task(manager: &Manager, id: Uuid) -> Result<TaskRead, av_core::ManagerError> {
+    let task = manager.get_task(id)?;
     let names = if Manager::uses_connections(&task) { task.spec.connections.as_deref().unwrap_or_default() } else { &[] };
     Ok(TaskRead {
         work_scope: manager.work_tools_scope(&task).ok().flatten(),
         coordinates: manager.work_coordinated(task.id).ok().flatten(),
         delegate: manager.can_delegate(&task),
-        code_index: (cfg!(windows) && Manager::uses_code_index(&task)).then(|| code_index.tools_target(manager)),
         connections: read_connections(manager, names),
         project: manager.project_for_dir(&task.spec.cwd).ok().flatten().map(|p| p.id),
         task,
@@ -153,9 +139,8 @@ fn read_task(manager: &Manager, plugins: &crate::plugins::Registry, code_index: 
 /// As fontes de ferramentas da tarefa do caminho, na ordem de prioridade dos nomes. Tarefa que não
 /// existe fica com as ferramentas de orquestração, que respondem "tarefa não encontrada" na chamada.
 pub(crate) async fn sources(s: &AppState, id: Uuid, token: Option<String>) -> Assembled {
-    let (manager, code_index) = (s.manager.clone(), s.code_index.clone());
-    let plugins = s.plugins.clone();
-    match off_runtime(move || read_task(&manager, &plugins, &code_index, id)).await {
+    let manager = s.manager.clone();
+    match off_runtime(move || read_task(&manager, id)).await {
         Ok(Ok(read)) => assemble(s, id, read, token),
         _ => Assembled {
             sources: vec![Box::new(Orchestration { manager: s.manager.clone(), task: id })],
@@ -167,7 +152,7 @@ pub(crate) async fn sources(s: &AppState, id: Uuid, token: Option<String>) -> As
 
 /// Monta as fontes a partir do que [`read_task`] leu.
 fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> Assembled {
-    let TaskRead { task, work_scope, coordinates, delegate, code_index, connections, project } = read;
+    let TaskRead { task, work_scope, coordinates, delegate, connections, project } = read;
     let mut out = Assembled { sources: Vec::new(), delegate, skipped: Vec::new() };
     if delegate {
         out.sources.push(Box::new(Orchestration { manager: s.manager.clone(), task: id }));
@@ -193,22 +178,6 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
     }
     if Manager::uses_plan_tool(&task) {
         out.sources.push(Box::new(PlanSource));
-    }
-    match code_index {
-        Some(Some(target)) => out.sources.push(Box::new(CodeIndexSource { service: s.code_index.clone(), target })),
-        Some(None) => out.skipped.push(Skipped {
-            source: "code_index".into(),
-            tool: None,
-            reason: "o code-index não está configurado".into(),
-        }),
-        None => {}
-    }
-    if cfg!(windows) && Manager::uses_ai_memory(&task) {
-        out.sources.push(Box::new(AiMemorySource {
-            service: s.ai_memory.clone(),
-            cwd: task.spec.cwd.clone().into(),
-            autonomy: task.spec.autonomy,
-        }));
     }
     if Manager::uses_mcp_servers(&task) {
         for server in task.spec.mcp_servers.clone() {
@@ -254,15 +223,9 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
     if Manager::uses_plugin_tools(&task) {
         let context = json!({
             "task_id": task.id, "project_id": project, "preset_id": task.spec.preset_id, "agent": task.spec.agent,
-            "autonomy": task.spec.autonomy
+            "autonomy": task.spec.autonomy, "folder": task.spec.cwd
         });
         for id in task.spec.plugin_tools {
-            if matches!(id.as_str(), "ai-memory" | "code-index") {
-                out.sources.push(Box::new(crate::plugins::integration::Integration::new(
-                    s, id, context.clone(), task.spec.cwd.clone().into(), task.spec.autonomy,
-                )));
-                continue;
-            }
             out.sources.push(Box::new(PluginTools { context: context.clone(), hosts: s.plugin_hosts.clone(), id }));
         }
     }
@@ -511,9 +474,7 @@ fn describe(toolbox: &Toolbox) -> Value {
 /// `GET /api/tasks/{id}/tools`: as ferramentas que a tarefa recebe agora e o que ficou de fora. A tarefa
 /// é lida uma vez só: a que não existe responde 404.
 pub(crate) async fn task_tools(State(s): State<AppState>, Path(task): Path<Uuid>) -> ApiResult<Json<Value>> {
-    let code_index = s.code_index.clone();
-    let plugins = s.plugins.clone();
-    let read = blocking(&s.manager, move |m| read_task(m, &plugins, &code_index, task)).await?;
+    let read = blocking(&s.manager, move |m| read_task(m, task)).await?;
     let (toolbox, _) = assemble(&s, task, read, None).toolbox().await;
     Ok(Json(describe(&toolbox)))
 }
@@ -731,8 +692,6 @@ mod tests {
                 isolated: false,
                 instructions: String::new(),
                 delegates_to: Vec::new(),
-                code_index: false,
-                ai_memory: false,
                 mcp_servers: vec![server("fora", &down), server("docs", &url)],
                 plugin_tools: Vec::new(),
                 connections: Vec::new(),

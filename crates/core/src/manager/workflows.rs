@@ -1577,8 +1577,6 @@ impl Manager {
             timeout_secs: agent.timeout_secs.map(|s| s.clamp(1, MAX_TASK_TIMEOUT) as u32),
             chat: false,
             chat_kind: Default::default(),
-            code_index: false,
-            ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
             connections: None,

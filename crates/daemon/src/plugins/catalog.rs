@@ -7,8 +7,8 @@ type Entry = (&'static str, &'static str, &'static [u8], bool);
 const FILES: &[Entry] = include!(concat!(env!("OUT_DIR"), "/catalog.rs"));
 
 pub fn list() -> serde_json::Value {
-    let mut catalog: serde_json::Value =
-        serde_json::from_str(include_str!("../../../../plugins/catalog.json")).unwrap();
+    let mut catalog = CATALOG.clone();
+    catalog.as_object_mut().unwrap().remove("retired");
     for entry in catalog["plugins"].as_array_mut().unwrap() {
         let entry = entry.as_object_mut().unwrap();
         entry.remove("files");
@@ -61,12 +61,6 @@ fn separa_arquivos_por_id_e_descarta_area_temporaria() {
     assert!(super::catalog::stage(tmp.path(), "../a").is_err());
 }
 
-/// As pontes do daemon só atendem pacotes idênticos aos embutidos, inclusive os modos.
-/// Os dois pacotes são planos (sem subpastas).
-pub(crate) fn integration(id: &str, digest: Option<&str>) -> bool {
-    matches!(id, "ai-memory" | "code-index") && digest.is_some() && self::digest(id).as_deref() == digest
-}
-
 /// Os ids do catálogo.
 pub(crate) fn ids() -> Vec<&'static str> {
     let mut ids: Vec<_> = FILES.iter().map(|f| f.0).collect();
@@ -74,15 +68,23 @@ pub(crate) fn ids() -> Vec<&'static str> {
     ids
 }
 
-/// O conteúdo é o de um pacote que uma versão anterior do app instalava (`previous` do catálogo).
+static CATALOG: std::sync::LazyLock<serde_json::Value> =
+    std::sync::LazyLock::new(|| serde_json::from_str(include_str!("../../../../plugins/catalog.json")).unwrap());
+
+/// O conteúdo é o de um pacote que uma versão anterior do app instalava (`previous` do catálogo, ou `retired`).
 pub(crate) fn was_official(id: &str, digest: &str) -> bool {
-    static CATALOG: std::sync::LazyLock<serde_json::Value> =
-        std::sync::LazyLock::new(|| serde_json::from_str(include_str!("../../../../plugins/catalog.json")).unwrap());
     let plugins = CATALOG["plugins"].as_array().into_iter().flatten();
-    plugins.filter(|p| p["id"] == id).flat_map(|p| p["previous"].as_array().into_iter().flatten()).any(|d| d == digest)
+    let previous = plugins.filter(|p| p["id"] == id).flat_map(|p| p["previous"].as_array().into_iter().flatten());
+    previous.chain(CATALOG["retired"][id].as_array().into_iter().flatten()).any(|d| d == digest)
+}
+
+/// O app já instalou um pacote com esse id, que hoje vem compilado com ele.
+pub(crate) fn retired(id: &str) -> bool {
+    CATALOG["retired"][id].is_array()
 }
 
 /// O resumo do pacote que este app traz, igual ao da pasta instalada ([`super::digest`]).
+#[cfg(test)]
 pub(crate) fn digest(id: &str) -> Option<String> {
     use sha2::{Digest, Sha256};
     // Na ordem de uma varredura: cada pasta antes do que tem dentro.

@@ -292,8 +292,8 @@ A decisão e os limites de segurança estão na [0020](../contribuir/decisoes/00
 
 O Oh My Pi não aceita servidor MCP por execução: a extensão que o daemon carrega nele ganha duas
 ferramentas genéricas, `av_tools` (lista o catálogo da tarefa, com o esquema dos argumentos e as
-instruções) e `av_call` (chama uma ferramenta dele pelo nome). Assim ele alcança conexões, skills,
-code-index, ai-memory e plugins, também na tarefa **só leitura**, que carrega só essa extensão
+instruções) e `av_call` (chama uma ferramenta dele pelo nome). Assim ele alcança conexões, skills
+e plugins, também na tarefa **só leitura**, que carrega só essa extensão
 ([Autonomia](../referencia/autonomia.md)).
 
 ## O que a tarefa recebeu
@@ -314,7 +314,7 @@ Para o terminal, o mesmo em `av mcp status` (`GET /api/hub/status`).
 
 ## Uso
 
-Cada chamada de ferramenta de fora (conexões, skills, code-index, ai-memory, plugins) vira uma linha na
+Cada chamada de ferramenta de fora (conexões, skills, plugins) vira uma linha na
 tabela `tool_calls`, guardada por 30 dias: fonte, ferramenta, tempo, se deu erro e se veio de uma tarefa ou
 do terminal. `GET /api/connections/usage` soma por ferramenta, e o app mostra o uso em **Conexões**: chamadas,
 erros, tempo médio, quantas vieram das sessões do terminal e a última chamada.

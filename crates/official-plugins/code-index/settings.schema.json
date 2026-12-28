@@ -1,0 +1,13 @@
+{
+  "fields": [
+    { "key": "transport", "label": "Conexão", "type": "select", "default": "auto",
+      "options": [
+        { "value": "auto", "label": "Automático" },
+        { "value": "server", "label": "Servidor MCP" },
+        { "value": "cli", "label": "CLI" }
+      ],
+      "description": "A CLI oferece só as buscas principais, e a visão do projeto precisa do servidor." },
+    { "key": "url", "label": "Servidor", "type": "text", "default": "",
+      "description": "Vazio: o de CODE_INDEX_URL ou do code-index login. Com http:// fora desta máquina, o token vai sem criptografia." }
+  ]
+}

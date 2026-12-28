@@ -85,7 +85,7 @@ pub(crate) fn integration_error(e: IntegrationError) -> Response {
             let body = json!({ "error": e.to_string(), "code": "issues_disabled" });
             return (StatusCode::CONFLICT, Json(body)).into_response();
         }
-        IntegrationError::NotConfigured(_) | IntegrationError::Invalid(_) | IntegrationError::Unsupported(_) => StatusCode::BAD_REQUEST,
+        IntegrationError::NotConfigured(_) | IntegrationError::NotReady(_) | IntegrationError::Invalid(_) | IntegrationError::Unsupported(_) => StatusCode::BAD_REQUEST,
         IntegrationError::Off(..) => {
             let body = json!({ "error": e.to_string(), "code": "provider_off" });
             return (StatusCode::CONFLICT, Json(body)).into_response();

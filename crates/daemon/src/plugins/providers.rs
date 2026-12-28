@@ -41,6 +41,16 @@ impl Snapshot {
     fn plugin_of(&self, provider: &ProviderId) -> Option<&str> {
         self.list.iter().find(|p| p.id == *provider).map(|p| p.plugin.as_str())
     }
+
+    /// A configuração de um oficial ligado, com a do projeto por cima.
+    pub(crate) fn config_in(&self, plugin: &str, project: Option<&str>) -> Map<String, Value> {
+        let mut config = self.configs.get(plugin).cloned().unwrap_or_default();
+        let policy = self.list.iter().find(|p| p.plugin == plugin).and_then(|p| self.policies.get(&p.id));
+        if let Some(local) = policy.and_then(|policy| policy.project(project).ok()?) {
+            config.extend(local.config.clone());
+        }
+        config
+    }
 }
 
 /// A foto a partir do que está ligado. `runs`: o plugin de fora pode rodar aqui (sandbox, confiança no Windows).
@@ -56,15 +66,16 @@ pub(crate) fn snapshot(approved: &[ApprovedPlugin], off: &[Manifest], runs: impl
         let mut info = provides.info(&e.manifest.id, &config, on.is_some());
         let cli = &e.official.cli;
         info.official = true;
-        info.auto_pulls = auto_pulls(&config);
+        info.auto_pulls = auto_pulls(e, &config);
         info.cli = Some(ProviderCli {
             binary: cli.binary.into(),
             env_var: cli.env_var.into(),
             login: cli.login.into(),
             found: embedded::program(e.official).is_some(),
         });
-        if on.is_some() {
+        if let Some(plugin) = on {
             out.configs.insert(e.manifest.id.clone(), config);
+            out.policies.insert(info.id.clone(), plugin.extensions.clone());
         }
         list.push(info);
     }
@@ -84,15 +95,16 @@ pub(crate) fn snapshot(approved: &[ApprovedPlugin], off: &[Manifest], runs: impl
 }
 
 /// A configuração dos oficiais que libera o assistente a publicar sem o clique. Sem o campo gravado, vale ligada.
-fn auto_pulls(config: &Map<String, Value>) -> bool {
-    config.get("auto_pulls").and_then(Value::as_bool).unwrap_or(true)
+fn auto_pulls(e: &embedded::Embedded, config: &Map<String, Value>) -> bool {
+    let offered = e.manifest.settings_schema.as_ref().is_some_and(|schema| schema.fields.iter().any(|f| f.key == "auto_pulls"));
+    offered && config.get("auto_pulls").and_then(Value::as_bool).unwrap_or(true)
 }
 
 /// Os oficiais como o app os conhece antes de o daemon responder: a configuração padrão, sem a CLI, que é da máquina.
 #[cfg(test)]
 fn defaults() -> String {
     let list: Vec<ProviderInfo> = embedded::all().iter()
-        .map(|e| ProviderInfo { official: true, auto_pulls: auto_pulls(&Map::new()), ..e.manifest.provides.as_ref().unwrap().info(&e.manifest.id, &Map::new(), true) })
+        .map(|e| ProviderInfo { official: true, auto_pulls: auto_pulls(e, &Map::new()), ..e.manifest.provides.as_ref().unwrap().info(&e.manifest.id, &Map::new(), true) })
         .collect();
     serde_json::to_string_pretty(&list).unwrap() + "\n"
 }
@@ -116,6 +128,7 @@ fn error(label: &str, e: RpcError) -> IntegrationError {
         409 => IntegrationError::Conflict(e.message),
         410 => IntegrationError::IssuesDisabled(e.message),
         400 => IntegrationError::Invalid(e.message),
+        super::local::NOT_CONFIGURED => IntegrationError::NotReady(e.message),
         rpc::METHOD_NOT_FOUND => IntegrationError::Unsupported(label.to_owned()),
         _ => IntegrationError::Service(format!("{label}: {}", e.message)),
     }
@@ -242,10 +255,12 @@ pub(crate) async fn check_logins(hosts: &Arc<Hosts>) -> Vec<ToolCheck> {
             version: None,
             account: None,
             error: None,
+            optional: e.official.server.is_some(),
         };
         // Desligado, nada é perguntado ao serviço: não é falta de login.
         let config = hosts.snapshot().configs.get(&e.manifest.id).cloned();
-        if check.path.is_some() {
+        // Sem a CLI, o servidor do usuário ainda pode atender.
+        if check.path.is_some() || check.optional {
             let login = async {
                 match config {
                     None => {}
@@ -289,5 +304,6 @@ pub(crate) async fn test(hosts: &Arc<Hosts>, plugin: &str, config: Option<Map<St
     Ok(ConnectionTest {
         account: av_core::integrations::untrusted::label(&reply["account"]),
         items: reply["items"].as_u64().and_then(|n| usize::try_from(n).ok()),
+        note: av_core::integrations::untrusted::label(&reply["note"]),
     })
 }

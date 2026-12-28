@@ -13,6 +13,7 @@ use crate::AppState;
 
 pub(super) mod avatars;
 pub(super) mod changes;
+pub(crate) mod code;
 pub(super) mod connections;
 pub(super) mod bots;
 pub(super) mod jobs;

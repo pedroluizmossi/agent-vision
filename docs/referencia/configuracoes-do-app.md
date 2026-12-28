@@ -34,7 +34,7 @@ continua encontrando essas opções. Ao reativar a preferência, o app recupera 
 | **Idioma** | Inglês, Português (Brasil), Sistema | Sistema | idioma da interface; **Sistema** segue o idioma do navegador ou do sistema (português se for `pt*`, senão inglês), também quando ele muda com o app aberto |
 | **Contagem no título da janela** | Ligado, Desligado | Ligado | tarefas em execução (inclusive aguardando subtarefas ou com entrega retida) e falhas não vistas no título, como `(2 ▶ · 1 ✕) agent-vision` |
 | **Gasto de hoje na Atividade** | Ligado, Desligado | Ligado | soma o que as tarefas e as sessões locais das CLIs consumiram hoje (fuso local), como a tela Uso |
-| **Janela de ajuda** | Ligado, Desligado | Ligado | a janela **Ajuda** do assistente do [code-index](../guias/integracoes/code-index.md) (`Alt+3`) |
+| **Janela de ajuda** | Ligado, Desligado | Ligado | a janela **Ajuda**, do [assistente que responde sobre o código](../guias/integracoes/code-index.md#janela-de-ajuda) (`Alt+3`) |
 | **Contar subtarefas** | Ligado, Desligado | Desligado | as contagens do topo, da lateral e do título somam as subtarefas delegadas pelos agents |
 | **Chats no quadro e nas contagens** | Ligado, Desligado | Ligado | os seus chats e o que eles delegam entram no quadro, nas contagens, na página do projeto, na tabela, no CSV e no resumo do dia ([Quadro](../guias/app/quadro.md#chats)) |
 | **Falhas na Revisão** | Nenhuma, As de hoje, Últimos 7 dias | As de hoje | quais tarefas que falharam a janela [Revisão](../guias/app/revisao.md) lista |
@@ -334,7 +334,6 @@ A seção **Integrações** agrupa as preferências de repositórios e work item
 | **Encurtar os títulos dos work items** | Ligado, Desligado | Ligado | ver [Janela Work items](../guias/integracoes/github.md#janela-work-items) |
 | **Tags que indicam bloqueio** | texto, separado por vírgula | `blocked, bloqueado, bloqueada, impedido, impedida` | destaca o item na janela Work items; vale também a tag que começa com uma delas (`bloqueado-externo`) |
 | Provedores **(daemon)** | | | ver [GitHub](../guias/integracoes/github.md) e [Azure DevOps](../guias/integracoes/azure-devops.md) |
-| code-index **(daemon)** | | | ver [code-index](../guias/integracoes/code-index.md) |
 
 ## Tokens da API
 
@@ -420,9 +419,9 @@ deles leva a **Configurar**.
   não sabe) e um link de ajuda para a página do assunto. Caminhos e endereços têm botão de copiar.
   - **CLIs e ferramentas**: cada CLI de agent (`GET /api/agents`) com o estado, a origem (`AV_*_BIN` ou o
     nome padrão no PATH), o caminho pedido, o caminho encontrado e a versão, com **Verificar ... novamente**
-    também quando a CLI não foi encontrada e o link **Como instalar**; `gh`, `az`, o editor e o ai-memory
-    (opcional) pelo `GET /api/system/tools`, com origem e caminhos. Para o ai-memory, **Verificar conexão**
-    consulta [versão e servidor](../guias/integracoes/ai-memory.md#verificar-a-conexão) a pedido.
+    também quando a CLI não foi encontrada e o link **Como instalar**; as CLIs dos
+    plugins oficiais (`gh`, `az` e, opcionais, `ai-memory` e `code-index`) e o editor pelo `GET /api/system/tools`, com origem,
+    caminhos, versão e login.
     O grupo também mostra o MCP e a skill do agent-vision em cada CLI.
   - **Daemon e armazenamento**: endereço, processo, ciclo de vida (no app desktop), início, banco e
     tamanho, worktrees, skills, clientes conectados e atualizações perdidas.

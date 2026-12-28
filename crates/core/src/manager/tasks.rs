@@ -261,8 +261,6 @@ impl Manager {
             timeout_secs: None,
             chat: false,
             chat_kind: Default::default(),
-            code_index: false,
-            ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
             connections: None,
@@ -493,8 +491,6 @@ impl Manager {
                 });
             }
             spec.delegates_to = Some(preset.delegates_to);
-            spec.code_index = preset.code_index;
-            spec.ai_memory = preset.ai_memory;
             spec.mcp_servers = preset.mcp_servers;
             spec.plugin_tools = preset.plugin_tools;
         } else if spec.mcp_servers.iter().any(|s| s.token_env.is_some()) {

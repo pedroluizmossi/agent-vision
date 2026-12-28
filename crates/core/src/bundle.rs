@@ -293,8 +293,6 @@ pub fn export(mgr: &Manager) -> Result<Bundle> {
                     // Ids não valem em outro banco: no arquivo, a referência a outro preset vai pelo nome.
                     instructions: crate::presets::swap_refs(&p.instructions, &presets, false),
                     delegates_to: Vec::new(),
-                    code_index: p.code_index,
-                    ai_memory: p.ai_memory,
                     mcp_servers: p.mcp_servers.clone(),
                     plugin_tools: p.plugin_tools.clone(),
                     connections: p.connections.clone(),
@@ -577,8 +575,6 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
             isolated: target.isolated,
             instructions,
             delegates_to: ids,
-            code_index: target.code_index,
-            ai_memory: target.ai_memory,
             mcp_servers: target.mcp_servers.clone(),
             plugin_tools: target.plugin_tools.clone(),
             connections: target.connections.clone(),

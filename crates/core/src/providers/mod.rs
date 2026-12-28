@@ -16,10 +16,11 @@ use std::pin::Pin;
 use std::sync::{Arc, RwLock};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use crate::integrations::{IntegrationError, ProviderId};
+use crate::integrations::{IntegrationError, ProjectRef, ProviderId};
 
+pub mod code;
 pub mod pulls;
 pub mod rules;
 
@@ -42,6 +43,8 @@ pub enum Capability {
     GitAuth,
     /// `account/test`: testar a conexão.
     Account,
+    /// `code/overview`: o que um índice de código sabe do repositório do projeto.
+    CodeInsights,
 }
 
 /// O que a fonte de itens tem além do básico.
@@ -100,6 +103,9 @@ pub struct ToolCheck {
     /// Conta logada, quando o serviço diz.
     pub account: Option<String>,
     pub error: Option<String>,
+    /// Faltar não é um problema: o serviço é do próprio usuário, e ele pode não usar.
+    #[serde(default)]
+    pub optional: bool,
 }
 
 /// Resultado de "Testar conexão".
@@ -110,6 +116,9 @@ pub struct ConnectionTest {
     pub account: Option<String>,
     /// Itens que a configuração encontrou, quando o provedor conta.
     pub items: Option<usize>,
+    /// Por onde ele fala e o que vale saber disso: o servidor em uso, um endereço sem criptografia.
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 /// Um provedor, como o app e o core o veem.
@@ -253,6 +262,16 @@ pub(crate) mod legacy {
     pub(crate) fn host() -> String {
         "github.com".into()
     }
+}
+
+/// O projeto como um provedor o recebe (`project` do contrato).
+pub fn project_value(project: &ProjectRef, remote: Option<&Remote>) -> Value {
+    json!({ "id": project.id, "path": project.path, "name": project.name, "remote": remote.map(remote_value) })
+}
+
+/// Um repositório como um provedor o recebe.
+pub fn remote_value(remote: &Remote) -> Value {
+    json!({ "provider": remote.provider, "host": remote.host, "owner": remote.owner, "repo": remote.repo })
 }
 
 /// O repositório que contém `path`, pelo remote: `origin`, depois `upstream`, depois o primeiro reconhecido. `None` fora

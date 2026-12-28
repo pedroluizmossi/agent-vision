@@ -116,16 +116,11 @@ struct Daemon {
     manager: Manager,
     app: axum::Router,
     hosts: Arc<Hosts>,
-    #[cfg(unix)]
     state: crate::AppState,
 }
 
 impl Daemon {
     fn new(options: HostOptions) -> Self {
-        Self::with_memory(options, None)
-    }
-
-    fn with_memory(options: HostOptions, ai_memory_bin: Option<PathBuf>) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let root = av_core::paths::canonicalize(tmp.path()).unwrap();
         // Uma CLI falsa que responde e sai: as tarefas vão do começo ao fim.
@@ -136,10 +131,10 @@ impl Daemon {
         std::fs::create_dir_all(root.join("projeto")).unwrap();
         let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, cli)].into()).unwrap();
         manager.add_project(root.join("projeto").to_str().unwrap(), None).unwrap();
-        let config = Config { db_path: root.join("agent-vision.db"), ai_memory_bin, ..Config::for_tests() };
-        let (app, hosts, _, _, _state) = crate::router_parts(manager.clone(), &config, crate::services_for(&manager, &config), options);
+        let config = Config { db_path: root.join("agent-vision.db"), ..Config::for_tests() };
+        let (app, hosts, _, _, state) = crate::router_parts(manager.clone(), &config, crate::services_for(&manager, &config), options);
         hosts.start();
-        Self { _tmp: tmp, root, manager, app, hosts, #[cfg(unix)] state: _state }
+        Self { _tmp: tmp, root, manager, app, hosts, state }
     }
 
     fn sandboxed() -> Self {
@@ -653,8 +648,6 @@ async fn ferramentas_por_preset_ou_por_concessao_explicita_sem_preset() {
             isolated: false,
             instructions: String::new(),
             delegates_to: Vec::new(),
-            code_index: false,
-            ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: vec!["exemplo".into()],
             connections: Vec::new(),
@@ -1077,98 +1070,157 @@ async fn diagnostico_de_plugin_desconhecido_e_404_e_reinstalar_oficial_e_409() {
     assert_eq!((status, body["code"].as_str()), (409, Some("plugin_already_installed")), "{body}");
 }
 
-#[cfg(unix)]
-#[tokio::test]
-async fn integracoes_oficiais_exigem_aprovacao_e_respeitam_revogacao() {
-    if !sandbox_ready() { return; }
-    let d = Daemon::sandboxed();
-    let ctx = json!({"preset_id":"p"});
-    for id in ["ai-memory", "code-index"] {
-        let (status, info) = d.call(Method::POST, &format!("/api/plugins/catalog/{id}/install"), None).await;
-        assert!((200..300).contains(&status), "{info}");
-        assert!(d.hosts.integration(id, Some(&ctx)).await.is_err());
-        d.enable(id).await;
-        assert!(d.hosts.integration(id, Some(&json!({}))).await.is_err());
-        let (_, plan) = d.hosts.integration(id, Some(&ctx)).await.unwrap();
-        assert_eq!(plan["transports"], json!(["server", "cli"]));
-        if id == "code-index" {
-            assert_eq!(plan["tools"][0]["name"], "search_code");
-        }
-        let file = d.root.join("plugins").join(id).join("README.md");
-        std::fs::write(&file, "mudou").unwrap();
-        assert!(d.hosts.integration(id, Some(&ctx)).await.is_err());
-        // Nem uma nova aprovação do pacote modificado dá acesso à ponte oficial.
-        d.enable(id).await;
-        assert!(d.hosts.integration(id, Some(&ctx)).await.is_err());
-        d.disable(id).await;
-        assert!(d.hosts.integration(id, Some(&ctx)).await.is_err());
-    }
-    d.hosts.shutdown().await;
+/// O ambiente dos oficiais com só estas variáveis.
+fn machine(vars: &[(&str, String)]) -> HostOptions {
+    let vars: Vec<(String, String)> = vars.iter().map(|(key, value)| ((*key).to_owned(), value.clone())).collect();
+    let env = move |name: &str| vars.iter().find(|(key, _)| key == name).map(|(_, value)| value.clone());
+    HostOptions { timings: fast(), env: Arc::new(env), ..HostOptions::default() }
 }
 
-#[cfg(unix)]
-#[tokio::test]
-async fn integracoes_oficiais_escopo_e_autonomia_na_tarefa() {
-    if !sandbox_ready() { return; }
-    let dir = tempfile::tempdir().unwrap();
-    let bin = av_fake_cli::sh(&dir.path().join("memoria"), r#"
+/// Uma CLI falsa do ai-memory: lista duas ferramentas e ecoa a pasta e os argumentos de cada chamada.
+fn fake_memory(dir: &Path) -> String {
+    let bin = av_fake_cli::sh(&dir.join("memoria"), r#"
+        if [ "$1" = doctor ]; then echo '{"server":"http://127.0.0.1:1","server_unreachable":false}'; exit 0; fi
         if [ "$#" = 1 ]; then
             echo '[{"name":"memory_query","inputSchema":{"type":"object"}},{"name":"memory_write_page","inputSchema":{"type":"object"}}]'
         else
             printf '%s|%s' "$PWD" "$3"
         fi
     "#);
-    let d = Daemon::with_memory(HostOptions { timings: fast(), ..HostOptions::default() }, Some(av_fake_cli::program(&bin)));
-    d.state.plugins.install_official(&d.manager, "ai-memory").unwrap();
-    d.enable("ai-memory").await;
-    let (status, _) = d.call(Method::PUT, "/api/plugins/ai-memory/config", Some(json!({"transport":"cli"}))).await;
+    av_fake_cli::program(&bin).to_str().unwrap().to_owned()
+}
+
+/// Sem pacote, sandbox nem aprovação, e sem um caminho próprio no Windows: o preset escolhe o plugin, também pelo campo antigo.
+#[tokio::test]
+async fn ai_memory_na_tarefa_segue_a_pasta_a_autonomia_e_o_projeto() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = Daemon::new(machine(&[("AV_AI_MEMORY_BIN", fake_memory(dir.path()))]));
+    let preset = |value: Value| d.manager.create_preset(serde_json::from_value(value).unwrap()).unwrap();
+    let reader = preset(json!({ "name": "Leitor", "agent": "claude_code", "autonomy": "read_only", "plugin_tools": ["ai-memory"] }));
+    let old = preset(json!({ "name": "Antigo", "agent": "claude_code", "ai_memory": true }));
+    let submit = |preset: &av_core::Preset| d.manager.submit(av_core::TaskSpec { autonomy: preset.autonomy, preset_id: Some(preset.id), ..d.task_spec(true) }).unwrap();
+    let (task, legacy) = (submit(&reader), submit(&old));
+    let toolbox = async |id| crate::mcp::sources(&d.state, id, None).await.toolbox().await.0;
+
+    let tools = toolbox(task.id).await;
+    let (query, write) = ("ai-memory__memory_query", "ai-memory__memory_write_page");
+    assert!(tools.skipped.iter().any(|s| s.tool.as_deref() == Some(write) && s.reason == "a tarefa só lê"), "{:?}", tools.skipped);
+    assert!(tools.call(write, &json!({})).await.is_none());
+    let result = tools.call(query, &json!({ "project": "alheio", "query": "oi" })).await.unwrap();
+    let folder = av_fake_cli::sh_path(Path::new(&task.spec.cwd));
+    assert_eq!(result["content"][0]["text"], format!("{folder}|{}", json!({ "query": "oi" })));
+    assert!(toolbox(legacy.id).await.tools.iter().any(|t| t["name"] == write), "o campo antigo ainda vale, e quem não é só leitura grava");
+
+    let (status, body) = d.call(Method::POST, "/api/providers/ai-memory/test", Some(json!({}))).await;
+    assert_eq!((status, body["note"].as_str()), (200, Some("CLI, com o servidor em http://127.0.0.1:1")), "{body}");
+
+    // Preso a outros projetos, ou desligado, o plugin não atende a tarefa, nem com o catálogo já lido.
+    let (status, _) = d.call(Method::PUT, "/api/plugins/ai-memory/extensions", Some(json!({ "only_listed_projects": true }))).await;
     assert_eq!(status, 200);
-    let preset = d.manager.create_preset(serde_json::from_value(json!({
-        "name":"Leitor", "agent":"claude_code", "autonomy":"read_only", "ai_memory":true,
-        "plugin_tools":["ai-memory"]
-    })).unwrap()).unwrap();
-    let (status, result) = d.call(Method::POST, "/api/plugins/ai-memory/probe", None).await;
-    assert_eq!(status, 200, "{result}");
-    assert_eq!(result, json!({"transport":"cli","tools":1}));
-    let task = d.manager.submit(av_core::TaskSpec { autonomy: av_core::Autonomy::ReadOnly, preset_id: Some(preset.id), ..d.task_spec(true) }).unwrap();
-    let (tools, _) = crate::mcp::sources(&d.state, task.id, None).await.toolbox().await;
-    assert!(tools.call("ai-memory__memory_write_page", &json!({})).await.is_none());
-    assert!(tools.skipped.iter().all(|entry| entry.source != "plugin:ai-memory"));
-    let query = "ai-memory__memory_query";
-    let result = tools.call(query, &json!({"project":"alheio","query":"oi"})).await.unwrap();
-    assert_eq!(result["content"][0]["text"], format!("{}|{}", task.spec.cwd, json!({"query":"oi"})));
-    let legacy = d.manager.create_preset(serde_json::from_value(json!({
-        "name":"Antigo", "agent":"claude_code", "ai_memory":true
-    })).unwrap()).unwrap();
-    let old = d.manager.submit(av_core::TaskSpec { preset_id: Some(legacy.id), ..d.task_spec(true) }).unwrap();
-    let (before, _) = crate::mcp::sources(&d.state, old.id, None).await.toolbox().await;
-    assert!(before.tools.iter().any(|t| t["name"] == query));
-    assert!(d.manager.get_task(old.id).unwrap().spec.plugin_tools.is_empty());
-    let (status, _) = d.call(Method::PUT, "/api/plugins/ai-memory/extensions", Some(json!({"only_listed_projects":true}))).await;
-    assert_eq!(status, 200);
-    let (after, _) = crate::mcp::sources(&d.state, old.id, None).await.toolbox().await;
-    assert!(after.tools.iter().all(|t| t["name"] != query));
+    assert!(toolbox(task.id).await.tools.iter().all(|t| t["name"] != query));
     d.disable("ai-memory").await;
     assert_eq!(tools.call(query, &json!({})).await.unwrap()["isError"], true);
     d.hosts.shutdown().await;
 }
 
-#[cfg(unix)]
+/// O servidor do índice: REST e MCP no mesmo endereço, só com o token certo.
+async fn fake_index() -> String {
+    use axum::Json;
+    use axum::response::IntoResponse;
+    let app = axum::Router::new().fallback(|request: axum::extract::Request| async move {
+        let authorized = request.headers().get("authorization").is_some_and(|v| v == "Bearer cix_teste");
+        let path = request.uri().to_string();
+        let body = axum::body::to_bytes(request.into_body(), usize::MAX).await.unwrap();
+        let message: Value = serde_json::from_slice(&body).unwrap_or_default();
+        if !authorized {
+            return axum::http::StatusCode::UNAUTHORIZED.into_response();
+        }
+        let reply = match (path.as_str(), message["method"].as_str()) {
+            ("/mcp", Some("initialize")) => json!({ "jsonrpc": "2.0", "id": message["id"], "result": { "instructions": "Use search_code." } }),
+            ("/mcp", Some("tools/list")) => json!({ "jsonrpc": "2.0", "id": message["id"], "result": { "tools": [{ "name": "search_code" }] } }),
+            ("/mcp", _) => json!({ "jsonrpc": "2.0", "id": message["id"], "result": { "content": [{ "type": "text", "text": message["params"]["arguments"]["query"] }] } }),
+            ("/api/v1/repos?name=app&org=dono", _) => json!([{ "name": "dono__app", "kind": "code", "status": "indexed", "commit": "abc1234", "source": "git@github.com:dono/app.git" }]),
+            (path, _) if path.ends_with("/docs") => return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+            (path, _) if path.ends_with("/dependencies") => json!({ "used_by": [{ "repo": "dono__outro", "libs": [] }] }),
+            _ => return axum::http::StatusCode::NOT_FOUND.into_response(),
+        };
+        Json(reply).into_response()
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    url
+}
+
 #[tokio::test]
-#[ignore = "requer uma instalação local do code-index no PATH ou CODE_INDEX_BIN"]
-async fn plugin_code_index_sonda_a_cli_instalada() {
-    if !sandbox_ready() { return; }
-    let d = Daemon::sandboxed();
-    d.state.plugins.install_official(&d.manager, "code-index").unwrap();
-    d.enable("code-index").await;
-    let (status, _) = d.call(Method::PUT, "/api/plugins/code-index/config", Some(json!({"transport":"cli"}))).await;
+async fn code_index_atende_a_visao_do_projeto_a_ajuda_e_os_workflows() {
+    let vars = |token: &str, url: &str| [("CODE_INDEX_URL", url.to_owned()), ("CODE_INDEX_TOKEN", token.to_owned()), ("CODE_INDEX_CREDENTIALS", "/nao/existe".to_owned())];
+    let d = Daemon::new(machine(&vars("cix_teste", &fake_index().await)));
+    let project = d.manager.projects().unwrap()[0].id;
+    let code = format!("/api/projects/{project}/code");
+    let git = git2::Repository::init(d.root.join("projeto")).unwrap();
+    assert_eq!(d.call(Method::GET, &code, None).await.1["status"], "no_remote");
+    git.remote("origin", "https://github.com/dono/app.git").unwrap();
+    let other = d.root.join("outro");
+    git2::Repository::init(&other).unwrap().remote("origin", "https://github.com/dono/outro.git").unwrap();
+    let other = d.manager.add_project(other.to_str().unwrap(), None).unwrap();
+
+    let (status, found) = d.call(Method::GET, &code, None).await;
+    assert_eq!((status, &found["status"], &found["provider"]), (200, &json!("indexed"), &json!("Code Index")), "{found}");
+    assert_eq!((&found["repo"]["name"], &found["partial"]), (&json!("dono__app"), &json!(["docs"])));
+    assert_eq!(found["used_by"][0]["project_id"], json!(other.id), "ligado ao projeto daqui");
+    assert!(!found.to_string().contains("cix_teste"));
+
+    let (status, help) = d.call(Method::POST, "/api/help/assistant", None).await;
+    assert_eq!((status, &help["preset"]["plugin_tools"]), (200, &json!(["code-index"])), "{help}");
+
+    let context = json!({ "workflow_run": "r", "project_id": project, "preset_id": null });
+    let reply = d.hosts.call_tool("code-index", "search_code", &json!({ "query": "login" }), &context).await.unwrap();
+    assert_eq!(reply["content"][0]["text"], "login");
+    let listed = d.hosts.workflow_tools(Some(project)).await;
+    let names: Vec<_> = listed.tools.iter().filter_map(|t| t["name"].as_str()).collect();
+    assert!(names.contains(&"code-index__search_code") && names.contains(&"github__comment"), "{names:?}");
+    assert!(names.iter().all(|n| !n.starts_with("ai-memory")) && listed.skipped.is_empty(), "o que não está na máquina não é falha");
+
+    let (status, _) = d.call(Method::PUT, "/api/plugins/code-index/config", Some(json!({ "transport": "cli" }))).await;
     assert_eq!(status, 200);
-    let (status, result) = d.call(Method::POST, "/api/plugins/code-index/probe", None).await;
-    assert_eq!(status, 200, "{result}");
-    assert_eq!(result, json!({"transport":"cli","tools":6}));
-    let project = d.manager.project_for_dir(d.root.join("projeto").to_str().unwrap()).unwrap().unwrap();
-    let (_, overview) = d.call(Method::GET, &format!("/api/projects/{}/code-index",project.id), None).await;
-    assert_eq!(overview["status"], "disabled");
+    assert_eq!(d.call(Method::GET, &code, None).await.1["status"], "disabled", "a CLI não tem a visão");
+    d.disable("code-index").await;
+    assert_eq!(d.call(Method::GET, &code, None).await.1["status"], "disabled");
+    d.hosts.shutdown().await;
+
+    let d = Daemon::new(machine(&[]));
+    git2::Repository::init(d.root.join("projeto")).unwrap().remote("origin", "https://github.com/dono/app.git").unwrap();
+    let project = d.manager.projects().unwrap()[0].id;
+    let (_, body) = d.call(Method::GET, &format!("/api/projects/{project}/code"), None).await;
+    assert_eq!((&body["status"], body["problem"].as_str().is_some_and(|p| p.contains("code-index login"))), (&json!("not_configured"), true), "{body}");
+    d.hosts.shutdown().await;
+}
+
+/// Um passo de workflow comenta na issue do repositório do projeto, com o login do daemon e sem deixar um segredo sair.
+#[tokio::test]
+async fn ferramenta_do_github_num_workflow_comenta_no_repositorio_do_projeto() {
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let seen = sent.clone();
+    let http: crate::plugins::http::Sender = Arc::new(move |call| {
+        let auth = call.headers.iter().any(|(name, value)| name == "authorization" && value == "segredo");
+        seen.lock().unwrap().push((call.method.to_string(), call.url.to_string(), auth, String::from_utf8(call.body.unwrap_or_default()).unwrap()));
+        Box::pin(async { Ok(crate::plugins::http::Answer { status: 201, body: b"{}".to_vec() }) })
+    });
+    let d = Daemon::new(HostOptions { http, login: Some("segredo"), ..machine(&[]) });
+    git2::Repository::init(d.root.join("projeto")).unwrap().remote("origin", "git@github.com:dono/app.git").unwrap();
+    let project = d.manager.projects().unwrap()[0].id;
+    let context = json!({ "workflow_run": "r", "project_id": project, "preset_id": null });
+    let args = json!({ "number": 7, "body": "token ghp_abcdefghijklmnopqrstuvwxyz0123456789" });
+    let reply = d.hosts.call_tool("github", "comment", &args, &context).await.unwrap();
+    assert_eq!(reply["isError"], false, "{reply}");
+    let sent = sent.lock().unwrap().clone();
+    assert_eq!((sent[0].0.as_str(), sent[0].1.as_str(), sent[0].2), ("POST", "https://api.github.com/repos/dono/app/issues/7/comments", true));
+    assert!(!sent[0].3.contains("ghp_"), "{}", sent[0].3);
+
+    let read_only = json!({ "project_id": project, "preset_id": "p", "autonomy": "read_only" });
+    let catalog = d.hosts.tool_catalog("github", &read_only).await.unwrap();
+    assert!(catalog.tools.iter().all(|t| t["name"] != "comment") && catalog.tools.iter().any(|t| t["name"] == "issue_get"));
     d.hosts.shutdown().await;
 }
 
@@ -1203,7 +1255,8 @@ async fn workflow_chama_a_ferramenta_de_um_plugin() {
     // O editor vê o que dá para chamar e, do que não dá, o motivo.
     let project = d.manager.projects().unwrap()[0].id;
     let (status, listed) = d.call(Method::GET, &format!("/api/workflow-tools?project={project}"), None).await;
-    assert_eq!((status, &listed["tools"], &listed["skipped"][0]["source"]), (200, &json!([]), &json!("plugin:exemplo")), "{listed}");
+    let from_example = |list: &Value| list.as_array().unwrap().iter().any(|t| t["name"].as_str().is_some_and(|n| n.starts_with("exemplo__")));
+    assert_eq!((status, from_example(&listed["tools"]), &listed["skipped"][0]["source"]), (200, false, &json!("plugin:exemplo")), "{listed}");
 
     let refused = run(&d).await;
     assert_eq!(refused.run.status, WorkflowRunStatus::Failed);

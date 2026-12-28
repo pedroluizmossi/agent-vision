@@ -78,6 +78,8 @@ pub mod codes {
     pub const CONFLICT: i64 = 409;
     /// O serviço existe, mas o recurso está desligado nele (as issues de um repositório).
     pub const DISABLED: i64 = 410;
+    /// Falta o servidor, o programa ou o login do serviço nesta máquina.
+    pub const NOT_CONFIGURED: i64 = 412;
 }
 
 /// Prazo de um pedido `api` (o da ponte é 330 s; folga para a resposta chegar).
@@ -563,7 +565,9 @@ impl Context {
         serde_json::from_value(self.request("api", params)?).map_err(|e| Error::with_code(codes::INTERNAL, format!("resposta da ponte fora do formato: {e}")))
     }
 
-    fn request(&self, method: &str, params: Value) -> Result<Value, Error> {
+    /// Um pedido ao daemon pelo nome do método, para o que não tem função própria aqui. O que o plugin não pode pedir volta com
+    /// [`codes::REFUSED`] ou [`codes::METHOD_NOT_FOUND`].
+    pub fn request(&self, method: &str, params: Value) -> Result<Value, Error> {
         let id = self.shared.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = channel();
         {

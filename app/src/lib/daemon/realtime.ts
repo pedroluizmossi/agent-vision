@@ -338,7 +338,6 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "service_suggestions_changed") void invalidateServiceSuggestions(qc, bus.data.project_id);
         else if (bus.kind === "plugins_changed") {
           void qc.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
-          void qc.invalidateQueries({ queryKey: keys.codeIndexSettings });
           invalidateProviders(qc);
         }
         else if (bus.kind === "workflows_changed") void qc.invalidateQueries({ queryKey: WORKFLOWS_KEY });

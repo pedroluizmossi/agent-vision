@@ -7,9 +7,9 @@ import {
   BookOpenIcon, ChevronDownIcon, DatabaseIcon, ExternalLinkIcon, FileCodeIcon, PackageIcon, RefreshCwIcon, SendIcon, ShieldAlertIcon,
   UsersIcon, WrenchIcon,
 } from "lucide-react";
-import type { CodeIndexOverview, Project } from "@/api";
+import type { CodeOverview, Project } from "@/api";
 import { lineReference } from "@/lib/ask-agent";
-import { drift, outdatedPrompt, useProjectCodeIndex, vulnPrompt } from "@/lib/code-index";
+import { drift, outdatedPrompt, useProjectCode, vulnPrompt } from "@/lib/project-code";
 import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { relative } from "@/lib/format";
@@ -22,39 +22,39 @@ const VULNS_VISIBLE = 4;
 const LONG_SUMMARY = 240;
 
 /**
- * O que o code-index sabe do repositório do projeto. Só aparece com a integração configurada
- * (Configurações → Code Index) e o projeto com remote do GitHub ou do Azure DevOps.
+ * O que um índice de código sabe do repositório do projeto. Só aparece com um plugin que o conheça ligado e configurado
+ * (Configurações → Plugins) e o projeto com o remote de um provedor.
  * Tudo o que vem do índice é mostrado como texto: resumos e títulos não são confiáveis.
  */
-export function ProjectCodeIndex({ project }: { project: Project }) {
+export function ProjectCode({ project }: { project: Project }) {
   const { t } = useTranslation();
-  const index = useProjectCodeIndex(project.id);
+  const index = useProjectCode(project.id);
   const data = index.data;
 
   if (index.isPending) {
-    return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("codeIndex.loading")}</p>;
+    return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("projectCode.loading")}</p>;
   }
   if (index.isError) {
     return (
-      <section aria-labelledby="pv-code-index" className="flex flex-wrap items-center gap-2 text-sm">
-        <h2 id="pv-code-index" className="font-medium">{t("codeIndex.title")}</h2>
-        <p role="alert" className="text-failed">{t("codeIndex.error", { message: index.error.message })}</p>
+      <section aria-labelledby="pv-project-code" className="flex flex-wrap items-center gap-2 text-sm">
+        <h2 id="pv-project-code" className="font-medium">{t("projectCode.title")}</h2>
+        <p role="alert" className="text-failed">{t("projectCode.error", { message: index.error.message })}</p>
         <Button onClick={() => index.refresh.mutate()} disabled={index.refresh.isPending}>
-          <RefreshCwIcon aria-hidden /> {t("codeIndex.retry")}
+          <RefreshCwIcon aria-hidden /> {t("projectCode.retry")}
         </Button>
       </section>
     );
   }
   if (!data || data.status === "disabled" || data.status === "not_configured" || data.status === "no_remote") return null;
   if (data.status === "not_indexed") {
-    return <p className="text-muted-fg text-sm">{t("codeIndex.notIndexed", { remote: data.remote })}</p>;
+    return <p className="text-muted-fg text-sm">{t("projectCode.notIndexed", { remote: data.remote, provider: data.provider })}</p>;
   }
   return <Overview project={project} overview={data} refreshing={index.refresh.isPending} onRefresh={() => index.refresh.mutate()} refreshError={index.refresh.error?.message ?? null} />;
 }
 
 function Overview({ project, overview, refreshing, onRefresh, refreshError }: {
   project: Project;
-  overview: CodeIndexOverview;
+  overview: CodeOverview;
   refreshing: boolean;
   onRefresh: () => void;
   refreshError: string | null;
@@ -65,29 +65,29 @@ function Overview({ project, overview, refreshing, onRefresh, refreshError }: {
   const delegate = (prompt: string) => runAction("tasks.delegate", { kind: "prefill", prompt, cwd: project.path });
 
   return (
-    <section aria-labelledby="pv-code-index" className="border-line flex flex-col gap-4 rounded-lg border p-4">
+    <section aria-labelledby="pv-project-code" className="border-line flex flex-col gap-4 rounded-lg border p-4">
       <header className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1.5">
           <div className="flex min-w-0 items-center gap-2">
-            <h2 id="pv-code-index" className="flex shrink-0 items-center gap-2 text-sm font-medium">
-              <DatabaseIcon aria-hidden className="text-muted-fg size-4" /> {t("codeIndex.title")}
+            <h2 id="pv-project-code" className="flex shrink-0 items-center gap-2 text-sm font-medium">
+              <DatabaseIcon aria-hidden className="text-muted-fg size-4" /> {overview.provider}
             </h2>
             <span className="text-muted-fg truncate font-mono text-xs">{repo.display_name}</span>
           </div>
           <Meta overview={overview} />
         </div>
-        <Button aria-label={t("codeIndex.refresh")} title={t("codeIndex.refresh")} onClick={onRefresh} disabled={refreshing}
+        <Button aria-label={t("projectCode.refresh")} title={t("projectCode.refresh")} onClick={onRefresh} disabled={refreshing}
           className="shrink-0 border-transparent bg-transparent">
           <RefreshCwIcon aria-hidden className={cx(refreshing && "animate-spin")} />
         </Button>
       </header>
-      {refreshError && <p role="alert" className="text-failed text-sm">{t("codeIndex.error", { message: refreshError })}</p>}
+      {refreshError && <p role="alert" className="text-failed text-sm">{t("projectCode.error", { message: refreshError })}</p>}
 
       <Summary text={repo.summary} />
 
       <div className="grid gap-3 md:grid-cols-3">
-        <Panel icon={<FileCodeIcon aria-hidden />} title={t("codeIndex.start")} labelId="pv-ci-start"
-          hint={overview.central_files.length > 0 ? t("codeIndex.startHint") : undefined}>
+        <Panel icon={<FileCodeIcon aria-hidden />} title={t("projectCode.start")} labelId="pv-ci-start"
+          hint={overview.central_files.length > 0 ? t("projectCode.startHint") : undefined}>
           {overview.central_files.length > 0 ? (
             <ul className="-mx-1.5 flex flex-col">
               {overview.central_files.map((f) => {
@@ -97,12 +97,12 @@ function Overview({ project, overview, refreshing, onRefresh, refreshError }: {
                     <button
                       type="button"
                       title={f.symbol ? `${f.path}\n${f.symbol}` : f.path}
-                      aria-label={t("codeIndex.askFile", { path: f.path })}
+                      aria-label={t("projectCode.askFile", { path: f.path })}
                       className="hover:bg-muted flex w-full min-w-0 items-center gap-2 rounded px-1.5 py-1 text-start"
                       onClick={() => delegate(`${t("taskFiles.askHeader", { reference })}\n\n`)}
                     >
                       <span className="min-w-0 flex-1 truncate font-mono text-xs">{basenameOf(f.path)}</span>
-                      <span className="text-muted-fg shrink-0 text-xs tabular-nums">{t("codeIndex.callers", { count: f.callers })}</span>
+                      <span className="text-muted-fg shrink-0 text-xs tabular-nums">{t("projectCode.callers", { count: f.callers })}</span>
                     </button>
                   </li>
                 );
@@ -113,17 +113,17 @@ function Overview({ project, overview, refreshing, onRefresh, refreshError }: {
               {overview.entrypoints.map((path) => <li key={path} className="truncate" title={path}>{path}</li>)}
             </ul>
           ) : (
-            <Empty>{t("codeIndex.noCentral")}</Empty>
+            <Empty>{t("projectCode.noCentral")}</Empty>
           )}
         </Panel>
 
-        <Panel icon={<BookOpenIcon aria-hidden />} title={t("codeIndex.docs")} labelId="pv-ci-docs"
+        <Panel icon={<BookOpenIcon aria-hidden />} title={t("projectCode.docs")} labelId="pv-ci-docs"
           footer={[
-            overview.docs_total > overview.docs.length && t("codeIndex.moreDocs", { count: overview.docs_total - overview.docs.length }),
-            overview.api_pages > 0 && t("codeIndex.apiPages", { count: overview.api_pages }),
+            overview.docs_total > overview.docs.length && t("projectCode.moreDocs", { count: overview.docs_total - overview.docs.length }),
+            overview.api_pages > 0 && t("projectCode.apiPages", { count: overview.api_pages }),
           ]}>
           {overview.docs.length === 0 && overview.api_pages === 0 ? (
-            <Empty>{t("codeIndex.noDocs")}</Empty>
+            <Empty>{t("projectCode.noDocs")}</Empty>
           ) : (
             <ul className="flex flex-col gap-1 text-sm">
               {overview.docs.map((doc) => {
@@ -143,13 +143,13 @@ function Overview({ project, overview, refreshing, onRefresh, refreshError }: {
           )}
         </Panel>
 
-        <Panel icon={<UsersIcon aria-hidden />} title={t("codeIndex.usedBy")} labelId="pv-ci-used-by"
+        <Panel icon={<UsersIcon aria-hidden />} title={t("projectCode.usedBy")} labelId="pv-ci-used-by"
           footer={[
-            overview.used_by_total > overview.used_by.length && t("codeIndex.moreUsedBy", { count: overview.used_by_total - overview.used_by.length }),
-            overview.uses > 0 && t("codeIndex.uses", { count: overview.uses }),
+            overview.used_by_total > overview.used_by.length && t("projectCode.moreUsedBy", { count: overview.used_by_total - overview.used_by.length }),
+            overview.uses > 0 && t("projectCode.uses", { count: overview.uses }),
           ]}>
           {overview.used_by.length === 0 ? (
-            <Empty>{t("codeIndex.usedByNone")}</Empty>
+            <Empty>{t("projectCode.usedByNone")}</Empty>
           ) : (
             <ul className="flex flex-col gap-1.5">
               {overview.used_by.map((d) => {
@@ -157,7 +157,7 @@ function Overview({ project, overview, refreshing, onRefresh, refreshError }: {
                 return (
                   <li key={d.name} className="flex min-w-0 flex-col">
                     {d.project_id ? (
-                      <Link to="/projects/$projectId" params={{ projectId: d.project_id }} title={t("codeIndex.openProject", { name: d.project_name })}
+                      <Link to="/projects/$projectId" params={{ projectId: d.project_id }} title={t("projectCode.openProject", { name: d.project_name })}
                         className="hover:text-primary truncate font-mono text-xs no-underline hover:underline">
                         {d.display_name}
                       </Link>
@@ -167,8 +167,8 @@ function Overview({ project, overview, refreshing, onRefresh, refreshError }: {
                     {lib && (
                       <span className={cx("truncate text-xs", lib.behind ? "text-queued" : "text-muted-fg")} title={lib.lib}>
                         {lib.behind && lib.latest
-                          ? t("codeIndex.dependentBehind", { version: lib.version ?? "?", latest: lib.latest })
-                          : t("codeIndex.dependentUses", { version: lib.version ?? "?" })}
+                          ? t("projectCode.dependentBehind", { version: lib.version ?? "?", latest: lib.latest })
+                          : t("projectCode.dependentUses", { version: lib.version ?? "?" })}
                       </span>
                     )}
                   </li>
@@ -186,7 +186,7 @@ function Overview({ project, overview, refreshing, onRefresh, refreshError }: {
 
       {overview.partial.length > 0 && (
         <p className="text-muted-fg text-xs">
-          {t("codeIndex.partial", { sections: overview.partial.map((s) => t(`codeIndex.section.${s}`, { defaultValue: s })).join(", ") })}
+          {t("projectCode.partial", { sections: overview.partial.map((s) => t(`projectCode.section.${s}`, { defaultValue: s })).join(", ") })}
         </p>
       )}
     </section>
@@ -194,28 +194,28 @@ function Overview({ project, overview, refreshing, onRefresh, refreshError }: {
 }
 
 /** Dono no DDD, camada, linguagem, commit indexado e onde o HEAD local está em relação a ele. */
-function Meta({ overview }: { overview: CodeIndexOverview }) {
+function Meta({ overview }: { overview: CodeOverview }) {
   const { t } = useTranslation();
   const { repo, local } = overview;
   const position = drift(overview);
   const driftText = {
-    same: t("codeIndex.drift.same"),
-    ahead: t("codeIndex.drift.ahead", { count: local?.ahead ?? 0 }),
-    behind: t("codeIndex.drift.behind", { count: local?.behind ?? 0 }),
-    diverged: t("codeIndex.drift.diverged", { ahead: local?.ahead ?? 0, behind: local?.behind ?? 0 }),
-    unknown: t("codeIndex.drift.unknown"),
+    same: t("projectCode.drift.same"),
+    ahead: t("projectCode.drift.ahead", { count: local?.ahead ?? 0 }),
+    behind: t("projectCode.drift.behind", { count: local?.behind ?? 0 }),
+    diverged: t("projectCode.drift.diverged", { ahead: local?.ahead ?? 0, behind: local?.behind ?? 0 }),
+    unknown: t("projectCode.drift.unknown"),
   }[position];
   const facts = [
     repo.layer,
     repo.language,
-    repo.files > 0 ? t("codeIndex.files", { count: repo.files }) : null,
-    repo.commit ? t("codeIndex.indexedAt", { commit: repo.commit.slice(0, 7), when: repo.indexed_at ? relative(repo.indexed_at, Date.now()) : "" }) : null,
+    repo.files > 0 ? t("projectCode.files", { count: repo.files }) : null,
+    repo.commit ? t("projectCode.indexedAt", { commit: repo.commit.slice(0, 7), when: repo.indexed_at ? relative(repo.indexed_at, Date.now()) : "" }) : null,
   ].filter((f): f is string => !!f);
 
   return (
     <div className="flex flex-col gap-1.5 text-xs">
       {repo.owners.length > 0 && (
-        <ul aria-label={t("codeIndex.owners")} className="flex flex-wrap gap-1">
+        <ul aria-label={t("projectCode.owners")} className="flex flex-wrap gap-1">
           {repo.owners.map((owner) => (
             <li key={owner} className="bg-muted rounded-pill px-2 py-0.5 font-mono">{owner}</li>
           ))}
@@ -238,7 +238,7 @@ function Meta({ overview }: { overview: CodeIndexOverview }) {
           </span>
         )}
         {repo.card_stale && (
-          <span className="bg-queued/15 text-queued rounded-pill px-2 py-0.5">{t("codeIndex.cardStale")}</span>
+          <span className="bg-queued/15 text-queued rounded-pill px-2 py-0.5">{t("projectCode.cardStale")}</span>
         )}
       </p>
     </div>
@@ -248,14 +248,14 @@ function Meta({ overview }: { overview: CodeIndexOverview }) {
 function Summary({ text }: { text: string | null }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  if (!text) return <p className="text-muted-fg text-sm">{t("codeIndex.summaryMissing")}</p>;
+  if (!text) return <p className="text-muted-fg text-sm">{t("projectCode.summaryMissing")}</p>;
   const long = text.length > LONG_SUMMARY;
   return (
     <div className="flex flex-col items-start gap-1">
       <p className={cx("text-sm leading-relaxed whitespace-pre-line", long && !open && "line-clamp-3")}>{text}</p>
       {long && (
         <button type="button" className="text-muted-fg hover:text-fg text-xs" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? t("codeIndex.showLess") : t("codeIndex.showMore")}
+          {open ? t("projectCode.showLess") : t("projectCode.showMore")}
         </button>
       )}
     </div>
@@ -308,7 +308,7 @@ const levelOf = (worst: string | null): Level | null => {
   return LEVELS.find((l) => l === level) ?? null;
 };
 
-function Vulnerabilities({ overview, onDelegate }: { overview: CodeIndexOverview; onDelegate: (prompt: string) => void }) {
+function Vulnerabilities({ overview, onDelegate }: { overview: CodeOverview; onDelegate: (prompt: string) => void }) {
   const { t } = useTranslation();
   const [showAll, setShowAll] = useState(false);
   const vulns = overview.vulnerabilities;
@@ -323,13 +323,13 @@ function Vulnerabilities({ overview, onDelegate }: { overview: CodeIndexOverview
     <section aria-labelledby="pv-ci-vulns" className="border-line flex flex-col gap-3 rounded-md border p-3">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h3 id="pv-ci-vulns" className="flex items-center gap-1.5 text-sm font-medium">
-          <ShieldAlertIcon aria-hidden className={cx("size-3.5", clean ? "text-muted-fg" : "text-failed")} /> {t("codeIndex.vulns")}
+          <ShieldAlertIcon aria-hidden className={cx("size-3.5", clean ? "text-muted-fg" : "text-failed")} /> {t("projectCode.vulns")}
         </h3>
         {!clean && (
-          <ul aria-label={t("codeIndex.vulnsBySeverity")} className="flex flex-wrap gap-1.5 text-xs">
+          <ul aria-label={t("projectCode.vulnsBySeverity")} className="flex flex-wrap gap-1.5 text-xs">
             {LEVELS.filter((l) => totals[l] > 0).map((l) => (
               <li key={l} className={cx("rounded-pill px-2 py-0.5 tabular-nums", LEVEL_STYLE[l])}>
-                {t(`codeIndex.severity.${l}`, { count: totals[l] })}
+                {t(`projectCode.severity.${l}`, { count: totals[l] })}
               </li>
             ))}
           </ul>
@@ -337,22 +337,22 @@ function Vulnerabilities({ overview, onDelegate }: { overview: CodeIndexOverview
         <div className="ms-auto flex flex-wrap gap-2">
           {tracker && (
             <Button className="border-transparent bg-transparent" onClick={() => void openExternal(tracker.href)}>
-              <ExternalLinkIcon aria-hidden /> {t("codeIndex.openTracker")}
+              <ExternalLinkIcon aria-hidden /> {t("projectCode.openTracker")}
             </Button>
           )}
           {vulns.libs.length > 0 && (
             <Button onClick={() => onDelegate(vulnPrompt(overview.repo.display_name, vulns, {
-              intro: (repo) => t("codeIndex.fixIntro", { repo }),
-              instructions: t("codeIndex.fixInstructions"),
+              intro: (repo) => t("projectCode.fixIntro", { repo }),
+              instructions: t("projectCode.fixInstructions"),
             }))}>
-              <WrenchIcon aria-hidden /> {t("codeIndex.delegateFix")}
+              <WrenchIcon aria-hidden /> {t("projectCode.delegateFix")}
             </Button>
           )}
         </div>
       </header>
 
       {clean ? (
-        <Empty>{t("codeIndex.vulnsNone")}</Empty>
+        <Empty>{t("projectCode.vulnsNone")}</Empty>
       ) : (
         <Collapsible open={showAll} onOpenChange={setShowAll}>
           <ul className="flex flex-col">
@@ -367,7 +367,7 @@ function Vulnerabilities({ overview, onDelegate }: { overview: CodeIndexOverview
               </CollapsiblePanel>
               <CollapsibleTrigger className="text-muted-fg hover:text-fg mt-1 h-auto gap-1 border-0 bg-transparent px-0 text-xs">
                 <ChevronDownIcon aria-hidden className={cx("size-3.5 transition-transform", showAll && "rotate-180")} />
-                {showAll ? t("codeIndex.showFewerVulns") : t("codeIndex.showAllVulns", { count: vulns.libs.length })}
+                {showAll ? t("projectCode.showFewerVulns") : t("projectCode.showAllVulns", { count: vulns.libs.length })}
               </CollapsibleTrigger>
             </>
           )}
@@ -375,18 +375,18 @@ function Vulnerabilities({ overview, onDelegate }: { overview: CodeIndexOverview
       )}
 
       {vulns.stale && vulns.fetched_at && (
-        <p className="text-muted-fg text-xs">{t("codeIndex.vulnsStale", { when: relative(vulns.fetched_at, Date.now()) })}</p>
+        <p className="text-muted-fg text-xs">{t("projectCode.vulnsStale", { when: relative(vulns.fetched_at, Date.now()) })}</p>
       )}
     </section>
   );
 }
 
-function OutdatedLibs({ overview, onDelegate }: { overview: CodeIndexOverview; onDelegate: (prompt: string) => void }) {
+function OutdatedLibs({ overview, onDelegate }: { overview: CodeOverview; onDelegate: (prompt: string) => void }) {
   const { t } = useTranslation();
   const [showAll, setShowAll] = useState(false);
   const libs = overview.outdated;
   if (libs.length === 0) return null;
-  const row = (lib: CodeIndexOverview["outdated"][number]) => (
+  const row = (lib: CodeOverview["outdated"][number]) => (
     <li key={`${lib.repo}|${lib.lib}`} className="border-line grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-0.5 border-t py-1.5 first:border-t-0">
       <span className="min-w-0 truncate font-mono text-xs" title={lib.lib}>{lib.lib}</span>
       <span className="text-xs tabular-nums">
@@ -401,16 +401,16 @@ function OutdatedLibs({ overview, onDelegate }: { overview: CodeIndexOverview; o
     <section aria-labelledby="pv-ci-outdated" className="border-line flex flex-col gap-3 rounded-md border p-3">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h3 id="pv-ci-outdated" className="flex items-center gap-1.5 text-sm font-medium">
-          <PackageIcon aria-hidden className="text-queued size-3.5" /> {t("codeIndex.outdated")}
+          <PackageIcon aria-hidden className="text-queued size-3.5" /> {t("projectCode.outdated")}
         </h3>
         <span className="bg-queued/15 text-queued rounded-pill px-2 py-0.5 text-xs tabular-nums">
-          {t("codeIndex.outdatedCount", { count: libs.length })}
+          {t("projectCode.outdatedCount", { count: libs.length })}
         </span>
         <Button className="ms-auto" onClick={() => onDelegate(outdatedPrompt(overview.repo.display_name, libs, {
-          intro: (repo) => t("codeIndex.outdatedIntro", { repo }),
-          instructions: t("codeIndex.outdatedInstructions"),
+          intro: (repo) => t("projectCode.outdatedIntro", { repo }),
+          instructions: t("projectCode.outdatedInstructions"),
         }))}>
-          <SendIcon aria-hidden /> {t("codeIndex.delegateUpdate")}
+          <SendIcon aria-hidden /> {t("projectCode.delegateUpdate")}
         </Button>
       </header>
       <Collapsible open={showAll} onOpenChange={setShowAll}>
@@ -422,7 +422,7 @@ function OutdatedLibs({ overview, onDelegate }: { overview: CodeIndexOverview; o
             </CollapsiblePanel>
             <CollapsibleTrigger className="text-muted-fg hover:text-fg mt-1 h-auto gap-1 border-0 bg-transparent px-0 text-xs">
               <ChevronDownIcon aria-hidden className={cx("size-3.5 transition-transform", showAll && "rotate-180")} />
-              {showAll ? t("codeIndex.showFewerVulns") : t("codeIndex.showAllVulns", { count: libs.length })}
+              {showAll ? t("projectCode.showFewerVulns") : t("projectCode.showAllVulns", { count: libs.length })}
             </CollapsibleTrigger>
           </>
         )}
@@ -431,13 +431,13 @@ function OutdatedLibs({ overview, onDelegate }: { overview: CodeIndexOverview; o
   );
 }
 
-function VulnRow({ lib }: { lib: NonNullable<CodeIndexOverview["vulnerabilities"]>["libs"][number] }) {
+function VulnRow({ lib }: { lib: NonNullable<CodeOverview["vulnerabilities"]>["libs"][number] }) {
   const { t } = useTranslation();
   const level = levelOf(lib.worst);
   return (
     <li className="border-line grid grid-cols-[5.5rem_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5 border-t py-1.5 first:border-t-0 sm:grid-cols-[5.5rem_minmax(0,1fr)_auto]">
       <span className={cx("rounded-pill justify-self-start px-2 py-0.5 text-xs", level ? LEVEL_STYLE[level] : "bg-muted text-muted-fg")}>
-        {level ? t(`codeIndex.level.${level}`) : (lib.worst ?? "?")}
+        {level ? t(`projectCode.level.${level}`) : (lib.worst ?? "?")}
       </span>
       <span className="min-w-0 truncate font-mono text-xs" title={lib.lib}>
         {lib.lib}

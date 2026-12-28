@@ -75,8 +75,9 @@ terminaram bem.
 ## Usar um plugin num passo
 
 Acrescente um passo **Ferramenta de plugin** e escolha a ferramenta. O editor mostra um campo para cada argumento que ela
-descreve. A ferramenta só aparece se o plugin estiver ligado e puder ser usado sem preset
-([extensões](../../referencia/extensoes.md)); se não puder, o editor diz o motivo.
+descreve. As dos [plugins que vêm com o app](../plugins.md#os-que-já-vêm-com-o-app) já estão liberadas: `github__comment` comenta numa
+issue do projeto, por exemplo, sem gastar um agent. A de um plugin de fora só aparece se ele estiver ligado e puder ser usado sem
+preset ([extensões](../../referencia/extensoes.md)); se não puder, o editor diz o motivo.
 
 Um plugin também pode rodar e acompanhar workflows pela API, com os escopos `workflows:read` e `workflows:run`. Ele não
 grava um workflow nem responde uma confirmação.

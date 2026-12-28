@@ -224,7 +224,7 @@ resolvem por ele se a ação vale para o alvo, o que confirmar e quem executa.
 - **Quando não é ação.** Estado local da tela (expandir, ordenar, filtros, trocar de aba ou de passo, zoom,
   editar um campo, reler uma lista, cancelar, voltar ou confirmar dentro de um diálogo) e fluxos presos à tela
   (trazer um item para o planejamento, o vínculo externo no detalhe, a origem da tarefa, criar ou importar
-  pelo formulário da tela, a contagem e o apagar da limpeza, o prompt que o code-index monta para o Delegar)
+  pelo formulário da tela, a contagem e o apagar da limpeza, o prompt que a visão do código monta para o Delegar)
   são handlers comuns (`onClick`), sem passar pelo catálogo.
 - O `PluginActionHost` registra as contribuições autorizadas de paleta, tela e menu. O rótulo do plugin é
   texto puro, a chamada leva apenas o contexto da superfície aprovada e o daemon continua validando as

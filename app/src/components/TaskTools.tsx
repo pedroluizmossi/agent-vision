@@ -16,7 +16,7 @@ export function TaskTools({ task }: { task: Task }) {
   const state = useDetailOpen("tools", false);
   const { open } = state;
   const chosen = [...(task.connections ?? []), ...(task.skills ?? [])];
-  const any = chosen.length > 0 || task.code_index || task.ai_memory || (task.plugin_tools?.length ?? 0) > 0 || (task.mcp_servers?.length ?? 0) > 0;
+  const any = chosen.length > 0 || (task.plugin_tools?.length ?? 0) > 0 || (task.mcp_servers?.length ?? 0) > 0;
   const report = useTaskTools(task.id, any && open);
   if (!any) return null;
   const tools = report.data?.tools ?? [];

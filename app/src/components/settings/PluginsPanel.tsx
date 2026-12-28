@@ -18,7 +18,6 @@ import { type PluginInfo, type PluginManifest, type PluginRuntime, type PluginSt
 import { PluginCatalog } from "./PluginCatalog";
 import { PluginConfigForm } from "./PluginConfigForm";
 import { PluginExtensions } from "./PluginExtensions";
-import { CodeIndexSettings } from "@/components/CodeIndexSettings";
 import { cx } from "@/lib/cx";
 import { useSystem } from "@/lib/daemon";
 import { dateTime } from "@/lib/format";
@@ -129,7 +128,7 @@ function PluginCard({ plugin }: { plugin: PluginInfo }) {
   return (
     <RowMenu disabled={!manifest} items={<>
       {plugin.status === "enabled" ? <>
-        {!plugin.embedded && <MenuItem onSelect={() => toggle("extensions")}>{t("plugins.extensions")}</MenuItem>}
+        <MenuItem onSelect={() => toggle("extensions")}>{t("plugins.extensions")}</MenuItem>
         <ActionMenuItem id="plugins.restart" target={target}>{t("plugins.restart")}</ActionMenuItem>
       </> : <ActionMenuItem id="plugins.approve" target={target} />}
       {plugin.has_settings && <MenuItem onSelect={() => toggle("config")}>{t("plugins.settings")}</MenuItem>}
@@ -191,11 +190,9 @@ function PluginCard({ plugin }: { plugin: PluginInfo }) {
           {plugin.status === "enabled" ? (
             <>
               <ActionButton id="plugins.disable" target={target} />
-              {!plugin.embedded && (
-                <Button aria-expanded={open === "extensions"} onClick={() => toggle("extensions")}>
-                  <ShieldCheckIcon aria-hidden /> {t("plugins.extensions")}
-                </Button>
-              )}
+              <Button aria-expanded={open === "extensions"} onClick={() => toggle("extensions")}>
+                <ShieldCheckIcon aria-hidden /> {t("plugins.extensions")}
+              </Button>
               <ActionButton id="plugins.restart" target={target} />
             </>
           ) : (
@@ -215,9 +212,8 @@ function PluginCard({ plugin }: { plugin: PluginInfo }) {
         </div>
       )}
       {error && <p role="alert" className="text-failed text-sm">{error.message}</p>}
-      {open === "extensions" && plugin.status === "enabled" && <PluginExtensions id={plugin.id} suggestions={plugin.manifest?.contributes.actions} />}
+      {open === "extensions" && plugin.status === "enabled" && <PluginExtensions id={plugin.id} embedded={plugin.embedded} suggestions={plugin.manifest?.contributes.actions} />}
       {open === "config" && <PluginConfigForm id={plugin.id} name={name} active={plugin.status === "enabled"} provider={provider} />}
-      {open === "config" && plugin.id === "code-index" && plugin.status === "enabled" && <CodeIndexSettings />}
       {open === "logs" && <PluginLogs id={plugin.id} name={name} />}
     </li></RowMenu>
   );

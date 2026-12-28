@@ -92,8 +92,6 @@ fn preset(mgr: &Manager, name: &str, autonomy: Autonomy) -> av_core::Preset {
         isolated: true,
         instructions: "Escreva em português claro.".into(),
         delegates_to: Vec::new(),
-        code_index: false,
-        ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
         connections: Vec::new(),

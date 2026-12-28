@@ -1,9 +1,9 @@
 import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { RefreshCwIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { api, type AgentInfo, type BinarySource, type ToolBinary, type ToolCheck } from "@/api";
+import { type AgentInfo, type BinarySource, type ToolCheck } from "@/api";
 import { CopyButton } from "@/components/CopyButton";
 import { AgentChip } from "@/components/StatusBadge";
 import { FieldMeta, HelpLink } from "@/components/settings/system/SystemRow";
@@ -121,8 +121,8 @@ function BinaryLines({ binary, requested, source, env, path, optional }: {
 }
 
 /**
- * `gh`, `az`, o editor e o ai-memory como o daemon os enxerga: instalados, origem, versão e login. O assistente
- * de configuração mostra só `gh` e `az` (`editor` falso), com o título dele.
+ * As CLIs dos plugins oficiais (`gh`, `az`, `ai-memory`...) e o editor como o daemon os enxerga: instalados, origem, versão e
+ * login. O assistente de configuração mostra só `gh` e `az` (`editor` falso), com o título dele.
  */
 export function ToolsSection({ active, editor = true, title }: { active: boolean; editor?: boolean; title?: string }) {
   const { t } = useTranslation();
@@ -147,7 +147,7 @@ export function ToolsSection({ active, editor = true, title }: { active: boolean
         <p role="alert" className="text-failed text-sm">{t("settings.system.toolsError", { error: tools.error.message })}</p>
       ) : (
         <ul aria-labelledby={headingId} className="border-line divide-line flex flex-col divide-y rounded-lg border text-sm">
-          {tools.data.integrations.map((tool) => <IntegrationItem key={tool.provider} tool={tool} />)}
+          {tools.data.integrations.filter((tool) => !tool.optional).map((tool) => <IntegrationItem key={tool.provider} tool={tool} />)}
           {editor && (
             <ToolItem field="tool.editor" state={tools.data.editor.path ? "ok" : "missing"}
               title={<>{t("settings.system.toolEditor")} <code className="text-muted-fg font-mono text-xs">{tools.data.editor.command}</code></>}>
@@ -155,7 +155,7 @@ export function ToolsSection({ active, editor = true, title }: { active: boolean
                 env="AV_EDITOR" path={tools.data.editor.path} />
             </ToolItem>
           )}
-          {editor && tools.data.ai_memory && <AiMemoryItem key={tools.data.ai_memory.path} binary={tools.data.ai_memory} />}
+          {editor && tools.data.integrations.filter((tool) => tool.optional).map((tool) => <IntegrationItem key={tool.provider} tool={tool} />)}
         </ul>
       )}
     </section>
@@ -165,13 +165,16 @@ export function ToolsSection({ active, editor = true, title }: { active: boolean
 function IntegrationItem({ tool }: { tool: ToolCheck }) {
   const { t } = useTranslation();
   const ok = !!tool.path && !tool.error;
+  // O serviço é do próprio usuário: sem a CLI e sem a variável, ele só não o usa.
+  const optional = tool.optional && tool.source !== "env";
   // Fora do PATH e sem variável: não instalada, o que só importa para quem usa a integração.
-  const state: State = ok ? "ok" : !tool.path ? (tool.source === "env" ? "problem" : "missing") : "problem";
+  const state: State = ok ? "ok" : !tool.path ? (tool.source === "env" ? "problem" : optional ? "optional" : "missing") : "problem";
   return (
     <ToolItem field={`tool.${tool.provider}`} state={state}
       title={<>{tool.name}{" "}
-        <code className="text-muted-fg font-mono text-xs">{tool.binary}</code></>}>
-      <BinaryLines binary={tool.binary} requested={tool.requested} source={tool.source} env={tool.env_var} path={tool.path} />
+        <code className="text-muted-fg font-mono text-xs">{tool.binary}</code>
+        {tool.optional && <> <span className="text-muted-fg text-xs">{t("settings.system.optional")}</span></>}</>}>
+      <BinaryLines binary={tool.binary} requested={tool.requested} source={tool.source} env={tool.env_var} path={tool.path} optional={optional} />
       {tool.path && (
         <>
           <span className="text-muted-fg text-xs">
@@ -185,34 +188,6 @@ function IntegrationItem({ tool }: { tool: ToolCheck }) {
             <span className="text-xs">{t("settings.system.loggedIn")}</span>
           )}
         </>
-      )}
-    </ToolItem>
-  );
-}
-
-function AiMemoryItem({ binary }: { binary: ToolBinary }) {
-  const { t } = useTranslation();
-  const check = useMutation({ mutationFn: api.aiMemoryDiagnostic });
-  const status = check.isError ? "unknown" : check.data?.state;
-  const state: State = !binary.path ? (binary.source === "env" ? "problem" : "optional")
-    : status && status !== "ready" ? "problem" : "ok";
-  return (
-    <ToolItem field="tool.ai_memory" state={state}
-      title={<>ai-memory <span className="text-muted-fg text-xs">{t("settings.system.optional")}</span></>}>
-      <BinaryLines binary="ai-memory" requested={binary.requested} source={binary.source} env={binary.env_var} path={binary.path}
-        optional={binary.source !== "env"} />
-      {binary.path && (
-        <span className="flex flex-wrap items-center gap-2 text-xs">
-          <Button onClick={() => check.mutate()} disabled={check.isPending} className="h-auto gap-1 px-2 py-1 text-xs">
-            <RefreshCwIcon aria-hidden className={cx("size-3", check.isPending && "animate-spin")} />
-            {t("settings.system.memoryCheck")}
-          </Button>
-          <span role="status" className={cx("break-all", state === "problem" && "text-failed")}>
-            {check.isPending ? t("settings.system.memoryChecking") : status && [
-              t(`settings.system.memory.${status}`), check.data?.server, check.data?.version && `v${check.data.version}`,
-            ].filter(Boolean).join(" · ")}
-          </span>
-        </span>
       )}
     </ToolItem>
   );

@@ -254,6 +254,12 @@ pub struct ProjectRef {
     pub name: String,
 }
 
+impl From<crate::model::Project> for ProjectRef {
+    fn from(project: crate::model::Project) -> Self {
+        Self { id: Some(project.id), path: project.path.into(), name: project.name }
+    }
+}
+
 impl From<PathBuf> for ProjectRef {
     fn from(path: PathBuf) -> Self {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -362,6 +368,9 @@ pub enum IntegrationError {
     Off(String, String),
     #[error("{0} não oferece isso")]
     Unsupported(String),
+    /// Falta o servidor, o programa ou o login nesta máquina.
+    #[error("{0}")]
+    NotReady(String),
     #[error("item não encontrado: {0}")]
     NotFound(String),
     #[error("{0}")]
@@ -516,14 +525,12 @@ impl Integrations {
 
     /// A fonte do provedor no projeto, ou `None` se ele não vale ali.
     async fn source(&self, info: ProviderInfo, project: &ProjectRef, remote: Option<&providers::Remote>, filters: Filters) -> Result<Option<Source>> {
-        let remote = remote.map(|r| json!({ "provider": r.provider, "host": r.host, "owner": r.owner, "repo": r.repo }));
-        let described = json!({ "id": project.id, "path": project.path, "name": project.name, "remote": remote });
         let mut source = Source {
             key: format!("{}:{}", info.id, project.id.unwrap_or_default()),
             label: info.label.clone(),
             url: String::new(),
             sprint: false,
-            project: described,
+            project: providers::project_value(project, remote),
             filters: filters.value(),
             info,
         };

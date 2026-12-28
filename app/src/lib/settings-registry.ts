@@ -45,7 +45,7 @@ export const SECTION_GROUPS = [
   { id: "app", sections: ["general", "appearance", "sidebar", "details", "shortcuts", "notifications"] },
   { id: "ai", sections: ["models", "accounts", "autonomy", "tasks", "bots", "skills", "connections", "vault"] },
   { id: "work", sections: ["conversation", "editor", "terminal", "services", "planning", "monitoring", "comms"] },
-  { id: "external", sections: ["integrations", "codeIndex", "benchmarks", "webhook", "plugins"] },
+  { id: "external", sections: ["integrations", "benchmarks", "webhook", "plugins"] },
   { id: "daemon", sections: ["cost", "tokens", "maintenance", "system"] },
 ] as const;
 export type SettingsSection = (typeof SECTION_GROUPS)[number]["sections"][number];
@@ -432,7 +432,6 @@ export const SETTINGS: readonly SettingDef[] = [
   { id: "vault", kind: "panel", section: "vault", label: "vault.title", description: "vault.description" },
   { id: "skills", kind: "panel", section: "skills", label: "skills.title", description: "skills.description" },
   { id: "integrations", kind: "panel", manualSave: true, section: "integrations", label: "settings.tab.integrations", description: "integrations.description" },
-  { id: "codeIndex", kind: "panel", manualSave: true, section: "codeIndex", label: "codeIndexSettings.title", description: "codeIndexSettings.description" },
   onOff("workItemShortTitles", {
     section: "integrations", block: "workItems", label: "settings.workItemShortTitles", description: "settings.workItemShortTitlesDescription",
   }),

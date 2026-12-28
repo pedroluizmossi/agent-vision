@@ -35,7 +35,7 @@ visível, atualize ou crie o teste correspondente.
   instalado** (ou de `FAKE_CLI_SH` apontando para um `sh.exe`).
 - **Daemon** (`crates/daemon/src/lib.rs` e módulos): rotas chamadas direto no `Router` (`tower`),
   inclusive as checagens de `Host` e `Origin`. Os testes de serviços sobem servidores HTTP locais de
-  mentira (`/health`, `/redir`) e os do code-index, um servidor falso do code-index.
+  mentira (`/health`, `/redir`) e os dos plugins oficiais, um servidor falso do code-index.
 - `AV_REAL_PROJECT=/caminho cargo test -p av-core` liga um teste que confere a detecção de serviços
   Java num projeto real, só lendo.
 

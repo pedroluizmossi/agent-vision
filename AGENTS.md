@@ -27,7 +27,7 @@ crates/core    (av-core)    domínio, adapters das CLIs, Manager e SQLite
 crates/daemon  (av-daemon)  axum: REST + WebSocket em 127.0.0.1:7317, terminais PTY, MCP, plugins
 crates/cli     (av)         CLI; `av daemon` sobe o daemon
 crates/plugin-sdk (av-plugin-sdk) SDKs dos plugins (Rust, `ts/`, `python/`; um arquivo cada, que o `av plugin new` copia)
-crates/official-plugins (av-official-plugins) GitHub e Azure DevOps, compilados com o daemon e falando o mesmo protocolo
+crates/official-plugins (av-official-plugins) GitHub, Azure DevOps, ai-memory e Code Index, compilados com o daemon e falando o mesmo protocolo
 crates/fake-cli (av-fake-cli) CLI falsa dos testes (só de teste)
 app/                        React + Vite (UI)
 app/src-tauri               shell Tauri; sobe um daemon embutido
@@ -43,8 +43,8 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   `python3 scripts/plugin-catalog.py`, que iguala as cópias e regera o catálogo, e commite o resultado. O resumo do pacote já lançado vai para `previous`: é por ele que o daemon sabe que pode trocar
   o pacote instalado sem apagar mudança do usuário.
 - **Provedores** (ADR 0071): o core conhece **capacidades** (`work_items`, `pulls`, `repo_status`, `links`, `git_auth`,
-  `account`), nunca um site pelo nome. GitHub e Azure DevOps são plugins de `crates/official-plugins`, que **não
-  depende do core nem do daemon**. Tela, rota ou regra nova que valha para um provedor sai da capacidade ou do que o
+  `account`, `code_insights`), nunca um site pelo nome. GitHub, Azure DevOps, ai-memory e Code Index são plugins de
+  `crates/official-plugins`, que **não depende do core nem do daemon**. Tela, rota ou regra nova que valha para um provedor sai da capacidade ou do que o
   manifesto declara em `[provides]`, sem `if` por id. Mudou o `[provides]` de um deles? Regere o que os testes do app
   leem com `UPDATE_PROVIDERS=1 cargo test -p av-daemon provedores_do_app_em_dia`.
 - **Plataformas** (ADR 0027): daemon, CLI e app nativos no Linux e no Windows; não há suporte a macOS. O que
@@ -203,6 +203,7 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   Windows) e a sintaxe dele. Terminais soltos, serviços, perfis de serviço e o "Configurar com IA" montam o
   comando por `Shell`/`Syntax`; **dado do usuário nunca entra entre aspas montadas à mão** (base64 no
   PowerShell, linha crua no cmd).
+- `legacy_tools.rs` (ADR 0074): os campos `code_index` e `ai_memory` de dados antigos, só na leitura, viram `plugin_tools`.
 - `providers/` (ADR 0071): a porta `ProviderHost`, que o daemon atende com os plugins, e as regras de endereço de
   cada provedor (`rules.rs`). **Resposta de provedor é conteúdo de fora**, mesmo a de um oficial.
 - `integrations.rs`: os work items por cima dessa porta. Imagem só sai se estiver no texto do item (de
@@ -287,9 +288,11 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   que o usuário salva pelo diálogo), e o log passa pelo filtro de segredos.
 - `assistant_tools.rs` + `routes/assistant.rs` (ADR 0039): as ferramentas do assistente como fonte MCP da conversa
   dele e as rotas de nível e de resposta aos pedidos, **todas só do token mestre**.
-- `ai_memory.rs`: ferramentas do ai-memory por preset (`ai_memory`). **O daemon chama a CLI (`ai-memory call`)
-  na pasta da tarefa, nunca na worktree, e não guarda credencial do ai-memory**; escopo e lista de ferramentas
-  fixos, regras no `//!`.
+- `plugins/local.rs` + `plugins/cli.rs` (ADR 0074): os pedidos `server/*` e `cli/run`, **só dos oficiais**: o servidor do próprio usuário
+  e a CLI dele (ai-memory e Code Index). O plugin recebe o endereço, nunca o token, e a pasta é a que o daemon pôs no contexto. O que
+  sabe de cada serviço fica no plugin: **nada de `if` por id no daemon, no core ou no app**.
+- `routes/code.rs` (+ `av_core::providers::code`, que confere a resposta): a visão do código de um projeto (capacidade `code_insights`) e
+  o assistente de ajuda.
 - `work_watch.rs` (+ `av_core::work_watch`, que compara): a vigia dos work items. Relê cada board de toda
   fonte de tempos em tempos (`AV_WORK_WATCH_SECS`) e avisa pelo barramento; **tudo só em memória**.
 - `bots.rs` e `routes/bots.rs` (ADR 0034) recebem os gatilhos e expõem o cadastro de bots e vínculos.
@@ -301,7 +304,7 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   `agent_cli.rs` roda essa pergunta única.
 - `project_context.rs` (ADR 0035): o `@tarefa` e o `@git` do seletor de contexto, só do token mestre; do git sai
   branch, commit e caminhos, **sem o conteúdo**.
-- `webhook.rs`, `code_index.rs`, `mcp_client.rs`, `usage.rs`, `token.rs`: regras no `//!` de cada um.
+- `webhook.rs`, `mcp_client.rs`, `usage.rs`, `token.rs`: regras no `//!` de cada um.
   O core continua sem rede: HTTP de saída fica no daemon.
 
 ### `crates/cli`

@@ -145,8 +145,6 @@ pub(crate) mod tests {
             timeout_secs: None,
             chat: false,
             chat_kind: Default::default(),
-            code_index: false,
-            ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
             connections: None,
@@ -202,7 +200,7 @@ pub(crate) mod tests {
         assert_eq!(config["mcpServers"]["agent_vision"]["timeout"], 600_000);
         assert!(args.windows(2).any(|w| w == ["--allowedTools", "mcp__agent_vision"]));
 
-        // Só leitura com MCP (code-index): `plan` bloquearia o MCP; vai `dontAsk` só com leitura.
+        // Só leitura com MCP: `plan` bloquearia o MCP; vai `dontAsk` só com leitura.
         let read_only = TaskSpec { autonomy: Autonomy::ReadOnly, ..spec(AgentKind::ClaudeCode) };
         let args = build_invocation(&read_only, "claude".into(), &turn(&read_only)).args;
         assert!(args.windows(2).any(|w| w == ["--permission-mode", "dontAsk"]), "{args:?}");

@@ -22,12 +22,15 @@ const flags = ["live_events", "only_listed_projects", "tools_without_preset", "b
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 const key = (id: string) => [...PLUGINS_KEY, id, "extensions"];
 
-export function PluginExtensions({ id, suggestions = [] }: { id: string; suggestions?: PluginAction[] }) {
+/** O que muda num plugin que já vem com o app: o resto existe para abrir o sandbox, que ele não tem. */
+const embeddedFlags = ["only_listed_projects", "tools_without_preset"] as const;
+
+export function PluginExtensions({ id, embedded = false, suggestions = [] }: { id: string; embedded?: boolean; suggestions?: PluginAction[] }) {
   const { t } = useTranslation();
   const query = useQuery({ queryKey: key(id), queryFn: () => api.pluginExtensions(id), retry: false, gcTime: 0 });
   if (query.isError) return <p role="alert">{query.error.message}</p>;
   if (!query.data) return <p role="status">{t("plugins.loading")}</p>;
-  return <Editor key={id} id={id} suggestions={suggestions} initial={query.data} />;
+  return <Editor key={id} id={id} embedded={embedded} suggestions={suggestions} initial={query.data} />;
 }
 
 function draft(policy: Policy): Record<string, string | boolean> {
@@ -42,7 +45,7 @@ function draft(policy: Policy): Record<string, string | boolean> {
   };
 }
 
-function Editor({ id, initial, suggestions }: { id: string; initial: Policy; suggestions: PluginAction[] }) {
+function Editor({ id, embedded, initial, suggestions }: { id: string; embedded: boolean; initial: Policy; suggestions: PluginAction[] }) {
   const { t } = useTranslation();
   const projects = useProjects();
   const client = useQueryClient();
@@ -81,10 +84,14 @@ function Editor({ id, initial, suggestions }: { id: string; initial: Policy; sug
   function preview() {
     try {
       const policy: Policy = {};
-      for (const name of fields) {
+      for (const name of embedded ? ["projects"] as const : fields) {
         const data: unknown = JSON.parse(String(values[name]));
         if (!data || typeof data !== "object" || Array.isArray(data) !== lists.includes(name)) throw new Error();
         policy[name] = data;
+      }
+      if (embedded) {
+        setReview({ ...policy, ...Object.fromEntries(embeddedFlags.map((name) => [name, values[name]])) });
+        return;
       }
       const limits: Policy = { https_hosts: String(values.hosts).split("\n").map((h) => h.trim().toLowerCase()).filter(Boolean) };
       for (const name of numbers) {
@@ -102,7 +109,7 @@ function Editor({ id, initial, suggestions }: { id: string; initial: Policy; sug
   }
   return (
     <div className="border-line space-y-3 border-t pt-3 text-sm">
-      <p className="text-muted-fg">{t("plugins.policyHint")}</p>
+      {!embedded && <p className="text-muted-fg">{t("plugins.policyHint")}</p>}
       {review ? (
         <>
           <pre className="bg-muted max-h-72 overflow-auto rounded-md p-3 text-xs">{pretty(review)}</pre>
@@ -114,24 +121,24 @@ function Editor({ id, initial, suggestions }: { id: string; initial: Policy; sug
       ) : (
         <>
           <PluginDiagnostics id={id} />
-          {flags.map((name) => (
+          {(embedded ? embeddedFlags : flags).map((name) => (
             <label className="flex items-center justify-between gap-2" key={name}>
               {t(`plugins.${name}`)}
               <Switch checked={!!values[name]} onCheckedChange={(checked) => change(name, checked)}><SwitchThumb /></Switch>
             </label>
           ))}
-          <label className="grid gap-1">{t("plugins.cron")}
+          {!embedded && <label className="grid gap-1">{t("plugins.cron")}
             <Input value={String(values.cron)} maxLength={128} placeholder="0 9 * * *"
               onChange={(e) => change("cron", e.currentTarget.value)} />
-          </label>
-          <div className="grid grid-cols-2 gap-2">
+          </label>}
+          {!embedded && <div className="grid grid-cols-2 gap-2">
             {numbers.map((name) => (
               <label key={name} className="grid gap-1">{t(`plugins.${name}`)}
                 <Input type="number" min={MIN[name]} max={name === "interval_secs" ? 604800 : undefined} value={String(values[name])} onChange={(e) => change(name, e.currentTarget.value)} />
               </label>
             ))}
-          </div>
-          {(["hosts", ...fields] as const).map((name) => (
+          </div>}
+          {(embedded ? ["projects"] as const : ["hosts", ...fields] as const).map((name) => (
             <div key={name}>
               <label className="grid gap-1">{t(`plugins.${name}`)}
                 <Textarea rows={3} className="font-mono text-xs" value={String(values[name])} onChange={(e) => change(name, e.currentTarget.value)} />

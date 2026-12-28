@@ -63,7 +63,7 @@ Janelas e assuntos com página própria fora desta pasta:
 - **Serviços**: [Serviços](../servicos.md).
 - **Work items** e o board do Azure DevOps ou do GitHub: [Azure DevOps](../integracoes/azure-devops.md) e
   [GitHub](../integracoes/github.md).
-- **Ajuda** (o assistente do code-index): [code-index](../integracoes/code-index.md).
+- **Ajuda** (o assistente que responde sobre o código): [code-index](../integracoes/code-index.md).
 - Statusline do Claude Code: [Statusline](../statusline.md).
 - Presets e modelos de tarefa: [Presets e modelos](../presets-e-modelos.md).
 - Webhook de fim de tarefa: [Webhook](../integracoes/webhook.md).

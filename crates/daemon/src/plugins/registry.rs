@@ -402,6 +402,25 @@ impl Registry {
         self.update_official_where(manager, super::catalog::was_official);
     }
 
+    /// Tira da pasta os pacotes que viraram oficiais compilados, se ainda estão como o app os instalou. O que o usuário mexeu, ou
+    /// guardou em `data/`, fica: aparece na lista como inválido, com o motivo.
+    pub fn remove_retired(&self) {
+        let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(dir) = self.dir() else { return };
+        for id in embedded::all().iter().map(|e| e.manifest.id.as_str()).filter(|id| super::catalog::retired(id)) {
+            let folder = dir.join(id);
+            let is_folder = std::fs::symlink_metadata(&folder).is_ok_and(|meta| meta.is_dir());
+            let has_data = std::fs::read_dir(folder.join("data")).is_ok_and(|mut entries| entries.next().is_some());
+            if !is_folder || has_data || !digest_of(&folder).is_some_and(|d| super::catalog::was_official(id, &d)) {
+                continue;
+            }
+            match std::fs::remove_dir_all(&folder) {
+                Ok(()) => tracing::info!(plugin = id, "o pacote antigo saiu da pasta: o plugin agora vem com o app"),
+                Err(e) => tracing::warn!(plugin = id, "não deu para tirar o pacote antigo da pasta: {e}"),
+            }
+        }
+    }
+
     fn update_official_where(&self, manager: &Manager, was_official: impl Fn(&str, &str) -> bool) {
         let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
         let Some(dir) = self.dir() else { return };
@@ -444,13 +463,14 @@ impl Registry {
 
     pub fn extensions(&self, manager: &Manager, id: &str, update: Option<super::extensions::Extensions>) -> Result<super::extensions::Extensions, PluginError> {
         let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
-        if embedded::get(id).is_some() {
-            return Err(PluginError::Embedded(id.to_owned()));
-        }
+        let built_in = embedded::get(id).is_some();
         let plugin = self.approved_plugin(manager, id)?.ok_or_else(|| PluginError::NotEnabled(clip(id, 64)))?;
         let Some(mut policy) = update else { return Ok(plugin.extensions) };
         policy.validate()?;
-        if policy != Default::default() && plugin.digest.is_none() {
+        if built_in && policy != embedded_policy(policy.clone()) {
+            return Err(PluginError::Embedded(id.to_owned()));
+        }
+        if !built_in && policy != Default::default() && plugin.digest.is_none() {
             return Err(PluginError::Invalid("não foi possível conferir a origem".into()));
         }
         for (key, project) in &mut policy.projects {
@@ -462,8 +482,11 @@ impl Registry {
                 project.config = schema.check_values(&project.config).map_err(PluginError::Invalid)?;
             }
         }
-        let mut stored = load_stored(manager, id)?;
-        if policy != Default::default() && stored.approved.as_ref().and_then(|a| a.digest.as_ref()) != plugin.digest.as_ref() {
+        let mut stored = match embedded::get(id) {
+            Some(e) => embedded_stored(manager, e)?,
+            None => load_stored(manager, id)?,
+        };
+        if !built_in && policy != Default::default() && stored.approved.as_ref().and_then(|a| a.digest.as_ref()) != plugin.digest.as_ref() {
             return Err(PluginError::ApprovalMismatch);
         }
         if policy.tools_without_preset && !plugin.manifest.contributes.tools {
@@ -641,7 +664,7 @@ impl Registry {
             .map(|schema| schema.effective(&stored.config))
             .unwrap_or_default();
         let digest = digest_of(folder);
-        if requires_approval(id, &stored, digest.as_ref()) { return Ok(None); }
+        if requires_approval(&stored, digest.as_ref()) { return Ok(None); }
         Ok(Some(ApprovedPlugin { windows_trusted: stored.windows_trusted, generation: stored.generation, extensions: stored.extensions, dir: folder.to_owned(), data_dir: folder.join("data"), manifest, config, digest, embedded: false }))
     }
 
@@ -669,7 +692,7 @@ impl Registry {
         let digest = digest_of(folder);
         let approved_digest = stored.approved.as_ref().and_then(|a| a.digest.as_ref());
         let content_changed = approved_digest.is_some_and(|a| digest.as_ref() != Some(a));
-        let (status, changes) = if status == PluginStatus::Enabled && requires_approval(&id, stored, digest.as_ref()) {
+        let (status, changes) = if status == PluginStatus::Enabled && requires_approval(stored, digest.as_ref()) {
             (PluginStatus::NeedsApproval, vec!["digest"])
         } else { (status, changes) };
         PluginInfo {
@@ -739,6 +762,18 @@ fn embedded_stored(manager: &Manager, e: &Embedded) -> Result<Stored, PluginErro
     Ok(stored.unwrap_or_else(|| Stored { enabled: true, ..Default::default() }))
 }
 
+/// O que o usuário escolhe num oficial: em que projetos ele vale, com que configuração em cada um, e se as tarefas sem preset o
+/// recebem. O resto das permissões adicionais existe para abrir o sandbox, que ele não tem.
+fn embedded_policy(policy: super::extensions::Extensions) -> super::extensions::Extensions {
+    let projects = policy.projects.into_iter().map(|(id, p)| (id, super::extensions::ProjectPolicy { read_files: Vec::new(), credentials: Default::default(), ..p }));
+    super::extensions::Extensions {
+        projects: projects.collect(),
+        only_listed_projects: policy.only_listed_projects,
+        tools_without_preset: policy.tools_without_preset,
+        ..Default::default()
+    }
+}
+
 fn embedded_info(e: &Embedded, stored: &Stored) -> PluginInfo {
     PluginInfo {
         actions: Vec::new(),
@@ -776,7 +811,7 @@ fn approved_embedded(manager: &Manager) -> Result<Vec<ApprovedPlugin>, PluginErr
             out.push(ApprovedPlugin {
                 windows_trusted: false,
                 generation: stored.generation,
-                extensions: Default::default(),
+                extensions: embedded_policy(stored.extensions),
                 config: e.manifest.settings_schema.as_ref().map(|schema| schema.effective(&stored.config)).unwrap_or_default(),
                 manifest: e.manifest.clone(),
                 dir: PathBuf::new(),
@@ -793,7 +828,7 @@ fn approved_embedded(manager: &Manager) -> Result<Vec<ApprovedPlugin>, PluginErr
 /// fica no banco: uma versão anterior do app ainda a lê.
 pub fn migrate_integrations(manager: &Manager, enterprise_hosts: &[String]) -> Result<(), PluginError> {
     let old = manager.load_setting::<Option<Value>>("integrations")?;
-    for e in embedded::all() {
+    for e in embedded::all().iter().filter(|e| matches!(e.manifest.id.as_str(), "github" | "azure-devops")) {
         let key = setting_key(&e.manifest.id);
         if manager.load_setting::<Option<Stored>>(&key)?.is_some_and(|s| s.approved.is_none()) {
             continue;
@@ -820,6 +855,41 @@ pub fn migrate_integrations(manager: &Manager, enterprise_hosts: &[String]) -> R
     Ok(())
 }
 
+/// O ai-memory e o Code Index eram pacotes que o app instalava na pasta (ADR 0074). Uma vez: o que o usuário escolheu neles (ligado,
+/// configuração e projetos) passa para o oficial de mesmo id. O endereço do índice, que era do daemon (`code_index`), também.
+pub fn migrate_retired(manager: &Manager) -> Result<(), PluginError> {
+    let index = manager.load_setting::<Option<Value>>("code_index")?.unwrap_or_default();
+    for e in embedded::all().iter().filter(|e| super::catalog::retired(&e.manifest.id)) {
+        let id = e.manifest.id.as_str();
+        let old = manager.load_setting::<Option<Stored>>(&setting_key(id))?;
+        let url = Some(&index["url"]).filter(|url| id == "code-index" && url.as_str().is_some_and(|url| !url.is_empty()));
+        let off = id == "code-index" && index["enabled"] == false;
+        let mut stored = match old {
+            // Já é o estado do oficial.
+            Some(stored) if stored.approved.is_none() && (stored.enabled || stored.generation != uuid::Uuid::nil()) => continue,
+            Some(stored) => stored,
+            None if url.is_none() && !off => continue,
+            None => Stored { enabled: true, ..Default::default() },
+        };
+        if let Some(url) = url {
+            stored.config.entry("url").or_insert_with(|| url.clone());
+        }
+        if let Some(schema) = &e.manifest.settings_schema {
+            stored.config.retain(|name, value| schema.check_values(&Map::from_iter([(name.clone(), value.clone())])).is_ok());
+            stored.config = schema.to_store(&stored.config).map_err(PluginError::Invalid)?;
+        }
+        let stored = Stored {
+            enabled: stored.enabled && !off,
+            generation: uuid::Uuid::new_v4(),
+            config: stored.config,
+            extensions: embedded_policy(stored.extensions),
+            ..Default::default()
+        };
+        manager.save_setting(&setting_key(id), &stored)?;
+    }
+    Ok(())
+}
+
 fn approval_of(m: &Manifest) -> Approval {
     Approval {
         network: m.permissions.network,
@@ -840,9 +910,9 @@ fn digest_of(folder: &Path) -> Option<String> {
 }
 
 /// Uma troca de código não herda as permissões sensíveis.
-fn requires_approval(id: &str, stored: &Stored, digest: Option<&String>) -> bool {
+fn requires_approval(stored: &Stored, digest: Option<&String>) -> bool {
     let Some(approved) = &stored.approved else { return true };
-    let privileged = stored.windows_trusted || matches!(id, "ai-memory" | "code-index") || approved.network || !approved.scopes.is_empty() || stored.extensions != Default::default();
+    let privileged = stored.windows_trusted || approved.network || !approved.scopes.is_empty() || stored.extensions != Default::default();
     privileged && (digest.is_none() || approved.digest.as_ref() != digest)
 }
 
@@ -1267,15 +1337,37 @@ max_autonomy = "full"
         escrever(tmp.path(), "github", MANIFESTO);
         let (registry, m) = (Registry::new(Some(tmp.path().to_owned())), manager());
         let ids = |m: &Manager| registry.approved(m).unwrap().into_iter().map(|p| (p.manifest.id, p.embedded)).collect::<Vec<_>>();
-        assert_eq!(ids(&m), [("azure-devops".to_owned(), true), ("github".to_owned(), true)]);
+        let all = ["ai-memory", "azure-devops", "code-index", "github"].map(|id| (id.to_owned(), true));
+        assert_eq!(ids(&m), all);
         assert!(registry.list(&m).unwrap().iter().any(|p| p.id == "github" && p.status == PluginStatus::Invalid), "a pasta aparece com o motivo");
         registry.set_config(&m, "github", Map::from_iter([("hosts".into(), "git.empresa.com".into())])).unwrap();
         assert_eq!(registry.disable(&m, "github").unwrap().status, PluginStatus::Disabled);
-        assert_eq!(ids(&m), [("azure-devops".to_owned(), true)]);
+        assert_eq!(ids(&m), all[..3]);
         assert_eq!(registry.config(&m, "github").unwrap().values["hosts"], "git.empresa.com", "a configuração fica");
         registry.enable(&m, "github", pedido(&[], None)).unwrap();
-        assert_eq!(ids(&m).len(), 2);
-        assert!(matches!(registry.extensions(&m, "github", Some(Default::default())), Err(PluginError::Embedded(_))));
+        assert_eq!(ids(&m).len(), 4);
+    }
+
+    #[test]
+    fn num_oficial_o_usuario_escolhe_os_projetos_e_mais_nada_do_sandbox() {
+        use super::super::extensions::{Extensions, ProjectPolicy};
+        let tmp = tempfile::tempdir().unwrap();
+        let (registry, m) = (Registry::new(None), manager());
+        let project = m.add_project(tmp.path().to_str().unwrap(), None).unwrap().id.to_string();
+        let config = Map::from_iter([("project".to_owned(), Value::from("escrito"))]);
+        let policy = Extensions {
+            only_listed_projects: true,
+            projects: [(project.clone(), ProjectPolicy { enabled: true, config, read_files: Vec::new(), credentials: Default::default() })].into(),
+            ..Default::default()
+        };
+        assert_eq!(registry.extensions(&m, "ai-memory", Some(policy.clone())).unwrap(), policy);
+        let approved = registry.approved(&m).unwrap();
+        let snapshot = crate::plugins::providers::snapshot(&approved, &[], |_| true);
+        assert_eq!(snapshot.config_in("ai-memory", Some(&project))["project"], "escrito");
+        assert!(!snapshot.config_in("ai-memory", None).contains_key("project"), "o projeto do servidor não vale para todos");
+        assert!(!registry.config(&m, "ai-memory").unwrap().values.contains_key("project"));
+        let sandbox = Extensions { interval_secs: Some(90), ..Default::default() };
+        assert!(matches!(registry.extensions(&m, "ai-memory", Some(sandbox)), Err(PluginError::Embedded(_))));
     }
 
     #[test]
@@ -1305,7 +1397,7 @@ max_autonomy = "full"
         assert_eq!((&values("github")["assigned_to_me"], &values("github")["hosts"], &values("github")["work_items"]), (&true.into(), &"git.empresa.com".into(), &true.into()));
         let azure = values("azure-devops");
         assert_eq!((&azure["work_items"], &azure["team"], &azure["backlog"], &azure["current_sprint"]), (&false.into(), &"T".into(), &"features".into(), &true.into()));
-        assert_eq!(registry.approved(&m).unwrap().len(), 2, "desligado ali só escondia os itens: o plugin segue ligado");
+        assert_eq!(registry.approved(&m).unwrap().len(), 4, "desligado ali só escondia os itens: o plugin segue ligado");
         // O que o usuário mudar depois não é desfeito na próxima subida.
         registry.set_config(&m, "github", Map::new()).unwrap();
         migrate_integrations(&m, &["git.empresa.com".into()]).unwrap();
@@ -1321,26 +1413,60 @@ max_autonomy = "full"
         let tmp = tempfile::tempdir().unwrap();
         let (registry, m) = (Registry::new(Some(tmp.path().to_owned())), manager());
         // O pacote de uma versão anterior: o de hoje, com outro conteúdo num arquivo.
-        let staging = super::super::catalog::stage(tmp.path(), "ai-memory").unwrap();
-        let dir = tmp.path().join("ai-memory");
-        std::fs::rename(staging.root.join("ai-memory"), &dir).unwrap();
+        let staging = super::super::catalog::stage(tmp.path(), "todo").unwrap();
+        let dir = tmp.path().join("todo");
+        std::fs::rename(staging.root.join("todo"), &dir).unwrap();
         std::fs::write(dir.join("README.md"), "versão antiga").unwrap();
         std::fs::create_dir(dir.join("data")).unwrap();
         std::fs::write(dir.join("data/estado"), "fica").unwrap();
         let old = digest_of(&dir).unwrap();
-        let Ok(manifest) = registry.manifest(&dir) else { return }; // Sem o Python na máquina, o manifesto não resolve.
+        let Ok(manifest) = registry.manifest(&dir) else { return }; // Sem o Node na máquina, o manifesto não resolve.
         let stored = Stored { enabled: true, approved: Some(Approval { digest: Some(old.clone()), ..approval_of(&manifest) }), ..Default::default() };
-        m.save_setting(&setting_key("ai-memory"), &stored).unwrap();
+        m.save_setting(&setting_key("todo"), &stored).unwrap();
         // Conteúdo que nenhuma versão distribuiu é do usuário: não é trocado, nem na subida nem ao instalar.
         registry.update_unchanged_official(&m);
         assert_eq!(digest_of(&dir).unwrap(), old);
-        assert!(matches!(registry.install_official(&m, "ai-memory"), Err(PluginError::AlreadyInstalled(_))));
+        assert!(matches!(registry.install_official(&m, "todo"), Err(PluginError::AlreadyInstalled(_))));
 
         registry.update_official_where(&m, |_, digest| digest == old);
-        assert_eq!(digest_of(&dir), super::super::catalog::digest("ai-memory"));
-        assert!(super::super::catalog::integration("ai-memory", digest_of(&dir).as_deref()), "a integração volta a valer");
+        assert_eq!(digest_of(&dir), super::super::catalog::digest("todo"));
         assert_eq!(std::fs::read_to_string(dir.join("data/estado")).unwrap(), "fica");
-        assert_eq!(registry.get(&m, "ai-memory").unwrap().status, PluginStatus::Enabled, "o mesmo pedido continua aprovado");
+        assert_eq!(registry.get(&m, "todo").unwrap().status, PluginStatus::Enabled, "o mesmo pedido continua aprovado");
         assert!(std::fs::read_dir(tmp.path()).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().starts_with(".av-old")));
+    }
+
+    #[test]
+    fn o_pacote_que_virou_oficial_sai_da_pasta_e_deixa_o_que_o_usuario_escolheu() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (registry, m) = (Registry::new(Some(tmp.path().to_owned())), manager());
+        // Uma pasta que o app não instalou fica.
+        let mine = escrever(tmp.path(), "ai-memory", MANIFESTO);
+        registry.remove_retired();
+        assert!(mine.exists());
+
+        let project = m.add_project(tmp.path().to_str().unwrap(), None).unwrap().id.to_string();
+        m.save_setting("plugin:ai-memory", &serde_json::json!({
+            "enabled": true, "approved": { "network": false, "scopes": [], "command": ["x"], "version": "1.0.0" },
+            "config": { "transport": "cli", "project": "global", "sumiu": 1 },
+            "extensions": { "tools_without_preset": true, "interval_secs": 90, "projects": { (project.as_str()): { "enabled": true, "config": { "project": "app" } } } },
+        })).unwrap();
+        m.save_setting("code_index", &serde_json::json!({ "enabled": false, "url": "https://indice" })).unwrap();
+        migrate_retired(&m).unwrap();
+        let approved = registry.approved(&m).unwrap();
+        let memory = approved.iter().find(|p| p.manifest.id == "ai-memory").expect("continua ligado");
+        assert_eq!(Value::Object(memory.config.clone()), json!({ "transport": "cli" }));
+        assert!(memory.extensions.tools_without_preset && memory.extensions.interval_secs.is_none());
+        assert_eq!(memory.extensions.projects[&project].config["project"], "app");
+        assert!(approved.iter().all(|p| p.manifest.id != "code-index"), "estava desligado");
+        assert_eq!(registry.config(&m, "code-index").unwrap().values["url"], "https://indice");
+
+        // Uma vez só: ligar de novo vale na próxima subida.
+        registry.enable(&m, "code-index", pedido(&[], None)).unwrap();
+        migrate_retired(&m).unwrap();
+        assert!(registry.approved(&m).unwrap().iter().any(|p| p.manifest.id == "code-index"));
+        // Sem nada salvo, nada é gravado.
+        let fresh = manager();
+        migrate_retired(&fresh).unwrap();
+        assert!(fresh.load_setting::<Option<Value>>("plugin:ai-memory").unwrap().is_none());
     }
 }

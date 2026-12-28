@@ -175,8 +175,6 @@ impl Manager {
             // A subtarefa de um chat leva a marca dele, e vai junto quando ele vira tarefa.
             chat: parent.spec.chat,
             chat_kind: parent.spec.chat_kind,
-            code_index: false,
-            ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
             connections: None,
@@ -351,16 +349,6 @@ impl Manager {
         task.spec.review_of.or_else(owner)
     }
 
-    /// As ferramentas do code-index chegam pelo mesmo MCP do daemon, também a quem só lê.
-    pub fn uses_code_index(task: &Task) -> bool {
-        task.spec.code_index
-    }
-
-    /// As ferramentas do ai-memory chegam pelo mesmo MCP do daemon, como as do code-index.
-    pub fn uses_ai_memory(task: &Task) -> bool {
-        task.spec.ai_memory
-    }
-
     /// A tarefa recebe as ferramentas dos servidores MCP que ela guardou antes das conexões.
     pub fn uses_mcp_servers(task: &Task) -> bool {
         !task.spec.mcp_servers.is_empty()
@@ -384,15 +372,13 @@ impl Manager {
     pub(super) fn orchestration_for(&self, task: &Task) -> Option<Orchestration> {
         let base = self.inner.orchestration.get()?;
         let delegate = self.can_delegate(task);
-        if !Self::uses_code_index(task)
-            && !Self::uses_review(task)
+        if !Self::uses_review(task)
             // Só leitura não liga o MCP só pelo aviso: no Claude Code, o MCP tira a tarefa do modo `plan`
             // (`autonomia.md`), e a pergunta no fim do turno não precisa de ferramenta.
             && !(Self::uses_parent_tools(task) && task.spec.autonomy != Autonomy::ReadOnly)
             // As perguntas ao usuário, pela mesma regra do aviso ao pai.
             && !(Self::asks_user(task) && task.spec.autonomy != Autonomy::ReadOnly)
             && !Self::uses_plan_tool(task)
-            && !Self::uses_ai_memory(task)
             && !Self::uses_mcp_servers(task)
             && !Self::uses_plugin_tools(task)
             && !Self::uses_connections(task)

@@ -257,3 +257,40 @@ fn sem_permissao_para_os_checks_o_pr_ainda_vem() {
     let (out, _) = ask(&OFFICIAL, "pulls/view", json!({ "repo": { "host": "github.com", "owner": "dono", "repo": "app" }, "number": 7 }), move |_, _, _| (200, reply.clone()));
     assert_eq!((&out["pull"]["number"], &out["pull"]["checks"], &out["pull"]["checks_error"]), (&json!(7), &Value::Null, &json!("Resource not accessible")), "{out}");
 }
+
+fn tool_call(name: &str, arguments: Value, project: Value, reply: (u16, Value)) -> (Value, Vec<crate::testing::Sent>) {
+    call("tools/call", json!({ "name": name, "arguments": arguments, "context": { "project": project, "config": {} } }), reply)
+}
+
+#[test]
+fn as_ferramentas_dizem_quais_gravam() {
+    let (listed, _) = call("tools/list", json!({}), (500, Value::Null));
+    let writes: Vec<_> = listed["tools"].as_array().unwrap().iter()
+        .filter(|t| t["annotations"]["readOnlyHint"] == false).map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(writes, ["issue_create", "issue_set_state", "comment"]);
+}
+
+#[test]
+fn a_ferramenta_comenta_no_repositorio_do_projeto() {
+    let (reply, sent) = tool_call("comment", json!({ "number": "#7", "body": "pronto", "repo": "outro/repo" }), project(), (201, json!({})));
+    assert_eq!((&reply["isError"], &reply["structuredContent"]["number"]), (&json!(false), &json!("7")), "{reply}");
+    assert_eq!((sent[0].0.as_str(), sent[0].1.as_str()), ("POST", "https://api.github.com/repos/dono/app/issues/7/comments"), "só o do projeto");
+    assert_eq!(sent[0].2, json!({ "body": "pronto" }));
+
+    let (reply, sent) = tool_call("issue_create", json!({ "title": " Erro\n", "labels": ["bug"] }), project(), (201, json!({ "number": 9, "html_url": "https://x/9" })));
+    assert_eq!(reply["structuredContent"], json!({ "number": 9, "url": "https://x/9" }));
+    assert_eq!(sent[0].2, json!({ "title": "Erro", "body": "", "labels": ["bug"] }));
+}
+
+#[test]
+fn a_recusa_da_ferramenta_e_erro_que_o_agent_le() {
+    for (name, arguments, project) in [
+        ("comment", json!({ "number": 7, "body": " " }), project()),
+        ("comment", json!({ "number": "7/../8", "body": "x" }), project()),
+        ("apagar", json!({}), project()),
+        ("issue_list", json!({}), json!({ "remote": null })),
+    ] {
+        let (reply, sent) = tool_call(name, arguments, project, (200, json!({})));
+        assert_eq!((reply["isError"] == true, sent.len()), (true, 0), "{name}: {reply}");
+    }
+}

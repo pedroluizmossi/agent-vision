@@ -139,7 +139,7 @@ export function useSetWorkItemState() {
 
 /** A configuração de um provedor mudou, ou ele foi ligado ou desligado: tudo o que veio dele é relido. */
 export function invalidateProviders(qc: QueryClient) {
-  for (const queryKey of [keys.providers, keys.repoStatus, ["integrations"], ["work-items"], ["work-item"], ["system-tools"]]) {
+  for (const queryKey of [keys.providers, keys.repoStatus, ["integrations"], ["work-items"], ["work-item"], ["system-tools"], keys.helpReady, ["project-code"]]) {
     void qc.invalidateQueries({ queryKey });
   }
 }
