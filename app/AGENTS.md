@@ -14,6 +14,8 @@ Interface web/desktop em React + Vite + TanStack Query/Router + `@ui-sdk/react` 
   xterm, linguagens do Shiki), senão vira carga da abertura.
 - `src/components/`: uma tela, diálogo ou peça por arquivo, com o nome do componente; ache pelo nome
   (`rg -l NomeDoComponente app/src`). Regras puras ficam em `src/lib/` com testes ao lado.
+  `ProjectSidebar.tsx`, `Transcript.tsx` e `LiveWall.tsx` só montam a tela: as partes ficam em `sidebar/`,
+  `transcript/` e `live-wall/`, e peça nova vai no arquivo do assunto ali.
 - Janelas de ferramentas (`lib/tool-windows.ts`, `components/workbench/`): **a tela atual (`<Outlet />`)
   nunca muda de lugar na árvore**; janelas entram e saem como painéis irmãos e a tela cheia esconde o `main`
   sem desmontá-lo. Janela nova: spec em `TOOL_WINDOWS`, ícone e ação em `TOOL_WINDOW_UI`, ação de alternar em

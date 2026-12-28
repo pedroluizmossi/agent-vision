@@ -24,27 +24,23 @@ mod worktree;
 
 pub(super) use list::project_scope;
 pub(crate) use guards::{origin_meta, plugin_task_limits};
-use list::{dashboard_tasks, export_tasks_csv, list_tasks, resolve_task_prefix, search, task_activity, task_counts};
 use guards::check_meta_keys;
-use turns::{answer_permission, answer_question, ask_aside, background_command, cancel_all, cancel_task, cli_subagent_conversation, cli_subagents, fork_task, move_queued, move_to_background, retry_task, rewind_preview, rewind_task, send_message, send_queued_now, start_now, stop_background, task_mcp, unqueue_message, warm_session};
-use attachments::{get_attachment, remote_image, upload_attachment, upload_pending_attachment};
-use worktree::{discard_worktree, edit_pull, fix_pull, link_pull, merge_worktree, publish_pull, pull_candidates, pull_draft, refresh_links, refresh_pull, set_link, task_file_base, task_patch, task_review, worktree_checks, worktrees};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/tasks", get(list_tasks).post(create_task))
-        .route("/api/tasks/resolve/prefix", get(resolve_task_prefix))
-        .route("/api/tasks/dashboard", get(dashboard_tasks))
-        .route("/api/tasks/counts", get(task_counts))
-        .route("/api/tasks/export.csv", get(export_tasks_csv))
+        .route("/api/tasks", get(list::list_tasks).post(create_task))
+        .route("/api/tasks/resolve/prefix", get(list::resolve_task_prefix))
+        .route("/api/tasks/dashboard", get(list::dashboard_tasks))
+        .route("/api/tasks/counts", get(list::task_counts))
+        .route("/api/tasks/export.csv", get(list::export_tasks_csv))
         .route("/api/tasks/prune", post(prune_tasks))
-        .route("/api/tasks/cancel-all", post(cancel_all))
+        .route("/api/tasks/cancel-all", post(turns::cancel_all))
         .route("/api/tasks/preview", post(preview_task))
         .route("/api/tasks/wait", post(wait_tasks))
-        .route("/api/tasks/activity", get(task_activity))
-        .route("/api/worktrees", get(worktrees))
-        .route("/api/worktrees/checks", get(worktree_checks))
-        .route("/api/search", get(search))
+        .route("/api/tasks/activity", get(list::task_activity))
+        .route("/api/worktrees", get(worktree::worktrees))
+        .route("/api/worktrees/checks", get(worktree::worktree_checks))
+        .route("/api/search", get(list::search))
         .route("/api/tasks/{id}", get(get_task).delete(delete_task))
         .route("/api/tasks/{id}/annotate", post(annotate_task))
         .route("/api/tasks/{id}/meta", put(set_meta))
@@ -53,56 +49,56 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/tasks/{id}/events", get(task_events))
         .route("/api/tasks/{id}/export", get(export_task))
         .route("/api/tasks/{id}/tree", get(task_tree))
-        .route("/api/tasks/{id}/subagents", get(cli_subagents))
-        .route("/api/tasks/{id}/subagents/{subagent}", get(cli_subagent_conversation))
-        .route("/api/tasks/{id}/cancel", post(cancel_task))
-        .route("/api/tasks/{id}/start-now", post(start_now))
-        .route("/api/tasks/{id}/retry", post(retry_task))
+        .route("/api/tasks/{id}/subagents", get(turns::cli_subagents))
+        .route("/api/tasks/{id}/subagents/{subagent}", get(turns::cli_subagent_conversation))
+        .route("/api/tasks/{id}/cancel", post(turns::cancel_task))
+        .route("/api/tasks/{id}/start-now", post(turns::start_now))
+        .route("/api/tasks/{id}/retry", post(turns::retry_task))
         .route("/api/tasks/{id}/deliveries", get(task_deliveries))
         .route("/api/tasks/{id}/notes", get(task_notes))
         .route("/api/tasks/{id}/deliveries/retry", post(retry_deliveries))
-        .route("/api/tasks/{id}/messages", post(send_message))
-        .route("/api/tasks/{id}/warm", post(warm_session))
+        .route("/api/tasks/{id}/messages", post(turns::send_message))
+        .route("/api/tasks/{id}/warm", post(turns::warm_session))
         // Os pedidos à sessão da CLI fora de um turno (ADR 0059): sem linha em `scopes.rs`, só o token mestre.
-        .route("/api/tasks/{id}/mcp", get(task_mcp))
-        .route("/api/tasks/{id}/aside", post(ask_aside))
-        .route("/api/tasks/{id}/rewind/{seq}", get(rewind_preview).post(rewind_task))
-        .route("/api/tasks/{id}/fork", post(fork_task))
+        .route("/api/tasks/{id}/mcp", get(turns::task_mcp))
+        .route("/api/tasks/{id}/aside", post(turns::ask_aside))
+        .route("/api/tasks/{id}/rewind/{seq}", get(turns::rewind_preview).post(turns::rewind_task))
+        .route("/api/tasks/{id}/fork", post(turns::fork_task))
         // Aprovar ou negar uma ferramenta (ADR 0028): sem linha em `scopes.rs`, só o token mestre responde.
-        .route("/api/tasks/{id}/permissions/{request_id}", post(answer_permission))
-        .route("/api/tasks/{id}/background", post(move_to_background))
-        .route("/api/tasks/{id}/background/{task_id}", get(background_command))
-        .route("/api/tasks/{id}/background/{task_id}/stop", post(stop_background))
-        .route("/api/tasks/{id}/questions/{number}/answer", post(answer_question))
-        .route("/api/tasks/{id}/queue/{item}", delete(unqueue_message))
-        .route("/api/tasks/{id}/queue/{item}/send", post(send_queued_now))
-        .route("/api/tasks/{id}/queue/{item}/move", post(move_queued))
+        .route("/api/tasks/{id}/permissions/{request_id}", post(turns::answer_permission))
+        .route("/api/tasks/{id}/background", post(turns::move_to_background))
+        .route("/api/tasks/{id}/background/{task_id}", get(turns::background_command))
+        .route("/api/tasks/{id}/background/{task_id}/stop", post(turns::stop_background))
+        .route("/api/tasks/{id}/questions/{number}/answer", post(turns::answer_question))
+        .route("/api/tasks/{id}/queue/{item}", delete(turns::unqueue_message))
+        .route("/api/tasks/{id}/queue/{item}/send", post(turns::send_queued_now))
+        .route("/api/tasks/{id}/queue/{item}/move", post(turns::move_queued))
         .route(
             "/api/tasks/{id}/attachments",
-            post(upload_attachment).layer(axum::extract::DefaultBodyLimit::max(av_core::manager::MAX_ATTACHMENT_BYTES + 1024)),
+            post(attachments::upload_attachment).layer(axum::extract::DefaultBodyLimit::max(av_core::manager::MAX_ATTACHMENT_BYTES + 1024)),
         )
-        .route("/api/tasks/{id}/attachments/{name}", get(get_attachment))
+        .route("/api/tasks/{id}/attachments/{name}", get(attachments::get_attachment))
         // Imagem de fora citada numa resposta do agent (ADR 0030): sem linha em `scopes.rs`, só o token mestre.
-        .route("/api/tasks/{id}/remote-image", get(remote_image))
+        .route("/api/tasks/{id}/remote-image", get(attachments::remote_image))
         .route(
             "/api/attachments",
-            post(upload_pending_attachment).layer(axum::extract::DefaultBodyLimit::max(av_core::manager::MAX_ATTACHMENT_BYTES + 1024)),
+            post(attachments::upload_pending_attachment).layer(axum::extract::DefaultBodyLimit::max(av_core::manager::MAX_ATTACHMENT_BYTES + 1024)),
         )
-        .route("/api/tasks/{id}/review", get(task_review))
-        .route("/api/tasks/{id}/patch", get(task_patch))
-        .route("/api/tasks/{id}/worktree/merge", post(merge_worktree))
-        .route("/api/tasks/{id}/pull", post(publish_pull))
-        .route("/api/tasks/{id}/pull/text", get(pull_draft).put(edit_pull))
-        .route("/api/tasks/{id}/pull/candidates", get(pull_candidates))
-        .route("/api/tasks/{id}/pull/link", post(link_pull))
-        .route("/api/tasks/{id}/pull/refresh", post(refresh_pull))
-        .route("/api/tasks/{id}/pull/fix", post(fix_pull))
-        .route("/api/tasks/{id}/links", put(set_link))
-        .route("/api/tasks/{id}/links/refresh", post(refresh_links))
-        .route("/api/tasks/{id}/github-links", put(set_link))
-        .route("/api/tasks/{id}/github-links/refresh", post(refresh_links))
-        .route("/api/tasks/{id}/worktree/discard", post(discard_worktree))
-        .route("/api/tasks/{id}/base", get(task_file_base))
+        .route("/api/tasks/{id}/review", get(worktree::task_review))
+        .route("/api/tasks/{id}/patch", get(worktree::task_patch))
+        .route("/api/tasks/{id}/worktree/merge", post(worktree::merge_worktree))
+        .route("/api/tasks/{id}/pull", post(worktree::publish_pull))
+        .route("/api/tasks/{id}/pull/text", get(worktree::pull_draft).put(worktree::edit_pull))
+        .route("/api/tasks/{id}/pull/candidates", get(worktree::pull_candidates))
+        .route("/api/tasks/{id}/pull/link", post(worktree::link_pull))
+        .route("/api/tasks/{id}/pull/refresh", post(worktree::refresh_pull))
+        .route("/api/tasks/{id}/pull/fix", post(worktree::fix_pull))
+        .route("/api/tasks/{id}/links", put(worktree::set_link))
+        .route("/api/tasks/{id}/links/refresh", post(worktree::refresh_links))
+        .route("/api/tasks/{id}/github-links", put(worktree::set_link))
+        .route("/api/tasks/{id}/github-links/refresh", post(worktree::refresh_links))
+        .route("/api/tasks/{id}/worktree/discard", post(worktree::discard_worktree))
+        .route("/api/tasks/{id}/base", get(worktree::task_file_base))
 }
 
 #[derive(Deserialize)]
