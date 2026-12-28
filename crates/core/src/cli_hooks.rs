@@ -238,7 +238,7 @@ cat
 "#);
         let db = dir.path().join("d'água & $env.json");
         set(&places, AgentKind::Codex, Some((&av, "127.0.0.1:7317", &db))).unwrap();
-        let file = path(&places, AgentKind::Codex).unwrap();
+        let file = path(&places, AgentKind::Codex);
         let doc: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
         let command = doc["hooks"]["Stop"][0]["hooks"][0]["command"].as_str().unwrap();
         let mut child = Command::new("powershell.exe").args(command.split_whitespace().skip(1))
