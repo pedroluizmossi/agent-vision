@@ -139,9 +139,14 @@ quando há espaço (Automático) ou desliga.
   carregou, sem diferenciar maiúsculas e acentos. `Enter` vai à próxima mensagem encontrada, `Shift+Enter` volta e `Esc`
   fecha. O conteúdo das ferramentas e o raciocínio ficam de fora.
 - **Pular entre pedidos**: `Alt+↑` e `Alt+↓`. `Alt+P` leva à pergunta em aberto ou à falha que nenhum turno posterior resolveu.
-- **Novo desde que você saiu**: a linha marca o que chegou com a conversa fechada ou a janela escondida. Se ela ficou acima
-  do que aparece na tela, um botão leva até lá. Se a resposta cresceu enquanto você estava fora, a linha fica antes dela
-  inteira. Recarregar o app esquece esse ponto. **Marcar o que é novo** (Configurações → Conversa) desliga a linha.
+- **Novo desde que você saiu**: a linha marca o primeiro trecho que você não viu, porque chegou com a conversa fechada, com a
+  janela escondida ou abaixo do que estava na tela. Se a resposta cresceu, a linha fica entre as partes dela. Enquanto esse
+  ponto está fora da tela, um botão leva até ele, com a seta para o lado certo, e diz o que há: **3 respostas novas** ou
+  **Resposta continuou**. Uma pergunta em aberto (**Esperando você**) ou uma falha do trecho novo (**Falhou**) vem antes, e o
+  clique leva até ela. O botão some quando você clica nele, vê o trecho novo, chega ao fim da conversa ou manda mensagem;
+  com o trecho novo acima, também ao rolar para baixo. Se você já volta no fim da conversa, ele some sozinho em 5 segundos. Ele
+  só reaparece numa próxima visita, se ainda houver algo que você não viu. A linha e a marca no índice ficam até você mandar
+  mensagem. Recarregar o app esquece esse ponto. **Marcar o que é novo** (Configurações → Conversa) desliga a linha e o botão.
 - **Subtarefa ao lado**: clicar numa subtarefa do índice, ou no botão dela numa entrega, abre a conversa dela no lugar do
   painel de detalhes, com o campo para falar com ela. Arraste a borda para mudar a largura. **Abrir subtarefa do índice**
   (Configurações → Conversa) troca o clique no índice para a tela inteira.

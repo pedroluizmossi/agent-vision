@@ -6,6 +6,7 @@ import { api, type AgentInfo, type Task, type TaskEvent } from "@/api";
 import { indexRoom, overList } from "@/components/ConversationIndex";
 import { createAppRouter } from "@/router";
 import { keys } from "@/lib/daemon/cache";
+import { forgetSeen } from "@/lib/last-seen";
 import { loadUserSettings } from "@/lib/user-settings";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
@@ -113,6 +114,248 @@ test("o que chegou com a conversa fechada ganha a linha de novidade", async () =
   });
   await act(() => router.navigate({ to: "/chat/$taskId", params: { taskId: chat.id } }));
   expect(await screen.findByRole("separator", { name: "Novo desde que você saiu" })).toBeTruthy();
+});
+
+const VIEW = 300;
+const ROW = 200;
+/**
+ * O jsdom não mede nada: cada mensagem ganha 200 px, ou 200 por parte, numa área de 300. As medidas saem do que está montado.
+ */
+function layout() {
+  const box = (top: number, height: number) => new DOMRect(0, top, 800, height);
+  const heightOf = (row: Element) => ROW * Math.max(1, row.querySelectorAll("[data-part]").length);
+  const rows = () => [...document.querySelectorAll("li[data-message]")];
+  const isView = (el: Element) => el.getAttribute("role") !== "separator" && el.contains(rows()[0] ?? null) && el === scroller();
+  const scroller = () => {
+    let el = rows()[0]?.closest("ol")?.parentElement ?? null;
+    while (el && !el.className.includes("overscroll-y-contain")) el = el.parentElement;
+    return el;
+  };
+  const total = () => rows().reduce((sum, row) => sum + heightOf(row), 0);
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) { return isView(this) ? total() : 0; });
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) { return isView(this) ? VIEW : 0; });
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    if (isView(this)) return box(0, VIEW);
+    const row = this.closest("li[data-message]");
+    if (!row) return box(0, 0);
+    const all = rows();
+    const top = all.slice(0, all.indexOf(row)).reduce((sum, other) => sum + heightOf(other), 0) - scroller()!.scrollTop;
+    if (this === row) return box(top, heightOf(row));
+    const parts = [...row.querySelectorAll("[data-part]")];
+    if (this.hasAttribute("data-new-messages")) {
+      const next = this.nextElementSibling;
+      return box(top + ROW * Math.max(0, parts.indexOf(next!)), 0);
+    }
+    const slot = parts.findIndex((part) => part.contains(this));
+    return box(top + ROW * Math.max(0, slot), ROW);
+  });
+  const scroll = (to: number) => act(async () => {
+    const el = scroller()!;
+    el.scrollTop = to;
+    fireEvent.scroll(el);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  });
+  return { scroll, end: () => scroll(total() - VIEW), top: () => scroller()!.scrollTop };
+}
+
+const settle = (ms = 250) => act(() => new Promise<void>((resolve) => { setTimeout(resolve, ms); }));
+const away = (router: ReturnType<typeof open>["router"]) => act(() => router.navigate({ to: "/" }));
+const back = async (router: ReturnType<typeof open>["router"]) => {
+  await act(() => router.navigate({ to: "/chat/$taskId", params: { taskId: chat.id } }));
+  await index();
+};
+const arrive = (client: QueryClient, ...more: object[]) => act(async () => {
+  client.setQueryData<TaskEvent[]>(keys.events(chat.id), (old) => [
+    ...old!, ...more.map((event, i) => ({ task_id: chat.id, seq: old!.at(-1)!.seq + i + 1, ts: at(20), ...event })),
+  ] as unknown as TaskEvent[]);
+  // O React Query avisa a tela na volta seguinte do laço de eventos.
+  await new Promise((resolve) => setTimeout(resolve, 10));
+});
+const reply = (text: string) => ({ type: "message", text });
+const turn = { type: "cli_turn" };
+const line = () => screen.queryByRole("separator", { name: "Novo desde que você saiu" });
+const NOTICE = /^(Novo desde que você saiu|\d+ respostas? novas?|Resposta continuou|Esperando você|Falhou)$/;
+const notice = () => screen.queryByRole("button", { name: NOTICE });
+
+test("quem volta e está no fim vê o aviso por poucos segundos; a linha e a marca no índice ficam", async () => {
+  const { router, client } = open();
+  await index();
+  const view = layout();
+  await view.end();
+  await settle();
+  await away(router);
+  await arrive(client, turn, reply("um"), turn, reply("dois"), turn, reply("três"));
+  await back(router);
+  await view.end();
+  await settle();
+  expect(notice()).toBeTruthy();
+  // A resposta cresce e a conversa a acompanha: não é a pessoa que chegou ao fim.
+  await arrive(client, reply("quatro"));
+  await view.end();
+  expect(notice()).toBeTruthy();
+  await waitFor(() => expect(notice()).toBeNull(), { timeout: 7000 });
+  await arrive(client, reply("cinco"));
+  await view.end();
+  await settle();
+  expect(notice()).toBeNull();
+  expect(line()).toBeTruthy();
+  const nav = await openIndex();
+  expect(nav.getByText("Novo desde que você saiu")).toBeTruthy();
+}, 15_000);
+
+test("chegar ao fim, rolar para baixo ou clicar dispensa o aviso, e ele não volta na mesma visita", async () => {
+  const { router, client } = open();
+  await index();
+  const view = layout();
+  const labels: string[] = [];
+  const visit = async () => {
+    await view.end();
+    await settle();
+    await away(router);
+    await arrive(client, turn, reply("a"), turn, reply("b"), turn, reply("c"), turn, reply("d"));
+    await back(router);
+    await view.end();
+    await settle();
+    expect(notice()).toBeTruthy();
+    return view.top();
+  };
+  let end = await visit();
+  labels.push(notice()!.textContent!.trim(), notice()!.dataset.news!);
+  await view.scroll(end - 150);
+  expect(notice()).toBeTruthy();
+  await view.scroll(end);
+  expect(notice()).toBeNull();
+  await view.scroll(end - 150);
+  expect(notice()).toBeNull();
+
+  end = await visit();
+  await view.scroll(end - 200);
+  await view.scroll(end - 100);
+  expect(notice()).toBeNull();
+
+  await visit();
+  fireEvent.click(notice()!);
+  await settle(100);
+  expect(line()!.getBoundingClientRect().top).toBeLessThan(VIEW);
+  await view.end();
+  expect(notice()).toBeNull();
+  expect(line()).toBeTruthy();
+  expect(labels).toEqual(["4 respostas novas", "above"]);
+}, 15_000);
+
+test("a mesma resposta avisa a cada volta, com a linha entre as partes, no primeiro trecho novo", async () => {
+  const { router, client } = open();
+  await index();
+  const view = layout();
+  await arrive(client, turn, reply("começo"));
+  await view.end();
+  await settle();
+  for (const text of ["primeira volta", "segunda volta"]) {
+    await away(router);
+    await arrive(client, reply(text), reply(`${text}, mais`), reply(`${text}, fim`));
+    await back(router);
+    await view.end();
+    await settle();
+    expect(notice()?.textContent?.trim()).toBe("Resposta continuou");
+    expect(line()!.nextElementSibling!.textContent).toBe(text);
+  }
+});
+
+test("a novidade abaixo da tela mostra a seta para baixo e continua nova até passar pela tela", async () => {
+  const { router, client } = open();
+  await index();
+  const view = layout();
+  await view.end();
+  await settle();
+  // Lê mais acima enquanto a resposta chega: ela não passou pela tela.
+  await view.scroll(100);
+  await arrive(client, turn, reply("nova"), reply("nova, fim"));
+  await settle();
+  for (let visit = 0; visit < 2; visit++) {
+    await away(router);
+    await back(router);
+    await view.scroll(100);
+    await settle();
+    expect(notice()?.textContent?.trim()).toBe("1 resposta nova");
+    expect(notice()!.dataset.news).toBe("below");
+  }
+  await view.scroll(200);
+  expect(notice()).toBeTruthy();
+  await view.end();
+  expect(notice()).toBeNull();
+  await settle();
+  await away(router);
+  await back(router);
+  await settle();
+  expect(line()).toBeNull();
+});
+
+test("a falha do trecho novo vem antes no aviso", async () => {
+  const { router, client } = open();
+  await index();
+  const view = layout();
+  await view.end();
+  await settle();
+  await view.scroll(0);
+  await away(router);
+  await arrive(client, turn, reply("a"), reply("b"), { type: "result", text: "", is_error: true, cost_usd: 0, duration_ms: 1 });
+  await back(router);
+  await view.scroll(0);
+  await settle();
+  expect(notice()?.textContent?.trim()).toBe("Falhou");
+  fireEvent.click(notice()!);
+  await settle(100);
+  expect(view.top()).toBeGreaterThan(0);
+  expect(notice()).toBeNull();
+});
+
+test("a pergunta em aberto vem antes no aviso, e a opção desligada tira o aviso e a linha", async () => {
+  for (const newMessagesLine of [true, false]) {
+    const { router, client } = open({ newMessagesLine });
+    await index();
+    const view = layout();
+    await view.end();
+    await settle();
+    await away(router);
+    await arrive(client, turn, reply("a"), reply("b"));
+    act(() => { client.setQueryData(keys.task(chat.id), { ...chat, asking: true }); });
+    await back(router);
+    await view.scroll(0);
+    await settle();
+    if (newMessagesLine) expect(notice()?.textContent?.trim()).toBe("Esperando você");
+    else expect([notice(), line()]).toEqual([null, null]);
+    cleanup();
+    forgetSeen();
+    vi.restoreAllMocks();
+  }
+});
+
+test("mandar mensagem tira o aviso e a linha, também com o agent trabalhando", async () => {
+  for (const status of ["completed", "running"] as const) {
+    const { router, client } = open();
+    const send = vi.spyOn(api, "sendMessage").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(api, "task").mockResolvedValue({ ...chat, status });
+    await index();
+    const view = layout();
+    await view.end();
+    await settle();
+    await view.scroll(0);
+    await away(router);
+    await arrive(client, turn, reply("a"), reply("b"));
+    await back(router);
+    await view.scroll(0);
+    await settle();
+    expect(notice()).toBeTruthy();
+    const field = screen.getByRole("textbox", { name: "Continuar a conversa" });
+    fireEvent.input(field, { target: { value: "segue" } });
+    fireEvent.submit(field.closest("form")!);
+    await waitFor(() => expect(send).toHaveBeenCalled());
+    await waitFor(() => expect(line()).toBeNull());
+    expect(notice()).toBeNull();
+    cleanup();
+    forgetSeen();
+    vi.restoreAllMocks();
+  }
 });
 
 test("o trecho selecionado vai para o campo como citação", async () => {

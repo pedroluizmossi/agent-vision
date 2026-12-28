@@ -21,14 +21,15 @@ import { ProposalFolder, ServiceProposal } from "@/components/ServiceProposal";
 import { permissionPreview, TRANSCRIPT_LINES } from "@/lib/permissions";
 import { panelsAsText } from "@/lib/agent-panel-text";
 import { type AgentLink, MessageTime, type TaskResult, type ToolCall, type ToolResult } from "./transcript-parts";
-import { NoticeRow, TechnicalRow } from "./rows";
+import { NewDivider, NoticeRow, TechnicalRow } from "./rows";
 import { ResultCard, TextPart } from "./ResultCard";
 import { SentMessage, SpawnActivity } from "./AgentMessages";
 import { Activity, ToolActivity } from "./Activity";
-import { groupWork, type PartItem, TurnChanges } from "./WorkGroup";
+import { groupWork, type PartItem, PartSlot, TurnChanges } from "./WorkGroup";
 
 export const AssistantMessage = memo(function AssistantMessage({
   message,
+  newPart,
   running,
   arrived,
   animateNew,
@@ -40,6 +41,8 @@ export const AssistantMessage = memo(function AssistantMessage({
   taskId,
 }: {
   message: UIMessage;
+  /** A primeira parte que chegou com a pessoa fora da conversa: a linha de novidade entra antes dela. */
+  newPart?: number;
   /** A tarefa que roda, quando a mensagem tem pedido de permissão aberto: o cartão responde por ela. */
   answerTask?: string;
   /** O cartão do pedido aberto está no lugar do campo; aqui, só a linha. */
@@ -110,7 +113,9 @@ export const AssistantMessage = memo(function AssistantMessage({
   // A resposta sendo escrita ocupa o lugar e a key do texto que vai substituí-la, para o mesmo componente
   // continuar: sem piscar nem animar de novo o que já apareceu.
   const liveText = streaming && !streaming.thinking
-    ? <TextPart key={`text-${message.parts.length}`} text={streaming.text} live caret={running} busy />
+    ? <PartSlot key={`text-${message.parts.length}`} at={message.parts.length}>
+        <TextPart key={`text-${message.parts.length}`} text={streaming.text} live caret={running} busy />
+      </PartSlot>
     : null;
 
   // Cada parte vira um nó; as de trabalho (ferramentas e raciocínio) levam o que o bloco precisa contar.
@@ -182,6 +187,8 @@ export const AssistantMessage = memo(function AssistantMessage({
     }
   });
 
+  drawn.forEach((item, i) => { item.at = i; });
+
   if (loose.size > 0) {
     const placed = drawn.flatMap((item, i) => [...(loose.get(i) ?? []), item]);
     drawn.splice(0, drawn.length, ...placed, ...(loose.get(message.parts.length) ?? []));
@@ -192,10 +199,12 @@ export const AssistantMessage = memo(function AssistantMessage({
   const spawns = new Set(drawn.flatMap((item) => (item.spawn ? [item.key] : [])));
   const draw = (item: PartItem): PartItem => {
     if (!item.spawn) return item;
-    const own = drawn.filter((other) => other.key !== item.key && parents[other.key] === item.key).map(draw);
+    const own = drawn.filter((other) => other.key !== item.key && parents[other.key] === item.key)
+      .map((other) => ({ ...draw(other), at: undefined }));
     const working = running && !item.spawn.result;
     return {
       key: item.key,
+      at: item.at,
       node: (
         <SpawnActivity key={item.key} {...item.spawn} running={running} agentLink={agentLink}>
           {own.length > 0 && <div className="border-line ml-2 flex flex-col gap-1 border-l pl-4">{groupWork(own, working)}</div>}
@@ -209,7 +218,11 @@ export const AssistantMessage = memo(function AssistantMessage({
 
   return (
     <div className="group flex flex-col gap-2.5">
-      {[...groupWork(items, running && !liveText), liveText]}
+      {[
+        ...groupWork(items, running && !liveText, newPart),
+        liveText && newPart === message.parts.length ? <NewDivider key="new" inside /> : null,
+        liveText,
+      ]}
 
       {showWorking && (
         <p role="status" className="text-muted-fg flex items-center gap-2 text-sm">

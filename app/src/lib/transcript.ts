@@ -475,6 +475,14 @@ export function withPartial(messages: TranscriptMessage[], partial: TaskPartial 
   return [...messages, { id: `a-${partial.seq + 1}`, role: "assistant", parts: [], metadata: { streaming } }];
 }
 
+/** Como [`withPartial`], com o texto como a parte que ele vai ser quando for gravado; o raciocínio fica de fora. */
+export function withPartialText(messages: TranscriptMessage[], partial: TaskPartial | null | undefined): TranscriptMessage[] {
+  if (!partial?.text || partial.thinking) return messages;
+  const all = withPartial(messages, partial);
+  const last = all.at(-1)!;
+  return [...all.slice(0, -1), { ...last, parts: [...last.parts, { type: "text", content: partial.text }] }];
+}
+
 export function turnOf(message: UIMessage): TurnMetadata | undefined {
   return (message as TranscriptMessage).metadata?.turn;
 }

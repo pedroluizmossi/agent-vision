@@ -9,6 +9,7 @@ import { cx } from "@/lib/cx";
 import { useUserSettings } from "@/lib/settings-context";
 import { workCounts, type FileChange, type WorkKind } from "@/lib/work-summary";
 import { ChangedFilesList, ChangedFilesTotals } from "@/components/ChangedFiles";
+import { NewDivider } from "./rows";
 import type { ToolCall, ToolResult } from "./transcript-parts";
 
 type WorkInfo = { name: string; kind: WorkKind; files?: string[]; failed: boolean; pending: boolean };
@@ -45,6 +46,8 @@ function useWorkSummary() {
 /** Uma parte da mensagem já desenhada; `work` marca ferramentas e raciocínio ("skip": saída já mostrada). */
 export type PartItem = {
   key: string;
+  /** A posição da parte na mensagem; sem ela, o item não ganha `PartSlot` (dentro do bloco de um subagente). */
+  at?: number;
   node?: React.ReactNode;
   work?: WorkInfo | "skip";
   /** Abriu um subagente: o bloco é desenhado depois, com o trabalho dele dentro. */
@@ -54,34 +57,61 @@ export type PartItem = {
 };
 
 /**
- * Junta as partes de trabalho seguidas (duas ou mais) num [`WorkGroup`], para o texto do agent não se perder
- * entre as chamadas. `liveEnd`: a mensagem está rodando e o último bloco é o trabalho atual.
+ * Diz que parte da mensagem está ali (a última, num bloco), para saber o que já passou pela tela (`lib/last-seen.ts`).
+ * Sem caixa própria: o espaço entre as partes continua o da mensagem.
  */
-export function groupWork(items: PartItem[], liveEnd: boolean): React.ReactNode[] {
+export function PartSlot({ at, children }: { at: number; children: React.ReactNode }) {
+  return <div data-part={at} className="contents">{children}</div>;
+}
+
+/**
+ * Junta as partes de trabalho seguidas (duas ou mais) num [`WorkGroup`], para o texto do agent não se perder
+ * entre as chamadas. `liveEnd`: a mensagem está rodando e o último bloco é o trabalho atual. `newPart`: a linha de
+ * novidade entra antes desta parte, e separa em dois o bloco que ela corta.
+ */
+export function groupWork(items: PartItem[], liveEnd: boolean, newPart?: number): React.ReactNode[] {
   const out: React.ReactNode[] = [];
   let run: (PartItem & { work: WorkInfo })[] = [];
+  let marked = newPart === undefined;
+  const push = (item: PartItem) => {
+    if (item.at === undefined) out.push(item.node, item.pictures);
+    else out.push(<PartSlot key={item.key} at={item.at}>{item.node}{item.pictures}</PartSlot>);
+  };
   const flush = (live: boolean) => {
     if (run.length >= 2) {
-      out.push(
-        <WorkGroup key={`work-${run[0]!.key}`} calls={run.map((item) => item.work)} live={live}>
-          {run.map((item) => item.node)}
-        </WorkGroup>,
-      );
-      for (const item of run) if (item.pictures) out.push(item.pictures);
+      const key = `work-${run[0]!.key}`;
+      push({
+        key,
+        at: run.at(-1)!.at,
+        node: (
+          <WorkGroup key={key} calls={run.map((item) => item.work)} live={live}>
+            {run.map((item) => item.node)}
+          </WorkGroup>
+        ),
+        pictures: run.some((item) => item.pictures) ? run.map((item) => item.pictures) : undefined,
+      });
     } else {
-      for (const item of run) out.push(item.node, item.pictures);
+      run.forEach(push);
     }
     run = [];
   };
   for (const item of items) {
     if (item.work === "skip") continue;
+    if (!item.node && !item.pictures) {
+      flush(false);
+      continue;
+    }
+    if (!marked && item.at !== undefined && item.at >= newPart!) {
+      flush(false);
+      out.push(<NewDivider key="new" inside />);
+      marked = true;
+    }
     if (item.work) {
       run.push(item as PartItem & { work: WorkInfo });
       continue;
     }
     flush(false);
-    if (item.node) out.push(item.node);
-    if (item.pictures) out.push(item.pictures);
+    push(item);
   }
   flush(liveEnd);
   return out;
