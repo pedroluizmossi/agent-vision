@@ -176,12 +176,23 @@ test("arrastar uma aba inativa muda a ordem, com as abas deslizando, sem navegar
   await router.navigate({ to: "/tasks/$taskId", params: { taskId: taskB.id } });
   const second = await within(bar).findByRole("tab", { name: "Refatorar API" });
   first.setPointerCapture = vi.fn();
-  vi.spyOn(document, "elementFromPoint").mockReturnValue(second);
+  const wrap = (tab: HTMLElement) => tab.closest<HTMLElement>("[data-tab-key]")!;
   const pointer = { pointerId: 1, pointerType: "mouse", button: 0 };
   fireEvent.pointerDown(first, { ...pointer, clientX: 10 });
-  fireEvent.pointerMove(first, { ...pointer, clientX: 160 });
-  expect(second.closest("[data-drop-target]")).not.toBeNull();
+  fireEvent.pointerMove(first, { ...pointer, clientX: 50 });
+  expect([wrap(first).style.transform, wrap(second).style.transform]).toEqual(["translateX(40px)", ""]);
+  // Esc devolve tudo ao lugar, e soltar depois não muda nada.
+  fireEvent.keyDown(first, { key: "Escape" });
+  expect([wrap(first).style.transform, "dragging" in wrap(first).dataset]).toEqual(["", false]);
   fireEvent.pointerUp(first, { ...pointer, clientX: 160 });
+  expect(within(bar).getAllByRole("tab")[0]).toBe(first);
+  animate.mockClear();
+
+  // Longe da barra na vertical e além do fim dela: a aba para no último lugar, e a vizinha abre espaço.
+  fireEvent.pointerDown(first, { ...pointer, clientX: 10 });
+  fireEvent.pointerMove(first, { ...pointer, clientX: 400, clientY: 300 });
+  expect([wrap(first).style.transform, wrap(second).style.transform]).toEqual(["translateX(100px)", "translateX(-100px)"]);
+  fireEvent.pointerUp(first, { ...pointer, clientX: 400, clientY: 300 });
   fireEvent.click(first, { detail: 1 });
   expect(within(bar).getAllByRole("tab")[0]).toBe(second);
   await waitFor(() => expect(animate.mock.calls.map(([frames]) => frames[0]!.transform)).toEqual([

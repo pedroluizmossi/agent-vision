@@ -40,7 +40,8 @@ trabalho) são recuperados: confira a pasta ao voltar e escolha os anexos de nov
 A tela é a mesma da [tarefa](tarefa.md): arquivos e editor ao lado, terminal, **Encerrar**, o menu **Mais** e os avisos.
 Um link de tarefa para um chat abre aqui, e um arquivo citado na resposta abre ao lado da conversa.
 
-Cada conversa ocupa uma aba. Para mudar a ordem, arraste o título de uma aba até outra e solte.
+Cada conversa ocupa uma aba. Para mudar a ordem, arraste a aba pelo título: ela segue o mouse, as outras
+abrem espaço, e a barra rola sozinha perto das pontas. Não é preciso manter o mouse sobre a barra, e `Esc` desiste.
 As abas fixadas ficam à esquerda e só trocam de posição entre si. O app lembra a ordem ao reabrir.
 Em janelas com menos de 1920 px de largura, as abas ficam numa linha própria, abaixo dos botões.
 

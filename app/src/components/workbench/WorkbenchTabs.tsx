@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, type ComponentType } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
@@ -38,7 +38,9 @@ import { cx } from "@/lib/cx";
 import { useBots, useProjects, useTask, useTasks } from "@/lib/daemon";
 import { useLocalSession } from "@/lib/sessions";
 import { taskName } from "@/lib/task-name";
+import { startTabDrag, type TabDrag } from "@/lib/tab-drag";
 import { useFlip } from "@/lib/use-flip";
+import { usePointerDrag } from "@/lib/use-pointer-drag";
 import { useWorkbenchTabs, workbenchTabs, type WorkbenchTab } from "@/lib/workbench-tabs";
 
 export interface PluginTabEntry {
@@ -205,7 +207,6 @@ interface TabItemProps {
   soleHome: boolean;
   hasClosed: boolean;
   maps: TabMaps;
-  overKey: string | null;
   activeRef: React.RefObject<HTMLButtonElement | null>;
   onNavigateHref: (href: string | null) => void;
 }
@@ -227,7 +228,6 @@ function TabItemView({
   soleHome,
   hasClosed,
   maps,
-  overKey,
   activeRef,
   onNavigateHref,
   loadedTask,
@@ -246,10 +246,9 @@ function TabItemView({
         <div
           data-tab-key={tab.key}
           data-flip-id={tab.key}
-          data-drop-target={overKey === tab.key ? "" : undefined}
           className={cx(
             TAB_WRAP_CLASS,
-            "data-[drop-target]:ring-primary data-[drop-target]:rounded-sm data-[drop-target]:ring-1",
+            "data-dragging:z-10 data-dragging:rounded-sm data-dragging:bg-[var(--av-surface,var(--ui-background))] data-dragging:shadow-md data-dragging:[&_*]:cursor-grabbing",
           )}
           {...(canClose ? middleClickClose(() => onNavigateHref(workbenchTabs.close(tab.key))) : {})}
         >
@@ -359,12 +358,14 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
   const { data: tasks = [] } = useTasks();
   const { data: projects = [] } = useProjects();
   const { data: bots = [] } = useBots();
-  const drag = useRef<{ id: number; key: string; x: number; moved: boolean } | null>(null);
-  const suppressClick = useRef(false);
-  const [overKey, setOverKey] = useState<string | null>(null);
+  const barRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
   // Quem muda de lugar (arraste, fixar, fechar a vizinha) desliza até a posição nova.
   const flipRef = useFlip<HTMLDivElement>({ enter: false });
+  const setBar = useCallback((el: HTMLDivElement | null) => {
+    barRef.current = el;
+    flipRef(el);
+  }, [flipRef]);
 
   useEffect(() => {
     workbenchTabs.syncRoute(href);
@@ -424,30 +425,32 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
 
   const soleHome = false;
 
-  // O arraste nativo pode ser interceptado pela janela do desktop. Capture o ponteiro no botão
-  // para receber a soltura mesmo fora da barra, sem interferir no × ou no clique do meio.
-  const start = (event: PointerEvent<HTMLDivElement>) => {
-    suppressClick.current = false;
-    if (event.button !== 0 || event.pointerType === "touch") return;
-    const button = (event.target as Element).closest<HTMLElement>('[role="tab"]');
-    const key = button?.closest<HTMLElement>("[data-tab-key]")?.dataset.tabKey;
-    if (!button || !key) return;
-    button.setPointerCapture(event.pointerId);
-    drag.current = { id: event.pointerId, key, x: event.clientX, moved: false };
+  const dragging = useRef<TabDrag | null>(null);
+  const finish = (commit: ((target: string) => void) | null) => {
+    dragging.current?.end(commit);
+    dragging.current = null;
   };
-
-  const targetAt = (event: PointerEvent<HTMLDivElement>, key: string) => {
-    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-tab-key]");
-    if (!target || !event.currentTarget.contains(target)) return null;
-    const to = tabs.find((tab) => tab.key === target.dataset.tabKey);
-    const from = tabs.find((tab) => tab.key === key);
-    return from && to && from !== to && !!from.pinned === !!to.pinned ? to.key : null;
-  };
-
-  const cancel = () => {
-    drag.current = null;
-    setOverKey(null);
-  };
+  // Só o botão da aba pega: o × e o clique do meio continuam como são.
+  const drag = usePointerDrag<string>({
+    axis: "x",
+    grab: (event) => {
+      const handle = (event.target as Element).closest<HTMLElement>('[role="tab"]');
+      const item = handle?.closest<HTMLElement>("[data-tab-key]")?.dataset.tabKey;
+      return handle && item ? { handle, item } : null;
+    },
+    start: (key, point) => {
+      const pinned = !!tabs.find((tab) => tab.key === key)?.pinned;
+      const peers = tabs.filter((tab) => !!tab.pinned === pinned).map((tab) => tab.key);
+      dragging.current = barRef.current && startTabDrag(barRef.current, key, peers, point.fromX);
+    },
+    move: (_, point) => dragging.current?.move(point.x),
+    drop: (key) => finish((target) => workbenchTabs.move(key, target)),
+    cancel: () => finish(null),
+  });
+  // Uma aba abriu, fechou ou mudou de grupo no meio do arraste: as medidas não valem mais.
+  const order = tabs.map((tab) => `${tab.key}${tab.pinned ? "*" : ""}`).join("\n");
+  const { cancel: cancelDrag } = drag;
+  useEffect(() => cancelDrag, [order]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div
@@ -459,32 +462,9 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
       )}
     >
       <div
-        ref={flipRef}
+        ref={setBar}
         role="tablist"
-        onPointerDown={start}
-        onPointerMove={(event) => {
-          const current = drag.current;
-          if (!current || current.id !== event.pointerId) return;
-          if (!current.moved && Math.abs(event.clientX - current.x) < 5) return;
-          current.moved = true;
-          setOverKey(targetAt(event, current.key));
-        }}
-        onPointerUp={(event) => {
-          const current = drag.current;
-          if (!current || current.id !== event.pointerId) return;
-          if (current.moved) {
-            suppressClick.current = true;
-            const target = targetAt(event, current.key);
-            if (target) workbenchTabs.move(current.key, target);
-          }
-          cancel();
-        }}
-        onPointerCancel={cancel}
-        onLostPointerCapture={cancel}
-        onClickCapture={(event) => {
-          if (suppressClick.current && event.detail > 0) event.stopPropagation();
-          suppressClick.current = false;
-        }}
+        {...drag.props}
         aria-label={t("tabs.bar")}
         className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
@@ -499,7 +479,6 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
             soleHome={soleHome}
             hasClosed={closed.length > 0}
             maps={maps}
-            overKey={overKey}
             activeRef={activeRef}
             onNavigateHref={goHref}
           />

@@ -110,6 +110,58 @@ test("as janelas mudam de posição pelo menu e pela faixa, e a tela atual nunca
   expect(screen.getByRole("heading", { name: "Visão geral" })).toBe(heading);
 });
 
+test("arrastar o botão da faixa muda a posição, solta na tela já abre e Esc desiste", async () => {
+  const box = (left: number, top: number, right: number, bottom: number) => new DOMRect(left, top, right - left, bottom - top);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains("av-workbench")) return box(0, 100, 1080, 900);
+    if (this.dataset.stripe) return this.dataset.stripe === "left" ? box(0, 100, 40, 900) : box(1040, 100, 1080, 900);
+    if (this.dataset.stripeGroup) return this.dataset.stripeGroup === "bottom" ? box(0, 830, 40, 900) : box(0, 100, 40, 140);
+    const group = this.closest<HTMLElement>("[data-stripe-group]");
+    if (!group || !this.dataset.stripeButton) return box(0, 0, 0, 0);
+    const top = (group.dataset.stripeGroup === "bottom" ? 830 : 104) + [...group.querySelectorAll("[data-stripe-button]")].indexOf(this) * 36;
+    return box(4, top, 36, top + 32);
+  });
+  renderApp();
+  await screen.findByRole("heading", { name: "Visão geral" });
+  const mouse = { pointerId: 1, pointerType: "mouse", button: 0 };
+  const saved = () => JSON.parse(localStorage.getItem("av.layout.windows") ?? "{}").windows;
+  const drag = (name: string, from: string, x: number, y: number) => {
+    const button = stripe(from).getByRole("button", { name });
+    button.setPointerCapture = vi.fn();
+    fireEvent.pointerDown(button, { ...mouse, clientX: 20, clientY: 850 });
+    fireEvent.pointerMove(button, { ...mouse, clientX: x, clientY: y });
+    return () => {
+      fireEvent.pointerUp(button, { ...mouse, clientX: x, clientY: y });
+      fireEvent.click(button, { detail: 1 });
+    };
+  };
+
+  // No vazio da faixa esquerda, longe de qualquer botão. A janela fechada continua fechada, e o clique de soltar não a abre.
+  let release = drag("Serviços", "Embaixo", 20, 400);
+  expect(document.querySelector("[data-stripe-group=left] [data-drop-line]")).not.toBeNull();
+  release();
+  await waitFor(() => expect(stripe("Esquerda").getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Projetos", "Serviços"]));
+  expect(stripe("Esquerda").getByRole("button", { name: "Serviços" }).getAttribute("aria-pressed")).toBe("false");
+  expect(document.querySelector("[data-drop-line], [data-drag-preview]")).toBeNull();
+
+  // Esc desiste.
+  release = drag("Serviços", "Esquerda", 900, 400);
+  expect(document.querySelector("[data-drop-preview=right]")).not.toBeNull();
+  fireEvent.keyDown(stripe("Esquerda").getByRole("button", { name: "Serviços" }), { key: "Escape" });
+  expect(document.querySelector("[data-drop-preview]")).toBeNull();
+  release();
+  expect(saved().services.anchor).toBe("left");
+
+  // Perto da borda direita da tela: muda e abre.
+  drag("Serviços", "Esquerda", 900, 400)();
+  await waitFor(() => expect(stripe("Direita").getByRole("button", { name: "Serviços" }).getAttribute("aria-pressed")).toBe("true"));
+  expect(saved().services.anchor).toBe("right");
+
+  // No meio da tela, nada muda.
+  drag("Chats e terminais", "Embaixo", 540, 400)();
+  expect(saved().console.anchor).toBe("bottom");
+});
+
 test("atalhos das janelas: Alt+número alterna, Shift+Esc esconde a do foco e Ctrl+Shift+F12 esconde todas", async () => {
   renderApp();
   await screen.findByRole("heading", { name: "Visão geral" });
