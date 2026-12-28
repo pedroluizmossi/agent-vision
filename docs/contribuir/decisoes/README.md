@@ -116,3 +116,5 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0074](0074-integracoes-locais-como-oficiais.md) | ai-memory e Code Index como oficiais compilados, e ferramentas em todos os oficiais | 2026-12-27 |
 | [0075](0075-limite-de-compactacao.md) | Limite de compactação herdado da CLI, com um só lugar para mudar | 2026-12-27 |
 | [0076](0076-orquestracao-direta.md) | Orquestração direta, em um chat só | 2026-12-27 |
+| [0077](0077-copia-do-banco-ao-trocar-de-versao.md) | Cópia do banco antes de abri-lo em outra versão | 2026-12-28 |
+| [0078](0078-canal-beta.md) | Canal beta do Linux, por pré-releases do GitHub | 2026-12-28 |

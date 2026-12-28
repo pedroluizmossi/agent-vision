@@ -14,6 +14,7 @@ use crate::model::AgentKind;
 use crate::model::TaskStatus;
 
 pub(crate) mod assistant;
+mod backup;
 pub(crate) mod bots;
 mod catalog;
 mod changes;
@@ -33,6 +34,7 @@ pub(crate) mod work;
 mod workflows;
 mod workspaces;
 
+pub use backup::enabled as db_backup_enabled;
 pub use catalog::ApiToken;
 pub use changes::{CHANGES_KEEP_DAYS, CHANGES_MAX_ROWS};
 pub use filter::{StoreFilter, StoreSource};
@@ -83,13 +85,23 @@ pub(crate) fn off_runtime<T>(f: impl FnOnce() -> T) -> T {
 
 impl Store {
     pub fn open(path: &Path) -> anyhow::Result<Self> {
+        Self::open_as(path, env!("CARGO_PKG_VERSION"), backup::enabled())
+    }
+
+    /// [`Store::open`] com a versão do agent-vision e a cópia de segurança escolhidas por quem chama (testes).
+    fn open_as(path: &Path, version: &str, copy: bool) -> anyhow::Result<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
         // Antes de abrir o banco: nada é lido nem migrado se outro processo já o usa.
         let lock = lock_db(path)?;
-        let mut store = Self::init(Connection::open(path)?)?;
+        let conn = Connection::open(path)?;
+        if copy {
+            backup::before_migrations(&conn, path, version)?;
+        }
+        let mut store = Self::init(conn)?;
         store._lock = Some(lock);
+        backup::opened(&store.conn(), path, version)?;
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_URI;
         for _ in 0..READERS {
             let reader = Connection::open_with_flags(path, flags)?;

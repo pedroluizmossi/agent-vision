@@ -2,10 +2,11 @@ name: Release
 
 # Publica uma versão ao enviar uma tag `vX.Y.Z` (ex.: `git tag v0.2.0 && git push origin v0.2.0`).
 # A tag precisa bater com a versão do workspace, do `tauri.conf.json` e do `app/package.json`, e o CI do
-# commit da tag precisa ter passado.
+# commit da tag precisa ter passado. O filtro deixa de fora as tags do canal beta (`vX.Y.Z-beta.N`, `beta.yml`), e o
+# `release-version.py --tag` recusa qualquer sufixo.
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
     inputs:
       publish_tag:
@@ -295,7 +296,32 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
           else
-            gh release create "$TAG" --draft --verify-tag --title "agent-vision $TAG" --generate-notes
+            # As notas contam desde a última estável, e não desde um beta publicado no meio.
+            previous=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+            gh release create "$TAG" --draft --verify-tag --title "agent-vision $TAG" --generate-notes --notes-start-tag "$previous"
           fi
           gh release upload "$TAG" assets/* --clobber
           gh release edit "$TAG" --draft=false --latest
+
+  # Quem segue o canal beta também recebe a estável (ADR 0078). A release já está publicada: uma falha aqui não a derruba, e o
+  # próximo beta ou a repetição deste job corrige o canal. Se ele não existe, nada acontece.
+  beta-channel:
+    name: Atualizar o canal beta
+    needs: [prepare, publish]
+    if: needs.prepare.outputs.tag != ''
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: beta-channel
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/beta-channel.py sync --expect "$TAG"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}

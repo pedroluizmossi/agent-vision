@@ -427,7 +427,7 @@ deles leva a **Configurar**.
     plugins oficiais (`gh`, `az` e, opcionais, `ai-memory` e `code-index`) e o editor pelo `GET /api/system/tools`, com origem,
     caminhos, versão e login.
     O grupo também mostra o MCP e a skill do agent-vision em cada CLI.
-  - **Daemon e armazenamento**: endereço, processo, ciclo de vida (no app desktop), início, banco e
+  - **Daemon e armazenamento**: endereço, processo, ciclo de vida (no app desktop), início, banco (com a cópia ao trocar de versão) e
     tamanho, worktrees, skills, clientes conectados e atualizações perdidas.
   - **Orquestração e fila**: servidor MCP, níveis, subtarefas simultâneas, a supervisão do plano
     (repetições e correções por item, prazo da tarefa planejada e preset alternativo), subtarefas por árvore

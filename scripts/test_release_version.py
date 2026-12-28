@@ -40,6 +40,27 @@ class Versao(unittest.TestCase):
                 prepare(self.root, version)
         self.assertEqual(prepare(self.root), self.old)
 
+    def test_beta_carimba_os_mesmos_arquivos_e_nao_vira_release(self):
+        beta = f"{self.old}-beta.7"
+        self.assertEqual(prepare(self.root, beta=beta), beta)
+        for name in ("Cargo.toml", "Cargo.lock", "app/package.json", "app/src-tauri/tauri.conf.json"):
+            self.assertIn(f'"{beta}"', (self.root / name).read_text(), name)
+        # Uma árvore carimbada não passa por nenhum caminho da release.
+        for args in ({}, {"tag": "v" + beta}, {"new": self.new}):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                prepare(self.root, **args)
+
+    def test_estavel_recusa_sufixo_e_beta_exige_um(self):
+        beta = f"{self.new}-beta.1"
+        with self.assertRaises(ValueError):
+            prepare(self.root, beta)
+        with self.assertRaises(ValueError):
+            prepare(self.root, tag=f"v{self.old}-beta.1")
+        for bad in (self.new, "0.0.1-beta.1", self.new + "-beta.0", self.new + "-beta", self.new + "-rc.1", beta + "\n"):
+            with self.subTest(beta=bad), self.assertRaises(ValueError):
+                prepare(self.root, beta=bad)
+        self.assertEqual(prepare(self.root), self.old)
+
     def test_lock_divergente_nao_deixa_edicao_parcial(self):
         lock = self.root / "Cargo.lock"
         lock.write_text(lock.read_text().replace(f'version = "{self.old}"', 'version = "0.0.0"'))

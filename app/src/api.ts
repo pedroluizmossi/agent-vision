@@ -587,6 +587,8 @@ export interface SystemInfo {
   executable: string | null;
   started_at: string;
   db_path: string;
+  /** Uma cópia do banco antes de abri-lo em outra versão (`AV_DB_BACKUP`). */
+  db_backup?: boolean;
   worktrees: string;
   /** Endpoint MCP de orquestração, sem o id da tarefa. */
   mcp_url: string | null;

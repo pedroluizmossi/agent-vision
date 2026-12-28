@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Monta o `latest.json` que o app, o daemon e a `av` leem para se atualizar (ADR 0062).
 
-    python3 scripts/update-manifest.py X.Y.Z <pasta com os pacotes e os .sig>
+    python3 scripts/update-manifest.py <versão> <pasta com os pacotes e os .sig>
 
-Cada pacote precisa do `.sig` do `tauri signer sign --app-version X.Y.Z` ao lado. O arquivo sai na mesma pasta. Quem confere a
+`X.Y.Z` exige os sete pacotes da release. `X.Y.Z-beta.N` leva só os do canal beta: o AppImage e a `av` do Linux.
+
+Cada pacote precisa do `.sig` do `tauri signer sign --app-version <versão>` ao lado. O arquivo sai na mesma pasta. Quem confere a
 assinatura é o cliente: aqui só se confere que ela é deste arquivo e desta versão, para não publicar um manifesto que
 ninguém aceitaria.
 """
@@ -12,14 +14,20 @@ import base64
 import datetime
 import json
 import pathlib
+import re
 import sys
 
 DOWNLOAD = "https://github.com/pedroluizmossi/agent-vision/releases/download"
+BETA = ("linux-x86_64-appimage", "cli-linux-x86_64")
 
 
 def packages(version: str) -> dict[str, str]:
     """A chave que cada cliente procura e o arquivo dela."""
-    return {
+    number = r"(?:0|[1-9][0-9]*)"
+    match = re.fullmatch(rf"{number}\.{number}\.{number}(-beta\.[1-9][0-9]*)?", version)
+    if not match:
+        sys.exit(f"versão inválida: {version}")
+    names = {
         "linux-x86_64-appimage": f"agent-vision_{version}_amd64.AppImage",
         "linux-x86_64-deb": f"agent-vision_{version}_amd64.deb",
         "linux-x86_64-rpm": f"agent-vision-{version}-1.x86_64.rpm",
@@ -28,6 +36,7 @@ def packages(version: str) -> dict[str, str]:
         "cli-linux-x86_64": f"av-v{version}-x86_64-unknown-linux-gnu.tar.gz",
         "cli-windows-x86_64": f"av-v{version}-x86_64-pc-windows-msvc.zip",
     }
+    return {key: names[key] for key in BETA} if match[1] else names
 
 
 def signature(path: pathlib.Path, version: str) -> str:

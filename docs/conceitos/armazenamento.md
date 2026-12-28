@@ -51,6 +51,23 @@ o daemon vive. Um segundo daemon no mesmo banco (por exemplo com outro `AV_ADDR`
 banco já está em uso", sem ler nem migrar nada. O `serve` também só abre o banco depois de conseguir a
 porta: um daemon que não vai atender não marca como interrompidas as tarefas do que está rodando.
 
+### Cópia antes de trocar de versão
+
+As mudanças de esquema são aplicadas quando o banco abre e não têm volta. Por isso, quando a versão do agent-vision é diferente da
+última que abriu o banco, para cima ou para baixo, o daemon o copia antes de mexer nele:
+
+- a cópia fica em `<banco>.copies/<versão anterior>_<data em UTC>.db`, por exemplo
+  `agent-vision.db.copies/0.34.2_20261228T170501123Z.db`. Num banco que nenhuma versão com esta marca abriu, o nome começa
+  por `unknown`;
+- ela inclui o que ainda estava no WAL, tem o mesmo modo do banco e fica numa pasta que só o dono abre (`0700`);
+- ficam as três mais novas. O daemon só apaga arquivos com esse formato de nome, e só nessa pasta;
+- **se a cópia falhar** (disco cheio, pasta sem permissão), o daemon não sobe e o banco fica como estava. O erro diz a pasta e o
+  motivo, e no Linux o app mostra uma notificação. Para seguir sem a cópia, suba uma vez com `AV_DB_BACKUP=0`;
+- um daemon que falha ao migrar e é religado várias vezes não repete a cópia: a primeira é a boa.
+
+Para voltar a uma cópia, veja [Restaurar o banco](../contribuir/release.md#restaurar-o-banco). O motivo está na
+[ADR 0077](../contribuir/decisoes/0077-copia-do-banco-ao-trocar-de-versao.md).
+
 ### O objeto inteiro em JSON
 
 As tabelas principais guardam o objeto inteiro, serializado em JSON, numa coluna `data`. As outras
@@ -289,6 +306,7 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
 
 ## Fora do banco
 
+- **Cópias do banco:** pasta `<banco>.copies`, ao lado dele ([acima](#cópia-antes-de-trocar-de-versão)).
 - **Worktrees** das tarefas isoladas: pasta `worktrees` ao lado do banco, ou `AV_WORKTREES`
   ([Worktrees](worktrees.md)).
 - **Limites do statusline** do Claude Code: `limits` ao lado do banco, ou `AV_LIMITS_DIR`

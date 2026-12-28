@@ -1,0 +1,237 @@
+name: Beta
+
+# Publica um beta do Linux a partir de qualquer branch, sem commit de versão e sem esperar o CI (ADR 0078):
+# `gh workflow run beta.yml --ref <branch>`. Quem segue o canal, como sair e o que conferir: `docs/contribuir/release.md`.
+run-name: Beta de ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# As variáveis `CARGO*` e `RUST*` entram na chave do rust-cache: iguais às da `release.yml`, de onde vem o cache.
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  prepare:
+    name: Calcular a versão
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: code
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          path: master
+      - id: version
+        name: Escolher a versão
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version=$(python3 master/scripts/beta-channel.py version "$GITHUB_RUN_NUMBER" code)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "$version" >> "$GITHUB_STEP_SUMMARY"
+      # Uma vez só, e aqui: o Python do Ubuntu 22.04, onde a CLI compila, não tem o `tomllib`.
+      - name: Carimbar a versão, sem commit
+        working-directory: code
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python3 scripts/release-version.py --beta "$VERSION"
+          git diff > ../version.patch
+          test -s ../version.patch
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: version
+          path: version.patch
+          if-no-files-found: error
+          retention-days: 7
+
+  # Os nomes `desktop` e `cli` e a entrada `key` formam a chave do rust-cache: iguais aos da `release.yml`, o beta
+  # restaura o que a release gravou na master. `scripts/test_beta_channel.py` confere.
+  desktop:
+    name: App desktop (AppImage)
+    needs: prepare
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: version
+          path: ${{ runner.temp }}
+      - run: git apply "$RUNNER_TEMP/version.patch"
+      - name: Dependências do sistema (GTK4)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-dev libx11-dev patchelf
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          targets: x86_64-unknown-linux-gnu
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+          key: release-x86_64-unknown-linux-gnu
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11
+      # O `setup-node` não sabe só restaurar: fora da master fica sem cache, para não gravar um da branch.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: ${{ github.ref == 'refs/heads/master' && 'pnpm' || '' }}
+          cache-dependency-path: app/pnpm-lock.yaml
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+        working-directory: app
+      - name: Gerar o AppImage
+        working-directory: app
+        run: pnpm tauri build --target x86_64-unknown-linux-gnu --bundles appimage
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-desktop
+          path: target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  cli:
+    name: CLI av
+    needs: prepare
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: version
+          path: ${{ runner.temp }}
+      - run: git apply "$RUNNER_TEMP/version.patch"
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          targets: x86_64-unknown-linux-gnu
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+          key: release-cli-x86_64-unknown-linux-gnu
+      - run: cargo build --release --locked -p av --target x86_64-unknown-linux-gnu
+      - name: Empacotar a CLI
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          name="av-v${VERSION}-x86_64-unknown-linux-gnu"
+          mkdir "$name"
+          cp target/x86_64-unknown-linux-gnu/release/av README.md "$name/"
+          tar czf "$name.tar.gz" "$name"
+          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-cli
+          path: av-v*.tar.gz*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # A chave de assinatura só existe neste job, que não roda nada da branch: os scripts e as dependências vêm da master, e
+  # da branch só chegam os pacotes prontos.
+  publish:
+    name: Assinar e publicar
+    needs: [prepare, desktop, cli]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: v${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          path: packages
+          merge-multiple: true
+      - name: Conferir a versão, os pacotes e o checksum da CLI
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ && "${VERSION##*.}" == "$GITHUB_RUN_NUMBER" ]]
+          mkdir assets
+          for file in "agent-vision_${VERSION}_amd64.AppImage" "av-v${VERSION}-x86_64-unknown-linux-gnu.tar.gz"{,.sha256}; do
+            test -s "packages/$file"
+            cp "packages/$file" assets/
+          done
+          cd assets
+          sha256sum -c ./*.sha256
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          path: source
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: source/app
+      - name: Assinar os pacotes e montar o latest.json
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [[ -z "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
+            echo "::error::Falta o segredo TAURI_SIGNING_PRIVATE_KEY: sem assinatura ninguém consegue atualizar."
+            exit 1
+          fi
+          cd assets
+          for file in *; do
+            case "$file" in *.sha256) continue ;; esac
+            pnpm --dir ../source/app tauri signer sign --app-version "$VERSION" "$PWD/$file" > /dev/null
+          done
+          python3 ../source/scripts/update-manifest.py "$VERSION" .
+          rm ./*.sig
+      # Rascunho até os arquivos subirem: a tag nasce ao publicar. Um beta publicado nunca é sobrescrito.
+      - name: Publicar a pré-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+          else
+            gh release create "$TAG" --draft --prerelease --latest=false --target "$GITHUB_SHA" --title "agent-vision $TAG" \
+              --notes "Beta para testes, só para Linux x86_64, do commit $GITHUB_SHA."
+          fi
+          gh release upload "$TAG" assets/* --clobber
+          gh release edit "$TAG" --draft=false --prerelease --latest=false
+          test "$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)" = "$GITHUB_SHA"
+
+  # Separado da publicação por causa da fila: o GitHub guarda uma espera só por grupo e cancela a anterior. Aqui isso não
+  # perde nada, porque quem fica monta o canal a partir de todas as releases já publicadas. A `release.yml` usa o mesmo grupo.
+  channel:
+    name: Atualizar o canal beta
+    needs: [prepare, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: beta-channel
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          persist-credentials: false
+      - name: Apontar o canal para a versão mais nova e apagar os betas antigos
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v${{ needs.prepare.outputs.version }}
+        run: python3 scripts/beta-channel.py sync --expect "$TAG" --create

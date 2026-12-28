@@ -159,7 +159,7 @@ fn editor_source() -> BinarySource {
 /// guardam segredo (`AV_TOKEN`, a chave dos benchmarks, que tem `benchmarks.key_source`) e as que não
 /// configuram o daemon.
 const PANEL_ENV: &[&str] = &[
-    "AV_ADDR", "AV_DB", "AV_WORKTREES", "AV_PROJECTS", "AV_CLONE_HOSTS", "AV_SKILLS_DIR", "AV_PLUGINS_DIR",
+    "AV_ADDR", "AV_DB", "AV_DB_BACKUP", "AV_WORKTREES", "AV_PROJECTS", "AV_CLONE_HOSTS", "AV_SKILLS_DIR", "AV_PLUGINS_DIR",
     "AV_CLAUDE_BIN", "AV_CODEX_BIN", "AV_OMP_BIN", "AV_AGY_BIN", "AV_GH_BIN", "AV_AZ_BIN",
     "AV_AI_MEMORY_BIN", "AV_BWRAP_BIN", "AV_EDITOR", "AV_SHELL",
     "AV_MAX_DEPTH", "AV_MAX_SUBTASKS", "AV_MAX_TREE_TASKS", "AV_TREE_TASKS_WINDOW_HOURS",
@@ -195,6 +195,8 @@ struct SystemInfo {
     executable: Option<String>,
     started_at: String,
     db_path: String,
+    /// Uma cópia do banco antes de abri-lo em outra versão (`AV_DB_BACKUP`).
+    db_backup: bool,
     worktrees: String,
     /// Pasta dos projetos clonados (`AV_PROJECTS`).
     projects_dir: String,
@@ -299,6 +301,7 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         executable: std::env::current_exe().ok().map(|p| p.display().to_string()),
         started_at: s.system.started_at.to_rfc3339(),
         db_path: s.system.db_path.display().to_string(),
+        db_backup: av_core::store::db_backup_enabled(),
         worktrees: s.manager.worktrees_dir().display().to_string(),
         projects_dir: s.manager.clones_dir().display().to_string(),
         clone_hosts: s.system.clone_hosts.clone(),

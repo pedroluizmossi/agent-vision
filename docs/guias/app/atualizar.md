@@ -68,6 +68,13 @@ mantido pelo systemd, use `av update` e reinicie a unidade.
 
 Se o `av` está numa pasta em que você não pode gravar, o comando para e a versão atual fica como estava.
 
+## Se precisar voltar
+
+Na primeira vez que uma versão diferente abre o seu banco, o daemon guarda uma cópia dele como estava. Ela fica na pasta
+`agent-vision.db.copies`, junto do banco, com as três últimas. Para usar uma, siga
+[Restaurar o banco](../../contribuir/release.md#restaurar-o-banco). Sem espaço em disco para a cópia, o daemon não sobe e avisa o
+motivo: libere espaço e abra de novo.
+
 ## Desligar
 
 **Configurações → Sistema → Atualizações** tem **Procurar versão nova** e **Mostrar o que mudou depois de atualizar**, ligados por
