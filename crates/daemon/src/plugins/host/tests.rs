@@ -1084,10 +1084,10 @@ fn fake_memory(dir: &Path) -> String {
         if [ "$#" = 1 ]; then
             echo '[{"name":"memory_query","inputSchema":{"type":"object"}},{"name":"memory_write_page","inputSchema":{"type":"object"}}]'
         else
-            printf '%s|%s' "$PWD" "$3"
+            printf '%s|%s' "$(pwd)" "$3"
         fi
     "#);
-    av_fake_cli::program(&bin).to_str().unwrap().to_owned()
+    bin.to_str().unwrap().to_owned()
 }
 
 /// Sem pacote, sandbox nem aprovação, e sem um caminho próprio no Windows: o preset escolhe o plugin, também pelo campo antigo.

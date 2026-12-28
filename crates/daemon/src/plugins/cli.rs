@@ -111,7 +111,7 @@ mod tests {
     #[tokio::test]
     async fn a_saida_a_falha_e_o_prazo() {
         let dir = tempfile::tempdir().unwrap();
-        let cli = av_fake_cli::program(&av_fake_cli::sh(&dir.path().join("cli"), "case \"$1\" in lento) sleep 20;; falha) echo motivo >&2; exit 3;; esac\necho \"$1\""));
+        let cli = av_fake_cli::sh(&dir.path().join("cli"), "case \"$1\" in lento) sleep 20;; falha) echo motivo >&2; exit 3;; esac\necho \"$1\"");
         let run = |arg: &str, limit: u64| {
             let (cli, dir, arg) = (cli.clone(), dir.path().to_owned(), arg.to_owned());
             async move { run("teste", &cli, &dir, &[arg], Duration::from_millis(limit)).await }
