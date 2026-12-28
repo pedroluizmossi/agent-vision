@@ -141,7 +141,7 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   marca não sobe para uma tarefa.
 - `task_pull.rs` + `manager/pulls.rs` (ADR 0038): o pull request da tarefa isolada. **Publicar é pedido do
   usuário, ou do assistente para o que ele delegou (`auto_pulls` do plugin oficial, ADR 0039)**, pela capacidade `pulls` do provedor (sem `git push`), e a tarefa segue em revisão com a worktree de
-  pé. **O texto que sai passa por `redaction::redact`** e sai com as menções desarmadas. Refazer o
+  pé. **O texto que sai passa por `redaction::redact`** e sai com as menções desarmadas. Ele descreve a mudança, nunca o pedido, e o de um PR aberto só muda a pedido e se ninguém o editou no serviço. Refazer o
   branch só com `rebuild`, depois do `PublishWarn`.
 - `conversation_links.rs` + `manager/conversation_links.rs` (ADR 0069): os PRs e itens ligados à conversa, achados no fim do turno
   pelas regras de link dos provedores. **Só lê do provedor**, e o que o usuário tirou fica `hidden`, para não voltar. O que conta como criação sai de `creates`.

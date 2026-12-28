@@ -475,3 +475,16 @@ test("o turno encerrado só com texto fica na central e o pedido de proposta é 
   const field = await screen.findByDisplayValue(/Ainda não aprovo a execução/);
   expect((field as HTMLTextAreaElement).value.match(/task_delegate/g)).toHaveLength(1);
 });
+
+test("a aprovação do pull request mostra o título e a descrição que vão sair", async () => {
+  const opening = { ...action, tool: "pull_publish", summary: "Abrir o pull request \"fix: anota\" da tarefa Anote",
+    arguments: { id: "t1", title: "Anote", pull_number: null, pull_title: "fix: anota", pull_body: "## Resultado\n\n<!-- cru --> Feito." } };
+  const updating = { ...action, id: "aaaaaaaa-0000-0000-0000-000000000002", tool: "pull_publish", summary: "Atualizar o pull request #7 da tarefa Anote",
+    arguments: { id: "t1", title: "Anote", pull_number: 7, pull_title: null, pull_body: null } };
+  vi.spyOn(api, "assistantActions").mockResolvedValue([opening, updating]);
+  renderApp(`/chat/${chat.id}`);
+  const [first, second] = within(await screen.findByRole("list", { name: "Pedidos esperando você" })).getAllByRole("listitem");
+  expect(within(first).getByText("fix: anota")).toBeTruthy();
+  expect(within(first).getByRole("region", { name: "Descrição (Markdown)" }).textContent).toBe("## Resultado\n\n<!-- cru --> Feito.");
+  expect(within(second).getByText("O título e a descrição ficam como estão.")).toBeTruthy();
+});

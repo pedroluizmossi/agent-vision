@@ -479,11 +479,12 @@ pub const TOOLS: &[Tool] = &[
               configuração do plugin do provedor permite; senão, espera o usuário aprovar.",
         params: &[
             param("id", ParamKind::Text, true, "O id da tarefa, ou o começo dele."),
-            param("title", ParamKind::Text, false, "O título, no padrão do projeto. Vai no commit e, ao abrir, no pull request. \
-                Sem ele, sai o assunto do commit do agent, se a tarefa fez um só, ou o título da tarefa."),
+            param("title", ParamKind::Text, false, "O título, no padrão do projeto. Vai no commit e no pull request. Sem ele, ao abrir, \
+                sai o assunto do commit do agent, se a tarefa fez um só, ou o título da tarefa; num pull request já aberto, o título fica como está."),
             param("body", ParamKind::Text, false, "A descrição em Markdown. Se o repositório tem um modelo de pull request \
-                (como .github/pull_request_template.md), leia e preencha com o que foi feito e verificado. Só vale ao abrir. \
-                Sem ela, sai a resposta final da tarefa."),
+                (como .github/pull_request_template.md), leia e preencha com o que foi feito e verificado. Sem ela, ao abrir, sai a \
+                resposta final da tarefa; num já aberto, a descrição fica como está. Num já aberto, mande título ou descrição só quando o texto \
+                de lá não vale mais: se alguém o editou no serviço, o pedido é recusado e nada é publicado."),
         ],
     },
     Tool {
@@ -642,9 +643,10 @@ pub fn summarize(tool: &str, arguments: &Value) -> String {
         "service_create" => format!("Cadastrar em {} o serviço {}: {}", text("project_name"), text("name"), text("command")),
         "worktree_merge" => format!("Mesclar no projeto o trabalho da tarefa {}", text("title")),
         "worktree_discard" => format!("Descartar a worktree e o trabalho da tarefa {}", text("title")),
-        "pull_publish" => match text("pull_title") {
-            "" => format!("Abrir ou atualizar o pull request da tarefa {}", text("title")),
-            pull => format!("Abrir ou atualizar o pull request \"{pull}\" da tarefa {}", text("title")),
+        "pull_publish" => match (arguments["pull_number"].as_u64(), text("pull_title")) {
+            (Some(number), "") if text("pull_body").is_empty() => format!("Atualizar o pull request #{number} da tarefa {}", text("title")),
+            (Some(number), _) => format!("Atualizar o pull request #{number} da tarefa {}, com outro título ou descrição", text("title")),
+            (None, pull) => format!("Abrir o pull request \"{pull}\" da tarefa {}", text("title")),
         },
         "task_delete" => format!("Apagar a tarefa {} e as subtarefas dela", text("title")),
         "project_remove" => format!("Remover do cadastro o projeto {} ({})", text("project_name"), text("path")),

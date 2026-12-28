@@ -1106,6 +1106,25 @@ async fn o_plugin_libera_o_pull_request_do_que_a_conversa_delegou() {
 }
 
 #[tokio::test]
+async fn o_texto_aprovado_para_abrir_nao_troca_o_de_um_pr_que_abriu_nesse_meio_tempo() {
+    let fake = provider::Fake::new();
+    let (mgr, chat, task) = with_isolated_task(&fake, Some("ask")).await;
+    mgr.assistant_call(chat.id, "pull_publish", &json!({ "id": task.id })).await.unwrap();
+    let pending = mgr.assistant_actions(chat.id).unwrap().into_iter().find(|a| a.state == ActionState::Pending).unwrap();
+    let opened = mgr.publish_task(task.id, false).await.unwrap().pull.unwrap();
+    fake.clear_calls();
+    assert_eq!(mgr.assistant_decide(chat.id, pending.id, true).await.unwrap().state, ActionState::Failed);
+    assert!(fake.calls().is_empty(), "{:?}", fake.calls());
+
+    // Com o PR aberto, o pedido diz só o que troca.
+    let reply = mgr.assistant_call(chat.id, "pull_publish", &json!({ "id": task.id })).await.unwrap();
+    assert!(reply.starts_with("pendente"), "{reply}");
+    let pending = mgr.assistant_actions(chat.id).unwrap().into_iter().find(|a| a.state == ActionState::Pending).unwrap();
+    assert_eq!((&pending.arguments["pull_number"], &pending.arguments["pull_title"], &pending.arguments["pull_body"]), (&json!(opened.number), &json!(null), &json!(null)));
+    assert!(pending.summary.contains("#7"), "{}", pending.summary);
+}
+
+#[tokio::test]
 async fn sem_a_liberacao_do_plugin_ou_no_nivel_perguntar_o_pull_request_espera_o_clique() {
     for (fake, level, why) in [
         (provider::Fake::new().asking_to_publish(), None, "plugin GitHub"),
@@ -1116,8 +1135,13 @@ async fn sem_a_liberacao_do_plugin_ou_no_nivel_perguntar_o_pull_request_espera_o
         assert!(reply.starts_with("pendente") && reply.contains(why), "{reply}");
         assert!(!fake.calls().iter().any(|c| c == "pulls/publish"));
         let pending = mgr.assistant_actions(chat.id).unwrap().into_iter().find(|a| a.state == ActionState::Pending).unwrap();
-        // O texto que ele escreveu também vale depois do clique.
+        // O cartão mostra o texto inteiro, e o clique publica esse mesmo texto.
+        let args = &pending.arguments;
+        assert_eq!((&args["pull_number"], &args["pull_title"]), (&json!(null), &json!("fix: anota")));
+        assert!(args["pull_body"].as_str().unwrap().starts_with("## Resultado\n\nFeito."), "{args}");
         assert_eq!(mgr.assistant_decide(chat.id, pending.id, true).await.unwrap().state, ActionState::Done);
-        assert_eq!(fake.last("pulls/publish")["title"], "fix: anota");
+        let sent = fake.last("pulls/publish");
+        assert_eq!(sent["title"], "fix: anota");
+        assert_eq!(sent["body"].as_str().map(str::trim), args["pull_body"].as_str().map(str::trim));
     }
 }

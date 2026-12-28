@@ -278,11 +278,13 @@ export function useTaskPull() {
   const qc = useQueryClient();
   const run = (fn: (id: string) => Promise<Task>) => (id: string) => fn(id).then((task) => { upsertTask(qc, task); return task; });
   return {
-    publish: (id: string, rebuild?: boolean) => run((task) => (rebuild ? api.publishTaskPull(task, true) : api.publishTaskPull(task)))(id)
+    publish: (id: string, options?: Parameters<typeof api.publishTaskPull>[1]) =>
+      run((task) => (options ? api.publishTaskPull(task, options) : api.publishTaskPull(task)))(id)
       .catch((error) => {
         void qc.invalidateQueries({ queryKey: ["pullCandidates", id] });
         throw error;
       }),
+    edit: (id: string, change: Parameters<typeof api.editTaskPull>[1]) => run((task) => api.editTaskPull(task, change))(id),
     refresh: run(api.refreshTaskPull),
     fix: run(api.fixTaskPull),
   };

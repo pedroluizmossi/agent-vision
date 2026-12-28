@@ -47,6 +47,11 @@ com o `gh` ([0033](0033-bot-de-documentacao.md)).
    pode citar uma chave num repositório público. *Revisto em 2026-12-27:* o texto descreve a mudança, e o pedido não
    sai mais ([issue 231](https://github.com/pedroluizmossi/agent-vision/issues/231)). O título é um só, no PR e no commit: o informado, o assunto do único commit do agent ou o título
    da tarefa, cortado entre palavras. A descrição padrão é a resposta final e a origem, sem caminhos da máquina.
+   Pelo app, o usuário revisa os dois antes de abrir, e a aprovação de `pull_publish` mostra o texto que sai. O modelo do
+   repositório só entra no rascunho revisado: por preencher, ele não é publicado.
+   **O texto de um PR aberto só muda a pedido** (`pulls/edit`, que o provedor declara em `[provides.pulls]`). Atualizar
+   sem texto não toca nele. Quem revisou manda o que viu, e o provedor recusa se já é outro. Quem não revisou só troca o que
+   saiu daqui e ninguém editou: `TaskPull.text` guarda o resumo do último texto enviado.
 8. **Publicar não fecha a sessão viva nem segura mensagens.** A worktree fica ocupada durante a publicação
    (`Manager::hold_worktree`, sem o fechamento do processo vivo que o merge faz), e o que chegou nesse tempo é
    entregue no fim, também quando a publicação falha.
@@ -70,4 +75,6 @@ com o `gh` ([0033](0033-bot-de-documentacao.md)).
   submódulo recusam a publicação. Cada arquivo é uma chamada do `gh`.
 - O commit é assinado por quem está logado no `gh`. Um commit que o agent tenha feito dentro da worktree não
   vai como commit: vai o estado final dos arquivos, num commit só por publicação. Se ele fez um só, o assunto é aproveitado.
+- Entre a leitura e a gravação do texto há um instante em que uma edição no serviço se perderia: a API do GitHub não
+  oferece uma troca condicional.
 - Comentários de revisão do PR ainda não voltam para a conversa; só os checks.

@@ -71,6 +71,17 @@ pub struct ItemFeatures {
     pub closed_states: Vec<String>,
 }
 
+/// O que o provedor tem além do básico nos pull requests.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(default, deny_unknown_fields)]
+pub struct PullFeatures {
+    /// Atende `pulls/text` e `pulls/edit`: ler e trocar o título e a descrição de um pull request aberto.
+    pub edit_text: bool,
+    /// Onde o serviço procura o modelo de descrição no repositório, na ordem. O nome do arquivo vale em qualquer caixa.
+    pub templates: Vec<String>,
+}
+
 /// A CLI que guarda o login do serviço, quando o provedor usa uma.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
@@ -145,6 +156,8 @@ pub struct ProviderInfo {
     pub cli: Option<ProviderCli>,
     #[serde(default)]
     pub work_items: ItemFeatures,
+    #[serde(default)]
+    pub pulls: PullFeatures,
     #[serde(default)]
     pub rules: UrlRules,
 }
@@ -364,6 +377,7 @@ mod tests {
             cli: Some(ProviderCli { binary: "x".into(), env_var: "X".into(), login: login.into(), found: true }),
             work_items: ItemFeatures::default(),
             rules: UrlRules::default(),
+            pulls: PullFeatures::default(),
         };
         let providers = Providers::default();
         let hint = |providers: &Providers, url: &str| providers.git_login(&Source::parse(url).unwrap()).hint;

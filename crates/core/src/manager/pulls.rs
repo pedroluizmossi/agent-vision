@@ -22,6 +22,9 @@
 //!   publicação: um commit em cima do publicado levaria ao PR o que só separa as duas bases.
 //! - **O texto que sai daqui descreve a mudança, não o pedido** (`task_pull`): o título vale para o PR e para o commit, e
 //!   tudo passa pelo filtro de segredos.
+//! - **O texto de um PR aberto só muda a pedido, e nunca por cima do que alguém editou no serviço.** Atualizar sem texto
+//!   não toca nele. Com texto, quem revisou diz o que viu ([`Manager::edit_task_pull`]); quem não viu (o assistente, a
+//!   rota de publicar) só troca o que saiu daqui e ninguém mexeu (`TaskPull.text`). O provedor compara de novo na hora.
 //! - **A consulta do CI só grava com a tarefa parada** ([`Manager::refresh_task_pull`]): um turno em andamento
 //!   grava a tarefa no fim e apagaria o que a consulta escreveu; nesse caso ela devolve a tarefa como está, e a
 //!   próxima consulta grava.
@@ -37,10 +40,10 @@ use crate::bots::PublishedState;
 use crate::bots::publish::{self, PublishError};
 use crate::integrations::IntegrationError;
 use crate::model::{BusMessage, Task, TaskPull, TaskWorktree};
-use crate::providers::pulls::{self, Publish, PullView, RepoId};
+use crate::providers::pulls::{self, Publish, PullView, PullWords, RepoId};
 use crate::providers::rules::{link_url, parse_link};
 use crate::providers::{Capability, LinkKind, Providers};
-use crate::task_pull::{self, PullText};
+use crate::task_pull::{self, PullDraft, PullText};
 
 use super::bot_registry::{clip, conflict, repo_offering};
 use super::{Manager, ManagerError, MessageOptions, Result, blocking_op};
@@ -91,6 +94,7 @@ fn open_pull(repo: &RepoId, found: PullView) -> Result<TaskPull> {
         repo: name,
         branch: found.branch,
         linked: true,
+        text: None,
         commit: found.commit,
         base: None,
         state: PublishedState::Open,
@@ -102,6 +106,29 @@ fn open_pull(repo: &RepoId, found: PullView) -> Result<TaskPull> {
 
 fn repo_of(pull: &TaskPull) -> RepoId {
     RepoId { provider: pull.provider.clone(), host: pull.host.clone(), owner: pull.owner.clone(), repo: pull.repo.clone() }
+}
+
+/// O provedor precisa saber ler e trocar o texto: sem isso, o pedido para antes de publicar qualquer coisa.
+fn editable(providers: &Providers, repo: &RepoId) -> Result<()> {
+    match providers.get(&repo.provider) {
+        Some(info) if info.pulls.edit_text => Ok(()),
+        info => Err(invalid(format!(
+            "{} não deixa trocar o título e a descrição de um pull request já aberto pelo agent-vision: edite no serviço",
+            info.map_or_else(|| repo.provider.to_string(), |info| info.label)
+        ))),
+    }
+}
+
+/// O texto que está no PR ainda é o que saiu daqui por último?
+fn untouched(pull: &TaskPull, current: &PullWords) -> Result<()> {
+    if pull.text.as_deref() == Some(task_pull::fingerprint(&current.title, &current.body).as_str()) {
+        return Ok(());
+    }
+    Err(conflict(format!(
+        "o título ou a descrição do pull request #{} foi escrito ou editado no serviço, e nada foi publicado. Revise o texto \
+         em \"Editar título e descrição\", na tarefa, ou atualize sem mandar título nem descrição",
+        pull.number
+    )))
 }
 
 async fn by_number(providers: &Providers, repo: &RepoId, number: u32) -> Result<TaskPull> {
@@ -190,9 +217,10 @@ impl Manager {
         self.publish_task_with(id, rebuild, PullText::default()).await
     }
 
-    /// Como [`Self::publish_task`], com o título e a descrição escritos por quem pediu. No PR, só valem
-    /// ao abrir; o título vai também no commit, nos dois casos.
+    /// Como [`Self::publish_task`], com o título e a descrição escritos por quem pediu. O título vai também no commit. Num PR
+    /// já aberto, o texto só é trocado se ninguém o editou no serviço.
     pub async fn publish_task_with(&self, id: Uuid, rebuild: bool, given: PullText) -> Result<Task> {
+        given.check().map_err(invalid)?;
         let (claimed, result) = self.publish_held(id, rebuild, given).await;
         if claimed {
             // O que chegou enquanto a worktree estava ocupada, tenha a publicação dado certo ou não.
@@ -247,8 +275,7 @@ impl Manager {
             if files.is_empty() {
                 return Err(invalid("a tarefa não mudou nenhum arquivo"));
             }
-            // Só um texto melhor para o título: sem ele, vale o da tarefa.
-            let subject = crate::git::only_commit_subject(&wt.path, start).unwrap_or_default();
+            let subject = Self::commit_subject(&wt);
             Ok((task, wt, start.to_string(), files, subject, held))
         })
         .await?;
@@ -297,13 +324,29 @@ impl Manager {
         // Refeito, o branch volta a partir do commit de partida da worktree, como na primeira publicação.
         let rebuild = moved.is_some() || rebased;
         let parent = previous.as_ref().filter(|_| !rebuild).map_or(start.as_str(), |pull| pull.commit.as_str());
+        // Antes de publicar: se alguém editou o texto lá, nada sai.
+        let (seen, change) = match &previous {
+            Some(pull) if !given.is_empty() => {
+                editable(providers, &repo)?;
+                let current = pulls::text(providers, &repo, pull.number).await.map_err(failed)?;
+                let change = task_pull::changes(&given, &current);
+                if !change.is_empty() {
+                    untouched(pull, &current)?;
+                }
+                (current, change)
+            }
+            _ => Default::default(),
+        };
         let title = task_pull::pull_title(&task, &given, subject.as_deref());
+        let body = task_pull::pull_body(&task, &given);
+        // Quem abre guarda o que mandou; quem atualiza, o que já estava guardado.
+        let text = previous.as_ref().map_or_else(|| Some(task_pull::fingerprint(&title, &body)), |pull| pull.text.clone());
         let published = pulls::publish(providers, &repo, Publish {
             number: previous.as_ref().map(|p| p.number),
             branch: &branch,
             title: &title,
             message: &task_pull::commit_message(&task, &title),
-            body: &task_pull::pull_body(&task, &given),
+            body: &body,
             files,
             start: &start,
             parent,
@@ -316,8 +359,9 @@ impl Manager {
             e => invalid(clip(&format!("não deu para publicar em {full}: {e}"), MAX_REASON)),
         })?;
 
-        let mgr = self.clone();
-        blocking_op(move || {
+        let (mgr, number) = (self.clone(), published.number);
+        let target = repo.clone();
+        let saved = blocking_op(move || {
             let saved = {
                 let _claim = mgr.inner.claims.lock(id);
                 let mut task = mgr.get_task(id)?;
@@ -327,6 +371,7 @@ impl Manager {
                     url: published.url,
                     number: published.number,
                     linked: false,
+                    text,
                     provider: repo.provider,
                     host: repo.host,
                     owner: repo.owner,
@@ -345,10 +390,116 @@ impl Manager {
                 mgr.publish(BusMessage::TaskUpdated(task.clone()));
                 task
             };
-            drop(held);
-            Ok(saved)
+            Ok((saved, held))
+        })
+        .await?;
+        let (saved, held) = saved;
+        if change.is_empty() {
+            return Ok(saved);
+        }
+        // Os commits já saíram e estão gravados: uma falha aqui é só do texto, e a mensagem diz isso.
+        let edited = self.change_text(id, &target, number, &change, &seen).await;
+        drop(held);
+        edited.map_err(|e| conflict(format!("as mudanças foram publicadas, mas o título e a descrição não: {e}")))
+    }
+
+    /// Troca o texto no serviço e guarda como ele ficou. Quem chama já conferiu que pode.
+    async fn change_text(&self, id: Uuid, repo: &RepoId, number: u32, change: &PullText, seen: &PullWords) -> Result<Task> {
+        let saved = pulls::edit(&self.inner.providers, repo, number, change.title.as_deref(), change.body.as_deref(), seen).await.map_err(failed)?;
+        let mgr = self.clone();
+        blocking_op(move || {
+            let _claim = mgr.inner.claims.lock(id);
+            let mut task = mgr.get_task(id)?;
+            // Com um turno aberto nesse meio tempo, quem grava a tarefa é o `Runner`. O resumo fica o antigo, e a próxima
+            // troca sem revisão é recusada: erra para o lado seguro.
+            if !task.status.is_idle() || mgr.inner.running.lock().unwrap().contains_key(&id) {
+                return Ok(task);
+            }
+            if let Some(pull) = task.pull.as_mut().filter(|pull| pull.number == number) {
+                pull.text = Some(task_pull::fingerprint(&saved.title, &saved.body));
+                mgr.inner.store.save_task_state(&mut task)?;
+                mgr.publish(BusMessage::TaskUpdated(task.clone()));
+            }
+            Ok(task)
         })
         .await
+    }
+
+    /// O título e a descrição para o usuário revisar: os que sairiam agora ou, com o PR aberto, os que estão no serviço. Só
+    /// lê.
+    pub async fn task_pull_draft(&self, id: Uuid) -> Result<PullDraft> {
+        let mgr = self.clone();
+        let (task, draft) = blocking_op(move || {
+            let task = mgr.get_task(id)?;
+            if task.pull.as_ref().is_some_and(|pull| pull.state == PublishedState::Open) {
+                return Ok((task, None));
+            }
+            if !task.status.is_settled() || !task.has_open_worktree() {
+                return Err(invalid("a tarefa precisa estar encerrada com a worktree ativa"));
+            }
+            let wt = task.worktree.as_ref().ok_or_else(|| invalid("tarefa sem worktree"))?;
+            let repo = repo_offering(&mgr.inner.providers, Path::new(&wt.repo), Capability::Pulls)?;
+            let places = mgr.inner.providers.get(&repo.provider).map(|info| info.pulls.templates).unwrap_or_default();
+            let template = task_pull::template(Path::new(&wt.path), &places);
+            let draft = PullDraft {
+                number: None,
+                title: task_pull::pull_title(&task, &PullText::default(), Self::commit_subject(wt).as_deref()),
+                body: task_pull::draft_body(&task, template.as_deref()),
+                template: template.is_some(),
+                suggested: None,
+            };
+            Ok((task, Some(draft)))
+        })
+        .await?;
+        if let Some(draft) = draft {
+            return Ok(draft);
+        }
+        let pull = task.pull.as_ref().ok_or_else(|| invalid("a tarefa não tem pull request"))?;
+        editable(&self.inner.providers, &repo_of(pull))?;
+        let current = pulls::text(&self.inner.providers, &repo_of(pull), pull.number).await.map_err(failed)?;
+        Ok(PullDraft { number: Some(pull.number), title: current.title, body: current.body, template: false, suggested: Some(task_pull::body(&task)) })
+    }
+
+    /// Troca o título e a descrição do PR aberto pelos que o usuário escreveu a partir de `seen`, o texto que ele viu. Se o
+    /// do serviço já é outro, recusa. O que não vem fica como está, e nenhum commit sai.
+    pub async fn edit_task_pull(&self, id: Uuid, given: PullText, seen: PullWords) -> Result<Task> {
+        given.check().map_err(invalid)?;
+        let mgr = self.clone();
+        let task = blocking_op(move || {
+            let task = mgr.get_task(id)?;
+            if !task.status.is_settled() || mgr.engaged(id) { Err(ManagerError::Busy(id)) } else { Ok(task) }
+        })
+        .await?;
+        let pull = task.pull.as_ref().ok_or_else(|| invalid("a tarefa não tem pull request"))?;
+        if pull.state != PublishedState::Open {
+            return Err(conflict("o pull request desta tarefa já foi encerrado"));
+        }
+        let repo = repo_of(pull);
+        editable(&self.inner.providers, &repo)?;
+        let change = task_pull::changes(&given, &seen);
+        if change.is_empty() {
+            return Ok(task);
+        }
+        self.change_text(id, &repo, pull.number, &change, &seen).await
+    }
+
+    /// O texto que um pedido de publicação levaria, para quem aprova ver o mesmo que sai: ao abrir, o título e a descrição
+    /// inteiros; com o PR aberto, só o que o pedido troca. Devolve também o número do PR aberto.
+    pub(super) fn pull_request_text(&self, task: &Task, given: PullText) -> Result<(Option<u32>, PullText)> {
+        given.check().map_err(invalid)?;
+        let body = given.body.as_deref().map(|text| task_pull::with_origin(task, text));
+        if let Some(pull) = &task.pull {
+            let title = given.title.is_some().then(|| task_pull::pull_title(task, &given, None));
+            return Ok((Some(pull.number), PullText { title, body }));
+        }
+        let subject = task.worktree.as_ref().and_then(Self::commit_subject);
+        let title = task_pull::pull_title(task, &given, subject.as_deref());
+        Ok((None, PullText { title: Some(title), body: Some(body.unwrap_or_else(|| task_pull::body(task))) }))
+    }
+
+    /// O assunto do único commit do agent na worktree. É só um texto melhor para o título: sem ele, vale o da tarefa.
+    fn commit_subject(wt: &TaskWorktree) -> Option<String> {
+        crate::git::only_commit_subject(&wt.path, crate::git::start_point(wt).ok()?).ok()?
     }
 
     /// Consulta o estado e os checks do pull request da tarefa e grava o que mudou.

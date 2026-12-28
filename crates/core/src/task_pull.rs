@@ -8,6 +8,10 @@
 //! - **O título é um só, no PR e no commit** ([`pull_title`]): o de quem pediu; senão, o assunto do commit do agent,
 //!   quando a worktree tem um só; senão, o título da tarefa ([`title`]), sem Markdown. Nenhum corte cai no meio de
 //!   uma palavra ([`clip_words`]).
+//! - **O texto de quem pediu sai como a pessoa o viu**: nada é acrescentado nem cortado na publicação. Quem monta um
+//!   texto para revisão ([`draft_body`], [`with_origin`]) já o devolve filtrado.
+//! - **O modelo do repositório** ([`template`]) é conteúdo do projeto: lido com teto e sem seguir links, e só no
+//!   rascunho que alguém revisa. Sem revisão, um modelo por preencher não sai.
 //! - **A descrição padrão** ([`body`]) é a resposta final do agent, com teto, e a origem. Os caminhos locais saem dela
 //!   e do título padrão ([`local_paths::hide`]): os da worktree ficam relativos, os outros somem.
 //! - **O nome do branch sai do título da tarefa** ([`branch_name`]): `av/<título em minúsculas>-<id>`, só com o
@@ -19,20 +23,66 @@
 
 mod local_paths;
 
+use std::ffi::OsStr;
+use std::io::Read as _;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
 use crate::model::{Task, TaskPull};
+use crate::nofollow::{Dir, Kind};
 
 const MAX_SLUG_CHARS: usize = 40;
 const MAX_TITLE_CHARS: usize = 72;
 const MAX_SUMMARY_CHARS: usize = 8_000;
 /// O título e a descrição escritos por quem pediu a publicação.
 pub const MAX_GIVEN_TITLE_CHARS: usize = 200;
-pub const MAX_GIVEN_BODY_CHARS: usize = 20_000;
+pub const MAX_GIVEN_BODY_CHARS: usize = 60_000;
+const MAX_TEMPLATE_BYTES: u64 = 64 * 1024;
+/// Entradas olhadas em cada pasta atrás do modelo.
+const MAX_TEMPLATE_ENTRIES: usize = 5_000;
 
-/// O texto do PR escrito por quem pediu, no modelo do projeto. O que faltar sai da tarefa.
-#[derive(Debug, Clone, Default)]
+/// O texto do PR escrito por quem pediu. O que faltar sai da tarefa, ao abrir, ou fica como está, ao atualizar.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PullText {
     pub title: Option<String>,
+    /// Vazia é uma escolha: o PR sai sem descrição.
     pub body: Option<String>,
+}
+
+impl PullText {
+    pub fn is_empty(&self) -> bool {
+        self.title.is_none() && self.body.is_none()
+    }
+
+    /// Por que este texto não pode sair. Passar do teto é recusado, e não cortado: quem escreveu não veria o corte.
+    pub fn check(&self) -> Result<(), String> {
+        let long = |text: &Option<String>, max: usize| text.as_ref().is_some_and(|t| t.chars().count() > max);
+        if self.title.as_ref().is_some_and(|t| t.trim().is_empty()) {
+            return Err("o título do pull request não pode ficar vazio".into());
+        }
+        if long(&self.title, MAX_GIVEN_TITLE_CHARS) {
+            return Err(format!("o título passa de {MAX_GIVEN_TITLE_CHARS} caracteres"));
+        }
+        if long(&self.body, MAX_GIVEN_BODY_CHARS) {
+            return Err(format!("a descrição passa de {MAX_GIVEN_BODY_CHARS} caracteres"));
+        }
+        Ok(())
+    }
+}
+
+/// O título e a descrição para revisar: os que sairiam, antes de abrir, ou os que estão no serviço, depois.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct PullDraft {
+    /// O PR já aberto. `None`: ainda não há um.
+    pub number: Option<u32>,
+    pub title: String,
+    pub body: String,
+    /// A descrição veio com o modelo do repositório, que falta preencher.
+    pub template: bool,
+    /// Com o PR aberto, a descrição que a tarefa daria agora.
+    pub suggested: Option<String>,
 }
 
 /// O título da tarefa, ou a primeira linha com texto do pedido: numa linha, sem Markdown, menções nem caminhos da
@@ -152,17 +202,85 @@ fn clip(text: &str, max: usize) -> String {
 /// O texto como pode sair daqui: sem segredos (`redaction::redact`) e com as menções desarmadas, um espaço de
 /// largura zero depois de cada `@`.
 fn no_mentions(text: &str) -> String {
-    crate::redaction::redact(text).replace('@', "@\u{200b}")
+    // Um texto que já passou por aqui não ganha outro espaço.
+    crate::redaction::redact(text).replace("@\u{200b}", "@").replace('@', "@\u{200b}")
 }
 
 /// A descrição padrão: a resposta final do agent e de onde veio. O pedido fica de fora.
 pub fn body(task: &Task) -> String {
-    let summary = task.summary.as_deref().map(str::trim).filter(|s| !s.is_empty());
-    let result = summary.map(|summary| {
-        let text = local_paths::hide(&crate::panels::to_text(summary), task);
-        format!("## Resultado\n\n{}\n\n---\n", no_mentions(&clip(&text, MAX_SUMMARY_CHARS)))
-    });
-    format!("{}{}", result.unwrap_or_default(), origin(task))
+    result(task).map_or_else(|| origin(task), |result| with_origin(task, &format!("## Resultado\n\n{result}")))
+}
+
+/// A resposta final do agent, como pode sair daqui.
+fn result(task: &Task) -> Option<String> {
+    let summary = task.summary.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
+    Some(no_mentions(&clip(&local_paths::hide(&crate::panels::to_text(summary), task), MAX_SUMMARY_CHARS)))
+}
+
+/// Uma descrição pronta para revisar, com a origem no fim.
+pub fn with_origin(task: &Task, text: &str) -> String {
+    format!("{}\n\n---\n{}", no_mentions(text.trim()), origin(task))
+}
+
+/// A descrição para revisar antes de abrir: o modelo do repositório com a resposta do agent na primeira seção, ou a padrão.
+pub fn draft_body(task: &Task, template: Option<&str>) -> String {
+    let Some(template) = template.map(str::trim).filter(|t| !t.is_empty()) else { return body(task) };
+    let Some(result) = result(task) else { return with_origin(task, template) };
+    let mut comment = false;
+    let mut end = 0;
+    for line in template.split_inclusive('\n') {
+        end += line.len();
+        if !comment && line.trim_start().starts_with('#') {
+            return with_origin(task, &format!("{}\n\n{result}\n\n{}", template[..end].trim_end(), template[end..].trim_start()));
+        }
+        // O último marcador da linha diz se o comentário segue aberto.
+        comment = match (line.rfind("<!--"), line.rfind("-->")) {
+            (Some(open), close) => close.is_none_or(|close| close < open),
+            (None, Some(_)) => false,
+            (None, None) => comment,
+        };
+    }
+    with_origin(task, &format!("{result}\n\n{template}"))
+}
+
+/// O modelo de pull request do repositório em `root`, no primeiro dos lugares (`ProviderInfo::pulls.templates`) que tiver um.
+pub fn template(root: &Path, places: &[String]) -> Option<String> {
+    let root = Dir::open(&crate::paths::canonicalize(root).ok()?).ok()?;
+    places.iter().find_map(|place| {
+        let (folders, name) = place.rsplit_once('/').unwrap_or(("", place));
+        let mut dir = root.try_clone().ok()?;
+        for folder in folders.split('/').filter(|f| !f.is_empty()) {
+            dir = dir.open_dir(OsStr::new(folder)).ok()?;
+        }
+        let found = dir.entries().ok()?.take(MAX_TEMPLATE_ENTRIES).flatten()
+            .find(|(entry, kind)| *kind == Kind::File && entry.to_str().is_some_and(|entry| entry.eq_ignore_ascii_case(name)))?;
+        let file = dir.open_regular(&found.0).ok()??;
+        let mut text = String::new();
+        // Um byte a mais do que o teto: o modelo cortado perderia seções sem ninguém notar.
+        let read = file.take(MAX_TEMPLATE_BYTES + 1).read_to_string(&mut text).ok()?;
+        (read as u64 <= MAX_TEMPLATE_BYTES && !text.trim().is_empty()).then(|| text.replace("\r\n", "\n"))
+    })
+}
+
+/// O resumo de um título e uma descrição, para saber se alguém os mudou no serviço. O fim de linha e os espaços da ponta
+/// não contam: o serviço os troca sozinho.
+pub fn fingerprint(title: &str, body: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let text = format!("{}\n{}", title.trim(), body.replace("\r\n", "\n").trim());
+    Sha256::digest(text.as_bytes()).iter().take(16).map(|b| format!("{b:02x}")).collect()
+}
+
+/// O que muda de `current` para o texto pedido, já como sai daqui: `None` no que fica igual.
+pub fn changes(given: &PullText, current: &crate::providers::pulls::PullWords) -> PullText {
+    // O texto de lá pode ter uma menção que alguém escreveu: repeti-lo não é uma mudança.
+    let title = given.title.as_deref().filter(|t| t.trim() != current.title.trim()).map(given_title);
+    let body = given.body.as_deref().filter(|b| b.trim() != current.body.trim()).map(|b| no_mentions(b.trim()));
+    PullText { title: title.filter(|t| !t.is_empty() && *t != current.title), body: body.filter(|b| *b != current.body) }
+}
+
+/// O título escrito por quem pediu, numa linha.
+fn given_title(text: &str) -> String {
+    clip_words(&no_mentions(&text.split_whitespace().collect::<Vec<_>>().join(" ")), MAX_GIVEN_TITLE_CHARS)
 }
 
 /// De onde o PR veio, no fim da descrição.
@@ -178,18 +296,14 @@ fn origin(task: &Task) -> String {
 
 /// O título do PR e do commit: o de quem pediu, o assunto do único commit do agent (`commit`) ou o da tarefa.
 pub fn pull_title(task: &Task, given: &PullText, commit: Option<&str>) -> String {
-    let line = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let written = given.title.as_deref().map(line).filter(|t| !t.is_empty());
-    let subject = || commit.map(|subject| line(&local_paths::hide(subject, task))).filter(|t| !t.is_empty());
-    written.or_else(subject).map_or_else(|| title(task), |t| clip_words(&no_mentions(&t), MAX_GIVEN_TITLE_CHARS))
+    let written = given.title.as_deref().map(given_title).filter(|t| !t.is_empty());
+    let subject = || commit.map(|subject| given_title(&local_paths::hide(subject, task))).filter(|t| !t.is_empty());
+    written.or_else(subject).unwrap_or_else(|| title(task))
 }
 
-/// A descrição do PR: a pedida, com a origem no fim, ou a da tarefa.
+/// A descrição do PR: a pedida, como ela veio, ou a da tarefa.
 pub fn pull_body(task: &Task, given: &PullText) -> String {
-    match given.body.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
-        Some(text) => format!("{}\n\n---\n{}", no_mentions(&clip(text, MAX_GIVEN_BODY_CHARS)), origin(task)),
-        None => body(task),
-    }
+    given.body.as_deref().map_or_else(|| body(task), |text| no_mentions(text.trim()))
 }
 
 /// A mensagem do commit: o título do PR ([`pull_title`]) e, embaixo, a tarefa de origem.
@@ -316,9 +430,69 @@ mod tests {
         let t = task(None, "Corrija o login");
         let given = PullText { title: None, body: Some("## Resumo\n\npassword=hunter2hunter2 @time".into()) };
         let text = pull_body(&t, &given);
-        assert!(text.starts_with("## Resumo") && text.contains("tarefa `6f9619ff`") && !text.contains("## Resultado"), "{text}");
+        assert!(text.starts_with("## Resumo") && !text.contains("agent-vision"), "nada além do que a pessoa viu: {text}");
         assert!(!text.contains("hunter2hunter2") && !text.contains("@time"), "{text}");
-        assert_eq!(pull_body(&t, &PullText { title: None, body: Some(String::new()) }), body(&t));
+        // O que foi revisado sai igual: filtrar de novo não muda o texto.
+        let reviewed = with_origin(&t, &text);
+        assert_eq!(pull_body(&t, &PullText { title: None, body: Some(reviewed.clone()) }), reviewed.trim());
+        assert_eq!(pull_body(&t, &PullText { title: None, body: Some(String::new()) }), "");
+        for (given, ok) in [
+            (PullText::default(), true),
+            (PullText { title: Some(" ".into()), body: None }, false),
+            (PullText { title: Some("x".repeat(MAX_GIVEN_TITLE_CHARS + 1)), body: None }, false),
+            (PullText { title: None, body: Some("x".repeat(MAX_GIVEN_BODY_CHARS + 1)) }, false),
+            (PullText { title: Some("x".into()), body: Some(String::new()) }, true),
+        ] {
+            assert_eq!(given.check().is_ok(), ok);
+        }
+    }
+
+    #[test]
+    fn rascunho_poe_o_resultado_na_primeira_secao_do_modelo() {
+        let mut t = task(None, "Pedido interno");
+        t.summary = Some("Corrigi.".into());
+        let model = "<!--\n# dica\n-->\n\n## Resumo\n\n<!-- Conte. @time -->\n\n## Validação\n";
+        let text = draft_body(&t, Some(model));
+        assert!(text.starts_with("<!--\n# dica\n-->\n\n## Resumo\n\nCorrigi.\n\n<!-- Conte. @\u{200b}time -->\n\n## Validação\n\n---\nAberto"), "{text}");
+        assert!(draft_body(&t, Some("Sem títulos")).starts_with("Corrigi.\n\nSem títulos\n\n---"));
+        assert_eq!(draft_body(&t, Some(" \n")), body(&t));
+        assert_eq!(draft_body(&t, None), body(&t));
+    }
+
+    #[test]
+    fn modelo_do_repositorio_com_teto_e_sem_seguir_links() {
+        let root = std::env::temp_dir().join(format!("av-modelo-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join(".github")).unwrap();
+        let places = [".github/pull_request_template.md".to_owned(), "docs/x.md".into(), "pull_request_template.md".into()];
+        assert_eq!(template(&root, &places), None);
+        std::fs::write(root.join("Pull_Request_Template.md"), "da raiz").unwrap();
+        assert_eq!(template(&root, &places).as_deref(), Some("da raiz"));
+        std::fs::write(root.join(".github/PULL_REQUEST_TEMPLATE.md"), "## Resumo\r\n").unwrap();
+        assert_eq!(template(&root, &places).as_deref(), Some("## Resumo\n"), "a ordem dos lugares vale");
+        std::fs::write(root.join(".github/PULL_REQUEST_TEMPLATE.md"), "x".repeat(MAX_TEMPLATE_BYTES as usize + 1)).unwrap();
+        assert_eq!(template(&root, &places).as_deref(), Some("da raiz"), "grande demais não entra cortado");
+        #[cfg(unix)]
+        {
+            std::fs::write(root.join("segredo"), "chave").unwrap();
+            std::fs::remove_file(root.join(".github/PULL_REQUEST_TEMPLATE.md")).unwrap();
+            std::fs::remove_file(root.join("Pull_Request_Template.md")).unwrap();
+            std::os::unix::fs::symlink("../segredo", root.join(".github/pull_request_template.md")).unwrap();
+            std::os::unix::fs::symlink(".github", root.join("docs")).unwrap();
+            assert_eq!(template(&root, &places), None);
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn so_vai_ao_servico_o_que_mudou() {
+        let current = crate::providers::pulls::PullWords { title: "Título".into(), body: "corpo de @ana".into() };
+        let given = |title: Option<&str>, body: Option<&str>| PullText { title: title.map(str::to_owned), body: body.map(str::to_owned) };
+        assert!(changes(&given(None, None), &current).is_empty());
+        assert!(changes(&given(Some(" Título "), None), &current).is_empty());
+        assert!(changes(&given(None, Some("corpo de @ana\n")), &current).is_empty(), "a menção de quem escreveu lá fica");
+        assert_eq!(changes(&given(Some("Outro"), Some("")), &current), given(Some("Outro"), Some("")));
+        assert_eq!(fingerprint("a ", "b\r\nc\n"), fingerprint("a", "b\nc"));
+        assert_ne!(fingerprint("a", "b"), fingerprint("a", "c"));
     }
 
     #[test]
@@ -332,6 +506,7 @@ mod tests {
             repo: "r".into(),
             branch: "av/x".into(),
             linked: false,
+            text: None,
             commit: "a".repeat(40),
             base: None,
             state: PublishedState::Open,

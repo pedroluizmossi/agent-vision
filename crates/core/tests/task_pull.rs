@@ -477,3 +477,127 @@ async fn atualiza_pr_vinculado_com_commit_local_sem_abrir_outro() {
     let sent = fake.last("pulls/publish");
     assert_eq!((&sent["number"], &sent["branch"], &sent["expected"]), (&json!(162), &json!(branch), &json!(base)));
 }
+
+/// O que está no serviço, para ler e editar.
+fn words(fake: &Fake, title: &str, body: &str) {
+    fake.respond("pulls/text", json!({ "title": title, "body": body }));
+}
+
+fn given(title: Option<&str>, body: Option<&str>) -> PullText {
+    PullText { title: title.map(str::to_owned), body: body.map(str::to_owned) }
+}
+
+fn edits(fake: &Fake) -> usize {
+    fake.calls().iter().filter(|call| *call == "pulls/edit").count()
+}
+
+#[tokio::test]
+async fn rascunho_para_revisar_sai_igual_ao_que_a_pessoa_viu() {
+    let fake = Fake::new();
+    let mgr = manager(&fake);
+    let (dir, _) = repo();
+    let task = wait_idle(&mgr, mgr.submit(spec(&dir)).unwrap().id).await;
+    let draft = mgr.task_pull_draft(task.id).await.unwrap();
+    assert!(draft.number.is_none() && !draft.template && draft.body.starts_with("## Resultado\n\nFeito, cc @\u{200b}maria."), "{draft:?}");
+    // O modelo é o que está na worktree.
+    let github = Path::new(&task.worktree.as_ref().unwrap().path).join(".github");
+    std::fs::create_dir_all(&github).unwrap();
+    std::fs::write(github.join("PULL_REQUEST_TEMPLATE.md"), "## Resumo\n\n## Validação\n").unwrap();
+    commit_work(&task, "docs: anota o que falta");
+    let draft = mgr.task_pull_draft(task.id).await.unwrap();
+    assert_eq!(draft.title, "docs: anota o que falta");
+    assert!(draft.template && draft.body.starts_with("## Resumo\n\nFeito, cc @\u{200b}maria.\n\n## Validação\n\n---\n"), "{}", draft.body);
+    assert!(fake.calls().is_empty(), "nada foi ao provedor");
+
+    none(&fake, &task);
+    fake.respond("pulls/publish", published(&"a".repeat(40), 7));
+    for refused in [given(Some("  "), None), given(None, Some(&"x".repeat(60_001)))] {
+        assert!(matches!(mgr.publish_task_with(task.id, false, refused).await, Err(ManagerError::Invalid(_))));
+    }
+    mgr.publish_task_with(task.id, false, given(Some("docs: outro"), Some(&draft.body))).await.unwrap();
+    let sent = fake.last("pulls/publish");
+    assert_eq!((sent["title"].as_str(), sent["body"].as_str()), (Some("docs: outro"), Some(draft.body.trim())));
+}
+
+#[tokio::test]
+async fn texto_do_pr_aberto_so_muda_a_pedido_e_nunca_por_cima_de_outra_edicao() {
+    let fake = Fake::new();
+    let mgr = manager(&fake);
+    let (dir, _) = repo();
+    let task = wait_idle(&mgr, mgr.submit(spec(&dir)).unwrap().id).await;
+    let branch = format!("{BRANCH}-{}", &task.id.simple().to_string()[..8]);
+    none(&fake, &task);
+    let commit = "a".repeat(40);
+    fake.respond("pulls/publish", published(&commit, 7));
+    open(&fake, 7, &branch, &commit);
+    mgr.publish_task_with(task.id, false, given(Some("feat: um"), Some("corpo"))).await.unwrap();
+
+    // Atualizar sem texto não lê nem troca o que está no serviço.
+    mgr.publish_task(task.id, false).await.unwrap();
+    assert!(!fake.calls().iter().any(|call| call == "pulls/text" || call == "pulls/edit"), "{:?}", fake.calls());
+
+    // Com texto, e o do serviço ainda o que saiu daqui: troca só o que mudou.
+    words(&fake, "feat: um", "corpo\r\n");
+    fake.respond("pulls/edit", json!({ "title": "feat: dois", "body": "corpo" }));
+    mgr.publish_task_with(task.id, false, given(Some("feat: dois"), None)).await.unwrap();
+    let sent = fake.last("pulls/edit");
+    assert_eq!((&sent["title"], &sent["body"], &sent["expected"]), (&json!("feat: dois"), &Value::Null, &json!({ "title": "feat: um", "body": "corpo\r\n" })));
+    assert_eq!(fake.last("pulls/publish")["message"].as_str().unwrap().lines().next(), Some("feat: dois"));
+
+    // Alguém editou lá: quem não viu o texto não o troca, e nenhum commit sai.
+    words(&fake, "feat: dois", "corpo revisado por @ana");
+    fake.clear_calls();
+    let refused = mgr.publish_task_with(task.id, false, given(None, Some("outro"))).await.unwrap_err();
+    assert!(matches!(&refused, ManagerError::Conflict(message) if message.contains("editado no serviço")), "{refused}");
+    assert!(!fake.calls().iter().any(|call| call.starts_with("pulls/publish") || call == "pulls/edit"));
+
+    // Quem revisa parte do texto de lá.
+    let draft = mgr.task_pull_draft(task.id).await.unwrap();
+    assert_eq!((draft.number, draft.title.as_str(), draft.body.as_str()), (Some(7), "feat: dois", "corpo revisado por @ana"));
+    assert!(draft.suggested.unwrap().starts_with("## Resultado"));
+    let seen = av_core::providers::pulls::PullWords { title: draft.title, body: draft.body.clone() };
+    mgr.edit_task_pull(task.id, given(Some("feat: dois"), Some(&draft.body)), seen.clone()).await.unwrap();
+    assert_eq!(edits(&fake), 0, "repetir o que está lá não é uma mudança");
+    fake.respond("pulls/edit", json!({ "title": "feat: dois", "body": "final" }));
+    mgr.edit_task_pull(task.id, given(None, Some("final")), seen.clone()).await.unwrap();
+    assert_eq!(fake.last("pulls/edit")["expected"]["body"], "corpo revisado por @ana");
+    assert!(!fake.calls().iter().any(|call| call == "pulls/publish"), "nenhum commit sai");
+    // O texto revisado volta a ser o daqui.
+    words(&fake, "feat: dois", "final");
+    fake.respond("pulls/edit", json!({ "title": "feat: dois", "body": "de novo" }));
+    mgr.publish_task_with(task.id, false, given(None, Some("de novo"))).await.unwrap();
+
+    // O serviço recusa a troca na hora: na edição, só o motivo; ao publicar, os commits já saíram e ficam na tarefa.
+    fake.fail("pulls/edit", IntegrationError::Conflict("mudou".into()));
+    assert!(matches!(mgr.edit_task_pull(task.id, given(None, Some("x")), seen).await, Err(ManagerError::Conflict(_))));
+    words(&fake, "feat: dois", "de novo");
+    let newer = "b".repeat(40);
+    fake.respond("pulls/publish", published(&newer, 7));
+    let half = mgr.publish_task_with(task.id, false, given(None, Some("x"))).await.unwrap_err();
+    assert!(half.to_string().contains("as mudanças foram publicadas"), "{half}");
+    assert_eq!(mgr.get_task(task.id).unwrap().pull.unwrap().commit, newer);
+    assert!(mgr.discard_worktree(task.id).await.is_ok(), "a worktree foi solta");
+}
+
+#[tokio::test]
+async fn pr_vinculado_e_provedor_sem_edicao_recusam_a_troca_sem_publicar() {
+    for (fake, why) in [(Fake::new(), "editado no serviço"), (Fake::new().without_text(), "não deixa trocar")] {
+        let mgr = manager(&fake);
+        let (dir, base) = repo();
+        let task = wait_idle(&mgr, mgr.submit(spec(&dir)).unwrap().id).await;
+        open(&fake, 162, &task.worktree.as_ref().unwrap().branch, &base);
+        words(&fake, "De outra pessoa", "");
+        mgr.link_task_pull(task.id, "#162").await.unwrap();
+        let refused = mgr.publish_task_with(task.id, false, given(Some("Meu"), None)).await.unwrap_err();
+        assert!(refused.to_string().contains(why), "{refused}");
+        assert!(!fake.calls().iter().any(|call| call == "pulls/publish"));
+        if why.starts_with("não") {
+            assert!(mgr.task_pull_draft(task.id).await.is_err());
+            assert!(mgr.edit_task_pull(task.id, given(Some("x"), None), Default::default()).await.is_err());
+        }
+        // Sem texto, publica do mesmo jeito.
+        fake.respond("pulls/publish", published(&"c".repeat(40), 162));
+        mgr.publish_task(task.id, false).await.unwrap();
+        assert_eq!(edits(&fake), 0);
+    }
+}

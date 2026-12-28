@@ -217,8 +217,9 @@ conversa. Para voltar a aprovar cada uma, desligue **O assistente publica pull r
 Integrações**, nas configurações do [GitHub](../integracoes/github.md) ou do [Azure DevOps](../integracoes/azure-devops.md). A
 escolha vale para todos os repositórios daquele serviço. Pull request por plugin de terceiros sempre pede o clique.
 
-O título vai no pull request e no commit; ao atualizar, só no commit. A descrição vale ao abrir. O que ele não escrever sai do
-[texto padrão](../../conceitos/worktrees.md#o-texto-do-pull-request). Refazer um branch que recebeu commits de fora continua sendo
+Quando o pedido espera você, o cartão mostra o título e a descrição inteiros, e **Aprovar** publica esse mesmo texto. O que
+ele não escrever sai do [texto padrão](../../conceitos/worktrees.md#o-texto-do-pull-request). Num pull request já aberto, o
+texto só muda se ele mandar outro e ninguém tiver editado o do serviço. Refazer um branch que recebeu commits de fora continua sendo
 um pedido seu, no painel da tarefa.
 
 ## O registro

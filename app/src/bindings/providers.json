@@ -29,6 +29,14 @@
         "closed"
       ]
     },
+    "pulls": {
+      "edit_text": true,
+      "templates": [
+        ".github/pull_request_template.md",
+        "pull_request_template.md",
+        "docs/pull_request_template.md"
+      ]
+    },
     "rules": {
       "remotes": [
         {
@@ -132,6 +140,10 @@
       "markdown_comments": false,
       "closed_states": []
     },
+    "pulls": {
+      "edit_text": false,
+      "templates": []
+    },
     "rules": {
       "remotes": [
         {
@@ -232,6 +244,10 @@
       "markdown_comments": false,
       "closed_states": []
     },
+    "pulls": {
+      "edit_text": false,
+      "templates": []
+    },
     "rules": {
       "remotes": [],
       "links": [],
@@ -261,6 +277,10 @@
       "filters": [],
       "markdown_comments": false,
       "closed_states": []
+    },
+    "pulls": {
+      "edit_text": false,
+      "templates": []
     },
     "rules": {
       "remotes": [],

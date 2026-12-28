@@ -152,6 +152,7 @@ import type {
   TaskStatus,
   TaskTemplate,
   ConversationLink,
+  PullDraft,
   TaskPull,
   TaskWorktree,
   TemplateInput,
@@ -437,6 +438,7 @@ export type {
   TaskStatus,
   TaskTemplate,
   ConversationLink,
+  PullDraft,
   TaskPull,
   TaskWorktree,
   TemplateInput,
@@ -1955,10 +1957,17 @@ export const api = {
     request<SessionSearchHit[]>(`/sessions/search?${new URLSearchParams({ q, limit: String(limit), ...(project ? { project } : {}) })}`, { signal }),
   mergeWorktree: (id: string) => request<Task>(`/tasks/${id}/worktree/merge`, { method: "POST" }),
   discardWorktree: (id: string) => request<Task>(`/tasks/${id}/worktree/discard`, { method: "POST" }),
-  /** Abre o pull request com o trabalho da worktree, ou leva para ele o que mudou (ADR 0038). */
-  /** Com commits de fora no branch do PR, o daemon recusa com 409 `publish_warn`; `rebuild` refaz o branch. */
-  publishTaskPull: (id: string, rebuild?: boolean) =>
-    request<Task>(`/tasks/${id}/pull`, { method: "POST", ...(rebuild ? { body: JSON.stringify({ rebuild: true }) } : {}) }),
+  /**
+   * Abre o pull request com o trabalho da worktree, ou leva para ele o que mudou (ADR 0038). Com commits de fora no branch
+   * do PR, o daemon recusa com 409 `publish_warn`; `rebuild` refaz o branch. Sem texto, atualizar não muda o do PR.
+   */
+  publishTaskPull: (id: string, options?: { rebuild?: boolean; title?: string; body?: string }) =>
+    request<Task>(`/tasks/${id}/pull`, { method: "POST", ...(options ? { body: JSON.stringify(options) } : {}) }),
+  /** O título e a descrição para revisar: os que sairiam agora ou, com o PR aberto, os que estão no serviço. */
+  taskPullDraft: (id: string) => request<PullDraft>(`/tasks/${id}/pull/text`),
+  /** Troca o texto do PR aberto, sem publicar commits. `seen` é o que o usuário viu: se já é outro, 409. */
+  editTaskPull: (id: string, change: { title?: string; body?: string; seen: { title: string; body: string } }) =>
+    request<Task>(`/tasks/${id}/pull/text`, { method: "PUT", body: JSON.stringify(change) }),
   taskPullCandidates: (id: string) => request<TaskPull[]>(`/tasks/${id}/pull/candidates`),
   linkTaskPull: (id: string, reference: string) =>
     request<Task>(`/tasks/${id}/pull/link`, { method: "POST", body: JSON.stringify({ reference }) }),

@@ -23,6 +23,7 @@ import { taskName } from "@/lib/task-name";
 import { useOpenTerminal } from "@/lib/terminals";
 import { RenameForm } from "./ConversationActions";
 import { copyText } from "./menus/ActionMenu";
+import { PullTextDialog } from "./PullTextDialog";
 import { ReviewDialog } from "./ReviewDialog";
 import { AsideDialog, ForkDialog } from "./SessionDialogs";
 import { SourceCommentDialog } from "./SourceCommentDialog";
@@ -30,7 +31,7 @@ import { exportTask, type ExportAction } from "./TaskExport";
 import { taskTitle } from "@/lib/task-actions";
 import { taskSearch } from "./board/executions/list-view";
 
-type Modal = { kind: "cancel" | "review"; task: TaskData } | { kind: "delete" | "rename" | "aside" | "fork"; task: Task };
+type Modal = { kind: "cancel" | "review"; task: TaskData } | { kind: "delete" | "rename" | "aside" | "fork" | "pull"; task: Task };
 
 /**
  * Quem executa as ações de tarefa (`lib/actions/tasks.ts`), montado uma vez no shell. Nenhuma linha registra
@@ -105,12 +106,14 @@ export function TaskActionHost() {
   handleData("task.merge", (task) => track(`merge:${task.id}`, () => merge.mutateAsync(task.id))
     .then(() => void toast.success(t("board.merged", { title: taskTitle(task) })), error("review.mergeError")), "merge");
   // Commits de fora no branch do PR: o daemon avisa (`publish_warn`) e refazer o branch pede confirmação.
-  const publishPull = (task: Task, rebuild?: boolean) => track(`pull:${task.id}`, () => pull.publish(task.id, rebuild))
-    .then((saved) => void toast.success(t(task.pull ? "pull.updated" : "pull.opened", { number: saved.pull?.number })), (e: Error) => {
+  const publishPull = (task: Task, rebuild?: boolean) => track(`pull:${task.id}`, () => pull.publish(task.id, rebuild ? { rebuild } : undefined))
+    .then((saved) => void toast.success(t("pull.updated", { number: saved.pull?.number })), (e: Error) => {
       if (!rebuild && e instanceof ApiError && e.code === "publish_warn") setRebuilding({ task, message: e.message });
       else error("pull.publishError")(e);
     });
-  handle("task.pull.publish", (task) => publishPull(task), "pull");
+  // Abrir passa pela revisão do texto; atualizar só leva os commits, e o texto do PR fica como está.
+  handle("task.pull.publish", (task) => task.pull ? publishPull(task) : setModal({ kind: "pull", task }), "pull");
+  handle("task.pull.edit", (task) => setModal({ kind: "pull", task }), "pull");
   handle("task.pull.fix", (task) => track(`pull:${task.id}`, () => pull.fix(task.id))
     .then(() => void toast.success(t("pull.fixSent")), error("pull.fixError")), "pull");
   handle("task.pull.refresh", (task) => track(`pull:${task.id}`, () => pull.refresh(task.id)).catch(error("pull.refreshError")), "pull");
@@ -188,6 +191,17 @@ export function TaskActionHost() {
       dismiss();
       open(next);
     }} />}
+    {modal?.kind === "pull" && <PullTextDialog task={modal.task} close={dismiss} save={({ title, body }, seen) => track(`pull:${modal.task.id}`, async () => {
+      if (!modal.task.pull) {
+        const saved = await pull.publish(modal.task.id, { title, body });
+        toast.success(t("pull.opened", { number: saved.pull?.number }));
+        return;
+      }
+      await pull.edit(modal.task.id, {
+        ...(title !== seen.title && { title }), ...(body !== seen.body && { body }), seen: { title: seen.title, body: seen.body },
+      });
+      toast.success(t("pull.edited", { number: modal.task.pull.number }));
+    })} />}
     {modal?.kind === "delete" && <RemoveDialog task={modal.task} close={dismiss} />}
     {rebuilding && <AlertDialog open onOpenChange={(next, details) => {
       if (next) return;

@@ -3377,6 +3377,13 @@ mod tests {
         assert_eq!(call(&app, Method::POST, &format!("{links}/refresh"), None).await.0, StatusCode::OK);
         let (_, token) = scoped_token(&app, &["tasks:read", "tasks:write"]).await;
         assert_eq!(call_with(&app, Method::PUT, &links, link("https://github.com/outra/lib/pull/42", true), Some(&token)).await.0, StatusCode::FORBIDDEN);
+        // O texto do pull request: sem PR nem worktree não há o que revisar, e só o token mestre o lê e troca.
+        let words = format!("/api/tasks/{task}/pull/text");
+        let change = Some(json!({ "title": "x", "seen": { "title": "", "body": "" } }));
+        assert_eq!(call(&app, Method::GET, &words, None).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call(&app, Method::PUT, &words, change.clone()).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call_with(&app, Method::GET, &words, None, Some(&token)).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(call_with(&app, Method::PUT, &words, change, Some(&token)).await.0, StatusCode::FORBIDDEN);
         // Referências: promover uma troca de lugar com a origem, e a lista não repete.
         let related = format!("/api/tasks/{task}/related");
         for _ in 0..2 {

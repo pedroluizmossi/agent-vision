@@ -56,13 +56,31 @@ function renderApp(shown: Task) {
 }
 
 test("tarefa em revisão abre o pull request pelo painel de detalhes", async () => {
-  const publish = vi.spyOn(api, "publishTaskPull").mockResolvedValue({ ...task, pull });
+  const publish = vi.spyOn(api, "publishTaskPull").mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ ...task, pull });
+  vi.spyOn(api, "taskPullDraft").mockResolvedValue({ number: null, title: "feat: troca o título", body: "## Resumo\n\nFeito.", template: true, suggested: null });
   renderApp(task);
   await screen.findByRole("heading", { name: "troque o título" });
   expect(screen.queryByRole("region", { name: "Pull request" })).toBeNull();
 
   fireEvent.click(await screen.findByRole("button", { name: "Abrir pull request" }));
-  await waitFor(() => expect(publish).toHaveBeenCalledWith(task.id));
+  const dialog = within(await screen.findByRole("dialog", { name: "Abrir pull request" }));
+  const title = await dialog.findByLabelText<HTMLInputElement>("Título");
+  const body = dialog.getByLabelText<HTMLTextAreaElement>("Descrição (Markdown)");
+  expect([title.value, body.value]).toEqual(["feat: troca o título", "## Resumo\n\nFeito."]);
+  expect(dialog.getByText(/modelo do repositório/)).toBeTruthy();
+  expect(publish).not.toHaveBeenCalled();
+  const submit = dialog.getByRole<HTMLButtonElement>("button", { name: "Abrir pull request" });
+  fireEvent.input(title, { target: { value: " " } });
+  expect(submit.disabled).toBe(true);
+  fireEvent.input(title, { target: { value: "feat(app): troca o título" } });
+  fireEvent.input(body, { target: { value: "" } });
+  fireEvent.click(submit);
+  // O que falha não apaga o que foi escrito.
+  expect((await dialog.findByRole("alert")).textContent).toContain("offline");
+  expect(title.value).toBe("feat(app): troca o título");
+  fireEvent.click(submit);
+  await waitFor(() => expect(publish).toHaveBeenCalledTimes(2));
+  expect(publish).toHaveBeenLastCalledWith(task.id, { title: "feat(app): troca o título", body: "" });
   const card = within(await screen.findByRole("region", { name: "Pull request" }));
   expect(card.getByText("dono/app #7")).toBeTruthy();
   expect(card.getByText("aberto")).toBeTruthy();
@@ -106,7 +124,41 @@ test("commit de fora no branch pede confirmação antes de refazer", async () =>
   expect(dialog.getByText(/commits que não saíram daqui/)).toBeTruthy();
   expect(publish).toHaveBeenCalledTimes(1);
   fireEvent.click(dialog.getByRole("button", { name: "Refazer o branch" }));
-  await waitFor(() => expect(publish).toHaveBeenLastCalledWith(open.id, true));
+  await waitFor(() => expect(publish).toHaveBeenLastCalledWith(open.id, { rebuild: true }));
+});
+
+test("editar o texto de um PR aberto parte do que está no serviço e manda só o que mudou", async () => {
+  const open: Task = { ...task, pull };
+  const draft = vi.spyOn(api, "taskPullDraft").mockResolvedValue({ number: 7, title: "feat: a", body: "de @ana", template: false, suggested: "## Resultado\n\nFeito." });
+  const edit = vi.spyOn(api, "editTaskPull").mockRejectedValueOnce(new ApiError("mudou no GitHub", 409, "conflict")).mockResolvedValue(open);
+  const publish = vi.spyOn(api, "publishTaskPull");
+  renderApp(open);
+  const card = within(await screen.findByRole("region", { name: "Pull request" }));
+  fireEvent.click(card.getByRole("button", { name: "Editar título e descrição" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Editar título e descrição" }));
+  const save = await dialog.findByRole<HTMLButtonElement>("button", { name: "Salvar" });
+  expect(save.disabled).toBe(true);
+  fireEvent.click(dialog.getByRole("button", { name: "Usar o resultado atual da tarefa" }));
+  fireEvent.click(save);
+  expect(await dialog.findByText(/mudou no GitHub/)).toBeTruthy();
+  expect(edit).toHaveBeenCalledWith(open.id, { body: "## Resultado\n\nFeito.", seen: { title: "feat: a", body: "de @ana" } });
+
+  // Outra pessoa editou: recarregar traz o texto dela, e a edição recomeça dali.
+  draft.mockResolvedValue({ number: 7, title: "feat: b", body: "dela", template: false, suggested: null });
+  fireEvent.click(dialog.getByRole("button", { name: "Descartar minha edição e carregar o texto atual" }));
+  await waitFor(() => expect(dialog.getByLabelText<HTMLInputElement>("Título").value).toBe("feat: b"));
+  fireEvent.input(dialog.getByLabelText("Título"), { target: { value: "feat: c" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar" }));
+  await waitFor(() => expect(edit).toHaveBeenLastCalledWith(open.id, { title: "feat: c", seen: { title: "feat: b", body: "dela" } }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(publish).not.toHaveBeenCalled();
+});
+
+test("provedor que não edita o texto não oferece a ação", async () => {
+  renderApp({ ...task, pull: { ...pull, provider: "azure_devops" } });
+  const card = within(await screen.findByRole("region", { name: "Pull request" }));
+  expect(card.getByRole("button", { name: "Atualizar pull request" })).toBeTruthy();
+  expect(card.queryByRole("button", { name: "Editar título e descrição" })).toBeNull();
 });
 
 test("oferece vincular o PR da worktree em vez de publicar outra vez", async () => {

@@ -44,7 +44,7 @@ com `work_items`, que vale para todo projeto. Um manifesto usa uma das duas. Pas
 | Capacidade | Métodos | Onde aparece |
 | --- | --- | --- |
 | `work_items` | `work_items/*` | Work items, Entrada, Delegar, planejamento, Assistente, vigia e gatilho de item dos bots |
-| `pulls` | `pulls/view`, `find`, `list`, `publish` | Pull request da tarefa, com os checks, e gatilhos de PR dos bots |
+| `pulls` | `pulls/view`, `find`, `list`, `publish`, `text`, `edit` | Pull request da tarefa, com os checks, e gatilhos de PR dos bots |
 | `repo_status` | `repos/status` | Resumo dos repositórios |
 | `links` | `pulls/view`, `issues/view` | PRs e issues da conversa |
 | `account` | `account/test` | **Testar conexão** |
@@ -121,6 +121,8 @@ Um pull request é `{number, title, state, branch, commit, same_repo, created_at
 | `pulls/find` | `branch` | `{"pulls": [...]}`: os abertos que saem dela. |
 | `pulls/list` | `state` (`open` ou `merged`), `limit` | `{"pulls": [...]}`, os mexidos por último primeiro. |
 | `pulls/publish` | [abaixo](#publicar) | `{number, commit, url}` |
+| `pulls/text` | `number` | `{title, body}`, o texto como está no serviço, com `body` vazio sem descrição. |
+| `pulls/edit` | `number`, `title`, `body`, `expected` | `{title, body}`, como ficou. [Abaixo](#trocar-o-texto). |
 | `issues/view` | `number` | `{title, state}` |
 
 #### Publicar
@@ -133,6 +135,20 @@ publicar sem o clique ([Pull requests](../guias/app/assistente.md#pull-requests)
 1. O commit novo tem a árvore de `start` com os `files` por cima e `parent` como pai. Se `start` não está no serviço, responda `409`.
 2. Se a branch existe e não está em `expected`, responda `409`: alguém empurrou ali.
 3. Só mova a branch para um commit que não descende do atual com `rebuild: true`. Nunca mova a branch padrão.
+
+Com `number`, `title` e `body` não valem: a publicação nunca troca o texto de um pull request que já existe.
+
+#### Trocar o texto
+
+`pulls/text` e `pulls/edit` são opcionais. Um provedor declara o que tem a mais em `[provides.pulls]`:
+
+| Campo | O que muda |
+| --- | --- |
+| `edit_text` | Atende `pulls/text` e `pulls/edit`: **Editar título e descrição** aparece. Sem ele, o texto só vale ao abrir, e trocar é recusado antes de publicar qualquer coisa. |
+| `templates` | Onde o serviço procura o modelo de descrição (`[".github/pull_request_template.md"]`), na ordem: até 10 caminhos relativos. O nome do arquivo vale em qualquer caixa. |
+
+Em `pulls/edit`, `title` ou `body` nulo fica como está. `expected` (`{title, body}`) é o que o usuário viu, igual ao que
+`pulls/text` devolveu. Leia de novo e, se o texto já é outro, responda `409` sem gravar.
 
 ### Estado do repositório
 

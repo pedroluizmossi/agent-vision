@@ -736,6 +736,11 @@ pub struct TaskPull {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub checked_at: Option<DateTime<Utc>>,
+    /// O resumo do título e da descrição que saíram daqui por último (`task_pull::fingerprint`): diferente do que está no
+    /// serviço, alguém os editou lá. `None` no PR só vinculado e nos publicados antes de ele ser guardado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub text: Option<String>,
     // Até a primeira publicação pelo daemon, o commit vinculado precisa estar na worktree.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub linked: bool,

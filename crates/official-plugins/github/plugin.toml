@@ -22,6 +22,10 @@ filters = ["mine"]
 markdown_comments = true
 closed_states = ["closed"]
 
+[provides.pulls]
+edit_text = true
+templates = [".github/pull_request_template.md", "pull_request_template.md", "docs/pull_request_template.md"]
+
 [[provides.remotes]]
 host = "github.com"
 path = "{owner}/{repo}"

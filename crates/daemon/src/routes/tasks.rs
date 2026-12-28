@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use av_core::providers::pulls::PullWords;
+use av_core::task_pull::PullText;
 use av_core::{ManagerError, ProjectScope, SourceFilter, SubmitOptions, TaskFilter, TaskSpec};
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
@@ -78,6 +80,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/tasks/{id}/patch", get(task_patch))
         .route("/api/tasks/{id}/worktree/merge", post(merge_worktree))
         .route("/api/tasks/{id}/pull", post(publish_pull))
+        .route("/api/tasks/{id}/pull/text", get(pull_draft).put(edit_pull))
         .route("/api/tasks/{id}/pull/candidates", get(pull_candidates))
         .route("/api/tasks/{id}/pull/link", post(link_pull))
         .route("/api/tasks/{id}/pull/refresh", post(refresh_pull))
@@ -1073,26 +1076,51 @@ async fn merge_worktree(State(s): State<AppState>, Path(id): Path<Uuid>) -> Resp
 struct PublishPullBody {
     #[serde(default)]
     rebuild: bool,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    body: Option<String>,
 }
 
 /// Abre o pull request com o trabalho da worktree, ou leva para ele o que mudou (ADR 0038). Sem linha na tabela de
 /// escopos, como as demais rotas de PR: publicar no provedor é só do token mestre. A publicação termina mesmo se o cliente
 /// fechar a conexão no meio. Se o branch do PR tem commits que não saíram daqui, responde `409` com
-/// `code: "publish_warn"`; com `{"rebuild": true}` o branch é refeito.
+/// `code: "publish_warn"`; com `{"rebuild": true}` o branch é refeito. `title` e `body` são o texto que o usuário revisou; sem eles, sai o
+/// padrão ao abrir, e nada muda num PR já aberto.
 async fn publish_pull(State(s): State<AppState>, Path(id): Path<Uuid>, body: axum::body::Bytes) -> Response {
-    let rebuild = if body.iter().all(u8::is_ascii_whitespace) {
-        false
+    let body = if body.iter().all(u8::is_ascii_whitespace) {
+        PublishPullBody::default()
     } else {
         match serde_json::from_slice::<PublishPullBody>(&body) {
-            Ok(body) => body.rebuild,
+            Ok(body) => body,
             Err(e) => return error(StatusCode::BAD_REQUEST, &format!("corpo inválido: {e}")),
         }
     };
     let manager = s.manager.clone();
-    match tokio::spawn(async move { manager.publish_task(id, rebuild).await }).await {
+    match tokio::spawn(async move { manager.publish_task_with(id, body.rebuild, PullText { title: body.title, body: body.body }).await }).await {
         Ok(result) => respond(result),
         Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &format!("a publicação falhou: {e}")),
     }
+}
+
+/// O título e a descrição para revisar antes de abrir, ou os que estão no serviço. Como as demais rotas de PR, só com o token
+/// mestre: a consulta usa o login do provedor.
+async fn pull_draft(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(s.manager.task_pull_draft(id).await)
+}
+
+#[derive(Deserialize)]
+struct EditPullBody {
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    body: Option<String>,
+    /// O texto que o usuário viu ao editar: se o do serviço já é outro, a troca é recusada.
+    seen: PullWords,
+}
+
+async fn edit_pull(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<EditPullBody>) -> Response {
+    respond(s.manager.edit_task_pull(id, PullText { title: body.title, body: body.body }, body.seen).await)
 }
 
 /// Só o token mestre pode consultar o provedor e escolher o destino das próximas publicações.
