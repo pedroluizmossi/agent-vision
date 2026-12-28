@@ -3,6 +3,7 @@
 import type { TFunction } from "i18next";
 import { AGENT_LABEL, isAgentKind, type AgentKind } from "@/api";
 import { AUTONOMIES } from "@/lib/autonomy";
+import { count } from "@/lib/format";
 import { timeoutLabel } from "@/lib/timeout";
 import {
   GLASS_LEVELS,
@@ -22,7 +23,7 @@ import {
   LIMIT_WARN_PERCENTS,
   LIVE_SESSION_MINUTES,
   LIVE_CARD_LINES,
-  CONVERSATION_INDEX, MESSAGES_DURING_TURN, MOTIONS, SUBTASK_OPENS, TEXT_ANIMATIONS, TOOL_DIFFS, TOOL_GROUPS, TOOL_IMAGES, TRANSCRIPT_LEVELS,
+  COMMAND_RESULTS, CONVERSATION_INDEX, MESSAGES_DURING_TURN, MOTIONS, SUBTASK_OPENS, TEXT_ANIMATIONS, TOOL_DIFFS, TOOL_GROUPS, TOOL_IMAGES, TRANSCRIPT_LEVELS,
   NOTIFY_CHANNELS,
   RADII,
   REPO_STATUS_REFRESH_MINUTES,
@@ -232,6 +233,9 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("detailMotion", { section: "details", block: "details", label: "details.detailMotion" }),
   onOff("toolWindowStripes", { section: "appearance", block: "text", label: "settings.toolWindowStripes", description: "settings.toolWindowStripesDescription" }),
   onOff("workbenchTabs", { section: "appearance", block: "text", label: "settings.workbenchTabs", description: "settings.workbenchTabsDescription" }),
+  choice("commandResults", COMMAND_RESULTS, (v, t) => v === "off" ? t("settings.commandResults.off") : t("settings.commandResults.chars", { value: count(Number(v)) }), {
+    section: "terminal", block: "terminal", label: "settings.commandResults", description: "settings.commandResultsDescription",
+  }),
   onOff("terminalFullBleed", { section: "terminal", block: "terminal", label: "settings.terminalFullBleed", description: "settings.terminalFullBleedDescription" }),
   onOff("terminalGpu", { section: "terminal", block: "terminal", label: "settings.terminalGpu", description: "settings.terminalGpuDescription" }),
   onOff("serviceLogColors", { section: "services", block: "services", label: "settings.serviceLogColors", description: "settings.serviceLogColorsDescription" }),

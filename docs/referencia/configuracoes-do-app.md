@@ -132,6 +132,7 @@ no lado maior no IndexedDB local. Voltar ao gradiente ou restaurar os ajustes ma
 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
+| **Contar ao agent o resultado dos comandos** | Não contar, Até 4.000, 16.000 ou 64.000 caracteres | Até 16.000 caracteres | [manda com a próxima mensagem](../guias/app/terminais.md#o-agent-recebe-o-resultado) o código de saída e a saída do que você executou pela conversa |
 | **Terminal ocupa a área inteira** | Ligado, Desligado | Desligado | sem margem nem cantos arredondados no terminal |
 | **Desenhar o terminal pela GPU** | Ligado, Desligado | Ligado | desenha o terminal por WebGL; desligue se o texto sumir ou piscar, e ele passa a usar o desenho do navegador |
 

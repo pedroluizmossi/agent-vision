@@ -137,7 +137,7 @@ impl Manager {
 
     /// [`Manager::answer_question`] com o que acompanha uma mensagem da conversa. Autonomia e modelo só valem no envio
     /// imediato, como em [`Manager::send_message_with`]: com a tarefa ocupada, `Busy`.
-    pub fn answer_question_with(&self, id: Uuid, number: u32, answer: &QuestionAnswer, options: MessageOptions) -> Result<Task> {
+    pub fn answer_question_with(&self, id: Uuid, number: u32, answer: &QuestionAnswer, mut options: MessageOptions) -> Result<Task> {
         let _claim = self.inner.claims.lock(id);
         let before = self.get_task(id)?;
         let question = find(&before, number)?;
@@ -148,8 +148,8 @@ impl Manager {
             Err(_) if !options.attachments.is_empty() && answer.option.is_none() => "veja o anexo".to_owned(),
             text => text.map_err(ManagerError::Invalid)?,
         };
-        let extra = !options.attachments.is_empty() || options.effort.is_some();
-        let prompt = format!("Resposta à pergunta #{number} (\"{}\"): {text}", question.text);
+        let extra = !options.attachments.is_empty() || options.effort.is_some() || options.note.is_some();
+        let prompt = options.with_note(format!("Resposta à pergunta #{number} (\"{}\"): {text}", question.text));
         let sent = if before.status.is_idle() && !self.engaged(id) {
             self.send_locked(id, prompt, options, TurnOrigin::User)?
         } else if options.autonomy.is_some() || options.model.is_some() {

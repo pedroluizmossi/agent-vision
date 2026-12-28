@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
 import { api, type AgentKind, type TerminalInfo, type TerminalTarget } from "@/api";
 import { panel } from "@/lib/bottom-panel";
+import { taskCommandsQuery } from "@/lib/command-results";
+import { useUserSettings } from "@/lib/settings-context";
 
 export const terminalsQuery = queryOptions({
   queryKey: ["terminals"],
@@ -22,14 +24,18 @@ const lastUsed = new Map<string, string>();
 
 /**
  * Roda um comando da conversa no terminal dela e mostra a aba: a ativa, a última que a conversa usou ou outra na pasta. O
- * daemon escolhe entre as que estão livres e abre uma nova se não houver.
+ * daemon escolhe entre as que estão livres e abre uma nova se não houver. O resultado espera a próxima mensagem da conversa.
  */
 export function useRunInTerminal(conversation: string) {
   const show = useShowPanelTerminal();
+  const qc = useQueryClient();
+  const { commandResults } = useUserSettings();
   return async (cwd: string, command: string) => {
+    const report = conversation && commandResults !== "off" ? { task_id: conversation, max_chars: Number(commandResults) } : null;
     const terminals = [...new Set([panel.activeTerminal(), lastUsed.get(conversation)])].filter((id) => id != null);
-    const used = await show(api.runInTerminal({ cwd, command, terminals, cols: 120, rows: 24 }));
+    const used = await show(api.runInTerminal({ cwd, command, terminals, cols: 120, rows: 24, ...(report && { report }) }));
     if (used) lastUsed.set(conversation, used.id);
+    if (used && report) await qc.invalidateQueries({ queryKey: taskCommandsQuery(conversation).queryKey });
   };
 }
 

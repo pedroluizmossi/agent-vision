@@ -8,18 +8,23 @@
 //!   no fish, e a limpeza de linha que o zsh faz antes de cada prompt principal.
 //! - **A entrada que os clientes mandam.** Texto sem Enter deixa a linha ocupada. As respostas que o xterm dá sozinho não contam.
 //!
+//! Dessas mesmas marcas saem o começo, o fim e o código de saída do comando que a conversa mandou ([`Line::follow`]), e a saída dele
+//! vai para a [`Capture`].
+//!
 //! **Na dúvida, não está livre.** Quem confere o grupo em primeiro plano, a pasta e o programa é `crate::terminal`.
 
 use std::time::{Duration, Instant};
 
-use av_core::shell::{Dialect, PROMPT_MARK};
+use av_core::shell::{Dialect, PROMPT_MARK, ZSH_MARK_ID};
+
+use crate::terminal::capture::{Capture, End, Shared};
 
 const EDITOR_ON: &[u8] = b"\x1b[?2004h";
 const EDITOR_OFF: &[u8] = b"\x1b[?2004l";
 /// O zsh completa a linha com espaços e volta, para não escrever o prompt em cima de uma saída sem quebra no fim.
 const ZSH_PROMPT: &[u8] = b"          \r \r";
 /// O maior trecho procurado que pode chegar partido entre duas leituras.
-const TAIL: usize = 32;
+const TAIL: usize = 48;
 /// Quanto o prompt fica parado antes de contar como livre: o que foi digitado durante o comando anterior é lido nesse tempo.
 const SETTLE: Duration = Duration::from_millis(150);
 
@@ -45,8 +50,8 @@ pub enum LineState {
 
 pub struct Line {
     dialect: Option<Dialect>,
-    /// A marca que o shell deste terminal escreve, com o PID dele.
-    mark: Vec<u8>,
+    /// O PID do shell deste terminal, como ele vem nas marcas.
+    pid: Option<String>,
     tail: Vec<u8>,
     editor: bool,
     /// O prompt principal apareceu depois do último Enter. Começa ligado: sem Enter não há prompt de continuação.
@@ -59,13 +64,17 @@ pub struct Line {
     since: Instant,
     /// Quando saiu o último texto; `None` antes do primeiro.
     pub spoke: Option<Instant>,
+    /// O shell já disse o código de saída num prompt: o próximo comando também terá fim.
+    reports: bool,
+    /// O comando da conversa que roda aqui.
+    run: Option<Shared>,
 }
 
 impl Line {
     pub fn new(dialect: Option<Dialect>, pid: Option<u32>) -> Self {
         Line {
             dialect,
-            mark: pid.map(|pid| format!("{PROMPT_MARK}{pid}\x07").into_bytes()).unwrap_or_default(),
+            pid: pid.map(|pid| pid.to_string()),
             tail: Vec::new(),
             editor: false,
             primary: true,
@@ -74,31 +83,96 @@ impl Line {
             many_lines: false,
             since: Instant::now(),
             spoke: None,
+            reports: false,
+            run: None,
         }
     }
 
-    pub fn output(&mut self, chunk: &[u8]) {
+    /// `front`: o shell do terminal está em primeiro plano agora (um prompt de outro programa não encerra o comando).
+    pub fn output(&mut self, chunk: &[u8], front: &dyn Fn() -> bool) {
         self.spoke = Some(Instant::now());
         let mut buf = std::mem::take(&mut self.tail);
         let old = buf.len();
         buf.extend_from_slice(chunk);
+        // Até onde a saída já foi para a captura.
+        let mut fed = old;
         for end in old + 1..=buf.len() {
             let seen = &buf[..end];
             match seen[end - 1] {
-                b'h' if seen.ends_with(EDITOR_ON) => self.editor = true,
+                b'h' if seen.ends_with(EDITOR_ON) => {
+                    self.editor = true;
+                    self.capture(&seen[std::mem::replace(&mut fed, end)..], |run| run.prompt(front));
+                }
                 b'l' if seen.ends_with(EDITOR_OFF) => {
+                    self.capture(&seen[std::mem::replace(&mut fed, end)..], Capture::started);
                     self.editor = false;
                     // O fish desliga e liga o editor sem sair do prompt, e guarda na linha o que está incompleto.
                     self.primary &= self.dialect == Some(Dialect::Fish);
                 }
-                0x07 if !self.mark.is_empty() && seen.ends_with(&self.mark) => self.primary = true,
-                b'\r' if self.dialect == Some(Dialect::Zsh) && seen.ends_with(ZSH_PROMPT) => self.primary = true,
+                0x07 => {
+                    let Some((id, rest)) = mark(seen) else { continue };
+                    let own = self.pid.as_deref() == Some(id);
+                    let zsh = self.dialect == Some(Dialect::Zsh) && id == ZSH_MARK_ID;
+                    if !own && !zsh {
+                        continue;
+                    }
+                    let news = &seen[std::mem::replace(&mut fed, end)..];
+                    match rest {
+                        "C" => self.capture(news, Capture::restarted),
+                        _ if rest.starts_with("D;") => self.capture(news, |run| run.finish(End::Exit(rest[2..].parse().ok()))),
+                        code => {
+                            let code = code.parse().ok();
+                            self.reports |= code.is_some();
+                            self.capture(news, |run| run.command_ended(code));
+                        }
+                    }
+                    // O prompt do zsh quem diz é a limpeza da linha, logo depois.
+                    if !own || matches!(rest.as_bytes(), [b'C' | b'D', ..]) {
+                        continue;
+                    }
+                    self.primary = true;
+                }
+                b'\r' if self.dialect == Some(Dialect::Zsh) && seen.ends_with(ZSH_PROMPT) => {
+                    self.capture(&seen[std::mem::replace(&mut fed, end)..], Capture::prompt_unmarked);
+                    self.primary = true;
+                }
                 _ => continue,
             }
             self.since = Instant::now();
         }
+        self.capture(&buf[fed..], |_| {});
         buf.drain(..buf.len().saturating_sub(TAIL));
         self.tail = buf;
+    }
+
+    /// Entrega `news` ao comando acompanhado e depois avisa `event`.
+    fn capture(&mut self, news: &[u8], event: impl FnOnce(&mut Capture)) {
+        let Some(run) = &self.run else { return };
+        let mut run = run.lock().unwrap();
+        run.push(news);
+        event(&mut run);
+        if run.ended() {
+            drop(run);
+            self.run = None;
+        }
+    }
+
+    /// Acompanha o comando que está sendo enviado, ou nenhum. O anterior, se o fim dele não foi visto, acabou.
+    pub fn follow(&mut self, run: Option<Shared>) {
+        self.stop_following(End::Exit(None));
+        self.run = run;
+    }
+
+    /// O terminal acabou, ou vai acabar.
+    pub fn stop_following(&mut self, end: End) {
+        if let Some(run) = self.run.take() {
+            run.lock().unwrap().finish(end);
+        }
+    }
+
+    /// O shell avisa o código de saída a cada prompt?
+    pub fn reports(&self) -> bool {
+        self.reports
     }
 
     /// O que um cliente mandou para o terminal.
@@ -162,6 +236,17 @@ impl Line {
     }
 }
 
+/// A marca que acaba no fim de `seen`: quem a escreveu e o resto dela.
+fn mark(seen: &[u8]) -> Option<(&str, &str)> {
+    let window = &seen[seen.len().saturating_sub(TAIL)..seen.len() - 1];
+    let at = window.windows(PROMPT_MARK.len()).rposition(|w| w == PROMPT_MARK.as_bytes())?;
+    let body = std::str::from_utf8(&window[at + PROMPT_MARK.len()..]).ok()?;
+    if body.contains(|c: char| c.is_control()) {
+        return None;
+    }
+    Some(body.split_once(';').unwrap_or((body, "")))
+}
+
 /// `data` sem o que o xterm manda por conta própria: identificação, posição do cursor, foco, mouse e cores.
 fn without_replies(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len());
@@ -210,7 +295,7 @@ mod tests {
 
     fn prompt(dialect: Dialect) -> Line {
         let mut line = Line::new(Some(dialect), Some(7));
-        line.output(b"$ \x1b[?2004h");
+        line.output(b"$ \x1b[?2004h", &|| true);
         line
     }
 
@@ -223,20 +308,20 @@ mod tests {
     fn livre_so_no_prompt_principal_e_vazio() {
         let mut line = Line::new(Some(Dialect::Bash), Some(7));
         assert!(!free(&mut line));
-        line.output(b"\x1b[?20");
-        line.output(b"04h$ ");
+        line.output(b"\x1b[?20", &|| true);
+        line.output(b"04h$ ", &|| true);
         assert_eq!(line.state(), LineState::Settling);
         assert!(free(&mut line));
         line.input(b"ls", Reader::Shell);
         assert!(!free(&mut line));
         line.input(b"\r", Reader::Shell);
-        line.output(b"\x1b[?2004l");
+        line.output(b"\x1b[?2004l", &|| true);
         assert!(!free(&mut line));
         // Continuação: o editor volta, sem a marca. A de outro shell não vale.
-        line.output(b"\x1b]7717;8\x07\x1b[?2004h> ");
+        line.output(b"\x1b]7717;8\x07\x1b[?2004h> ", &|| true);
         assert!(!free(&mut line));
         line.input(b"'\r", Reader::Shell);
-        line.output(b"\x1b[?2004l\x1b]7717;7\x07\x1b[?2004h$ ");
+        line.output(b"\x1b[?2004l\x1b]7717;7\x07\x1b[?2004h$ ", &|| true);
         assert!(free(&mut line));
     }
 
@@ -244,9 +329,9 @@ mod tests {
     fn zsh_avisa_pela_limpeza_da_linha() {
         let mut line = prompt(Dialect::Zsh);
         line.sent_command();
-        line.output(b"\x1b[?2004l\r\n\x1b[?2004h");
+        line.output(b"\x1b[?2004l\r\n\x1b[?2004h", &|| true);
         assert!(!free(&mut line));
-        line.output(b"%                    \r \r$ \x1b[?2004h");
+        line.output(b"%                    \r \r$ \x1b[?2004h", &|| true);
         assert!(free(&mut line));
     }
 
@@ -262,9 +347,9 @@ mod tests {
         ] {
             let mut line = prompt(Dialect::Bash);
             line.sent_command();
-            line.output(&back[..11]);
+            line.output(&back[..11], &|| true);
             line.input(input, reader);
-            line.output(&back[11..]);
+            line.output(&back[11..], &|| true);
             assert_eq!(free(&mut line), expected, "{input:?}");
         }
     }
@@ -275,11 +360,37 @@ mod tests {
         let mut line = prompt(Dialect::Bash);
         line.input(b"\x1b[200~echo 1\recho 'a\x1b[201~", Reader::Shell);
         line.input(b"\r", Reader::Shell);
-        line.output(back);
+        line.output(back, &|| true);
         assert!(!free(&mut line));
         line.input(b"\r", Reader::Shell);
-        line.output(back);
+        line.output(back, &|| true);
         assert!(free(&mut line));
+    }
+
+    #[test]
+    fn o_comando_acompanhado_acaba_no_prompt_do_shell_com_o_codigo_dele() {
+        let run = |dialect, output: &[&[u8]], front: bool| {
+            let (mut line, run) = (prompt(dialect), Capture::shared(1_000));
+            line.sent_command();
+            line.follow(Some(run.clone()));
+            for chunk in output {
+                line.output(chunk, &|| front);
+            }
+            let seen = run.lock().unwrap().snapshot();
+            (seen.state, seen.exit_code, seen.output)
+        };
+        use crate::terminal::capture::State;
+        // A marca do meio, de várias linhas coladas no bash, não é o fim.
+        let two: &[&[u8]] = &[b"echo 1\r\n\x1b[?2004l\r1\r\n\x1b]7717;7;0\x07", b"2\r\n\x1b]77", b"17;7;3\x07titulo\x1b[?2004h$ "];
+        assert_eq!(run(Dialect::Bash, two, true), (State::Done, Some(3), "1\n2".into()));
+        // Um programa com o próprio editor de linha não encerra o comando.
+        assert_eq!(run(Dialect::Bash, two, false).0, State::Running);
+        let zsh = |mark: &str| [b"\x1b[?2004l\r\r\noi\r\n".to_vec(), format!("{mark}%          \r \r\x1b[?2004h$ ").into_bytes()].concat();
+        assert_eq!(run(Dialect::Zsh, &[&zsh("\x1b]7717;z;1\x07")], true), (State::Done, Some(1), "oi".into()));
+        assert_eq!(run(Dialect::Zsh, &[&zsh("")], true), (State::Done, None, "oi".into()));
+        // Por script: só o que está entre os avisos.
+        let script: &[&[u8]] = &[b"\x1b[?2004l\rcat a\r\n\x1b]7717;7;C\x07\x1b]7717;8;D;0\x07b\r\n\x1b]7717;7;D;2\x07resto"];
+        assert_eq!(run(Dialect::Sh, script, true), (State::Done, Some(2), "b".into()));
     }
 
     #[test]

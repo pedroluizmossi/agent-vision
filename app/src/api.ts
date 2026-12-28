@@ -1033,6 +1033,20 @@ export interface TerminalInfo extends TerminalTarget {
   task_id: string | null;
 }
 
+/** Um comando que o usuário executou pela conversa e vai com a próxima mensagem dela. */
+export interface TaskCommand {
+  id: string;
+  terminal_id: string;
+  command: string;
+  cwd: string;
+  state: "running" | "done" | "closed" | "not_run";
+  exit_code: number | null;
+  output: string;
+  truncated: boolean;
+  /** Já foi numa mensagem, ainda rodando: volta a ir quando acabar. */
+  told: boolean;
+}
+
 /** A mensagem que continua uma sessão local (`POST /sessions/{agent}/{id}/continue`). */
 export interface ContinueSessionInput {
   prompt: string;
@@ -1982,9 +1996,16 @@ export const api = {
   terminals: () => request<TerminalInfo[]>("/terminals"),
   openTerminal: (target: TerminalTarget & { cols: number; rows: number }) =>
     request<TerminalInfo>("/terminals", { method: "POST", body: JSON.stringify(target) }),
-  /** Roda `command` num shell livre em `cwd`, a começar por `terminals`, ou num novo. Devolve o terminal usado. */
-  runInTerminal: (body: { cwd: string; command: string; terminals: string[]; cols: number; rows: number }) =>
+  /**
+   * Roda `command` num shell livre em `cwd`, a começar por `terminals`, ou num novo. Devolve o terminal usado. Com `report`, o
+   * resultado espera a próxima mensagem da conversa (`taskCommands`).
+   */
+  runInTerminal: (body: { cwd: string; command: string; terminals: string[]; cols: number; rows: number; report?: { task_id: string; max_chars: number } }) =>
     request<TerminalInfo>("/terminals/run", { method: "POST", body: JSON.stringify(body) }),
+  /** Os comandos executados pela conversa que o agent ainda não recebeu. */
+  taskCommands: (id: string) => request<TaskCommand[]>(`/tasks/${id}/commands`),
+  /** Tira um deles: o agent não o recebe. */
+  dismissTaskCommand: (id: string, command: string) => request<void>(`/tasks/${id}/commands/${command}`, { method: "DELETE" }),
   closeTerminal: (id: string) => request<void>(`/terminals/${id}/close`, { method: "POST" }),
   terminalWsUrl: (id: string) => `${wsBase()}/terminals/${id}/ws`,
   services: () => request<Service[]>("/services"),

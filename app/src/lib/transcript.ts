@@ -1,4 +1,5 @@
 import type { PanelRefusal } from "./agent-panel";
+import { splitCommandResults } from "./command-results";
 import type { MessagePart, UIMessage } from "@tanstack/ai";
 import type {
   CommandDetail,
@@ -543,7 +544,7 @@ export function userHistory(messages: ReadonlyArray<UIMessage>): string[] {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
     if (m.role !== "user") continue;
-    const text = messageText(m).trim();
+    const text = splitCommandResults(messageText(m)).text.trim();
     if (text && !seen.has(text)) {
       seen.add(text);
       out.push(text);

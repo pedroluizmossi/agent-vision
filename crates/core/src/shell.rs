@@ -79,9 +79,17 @@ pub enum Dialect {
     Sh,
 }
 
-/// O começo do aviso de prompt ([`Shell::prompt_mark`]): `ESC ] 7717 ; <pid> BEL`, que os terminais ignoram. O PID separa o
-/// shell do terminal dos que rodam dentro dele.
+/// O começo dos avisos que o shell escreve para o daemon, e que os terminais ignoram:
+///
+/// - `ESC ] 7717 ; <pid> ; <código> BEL` a cada prompt principal ([`Shell::prompt_mark`]), com o código de saída do último comando;
+/// - `... ; <pid> ; C BEL` e `... ; <pid> ; D ; <código> BEL` em volta de um comando que o daemon mandou por um script
+///   ([`Shell::command_script`], [`powershell_followed`]). O fish escreve os dois em volta de todo comando: ele mexe no
+///   editor também sem sair do prompt, e apaga uma última linha sem quebra antes de avisar o prompt.
+///
+/// O PID separa o shell do terminal dos que rodam dentro dele. O zsh, que não o sabe a tempo, escreve [`ZSH_MARK_ID`].
 pub const PROMPT_MARK: &str = "\x1b]7717;";
+/// O que o zsh põe no lugar do PID.
+pub const ZSH_MARK_ID: &str = "z";
 
 impl Shell {
     /// `None`: PowerShell, cmd ou um shell que não sabemos operar (nushell, tcsh).
@@ -99,23 +107,30 @@ impl Shell {
         }
     }
 
-    /// Argumentos e variáveis que fazem o shell interativo escrever [`PROMPT_MARK`] a cada prompt principal. O zsh não precisa:
-    /// ele já limpa a linha antes de cada um. `inherited`: o `PROMPT_COMMAND` do ambiente do daemon.
+    /// Argumentos e variáveis que fazem o shell interativo escrever [`PROMPT_MARK`] a cada prompt principal. O zsh já limpa a
+    /// linha antes de cada um, e a marca vai na frente do sinal que ele escreve ali (`PROMPT_EOL_MARK`, com o valor padrão
+    /// depois dela). `inherited`: o `PROMPT_COMMAND` do ambiente do daemon.
     pub fn prompt_mark(&self, inherited: Option<&str>) -> (Vec<String>, Vec<(String, String)>) {
         match self.dialect() {
             Some(Dialect::Fish) => {
-                let hook = "function __av_prompt --on-event fish_prompt; printf '\\e]7717;%s\\a' $fish_pid; end";
+                let hook = "function __av_prompt --on-event fish_prompt; printf '\\e]7717;%s;%s\\a' $fish_pid $status; end; \
+                            function __av_start --on-event fish_preexec; printf '\\e]7717;%s;C\\a' $fish_pid; end; \
+                            function __av_end --on-event fish_postexec; printf '\\e]7717;%s;D;%s\\a' $fish_pid $status; end";
                 (vec!["-C".into(), hook.into()], Vec::new())
             }
             // O subshell devolve o `$?` para o resto do `PROMPT_COMMAND` do usuário.
             Some(Dialect::Bash | Dialect::Sh) => {
-                let mut hook = "(s=$?; printf '\\033]7717;%s\\007' \"$$\"; exit $s)".to_owned();
+                let mut hook = "(s=$?; printf '\\033]7717;%s;%s\\007' \"$$\" \"$s\"; exit $s)".to_owned();
                 if let Some(rest) = inherited.filter(|v| !v.trim().is_empty()) {
                     hook = format!("{hook}; {rest}");
                 }
                 (Vec::new(), vec![("PROMPT_COMMAND".into(), hook)])
             }
-            _ => (Vec::new(), Vec::new()),
+            Some(Dialect::Zsh) => {
+                let mark = format!("%{{{PROMPT_MARK}{ZSH_MARK_ID};%?\x07%}}%B%S%#%s%b");
+                (Vec::new(), vec![("PROMPT_EOL_MARK".into(), mark)])
+            }
+            None => (Vec::new(), Vec::new()),
         }
     }
 
@@ -171,10 +186,29 @@ impl Shell {
     }
 
     /// O script que mostra o comando guardado em `text`, apaga os dois arquivos e a pasta `dir` deles e roda o comando no shell que o ler com `.`
-    /// (bash, zsh e sh). Os caminhos são do daemon, conferidos por [`plain_path`].
+    /// (bash, zsh e sh), entre os avisos de começo e de fim ([`PROMPT_MARK`]). Os caminhos são do daemon, conferidos por [`plain_path`].
     pub fn command_script(dir: &str, text: &str, script: &str) -> String {
-        format!("command cat {text}; eval \"$(command cat {text}; command rm -f {text} {script}; command rmdir {dir} 2>/dev/null)\"\n")
+        format!(
+            "command cat {text}; printf '\\033]7717;%s;C\\007' \"$$\"; \
+             eval \"$(command cat {text}; command rm -f {text} {script}; command rmdir {dir} 2>/dev/null)\"; \
+             (s=$?; printf '\\033]7717;%s;D;%s\\007' \"$$\" \"$s\"; exit $s)\n"
+        )
     }
+}
+
+/// O comando do PowerShell entre os avisos de começo e de fim ([`PROMPT_MARK`]), no mesmo escopo. O que só vale na primeira
+/// linha de um script (`using`, `param`) não cabe dentro do bloco, e vai sem os avisos.
+pub fn powershell_followed(command: &str) -> String {
+    let first = command.trim_start().to_lowercase();
+    if first.starts_with("using ") || first.starts_with("param") || first.starts_with("#requires") {
+        return command.to_owned();
+    }
+    let mark = |body: &str| format!("[Console]::Write(\"$([char]27)]7717;$PID;{body}$([char]7)\")");
+    format!(
+        "$global:__av = 1\n{}\ntry {{\n{command}\n\
+         $global:__av = if ($?) {{ 0 }} elseif ($LASTEXITCODE) {{ $LASTEXITCODE }} else {{ 1 }}\n}} finally {{ {} }}\n",
+        mark("C"), mark("D;$global:__av")
+    )
 }
 
 /// O caminho pode ir num comando sem aspas.

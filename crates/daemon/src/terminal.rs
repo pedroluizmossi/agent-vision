@@ -10,7 +10,8 @@
 //! - O shell solto é o do daemon (`av_core::shell`: `AV_SHELL`; sem ela, `$SHELL` no Unix e `pwsh`,
 //!   `powershell` ou `cmd` no Windows), com os argumentos da sintaxe dele (`-l`, `-NoLogo`).
 //! - O "Executar no terminal" da conversa ([`run`], ADR 0068) escreve um comando num shell solto que já está aberto e livre, ou
-//!   num novo. O [`Pty`] acompanha a linha de comando de cada terminal para isso (`crate::shell_line`).
+//!   num novo. O [`Pty`] acompanha a linha de comando de cada terminal para isso (`crate::shell_line`), e o fim e a saída desse
+//!   comando ([`capture`]) esperam a próxima mensagem da conversa ([`report`]).
 //! - A TUI de um agent abre direto (sem shell), pelo caminho que o `Manager` achou no `PATH`. No Windows,
 //!   o atalho padrão do npm abre pelo Node ou executável. Outros lotes só aceitam argumentos simples
 //!   (`av_core::process::check_pty_args`): o `cmd.exe` leria aspas, `&` e `%` como sintaxe, e o PTY não
@@ -20,6 +21,8 @@
 //!   cliente que relê o scrollback responderia de novo. E a saída só acaba quando o pseudoconsole fecha:
 //!   quando o processo sai, o [`Pty`] larga o master, para o leitor ver o fim e o `exit` ser anunciado.
 
+pub(crate) mod capture;
+pub(crate) mod report;
 mod run;
 
 pub use run::RunRequest;
@@ -303,7 +306,7 @@ impl Pty {
                         if let Some(observe) = observe.as_mut() {
                             observe(&chunk);
                         }
-                        pty.line.lock().unwrap().output(&chunk);
+                        pty.line.lock().unwrap().output(&chunk, &|| pty.shell_in_front());
                         pty.push(chunk);
                     };
                     loop {
@@ -344,6 +347,7 @@ impl Pty {
                     drop(pty.master.lock().unwrap().take());
                     // A saída final precisa estar no scrollback antes de anunciar o fim.
                     let _ = reading.join();
+                    pty.line.lock().unwrap().stop_following(capture::End::Exit(Some(code)));
                     {
                         let mut out = pty.output.lock().unwrap();
                         out.exit_code = Some(code);
@@ -395,7 +399,8 @@ impl Pty {
 
     /// Escreve `data`, um comando inteiro, se `ready` aprovar a linha. Nenhuma outra entrada passa entre a conferência e a
     /// escrita, e dois pedidos ao mesmo tempo não aprovam a mesma linha.
-    fn type_if(&self, data: &[u8], ready: impl FnOnce(&Line) -> bool) -> std::io::Result<bool> {
+    /// `follow`: quem acompanha o comando até o fim.
+    fn type_if(&self, data: &[u8], follow: Option<&capture::Shared>, ready: impl FnOnce(&Line) -> bool) -> std::io::Result<bool> {
         let mut writer = self.writer.lock().unwrap();
         {
             let mut line = self.line.lock().unwrap();
@@ -403,6 +408,7 @@ impl Pty {
                 return Ok(false);
             }
             line.sent_command();
+            line.follow(follow.cloned());
         }
         write_all(&mut writer, data)?;
         Ok(true)
@@ -426,6 +432,12 @@ impl Pty {
     #[cfg(windows)]
     fn reader(&self) -> Reader {
         Reader::Shell
+    }
+
+    // PENDENTE (Windows): o ConPTY não diz quem está em primeiro plano.
+    #[cfg(windows)]
+    fn shell_in_front(&self) -> bool {
+        true
     }
 
     /// O grupo em primeiro plano é o do próprio processo do terminal: nenhum comando externo está rodando.
@@ -563,6 +575,8 @@ impl Terminal {
 #[derive(Clone, Default)]
 pub struct Terminals {
     inner: Arc<Mutex<HashMap<Uuid, Arc<Terminal>>>>,
+    /// Os comandos da conversa que o agent ainda não viu.
+    pub reports: report::Reports,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -587,6 +601,7 @@ impl Terminals {
         let Some(term) = self.inner.lock().unwrap().remove(&id) else {
             return false;
         };
+        term.pty.line.lock().unwrap().stop_following(capture::End::Closed);
         term.pty.close();
         true
     }

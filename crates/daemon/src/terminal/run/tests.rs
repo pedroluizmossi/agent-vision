@@ -1,6 +1,7 @@
 //! Com os shells de verdade que a máquina tiver (o CI tem o bash) e a pasta do usuário vazia.
 
 use super::*;
+use crate::terminal::capture::State;
 use crate::terminal::{Attach, Chunk};
 use av_core::AgentKind;
 use av_core::shell::Dialect;
@@ -44,7 +45,7 @@ impl Desk {
     }
 
     fn request(&self, command: &str, terminals: Vec<Uuid>) -> RunRequest {
-        RunRequest { cwd: self.p("").display().to_string(), command: command.into(), terminals, cols: 80, rows: 24 }
+        RunRequest { cwd: self.p("").display().to_string(), command: command.into(), terminals, cols: 80, rows: 24, report: None }
     }
 
     fn run_preferring(&self, command: &str, terminals: Vec<Uuid>) -> (Uuid, bool) {
@@ -323,8 +324,11 @@ fn shell_que_nao_fica_pronto_avisa_e_nao_executa_depois() {
     // Um zsh que demora para abrir e, quando abre, leria o que estivesse guardado.
     let slow = av_fake_cli::sh(&desk.dir.path().join("zsh"), "sleep 1\nread -r -t 1 linha\necho \"$linha\" > lido.txt\nsleep 20");
     let shell = Shell { program: slow, kind: ShellKind::Posix };
-    let (info, _) = desk.terms.run_in(&shell, desk.request("echo a", Vec::new()), desk.env(), Duration::from_millis(400)).unwrap();
+    let task = Uuid::new_v4();
+    let request = RunRequest { report: Some(ReportTo { task_id: task, max_chars: None }), ..desk.request("echo a", Vec::new()) };
+    let (info, _) = desk.terms.run_in(&shell, request, desk.env(), Duration::from_millis(400)).unwrap();
     desk.wait(info.id, "o aviso", || desk.output(info.id).contains("o comando não foi executado"));
+    assert_eq!(desk.terms.reports.list(task)[0].state, State::NotRun);
     desk.wait_file(info.id, "lido.txt", "\n");
 }
 
@@ -353,4 +357,123 @@ fn dash_de_verdade_roda_uma_vez_e_nao_e_reaproveitado() {
     let (second, opened) = desk.run(command);
     assert!(opened && second != first);
     desk.wait_file(second, "vezes.txt", "\ta!b $HOME ação\n\ta!b $HOME ação\n");
+}
+
+/// O que a conversa recebe de `command`, quando ele acaba.
+fn told(desk: &Desk, command: &str, terminals: Vec<Uuid>) -> (Uuid, crate::terminal::report::PendingReport) {
+    let task = Uuid::new_v4();
+    let request = RunRequest { report: Some(ReportTo { task_id: task, max_chars: None }), ..desk.request(command, terminals) };
+    let (info, opened) = desk.terms.run_in(&desk.shell, request, desk.env(), START_MAX).unwrap();
+    if opened {
+        desk.answer(info.id);
+    }
+    let last = || desk.terms.reports.list(task).remove(0);
+    desk.wait(info.id, &format!("o fim de {command:?}"), || last().state != State::Running);
+    (info.id, last())
+}
+
+#[test]
+fn a_conversa_recebe_o_codigo_e_so_a_saida_do_comando() {
+    for desk in desks(&["bash", "zsh", "fish", "sh", "dash"]) {
+        let name = desk.shell.program.display().to_string();
+        let reusable = !name.ends_with("dash");
+        let same = |a: Uuid, b: Uuid| assert!(!reusable || a == b, "{name}: abriu outro terminal");
+        // O primeiro, num terminal que abre para ele.
+        let (id, first) = told(&desk, "echo oi; echo erro >&2", Vec::new());
+        assert_eq!((first.state, first.exit_code, first.output.as_str()), (State::Done, Some(0), "oi\nerro"), "{name}");
+        desk.press(id, "echo do usuário\r");
+        if reusable {
+            desk.wait(id, "o echo", || desk.output(id).matches("do usuário").count() >= 2);
+            desk.wait_free(id);
+        }
+        // Programa externo, com falha, e um que não termina a linha.
+        let (used, failed) = told(&desk, "ls /nao-existe-av", vec![id]);
+        same(used, id);
+        assert!(failed.exit_code.is_some_and(|code| code != 0) && failed.output.contains("/nao-existe-av"), "{name}: {:?}", failed.output);
+        assert!(!failed.output.contains("usuário") && !failed.output.contains("7717"), "{name}: {:?}", failed.output);
+        if reusable {
+            desk.wait_free(id);
+        }
+        let (used, partial) = told(&desk, "printf 'sem fim de linha'; false", vec![id]);
+        same(used, id);
+        assert_eq!((partial.exit_code, partial.output.as_str()), (Some(1), "sem fim de linha"), "{name}");
+        if reusable {
+            desk.wait_free(id);
+        }
+        // Várias linhas coladas acabam na última.
+        let (_, lines) = told(&desk, "echo um\nsleep 0.2\necho dois", vec![id]);
+        assert_eq!((lines.exit_code, lines.output.as_str()), (Some(0), "um\ndois"), "{name}");
+    }
+}
+
+#[test]
+fn comando_que_vai_por_arquivo_tambem_informa_o_resultado() {
+    for desk in desks(&["bash", "zsh", "sh", "dash"]) {
+        let (_, seen) = told(&desk, "# comentário\nfor i in 1 2; do\n  echo \"linha $i\"\ndone\n(exit 7)", Vec::new());
+        assert_eq!((seen.exit_code, seen.output.as_str()), (Some(7), "linha 1\nlinha 2"), "{:?}", desk.shell.program);
+    }
+}
+
+/// No Linux o PowerShell só entra no teste, se estiver instalado: aqui vale a sintaxe dos avisos, e não o ConPTY.
+#[test]
+fn powershell_informa_o_resultado() {
+    let Ok(program) = which::which("pwsh") else { return };
+    let desk = Desk { shell: Shell { program: program.clone(), kind: ShellKind::PowerShell }, ..desk(program) };
+    for (command, code, output) in [
+        ("Write-Output 'a\"b'\nWrite-Output fim # comentário", 0, "a\"b\nfim"),
+        ("/bin/sh -c 'echo saiu; exit 5'", 5, "saiu"),
+        ("Write-Output antes; throw 'quebrou'", 1, "antes"),
+    ] {
+        let (_, seen) = told(&desk, command, Vec::new());
+        assert_eq!(seen.exit_code, Some(code), "{command}: {}", seen.output);
+        assert!(seen.output.starts_with(output) && !seen.output.contains("__av"), "{command}: {:?}", seen.output);
+    }
+}
+
+/// Um `.bashrc` ou `.zshrc` que troca o que o daemon pôs no prompt não esconde o resultado.
+#[test]
+fn prompt_do_usuario_que_apaga_a_marca_ainda_informa_o_resultado() {
+    for desk in desks(&["bash", "zsh"]) {
+        std::fs::write(desk.dir.path().join("home/.bash_profile"), "PROMPT_COMMAND=\n").unwrap();
+        std::fs::write(desk.dir.path().join("home/.zshrc"), "PROMPT_EOL_MARK=''\n").unwrap();
+        let (_, seen) = told(&desk, "echo oi; false", Vec::new());
+        assert_eq!((seen.exit_code, seen.output.as_str()), (Some(1), "oi"), "{:?}", desk.shell.program);
+    }
+}
+
+#[test]
+fn sem_fim_fica_rodando_e_interromper_fechar_ou_sair_encerra() {
+    for desk in desks(&["bash", "zsh"]) {
+        let name = desk.shell.program.display().to_string();
+        let start = |command: &str| {
+            let task = Uuid::new_v4();
+            let request = RunRequest { report: Some(ReportTo { task_id: task, max_chars: None }), ..desk.request(command, Vec::new()) };
+            let id = desk.terms.run_in(&desk.shell, request, desk.env(), START_MAX).unwrap().0.id;
+            (id, move |terms: &Terminals| terms.reports.list(task).remove(0))
+        };
+        // Um shell dentro do outro tem os próprios prompts, e não encerra o comando.
+        let (id, seen) = start(&format!("echo servindo; {} -i", desk.shell.program.display()));
+        desk.wait(id, "a saída", || seen(&desk.terms).output.contains("servindo"));
+        std::thread::sleep(Duration::from_millis(700));
+        desk.press(id, "echo dentro\r");
+        std::thread::sleep(Duration::from_millis(700));
+        assert_eq!(seen(&desk.terms).state, State::Running, "{name}");
+        desk.press(id, "exit 4\r");
+        desk.wait(id, "o fim", || seen(&desk.terms).state == State::Done);
+        assert_eq!(seen(&desk.terms).exit_code, Some(4), "{name}");
+
+        let (id, seen) = start("echo antes; sleep 60");
+        desk.wait(id, "a saída", || seen(&desk.terms).output.contains("antes") && !desk.terms.get(id).unwrap().pty.shell_in_front());
+        desk.press(id, "\x03");
+        desk.wait(id, "o fim", || seen(&desk.terms).state == State::Done);
+        assert_eq!(seen(&desk.terms).exit_code, Some(130), "{name}");
+
+        let (id, seen) = start("exit 3");
+        desk.wait(id, "o fim", || seen(&desk.terms).state == State::Done);
+        assert_eq!(seen(&desk.terms).exit_code, Some(3), "{name}");
+
+        let (id, seen) = start("sleep 60");
+        assert!(desk.terms.close(id));
+        assert_eq!(seen(&desk.terms).state, State::Closed, "{name}");
+    }
 }

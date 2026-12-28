@@ -9,7 +9,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::AppState;
-use crate::routes::{ApiResult, blocking, error, respond};
+use crate::routes::{ApiResult, blocking, error, off_runtime, respond};
 use crate::scopes::Caller;
 use super::guards::plugin_limits_for_task;
 use super::{origin_meta, plugin_task_limits};
@@ -66,6 +66,11 @@ pub(super) struct MessageBody {
     enter_turn: bool,
 }
 
+/// Um comando da CLI (`/compact`), que só vale sozinho. Um caminho (`/home/ana`) não é um.
+fn is_cli_command(text: &str) -> bool {
+    text.trim_start().strip_prefix('/').and_then(|rest| rest.split_whitespace().next()).is_some_and(|name| !name.contains('/'))
+}
+
 pub(super) async fn send_message(
     State(s): State<AppState>,
     caller: Caller,
@@ -92,13 +97,21 @@ pub(super) async fn send_message(
     let names = body.attachments;
     let attachments = blocking(&s.manager, move |m| m.resolve_attachments(id, &names)).await?;
     let before = if body.panel.is_some() { s.manager.get_task(id)?.queue.last().map(|q| q.id) } else { None };
+    // O resultado dos comandos que o usuário executou pela conversa (ADR 0068) só vai com uma mensagem dele.
+    let (note, reports) = if caller.is_master() && body.panel.is_none() && !is_cli_command(&body.text) {
+        let pending = s.terminals.reports.clone();
+        off_runtime(move || pending.note(id)).await?.unzip()
+    } else {
+        (None, None)
+    };
     let mut task = if body.queue {
-        let options = av_core::MessageOptions { attachments, effort: body.effort, enter_turn: body.enter_turn, ..Default::default() };
+        let options = av_core::MessageOptions { attachments, effort: body.effort, enter_turn: body.enter_turn, note, ..Default::default() };
         s.manager.queue_message_opts(id, body.text, options)?
     } else {
-        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn };
+        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note };
         s.manager.send_message_with(id, body.text, options)?
     };
+    s.terminals.reports.sent(&reports.unwrap_or_default());
     if let Some(panel) = body.panel {
         let queued = task.queue.last().map(|q| q.id).filter(|last| Some(*last) != before);
         task = s.manager.record_panel_answer(id, panel, queued)?;
@@ -215,10 +228,14 @@ pub(super) async fn answer_question(
     Path((id, number)): Path<(Uuid, u32)>,
     Json(body): Json<AnswerBody>,
 ) -> Response {
+    let pending = s.terminals.reports.clone();
     let answer = move |m: &av_core::Manager| {
+        let (note, reports) = pending.note(id).unzip();
         let attachments = m.resolve_attachments(id, &body.attachments)?;
-        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn };
-        m.answer_question_with(id, number, &body.answer, options)
+        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note };
+        let task = m.answer_question_with(id, number, &body.answer, options)?;
+        pending.sent(&reports.unwrap_or_default());
+        Ok(task)
     };
     respond(blocking(&s.manager, answer).await)
 }

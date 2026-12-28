@@ -1,12 +1,14 @@
 // O pedido do usuário e os anexos dele.
 
-import { memo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import type { UIMessage } from "@tanstack/ai";
 import { useTranslation } from "react-i18next";
 import { FileTextIcon } from "lucide-react";
 import { agentNotes } from "@/lib/agent-messages";
+import { splitCommandResults } from "@/lib/command-results";
 import { attachmentLabel, canOpenInTab, isDownloadOnly, isImage, useAttachment } from "@/lib/attachments";
 import { AttachmentDownload } from "@/components/AttachmentDownload";
+import { SentCommands } from "@/components/CommandResults";
 import { ImageNumber } from "@/components/ComposerParts";
 import { metadataOf } from "@/lib/transcript";
 import type { Attachment } from "@/api";
@@ -20,7 +22,8 @@ import { AgentNoteView } from "./AgentMessages";
 
 // Mensagens antigas não mudam de identidade (`createTranscript`): o `memo` poupa o Markdown delas.
 export const UserMessage = memo(function UserMessage({ message, agentLink, taskId }: { message: UIMessage; agentLink?: AgentLink; taskId?: string }) {
-  const text = message.parts.map((p) => (p.type === "text" ? p.content : "")).join("");
+  const whole = message.parts.map((p) => (p.type === "text" ? p.content : "")).join("");
+  const { text, results } = useMemo(() => splitCommandResults(whole), [whole]);
   const attachments = metadataOf(message)?.attachments ?? [];
   // Mensagem de outro agent gravada como se fosse do usuário: aparece como do agent que mandou.
   const notes = agentNotes(text);
@@ -41,6 +44,7 @@ export const UserMessage = memo(function UserMessage({ message, agentLink, taskI
           </div>
         </MessageMenu>
       )}
+      {results.length > 0 && <SentCommands results={results} />}
       <div className="flex items-center gap-2">
         {metadataOf(message)?.rewindTo != null && <RewindButton seq={metadataOf(message)!.rewindTo!} />}
         {text && <MessageButtons text={text} />}

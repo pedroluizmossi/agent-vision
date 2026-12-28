@@ -1,0 +1,312 @@
+//! A saída e o fim de um comando que a conversa mandou para o terminal (ADR 0068), para o agent receber o resultado.
+//!
+//! - Quem diz onde o comando começa e acaba é o `crate::shell_line`, pelas marcas do shell. Aqui ficam os bytes entre as duas.
+//! - **Só em memória, com teto** ([`HEAD_BYTES`] do começo e [`TAIL_BYTES`] do fim), e nada daqui vai para log.
+//! - O texto sai limpo ([`plain_text`]), sem o que parece segredo (`av_core::redaction`) e cortado no meio até o limite pedido.
+
+use std::sync::{Arc, Mutex};
+
+use av_core::redaction::redact;
+use serde::Serialize;
+
+const HEAD_BYTES: usize = 64 << 10;
+const TAIL_BYTES: usize = 256 << 10;
+const CUT: &str = "\n[… parte da saída cortada …]\n";
+
+pub type Shared = Arc<Mutex<Capture>>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    /// Entregue ao terminal, e ainda sem fim: também um servidor, ou um comando que espera uma resposta.
+    Running,
+    /// Acabou. Sem código de saída quando o shell não o informou.
+    Done,
+    /// O terminal foi fechado antes do fim.
+    Closed,
+    /// O shell não ficou pronto, e o comando não foi entregue.
+    NotRun,
+}
+
+/// Como o comando acabou.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    Exit(Option<i32>),
+    Closed,
+    NotRun,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Snapshot {
+    pub state: State,
+    pub exit_code: Option<i32>,
+    pub output: String,
+    pub truncated: bool,
+}
+
+pub struct Capture {
+    max_chars: usize,
+    /// A saída do comando já começou (o que vem antes é o eco do que foi digitado).
+    started: bool,
+    head: Vec<u8>,
+    tail: Vec<u8>,
+    cut: bool,
+    /// O código do último comando que acabou. Só vale como fim quando o prompt abre: no bash, cada linha colada avisa.
+    code: Option<Option<i32>>,
+    /// O que veio depois desse aviso: o prompt, ou a saída da linha seguinte.
+    after: Vec<u8>,
+    done: Option<Snapshot>,
+}
+
+impl Capture {
+    pub fn shared(max_chars: usize) -> Shared {
+        Arc::new(Mutex::new(Capture {
+            max_chars, started: false, head: Vec::new(), tail: Vec::new(), cut: false, code: None, after: Vec::new(), done: None,
+        }))
+    }
+
+    pub fn push(&mut self, bytes: &[u8]) {
+        if !self.started || self.done.is_some() {
+            return;
+        }
+        if self.code.is_some() && self.after.len() < TAIL_BYTES {
+            self.after.extend_from_slice(bytes);
+        } else {
+            self.keep(bytes);
+        }
+    }
+
+    fn keep(&mut self, bytes: &[u8]) {
+        let room = HEAD_BYTES.saturating_sub(self.head.len()).min(bytes.len());
+        self.head.extend_from_slice(&bytes[..room]);
+        self.tail.extend_from_slice(&bytes[room..]);
+        if self.tail.len() > 2 * TAIL_BYTES {
+            self.tail.drain(..self.tail.len() - TAIL_BYTES);
+            self.cut = true;
+        }
+    }
+
+    fn keep_after(&mut self) {
+        let after = std::mem::take(&mut self.after);
+        self.keep(&after);
+    }
+
+    /// O editor de linha soltou o teclado: o que vem agora é do comando.
+    pub fn started(&mut self) {
+        self.started = true;
+    }
+
+    /// O comando começa aqui: o que veio antes era do script que o entrega.
+    pub fn restarted(&mut self) {
+        (self.started, self.cut, self.code) = (true, false, None);
+        self.head.clear();
+        self.tail.clear();
+        self.after.clear();
+    }
+
+    /// O shell avisou o fim de um comando.
+    pub fn command_ended(&mut self, code: Option<i32>) {
+        if self.started {
+            self.keep_after();
+            self.code = Some(code);
+        }
+    }
+
+    /// O zsh abriu um prompt, com ou sem o aviso antes.
+    pub fn prompt_unmarked(&mut self) {
+        if self.started && self.code.is_none() {
+            self.code = Some(None);
+        }
+    }
+
+    /// Um editor de linha abriu. Se é o do shell, o comando acabou.
+    pub fn prompt(&mut self, front: impl Fn() -> bool) {
+        if let Some(code) = self.code
+            && self.done.is_none()
+            && front()
+        {
+            self.after.clear();
+            self.finish(End::Exit(code));
+        }
+    }
+
+    pub fn finish(&mut self, end: End) {
+        if self.done.is_some() {
+            return;
+        }
+        self.keep_after();
+        let (state, exit_code) = match end {
+            End::Exit(code) => (State::Done, code),
+            End::Closed => (State::Closed, None),
+            End::NotRun => (State::NotRun, None),
+        };
+        let (output, truncated) = self.text();
+        self.done = Some(Snapshot { state, exit_code, output, truncated });
+        (self.head, self.tail) = (Vec::new(), Vec::new());
+    }
+
+    pub fn ended(&self) -> bool {
+        self.done.is_some()
+    }
+
+    /// O resultado, ou como o comando está até aqui.
+    pub fn snapshot(&self) -> Snapshot {
+        self.done.clone().unwrap_or_else(|| {
+            let (output, truncated) = self.text();
+            Snapshot { state: State::Running, exit_code: None, output, truncated }
+        })
+    }
+
+    fn text(&self) -> (String, bool) {
+        let rest = [&self.tail[..], &self.after[..]].concat();
+        if self.cut {
+            // As duas linhas partidas pelo corte saem: metade de um segredo não é reconhecida.
+            let head = &self.head[..self.head.iter().rposition(|b| *b == b'\n').unwrap_or(0)];
+            let rest = &rest[rest.iter().position(|b| *b == b'\n').unwrap_or(0)..];
+            return (join(&redact(&plain_text(head)), &redact(&plain_text(rest)), self.max_chars), true);
+        }
+        let text = redact(&plain_text(&[&self.head[..], &rest[..]].concat()));
+        if text.chars().count() <= self.max_chars { (text, false) } else { (join(&text, &text, self.max_chars), true) }
+    }
+}
+
+/// O começo de `head` e o fim de `tail`: o erro costuma estar no fim, que fica com a maior parte.
+fn join(head: &str, tail: &str, max: usize) -> String {
+    let first: String = head.chars().take(max / 4).collect();
+    let skip = tail.chars().count().saturating_sub(max - max / 4);
+    format!("{first}{CUT}{}", tail.chars().skip(skip).collect::<String>())
+}
+
+/// O texto que a saída deixa na tela: sem cores e títulos, com as barras de progresso no último estado e sem o que um programa
+/// de tela cheia desenhou. Conta só o que o próprio comando escreveu, sem a largura do terminal.
+pub fn plain_text(bytes: &[u8]) -> String {
+    let source = String::from_utf8_lossy(bytes);
+    let mut chars = source.chars().peekable();
+    let mut rows: Vec<Vec<char>> = vec![Vec::new()];
+    let (mut row, mut col, mut full_screen) = (0usize, 0usize, false);
+    while let Some(c) = chars.next() {
+        match c {
+            '\x1b' => match chars.next() {
+                Some('[') => {
+                    let mut params = String::new();
+                    let end = loop {
+                        match chars.next() {
+                            Some(c @ '\x40'..='\x7e') => break c,
+                            Some(c) => params.push(c),
+                            None => break ' ',
+                        }
+                    };
+                    let count = params.parse::<usize>().unwrap_or(1).clamp(1, 1_000);
+                    match end {
+                        'h' | 'l' if matches!(params.as_str(), "?1049" | "?1047" | "?47") => full_screen = end == 'h',
+                        _ if full_screen => {}
+                        'A' | 'F' => {
+                            row = row.saturating_sub(count);
+                            if end == 'F' { col = 0 }
+                        }
+                        'B' | 'E' => {
+                            row = (row + count).min(rows.len() - 1);
+                            if end == 'E' { col = 0 }
+                        }
+                        'C' => col += count,
+                        'D' => col = col.saturating_sub(count),
+                        'G' => col = count - 1,
+                        'K' => match params.as_str() {
+                            "" | "0" => rows[row].truncate(col),
+                            "2" => rows[row].clear(),
+                            _ => {}
+                        },
+                        'J' => match params.as_str() {
+                            "" | "0" => {
+                                rows.truncate(row + 1);
+                                rows[row].truncate(col);
+                            }
+                            // Limpar a tela apaga o que o comando tinha escrito.
+                            _ => {
+                                rows = vec![Vec::new()];
+                                (row, col) = (0, 0);
+                            }
+                        },
+                        _ => {}
+                    }
+                }
+                // Título, endereço, marca do shell: até o BEL ou o ESC \.
+                Some(']' | 'P' | '_' | '^' | 'X') => {
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' || (c == '\x1b' && chars.next_if_eq(&'\\').is_some()) {
+                            break;
+                        }
+                    }
+                }
+                Some('(' | ')' | '*' | '+' | '#' | '%') => {
+                    chars.next();
+                }
+                _ => {}
+            },
+            _ if full_screen => {}
+            '\n' => {
+                row += 1;
+                col = 0;
+                if row == rows.len() {
+                    rows.push(Vec::new());
+                }
+            }
+            '\r' => col = 0,
+            '\x08' => col = col.saturating_sub(1),
+            c if c.is_control() && c != '\t' => {}
+            c => {
+                let line = &mut rows[row];
+                // Um salto sem sentido não pode virar megabytes de espaços.
+                col = col.min(line.len() + 1_000);
+                if line.len() < col {
+                    line.resize(col, ' ');
+                }
+                if col < line.len() { line[col] = c } else { line.push(c) }
+                col += 1;
+            }
+        }
+    }
+    let lines: Vec<String> = rows.into_iter().map(|line| line.into_iter().collect::<String>().trim_end().to_owned()).collect();
+    lines.join("\n").trim_matches('\n').to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn o_texto_e_o_que_sobra_na_tela() {
+        for (raw, expected) in [
+            ("\r\n\x1b[31merro\x1b[0m: a\tb\r\n\x1b]0;título\x07fim\r\n", "erro: a\tb\nfim"),
+            ("10%\r50%\r100%\r\nok", "100%\nok"),
+            ("baixando 10\r\x1b[Kpronto", "pronto"),
+            ("a: 1\r\nb: 1\r\n\x1b[2A\x1b[2Ka: 2\r\n\x1b[2Kb: 2\r\n", "a: 2\nb: 2"),
+            ("antes\r\n\x1b[?1049h\x1b[2Jvim\x1b[?1049ldepois", "antes\ndepois"),
+            ("velho\r\n\x1b[H\x1b[2Jnovo", "novo"),
+            ("ação 🚀 abd\x08c", "ação 🚀 abc"),
+            ("oi\x1b]7717;1;", "oi"),
+        ] {
+            assert_eq!(plain_text(raw.as_bytes()), expected, "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn saida_longa_perde_o_meio_e_segredo_nao_sai() {
+        let capture = Capture::shared(100);
+        let mut run = capture.lock().unwrap();
+        run.push(b"eco do comando\r\n");
+        run.started();
+        run.push(b"TOKEN=ghp_0123456789abcdefghijABCDEFGHIJ\r\n");
+        assert_eq!(run.snapshot().output, "TOKEN=[segredo removido]");
+        for i in 0..200_000 {
+            run.push(format!("linha {i}\r\n").as_bytes());
+        }
+        assert!(run.head.len() + run.tail.len() <= HEAD_BYTES + 2 * TAIL_BYTES + 100, "a memória tem teto");
+        run.finish(End::Exit(Some(1)));
+        run.finish(End::Closed);
+        let seen = run.snapshot();
+        assert_eq!((seen.state, seen.exit_code, seen.truncated), (State::Done, Some(1), true));
+        assert!(seen.output.starts_with("TOKEN=[segredo") && seen.output.contains(CUT) && seen.output.ends_with("linha 199999"), "{}", seen.output);
+        assert_eq!(seen.output.chars().count(), 100 + CUT.chars().count());
+    }
+}

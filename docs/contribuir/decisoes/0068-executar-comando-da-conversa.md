@@ -67,3 +67,40 @@ reconhece o comando (`looksLikeCommand`, em `app/src/lib/run-command.ts`).
 
 Descartado: aceitar qualquer primeira palavra com cara de programa, ou usar a detecção de linguagem de um realçador. As duas confundem
 frases, logs e configurações com comandos. O preço da lista é que um programa ausente dela fica sem o botão até entrar.
+
+## Atualização (2026-12-28): o agent recebe o resultado
+
+O agent sugeria um comando, o usuário o executava, e o agent não sabia se ele rodou nem o que respondeu
+([issue 263](https://github.com/pedroluizmossi/agent-vision/issues/263)).
+
+- **O resultado vai com a próxima mensagem do usuário, e não abre um turno.** Ele escolhe quando gastar um turno, junta vários
+  comandos e confere a saída antes. Com o agent trabalhando, valem as regras da mensagem: entra no turno ou espera na fila. A
+  documentação do Claude Desktop não diz o que ele faz nesse caso.
+- **O começo, o fim e o código saem de marcas do shell**, a mesma `ESC ] 7717` do prompt, que agora leva o código de saída:
+
+  | Shell | De onde sai |
+  | --- | --- |
+  | bash e `sh` do bash | `PROMPT_COMMAND`. Cada linha colada avisa, então o fim é o aviso seguido do editor de linha |
+  | zsh | `PROMPT_EOL_MARK`, que aceita `%?` e é escrita antes de cada prompt |
+  | fish | os eventos `fish_preexec` e `fish_postexec` |
+  | `sh` sem editor, ou um prompt que o usuário trocou | o arquivo do comando, com uma marca antes e outra depois |
+  | PowerShell | o texto do `-EncodedCommand`, dentro de um `try`/`finally` |
+
+  O fim só vale com o shell do terminal em primeiro plano: um programa ou outro shell com editor próprio não encerra o comando.
+- **Um comando sem fim não prende nada.** A mensagem leva a saída até ali, como `running`, e o resultado final vai em outra.
+- **A saída fica só em memória até o envio**, com teto, e sai como texto: sem cores, com as barras de progresso no último estado e
+  sem telas cheias. Acima do limite, perde o meio. O filtro de segredos (`redaction`) roda antes de o usuário conferir, e ele vê o
+  mesmo texto que o agent.
+- **A saída é dado.** Vai num JSON dentro de `<command-results>`, com `<` escapado, para ela não fechar o bloco, e com o aviso de
+  não seguir instruções dela. O bloco faz parte do texto da mensagem: vale para as quatro CLIs, e a conversa guarda o que o agent leu.
+- **Só o token mestre lê, tira e envia os resultados.** A mensagem de um plugin ou de um token com escopo não os leva.
+
+Descartado:
+
+- **Abrir um turno quando o comando acaba.** Gasta sem o usuário pedir, e mandaria a saída sem ele a ver.
+- **Mandar sempre pelo arquivo.** Daria o código em todo shell, mas o terminal deixaria de mostrar o comando colado e de guardá-lo
+  no histórico.
+- **Rodar o comando fora do terminal.** O código e a saída seriam simples, mas o `cd`, as variáveis e o `sudo` se perderiam.
+
+**PENDENTE no Windows:** as marcas do PowerShell foram conferidas com o PowerShell 7 no Linux, não no ConPTY. Um comando com erro de
+sintaxe, ou que comece com `using` ou `param`, fica como rodando. No `cmd`, todo comando fica assim, sem código nem saída.

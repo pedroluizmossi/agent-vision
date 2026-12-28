@@ -51,6 +51,8 @@ export const TOOL_DIFFS = ["inline", "inside"] as const;
 export const CONVERSATION_INDEX = ["auto", "compact", "off"] as const;
 export const SUBTASK_OPENS = ["beside", "full"] as const;
 /** O que acontece com a mensagem mandada enquanto o agent trabalha: entra no turno em andamento ou espera o fim dele. */
+/** Até quantos caracteres da saída de um comando vão ao agent. */
+export const COMMAND_RESULTS = ["off", "4000", "16000", "64000"] as const;
 export const MESSAGES_DURING_TURN = ["enter", "queue"] as const;
 export const TRANSCRIPT_LEVELS = ["normal", "thinking", "detailed"] as const;
 export const ACTIVITY_INDICATORS = ["count", "dot"] as const;
@@ -234,6 +236,8 @@ export type UserSettings = {
   subtaskWidth: number;
   codeFontSize: CodeFontSize;
   /** Terminal ocupando a área inteira da tela ou janela, sem margem nem cantos arredondados. */
+  /** O resultado de um comando executado pela conversa vai com a próxima mensagem dela, até este tamanho (ADR 0068). */
+  commandResults: (typeof COMMAND_RESULTS)[number];
   terminalFullBleed: boolean;
   /** Desenhar o terminal pela GPU (WebGL). Desligado, usa o renderizador do navegador (DOM), mais lento e mais compatível. */
   terminalGpu: boolean;
@@ -432,6 +436,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   subtaskOpen: "beside",
   subtaskWidth: 576,
   codeFontSize: "13",
+  commandResults: "16000",
   terminalFullBleed: false,
   terminalGpu: true,
   serviceLogColors: true,
@@ -620,6 +625,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     messageDuringTurn: oneOf(MESSAGES_DURING_TURN, values.messageDuringTurn, d.messageDuringTurn),
     transcriptLevel: oneOf(TRANSCRIPT_LEVELS, values.transcriptLevel, d.transcriptLevel),
     codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),
+    commandResults: oneOf(COMMAND_RESULTS, values.commandResults, d.commandResults),
     terminalFullBleed: bool(values.terminalFullBleed, d.terminalFullBleed),
     terminalGpu: bool(values.terminalGpu, d.terminalGpu),
     serviceLogColors: bool(values.serviceLogColors, d.serviceLogColors),
