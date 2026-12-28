@@ -44,6 +44,7 @@ nomes e argumentos de ferramentas, sem diferenciar acentos.
 
 - Cada resultado mostra o nome da tarefa (o título que você deu ou, sem ele, o do item vinculado ou a primeira linha do
   pedido) e até três trechos com o termo destacado, e abre a tarefa.
+- O [resultado dos comandos](terminais.md#o-agent-recebe-o-resultado) que vai com uma mensagem fica fora da busca.
 - Na CLI: `av search <texto>` (ou `--json`).
 - O índice (tabela `search`, FTS5) é mantido por triggers e preenchido sozinho na primeira abertura de
   um banco antigo (ver [Armazenamento](../../conceitos/armazenamento.md)).

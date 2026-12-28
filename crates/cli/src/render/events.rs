@@ -140,7 +140,9 @@ pub fn event(ev: &TaskEvent) {
             println!("{time} {}", format!("o painel tinha erro; correção pedida ao agent ({attempt} de {max}): {}", one_line(&problems.join(" · "), 200)).yellow());
         }
         EventKind::UserMessage { text, attachments, .. } => {
-            println!("{time} {} {}", "você:".magenta().bold(), one_line(text, 200));
+            let own = av_core::command_results::own_text(text);
+            let own = if own.is_empty() && !text.is_empty() { "(só o resultado de comandos executados)" } else { own };
+            println!("{time} {} {}", "você:".magenta().bold(), one_line(own, 200));
             for a in attachments {
                 println!("{time} {}", format!("anexo: {}", a.path).dimmed());
             }

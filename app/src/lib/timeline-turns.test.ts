@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import type { TaskEvent } from "@/api";
+import { commandBlock } from "@/test/fixtures";
 import { buildTimeline, type TimelineStep } from "./timeline";
 import { buildTurns, groupQuick, longestStep, stripOf, turnsAt } from "./timeline-turns";
 
@@ -76,4 +77,14 @@ test("agrupa as chamadas rápidas seguidas, menos a que falhou, a que roda e a q
   const nodes = groupQuick([step(1), step(2), step(3, { isError: true }), step(4), step(5, { duration: 5000 }), step(6), step(7), step(8, { running: true })]);
   expect(nodes.map((node) => ("steps" in node ? node.steps.map((s) => s.seq) : node.seq))).toEqual([[1, 2], 3, 4, 5, [6, 7], 8]);
   expect(nodes[0]).toMatchObject({ id: "g-1", duration: 200 });
+});
+
+test("o passo, o turno e a volta mostram o pedido sem o resultado dos comandos", () => {
+  const events = log(
+    [0, user(`veja\n\n${commandBlock("ls")}`)], [1, result()], [5, user(commandBlock("cargo test"))], [6, result()],
+    [9, { type: "rewound", to: 1, files: [] }],
+  );
+  const { timeline, turns } = turnsOf(events);
+  expect(turns.map((t) => t.text)).toEqual(["veja", "cargo test"]);
+  expect(timeline.steps.filter((s) => s.kind === "user" || s.kind === "rewound").map((s) => s.summary)).toEqual(["veja", "cargo test", "veja"]);
 });

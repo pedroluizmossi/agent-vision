@@ -407,6 +407,34 @@ fn busca_atualiza_evento_substituido_ao_reabrir_banco_antigo() {
 }
 
 #[test]
+fn busca_ignora_o_resultado_dos_comandos_da_mensagem() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("av.db");
+    let t = task("2026-01-01T00:00:00Z", "codex", None, "running", 0.);
+    let said = |seq, text: &str| event(&t, seq, serde_json::json!({"type":"user_message", "text":text}));
+    let block = "<command-results>\nIntrodução.\n[{\"command\": \"ls\", \"output\": \"vazamento\"}]\n</command-results>";
+    {
+        // O gatilho de um banco de antes desta regra é trocado ao abrir.
+        let store = Store::open(&path).unwrap();
+        store.save_task(&t).unwrap();
+        store.conn().execute_batch(
+            "DROP TRIGGER search_event_insert;
+             CREATE TRIGGER search_event_insert AFTER INSERT ON events BEGIN
+                INSERT INTO search (task_id, seq, kind, text) VALUES (NEW.task_id, NEW.seq, 'user_message', json_extract(NEW.data, '$.text'));
+             END;"
+        ).unwrap();
+    }
+    let store = Store::open(&path).unwrap();
+    store.append_event(&said(1, &format!("ação pedida\n\n{block}"))).unwrap();
+    store.append_event(&said(2, block)).unwrap();
+    store.append_event(&said(3, "o que é <command-results>\n citado")).unwrap();
+    assert!(store.search("vazamento", 5).unwrap().is_empty());
+    let found = store.search("acao pedida", 5).unwrap();
+    assert_eq!(found[0].hits[0].snippet, "\u{2}ação\u{3} \u{2}pedida\u{3}");
+    assert_eq!(store.search("citado", 5).unwrap()[0].hits[0].seq, 3);
+}
+
+#[test]
 fn busca_acha_prompt_resultado_e_eventos_sem_acento() {
     let store = Store::in_memory().unwrap();
     let mut a = task("2026-11-24T10:00:00Z", "claude_code", None, "running", 0.0);

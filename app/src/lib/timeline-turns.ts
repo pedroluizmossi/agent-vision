@@ -1,6 +1,7 @@
 // A linha do tempo por turnos: um bloco por pedido do usuário ou por vez em que o agent voltou sozinho. O tempo parado
 // entre um e outro não entra em nenhum deles, e é isso que deixa as barras legíveis numa conversa longa.
 import type { TaskEvent } from "@/api";
+import { requestSummary } from "@/lib/command-results";
 import { growStep, type Timeline, type TimelineStep } from "@/lib/timeline";
 
 export interface TimelineTurn {
@@ -39,7 +40,7 @@ export function buildTurns(events: readonly TaskEvent[], timeline: Timeline, opt
   for (const event of [...events].sort((a, b) => a.seq - b.seq)) {
     const at = Date.parse(event.ts) - timeline.origin;
     if (!Number.isFinite(at)) continue;
-    if (event.type === "user_message") begin("user", event.seq, at, event.text);
+    if (event.type === "user_message") begin("user", event.seq, at, requestSummary(event.text));
     else if (event.type === "cli_turn") begin("agent", event.seq, at, event.summary ?? "");
     else if (event.type === "status") {
       if (event.status === "running") {

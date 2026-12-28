@@ -28,6 +28,12 @@ export function splitCommandResults(message: string): { text: string; results: C
   return { text: message, results: [] };
 }
 
+/** O pedido numa linha de lista, num resumo ou numa prévia: o que o usuário escreveu ou, sem texto, os comandos. */
+export function requestSummary(message: string): string {
+  const { text, results } = splitCommandResults(message);
+  return text.trim() ? text : results.map((r) => r.command.trim()).join(", ");
+}
+
 /** Vai na próxima mensagem? O que já foi, ainda rodando, espera o fim. */
 export const isDue = (command: TaskCommand) => !command.told || command.state !== "running";
 

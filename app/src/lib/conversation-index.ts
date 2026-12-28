@@ -3,6 +3,7 @@ import type { Task, TaskStatus } from "@/api";
 import { agentNotes } from "./agent-messages";
 import { panelsAsText } from "./agent-panel-text";
 import { asksUser } from "./asked-question";
+import { requestSummary, splitCommandResults } from "./command-results";
 import { taskName } from "./task-name";
 import { hasOpenPermission, messageText, metadataOf, turnOf } from "./transcript";
 
@@ -49,7 +50,7 @@ const NOTES: readonly [IndexNote, RegExp][] = [
 ];
 
 function requestText(message: UIMessage): Pick<IndexEntry, "text" | "note"> {
-  const text = messageText(message);
+  const text = requestSummary(messageText(message));
   for (const [note, pattern] of NOTES) {
     const found = pattern.exec(text)?.[1];
     if (found) return { note, text: firstLine(found.slice(0, 2000)).slice(0, 200) };
@@ -154,11 +155,19 @@ export function entryPreview(entry: IndexEntry, messages: ReadonlyArray<UIMessag
   const asked = own.find((message) => message.role === "user");
   const written = own.filter((message) => message.role === "assistant")
     .flatMap((message) => message.parts.flatMap((part) => (part.type === "text" && part.content.trim() ? part.content : [])));
-  const plain = asked && !entry.note && !agentNotes(messageText(asked));
-  return { request: plain ? clip(messageText(asked)) : entry.text, reply: clip(written.at(-1) ?? "") };
+  const request = asked && !entry.note ? requestSummary(messageText(asked)) : "";
+  return { request: request && !agentNotes(request) ? clip(request) : entry.text, reply: clip(written.at(-1) ?? "") };
 }
 
 const folded = new WeakMap<UIMessage, string>();
+
+/** O texto que a busca lê. Dos comandos que foram com o pedido entra o que o cartão mostra fechado, não o resultado. */
+function searchable(message: UIMessage): string {
+  const whole = messageText(message);
+  if (message.role !== "user") return panelsAsText(whole);
+  const { text, results } = splitCommandResults(whole);
+  return [text, ...results.map((r) => r.command)].join("\n");
+}
 
 /** As mensagens cujo texto (pedidos e respostas) tem `query`, na ordem da conversa. */
 export function findMessages(messages: ReadonlyArray<UIMessage>, query: string): string[] {
@@ -166,7 +175,7 @@ export function findMessages(messages: ReadonlyArray<UIMessage>, query: string):
   if (!wanted) return [];
   return messages.filter((message) => {
     let text = folded.get(message);
-    if (text === undefined) folded.set(message, text = fold(readable(panelsAsText(messageText(message)))));
+    if (text === undefined) folded.set(message, text = fold(readable(searchable(message))));
     return text.includes(wanted);
   }).map((message) => message.id);
 }

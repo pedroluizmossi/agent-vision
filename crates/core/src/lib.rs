@@ -6,6 +6,7 @@ pub mod benchmarks;
 pub mod bundle;
 mod cache;
 mod catalog;
+pub mod command_results;
 pub mod cli_config;
 pub mod cli_hooks;
 pub mod cli_link;

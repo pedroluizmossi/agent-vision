@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { TaskEvent } from "@/api";
+import { commandBlock } from "@/test/fixtures";
 import { activityItems, byStart, lineKeys, liveLines, toolAction, toolDetail } from "@/lib/live";
 
 const ev = (seq: number, e: object) => ({ task_id: "t", seq, ts: "2026-11-24T00:00:00Z", ...e }) as TaskEvent;
@@ -20,6 +21,14 @@ test("mural mostra mensagens, ferramentas e erros curtos, nas últimas linhas", 
     ["agent", "Pronto."],
   ]);
   expect(liveLines(events, 2).map((l) => l.seq)).toEqual([4, 6]);
+});
+
+test("o mural mostra o que o usuário escreveu, ou os comandos, sem o resultado deles", () => {
+  const events = [
+    ev(1, { type: "user_message", text: `veja\n\n${commandBlock("ls")}` }),
+    ev(2, { type: "user_message", text: commandBlock("cargo test") }),
+  ];
+  expect(liveLines(events).map((l) => l.text)).toEqual(["veja", "cargo test"]);
 });
 
 describe("lineKeys", () => {

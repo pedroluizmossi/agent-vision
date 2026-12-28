@@ -1,4 +1,5 @@
 import { isIdle, type PlannedWorkChildInput, type PlannedWorkItem, type PlannedWorkKind, type TaskEvent, type TaskStatus } from "@/api";
+import { splitCommandResults } from "@/lib/command-results";
 import { PARENT_KIND } from "@/lib/planned-work";
 
 export type WorkDraft = Pick<PlannedWorkItem, "title" | "description" | "parent_id" | "dependencies" | "review_required" | "integration_required"> & {
@@ -155,7 +156,7 @@ export function assistantReplies(events: readonly TaskEvent[]) {
   for (const event of events) {
     if (event.type === "user_message") {
       reply = { messages: [] };
-      replies.set(event.text, reply);
+      replies.set(splitCommandResults(event.text).text, reply);
     } else if (reply) {
       if (event.type === "message") reply.messages.push(event.text);
       if (event.type === "result" && event.text) {

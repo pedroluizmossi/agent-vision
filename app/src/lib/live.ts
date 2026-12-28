@@ -1,4 +1,5 @@
 import type { TaskEvent } from "@/api";
+import { requestSummary } from "@/lib/command-results";
 import { toolSummary } from "@/lib/format";
 
 export type LiveLine = { seq: number; at?: string; kind: "user" | "agent" | "tool" | "error" | "result" | "thinking"; text: string };
@@ -9,7 +10,7 @@ export function liveLines(events: TaskEvent[], limit = 24): LiveLine[] {
   for (const e of events) {
     const stamp = { seq: e.seq, at: e.ts };
     const clip = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 400);
-    if (e.type === "user_message") lines.push({ ...stamp, kind: "user", text: clip(e.text) });
+    if (e.type === "user_message") lines.push({ ...stamp, kind: "user", text: clip(requestSummary(e.text)) });
     else if (e.type === "message") lines.push({ ...stamp, kind: "agent", text: e.text.trim().slice(0, 400) });
     else if (e.type === "thinking") lines.push({ ...stamp, kind: "thinking", text: clip(e.text) });
     else if (e.type === "tool_call") lines.push({ ...stamp, kind: "tool", text: clip(`${e.name} ${toolSummary(e.input)}`) });

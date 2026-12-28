@@ -3,18 +3,28 @@
 use rusqlite::types::Value;
 use rusqlite::{Connection, params_from_iter};
 
+use crate::command_results::{CLOSE, OPEN};
 use crate::model::{SearchHit, SearchResult};
 use super::{Store, StoreFilter, has_table};
 
 /// Texto pesquisável de cada linha de `events` (só o que uma pessoa leria: mensagens, resultado,
-/// erros e ferramentas). `NULL` deixa o evento fora do índice.
-const EVENT_TEXT: &str = "CASE json_extract(NEW.data, '$.type')
-    WHEN 'user_message' THEN json_extract(NEW.data, '$.text')
+/// erros e ferramentas). `NULL` deixa o evento fora do índice. Da mensagem do usuário sai o resultado dos comandos, como em
+/// [`crate::command_results::own_text`]; a que só levou comandos fica de fora.
+fn event_text() -> String {
+    let text = "json_extract(NEW.data, '$.text')";
+    let open = format!("instr(char(10, 10) || {text}, char(10, 10) || '{OPEN}' || char(10))");
+    let own = format!(
+        "CASE WHEN {open} > 0 AND rtrim({text}, char(10) || ' ') LIKE '%{CLOSE}'
+         THEN nullif(substr({text}, 1, max({open} - 3, 0)), '') ELSE {text} END"
+    );
+    format!("CASE json_extract(NEW.data, '$.type')
+    WHEN 'user_message' THEN {own}
     WHEN 'message' THEN json_extract(NEW.data, '$.text')
     WHEN 'result' THEN json_extract(NEW.data, '$.text')
     WHEN 'error' THEN json_extract(NEW.data, '$.message')
     WHEN 'tool_call' THEN json_extract(NEW.data, '$.name') || ' ' || substr(json_extract(NEW.data, '$.input'), 1, 2000)
-    END";
+    END")
+}
 
 const TASK_TEXT: &str = "json_extract(NEW.data, '$.prompt') || ' ' || ifnull(json_extract(NEW.data, '$.role'), '')
     || ' ' || ifnull(json_extract(NEW.data, '$.summary'), '')";
@@ -23,12 +33,14 @@ const TASK_TEXT: &str = "json_extract(NEW.data, '$.prompt') || ' ' || ifnull(jso
 /// Num banco antigo, a tabela nasce e é preenchida com o que já existe.
 pub(super) fn init_search(conn: &Connection) -> anyhow::Result<()> {
     let exists = has_table(conn, "search")?;
-    // O gatilho antigo varria o FTS a cada evento novo. Substitua uma vez,
-    // na mesma transação que instala a conferência pela chave de events.
+    let event_text = event_text();
+    // Troque uma vez o gatilho antigo: o que varria o FTS a cada evento novo, ou o que guardava o resultado dos comandos.
+    // Vai na mesma transação que instala a conferência pela chave de events.
     let tx = conn.unchecked_transaction()?;
     let migrated: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'search_event_replace')",
-        [], |row| row.get(0),
+        "SELECT count(*) = 2 FROM sqlite_master WHERE type = 'trigger'
+         AND (name = 'search_event_replace' OR (name = 'search_event_insert' AND instr(sql, ?1) > 0))",
+        [OPEN], |row| row.get(0),
     )?;
     if !migrated {
         tx.execute_batch("DROP TRIGGER IF EXISTS search_event_insert")?;
@@ -53,9 +65,9 @@ pub(super) fn init_search(conn: &Connection) -> anyhow::Result<()> {
              DELETE FROM search WHERE task_id = NEW.task_id AND seq = NEW.seq;
          END;
          CREATE TRIGGER IF NOT EXISTS search_event_insert AFTER INSERT ON events
-         WHEN ({EVENT_TEXT}) IS NOT NULL BEGIN
+         WHEN ({event_text}) IS NOT NULL BEGIN
              INSERT INTO search (task_id, seq, kind, text)
-             VALUES (NEW.task_id, NEW.seq, json_extract(NEW.data, '$.type'), {EVENT_TEXT});
+             VALUES (NEW.task_id, NEW.seq, json_extract(NEW.data, '$.type'), {event_text});
          END;"
     ))?;
     if !exists {
@@ -65,8 +77,8 @@ pub(super) fn init_search(conn: &Connection) -> anyhow::Result<()> {
              INSERT INTO search (task_id, seq, kind, text)
              SELECT task_id, seq, json_extract(data, '$.type'), {} FROM events WHERE ({}) IS NOT NULL;",
             old(TASK_TEXT),
-            old(EVENT_TEXT),
-            old(EVENT_TEXT),
+            old(&event_text),
+            old(&event_text),
         ))?;
     }
     tx.commit()?;

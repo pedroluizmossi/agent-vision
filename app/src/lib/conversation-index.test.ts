@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import type { Task, TaskEvent } from "@/api";
+import { commandBlock } from "@/test/fixtures";
 import { conversationIndex, entryOf, entryPreview, findMessages, findRanges, fold, pendingEntries } from "./conversation-index";
 import { firstNew, furthest, newReplies, seenAll } from "./last-seen";
 import { transcriptMessages, withPartialText } from "./transcript";
@@ -130,4 +131,19 @@ test("a prévia traz o pedido inteiro e o último texto da resposta", () => {
   ]);
   const [entry] = conversationIndex(chat, task, [], false);
   expect(entryPreview(entry!, chat)).toEqual({ request: "corrige\ne abre o PR", reply: "Abri o PR." });
+});
+
+test("o resultado dos comandos fica fora da linha, da prévia e da busca; sem texto, valem os comandos", () => {
+  const chat = transcriptMessages([
+    event(0, { type: "user_message", text: `e agora?\n\n${commandBlock("cargo test")}` }), result(1),
+    event(2, { type: "user_message", text: commandBlock("pnpm build\n", "git push") }), result(3),
+    event(4, { type: "user_message", text: `Resposta à pergunta #1 ("Pode?"): sim\n\n${commandBlock("ls")}` }), result(5),
+  ]);
+  const entries = conversationIndex(chat, task, [], false);
+  expect(entries.map((e) => e.text)).toEqual(["e agora?", "pnpm build, git push", "sim"]);
+  expect(entries.map((e) => entryPreview(e, chat).request)).toEqual(["e agora?", "pnpm build, git push", "sim"]);
+  for (const query of ["command-results", "exit_code", "saida do terminal", "executou"]) expect(findMessages(chat, query)).toEqual([]);
+  // O cartão mostra o comando, então a busca o acha.
+  expect(findMessages(chat, "cargo test")).toEqual([entries[0]!.message]);
+  expect(findMessages(chat, "git push")).toEqual([entries[1]!.message]);
 });
