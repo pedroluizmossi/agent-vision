@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
@@ -59,6 +59,17 @@ test("o app pede ao daemon só os eventos das conversas em cache e completa o qu
 
   // A conversa saiu do cache: sai da lista.
   qc.removeQueries({ queryKey: ["events", "b"] });
+  await waitFor(() => expect(Socket.last.sent.at(-1)).toEqual({ kind: "watch", tasks: ["a"] }));
+});
+
+test("uma consulta sem tarefa ainda não entra na lista das conversas acompanhadas", async () => {
+  const { qc } = daemonSync();
+  vi.spyOn(api, "events").mockResolvedValue([]);
+  // O assistente do item planejado monta a consulta desligada, com o id vazio, antes da primeira pergunta.
+  renderHook(() => useQuery({ ...eventsQuery(""), enabled: false }), {
+    wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>,
+  });
+  await qc.fetchQuery(eventsQuery("a"));
   await waitFor(() => expect(Socket.last.sent.at(-1)).toEqual({ kind: "watch", tasks: ["a"] }));
 });
 

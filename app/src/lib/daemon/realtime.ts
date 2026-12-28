@@ -235,7 +235,8 @@ function watchedTasks(qc: QueryClient): string[] {
   const ids = new Set<string>();
   for (const query of qc.getQueryCache().getAll()) {
     const [kind, id] = query.queryKey;
-    if ((kind === "events" || kind === "activity") && typeof id === "string") ids.add(id);
+    // Uma consulta desligada também está no cache, com o id vazio enquanto não há tarefa.
+    if ((kind === "events" || kind === "activity") && typeof id === "string" && id) ids.add(id);
   }
   return [...ids].sort();
 }

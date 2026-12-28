@@ -46,7 +46,8 @@ menos os `task_partial`. Cada `watch` substitui a lista inteira. O daemon respon
 Com isso o cliente busca o que foi gravado antes de passar a recebê-las
 (`GET /api/tasks/{id}/events?after=`). O app manda a lista das tarefas com a conversa ou a atividade
 recente no cache do Query e a refaz quando uma entra ou sai (`useDaemonSync` em `app/src/lib/daemon/realtime.ts`).
-Uma mensagem de texto que não seja um `watch` válido é ignorada.
+Um id inválido na lista é ignorado, e os outros valem. Uma mensagem de texto que não seja um `watch` válido é
+ignorada inteira.
 
 Cada mensagem tem `kind` e, quando há dados, `data`:
 

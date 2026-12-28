@@ -35,15 +35,16 @@ async fn resync_message(manager: &Manager, missed: u64) -> String {
 }
 
 /// O que o cliente pediu com `{"kind":"watch","tasks":[...]}`: os ids das tarefas cujos eventos ele
-/// quer. `None` se a mensagem não é um `watch` válido.
+/// quer. `None` se a mensagem não é um `watch` válido. Um id que não vale fica de fora sozinho: recusar a lista
+/// inteira deixaria o cliente com a anterior, e as conversas novas dele sem nenhum evento.
 fn parse_watch(text: &str) -> Option<HashSet<Uuid>> {
     #[derive(serde::Deserialize)]
     struct Watch {
         kind: String,
-        tasks: Vec<Uuid>,
+        tasks: Vec<String>,
     }
     let watch: Watch = serde_json::from_str(text).ok()?;
-    (watch.kind == "watch").then(|| watch.tasks.into_iter().collect())
+    (watch.kind == "watch").then(|| watch.tasks.iter().filter_map(|id| id.parse().ok()).collect())
 }
 
 /// Um job só vai a quem tem o escopo dele ([`super::jobs::visible`]); os avisos de sugestões de serviço e dos
@@ -179,7 +180,10 @@ mod tests {
         // Lista vazia é válida (nenhum evento); o que não é `watch` é ignorado.
         assert!(parse_watch(r#"{"kind":"watch","tasks":[]}"#).unwrap().is_empty());
         assert!(parse_watch(r#"{"kind":"outra","tasks":[]}"#).is_none());
-        assert!(parse_watch(r#"{"kind":"watch","tasks":["nao-e-id"]}"#).is_none());
+        assert!(parse_watch(r#"{"kind":"watch","tasks":"nao-e-lista"}"#).is_none());
+        // Um id que não vale sai sozinho: os outros da lista continuam acompanhados.
+        let mixed = parse_watch(&format!(r#"{{"kind":"watch","tasks":["","nao-e-id","{mine}"]}}"#));
+        assert_eq!(mixed, Some(HashSet::from([mine])));
         assert!(parse_watch("ping").is_none());
     }
 
