@@ -315,6 +315,33 @@ impl Manager {
         Ok(task)
     }
 
+    /// Dispensa um plano do agent na conversa, pelo id que o app dá a ele; vazio volta a mostrar. O agent não fica sabendo.
+    pub fn dismiss_plan(&self, id: Uuid, plan: &str) -> Result<Task> {
+        Self::check_dismissed_plan(plan)?;
+        let plan = Some(plan.trim().to_owned()).filter(|plan| !plan.is_empty());
+        let (task, changed) = self
+            .inner
+            .store
+            .update_task(id, |task| {
+                let changed = task.dismissed_plan != plan;
+                task.dismissed_plan = plan;
+                changed
+            })?
+            .ok_or(ManagerError::NotFound(id))?;
+        if changed {
+            self.publish(BusMessage::TaskUpdated(task.clone()));
+        }
+        Ok(task)
+    }
+
+    /// Confere o id sem gravar, como [`Self::check_annotation`].
+    pub fn check_dismissed_plan(plan: &str) -> Result<()> {
+        if plan.chars().count() > 100 {
+            return Err(ManagerError::Invalid("o id do plano passa de 100 caracteres".into()));
+        }
+        Ok(())
+    }
+
     /// Vincula a tarefa a um item de origem, ou desvincula. Só muda a ligação: o texto do item não vai ao
     /// agent e as subtarefas existentes ficam como estão. Numa execução planejada, a origem é a do item.
     pub fn set_source(&self, id: Uuid, source: Option<WorkItemRef>) -> Result<Task> {

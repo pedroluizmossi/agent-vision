@@ -1,4 +1,4 @@
-//! Filtro de segredos para textos enviados a agents e ao GitHub.
+//! Filtro de segredos para textos enviados a agents e aos provedores.
 
 /// Encurta `text` para até `max` caracteres, com reticências.
 pub fn clip(text: &str, max: usize) -> String {
@@ -113,7 +113,9 @@ fn assignment_at(chars: &[char], i: usize) -> Option<(usize, usize)> {
     }
     // Valor curto demais (ou referência a variável) não é segredo: `token: null`, `password=$PASS`.
     let value: String = chars[start..end].iter().collect();
-    let reference = value.starts_with('$') || value.starts_with('<') || value == "null" || value == "true" || value == "false";
+    // Um texto já filtrado passa de novo sem mudar.
+    let filtered = chars[start..].iter().take(REDACTED.chars().count()).copied().eq(REDACTED.chars());
+    let reference = filtered || value.starts_with('$') || value.starts_with('<') || value == "null" || value == "true" || value == "false";
     (end - start >= 6 && !reference).then_some((start, end))
 }
 

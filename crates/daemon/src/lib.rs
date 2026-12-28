@@ -1129,7 +1129,7 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let config = Config {
-            limits: av_core::Limits { github_status_secs: 42, ..av_core::Limits::default() },
+            limits: av_core::Limits { repo_status_secs: 42, ..av_core::Limits::default() },
             ..Config::for_tests()
         };
         let manager = Manager::with_limits(av_core::Store::in_memory().unwrap(), Default::default(), config.limits).unwrap();
@@ -1205,7 +1205,8 @@ mod tests {
 
         let (status, system) = call(&app, Method::GET, "/api/system", None).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(system["limits"]["github_status_secs"], 42);
+        assert_eq!(system["limits"]["repo_status_secs"], 42);
+        assert_eq!(system["limits"]["github_status_secs"], 42, "o nome antigo continua na resposta");
     }
 
     #[tokio::test]
@@ -3377,6 +3378,13 @@ mod tests {
         assert_eq!(call(&app, Method::POST, &format!("{links}/refresh"), None).await.0, StatusCode::OK);
         let (_, token) = scoped_token(&app, &["tasks:read", "tasks:write"]).await;
         assert_eq!(call_with(&app, Method::PUT, &links, link("https://github.com/outra/lib/pull/42", true), Some(&token)).await.0, StatusCode::FORBIDDEN);
+        // O texto do pull request: sem PR nem worktree não há o que revisar, e só o token mestre o lê e troca.
+        let words = format!("/api/tasks/{task}/pull/text");
+        let change = Some(json!({ "title": "x", "seen": { "title": "", "body": "" } }));
+        assert_eq!(call(&app, Method::GET, &words, None).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call(&app, Method::PUT, &words, change.clone()).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call_with(&app, Method::GET, &words, None, Some(&token)).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(call_with(&app, Method::PUT, &words, change, Some(&token)).await.0, StatusCode::FORBIDDEN);
         // Referências: promover uma troca de lugar com a origem, e a lista não repete.
         let related = format!("/api/tasks/{task}/related");
         for _ in 0..2 {
@@ -3734,6 +3742,17 @@ mod tests {
         // Nome da tarefa pelo `annotate`.
         let (status, body) = call(&app, Method::POST, &format!("/api/tasks/{}/annotate", task.id), Some(json!({ "title": "Meu chat" }))).await;
         assert_eq!((status, body["title"].as_str()), (StatusCode::OK, Some("Meu chat")));
+
+        // O plano dispensado também: fica na tarefa, e vazio volta a mostrá-lo.
+        let annotate = format!("/api/tasks/{}/annotate", task.id);
+        let (status, body) = call(&app, Method::POST, &annotate, Some(json!({ "dismissed_plan": "a-12" }))).await;
+        assert_eq!((status, body["dismissed_plan"].as_str(), body["title"].as_str()), (StatusCode::OK, Some("a-12"), Some("Meu chat")));
+        let (status, _) = call(&app, Method::POST, &annotate, Some(json!({ "title": "Outro", "dismissed_plan": "x".repeat(101) }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (_, body) = call(&app, Method::GET, &format!("/api/tasks/{}", task.id), None).await;
+        assert_eq!((body["dismissed_plan"].as_str(), body["title"].as_str()), (Some("a-12"), Some("Meu chat")));
+        let (_, body) = call(&app, Method::POST, &annotate, Some(json!({ "dismissed_plan": "" }))).await;
+        assert!(body.get("dismissed_plan").is_none(), "{body}");
     }
 
     #[tokio::test]

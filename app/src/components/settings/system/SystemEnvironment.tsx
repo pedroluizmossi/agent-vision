@@ -76,6 +76,7 @@ export function ServiceRows({ info, health }: { info: SystemInfo; health?: Daemo
 /** Automações e agendamentos: o relógio dos agendamentos e as vigias que releem fontes de fora. */
 export function AutomationRows({ info }: { info: SystemInfo }) {
   const { t } = useTranslation();
+  const repoStatusSecs = info.limits.repo_status_secs ?? info.limits.github_status_secs;
   // As vigias têm a mesma forma: intervalo em segundos, zero desliga.
   const watches = [
     ["workWatch", info.work_watch_secs],
@@ -90,8 +91,8 @@ export function AutomationRows({ info }: { info: SystemInfo }) {
         </SystemRow>
       )}
       {watches.map(([id, secs]) => secs != null && <SystemRow key={id} id={id}>{every(t, secs)}</SystemRow>)}
-      {info.limits.github_status_secs != null && (
-        <SystemRow id="githubStatusCache">{cacheFor(t, info.limits.github_status_secs)}</SystemRow>
+      {repoStatusSecs != null && (
+        <SystemRow id="repoStatusCache">{cacheFor(t, repoStatusSecs)}</SystemRow>
       )}
     </SystemRows>
   );

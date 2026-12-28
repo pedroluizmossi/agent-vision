@@ -19,7 +19,7 @@ use std::path::{Component, Path, PathBuf};
 
 use av_core::Autonomy;
 use av_core::integrations::ProviderId;
-use av_core::providers::{Capability, ItemFeatures, ProviderInfo, UrlRules, rules};
+use av_core::providers::{Capability, ItemFeatures, ProviderInfo, PullFeatures, UrlRules, rules};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -86,6 +86,8 @@ struct RawProvides {
     extra_hosts: Option<String>,
     #[serde(default)]
     work_items: ItemFeatures,
+    #[serde(default)]
+    pulls: PullFeatures,
     #[serde(default)]
     remotes: Vec<rules::RemoteRule>,
     #[serde(default)]
@@ -191,6 +193,8 @@ pub struct Provides {
     #[serde(skip)]
     pub work_items: ItemFeatures,
     #[serde(skip)]
+    pub pulls: PullFeatures,
+    #[serde(skip)]
     pub rules: UrlRules,
     /// `account/test` diz a conta sem depender da configuração.
     #[serde(skip)]
@@ -212,6 +216,7 @@ impl Provides {
             auto_pulls: false,
             cli: None,
             work_items: self.work_items.clone(),
+            pulls: self.pulls.clone(),
             rules: self.rules.clone().with_hosts(&hosts),
         }
     }
@@ -223,6 +228,8 @@ impl Provides {
     }
 }
 
+/// Lugares em que um provedor procura o modelo de pull request.
+const MAX_TEMPLATES: usize = 10;
 /// Teto do rótulo da fonte de work items.
 pub const MAX_SOURCE_LABEL: usize = 40;
 
@@ -321,6 +328,7 @@ pub fn load_as(dir: &Path, folder: Option<&str>, is_known_scope: &dyn Fn(&str) -
             capabilities: vec![Capability::WorkItems],
             extra_hosts: None,
             work_items: ItemFeatures::default(),
+            pulls: PullFeatures::default(),
             rules: UrlRules::default(),
             reports_account: false,
         }),
@@ -366,6 +374,10 @@ fn check_provides(id: &str, raw: RawProvides, official: bool) -> Result<Provides
     if raw.work_items.filters.iter().any(|f| !matches!(f.as_str(), "mine" | "sprint")) || raw.work_items.closed_states.len() > MAX_OPTIONS {
         return Err("`provides.work_items` tem um filtro desconhecido ou estados demais".into());
     }
+    let relative = |path: &String| path.len() <= 200 && !path.contains(['\\', ':']) && path.split('/').all(|part| !matches!(part, "" | "." | ".."));
+    if raw.pulls.templates.len() > MAX_TEMPLATES || !raw.pulls.templates.iter().all(relative) {
+        return Err(format!("`provides.pulls.templates` aceita até {MAX_TEMPLATES} caminhos relativos, com `/`"));
+    }
     let rules = UrlRules { remotes: raw.remotes, links: raw.links, places: raw.places, creators: raw.creators, separate_numbers: raw.separate_numbers };
     if !official {
         rules.validate()?;
@@ -378,6 +390,7 @@ fn check_provides(id: &str, raw: RawProvides, official: bool) -> Result<Provides
         capabilities,
         extra_hosts: raw.extra_hosts,
         work_items: raw.work_items,
+        pulls: raw.pulls,
         rules,
         reports_account,
     })

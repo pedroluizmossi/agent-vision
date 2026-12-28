@@ -41,7 +41,7 @@ pub enum StageKind {
 pub enum StageGate {
     #[default]
     Auto,
-    /// Pede o clique do usuário antes de executar (ex.: abrir PR no GitHub).
+    /// Pede o clique do usuário antes de executar (ex.: abrir um PR).
     Ask,
 }
 

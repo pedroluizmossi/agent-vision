@@ -148,8 +148,8 @@ export function SessionRows({ info }: { info: SystemInfo }) {
         </SystemRow>
       )}
       {info.conversation_links != null && (
-        <SystemRow id="githubLinks">
-          {t(info.conversation_links ? "settings.system.githubLinksOn" : "settings.system.githubLinksOff")}
+        <SystemRow id="conversationLinks">
+          {t(info.conversation_links ? "settings.system.conversationLinksOn" : "settings.system.conversationLinksOff")}
         </SystemRow>
       )}
       {info.agent_questions != null && (

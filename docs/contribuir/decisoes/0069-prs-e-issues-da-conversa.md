@@ -20,7 +20,7 @@ Pedir ao agent que registre cada vínculo gastaria tokens e dependeria de ele le
 3. **A lista é própria** (`Task.github_links`) e só lê do GitHub. O item de origem, que recebe comentários, e o PR da worktree não mudam.
 4. **O que o usuário tira fica marcado e não volta sozinho.** Ele também pode vincular outro pelo endereço.
 5. **O estado vem da vigia dos pull requests das tarefas**, com teto de consultas por volta, só do que está aberto e só nas conversas
-   com atividade nos últimos sete dias. `AV_GITHUB_LINKS=0` desliga a detecção e a consulta periódica.
+   com atividade nos últimos sete dias. `AV_CONVERSATION_LINKS=0` (antes, `AV_GITHUB_LINKS`) desliga a detecção e a consulta periódica.
 
 ## Consequências
 

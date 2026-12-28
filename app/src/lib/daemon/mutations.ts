@@ -278,17 +278,19 @@ export function useTaskPull() {
   const qc = useQueryClient();
   const run = (fn: (id: string) => Promise<Task>) => (id: string) => fn(id).then((task) => { upsertTask(qc, task); return task; });
   return {
-    publish: (id: string, rebuild?: boolean) => run((task) => (rebuild ? api.publishTaskPull(task, true) : api.publishTaskPull(task)))(id)
+    publish: (id: string, options?: Parameters<typeof api.publishTaskPull>[1]) =>
+      run((task) => (options ? api.publishTaskPull(task, options) : api.publishTaskPull(task)))(id)
       .catch((error) => {
         void qc.invalidateQueries({ queryKey: ["pullCandidates", id] });
         throw error;
       }),
+    edit: (id: string, change: Parameters<typeof api.editTaskPull>[1]) => run((task) => api.editTaskPull(task, change))(id),
     refresh: run(api.refreshTaskPull),
     fix: run(api.fixTaskPull),
   };
 }
 
-/** Ligar, tirar e consultar os PRs e as issues do GitHub da conversa (ADR 0069). */
+/** Ligar, tirar e consultar os PRs e as issues da conversa (ADR 0069). */
 export function useTaskLinks(id: string) {
   const qc = useQueryClient();
   const onSuccess = (task: Task) => upsertTask(qc, task);

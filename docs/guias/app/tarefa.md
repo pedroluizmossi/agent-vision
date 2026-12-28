@@ -322,8 +322,21 @@ delegou ([Comunicação entre agents](comunicacao.md)).
 
 Quando o agent monta uma lista de passos (a `update_plan` do agent-vision no Claude Code, o plano do
 Codex, o `todo` do Oh My Pi, o `update_steps` do Antigravity), ela aparece numa faixa acima do campo: **Plano · 2 de 5 feitos**, com o passo em andamento. Clicar abre a
-lista inteira. O passo muda assim que o agent pede, mesmo que a chamada ainda espere um comando acabar. A faixa fica enquanto o agent trabalha ou enquanto houver passo por fazer. O plano sai do log da
+lista inteira. O passo muda assim que o agent pede, mesmo que a chamada ainda espere um comando acabar. O plano sai do log da
 tarefa, então vale também para conversas antigas.
+
+O agent às vezes termina o trabalho sem marcar os passos. Por isso a faixa sai de cena sozinha:
+
+| O que aconteceu | A faixa |
+| --- | --- |
+| Um turno acabou bem com passos abertos | Recolhe e mostra **Plano encerrado · 0 de 7 marcados**. O app não marca passo nenhum: ele só sabe o que o agent marcou. |
+| O turno seguinte também acabou bem, sem o agent mexer no plano | Some. |
+| O agent voltou a atualizar o plano | Aparece de novo, com o passo em andamento. |
+| O turno falhou ou foi interrompido, há uma pergunta aberta para você, ou uma subtarefa ou um comando em segundo plano ainda roda | Continua como estava, porque o trabalho segue pendente. |
+| O agent marcou todos os passos | Some quando o turno acaba. |
+
+Para tirar a faixa antes disso, com a tarefa parada, use o **X** (**Dispensar plano**). Ele esconde só aquele plano, em qualquer
+janela e também depois de recarregar, e o agent não fica sabendo. Um plano com algum passo novo aparece normalmente.
 
 O daemon orienta as quatro CLIs a montar o plano quando o trabalho tem várias etapas; num pedido simples, ele não
 aparece. Quem decide é o modelo, então um trabalho longo ainda pode ficar sem plano. Tarefa só leitura não recebe a
@@ -470,12 +483,17 @@ para acompanhar o PR de número 42. Para outra branch, use **Vincular um pull re
 informe o número ou a URL. As duas branches precisam estar no mesmo repositório da tarefa.
 O vínculo também pode substituir um PR fechado. Vincular não publica mudanças.
 
-Se a consulta não encontrar um PR e a tarefa ainda não tiver vínculo, **Abrir pull request** publica
-o que a tarefa mudou numa branch nova e abre o PR, com a worktree ainda aberta. O daemon
-repete a consulta antes de criar o PR. Depois disso o bloco mostra o PR, o estado dele e
+Se a consulta não encontrar um PR e a tarefa ainda não tiver vínculo, **Abrir pull request** mostra o
+título e a descrição para você revisar e editar. Ao confirmar, o app publica o que a tarefa mudou numa branch nova e abre
+o PR com esse texto, com a worktree ainda aberta. O daemon repete a consulta antes de criar o PR. Depois disso o bloco mostra o PR, o estado dele e
 os checks do CI, com **Enviar falhas do CI ao agent** (continua a conversa com o que falhou), **Atualizar pull
-request** (publica a correção) e **Consultar o pull request agora**. As mesmas ações estão no menu da tarefa.
-Como a publicação é feita e quando ela é recusada estão em
+request** (publica a correção, sem mexer no título nem na descrição), **Editar título e descrição** e **Consultar o pull request agora**. As mesmas ações estão no menu da tarefa.
+**Editar título e descrição** parte do texto que está no serviço, inclusive o que outra pessoa editou lá, e **Usar o
+resultado atual da tarefa** troca a descrição pela resposta mais recente do agent. Se o texto mudar no serviço enquanto
+você edita, nada é gravado, e você pode carregar o atual. A ação só aparece no provedor que permite a edição, como o GitHub.
+
+O título e a descrição saem da mudança, e não do seu pedido: veja [de onde vem o
+texto](../../conceitos/worktrees.md#o-texto-do-pull-request). Como a publicação é feita e quando ela é recusada estão em
 [Worktrees](../../conceitos/worktrees.md#abrir-um-pull-request).
 
 ### PRs e issues da conversa
@@ -491,9 +509,9 @@ Cada linha mostra o número, o título, o estado, os checks do CI e o motivo do 
 [provedor](../../referencia/provedores.md) e se atualiza de tempos em tempos enquanto o PR ou a issue está em aberto. **Consultar agora** atualiza na hora.
 
 Use o **X** para tirar um da conversa: ele não volta sozinho. **Vincular outro** inclui um pelo endereço. A seção só aparece quando
-há algum vínculo, só lê do GitHub e não muda o item de origem. O PR da worktree continua em **Ambiente**.
+há algum vínculo, só lê do provedor e não muda o item de origem. O PR da worktree continua em **Ambiente**.
 
-Para desligar a detecção, use `AV_GITHUB_LINKS=0` ([Ambiente](../../referencia/ambiente.md)).
+Para desligar a detecção, use `AV_CONVERSATION_LINKS=0` ([Ambiente](../../referencia/ambiente.md)).
 
 ## Falhas
 

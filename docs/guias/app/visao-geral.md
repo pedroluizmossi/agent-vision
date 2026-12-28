@@ -36,7 +36,7 @@ você pode mover ou esconder os blocos.
   entra. Com todas canceladas, a taxa fica em traço.
 - **Limites do plano**: ver abaixo.
 - **Mensagens pendentes entre agents**: ver abaixo.
-- **Repositórios**: o estado do GitHub dos projetos (ver abaixo).
+- **Repositórios**: o estado do CI, dos pull requests e das issues dos projetos (ver abaixo).
 - **Bots e agendamentos**: ver abaixo.
 - **Primeiros passos**: o que ficou pendente do assistente de configuração (CLI, projeto, padrões de
   delegação, ligar as CLIs e importar conexões, que são opcionais, e a primeira tarefa), cada linha com o

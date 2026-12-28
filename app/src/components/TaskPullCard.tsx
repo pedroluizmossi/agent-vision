@@ -62,6 +62,7 @@ export function TaskPullCard({ task }: { task: Task }) {
       <div className="flex flex-wrap gap-1">
         <ActionButton id="task.pull.fix" target={target} className={SMALL} />
         <ActionButton id="task.pull.publish" target={target} className={SMALL} />
+        <ActionButton id="task.pull.edit" target={target} className={SMALL} />
         <ActionButton id="task.pull.refresh" target={target} className={SMALL} iconOnly />
       </div>
       {pull.state === "closed" && task.worktree?.state === "active" && isSettled(task.status) && <PullLink key={task.id} task={task} />}

@@ -837,12 +837,13 @@ impl Manager {
                 } else {
                     Some(format!("a configuração do plugin {} pede a sua aprovação", provider.map(|p| p.label).unwrap_or_default()))
                 };
-                let title = text(arguments, "title").map(|t| assistant::clip(t, crate::task_pull::MAX_GIVEN_TITLE_CHARS));
-                let body = text(arguments, "body");
-                if body.is_some_and(|b| b.chars().count() > crate::task_pull::MAX_GIVEN_BODY_CHARS) {
-                    return Err(invalid(format!("a descrição passa de {} caracteres", crate::task_pull::MAX_GIVEN_BODY_CHARS)));
-                }
-                (json!({ "id": target.id, "title": task_title(&target), "pull_title": title, "pull_body": body }), reason)
+                // O cartão mostra o texto como ele sai, e o clique publica esse mesmo texto.
+                let given = PullText { title: text(arguments, "title").map(str::to_owned), body: text(arguments, "body").map(str::to_owned) };
+                let (number, given) = self.pull_request_text(&target, given)?;
+                let prepared = json!({
+                    "id": target.id, "title": task_title(&target), "pull_number": number, "pull_title": given.title, "pull_body": given.body,
+                });
+                (prepared, reason)
             }
             "worktree_merge" | "worktree_discard" => {
                 let target = self.assistant_target(arguments)?;
@@ -1068,7 +1069,7 @@ impl Manager {
     }
 
     /// Executa a mudança com os argumentos já conferidos por [`Self::assistant_prepare`]. Fora da trava da
-    /// conversa: mesclar, descartar e publicar esperam o git e o GitHub.
+    /// conversa: mesclar, descartar e publicar esperam o git e o provedor.
     async fn assistant_execute(&self, conversation: &Task, tool: &str, arguments: &Value) -> Result<String> {
         let id = || arguments["id"].as_str().and_then(|id| id.parse::<Uuid>().ok()).ok_or_else(|| invalid("pedido sem tarefa"));
         let closed = |task: Task| pretty(&json!({ "id": task.id, "status": task.status, "worktree": task.worktree.map(|wt| wt.state) }));
@@ -1076,10 +1077,14 @@ impl Manager {
             "worktree_merge" => self.merge_worktree(id()?).await.map(closed),
             "worktree_discard" => self.discard_worktree(id()?).await.map(closed),
             "pull_publish" => {
-                let task = {
-                    let given = PullText { title: text(arguments, "pull_title").map(str::to_owned), body: text(arguments, "pull_body").map(str::to_owned) };
-                    self.publish_task_with(id()?, false, given).await?
-                };
+                let given = PullText { title: text(arguments, "pull_title").map(str::to_owned), body: text(arguments, "pull_body").map(str::to_owned) };
+                // O texto aprovado era para abrir, ou para outro PR: publicá-lo agora trocaria o que ninguém revisou.
+                let (mgr, target) = (self.clone(), id()?);
+                let number = super::blocking_op(move || Ok(mgr.get_task(target)?.pull.map(|pull| pull.number))).await?;
+                if arguments.get("pull_number").is_some_and(|asked| *asked != json!(number)) {
+                    return Err(super::bot_registry::conflict("o pull request da tarefa mudou desde o pedido: peça de novo"));
+                }
+                let task = self.publish_task_with(target, false, given).await?;
                 let pull = task.pull.as_ref();
                 Ok(pretty(&json!({ "id": task.id, "pull_request": pull.map(|p| p.url.as_str()), "number": pull.map(|p| p.number) })))
             }

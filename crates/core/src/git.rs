@@ -438,6 +438,19 @@ pub(crate) fn contains_commit(path: &str, commit: &str) -> Result<bool, GitError
     Ok(head == id || repo.graph_descendant_of(head, id)?)
 }
 
+/// O assunto do commit da tarefa, quando ela fez um só desde `start`. Um merge não conta: o assunto dele não descreve a
+/// mudança.
+pub(crate) fn only_commit_subject(path: &str, start: Oid) -> Result<Option<String>, GitError> {
+    let repo = Repository::open(path)?;
+    let mut walk = repo.revwalk()?;
+    walk.push_head()?;
+    walk.hide(start)?;
+    let commits = walk.take(2).collect::<Result<Vec<_>, _>>()?;
+    let [only] = commits.as_slice() else { return Ok(None) };
+    let commit = repo.find_commit(*only)?;
+    Ok((commit.parent_count() == 1).then(|| commit.summary().ok().flatten().map(str::to_owned)).flatten())
+}
+
 /// Diff entre o commit de partida e o estado atual da worktree (com arquivos novos e mudanças
 /// sem commit). Depois do merge, compara com o commit mesclado.
 pub fn review(wt: &TaskWorktree) -> Result<TaskReview, GitError> {

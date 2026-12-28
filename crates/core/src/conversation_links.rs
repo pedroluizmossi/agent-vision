@@ -1,4 +1,4 @@
-//! Os pull requests e as issues do GitHub ligados a uma conversa (ADR 0069): as partes puras. Quem lê os eventos, chama
+//! Os pull requests e as issues ligados a uma conversa (ADR 0069): as partes puras. Quem lê os eventos, chama
 //! o `gh` e grava é `manager/links.rs`.
 //!
 //! # Regras

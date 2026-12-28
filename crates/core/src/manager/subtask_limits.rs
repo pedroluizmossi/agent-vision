@@ -249,6 +249,16 @@ mod tests {
     }
 
     #[test]
+    fn validade_do_estado_dos_repositorios_aceita_o_nome_antigo() {
+        let secs = |vars: &[(&str, &str)]| env(vars).repo_status_secs;
+        assert_eq!(secs(&[]), 180);
+        assert_eq!(secs(&[("AV_GITHUB_STATUS_SECS", " 60 ")]), 60);
+        assert_eq!(secs(&[("AV_REPO_STATUS_SECS", "0")]), 0);
+        assert_eq!(secs(&[("AV_GITHUB_STATUS_SECS", "60"), ("AV_REPO_STATUS_SECS", "30")]), 30, "vale o nome novo");
+        assert_eq!(secs(&[("AV_GITHUB_STATUS_SECS", "60"), ("AV_REPO_STATUS_SECS", "")]), 60, "vazia vale como ausente");
+    }
+
+    #[test]
     fn zero_no_ambiente_segue_valendo_como_antes() {
         let l = env(&[("AV_MAX_SUBTASKS", "0"), ("AV_MAX_DEPTH", "0"), ("AV_MAX_TREE_TASKS", "0")]);
         assert_eq!((l.max_active, l.max_depth, l.max_tree_tasks), (1, 0, 0));

@@ -331,7 +331,7 @@ A seção **Integrações** agrupa as preferências de repositórios e work item
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Mostrar só repositórios que precisam de atenção** | Ligado, Desligado | Ligado | filtra o bloco **Repositórios** da visão geral; erros continuam visíveis |
-| **Intervalo de atualização do GitHub** | 1, 5, 10, 15, 30 min | 5 min | frequência de atualização na visão geral e na tela do projeto |
+| **Intervalo de atualização dos repositórios** | 1, 5, 10, 15, 30 min | 5 min | frequência de atualização na visão geral e na tela do projeto |
 | **Encurtar os títulos dos work items** | Ligado, Desligado | Ligado | ver [Janela Work items](../guias/integracoes/github.md#janela-work-items) |
 | **Tags que indicam bloqueio** | texto, separado por vírgula | `blocked, bloqueado, bloqueada, impedido, impedida` | destaca o item na janela Work items; vale também a tag que começa com uma delas (`bloqueado-externo`) |
 | Provedores **(daemon)** | | | ver [GitHub](../guias/integracoes/github.md) e [Azure DevOps](../guias/integracoes/azure-devops.md) |
@@ -443,7 +443,7 @@ deles leva a **Configurar**.
   - **Serviços e ambiente**: shell e a sintaxe dele, serviços de pé, terminais abertos, parada e saúde dos
     serviços, serviços de tarefas e pastas de JDKs.
   - **Automações e agendamentos**: relógio dos agendamentos, as vigias (work items, PRs dos bots, PRs das tarefas)
-    e o cache do estado do GitHub.
+    e o cache do estado dos repositórios.
   - **Benchmarks**: modelos em cache, plano, validade, de onde vem a chave (nunca o valor) e quando foram
     buscados.
   - **Compatibilidade dos logs**: por agent, as linhas JSON que o daemon leu desde que subiu, na saída das

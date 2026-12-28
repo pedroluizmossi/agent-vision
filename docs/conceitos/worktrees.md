@@ -160,18 +160,34 @@ ou **Verificar duplicatas e abrir pull request**, no menu, executa estes passos.
 1. lê o que a worktree mudou desde o commit de partida (arquivos novos e mudanças sem commit incluídos);
 2. cria o commit pela API do serviço, com o seu login, numa branch `av/<título>-<id>`. Não há `git push`: o
    binário `git` executaria a config e os hooks de pastas que os agents editam;
-3. abre o PR contra o branch padrão do repositório, com o pedido e a resposta final do agent no corpo. O título, a
-   mensagem do commit e o corpo passam pelo filtro de segredos, e as menções `@nome` são desarmadas.
+3. abre o PR contra o branch padrão do repositório, com o [texto](#o-texto-do-pull-request) que descreve a mudança.
 
 Antes de criar uma branch, o daemon procura PRs abertos nas branches da worktree e da publicação.
 Se encontrar algum, a criação para e você pode [vincular o PR nos detalhes](../guias/app/tarefa.md#pull-request).
 Se a consulta falhar, tente novamente quando a conexão com o serviço voltar.
 
+### O texto do pull request
+
+O título é o mesmo no PR e no commit. Sem um título informado, vale o assunto do commit do agent, quando a worktree tem um
+só desde o commit de partida. Senão, vale o título da tarefa, sem Markdown e cortado entre palavras.
+
+A descrição padrão traz a resposta final do agent e a origem (a tarefa, a CLI e o modelo). O pedido não sai: ele pode ter
+instruções internas. Na descrição e no título padrão, os caminhos da worktree ficam relativos e os outros caminhos da sua
+máquina são removidos. Pelo app, você [revisa e edita os dois](../guias/app/tarefa.md#pull-request) antes de publicar, e
+o que sai é o texto que está na tela. Nesse rascunho, se o repositório tem um modelo de pull request, a resposta do agent
+entra na primeira seção dele. Sem revisão, o modelo não é usado. Todo texto passa pelo filtro de segredos, e as menções `@nome` são desarmadas.
+
+### Acompanhar e atualizar
+
 A tarefa **continua em revisão, com a worktree aberta**, e passa a mostrar o PR e os checks do CI. O daemon
 consulta o serviço a cada `AV_TASK_PR_WATCH_SECS` (ou em **Consultar o pull request agora**). Com um check
 falhando, **Enviar falhas do CI ao agent** continua a conversa com a lista do que falhou; depois da correção,
-**Atualizar pull request** publica um commit novo em cima do anterior. A sessão viva da tarefa continua aberta
+**Atualizar pull request** publica um commit novo em cima do anterior e não mexe no título nem na descrição do PR. A sessão viva da tarefa continua aberta
 durante a publicação, e uma mensagem enviada nesse tempo é entregue quando ela termina, tenha dado certo ou não.
+
+**Editar título e descrição** troca só o texto do PR, a partir do que está no serviço. Se alguém o editou depois que você
+abriu o diálogo, a troca é recusada. Um pedido que não passou por essa revisão, como o do assistente, só troca o texto que
+saiu do agent-vision e ninguém editou; senão, é recusado antes de publicar.
 
 Se o branch do PR recebeu commits que não saíram daqui (o **Update branch** do GitHub, um push de outra pessoa),
 atualizar avisa antes de publicar. **Refazer o branch** publica o trabalho da worktree de novo, a partir do commit
@@ -180,15 +196,15 @@ de partida, e tira esses commits do pull request. O aviso é o mesmo se a worktr
 
 Não publica quando:
 
-- o repositório não tem remote no `github.com`;
-- o commit de onde a tarefa partiu não está no GitHub (publique a branch do projeto antes);
+- o repositório não tem o remote de um provedor que atende pull requests;
+- o commit de onde a tarefa partiu não está no provedor (publique a branch do projeto antes);
 - a tarefa não mudou nenhum arquivo, ou mudou mais de 100, ou há link simbólico, submódulo ou arquivo acima de
   4 MiB entre eles;
 - o PR já foi mesclado ou fechado;
 - o PR vinculado usa a branch padrão como origem ou o commit que ele tinha no momento do vínculo
   ainda não está no histórico da worktree. Nesse caso, integre o commit antes da primeira atualização.
 
-O daemon não mescla o PR. Depois que ele é mesclado no GitHub, a tarefa mostra **mesclado** e você descarta a
+O daemon não mescla o PR. Depois que ele é mesclado no provedor, a tarefa mostra **mesclado** e você descarta a
 worktree para encerrar. Mesclar na pasta e descartar continuam valendo a qualquer momento.
 
 ## Limpeza

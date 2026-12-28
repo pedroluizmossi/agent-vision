@@ -477,6 +477,22 @@ fn publish(ctx: &Context, repo: &Repo, params: &Value) -> Result<Value, Error> {
 // ------------------------------------------------- estado dos repositórios
 
 // Cada repositório pode carregar 20 PRs com 10 revisores e um commit por PR.
+/// O título e a descrição de agora, como quem os editou no site os deixou.
+fn pull_text(ctx: &Context, repo: &Repo, params: &Value) -> Result<Value, Error> {
+    let found = rest(ctx, repo, "GET", &format!("pulls/{}", params["number"].as_u64().unwrap_or_default()), None)?;
+    Ok(json!({ "title": found["title"], "body": found["body"].as_str().unwrap_or_default() }))
+}
+
+/// Troca o título e a descrição, desde que ainda sejam os que quem pediu viu.
+fn edit_pull(ctx: &Context, repo: &Repo, params: &Value) -> Result<Value, Error> {
+    if pull_text(ctx, repo, params)? != params["expected"] {
+        return Err(Error::with_code(codes::CONFLICT, "o título ou a descrição do pull request mudou no GitHub desde a leitura"));
+    }
+    let change: Map<String, Value> = ["title", "body"].into_iter().filter(|key| params[key].is_string()).map(|key| (key.to_owned(), params[key].clone())).collect();
+    let saved = rest(ctx, repo, "PATCH", &format!("pulls/{}", params["number"].as_u64().unwrap_or_default()), Some(Value::Object(change)))?;
+    Ok(json!({ "title": saved["title"], "body": saved["body"].as_str().unwrap_or_default() }))
+}
+
 const STATUS_FRAGMENT: &str = r#"
 fragment RepoStatusFields on Repository {
   nameWithOwner url pushedAt
@@ -784,6 +800,8 @@ impl GitHub {
                 Ok(json!({ "pulls": pulls(ctx, &repo()?, states, json!({}))? }))
             }
             "pulls/publish" => publish(ctx, &repo()?, params),
+            "pulls/text" => pull_text(ctx, &repo()?, params),
+            "pulls/edit" => edit_pull(ctx, &repo()?, params),
             "issues/view" => {
                 let found = issue_or_pull(ctx, &repo()?, &params["number"].to_string(), "title state")?;
                 Ok(json!({ "title": found["title"], "state": found["state"].as_str().map(str::to_lowercase) }))

@@ -1,8 +1,9 @@
 // O plano que o agent mantém enquanto trabalha (ADR 0030), montado da conversa: a `update_plan` do agent-vision (Claude
 // Code), as chamadas `TaskCreate` e `TaskUpdate` da própria CLI (o número vem no resultado do `TaskCreate`), o
 // `TodoWrite` de versões antigas e o evento `plan` das outras CLIs, que traz a lista inteira. Vale a ordem em que aparecem.
+// O agent às vezes esquece de marcar os passos: por isso o plano também tem uma fase, que sai do fim dos turnos.
 import type { UIMessage } from "@tanstack/ai";
-import type { PlanItem, PlanStatus } from "@/api";
+import { isSettled, type PlanItem, type PlanStatus, type Task } from "@/api";
 import { askedQuestion } from "@/lib/asked-question";
 import { metadataOf } from "@/lib/transcript";
 
@@ -14,6 +15,62 @@ type Entry = PlanItem & { id?: string };
 
 const UPDATE_PLAN = "mcp__agent_vision__update_plan";
 const ASK = "mcp__agent_vision__question_create";
+
+/**
+ * `active`: o agent o segue, ou o trabalho ainda está pendente. `ended`: um turno acabou bem e deixou passos sem marcar.
+ * `stale`: outro turno acabou bem sem mexer nele, ou todos os passos foram feitos; não aparece mais.
+ */
+export type PlanPhase = "active" | "ended" | "stale";
+
+export interface AgentPlan {
+  /** A mensagem em que esta lista nasceu: continua a mesma enquanto só o andamento muda. */
+  id: string;
+  items: PlanItem[];
+  phase: PlanPhase;
+}
+
+/** O que a conversa sozinha não diz sobre o trabalho pendente. */
+export interface PlanContext {
+  task?: Pick<Task, "status" | "questions">;
+  /** As subtarefas da conversa, em qualquer nível. */
+  subtasks?: ReadonlyArray<Pick<Task, "status" | "created_at" | "finished_at">>;
+}
+
+const ANSWER = /^Resposta à pergunta #(\d+) /;
+
+const complete = (plan: readonly PlanItem[]) => plan.every((item) => item.status === "completed");
+
+const same = (a: readonly PlanItem[] | null, b: readonly PlanItem[] | null) =>
+  a?.length === b?.length && !!a?.every((item, i) => item.text === b![i]!.text && item.status === b![i]!.status);
+
+/** É outra lista, e não o andamento da anterior: tem um passo novo, ou a anterior já tinha acabado. */
+const renewed = (before: readonly PlanItem[] | null, now: readonly PlanItem[]) =>
+  !before?.length || complete(before) || now.some((item) => !before.some((old) => old.text === item.text));
+
+/**
+ * Se, no fim do turno da mensagem `at`, o trabalho seguia pendente: uma pergunta aberta, uma subtarefa ou algo em segundo
+ * plano rodando. Vale o que havia naquela hora, e não o de agora: senão a subtarefa de outro assunto traria de volta um
+ * plano velho. No último turno de um trabalho assentado, só conta o que continua aberto.
+ */
+function pendingAfter(messages: ReadonlyArray<UIMessage>, at: number, { task, subtasks = [] }: PlanContext): boolean {
+  const turn = metadataOf(messages[at]!)?.turn;
+  const last = at === messages.length - 1;
+  const settled = last && (!task || isSettled(task.status));
+  if (last && (task?.status === "waiting" || task?.status === "blocked")) return true;
+  if (turn?.background === "running" ? !settled : !!turn?.background && last && !settled) return true;
+  if (messages[at + 1] && metadataOf(messages[at + 1]!)?.cliTurn) return true;
+  const ended = Date.parse(turn?.endedAt ?? "");
+  const before = (ts: string) => Date.parse(ts) <= ended;
+  return (
+    (task?.questions ?? []).some((q) => {
+      if (!before(q.created_at)) return false;
+      if (q.state === "open") return true;
+      // A resposta é uma mensagem da conversa: antes dela, a pergunta ainda estava aberta.
+      return messages.findIndex((m) => m.role === "user" && m.parts.some((p) => p.type === "text" && ANSWER.exec(p.content)?.[1] === String(q.number))) > at;
+    }) ||
+    subtasks.some((sub) => before(sub.created_at) && (!isSettled(sub.status) || (!settled && !!sub.finished_at && !before(sub.finished_at))))
+  );
+}
 
 /** Os passos antes de `current` (a partir de 1) feitos, ele em andamento e o resto por fazer. */
 const placed = (steps: Entry[], current: number): Entry[] =>
@@ -36,14 +93,19 @@ function updated(plan: Entry[] | null, input: Record<string, unknown>): Entry[] 
 }
 
 /** O plano mais recente da conversa, ou `null` se o agent não montou nenhum. */
-export function planOf(messages: ReadonlyArray<UIMessage>): PlanItem[] | null {
+export function planOf(messages: ReadonlyArray<UIMessage>, context: PlanContext = {}): AgentPlan | null {
   let plan: Entry[] | null = null;
+  let id = "";
+  let phase: PlanPhase = "active";
   const creating = new Map<string, PlanItem>();
   // Chamadas da `update_plan` à espera do resultado. Elas já valem no que se mostra (`shown`): o Claude Code só as executa
   // quando a chamada anterior da mesma mensagem acaba, o que pode levar minutos. A recusada deixa de valer ao voltar.
   const updating = new Map<string, Record<string, unknown>>();
-  for (const message of messages) {
+  for (const [index, message] of messages.entries()) {
     if (message.role !== "assistant") continue;
+    const before: Entry[] | null = plan;
+    // O agent mexeu no plano neste turno, mesmo que para repetir a lista.
+    let touched = false;
     const parents = metadataOf(message)?.parents;
     // O passo final da `update_plan` fecha com o turno, se o plano andou nele e ele não parou para perguntar.
     let moved = false;
@@ -63,13 +125,15 @@ export function planOf(messages: ReadonlyArray<UIMessage>): PlanItem[] | null {
             const label = text(todo.content);
             return label ? [{ text: label, status: asStatus(todo.status) ?? "pending" }] : [];
           });
+          touched = true;
         } else if (part.name === "TaskCreate") {
           const label = text(input.subject);
           if (label) creating.set(part.id, { text: label, status: "pending" });
         } else if (part.name === "TaskUpdate" && plan) {
-          const id = typeof input.taskId === "string" || typeof input.taskId === "number" ? String(input.taskId) : null;
-          const at = plan.findIndex((item) => item.id === id);
+          const number = typeof input.taskId === "string" || typeof input.taskId === "number" ? String(input.taskId) : null;
+          const at = plan.findIndex((item) => item.id === number);
           if (at < 0) continue;
+          touched = true;
           if (input.status === "deleted") {
             plan = plan.filter((_, i) => i !== at);
             continue;
@@ -84,26 +148,56 @@ export function planOf(messages: ReadonlyArray<UIMessage>): PlanItem[] | null {
         if (input) {
           updating.delete(part.toolCallId);
           if (part.state === "error") continue;
-          plan = updated(plan, input);
+          const next = updated(plan, input);
+          if (next !== plan) touched = true;
+          plan = next;
           moved = true;
           continue;
         }
         const created = creating.get(part.toolCallId);
         if (!created) continue;
         creating.delete(part.toolCallId);
-        const id = /Task #(\w+) created/.exec(typeof part.content === "string" ? part.content : "")?.[1];
-        if (id) plan = [...(plan ?? []), { ...created, id }];
+        const number = /Task #(\w+) created/.exec(typeof part.content === "string" ? part.content : "")?.[1];
+        if (!number) continue;
+        plan = [...(plan ?? []), { ...created, id: number }];
+        touched = true;
       }
     }
     const snapshot = metadataOf(message)?.plan;
-    if (snapshot) plan = snapshot.map((item) => ({ ...item }));
+    if (snapshot) {
+      plan = snapshot.map((item) => ({ ...item }));
+      // A CLI pode mandar de novo a mesma lista sem o agent ter pedido.
+      if (!same(before, plan)) touched = true;
+    }
     const outcome = metadataOf(message)?.turn?.outcome;
     const finished = !!outcome && !outcome.isError && !outcome.stop && !asked && !askedQuestion(ending);
     if (moved && finished && plan?.at(-1)?.status === "in_progress") plan = placed(plan, plan.length + 1);
     // O turno acabou sem o resultado: a chamada não rodou.
     if (outcome) updating.clear();
+    if (touched && plan) {
+      phase = "active";
+      if (renewed(before, plan)) id = message.id;
+    }
+    if (!plan || !outcome) continue;
+    if (complete(plan)) phase = "stale";
+    else if (!outcome.isError && !outcome.stop && !metadataOf(message)?.turn?.interrupted && !askedQuestion(ending) && !pendingAfter(messages, index, context)) {
+      if (phase === "active") phase = "ended";
+      // O turno que o daemon abre para corrigir um painel ainda é do pedido anterior.
+      else if (!metadataOf(message)?.fixesPanel) phase = "stale";
+    }
   }
   let shown = plan;
   for (const input of updating.values()) shown = updated(shown, input);
-  return shown && shown.length > 0 ? shown.map(({ text: label, status }) => ({ text: label, status })) : null;
+  if (!shown?.length) return null;
+  if (shown !== plan) {
+    phase = "active";
+    if (renewed(plan, shown)) id = messages.findLast((m) => m.role === "assistant")!.id;
+  }
+  return { id, items: shown.map(({ text: label, status }) => ({ text: label, status })), phase };
+}
+
+/** O plano que aparece acima do campo: nem velho, nem dispensado, e com passo por fazer ou o agent trabalhando. */
+export function visiblePlan(plan: AgentPlan | null, task: Pick<Task, "dismissed_plan">, running: boolean): AgentPlan | null {
+  if (!plan || plan.phase === "stale" || plan.id === task.dismissed_plan) return null;
+  return running || !complete(plan.items) ? plan : null;
 }

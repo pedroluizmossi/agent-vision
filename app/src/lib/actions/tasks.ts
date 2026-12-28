@@ -30,6 +30,7 @@ import {
   Trash2Icon,
   CircleCheckIcon,
 } from "lucide-react";
+import { providerOf } from "@/lib/providers";
 import { isIdle, isSettled, type Task, type TaskSummary } from "@/api";
 import type { ActionContext, ActionDef } from "@/lib/actions";
 import { runAction } from "@/lib/actions";
@@ -145,11 +146,18 @@ export const TASK_ACTIONS: ActionDef[] = [
     id: "task.merge", title: "review.merge", icon: GitMergeIcon, menu: [2, 2], confirm: () => "review.mergeTitle",
     visible: (task) => bulkApplies("merge", task) && !!task.worktree,
   }),
-  // O pull request da tarefa isolada (ADR 0038): publicar é sempre pedido do usuário, com confirmação.
+  // O pull request da tarefa isolada (ADR 0038): publicar é sempre pedido do usuário. Ao abrir, quem confirma é o diálogo
+  // que mostra o texto.
   task({
-    id: "task.pull.publish", full: true, title: "pull.open", icon: GitPullRequestArrowIcon, menu: [2, 5], confirm: () => "pull.openConfirm",
+    id: "task.pull.publish", full: true, title: "pull.open", icon: GitPullRequestArrowIcon, menu: [2, 5],
+    confirm: (ctx) => taskOf(ctx)?.pull ? "pull.updateConfirm" : undefined,
     titleFor: (ctx) => taskOf(ctx)?.pull ? "pull.update" : ctx.surface === "button" ? "pull.open" : "pull.checkAndOpen",
     visible: (task) => canPublish(task),
+  }),
+  // Só no provedor que lê e troca o texto de um PR aberto (`Provider.pulls`).
+  task({
+    id: "task.pull.edit", full: true, title: "pull.edit", icon: PencilLineIcon, menu: [2, 5],
+    visible: (task) => task.pull?.state === "open" && isSettled(task.status) && !!providerOf(task.pull.provider)?.pulls?.edit_text,
   }),
   task({
     id: "task.pull.fix", full: true, title: "pull.fix", icon: WrenchIcon, menu: [2, 6],

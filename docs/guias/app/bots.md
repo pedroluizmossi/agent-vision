@@ -173,7 +173,7 @@ tentativas automáticas, só a última falha dispara, e a cadeia de reenvios abr
 dispara pela tarefa aberta por um bot nem por uma subtarefa, para um bot não abrir outro em laço. Uma execução por
 tarefa, no projeto dela. Só a ação **Rodar** vale.
 
-**Item novo.** Vem da vigia dos work items (`AV_WORK_WATCH_SECS`), que lê os boards do GitHub e do Azure DevOps
+**Item novo.** Vem da vigia dos work items (`AV_WORK_WATCH_SECS`), que lê os boards das fontes
 dos projetos. A primeira leitura de um board depois de ligar o gatilho só registra o que existe, e o que o gatilho
 viu fica gravado: dispara só o item criado depois disso (sem data de criação na fonte, o que ele nunca viu). Um item
 antigo que volta à lista porque outros saíram não dispara. Uma execução por item, no projeto do board (a casa, se o

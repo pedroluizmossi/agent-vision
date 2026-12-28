@@ -736,6 +736,11 @@ pub struct TaskPull {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub checked_at: Option<DateTime<Utc>>,
+    /// O resumo do título e da descrição que saíram daqui por último (`task_pull::fingerprint`): diferente do que está no
+    /// serviço, alguém os editou lá. `None` no PR só vinculado e nos publicados antes de ele ser guardado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub text: Option<String>,
     // Até a primeira publicação pelo daemon, o commit vinculado precisa estar na worktree.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub linked: bool,
@@ -1014,6 +1019,11 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub commented_at: Option<DateTime<Utc>>,
+    /// O plano do agent que o usuário dispensou na conversa, pelo id que o app dá a ele (ADR 0030): um plano novo tem
+    /// outro. Campo do usuário.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub dismissed_plan: Option<String>,
     /// Origem quando o diretório de execução pertence a outra worktree.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

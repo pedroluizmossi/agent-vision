@@ -56,6 +56,12 @@ export interface TurnMetadata {
   errors: string[];
   technical: TechnicalLine[];
   startedAt: string;
+  /** A hora do resultado do turno. */
+  endedAt?: string;
+  /** Havia algo em segundo plano no fim do turno: ainda rodando, ou já acabado sem abrir outro turno. */
+  background?: "running" | "ended";
+  /** O trabalho foi cancelado ou falhou depois do resultado do turno. */
+  interrupted?: true;
   /** Número do turno na conversa: cada pedido ou entrega abre um. */
   number: number;
 }
@@ -127,6 +133,8 @@ export function createTranscript() {
   let pendingWithoutId: ToolCallPart[] = [];
   let decided = false;
   let terminal = false;
+  /** A CLI tem algo em segundo plano agora. */
+  let background = false;
   // A troca só aparece se houver mensagem depois dela: abrir e fechar o terminal sem usar não deixa rastro.
   let shownIn: "terminal" | "app" = "app";
   const touched = new Set<TranscriptMessage>();
@@ -144,6 +152,7 @@ export function createTranscript() {
     pendingWithoutId = [];
     decided = false;
     terminal = false;
+    background = false;
     shownIn = "app";
     touched.clear();
     requests.clear();
@@ -330,8 +339,19 @@ export function createTranscript() {
         if (e.images?.length) message.metadata = { ...message.metadata, toolImages: { ...message.metadata?.toolImages, [toolCallId]: e.images } };
         break;
       }
-      case "result":
-        ensureAssistant(e).meta.outcome = { isError: e.is_error, costUsd: e.cost_usd, durationMs: e.duration_ms, ...(e.stop && { stop: e.stop }) };
+      case "result": {
+        const { meta } = ensureAssistant(e);
+        meta.outcome = { isError: e.is_error, costUsd: e.cost_usd, durationMs: e.duration_ms, ...(e.stop && { stop: e.stop }) };
+        meta.endedAt = e.ts;
+        if (background) meta.background = "running";
+        break;
+      }
+      case "background_tasks":
+        background = e.tasks.length > 0;
+        if (!background && turn?.background) {
+          turn.background = "ended";
+          touched.add(assistant!);
+        }
         break;
       case "error": {
         const { meta } = ensureAssistant(e);
@@ -357,6 +377,11 @@ export function createTranscript() {
         break;
       }
       case "status":
+        if (turn?.outcome && (e.status === "cancelled" || e.status === "failed")) {
+          turn.interrupted = true;
+          touched.add(assistant!);
+        }
+        break;
       case "rate_limit":
       case "context":
       case "partial":

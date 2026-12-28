@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use av_core::integrations::{IntegrationError, ProviderId};
 use av_core::providers::rules::{Registered, register};
-use av_core::providers::{Capability, ItemFeatures, ProviderHost, ProviderInfo, Reply, UrlRules};
+use av_core::providers::{Capability, ItemFeatures, ProviderHost, ProviderInfo, PullFeatures, Reply, UrlRules};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -39,6 +39,7 @@ fn official(text: &str) -> ProviderInfo {
         auto_pulls: true,
         cli: None,
         work_items: provides["work_items"].clone().try_into().unwrap(),
+        pulls: provides.get("pulls").cloned().map(|p| p.try_into().unwrap()).unwrap_or_default(),
         rules: provides.try_into::<UrlRules>().unwrap(),
     }
 }
@@ -73,6 +74,12 @@ impl Fake {
     /// O mesmo provedor com o GitHub desligado pelo usuário.
     pub fn without_github(self) -> Self {
         let list = self.list.iter().cloned().map(|p| ProviderInfo { enabled: p.id != "github", ..p }).collect();
+        Self { list: Arc::new(list), ..self }
+    }
+
+    /// Um provedor que publica, mas não edita o texto.
+    pub fn without_text(self) -> Self {
+        let list = self.list.iter().cloned().map(|p| ProviderInfo { pulls: PullFeatures::default(), ..p }).collect();
         Self { list: Arc::new(list), ..self }
     }
 
@@ -156,6 +163,7 @@ pub fn jira(work_items: ItemFeatures) -> ProviderInfo {
         auto_pulls: false,
         cli: None,
         work_items,
+        pulls: PullFeatures::default(),
         rules: UrlRules::default(),
     }
 }

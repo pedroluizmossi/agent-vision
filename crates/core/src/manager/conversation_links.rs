@@ -11,7 +11,8 @@
 //!   próximo turno. A consulta ao banco já traz só os eventos que podem ter um.
 //! - **Falha do provedor não apaga nada**: o vínculo fica como estava.
 //! - **A consulta não segura o `Manager`** (só um `Weak`): o banco fecha sem esperar o provedor.
-//! - `AV_GITHUB_LINKS=0` desliga a detecção e a vigia; ligar e tirar pelo app continua valendo.
+//! - `AV_CONVERSATION_LINKS=0` desliga a detecção e a vigia; ligar e tirar pelo app continua valendo. O nome antigo,
+//!   `AV_GITHUB_LINKS`, ainda é aceito.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
@@ -32,10 +33,15 @@ const MAX_VIEWS: usize = 30;
 /// A vigia só acompanha conversas com atividade nestes dias.
 const WATCH_DAYS: i64 = 7;
 
-/// Se o daemon liga sozinho os PRs e as issues da conversa. `AV_GITHUB_LINKS=0` desliga.
+/// Se o daemon liga sozinho os PRs e as issues da conversa. `AV_CONVERSATION_LINKS=0` desliga.
 pub fn links_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("AV_GITHUB_LINKS").map_or(true, |v| v.trim() != "0"))
+    *ON.get_or_init(|| enabled_by(|name| std::env::var(name).ok()))
+}
+
+/// [`links_enabled`] sobre qualquer fonte de variáveis (os testes não mexem no ambiente do processo).
+fn enabled_by(get: impl Fn(&str) -> Option<String>) -> bool {
+    super::renamed_var(get, "AV_CONVERSATION_LINKS", "AV_GITHUB_LINKS").is_none_or(|v| v.trim() != "0")
 }
 
 impl Manager {
@@ -235,4 +241,18 @@ async fn view_links(mgr: &Weak<Inner>, providers: &Providers, links: Vec<Convers
         }
     }
     (views, failed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::enabled_by;
+
+    #[test]
+    fn a_deteccao_aceita_a_variavel_com_o_nome_antigo() {
+        let on = |vars: &[(&str, &str)]| enabled_by(|name| vars.iter().find(|(n, _)| *n == name).map(|(_, v)| (*v).into()));
+        assert!(on(&[]) && on(&[("AV_CONVERSATION_LINKS", "1")]));
+        assert!(!on(&[("AV_CONVERSATION_LINKS", "0")]) && !on(&[("AV_GITHUB_LINKS", " 0 ")]));
+        assert!(on(&[("AV_GITHUB_LINKS", "0"), ("AV_CONVERSATION_LINKS", "1")]), "vale o nome novo");
+        assert!(!on(&[("AV_GITHUB_LINKS", "1"), ("AV_CONVERSATION_LINKS", "0")]), "vale o nome novo");
+    }
 }

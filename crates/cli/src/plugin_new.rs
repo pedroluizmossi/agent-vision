@@ -209,9 +209,6 @@ pub fn generate(parent: &Path, id: &str, lang: Lang, contributes: &[Contribution
     if !av_daemon::plugin_dev::valid_id(id) {
         bail!("id inválido: {id} (use ^[a-z][a-z0-9-]{{1,31}}$, como `meu-plugin`)");
     }
-    if id == "github" && contributes.contains(&Contribution::WorkItems) {
-        bail!("um plugin com o id `github` não pode ser fonte de work items (é o id da integração embutida)");
-    }
     if av_daemon::plugin_dev::reserved_id(id) {
         bail!("`{id}` é o id de um plugin que já vem com o app; escolha outro");
     }
@@ -395,8 +392,10 @@ mod tests {
     fn id_invalido_ou_pasta_existente_sao_recusados() {
         let tmp = tempfile::tempdir().unwrap();
         assert!(generate(tmp.path(), "Meu", Lang::Rust, &[]).unwrap_err().to_string().contains("id inválido"));
-        assert!(generate(tmp.path(), "github", Lang::Rust, &[]).is_err());
-        assert!(generate(tmp.path(), "azure-devops", Lang::Python, &[]).unwrap_err().to_string().contains("já vem com o app"));
+        for id in ["github", "azure-devops"] {
+            let refused = generate(tmp.path(), id, Lang::Python, &[Contribution::WorkItems]).unwrap_err().to_string();
+            assert!(refused.contains("já vem com o app"), "{refused}");
+        }
         generate(tmp.path(), "meu", Lang::Rust, &[]).unwrap();
         assert!(generate(tmp.path(), "meu", Lang::Rust, &[]).unwrap_err().to_string().contains("já existe"));
     }

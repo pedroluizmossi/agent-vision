@@ -173,6 +173,21 @@ fn publicar_recusa_o_branch_padrao_e_o_commit_que_nao_esta_no_github() {
     assert!(sent.iter().all(|(verb, _, _)| verb == "GET"), "nada foi gravado");
 }
 
+#[test]
+fn texto_do_pull_request_so_muda_se_ninguem_o_editou() {
+    let net = |verb: &str, _: &str, _: &Value| (200, if verb == "PATCH" { json!({ "title": "Novo", "body": "corpo" }) } else { json!({ "title": "Atual", "body": null }) });
+    let (out, _) = ask(&OFFICIAL, "pulls/text", json!({ "repo": repo(), "number": 5 }), net);
+    assert_eq!(out, json!({ "title": "Atual", "body": "" }));
+    let edit = |expected: Value| ask(&OFFICIAL, "pulls/edit", json!({ "repo": repo(), "number": 5, "title": "Novo", "body": null, "expected": expected }), net);
+    let (out, sent) = edit(json!({ "title": "Atual", "body": "" }));
+    assert_eq!(out, json!({ "title": "Novo", "body": "corpo" }));
+    let (verb, url, body) = sent.last().unwrap();
+    assert_eq!((verb.as_str(), url.as_str(), body), ("PATCH", "https://api.github.com/repos/dono/app/pulls/5", &json!({ "title": "Novo" })), "só o que mudou");
+    let (out, sent) = edit(json!({ "title": "Outro", "body": "" }));
+    assert_eq!(out["error"]["code"], codes::CONFLICT, "{out}");
+    assert!(sent.iter().all(|(verb, _, _)| verb == "GET"));
+}
+
 fn status_repo(total: u64, nodes: Value) -> Value {
     json!({ "nameWithOwner": "dono/app", "url": "https://github.com/dono/app", "pushedAt": null,
         "defaultBranchRef": { "name": "main", "target": { "statusCheckRollup": { "state": "FAILURE", "contexts": { "nodes": [

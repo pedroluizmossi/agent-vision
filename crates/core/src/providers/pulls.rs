@@ -23,6 +23,9 @@ pub const MAX_PULLS: usize = 30;
 /// Quantos checks com falha a tarefa guarda.
 pub const MAX_FAILING: usize = 20;
 const MAX_TITLE_CHARS: usize = 300;
+/// O que se aceita ler para editar. Folgado: o teto de cada serviço é menor.
+const MAX_TITLE_READ: usize = 1_000;
+const MAX_BODY_READ: usize = 200_000;
 const MAX_REF_CHARS: usize = 255;
 /// Issues que um pull request fecha.
 const MAX_CLOSES: usize = 50;
@@ -219,6 +222,35 @@ pub async fn publish(providers: &Providers, repo: &RepoId, request: Publish<'_>)
             .filter(|url| !url.is_empty()).unwrap_or_else(|| untrusted::url(&reply["url"])),
         commit: reply["commit"].as_str().filter(|c| valid_sha(c)).ok_or_else(|| malformed("commit publicado"))?.to_ascii_lowercase(),
     })
+}
+
+/// O título e a descrição de um pull request, como estão no serviço.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct PullWords {
+    pub title: String,
+    pub body: String,
+}
+
+/// O texto volta ao serviço em `expected`, para comparar: não é cortado nem limpo, só recusado se passar do teto.
+fn words(value: &Value) -> Result<PullWords> {
+    let text = |key: &str, max: usize| value[key].as_str().filter(|t| t.chars().count() <= max).map(str::to_owned);
+    Ok(PullWords {
+        title: text("title", MAX_TITLE_READ).ok_or_else(|| malformed("título do pull request"))?,
+        body: text("body", MAX_BODY_READ).ok_or_else(|| malformed("descrição do pull request"))?,
+    })
+}
+
+/// O título e a descrição de agora.
+pub async fn text(providers: &Providers, repo: &RepoId, number: u32) -> Result<PullWords> {
+    words(&providers.call(&repo.provider, Capability::Pulls, "pulls/text", json!({ "repo": repo.value(), "number": number })).await?)
+}
+
+/// Troca o título, a descrição ou os dois. O que não vem fica como está, e o provedor recusa se `seen` não é mais o que
+/// está lá. Devolve como ficou.
+pub async fn edit(providers: &Providers, repo: &RepoId, number: u32, title: Option<&str>, body: Option<&str>, seen: &PullWords) -> Result<PullWords> {
+    let params = json!({ "repo": repo.value(), "number": number, "title": title, "body": body, "expected": seen });
+    words(&providers.call(&repo.provider, Capability::Pulls, "pulls/edit", params).await?)
 }
 
 /// O resumo dos repositórios, na ordem do pedido. O que falhou vem com `error`.

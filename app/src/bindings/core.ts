@@ -2154,7 +2154,7 @@ official: boolean,
  * O assistente, no nível total, abre e atualiza sem o clique o pull request do que ele delegou. É a configuração
  * `auto_pulls` do plugin, e só um oficial a tem: um de fora sempre pede o clique.
  */
-auto_pulls: boolean, cli: ProviderCli | null, work_items: ItemFeatures, rules: UrlRules, };
+auto_pulls: boolean, cli: ProviderCli | null, work_items: ItemFeatures, pulls: PullFeatures, rules: UrlRules, };
 
 /**
  * A CLI que guarda o login do serviço, quando o provedor usa uma.
@@ -2220,6 +2220,36 @@ export type PullChecks = { passed: number, failed: number, pending: number,
  */
 failing: Array<PullCheck>, };
 
+/**
+ * O título e a descrição para revisar: os que sairiam, antes de abrir, ou os que estão no serviço, depois.
+ */
+export type PullDraft = { 
+/**
+ * O PR já aberto. `None`: ainda não há um.
+ */
+number: number | null, title: string, body: string, 
+/**
+ * A descrição veio com o modelo do repositório, que falta preencher.
+ */
+template: boolean, 
+/**
+ * Com o PR aberto, a descrição que a tarefa daria agora.
+ */
+suggested: string | null, };
+
+/**
+ * O que o provedor tem além do básico nos pull requests.
+ */
+export type PullFeatures = { 
+/**
+ * Atende `pulls/text` e `pulls/edit`: ler e trocar o título e a descrição de um pull request aberto.
+ */
+edit_text: boolean, 
+/**
+ * Onde o serviço procura o modelo de descrição no repositório, na ordem. O nome do arquivo vale em qualquer caixa.
+ */
+templates: Array<string>, };
+
 export type PullKept = "local_changes" | "diverged" | "no_upstream" | "busy";
 
 /**
@@ -2247,6 +2277,11 @@ kept: PullKept | null,
  * Commits locais que o remoto não tem e do remoto que faltam aqui, depois da atualização.
  */
 ahead: number, behind: number, };
+
+/**
+ * O título e a descrição de um pull request, como estão no serviço.
+ */
+export type PullWords = { title: string, body: string, };
 
 export type QuestionState = "open" | "answered" | "cancelled";
 
@@ -2995,6 +3030,11 @@ closed_at?: string,
  */
 commented_at?: string, 
 /**
+ * O plano do agent que o usuário dispensou na conversa, pelo id que o app dá a ele (ADR 0030): um plano novo tem
+ * outro. Campo do usuário.
+ */
+dismissed_plan?: string, 
+/**
  * Origem quando o diretório de execução pertence a outra worktree.
  */
 origin_dir?: string, 
@@ -3345,7 +3385,12 @@ base?: string, state: PublishedState,
 /**
  * Os checks do último commit, na última consulta; `None` antes da primeira.
  */
-checks?: PullChecks, published_at: string, checked_at?: string, linked?: boolean, };
+checks?: PullChecks, published_at: string, checked_at?: string, 
+/**
+ * O resumo do título e da descrição que saíram daqui por último (`task_pull::fingerprint`): diferente do que está no
+ * serviço, alguém os editou lá. `None` no PR só vinculado e nos publicados antes de ele ser guardado.
+ */
+text?: string, linked?: boolean, };
 
 /**
  * O que a tarefa mudou em relação ao commit de onde partiu.
