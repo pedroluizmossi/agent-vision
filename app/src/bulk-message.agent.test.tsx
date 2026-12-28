@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { BulkMessage } from "@/components/board/executions/BulkMessage";
@@ -18,7 +19,11 @@ test("Ctrl+Enter repetido manda a mensagem em lote uma vez só", async () => {
   let finish = () => {};
   const send = vi.spyOn(api, "sendMessage").mockImplementation(() => new Promise((resolve) => { finish = () => resolve(task); }));
   const done = vi.fn();
-  render(<Toolbar aria-label="Lote"><BulkMessage tasks={[task]} disabled={false} onDone={done} /></Toolbar>);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Toolbar aria-label="Lote"><BulkMessage tasks={[task]} disabled={false} onDone={done} /></Toolbar>
+    </QueryClientProvider>,
+  );
   fireEvent.click(screen.getByRole("button"));
   const field = await screen.findByRole("textbox", { name: "Mensagem para as tarefas selecionadas" });
   fireEvent.input(field, { target: { value: "rode os testes" } });
