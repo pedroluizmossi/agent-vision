@@ -20,7 +20,8 @@ import { Toggle } from "@ui-sdk/react/toggle";
 import { ChevronRightIcon, CornerDownRightIcon, EllipsisIcon, FolderPlusIcon, FoldersIcon, HandIcon, HourglassIcon, MessageSquareIcon, MessageSquarePlusIcon, PinIcon, PlusIcon, SlidersHorizontalIcon, RotateCwIcon, TagIcon } from "lucide-react";
 import { LocalGitSummary } from "./LocalGitSummary";
 import { SidebarBacklogTree, useSidebarBacklog } from "./SidebarBacklog";
-import { AGENT_LABEL, AGENT_SHORT_LABEL, activeCount, isSettled, type ActiveSession, type AgentKind, type Project, type SessionStats, type Task, type TaskCounts, type TaskStatus, type TaskSummary } from "@/api";
+import { AGENT_LABEL, AGENT_SHORT_LABEL, activeCount, isSettled, succeeded, type ActiveSession, type AgentKind, type Project, type SessionStats, type Task, type TaskCounts, type TaskStatus, type TaskSummary } from "@/api";
+import { awaitsPlan } from "@/lib/assistant";
 import type { ActiveChild } from "@/bindings/core";
 import { useNow } from "@/hooks/use-now";
 import { conversationRoute } from "@/lib/chats";
@@ -766,6 +767,9 @@ function ChatSubtasksToggle({ chat, subtasks, open }: { chat: Task; subtasks: Ta
 const ChatRow = memo(function ChatRow({ chat, current, nested = false }: { chat: Task; current: boolean; nested?: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  // A orquestração sem plano aprovado tem worktree aberta, mas nada para revisar (ADR 0076).
+  const planning = succeeded(chat.status) && awaitsPlan(chat);
+  const state = t(planning ? "orch.noPlan" : `task.status.${chat.status}`);
   return (
     <li className={cx("av-entry relative", nested && "ms-4")}>
       <TaskMenu task={chat}>
@@ -781,8 +785,8 @@ const ChatRow = memo(function ChatRow({ chat, current, nested = false }: { chat:
             title={<><PinnedMark task={chat} />{taskName(chat)}</>}
             extra={<RowState task={chat} />}
             meta={<>
-              <StatusDot status={chat.status} title={t(`task.status.${chat.status}`)} />
-              <span className="sr-only">{t(`task.status.${chat.status}`)}: </span>
+              <StatusDot status={planning ? "waiting" : chat.status} title={state} />
+              <span className="sr-only">{state}: </span>
               <TaskCli task={chat} variant="short" />{" "}
               {/* Fora do chat dela (um filtro o escondeu), a subtarefa diz o que é. */}
               {chat.parent_id && !nested && <SubtaskMark />}{" "}

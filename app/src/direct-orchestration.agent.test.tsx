@@ -63,10 +63,12 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
+let client: QueryClient;
+
 function renderApp(route: string) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter(createMemoryHistory({ initialEntries: [route] }));
-  return render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>);
+  return render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
 }
 
 
@@ -114,6 +116,10 @@ test("com mais de um projeto, orquestrar espera a escolha; sem nenhum, pede um",
 test("a proposta é revista e aprovada na própria conversa, que passa a mostrar a execução", async () => {
   let current = proposal;
   vi.spyOn(api, "assistantActions").mockImplementation(async () => [current]);
+  let task = direct;
+  vi.spyOn(api, "task").mockImplementation(async () => task);
+  vi.spyOn(api, "tasks").mockImplementation(async () => [task]);
+  vi.spyOn(api, "plannedWorkOverview").mockImplementation(async () => ({ items: task === direct ? [] : [item], executions: [], links: [] }));
   const decide = vi.spyOn(api, "decideAssistantAction").mockImplementation(async () => (current = {
     ...proposal, state: "done", decided_by: "user", result: JSON.stringify({ id: chat.id, work_id: item.id, project: "Loja", coordinates: "esta conversa" }) }));
   vi.spyOn(api, "planState").mockResolvedValue(planState(item));
@@ -128,6 +134,11 @@ test("a proposta é revista e aprovada na própria conversa, que passa a mostrar
   expect(plan.getByRole("button", { name: "Aceitar: API" })).toBeTruthy();
   fireEvent.click(plan.getByRole("button", { name: `Aprovar: ${proposal.summary}` }));
   await waitFor(() => expect(decide).toHaveBeenCalledWith(chat.id, proposal.id, true, 0));
+  task = { ...direct, autonomy: "full", turns: 2 };
+  void client.invalidateQueries();
+  // Aprovado, o daemon sobe a autonomia e liga o objetivo à conversa: o estado é o da orquestração, não "para revisar".
+  expect((await screen.findAllByText("1 orquestração em andamento")).length).toBeGreaterThan(0);
+  expect(screen.queryByText("Ainda sem plano aprovado")).toBeNull();
   // O painel é o da própria conversa: nada de link para outra execução.
   fireEvent.click(await plan.findByRole("button", { name: "Login" }));
   expect(await plan.findByRole("button", { name: "Pausar plano" })).toBeTruthy();
