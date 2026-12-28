@@ -91,7 +91,8 @@ E escolha:
 
 O merge **não mexe em nada** quando:
 
-- a tarefa não alterou nenhum arquivo;
+- a tarefa não alterou nenhum arquivo (menos a entrega de um [plano isolado](../guias/app/backlog.md#verificação-integrada),
+  que encerra como integrada);
 - o projeto está com o `HEAD` destacado (faça checkout de uma branch antes);
 - há conflito entre a branch da tarefa e a do projeto (a mensagem lista os arquivos; peça ao agent para
   atualizar a branch, continuando a conversa, ou resolva pelo terminal);

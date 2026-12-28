@@ -212,7 +212,15 @@ impl Manager {
             let summary: String = summary.chars().take(72).collect();
             // Antes de a worktree sair, e o histórico dela junto.
             git::settle_start(&mut wt);
-            let commit = git::merge_checked(&wt, &summary, expected.as_deref())?;
+            // Só a entrega de um plano isolado tem carimbo: sem mudanças, ela já está integrada. Fora dele, o merge recusa.
+            let unchanged = match &expected {
+                Some(key) => git::unchanged(&wt, key)?,
+                None => None,
+            };
+            let commit = match unchanged {
+                Some(start) => start,
+                None => git::merge_checked(&wt, &summary, expected.as_deref())?,
+            };
             wt.commit = Some(commit.to_string());
             wt.state = WorktreeState::Merged;
             Ok(cleaned(wt))
@@ -235,9 +243,19 @@ impl Manager {
         .await
     }
 
-    /// Joga fora a worktree e a branch da tarefa.
+    /// Joga fora a worktree e a branch da tarefa. A entrega sem mudanças de um plano isolado, que o merge aceitaria,
+    /// encerra como integrada: não há trabalho a perder, e a descartada prenderia o item do plano.
     pub async fn discard_worktree(&self, id: Uuid) -> Result<Task> {
-        self.with_worktree(id, |_, mut wt| {
+        let manager = self.clone();
+        self.with_worktree(id, move |task, mut wt| {
+            let unchanged = manager.plan_merge_stamp(task).ok().flatten()
+                .and_then(|key| git::unchanged(&wt, &key).ok().flatten());
+            if let Some(start) = unchanged {
+                git::settle_start(&mut wt);
+                wt.commit = Some(start.to_string());
+                wt.state = WorktreeState::Merged;
+                return Ok(cleaned(wt));
+            }
             wt.state = WorktreeState::Discarded;
             Ok(cleaned(wt))
         })

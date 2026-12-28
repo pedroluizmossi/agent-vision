@@ -88,7 +88,7 @@ Cancela uma subtarefa em execução (e as que ela delegou).
 
 ### `merge`
 
-Leva o trabalho de uma subtarefa isolada e parada para a sua pasta e encerra a worktree dela. Recusa se houver conflito com mudanças locais.
+Leva o trabalho de uma subtarefa isolada e parada para a sua pasta e encerra a worktree dela. Recusa se houver conflito com mudanças locais. A entrega sem alterações de um plano isolado encerra como integrada, sem commit.
 
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|

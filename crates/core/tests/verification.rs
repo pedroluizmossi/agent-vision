@@ -417,3 +417,128 @@ async fn tarefa_comum_recebe_o_resultado_da_suite_como_aviso() {
 
     assert_eq!(m.set_project_check(project, Some("go".into()), Some("sobra".into())).unwrap().check_command, None);
 }
+
+/// Um plano isolado com uma tarefa de verificação que declarou a entrega sem mudar nenhum arquivo.
+struct Untouched {
+    s: Scene,
+    project: Uuid,
+    feature: Uuid,
+    item: Uuid,
+    lead: Uuid,
+    child: av_core::Task,
+}
+
+impl Untouched {
+    async fn new(review_required: bool) -> Self {
+        let s = Scene::new();
+        s.git();
+        let m = &s.mgr;
+        let project = m.add_project(s.dir.path().join("cwd").to_str().unwrap(), None).unwrap().id;
+        let create = |kind, title: &str, parent_id, review_required| {
+            m.create_work_item(project, kind, WorkFields {
+                title: title.into(),
+                criteria: vec!["conferido".into()],
+                parent_id,
+                review_required,
+                integration_required: kind == WorkKind::Task,
+                ..Default::default()
+            }).unwrap().id
+        };
+        let feature = create(WorkKind::Feature, "Plano", None, false);
+        let item = create(WorkKind::Task, "Verificar a integração", Some(feature), review_required);
+        let lead = m.submit_with(
+            TaskSpec { isolated: true, ..s.spec("pai") },
+            SubmitOptions { work_id: Some(feature), ..Default::default() },
+        ).unwrap().0.id;
+        s.opened(lead).await;
+        let child = m.delegate(lead, Delegation {
+            work_item: Some(item), isolated: Some(true), ..delegation("conferir tudo")
+        }).unwrap().id;
+        s.opened(child).await;
+        let token = m.issue_task_token_for_tests(child);
+        m.report_work(child, &token, None, Some(vec!["os testes passaram".into()])).unwrap();
+        s.go("conferir");
+        let child = s.until(child, |t| t.status.is_settled()).await;
+        assert_eq!(m.work_item(project, item).unwrap().blocked, Some(av_core::work::WorkBlock::PendingMerge));
+        Self { s, project, feature, item, lead, child }
+    }
+
+    /// O HEAD da worktree da coordenação, para onde a entrega vai.
+    fn head(&self) -> String {
+        let repo = git2::Repository::open(&self.child.worktree.as_ref().unwrap().repo).unwrap();
+        repo.head().unwrap().peel_to_commit().unwrap().id().to_string()
+    }
+
+    /// A worktree encerrou como integrada sem commit novo, o item foi aceito e o plano encerra.
+    async fn closes(&self, closed: av_core::Task, before: String) {
+        let m = &self.s.mgr;
+        let wt = closed.worktree.unwrap();
+        assert_eq!((wt.state, wt.commit), (av_core::WorktreeState::Merged, Some(before.clone())));
+        assert_eq!(self.head(), before, "nenhum commit novo na coordenação");
+        let item = m.work_item(self.project, self.item).unwrap();
+        assert_eq!((item.status, item.integrated), (WorkStatus::Accepted, true));
+        self.s.go("pai");
+        self.s.until(self.lead, |t| t.status.is_settled()).await;
+        assert_eq!(m.work_item(self.project, self.feature).unwrap().status, WorkStatus::InReview);
+        let feature = m.transition_work_item(self.project, self.feature, WorkAction::Accept, false).unwrap();
+        assert_eq!(feature.status, WorkStatus::Accepted);
+    }
+}
+
+/// A tarefa que só confere (#268): não há o que mesclar, e o merge a encerra como integrada em vez de prender o plano.
+#[tokio::test]
+async fn entrega_sem_alteracoes_encerra_integrada_no_merge() {
+    let plan = Untouched::new(false).await;
+    let m = &plan.s.mgr;
+    let before = plan.head();
+    // O que mudou depois da declaração continua barrando.
+    let extra = Path::new(plan.child.run_dir()).join("extra");
+    std::fs::write(&extra, "x").unwrap();
+    let refused = m.merge_worktree(plan.child.id).await.unwrap_err().to_string();
+    assert!(refused.contains("a entrega mudou"), "{refused}");
+    std::fs::remove_file(extra).unwrap();
+    let merged = m.merge_worktree(plan.child.id).await.unwrap();
+    plan.closes(merged, before).await;
+}
+
+#[tokio::test]
+async fn descartar_entrega_sem_alteracoes_tambem_libera_o_plano() {
+    let plan = Untouched::new(false).await;
+    let before = plan.head();
+    let closed = plan.s.mgr.discard_worktree(plan.child.id).await.unwrap();
+    plan.closes(closed, before).await;
+}
+
+/// Sem alterações, a revisão exigida e o conteúdo declarado valem do mesmo jeito.
+#[tokio::test]
+async fn entrega_sem_alteracoes_ainda_exige_a_revisao() {
+    let plan = Untouched::new(true).await;
+    let m = &plan.s.mgr;
+    let refused = m.merge_worktree(plan.child.id).await.unwrap_err().to_string();
+    assert!(refused.contains("delegate(review)"), "{refused}");
+    // Nem o descarte dispensa a revisão: a worktree sai como descartada, e o item continua preso.
+    let closed = m.discard_worktree(plan.child.id).await.unwrap();
+    assert_eq!(closed.worktree.unwrap().state, av_core::WorktreeState::Discarded);
+    assert_eq!(m.work_item(plan.project, plan.item).unwrap().blocked, Some(av_core::work::WorkBlock::PendingMerge));
+}
+
+#[tokio::test]
+async fn descartar_entrega_com_alteracoes_nao_a_integra() {
+    let plan = Untouched::new(false).await;
+    std::fs::write(Path::new(plan.child.run_dir()).join("extra"), "x").unwrap();
+    let closed = plan.s.mgr.discard_worktree(plan.child.id).await.unwrap();
+    assert_eq!(closed.worktree.unwrap().state, av_core::WorktreeState::Discarded);
+}
+
+#[tokio::test]
+async fn fora_de_um_plano_o_merge_vazio_continua_recusado() {
+    let s = Scene::new();
+    s.git();
+    let id = s.mgr.submit(TaskSpec { isolated: true, ..s.spec("solta") }).unwrap().id;
+    s.opened(id).await;
+    s.go("solta");
+    s.until(id, |t| t.status.is_settled()).await;
+    let refused = s.mgr.merge_worktree(id).await.unwrap_err().to_string();
+    assert!(refused.contains("não alterou nenhum arquivo"), "{refused}");
+    assert_eq!(s.mgr.get_task(id).unwrap().worktree.unwrap().state, av_core::WorktreeState::Active);
+}

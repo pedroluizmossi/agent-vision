@@ -788,6 +788,15 @@ pub(crate) fn merge_checked(wt: &TaskWorktree, summary: &str, expected: Option<&
     Ok(theirs_id)
 }
 
+/// O commit de partida, se a worktree não mudou nada: `expected` (de [`snapshot`]) é ele com a própria árvore, a pasta
+/// continua assim e o destino já o tem. Sem saber a base, ou com ela fora do destino, `None`: quem decide é o merge.
+pub(crate) fn unchanged(wt: &TaskWorktree, expected: &str) -> Result<Option<Oid>, GitError> {
+    let Ok(start) = start_point(wt) else { return Ok(None) };
+    let tree = Repository::open(&wt.path)?.find_commit(start)?.tree_id();
+    let same = expected == format!("{start}:{tree}") && snapshot(&wt.path)? == expected;
+    Ok((same && contains_commit(&wt.repo, &start.to_string())?).then_some(start))
+}
+
 /// Grava num commit da branch da worktree o que está solto nela.
 pub(crate) fn commit_work(wt: &TaskWorktree, message: &str) -> Result<(), GitError> {
     commit_all(&Repository::open(&wt.path)?, message, None).map(drop)

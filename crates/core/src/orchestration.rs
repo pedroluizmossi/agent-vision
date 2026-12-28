@@ -173,7 +173,8 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "merge",
         doc: "Leva o trabalho de uma subtarefa isolada e parada para a sua pasta e encerra a \
-              worktree dela. Recusa se houver conflito com mudanças locais.",
+              worktree dela. Recusa se houver conflito com mudanças locais. A entrega sem alterações de um plano \
+              isolado encerra como integrada, sem commit.",
         params: &[ID],
     },
     Tool {
