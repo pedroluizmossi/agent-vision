@@ -1,5 +1,6 @@
 //! Recebe o JSON dos hooks das CLIs, extrai somente identidade, diretório e, no `stop`, quantos subagents
-//! seguem em segundo plano (só a contagem), e notifica o daemon local. Prazo curto, sem stdout e sem iniciar o daemon: uma falha não altera o turno do agent.
+//! seguem em segundo plano (só a contagem), e notifica o daemon local. Prazo curto, sem stdout (fora o `{}` que o
+//! Antigravity espera) e sem iniciar o daemon: uma falha não altera o turno do agent.
 
 use std::io::Read;
 use std::net::SocketAddr;
@@ -19,7 +20,11 @@ pub enum Event {
 
 #[derive(serde::Deserialize)]
 struct HookInput {
+    #[serde(alias = "conversationId")]
     session_id: String,
+    /// No Antigravity, a conversa de quem a abriu: num subagent, outra que não a dele.
+    #[serde(rename = "rootConversationId")]
+    root: Option<String>,
     cwd: Option<String>,
     source: Option<String>,
     /// Qualquer JSON: um formato diferente do esperado só zera a contagem.
@@ -28,6 +33,11 @@ struct HookInput {
 }
 
 impl HookInput {
+    /// O sinal é de um subagent, que não é uma sessão do terminal: só o Antigravity chama os hooks nele.
+    fn child(&self) -> bool {
+        self.root.as_ref().is_some_and(|root| !root.is_empty() && *root != self.session_id)
+    }
+
     /// Quantos subagents ainda rodam. Comandos em segundo plano (`shell`) e os demais tipos não contam.
     fn background_subagents(&self) -> Option<u32> {
         let tasks = self.background_tasks.as_array()?;
@@ -37,6 +47,9 @@ impl HookInput {
 }
 
 pub async fn forward(addr: &str, agent: AgentKind, event: Event, db: &Path) {
+    if agent == AgentKind::Agy {
+        println!("{{}}");
+    }
     if std::env::var_os(av_core::adapters::TASK_ENV).is_some() {
         return;
     }
@@ -45,6 +58,9 @@ pub async fn forward(addr: &str, agent: AgentKind, event: Event, db: &Path) {
         return;
     }
     let Ok(input) = serde_json::from_reader::<_, HookInput>(std::io::stdin().lock().take(1024 * 1024)) else { return };
+    if input.child() {
+        return;
+    }
     // Claude Code e Codex também enviam SessionStart no meio de um turno ao compactar.
     if matches!(event, Event::Start) && input.source.as_deref() == Some("compact") {
         return;
@@ -113,6 +129,18 @@ mod tests {
         }
         assert_eq!(tasks(r#"[null, 1, "x", [], {}, {"type":7,"status":[]}, {"type":"subagent"},
             {"type":"subagent","status":"running"}]"#), Some(1));
+    }
+
+    #[test]
+    fn hook_do_antigravity_traz_a_conversa_e_o_do_subagent_fica_de_fora() {
+        // Campos do `agy` 1.6.4, na tela interativa.
+        let read = |id: &str| serde_json::from_str::<HookInput>(&format!(
+            r#"{{"conversationId":"{id}","rootConversationId":"c1","cwd":"/p","hookEventName":"Stop","fullyIdle":false,"error":""}}"#
+        )).unwrap();
+        let main = read("c1");
+        assert_eq!((main.session_id.as_str(), main.cwd.as_deref(), main.child()), ("c1", Some("/p"), false));
+        assert!(read("c2").child());
+        assert!(!serde_json::from_str::<HookInput>(r#"{"session_id":"s","cwd":"/p"}"#).unwrap().child());
     }
 
     #[test]

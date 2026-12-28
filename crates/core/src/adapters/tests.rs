@@ -1144,6 +1144,17 @@ mod agy {
         assert_eq!(state.tally.unknown.get("step_update/plan_update"), Some(&1), "passo de tipo novo aparece no formato dos logs");
         let agy = of(AgentKind::Agy);
         assert_eq!(agy.parse_stderr(r#"AGY_ERROR: {"message":"falha do modelo"}"#.into()), EventKind::Error { message: "falha do modelo".into() });
+        // A linha real do 1.6.4 com a conexão cortada: o motivo, e não o JSON, e a marca de que vale repetir.
+        let cut = r#"AGY_ERROR: {"short_error":"request failed: unexpected EOF","status":"UNKNOWN","error_code":2,"code_kind":"grpc","retryable":true,"error_id":"8ad5-9"}"#;
+        assert_eq!(agy.parse_stderr(cut.into()), EventKind::Error { message: "request failed: unexpected EOF (tentar de novo pode resolver)".into() });
+        let classify = |message: &str, status, code, retryable| crate::model::FailureKind::classify(&agy_failure(message, status, code, retryable));
+        use crate::model::FailureKind::*;
+        assert_eq!(classify("falhou", Some("UNAVAILABLE"), Some(503), Some(true)), Some(Network));
+        assert_eq!(classify("falhou", None, Some(14), None), Some(Network), "o hub só manda o código");
+        assert_eq!(classify("falhou", None, Some(8), None), Some(RateLimit));
+        assert_eq!(classify("falhou", Some("UNAUTHENTICATED"), Some(16), Some(false)), Some(Auth));
+        assert_eq!(classify("network issue: x509", None, Some(2), Some(false)), None, "repetir não resolve");
+        assert_eq!(agy_failure("falhou", None, Some(2), None), "falhou");
         assert_eq!(agy.parse_stderr("AGY_ERROR: sem json".into()), EventKind::Error { message: "sem json".into() });
         assert!(matches!(agy.parse_stderr("aviso".into()), EventKind::Stderr { .. }));
     }

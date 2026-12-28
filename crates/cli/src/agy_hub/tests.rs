@@ -80,6 +80,30 @@ fn turno_simples_vira_texto_parcial_resposta_e_uso_por_modelo() {
 }
 
 #[test]
+fn raciocinio_sai_aos_pedacos_e_fecha_antes_da_resposta() {
+    let mut t = translator(false, false);
+    t.sending(Sent::Turn);
+    t.update(MAIN, &running(&[(0, user())]));
+    let thinks = |status: &str, thought: &str, text: &str| {
+        let mut step = says(status, text);
+        step["plannerResponse"]["thinking"] = json!(thought);
+        step
+    };
+    let mut read = |step: Value| -> Vec<(String, String)> {
+        lines(&t.update(MAIN, &running(&[(1, step)]))).iter().map(|l| {
+            let l = &l["step_update"];
+            (l["step_type"].as_str().unwrap().to_owned(), l["text"].as_str().or(l["text_delta"].as_str()).unwrap_or_default().to_owned())
+        }).collect()
+    };
+    let line = |kind: &str, text: &str| (kind.to_owned(), text.to_owned());
+    assert_eq!(read(thinks("GENERATING", "Vou", "")), [line("agent_thinking", "Vou")]);
+    assert_eq!(read(thinks("GENERATING", "Vou ler", "")), [line("agent_thinking", " ler")]);
+    assert_eq!(read(thinks("GENERATING", "Vou ler", "")), []);
+    assert_eq!(read(thinks("GENERATING", "Vou ler", "o")), [line("agent_thinking", "Vou ler"), line("agent_response", "o")]);
+    assert_eq!(read(thinks("DONE", "Vou ler", "ok")), [line("agent_response", "ok")]);
+}
+
+#[test]
 fn conversa_retomada_nao_repete_o_que_ja_estava_nela() {
     let mut t = Translator::new(MAIN.into(), false, false, HashMap::new());
     assert!(t.update(MAIN, &state("IDLE", true, &[(0, user()), (1, says("DONE", "antiga"))])).is_empty());

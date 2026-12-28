@@ -31,6 +31,8 @@ valem `full`.
   ferramentas MCP no modo sem terminal. O servidor chega pela pasta `<dados>/agy-mcp` (`--add-dir`), cujo
   `.agents/mcp_config.json` abre a ponte stdio `av mcp task`; o endereço e o token da tarefa ficam só no ambiente
   (`AV_MCP_URL` e `AV_MCP_TOKEN`). Sem o `av` no `PATH` do daemon, a tarefa roda sem o MCP.
+  Ao continuar a tarefa no terminal, se você ligou o `Shared Server` no `/config` do `agy`, o agent-vision passa `--no-server`: o
+  servidor compartilhado não recebe esse ambiente, e as ferramentas ficariam sem o token.
 - No **Codex**, ao retomar uma sessão (`exec resume`, que não aceita `-s`), a sandbox do `read-only` vai por config:
   `-c sandbox_mode="read-only"`.
 - O **Claude Code** recusa o `full` quando roda como root no Linux: rode o daemon com um usuário comum.

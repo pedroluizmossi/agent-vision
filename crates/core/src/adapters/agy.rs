@@ -1,4 +1,4 @@
-//! Google Antigravity (CLI `agy`, conferido com a 1.5.30).
+//! Google Antigravity (CLI `agy`, conferido com a 1.6.4).
 //!
 //! - **Prompt pelo stdin**, uma mensagem `{"event":"user","message":{"content":...}}` com `--input-format
 //!   stream-json` (o `-p` exige o prompt no argv). A CLI não aceita imagem no stdin (`only "text"`): os anexos vão
@@ -21,7 +21,7 @@
 //! foi conferido no Windows.
 
 use super::*;
-use crate::model::{Autonomy, Cumulative, LimitStatus, PlanItem, PlanStatus, StopReason};
+use crate::model::{Autonomy, Cumulative, FINAL_MARK, LimitStatus, PlanItem, PlanStatus, RETRYABLE_MARK, StopReason};
 
 pub(super) struct Agy;
 
@@ -69,6 +69,9 @@ impl Adapter for Agy {
     fn interactive_tools(&self, o: &Orchestration) -> (Vec<String>, Vec<(String, String)>) {
         let Some((mut args, env)) = mcp_args(o) else { return Default::default() };
         args.extend(["--settings".into(), settings(Vec::new(), Vec::new(), true)]);
+        if user_settings().is_some_and(|s| shares_server(&s)) {
+            args.push("--no-server".into());
+        }
         (args, env)
     }
 
@@ -169,13 +172,44 @@ fn parse_json_payload(output: &str) -> Option<Value> {
 
 const ERROR_PREFIX: &str = "AGY_ERROR:";
 
-/// A mensagem de um `AGY_ERROR`: o `message` do JSON (direto ou em `error`), ou o texto inteiro.
+/// A mensagem de um `AGY_ERROR`: o `short_error` do JSON (ou `message`, direto ou em `error`) com o código e se vale
+/// repetir, ou o texto inteiro.
 fn stderr_error(rest: &str) -> String {
     let v: Value = serde_json::from_str(rest).unwrap_or(Value::Null);
-    [&v["message"], &v["error"]["message"], &v["error"]]
+    [&v["short_error"], &v["message"], &v["error"]["message"], &v["error"]]
         .into_iter()
         .find_map(|m| m.as_str().filter(|m| !m.trim().is_empty()))
-        .map_or_else(|| rest.to_owned(), str::to_owned)
+        .map_or_else(|| rest.to_owned(), |m| failure_text(m, v["status"].as_str(), v["error_code"].as_u64(), v["retryable"].as_bool()))
+}
+
+/// O texto de uma falha com o que a CLI sabe dela: o estado (`status`, ou o do código gRPC ou HTTP) e se repetir resolve,
+/// nas marcas que `FailureKind::classify` lê. Sem `retryable` (o hub não o manda), só as falhas passageiras do servidor contam.
+pub fn failure_text(message: &str, status: Option<&str>, code: Option<u64>, retryable: Option<bool>) -> String {
+    let known = match code {
+        Some(4 | 504) => Some("DEADLINE_EXCEEDED"),
+        Some(8 | 429) => Some("RESOURCE_EXHAUSTED"),
+        Some(14 | 502 | 503) => Some("UNAVAILABLE"),
+        Some(16 | 401) => Some("UNAUTHENTICATED"),
+        Some(13 | 500) => Some("INTERNAL"),
+        _ => None,
+    };
+    let status = status.filter(|s| !s.is_empty() && *s != "UNKNOWN").or(known);
+    let retryable = retryable.or_else(|| matches!(status, Some("DEADLINE_EXCEEDED" | "UNAVAILABLE")).then_some(true));
+    let mark = retryable.map(|yes| if yes { RETRYABLE_MARK } else { FINAL_MARK });
+    let details: Vec<&str> = status.filter(|s| !message.contains(s)).into_iter().chain(mark).collect();
+    if details.is_empty() { message.to_owned() } else { format!("{message} ({})", details.join("; ")) }
+}
+
+/// O `settings.json` do usuário no `agy`.
+fn user_settings() -> Option<Value> {
+    serde_json::from_slice(&std::fs::read(crate::sessions::agy_home()?.join("settings.json")).ok()?).ok()
+}
+
+/// O usuário ligou o servidor compartilhado (`sharedServer`, 1.6.0). Nele a CLI do terminal usa um processo que não herda o
+/// ambiente dela, e o MCP da tarefa ficaria sem o token (conferido com o 1.6.4). O `--no-server` só vai nesse caso: uma versão
+/// anterior o recusaria.
+fn shares_server(settings: &Value) -> bool {
+    settings["sharedServer"].as_str().is_some_and(|mode| mode != "off")
 }
 
 /// Tipos da saída `stream-json` do Antigravity que não viram evento (`event` ou `step_update/<step_type>`).
@@ -533,6 +567,20 @@ fn parse_agy(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                     out.push(EventKind::Compacted { trigger: Some(crate::model::CompactTrigger::Auto), before: None, after: None, duration_ms: None });
                 }
                 Some("checkpoint") => {}
+                // Uma chamada ao modelo falhou, sem o motivo (1.6.4): a CLI tenta de novo por minutos, ou o `result` vem logo
+                // atrás. A ponte manda `retry`, com a tentativa.
+                Some("error_message") => {
+                    out.push(EventKind::Retry { attempt: None, max: None, delay_ms: None, reason: None });
+                }
+                // O raciocínio, que só a ponte manda: em pedaços, e inteiro quando a resposta começa.
+                Some("agent_thinking") => {
+                    if done {
+                        state.partial = None;
+                        push_text(&mut out, step["text"].as_str(), true);
+                    } else {
+                        out.extend(state.push_partial(true, step["text_delta"].as_str()));
+                    }
+                }
                 // A resposta chega em pedaços (`text_delta`) e fecha com `state: DONE`, que traz o uso do passo.
                 Some("agent_response") => {
                     let partial = state.push_partial(false, step["text_delta"].as_str());
@@ -644,6 +692,24 @@ fn parse_agy(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
 #[cfg(test)]
 mod live_state_tests {
     use super::*;
+
+    #[test]
+    fn raciocinio_da_ponte_sai_aos_pedacos_e_inteiro_antes_da_resposta() {
+        let mut state = ParseState::default();
+        let mut read = |step: &str| read_live_line(&format!(r#"{{"event":"step_update","step_update":{{"step_index":2,{step}}}}}"#), &mut state).events;
+        let partial = |thinking, text: &str| vec![EventKind::Partial { thinking, text: text.into() }];
+        assert_eq!(read(r#""step_type":"agent_thinking","state":"ACTIVE","text_delta":"Vou ""#), partial(true, "Vou "));
+        assert_eq!(read(r#""step_type":"agent_thinking","state":"ACTIVE","text_delta":"ler""#), partial(true, "Vou ler"));
+        assert_eq!(read(r#""step_type":"agent_thinking","state":"DONE","text":"Vou ler.""#), vec![EventKind::Thinking { text: "Vou ler.".into() }]);
+        assert_eq!(read(r#""step_type":"agent_response","state":"ACTIVE","text_delta":"6""#), partial(false, "6"));
+        assert_eq!(read(r#""step_type":"agent_response","state":"DONE","text":"6""#), vec![EventKind::Message { text: "6".into() }]);
+    }
+
+    #[test]
+    fn servidor_compartilhado_so_conta_ligado() {
+        assert!(shares_server(&json!({ "sharedServer": "attach" })) && shares_server(&json!({ "sharedServer": "auto-start" })));
+        assert!(!shares_server(&json!({ "sharedServer": "off" })) && !shares_server(&json!({})));
+    }
 
     #[test]
     fn result_limpa_passo_e_parcial_para_o_turno_seguinte_na_sessao_viva() {

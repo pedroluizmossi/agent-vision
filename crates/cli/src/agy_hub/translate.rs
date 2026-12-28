@@ -47,6 +47,8 @@ struct Conversation {
     shown: HashMap<u64, String>,
     /// O texto já mandado do passo de resposta em andamento.
     text: HashMap<u64, String>,
+    /// O raciocínio já mandado do passo em andamento; `None`: já saiu inteiro.
+    thinking: HashMap<u64, Option<String>>,
     /// O pedido já respondido ou entregue de cada passo que espera.
     asked: HashMap<u64, Value>,
     /// A falha do subagent, se nada veio depois dela.
@@ -522,6 +524,7 @@ impl Translator {
             // O modelo respondeu: a falha de antes foi superada.
             self.error = None;
         }
+        self.thought(index, step, done || !full.is_empty(), acts);
         let mut line = json!({ "step_index": index, "step_type": "agent_response", "state": if done { "DONE" } else { "ACTIVE" } });
         if done {
             line["text"] = json!(full);
@@ -538,6 +541,26 @@ impl Translator {
                 Some("") | None => return,
                 Some(delta) => line["text_delta"] = json!(delta),
             }
+        }
+        acts.push(self.step_line(line));
+    }
+
+    /// O raciocínio do passo, que o hub manda inteiro a cada estado (`plannerResponse.thinking`, conferido com o 1.6.4). Ele
+    /// acaba quando a resposta começa ou o passo fecha (`over`), e sai antes dela.
+    fn thought(&mut self, index: u64, step: &Value, over: bool, acts: &mut Vec<Act>) {
+        let Some(full) = text(&step["plannerResponse"]["thinking"]) else { return };
+        let id = self.id.clone();
+        let shown = self.conversation(&id).thinking.entry(index).or_insert_with(|| Some(String::new()));
+        let Some(before) = shown else { return };
+        let mut line = json!({ "step_index": index, "step_type": "agent_thinking", "state": if over { "DONE" } else { "ACTIVE" } });
+        if over {
+            line["text"] = json!(full);
+            *shown = None;
+        } else {
+            let delta = full.strip_prefix(before.as_str()).filter(|d| !d.is_empty()).map(str::to_owned);
+            *before = full;
+            let Some(delta) = delta else { return };
+            line["text_delta"] = json!(delta);
         }
         acts.push(self.step_line(line));
     }
@@ -574,7 +597,8 @@ impl Translator {
         }
         let message = &step["errorMessage"];
         let message = if message.is_object() { message } else { step };
-        let reason = error_text(&message["error"]);
+        let error = &message["error"];
+        let reason = av_core::adapters::agy_failure(&error_text(error), None, error["errorCode"].as_u64(), None);
         if conversation != self.id {
             // Fica com o subagent: vira o resultado da chamada que o abriu, se ele não se recuperar.
             self.conversation(conversation).error = Some(reason);

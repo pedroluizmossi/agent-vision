@@ -141,6 +141,10 @@ pub struct PresetUsage {
 /// Início da mensagem de erro de quem passou do tempo máximo (reconhecida por `FailureKind::classify`).
 pub const TIMEOUT_MARK: &str = "tempo máximo de";
 
+/// Numa falha, o provedor disse que repetir pode resolver, ou que não resolve (reconhecidas por `FailureKind::classify`).
+pub const RETRYABLE_MARK: &str = "tentar de novo pode resolver";
+pub const FINAL_MARK: &str = "tentar de novo não resolve";
+
 /// Causa provável de uma falha, reconhecida no texto de erro da CLI.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
@@ -177,11 +181,14 @@ impl FailureKind {
         } else if context {
             // Antes de limite e login: a mensagem de contexto cita a contagem de tokens, que pode ter `429` dentro.
             Some(Self::Context)
-        } else if has(&["rate limit", "rate_limit", "ratelimit", "too many requests", "usage limit", "quota", "overloaded", "limit reached", "limit will reset"]) || code("429") {
+        } else if has(&["rate limit", "rate_limit", "ratelimit", "too many requests", "usage limit", "quota", "overloaded", "limit reached", "limit will reset", "resource_exhausted"]) || code("429") {
             Some(Self::RateLimit)
-        } else if has(&["not logged in", "please log in", "please run /login", "unauthorized", "invalid api key", "invalid_api_key", "authentication", "login required"]) || code("401") {
+        } else if has(&["not logged in", "please log in", "please run /login", "unauthorized", "invalid api key", "invalid_api_key", "authentication", "login required", "unauthenticated"]) || code("401") {
             Some(Self::Auth)
-        } else if has(&["econnrefused", "enotfound", "network", "connection refused", "connection reset", "fetch failed", "timed out", "getaddrinfo", "dns error"]) {
+        } else if text.contains(FINAL_MARK) {
+            // Um certificado recusado também cita a rede, mas repetir dá no mesmo.
+            None
+        } else if text.contains(RETRYABLE_MARK) || has(&["econnrefused", "enotfound", "network", "connection refused", "connection reset", "fetch failed", "timed out", "getaddrinfo", "dns error", "unexpected eof"]) {
             Some(Self::Network)
         } else {
             None

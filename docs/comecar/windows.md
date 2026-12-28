@@ -87,6 +87,6 @@ encerra também os descendentes, rode `cargo test --locked -p av-core --test pro
 
 - O [resultado que o agent recebe](../guias/app/terminais.md#o-agent-recebe-o-resultado) de um comando da conversa não foi conferido no
   Windows com o PowerShell. No `cmd` ele não existe: o comando aparece sempre como **rodando**, sem código nem saída.
-- O **Antigravity** (`agy`) não foi conferido no Windows: invocação, sessão viva (`av agy-hub`), ponte do MCP (`av mcp task`), sessões
+- O **Antigravity** (`agy`) não foi conferido no Windows: invocação, sessão viva (`av agy-hub`), hooks de sessão, ponte do MCP (`av mcp task`), sessões
   locais e login seguem o que vale no Linux, sem teste ali. O terminal de uma tarefa dele também não segue uma
   conversa nova aberta dentro da CLI.

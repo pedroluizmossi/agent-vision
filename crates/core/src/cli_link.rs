@@ -209,8 +209,7 @@ pub fn status(places: &Places, programs: &dyn Fn(AgentKind) -> Option<PathBuf>) 
                 command_found: found(agy.as_ref()),
                 skill: skill(AgentKind::Agy),
                 skill_path: skill_path(AgentKind::Agy),
-                // PENDENTE (Antigravity): o `hooks.json` do `agy` tem outro formato; os hooks de sessão ainda não vão.
-                session_hooks: None,
+                session_hooks: Some(crate::cli_hooks::installed(places, AgentKind::Agy)),
             }
         },
     ]

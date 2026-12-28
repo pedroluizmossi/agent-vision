@@ -1,7 +1,10 @@
 //! Instala os hooks opcionais de sessão nas CLIs do usuário. Preserva os hooks de terceiros.
 //!
-//! No Windows o Codex chama o av pelo PowerShell com argumentos codificados. Claude Code e Oh My Pi
+//! No Windows o Codex e o Antigravity chamam o av pelo PowerShell com argumentos codificados. Claude Code e Oh My Pi
 //! usam argumentos separados, sem shell.
+//!
+//! O `hooks.json` do Antigravity tem outro formato (conferido com o 1.6.4): um grupo com nome por dono, e o nosso é
+//! [`AGY_GROUP`]. Ele não avisa quando a sessão fecha, e o `PreInvocation` sai a cada chamada ao modelo.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -20,6 +23,9 @@ const EVENTS: &[(&str, &str)] = &[
     ("Stop", "stop"),
     ("SessionEnd", "end"),
 ];
+
+const AGY_GROUP: &str = "agent-vision";
+const AGY_EVENTS: &[(&str, &str)] = &[("SessionStart", "start"), ("PreInvocation", "prompt"), ("Stop", "stop")];
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -45,15 +51,14 @@ pub struct SessionSignal {
 /// Teto da contagem de [`SessionSignal::background_subagents`], que vem de fora.
 pub const BACKGROUND_LIMIT: u32 = 999;
 
-/// Onde ficam os hooks da CLI; `None` na que ainda não os recebe.
-fn path(places: &Places, agent: AgentKind) -> Option<PathBuf> {
-    Some(match agent {
+/// Onde ficam os hooks da CLI.
+fn path(places: &Places, agent: AgentKind) -> PathBuf {
+    match agent {
         AgentKind::ClaudeCode => places.claude_skills.with_file_name("settings.json"),
         AgentKind::Codex => places.codex_config.with_file_name("hooks.json"),
         AgentKind::Omp => places.omp_mcp.with_file_name("extensions").join("agent-vision-session.ts"),
-        // PENDENTE (Antigravity): o `agy` 1.5.30 não tem hooks de sessão conferidos.
-        AgentKind::Agy => return None,
-    })
+        AgentKind::Agy => places.agy_mcp.with_file_name("hooks.json"),
+    }
 }
 
 /// Hook nosso: o comando com o carimbo no fim ou, na forma `args` (Claude Code no Windows), o `session-hook`
@@ -72,12 +77,16 @@ fn owned(hook: &Value) -> bool {
 const CLAUDE_ARGS: bool = cfg!(windows);
 
 pub fn installed(places: &Places, agent: AgentKind) -> bool {
-    let Some(path) = path(places, agent) else { return false };
-    let Ok(file) = std::fs::read_to_string(path) else { return false };
+    let Ok(file) = std::fs::read_to_string(path(places, agent)) else { return false };
     if agent == AgentKind::Omp {
         return file.starts_with(OMP_STAMP);
     }
     let Ok(doc) = serde_json::from_str::<Value>(&file) else { return false };
+    if agent == AgentKind::Agy {
+        let group = &doc[AGY_GROUP];
+        return group["enabled"] != false
+            && AGY_EVENTS.iter().all(|(event, _)| group[event].as_array().into_iter().flatten().any(owned));
+    }
     EVENTS.iter().all(|(event, _)| {
         doc["hooks"][event].as_array().into_iter().flatten().any(|group| {
             group["hooks"].as_array().into_iter().flatten().any(owned)
@@ -91,13 +100,20 @@ fn quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
+/// O comando do hook como uma linha do shell da CLI, com o carimbo que [`owned`] reconhece.
+fn command_line(agent: AgentKind, kind: &str, av: &str, addr: &str, db: &str) -> String {
+    #[cfg(windows)]
+    {
+        use crate::shell::{ps_data, windows_hook};
+        windows_hook("session-hook", &format!("& {} --addr {} session-hook {} {kind} {}",
+            ps_data(av), ps_data(addr), agent.as_str(), ps_data(db)))
+    }
+    #[cfg(not(windows))]
+    format!("{} --addr {} session-hook {} {kind} {}{STAMP}", quote(av), quote(addr), agent.as_str(), quote(db))
+}
+
 pub fn set(places: &Places, agent: AgentKind, target: Option<(&Path, &str, &Path)>) -> anyhow::Result<()> {
-    let Some(path) = path(places, agent) else {
-        if target.is_none() {
-            return Ok(());
-        }
-        bail!("os hooks de sessão ainda não existem para {}", agent.label());
-    };
+    let path = path(places, agent);
     let old = match path.symlink_metadata() {
         Ok(meta) if meta.is_file() && !meta.is_symlink() => Some(std::fs::read_to_string(&path)?),
         Ok(_) => bail!("{} não é um arquivo regular", path.display()),
@@ -126,6 +142,18 @@ pub fn set(places: &Places, agent: AgentKind, target: Option<(&Path, &str, &Path
     let mut doc = old.as_deref().map(serde_json::from_str).transpose()?.unwrap_or_else(|| json!({}));
     let original = doc.clone();
     let root = doc.as_object_mut().context("a configuração da CLI precisa ser um objeto")?;
+    if agent == AgentKind::Agy {
+        root.remove(AGY_GROUP);
+        if let Some((av, addr, db)) = target {
+            let (av, db) = (av.to_str().context("caminho do av inválido")?, db.to_str().context("caminho do banco inválido")?);
+            let group: serde_json::Map<String, Value> = AGY_EVENTS.iter().map(|(event, kind)| {
+                let hook = json!({ "type": "command", "command": command_line(agent, kind, av, addr, db), "timeout": 2 });
+                ((*event).to_owned(), json!([hook]))
+            }).collect();
+            root.insert(AGY_GROUP.to_owned(), Value::Object(group));
+        }
+        return save(&path, old.as_deref(), &original, &doc);
+    }
     if target.is_none() && !root.contains_key("hooks") {
         return Ok(());
     }
@@ -151,15 +179,7 @@ pub fn set(places: &Places, agent: AgentKind, target: Option<(&Path, &str, &Path
                 let args = ["--addr", addr, "session-hook", agent.as_str(), kind, db];
                 json!({ "type": "command", "command": av, "args": args, "timeout": 1 })
             } else {
-                #[cfg(windows)]
-                let command = {
-                    use crate::shell::{ps_data, windows_hook};
-                    windows_hook("session-hook", &format!("& {} --addr {} session-hook {} {kind} {}",
-                        ps_data(av), ps_data(addr), agent.as_str(), ps_data(db)))
-                };
-                #[cfg(not(windows))]
-                let command = format!("{} --addr {} session-hook {} {kind} {}{STAMP}", quote(av), quote(addr), agent.as_str(), quote(db));
-                json!({ "type": "command", "command": command, "timeout": 1 })
+                json!({ "type": "command", "command": command_line(agent, kind, av, addr, db), "timeout": 1 })
             };
             groups.push(json!({ "hooks": [hook] }));
         }
@@ -170,11 +190,16 @@ pub fn set(places: &Places, agent: AgentKind, target: Option<(&Path, &str, &Path
     if hooks.is_empty() {
         root.remove("hooks");
     }
+    save(&path, old.as_deref(), &original, &doc)
+}
+
+/// Grava o documento se ele mudou, com a versão anterior ao lado.
+fn save(path: &Path, old: Option<&str>, original: &Value, doc: &Value) -> anyhow::Result<()> {
     if doc != original {
         if let Some(old) = old {
             write_atomic(&path.with_extension("json.av-hooks-backup"), old.as_bytes())?;
         }
-        write_atomic(&path, &serde_json::to_vec_pretty(&doc)?)?;
+        write_atomic(path, &serde_json::to_vec_pretty(doc)?)?;
     }
     Ok(())
 }
@@ -227,7 +252,7 @@ cat
     }
 
     #[test]
-    fn hooks_de_sessao_instalam_e_removem_nas_tres_clis() {
+    fn hooks_de_sessao_instalam_e_removem_nas_quatro_clis() {
         let dir = tempfile::tempdir().unwrap();
         let places = Places::new(dir.path(), None, &dir.path().join("codex"), &dir.path().join("omp"));
         let foreign = json!({
@@ -238,10 +263,7 @@ cat
         });
         let target = Some((Path::new("/tmp/av com 'aspas'"), "127.0.0.1:7317", Path::new("/tmp/av.db")));
         for agent in AgentKind::ALL {
-            let Some(path) = path(&places, agent) else {
-                assert!(set(&places, agent, target).is_err());
-                continue;
-            };
+            let path = path(&places, agent);
             if agent != AgentKind::Omp {
                 write_atomic(&path, &serde_json::to_vec(&foreign).unwrap()).unwrap();
             }
@@ -251,6 +273,16 @@ cat
             let first = std::fs::read(&path).unwrap();
             set(&places, agent, target).unwrap();
             assert_eq!(std::fs::read(&path).unwrap(), first);
+            if agent == AgentKind::Agy {
+                // O formato dele: um grupo por dono, e desligá-lo à mão desliga os eventos.
+                let mut doc: Value = serde_json::from_slice(&first).unwrap();
+                assert_eq!(doc["hooks"], foreign["hooks"]);
+                assert!(doc["agent-vision"]["PreInvocation"][0]["command"].is_string() && doc["agent-vision"]["SessionEnd"].is_null());
+                doc["agent-vision"]["enabled"] = json!(false);
+                write_atomic(&path, &serde_json::to_vec(&doc).unwrap()).unwrap();
+                assert!(!installed(&places, agent));
+                set(&places, agent, target).unwrap();
+            }
             set(&places, agent, None).unwrap();
             assert!(!installed(&places, agent));
             if agent == AgentKind::Omp {

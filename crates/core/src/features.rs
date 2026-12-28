@@ -326,7 +326,7 @@ fn agy(feature: Feature) -> Answer {
         | Feature::RewindConversation
         | Feature::ForkConversation => YES,
         Feature::Plan => answer(Native, "O agent às vezes monta o plano sozinho; o daemon o orienta a usar `update_steps` em trabalho com várias etapas."),
-        Feature::PartialThinking => answer(Unknown, "O raciocínio não aparece na conversa. A CLI informa só quantos tokens ele usou."),
+        Feature::PartialThinking => answer(Native, "Só com a sessão viva. Abrindo a CLI a cada mensagem, ela informa só quantos tokens ele usou. Conferido com a 1.6.4."),
         Feature::Retry => answer(
             Native,
             "A CLI diz a tentativa e o motivo, não o máximo nem a hora da próxima. Conferido com a conexão cortada; um erro do \
@@ -334,7 +334,11 @@ fn agy(feature: Feature) -> Answer {
         ),
         Feature::CompactionLimit => answer(Adapted, "Na sessão viva, vai em cada mensagem ao hub, que ignora a `AGY_CLI_AUTO_COMPACT_OVERRIDE`. Conferido com a 1.6.4."),
         Feature::Subagents => answer(Adapted, "Nas tarefas e nos chats. Conferido com a 1.6.4. Nas sessões abertas no terminal, não."),
-        Feature::TerminalState => answer(Missing, "A ponte só vê as conversas que ela mesma abre."),
+        Feature::TerminalState => answer(
+            Adapted,
+            "A CLI não avisa quando a sessão fecha: ela some do mural quando o último sinal expira. O fim do turno com subagents \
+             trabalhando aparece como **Aguardando prompt**. Conferido com a 1.6.4.",
+        ),
         Feature::SideQuestion => answer(Adapted, "A pergunta vai a uma cópia só leitura da conversa, apagada no fim."),
         Feature::RewindFiles => answer(Native, "Voltam os arquivos que as ferramentas de edição da CLI mudaram ou criaram, inteiros: uma edição sua neles desde então se perde. O que um comando mudou fica."),
         Feature::SlashCommands => answer(Native, "Os da CLI (`/plan`, `/goal`...) e as skills, só com a sessão viva. O `/compact` não funciona por mensagem e fica de fora."),

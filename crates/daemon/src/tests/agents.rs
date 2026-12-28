@@ -81,7 +81,7 @@ async fn sessao_continua_em_outra_cli_com_o_historico_nas_instrucoes() {
 }
 
 #[tokio::test]
-async fn hooks_de_sessao_atualizam_o_mural_das_tres_clis() {
+async fn hooks_de_sessao_atualizam_o_mural_das_quatro_clis() {
     let dir = tempfile::tempdir().unwrap();
     let project = dir.path().join("projeto");
     let other = dir.path().join("projeto-fora");
@@ -95,7 +95,7 @@ async fn hooks_de_sessao_atualizam_o_mural_das_tres_clis() {
     });
     manager.add_project(project.to_str().unwrap(), None).unwrap();
     let app = router(manager.clone(), &Config::for_tests());
-    for agent in av_core::AgentKind::ALL.into_iter().filter(|a| *a != av_core::AgentKind::Agy) {
+    for agent in av_core::AgentKind::ALL {
         let id = format!("sessao-{}", agent.as_str());
         let signal = |event, cwd: &std::path::Path| {
             Some(json!({ "agent": agent, "event": event, "cwd": cwd, "session_id": id }))

@@ -60,7 +60,7 @@ uma mensagem e outra da mesma tarefa.
 | Recurso | Claude Code | Codex | Oh My Pi | Antigravity |
 | --- | --- | --- | --- | --- |
 | Resposta aparece enquanto é escrita | Sim | Sim | Sim | Sim |
-| Raciocínio aparece enquanto é escrito | Sim | Falta fazer (1) | Sim | Não levantado (2) |
+| Raciocínio aparece enquanto é escrito | Sim | Falta fazer (1) | Sim | Sim (2) |
 | Ferramenta aparece ao começar | Sim | Sim | Sim | Sim |
 | Plano do agent | Sim (3) | Sim (4) | Sim (5) | Sim (6) |
 | Mensagem no meio do turno (**Enviar agora**) | Sim | Sim | Sim | Sim |
@@ -76,7 +76,7 @@ uma mensagem e outra da mesma tarefa.
 | Ferramentas do agent-vision em só leitura | Sim | Sim | Sim | Sim |
 | Conferir o login | Sim | Sim | Não (18) | Sim |
 | Subagents da CLI: estado e conversa de cada um | Sim (19) | Sim (20) | Sim (21) | Adaptado (22) |
-| Estado das sessões do terminal | Sim | Sim | Sim | Não (23) |
+| Estado das sessões do terminal | Sim | Sim | Sim | Adaptado (23) |
 | Ver quais servidores MCP do usuário conectaram | Sim | Sim | Não (24) | Sim |
 | Pergunta paralela, sem parar o trabalho | Sim | Adaptado (25) | Adaptado (26) | Adaptado (27) |
 | Voltar a conversa a uma mensagem | Sim | Sim | Adaptado (28) | Sim |
@@ -89,7 +89,7 @@ uma mensagem e outra da mesma tarefa.
 | Parar só um comando em segundo plano | Sim | Sim | Não (46) | Sim |
 
 1. **Codex: Raciocínio aparece enquanto é escrito.** O resumo do raciocínio aparece inteiro, quando acaba. Os pedaços chegam em `item/reasoning/summaryTextDelta`.
-2. **Antigravity: Raciocínio aparece enquanto é escrito.** O raciocínio não aparece na conversa. A CLI informa só quantos tokens ele usou.
+2. **Antigravity: Raciocínio aparece enquanto é escrito.** Só com a sessão viva. Abrindo a CLI a cada mensagem, ela informa só quantos tokens ele usou. Conferido com a 1.6.4.
 3. **Claude Code: Plano do agent.** Pela ferramenta `update_plan` do agent-vision, sempre carregada: a da CLI fica atrás de uma busca que o agent não faz sozinho (conferido com a 2.1.358). Tarefa só leitura não a recebe.
 4. **Codex: Plano do agent.** A ferramenta `update_plan` vem desligada na 0.179.0; o daemon a liga e orienta o agent a usá-la em trabalho com várias etapas. Conferido só até o pedido ao provedor, sem uma resposta real do modelo.
 5. **Oh My Pi: Plano do agent.** O daemon orienta o agent a usar a ferramenta `todo` em trabalho com várias etapas; no teste, ele não montou o plano sem a orientação.
@@ -110,7 +110,7 @@ uma mensagem e outra da mesma tarefa.
 20. **Codex: Subagents da CLI: estado e conversa de cada um.** Nas sessões do terminal, com registros reais. Nas tarefas e nos chats, pelo esquema do `app-server` 0.179.0 e com registros de teste: falta conferir com uma execução real.
 21. **Oh My Pi: Subagents da CLI: estado e conversa de cada um.** Nas tarefas, nos chats e nas sessões do terminal. Conferido com a 19.8.6.
 22. **Antigravity: Subagents da CLI: estado e conversa de cada um.** Nas tarefas e nos chats. Conferido com a 1.6.4. Nas sessões abertas no terminal, não.
-23. **Antigravity: Estado das sessões do terminal.** A ponte só vê as conversas que ela mesma abre.
+23. **Antigravity: Estado das sessões do terminal.** A CLI não avisa quando a sessão fecha: ela some do mural quando o último sinal expira. O fim do turno com subagents trabalhando aparece como **Aguardando prompt**. Conferido com a 1.6.4.
 24. **Oh My Pi: Ver quais servidores MCP do usuário conectaram.** A CLI diz quais servidores estão ligados, não se eles conectaram.
 25. **Codex: Pergunta paralela, sem parar o trabalho.** A pergunta vai a uma cópia só leitura da conversa, que não é gravada.
 26. **Oh My Pi: Pergunta paralela, sem parar o trabalho.** A pergunta vai a outro processo, só leitura, sobre uma cópia temporária da sessão. É a mais demorada.

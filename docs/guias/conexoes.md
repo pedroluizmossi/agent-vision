@@ -216,7 +216,7 @@ Ligar uma CLI só acontece a pedido seu (o comando acima ou **Conectar minhas CL
   em que há o que tirar.
 - **Codex:** `codex mcp add agent-vision -- <av> mcp`.
 - **Antigravity:** `agy mcp add agent-vision -- <av> mcp`, que grava no `~/.gemini/config/mcp_config.json` (lido
-  para mostrar o estado). Os hooks de sessão ainda não chegam a ele.
+  para mostrar o estado).
 - **Oh My Pi**, que não tem esse comando: o daemon acrescenta só a entrada `agent-vision` ao
   `~/.omp/agent/mcp.json`, guardando o arquivo anterior em `mcp.json.av-backup`.
 
@@ -231,7 +231,8 @@ reconhece a tarefa por uma marca que o daemon põe em toda CLI de agent, no ambi
 processo acima.
 
 A mesma seção permite instalar e remover os [eventos de sessão do Mural](app/ao-vivo.md#estado-das-sessões-do-terminal)
-por CLI. O Claude Code usa `settings.json`, o Codex usa `hooks.json`, e o Oh My Pi recebe uma extensão na
+por CLI. O Claude Code usa `settings.json`, o Codex usa `hooks.json`, o
+Antigravity usa o grupo `agent-vision` de `~/.gemini/config/hooks.json`, e o Oh My Pi recebe uma extensão na
 pasta `extensions`; no Claude Code, em cada conta. As entradas de outros hooks são preservadas. Ao editar um JSON existente, a versão
 anterior fica ao lado com o sufixo `.av-hooks-backup`.
 

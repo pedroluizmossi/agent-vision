@@ -36,12 +36,13 @@ mantém enquanto chegam mensagens. O alfinete fixa a tarefa ou sessão enquanto 
 ## Estado das sessões do terminal
 
 Em **Configurações → Conexões → Ligar as CLIs**, ative **Eventos de sessão** por CLI para o Claude Code,
-Codex ou Oh My Pi (também disponível em Sistema). Abra uma nova sessão no terminal depois da instalação.
-Se o Codex pedir confirmação, revise e autorize o hook em `/hooks`. No Windows, o hook do Codex
-usa o Windows PowerShell. Os hooks do Claude Code e do Oh My Pi abrem o AV diretamente.
+Codex, Oh My Pi ou Antigravity (também disponível em Sistema). Abra uma nova sessão no terminal depois da instalação.
+Se o Codex pedir confirmação, revise e autorize o hook em `/hooks`. No Windows, os hooks do Codex e do
+Antigravity usam o Windows PowerShell (o do Antigravity não foi testado lá). Os hooks do Claude Code e do Oh My Pi abrem o AV diretamente.
 
 Com eventos, uma sessão de projeto cadastrado aparece na abertura e passa por **Em execução**,
-**Aguardando prompt** e **Encerrada** de acordo com o ciclo da CLI. Se um evento se perder ou a CLI fechar
+**Aguardando prompt** e **Encerrada** de acordo com o ciclo da CLI. No Antigravity, a sessão aparece na primeira
+mensagem, e não há aviso de encerramento. Se um evento se perder ou a CLI fechar
 abruptamente, o estado do hook expira em 30 minutos e o Mural volta a usar a atividade recente do histórico.
 **Aguardando prompt** deixa de valer quando o histórico da sessão, ou de um subagente dela, é gravado mais
 de 5 segundos depois do sinal: o aviso do turno seguinte pode ter se perdido, e o app não supõe que ela está
@@ -65,7 +66,7 @@ enquanto eles acabam, só no fim do próximo turno. Quando um subagent acaba, a 
   depois do sinal e sem evento do hook, o apaga, como em **Aguardando prompt**.
 - Os 30 minutos contam da última gravação de um subagent: um subagent longo que segue gravando mantém o estado.
   Um que fique mais de 30 minutos sem gravar nada (um comando longo, por exemplo) deixa o estado expirar.
-- Só o Claude Code informa isso, e foi verificado na versão 2.1.332 em `claude -p`. No Codex, no Oh My Pi e em
+- Só o Claude Code informa isso, e foi verificado na versão 2.1.332 em `claude -p`. No Codex, no Oh My Pi, no Antigravity e em
   versões do Claude Code que não informem, o fim do turno continua sendo **Aguardando prompt**.
 - Só subagents contam. Um comando Bash em segundo plano (que o Claude Code informa como `shell`) não muda o
   estado, e a sessão aparece como **Aguardando prompt**.
