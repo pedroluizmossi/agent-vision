@@ -16,6 +16,8 @@ import { colorResolver, currentAppearance, subscribeAppearance } from "@/lib/app
 import { useUserSettings } from "@/lib/settings-context";
 import { cx } from "@/lib/cx";
 import { handleTerminalKey } from "@/lib/terminal-keys";
+import { registerTerminal, TERMINAL_SCOPE } from "@/lib/terminal-target";
+import { TerminalSearch } from "./TerminalSearch";
 import { terminalsQuery, useCloseTerminal, useOpenTerminal } from "@/lib/terminals";
 
 
@@ -104,7 +106,7 @@ function TerminalView({ terminal }: { terminal: TerminalInfo }) {
             </Button>
           </div>
         </header>
-        <TerminalScreen onTerminal={setTerm} key={appearance} id={terminal.id} label={label} onExit={setExitCode} />
+        <TerminalScreen onTerminal={setTerm} key={appearance} id={terminal.id} agent={terminal.agent != null} label={label} onExit={setExitCode} />
       </TerminalMenu>
     </section>
   );
@@ -140,12 +142,16 @@ export interface TerminalLink {
  * A tela do xterm ligada a um WebSocket no protocolo dos terminais do daemon. Por padrão, o de um
  * terminal (`id`); `url` aponta para outro fluxo no mesmo protocolo (o log de um serviço), e
  * `queryKey` é a lista revalidada quando o fluxo acaba ou cai. Só o log dos serviços usa os extras:
+ * `searchable` (liga a API do xterm que a busca usa para marcar as ocorrências; os terminais sempre a têm),
  * `links` (trechos clicáveis de cada linha, como stack traces), `onTerminal` (o xterm aberto, para a
- * busca), `searchable` (liga a API do xterm que a busca usa para marcar as ocorrências) e `transform`
- * (cria, ao montar, quem transforma a saída antes do xterm). Sem `transform`, os bytes vão direto.
+ * busca) e `transform` (cria, ao montar, quem transforma a saída antes do xterm). Sem `transform`, os bytes vão direto.
+ *
+ * Um terminal (sem `url`) tem as próprias teclas: a busca e o limpar do catálogo (`terminal.*`) e, com `agent` (a TUI
+ * de um agent), Shift+Enter para quebrar a linha.
  */
 export function TerminalScreen({
   id,
+  agent = false,
   label,
   onExit,
   url,
@@ -157,6 +163,7 @@ export function TerminalScreen({
   transform,
 }: {
   id: string;
+  agent?: boolean;
   label: string;
   onExit: (code: number) => void;
   url?: string;
@@ -173,6 +180,11 @@ export function TerminalScreen({
   const qc = useQueryClient();
   const [error, setError] = useState<string>();
   const termRef = useRef<Terminal>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const [opened, setOpened] = useState<Terminal>();
+  const [searching, setSearching] = useState(false);
+  const search = useRef<HTMLInputElement>(null);
+  const interactive = !url;
   const settings = useUserSettings();
   const fullBleed = settings.terminalFullBleed;
   const gpu = settings.terminalGpu;
@@ -181,8 +193,21 @@ export function TerminalScreen({
   const shouldFocus = useEffectEvent(() => autoFocus);
   const linkFinder = useEffectEvent(() => links);
   const findLinks = useEffectEvent((line: string) => links?.(line) ?? []);
-  const announce = useEffectEvent((term: Terminal | undefined) => onTerminal?.(term));
-  const proposedApi = useEffectEvent(() => searchable);
+  const announce = useEffectEvent((term: Terminal | undefined) => {
+    setOpened(term);
+    onTerminal?.(term);
+  });
+  const proposedApi = useEffectEvent(() => searchable || interactive);
+  const isAgent = useEffectEvent(() => agent);
+  const copy = useEffectEvent(async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (e) {
+      toast.error(t("terminal.copyError"), { description: String(e) });
+      return false;
+    }
+  });
   const makeTransform = useEffectEvent((write: (text: string) => void) => transform?.(write));
   const updateLabels = useEffectEvent(() => {
     termRef.current?.element?.setAttribute("aria-label", label);
@@ -190,6 +215,25 @@ export function TerminalScreen({
   });
 
   useEffect(() => updateLabels(), [label, inputLabel]);
+
+  useEffect(() => {
+    if (!interactive || !root.current) return;
+    return registerTerminal(root.current, {
+      find: () => {
+        setSearching(true);
+        requestAnimationFrame(() => {
+          search.current?.focus();
+          search.current?.select();
+        });
+      },
+      // Uma TUI (a do agent ou um editor) redesenha por cima do que ela acha que está na tela: apagar por baixo a
+      // deixaria quebrada até o próximo redimensionamento.
+      clear: () => {
+        const term = termRef.current;
+        if (term && !isAgent() && term.buffer.active.type === "normal") term.clear();
+      },
+    });
+  }, [interactive]);
 
   useEffect(() => {
     const el = host.current!;
@@ -291,9 +335,9 @@ export function TerminalScreen({
         }
         announce(term);
         opened.attachCustomKeyEventHandler((event) => handleTerminalKey(event, opened, {
-          copy: (text) => {
-            void navigator.clipboard?.writeText(text).catch(() => {});
-          },
+          copy,
+          // ESC + Enter (o Alt+Enter dos terminais) quebra a linha nas TUIs dos agents.
+          newline: !url && isAgent() ? () => opened.input("\x1b\r") : undefined,
           // Logs de serviço usam `url` e são só leitura: não colam no fluxo.
           paste: url ? undefined : () => {
             void navigator.clipboard?.readText().then(
@@ -336,10 +380,27 @@ export function TerminalScreen({
   }
   // O FitAddon mede o pai da tela, por isso o espaçamento fica acima dele.
   return (
-    <div className={cx("min-h-0 min-w-0 overflow-hidden", !fullBleed && "px-3 py-2")}>
+    <div
+      ref={root}
+      data-scope={interactive ? TERMINAL_SCOPE : undefined}
+      className={cx("flex min-h-0 min-w-0 flex-col overflow-hidden", !fullBleed && "px-3 py-2")}
+    >
+      {interactive && searching && (
+        <div className={cx("shrink-0", fullBleed ? "px-2 py-1" : "pb-2")}>
+          <TerminalSearch
+            label={t("terminal.find")}
+            term={opened}
+            inputRef={search}
+            onClose={() => {
+              setSearching(false);
+              termRef.current?.focus();
+            }}
+          />
+        </div>
+      )}
       <div
         ref={box}
-        className={cx("size-full overflow-hidden p-2", !fullBleed && "rounded-lg")}
+        className={cx("min-h-0 w-full flex-1 overflow-hidden p-2", !fullBleed && "rounded-lg")}
       >
         <div ref={host} aria-label={label} className="size-full" />
       </div>

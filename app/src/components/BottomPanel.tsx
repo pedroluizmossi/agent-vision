@@ -333,6 +333,7 @@ function TerminalTab({ tabId, terminalId }: { tabId: string; terminalId: string 
         )}
         <TerminalScreen onTerminal={setTerm}
           id={terminal.id}
+          agent={terminal.agent != null}
           label={terminal.agent ? t("terminal.title", { agent: AGENT_LABEL[terminal.agent] }) : t("terminal.shellTitle")}
           onExit={setExitCode}
         />

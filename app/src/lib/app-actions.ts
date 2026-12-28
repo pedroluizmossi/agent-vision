@@ -56,6 +56,7 @@ import {
 import { dndUntil, nextMorning, setDnd } from "@/lib/dnd";
 import { defineActions, runAction, type ActionContext, type ActionDef } from "@/lib/actions";
 import { panel } from "@/lib/bottom-panel";
+import { TERMINAL_SCOPE, terminalAt } from "@/lib/terminal-target";
 import { toolWindows } from "@/lib/tool-windows";
 import { TASK_ACTIONS } from "@/lib/actions/tasks";
 import { SESSION_ACTIONS } from "@/lib/actions/sessions";
@@ -570,6 +571,37 @@ export const APP_ACTIONS: ActionDef[] = [
     allowIn: id === "services.find" ? ["terminal", "input"] : ["terminal"],
     palette: false,
   })),
+  // Só com o foco num terminal. Ctrl+F e Ctrl+K puros são do shell e das TUIs.
+  {
+    id: "terminal.find",
+    title: "terminal.find",
+    icon: SearchIcon,
+    category: "terminal",
+    keys: ["mod+shift+f"],
+    scope: TERMINAL_SCOPE,
+    allowIn: ["terminal", "input"],
+    palette: false,
+    run: (ctx) => {
+      const terminal = terminalAt(ctx.event?.target);
+      if (!terminal) return false;
+      terminal.find();
+    },
+  },
+  {
+    id: "terminal.clear",
+    title: "terminal.clear",
+    icon: XIcon,
+    category: "terminal",
+    keys: ["mod+shift+k"],
+    scope: TERMINAL_SCOPE,
+    allowIn: ["terminal"],
+    palette: false,
+    run: (ctx) => {
+      const terminal = terminalAt(ctx.event?.target);
+      if (!terminal) return false;
+      terminal.clear();
+    },
+  },
   ...(
     [
       ["board.down", "shortcuts.boardDown", ["j", "arrowdown"]],

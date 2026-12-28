@@ -13,12 +13,13 @@ import { formatBinding, GLOBAL_SCOPE } from "@/lib/keymap";
 // O vitest roda com a raiz em `app/`.
 const PATH = "../docs/referencia/atalhos.md";
 
-const CATEGORIES: ActionCategory[] = ["go", "view", "window", "tasks", "services", "help", "board"];
+const CATEGORIES: ActionCategory[] = ["go", "view", "window", "tasks", "services", "terminal", "help", "board"];
 
 const SCOPES: Record<string, string> = {
   [GLOBAL_SCOPE]: "Valem no app todo, com o foco fora de campos de texto, do editor e do terminal (a não ser onde a coluna **Também com o foco em** diz o contrário).",
   board: "Valem na tela do quadro (`#/board`).",
   "tool:services": "Valem com o foco na janela **Serviços** e agem no serviço escolhido nela.",
+  terminal: "Valem com o foco num terminal (a tela dele ou a aba do painel) e agem nele. Copiar, colar e quebrar linha estão em [Terminais](../guias/app/terminais.md#atalhos-no-terminal).",
   conversation: "Valem com o foco no campo de uma conversa (tela da tarefa, painel de chats, conversa do projeto).",
 };
 
@@ -26,6 +27,7 @@ const SCOPE_TITLES: Record<string, string> = {
   [GLOBAL_SCOPE]: "Globais",
   board: "Quadro",
   "tool:services": "Janela Serviços",
+  terminal: "Terminal",
   conversation: "Campo da conversa",
 };
 

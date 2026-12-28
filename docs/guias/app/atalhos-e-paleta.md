@@ -47,7 +47,7 @@ quadro, em [Quadro](quadro.md#teclado).
 ## Mudar as teclas
 
 **Configurações → Atalhos** lista todas as ações, agrupadas (Ir para, Exibição, Janelas de ferramentas,
-Tarefas, Ajuda, No quadro, Janela Serviços), com uma busca por ação ou tecla.
+Tarefas, Ajuda, No quadro, Janela Serviços, No terminal), com uma busca por ação ou tecla.
 
 - **Mudar** grava a tecla pressionada: um acorde com modificador, como `Ctrl+Shift+B`, ou duas teclas
   soltas em sequência, como `G B`. Esc cancela a gravação.

@@ -62,6 +62,14 @@ O terminal é renderizado com [xterm.js](https://xtermjs.org) e o addon WebGL.
 
 - **Copiar seleção:** `Ctrl+Shift+C`, `Ctrl+Insert`, ou `Ctrl+C` quando há texto selecionado (que copia e limpa a seleção; sem seleção, `Ctrl+C` envia `SIGINT` normalmente).
 - **Colar:** `Ctrl+Shift+V`, `Shift+Insert` ou `Ctrl+V` (também disponível no menu de clique direito).
+- **Quebrar a linha sem enviar:** `Shift+Enter`, no terminal de um agent. Num shell, inclusive com a CLI de um agent aberta à mão
+  nele, `Shift+Enter` continua sendo `Enter`.
+- **Buscar:** `Ctrl+Shift+F`, ou **Buscar no terminal** no menu de clique direito. `Enter` vai à próxima ocorrência, `Shift+Enter`
+  à anterior e `Esc` fecha. O `Ctrl+F` continua indo para o programa.
+- **Limpar:** `Ctrl+Shift+K`, num shell. Apaga o que está na tela do app, não o histórico do daemon, que volta ao reconectar. No
+  terminal de um agent ou com um programa de tela cheia aberto (`vim`, `less`), a tecla não faz nada, para não estragar o desenho.
+
+Buscar e limpar podem mudar de tecla em **Configurações → Atalhos**; as outras são fixas.
 
 ## Aparência
 

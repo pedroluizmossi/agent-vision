@@ -99,6 +99,15 @@ Escopo `conversation`. Valem com o foco no campo de uma conversa (tela da tarefa
 | Parar o turno do agent (no campo da conversa) | `Esc` | Tarefas | campo de texto | não | `conversation.stop` |
 | Alternar a autonomia da próxima mensagem entre total e somente leitura (no campo da conversa) | `Alt+M` | Tarefas | campo de texto | não | `conversation.cycleMode` |
 
+## Terminal
+
+Escopo `terminal`. Valem com o foco num terminal (a tela dele ou a aba do painel) e agem nele. Copiar, colar e quebrar linha estão em [Terminais](../guias/app/terminais.md#atalhos-no-terminal).
+
+| Ação | Teclas padrão | Grupo | Também com o foco em | Na paleta | Id |
+|---|---|---|---|---|---|
+| Buscar no terminal | `Ctrl+Shift+F` | No terminal | terminal, campo de texto | não | `terminal.find` |
+| Limpar terminal | `Ctrl+Shift+K` | No terminal | terminal | não | `terminal.clear` |
+
 ## Janela Serviços
 
 Escopo `tool:services`. Valem com o foco na janela **Serviços** e agem no serviço escolhido nela.

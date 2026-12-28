@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Menu, MenuContent, MenuContextTrigger, MenuItem } from "@ui-sdk/react/menu";
 import { toast } from "@ui-sdk/react/toast";
 import { defineControl } from "@/lib/control-actions";
+import { terminalAt } from "@/lib/terminal-target";
 import { copyText } from "./ActionMenu";
 
 const reopenAction = defineControl("terminal.reopen", "terminal.reopen");
@@ -40,6 +41,8 @@ export function TerminalMenu({ term, cwd, exited, restart, reopening, end, closi
       <MenuItem onSelect={() => selection && copyText(selection)} disabled={!selection}>{t("contextMenu.selection")}</MenuItem>
       <MenuItem onSelect={() => copyText(cwd)}>{t("sidebar.copyPath")}</MenuItem>
       <MenuItem onSelect={paste} disabled={!term || exited} data-agent-confirm={t("terminal.paste")}>{t("terminal.paste")}</MenuItem>
+      {/* O menu devolve o foco ao fechar: a busca abre depois disso, para o campo ficar com ele. */}
+      <MenuItem onSelect={() => setTimeout(() => terminalAt(term?.element)?.find())} disabled={!term}>{t("terminal.find")}</MenuItem>
       <MenuItem onSelect={() => term?.clear()} disabled={!term}>{t("terminal.clear")}</MenuItem>
       <MenuItem {...controls.close.item} className="text-failed">{t("terminal.close")}</MenuItem>
     </MenuContent>
