@@ -1018,3 +1018,28 @@ fn filtra_por_pares_de_meta() {
     // Chave fora da regra não filtra por nada (o `Manager` já a recusa antes).
     assert!(found(&[("workflow.\"step", "a")]).is_empty());
 }
+
+/// Bancos de antes da ADR 0050 guardam `edit` e `ask`: sem lê-los, a listagem falha inteira e o daemon não sobe.
+#[test]
+fn autonomia_antiga_gravada_abre_como_full_e_nao_impede_a_subida() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("antigo.db");
+    drop(crate::Manager::open_with_limits(&db, crate::Limits::default()).unwrap());
+    let store = Store::open(&db).unwrap();
+    let (done, running) = (task("2026-01-01T00:00:00Z", "codex", None, "completed", 0.), task("2026-01-02T00:00:00Z", "codex", None, "running", 0.));
+    store.save_task(&done).unwrap();
+    store.save_task(&running).unwrap();
+    drop(store);
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute("UPDATE tasks SET data = json_set(data, '$.autonomy', 'edit')", []).unwrap();
+    assert!(conn.execute("UPDATE presets SET data = json_set(data, '$.autonomy', 'ask')", []).unwrap() > 0);
+    drop(conn);
+
+    let manager = crate::Manager::open_with_limits(&db, crate::Limits::default()).unwrap();
+    assert!(manager.presets().unwrap().iter().all(|p| p.autonomy == crate::Autonomy::Full));
+    drop(manager);
+    let store = Store::open(&db).unwrap();
+    for id in [done.id, running.id] {
+        assert_eq!(store.get_task(id).unwrap().unwrap().spec.autonomy, crate::Autonomy::Full);
+    }
+}

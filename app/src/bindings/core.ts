@@ -278,7 +278,8 @@ mime: string, };
  * Quanto o agent pode agir sozinho (ADR 0050). Cada adapter traduz para as flags da sua CLI. A ordem das variantes
  * é a do poder: uma subtarefa nunca passa da autonomia de quem a delegou.
  *
- * Nível de autonomia da tarefa (ADR 0050): `read_only` ou `full`.
+ * `edit` e `ask` existiram até a ADR 0050 e seguem aceitos na leitura como `full`: há presets e tarefas gravados com
+ * eles, e um preset que não abre impede o daemon de subir.
  */
 export type Autonomy = "read_only" | "full";
 
