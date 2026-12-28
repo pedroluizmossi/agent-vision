@@ -29,6 +29,8 @@ const MAX_STEP = 14;
 
 export interface TabDrag {
   move: (x: number) => void;
+  /** A aba vai para outro lugar da tela: na barra, tudo volta para onde estava enquanto isso. */
+  rest: () => void;
   /** Termina e devolve a chave da aba cujo lugar a arrastada toma (`null`: ficou onde estava). `commit` grava a ordem. */
   end: (commit: ((target: string) => void) | null) => void;
 }
@@ -55,12 +57,13 @@ export function startTabDrag(bar: HTMLElement, key: string, peers: readonly stri
   let pointer = x;
   let to = from;
   let frame = 0;
+  let resting = false;
 
   dragged.dataset.dragging = "";
   for (const el of items) if (el !== dragged && !still) el.style.transition = "transform 140ms ease-out";
 
   const paint = () => {
-    const offset = Math.max(min, Math.min(max, pointer - x + bar.scrollLeft - scrolled));
+    const offset = resting ? 0 : Math.max(min, Math.min(max, pointer - x + bar.scrollLeft - scrolled));
     to = slotAt(slots, from, offset);
     items.forEach((el, index) => {
       const shift = el === dragged ? offset : index > from && index <= to ? -step : index < from && index >= to ? step : 0;
@@ -72,7 +75,7 @@ export function startTabDrag(bar: HTMLElement, key: string, peers: readonly stri
     const box = bar.getBoundingClientRect();
     const past = pointer < box.left + EDGE ? pointer - box.left - EDGE : pointer > box.right - EDGE ? pointer - box.right + EDGE : 0;
     const before = bar.scrollLeft;
-    if (past) bar.scrollLeft += Math.sign(past) * Math.min(MAX_STEP, Math.ceil((Math.abs(past) / EDGE) * MAX_STEP));
+    if (past && !resting) bar.scrollLeft += Math.sign(past) * Math.min(MAX_STEP, Math.ceil((Math.abs(past) / EDGE) * MAX_STEP));
     if (bar.scrollLeft !== before) paint();
     frame = requestAnimationFrame(scroll);
   };
@@ -81,6 +84,12 @@ export function startTabDrag(bar: HTMLElement, key: string, peers: readonly stri
   return {
     move(next) {
       pointer = next;
+      resting = false;
+      paint();
+    },
+    rest() {
+      if (resting) return;
+      resting = true;
       paint();
     },
     end(commit) {

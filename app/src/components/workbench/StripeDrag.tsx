@@ -1,7 +1,7 @@
 import { useSyncExternalStore, type PointerEvent } from "react";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { LucideIcon } from "lucide-react";
+import { DROP_PREVIEW, DragGhost } from "./DragGhost";
 import { cx } from "@/lib/cx";
 import { dropAt, type DropGeometry, type ToolWindowDrop } from "@/lib/tool-window-drop";
 import { ANCHORS, TOOL_WINDOWS, toolWindows, windowsAt, type Anchor } from "@/lib/tool-windows";
@@ -132,20 +132,11 @@ export function StripeDragOverlay() {
         <div
           aria-hidden
           data-drop-preview={drop.anchor}
-          className={cx("border-primary bg-primary/15 pointer-events-none absolute z-40 rounded-md border-2 border-dashed", PREVIEW[drop.anchor])}
+          className={cx(DROP_PREVIEW, "absolute", PREVIEW[drop.anchor])}
           style={drop.anchor === "bottom" ? { height: `min(${size}px, 45%)` } : { width: `min(${size}px, 45%)` }}
         />
       )}
-      {createPortal(
-        <div aria-hidden data-drag-preview className="border-line bg-bg text-fg pointer-events-none fixed top-0 left-0 z-50 flex items-center gap-2 rounded-md border px-2 py-1.5 text-xs shadow-md"
-          // À direita do ponteiro, ou à esquerda dele quando não cabe.
-          style={{ transform: `translate(${x}px, ${y}px) translate(${x > window.innerWidth / 2 ? "calc(-100% - 12px)" : "14px"}, -50%)` }}>
-          <Icon aria-hidden className="size-4" />
-          <span className="font-medium">{label}</span>
-          {name && <span className="text-primary">{name}</span>}
-        </div>,
-        document.body,
-      )}
+      <DragGhost icon={Icon} label={label} target={name} x={x} y={y} />
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, type ComponentType } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
@@ -6,12 +6,14 @@ import {
   BotIcon,
   BotMessageSquareIcon,
   CalendarClockIcon,
+  CheckIcon,
   ChartColumnIcon,
   Columns2Icon,
   FolderIcon,
   HistoryIcon,
   HouseIcon,
   LinkIcon,
+  ChevronDownIcon,
   ListTodoIcon,
   MessageSquareIcon,
   MessageSquarePlusIcon,
@@ -29,6 +31,8 @@ import {
   type LucideIcon,
   WorkflowIcon,
 } from "lucide-react";
+import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@ui-sdk/react/command";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator } from "@ui-sdk/react/menu";
 import { AGENT_LABEL, isAgentKind, type AgentKind, type Bot, type Project, type Task, type TaskStatus } from "@/api";
 import { StatusDot } from "@/components/StatusBadge";
@@ -39,9 +43,11 @@ import { useBots, useProjects, useTask, useTasks } from "@/lib/daemon";
 import { useLocalSession } from "@/lib/sessions";
 import { taskName } from "@/lib/task-name";
 import { startTabDrag, type TabDrag } from "@/lib/tab-drag";
+import { useOverflow } from "@/hooks/use-overflow";
+import { DROP_PREVIEW, DragGhost } from "./DragGhost";
 import { useFlip } from "@/lib/use-flip";
-import { usePointerDrag } from "@/lib/use-pointer-drag";
-import { useWorkbenchTabs, workbenchTabs, type WorkbenchTab } from "@/lib/workbench-tabs";
+import { usePointerDrag, type DragPoint } from "@/lib/use-pointer-drag";
+import { canSplit, shiftTarget, useWorkbenchTabs, workbenchTabs, type WorkbenchTab } from "@/lib/workbench-tabs";
 
 export interface PluginTabEntry {
   plugin: string;
@@ -185,17 +191,41 @@ function resolveTabMeta(
   return { label: tab.key, tooltip: tab.href, Icon: HouseIcon };
 }
 
+interface TabMetaProps {
+  tab: WorkbenchTab;
+  maps: TabMaps;
+  children: (meta: TabMeta) => ReactNode;
+}
+
 /** Resolve o título de uma sessão local sob demanda só quando a aba é de sessão. */
-function SessionTabItem(props: TabItemProps & { agent: AgentKind; sessionId: string }) {
-  const { session } = useLocalSession(props.agent, props.sessionId);
-  return <TabItemView {...props} loadedSessionTitle={session?.title} />;
+function SessionMeta({ tab, maps, agent, sessionId, children }: TabMetaProps & { agent: AgentKind; sessionId: string }) {
+  const { t } = useTranslation();
+  const { session } = useLocalSession(agent, sessionId);
+  return children(resolveTabMeta(tab, maps, t, undefined, session?.title));
 }
 
 /** Resolve o título e estado vivo de qualquer tarefa/chat aberto, mesmo fora da primeira página de `useTasks`. */
-function TaskTabItem(props: TabItemProps & { taskId: string }) {
-  const cached = props.maps.tasks.get(props.taskId);
-  const query = useTask(cached ? "" : props.taskId);
-  return <TabItemView {...props} loadedTask={cached ?? query.data} />;
+function TaskMeta({ tab, maps, taskId, children }: TabMetaProps & { taskId: string }) {
+  const { t } = useTranslation();
+  const cached = maps.tasks.get(taskId);
+  const query = useTask(cached ? "" : taskId);
+  return children(resolveTabMeta(tab, maps, t, cached ?? query.data));
+}
+
+/** O nome, o ícone e o estado de uma aba, na barra e na lista de abas. */
+function TabMetaOf(props: TabMetaProps) {
+  const { t } = useTranslation();
+  const taskRoute = taskRouteOf(props.tab.key);
+  if (taskRoute) return <TaskMeta {...props} taskId={taskRoute.id} />;
+  const sessionRoute = sessionRouteOf(props.tab.key);
+  if (sessionRoute) return <SessionMeta {...props} agent={sessionRoute.agent} sessionId={sessionRoute.id} />;
+  return props.children(resolveTabMeta(props.tab, props.maps, t));
+}
+
+function TabIcon({ meta }: { meta: TabMeta }) {
+  return meta.status
+    ? <StatusDot status={meta.status} small className="shrink-0" />
+    : <meta.Icon aria-hidden className="size-4 shrink-0 opacity-80" />;
 }
 
 interface TabItemProps {
@@ -212,11 +242,7 @@ interface TabItemProps {
 }
 
 function WorkbenchTabItem(props: TabItemProps) {
-  const taskRoute = taskRouteOf(props.tab.key);
-  if (taskRoute) return <TaskTabItem {...props} taskId={taskRoute.id} />;
-  const sessionRoute = sessionRouteOf(props.tab.key);
-  if (sessionRoute) return <SessionTabItem {...props} agent={sessionRoute.agent} sessionId={sessionRoute.id} />;
-  return <TabItemView {...props} />;
+  return <TabMetaOf tab={props.tab} maps={props.maps}>{(meta) => <TabItemView {...props} meta={meta} />}</TabMetaOf>;
 }
 
 function TabItemView({
@@ -227,14 +253,11 @@ function TabItemView({
   inSplit,
   soleHome,
   hasClosed,
-  maps,
   activeRef,
   onNavigateHref,
-  loadedTask,
-  loadedSessionTitle,
-}: TabItemProps & { loadedTask?: Task | null; loadedSessionTitle?: string | null }) {
+  meta,
+}: TabItemProps & { meta: TabMeta }) {
   const { t } = useTranslation();
-  const meta = resolveTabMeta(tab, maps, t, loadedTask, loadedSessionTitle);
   const canClose = !tab.pinned && !soleHome;
   const hasOthers = tabs.some((other) => other.key !== tab.key && !other.pinned);
   const hasRight = tabs.slice(index + 1).some((other) => !other.pinned);
@@ -268,11 +291,7 @@ function TabItemView({
               !canClose && !tab.pinned && "pe-3",
             )}
           >
-            {meta.status ? (
-              <StatusDot status={meta.status} small className="shrink-0" />
-            ) : (
-              <meta.Icon aria-hidden className="size-4 shrink-0 opacity-80" />
-            )}
+            <TabIcon meta={meta} />
             <span className="truncate">{meta.label}</span>
             {inSplit && <Columns2Icon aria-hidden className="text-primary size-3 shrink-0" />}
           </button>
@@ -309,7 +328,7 @@ function TabItemView({
         </div>
       </MenuContextTrigger>
       <MenuContent className="min-w-48">
-        {!selected && (
+        {!selected && canSplit(tab.key) && (
           <MenuItem onSelect={() => workbenchTabs.openSplit(tab.key)}>
             {t(inSplit ? "tabs.closeSplit" : "tabs.openSplit")}
           </MenuItem>
@@ -317,6 +336,11 @@ function TabItemView({
         <MenuItem onSelect={() => workbenchTabs.togglePin(tab.key)}>
           {t(tab.pinned ? "tabs.unpin" : "tabs.pin")}
         </MenuItem>
+        {([["tabs.moveLeft", -1], ["tabs.moveRight", 1]] as const).map(([label, delta]) => (
+          <MenuItem key={label} disabled={!shiftTarget(tabs, tab.key, delta)} onSelect={() => void workbenchTabs.shift(tab.key, delta)}>
+            {t(label)}
+          </MenuItem>
+        ))}
         <MenuSeparator />
         <MenuItem disabled={!canClose} onSelect={() => onNavigateHref(workbenchTabs.close(tab.key))}>
           {t("tabs.close")}
@@ -346,6 +370,78 @@ function TabItemView({
   );
 }
 
+/** Todas as abas abertas, com busca pelo nome: o caminho para as que não cabem na barra. */
+function TabList({ tabs, activeKey, maps, open, onOpenChange, onPick }: {
+  tabs: readonly WorkbenchTab[];
+  activeKey: string | null;
+  maps: TabMaps;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onPick: (href: string) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger aria-label={t("tabs.list")} title={t("tabs.list")}
+        className="text-muted-fg hover:text-fg hover:bg-[var(--av-hover-surface)] grid size-8 shrink-0 place-items-center rounded-sm border-0 bg-transparent p-0 shadow-none">
+        <ChevronDownIcon aria-hidden className="size-4" />
+      </PopoverTrigger>
+      <PopoverContent className="w-[min(24rem,90vw)]">
+        <PopoverTitle className="sr-only">{t("tabs.list")}</PopoverTitle>
+        <Command filter="contains" onAction={(key) => {
+          const tab = tabs.find((item) => item.key === key);
+          onOpenChange(false);
+          if (tab) onPick(tab.href);
+        }}>
+          <CommandInput aria-label={t("tabs.listSearch")} placeholder={t("tabs.listSearch")} />
+          <CommandEmpty>{t("tabs.listEmpty")}</CommandEmpty>
+          <CommandList aria-label={t("tabs.bar")}>
+            {tabs.map((tab) => (
+              <TabMetaOf key={tab.key} tab={tab} maps={maps}>{(meta) => (
+                <CommandItem value={tab.key} label={meta.label} aria-current={tab.key === activeKey ? "page" : undefined}>
+                  <TabIcon meta={meta} />
+                  <span className="min-w-0 flex-1 truncate text-sm">{meta.label}</span>
+                  {tab.pinned && <PinIcon aria-hidden className="text-muted-fg size-3.5 shrink-0" />}
+                  {tab.key === activeKey && <CheckIcon aria-hidden className="text-primary size-3.5 shrink-0" />}
+                </CommandItem>
+              )}</TabMetaOf>
+            ))}
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** De que ponto da largura da visão principal em diante soltar a aba a abre ao lado. */
+const SPLIT_FROM = 0.65;
+
+/** A visão principal, se nela cabem duas telas lado a lado (a mesma largura em que o `Workbench` mostra a divisão). */
+function splitArea(): DOMRect | null {
+  if (window.innerWidth < 720) return null;
+  const box = document.querySelector("[data-workbench-main]")?.parentElement?.getBoundingClientRect();
+  return box && box.width > 0 ? box : null;
+}
+
+interface SplitDrop {
+  tab: WorkbenchTab;
+  area: DOMRect;
+  x: number;
+  y: number;
+}
+
+/** Enquanto a aba está sobre a direita da tela: o espaço que ela vai ocupar e o nome dela junto do ponteiro. */
+function SplitPreview({ drop: { tab, area, x, y }, maps }: { drop: SplitDrop; maps: TabMaps }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <div aria-hidden data-split-preview="" className={cx(DROP_PREVIEW, "fixed")}
+        style={{ left: area.left + area.width / 2, top: area.top + 4, width: area.width / 2 - 4, height: area.height - 8 }} />
+      <TabMetaOf tab={tab} maps={maps}>{(meta) => <DragGhost icon={meta.Icon} label={meta.label} target={t("tabs.openSplit")} x={x} y={y} />}</TabMetaOf>
+    </>
+  );
+}
+
 /**
  * Barra de abas única da área central do workbench (estilo navegador/IDE): acompanha a rota atual,
  * mostra o título e estado vivo das tarefas/chats abertos e permite alternar, fixar, reordenar e fechar telas.
@@ -362,10 +458,12 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
   const activeRef = useRef<HTMLButtonElement>(null);
   // Quem muda de lugar (arraste, fixar, fechar a vizinha) desliza até a posição nova.
   const flipRef = useFlip<HTMLDivElement>({ enter: false });
+  const { ref: overflowRef, ...overflow } = useOverflow();
   const setBar = useCallback((el: HTMLDivElement | null) => {
     barRef.current = el;
     flipRef(el);
-  }, [flipRef]);
+    overflowRef(el);
+  }, [flipRef, overflowRef]);
 
   useEffect(() => {
     workbenchTabs.syncRoute(href);
@@ -407,6 +505,15 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
     workbenchTabs.togglePin(activeKey);
   });
 
+  useActionHandler("tabs.moveLeft", () => !!activeKey && workbenchTabs.shift(activeKey, -1));
+  useActionHandler("tabs.moveRight", () => !!activeKey && workbenchTabs.shift(activeKey, 1));
+
+  const [listing, setListing] = useState(false);
+  useActionHandler("tabs.list", () => {
+    if (tabs.length === 0) return false;
+    setListing(true);
+  });
+
   useActionHandler("tabs.closeOthers", () => {
     if (!activeKey) return false;
     goHref(workbenchTabs.closeOthers(activeKey));
@@ -426,13 +533,25 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
   const soleHome = false;
 
   const dragging = useRef<TabDrag | null>(null);
+  const area = useRef<DOMRect | null>(null);
+  const [splitDrop, setSplitDrop] = useState<SplitDrop | null>(null);
   const finish = (commit: ((target: string) => void) | null) => {
     dragging.current?.end(commit);
     dragging.current = null;
+    area.current = null;
+    setSplitDrop(null);
+  };
+  /** A aba solta neste ponto abre ao lado? Só se há outra para ficar na visão principal. */
+  const splitAt = (key: string, { x, y }: DragPoint): SplitDrop | null => {
+    const box = area.current;
+    const tab = tabs.find((item) => item.key === key);
+    if (!box || !tab || !canSplit(key) || (key === activeKey && tabs.length < 2)) return null;
+    return y > box.top && x > box.left + box.width * SPLIT_FROM ? { tab, area: box, x, y } : null;
   };
   // Só o botão da aba pega: o × e o clique do meio continuam como são.
   const drag = usePointerDrag<string>({
-    axis: "x",
+    // Puxar para baixo também pega a aba, mas um clique tremido não.
+    threshold: { x: 5, y: 16 },
     grab: (event) => {
       const handle = (event.target as Element).closest<HTMLElement>('[role="tab"]');
       const item = handle?.closest<HTMLElement>("[data-tab-key]")?.dataset.tabKey;
@@ -442,9 +561,20 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
       const pinned = !!tabs.find((tab) => tab.key === key)?.pinned;
       const peers = tabs.filter((tab) => !!tab.pinned === pinned).map((tab) => tab.key);
       dragging.current = barRef.current && startTabDrag(barRef.current, key, peers, point.fromX);
+      area.current = splitArea();
     },
-    move: (_, point) => dragging.current?.move(point.x),
-    drop: (key) => finish((target) => workbenchTabs.move(key, target)),
+    move: (key, point) => {
+      const next = splitAt(key, point);
+      if (next) dragging.current?.rest();
+      else dragging.current?.move(point.x);
+      if (next || splitDrop) setSplitDrop(next);
+    },
+    drop: (key, point) => {
+      if (!splitAt(key, point)) return finish((target) => workbenchTabs.move(key, target));
+      finish(null);
+      const href = workbenchTabs.splitWith(key);
+      if (href) goHref(href);
+    },
     cancel: () => finish(null),
   });
   // Uma aba abriu, fechou ou mudou de grupo no meio do arraste: as medidas não valem mais.
@@ -466,7 +596,9 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
         role="tablist"
         {...drag.props}
         aria-label={t("tabs.bar")}
-        className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        data-more-start={overflow.start ? "" : undefined}
+        data-more-end={overflow.end ? "" : undefined}
+        className="av-tab-bar flex min-w-0 scroll-px-8 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {tabs.map((tab, index) => (
           <WorkbenchTabItem
@@ -484,6 +616,10 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
           />
         ))}
       </div>
+      {(overflow.start || overflow.end || listing) && (
+        <TabList tabs={tabs} activeKey={activeKey} maps={maps} open={listing} onOpenChange={setListing} onPick={goHref} />
+      )}
+      {splitDrop && <SplitPreview drop={splitDrop} maps={maps} />}
       <button
         type="button"
         aria-label={t("tabs.newChat")}

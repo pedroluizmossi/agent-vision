@@ -42,6 +42,15 @@ Um link de tarefa para um chat abre aqui, e um arquivo citado na resposta abre a
 
 Cada conversa ocupa uma aba. Para mudar a ordem, arraste a aba pelo título: ela segue o mouse, as outras
 abrem espaço, e a barra rola sozinha perto das pontas. Não é preciso manter o mouse sobre a barra, e `Esc` desiste.
+Pelo teclado, `Alt+Shift+PageUp` e `Alt+Shift+PageDown` movem a aba ativa; o clique direito na aba também tem **Mover para a
+esquerda** e **Mover para a direita**.
+
+Para ver duas abas lado a lado, arraste uma delas até a direita da tela: a prévia mostra o espaço que ela vai ocupar. **Abrir ao lado**, no
+clique direito, faz o mesmo. Vale para conversas, projetos, quadros e sessões locais.
+
+Quando as abas não cabem na barra, a ponta esmaece e aparece um botão com todas elas, com busca pelo nome. `Alt+Shift+A` abre essa
+lista a qualquer momento.
+
 As abas fixadas ficam à esquerda e só trocam de posição entre si. O app lembra a ordem ao reabrir.
 Em janelas com menos de 1920 px de largura, as abas ficam numa linha própria, abaixo dos botões.
 

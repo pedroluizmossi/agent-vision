@@ -4,7 +4,7 @@ import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type PointerEve
  * Arraste pelo ponteiro, e não pelo arraste nativo do HTML: a janela do desktop pode interceptar o nativo. O ponteiro
  * fica preso no item pego, então soltar fora do contêiner (ou da janela) também chega aqui.
  *
- * - Só vira arraste depois de `THRESHOLD` px; antes disso é um clique comum.
+ * - Só vira arraste depois de alguns px (`threshold`); antes disso é um clique comum.
  * - `Esc` desiste. O clique que o navegador manda ao soltar não chega ao item.
  * - O toque fica de fora: nele o gesto é rolar, e o menu do item faz o mesmo que arrastar.
  */
@@ -13,8 +13,8 @@ const THRESHOLD = 5;
 export interface PointerDragOptions<T> {
   /** O que foi pego, ou `null` se ali não se arrasta. `handle` recebe o ponteiro e o teclado. */
   grab: (event: PointerEvent<HTMLElement>) => { handle: HTMLElement; item: T } | null;
-  /** Só este eixo conta para começar (padrão: qualquer direção). */
-  axis?: "x";
+  /** Quanto andar em cada eixo para começar (padrão: `THRESHOLD` nos dois). */
+  threshold?: { x: number; y: number };
   start: (item: T, point: DragPoint) => void;
   move: (item: T, point: DragPoint) => void;
   drop: (item: T, point: DragPoint) => void;
@@ -59,8 +59,8 @@ export function usePointerDrag<T>(options: PointerDragOptions<T>) {
         if (!drag || drag.id !== event.pointerId) return;
         const point = { x: event.clientX, y: event.clientY, fromX: drag.x, fromY: drag.y };
         if (!drag.moved) {
-          const distance = options.axis === "x" ? Math.abs(point.x - drag.x) : Math.hypot(point.x - drag.x, point.y - drag.y);
-          if (distance < THRESHOLD) return;
+          const { x, y } = options.threshold ?? { x: THRESHOLD, y: THRESHOLD };
+          if (Math.abs(point.x - drag.x) < x && Math.abs(point.y - drag.y) < y) return;
           drag.moved = true;
           options.start(drag.item, point);
         }

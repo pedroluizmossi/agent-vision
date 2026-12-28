@@ -1397,6 +1397,15 @@ pre code {
   }
 }
 
+/* A barra de abas esmaece na ponta em que há mais abas escondidas. */
+.av-tab-bar:is([data-more-start], [data-more-end]) {
+  --more-start: 0px;
+  --more-end: 0px;
+  mask-image: linear-gradient(to right, transparent, #000 var(--more-start), #000 calc(100% - var(--more-end)), transparent);
+}
+.av-tab-bar[data-more-start] { --more-start: 2rem; }
+.av-tab-bar[data-more-end] { --more-end: 2rem; }
+
 /* A cópia que segue o ponteiro enquanto um cartão do quadro é arrastado. */
 [data-slot="board-card"][data-drag-preview] {
   cursor: grabbing;

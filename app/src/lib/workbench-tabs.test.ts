@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { tabKeyOf, workbenchTabs } from "./workbench-tabs";
+import { canSplit, tabKeyOf, workbenchTabs } from "./workbench-tabs";
 
 beforeEach(() => {
   localStorage.removeItem("av.workbenchTabs");
@@ -189,4 +189,37 @@ it("a aba ativa muda de endereço no mesmo lugar, sem duplicar a que já está a
   expect(workbenchTabs.get()).toMatchObject({ activeKey: "/chat/a", tabs: [{ key: "/chat/a" }, { key: "/tasks/b" }] });
   workbenchTabs.replaceActive("/chat/a", "/tasks/b");
   expect(workbenchTabs.get().tabs.map((t) => t.key)).toEqual(["/chat/a", "/tasks/b"]);
+});
+
+it("a aba solta ao lado abre ali, e a da visão principal cede o lugar", () => {
+  for (const id of ["a", "b", "c"]) workbenchTabs.syncRoute(`/tasks/${id}`);
+  const view = () => [workbenchTabs.get().activeKey, workbenchTabs.get().splitKey];
+  expect(workbenchTabs.splitWith("/tasks/a")).toBeNull();
+  expect(view()).toEqual(["/tasks/c", "/tasks/a"]);
+  // Soltar de novo não fecha, ao contrário do item do menu.
+  workbenchTabs.splitWith("/tasks/a");
+  expect(view()).toEqual(["/tasks/c", "/tasks/a"]);
+  // A principal troca com a que estava ao lado.
+  expect(workbenchTabs.splitWith("/tasks/c")).toBe("/tasks/a");
+  expect(view()).toEqual(["/tasks/a", "/tasks/c"]);
+  // Sem divisão, a vizinha assume; sozinha, não há o que dividir.
+  workbenchTabs.closeSplit();
+  expect(workbenchTabs.splitWith("/tasks/a")).toBe("/tasks/b");
+  workbenchTabs.close("/tasks/a");
+  workbenchTabs.close("/tasks/c");
+  expect(workbenchTabs.splitWith("/tasks/b")).toBe(false);
+});
+
+it("mover pelo teclado troca com a vizinha do mesmo grupo e para na ponta", () => {
+  for (const id of ["a", "b", "c"]) workbenchTabs.syncRoute(`/tasks/${id}`);
+  workbenchTabs.togglePin("/tasks/a");
+  const order = () => workbenchTabs.get().tabs.map((tab) => tab.key.slice(-1)).join("");
+  expect([workbenchTabs.shift("/tasks/b", -1), order()]).toEqual([false, "abc"]);
+  expect([workbenchTabs.shift("/tasks/b", 1), order()]).toEqual([true, "acb"]);
+  expect([workbenchTabs.shift("/tasks/b", 1), order()]).toEqual([false, "acb"]);
+});
+
+it("só o que o painel ao lado sabe mostrar pode ir para ele", () => {
+  expect(["/tasks/a", "/chat/a", "/projects/a", "/board/a", "/sessions/codex/a"].every(canSplit)).toBe(true);
+  expect(["/terminals/a", "/projects/a/conversation", "/workflows/a", "/sessions", "/plugins/a/b"].some(canSplit)).toBe(false);
 });

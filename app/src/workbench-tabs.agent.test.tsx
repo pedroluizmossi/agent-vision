@@ -166,6 +166,8 @@ test("arrastar uma aba inativa muda a ordem, com as abas deslizando, sem navegar
   Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: animate });
   onTestFinished(() => { delete (HTMLElement.prototype as Partial<HTMLElement>).animate; });
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    // Sem largura, a visão principal não recebe a aba: aqui só a ordem interessa.
+    if (!this.closest("[role=tablist]")) return new DOMRect();
     const tabs = [...(this.closest("[role=tablist]")?.querySelectorAll("[data-flip-id]") ?? [])];
     const index = this.dataset.flipId ? tabs.indexOf(this) : 0;
     return new DOMRect(index * 100, 0, 100, 32);
@@ -201,4 +203,76 @@ test("arrastar uma aba inativa muda a ordem, com as abas deslizando, sem navegar
   ]));
   expect(router.state.location.pathname).toBe("/tasks/task-b");
   expect(JSON.parse(localStorage.getItem("av.workbenchTabs")!).tabs[0].key).toBe("/tasks/task-b");
+});
+
+/** Duas conversas abertas, com a segunda na visão principal. */
+async function twoTabs() {
+  const { router } = renderApp(["/tasks/task-a"]);
+  const bar = await screen.findByRole("tablist", { name: "Abas abertas" });
+  const first = await within(bar).findByRole("tab", { name: "Corrigir login" });
+  await router.navigate({ to: "/tasks/$taskId", params: { taskId: taskB.id } });
+  const second = await within(bar).findByRole("tab", { name: "Refatorar API" });
+  await waitFor(() => expect(second.getAttribute("aria-selected")).toBe("true"));
+  const names = () => within(bar).getAllByRole("tab").map((tab) => tab.textContent);
+  return { router, bar, first, second, names };
+}
+
+test("a aba muda de lugar pelo menu e pelo teclado", async () => {
+  const { second, names } = await twoTabs();
+  fireEvent.keyDown(document.body, { key: "PageUp", code: "PageUp", altKey: true, shiftKey: true });
+  await waitFor(() => expect(names()).toEqual(["Refatorar API", "Corrigir login"]));
+  fireEvent.contextMenu(second);
+  expect((await screen.findByRole("menuitem", { name: "Mover para a esquerda" })).getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Mover para a direita" }));
+  await waitFor(() => expect(names()).toEqual(["Corrigir login", "Refatorar API"]));
+});
+
+test("a lista de abas abre pelo atalho, busca pelo nome e vai para a escolhida", async () => {
+  const { router } = await twoTabs();
+  // Com tudo à vista, o botão não ocupa espaço.
+  expect(screen.queryByRole("button", { name: "Buscar nas abas abertas" })).toBeNull();
+  fireEvent.keyDown(document.body, { key: "A", code: "KeyA", altKey: true, shiftKey: true });
+  const search = await screen.findByRole("combobox", { name: "Buscar abas" });
+  fireEvent.input(search, { target: { value: "login" } });
+  // A tela tem outras listas de opções: só as desta.
+  const list = within(screen.getByRole("dialog", { name: "Buscar nas abas abertas" }));
+  await waitFor(() => expect(list.getAllByRole("option").map((option) => option.textContent)).toEqual(["Corrigir login"]));
+  fireEvent.click(list.getByRole("option"));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/tasks/task-a"));
+  await waitFor(() => expect(screen.queryByRole("combobox", { name: "Buscar abas" })).toBeNull());
+});
+
+test("a aba solta à direita da tela abre ao lado, e no resto da tela só muda a ordem", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.querySelector(":scope > [data-workbench-main]")) return new DOMRect(0, 100, 1000, 700);
+    const tabs = [...(this.closest("[role=tablist]")?.querySelectorAll("[data-tab-key]") ?? [])];
+    return new DOMRect(Math.max(0, tabs.indexOf(this)) * 100, 0, 100, 32);
+  });
+  const { router, first, second, names } = await twoTabs();
+  const pointer = { pointerId: 1, pointerType: "mouse", button: 0 };
+  const drag = (tab: HTMLElement, x: number, y: number) => {
+    tab.setPointerCapture = vi.fn();
+    fireEvent.pointerDown(tab, { ...pointer, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(tab, { ...pointer, clientX: x, clientY: y });
+    return () => fireEvent.pointerUp(tab, { ...pointer, clientX: x, clientY: y });
+  };
+  // Sobre a direita, a prévia aparece e a barra volta ao que era.
+  let release = drag(first, 900, 400);
+  expect(document.querySelector("[data-split-preview]")).not.toBeNull();
+  expect(first.closest<HTMLElement>("[data-tab-key]")!.style.transform).toBe("");
+  release();
+  expect(await screen.findByRole("region", { name: "Abrir ao lado" })).toBeTruthy();
+  expect(document.querySelector("[data-split-preview], [data-drag-preview]")).toBeNull();
+  expect(names()).toEqual(["Corrigir login", "Refatorar API"]);
+  expect(router.state.location.pathname).toBe("/tasks/task-b");
+
+  // A aba da visão principal: a que estava ao lado toma o lugar dela.
+  drag(second, 900, 400)();
+  await waitFor(() => expect(router.state.location.pathname).toBe("/tasks/task-a"));
+  expect(JSON.parse(localStorage.getItem("av.workbenchTabs")!).splitKey).toBe("/tasks/task-b");
+
+  release = drag(first, 400, 400);
+  expect(document.querySelector("[data-split-preview]")).toBeNull();
+  release();
+  await waitFor(() => expect(names()).toEqual(["Refatorar API", "Corrigir login"]));
 });
