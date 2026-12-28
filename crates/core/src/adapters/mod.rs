@@ -189,6 +189,8 @@ pub struct Turn {
     pub attachments: Vec<Attachment>,
     /// Entregas de subtarefas que este turno leva: foi o daemon que o abriu, não o usuário.
     pub deliveries: Vec<crate::model::DeliveryItem>,
+    /// Avisos de esperas (ADR 0079) que este turno leva: também foi o daemon que o abriu.
+    pub watches: Vec<crate::model::WatchItem>,
     /// Um painel da resposta anterior tem erro: foi o daemon que abriu este turno, para o agent corrigir.
     pub panel: Option<crate::panels::Refused>,
     /// O turno roda em Code Mode do Claude Code: a sessão retomada é dele ou, numa nova, a opção do usuário está ligada
@@ -212,12 +214,18 @@ impl Turn {
             orchestration: None,
             attachments: Vec::new(),
             deliveries: Vec::new(),
+            watches: Vec::new(),
             panel: None,
             code_mode: false,
             subtask: false,
             asks_user: false,
             images_dir: None,
         }
+    }
+
+    /// Foi o daemon que abriu o turno, e não uma mensagem do usuário.
+    pub fn by_daemon(&self) -> bool {
+        !self.deliveries.is_empty() || !self.watches.is_empty() || self.panel.is_some()
     }
 
     /// O prompt com a lista dos anexos no fim, para as CLIs que leem o arquivo pelo caminho. Com

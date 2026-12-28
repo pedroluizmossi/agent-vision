@@ -1,0 +1,285 @@
+//! Esperas por tarefas de fora (ADR 0079): a tabela `task_watches` e as transições dela.
+//!
+//! - **O alvo muda a linha dentro do `upsert_task`** ([`task_saved`]), como nas entregas: nada do que ele faz se perde,
+//!   nem com o daemon caindo logo depois.
+//! - **O alvo que volta a trabalhar antes de o aviso sair** devolve a espera para `waiting`: o que a conversa lê é
+//!   verdade na hora em que ela lê. O prazo vencido não volta.
+//! - **Nada daqui entra no estado da conversa** (`Task.status`): o alvo não é trabalho dela.
+//! - `woken` conta os turnos abertos por avisos desde a última mensagem do usuário ([`Store::watch_chain`]).
+
+use chrono::{DateTime, SecondsFormat, Utc};
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use uuid::Uuid;
+
+use super::{Store, json_row, json_rows, utc};
+use crate::model::{Task, Watch, WatchOutcome, WatchState};
+
+/// As que ainda vão avisar.
+const OPEN: &str = "('waiting', 'ready', 'sending', 'held')";
+
+pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS task_watches (
+             id         TEXT PRIMARY KEY,
+             waiter     TEXT NOT NULL,
+             target     TEXT NOT NULL,
+             title      TEXT NOT NULL,
+             state      TEXT NOT NULL,
+             outcome    TEXT,
+             deadline   TEXT NOT NULL,
+             reason     TEXT,
+             sent_turn  INTEGER,
+             woken      INTEGER NOT NULL DEFAULT 0,
+             created_at TEXT NOT NULL,
+             updated_at TEXT NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS task_watches_waiter ON task_watches(waiter);
+         CREATE INDEX IF NOT EXISTS task_watches_target ON task_watches(target);
+         CREATE INDEX IF NOT EXISTS task_watches_state ON task_watches(state, deadline);",
+    )?;
+    Ok(())
+}
+
+/// Num formato que ordena como texto: o prazo é comparado assim.
+fn text(at: DateTime<Utc>) -> String {
+    at.to_rfc3339_opts(SecondsFormat::Micros, true)
+}
+
+fn now() -> String {
+    text(Utc::now())
+}
+
+const COLUMNS: &str = "id, waiter, target, title, state, outcome, deadline, reason, created_at, updated_at";
+
+fn watch(r: &Row<'_>) -> rusqlite::Result<Watch> {
+    let uuid = |i: usize| r.get::<_, String>(i).map(|s| s.parse().unwrap_or_default());
+    let date = |i: usize| r.get::<_, String>(i).map(|s| utc(Some(s)).unwrap_or_default());
+    Ok(Watch {
+        id: uuid(0)?,
+        waiter: uuid(1)?,
+        target: uuid(2)?,
+        title: r.get(3)?,
+        state: serde_json::from_value(r.get::<_, String>(4)?.into()).unwrap_or(WatchState::Cancelled),
+        outcome: r.get::<_, Option<String>>(5)?.and_then(|o| serde_json::from_value(o.into()).ok()),
+        deadline: date(6)?,
+        reason: r.get(7)?,
+        created_at: date(8)?,
+        updated_at: date(9)?,
+    })
+}
+
+/// O alvo foi gravado: o que esperava por ele acompanha o estado novo.
+pub(super) fn task_saved(conn: &Connection, task: &Task) -> anyhow::Result<()> {
+    let id = task.id.to_string();
+    match WatchOutcome::of(task) {
+        Some(outcome) => conn
+            .prepare_cached(
+                "UPDATE task_watches SET state = CASE state WHEN 'held' THEN 'held' ELSE 'ready' END, outcome = ?2, updated_at = ?3
+                 WHERE target = ?1 AND state IN ('waiting', 'ready', 'held') AND outcome IS NOT ?2 AND outcome IS NOT 'expired'",
+            )?
+            .execute(params![id, outcome.as_str(), now()])?,
+        None => conn
+            .prepare_cached(
+                "UPDATE task_watches SET state = CASE state WHEN 'held' THEN 'held' ELSE 'waiting' END, outcome = NULL, updated_at = ?2
+                 WHERE target = ?1 AND state IN ('ready', 'held') AND outcome IS NOT NULL AND outcome <> 'expired'",
+            )?
+            .execute(params![id, now()])?,
+    };
+    Ok(())
+}
+
+/// Quem esperava some com as esperas; o alvo apagado encerra as que esperavam por ele.
+pub(super) fn task_deleted(conn: &Connection, id: Uuid) -> anyhow::Result<()> {
+    let id = id.to_string();
+    conn.execute("DELETE FROM task_watches WHERE waiter = ?1", [&id])?;
+    conn.execute(
+        "UPDATE task_watches SET state = CASE state WHEN 'held' THEN 'held' ELSE 'ready' END, outcome = 'deleted', updated_at = ?2
+         WHERE target = ?1 AND state IN ('waiting', 'ready', 'held')",
+        params![id, now()],
+    )?;
+    Ok(())
+}
+
+/// O turno que abre agora leva estes avisos. Uma mensagem do usuário (`by_user`) recomeça a conta dos turnos seguidos.
+pub(super) fn turn_started(conn: &Connection, waiter: &Task, ids: &[Uuid], by_user: bool) -> anyhow::Result<()> {
+    if by_user {
+        conn.execute("UPDATE task_watches SET woken = 0 WHERE waiter = ?1 AND woken", [waiter.id.to_string()])?;
+    }
+    for id in ids {
+        conn.execute(
+            "UPDATE task_watches SET state = 'sending', sent_turn = ?2, woken = 1, updated_at = ?3 WHERE id = ?1",
+            params![id.to_string(), waiter.turns, now()],
+        )?;
+    }
+    Ok(())
+}
+
+/// A CLI de `waiter` abriu o turno: os avisos que ele levava chegaram.
+pub(super) fn confirm_sent(conn: &Connection, waiter: Uuid) -> anyhow::Result<()> {
+    conn.execute(
+        "UPDATE task_watches SET state = 'delivered', updated_at = ?2 WHERE waiter = ?1 AND state = 'sending'",
+        params![waiter.to_string(), now()],
+    )?;
+    Ok(())
+}
+
+/// O turno não confirmou (de `waiter`, ou de todos com `None`): os avisos voltam para a fila.
+pub(super) fn unsend(conn: &Connection, waiter: Option<Uuid>) -> anyhow::Result<()> {
+    conn.execute(
+        "UPDATE task_watches SET state = 'ready', updated_at = ?2 WHERE state = 'sending' AND (?1 IS NULL OR waiter = ?1)",
+        params![waiter.map(|w| w.to_string()), now()],
+    )?;
+    Ok(())
+}
+
+/// A conversa voltou a funcionar: tenta de novo o que não deu para levar.
+pub(super) fn release(conn: &Connection, waiter: Uuid) -> anyhow::Result<()> {
+    conn.execute(
+        "UPDATE task_watches SET state = CASE WHEN outcome IS NULL THEN 'waiting' ELSE 'ready' END, reason = NULL, updated_at = ?2
+         WHERE waiter = ?1 AND state = 'held'",
+        params![waiter.to_string(), now()],
+    )?;
+    Ok(())
+}
+
+pub(super) fn cancel_all(conn: &Connection, waiter: Uuid) -> anyhow::Result<bool> {
+    Ok(conn.execute(
+        &format!("UPDATE task_watches SET state = 'cancelled', updated_at = ?2 WHERE waiter = ?1 AND state IN {OPEN}"),
+        params![waiter.to_string(), now()],
+    )? > 0)
+}
+
+/// O que [`Store::add_watch`] fez.
+#[derive(Debug)]
+pub(crate) enum Added {
+    Watching(Watch),
+    /// O alvo já parou: nada foi gravado.
+    Already(Box<Task>, WatchOutcome),
+    TooMany,
+    /// O alvo já espera quem pede.
+    Mutual,
+    Gone,
+}
+
+impl Store {
+    /// Grava a espera de `waiter` por `target`. Lê o alvo na mesma transação: o fim dele ou já aparece aqui, ou
+    /// encontra a linha. A conversa que já espera o alvo só ganha o prazo novo.
+    pub(crate) fn add_watch(&self, waiter: Uuid, target: Uuid, title: &str, deadline: DateTime<Utc>, max: u32) -> anyhow::Result<Added> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let (w, t) = (waiter.to_string(), target.to_string());
+        let Some(task) = json_row::<Task>(&tx, "SELECT data FROM tasks WHERE id = ?1", [&t])? else { return Ok(Added::Gone) };
+        if let Some(outcome) = WatchOutcome::of(&task) {
+            return Ok(Added::Already(Box::new(task), outcome));
+        }
+        let mutual: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM task_watches WHERE waiter = ?1 AND target = ?2 AND state = 'waiting')",
+            [&t, &w],
+            |r| r.get(0),
+        )?;
+        if mutual {
+            return Ok(Added::Mutual);
+        }
+        let same: Option<String> = tx
+            .query_row("SELECT id FROM task_watches WHERE waiter = ?1 AND target = ?2 AND state = 'waiting'", [&w, &t], |r| r.get(0))
+            .optional()?;
+        let id = match same {
+            Some(id) => {
+                tx.execute("UPDATE task_watches SET deadline = ?2, updated_at = ?3 WHERE id = ?1", params![id, text(deadline), now()])?;
+                id
+            }
+            None => {
+                let open: u32 =
+                    tx.query_row(&format!("SELECT COUNT(*) FROM task_watches WHERE waiter = ?1 AND state IN {OPEN}"), [&w], |r| r.get(0))?;
+                if open >= max {
+                    return Ok(Added::TooMany);
+                }
+                let id = Uuid::new_v4().to_string();
+                tx.execute(
+                    "INSERT INTO task_watches (id, waiter, target, title, state, deadline, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, 'waiting', ?5, ?6, ?6)",
+                    params![id, w, t, title, text(deadline), now()],
+                )?;
+                id
+            }
+        };
+        let saved = tx.query_row(&format!("SELECT {COLUMNS} FROM task_watches WHERE id = ?1"), [&id], watch)?;
+        tx.commit()?;
+        Ok(Added::Watching(saved))
+    }
+
+    /// As esperas abertas de `waiter`, da mais antiga à mais nova.
+    pub(crate) fn open_watches(&self, waiter: Uuid) -> anyhow::Result<Vec<Watch>> {
+        let conn = self.read();
+        let mut stmt =
+            conn.prepare(&format!("SELECT {COLUMNS} FROM task_watches WHERE waiter = ?1 AND state IN {OPEN} ORDER BY created_at, rowid"))?;
+        Ok(stmt.query_map([waiter.to_string()], watch)?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Os avisos prontos para `waiter`, com o alvo (`None`: apagado).
+    pub(crate) fn ready_watches(&self, waiter: Uuid, limit: usize) -> anyhow::Result<Vec<(Watch, Option<Task>)>> {
+        let ready: Vec<Watch> = self.open_watches(waiter)?.into_iter().filter(|w| w.state == WatchState::Ready).take(limit).collect();
+        ready.into_iter().map(|w| Ok((self.get_task(w.target)?, w))).map(|r| r.map(|(task, w)| (w, task))).collect()
+    }
+
+    /// Fecha as esperas vencidas e diz de quem eram.
+    pub(crate) fn expire_watches(&self, at: DateTime<Utc>) -> anyhow::Result<Vec<Uuid>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare_cached(
+            "UPDATE task_watches SET state = 'ready', outcome = 'expired', updated_at = ?1
+             WHERE state = 'waiting' AND deadline <= ?1 RETURNING waiter",
+        )?;
+        let rows = stmt.query_map([text(at)], |r| r.get::<_, String>(0))?;
+        rows.map(|r| Ok(r?.parse()?)).collect()
+    }
+
+    /// As conversas com espera aberta (`ready`: só as que têm aviso pronto; `target`: só as que esperam por ele).
+    pub(crate) fn watch_waiters(&self, ready: bool, target: Option<Uuid>) -> anyhow::Result<Vec<Uuid>> {
+        let states = if ready { "('ready')" } else { OPEN };
+        let conn = self.read();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT DISTINCT waiter FROM task_watches WHERE state IN {states} AND (?1 IS NULL OR target = ?1)"
+        ))?;
+        let rows = stmt.query_map([target.map(|t| t.to_string())], |r| r.get::<_, String>(0))?;
+        rows.map(|r| Ok(r?.parse()?)).collect()
+    }
+
+    /// Quantos turnos seguidos os avisos abriram em `waiter`, sem mensagem do usuário no meio.
+    pub(crate) fn watch_chain(&self, waiter: Uuid) -> anyhow::Result<u32> {
+        Ok(self.read().query_row(
+            "SELECT COUNT(DISTINCT sent_turn) FROM task_watches WHERE waiter = ?1 AND woken",
+            [waiter.to_string()],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Não deu para abrir o turno: retém o que estava pronto, com o motivo.
+    pub(crate) fn hold_watches(&self, waiter: Uuid, reason: &str) -> anyhow::Result<()> {
+        self.conn().execute(
+            "UPDATE task_watches SET state = 'held', reason = ?2, updated_at = ?3 WHERE waiter = ?1 AND state = 'ready'",
+            params![waiter.to_string(), reason, now()],
+        )?;
+        Ok(())
+    }
+
+    /// Retira uma espera de `waiter`, ou todas. `false`: não havia nenhuma aberta.
+    pub(crate) fn cancel_watches(&self, waiter: Uuid, id: Option<Uuid>) -> anyhow::Result<bool> {
+        let conn = self.conn();
+        let Some(id) = id else { return cancel_all(&conn, waiter) };
+        // A que já está num turno aberto não tem volta.
+        Ok(conn.execute(
+            "UPDATE task_watches SET state = 'cancelled', updated_at = ?3
+             WHERE waiter = ?1 AND id = ?2 AND state IN ('waiting', 'ready', 'held')",
+            params![waiter.to_string(), id.to_string(), now()],
+        )? > 0)
+    }
+
+    /// As tarefas e os chats cujo id começa por `prefix`.
+    pub(crate) fn tasks_by_prefix(&self, prefix: &str) -> anyhow::Result<Vec<Task>> {
+        let prefix = prefix.to_ascii_lowercase();
+        if prefix.is_empty() || !prefix.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+            return Ok(Vec::new());
+        }
+        json_rows(&self.read(), "SELECT data FROM tasks WHERE id >= ?1 AND id < ?1 || char(127)", [prefix])
+    }
+}

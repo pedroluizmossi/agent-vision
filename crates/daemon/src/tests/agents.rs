@@ -204,8 +204,9 @@ async fn mcp_de_tarefa_que_so_le_nao_entrega_nem_aceita_delegacao() {
         Some(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
     };
     let (_, body) = call_with(&app, Method::POST, &uri, rpc(1, "tools/list", json!({})), Some(&token)).await;
-    // Só as perguntas ao usuário: nenhuma delas delega nem escreve.
-    assert!(body["result"]["tools"].as_array().unwrap().iter().all(|t| t["name"].as_str().unwrap().starts_with("question_")), "{body}");
+    // Só as perguntas ao usuário e as esperas: nenhuma delas delega nem escreve.
+    let harmless = |name: &str| name.starts_with("question_") || name.starts_with("watch");
+    assert!(body["result"]["tools"].as_array().unwrap().iter().all(|t| harmless(t["name"].as_str().unwrap())), "{body}");
     let delegate = rpc(2, "tools/call", json!({ "name": "delegate", "arguments": { "agent": "claude", "prompt": "x" } }));
     let (_, body) = call_with(&app, Method::POST, &uri, delegate, Some(&token)).await;
     assert_eq!(body["result"]["isError"], true);
@@ -529,4 +530,93 @@ async fn benchmarks_salva_configuracao_e_chave_sem_expor_segredo() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (status, _) = call(&app, Method::DELETE, "/api/benchmarks/cache", None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
+/// As esperas (ADR 0079) pelo caminho do agent: o token da tarefa no MCP. E pelo do usuário: ver e retirar.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn espera_pedida_pelo_mcp_avisa_recusa_o_que_nao_alcanca_e_o_usuario_a_retira() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctl = av_fake_cli::sh_path(dir.path());
+    let bin = av_fake_cli::sh(
+        &dir.path().join("claude"),
+        &format!(
+            r#"prompt=$(cat)
+case "$prompt" in "["*) name=aviso ;; *) name=${{prompt%% *}} ;; esac
+echo '{{"type":"system","subtype":"init","session_id":"s-'$$'","model":"m"}}'
+while [ -d "{ctl}" ] && [ ! -f "{ctl}/go-$name" ]; do sleep 0.02; done
+echo '{{"type":"result","subtype":"success","is_error":false,"result":"feito: '"$name"'"}}'"#
+        ),
+    );
+    let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap();
+    let watching = tokio::spawn(manager.clone().run_watches());
+    let app = router(manager.clone(), &Config::for_tests());
+    let go = |name: &str| std::fs::write(dir.path().join(format!("go-{name}")), "").unwrap();
+    let submit = |folder: &str, prompt: &str| {
+        let cwd = dir.path().join(folder);
+        std::fs::create_dir_all(&cwd).unwrap();
+        let spec = json!({ "agent": "claude_code", "prompt": prompt, "cwd": cwd, "autonomy": "full" });
+        manager.submit(serde_json::from_value(spec).unwrap()).unwrap().id
+    };
+    for folder in ["app", "site"] {
+        std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+        manager.add_project(dir.path().join(folder).to_str().unwrap(), Some(folder.into())).unwrap();
+    }
+    let (waiter, near, other, far) = (submit("app", "a"), submit("app", "b"), submit("app", "c"), submit("site", "d"));
+    let uri = format!("/mcp/{waiter}");
+    let token = manager.issue_task_token_for_tests(waiter);
+    let rpc = async |method: &str, params: serde_json::Value| {
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+        call_with(&app, Method::POST, &uri, Some(body), Some(&token)).await.1["result"].clone()
+    };
+    let watch = async |id: String| rpc("tools/call", json!({ "name": "watch", "arguments": { "id": id } })).await;
+
+    let init = rpc("initialize", json!({})).await;
+    assert!(init["instructions"].as_str().unwrap().contains("chame `watch` com o id"), "{init}");
+    let listed = rpc("tools/list", json!({})).await;
+    let names: Vec<&str> = listed["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+    assert!(["watch", "watch_list", "watch_cancel"].iter().all(|name| names.contains(name)), "{names:?}");
+
+    // Inexistente e fora do alcance do token: recusa com o motivo, sem dizer qual dos dois.
+    for id in [Uuid::new_v4(), far] {
+        let refused = watch(id.to_string()).await;
+        assert_eq!(refused["isError"], true, "{refused}");
+        let text = refused["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains(&format!("nenhuma tarefa ou chat com id `{id}` ao seu alcance")), "{text}");
+    }
+
+    for id in [near, other] {
+        let reply = watch(id.to_string()).await;
+        assert_eq!(reply["isError"], false, "{reply}");
+    }
+    let list_uri = format!("/api/tasks/{waiter}/watches");
+    let (status, open) = call(&app, Method::GET, &list_uri, None).await;
+    assert_eq!((status, open.as_array().unwrap().len()), (StatusCode::OK, 2));
+    assert_eq!((&open[0]["target"], &open[0]["title"], &open[0]["state"]), (&json!(near), &json!("b"), &json!("waiting")));
+
+    // O usuário retira uma; repetir é conflito, e uma tarefa que não existe, 404.
+    let one = format!("{list_uri}/{}", open[1]["id"].as_str().unwrap());
+    let (status, left) = call(&app, Method::DELETE, &one, None).await;
+    assert_eq!((status, left.as_array().unwrap().len()), (StatusCode::OK, 1));
+    assert_eq!(call(&app, Method::DELETE, &one, None).await.0, StatusCode::CONFLICT);
+    assert_eq!(call(&app, Method::GET, &format!("/api/tasks/{}/watches", Uuid::new_v4()), None).await.0, StatusCode::NOT_FOUND);
+
+    ["a", "b", "c", "aviso"].into_iter().for_each(go);
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while !manager.get_task(waiter).is_ok_and(|t| t.turns == 2 && t.status.is_settled()) {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("o aviso não abriu o turno");
+    let told: Vec<_> = manager
+        .events(waiter, None)
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| if let av_core::EventKind::Watched { items } = e.kind { Some(items) } else { None })
+        .flatten()
+        .map(|i| (i.target, i.outcome))
+        .collect();
+    assert_eq!(told, [(near, av_core::WatchOutcome::Finished)]);
+    watching.abort();
+    let _ = manager.cancel(far);
 }

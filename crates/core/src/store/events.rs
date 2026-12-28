@@ -57,8 +57,8 @@ impl Store {
             &self.read(),
             "SELECT data FROM events WHERE task_id = ?1
              AND seq >= IFNULL((SELECT MAX(seq) FROM events WHERE task_id = ?1
-                 AND json_extract(data, '$.type') IN ('user_message', 'delivery', 'panel_refused', 'cli_turn', 'terminal')), 0)
-             AND json_extract(data, '$.type') IN ('user_message', 'delivery', 'panel_refused', 'cli_turn', 'terminal', 'message')
+                 AND json_extract(data, '$.type') IN ('user_message', 'delivery', 'watched', 'panel_refused', 'cli_turn', 'terminal')), 0)
+             AND json_extract(data, '$.type') IN ('user_message', 'delivery', 'watched', 'panel_refused', 'cli_turn', 'terminal', 'message')
              ORDER BY seq",
             [task_id.to_string()],
         )

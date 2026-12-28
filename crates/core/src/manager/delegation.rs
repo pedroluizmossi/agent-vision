@@ -387,6 +387,8 @@ impl Manager {
             && !(Self::uses_parent_tools(task) && task.spec.autonomy != Autonomy::ReadOnly)
             // As perguntas ao usuário, pela mesma regra do aviso ao pai.
             && !(Self::asks_user(task) && task.spec.autonomy != Autonomy::ReadOnly)
+            // As esperas, também.
+            && !(self.uses_watches(task) && task.spec.autonomy != Autonomy::ReadOnly)
             && !Self::uses_plan_tool(task)
             && !Self::uses_mcp_servers(task)
             && !Self::uses_plugin_tools(task)

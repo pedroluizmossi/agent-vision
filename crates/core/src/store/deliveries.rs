@@ -85,6 +85,10 @@ pub(crate) struct TurnStart {
     pub gated: bool,
     /// Avisos das subtarefas (`notify_parent`) que vão de carona no turno de entrega.
     pub notes: Vec<Uuid>,
+    /// Esperas (ADR 0079) cujo aviso o turno leva.
+    pub watches: Vec<Uuid>,
+    /// Uma mensagem do usuário abriu o turno.
+    pub by_user: bool,
     /// Dependências liberadas que esta coordenadora vai tratar.
     pub targets: Vec<Uuid>,
 }
@@ -185,6 +189,7 @@ impl Store {
             )?;
         }
         super::notes::mark_sending(&tx, &start.notes)?;
+        super::watches::turn_started(&tx, task, &start.watches, start.by_user)?;
         if !start.deliveries.is_empty() {
             // O turno de entrega é o mesmo ciclo de trabalho: a declaração do anterior continua valendo.
             tx.execute(
@@ -247,6 +252,7 @@ impl Store {
             // A CLI não chegou a confirmar: volta para a fila, e o pai que falhou a retém.
             TaskStatus::Failed => {
                 super::notes::unsend(&tx, Some(task.id))?;
+                super::watches::unsend(&tx, Some(task.id))?;
                 tx.execute(
                     "UPDATE task_deliveries SET state = 'ready', updated_at = ?2 WHERE parent = ?1 AND state = 'sending'",
                     params![id, now()],
@@ -254,11 +260,13 @@ impl Store {
             }
             TaskStatus::Cancelled => {
                 super::notes::unsend(&tx, Some(task.id))?;
+                super::watches::cancel_all(&tx, task.id)?;
                 drop_open(&tx, task.id)?
             }
             _ => {
                 // Saiu bem sem escrever nada: confirmou, ou o mesmo turno se repetiria sem fim.
                 confirm(&tx, task.id)?;
+                super::watches::release(&tx, task.id)?;
                 release(&tx, task.id, true)?
             }
         };
@@ -465,6 +473,7 @@ impl Store {
     pub(crate) fn reset_sending(&self) -> anyhow::Result<()> {
         let conn = self.conn();
         conn.execute("UPDATE task_deliveries SET state = 'ready', updated_at = ?1 WHERE state = 'sending'", [now()])?;
+        super::watches::unsend(&conn, None)?;
         super::notes::unsend(&conn, None)
     }
 
@@ -510,6 +519,7 @@ fn release(conn: &Connection, parent: Uuid, failed_only: bool) -> anyhow::Result
 
 fn confirm(conn: &Connection, parent: Uuid) -> anyhow::Result<()> {
     super::notes::confirm_sent(conn, parent)?;
+    super::watches::confirm_sent(conn, parent)?;
     conn.execute(
         &format!(
             "INSERT INTO task_reads (reader, child, turn)

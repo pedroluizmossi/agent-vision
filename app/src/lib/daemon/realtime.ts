@@ -131,7 +131,7 @@ async function refreshCodexEdits(qc: QueryClient, id: string) {
   const key = keys.events(id);
   const events = qc.getQueryData<TaskEvent[]>(key);
   if (!events) return;
-  const start = events.findLastIndex((event) => event.type === "user_message" || event.type === "delivery");
+  const start = events.findLastIndex((event) => event.type === "user_message" || event.type === "delivery" || event.type === "watched");
   const after = start > 0 ? events[start - 1]?.seq : undefined;
   if (!events.slice(Math.max(0, start)).some((event) =>
     event.type === "tool_call" && event.name === "file_change"
@@ -314,6 +314,7 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "task_deleted") removeTask(qc, bus.data);
         // Os avisos aparecem na comunicação das tarefas.
         else if (bus.kind === "task_note") void qc.invalidateQueries({ queryKey: [COMMS_KEY], predicate: (q) => String(q.queryKey[2]).startsWith("task:") });
+        else if (bus.kind === "task_watches") void qc.invalidateQueries({ queryKey: keys.watches(bus.data.task_id) });
         else if (bus.kind === "assistant_actions") void invalidateAssistantActions(qc, bus.data.task_id);
         else if (bus.kind === "projects_changed") {
           void invalidateProjects(qc);

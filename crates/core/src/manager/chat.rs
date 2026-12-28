@@ -138,6 +138,8 @@ pub(super) enum TurnOrigin {
     Deliveries(Vec<crate::model::DeliveryItem>, Vec<Uuid>),
     /// O daemon, para o agent corrigir um painel (`manager/panels.rs`).
     Panel(crate::panels::Refused),
+    /// O daemon, com o que aconteceu no que a conversa acompanhava (`manager/watches.rs`).
+    Watches(Vec<crate::model::WatchItem>),
 }
 
 /// O que muda para a CLI entre o turno anterior e este.
@@ -544,6 +546,10 @@ impl Manager {
                 TurnOrigin::Deliveries(items, _) => items.clone(),
                 _ => Vec::new(),
             },
+            watches: match &origin {
+                TurnOrigin::Watches(items) => items.clone(),
+                _ => Vec::new(),
+            },
             panel: match &origin {
                 TurnOrigin::Panel(refused) => Some(refused.clone()),
                 _ => None,
@@ -556,7 +562,9 @@ impl Manager {
             images_dir: None,
         };
         let start = match origin {
-            TurnOrigin::User | TurnOrigin::Panel(_) => TurnStart::default(),
+            TurnOrigin::User => TurnStart { by_user: true, ..TurnStart::default() },
+            TurnOrigin::Panel(_) => TurnStart::default(),
+            TurnOrigin::Watches(items) => TurnStart { watches: items.iter().map(|i| i.watch).collect(), ..TurnStart::default() },
             TurnOrigin::Coordination(targets) => TurnStart {
                 targets, invoked_by: task.parent_id, gated: task.parent_id.is_some(), ..TurnStart::default()
             },
@@ -633,6 +641,7 @@ impl Manager {
             orchestration: None,
             attachments: Vec::new(),
             deliveries: Vec::new(),
+            watches: Vec::new(),
             panel: None,
             code_mode: false,
             subtask: false,

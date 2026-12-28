@@ -98,6 +98,37 @@ Na aba **Comunicação** de uma árvore de tarefas, cada troca vira uma mensagem
 `delegate` ou `send`, o relatório do fim de cada turno invocado (marcado como pergunta quando for o caso, e lido
 quando o pai o viu pelo `wait`, pelo `result` ou por um turno de entrega) e cada aviso.
 
+## Esperar algo que não foi delegado
+
+Uma conversa também pode ser chamada de volta quando uma tarefa ou um chat que ela **não** delegou parar. Peça, por exemplo,
+"instale o beta quando a tarefa do pacote terminar": o agent chama `watch` com o id, encerra o turno, e o agent-vision abre outro
+quando acontecer ([ADR 0079](../contribuir/decisoes/0079-esperas-por-tarefas-de-fora.md)).
+
+| Ferramenta     | O que faz                                                                  |
+| -------------- | -------------------------------------------------------------------------- |
+| `watch`        | registra a espera por um id, com `timeout_minutes` opcional (padrão de um dia, no máximo sete) |
+| `watch_list`   | mostra as esperas abertas e as tarefas e chats em andamento que dá para acompanhar |
+| `watch_cancel` | retira uma espera                                                          |
+
+- **Quando avisa:** o alvo terminou, falhou, foi cancelado, foi apagado ou parou numa pergunta, ou o prazo acabou. O aviso diz qual
+  alvo e o que houve, com o começo da resposta final marcado como dado. A pergunta que o alvo registra e segue trabalhando só
+  avisa no fim do turno dele.
+- **Uma vez por pedido.** Se o alvo já tinha parado, a resposta da ferramenta traz o resultado na hora, sem outro turno.
+  Só há repetição se a CLI ou o daemon cair antes de o turno abrir: o aviso sai de novo, com o mesmo id.
+- **O que dá para acompanhar:** as tarefas e os chats do mesmo projeto, dos projetos do [espaço de
+  trabalho](app/README.md#conversa-no-espaço) cujas pastas a conversa recebeu e da própria árvore. A conversa do
+  [assistente](app/assistente.md) acompanha qualquer projeto. Um id fora disso é recusado como um que não existe.
+- **Quem pode esperar:** a conversa que fala com você. Subtarefas, revisões e passos de workflow não recebem as ferramentas,
+  porque o resultado deles já saiu no fim do turno.
+- **A conversa continua concluída** enquanto espera. O quadro **Esperando outra conversa**, na conversa, mostra cada espera com o
+  prazo, e o **×** para de esperar. Cancelar ou encerrar a conversa, ou parar tudo, também retira as esperas.
+- **A sua mensagem vem antes.** Com um turno aberto, uma mensagem na fila, o projeto pausado ou a conversa em falha, o aviso
+  espera. Os que ficarem prontos juntos chegam num turno só.
+- **Reinício do daemon:** as esperas continuam, e o que aconteceu com ele parado é avisado na volta.
+- **Custo:** cada aviso abre um turno. Cada conversa tem até 5 esperas abertas, que mudam em **Configurações → Sistema** ou em
+  `AV_MAX_WATCHES` (com 0, as ferramentas saem). Duas conversas não esperam uma pela outra, e depois de 10 turnos seguidos
+  abertos por avisos a conversa só espera de novo quando você mandar uma mensagem.
+
 ## Como cada CLI recebe
 
 O servidor MCP fica no próprio daemon, em `http://127.0.0.1:7317/mcp/{id da tarefa}` (Streamable HTTP,

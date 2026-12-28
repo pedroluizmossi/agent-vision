@@ -341,7 +341,7 @@ impl Manager {
             work_done: false,
             before_fix: None,
             fix_failed: false,
-            unconfirmed: !start.deliveries.is_empty(),
+            unconfirmed: !start.deliveries.is_empty() || !start.watches.is_empty(),
             cli_turn,
             keeps_token: false,
             listed: false,
@@ -421,7 +421,7 @@ impl Runner {
             return self.end_waiting(TaskStatus::Cancelled, Some("o plano foi pausado ou a atribuição mudou durante a espera".into()));
         }
         // Só o turno que responde ao usuário libera o conserto depois do diagnóstico.
-        let by_user = !self.cli_turn && !self.recovering && self.turn.deliveries.is_empty() && self.turn.panel.is_none();
+        let by_user = !self.cli_turn && !self.recovering && !self.turn.by_daemon();
         if let Err(error) = self.mgr.begin_work(id, by_user) {
             tracing::error!(task = %id, %error, "não foi possível registrar o início do trabalho");
         }
@@ -860,11 +860,12 @@ impl Runner {
         // A segunda abertura após perder a sessão ainda responde à mesma mensagem.
         if !self.cli_turn && !self.missing_session {
             // No modo por turno a CLI não recebe o id: sem ele no log, o app não oferece voltar a esta mensagem.
-            if self.turn.deliveries.is_empty() && self.turn.panel.is_none() && self.mgr.live_enabled(spec.agent) {
+            if !self.turn.by_daemon() && self.mgr.live_enabled(spec.agent) {
                 self.turn.message_id = Some(Uuid::new_v4().to_string());
             }
             self.emit(match self.turn.deliveries.clone() {
                 items if !items.is_empty() => EventKind::Delivery { items },
+                _ if !self.turn.watches.is_empty() => EventKind::Watched { items: self.turn.watches.clone() },
                 _ if self.turn.panel.is_some() => {
                     let crate::panels::Refused { problems, panels, attempt, max } = self.turn.panel.clone().expect("conferido acima");
                     EventKind::PanelRefused { problems, panels, attempt, max }
@@ -876,7 +877,7 @@ impl Runner {
         }
         // Depois do log, que guarda só o que o usuário escreveu. Um comando da CLI tomaria o texto como argumento.
         if self.task.turns > 1 && self.turn.resume.is_none() && !self.cli_turn && !self.missing_session
-            && self.turn.deliveries.is_empty() && self.turn.panel.is_none() && adapters::live::split_command(&self.turn.prompt).is_none()
+            && !self.turn.by_daemon() && adapters::live::split_command(&self.turn.prompt).is_none()
         {
             self.flush_events();
             match off_runtime(|| self.mgr.unread_requests(&self.task, &self.turn.prompt)) {
@@ -1986,7 +1987,7 @@ impl Runner {
         let mut text = self.task.summary.clone().unwrap_or_default();
         for event in events.iter().rev() {
             match &event.kind {
-                EventKind::UserMessage { .. } | EventKind::Rewound { .. } | EventKind::Delivery { .. } | EventKind::PanelRefused { .. } | EventKind::Status { .. } => break,
+                EventKind::UserMessage { .. } | EventKind::Rewound { .. } | EventKind::Delivery { .. } | EventKind::Watched { .. } | EventKind::PanelRefused { .. } | EventKind::Status { .. } => break,
                 EventKind::Stderr { line } => text.push_str(&format!("\n{line}")),
                 EventKind::Error { message } => text.push_str(&format!("\n{message}")),
                 EventKind::Result { text: Some(t), is_error: true, .. } => text.push_str(&format!("\n{t}")),

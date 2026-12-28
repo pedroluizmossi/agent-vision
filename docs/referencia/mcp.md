@@ -185,6 +185,38 @@ Cancela uma pergunta sua que não faz mais sentido, ou que o usuário já respon
 | `id` | number | sim | O número da pergunta. |
 | `reason` | string | não | Por que, em uma frase. |
 
+## Esperas
+
+A conversa que fala com o usuário (sem pai, que não é revisão nem passo de workflow) recebe estas ferramentas para ser avisada de uma tarefa ou de um chat que ela não delegou (decisão 0079), menos com `AV_MAX_WATCHES=0`. No Oh My Pi elas saem por `av_call`. A só leitura as recebe quando já tem o MCP por outro motivo.
+
+- **Alcance:** as tarefas e os chats do projeto da conversa, dos projetos do espaço cujas pastas ela recebeu e da árvore dela. A conversa do assistente que alcança tudo acompanha qualquer projeto. O alvo que não existe e o que está fora do alcance são recusados com a mesma mensagem, e uma conversa do assistente nunca é alvo.
+- O que muda no estado da conversa, no limite e no cancelamento: [Esperar algo que você não delegou](../guias/orquestracao.md#esperar-algo-que-não-foi-delegado).
+
+> Para continuar só depois que uma tarefa ou um chat que você não delegou parar, chame `watch` com o id e encerre o turno: o agent-vision abre outro com o que aconteceu.
+
+### `watch`
+
+Pede para ser avisado quando uma tarefa ou um chat que você não delegou terminar, falhar, for cancelado ou parar numa pergunta. Depois encerre o turno: o agent-vision abre outro em você quando acontecer ou quando o prazo acabar. Use em vez de consultar de tempos em tempos ou de deixar um comando esperando. Se o alvo já parou, a resposta traz o resultado na hora. Cada pedido avisa uma vez só. O que você delegou já chega sozinho.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `id` | string | sim | Id da tarefa ou do chat (ou o começo dele). `watch_list` mostra os que você alcança. |
+| `timeout_minutes` | number | não | Prazo, em minutos (padrão 1440, um dia; máximo 10080, sete dias). Se acabar antes, você também é avisado. |
+
+### `watch_list`
+
+Mostra as suas esperas abertas (em `watches`) e as tarefas e os chats em andamento que você pode acompanhar (em `can_watch`).
+
+Sem parâmetros.
+
+### `watch_cancel`
+
+Retira uma espera sua que não faz mais sentido.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `id` | string | sim | Id da espera ou do alvo (ou o começo dele). |
+
 ## Serviços do projeto
 
 Os serviços que o usuário cadastrou no projeto da tarefa (janela Serviços do app; decisão 0032). O agent só opera os que existem: não cria, edita nem apaga um serviço, e propõe um com `service_propose`, que o usuário revisa e salva na conversa. Claude Code e Codex recebem as seis ferramentas pelo MCP do daemon; o Oh My Pi as alcança por `av_call`. As sessões do terminal (`av mcp`) também as recebem, para o projeto da pasta, e quem aprova cada chamada é a CLI do usuário.

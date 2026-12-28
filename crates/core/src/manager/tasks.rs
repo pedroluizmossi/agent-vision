@@ -367,6 +367,8 @@ impl Manager {
                 targets.extend(with_descendants(&tree, top));
             }
         }
+        // Antes de parar os alvos: o fim deles acordaria quem os acompanha.
+        self.drop_watches_of(|t| inside(t.origin()))?;
         // Todas as árvores numa passada: a vaga que uma solta não abre a fila de outra.
         let stopped = self.cancel_targets(&targets, CancelledBy::User)?;
         let trees: std::collections::HashSet<Uuid> = targets.iter().filter(|t| stopped.contains(&t.id)).map(Task::root).collect();

@@ -13,6 +13,7 @@ mod mcp;
 mod meta;
 mod query;
 mod usage;
+mod watches;
 mod worktree;
 
 pub use agents::*;
@@ -23,6 +24,7 @@ pub use mcp::*;
 pub use meta::*;
 pub use query::*;
 pub use usage::*;
+pub use watches::*;
 pub use worktree::*;
 
 /// CLI de agent que o orquestrador sabe dirigir.

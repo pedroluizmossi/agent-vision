@@ -95,6 +95,17 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
                 let _ = writeln!(out);
                 last_speaker = "";
             }
+            EventKind::Watched { items } => {
+                let _ = writeln!(out, "## Aviso do que a conversa acompanhava\n");
+                for i in items {
+                    let _ = writeln!(out, "- `{}` {}: {}", &i.target.simple().to_string()[..8], i.title, i.text());
+                    for line in i.summary.iter().flat_map(|s| s.lines()) {
+                        let _ = writeln!(out, "  {line}");
+                    }
+                }
+                let _ = writeln!(out);
+                last_speaker = "";
+            }
             EventKind::PanelRefused { problems, .. } => {
                 let _ = writeln!(out, "> _O painel tinha erro, e o agent-vision pediu a correção:_");
                 for problem in problems {

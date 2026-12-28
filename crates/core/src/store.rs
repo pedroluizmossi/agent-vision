@@ -29,6 +29,7 @@ mod sessions;
 mod tasks;
 mod usage;
 mod vault;
+pub(crate) mod watches;
 pub(crate) mod work;
 mod workflows;
 mod workspaces;
@@ -255,6 +256,7 @@ impl Store {
         )?;
         deliveries::init(&conn)?;
         notes::init(&conn)?;
+        watches::init(&conn)?;
         assistant::init(&conn)?;
         usage::init(&conn)?;
         // Ferramentas por nome nas sessões. Num banco que já tinha o índice sem elas, apaga o índice

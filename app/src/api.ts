@@ -8,6 +8,9 @@ import type {
   Delivery,
   DeliveryReason,
   DeliveryItem,
+  Watch,
+  WatchItem,
+  WatchOutcome,
   QueuedMessage,
   TaskPartial,
   BusMessage as CoreBusMessage,
@@ -309,6 +312,9 @@ export type {
   Delivery,
   DeliveryReason,
   DeliveryItem,
+  Watch,
+  WatchItem,
+  WatchOutcome,
   QueuedMessage,
   TaskPartial,
   ActiveLine,
@@ -600,6 +606,8 @@ export interface SystemInfo {
     max_tree_tasks: number;
     /** Horas em que uma subtarefa criada conta em `max_tree_tasks` (`AV_TREE_TASKS_WINDOW_HOURS`); 0 conta todas. */
     tree_tasks_window_hours?: number;
+    /** Esperas abertas por conversa (`AV_MAX_WATCHES`); 0 tira as ferramentas. */
+    max_watches?: number;
     max_running: number | null;
     retry_delay_secs?: number;
     prune_days?: number | null;
@@ -1904,6 +1912,10 @@ export const api = {
   deliveries: (id: string) => request<Delivery[]>(`/tasks/${id}/deliveries`),
   /** Solta as entregas retidas e tenta entregar de novo. */
   retryDeliveries: (id: string) => request<Delivery[]>(`/tasks/${id}/deliveries/retry`, { method: "POST" }),
+  /** O que a conversa espera de tarefas que ela não delegou (ADR 0079). */
+  watches: (id: string) => request<Watch[]>(`/tasks/${id}/watches`),
+  /** Retira uma espera e devolve as que ficaram. */
+  cancelWatch: (id: string, watch: string) => request<Watch[]>(`/tasks/${id}/watches/${watch}`, { method: "DELETE" }),
   taskReview: (id: string, scope?: "all" | "last_turn") =>
     request<TaskReview>(`/tasks/${id}/review${scope === "last_turn" ? "?scope=last_turn" : ""}`),
   taskFiles: (id: string, path: string) =>

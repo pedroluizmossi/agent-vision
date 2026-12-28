@@ -7,6 +7,7 @@ import { FailureHint } from "./FailureHint";
 import { HandoffNote } from "./HandoffNote";
 import { ResumeInterrupted } from "./ResumeInterrupted";
 import { SubtaskTalk } from "./SubtaskTalk";
+import { Watches } from "./Watches";
 
 /** O que a conversa precisa dizer acima das mensagens; igual na tarefa e no chat. */
 export function ConversationNotices({ task }: { task: Task }) {
@@ -14,6 +15,7 @@ export function ConversationNotices({ task }: { task: Task }) {
     <>
       <HeldDelivery task={task} />
       <SubtaskTalk task={task} />
+      <Watches task={task} />
       <ResumeInterrupted task={task} />
       {/* Retomada pela mesma CLI, a conversa anterior já se abre no topo das mensagens (`EarlierConversation`). */}
       {task.meta?.["handoff.agent"] !== task.agent && <HandoffNote task={task} />}

@@ -706,3 +706,29 @@ async fn compact_compacta_e_fecha_o_turno_no_codex_e_no_oh_my_pi() {
         assert_eq!(results(&cli.events(id)), 2, "{agent:?}");
     }
 }
+
+/// O aviso de uma espera (ADR 0079) abre o turno na sessão viva de cada CLI, como uma mensagem.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_aviso_de_uma_espera_abre_um_turno_em_cada_cli() {
+    for agent in [AgentKind::Codex, AgentKind::Omp, AgentKind::Agy] {
+        let s = Cli::new(agent);
+        let watching = tokio::spawn(s.mgr.clone().run_watches());
+        let (waiter, target) = (s.submit("oi"), s.submit("espera"));
+        s.settled(waiter, 1).await;
+        s.says(target, "trabalhando").await;
+        // O aviso leva o nome do alvo, e a CLI falsa segura o turno de quem diz `espera`.
+        s.mgr.rename_task(target, Some("alvo".into())).unwrap();
+        let reply = s.mgr.watch(waiter, &target.to_string(), None).unwrap();
+        assert!(matches!(reply, av_core::manager::Watching::Waiting(_)), "{agent:?}: {reply:?}");
+        s.send_now(target, "olha isto");
+        let task = s.settled(waiter, 2).await;
+        assert_eq!(task.status, TaskStatus::Completed, "{agent:?}");
+        assert!(s.mgr.watches(waiter).unwrap().is_empty(), "{agent:?}");
+        let told: Vec<Uuid> =
+            s.events(waiter).into_iter().filter_map(|e| if let EventKind::Watched { items } = e { Some(items) } else { None }).flatten().map(|i| i.target).collect();
+        assert_eq!(told, [target], "{agent:?}");
+        let sent = s.lines("messages").into_iter().find(|l| l.contains("terminou bem")).unwrap();
+        assert!(sent.contains("li no meio") && sent.contains("não é uma mensagem do usuário"), "{agent:?}: {sent}");
+        watching.abort();
+    }
+}

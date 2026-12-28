@@ -118,6 +118,8 @@ impl Manager {
         if task.status.succeeded() && (task.parent_id.is_none() || task.meta.contains_key(crate::assistant::META_FROM)) {
             self.resume_lead(task.id);
         }
+        // Por último: o que a conversa acompanhava de fora só abre turno se nada dela mesma abriu.
+        self.deliver_watches(task.id);
     }
 
     /// Efeitos de assentar, uma vez por assentamento. Sem efeito numa tarefa que não assentou.
@@ -419,7 +421,7 @@ impl Manager {
     }
 }
 
-fn short_summary(task: &Task) -> Option<String> {
+pub(super) fn short_summary(task: &Task) -> Option<String> {
     let summary = task.summary.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
     let cut: String = summary.chars().take(SUMMARY).collect();
     let more = if cut.len() < summary.len() { "…" } else { "" };
