@@ -7,7 +7,7 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
@@ -25,6 +25,8 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/terminals", get(list_terminals).post(create_terminal))
         .route("/api/terminals/run", post(run_command))
+        .route("/api/tasks/{id}/commands", get(list_reports))
+        .route("/api/tasks/{id}/commands/{command}", delete(dismiss_report))
         .route("/api/terminals/{id}/close", post(close_terminal))
         .route("/api/terminals/{id}/ws", get(terminal_ws))
 }
@@ -80,10 +82,28 @@ async fn run_command(State(s): State<AppState>, Json(request): Json<RunRequest>)
     if !known_dir(&s.manager, &request.cwd)? {
         return Err(error(StatusCode::FORBIDDEN, "o terminal só abre em pastas de projetos ou de tarefas").into());
     }
+    if let Some(report) = request.report {
+        blocking(&s.manager, move |m| m.get_task(report.task_id)).await?;
+    }
     let terminals = s.terminals.clone();
     match off_runtime(move || terminals.run(request)).await? {
         Ok((info, opened)) => Ok((if opened { StatusCode::CREATED } else { StatusCode::OK }, Json(info)).into_response()),
         Err(failed) => Err(terminal_error(failed)),
+    }
+}
+
+/// Os comandos executados pela conversa que ainda não foram ao agent, com o resultado até aqui.
+async fn list_reports(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
+    let reports = s.terminals.reports.clone();
+    Ok(Json(off_runtime(move || reports.list(id)).await?).into_response())
+}
+
+/// O usuário não quer que o agent receba este.
+async fn dismiss_report(State(s): State<AppState>, Path((id, command)): Path<(Uuid, Uuid)>) -> Response {
+    if s.terminals.reports.dismiss(id, command) {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        error(StatusCode::NOT_FOUND, "o comando não está mais esperando")
     }
 }
 

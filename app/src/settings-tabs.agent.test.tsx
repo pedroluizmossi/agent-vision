@@ -111,6 +111,18 @@ test("o terminal pode ocupar a área inteira", async () => {
   await waitFor(() => expect(loadUserSettings().terminalFullBleed).toBe(true));
 });
 
+test("o resultado dos comandos vai ao agent por padrão, e a aba Terminal o desliga", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  expect(loadUserSettings().commandResults).toBe("16000");
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Terminal" }));
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Contar ao agent o resultado dos comandos" })).getByRole("radio", { name: "Não contar" }));
+  await waitFor(() => expect(loadUserSettings().commandResults).toBe("off"));
+});
+
 test("o desenho do terminal pela GPU vem ligado e desliga na aba Terminal", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));

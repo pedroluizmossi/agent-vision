@@ -391,6 +391,82 @@ fn manager_with_fake_claude(dir: &std::path::Path) -> Manager {
     Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap()
 }
 
+/// O comando executado pela conversa chega ao agent com a próxima mensagem do usuário (ADR 0068, issue #263).
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn comando_da_conversa_vai_com_a_proxima_mensagem() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("p");
+    std::fs::create_dir(&project).unwrap();
+    let received = dir.path().join("recebido.txt");
+    let bin = av_fake_cli::sh(&dir.path().join("claude"), &format!(
+        "cat >> '{0}'; echo '=== fim' >> '{0}'\necho '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s1\"}}'\n\
+         echo '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\",\"session_id\":\"s1\"}}'",
+        received.display()
+    ));
+    let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap();
+    manager.add_project(&project.display().to_string(), None).unwrap();
+    let app = router(manager.clone(), &Config::for_tests());
+    let spec = json!({ "agent": "claude_code", "prompt": "oi", "cwd": project, "autonomy": "full" });
+    let task = manager.submit(serde_json::from_value(spec).unwrap()).unwrap();
+    let idle = async || {
+        for _ in 0..500 {
+            if manager.get_task(task.id).unwrap().status.is_idle() { return }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("o turno não acabou");
+    };
+    // O que a CLI recebeu no último turno.
+    let last = || std::fs::read_to_string(&received).unwrap().trim_end().trim_end_matches("=== fim").rsplit("=== fim").next().unwrap().to_owned();
+    idle().await;
+
+    let run = |command: &str, task: Uuid| json!({
+        "cwd": project, "command": command, "cols": 80, "rows": 24, "report": { "task_id": task, "max_chars": 1_000 }
+    });
+    assert_eq!(call(&app, Method::POST, "/api/terminals/run", Some(run("true", Uuid::new_v4()))).await.0, StatusCode::NOT_FOUND);
+    let command = "echo saida-do-comando; seq 1 2000; (exit 3)";
+    let (status, info) = call(&app, Method::POST, "/api/terminals/run", Some(run(command, task.id))).await;
+    assert_eq!(status, StatusCode::CREATED, "{info}");
+    let commands = format!("/api/tasks/{}/commands", task.id);
+    let mut list = json!([]);
+    for _ in 0..1000 {
+        list = call(&app, Method::GET, &commands, None).await.1;
+        if list[0]["state"] != "running" { break }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!((&list[0]["state"], &list[0]["exit_code"], &list[0]["truncated"]), (&json!("done"), &json!(3), &json!(true)), "{list}");
+
+    // Um comando da CLI vai sozinho, e o resultado continua esperando.
+    let messages = format!("/api/tasks/{}/messages", task.id);
+    assert_eq!(call(&app, Method::POST, &messages, Some(json!({ "text": "/compact" }))).await.0, StatusCode::ACCEPTED);
+    idle().await;
+    assert!(!last().contains("saida-do-comando"), "{}", last());
+
+    let (status, body) = call(&app, Method::POST, &messages, Some(json!({ "text": "e agora?" }))).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    idle().await;
+    let got = last();
+    assert!(got.trim_start().starts_with("e agora?"), "{got}");
+    for part in ["<command-results>", command, "\"status\": \"failed\"", "\"exit_code\": 3", "saida-do-comando", "cortada", "2000\"", "\"truncated\": true"] {
+        assert!(got.contains(part), "faltou {part}: {got}");
+    }
+    assert!(got.contains(&format!("\"cwd\": \"{}\"", project.display())) && !got.contains("\\n1000\\n") && got.len() < 3_000, "{got}");
+    // O usuário vê na conversa o mesmo texto.
+    let events = call(&app, Method::GET, &format!("/api/tasks/{}/events", task.id), None).await.1.to_string();
+    assert!(events.contains("<command-results>") && events.contains("saida-do-comando"), "{events}");
+
+    // Uma vez só, e nunca o que o usuário tirou.
+    assert_eq!(call(&app, Method::GET, &commands, None).await.1, json!([]));
+    call(&app, Method::POST, "/api/terminals/run", Some(run("echo tirado", task.id))).await;
+    let list = call(&app, Method::GET, &commands, None).await.1;
+    let item = format!("{commands}/{}", list[0]["id"].as_str().unwrap());
+    assert_eq!(call(&app, Method::DELETE, &item, None).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(call(&app, Method::DELETE, &item, None).await.0, StatusCode::NOT_FOUND);
+    call(&app, Method::POST, &messages, Some(json!({ "text": "de novo" }))).await;
+    idle().await;
+    assert_eq!(last().trim(), "de novo");
+}
+
 /// Manda bytes crus (o corpo de um anexo) com o `Content-Type` dado.
 async fn call_bytes(app: &Router, uri: &str, mime: &str, body: &'static [u8], token: &str) -> (StatusCode, Vec<u8>, Option<String>) {
     use tower::ServiceExt;

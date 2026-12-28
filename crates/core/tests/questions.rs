@@ -121,6 +121,22 @@ async fn resposta_com_anexo_fica_na_fila_mesmo_depois_de_lida() {
     s.go("pai");
 }
 
+/// O resultado dos comandos do usuário (ADR 0068) vai com a resposta: ler a pergunta pela ferramenta não o tira da fila.
+#[tokio::test]
+async fn resposta_com_nota_do_daemon_fica_na_fila_mesmo_depois_de_lida() {
+    let s = Scene::new();
+    let task = s.submit("pai").await;
+    s.until(task.id, |t| t.status == TaskStatus::Running).await;
+    call(&s, task.id, "question_create", port()).await.unwrap();
+    let options = MessageOptions { note: Some("<nota>".into()), ..Default::default() };
+    s.mgr.answer_question_with(task.id, 1, &letter("A"), options).unwrap();
+    call(&s, task.id, "question_wait", json!({ "id": 1 })).await.unwrap();
+    let queue = s.mgr.get_task(task.id).unwrap().queue;
+    assert!(queue.len() == 1 && queue[0].text.starts_with("Resposta à pergunta #1") && queue[0].text.ends_with("\n\n<nota>"), "{queue:?}");
+    s.go("Resposta");
+    s.go("pai");
+}
+
 #[tokio::test]
 async fn recomendar_cancelar_e_os_limites() {
     let s = Scene::new();

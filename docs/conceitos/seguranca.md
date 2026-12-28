@@ -145,7 +145,9 @@ continuam confiáveis dentro da autonomia escolhida.
   parado no prompt. O comando é texto do
   agent e roda com o seu usuário, por isso só sai com o seu clique, e só o token mestre abre terminais: nenhuma ferramenta de
   agent, token de tarefa, token com escopo ou plugin chega a essa rota. O app recusa texto com marcas bidirecionais ou
-  caracteres invisíveis, que mostrariam um comando e rodariam outro.
+  caracteres invisíveis, que mostrariam um comando e rodariam outro. O resultado [vai ao
+  agent](../guias/app/terminais.md#o-agent-recebe-o-resultado) só com uma mensagem sua, depois do filtro de segredos e marcado
+  como dado.
 - Os **arquivos da tarefa e do projeto** (`crates/daemon/src/files.rs`) só permitem leitura dentro da
   pasta, sem seguir links simbólicos, com tamanho e quantidade de entradas limitados (ver
   [Arquivos da tarefa](../guias/arquivos-da-tarefa.md)). `resolve-source` confere o caminho com as

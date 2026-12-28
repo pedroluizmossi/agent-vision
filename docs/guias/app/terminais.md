@@ -137,6 +137,28 @@ ou digite o próximo comando.
   existe mais (a worktree foi encerrada, por exemplo), aparece **Não deu para abrir o terminal**. Se um shell novo não chegar ao
   prompt em 15 segundos, o próprio terminal avisa que o comando não foi executado.
 
+### O agent recebe o resultado
+
+O resultado vai ao agent com a sua próxima mensagem. Por exemplo, ele sugere `cargo test`, você executa, e o comando falha:
+
+1. Acima do campo da mensagem aparece `cargo test` com **rodando** e, no fim, **falhou com código 101**.
+2. Clique nele para conferir a pasta e a saída que vão junto, ou no **×** para o agent não receber nada.
+3. Mande a mensagem, com texto ou sem. O agent recebe o comando, a pasta, o código de saída e a saída.
+4. O seu pedido na conversa mostra o que ele recebeu: clique no comando para abrir.
+
+- **Nada sai sozinho.** Executar não abre um turno. Com o agent trabalhando, o resultado segue a mensagem, no turno ou na fila.
+- **Só o comando que você clicou.** O que você digita antes ou depois no mesmo terminal não vai. O que você responder a ele
+  enquanto roda aparece na saída, menos senhas que o terminal não mostra.
+- **Sem fim, não prende a conversa.** Um servidor vai como **rodando**, com a saída até ali. Quando ele acabar, o resultado final
+  volta ao campo para a mensagem seguinte.
+- **Várias linhas:** o código é o do último comando, como no shell.
+- **Saída longa:** ficam o começo e o fim, até 16 mil caracteres. Mude o tamanho, ou desligue, em **Configurações → Terminal →
+  Contar ao agent o resultado dos comandos**.
+- **Segredos:** o que parece token, senha ou chave privada vira `[segredo removido]`. O filtro não reconhece tudo, então confira a
+  saída antes de mandar. Antes do envio ela fica só na memória do daemon; depois, faz parte da conversa gravada.
+- **Quem não recebe:** uma sessão local que ainda não virou tarefa, um comando da CLI (`/compact`), a resposta de um painel e um
+  pedido a um bot ou ao assistente. O resultado espera a próxima mensagem comum.
+
 Um `exit` no bloco, ou um `set -e` seguido de um erro, encerra o shell, como se você tivesse digitado. A saída continua na aba.
 
 ### Quando abre outra aba sem parecer preciso

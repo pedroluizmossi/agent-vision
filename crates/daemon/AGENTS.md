@@ -57,7 +57,8 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
 - `editor.rs`: só abre pastas de tarefas e projetos que o daemon conhece, nunca um caminho vindo do cliente.
 - `terminal.rs`: shell solto só em pastas que `known_dir` aceita (projetos e worktrees). O "Executar no terminal" (`terminal/run.rs`,
   ADR 0068) escreve num shell livre: **conferir e escrever é uma operação só (`Pty::type_if`), e na dúvida ele não está livre**
-  (`shell_line.rs`). Só o clique o pede, e o comando nunca vai para log ou resposta.
+  (`shell_line.rs`). Só o clique o pede, e o comando nunca vai para log. O fim e a saída dele (`terminal/capture.rs`) vão com a próxima
+  mensagem do usuário (`terminal/report.rs`), **só com o token mestre**.
 - `service.rs`: execução dos serviços; a URL de saúde só aceita host local. O mesmo serviço roda também na worktree
   de uma tarefa isolada (ADR 0037): cada execução tem a própria chave (`run_id`), e a da tarefa acaba com a worktree.
 - `service_tools.rs` (ADR 0032): serviços como ferramentas MCP das tarefas e do terminal (a tarefa isolada opera a execução da worktree dela, ADR 0037). **O agent só opera os

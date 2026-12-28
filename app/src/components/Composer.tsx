@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { UIMessage } from "@tanstack/ai";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@ui-sdk/react/toast";
 import { ArrowDownIcon, ArrowUpIcon, BrainIcon, CornerRightDownIcon, CheckIcon, HourglassIcon, ListPlusIcon, LoaderCircleIcon, PencilIcon, RotateCcwIcon, SendHorizontalIcon, ShieldQuestionIcon, SquareIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -25,6 +26,8 @@ import { nextMode } from "@/lib/autonomy";
 import { useAgentFeature, useBots, useCancelTask, useClaudeAccounts, useModels, useMoveToBackground, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage, useTaskEvents } from "@/lib/daemon";
 import { botMention } from "@/lib/bot-mention";
 import { useContextDraft } from "./ContextChips";
+import { DueCommands, useDueCommands } from "./CommandResults";
+import { splitCommandResults, taskCommandsQuery } from "@/lib/command-results";
 import type { BotContinuation } from "./BotRequestCards";
 import { MODE_EVENT, STOP_EVENT } from "@/lib/app-actions";
 import { planOf, visiblePlan } from "@/lib/plan";
@@ -184,13 +187,16 @@ export function Composer({
   const answering = blocked || mentioned || toAssistant != null || isCommand(text) ? undefined : target;
   const context = useContextDraft(project?.id, task.id, scope);
   const mention = useFileMention(project?.id, text, setText, slash.ref, bots, context);
+  // O resultado dos comandos que o usuário executou pela conversa: o daemon o junta à próxima mensagem.
+  const due = useDueCommands(task.id);
+  const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [options, setOptions] = useDraftState(scope, "options", NO_OPTIONS);
   const has = useAgentFeature();
   // Rodando, só o esforço muda, e a partir do que a fila já pediu.
   const turnBase = running ? { ...task, effort: queuedEffort(task) } : task;
-  const canSubmit = !blocked && !sending && !draft.uploading && (text.trim() !== "" || draft.ready.length > 0);
+  const canSubmit = !blocked && !sending && !draft.uploading && (text.trim() !== "" || draft.ready.length > 0 || (due.length > 0 && !answering));
   const warm = useWarmOnTyping(task, !blocked);
   const accounts = useClaudeAccounts(task.agent === "claude_code").data?.accounts;
   // A troca de modelo que relê a conversa sem cache espera a confirmação aqui (ADR 0028, fase 3).
@@ -221,6 +227,7 @@ export function Composer({
       return false;
     } finally {
       setSending(false);
+      void queryClient.invalidateQueries({ queryKey: taskCommandsQuery(task.id).queryKey });
     }
   };
 
@@ -446,6 +453,7 @@ export function Composer({
             </div>
           )}
           {context.chips}
+          {!blocked && <DueCommands task={task.id} commands={due} />}
           <Textarea
             ref={mention.ref}
             autoResize
@@ -661,7 +669,7 @@ function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => voi
       <ol ref={flip} className="flex flex-col gap-1">
         {queue.map((item, i) => (
           <li key={item.id} data-flip-id={item.id} className="bg-muted flex items-center gap-2 rounded-md px-3 py-1.5 text-sm">
-            <span className="min-w-0 flex-1 truncate" title={item.text}>{item.text}</span>
+            <QueuedText text={item.text} />
             {item.at_turn_end && task.status === "running" && (
               <span role="status" className="text-muted-fg shrink-0 text-xs" title={t("task.queue.atTurnEndHint", { agent: AGENT_LABEL[task.agent] })}>
                 {t("task.queue.atTurnEnd")}
@@ -707,6 +715,18 @@ function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => voi
         ))}
       </ol>
     </section>
+  );
+}
+
+/** O texto na fila, com o resultado dos comandos que vai junto dito em poucas palavras. */
+function QueuedText({ text: whole }: { text: string }) {
+  const { t } = useTranslation();
+  const { text, results } = splitCommandResults(whole);
+  return (
+    <>
+      <span className="min-w-0 flex-1 truncate" title={whole}>{text || results.map((r) => r.command.trim()).join(", ")}</span>
+      {results.length > 0 && <span className="text-muted-fg shrink-0 text-xs">{t("commandResults.queued", { count: results.length })}</span>}
+    </>
   );
 }
 
