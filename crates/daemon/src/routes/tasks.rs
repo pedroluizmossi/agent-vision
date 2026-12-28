@@ -346,6 +346,8 @@ struct AnnotateBody {
     labels: Option<Vec<String>>,
     /// Nome da tarefa; vazio volta a usar a primeira linha do pedido.
     title: Option<String>,
+    /// O plano do agent dispensado na conversa; vazio volta a mostrá-lo.
+    dismissed_plan: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -369,8 +371,12 @@ async fn annotate_task(State(s): State<AppState>, Path(id): Path<Uuid>, Json(bod
             // Notas e etiquetas são conferidas antes de renomear: uma inválida (400) não pode deixar o título trocado.
             // O nome longo demais o `rename_task` recusa antes de gravar.
             av_core::Manager::check_annotation(body.notes.as_deref(), body.labels.as_deref())?;
+            av_core::Manager::check_dismissed_plan(body.dismissed_plan.as_deref().unwrap_or_default())?;
             if let Some(title) = body.title {
                 m.rename_task(id, Some(title))?;
+            }
+            if let Some(plan) = body.dismissed_plan {
+                m.dismiss_plan(id, &plan)?;
             }
             m.annotate(id, body.pinned, body.notes, body.labels)
         })

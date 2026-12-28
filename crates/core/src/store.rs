@@ -379,6 +379,8 @@ struct UserFields {
     #[serde(default)]
     commented_at: Option<DateTime<Utc>>,
     #[serde(default)]
+    dismissed_plan: Option<String>,
+    #[serde(default)]
     closed_at: Option<DateTime<Utc>>,
     /// O estado gravado: não é do usuário, só diz se a tarefa voltou a trabalhar.
     #[serde(default)]
@@ -451,6 +453,7 @@ fn keep_user_fields(conn: &Connection, task: &mut Task) -> anyhow::Result<()> {
         task.spec.source = user.source;
         task.spec.related = user.related;
         task.commented_at = user.commented_at;
+        task.dismissed_plan = user.dismissed_plan;
         let before = user.status.unwrap_or(task.status);
         task.closed_at = user.closed_at.filter(|_| Task::keeps_closed(before, task.status));
     }
@@ -2680,6 +2683,7 @@ mod tests {
                 t.closed_at = Some(Utc::now());
                 t.spec.related = vec![link.clone()];
                 t.commented_at = Some(Utc::now());
+                t.dismissed_plan = Some("a-4".into());
                 true
             })
             .unwrap()
@@ -2699,6 +2703,7 @@ mod tests {
         assert_eq!(running.meta, stored.meta);
         assert_eq!(stored.spec.related, vec![link.clone()]);
         assert!(stored.commented_at.is_some());
+        assert_eq!(stored.dismissed_plan.as_deref(), Some("a-4"));
         assert_eq!(stored.spec.source, Some(link));
         // Pedido durante o turno: vale porque ele acabou em `completed`.
         assert!(stored.closed_at.is_some() && running.closed_at == stored.closed_at);

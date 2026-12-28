@@ -322,8 +322,21 @@ delegou ([Comunicação entre agents](comunicacao.md)).
 
 Quando o agent monta uma lista de passos (a `update_plan` do agent-vision no Claude Code, o plano do
 Codex, o `todo` do Oh My Pi, o `update_steps` do Antigravity), ela aparece numa faixa acima do campo: **Plano · 2 de 5 feitos**, com o passo em andamento. Clicar abre a
-lista inteira. O passo muda assim que o agent pede, mesmo que a chamada ainda espere um comando acabar. A faixa fica enquanto o agent trabalha ou enquanto houver passo por fazer. O plano sai do log da
+lista inteira. O passo muda assim que o agent pede, mesmo que a chamada ainda espere um comando acabar. O plano sai do log da
 tarefa, então vale também para conversas antigas.
+
+O agent às vezes termina o trabalho sem marcar os passos. Por isso a faixa sai de cena sozinha:
+
+| O que aconteceu | A faixa |
+| --- | --- |
+| Um turno acabou bem com passos abertos | Recolhe e mostra **Plano encerrado · 0 de 7 marcados**. O app não marca passo nenhum: ele só sabe o que o agent marcou. |
+| O turno seguinte também acabou bem, sem o agent mexer no plano | Some. |
+| O agent voltou a atualizar o plano | Aparece de novo, com o passo em andamento. |
+| O turno falhou ou foi interrompido, há uma pergunta aberta para você, ou uma subtarefa ou um comando em segundo plano ainda roda | Continua como estava, porque o trabalho segue pendente. |
+| O agent marcou todos os passos | Some quando o turno acaba. |
+
+Para tirar a faixa antes disso, com a tarefa parada, use o **X** (**Dispensar plano**). Ele esconde só aquele plano, em qualquer
+janela e também depois de recarregar, e o agent não fica sabendo. Um plano com algum passo novo aparece normalmente.
 
 O daemon orienta as quatro CLIs a montar o plano quando o trabalho tem várias etapas; num pedido simples, ele não
 aparece. Quem decide é o modelo, então um trabalho longo ainda pode ficar sem plano. Tarefa só leitura não recebe a

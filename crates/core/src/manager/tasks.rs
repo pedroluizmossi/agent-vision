@@ -785,6 +785,7 @@ impl Manager {
             links: Vec::new(),
             closed_at: None,
             commented_at: None,
+            dismissed_plan: None,
             terminal: options.terminal,
         };
         turn.attachments = self.claim_pending_attachments(id, &options.attachments)?;

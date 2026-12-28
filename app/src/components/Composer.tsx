@@ -27,7 +27,7 @@ import { botMention } from "@/lib/bot-mention";
 import { useContextDraft } from "./ContextChips";
 import type { BotContinuation } from "./BotRequestCards";
 import { MODE_EVENT, STOP_EVENT } from "@/lib/app-actions";
-import { planOf } from "@/lib/plan";
+import { planOf, visiblePlan } from "@/lib/plan";
 import { ConversationUsage } from "./ConversationUsage";
 import { commandsOf, isCommand } from "@/lib/slash-commands";
 import { useUserSettings } from "@/lib/settings-context";
@@ -124,9 +124,12 @@ export function Composer({
   // Com uma pergunta registrada aberta, a mensagem do campo é a resposta dela, até o usuário dizer que não é.
   const [choice, setChoice] = useState<AnswerChoice & { task: string }>({ task: task.id });
   const target = answeredByField(questions, choice.task === task.id ? choice : {});
-  // O plano fica à vista enquanto o agent trabalha ou falta algum passo.
-  const plan = useMemo(() => planOf(messages), [messages]);
-  const showPlan = plan && (running || plan.some((item) => item.status !== "completed"));
+  const tree = useTaskTree(task).data;
+  const plan = useMemo(
+    () => planOf(messages, { task, subtasks: tree?.filter((other) => other.id !== task.id && isBelow(tree, other, task.id)) }),
+    [messages, task, tree],
+  );
+  const shownPlan = visiblePlan(plan, task, running);
   // O texto atual, lido depois de um `await`: o do render do clique perderia o que foi digitado enquanto isso.
   const textRef = useRef(text);
   textRef.current = text;
@@ -328,7 +331,8 @@ export function Composer({
     >
       <div className={cx("mx-auto flex max-w-4xl flex-col gap-2", columnWidth != null && "px-4 md:px-8")}>
         {startup && <StartupHelp key={task.id} agent={task.agent} startup={startup} />}
-        {showPlan && <PlanBox plan={plan} running={running} />}
+        {shownPlan && <PlanBox key={task.id} plan={shownPlan} running={running} task={task}
+          onDismissed={() => formRef.current?.querySelector("textarea")?.focus()} />}
         {showsAssistantActions(task) && <AssistantActions task={task} prepare={(draft = t("orch.recover")) => {
           if (!textRef.current.includes(draft)) appendText(draft);
           requestAnimationFrame(() => formRef.current?.querySelector("textarea")?.focus());

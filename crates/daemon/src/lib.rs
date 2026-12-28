@@ -3733,6 +3733,17 @@ mod tests {
         // Nome da tarefa pelo `annotate`.
         let (status, body) = call(&app, Method::POST, &format!("/api/tasks/{}/annotate", task.id), Some(json!({ "title": "Meu chat" }))).await;
         assert_eq!((status, body["title"].as_str()), (StatusCode::OK, Some("Meu chat")));
+
+        // O plano dispensado também: fica na tarefa, e vazio volta a mostrá-lo.
+        let annotate = format!("/api/tasks/{}/annotate", task.id);
+        let (status, body) = call(&app, Method::POST, &annotate, Some(json!({ "dismissed_plan": "a-12" }))).await;
+        assert_eq!((status, body["dismissed_plan"].as_str(), body["title"].as_str()), (StatusCode::OK, Some("a-12"), Some("Meu chat")));
+        let (status, _) = call(&app, Method::POST, &annotate, Some(json!({ "title": "Outro", "dismissed_plan": "x".repeat(101) }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (_, body) = call(&app, Method::GET, &format!("/api/tasks/{}", task.id), None).await;
+        assert_eq!((body["dismissed_plan"].as_str(), body["title"].as_str()), (Some("a-12"), Some("Meu chat")));
+        let (_, body) = call(&app, Method::POST, &annotate, Some(json!({ "dismissed_plan": "" }))).await;
+        assert!(body.get("dismissed_plan").is_none(), "{body}");
     }
 
     #[tokio::test]

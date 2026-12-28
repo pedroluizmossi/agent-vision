@@ -57,6 +57,16 @@ As sondas com o Claude Code 2.1.337 (Haiku) mostraram:
   confere o pedido, e o app monta a lista do log; o passo final fecha com o turno, e o plano de um subagent não conta. O
   `TaskCreate` fica para a tarefa sem o MCP do daemon. Numa tarefa de seis etapas (três rodadas, cache aquecido), o custo
   médio sem plano, com `TaskCreate` e com `update_plan` foi de US$ 0,23, 0,30 e 0,26 no Sonnet e 0,48, 0,60 e 0,49 no Opus.
+- **O plano esquecido sai de cena sozinho** (2026-12-27): em 4 conversas do Claude Code, 6 de 11 planos ficaram abertos
+  depois de um turno que acabou bem, porque o agent não marcou os passos. O app não sabe se foram feitos, então não os marca;
+  ele muda a fase do plano (`planOf`). O primeiro turno que acaba bem o encerra (`ended`: faixa recolhida, sem passo em
+  andamento), o segundo sem atualização o esconde (`stale`), e qualquer atualização o traz de volta. Falha, interrupção, pergunta
+  aberta, subtarefa e segundo plano rodando não mudam a fase. Conta o que estava pendente **no fim de cada turno**, e não
+  agora: senão a subtarefa de outro assunto traria de volta um plano velho. A orientação ao agent não mudou.
+- **O plano dispensado fica na tarefa** (`Task.dismissed_plan`, campo do usuário gravado pelo `annotate`), e não no
+  `localStorage`, para valer em qualquer janela. O valor é o id da mensagem em que a lista nasceu: o andamento o mantém, e uma
+  lista com passo novo, ou aberta depois de um plano completo, ganha outro. Não vai na `meta`, que o reenvio copia: na
+  tarefa nova o mesmo id poderia ser de outro plano.
 
 ### "Enviar agora" e a ordem da fila
 

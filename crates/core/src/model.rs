@@ -1014,6 +1014,11 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub commented_at: Option<DateTime<Utc>>,
+    /// O plano do agent que o usuário dispensou na conversa, pelo id que o app dá a ele (ADR 0030): um plano novo tem
+    /// outro. Campo do usuário.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub dismissed_plan: Option<String>,
     /// Origem quando o diretório de execução pertence a outra worktree.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

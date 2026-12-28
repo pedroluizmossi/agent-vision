@@ -2995,6 +2995,11 @@ closed_at?: string,
  */
 commented_at?: string, 
 /**
+ * O plano do agent que o usuário dispensou na conversa, pelo id que o app dá a ele (ADR 0030): um plano novo tem
+ * outro. Campo do usuário.
+ */
+dismissed_plan?: string, 
+/**
  * Origem quando o diretório de execução pertence a outra worktree.
  */
 origin_dir?: string, 

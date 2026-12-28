@@ -451,7 +451,7 @@ a [trava do banco](armazenamento.md#um-daemon-por-banco); um segundo daemon não
 ## Campos do usuário
 
 `pinned` (fixada), `notes` (anotações, que não vão para o agent), `labels` (etiquetas), `meta`, `title`
-(nome dado pelo usuário), `queue` (fila da conversa), `source` (item de origem), `related` (itens de referência), `commented_at` (comentou na origem) e `closed_at` (concluída pelo
+(nome dado pelo usuário), `queue` (fila da conversa), `source` (item de origem), `related` (itens de referência), `commented_at` (comentou na origem), `dismissed_plan` (plano do agent dispensado na conversa) e `closed_at` (concluída pelo
 usuário) são do usuário e podem mudar enquanto a tarefa roda. `closed_at` não muda o estado: pedido durante o
 trabalho, vale se ele acabar em `completed`; um turno novo o limpa.
 

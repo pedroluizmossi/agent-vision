@@ -1182,6 +1182,7 @@ mod tests {
             links: Vec::new(),
             closed_at: None,
             commented_at: None,
+            dismissed_plan: None,
             terminal: None,
         }
     }

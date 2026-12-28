@@ -499,6 +499,8 @@ export interface AnnotateBody {
   labels?: string[];
   /** Nome da tarefa; vazio volta a usar a primeira linha do pedido. */
   title?: string;
+  /** O plano do agent que o usuário dispensou (`AgentPlan.id`); vazio volta a mostrá-lo. */
+  dismissed_plan?: string;
 }
 
 /**
