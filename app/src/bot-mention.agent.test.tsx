@@ -254,6 +254,9 @@ async function pickReference(name: string) {
   fireEvent.click(screen.getByRole("button", { name: "Inserir referência" }));
   fireEvent.click(await screen.findByRole("option", { name }));
   await waitFor(() => expect(screen.queryByRole("combobox", { name: "Buscar referências" })).toBeNull());
+  // O campo recebe o foco ao fechar o menu e de novo no quadro seguinte, com o cursor no lugar. Sem esperar o segundo, ele
+  // chega depois do próximo clique e fecha o que esse clique abriu.
+  await new Promise((resolve) => requestAnimationFrame(resolve));
   await waitFor(() => expect(document.activeElement).toBe(field()));
 }
 
