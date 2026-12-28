@@ -1028,6 +1028,10 @@ closed_by?: number, title?: string,
  */
 state?: PublishedState, checks?: PullChecks, 
 /**
+ * Só de um PR, e só se o provedor diz.
+ */
+standing?: PullStanding, size?: PullSize, 
+/**
  * O usuário tirou: fica guardado para a detecção não o trazer de volta.
  */
 hidden?: boolean, };
@@ -2253,6 +2257,11 @@ templates: Array<string>, };
 export type PullKept = "local_changes" | "diverged" | "no_upstream" | "busy";
 
 /**
+ * Se um PR aberto pode ser mesclado.
+ */
+export type PullMerge = "ready" | "conflict";
+
+/**
  * Um pull request, pelo endereço.
  */
 export type PullRef = { provider: IntegrationProvider, host: string, owner: string, repo: string, number: number, };
@@ -2277,6 +2286,18 @@ kept: PullKept | null,
  * Commits locais que o remoto não tem e do remoto que faltam aqui, depois da atualização.
  */
 ahead: number, behind: number, };
+
+export type PullReview = "approved" | "changes_requested" | "required" | "not_reviewed";
+
+/**
+ * O tamanho da mudança de um PR.
+ */
+export type PullSize = { additions: number, deletions: number, files: number, };
+
+/**
+ * O que falta para um PR ser mesclado. `None` num campo: o provedor não disse.
+ */
+export type PullStanding = { draft: boolean, merge?: PullMerge, review?: PullReview, };
 
 /**
  * O título e a descrição de um pull request, como estão no serviço.

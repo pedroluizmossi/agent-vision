@@ -7,7 +7,7 @@ import i18n from "@/lib/i18n";
 import * as links from "@/lib/links";
 import { taskDefaults } from "@/test/fixtures";
 
-const checks = { passed: 3, failed: 1, pending: 0, failing: [] };
+const checks = { passed: 3, failed: 1, pending: 0, failing: [{ name: "CI / test", url: "https://ci/1" }] };
 const list: ConversationLink[] = [
   { kind: "pull", provider: "github", host: "github.com", owner: "acme", repo: "app", number: 202, origin: "created", title: "Corrige o GIF", state: "open", checks },
   { kind: "issue", provider: "github", host: "github.com", owner: "outro", repo: "lib", number: 7, origin: "closes", closed_by: 202, state: "open" },
@@ -23,14 +23,40 @@ afterEach(() => vi.restoreAllMocks());
 test("mostra cada PR e issue com estado, CI, repositório e motivo, sem os que o usuário tirou", () => {
   const open = vi.spyOn(links, "openExternal").mockResolvedValue(undefined as never);
   show(task());
-  const rows = within(screen.getByRole("list", { name: "PRs e issues" })).getAllByRole("listitem").map((row) => row.textContent);
+  const rows = Array.from(screen.getByRole("list", { name: "PRs e issues" }).children, (row) => row.textContent);
   expect(rows).toEqual([
-    "Pull request #202 Corrige o GIFaberto · 1 check falhou · acme/app · criado aqui",
-    "Issue #7 outro/libaberta · outro/lib · fecha com o #202",
-    "Issue #9 acme/appnão consultado · acme/app · citada por você",
+    "Pull request #202 Corrige o GIFaberto · CI falhou · appCI / test",
+    "Issue #7 outro/libaberta · lib · fecha com o #202",
+    "Issue #9 acme/appnão consultado · app",
   ]);
+  expect(screen.getByRole("button", { name: /#202 Corrige/ }).title).toBe("acme/app#202 · Corrige o GIF · criado aqui");
+  fireEvent.click(screen.getByRole("button", { name: "CI / test" }));
+  expect(open).toHaveBeenCalledWith("https://ci/1");
   fireEvent.click(screen.getByRole("button", { name: /#7 outro/ }));
   expect(open).toHaveBeenCalledWith("https://github.com/outro/lib/issues/7");
+});
+
+test("num PR aberto a linha diz o que falta para mesclar", () => {
+  const facts = (extra: Partial<ConversationLink>) => {
+    const { container, unmount } = show(task({ links: [{ ...list[0]!, checks: undefined, ...extra }] }));
+    const text = container.querySelector("li p")!.textContent;
+    unmount();
+    return text;
+  };
+  const passed = { passed: 2, failed: 0, pending: 0, failing: [] };
+  expect(facts({ checks: passed, standing: { draft: false, merge: "ready", review: "approved" } })).toBe("pronto para mesclar · CI passou · aprovado · app");
+  expect(facts({ checks: { ...passed, pending: 1 }, standing: { draft: true, review: "not_reviewed" } })).toBe("rascunho · CI rodando · sem revisão · app");
+  expect(facts({ standing: { draft: false, merge: "conflict", review: "changes_requested" } })).toBe("aberto · conflito com a branch de destino · mudanças pedidas · app");
+  expect(facts({})).toBe("aberto · app");
+  expect(facts({ size: { additions: 2119, deletions: 606, files: 30 } })).toBe("abertoapp · +2.119 −606 em 30 arquivos");
+  expect(facts({ state: "merged", checks: passed, standing: { draft: false, review: "approved" } })).toBe("mesclado · app");
+});
+
+test("os checks com falha têm teto na linha", () => {
+  const failing = ["a", "b", "c", "d"].map((name) => ({ name }));
+  show(task({ links: [{ ...list[0]!, checks: { passed: 0, failed: 25, pending: 0, failing } }] }));
+  const rows = within(screen.getByRole("list", { name: "Checks que falharam" })).getAllByRole("listitem").map((row) => row.textContent);
+  expect(rows).toEqual(["a", "b", "c", "+22 checks"]);
 });
 
 test("tirar, vincular outro e consultar vão ao daemon", async () => {

@@ -117,7 +117,7 @@ Um pull request é `{number, title, state, branch, commit, same_repo, created_at
 
 | Método | Pedido | Resposta |
 | --- | --- | --- |
-| `pulls/view` | `number` | `{"pull": {..., checks, closes}}`. `checks` é `{passed, pending, failed, failing: [{name, url}]}` do último commit; Sem permissão para ler os checks, mande `checks` nulo e o motivo em `checks_error`. `closes`, as issues que ele fecha (`[{owner, repo, number}]`). |
+| `pulls/view` | `number` | `{"pull": {..., checks, standing, size, closes}}`. `checks` é `{passed, pending, failed, failing: [{name, url}]}` do último commit; Sem permissão para ler os checks, mande `checks` nulo e o motivo em `checks_error`. `standing`, opcional, é o que falta para mesclar: `{draft, merge, review}`, com `merge` `ready` ou `conflict` e `review` `approved`, `changes_requested`, `required` (o repositório exige e falta) ou `not_reviewed`; mande nulo no que o serviço ainda não calculou. `size`, opcional, é o tamanho da mudança: `{additions, deletions, files}`. `closes`, as issues que ele fecha (`[{owner, repo, number}]`). |
 | `pulls/find` | `branch` | `{"pulls": [...]}`: os abertos que saem dela. |
 | `pulls/list` | `state` (`open` ou `merged`), `limit` | `{"pulls": [...]}`, os mexidos por último primeiro. |
 | `pulls/publish` | [abaixo](#publicar) | `{number, commit, url}` |

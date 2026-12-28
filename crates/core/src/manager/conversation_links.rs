@@ -214,7 +214,7 @@ async fn view_link(providers: &Providers, link: &ConversationLink) -> Result<Lin
     let failed = |e: crate::integrations::IntegrationError| ManagerError::Invalid(e.to_string());
     if link.kind == LinkKind::Issue {
         let (title, state) = pulls::issue(providers, &repo, link.number).await.map_err(failed)?;
-        return Ok(LinkView { title, state, checks: None, closes: Vec::new() });
+        return Ok(LinkView { title, state, checks: None, standing: None, size: None, closes: Vec::new() });
     }
     let found = pulls::view(providers, Capability::Links, &repo, link.number).await.map_err(failed)?;
     let closes = found.closes.into_iter().map(|(repo, number)| {
@@ -222,7 +222,7 @@ async fn view_link(providers: &Providers, link: &ConversationLink) -> Result<Lin
         let issue = FoundLink { provider, kind: LinkKind::Issue, host, owner, repo, number };
         ConversationLink { closed_by: Some(link.number), ..ConversationLink::new(issue, LinkOrigin::Closes) }
     });
-    Ok(LinkView { title: found.title, state: found.state, checks: found.checks, closes: closes.collect() })
+    Ok(LinkView { title: found.title, state: found.state, checks: found.checks, standing: found.standing, size: found.size, closes: closes.collect() })
 }
 
 /// Consulta `links` e devolve o que respondeu, com o erro da última que falhou. Para quando o daemon está fechando.

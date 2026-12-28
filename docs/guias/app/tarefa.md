@@ -509,7 +509,9 @@ repositório. No fim de cada turno, o agent-vision vincula sozinho:
 - o que você citou numa mensagem, pelo endereço completo (`#123` sozinho não conta);
 - as issues que um PR criado na conversa fecha.
 
-Cada linha mostra o número, o título, o estado, os checks do CI e o motivo do vínculo; clique para abrir no navegador. O estado vem do
+Cada linha mostra o número, o título, o estado e o repositório; clique para abrir no navegador. Num PR aberto, ela também diz o que
+falta para mesclar: conflito com a branch de destino, o CI (com os checks que falharam, cada um com o seu link) e a revisão. Todo PR mostra ainda o tamanho, em linhas e arquivos. O que o
+provedor não informa fica de fora. Passe o mouse no título para ver o repositório completo e o motivo do vínculo. O estado vem do
 [provedor](../../referencia/provedores.md) e se atualiza de tempos em tempos enquanto o PR ou a issue está em aberto. **Consultar agora** atualiza na hora.
 
 Use o **X** para tirar um da conversa: ele não volta sozinho. **Vincular outro** inclui um pelo endereço. A seção só aparece quando

@@ -767,6 +767,52 @@ pub struct PullCheck {
     pub url: Option<String>,
 }
 
+/// Se um PR aberto pode ser mesclado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum PullMerge {
+    /// Nada impede: nem conflito, nem check, nem revisão.
+    Ready,
+    /// Conflito com a branch de destino.
+    Conflict,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum PullReview {
+    Approved,
+    ChangesRequested,
+    /// O repositório exige uma revisão que ainda falta.
+    Required,
+    /// Ninguém revisou, e o repositório não exige.
+    NotReviewed,
+}
+
+/// O tamanho da mudança de um PR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct PullSize {
+    pub additions: u32,
+    pub deletions: u32,
+    pub files: u32,
+}
+
+/// O que falta para um PR ser mesclado. `None` num campo: o provedor não disse.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct PullStanding {
+    #[serde(default)]
+    pub draft: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub merge: Option<PullMerge>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub review: Option<PullReview>,
+}
+
 /// Estado do trabalho da tarefa, e não só da CLI dela: o turno pode ter acabado e o trabalho não.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
