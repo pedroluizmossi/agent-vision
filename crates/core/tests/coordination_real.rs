@@ -22,7 +22,7 @@ async fn run(agent: AgentKind, binary: &str, live: usize) {
     create(WorkKind::Task, "Responda AV_OK sem usar ferramentas", Some(feature), vec![a]);
     let spec: TaskSpec = serde_json::from_value(serde_json::json!({
         "agent":agent,"cwd":project_dir,"prompt":"Teste sem MCP. Não use ferramentas, não altere nada. Responda apenas AV_OK.",
-        "autonomy":"edit","timeout_secs":if agent == AgentKind::Omp { 210 } else { 65 }, "effort": (agent == AgentKind::Omp).then_some("low")
+        "autonomy": "full","timeout_secs":if agent == AgentKind::Omp { 210 } else { 65 }, "effort": (agent == AgentKind::Omp).then_some("low")
     })).unwrap();
     let id = mgr.submit_with(spec, SubmitOptions { work_id: Some(feature), ..Default::default() }).unwrap().0.id;
     let wait = |mgr: Manager| async move {

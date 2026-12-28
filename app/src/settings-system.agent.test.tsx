@@ -55,7 +55,7 @@ test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores p
     limits: {
       work_retries: 1, work_corrections: 2, work_timeout_secs: 45, work_fallback_preset: null,
       max_depth: 2, max_active: 4, max_tree_tasks: 50, tree_tasks_window_hours: 24, max_running: 3, retry_delay_secs: 10,
-      prune_days: 60, resume_interrupted: true, repo_status_secs: 0, github_status_secs: 0,
+      prune_days: 60, resume_interrupted: true, repo_status_secs: 0,
       live_sessions: 0, live_idle_secs: 600, live_background_secs: 9000, permission_timeout_secs: 1800, bot_runs_per_hour: 10,
     },
     env_set: ["AV_MAX_RUNNING"],

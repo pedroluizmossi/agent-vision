@@ -606,8 +606,6 @@ export interface SystemInfo {
     resume_interrupted?: boolean;
     /** Validade do cache do estado dos repositórios, em segundos (`AV_REPO_STATUS_SECS`). */
     repo_status_secs?: number;
-    /** O nome antigo de `repo_status_secs`, o único que um daemon anterior manda. */
-    github_status_secs?: number;
     /** Processos vivos do Claude Code ao mesmo tempo (`AV_LIVE_SESSIONS`); 0 volta ao processo por turno. */
     live_sessions?: number;
     /** Segundos sem turno até o processo vivo fechar (`AV_LIVE_IDLE_SECS`). */

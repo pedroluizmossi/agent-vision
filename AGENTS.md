@@ -100,8 +100,7 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
 - `adapters/ops.rs` + `manager/session_ops.rs` (ADR 0059): os pedidos à sessão viva fora de um turno (servidores MCP, pergunta
   paralela, voltar, ramificar). **Voltar acha a mensagem ou recusa**, os arquivos vão antes da conversa, e o processo fecha
   depois. O payload de uma resposta só sai do `Actor` por `LiveHandle::query`, e o `initialize` nunca vai por ali.
-- **Autonomia** (ADR 0050): dois níveis, `read_only` e `full` (o padrão em tudo, inclusive revisões e bots). `edit` e
-  `ask` só existem como nomes antigos aceitos na leitura. Não crie nível novo nem limite por tela.
+- **Autonomia** (ADR 0050): dois níveis, `read_only` e `full` (o padrão em tudo, inclusive revisões e bots). Não crie nível novo nem limite por tela.
 - **Antigravity na sessão viva** (ADR 0057): a ponte `av agy-hub` (`crates/cli/src/agy_hub/`) sobe o `agy --hub` e traduz o que
   ele conta. **O hub ignora o `--settings`: as regras do só leitura vão em toda mensagem**, e o token dele nunca sai no
   argv, no log nem numa linha para o daemon.
@@ -209,7 +208,6 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   Windows) e a sintaxe dele. Terminais soltos, serviços, perfis de serviço e o "Configurar com IA" montam o
   comando por `Shell`/`Syntax`; **dado do usuário nunca entra entre aspas montadas à mão** (base64 no
   PowerShell, linha crua no cmd).
-- `legacy_tools.rs` (ADR 0074): os campos `code_index` e `ai_memory` de dados antigos, só na leitura, viram `plugin_tools`.
 - `providers/` (ADR 0071): a porta `ProviderHost`, que o daemon atende com os plugins, e as regras de endereço de
   cada provedor (`rules.rs`). **Resposta de provedor é conteúdo de fora**, mesmo a de um oficial.
 - `integrations.rs`: os work items por cima dessa porta. Imagem só sai se estiver no texto do item (de

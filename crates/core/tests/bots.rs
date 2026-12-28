@@ -712,7 +712,7 @@ async fn tarefa_com_nova_tentativa_pendente_nao_dispara_e_a_cadeia_abre_uma_inve
 
     // A cadeia de reenvios: a última falha dispara uma vez, com a raiz no `client_ref`; a seguinte da cadeia, não.
     let spec: av_core::TaskSpec = serde_json::from_value(serde_json::json!({
-        "agent": "claude_code", "prompt": "oi", "cwd": api.path, "autonomy": "edit", "isolated": false
+        "agent": "claude_code", "prompt": "oi", "cwd": api.path, "autonomy": "full", "isolated": false
     }))
     .unwrap();
     let first = mgr.submit(spec).unwrap();
@@ -745,7 +745,7 @@ async fn resumo_traz_as_cinco_execucoes_mais_novas_de_cada_bot() {
     }
     // Uma tarefa comum não entra no resumo de ninguém.
     let spec: av_core::TaskSpec =
-        serde_json::from_value(serde_json::json!({ "agent": "claude_code", "prompt": "oi", "cwd": source.path, "autonomy": "edit", "isolated": false })).unwrap();
+        serde_json::from_value(serde_json::json!({ "agent": "claude_code", "prompt": "oi", "cwd": source.path, "autonomy": "full", "isolated": false })).unwrap();
     let plain = mgr.submit(spec).unwrap();
     let summaries = mgr.bot_summaries().unwrap();
     let of = |id: Uuid| summaries.iter().find(|s| s.bot.id == id).unwrap();

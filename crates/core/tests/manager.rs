@@ -1758,7 +1758,7 @@ fn nomes_antigos_de_autonomia_viram_total_e_a_lista_de_comandos_e_ignorada() {
     assert_eq!(serde_json::to_value(Autonomy::Full).unwrap(), "full");
     assert_eq!(serde_json::from_value::<Autonomy>(serde_json::json!("read_only")).unwrap(), Autonomy::ReadOnly);
     let input: av_core::PresetInput = serde_json::from_value(serde_json::json!({
-        "name": "Antigo", "agent": "claude_code", "autonomy": "edit", "commands": ["gh"]
+        "name": "Antigo", "agent": "claude_code", "autonomy": "full", "commands": ["gh"]
     })).unwrap();
     assert_eq!(input.autonomy, Autonomy::Full);
 }

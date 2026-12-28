@@ -94,27 +94,7 @@ test("com uma conta só e um padrão apontando para conta removida, o seletor ap
   expect(submit.mock.calls[0]![0]).toMatchObject({ agent: "claude_code", account: "claude", chat: true });
 });
 
-test("os padrões que o navegador guardava vão para o daemon uma vez e saem dali", async () => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", agent: "codex", defaultModels: { codex: "gpt" }, claudeAccount: "claude-work" }));
-  openChat();
-  await waitFor(() => expect(api.saveRunDefaults).toHaveBeenCalledWith({ agent: "codex", models: { codex: "gpt" }, account: "claude-work" }, true));
-  await waitFor(() => expect(JSON.parse(localStorage.getItem("av.settings")!)).toEqual({ language: "pt-BR" }));
-  expect((await screen.findByRole("combobox", { name: "Quem responde" })).textContent).toBe("Codex");
-});
-
-test("os padrões que já estão no daemon vencem os que sobraram no navegador", async () => {
-  await api.saveRunDefaults({ agent: "claude_code", models: {}, account: "claude-work" });
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", agent: "codex" }));
-  openChat();
-  await waitFor(() => expect(JSON.parse(localStorage.getItem("av.settings")!)).toEqual({ language: "pt-BR" }));
-  expect(api.saveRunDefaults).toHaveBeenCalledTimes(1);
-  expect((await screen.findByRole("combobox", { name: "Quem responde" })).textContent).toBe("Claude Code");
-});
-
-test("gravar outra preferência não perde os padrões ainda não levados", () => {
-  localStorage.setItem("av.settings", JSON.stringify({ agent: "codex" }));
-  saveUserSettings({ ...loadUserSettings(), taskTimeout: "60" });
-  expect(JSON.parse(localStorage.getItem("av.settings")!)).toMatchObject({ agent: "codex", taskTimeout: "60" });
+test("saveUserSettings não grava padrões de execução no navegador", () => {
   localStorage.clear();
   saveUserSettings(loadUserSettings());
   expect(JSON.parse(localStorage.getItem("av.settings")!)).not.toHaveProperty("agent");

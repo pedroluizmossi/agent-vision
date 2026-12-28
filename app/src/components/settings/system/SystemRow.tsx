@@ -4,7 +4,7 @@ import { CircleHelpIcon } from "lucide-react";
 import { CopyButton } from "@/components/CopyButton";
 import { cx } from "@/lib/cx";
 import { openExternal } from "@/lib/links";
-import { fieldDoc, fieldLabel, fieldOrigin, shownEnv, systemField, type FieldOrigin, type SystemField } from "@/lib/system-fields";
+import { fieldDoc, fieldLabel, fieldOrigin, systemField, type FieldOrigin, type SystemField } from "@/lib/system-fields";
 
 /** O que todas as linhas da aba precisam saber: as variáveis definidas no daemon (`env_set`). */
 export const SystemRowContext = createContext<{ envSet?: readonly string[] }>({});
@@ -67,7 +67,7 @@ export function FieldMeta({ field, label, origin: known }: { field: SystemField;
   const origin = known ?? fieldOrigin(field, envSet);
   return (
     <span className="text-muted-fg flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-      {shownEnv(field, envSet).map((name) => (
+      {(field.env ?? []).map((name) => (
         <span key={name} className="inline-flex items-center">
           <code className="font-mono">{name}</code>
           <CopyButton text={name} label={t("settings.system.copyVariable", { name })} className="-my-0.5" />

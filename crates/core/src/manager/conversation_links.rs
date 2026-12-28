@@ -11,8 +11,7 @@
 //!   próximo turno. A consulta ao banco já traz só os eventos que podem ter um.
 //! - **Falha do provedor não apaga nada**: o vínculo fica como estava.
 //! - **A consulta não segura o `Manager`** (só um `Weak`): o banco fecha sem esperar o provedor.
-//! - `AV_CONVERSATION_LINKS=0` desliga a detecção e a vigia; ligar e tirar pelo app continua valendo. O nome antigo,
-//!   `AV_GITHUB_LINKS`, ainda é aceito.
+//! - `AV_CONVERSATION_LINKS=0` desliga a detecção e a vigia; ligar e tirar pelo app continua valendo.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
@@ -41,7 +40,7 @@ pub fn links_enabled() -> bool {
 
 /// [`links_enabled`] sobre qualquer fonte de variáveis (os testes não mexem no ambiente do processo).
 fn enabled_by(get: impl Fn(&str) -> Option<String>) -> bool {
-    super::renamed_var(get, "AV_CONVERSATION_LINKS", "AV_GITHUB_LINKS").is_none_or(|v| v.trim() != "0")
+    get("AV_CONVERSATION_LINKS").filter(|v| !v.trim().is_empty()).is_none_or(|v| v.trim() != "0")
 }
 
 impl Manager {
@@ -248,11 +247,9 @@ mod tests {
     use super::enabled_by;
 
     #[test]
-    fn a_deteccao_aceita_a_variavel_com_o_nome_antigo() {
+    fn a_deteccao_obedece_variavel_de_ambiente() {
         let on = |vars: &[(&str, &str)]| enabled_by(|name| vars.iter().find(|(n, _)| *n == name).map(|(_, v)| (*v).into()));
-        assert!(on(&[]) && on(&[("AV_CONVERSATION_LINKS", "1")]));
-        assert!(!on(&[("AV_CONVERSATION_LINKS", "0")]) && !on(&[("AV_GITHUB_LINKS", " 0 ")]));
-        assert!(on(&[("AV_GITHUB_LINKS", "0"), ("AV_CONVERSATION_LINKS", "1")]), "vale o nome novo");
-        assert!(!on(&[("AV_GITHUB_LINKS", "1"), ("AV_CONVERSATION_LINKS", "0")]), "vale o nome novo");
+        assert!(on(&[]) && on(&[("AV_CONVERSATION_LINKS", "1")]) && on(&[("AV_CONVERSATION_LINKS", "")]));
+        assert!(!on(&[("AV_CONVERSATION_LINKS", "0")]) && !on(&[("AV_CONVERSATION_LINKS", " 0 ")]));
     }
 }

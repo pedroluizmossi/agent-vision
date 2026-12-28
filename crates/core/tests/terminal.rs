@@ -58,7 +58,7 @@ async fn setup(agent: AgentKind, store: Store) -> Setup {
         claude: vec![root.path().join(".claude")], codex: root.path().join("codex"), omp: root.path().join("omp"), agy: root.path().join("agy"),
     });
     let spec: TaskSpec = serde_json::from_value(serde_json::json!({
-        "agent": agent, "prompt": "oi", "cwd": root.path(), "autonomy": "edit"
+        "agent": agent, "prompt": "oi", "cwd": root.path(), "autonomy": "full"
     })).unwrap();
     let task = mgr.continue_session(spec, id.into()).unwrap();
     for _ in 0..500 {

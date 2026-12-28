@@ -164,7 +164,7 @@ mod tests {
         let now = chrono::Utc::now();
         let task = |extra: serde_json::Value| -> Task {
             let mut base = json!({
-                "id": uuid::Uuid::new_v4(), "agent": "claude_code", "prompt": "x", "cwd": "/nao/existe/app", "autonomy": "edit",
+                "id": uuid::Uuid::new_v4(), "agent": "claude_code", "prompt": "x", "cwd": "/nao/existe/app", "autonomy": "full",
                 "status": "running", "created_at": now, "started_at": now, "finished_at": null, "exit_code": null,
                 "session_id": null, "cost_usd": null, "summary": null, "retry_of": null, "turns": 1,
             });

@@ -28,13 +28,6 @@ pub(crate) async fn repo_status(State(s): State<AppState>, Query(q): Query<Statu
     respond(s.manager.repo_status(q.refresh).await)
 }
 
-/// O nome antigo da rota, com o campo `github` que ela devolvia.
-pub(crate) async fn github_status(State(s): State<AppState>, Query(q): Query<StatusQuery>) -> ApiResult {
-    let list = s.manager.repo_status(q.refresh).await?;
-    let old: Vec<_> = list.into_iter().map(|p| json!({ "project": p.project, "git": p.git, "github": p.remote })).collect();
-    Ok(Json(old).into_response())
-}
-
 /// Os provedores, ligados ou não, com as capacidades e as regras de endereço de cada um.
 pub(crate) async fn providers(State(s): State<AppState>) -> Response {
     Json(s.manager.providers().all().as_ref()).into_response()

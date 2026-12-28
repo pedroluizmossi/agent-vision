@@ -121,7 +121,7 @@ async fn a_vigia_so_consulta_os_abertos_e_a_falha_do_provedor_nao_apaga() {
 #[tokio::test]
 async fn vinculos_de_antes_do_provedor_continuam_lendo() {
     let mut task = serde_json::to_value(setup_task()).unwrap();
-    task["github_links"] = json!([{ "kind": "pull", "owner": "acme", "repo": "app", "number": 2, "origin": "added" }]);
+    task["links"] = json!([{ "kind": "pull", "owner": "acme", "repo": "app", "number": 2, "origin": "added" }]);
     task["pull"] = json!({ "url": "https://github.com/acme/app/pull/2", "number": 2, "owner": "acme", "repo": "app", "branch": "b",
         "commit": "c", "published_at": "2026-12-01T00:00:00Z" });
     let task: Task = serde_json::from_value(task).unwrap();
@@ -129,7 +129,7 @@ async fn vinculos_de_antes_do_provedor_continuam_lendo() {
     assert_eq!((task.links[0].provider.as_str(), task.links[0].host.as_str()), ("github", "github.com"));
     assert_eq!((pull.provider.as_str(), pull.host.as_str()), ("github", "github.com"));
     let saved = serde_json::to_value(&task).unwrap();
-    assert!(saved["github_links"].is_null() && saved["links"][0]["provider"] == "github", "{saved}");
+    assert!(saved["links"][0]["provider"] == "github", "{saved}");
 }
 
 /// Uma tarefa agendada, que nunca roda: o executável só precisa existir (o CI não tem as CLIs).

@@ -29,7 +29,6 @@ pub mod handoff;
 pub mod images;
 pub mod integrations;
 pub mod jobs;
-mod legacy_tools;
 pub mod levels;
 pub mod limits;
 pub mod redaction;

@@ -13,9 +13,9 @@ export function compareCandidates(task: Task, tasks: Task[]): Task[] {
 
 export const MAX_COMPARE = 4;
 
-/** Ids da rota de comparação: `ids=a,b,c` e, para links antigos, `a`/`b`; sem repetidos, no máximo quatro. */
-export function compareIds(search: { ids?: string; a?: string; b?: string }): string[] {
-  const all = [...(search.ids ?? "").split(","), search.a ?? "", search.b ?? ""].map((id) => id.trim()).filter(Boolean);
+/** Ids da rota de comparação (`ids=a,b,c`), sem repetidos, no máximo quatro. */
+export function compareIds(search: { ids?: string }): string[] {
+  const all = (search.ids ?? "").split(",").map((id) => id.trim()).filter(Boolean);
   return [...new Set(all)].slice(0, MAX_COMPARE);
 }
 

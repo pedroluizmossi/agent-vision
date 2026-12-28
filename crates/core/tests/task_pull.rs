@@ -54,7 +54,7 @@ echo '{"type":"result","subtype":"success","result":"Feito, cc @maria."}'"#,
 
 fn spec(cwd: &Path) -> TaskSpec {
     serde_json::from_value(serde_json::json!({
-        "agent": "claude_code", "prompt": "Anote o que falta: revisão do @time", "cwd": cwd, "autonomy": "edit", "isolated": true,
+        "agent": "claude_code", "prompt": "Anote o que falta: revisão do @time", "cwd": cwd, "autonomy": "full", "isolated": true,
     }))
     .unwrap()
 }

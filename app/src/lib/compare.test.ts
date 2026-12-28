@@ -25,10 +25,9 @@ test("arquivos unidos de N tarefas, uma coluna por tarefa", () => {
   expect(changedLines([f("x", 3, 2), f("y", 1, 1)])).toBe(7);
 });
 
-test("ids da comparação: lista, links antigos a/b, sem repetidos e até quatro", () => {
+test("ids da comparação: lista, sem repetidos e até quatro", () => {
   expect(compareIds({ ids: "x, y,,z" })).toEqual(["x", "y", "z"]);
-  expect(compareIds({ a: "x", b: "y" })).toEqual(["x", "y"]);
-  expect(compareIds({ ids: "x,y", a: "y", b: "w" })).toEqual(["x", "y", "w"]);
+  expect(compareIds({ ids: "x,y,y,w" })).toEqual(["x", "y", "w"]);
   expect(compareIds({ ids: "1,2,3,4,5" })).toEqual(["1", "2", "3", "4"]);
   expect(compareIds({})).toEqual([]);
 });

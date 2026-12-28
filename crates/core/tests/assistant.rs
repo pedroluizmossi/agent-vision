@@ -298,7 +298,7 @@ async fn mensagem_e_cancelamento_sem_clique_so_nas_tarefas_da_conversa_e_o_resto
     assert_eq!(settled(&mgr, mine).await.turns, 2);
 
     // A de outra origem pede o clique, mesmo no total; e uma conversa do assistente nunca é alvo.
-    let theirs = settled(&mgr, mgr.submit(serde_json::from_value(json!({ "agent": "claude_code", "prompt": "Do usuário", "cwd": project.path, "autonomy": "edit" })).unwrap()).unwrap().id).await;
+    let theirs = settled(&mgr, mgr.submit(serde_json::from_value(json!({ "agent": "claude_code", "prompt": "Do usuário", "cwd": project.path, "autonomy": "full" })).unwrap()).unwrap().id).await;
     let reply = mgr.assistant_call(chat.id, "task_message", &json!({ "id": theirs.id, "text": "Mude tudo" })).await.unwrap();
     assert!(reply.starts_with("pendente") && reply.contains("não foi delegada por esta conversa"), "{reply}");
     assert_eq!(mgr.get_task(theirs.id).unwrap().turns, 1, "nada chega sem o clique");
@@ -362,7 +362,7 @@ async fn o_que_nao_tem_volta_pede_o_clique_em_qualquer_nivel() {
     // Argumento que não serve é recusado antes de virar pedido.
     assert!(mgr.assistant_call(chat.id, "worktree_merge", &json!({ "id": chat.id })).await.is_err());
     assert!(mgr.assistant_call(chat.id, "service_create", &json!({ "project": "App", "name": "Web" })).await.unwrap_err().to_string().contains("`command`"));
-    let plain = settled(&mgr, mgr.submit(serde_json::from_value(json!({ "agent": "claude_code", "prompt": "Sem worktree", "cwd": project.path, "autonomy": "edit" })).unwrap()).unwrap().id).await;
+    let plain = settled(&mgr, mgr.submit(serde_json::from_value(json!({ "agent": "claude_code", "prompt": "Sem worktree", "cwd": project.path, "autonomy": "full" })).unwrap()).unwrap().id).await;
     assert!(mgr.assistant_call(chat.id, "pull_publish", &json!({ "id": plain.id })).await.unwrap_err().to_string().contains("worktree aberta"));
 
     // Com o clique, cada uma executa: o serviço fica cadastrado, a worktree é descartada, a tarefa some e o projeto sai.
@@ -389,7 +389,7 @@ async fn chamado_de_outra_conversa_o_assistente_so_muda_o_projeto_dela() {
     let mgr = manager(Limits::default());
     let app = mgr.add_project(folder().to_str().unwrap(), Some("App".into())).unwrap();
     let site = mgr.add_project(folder().to_str().unwrap(), Some("Site".into())).unwrap();
-    let chat = settled(&mgr, mgr.submit(serde_json::from_value(json!({ "agent": "claude_code", "prompt": "oi", "cwd": app.path, "autonomy": "edit", "chat": true })).unwrap()).unwrap().id).await;
+    let chat = settled(&mgr, mgr.submit(serde_json::from_value(json!({ "agent": "claude_code", "prompt": "oi", "cwd": app.path, "autonomy": "full", "chat": true })).unwrap()).unwrap().id).await;
 
     // Fora de um projeto, ou de dentro de uma conversa do assistente, não há o que chamar.
     let loose = settled(&mgr, mgr.submit(spec(&folder(), "sem projeto")).unwrap().id).await;
@@ -428,7 +428,7 @@ async fn chamado_de_outra_conversa_o_assistente_so_muda_o_projeto_dela() {
         let reply = mgr.assistant_call(helper.id, tool, args).await.unwrap();
         assert!(reply.starts_with("pendente") && reply.contains("fora do projeto da conversa"), "{tool}: {reply}");
     }
-    let theirs = settled(&mgr, mgr.submit(serde_json::from_value(json!({ "agent": "claude_code", "prompt": "No site", "cwd": site.path, "autonomy": "edit" })).unwrap()).unwrap().id).await;
+    let theirs = settled(&mgr, mgr.submit(serde_json::from_value(json!({ "agent": "claude_code", "prompt": "No site", "cwd": site.path, "autonomy": "full" })).unwrap()).unwrap().id).await;
     let reply = mgr.assistant_call(helper.id, "task_message", &json!({ "id": theirs.id, "text": "x" })).await.unwrap();
     assert!(reply.starts_with("pendente"), "{reply}");
     assert!(mgr.workspaces().unwrap().is_empty() && mgr.get_task(theirs.id).unwrap().turns == 1);
@@ -541,7 +541,7 @@ async fn a_conversa_do_assistente_roda_com_a_autonomia_do_nivel() {
 
     // O `@assistente` não passa da autonomia da conversa que o chamou.
     let app = mgr.add_project(folder().to_str().unwrap(), Some("App".into())).unwrap();
-    let caller = settled(&mgr, mgr.submit(serde_json::from_value(json!({ "agent": "claude_code", "prompt": "oi", "cwd": app.path, "autonomy": "edit", "chat": true })).unwrap()).unwrap().id).await;
+    let caller = settled(&mgr, mgr.submit(serde_json::from_value(json!({ "agent": "claude_code", "prompt": "oi", "cwd": app.path, "autonomy": "full", "chat": true })).unwrap()).unwrap().id).await;
     let scoped = settled(&mgr, mgr.assistant_ask(caller.id, "veja as tarefas").unwrap().id).await;
     assert_eq!(scoped.spec.autonomy, Autonomy::Full);
 }

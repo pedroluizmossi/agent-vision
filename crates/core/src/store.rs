@@ -368,9 +368,8 @@ struct UserFields {
     questions: Vec<crate::questions::AgentQuestion>,
     #[serde(default)]
     panel_answers: Vec<crate::panels::PanelAnswer>,
-    /// Do daemon e do usuário, por fora do turno. O nome antigo é o de antes dos provedores (ADR 0071): sem ele, a
-    /// primeira gravação do turno apagaria os vínculos que já estavam no banco.
-    #[serde(default, alias = "github_links")]
+    /// Do daemon e do usuário, por fora do turno.
+    #[serde(default)]
     links: Vec<crate::conversation_links::ConversationLink>,
     #[serde(default)]
     source: Option<crate::model::WorkItemRef>,
@@ -661,8 +660,11 @@ impl Store {
              CREATE INDEX IF NOT EXISTS tasks_cwd_origin ON tasks(COALESCE(json_extract(data, '$.origin_dir'), json_extract(data, '$.cwd')));
              CREATE INDEX IF NOT EXISTS tasks_parent ON tasks(json_extract(data, '$.parent_id'));
              CREATE INDEX IF NOT EXISTS tasks_source ON tasks(json_extract(data, '$.source.id'));
-             CREATE INDEX IF NOT EXISTS tasks_github_links ON tasks(created_at)
-                 WHERE json_extract(data, '$.github_links') IS NOT NULL;
+             DROP INDEX IF EXISTS tasks_github_links;
+             UPDATE tasks
+                SET data = json_set(json_remove(data, '$.github_links'), '$.links', json_extract(data, '$.github_links'))
+              WHERE json_extract(data, '$.github_links') IS NOT NULL
+                AND json_extract(data, '$.links') IS NULL;
              CREATE INDEX IF NOT EXISTS tasks_links ON tasks(created_at)
                  WHERE json_extract(data, '$.links') IS NOT NULL;
              CREATE INDEX IF NOT EXISTS tasks_related ON tasks(json_array_length(data, '$.related'));
@@ -1902,11 +1904,7 @@ impl Store {
     pub(crate) fn tasks_with_links(&self, since: DateTime<Utc>) -> anyhow::Result<Vec<Task>> {
         let tasks: Vec<Task> = json_rows(
             &self.read(),
-            // Dois `SELECT` para cada um usar o índice dele; `github_links` é o nome antigo do campo.
-            "SELECT data FROM (
-                 SELECT data, created_at FROM tasks WHERE json_extract(data, '$.links') IS NOT NULL
-                 UNION ALL SELECT data, created_at FROM tasks WHERE json_extract(data, '$.github_links') IS NOT NULL
-             ) ORDER BY created_at DESC",
+            "SELECT data FROM tasks WHERE json_extract(data, '$.links') IS NOT NULL ORDER BY created_at DESC",
             [],
         )?;
         Ok(tasks.into_iter().filter(|t| !t.status.is_idle() || t.finished_at.unwrap_or(t.created_at) >= since).collect())

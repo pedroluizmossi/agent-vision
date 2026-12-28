@@ -71,10 +71,7 @@ export function BotsScreen() {
 function BotCard({ summary, schedules, presets }: { summary: BotSummary; schedules: readonly Schedule[]; presets: readonly Preset[] }) {
   const { t } = useTranslation();
   const now = useNow(60_000);
-  // Campos novos do resumo podem faltar num daemon mais antigo.
-  const { bot, last_run = null, next_schedule = null } = summary;
-  const running = summary.running ?? 0;
-  const recent = summary.recent ?? [];
+  const { bot, last_run, next_schedule, running, recent } = summary;
   const chips = triggerChips(t, bot, schedules);
   const agent = presets.find((p) => p.id === bot.preset_id);
   // Nenhum ligado, mas há gatilhos ou agendamentos desligados: dizer isso, não "só quando você pede".

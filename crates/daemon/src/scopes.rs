@@ -115,8 +115,6 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/api/projects/{id}/commits", "projects:read"),
     ("GET", "/api/providers", "projects:read"),
     ("GET", "/api/repos/status", "projects:read"),
-    // O nome antigo de `/api/repos/status`.
-    ("GET", "/api/github/status", "projects:read"),
     // projects:write
     ("POST", "/api/projects", "projects:write"),
     ("PUT", "/api/projects/{id}", "projects:write"),

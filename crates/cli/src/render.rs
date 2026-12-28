@@ -2882,7 +2882,7 @@ mod plugin_tests {
             "id": "fluxo", "name": "Fluxo", "version": "0.2.0", "description": "Move as tarefas.",
             "command": ["bin/plugin", "--stdio"],
             "contributes": { "events": true, "tools": true, "work_items": { "label": "Jira" } },
-            "permissions": { "network": false, "scopes": ["tasks:read", "tasks:write"], "max_autonomy": "edit" }
+            "permissions": { "network": false, "scopes": ["tasks:read", "tasks:write"], "max_autonomy": "full" }
         }))
         .unwrap()
     }

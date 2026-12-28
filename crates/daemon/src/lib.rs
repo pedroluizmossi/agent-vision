@@ -307,17 +307,9 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     services.sweep_task_data();
     // Plugins ligados e aprovados sobem agora (os sob demanda, na primeira chamada de ferramenta).
     {
-        // Antes de o primeiro plugin subir: a configuração que era do daemon passa aos plugins, e os pacotes oficiais que o
-        // usuário não mexeu acompanham a versão do app.
+        // Os pacotes oficiais que o usuário não mexeu acompanham a versão do app.
         let (registry, manager) = (state.plugins.clone(), state.manager.clone());
         let ready = tokio::task::spawn_blocking(move || {
-            if let Err(e) = plugins::registry::migrate_integrations(&manager, &plugins::embedded::enterprise_hosts()) {
-                tracing::warn!("plugins: a configuração antiga das integrações não foi aproveitada: {e}");
-            }
-            if let Err(e) = plugins::registry::migrate_retired(&manager) {
-                tracing::warn!("plugins: o que valia no ai-memory e no Code Index antigos não foi aproveitado: {e}");
-            }
-            registry.remove_retired();
             registry.update_unchanged_official(&manager);
         });
         if let Err(e) = ready.await {
@@ -683,7 +675,6 @@ pub(crate) fn router_parts(
         .route("/api/providers", get(integrations::providers))
         .route("/api/providers/{id}/test", post(integrations::test_provider))
         .route("/api/repos/status", get(integrations::repo_status))
-        .route("/api/github/status", get(integrations::github_status))
         .route("/api/tasks/{id}/open-editor", post(editor::open_task))
         .route("/api/projects/{id}/open-editor", post(editor::open_project))
         .route("/api/tasks/{id}/source", put(integrations::set_task_source).delete(integrations::clear_task_source))
@@ -959,7 +950,7 @@ mod tests {
         manager.add_project(cwd, None).unwrap();
         let app = router(manager.clone(), &Config::for_tests());
 
-        let body = json!({"prompt": "continue", "autonomy": "edit", "chat": true, "to": "omp"});
+        let body = json!({"prompt": "continue", "autonomy": "full", "chat": true, "to": "omp"});
         let (status, task) = call(&app, Method::POST, "/api/sessions/claude_code/s1/continue", Some(body)).await;
         assert_eq!(status, StatusCode::CREATED, "{task}");
         assert_eq!(task["agent"], "omp");
@@ -1195,9 +1186,6 @@ mod tests {
         assert_eq!(body[0]["project"]["id"], json!(segundo.id));
         assert_eq!(consultas(), 4);
 
-        // O nome antigo da rota, com o campo de antes.
-        let (_, old) = call(&app, Method::GET, "/api/github/status", None).await;
-        assert_eq!(old[0]["github"], body[0]["remote"]);
         // Desligado, o provedor não é consultado e o projeto sai da lista.
         assert_eq!(call(&app, Method::POST, "/api/plugins/github/disable", None).await.0, StatusCode::OK);
         assert_eq!(call(&app, Method::GET, rota, None).await, (StatusCode::OK, json!([])));
@@ -1206,7 +1194,6 @@ mod tests {
         let (status, system) = call(&app, Method::GET, "/api/system", None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(system["limits"]["repo_status_secs"], 42);
-        assert_eq!(system["limits"]["github_status_secs"], 42, "o nome antigo continua na resposta");
     }
 
     #[tokio::test]
@@ -2746,7 +2733,7 @@ mod tests {
         manager.enable_orchestration("http://127.0.0.1:7317/mcp");
         let app = router(manager.clone(), &Config::for_tests());
         let spec: av_core::TaskSpec = serde_json::from_value(json!({
-            "agent": "claude_code", "prompt": "oi", "cwd": dir.path(), "autonomy": "edit"
+            "agent": "claude_code", "prompt": "oi", "cwd": dir.path(), "autonomy": "full"
         }))
         .unwrap();
         let task = manager.submit(spec).unwrap();
@@ -2845,7 +2832,7 @@ mod tests {
         manager.enable_orchestration("http://127.0.0.1:7317/mcp");
         let app = router(manager.clone(), &Config::for_tests());
         let spec: av_core::TaskSpec = serde_json::from_value(json!({
-            "agent": "claude_code", "prompt": "oi", "cwd": dir.path(), "autonomy": "edit"
+            "agent": "claude_code", "prompt": "oi", "cwd": dir.path(), "autonomy": "full"
         }))
         .unwrap();
         let task = manager.submit(spec).unwrap();
@@ -3330,7 +3317,7 @@ mod tests {
         let task = uuid::Uuid::new_v4();
         let old: av_core::Task = serde_json::from_value(json!({
             "id": task, "agent": "codex", "prompt": "p", "cwd": dir.path().join("app"), "role": null, "model": null,
-            "effort": null, "autonomy": "edit", "isolated": false, "source": null, "status": "completed",
+            "effort": null, "autonomy": "full", "isolated": false, "source": null, "status": "completed",
             "created_at": "2026-11-24T10:00:00Z", "started_at": null, "finished_at": null, "exit_code": 0,
             "session_id": null, "cost_usd": null, "summary": null, "retry_of": null,
         })).unwrap();
@@ -3511,7 +3498,7 @@ mod tests {
         let manager = manager_with_fake_claude(dir.path());
         let app = router(manager.clone(), &Config::for_tests());
         let spec: av_core::TaskSpec =
-            serde_json::from_value(json!({ "agent": "claude_code", "prompt": "oi", "cwd": dir.path(), "autonomy": "edit" })).unwrap();
+            serde_json::from_value(json!({ "agent": "claude_code", "prompt": "oi", "cwd": dir.path(), "autonomy": "full" })).unwrap();
         let task = manager.submit(spec).unwrap();
         let uri = format!("/api/tasks/{}/permissions/pedido-1", task.id);
         let allow = json!({ "decision": "allow" });
@@ -3541,7 +3528,7 @@ mod tests {
         let manager = manager_with_fake_claude(dir.path());
         let app = router(manager.clone(), &Config::for_tests());
         let spec: av_core::TaskSpec =
-            serde_json::from_value(json!({ "agent": "claude_code", "prompt": "oi", "cwd": dir.path(), "autonomy": "edit" })).unwrap();
+            serde_json::from_value(json!({ "agent": "claude_code", "prompt": "oi", "cwd": dir.path(), "autonomy": "full" })).unwrap();
         let task = manager.submit(spec).unwrap();
         let warm = format!("/api/tasks/{}/warm", task.id);
 
@@ -3577,7 +3564,7 @@ mod tests {
         manager.set_attachments_dir(dir.path().join("anexos"));
         let app = router(manager.clone(), &Config::for_tests());
         let spec: av_core::TaskSpec = serde_json::from_value(json!({
-            "agent": "claude_code", "prompt": "oi", "cwd": dir.path(), "autonomy": "edit"
+            "agent": "claude_code", "prompt": "oi", "cwd": dir.path(), "autonomy": "full"
         }))
         .unwrap();
         let task = manager.submit(spec).unwrap();
