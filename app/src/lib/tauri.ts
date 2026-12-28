@@ -40,3 +40,38 @@ export async function daemonEmbedded(): Promise<boolean> {
 export function useDaemonEmbedded(): boolean {
   return useQuery({ queryKey: ["daemon-embedded"], queryFn: daemonEmbedded, staleTime: Infinity, gcTime: Infinity }).data ?? false;
 }
+
+export type CefRendererMode = "auto" | "vulkan" | "max" | "default";
+export type EffectiveCefRenderer = "vulkan" | "max" | "default";
+
+export interface CefRendererStatus {
+  supported: boolean;
+  saved: CefRendererMode;
+  active: EffectiveCefRenderer;
+  envOverride: CefRendererMode | null;
+  wayland: boolean;
+}
+
+export function effectiveCefRenderer(mode: CefRendererMode, wayland: boolean): EffectiveCefRenderer {
+  if (mode === "vulkan") return "vulkan";
+  if (mode === "max") return "max";
+  if (mode === "default") return "default";
+  return wayland ? "vulkan" : "default";
+}
+
+/** Estado da renderização do CEF no app desktop (só suportado no Linux). */
+export async function cefRendererStatus(): Promise<CefRendererStatus | null> {
+  const desktop = tauri();
+  if (!desktop) return null;
+  try {
+    return await desktop.core.invoke<CefRendererStatus>("cef_renderer_status");
+  } catch {
+    return null;
+  }
+}
+
+export async function setCefRenderer(mode: CefRendererMode): Promise<CefRendererStatus> {
+  const desktop = tauri();
+  if (!desktop) throw new Error("Disponível apenas no app desktop.");
+  return desktop.core.invoke<CefRendererStatus>("set_cef_renderer", { mode });
+}

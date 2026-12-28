@@ -330,6 +330,11 @@ o crash `Error 71` do WebKitGTK em Wayland + NVIDIA ou manter a fluidez em monit
   `GDK_BACKEND=x11`) e o diálogo de pasta usa o `xdg-portal` (sem misturar GTK3 no processo).
   Sem o XWayland o app não abre: veja
   [O app não abre no Linux](../../comecar/daemon-e-app.md#o-app-não-abre-no-linux).
+- Em sessão Wayland, o app ativa por padrão **ANGLE/Vulkan sem VSync da GPU** para evitar quedas de FPS
+  no XWayland em monitores de alta frequência. Dá para trocar entre **Automático**, **Vulkan**, **Máximo**
+  (sem limite de quadros, com maior consumo de CPU/GPU) e **Padrão do CEF** em
+  **Configurações → Geral → Renderização gráfica (Linux)** (vale ao reabrir) ou com `AV_CEF_RENDERER`
+  ([Ambiente](../../referencia/ambiente.md#outras-variáveis)).
 - O app define `RESOURCE_NAME` e `prgname` como `agent-vision-app` antes do GTK iniciar, para casar
   o `WM_CLASS` da janela com o arquivo `.desktop`.
 - As duas mudanças valem só para o app: terminais, serviços, agents e o editor abertos pelo daemon
