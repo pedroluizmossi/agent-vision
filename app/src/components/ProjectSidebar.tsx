@@ -27,6 +27,7 @@ import { AddProjectDialog } from "./AddProjectDialog";
 import { applyFilter, filterCount, isFiltered } from "./sidebar/filters";
 import { type Group, groups, RECENT_SESSION_MS } from "./sidebar/groups";
 import { FolderGroup, ProjectGroup } from "./sidebar/ProjectGroups";
+import { HiddenFolders } from "./sidebar/HiddenFolders";
 import { SidebarJobs } from "./sidebar/SidebarJobs";
 
 export { type TaskListFilter, applyFilter, isFiltered, filterCount } from "./sidebar/filters";
@@ -95,17 +96,19 @@ export const ProjectSidebar = memo(function ProjectSidebar({
     [sessionDetails, activeSessions],
   );
   const inScope = scope.includes;
-  const list = useMemo(() => {
+  const hidden = useSidebarState((s) => s.hidden);
+  const [list, hiddenFolders] = useMemo(() => {
     const live = new Set(
       (terminals.data ?? []).filter((term) => term.exit_code == null && term.session_id).map((term) => `${term.agent}:${term.session_id}`),
     );
     const isSessionActive = (s: LocalSession) =>
       live.has(`${s.agent}:${s.id}`) ||
       (sessionActivity === "recent" && !s.archived && now - s.updated_at_ms < RECENT_SESSION_MS);
-    return groups(projects.data ?? [], tasks.data ?? [], filter, extra, local, isSessionActive, i18n.resolvedLanguage, settings.countSubtasks,
-      settings.countChats ? activeChats : undefined)
+    const all = groups(projects.data ?? [], tasks.data ?? [], filter, extra, local, isSessionActive, i18n.resolvedLanguage, settings.countSubtasks,
+      settings.countChats ? activeChats : undefined, hidden)
       .filter((group) => inScope(group.project?.id));
-  }, [projects.data, tasks.data, filter, extra, local, terminals.data, sessionActivity, now, i18n.resolvedLanguage, settings.countSubtasks, settings.countChats, activeChats, inScope]);
+    return [all.filter((group) => !group.hiddenBy), [...new Set(all.flatMap((group) => group.hiddenBy ?? []))]];
+  }, [projects.data, tasks.data, filter, extra, local, terminals.data, sessionActivity, now, i18n.resolvedLanguage, settings.countSubtasks, settings.countChats, activeChats, inScope, hidden]);
   // Só o que está aberto e aparece na barra; uma conversa avulsa não é item daqui e não muda nada.
   const selection = useParams({ strict: false, select: ({ taskId, agent, sessionId }) => {
     if (taskId) return list.some((group) => group.tasks.some((task) => task.id === taskId)) ? taskId : undefined;
@@ -274,6 +277,7 @@ export const ProjectSidebar = memo(function ProjectSidebar({
         {settings.sidebarJobs && <SidebarJobs />}
         {!collapsed && tree && renderLevel(tree)}
         {!collapsed && (tree ? list.filter((group) => !group.project) : list).map(renderGroup)}
+        {!collapsed && <HiddenFolders folders={hiddenFolders} />}
         {!collapsed && tasks.hasNextPage && (
           <Button
             onClick={() => void tasks.fetchNextPage()} disabled={tasks.isFetchingNextPage}

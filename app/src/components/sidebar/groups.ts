@@ -3,6 +3,7 @@
 import { isSettled, type Project, type Task, type TaskSummary } from "@/api";
 import { basename } from "@/lib/format";
 import { trimPath } from "@/lib/paths";
+import { type HiddenFolder, hiddenBy } from "@/lib/hidden-folders";
 import { projectOf } from "@/lib/projects";
 import type { LocalSession } from "@/lib/sessions";
 import type { Filter } from "@/router-search";
@@ -16,6 +17,8 @@ export type Group = {
   sessions: LocalSession[];
   activeTasks: number;
   activeSessions: number;
+  /** Fora da lista: as ocultações que cobrem todas as tarefas desta pasta. */
+  hiddenBy?: HiddenFolder[];
 };
 
 /** A session counts as active with an open terminal or when its history changed recently. */
@@ -31,6 +34,7 @@ export function groups(
   locale: string | undefined,
   countSubtasks = false,
   activeChats: TaskSummary[] = [],
+  hidden: readonly HiddenFolder[] = [],
 ): Group[] {
   const group = (key: string, cwd: string, project?: Project): Group =>
     ({ key, project, cwd, tasks: [], sessions: [], activeTasks: 0, activeSessions: 0 });
@@ -38,6 +42,8 @@ export function groups(
     projects.map((p) => [p.id, group(p.id, p.path, p)]),
   );
   const outside = new Map<string, Group>();
+  /** Pastas com uma tarefa que nenhuma ocultação cobre. */
+  const uncovered = new Set<Group>();
   const shown = new Set(applyFilter(tasks, filter, extra));
   for (const task of tasks) {
     const project = projectOf(task.origin_dir ?? task.cwd, projects);
@@ -46,6 +52,10 @@ export function groups(
       const cwd = trimPath(task.cwd);
       target = outside.get(cwd);
       if (!target) outside.set(cwd, (target = group(`cwd:${cwd}`, cwd)));
+      // Conta toda tarefa, também a que o filtro da lista esconde: é a tarefa nova que traz a pasta de volta.
+      const by = hiddenBy(task, hidden);
+      if (!by) uncovered.add(target);
+      else if (!target.hiddenBy?.includes(by)) (target.hiddenBy ??= []).push(by);
     }
     if (shown.has(task)) target.tasks.push(task);
     // O selo do projeto segue "Contar subtarefas", como o filtro "Ativas" do topo.
@@ -64,6 +74,7 @@ export function groups(
   }
   const byName = (a: Group, b: Group) =>
     (a.project?.name ?? basename(a.cwd)).localeCompare(b.project?.name ?? basename(b.cwd), locale);
-  const visibleOutside = [...outside.values()].filter((g) => g.tasks.length > 0);
+  for (const g of uncovered) delete g.hiddenBy;
+  const visibleOutside = [...outside.values()].filter((g) => g.hiddenBy || g.tasks.length > 0);
   return [...[...registered.values()].sort(byName), ...visibleOutside.sort(byName)];
 }

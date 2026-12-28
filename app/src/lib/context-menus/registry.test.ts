@@ -24,7 +24,7 @@ test("uma ação desabilitada não pode ser executada pelo catálogo", () => {
   const target: MenuTarget = { kind: "project", cwd: "/site" };
   // Sem o host do domínio montado ninguém executa: a ação aparece desligada e o catálogo recusa.
   expect(resolveMenu(target).map(({ id, disabled }) => [id, disabled])).toEqual([
-    ["project.copyPath", true], ["project.add", true],
+    ["project.copyPath", true], ["project.add", true], ["project.hide", true],
   ]);
   expect(runAction("project.add", target)).toBe(false);
 });

@@ -266,7 +266,7 @@ chaves com o prefixo `av.`:
 | `lib/tool-windows.ts` | `av.layout.windows` | Posição, visibilidade, flutuar e tela cheia das janelas de ferramentas. |
 | `lib/bottom-panel.ts` | `av.layout.panel` | Abas abertas do painel inferior. |
 | `lib/task-workspace.tsx` | `av.workspace` | Abas de arquivos, por tarefa ou projeto, e mensagem não enviada, por tarefa ou sessão local. |
-| `lib/sidebar-state.ts` | `av.sidebar` | Projetos expandidos, seções recolhidas, filtro de sessões e última tela. |
+| `lib/sidebar-state.ts` | `av.sidebar` | Projetos expandidos, seções recolhidas, pastas ocultas (caminho e hora), filtro de sessões e última tela. |
 | `lib/work-items.ts` | `av.workItems` | Projeto, fonte, filtros, agrupamento e grupos recolhidos da janela Work Items. |
 | `lib/setup-wizard.ts` | `av.setup` | Se o assistente de configuração foi concluído ou dispensado, os passos pulados e feitos e se o guia **Primeiros passos** foi escondido. Nunca concluído nem dispensado, é também o sinal para abrir o assistente com o daemon fora do ar. |
 | `lib/workbench-tabs.ts` | `av.workbenchTabs` | Rotas abertas nas abas da área central e quais estão fixadas. |

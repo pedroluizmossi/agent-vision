@@ -1,5 +1,5 @@
 import {
-  CodeIcon, CopyIcon, DownloadIcon, FolderPlusIcon, FolderXIcon, LayoutDashboardIcon, MessagesSquareIcon, OctagonXIcon, PauseIcon,
+  CodeIcon, CopyIcon, DownloadIcon, EyeOffIcon, FolderPlusIcon, FolderXIcon, LayoutDashboardIcon, MessagesSquareIcon, OctagonXIcon, PauseIcon,
   PlusIcon, SettingsIcon, SheetIcon, SquareKanbanIcon, SquareTerminalIcon,
 } from "lucide-react";
 import type { Project } from "@/api";
@@ -50,6 +50,8 @@ export const PROJECT_ACTIONS: ActionDef[] = [
     titleFor: (ctx) => projectOfTarget(ctx)?.paused ? "pause.resume" : "pause.pause",
   }),
   project("project.add", "sidebar.addAsProject", FolderPlusIcon, [3, 0], (x) => !x.project),
+  // Só fora dos projetos; remover um projeto já oculta a pasta dele.
+  project("project.hide", "sidebar.hideFolder", EyeOffIcon, [3, 1], (x) => !x.project),
   project("project.stopAll", "stopAll.button", OctagonXIcon, [3, 1], undefined, { destructive: true }),
   project("project.remove", "sidebar.removeProject", FolderXIcon, [3, 2], undefined, { destructive: true }),
 ];

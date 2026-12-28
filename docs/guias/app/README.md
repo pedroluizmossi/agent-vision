@@ -86,9 +86,10 @@ seletor de pasta nativo).
 - Só os projetos cadastrados têm as sessões locais do Claude Code, do Codex e do Oh My Pi lidas. Quem lê
   é o daemon, então elas aparecem no desktop e no navegador.
 - Delegar uma tarefa exige escolher um projeto.
-- Tarefas criadas pela CLI em outros diretórios aparecem à parte, com um botão para adicionar o diretório
-  como projeto.
-- Remover um projeto só para a leitura das sessões; tarefas e arquivos continuam onde estão.
+- Tarefas criadas pela CLI em outros diretórios aparecem à parte, no fim da lista, como **Fora dos projetos**.
+  O menu da pasta tem **Adicionar como projeto** e [**Ocultar da lateral**](#ocultar-uma-pasta-da-lateral).
+- Remover um projeto para a leitura das sessões e oculta a pasta dele da lateral. As tarefas são mantidas, e os
+  arquivos também, a menos que você marque **Apagar também a pasta do disco** num projeto clonado pelo app.
 
 ## Espaços de trabalho
 
@@ -164,6 +165,19 @@ canto do cabeçalho.
 O que a lateral mostra se ajusta em **Configurações → Lateral** (ver
 [Configurações do app](../../referencia/configuracoes-do-app.md#lateral)).
 
+### Ocultar uma pasta da lateral
+
+Para tirar da lista uma pasta fora dos projetos, abra o menu dela e escolha **Ocultar da lateral**. Nada é
+apagado: as tarefas continuam na busca e no quadro. Remover um projeto com o app aberto já oculta a pasta dele,
+com as subpastas e worktrees.
+
+- A pasta volta sozinha quando recebe uma tarefa nova. As antigas não a trazem de volta.
+- Para reexibi-la antes disso, abra **1 pasta oculta** (o número acompanha a quantidade) no fim da lateral e
+  clique em **Mostrar**. O botão aparece quando há tarefas carregadas de alguma pasta oculta.
+- Cadastrar a pasta de novo como projeto também desfaz a ocultação.
+
+A escolha vale ao reabrir o app e fica neste app, em `av.sidebar`.
+
 ## Menus de contexto
 
 Clique com o botão direito no item que quer usar. Se a conversa A está aberta, clicar com o
@@ -173,7 +187,7 @@ No cabeçalho de projeto também dá para usar o botão ⋯ ou focar o nome e pr
 
 | Onde clicar | Ações disponíveis conforme o estado do item |
 | --- | --- |
-| Projeto na lateral | Abrir visão geral, conversa, quadro, planejamento, arquivos ou configurações. Delegar, abrir editor ou terminal, copiar caminho, exportar CSV, pausar, retomar, parar tarefas ou remover o projeto. Uma pasta fora dos projetos oferece cadastro. |
+| Projeto na lateral | Abrir visão geral, conversa, quadro, planejamento, arquivos ou configurações. Delegar, abrir editor ou terminal, copiar caminho, exportar CSV, pausar, retomar, parar tarefas ou remover o projeto. Uma pasta fora dos projetos oferece cadastro e **Ocultar da lateral**. |
 | Tarefa ou chat | Abrir a conversa, renomear, fixar, editar e reenviar, copiar prompt, link ou conversa, baixar Markdown, encerrar ou reabrir. Conforme o estado, iniciar agora, continuar em nova tarefa, comparar, revisar, comentar na origem, abrir editor ou terminal, reenviar, cancelar ou excluir. Um chat pode virar tarefa. |
 | Sessão e subagent | Abrir e copiar ID. Para sessões disponíveis, copiar ou baixar a conversa e abrir no terminal quando há pasta. **Continuar sessão** pede o destino (chat ou tarefa) e a próxima instrução. |
 | Arquivo na árvore, na lista de alterações ou na aba | Abrir, comparar mudanças, copiar caminho relativo, referenciar no chat, pedir ao agent ou abrir a pasta de trabalho no editor externo. |
