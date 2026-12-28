@@ -194,6 +194,9 @@ fn task_detail(task: &Task, project: Option<&Project>) -> Value {
     with_state(row, task)
 }
 
+/// Os itens de fora que um plano cita, com a revisão de cada um, e o que o cartão mostra deles.
+type PlanReferences = (Vec<(Uuid, i64)>, Vec<Value>);
+
 impl Manager {
     /// A tarefa recebe as ferramentas do assistente.
     pub fn uses_assistant_tools(task: &Task) -> bool {
@@ -937,7 +940,7 @@ impl Manager {
     }
 
     /// Os itens de fora do plano de que ele depende: a revisão de cada um, que a aprovação confere, e o que a prévia mostra.
-    pub(super) fn plan_references(&self, project: Uuid, plan: &[WorkItem]) -> Result<(Vec<(Uuid, i64)>, Vec<Value>)> {
+    pub(super) fn plan_references(&self, project: Uuid, plan: &[WorkItem]) -> Result<PlanReferences> {
         let outside = self.work_items(project)?.into_iter()
             .filter(|item| !plan.iter().any(|i| i.id == item.id) && plan.iter().any(|i| i.fields.dependencies.contains(&item.id)));
         Ok(outside.map(|item| ((item.id, item.revision), json!({"id": item.id, "title": item.fields.title, "status":item.status}))).unzip())
