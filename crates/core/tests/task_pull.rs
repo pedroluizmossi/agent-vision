@@ -10,6 +10,7 @@ use std::time::Duration;
 use av_core::bots::PublishedState;
 use av_core::integrations::IntegrationError;
 use av_core::{AgentKind, Manager, ManagerError, Store, Task, TaskSpec, TaskStatus};
+use av_core::task_pull::PullText;
 use provider::{Fake, pull};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -124,7 +125,7 @@ async fn tarefa_em_revisao_vira_pr_e_segue_aberta_para_as_correcoes_do_ci() {
     assert_eq!((&sent["start"], &sent["parent"], &sent["number"], &sent["expected"]), (&json!(base), &json!(base), &Value::Null, &Value::Null));
     assert_eq!((&sent["files"][0]["path"], &sent["files"][0]["text"]), (&json!("NOTAS.md"), &json!("linha\n")), "{sent}");
     let body = sent["body"].as_str().unwrap();
-    assert!(body.contains("## Pedido") && body.contains("## Resultado"), "{body}");
+    assert!(body.starts_with("## Resultado") && !body.contains("Anote o que falta"), "o pedido não sai: {body}");
     assert!(!body.contains("@time") && !body.contains("@maria") && !sent["title"].as_str().unwrap().contains("@time"), "menções desarmadas: {sent}");
     assert_eq!(fake.stored_files(), 0);
 
@@ -207,6 +208,48 @@ fn commit_on(dir: &Path, branch: &str, file: &str) -> String {
     let tree = repo.find_tree(tree.write().unwrap()).unwrap();
     let sig = git2::Signature::now("Teste", "teste@example.com").unwrap();
     repo.commit(Some(&format!("refs/heads/{branch}")), &sig, &sig, file, &tree, &[&parent]).unwrap().to_string()
+}
+
+/// O `git commit -am <message>` do agent na worktree.
+fn commit_work(task: &Task, message: &str) {
+    let repo = git2::Repository::open(&task.worktree.as_ref().unwrap().path).unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_all(["*"], git2::IndexAddOption::DEFAULT, None).unwrap();
+    index.write().unwrap();
+    let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+    let sig = git2::Signature::now("Agent", "agent@example.com").unwrap();
+    let parent = repo.head().unwrap().peel_to_commit().unwrap();
+    repo.commit(Some("HEAD"), &sig, &sig, message, &tree, &[&parent]).unwrap();
+}
+
+#[tokio::test]
+async fn titulo_do_pr_e_do_commit_descreve_a_mudanca() {
+    let fake = Fake::new();
+    let mgr = manager(&fake);
+    let (dir, _) = repo();
+    let sent = |fake: &Fake| {
+        let sent = fake.last("pulls/publish");
+        let text = |key: &str| sent[key].as_str().unwrap().to_owned();
+        (text("title"), text("message").lines().next().unwrap().to_owned())
+    };
+    for (commits, given, expected) in [
+        // Um commit só: o assunto dele, sem o corpo.
+        (vec!["feat(app): anota as pendências\n\nCorpo do commit."], None, "feat(app): anota as pendências"),
+        // O título informado vence, no PR e no commit.
+        (vec!["feat(app): anota as pendências"], Some("docs: anota o que falta"), "docs: anota o que falta"),
+        // Nenhum ou mais de um: o da tarefa.
+        (vec!["feat: um", "fix: dois"], None, "Anote o que falta: revisão do @\u{200b}time"),
+        (vec![], None, "Anote o que falta: revisão do @\u{200b}time"),
+    ] {
+        let task = wait_idle(&mgr, mgr.submit(spec(&dir)).unwrap().id).await;
+        for message in &commits {
+            commit_work(&task, message);
+        }
+        none(&fake, &task);
+        fake.respond("pulls/publish", published(&"a".repeat(40), 7));
+        mgr.publish_task_with(task.id, false, PullText { title: given.map(str::to_owned), body: None }).await.unwrap();
+        assert_eq!(sent(&fake), (expected.to_owned(), expected.to_owned()), "{commits:?}");
+    }
 }
 
 /// O `git reset --hard <commit>` do agent na worktree, que mantém o arquivo novo sem commit.

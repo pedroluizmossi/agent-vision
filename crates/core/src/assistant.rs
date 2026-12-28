@@ -479,10 +479,11 @@ pub const TOOLS: &[Tool] = &[
               configuração do plugin do provedor permite; senão, espera o usuário aprovar.",
         params: &[
             param("id", ParamKind::Text, true, "O id da tarefa, ou o começo dele."),
-            param("title", ParamKind::Text, false, "O título, no padrão do projeto. Só vale ao abrir. Sem ele, sai o da tarefa."),
+            param("title", ParamKind::Text, false, "O título, no padrão do projeto. Vai no commit e, ao abrir, no pull request. \
+                Sem ele, sai o assunto do commit do agent, se a tarefa fez um só, ou o título da tarefa."),
             param("body", ParamKind::Text, false, "A descrição em Markdown. Se o repositório tem um modelo de pull request \
                 (como .github/pull_request_template.md), leia e preencha com o que foi feito e verificado. Só vale ao abrir. \
-                Sem ela, saem o pedido e a resposta da tarefa."),
+                Sem ela, sai a resposta final da tarefa."),
         ],
     },
     Tool {

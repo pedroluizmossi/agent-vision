@@ -475,8 +475,8 @@ Abre o pull request com o trabalho de uma tarefa isolada em revisão, ou leva pa
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|
 | `id` | string | sim | O id da tarefa, ou o começo dele. |
-| `title` | string | não | O título, no padrão do projeto. Só vale ao abrir. Sem ele, sai o da tarefa. |
-| `body` | string | não | A descrição em Markdown. Se o repositório tem um modelo de pull request (como .github/pull_request_template.md), leia e preencha com o que foi feito e verificado. Só vale ao abrir. Sem ela, saem o pedido e a resposta da tarefa. |
+| `title` | string | não | O título, no padrão do projeto. Vai no commit e, ao abrir, no pull request. Sem ele, sai o assunto do commit do agent, se a tarefa fez um só, ou o título da tarefa. |
+| `body` | string | não | A descrição em Markdown. Se o repositório tem um modelo de pull request (como .github/pull_request_template.md), leia e preencha com o que foi feito e verificado. Só vale ao abrir. Sem ela, sai a resposta final da tarefa. |
 
 ### `task_delete`
 

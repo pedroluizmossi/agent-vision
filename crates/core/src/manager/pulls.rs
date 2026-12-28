@@ -20,7 +20,8 @@
 //!   `ManagerError::PublishWarn`. Com `rebuild`, o branch é refeito a partir do commit de partida da worktree, e
 //!   esses commits saem dele. O mesmo vale quando a worktree passou a partir de outro commit depois da última
 //!   publicação: um commit em cima do publicado levaria ao PR o que só separa as duas bases.
-//! - **O texto que sai daqui passa pelo filtro de segredos** (`redaction::redact`, em `task_pull`).
+//! - **O texto que sai daqui descreve a mudança, não o pedido** (`task_pull`): o título vale para o PR e para o commit, e
+//!   tudo passa pelo filtro de segredos.
 //! - **A consulta do CI só grava com a tarefa parada** ([`Manager::refresh_task_pull`]): um turno em andamento
 //!   grava a tarefa no fim e apagaria o que a consulta escreveu; nesse caso ela devolve a tarefa como está, e a
 //!   próxima consulta grava.
@@ -189,7 +190,8 @@ impl Manager {
         self.publish_task_with(id, rebuild, PullText::default()).await
     }
 
-    /// Como [`Self::publish_task`], com o título e a descrição escritos por quem pediu. Só valem ao abrir.
+    /// Como [`Self::publish_task`], com o título e a descrição escritos por quem pediu. No PR, só valem
+    /// ao abrir; o título vai também no commit, nos dois casos.
     pub async fn publish_task_with(&self, id: Uuid, rebuild: bool, given: PullText) -> Result<Task> {
         let (claimed, result) = self.publish_held(id, rebuild, given).await;
         if claimed {
@@ -226,7 +228,7 @@ impl Manager {
 
     async fn publish_claimed(&self, task: Task, wt: TaskWorktree, held: Held, rebuild: bool, given: PullText) -> Result<Task> {
         let id = task.id;
-        let (task, wt, start, files, held) = blocking_op(move || {
+        let (task, wt, start, files, subject, held) = blocking_op(move || {
             if task.pull.as_ref().is_some_and(|pull| pull.state != PublishedState::Open) {
                 return Err(conflict("o pull request desta tarefa já foi encerrado"));
             }
@@ -245,7 +247,9 @@ impl Manager {
             if files.is_empty() {
                 return Err(invalid("a tarefa não mudou nenhum arquivo"));
             }
-            Ok((task, wt, start.to_string(), files, held))
+            // Só um texto melhor para o título: sem ele, vale o da tarefa.
+            let subject = crate::git::only_commit_subject(&wt.path, start).unwrap_or_default();
+            Ok((task, wt, start.to_string(), files, subject, held))
         })
         .await?;
 
@@ -293,11 +297,12 @@ impl Manager {
         // Refeito, o branch volta a partir do commit de partida da worktree, como na primeira publicação.
         let rebuild = moved.is_some() || rebased;
         let parent = previous.as_ref().filter(|_| !rebuild).map_or(start.as_str(), |pull| pull.commit.as_str());
+        let title = task_pull::pull_title(&task, &given, subject.as_deref());
         let published = pulls::publish(providers, &repo, Publish {
             number: previous.as_ref().map(|p| p.number),
             branch: &branch,
-            title: &task_pull::pull_title(&task, &given),
-            message: &task_pull::commit_message(&task),
+            title: &title,
+            message: &task_pull::commit_message(&task, &title),
             body: &task_pull::pull_body(&task, &given),
             files,
             start: &start,

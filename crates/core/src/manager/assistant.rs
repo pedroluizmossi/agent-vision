@@ -816,7 +816,7 @@ impl Manager {
                 } else {
                     Some(format!("a configuração do plugin {} pede a sua aprovação", provider.map(|p| p.label).unwrap_or_default()))
                 };
-                let title = text(arguments, "title").map(|t| assistant::clip(t, crate::task_pull::MAX_GIVEN_TITLE_CHARS));
+                let title = text(arguments, "title").map(|t| crate::task_pull::clip_words(t, crate::task_pull::MAX_GIVEN_TITLE_CHARS));
                 let body = text(arguments, "body");
                 if body.is_some_and(|b| b.chars().count() > crate::task_pull::MAX_GIVEN_BODY_CHARS) {
                     return Err(invalid(format!("a descrição passa de {} caracteres", crate::task_pull::MAX_GIVEN_BODY_CHARS)));

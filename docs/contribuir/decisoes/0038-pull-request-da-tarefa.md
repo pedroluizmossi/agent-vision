@@ -44,7 +44,9 @@ com o `gh` ([0033](0033-bot-de-documentacao.md)).
    mostra o estado e o usuário descarta a worktree.
 7. **O texto que vai ao GitHub tem as menções desarmadas e passa pelo filtro de segredos** (título, commit e
    corpo, `redaction::redact`): o resumo é texto de modelo, um `@nome` avisaria uma pessoa de verdade, e o pedido
-   pode citar uma chave num repositório público.
+   pode citar uma chave num repositório público. *Revisto em 2026-12-27:* o texto descreve a mudança, e o pedido não
+   sai mais ([issue 231](https://github.com/pedroluizmossi/agent-vision/issues/231)). O título é um só, no PR e no commit: o informado, o assunto do único commit do agent ou o título
+   da tarefa, cortado entre palavras. A descrição padrão é a resposta final e a origem, sem caminhos da máquina.
 8. **Publicar não fecha a sessão viva nem segura mensagens.** A worktree fica ocupada durante a publicação
    (`Manager::hold_worktree`, sem o fechamento do processo vivo que o merge faz), e o que chegou nesse tempo é
    entregue no fim, também quando a publicação falha.
@@ -67,5 +69,5 @@ com o `gh` ([0033](0033-bot-de-documentacao.md)).
 - Valem os limites do publicador: até 100 arquivos, 4 MiB por arquivo e 16 MiB no total; link simbólico e
   submódulo recusam a publicação. Cada arquivo é uma chamada do `gh`.
 - O commit é assinado por quem está logado no `gh`. Um commit que o agent tenha feito dentro da worktree não
-  vai como commit: vai o estado final dos arquivos, num commit só por publicação.
+  vai como commit: vai o estado final dos arquivos, num commit só por publicação. Se ele fez um só, o assunto é aproveitado.
 - Comentários de revisão do PR ainda não voltam para a conversa; só os checks.

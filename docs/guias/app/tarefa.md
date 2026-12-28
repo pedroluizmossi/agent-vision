@@ -475,7 +475,8 @@ o que a tarefa mudou numa branch nova e abre o PR, com a worktree ainda aberta. 
 repete a consulta antes de criar o PR. Depois disso o bloco mostra o PR, o estado dele e
 os checks do CI, com **Enviar falhas do CI ao agent** (continua a conversa com o que falhou), **Atualizar pull
 request** (publica a correção) e **Consultar o pull request agora**. As mesmas ações estão no menu da tarefa.
-Como a publicação é feita e quando ela é recusada estão em
+O título e a descrição saem da mudança, e não do seu pedido: veja [de onde vem o
+texto](../../conceitos/worktrees.md#o-texto-do-pull-request). Como a publicação é feita e quando ela é recusada estão em
 [Worktrees](../../conceitos/worktrees.md#abrir-um-pull-request).
 
 ### PRs e issues da conversa
