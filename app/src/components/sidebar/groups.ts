@@ -1,0 +1,69 @@
+// Tarefas e sessões agrupadas por projeto ou pasta.
+
+import { isSettled, type Project, type Task, type TaskSummary } from "@/api";
+import { basename } from "@/lib/format";
+import { trimPath } from "@/lib/paths";
+import { projectOf } from "@/lib/projects";
+import type { LocalSession } from "@/lib/sessions";
+import type { Filter } from "@/router-search";
+import { applyFilter, type TaskListFilter } from "./filters";
+
+export type Group = {
+  key: string;
+  project?: Project;
+  cwd: string;
+  tasks: Task[];
+  sessions: LocalSession[];
+  activeTasks: number;
+  activeSessions: number;
+};
+
+/** A session counts as active with an open terminal or when its history changed recently. */
+export const RECENT_SESSION_MS = 5 * 60_000;
+
+export function groups(
+  projects: Project[],
+  tasks: Task[],
+  filter: Filter,
+  extra: TaskListFilter,
+  sessions: LocalSession[],
+  isSessionActive: (session: LocalSession) => boolean,
+  locale: string | undefined,
+  countSubtasks = false,
+  activeChats: TaskSummary[] = [],
+): Group[] {
+  const group = (key: string, cwd: string, project?: Project): Group =>
+    ({ key, project, cwd, tasks: [], sessions: [], activeTasks: 0, activeSessions: 0 });
+  const registered = new Map<string, Group>(
+    projects.map((p) => [p.id, group(p.id, p.path, p)]),
+  );
+  const outside = new Map<string, Group>();
+  const shown = new Set(applyFilter(tasks, filter, extra));
+  for (const task of tasks) {
+    const project = projectOf(task.origin_dir ?? task.cwd, projects);
+    let target = project && registered.get(project.id);
+    if (!target) {
+      const cwd = trimPath(task.cwd);
+      target = outside.get(cwd);
+      if (!target) outside.set(cwd, (target = group(`cwd:${cwd}`, cwd)));
+    }
+    if (shown.has(task)) target.tasks.push(task);
+    // O selo do projeto segue "Contar subtarefas", como o filtro "Ativas" do topo.
+    if (!isSettled(task.status) && (countSubtasks || !task.parent_id)) target.activeTasks++;
+  }
+  for (const chat of activeChats) {
+    const target = registered.get(projectOf(chat.worktree?.repo ?? chat.cwd, projects)?.id ?? "");
+    if (target && (countSubtasks || !chat.parent_id)) target.activeTasks++;
+  }
+  for (const session of sessions) {
+    const project = projectOf(session.cwd, projects);
+    const target = project && registered.get(project.id);
+    if (!target) continue;
+    target.sessions.push(session);
+    if (isSessionActive(session)) target.activeSessions++;
+  }
+  const byName = (a: Group, b: Group) =>
+    (a.project?.name ?? basename(a.cwd)).localeCompare(b.project?.name ?? basename(b.cwd), locale);
+  const visibleOutside = [...outside.values()].filter((g) => g.tasks.length > 0);
+  return [...[...registered.values()].sort(byName), ...visibleOutside.sort(byName)];
+}

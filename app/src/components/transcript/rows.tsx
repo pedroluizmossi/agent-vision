@@ -1,0 +1,166 @@
+// Linhas e divisores da conversa: o que não é mensagem do usuário nem do agent.
+
+import { Fragment, type ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
+import { BellIcon, ChevronRightIcon, MessageSquareIcon, InboxIcon, InfoIcon, TerminalIcon, WrenchIcon } from "lucide-react";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
+import type { DeliveryItem } from "@/api";
+import { OpenBeside } from "@/components/SubtaskPanel";
+import { cx } from "@/lib/cx";
+import { shortId, timeOfDay } from "@/lib/format";
+import type { NoticeLine, TechnicalLine } from "@/lib/transcript";
+import { Markdown } from "@/components/Content";
+import { StatusBadge } from "@/components/StatusBadge";
+
+/** Onde a conversa continuou: o que vem abaixo foi escrito no terminal, ou voltou a ser do app. */
+export function SectionDivider({ section }: { section: "terminal" | "app" }) {
+  const { t } = useTranslation();
+  const label = t(`transcript.section.${section}`);
+  const Icon = section === "terminal" ? TerminalIcon : MessageSquareIcon;
+  return (
+    <div role="separator" aria-label={label} className="text-muted-fg mb-4 flex items-center gap-3 text-xs">
+      <span aria-hidden className="border-line flex-1 border-t" />
+      <span className="inline-flex items-center gap-1.5 font-medium"><Icon aria-hidden className="size-3.5" /> {label}</span>
+      <span aria-hidden className="border-line flex-1 border-t" />
+    </div>
+  );
+}
+
+export function NewDivider() {
+  const { t } = useTranslation();
+  return (
+    <div role="separator" data-new-messages aria-label={t("conversationNav.new")} className="text-primary mb-4 flex items-center gap-3 text-xs font-medium">
+      <span aria-hidden className="border-primary/50 flex-1 border-t" />
+      {t("conversationNav.new")}
+      <span aria-hidden className="border-primary/50 flex-1 border-t" />
+    </div>
+  );
+}
+
+/** Resultados de subtarefas que o daemon trouxe: uma linha que abre, nunca um balão do usuário. */
+export function DeliveryRow({ items, taskLabel, taskFace }: {
+  items: DeliveryItem[];
+  taskLabel?: (id: string) => string | undefined;
+  taskFace?: (id: string) => ReactNode;
+}) {
+  const { t } = useTranslation();
+  const name = (id: string) => taskLabel?.(id) ?? shortId(id);
+  // Quem entregou: até três rostos lado a lado no lugar do ícone da caixa de entrada.
+  const faces = taskFace ? [...new Set(items.map((item) => item.child))].slice(0, 3).map((id) => [id, taskFace(id)] as const).filter(([, node]) => node) : [];
+  return (
+    <Collapsible className="border-line mb-3 rounded-lg border">
+      <CollapsibleTrigger className="text-muted-fg hover:text-fg group flex h-auto w-full items-center gap-2 border-0 bg-transparent px-3 py-2 text-start text-xs">
+        <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
+        {faces.length > 0 ? (
+          <span className="flex shrink-0 -space-x-1.5">{faces.map(([id, node]) => <Fragment key={id}>{node}</Fragment>)}</span>
+        ) : <InboxIcon aria-hidden className="size-3.5 shrink-0" />}
+        <span className="min-w-0 truncate">
+          {t("transcript.deliveries", { count: items.length })}
+          {items.length === 1 && ` · ${name(items[0]!.child)}`}
+        </span>
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <ul className="border-line divide-line flex flex-col divide-y border-t">
+          {items.map((item) => (
+            <li key={item.delivery} className="flex min-w-0 flex-col gap-1.5 px-3 py-2">
+              <span className="flex min-w-0 items-center gap-2 text-sm">
+                {item.status ? (
+                  <>
+                    {taskFace?.(item.child)}
+                    <StatusBadge status={item.status} className="shrink-0" />
+                    <Link to="/tasks/$taskId" params={{ taskId: item.child }} search={(s) => s} className="min-w-0 truncate">
+                      {name(item.child)}
+                    </Link>
+                    <OpenBeside id={item.child} name={name(item.child)} />
+                  </>
+                ) : <span className="text-muted-fg">{t("transcript.deliveryDeleted", { id: shortId(item.child) })}</span>}
+              </span>
+              {item.summary && <Markdown text={item.summary} className="text-muted-fg text-sm" />}
+            </li>
+          ))}
+        </ul>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
+/**
+ * O agent voltou a falar sem ninguém mandar mensagem: um comando em segundo plano terminou e a CLI abriu o turno
+ * (ADR 0028). O aviso da CLI fica a um clique.
+ */
+export function CliTurnRow({ summary }: { summary?: string }) {
+  const { t } = useTranslation();
+  if (!summary) {
+    return (
+      <p className="text-muted-fg mb-3 flex items-center gap-2 text-xs">
+        <BellIcon aria-hidden className="size-3.5 shrink-0" /> {t("transcript.cliTurn")}
+      </p>
+    );
+  }
+  return (
+    <Collapsible className="border-line mb-3 rounded-lg border">
+      <CollapsibleTrigger className="text-muted-fg hover:text-fg group flex h-auto w-full items-center gap-2 border-0 bg-transparent px-3 py-2 text-start text-xs">
+        <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
+        <BellIcon aria-hidden className="size-3.5 shrink-0" />
+        <span className="min-w-0 truncate">{t("transcript.cliTurn")}</span>
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <div className="border-line border-t px-3 py-2">
+          <Markdown text={summary} className="text-muted-fg text-sm" />
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
+/** Aviso do agent-vision no meio do turno (o turno rodou sem a sessão viva, um comando foi encerrado). */
+/** O daemon pediu a correção de um painel: a linha abre os problemas que o agent recebeu. */
+export function PanelFixRow({ fix }: { fix: { problems: string[]; attempt: number; max: number } }) {
+  const { t } = useTranslation();
+  return (
+    <details className="text-muted-fg text-xs">
+      <summary className="flex cursor-pointer items-center gap-2">
+        <WrenchIcon aria-hidden className="size-3.5 shrink-0" />
+        {t("agentPanel.fix", { attempt: fix.attempt, max: fix.max })}
+      </summary>
+      <ul className="mt-1 list-disc space-y-0.5 pl-9 wrap-anywhere">
+        {fix.problems.map((problem) => <li key={problem}>{problem}</li>)}
+      </ul>
+    </details>
+  );
+}
+
+export function NoticeRow({ notice }: { notice: NoticeLine }) {
+  const { t } = useTranslation();
+  return (
+    <p className="text-muted-fg flex items-start gap-2 text-xs">
+      <InfoIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+      <span>
+        <span className="text-fg/80 font-medium">{t("transcript.notice")}</span> · {notice.text}
+      </span>
+    </p>
+  );
+}
+
+export function TechnicalRow({ line }: { line: TechnicalLine }) {
+  const { t } = useTranslation();
+  return (
+    <p
+      className={cx(
+        "flex items-start gap-2 font-mono text-xs break-all",
+        line.kind === "error" ? "text-failed" : line.kind === "stderr" ? "text-cancelled" : "text-muted-fg",
+      )}
+    >
+      <InfoIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+      <span className="shrink-0 tabular-nums opacity-70">{timeOfDay(line.ts)}</span>
+      <span>
+        {line.kind === "session"
+          ? line.model
+            ? t("transcript.sessionStartedWithModel", { sessionId: line.sessionId, model: line.model })
+            : t("transcript.sessionStarted", { sessionId: line.sessionId })
+          : line.text}
+      </span>
+    </p>
+  );
+}

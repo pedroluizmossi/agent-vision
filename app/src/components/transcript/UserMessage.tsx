@@ -1,0 +1,116 @@
+// O pedido do usuário e os anexos dele.
+
+import { memo, useState } from "react";
+import type { UIMessage } from "@tanstack/ai";
+import { useTranslation } from "react-i18next";
+import { FileTextIcon } from "lucide-react";
+import { agentNotes } from "@/lib/agent-messages";
+import { attachmentLabel, canOpenInTab, isDownloadOnly, isImage, useAttachment } from "@/lib/attachments";
+import { AttachmentDownload } from "@/components/AttachmentDownload";
+import { ImageNumber } from "@/components/ComposerParts";
+import { metadataOf } from "@/lib/transcript";
+import type { Attachment } from "@/api";
+import { ActionMenu, copyText } from "@/components/menus/ActionMenu";
+import { MessageButtons, MessageMenu } from "@/components/PluginSurfaces";
+import { RewindButton } from "@/components/RewindMessage";
+import { ImageViewer } from "@/components/ToolImages";
+import { GifImage } from "@/components/GifImage";
+import { type AgentLink, MessageTime } from "./transcript-parts";
+import { AgentNoteView } from "./AgentMessages";
+
+// Mensagens antigas não mudam de identidade (`createTranscript`): o `memo` poupa o Markdown delas.
+export const UserMessage = memo(function UserMessage({ message, agentLink, taskId }: { message: UIMessage; agentLink?: AgentLink; taskId?: string }) {
+  const text = message.parts.map((p) => (p.type === "text" ? p.content : "")).join("");
+  const attachments = metadataOf(message)?.attachments ?? [];
+  // Mensagem de outro agent gravada como se fosse do usuário: aparece como do agent que mandou.
+  const notes = agentNotes(text);
+  if (notes) {
+    return (
+      <div className="flex flex-col gap-2">
+        {notes.map((note, i) => <AgentNoteView key={i} note={note} agentLink={agentLink} />)}
+      </div>
+    );
+  }
+  return (
+    <div className="group flex flex-col items-end gap-1">
+      {taskId && attachments.length > 0 && <UserAttachments taskId={taskId} attachments={attachments} />}
+      {text && (
+        <MessageMenu text={text}>
+          <div className="av-user-bubble max-w-[85%] rounded-2xl rounded-br-md border border-[var(--av-border-subtle)] bg-[var(--av-surface,var(--ui-muted))] px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap shadow-xs">
+            {text}
+          </div>
+        </MessageMenu>
+      )}
+      <div className="flex items-center gap-2">
+        {metadataOf(message)?.rewindTo != null && <RewindButton seq={metadataOf(message)!.rewindTo!} />}
+        {text && <MessageButtons text={text} />}
+        <MessageTime message={message} />
+      </div>
+    </div>
+  );
+});
+
+/** Os anexos de uma mensagem do usuário. As imagens abrem no visualizador, que passa pelas outras da mensagem. */
+function UserAttachments({ taskId, attachments }: { taskId: string; attachments: Attachment[] }) {
+  const [open, setOpen] = useState<number | null>(null);
+  const images = attachments.filter((a) => isImage(a.mime)).map((a) => a.name);
+  return (
+    <>
+      <ul className="flex max-w-[85%] flex-wrap justify-end gap-2">
+        {attachments.map((a) => (
+          <AttachmentImage key={a.name} taskId={taskId} attachment={a} number={images.indexOf(a.name) + 1} onOpen={() => setOpen(images.indexOf(a.name))} />
+        ))}
+      </ul>
+      <ImageViewer taskId={taskId} names={images} at={open} onMove={setOpen} />
+    </>
+  );
+}
+
+/** Arquivo anexado a um pedido: imagem em miniatura (abre o visualizador), o resto como cartão com o nome, que abre
+ * numa aba nova ou, se for binário, baixa. Uma imagem que o navegador não desenha (AVIF num WebKitGTK antigo) vira o
+ * cartão. */
+function AttachmentImage({ taskId, attachment, number, onOpen }: { taskId: string; attachment: Attachment; /** A posição entre as imagens da mensagem. */ number: number; onOpen: () => void }) {
+  const { t } = useTranslation();
+  // O binário só é buscado no clique.
+  const { url, type, blob } = useAttachment(taskId, attachment.name, !isDownloadOnly(attachment.mime));
+  const [broken, setBroken] = useState(false);
+  const label = attachmentLabel(attachment.name);
+  if (isDownloadOnly(type ?? attachment.mime)) {
+    return <li className="border-line bg-muted flex h-12 max-w-64 rounded-lg border text-sm"><AttachmentDownload taskId={taskId} name={attachment.name} className="px-3" /></li>;
+  }
+  if (!isImage(attachment.mime) || broken) {
+    return (
+      <li className="border-line bg-muted flex h-12 max-w-64 items-center gap-2 rounded-lg border px-3 text-sm">
+        <FileTextIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
+        {url && canOpenInTab(type)
+          ? <a href={url} target="_blank" rel="noreferrer" className="min-w-0 truncate" aria-label={t("transcript.openAttachment", { name: label })}>{label}</a>
+          : <span className="min-w-0 truncate">{label}</span>}
+      </li>
+    );
+  }
+  return (
+    <li className="border-line bg-muted relative size-24 overflow-hidden rounded-lg border">
+      <ImageNumber number={number} />
+      {url && (
+        <ActionMenu target={{ kind: "image", src: url, filename: label, path: attachment.path, open: onOpen, copy: copyText }}>
+          <GifImage
+            src={url}
+            blob={blob}
+            hint={attachment.name}
+            alt={label}
+            compact
+            onError={() => setBroken(true)}
+            wrapperClassName="block size-full"
+            className="size-full object-cover"
+            renderTrigger={(media) => (
+              <button type="button" onClick={onOpen} className="block size-full cursor-zoom-in"
+                aria-label={t("transcript.viewAttachment", { name: label })} title={t("transcript.viewAttachment", { name: label })}>
+                {media}
+              </button>
+            )}
+          />
+        </ActionMenu>
+      )}
+    </li>
+  );
+}

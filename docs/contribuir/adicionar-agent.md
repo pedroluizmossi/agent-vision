@@ -112,7 +112,7 @@ novo agent é tratado ([Custos e limites](../conceitos/custos-e-limites.md)):
 - `app/src/api.ts`: `AGENT_LABEL` e `AGENT_SHORT_LABEL` (o tipo `AgentKind` já vem gerado).
 - `app/src/lib/brands.ts`: `AGENT_BRAND`, e o token `--brand-*` em `app/src/index.css` se for uma marca
   nova.
-- `app/src/components/ProjectSidebar.tsx`: `SESSION_FILTERS`, os filtros de sessão da barra lateral.
+- `app/src/components/sidebar/SessionItems.tsx`: `SESSION_FILTERS`, os filtros de sessão da barra lateral.
 - Procure outros usos com `rg -n '"codex"' app/src`: formulário do Delegar, presets, terminais, limites.
 
 ## 5. Sessões locais

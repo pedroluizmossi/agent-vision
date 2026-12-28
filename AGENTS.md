@@ -15,7 +15,7 @@ As regras específicas de cada parte do código ficam na própria pasta (leia an
 - [`crates/core/AGENTS.md`](crates/core/AGENTS.md): domínio (`model.rs`), `ts-rs`, `adapters/`, `Manager`, sessão viva, subsistemas do core, SQLite (`store.rs`) e testes com `av-fake-cli`.
 - [`crates/daemon/AGENTS.md`](crates/daemon/AGENTS.md): rotas Axum, segurança (`guard` e `scopes.rs`), MCP, conexões, plugins/sandbox, terminais, serviços e variáveis `AV_*`.
 - [`app/AGENTS.md`](app/AGENTS.md): React + Vite, TanStack Query/Router, janelas de ferramentas, ações/atalhos, conversa, `src-tauri`, UI SDK, i18n, preferências e testes de UI.
-- `crates/cli`: `main.rs` (clap), `client.rs` (HTTP + WebSocket; token em `AV_TOKEN` ou arquivo `token`), `render.rs` (funções puras), `watch.rs`, `args.rs`, `mode.rs`, `session_hook.rs` e `docs.rs`. IDs aceitam prefixo; comandos em `docs/referencia/cli.md`.
+- `crates/cli`: `main.rs` (clap), `client.rs` (HTTP + WebSocket; token em `AV_TOKEN` ou arquivo `token`), `render.rs` e `render/` (funções puras), `watch.rs`, `args.rs`, `mode.rs`, `session_hook.rs` e `docs.rs`. IDs aceitam prefixo; comandos em `docs/referencia/cli.md`.
 
 ## Documentação
 
@@ -69,7 +69,7 @@ Passa por todas as camadas (passo a passo em `docs/contribuir/adicionar-agent.md
 1. `AgentKind` em `crates/core/src/model.rs` (`as_str`, `label`, `binary`) e a variável `AV_<NOME>_BIN`.
 2. Um `Adapter` em `crates/core/src/adapters/`, listado em `adapters::of`, com testes sobre um stream real em `fixtures/`. Entregue as ferramentas de orquestração (`Turn.orchestration`) sem pedir aprovação, com o token só por `AV_MCP_TOKEN`.
 3. `catalog.rs` (modelos) e `resume_args` em `crates/daemon/src/terminal.rs`.
-4. `cargo bindings`, `AGENT_LABEL` e `AGENT_SHORT_LABEL` em `app/src/api.ts`, `AGENT_BRAND` em `app/src/lib/brands.ts` e `SESSION_FILTERS` em `ProjectSidebar.tsx`.
+4. `cargo bindings`, `AGENT_LABEL` e `AGENT_SHORT_LABEL` em `app/src/api.ts`, `AGENT_BRAND` em `app/src/lib/brands.ts` e `SESSION_FILTERS` em `sidebar/SessionItems.tsx`.
 5. Leitura de sessões em `crates/core/src/sessions.rs`, se a CLI guardar histórico local.
 6. `docs/referencia/autonomia.md`, `docs/referencia/paridade-entre-clis.md` (responda em `features.rs` e regere) e `docs/comecar/instalacao.md`.
 
