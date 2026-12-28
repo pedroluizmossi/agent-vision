@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useBlocker } from "@tanstack/react-router";
 import { CheckIcon, PlusIcon, SendIcon } from "lucide-react";
@@ -148,14 +148,14 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
   const [leaving, setLeaving] = useState<{ go: () => void } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const edit = (preset: Preset | null) => {
+  const edit = useCallback((preset: Preset | null) => {
     setSelected(preset?.id ?? NEW);
     onSelect?.(preset?.id ?? null);
     const input = preset ? inputOf(preset) : blank(defaults);
     setDraft(input);
     setBase(input);
     setError(null);
-  };
+  }, [defaults, onSelect]);
   const dirty = active && selected !== null && presetChanged(base, draft);
   /** Troca o que está no formulário, perguntando antes se houver edição pendente. */
   const leave = (go: () => void) => (dirty ? setLeaving({ go }) : go());
@@ -183,8 +183,7 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
     if (presetsLoading) return;
     started.current = true;
     edit(requested ?? presets[0] ?? null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, initialId, presets.length, presetsLoading]);
+  }, [active, edit, initialId, presets, presetsLoading, requested]);
 
   const set = <K extends keyof PresetInput>(key: K, value: PresetInput[K]) =>
     setDraft((current) => ({ ...current, [key]: value }));

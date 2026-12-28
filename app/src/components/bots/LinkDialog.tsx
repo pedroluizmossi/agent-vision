@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
@@ -55,21 +55,26 @@ export function LinkDialog({ open, editing, usedBy = [], onClose, onSaved }: {
   onClose: () => void;
   onSaved?: (link: BotLink) => void;
 }) {
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogBackdrop />
+      {open && <LinkDialogForm key={editing?.id ?? "new"} editing={editing} usedBy={usedBy} onClose={onClose} onSaved={onSaved} />}
+    </Dialog>
+  );
+}
+
+function LinkDialogForm({ editing, usedBy, onClose, onSaved }: {
+  editing: BotLink | null;
+  usedBy: readonly string[];
+  onClose: () => void;
+  onSaved?: (link: BotLink) => void;
+}) {
   const { t } = useTranslation();
   const save = useSaveLink();
   const projects = useProjects();
   const [draft, setDraft] = useState<Draft>(() => draftOf(editing));
   const [error, setError] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    setDraft(draftOf(editing));
-    setError(null);
-    setTried(false);
-    // Só a abertura (ou outro vínculo) reinicia o formulário.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, editing?.id]);
 
   const input = inputOf(draft);
   const problems = linkProblems(input);
@@ -92,9 +97,7 @@ export function LinkDialog({ open, editing, usedBy = [], onClose, onSaved }: {
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogBackdrop />
-      <DialogContent className="modal-lg gap-4">
+    <DialogContent className="modal-lg gap-4">
         <div className="space-y-1">
           <DialogTitle className="text-lg font-semibold">{editing ? t("links.dialog.editTitle") : t("links.dialog.newTitle")}</DialogTitle>
           <DialogDescription className="text-muted-fg text-sm">{t("links.dialog.description")}</DialogDescription>
@@ -168,7 +171,6 @@ export function LinkDialog({ open, editing, usedBy = [], onClose, onSaved }: {
           <Button onClick={() => void submit()} disabled={save.isPending} className={PRIMARY}>{t("links.dialog.save")}</Button>
         </div>
       </DialogContent>
-    </Dialog>
   );
 }
 

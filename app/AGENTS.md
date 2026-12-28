@@ -1,0 +1,93 @@
+# `app/` (frontend React + shell Tauri)
+
+Interface web/desktop em React + Vite + TanStack Query/Router + `@ui-sdk/react` e shell Tauri (`app/src-tauri`).
+
+## Arquitetura do frontend
+
+- `src/api.ts`: cliente HTTP com o token mestre (no desktop, pelo comando `daemon_token`, buscado por
+  `api.ready()`; no navegador, pelo proxy `/api` do Vite). Todo `new WebSocket` do daemon passa
+  `api.wsProtocols()`. Reexporta os tipos gerados de `src/bindings/core.ts` (**não edite esse arquivo**).
+- `src/lib/daemon.ts`: hooks TanStack Query. **O WebSocket do daemon só atualiza o cache do Query; não crie
+  estado paralelo.**
+- `src/router.tsx` + `router-search.ts`: TanStack Router com hash history. Telas secundárias entram por
+  `lazyScreen`. Em `vite.config.ts` (`codeSplitting.groups`) não ponha o que só carrega sob demanda (Monaco,
+  xterm, linguagens do Shiki), senão vira carga da abertura.
+- `src/components/`: uma tela, diálogo ou peça por arquivo, com o nome do componente; ache pelo nome
+  (`rg -l NomeDoComponente app/src`). Regras puras ficam em `src/lib/` com testes ao lado.
+- Janelas de ferramentas (`lib/tool-windows.ts`, `components/workbench/`): **a tela atual (`<Outlet />`)
+  nunca muda de lugar na árvore**; janelas entram e saem como painéis irmãos e a tela cheia esconde o `main`
+  sem desmontá-lo. Janela nova: spec em `TOOL_WINDOWS`, ícone e ação em `TOOL_WINDOW_UI`, ação de alternar em
+  `lib/app-actions.ts` e conteúdo no `router.tsx`.
+- Ações e atalhos (`lib/actions.ts`, `lib/app-actions.ts`, `lib/actions/`, `lib/keymap.ts`): **não crie listener
+  de `keydown` global**; defina uma ação (aparece na paleta, na ajuda e em Configurações → Atalhos) e trate com
+  `useActionHandler(id, run)`. Operação sobre um alvo (tarefa...) é declarada uma vez, com alvo só de dado, e
+  executada pelo host do domínio (`TaskActionHost`); botões e menus usam `ActionButton`/`MenuItems`. Escopo vem
+  de `data-scope` no foco e da rota. Detalhes em `docs/contribuir/desenvolvimento.md`.
+- Quadro (`components/board/`, ADR 0024): três visões (`plan/`, `work/`, `executions/`) e o detalhe do item;
+  a visão e o item abertos ficam na URL. Colunas e grupos são o estado, que é do daemon. Soltar um cartão só
+  pede a ação; **não guarde ordem ou coluna de cartão no app.** No Trabalho só tarefas são cartões (feature e
+  épico, só quando esperam o usuário), e trazer um item de fora é sempre ação explícita.
+- Work items: o provedor é um id de texto, **nunca compare com uma lista fechada**; a apresentação de cada
+  fonte fica em `lib/work-item-sources.ts`.
+- Plugins e tokens: a lista dos escopos vem do daemon (`useApiScopes`, `GET /api/scopes`); não copie a lista no app.
+- Mural ao vivo: ajudantes (subagents e subtarefas) ficam dentro do cartão do pai; não crie cartão solto
+  para ajudante, a não ser pela opção do usuário.
+- Tela de conversa (ADR 0072): `TaskView` serve a tarefa e o chat, e recurso novo entra nela; `ChatView` é a versão estreita do
+  painel de baixo, da Ajuda e da conversa do projeto. Link para uma conversa sai de `conversationRoute` (`lib/chats.ts`), nunca
+  de um `/tasks/` fixo. Lista ou número novo que junta tarefas segue `countChats` e pede `WITH_CHATS`. A sessão
+  local é só lida: responder (`SessionComposer`) a continua como chat.
+- Conversa (`lib/task-chat.ts`, `lib/transcript.ts`, `components/Composer.tsx`): o transcript é montado aos
+  poucos a partir dos eventos do cache (`createTranscript`), e só a última mensagem muda de identidade a
+  cada evento: mantenha assim, ou o `memo` das mensagens deixa de valer. A resposta parcial (`task_partial`)
+  vive no cache (`keys.partial`), nunca gravada; a fila da conversa é do daemon (`Task.queue`).
+- Painéis (`components/json-render/`): **nenhuma mensagem sai de um painel sem clique**. Mudou `catalog.ts`?
+  Rode `UPDATE_PANEL_CATALOG=1 pnpm vitest run src/json-render-catalog.test.ts` e atualize `docs/referencia/paineis.md`.
+- Links para arquivos na resposta (`lib/file-links.ts`, `components/FileLinks.tsx`): viram a tag `av-file` antes do filtro
+  de endereços do Streamdown, que barraria `file:`; só abrem o que está nas pastas da tarefa.
+- Imagens SVG: o app mostra SVG só em `<img>` com URL `blob:` e nunca o abre numa aba (`canOpenInTab`).
+- Markdown com Streamdown e código com Shiki (`lib/highlighter.tsx`); terminal com `xterm.js`.
+- `localStorage`: só para preferências de UI (chaves `av.*`, listadas em `docs/conceitos/armazenamento.md` — chave nova entra lá). **Nunca guarde tarefas, projetos ou histórico ali**; eles vêm da API.
+
+## `app/src-tauri`
+
+`main.rs` usa um daemon já rodando ou sobe o embutido (o `serve` do `av-daemon` numa task do runtime do
+Tauri, no Linux e no Windows) e o desliga no `RunEvent::Exit`, que para os serviços e as CLIs pela árvore de
+processos. `startup.rs` confere o display X11 antes do Tauri e conta por que o app não abriu. `links.rs`
+(`open_url`) abre só `https://` (e `http://` em host local).
+
+## Preferências do app
+
+Para adicionar uma preferência de UI:
+
+1. Campo em `UserSettings` e `DEFAULT_SETTINGS` (`src/lib/user-settings.ts`, com validação na leitura).
+2. Entrada em `SETTINGS` (`src/lib/settings-registry.ts`: seção, bloco, rótulo e controle; a linha, a busca, a paleta e o restaurar saem dela).
+3. Textos em `en` e `pt` e teste em `src/settings*.agent.test.tsx` (um arquivo por assunto).
+4. Controle que não cabe numa linha vai em `components/settings/custom.tsx`; bloco com estado no daemon, em `components/settings/panels.tsx`.
+
+## UI SDK
+
+- A linguagem visual (tokens, temas, tipografia, componentes e o que evitar) está no `DESIGN.md`, na raiz.
+- Antes de usar `ui-sdk`, siga a skill `ui-sdk` (`.claude/skills/ui-sdk`) e leia
+  `app/node_modules/@ui-sdk/react/docs/llms.txt`. Os componentes ficam em `docs/components/<nome>.md`.
+- Para criar um componente que o `ui-sdk` não oferece, procure por título em
+  `app/node_modules/@ui-sdk/react/docs/core.md` e leia `rendering.md` ao lado.
+- Estilo: `@ui-sdk/core/web.css` na camada `components` (`src/index.css`) + Tailwind v4 para
+  layout. Use os tokens de cor do tema (`text-muted-fg`, `border-line`, `bg-muted`,
+  `text-failed`, `primary`...), não cores fixas: temas e cor de destaque são configuráveis.
+  Os cantos também são configuráveis: as classes `rounded-*` seguem `--ui-radius`. Use `rounded-pill` para
+  pílulas e pontos, **nunca `rounded-full`**, que fica redondo mesmo com cantos retos.
+- Cores de marca dos provedores de IA: `src/lib/brands.ts` + tokens `--brand-*` em `index.css`. Use
+  `data-brand` com `text-brand`/`bg-brand` (ou `AgentChip`/`BrandDot`) em vez de cores fixas por agent.
+- Ícones: `lucide-react`, sempre com `aria-hidden` e rótulo acessível no controle.
+
+## i18n
+
+- `i18next` com `keySeparator: false`. Textos em `src/locales/*.ts`, um arquivo por área
+  (`foundation`, `home`, `projects`, `task`, `bots`, `bot-links`), cada arquivo com `en` e `pt`. **Toda chave nova vai nos dois idiomas**; plurais em pt precisam de `_one`, `_many` e `_other`.
+- Nada de texto visível fixo em componente. Datas, números e moeda passam por `src/lib/format.ts`, que segue o idioma ativo.
+
+## Testes de UI
+
+- Ficam em `src/*.agent.test.tsx` e rodam em `pt-BR`: use os textos em português nas consultas. Usam `createAgent` do `ui-sdk` (`agent.act`) e Testing Library, com `api.*` mockado via `vi.spyOn`. Popovers como `Menu` funcionam melhor com `fireEvent` + `findByRole("menuitem")`.
+- `src/test/setup.ts` cobre lacunas do jsdom que o `ui-sdk` usa. Se um componente novo quebrar no jsdom, complete ali.
+- `src/test/fixtures.ts`: valores padrão dos campos que o daemon sempre envia (`taskDefaults`...). Fixture nova espalha o objeto e define só o que importa; campo novo obrigatório num tipo gerado entra ali.

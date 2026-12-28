@@ -13,6 +13,7 @@ import { cx } from "@/lib/cx";
 import { externalHttpsUrl, openExternal } from "@/lib/links";
 import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { Markdown } from "./Content";
+import { GifImage } from "./GifImage";
 
 /** O item de onde o texto veio: com ele, o daemon busca as imagens. */
 export interface WorkItemImageSource {
@@ -88,10 +89,10 @@ function AttachedImage({ source, url, alt }: { source: WorkItemImageSource; url:
   const src = useObjectUrl(image.data);
   if (image.isError) return <ImageCard url={url} alt={alt} note={image.error.message} failed />;
   if (!src) return <span role="status" className="av-shimmer text-muted-fg block text-xs">{t("workItems.image.loading")}</span>;
-  return <LoadedImage src={src} url={url} alt={alt} />;
+  return <LoadedImage src={src} blob={image.data} url={url} alt={alt} />;
 }
 
-export function LoadedImage({ src, url, path, alt }: { src: string; url?: string; path?: string; alt: string }) {
+export function LoadedImage({ src, blob, url, path, alt }: { src: string; blob?: Blob | null; url?: string; path?: string; alt: string }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -102,11 +103,23 @@ export function LoadedImage({ src, url, path, alt }: { src: string; url?: string
   return (
     <>
       <ActionMenu target={target} inline>
-        <button type="button" aria-label={label} title={label} onClick={() => setOpen(true)}
-          className="border-line my-1 block max-w-full cursor-zoom-in overflow-hidden rounded-md border">
-          <img src={src} alt={alt} referrerPolicy="no-referrer" decoding="async" onError={() => setFailed(true)}
-            className="block h-auto max-w-full" />
-        </button>
+        <GifImage
+          src={src}
+          blob={blob}
+          hint={path ?? url}
+          alt={alt}
+          referrerPolicy="no-referrer"
+          decoding="async"
+          onError={() => setFailed(true)}
+          wrapperClassName="border-line my-1 inline-block max-w-full overflow-hidden rounded-md border align-top"
+          className="block h-auto max-w-full"
+          renderTrigger={(media) => (
+            <button type="button" aria-label={label} title={label} onClick={() => setOpen(true)}
+              className="block max-w-full cursor-zoom-in">
+              {media}
+            </button>
+          )}
+        />
       </ActionMenu>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogBackdrop />

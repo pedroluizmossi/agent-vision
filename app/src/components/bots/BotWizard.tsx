@@ -111,10 +111,9 @@ export function BotWizard({ open, bot, template, projectId, presetId, initialSte
   useEffect(() => {
     if (homeDefaulted.current || !projects.data) return;
     homeDefaulted.current = true;
-    const home = defaultHome(projects.data);
+    const home = projectId ?? (projects.data.length === 1 ? projects.data[0]!.id : undefined);
     if (home) setDraft((d) => (d.home_project === undefined ? { ...d, home_project: home } : d));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects.data]);
+  }, [projectId, projects.data]);
   // Algo preenchido (ou um modelo escolhido aqui): fechar pergunta antes de descartar.
   const comparable = (input: BotInput) => JSON.stringify({ ...input, home_project: input.home_project === defaultHome(projects.data) ? undefined : input.home_project });
   const dirty = chosen !== template || comparable(draft) !== comparable(initial.draft) || JSON.stringify(drafts) !== JSON.stringify(initial.drafts);

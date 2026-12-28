@@ -5,16 +5,24 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { CircleDotIcon, GitPullRequestIcon, LinkIcon, PlusIcon, RefreshCwIcon, XIcon } from "lucide-react";
-import type { Task } from "@/api";
+import type { TFunction } from "i18next";
+import type { ConversationLink, Task } from "@/api";
 import { cx } from "@/lib/cx";
 import { useTaskLinks } from "@/lib/daemon";
 import { count } from "@/lib/format";
 import { openExternal } from "@/lib/links";
 import { linkUrl, useProviders } from "@/lib/providers";
 import { DetailGroup } from "./DetailGroup";
+import { FailingChecks, PullLine, STATE_TONE, pullFacts, type Fact } from "./PullSummary";
 
-const STATE_TONE = { open: "text-running", merged: "text-completed", closed: "text-muted-fg" } as const;
 const ICON = "text-muted-fg size-6 shrink-0 border-transparent bg-transparent p-0 shadow-none";
+
+/** Um PR diz o que falta para mesclar; uma issue, só o estado. */
+function linkFacts(link: ConversationLink, t: TFunction): [Fact, ...Fact[]] {
+  const { kind, state } = link;
+  if (!state) return [{ text: t("taskLinks.unknown") }];
+  return kind === "issue" ? [{ text: t(`taskLinks.issueState.${state}`), tone: STATE_TONE[state] }] : pullFacts({ ...link, state }, t);
+}
 
 export function TaskLinks({ task }: { task: Task }) {
   const { t } = useTranslation();
@@ -34,28 +42,23 @@ export function TaskLinks({ task }: { task: Task }) {
         {links.map((link) => {
           const name = `${link.owner}/${link.repo}#${link.number}`;
           const Icon = link.kind === "pull" ? GitPullRequestIcon : CircleDotIcon;
-          const { checks } = link;
           // Sem o plugin que conhece o endereço, o vínculo só pode ser tirado.
           const href = linkUrl(link);
-          const ci = link.state !== "open" || !checks ? null
-            : checks.failed > 0 ? <span className="text-failed">{t("pull.checksFailed", { count: checks.failed, formatted: count(checks.failed) })}</span>
-              : checks.pending > 0 ? t("pull.checksPending", { count: checks.pending, formatted: count(checks.pending) })
-                : checks.passed > 0 ? t("pull.checksPassed", { count: checks.passed, formatted: count(checks.passed) }) : null;
+          const origin = t(`taskLinks.origin.${link.kind}.${link.origin}`, { number: link.closed_by });
+          const facts = linkFacts(link, t);
           return (
             <li key={`${link.kind} ${link.host}/${name}`.toLowerCase()} className="flex min-w-0 items-start gap-2">
-              <Icon aria-hidden className={cx("mt-0.5 size-3.5 shrink-0", link.state ? STATE_TONE[link.state] : "text-muted-fg")} />
+              <Icon aria-hidden className={cx("mt-0.5 size-3.5 shrink-0", facts[0].tone ?? "text-muted-fg")} />
               <div className="min-w-0 flex-1">
-                <button type="button" disabled={!href} onClick={() => void openExternal(href)} title={`${name}${link.title ? ` · ${link.title}` : ""}`}
-                  className="focus-visible:outline-primary block max-w-full truncate rounded-sm text-start font-medium enabled:hover:underline focus-visible:outline-2">
+                <button type="button" disabled={!href} onClick={() => void openExternal(href)} title={[name, link.title, origin].filter(Boolean).join(" · ")}
+                  className="focus-visible:outline-primary line-clamp-2 max-w-full rounded-sm text-start font-medium wrap-anywhere enabled:hover:underline focus-visible:outline-2">
                   <span className="sr-only">{t(`taskLinks.kind.${link.kind}`)} </span>
                   #{link.number} {link.title ?? `${link.owner}/${link.repo}`}
                 </button>
-                <p className="text-muted-fg text-xs">
-                  <span className={link.state ? STATE_TONE[link.state] : undefined}>{t(!link.state ? "taskLinks.unknown" : link.kind === "pull" ? `pull.state.${link.state}` : `taskLinks.issueState.${link.state}`)}</span>
-                  {ci && <> · {ci}</>}
-                  {" · "}{link.owner}/{link.repo}
-                  {" · "}{t(`taskLinks.origin.${link.kind}.${link.origin}`, { number: link.closed_by })}
-                </p>
+                <PullLine facts={facts} owner={link.owner} repo={link.repo} size={link.size}>
+                  {link.origin === "closes" && <> · {origin}</>}
+                </PullLine>
+                <FailingChecks state={link.state} checks={link.checks} />
               </div>
               <Button aria-label={t("taskLinks.remove", { name })} title={t("taskLinks.remove", { name })} className={ICON} disabled={busy}
                 onClick={() => remove.mutate(link, { onError })}>

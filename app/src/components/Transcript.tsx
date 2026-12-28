@@ -57,6 +57,7 @@ import { RewindButton, RewoundRow } from "./RewindMessage";
 import { PermissionBlock } from "./PermissionCard";
 import { StatusBadge } from "./StatusBadge";
 import { ImageViewer, ToolImageGallery, ToolImages } from "./ToolImages";
+import { GifImage } from "./GifImage";
 import { isServiceProposal, proposalOf } from "@/lib/service-proposal";
 import { isEditPreview, ToolEdit } from "./EditPreview";
 import { ChangeRoots, ChangedFilesList, ChangedFilesTotals } from "./ChangedFiles";
@@ -500,7 +501,7 @@ function UserAttachments({ taskId, attachments }: { taskId: string; attachments:
 function AttachmentImage({ taskId, attachment, number, onOpen }: { taskId: string; attachment: Attachment; /** A posição entre as imagens da mensagem. */ number: number; onOpen: () => void }) {
   const { t } = useTranslation();
   // O binário só é buscado no clique.
-  const { url, type } = useAttachment(taskId, attachment.name, !isDownloadOnly(attachment.mime));
+  const { url, type, blob } = useAttachment(taskId, attachment.name, !isDownloadOnly(attachment.mime));
   const [broken, setBroken] = useState(false);
   const label = attachmentLabel(attachment.name);
   if (isDownloadOnly(type ?? attachment.mime)) {
@@ -521,10 +522,22 @@ function AttachmentImage({ taskId, attachment, number, onOpen }: { taskId: strin
       <ImageNumber number={number} />
       {url && (
         <ActionMenu target={{ kind: "image", src: url, filename: label, path: attachment.path, open: onOpen, copy: copyText }}>
-          <button type="button" onClick={onOpen} className="block size-full cursor-zoom-in"
-            aria-label={t("transcript.viewAttachment", { name: label })} title={t("transcript.viewAttachment", { name: label })}>
-            <img src={url} alt={label} onError={() => setBroken(true)} className="size-full object-cover" />
-          </button>
+          <GifImage
+            src={url}
+            blob={blob}
+            hint={attachment.name}
+            alt={label}
+            compact
+            onError={() => setBroken(true)}
+            wrapperClassName="block size-full"
+            className="size-full object-cover"
+            renderTrigger={(media) => (
+              <button type="button" onClick={onOpen} className="block size-full cursor-zoom-in"
+                aria-label={t("transcript.viewAttachment", { name: label })} title={t("transcript.viewAttachment", { name: label })}>
+                {media}
+              </button>
+            )}
+          />
         </ActionMenu>
       )}
     </li>

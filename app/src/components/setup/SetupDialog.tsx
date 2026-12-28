@@ -31,14 +31,14 @@ export function SetupDialog({ connection }: { connection: Connection }) {
       byOffline.current = false;
       setOpen(true);
     } else if (offline) {
-      if (!open) byOffline.current = true;
-      setOpen(true);
-    } else if (open && byOffline.current && loaded) {
+      setOpen((was) => {
+        if (!was) byOffline.current = true;
+        return true;
+      });
+    } else if (byOffline.current && loaded) {
       byOffline.current = false;
       setOpen(false);
     }
-    // `open` fica de fora: fechar à mão não pode reabrir.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [alone, offline, loaded]);
   useDialogAction("help.setup", (payload) => {
     byOffline.current = false;

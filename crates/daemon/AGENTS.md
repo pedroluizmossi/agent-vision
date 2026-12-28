@@ -1,0 +1,78 @@
+# `crates/daemon` (`av-daemon`)
+
+Servidor HTTP/WebSocket local (`axum` em `127.0.0.1:7317`), terminais PTY, MCP e hospedeiro de plugins.
+O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada módulo antes de mexer.**
+
+## Segurança, rotas e escopos
+
+- `lib.rs`: `router()` junta as rotas e aplica as camadas; `Config::from_env()`; a segurança (`guard`): só
+  `127.0.0.1`, `Host` local (contra DNS rebinding), `Origin` numa lista permitida e o token mestre em toda
+  rota menos `GET /api/health` e a página fixa `GET /api/preview-frame` (`Authorization: Bearer`, ou o subprotocolo `av.token.<token>` no WebSocket;
+  os handlers de WebSocket respondem `.protocols(["av.v1"])`). **Não afrouxe essas checagens: o daemon
+  executa processos com acesso ao disco.** Detalhes em `docs/conceitos/seguranca.md`. Nos testes,
+  `Config::for_tests()` (com `TEST_TOKEN`) e o helper `call`, que manda o token.
+- `routes/`: handlers por assunto, cada um com `pub(crate) fn routes()`; helpers comuns em `routes/mod.rs`
+  (`blocking`, `respond`, `error`, `manager_error`). Rota nova vai no arquivo do assunto e entra em
+  `docs/referencia/api-rest.md` com o caminho exato do `.route(...)` (conferido por `cargo test -p av-daemon --test docs`).
+  **Rota nova precisa de uma decisão na tabela de escopos** (`scopes.rs`, `ROUTES`): com a linha, tokens com
+  escopo e plugins a alcançam; sem ela, só o token mestre. O que abre shell, lê ou grava arquivos ou mexe em
+  configuração do daemon fica sem linha.
+- `routes/ws.rs`: o barramento. Erros do `Manager` saem com `code` (`ManagerError::code`), que o app traduz
+  em `api.ts`.
+- Arquivos, imagens e prévia de painéis: o daemon serve imagem e anexo com `nosniff` e `FILE_CSP` (`routes/mod.rs`), e HTML/script de painel do agent só roda na página isolada de `routes/panels.rs` — **não afrouxe a CSP dela**.
+
+## MCP, conexões e ferramentas
+
+- `mcp.rs` + `tool_sources.rs`: servidor MCP por tarefa em `/mcp/{id}`, aceito só com o token daquela
+  tarefa. **O token da tarefa chega à CLI só por variável de ambiente (`AV_MCP_TOKEN`), nunca no argv.**
+  Fonte nova de ferramentas é mais uma implementação de `ToolSource`, posta em `mcp::sources`; o que vem de
+  fora é tratado como não confiável pelo `Toolbox`, que guarda o motivo de tudo o que fica de fora
+  (`GET /api/tasks/{id}/tools`). O MCP das sessões do terminal (`/api/hub/mcp`, que o `av mcp` repassa) usa
+  as mesmas fontes, só com o token mestre.
+- `connections.rs` + `credentials.rs` + `stdio_mcp.rs` (ADR 0013): conexões no MCP do daemon. **Comando de
+  credencial e servidor stdio rodam como o usuário, sem sandbox, e só o token mestre os cadastra**; o valor
+  da credencial fica só em memória, nunca em log, banco, argv ou CLI do agent. Tarefa só leitura recebe só
+  as ferramentas de leitura de cada conexão. Um processo stdio por conexão, compartilhado e encerrado ocioso.
+- `routes/connections.rs`: conexões, skills, ligar as CLIs e o MCP do terminal; tudo só do token mestre,
+  menos `GET /api/tasks/{id}/tools`.
+- `assistant_tools.rs` + `routes/assistant.rs` (ADR 0039): ferramentas do assistente como fonte MCP da conversa
+  dele e as rotas de nível e de resposta aos pedidos, **todas só do token mestre**.
+- `direct_tools.rs`: ferramentas da orquestração direta (ADR 0076) como fonte MCP, só enquanto ela não tem plano aprovado.
+
+## Plugins e sandbox
+
+- `plugins/` + `sandbox/`: plugins (ADR 0011, protocolo em `docs/referencia/plugins.md`). **Nenhum caminho
+  abre processo de plugin sem `sandbox::command`**, e o encerramento é por `sandbox::stop`. O manifesto é
+  conteúdo não confiável. A `meta` `<id>.by = "plugin"` só o daemon grava. Rotas `/api/plugins*` só com o
+  token mestre. **Só os oficiais compilados (`embedded.rs`) rodam sem sandbox e já ligados**: o id deles é reservado e
+  nada em disco vira um. `http.rs` faz a requisição do plugin e põe a credencial, **só para o domínio liberado, sem
+  seguir redirecionamento com o login**: o token nunca vai para o plugin, o log ou a resposta.
+- `plugins/local.rs` + `plugins/cli.rs` (ADR 0074): os pedidos `server/*` e `cli/run`, **só dos oficiais**: o servidor do próprio usuário
+  e a CLI dele (ai-memory e Code Index). O plugin recebe o endereço, nunca o token, e a pasta é a que o daemon pôs no contexto. O que
+  sabe de cada serviço fica no plugin: **nada de `if` por id no daemon, no core ou no app**.
+
+## Terminais, serviços e vigias
+
+- `editor.rs`: só abre pastas de tarefas e projetos que o daemon conhece, nunca um caminho vindo do cliente.
+- `terminal.rs`: shell solto só em pastas que `known_dir` aceita (projetos e worktrees). O "Executar no terminal" (`terminal/run.rs`,
+  ADR 0068) escreve num shell livre: **conferir e escrever é uma operação só (`Pty::type_if`), e na dúvida ele não está livre**
+  (`shell_line.rs`). Só o clique o pede, e o comando nunca vai para log ou resposta.
+- `service.rs`: execução dos serviços; a URL de saúde só aceita host local. O mesmo serviço roda também na worktree
+  de uma tarefa isolada (ADR 0037): cada execução tem a própria chave (`run_id`), e a da tarefa acaba com a worktree.
+- `service_tools.rs` (ADR 0032): serviços como ferramentas MCP das tarefas e do terminal (a tarefa isolada opera a execução da worktree dela, ADR 0037). **O agent só opera os
+  serviços que o usuário cadastrou**: nada ali cria ou edita um (`service_propose` só confere e devolve um rascunho), e o log passa pelo filtro de segredos.
+- `service_assist.rs` (+ `av_core::service_assist`): o "Configurar com IA" do diálogo de serviço, um job que pergunta a uma CLI só leitura e devolve um rascunho; **nada é salvo nem executado**. `agent_cli.rs` roda essa pergunta única.
+- `task_pulls.rs` (ADR 0038): vigia dos pull requests das tarefas (`AV_TASK_PR_WATCH_SECS`); só consulta.
+- `routes/code.rs` (+ `av_core::providers::code`): visão do código de um projeto (capacidade `code_insights`) e assistente de ajuda.
+- `work_watch.rs` (+ `av_core::work_watch`): vigia dos work items (`AV_WORK_WATCH_SECS`); **tudo só em memória**.
+- `bots.rs` + `routes/bots.rs` (ADR 0034): recebem os gatilhos e expõem o cadastro de bots e vínculos (`AV_BOT_PR_WATCH_SECS`). Rotas só do token mestre.
+- `scheduler.rs` + `routes/schedules.rs` (ADR 0034): relógio dos agendamentos (a cada 15 s, `AV_SCHEDULES`). `routes/avatars.rs`: envio e leitura de avatares, só do token mestre.
+- `project_context.rs` (ADR 0035): `@tarefa` e `@git` do seletor de contexto, só do token mestre; do git sai branch, commit e caminhos, **sem o conteúdo**.
+- `webhook.rs`, `mcp_client.rs`, `usage.rs`, `token.rs`: regras no `//!` de cada um.
+
+## Variáveis de ambiente (`AV_*`)
+
+Toda variável `AV_*` lida na subida precisa ter um padrão que funcione sem configurar nada e:
+
+1. Ser documentada em `docs/referencia/ambiente.md` (conferido por `cargo test -p av-daemon --test docs`).
+2. Aparecer na aba Sistema: campo em `GET /api/system` e nome em `PANEL_ENV` (`routes/system.rs`), espelhada em `SystemInfo` (`app/src/api.ts`), linha em `SYSTEM_FIELDS` (`app/src/lib/system-fields.ts`) e valor no grupo dela (`app/src/components/settings/system/`).

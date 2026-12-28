@@ -1,0 +1,203 @@
+# `crates/core` (`av-core`)
+
+Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explica as próprias regras no `//!` do topo: leia antes de mexer.**
+
+## Domínio e `ts-rs`
+
+- `model.rs`: tipos do domínio (`TaskSpec`, `Task`, `EventKind`, `BusMessage`, `Project`, `Preset`...),
+  serializados em `snake_case`.
+- **Tipos do TypeScript gerados (`ts-rs`):** os tipos que a API devolve levam `#[derive(ts_rs::TS)]` e
+  `#[ts(export, export_to = "core.ts")]`. Mudou um desses tipos? Rode `cargo bindings`, que regera
+  `app/src/bindings/core.ts` inteiro, e commite o arquivo. O `cargo test` nunca grava ali: o teste
+  `core_ts_em_dia` (`core_ts.rs`) só compara e falha, também no CI, se o arquivo estiver desatualizado.
+  Um tipo novo que vai para o app ganha os dois atributos, e os tipos que ele usa também; não há lista a manter.
+  `skip_serializing_if` só vira `?:` com `default` junto (sem `default`, use `#[ts(optional)]`);
+  `serde_json::Value` leva `#[ts(type = "unknown")]`; nome diferente no TS usa `#[ts(rename = "...")]`.
+  Só o core gera: os tipos do daemon e os de query string (`TaskFilter`, `SystemInfo`, `TerminalInfo`...)
+  seguem à mão no `app/src/api.ts`.
+
+## Adapters e sessão viva
+
+- `adapters/`: um arquivo por CLI (o Claude Code é a pasta `adapters/claude/`, com o protocolo da sessão viva em
+  `session.rs`), atrás do trait `Adapter` (regras no `//!` de `mod.rs`): o que é particular de um
+  provider fica nele, e `Runner`, banco e app não perguntam qual é. Medida acumulada na sessão sai marcada em
+  `Result.cumulative` e o `Runner` desconta pela `Task.meter`. Por CLI, `build_invocation` (argv e stdin a partir do `Turn`) e `parse_line` (JSONL da
+  CLI em `EventKind`), com testes de linhas JSONL reais no fim do arquivo.
+- `manager/live.rs` (ADR 0028): a sessão viva, um processo da CLI por tarefa mantido entre os turnos, no
+  mapa `live` (trava folha, como `running`). O que muda de uma CLI para outra no meio do turno (entregar mensagem,
+  encerrar comandos, soltar o agent de um comando, trocar o esforço) sai de `adapters/live.rs` (ADRs 0052 e 0061), e o teste `parity` compara as quatro. **Só o `Manager`
+  escreve no stdin, e nunca duas mensagens sem um `result` entre elas**, fora o que entra no meio do turno (ADRs 0030 e 0073: no Claude Code ela só sai da fila quando o modelo a lê, e parar o turno a retira antes). Todo turno, também o que a
+  CLI abre sozinha, passa por `start_turn` e por `close_turn`. A resposta do `initialize` (com a conta) nunca vai
+  para log, evento ou banco. Ocupar, soltar, aquecer e fechar o processo: regras no `//!`.
+  - **Pedidos da CLI:** só a pergunta do agent (`AskUserQuestion`) espera o usuário, em tarefa sem pai; o resto é negado
+    na hora. Só o token mestre responde (`Manager::answer_permission`). **Todo pedido tem fim**, sempre com um
+    `PermissionDecision`.
+- `adapters/ops.rs` + `manager/session_ops.rs` (ADR 0059): os pedidos à sessão viva fora de um turno (servidores MCP, pergunta
+  paralela, voltar, ramificar). **Voltar acha a mensagem ou recusa**, os arquivos vão antes da conversa, e o processo fecha
+  depois. O payload de uma resposta só sai do `Actor` por `LiveHandle::query`, e o `initialize` nunca vai por ali.
+- **Antigravity na sessão viva** (ADR 0057): a ponte `av agy-hub` (`crates/cli/src/agy_hub/`) sobe o `agy --hub` e traduz o que
+  ele conta. **O hub ignora o `--settings`: as regras do só leitura vão em toda mensagem**, e o token dele nunca sai no
+  argv, no log nem numa linha para o daemon.
+
+## `Manager` e invariantes
+
+`manager/`: o `Manager`, um `impl Manager` por assunto; as regras das tarefas estão no `//!` de `manager/mod.rs`:
+
+- **A tarefa copia o preset e as instruções do projeto no envio** (`prepare_spec`): editar um preset
+  nunca muda tarefas existentes.
+- Campos do usuário (`pinned`, `notes`, `labels`, `meta`, `chat`, `title`, `queue`, `source`, `related`, `links`, `commented_at`, `closed_at`, `dismissed_plan`) são gravados só por `Store::update_task`;
+  quem grava o andamento (`Runner`, worktrees) usa `Store::save_task_state`. Campo novo desse tipo entra em
+  `UserFields` (`store.rs`), e tarefa que já existe nunca é gravada com `Store::save_task`.
+- `Task.status` é o estado do trabalho (ADR 0021): escolha entre `is_idle` (nenhum turno em andamento) e `is_settled`
+  (trabalho acabou), e use `succeeded` em vez de comparar com `Completed`.
+- Todo fim de turno passa por `Manager::close_turn`, e toda invocação de subtarefa por `Store::start_turn`
+  (ADR 0022): fora deles a entrega ao pai se perde. A ordem das travas está no `//!` de `manager/mod.rs`.
+- O `Runner` é uma task assíncrona: banco ali só por `store::off_runtime`.
+- Quem confere o estado de uma tarefa e depois age (`send_message`, `delegate`) segura `Inner.claims`
+  entre as duas coisas.
+
+## Subsistemas do core
+
+- `manager/hub.rs` (ADR 0020): delegação pelas sessões do terminal (`av mcp`). Teto por projeto em
+  `settings` (sem escolha, `full`), mudado só com o token mestre. **Toda CLI aberta para um agent leva `adapters::TASK_ENV`** e abre por `process::spawn_agent` (no Windows,
+  o job das tarefas, que o `av mcp` consulta), senão a tarefa alcança estas ferramentas pelo MCP do usuário.
+- `work.rs` + `manager/work.rs`: o planejamento. O que o item aceita (`blocked`), o prompt de execução e o nível
+  em que um tipo da fonte é trazido saem daqui; o app só mostra, não repita a regra lá.
+- `workflows/` + `manager/workflows.rs` + `store/workflows.rs`: o motor de workflows (YAML em `<dados>/workflows`, gravado só
+  pela pessoa em `manager/workflows/library.rs`; cada passo `agent` é uma tarefa comum). **Nenhuma integração tem nome ali**: o que é de fora é a ferramenta de um plugin (passo
+  `tool`), pela porta `WorkflowSteps`, que o daemon atende em `workflow_steps.rs`. A execução guarda uma cópia do YAML, e só
+  a pessoa responde uma confirmação. **O trabalho isolado segue as dependências** (`workflows/place.rs`, regra pura, e
+  `manager/workflows/folders.rs`): o passo nunca cai na pasta do projeto no lugar da worktree que chegaria a ele.
+- `manager/bots.rs` (ADR 0034): bots genéricos. **A execução de um bot é uma tarefa comum** (`bot_run`, com `meta`
+  `bot.*`); com a autonomia do preset. **Nenhum evento dispara pelo passado**
+  (a primeira volta só registra), execução de bot nunca dispara `task_failed`, e há teto por hora por bot
+  (`AV_BOT_RUNS_PER_HOUR`). Vínculo em uso não se apaga (`link_in_use`). Meta `bot.*`/`schedule.*` e `client_ref`
+  `bot:`/`schedule:` são só do daemon.
+- `schedules.rs` + `manager/schedules.rs` + `store/schedules.rs` (ADR 0034): agendamentos do app (bot ou tarefa).
+  O cálculo das datas é puro, na hora local recebida por parâmetro (teste o horário de verão); o disparo leva
+  `client_ref` da hora marcada, para a queda do daemon não abrir duas tarefas.
+- `manager/avatars.rs`: avatares de presets e bots. Imagem enviada só PNG, JPEG ou WebP, conferida pelos bytes,
+  em `<dados>/avatars`; arte e ícone são do app (`app/src/assets/avatars`, `lib/avatars.ts`).
+- `orchestration.rs`: a tabela `TOOLS` é a fonte única do JSON Schema do MCP e da extensão do Oh My Pi.
+  O Antigravity, que só aceita MCP por arquivo, recebe o servidor pela pasta `<dados>/agy-mcp` (`--add-dir`), com a
+  ponte stdio `av mcp task` (`crates/cli/src/mcp.rs`), que herda endereço e token do ambiente: nada de segredo no arquivo.
+  Uma tarefa só alcança as próprias subtarefas; autonomia nunca maior que a do pai (`Manager::delegate`).
+- `questions.rs` + `manager/questions.rs` (ADR 0053): as perguntas que o agent deixa para o usuário (`question_*`), guardadas na
+  tarefa como a fila. **Nenhuma ferramenta responde**: só a rota do token mestre, e a resposta é uma mensagem comum.
+- `manager/subtask_limits.rs` (ADR 0060): os três limites de subtarefas que mudam pelo app sem reiniciar (ambiente, depois
+  banco, depois padrão). **Leia o limite por `Manager::limits` na hora de conferir, sem guardar cópia.**
+- `service_vars.rs` (ADR 0037): as marcas `{port}`, `{port.<nome>}` e `{data}` que deixam um serviço rodar na pasta
+  do projeto e na worktree de cada tarefa. **Só nos valores do ambiente e na URL de saúde, nunca no texto do
+  comando**, nem no `env_file` (conteúdo do projeto); quem dá a porta e a pasta é o daemon. Serviço sem nenhuma
+  marca não sobe para uma tarefa.
+- `task_pull.rs` + `manager/pulls.rs` (ADR 0038): o pull request da tarefa isolada. **Publicar é pedido do
+  usuário, ou do assistente para o que ele delegou (`auto_pulls` do plugin oficial, ADR 0039)**, pela capacidade `pulls` do provedor (sem `git push`), e a tarefa segue em revisão com a worktree de
+  pé. **O texto que sai passa por `redaction::redact`** e sai com as menções desarmadas. Ele descreve a mudança, nunca o pedido, e o de um PR aberto só muda a pedido e se ninguém o editou no serviço. Refazer o
+  branch só com `rebuild`, depois do `PublishWarn`.
+- `conversation_links.rs` + `manager/conversation_links.rs` (ADR 0069): os PRs e itens ligados à conversa, achados no fim do turno
+  pelas regras de link dos provedores. **Só lê do provedor**, e o que o usuário tirou fica `hidden`, para não voltar. O que conta como criação sai de `creates`.
+- `assistant.rs` + `manager/assistant.rs` + `store/assistant.rs` (ADR 0039): o assistente que controla o agent-vision.
+  **O poder é da conversa**, não do preset: só a tarefa com a meta `assistant.role` chama as ferramentas
+  (`reach_of`), e o namespace `assistant.*` é do daemon. Só o token mestre fala com uma conversa dessas, chama o
+  assistente ou muda o nível. Ferramenta nova entra em `assistant::TOOLS` com a classe decidida: ler executa,
+  mudar passa pelo nível, e o que não tem volta, sai para fora ou grava um comando (`Guarded`) pede o clique em
+  qualquer nível. **Sem o clique, só o que uma rota com linha na tabela de escopos já faz**, e **todo pedido tem
+  um fim só**. O que ele delega é subtarefa da conversa, e o que uma leitura traz de fora é texto de terceiros.
+- `direct.rs` + `manager/direct.rs` (ADR 0076): a orquestração direta, a conversa raiz que propõe o plano e o coordena ela mesma. **Sem
+  plano aprovado ela é só leitura e não abre subtarefa por caminho nenhum** (`awaiting_plan`), nunca recebe as ferramentas do
+  assistente, e só o token mestre aprova. Caminho novo que crie subtarefa passa por `check_tree_room`.
+- `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é
+  um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`).
+  O conteúdo do projeto não é confiável: leitura limitada por `ProjectFiles` e comando sempre montado pelo perfil.
+- `features.rs` (ADR 0058): a matriz de compatibilidade, com o que cada CLI atende de cada recurso e as versões conferidas. **Recurso que
+  depende da CLI entra ali**, e o app pergunta por ele (`useAgentFeature`), nunca por qual é a CLI, com a resposta das quatro, e "não levantado" quando ninguém conferiu. Mudou? Regere a página com
+  `UPDATE_REFERENCE_DOCS=1 cargo test -p av-core matriz_em_dia`.
+- `levels.rs` (ADR 0051): os níveis `light`, `standard` e `strong` do `delegate` e quem atende cada um. O nível vira CLI e
+  modelo só na abertura da tarefa, e não se mistura com preset.
+- `run_choice.rs` + `manager/run_choice.rs` (ADR 0065): com que CLI, conta, modelo e esforço a tarefa roda. **A regra mora só ali**: quem monta um
+  `TaskSpec` deixa `None` no que ninguém pediu (texto vazio é o padrão da CLI), e o app pergunta por `useRunChoice`, sem repetir a ordem das
+  camadas. Quem reenvia uma spec já resolvida usa `SubmitOptions::settled`. A pasta da conta sai de `account_home`, que recusa a que saiu da lista.
+- `compaction.rs` + `manager/compaction.rs` (ADR 0075): até onde a conversa cresce antes de a CLI compactar. **Só duas camadas, o valor do
+  agent-vision para a CLI ou o que ela já tem**: não crie um por projeto, preset ou conversa. O que o daemon ajusta no processo além do
+  pedido da tarefa (isto e o prazo do cache) vai por `adapters::Tuning`, lido uma vez por turno.
+- `limits.rs` (ADR 0048): o limite opcional de CPU e memória, um cgroup só para a soma do que o daemon abre (Linux com
+  systemd). O processo entra por `limits::confine`, que `process::spawn`, `Tree::adopt` e o terminal já chamam. Falha aberta.
+- `sessions.rs`, `session_stats.rs`: sessões locais das CLIs, **só dentro dos projetos cadastrados e somente
+  leitura: nunca escreva nessas pastas.** As exceções são o statusline (`statusline.rs`) e ligar as CLIs ao
+  agent-vision (`cli_link.rs`), e só a pedido do usuário. `session_folders` olha fora dos projetos só atrás do caminho e da
+  data, para o assistente de configuração sugerir pastas (rota só do token mestre).
+- `sessions/subagents.rs` + `manager/cli_subagents.rs` (ADR 0070): os subagentes que a CLI abriu numa tarefa, lidos do histórico a
+  partir da sessão dela. **É só para mostrar: não passa pelo índice nem pelo uso**, e um subagente só abre pelo id que saiu da lista.
+- `connections.rs` (ADR 0013): conexões, os servidores MCP do usuário. **A credencial é só referência**
+  (variável do daemon ou comando), nunca o valor. A tarefa guarda a lista de nomes resolvida no envio
+  (`resolve`); a definição vem do cadastro na hora da chamada. O que vem de bundle entra desligado.
+- `skills.rs`: biblioteca de skills em `<dados>/skills`. Leitura confinada à pasta da skill, sem seguir link;
+  importar é copiar, sem links. Onde cada skill vale fica em `settings` (`skills`).
+- `cli_config.rs`: lê, **sem gravar**, os servidores MCP configurados nas CLIs para importar. Segredo escrito
+  no arquivo nunca é copiado.
+- `cli_link.rs`: registra `av mcp` como servidor `agent-vision` nas CLIs, só a pedido do usuário: pelo
+  `mcp add` da própria CLI (também o `agy`), e no Oh My Pi pelo `mcp.json` com backup.
+- `cli_skill.rs` + `agent_vision_skill.md`: a skill embutida que ensina as CLIs a usar o MCP e a `av`. Só mexe na
+  cópia com o carimbo dela; mudou uma ferramenta ou um comando que ela cita? Atualize o texto.
+- `jobs.rs` + `manager/jobs.rs` (ADR 0017): operações longas pedidas pelo usuário rodam como job
+  (`Manager::start_job`), com a rota respondendo `202`. Operação nova desse tipo vira job em vez de inventar
+  trava própria; confira o pedido antes de abrir o job e chame `check_cancelled` nos pontos seguros.
+- `comms/`: quem criou quem e quem falou com quem. Mudou o que um extrator grava? Suba `comms::INDEX_VERSION`.
+- `git.rs`: git com `git2` (libgit2 vendorizada). **Não troque por chamadas ao binário `git`**: o
+  `git status` executa comandos da config do repositório e os agents editam essas pastas.
+- `git_remote.rs` + `manager/project_clone.rs` (ADR 0047): clonar um projeto e buscar do remoto. **É o único lugar que
+  chama o binário `git`, e só no espelho** (`<dados>/git`) e na pasta nova que sai dele; a pasta do projeto cadastrado
+  só a libgit2 atualiza (`git::pull_from_mirror`), sem perder trabalho local. Credencial nunca passa pelo daemon, e o
+  endereço só entra por `Source::parse`.
+- `nofollow.rs`: pastas abertas sem seguir links, no Unix (`openat`) e no Windows (handles presos). Toda
+  leitura de conteúdo de projeto que um agent mexe (perfis de serviço, editor do daemon) passa por ele.
+- `paths.rs`: pasta do usuário e caminhos do sistema numa regra só. **Não leia `HOME` direto**: use
+  `paths::home()` (`USERPROFILE` no Windows); `~` por `expand_home`/`strip_tilde`; caminho guardado ou
+  comparado por `paths::canonicalize` (sem `\\?\` no Windows); "está dentro da pasta" por `is_within`/`same`,
+  nunca `starts_with('/')` ou `trim_end_matches('/')` em caminho do sistema. O app repete a regra em `lib/paths.ts`.
+- `shell.rs`: o shell do daemon (`AV_SHELL`; sem ela, `$SHELL` no Unix e `pwsh`, `powershell` ou `cmd` no
+  Windows) e a sintaxe dele. Terminais soltos, serviços, perfis de serviço e o "Configurar com IA" montam o
+  comando por `Shell`/`Syntax`; **dado do usuário nunca entra entre aspas montadas à mão** (base64 no
+  PowerShell, linha crua no cmd).
+- `providers/` (ADR 0071): a porta `ProviderHost`, que o daemon atende com os plugins, e as regras de endereço de
+  cada provedor (`rules.rs`). **Resposta de provedor é conteúdo de fora**, mesmo a de um oficial.
+- `integrations.rs`: os work items por cima dessa porta. Imagem só sai se estiver no texto do item (de
+  fora, por `remote_image.rs` do daemon: **nunca afrouxe a checagem de endereço público**, a URL é de quem escreveu
+  o item). O provedor de um item é `ProviderId` (texto), e o que o plugin devolve passa por `untrusted`.
+- `manager/local_images.rs` (ADR 0029): a imagem que a CLI só cita pelo caminho (Antigravity), copiada na hora do
+  evento. **O caminho é texto do agent**: só as pastas da tarefa e da conversa dela, por `nofollow`.
+- `update.rs` (ADR 0062) + `update.rs` do daemon, da CLI (`av update`) e do `app/src-tauri`: a versão nova. **O manifesto não é confiável: quem decide
+  é a assinatura**, que cobre o arquivo, o nome e a versão. Nada é instalado sem pedido, e a chave privada só existe no job final do release.
+- `images.rs`: o tipo de uma imagem pelos bytes, para todo chamador. **SVG só com `Svg::Accept`, e só para o que
+  nasce na máquina** (ferramentas, anexos, arquivos da tarefa, sessões locais); imagem de fora, anexo de work item e
+  avatar usam `Svg::Refuse`.
+- `continuous.rs` + `manager/work/continuous.rs` (ADR 0045): o trabalho contínuo por projeto. A regra que decide
+  se o daemon inicia uma tarefa planejada sozinho é pura e fica no core. **Só o que a política autorizou, e nada
+  retroativo**: o que já existia quando ela foi ligada nunca dispara, e uma versão da demanda que já abriu
+  execução não abre outra. Em `simulate`, nada inicia.
+- `orchestration_profiles.rs` (ADR 0046): perfis e etapas da orquestração (`per_task` e `on_finish`).
+- `panels.rs` + `manager/panels.rs` (ADR 0066): os painéis que o agent monta na resposta. O catálogo é o do app
+  (`app/src/components/json-render/catalog.ts`): mudou? Rode, em `app/`, `UPDATE_PANEL_CATALOG=1 pnpm vitest run src/json-render-catalog.test.ts`
+  e atualize `docs/referencia/paineis.md`. O texto que ensina o agent é o `panels/guide.md`, repetido na página (um teste compara).
+- `handoff.rs` (ADR 0049): continuar a conversa em outra CLI. O que passa de uma para a outra vai nas instruções
+  da tarefa nova, **como dado entre `<data>` e com teto de tamanho**.
+- `benchmarks.rs` (+ `benchmarks.rs` do daemon): benchmarks e preços do Artificial Analysis, com a chave do próprio usuário e só a pedido dele. **Nunca embuta um snapshot desses dados no código ou no repositório**, e a chave nunca vai para log, banco, argv ou resposta.
+- Outros: `catalog.rs` (modelos e preços), `cost.rs` (regra única de custo), `process.rs` (`CappedLines`, `spawn`/`spawn_agent` e `Tree`), `template_vars.rs` (o app repete em `lib/template-vars.ts`), `bundle.rs`, `export.rs`.
+
+## Armazenamento (SQLite)
+
+As tabelas estão descritas em `docs/conceitos/armazenamento.md`. Regras em `store.rs`:
+
+- **Fonte da verdade:** SQLite via `rusqlite` (WAL). Uma conexão grava (`conn()`) e várias só leem (`read()`): **use `read()` em todo método que só lê.** As rotas chamam o `Manager` por `blocking` (`spawn_blocking`).
+- Toda gravação de tarefa passa por `upsert_task`, que grava o feed `task_changes` na mesma transação; nada grava `tasks` por fora.
+- Índices sobre expressões JSON: a consulta precisa usar a expressão idêntica à do índice para ele valer.
+- Mudanças de esquema usam `CREATE TABLE IF NOT EXISTS` no `open`. **Bancos existentes precisam continuar abrindo.**
+
+## Testes do core
+
+- `tests/manager.rs`: integração com CLI falsa via `Manager::with_binaries` e `Store::in_memory()`. Esse
+  construtor e `Limits::default()` deixam a sessão viva desligada; a dela fica em `tests/live.rs` (Claude Code) e
+  `tests/live_agents.rs` (Codex e Oh My Pi), com CLIs falsas que falam o protocolo de cada uma nos dois sentidos.
+- A CLI falsa é um script sh gravado por `av_fake_cli::sh` (`crates/fake-cli`, só de teste): no
+  Unix com `#!/bin/sh`, no Windows com um lançador `.exe` que o roda pelo `sh` do Git. Abra pelo
+  `av_fake_cli::program` e use `av_fake_cli::sh_path` para pôr caminhos dentro do script.

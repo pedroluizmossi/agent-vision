@@ -266,16 +266,15 @@ export function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null;
   const [shown, setShown] = useState<PluginInfo | null>(plugin);
   // As ações de interface do manifesto que já ficam liberadas ao ligar: todas marcadas de início.
   const [granted, setGranted] = useState<string[]>([]);
+  const { reset: resetEnable } = enable;
   useEffect(() => {
     if (plugin) {
       setTrusted(false);
       setShown(plugin);
       setGranted(plugin.digest ? (plugin.manifest?.contributes.actions ?? []).map((a) => a.id) : []);
-      enable.reset();
+      resetEnable();
     }
-    // `enable.reset` muda a cada render; só a troca de plugin importa.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plugin]);
+  }, [plugin, resetEnable]);
   const manifest: PluginManifest | undefined = shown?.manifest;
   const permissions = manifest?.permissions;
   const offered = manifest?.contributes.actions ?? [];

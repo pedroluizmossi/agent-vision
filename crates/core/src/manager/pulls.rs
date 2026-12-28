@@ -99,6 +99,9 @@ fn open_pull(repo: &RepoId, found: PullView) -> Result<TaskPull> {
         base: None,
         state: PublishedState::Open,
         checks: None,
+        standing: None,
+        size: None,
+        title: found.title,
         published_at: Utc::now(),
         checked_at: None,
     })
@@ -382,6 +385,9 @@ impl Manager {
                     state: PublishedState::Open,
                     // Commit novo: os checks dele ainda vão rodar.
                     checks: None,
+                    standing: None,
+                    size: None,
+                    title: previous.as_ref().map_or_else(|| Some(title.clone()), |pull| pull.title.clone()),
                     published_at: previous.map_or(now, |pull| pull.published_at),
                     checked_at: None,
                 });
@@ -417,6 +423,7 @@ impl Manager {
             }
             if let Some(pull) = task.pull.as_mut().filter(|pull| pull.number == number) {
                 pull.text = Some(task_pull::fingerprint(&saved.title, &saved.body));
+                pull.title = Some(saved.title);
                 mgr.inner.store.save_task_state(&mut task)?;
                 mgr.publish(BusMessage::TaskUpdated(task.clone()));
             }
@@ -523,11 +530,16 @@ impl Manager {
             let Some(current) = task.pull.as_mut().filter(|current| current.number == pull.number && current.commit == pull.commit) else {
                 return Ok(task);
             };
-            let changed = current.state != state || checks.as_ref().is_some_and(|checks| current.checks.as_ref() != Some(checks));
+            let before = current.clone();
             current.state = state;
             if checks.is_some() {
                 current.checks = checks;
             }
+            current.standing = found.standing;
+            // O que uma resposta não trouxe não deixou de existir.
+            current.size = found.size.or(current.size);
+            current.title = found.title.or(current.title.take());
+            let changed = *current != before;
             current.checked_at = Some(Utc::now());
             if changed {
                 mgr.inner.store.save_task_state(&mut task)?;

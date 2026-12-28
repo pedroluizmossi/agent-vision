@@ -283,6 +283,8 @@ fn set_state(ctx: &Context, repo: &Repo, id: &str, state: &str) -> Result<Value,
 // ----------------------------------------------------------- pull requests
 
 const PULL: &str = "number title state headRefName headRefOid createdAt isCrossRepository";
+/// Só em `pulls/view`: o serviço calcula `mergeable` a pedido, e numa lista isso pesa.
+const STANDING: &str = "isDraft mergeable mergeStateStatus reviewDecision latestOpinionatedReviews(first: 50) { nodes { state } } additions deletions changedFiles";
 const CHECKS: &str = "commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100, after: $after) { \
     pageInfo { hasNextPage endCursor } nodes { \
       ... on CheckRun { name status conclusion detailsUrl checkSuite { workflowRun { workflow { name } } } } \
@@ -298,6 +300,26 @@ fn pull(value: &Value) -> Option<Value> {
         "same_repo": value["isCrossRepository"] == false,
         "created_at": value["createdAt"],
     }))
+}
+
+/// O que falta para mesclar. `mergeable` ainda não calculado (`UNKNOWN`) sai nulo, nunca como livre de conflito.
+fn standing(value: &Value) -> Value {
+    let merge = match (value["mergeable"].as_str(), value["mergeStateStatus"].as_str()) {
+        (Some("CONFLICTING"), _) | (_, Some("DIRTY")) => Some("conflict"),
+        (Some("MERGEABLE"), Some("CLEAN" | "HAS_HOOKS")) => Some("ready"),
+        _ => None,
+    };
+    // `reviewDecision` só vem se a branch exige revisão; sem a exigência, valem as revisões feitas.
+    let gave = |state: &str| value["latestOpinionatedReviews"]["nodes"].as_array().is_some_and(|all| all.iter().any(|r| r["state"] == state));
+    let review = match value["reviewDecision"].as_str() {
+        Some("APPROVED") => Some("approved"),
+        Some("CHANGES_REQUESTED") => Some("changes_requested"),
+        Some("REVIEW_REQUIRED") => Some("required"),
+        _ if gave("CHANGES_REQUESTED") => Some("changes_requested"),
+        _ if gave("APPROVED") => Some("approved"),
+        _ => value["latestOpinionatedReviews"]["nodes"].is_array().then_some("not_reviewed"),
+    };
+    json!({ "draft": value["isDraft"] == true, "merge": merge, "review": review })
 }
 
 #[derive(Default)]
@@ -341,7 +363,7 @@ impl Checks {
 fn view(ctx: &Context, repo: &Repo, wanted: u64) -> Result<Value, Error> {
     let query = format!(
         "query($owner: String!, $name: String!, $number: Int!, $after: String) {{ repository(owner: $owner, name: $name) {{ \
-           pullRequest(number: $number) {{ {PULL} {CHECKS} closingIssuesReferences(first: 50) {{ nodes {{ number repository {{ name owner {{ login }} }} }} }} }} }} }}"
+           pullRequest(number: $number) {{ {PULL} {STANDING} {CHECKS} closingIssuesReferences(first: 50) {{ nodes {{ number repository {{ name owner {{ login }} }} }} }} }} }} }}"
     );
     let (mut checks, mut after, mut out, mut problem) = (Checks::default(), Value::Null, Value::Null, None);
     for page in 0..CHECK_PAGES {
@@ -357,6 +379,8 @@ fn view(ctx: &Context, repo: &Repo, wanted: u64) -> Result<Value, Error> {
         }
         if page == 0 {
             out = pull(found).ok_or_else(|| Error::new("pull request fora do formato"))?;
+            out["standing"] = standing(found);
+            out["size"] = json!({ "additions": found["additions"], "deletions": found["deletions"], "files": found["changedFiles"] });
             let closes = found["closingIssuesReferences"]["nodes"].as_array().into_iter().flatten();
             out["closes"] = closes
                 .map(|i| json!({ "host": repo.host, "owner": i["repository"]["owner"]["login"], "repo": i["repository"]["name"], "number": i["number"] }))

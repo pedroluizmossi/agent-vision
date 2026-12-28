@@ -47,6 +47,11 @@ export function isPrimaryNavKey(key: string): boolean {
   return PRIMARY_NAV_KEYS.has(key) || key.startsWith("/plugins/");
 }
 
+/** O painel dividido sabe mostrar conversas, projetos, quadros e sessões locais; o resto (terminais, plugins) não. */
+export function canSplit(key: string): boolean {
+  return /^\/(?:tasks|chat|projects|board)\/[^/]+$|^\/sessions\/[^/]+\/[^/]+$/.test(key);
+}
+
 /** Chave estável de uma rota para deduplicação de abas (caminho normalizado, sem query/hash). */
 export function tabKeyOf(href: string): string {
   const path = (href.split(/[?#]/)[0] || "/").replace(/\/+$/, "");
@@ -165,6 +170,13 @@ function neighborHref(tabs: readonly WorkbenchTab[], removedIndex: number): stri
   if (tabs.length === 0) return "/";
   const next = tabs[Math.min(removedIndex, tabs.length - 1)];
   return next?.href ?? "/";
+}
+
+/** A vizinha com quem `key` troca de lugar ao andar `delta`, ou `null` na ponta do grupo dela. */
+export function shiftTarget(tabs: readonly WorkbenchTab[], key: string, delta: 1 | -1): string | null {
+  const index = tabs.findIndex((t) => t.key === key);
+  const next = index === -1 ? undefined : tabs[index + delta];
+  return next && Boolean(next.pinned) === Boolean(tabs[index]!.pinned) ? next.key : null;
 }
 
 export const workbenchTabs = {
@@ -327,6 +339,14 @@ export const workbenchTabs = {
     commit({ ...s, tabs });
   },
 
+  /** Troca a aba de lugar com a vizinha do mesmo grupo (fixadas ou não). `false` se ela já está na ponta. */
+  shift(key: string, delta: 1 | -1): boolean {
+    const target = shiftTarget(current().tabs, key, delta);
+    if (!target) return false;
+    workbenchTabs.move(key, target);
+    return true;
+  },
+
   /** Devolve a aba seguinte ou anterior em relação à ativa (dando a volta). */
   step(delta: 1 | -1): WorkbenchTab | null {
     const s = current();
@@ -359,6 +379,25 @@ export const workbenchTabs = {
     const s = current();
     if (!s.tabs.some((t) => t.key === key) || s.activeKey === key) return;
     commit({ ...s, splitKey: s.splitKey === key ? null : key });
+  },
+
+  /**
+   * Põe a aba `key` no painel ao lado, a que foi solta ali. Se ela é a da visão principal, a vizinha toma o lugar dela, e o
+   * `href` devolvido é para onde navegar. `false`: não há outra aba para ficar na visão principal.
+   */
+  splitWith(key: string): string | null | false {
+    const s = current();
+    const index = s.tabs.findIndex((t) => t.key === key);
+    if (index === -1) return false;
+    if (s.activeKey !== key) {
+      commit({ ...s, splitKey: key });
+      return null;
+    }
+    // A que já estava ao lado volta para a visão principal; senão, a vizinha.
+    const main = s.tabs.find((t) => t.key === s.splitKey) ?? s.tabs[index + 1] ?? s.tabs[index - 1];
+    if (!main) return false;
+    commit({ ...s, activeKey: main.key, splitKey: key });
+    return main.href;
   },
 
   /** Fecha o painel dividido, voltando a exibir só a aba principal. */

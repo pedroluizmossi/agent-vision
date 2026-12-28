@@ -49,6 +49,9 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Próxima aba | `Ctrl+Alt+→` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `tabs.next` |
 | Aba anterior | `Ctrl+Alt+←` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `tabs.prev` |
 | Reabrir aba fechada | `Alt+Shift+T` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `tabs.reopen` |
+| Mover a aba ativa para a esquerda | `Alt+Shift+PAGEUP` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `tabs.moveLeft` |
+| Mover a aba ativa para a direita | `Alt+Shift+PAGEDOWN` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `tabs.moveRight` |
+| Buscar nas abas abertas | `Alt+Shift+A` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `tabs.list` |
 | Fixar ou desafixar aba ativa | - | Janelas de ferramentas | - | sim | `tabs.togglePin` |
 | Fechar outras abas | - | Janelas de ferramentas | - | sim | `tabs.closeOthers` |
 | Fechar todas as abas | - | Janelas de ferramentas | - | sim | `tabs.closeAll` |

@@ -14,7 +14,7 @@ use super::{Capability, Files, LinkKind, Providers, Remote};
 use crate::bots::PublishedState;
 use crate::bots::publish::ChangedFile;
 use crate::integrations::{CiState, IntegrationError, ProviderId, RepoLinks, RepoStatus, untrusted};
-use crate::model::{PullCheck, PullChecks};
+use crate::model::{PullCheck, PullChecks, PullMerge, PullReview, PullSize, PullStanding};
 
 type Result<T> = std::result::Result<T, IntegrationError>;
 
@@ -76,6 +76,10 @@ pub struct PullView {
     pub checks: Option<PullChecks>,
     /// Por que os checks não vieram (o login não pode lê-los). O resto do pull request vale.
     pub checks_error: Option<String>,
+    /// Só em [`view`], e só se o provedor diz.
+    pub standing: Option<PullStanding>,
+    /// Só em [`view`]. Incompleto, fica de fora.
+    pub size: Option<PullSize>,
     pub closes: Vec<(RepoId, u32)>,
 }
 
@@ -126,11 +130,22 @@ fn checks(value: &Value) -> PullChecks {
     PullChecks { passed: count("passed"), pending: count("pending"), failed: count("failed"), failing: failing.collect() }
 }
 
+/// Valor desconhecido fica de fora. "Pronto" não convive com rascunho, check com falha nem mudança pedida, mesmo que o
+/// repositório deixe mesclar assim.
+fn standing(value: &Value, checks: Option<&PullChecks>) -> PullStanding {
+    let draft = value["draft"].as_bool().unwrap_or(false);
+    let review = PullReview::deserialize(&value["review"]).ok();
+    let held = draft || review == Some(PullReview::ChangesRequested) || checks.is_some_and(|c| c.failed > 0);
+    let merge = PullMerge::deserialize(&value["merge"]).ok().filter(|merge| *merge != PullMerge::Ready || !held);
+    PullStanding { draft, merge, review }
+}
+
 fn pull(value: &Value, repo: &RepoId) -> Result<PullView> {
     let closes = value["closes"].as_array().into_iter().flatten().take(MAX_CLOSES).filter_map(|issue| {
         let text = |key: &str| issue[key].as_str().filter(|t| t.split('/').all(super::rules::valid_part)).map(str::to_owned);
         Some((RepoId { provider: repo.provider.clone(), host: repo.host.clone(), owner: text("owner")?, repo: text("repo")? }, number(&issue["number"])?))
     });
+    let checks = value["checks"].is_object().then(|| checks(&value["checks"]));
     Ok(PullView {
         number: number(&value["number"]).ok_or_else(|| malformed("número do pull request"))?,
         title: title(&value["title"]),
@@ -140,7 +155,9 @@ fn pull(value: &Value, repo: &RepoId) -> Result<PullView> {
         commit: value["commit"].as_str().filter(|c| valid_sha(c)).ok_or_else(|| malformed("commit do pull request"))?.to_ascii_lowercase(),
         same_repo: value["same_repo"].as_bool().unwrap_or(false),
         created_at: value["created_at"].as_str().and_then(|at| at.parse().ok()),
-        checks: value["checks"].is_object().then(|| checks(&value["checks"])),
+        standing: value["standing"].is_object().then(|| standing(&value["standing"], checks.as_ref())),
+        size: PullSize::deserialize(&value["size"]).ok(),
+        checks,
         checks_error: untrusted::label(&value["checks_error"]),
         closes: closes.collect(),
     })
@@ -339,10 +356,34 @@ mod tests {
     }
 
     #[test]
+    fn pronto_para_mesclar_nao_convive_com_o_que_trava() {
+        let read = |standing: Value, failed: u32| {
+            let mut value = value();
+            value["standing"] = standing;
+            value["checks"] = json!({ "passed": 1, "failed": failed });
+            pull(&value, &repo()).unwrap().standing
+        };
+        let merge = |standing: Value, failed: u32| read(standing, failed).unwrap().merge;
+        assert_eq!(merge(json!({ "merge": "ready", "review": "approved" }), 0), Some(PullMerge::Ready));
+        assert_eq!(merge(json!({ "merge": "ready" }), 1), None);
+        assert_eq!(merge(json!({ "merge": "ready", "draft": true }), 0), None);
+        assert_eq!(merge(json!({ "merge": "ready", "review": "changes_requested" }), 0), None);
+        assert_eq!(merge(json!({ "merge": "conflict", "draft": true }), 1), Some(PullMerge::Conflict));
+        assert_eq!(read(json!({ "merge": "talvez", "review": 3 }), 0), Some(PullStanding::default()), "o desconhecido fica de fora");
+        assert_eq!(read(Value::Null, 0), None, "o provedor que não diz nada");
+    }
+
+    #[test]
     fn le_o_pull_request_so_no_formato_do_contrato() {
         let found = pull(&value(), &repo()).unwrap();
         assert_eq!((found.title.as_deref(), found.commit.as_str(), found.same_repo), (Some("Token de 1 h"), "a".repeat(40).as_str(), true));
         assert_eq!(found.closes.iter().map(|(repo, n)| (repo.full(), *n)).collect::<Vec<_>>(), [("acme/web".to_owned(), 1)]);
+        assert_eq!(found.size, None, "o provedor que não diz o tamanho");
+        for (size, expected) in [(json!({ "additions": 5, "deletions": 0, "files": 2 }), Some(PullSize { additions: 5, deletions: 0, files: 2 })), (json!({ "additions": 5, "deletions": null, "files": -1 }), None)] {
+            let mut value = value();
+            value["size"] = size;
+            assert_eq!(pull(&value, &repo()).unwrap().size, expected);
+        }
         let checks = found.checks.unwrap();
         assert_eq!((checks.passed, checks.pending, checks.failed), (1, 0, 2));
         assert_eq!(checks.failing.iter().map(|c| (c.name.as_str(), c.url.as_deref())).collect::<Vec<_>>(), [("CI", Some("https://ci/1")), ("check", None)]);

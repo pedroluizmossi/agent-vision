@@ -254,7 +254,10 @@ ferramentas** ficam em volta da tela atual:
   Passe o mouse ou navegue até um botão com o teclado para ver o nome da ferramenta e seu atalho.
   O botão de **Serviços** mostra quantos serviços estão rodando em todos os projetos, e o de **Atividade**, quantas
   tarefas e jobs.
-- Arrastar o botão para outra faixa, ou **Mover para** no menu ⋮ da janela, muda a posição.
+- Arraste o botão para mudar a janela de lugar. Na faixa, vale qualquer altura, e uma linha mostra entre quais botões ele
+  vai ficar: na da esquerda, a parte de cima é a posição da esquerda e a de baixo, a de baixo. Você também pode soltar perto de uma borda da
+  tela: a prévia mostra o espaço, e a janela já abre ali. No meio da tela nada muda, e `Esc` desiste. **Mover para**, no menu ⋮ da
+  janela ou no clique direito do botão, faz o mesmo.
 - Uma janela por posição aparece de cada vez, e a largura (ou altura) de cada uma fica salva.
 - O menu ⋮ também tem **Ocupar a tela** (a janela toma o lugar da tela atual, que continua aberta por
   baixo), **Flutuar**/**Encaixar** (a Ajuda) e **Ocultar**.

@@ -98,7 +98,7 @@ fn pull_request_traz_checks_de_todas_as_paginas_e_as_issues_que_fecha() {
             json!([{ "context": "cobertura", "state": "ERROR", "targetUrl": "https://ci/2" }, { "context": "ok", "state": "SUCCESS" }, { "status": "NOVO" }])
         };
         data(json!({ "repository": { "pullRequest": {
-            "number": 12, "title": "PR", "state": "OPEN", "headRefName": "av/x", "headRefOid": SHA, "isCrossRepository": false,
+            "number": 12, "title": "PR", "state": "OPEN", "additions": 2119, "deletions": 606, "changedFiles": 30, "headRefName": "av/x", "headRefOid": SHA, "isCrossRepository": false,
             "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "contexts": { "pageInfo": { "hasNextPage": first, "endCursor": "c" }, "nodes": nodes } } } }] },
             "closingIssuesReferences": { "nodes": [{ "number": 3, "repository": { "name": "app", "owner": { "login": "dono" } } }] }
         } } }))
@@ -109,6 +109,7 @@ fn pull_request_traz_checks_de_todas_as_paginas_e_as_issues_que_fecha() {
     assert_eq!((&pull["state"], &pull["branch"], &pull["same_repo"]), (&json!("open"), &json!("av/x"), &json!(true)));
     assert_eq!(pull["checks"], json!({ "passed": 2, "pending": 2, "failed": 2, "failing": [
         { "name": "CI / test", "url": "https://ci/1" }, { "name": "cobertura", "url": "https://ci/2" }] }));
+    assert_eq!(pull["size"], json!({ "additions": 2119, "deletions": 606, "files": 30 }));
     assert_eq!(pull["closes"], json!([{ "host": "github.com", "owner": "dono", "repo": "app", "number": 3 }]));
 }
 
@@ -118,6 +119,26 @@ fn sem_checks_o_pull_request_ainda_vem() {
         "isCrossRepository": true, "commits": { "nodes": [{ "commit": { "statusCheckRollup": null } }] }, "closingIssuesReferences": { "nodes": [] } } } }));
     let out = call("pulls/view", json!({ "repo": repo(), "number": 1 }), reply).0;
     assert_eq!((&out["pull"]["same_repo"], &out["pull"]["checks"]["failed"]), (&json!(false), &json!(0)), "{out}");
+}
+
+#[test]
+fn o_que_falta_para_mesclar_sai_do_pull_request() {
+    let standing = |fields: Value| {
+        let mut pull = json!({ "number": 1, "title": "x", "state": "OPEN", "headRefName": "b", "headRefOid": SHA, "isCrossRepository": false });
+        pull.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+        let out = call("pulls/view", json!({ "repo": repo(), "number": 1 }), data(json!({ "repository": { "pullRequest": pull } }))).0;
+        let s = &out["pull"]["standing"];
+        (s["draft"] == true, s["merge"].as_str().map(str::to_owned), s["review"].as_str().map(str::to_owned))
+    };
+    let is = |draft: bool, merge: Option<&str>, review: Option<&str>| (draft, merge.map(str::to_owned), review.map(str::to_owned));
+    let reviews = |states: &[&str]| json!({ "nodes": states.iter().map(|s| json!({ "state": s })).collect::<Vec<_>>() });
+    assert_eq!(standing(json!({ "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "reviewDecision": "APPROVED" })), is(false, Some("ready"), Some("approved")));
+    assert_eq!(standing(json!({ "mergeable": "CONFLICTING", "mergeStateStatus": "DIRTY", "reviewDecision": "REVIEW_REQUIRED" })), is(false, Some("conflict"), Some("required")));
+    assert_eq!(standing(json!({ "isDraft": true, "mergeable": "UNKNOWN", "latestOpinionatedReviews": reviews(&[]) })), is(true, None, Some("not_reviewed")));
+    // Sem exigência de revisão a decisão vem nula: valem as revisões, e um pedido de mudança pesa mais que uma aprovação.
+    assert_eq!(standing(json!({ "mergeable": "MERGEABLE", "mergeStateStatus": "UNSTABLE", "latestOpinionatedReviews": reviews(&["APPROVED", "CHANGES_REQUESTED"]) })),
+        is(false, None, Some("changes_requested")));
+    assert_eq!(standing(json!({})), is(false, None, None), "o que não veio não é inventado");
 }
 
 /// A API de dados do Git com a branch `av/x` já em `at`, se vier.

@@ -26,6 +26,12 @@ const EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 const MAX_ITEMS = 400;
 const IGNORE = "[data-dragging], [data-drag-preview]";
 
+/**
+ * Evento que pede a medida na hora, com o que está na tela: quem move os itens por conta própria (o arraste das abas) o manda
+ * no contêiner logo antes de gravar a ordem nova.
+ */
+export const FLIP_MEASURE = "av-flip-measure";
+
 type Pos = { x: number; y: number };
 
 export type FlipOptions = {
@@ -154,6 +160,13 @@ export function useFlip<T extends HTMLElement>({ enter = true }: FlipOptions = {
         snapshot();
       }, 120);
     };
+    const measureNow = () => {
+      clearTimeout(remeasureTimer);
+      remeasureTimer = 0;
+      dirty = false;
+      snapshot();
+    };
+    root.addEventListener(FLIP_MEASURE, measureNow);
     const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(remeasure);
     resize?.observe(root);
     root.addEventListener("scroll", remeasure, { capture: true, passive: true });
@@ -165,6 +178,7 @@ export function useFlip<T extends HTMLElement>({ enter = true }: FlipOptions = {
     cleanup.current = () => {
       mutations.disconnect();
       resize?.disconnect();
+      root.removeEventListener(FLIP_MEASURE, measureNow);
       root.removeEventListener("scroll", remeasure, { capture: true });
       root.removeEventListener("transitionend", remeasure);
       window.removeEventListener("resize", remeasure);
