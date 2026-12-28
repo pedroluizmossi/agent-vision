@@ -79,7 +79,9 @@ impl Manager {
             commits
                 .into_iter()
                 .map(|commit| {
-                    let task = tasks.iter().find(|t| t.worktree.as_ref().and_then(|w| w.commit.as_deref()) == Some(&commit.id)).cloned();
+                    // A entrega sem alterações guarda o commit de onde partiu, que não é dela.
+                    let made = |t: &&Task| t.worktree.as_ref().is_some_and(|w| w.commit.as_ref() == Some(&commit.id) && w.start != w.commit);
+                    let task = tasks.iter().find(made).cloned();
                     crate::model::ProjectCommit { commit, task }
                 })
                 .collect(),

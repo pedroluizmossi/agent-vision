@@ -311,6 +311,8 @@ struct Inner {
     terminal_turns: Mutex<HashMap<Uuid, terminal::SharedMark>>,
     /// Tarefas na fila que o usuário mandou começar já, furando as esperas.
     forced: Mutex<std::collections::HashSet<Uuid>>,
+    /// Tarefas que falharam e esperam o reenvio automático ([`watches`]). Trava folha, fora o banco.
+    retrying: Mutex<std::collections::HashSet<Uuid>>,
     /// A mensagem da fila que o usuário mandou entregar já (ADR 0030), por tarefa: o `Runner` da sessão viva a
     /// escreve no meio do turno se ela ainda é a primeira da fila. Trava folha.
     send_now: Mutex<HashMap<Uuid, Uuid>>,
@@ -802,6 +804,7 @@ impl Manager {
                 workflows: Default::default(),
                 terminal_turns: Mutex::new(HashMap::new()),
                 forced: Mutex::new(Default::default()),
+                retrying: Mutex::default(),
                 activity: Mutex::new(HashMap::new()),
                 force_wake: tokio::sync::Notify::new(),
                 urgent_notes: tokio::sync::Notify::new(),

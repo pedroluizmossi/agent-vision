@@ -152,6 +152,8 @@ O resultado vai ao agent com a sua próxima mensagem. Por exemplo, ele sugere `c
   enquanto roda aparece na saída, menos senhas que o terminal não mostra.
 - **Sem fim, não prende a conversa.** Um servidor vai como **rodando**, com a saída até ali. Quando ele acabar, o resultado final
   volta ao campo para a mensagem seguinte.
+- **Tirar a mensagem da fila** (editar, remover ou parar o turno) devolve o resultado à lista acima do campo. Se o daemon
+  reiniciou depois do envio, ele não volta: execute o comando de novo.
 - **Várias linhas:** o código é o do último comando, como no shell.
 - **Saída longa:** ficam o começo e o fim, até 16 mil caracteres. Mude o tamanho, ou desligue, em **Configurações → Terminal →
   Contar ao agent o resultado dos comandos**.

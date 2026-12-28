@@ -497,8 +497,8 @@ impl Runner {
             off_runtime(|| self.mgr.schedule_next(&self.task));
         }
         // Encadeada: espera a tarefa anterior terminar bem; se ela falhar, esta nem roda.
-        // O turno que leva entregas continua um trabalho que já esperou tudo isso.
-        let wake = !self.turn.deliveries.is_empty();
+        // O turno que leva entregas ou avisos de espera continua um trabalho que já esperou tudo isso.
+        let wake = !self.turn.deliveries.is_empty() || !self.turn.watches.is_empty();
         let after = self.task.spec.after.filter(|_| !wake);
         if after.is_some() {
             self.set_waiting(Some(WaitReason::Dependency));
@@ -683,9 +683,14 @@ impl Runner {
         }
         // O agent provavelmente mexeu nos arquivos: o próximo pedido relê o git.
         self.mgr.inner.git.clear();
-        self.finish(status);
         // Falha (não cancelamento) com tentativas sobrando: reenvia sozinha depois de esperar.
-        if status == TaskStatus::Failed && self.task.spec.auto_retry > 0 && self.task.turns == 1 {
+        let retries = status == TaskStatus::Failed && self.task.spec.auto_retry > 0 && self.task.turns == 1;
+        if retries {
+            // Antes de gravar a falha: quem espera por esta tarefa segue o reenvio.
+            self.mgr.inner.retrying.lock().unwrap().insert(id);
+        }
+        self.finish(status);
+        if retries {
             off_runtime(|| self.mgr.schedule_auto_retry(&self.task));
         }
     }

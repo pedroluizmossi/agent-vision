@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { openHandoff } from "@/lib/handoff";
 import { useTranslation } from "react-i18next";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { createDialogController } from "@ui-sdk/react/dialog";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
@@ -16,6 +17,7 @@ import {
   useAgentFeature, useDeleteTask, useTaskPull, useTaskTree, useTasks,
 } from "@/lib/daemon";
 import { openExternal } from "@/lib/links";
+import { refreshTaskCommands } from "@/lib/command-results";
 import { followUpPrompt } from "@/lib/follow-up";
 import { useUserSettings } from "@/lib/settings-context";
 import { descendants } from "@/lib/task-tree";
@@ -41,6 +43,7 @@ type Modal = { kind: "cancel" | "review"; task: TaskData } | { kind: "delete" | 
 export function TaskActionHost() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const tasks = useTasks().data;
   const ask = useUserSettings().commentOnClose === "ask";
   const retry = useRetryTask();
@@ -151,7 +154,10 @@ export function TaskActionHost() {
     runAction("tasks.delegate", { kind: "prefill", prompt: followUpPrompt(task, files, t), cwd: task.cwd });
   }), "continue");
   handle("task.resume", (task) => track(`resume:${task.id}`, () => api.sendMessage(task.id, t("resume.message")))
-    .then(() => void toast.success(t("resume.done")), error("resume.error")), "resume");
+    .then(() => {
+      void refreshTaskCommands(queryClient, task.id);
+      toast.success(t("resume.done"));
+    }, error("resume.error")), "resume");
   handleData("task.retryDelivery", (task) => track(`delivery:${task.id}`, () => deliveries.mutateAsync(task.id))
     .catch(error("task.retryDeliveryError")), "delivery");
   useActionHandler("task.compare", (ctx) => {

@@ -13,7 +13,7 @@
 //! - A versão que abriu o banco é gravada **depois** das migrações ([`opened`]). Até lá, [`PENDING`] diz qual cópia já foi
 //!   feita para esta troca: um daemon que falha ao migrar e é religado várias vezes não refaz a cópia de um banco migrado
 //!   pela metade, nem empurra a boa para fora da rotação.
-//! - Só os arquivos com o nome exato daqui são apagados.
+//! - Só os arquivos com o nome exato daqui são apagados: as cópias antigas e a parcial de um daemon encerrado no meio dela.
 
 use std::path::{Path, PathBuf};
 
@@ -93,6 +93,7 @@ fn folder(db: &Path) -> PathBuf {
 fn copy(conn: &Connection, db: &Path, previous: &str, version: &str) -> anyhow::Result<()> {
     let dir = folder(db);
     create_private_dir(&dir)?;
+    clear_partials(&dir);
     let pending = dir.join(PENDING);
     let change = format!("{previous}\n{version}\n");
     if let Ok(text) = std::fs::read_to_string(&pending)
@@ -133,6 +134,21 @@ fn copy(conn: &Connection, db: &Path, previous: &str, version: &str) -> anyhow::
         tracing::warn!("não deu para apagar as cópias antigas do banco: {e}");
     }
     Ok(())
+}
+
+/// Apaga o que sobrou de cópias interrompidas (um `kill`, a queda da máquina). A trava do banco já é deste processo:
+/// nenhuma está em andamento.
+fn clear_partials(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        // O nome que o `tempfile` dá: o prefixo e 6 letras ou números.
+        let ours = entry.file_name().to_str().and_then(|n| n.strip_prefix(PARTIAL)).is_some_and(|n| n.len() == 6 && n.bytes().all(|b| b.is_ascii_alphanumeric()));
+        if ours && entry.file_type().is_ok_and(|t| t.is_file())
+            && let Err(e) = std::fs::remove_file(entry.path())
+        {
+            tracing::warn!("não deu para apagar a cópia interrompida {}: {e}", entry.path().display());
+        }
+    }
 }
 
 /// Só o dono entra, qualquer que seja o modo do banco: a cópia tem as mesmas conversas.
@@ -264,6 +280,21 @@ mod tests {
         assert_eq!(versions, ["1.2.0", "1.3.0", "1.4.0"]);
         assert!(other.exists() && mine.exists());
         assert_eq!(copies(&db).len(), 4, "nem parcial nem marca sobram: {:?}", copies(&db));
+    }
+
+    #[test]
+    fn a_parcial_de_uma_copia_interrompida_sai_na_proxima() {
+        let (_dir, db) = scene();
+        drop(Store::open_as(&db, "1.0.0", true).unwrap());
+        let dir = folder(&db);
+        create_private_dir(&dir).unwrap();
+        // O daemon morto no meio da cópia não roda a limpeza do `tempfile`.
+        let (_, left) = tempfile::Builder::new().prefix(PARTIAL).tempfile_in(&dir).unwrap().keep().unwrap();
+        let other = dir.join("partial-minha.db");
+        std::fs::write(&other, "x").unwrap();
+        drop(Store::open_as(&db, "2.0.0", true).unwrap());
+        assert!(!left.exists() && other.exists());
+        assert!(copies(&db).iter().any(|n| n.starts_with("1.0.0_")));
     }
 
     #[test]

@@ -27,7 +27,7 @@ import { useAgentFeature, useBots, useCancelTask, useClaudeAccounts, useModels, 
 import { botMention } from "@/lib/bot-mention";
 import { useContextDraft } from "./ContextChips";
 import { DueCommands, useDueCommands } from "./CommandResults";
-import { splitCommandResults, taskCommandsQuery } from "@/lib/command-results";
+import { refreshTaskCommands, splitCommandResults } from "@/lib/command-results";
 import type { BotContinuation } from "./BotRequestCards";
 import { MODE_EVENT, STOP_EVENT } from "@/lib/app-actions";
 import { planOf, visiblePlan } from "@/lib/plan";
@@ -137,6 +137,7 @@ export function Composer({
   const textRef = useRef(text);
   textRef.current = text;
   const appendText = (extra: string) => {
+    if (!extra) return;
     const current = textRef.current;
     setText(current.trim() ? `${current.trimEnd()}\n\n${extra}` : extra);
   };
@@ -227,7 +228,7 @@ export function Composer({
       return false;
     } finally {
       setSending(false);
-      void queryClient.invalidateQueries({ queryKey: taskCommandsQuery(task.id).queryKey });
+      void refreshTaskCommands(queryClient, task.id);
     }
   };
 
@@ -512,6 +513,9 @@ export function useActiveSubtasks(task: Task): boolean {
   return tree.some((other) => other.id !== task.id && !isSettled(other.status) && isBelow(tree, other, task.id));
 }
 
+/** O que volta da fila para o campo: o resultado dos comandos volta à lista de pendentes, no daemon. */
+const ownText = (message: string) => splitCommandResults(message).text;
+
 function useStop(task: Task, appendText: (text: string) => void) {
   const { t } = useTranslation();
   const cancel = useCancelTask();
@@ -528,10 +532,8 @@ function useStop(task: Task, appendText: (text: string) => void) {
         // enviado duas vezes.
         const results = await Promise.allSettled(back.map((item) => unqueue.mutateAsync({ id: task.id, item: item.id })));
         const removed = back.filter((_, i) => results[i].status === "fulfilled");
-        if (removed.length) {
-          const joined = removed.map((item) => item.text).join("\n\n");
-          appendText(joined);
-        }
+        const joined = removed.map((item) => ownText(item.text)).filter((text) => text.trim()).join("\n\n");
+        if (joined) appendText(joined);
         const refused = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
         if (refused) toast.error(t("task.queue.error"), { description: refused.reason instanceof Error ? refused.reason.message : String(refused.reason) });
       }
@@ -703,7 +705,7 @@ function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => voi
               <QueueButton
                 label={t("task.queue.edit")}
                 disabled={busy}
-                onClick={() => unqueue.mutateAsync({ id: task.id, item: item.id }).then(() => onEdit(item.text), failed)}
+                onClick={() => unqueue.mutateAsync({ id: task.id, item: item.id }).then(() => onEdit(ownText(item.text)), failed)}
               >
                 <PencilIcon aria-hidden className="size-3.5" />
               </QueueButton>

@@ -20,9 +20,11 @@ parou numa pergunta.
 - **Uma vez por pedido.** O aviso só conta como dado quando a CLI abre o turno. Se ela ou o daemon cair antes disso, ele sai de
   novo com o mesmo id, e o texto manda ignorar a repetição. Se o alvo volta a trabalhar antes de o aviso sair, a espera continua: o que o agent lê é verdade na hora em que ele lê. Se o alvo já tinha parado, a resposta da
   ferramenta é o aviso, sem gastar um turno.
+- **O alvo só parou quando não vem outro turno.** Com uma mensagem na fila ele abre o próximo, e a falha com reenvio automático
+  passa a espera para a tentativa nova. Avisar no intervalo entregaria uma resposta parcial e gastaria a espera.
 - **A espera não muda o estado da conversa.** Ela continua concluída, porque o alvo não é trabalho dela, e o app mostra a espera
   à parte, com o botão de cancelar. Em `waiting` ela seguraria a revisão, a mesclagem e as tarefas encadeadas.
-- **A vez é do usuário.** Turno aberto, mensagem na fila, projeto pausado ou conversa em falha seguram o aviso. Os que ficam
+- **A vez é do usuário.** Turno aberto, mensagem na fila, projeto pausado, conversa em falha ou pergunta sem resposta seguram o aviso. Os que ficam
   prontos juntos vão num turno só, até 10. Cancelar ou encerrar a conversa e parar tudo retiram as esperas.
 - **O alcance é o que a conversa já tem:** o projeto dela, os projetos do espaço cujas pastas ela recebeu e a própria árvore. A conversa
   do assistente que alcança tudo acompanha qualquer projeto. O alvo fora disso e o que não existe dão o mesmo erro.

@@ -1,7 +1,9 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
 import { api, type Task } from "@/api";
 import { bulkSummary, bulkTargets, canMessage, runBulk, type BulkAction, type BulkResult } from "@/lib/bulk";
+import { refreshTaskCommands } from "@/lib/command-results";
 import { itemTitle } from "@/lib/task-name";
 import { useCancelTask, useDeleteTask, useMergeWorktree, useRetryTask } from "@/lib/daemon";
 
@@ -32,8 +34,12 @@ export function useBulkActions() {
 /** Manda a mesma mensagem para várias tarefas paradas, continuando a conversa de cada uma. */
 export function useBulkMessage() {
   const { t } = useTranslation();
+  const qc = useQueryClient();
   return async (text: string, tasks: Task[]): Promise<BulkResult> => {
-    const result = await runBulk(tasks.filter(canMessage), (task) => api.sendMessage(task.id, text));
+    const result = await runBulk(tasks.filter(canMessage), async (task) => {
+      await api.sendMessage(task.id, text);
+      void refreshTaskCommands(qc, task.id);
+    });
     const parts = [
       ...(result.done.length > 0 || result.failed.length === 0 ? [t("board.bulk.done.message", { count: result.done.length })] : []),
       ...(result.failed.length > 0 ? [t("board.bulk.failed", { count: result.failed.length })] : []),

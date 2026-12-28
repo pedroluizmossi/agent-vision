@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { DownloadIcon, GitBranchIcon, GitMergeIcon, SendIcon, Trash2Icon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -24,6 +25,7 @@ import {
 import { toast } from "@ui-sdk/react/toast";
 import { api, isIdle, isSettled, type FileDiff, type Task, type TaskWorktree } from "@/api";
 import { canResume } from "@/lib/bulk";
+import { refreshTaskCommands } from "@/lib/command-results";
 import { isStartUnknown, useDiscardWorktree, useMergeWorktree, useTaskReview } from "@/lib/daemon";
 import { FilePatch, type PatchComments } from "./FilePatch";
 import { reviewMessage, type ReviewComment } from "@/lib/review-comments";
@@ -56,6 +58,7 @@ export function ReviewDialog({
   const whole = all.data;
   // O merge segue o histórico do git e não depende da base: sem o diff, ele continua valendo, como no daemon.
   const blind = isStartUnknown(all.error);
+  const queryClient = useQueryClient();
   const merge = useMergeWorktree();
   const discard = useDiscardWorktree();
   const data = review.data;
@@ -86,6 +89,7 @@ export function ReviewDialog({
     setSending(true);
     try {
       await api.sendMessage(task.id, reviewMessage(comments, t("review.commentsIntro"), t("review.removedLine")));
+      void refreshTaskCommands(queryClient, task.id);
       setComments([]);
       setOpen(false);
       toast.success(t("review.commentsSent", { count: comments.length }));

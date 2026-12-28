@@ -475,6 +475,8 @@ impl Untouched {
         let wt = closed.worktree.unwrap();
         assert_eq!((wt.state, wt.commit), (av_core::WorktreeState::Merged, Some(before.clone())));
         assert_eq!(self.head(), before, "nenhum commit novo na coordenação");
+        let commits = m.project_commits(self.project, 5).await.unwrap().unwrap();
+        assert!(commits.iter().all(|c| c.task.is_none()), "o commit de partida não é da entrega");
         let item = m.work_item(self.project, self.item).unwrap();
         assert_eq!((item.status, item.integrated), (WorkStatus::Accepted, true));
         self.s.go("pai");

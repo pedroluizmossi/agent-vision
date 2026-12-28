@@ -119,6 +119,52 @@ test("a fila diz que o resultado vai junto", async () => {
   expect(strip.getByText("com o resultado de 1 comando")).toBeTruthy();
 });
 
+test("responder à pergunta por uma opção leva os comandos e tira o quadro do campo", async () => {
+  const question = {
+    number: 1, text: "Publico agora?", options: ["sim", "não"], recommended: "A", reason: "o pacote está pronto",
+    state: "open" as const, created_at: ts,
+  };
+  const asking: Task = { ...task, asking: true, questions: [question] };
+  const list = setup(events({ type: "user_message", text: "publique" }, { type: "message", text: "Posso?" }), [command], {}, asking);
+  await screen.findByRole("list", { name: "Comandos que vão com a próxima mensagem" });
+  const answer = vi.spyOn(api, "answerQuestion").mockImplementation(async () => {
+    list.mockResolvedValue([]);
+    return { ...asking, status: "queued", asking: false, questions: [{ ...question, state: "answered", answer: "A) sim" }] } as Task;
+  });
+  fireEvent.click((await screen.findAllByRole("button", { name: /sim/ }))[0]!);
+  await waitFor(() => expect(answer).toHaveBeenCalledWith(task.id, 1, { option: "A" }));
+  await waitFor(() => expect(screen.queryByRole("list", { name: "Comandos que vão com a próxima mensagem" })).toBeNull());
+});
+
+test("Editar e Parar trazem da fila só o que o usuário escreveu, e os comandos voltam à lista", async () => {
+  const name = "Comandos que vão com a próxima mensagem";
+  for (const button of ["Editar (volta para a caixa)", "Parar"]) {
+    const queue = [{ id: "q1", text: `veja\n\n${block}`, created_at: ts }, ...(button === "Parar" ? [{ id: "q2", text: block, created_at: ts }] : [])];
+    const running: Task = { ...task, status: "running", finished_at: null, queue };
+    const list = setup(events({ type: "user_message", text: "publique" }), [], {}, running);
+    vi.spyOn(api, "cancel").mockResolvedValue();
+    vi.spyOn(api, "unqueueMessage").mockImplementation(async () => {
+      list.mockResolvedValue([command]);
+      return { ...running, queue: [] };
+    });
+    fireEvent.click(await screen.findByRole("button", { name: button }));
+    const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Continuar a conversa" });
+    await waitFor(() => expect(field.value).toBe("veja"));
+    expect(await screen.findByRole("list", { name })).toBeTruthy();
+    cleanup();
+    localStorage.clear();
+  }
+});
+
+test("o pedido reenviado com outro comando mostra os dois resultados, sem o JSON", async () => {
+  const other = block.replace("gh workflow run beta.yml", "cargo test");
+  setup(events({ type: "user_message", text: `e agora?\n\n${block}\n\n${other}` }, { type: "message", text: "Falta permissão." }), []);
+  const sent = within(await screen.findByRole("list", { name: "Comandos enviados ao agent" }));
+  expect(sent.getAllByRole("listitem")).toHaveLength(2);
+  expect(screen.getByText("e agora?")).toBeTruthy();
+  expect(screen.queryByText(/command-results/)).toBeNull();
+});
+
 test("só o bloco do daemon, no fim da mensagem, sai do texto", () => {
   expect(splitCommandResults(block)).toMatchObject({ text: "", results: [{ exit_code: 1 }] });
   for (const text of ["oi", `${block}\n\nmais texto`, "a\n\n<command-results>\nx\n[quebrado\n</command-results>", "a\n\n<command-results>\nx\n[]\n</command-results>"]) {

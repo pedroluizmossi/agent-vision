@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, isSettled, type AgentKind, type AnnotateBody, type ContinueSessionInput, type ConversationLink, type IntegrationProvider, type Task, type TaskSummary, type MessageOptions, type PermissionAnswer, type TaskSubmission } from "@/api";
+import { refreshTaskCommands } from "@/lib/command-results";
 import { clearDraft, taskDraftScope } from "@/lib/drafts";
 import { forgetWorkspace } from "@/lib/task-workspace";
 import { CONVERSATION_META } from "@/lib/project-conversation";
@@ -149,7 +150,10 @@ export function useSendMessage() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, text, ...options }: { id: string; text: string } & MessageOptions) => api.sendMessage(id, text, options),
-    onSuccess: (task) => upsertTask(qc, task),
+    onSuccess: (task, { id }) => {
+      upsertTask(qc, task);
+      void refreshTaskCommands(qc, id);
+    },
   });
 }
 
@@ -162,7 +166,10 @@ export function useAnswerQuestion() {
   return useMutation({
     mutationFn: ({ id, number, option, text, ...options }: { id: string; number: number | null; option?: string; text: string } & Omit<MessageOptions, "queue">) =>
       number == null ? api.sendMessage(id, text, options) : api.answerQuestion(id, number, option ? { option } : { text, ...options }),
-    onSuccess: (task) => upsertTask(qc, task),
+    onSuccess: (task, { id }) => {
+      upsertTask(qc, task);
+      void refreshTaskCommands(qc, id);
+    },
   });
 }
 
@@ -170,7 +177,10 @@ export function useUnqueueMessage() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, item }: { id: string; item: string }) => api.unqueueMessage(id, item),
-    onSuccess: (task) => upsertTask(qc, task),
+    onSuccess: (task, { id }) => {
+      upsertTask(qc, task);
+      void refreshTaskCommands(qc, id);
+    },
   });
 }
 

@@ -113,6 +113,8 @@ quando acontecer ([ADR 0079](../contribuir/decisoes/0079-esperas-por-tarefas-de-
 - **Quando avisa:** o alvo terminou, falhou, foi cancelado, foi apagado ou parou numa pergunta, ou o prazo acabou. O aviso diz qual
   alvo e o que houve, com o começo da resposta final marcado como dado. A pergunta que o alvo registra e segue trabalhando só
   avisa no fim do turno dele.
+- **Só quando o alvo para de verdade.** Com uma mensagem na fila dele, o aviso espera o turno que ela abre. Se ele falha e é
+  reenviado sozinho, a espera passa para a tentativa nova.
 - **Uma vez por pedido.** Se o alvo já tinha parado, a resposta da ferramenta traz o resultado na hora, sem outro turno.
   Só há repetição se a CLI ou o daemon cair antes de o turno abrir: o aviso sai de novo, com o mesmo id.
 - **O que dá para acompanhar:** as tarefas e os chats do mesmo projeto, dos projetos do [espaço de
@@ -122,8 +124,8 @@ quando acontecer ([ADR 0079](../contribuir/decisoes/0079-esperas-por-tarefas-de-
   porque o resultado deles já saiu no fim do turno.
 - **A conversa continua concluída** enquanto espera. O quadro **Esperando outra conversa**, na conversa, mostra cada espera com o
   prazo, e o **×** para de esperar. Cancelar ou encerrar a conversa, ou parar tudo, também retira as esperas.
-- **A sua mensagem vem antes.** Com um turno aberto, uma mensagem na fila, o projeto pausado ou a conversa em falha, o aviso
-  espera. Os que ficarem prontos juntos chegam num turno só.
+- **A sua mensagem vem antes.** Com um turno aberto, uma mensagem na fila, o projeto pausado, a conversa em falha ou uma
+  pergunta dela sem a sua resposta, o aviso espera. Os que ficarem prontos juntos chegam num turno só.
 - **Reinício do daemon:** as esperas continuam, e o que aconteceu com ele parado é avisado na volta.
 - **Custo:** cada aviso abre um turno. Cada conversa tem até 5 esperas abertas, que mudam em **Configurações → Sistema** ou em
   `AV_MAX_WATCHES` (com 0, as ferramentas saem). Duas conversas não esperam uma pela outra, e depois de 10 turnos seguidos

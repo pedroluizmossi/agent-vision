@@ -5,16 +5,18 @@
 pub const OPEN: &str = "<command-results>";
 pub const CLOSE: &str = "</command-results>";
 
-/// O que o usuário escreveu, sem o bloco. Vazio quando a mensagem só levou comandos.
+/// O que o usuário escreveu, sem o bloco. Vazio quando a mensagem só levou comandos. Um pedido reenviado depois de uma falha
+/// leva o bloco dele e, no fim, o dos comandos executados desde então.
 pub fn own_text(message: &str) -> &str {
-    if !message.trim_end().ends_with(CLOSE) {
-        return message;
+    let mut text = message;
+    while text.trim_end().ends_with(CLOSE) {
+        text = match text.rfind(&format!("{OPEN}\n")) {
+            Some(0) => "",
+            Some(at) if text[..at].ends_with("\n\n") => &text[..at - 2],
+            _ => break,
+        };
     }
-    match message.rfind(&format!("{OPEN}\n")) {
-        Some(0) => "",
-        Some(at) if message[..at].ends_with("\n\n") => &message[..at - 2],
-        _ => message,
-    }
+    text
 }
 
 #[cfg(test)]
@@ -26,6 +28,8 @@ mod tests {
         let block = format!("{OPEN}\nx\n[]\n{CLOSE}");
         assert_eq!(own_text(&block), "");
         assert_eq!(own_text(&format!("ação\n\n{block}")), "ação");
+        assert_eq!(own_text(&format!("ação\n\n{block}\n\n{block}")), "ação");
+        assert_eq!(own_text(&format!("{block}\n\n{block}")), "");
         for text in ["oi", &format!("{block}\n\nmais"), &format!("o que é {OPEN}\n{CLOSE}")] {
             assert_eq!(own_text(text), text);
         }

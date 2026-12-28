@@ -163,13 +163,13 @@ pub(crate) enum Added {
 
 impl Store {
     /// Grava a espera de `waiter` por `target`. Lê o alvo na mesma transação: o fim dele ou já aparece aqui, ou
-    /// encontra a linha. A conversa que já espera o alvo só ganha o prazo novo.
-    pub(crate) fn add_watch(&self, waiter: Uuid, target: Uuid, title: &str, deadline: DateTime<Utc>, max: u32) -> anyhow::Result<Added> {
+    /// encontra a linha. A conversa que já espera o alvo só ganha o prazo novo. `retrying`: o alvo falhou e vai ser reenviado.
+    pub(crate) fn add_watch(&self, waiter: Uuid, target: Uuid, title: &str, deadline: DateTime<Utc>, max: u32, retrying: bool) -> anyhow::Result<Added> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let (w, t) = (waiter.to_string(), target.to_string());
         let Some(task) = json_row::<Task>(&tx, "SELECT data FROM tasks WHERE id = ?1", [&t])? else { return Ok(Added::Gone) };
-        if let Some(outcome) = WatchOutcome::of(&task) {
+        if let Some(outcome) = WatchOutcome::of(&task).filter(|_| !retrying) {
             return Ok(Added::Already(Box::new(task), outcome));
         }
         let mutual: bool = tx.query_row(
@@ -214,6 +214,21 @@ impl Store {
         let mut stmt =
             conn.prepare(&format!("SELECT {COLUMNS} FROM task_watches WHERE waiter = ?1 AND state IN {OPEN} ORDER BY created_at, rowid"))?;
         Ok(stmt.query_map([waiter.to_string()], watch)?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Passa as esperas de `from` para `to` (pode ser a mesma), que valem pelo estado de agora dela. O prazo vencido não muda.
+    pub(crate) fn retarget_watches(&self, from: Uuid, to: Uuid) -> anyhow::Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let Some(task) = json_row::<Task>(&tx, "SELECT data FROM tasks WHERE id = ?1", [to.to_string()])? else { return Ok(()) };
+        tx.execute(
+            "UPDATE task_watches SET target = ?2, state = CASE state WHEN 'held' THEN 'held' ELSE 'waiting' END, outcome = NULL, updated_at = ?3
+             WHERE target = ?1 AND state IN ('waiting', 'ready', 'held') AND outcome IS NOT 'expired'",
+            params![from.to_string(), to.to_string(), now()],
+        )?;
+        task_saved(&tx, &task)?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Os avisos prontos para `waiter`, com o alvo (`None`: apagado).

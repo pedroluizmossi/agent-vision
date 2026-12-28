@@ -104,6 +104,7 @@ pub(super) async fn send_message(
     } else {
         (None, None)
     };
+    let told = note.clone().unwrap_or_default();
     let mut task = if body.queue {
         let options = av_core::MessageOptions { attachments, effort: body.effort, enter_turn: body.enter_turn, note, ..Default::default() };
         s.manager.queue_message_opts(id, body.text, options)?
@@ -111,7 +112,7 @@ pub(super) async fn send_message(
         let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note };
         s.manager.send_message_with(id, body.text, options)?
     };
-    s.terminals.reports.sent(&reports.unwrap_or_default());
+    s.terminals.reports.sent(id, &task.queue, &told, &reports.unwrap_or_default());
     if let Some(panel) = body.panel {
         let queued = task.queue.last().map(|q| q.id).filter(|last| Some(*last) != before);
         task = s.manager.record_panel_answer(id, panel, queued)?;
@@ -231,10 +232,11 @@ pub(super) async fn answer_question(
     let pending = s.terminals.reports.clone();
     let answer = move |m: &av_core::Manager| {
         let (note, reports) = pending.note(id).unzip();
+        let told = note.clone().unwrap_or_default();
         let attachments = m.resolve_attachments(id, &body.attachments)?;
         let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note };
         let task = m.answer_question_with(id, number, &body.answer, options)?;
-        pending.sent(&reports.unwrap_or_default());
+        pending.sent(id, &task.queue, &told, &reports.unwrap_or_default());
         Ok(task)
     };
     respond(blocking(&s.manager, answer).await)
@@ -275,9 +277,13 @@ pub(super) async fn stop_background(State(s): State<AppState>, Path((id, task_id
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Tira uma mensagem da fila da tarefa sem enviá-la.
+/// Tira uma mensagem da fila da tarefa sem enviá-la. O resultado dos comandos que ia com ela volta a esperar a próxima.
 pub(super) async fn unqueue_message(State(s): State<AppState>, Path((id, item)): Path<(Uuid, Uuid)>) -> Response {
-    respond(s.manager.unqueue_message(id, item))
+    let task = s.manager.unqueue_message(id, item);
+    if task.is_ok() {
+        s.terminals.reports.unsent(id, item);
+    }
+    respond(task)
 }
 
 /// "Enviar agora" de uma mensagem da fila (ADR 0030): parada, a tarefa recebe já; no meio de um turno, ela vai para o

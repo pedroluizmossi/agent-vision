@@ -40,6 +40,8 @@ impl WatchOutcome {
         match task.status {
             TaskStatus::Failed => Some(Self::Failed),
             TaskStatus::Cancelled => Some(Self::Cancelled),
+            // Entre um turno e outro: a mensagem da fila abre o próximo em seguida.
+            TaskStatus::Review | TaskStatus::Completed if !task.queue.is_empty() => None,
             TaskStatus::Review | TaskStatus::Completed if task.asking => Some(Self::Question),
             TaskStatus::Review | TaskStatus::Completed => Some(Self::Finished),
             _ => (task.waiting == Some(WaitReason::Permission)).then_some(Self::Question),

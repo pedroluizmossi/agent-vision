@@ -329,7 +329,12 @@ impl Manager {
         let id = task.id;
         tokio::spawn(async move {
             tokio::time::sleep(delay).await;
-            if let Err(e) = super::blocking_op(move || mgr.retry_inner(id, true, BTreeMap::new(), None, false)).await {
+            let retry = move || {
+                let retried = mgr.retry_inner(id, true, BTreeMap::new(), None, false);
+                mgr.retry_settled(id, retried.as_ref().ok().map(|t| t.id));
+                retried
+            };
+            if let Err(e) = super::blocking_op(retry).await {
                 tracing::warn!(task = %id, "a tentativa automática não começou: {e}");
             }
         });

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
-import { ApiError, api } from "@/api";
+import { ApiError, api, type SubtaskLimits } from "@/api";
 import { systemInfoDefaults } from "@/test/fixtures";
 import { renderApp, resetSettingsTest, setupDaemon } from "@/test/settings-app";
 
@@ -391,6 +391,27 @@ test("os limites de subtarefas são salvos no campo, voltam ao padrão e mostram
   expect(save).toHaveBeenLastCalledWith({ max_active: null }, expect.anything());
   expect(within(row).queryByRole("alert")).toBeNull();
   expect(reset()).toBeNull();
+});
+
+test("um daemon que ainda não conhece as esperas salva os outros limites sem acusar erro", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const { max_watches: _, ...old } = systemInfoDefaults.subtask_limits!;
+  let limits = old as SubtaskLimits;
+  vi.spyOn(api, "system").mockImplementation(async () => ({ ...systemInfoDefaults, subtask_limits: limits }));
+  vi.spyOn(api, "saveSubtaskLimits").mockImplementation(async () => {
+    limits = { ...limits, max_active: { ...limits.max_active, value: 6, saved: 6 } };
+    return limits;
+  });
+  const { dialog, group } = await openSystem();
+  await within(dialog).findByRole("button", { name: /^Orquestração e fila/ });
+  fireEvent.click(group("Orquestração e fila"));
+  const field = await within(dialog).findByRole<HTMLInputElement>("spinbutton", { name: "Subtarefas simultâneas" });
+  const row = field.closest<HTMLElement>("[data-system-field]")!;
+  fireEvent.change(field, { target: { value: "6" } });
+  fireEvent.blur(field);
+  await waitFor(() => expect(row.textContent).toContain("salvo no app"));
+  expect(within(row).queryByRole("alert")).toBeNull();
 });
 
 test("o limite de subtarefas definido por variável aparece travado e diz qual é", async () => {

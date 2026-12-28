@@ -4,8 +4,10 @@
 //!   vencer o prazo e abrir o turno. O laço ([`Manager::run_watches`]) só acorda na hora certa; perder uma mensagem do
 //!   barramento atrasa o aviso até a próxima volta, e não o perde.
 //! - **A espera não segura a conversa:** ela continua concluída. O alvo não é trabalho dela.
-//! - **A vez é do usuário:** com mensagem na fila, turno aberto, projeto pausado ou a conversa em falha, o aviso espera. Os
-//!   que ficarem prontos juntos vão num turno só. Cancelar ou encerrar a conversa retira as esperas dela.
+//! - **A vez é do usuário:** com mensagem na fila, turno aberto, pergunta sem resposta, projeto pausado ou a conversa em falha,
+//!   o aviso espera. Os que ficarem prontos juntos vão num turno só. Cancelar ou encerrar a conversa retira as esperas dela.
+//! - **O reenvio automático é o mesmo trabalho:** entre a falha e ele (`Inner.retrying`) o aviso fica guardado, e a espera passa
+//!   para a tarefa nova ([`Manager::retry_settled`]). A marca é só da memória, como o reenvio: um reinício avisa a falha.
 //! - **Só o que a conversa já alcança** ([`Scope`]): o projeto dela, as pastas do espaço que ela recebeu e a própria árvore; a
 //!   conversa do assistente que alcança tudo, qualquer uma. O alvo fora disso responde o mesmo que um que não existe.
 //! - **Nenhum laço gasta sem fim:** duas conversas não esperam uma pela outra, e depois de [`MAX_CHAIN`] turnos seguidos
@@ -139,7 +141,12 @@ impl Manager {
         }
         let max = self.limits().max_watches;
         let deadline = Utc::now() + chrono::Duration::seconds((minutes * 60.0).max(1.0) as i64);
-        match self.inner.store.add_watch(waiter, target.id, &title(&target), deadline, max)? {
+        let added = {
+            // Presa até gravar: o reenvio não leva as esperas entre a leitura e a gravação.
+            let retrying = self.inner.retrying.lock().unwrap();
+            self.inner.store.add_watch(waiter, target.id, &title(&target), deadline, max, retrying.contains(&target.id))?
+        };
+        match added {
             Added::Watching(watch) => {
                 self.publish(BusMessage::TaskWatches { task_id: waiter });
                 Ok(Watching::Waiting(watch))
@@ -286,10 +293,19 @@ impl Manager {
 
     fn deliver_watches_locked(&self, waiter: Uuid) -> Result<()> {
         let store = &self.inner.store;
-        let ready = store.ready_watches(waiter, PER_TURN)?;
+        let mut ready = store.ready_watches(waiter, PER_TURN)?;
+        {
+            let retrying = self.inner.retrying.lock().unwrap();
+            ready.retain(|(watch, _)| watch.outcome != Some(WatchOutcome::Failed) || !retrying.contains(&watch.target));
+        }
         let Some(task) = store.get_task(waiter)?.filter(|_| !ready.is_empty()) else { return Ok(()) };
+        // Encerrada no meio do turno em que o agent ainda pediu a espera.
+        if task.closed_at.is_some() {
+            self.drop_watches(waiter);
+            return Ok(());
+        }
         let stopped = matches!(task.status, TaskStatus::Failed | TaskStatus::Cancelled);
-        if !task.status.is_idle() || stopped || !task.queue.is_empty() || self.engaged(waiter) || self.paused_for(&task) {
+        if !task.status.is_idle() || stopped || task.asking || !task.queue.is_empty() || self.engaged(waiter) || self.paused_for(&task) {
             return Ok(());
         }
         let items: Vec<WatchItem> = ready
@@ -305,6 +321,27 @@ impl Manager {
                 Ok(())
             }
         }
+    }
+
+    /// O reenvio automático de `failed` começou (`retry`) ou não vai haver: quem esperava segue a tarefa nova, ou é avisado
+    /// da falha.
+    pub(super) fn retry_settled(&self, failed: Uuid, retry: Option<Uuid>) {
+        let target = retry.unwrap_or(failed);
+        let run = || -> Result<()> {
+            let mut retrying = self.inner.retrying.lock().unwrap();
+            // Sai da lista mesmo se a gravação falhar: a falha é avisada.
+            retrying.remove(&failed);
+            self.inner.store.retarget_watches(failed, target)?;
+            drop(retrying);
+            for waiter in self.inner.store.watch_waiters(false, Some(target))? {
+                self.publish(BusMessage::TaskWatches { task_id: waiter });
+            }
+            Ok(())
+        };
+        if let Err(e) = run() {
+            tracing::warn!(task = %failed, "não deu para levar as esperas ao reenvio: {e}");
+        }
+        self.sweep_watches(None);
     }
 
     fn watch_item(&self, watch: Uuid, id: Uuid, title: String, outcome: WatchOutcome, target: Option<&Task>) -> WatchItem {

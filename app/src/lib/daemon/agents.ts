@@ -58,7 +58,7 @@ export function useSaveSubtaskLimits() {
         max_active: saved.max_active.value,
         max_depth: saved.max_depth.value,
         max_tree_tasks: saved.max_tree_tasks.value,
-        max_watches: saved.max_watches.value,
+        max_watches: saved.max_watches?.value,
       },
     }),
   });

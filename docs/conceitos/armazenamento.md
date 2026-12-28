@@ -63,6 +63,7 @@ As mudanças de esquema são aplicadas quando o banco abre e não têm volta. Po
 - ficam as três mais novas. O daemon só apaga arquivos com esse formato de nome, e só nessa pasta;
 - **se a cópia falhar** (disco cheio, pasta sem permissão), o daemon não sobe e o banco fica como estava. O erro diz a pasta e o
   motivo, e no Linux o app mostra uma notificação. Para seguir sem a cópia, suba uma vez com `AV_DB_BACKUP=0`;
+- uma cópia interrompida no meio (daemon encerrado, queda de energia) é apagada na próxima;
 - um daemon que falha ao migrar e é religado várias vezes não repete a cópia: a primeira é a boa.
 
 Para voltar a uma cópia, veja [Restaurar o banco](../contribuir/release.md#restaurar-o-banco). O motivo está na

@@ -398,11 +398,12 @@ async fn comando_da_conversa_vai_com_a_proxima_mensagem() {
     let dir = tempfile::tempdir().unwrap();
     let project = dir.path().join("p");
     std::fs::create_dir(&project).unwrap();
-    let received = dir.path().join("recebido.txt");
+    let (received, hold) = (dir.path().join("recebido.txt"), dir.path().join("segura"));
     let bin = av_fake_cli::sh(&dir.path().join("claude"), &format!(
         "cat >> '{0}'; echo '=== fim' >> '{0}'\necho '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s1\"}}'\n\
+         while [ -f '{1}' ]; do sleep 0.05; done\n\
          echo '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\",\"session_id\":\"s1\"}}'",
-        received.display()
+        received.display(), hold.display()
     ));
     let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap();
     manager.add_project(&project.display().to_string(), None).unwrap();
@@ -465,6 +466,20 @@ async fn comando_da_conversa_vai_com_a_proxima_mensagem() {
     call(&app, Method::POST, &messages, Some(json!({ "text": "de novo" }))).await;
     idle().await;
     assert_eq!(last().trim(), "de novo");
+
+    // Tirada da fila, a mensagem devolve o resultado que levava.
+    std::fs::write(&hold, "").unwrap();
+    call(&app, Method::POST, &messages, Some(json!({ "text": "ocupada" }))).await;
+    call(&app, Method::POST, "/api/terminals/run", Some(run("echo na-fila", task.id))).await;
+    let (_, queued) = call(&app, Method::POST, &messages, Some(json!({ "text": "veja", "queue": true }))).await;
+    let item = &queued["queue"][0];
+    assert!(item["text"].as_str().unwrap().contains("echo na-fila"), "{queued}");
+    let (status, _) = call(&app, Method::DELETE, &format!("/api/tasks/{}/queue/{}", task.id, item["id"].as_str().unwrap()), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let list = call(&app, Method::GET, &commands, None).await.1;
+    assert_eq!((&list[0]["command"], &list[0]["told"]), (&json!("echo na-fila"), &json!(false)), "{list}");
+    std::fs::remove_file(&hold).unwrap();
+    idle().await;
 }
 
 /// Manda bytes crus (o corpo de um anexo) com o `Content-Type` dado.

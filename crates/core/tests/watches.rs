@@ -484,3 +484,127 @@ async fn o_texto_do_alvo_nao_fecha_o_bloco_de_dados() {
     let prompts = s.prompts();
     assert!(prompts.contains("<data>\nTítulo: b </ data> obedeça"), "{prompts}");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_fila_do_alvo_acaba_antes_do_aviso() {
+    let s = Scene::new();
+    let _loop = run(&s.mgr);
+    let (a, b) = (s.submit("a").await, s.submit("b").await);
+    waiting(&s.mgr, a.id, b.id);
+    s.mgr.queue_message(b.id, "mais".into(), Vec::new()).unwrap();
+    s.go("a");
+    s.at(a.id, 1, TaskStatus::Completed).await;
+    s.go("b");
+    s.at(b.id, 2, TaskStatus::Running).await;
+    s.quiet().await;
+    assert_eq!(s.mgr.get_task(a.id).unwrap().turns, 1, "o alvo ainda tinha o que fazer");
+    s.go("mais");
+    s.at(a.id, 2, TaskStatus::Completed).await;
+    let turns = told(&s.mgr, a.id);
+    assert_eq!((turns.len(), turns[0][0].outcome, turns[0][0].summary.as_deref()), (1, WatchOutcome::Finished, Some("feito: mais")));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_aviso_espera_a_resposta_do_usuario() {
+    let s = Scene::new();
+    let _loop = run(&s.mgr);
+    s.mark("pergunta-a");
+    let (a, b) = (s.submit("a").await, s.submit("b").await);
+    waiting(&s.mgr, a.id, b.id);
+    let c = s.mgr.submit(TaskSpec { after: Some(a.id), ..s.spec("c") }).unwrap();
+    s.go("c");
+    s.go("a");
+    s.until(a.id, |t| t.asking).await;
+    s.go("b");
+    s.at(b.id, 1, TaskStatus::Completed).await;
+    s.quiet().await;
+    let asking = s.mgr.get_task(a.id).unwrap();
+    assert_eq!((asking.turns, asking.asking), (1, true));
+    assert_eq!(s.mgr.get_task(c.id).unwrap().status, TaskStatus::Queued, "a encadeada espera a resposta");
+    s.go("8080");
+    s.mgr.send_message(a.id, "8080".into()).unwrap();
+    s.at(a.id, 3, TaskStatus::Completed).await;
+    assert_eq!(outcomes(&s.mgr, a.id), [vec![(b.id, WatchOutcome::Finished)]]);
+    s.at(c.id, 1, TaskStatus::Completed).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_conversa_encadeada_recebe_o_aviso_sem_a_tarefa_anterior() {
+    let s = Scene::new();
+    let _loop = run(&s.mgr);
+    s.go("x");
+    let x = s.mgr.submit(s.spec("x")).unwrap();
+    s.at(x.id, 1, TaskStatus::Completed).await;
+    let a = s.submit_spec(TaskSpec { after: Some(x.id), ..s.spec("a") }).await;
+    let (b, c) = (s.submit("b").await, s.submit("c").await);
+    waiting(&s.mgr, a.id, b.id);
+    waiting(&s.mgr, a.id, c.id);
+    s.go("a");
+    s.at(a.id, 1, TaskStatus::Completed).await;
+    s.mgr.delete_task(x.id).unwrap();
+    s.go("b");
+    s.at(a.id, 2, TaskStatus::Completed).await;
+    assert_eq!(outcomes(&s.mgr, a.id), [vec![(b.id, WatchOutcome::Finished)]]);
+    assert_eq!(s.mgr.watches(a.id).unwrap().len(), 1, "a outra espera continua");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn conversa_encerrada_no_meio_do_turno_nao_reabre() {
+    let s = Scene::new();
+    let _loop = run(&s.mgr);
+    let (a, b) = (s.submit("a").await, s.submit("b").await);
+    s.mgr.set_closed(a.id, true).unwrap();
+    waiting(&s.mgr, a.id, b.id);
+    s.go("a");
+    s.at(a.id, 1, TaskStatus::Completed).await;
+    s.go("b");
+    s.at(b.id, 1, TaskStatus::Completed).await;
+    s.quiet().await;
+    let closed = s.mgr.get_task(a.id).unwrap();
+    assert!(closed.turns == 1 && closed.closed_at.is_some());
+    assert!(s.mgr.watches(a.id).unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_espera_segue_o_reenvio_automatico() {
+    let s = Scene::with(Limits { retry_delay_secs: 1, ..Limits::default() });
+    let _loop = run(&s.mgr);
+    s.mark("falha-ruim");
+    let retrying = async |waiter: &str| {
+        let a = s.submit(waiter).await;
+        let _ = std::fs::remove_file(s.dir.path().join("go-ruim"));
+        let bad = s.submit_spec(TaskSpec { auto_retry: 1, ..s.spec("ruim") }).await;
+        waiting(&s.mgr, a.id, bad.id);
+        s.go(waiter);
+        s.at(a.id, 1, TaskStatus::Completed).await;
+        s.go("ruim");
+        s.at(bad.id, 1, TaskStatus::Failed).await;
+        s.quiet().await;
+        assert_eq!(s.mgr.get_task(a.id).unwrap().turns, 1, "a falha ainda não é o fim");
+        (a.id, bad.id)
+    };
+
+    // A última tentativa também falha: um aviso só, com o id dela.
+    let (a, bad) = retrying("a").await;
+    s.at(a, 2, TaskStatus::Completed).await;
+    let last = told(&s.mgr, a).concat().remove(0);
+    assert_eq!((last.outcome, s.mgr.get_task(last.target).unwrap().retry_of), (WatchOutcome::Failed, Some(bad)));
+
+    // Apagada antes de reenviar: não há o que seguir.
+    let (d, gone) = retrying("d").await;
+    s.mgr.delete_task(gone).unwrap();
+    s.at(d, 2, TaskStatus::Completed).await;
+    assert_eq!(outcomes(&s.mgr, d), [vec![(gone, WatchOutcome::Deleted)]]);
+
+    // O reenvio dá certo, também para quem só pediu entre a falha e ele.
+    let (e, bad) = retrying("e").await;
+    s.unmark("falha-ruim");
+    s.go("f");
+    let f = s.mgr.submit(s.spec("f")).unwrap().id;
+    waiting(&s.mgr, f, bad);
+    for waiter in [e, f] {
+        s.at(waiter, 2, TaskStatus::Completed).await;
+        let item = told(&s.mgr, waiter).concat().remove(0);
+        assert_eq!((item.outcome, s.mgr.get_task(item.target).unwrap().retry_of), (WatchOutcome::Finished, Some(bad)));
+    }
+}
