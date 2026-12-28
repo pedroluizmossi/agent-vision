@@ -15,7 +15,7 @@ use av_core::providers::{Capability, Remote, detect};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::routing::{get, post};
+use axum::routing::get;
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
@@ -94,7 +94,7 @@ async fn project(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Quer
 
 async fn local(s: &AppState, project: ProjectRef, mut overview: CodeOverview) -> ApiResult<CodeOverview> {
     let manager = s.manager.clone();
-    Ok(off_runtime(move || {
+    off_runtime(move || {
         overview.local = overview.repo.commit.as_ref().and_then(|commit| {
             av_core::git::distance_to(&project.path, commit).unwrap_or_else(|e| {
                 tracing::warn!("comparar o HEAD com o commit indexado falhou: {e:#}");
@@ -107,7 +107,7 @@ async fn local(s: &AppState, project: ProjectRef, mut overview: CodeOverview) ->
         code::link_projects(&mut overview.used_by, &remotes, project.id.unwrap_or_default());
         overview
     })
-    .await?)
+    .await
 }
 
 fn index_ready(s: &AppState) -> bool {
