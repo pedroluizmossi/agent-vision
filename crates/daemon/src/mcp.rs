@@ -8,6 +8,7 @@
 //!   (`Manager::uses_review`);
 //! - a `notify_parent`, se a tarefa foi delegada por outra (`Manager::uses_parent_tools`);
 //! - as `question_*`, se ela fala com o usuário (`Manager::asks_user`);
+//! - as de propor o plano, se é uma orquestração direta sem plano aprovado (`Manager::uses_direct_tools`, ADR 0076);
 //! - a `update_plan`, se a CLI usa a do agent-vision (`Manager::uses_plan_tool`);
 //! - ai-memory e code-index pelos plugins oficiais. No Windows, sem sandbox, continuam
 //!   as fontes nativas. Presets antigos no Linux exigem o pacote aprovado, como os novos;
@@ -116,6 +117,8 @@ struct TaskRead {
     work_scope: Option<(Uuid, bool)>,
     coordinates: Option<av_core::work::WorkItem>,
     delegate: bool,
+    /// Orquestração direta à espera da aprovação do plano.
+    direct: bool,
     /// `None`: o preset não liga o code-index; `Some(None)`: liga, mas a integração não está configurada.
     connections: Result<Vec<Connection>, av_core::ManagerError>,
     /// O projeto da pasta da tarefa, dono dos serviços que ela alcança (ADR 0032).
@@ -130,6 +133,7 @@ fn read_task(manager: &Manager, id: Uuid) -> Result<TaskRead, av_core::ManagerEr
         work_scope: manager.work_tools_scope(&task).ok().flatten(),
         coordinates: manager.work_coordinated(task.id).ok().flatten(),
         delegate: manager.can_delegate(&task),
+        direct: manager.uses_direct_tools(&task),
         connections: read_connections(manager, names),
         project: manager.project_for_dir(&task.spec.cwd).ok().flatten().map(|p| p.id),
         task,
@@ -152,7 +156,7 @@ pub(crate) async fn sources(s: &AppState, id: Uuid, token: Option<String>) -> As
 
 /// Monta as fontes a partir do que [`read_task`] leu.
 fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> Assembled {
-    let TaskRead { task, work_scope, coordinates, delegate, connections, project } = read;
+    let TaskRead { task, work_scope, coordinates, delegate, direct, connections, project } = read;
     let mut out = Assembled { sources: Vec::new(), delegate, skipped: Vec::new() };
     if delegate {
         out.sources.push(Box::new(Orchestration { manager: s.manager.clone(), task: id }));
@@ -169,6 +173,10 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
     // A conversa do assistente (ADR 0039): a marca é do daemon e a tarefa não tem mãe.
     if Manager::uses_assistant_tools(&task) {
         out.sources.push(Box::new(crate::assistant_tools::AssistantSource { manager: s.manager.clone(), task: id }));
+    }
+    // A orquestração direta que ainda não tem plano aprovado (ADR 0076). Depois, as de delegação acima.
+    if direct {
+        out.sources.push(Box::new(crate::direct_tools::DirectSource { manager: s.manager.clone(), task: id }));
     }
     if Manager::uses_parent_tools(&task) {
         out.sources.push(Box::new(ParentSource { manager: s.manager.clone(), task: id }));
@@ -500,6 +508,91 @@ mod tests {
     use axum::body::Body;
     use axum::http::{Request, header};
     use tower::ServiceExt;
+
+    /// A orquestração direta (ADR 0076) planeja pelo MCP com as três ferramentas da proposta. O token da tarefa não alcança as
+    /// do assistente, a delegação nem a rota que aprova, e a aprovação troca a lista.
+    #[tokio::test]
+    async fn orquestracao_direta_so_ve_as_da_proposta_ate_o_usuario_aprovar() {
+        use av_core::direct::{META_ROLE, ROLE_DIRECT};
+        let dir = tempfile::tempdir().unwrap();
+        let cli = av_fake_cli::sh(&dir.path().join("claude"), r#"echo '{"type":"system","subtype":"init","session_id":"s","model":"m"}'
+echo '{"type":"result","subtype":"success","result":"ok"}'"#);
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(av_core::AgentKind::ClaudeCode, cli)].into()).unwrap();
+        let project = dir.path().join("loja");
+        std::fs::create_dir_all(&project).unwrap();
+        manager.add_project(project.to_str().unwrap(), None).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        let body = json!({ "agent": "claude_code", "prompt": "Faça o login", "cwd": project, "autonomy": "full", "chat": true, "meta": { META_ROLE: ROLE_DIRECT } });
+        let created = http(&app, "POST", "/api/tasks", crate::TEST_TOKEN, body).await;
+        assert_eq!(created.0, 201, "{}", created.1);
+        let id: uuid::Uuid = created.1["id"].as_str().unwrap().parse().unwrap();
+        let idle = |turns: u32| {
+            let manager = manager.clone();
+            async move {
+                for _ in 0..200 {
+                    let task = manager.get_task(id).unwrap();
+                    if task.turns == turns && task.status.is_settled() { return; }
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+                panic!("a conversa não terminou o turno {turns}");
+            }
+        };
+        idle(1).await;
+        let (uri, token) = (format!("/mcp/{id}"), manager.issue_task_token_for_tests(id));
+        let names = |listed: Value| -> Vec<String> {
+            listed["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect()
+        };
+        let before = names(rpc(&app, &uri, &token, "tools/list", json!({})).await);
+        for tool in av_core::direct::TOOLS {
+            assert!(before.iter().any(|n| n == tool.name), "{before:?}");
+        }
+        let forbidden = av_core::assistant::TOOLS.iter().filter(|t| !t.name.starts_with("plan_")).chain(TOOLS).chain(av_core::orchestration::BOT_TOOLS);
+        for tool in forbidden {
+            assert!(!before.iter().any(|n| n == tool.name), "{} apareceu", tool.name);
+            let called = rpc(&app, &uri, &token, "tools/call", json!({ "name": tool.name, "arguments": { "project": "loja", "prompt": "x", "agent": "claude_code" } })).await;
+            assert_eq!(called["result"]["isError"], true, "{}: {called}", tool.name);
+        }
+        let plan = json!({ "kind": "feature", "title": "Login", "criteria": ["Entra"], "children": [{ "kind": "task", "title": "API", "criteria": ["Autentica"] }] });
+        let proposed = rpc(&app, &uri, &token, "tools/call", json!({ "name": "plan_propose", "arguments": { "plan": plan.to_string() } })).await;
+        assert_eq!(proposed["result"]["isError"], false, "{proposed}");
+
+        // O token da tarefa não lista nem responde os pedidos, e não regrava a marca que segura a conversa.
+        let actions = format!("/api/tasks/{id}/assistant/actions");
+        let action = http(&app, "GET", &actions, crate::TEST_TOKEN, json!(null)).await.1[0]["id"].as_str().unwrap().to_owned();
+        let decide = format!("{actions}/{action}");
+        for (method, path, body) in [
+            ("GET", &actions, json!(null)),
+            ("POST", &decide, json!({ "approve": true })),
+            ("PUT", &format!("/api/tasks/{id}/meta"), json!({ "unset": [META_ROLE] })),
+            ("POST", &"/api/tasks".to_owned(), json!({ "agent": "claude_code", "prompt": "x", "cwd": project })),
+        ] {
+            assert!(matches!(http(&app, method, path, &token, body).await.0, 401 | 403), "{method} {path}");
+        }
+        assert_eq!(manager.list_tasks(100, None, &Default::default()).unwrap().len(), 1);
+
+        let done = http(&app, "POST", &decide, crate::TEST_TOKEN, json!({ "approve": true })).await;
+        assert_eq!(done.1["state"], "done", "{}", done.1);
+        idle(2).await;
+        let after = names(rpc(&app, &uri, &manager.issue_task_token_for_tests(id), "tools/list", json!({})).await);
+        assert!(after.iter().any(|n| n == "delegate") && after.iter().any(|n| n == "finish_work_item"), "{after:?}");
+        assert!(!after.iter().any(|n| n == "plan_propose"), "{after:?}");
+        assert!(av_core::assistant::TOOLS.iter().all(|t| !after.iter().any(|n| n == t.name)), "{after:?}");
+    }
+
+    async fn http(app: &axum::Router, method: &str, path: &str, token: &str, body: Value) -> (u16, Value) {
+        let req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, "127.0.0.1:7317")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(axum::body::Body::from(if body.is_null() { String::new() } else { body.to_string() }))
+            .unwrap();
+        let response = app.clone().oneshot(req).await.unwrap();
+        let status = response.status().as_u16();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
 
     async fn rpc(app: &axum::Router, uri: &str, token: &str, method: &str, params: Value) -> Value {
         let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });

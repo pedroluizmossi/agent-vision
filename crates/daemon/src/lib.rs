@@ -27,6 +27,7 @@ pub(crate) mod scopes;
 mod service;
 mod service_assist;
 mod assistant_tools;
+mod direct_tools;
 mod service_tools;
 mod stdio_mcp;
 mod shell_line;

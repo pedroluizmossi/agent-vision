@@ -415,7 +415,7 @@ impl Toolbox {
 /// As ferramentas que o Claude Code recebe carregadas, sem passar pelo `ToolSearch`: as que têm uma concorrente à mão (a
 /// `Agent`, o servidor subido pelo `Bash`) ou que quase toda conversa usa. O esquema delas ocupa contexto em toda tarefa que as
 /// recebe: não ponha aqui a que só serve depois de outra (`result`, `merge`, `service_logs`).
-const ALWAYS_LOADED: [&str; 6] = ["update_plan", "delegate", "list_agents", "services", "service_start", "question_create"];
+const ALWAYS_LOADED: [&str; 7] = ["update_plan", av_core::direct::PROPOSE, "delegate", "list_agents", "services", "service_start", "question_create"];
 
 /// Uma ferramenta da tabela do core no formato do `tools/list`.
 pub(crate) fn listed(tool: &av_core::orchestration::Tool) -> Value {

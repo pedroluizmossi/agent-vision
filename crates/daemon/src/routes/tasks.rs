@@ -435,8 +435,10 @@ pub(crate) fn reserved_namespace(state: &AppState, namespace: &str) -> bool {
 
 /// Namespaces de `meta` que só o daemon (e o token mestre) grava: a origem das execuções de bots e agendamentos, o passo
 /// de workflow que a tarefa executa (e a worktree cujo diff ela lê), e o papel, o nível e a origem das conversas do
-/// assistente (ADR 0039), que é o que dá a uma tarefa o poder de mudar o agent-vision.
-const DAEMON_META_NAMESPACES: [&str; 5] = ["bot", "schedule", "continuous", "workflow-run", av_core::assistant::META_NAMESPACE];
+/// assistente (ADR 0039), que é o que dá a uma tarefa o poder de mudar o agent-vision. O papel da orquestração direta (ADR
+/// 0076) entra pelo mesmo motivo: tirá-lo soltaria a conversa antes de o usuário aprovar o plano.
+const DAEMON_META_NAMESPACES: [&str; 6] =
+    ["bot", "schedule", "continuous", "workflow-run", av_core::assistant::META_NAMESPACE, av_core::direct::META_NAMESPACE];
 
 /// Confere se `caller` pode gravar estas chaves de `meta`: o plugin só no próprio namespace (menos a
 /// marca de origem, [`ORIGIN_KEY`], que é do daemon), o token externo fora dos namespaces de plugins, o
@@ -515,7 +517,8 @@ fn inside_project(s: &AppState, cwd: &str) -> bool {
 /// a tarefa como ela está. Tarefa que não existe segue para o handler, que responde 404.
 ///
 /// A conversa do assistente (ADR 0039) só é continuada pelo token mestre: quem fala com ela dirige um agent que
-/// muda o agent-vision, então um token com `tasks:write` não manda mensagem, não reenvia nem fura a fila dela.
+/// muda o agent-vision, então um token com `tasks:write` não manda mensagem, não reenvia nem fura a fila dela. A orquestração
+/// direta (ADR 0076) segue a mesma regra: a autonomia dela sobe com a aprovação, e não com o teto de quem escreve.
 fn plugin_limits_for_task(s: &AppState, caller: &Caller, id: Uuid) -> Option<Response> {
     if caller.is_master() {
         return None;
@@ -523,6 +526,9 @@ fn plugin_limits_for_task(s: &AppState, caller: &Caller, id: Uuid) -> Option<Res
     let task = s.manager.get_task(id).ok()?;
     if av_core::Manager::uses_assistant_tools(&task) {
         return Some(forbidden("a conversa do assistente só é continuada pelo token mestre"));
+    }
+    if av_core::direct::is_direct(&task) {
+        return Some(forbidden("a orquestração direta só é continuada pelo token mestre"));
     }
     if !matches!(caller, Caller::Plugin { .. }) {
         return None;
@@ -1230,8 +1236,8 @@ mod tests {
                 scopes: vec!["tasks:read".into(), "tasks:write".into()],
                 max_autonomy: av_core::Autonomy::Full,
             };
-            // `assistant.*` é o que faz de uma tarefa a conversa do assistente (ADR 0039).
-            for meta in [json!({ "bot.terminal": "x" }), json!({ "schedule.id": "x" }), json!({ "workflow-run.worktree": "x" }), json!({ "assistant.role": "conversation" }), json!({ "assistant.level": "full" })] {
+            // `assistant.*` é o que faz de uma tarefa a conversa do assistente (ADR 0039), e `orchestration.*`, a orquestração direta.
+            for meta in [json!({ "bot.terminal": "x" }), json!({ "schedule.id": "x" }), json!({ "workflow-run.worktree": "x" }), json!({ "assistant.role": "conversation" }), json!({ "assistant.level": "full" }), json!({ "orchestration.role": "direct" })] {
                 let body = json!({ "agent": "claude_code", "prompt": "x", "cwd": projeto, "autonomy": "edit",
                     "start_at": (chrono::Utc::now() + chrono::Duration::days(1)).to_rfc3339(), "meta": meta });
                 let params = json!({ "method": "POST", "path": "/api/tasks", "body": body });

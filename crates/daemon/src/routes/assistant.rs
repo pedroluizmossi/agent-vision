@@ -15,6 +15,8 @@
 //!   ainda espera o usuário; os outros itens ficam idênticos.
 //! - `PUT /api/tasks/{id}/assistant/actions/{action}/plan/{item}/accepted` aceita um item dessa proposta, ou desfaz o
 //!   aceite (`{version, accepted}`): o assistente não muda o que foi aceito. Nada executa.
+//! - Listar, responder, editar e aceitar valem também para a orquestração direta (ADR 0076), que guarda a proposta dela no
+//!   mesmo registro.
 //! - `PUT /api/tasks/{id}/assistant/level` põe a conversa num nível só dela, ou devolve ao padrão (`null`).
 //! - `POST /api/tasks/{id}/assistant/ask` chama o assistente de dentro da conversa `{id}` (o `@assistente`): ele
 //!   nasce como subtarefa dela, com o alcance do projeto dela, e o resultado volta como entrega. É a única porta:
@@ -253,6 +255,21 @@ mod tests {
             assert_eq!(r["status"], 403, "{method} {path}: {r}");
             assert!(r["body"]["error"].as_str().unwrap().contains("token mestre"), "{r}");
         }
+        // Nem a orquestração direta (ADR 0076), que tem pedidos e não tem nível.
+        let project = tempfile::tempdir().unwrap();
+        manager.add_project(project.path().to_str().unwrap(), None).unwrap();
+        let direct = api(&app, Caller::Master, "POST", "/api/tasks", json!({
+            "agent": "claude_code", "prompt": "oi", "cwd": project.path(), "autonomy": "full", "chat": true,
+            "start_at": (chrono::Utc::now() + chrono::Duration::days(1)).to_rfc3339(), "meta": { "orchestration.role": "direct" },
+        })).await;
+        assert_eq!((direct["status"].as_u64(), direct["body"]["spec"]["autonomy"].as_str().or(direct["body"]["autonomy"].as_str())), (Some(201), Some("read_only")), "{direct}");
+        let direct_id = direct["body"]["id"].as_str().unwrap();
+        for path in ["messages", "retry"] {
+            let r = api(&app, plugin.clone(), "POST", &format!("/api/tasks/{direct_id}/{path}"), json!({ "text": "comece" })).await;
+            assert_eq!(r["status"], 403, "{path}: {r}");
+        }
+        assert_eq!(api(&app, Caller::Master, "GET", &format!("/api/tasks/{direct_id}/assistant/actions"), json!(null)).await["status"], 200);
+        assert_eq!(api(&app, Caller::Master, "PUT", &format!("/api/tasks/{direct_id}/assistant/level"), json!({ "level": "full" })).await["status"], 400);
         // Uma tarefa comum não tem pedidos nem nível de assistente.
         let plain = api(&app, Caller::Master, "POST", "/api/tasks", json!({
             "agent": "claude_code", "prompt": "oi", "cwd": cwd, "autonomy": "read_only",
