@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import type { Project } from "@/api";
@@ -11,17 +11,15 @@ const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, 
 export function ProjectTools({ project }: { project: Project }) {
   const { t } = useTranslation();
   const saved = { connections: project.connections ?? [], skills: project.skills ?? [] };
-  const [connections, setConnections] = useState(saved.connections);
-  const [skills, setSkills] = useState(saved.skills);
+  const key = `${saved.connections.join(",")}|${saved.skills.join(",")}`;
+  const [edits, setEdits] = useState<{ key: string; connections: string[]; skills: string[] } | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const update = useUpdateProject();
-  const key = `${saved.connections.join(",")}|${saved.skills.join(",")}`;
-  useEffect(() => {
-    setConnections(saved.connections);
-    setSkills(saved.skills);
-    // A chave resume as duas listas salvas.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  const active = edits?.key === key ? edits : null;
+  const connections = active?.connections ?? saved.connections;
+  const skills = active?.skills ?? saved.skills;
+  const setConnections = (next: string[]) => setEdits({ key, connections: next, skills });
+  const setSkills = (next: string[]) => setEdits({ key, connections, skills: next });
   const dirty = !same(connections, saved.connections) || !same(skills, saved.skills);
   const save = async () => {
     setStatus(null);

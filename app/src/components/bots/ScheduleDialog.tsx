@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { MinusIcon, PlusIcon } from "lucide-react";
@@ -67,20 +67,35 @@ export function ScheduleDialog({ open, editing, initial, lockBot = false, onClos
   onClose: () => void;
   onSubmit?: (input: ScheduleInput) => void;
 }) {
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogBackdrop />
+      {open && (
+        <ScheduleDialogForm
+          key={editing?.id ?? "new"}
+          editing={editing}
+          initial={initial}
+          lockBot={lockBot}
+          onClose={onClose}
+          onSubmit={onSubmit}
+        />
+      )}
+    </Dialog>
+  );
+}
+
+function ScheduleDialogForm({ editing, initial, lockBot, onClose, onSubmit }: {
+  editing: Schedule | null;
+  initial?: ScheduleInput;
+  lockBot: boolean;
+  onClose: () => void;
+  onSubmit?: (input: ScheduleInput) => void;
+}) {
   const { t } = useTranslation();
   const save = useSaveSchedule();
   const [draft, setDraft] = useState<ScheduleInput>(() => (editing ? scheduleInputOf(editing) : initial ?? emptySchedule()));
   const [tried, setTried] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    setDraft(editing ? scheduleInputOf(editing) : initial ?? emptySchedule());
-    setTried(false);
-    setError(null);
-    // Só a abertura (ou outro agendamento) reinicia o formulário.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, editing?.id]);
 
   // O alvo travado num bot ainda não salvo fica sem id até o bot ser criado.
   const problems = scheduleProblems(draft, Date.now(), editing?.recurrence, editing?.enabled).filter((p) => !(lockBot && p.kind === "bot"));
@@ -108,9 +123,7 @@ export function ScheduleDialog({ open, editing, initial, lockBot = false, onClos
 
   const nameProblem = shown("name");
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogBackdrop />
-      <DialogContent className="modal-lg gap-4">
+    <DialogContent className="modal-lg gap-4">
         <div className="space-y-1">
           <DialogTitle className="text-lg font-semibold">{editing ? t("schedules.dialog.editTitle", { name: editing.name }) : t("schedules.dialog.newTitle")}</DialogTitle>
           <DialogDescription className="text-muted-fg text-sm">{t("schedules.dialog.description")}</DialogDescription>
@@ -161,7 +174,6 @@ export function ScheduleDialog({ open, editing, initial, lockBot = false, onClos
           </Button>
         </div>
       </DialogContent>
-    </Dialog>
   );
 }
 
@@ -334,11 +346,13 @@ function WeekdaysField({ value, onChange }: { value: number[]; onChange: (weekda
 /** As próximas cinco datas, como o daemon calcula (com o fuso e o horário de verão do computador). */
 function Preview({ recurrence }: { recurrence: Recurrence | null }) {
   const { t } = useTranslation();
-  const [debounced, setDebounced] = useState(recurrence);
+  const key = recurrence ? JSON.stringify(recurrence) : null;
+  const [debouncedKey, setDebouncedKey] = useState<string | null>(key);
   useEffect(() => {
-    const timer = setTimeout(() => setDebounced(recurrence), PREVIEW_DELAY_MS);
+    const timer = setTimeout(() => setDebouncedKey(key), PREVIEW_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [JSON.stringify(recurrence)]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key]);
+  const debounced = useMemo(() => (debouncedKey ? (JSON.parse(debouncedKey) as Recurrence) : null), [debouncedKey]);
   const preview = useSchedulePreview(debounced);
   const now = Date.now();
   return (

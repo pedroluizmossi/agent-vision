@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckIcon, PlayIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -111,6 +111,15 @@ function inputOf(d: Draft, note: string | null = null): ConnectionInput {
  * as que contam como leitura.
  */
 export function ConnectionDialog({ open, editing, onClose }: { open: boolean; editing: Connection | null; onClose: () => void }) {
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogBackdrop />
+      {open && <ConnectionDialogForm key={editing?.name ?? "new"} editing={editing} onClose={onClose} />}
+    </Dialog>
+  );
+}
+
+function ConnectionDialogForm({ editing, onClose }: { editing: Connection | null; onClose: () => void }) {
   const { t } = useTranslation();
   const save = useSaveConnection();
   const test = useTestConnection();
@@ -120,16 +129,6 @@ export function ConnectionDialog({ open, editing, onClose }: { open: boolean; ed
   const destination = JSON.stringify([draft.name, draft.kind, draft.url, draft.command, draft.env, draft.cwd, draft.credVault, draft.target, draft.header, draft.envVar]);
   const blocked = draft.cred === "vault" && (!draft.credVault || approved !== destination);
   const [tested, setTested] = useState<ConnectionTestResult | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    approve("");
-    setDraft(draftOf(editing));
-    setError(null);
-    setTested(null);
-    // Só a abertura (ou outra conexão) reinicia o formulário.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, editing?.name]);
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
   // Uma credencial que veio sem segredo na importação perde o aviso quando o usuário define uma.
@@ -170,9 +169,7 @@ export function ConnectionDialog({ open, editing, onClose }: { open: boolean; ed
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogBackdrop />
-      <DialogContent className="modal-md max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto">
+    <DialogContent className="modal-md max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto">
         <div className="space-y-1">
           <DialogTitle className="text-lg font-semibold">
             {editing ? t("connections.editTitle", { name: editing.name }) : t("connections.newTitle")}
@@ -287,7 +284,7 @@ export function ConnectionDialog({ open, editing, onClose }: { open: boolean; ed
             <SegmentedControlItem value="env" className="flex-1">{t("connections.credEnv")}</SegmentedControlItem>
             <SegmentedControlItem value="vault" className="flex-1">{t("vault.cred")}</SegmentedControlItem>
           </SegmentedControl>
-          {draft.cred === "vault" && <VaultSecretField open={open} value={draft.credVault} onChange={(v) => set("credVault", v)} />}
+          {draft.cred === "vault" && <VaultSecretField open value={draft.credVault} onChange={(v) => set("credVault", v)} />}
           {draft.cred === "vault" && draft.credVault && (
             <label className="flex items-center gap-2 break-all text-sm">
               <Checkbox checked={!blocked} onCheckedChange={(v) => approve(v === true ? destination : "")}>
@@ -410,7 +407,6 @@ export function ConnectionDialog({ open, editing, onClose }: { open: boolean; ed
           </Button>
         </div>
       </DialogContent>
-    </Dialog>
   );
 }
 
