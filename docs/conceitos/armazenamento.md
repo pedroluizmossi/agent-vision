@@ -11,7 +11,7 @@ keywords: ["SQLite", "banco de dados"]
 
 Onde o agent-vision guarda os dados: o banco SQLite do daemon, que é a fonte da verdade, e o
 `localStorage` do app, que guarda só preferências de interface. O código do banco está em
-`crates/core/src/store.rs`.
+`crates/core/src/store.rs` e, por assunto, na pasta `store/` ao lado.
 
 O hospedeiro de plugins mantém a fila e o histórico de tentativas em `settings`, chave `plugin-queue:<id>`. A geração identifica a política que autorizou os dados. A fila deixa de valer quando a geração muda. Veja [entrega e recuperação](../referencia/extensoes.md#entrega-e-recuperação).
 
@@ -149,7 +149,7 @@ com `from_status` e `to_status`) ou é apagada (`deleted`, com o último estado)
 quem automatiza: diferente do barramento do WebSocket, sobrevive a um cliente desconectado e a um
 reinício do daemon.
 
-- **Um ponto de gravação.** Toda gravação de tarefa passa por `upsert_task` (em `store.rs`), dentro de
+- **Um ponto de gravação.** Toda gravação de tarefa passa por `upsert_task` (em `store/tasks.rs`), dentro de
   uma transação: ela lê o estado anterior e grava a linha junto com a tarefa. `delete_task` grava o
   `deleted` na mesma transação que apaga. Uma mudança que não troca o estado (anotação, custo, eventos)
   não gera linha.

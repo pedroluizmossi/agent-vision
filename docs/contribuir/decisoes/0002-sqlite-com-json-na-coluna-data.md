@@ -28,7 +28,7 @@ serializado em JSON numa coluna `data`; as outras colunas existem só para chave
 - Gravar uma tarefa reescreve o JSON inteiro. Os campos que o usuário muda enquanto a tarefa roda
   (`pinned`, `notes`, `labels`, `chat`, `meta`) são gravados só por `Store::update_task`; quem grava o
   andamento (o `Runner`, as worktrees) usa `Store::save_task_state`, que mantém os valores desses campos que
-  estão no banco, na mesma transação. Um campo novo desse tipo entra em `UserFields` (`store.rs`), e uma
+  estão no banco, na mesma transação. Um campo novo desse tipo entra em `UserFields` (`store/tasks.rs`), e uma
   tarefa que já existe nunca é gravada com `Store::save_task`.
 - Os eventos são só de inserção, numerados por `seq`, e lidos de forma incremental.
 - Detalhes em [Armazenamento](../../conceitos/armazenamento.md).

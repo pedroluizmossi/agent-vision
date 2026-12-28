@@ -1,0 +1,141 @@
+//! Busca em texto (FTS) das tarefas e dos eventos.
+
+use rusqlite::types::Value;
+use rusqlite::{Connection, params_from_iter};
+
+use crate::model::{SearchHit, SearchResult};
+use super::{Store, StoreFilter, has_table};
+
+/// Texto pesquisável de cada linha de `events` (só o que uma pessoa leria: mensagens, resultado,
+/// erros e ferramentas). `NULL` deixa o evento fora do índice.
+const EVENT_TEXT: &str = "CASE json_extract(NEW.data, '$.type')
+    WHEN 'user_message' THEN json_extract(NEW.data, '$.text')
+    WHEN 'message' THEN json_extract(NEW.data, '$.text')
+    WHEN 'result' THEN json_extract(NEW.data, '$.text')
+    WHEN 'error' THEN json_extract(NEW.data, '$.message')
+    WHEN 'tool_call' THEN json_extract(NEW.data, '$.name') || ' ' || substr(json_extract(NEW.data, '$.input'), 1, 2000)
+    END";
+
+const TASK_TEXT: &str = "json_extract(NEW.data, '$.prompt') || ' ' || ifnull(json_extract(NEW.data, '$.role'), '')
+    || ' ' || ifnull(json_extract(NEW.data, '$.summary'), '')";
+
+/// Índice FTS5 de tarefas (seq 0: prompt, função e resultado) e eventos, mantido por triggers.
+/// Num banco antigo, a tabela nasce e é preenchida com o que já existe.
+pub(super) fn init_search(conn: &Connection) -> anyhow::Result<()> {
+    let exists = has_table(conn, "search")?;
+    // O gatilho antigo varria o FTS a cada evento novo. Substitua uma vez,
+    // na mesma transação que instala a conferência pela chave de events.
+    let tx = conn.unchecked_transaction()?;
+    let migrated: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'search_event_replace')",
+        [], |row| row.get(0),
+    )?;
+    if !migrated {
+        tx.execute_batch("DROP TRIGGER IF EXISTS search_event_insert")?;
+    }
+    tx.execute_batch(&format!(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
+             task_id UNINDEXED, seq UNINDEXED, kind UNINDEXED, text,
+             tokenize = 'unicode61 remove_diacritics 2'
+         );
+         CREATE TRIGGER IF NOT EXISTS search_task_insert AFTER INSERT ON tasks BEGIN
+             INSERT INTO search (task_id, seq, kind, text) VALUES (NEW.id, 0, 'task', {TASK_TEXT});
+         END;
+         CREATE TRIGGER IF NOT EXISTS search_task_update AFTER UPDATE OF data ON tasks BEGIN
+             DELETE FROM search WHERE task_id = OLD.id AND seq = 0;
+             INSERT INTO search (task_id, seq, kind, text) VALUES (NEW.id, 0, 'task', {TASK_TEXT});
+         END;
+         CREATE TRIGGER IF NOT EXISTS search_task_delete AFTER DELETE ON tasks BEGIN
+             DELETE FROM search WHERE task_id = OLD.id;
+         END;
+         CREATE TRIGGER IF NOT EXISTS search_event_replace BEFORE INSERT ON events
+         WHEN EXISTS (SELECT 1 FROM events WHERE task_id = NEW.task_id AND seq = NEW.seq) BEGIN
+             DELETE FROM search WHERE task_id = NEW.task_id AND seq = NEW.seq;
+         END;
+         CREATE TRIGGER IF NOT EXISTS search_event_insert AFTER INSERT ON events
+         WHEN ({EVENT_TEXT}) IS NOT NULL BEGIN
+             INSERT INTO search (task_id, seq, kind, text)
+             VALUES (NEW.task_id, NEW.seq, json_extract(NEW.data, '$.type'), {EVENT_TEXT});
+         END;"
+    ))?;
+    if !exists {
+        let old = |sql: &str| sql.replace("NEW.", "");
+        tx.execute_batch(&format!(
+            "INSERT INTO search (task_id, seq, kind, text) SELECT id, 0, 'task', {} FROM tasks;
+             INSERT INTO search (task_id, seq, kind, text)
+             SELECT task_id, seq, json_extract(data, '$.type'), {} FROM events WHERE ({}) IS NOT NULL;",
+            old(TASK_TEXT),
+            old(EVENT_TEXT),
+            old(EVENT_TEXT),
+        ))?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// Transforma o que a pessoa digitou numa consulta FTS5 segura: cada palavra vira um prefixo
+/// entre aspas, todas obrigatórias. `None` se não sobrar palavra.
+pub fn fts_query(text: &str) -> Option<String> {
+    let terms: Vec<String> = text
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|w| !w.is_empty())
+        .take(12)
+        .map(|w| format!("\"{w}\"*"))
+        .collect();
+    (!terms.is_empty()).then(|| terms.join(" "))
+}
+
+/// Marcadores do trecho encontrado em [`SearchHit::snippet`]: o app destaca o que fica entre eles.
+pub const MARK_START: char = '\u{2}';
+pub const MARK_END: char = '\u{3}';
+
+impl Store {
+    /// Busca de texto em tarefas e eventos. Devolve as tarefas na ordem de relevância, cada uma
+    /// com até 3 trechos.
+    pub fn search(&self, text: &str, limit: usize) -> anyhow::Result<Vec<SearchResult>> {
+        self.search_in(text, limit, &StoreFilter::default())
+    }
+
+    pub(crate) fn search_in(&self, text: &str, limit: usize, scope: &StoreFilter) -> anyhow::Result<Vec<SearchResult>> {
+        let Some(query) = fts_query(text) else {
+            return Ok(Vec::new());
+        };
+        let conn = self.read();
+        let mut sql = String::from(
+            "SELECT s.task_id, s.seq, s.kind, snippet(search, 3, ?2, ?3, '…', 16), t.data
+             FROM search s JOIN tasks t ON t.id = s.task_id WHERE search MATCH ?1",
+        );
+        let mut args = vec![Value::from(query), MARK_START.to_string().into(), MARK_END.to_string().into()];
+        scope.push_where(&mut sql, &mut args, false);
+        sql.push_str(" ORDER BY rank LIMIT 500");
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(
+            params_from_iter(args),
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                ))
+            },
+        )?;
+        let mut out: Vec<SearchResult> = Vec::new();
+        for row in rows {
+            let (task_id, seq, kind, snippet, data) = row?;
+            let hit = SearchHit { seq: seq as u64, kind, snippet };
+            if let Some(result) = out.iter_mut().find(|r| r.task.id.to_string() == task_id) {
+                if result.hits.len() < 3 {
+                    result.hits.push(hit);
+                }
+                continue;
+            }
+            if out.len() >= limit {
+                continue;
+            }
+            out.push(SearchResult { task: serde_json::from_str(&data)?, hits: vec![hit] });
+        }
+        Ok(out)
+    }
+}

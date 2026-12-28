@@ -1,5 +1,5 @@
 <Compare title="Where does each update go?" columns={["Change", "Record", "Reader"]} symbols={["core", "store", "app"]}>
-  <Sample label="Status" source="crates/core/src/store.rs" values={["queued → running", "tasks + task_changes", "Board and integrations"]}>
+  <Sample label="Status" source="crates/core/src/store/tasks.rs" values={["queued → running", "tasks + task_changes", "Board and integrations"]}>
     The task holds its current status. A status change enters the same transaction with a separate cursor for feed consumers.
   </Sample>
   <Sample label="Partial reply" source="app/src/lib/daemon/realtime.ts" values={["task_partial", "Query · partial", "Chat"]}>

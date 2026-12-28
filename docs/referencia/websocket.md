@@ -22,7 +22,7 @@ segue o feed durável `GET /api/changes` (ver [Automação](../guias/automacao.m
 ## Barramento: `/api/ws`
 
 `GET /api/ws` (em `crates/daemon/src/routes/ws.rs`) repassa ao cliente cada `BusMessage` do
-`Manager` (`crates/core/src/model.rs`) como uma mensagem de texto JSON. O cliente não precisa mandar
+`Manager` (`crates/core/src/model/events.rs`) como uma mensagem de texto JSON. O cliente não precisa mandar
 nada: sem pedido, recebe tudo (é o que a CLI `av` faz). Pings são respondidos pelo axum.
 
 ### `watch`: eventos só das tarefas que interessam

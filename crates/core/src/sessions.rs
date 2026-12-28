@@ -24,7 +24,7 @@
 //! - `session_place` acha a pasta e a conta de uma sessão para `Manager::continue_session` e para o
 //!   terminal.
 //! - `search` procura o texto sem acentos nos títulos, mensagens e nomes de ferramentas, com limites de
-//!   sessões, bytes e tempo; os trechos usam `MARK_START`/`MARK_END` do `store.rs`.
+//!   sessões, bytes e tempo; os trechos usam `MARK_START`/`MARK_END` do `store/search.rs`.
 
 use serde::Serialize;
 use serde_json::Value;

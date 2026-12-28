@@ -1,5 +1,5 @@
 <Compare title="Onde fica cada atualização?" columns={["Mudança", "Registro", "Quem lê"]} symbols={["core", "store", "app"]}>
-  <Sample label="Estado" source="crates/core/src/store.rs" values={["queued → running", "tasks + task_changes", "Quadro e integrações"]}>
+  <Sample label="Estado" source="crates/core/src/store/tasks.rs" values={["queued → running", "tasks + task_changes", "Quadro e integrações"]}>
     A tarefa guarda o estado atual. A mudança de estado entra na mesma transação com um cursor próprio para consumidores do feed.
   </Sample>
   <Sample label="Resposta parcial" source="app/src/lib/daemon/realtime.ts" values={["task_partial", "Query · partial", "Chat"]}>

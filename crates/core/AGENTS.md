@@ -5,7 +5,8 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 ## Domínio e `ts-rs`
 
 - `model.rs`: tipos do domínio (`TaskSpec`, `Task`, `EventKind`, `BusMessage`, `Project`, `Preset`...),
-  serializados em `snake_case`.
+  serializados em `snake_case`. A tarefa e o agent ficam nele; o resto se divide por assunto em `model/` e sai
+  reexportado, então importe sempre de `crate::model`.
 - **Tipos do TypeScript gerados (`ts-rs`):** os tipos que a API devolve levam `#[derive(ts_rs::TS)]` e
   `#[ts(export, export_to = "core.ts")]`. Mudou um desses tipos? Rode `cargo bindings`, que regera
   `app/src/bindings/core.ts` inteiro, e commite o arquivo. O `cargo test` nunca grava ali: o teste
@@ -47,7 +48,7 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   nunca muda tarefas existentes.
 - Campos do usuário (`pinned`, `notes`, `labels`, `meta`, `chat`, `title`, `queue`, `source`, `related`, `links`, `commented_at`, `closed_at`, `dismissed_plan`) são gravados só por `Store::update_task`;
   quem grava o andamento (`Runner`, worktrees) usa `Store::save_task_state`. Campo novo desse tipo entra em
-  `UserFields` (`store.rs`), e tarefa que já existe nunca é gravada com `Store::save_task`.
+  `UserFields` (`store/tasks.rs`), e tarefa que já existe nunca é gravada com `Store::save_task`.
 - `Task.status` é o estado do trabalho (ADR 0021): escolha entre `is_idle` (nenhum turno em andamento) e `is_settled`
   (trabalho acabou), e use `succeeded` em vez de comparar com `Completed`.
 - Todo fim de turno passa por `Manager::close_turn`, e toda invocação de subtarefa por `Store::start_turn`
@@ -186,7 +187,7 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 
 ## Armazenamento (SQLite)
 
-As tabelas estão descritas em `docs/conceitos/armazenamento.md`. Regras em `store.rs`:
+As tabelas estão descritas em `docs/conceitos/armazenamento.md`. O esquema e as conexões ficam em `store.rs`, e as consultas, por assunto, em `store/`. Regras:
 
 - **Fonte da verdade:** SQLite via `rusqlite` (WAL). Uma conexão grava (`conn()`) e várias só leem (`read()`): **use `read()` em todo método que só lê.** As rotas chamam o `Manager` por `blocking` (`spawn_blocking`).
 - Toda gravação de tarefa passa por `upsert_task`, que grava o feed `task_changes` na mesma transação; nada grava `tasks` por fora.
