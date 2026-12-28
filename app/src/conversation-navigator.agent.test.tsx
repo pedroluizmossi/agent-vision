@@ -1,8 +1,8 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type Task, type TaskEvent } from "@/api";
+import { api, type AgentInfo, type Task, type TaskEvent } from "@/api";
 import { indexRoom, overList } from "@/components/ConversationIndex";
 import { createAppRouter } from "@/router";
 import { keys } from "@/lib/daemon/cache";
@@ -33,12 +33,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function open(settings: object = {}) {
+function open(settings: object = {}, agents: AgentInfo[] = []) {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", ...settings }));
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
-  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue(agents);
   vi.spyOn(api, "events").mockImplementation(async (id) => (id === chat.id ? events : []));
   vi.spyOn(api, "taskTree").mockResolvedValue([chat, child]);
   vi.spyOn(api, "task").mockImplementation(async (id) => (id === child.id ? child : chat));
@@ -124,6 +124,47 @@ test("o trecho selecionado vai para o campo como citação", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Citar" }));
   const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Continuar a conversa" });
   await waitFor(() => expect(field.value).toBe("> resposta 8\n\n"));
+});
+
+const select = async (text: string) => {
+  const node = await screen.findByText(text);
+  window.getSelection()!.selectAllChildren(node);
+  fireEvent(document, new Event("selectionchange"));
+  return node;
+};
+
+test("o botão direito no trecho selecionado abre as ações dele, e fora dele o menu da mensagem", async () => {
+  const write = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: write } });
+  open();
+  const answer = await select("resposta 8");
+  // O menu nativo não abre: o evento é cancelado.
+  expect(fireEvent.contextMenu(answer)).toBe(false);
+  const names = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
+  expect(names).toEqual(["Copiar", "Citar na resposta", "Delegar a outro agent"]);
+  expect(screen.queryByRole("toolbar", { name: "Ações do texto selecionado" })).toBeNull();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Copiar" }));
+  await waitFor(() => expect(write).toHaveBeenCalledWith("resposta 8"));
+  await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
+
+  fireEvent.contextMenu(screen.getByText("resposta 7"));
+  expect(await screen.findByRole("menuitem", { name: "Copiar resposta" })).toBeTruthy();
+});
+
+test("a barra leva o trecho para a pergunta paralela, só na CLI que a atende", async () => {
+  open();
+  await select("resposta 8");
+  const bar = within(await screen.findByRole("toolbar", { name: "Ações do texto selecionado" }));
+  expect(bar.queryByRole("button", { name: "Perguntar em paralelo" })).toBeNull();
+  cleanup();
+  open({}, [{ kind: "claude_code", label: "Claude Code", binary: "claude", path: "/usr/bin/claude", available: true, features: ["side_question"] }]);
+  await select("resposta 8");
+  fireEvent.click(await screen.findByRole("button", { name: "Perguntar em paralelo" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Perguntar em paralelo" }));
+  const field = dialog.getByRole<HTMLTextAreaElement>("textbox", { name: "Pergunta" });
+  expect(field.value).toBe("> resposta 8\n\n");
+  // A pergunta é escrita depois da citação.
+  expect(field.selectionStart).toBe(field.value.length);
 });
 
 test("com as opções desligadas, não há botão Citar nem linha de novidade, e a subtarefa abre na tela dela", async () => {

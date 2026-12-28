@@ -31,6 +31,7 @@ import { subtaskFace, TaskCli, TaskFace, TaskFaceLine } from "./TaskFace";
 import { Composer, useActiveSubtasks } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
 import { PluginChat, MessageActions, MessageDraft } from "./PluginSurfaces";
+import { SelectionActions } from "./SelectionActions";
 import { LiveTranscript } from "./Transcript";
 import { RewindScope } from "./RewindMessage";
 import { taskRoots } from "./ChangedFiles";
@@ -175,6 +176,7 @@ export function ChatView({ task, compact = false, details, subagent }: {
           <ScrollAreaContent className={cx("mx-auto flex max-w-4xl flex-col gap-4 py-3", compact ? "px-3" : "px-4")}>
             <HandoffNote task={task} />
             <MessageDraft cwd={task.cwd} update={closed ? undefined : update}>
+              <SelectionActions task={task} />
               <RewindScope task={closed ? undefined : task} update={update}>
               <MessageActions key={task.id} task={compact ? undefined : task.id}>
                 <TaskFileLinks task={task}>

@@ -9,7 +9,7 @@ import { toast } from "@ui-sdk/react/toast";
 import { conversationRoute } from "@/lib/chats";
 import { AGENT_LABEL, ApiError, api, isIdle, isSettled, type Feature, type Task } from "@/api";
 import { invalidateActions, runAction, useActionHandler, type ActionContext } from "@/lib/actions";
-import { fullTaskOf, taskOf, type TaskData } from "@/lib/actions/tasks";
+import { fullTaskOf, isTaskTarget, taskOf, type TaskData } from "@/lib/actions/tasks";
 import { MAX_COMPARE, compareCandidates } from "@/lib/compare";
 import {
   useAnnotateTask, useCancelTask, useCloseTask, useMergeWorktree, usePromoteChat, useRetryDeliveries, useRetryTask,
@@ -31,7 +31,8 @@ import { exportTask, type ExportAction } from "./TaskExport";
 import { taskTitle } from "@/lib/task-actions";
 import { taskSearch } from "./board/executions/list-view";
 
-type Modal = { kind: "cancel" | "review"; task: TaskData } | { kind: "delete" | "rename" | "aside" | "fork" | "pull"; task: Task };
+type Modal = { kind: "cancel" | "review"; task: TaskData } | { kind: "delete" | "rename" | "fork" | "pull"; task: Task }
+  | { kind: "aside"; task: Task; quote?: string };
 
 /**
  * Quem executa as ações de tarefa (`lib/actions/tasks.ts`), montado uma vez no shell. Nenhuma linha registra
@@ -167,7 +168,7 @@ export function TaskActionHost() {
   const session = (id: string, kind: "aside" | "fork", feature: Feature) => useActionHandler(id, (ctx) => {
     const task = fullTaskOf(ctx);
     if (!task) return false;
-    setModal({ kind, task });
+    setModal({ kind, task, quote: isTaskTarget(ctx.payload) && !ctx.payload.summary ? ctx.payload.quote : undefined });
   }, undefined, (ctx) => { const task = fullTaskOf(ctx); return !!task && has(task.agent, feature); });
   session("task.aside", "aside", "side_question");
   session("task.fork", "fork", "fork_conversation");
@@ -186,7 +187,7 @@ export function TaskActionHost() {
         <RenameForm task={modal.task} close={dismiss} heading={<DialogTitle>{t("task.rename")}</DialogTitle>} />
       </DialogContent>
     </Dialog>}
-    {modal?.kind === "aside" && <AsideDialog task={modal.task} close={dismiss} />}
+    {modal?.kind === "aside" && <AsideDialog task={modal.task} quote={modal.quote} close={dismiss} />}
     {modal?.kind === "fork" && <ForkDialog task={modal.task} close={dismiss} opened={(next) => {
       dismiss();
       open(next);

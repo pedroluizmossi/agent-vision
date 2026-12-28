@@ -46,7 +46,7 @@ import { PinButton } from "./TaskNotes";
 import { StartNowButton, WaitReason } from "./WaitReason";
 import { ConversationNotices } from "./ConversationNotices";
 import { ConversationNavigator } from "./ConversationNavigator";
-import { QuoteSelection } from "./QuoteSelection";
+import { SelectionActions } from "./SelectionActions";
 import { SubtaskPanel, SubtaskScope } from "./SubtaskPanel";
 import { useUserSettings } from "@/lib/settings-context";
 import { useNewSince } from "@/lib/last-seen";
@@ -291,7 +291,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
               viewport={scroller} newFrom={newFrom} onSubtask={openSubtask} />}>
             <EarlierConversation task={task} open={earlierOpen} onOpenChange={setEarlierOpen} />
             <MessageDraft cwd={task.cwd} update={archived || worktreeClosed ? undefined : update}>
-              <QuoteSelection root={scroller} onQuoted={focusComposer} />
+              <SelectionActions task={task} onQuoted={focusComposer} />
               <RewindScope task={archived || worktreeClosed ? undefined : task} update={update}>
               <MessageActions key={task.id} task={task.id}>
                 <TaskFileLinks task={task}>

@@ -49,7 +49,8 @@ import { waitText } from "@/components/WaitReason";
  * A tarefa inteira, ou o resumo que o painel inicial recebe (`summary`). As ações que precisam do resto
  * (fixar, encerrar, renomear...) só aparecem com a tarefa inteira.
  */
-export type TaskTarget = { kind: "task"; task: Task; summary?: undefined } | { kind: "task"; task: TaskSummary; summary: true };
+/** `quote` é um trecho da conversa que a ação leva para o campo dela (a pergunta paralela). */
+export type TaskTarget = { kind: "task"; task: Task; summary?: undefined; quote?: string } | { kind: "task"; task: TaskSummary; summary: true };
 
 export type TaskData = TaskSummary & Partial<Task>;
 

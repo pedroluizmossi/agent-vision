@@ -241,7 +241,7 @@ para todo o sistema, nas tarefas e conversas novas. Veja [Painéis montados pelo
 | **Edições do agent** | Na conversa, Dentro da ferramenta | Na conversa | onde fica o diff de uma edição ou de um arquivo novo: abaixo da ferramenta, à vista mesmo com o bloco fechado, ou só com a ferramenta aberta |
 | **Índice da conversa** | Automático, Só os traços, Desligado | Só os traços | a [lista de pedidos, turnos e subtarefas](../guias/app/tarefa.md#achar-um-ponto-da-conversa) ao lado da conversa; em Automático, a lista fica aberta e vira traços quando falta espaço |
 | **Marcar o que é novo** | Ligado, Desligado | Ligado | a linha “Novo desde que você saiu”, onde a conversa continuou com ela fechada ou com a janela escondida |
-| **Botão Citar ao selecionar** | Ligado, Desligado | Ligado | selecionar um texto da conversa mostra **Citar**, que o põe no campo; o menu da mensagem continua citando a mensagem inteira |
+| **Barra ao selecionar texto** | Ligado, Desligado | Ligado | selecionar um texto da conversa mostra **Copiar**, **Citar** e **Perguntar em paralelo** ao lado dele; desligada, [as mesmas ações](../guias/app/tarefa.md#achar-um-ponto-da-conversa) continuam no botão direito |
 | **Abrir subtarefa do índice** | Ao lado, Na tela inteira | Ao lado | onde abre a subtarefa clicada no índice; restaurar o padrão volta também a largura do painel |
 | **Detalhe da conversa** | Normal, Pensamento, Detalhado | Pensamento | o que a conversa mostra: respostas e ferramentas; mais o raciocínio do modelo; ou também as linhas técnicas da CLI. O cabeçalho da conversa muda a mesma opção |
 

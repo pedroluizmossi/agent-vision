@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation } from "@tanstack/react-query";
 import { Button } from "@ui-sdk/react/button";
@@ -6,15 +6,19 @@ import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, 
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { AGENT_LABEL, api, type Task } from "@/api";
+import { asQuote } from "@/lib/quote";
 import { Markdown } from "./Content";
 
 /**
  * A pergunta paralela (ADR 0059): responde com o contexto da conversa sem entrar nela. A resposta só existe aqui, e fechar
  * o diálogo a descarta.
  */
-export function AsideDialog({ task, close }: { task: Task; close: () => void }) {
+export function AsideDialog({ task, quote, close }: { task: Task; /** Um trecho da conversa, citado no começo da pergunta. */ quote?: string; close: () => void }) {
   const { t } = useTranslation();
-  const [question, setQuestion] = useState("");
+  const [question, setQuestion] = useState(quote ? `${asQuote(quote)}\n\n` : "");
+  const field = useRef<HTMLTextAreaElement>(null);
+  // Depois da citação, onde a pergunta começa: o foco inicial deixaria o cursor antes dela.
+  useEffect(() => { field.current?.setSelectionRange(field.current.value.length, field.current.value.length); }, []);
   const ask = useMutation({ mutationFn: (text: string) => api.askAside(task.id, text) });
   const submit = () => { if (question.trim() && !ask.isPending) ask.mutate(question.trim()); };
   return (
@@ -25,7 +29,7 @@ export function AsideDialog({ task, close }: { task: Task; close: () => void }) 
         <DialogDescription>{t("aside.hint", { agent: AGENT_LABEL[task.agent] })}</DialogDescription>
         <Field>
           <FieldLabel>{t("aside.question")}</FieldLabel>
-          <Textarea autoFocus rows={3} value={question} onValueChange={setQuestion} submitShortcut="mod+enter" onSubmit={submit} />
+          <Textarea ref={field} autoFocus rows={quote ? 6 : 3} value={question} onValueChange={setQuestion} submitShortcut="mod+enter" onSubmit={submit} />
         </Field>
         {ask.isPending && <p role="status" className="av-shimmer text-muted-fg text-sm">{t("aside.asking")}</p>}
         {ask.isError && <p role="alert" className="text-failed text-sm">{t("aside.error")}: {ask.error.message}</p>}

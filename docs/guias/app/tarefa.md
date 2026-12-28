@@ -145,8 +145,11 @@ quando há espaço (Automático) ou desliga.
 - **Subtarefa ao lado**: clicar numa subtarefa do índice, ou no botão dela numa entrega, abre a conversa dela no lugar do
   painel de detalhes, com o campo para falar com ela. Arraste a borda para mudar a largura. **Abrir subtarefa do índice**
   (Configurações → Conversa) troca o clique no índice para a tela inteira.
-- **Citar um trecho**: selecione o texto e clique em **Citar**. O trecho entra no campo como citação. **Botão Citar ao
-  selecionar** (Configurações → Conversa) desliga o botão.
+- **Agir sobre um trecho**: selecione o texto e use a barra que aparece ao lado dele. **Copiar** leva só o trecho, **Citar** o
+  põe no campo como citação e **Perguntar em paralelo** abre a pergunta com ele, nas CLIs que têm esse recurso. O botão
+  direito no trecho traz as mesmas ações e **Delegar a outro agent**. Dentro de um bloco de comando, traz também **Executar o
+  bloco no terminal**, que roda o bloco inteiro, e não só o pedaço selecionado. **Barra ao selecionar texto** (Configurações
+  → Conversa) desliga a barra; o menu continua.
 
 ## Campo da conversa
 

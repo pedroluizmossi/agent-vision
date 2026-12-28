@@ -36,6 +36,9 @@ export function AnswerMarkdown({ arriving = false, ...props }: Omit<ComponentPro
   );
 }
 
+/** O bloco de código do Streamdown. O botão de executar dele leva `data-run-command`. */
+export const RUN_BLOCK = '[data-streamdown="code-block"]';
+
 /** O segundo clique de um duplo pode chegar depois da resposta, que é rápida num terminal já aberto. */
 const HOLD_MS = 600;
 
@@ -78,7 +81,7 @@ function RunButton({ code, language, incomplete }: { code: string; language: str
   };
   const Icon = opening ? LoaderCircleIcon : SquareTerminalIcon;
   return (
-    <button type="button" aria-label={t("content.run")} title={t("content.run.in", { folder })}
+    <button type="button" data-run-command aria-label={t("content.run")} title={t("content.run.in", { folder })}
       disabled={incomplete || isUnfinished(code, text)} aria-disabled={opening || undefined} aria-busy={opening || undefined}
       onClick={() => void run()}
       className="text-muted-fg hover:text-fg cursor-pointer p-1 transition-all disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-progress">

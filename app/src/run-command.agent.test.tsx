@@ -5,6 +5,7 @@ import { beforeEach, expect, test, vi, type MockInstance } from "vitest";
 import { ToastRegion } from "@ui-sdk/react/toast";
 import { api, type TerminalInfo } from "@/api";
 import { Markdown } from "@/components/Content";
+import { SelectionActions } from "@/components/SelectionActions";
 import { Transcript } from "@/components/Transcript";
 import i18n from "@/lib/i18n";
 import { panel, usePanel } from "@/lib/bottom-panel";
@@ -114,6 +115,27 @@ test.each([true, false])("com a cerca aberta não executa, e o bloco já fechado
   await waitFor(() => expect(buttons().map((b) => b.disabled)).toEqual([false, false]));
   fireEvent.click(buttons()[1]!);
   await waitFor(() => expect(open.mock.calls[0]![0].command).toBe("rm -rf ./build/cache\n"));
+});
+
+test("com um pedaço do comando selecionado, o menu copia o pedaço e executa o bloco inteiro", async () => {
+  render(<>
+    <SelectionActions />
+    {view(answer(`${fence("bash", "rm -rf ./build/cache")}\n\nfora do bloco`))}
+  </>);
+  await screen.findByRole("button", { name: NAME });
+  const code = await screen.findByText(/build/);
+  const text = document.createTreeWalker(code, NodeFilter.SHOW_TEXT).nextNode()!;
+  window.getSelection()!.setBaseAndExtent(text, 0, text, 5);
+  fireEvent.contextMenu(code);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Executar o bloco no terminal" }));
+  await waitFor(() => expect(open).toHaveBeenCalledOnce());
+  expect(open.mock.calls[0]![0].command).toBe("rm -rf ./build/cache\n");
+
+  const outside = screen.getByText("fora do bloco");
+  window.getSelection()!.selectAllChildren(outside);
+  fireEvent.contextMenu(outside);
+  await screen.findByRole("menuitem", { name: "Delegar a outro agent" });
+  expect(screen.queryByRole("menuitem", { name: "Executar o bloco no terminal" })).toBeNull();
 });
 
 test("clique duplo faz um pedido só, com o botão ocupado enquanto abre", async () => {

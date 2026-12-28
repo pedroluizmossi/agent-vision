@@ -113,7 +113,7 @@ export function ContextRoot({ children, content, className = "contents", message
         }}
         onContextMenuCapture={(event) => {
           if (!(event.target instanceof Element)) return;
-          // Preserva o menu nativo nos campos e ao copiar uma seleção parcial.
+          // Preserva o menu nativo nos campos e numa seleção fora da conversa (nela, quem abre é o `SelectionActions`).
           const selection = window.getSelection();
           if (event.target.closest("input,textarea,[contenteditable=true]") ||
               (selection && !selection.isCollapsed && selection.rangeCount > 0 && selection.getRangeAt(0).intersectsNode(event.target))) {
