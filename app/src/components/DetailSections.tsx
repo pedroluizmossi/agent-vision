@@ -1,7 +1,7 @@
 // As seções que os painéis de detalhes do chat, da tarefa e da sessão local têm em comum: o git da pasta, o
 // contexto usado e os arquivos que a conversa mudou. Cada painel junta as dele em volta destas.
 import { useUserSettings } from "@/lib/settings-context";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useWorkspaceStore, openWorkspaceFile, projectWorkspaceKey, type FileMode } from "@/lib/task-workspace";
 import { CopyButton } from "./CopyButton";
 import { isWindowsPath, relativeTo, joinPath } from "@/lib/paths";
@@ -19,11 +19,14 @@ import { runAction } from "@/lib/actions";
 import { contextCeiling, limitOrigin } from "@/lib/compaction";
 import { compactCount, count } from "@/lib/format";
 import { cx } from "@/lib/cx";
+import { useLedChanges, type LedOrchestration } from "@/lib/led-orchestrations";
 import { projectOf } from "@/lib/projects";
 import { changePath, conversationChanges, type FileChange } from "@/lib/work-summary";
 import { ChangeRoots, ChangedFilesList, ChangedFilesTotals } from "./ChangedFiles";
 import { FileLineCounts } from "./FileLineCounts";
 import { Meta } from "./DetailMeta";
+
+const NO_LED: LedOrchestration[] = [];
 
 /** O projeto da pasta e o git dela. O git só vale quando a conversa roda na pasta do projeto; numa worktree, o branch é o dela. */
 export function useFolderGit(cwd: string | null, worktree: TaskWorktree | null = null): { project?: Project; git: GitInfo | null } {
@@ -108,13 +111,15 @@ function CompactionNote({ task, onLeave }: { task: Pick<Task, "agent" | "context
  * Os arquivos que a conversa mudou, contados pelo que o agent mandou às ferramentas (ou, sem nenhuma edição
  * registrada, pelo diff da worktree), e o estado do git da pasta.
  */
-export function ChangesSection({ messages, git, projectId, projectRoot, cwd, taskId, worktree, roots }: {
+export function ChangesSection({ messages, git, projectId, projectRoot, cwd, taskId, led = NO_LED, worktree, roots }: {
   messages: ReadonlyArray<UIMessage>;
   git: GitInfo | null;
   projectId?: string;
   projectRoot?: string;
   cwd: string | null;
   taskId?: string;
+  /** As orquestrações que a conversa iniciou: o que elas mudaram aparece aqui, separado do que é dela. */
+  led?: LedOrchestration[];
   worktree?: TaskWorktree | null;
   /** As pastas conhecidas da conversa, para os caminhos relativos (`ChangedFilesList`). */
   roots: ReadonlyArray<string | null | undefined>;
@@ -139,6 +144,9 @@ export function ChangesSection({ messages, git, projectId, projectRoot, cwd, tas
     4000, worktree?.state === "active" ? (state.open ? 4000 : 15_000) : false);
   const reviewed = fromGit ? review.data : undefined;
   const reviewError = isStartUnknown(review.error) ? review.error?.message : t("chat.gitChangesError");
+  const ledChanges = useLedChanges(led);
+  const ledReviews = ledChanges.flatMap(({ review }) => review ?? []);
+  const ledFiles = ledReviews.reduce((sum, review) => sum + review.files.length + review.omitted, 0);
   const folder = worktree?.dir ?? cwd;
   const root = worktree?.path ?? projectRoot;
   const destination = worktree ? { taskId } : { projectId };
@@ -161,6 +169,7 @@ export function ChangesSection({ messages, git, projectId, projectRoot, cwd, tas
                 : reviewed?.files.length ? <ChangedFilesTotals changes={reviewed.files.map(reviewChange)} omitted={reviewed.omitted} />
                 : fromGit && !reviewed ? <span title={review.isError ? reviewError : t("review.loading")}>—</span>
                 : pending ? <span title={t("chat.gitPending", { count: pending })}>{t("details.pending", { value: count(pending) })}</span>
+                : led.length ? (ledReviews.length ? t("orch.led.files", { count: ledFiles, formatted: count(ledFiles) }) : <span title={t("orch.led.unknown")}>—</span>)
                 : count(0)}
             </span>
             <ChevronRightIcon aria-hidden className="text-muted-fg group-aria-expanded:rotate-90" />
@@ -179,7 +188,7 @@ export function ChangesSection({ messages, git, projectId, projectRoot, cwd, tas
                 <p className="text-muted-fg text-xs">{t("chat.worktreeChangesHint")}</p>
               </>
             ) : changes.length === 0 ? (
-              <p className="text-muted-fg text-xs">{t("chat.noChanges")}</p>
+              <p className="text-muted-fg text-xs">{t(led.length ? "orch.led.noOwn" : "chat.noChanges")}</p>
             ) : (
               <ChangeRoots value={roots}>
                 <ChangedFilesList changes={changes} label={t("chat.changedList")} renderPath={raw => {
@@ -191,6 +200,18 @@ export function ChangesSection({ messages, git, projectId, projectRoot, cwd, tas
                     available={!worktree || worktree.state === "active"} />;
                 }} />
               </ChangeRoots>
+            )}
+            {ledChanges.length > 0 && (
+              <ul aria-label={t("orch.led.changes")} className="flex flex-col gap-1 text-xs">
+                {ledChanges.map(({ task, title, review }) => (
+                  <li key={task.id} className="flex items-baseline justify-between gap-2">
+                    <Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} className="text-primary min-w-0 truncate hover:underline">{title}</Link>
+                    <span className="text-muted-fg shrink-0 tabular-nums">
+                      {review ? t("orch.led.files", { count: review.files.length + review.omitted, formatted: count(review.files.length + review.omitted) }) : t("orch.led.unknown")}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             )}
             {git && pending > 0 && projectId && <PendingChanges key={projectId} projectId={projectId} pending={pending} />}
             {gitSummary && <p className="text-muted-fg text-xs">{gitSummary}</p>}

@@ -4,7 +4,8 @@ import type { UIMessage } from "@tanstack/ai";
 import { AGENT_LABEL, type Task } from "@/api";
 import { useUserSettings } from "@/lib/settings-context";
 import { TaskLinks } from "./TaskLinks";
-import { StatusBadge } from "./StatusBadge";
+import { useLedOrchestrations } from "@/lib/led-orchestrations";
+import { ConversationState } from "./ConversationState";
 import { CopyButton } from "./CopyButton";
 import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
 import { runningBackground } from "@/lib/background";
@@ -44,6 +45,7 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
   const { detailIdentity, detailModelId, detailTokens } = useUserSettings();
   const displayModel = modelName || model || t("task.defaultModel");
   const below = descendants(tree, task.id);
+  const led = useLedOrchestrations(task, tree);
   const branch = [task, ...below];
   const costMode = useCostDisplay();
   const shownCost = costText(taskParts(task), costMode);
@@ -55,14 +57,14 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
   const cacheHit = detailTokens && task.tokens ? cacheHitPercent(task.tokens) : null;
 
   return (
-    <ConversationDetails cwd={task.cwd} worktree={task.worktree} messages={messages} taskId={task.id} running={task.status === "running"} subagentsAlive={alive} stopSubagentsIn={has(task.agent, "stop_background") ? task.id : undefined}
+    <ConversationDetails cwd={task.cwd} worktree={task.worktree} messages={messages} taskId={task.id} led={led} running={task.status === "running"} subagentsAlive={alive} stopSubagentsIn={has(task.agent, "stop_background") ? task.id : undefined}
       identity={
         // O rosto já está no cabeçalho da conversa, ao lado.
         <div>
           <div className="flex min-w-0 items-baseline gap-2 text-sm">
             <span className="shrink-0 font-semibold">{AGENT_LABEL[task.agent]}</span>
             <span className="text-muted-fg min-w-0 flex-1 truncate text-xs" title={model || displayModel}>{displayModel}</span>
-            <StatusBadge status={task.status} className="shrink-0 text-xs font-normal" />
+            <span className="shrink-0"><ConversationState task={task} led={led} className="text-xs font-normal" /></span>
           </div>
           {detailModelId && model && (
             <div className="text-muted-fg flex items-center gap-1 text-xs">

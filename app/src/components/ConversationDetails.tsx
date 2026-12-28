@@ -10,6 +10,7 @@ import { DetailMenu } from "./DetailOptions";
 import { FolderIcon, ChartPieIcon, XIcon } from "lucide-react";
 import type { TaskWorktree } from "@/api";
 import { cx } from "@/lib/cx";
+import type { LedOrchestration } from "@/lib/led-orchestrations";
 import { ChatServers } from "./ChatServers";
 import { ConversationSubagents } from "./ConversationSubagents";
 import { BranchMeta, ChangesSection, useFolderGit } from "./DetailSections";
@@ -72,11 +73,13 @@ export function DetailsPanel({ id, label, closeLabel, onClose, width, resize, se
   );
 }
 
-export function ConversationDetails({ cwd, worktree, messages, taskId, running, subagentsAlive, stopSubagentsIn, identity, sections, environment, pull, usageLabel, usage, children }: {
+export function ConversationDetails({ cwd, worktree, messages, taskId, led, running, subagentsAlive, stopSubagentsIn, identity, sections, environment, pull, usageLabel, usage, children }: {
   cwd: string | null;
   worktree?: TaskWorktree | null;
   messages: ReadonlyArray<UIMessage>;
   taskId?: string;
+  /** As orquestrações que esta conversa do Assistente iniciou. */
+  led?: LedOrchestration[];
   running?: boolean;
   /** Os ids dos subagentes em segundo plano agora, quando a CLI informa. */
   subagentsAlive?: ReadonlySet<string>;
@@ -110,7 +113,7 @@ export function ConversationDetails({ cwd, worktree, messages, taskId, running, 
     ),
     usage: <DetailGroup id="usage" label={usageTitle} icon={ChartPieIcon}>{usage}</DetailGroup>,
     changes: <ChangesSection key={taskId ?? cwd} messages={messages} git={git} projectId={project?.id}
-      cwd={cwd} projectRoot={project?.path} taskId={taskId} worktree={worktree} roots={[worktree?.path, worktree?.repo, cwd]} />,
+      cwd={cwd} projectRoot={project?.path} taskId={taskId} led={led} worktree={worktree} roots={[worktree?.path, worktree?.repo, cwd]} />,
     servers: project && <ChatServers projectId={project.id} taskId={taskId} worktreeOpen={worktree?.state === "active"} />,
     subagents: <ConversationSubagents messages={messages} running={running} alive={subagentsAlive} stopIn={stopSubagentsIn} />,
   };

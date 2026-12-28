@@ -30,7 +30,8 @@ import { useReadingPoint } from "@/hooks/use-reading-point";
 import { useTranscriptWidth } from "@/hooks/use-transcript-width";
 import { basename } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
-import { StatusBadge } from "./StatusBadge";
+import { useLedOrchestrations } from "@/lib/led-orchestrations";
+import { ConversationState } from "./ConversationState";
 import { subtaskFace, TaskCli, TaskFace, TaskFaceLine } from "./TaskFace";
 import { TaskWorkTrail } from "./WorkTrail";
 import { ClosedBadge, ClosedNotice, CloseTaskButton } from "./TaskClose";
@@ -123,6 +124,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
   const treeQuery = useTaskTree(task);
   const tree = useMemo(() => treeQuery.data ?? [], [treeQuery.data]);
   const below = descendants(tree, task.id);
+  const led = useLedOrchestrations(task, tree);
 
   // A subtarefa aberta ao lado da conversa. O subagente aberto pela URL tem a vez no mesmo lugar.
   const [beside, setBeside] = useState<string>();
@@ -204,7 +206,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
         status={<>
             <span className="inline-flex items-center gap-1.5">
               {/* Entre um turno e outro, um chat não está "concluído": está à espera da próxima mensagem. */}
-              {!(task.status === "completed" && (archived || task.chat)) && <StatusBadge status={task.status} className="text-sm" />}
+              <ConversationState task={task} led={led} quiet={archived || task.chat} className="text-sm" />
               {task.status === "waiting" && progress && (
                 <span className="text-waiting text-sm tabular-nums">{t("task.childProgress", { done: progress.settled, total: progress.total })}</span>
               )}

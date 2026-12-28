@@ -1,0 +1,42 @@
+// O estado da conversa no cabeçalho e nos detalhes. É o da tarefa, menos onde ele diria que o trabalho acabou sem ter
+// acabado (ADR 0076): o Assistente com orquestrações abertas e a orquestração direta que ainda não tem plano aprovado.
+import { useTranslation } from "react-i18next";
+import { NetworkIcon } from "lucide-react";
+import { isSettled, succeeded, type Task } from "@/api";
+import { awaitsPlan, isDirectOrchestration } from "@/lib/assistant";
+import { cx } from "@/lib/cx";
+import { count } from "@/lib/format";
+import type { LedOrchestration } from "@/lib/led-orchestrations";
+import { StatusBadge } from "./StatusBadge";
+
+export function ConversationState({ task, led, quiet = false, className }: {
+  task: Task;
+  led: LedOrchestration[];
+  /** Não mostra o "concluída" de quem só espera a próxima mensagem. */
+  quiet?: boolean;
+  className?: string;
+}) {
+  const { t } = useTranslation();
+  const open = led.filter((one) => one.open).length;
+  const done = succeeded(task.status);
+  if (done && awaitsPlan(task)) {
+    return <Note className={cx("text-waiting", className)}>{t("orch.noPlan")}</Note>;
+  }
+  return (
+    <>
+      {!(done && open > 0) && !(quiet && task.status === "completed") && <StatusBadge status={task.status} className={className} />}
+      {open > 0 && isSettled(task.status) && !isDirectOrchestration(task) && (
+        <Note className={cx("text-running", className)}>{t("orch.led.open", { count: open, formatted: count(open) })}</Note>
+      )}
+    </>
+  );
+}
+
+function Note({ className, children }: { className: string; children: string }) {
+  return (
+    <span className={cx("inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap", className)}>
+      <NetworkIcon aria-hidden className="size-3.5 shrink-0" />
+      {children}
+    </span>
+  );
+}
