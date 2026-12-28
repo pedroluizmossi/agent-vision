@@ -78,11 +78,6 @@ pub(crate) fn was_official(id: &str, digest: &str) -> bool {
     previous.chain(CATALOG["retired"][id].as_array().into_iter().flatten()).any(|d| d == digest)
 }
 
-/// O app já instalou um pacote com esse id, que hoje vem compilado com ele.
-pub(crate) fn retired(id: &str) -> bool {
-    CATALOG["retired"][id].is_array()
-}
-
 /// O resumo do pacote que este app traz, igual ao da pasta instalada ([`super::digest`]).
 #[cfg(test)]
 pub(crate) fn digest(id: &str) -> Option<String> {

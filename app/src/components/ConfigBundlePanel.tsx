@@ -97,8 +97,7 @@ export function ConfigBundlePanel() {
   );
 }
 
-/** Contadores de quem não conhece bots (daemon antigo) vêm sem os campos. */
 function hasBots(report: ImportReport): boolean {
   return [report.bots_created, report.bots_updated, report.links_created, report.links_updated, report.schedules_created, report.schedules_updated]
-    .some((n) => (n ?? 0) > 0);
+    .some((n) => n > 0);
 }

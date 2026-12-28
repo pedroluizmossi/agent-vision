@@ -25,7 +25,7 @@ async fn scenario(real: Option<AgentKind>, fault: Fault) {
     let preset = seed
         .create_preset(
             serde_json::from_value(serde_json::json!({
-                "name":"Alternativa", "agent":target,"autonomy":"edit","isolated":false,
+                "name":"Alternativa", "agent":target,"autonomy": "full","isolated":false,
                 "effort": (target == Omp).then_some("low")
             }))
             .unwrap(),
@@ -34,7 +34,7 @@ async fn scenario(real: Option<AgentKind>, fault: Fault) {
     let primary = seed
         .create_preset(
             serde_json::from_value(serde_json::json!({
-                "name":"Principal","agent":first,"autonomy":"edit"
+                "name":"Principal","agent":first,"autonomy": "full"
             }))
             .unwrap(),
         )
@@ -42,7 +42,7 @@ async fn scenario(real: Option<AgentKind>, fault: Fault) {
     let restricted = seed
         .create_preset(
             serde_json::from_value(serde_json::json!({
-                "name":"Restrito","agent":leader,"autonomy":"edit","delegates_to":[primary.id]
+                "name":"Restrito","agent":leader,"autonomy": "full","delegates_to":[primary.id]
             }))
             .unwrap(),
         )
@@ -107,7 +107,7 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"AV_OK"}}'"
     let feature = create(WorkKind::Feature, "Supervisão", None);
     let item = create(WorkKind::Task, "Verificação de disponibilidade", Some(feature));
     let mut spec: TaskSpec = serde_json::from_value(serde_json::json!({
-        "agent":leader,"cwd":project,"prompt":"Coordenar","autonomy":"edit"
+        "agent":leader,"cwd":project,"prompt":"Coordenar","autonomy": "full"
     }))
     .unwrap();
     if matches!(fault, Fault::Restricted) {

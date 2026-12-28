@@ -131,6 +131,7 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("boardTreeCost", { section: "general", block: "board", label: "settings.boardTreeCost", description: "settings.boardTreeCostDescription" }),
   onOff("boardSubtasks", { section: "general", block: "board", label: "settings.boardSubtasks", description: "settings.boardSubtasksDescription" }),
   onOff("boardSprint", { section: "general", block: "board", label: "settings.boardSprint", description: "settings.boardSprintDescription" }),
+  { id: "cefRenderer", kind: "panel", section: "general", label: "settings.cefRenderer", description: "settings.cefRendererDescription" },
   { id: "setupWizard", kind: "panel", section: "general", label: "setup.settingsTitle", description: "setup.settingsDescription" },
 
   choice("theme", THEMES, (v, t) => t(v === "system" ? "settings.system" : v === "light" ? "settings.light" : "settings.dark"), {

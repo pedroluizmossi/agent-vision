@@ -1,10 +1,10 @@
 // Com que CLI, conta, modelo e esforço uma tarefa roda (ADR 0065). A regra é do daemon (`crates/core/src/run_choice.rs`):
 // aqui só se pergunta o resultado e se mostra. Não repita a ordem das camadas no app.
 import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { api, type AccountInfo, type AgentKind, type RunChoice, type RunDefaults, type SavedRunDefaults } from "@/api";
 import { useAgents } from "@/lib/daemon/agents";
-import { DEFAULT_SETTINGS, dropLegacyRunSettings, legacyRunSettings, type UserSettings } from "@/lib/user-settings";
+import { DEFAULT_SETTINGS, type UserSettings } from "@/lib/user-settings";
 
 export const RUN_DEFAULTS_KEY = ["run-defaults"] as const;
 export const RUN_CHOICE_KEY = ["run-choice"] as const;
@@ -71,30 +71,9 @@ export function useSaveRunDefaults() {
   });
 }
 
-/**
- * As preferências com os padrões de execução do daemon por cima. Os que uma versão anterior deixou no navegador vão para
- * o daemon uma vez, e só se ele ainda não tiver os dele.
- */
+/** As preferências com os padrões de execução do daemon por cima. */
 export function useSettingsWithRunDefaults(local: UserSettings): UserSettings {
-  const qc = useQueryClient();
   const saved = useQuery(runDefaultsQuery).data;
-  const asked = useRef(false);
-  useEffect(() => {
-    if (!saved || asked.current) return;
-    const legacy = legacyRunSettings();
-    if (!legacy) return;
-    if (saved.saved) return dropLegacyRunSettings();
-    asked.current = true;
-    api.saveRunDefaults(toDefaults(saved.defaults, legacy), true).then(
-      (now) => {
-        dropLegacyRunSettings();
-        qc.setQueryData<SavedRunDefaults>(RUN_DEFAULTS_KEY, now);
-        void invalidateRunChoice(qc);
-      },
-      // Fica no navegador e tenta de novo na próxima abertura.
-      () => undefined,
-    );
-  }, [saved, qc]);
   return useMemo(() => (saved?.saved ? { ...local, ...toSettings(saved.defaults) } : local), [local, saved]);
 }
 

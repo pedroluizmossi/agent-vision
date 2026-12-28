@@ -369,9 +369,13 @@ test("o assistente envia o modelo e o esforço escolhidos e exibe a configuraç�
 
 test("trocar de agent restaura o modelo configurado e envia o esforço padrão", async () => {
   localStorage.setItem("av.settings", JSON.stringify({
-    language: "pt-BR", agent: "claude_code", showModelBenchmarks: false,
-    defaultModels: { claude_code: "sonnet", codex: "gpt-padrao" },
+    language: "pt-BR", showModelBenchmarks: false,
   }));
+  await api.saveRunDefaults({
+    agent: "claude_code",
+    models: { claude_code: "sonnet", codex: "gpt-padrao" },
+    account: null,
+  });
   vi.spyOn(api, "plannedWork").mockResolvedValue([]);
   vi.mocked(api.agents).mockResolvedValue([
     { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },

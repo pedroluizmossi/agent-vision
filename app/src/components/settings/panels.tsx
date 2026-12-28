@@ -19,6 +19,7 @@ import { PluginsPanel } from "@/components/settings/PluginsPanel";
 import { ProvidersPanel } from "@/components/settings/ProvidersPanel";
 import { SystemPanel } from "@/components/settings/SystemPanel";
 import { PanelBlock } from "@/components/settings/PanelBlock";
+import { CefRendererPanel } from "@/components/settings/CefRendererPanel";
 import { BotsPanel } from "@/components/bots/BotsPanel";
 import { DialogClose } from "@ui-sdk/react/dialog";
 import { WandSparklesIcon } from "lucide-react";
@@ -45,6 +46,7 @@ export const SETTINGS_PANELS: Record<string, (props: { target?: string }) => Rea
   resourceLimits: () => <ResourceLimitsPanel />,
   maintenance: () => <MaintenancePanel />,
   system: ({ target }) => <SystemPanel active target={target} />,
+  cefRenderer: () => <CefRendererPanel />,
   setupWizard: () => <SetupWizardPanel />,
 };
 

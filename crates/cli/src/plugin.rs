@@ -1094,12 +1094,12 @@ mod tests {
         let manifest: ManifestView = serde_json::from_value(json!({
             "id": "fluxo", "name": "Fluxo", "version": "1", "command": ["bin/plugin", "--x"],
             "contributes": { "events": true },
-            "permissions": { "network": true, "scopes": ["tasks:read", "tasks:write"], "max_autonomy": "edit" }
+            "permissions": { "network": true, "scopes": ["tasks:read", "tasks:write"], "max_autonomy": "full" }
         }))
         .unwrap();
         assert_eq!(
             manifest.approval(),
-            json!({ "network": true, "scopes": ["tasks:read", "tasks:write"], "max_autonomy": "edit", "command": ["bin/plugin", "--x"] })
+            json!({ "network": true, "scopes": ["tasks:read", "tasks:write"], "max_autonomy": "full", "command": ["bin/plugin", "--x"] })
         );
     }
 }

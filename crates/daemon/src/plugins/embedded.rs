@@ -309,41 +309,9 @@ pub(crate) fn git_helper(embedded: &Embedded, host: &str, config: &Map<String, V
     Some(format!("!{unset}'{program}' {}", helper.args))
 }
 
-/// Os hosts do GitHub Enterprise que o `gh` já conhece, para a primeira configuração do plugin: antes dele, o daemon os
-/// lia daqui a cada consulta. Só os nomes: o login fica no arquivo do `gh`.
-pub(crate) fn enterprise_hosts() -> Vec<String> {
-    let env = |var: &str| std::env::var_os(var).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let dir = env("GH_CONFIG_DIR")
-        .or_else(|| env("XDG_CONFIG_HOME").map(|p| p.join("gh")))
-        .or_else(|| if cfg!(windows) { env("APPDATA").map(|p| p.join("GitHub CLI")) } else { None })
-        .or_else(|| av_core::paths::home().map(|p| p.join(".config/gh")));
-    // Um caminho relativo pode cair dentro de um projeto.
-    let file = dir.filter(|p| p.is_absolute()).map(|p| p.join("hosts.yml"));
-    let text = file.filter(|p| p.metadata().is_ok_and(|m| m.is_file() && m.len() <= 1024 * 1024)).and_then(|p| std::fs::read_to_string(p).ok());
-    hosts_in(&text.unwrap_or_default(), std::env::var("GH_HOST").ok().as_deref())
-}
-
-/// No formato do `gh`, cada host é uma chave simples na primeira coluna.
-fn hosts_in(yaml: &str, explicit: Option<&str>) -> Vec<String> {
-    let mut out: Vec<String> = yaml.lines().filter(|l| !l.starts_with(char::is_whitespace)).filter_map(|l| l.trim_end().strip_suffix(':')).chain(explicit)
-        .map(|h| h.trim().to_ascii_lowercase())
-        .filter(|h| !h.is_empty() && h != "github.com" && h.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-')))
-        .collect();
-    out.sort();
-    out.dedup();
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn so_os_nomes_dos_hosts_enterprise_saem_da_config_do_gh() {
-        let yaml = "github.com:\n    users:\n        ana:\n    oauth_token: segredo:\ngit.empresa.com:\n    user: ana\nintranet:\n    user: ana\ntenant.ghe.com:\n";
-        assert_eq!(hosts_in(yaml, Some("Outro.empresa.com")), ["git.empresa.com", "intranet", "outro.empresa.com", "tenant.ghe.com"]);
-        assert!(hosts_in("", None).is_empty());
-    }
 
     #[test]
     fn um_comando_por_tenant_sem_repetir_nem_aceitar_opcao() {

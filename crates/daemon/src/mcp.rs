@@ -654,7 +654,7 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
         assert!(!send("PUT", uri.clone(), scoped.clone(), json!({ "autonomy": "full" })).await.0.is_success());
         assert!(!send("POST", format!("{hub}&session=sessao-um"), scoped, list.clone()).await.0.is_success());
         assert!(!send("PUT", uri.clone(), master.clone(), json!({})).await.0.is_success());
-        assert!(send("PUT", uri.clone(), master.clone(), json!({ "autonomy": "edit" })).await.0.is_success());
+        assert!(send("PUT", uri.clone(), master.clone(), json!({ "autonomy": "full" })).await.0.is_success());
 
         let found = tools(send("POST", format!("{hub}&session=sessao-um"), master.clone(), list.clone()).await.1);
         assert_eq!(found.len(), terminal_count);

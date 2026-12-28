@@ -536,11 +536,8 @@ const searchRoute = createRoute({
 const compareRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/compare",
-  // `ids=a,b,c` é a forma atual; `a`/`b` continuam valendo para links antigos.
-  validateSearch: (search: Record<string, unknown>): { ids?: string; a?: string; b?: string } => ({
+  validateSearch: (search: Record<string, unknown>): { ids?: string } => ({
     ...(typeof search.ids === "string" && search.ids ? { ids: search.ids } : {}),
-    ...(typeof search.a === "string" && search.a ? { a: search.a } : {}),
-    ...(typeof search.b === "string" && search.b ? { b: search.b } : {}),
   }),
   component: function ComparePage() {
     const search = compareRoute.useSearch();

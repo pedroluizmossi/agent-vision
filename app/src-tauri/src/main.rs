@@ -5,6 +5,7 @@
 mod cef_poll;
 mod links;
 mod memory;
+mod renderer;
 mod startup;
 mod update;
 
@@ -193,10 +194,11 @@ fn set_linux_app_id() {
 /// O Chromium trata o daemon (`127.0.0.1`) como "outros apps e serviços neste dispositivo" e pergunta antes de a
 /// UI falar com ele: sem o clique, uma instalação nova ficava em "conectando…". Só o acesso ao próprio
 /// computador é liberado; a rede local continua perguntando, e a CSP limita a UI ao endereço do daemon.
-fn cef() -> tauri_runtime_cef::Cef {
+fn cef(renderer: &renderer::RendererState) -> tauri_runtime_cef::Cef {
     use tauri_runtime_cef::cef::{ContentSettingTypes, ContentSettingValues};
-    tauri_runtime_cef::Cef::default()
-        .default_content_setting(ContentSettingTypes::LOOPBACK_NETWORK, ContentSettingValues::ALLOW)
+    let cef = tauri_runtime_cef::Cef::default()
+        .default_content_setting(ContentSettingTypes::LOOPBACK_NETWORK, ContentSettingValues::ALLOW);
+    renderer.apply(cef)
 }
 
 /// A origem da UI empacotada, no Linux e no Windows (sem `useHttpsScheme` no `tauri.conf.json`).
@@ -251,15 +253,20 @@ fn main() -> ExitCode {
         }
     };
 
+    let data_dir = config.db_path.parent().unwrap_or_else(|| std::path::Path::new("."));
+    let renderer = renderer::RendererState::load(data_dir);
+
     let app = tauri::Builder::default()
-        .runtime(cef())
+        .runtime(cef(&renderer))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(update::Pending::default())
+        .manage(renderer)
         .invoke_handler(tauri::generate_handler![
             links::open_url, close_ack, confirm_close, daemon_token, daemon_embedded,
             memory::app_memory_breakdown,
+            renderer::cef_renderer_status, renderer::set_cef_renderer,
             update::update_support, update::update_download, update::update_install
         ])
         .on_window_event(|window, event| {

@@ -793,7 +793,7 @@ settings = "settings.schema.json"
 [permissions]
 network = false
 scopes = ["tasks:write", "tasks:read", "events:read", "tasks:read"]
-max_autonomy = "edit"
+max_autonomy = "full"
 "#;
 
     const ESQUEMA: &str = r#"{"fields": [
@@ -864,7 +864,7 @@ actions = [{id="painel",label="Painel",location="screen",sidebar=true,badge=true
 
     #[test]
     fn tasks_write_sem_autonomia_fica_em_so_leitura() {
-        let manifesto = VALIDO.replace("max_autonomy = \"edit\"\n", "");
+        let manifesto = VALIDO.replace("max_autonomy = \"full\"\n", "");
         let tmp = tempfile::tempdir().unwrap();
         let dir = plugin_dir(tmp.path(), "workflow", &manifesto);
         assert_eq!(load(&dir, &known).unwrap().permissions.max_autonomy, Some(Autonomy::ReadOnly));
@@ -878,9 +878,7 @@ actions = [{id="painel",label="Painel",location="screen",sidebar=true,badge=true
 
     #[test]
     fn workflows_run_aceita_max_autonomy_e_cai_para_so_leitura_sem_ela() {
-        let com = VALIDO
-            .replace("\"tasks:write\", ", "\"workflows:run\", ")
-            .replace("max_autonomy = \"edit\"", "max_autonomy = \"full\"");
+        let com = VALIDO.replace("\"tasks:write\", ", "\"workflows:run\", ");
         let tmp = tempfile::tempdir().unwrap();
         let dir = plugin_dir(tmp.path(), "workflow", &com);
         assert_eq!(load(&dir, &known).unwrap().permissions.max_autonomy, Some(Autonomy::Full));

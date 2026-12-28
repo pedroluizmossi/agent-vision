@@ -130,7 +130,7 @@ mod tests {
             .unwrap();
         let follower = spawn_task_failures(manager.clone());
         let spec: av_core::TaskSpec = serde_json::from_value(serde_json::json!({
-            "agent": "claude_code", "prompt": "oi", "cwd": project.path, "autonomy": "edit", "isolated": false
+            "agent": "claude_code", "prompt": "oi", "cwd": project.path, "autonomy": "full", "isolated": false
         }))
         .unwrap();
         let mut bus = manager.subscribe();

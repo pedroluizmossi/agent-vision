@@ -21,8 +21,6 @@ export type SystemField = {
   label?: string;
   name?: string;
   env?: readonly string[];
-  /** Nomes antigos que o daemon ainda aceita: só aparecem na linha quando estão definidos. */
-  oldEnv?: readonly string[];
   keywords?: string;
   /** Caminho dentro de `docs/`; sem ele vale o do grupo. */
   doc?: string;
@@ -100,7 +98,7 @@ export const SYSTEM_FIELDS: readonly SystemField[] = [
   f("sessions", "permissionTimeout", "permissionTimeout", "AV_PERMISSION_TIMEOUT_SECS", { keywords: "permissão ask aprovação", doc: "referencia/autonomia.md" }),
   f("sessions", "claudePlanTools", "claudePlanTools", "AV_CLAUDE_PLAN_TOOLS", { keywords: "plano plan" }),
   f("sessions", "agentPlan", "agentPlan", "AV_AGENT_PLAN", { keywords: "plano plan passos steps", doc: "guias/app/tarefa.md#plano-do-agent" }),
-  f("sessions", "conversationLinks", "conversationLinks", "AV_CONVERSATION_LINKS", { oldEnv: ["AV_GITHUB_LINKS"], keywords: "github pull request pr issue", doc: "guias/app/tarefa.md#prs-e-issues-da-conversa" }),
+  f("sessions", "conversationLinks", "conversationLinks", "AV_CONVERSATION_LINKS", { keywords: "github pull request pr issue", doc: "guias/app/tarefa.md#prs-e-issues-da-conversa" }),
   f("sessions", "agentQuestions", "agentQuestions", "AV_AGENT_QUESTIONS", { keywords: "perguntas questions", doc: "guias/app/tarefa.md#perguntas-do-agent" }),
   f("sessions", "panelFixes", "panelFixes", "AV_PANEL_FIXES", { keywords: "painel painéis panel spec", doc: "referencia/paineis.md" }),
   f("sessions", "toolOutput", "toolOutput", "AV_TOOL_OUTPUT_CHARS"),
@@ -128,7 +126,7 @@ export const SYSTEM_FIELDS: readonly SystemField[] = [
   f("automations", "workWatch", "workWatch", "AV_WORK_WATCH_SECS", { keywords: "work items" }),
   f("automations", "botPrWatch", "botPrWatch", "AV_BOT_PR_WATCH_SECS", { keywords: "bots pr pull request" }),
   f("automations", "taskPrWatch", "taskPrWatch", "AV_TASK_PR_WATCH_SECS", { keywords: "pull request pr" }),
-  f("automations", "repoStatusCache", "repoStatusCache", "AV_REPO_STATUS_SECS", { oldEnv: ["AV_GITHUB_STATUS_SECS"], keywords: "github cache" }),
+  f("automations", "repoStatusCache", "repoStatusCache", "AV_REPO_STATUS_SECS", { keywords: "github cache" }),
 
   f("benchmarks", "benchmarks", "benchmarks", ["AV_BENCHMARKS_TTL_HOURS"], {
     keywords: "artificial analysis", saved: true, doc: `${ENV}#programas-externos`,
@@ -162,18 +160,13 @@ export type FieldOrigin = "env" | "default" | "saved" | "app";
 
 /**
  * De onde vem o valor, quando dá para dizer com segurança: `env` (alguma variável da linha está definida),
- * `default` (nenhuma está, e o valor não sai de configuração salva) ou `undefined` (não se sabe: daemon
- * antigo sem `env_set`, linha sem variável ou com configuração salva no app).
+ * `default` (nenhuma está, e o valor não sai de configuração salva) ou `undefined` (linha sem variável ou com
+ * configuração salva no app).
  */
 export function fieldOrigin(field: SystemField, envSet: readonly string[] | undefined): FieldOrigin | undefined {
   if (!field.env?.length || !envSet) return field.saved ? "saved" : undefined;
-  if ([...field.env, ...(field.oldEnv ?? [])].some((name) => envSet.includes(name))) return "env";
+  if (field.env.some((name) => envSet.includes(name))) return "env";
   return field.saved ? "saved" : "default";
-}
-
-/** As variáveis que a linha mostra: a antiga só quando está definida, para quem a usa saber de onde vem o valor. */
-export function shownEnv(field: SystemField, envSet: readonly string[] | undefined): readonly string[] {
-  return [...(field.env ?? []), ...(field.oldEnv ?? []).filter((name) => envSet?.includes(name))];
 }
 
 /** As linhas que a busca acha: rótulo, variável, palavras-chave e o nome do grupo. Mesma regra da central. */
@@ -182,6 +175,6 @@ export function searchSystemFields(query: string, t: TFunction): SystemField[] {
   if (words.length === 0) return [];
   return SYSTEM_FIELDS.filter((field) =>
     matchesWords(words, normalizeSearch([
-      fieldLabel(field, t), field.env?.join(" ") ?? "", field.oldEnv?.join(" ") ?? "", field.keywords ?? "", t(`settings.system.group.${field.group}`),
+      fieldLabel(field, t), field.env?.join(" ") ?? "", field.keywords ?? "", t(`settings.system.group.${field.group}`),
     ].join(" "))));
 }

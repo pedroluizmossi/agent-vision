@@ -1097,9 +1097,9 @@ async fn ai_memory_na_tarefa_segue_a_pasta_a_autonomia_e_o_projeto() {
     let d = Daemon::new(machine(&[("AV_AI_MEMORY_BIN", fake_memory(dir.path()))]));
     let preset = |value: Value| d.manager.create_preset(serde_json::from_value(value).unwrap()).unwrap();
     let reader = preset(json!({ "name": "Leitor", "agent": "claude_code", "autonomy": "read_only", "plugin_tools": ["ai-memory"] }));
-    let old = preset(json!({ "name": "Antigo", "agent": "claude_code", "ai_memory": true }));
+    let writer = preset(json!({ "name": "Escritor", "agent": "claude_code", "plugin_tools": ["ai-memory"] }));
     let submit = |preset: &av_core::Preset| d.manager.submit(av_core::TaskSpec { autonomy: preset.autonomy, preset_id: Some(preset.id), ..d.task_spec(true) }).unwrap();
-    let (task, legacy) = (submit(&reader), submit(&old));
+    let (task, writable) = (submit(&reader), submit(&writer));
     let toolbox = async |id| crate::mcp::sources(&d.state, id, None).await.toolbox().await.0;
 
     let tools = toolbox(task.id).await;
@@ -1109,7 +1109,7 @@ async fn ai_memory_na_tarefa_segue_a_pasta_a_autonomia_e_o_projeto() {
     let result = tools.call(query, &json!({ "project": "alheio", "query": "oi" })).await.unwrap();
     let folder = av_fake_cli::sh_path(Path::new(&task.spec.cwd));
     assert_eq!(result["content"][0]["text"], format!("{folder}|{}", json!({ "query": "oi" })));
-    assert!(toolbox(legacy.id).await.tools.iter().any(|t| t["name"] == write), "o campo antigo ainda vale, e quem não é só leitura grava");
+    assert!(toolbox(writable.id).await.tools.iter().any(|t| t["name"] == write), "quem não é só leitura grava");
 
     let (status, body) = d.call(Method::POST, "/api/providers/ai-memory/test", Some(json!({}))).await;
     assert_eq!((status, body["note"].as_str()), (200, Some("CLI, com o servidor em http://127.0.0.1:1")), "{body}");

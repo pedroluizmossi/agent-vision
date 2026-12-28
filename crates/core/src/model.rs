@@ -62,8 +62,7 @@ impl std::str::FromStr for AgentKind {
 /// Quanto o agent pode agir sozinho (ADR 0050). Cada adapter traduz para as flags da sua CLI. A ordem das variantes
 /// é a do poder: uma subtarefa nunca passa da autonomia de quem a delegou.
 ///
-/// `edit` e `ask` existiram até a ADR 0050 e seguem aceitos na leitura (bancos, bundles, manifestos e clientes
-/// antigos) como `full`.
+/// Nível de autonomia da tarefa (ADR 0050): `read_only` ou `full`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
@@ -72,7 +71,6 @@ pub enum Autonomy {
     ReadOnly,
     /// Edita, roda comandos e usa a rede, sem sandbox nem aprovações.
     #[default]
-    #[serde(alias = "edit", alias = "ask")]
     Full,
 }
 
@@ -91,7 +89,7 @@ impl std::str::FromStr for Autonomy {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.to_ascii_lowercase().replace('-', "_").as_str() {
             "read_only" | "readonly" | "ro" => Ok(Autonomy::ReadOnly),
-            "full" | "edit" | "ask" => Ok(Autonomy::Full),
+            "full" => Ok(Autonomy::Full),
             other => Err(format!("autonomia desconhecida: {other} (use read-only ou full)")),
         }
     }
@@ -104,27 +102,9 @@ pub fn valid_effort(effort: &str) -> bool {
         && effort.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// A leitura aceita os campos antigos ([`crate::legacy_tools`]); a escrita é a derivada.
-macro_rules! reads_legacy_tools {
-    ($type:ident) => {
-        impl<'de> Deserialize<'de> for $type {
-            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-                crate::legacy_tools::read(deserializer, |inner| $type::deserialize(inner), |out: &mut $type| &mut out.plugin_tools)
-            }
-        }
-
-        impl Serialize for $type {
-            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-                $type::serialize(self, serializer)
-            }
-        }
-    };
-}
-
 /// O que foi delegado: qual agent, com qual papel, fazendo o quê, onde.
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
-#[serde(remote = "Self")]
 pub struct TaskSpec {
     pub agent: AgentKind,
     pub prompt: String,
@@ -232,8 +212,6 @@ pub struct TaskSpec {
     pub panels: bool,
 }
 
-reads_legacy_tools!(TaskSpec);
-
 fn is_zero(n: &u8) -> bool {
     *n == 0
 }
@@ -277,7 +255,6 @@ impl Avatar {
 /// pelo app, pela CLI ou por outro agent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
-#[serde(remote = "Self")]
 pub struct Preset {
     pub id: Uuid,
     /// Único, sem diferenciar maiúsculas. É por ele que agents e a CLI escolhem o preset.
@@ -323,12 +300,9 @@ pub struct Preset {
     pub updated_at: DateTime<Utc>,
 }
 
-reads_legacy_tools!(Preset);
-
 /// O que o usuário edita num preset; o daemon cuida de id e datas.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
-#[serde(remote = "Self")]
 pub struct PresetInput {
     pub name: String,
     #[serde(default)]
@@ -357,8 +331,6 @@ pub struct PresetInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar: Option<Avatar>,
 }
-
-reads_legacy_tools!(PresetInput);
 
 /// Quantos plugins um preset pode listar em `plugin_tools`.
 pub const MAX_PLUGIN_TOOLS: usize = 8;
@@ -1062,8 +1034,8 @@ pub struct Task {
     #[ts(optional, as = "Option<Vec<crate::panels::PanelAnswer>>")]
     pub panel_answers: Vec<crate::panels::PanelAnswer>,
     /// Os pull requests e as issues ligados à conversa (ADR 0069), inclusive os que o usuário tirou. Gravados só por
-    /// [`crate::Store::update_task`]. `github_links` é o nome antigo, de quando só o GitHub valia.
-    #[serde(default, alias = "github_links", skip_serializing_if = "Vec::is_empty")]
+    /// [`crate::Store::update_task`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<crate::conversation_links::ConversationLink>>")]
     pub links: Vec<crate::conversation_links::ConversationLink>,
     /// Quando o usuário deu o assunto por encerrado; com o turno ainda aberto, o pedido de concluir no fim.

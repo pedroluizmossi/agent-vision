@@ -278,7 +278,7 @@ async fn autonomia_no_teto_e_trava_contra_laco() {
         serde_json::from_value(serde_json::json!({ "name": "solto", "agent": "claude_code", "autonomy": "full" })).unwrap();
     s.mgr.create_preset(preset).unwrap();
     let ask: crate::model::PresetInput =
-        serde_json::from_value(serde_json::json!({ "name": "pergunta", "agent": "claude_code", "autonomy": "ask" })).unwrap();
+        serde_json::from_value(serde_json::json!({ "name": "pergunta", "agent": "claude_code", "autonomy": "full" })).unwrap();
     s.mgr.create_preset(ask).unwrap();
     s.global(
         "teto",

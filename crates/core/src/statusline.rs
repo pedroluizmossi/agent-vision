@@ -154,14 +154,6 @@ fn backup_path(dir: &Path, settings: &Path) -> std::path::PathBuf {
     dir.join("statusline-backup").join(format!("{:016x}.json", crate::comms::fnv(&settings.to_string_lossy())))
 }
 
-/// O nome que as versões anteriores usavam, para achar a cópia de uma instalação antiga.
-fn legacy_backup_path(dir: &Path, settings: &Path) -> std::path::PathBuf {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    settings.hash(&mut hasher);
-    dir.join("statusline-backup").join(format!("{:016x}.json", hasher.finish()))
-}
-
 /// O comando aponta para o script do av?
 #[cfg(not(windows))]
 fn is_ours(command: &str, dir: &Path) -> bool {
@@ -277,10 +269,7 @@ pub fn remove(home: &Path, dir: &Path) -> anyhow::Result<()> {
     if !ours {
         return Ok(());
     }
-    let backup = [backup_path(dir, &path), legacy_backup_path(dir, &path)]
-        .into_iter()
-        .find(|p| p.is_file())
-        .unwrap_or_else(|| backup_path(dir, &path));
+    let backup = backup_path(dir, &path);
     let previous = std::fs::read_to_string(&backup)
         .ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
@@ -389,9 +378,6 @@ mod instalacao {
         assert_eq!(read[&(AgentKind::ClaudeCode, Some("claude-work".to_owned()))].limits[0].used_percent, Some(33.0));
         assert!(last_reading(&dir, "claude-work").is_some());
 
-        // Cópia de uma instalação antiga (o nome com o hash de antes) ainda é achada ao desfazer.
-        let settings_file = settings_path(&home);
-        std::fs::rename(backup_path(&dir, &settings_file), legacy_backup_path(&dir, &settings_file)).unwrap();
         remove(&home, &dir).unwrap();
         assert_eq!(std::fs::read_to_string(home.join("settings.json")).unwrap(), serde_json::to_string_pretty(&serde_json::from_str::<Value>(original).unwrap()).unwrap() + "\n");
         assert_eq!(state(&home, &dir), StatuslineState::Other);

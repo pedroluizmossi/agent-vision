@@ -97,7 +97,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"'"$result"
 
     pub fn spec(&self, prompt: &str) -> TaskSpec {
         serde_json::from_value(serde_json::json!({
-            "agent": "claude_code", "prompt": prompt, "cwd": self.dir.path().join("cwd"), "autonomy": "edit",
+            "agent": "claude_code", "prompt": prompt, "cwd": self.dir.path().join("cwd"), "autonomy": "full",
         }))
         .unwrap()
     }

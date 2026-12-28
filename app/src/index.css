@@ -85,10 +85,6 @@
   --kind-other: var(--ui-muted-foreground);
   --kind: var(--kind-other);
 
-  /* Nomes antigos, mantidos para quem ainda usa text-claude/text-codex. */
-  --claude: var(--brand-anthropic);
-  --codex: var(--brand-openai);
-
   --av-accent-neutral: var(--ui-foreground);
   --av-accent-indigo: light-dark(oklch(0.5 0.19 275), oklch(0.74 0.14 275));
   --av-accent-blue: light-dark(oklch(0.5 0.17 255), oklch(0.74 0.13 250));
@@ -1142,8 +1138,6 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
   --color-review: var(--review);
   --color-queued: var(--queued);
   --color-preparing: var(--preparing);
-  --color-claude: var(--claude);
-  --color-codex: var(--codex);
   --color-brand: var(--brand);
   --color-kind: var(--kind);
   --color-on-chat: var(--av-on-chat);

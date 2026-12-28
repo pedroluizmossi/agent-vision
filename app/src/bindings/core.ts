@@ -278,8 +278,7 @@ mime: string, };
  * Quanto o agent pode agir sozinho (ADR 0050). Cada adapter traduz para as flags da sua CLI. A ordem das variantes
  * é a do poder: uma subtarefa nunca passa da autonomia de quem a delegou.
  *
- * `edit` e `ask` existiram até a ADR 0050 e seguem aceitos na leitura (bancos, bundles, manifestos e clientes
- * antigos) como `full`.
+ * Nível de autonomia da tarefa (ADR 0050): `read_only` ou `full`.
  */
 export type Autonomy = "read_only" | "full";
 
@@ -3037,7 +3036,7 @@ questions?: Array<AgentQuestion>,
 panel_answers?: Array<PanelAnswer>, 
 /**
  * Os pull requests e as issues ligados à conversa (ADR 0069), inclusive os que o usuário tirou. Gravados só por
- * [`crate::Store::update_task`]. `github_links` é o nome antigo, de quando só o GitHub valia.
+ * [`crate::Store::update_task`].
  */
 links?: Array<ConversationLink>, 
 /**

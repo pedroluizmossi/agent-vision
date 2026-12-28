@@ -524,7 +524,7 @@ pub struct Limits {
     /// Ao subir, continua sozinho as tarefas do usuário que o reinício interrompeu (`AV_RESUME_INTERRUPTED`).
     #[serde(default)]
     pub resume_interrupted: bool,
-    /// Validade do estado remoto dos repositórios (`AV_REPO_STATUS_SECS`, em segundos; antes, `AV_GITHUB_STATUS_SECS`).
+    /// Validade do estado remoto dos repositórios (`AV_REPO_STATUS_SECS`, em segundos).
     pub repo_status_secs: u64,
     /// Processos vivos do Claude Code abertos ao mesmo tempo (`AV_LIVE_SESSIONS`, ADR 0028); `0` volta ao
     /// processo por turno. `Limits::default()`, o dos testes, deixa desligada: as CLIs falsas que não falam o
@@ -586,13 +586,6 @@ impl Default for Limits {
     }
 }
 
-/// O valor de uma variável que mudou de nome: o antigo continua aceito, e com os dois definidos vale o novo.
-/// Vazia vale como ausente.
-fn renamed_var(get: impl Fn(&str) -> Option<String>, name: &str, old: &str) -> Option<String> {
-    let set = |name: &str| get(name).filter(|v| !v.trim().is_empty());
-    set(name).or_else(|| set(old))
-}
-
 impl Limits {
     pub fn from_env() -> Self {
         Self::from_vars(|name| std::env::var(name).ok())
@@ -625,7 +618,7 @@ impl Limits {
             prune_days: parse::<u32>(get("AV_PRUNE_DAYS")).filter(|d| *d > 0),
             resume_interrupted: get("AV_RESUME_INTERRUPTED")
                 .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on")),
-            repo_status_secs: parse(renamed_var(&get, "AV_REPO_STATUS_SECS", "AV_GITHUB_STATUS_SECS")).unwrap_or(default.repo_status_secs),
+            repo_status_secs: parse(get("AV_REPO_STATUS_SECS")).unwrap_or(default.repo_status_secs),
             live_sessions: parse(get("AV_LIVE_SESSIONS")).unwrap_or(LIVE_SESSIONS),
             // Com 0 o processo fecharia no fim de todo turno: o mínimo é 1 s.
             live_idle_secs: parse(get("AV_LIVE_IDLE_SECS")).unwrap_or(default.live_idle_secs).max(1),

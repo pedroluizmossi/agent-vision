@@ -279,7 +279,7 @@ impl Live {
 
     fn spec(&self, prompt: &str) -> TaskSpec {
         serde_json::from_value(serde_json::json!({
-            "agent": "claude_code", "prompt": prompt, "cwd": self.dir.path().join("cwd"), "autonomy": "edit",
+            "agent": "claude_code", "prompt": prompt, "cwd": self.dir.path().join("cwd"), "autonomy": "full",
         }))
         .unwrap()
     }
@@ -1337,7 +1337,7 @@ async fn fumaca_com_o_claude_code_real() {
     let mgr = Manager::with_limits(Store::in_memory().unwrap(), bins, limits(1)).unwrap();
     let spec: TaskSpec = serde_json::from_value(serde_json::json!({
         "agent": "claude_code", "prompt": "Responda só com a palavra: um", "cwd": dir.path(),
-        "autonomy": "edit", "model": "haiku",
+        "autonomy": "full", "model": "haiku",
     }))
     .unwrap();
     let id = mgr.submit(spec).unwrap().id;
@@ -1454,7 +1454,7 @@ done"#,
     mgr.set_agy_bridge(cli);
 
     let spec: TaskSpec = serde_json::from_value(serde_json::json!({
-        "agent": "agy", "prompt": "oi", "cwd": dir.path(), "autonomy": "edit",
+        "agent": "agy", "prompt": "oi", "cwd": dir.path(), "autonomy": "full",
     })).unwrap();
     let id = mgr.submit(spec).unwrap().id;
     let first = until(&mgr, id, |t| t.status == TaskStatus::Completed && t.turns == 1).await;
@@ -1565,7 +1565,7 @@ done"#,
     let mgr = Manager::with_limits(Store::in_memory().unwrap(), bins, limits).unwrap();
 
     let spec: TaskSpec = serde_json::from_value(serde_json::json!({
-        "agent": "omp", "prompt": "um", "cwd": dir.path(), "autonomy": "edit",
+        "agent": "omp", "prompt": "um", "cwd": dir.path(), "autonomy": "full",
     })).unwrap();
     let id = mgr.submit(spec).unwrap().id;
     let first = until(&mgr, id, |t| t.status == TaskStatus::Completed && t.turns == 1).await;
@@ -1623,7 +1623,7 @@ done"#,
     let mgr = Manager::with_limits(Store::in_memory().unwrap(), bins, limits).unwrap();
 
     let spec: TaskSpec = serde_json::from_value(serde_json::json!({
-        "agent": "codex", "prompt": "um", "cwd": dir.path(), "autonomy": "edit",
+        "agent": "codex", "prompt": "um", "cwd": dir.path(), "autonomy": "full",
     })).unwrap();
     let id = mgr.submit(spec).unwrap().id;
     let first = until(&mgr, id, |t| t.status == TaskStatus::Completed && t.turns == 1).await;

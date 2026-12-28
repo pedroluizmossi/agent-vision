@@ -243,11 +243,11 @@ test("agendamento de tarefa com preset apagado avisa que o preset sumiu e que ro
   expect(warning.className).toContain("text-cancelled");
 });
 
-test("cartão com os gatilhos todos desligados diz isso, e um resumo sem `recent` (daemon antigo) não quebra a lista", async () => {
+test("cartão com os gatilhos todos desligados diz isso e não mostra execuções recentes vazias", async () => {
   const off: Bot = { ...bot, id: "b3", name: "Parado", triggers: [{ id: "t9", event: "pull_opened", enabled: false, action: "run", prompt: "" }] };
   setupDaemon({ bots: [off], list: [] });
   vi.spyOn(api, "botSummaries").mockResolvedValue([
-    { bot: off, running: 0, last_run: null, next_schedule: null } as unknown as BotSummary,
+    { bot: off, running: 0, last_run: null, next_schedule: null, recent: [] },
   ]);
   renderApp("/bots");
   const card = within(await screen.findByRole("listitem", { name: "Parado" }));

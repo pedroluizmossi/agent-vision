@@ -1272,7 +1272,7 @@ mod tests {
             };
             // `assistant.*` é o que faz de uma tarefa a conversa do assistente (ADR 0039), e `orchestration.*`, a orquestração direta.
             for meta in [json!({ "bot.terminal": "x" }), json!({ "schedule.id": "x" }), json!({ "workflow-run.worktree": "x" }), json!({ "assistant.role": "conversation" }), json!({ "assistant.level": "full" }), json!({ "orchestration.role": "direct" })] {
-                let body = json!({ "agent": "claude_code", "prompt": "x", "cwd": projeto, "autonomy": "edit",
+                let body = json!({ "agent": "claude_code", "prompt": "x", "cwd": projeto, "autonomy": "full",
                     "start_at": (chrono::Utc::now() + chrono::Duration::days(1)).to_rfc3339(), "meta": meta });
                 let params = json!({ "method": "POST", "path": "/api/tasks", "body": body });
                 let r = bridge::call(app.clone(), caller.clone(), params, bridge::Limits::default()).await.unwrap();

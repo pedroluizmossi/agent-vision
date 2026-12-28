@@ -980,8 +980,8 @@ mod tests {
             }
         };
         d.send(json!({ "jsonrpc": "2.0", "id": api["id"], "result": { "status": 200, "body": {} } }));
-        let reply = d.request(2, "tools/call", json!({ "name": "x", "arguments": {}, "context": { "autonomy": "edit" } }));
-        assert_eq!(reply["result"]["content"][0]["text"], "edit", "{reply}");
+        let reply = d.request(2, "tools/call", json!({ "name": "x", "arguments": {}, "context": { "autonomy": "full" } }));
+        assert_eq!(reply["result"]["content"][0]["text"], "full", "{reply}");
         let reply = d.request(3, "work_items/list", json!({ "project": { "id": "p", "path": "/p", "name": "p" }, "config": { "board": "b" }, "query": null }));
         assert_eq!(reply["result"]["items"][0]["title"], "b", "{reply}");
         let reply = d.request(4, "shutdown", json!({}));
