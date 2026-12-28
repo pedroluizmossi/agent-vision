@@ -19,6 +19,9 @@ describe("permissionPreview", () => {
       .toEqual({ kind: "edit", path: "/p/a.ts", diff: "-a\n+b", edits: 1, added: 1, removed: 1, cut: false });
     expect(permissionPreview("MultiEdit", { file_path: "/p/a.ts", edits: [{ old_string: "a", new_string: "b" }, { old_string: "", new_string: "c" }] }))
       .toMatchObject({ kind: "edit", diff: "-a\n+b\n…\n+c", edits: 2, added: 2, removed: 1 });
+    // A âncora de uma inserção não conta como mudança.
+    expect(permissionPreview("Edit", { file_path: "/p/a.ts", old_string: "a", new_string: "a\nb" }))
+      .toMatchObject({ diff: " a\n+b", added: 1, removed: 0 });
   });
 
   test("as edições do Oh My Pi e a lista do Codex também viram prévia", () => {

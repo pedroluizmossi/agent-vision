@@ -81,7 +81,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   const imagesInside = imagesAt === "inside";
   const imageProps = (id: string) => ({ images: toolImages[id], taskId, imagesInside });
   const diffsInside = diffsAt === "inside";
-  // À vista, abaixo da ferramenta (ou do bloco em que ela entrou): o diff de uma edição e as imagens.
+  // À vista, abaixo da ferramenta (ou do bloco em que ela entrou): a linha de cada edição, que abre o diff, e as imagens.
   const pictures = (id: string, key: string, tool?: string, call?: ToolCall) => {
     const images = toolImages[id];
     const shown = !imagesInside && taskId && images?.length
@@ -90,7 +90,7 @@ export const AssistantMessage = memo(function AssistantMessage({
     // A edição que falhou não mudou nada: fica só dentro da ferramenta. A lista de arquivos de um `file_change`
     // também: o resumo do turno já junta os arquivos, e repetir "Mudou 1 arquivo" a cada edição só polui.
     const preview = call && !diffsInside && results.get(id)?.state !== "error" ? permissionPreview(call.name, call.input, TRANSCRIPT_LINES) : null;
-    const edit = preview && isEditPreview(preview) && preview.kind !== "files" ? <ToolEdit key={`edit-${key}`} preview={preview} /> : undefined;
+    const edit = preview && isEditPreview(preview) && preview.kind !== "files" ? <ToolEdit key={`edit-${key}`} preview={preview} collapsed /> : undefined;
     // O rascunho de serviço que o daemon conferiu (ADR 0032): o cartão leva ao diálogo preenchido.
     const done = results.get(id);
     const proposal = call && (taskId || folder) && isServiceProposal(call.name, call.input) && done?.state === "complete" ? proposalOf(typeof done.content === "string" ? done.content : undefined) : null;

@@ -68,7 +68,7 @@ Configurações → Conversa):
   abre numa aba nova. O app desktop no Linux desenha AVIF só se o WebKitGTK instalado tiver suporte; sem ele, a
   miniatura vira **Imagem indisponível** (o anexo, o cartão com o nome). Uma imagem de fora citada na resposta pode
   ser AVIF, nunca SVG (ver [Segurança](../../conceitos/seguranca.md#conteúdo-não-confiável)).
-  Uma edição ou um arquivo novo aparece como diff abaixo da ferramenta, também com o bloco fechado (ver
+  Uma edição ou um arquivo novo aparece numa linha recolhida abaixo da ferramenta, que abre o diff (ver
   [Chat](chat.md#no-campo-da-conversa); **Edições do agent** em Configurações → Conversa o põe só dentro dela).
   Um arquivo que o agent cita como link na resposta (`[mod.rs](file:///C:/projeto/src/mod.rs#L42)`, `src/mod.rs:42`) abre
   no editor da tarefa, na linha citada, se estiver na pasta dela; de fora, fica só o nome, com o caminho na dica.

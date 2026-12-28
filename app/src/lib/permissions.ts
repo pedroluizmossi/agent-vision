@@ -1,5 +1,6 @@
 import type { PermissionBy, PermissionSuggestion, ToolRule } from "@/api";
 import { toolSummary } from "@/lib/format";
+import { editDiff } from "@/lib/line-diff";
 import { codexFileChanges } from "@/lib/work-summary";
 
 /** Linhas de conteúdo que o cartão de um pedido mostra de uma escrita ou edição; o resto fica de fora. */
@@ -41,11 +42,6 @@ function firstLines(lines: string[], limit: number): { text: string; cut: boolea
   return { text: lines.slice(0, limit).join("\n"), cut: lines.length > limit };
 }
 
-const diffLines = (before: string, after: string) => [
-  ...(before ? before.split("\n").map((line) => `-${line}`) : []),
-  ...(after ? after.split("\n").map((line) => `+${line}`) : []),
-];
-
 /**
  * Lê a entrada da ferramenta: o comando de um Bash, o arquivo e o começo do conteúdo de um Write, as trocas de
  * um Edit; o resto vai como JSON. A entrada vem do modelo: nada aqui confia na forma dela.
@@ -68,11 +64,11 @@ export function permissionPreview(tool: string, input: unknown, limit = PREVIEW_
       ? Array.isArray(obj.edits) ? obj.edits.filter((e): e is Record<string, unknown> => e != null && typeof e === "object") : []
       : [obj];
     if (edits.length > 0) {
-      const pairs = edits.map((edit) => [text(edit.old_string) ?? text(edit.oldText) ?? "", text(edit.new_string) ?? text(edit.newText) ?? ""]);
-      const lines = pairs.flatMap(([before, after], i) => [...(i > 0 ? ["…"] : []), ...diffLines(before!, after!)]);
+      const diffs = edits.map(editDiff);
+      const lines = diffs.flatMap((diff, i) => [...(i > 0 ? ["…"] : []), ...diff.lines]);
       const { text: diff, cut } = firstLines(lines, limit);
-      const removed = lines.filter((line) => line.startsWith("-")).length;
-      const added = lines.filter((line) => line.startsWith("+")).length;
+      const removed = diffs.reduce((sum, diff) => sum + diff.removed, 0);
+      const added = diffs.reduce((sum, diff) => sum + diff.added, 0);
       return { kind: "edit", path, diff, edits: edits.length, added, removed, cut };
     }
   }

@@ -484,7 +484,7 @@ test("o fim do turno diz quanto durou e quais arquivos mudaram, com as linhas a 
   expect(within(list).queryByText(/novo\.ts/)).toBeNull();
 });
 
-test("a edição aparece como diff à vista, com o bloco fechado, e a que falhou fica dentro da ferramenta", async () => {
+test("a edição aparece numa linha recolhida que abre o diff, e a que falhou fica dentro da ferramenta", async () => {
   const work = [
     { type: "user_message", text: "troque o título" },
     { type: "tool_call", id: "r1", name: "Read", input: { file_path: "/repo/src/titulo.ts" } },
@@ -499,10 +499,69 @@ test("a edição aparece como diff à vista, com o bloco fechado, e a que falhou
   renderTask(base);
 
   const edit = await screen.findByRole("region", { name: "Editou /repo/src/titulo.ts" });
-  expect(edit.textContent).toContain("+1");
-  expect(edit.textContent).toContain("titulo novo");
-  // O bloco das ferramentas segue fechado; a escrita que falhou não aparece fora dele.
+  const row = within(edit).getByRole("button", { name: /titulo\.ts/ });
+  expect(row.textContent).toContain("+1 −1");
+  expect(row.getAttribute("aria-expanded")).toBe("false");
+  expect(edit.textContent).not.toContain("titulo novo");
+  // O clique abre e fecha só o diff; o bloco das ferramentas segue fechado.
+  fireEvent.click(row);
+  await waitFor(() => expect(edit.textContent).toContain("titulo novo"));
+  expect(row.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByRole("button", { name: /editou 2 arquivos/ }).getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(row);
+  await waitFor(() => expect(edit.textContent).not.toContain("titulo novo"));
+  // A escrita que falhou não aparece fora da ferramenta.
   expect(screen.queryByRole("region", { name: "Escreveu /repo/src/novo.ts" })).toBeNull();
+});
+
+test("várias edições seguidas não abrem nenhum diff, e a contagem ignora a linha que serviu de âncora", async () => {
+  const work = [
+    { type: "user_message", text: "insira as linhas" },
+    { type: "tool_call", id: "repl", name: "REPL", input: { code: "await edit(...)" } },
+    ...[1, 2, 3].flatMap((n) => [
+      { type: "tool_call", id: `e${n}`, name: "Edit", input: { file_path: "/repo/src/a.ts", old_string: `ancora ${n}`, new_string: `ancora ${n}\nnova ${n}` } },
+      { type: "tool_result", id: `e${n}`, output: "", is_error: false },
+    ]),
+    { type: "tool_result", id: "repl", output: "ok", is_error: false },
+    { type: "message", text: "Pronto." },
+  ].map((e, i) => ({ ...e, task_id: base.id, seq: i + 1, ts: "2026-11-24T00:00:01Z" }) as TaskEvent);
+  vi.spyOn(api, "events").mockResolvedValue(work);
+  renderTask(base);
+
+  const edits = await screen.findAllByRole("region", { name: "Editou /repo/src/a.ts" });
+  expect(edits).toHaveLength(3);
+  const rows = edits.map((edit) => within(edit).getByRole("button", { name: /a\.ts/ }));
+  expect(rows.map((row) => row.getAttribute("aria-expanded"))).toEqual(["false", "false", "false"]);
+  expect(rows.map((row) => row.textContent)).toEqual(Array(3).fill(expect.stringContaining("+1 −0")));
+  expect(screen.queryByText(/nova \d/)).toBeNull();
+
+  // Um botão nativo recebe o foco, e o Enter do navegador vira um clique sem ponteiro: abre só a edição escolhida.
+  expect(rows[1]!.tagName).toBe("BUTTON");
+  rows[1]!.focus();
+  expect(document.activeElement).toBe(rows[1]);
+  fireEvent.click(document.activeElement!, { detail: 0 });
+  await waitFor(() => expect(edits[1]!.textContent).toContain("nova 2"));
+  expect(rows.map((row) => row.getAttribute("aria-expanded"))).toEqual(["false", "true", "false"]);
+});
+
+test("com a preferência Dentro da ferramenta, a edição não ganha linha própria e o diff abre com a chamada", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", toolDiffs: "inside" }));
+  const work = [
+    { type: "user_message", text: "troque o título" },
+    { type: "tool_call", id: "e1", name: "Edit", input: { file_path: "/repo/src/titulo.ts", old_string: "titulo antigo", new_string: "titulo novo" } },
+    { type: "tool_result", id: "e1", output: "ok", is_error: false },
+    { type: "message", text: "Pronto." },
+  ].map((e, i) => ({ ...e, task_id: base.id, seq: i + 1, ts: "2026-11-24T00:00:01Z" }) as TaskEvent);
+  vi.spyOn(api, "events").mockResolvedValue(work);
+  renderTask(base);
+
+  const call = await screen.findByRole("button", { name: /^Edit/ });
+  expect(screen.queryByRole("region", { name: "Editou /repo/src/titulo.ts" })).toBeNull();
+  fireEvent.click(call);
+  const edit = await screen.findByRole("region", { name: "Editou /repo/src/titulo.ts" });
+  expect(edit.textContent).toContain("titulo novo");
+  // Aberta a ferramenta, o diff já está à vista, sem outra linha para abrir.
+  expect(within(edit).queryByRole("button", { expanded: false })).toBeNull();
 });
 
 test("o detalhe da conversa esconde ou mostra o raciocínio e as linhas técnicas, e vale para as próximas", async () => {

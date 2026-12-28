@@ -41,10 +41,13 @@ Três defeitos nas listas também apareceram:
   `chat_kind=panel`, `roots=true`; a da lateral pede também o `project`, e o cache dela é relido quando um chat novo
   aparece (só o daemon sabe de qual projeto ele é, por causa dos projetos aninhados).
 - **A subtarefa herda a marca e a origem do pai** (`Manager::delegate`), e `promote_chat` tira a marca da árvore.
-- **O diff fica à vista na conversa**: Edit, MultiEdit e Write (e o `edit`/`write` do Oh My Pi) viram diff abaixo
-  da ferramenta, mesmo com o bloco fechado, como as imagens ([0029](0029-imagens-das-ferramentas.md)); o
-  `file_change` do Codex vira a lista de arquivos. A prévia é a do cartão de aprovação (`permissionPreview`), com o
-  limite de linhas da conversa. A preferência **Edições do agent** o põe só dentro da ferramenta.
+- **Cada edição fica à vista na conversa, com o diff recolhido** (2026-12-28; antes, o diff vinha aberto): Edit,
+  MultiEdit e Write (e o `edit`/`write` do Oh My Pi) viram uma linha abaixo da ferramenta, mesmo com o bloco fechado,
+  com o arquivo e as linhas a mais e a menos. A linha abre o diff. Aberto por padrão, ele enchia a tela quando o agent
+  fazia várias edições seguidas, o comum no Code Mode do Claude Code. O `file_change` do Codex vira a lista de arquivos.
+  A prévia é a do cartão de aprovação (`permissionPreview`), com o limite de linhas da conversa. O diff compara as linhas
+  do trecho: as iguais são contexto e não entram na contagem. A preferência **Edições do agent** o põe só dentro da
+  ferramenta.
 - **Os comandos de barra vêm da CLI.** O `system/init` do Claude Code traz `slash_commands` (embutidos, do projeto e
   skills) e, à parte, `terminal_slash_commands` (só da TUI). O adapter guarda os primeiros em
   `SessionStarted.commands`, sem os internos (`__`), e o campo da conversa os oferece ao digitar `/` no campo vazio.

@@ -183,8 +183,9 @@ tarefa** leva a árvore inteira para a lista de tarefas.
 - **Alt+M** alterna a próxima mensagem entre **Total** e **Somente leitura**, como o Shift+Tab do
   Claude Code (o Shift+Tab continua voltando o foco). O
   atalho muda em Configurações → Atalhos.
-- Cada edição do agent aparece como diff abaixo da ferramenta, mesmo com o bloco fechado: o arquivo, as linhas a
-  mais e a menos e o trecho trocado (ou o arquivo novo inteiro), com rolagem a partir de 400 linhas. A edição que
+- Cada edição do agent aparece numa linha recolhida abaixo da ferramenta, mesmo com o bloco fechado: o arquivo e as
+  linhas a mais e a menos. Clique nela, ou use Enter, para abrir e fechar o diff do trecho trocado (ou o arquivo novo),
+  com até 400 linhas. As linhas iguais dos dois lados aparecem como contexto e não entram na contagem. A edição que
   falhou fica dentro da ferramenta. **Edições do agent**, em Configurações → Conversa, põe o diff só dentro da
   ferramenta. No fim do turno (na sessão local, no fim de cada resposta), um único **Mudou N arquivos**, recolhido,
   junta todos os arquivos do turno com o total de linhas a mais e a menos; aberto, lista cada arquivo com o caminho

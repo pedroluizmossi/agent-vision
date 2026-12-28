@@ -69,6 +69,13 @@ test("as mudanças do turno somam linhas por arquivo e ignoram chamadas que falh
   ])).toEqual([{ path: "d.md", added: 3, removed: 1, partial: true }]);
 });
 
+test("a linha que só serviu de âncora não entra na conta do turno", () => {
+  expect(fileChanges([
+    { name: "Edit", input: { file_path: "a.ts", old_string: "ancora", new_string: "ancora\nnova" }, failed: false },
+    { name: "MultiEdit", input: { file_path: "a.ts", edits: [{ old_string: "x\ny", new_string: "x\nz" }, null] }, failed: false },
+  ])).toEqual([{ path: "a.ts", added: 2, removed: 1 }]);
+});
+
 test("a conversa soma as edições de todos os turnos, sem as que falharam", () => {
   const messages = [
     { id: "a1", role: "assistant", parts: [

@@ -1,10 +1,13 @@
 // O que uma ferramenta de edição faz, em forma de ler: o diff de um Edit, o arquivo novo de um Write, a lista de
-// arquivos de um `file_change` do Codex. A conversa mostra isso à vista, e o cartão de aprovação também usa.
+// arquivos de um `file_change` do Codex. A conversa mostra isso numa linha recolhida ou dentro da ferramenta.
+import { useContext } from "react";
 import { useTranslation } from "react-i18next";
-import { FilePenIcon, FilePlusIcon, FilesIcon } from "lucide-react";
+import { ChevronRightIcon, FilePenIcon, FilePlusIcon, FilesIcon } from "lucide-react";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { count } from "@/lib/format";
 import { languageOf, type PermissionPreview } from "@/lib/permissions";
-import { sumFileChangeLines } from "@/lib/work-summary";
+import { changePath, sumFileChangeLines } from "@/lib/work-summary";
+import { ChangeRoots } from "./ChangedFiles";
 import { CodeBlock } from "./Content";
 import { FileLineCounts } from "./FileLineCounts";
 
@@ -28,9 +31,16 @@ export function FileList({ files }: { files: Extract<PermissionPreview, { kind: 
 export const isEditPreview = (preview: PermissionPreview): preview is Extract<PermissionPreview, { kind: "edit" | "write" | "files" }> =>
   preview.kind === "edit" || preview.kind === "write" || preview.kind === "files";
 
-/** Uma edição na conversa: o arquivo, as linhas a mais e a menos, e o diff (ou o conteúdo novo), com rolagem. */
-export function ToolEdit({ preview }: { preview: Extract<PermissionPreview, { kind: "edit" | "write" | "files" }> }) {
+/**
+ * Uma edição na conversa: o arquivo, as linhas a mais e a menos, e o diff (ou o conteúdo novo), com rolagem.
+ * `collapsed`: só a linha com o arquivo e os totais, que abre o diff.
+ */
+export function ToolEdit({ preview, collapsed = false }: {
+  preview: Extract<PermissionPreview, { kind: "edit" | "write" | "files" }>;
+  collapsed?: boolean;
+}) {
   const { t } = useTranslation();
+  const roots = useContext(ChangeRoots);
   if (preview.kind === "files") {
     return (
       <section aria-label={t("transcript.edit.files")} className="border-line flex flex-col gap-1.5 rounded-lg border px-3 py-2">
@@ -44,16 +54,20 @@ export function ToolEdit({ preview }: { preview: Extract<PermissionPreview, { ki
   }
   const write = preview.kind === "write";
   const title = t(write ? "transcript.edit.wrote" : "transcript.edit.edited", { path: preview.path });
-  return (
-    <section aria-label={title} className="flex flex-col gap-1">
-      <p className="text-muted-fg flex min-w-0 items-center gap-2 text-xs">
-        {write ? <FilePlusIcon aria-hidden className="size-3.5 shrink-0" /> : <FilePenIcon aria-hidden className="size-3.5 shrink-0" />}
-        <code className="text-fg/80 min-w-0 truncate font-mono" title={preview.path}>{preview.path}</code>
-        <span className="shrink-0 font-mono tabular-nums">
-          <span className="text-completed">+{count(write ? preview.lines : preview.added)}</span>
-          {!write && <> <span className="text-failed">−{count(preview.removed)}</span></>}
-        </span>
-      </p>
+  const head = (
+    <>
+      {write ? <FilePlusIcon aria-hidden className="size-3.5 shrink-0" /> : <FilePenIcon aria-hidden className="size-3.5 shrink-0" />}
+      <code className="text-fg/80 min-w-0 truncate font-mono" title={preview.path}>
+        {collapsed ? changePath(preview.path, roots) : preview.path}
+      </code>
+      <span className="shrink-0 font-mono tabular-nums">
+        <span className="text-completed">+{count(write ? preview.lines : preview.added)}</span>
+        {!write && <> <span className="text-failed">−{count(preview.removed)}</span></>}
+      </span>
+    </>
+  );
+  const body = (
+    <>
       <div className="max-h-80 overflow-auto rounded-lg">
         <CodeBlock
           label={title}
@@ -62,6 +76,27 @@ export function ToolEdit({ preview }: { preview: Extract<PermissionPreview, { ki
         />
       </div>
       {preview.cut && <p className="text-muted-fg text-xs">{t("transcript.edit.cut")}</p>}
+    </>
+  );
+  if (collapsed) {
+    return (
+      <section aria-label={title}>
+        <Collapsible>
+          <CollapsibleTrigger className="text-muted-fg hover:text-fg group flex h-auto min-h-6 max-w-full min-w-0 items-center gap-2 rounded-md border-0 bg-transparent px-0 py-0 text-start text-xs">
+            <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
+            {head}
+          </CollapsibleTrigger>
+          <CollapsiblePanel>
+            <div className="flex flex-col gap-1 pt-1">{body}</div>
+          </CollapsiblePanel>
+        </Collapsible>
+      </section>
+    );
+  }
+  return (
+    <section aria-label={title} className="flex flex-col gap-1">
+      <p className="text-muted-fg flex min-w-0 items-center gap-2 text-xs">{head}</p>
+      {body}
     </section>
   );
 }

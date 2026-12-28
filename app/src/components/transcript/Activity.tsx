@@ -86,7 +86,7 @@ export function ToolActivity({
   images?: ToolImage[];
   taskId?: string;
   imagesInside?: boolean;
-  /** O diff de uma edição aqui dentro; sem ele, a edição fica à vista abaixo e aqui só a saída. */
+  /** O diff de uma edição aqui dentro; sem ele, a linha da edição fica abaixo e aqui só a saída. */
   diffInside?: boolean;
 }) {
   const { t } = useTranslation();

@@ -1,4 +1,5 @@
 import type { UIMessage } from "@tanstack/ai";
+import { editDiff } from "./line-diff";
 import { isWindowsPath, pathDepth, relativeTo, trimPath } from "./paths";
 
 /**
@@ -108,19 +109,20 @@ export function sumFileChangeLines(changes: FileChange[]) {
 const lines = (text: unknown) => (typeof text === "string" && text !== "" ? text.split("\n").length : 0);
 
 /**
- * O que as chamadas de edição bem-sucedidas mudaram, por arquivo. As linhas são contadas pela entrada (o trecho
- * trocado no `Edit`, o conteúdo inteiro no `Write`): é uma estimativa, não o diff do git.
+ * O que as chamadas de edição bem-sucedidas mudaram, por arquivo. As linhas são contadas pela entrada (o diff do
+ * trecho trocado no `Edit`, o conteúdo inteiro no `Write`): é uma estimativa, não o diff do git.
  */
 export function fileChanges(calls: { name: string; input: unknown; failed: boolean }[]): FileChange[] {
   const byPath = new Map<string, FileChange>();
   for (const call of calls) {
     if (call.failed || workKind(call.name) !== "edit") continue;
     const input = (call.input ?? {}) as Record<string, unknown>;
-    const counted: [number, number] | null =
-      call.name === "Edit" || call.name === "edit" ? [lines(input.new_string ?? input.newText), lines(input.old_string ?? input.oldText)]
+    const edits = call.name === "Edit" || call.name === "edit" ? [input]
       : call.name === "MultiEdit" && Array.isArray(input.edits)
-        ? (input.edits as Record<string, unknown>[]).reduce<[number, number]>(
-          (sum, edit) => [sum[0] + lines(edit.new_string), sum[1] + lines(edit.old_string)], [0, 0])
+        ? input.edits.filter((edit): edit is Record<string, unknown> => edit != null && typeof edit === "object")
+      : null;
+    const counted: [number, number] | null =
+      edits ? edits.map(editDiff).reduce<[number, number]>((sum, diff) => [sum[0] + diff.added, sum[1] + diff.removed], [0, 0])
       : call.name === "Write" || call.name === "write" ? [lines(input.content), 0]
       : null;
     const files = call.name === "file_change" ? codexFileChanges(call.input)
