@@ -11,7 +11,22 @@ export const ASSISTANT_CONVERSATION = "conversation";
 export const ASSISTANT_LEVEL = "assistant.level";
 /** Valor do seletor de pasta do novo chat que abre o assistente, sem projeto. */
 export const ASSISTANT_FOLDER = "@assistant";
+/** O pedido de plano ao Assistente, de antes da orquestração direta. As conversas que já o têm continuam valendo. */
 export const PLAN_REQUEST = "assistant.coordinate";
+/** A meta que só o token mestre grava e que faz de um chat uma orquestração direta (ADR 0076). */
+export const ORCHESTRATION_ROLE = "orchestration.role";
+export const DIRECT_ORCHESTRATION = "direct";
+/** As ferramentas que registram um plano: a do Assistente e a da orquestração direta. */
+const PLAN_PROPOSE = "plan_propose";
+const PLAN_TOOLS = ["task_delegate", PLAN_PROPOSE];
+
+/** A conversa propõe o plano e o coordena ela mesma, sem um Assistente acima. */
+export const isDirectOrchestration = (task: Pick<Task, "meta" | "parent_id">) =>
+  !task.parent_id && task.meta?.[ORCHESTRATION_ROLE] === DIRECT_ORCHESTRATION;
+
+/** A orquestração direta ainda não tem plano aprovado: o daemon a mantém só leitura até lá. */
+export const awaitsPlan = (task: Pick<Task, "meta" | "parent_id" | "autonomy">) =>
+  isDirectOrchestration(task) && task.autonomy === "read_only";
 
 // Antes da marca persistente só o texto anexado pelo formulário identificava o pedido.
 const previousRequests = [
@@ -20,13 +35,14 @@ const previousRequests = [
 ];
 
 export function requestsPlan(task: Task) {
+  if (isDirectOrchestration(task)) return true;
   return !task.parent_id && isAssistantConversation(task) && (task.meta?.[PLAN_REQUEST] === "1"
     || previousRequests.some(suffix => task.prompt.trimEnd().endsWith(suffix)));
 }
 
 /** Os pedidos que propõem um plano ou delegam a execução de um. */
 const planActions = (actions: AssistantAction[]) =>
-  actions.filter(a => a.tool === "task_delegate" && a.arguments && typeof a.arguments === "object" && ("work_id" in a.arguments && !!a.arguments.work_id || "plan" in a.arguments && Array.isArray(a.arguments.plan) && a.arguments.plan.length > 0));
+  actions.filter(a => PLAN_TOOLS.includes(a.tool) && a.arguments && typeof a.arguments === "object" && ("work_id" in a.arguments && !!a.arguments.work_id || "plan" in a.arguments && Array.isArray(a.arguments.plan) && a.arguments.plan.length > 0));
 
 /** A conversa trata de um plano: pediu um, tem uma proposta ou o pôs em execução. */
 export const orchestrates = (task: Task, actions: AssistantAction[]) => requestsPlan(task) || planActions(actions).length > 0;
@@ -38,6 +54,15 @@ export function proposalPhase(task: Task, actions: AssistantAction[]) {
   if (task.status === "queued" || task.status === "running") return "preparing";
   return "missing";
 }
+
+/** As execuções que os planos aprovados nesta conversa abriram. Na orquestração direta é ela mesma. */
+export const planLeads = (actions: AssistantAction[]) => [...new Set(actions.flatMap((a) => {
+  if (!PLAN_TOOLS.includes(a.tool) || a.state !== "done" || !a.result) return [];
+  try {
+    const result = JSON.parse(a.result) as { id?: unknown; work_id?: unknown };
+    return result.work_id && typeof result.id === "string" ? [result.id] : [];
+  } catch { return []; }
+}))];
 
 export const ASSISTANT_KEY = ["assistant"] as const;
 export const assistantActionsKey = (taskId: string) => ["assistant-actions", taskId] as const;
@@ -53,9 +78,9 @@ export const isAssistantConversation = (task: Pick<Task, "meta" | "parent_id">) 
   return task.parent_id ? role === ASSISTANT_SCOPED : role === ASSISTANT_CONVERSATION;
 };
 
-/** A conversa mostra pedidos do assistente: os dela, ou os das conversas dele que ela abriu. */
+/** A conversa mostra pedidos: os dela (do assistente ou da orquestração direta), ou os das conversas dele que ela abriu. */
 export const showsAssistantActions = (task: Pick<Task, "meta" | "parent_id">) =>
-  isAssistantConversation(task) || task.meta?.[ASSISTANT_ASKED] != null;
+  isAssistantConversation(task) || isDirectOrchestration(task) || task.meta?.[ASSISTANT_ASKED] != null;
 
 /** O pedido de uma mensagem que começa com `@assistente` (ou `@assistant`); `null` se ela não chama o assistente. */
 export function assistantMention(text: string): string | null {
@@ -130,7 +155,7 @@ export function useDecideAssistantAction(taskId: string) {
         : api.decideAssistantAction(action.task_id, action.id, approve),
     onSuccess: (action: AssistantAction) => {
       qc.setQueryData<AssistantAction[]>(assistantActionsKey(taskId), (list) => list?.map((a) => (a.id === action.id ? action : a)));
-      if (action.tool === "task_delegate") void invalidatePlannedWork(qc);
+      if (PLAN_TOOLS.includes(action.tool)) void invalidatePlannedWork(qc);
     },
     // Pedido já respondido em outra janela, ou vencido: a lista diz como ficou.
     onSettled: () => invalidateAssistantActions(qc, taskId),
@@ -140,7 +165,7 @@ export function useDecideAssistantAction(taskId: string) {
 /** O pedido é a proposta de um plano: há itens para mostrar. */
 export function isPlanProposal(action: AssistantAction): boolean {
   const proposal = action.arguments as { plan?: unknown[] } | null;
-  return action.tool === "task_delegate" && !!proposal?.plan?.length;
+  return PLAN_TOOLS.includes(action.tool) && !!proposal?.plan?.length;
 }
 
 /** Quantas vezes o usuário editou a proposta: o daemon recusa quem responde a uma versão antiga. */

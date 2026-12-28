@@ -57,9 +57,10 @@ function Executors({ plan, parent }: { plan: PlanState; parent?: string }) {
  * O que o plano espera do usuário, antes de qualquer outra coisa do cartão: o que aconteceu, o que a decisão
  * destrava e a ação. A lista vem de `planDecisions`, que lê o que o daemon marcou como pendência.
  */
-function Needs({ plan, needs }: { plan: PlanState; needs: PlanDecision[] }) {
+function Needs({ plan, needs, own }: { plan: PlanState; needs: PlanDecision[]; own: boolean }) {
   const { t } = useTranslation();
-  const lead = plan.tasks[0]?.id;
+  // Na conversa que coordena, o link para a coordenação levaria a ela mesma.
+  const lead = own ? undefined : plan.tasks[0]?.id;
   const action = "shrink-0 text-primary underline";
   return (
     <section aria-label={t("orch.needs.title")} className="space-y-1.5 rounded-md border border-primary/40 bg-primary/5 p-2.5">
@@ -81,7 +82,8 @@ function Needs({ plan, needs }: { plan: PlanState; needs: PlanDecision[] }) {
                   : t(`orch.needs.then.${need.kind}`)}
               </p>
             </div>
-            {need.kind === "answer" ? <Link className={action} to="/tasks/$taskId" params={{ taskId: need.task }} search={s => s}>{t("orch.needs.do.answer")}</Link>
+            {need.kind === "answer" && own && need.lead ? null
+              : need.kind === "answer" ? <Link className={action} to="/tasks/$taskId" params={{ taskId: need.task }} search={s => s}>{t("orch.needs.do.answer")}</Link>
               : need.kind === "review" ? <WorkLink className={action} item={need.item}>{t("orch.needs.do.review")}</WorkLink>
               : need.kind === "accept" ? <WorkLink className={action} item={plan.lead}>{t("orch.needs.do.accept")}</WorkLink>
               : lead && <Link className={action} to="/tasks/$taskId" params={{ taskId: lead }} search={s => s}>{t("orch.run")}</Link>}
@@ -96,7 +98,7 @@ function Needs({ plan, needs }: { plan: PlanState; needs: PlanDecision[] }) {
  * O resumo da entrega quando o conjunto está pronto para o aceite, ou já aceito. Só números e registros do
  * daemon: tarefas, execuções, correções, revisões, a suíte, os arquivos e o custo. Nenhum texto de agent.
  */
-function Delivery({ plan }: { plan: PlanState }) {
+function Delivery({ plan, own }: { plan: PlanState; own: boolean }) {
   const { t } = useTranslation();
   const d = planDelivery(plan);
   const lead = plan.tasks[0];
@@ -132,12 +134,19 @@ function Delivery({ plan }: { plan: PlanState }) {
         })}
       </ul>
       <p className="text-muted-fg">{t("orch.delivery.hint")}</p>
-      {lead && <Link className="text-primary underline" to="/tasks/$taskId" params={{ taskId: lead.id }} search={s => s}>{t("orch.delivery.changes")}</Link>}
+      {lead && !own && <Link className="text-primary underline" to="/tasks/$taskId" params={{ taskId: lead.id }} search={s => s}>{t("orch.delivery.changes")}</Link>}
     </section>
   );
 }
 
-export function PlanPanel({ id, central = false }: { id: string; central?: boolean }) {
+export function PlanPanel({ id, central = false, own = false, changes = false }: {
+  id: string;
+  central?: boolean;
+  /** O painel está na conversa que coordena o plano. */
+  own?: boolean;
+  /** Mostra quantos arquivos a orquestração mudou: na conversa que a iniciou, onde não há diff nenhum. */
+  changes?: boolean;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const options = planQuery(id);
@@ -160,6 +169,10 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
       void query.refetch();
     },
   });
+  const worktree = plan?.tasks[0]?.worktree;
+  const review = useTaskReview(plan?.tasks[0]?.id ?? "", changes && !!worktree && worktree !== "discarded", 15_000,
+    worktree === "active" ? 30_000 : false);
+  const files = changes && review.data ? review.data.files.length + review.data.omitted : null;
   const last = useRef<string | null>(null);
   const notice = plan && (["decision", "done", "accept", "blocked", "repair"].includes(plan.next) ? plan.next : null);
   useEffect(() => {
@@ -214,12 +227,12 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
             {money(plan.spent)}{plan.unknown && ` · ${t("plan.partial")}`}
           </span>
         </div>
-        {needs.length > 0 && <Needs plan={plan} needs={needs} />}
-        {delivered && <Delivery plan={plan} />}
+        {needs.length > 0 && <Needs plan={plan} needs={needs} own={own} />}
+        {delivered && <Delivery plan={plan} own={own} />}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="inline-flex items-center gap-1 font-medium"><NetworkIcon aria-hidden className="size-4 text-primary" />{t("orch.lead")}</span>
           {leader && <><AgentChip agent={leader.agent} /><StatusBadge status={leader.status} /></>}
-          <span className="ms-auto text-muted-fg">{t("orch.running", { n: count(running.length) })}</span>
+          <span className="ms-auto text-muted-fg">{files != null && <>{t("orch.led.files", { count: files, formatted: count(files) })} · </>}{t("orch.running", { n: count(running.length) })}</span>
         </div>
         {tasks.length > 0 && <div className="flex items-center gap-3">
           <div className="min-w-12 flex-1">
@@ -262,7 +275,7 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
       <CollapsiblePanel>
         <div className={`flex flex-col gap-3 overflow-y-auto overscroll-contain border-t border-line p-3 wrap-anywhere ${central ? "" : "max-h-96"}`}>
           <div className="flex flex-wrap gap-3">
-            <Link className="inline-flex items-center gap-1 text-primary hover:underline" to="/tasks/$taskId" params={{ taskId: id }} search={s => s}>{t("orch.run")}<ArrowRightIcon aria-hidden className="size-3" /></Link>
+            {!own && <Link className="inline-flex items-center gap-1 text-primary hover:underline" to="/tasks/$taskId" params={{ taskId: id }} search={s => s}>{t("orch.run")}<ArrowRightIcon aria-hidden className="size-3" /></Link>}
             <WorkLink item={plan.lead} className="text-primary hover:underline">{t("orch.board")}</WorkLink>
           </div>
           {plan.lead.note && <p>{plan.lead.note}</p>}

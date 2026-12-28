@@ -9,7 +9,7 @@ import { AnswerQuestion } from "@/components/AnswerQuestion";
 import { PermissionCard } from "@/components/PermissionCard";
 import { TaskFace } from "@/components/TaskFace";
 import { asksUser, questionsForUser } from "@/lib/asked-question";
-import { usePendingAssistantActions } from "@/lib/assistant";
+import { awaitsPlan, usePendingAssistantActions } from "@/lib/assistant";
 import { cx } from "@/lib/cx";
 import { conversationRoute } from "@/lib/chats";
 import { useChats, useChatSubtasks, useProjects, useTaskActivity, useTasks } from "@/lib/daemon";
@@ -41,7 +41,8 @@ function classify(task: Task): AttentionItem | null {
   if (asksUser(task)) {
     return { task, kind: "question", priority: 2 };
   }
-  if (task.status === "review") {
+  // Sem plano aprovado não há entrega: a orquestração direta espera a aprovação, que tem a linha dela.
+  if (task.status === "review" && !awaitsPlan(task)) {
     return { task, kind: "review", priority: 3 };
   }
   if (task.status === "failed") {

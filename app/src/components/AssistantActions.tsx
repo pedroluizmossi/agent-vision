@@ -1,6 +1,7 @@
 // As mudanças que o assistente pediu, acima do campo da conversa dele (ADR 0039): o que espera o clique do
 // usuário, com aprovar e recusar, o nível desta conversa e o registro do que já foi feito. Quem decide o que
-// pede clique e quem executa é o daemon; aqui só se mostra a lista e se manda a resposta.
+// pede clique e quem executa é o daemon; aqui só se mostra a lista e se manda a resposta. A orquestração direta (ADR 0076)
+// usa o mesmo cartão para o plano dela, sem nível, e acompanha ali a execução, que é ela mesma.
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
@@ -9,7 +10,7 @@ import { toast } from "@ui-sdk/react/toast";
 import { Link } from "@tanstack/react-router";
 import { NetworkIcon, CheckIcon, ChevronRightIcon, MessageSquareTextIcon, ShieldQuestionIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import type { AssistantAction, AssistantLevel, Task } from "@/api";
-import { proposalPhase, conversationLevel, isAssistantConversation, isOpenProposal, isPlanProposal, orchestrates, proposalItems, useAssistantActions, useAssistantSettings, useDecideAssistantAction, useSetConversationLevel } from "@/lib/assistant";
+import { proposalPhase, conversationLevel, isAssistantConversation, isDirectOrchestration, isOpenProposal, isPlanProposal, orchestrates, planLeads, proposalItems, useAssistantActions, useAssistantSettings, useDecideAssistantAction, useSetConversationLevel } from "@/lib/assistant";
 import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
 import { PlanPanel } from "./PlanPanel";
@@ -32,23 +33,19 @@ export function AssistantActions({ task, prepare }: { task: Task; /** Põe um pe
   const decide = useDecideAssistantAction(task.id);
   const pending = actions.filter((action) => action.state === "pending");
   const settled = actions.filter((action) => action.state !== "pending").reverse();
-  const leads = settled.flatMap((a) => {
-    if (a.tool !== "task_delegate" || a.state !== "done" || !a.result) return [];
-    try {
-      const result = JSON.parse(a.result);
-      return result.work_id && typeof result.id === "string" ? [result.id as string] : [];
-    } catch { return []; }
-  });
+  const leads = planLeads(settled);
+  const direct = isDirectOrchestration(task);
+  const title = t(direct ? "orch.yourPlan" : "assistant.actions.title");
   const answer = (action: AssistantAction, approve: boolean) =>
     decide.mutate({ action, approve }, { onError: (e) => void toast.error(t("assistant.decideError"), { description: e.message }) });
   return (
-    <section aria-label={t("assistant.actions.title")} className="flex flex-col gap-1.5">
+    <section aria-label={title} className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         {orchestrates(task, actions) && <Link to="/orchestration" search={s => s} className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline">
           <NetworkIcon aria-hidden className="size-4" />{t("orch.title")}
         </Link>}
         <h3 className="text-muted-fg text-xs font-medium">
-          {pending.length > 0 ? t("assistant.actions.pending", { count: pending.length, formatted: count(pending.length) }) : t("assistant.actions.title")}
+          {pending.length > 0 ? t("assistant.actions.pending", { count: pending.length, formatted: count(pending.length) }) : title}
         </h3>
         {/* O nível é da conversa do assistente; na que só o chamou, ele se muda lá. */}
         {isAssistantConversation(task) && <ConversationLevel task={task} />}
@@ -58,9 +55,9 @@ export function AssistantActions({ task, prepare }: { task: Task; /** Põe um pe
           <strong className={phase === "missing" ? "text-blocked" : "text-running"}>{t(`orch.phase.${phase}`)}</strong>
           <p className="text-muted-fg">{t(phase === "missing" ? "orch.missingHint" : "orch.preparingHint")}</p>
         </div>
-        {phase === "missing" && <Button type="button" onClick={() => prepare()}>{t("orch.prepare")}</Button>}
+        {phase === "missing" && <Button type="button" onClick={() => prepare(direct ? t("orch.recoverDirect") : undefined)}>{t("orch.prepare")}</Button>}
       </div>}
-      {leads.map((id) => <PlanPanel key={id} id={id} />)}
+      {leads.map((id) => <PlanPanel key={id} id={id} own={direct} changes={!direct} />)}
       {pending.length > 0 && (
         <ul aria-label={t("assistant.actions.pendingList")} className="flex flex-col gap-2">
           {pending.map((action) => {
@@ -96,7 +93,7 @@ export function AssistantActions({ task, prepare }: { task: Task; /** Põe um pe
                   <div className={cx("flex-1 space-y-0.5 text-xs", isPlan ? "min-w-44" : "min-w-0")}>
                     {items && <p role="status" className="font-medium">{t("assistant.plan.progress", {
                       accepted: count(items.total - items.missing.length), total: count(items.total) })}</p>}
-                    {action.guarded && (
+                    {action.guarded && !direct && (
                       <p className={cx("inline-flex items-center gap-1.5 font-medium", isPlan ? "text-waiting" : "text-cancelled")}>
                         {isPlan && <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />}
                         {t("assistant.actions.guarded")}

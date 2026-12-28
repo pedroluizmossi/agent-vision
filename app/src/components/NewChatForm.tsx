@@ -9,7 +9,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { AGENT_LABEL, api, type AgentKind, type Autonomy, type Project, type Task } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { ASSISTANT_CONVERSATION, ASSISTANT_FOLDER, ASSISTANT_ROLE, PLAN_REQUEST, useAssistantSettings } from "@/lib/assistant";
+import { ASSISTANT_CONVERSATION, ASSISTANT_FOLDER, ASSISTANT_ROLE, DIRECT_ORCHESTRATION, ORCHESTRATION_ROLE, useAssistantSettings } from "@/lib/assistant";
 import { profileInstruction, useOrchestrationProfiles } from "@/lib/orchestration";
 import { cx } from "@/lib/cx";
 import { clearDraft, useDraftState, useDropEmptyDraft } from "@/lib/drafts";
@@ -65,6 +65,7 @@ export type OwnChatInput = { agent: AgentKind; prompt: string; cwd: string; auto
 export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projectId, heading, className, showOptions = true, prominent = false, input, own }: {
   /** Onde o rascunho fica (`lib/drafts.ts`) ao trocar de aba; sem ele, some com o formulário. */
   scope?: string;
+  /** O envio abre uma orquestração direta (ADR 0076): a conversa propõe o plano no projeto e, aprovada, o coordena. */
   coordinate?: boolean;
   onCoordinate?: (active: boolean) => void;
   onStarted: (task: Task) => void;
@@ -113,15 +114,16 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   const keys = useHistoryKeys(history, prompt, setPrompt);
   // O assistente (ADR 0039): escolhido no seletor de pasta, ou a única saída quando não há projeto nenhum.
   // A conversa ligada a um espaço nunca vira o assistente.
-  const assistant = !own && (coordinate || chosen === ASSISTANT_FOLDER || folders.length === 0);
+  const assistant = !own && !coordinate && (chosen === ASSISTANT_FOLDER || folders.length === 0);
   const assistantLevel = useAssistantSettings(assistant).data?.level;
-  const folder = assistant ? undefined : (folders.find((f) => f.path === chosen) ?? folders[0]);
+  // Orquestrar pede um projeto: com mais de um e nenhum escolhido, a pessoa diz qual antes de enviar.
+  const targets = coordinate ? folders.filter((f) => f.key !== "task") : folders;
+  const picking = targets.find((f) => f.path === chosen);
+  const folder = assistant ? undefined : picking ?? (coordinate && targets.length > 1 ? undefined : targets[0]);
   const projects = useEffectiveProjects();
-  const [target, setTarget] = useDraftState<string | null>(scope, "target", null);
   const [profileId, setProfileId] = usePersistentState<string>("av.orchProfile", "standard");
   const orchProfiles = useOrchestrationProfiles(Boolean(coordinate)).data ?? [];
   const chosenProfile = orchProfiles.find((p) => p.id === profileId) ?? orchProfiles[0];
-  const planProject = folders.find(f => f.path === (target ?? chosen)) ?? (target == null && !chosen && folders.length === 1 ? folders[0] : undefined);
   const project = folder ? projectOf(folder.path, projects) : null;
   const choice = useRunChoice({ cwd: folder?.path, agent: chosenAgent });
   const agent = chosenAgent ?? choice?.agent ?? settings.agent;
@@ -144,8 +146,10 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   const [engaged, setEngaged] = useState(false);
   // `@bot` na primeira mensagem: a conversa abre e o pedido vai ao bot (`useOpeningBot`).
   // O rascunho que voltou com um `@` já pede os bots, para o envio não sair antes de reconhecer a menção.
-  // Com o assistente, o envio é sempre dele: nada de bot na dica nem no seletor.
-  const bot = useOpeningBot(prompt, !assistant && (engaged || prompt.trimStart().startsWith("@")));
+  // Com o assistente, o envio é sempre dele: nada de bot na dica nem no seletor. Orquestrando, também não: nenhuma
+  // subtarefa abre antes da aprovação do plano.
+  const withBots = !assistant && !coordinate;
+  const bot = useOpeningBot(prompt, withBots && (engaged || prompt.trimStart().startsWith("@")));
   const context = useContextDraft(project?.id, undefined, scope);
   const started = prompt !== "" || draft.pending.length > 0 || context.hasItems;
   useDropEmptyDraft(scope, started);
@@ -154,10 +158,10 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   useEffect(() => {
     if (suggested) setPicked(suggested);
   }, [suggested, setPicked]);
-  const mention = useFileMention(project?.id, prompt, setPrompt, undefined, assistant ? undefined : bot.bots, context);
+  const mention = useFileMention(project?.id, prompt, setPrompt, undefined, withBots ? bot.bots : undefined, context);
   const agentOk = agents.some((a) => a.kind === agent);
   const [opening, setOpening] = useDraftState(scope, "opening", false);
-  const canSend = !(coordinate && context.hasItems) && (assistant || !!folder) && agentOk && prompt.trim() !== "" && !context.busy && !submit.isPending && !opening && !sending && !draft.uploading;
+  const canSend = (assistant || !!folder) && agentOk && prompt.trim() !== "" && !context.busy && !submit.isPending && !opening && !sending && !draft.uploading;
 
   /** A conversa abriu: o rascunho acabou, mesmo que o formulário já tenha saído da tela. */
   const finish = (task: Task) => {
@@ -172,18 +176,12 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
       const { preset, cwd } = await api.openAssistant({ agent, model: options.model ?? null });
       const task = await submit.mutateAsync({
         agent,
-        prompt: coordinate ? [
-          prompt.trim(),
-          planProject && t("orch.projectName", { name: planProject.label }),
-          chosenProfile && profileInstruction(chosenProfile),
-          t("orch.template"),
-          t("orch.contract"),
-        ].filter(Boolean).join("\n\n") : prompt.trim(),
+        prompt: prompt.trim(),
         cwd,
         autonomy: preset.autonomy,
         preset_id: preset.id,
         chat: true,
-        meta: { [ASSISTANT_ROLE]: ASSISTANT_CONVERSATION, ...(coordinate ? { [PLAN_REQUEST]: "1" } : {}) },
+        meta: { [ASSISTANT_ROLE]: ASSISTANT_CONVERSATION },
         ...ownChoice,
         ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
       });
@@ -211,15 +209,23 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
     }
     setSending(true);
     try {
+      const text = coordinate
+        ? [prompt.trim(), chosenProfile && profileInstruction(chosenProfile), t("orch.template"), t("orch.contract")].filter(Boolean).join("\n\n")
+        : bot.opening;
       const request: OwnChatInput = {
         agent,
-        prompt: context.hasItems ? await context.resolve(bot.opening) : bot.opening,
+        prompt: context.hasItems ? await context.resolve(text) : text,
         cwd: folder.path,
         autonomy,
         ...ownChoice,
         ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
       };
-      const task = await (own ? own.send(request) : submit.mutateAsync({ ...request, chat: true }));
+      const task = await (own ? own.send(request) : submit.mutateAsync({
+        ...request,
+        chat: true,
+        // A autonomia quem decide é o daemon: só leitura até a aprovação do plano, completa depois.
+        ...(coordinate ? { autonomy: "full", isolated: chosenProfile?.isolated ?? true, meta: { [ORCHESTRATION_ROLE]: DIRECT_ORCHESTRATION } } : {}),
+      }));
       input?.clear?.(prompt);
       context.clear();
       await bot.ask(task);
@@ -256,7 +262,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
             <p className="text-xs text-muted-fg">{t(coordinate ? "orch.template" : "orch.hint")}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {onCoordinate && <Button type="button" disabled={context.hasItems || opening || submit.isPending} onClick={(event) => {
+            {onCoordinate && <Button type="button" disabled={opening || submit.isPending} onClick={(event) => {
               const field = event.currentTarget.closest("form")?.querySelector("textarea");
               onCoordinate(!coordinate);
               requestAnimationFrame(() => field?.focus());
@@ -297,7 +303,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
         start={
           <>
             <AttachButton draft={draft} />
-            {!coordinate && mention.picker}
+            {mention.picker}
           </>
         }
         end={
@@ -336,8 +342,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
           className={cx(MESSAGE_FIELD, prominent && "min-h-16 px-4 pt-3.5 pb-1.5")}
         />
       </MessageBox>
-      {!assistant && bot.hint}
-      {coordinate && context.hasItems && <p className="text-failed">{t("orch.context")}</p>}
+      {withBots && bot.hint}
       <ComposerLine>
         <LineSelect
           label={t("chat.agent")}
@@ -356,9 +361,11 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
         {coordinate ? <LineSelect
           label={t("orch.project")}
           icon={<NetworkIcon aria-hidden className="size-3.5" />}
-          value={planProject?.path ?? ASSISTANT_FOLDER}
-          items={[...folders.map(f => ({ value: f.path, label: f.label })), { value: ASSISTANT_FOLDER, label: t("orch.askProject") }]}
-          onChange={setTarget}
+          title={folder?.path}
+          value={folder?.path ?? null}
+          items={targets.map((f) => ({ value: f.path, label: f.label }))}
+          placeholder={t("delegate.chooseProject")}
+          onChange={setChosen}
         /> : <LineSelect
           label={t("panel.folder")}
           title={assistant ? t("assistant.folderHint") : folder?.path}
@@ -367,11 +374,12 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
           placeholder={t("delegate.chooseProject")}
           onChange={setChosen}
         />}
-        {!assistant && <LineAutonomy value={autonomy} onChange={setAutonomy} />}
+        {!assistant && !coordinate && <LineAutonomy value={autonomy} onChange={setAutonomy} />}
       </ComposerLine>
       {assistant && assistantLevel && (
-        <p className={cx("text-xs", assistantLevel === "full" ? "text-blocked" : "text-muted-fg")}>{t(coordinate && assistantLevel === "full" ? "orch.full" : `assistant.hint.${assistantLevel}`)}</p>
+        <p className={cx("text-xs", assistantLevel === "full" ? "text-blocked" : "text-muted-fg")}>{t(`assistant.hint.${assistantLevel}`)}</p>
       )}
+      {coordinate && <p className="text-muted-fg text-xs">{t(folder ? "orch.access" : targets.length ? "orch.chooseProject" : "orch.noProject")}</p>}
     </form>
   );
 }

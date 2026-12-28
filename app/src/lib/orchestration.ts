@@ -147,7 +147,7 @@ export function useDeleteOrchestrationProfile() {
   });
 }
 
-/** Instrução resumida injetada no pedido ao Assistente quando o usuário escolhe um perfil no Chat. */
+/** Instrução resumida que vai no pedido da orquestração quando o usuário escolhe um perfil no Chat. */
 export function profileInstruction(profile: OrchestrationProfile): string {
   const hasReview = profile.per_task.some((s) => s.kind.type === "review");
   const hasHuman = profile.per_task.some((s) => s.kind.type === "human_review");

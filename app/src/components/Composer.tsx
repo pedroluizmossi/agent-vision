@@ -1,6 +1,6 @@
 import { AssistantActions } from "./AssistantActions";
 import { canResume } from "@/lib/bulk";
-import { assistantMention, isAssistantConversation, showsAssistantActions } from "@/lib/assistant";
+import { assistantMention, isAssistantConversation, isDirectOrchestration, showsAssistantActions } from "@/lib/assistant";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { UIMessage } from "@tanstack/ai";
 import type { TFunction } from "i18next";
@@ -309,7 +309,9 @@ export function Composer({
   const queues = running && (!enters || isCommand(text));
   const sendLabel = queues ? "task.composer.queue" : running ? "task.composer.enter" : "task.composer.send";
   const shownError = error ?? draft.error;
-  const changeMode = !running && !blocked && !permission;
+  // Na orquestração direta é a aprovação do plano que muda a autonomia (ADR 0076).
+  const ownMode = isDirectOrchestration(task);
+  const changeMode = !running && !blocked && !permission && !ownMode;
 
   return (
     <form
@@ -463,8 +465,8 @@ export function Composer({
         <ConversationLine
           task={task}
           folder={project?.name ?? basename(task.cwd)}
-          autonomy={running ? task.autonomy : options.autonomy ?? task.autonomy}
-          onAutonomy={running || blocked ? undefined : (autonomy) => setOptions({ ...options, autonomy })}
+          autonomy={running || ownMode ? task.autonomy : options.autonomy ?? task.autonomy}
+          onAutonomy={running || blocked || ownMode ? undefined : (autonomy) => setOptions({ ...options, autonomy })}
         />
       </div>
       <ModelSwitchConfirm

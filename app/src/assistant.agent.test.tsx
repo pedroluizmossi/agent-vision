@@ -1,4 +1,3 @@
-import { createAgent } from "@ui-sdk/react/agent";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
@@ -239,7 +238,7 @@ test("editar um item da proposta manda só ele, marca o que mudou e aprova a ver
   expect(await preview.findByText("Editado")).toBeTruthy();
   expect(send).not.toHaveBeenCalled();
   expect(preview.getByText("Bloqueia robôs")).toBeTruthy();
-  fireEvent.click(preview.getByRole("button", { name: "O que o assistente tinha proposto" }));
+  fireEvent.click(preview.getByRole("button", { name: "O que o agent tinha proposto" }));
   expect(await preview.findByText("Tela")).toBeTruthy();
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   fireEvent.click(screen.getByRole("button", { name: "Aprovar: Criar e coordenar Login" }));
@@ -362,24 +361,6 @@ test("o painel da coordenadora mostra evidências e envia a versão exibida ao p
   fireEvent.click(screen.getByRole("button", { name: "Pausar plano" }));
   await waitFor(() => expect(command).toHaveBeenCalledWith(chat.id, { version: "v1", action: "pause", value: undefined }));
   expect(await screen.findByRole("button", { name: "Retomar plano" })).toBeTruthy();
-});
-
-test("planejar no chat preserva o objetivo e só envia ao confirmar", async () => {
-  vi.spyOn(api, "openAssistant").mockResolvedValue({ preset, cwd: "/dados/assistant", settings: { level: "full", actions_per_hour: 30 } });
-  const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
-  vi.spyOn(api, "assistantActions").mockResolvedValue([]);
-  renderApp("/chat");
-  const form = within(await screen.findByRole("form", { name: "Novo chat" }));
-  fireEvent.input(form.getByRole("textbox", { name: "Mensagem" }), { target: { value: "Integrar a loja" } });
-  await createAgent({ allow: () => true }).act({ steps: [{ action: "press", ref: "Planejar com agents" }] });
-  await screen.findByRole("heading", { name: "O que a equipe deve entregar?" });
-  expect(form.getByDisplayValue("Integrar a loja")).toBeTruthy();
-  expect(submit).not.toHaveBeenCalled();
-  fireEvent.click(form.getByRole("button", { name: "Enviar" }));
-  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
-  expect(submit.mock.calls[0][0].meta).toMatchObject({ "assistant.coordinate": "1" });
-  expect(submit.mock.calls[0][0].prompt).toContain("task_delegate");
-  expect(submit.mock.calls[0][0].prompt).toMatch(/Integrar a loja[\s\S]+plano isolado/);
 });
 
 test("a central mostra progresso, redistribuição, filtros e criação de plano", async () => {
