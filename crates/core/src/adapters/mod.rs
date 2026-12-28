@@ -33,6 +33,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
+use crate::compaction;
 use crate::model::{AgentKind, Attachment, Autonomy, ContextUse, EventKind, LoginMethod, LoginState, TaskSpec, TokenUsage, ToolImage, UsageLimit};
 
 /// Limite de caracteres guardado por saída de ferramenta, para não inflar o banco (`AV_TOOL_OUTPUT_CHARS`).
@@ -67,6 +68,50 @@ pub fn agent_questions() -> bool {
 pub fn panel_fixes() -> u32 {
     static MAX: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *MAX.get_or_init(|| std::env::var("AV_PANEL_FIXES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(2).min(5))
+}
+
+/// O que o daemon ajusta no processo da CLI além do que a tarefa pede: o prazo do cache de prompt (ADR 0028) e o limite de
+/// compactação (ADR 0075). Vai na invocação, que a sessão viva compara: mudar um deles reabre o processo no turno seguinte.
+#[derive(Debug, Clone, Default)]
+pub struct Tuning {
+    pub cache_ttl: Option<crate::model::CacheTtl>,
+    /// O limite do agent-vision, em tokens; `None` herda da CLI.
+    pub compact_at: Option<u64>,
+    /// O arquivo de configuração a mais do Oh My Pi com o limite.
+    pub omp_overlay: Option<PathBuf>,
+    /// O que a CLI tem configurado, para o limite em uso.
+    pub inherited_compaction: Vec<compaction::InheritedLimit>,
+}
+
+impl Tuning {
+    /// O limite de compactação em uso na conversa ([`compaction::in_use`]).
+    pub fn compaction(&self, model: Option<&str>, window: Option<u64>) -> Option<crate::model::CompactionLimit> {
+        compaction::in_use(self.compact_at, &self.inherited_compaction, model, window)
+    }
+
+    /// A invocação com os ajustes, no modo por turno e na sessão viva (`live`).
+    pub fn apply(&self, agent: AgentKind, inv: Invocation, live: bool) -> Invocation {
+        let mut inv = if agent == AgentKind::ClaudeCode { claude::with_cache_ttl(inv, self.cache_ttl) } else { inv };
+        if agent == AgentKind::Agy && live {
+            // O hub ignora a variável da CLI: o valor herdado também vai pela ponte.
+            if let Some(limit) = self.compaction(None, None) {
+                inv.args.extend(["--compact-at".into(), limit.tokens.to_string()]);
+            }
+            return inv;
+        }
+        let Some(tokens) = self.compact_at else { return inv };
+        match agent {
+            AgentKind::ClaudeCode => inv.env.push((compaction::CLAUDE_ENV.into(), tokens.to_string())),
+            AgentKind::Agy => inv.env.push((compaction::AGY_ENV.into(), tokens.to_string())),
+            AgentKind::Codex => {
+                // Logo depois do subcomando: o prompt e a sessão fecham os argumentos do `exec`.
+                let at = if inv.args.get(1).is_some_and(|a| a == "resume") { 2 } else { 1 };
+                inv.args.splice(at..at, ["-c".into(), format!("model_auto_compact_token_limit={tokens}")]);
+            }
+            AgentKind::Omp => inv.args.extend(self.omp_overlay.iter().map(|path| format!("--config={}", path.display()))),
+        }
+        inv
+    }
 }
 
 /// Processo a ser executado. O prompt vai por stdin para não depender de

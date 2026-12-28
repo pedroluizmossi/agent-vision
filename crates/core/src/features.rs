@@ -26,6 +26,7 @@ pub enum Feature {
     Background,
     TurnUsage,
     ContextPercent,
+    CompactionLimit,
     Retry,
     ChoicesAtTurnEnd,
     RegisteredQuestion,
@@ -49,7 +50,7 @@ pub enum Feature {
 
 impl Feature {
     /// Na ordem da página.
-    pub const ALL: [Feature; 28] = [
+    pub const ALL: [Feature; 29] = [
         Feature::PartialAnswer,
         Feature::PartialThinking,
         Feature::ToolStart,
@@ -59,6 +60,7 @@ impl Feature {
         Feature::Background,
         Feature::TurnUsage,
         Feature::ContextPercent,
+        Feature::CompactionLimit,
         Feature::Retry,
         Feature::ChoicesAtTurnEnd,
         Feature::RegisteredQuestion,
@@ -97,6 +99,7 @@ impl Feature {
             Feature::Background => "Comando em segundo plano segura a tarefa",
             Feature::TurnUsage => "Uso soma todas as chamadas do turno",
             Feature::ContextPercent => "Contexto em porcentagem",
+            Feature::CompactionLimit => "Limite de compactação escolhido no agent-vision",
             Feature::Retry => "Aviso de nova tentativa do provedor",
             Feature::ChoicesAtTurnEnd => "Pergunta com opções no fim do turno",
             Feature::RegisteredQuestion => "Pergunta registrada, com o agent trabalhando (`question_*`)",
@@ -217,6 +220,7 @@ fn claude(feature: Feature) -> Answer {
         | Feature::SideQuestion
         | Feature::RewindConversation
         | Feature::ForkConversation => YES,
+        Feature::CompactionLimit => answer(Native, "Pela variável `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, que vence o valor por modelo do `settings.json`. A CLI compacta um pouco antes do limite. Conferido com a 2.1.358 pelo `/context`, sem encher uma conversa."),
         Feature::Subagents => answer(Native, "Nas tarefas, nos chats e nas sessões do terminal. Conferido com a 2.1.358."),
         Feature::Plan => answer(Native, "Pela ferramenta `update_plan` do agent-vision, sempre carregada: a da CLI fica atrás de uma busca que o agent não faz sozinho (conferido com a 2.1.358). Tarefa só leitura não a recebe."),
         Feature::RewindFiles => answer(Native, "Voltam os arquivos que as ferramentas de edição da CLI mudaram ou criaram, inteiros: uma edição sua neles desde então se perde. O que um comando mudou fica."),
@@ -248,6 +252,7 @@ fn codex(feature: Feature) -> Answer {
         | Feature::McpStatus
         | Feature::RewindConversation
         | Feature::ForkConversation => YES,
+        Feature::CompactionLimit => answer(Native, "Pela chave `model_auto_compact_token_limit`. Com a 0.179.0, a compactação começou no limite; o fim dela não foi conferido."),
         Feature::Subagents => answer(Native, "Nas sessões do terminal, com registros reais. Nas tarefas e nos chats, pelo esquema do `app-server` 0.179.0 e com registros de teste: falta conferir com uma execução real."),
         Feature::Plan => answer(Native, "A ferramenta `update_plan` vem desligada na 0.179.0; o daemon a liga e orienta o agent a usá-la em trabalho com várias etapas. Conferido só até o pedido ao provedor, sem uma resposta real do modelo."),
         Feature::PartialThinking => answer(Available, "O resumo do raciocínio aparece inteiro, quando acaba. Os pedaços chegam em `item/reasoning/summaryTextDelta`."),
@@ -276,6 +281,7 @@ fn omp(feature: Feature) -> Answer {
         | Feature::ReadOnlyTools
         | Feature::TerminalState
         | Feature::ForkConversation => YES,
+        Feature::CompactionLimit => answer(Native, "Por um arquivo de configuração a mais (`--config`), que desliga os limites por modelo do usuário. Conferido com a 19.8.14."),
         Feature::Subagents => answer(Native, "Nas tarefas, nos chats e nas sessões do terminal. Conferido com a 19.8.6."),
         Feature::Plan => answer(Native, "O daemon orienta o agent a usar a ferramenta `todo` em trabalho com várias etapas; no teste, ele não montou o plano sem a orientação."),
         Feature::StopCommand => answer(
@@ -326,6 +332,7 @@ fn agy(feature: Feature) -> Answer {
             "A CLI diz a tentativa e o motivo, não o máximo nem a hora da próxima. Conferido com a conexão cortada; um erro do \
              servidor do modelo (5xx, limite de uso) não foi testado.",
         ),
+        Feature::CompactionLimit => answer(Adapted, "Na sessão viva, vai em cada mensagem ao hub, que ignora a `AGY_CLI_AUTO_COMPACT_OVERRIDE`. Conferido com a 1.6.4."),
         Feature::Subagents => answer(Adapted, "Nas tarefas e nos chats. Conferido com a 1.6.4. Nas sessões abertas no terminal, não."),
         Feature::TerminalState => answer(Missing, "A ponte só vê as conversas que ela mesma abre."),
         Feature::SideQuestion => answer(Adapted, "A pergunta vai a uma cópia só leitura da conversa, apagada no fim."),

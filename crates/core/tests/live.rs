@@ -142,6 +142,7 @@ turn() {
   say '{"type":"system","subtype":"init","session_id":"sessao-viva","model":"fake"}'
   say '{"type":"user","isReplay":true,"uuid":"'"$u"'","message":{"role":"user","content":"eco"}}'
   say '{"type":"assistant","message":{"model":"fake","content":[{"type":"text","text":"trabalhando"}]}}'
+  case "$2" in *contexto*) say '{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":900,"output_tokens":100}}}' ;; esac
   case "$2" in *pede*) ask "$u" ;; esac
   case "$2" in *pergunta*) question "$u" ;; esac
   case "$2" in *segundo-plano*)
@@ -1220,6 +1221,37 @@ async fn prazo_do_cache_da_conta_vai_no_ambiente_e_trocar_reabre() {
     let id = off.submit("oi");
     off.settled(id).await;
     assert_eq!((off.opens(), off.lines("ttl")), ((0, 1), vec!["1h".to_owned()]));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn limite_de_compactacao_vale_na_conversa_aberta_e_aparece_no_contexto() {
+    use av_core::{AgentKind::ClaudeCode, CompactionLimit};
+    let s = Live::new(limits(4));
+    let account = with_account(&s);
+    std::fs::write(s.dir.path().join("claude-home/settings.json"), r#"{"autoCompactWindow":150000}"#).unwrap();
+    let limit = |id| s.mgr.get_task(id).unwrap().context.and_then(|c| c.limit);
+
+    // Sem escolha, o da CLI: o daemon só o mostra.
+    let claude = s.mgr.compaction_settings().remove(0);
+    assert_eq!((claude.agent, claude.tokens, claude.inherited[0].tokens), (ClaudeCode, None, Some(150_000)));
+    assert_eq!(claude.inherited[0].account.as_deref(), Some(account.as_str()));
+    let id = s.submit("contexto");
+    s.settled(id).await;
+    assert_eq!(limit(id), Some(CompactionLimit { tokens: 150_000, inherited: true }));
+
+    // A escolha vale para a conversa que já existe: o processo reabre.
+    assert!(s.mgr.set_compaction(ClaudeCode, Some(99_999)).is_err());
+    assert_eq!(s.mgr.set_compaction(ClaudeCode, Some(120_000)).unwrap()[0].tokens, Some(120_000));
+    s.mgr.send_message(id, "contexto de novo".into()).unwrap();
+    s.turns(id, 2).await;
+    assert_eq!(s.opens(), (2, 0));
+    assert_eq!(limit(id), Some(CompactionLimit { tokens: 120_000, inherited: false }));
+
+    // De volta a herdar.
+    assert_eq!(s.mgr.set_compaction(ClaudeCode, None).unwrap()[0].tokens, None);
+    s.mgr.send_message(id, "contexto outra vez".into()).unwrap();
+    s.turns(id, 3).await;
+    assert_eq!((s.opens(), limit(id)), ((3, 0), Some(CompactionLimit { tokens: 150_000, inherited: true })));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

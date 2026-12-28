@@ -1,4 +1,4 @@
-// O anel de uso da conversa, na linha abaixo do campo: quanto da janela do modelo está ocupada. Clicar mostra os números e
+// O anel de uso da conversa, na linha abaixo do campo: quanto falta para a CLI compactar ou para a janela do modelo encher. Clicar mostra os números e
 // os limites do plano da conta que responde.
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -6,6 +6,7 @@ import { Link } from "@tanstack/react-router";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import type { Task } from "@/api";
 import { useLimits } from "@/lib/daemon";
+import { contextCeiling } from "@/lib/compaction";
 import { count } from "@/lib/format";
 import { cx } from "@/lib/cx";
 import { ContextMeter } from "./DetailSections";
@@ -18,7 +19,8 @@ export function ConversationUsage({ task }: { task: Task }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const plan = useLimits().data?.find((l) => l.agent === task.agent && (l.account ?? null) === (task.account || null));
-  const { used, window } = task.context ?? {};
+  const used = task.context?.used;
+  const window = contextCeiling(task.context);
   if (used == null && !plan?.limits.length) return null;
   const percent = used != null && window ? Math.min(100, Math.round((used / window) * 100)) : null;
   const label = used == null ? t("limits.title")
@@ -39,7 +41,7 @@ export function ConversationUsage({ task }: { task: Task }) {
       </PopoverTrigger>
       <PopoverContent className="w-[min(20rem,90vw)]">
         <PopoverTitle className="sr-only">{t("task.context.usage")}</PopoverTitle>
-        {used != null && <ContextMeter context={task.context} />}
+        {used != null && <ContextMeter task={task} onLeave={() => setOpen(false)} />}
         {plan && plan.limits.length > 0 && (
           <section aria-label={t("limits.title")} className={cx("flex flex-col gap-2", used != null && "border-line border-t pt-3")}>
             <div className="text-muted-fg flex items-center justify-between gap-2 text-xs">

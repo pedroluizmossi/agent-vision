@@ -100,6 +100,31 @@ Configurações → Conversa):
     comando) aparece como **na fila**, e essa espera não entra na duração dela.
 - **Comunicação**: ver [Comunicação entre agents](comunicacao.md).
 
+## Limite de compactação
+
+Quando o contexto chega a um limite, a CLI resume a conversa sozinha e segue com o resumo. A
+[linha do tempo](#conversa-linha-do-tempo-e-comunicação) mostra **Contexto compactado** nesse ponto.
+
+**Por padrão, vale o que você já configurou em cada CLI.** Para mudar, abra **Configurações → Agents e modelos → Compactação da
+conversa** e escolha um valor para a CLI. É o único lugar: não há limite por projeto, preset ou conversa. A escolha vale para
+todos os modelos da CLI e também para as conversas abertas, a partir da próxima mensagem. **Herdar da CLI** desfaz.
+
+O anel embaixo do campo e a barra dos detalhes contam até esse limite, e a linha **Compacta em 600 mil · herdado do Claude Code**
+diz de onde ele veio. Sem um limite configurado, a CLI usa o padrão dela, que não informa: a conta vai até a janela do modelo.
+
+De onde sai o valor herdado:
+
+| CLI | Configuração lida |
+| --- | --- |
+| Claude Code | `CLAUDE_CODE_AUTO_COMPACT_WINDOW` no ambiente do daemon ou `autoCompactWindow` no `settings.json` da conta, geral ou por modelo |
+| Codex | `model_auto_compact_token_limit` no `config.toml` |
+| Oh My Pi | `compaction` no `config.yml`: `thresholdTokens`, `thresholdPercent` e `modelThresholds` |
+| Antigravity | `AGY_CLI_AUTO_COMPACT_OVERRIDE` no ambiente do daemon, em tokens (`800000`, `800K`, `0.5M`) |
+
+No Antigravity, uma porcentagem não vale na [sessão viva](../../conceitos/ciclo-da-tarefa.md#sessão-viva), e um valor menor que 100 mil
+vira 100 mil. Um limite no arquivo de configuração do projeto continua valendo na CLI, mas não aparece no app. O Claude Code começa a
+resumir um pouco antes do valor, para sobrar espaço.
+
 ## Achar um ponto da conversa
 
 Os traços na borda da conversa são o índice dela: passe o mouse ou clique neles para abrir **Nesta conversa**, que lista
@@ -177,8 +202,8 @@ quando há espaço (Automático) ou desliga.
   a troca não interrompe o que está rodando.
 - No Claude Code, começar a digitar numa tarefa parada já abre a [sessão viva](../../conceitos/ciclo-da-tarefa.md#sessão-viva)
   dela, para a resposta não esperar a CLI subir. Não chama o modelo nem muda a tarefa, e uma falha não aparece.
-- Embaixo do campo ficam o agent, a pasta, a **autonomia** e o **contexto** ocupado, com a porcentagem quando
-  a CLI informa o tamanho da janela. Com o agent parado, a autonomia (**Somente leitura** ou **Total**) é um menu
+- Embaixo do campo ficam o agent, a pasta, a **autonomia** e o **contexto** ocupado, com a porcentagem até o
+  [limite de compactação](#limite-de-compactação) ou, sem ele, até a janela que a CLI informa. Com o agent parado, a autonomia (**Somente leitura** ou **Total**) é um menu
   que vale da próxima mensagem em diante. Numa subtarefa, ela não passa da de quem a delegou. O
   modelo que respondeu só aparece quando não é o escolhido. No Codex ele é lido ao fim de cada turno.
 - Um [subagente da CLI](#subagentes-da-cli) é uma linha que abre a conversa dele. Uma saída cortada (`AV_TOOL_OUTPUT_CHARS`) diz o

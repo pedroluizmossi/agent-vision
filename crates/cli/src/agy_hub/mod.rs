@@ -75,6 +75,9 @@ pub struct Options {
     /// Pasta a mais no workspace.
     #[arg(long = "add-dir")]
     dirs: Vec<String>,
+    /// Compacta a conversa ao chegar a tantos tokens.
+    #[arg(long)]
+    compact_at: Option<u64>,
     /// Nega comandos e escrita.
     #[arg(long)]
     read_only: bool,
@@ -236,6 +239,7 @@ struct Session {
     read_only: bool,
     deny: Vec<String>,
     workspace: Vec<String>,
+    compact_at: Option<u64>,
 }
 
 fn folder_uri(path: &str) -> Option<String> {
@@ -256,14 +260,19 @@ impl Session {
 
     /// O modelo, as regras e as pastas, que vão em todo pedido que pode chamar o modelo.
     fn config(&self, read_only: bool) -> Value {
-        json!({
+        let mut config = json!({
             "plannerConfig": {
                 "conversational": {},
                 "requestedModel": self.model,
                 "toolConfig": { "permissionConfig": { "effectiveGrants": self.grants(read_only) } },
             },
             "dynamicWorkspaceUris": self.workspace,
-        })
+        });
+        // O hub ignora a `AGY_CLI_AUTO_COMPACT_OVERRIDE`. O `tokenThreshold`, do mesmo grupo, não compactou (1.6.4).
+        if let Some(tokens) = self.compact_at {
+            config["checkpointConfig"] = json!({ "maxTokenLimit": tokens });
+        }
+        config
     }
 
     /// O pedido `SendUserCascadeMessage` de uma mensagem do daemon, sempre com o modelo, as regras e as pastas.
@@ -564,7 +573,7 @@ async fn open(hub: &Hub, options: &Options) -> anyhow::Result<(Session, HashMap<
             started["cascadeId"].as_str().context("o hub não disse a conversa que abriu")?.to_owned()
         }
     };
-    Ok((Session { id, model, models: std::sync::Arc::new(choice), read_only: options.read_only, deny, workspace }, names))
+    Ok((Session { id, model, models: std::sync::Arc::new(choice), read_only: options.read_only, deny, workspace, compact_at: options.compact_at }, names))
 }
 
 struct Bridge {

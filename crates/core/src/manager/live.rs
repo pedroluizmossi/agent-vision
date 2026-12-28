@@ -56,6 +56,7 @@
 //!   invocação que o próximo turno montaria (então ele o reaproveita). Só numa vaga livre (não despeja ninguém), sem
 //!   mexer na tarefa, e segurando `claims` dela até o `initialize`: quem confere a tarefa e age espera, e a ordem das
 //!   travas não muda (`claims` antes de `live`). O processo aquecido fecha pela ociosidade de sempre.
+//! - **Limite de compactação** (ADR 0075) vai na invocação por `adapters::Tuning`, como o prazo do cache: mudar reabre o processo.
 //! - **Prazo do cache** (`CacheTtl` da conta, `adapters::claude::with_cache_ttl`) vai no ambiente da invocação, nos
 //!   dois modos: trocar o prazo reabre o processo vivo pela `session::reconcile`.
 
@@ -533,8 +534,8 @@ impl Manager {
     }
 
     /// A invocação do processo vivo deste turno.
-    pub(super) fn live_invocation(&self, id: Uuid, spec: &crate::model::TaskSpec, program: std::path::PathBuf, turn: &adapters::Turn, ttl: Option<crate::model::CacheTtl>) -> Invocation {
-        adapters::live::invocation(spec, program, turn, ttl, self.inner.agy_bridge.get().map(std::path::PathBuf::as_path), &self.attachments_dir(id))
+    pub(super) fn live_invocation(&self, id: Uuid, spec: &crate::model::TaskSpec, program: std::path::PathBuf, turn: &adapters::Turn, tuning: &adapters::Tuning) -> Invocation {
+        adapters::live::invocation(spec, program, turn, tuning, self.inner.agy_bridge.get().map(std::path::PathBuf::as_path), &self.attachments_dir(id))
     }
 
     /// O token do MCP do processo vivo da tarefa: o turno seguinte usa o mesmo, porque a `--mcp-config` foi fixada
@@ -792,8 +793,8 @@ impl Manager {
             asks_user: Self::asks_user(&task),
             images_dir: Some(self.attachments_dir(id).display().to_string()),
         };
-        let ttl = off_runtime(|| self.cache_ttl_for(&spec));
-        let inv = self.live_invocation(id, &spec, program, &turn, ttl);
+        let tuning = off_runtime(|| self.tuning_for(&spec));
+        let inv = self.live_invocation(id, &spec, program, &turn, &tuning);
         let cmd = self.agent_command(&spec, &inv)?;
         // Só aqui, sem nada que possa parar no meio até o `live_open`, que passa a responder pelo lugar.
         if !self.live_reserve_free() {

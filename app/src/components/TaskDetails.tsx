@@ -97,7 +97,7 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
       </>}
       pull={<TaskPullCard task={task} />}
       usage={<>
-        <ContextMeter context={task.context} />
+        <ContextMeter task={task} />
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
           {shownCost && <Meta label={t("task.cost")} value={costMode === "spent" ? spentText : shownCost} />}
           {split && <Meta label={t("task.spent")} value={spentText} />}

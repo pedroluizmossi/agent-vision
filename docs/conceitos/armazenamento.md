@@ -131,6 +131,7 @@ Chaves conhecidas de `settings`:
 | `model_prices` | Preços de modelo definidos por você. |
 | `subtask_limits` | Os [limites de subtarefas](../referencia/ambiente.md#limites-de-subtarefas) escolhidos no app: `{max_active?, max_depth?, max_tree_tasks?}`. |
 | `run_defaults` | O agent, o modelo por CLI e a conta padrão de toda tarefa nova ([ADR 0065](../contribuir/decisoes/0065-escolha-de-execucao.md)). |
+| `compaction` | O [limite de compactação](../guias/app/tarefa.md#limite-de-compactação) escolhido para cada CLI, em tokens: `{<agent>: tokens}`. A CLI ausente herda. |
 | `model_levels` | Quem atende cada [nível de modelo](../guias/niveis-de-modelo.md). |
 | `favorite_prompts` | Os prompts favoritos. |
 | `label_rules` | As regras de etiqueta automática. |

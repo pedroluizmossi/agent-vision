@@ -481,6 +481,7 @@ impl Translator {
                 }
             }
             "PLANNER_RESPONSE" => self.response(conversation, index, step, status, acts),
+            "CHECKPOINT" => self.compacted(conversation, index, step, status, acts),
             "ERROR_MESSAGE" => self.failure(conversation, index, step, acts),
             _ if step["metadata"]["toolCall"]["name"].is_string() => self.tool(conversation, index, step, kind, status, acts),
             _ => {}
@@ -511,14 +512,8 @@ impl Translator {
             }
         }
         let used = &step["metadata"]["modelUsage"];
-        if done && used.is_object() {
-            let internal = used["model"].as_str().unwrap_or_default();
-            let model = self.models.get(internal).cloned().unwrap_or_default();
-            let sum = self.usage.entry(model).or_default();
-            sum.input += number(&used["inputTokens"]);
-            sum.output += number(&used["outputTokens"]);
-            sum.thinking += number(&used["thinkingOutputTokens"]);
-            sum.cached += number(&used["cacheReadTokens"]);
+        if done {
+            self.spend(used);
         }
         if !main {
             return;
@@ -545,6 +540,31 @@ impl Translator {
             }
         }
         acts.push(self.step_line(line));
+    }
+
+    /// Soma ao turno o uso de uma chamada ao modelo.
+    fn spend(&mut self, used: &Value) {
+        if !used.is_object() {
+            return;
+        }
+        let internal = used["model"].as_str().unwrap_or_default();
+        let model = self.models.get(internal).cloned().unwrap_or_default();
+        let sum = self.usage.entry(model).or_default();
+        sum.input += number(&used["inputTokens"]);
+        sum.output += number(&used["outputTokens"]);
+        sum.thinking += number(&used["thinkingOutputTokens"]);
+        sum.cached += number(&used["cacheReadTokens"]);
+    }
+
+    /// A CLI resumiu a conversa. O resumo é uma chamada ao modelo, também a de um subagent; a linha é a do modo por turno.
+    fn compacted(&mut self, conversation: &str, index: u64, step: &Value, status: &str, acts: &mut Vec<Act>) {
+        if status != "DONE" || self.conversation(conversation).shown.insert(index, "DONE".into()).is_some() {
+            return;
+        }
+        self.spend(&step["metadata"]["modelUsage"]);
+        if conversation == self.id {
+            acts.push(self.step_line(json!({ "step_index": index, "step_type": "checkpoint", "state": "DONE" })));
+        }
     }
 
     /// Uma falha do modelo: com o hub tentando de novo, um aviso; senão, a causa do fim do turno.

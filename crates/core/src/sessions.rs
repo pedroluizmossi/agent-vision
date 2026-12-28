@@ -1167,7 +1167,7 @@ pub fn codex_turn(codex_home: &Path, thread_id: &str, days: &[String]) -> Option
         if wants_usage && let Some(total) = crate::adapters::codex_tokens(&info["total_token_usage"]) {
             turn.session_tokens = Some(total);
             turn.context = info["last_token_usage"]["total_tokens"].as_u64()
-                .map(|used| crate::model::ContextUse { used, window: info["model_context_window"].as_u64() });
+                .map(|used| crate::model::ContextUse { used, window: info["model_context_window"].as_u64(), limit: None });
         }
         if limits_seen && turn.model.is_some() && turn.session_tokens.is_some() {
             break;
