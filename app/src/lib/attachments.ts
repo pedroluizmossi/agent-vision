@@ -57,7 +57,7 @@ export function useObjectUrl(blob: Blob | null | undefined): string | null {
  * busca falhou (o anexo sumiu ou a rota recusou) e o tipo com que o daemon serviu o arquivo (o da mensagem pode ser
  * de antes: um `.svg` antigo foi guardado como texto). Com `enabled` falso, não busca nada.
  */
-export function useAttachment(taskId: string, name: string, enabled = true): { url: string | null; failed: boolean; type: string | null } {
+export function useAttachment(taskId: string, name: string, enabled = true): { url: string | null; failed: boolean; type: string | null; blob: Blob | null } {
   const query = useQuery({
     queryKey: ["attachment", taskId, name],
     queryFn: () => api.attachmentBlob(taskId, name),
@@ -65,7 +65,7 @@ export function useAttachment(taskId: string, name: string, enabled = true): { u
     retry: false,
     enabled,
   });
-  return { url: useObjectUrl(query.data), failed: query.isError, type: query.data?.type ?? null };
+  return { url: useObjectUrl(query.data), failed: query.isError, type: query.data?.type ?? null, blob: query.data ?? null };
 }
 
 /** Busca o anexo no daemon e o salva com o nome que o usuário reconhece. */

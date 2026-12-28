@@ -9,6 +9,7 @@ import type { ToolImage } from "@/api";
 import { attachmentLabel, useAttachment } from "@/lib/attachments";
 import { cx } from "@/lib/cx";
 import { ActionMenu, copyText } from "./menus/ActionMenu";
+import { GifImage } from "./GifImage";
 
 const ToolImageGalleryContext = createContext<((name: string) => boolean) | null>(null);
 
@@ -88,7 +89,7 @@ export function ImageViewer({ taskId, names, at, onMove }: {
 
 function Thumbnail({ taskId, image, label, onOpen }: { taskId: string; image: ToolImage; label: string; onOpen: () => void }) {
   const { t } = useTranslation();
-  const { url, failed } = useAttachment(taskId, image.name);
+  const { url, failed, blob } = useAttachment(taskId, image.name);
   const [broken, setBroken] = useState(false);
   if (failed || broken) {
     return (
@@ -103,10 +104,21 @@ function Thumbnail({ taskId, image, label, onOpen }: { taskId: string; image: To
   }
   return (
     <ActionMenu target={{ kind: "image", src: url, filename: attachmentLabel(image.name), open: onOpen, copy: copyText }}>
-      <button type="button" aria-label={label} title={label} onClick={onOpen}
-        className="border-line hover:border-fg/30 block cursor-zoom-in overflow-hidden rounded-md border transition-colors">
-        <img src={url} alt="" decoding="async" onError={() => setBroken(true)} className="block h-auto max-h-72 w-auto max-w-full object-contain" />
-      </button>
+      <GifImage
+        src={url}
+        blob={blob}
+        hint={image.name}
+        alt=""
+        decoding="async"
+        onError={() => setBroken(true)}
+        wrapperClassName="border-line hover:border-fg/30 inline-block overflow-hidden rounded-md border align-top transition-colors"
+        className="block h-auto max-h-72 w-auto max-w-full object-contain"
+        renderTrigger={(media) => (
+          <button type="button" aria-label={label} title={label} onClick={onOpen} className="block cursor-zoom-in">
+            {media}
+          </button>
+        )}
+      />
     </ActionMenu>
   );
 }

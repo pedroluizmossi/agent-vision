@@ -83,5 +83,5 @@ export function TaskImage({ taskId, source, alt, local = false, attachments = fa
   const path = local ? source : undefined;
   if (image.isError) return <ImageCard url={url} alt={alt} note={image.error.message} failed />;
   if (!src) return <span role="status" className="av-shimmer text-muted-fg block text-xs">{t("workItems.image.loading")}</span>;
-  return <LoadedImage src={src} url={url} path={path} alt={alt} />;
+  return <LoadedImage src={src} blob={image.data} url={url} path={path} alt={alt} />;
 }
