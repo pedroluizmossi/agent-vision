@@ -1805,6 +1805,20 @@ pub struct ContextUse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub window: Option<u64>,
+    /// Até onde a conversa cresce antes de a CLI compactar. Falta quando vale o padrão da CLI, que ela não conta.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub limit: Option<CompactionLimit>,
+}
+
+/// O limite de compactação em uso numa conversa ([`crate::compaction`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct CompactionLimit {
+    #[ts(type = "number")]
+    pub tokens: u64,
+    /// Veio da configuração da CLI, e não do agent-vision.
+    pub inherited: bool,
 }
 
 /// Até onde o acumulado da sessão já foi contado. `None` numa medida: não se sabe (a sessão andou por fora).

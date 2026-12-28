@@ -499,6 +499,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn limite_de_compactacao_por_cli_so_pelo_token_mestre() {
+        let manager = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let (status, all) = call(&app, "/api/compaction").await;
+        assert_eq!((status, all.as_array().unwrap().len()), (200, 4), "{all}");
+        let of = |all: &Value| all.as_array().unwrap().iter().find(|s| s["agent"] == "codex").unwrap()["tokens"].clone();
+        assert_eq!(of(&all), Value::Null);
+
+        let uri = "/api/compaction/codex";
+        let (status, all) = send(&app, Method::PUT, uri, json!({ "tokens": 200_000 }), TEST_TOKEN).await;
+        assert_eq!((status, of(&all)), (200, json!(200_000)));
+        let (status, body) = send(&app, Method::PUT, uri, json!({ "tokens": 5_000 }), TEST_TOKEN).await;
+        assert_eq!((status, &body["code"]), (400, &json!("invalid")));
+        let (_, all) = send(&app, Method::PUT, uri, json!({ "tokens": null }), TEST_TOKEN).await;
+        assert_eq!(of(&all), Value::Null);
+
+        // Nem um token com todos os escopos alcança a rota.
+        let every: Vec<&str> = crate::scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (_, created) = send(&app, Method::POST, "/api/tokens", json!({ "name": "tudo", "scopes": every }), TEST_TOKEN).await;
+        let (status, _) = send(&app, Method::PUT, uri, json!({ "tokens": 200_000 }), created["token"].as_str().unwrap()).await;
+        assert_eq!(status, 403);
+    }
+
+    #[tokio::test]
     async fn limites_de_subtarefas_mudam_na_hora_so_pelo_token_mestre() {
         use av_core::manager::PinnedLimits;
         let limits = av_core::Limits {

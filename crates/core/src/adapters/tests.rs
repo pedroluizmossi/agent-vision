@@ -1197,6 +1197,51 @@ mod parity {
     use super::*;
 
     #[test]
+    fn limite_de_compactacao_em_cada_cli() {
+        use crate::adapters::{Tuning, live};
+        let task = |agent: AgentKind| -> TaskSpec { serde_json::from_value(serde_json::json!({ "agent": agent, "prompt": "oi", "cwd": "/p" })).unwrap() };
+        let tuning = Tuning { compact_at: Some(300_000), omp_overlay: Some("/dados/c.yml".into()), ..Default::default() };
+        for agent in AgentKind::ALL {
+            let s = task(agent);
+            for resume in [None, Some("s1".to_owned())] {
+                let turn = Turn { resume, ..Turn::first(&s) };
+                let per_turn = |t: &Tuning| t.apply(agent, build_invocation(&s, "cli".into(), &turn), false);
+                let live = |t: &Tuning| live::invocation(&s, "cli".into(), &turn, t, None, std::path::Path::new("/anexos"));
+                let seen = [per_turn(&tuning), live(&tuning)].map(|inv| format!("{} | {:?}", inv.args.join(" "), inv.env));
+                let expected = match agent {
+                    AgentKind::ClaudeCode => ["(\"CLAUDE_CODE_AUTO_COMPACT_WINDOW\", \"300000\")"; 2],
+                    AgentKind::Codex => ["-c model_auto_compact_token_limit=300000"; 2],
+                    AgentKind::Omp => ["--config=/dados/c.yml"; 2],
+                    AgentKind::Agy => ["(\"AGY_CLI_AUTO_COMPACT_OVERRIDE\", \"300000\")", "--compact-at 300000"],
+                };
+                for (seen, expected) in seen.iter().zip(expected) {
+                    assert!(seen.contains(expected), "{agent:?}: {seen}");
+                }
+                // Herdar não muda nada, e o processo vivo com outro limite reabre.
+                let plain = Tuning::default();
+                assert_eq!(per_turn(&plain).args, build_invocation(&s, "cli".into(), &turn).args);
+                assert_eq!(live::reconcile(agent, &live(&plain), &live(&tuning)), super::claude::session::Reconcile::Reopen, "{agent:?}");
+                assert_eq!(live::reconcile(agent, &live(&tuning), &live(&tuning)), super::claude::session::Reconcile::Keep(Vec::new()), "{agent:?}");
+            }
+        }
+        // O hub ignora a variável da CLI: o valor herdado vai pela ponte.
+        let inherited = crate::compaction::inherited(AgentKind::Agy, None, |_| Some("400K".into()));
+        let s = task(AgentKind::Agy);
+        let inv = live::invocation(&s, "agy".into(), &Turn::first(&s), &Tuning { inherited_compaction: inherited, ..Default::default() }, None, std::path::Path::new("/anexos"));
+        assert!(inv.args.windows(2).any(|w| w == ["--compact-at", "400000"]), "{:?}", inv.args);
+    }
+
+    #[test]
+    fn compactacao_do_antigravity_vira_evento() {
+        let lines = [
+            r#"{"event":"step_update","step_update":{"step_index":6,"step_type":"checkpoint","state":"ACTIVE"}}"#,
+            r#"{"event":"step_update","step_update":{"conversation_id":"c","step_index":6,"state":"DONE","step_type":"checkpoint","duration_seconds":23.7,"usage":{"input_tokens":28920,"output_tokens":485,"total_tokens":29405}}}"#,
+        ];
+        let (events, _) = read(AgentKind::Agy, &lines);
+        assert_eq!(events, [EventKind::Compacted { trigger: Some(crate::model::CompactTrigger::Auto), before: None, after: None, duration_ms: None }]);
+    }
+
+    #[test]
     fn compactacao_do_oh_my_pi_so_conta_quando_acontece() {
         let (events, _) = read(AgentKind::Omp, &[
             r#"{"type":"auto_compaction_start","reason":"threshold","action":"context-full"}"#,

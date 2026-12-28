@@ -163,6 +163,9 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
 - `run_choice.rs` + `manager/run_choice.rs` (ADR 0065): com que CLI, conta, modelo e esforço a tarefa roda. **A regra mora só ali**: quem monta um
   `TaskSpec` deixa `None` no que ninguém pediu (texto vazio é o padrão da CLI), e o app pergunta por `useRunChoice`, sem repetir a ordem das
   camadas. Quem reenvia uma spec já resolvida usa `SubmitOptions::settled`. A pasta da conta sai de `account_home`, que recusa a que saiu da lista.
+- `compaction.rs` + `manager/compaction.rs` (ADR 0075): até onde a conversa cresce antes de a CLI compactar. **Só duas camadas, o valor do
+  agent-vision para a CLI ou o que ela já tem**: não crie um por projeto, preset ou conversa. O que o daemon ajusta no processo além do
+  pedido da tarefa (isto e o prazo do cache) vai por `adapters::Tuning`, lido uma vez por turno.
 - `limits.rs` (ADR 0048): o limite opcional de CPU e memória, um cgroup só para a soma do que o daemon abre (Linux com
   systemd). O processo entra por `limits::confine`, que `process::spawn`, `Tree::adopt` e o terminal já chamam. Falha aberta.
 - `sessions.rs`, `session_stats.rs`: sessões locais das CLIs, **só dentro dos projetos cadastrados e somente

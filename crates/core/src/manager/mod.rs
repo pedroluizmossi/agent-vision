@@ -93,6 +93,7 @@ mod browse;
 mod chat;
 mod cli_subagents;
 mod api_tokens;
+mod compaction;
 mod connections;
 mod delegation;
 mod deliveries;

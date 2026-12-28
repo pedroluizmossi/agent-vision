@@ -19,9 +19,27 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/model-levels", get(model_levels).put(save_model_levels))
         .route("/api/run-defaults", get(run_defaults).put(set_run_defaults))
         .route("/api/run-choice", get(run_choice))
+        .route("/api/compaction", get(compaction_settings))
+        .route("/api/compaction/{agent}", put(set_compaction))
         .route("/api/accounts/claude", get(claude_accounts).put(set_claude_accounts))
         .route("/api/accounts/claude/{account}/statusline", post(install_claude_statusline).delete(remove_claude_statusline))
         .route("/api/accounts/claude/{account}/cache-ttl", put(set_claude_cache_ttl))
+}
+
+/// O limite de compactação de cada CLI e o que ela herda: só do token mestre (sem linha em `scopes::ROUTES`).
+async fn compaction_settings(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| Ok(m.compaction_settings())).await)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CompactionBody {
+    /// Tokens, ou `null` para herdar da CLI.
+    tokens: Option<u64>,
+}
+
+async fn set_compaction(State(s): State<AppState>, Path(agent): Path<av_core::AgentKind>, Json(body): Json<CompactionBody>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_compaction(agent, body.tokens)).await)
 }
 
 #[derive(serde::Deserialize)]

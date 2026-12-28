@@ -200,6 +200,7 @@ ou digite um id. Os modelos bloqueados aparecem com um botão para desbloquear c
 | **Agent padrão** (daemon) | Claude Code, Codex, Oh My Pi, Antigravity | Claude Code | agent de quem não escolheu nenhum: Delegar, chats, bots e agendamentos, quando nem o preset nem o projeto dizem |
 | **Modelo padrão por agent** (daemon) | um campo por CLI (o id de `av models`) | vazio (padrão da CLI) | modelo de todo envio que não diz qual e não usa preset, também de bots, workflows e do `av run` |
 | **Níveis de modelo** (daemon) | CLI, modelo e esforço do Leve, do Médio e do Forte | Claude Code com `haiku`, `sonnet` e `opus` | quem atende cada nível quando um agent delega ([Níveis de modelo](../guias/niveis-de-modelo.md)) |
+| **Compactação da conversa** (daemon) | Herdar da CLI ou um limite em tokens, por CLI | Herdar da CLI | até onde a conversa cresce antes de a CLI a resumir; vale para todos os projetos e chats ([Limite de compactação](../guias/app/tarefa.md#limite-de-compactação)) |
 
 ### Autonomia e permissões
 

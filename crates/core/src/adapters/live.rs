@@ -16,8 +16,8 @@ use std::path::{Path, PathBuf};
 
 use crate::adapters::claude::session::{self, Control, Line, Reconcile};
 use crate::adapters::codex::CodexLiveState;
-use crate::adapters::{Invocation, ParseState, Turn, agy, claude, codex, omp};
-use crate::model::{AgentKind, CacheTtl, CommandDetail, TaskSpec};
+use crate::adapters::{Invocation, ParseState, Tuning, Turn, agy, codex, omp};
+use crate::model::{AgentKind, CommandDetail, TaskSpec};
 
 /// Invocação para abrir o processo de sessão viva do `spec.agent` (sempre com `stdin` vazio e aberto). `bridge`: o `av`, que
 /// serve de ponte para o Antigravity; sem ele, essa CLI não tem sessão viva (`Manager::live_enabled`). `attachments`: a pasta
@@ -26,16 +26,17 @@ pub(crate) fn invocation(
     spec: &TaskSpec,
     program: PathBuf,
     turn: &Turn,
-    cache_ttl: Option<CacheTtl>,
+    tuning: &Tuning,
     bridge: Option<&Path>,
     attachments: &Path,
 ) -> Invocation {
-    match spec.agent {
-        AgentKind::ClaudeCode => claude::with_cache_ttl(session::invocation(spec, program, turn, attachments), cache_ttl),
+    let inv = match spec.agent {
+        AgentKind::ClaudeCode => session::invocation(spec, program, turn, attachments),
         AgentKind::Agy => agy::live_invocation(spec, program, turn, bridge.unwrap_or(Path::new("av"))),
         AgentKind::Omp => omp::live_invocation(spec, program, turn),
         AgentKind::Codex => codex::live_invocation(spec, program, turn),
-    }
+    };
+    tuning.apply(spec.agent, inv, true)
 }
 
 /// Decide se o processo vivo aberto com `current` pode atender `next` (com ou sem controles) ou precisa reabrir.
@@ -393,7 +394,7 @@ mod tests {
                     "agent": agent, "prompt": "p", "cwd": "/tmp", "autonomy": "full", "effort": effort, "model": model,
                 }))
                 .unwrap();
-                invocation(&spec, "cli".into(), &Turn::first(&spec), None, None, Path::new("/anexos"))
+                invocation(&spec, "cli".into(), &Turn::first(&spec), &Tuning::default(), None, Path::new("/anexos"))
             };
             let high = Control::SetEffort("high".into());
             for from in [None, Some("low")] {

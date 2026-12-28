@@ -11,6 +11,7 @@ pub mod cli_hooks;
 pub mod cli_link;
 pub mod cli_skill;
 pub mod comms;
+pub mod compaction;
 pub mod connections;
 pub mod continuous;
 #[cfg(test)]

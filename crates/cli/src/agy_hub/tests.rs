@@ -355,7 +355,7 @@ fn modelo_sai_do_catalogo_pelo_id_pelo_nome_e_pelo_esforco() {
 
 #[test]
 fn toda_mensagem_leva_as_regras_do_so_leitura_e_as_do_usuario() {
-    let mut session = Session { id: MAIN.into(), model: json!({ "model": "M1" }), models: Default::default(), read_only: true, deny: vec!["read_file(/segredo)".into()], workspace: Vec::new() };
+    let mut session = Session { id: MAIN.into(), model: json!({ "model": "M1" }), models: Default::default(), read_only: true, deny: vec!["read_file(/segredo)".into()], workspace: Vec::new(), compact_at: None };
     let grants = |body: &Value| body["cascadeConfig"]["plannerConfig"]["toolConfig"]["permissionConfig"]["effectiveGrants"].clone();
     for steer in [false, true] {
         let body = session.message(&json!({ "text": "oi" }), steer, None);
@@ -371,7 +371,7 @@ fn imagem_vai_na_mensagem_e_a_pasta_do_anexo_fica_no_workspace() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.png");
     std::fs::write(&path, b"png").unwrap();
-    let mut session = Session { id: MAIN.into(), model: Value::Null, models: Default::default(), read_only: false, deny: Vec::new(), workspace: Vec::new() };
+    let mut session = Session { id: MAIN.into(), model: Value::Null, models: Default::default(), read_only: false, deny: Vec::new(), workspace: Vec::new(), compact_at: None };
     let line = json!({ "text": "veja", "images": [{ "path": path, "mime": "image/png" }], "dirs": [dir.path()] });
     assert_eq!(session.message(&line, true, None)["media"], json!([{ "mimeType": "image/png", "inlineData": "cG5n" }]));
     assert_eq!(session.message(&line, false, None)["cascadeConfig"]["dynamicWorkspaceUris"].as_array().unwrap().len(), 1);
@@ -529,7 +529,7 @@ mod bridge {
             let model = |id: &str, model: &str| json!({ "modelId": id, "modelOrAlias": { "model": model } });
             let config = json!({ "clientModelConfigs": [model("neon-low", "M1"), model("neon-high", "M2")] });
             let models = std::sync::Arc::new(Models { config, wanted: Some("neon-low".into()), default: None });
-            let session = Session { id: MAIN.into(), model: json!({ "model": "M1" }), models, read_only, deny: Vec::new(), workspace: Vec::new() };
+            let session = Session { id: MAIN.into(), model: json!({ "model": "M1" }), models, read_only, deny: Vec::new(), workspace: Vec::new(), compact_at: None };
             let (input, theirs) = tokio::io::duplex(1 << 16);
             let (tx, out) = mpsc::unbounded_channel();
             let (exit, exited) = tokio::sync::oneshot::channel::<String>();
@@ -795,8 +795,31 @@ mod bridge {
     async fn agy_que_nao_abre_o_hub_diz_por_que_sem_o_endereco_com_token() {
         let dir = tempfile::tempdir().unwrap();
         let agy = av_fake_cli::sh(&dir.path().join("agy"), "echo 'abra http://localhost:1/#t=chave' >&2\necho 'flag desconhecida: --hub' >&2\nexit 3");
-        let options = Options { agy, conversation: None, model: None, effort: None, dirs: Vec::new(), read_only: false, ask: false };
+        let options = Options { agy, conversation: None, model: None, effort: None, dirs: Vec::new(), compact_at: None, read_only: false, ask: false };
         let error = format!("{:#}", start(&options).await.err().expect("abriu"));
         assert!(error.contains("flag desconhecida") && !error.contains("chave"), "{error}");
     }
+}
+
+#[test]
+fn compactacao_aparece_uma_vez_e_conta_no_uso() {
+    let checkpoint = json!({ "type": "CORTEX_STEP_TYPE_CHECKPOINT", "status": "CORTEX_STEP_STATUS_DONE", "checkpoint": { "includedStepIndexEnd": 1 },
+        "metadata": { "modelUsage": { "model": "M1", "inputTokens": "28925", "outputTokens": "427", "cacheReadTokens": "52082" } } });
+    let mut t = translator(false, false);
+    t.sending(Sent::Turn);
+    let first = t.update(MAIN, &running(&[(0, user()), (1, checkpoint.clone())]));
+    let again = t.update(MAIN, &running(&[(1, checkpoint), (2, says("DONE", "oi"))]));
+    let count = |acts: &[Act]| kinds(acts).iter().filter(|k| *k == "checkpoint").count();
+    assert_eq!((count(&first), count(&again)), (1, 0));
+    let end = result(&t.update(MAIN, &state("IDLE", true, &[]))).unwrap();
+    assert_eq!(end["usage_by_model"]["gemini-x-high"]["output_tokens"], 437);
+}
+
+#[test]
+fn limite_de_compactacao_vai_em_toda_mensagem() {
+    let mut session = Session { id: MAIN.into(), model: Value::Null, models: Default::default(), read_only: false, deny: Vec::new(), workspace: Vec::new(), compact_at: Some(300_000) };
+    let body = session.message(&json!({ "text": "oi" }), false, None);
+    assert_eq!(body["cascadeConfig"]["checkpointConfig"], json!({ "maxTokenLimit": 300_000 }));
+    session.compact_at = None;
+    assert!(session.config(false)["checkpointConfig"].is_null());
 }

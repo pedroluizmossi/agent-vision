@@ -763,6 +763,28 @@ messages: Array<AgentMessage>, };
 export type CompactTrigger = "manual" | "auto";
 
 /**
+ * O limite de compactação em uso numa conversa ([`crate::compaction`]).
+ */
+export type CompactionLimit = { tokens: number, 
+/**
+ * Veio da configuração da CLI, e não do agent-vision.
+ */
+inherited: boolean, };
+
+/**
+ * O limite de uma CLI nas Configurações.
+ */
+export type CompactionSetting = { agent: AgentKind, 
+/**
+ * O valor do agent-vision; `null` herda da CLI.
+ */
+tokens: number | null, 
+/**
+ * O que a CLI tem configurado. Vazio: o padrão dela.
+ */
+inherited: Array<InheritedLimit>, min: number, max: number, };
+
+/**
  * Um servidor MCP do usuário.
  */
 export type Connection = { 
@@ -867,7 +889,11 @@ cwd?: string | null, };
 /**
  * Quanto da janela do modelo a conversa ocupa. Sem `window`, a CLI não disse o tamanho.
  */
-export type ContextUse = { used: number, window?: number, };
+export type ContextUse = { used: number, window?: number, 
+/**
+ * Até onde a conversa cresce antes de a CLI compactar. Falta quando vale o padrão da CLI, que ela não conta.
+ */
+limit?: CompactionLimit, };
 
 export type ContinuousDecision = { item: string, title: string, source: string, origin: string, version: string, start: boolean, reason: ContinuousReason, };
 
@@ -1166,7 +1192,7 @@ export type FailureKind = "rate_limit" | "auth" | "network" | "context" | "timeo
 /**
  * Um recurso do agent-vision que depende da CLI.
  */
-export type Feature = "partial_answer" | "partial_thinking" | "tool_start" | "plan" | "send_now" | "stop_command" | "background" | "turn_usage" | "context_percent" | "retry" | "choices_at_turn_end" | "registered_question" | "blocking_question" | "read_only_tools" | "login_check" | "subagents" | "terminal_state" | "mcp_status" | "side_question" | "rewind_conversation" | "rewind_files" | "fork_conversation" | "slash_commands" | "context_breakdown" | "live_effort" | "to_background" | "background_output" | "stop_background";
+export type Feature = "partial_answer" | "partial_thinking" | "tool_start" | "plan" | "send_now" | "stop_command" | "background" | "turn_usage" | "context_percent" | "compaction_limit" | "retry" | "choices_at_turn_end" | "registered_question" | "blocking_question" | "read_only_tools" | "login_check" | "subagents" | "terminal_state" | "mcp_status" | "side_question" | "rewind_conversation" | "rewind_files" | "fork_conversation" | "slash_commands" | "context_breakdown" | "live_effort" | "to_background" | "background_output" | "stop_background";
 
 export type FileChange = "added" | "modified" | "deleted" | "renamed";
 
@@ -1248,6 +1274,27 @@ schedules_created: number, schedules_updated: number,
  * Avisos (projeto que não existe aqui, preset desconhecido...).
  */
 warnings: Array<string>, };
+
+/**
+ * Um limite achado na configuração da CLI.
+ */
+export type InheritedLimit = { tokens?: number, 
+/**
+ * Porcentagem da janela do modelo, no lugar de `tokens` (Oh My Pi).
+ */
+percent?: number, 
+/**
+ * Só para este modelo, como a CLI o escreve; um `*` no fim vale por prefixo.
+ */
+model?: string, 
+/**
+ * A conta do Claude Code.
+ */
+account?: string, 
+/**
+ * O arquivo ou a variável de onde veio.
+ */
+source: string, };
 
 /**
  * Uma fonte de itens disponível para um projeto, para a UI.

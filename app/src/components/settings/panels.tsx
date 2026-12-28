@@ -10,6 +10,7 @@ import { MaintenancePanel } from "@/components/MaintenancePanel";
 import { WebhookSettings } from "@/components/WebhookSettings";
 import { ApiTokensPanel } from "@/components/settings/ApiTokensPanel";
 import { BenchmarksPanel } from "@/components/settings/BenchmarksPanel";
+import { CompactionPanel } from "@/components/settings/CompactionPanel";
 import { ConversationPanels } from "@/components/settings/ConversationPanels";
 import { ConnectionsPanel } from "@/components/settings/ConnectionsPanel";
 import { SkillsPanel } from "@/components/settings/SkillsPanel";
@@ -30,6 +31,7 @@ export const SETTINGS_PANELS: Record<string, (props: { target?: string }) => Rea
   labelRules: () => <LabelRulesSettings />,
   modelLevels: () => <ModelLevelsPanel />,
   agentPanels: () => <ConversationPanels />,
+  compaction: () => <CompactionPanel />,
   blockedModels: () => <BlockedModelsSettings />,
   assistantLevel: () => <AssistantSettings />,
   claudeAccounts: () => <ClaudeAccountsSettings />,

@@ -11,7 +11,6 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use uuid::Uuid;
 
 use crate::adapters::claude::session::{self, Control, Frame, Lifecycle, Reconcile};
-use crate::adapters::claude;
 use crate::adapters::live::SendNow;
 use crate::adapters::{self, Invocation, ParseState, Turn};
 use crate::process::{CappedLines, Line, Spawned};
@@ -65,8 +64,8 @@ struct Runner {
     missing_session: bool,
     /// A CLI informou o contexto neste turno.
     context_seen: bool,
-    /// O prazo do cache de prompt da conta (ADR 0028), lido no começo do turno: vai no ambiente de toda invocação.
-    cache_ttl: Option<crate::model::CacheTtl>,
+    /// O prazo do cache e o limite de compactação (ADRs 0028 e 0075), lidos no começo do turno: vão em toda invocação.
+    tuning: adapters::Tuning,
 }
 
 /// Linhas da CLI já disponíveis que entram numa mesma transação.
@@ -350,7 +349,7 @@ impl Manager {
             recovering: start.recovery.is_some(),
             missing_session: false,
             context_seen: false,
-            cache_ttl: None,
+            tuning: Default::default(),
         };
         tokio::spawn(runner.run(program, cancel_rx));
         Ok(task)
@@ -836,7 +835,7 @@ impl Runner {
         }
         let mut spec = self.task.spec.clone();
         spec.cwd = self.task.run_dir().to_owned();
-        self.cache_ttl = off_runtime(|| self.mgr.cache_ttl_for(&spec));
+        self.tuning = off_runtime(|| self.mgr.tuning_for(&spec));
         if let Some(session) = self.turn.resume.clone() {
             let home = spec.account.as_deref().and_then(|a| self.mgr.claude_home_for(a));
             self.turn.code_mode = off_runtime(|| self.mgr.session_code_mode(spec.agent, &session, home.as_deref()));
@@ -916,7 +915,7 @@ impl Runner {
         if self.mgr.stopping() {
             return Ok((TaskStatus::Failed, None, None));
         }
-        let inv = claude::with_cache_ttl(adapters::build_invocation(&spec, program, &self.turn), self.cache_ttl);
+        let inv = self.tuning.apply(spec.agent, adapters::build_invocation(&spec, program, &self.turn), false);
         let mut cmd = self.mgr.agent_command(&spec, &inv)?;
         // Árvore própria (grupo de processos, ou Job Object dentro do job das tarefas no Windows).
         let mut child = crate::process::spawn_agent(&mut cmd)?;
@@ -1111,7 +1110,7 @@ impl Runner {
         let id = self.task.id;
         if let Some((handle, claim)) = self.mgr.live_claim(id) {
             let guard = live::CloseOnDrop::new(&self.mgr, id, &handle);
-            let next = self.mgr.live_invocation(id, spec, program.to_path_buf(), &self.turn, self.cache_ttl);
+            let next = self.mgr.live_invocation(id, spec, program.to_path_buf(), &self.turn, &self.tuning);
             // Contra o que o processo tem agora, com os controles aceitos nos turnos anteriores.
             if let Reconcile::Keep(controls) = adapters::live::reconcile(spec.agent, &handle.current(), &next)
                 && let Some(rx) = handle.attach().await
@@ -1154,7 +1153,7 @@ impl Runner {
         if let Some(o) = &mut self.turn.orchestration {
             o.token = self.mgr.issue_task_token(id);
         }
-        let inv = self.mgr.live_invocation(id, spec, program.to_path_buf(), &self.turn, self.cache_ttl);
+        let inv = self.mgr.live_invocation(id, spec, program.to_path_buf(), &self.turn, &self.tuning);
         let cmd = self.mgr.agent_command(spec, &inv).map_err(|e| Some(e.to_string()))?;
         self.mgr.live_open(id, spec.agent, cmd, inv, spec, &self.turn).await.map_err(|reason| {
             Some(format!("a sessão viva do {} não abriu ({reason}); este turno rodou no modo por turno", spec.agent.label()))
@@ -1685,7 +1684,7 @@ impl Runner {
         let resume = self.turn.resume.clone().or_else(|| self.task.session_id.clone());
         let turn = Turn { prompt: item.text.clone(), attachments: item.attachments.clone(), resume, ..self.turn.clone() };
         let spec = TaskSpec { effort, ..spec.clone() };
-        let next = self.mgr.live_invocation(self.task.id, &spec, program.to_path_buf(), &turn, self.cache_ttl);
+        let next = self.mgr.live_invocation(self.task.id, &spec, program.to_path_buf(), &turn, &self.tuning);
         match adapters::live::reconcile(spec.agent, &handle.current(), &next) {
             Reconcile::Keep(controls) if controls.iter().all(|c| matches!(c, Control::SetEffort(_))) => Some(Fit { spec, turn, controls }),
             _ => None,
@@ -1832,7 +1831,9 @@ impl Runner {
         if let EventKind::Context { used, window } = kind {
             let old = self.task.context;
             if let Some(used) = used.or(old.map(|c| c.used)) {
-                self.task.context = Some(crate::model::ContextUse { used, window: window.or(old.and_then(|c| c.window)) });
+                let window = window.or(old.and_then(|c| c.window));
+                let model = self.task.model_used.as_deref().or(self.task.spec.model.as_deref());
+                self.task.context = Some(crate::model::ContextUse { used, window, limit: self.tuning.compaction(model, window) });
             }
             if self.task.context != old { self.save(); }
             self.context_seen = true;

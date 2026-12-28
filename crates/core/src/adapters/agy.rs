@@ -528,6 +528,11 @@ fn parse_agy(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
             let done = step["state"] != "ACTIVE";
             match step["step_type"].as_str() {
                 Some("user_input" | "system_message") => {}
+                // A CLI compactou a conversa sozinha: o `/compact` não chega ao modelo.
+                Some("checkpoint") if step["state"] == "DONE" => {
+                    out.push(EventKind::Compacted { trigger: Some(crate::model::CompactTrigger::Auto), before: None, after: None, duration_ms: None });
+                }
+                Some("checkpoint") => {}
                 // A resposta chega em pedaços (`text_delta`) e fecha com `state: DONE`, que traz o uso do passo.
                 Some("agent_response") => {
                     let partial = state.push_partial(false, step["text_delta"].as_str());
