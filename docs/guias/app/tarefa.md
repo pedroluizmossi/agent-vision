@@ -489,8 +489,8 @@ O vínculo também pode substituir um PR fechado. Vincular não publica mudança
 
 Se a consulta não encontrar um PR e a tarefa ainda não tiver vínculo, **Abrir pull request** mostra o
 título e a descrição para você revisar e editar. Ao confirmar, o app publica o que a tarefa mudou numa branch nova e abre
-o PR com esse texto, com a worktree ainda aberta. O daemon repete a consulta antes de criar o PR. Depois disso o bloco mostra o PR, o estado dele e
-os checks do CI, com **Enviar falhas do CI ao agent** (continua a conversa com o que falhou), **Atualizar pull
+o PR com esse texto, com a worktree ainda aberta. O daemon repete a consulta antes de criar o PR. Depois disso o bloco mostra o PR com o
+mesmo resumo de [**PRs e issues**](#prs-e-issues-da-conversa) (o que falta para mesclar, os checks que falharam e o tamanho), com **Enviar falhas do CI ao agent** (continua a conversa com o que falhou), **Atualizar pull
 request** (publica a correção, sem mexer no título nem na descrição), **Editar título e descrição** e **Consultar o pull request agora**. As mesmas ações estão no menu da tarefa.
 **Editar título e descrição** parte do texto que está no serviço, inclusive o que outra pessoa editou lá, e **Usar o
 resultado atual da tarefa** troca a descrição pela resposta mais recente do agent. Se o texto mudar no serviço enquanto

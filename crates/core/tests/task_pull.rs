@@ -132,10 +132,16 @@ async fn tarefa_em_revisao_vira_pr_e_segue_aberta_para_as_correcoes_do_ci() {
     // O CI: um check falhou.
     let mut failing = provider::pull(7, &branch, &first);
     failing["checks"] = json!({ "passed": 1, "pending": 0, "failed": 1, "failing": [{ "name": "CI / test", "url": "https://ci/2" }] });
+    failing["title"] = json!("Anota a revisão");
+    failing["standing"] = json!({ "draft": false, "merge": "conflict", "review": "required" });
+    failing["size"] = json!({ "additions": 5, "deletions": 1, "files": 2 });
     fake.respond("pulls/view 7", json!({ "pull": failing.clone() }));
     let checked = mgr.refresh_task_pull(task.id).await.unwrap();
     let checks = checked.pull.as_ref().unwrap().checks.clone().unwrap();
     assert_eq!((checks.passed, checks.failed, checks.pending), (1, 1, 0));
+    let seen = checked.pull.unwrap();
+    assert_eq!((seen.title.as_deref(), seen.size.map(|s| s.files)), (Some("Anota a revisão"), Some(2)));
+    assert_eq!(seen.standing.and_then(|s| s.merge), Some(av_core::model::PullMerge::Conflict));
     // O login deixou de poder ler os checks: o motivo é dito, e os últimos ficam em vez de virar "nenhum".
     let mut hidden = provider::pull(7, &branch, &first);
     hidden["checks_error"] = json!("sem permissão");

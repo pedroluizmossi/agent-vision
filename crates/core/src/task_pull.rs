@@ -511,6 +511,9 @@ mod tests {
             base: None,
             state: PublishedState::Open,
             checks: None,
+            standing: None,
+            size: None,
+            title: None,
             published_at: chrono::Utc::now(),
             checked_at: None,
         };

@@ -3406,7 +3406,15 @@ base?: string, state: PublishedState,
 /**
  * Os checks do último commit, na última consulta; `None` antes da primeira.
  */
-checks?: PullChecks, published_at: string, checked_at?: string, 
+checks?: PullChecks, 
+/**
+ * O que falta para mesclar, na última consulta. Só se o provedor diz, como o tamanho.
+ */
+standing?: PullStanding, size?: PullSize, 
+/**
+ * O título no serviço, na última consulta.
+ */
+title?: string, published_at: string, checked_at?: string, 
 /**
  * O resumo do título e da descrição que saíram daqui por último (`task_pull::fingerprint`): diferente do que está no
  * serviço, alguém os editou lá. `None` no PR só vinculado e nos publicados antes de ele ser guardado.

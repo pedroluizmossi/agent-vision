@@ -82,7 +82,7 @@ test("tarefa em revisão abre o pull request pelo painel de detalhes", async () 
   await waitFor(() => expect(publish).toHaveBeenCalledTimes(2));
   expect(publish).toHaveBeenLastCalledWith(task.id, { title: "feat(app): troca o título", body: "" });
   const card = within(await screen.findByRole("region", { name: "Pull request" }));
-  expect(card.getByText("dono/app #7")).toBeTruthy();
+  expect(card.getByRole("button", { name: "#7 dono/app" })).toBeTruthy();
   expect(card.getByText("aberto")).toBeTruthy();
   expect(card.getByText("CI ainda não consultado")).toBeTruthy();
   // Com o PR aberto, o mesmo botão passa a atualizar; sem falha, não há o que mandar ao agent.
@@ -91,12 +91,15 @@ test("tarefa em revisão abre o pull request pelo painel de detalhes", async () 
 });
 
 test("CI com falha mostra os checks e manda as falhas ao agent", async () => {
-  const failing: Task = { ...task, pull: { ...pull, checked_at: "2026-12-14T00:05:00Z",
+  const failing: Task = { ...task, pull: { ...pull, title: "Troca o título", size: { additions: 12, deletions: 3, files: 2 },
+    standing: { draft: false, merge: "conflict", review: "changes_requested" }, checked_at: "2026-12-14T00:05:00Z",
     checks: { passed: 2, failed: 1, pending: 0, failing: [{ name: "CI / test", url: "https://github.com/dono/app/actions/runs/1" }] } } };
   const fix = vi.spyOn(api, "fixTaskPull").mockResolvedValue({ ...failing, status: "running", turns: 2 });
   renderApp(failing);
   const card = within(await screen.findByRole("region", { name: "Pull request" }));
-  expect(card.getByText(/1 check falhou · 2 passaram/)).toBeTruthy();
+  // O mesmo resumo da lista de PRs da conversa.
+  const summary = card.getByRole("button", { name: "#7 Troca o título" }).nextElementSibling!;
+  expect(summary.textContent).toMatch(/^aberto · conflito com a branch de destino · CI falhou · mudanças pedidasapp · \+12 −3 em 2 arquivos · consultado /);
   expect(within(card.getByRole("list", { name: "Checks que falharam" })).getByRole("button", { name: "CI / test" })).toBeTruthy();
 
   fireEvent.click(card.getByRole("button", { name: "Enviar falhas do CI ao agent" }));
