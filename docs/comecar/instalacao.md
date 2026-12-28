@@ -89,6 +89,12 @@ pnpm install
 pnpm tauri build                    # roda `pnpm build` antes e gera os pacotes
 ```
 
+No Linux, gere o AppImage sempre por `pnpm tauri build` ou `pnpm tauri bundle`. O empacotador abre o app por alguns
+segundos num servidor X virtual (`xvfb-run`, se instalado) para achar as bibliotecas que ele carrega, e o
+`pnpm tauri` garante que esse servidor use um display livre a partir do `:99`. Com `pnpm exec tauri` ou
+`cargo tauri`, o servidor virtual pode tomar o display da sessão e apagar o socket dele ao terminar. O sintoma e o
+conserto estão em [O socket X11 sumiu](daemon-e-app.md#o-socket-x11-sumiu).
+
 Para compilar só o binário do app pelo Cargo:
 
 ```sh

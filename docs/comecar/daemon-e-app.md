@@ -134,13 +134,29 @@ confira:
 | --- | --- | --- |
 | O `DISPLAY` está definido | `echo $DISPLAY` mostra algo como `:1` | Instale o XWayland (Arch/Manjaro: `xorg-xwayland`; Ubuntu: `xwayland`), ligue-o no compositor e entre de novo na sessão. |
 | O XWayland está rodando | `pgrep -a Xwayland` | Alguns compositores só o sobem quando um app conecta. Se ele não subir, entre de novo na sessão. |
-| O socket existe | `ls -l /tmp/.X11-unix/` tem o `X1` do `DISPLAY=:1` | Alguém apagou o arquivo com o XWayland no ar. Entre de novo na sessão. |
+| O socket existe | `ls -l /tmp/.X11-unix/` tem o `X1` do `DISPLAY=:1` | Alguém apagou o arquivo com o XWayland no ar. Veja [O socket X11 sumiu](#o-socket-x11-sumiu). |
 | O servidor aceita a conexão | Abra o app por um terminal: antes do erro aparece a mensagem da libX11, como `Authorization required` | O `XAUTHORITY` aponta para um arquivo de outra sessão, ou o app roda como outro usuário. Abra-o pela sessão atual, com o mesmo usuário dela. |
 
 Outras falhas na abertura, como um `AV_ADDR` inválido, mostram o mesmo aviso, e o detalhe sai no terminal. Abrir o app
 com ele já aberto não é uma falha: a segunda execução termina sem aviso.
 
 O daemon não depende do display: com o app fechado, `av daemon` e a CLI continuam funcionando.
+
+### O socket X11 sumiu
+
+O XWayland continua rodando, mas nenhum app X11 novo conecta. Uma causa conhecida é um `Xvfb` que escolheu sozinho o
+display da sessão, como faz o `xvfb-run -d`: ele troca o socket pelo dele e o apaga ao sair. Acontece no Hyprland, que
+por padrão não cria o socket abstrato do XWayland. Gerar o AppImage fazia isso, e ainda faz num checkout antigo; hoje
+o [`pnpm tauri build`](instalacao.md#app-desktop) usa outro display.
+
+Para recuperar a sessão sem sair dela, se o `X1_` ainda existir (troque o `1` pelo número do seu `DISPLAY`):
+
+```sh
+ln /tmp/.X11-unix/X1_ /tmp/.X11-unix/X1
+```
+
+Sem o `X1_`, entre de novo na sessão. Para evitar que outro programa cause o mesmo, ligue o socket abstrato no
+Hyprland (`xwayland:create_abstract_socket = true`) e entre de novo na sessão.
 
 ## Só a UI no navegador
 

@@ -57,6 +57,9 @@ Tauri, no Linux e no Windows) e o desliga no `RunEvent::Exit`, que para os servi
 processos. `startup.rs` confere o display X11 antes do Tauri e conta por que o app não abriu. `links.rs`
 (`open_url`) abre só `https://` (e `http://` em host local).
 
+`pnpm tauri` passa por `scripts/tauri.mjs`, que impede o build do AppImage de tomar o display X11 da sessão
+(`scripts/xvfb.mjs`). Não chame a CLI do Tauri por fora dele para empacotar.
+
 ## Preferências do app
 
 Para adicionar uma preferência de UI:
