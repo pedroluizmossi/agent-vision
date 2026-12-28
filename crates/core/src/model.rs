@@ -85,8 +85,7 @@ impl std::str::FromStr for AgentKind {
 /// Quanto o agent pode agir sozinho (ADR 0050). Cada adapter traduz para as flags da sua CLI. A ordem das variantes
 /// é a do poder: uma subtarefa nunca passa da autonomia de quem a delegou.
 ///
-/// `edit` e `ask` existiram até a ADR 0050 e seguem aceitos na leitura como `full`: há presets e tarefas gravados com
-/// eles, e um preset que não abre impede o daemon de subir.
+/// Nível de autonomia da tarefa (ADR 0050): `read_only` ou `full`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
@@ -95,7 +94,6 @@ pub enum Autonomy {
     ReadOnly,
     /// Edita, roda comandos e usa a rede, sem sandbox nem aprovações.
     #[default]
-    #[serde(alias = "edit", alias = "ask")]
     Full,
 }
 
@@ -114,7 +112,7 @@ impl std::str::FromStr for Autonomy {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.to_ascii_lowercase().replace('-', "_").as_str() {
             "read_only" | "readonly" | "ro" => Ok(Autonomy::ReadOnly),
-            "full" | "edit" | "ask" => Ok(Autonomy::Full),
+            "full" => Ok(Autonomy::Full),
             other => Err(format!("autonomia desconhecida: {other} (use read-only ou full)")),
         }
     }
