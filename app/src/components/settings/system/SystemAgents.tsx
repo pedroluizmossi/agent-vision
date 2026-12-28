@@ -122,7 +122,7 @@ function BinaryLines({ binary, requested, source, env, path, optional }: {
 
 /**
  * As CLIs dos plugins oficiais (`gh`, `az`, `ai-memory`...) e o editor como o daemon os enxerga: instalados, origem, versão e
- * login. O assistente de configuração mostra só `gh` e `az` (`editor` falso), com o título dele.
+ * login. O assistente de configuração mostra só as que não são opcionais (`editor` falso), com o título dele.
  */
 export function ToolsSection({ active, editor = true, title }: { active: boolean; editor?: boolean; title?: string }) {
   const { t } = useTranslation();

@@ -11,8 +11,6 @@
 //! - as `watch*`, se ela pode acompanhar tarefas que não delegou (`Manager::uses_watches`, ADR 0079);
 //! - as de propor o plano, se é uma orquestração direta sem plano aprovado (`Manager::uses_direct_tools`, ADR 0076);
 //! - a `update_plan`, se a CLI usa a do agent-vision (`Manager::uses_plan_tool`);
-//! - ai-memory e code-index pelos plugins oficiais. No Windows, sem sandbox, continuam
-//!   as fontes nativas. Presets antigos no Linux exigem o pacote aprovado, como os novos;
 //! - as dos servidores MCP HTTP do preset (`TaskSpec::mcp_servers`, `Manager::uses_mcp_servers`), com
 //!   o prefixo `<nome>__`. O token de cada um sai de uma variável de ambiente do daemon e também nunca
 //!   chega à CLI.
@@ -121,7 +119,7 @@ struct TaskRead {
     /// Orquestração direta à espera da aprovação do plano.
     direct: bool,
     watches: bool,
-    /// `None`: o preset não liga o code-index; `Some(None)`: liga, mas a integração não está configurada.
+    /// As conexões que a tarefa usa, com a definição de agora.
     connections: Result<Vec<Connection>, av_core::ManagerError>,
     /// O projeto da pasta da tarefa, dono dos serviços que ela alcança (ADR 0032).
     project: Option<Uuid>,

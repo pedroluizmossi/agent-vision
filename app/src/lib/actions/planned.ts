@@ -13,7 +13,7 @@ import { awaitsIntegration, canExecute, childrenAccepted, pendingDependencies, t
  * feito. Abrir o detalhe depende da tela: o shell leva ao Plano do projeto, e o quadro aberto assume
  * `planned.open` para abrir o item onde está.
  *
- * Os work items de fora (GitHub, Azure DevOps, plugins) são outro alvo (`work-item`): outras regras.
+ * Os work items de fora são outro alvo (`work-item`): outras regras.
  */
 export type PlannedTarget = { kind: "planned"; item: PlannedWorkItem; index: WorkIndex; integrated?: boolean };
 

@@ -121,10 +121,10 @@ Chaves conhecidas de `settings`:
 
 | Chave | Conteúdo |
 | ----- | -------- |
-| `integrations` | A configuração do GitHub e do Azure DevOps de antes de eles virarem plugins. Lida uma vez, na primeira subida, para passar à dos plugins (`plugin:github` e `plugin:azure-devops`). |
+| `integrations` | A configuração do GitHub e do Azure DevOps de antes de eles virarem plugins. Só existe em bancos antigos, e nada mais a lê: a 0.33.0 foi a última a passá-la aos plugins (`plugin:github` e `plugin:azure-devops`). |
 | `webhook` | O webhook de fim de tarefa. |
 | `webhook_cursor` | Até onde o webhook já leu o feed de mudanças (ver [Webhook](../guias/integracoes/webhook.md#quando-avisa)). |
-| `code_index` | O endereço e o liga/desliga do code-index de antes de ele virar plugin. Lida na primeira subida, para passar ao `plugin:code-index`. |
+| `code_index` | O endereço e o liga/desliga do code-index de antes de ele virar plugin. Só existe em bancos antigos, e nada mais a lê: a 0.33.0 foi a última a passá-la ao `plugin:code-index`. |
 | `plugin:<id>` | Um por plugin: `{enabled, approved: {network, scopes, max_autonomy, command, version, contributes, digest}, approved_at, config}` (`digest`: o resumo SHA-256 do conteúdo da pasta na aprovação; falta nas aprovações antigas). Ver [Plugins](../guias/plugins.md). |
 | `plugin-cursor:<id>` | Até onde o plugin com `contributes.events` confirmou o feed de mudanças (um número). Ver [Plugins: manifesto e protocolo](../referencia/plugins.md#changes). |
 | `claude_accounts` | As contas do Claude Code e os apelidos. |

@@ -4103,7 +4103,7 @@ export type WorkItemPull = { number: number,
 url: string | null, };
 
 /**
- * Referência a um item de trabalho externo (issue do GitHub, work item do Azure DevOps).
+ * Referência a um item de trabalho externo: uma issue ou um work item de qualquer provedor.
  */
 export type WorkItemRef = { provider: IntegrationProvider, id: string, title: string, url: string, };
 

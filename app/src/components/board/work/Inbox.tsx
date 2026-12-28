@@ -1,6 +1,6 @@
 import { ActionMenuItem } from "@/components/ActionButton";
 import { RowMenu } from "@/components/menus/ActionMenu";
-// A Entrada: o que está aberto no Azure, no GitHub e nas fontes de plugin e ainda não foi trazido.
+// A Entrada: o que está aberto nas fontes de itens dos projetos e ainda não foi trazido.
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Input, InputClear, InputGroup } from "@ui-sdk/react/input";

@@ -33,7 +33,7 @@ const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-
 const SPLIT_WIDTH = 720;
 
 /**
- * A janela Work Items: os itens do projeto (issues do GitHub ou o board do Azure DevOps), agrupados
+ * A janela Work Items: os itens do projeto (as issues do repositório ou o board da fonte), agrupados
  * pela coluna do board, com as tarefas que saíram de cada um. Um item abre o detalhe, de onde se
  * delega com o item já escolhido.
  */

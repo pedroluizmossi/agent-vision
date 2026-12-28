@@ -102,7 +102,7 @@ export function ProjectStep({ chosen, onChoose }: { chosen: Project | undefined;
   );
 }
 
-/** O que o daemon já sabe da pasta: repositório git, instruções para agents e remoto do GitHub ou do Azure. */
+/** O que o daemon já sabe da pasta: repositório git, instruções para agents e as fontes de itens com página. */
 function ProjectDetection({ project }: { project: Project }) {
   const { t } = useTranslation();
   const git = useProjectGit(project.id, false);

@@ -30,7 +30,7 @@ import { useProjectIntegrations, useWorkItems, workItemQuery } from "@/lib/daemo
 import { openExternal } from "@/lib/links";
 import { itemNumber, parseItemLink, sourceOfLink, sourceBrand, sourceName, sourceTitle } from "@/lib/work-item-sources";
 
-/** `#12` no GitHub; `Bug 345` ou `#345` no Azure DevOps; o próprio id numa fonte de plugin. */
+/** `#12`, `Bug 345` quando a fonte tem tipos, ou o próprio id (`PROJ-12`), conforme a fonte. */
 export function workItemNumber(item: Pick<WorkItem, "provider" | "id"> & { kind?: string | null }) {
   return itemNumber(item.provider, item.id, item.kind);
 }
@@ -101,8 +101,8 @@ export function useDebounced<T>(value: T, ms: number): T {
 }
 
 /**
- * Escolhe uma issue (GitHub) ou work item (Azure DevOps) do projeto para delegar a partir dela.
- * Não aparece quando o remote do projeto não é de nenhum dos dois.
+ * Escolhe uma issue ou work item do projeto para delegar a partir dele.
+ * Não aparece quando nenhuma fonte de itens atende o projeto.
  */
 export function WorkItemPicker({
   projectId,
@@ -134,9 +134,9 @@ export function WorkItemPicker({
   const byId = new Map((items.data ?? []).map((item) => [item.id, item]));
 
   if (!integration || !base) return null;
-  // "Issue do GitHub" nas embutidas; o nome que o daemon manda numa fonte de plugin.
+  // O rótulo das fontes que o app conhece; nas outras, o nome que o daemon manda.
   const label = sourceTitle(t, provider, integration);
-  // Projeto com repositório no GitHub e board no Azure DevOps: escolhe de onde puxar.
+  // Projeto com mais de uma fonte (as issues do repositório e um board de fora): escolhe de onde puxar.
   const switcher = sources.length > 1 && !value && (
     <SegmentedControl
       aria-label={t("workItems.source")}

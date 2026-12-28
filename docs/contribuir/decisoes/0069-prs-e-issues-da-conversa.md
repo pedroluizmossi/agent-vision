@@ -1,6 +1,6 @@
 # 0069. PRs e issues da conversa, vinculados pelo daemon
 
-- **Estado:** aceita
+- **Estado:** aceita; a [0071](0071-provedores-por-capacidade.md) levou a detecção e a consulta a todo provedor com a capacidade `links`
 - **Data:** 2026-12-25
 
 ## Contexto
@@ -25,6 +25,6 @@ Pedir ao agent que registre cada vínculo gastaria tokens e dependeria de ele le
 ## Consequências
 
 - A detecção relê a conversa e pode repetir sem duplicar: uma conversa antiga ganha os vínculos no próximo turno.
-- Uma forma nova de criar PR ou issue precisa entrar em `creates`, em `crates/core/src/github_links.rs`.
+- Uma forma nova de criar PR ou issue precisa entrar em `creates`, em `crates/core/src/conversation_links.rs`.
 - Sem o `gh` logado, o vínculo aparece com o endereço e sem título, estado ou checks.
 - Azure DevOps fica de fora por enquanto.

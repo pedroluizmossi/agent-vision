@@ -81,7 +81,7 @@ export function useHealth(enabled: boolean) {
   return useQuery({ queryKey: ["health"], queryFn: () => api.health(), enabled, retry: false, refetchInterval: HEALTH_INTERVAL });
 }
 
-/** Confere `gh`, `az` e o editor de verdade (chama as CLIs): só quando a aba abre ou ao pedir. */
+/** Confere as CLIs dos plugins e o editor de verdade (chama cada uma): só quando a aba abre ou ao pedir. */
 export function useSystemTools(enabled: boolean) {
   return useQuery({ queryKey: ["system-tools"], queryFn: () => api.systemTools(), enabled, retry: false, staleTime: 5 * 60_000 });
 }

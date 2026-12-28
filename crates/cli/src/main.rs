@@ -127,7 +127,7 @@ enum Command {
     Presets,
     /// Lista os projetos cadastrados, com estado de pausa.
     Projects,
-    /// Clona um repositório e cadastra a pasta como projeto. Usa o login do git (ou do `gh`) desta máquina.
+    /// Clona um repositório e cadastra a pasta como projeto. Usa o login do git ou o do provedor do endereço, nesta máquina.
     Clone {
         /// Endereço https ou ssh (ex.: https://github.com/dono/repo.git, git@github.com:dono/repo.git).
         url: String,
@@ -428,7 +428,7 @@ enum Command {
     SourceState {
         /// Id da tarefa (ou o começo dele).
         id: String,
-        /// Estado novo (um dos listados: `open`/`closed` no GitHub, o nome no Azure DevOps).
+        /// Estado novo: um dos que o comando lista sem este argumento.
         state: Option<String>,
     },
     /// Exporta ou importa presets e modelos de tarefa (para levar a outra máquina).

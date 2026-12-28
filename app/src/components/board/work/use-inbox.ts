@@ -103,7 +103,7 @@ export function useInbox(projects: Project[], index: WorkIndex, { q, ready }: { 
     const base = { key: `${info.provider}:${projectIds[0]}`, info };
     if (!info.available) return [{ ...base, type: "missing" }];
     const list = (term ? found : lists)[available.indexOf(source)];
-    // As fontes já estão sendo relidas sem o GitHub (`lib/daemon/cache.ts`).
+    // As fontes já estão sendo relidas sem esta (`lib/daemon/cache.ts`).
     if (list?.error instanceof ApiError && list.error.code === "issues_disabled") return [];
     if (list?.isError) return [{ ...base, type: "error", message: list.error.message }];
     return (list?.data?.length ?? 0) >= LIST_LIMIT ? [{ ...base, type: "limit" }] : [];

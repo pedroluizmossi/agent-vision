@@ -108,7 +108,7 @@ fn refuse_linked(conn: &Connection, project: Uuid, id: Uuid, link: &ExternalWork
     }
 }
 
-/// O tipo da fonte é um defeito (`Bug` no Azure DevOps e no GitHub).
+/// O tipo da fonte é um defeito (`Bug` e os nomes parecidos).
 fn is_defect(kind: &str) -> bool {
     matches!(kind.trim().to_lowercase().as_str(), "bug" | "defect" | "defeito")
 }

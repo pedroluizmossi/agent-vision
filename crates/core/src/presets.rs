@@ -4,14 +4,13 @@
 //! preset veio pronto. Assim uma versão nova do app acha e atualiza os seus presets mesmo renomeados, e os
 //! que o usuário criou ficam de fora (`Manager::sync_builtin_presets`).
 //!
-//! - Banco novo: todos são criados, menos o Assistente code-index, que o daemon cria quando a ajuda é usada
-//!   com o code-index configurado (`Manager::ensure_code_index_assistant`).
+//! - Banco novo: todos são criados, menos o Assistente de ajuda, que o daemon cria quando a ajuda é usada
+//!   com um índice de código configurado (`Manager::ensure_help_assistant`).
 //! - Subiu [`VERSION`]: os que existem recebem a definição nova (descrição, instruções, autonomia, worktree
 //!   e delegação); nome, modelo, esforço, conexões, skills e plugins continuam os do usuário.
 //!   Acessos antigos às integrações são preservados.
-//! - Os de trabalho (todos menos o Assistente code-index, que é a ajuda e só lê) vêm com Total e,
-//!   no Windows, as integrações nativas. No Linux o usuário escolhe os plugins.
-//!   Um preset padrão apagado não volta.
+//! - Os de trabalho (todos menos o Assistente de ajuda, que só lê) vêm com Total e sem plugins, que são
+//!   escolha do usuário. Um preset padrão apagado não volta.
 //! - A CLI de cada um é a primeira instalada na ordem de preferência ([`Definition::agents`], sempre com todas as de
 //!   [`AgentKind::ALL`]), escolhida na criação. A cada subida, o que aponta para uma CLI que não está na máquina passa
 //!   para a primeira que está ([`rescue`]); com um modelo ou esforço escolhido pelo usuário, fica como ele deixou.

@@ -266,7 +266,7 @@ impl WorkItemRef {
     }
 }
 
-/// Referência a um item de trabalho externo (issue do GitHub, work item do Azure DevOps).
+/// Referência a um item de trabalho externo: uma issue ou um work item de qualquer provedor.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct WorkItemRef {

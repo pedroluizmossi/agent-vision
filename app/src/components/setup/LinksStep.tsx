@@ -9,7 +9,7 @@ import { useConnections } from "@/lib/connections";
 
 /**
  * Passo 4, opcional: as mesmas peças das Configurações. Ligar as CLIs, importar os servidores MCP delas e o
- * estado do `gh` e do `az`; nada muda sem um clique.
+ * estado das CLIs que guardam o login dos provedores; nada muda sem um clique.
  */
 export function LinksStep() {
   const { t } = useTranslation();

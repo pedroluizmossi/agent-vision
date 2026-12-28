@@ -1,5 +1,5 @@
 //! Os pull requests e as issues ligados a uma conversa (ADR 0069): as partes puras. Quem lê os eventos, chama
-//! o `gh` e grava é `manager/links.rs`.
+//! o provedor e grava é `manager/conversation_links.rs`.
 //!
 //! # Regras
 //!

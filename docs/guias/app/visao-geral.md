@@ -80,8 +80,8 @@ cadastrados cujo provedor resume o repositório, como o GitHub. Cada um desses p
   que precisam de atenção**) e escolher um intervalo de 1, 5, 10, 15 ou 30 minutos para a visão geral e
   a tela do projeto (**Intervalo de atualização dos repositórios**).
 
-Se a consulta falhar por falta de autenticação, a mensagem diz o comando de login. O av reconhece remotes
-`*.ghe.com`; para um host Enterprise próprio, veja [GitHub](../integracoes/github.md#configuração).
+Se a consulta falhar por falta de autenticação, a mensagem diz o comando de login. Um servidor próprio da
+empresa precisa estar na configuração do provedor, como a do [GitHub](../integracoes/github.md#configuração).
 
 ## Bots e agendamentos
 

@@ -25,7 +25,7 @@ Valem em qualquer posição da linha de comando.
 - [`av run`](#av-run): Delega uma tarefa a um agent.
 - [`av presets`](#av-presets): Lista os presets (agents pré-configurados) que dá para usar em `av run`.
 - [`av projects`](#av-projects): Lista os projetos cadastrados, com estado de pausa.
-- [`av clone`](#av-clone): Clona um repositório e cadastra a pasta como projeto. Usa o login do git (ou do `gh`) desta máquina.
+- [`av clone`](#av-clone): Clona um repositório e cadastra a pasta como projeto. Usa o login do git ou o do provedor do endereço, nesta máquina.
 - [`av fetch`](#av-fetch): Busca do remoto as novidades de um projeto clonado pelo agent-vision. Nunca mexe em trabalho local.
 - [`av deliveries`](#av-deliveries): Mostra o desfecho das entregas planejadas de um projeto, por agent e modelo: entregues, aceitas, de primeira, devolvidas, suíte na primeira rodada, revisões aprovadas e custo por aceita.
 - [`av pause`](#av-pause): Pausa um projeto: tarefas novas esperam na fila até retomar. Aceita nome, pasta, prefixo do id ou `.` (o projeto da pasta atual).
@@ -173,7 +173,7 @@ av projects
 
 ### `av clone`
 
-Clona um repositório e cadastra a pasta como projeto. Usa o login do git (ou do `gh`) desta máquina.
+Clona um repositório e cadastra a pasta como projeto. Usa o login do git ou o do provedor do endereço, nesta máquina.
 
 ```sh
 av clone [opções] <URL>
@@ -747,7 +747,7 @@ av source-state <ID> [STATE]
 | Argumento | Obrigatório | Descrição |
 |---|---|---|
 | `<ID>` | sim | Id da tarefa (ou o começo dele). |
-| `[STATE]` | não | Estado novo (um dos listados: `open`/`closed` no GitHub, o nome no Azure DevOps). |
+| `[STATE]` | não | Estado novo: um dos que o comando lista sem este argumento. |
 
 ### `av config`
 

@@ -811,7 +811,7 @@ pub mod untrusted {
     use super::*;
 
     pub const TITLE_CHARS: usize = 300;
-    /// Folgado: a última parte de um item do Azure DevOps é a dos critérios de aceite, a primeira a sumir num corte.
+    /// Folgado: os critérios de aceite podem vir na última parte do item, a primeira a sumir num corte.
     pub const BODY_CHARS: usize = 200_000;
     /// `kind`, `state`, `column`, rótulos e pessoas.
     pub const SHORT_CHARS: usize = 100;

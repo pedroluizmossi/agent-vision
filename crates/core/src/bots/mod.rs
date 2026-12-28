@@ -335,7 +335,7 @@ pub enum TriggerEvent {
 }
 
 impl TriggerEvent {
-    /// Evento de PR (a vigia dos PRs pelo `gh`).
+    /// Evento de PR (a vigia dos PRs dos provedores).
     pub fn is_pull(self) -> bool {
         matches!(self, Self::PullOpened | Self::PullUpdated | Self::PullMerged)
     }

@@ -4,7 +4,7 @@ import type { ActionContext, ActionDef } from "@/lib/actions";
 import { externalHttpsUrl } from "@/lib/links";
 
 /**
- * As operações de um work item de fora (GitHub, Azure DevOps, fontes de plugin), declaradas uma vez. Não é o
+ * As operações de um work item de fora (de qualquer fonte), declaradas uma vez. Não é o
  * item planejado (`planned`): as regras são outras. O alvo é só dado; quem executa é o `WorkItemActionHost`.
  * Trazer para o planejamento fica na tela que lista (`BringItems`), que escolhe o projeto e acompanha a importação.
  */

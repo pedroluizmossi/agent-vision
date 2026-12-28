@@ -22,7 +22,7 @@ export function useProjectGit(projectId: string | undefined, live = true) {
   });
 }
 
-/** Fontes de itens do projeto: GitHub pelo remote, Azure DevOps pela configuração ou pelo remote. */
+/** Fontes de itens do projeto: as que os provedores dizem atender, pelo remote ou pela configuração deles. */
 export const projectIntegrationsQuery = (projectId: string) =>
   queryOptions({
     queryKey: keys.integrations(projectId),

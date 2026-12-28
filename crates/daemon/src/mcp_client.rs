@@ -1,5 +1,5 @@
-//! Cliente MCP genérico (Streamable HTTP), para o daemon consultar servidores MCP de fora: o do
-//! code-index e os servidores HTTP dos presets ([`av_core::McpServerRef`]).
+//! Cliente MCP genérico (Streamable HTTP), para o daemon consultar servidores MCP de fora: os das
+//! conexões, os HTTP dos presets ([`av_core::McpServerRef`]) e o do serviço local de um plugin oficial (`plugins/local.rs`).
 //!
 //! - **Protocolo:** `initialize` seguido de `notifications/initialized`, depois `tools/list` e
 //!   `tools/call`, cada um num POST com uma mensagem JSON-RPC. A resposta pode vir em
@@ -14,7 +14,7 @@
 //!   loopback não passa pelo proxy do ambiente; os outros seguem a regra do `reqwest` (`HTTPS_PROXY`...),
 //!   como o resto do daemon.
 //! - [`read_body`] é a leitura de corpo HTTP com teto do daemon inteiro (benchmarks,
-//!   imagens remotas, code-index): o tamanho declarado é conferido antes, e a leitura para no primeiro
+//!   imagens remotas, serviço local de um plugin): o tamanho declarado é conferido antes, e a leitura para no primeiro
 //!   pedaço que passaria do teto, sem juntar o resto na memória.
 
 use std::sync::Arc;
@@ -37,7 +37,7 @@ const MAX_REDIRECTS: usize = 3;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Auth {
     None,
-    /// Token já resolvido (o code-index, que lê do `code-index login`).
+    /// Token já resolvido por quem chama (a credencial de uma conexão ou o login do serviço de um plugin).
     Bearer(String),
     /// Nome da variável de ambiente do daemon com o token, lida a cada pedido.
     Env(String),

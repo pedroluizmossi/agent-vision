@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 import { isSettled, type IntegrationInfo, type IntegrationProvider, type Task, type TaskStatus, type WorkItem, type WorkItemRef } from "@/api";
 import { PROVIDER_ID, itemHome, parseItemLink, type ItemLink } from "./work-item-sources";
 
-/** Um grupo da lista: a coluna do board (Azure Boards) ou, sem ela, o estado do item. */
+/** Um grupo da lista: a coluna do board ou, sem ela, o estado do item. */
 export interface WorkItemGroup {
   /** Vazio quando o item não tem coluna nem estado. */
   name: string;
@@ -248,7 +248,7 @@ export interface WorkItemsView {
   provider: string | null;
   /** Só os atribuídos a quem está logado na CLI. */
   mine: boolean;
-  /** Só a sprint atual do time (Azure DevOps com time configurado). */
+  /** Só a sprint atual do time, na fonte que tem esse filtro. */
   sprint: boolean;
   grouping: WorkItemsGrouping;
   /** Grupos recolhidos na lista, pelo id. */

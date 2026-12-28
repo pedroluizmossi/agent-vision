@@ -330,7 +330,7 @@ A chave do Artificial Analysis é exclusiva do provedor e exige recadastro em Be
 ## Integrações
 
 A seção **Integrações** agrupa as preferências de repositórios e work items.
-**Benchmarks**, **Webhooks** e **Plugins** têm entradas próprias na lateral. O Code Index fica no cartão do plugin no Linux e tem entrada própria no Windows.
+**Benchmarks**, **Webhooks** e **Plugins** têm entradas próprias na lateral. A configuração de cada plugin fica no cartão dele.
 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
