@@ -19,7 +19,7 @@
 //! - Quem sobe ou reinicia pela ferramenta fica em `ServiceState.started_by`; o daemon para o serviço quando essa
 //!   tarefa é encerrada ou apagada ([`crate::service::Services::follow_tasks`]).
 //! - O log passa por `av_core::redaction::redact` antes de ir para a CLI: ele entra no contexto do modelo e no log
-//!   da tarefa. No máximo [`MAX_LINES`] linhas.
+//!   da tarefa. No máximo [`MAX_LINES`] linhas e [`MAX_LOG_BYTES`] bytes (mantendo o fim do log).
 //! - As operações seguem as travas das rotas (`Services::lifecycle`, um start/stop por serviço).
 
 use std::path::PathBuf;
@@ -38,6 +38,8 @@ use crate::tool_sources::{SourceCatalog, ToolSource, listed, text_result};
 const DEFAULT_LINES: usize = 200;
 /// Teto de linhas de `service_logs`.
 pub(crate) const MAX_LINES: usize = 1000;
+/// Teto de bytes do texto devolvido por `service_logs` (mantém o fim do log).
+pub(crate) const MAX_LOG_BYTES: usize = 24 * 1024;
 /// Caracteres das notas de um rascunho de `service_propose`.
 const MAX_NOTES: usize = 1000;
 
@@ -135,7 +137,7 @@ impl ServicesSource {
                 .into());
         }
         let list: Vec<Value> = configs.iter().map(|c| self.describe(c, &self.services.state(self.key(c)))).collect();
-        Ok(serde_json::to_string_pretty(&list).unwrap_or_default())
+        Ok(Value::Array(list).to_string())
     }
 
     async fn logs(&self, arguments: &Value) -> Result<String, String> {
@@ -146,7 +148,11 @@ impl ServicesSource {
         };
         let state = self.services.state(self.key(&config));
         let head = format!("serviço {} ({}), últimas linhas:\n", config.input.name, status_text(&state));
-        Ok(if text.is_empty() { format!("{head}(sem saída ainda)") } else { head + &av_core::redaction::redact(&text) })
+        if text.is_empty() {
+            return Ok(format!("{head}(sem saída ainda)"));
+        }
+        let redacted = av_core::redaction::redact(&text);
+        Ok(format!("{head}{}", tail_bytes(&redacted, MAX_LOG_BYTES)))
     }
 
     async fn control(&self, tool: &str, arguments: &Value) -> Result<String, String> {
@@ -267,6 +273,25 @@ impl ServicesSource {
 
 fn status_text(state: &ServiceState) -> String {
     serde_json::to_value(state.status).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
+}
+
+/// Mantém no máximo `max` bytes do fim de `text` (em fronteira UTF-8), avisando quando cortou o começo.
+fn tail_bytes(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_owned();
+    }
+    let mut start = text.len().saturating_sub(max);
+    while start < text.len() && !text.is_char_boundary(start) {
+        start += 1;
+    }
+    // Só alinha na próxima quebra de linha se ela estiver perto do corte (até 1 KB),
+    // para uma linha gigante não descartar quase todo o orçamento de saída.
+    let slice = &text[start..];
+    let body = match slice.find('\n') {
+        Some(nl) if nl < 1024 && nl + 1 < slice.len() => &slice[nl + 1..],
+        _ => slice,
+    };
+    format!("[log cortado: mostrando os últimos {} KB]\n{body}", max / 1024)
 }
 
 // Só no Unix: o comando do serviço é sh POSIX, como nos testes dos serviços em `lib.rs`.
@@ -413,6 +438,17 @@ mod tests {
         let (stopped, is_error) = call(&tools, "service_stop", json!({ "name": "API" })).await;
         assert!(!is_error, "{stopped}");
         assert_eq!(serde_json::from_str::<Value>(&stopped).unwrap()["status"], "stopped");
+    }
+
+    #[test]
+    fn tail_bytes_corta_comeco_mantendo_fim_e_utf8() {
+        assert_eq!(tail_bytes("curto", 100), "curto");
+        // Linha gigante (sem quebras próximas do corte) seguida de linha curta: não deve descartar o orçamento.
+        let text = format!("{}\nlinha final é válida", "á".repeat(5_000));
+        let cut = tail_bytes(&text, 2_048);
+        assert!(cut.starts_with("[log cortado: mostrando os últimos 2 KB]\n"), "{cut}");
+        assert!(cut.ends_with("linha final é válida"), "{cut}");
+        assert!(cut.len() >= 1_500 && cut.len() <= 2_048 + 64, "len={}", cut.len());
     }
 
     #[tokio::test]

@@ -34,18 +34,18 @@ fn session_row(session: &Session, project: &Project) -> Value {
 fn history(row: &mut Value, events: impl DoubleEndedIterator<Item = Value>, n: usize) {
     row["has_more"] = json!(false);
     let mut recent = Vec::new();
-    let mut remaining = 48_000;
+    let mut remaining = 24_000;
     for mut event in events.rev() {
         if recent.len() == n || remaining == 0 {
             row["has_more"] = json!(true);
             break;
         }
         let raw = event.to_string();
-        if raw.len() > 8_000 {
+        if raw.len() > 4_000 {
             event = json!({"type": event["type"], "ts": event["ts"], "truncated": true,
-                           "preview": assistant::clip(&raw, 2000)});
+                           "preview": assistant::clip(&raw, 1_000)});
         }
-        let size = if raw.len() > 8_000 {
+        let size = if raw.len() > 4_000 {
             event.to_string().len()
         } else {
             raw.len()

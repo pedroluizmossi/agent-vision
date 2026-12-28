@@ -462,7 +462,7 @@ fn delivery_text(ready: &[(Delivery, Option<Task>)], notes: &[crate::model::Task
         out.push_str(&notes_text(notes));
     }
     out.push_str(
-        "\n\nUse `result` para ler a resposta completa e o diff de cada uma e `merge` para trazer o trabalho das \
+        "\n\nUse `result` para ler a resposta e o diff de cada uma e `merge` para trazer o trabalho das \
          isoladas. As que ainda não terminaram chegam depois, do mesmo jeito. Se uma entrega com o mesmo id já \
          chegou antes, ignore a repetição. Continue de onde parou.",
     );

@@ -30,9 +30,11 @@ Orientação que o servidor entrega à CLI junto com as ferramentas:
 
 ### `list_agents`
 
-Lista para quem dá para delegar: os presets (agents já configurados para um papel, com a descrição de quando usar) e os agents instalados, com modelos e níveis de esforço.
+Lista para quem dá para delegar: os presets (agents já configurados para um papel, com a descrição de quando usar) e os agents instalados, com o modelo padrão e quantos modelos cada um tem. Passe `agent` só se precisar da lista de modelos e esforços dele.
 
-Sem parâmetros.
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `agent` | string | não | claude, codex, omp ou agy: devolve só este agent, com todos os modelos e esforços. |
 
 ### `delegate`
 
@@ -237,7 +239,7 @@ Sem parâmetros.
 
 ### `service_logs`
 
-O fim do log da execução atual de um serviço (ou da última), sem cores. Use para ver se ele subiu, o erro de compilação ou o stack trace.
+O fim do log da execução atual de um serviço (ou da última), sem cores (cortado nos últimos 24 KB). Use para ver se ele subiu, o erro de compilação ou o stack trace.
 
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|

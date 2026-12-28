@@ -42,8 +42,16 @@ const WAIT_DEFAULT_SECS: u64 = 120;
 const TERMINAL_WAIT_SECS: u64 = 50;
 /// Teto do `wait` das tarefas: as CLIs delas abrem o MCP com prazo de 600 s.
 const WAIT_MAX_SECS: u64 = 300;
-/// Limite de caracteres de diff devolvido por `result`.
-const MAX_DIFF: usize = 30_000;
+/// Limite de caracteres de diff devolvido por `changes` (sem `path`).
+const MAX_DIFF: usize = 20_000;
+/// Limite de caracteres de diff quando `changes` pede um arquivo específico (`path`).
+const MAX_DIFF_FILE: usize = 30_000;
+/// Limite de caracteres de diff no prompt de revisão de plano (`verification.rs`).
+const MAX_PLAN_REVIEW_DIFF: usize = 30_000;
+/// Limite de caracteres de diff anexado a `result`.
+const MAX_RESULT_DIFF: usize = 16_000;
+/// Limite de caracteres do resumo final devolvido por `result`.
+const MAX_RESULT_SUMMARY: usize = 12_000;
 const MAX_SUMMARY: usize = 600;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,8 +92,14 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "list_agents",
         doc: "Lista para quem dá para delegar: os presets (agents já configurados para um papel, com \
-              a descrição de quando usar) e os agents instalados, com modelos e níveis de esforço.",
-        params: &[],
+              a descrição de quando usar) e os agents instalados, com o modelo padrão e quantos modelos cada um tem. \
+              Passe `agent` só se precisar da lista de modelos e esforços dele.",
+        params: &[param(
+            "agent",
+            ParamKind::Text,
+            false,
+            "claude, codex, omp ou agy: devolve só este agent, com todos os modelos e esforços.",
+        )],
     },
     Tool {
         name: "delegate",
@@ -389,12 +403,6 @@ pub fn terminal_tools() -> Vec<Value> {
                         property["description"] = doc.into();
                     }
                 }
-                if tool.name == "list_agents" {
-                    properties.insert("agent".into(), json!({
-                        "type": "string",
-                        "description": "claude, codex, omp ou agy: devolve só este agent, com todos os modelos e esforços.",
-                    }));
-                }
             }
             json!({
                 "name": tool.name,
@@ -466,18 +474,25 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
                     .map(|n| json!({ "id": n.child, "text": n.text, "urgent": n.urgent, "at": n.created_at }))
                     .collect();
             }
-            pretty(&out)
+            compact(&out)
         }
         "result" => {
             let task = child()?;
             if task.status.is_settled() {
                 off_runtime(|| mgr.mark_read(&caller.reader(), std::slice::from_ref(&task)))?;
             }
-            let mut out = pretty(&brief(&task, usize::MAX));
+            let mut body = brief(&task, MAX_RESULT_SUMMARY);
+            if task.summary.as_deref().is_some_and(|s| s.chars().count() > MAX_RESULT_SUMMARY) {
+                body["summary_truncated"] = json!(true);
+                if let Some(text) = body["summary"].as_str() {
+                    body["summary"] = json!(format!("{text}\n[resumo cortado em {MAX_RESULT_SUMMARY} caracteres]"));
+                }
+            }
+            let mut out = compact(&body);
             if task.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Active) {
                 out.push_str("\n\n");
                 match mgr.task_review(task.id).await {
-                    Ok(review) => out.push_str(&diff_text(&review, None)),
+                    Ok(review) => out.push_str(&diff_text_within(&review, None, MAX_RESULT_DIFF, false)),
                     // A resposta da subtarefa vale sem o diff.
                     Err(e @ ManagerError::StartUnknown(_)) => out.push_str(&format!("(diff indisponível: {e})")),
                     Err(e) => return Err(e),
@@ -488,12 +503,12 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
         "merge" => {
             let target = child()?;
             off_runtime(|| caller.check(mgr, &target))?;
-            pretty(&brief(&mgr.merge_worktree(target.id).await?, MAX_SUMMARY))
+            compact(&brief(&mgr.merge_worktree(target.id).await?, MAX_SUMMARY))
         }
         "discard" => {
             let target = child()?;
             off_runtime(|| caller.check(mgr, &target))?;
-            pretty(&brief(&mgr.discard_worktree(target.id).await?, MAX_SUMMARY))
+            compact(&brief(&mgr.discard_worktree(target.id).await?, MAX_SUMMARY))
         }
         other => return Err(ManagerError::Invalid(format!("ferramenta desconhecida: {other}"))),
     })
@@ -506,8 +521,8 @@ fn run_sync(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Resu
     let child = || required("id").and_then(|id| resolve(mgr, caller, id));
 
     Ok(match name {
-        // A conversa do terminal paga o contexto: o catálogo inteiro (dezenas de modelos) só vem pedido.
-        "list_agents" if matches!(caller, Caller::Terminal(_)) => {
+        // O catálogo inteiro (dezenas de modelos) só vem pedido, por agent, para não inflar o contexto.
+        "list_agents" => {
             let installed = |kind: crate::model::AgentKind| mgr.resolve_binary(kind).is_some();
             let kind = text("agent").map(str::parse::<crate::model::AgentKind>).transpose().map_err(ManagerError::Invalid)?;
             if let Some(kind) = kind {
@@ -522,18 +537,25 @@ fn run_sync(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Resu
                 let note = models.is_empty().then_some("o catálogo deste agent ainda não foi consultado");
                 return Ok(json!({ "agent": kind.as_str(), "models": models, "note": note }).to_string());
             }
-            let presets: Vec<Value> = mgr
-                .presets()?
+            let allowed = match caller {
+                Caller::Task(id) => mgr.delegable_presets(&mgr.get_task(id)?)?,
+                Caller::Terminal(_) => mgr.presets()?,
+            };
+            let presets: Vec<Value> = allowed
                 .into_iter()
                 .map(|p| {
-                    json!({
+                    let mut row = json!({
                         "preset": p.name,
                         "when_to_use": p.description,
                         "agent": p.agent.as_str(),
                         "autonomy": p.autonomy,
                         "isolated": p.isolated,
                         "installed": installed(p.agent),
-                    })
+                    });
+                    if matches!(caller, Caller::Task(_)) {
+                        row["id"] = json!(p.id);
+                    }
+                    row
                 })
                 .collect();
             let agents: Vec<Value> = mgr
@@ -551,49 +573,13 @@ fn run_sync(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Resu
                     })
                 })
                 .collect();
-            json!({ "presets": presets, "levels": levels_list(mgr)?, "agents": agents, "note": "Passe `agent` para ver os modelos de um deles. `models` nulo: catálogo ainda não consultado." }).to_string()
-        }
-        "list_agents" => {
-            let agents: Vec<Value> = mgr
-                .agents()
-                .into_iter()
-                .filter(|a| a.available)
-                .map(|a| {
-                    let models: Vec<Value> = mgr
-                        .cached_models(a.kind, None)
-                        .into_iter()
-                        .map(|m| {
-                            json!({ "id": m.id, "name": m.name, "default": m.default, "efforts": m.efforts })
-                        })
-                        .collect();
-                    json!({ "agent": a.kind.as_str(), "label": a.label, "models": models })
-                })
-                .collect();
-            let allowed = match caller {
-                Caller::Task(id) => mgr.delegable_presets(&mgr.get_task(id)?)?,
-                Caller::Terminal(_) => unreachable!("tratado acima"),
-            };
-            let presets: Vec<Value> = allowed
-                .into_iter()
-                .map(|p| {
-                    json!({
-                        "id": p.id,
-                        "preset": p.name,
-                        "when_to_use": p.description,
-                        "agent": p.agent.as_str(),
-                        "autonomy": p.autonomy,
-                        "isolated": p.isolated,
-                        "installed": mgr.resolve_binary(p.agent).is_some(),
-                    })
-                })
-                .collect();
-            pretty(&json!({
+            json!({
                 "presets": presets,
                 "levels": levels_list(mgr)?,
                 "agents": agents,
-                "note": "Sem `model`, a CLI usa o modelo padrão dela. Lista de modelos vazia só quer \
-                         dizer que o catálogo ainda não foi consultado.",
-            }))
+                "note": "Passe `agent` para ver os modelos de um deles. Sem `model`, a CLI usa o padrão dela. `models` nulo: catálogo ainda não consultado.",
+            })
+            .to_string()
         }
         "delegate" => {
             fn parse<T: std::str::FromStr<Err = String>>(value: Option<&str>) -> Result<Option<T>, ManagerError> {
@@ -628,7 +614,7 @@ fn run_sync(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Resu
                 Caller::Task(id) => mgr.delegate(id, request)?,
                 Caller::Terminal(caller) => mgr.delegate_from_terminal(caller, request)?,
             };
-            pretty(&invoked(mgr, caller, &task))
+            compact(&invoked(mgr, caller, &task))
         }
         "send" => {
             let target = child()?;
@@ -638,7 +624,7 @@ fn run_sync(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Resu
                 Caller::Task(id) => mgr.send_to_child(id, &target, message)?,
                 Caller::Terminal(_) => mgr.send_from_terminal(target.id, message)?,
             };
-            pretty(&invoked(mgr, caller, &task))
+            compact(&invoked(mgr, caller, &task))
         }
         "cancel" => {
             let task = child()?;
@@ -648,7 +634,7 @@ fn run_sync(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Resu
             }
             format!("cancelamento pedido para {}", task.id)
         }
-        "list_bots" => pretty(&bots_list(mgr)?),
+        "list_bots" => compact(&bots_list(mgr)?),
         "ask_bot" => {
             let bot = required("bot")?;
             let (prompt, project) = (text("prompt").unwrap_or_default(), text("project"));
@@ -664,7 +650,7 @@ fn run_sync(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Resu
                     app, na tela do bot."
                     .into();
             }
-            pretty(&out)
+            compact(&out)
         }
         other => unreachable!("{other} não é síncrona"),
     })
@@ -923,8 +909,8 @@ pub const SERVICE_TOOLS: &[Tool] = &[
     },
     Tool {
         name: "service_logs",
-        doc: "O fim do log da execução atual de um serviço (ou da última), sem cores. Use para ver se ele subiu, o \
-              erro de compilação ou o stack trace.",
+        doc: "O fim do log da execução atual de um serviço (ou da última), sem cores (cortado nos últimos 24 KB). \
+              Use para ver se ele subiu, o erro de compilação ou o stack trace.",
         params: &[
             SERVICE_NAME,
             param("lines", ParamKind::Number, false, "Quantas linhas do fim (padrão 200, no máximo 1000)."),
@@ -1064,7 +1050,7 @@ fn watch_json(watch: &Watch) -> Value {
 /// Executa uma de [`WATCH_TOOLS`] em nome da tarefa `caller`.
 pub fn watch(mgr: &Manager, caller: Uuid, tool: &str, args: &Value) -> Result<String, String> {
     let run = || {
-        Ok(pretty(&match tool {
+        Ok(compact(&match tool {
             "watch" => {
                 let minutes = match &args["timeout_minutes"] {
                     Value::Null => None,
@@ -1133,27 +1119,36 @@ pub async fn changes(mgr: &Manager, caller: Uuid, args: &Value) -> Result<String
         {
             return Err(ManagerError::Invalid(format!("`{path}` não mudou na worktree revisada")));
         }
-        Ok(diff_text(&review, path))
+        let budget = if path.is_some() { MAX_DIFF_FILE } else { MAX_DIFF };
+        Ok(diff_text_within(&review, path, budget, true))
     };
     run.await.map_err(|e: ManagerError| e.to_string())
 }
 
-/// O diff de uma worktree para o agent, até [`MAX_DIFF`] caracteres; com `path`, só daquele arquivo.
+/// O diff de uma worktree para a revisão de plano, até [`MAX_PLAN_REVIEW_DIFF`] caracteres; com `path`, só daquele arquivo.
 pub(crate) fn diff_text(review: &crate::git::TaskReview, path: Option<&str>) -> String {
+    diff_text_within(review, path, MAX_PLAN_REVIEW_DIFF, true)
+}
+
+/// O diff de uma worktree limitado a `budget` caracteres; com `path`, só daquele arquivo.
+fn diff_text_within(review: &crate::git::TaskReview, path: Option<&str>, mut budget: usize, with_path_hint: bool) -> String {
     let mut out = format!(
         "Mudanças na worktree ({} arquivos, +{} -{}):\n",
         review.files.len() + review.omitted,
         review.additions,
         review.deletions
     );
-    let mut budget = MAX_DIFF;
     for file in review.files.iter().filter(|f| path.is_none_or(|p| f.path == p)) {
         out.push_str(&format!("\n--- {} (+{} -{})\n", file.path, file.additions, file.deletions));
         let patch: String = file.patch.chars().take(budget).collect();
         budget -= patch.chars().count();
         out.push_str(&patch);
         if budget == 0 {
-            out.push_str("\n[diff cortado: peça um arquivo por vez com `path` ou leia os arquivos na worktree]");
+            if with_path_hint {
+                out.push_str("\n[diff cortado: peça um arquivo por vez com `path` ou leia os arquivos na worktree]");
+            } else {
+                out.push_str("\n[diff cortado: leia os arquivos na worktree pelo caminho em `worktree.path`]");
+            }
             break;
         }
     }
@@ -1226,8 +1221,8 @@ fn invoked(mgr: &Manager, caller: Caller<'_>, task: &Task) -> Value {
     out
 }
 
-fn pretty(value: &Value) -> String {
-    serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
+fn compact(value: &Value) -> String {
+    value.to_string()
 }
 
 #[cfg(test)]
@@ -1462,8 +1457,10 @@ mod tests {
                 assert!(!text.contains(wrong), "{name}: {wrong}");
             }
         }
-        // As tarefas seguem com o texto delas.
-        assert!(TOOLS.iter().find(|t| t.name == "list_agents").unwrap().params.is_empty());
+        // As tarefas seguem com o texto delas e aceitam filtrar por `agent`.
+        let list_agents = TOOLS.iter().find(|t| t.name == "list_agents").unwrap();
+        assert_eq!(list_agents.params.len(), 1);
+        assert_eq!(list_agents.params[0].name, "agent");
     }
 
     #[test]
@@ -1478,6 +1475,30 @@ mod tests {
         assert_eq!(wait_secs(false, Some(200.0)), 200);
         assert_eq!(wait_secs(false, Some(900.0)), 300);
         assert!(terminal_param_doc("wait", "timeout_seconds").unwrap().contains(&format!("máximo {TERMINAL_WAIT_SECS}")));
+    }
+
+    #[test]
+    fn diff_e_resumo_respeitam_o_orcamento_de_tamanho() {
+        let review = crate::git::TaskReview {
+            target_branch: Some("main".into()),
+            additions: 100,
+            deletions: 0,
+            omitted: 0,
+            files: vec![crate::git::FileDiff {
+                path: "a.rs".into(),
+                old_path: None,
+                change: crate::git::FileChange::Modified,
+                additions: 100,
+                deletions: 0,
+                binary: false,
+                patch: "x".repeat(MAX_DIFF_FILE + 1_000),
+                truncated: false,
+            }],
+        };
+        let general = diff_text_within(&review, None, MAX_RESULT_DIFF, false);
+        assert!(general.contains("worktree.path") && !general.contains("`path`") && general.chars().count() < MAX_RESULT_DIFF + 300);
+        let single = diff_text_within(&review, Some("a.rs"), MAX_DIFF_FILE, true);
+        assert!(single.chars().count() > general.chars().count() && single.contains("com `path`"));
     }
 
     #[test]

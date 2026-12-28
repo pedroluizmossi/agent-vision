@@ -740,7 +740,9 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
         let two = manager.add_project(roots[1].path().to_str().unwrap(), None).unwrap();
         let new = |project, title: &str| manager.create_work_item(project, WorkKind::Task,
             WorkFields { title: title.into(), ..Default::default() }).unwrap();
-        let visible = new(one.id, "Tarefa visível");
+        let long_desc = "x".repeat(10_000);
+        let visible = manager.create_work_item(one.id, WorkKind::Task,
+            WorkFields { title: "Tarefa visível".into(), description: long_desc.clone(), ..Default::default() }).unwrap();
         let hidden = new(two.id, "Tarefa privada");
         let app = router(manager.clone(), &Config::for_tests());
         let spec = serde_json::from_value(json!({
@@ -754,6 +756,12 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
         let result: Value = serde_json::from_str(listed["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(result["items"].as_array().unwrap().len(), 1);
         assert_eq!(result["items"][0]["id"], visible.id.to_string());
+        let detail = rpc(&app, &uri, &token, "tools/call", json!({"name":"get_work_item","arguments":{"id":visible.id}})).await;
+        let detail: Value = serde_json::from_str(detail["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(detail["truncated"], json!(["description"]));
+        let desc = detail["description"].as_str().unwrap();
+        assert!(desc.ends_with('…') && desc.chars().count() <= 8_001);
+        assert_eq!(manager.work_item(one.id, visible.id).unwrap().fields.description.len(), long_desc.len());
         let hidden = rpc(&app, &uri, &token, "tools/call", json!({"name":"get_work_item","arguments":{"id":hidden.id}})).await;
         assert_eq!(hidden["result"]["isError"], true);
         let finish = rpc(&app, &uri, &token, "tools/call", json!({"name":"finish_work_item","arguments":{"evidence":["x"]}})).await;

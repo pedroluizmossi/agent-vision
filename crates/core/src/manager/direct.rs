@@ -18,7 +18,7 @@ use chrono::Utc;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::assistant::{MAX_PROMPT_CHARS, invalid, is_new_plan, pretty, required, text};
+use super::assistant::{MAX_PROMPT_CHARS, compact, invalid, is_new_plan, required, text};
 use super::{Manager, Result, SubmitOptions};
 use crate::assistant::{self, ActionState, AssistantAction};
 use crate::direct;
@@ -191,7 +191,7 @@ impl Manager {
         let plan: Vec<WorkItem> = serde_json::from_value(arguments["plan"].clone()).map_err(|_| invalid("plano inválido"))?;
         let refs: Vec<(Uuid, i64)> = serde_json::from_value(arguments["refs"].clone()).map_err(|_| invalid("referências inválidas"))?;
         let work = self.approve_plan_for(project.id, &plan, &refs, task)?;
-        Ok(pretty(&json!({ "id": task, "work_id": work, "project": project.name, "coordinates": "esta conversa" })))
+        Ok(compact(&json!({ "id": task, "work_id": work, "project": project.name, "coordinates": "esta conversa" })))
     }
 
     /// Abre a coordenação na conversa, já com o plano gravado: a mensagem sai agora ou, com um turno aberto, no fim dele.

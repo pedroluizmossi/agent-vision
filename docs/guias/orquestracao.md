@@ -184,7 +184,7 @@ sequenceDiagram
 - **Cancelar uma tarefa cancela as subtarefas dela.** Apagar uma tarefa apaga as subtarefas junto, e é
   recusado enquanto alguma ainda roda ou enquanto um revisor (`review`) estiver na fila ou rodando na worktree
   dela.
-- `result` devolve até 30.000 caracteres de diff.
+- `result` devolve até 12.000 caracteres de resumo e até 16.000 caracteres de diff.
 
 ## Limites por árvore
 

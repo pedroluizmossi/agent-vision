@@ -225,7 +225,29 @@ impl ToolSource for WorkTools {
                     }
                     "get_work_item" => {
                         let id = serde_json::from_value(args["id"].clone())?;
-                        Ok(serde_json::to_value(manager.work_item(project, id)?)?)
+                        let mut item = manager.work_item(project, id)?;
+                        let mut truncated = Vec::new();
+                        if item.fields.description.chars().count() > 8_000 {
+                            item.fields.description = av_core::assistant::clip(&item.fields.description, 8_000);
+                            truncated.push("description");
+                        }
+                        if let Some(note) = &item.note && note.chars().count() > 1_000 {
+                            item.note = Some(av_core::assistant::clip(note, 1_000));
+                            truncated.push("note");
+                        }
+                        if let Some(diagnosis) = &item.diagnosis && diagnosis.chars().count() > 4_000 {
+                            item.diagnosis = Some(av_core::assistant::clip(diagnosis, 4_000));
+                            truncated.push("diagnosis");
+                        }
+                        if item.evidence.iter().any(|e| e.chars().count() > 1_000) {
+                            item.evidence = item.evidence.iter().map(|e| av_core::assistant::clip(e, 1_000)).collect();
+                            truncated.push("evidence");
+                        }
+                        let mut value = serde_json::to_value(item)?;
+                        if !truncated.is_empty() && let Some(obj) = value.as_object_mut() {
+                            obj.insert("truncated".into(), json!(truncated));
+                        }
+                        Ok(value)
                     }
                     "update_work_item" if assigned => {
                         let note = serde_json::from_value(args["note"].clone())?;

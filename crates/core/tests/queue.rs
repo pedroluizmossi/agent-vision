@@ -119,7 +119,8 @@ async fn netas_rodam_com_as_quatro_vagas_de_quem_espera_por_elas() {
     }
     s.go("neta");
     for wait in waits {
-        assert!(wait.await.unwrap().contains("\"done\": true"));
+        let out: serde_json::Value = serde_json::from_str(&wait.await.unwrap()).unwrap();
+        assert_eq!(out["done"], true);
     }
     s.go("filha");
     s.go("pai");
@@ -221,14 +222,18 @@ async fn cada_saida_do_wait_volta_a_ocupar_a_vaga() {
         let wait = tokio::spawn(async move { call(&mgr, a, "wait", &timeout(secs)).await });
         running(&s, grand).await;
         match exit {
-            "tempo" => assert!(wait.await.unwrap().unwrap().contains("\"done\": false")),
+            "tempo" => {
+                let out: serde_json::Value = serde_json::from_str(&wait.await.unwrap().unwrap()).unwrap();
+                assert_eq!(out["done"], false);
+            }
             "cliente caiu" => {
                 wait.abort();
                 assert!(wait.await.unwrap_err().is_cancelled());
             }
             _ => {
                 s.go("neta");
-                assert!(wait.await.unwrap().unwrap().contains("\"done\": true"));
+                let out: serde_json::Value = serde_json::from_str(&wait.await.unwrap().unwrap()).unwrap();
+                assert_eq!(out["done"], true);
             }
         }
         // A vaga voltou a contar: a próxima espera na fila até alguém terminar.

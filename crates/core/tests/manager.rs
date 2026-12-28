@@ -1448,7 +1448,9 @@ async fn result_devolve_a_resposta_da_subtarefa_sem_saber_de_onde_ela_parte() {
     assert!(matches!(mgr.task_review(child.id).await, Err(av_core::ManagerError::StartUnknown(_))));
 
     let result = call(&mgr, parent.id, "result", &json!({ "id": child.id.to_string() })).await.unwrap();
-    assert!(result.contains(": \"ok\"") && result.contains("diff indisponível"), "{result}");
+    let head: serde_json::Value = serde_json::from_str(result.split("\n\n").next().unwrap()).unwrap();
+    assert_eq!(head["summary"], "ok");
+    assert!(result.contains("diff indisponível"), "{result}");
 
     // Mesclar vale assim mesmo, e o aviso não vira um diff contra a base antiga.
     drop((worktree, old));
@@ -2016,6 +2018,9 @@ async fn delegar_por_nivel_usa_quem_o_usuario_escolheu_para_ele() {
     let listed: Value = serde_json::from_str(&call(&mgr, parent.id, "list_agents", &json!({})).await.unwrap()).unwrap();
     assert_eq!((&listed["levels"][0]["level"], &listed["levels"][0]["model"]), (&json!("light"), &json!("barato")));
     assert_eq!((&listed["levels"][2]["level"], &listed["levels"][2]["model"]), (&json!("strong"), &json!("opus")));
+    assert!(listed["agents"][0]["models"].is_null() || listed["agents"][0]["models"].is_u64());
+    let detailed: Value = serde_json::from_str(&call(&mgr, parent.id, "list_agents", &json!({ "agent": "claude" })).await.unwrap()).unwrap();
+    assert!(detailed["models"].is_array() && detailed["presets"].is_null());
 
     let ask = async |args: Value| {
         let mut args = args;
