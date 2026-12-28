@@ -1,10 +1,12 @@
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { AlertTriangleIcon, ChevronRightIcon, CircleAlertIcon, RefreshCwIcon } from "lucide-react";
+import { AlertTriangleIcon, ChevronDownIcon, ChevronRightIcon, CircleAlertIcon, RefreshCwIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import type { DaemonHealth, SystemInfo } from "@/api";
 import { cx } from "@/lib/cx";
-import { count, span, timeOfDay } from "@/lib/format";
+import { bytes, count, span, timeOfDay } from "@/lib/format";
+import { appMemoryBreakdown, tauri, type AppMemoryBreakdown, type MemoryBucket } from "@/lib/tauri";
 import type { Connection, Problem } from "@/lib/system-diagnostics";
 
 const DOT: Record<Connection["state"], string> = {
@@ -19,7 +21,7 @@ const DOT: Record<Connection["state"], string> = {
  * O topo da aba: o estado real da conexão (com o motivo, a hora da última leitura boa e se o dado está velho),
  * "Verificar novamente" e um resumo do daemon: versão, tempo no ar, tarefas (rodando, na fila e processos) e memória.
  */
-export function SystemOverview({ connection, info, health, usage, checking, onRecheck, tools }: {
+export function SystemOverview({ connection, info, health, usage, checking, onRecheck, tools, defaultMemoryOpen = false }: {
   connection: Connection;
   info?: SystemInfo;
   health?: DaemonHealth;
@@ -28,9 +30,18 @@ export function SystemOverview({ connection, info, health, usage, checking, onRe
   onRecheck: () => void;
   /** Botões a mais na barra (o "Copiar diagnóstico"). */
   tools?: ReactNode;
+  defaultMemoryOpen?: boolean;
 }) {
   const { t } = useTranslation();
   const titleId = useId();
+  const [memoryOpen, setMemoryOpen] = useState(defaultMemoryOpen);
+  const desktop = !!tauri();
+  const memory = useQuery({
+    queryKey: ["app-memory-breakdown"],
+    queryFn: appMemoryBreakdown,
+    enabled: desktop && memoryOpen,
+    staleTime: 2_000,
+  });
   const bad = connection.state !== "healthy" && connection.state !== "connecting";
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-3">
@@ -72,10 +83,105 @@ export function SystemOverview({ connection, info, health, usage, checking, onRe
               <span className="text-muted-fg block text-xs">{t("settings.system.processes", { count: health.tasks.processes })}</span>
             </Tile>
           )}
-          {usage.length > 0 && <Tile id="usage" label={t("settings.system.usage")}>{usage.join(" · ")}</Tile>}
+          {usage.length > 0 && (
+            <Tile id="usage" label={t("settings.system.usage")}>
+              <span>{usage.join(" · ")}</span>
+              {desktop && (
+                <button
+                  type="button"
+                  aria-expanded={memoryOpen}
+                  onClick={() => setMemoryOpen((open) => !open)}
+                  className="text-muted-fg hover:text-fg mt-0.5 inline-flex items-center gap-1 text-xs transition-colors"
+                >
+                  <ChevronDownIcon aria-hidden className={cx("size-3 transition-transform", memoryOpen && "rotate-180")} />
+                  <span>{t("settings.system.memoryDetails")}</span>
+                </button>
+              )}
+            </Tile>
+          )}
         </dl>
       )}
+      {desktop && memoryOpen && <MemoryBreakdownPanel data={memory.data} loading={memory.isPending} />}
     </section>
+  );
+}
+
+function MemoryBreakdownPanel({ data, loading }: { data: AppMemoryBreakdown | null | undefined; loading: boolean }) {
+  const { t } = useTranslation();
+  const headingId = useId();
+  if (loading && !data) {
+    return (
+      <div className="border-line text-muted-fg rounded-lg border px-3 py-2 text-xs">
+        {t("settings.system.memoryLoading")}
+      </div>
+    );
+  }
+  if (!data || data.buckets.length === 0) {
+    return (
+      <div className="border-line text-muted-fg rounded-lg border px-3 py-2 text-xs">
+        {t("settings.system.memoryUnavailable")}
+      </div>
+    );
+  }
+  const total = data.hasPss ? data.totalPssBytes : data.totalRssBytes;
+  return (
+    <section aria-labelledby={headingId} className="border-line flex flex-col gap-2.5 rounded-lg border p-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h4 id={headingId} className="text-xs font-medium">
+          {t("settings.system.memoryBreakdownTitle")}
+        </h4>
+        <span className="text-muted-fg text-xs tabular-nums">
+          {t(data.hasPss ? "settings.system.memoryTotalPss" : "settings.system.memoryTotalRss", {
+            size: bytes(total),
+            count: data.processes,
+          })}
+        </span>
+      </div>
+      <ul className="flex flex-col gap-2">
+        {data.buckets.map((bucket) => (
+          <MemoryRow key={bucket.kind} bucket={bucket} total={total} hasPss={data.hasPss} embedded={data.embeddedDaemon} />
+        ))}
+      </ul>
+      <p className="text-muted-fg text-[11px] leading-relaxed">
+        {t(data.embeddedDaemon ? "settings.system.memoryNoteEmbedded" : "settings.system.memoryNoteExternal")}
+      </p>
+    </section>
+  );
+}
+
+function MemoryRow({ bucket, total, hasPss, embedded }: {
+  bucket: MemoryBucket;
+  total: number;
+  hasPss: boolean;
+  embedded: boolean;
+}) {
+  const { t } = useTranslation();
+  const primary = hasPss ? bucket.pssBytes : bucket.rssBytes;
+  const pct = total > 0 ? Math.min(100, Math.round((primary / total) * 100)) : 0;
+  const labelKey = bucket.kind === "main" && embedded
+    ? "settings.system.memoryBucket.mainEmbedded"
+    : `settings.system.memoryBucket.${bucket.kind}`;
+  const parts: string[] = [];
+  if (hasPss && bucket.rssBytes !== bucket.pssBytes) parts.push(t("settings.system.memoryPartRss", { size: bytes(bucket.rssBytes) }));
+  if (bucket.anonBytes != null && bucket.anonBytes > 0) parts.push(t("settings.system.memoryPartAnon", { size: bytes(bucket.anonBytes) }));
+  if (bucket.fileBytes != null && bucket.fileBytes > 0) parts.push(t("settings.system.memoryPartFile", { size: bytes(bucket.fileBytes) }));
+
+  return (
+    <li className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+        <span className="font-medium">
+          {t(labelKey)}
+          {bucket.processes > 1 && (
+            <span className="text-muted-fg font-normal"> · {t("settings.system.memoryProcesses", { count: bucket.processes })}</span>
+          )}
+        </span>
+        <span className="tabular-nums font-medium">{bytes(primary)}</span>
+      </div>
+      <div aria-hidden className="bg-muted h-1.5 w-full overflow-hidden rounded-pill">
+        <div className="bg-primary/70 h-full rounded-pill" style={{ width: `${Math.max(pct, 2)}%` }} />
+      </div>
+      {parts.length > 0 && <span className="text-muted-fg text-[11px] tabular-nums">{parts.join(" · ")}</span>}
+    </li>
   );
 }
 

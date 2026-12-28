@@ -40,3 +40,34 @@ export async function daemonEmbedded(): Promise<boolean> {
 export function useDaemonEmbedded(): boolean {
   return useQuery({ queryKey: ["daemon-embedded"], queryFn: daemonEmbedded, staleTime: Infinity, gcTime: Infinity }).data ?? false;
 }
+
+export type MemoryBucketKind = "main" | "renderer" | "gpu" | "helper";
+
+export interface MemoryBucket {
+  kind: MemoryBucketKind;
+  processes: number;
+  pssBytes: number;
+  rssBytes: number;
+  anonBytes: number | null;
+  fileBytes: number | null;
+}
+
+export interface AppMemoryBreakdown {
+  hasPss: boolean;
+  embeddedDaemon: boolean;
+  totalPssBytes: number;
+  totalRssBytes: number;
+  processes: number;
+  buckets: MemoryBucket[];
+}
+
+/** Detalhamento de memória da árvore de processos do app desktop (sob demanda). */
+export async function appMemoryBreakdown(): Promise<AppMemoryBreakdown | null> {
+  const desktop = tauri();
+  if (!desktop) return null;
+  try {
+    return await desktop.core.invoke<AppMemoryBreakdown>("app_memory_breakdown");
+  } catch {
+    return null;
+  }
+}

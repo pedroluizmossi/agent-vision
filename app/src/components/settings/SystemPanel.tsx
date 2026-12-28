@@ -115,6 +115,7 @@ export function SystemPanel({ active, target }: { active: boolean; target?: stri
       qc.refetchQueries({ queryKey: ["system-tools"] }),
       qc.refetchQueries({ queryKey: PLUGINS_KEY, exact: true }),
       qc.refetchQueries({ queryKey: ["resource-usage"] }),
+      qc.refetchQueries({ queryKey: ["app-memory-breakdown"] }),
     ]);
     const fresh = qc.getQueryData<AgentInfo[]>(keys.agents) ?? [];
     await Promise.all(fresh.filter((agent) => agent.available).map((agent) => recheckAgentVersion(qc, agent.kind)));

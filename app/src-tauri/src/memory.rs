@@ -1,0 +1,333 @@
+//! Detalhamento de memória do app desktop por papel de processo (principal, renderer, GPU e auxiliares).
+//!
+//! No Linux, lê `/proc/<pid>/smaps_rollup` da árvore de processos do próprio executável (excluindo
+//! plugins, agents e serviços iniciados pelo daemon embutido) para somar o PSS real sem contar
+//! `libcef.so` e drivers compartilhados várias vezes. No Windows, usa `process_family` + `process_usage`
+//! (`WorkingSet`). Só é chamado sob demanda pela aba **Configurações → Sistema**.
+
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BucketKind {
+    Main,
+    Renderer,
+    Gpu,
+    Helper,
+}
+
+impl BucketKind {
+    const ALL: [Self; 4] = [Self::Main, Self::Renderer, Self::Gpu, Self::Helper];
+
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Main => "main",
+            Self::Renderer => "renderer",
+            Self::Gpu => "gpu",
+            Self::Helper => "helper",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryBucket {
+    pub kind: &'static str,
+    pub processes: u32,
+    /// No Linux, PSS real (proporcional); no Windows, WorkingSet (RSS).
+    pub pss_bytes: u64,
+    pub rss_bytes: u64,
+    /// Heap / memória anônima proporcional (Linux `Pss_Anon`).
+    pub anon_bytes: Option<u64>,
+    /// Executáveis e bibliotecas mapeadas proporcionais (Linux `Pss_File`, ex.: `libcef.so`).
+    pub file_bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppMemoryBreakdown {
+    /// `true` quando `pssBytes` é PSS real (Linux); `false` no Windows (RSS/WorkingSet).
+    pub has_pss: bool,
+    pub embedded_daemon: bool,
+    pub total_pss_bytes: u64,
+    pub total_rss_bytes: u64,
+    pub processes: u32,
+    pub buckets: Vec<MemoryBucket>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Sample {
+    kind: Option<BucketKind>,
+    rss_bytes: u64,
+    pss_bytes: u64,
+    anon_bytes: Option<u64>,
+    file_bytes: Option<u64>,
+}
+
+fn aggregate(samples: &[Sample], has_pss: bool, embedded_daemon: bool) -> AppMemoryBreakdown {
+    let mut buckets = Vec::new();
+    let mut total_pss = 0u64;
+    let mut total_rss = 0u64;
+    let mut total_procs = 0u32;
+
+    for kind in BucketKind::ALL {
+        let mut processes = 0u32;
+        let mut pss = 0u64;
+        let mut rss = 0u64;
+        let mut anon = 0u64;
+        let mut file = 0u64;
+        let mut any_anon = false;
+        let mut any_file = false;
+        for sample in samples.iter().filter(|s| s.kind == Some(kind)) {
+            processes += 1;
+            pss = pss.saturating_add(sample.pss_bytes);
+            rss = rss.saturating_add(sample.rss_bytes);
+            if let Some(a) = sample.anon_bytes {
+                anon = anon.saturating_add(a);
+                any_anon = true;
+            }
+            if let Some(f) = sample.file_bytes {
+                file = file.saturating_add(f);
+                any_file = true;
+            }
+        }
+        if processes > 0 {
+            total_pss = total_pss.saturating_add(pss);
+            total_rss = total_rss.saturating_add(rss);
+            total_procs += processes;
+            buckets.push(MemoryBucket {
+                kind: kind.as_str(),
+                processes,
+                pss_bytes: pss,
+                rss_bytes: rss,
+                anon_bytes: any_anon.then_some(anon),
+                file_bytes: any_file.then_some(file),
+            });
+        }
+    }
+
+    AppMemoryBreakdown {
+        has_pss,
+        embedded_daemon,
+        total_pss_bytes: total_pss,
+        total_rss_bytes: total_rss,
+        processes: total_procs,
+        buckets,
+    }
+}
+
+#[tauri::command]
+pub async fn app_memory_breakdown() -> Result<AppMemoryBreakdown, String> {
+    let embedded = super::EMBEDDED.load(std::sync::atomic::Ordering::Relaxed);
+    tauri::async_runtime::spawn_blocking(move || collect(embedded))
+        .await
+        .map_err(|e| format!("não deu para ler a memória do app: {e}"))
+}
+
+#[cfg(target_os = "linux")]
+fn collect(embedded_daemon: bool) -> AppMemoryBreakdown {
+    linux::collect(embedded_daemon)
+}
+
+#[cfg(windows)]
+fn collect(embedded_daemon: bool) -> AppMemoryBreakdown {
+    use av_core::process::{process_family, process_usage};
+    let root = std::process::id();
+    let mut samples = Vec::new();
+    for (pid, _) in process_family(&[root]) {
+        let Some((rss_bytes, _)) = process_usage(pid) else { continue };
+        let kind = if pid == root { BucketKind::Main } else { BucketKind::Helper };
+        samples.push(Sample {
+            kind: Some(kind),
+            rss_bytes,
+            pss_bytes: rss_bytes,
+            anon_bytes: None,
+            file_bytes: None,
+        });
+    }
+    aggregate(&samples, false, embedded_daemon)
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn collect(embedded_daemon: bool) -> AppMemoryBreakdown {
+    aggregate(&[], false, embedded_daemon)
+}
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use std::collections::{HashMap, HashSet};
+    use std::fs;
+    use std::path::PathBuf;
+
+    use super::{AppMemoryBreakdown, BucketKind, Sample, aggregate};
+
+    pub fn collect(embedded_daemon: bool) -> AppMemoryBreakdown {
+        let root = std::process::id();
+        let self_exe = fs::read_link("/proc/self/exe").ok();
+        let pids = app_tree_pids(root, self_exe.as_ref());
+        let mut samples = Vec::with_capacity(pids.len());
+        for pid in pids {
+            let Some(rollup) = fs::read_to_string(format!("/proc/{pid}/smaps_rollup")).ok() else {
+                continue;
+            };
+            let Some(mut sample) = parse_smaps_rollup(&rollup) else {
+                continue;
+            };
+            sample.kind = Some(if pid == root {
+                BucketKind::Main
+            } else {
+                let cmdline = fs::read(format!("/proc/{pid}/cmdline"))
+                    .map(|b| String::from_utf8_lossy(&b).replace('\0', " "))
+                    .unwrap_or_default();
+                let threads = read_thread_names(pid);
+                classify(&cmdline, &threads)
+            });
+            samples.push(sample);
+        }
+        aggregate(&samples, true, embedded_daemon)
+    }
+
+    fn app_tree_pids(root: u32, self_exe: Option<&PathBuf>) -> Vec<u32> {
+        let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+        let Ok(entries) = fs::read_dir("/proc") else {
+            return vec![root];
+        };
+        for entry in entries.flatten() {
+            let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else {
+                continue;
+            };
+            let Ok(stat) = fs::read_to_string(entry.path().join("stat")) else {
+                continue;
+            };
+            if let Some(ppid) = parse_ppid(&stat) {
+                children.entry(ppid).or_default().push(pid);
+            }
+        }
+        let mut found = Vec::new();
+        let mut seen = HashSet::new();
+        let mut stack = vec![root];
+        while let Some(pid) = stack.pop() {
+            if !seen.insert(pid) {
+                continue;
+            }
+            // Filtra para o mesmo binário do app: deixa de fora plugins (`bwrap`), agents e serviços do daemon.
+            if pid == root || same_exe(pid, self_exe) {
+                found.push(pid);
+                if let Some(kids) = children.get(&pid) {
+                    stack.extend(kids.iter().copied());
+                }
+            }
+        }
+        found
+    }
+
+    fn same_exe(pid: u32, self_exe: Option<&PathBuf>) -> bool {
+        let Some(expected) = self_exe else { return true };
+        fs::read_link(format!("/proc/{pid}/exe")).ok().as_ref() == Some(expected)
+    }
+
+    fn read_thread_names(pid: u32) -> Vec<String> {
+        let Ok(entries) = fs::read_dir(format!("/proc/{pid}/task")) else {
+            return Vec::new();
+        };
+        entries
+            .flatten()
+            .filter_map(|e| fs::read_to_string(e.path().join("comm")).ok())
+            .map(|s| s.trim().to_string())
+            .collect()
+    }
+
+    pub(super) fn parse_ppid(stat: &str) -> Option<u32> {
+        // `/proc/<pid>/stat`: `<pid> (<comm com possíveis espaços e parênteses>) <state> <ppid> ...`
+        let after_comm = stat.rsplit_once(')')?.1;
+        after_comm.split_whitespace().nth(1)?.parse().ok()
+    }
+
+    pub(super) fn classify(cmdline: &str, threads: &[String]) -> BucketKind {
+        if cmdline.contains("--type=gpu-process")
+            || threads.iter().any(|t| matches!(t.as_str(), "CrGpuMain" | "VizCompositorTh" | "GpuWatchdog"))
+        {
+            return BucketKind::Gpu;
+        }
+        if cmdline.contains("--type=renderer")
+            || threads.iter().any(|t| matches!(t.as_str(), "CrRendererMain" | "V8 DefaultWorke"))
+        {
+            return BucketKind::Renderer;
+        }
+        BucketKind::Helper
+    }
+
+    pub(super) fn parse_smaps_rollup(text: &str) -> Option<Sample> {
+        let mut rss = None;
+        let mut pss = None;
+        let mut anon = None;
+        let mut file = None;
+        for line in text.lines() {
+            let mut parts = line.split_whitespace();
+            let Some(key) = parts.next() else { continue };
+            let Some(kb) = parts.next().and_then(|v| v.parse::<u64>().ok()) else { continue };
+            let bytes = kb.saturating_mul(1024);
+            match key {
+                "Rss:" => rss = Some(bytes),
+                "Pss:" => pss = Some(bytes),
+                "Pss_Anon:" => anon = Some(bytes),
+                "Pss_File:" => file = Some(bytes),
+                _ => {}
+            }
+        }
+        let rss_bytes = rss?;
+        Some(Sample {
+            kind: None,
+            rss_bytes,
+            pss_bytes: pss.unwrap_or(rss_bytes),
+            anon_bytes: anon,
+            file_bytes: file,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn agrega_por_papel_e_soma_totais() {
+        let samples = [
+            Sample { kind: Some(BucketKind::Main), rss_bytes: 500, pss_bytes: 300, anon_bytes: Some(150), file_bytes: Some(140) },
+            Sample { kind: Some(BucketKind::Renderer), rss_bytes: 400, pss_bytes: 350, anon_bytes: Some(250), file_bytes: Some(60) },
+            Sample { kind: Some(BucketKind::Helper), rss_bytes: 100, pss_bytes: 20, anon_bytes: Some(10), file_bytes: Some(10) },
+            Sample { kind: Some(BucketKind::Helper), rss_bytes: 80, pss_bytes: 15, anon_bytes: Some(8), file_bytes: Some(7) },
+        ];
+        let report = aggregate(&samples, true, true);
+        assert_eq!(report.total_pss_bytes, 685);
+        assert_eq!(report.total_rss_bytes, 1080);
+        assert_eq!(report.processes, 4);
+        assert_eq!(report.buckets.len(), 3);
+        assert_eq!(report.buckets[0].kind, "main");
+        assert_eq!(report.buckets[1].kind, "renderer");
+        assert_eq!(report.buckets[2].kind, "helper");
+        assert_eq!(report.buckets[2].processes, 2);
+        assert_eq!(report.buckets[2].pss_bytes, 35);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn le_smaps_rollup_e_classifica_subprocessos_cef() {
+        let sample = linux::parse_smaps_rollup(
+            "00400000-7fff0000 ---p 00000000 00:00 0 [rollup]\n\
+             Rss:              531456 kB\n\
+             Pss:              343040 kB\n\
+             Pss_Anon:         174080 kB\n\
+             Pss_File:         166912 kB\n",
+        )
+        .unwrap();
+        assert_eq!(sample.rss_bytes, 531_456 * 1024);
+        assert_eq!(sample.pss_bytes, 343_040 * 1024);
+        assert_eq!(sample.anon_bytes, Some(174_080 * 1024));
+        assert_eq!(sample.file_bytes, Some(166_912 * 1024));
+
+        assert_eq!(linux::parse_ppid("1234 (agent-vision (app)) S 42 1 1"), Some(42));
+        assert_eq!(linux::classify("--type=zygote", &["VizCompositorTh".into()]), BucketKind::Gpu);
+        assert_eq!(linux::classify("--type=zygote", &["CrRendererMain".into()]), BucketKind::Renderer);
+        assert_eq!(linux::classify("--type=zygote", &["NetworkService".into()]), BucketKind::Helper);
+    }
+}

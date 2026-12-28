@@ -467,7 +467,9 @@ A busca da central de Configurações também acha as linhas do Sistema, pelo r�
 O que quase não muda (`GET /api/system`) é lido quando a aba abre, quando o WebSocket reconecta e no
 **Verificar novamente**; a saúde e o gasto das últimas 24 h (`GET /api/health`) e a memória e a CPU
 (`GET /api/usage`, ver [Consumo de memória e CPU](consumo-de-recursos.md)) são relidos enquanto a aba está
-aberta. "Atualizações perdidas" são as que clientes lentos perderam (ver [`resync`](websocket.md#resync)).
+aberta. No app desktop, o botão **Detalhes do app** no card **Memória e CPU** abre o detalhamento por papel
+de processo (processo principal, interface/renderer, GPU e auxiliares do CEF), somando o PSS real no Linux
+(sem contar bibliotecas compartilhadas como `libcef.so` várias vezes). "Atualizações perdidas" são as que clientes lentos perderam (ver [`resync`](websocket.md#resync)).
 
 ## Outras preferências guardadas no navegador
 
