@@ -1,5 +1,5 @@
 <Compare title="Which path does a request take?" columns={["From", "Channel", "To"]} symbols={["app", "bus", "daemon"]}>
-  <Sample label="Create task" source="crates/daemon/src/routes/tasks.rs" values={["App · av", "POST /api/tasks", "Manager::submit"]}>
+  <Sample label="Create task" source="crates/daemon/src/routes/tasks/mod.rs" values={["App · av", "POST /api/tasks", "Manager::submit"]}>
     The client receives the new task. Execution continues after the HTTP response.
   </Sample>
   <Sample label="Read the reply" source="app/src/lib/daemon/realtime.ts" values={["BusMessage", "WS /api/ws", "TanStack Query"]}>

@@ -237,7 +237,7 @@ impl Caller {
 
     /// O único namespace de `meta` em que esta identidade grava, se for restrita a um: o plugin grava
     /// só em `<id>.*`. `None`: o mestre e os tokens externos (que ainda não gravam no namespace de
-    /// um plugin instalado; ver `routes::tasks::reserved_namespace`).
+    /// um plugin instalado; ver `routes::tasks::guards::reserved_namespace`).
     pub fn meta_namespace(&self) -> Option<&str> {
         match self {
             Caller::Plugin { id, .. } => Some(id),

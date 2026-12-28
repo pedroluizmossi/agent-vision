@@ -37,12 +37,16 @@ fn ler_doc(pagina: &str) -> String {
     ler(&raiz().join("docs/referencia").join(pagina))
 }
 
-/// Arquivos `.rs` de `dir`, recursivamente, em ordem.
+/// Arquivos `.rs` de `dir`, recursivamente, em ordem. Os módulos de teste em arquivo próprio (`tests.rs` ou a
+/// pasta `tests/`) ficam de fora, como o `mod tests` do fim dos outros ([`sem_testes`]).
 fn arquivos_rust(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entradas) = std::fs::read_dir(dir) else { return };
     let mut caminhos: Vec<PathBuf> = entradas.filter_map(|e| e.ok().map(|e| e.path())).collect();
     caminhos.sort();
     for caminho in caminhos {
+        if caminho.file_stem().is_some_and(|n| n == "tests") {
+            continue;
+        }
         if caminho.is_dir() {
             arquivos_rust(&caminho, out);
         } else if caminho.extension().is_some_and(|e| e == "rs") {

@@ -33,7 +33,7 @@ visível, atualize ou crie o teste correspondente.
   `av_fake_cli::sh` (crate `crates/fake-cli`, só de teste): no Unix, `#!/bin/sh`; no Windows, um
   lançador `.exe` ao lado do script, que o roda pelo `sh` do Git. **No Windows os testes precisam do Git
   instalado** (ou de `FAKE_CLI_SH` apontando para um `sh.exe`).
-- **Daemon** (`crates/daemon/src/lib.rs` e módulos): rotas chamadas direto no `Router` (`tower`),
+- **Daemon** (`crates/daemon/src/tests/`, por assunto, e módulos): rotas chamadas direto no `Router` (`tower`),
   inclusive as checagens de `Host` e `Origin`. Os testes de serviços sobem servidores HTTP locais de
   mentira (`/health`, `/redir`) e os dos plugins oficiais, um servidor falso do code-index.
 - `AV_REAL_PROJECT=/caminho cargo test -p av-core` liga um teste que confere a detecção de serviços

@@ -111,7 +111,7 @@ Arquivo: `crates/daemon/src/routes/system.rs`.
 
 ## Tarefas
 
-Arquivo: `crates/daemon/src/routes/tasks.rs` (mais as rotas de arquivos, editor e origem montadas em
+Pasta: `crates/daemon/src/routes/tasks/` (mais as rotas de arquivos, editor e origem montadas em
 `lib.rs`). O ciclo de vida está em [Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md).
 
 ### Listar, contar e exportar

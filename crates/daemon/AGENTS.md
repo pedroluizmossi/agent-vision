@@ -10,7 +10,8 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
   rota menos `GET /api/health` e a página fixa `GET /api/preview-frame` (`Authorization: Bearer`, ou o subprotocolo `av.token.<token>` no WebSocket;
   os handlers de WebSocket respondem `.protocols(["av.v1"])`). **Não afrouxe essas checagens: o daemon
   executa processos com acesso ao disco.** Detalhes em `docs/conceitos/seguranca.md`. Nos testes,
-  `Config::for_tests()` (com `TEST_TOKEN`) e o helper `call`, que manda o token.
+  `Config::for_tests()` (com `TEST_TOKEN`) e o helper `call` (`tests/mod.rs`), que manda o token; teste novo de rota
+  vai no arquivo do assunto em `src/tests/`.
 - `routes/`: handlers por assunto, cada um com `pub(crate) fn routes()`; helpers comuns em `routes/mod.rs`
   (`blocking`, `respond`, `error`, `manager_error`). Rota nova vai no arquivo do assunto e entra em
   `docs/referencia/api-rest.md` com o caminho exato do `.route(...)` (conferido por `cargo test -p av-daemon --test docs`).

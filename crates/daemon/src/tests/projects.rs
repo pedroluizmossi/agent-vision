@@ -1,0 +1,473 @@
+//! Projetos, pastas, repositórios, espaços de trabalho, contexto e jobs.
+
+use super::*;
+
+#[tokio::test]
+async fn estado_dos_repositorios_filtra_projetos_e_atualiza_o_cache() {
+    use tower::ServiceExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let config = Config {
+        limits: av_core::Limits { repo_status_secs: 42, ..av_core::Limits::default() },
+        ..Config::for_tests()
+    };
+    let manager = Manager::with_limits(av_core::Store::in_memory().unwrap(), Default::default(), config.limits).unwrap();
+    let (app, sent) = app_with_network(&manager, &config, |_, _, _| {
+        ok(json!({ "data": {
+            "viewer": { "login": "alguem" },
+            "r0": { "defaultBranchRef": { "name": "main", "target": { "statusCheckRollup": { "state": "SUCCESS" } } },
+                    "pullRequests": { "totalCount": 3 }, "issues": { "totalCount": 0 } },
+            "r0_mine": { "issueCount": 0 },
+            "r0_failing": { "issueCount": 0 },
+            "r0_review": { "issueCount": 0 },
+            "r1": null
+        } }))
+    });
+    let sem_remote = dir.path().join("sem-remote");
+    std::fs::create_dir(&sem_remote).unwrap();
+    manager.add_project(sem_remote.to_str().unwrap(), None).unwrap();
+    let azure = repo_com_remote(dir.path().join("azure"), "https://dev.azure.com/org/projeto/_git/repo");
+    manager.add_project(azure.to_str().unwrap(), None).unwrap();
+    let consultas = || sent.lock().unwrap().len();
+    let rota = "/api/repos/status";
+    let refresh = "/api/repos/status?refresh=true";
+    assert_eq!(call(&app, Method::GET, rota, None).await, (StatusCode::OK, json!([])));
+    assert_eq!(consultas(), 0);
+
+    let projeto = repo_com_remote(dir.path().join("primeiro"), "https://github.com/org/primeiro.git");
+    let primeiro = manager.add_project(projeto.to_str().unwrap(), None).unwrap();
+    let outro = repo_com_remote(dir.path().join("outro"), "https://github.com/org/outro.git");
+    for (header, value) in [(header::HOST, "example.com"), (header::ORIGIN, "https://example.com")] {
+        let req = Request::builder().uri(rota).header(header, value).body(axum::body::Body::empty()).unwrap();
+        assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::FORBIDDEN);
+    }
+    assert_eq!(consultas(), 0);
+
+    let (status, body) = call(&app, Method::GET, rota, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body.as_array().unwrap().len(), 1);
+    assert_eq!(body[0]["project"]["id"], json!(primeiro.id));
+    assert_eq!(body[0]["git"]["root"], primeiro.path);
+    assert_eq!(body[0]["remote"]["repo"], "org/primeiro");
+    assert_eq!(body[0]["remote"]["project_id"], json!(primeiro.id));
+    assert_eq!(body[0]["remote"]["ci"], "success");
+    assert_eq!(body[0]["remote"]["open_prs"], 3);
+    assert_eq!(call(&app, Method::GET, rota, None).await, (status, body.clone()));
+    assert_eq!(consultas(), 1);
+
+    let (a, b) = tokio::join!(call(&app, Method::GET, refresh, None), call(&app, Method::GET, refresh, None));
+    assert_eq!(a, (status, body));
+    assert_eq!(b, a);
+    assert_eq!(consultas(), 2);
+
+    let segundo = manager.add_project(outro.to_str().unwrap(), None).unwrap();
+    let (_, body) = call(&app, Method::GET, rota, None).await;
+    let projetos = body.as_array().unwrap();
+    assert_eq!(projetos.len(), 2);
+    assert!(projetos.iter().any(|p| p["project"]["id"] == json!(segundo.id)));
+    assert_eq!(projetos.iter().filter(|p| p["remote"]["error"].is_string()).count(), 1);
+    assert_eq!(call(&app, Method::GET, rota, None).await, (StatusCode::OK, body));
+    assert_eq!(consultas(), 3);
+    manager.remove_project(primeiro.id).unwrap();
+    let (_, body) = call(&app, Method::GET, rota, None).await;
+    assert_eq!(body.as_array().unwrap().len(), 1);
+    assert_eq!(body[0]["project"]["id"], json!(segundo.id));
+    assert_eq!(consultas(), 4);
+
+    // Desligado, o provedor não é consultado e o projeto sai da lista.
+    assert_eq!(call(&app, Method::POST, "/api/plugins/github/disable", None).await.0, StatusCode::OK);
+    assert_eq!(call(&app, Method::GET, rota, None).await, (StatusCode::OK, json!([])));
+    assert_eq!(consultas(), 4);
+
+    let (status, system) = call(&app, Method::GET, "/api/system", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(system["limits"]["repo_status_secs"], 42);
+}
+
+#[tokio::test]
+async fn estado_dos_repositorios_recupera_de_falha_geral_sem_refresh() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = Config::for_tests();
+    let manager = Manager::with_limits(av_core::Store::in_memory().unwrap(), Default::default(), av_core::Limits::default()).unwrap();
+    let first = std::sync::atomic::AtomicBool::new(true);
+    let (app, _) = app_with_network(&manager, &config, move |_, _, _| {
+        if first.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            return (502, Vec::new());
+        }
+        ok(json!({ "data": {
+            "viewer": { "login": "alguem" },
+            "r0": { "nameWithOwner": "org/projeto", "pullRequests": { "totalCount": 3 }, "issues": { "totalCount": 0 } },
+            "r0_mine": { "issueCount": 0 }, "r0_failing": { "issueCount": 0 }, "r0_review": { "issueCount": 0 }
+        } }))
+    });
+    let projeto = repo_com_remote(dir.path().join("projeto"), "https://github.com/org/projeto.git");
+    manager.add_project(projeto.to_str().unwrap(), None).unwrap();
+    let rota = "/api/repos/status";
+
+    let (status, body) = call(&app, Method::GET, rota, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body.as_array().unwrap().len(), 1);
+    assert!(body[0]["remote"]["error"].is_string());
+
+    let (status, body) = call(&app, Method::GET, rota, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body.as_array().unwrap().len(), 1);
+    assert!(body[0]["remote"]["error"].is_null());
+    assert_eq!(body[0]["remote"]["open_prs"], 3);
+}
+
+#[tokio::test]
+async fn arquivos_do_projeto_e_da_worktree_isolada_sao_somente_leitura() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = av_core::paths::canonicalize(tmp.path()).unwrap();
+    let project = root.join("projeto");
+    let repo = git2::Repository::init(&project).unwrap();
+    let author = git2::Signature::now("Teste", "teste@example.org").unwrap();
+    let tree = repo.find_tree(repo.index().unwrap().write_tree().unwrap()).unwrap();
+    repo.commit(Some("HEAD"), &author, &author, "início", &tree, &[]).unwrap();
+    let mut task = context_task(&project, "isolada", None, false);
+    let wt = root.join("isolada");
+    task.worktree = Some(av_core::git::create_worktree(&project, &wt, &task.id.to_string()).unwrap());
+    std::fs::write(project.join("texto"), "projeto").unwrap();
+    std::fs::write(wt.join("texto"), "tarefa").unwrap();
+    let store = av_core::Store::in_memory().unwrap();
+    store.save_task(&task).unwrap();
+    let manager = Manager::new(store).unwrap();
+    let id = manager.add_project(project.to_str().unwrap(), None).unwrap().id;
+    let app = router(manager, &Config::for_tests());
+    for (scope, expected) in [(format!("projects/{id}"), "projeto"), (format!("tasks/{}", task.id), "tarefa")] {
+        let uri = format!("/api/{scope}/file?path=texto");
+        assert_eq!(call(&app, Method::PUT, &uri, Some(json!({"text":"outra"}))).await.0, StatusCode::METHOD_NOT_ALLOWED);
+        let (status, body) = call(&app, Method::GET, &uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body, json!({"text":expected}));
+    }
+}
+
+#[tokio::test]
+async fn abrir_no_editor_usa_o_editor_configurado_e_so_pastas_conhecidas() {
+    let dir = std::env::temp_dir().join(format!("av-editor-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let log = dir.join("args.txt");
+    let script = av_fake_cli::sh(&dir.join("editor"), &format!("printf '%s ' \"$@\" > '{}'", av_fake_cli::sh_path(&log)));
+    let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+    let config = Config { editor: vec![script.display().to_string(), "-n".into()], ..Config::for_tests() };
+    let app = router(manager, &config);
+    let project_dir = av_core::paths::canonicalize(&dir).unwrap().display().to_string();
+    let (_, project) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": project_dir }))).await;
+    let uri = format!("/api/projects/{}/open-editor", project["id"].as_str().unwrap());
+    let (status, body) = call(&app, Method::POST, &uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let mut written = String::new();
+    for _ in 0..50 {
+        written = std::fs::read_to_string(&log).unwrap_or_default();
+        if !written.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(written.trim(), format!("-n {project_dir}"));
+    let unknown = format!("/api/projects/{}/open-editor", Uuid::new_v4());
+    assert_eq!(call(&app, Method::POST, &unknown, None).await.0, StatusCode::NOT_FOUND);
+    let (_, system) = call(&app, Method::GET, "/api/system", None).await;
+    let name = script.file_name().unwrap().to_string_lossy();
+    assert!(system["editor"].as_str().unwrap().ends_with(&format!("{name} -n")), "{system}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test]
+async fn navegador_de_pastas_lista_subpastas_com_o_token_mestre() {
+    let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+    let config = Config::for_tests();
+    let app = router(manager, &config);
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("app")).unwrap();
+    std::fs::create_dir(root.path().join(".git-oculto")).unwrap();
+    let path = root.path().display().to_string();
+    let uri = format!("/api/projects/browse?path={}", path.replace(' ', "%20"));
+
+    let (status, listing) = call(&app, Method::GET, &uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{listing}");
+    assert_eq!(listing["dirs"], json!([{ "name": "app", "path": av_core::paths::canonicalize(root.path().join("app")).unwrap().display().to_string() }]));
+    assert_eq!(listing["path"], av_core::paths::canonicalize(root.path()).unwrap().display().to_string());
+
+    // Caminho que não existe é recusado com a mesma mensagem do cadastro.
+    let (status, body) = call(&app, Method::GET, "/api/projects/browse?path=/nao/existe/av", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    // Sem o token mestre, nenhuma pasta do host.
+    let (status, _) = call_with(&app, Method::GET, &uri, None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn workspace_so_mestre_muda_vinculos_origem_e_ferramentas() {
+    let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+    let app = router(manager, &Config::for_tests());
+    let (_, token) = scoped_token(&app, &["projects:read", "projects:write"]).await;
+    let (_, project) = call(
+        &app,
+        Method::POST,
+        "/api/projects",
+        Some(json!({ "path": std::env::temp_dir() })),
+    )
+    .await;
+    let id = project["id"].as_str().unwrap();
+    let body = json!({"name":"Loja", "projects":[id]});
+    let path = "/api/workspaces";
+    let (status, _) = call_with(&app, Method::POST, path, Some(body.clone()), Some(&token)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, mut space) = call(&app, Method::POST, path, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{space}");
+    assert_eq!(space["primary_for"], json!([id]));
+    let uri = format!("{path}/{}", space["id"].as_str().unwrap());
+    let (status, _) = call_with(&app, Method::POST, &format!("{uri}/chats"), Some(json!({})), Some(&token)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call_with(&app, Method::GET, "/api/projects/discover?path=.", None, Some(&token)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    space["name"] = json!("Loja nova");
+    let (status, saved) = call_with(&app, Method::PUT, &uri, Some(space), Some(&token)).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    for (field, value) in [("projects", json!([])), ("skills", json!(["x"])), ("shared_folders", json!(true)),
+        ("connections", json!(["x"]))] {
+        let mut update = saved.clone();
+        update[field] = value;
+        let (status, _) = call_with(&app, Method::PUT, &uri, Some(update), Some(&token)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{field}");
+    }
+    let (status, _) = call_with(&app, Method::DELETE, &format!("/api/projects/{id}"), None, Some(&token)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let source = format!("/api/projects/{id}/workspace-source");
+    let (status, _) = call_with(&app, Method::PUT, &source, Some(json!(null)), Some(&token)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call_with(&app, Method::DELETE, &uri, None, Some(&token)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(call(&app, Method::DELETE, &uri, None).await.0, StatusCode::OK);
+    let (_, projects) = call(&app, Method::GET, "/api/projects", None).await;
+    assert_eq!(projects[0]["id"], id);
+}
+
+fn context_task(cwd: &std::path::Path, prompt: &str, summary: Option<&str>, chat: bool) -> av_core::Task {
+    serde_json::from_value(json!({
+        "id": Uuid::new_v4(), "agent": "claude_code", "prompt": prompt, "cwd": cwd, "status": "completed",
+        "created_at": chrono::Utc::now().to_rfc3339(), "started_at": null, "finished_at": null, "exit_code": 0,
+        "session_id": "sessao-secreta", "cost_usd": null, "summary": summary, "retry_of": null, "chat": chat
+    }))
+    .unwrap()
+}
+
+/// Repositório sem commits montado à mão: o teste não depende do binário `git`.
+fn context_repo(dir: &std::path::Path) {
+    std::fs::create_dir_all(dir.join(".git/objects")).unwrap();
+    std::fs::create_dir_all(dir.join(".git/refs/heads")).unwrap();
+    std::fs::write(dir.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    std::fs::write(dir.join(".git/config"), "[core]\n\trepositoryformatversion = 0\n\tbare = false\n").unwrap();
+}
+
+#[tokio::test]
+async fn contexto_cita_tarefas_do_projeto_e_o_git_da_pasta() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = av_core::paths::canonicalize(tmp.path()).unwrap();
+    let (proj, outro) = (root.join("proj"), root.join("outro"));
+    std::fs::create_dir_all(&proj).unwrap();
+    std::fs::create_dir_all(&outro).unwrap();
+    context_repo(&proj);
+    std::fs::write(proj.join("novo.rs"), "fn conteudo_privado() {}\n").unwrap();
+
+    let store = av_core::Store::in_memory().unwrap();
+    let citada = context_task(&proj, "Arrumar o login\ncom detalhes", Some("Feito. api_key=abc123segredo"), false);
+    let chat = context_task(&proj, "oi", None, true);
+    let alvo = context_task(&proj, "alvo", None, false);
+    let fora = context_task(&outro, "de fora", Some("x"), false);
+    let mut fechada = context_task(&proj, "isolada", None, false);
+    fechada.worktree = Some(
+        serde_json::from_value(json!({
+            "repo": proj, "name": "x", "path": root.join("wt"), "dir": root.join("wt"),
+            "branch": "av/x", "base": "0000000", "state": "merged"
+        }))
+        .unwrap(),
+    );
+    let mut ativa = context_task(&proj, "outra pasta", None, false);
+    ativa.worktree = fechada.worktree.clone();
+    ativa.worktree.as_mut().unwrap().state = av_core::WorktreeState::Active;
+    context_repo(&root.join("wt"));
+    std::fs::write(root.join("wt/isolado.rs"), "restrito").unwrap();
+    for t in [&citada, &chat, &alvo, &fora, &fechada, &ativa] {
+        store.save_task(t).unwrap();
+    }
+    let manager = av_core::Manager::new(store).unwrap();
+    let id = manager.add_project(proj.to_str().unwrap(), None).unwrap().id;
+    let other = manager.add_project(outro.to_str().unwrap(), None).unwrap().id;
+    let app = router(manager, &Config::for_tests());
+    let uri = format!("/api/projects/{id}/context");
+    let pedir = |body: serde_json::Value| {
+        let (app, uri) = (app.clone(), uri.clone());
+        async move { call(&app, Method::POST, &uri, Some(body)).await }
+    };
+
+    // Na ordem pedida; o git é o da pasta da tarefa de destino (sem worktree: a do projeto).
+    let (status, body) = pedir(json!({ "task_id": alvo.id, "refs": [
+        { "kind": "git" }, { "kind": "task", "id": citada.id }, { "kind": "task", "id": chat.id }
+    ] }))
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let items = body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 3);
+    let git = items[0]["text"].as_str().unwrap();
+    assert!(git.contains("Branch: main") && git.contains("A novo.rs"), "{git}");
+    assert!(!git.contains("conteudo_privado") && !git.contains(root.to_str().unwrap()), "{git}");
+    let citado = items[1]["text"].as_str().unwrap();
+    assert!(citado.starts_with(&format!("Tarefa {}: Arrumar o login", &citada.id.to_string()[..8])), "{citado}");
+    assert!(citado.contains("Estado: completed") && citado.contains("Resposta final:\nFeito."), "{citado}");
+    assert!(!citado.contains("abc123segredo") && !citado.contains("sessao-secreta"), "{citado}");
+    assert!(items[2]["text"].as_str().unwrap().starts_with("Chat "));
+
+    let (status, body) = pedir(json!({ "task_id": ativa.id, "refs": [{ "kind": "git" }] })).await;
+    assert_eq!(status, 200, "{body}");
+    let git = body["items"][0]["text"].as_str().unwrap();
+    assert!(git.contains("isolado.rs") && !git.contains("novo.rs"), "{git}");
+
+    // Sem tarefa de destino, o git é o do projeto.
+    let (status, _) = pedir(json!({ "refs": [{ "kind": "git" }] })).await;
+    assert_eq!(status, 200);
+
+    let task_ref = |id: Uuid| json!({ "kind": "task", "id": id });
+    let muitas: Vec<serde_json::Value> = (0..6).map(|_| task_ref(Uuid::new_v4())).collect();
+    for (body, esperado) in [
+        (json!({ "refs": [] }), 400),
+        (json!({ "refs": muitas }), 400),
+        (json!({ "refs": [task_ref(citada.id), task_ref(citada.id)] }), 400),
+        (json!({ "refs": [{ "kind": "git" }, { "kind": "git" }] }), 400),
+        (json!({ "refs": [task_ref(fora.id)] }), 400),
+        (json!({ "task_id": alvo.id, "refs": [task_ref(alvo.id)] }), 400),
+        (json!({ "task_id": fora.id, "refs": [{ "kind": "git" }] }), 400),
+        (json!({ "task_id": fechada.id, "refs": [{ "kind": "git" }] }), 400),
+        (json!({ "refs": [task_ref(Uuid::new_v4())] }), 404),
+        (json!({ "refs": [{ "kind": "arquivo" }] }), 422),
+    ] {
+        let (status, resposta) = pedir(body.clone()).await;
+        assert_eq!(status.as_u16(), esperado, "{body} -> {resposta}");
+    }
+    let desconhecido = format!("/api/projects/{}/context", Uuid::new_v4());
+    let (status, _) = call(&app, Method::POST, &desconhecido, Some(json!({ "refs": [{ "kind": "git" }] }))).await;
+    assert_eq!(status, 404);
+
+    // Pasta fora de um repositório: erro explícito.
+    let outro_id = format!("/api/projects/{other}/context");
+    let (status, _) = call(&app, Method::POST, &outro_id, Some(json!({ "refs": [{ "kind": "git" }] }))).await;
+    assert_eq!(status, 400);
+}
+
+#[tokio::test]
+async fn contexto_do_projeto_exige_token_mestre_e_recusa_lista_vazia() {
+    let dir = tempfile::tempdir().unwrap();
+    let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+    let project = manager.add_project(dir.path().to_str().unwrap(), None).unwrap();
+    let app = router(manager, &Config::for_tests());
+    let uri = format!("/api/projects/{}/context", project.id);
+    let (_, reader) = scoped_token(&app, &["projects:read", "tasks:read"]).await;
+    let refs = json!({ "refs": [{ "kind": "git" }] });
+    let denied = call_with(&app, Method::POST, &uri, Some(refs), Some(&reader)).await;
+    assert_eq!(denied.0, StatusCode::FORBIDDEN);
+    let empty = call(&app, Method::POST, &uri, Some(json!({ "refs": [] }))).await;
+    assert_eq!(empty.0, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn jobs_listam_cancelam_e_ficam_fora_do_alcance_de_token_sem_o_escopo() {
+    use av_core::jobs::JobSpec;
+    let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+    let app = router(manager.clone(), &Config::for_tests());
+    let job = manager.start_job(JobSpec::new("teste.espera", "x").cancellable(), |handle| async move {
+        while !handle.is_cancelled() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        handle.check_cancelled()?;
+        Ok(None)
+    });
+    let (status, list) = call(&app, Method::GET, "/api/jobs", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list[0]["id"], job.id.to_string());
+    assert_eq!(list[0]["status"], "running");
+
+    // Job sem escopo é só do mestre: o token com `events:read` não o vê nem o cancela.
+    let (_, token) = scoped_token(&app, &["events:read"]).await;
+    let (status, list) = call_with(&app, Method::GET, "/api/jobs", None, Some(&token)).await;
+    assert_eq!((status, list), (StatusCode::OK, json!([])));
+    let detail = format!("/api/jobs/{}", job.id);
+    assert_eq!(call_with(&app, Method::GET, &detail, None, Some(&token)).await.0, StatusCode::NOT_FOUND);
+    let cancel = format!("/api/jobs/{}/cancel", job.id);
+    assert_eq!(call_with(&app, Method::POST, &cancel, None, Some(&token)).await.0, StatusCode::FORBIDDEN);
+
+    let (status, asked) = call(&app, Method::POST, &cancel, None).await;
+    assert_eq!(status, StatusCode::OK, "{asked}");
+    assert_eq!(asked["cancel_requested"], true);
+    let finished = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let (_, job) = call(&app, Method::GET, &detail, None).await;
+            if job["status"] != "running" {
+                return job;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(finished["status"], "cancelled");
+    assert_eq!(call(&app, Method::POST, &cancel, None).await.0, StatusCode::CONFLICT);
+    assert_eq!(call(&app, Method::GET, &format!("/api/jobs/{}", uuid::Uuid::new_v4()), None).await.1["code"], "job_not_found");
+}
+
+#[tokio::test]
+async fn clonar_por_token_so_dos_servidores_liberados() {
+    let dir = tempfile::tempdir().unwrap();
+    let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+    manager.set_clone_dirs(dir.path().join("projetos"), dir.path().join("git"));
+    // A porta 1 recusa a conexão na hora: o job falha sem sair da máquina.
+    let config = Config { clone_hosts: vec!["127.0.0.1".into()], ..Config::for_tests() };
+    let app = router(manager, &config);
+    let (_, token) = scoped_token(&app, &["projects:clone", "events:read"]).await;
+    let (_, writer) = scoped_token(&app, &["projects:write"]).await;
+    let url = "http://127.0.0.1:1/dono/app.git";
+    let clone = |body: serde_json::Value, token: Option<&str>| {
+        let (app, token) = (app.clone(), token.map(str::to_owned));
+        async move { call_with(&app, Method::POST, "/api/projects/clone", Some(body), token.as_deref()).await }
+    };
+    for (body, token) in [
+        (json!({ "url": "https://github.com/a/b" }), &token),
+        (json!({ "url": url, "into": dir.path() }), &token),
+        (json!({ "url": url }), &writer),
+    ] {
+        let (status, answer) = clone(body, Some(token)).await;
+        assert_eq!((status, &answer["code"]), (StatusCode::FORBIDDEN, &json!("forbidden")), "{answer}");
+    }
+    for bad in ["file:///etc", "ext::id", "https://eu:senha@127.0.0.1/a"] {
+        assert_eq!(clone(json!({ "url": bad }), Some(TEST_TOKEN)).await.0, StatusCode::BAD_REQUEST, "{bad}");
+    }
+
+    let (status, job) = clone(json!({ "url": url, "recent": true }), Some(&token)).await;
+    assert_eq!((status, &job["kind"], &job["subject"]), (StatusCode::ACCEPTED, &json!("projects.clone"), &json!("app")), "{job}");
+    let detail = format!("/api/jobs/{}", job["id"].as_str().unwrap());
+    let finished = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        loop {
+            let (status, job) = call_with(&app, Method::GET, &detail, None, Some(&token)).await;
+            assert_eq!(status, StatusCode::OK, "quem clona acompanha o job");
+            if job["status"] != "running" {
+                return job;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!((&finished["status"], &finished["error"]), (&json!("failed"), &json!("não deu para falar com o servidor do repositório")));
+
+    // Apagar a pasta é só do mestre, e só do que foi clonado.
+    let (_, project) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": dir.path() }))).await;
+    let uri = format!("/api/projects/{}", project["id"].as_str().unwrap());
+    let files = format!("{uri}?files=true");
+    assert_eq!(call_with(&app, Method::DELETE, &files, None, Some(&writer)).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(call(&app, Method::DELETE, &files, None).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(call(&app, Method::POST, &format!("{uri}/fetch"), None).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(call_with(&app, Method::DELETE, &uri, None, Some(&writer)).await.0, StatusCode::NO_CONTENT);
+    assert!(dir.path().is_dir());
+}
