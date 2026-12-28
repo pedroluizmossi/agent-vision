@@ -27,7 +27,7 @@ pub fn fail(reason: &str, detail: Option<&dyn std::fmt::Debug>) -> ExitCode {
         None => tracing::error!("o app não abriu: {reason}"),
     }
     #[cfg(target_os = "linux")]
-    if let Err(e) = linux::notify(reason) {
+    if let Err(e) = linux::notify("O agent-vision não abriu", reason) {
         tracing::warn!("não deu para mostrar a notificação do erro: {e}");
     }
     ExitCode::FAILURE
@@ -40,6 +40,15 @@ pub fn already_open(error: &tauri::Error) -> bool {
     // Nos outros erros o CEF nem chegou a iniciar, e o código só vale depois disso.
     matches!(error, tauri::Error::Runtime(tauri_runtime::Error::WebviewRuntimeNotInstalled))
         && get_exit_code() == CEF_RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED as i32
+}
+
+/// O daemon embutido não subiu, com a janela já aberta: ela só mostraria "daemon offline", sem o motivo.
+pub fn daemon_failed(error: &anyhow::Error) {
+    tracing::error!("daemon embutido falhou: {error:#}");
+    #[cfg(target_os = "linux")]
+    if let Err(e) = linux::notify("O daemon do agent-vision não subiu", &format!("{error:#}")) {
+        tracing::warn!("não deu para mostrar a notificação do erro: {e}");
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -125,11 +134,11 @@ mod linux {
     /// Pelo D-Bus, que não depende do X11. O GNOME tira a notificação de um app quando o processo que a mandou termina,
     /// o que aqui é logo em seguida, e reconhece o app pela dica `desktop-entry` ou pelo `<appname>.desktop`: por isso
     /// ela vai sem a dica e com um nome diferente do `agent-vision.desktop`.
-    pub fn notify(reason: &str) -> Result<(), String> {
+    pub fn notify(summary: &str, reason: &str) -> Result<(), String> {
         let mut notification = notify_rust::Notification::new();
         notification
             .appname("agent-vision (app)")
-            .summary("O agent-vision não abriu")
+            .summary(summary)
             .body(reason)
             .icon("dialog-error")
             .urgency(notify_rust::Urgency::Critical);

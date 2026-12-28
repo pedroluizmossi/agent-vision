@@ -83,9 +83,13 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export const useUpdater = () => useSyncExternalStore(updater.subscribe, updater.get);
 
-/** `a` é mais nova que `b`. Só `X.Y.Z`; o que não for isso não conta como novo. */
+/**
+ * `a` é mais nova que `b`. Só `X.Y.Z` e `X.Y.Z-beta.N` (o canal beta, ADR 0078), que vem antes da estável `X.Y.Z`; o que não
+ * for isso não conta como novo.
+ */
 export function isNewer(a: string | null | undefined, b: string | null | undefined): boolean {
-  const parse = (v: string | null | undefined) => /^(\d+)\.(\d+)\.(\d+)$/.exec(v ?? "")?.slice(1).map(Number);
+  const parse = (v: string | null | undefined) =>
+    /^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/.exec(v ?? "")?.slice(1).map((n) => (n === undefined ? Infinity : Number(n)));
   const [x, y] = [parse(a), parse(b)];
   if (!x || !y) return false;
   const at = x.findIndex((n, i) => n !== y[i]);

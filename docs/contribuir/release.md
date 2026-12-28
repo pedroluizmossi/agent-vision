@@ -36,6 +36,8 @@ git tag v0.18.0 <sha-do-merge>
 git push origin v0.18.0
 ```
 
+Uma tag com sufixo, como as do [canal beta](#canal-beta), não dispara a release.
+
 Escolha um único disparo. Prefira o manual na `master` para manter o cache Rust disponível
 para as próximas versões. As entradas de cache separam CLI e desktop por alvo. Só a
 `master` grava o cache Rust. PRs e tags podem restaurá-lo sem acumular cópias próprias.
@@ -51,6 +53,81 @@ gh workflow run release.yml --ref minha-branch
 O ensaio gera e confere os mesmos pacotes, sem criar tag, consultar o CI ou publicar.
 Os quatro artefatos da execução ficam disponíveis por sete dias.
 
+## Canal beta
+
+Para testar uma mudança no app instalado sem fazer uma release. Só para Linux x86_64, com o AppImage e a `av`. O workflow não
+roda testes nem espera o CI.
+
+### Publicar um beta
+
+```sh
+gh workflow run beta.yml --ref minha-branch
+gh run watch "$(gh run list --workflow beta.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
+```
+
+A branch precisa já ter o `beta.yml`: numa antiga, traga a `master` antes. Não há commit de versão. O workflow escolhe
+`X.Y.Z-beta.N`, em que `N` é o número da execução:
+
+| Versão no código | Última estável | Beta |
+| --- | --- | --- |
+| 0.34.1 | 0.34.1 | `0.34.2-beta.N` |
+| 0.35.0 (ainda não publicada) | 0.34.1 | `0.35.0-beta.N` |
+| 0.33.0 (branch antiga) | 0.34.1 | `0.34.2-beta.N` |
+
+Cada beta é uma pré-release `vX.Y.Z-beta.N`. Ficam os cinco últimos; os outros são apagados com a tag. O canal é a pré-release de
+tag `beta`, que guarda só o `latest.json` da maior versão publicada, estável ou beta. Se o canal já oferece uma versão maior que a
+sua (um `0.35.0-beta.3` quando você publica `0.34.2-beta.4`), a execução avisa, e o seu beta só se instala pela página dele.
+
+Se a publicação falhar com "Resource not accessible by integration", a branch muda arquivos de `.github/workflows`, e o token do
+workflow não pode criar uma tag ali. Tire essa mudança da branch ou leve-a antes à `master`.
+
+### Seguir o canal
+
+O endereço do canal vai em [`AV_UPDATE_URL`](../referencia/ambiente.md#endereço-armazenamento-e-segurança):
+
+```
+https://github.com/pedroluizmossi/agent-vision/releases/download/beta/latest.json
+```
+
+- **App aberto pelo menu:** no atalho dele (`~/.local/share/applications/agent-vision.desktop`), troque a linha `Exec`, feche o app
+  e abra de novo. O daemon embutido recebe a variável junto.
+
+  ```ini
+  Exec=env AV_UPDATE_URL=https://github.com/pedroluizmossi/agent-vision/releases/download/beta/latest.json /caminho/do/agent-vision-app
+  ```
+
+- **`av`:** `export AV_UPDATE_URL=…` no arquivo de início do shell, ou só na hora: `AV_UPDATE_URL=… av update`.
+- **Daemon separado** (`av daemon`, systemd): a variável precisa estar no ambiente dele também, porque é ele que avisa o app da
+  versão nova.
+
+A partir daí, os betas aparecem em **Atualizar** como qualquer versão. O app até a 0.34.1 não reconhece um número de beta: nele, o
+primeiro AppImage se baixa à mão da página da pré-release. A `av` já reconhece.
+
+### Sair do canal
+
+Tire o `AV_UPDATE_URL` e reabra o app. Você continua no beta até sair uma estável maior que ele, que chega pelo aviso normal. Isso
+acontece mesmo sem sair do canal: a publicação da estável o atualiza também. Para voltar na hora, instale por cima o AppImage e a
+`av` da [última estável](https://github.com/pedroluizmossi/agent-vision/releases/latest) e, se ela não abrir o banco que o beta
+mudou, restaure a cópia.
+
+## Restaurar o banco
+
+O daemon [copia o banco](../conceitos/armazenamento.md#cópia-antes-de-trocar-de-versão) antes de abri-lo em outra versão. Voltar a
+uma cópia perde o que foi feito depois dela.
+
+1. Feche o app e pare o daemon (`av daemon stop`).
+2. Guarde o banco atual, com os arquivos `-wal` e `-shm`: se eles ficarem, o SQLite os aplica sobre a cópia e a estraga.
+
+   ```sh
+   cd ~/.local/share/agent-vision
+   ls agent-vision.db.copies
+   mkdir -p banco-trocado
+   for f in agent-vision.db agent-vision.db-wal agent-vision.db-shm; do [ ! -e "$f" ] || mv "$f" banco-trocado/; done
+   ```
+
+3. Ponha a cópia no lugar: `cp -p agent-vision.db.copies/0.34.2_20261228T170501123Z.db agent-vision.db`.
+4. Abra com a versão que está no nome da cópia. Uma mais nova migraria o banco de novo.
+
 ## O que o workflow confere
 
 1. O número da versão precisa coincidir nos manifestos, no lockfile e, se informada, na tag.
@@ -64,6 +141,7 @@ Os quatro artefatos da execução ficam disponíveis por sete dias.
    cancelamento ou ausência de um check impede a publicação.
 5. O workflow cria ou retoma o rascunho no GitHub, anexa os pacotes e publica a versão
    como a mais recente. Os jobs de compilação só têm permissão de leitura do repositório.
+6. Se o [canal beta](#canal-beta) existe, passa a oferecer esta versão. Uma falha aqui não desfaz a publicação.
 
 | Alvo | Desktop | CLI com arquivo `.sha256` |
 | --- | --- | --- |

@@ -69,6 +69,7 @@ export const SYSTEM_FIELDS: readonly SystemField[] = [
   f("daemon", "activeTasks", "activeTasks", undefined, { keywords: "fila queue processos processes" }),
   f("daemon", "database", "database", "AV_DB", { keywords: "sqlite banco" }),
   f("daemon", "dbSize", "dbSize"),
+  f("daemon", "dbBackup", "dbBackup", "AV_DB_BACKUP", { keywords: "backup cópia copy restaurar restore", doc: "conceitos/armazenamento.md#cópia-antes-de-trocar-de-versão" }),
   f("daemon", "worktrees", "worktrees", "AV_WORKTREES"),
   f("daemon", "projectsDir", "projectsDir", "AV_PROJECTS", { keywords: "clonar clone git" }),
   f("daemon", "cloneHosts", "cloneHosts", "AV_CLONE_HOSTS", { keywords: "clonar clone git token servidor server" }),

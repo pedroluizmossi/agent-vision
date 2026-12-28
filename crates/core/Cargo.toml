@@ -13,7 +13,7 @@ chrono = { version = "0.4", features = ["serde"] }
 dunce = "1"
 # Sem as features padrão: nada de rede, OpenSSL ou SSH; só leitura local.
 git2 = { version = "0.22", default-features = false, features = ["vendored-libgit2"] }
-rusqlite = { version = "0.44", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["backup", "bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde-saphyr = { version = "3.1", default-features = false, features = ["deserialize"] }
 serde_json = { version = "1", features = ["preserve_order"] }

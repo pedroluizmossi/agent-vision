@@ -261,6 +261,21 @@ mod tests {
     }
 
     #[test]
+    fn canal_beta_segue_ate_a_estavel_e_nao_alcanca_quem_esta_nela() {
+        let manifest = |version: &str| Manifest::parse(format!(r#"{{"version":"{version}","platforms":{{}}}}"#).as_bytes()).unwrap();
+        // Quem segue o canal: entra, recebe os betas seguintes (10 depois de 9) e depois a estável.
+        assert!(manifest("0.34.2-beta.9").is_newer_than("0.34.1"));
+        assert!(manifest("0.34.2-beta.10").is_newer_than("0.34.2-beta.9"));
+        assert!(manifest("0.34.2").is_newer_than("0.34.2-beta.10") && manifest("0.35.0").is_newer_than("0.34.2-beta.10"));
+        // Nada volta: nem para um beta antigo, nem da estável para um beta dela, nem do beta para a estável anterior.
+        assert!(!manifest("0.34.2-beta.9").is_newer_than("0.34.2-beta.10"));
+        assert!(!manifest("0.34.2-beta.10").is_newer_than("0.34.2") && !manifest("0.34.1").is_newer_than("0.34.2-beta.1"));
+        // Sem `AV_UPDATE_URL`, o endereço é o da última release, que no GitHub nunca é um pré-lançamento.
+        assert!(manifest_url_from(None).unwrap().contains("/releases/latest/download/"));
+        assert!(manifest("0.34.2-beta.9").notes_url().ends_with("/releases/tag/v0.34.2-beta.9"));
+    }
+
+    #[test]
     fn notas_so_das_versoes_publicadas_da_mais_nova_para_a_mais_antiga() {
         let long = "é".repeat(MAX_NOTES_BYTES);
         let body = serde_json::json!([
@@ -268,6 +283,7 @@ mod tests {
             { "tag_name": "v0.10.0", "published_at": null, "body": long, "html_url": "https://exemplo.com/falso" },
             { "tag_name": "v0.11.0", "draft": true, "body": "rascunho" },
             { "tag_name": "v0.12.0-beta.1", "prerelease": true, "body": "beta" },
+            { "tag_name": "beta", "prerelease": true, "body": "o canal" },
             { "tag_name": "../../x", "body": "tag estranha" },
             { "tag_name": "v0.8.0", "body": null },
         ]);

@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Confere a versão ou prepara o próximo lançamento no próprio PR da funcionalidade."""
+"""Confere a versão ou prepara o próximo lançamento no próprio PR da funcionalidade.
+
+Com `--beta X.Y.Z-beta.N`, carimba os arquivos para a compilação do canal beta. Só o workflow `beta.yml` usa, e o resultado não é
+commitado: uma árvore carimbada é recusada por todas as outras formas de uso, inclusive a da release.
+"""
 import argparse
 import json
 import re
@@ -10,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 
 
-def prepare(root, new=None, tag=None):
+def prepare(root, new=None, tag=None, beta=None):
     cargo = root / "Cargo.toml"
     manifest = tomllib.loads(cargo.read_text())["workspace"]
     old = manifest["package"]["version"]
@@ -19,6 +23,10 @@ def prepare(root, new=None, tag=None):
     if new is not None and (not re.fullmatch(VERSION, new) or
                             tuple(map(int, new.split("."))) <= tuple(map(int, old.split(".")))):
         raise ValueError("use uma versão X.Y.Z maior que a atual")
+    if beta is not None and (not re.fullmatch(VERSION + r"-beta\.[1-9][0-9]*", beta) or
+                             tuple(map(int, beta.split("-")[0].split("."))) < tuple(map(int, old.split(".")))):
+        raise ValueError("use uma versão X.Y.Z-beta.N que não seja menor que a atual")
+    new = new or beta
     version = new or old
     updates = {}
 
@@ -56,8 +64,9 @@ if __name__ == "__main__":
     group = parser.add_mutually_exclusive_group()
     group.add_argument("version", nargs="?", help="nova versão X.Y.Z, sem v")
     group.add_argument("--tag", help="confere a tag vX.Y.Z sem editar arquivos")
+    group.add_argument("--beta", metavar="X.Y.Z-beta.N", help="carimba a versão do canal beta, sem commit")
     args = parser.parse_args()
     try:
-        print(prepare(ROOT, args.version, args.tag))
+        print(prepare(ROOT, args.version, args.tag, args.beta))
     except ValueError as error:
         parser.error(str(error))

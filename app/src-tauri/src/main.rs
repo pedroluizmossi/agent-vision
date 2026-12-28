@@ -145,7 +145,7 @@ fn start_daemon(mut config: av_daemon::Config) -> String {
             }
         };
         if let Err(e) = av_daemon::serve(config, shutdown).await {
-            tracing::error!("daemon embutido falhou: {e:#}");
+            startup::daemon_failed(&e);
         }
         let _ = finished.send(());
     });

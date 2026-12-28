@@ -63,6 +63,7 @@ jobs:
         run: |
           python3 scripts/release-version.py
           python3 scripts/test_release_version.py
+          python3 scripts/test_beta_channel.py
       - name: Conferir catálogo e empacotar plugins oficiais
         run: |
           python3 scripts/test_plugin_catalog.py

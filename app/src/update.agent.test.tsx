@@ -80,6 +80,10 @@ const press = async (name: string) => fireEvent.click(await screen.findByRole("b
 test("compara as versões por número", () => {
   expect(isNewer("0.28.0", "0.27.9")).toBe(true);
   expect(isNewer("0.10.0", "0.9.0")).toBe(true);
+  // O canal beta: beta → beta mais novo → a estável dele, e nunca de volta.
+  expect(isNewer("0.34.2-beta.10", "0.34.2-beta.9") && isNewer("0.34.2", "0.34.2-beta.10") && isNewer("0.34.2-beta.1", "0.34.1")).toBe(true);
+  expect(isNewer("0.34.2-beta.9", "0.34.2-beta.10") || isNewer("0.34.2-beta.10", "0.34.2") || isNewer("0.34.1", "0.34.2-beta.1")).toBe(false);
+  expect(isNewer("0.34.2-beta.1", "0.34.2-beta.1") || isNewer("0.34.3-rc.1", "0.34.2") || isNewer("0.34.3-beta", "0.34.2")).toBe(false);
   expect(isNewer("0.27.0", "0.27.0") || isNewer("0.26.0", "0.27.0") || isNewer("lixo", "0.1.0") || isNewer("1.0.0", null)).toBe(false);
 });
 

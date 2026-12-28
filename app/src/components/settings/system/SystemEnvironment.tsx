@@ -26,6 +26,11 @@ export function DaemonRows({ info, health }: { info: SystemInfo; health?: Daemon
       <SystemRow id="startedAt">{dateTime(info.started_at)}</SystemRow>
       <SystemRow id="database" mono copy={info.db_path}>{info.db_path}</SystemRow>
       {health?.db_bytes != null && <SystemRow id="dbSize">{bytes(health.db_bytes)}</SystemRow>}
+      {info.db_backup != null && (
+        <SystemRow id="dbBackup" tone={info.db_backup ? undefined : "muted"}>
+          {t(info.db_backup ? "settings.system.dbBackupOn" : "settings.system.dbBackupOff")}
+        </SystemRow>
+      )}
       <SystemRow id="worktrees" mono copy={info.worktrees}>{info.worktrees}</SystemRow>
       {info.projects_dir && <SystemRow id="projectsDir" mono copy={info.projects_dir}>{info.projects_dir}</SystemRow>}
       {info.clone_hosts && (
