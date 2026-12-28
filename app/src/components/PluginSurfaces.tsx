@@ -120,22 +120,28 @@ export function MessageDraft({ cwd, update, children }: {
 /** A pasta da conversa e `quote`, que põe um texto no campo como citação; sem ele, a conversa não aceita mensagem. */
 export const useMessageDraft = () => useContext(Draft);
 
-export function MessageMenu({ text, children }: { text: string; children: ReactNode }) {
+/** As ações dos plugins para um texto da conversa, como itens de menu. */
+export function useCaptureItems(text: string) {
   const actions = useContext(Messages);
+  return actions?.items.map((item) => <MenuItem key={item.key} onSelect={() => actions.capture({ item, text })}>
+    <item.Icon aria-hidden className="size-3.5" />{item.label}
+  </MenuItem>);
+}
+
+export function MessageMenu({ text, children }: { text: string; children: ReactNode }) {
+  const captures = useCaptureItems(text);
   const draft = useContext(Draft);
   const [chat, setChat] = useState<string>();
   return <>
     {chat !== undefined && <ChatFromMessage text={chat} cwd={draft.cwd} close={() => setChat(undefined)} />}
     <ActionMenu target={{ kind: "message", text, ...draft, copy: copyText, chat: () => setChat(text) }}
-      extra={actions?.items.map((item) => <MenuItem key={item.key} onSelect={() => actions.capture({ item, text })}>
-        <item.Icon aria-hidden className="size-3.5" />{item.label}
-      </MenuItem>)}>
+      extra={captures}>
       {children}
     </ActionMenu>
   </>;
 }
 
-function ChatFromMessage({ text, cwd, close }: { text: string; cwd: string; close: () => void }) {
+export function ChatFromMessage({ text, cwd, close }: { text: string; cwd: string; close: () => void }) {
   const { t } = useTranslation();
   const [prompt, setPrompt] = useState(text);
   const project = projectOf(cwd, useProjects().data ?? []);

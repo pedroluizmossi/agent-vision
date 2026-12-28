@@ -176,10 +176,10 @@ export function ChatView({ task, compact = false, details, subagent }: {
           <ScrollAreaContent className={cx("mx-auto flex max-w-4xl flex-col gap-4 py-3", compact ? "px-3" : "px-4")}>
             <HandoffNote task={task} />
             <MessageDraft cwd={task.cwd} update={closed ? undefined : update}>
-              <SelectionActions task={task} />
               <RewindScope task={closed ? undefined : task} update={update}>
               <MessageActions key={task.id} task={compact ? undefined : task.id}>
                 <TaskFileLinks task={task}>
+                  <SelectionActions task={task} />
                   <LiveTranscript windowed openAt={reading.openAt} streaming={running} key={task.id} messages={chat.messages} running={liveRunning} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)} runDir={runDir(task)}
                     face={<TaskFaceLine task={task} />} taskFace={(id) => subtaskFace(tree, id)} extras={bots.extras} />
                 </TaskFileLinks>

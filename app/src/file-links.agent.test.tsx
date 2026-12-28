@@ -1,7 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, test, vi } from "vitest";
 import type { Task } from "@/api";
 import { TaskFileLinks } from "@/components/FileLinks";
+import { SelectionActions } from "@/components/SelectionActions";
 import { Markdown } from "@/components/Content";
 import { Transcript } from "@/components/Transcript";
 import i18n from "@/lib/i18n";
@@ -23,10 +25,10 @@ async function show(text: string, of: Task = task) {
   await i18n.changeLanguage("pt-BR");
   const messages = createTranscript().update([{ seq: 1, ts: "2026-12-22T00:00:00Z", type: "message", text }]);
   return render(
-    <TaskWorkspaceProvider>
+    <QueryClientProvider client={new QueryClient()}><TaskWorkspaceProvider>
       <Store />
-      <TaskFileLinks task={of}><Transcript messages={messages} running={false} taskId={of.id} roots={[of.cwd]} /></TaskFileLinks>
-    </TaskWorkspaceProvider>,
+      <TaskFileLinks task={of}><SelectionActions /><Transcript messages={messages} running={false} taskId={of.id} roots={[of.cwd]} /></TaskFileLinks>
+    </TaskWorkspaceProvider></QueryClientProvider>,
   );
 }
 
@@ -38,6 +40,20 @@ test("o arquivo citado por file:// abre no editor da tarefa, na linha, sem o [bl
   fireEvent.click(link);
   expect(store.get("t1")).toMatchObject({ active: "raster/mod.rs", files: [{ path: "raster/mod.rs", mode: "view", goto: { line: 42 } }] });
   expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ to: "/tasks/$taskId", params: { taskId: "t1" } }));
+});
+
+test("o caminho selecionado abre pelo botão direito, e o de fora da pasta não", async () => {
+  await show("raster/mod.rs:7\n\n/fora/a.rs");
+  const menu = async (text: string) => {
+    const node = await screen.findByText(text);
+    window.getSelection()!.selectAllChildren(node);
+    fireEvent.contextMenu(node);
+    return screen.findAllByRole("menuitem");
+  };
+  const file = (items: HTMLElement[]) => items.find((item) => item.textContent === "Abrir arquivo");
+  expect(file(await menu("/fora/a.rs"))).toBeUndefined();
+  fireEvent.click(file(await menu("raster/mod.rs:7"))!);
+  expect(store.get("t1")).toMatchObject({ active: "raster/mod.rs", files: [{ path: "raster/mod.rs", goto: { line: 7 } }] });
 });
 
 test("caminho relativo com linha também abre", async () => {

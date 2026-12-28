@@ -291,10 +291,10 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
               viewport={scroller} newFrom={newFrom} onSubtask={openSubtask} />}>
             <EarlierConversation task={task} open={earlierOpen} onOpenChange={setEarlierOpen} />
             <MessageDraft cwd={task.cwd} update={archived || worktreeClosed ? undefined : update}>
-              <SelectionActions task={task} onQuoted={focusComposer} />
               <RewindScope task={archived || worktreeClosed ? undefined : task} update={update}>
               <MessageActions key={task.id} task={task.id}>
                 <TaskFileLinks task={task}>
+                  <SelectionActions task={task} onQuoted={focusComposer} />
                   <LiveTranscript windowed newFrom={newFrom} openAt={reading.openAt} streaming={running} messages={chat.messages} running={liveRunning} result={result} taskId={task.id} roots={taskRoots(task)} runDir={runDir(task)}
                     taskLabel={(id) => labels.get(id)} taskFace={(id) => subtaskFace(tree, id)} face={<TaskFaceLine task={task} />} awaiting={task.status === "waiting" ? pending : 0}
                     permissionDock={!archived} extras={bots.extras} />

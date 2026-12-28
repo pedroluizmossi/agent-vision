@@ -12,7 +12,8 @@ import { runAction, useResolvedAction } from "@/lib/actions";
 import { useUserSettings } from "@/lib/settings-context";
 import { ActionButton } from "./ActionButton";
 import { copyText, MenuItems } from "./menus/ActionMenu";
-import { useMessageDraft } from "./PluginSurfaces";
+import { useOpenFile } from "./FileLinks";
+import { ChatFromMessage, useCaptureItems, useMessageDraft } from "./PluginSurfaces";
 import { RUN_BLOCK } from "./RunCommand";
 
 const HEIGHT = 32;
@@ -26,13 +27,18 @@ function selectedIn(messages: Element | null | undefined) {
   return { text, range: selection.getRangeAt(0) };
 }
 
-/** Fica dentro do `MessageDraft`, que sabe a pasta e põe a citação no campo, e ao lado da lista de mensagens. */
+/**
+ * Fica ao lado da lista de mensagens, dentro do que sabe agir na conversa: `MessageDraft` (a pasta e a citação no campo),
+ * `MessageActions` (as ações dos plugins) e `TaskFileLinks` (abrir um arquivo).
+ */
 export function SelectionActions({ task, onQuoted }: { task?: Task; onQuoted?: () => void }) {
   const { t } = useTranslation();
   const { cwd, quote } = useMessageDraft();
   const mark = useRef<HTMLSpanElement>(null);
   const [picked, setPicked] = useState<{ text: string; top: number; left: number } | null>(null);
   const [menu, setMenu] = useState<{ text: string; run?: () => void }>();
+  const [chat, setChat] = useState<string>();
+  const openFile = useOpenFile();
   const [open, setOpen] = useState(false);
   const [controller] = useState(() => createMenuController());
   const bar = useUserSettings().quoteSelection;
@@ -100,11 +106,12 @@ export function SelectionActions({ task, onQuoted }: { task?: Task; onQuoted?: (
 
   const done = () => { window.getSelection()?.removeAllRanges(); setPicked(null); };
   const target = (text: string): Extract<ActionTarget, { kind: "selection" }> => ({
-    kind: "selection", text, cwd, copy: copyText,
+    kind: "selection", text, cwd, copy: copyText, chat: () => setChat(text), file: openFile(text),
     quote: quote && ((value) => { quote(value); done(); onQuoted?.(); }),
   });
   return <>
     <span ref={mark} hidden />
+    {chat !== undefined && <ChatFromMessage text={chat} cwd={cwd} close={() => setChat(undefined)} />}
     <Menu controller={controller} open={open} onOpenChange={setOpen}>
       <MenuContent className="min-w-44" align="start" side="bottom" sideOffset={0}>
         {open && menu && <SelectionMenu task={task} target={{ ...target(menu.text), run: menu.run }} />}
@@ -136,5 +143,6 @@ export function SelectionActions({ task, onQuoted }: { task?: Task; onQuoted?: (
 function SelectionMenu({ task, target }: { task?: Task; target: Extract<ActionTarget, { kind: "selection" }> }) {
   // A pergunta paralela é da tarefa: some na CLI que não a atende e na conversa que não a aceita.
   const aside = useResolvedAction("task.aside", task ? { kind: "task", task, quote: target.text } : target, "menu");
-  return <MenuItems target={{ ...target, aside: aside && !aside.disabled ? () => { aside.run(); } : undefined }} />;
+  const captures = useCaptureItems(target.text);
+  return <MenuItems extra={captures} target={{ ...target, aside: aside && !aside.disabled ? () => { aside.run(); } : undefined }} />;
 }

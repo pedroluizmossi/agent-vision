@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { fileLink, insideRoots } from "@/lib/file-links";
+import { fileLink, insideRoots, selectedFile } from "@/lib/file-links";
 
 test("file:// e o caminho do Windows viram caminho e linha em qualquer lugar", () => {
   expect(fileLink("file:///C:/Games/p/raster/mod.rs", false)).toEqual({ path: "C:/Games/p/raster/mod.rs" });
@@ -26,4 +26,13 @@ test("só abre o que fica dentro das pastas da tarefa", () => {
   expect(insideRoots("C:/Games/p/../outro/a.rs", roots, roots[0]!)).toBeNull();
   expect(insideRoots("./a.rs", ["/repo"], "/repo/app")).toBe("app/a.rs");
   expect(insideRoots("../a.rs", ["/repo"], "/repo/app")).toBeNull();
+});
+
+test("um trecho selecionado só é arquivo quando tem cara de caminho", () => {
+  expect(selectedFile(" src/main.ts:42 ")).toEqual({ path: "src/main.ts", line: 42 });
+  expect(selectedFile("`crates/core/src/a.rs:10:5`,")).toEqual({ path: "crates/core/src/a.rs", line: 10 });
+  expect(selectedFile("a.rs:12")).toEqual({ path: "a.rs", line: 12 });
+  expect(selectedFile("C:\\p\\a.rs")).toEqual({ path: "C:\\p\\a.rs" });
+  expect(selectedFile("(/p/a.rs).")).toEqual({ path: "/p/a.rs" });
+  for (const text of ["", "Node.js", "e/ou", "veja src/main.ts", "https://a.com/b.js", "src/"]) expect(selectedFile(text)).toBeNull();
 });

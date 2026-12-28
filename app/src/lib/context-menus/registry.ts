@@ -1,4 +1,4 @@
-import { CopyIcon, DownloadIcon, ExternalLinkIcon, ForwardIcon, MessageCircleQuestionIcon, SquareTerminalIcon, TextQuoteIcon, ZoomInIcon, type LucideIcon } from "lucide-react";
+import { CopyIcon, DownloadIcon, ExternalLinkIcon, FileIcon, ForwardIcon, MessageCircleQuestionIcon, MessageSquarePlusIcon, SquareTerminalIcon, TextQuoteIcon, ZoomInIcon, type LucideIcon } from "lucide-react";
 import { defineActions, resolveAction, runAction } from "@/lib/actions";
 import type { DelegatePrefill } from "@/lib/ask-agent";
 import { copyImageFromUrl, saveFromUrl } from "@/lib/image-actions";
@@ -68,8 +68,10 @@ register("selection", [
   { id: "copy", title: "content.copy", icon: CopyIcon, group: 0, order: 0, run: (x) => x.copy(x.text) },
   { id: "quote", title: "contextMenu.quote", icon: TextQuoteIcon, group: 0, order: 1, when: (x) => !!x.quote, run: (x) => x.quote?.(x.text) },
   { id: "aside", title: "aside.title", icon: MessageCircleQuestionIcon, group: 1, order: 0, when: (x) => !!x.aside, run: (x) => x.aside?.() },
-  { id: "delegate", title: "selection.delegate", icon: ForwardIcon, group: 1, order: 1, run: (x) => delegate(x.cwd, x.text) },
-  { id: "run", title: "selection.run", icon: SquareTerminalIcon, group: 2, order: 0, when: (x) => !!x.run, run: (x) => x.run?.() },
+  { id: "chat", title: "contextMenu.chat", icon: MessageSquarePlusIcon, group: 1, order: 1, run: (x) => x.chat() },
+  { id: "delegate", title: "selection.delegate", icon: ForwardIcon, group: 1, order: 2, run: (x) => delegate(x.cwd, x.text) },
+  { id: "file", title: "selection.file", icon: FileIcon, group: 2, order: 0, when: (x) => !!x.file, run: (x) => x.file?.() },
+  { id: "run", title: "selection.run", icon: SquareTerminalIcon, group: 2, order: 1, when: (x) => !!x.run, run: (x) => x.run?.() },
 ]);
 register("tab", [
   { id: "duplicate", title: "panel.duplicateTerminal", group: 0, order: 0, when: (x) => !!x.duplicate, run: (x) => x.duplicate?.() },

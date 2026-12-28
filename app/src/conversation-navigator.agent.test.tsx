@@ -141,7 +141,7 @@ test("o botão direito no trecho selecionado abre as ações dele, e fora dele o
   // O menu nativo não abre: o evento é cancelado.
   expect(fireEvent.contextMenu(answer)).toBe(false);
   const names = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
-  expect(names).toEqual(["Copiar", "Citar na resposta", "Delegar a outro agent"]);
+  expect(names).toEqual(["Copiar", "Citar na resposta", "Continuar em novo chat", "Delegar a outro agent"]);
   expect(screen.queryByRole("toolbar", { name: "Ações do texto selecionado" })).toBeNull();
   fireEvent.click(screen.getByRole("menuitem", { name: "Copiar" }));
   await waitFor(() => expect(write).toHaveBeenCalledWith("resposta 8"));
@@ -149,6 +149,16 @@ test("o botão direito no trecho selecionado abre as ações dele, e fora dele o
 
   fireEvent.contextMenu(screen.getByText("resposta 7"));
   expect(await screen.findByRole("menuitem", { name: "Copiar resposta" })).toBeTruthy();
+});
+
+test("o trecho começa um chat novo, com o texto no campo e sem enviar", async () => {
+  const submit = vi.spyOn(api, "submit");
+  open();
+  fireEvent.contextMenu(await select("resposta 8"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Continuar em novo chat" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Continuar em novo chat" }));
+  expect(dialog.getByDisplayValue("resposta 8")).toBeTruthy();
+  expect(submit).not.toHaveBeenCalled();
 });
 
 test("a barra leva o trecho para a pergunta paralela, só na CLI que a atende", async () => {

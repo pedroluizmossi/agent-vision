@@ -101,8 +101,8 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
           ? (
             <ProposalFolder value={session.cwd}>
               <MessageDraft cwd={session.cwd ?? ""} update={replying ? updateDraft : undefined}>
-                <SelectionActions />
                 <SessionFileLinks cwd={session.cwd} project={project}>
+                  <SelectionActions />
                   <Transcript key={key} windowed openAt={reading.openAt} messages={conversation.data} running={false} agentLink={agentLink} roots={[session.cwd]} />
                 </SessionFileLinks>
               </MessageDraft>

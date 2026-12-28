@@ -34,6 +34,17 @@ export function fileLink(url: string, anyPath: boolean): FileLink | null {
   return line ? { path, line } : { path };
 }
 
+/**
+ * O arquivo que um trecho selecionado nomeia, ou `null`. É texto solto, sem a marcação de um link: só vale o que tem cara de
+ * caminho, com pasta e extensão (`src/a.rs`) ou com a linha (`a.rs:12`), para `Node.js` e `e/ou` não virarem arquivo.
+ */
+export function selectedFile(text: string): FileLink | null {
+  const raw = text.trim().replace(/^[`"'(<[]+/, "").replace(/[`"')>\],;.:]+$/, "");
+  if (raw === "" || /\s/.test(raw)) return null;
+  if (!NAME_AND_LINE.test(raw) && !/[/\\][^/\\]*\.\w+(?::\d+){0,2}$/.test(raw)) return null;
+  return fileLink(raw, true);
+}
+
 /** O caminho a partir da primeira das pastas que contém o arquivo; o relativo parte de `base`. Fora delas, `null`. */
 export function insideRoots(path: string, roots: readonly string[], base: string): string | null {
   const absolute = path.startsWith("/") || isWindowsPath(path) ? path : joinPath(base, path.replace(/^(?:\.\/)+/, ""));

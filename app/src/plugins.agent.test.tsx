@@ -637,6 +637,24 @@ test("a ação de mensagem só compartilha o texto revisado depois de salvar", a
     { id: "capture", values: { title: "Novo", description: "Revisado" } }, { surface: "message" }));
 });
 
+test("o plugin recebe só o trecho selecionado, pelo menu dele", async () => {
+  setupDaemon();
+  const { MessageActions } = await import("./components/PluginSurfaces");
+  const { SelectionActions } = await import("./components/SelectionActions");
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, actions: [
+    { id: "guardar", label: "Guardar mensagem", location: "message" },
+  ] }]);
+  render(<QueryClientProvider client={new QueryClient()}>
+    <MessageActions task="t1"><SelectionActions /><ol><li>antes <b>o trecho</b> depois</li></ol></MessageActions>
+  </QueryClientProvider>);
+  await waitFor(() => expect(api.plugins).toHaveBeenCalled());
+  const part = screen.getByText("o trecho");
+  window.getSelection()!.selectAllChildren(part);
+  fireEvent.contextMenu(part);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Guardar mensagem" }));
+  expect((await screen.findByLabelText<HTMLTextAreaElement>(/Trecho compartilhado/)).value).toBe("o trecho");
+});
+
 test("no novo chat o botão do plugin reserva espaço para o nome antes de carregar o contador", async () => {
   setupDaemon();
   const { PluginChat } = await import("./components/PluginSurfaces");

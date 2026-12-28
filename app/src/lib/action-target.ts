@@ -38,8 +38,8 @@ export type ActionTarget =
   | JobTarget
   | ({ kind: "file"; path: string; scope: { kind: "task" | "project"; id: string }; view?: () => void; diff?: () => void; ask?: () => void; reference?: () => void; close?: () => void; closeOthers?: () => void; closeRight?: () => void } & Open & Copy)
   | ({ kind: "code"; text: string; cwd?: string } & Copy)
-  // Um trecho selecionado da conversa. `aside` e `run` só existem quando valem para ela e para o bloco sob o ponteiro.
-  | ({ kind: "selection"; text: string; cwd: string; quote?: (text: string) => void; aside?: () => void; run?: () => void } & Copy)
+  // Um trecho selecionado da conversa. Os opcionais só existem quando valem para ela, para o trecho ou para o bloco sob o ponteiro.
+  | ({ kind: "selection"; text: string; cwd: string; quote?: (text: string) => void; aside?: () => void; chat: () => void; file?: () => void; run?: () => void } & Copy)
   | ({ kind: "message"; text: string; cwd: string; chat?: () => void; quote?: (text: string) => void } & Copy)
   | { kind: "service"; id: string; prepare?: boolean; service?: Service;
       source?: { service: Service; busy: boolean; perform: (action: ServiceAction) => void } }

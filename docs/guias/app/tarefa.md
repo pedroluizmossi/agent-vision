@@ -147,9 +147,10 @@ quando há espaço (Automático) ou desliga.
   (Configurações → Conversa) troca o clique no índice para a tela inteira.
 - **Agir sobre um trecho**: selecione o texto e use a barra que aparece ao lado dele. **Copiar** leva só o trecho, **Citar** o
   põe no campo como citação e **Perguntar em paralelo** abre a pergunta com ele, nas CLIs que têm esse recurso. O botão
-  direito no trecho traz as mesmas ações e **Delegar a outro agent**. Dentro de um bloco de comando, traz também **Executar o
-  bloco no terminal**, que roda o bloco inteiro, e não só o pedaço selecionado. **Barra ao selecionar texto** (Configurações
-  → Conversa) desliga a barra; o menu continua.
+  direito no trecho traz as mesmas ações, **Continuar em novo chat**, **Delegar a outro agent** e as ações que os plugins
+  oferecem para mensagens. Num caminho das pastas da conversa, como `src/main.ts:42`, traz **Abrir arquivo**. Dentro de um
+  bloco de comando, traz **Executar o bloco no terminal**, que roda o bloco inteiro, e não só o pedaço selecionado. **Barra ao
+  selecionar texto** (Configurações → Conversa) desliga a barra; o menu continua.
 
 ## Campo da conversa
 

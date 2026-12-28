@@ -5,7 +5,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { Project, Task } from "@/api";
 import { conversationRoute } from "@/lib/chats";
-import { insideRoots } from "@/lib/file-links";
+import { insideRoots, selectedFile } from "@/lib/file-links";
 import { openProjectFile, openWorkspaceFile, useWorkspaceStore } from "@/lib/task-workspace";
 
 interface Opener {
@@ -47,6 +47,16 @@ export function SessionFileLinks({ cwd, project, children }: { cwd: string | nul
     open: (file, line) => openProjectFile(store, id, file, line),
   } : null, [id, path, cwd, store]);
   return <FileOpener value={opener}>{children}</FileOpener>;
+}
+
+/** O que abre o arquivo que o texto nomeia, na linha dele; nada quando não é um arquivo das pastas da conversa. */
+export function useOpenFile(): (text: string) => (() => void) | undefined {
+  const opener = useContext(FileOpener);
+  return (text) => {
+    const file = opener && selectedFile(text);
+    const inside = file && insideRoots(file.path, opener.roots, opener.base);
+    return inside ? () => opener.open(inside, file.line) : undefined;
+  };
 }
 
 /** A tag `av-file` do Markdown (`Content.tsx`). Os atributos vêm do texto do agent: nada além de texto vale. */
