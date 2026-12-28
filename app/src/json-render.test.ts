@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, it } from "vitest";
-import { check, compile } from "@/components/json-render/spec";
+import { bordersItself, check, compile } from "@/components/json-render/spec";
 import { panelId } from "@/components/json-render/answer";
 import { catalog } from "@/components/json-render/catalog";
 const line = (path: string, value: unknown) => JSON.stringify({ op: "add", path, value });
@@ -23,6 +23,19 @@ it("traz de volta o visible que o agent deixou fora do value", () => {
   const visible = { $state: "/aba", eq: "a" };
   const spec = compile([line("/root", "a"), JSON.stringify({ op: "add", path: "/elements/a", value: el("Text", { text: "oi" }), visible })].join("\n"));
   expect(spec?.elements.a?.visible).toEqual(visible);
+});
+it("só dispensa a moldura quando todo o conteúdo já tem borda", () => {
+  const borders = (root: object, more: Record<string, object> = {}) =>
+    bordersItself({ root: "r", elements: { r: root, ...more } } as unknown as Parameters<typeof bordersItself>[0]);
+  const [card, text] = [el("Card", {}), el("Text", { text: "oi" })];
+  for (const type of ["Card", "TaskCard", "Table", "Preview"]) expect(borders(el(type, {}))).toBe(true);
+  expect(borders(el("Grid", { columns: 2 }, ["a", "b"]), { a: card, b: el("Stack", {}, ["c"]), c: card })).toBe(true);
+  expect(borders(text)).toBe(false);
+  expect(borders(el("Stack", {}, ["a", "b"]), { a: card, b: text })).toBe(false);
+  expect(borders(el("Stack", {}))).toBe(false);
+  // Ainda chegando: falta um filho, ou o texto cortado fechou um ciclo.
+  expect(borders(el("Stack", {}, ["a", "b"]), { a: card })).toBe(false);
+  expect(borders(el("Stack", {}, ["r"]))).toBe(false);
 });
 it("a página de referência ensina todos os componentes do catálogo", () => {
   const page = fs.readFileSync(path.resolve(import.meta.dirname, "../../docs/referencia/paineis.md"), "utf8");

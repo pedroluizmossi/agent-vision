@@ -74,6 +74,26 @@ export function withRoles(spec: Spec): Spec {
     element?.type === "Button" ? { ...element, props: { ...element.props, role: buttonRole(element.on) } } : element])) } as Spec;
 }
 
+const BORDERED = ["Card", "TaskCard", "Table", "Preview"];
+
+/**
+ * O conteúdo já se desenha com borda própria: um cartão, ou uma pilha ou grade só deles. A moldura do painel em volta viraria
+ * cartão dentro de cartão. Roda também com o spec chegando: filho que falta não conta, e um ciclo não pode travar.
+ */
+export function bordersItself(spec: Spec): boolean {
+  const seen = new Set<string>();
+  const own = (key: string): boolean => {
+    if (seen.has(key)) return false;
+    seen.add(key);
+    const element = spec.elements[key];
+    if (!element) return false;
+    if (BORDERED.includes(element.type)) return true;
+    const children = element.children;
+    return (element.type === "Stack" || element.type === "Grid") && Array.isArray(children) && children.length > 0 && children.every(own);
+  };
+  return own(spec.root);
+}
+
 /** Conferência do spec pronto. Com erro, o app mostra o motivo e o texto cru. `error` vazio: recusado sem motivo legível. */
 export function check(spec: Spec): { spec: Spec; error: string | null } {
   // A correção tira `watch` de dentro de `props` e o põe no elemento: filtra de novo.

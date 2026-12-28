@@ -62,6 +62,45 @@ test("o painel respondido fica travado com o que foi preenchido, e dá para resp
   expect(send.mock.calls[0]).toEqual(["t1", "Nome: Bia", { queue: true, panel: { id, values: { nome: "Bia", aba: "b" } } }]);
 });
 
+const LABEL = "Painel montado pelo agent";
+const task1 = "0f8fad5b-d9cb-469f-a165-70867728950e";
+const framed = (panel: HTMLElement) => panel.classList.contains("border");
+
+test("o painel pronto não tem barra, e a moldura é uma só", async () => {
+  vi.spyOn(api, "task").mockResolvedValue({ ...taskDefaults, id: "t1", title: "Arrumar o login", status: "completed" } as unknown as Task);
+  show(fence(FORM), "t1");
+  const form = await screen.findByRole("region", { name: LABEL });
+  await screen.findByRole("textbox", { name: "Nome" });
+  expect(framed(form)).toBe(true);
+  expect(form.querySelector(".bg-muted.border-b")).toBeNull();
+  expect(screen.queryByText(/montado pelo agent|chegando|respondido/i)).toBeNull();
+});
+
+test.each([
+  ["TaskCard", [add("/root", "r"), add("/elements/r", el("TaskCard", { id: task1 }))]],
+  ["Card", [add("/root", "r"), add("/elements/r", el("Card", { title: "Arrumar o login" }))]],
+])("%s sozinho fica só com a própria borda", async (_, code) => {
+  vi.spyOn(api, "task").mockResolvedValue({ ...taskDefaults, id: task1, title: "Arrumar o login", status: "completed" } as unknown as Task);
+  show(fence(code.join("\n")), "t1");
+  const text = await screen.findByText("Arrumar o login");
+  const panel = screen.getByRole("region", { name: LABEL });
+  expect(framed(panel)).toBe(false);
+  expect(panel.querySelectorAll(".border")).toHaveLength(1);
+  expect(panel.querySelector(".border")!.contains(text)).toBe(true);
+});
+
+test("sem moldura, o cartão respondido ainda diz o estado e reabre", async () => {
+  const code = [add("/root", "r"), add("/elements/r", el("Card", { title: "Escolha" }, ["b"])),
+    add("/elements/b", el("Button", { label: "Enviar" }, [], { on: { press: { action: "reply", params: { text: "vai" } } } }))].join("\n");
+  vi.spyOn(api, "task").mockResolvedValue({ ...taskDefaults, id: "t1", panel_answers: [{ id: `${panelId(code)}-a-1`, values: {}, at: "2026-12-01T00:01:00Z" }] } as unknown as Task);
+  show(fence(code), "t1");
+  expect(await screen.findByText("Painel respondido")).toBeTruthy();
+  expect(framed(screen.getByRole("region", { name: LABEL }))).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Responder de novo" }));
+  await waitFor(() => expect(screen.queryByText("Painel respondido")).toBeNull());
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Enviar" }).disabled).toBe(false);
+});
+
 test("a correção pedida pelo daemon aparece como aviso, e não como mensagem do usuário", async () => {
   const at = "2026-12-01T00:00:00Z";
   const messages = createTranscript().update([
@@ -236,6 +275,7 @@ test("com o painel chegando dá para preencher, mas não para enviar", async () 
   const messages = withPartial(createTranscript().update([asks(1)]), { task_id: "t2", seq: 1, thinking: false, text: text.slice(0, text.indexOf('{"op":"add","path":"/elements/so"')) });
   chat([], { messages, running: true });
   expect((await name()).disabled).toBe(false);
+  expect(screen.getByText("Painel chegando…")).toBeTruthy();
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Enviar" }).disabled).toBe(true);
 });
 

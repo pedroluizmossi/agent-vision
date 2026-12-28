@@ -24,7 +24,7 @@ import { catalog } from "./catalog";
 import { ChartHover, LineChart } from "./LineChart";
 import { Preview } from "./Preview";
 import { dropDraft, PanelLocked, panelId, readable, restore, usePanelStore } from "./answer";
-import { check, compile, withRoles, type buttonRole } from "./spec";
+import { bordersItself, check, compile, withRoles, type buttonRole } from "./spec";
 
 const tones = {
   neutral: "text-muted-fg", info: "text-running", success: "text-completed", warning: "text-cancelled", danger: "text-failed",
@@ -270,17 +270,22 @@ function Panel({ code, isIncomplete }: CustomRendererProps) {
     </div>
   );
   if (error !== null) return plain;
+  // Só as classes mudam com a moldura: trocar os elementos remontaria o painel e perderia o foco de quem está preenchendo.
+  const framed = !spec || !bordersItself(spec);
   return (
-    <section aria-label={t("agentPanel.label")} className="@container border-line my-3 overflow-hidden rounded-lg border">
-      <p className="text-muted-fg border-line bg-muted flex items-center gap-1.5 border-b px-3 py-1 text-xs">
-        <SparklesIcon aria-hidden className="size-3" />{t(isIncomplete ? "agentPanel.arriving" : locked ? "agentPanel.answered" : "agentPanel.title")}
-        {locked && (
-          <button type="button" className="hover:text-fg ml-auto underline underline-offset-2" onClick={() => setReopened(answer.at)}>
-            {t("agentPanel.reopen")}
-          </button>
-        )}
-      </p>
-      <div className="p-3">
+    <section aria-label={t("agentPanel.label")} className={cx("@container my-3", framed && "border-line overflow-hidden rounded-lg border")}>
+      {(isIncomplete || locked) && (
+        <p className={cx("text-muted-fg flex items-center gap-1.5 text-xs", framed ? "border-line bg-muted border-b px-3 py-1" : "mb-1.5")}>
+          {isIncomplete ? <SparklesIcon aria-hidden className="size-3" /> : <CheckIcon aria-hidden className="size-3" />}
+          {t(isIncomplete ? "agentPanel.arriving" : "agentPanel.answered")}
+          {locked && (
+            <button type="button" className="hover:text-fg ml-auto underline underline-offset-2" onClick={() => setReopened(answer.at)}>
+              {t("agentPanel.reopen")}
+            </button>
+          )}
+        </p>
+      )}
+      <div className={cx(framed && "p-3")}>
         {spec && (
           <Guard code={code} fallback={isIncomplete ? null : plain}>
             <Arriving value={!!isIncomplete}><PanelLocked value={locked || send.isPending}><ChartHover><JSONUIProvider registry={registry} store={store} handlers={handlers}>
