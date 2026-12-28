@@ -58,6 +58,11 @@ O terminal de uma tarefa roda como um **turno** dela
 
 O terminal é renderizado com [xterm.js](https://xtermjs.org) e o addon WebGL.
 
+## Atalhos no terminal
+
+- **Copiar seleção:** `Ctrl+Shift+C`, `Ctrl+Insert`, ou `Ctrl+C` quando há texto selecionado (que copia e limpa a seleção; sem seleção, `Ctrl+C` envia `SIGINT` normalmente).
+- **Colar:** `Ctrl+Shift+V`, `Shift+Insert` ou `Ctrl+V` (também disponível no menu de clique direito).
+
 ## Aparência
 
 O terminal fica numa caixa com os cantos do tema. **Configurações → Terminal → Terminal ocupa a área

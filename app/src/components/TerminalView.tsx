@@ -15,6 +15,7 @@ import { AgentChip } from "@/components/StatusBadge";
 import { colorResolver, currentAppearance, subscribeAppearance } from "@/lib/appearance";
 import { useUserSettings } from "@/lib/settings-context";
 import { cx } from "@/lib/cx";
+import { handleTerminalKey } from "@/lib/terminal-keys";
 import { terminalsQuery, useCloseTerminal, useOpenTerminal } from "@/lib/terminals";
 
 
@@ -289,6 +290,18 @@ export function TerminalScreen({
           });
         }
         announce(term);
+        opened.attachCustomKeyEventHandler((event) => handleTerminalKey(event, opened, {
+          copy: (text) => {
+            void navigator.clipboard?.writeText(text).catch(() => {});
+          },
+          // Logs de serviço usam `url` e são só leitura: não colam no fluxo.
+          paste: url ? undefined : () => {
+            void navigator.clipboard?.readText().then(
+              (text) => { if (text) opened.paste(text); },
+              (e) => toast.error(t("terminal.pasteError"), { description: String(e) }),
+            );
+          },
+        }));
         fit.fit();
         resize.observe(el);
         term.onData((data) => send(encoder.encode(data)));
