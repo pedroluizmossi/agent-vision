@@ -487,7 +487,7 @@ pub struct ProjectRepoStatus {
     pub remote: RepoStatus,
 }
 
-/// Limites do gerenciador e validade do cache de estado do GitHub.
+/// Limites do gerenciador e validade do cache do estado dos repositórios.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct Limits {
     /// Quais dos limites de subtarefas o ambiente define ([`subtask_limits`]).
@@ -521,8 +521,8 @@ pub struct Limits {
     /// Ao subir, continua sozinho as tarefas do usuário que o reinício interrompeu (`AV_RESUME_INTERRUPTED`).
     #[serde(default)]
     pub resume_interrupted: bool,
-    /// Validade do estado remoto do GitHub (`AV_GITHUB_STATUS_SECS`, em segundos).
-    pub github_status_secs: u64,
+    /// Validade do estado remoto dos repositórios (`AV_REPO_STATUS_SECS`, em segundos; antes, `AV_GITHUB_STATUS_SECS`).
+    pub repo_status_secs: u64,
     /// Processos vivos do Claude Code abertos ao mesmo tempo (`AV_LIVE_SESSIONS`, ADR 0028); `0` volta ao
     /// processo por turno. `Limits::default()`, o dos testes, deixa desligada: as CLIs falsas que não falam o
     /// protocolo continuam no modo por turno. Sem a variável, [`Limits::from_env`] liga com
@@ -571,7 +571,7 @@ impl Default for Limits {
             retry_delay_secs: 10,
             prune_days: None,
             resume_interrupted: false,
-            github_status_secs: 180,
+            repo_status_secs: 180,
             live_sessions: 0,
             live_idle_secs: 600,
             // Acima do máximo do próprio CLI (2 h por comando): é só a rede de segurança.
@@ -581,6 +581,13 @@ impl Default for Limits {
             assistant_actions_per_hour: crate::assistant::ACTIONS_PER_HOUR,
         }
     }
+}
+
+/// O valor de uma variável que mudou de nome: o antigo continua aceito, e com os dois definidos vale o novo.
+/// Vazia vale como ausente.
+fn renamed_var(get: impl Fn(&str) -> Option<String>, name: &str, old: &str) -> Option<String> {
+    let set = |name: &str| get(name).filter(|v| !v.trim().is_empty());
+    set(name).or_else(|| set(old))
 }
 
 impl Limits {
@@ -615,7 +622,7 @@ impl Limits {
             prune_days: parse::<u32>(get("AV_PRUNE_DAYS")).filter(|d| *d > 0),
             resume_interrupted: get("AV_RESUME_INTERRUPTED")
                 .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on")),
-            github_status_secs: parse(get("AV_GITHUB_STATUS_SECS")).unwrap_or(default.github_status_secs),
+            repo_status_secs: parse(renamed_var(&get, "AV_REPO_STATUS_SECS", "AV_GITHUB_STATUS_SECS")).unwrap_or(default.repo_status_secs),
             live_sessions: parse(get("AV_LIVE_SESSIONS")).unwrap_or(LIVE_SESSIONS),
             // Com 0 o processo fecharia no fim de todo turno: o mínimo é 1 s.
             live_idle_secs: parse(get("AV_LIVE_IDLE_SECS")).unwrap_or(default.live_idle_secs).max(1),
@@ -810,7 +817,7 @@ impl Manager {
                 git: TtlCache::new(GIT_TTL),
                 integrations: Arc::new(Integrations::new(providers.clone())),
                 providers,
-                repos: TtlCache::new(Duration::from_secs(limits.github_status_secs)),
+                repos: TtlCache::new(Duration::from_secs(limits.repo_status_secs)),
                 orchestration: OnceLock::new(),
                 agy_bridge: OnceLock::new(),
                 task_tokens: Mutex::new(HashMap::new()),

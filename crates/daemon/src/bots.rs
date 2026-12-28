@@ -8,7 +8,7 @@ use av_core::bots::Bot;
 
 use crate::routes::blocking;
 pub(crate) const DEFAULT_WATCH_SECS: u64 = 300;
-/// Menos que isso pesa na cota do GitHub (cada pedido é uma consulta ao `gh`) sem ganho para quem olha.
+/// Menos que isso pesa na cota do provedor (cada pedido é uma consulta) sem ganho para quem olha.
 pub(crate) const MIN_WATCH_SECS: u64 = 60;
 
 /// O intervalo de `AV_BOT_PR_WATCH_SECS`: 0 desliga, abaixo do mínimo sobe para ele.

@@ -73,7 +73,7 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
         </div>
       }
       sections={{
-        github: <TaskLinks task={task} />,
+        links: <TaskLinks task={task} />,
         background: <ChatBackground task={task} />,
         tree: <TaskTree task={task} tasks={tree} />,
         tools: <TaskTools task={task} />,

@@ -1030,7 +1030,7 @@ impl Manager {
     }
 
     /// Executa a mudança com os argumentos já conferidos por [`Self::assistant_prepare`]. Fora da trava da
-    /// conversa: mesclar, descartar e publicar esperam o git e o GitHub.
+    /// conversa: mesclar, descartar e publicar esperam o git e o provedor.
     async fn assistant_execute(&self, conversation: &Task, tool: &str, arguments: &Value) -> Result<String> {
         let id = || arguments["id"].as_str().and_then(|id| id.parse::<Uuid>().ok()).ok_or_else(|| invalid("pedido sem tarefa"));
         let closed = |task: Task| pretty(&json!({ "id": task.id, "status": task.status, "worktree": task.worktree.map(|wt| wt.state) }));

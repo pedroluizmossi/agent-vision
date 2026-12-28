@@ -1,4 +1,4 @@
-export const SECTIONS = ["environment", "github", "usage", "changes", "servers", "tree", "subagents", "background", "tools", "mcp", "notes"] as const;
+export const SECTIONS = ["environment", "links", "usage", "changes", "servers", "tree", "subagents", "background", "tools", "mcp", "notes"] as const;
 export type DetailSection = typeof SECTIONS[number];
 export type DetailLayout = {
   order: DetailSection[];
@@ -7,9 +7,9 @@ export type DetailLayout = {
 };
 
 export const DETAIL_PRESETS = {
-  essential: ["environment", "github", "usage"],
-  development: ["environment", "github", "usage", "changes", "servers", "subagents", "background", "notes"],
-  monitoring: ["environment", "github", "usage", "servers", "tree", "subagents", "background", "tools", "mcp"],
+  essential: ["environment", "links", "usage"],
+  development: ["environment", "links", "usage", "changes", "servers", "subagents", "background", "notes"],
+  monitoring: ["environment", "links", "usage", "servers", "tree", "subagents", "background", "tools", "mcp"],
   complete: SECTIONS,
 } satisfies Record<string, readonly DetailSection[]>;
 
@@ -17,10 +17,13 @@ export function detailPreset(visible: readonly DetailSection[]): DetailLayout {
   return { order: [...SECTIONS], hidden: SECTIONS.filter(id => !visible.includes(id)), expanded: {} };
 }
 
+/** O nome que a seção `links` tinha nos layouts salvos. */
+const OLD_LINKS = "github";
+
 export function readDetailLayout(raw: unknown): DetailLayout {
   const value = (raw ?? {}) as Partial<DetailLayout>;
   const ids = (items: unknown) => Array.isArray(items)
-    ? [...new Set(items.filter((id): id is DetailSection => SECTIONS.includes(id)))] : [];
+    ? [...new Set(items.map((id) => id === OLD_LINKS ? "links" : id).filter((id): id is DetailSection => SECTIONS.includes(id)))] : [];
   const order = ids(value.order);
   const hidden = ids(value.hidden);
   // Os servidores MCP ficavam dentro de Ferramentas: um layout de antes os mantém ali perto, e ocultos com elas.
@@ -34,13 +37,13 @@ export function readDetailLayout(raw: unknown): DetailLayout {
     if (hidden.includes("tree") && !hidden.includes("subagents")) hidden.push("subagents");
   }
   // Os PRs e as issues entram embaixo do ambiente, onde fica o PR da worktree.
-  if (order.includes("environment") && !order.includes("github")) {
-    order.splice(order.indexOf("environment") + 1, 0, "github");
-    if (hidden.includes("environment")) hidden.push("github");
+  if (order.includes("environment") && !order.includes("links")) {
+    order.splice(order.indexOf("environment") + 1, 0, "links");
+    if (hidden.includes("environment")) hidden.push("links");
   }
   const expanded: DetailLayout["expanded"] = {};
   for (const id of SECTIONS) {
-    const open = value.expanded?.[id];
+    const open = value.expanded?.[id] ?? (id === "links" ? (value.expanded as Record<string, unknown> | undefined)?.[OLD_LINKS] : undefined);
     if (typeof open === "boolean") expanded[id] = open;
     if (!order.includes(id)) order.push(id);
   }

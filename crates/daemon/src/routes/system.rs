@@ -164,13 +164,13 @@ const PANEL_ENV: &[&str] = &[
     "AV_AI_MEMORY_BIN", "AV_BWRAP_BIN", "AV_EDITOR", "AV_SHELL",
     "AV_MAX_DEPTH", "AV_MAX_SUBTASKS", "AV_MAX_TREE_TASKS", "AV_TREE_TASKS_WINDOW_HOURS",
     "AV_WORK_RETRIES", "AV_WORK_CORRECTIONS", "AV_WORK_TIMEOUT_SECS", "AV_WORK_FALLBACK_PRESET",
-    "AV_MAX_RUNNING", "AV_RETRY_DELAY", "AV_PRUNE_DAYS", "AV_RESUME_INTERRUPTED", "AV_GITHUB_STATUS_SECS",
+    "AV_MAX_RUNNING", "AV_RETRY_DELAY", "AV_PRUNE_DAYS", "AV_RESUME_INTERRUPTED", "AV_REPO_STATUS_SECS", "AV_GITHUB_STATUS_SECS",
     "AV_LIVE_SESSIONS", "AV_LIVE_IDLE_SECS", "AV_LIVE_BACKGROUND_SECS", "AV_PERMISSION_TIMEOUT_SECS",
     "AV_BOT_RUNS_PER_HOUR", "AV_ASSISTANT_ACTIONS_PER_HOUR",
     "AV_SESSION_SCAN_SECS", "AV_SESSION_WATCH_SECS", "AV_WORK_WATCH_SECS", "AV_BOT_PR_WATCH_SECS",
     "AV_TASK_PR_WATCH_SECS", "AV_SCHEDULES",
     "AV_SERVICE_STOP_SECS", "AV_SERVICE_HEALTH_SECS", "AV_TASK_SERVICES_MAX", "AV_JDK_DIRS",
-    "AV_CREDENTIAL_TTL_SECS", "AV_STDIO_IDLE_SECS", "AV_TOOL_OUTPUT_CHARS", "AV_CLAUDE_PLAN_TOOLS", "AV_AGENT_PLAN", "AV_AGENT_QUESTIONS", "AV_GITHUB_LINKS", "AV_PANEL_FIXES",
+    "AV_CREDENTIAL_TTL_SECS", "AV_STDIO_IDLE_SECS", "AV_TOOL_OUTPUT_CHARS", "AV_CLAUDE_PLAN_TOOLS", "AV_AGENT_PLAN", "AV_AGENT_QUESTIONS", "AV_CONVERSATION_LINKS", "AV_GITHUB_LINKS", "AV_PANEL_FIXES",
     "AV_CLAUDE_HOMES", "AV_LIMITS_DIR",
     "AV_BENCHMARKS_TTL_HOURS",
 ];
@@ -181,6 +181,21 @@ const PANEL_ENV: &[&str] = &[
 enum SandboxInfo {
     Ready { available: bool, tool: String, version: String },
     Unavailable { available: bool, kind: crate::sandbox::Unavailable, reason: String },
+}
+
+/// Os limites em uso, com o nome antigo do campo que mudou.
+#[derive(Serialize)]
+struct LimitsInfo {
+    #[serde(flatten)]
+    limits: av_core::Limits,
+    /// O nome antigo de `repo_status_secs`.
+    github_status_secs: u64,
+}
+
+impl From<av_core::Limits> for LimitsInfo {
+    fn from(limits: av_core::Limits) -> Self {
+        Self { github_status_secs: limits.repo_status_secs, limits }
+    }
 }
 
 /// `GET /api/system`: como este daemon está rodando. Só leitura e quase tudo fixo desde a subida (o que
@@ -202,7 +217,7 @@ struct SystemInfo {
     clone_hosts: Vec<String>,
     mcp_url: Option<String>,
     /// Os valores em uso.
-    limits: av_core::Limits,
+    limits: LimitsInfo,
     /// Os três que o usuário muda no app: faixa, o que está salvo e o que o ambiente trava.
     subtask_limits: av_core::manager::SubtaskLimits,
     /// As tarefas novas aprendem a montar painéis (`PUT /api/panels`).
@@ -237,7 +252,7 @@ struct SystemInfo {
     agent_plan: bool,
     /// As tarefas do usuário aprendem a deixar perguntas para ele (`AV_AGENT_QUESTIONS`).
     agent_questions: bool,
-    /// Os PRs e as issues do GitHub entram sozinhos na conversa (`AV_GITHUB_LINKS`).
+    /// Os PRs e as issues entram sozinhos na conversa (`AV_CONVERSATION_LINKS`).
     conversation_links: bool,
     /// Correções seguidas de um painel (`AV_PANEL_FIXES`).
     panel_fixes: u32,
@@ -303,7 +318,7 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         projects_dir: s.manager.clones_dir().display().to_string(),
         clone_hosts: s.system.clone_hosts.clone(),
         mcp_url: s.manager.orchestration_url().map(str::to_owned),
-        limits: s.manager.limits(),
+        limits: s.manager.limits().into(),
         subtask_limits,
         panels,
         check_suites: s.manager.check_suites().into_iter().map(|(value, label)| json!({ "value": value, "label": label })).collect(),

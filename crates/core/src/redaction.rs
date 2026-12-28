@@ -1,4 +1,4 @@
-//! Filtro de segredos para textos enviados a agents e ao GitHub.
+//! Filtro de segredos para textos enviados a agents e aos provedores.
 
 /// Encurta `text` para até `max` caracteres, com reticências.
 pub fn clip(text: &str, max: usize) -> String {

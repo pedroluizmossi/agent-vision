@@ -241,7 +241,7 @@ export function diagnosticReport(input: ReportInput, { hidePaths }: { hidePaths:
       ["tree_tasks_window_hours", l.tree_tasks_window_hours], ["work_retries", l.work_retries],
       ["work_corrections", l.work_corrections], ["work_timeout_secs", l.work_timeout_secs], ["work_fallback_preset", l.work_fallback_preset], ["max_running", l.max_running],
       ["retry_delay_secs", l.retry_delay_secs], ["prune_days", l.prune_days], ["resume_interrupted", l.resume_interrupted],
-      ["github_status_secs", l.github_status_secs], ["live_sessions", l.live_sessions], ["live_idle_secs", l.live_idle_secs],
+      ["repo_status_secs", l.repo_status_secs ?? l.github_status_secs], ["live_sessions", l.live_sessions], ["live_idle_secs", l.live_idle_secs],
       ["live_background_secs", l.live_background_secs], ["permission_timeout_secs", l.permission_timeout_secs],
       ["bot_runs_per_hour", l.bot_runs_per_hour], ["assistant_actions_per_hour", l.assistant_actions_per_hour],
     ] as const) row(key, v(value));

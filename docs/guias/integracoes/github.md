@@ -123,7 +123,7 @@ daemon guardava da fonte.
 ## Estado dos repositórios
 
 Além das issues, o daemon consulta o estado dos repositórios do GitHub dos projetos cadastrados (CI, PRs, issues), em lotes de até 50
-por host. O resultado fica num cache próprio com validade `AV_GITHUB_STATUS_SECS` (padrão 180 s; ver
+por host. O resultado fica num cache próprio com validade `AV_REPO_STATUS_SECS` (padrão 180 s; ver
 [Ambiente](../../referencia/ambiente.md)); adicionar ou remover um projeto invalida o cache. Rota: `GET /api/repos/status` (ver
 [API REST](../../referencia/api-rest.md)).
 

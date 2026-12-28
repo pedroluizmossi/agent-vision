@@ -180,15 +180,15 @@ de partida, e tira esses commits do pull request. O aviso é o mesmo se a worktr
 
 Não publica quando:
 
-- o repositório não tem remote no `github.com`;
-- o commit de onde a tarefa partiu não está no GitHub (publique a branch do projeto antes);
+- o repositório não tem o remote de um provedor que atende pull requests;
+- o commit de onde a tarefa partiu não está no provedor (publique a branch do projeto antes);
 - a tarefa não mudou nenhum arquivo, ou mudou mais de 100, ou há link simbólico, submódulo ou arquivo acima de
   4 MiB entre eles;
 - o PR já foi mesclado ou fechado;
 - o PR vinculado usa a branch padrão como origem ou o commit que ele tinha no momento do vínculo
   ainda não está no histórico da worktree. Nesse caso, integre o commit antes da primeira atualização.
 
-O daemon não mescla o PR. Depois que ele é mesclado no GitHub, a tarefa mostra **mesclado** e você descarta a
+O daemon não mescla o PR. Depois que ele é mesclado no provedor, a tarefa mostra **mesclado** e você descarta a
 worktree para encerrar. Mesclar na pasta e descartar continuam valendo a qualquer momento.
 
 ## Limpeza

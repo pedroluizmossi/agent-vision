@@ -600,7 +600,9 @@ export interface SystemInfo {
     retry_delay_secs?: number;
     prune_days?: number | null;
     resume_interrupted?: boolean;
-    /** Validade do cache de estado do GitHub, em segundos. */
+    /** Validade do cache do estado dos repositórios, em segundos (`AV_REPO_STATUS_SECS`). */
+    repo_status_secs?: number;
+    /** O nome antigo de `repo_status_secs`, o único que um daemon anterior manda. */
     github_status_secs?: number;
     /** Processos vivos do Claude Code ao mesmo tempo (`AV_LIVE_SESSIONS`); 0 volta ao processo por turno. */
     live_sessions?: number;
@@ -692,7 +694,7 @@ export interface SystemInfo {
   agent_plan?: boolean;
   /** As tarefas do usuário aprendem a deixar perguntas para ele (`AV_AGENT_QUESTIONS`). */
   agent_questions?: boolean;
-  /** Os PRs e as issues do GitHub entram sozinhos na conversa (`AV_GITHUB_LINKS`). */
+  /** Os PRs e as issues entram sozinhos na conversa (`AV_CONVERSATION_LINKS`). */
   conversation_links?: boolean;
   /** Quantas vezes seguidas o daemon pede a correção de um painel (`AV_PANEL_FIXES`; 0: nunca). */
   panel_fixes?: number;

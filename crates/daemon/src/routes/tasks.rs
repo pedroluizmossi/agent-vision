@@ -1070,7 +1070,7 @@ struct PublishPullBody {
 }
 
 /// Abre o pull request com o trabalho da worktree, ou leva para ele o que mudou (ADR 0038). Sem linha na tabela de
-/// escopos, como as demais rotas de PR: publicar no GitHub é só do token mestre. A publicação termina mesmo se o cliente
+/// escopos, como as demais rotas de PR: publicar no provedor é só do token mestre. A publicação termina mesmo se o cliente
 /// fechar a conexão no meio. Se o branch do PR tem commits que não saíram daqui, responde `409` com
 /// `code: "publish_warn"`; com `{"rebuild": true}` o branch é refeito.
 async fn publish_pull(State(s): State<AppState>, Path(id): Path<Uuid>, body: axum::body::Bytes) -> Response {
@@ -1089,7 +1089,7 @@ async fn publish_pull(State(s): State<AppState>, Path(id): Path<Uuid>, body: axu
     }
 }
 
-/// Só o token mestre pode consultar o GitHub e escolher o destino das próximas publicações.
+/// Só o token mestre pode consultar o provedor e escolher o destino das próximas publicações.
 async fn pull_candidates(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
     respond(s.manager.find_task_pulls(id).await)
 }

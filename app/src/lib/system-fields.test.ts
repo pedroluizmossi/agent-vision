@@ -4,7 +4,7 @@ import { en as enFoundation, pt as ptFoundation } from "@/locales/foundation";
 
 const en: Record<string, string> = enFoundation;
 const pt: Record<string, string> = ptFoundation;
-import { SYSTEM_FIELDS, SYSTEM_GROUPS, fieldOrigin, searchSystemFields, systemField } from "@/lib/system-fields";
+import { SYSTEM_FIELDS, SYSTEM_GROUPS, fieldOrigin, searchSystemFields, shownEnv, systemField } from "@/lib/system-fields";
 
 test("toda linha tem id único, grupo conhecido e rótulo nos dois idiomas", () => {
   expect(new Set(SYSTEM_FIELDS.map((f) => f.id)).size).toBe(SYSTEM_FIELDS.length);
@@ -37,4 +37,12 @@ test("a origem só diz padrão quando sabe: variável definida, ausente ou confi
   expect(fieldOrigin(running, undefined)).toBeUndefined();
   expect(fieldOrigin(systemField("benchmarks")!, [])).toBe("saved");
   expect(fieldOrigin(systemField("version")!, [])).toBeUndefined();
+});
+
+test("a variável com o nome antigo conta como definida e aparece na linha só para quem a usa", () => {
+  const links = systemField("conversationLinks")!;
+  expect(fieldOrigin(links, ["AV_GITHUB_LINKS"])).toBe("env");
+  expect(shownEnv(links, ["AV_GITHUB_LINKS"])).toEqual(["AV_CONVERSATION_LINKS", "AV_GITHUB_LINKS"]);
+  expect(shownEnv(links, [])).toEqual(["AV_CONVERSATION_LINKS"]);
+  expect(searchSystemFields("AV_GITHUB_STATUS_SECS", i18n.t.bind(i18n)).map((f) => f.id)).toEqual(["repoStatusCache"]);
 });

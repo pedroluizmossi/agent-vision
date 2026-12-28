@@ -24,8 +24,8 @@ def github(api, tmp):
     subprocess.run(["git", "-C", folder, "remote", "add", "origin",
                     f"https://github.com/{repo}.git"], check=True)
     project = api("/projects", {"path": str(folder)})
-    [status] = api("/github/status?refresh=true")
-    info = status["github"]
+    [status] = api("/repos/status?refresh=true")
+    info = status["remote"]
     assert info["project_id"] == project["id"] and info["repo"] == repo, info
     assert not info.get("error") and info["default_branch"], info
     print("GitHub OK", info["repo"], info["default_branch"], info["ci"])

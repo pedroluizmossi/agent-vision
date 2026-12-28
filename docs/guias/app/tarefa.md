@@ -491,9 +491,9 @@ Cada linha mostra o número, o título, o estado, os checks do CI e o motivo do 
 [provedor](../../referencia/provedores.md) e se atualiza de tempos em tempos enquanto o PR ou a issue está em aberto. **Consultar agora** atualiza na hora.
 
 Use o **X** para tirar um da conversa: ele não volta sozinho. **Vincular outro** inclui um pelo endereço. A seção só aparece quando
-há algum vínculo, só lê do GitHub e não muda o item de origem. O PR da worktree continua em **Ambiente**.
+há algum vínculo, só lê do provedor e não muda o item de origem. O PR da worktree continua em **Ambiente**.
 
-Para desligar a detecção, use `AV_GITHUB_LINKS=0` ([Ambiente](../../referencia/ambiente.md)).
+Para desligar a detecção, use `AV_CONVERSATION_LINKS=0` ([Ambiente](../../referencia/ambiente.md)).
 
 ## Falhas
 

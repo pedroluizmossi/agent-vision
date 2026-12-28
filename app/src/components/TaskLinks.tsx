@@ -29,7 +29,7 @@ export function TaskLinks({ task }: { task: Task }) {
   const onError = (error: Error) => void toast.error(t("taskLinks.error"), { description: error.message });
   const busy = add.isPending || remove.isPending || refresh.isPending;
   return (
-    <DetailGroup id="github" label={t("taskLinks.title")} icon={LinkIcon} summary={count(links.length)}>
+    <DetailGroup id="links" label={t("taskLinks.title")} icon={LinkIcon} summary={count(links.length)}>
       <ul aria-label={t("taskLinks.title")} className="flex flex-col gap-2 text-sm">
         {links.map((link) => {
           const name = `${link.owner}/${link.repo}#${link.number}`;

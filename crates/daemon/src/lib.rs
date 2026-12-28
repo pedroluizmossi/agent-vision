@@ -1128,7 +1128,7 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let config = Config {
-            limits: av_core::Limits { github_status_secs: 42, ..av_core::Limits::default() },
+            limits: av_core::Limits { repo_status_secs: 42, ..av_core::Limits::default() },
             ..Config::for_tests()
         };
         let manager = Manager::with_limits(av_core::Store::in_memory().unwrap(), Default::default(), config.limits).unwrap();
@@ -1204,7 +1204,8 @@ mod tests {
 
         let (status, system) = call(&app, Method::GET, "/api/system", None).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(system["limits"]["github_status_secs"], 42);
+        assert_eq!(system["limits"]["repo_status_secs"], 42);
+        assert_eq!(system["limits"]["github_status_secs"], 42, "o nome antigo continua na resposta");
     }
 
     #[tokio::test]
