@@ -815,6 +815,8 @@ impl<'a> ConversationParser<'a> {
                         self.events.extend(claude_scripts::script_of(part).map(timestamp));
                         let kind = match part["type"].as_str() {
                             Some("text") => part["text"].as_str().and_then(|text| message_text(text, role == Some("user"))),
+                            // Como na conversa ao vivo: é a fala do agent no meio do turno.
+                            Some("thinking") if crate::adapters::claude::shows_updates(row) => part["thinking"].as_str().and_then(|text| message_text(text, false)),
                             Some("thinking") => part["thinking"].as_str().map(|text| ConversationKind::Thinking { text: text.to_owned() }),
                             Some("tool_use") => tool_call(part, "id", "input").map(|kind| claude_scripts::with_script(kind, row)),
                             Some("tool_result") => tool_result(part, "tool_use_id", "content", "is_error")
@@ -2104,6 +2106,21 @@ mod tests {
         assert!(session_file(&homes, Agent::Codex, "t1", None).unwrap().ends_with("rollout-2026-11-24T09-00-00-t1_r3.jsonl"));
         // O id de outra sessão, ou o do rollout, não é o desta.
         assert!(codex_turn(root.path(), "r3", &[]).is_none() && codex_turn(root.path(), "1", &[]).is_none());
+    }
+
+    #[test]
+    fn a_fala_do_claude_no_meio_do_turno_nao_e_raciocinio() {
+        let line = |display: &str, thinking: &str| {
+            format!(r#"{{"type":"assistant","sessionId":"c1"{display},"message":{{"role":"assistant","content":[{{"type":"thinking","thinking":"{thinking}","signature":"x"}}]}}}}"#)
+        };
+        let updates = r#","thinkingDisplay":"updates""#;
+        let log = [line(updates, ""), line(&format!(r#"{updates},"staysIfReplyIsCut":true"#), "Achei a causa."), line("", "pensando")].join("\n");
+        let events = parse_conversation(log.as_bytes(), Agent::ClaudeCode, "c1", false).unwrap();
+        let kinds: Vec<Value> = events.iter().map(|e| serde_json::to_value(&e.kind).unwrap()).collect();
+        assert_eq!(kinds, [
+            serde_json::json!({ "type": "message", "text": "Achei a causa." }),
+            serde_json::json!({ "type": "thinking", "text": "pensando" }),
+        ]);
     }
 
     #[test]

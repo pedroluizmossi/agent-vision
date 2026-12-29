@@ -708,6 +708,31 @@ mod token_tests {
     }
 
     #[test]
+    fn a_fala_do_claude_no_meio_do_turno_vira_mensagem() {
+        let mut state = ParseState::default();
+        let mut parse = |v: Value| parse_line(AgentKind::ClaudeCode, &v.to_string(), &mut state);
+        let block = |display: Option<&str>, text: &str, parent: Option<&str>| {
+            let mut v = json!({ "type": "assistant", "parent_tool_use_id": parent, "message": { "content": [{ "type": "thinking", "thinking": text, "signature": "x" }] } });
+            if let Some(display) = display { v["thinking_display"] = json!(display); }
+            v
+        };
+        let delta = |text: &str| json!({
+            "type": "stream_event", "parent_tool_use_id": null, "thinking_display": "updates",
+            "event": { "type": "content_block_delta", "index": 1, "delta": { "type": "thinking_delta", "thinking": text } }
+        });
+        // O raciocínio vem vazio, e a fala chega aos pedaços e depois inteira.
+        assert!(parse(delta("")).is_empty() && parse(block(Some("updates"), "", None)).is_empty());
+        assert_eq!(parse(delta("Achei a")), [EventKind::Partial { thinking: false, text: "Achei a".into() }]);
+        assert_eq!(parse(delta(" causa.")), [EventKind::Partial { thinking: false, text: "Achei a causa.".into() }]);
+        assert_eq!(parse(block(Some("updates"), "Achei a causa.", None)), [EventKind::Message { text: "Achei a causa.".into() }]);
+        // Nos outros modos o texto é o raciocínio, e a fala de um subagente continua de fora.
+        for display in [None, Some("summarized")] {
+            assert_eq!(parse(block(display, "Hmm", None)), [EventKind::Thinking { text: "Hmm".into() }]);
+        }
+        assert!(parse(block(Some("updates"), "do subagente", Some("t1"))).is_empty());
+    }
+
+    #[test]
     fn claude_pede_e_le_os_pedacos_da_resposta() {
         let inv = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &Turn::first(&spec(AgentKind::ClaudeCode)));
         assert!(inv.args.contains(&"--include-partial-messages".to_string()));

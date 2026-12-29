@@ -318,7 +318,7 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                     // A fala do subagente chega ao pai como resultado da chamada que o abriu.
                     Some("text") | Some("thinking") if parent.is_some() => {}
                     Some("text") => push_text(&mut out, block["text"].as_str(), false),
-                    Some("thinking") => push_text(&mut out, block["thinking"].as_str(), true),
+                    Some("thinking") => push_text(&mut out, block["thinking"].as_str(), !shows_updates(v)),
                     Some("tool_use") => out.push(EventKind::ToolCall {
                         id: str_field(&block["id"]),
                         name: block["name"].as_str().unwrap_or("tool").to_string(),
@@ -401,7 +401,7 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                         let delta = &event["delta"];
                         match delta["type"].as_str() {
                             Some("text_delta") => out.extend(state.push_partial(false, delta["text"].as_str())),
-                            Some("thinking_delta") => out.extend(state.push_partial(true, delta["thinking"].as_str())),
+                            Some("thinking_delta") => out.extend(state.push_partial(!shows_updates(v), delta["thinking"].as_str())),
                             _ => {}
                         }
                     }
@@ -414,6 +414,12 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
     Some(out)
 }
 
+
+/// O `thinking` com texto desta linha é o agent falando com o usuário no meio do turno, e não o raciocínio, que nesse modo vem
+/// vazio (conferido com a 2.1.358). `thinking_display` no stream e `thinkingDisplay` no arquivo da sessão.
+pub(crate) fn shows_updates(line: &Value) -> bool {
+    line["thinking_display"] == "updates" || line["thinkingDisplay"] == "updates"
+}
 
 /// `usage` do Claude Code: a entrada soma o que foi lido e gravado no cache.
 pub(super) fn claude_tokens(usage: &serde_json::Value) -> Option<TokenUsage> {

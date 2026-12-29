@@ -31,7 +31,8 @@ refeita e para quem delegou ficam no topo de **Detalhes**.
 Configurações → Conversa):
 
 - **Normal**: as respostas e as ferramentas, sem o raciocínio do modelo.
-- **Pensamento** (padrão): também o raciocínio.
+- **Pensamento** (padrão): também o raciocínio. No Claude Code ele costuma vir vazio, e o que o agent escreve para você no meio do
+  turno aparece como resposta em qualquer nível.
 - **Detalhado**: também as linhas técnicas da CLI (sessão aberta, stderr, erros).
 
 ### Raciocínio do Codex
@@ -339,7 +340,7 @@ delegou ([Comunicação entre agents](comunicacao.md)).
 ## Plano do agent
 
 Quando o agent monta uma lista de passos (a `update_plan` do agent-vision no Claude Code, o plano do
-Codex, o `todo` do Oh My Pi, o `update_steps` do Antigravity), ela aparece numa faixa acima do campo: **Plano · 2 de 5 feitos**, com o passo em andamento. Clicar abre a
+Codex, o `todo` do Oh My Pi, o `update_steps` do Antigravity), ela aparece numa faixa acima do campo: **Plano · 2 de 5 feitos**, com o passo em andamento quando está recolhida. Clicar abre a
 lista inteira. O passo muda assim que o agent pede, mesmo que a chamada ainda espere um comando acabar. O plano sai do log da
 tarefa, então vale também para conversas antigas.
 
