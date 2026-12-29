@@ -119,6 +119,8 @@ pub(crate) struct Measure {
     /// `None` depois de gravada.
     record: Option<ToolCallRecord>,
     started: Instant,
+    /// Quanto a chamada levou, se ela já acabou e a medida ainda não.
+    took: Option<Duration>,
 }
 
 impl Measure {
@@ -135,7 +137,7 @@ impl Measure {
             bytes: None,
             cut: false,
         };
-        Self { manager: manager.clone(), record: Some(record), started: Instant::now() }
+        Self { manager: manager.clone(), record: Some(record), started: Instant::now(), took: None }
     }
 
     /// O catálogo ficou pronto e a chamada começa agora.
@@ -147,13 +149,25 @@ impl Measure {
         self.started = Instant::now();
     }
 
+    /// A chamada acabou agora: o que vier antes do [`Measure::finish`] não conta no tempo dela.
+    pub(crate) fn answered(&mut self) {
+        self.took = Some(self.started.elapsed());
+    }
+
+    /// O nome da ferramenta, quando só se soube dele depois.
+    pub(crate) fn named(&mut self, tool: &str) {
+        if let Some(record) = &mut self.record {
+            record.tool = tool.to_owned();
+        }
+    }
+
     pub(crate) fn finish(mut self, outcome: ToolOutcome, bytes: Option<u64>, cut: bool) {
         self.save(outcome, bytes, cut);
     }
 
     fn save(&mut self, outcome: ToolOutcome, bytes: Option<u64>, cut: bool) {
         let Some(mut record) = self.record.take() else { return };
-        let took = millis(self.started.elapsed());
+        let took = millis(self.took.unwrap_or_else(|| self.started.elapsed()));
         // Abandonada ainda no catálogo: o tempo todo foi dele.
         if record.source == CATALOG { record.catalog_ms = took } else { record.ms = took }
         (record.outcome, record.bytes, record.cut) = (outcome, bytes, cut);

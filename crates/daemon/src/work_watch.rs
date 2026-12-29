@@ -9,7 +9,8 @@
 //! - **Tudo só em memória** (são dados da empresa e de clientes). Reiniciar o daemon esquece o que já foi
 //!   visto; a primeira leitura de cada board serve só de referência e não avisa nada.
 //! - Intervalo em `AV_WORK_WATCH_SECS` (padrão 300, mínimo 60, 0 desliga). Depois de um erro, o board espera
-//!   em dobro a cada falha seguida, até uma hora; o resultado anterior continua valendo.
+//!   em dobro a cada falha seguida, até uma hora; o resultado anterior continua valendo. Com o limite de uso do serviço
+//!   esgotado, espera até a hora em que ele renova.
 //! - O que o usuário faz pelo daemon (mudar o estado, comentar) entra na leitura guardada na hora, para não
 //!   voltar como aviso. O que ele fez direto na fonte avisa como qualquer outra mudança.
 //! - O aviso pelo barramento e as rotas só chegam a quem lê work items (`work_items:read`).
@@ -76,6 +77,13 @@ struct WatchState {
 pub(crate) struct WorkWatch {
     secs: u64,
     state: Mutex<WatchState>,
+}
+
+/// Uma leitura de board que falhou.
+struct ReadError {
+    message: String,
+    /// O limite do serviço acabou, e as consultas automáticas voltam nesta hora.
+    until: Option<chrono::DateTime<Utc>>,
 }
 
 impl WorkWatch {
@@ -146,14 +154,20 @@ impl WorkWatch {
     fn record(
         &self,
         key: &str,
-        read: Result<(Vec<WorkItem>, Option<Vec<WorkItem>>), String>,
+        read: Result<(Vec<WorkItem>, Option<Vec<WorkItem>>), ReadError>,
     ) -> Vec<WorkItemChange> {
         let mut state = self.lock();
         let Some(board) = state.boards.get_mut(key) else { return Vec::new() };
         let now = Utc::now();
         let (items, mentions) = match read {
             Ok(read) => read,
-            Err(error) => {
+            // O serviço disse quando volta: nem o recuo nem a contagem de falhas valem.
+            Err(ReadError { message, until: Some(until) }) => {
+                board.retry_at = Some(Instant::now() + (until - now).to_std().unwrap_or_default());
+                board.error = Some(message);
+                return Vec::new();
+            }
+            Err(ReadError { message: error, until: None }) => {
                 board.failures = board.failures.saturating_add(1);
                 let wait = Duration::from_secs(self.secs.max(MIN_SECS)).saturating_mul(1 << board.failures.min(6));
                 board.retry_at = Some(Instant::now() + wait.min(BACKOFF_LIMIT));
@@ -264,7 +278,9 @@ async fn run_once(s: &AppState) {
             }
             Err(e) => {
                 tracing::warn!(%provider, "vigia dos work items: {e}");
-                Err(e.to_string())
+                let plugin = manager.providers().get(&provider).map(|info| info.plugin);
+                let until = plugin.and_then(|id| s.plugin_hosts.telemetry.paused(&id, |method| method.starts_with("work_items/")));
+                Err(ReadError { message: e.to_string(), until })
             }
         };
         if let Ok((items, _)) = &read {
@@ -400,7 +416,16 @@ mod tests {
     fn erro_guarda_o_resultado_anterior_e_espera_para_tentar_de_novo() {
         let watch = watch_with_board();
         watch.record("k", Ok((vec![item("1", "Active")], None)));
-        assert!(watch.record("k", Err("429".into())).is_empty());
+        // Com o limite do serviço esgotado, o board volta na hora dele, e não no recuo de uma falha.
+        let until = Some(Utc::now() + chrono::Duration::seconds(90));
+        watch.record("k", Err(ReadError { message: "limite".into(), until }));
+        {
+            let state = watch.lock();
+            let board = &state.boards["k"];
+            let wait = board.retry_at.unwrap().saturating_duration_since(Instant::now()).as_secs();
+            assert!(board.failures == 0 && (80..=90).contains(&wait), "{wait}");
+        }
+        assert!(watch.record("k", Err(ReadError { message: "429".into(), until: None })).is_empty());
         let status = watch.status();
         assert_eq!(status.boards[0].error.as_deref(), Some("429"));
         assert!(status.boards[0].checked_at.is_some());

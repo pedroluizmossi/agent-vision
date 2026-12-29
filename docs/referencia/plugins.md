@@ -91,7 +91,7 @@ resource = "x-ratelimit-resource"
 ```
 
 `limit` e `remaining` são obrigatórios. `reset` aceita o instante em segundos desde 1970 ou quantos segundos faltam. `resource`
-separa limites diferentes do mesmo domínio. Os nomes vão em minúsculas, com letras, números e hífen. Versões do agent-vision
+separa limites diferentes do mesmo domínio. Os nomes vão em minúsculas, com letras, números e hífen, e precisam ter `limit` ou `quota`. Versões do agent-vision
 anteriores a esta seção recusam o manifesto que a tem.
 
 ### Escopos

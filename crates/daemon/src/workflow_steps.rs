@@ -93,9 +93,15 @@ async fn run(manager: &Manager, hosts: Weak<Hosts>, run: Uuid, step: &str, reque
     let arguments = Value::Object(arguments);
     // Cancelar a execução larga este future, e a chamada fica gravada como cancelada.
     let mut measure = Measure::start(manager, "workflow", None);
-    measure.ready(&format!("plugin:{plugin}"), &tool);
+    // O nome é texto de quem escreveu o workflow: só é gravado se o plugin tem a ferramenta.
+    measure.ready(&format!("plugin:{plugin}"), "");
     let call = hosts.call_tool(&plugin, &tool, &arguments, &context);
-    match tokio::time::timeout(Duration::from_secs(timeout_secs), call).await {
+    let done = tokio::time::timeout(Duration::from_secs(timeout_secs), call).await;
+    measure.answered();
+    if hosts.has_tool(&plugin, &tool, &context).await {
+        measure.named(&tool);
+    }
+    match done {
         Ok(Ok(result)) => {
             let bytes = json_bytes(&result);
             let outcome = match () {

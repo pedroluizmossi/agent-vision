@@ -179,7 +179,7 @@ pub fn build(version: &str, now: DateTime<Utc>, keep_days: u32, plugins: &[Plugi
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plugin_usage::{PluginLimit, UsageOrigin, summarize};
+    use crate::plugin_usage::{Live, PluginLimit, UsageOrigin, summarize};
 
     #[test]
     fn nada_que_o_usuario_nomeou_sai_no_diagnostico() {
@@ -196,7 +196,7 @@ mod tests {
             row("jira-da-acme", UsageKind::Http, "", UsageOutcome::Refused),
         ];
         let limit = PluginLimit { host: "api.segredo.ghe.com".into(), resource: "grupo-acme".into(), limit: 10, remaining: 9, reset_at: None, seen_at: now };
-        let of = |id: &str, limits| summarize(id, &counts.iter().filter(|(k, _)| k.plugin == id).cloned().collect::<Vec<_>>(), limits, false, now);
+        let of = |id: &str, limits| summarize(id, &counts.iter().filter(|(k, _)| k.plugin == id).cloned().collect::<Vec<_>>(), limits, &Live::default(), now);
         let plugins = [of("github", vec![limit]), of("jira-da-acme", vec![])];
         let used = |source: &str, tool: &str| ConnectionToolUsage {
             source: source.into(), tool: tool.into(), calls: 1, errors: 0, failures: vec![], avg_ms: 1, max_ms: 1, waits: false, avg_catalog_ms: 0,

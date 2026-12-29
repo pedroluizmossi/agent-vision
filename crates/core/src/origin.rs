@@ -21,6 +21,11 @@ pub fn scope<F: Future>(origin: UsageOrigin, work: F) -> impl Future<Output = F:
     ORIGIN.scope(origin, work)
 }
 
+/// Como [`scope`], para um trecho que não espera nada.
+pub fn sync_scope<T>(origin: UsageOrigin, work: impl FnOnce() -> T) -> T {
+    ORIGIN.sync_scope(origin, work)
+}
+
 /// `work` com a origem de agora, para um `spawn`.
 pub fn carry<F: Future>(work: F) -> impl Future<Output = F::Output> {
     scope(current(), work)

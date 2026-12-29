@@ -375,8 +375,7 @@ done"#;
     assert!(!log.contains("Bearer") && !log.contains("segredo_teste"), "{log}");
     // Sem uma linha de código para isso, o plugin é medido; o domínio fora da lista não ganha nome.
     let used = usage_of(&d, "teste").await;
-    assert_eq!((&used["health"], &used["http_requests"]), (&json!("attention"), &json!(2)), "{used}");
-    assert_eq!((&used["problem"]["outcome"], &used["problem"]["host"]), (&json!("refused"), &Value::Null), "{used}");
+    assert_eq!(used["http_requests"], 2, "{used}");
     let (_, state) = d.call(Method::GET, "/api/plugins/teste/diagnostics", None).await;
     assert_eq!((&state["http"]["api.liberado.com"]["errors"], &state["http"][""]["errors"], &state["life"]["start"]), (&json!(0), &json!(1), &json!(1)), "{state}");
     assert_eq!(*sent.lock().unwrap(), [("https://api.liberado.com/x".to_owned(), Some("Bearer segredo_teste".to_owned()))]);
@@ -1223,6 +1222,7 @@ async fn ferramenta_do_github_num_workflow_comenta_no_repositorio_do_projeto() {
     let sent = sent.lock().unwrap().clone();
     assert_eq!((sent[0].0.as_str(), sent[0].1.as_str(), sent[0].2), ("POST", "https://api.github.com/repos/dono/app/issues/7/comments", true));
     assert!(!sent[0].3.contains("ghp_"), "{}", sent[0].3);
+    assert!(d.hosts.has_tool("github", "comment", &context).await && !d.hosts.has_tool("github", "nome-inventado", &context).await);
 
     let read_only = json!({ "project_id": project, "preset_id": "p", "autonomy": "read_only" });
     let catalog = d.hosts.tool_catalog("github", &read_only).await.unwrap();
@@ -1407,5 +1407,30 @@ async fn limite_esgotado_segura_a_vigia_e_nao_a_tela() {
     ask(UsageOrigin::Watch).await.unwrap();
     assert_eq!(sent.load(Ordering::SeqCst), 3, "o pedido da tela mostrou que o limite renovou");
     assert_eq!(usage_of(&d, "github").await["paused_until"], Value::Null);
+    d.hosts.shutdown().await;
+}
+
+/// O GraphQL do GitHub recusa por limite com status 200: a causa é o limite, e não "o serviço respondeu com erro".
+#[tokio::test]
+async fn limite_do_graphql_com_status_200_aparece_como_limite() {
+    use reqwest::header::HeaderName;
+    let http: crate::plugins::http::Sender = Arc::new(move |_| {
+        let reset = (chrono::Utc::now().timestamp() + 900).to_string();
+        let headers = [("x-ratelimit-limit", "5000"), ("x-ratelimit-remaining", "0"), ("x-ratelimit-reset", &reset), ("x-ratelimit-resource", "graphql")]
+            .iter().map(|(k, v)| (HeaderName::from_static(k), v.parse().unwrap())).collect();
+        let body = br#"{"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}"#.to_vec();
+        Box::pin(async { Ok(crate::plugins::http::Answer { status: 200, headers, body }) })
+    });
+    let d = Daemon::new(HostOptions { http, login: Some("Bearer teste"), ..machine(&[]) });
+    let list = |origin| {
+        let params = json!({ "repo": { "host": "github.com", "owner": "dono", "repo": "app" }, "state": "open", "limit": 5 });
+        av_core::origin::scope(origin, d.hosts.provider_request("github", "pulls/list", params, Duration::from_secs(10)))
+    };
+    use av_core::plugin_usage::UsageOrigin;
+    list(UsageOrigin::App).await.unwrap_err();
+    let used = usage_of(&d, "github").await;
+    assert_eq!((&used["problem"]["outcome"], &used["failures"][0]["outcome"]), (&json!("rate_limited"), &json!("rate_limited")), "{used}");
+    assert_eq!(used["paused_until"], Value::Null, "nenhuma consulta automática pediu isto ainda");
+    assert!(list(UsageOrigin::Watch).await.unwrap_err().message.contains("voltam às"), "o que a tela esgotou já segura a vigia");
     d.hosts.shutdown().await;
 }

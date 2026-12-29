@@ -1091,7 +1091,7 @@ impl Hosts {
         timeout: Duration,
     ) -> Result<Value, RpcError> {
         if av_core::origin::current().is_background()
-            && let Some(until) = self.telemetry.paused(id, Some(method))
+            && let Some(until) = self.telemetry.paused(id, |m| m == method)
         {
             let at = until.with_timezone(&chrono::Local).format("%H:%M");
             let why = format!("o limite de uso do serviço acabou; as consultas automáticas voltam às {at}");
@@ -1183,7 +1183,7 @@ impl Hosts {
                     _ => telemetry::of_status(answer.status, names, &answer.headers),
                 };
                 span.finish(&host, outcome, i64::from(answer.status));
-                usage.pace(outcome, names, &answer.headers);
+                usage.pace(&host, outcome, names, &answer.headers);
                 usage.limit(&host, names, &answer.headers);
             }
             // O domínio que o daemon não liberou é texto do plugin: conta sem nome.
@@ -1307,6 +1307,14 @@ impl Hosts {
         };
         host.catalogs.lock().unwrap().insert(key, (Instant::now(), catalog.clone()));
         Ok(for_autonomy(catalog, context))
+    }
+
+    /// O plugin oferece a ferramenta? Não sobe um que está parado só para responder.
+    pub(crate) async fn has_tool(self: &Arc<Self>, id: &str, tool: &str, context: &Value) -> bool {
+        if !matches!(self.runtime(id), Some(Runtime::Running)) {
+            return false;
+        }
+        self.tool_catalog(id, context).await.is_ok_and(|catalog| catalog.tools.iter().any(|t| t["name"] == tool))
     }
 
     /// As ferramentas que um passo de workflow pode chamar no projeto, de todos os plugins ligados.

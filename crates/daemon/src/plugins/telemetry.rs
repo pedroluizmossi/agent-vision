@@ -8,7 +8,8 @@
 //! - **As contagens ficam em memória** e vão para o banco a cada [`FLUSH`], antes de uma leitura e no desligamento.
 //! - **O limite do serviço acabou? As consultas automáticas param** ([`Telemetry::paused`]) até ele renovar: vigias, sincronização e
 //!   bots gastariam pedidos que já se sabe que falham. Telas, agents e workflows seguem, porque alguém espera a resposta, e o
-//!   primeiro que der certo encerra a pausa. Vale por método, porque um serviço tem limites diferentes para pedidos diferentes.
+//!   primeiro que der certo encerra a pausa. O que pausa é o limite ([`Bucket`]), e não o método que o esgotou: um serviço tem
+//!   limites diferentes para pedidos diferentes, e o daemon aprende com as respostas quais métodos gastam cada um.
 //! - O nome é sempre um método do protocolo ou um domínio liberado. **Texto que o plugin escolhe não vira nome**: um domínio
 //!   fora da lista é contado sem nome.
 
@@ -19,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use av_core::Manager;
 use av_core::diagnostics::{self, Diagnostics};
-use av_core::plugin_usage::{PluginLimit, PluginUsage, PluginUsageReport, UsageCount, UsageKey, UsageKind, UsageOrigin, UsageOutcome, hour_of, summarize};
+use av_core::plugin_usage::{Live, PluginLimit, PluginUsage, PluginUsageReport, UsageCount, UsageKey, UsageKind, UsageOrigin, UsageOutcome, hour_of, summarize};
 use chrono::{DateTime, Utc};
 use reqwest::header::HeaderMap;
 use serde_json::{Value, json};
@@ -36,6 +37,11 @@ const PAUSE: Duration = Duration::from_secs(60);
 const MAX_PAUSE: Duration = Duration::from_secs(60 * 60);
 /// Limites guardados por plugin e domínio (o nome do grupo vem do serviço).
 const MAX_RESOURCES: usize = 16;
+/// Um serviço que diz renovar depois disto está falando de outra coisa.
+const MAX_RESET_DAYS: i64 = 31;
+
+/// Um limite de uso: o domínio e o grupo de pedidos que o divide, no nome que o serviço dá.
+type Bucket = (String, String);
 
 pub(crate) struct Telemetry {
     manager: Manager,
@@ -51,8 +57,20 @@ struct State {
     /// Plugin, domínio e grupo.
     limits: HashMap<(String, String, String), PluginLimit>,
     flights: HashMap<Arc<str>, Flight>,
-    /// Plugin e método, até quando. Vale também com a medição desligada.
-    pauses: HashMap<(Arc<str>, String), DateTime<Utc>>,
+    /// Os limites que acabaram e quando renovam. O que já passou fica, para o resumo saber que renovou; sai quando um pedido dá
+    /// certo. Vale também com a medição desligada.
+    pauses: HashMap<(Arc<str>, Bucket), DateTime<Utc>>,
+    /// Por plugin e método.
+    methods: HashMap<(Arc<str>, String), Method>,
+}
+
+/// O que se aprendeu de um método do protocolo.
+#[derive(Default)]
+struct Method {
+    /// Os limites que as respostas mostraram que ele gasta.
+    spends: std::collections::HashSet<Bucket>,
+    /// Uma consulta automática já o pediu.
+    background: bool,
 }
 
 /// O que um plugin está atendendo agora.
@@ -72,6 +90,8 @@ struct Request {
     http: Duration,
     /// A causa das falhas de HTTP vistas durante o pedido; `Some(None)`: houve mais de uma.
     cause: Option<Option<UsageOutcome>>,
+    /// Uma resposta disse que não sobrou nada. O GraphQL do GitHub recusa assim, com status 200.
+    spent: bool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -110,12 +130,19 @@ impl Telemetry {
         }
     }
 
-    /// Até quando as consultas automáticas de `method` (sem ele, de qualquer um) esperam o limite do serviço renovar.
-    pub(super) fn paused(&self, plugin: &str, method: Option<&str>) -> Option<DateTime<Utc>> {
-        let now = Utc::now();
-        let mut state = lock(&self.state);
-        state.pauses.retain(|_, until| *until > now);
-        state.pauses.iter().filter(|((p, m), _)| **p == *plugin && method.is_none_or(|wanted| wanted == m)).map(|(_, until)| *until).max()
+    /// Até quando as consultas automáticas dos métodos escolhidos esperam o limite do serviço renovar.
+    pub(crate) fn paused(&self, plugin: &str, wanted: impl Fn(&str) -> bool) -> Option<DateTime<Utc>> {
+        lock(&self.state).paused(plugin, |method, _| wanted(method))
+    }
+
+    /// O que só a memória sabe do plugin: os limites que acabaram e a pausa das consultas automáticas que ele já recebeu.
+    fn live(&self, plugin: &str) -> (Live, Option<DateTime<Utc>>) {
+        let state = lock(&self.state);
+        let mut live = Live::default();
+        for ((_, (host, _)), until) in state.pauses.iter().filter(|((p, _), _)| **p == *plugin) {
+            live.renews.entry(host.clone()).and_modify(|at| *at = (*at).max(*until)).or_insert(*until);
+        }
+        (live, state.paused(plugin, |_, method| method.background))
     }
 
     /// Troca por quantos dias guardar (0 desliga e apaga). Bloqueia: fora do runtime.
@@ -134,6 +161,12 @@ impl Telemetry {
 }
 
 impl State {
+    fn paused(&self, plugin: &str, wanted: impl Fn(&str, &Method) -> bool) -> Option<DateTime<Utc>> {
+        let now = Utc::now();
+        let spends = self.methods.iter().filter(|((p, name), method)| **p == *plugin && wanted(name, method)).flat_map(|((p, _), m)| m.spends.iter().map(move |b| (p, b)));
+        spends.filter_map(|(p, bucket)| self.pauses.get(&(p.clone(), bucket.clone())).copied()).filter(|until| *until > now).max()
+    }
+
     fn add(&mut self, key: UsageKey, count: &UsageCount) {
         if self.counts.len() < MAX_PENDING || self.counts.contains_key(&key) {
             self.counts.entry(key).or_default().add(count);
@@ -172,12 +205,15 @@ impl Recorder {
     pub(super) fn request(&self, method: &str) -> RequestSpan {
         let origin = av_core::origin::current();
         let mut state = lock(&self.telemetry.state);
+        if origin.is_background() {
+            state.methods.entry((self.plugin.clone(), method.to_owned())).or_default().background = true;
+        }
         let flight = state.flights.entry(self.plugin.clone()).or_default();
         let solo = flight.requests.is_empty() && flight.http_open == 0;
         flight.requests.values_mut().for_each(|r| r.solo = false);
         let id = flight.next;
         flight.next += 1;
-        flight.requests.insert(id, Request { method: method.to_owned(), origin, solo, http_calls: 0, http: Duration::ZERO, cause: None });
+        flight.requests.insert(id, Request { method: method.to_owned(), origin, solo, http_calls: 0, http: Duration::ZERO, cause: None, spent: false });
         RequestSpan { recorder: self.clone(), id, method: method.to_owned(), started: Instant::now(), over: false }
     }
 
@@ -197,25 +233,31 @@ impl Recorder {
         HttpSpan { recorder: self.clone(), origin, started: Instant::now(), over: false }
     }
 
-    /// Acerta a pausa das consultas automáticas com uma resposta do serviço. Chame com o pedido ao plugin ainda aberto.
-    pub(super) fn pace(&self, outcome: UsageOutcome, names: Option<&RateLimit>, headers: &HeaderMap) {
-        let refused = outcome == UsageOutcome::RateLimited;
+    /// Acerta a pausa das consultas automáticas com uma resposta de `host`. Chame com o pedido ao plugin ainda aberto.
+    pub(super) fn pace(&self, host: &str, outcome: UsageOutcome, names: Option<&RateLimit>, headers: &HeaderMap) {
+        let now = Utc::now();
         let left = names.and_then(|names| number(headers, &names.remaining));
-        let until = (refused || left == Some(0)).then(|| renews_at(names, headers, Utc::now()));
-        let mut state = lock(&self.telemetry.state);
-        let Some(flight) = state.flights.get(&self.plugin) else { return };
-        let methods: std::collections::BTreeSet<String> = flight.requests.values().map(|r| r.method.clone()).collect();
-        // Com métodos diferentes ao mesmo tempo, não se sabe de qual foi: só a recusa, que já falhou, vale para todos.
-        if methods.len() > 1 && !refused {
-            return;
-        }
-        for method in methods {
-            let key = (self.plugin.clone(), method);
-            match until {
-                Some(until) => drop(state.pauses.insert(key, until)),
-                None if outcome == UsageOutcome::Ok => drop(state.pauses.remove(&key)),
-                None => {}
+        let until = (outcome == UsageOutcome::RateLimited || left == Some(0)).then(|| renews_at(names, headers, now));
+        let bucket: Bucket = (host.to_owned(), names.map(|names| resource_of(names, headers)).unwrap_or_default());
+        let mut guard = lock(&self.telemetry.state);
+        let state = &mut *guard;
+        if let Some(flight) = state.flights.get_mut(&self.plugin) {
+            // Com métodos diferentes ao mesmo tempo, não se sabe de qual foi a resposta.
+            let mut names = flight.requests.values().map(|r| &r.method);
+            if let Some(method) = names.next().filter(|first| names.all(|m| m == *first)).cloned() {
+                flight.requests.values_mut().for_each(|r| r.spent |= until.is_some());
+                let spends = &mut state.methods.entry((self.plugin.clone(), method)).or_default().spends;
+                if spends.len() < MAX_RESOURCES {
+                    spends.insert(bucket.clone());
+                }
             }
+        }
+        let known = state.pauses.keys().filter(|(plugin, (h, _))| *plugin == self.plugin && h == host).count();
+        let key = (self.plugin.clone(), bucket);
+        match until {
+            Some(until) if known < MAX_RESOURCES || state.pauses.contains_key(&key) => drop(state.pauses.insert(key, until)),
+            None if outcome == UsageOutcome::Ok => drop(state.pauses.remove(&key)),
+            _ => {}
         }
     }
 
@@ -260,7 +302,7 @@ impl RequestSpan {
             request.http += since.elapsed();
         }
         // O plugin conta a falha do jeito dele; a causa é a que o daemon viu no HTTP.
-        let seen = request.cause.flatten();
+        let seen = request.cause.flatten().or((request.cause.is_none() && request.spent).then_some(UsageOutcome::RateLimited));
         let result = match reply {
             None => (UsageOutcome::Canceled, 0),
             Some(Ok(value)) if value["isError"] == true => (seen.unwrap_or(UsageOutcome::Rejected), 0),
@@ -277,6 +319,7 @@ impl RequestSpan {
             // O HTTP que começou antes do pedido (sobrou de outro) não pode passar do tempo dele.
             (count.solo, count.solo_us, count.http_calls, count.http_us) = (1, us, request.http_calls, micros(request.http).min(us));
         }
+        let result = (result.0, known_code(result.1));
         self.recorder.add(&mut state, UsageKind::Request, &self.method, request.origin, result, count);
     }
 }
@@ -346,8 +389,9 @@ impl super::host::Hosts {
             let plugins = hosts.enabled().map_err(|e| e.to_string())?.into_iter().map(|id| {
                 let counts: Vec<_> = counts.iter().filter(|(key, _)| key.plugin == id).cloned().collect();
                 let limits = limits.iter().filter(|(plugin, _)| *plugin == id).map(|(_, l)| l.clone()).collect();
-                let down = matches!(hosts.runtime(&id), Some(Runtime::Blocked(_) | Runtime::Crashed(_)));
-                PluginUsage { paused_until: hosts.telemetry.paused(&id, None), ..summarize(&id, &counts, limits, down, now) }
+                let (mut live, paused_until) = hosts.telemetry.live(&id);
+                live.down = matches!(hosts.runtime(&id), Some(Runtime::Blocked(_) | Runtime::Crashed(_)));
+                PluginUsage { paused_until, ..summarize(&id, &counts, limits, &live, now) }
             });
             Ok(PluginUsageReport { keep_days, plugins: plugins.collect() })
         })
@@ -434,6 +478,15 @@ fn micros(time: Duration) -> u64 {
     u64::try_from(time.as_micros()).unwrap_or(u64::MAX)
 }
 
+/// O código como vai para a contagem. Quem o escolhe é o plugin, e cada valor novo seria uma linha: só passam os do contrato.
+fn known_code(code: i64) -> i64 {
+    match code {
+        0 | 400 | 404 | 409 | 410 | super::local::NOT_CONFIGURED => code,
+        rpc::METHOD_NOT_FOUND | rpc::INVALID_PARAMS | rpc::INTERNAL | rpc::CLOSED | rpc::TIMEOUT | rpc::BUSY | rpc::REFUSED => code,
+        _ => -1,
+    }
+}
+
 /// O que um erro do protocolo diz sobre o plugin.
 pub(super) fn outcome(e: &RpcError) -> UsageOutcome {
     match e.code {
@@ -467,12 +520,23 @@ fn number(headers: &HeaderMap, name: &str) -> Option<u64> {
     (value.is_finite() && (0.0..1e15).contains(&value)).then_some(value as u64)
 }
 
-/// Instante desde 1970, ou quantos segundos faltam: a ordem de grandeza separa os dois.
+/// Instante desde 1970, em segundos ou milissegundos, ou quantos segundos faltam: a ordem de grandeza separa os três.
 fn instant(value: u64, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
-    match i64::try_from(value).ok()? {
-        at if at > 1_000_000_000 => DateTime::from_timestamp(at, 0),
-        secs => Some(now + chrono::Duration::seconds(secs)),
+    let at = match i64::try_from(value).ok()? {
+        at if at > 100_000_000_000 => DateTime::from_timestamp_millis(at)?,
+        at if at > 1_000_000_000 => DateTime::from_timestamp(at, 0)?,
+        secs => now + chrono::Duration::seconds(secs),
+    };
+    (at - now <= chrono::Duration::days(MAX_RESET_DAYS)).then_some(at)
+}
+
+/// O grupo do limite. O nome vem do serviço: o que parece um endereço fica de fora.
+fn resource_of(names: &RateLimit, headers: &HeaderMap) -> String {
+    let named = names.resource.as_deref().and_then(|name| headers.get(name)?.to_str().ok()).unwrap_or_default();
+    if named.contains("//") {
+        return String::new();
     }
+    named.chars().filter(|c| c.is_ascii_alphanumeric() || "-_. ".contains(*c)).take(60).collect()
 }
 
 /// Quando dá para pedir de novo depois de um limite esgotado: o `Retry-After` do serviço, a renovação ou uma espera curta.
@@ -487,9 +551,7 @@ fn read_limit(host: &str, names: &RateLimit, headers: &HeaderMap, now: DateTime<
     let limit = number(headers, &names.limit).filter(|n| *n > 0)?;
     let remaining = number(headers, &names.remaining)?.min(limit);
     let reset_at = names.reset.as_deref().and_then(|name| instant(number(headers, name)?, now));
-    let named = names.resource.as_deref().and_then(|name| headers.get(name)?.to_str().ok()).unwrap_or_default();
-    let resource = named.chars().filter(|c| c.is_ascii_alphanumeric() || "-_./ ".contains(*c)).take(60).collect();
-    Some(PluginLimit { host: host.to_owned(), resource, limit, remaining, reset_at, seen_at: now })
+    Some(PluginLimit { host: host.to_owned(), resource: resource_of(names, headers), limit, remaining, reset_at, seen_at: now })
 }
 
 #[cfg(test)]
@@ -583,30 +645,65 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn o_limite_esgotado_pausa_o_metodo_ate_renovar() {
+    async fn a_pausa_e_do_limite_e_vale_para_todo_metodo_que_o_gasta() {
         let r = recorder();
         let soon = (Utc::now().timestamp() + 600).to_string();
-        let empty = headers(&[("x-limit", "50"), ("x-left", "0"), ("x-reset", &soon)]);
-        let paused = |method: &str| r.telemetry.paused("p", Some(method)).map(|at| (at - Utc::now()).num_seconds());
-        let views = r.request("pulls/view");
-        r.pace(UsageOutcome::Ok, Some(&names()), &empty);
-        assert!(paused("pulls/view").is_some_and(|s| (590..=600).contains(&s)));
-        assert_eq!(paused("pulls/list"), None, "outro método pode ter outro limite");
-        // Com dois métodos abertos, uma resposta sem recusa não diz de qual foi.
-        let lists = r.request("pulls/list");
-        r.pace(UsageOutcome::Ok, Some(&names()), &empty);
-        assert_eq!(paused("pulls/list"), None);
-        r.pace(UsageOutcome::RateLimited, None, &headers(&[("retry-after", "30")]));
-        assert!(paused("pulls/list").is_some_and(|s| s <= 30) && paused("pulls/view").is_some_and(|s| s <= 30));
-        drop(views);
-        r.pace(UsageOutcome::Ok, Some(&names()), &headers(&[("x-limit", "50"), ("x-left", "49")]));
-        assert_eq!((paused("pulls/list"), paused("pulls/view").is_some()), (None, true), "o que deu certo volta");
-        // O serviço não diz quando, ou diz algo absurdo: espera curta, e nunca mais de uma hora.
-        r.pace(UsageOutcome::RateLimited, None, &HeaderMap::new());
-        assert!(paused("pulls/list").is_some_and(|s| (55..=60).contains(&s)));
-        r.pace(UsageOutcome::RateLimited, None, &headers(&[("retry-after", "999999")]));
-        assert!(paused("pulls/list").is_some_and(|s| s <= 3600));
-        drop(lists);
+        let answer = |group: &str, left: &str| headers(&[("x-limit", "50"), ("x-left", left), ("x-reset", &soon), ("x-group", group)]);
+        let ask = |origin, method: &str, group: &str, left: &str| {
+            let request = av_core::origin::sync_scope(origin, || r.request(method));
+            r.pace("a.com", UsageOutcome::Ok, Some(&names()), &answer(group, left));
+            request.finish(&Ok(Value::Null));
+        };
+        let paused = |method: &str| r.telemetry.paused("p", |m| m == method).map(|at| (at - Utc::now()).num_seconds());
+        let shown = || r.telemetry.live("p").1.is_some();
+        ask(UsageOrigin::Watch, "pulls/list", "graphql", "9");
+        ask(UsageOrigin::Watch, "work_items/list", "core", "9");
+        // Quem esgota é um agent, com outro método: a vigia que gasta o mesmo limite para, e a do outro limite segue.
+        ask(UsageOrigin::Agent, "tools/call", "graphql", "0");
+        assert!(paused("pulls/list").is_some_and(|s| (590..=600).contains(&s)));
+        assert_eq!(paused("work_items/list"), None);
+        assert!(shown());
+        ask(UsageOrigin::App, "tools/call", "graphql", "49");
+        assert_eq!((paused("pulls/list"), shown()), (None, false), "o pedido que deu certo encerra a pausa");
+        // Um limite que nenhuma consulta automática gasta não é anunciado como pausa delas.
+        ask(UsageOrigin::Agent, "tools/call", "search", "0");
+        assert!(paused("tools/call").is_some() && !shown());
+    }
+
+    #[test]
+    fn a_hora_de_voltar_vem_do_servico_com_um_teto() {
+        let now = Utc::now();
+        let wait = |list: &[(&'static str, &str)]| (renews_at(Some(&names()), &headers(list), now) - now).num_seconds();
+        assert_eq!((wait(&[("retry-after", "30")]), wait(&[]), wait(&[("retry-after", "999999")])), (30, 60, 3600));
+        let millis = (now.timestamp_millis() + 90_000).to_string();
+        assert!((88..=90).contains(&wait(&[("x-reset", &millis)])), "em milissegundos");
+        assert_eq!(instant(u64::MAX / 2, now), None);
+        assert_eq!(instant(40 * 86_400, now), None, "longe demais para ser a renovação");
+    }
+
+    /// O GraphQL do GitHub responde 200 com o limite esgotado, e o plugin conta como um erro qualquer.
+    #[tokio::test]
+    async fn sem_nada_sobrando_a_falha_do_pedido_e_o_limite() {
+        let r = recorder();
+        let empty = headers(&[("x-limit", "50"), ("x-left", "0")]);
+        for reply in [Err(RpcError::new(1, "API rate limit exceeded")), Ok(Value::Null)] {
+            let request = r.request("pulls/list");
+            r.http().finish("a.com", UsageOutcome::Ok, 200);
+            r.pace("a.com", UsageOutcome::Ok, Some(&names()), &empty);
+            request.finish(&reply);
+        }
+        let asked: Vec<_> = rows(&r).into_iter().filter(|(k, _)| k.kind == Asked).map(|(k, _)| (k.outcome, k.code)).collect();
+        assert!(asked.contains(&(UsageOutcome::RateLimited, -1)) && asked.contains(&(UsageOutcome::Ok, 0)), "o último que coube deu certo: {asked:?}");
+    }
+
+    #[tokio::test]
+    async fn codigo_que_o_plugin_inventa_nao_cria_uma_linha_por_pedido() {
+        let r = recorder();
+        for code in 1000..1050 {
+            r.request("x").finish(&Err(RpcError::new(code, "")));
+        }
+        let rows = rows(&r);
+        assert_eq!((rows.len(), rows[0].0.code, rows[0].1.calls), (1, -1, 50));
     }
 
     #[test]
@@ -629,6 +726,7 @@ mod tests {
         let got = read(&[("x-limit", "5000"), ("x-left", "340.5"), ("x-reset", &at.to_string()), ("x-group", "core<b>")]).unwrap();
         assert_eq!((got.limit, got.remaining, got.resource.as_str(), got.reset_at.unwrap().timestamp()), (5000, 340, "coreb", at));
         assert_eq!(read(&[("x-limit", "10"), ("x-left", "3"), ("x-reset", "60")]).unwrap().reset_at, Some(now + chrono::Duration::seconds(60)));
+        assert_eq!(read(&[("x-limit", "10"), ("x-left", "3"), ("x-group", "https://api.empresa.com/repos/x")]).unwrap().resource, "");
         assert_eq!(read(&[("x-limit", "10")]), None);
         assert_eq!(read(&[("x-limit", "0"), ("x-left", "x")]), None);
     }

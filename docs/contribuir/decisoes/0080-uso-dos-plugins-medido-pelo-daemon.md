@@ -32,10 +32,11 @@ não mudam, e um plugin que ainda não existe já nasce medido.
   mesmo domínio volta a responder.
 - **O limite da API vem dos cabeçalhos que o manifesto indica** (`[rate_limit]`), porque o nome muda de um serviço para outro. O
   daemon os lê e não os repassa ao plugin.
-- **Limite esgotado pausa as consultas automáticas** (vigias, sincronização e bots) do mesmo método até ele renovar. Elas
-  gastariam pedidos que já se sabe que falham. Um pedido com alguém esperando segue, e o que der certo encerra a pausa. A
-  regra fica no pedido ao plugin, e não em cada vigia: uma vigia nova já nasce com ela. A pausa vale para todos os servidores
-  do plugin naquele método, porque o pedido ainda não diz qual será usado.
+- **Limite esgotado pausa as consultas automáticas** (vigias, sincronização e bots) até ele renovar. Elas gastariam pedidos que
+  já se sabe que falham. Um pedido com alguém esperando segue, e o que der certo encerra a pausa. O que pausa é o limite (o
+  domínio e o grupo que o serviço informa), e não o método que o esgotou: o daemon aprende com as respostas quais métodos gastam
+  cada um, e um agent que esgota o limite também segura as vigias que o dividem. A regra fica no pedido ao plugin, e não em cada
+  vigia: uma vigia nova já nasce com ela. Depois de reiniciar, o primeiro pedido de cada método ensina de novo.
 - **O usuário escolhe por quantos dias guardar.** O padrão é 30, e 0 desliga e apaga.
 
 ### As ferramentas dos agents
@@ -59,7 +60,9 @@ credenciais e deixa nome de conexão, projeto e servidor da empresa. O diagnóst
 
 - O que um plugin de fora faz com a rede do próprio sandbox (`permissions.network`) não aparece.
 - Uma medida largada no meio conta como cancelada, com o tempo até ali.
-- No GraphQL, o GitHub responde 200 com o limite esgotado. Esse caso aparece pelo cabeçalho (restam 0), e não como falha.
+- No GraphQL, o GitHub responde 200 com o limite esgotado. Se o cabeçalho diz que não sobrou nada e o pedido ao plugin falhou,
+  a causa contada é o limite. O HTTP, sozinho, conta como certo.
+- O código de erro só é guardado se for do contrato do protocolo. Os outros viram um valor só: quem os escolhe é o plugin.
 - Os oficiais rodam dentro do daemon, sem processo próprio: consumo de CPU e memória por plugin fica de fora.
 - O manifesto recusa campos desconhecidos. Um plugin de fora que use `[rate_limit]` não abre numa versão anterior a esta.
 

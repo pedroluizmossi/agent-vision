@@ -163,6 +163,7 @@ Um plugin em **Atenção** também aparece na lista de problemas da aba **Sistem
 Quando o limite da API acaba, as consultas automáticas param até ele renovar, e o cartão mostra a hora da volta. São as vigias
 de pull requests e de itens, a sincronização e os gatilhos dos bots. Telas, agents e workflows continuam pedindo, e o primeiro
 pedido que der certo encerra a pausa. Se o serviço não disser quando renova, a pausa é de um minuto.
+Se ele tiver limites separados, só param as consultas que gastam o que acabou.
 
 O estado volta a **Funcionando** sozinho assim que o mesmo serviço responde. Um item que não existe ou um conflito não conta
 como falha. O limite da API só aparece quando o serviço o informa.

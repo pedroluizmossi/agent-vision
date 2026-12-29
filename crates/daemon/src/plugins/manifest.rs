@@ -94,8 +94,10 @@ fn check_rate_limit(raw: RateLimit) -> Result<RateLimit, String> {
     let valid = |n: &&String| !n.is_empty() && n.len() <= 64 && n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
     // Um cabeçalho de identidade não é um limite, e o valor dele iria para o banco.
     let private = |n: &&String| n.contains("cookie") || n.contains("auth") || n.contains("token");
-    if names.iter().flatten().any(|n| !valid(n) || private(n)) {
-        return Err("`rate_limit` aceita nomes de cabeçalho em minúsculas, como `x-ratelimit-limit`".into());
+    // O valor vai para o banco: só um cabeçalho que fala de limite, e nunca `location` ou `link`.
+    let about = |n: &&String| n.contains("limit") || n.contains("quota");
+    if names.iter().flatten().any(|n| !valid(n) || private(n) || !about(n)) {
+        return Err("`rate_limit` aceita nomes de cabeçalho em minúsculas que falem de limite, como `x-ratelimit-limit`".into());
     }
     Ok(raw)
 }

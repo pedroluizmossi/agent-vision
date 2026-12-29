@@ -67,6 +67,7 @@ impl Store {
                 limit.execute(params![plugin, l.host, l.resource, serde_json::to_string(l)?])?;
             }
             tx.execute("DELETE FROM plugin_usage WHERE hour < ?1", [keep_from])?;
+            tx.execute("DELETE FROM plugin_limits WHERE unixepoch(json_extract(data, '$.seen_at')) < ?1", [keep_from.saturating_mul(3600)])?;
         }
         Ok(tx.commit()?)
     }
@@ -138,6 +139,10 @@ mod tests {
         assert_eq!(rows, [(key(0, "x"), UsageCount { calls: 5, total_us: 20, max_us: 7, last_ms: 9, ..Default::default() })]);
         assert_eq!((store.plugin_usage(None, 0).unwrap().len(), store.plugin_usage(None, 101).unwrap().len()), (2, 0));
         assert_eq!(store.plugin_limits().unwrap()[0].1.remaining, 3);
+        store.add_plugin_usage(&[], &[], crate::plugin_usage::hour_of(Utc::now()) - 1).unwrap();
+        assert_eq!(store.plugin_limits().unwrap().len(), 1, "visto agora");
+        store.add_plugin_usage(&[(key(i64::MAX / 3600 - 1, "x"), count(1, 1, 1))], &[], crate::plugin_usage::hour_of(Utc::now()) + 2).unwrap();
+        assert!(store.plugin_limits().unwrap().is_empty(), "o limite segue a retenção");
         store.clear_plugin_usage().unwrap();
         assert!(store.plugin_usage(None, 0).unwrap().is_empty() && store.plugin_limits().unwrap().is_empty());
     }

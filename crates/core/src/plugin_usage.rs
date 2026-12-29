@@ -21,7 +21,7 @@ pub const SUMMARY_HOURS: i64 = 24;
 const UNSTABLE_CRASHES: u64 = 3;
 /// Um limite que renova antes disto não é motivo de atenção: passa sozinho.
 const LONG_WINDOW_MINUTES: i64 = 5;
-/// Depois disto, um limite que tinha acabado já renovou, mesmo sem ninguém ter pedido de novo.
+/// Sem saber quando o limite renova (o daemon reiniciou), depois disto ele já renovou, mesmo sem ninguém ter pedido de novo.
 const RENEWED_MS: i64 = 60 * 60 * 1000;
 /// O protocolo do processo, que ninguém pediu.
 const LIFECYCLE: [&str; 2] = ["initialize", "shutdown"];
@@ -321,16 +321,26 @@ fn sorted<K: Copy + Ord>(counts: BTreeMap<K, u64>) -> Vec<(K, u64)> {
     list
 }
 
-/// O último resultado de um grupo, se foi uma falha. Quem desistiu não diz nada sobre o plugin.
-fn failing<'a>(rows: impl Iterator<Item = &'a (UsageKey, UsageCount)>, now: DateTime<Utc>) -> Option<&'a (UsageKey, UsageCount)> {
+/// O que o daemon sabe agora e não está nas contagens.
+#[derive(Debug, Default)]
+pub struct Live {
+    /// O hospedeiro desistiu do plugin.
+    pub down: bool,
+    /// Quando renova o limite que acabou, por domínio.
+    pub renews: BTreeMap<String, DateTime<Utc>>,
+}
+
+/// O último resultado de um grupo, se foi uma falha que ainda vale. Quem desistiu não diz nada sobre o plugin.
+fn failing<'a>(rows: impl Iterator<Item = &'a (UsageKey, UsageCount)>, renews: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Option<&'a (UsageKey, UsageCount)> {
+    let renewed = |count: &UsageCount| renews.map_or(now.timestamp_millis() - count.last_ms > RENEWED_MS, |at| at <= now);
     rows.filter(|(key, _)| !matches!(key.outcome, UsageOutcome::Canceled | UsageOutcome::NotReady))
         // No mesmo milissegundo, vale o que deu certo.
         .max_by_key(|(key, count)| (count.last_ms, !key.outcome.is_failure()))
-        .filter(|(key, count)| key.outcome.is_failure() && !(key.outcome == UsageOutcome::RateLimited && now.timestamp_millis() - count.last_ms > RENEWED_MS))
+        .filter(|(key, count)| key.outcome.is_failure() && !(key.outcome == UsageOutcome::RateLimited && renewed(count)))
 }
 
-/// Resume as contagens de um plugin. `down`: o hospedeiro desistiu dele.
-pub fn summarize(plugin: &str, rows: &[(UsageKey, UsageCount)], limits: Vec<PluginLimit>, down: bool, now: DateTime<Utc>) -> PluginUsage {
+/// Resume as contagens de um plugin.
+pub fn summarize(plugin: &str, rows: &[(UsageKey, UsageCount)], limits: Vec<PluginLimit>, live: &Live, now: DateTime<Utc>) -> PluginUsage {
     let asked = |key: &UsageKey| key.kind == UsageKind::Request && !LIFECYCLE.contains(&key.name.as_str());
     let (mut origins, mut failures) = (BTreeMap::new(), BTreeMap::new());
     let (mut requests, mut http_requests, mut crashes) = (0, 0, 0);
@@ -353,8 +363,12 @@ pub fn summarize(plugin: &str, rows: &[(UsageKey, UsageCount)], limits: Vec<Plug
 
     // Cada domínio responde por si: o login de um servidor da empresa não se resolve com o do site público.
     let hosts: std::collections::BTreeSet<_> = rows.iter().filter(|(k, _)| k.kind == UsageKind::Http).map(|(k, _)| &k.name).collect();
-    let mut open: Vec<_> = hosts.into_iter().filter_map(|host| failing(rows.iter().filter(|(k, _)| k.kind == UsageKind::Http && k.name == *host), now)).collect();
-    open.extend(failing(rows.iter().filter(|(k, _)| asked(k)), now));
+    // Um domínio não liberado não tem nome, e nenhum sucesso cairia no grupo dele: vale o de qualquer outro domínio.
+    let of = |(key, _): &&(UsageKey, UsageCount), host: &str| {
+        key.kind == UsageKind::Http && (key.name == host || host.is_empty() && key.outcome == UsageOutcome::Ok)
+    };
+    let mut open: Vec<_> = hosts.into_iter().filter_map(|host| failing(rows.iter().filter(|row| of(row, host)), live.renews.get(host).copied(), now)).collect();
+    open.extend(failing(rows.iter().filter(|(k, _)| asked(k)), live.renews.values().max().copied(), now));
     let worst = open.into_iter().min_by_key(|(key, count)| (key.outcome.priority(), key.kind != UsageKind::Http, -count.last_ms));
     let problem = worst
         .map(|(key, count)| PluginProblem::Failing {
@@ -369,7 +383,7 @@ pub fn summarize(plugin: &str, rows: &[(UsageKey, UsageCount)], limits: Vec<Plug
     let missing = rows.iter().filter(|(k, _)| asked(k) && k.outcome != UsageOutcome::Canceled).max_by_key(|(_, c)| c.last_ms)
         .is_some_and(|(k, _)| k.outcome == UsageOutcome::NotReady);
     let health = match () {
-        () if down => PluginHealth::Stopped,
+        () if live.down => PluginHealth::Stopped,
         () if problem.is_some() => PluginHealth::Attention,
         () if requests == 0 && http_requests == 0 => PluginHealth::Unused,
         () if missing => PluginHealth::NotReady,
@@ -411,7 +425,7 @@ mod tests {
     }
 
     fn health(rows: &[(UsageKey, UsageCount)]) -> PluginUsage {
-        summarize("p", rows, Vec::new(), false, now())
+        summarize("p", rows, Vec::new(), &Live::default(), now())
     }
 
     #[test]
@@ -432,7 +446,7 @@ mod tests {
         assert_eq!(health(&rows[1..]).health, PluginHealth::NotReady, "não instalado não é funcionando");
         assert_eq!((out.health, out.requests, out.failures.len()), (PluginHealth::Ok, 5, 0));
         assert_eq!(health(&[row(Request, "initialize", Fine, 1, 1), row(Life, LIFE_START, Fine, 1, 1)]).health, PluginHealth::Unused);
-        assert_eq!(summarize("p", &[], Vec::new(), true, now()).health, PluginHealth::Stopped);
+        assert_eq!(summarize("p", &[], Vec::new(), &Live { down: true, ..Default::default() }, now()).health, PluginHealth::Stopped);
     }
 
     #[test]
@@ -445,7 +459,7 @@ mod tests {
 
     #[test]
     fn limite_baixo_so_quando_a_renovacao_demora() {
-        let with = |l: PluginLimit| summarize("p", &[row(Http, "api", Fine, 1, 1)], vec![limit(4000, 5000, 40), l], false, now());
+        let with = |l: PluginLimit| summarize("p", &[row(Http, "api", Fine, 1, 1)], vec![limit(4000, 5000, 40), l], &Live::default(), now());
         assert!(matches!(with(limit(340, 5000, 40)).problem, Some(PluginProblem::LimitLow { limit }) if limit.remaining == 340));
         assert_eq!(with(limit(1, 30, 1)).health, PluginHealth::Ok, "renova em um minuto");
         assert_eq!(with(limit(0, 5000, -1)).limits.len(), 1, "o que já renovou sai");
@@ -456,6 +470,20 @@ mod tests {
     fn o_limite_que_acabou_ha_mais_de_uma_hora_ja_renovou() {
         assert_eq!(health(&[row(Http, "a", UsageOutcome::RateLimited, 1, 50)]).health, PluginHealth::Attention);
         assert_eq!(health(&[row(Http, "a", UsageOutcome::RateLimited, 1, 70)]).health, PluginHealth::Ok);
+        // O serviço disse quando: a hora dele vale mais que a regra geral.
+        let known = |ago, minutes: i64| {
+            let live = Live { renews: [("a".to_owned(), now() + Duration::minutes(minutes))].into(), ..Default::default() };
+            summarize("p", &[row(Http, "a", UsageOutcome::RateLimited, 1, ago), row(Request, "x", UsageOutcome::RateLimited, 1, ago)], Vec::new(), &live, now()).health
+        };
+        assert_eq!((known(5, -4), known(70, 10)), (PluginHealth::Ok, PluginHealth::Attention));
+    }
+
+    #[test]
+    fn o_dominio_recusado_deixa_de_ser_problema_quando_outro_pedido_passa() {
+        let refused = row(Http, "", UsageOutcome::Refused, 1, 10);
+        assert!(matches!(health(std::slice::from_ref(&refused)).problem, Some(PluginProblem::Failing { outcome: UsageOutcome::Refused, host: None, .. })));
+        assert_eq!(health(&[refused.clone(), row(Http, "a.com", Fine, 1, 2)]).health, PluginHealth::Ok);
+        assert_eq!(health(&[refused, row(Http, "a.com", Fine, 1, 20)]).health, PluginHealth::Attention);
     }
 
     #[test]
