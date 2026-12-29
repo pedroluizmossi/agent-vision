@@ -18,7 +18,9 @@ use serde_json::{Map, Value, json};
 
 use super::embedded::Embedded;
 use super::rpc::{INTERNAL, INVALID_PARAMS, METHOD_NOT_FOUND, REFUSED, RpcError};
-use crate::mcp_client::{Auth, BodyError, Endpoint, McpClient, McpError, read_body};
+use crate::mcp_client::{Auth, BodyError, Endpoint, ErrorKind, McpClient, McpError, read_body};
+use av_core::plugin_usage::UsageOutcome;
+
 use crate::tool_sources::{CALL_TIMEOUT, CatalogCache, LIST_TIMEOUT};
 
 /// O código do contrato para "falta configurar" (`codes::NOT_CONFIGURED` do SDK).
@@ -122,7 +124,8 @@ impl Local {
         let endpoint = || Endpoint { url: format!("{}/mcp", server.url), auth: Auth::Bearer(server.token.clone()), label: format!("o {name} ({})", server.url) };
         let key = format!("{}\n{}", embedded.manifest.id, server.url);
         let refused = |e: McpError| match e.status {
-            Some(401 | 403) => RpcError::new(INTERNAL, format!("o {name} recusou o login: rode `{}` de novo", embedded.official.cli.login)),
+            Some(401 | 403) => RpcError::new(INTERNAL, format!("o {name} recusou o login: rode `{}` de novo", embedded.official.cli.login)).because(UsageOutcome::Login),
+            _ if e.kind == ErrorKind::Transport => RpcError::new(INTERNAL, e.message).because(UsageOutcome::Network),
             _ => RpcError::new(INTERNAL, e.message),
         };
         match method {
@@ -132,7 +135,7 @@ impl Local {
                 let limit = limit(LIST_TIMEOUT);
                 let endpoint = endpoint();
                 let listed = tokio::time::timeout(limit, self.catalogs.catalog(&self.mcp, &key, &endpoint)).await;
-                let (_, catalog) = listed.map_err(|_| RpcError::new(INTERNAL, format!("o {name} não respondeu a tempo")))?.map_err(refused)?;
+                let (_, catalog) = listed.map_err(|_| RpcError::new(INTERNAL, format!("o {name} não respondeu a tempo")).because(UsageOutcome::Timeout))?.map_err(refused)?;
                 Ok(json!({ "tools": catalog.tools, "instructions": catalog.instructions }))
             }
             "server/call" => self.catalogs.call(&self.mcp, &key, &endpoint(), &params.name, &params.arguments).await.map_err(refused),
@@ -147,7 +150,10 @@ impl Local {
         let failed = |why: &str| RpcError::new(INTERNAL, format!("{why} {name} ({})", server.url));
         let request = self.http.get(format!("{}{path}", server.url)).bearer_auth(&server.token).timeout(REQUEST_TIMEOUT);
         // Sem o texto do reqwest, que traz o endereço inteiro do pedido.
-        let mut reply = request.send().await.map_err(|e| failed(if e.is_timeout() { "sem resposta a tempo do" } else { "não deu para falar com o" }))?;
+        let mut reply = request.send().await.map_err(|e| match e.is_timeout() {
+            true => failed("sem resposta a tempo do").because(UsageOutcome::Timeout),
+            false => failed("não deu para falar com o").because(UsageOutcome::Network),
+        })?;
         let status = reply.status().as_u16();
         let body = read_body(&mut reply, MAX_RESPONSE_BYTES).await.map_err(|e| match e {
             BodyError::TooLarge => failed("resposta grande demais do"),

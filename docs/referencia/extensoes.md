@@ -188,7 +188,9 @@ A agenda mantém o processo ativo. O primeiro disparo é futuro. A mensagem `sch
 
 `GET /api/plugins/{id}/diagnostics` exige o token mestre. Traz a negociação da sessão em `protocol`, o próximo horário em `next`, os contadores `pending` e `dropped` e as 50 últimas tentativas de agenda em `history`. Cada uma tem `at`, `finished`, `delivery_id` e `status` (`ok` confirmado, `retry` pendente, `sent` enviado sem confirmação).
 
-`methods` agrupa pedidos do daemon por método, desde a inicialização do daemon. Cada grupo traz `count`, `errors`, `total_us` e `max_us`. No Linux, `usage` estima RSS em bytes e CPU acumulada em milissegundos lendo o processo do sandbox e até 255 descendentes vivos em `/proc`. Memória compartilhada pode contar mais de uma vez. Com o processo parado, versão e consumo são nulos. Dados de pedidos e credenciais ficam fora do diagnóstico.
+`methods` agrupa os pedidos do daemon por método, `http` os pedidos do plugin para fora por domínio (vazio: não liberado; `server` e `cli`: o serviço local de um oficial) e `versions` os pedidos por versão do plugin. Cobrem os [dias guardados](../guias/plugins.md#saber-se-o-plugin-está-funcionando). Cada grupo traz `count`, `errors`, `canceled`, `total_us` e `max_us`. Em `methods`, `solo` é quantos pedidos o plugin atendeu sem outro ao mesmo tempo, e `solo_us`, `http_calls` e `http_us` são o tempo deles, os HTTP que causaram e a espera por eles. `life` conta `start`, `crash` e `start_failed`.
+
+No Linux, `usage` estima RSS em bytes e CPU acumulada em milissegundos lendo o processo do sandbox e até 255 descendentes vivos em `/proc`. Memória compartilhada pode contar mais de uma vez. Com o processo parado, versão e consumo são nulos. Dados de pedidos e credenciais ficam fora do diagnóstico.
 
 ## Itens
 

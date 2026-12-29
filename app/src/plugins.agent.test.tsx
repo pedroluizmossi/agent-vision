@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
-import { ApiError, api, type PluginInfo, type PluginManifest, type PluginPanelData } from "@/api";
+import { ApiError, api, type PluginInfo, type PluginManifest, type PluginPanelData, type PluginUsage } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults } from "@/test/fixtures";
 
@@ -487,7 +487,10 @@ test("consulta o histórico e configura cron e acesso sem preset", async () => {
     protocol: { version: "1.1", capabilities: ["schedule_ack"] },
     pending: 2, dropped: 0, next: null, usage: { cpu_ms: 9, rss_bytes: 1048576 },
     history: [{ at: "2026-12-13T09:00:00Z", finished: "2026-12-13T09:00:01Z", status: "ok", delivery_id: "teste" }],
-    methods: { schedule: { count: 1, errors: 0, total_us: 2500, max_us: 2500 } },
+    methods: { schedule: { count: 1, errors: 0, total_us: 2500, max_us: 2500, solo: 2, solo_us: 4000, http_calls: 5, http_us: 3000 } },
+    http: { "api.exemplo.com": { count: 5, errors: 1, total_us: 3000, max_us: 900 }, "": { count: 1, errors: 1, total_us: 1, max_us: 1 } },
+    versions: { "0.1.0": { count: 1, errors: 0, total_us: 1, max_us: 1 } },
+    life: { start: 3, crash: 1 },
   });
   const save = vi.spyOn(api, "setPluginExtensions").mockImplementation(async (_, value) => value);
   const view = within(await openPlugins());
@@ -495,6 +498,11 @@ test("consulta o histórico e configura cron e acesso sem preset", async () => {
   fireEvent.click(await view.findByText("Diagnóstico e histórico"));
   expect(await view.findByText("schedule")).toBeTruthy();
   expect(view.getByText(/Confirmada/)).toBeTruthy();
+  const row = (name: string) => view.getByRole("rowheader", { name }).closest("tr")!.textContent;
+  expect(row("schedule")).toMatch(/^schedule10[\d,]+[\d,]+2,575%$/);
+  expect(row("não liberado")).toContain("11");
+  expect(view.getByText("Subiu: 3 · Caiu: 1")).toBeTruthy();
+  expect(view.queryByText("Versão")).toBeNull();
   fireEvent.change(view.getByLabelText(/Cron \(UTC/), { target: { value: "0 10 * * *" } });
   fireEvent.click(view.getByRole("switch", { name: /Oferecer ferramentas/ }));
   fireEvent.click(view.getByText("Revisar alterações"));
@@ -802,4 +810,40 @@ test("o plugin só recebe o vínculo com o cofre após a revisão", async () => 
   await waitFor(() => expect(save).toHaveBeenCalledWith("workflow", expect.objectContaining({
     credentials: { api: { from: "vault", name: "jira" } },
   })));
+});
+
+const usage = {
+  plugin: "workflow", health: "ok", problem: null, limits: [], requests: 0, http_requests: 0, origins: [], failures: [], crashes: 0,
+} satisfies PluginUsage;
+
+test("o cartão diz como o plugin está, por quê e quanto resta do limite", async () => {
+  setupDaemon();
+  vi.spyOn(api, "plugins").mockResolvedValue([enabled]);
+  const limit = { host: "api.exemplo.com", resource: "core", limit: 5000, remaining: 340, reset_at: "2026-12-29T15:20:00Z", seen_at: "2026-12-29T15:00:00Z" };
+  const at = new Date(Date.now() - 5 * 60_000).toISOString();
+  vi.spyOn(api, "pluginUsage").mockResolvedValue({ keep_days: 30, plugins: [{
+    ...usage, health: "attention", problem: { kind: "failing", outcome: "login", host: "api.exemplo.com", at }, limits: [limit],
+    requests: 1204, origins: [{ origin: "sync", calls: 855 }, { origin: "app", calls: 349 }],
+    failures: [{ outcome: "login", calls: 3 }, { outcome: "network", calls: 1 }],
+  }] });
+  const view = within(await openPlugins());
+  const health = within(await view.findByRole("group", { name: "Estado do plugin" }));
+  expect(health.getByText("Atenção")).toBeTruthy();
+  expect(health.getByText(/^O login não existe ou foi recusado\. .*\(api\.exemplo\.com, há 5 min/)).toBeTruthy();
+  expect(health.getByText(/^Limite da API: restam 340 de 5\.000, renova às/)).toBeTruthy();
+  expect(health.getByText("Pedidos nas últimas 24 horas: 1.204 · 71% de sincronização de itens")).toBeTruthy();
+  expect(health.getByText("Falhas: login (3), rede (1)")).toBeTruthy();
+});
+
+test("desligar a medição tira o estado do cartão", async () => {
+  setupDaemon();
+  vi.spyOn(api, "plugins").mockResolvedValue([enabled]);
+  vi.spyOn(api, "pluginUsage").mockResolvedValue({ keep_days: 30, plugins: [usage] });
+  const save = vi.spyOn(api, "setPluginUsageDays").mockResolvedValue({ keep_days: 0, plugins: [usage] });
+  const view = within(await openPlugins());
+  expect(await view.findByText("Funcionando")).toBeTruthy();
+  fireEvent.click(view.getByRole("combobox", { name: "Guardar o uso dos plugins por" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Desligado" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(0));
+  await waitFor(() => expect(view.queryByRole("group", { name: "Estado do plugin" })).toBeNull());
 });

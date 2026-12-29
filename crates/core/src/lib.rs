@@ -43,6 +43,7 @@ pub mod orchestration_profiles;
 pub mod panels;
 pub mod paths;
 pub mod process;
+pub mod plugin_usage;
 pub mod providers;
 pub mod questions;
 pub mod schedules;

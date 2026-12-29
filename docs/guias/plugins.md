@@ -140,6 +140,30 @@ A seção Plugins mostra, para cada plugin ligado:
 A seção também mostra o estado do sandbox: a ferramenta e a versão (no Linux, o bubblewrap, que
 [`AV_BWRAP_BIN`](../referencia/ambiente.md) troca) ou por que ele está indisponível. No Windows a seção mostra o aviso de execução sem isolamento.
 
+### Saber se o plugin está funcionando
+
+O cartão de cada plugin ligado, em **Plugins** e em **Integrações**, resume as últimas 24 horas. Por exemplo:
+
+> **Atenção**
+> O login não existe ou foi recusado. Entre de novo e teste a conexão. (github.com, há 5 min)
+> Limite da API: restam 340 de 5.000, renova às 15:20
+> Pedidos nas últimas 24 horas: 1.204 · 71% de sincronização de itens
+> Falhas: login (3), rede (1)
+
+| Estado | O que quer dizer |
+| ------ | ---------------- |
+| Funcionando | O último pedido a cada serviço deu certo. |
+| Atenção | O último pedido falhou, o limite da API está quase no fim ou o plugin caiu três vezes ou mais. O motivo vem embaixo. |
+| Parado | O plugin está bloqueado ou desistiu depois de cair. |
+| Sem uso | Ninguém pediu nada a ele nas últimas 24 horas. |
+
+O estado volta a **Funcionando** sozinho assim que o mesmo serviço responde. Um item que não existe ou um conflito não conta
+como falha. O limite da API só aparece quando o serviço o informa.
+
+O agent-vision mede o que passa por ele. O que um plugin de fora faz com a própria rede (`permissions.network`) fica de
+fora. As contagens ficam só nesta máquina e não guardam endereço, conteúdo nem texto de erro. Em **Guardar o uso dos plugins
+por**, no fim da seção Plugins, escolha 7, 30 ou 90 dias. **Desligado** para de medir e apaga o que foi guardado.
+
 ## Eventos
 
 Um plugin com `contributes.events` recebe as mudanças das tarefas (criada, mudou de estado, apagada) do
@@ -149,7 +173,7 @@ feed). Ligado pela primeira vez, ele começa do que acontecer dali em diante.
 
 ## Agenda e diagnóstico
 
-Em **Acessos e extensões**, escolha um intervalo em segundos ou uma expressão cron de cinco campos em UTC. Limpe o outro campo. Em **Diagnóstico e histórico**, consulte o próximo disparo, as últimas tentativas, as entregas pendentes, a versão negociada, os tempos por método e o uso de CPU e memória. A atualização ocorre a cada cinco segundos enquanto o painel está aberto.
+Em **Acessos e extensões**, escolha um intervalo em segundos ou uma expressão cron de cinco campos em UTC. Limpe o outro campo. Em **Diagnóstico e histórico**, consulte o próximo disparo, as últimas tentativas, as entregas pendentes, a versão negociada, quantas vezes o plugin subiu e caiu, e os tempos por método, por serviço e por versão do plugin. **HTTP por chamada** e **Espera no serviço** mostram se a demora é do plugin ou do serviço por trás dele. As contagens cobrem os dias guardados. A atualização ocorre a cada cinco segundos enquanto o painel está aberto.
 
 ## Ferramentas para os agents
 

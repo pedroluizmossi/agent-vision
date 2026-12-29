@@ -146,13 +146,7 @@ impl Hosts {
             .unwrap()
             .get(&id)
             .and_then(|h| h.status.borrow().peer.clone());
-        let metrics = self
-            .metrics
-            .lock()
-            .unwrap()
-            .get(&id)
-            .map(|m| json!(*m.lock().unwrap()))
-            .unwrap_or(json!({}));
+        let telemetry = self.telemetry.clone();
         let (m, r) = (self.manager.clone(), self.registry.clone());
         tokio::task::spawn_blocking(move || {
             let plugin = r
@@ -169,10 +163,13 @@ impl Hosts {
                 .as_ref()
                 .and_then(|p| p.pid)
                 .and_then(crate::plugins::protocol::usage);
-            Ok(
-                json!({"methods":metrics,"usage":usage,"protocol":peer.map(|p|p.protocol),
-                "pending":q.pending.len(),"dropped":q.dropped,"next":q.next,"history":q.history}),
-            )
+            let mut out = crate::plugins::telemetry::details(&telemetry, &id).map_err(|e| e.to_string())?;
+            let rest = json!({"usage":usage,"protocol":peer.map(|p|p.protocol),
+                "pending":q.pending.len(),"dropped":q.dropped,"next":q.next,"history":q.history});
+            if let (Value::Object(out), Value::Object(rest)) = (&mut out, rest) {
+                out.extend(rest);
+            }
+            Ok(out)
         })
         .await
         .map_err(|e| e.to_string())?

@@ -18,6 +18,7 @@ import { type PluginInfo, type PluginManifest, type PluginRuntime, type PluginSt
 import { PluginCatalog } from "./PluginCatalog";
 import { PluginConfigForm } from "./PluginConfigForm";
 import { PluginExtensions } from "./PluginExtensions";
+import { PluginHealth, PluginUsageDays } from "./PluginHealth";
 import { cx } from "@/lib/cx";
 import { useSystem } from "@/lib/daemon";
 import { dateTime } from "@/lib/format";
@@ -74,6 +75,7 @@ export function PluginsPanel() {
           ))}
         </ul>
       )}
+      <PluginUsageDays />
     </section>
   );
 }
@@ -169,6 +171,7 @@ function PluginCard({ plugin }: { plugin: PluginInfo }) {
           )}
         </div>
       )}
+      {plugin.status === "enabled" && <PluginHealth id={plugin.id} />}
       {plugin.status === "enabled" && plugin.content_changed && (
         <p className="text-muted-fg flex items-start gap-1.5 text-xs">
           <AlertTriangleIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />

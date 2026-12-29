@@ -70,7 +70,34 @@ struct RawManifest {
     #[serde(default)]
     provides: Option<RawProvides>,
     #[serde(default)]
+    rate_limit: Option<RateLimit>,
+    #[serde(default)]
     permissions: RawPermissions,
+}
+
+/// `[rate_limit]`: em que cabeçalhos da resposta o serviço diz o limite de uso. Quem os lê é o daemon; o plugin não os recebe.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RateLimit {
+    pub limit: String,
+    pub remaining: String,
+    /// Quando renova: o instante em segundos desde 1970, ou quantos segundos faltam.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset: Option<String>,
+    /// O nome do grupo de pedidos que divide o limite.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource: Option<String>,
+}
+
+fn check_rate_limit(raw: RateLimit) -> Result<RateLimit, String> {
+    let names = [Some(&raw.limit), Some(&raw.remaining), raw.reset.as_ref(), raw.resource.as_ref()];
+    let valid = |n: &&String| !n.is_empty() && n.len() <= 64 && n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    // Um cabeçalho de identidade não é um limite, e o valor dele iria para o banco.
+    let private = |n: &&String| n.contains("cookie") || n.contains("auth") || n.contains("token");
+    if names.iter().flatten().any(|n| !valid(n) || private(n)) {
+        return Err("`rate_limit` aceita nomes de cabeçalho em minúsculas, como `x-ratelimit-limit`".into());
+    }
+    Ok(raw)
 }
 
 /// `[provides]`: o provedor que o plugin é, e o que ele atende (`docs/referencia/provedores.md`).
@@ -149,6 +176,8 @@ pub struct Manifest {
     /// O provedor que o plugin é, também quando o manifesto só tem o `contributes.work_items` antigo.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provides: Option<Provides>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rate_limit: Option<RateLimit>,
     pub permissions: Permissions,
     /// Programa do `command[0]` resolvido (links seguidos): o que o hospedeiro executa.
     #[serde(skip)]
@@ -350,6 +379,7 @@ pub fn load_as(dir: &Path, folder: Option<&str>, is_known_scope: &dyn Fn(&str) -
             work_items,
         },
         provides,
+        rate_limit: raw.rate_limit.map(check_rate_limit).transpose()?,
         permissions,
         program,
         settings_schema,
@@ -416,6 +446,7 @@ pub(crate) fn embedded(text: &str, schema: &str) -> Result<Manifest, String> {
         command: raw.command,
         contributes: Contributes { actions: Vec::new(), events: false, tools: raw.contributes.tools, settings: raw.contributes.settings, work_items: None },
         provides,
+        rate_limit: raw.rate_limit.map(check_rate_limit).transpose()?,
         permissions: Permissions { network: false, scopes: Vec::new(), max_autonomy: None },
         program: PathBuf::new(),
         settings_schema: Some(SettingsSchema::parse(schema)?),

@@ -112,6 +112,7 @@ mod local_images;
 mod login;
 mod orchestration_profiles;
 mod panels;
+mod plugin_usage;
 mod presets;
 mod project_clone;
 mod projects;

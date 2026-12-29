@@ -57,7 +57,7 @@ fn app_with_network(
         let body = call.body.as_deref().map(|b| serde_json::from_slice(b).unwrap()).unwrap_or_default();
         let (status, answer) = net(call.method.as_str(), call.url.as_str(), &body);
         log.lock().unwrap().push((call.method.to_string(), call.url.to_string(), body));
-        Box::pin(async move { Ok(plugins::http::Answer { status, body: answer }) })
+        Box::pin(async move { Ok(plugins::http::Answer { status, body: answer, ..Default::default() }) })
     });
     let options = plugins::host::HostOptions { http, login: Some("Bearer teste"), ..Default::default() };
     let app = router_parts(manager.clone(), config, services_for(manager, config), options).0;

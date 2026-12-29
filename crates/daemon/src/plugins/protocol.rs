@@ -1,6 +1,5 @@
 //! Negociação por sessão. Uma resposta antiga sem protocolo mantém a API 1.0.
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 
 pub fn offer() -> Value {
     json!({"version":"1.1","capabilities":["event_ack","schedule_ack","ui_blocks"]})
@@ -27,24 +26,6 @@ pub fn negotiate(reply: &Value) -> Result<Value, String> {
         return Err("versão ou capacidade incompatível no initialize".into());
     }
     Ok(json!({"version":protocol["version"],"capabilities":caps}))
-}
-
-#[derive(Default, serde::Serialize)]
-pub struct Calls {
-    count: u64,
-    errors: u64,
-    total_us: u64,
-    max_us: u64,
-}
-pub type Metrics = std::sync::Arc<std::sync::Mutex<BTreeMap<String, Calls>>>;
-impl Calls {
-    pub fn record(&mut self, elapsed: std::time::Duration, error: bool) {
-        let us = elapsed.as_micros() as u64;
-        self.count += 1;
-        self.errors += u64::from(error);
-        self.total_us += us;
-        self.max_us = self.max_us.max(us);
-    }
 }
 
 /// Soma do supervisor do sandbox e dos descendentes ainda vivos, sem ler argv.

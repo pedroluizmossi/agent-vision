@@ -72,9 +72,27 @@ A leitura é estrita: um campo que o daemon não conhece invalida o manifesto. O
 | `contributes.settings` | não | Arquivo do esquema das configurações, dentro da pasta ([abaixo](#esquema-das-configurações)). |
 | `contributes.work_items` | não | `{ label = "Jira" }`: o plugin é uma fonte de work items ([`work_items/*`](#fonte-de-work-items)), com o id dele como id da fonte e `label` (1 a 40 caracteres, sem controle) como nome na tela. Sobe sob demanda. É a forma curta de `[provides]`. |
 | `provides` | não | O [provedor](provedores.md) que o plugin é: as capacidades que atende (itens, pull requests, CI...) e as regras de endereço. |
+| `rate_limit` | não | Em que cabeçalhos da resposta o serviço informa o limite de uso ([abaixo](#limite-de-uso-do-serviço)). |
 | `permissions.network` | não | No sandbox do Linux, rede ligada ou desligada (padrão desligada). No Windows o AV não restringe a rede. Não existe lista de domínios: o sandbox não teria como aplicar. |
 | `permissions.scopes` | não | Escopos da API que o plugin usa ([abaixo](#escopos)). Escopo desconhecido invalida o manifesto. |
 | `permissions.max_autonomy` | não | `read_only` ou `full` (`edit`, de manifestos antigos, vale `full`): teto da autonomia das tarefas que o plugin cria ou continua. Só vale com `tasks:write` (padrão `read_only`); sem ele, é erro. |
+
+### Limite de uso do serviço
+
+O daemon lê o limite nas respostas de [`http/request`](provedores.md#chamadas-com-o-login-do-usuário) e o mostra no
+[cartão do plugin](../guias/plugins.md#saber-se-o-plugin-está-funcionando). O plugin não recebe esses cabeçalhos.
+
+```toml
+[rate_limit]
+limit = "x-ratelimit-limit"
+remaining = "x-ratelimit-remaining"
+reset = "x-ratelimit-reset"
+resource = "x-ratelimit-resource"
+```
+
+`limit` e `remaining` são obrigatórios. `reset` aceita o instante em segundos desde 1970 ou quantos segundos faltam. `resource`
+separa limites diferentes do mesmo domínio. Os nomes vão em minúsculas, com letras, números e hífen. Versões do agent-vision
+anteriores a esta seção recusam o manifesto que a tem.
 
 ### Escopos
 

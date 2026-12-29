@@ -70,7 +70,7 @@ pub(super) async fn publish_pull(State(s): State<AppState>, Path(id): Path<Uuid>
         }
     };
     let manager = s.manager.clone();
-    match tokio::spawn(async move { manager.publish_task_with(id, body.rebuild, PullText { title: body.title, body: body.body }).await }).await {
+    match tokio::spawn(crate::origin::carry(async move { manager.publish_task_with(id, body.rebuild, PullText { title: body.title, body: body.body }).await })).await {
         Ok(result) => respond(result),
         Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &format!("a publicação falhou: {e}")),
     }

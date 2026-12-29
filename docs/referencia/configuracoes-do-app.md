@@ -354,7 +354,9 @@ pelo app e pela CLI, alcança tudo e não aparece aqui. Ver [Automação pela AP
 ## Plugins
 
 Sem preferências do app: o estado do sandbox dos plugins, a lista dos plugins da pasta do daemon, com o
-estado de cada um e o de execução (rodando, bloqueado ou caiu, com o motivo), a aprovação das permissões ao
+estado de cada um, o de execução (rodando, bloqueado ou caiu, com o motivo) e o
+[resumo das últimas 24 horas](../guias/plugins.md#saber-se-o-plugin-está-funcionando), por quantos dias guardar esse uso
+(**Desligado**, 7, **30** ou 90; opção do daemon), a aprovação das permissões ao
 ligar, o formulário de configurações de cada plugin e os logs (relidos enquanto abertos). Ver
 [Plugins](../guias/plugins.md).
 

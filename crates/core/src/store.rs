@@ -23,6 +23,7 @@ mod events;
 mod filter;
 mod lock;
 pub(crate) mod notes;
+pub(crate) mod plugin_usage;
 mod reports;
 pub(crate) mod schedules;
 mod search;
@@ -353,6 +354,7 @@ impl Store {
         bots::init(&conn)?;
         schedules::init(&conn)?;
         workflows::init(&conn)?;
+        plugin_usage::init(&conn)?;
         migrate_review(&conn)?;
         vault::init(&conn)?;
         workspaces::init(&conn)?;

@@ -10,7 +10,7 @@ import { COMMS_KEY } from "@/lib/comms";
 import { invalidateSessions } from "@/lib/session-sync";
 import { codexFileChanges } from "@/lib/work-summary";
 import { upsertJob, useJobTransitions } from "@/lib/jobs";
-import { PLUGINS_KEY } from "@/lib/plugins";
+import { PLUGIN_USAGE_KEY, PLUGINS_KEY } from "@/lib/plugins";
 import { applyWorkWatch, changeText } from "@/lib/work-watch";
 import { SERVICES_KEY, invalidateServiceSuggestions } from "@/lib/services";
 import { WORKFLOWS_KEY } from "@/lib/workflows";
@@ -340,6 +340,7 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "service_suggestions_changed") void invalidateServiceSuggestions(qc, bus.data.project_id);
         else if (bus.kind === "plugins_changed") {
           void qc.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
+          void qc.invalidateQueries({ queryKey: PLUGIN_USAGE_KEY });
           invalidateProviders(qc);
         }
         else if (bus.kind === "workflows_changed") void qc.invalidateQueries({ queryKey: WORKFLOWS_KEY });

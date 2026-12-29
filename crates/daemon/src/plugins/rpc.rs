@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use av_core::plugin_usage::UsageOutcome;
 use av_core::process::{CappedLines, Line};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
@@ -57,11 +58,17 @@ pub const REFUSED: i64 = -32003;
 pub struct RpcError {
     pub code: i64,
     pub message: String,
+    /// A causa que o daemon viu, para a medição ([`super::telemetry`]). Não vai ao plugin.
+    pub cause: Option<UsageOutcome>,
 }
 
 impl RpcError {
     pub fn new(code: i64, message: impl Into<String>) -> Self {
-        Self { code, message: message.into() }
+        Self { code, message: message.into(), cause: None }
+    }
+
+    pub(crate) fn because(self, cause: UsageOutcome) -> Self {
+        Self { cause: Some(cause), ..self }
     }
 }
 
@@ -100,7 +107,7 @@ struct Shared {
 /// O lado do daemon de uma conexão: faz pedidos e notificações ao plugin. Clonável.
 #[derive(Clone)]
 pub struct Peer {
-    pub metrics: super::protocol::Metrics,
+    pub(super) usage: Option<super::telemetry::Recorder>,
     pub protocol: Value,
     pub pid: Option<u32>,
     shared: Arc<Shared>,
@@ -109,9 +116,11 @@ pub struct Peer {
 impl Peer {
     /// Pede `method` ao plugin e espera a resposta até `timeout`.
     pub async fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, RpcError> {
-        let start = std::time::Instant::now();
+        let span = self.usage.as_ref().map(|usage| usage.request(method));
         let reply = self.send_request(method, params, timeout).await;
-        self.metrics.lock().unwrap().entry(method.to_owned()).or_default().record(start.elapsed(),reply.is_err());
+        if let Some(span) = span {
+            span.finish(&reply);
+        }
         reply
     }
 
@@ -225,7 +234,7 @@ where
     let (out, rx) = mpsc::channel(OUTGOING_QUEUE);
     let (closed, _) = watch::channel(None);
     let peer = Peer {
-        metrics: Default::default(), protocol: Value::Null, pid: None,
+        usage: None, protocol: Value::Null, pid: None,
         shared: Arc::new(Shared { out, pending: Mutex::new(Some(HashMap::new())), next_id: AtomicU64::new(1), closed }),
     };
     tokio::spawn(write_loop(writer, rx, peer.clone()));

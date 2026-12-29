@@ -18,6 +18,22 @@ export function usePlugins(enabled = true) {
   return useQuery({ queryKey: KEY, queryFn: api.plugins, retry: false, enabled });
 }
 
+export const PLUGIN_USAGE_KEY = ["plugin-usage"] as const;
+/** As contagens não têm aviso no barramento: a tela aberta relê. */
+const USAGE_REFRESH_MS = 15_000;
+
+export function usePluginUsage() {
+  return useQuery({ queryKey: PLUGIN_USAGE_KEY, queryFn: api.pluginUsage, retry: false, refetchInterval: USAGE_REFRESH_MS });
+}
+
+export function useSetPluginUsageDays() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (days: number) => api.setPluginUsageDays(days),
+    onSuccess: (report) => qc.setQueryData(PLUGIN_USAGE_KEY, report),
+  });
+}
+
 /** Troca o plugin devolvido pelo daemon na lista e relê tudo (outro plugin pode ter mudado no disco). */
 function useListUpdate() {
   const qc = useQueryClient();

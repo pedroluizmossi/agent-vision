@@ -5,6 +5,7 @@ import { ChevronDownIcon } from "lucide-react";
 import type { PluginInfo, Provider } from "@/api";
 import { ActionButton } from "@/components/ActionButton";
 import { PluginConfigForm } from "@/components/settings/PluginConfigForm";
+import { PluginHealth } from "@/components/settings/PluginHealth";
 import { cx } from "@/lib/cx";
 import { runAction } from "@/lib/actions";
 import { usePluginOpError, usePlugins } from "@/lib/plugins";
@@ -73,6 +74,7 @@ function ProviderCard({ provider, plugin }: { provider: Provider; plugin: Plugin
           </li>
         ))}
       </ul>
+      {provider.enabled && <PluginHealth id={plugin.id} />}
       {provider.enabled && cli && !cli.found && (
         <p role="alert" className="text-failed text-sm">{t("integrations.cliMissing", { binary: cli.binary, login: cli.login })}</p>
       )}

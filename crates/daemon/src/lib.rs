@@ -36,6 +36,7 @@ mod task_pulls;
 pub mod token;
 pub mod update;
 mod tool_sources;
+mod origin;
 mod usage;
 mod vault;
 mod webhook;
@@ -698,6 +699,7 @@ pub(crate) fn router_parts(
         // `MatchedPath`) → handler. O `route_layer` não vale para o 404 nem para o 405, que não
         // alcançam handler nenhum.
         .route_layer(middleware::from_fn(scopes::enforce))
+        .layer(middleware::from_fn(origin::layer))
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .layer(cors)
         // Por fora de tudo: vale também para o `401` do `guard` e para o `404`.

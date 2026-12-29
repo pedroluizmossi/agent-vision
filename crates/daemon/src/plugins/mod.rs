@@ -14,6 +14,7 @@
 //! - [`embedded`]: os oficiais compilados com o daemon (GitHub, Azure DevOps, ai-memory e Code Index), que rodam sem processo.
 //! - [`local`]: o servidor do próprio usuário e a CLI ([`cli`]) de um oficial, que o daemon alcança por ele.
 //! - [`http`]: o pedido HTTPS com a credencial que o plugin não vê, e [`files`], os conteúdos por referência.
+//! - [`telemetry`]: a contagem do que passa pelo daemon: quantos pedidos, de quem, quanto levaram e por que falharam.
 //! - [`digest`]: o resumo SHA-256 do conteúdo da pasta (sem `data/`), gravado na aprovação.
 //! - [`dev`]: o que a CLI usa para quem escreve plugins (`av plugin validate`...), público como
 //!   `av_daemon::plugin_dev`.
@@ -38,6 +39,7 @@ pub mod logs;
 pub mod manifest;
 pub mod registry;
 pub mod rpc;
+pub(crate) mod telemetry;
 
 pub use manifest::Permissions;
 pub use registry::{LogLine, PluginError, PluginInfo, Registry};

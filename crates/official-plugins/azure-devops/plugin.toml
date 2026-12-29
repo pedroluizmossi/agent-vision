@@ -9,6 +9,12 @@ command = ["embutido"]
 tools = true
 settings = "settings.schema.json"
 
+[rate_limit]
+limit = "x-ratelimit-limit"
+remaining = "x-ratelimit-remaining"
+reset = "x-ratelimit-reset"
+resource = "x-ratelimit-resource"
+
 [provides]
 provider = "azure_devops"
 label = "Azure DevOps"

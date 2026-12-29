@@ -11,16 +11,17 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use av_core::plugin_usage::UsageOutcome;
 use base64::Engine;
 use futures_util::future::BoxFuture;
 use reqwest::Url;
-use reqwest::header::{HeaderName, HeaderValue};
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::embedded::Authorization;
 use super::files::Files;
-use super::rpc::{INVALID_PARAMS, REFUSED, RpcError};
+use super::rpc::{INTERNAL, INVALID_PARAMS, REFUSED, RpcError};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// Um servidor fora da rede (a VPN caiu) não pode levar o prazo do pedido inteiro.
@@ -120,13 +121,28 @@ pub(crate) struct Call {
     pub trusted_host: bool,
 }
 
+#[derive(Default)]
 pub(crate) struct Answer {
     pub status: u16,
+    /// Só o daemon os lê ([`super::telemetry`]): o plugin recebe o status e o corpo.
+    pub headers: HeaderMap,
     pub body: Vec<u8>,
 }
 
+/// O pedido não teve resposta que servisse.
+pub(crate) struct Failure {
+    pub message: String,
+    pub cause: UsageOutcome,
+}
+
+impl From<Failure> for RpcError {
+    fn from(e: Failure) -> Self {
+        RpcError::new(INTERNAL, e.message).because(e.cause)
+    }
+}
+
 /// Quem manda o pedido. Os testes trocam.
-pub(crate) type Sender = Arc<dyn Fn(Call) -> BoxFuture<'static, Result<Answer, String>> + Send + Sync>;
+pub(crate) type Sender = Arc<dyn Fn(Call) -> BoxFuture<'static, Result<Answer, Failure>> + Send + Sync>;
 
 pub(crate) fn network() -> Sender {
     Arc::new(|call| Box::pin(send(call)))
@@ -209,14 +225,15 @@ pub(crate) fn prepare(
     Ok(Call { method, url, headers, body, max: if request.save { MAX_SAVED } else { MAX_TEXT }, trusted_host })
 }
 
-async fn send(call: Call) -> Result<Answer, String> {
+async fn send(call: Call) -> Result<Answer, Failure> {
+    let failed = |cause: UsageOutcome, message: String| Failure { message, cause };
     let host = call.url.host_str().unwrap_or_default().to_owned();
     let mut builder = reqwest::Client::builder().https_only(true).referer(false).timeout(TIMEOUT).connect_timeout(CONNECT_TIMEOUT).redirect(reqwest::redirect::Policy::none());
     if !call.trusted_host {
-        let addresses = crate::remote_image::addresses(&call.url).await?;
+        let addresses = crate::remote_image::addresses(&call.url).await.map_err(|e| failed(UsageOutcome::Network, e))?;
         builder = builder.no_proxy().resolve_to_addrs(&host, &addresses);
     }
-    let client = builder.build().map_err(|_| "não deu para abrir a conexão".to_owned())?;
+    let client = builder.build().map_err(|_| failed(UsageOutcome::Network, "não deu para abrir a conexão".to_owned()))?;
     let mut url = call.url;
     for hop in 0..=MAX_HOPS {
         let mut request = client.request(call.method.clone(), url.clone()).header(reqwest::header::USER_AGENT, "agent-vision");
@@ -227,7 +244,9 @@ async fn send(call: Call) -> Result<Answer, String> {
             request = request.body(body.clone());
         }
         let mut response = request.send().await.map_err(|e| {
-            if e.is_timeout() { format!("{host} não respondeu em {} s", TIMEOUT.as_secs()) } else { format!("não deu para falar com {host}") }
+            // Nem conectou (sem internet, VPN caída) é da rede; conectou e demorou é do serviço.
+            let cause = if e.is_timeout() && !e.is_connect() { UsageOutcome::Timeout } else { UsageOutcome::Network };
+            failed(cause, if e.is_timeout() { format!("{host} não respondeu em {} s", TIMEOUT.as_secs()) } else { format!("não deu para falar com {host}") })
         })?;
         let next = response.status().is_redirection().then(|| response.headers().get(reqwest::header::LOCATION)?.to_str().ok()).flatten()
             .and_then(|to| url.join(to).ok())
@@ -237,16 +256,17 @@ async fn send(call: Call) -> Result<Answer, String> {
             continue;
         }
         let status = response.status().as_u16();
+        let headers = std::mem::take(response.headers_mut());
         let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| format!("a resposta de {host} foi interrompida"))? {
+        while let Some(chunk) = response.chunk().await.map_err(|_| failed(UsageOutcome::Network, format!("a resposta de {host} foi interrompida")))? {
             if body.len() + chunk.len() > call.max {
-                return Err(format!("a resposta de {host} passa de {} MB", call.max >> 20));
+                return Err(failed(UsageOutcome::Service, format!("a resposta de {host} passa de {} MB", call.max >> 20)));
             }
             body.extend_from_slice(&chunk);
         }
-        return Ok(Answer { status, body });
+        return Ok(Answer { status, headers, body });
     }
-    Err(format!("{host} redireciona demais"))
+    Err(failed(UsageOutcome::Service, format!("{host} redireciona demais")))
 }
 
 /// A resposta como o plugin a recebe.

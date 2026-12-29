@@ -104,7 +104,7 @@ impl WorkflowSteps for DaemonSteps {
         let mut running = self.running.lock().unwrap_or_else(|e| e.into_inner());
         let task = tokio::spawn(async move {
             let _cleanup = CleanupGuard { running: running_ref, run: id, call: call_id };
-            let result = run(hosts, id, &key, request).await;
+            let result = crate::origin::scope(av_core::plugin_usage::UsageOrigin::Workflow, run(hosts, id, &key, request)).await;
             let _ = tokio::task::spawn_blocking(move || manager.workflow_step_finished(id, &key, round, result)).await;
         });
         let calls = running.entry(id).or_default();
