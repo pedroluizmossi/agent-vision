@@ -315,10 +315,23 @@ Para o terminal, o mesmo em `av mcp status` (`GET /api/hub/status`).
 
 ## Uso
 
-Cada chamada de ferramenta de fora (conexões, skills, plugins) vira uma linha na
-tabela `tool_calls`, guardada por 30 dias: fonte, ferramenta, tempo, se deu erro e se veio de uma tarefa ou
-do terminal. `GET /api/connections/usage` soma por ferramenta, e o app mostra o uso em **Conexões**: chamadas,
-erros, tempo médio, quantas vieram das sessões do terminal e a última chamada.
+Cada chamada de ferramenta que passa pelo agent-vision fica guardada por 30 dias, sem os argumentos nem a resposta. Em
+**Conexões**, abra **Uso das ferramentas nos últimos 7 dias**. A lista separa as **Conexões e plugins** das ferramentas **Do
+agent-vision** (delegar, serviços, perguntas...).
+
+| Coluna | O que mostra |
+| ------ | ------------ |
+| Erros | Quantas não deram certo. As causas vêm embaixo do nome: erro da ferramenta, recusada, login, demora, conexão, grande demais ou desistência. |
+| ms em média, ms no máximo | Só o tempo da chamada. As que esperam de propósito, como o `wait`, não mostram tempo. |
+| ms do catálogo | Quanto a lista de ferramentas de todas as fontes segurou a chamada. Uma conexão lenta atrasa também as outras. |
+| Tamanho médio | O que entra no contexto do agent a cada chamada. Passe o mouse para ver o maior. |
+| Do terminal, Última chamada | Quantas vieram das sessões do terminal, e quando foi a última. |
+
+**Desistência** é a CLI que fechou o pedido antes da resposta; o tempo até ali conta. **Resposta encurtada para caber** aparece
+quando a própria ferramenta do agent-vision cortou o resultado. Um nome de ferramenta que o agent inventou é contado sem ser
+guardado. Um resultado acima de 64 KiB também gera um aviso no log do daemon.
+
+A API é `GET /api/connections/usage`.
 
 ## Kits
 

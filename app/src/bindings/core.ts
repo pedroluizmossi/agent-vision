@@ -936,7 +936,27 @@ note: string | null, };
 /**
  * Uso de uma ferramenta num período.
  */
-export type ConnectionToolUsage = { source: string, tool: string, calls: number, errors: number, avg_ms: number, last_at: string, 
+export type ConnectionToolUsage = { source: string, tool: string, calls: number, errors: number, 
+/**
+ * As que não deram certo, por causa, da mais comum para a menos.
+ */
+failures: Array<ToolOutcomeCount>, avg_ms: number, max_ms: number, 
+/**
+ * Espera de propósito: `avg_ms` e `max_ms` não são lentidão.
+ */
+waits: boolean, 
+/**
+ * Quanto o catálogo segurou cada chamada, em média.
+ */
+avg_catalog_ms: number, 
+/**
+ * O tamanho do resultado em JSON; `null` sem nenhuma chamada medida.
+ */
+avg_bytes: number | null, max_bytes: number | null, 
+/**
+ * Quantas a própria ferramenta cortou para caber.
+ */
+cut_calls: number, last_at: string, 
 /**
  * Quantas vieram das sessões do terminal.
  */
@@ -3849,6 +3869,13 @@ name: string,
  * Tipo tirado dos bytes, não do que a ferramenta disse (`image/png`...).
  */
 mime: string, };
+
+/**
+ * Como uma chamada de ferramenta acabou.
+ */
+export type ToolOutcome = "ok" | "tool_error" | "refused" | "unknown" | "login" | "timeout" | "canceled" | "transport" | "too_large";
+
+export type ToolOutcomeCount = { outcome: ToolOutcome, calls: number, };
 
 /**
  * O diff de uma escrita sobre um arquivo que já existia.

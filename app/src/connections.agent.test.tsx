@@ -297,6 +297,10 @@ test("o preset escolhe conexões e skills pelo nome", async () => {
   expect(update.mock.calls[0][1]).toMatchObject({ connections: ["docs"], skills: ["revisar"] });
 });
 
+const toolUsage = {
+  calls: 0, errors: 0, failures: [], avg_ms: 0, max_ms: 0, waits: false, avg_catalog_ms: 0, avg_bytes: null, max_bytes: null, cut_calls: 0, last_at: now, terminal_calls: 0,
+};
+
 test("o uso das conexões mostra as chamadas vindas do terminal e a última chamada", async () => {
   setupDaemon();
   vi.spyOn(api, "connections").mockResolvedValue([docs]);
@@ -304,16 +308,30 @@ test("o uso das conexões mostra as chamadas vindas do terminal e a última cham
   vi.spyOn(api, "connectionUsage").mockResolvedValue({
     days: 7,
     running: [],
-    usage: [{ source: "docs", tool: "search", calls: 12, errors: 1, avg_ms: 340, last_at: now, terminal_calls: 5 }],
+    usage: [
+      { ...toolUsage, source: "mcp:docs", tool: "search", calls: 12, errors: 1, failures: [{ outcome: "canceled", calls: 1 }], avg_ms: 340, max_ms: 9100, avg_bytes: 2048, max_bytes: 4096, terminal_calls: 5 },
+      { ...toolUsage, source: "orchestration", tool: "wait", calls: 3, avg_ms: 60_000, waits: true },
+      { ...toolUsage, source: "unknown", tool: "", calls: 2, errors: 2, failures: [{ outcome: "unknown", calls: 2 }] },
+    ],
   });
   const dialog = await openSection("Conexões");
 
   fireEvent.click(await within(dialog).findByText("Uso das ferramentas nos últimos 7 dias"));
-  const row = within(within(dialog).getByText("docs · search").closest("tr")!);
+  const row = within(within(dialog).getByText("mcp:docs · search").closest("tr")!);
+  expect(row.getByText("desistência (1)")).toBeTruthy();
+  expect(row.getByText(/^2(,0)? kB$/)).toBeTruthy();
+  expect(within(dialog).queryByText(/orchestration/)).toBeNull();
   expect(row.getByText("12")).toBeTruthy();
   expect(row.getByText("5")).toBeTruthy();
   expect(within(dialog).getByRole("columnheader", { name: "Do terminal" })).toBeTruthy();
   expect(within(dialog).getByRole("columnheader", { name: "Última chamada" })).toBeTruthy();
+
+  // As do próprio agent-vision ficam à parte, e a espera não aparece como lentidão.
+  fireEvent.click(within(dialog).getByRole("radio", { name: "Do agent-vision" }));
+  const wait = within((await within(dialog).findByText("orchestration · wait")).closest("tr")!);
+  expect(wait.getByText("espera de propósito")).toBeTruthy();
+  expect(wait.queryByText("60.000")).toBeNull();
+  expect(within(dialog).getByText("Ferramenta que o agent não tem")).toBeTruthy();
 });
 
 test("MCP e skill de cada CLI aparecem no Sistema, com instalar e atualizar", async () => {

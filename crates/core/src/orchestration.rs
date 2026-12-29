@@ -483,6 +483,7 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
             }
             let mut body = brief(&task, MAX_RESULT_SUMMARY);
             if task.summary.as_deref().is_some_and(|s| s.chars().count() > MAX_RESULT_SUMMARY) {
+                crate::cuts::note();
                 body["summary_truncated"] = json!(true);
                 if let Some(text) = body["summary"].as_str() {
                     body["summary"] = json!(format!("{text}\n[resumo cortado em {MAX_RESULT_SUMMARY} caracteres]"));
@@ -1144,6 +1145,7 @@ fn diff_text_within(review: &crate::git::TaskReview, path: Option<&str>, mut bud
         budget -= patch.chars().count();
         out.push_str(&patch);
         if budget == 0 {
+            crate::cuts::note();
             if with_path_hint {
                 out.push_str("\n[diff cortado: peça um arquivo por vez com `path` ou leia os arquivos na worktree]");
             } else {

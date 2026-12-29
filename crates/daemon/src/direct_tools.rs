@@ -34,7 +34,7 @@ impl ToolSource for DirectSource {
         })
     }
 
-    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, crate::tool_calls::CallError>> {
         Box::pin(async move {
             let outcome = self.manager.direct_call(self.task, tool, arguments).await;
             let is_error = outcome.is_err();

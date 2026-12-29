@@ -41,11 +41,13 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use av_core::Manager;
+use av_core::connections::ToolOutcome;
 use av_core::plugin_usage::{LIFE_CRASH, LIFE_START, LIFE_START_FAILED, UsageOutcome};
 use av_core::process::{CappedLines, Line};
 use axum::Router;
 use futures_util::future::BoxFuture;
 use serde_json::{Map, Value, json};
+use crate::tool_calls::CallError;
 #[cfg(not(windows))]
 use tokio::process::Child;
 #[cfg(windows)]
@@ -1430,11 +1432,11 @@ impl Hosts {
     }
 
     /// `tools/call` no plugin.
-    pub(crate) async fn call_tool(self: &Arc<Self>, id: &str, tool: &str, arguments: &Value, context: &Value) -> Result<Value, String> {
+    pub(crate) async fn call_tool(self: &Arc<Self>, id: &str, tool: &str, arguments: &Value, context: &Value) -> Result<Value, CallError> {
         let host = self.tools_host(id).await?;
         host.authorize_tools(context)?;
         let _call = host.begin_call();
-        let peer = self.ensure_running(&host).await?;
+        let peer = self.ensure_running(&host).await.map_err(|e| CallError::new(ToolOutcome::Transport, e))?;
         let context = self.tool_context(&host, context).await?;
         let mut arguments = arguments.clone();
         // O que sai para um site passa pelo filtro de segredos, como o texto de um pull request.
@@ -1443,7 +1445,7 @@ impl Hosts {
         }
         peer.request("tools/call", json!({ "name": tool, "arguments": arguments, "context": context }), crate::tool_sources::CALL_TIMEOUT)
             .await
-            .map_err(|e| e.message)
+            .map_err(CallError::from)
     }
 
     /// Segue o feed de mudanças para um plugin com `contributes.events`, enquanto a conexão vive.

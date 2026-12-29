@@ -34,6 +34,17 @@ não mudam, e um plugin que ainda não existe já nasce medido.
   daemon os lê e não os repassa ao plugin.
 - **O usuário escolhe por quantos dias guardar.** O padrão é 30, e 0 desliga e apaga.
 
+### As ferramentas dos agents
+
+As chamadas de ferramenta seguem na `tool_calls`, uma linha cada, porque ali a pergunta é qual ferramenta e qual tarefa. Mudou o
+que se mede:
+
+- **Toda chamada termina gravada.** A CLI que desiste larga o pedido, e ele é gravado como desistência ao ser largado. Antes, a
+  chamada mais lenta não deixava rastro.
+- **O catálogo tem tempo próprio.** Ele é montado a cada mensagem, e uma fonte lenta atrasava a chamada de outra sem aparecer.
+- **Quem corta a resposta avisa** (`av_core::cuts`). Procurar o aviso no texto confundiria um log que o cita com um corte.
+- **Um nome que o modelo inventou não é gravado**, só contado.
+
 ## Consequências
 
 - O que um plugin de fora faz com a rede do próprio sandbox (`permissions.network`) não aparece.

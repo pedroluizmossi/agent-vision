@@ -221,7 +221,11 @@ impl Store {
                  source  TEXT NOT NULL,
                  tool    TEXT NOT NULL,
                  ms      INTEGER NOT NULL,
-                 ok      INTEGER NOT NULL
+                 ok      INTEGER NOT NULL,
+                 outcome    TEXT NOT NULL DEFAULT '',
+                 bytes      INTEGER,
+                 cut        INTEGER NOT NULL DEFAULT 0,
+                 catalog_ms INTEGER NOT NULL DEFAULT 0
              );
              CREATE INDEX IF NOT EXISTS tool_calls_at ON tool_calls(at);
              -- Tokens com escopo da API (sistemas externos): só o hash, nunca o valor.
@@ -355,6 +359,12 @@ impl Store {
         schedules::init(&conn)?;
         workflows::init(&conn)?;
         plugin_usage::init(&conn)?;
+        // Bancos de antes da ADR 0080. Com padrão, a versão anterior ainda grava na tabela.
+        for (name, kind) in [("outcome", "TEXT NOT NULL DEFAULT ''"), ("bytes", "INTEGER"), ("cut", "INTEGER NOT NULL DEFAULT 0"), ("catalog_ms", "INTEGER NOT NULL DEFAULT 0")] {
+            if !has_column(&conn, "tool_calls", name)? {
+                conn.execute_batch(&format!("ALTER TABLE tool_calls ADD COLUMN {name} {kind};"))?;
+            }
+        }
         migrate_review(&conn)?;
         vault::init(&conn)?;
         workspaces::init(&conn)?;

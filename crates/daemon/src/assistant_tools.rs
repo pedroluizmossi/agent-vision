@@ -41,10 +41,10 @@ impl ToolSource for AssistantSource {
         })
     }
 
-    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, crate::tool_calls::CallError>> {
         Box::pin(async move {
             if !TOOLS.iter().any(|known| known.name == tool) {
-                return Err(format!("ferramenta desconhecida: {tool}"));
+                return Err(format!("ferramenta desconhecida: {tool}").into());
             }
             let outcome = self.manager.assistant_call(self.task, tool, arguments).await;
             let is_error = outcome.is_err();

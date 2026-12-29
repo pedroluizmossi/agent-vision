@@ -25,6 +25,9 @@ use serde_json::{Value, json};
 use crate::credentials::Credentials;
 use crate::mcp_client::{Auth, Endpoint, McpClient};
 use crate::stdio_mcp::{Spec, StdioPool};
+use av_core::connections::ToolOutcome;
+
+use crate::tool_calls::CallError;
 use crate::tool_sources::{CALL_TIMEOUT, CatalogCache, LIST_TIMEOUT, SourceCatalog, ToolSource, text_result};
 
 /// O serviço das conexões. Fica no `AppState`.
@@ -121,9 +124,9 @@ impl Connections {
         }
     }
 
-    async fn call(&self, connection: &Connection, tool: &str, arguments: &Value) -> Result<Value, String> {
+    async fn call(&self, connection: &Connection, tool: &str, arguments: &Value) -> Result<Value, CallError> {
         let _guard = self.rotation.read().await;
-        let secret = self.secret(&connection.credential).await?;
+        let secret = self.secret(&connection.credential).await.map_err(|e| CallError::new(ToolOutcome::Login, e))?;
         match &connection.transport {
             ConnectionTransport::Http { url } => {
                 let endpoint = Self::http_endpoint(&connection.name, url, secret);
@@ -134,7 +137,7 @@ impl Connections {
                     {
                         self.credentials.invalidate(&c.source);
                     }
-                    e.message
+                    e.into()
                 })
             }
             transport @ ConnectionTransport::Stdio { .. } => {
@@ -293,7 +296,7 @@ impl ToolSource for ConnectionSource {
         })
     }
 
-    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, crate::tool_calls::CallError>> {
         Box::pin(async move { self.service.call(&self.connection, tool, arguments).await })
     }
 }
@@ -380,7 +383,7 @@ impl ToolSource for SkillsSource {
         })
     }
 
-    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, crate::tool_calls::CallError>> {
         Box::pin(async move {
             let name = arguments["name"].as_str().unwrap_or_default().to_owned();
             if let Err(e) = self.allowed(&name) {

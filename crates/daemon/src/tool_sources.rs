@@ -41,6 +41,9 @@ use futures_util::future::BoxFuture;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
+use av_core::connections::ToolOutcome;
+
+use crate::tool_calls::{CallError, Called, json_bytes};
 use crate::mcp_client::{Auth, Endpoint, ErrorKind, McpClient, McpError, Session};
 
 /// Ferramentas por fonte; as que passarem disso ficam de fora.
@@ -111,7 +114,7 @@ pub(crate) trait ToolSource: Send + Sync {
     fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>>;
     /// Chama a ferramenta `tool` (nome original, sem prefixo) e devolve o `result` do MCP
     /// (`content`, `isError`...). `Err` é falha de transporte, que o agent recebe como erro de ferramenta.
-    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>>;
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, CallError>>;
 }
 
 /// Resultado de ferramenta só com texto.
@@ -388,27 +391,26 @@ impl Toolbox {
     }
 
     /// Chama a ferramenta pelo nome final; `None` se ela não está no catálogo da tarefa.
-    pub(crate) async fn call(&self, name: &str, arguments: &Value) -> Option<Value> {
+    pub(crate) async fn call(&self, name: &str, arguments: &Value) -> Option<Called> {
         let (index, original) = self.routes.get(name)?;
         let source = &self.sources[*index];
-        let result = match source.call(original, arguments).await {
+        let (result, cut) = av_core::cuts::watch(source.call(original, arguments)).await;
+        let failed = |outcome, bytes, text| Some(Called { result: text_result(text, true), outcome, bytes, cut });
+        let result = match result {
             Ok(result) => result,
-            Err(e) => return Some(text_result(e, true)),
+            Err(e) => return failed(e.outcome, 0, e.message),
         };
-        if source.trusted() {
-            return Some(result);
+        let bytes = json_bytes(&result);
+        if !source.trusted() {
+            if !result.is_object() {
+                return failed(ToolOutcome::ToolError, bytes, format!("a ferramenta {name} devolveu um resultado fora do formato MCP"));
+            }
+            if bytes > MAX_RESULT_BYTES as u64 {
+                return failed(ToolOutcome::TooLarge, bytes, format!("o resultado de {name} passou do limite de {MAX_RESULT_BYTES} bytes ({bytes} bytes)"));
+            }
         }
-        if !result.is_object() {
-            return Some(text_result(format!("a ferramenta {name} devolveu um resultado fora do formato MCP"), true));
-        }
-        let size = serde_json::to_vec(&result).map_or(usize::MAX, |b| b.len());
-        if size > MAX_RESULT_BYTES {
-            return Some(text_result(
-                format!("o resultado de {name} passou do limite de {MAX_RESULT_BYTES} bytes ({size} bytes)"),
-                true,
-            ));
-        }
-        Some(result)
+        let outcome = if result["isError"] == true { ToolOutcome::ToolError } else { ToolOutcome::Ok };
+        Some(Called { result, outcome, bytes, cut })
     }
 }
 
@@ -461,7 +463,7 @@ impl ToolSource for Orchestration {
         })
     }
 
-    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, CallError>> {
         Box::pin(async move {
             let outcome = av_core::orchestration::call(&self.manager, self.task, tool, arguments).await;
             let is_error = outcome.is_err();
@@ -495,7 +497,7 @@ impl ToolSource for TerminalOrchestration {
         })
     }
 
-    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, CallError>> {
         Box::pin(async move {
             let outcome = av_core::orchestration::call_from_terminal(&self.manager, &self.caller, tool, arguments).await;
             let is_error = outcome.is_err();
@@ -535,10 +537,10 @@ impl ToolSource for ReviewSource {
         })
     }
 
-    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, CallError>> {
         Box::pin(async move {
             if tool != av_core::orchestration::CHANGES.name {
-                return Err(format!("ferramenta desconhecida: {tool}"));
+                return Err(format!("ferramenta desconhecida: {tool}").into());
             }
             let outcome = av_core::orchestration::changes(&self.manager, self.task, arguments).await;
             let is_error = outcome.is_err();
@@ -579,10 +581,10 @@ impl ToolSource for ParentSource {
         })
     }
 
-    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, CallError>> {
         Box::pin(async move {
             if tool != av_core::orchestration::NOTIFY_PARENT.name {
-                return Err(format!("ferramenta desconhecida: {tool}"));
+                return Err(format!("ferramenta desconhecida: {tool}").into());
             }
             let outcome = av_core::orchestration::notify_parent(&self.manager, self.task, arguments).await;
             let is_error = outcome.is_err();
@@ -615,10 +617,10 @@ impl ToolSource for PlanSource {
         })
     }
 
-    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, CallError>> {
         Box::pin(async move {
             if tool != av_core::orchestration::UPDATE_PLAN.name {
-                return Err(format!("ferramenta desconhecida: {tool}"));
+                return Err(format!("ferramenta desconhecida: {tool}").into());
             }
             let outcome = av_core::orchestration::update_plan(arguments);
             let is_error = outcome.is_err();
@@ -654,7 +656,7 @@ impl ToolSource for QuestionSource {
         })
     }
 
-    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, CallError>> {
         Box::pin(async move {
             let outcome = av_core::orchestration::question(&self.manager, self.task, tool, arguments).await;
             let is_error = outcome.is_err();
@@ -690,7 +692,7 @@ impl ToolSource for WatchSource {
         })
     }
 
-    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, CallError>> {
         Box::pin(async move {
             let outcome = av_core::orchestration::watch(&self.manager, self.task, tool, arguments);
             let is_error = outcome.is_err();
@@ -763,7 +765,7 @@ impl CatalogCache {
         let budget = LIST_TIMEOUT.saturating_sub(Duration::from_secs(1));
         let fetched = tokio::time::timeout(budget, fetched).await.unwrap_or_else(|_| {
             Err(McpError {
-                kind: ErrorKind::Transport,
+                kind: ErrorKind::Timeout,
                 status: None,
                 message: format!("não respondeu em {} s", budget.as_secs()),
             })
@@ -857,10 +859,10 @@ impl ToolSource for HttpServer {
         })
     }
 
-    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, CallError>> {
         Box::pin(async move {
             let r = &self.registry;
-            r.cache.call(&r.client, &self.key, &self.endpoint, tool, arguments).await.map_err(|e| e.message)
+            Ok(r.cache.call(&r.client, &self.key, &self.endpoint, tool, arguments).await?)
         })
     }
 }
@@ -902,7 +904,7 @@ impl ToolSource for PluginTools {
         Box::pin(self.hosts.tool_catalog(&self.id, &self.context))
     }
 
-    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, CallError>> {
         Box::pin(self.hosts.call_tool(&self.id, tool, arguments, &self.context))
     }
 }
@@ -931,7 +933,7 @@ mod tests {
             let tools = self.tools.as_array().cloned().unwrap_or_default();
             Box::pin(async move { Ok(SourceCatalog { tools, instructions: Some("x".repeat(MAX_INSTRUCTIONS + 10)), ..Default::default() }) })
         }
-        fn call<'a>(&'a self, tool: &'a str, _: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+        fn call<'a>(&'a self, tool: &'a str, _: &'a Value) -> BoxFuture<'a, Result<Value, CallError>> {
             let mut result = self.result.clone();
             result["tool"] = json!(tool);
             Box::pin(async move { Ok(result) })
@@ -1002,6 +1004,7 @@ mod tests {
         let result = toolbox.call("a__t0", &json!({})).await.unwrap();
         assert_eq!(result["isError"], true);
         assert!(result["content"][0]["text"].as_str().unwrap().contains("passou do limite"));
+        assert_eq!((result.outcome, result.bytes > MAX_RESULT_BYTES as u64), (ToolOutcome::TooLarge, true));
     }
 
     /// Fonte que falha com `Err` ou oferece `Ok` ferramentas, para os avisos do log.
@@ -1025,7 +1028,7 @@ mod tests {
             });
             Box::pin(async move { answer })
         }
-        fn call<'a>(&'a self, _: &'a str, _: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+        fn call<'a>(&'a self, _: &'a str, _: &'a Value) -> BoxFuture<'a, Result<Value, CallError>> {
             Box::pin(async { Err("sem chamada".into()) })
         }
     }

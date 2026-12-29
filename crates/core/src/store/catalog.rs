@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
-use crate::connections::{Connection as McpConnection, ConnectionToolUsage, ToolCallRecord};
+use crate::connections::{Connection as McpConnection, ConnectionToolUsage, ToolCallRecord, ToolOutcome, ToolOutcomeCount, waits_on_purpose};
 use crate::model::{Preset, Project, ServiceConfig, TaskTemplate};
 use super::{Store, json_row, json_rows, workspaces};
 
@@ -147,7 +147,8 @@ impl Store {
     pub fn record_tool_call(&self, call: &ToolCallRecord, keep_days: i64) -> anyhow::Result<()> {
         let conn = self.conn();
         conn.execute(
-            "INSERT INTO tool_calls (at, origin, task_id, source, tool, ms, ok) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO tool_calls (at, origin, task_id, source, tool, ms, ok, outcome, bytes, cut, catalog_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 Utc::now().to_rfc3339(),
                 call.origin,
@@ -155,7 +156,11 @@ impl Store {
                 call.source,
                 call.tool,
                 call.ms as i64,
-                call.ok,
+                call.outcome == ToolOutcome::Ok,
+                call.outcome.as_str(),
+                call.bytes.map(|n| i64::try_from(n).unwrap_or(i64::MAX)),
+                call.cut,
+                call.catalog_ms as i64,
             ],
         )?;
         if conn.last_insert_rowid() % 500 == 0 {
@@ -168,22 +173,59 @@ impl Store {
     /// Uso por fonte e ferramenta desde `since`, da mais chamada para a menos.
     pub fn connection_tool_usage(&self, since: DateTime<Utc>) -> anyhow::Result<Vec<ConnectionToolUsage>> {
         let conn = self.read();
+        // Uma linha de antes de haver `outcome` só diz se deu certo.
         let mut stmt = conn.prepare(
-            "SELECT source, tool, COUNT(*), SUM(ok = 0), CAST(AVG(ms) AS INTEGER), MAX(at), SUM(origin = 'terminal')
-             FROM tool_calls WHERE at >= ?1 GROUP BY source, tool ORDER BY COUNT(*) DESC, source, tool",
+            "SELECT source, tool, CASE WHEN outcome <> '' THEN outcome WHEN ok THEN 'ok' ELSE 'tool_error' END AS result,
+                    COUNT(*), SUM(ms), MAX(ms), SUM(catalog_ms), COUNT(bytes), SUM(bytes), MAX(bytes), SUM(cut), MAX(at), SUM(origin = 'terminal')
+             FROM tool_calls WHERE at >= ?1 GROUP BY source, tool, result",
         )?;
-        let rows = stmt.query_map([since.to_rfc3339()], |r| {
-            Ok(ConnectionToolUsage {
-                source: r.get(0)?,
-                tool: r.get(1)?,
-                calls: r.get::<_, i64>(2)? as u64,
-                errors: r.get::<_, i64>(3)? as u64,
-                avg_ms: r.get::<_, i64>(4)? as u64,
-                last_at: r.get::<_, String>(5)?.parse().unwrap_or_else(|_| Utc::now()),
-                terminal_calls: r.get::<_, i64>(6)? as u64,
-            })
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        #[derive(Default)]
+        struct Sum { calls: u64, ms: u64, catalog_ms: u64, sized: u64, bytes: u64 }
+        let mut found: std::collections::BTreeMap<(String, String), (Sum, ConnectionToolUsage)> = Default::default();
+        let mut rows = stmt.query([since.to_rfc3339()])?;
+        while let Some(r) = rows.next()? {
+            let number = |i: usize| r.get::<_, Option<i64>>(i).map(|n| n.unwrap_or(0).max(0) as u64);
+            let (source, tool): (String, String) = (r.get(0)?, r.get(1)?);
+            // Um resultado de uma versão mais nova conta como erro da ferramenta: não se sabe qual é.
+            let outcome = ToolOutcome::parse(&r.get::<_, String>(2)?).unwrap_or(ToolOutcome::ToolError);
+            let last_at = r.get::<_, String>(11)?.parse().unwrap_or_else(|_| Utc::now());
+            let (sum, usage) = found.entry((source.clone(), tool.clone())).or_insert_with(|| {
+                let waits = waits_on_purpose(&source, &tool);
+                (Sum::default(), ConnectionToolUsage {
+                    source, tool, waits, last_at, calls: 0, errors: 0, failures: Vec::new(), avg_ms: 0, max_ms: 0, avg_catalog_ms: 0,
+                    avg_bytes: None, max_bytes: None, cut_calls: 0, terminal_calls: 0,
+                })
+            });
+            let calls = number(3)?;
+            sum.calls += calls;
+            sum.ms += number(4)?;
+            sum.catalog_ms += number(6)?;
+            sum.sized += number(7)?;
+            sum.bytes += number(8)?;
+            usage.max_ms = usage.max_ms.max(number(5)?);
+            usage.max_bytes = usage.max_bytes.max(r.get::<_, Option<i64>>(9)?.map(|n| n.max(0) as u64));
+            usage.cut_calls += number(10)?;
+            usage.last_at = usage.last_at.max(last_at);
+            usage.terminal_calls += number(12)?;
+            if outcome != ToolOutcome::Ok {
+                usage.errors += calls;
+                match usage.failures.iter_mut().find(|f| f.outcome == outcome) {
+                    Some(known) => known.calls += calls,
+                    None => usage.failures.push(ToolOutcomeCount { outcome, calls }),
+                }
+            }
+        }
+        let mut list: Vec<_> = found.into_values().map(|(sum, mut usage)| {
+            usage.calls = sum.calls;
+            usage.avg_ms = sum.ms / sum.calls.max(1);
+            usage.avg_catalog_ms = sum.catalog_ms / sum.calls.max(1);
+            usage.avg_bytes = sum.bytes.checked_div(sum.sized);
+            usage.failures.sort_by_key(|f| (std::cmp::Reverse(f.calls), f.outcome));
+            usage
+        }).collect();
+        // A ordem dos nomes já vem do mapa.
+        list.sort_by_key(|u| std::cmp::Reverse(u.calls));
+        Ok(list)
     }
 
     pub fn list_projects(&self) -> anyhow::Result<Vec<Project>> {

@@ -5,6 +5,7 @@ import { AlertTriangleIcon, CheckIcon, DownloadIcon, PencilIcon, PlusIcon, Refre
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { api, type Connection, type ConnectionCandidate, type ConnectionToolUsage } from "@/api";
 import { ActionButton, ActionMenuItem } from "@/components/ActionButton";
@@ -18,7 +19,7 @@ import {
 } from "@/lib/connections";
 import { useResolvedAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
-import { count, dateTime, relative } from "@/lib/format";
+import { bytes, count, dateTime, relative } from "@/lib/format";
 import { useQueryClient } from "@tanstack/react-query";
 
 const USAGE_DAYS = 7;
@@ -153,37 +154,68 @@ function ConnectionCard({ connection: c, usage, running }: {
   );
 }
 
+type UsageGroup = "outside" | "own";
+const USAGE_GROUPS: readonly UsageGroup[] = ["outside", "own"];
+
+/** Conexões, plugins e skills são do usuário; o resto vem com o agent-vision (delegar, serviços, perguntas...). */
+const usageGroup = (source: string): UsageGroup => /^(mcp|plugin):/.test(source) || source === "skills" ? "outside" : "own";
+
 function UsageBlock({ usage }: { usage: ConnectionToolUsage[] }) {
   const { t } = useTranslation();
+  const [group, setGroup] = useState<UsageGroup>("outside");
   const now = Date.now();
   if (usage.length === 0) return null;
+  const rows = usage.filter((u) => usageGroup(u.source) === group);
+  // `catalog` e `unknown` não têm ferramenta: são o que falhou antes de haver uma.
+  const name = (u: ConnectionToolUsage) => u.tool ? `${u.source} · ${u.tool}` : t(`connections.usageSource.${u.source}`, { defaultValue: u.source });
+  const failures = (u: ConnectionToolUsage) => u.failures.map((f) => `${t(`connections.outcome.${f.outcome}`)} (${count(f.calls)})`).join(", ");
   return (
     <details className="border-line rounded-lg border p-3">
       <summary className="cursor-pointer text-sm font-medium">{t("connections.usageTitle", { days: USAGE_DAYS })}</summary>
-      <table className="mt-2 w-full text-xs">
-        <thead className="text-muted-fg text-left">
-          <tr>
-            <th className="py-1 font-normal">{t("connections.usageTool")}</th>
-            <th className="py-1 text-right font-normal">{t("connections.usageCalls")}</th>
-            <th className="py-1 text-right font-normal">{t("connections.usageErrorsHead")}</th>
-            <th className="py-1 text-right font-normal">{t("connections.usageMs")}</th>
-            <th className="py-1 text-right font-normal">{t("connections.usageTerminal")}</th>
-            <th className="py-1 text-right font-normal">{t("connections.usageLast")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {usage.map((u) => (
-            <tr key={`${u.source}/${u.tool}`} className="border-line border-t">
-              <td className="py-1 font-mono break-all">{u.source} · {u.tool}</td>
-              <td className="py-1 text-right tabular-nums">{count(u.calls)}</td>
-              <td className={cx("py-1 text-right tabular-nums", u.errors > 0 && "text-failed")}>{count(u.errors)}</td>
-              <td className="py-1 text-right tabular-nums">{count(u.avg_ms)}</td>
-              <td className="py-1 text-right tabular-nums">{count(u.terminal_calls)}</td>
-              <td className="py-1 text-right whitespace-nowrap tabular-nums" title={dateTime(u.last_at)}>{relative(u.last_at, now)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <SegmentedControl aria-label={t("connections.usageGroup")} value={group} className="mt-3"
+        onValueChange={(value) => setGroup(USAGE_GROUPS.find((g) => g === value) ?? group)}>
+        <SegmentedControlIndicator />
+        {USAGE_GROUPS.map((g) => <SegmentedControlItem key={g} value={g}>{t(`connections.usageGroup.${g}`)}</SegmentedControlItem>)}
+      </SegmentedControl>
+      {rows.length === 0 ? <p className="text-muted-fg mt-2 text-xs">{t("connections.usageNone")}</p> : (
+        <div className="overflow-x-auto">
+          <table className="mt-2 w-full text-xs">
+            <thead className="text-muted-fg text-left">
+              <tr>
+                <th className="py-1 font-normal">{t("connections.usageTool")}</th>
+                {["Calls", "ErrorsHead", "Ms", "MaxMs", "CatalogMs", "Bytes", "Terminal", "Last"].map((key) => (
+                  <th key={key} className="py-1 ps-2 text-right font-normal" title={t(`connections.usageHint.${key}`, { defaultValue: "" }) || undefined}>{t(`connections.usage${key}`)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((u) => (
+                <tr key={`${u.source}/${u.tool}`} className="border-line border-t align-top">
+                  <td className="py-1 font-mono break-all">
+                    {name(u)}
+                    {u.errors > 0 && <span className="text-muted-fg block font-sans break-normal">{failures(u)}</span>}
+                    {u.cut_calls > 0 && <span className="text-muted-fg block font-sans break-normal">{t("connections.usageCut", { calls: count(u.cut_calls) })}</span>}
+                  </td>
+                  <td className="py-1 ps-2 text-right tabular-nums">{count(u.calls)}</td>
+                  <td className={cx("py-1 ps-2 text-right tabular-nums", u.errors > 0 && "text-failed")}>{count(u.errors)}</td>
+                  {u.waits
+                    ? <td colSpan={2} className="text-muted-fg py-1 ps-2 text-right">{t("connections.usageWaits")}</td>
+                    : <>
+                      <td className="py-1 ps-2 text-right tabular-nums">{count(u.avg_ms)}</td>
+                      <td className="py-1 ps-2 text-right tabular-nums">{count(u.max_ms)}</td>
+                    </>}
+                  <td className="py-1 ps-2 text-right tabular-nums">{count(u.avg_catalog_ms)}</td>
+                  <td className="py-1 ps-2 text-right whitespace-nowrap tabular-nums" title={u.max_bytes == null ? undefined : t("connections.usageMaxBytes", { size: bytes(u.max_bytes) })}>
+                    {u.avg_bytes == null ? "–" : bytes(u.avg_bytes)}
+                  </td>
+                  <td className="py-1 ps-2 text-right tabular-nums">{count(u.terminal_calls)}</td>
+                  <td className="py-1 ps-2 text-right whitespace-nowrap tabular-nums" title={dateTime(u.last_at)}>{relative(u.last_at, now)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </details>
   );
 }

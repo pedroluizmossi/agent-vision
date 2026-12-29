@@ -35,6 +35,7 @@ mod terminal;
 mod task_pulls;
 pub mod token;
 pub mod update;
+mod tool_calls;
 mod tool_sources;
 mod origin;
 mod usage;

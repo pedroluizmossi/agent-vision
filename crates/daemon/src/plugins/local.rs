@@ -125,6 +125,7 @@ impl Local {
         let key = format!("{}\n{}", embedded.manifest.id, server.url);
         let refused = |e: McpError| match e.status {
             Some(401 | 403) => RpcError::new(INTERNAL, format!("o {name} recusou o login: rode `{}` de novo", embedded.official.cli.login)).because(UsageOutcome::Login),
+            _ if e.kind == ErrorKind::Timeout => RpcError::new(INTERNAL, e.message).because(UsageOutcome::Timeout),
             _ if e.kind == ErrorKind::Transport => RpcError::new(INTERNAL, e.message).because(UsageOutcome::Network),
             _ => RpcError::new(INTERNAL, e.message),
         };

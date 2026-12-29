@@ -37,11 +37,13 @@ fn history(row: &mut Value, events: impl DoubleEndedIterator<Item = Value>, n: u
     let mut remaining = 24_000;
     for mut event in events.rev() {
         if recent.len() == n || remaining == 0 {
+            crate::cuts::note();
             row["has_more"] = json!(true);
             break;
         }
         let raw = event.to_string();
         if raw.len() > 4_000 {
+            crate::cuts::note();
             event = json!({"type": event["type"], "ts": event["ts"], "truncated": true,
                            "preview": assistant::clip(&raw, 1_000)});
         }
@@ -51,6 +53,7 @@ fn history(row: &mut Value, events: impl DoubleEndedIterator<Item = Value>, n: u
             raw.len()
         };
         if size > remaining {
+            crate::cuts::note();
             row["has_more"] = json!(true);
             break;
         }

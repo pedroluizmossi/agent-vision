@@ -47,6 +47,7 @@ use uuid::Uuid;
 
 use crate::integrations::{ProjectRef, ProviderId};
 use crate::assistant::{self, ActionClass, ActionState, AssistantAction, AssistantLevel, AssistantSettings, DecidedBy, Reach};
+use crate::cuts;
 use crate::providers::Capability;
 use crate::task_pull::PullText;
 use crate::work::WorkItem;
@@ -200,8 +201,8 @@ fn task_view(task: &Task, project: Option<&Project>, max_prompt: usize, max_resu
         "agent": task.spec.agent.label(),
         "model": task.model_used.as_deref().or(task.spec.model.as_deref()),
         "autonomy": task.spec.autonomy,
-        "prompt": assistant::clip(&task.spec.prompt, max_prompt),
-        "result": task.summary.as_deref().map(|summary| assistant::clip(summary, max_result)),
+        "prompt": cuts::clip(&task.spec.prompt, max_prompt),
+        "result": task.summary.as_deref().map(|summary| cuts::clip(summary, max_result)),
         "cost_usd": task.cost_usd,
         "created_at": task.created_at,
         "finished_at": task.finished_at,
@@ -450,10 +451,10 @@ impl Manager {
             }
             ActionClass::Read => {
                 let (mgr, tool, arguments) = (self.clone(), tool.to_owned(), arguments.clone());
-                super::blocking_op(move || {
+                super::blocking_op(cuts::carry(move || {
                     let caller = mgr.assistant_conversation(task)?;
                     mgr.assistant_read(&caller, &tool, &arguments)
-                })
+                }))
                 .await
             }
             ActionClass::Change | ActionClass::Guarded => self.assistant_change(task, tool, arguments).await,
@@ -515,16 +516,19 @@ impl Manager {
                         json!({
                             "author": c.author,
                             "created_at": c.created_at,
-                            "body": assistant::clip(&c.body, MAX_COMMENT_CHARS),
+                            "body": cuts::clip(&c.body, MAX_COMMENT_CHARS),
                         })
                     })
                     .collect();
                 let children: Vec<_> = item.children.iter().take(MAX_ITEM_CHILDREN).collect();
+                if children.len() < item.children.len() || comments.len() < item.comments.len() {
+                    cuts::note();
+                }
                 json!({
                     "note": NOTE, "id": item.id, "title": item.title, "kind": item.kind, "state": item.state, "url": item.url,
                     "labels": item.labels, "assignees": item.assignees, "parent": item.parent,
                     "children": children, "children_total": item.children.len(),
-                    "body": item.body.as_deref().map(|body| assistant::clip(body, MAX_ITEM_CHARS)), "comments": comments,
+                    "body": item.body.as_deref().map(|body| cuts::clip(body, MAX_ITEM_CHARS)), "comments": comments,
                 })
             }
         }))
@@ -661,11 +665,11 @@ impl Manager {
         .await?;
         let tasks = self.wait_tasks(&ids, Duration::from_secs(secs)).await?;
         let mgr = self.clone();
-        super::blocking_op(move || {
+        super::blocking_op(cuts::carry(move || {
             let projects = mgr.projects()?;
             let rows: Vec<Value> = tasks.iter().map(|t| task_wait_row(t, super::projects::project_of(&projects, &t.spec.cwd))).collect();
             Ok(compact(&Value::Array(rows)))
-        })
+        }))
         .await
     }
 

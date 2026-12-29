@@ -461,15 +461,76 @@ pub fn same_server(a: &ConnectionInput, b: &ConnectionInput) -> bool {
 /// Uma chamada de ferramenta, para a tabela de uso.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolCallRecord {
-    /// `task` ou `terminal`.
+    /// `task`, `terminal` ou `workflow`.
     pub origin: String,
     pub task_id: Option<uuid::Uuid>,
     /// A fonte (`mcp:<conexão>`, `skills`, `plugin:<id>`, `code_index`...).
     pub source: String,
     /// O nome original da ferramenta, sem prefixo.
     pub tool: String,
+    /// Só a chamada, sem a espera pelo catálogo.
     pub ms: u64,
-    pub ok: bool,
+    /// Quanto a montagem do catálogo segurou a chamada.
+    pub catalog_ms: u64,
+    pub outcome: ToolOutcome,
+    /// O tamanho do resultado em JSON; `None` se não chegou nenhum.
+    pub bytes: Option<u64>,
+    /// A própria ferramenta cortou a resposta para caber.
+    pub cut: bool,
+}
+
+/// Como uma chamada de ferramenta acabou.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum ToolOutcome {
+    Ok,
+    /// A ferramenta rodou e respondeu com erro.
+    ToolError,
+    /// O daemon não deixou: sem permissão, fonte desligada, argumentos fora do formato.
+    Refused,
+    /// Não está no catálogo de quem chamou.
+    Unknown,
+    Login,
+    Timeout,
+    /// Quem chamou desistiu antes da resposta.
+    Canceled,
+    /// Não deu para falar com a fonte, ou ela caiu no meio.
+    Transport,
+    /// O resultado passou do teto e não foi entregue.
+    TooLarge,
+}
+
+impl ToolOutcome {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ok => "ok",
+            Self::ToolError => "tool_error",
+            Self::Refused => "refused",
+            Self::Unknown => "unknown",
+            Self::Login => "login",
+            Self::Timeout => "timeout",
+            Self::Canceled => "canceled",
+            Self::Transport => "transport",
+            Self::TooLarge => "too_large",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        serde_json::from_value(text.into()).ok()
+    }
+}
+
+/// Ferramentas que esperam de propósito (o fim de uma tarefa, a resposta do usuário): o tempo delas não é lentidão.
+pub fn waits_on_purpose(source: &str, tool: &str) -> bool {
+    matches!((source, tool), ("orchestration", "wait") | ("assistant", "task_wait") | ("questions", "question_wait"))
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ToolOutcomeCount {
+    pub outcome: ToolOutcome,
+    pub calls: u64,
 }
 
 /// Uso de uma ferramenta num período.
@@ -480,7 +541,19 @@ pub struct ConnectionToolUsage {
     pub tool: String,
     pub calls: u64,
     pub errors: u64,
+    /// As que não deram certo, por causa, da mais comum para a menos.
+    pub failures: Vec<ToolOutcomeCount>,
     pub avg_ms: u64,
+    pub max_ms: u64,
+    /// Espera de propósito: `avg_ms` e `max_ms` não são lentidão.
+    pub waits: bool,
+    /// Quanto o catálogo segurou cada chamada, em média.
+    pub avg_catalog_ms: u64,
+    /// O tamanho do resultado em JSON; `null` sem nenhuma chamada medida.
+    pub avg_bytes: Option<u64>,
+    pub max_bytes: Option<u64>,
+    /// Quantas a própria ferramenta cortou para caber.
+    pub cut_calls: u64,
     pub last_at: DateTime<Utc>,
     /// Quantas vieram das sessões do terminal.
     pub terminal_calls: u64,

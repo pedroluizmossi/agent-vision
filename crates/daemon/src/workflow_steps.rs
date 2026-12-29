@@ -21,7 +21,10 @@ use serde_json::{Value, json};
 use tokio::task::AbortHandle;
 use uuid::Uuid;
 
+use av_core::connections::ToolOutcome;
+
 use crate::plugins::host::Hosts;
+use crate::tool_calls::{Measure, json_bytes};
 
 type RunningCalls = Arc<Mutex<HashMap<Uuid, Vec<(u64, AbortHandle)>>>>;
 
@@ -81,18 +84,36 @@ fn read(result: &Value) -> ExternalResult {
     ExternalResult::Tool { text, json }
 }
 
-async fn run(hosts: Weak<Hosts>, run: Uuid, step: &str, request: ExternalRequest) -> ExternalResult {
+async fn run(manager: &Manager, hosts: Weak<Hosts>, run: Uuid, step: &str, request: ExternalRequest) -> ExternalResult {
     let ExternalRequest::Tool { plugin, tool, arguments, project, timeout_secs } = request else {
         return ExternalResult::Failed("este daemon ainda não executa passos `http` e `command`".into());
     };
     let Some(hosts) = hosts.upgrade() else { return ExternalResult::Failed("o hospedeiro de plugins encerrou".into()) };
     let context = json!({ "workflow_run": run, "workflow_step": step, "project_id": project, "preset_id": null });
     let arguments = Value::Object(arguments);
+    // Cancelar a execução larga este future, e a chamada fica gravada como cancelada.
+    let mut measure = Measure::start(manager, "workflow", None);
+    measure.ready(&format!("plugin:{plugin}"), &tool);
     let call = hosts.call_tool(&plugin, &tool, &arguments, &context);
     match tokio::time::timeout(Duration::from_secs(timeout_secs), call).await {
-        Ok(Ok(result)) => read(&result),
-        Ok(Err(e)) => ExternalResult::Failed(format!("plugin {plugin}: {e}")),
-        Err(_) => ExternalResult::Failed(format!("plugin {plugin}: não respondeu em {timeout_secs} s")),
+        Ok(Ok(result)) => {
+            let bytes = json_bytes(&result);
+            let outcome = match () {
+                () if bytes > crate::tool_sources::MAX_RESULT_BYTES as u64 => ToolOutcome::TooLarge,
+                () if result["isError"] == true || !result.is_object() => ToolOutcome::ToolError,
+                () => ToolOutcome::Ok,
+            };
+            measure.finish(outcome, Some(bytes), false);
+            read(&result)
+        }
+        Ok(Err(e)) => {
+            measure.finish(e.outcome, None, false);
+            ExternalResult::Failed(format!("plugin {plugin}: {e}"))
+        }
+        Err(_) => {
+            measure.finish(ToolOutcome::Timeout, None, false);
+            ExternalResult::Failed(format!("plugin {plugin}: não respondeu em {timeout_secs} s"))
+        }
     }
 }
 
@@ -104,7 +125,7 @@ impl WorkflowSteps for DaemonSteps {
         let mut running = self.running.lock().unwrap_or_else(|e| e.into_inner());
         let task = tokio::spawn(async move {
             let _cleanup = CleanupGuard { running: running_ref, run: id, call: call_id };
-            let result = crate::origin::scope(av_core::plugin_usage::UsageOrigin::Workflow, run(hosts, id, &key, request)).await;
+            let result = crate::origin::scope(av_core::plugin_usage::UsageOrigin::Workflow, run(&manager, hosts, id, &key, request)).await;
             let _ = tokio::task::spawn_blocking(move || manager.workflow_step_finished(id, &key, round, result)).await;
         });
         let calls = running.entry(id).or_default();

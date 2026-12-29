@@ -1071,3 +1071,35 @@ fn autonomia_antiga_gravada_abre_como_full_e_nao_impede_a_subida() {
         assert_eq!(store.get_task(id).unwrap().unwrap().spec.autonomy, crate::Autonomy::Full);
     }
 }
+
+/// Um banco de antes da ADR 0080 ganha as colunas e continua somando o que já tinha.
+#[test]
+fn uso_das_ferramentas_soma_as_linhas_antigas_e_as_causas() {
+    use crate::connections::{ToolCallRecord, ToolOutcome as O, ToolOutcomeCount};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("av.db");
+    {
+        let store = Store::open(&path).unwrap();
+        store.conn().execute_batch(&format!(
+            "ALTER TABLE tool_calls DROP COLUMN outcome; ALTER TABLE tool_calls DROP COLUMN bytes;
+             ALTER TABLE tool_calls DROP COLUMN cut; ALTER TABLE tool_calls DROP COLUMN catalog_ms;
+             INSERT INTO tool_calls (at, origin, source, tool, ms, ok) VALUES ('{now}', 'task', 'mcp:a', 'x', 10, 1), ('{now}', 'terminal', 'mcp:a', 'x', 30, 0);",
+            now = Utc::now().to_rfc3339(),
+        )).unwrap();
+    }
+    let store = Store::open(&path).unwrap();
+    let call = |tool: &str, outcome, bytes, cut| ToolCallRecord {
+        origin: "task".into(), task_id: None, source: if tool == "wait" { "orchestration" } else { "mcp:a" }.into(), tool: tool.into(),
+        ms: 50, catalog_ms: 8, outcome, bytes, cut,
+    };
+    for record in [call("x", O::Ok, Some(100), true), call("x", O::Canceled, None, false), call("wait", O::Ok, Some(4), false)] {
+        store.record_tool_call(&record, 30).unwrap();
+    }
+    let usage = store.connection_tool_usage(Utc::now() - chrono::Duration::days(1)).unwrap();
+    let x = &usage[0];
+    assert_eq!((x.tool.as_str(), x.calls, x.errors, x.terminal_calls, x.avg_ms, x.max_ms, x.avg_catalog_ms), ("x", 4, 2, 1, 35, 50, 4));
+    assert_eq!((x.avg_bytes, x.max_bytes, x.cut_calls, x.waits), (Some(100), Some(100), 1, false));
+    let one = |outcome| ToolOutcomeCount { outcome, calls: 1 };
+    assert_eq!(x.failures, [one(O::ToolError), one(O::Canceled)]);
+    assert!(usage[1].waits);
+}

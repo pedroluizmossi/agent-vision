@@ -77,17 +77,17 @@ impl ToolSource for ServicesSource {
         })
     }
 
-    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, crate::tool_calls::CallError>> {
         Box::pin(async move {
             if self.control_off.is_some() && SERVICE_CONTROL.contains(&tool) {
-                return Err(format!("ferramenta desconhecida: {tool}"));
+                return Err(format!("ferramenta desconhecida: {tool}").into());
             }
             let outcome = match tool {
                 "services" => self.list().await,
                 "service_logs" => self.logs(arguments).await,
                 "service_start" | "service_restart" | "service_stop" => self.control(tool, arguments).await,
                 "service_propose" => self.propose(arguments).await,
-                other => return Err(format!("ferramenta desconhecida: {other}")),
+                other => return Err(format!("ferramenta desconhecida: {other}").into()),
             };
             let is_error = outcome.is_err();
             Ok(text_result(outcome.unwrap_or_else(|e| e), is_error))
@@ -280,6 +280,7 @@ fn tail_bytes(text: &str, max: usize) -> String {
     if text.len() <= max {
         return text.to_owned();
     }
+    av_core::cuts::note();
     let mut start = text.len().saturating_sub(max);
     while start < text.len() && !text.is_char_boundary(start) {
         start += 1;

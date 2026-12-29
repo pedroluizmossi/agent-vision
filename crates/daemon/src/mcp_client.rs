@@ -64,8 +64,10 @@ pub(crate) struct Session {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ErrorKind {
-    /// Não conectou ou não respondeu a tempo.
+    /// Não conectou, ou a conexão caiu.
     Transport,
+    /// Não respondeu a tempo.
+    Timeout,
     /// A variável do token não existe no ambiente do daemon.
     MissingToken,
     /// HTTP fora de 2xx.
@@ -290,7 +292,7 @@ fn transport_error(endpoint: &Endpoint, e: &reqwest::Error) -> McpError {
     } else {
         format!("não foi possível falar com {}", endpoint.label)
     };
-    McpError::new(ErrorKind::Transport, message)
+    McpError::new(if e.is_timeout() { ErrorKind::Timeout } else { ErrorKind::Transport }, message)
 }
 
 fn too_large(endpoint: &Endpoint) -> McpError {

@@ -18,6 +18,7 @@ pub mod continuous;
 #[cfg(test)]
 mod core_ts;
 pub mod cost;
+pub mod cuts;
 pub mod bots;
 pub mod estimate;
 pub mod export;

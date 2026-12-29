@@ -29,6 +29,9 @@ use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
+use av_core::connections::ToolOutcome;
+
+use crate::tool_calls::CallError;
 use crate::plugins::rpc::{self, Handler, Peer, RpcError};
 use crate::tool_sources::SourceCatalog;
 
@@ -396,15 +399,19 @@ impl StdioPool {
         tool: &str,
         arguments: &Value,
         timeout: Duration,
-    ) -> Result<Value, String> {
-        self.catalog(name, spec.clone(), timeout).await?;
+    ) -> Result<Value, CallError> {
+        let closed = |message| CallError::new(ToolOutcome::Transport, message);
+        self.catalog(name, spec.clone(), timeout).await.map_err(closed)?;
         let server = self.server(name, spec);
-        let Some(peer) = server.peer() else { return Err(format!("o servidor MCP {name} não está mais aberto")) };
+        let Some(peer) = server.peer() else { return Err(closed(format!("o servidor MCP {name} não está mais aberto"))) };
         server.touch();
-        peer.request("tools/call", json!({ "name": tool, "arguments": arguments }), timeout).await.map_err(|e| match e.code {
-            rpc::TIMEOUT => format!("o servidor MCP {name} não respondeu a {tool} em {} s", timeout.as_secs()),
-            rpc::CLOSED => format!("o servidor MCP {name} fechou durante a chamada"),
-            _ => e.message,
+        peer.request("tools/call", json!({ "name": tool, "arguments": arguments }), timeout).await.map_err(|e| {
+            let message = match e.code {
+                rpc::TIMEOUT => format!("o servidor MCP {name} não respondeu a {tool} em {} s", timeout.as_secs()),
+                rpc::CLOSED => format!("o servidor MCP {name} fechou durante a chamada"),
+                _ => e.message.clone(),
+            };
+            CallError { message, ..e.into() }
         })
     }
 

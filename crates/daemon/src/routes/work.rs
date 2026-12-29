@@ -189,7 +189,7 @@ impl ToolSource for WorkTools {
         })
     }
 
-    fn call<'a>(&'a self, name: &'a str, args: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
+    fn call<'a>(&'a self, name: &'a str, args: &'a Value) -> BoxFuture<'a, Result<Value, crate::tool_calls::CallError>> {
         Box::pin(async move {
             let Some(token) = self.token.clone() else { return Err("turno sem credencial".into()); };
             let manager = self.manager.clone();
@@ -209,7 +209,7 @@ impl ToolSource for WorkTools {
                 }
             }
             let (name, args) = (name.to_owned(), args.clone());
-            let result = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
+            let result = tokio::task::spawn_blocking(av_core::cuts::carry(move || -> anyhow::Result<Value> {
                 anyhow::ensure!(manager.task_token_matches(task, &token), "turno não está mais ativo");
                 match name.as_str() {
                     "list_work_items" => {
@@ -244,6 +244,9 @@ impl ToolSource for WorkTools {
                             truncated.push("evidence");
                         }
                         let mut value = serde_json::to_value(item)?;
+                        if !truncated.is_empty() {
+                            av_core::cuts::note();
+                        }
                         if !truncated.is_empty() && let Some(obj) = value.as_object_mut() {
                             obj.insert("truncated".into(), json!(truncated));
                         }
@@ -266,7 +269,7 @@ impl ToolSource for WorkTools {
                     }
                     _ => anyhow::bail!("ferramenta não autorizada"),
                 }
-            }).await.map_err(|error| error.to_string())?;
+            })).await.map_err(|error| error.to_string())?;
             Ok(match result {
                 Ok(value) => text_result(value.to_string(), false),
                 Err(error) => text_result(error.to_string(), true),
