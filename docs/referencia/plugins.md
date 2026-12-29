@@ -345,7 +345,7 @@ Com `contributes.tools`, tarefas com preset recebem a lista `plugin_tools` do pr
 
 - As ferramentas chegam pelo MCP do daemon (`/mcp/{id da tarefa}`), com o nome `<id do plugin>__<ferramenta>`.
 - Valem as mesmas regras das outras fontes de fora ([Segurança](../conceitos/seguranca.md#conteúdo-não-confiável)):
-  nome final `[A-Za-z0-9_-]{1,64}`, até 64 ferramentas, descrição até 4.000 caracteres, instruções até
+  nome final `[A-Za-z0-9_-]{1,64}`, até 128 ferramentas, descrição até 4.000 caracteres, instruções até
   8.000, `inputSchema` até 32 KiB, resultado até 512 KiB; o `tools/call` só atende nome do catálogo
   daquela tarefa.
 - Plugin desligado, sem aprovação, bloqueado ou caído fica fora do catálogo (os outros seguem).

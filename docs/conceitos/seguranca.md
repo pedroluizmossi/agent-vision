@@ -179,7 +179,7 @@ continuam confiáveis dentro da autonomia escolhida.
   descrição, instruções e resultado vão para um agent e não são confiáveis. Só passam `name`, `title`,
   `description` e `inputSchema`; o nome final só `[A-Za-z0-9_-]{1,64}`; descrição até 4.000 caracteres,
   instruções até 8.000 (marcadas como texto do servidor), `inputSchema` até 32 KiB (acima, a ferramenta
-  sai), até 64 ferramentas por servidor. Nome que colide com o de outra fonte perde (a orquestração vem
+  sai), até 128 ferramentas por servidor. Nome que colide com o de outra fonte perde (a orquestração vem
   primeiro). O `tools/call` só atende nome do catálogo daquela tarefa, e o resultado passa de 512 KiB vira
   erro de ferramenta. Cada resposta HTTP tem teto de 4 MiB, inclusive no SSE. A tarefa só leitura não recebe a
   ferramenta de plugin que diz que grava (`annotations.readOnlyHint: false`). O ai-memory tem uma lista fixa de ferramentas e o

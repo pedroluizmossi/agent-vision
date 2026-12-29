@@ -305,8 +305,8 @@ devolve as ferramentas, com a fonte de cada uma, e o que ficou de fora, com o mo
 - conexão desligada ou que não existe mais;
 - servidor fora do ar, credencial que falhou, servidor subindo ou lento (mais de 10 s);
 - ferramenta fora da lista da conexão, ou de escrita numa tarefa só leitura;
-- nome fora da regra, repetido por outra fonte, esquema grande demais ou mais de 64 ferramentas na fonte. No
-  último caso, as 64 primeiras valem e uma entrada só, sem `tool`, diz quantas ficaram de fora.
+- nome fora da regra, repetido por outra fonte, esquema grande demais ou mais de 128 ferramentas na fonte. No
+  último caso, as 128 primeiras valem e uma entrada só, sem `tool`, diz quantas ficaram de fora.
 
 Em **Peso no contexto**, a seção mostra quanto cada fonte ocupa com definições e instruções, da maior para a menor. O primeiro
 número entra quando a conversa abre. O que está **sob demanda** só entra se o agent procurar: o Claude Code busca as

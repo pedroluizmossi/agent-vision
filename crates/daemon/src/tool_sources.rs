@@ -46,8 +46,8 @@ use av_core::connections::ToolOutcome;
 use crate::tool_calls::{CallError, Called, json_bytes};
 use crate::mcp_client::{Auth, Endpoint, ErrorKind, McpClient, McpError, Session};
 
-/// Ferramentas por fonte; as que passarem disso ficam de fora.
-pub(crate) const MAX_TOOLS_PER_SOURCE: usize = 64;
+/// Ferramentas por fonte; as que passarem disso ficam de fora. Há servidor MCP real com mais de 90.
+pub(crate) const MAX_TOOLS_PER_SOURCE: usize = 128;
 /// Caracteres da descrição de uma ferramenta (o resto é cortado).
 pub(crate) const MAX_DESCRIPTION: usize = 4_000;
 /// Caracteres do título de uma ferramenta.
@@ -1003,8 +1003,8 @@ mod tests {
         assert_eq!(toolbox.skipped.len(), 1, "{:?}", toolbox.skipped);
         let over = &toolbox.skipped[0];
         assert_eq!((over.source.as_str(), &over.tool), ("mcp:a", &None));
-        assert_eq!(over.reason, "a fonte passou de 64 ferramentas; excluídas: 5");
-        assert!(toolbox.call("a__t64", &json!({})).await.is_none());
+        assert_eq!(over.reason, "a fonte passou de 128 ferramentas; excluídas: 5");
+        assert!(toolbox.call("a__t128", &json!({})).await.is_none());
         let result = toolbox.call("a__t0", &json!({})).await.unwrap();
         assert_eq!(result["isError"], true);
         assert!(result["content"][0]["text"].as_str().unwrap().contains("passou do limite"));
@@ -1059,12 +1059,13 @@ mod tests {
         assert_eq!(logged(&notices, "mcp:a", "", Err("fora do ar")).await, [down], "caiu de novo");
 
         // O teto de ferramentas: uma vez, e de novo só quando o total muda.
-        let over = |n: usize| [format!("mcp:b: a fonte passou de 64 ferramentas; excluídas: {n}")];
-        assert_eq!(logged(&notices, "mcp:b", "", Ok(70)).await, over(6));
-        assert!(logged(&notices, "mcp:b", "", Ok(70)).await.is_empty());
-        assert_eq!(logged(&notices, "mcp:b", "", Ok(71)).await, over(7));
-        assert!(logged(&notices, "mcp:b", "", Ok(64)).await.is_empty());
-        assert_eq!(logged(&notices, "mcp:b", "", Ok(71)).await, over(7));
+        let over = |n: usize| [format!("mcp:b: a fonte passou de 128 ferramentas; excluídas: {n}")];
+        assert!(logged(&notices, "mcp:b", "", Ok(92)).await.is_empty(), "um servidor grande entra inteiro");
+        assert_eq!(logged(&notices, "mcp:b", "", Ok(134)).await, over(6));
+        assert!(logged(&notices, "mcp:b", "", Ok(134)).await.is_empty());
+        assert_eq!(logged(&notices, "mcp:b", "", Ok(135)).await, over(7));
+        assert!(logged(&notices, "mcp:b", "", Ok(128)).await.is_empty());
+        assert_eq!(logged(&notices, "mcp:b", "", Ok(135)).await, over(7));
     }
 
     #[tokio::test]
