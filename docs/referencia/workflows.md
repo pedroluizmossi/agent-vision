@@ -90,7 +90,7 @@ Entre `{{ }}`, num texto do passo:
 | `inputs.<id>` | uma entrada |
 | `steps.<id>.output` | a resposta do passo |
 | `steps.<id>.json.<campo>` | um campo da resposta em JSON |
-| `steps.<id>.outputs.<nome>` | uma saída com tipo; num laço ou `reduce`, `result` |
+| `steps.<id>.outputs.<nome>` | uma saída com tipo; num `reduce`, também `result`; num laço, só `result`, a lista com o resultado de cada item |
 | `item`, `item.<campo>`, `item_index` | o item da vez, num passo com `for_each` (no `when` não: ele é avaliado uma vez, antes do laço) |
 | `git.diff`, `git.diff_stat` | as mudanças sem commit do projeto |
 | `project.dir`, `run.id` | a pasta do projeto e a execução |
@@ -99,4 +99,5 @@ A resposta de um passo entra no pedido do seguinte como dado, entre `<data>` e `
 `dirname`, `trim` e `json`.
 
 `when` usa as mesmas referências sem as chaves, com `==`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `and`, `or`, `not` e as funções
-`contains`, `exists`, `failed('id')`, `succeeded('id')` e `skipped('id')`.
+`contains`, `exists`, `failed('id')`, `succeeded('id')` e `skipped('id')`. Uma entrada `bool` já é verdadeira ou falsa:
+`when: inputs.testar` ou `when: inputs.testar == false`.

@@ -1076,12 +1076,10 @@ impl Manager {
         }
         let work = plan.first();
         let can_edit = autonomy != Autonomy::ReadOnly;
-        let isolated = arguments["isolated"]
-            .as_bool()
-            .or(preset.as_ref().map(|p| p.isolated))
-            .unwrap_or(can_edit)
-            // A worktree precisa de um repositório.
-            && git2::Repository::open(Path::new(&project.path)).is_ok();
+        // O padrão cede onde a worktree não cabe; a pedida, não: o envio a recusa com o motivo.
+        let isolated = arguments["isolated"].as_bool().unwrap_or_else(|| {
+            preset.as_ref().map_or(can_edit, |p| p.isolated) && git2::Repository::discover(&project.path).is_ok()
+        });
         Ok(json!({
             "project": project.id,
             "work_id": work.map(|w| w.id),

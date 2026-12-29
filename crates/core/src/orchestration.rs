@@ -494,9 +494,8 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
                 out.push_str("\n\n");
                 match mgr.task_review(task.id).await {
                     Ok(review) => out.push_str(&diff_text_within(&review, None, MAX_RESULT_DIFF, false)),
-                    // A resposta da subtarefa vale sem o diff.
-                    Err(e @ ManagerError::StartUnknown(_)) => out.push_str(&format!("(diff indisponível: {e})")),
-                    Err(e) => return Err(e),
+                    // A resposta da subtarefa vale sem o diff (a pasta sumiu, o ponto de partida se perdeu).
+                    Err(e) => out.push_str(&format!("(diff indisponível: {e})")),
                 }
             }
             out
@@ -1131,7 +1130,32 @@ pub(crate) fn diff_text(review: &crate::git::TaskReview, path: Option<&str>) -> 
     diff_text_within(review, path, MAX_PLAN_REVIEW_DIFF, true)
 }
 
-/// O diff de uma worktree limitado a `budget` caracteres; com `path`, só daquele arquivo.
+/// A lista de arquivos do diff, até `max` caracteres: com o diff cortado, é por ela que se sabe o que ficou de fora.
+fn file_list(review: &crate::git::TaskReview, max: usize) -> String {
+    let mut out = String::new();
+    let mut size = 0;
+    let mut listed = 0;
+    for file in &review.files {
+        let from = file.old_path.as_ref().map(|old| format!(", antes {old}")).unwrap_or_default();
+        let binary = if file.binary { ", binário" } else { "" };
+        let line = format!("- {} (+{} -{}{binary}{from})\n", file.path, file.additions, file.deletions);
+        size += line.chars().count();
+        if size > max {
+            break;
+        }
+        out.push_str(&line);
+        listed += 1;
+    }
+    let hidden = review.files.len() - listed + review.omitted;
+    if hidden > 0 {
+        crate::cuts::note();
+        out.push_str(&format!("- e mais {hidden} fora desta lista\n"));
+    }
+    out
+}
+
+/// O diff de uma worktree limitado a `budget` caracteres, com a lista de arquivos (até metade deles) na frente; com `path`,
+/// só daquele arquivo.
 fn diff_text_within(review: &crate::git::TaskReview, path: Option<&str>, mut budget: usize, with_path_hint: bool) -> String {
     let mut out = format!(
         "Mudanças na worktree ({} arquivos, +{} -{}):\n",
@@ -1139,6 +1163,11 @@ fn diff_text_within(review: &crate::git::TaskReview, path: Option<&str>, mut bud
         review.additions,
         review.deletions
     );
+    if path.is_none() {
+        let list = file_list(review, budget / 2);
+        budget = budget.saturating_sub(list.chars().count());
+        out.push_str(&list);
+    }
     for file in review.files.iter().filter(|f| path.is_none_or(|p| f.path == p)) {
         out.push_str(&format!("\n--- {} (+{} -{})\n", file.path, file.additions, file.deletions));
         let patch: String = file.patch.chars().take(budget).collect();
@@ -1501,6 +1530,36 @@ mod tests {
         assert!(general.contains("worktree.path") && !general.contains("`path`") && general.chars().count() < MAX_RESULT_DIFF + 300);
         let single = diff_text_within(&review, Some("a.rs"), MAX_DIFF_FILE, true);
         assert!(single.chars().count() > general.chars().count() && single.contains("com `path`"));
+    }
+
+    #[test]
+    fn diff_cortado_diz_quais_arquivos_ficaram_de_fora() {
+        let file = |path: &str, patch: String, binary: bool| crate::git::FileDiff {
+            path: path.into(),
+            old_path: None,
+            change: crate::git::FileChange::Modified,
+            additions: 1,
+            deletions: 0,
+            binary,
+            patch,
+            truncated: false,
+        };
+        let review = |files: Vec<crate::git::FileDiff>, omitted: usize| crate::git::TaskReview {
+            target_branch: None,
+            additions: 3,
+            deletions: 0,
+            omitted,
+            files,
+        };
+        let cut = review(vec![file("a.rs", "x".repeat(2_000), false), file("b.rs", "novo".into(), false), file("c.png", String::new(), true)], 2);
+        let text = diff_text_within(&cut, None, 1_000, true);
+        assert!(text.contains("- b.rs (+1 -0)\n") && text.contains("- c.png (+1 -0, binário)\n") && text.contains("- e mais 2 fora"), "{text}");
+        assert!(text.contains("[diff cortado") && text.chars().count() < 1_300, "{}", text.chars().count());
+        assert!(!diff_text_within(&cut, Some("b.rs"), 1_000, true).contains("c.png"), "um arquivo só não leva a lista");
+        // A lista fica com metade do espaço: o resto é do diff.
+        let many = review((0..200).map(|i| file(&format!("pasta/arquivo-{i}.rs"), "y".repeat(400), false)).collect(), 0);
+        let text = diff_text_within(&many, None, 1_000, true);
+        assert!(text.contains("fora desta lista") && text.contains("\n--- pasta/arquivo-0.rs") && text.chars().count() < 1_300, "{text}");
     }
 
     #[test]

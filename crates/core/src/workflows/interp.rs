@@ -26,7 +26,7 @@
 //! pede, uma vez por [`Context`], e com teto de tamanho ([`MAX_GIT_BYTES`]).
 
 use std::cell::OnceCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use git2::{DiffFormat, DiffStatsFormat, Repository};
@@ -439,6 +439,8 @@ pub struct Context {
     pub project_dir: PathBuf,
     /// As entradas da execução, já com os padrões.
     pub inputs: HashMap<String, String>,
+    /// As entradas `type: bool`, que [`Context::value`] devolve como verdadeiro ou falso.
+    pub bools: HashSet<String>,
     /// As saídas dos passos que já terminaram, pelo id.
     pub steps: HashMap<String, StepValue>,
     /// O item da vez e a posição dele, no passo com `for_each`.
@@ -484,7 +486,8 @@ impl Context {
         use serde_json::Value;
         match reference {
             Ref::Input(id) => {
-                self.inputs.get(id).cloned().map(Value::String).ok_or_else(|| format!("a entrada `{id}` não tem valor"))
+                let text = self.inputs.get(id).ok_or_else(|| format!("a entrada `{id}` não tem valor"))?;
+                Ok(if self.bools.contains(id) { Value::Bool(text == "true") } else { Value::String(text.clone()) })
             }
             Ref::StepOutput(step) => self.step(step).map(|s| Value::String(s.text.clone())),
             Ref::StepJson { step, path } => {

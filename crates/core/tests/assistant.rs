@@ -461,6 +461,26 @@ async fn delegar_num_repositorio_sem_commits_roda_na_pasta_quando_a_worktree_e_s
     assert!(asked.to_string().contains("commits"), "{asked}");
 }
 
+/// Num projeto que é subpasta de um repositório a worktree cabe; fora de um, a pedida é recusada em vez de sumir.
+#[tokio::test]
+async fn delegar_isolado_numa_subpasta_do_repositorio_abre_a_worktree() {
+    let mgr = manager(Limits::default());
+    let chat = conversation(&mgr, None).await;
+    let sub = repo().join("app");
+    std::fs::create_dir_all(&sub).unwrap();
+    mgr.add_project(sub.to_str().unwrap(), Some("Sub".into())).unwrap();
+    for args in [json!({ "project": "Sub", "prompt": "Mude o README", "isolated": true }), json!({ "project": "Sub", "prompt": "Mude o README" })] {
+        let reply = mgr.assistant_call(chat.id, "task_delegate", &args).await.unwrap();
+        let task = settled(&mgr, parsed(&reply)["id"].as_str().unwrap().parse().unwrap()).await;
+        assert!(task.spec.isolated && task.worktree.is_some(), "{args}: {reply}");
+    }
+
+    mgr.add_project(folder().to_str().unwrap(), Some("Solto".into())).unwrap();
+    let asked = mgr.assistant_call(chat.id, "task_delegate", &json!({ "project": "Solto", "prompt": "Anote", "isolated": true })).await.unwrap_err();
+    assert!(asked.to_string().contains("repositório git"), "{asked}");
+    assert!(mgr.assistant_call(chat.id, "task_delegate", &json!({ "project": "Solto", "prompt": "Anote" })).await.is_ok(), "o padrão cede");
+}
+
 /// O fim com pergunta aparece nas duas leituras; a tarefa que só terminou não ganha campo nenhum.
 #[tokio::test]
 async fn conversas_mostram_a_tarefa_que_espera_uma_resposta() {

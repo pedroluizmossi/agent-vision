@@ -1,7 +1,7 @@
 //! Os arquivos que o PR da tarefa isolada publica, a partir do commit fixado na worktree (ADR 0038). Quem os leva ao
 //! serviço é o provedor do repositório ([`crate::providers::pulls::publish`]).
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::Path;
 
 use anyhow::{Context, anyhow};
@@ -118,6 +118,7 @@ pub fn changed_files(wt: &TaskWorktree, start: Oid) -> Result<Vec<ChangedFile>, 
         if total > MAX_TOTAL_BYTES {
             return Err(PublishError::Stale(format!("as mudanças passam de {} MiB", MAX_TOTAL_BYTES >> 20)));
         }
+        let content = if root.is_some() { as_stored(&repo, &path, content)? } else { content };
         files.push(ChangedFile { path, content: Some(content), executable });
         if files.len() > MAX_FILES {
             return Err(PublishError::Stale(format!("a edição muda mais de {MAX_FILES} arquivos")));
@@ -126,6 +127,18 @@ pub fn changed_files(wt: &TaskWorktree, start: Oid) -> Result<Vec<ChangedFile>, 
     files.sort_by(|a, b| a.path.cmp(&b.path));
     files.dedup_by(|a, b| a.path == b.path);
     Ok(files)
+}
+
+/// O conteúdo da pasta como o git o guardaria: com `core.autocrlf` (o padrão do Git do Windows) ou `eol=crlf`, a pasta tem
+/// CRLF e o repositório, LF. Publicar o CRLF mudaria o arquivo inteiro no PR.
+fn as_stored(repo: &Repository, path: &str, content: Vec<u8>) -> anyhow::Result<Vec<u8>> {
+    if !content.contains(&b'\r') {
+        return Ok(content);
+    }
+    let mut writer = repo.blob_writer(Some(Path::new(path)))?;
+    writer.write_all(&content)?;
+    let blob = repo.find_blob(writer.commit()?)?;
+    Ok(blob.content().to_vec())
 }
 
 /// O arquivo `path` dentro de `root`, um nome por vez e sem seguir link.
@@ -146,4 +159,32 @@ fn read_nofollow(root: &crate::nofollow::Dir, path: &str) -> Result<Vec<u8>, Str
         return Err(format!("passa de {} MiB", MAX_FILE_BYTES >> 20));
     }
     Ok(content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pasta_com_crlf_publica_o_conteudo_que_o_git_guarda() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::paths::canonicalize(dir.path()).unwrap().join("repo");
+        let repo = Repository::init(&root).unwrap();
+        repo.config().unwrap().set_bool("core.autocrlf", true).unwrap();
+        std::fs::write(root.join("a.txt"), "um\ndois\n").unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(Path::new("a.txt")).unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let who = git2::Signature::now("Teste", "teste@example.com").unwrap();
+        let start = repo.commit(Some("HEAD"), &who, &who, "início", &tree, &[]).unwrap();
+
+        let wt = crate::git::create_worktree(&root, &dir.path().join("wt"), "abcd1234").unwrap();
+        let file = Path::new(&wt.path).join("a.txt");
+        assert_eq!(std::fs::read(&file).unwrap(), b"um\r\ndois\r\n", "a pasta tem CRLF");
+        std::fs::write(&file, "um\r\nDOIS\r\n").unwrap();
+        std::fs::write(Path::new(&wt.path).join("b.bin"), b"\0\r\n").unwrap();
+        let files: Vec<_> = changed_files(&wt, start).unwrap().into_iter().map(|f| (f.path, f.content.unwrap())).collect();
+        assert_eq!(files, [("a.txt".to_owned(), b"um\nDOIS\n".to_vec()), ("b.bin".to_owned(), b"\0\r\n".to_vec())]);
+    }
 }

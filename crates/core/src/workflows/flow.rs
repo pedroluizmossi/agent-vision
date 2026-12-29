@@ -10,7 +10,8 @@
 //! - [`items`]: a lista de um `for_each`; [`single_ref`]: a referência única de `for_each` e do `from` do `reduce`.
 //! - [`reduce`]: as operações do passo `reduce`, determinísticas.
 //!
-//! O valor de uma referência vem de [`Context::value`] (JSON); números comparam pelo valor (`3 == 3.0`).
+//! O valor de uma referência vem de [`Context::value`] (JSON); números comparam pelo valor (`3 == 3.0`), e verdadeiro ou
+//! falso é igual ao texto dele (`true == 'true'`).
 
 use std::collections::HashMap;
 
@@ -460,10 +461,11 @@ fn eval(node: &Node, ctx: &Context, states: &HashMap<String, StepState>) -> Resu
     })
 }
 
-/// Igualdade com números pelo valor.
+/// Igualdade com números pelo valor e verdadeiro ou falso também pelo texto.
 fn same(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Bool(b), Value::String(s)) | (Value::String(s), Value::Bool(b)) => s == if *b { "true" } else { "false" },
         (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(a, b)| same(a, b)),
         (Value::Object(x), Value::Object(y)) => x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same(v, w))),
         _ => a == b,
@@ -539,11 +541,13 @@ pub fn coerce(value: Value, kind: ValueType, of: Option<ValueType>) -> Result<Va
         ValueType::Text => Ok(Value::String(text_of(&value))),
         ValueType::Number => match &value {
             Value::Number(_) => Ok(value),
+            // O inteiro fica inteiro: `42` lido como `42.0` não serve de número de issue.
             Value::String(s) => s
                 .trim()
-                .parse::<f64>()
+                .parse::<i64>()
                 .ok()
-                .and_then(serde_json::Number::from_f64)
+                .map(serde_json::Number::from)
+                .or_else(|| s.trim().parse::<f64>().ok().and_then(serde_json::Number::from_f64))
                 .map(Value::Number)
                 .ok_or_else(|| format!("`{}` não é um número", s.trim())),
             other => Err(format!("precisa ser número, e é {}", show(other))),
@@ -695,6 +699,21 @@ mod tests {
     }
 
     #[test]
+    fn entrada_bool_vale_como_verdadeiro_ou_falso() {
+        let mut ctx = ctx();
+        ctx.bools.insert("testar".into());
+        let mut check = |value: &str, src: &str| {
+            ctx.inputs.insert("testar".into(), value.into());
+            Condition::parse(src).and_then(|c| c.eval(&ctx, &states())).map_err(|e| e.message)
+        };
+        for src in ["inputs.testar", "inputs.testar == true", "inputs.testar != false", "inputs.testar == 'true'"] {
+            assert_eq!(check("true", src), Ok(true), "{src}");
+            assert_eq!(check("false", src), Ok(false), "{src}");
+        }
+        assert_eq!(check("false", "not inputs.testar and inputs.testar == 'false'"), Ok(true));
+    }
+
+    #[test]
     fn condicoes_com_erro_dizem_onde() {
         let parse = |src: &str| Condition::parse(src).unwrap_err();
         assert!(parse("inputs.x ==").message.contains("esperava um valor"));
@@ -728,7 +747,10 @@ mod tests {
             decl("a", ValueType::Json, None),
         ];
         let out = read_outputs(&decls, "", Some(&json)).unwrap();
-        assert_eq!(Value::Object(out), json!({"n": 3.0, "ok": true, "lista": ["x", "y"], "a": {"n": "3"}}));
+        assert_eq!(Value::Object(out), json!({"n": 3, "ok": true, "lista": ["x", "y"], "a": {"n": "3"}}));
+        // O inteiro escrito em texto não ganha casa decimal.
+        let number = |text: &str| read_outputs(&[decl("n", ValueType::Number, None)], text, None).unwrap()["n"].to_string();
+        assert_eq!([number(" 42 "), number("7.5")], ["42", "7.5"]);
         assert!(read_outputs(&[decl("n", ValueType::Number, None)], "não", None).unwrap_err().contains("não é um número"));
         assert!(read_outputs(&[decl("z", ValueType::Text, None)], "", Some(&json)).unwrap_err().contains("não tem `z`"));
         let schema = OutputDecl { schema: Some(json!({"type": "object", "required": ["x"]})), ..decl("a", ValueType::Json, None) };

@@ -86,7 +86,7 @@ const RETRY_RANGE: Rule = Rule::error(
 const RETRY_NOT_AGENT: Rule = Rule::error("retry_not_agent", "Tire `retry`: só o passo de agent tenta de novo.");
 const DEFAULTS_MISSING: Rule = Rule::error("defaults_missing", "Escreva `defaults:` com as saídas fixas.");
 const DEFAULTS_UNUSED: Rule = Rule::warning("defaults_unused", "Use `on_error: default` ou tire `defaults`.");
-const DEFAULT_UNKNOWN: Rule = Rule::error("default_unknown", "Dê padrão só às saídas declaradas em `outputs`.");
+const DEFAULT_UNKNOWN: Rule = Rule::error("default_unknown", "Dê padrão só às saídas que o passo tem.");
 const OUTPUT_INVALID: Rule = Rule::error("output_invalid", "Corrija a saída: nome, tipo e de onde ela sai.");
 const OUTPUT_HINT: Rule = Rule::warning("output_hint", "Tire o campo que não vale para este tipo de saída.");
 const FOR_EACH_INVALID: Rule =
@@ -493,8 +493,9 @@ impl Validator<'_> {
                 self.push(DEFAULTS_MISSING, &format!("{path}.on_error"), "`on_error: default` sem `defaults`");
             }
             (OnError::Default, Some(defaults)) if !step.outputs.is_empty() => {
-                for key in defaults.keys().filter(|k| !step.outputs.iter().any(|o| &o.name == *k)) {
-                    self.push(DEFAULT_UNKNOWN, &format!("{path}.defaults"), format!("`{key}` não está em `outputs`"));
+                let names = step.output_names();
+                for key in defaults.keys().filter(|k| !names.contains(&k.as_str())) {
+                    self.push(DEFAULT_UNKNOWN, &format!("{path}.defaults"), format!("o passo `{}` não tem a saída `{key}`", step.id));
                 }
             }
             (OnError::Fail | OnError::Continue, Some(_)) => {
@@ -1250,6 +1251,19 @@ mod tests {
             "{BASE}steps:\n  - id: a\n    agent: codex\n    prompt: liste\n    output: {{format: json}}\n    outputs:\n      itens: {{type: list}}\n    on_error: continue\n  - id: b\n    agent: claude\n    needs: [a]\n    when: \"failed('a') or steps.a.outputs.itens != []\"\n    for_each: \"{{{{ steps.a.outputs.itens }}}}\"\n    max_items: 10\n    retry: {{max: 2, wait: 5s}}\n    prompt: \"item {{{{ item_index }}}}: {{{{ item }}}}\"\n  - id: c\n    type: reduce\n    needs: [b]\n    op: filter\n    from: \"{{{{ steps.b.outputs.result }}}}\"\n    where: \"item != null\"\n  - {{id: d, type: reduce, needs: [c], op: template, template: \"{{{{ steps.c.outputs.result }}}}\"}}\n"
         );
         assert_eq!(codes(&src), []);
+    }
+
+    #[test]
+    fn do_laco_so_da_para_citar_a_lista() {
+        let wf = |extra: &str, cited: &str| {
+            format!(
+                "{BASE}inputs: [{{id: l}}]\nsteps:\n  - {{id: a, agent: codex, prompt: x, for_each: \"{{{{ inputs.l }}}}\", max_items: 2, outputs: {{nota: {{type: number}}}}{extra}}}\n  - {{id: b, agent: codex, prompt: \"{{{{ steps.a.outputs.{cited} }}}}\"}}\n"
+            )
+        };
+        assert_eq!(codes(&wf("", "result")), []);
+        assert_eq!(codes(&wf("", "nota")), [("no_outputs", 6)], "a nota é de cada item");
+        assert_eq!(codes(&wf(", on_error: default, defaults: {result: []}", "result")), []);
+        assert_eq!(codes(&wf(", on_error: default, defaults: {nota: 0}", "result")), [("default_unknown", 5)]);
     }
 
     #[test]

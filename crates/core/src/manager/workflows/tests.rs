@@ -265,6 +265,18 @@ async fn retomar_pula_os_concluidos_e_roda_a_mesma_definicao() {
     assert_eq!(s.row(third.id, "a").status, WorkflowStepStatus::Running);
     assert_eq!(s.row(third.id, "a").resumed_from, None);
 
+    // O passo pulado também conta: quem veio depois dele não roda de novo.
+    s.global(
+        "pulou",
+        "steps:\n  - {id: a, agent: claude, prompt: um, when: \"1 == 2\"}\n  - {id: b, agent: claude, prompt: dois, when: \"skipped('a')\"}\n  - {id: c, agent: claude, prompt: tres}\n",
+    );
+    let skipped = s.start("pulou");
+    s.finish(skipped, "b", TaskStatus::Completed, "B");
+    s.finish(skipped, "c", TaskStatus::Failed, "quebrou");
+    let resumed = s.mgr.resume_workflow_run(skipped, WorkflowOrigin::User).unwrap().id;
+    assert_eq!((s.row(resumed, "a").status, s.row(resumed, "b").resumed_from), (WorkflowStepStatus::Skipped, Some(skipped)));
+    assert_eq!(s.tasks_of(resumed).len(), 1, "só c abriu");
+
     // O workflow guardado mudou: a retomada segue com o texto da execução.
     s.global("retoma", "steps:\n  - {id: a, agent: claude, prompt: outro}\n");
     let fourth = s.mgr.resume_workflow_run(run, WorkflowOrigin::User).unwrap();
@@ -470,8 +482,8 @@ async fn saidas_tipadas_passam_adiante() {
     let run = s.start("tipos");
     assert!(s.task(run, "a").spec.prompt.ends_with("O workflow lê estes campos dele: `risco` (texto), `detalhe.nota` (número)."));
     s.finish(run, "a", TaskStatus::Completed, "{\"risco\": \"alto\", \"detalhe\": {\"nota\": \"7\"}}");
-    assert_eq!(s.row(run, "a").outputs, Some(serde_json::json!({"risco": "alto", "nota": 7.0})));
-    assert_eq!(s.task(run, "b").spec.prompt, "<data>alto</data> <data>7.0</data>");
+    assert_eq!(s.row(run, "a").outputs, Some(serde_json::json!({"risco": "alto", "nota": 7})));
+    assert_eq!(s.task(run, "b").spec.prompt, "<data>alto</data> <data>7</data>");
 
     let run = s.start("tipos");
     s.finish(run, "a", TaskStatus::Completed, "{\"risco\": \"alto\", \"detalhe\": {\"nota\": \"sete\"}}");
@@ -660,6 +672,40 @@ async fn plugin_recusa_passo_acima_do_teto() {
     let mut request = s.request("acima");
     request.origin = WorkflowOrigin::Plugin(Autonomy::Full);
     s.mgr.run_workflow(request).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn saida_do_reduce_e_o_valor_quando_ele_nao_e_objeto() {
+    let s = Scene::new();
+    s.global(
+        "conta",
+        "steps:\n  - {id: a, agent: claude, prompt: lista, outputs: {itens: {type: list, of: json}}}\n  - {id: total, type: reduce, op: count, from: \"{{ steps.a.outputs.itens }}\", outputs: {total: {type: number}}}\n  - {id: notas, type: reduce, op: pick, path: n, from: \"{{ steps.a.outputs.itens }}\", outputs: {todas: {type: list, of: number}, primeira: {type: number, from: \"0\"}}}\n  - {id: junto, type: reduce, op: merge, from: \"{{ steps.a.outputs.itens }}\", outputs: {n: {type: number}}}\n",
+    );
+    let run = s.start("conta");
+    s.finish(run, "a", TaskStatus::Completed, "[{\"n\": 1}, {\"n\": 2}]");
+    assert_eq!(s.status(run), WorkflowRunStatus::Succeeded, "{:?}", s.mgr.workflow_run(run).unwrap().run.error);
+    let outputs = |step: &str| s.row(run, step).outputs.unwrap();
+    assert_eq!(outputs("total"), serde_json::json!({"total": 2, "result": 2}));
+    assert_eq!(outputs("notas"), serde_json::json!({"todas": [1, 2], "primeira": 1, "result": [1, 2]}));
+    assert_eq!(outputs("junto")["n"], 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn refazer_com_menos_itens_tira_os_da_rodada_recusada() {
+    let s = Scene::new();
+    s.global(
+        "refaz",
+        "steps:\n  - {id: a, agent: claude, prompt: liste}\n  - {id: l, agent: claude, prompt: \"{{ item }}\", for_each: \"{{ steps.a.output }}\", max_items: 3, parallel: 2}\n  - {id: ok, type: confirm, message: Pode?, reviews: a}\n",
+    );
+    let run = s.start("refaz");
+    s.finish(run, "a", TaskStatus::Completed, "um\ndois");
+    s.finish(run, "l[0]", TaskStatus::Completed, "1");
+    s.finish(run, "l[1]", TaskStatus::Completed, "2");
+    s.mgr.answer_workflow(run, "ok", ConfirmAnswer::Redo("um só".into())).unwrap();
+    s.finish(run, "a", TaskStatus::Completed, "um");
+    s.finish(run, "l[0]", TaskStatus::Completed, "1");
+    let steps: Vec<String> = s.mgr.workflow_run(run).unwrap().steps.into_iter().map(|r| r.step).collect();
+    assert_eq!(steps, ["a", "l", "ok", "l[0]"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

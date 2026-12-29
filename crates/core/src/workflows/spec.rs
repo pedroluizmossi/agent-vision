@@ -423,15 +423,18 @@ impl Step {
         !matches!(self.kind, StepKind::Confirm(_))
     }
 
-    /// Os nomes que `steps.<id>.outputs.<nome>` alcança: os declarados; no laço e no redutor, `result`; no `http`,
-    /// `status`, `headers` e `body`; no `command`, `exit_code`, `stdout` e `stderr`.
+    /// Os nomes que `steps.<id>.outputs.<nome>` alcança: os declarados; no redutor, também `result`; no `http`, `status`,
+    /// `headers` e `body`; no `command`, `exit_code`, `stdout` e `stderr`. No laço, só `result`: as declaradas são de cada
+    /// item, dentro da lista.
     pub fn output_names(&self) -> Vec<&str> {
+        if self.for_each.is_some() {
+            return vec!["result"];
+        }
         let mut names: Vec<&str> = self.outputs.iter().map(|o| o.name.as_str()).collect();
         let builtin: &[&str] = match &self.kind {
             StepKind::Reduce(_) => &["result"],
             StepKind::Http(_) => &HTTP_OUTPUTS,
             StepKind::Command(_) => &COMMAND_OUTPUTS,
-            _ if self.for_each.is_some() => &["result"],
             _ => &[],
         };
         for name in builtin {

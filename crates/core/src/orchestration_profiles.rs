@@ -232,12 +232,13 @@ pub fn slugify(text: &str) -> String {
 /// Valida e normaliza a entrada de um perfil customizado.
 pub fn validate_input(input: OrchestrationProfileInput) -> Result<OrchestrationProfile, String> {
     let name = input.name.trim().to_owned();
-    if name.is_empty() || name.len() > 80 {
+    if name.is_empty() || name.chars().count() > 80 {
         return Err("informe um nome de perfil (até 80 caracteres)".into());
     }
     let id = match input.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(raw) => slugify(raw),
-        None => slugify(&name),
+        // Um nome só com letras fora do ASCII não deixa nada.
+        None => Some(slugify(&name)).filter(|id| !id.is_empty()).unwrap_or_else(|| "perfil".into()),
     };
     if id.is_empty() {
         return Err("identificador do perfil inválido".into());
@@ -253,7 +254,7 @@ pub fn validate_input(input: OrchestrationProfileInput) -> Result<OrchestrationP
         let mut out = Vec::with_capacity(stages.len());
         for (idx, mut st) in stages.into_iter().enumerate() {
             st.label = st.label.trim().to_owned();
-            if st.label.is_empty() || st.label.len() > 80 {
+            if st.label.is_empty() || st.label.chars().count() > 80 {
                 return Err("toda etapa precisa de um rótulo (até 80 caracteres)".into());
             }
             let sid = if st.id.trim().is_empty() {

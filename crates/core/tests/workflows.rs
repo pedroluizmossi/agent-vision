@@ -782,6 +782,52 @@ async fn passo_que_pergunta_espera_a_resposta() {
     assert!(Scene::step(&detail, "a").output.as_deref().unwrap().contains("azul"));
 }
 
+/// A pergunta sobrevive ao reinício do daemon: ela não vira a resposta do passo.
+#[tokio::test]
+async fn passo_que_pergunta_espera_a_resposta_tambem_depois_do_reinicio() {
+    let s = Scene::on_disk();
+    s.global("p", "steps:\n  - {id: a, agent: claude, prompt: PERGUNTE}\n  - {id: b, agent: claude, prompt: \"segue com {{ steps.a.output }}\"}\n");
+    let run = s.start("p");
+    let task = Scene::step(&s.running(run, &["a"]).await, "a").task.unwrap();
+    s.until("a pergunta", || s.mgr.workflow_run(run).unwrap().run.waiting_since.is_some()).await;
+    let s = s.restart().await;
+    s.mgr.reconcile_workflows();
+    let detail = s.mgr.workflow_run(run).unwrap();
+    assert_eq!((Scene::step(&detail, "a").status, Scene::step(&detail, "b").status), (WorkflowStepStatus::Running, WorkflowStepStatus::Pending));
+    s.mgr.send_message(task, "azul".into()).unwrap();
+    let detail = s.finished(run).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    assert!(Scene::step(&detail, "a").output.as_deref().unwrap().contains("azul"));
+}
+
+/// O prazo não corre enquanto a pessoa não responde, e volta a correr depois.
+#[tokio::test]
+async fn o_prazo_para_enquanto_o_passo_pergunta() {
+    let s = Scene::new();
+    s.global("p", "limits: {max_duration: 3s}\nsteps:\n  - {id: a, agent: claude, prompt: PERGUNTE}\n  - {id: b, agent: claude, prompt: ESPERE}\n");
+    let run = s.start("p");
+    let task = Scene::step(&s.running(run, &["a"]).await, "a").task.unwrap();
+    s.until("a pergunta", || s.mgr.workflow_run(run).unwrap().run.waiting_since.is_some()).await;
+    tokio::time::sleep(Duration::from_millis(3_200)).await;
+    assert_eq!(s.mgr.workflow_run(run).unwrap().run.status, WorkflowRunStatus::Running);
+    s.mgr.send_message(task, "azul".into()).unwrap();
+    let detail = s.finished(run).await;
+    assert!(detail.run.error.as_deref().unwrap().contains("max_duration"), "{detail:#?}");
+}
+
+#[tokio::test]
+async fn apagar_a_tarefa_que_pergunta_falha_o_passo() {
+    let s = Scene::new();
+    s.global("p", "steps:\n  - {id: a, agent: claude, prompt: PERGUNTE}\n  - {id: b, agent: claude, prompt: segue}\n");
+    let run = s.start("p");
+    let task = Scene::step(&s.running(run, &["a"]).await, "a").task.unwrap();
+    s.until("a pergunta", || s.mgr.workflow_run(run).unwrap().run.waiting_since.is_some()).await;
+    s.mgr.delete_task(task).unwrap();
+    let detail = s.mgr.workflow_run(run).unwrap();
+    assert_eq!(detail.run.status, WorkflowRunStatus::Failed, "{detail:#?}");
+    assert!(Scene::step(&detail, "a").error.as_deref().unwrap().contains("apagada"));
+}
+
 /// Editar o workflow com a execução no meio não a afeta, nem com o daemon reiniciado.
 #[tokio::test]
 async fn editar_o_workflow_nao_muda_a_execucao() {
