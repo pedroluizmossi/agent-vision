@@ -207,7 +207,7 @@ pub(crate) fn spawn(s: AppState) -> tokio::task::JoinHandle<()> {
             tick.tick().await;
             match blocking(&s.manager, |m| m.automatic_work_links()).await {
                 Ok(links) => for (project, id) in links {
-                    if let Err(error) = crate::origin::scope(av_core::plugin_usage::UsageOrigin::Sync, reconcile(&s, project, id, true, None)).await {
+                    if let Err(error) = av_core::origin::scope(av_core::plugin_usage::UsageOrigin::Sync, reconcile(&s, project, id, true, None)).await {
                         tracing::warn!(%project, %id, %error, "sincronização de item interrompida");
                     }
                 },

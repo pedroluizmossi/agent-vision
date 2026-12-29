@@ -104,7 +104,7 @@ pub(crate) fn spawn_watch(manager: Manager, secs: u64) -> Option<tokio::task::Jo
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
-            crate::origin::scope(av_core::plugin_usage::UsageOrigin::Bot, watch_once(&manager)).await;
+            av_core::origin::scope(av_core::plugin_usage::UsageOrigin::Bot, watch_once(&manager)).await;
         }
     }))
 }

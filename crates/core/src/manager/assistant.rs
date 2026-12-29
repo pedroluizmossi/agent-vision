@@ -683,11 +683,11 @@ impl Manager {
         };
         // Numa task própria: a CLI que desiste da chamada não larga uma publicação no meio nem o registro sem fim.
         let mgr = self.clone();
-        tokio::spawn(async move {
+        tokio::spawn(crate::origin::carry(async move {
             let outcome = mgr.assistant_execute(&conversation, &action.tool, &action.arguments).await;
             mgr.assistant_finish(task, action.id, &outcome).await?;
             outcome
-        })
+        }))
         .await
         .map_err(|e| invalid(format!("a mudança parou no meio: {e}")))?
     }

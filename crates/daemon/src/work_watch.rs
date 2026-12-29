@@ -295,7 +295,7 @@ pub(crate) fn spawn(s: AppState) -> Option<tokio::task::JoinHandle<()>> {
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
-            crate::origin::scope(av_core::plugin_usage::UsageOrigin::Watch, run_once(&s)).await;
+            av_core::origin::scope(av_core::plugin_usage::UsageOrigin::Watch, run_once(&s)).await;
         }
     }))
 }

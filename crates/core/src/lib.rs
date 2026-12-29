@@ -40,6 +40,7 @@ pub mod memory;
 pub mod model;
 pub mod nofollow;
 pub mod orchestration;
+pub mod origin;
 pub mod orchestration_profiles;
 pub mod panels;
 pub mod paths;

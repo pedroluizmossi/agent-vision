@@ -73,6 +73,10 @@ async fn estado_dos_repositorios_filtra_projetos_e_atualiza_o_cache() {
     assert_eq!(body.as_array().unwrap().len(), 1);
     assert_eq!(body[0]["project"]["id"], json!(segundo.id));
     assert_eq!(consultas(), 4);
+    // Cada servidor é consultado numa task própria, e o pedido continua sendo da tela.
+    let (_, usage) = call(&app, Method::GET, "/api/plugin-usage", None).await;
+    let github = usage["plugins"].as_array().unwrap().iter().find(|p| p["plugin"] == "github").unwrap();
+    assert_eq!(github["origins"], json!([{ "origin": "app", "calls": 4 }]), "{github}");
 
     // Desligado, o provedor não é consultado e o projeto sai da lista.
     assert_eq!(call(&app, Method::POST, "/api/plugins/github/disable", None).await.0, StatusCode::OK);

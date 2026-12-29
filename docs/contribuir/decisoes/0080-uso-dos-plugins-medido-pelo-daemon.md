@@ -1,6 +1,6 @@
 # 0080. O daemon mede os plugins, e eles não participam
 
-- **Estado:** aceita e implementada (`crates/core/src/plugin_usage.rs`, `crates/daemon/src/plugins/telemetry.rs`, `crates/daemon/src/origin.rs`)
+- **Estado:** aceita e implementada (`crates/core/src/plugin_usage.rs`, `crates/daemon/src/plugins/telemetry.rs`, `crates/core/src/origin.rs`)
 - **Data:** 2026-12-29
 
 ## Contexto

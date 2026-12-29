@@ -290,9 +290,9 @@ pub async fn status(providers: &Providers, repos: &[(Uuid, Remote)]) -> Vec<Repo
                 value
             }).collect();
             let (host, id) = (host.clone(), info.id.clone());
-            calls.spawn(async move {
+            calls.spawn(crate::origin::carry(async move {
                 (asked, host.call(&id, "repos/status", json!({ "repos": list })).await)
-            });
+            }));
         }
     }
     while let Some(done) = calls.join_next().await {

@@ -120,7 +120,7 @@ struct DecideBody {
 
 async fn decide(State(s): State<AppState>, Path((id, action)): Path<(Uuid, Uuid)>, Json(body): Json<DecideBody>) -> Response {
     let manager = s.manager.clone();
-    match tokio::spawn(crate::origin::carry(async move { manager.assistant_decide_version(id, action, body.approve, body.version).await })).await {
+    match tokio::spawn(av_core::origin::carry(async move { manager.assistant_decide_version(id, action, body.approve, body.version).await })).await {
         Ok(result) => respond(result),
         Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &format!("a resposta ao pedido falhou: {e}")),
     }

@@ -153,7 +153,7 @@ impl Recorder {
 
     /// Começa a medir um pedido ao plugin.
     pub(super) fn request(&self, method: &str) -> RequestSpan {
-        let origin = crate::origin::current();
+        let origin = av_core::origin::current();
         let mut state = lock(&self.telemetry.state);
         let flight = state.flights.entry(self.plugin.clone()).or_default();
         let solo = flight.requests.is_empty() && flight.http_open == 0;
@@ -468,7 +468,7 @@ mod tests {
     #[tokio::test]
     async fn sozinho_o_pedido_leva_o_http_e_a_causa_dele() {
         let r = recorder();
-        crate::origin::scope(UsageOrigin::Watch, async {
+        av_core::origin::scope(UsageOrigin::Watch, async {
             let request = r.request("pulls/list");
             for (outcome, code) in [(UsageOutcome::Ok, 200), (UsageOutcome::Login, 401)] {
                 let http = r.http();
@@ -501,8 +501,8 @@ mod tests {
     #[tokio::test]
     async fn com_varios_ao_mesmo_tempo_nada_e_atribuido_no_chute() {
         let r = recorder();
-        let first = crate::origin::scope(UsageOrigin::App, async { r.request("a") }).await;
-        let second = crate::origin::scope(UsageOrigin::Agent, async { r.request("b") }).await;
+        let first = av_core::origin::scope(UsageOrigin::App, async { r.request("a") }).await;
+        let second = av_core::origin::scope(UsageOrigin::Agent, async { r.request("b") }).await;
         r.http().finish("a.com", UsageOutcome::Login, 401);
         r.http().finish("b.com", UsageOutcome::Network, 0);
         first.finish(&Err(RpcError::new(rpc::INTERNAL, "x")));
