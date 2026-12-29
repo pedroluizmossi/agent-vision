@@ -771,6 +771,21 @@ async fn rejects_invalid_specs() {
     assert!(mgr.submit(effort).is_err());
 }
 
+#[test]
+fn bloqueio_no_antigravity_junta_a_familia_e_as_variantes() {
+    let blocked = |id: &str| av_core::BlockedModels { models: [(AgentKind::Agy, vec![id.to_owned()])].into() };
+    let family = blocked("gemini-4-neon");
+    assert!(family.blocks(AgentKind::Agy, "gemini-4-neon", Some("low")) && family.blocks(AgentKind::Agy, "gemini-4-neon-high", None));
+    assert!(!family.blocks(AgentKind::Agy, "gemini-helium", None));
+    // Uma variante bloqueada antes de o catálogo ter a família.
+    let variant = blocked("gemini-4-neon-high");
+    assert!(variant.blocks(AgentKind::Agy, "gemini-4-neon", Some("high")) && variant.blocks(AgentKind::Agy, "gemini-4-neon-high", None));
+    assert!(!variant.blocks(AgentKind::Agy, "gemini-4-neon", Some("low")) && !variant.blocks(AgentKind::Agy, "gemini-4-neon", None));
+    // Nas outras CLIs o esforço não faz parte do id.
+    let codex = av_core::BlockedModels { models: [(AgentKind::Codex, vec!["gpt-x".to_owned()])].into() };
+    assert!(!codex.blocks(AgentKind::Codex, "gpt-x-high", None));
+}
+
 #[tokio::test]
 async fn modelo_bloqueado_e_recusado_no_envio_e_na_troca() {
     let mgr = manager(fake_claude(r#"echo '{"type":"system","subtype":"init","session_id":"s1","model":"fake"}'

@@ -1,6 +1,7 @@
 import { queryOptions, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { api, type AgentInfo, type AgentKind, type AgentLogin, type Feature, type SystemInfo } from "@/api";
+import { catalogName } from "@/lib/model-variants";
 import { keys } from "./cache";
 
 export const agentsQuery = queryOptions({ queryKey: keys.agents, queryFn: () => api.agents() });
@@ -89,7 +90,7 @@ export function useSystemTools(enabled: boolean) {
 /** Nome amigável de um modelo, se o catálogo da CLI já estiver em cache (não dispara a consulta). */
 export function useModelName(kind: AgentKind, id: string | null | undefined, account?: string | null) {
   const { data } = useModels(kind, false, account);
-  return id ? data?.find((m) => m.id === id)?.name : undefined;
+  return id ? catalogName(data, id) : undefined;
 }
 
 const modelsQuery = (kind: AgentKind, account: string | null) =>

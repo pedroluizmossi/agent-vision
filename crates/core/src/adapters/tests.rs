@@ -1138,8 +1138,11 @@ mod agy {
     fn modelo_e_esforco_so_o_que_a_cli_aceita() {
         let s = TaskSpec { model: Some("gemini-4-neon-high".into()), effort: Some("xhigh".into()), ..spec(Autonomy::Full) };
         let args = build_invocation(&s, "agy".into(), &Turn::first(&s)).args;
-        assert!(args.windows(2).any(|w| w == ["--model", "gemini-4-neon-high"]));
+        // A CLI recusa `--model gemini-4-neon-high --effort xhigh` ("conflicts with --effort"): vai a família.
+        assert!(args.windows(2).any(|w| w == ["--model", "gemini-4-neon"]));
         assert!(args.windows(2).any(|w| w == ["--effort", "xhigh"]));
+        let s = TaskSpec { model: Some("gemini-4-neon-high".into()), ..spec(Autonomy::Full) };
+        assert!(build_invocation(&s, "agy".into(), &Turn::first(&s)).args.windows(2).any(|w| w == ["--model", "gemini-4-neon-high"]));
         let s = TaskSpec { effort: Some("turbo".into()), ..spec(Autonomy::Full) };
         assert!(!build_invocation(&s, "agy".into(), &Turn::first(&s)).args.contains(&"--effort".to_string()));
     }

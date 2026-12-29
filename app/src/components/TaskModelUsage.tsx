@@ -8,6 +8,7 @@ import { ChevronRightIcon } from "lucide-react";
 import type { Task } from "@/api";
 import { useModels } from "@/lib/daemon";
 import { count, money } from "@/lib/format";
+import { catalogName } from "@/lib/model-variants";
 import { Meta } from "./DetailMeta";
 import { TokenBreakdown } from "./TokenBreakdown";
 
@@ -18,7 +19,7 @@ export function TaskModelUsage({ task }: { task: Task }) {
   const { data: models } = useModels(task.agent, false, task.account);
   const byModel = task.usage_by_model ?? [];
   const nameOf = (usage: ModelUsage) =>
-    usage.model ? (models?.find((m) => m.id === usage.model)?.name ?? usage.model) : t("task.byModelUnknown");
+    usage.model ? (catalogName(models, usage.model) ?? usage.model) : t("task.byModelUnknown");
   const facts = (usage: ModelUsage) => (
     <span className="text-muted-fg flex shrink-0 items-baseline gap-2 text-xs tabular-nums">
       {t("task.byModelTurns", { count: usage.turns, turns: count(usage.turns) })}

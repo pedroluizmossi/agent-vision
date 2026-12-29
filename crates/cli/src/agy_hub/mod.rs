@@ -34,6 +34,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, bail};
+use av_core::adapters::{agy_slug, agy_variant};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::sync::mpsc;
@@ -57,6 +58,9 @@ const SIDE_TIMEOUT: Duration = Duration::from_secs(170);
 const SIDE_POLL: Duration = if cfg!(test) { Duration::from_millis(20) } else { Duration::from_millis(400) };
 /// Maior mensagem do stream que a ponte aceita.
 const MAX_FRAME: usize = 64 << 20;
+/// Quanto esperar para o hub começar a retomada de uma conversa carregada ([`drop_resumed`]), e para ela parar.
+const RESUME_WINDOW: Duration = Duration::from_millis(500);
+const RESUME_STOP: Duration = Duration::from_secs(5);
 /// Maior imagem que vai dentro da mensagem; a maior fica só pelo caminho.
 const MAX_IMAGE: u64 = 12 << 20;
 
@@ -179,17 +183,23 @@ impl Frames {
     }
 }
 
-/// O modelo do hub para o pedido, pelo id do catálogo ou pelo nome. Com esforço, o da mesma família com ele.
-fn pick_model<'a>(models: &'a [Value], wanted: &str, effort: Option<&str>) -> Option<&'a Value> {
+/// O modelo do hub para o pedido, pelo id do catálogo, pelo da família (`gemini-4-neon`) ou pelo nome. Com esforço, o da mesma
+/// família com ele. A família sem esforço segue a CLI no modo por turno (conferido com a 1.6.5): o padrão geral (`main`), se ele
+/// for dela, ou o `medium`.
+fn pick_model<'a>(models: &'a [Value], wanted: &str, effort: Option<&str>, main: Option<&str>) -> Option<&'a Value> {
     // O `settings.json` do `agy` guarda o nome como ele era ("Gemini 4 Neon (High)"), que vira o id (`gemini-4-neon-high`).
-    let slug = |name: &str| name.to_lowercase().split(|c: char| !c.is_ascii_alphanumeric() && c != '.').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-");
-    let find = |id: &str| models.iter().find(|m| m["modelId"] == id || m["label"] == id).or_else(|| models.iter().find(|m| m["modelId"] == slug(id)));
+    let find = |id: &str| models.iter().find(|m| m["modelId"] == id || m["label"] == id).or_else(|| models.iter().find(|m| m["modelId"] == agy_slug(id)));
     let base = find(wanted).and_then(|m| m["modelId"].as_str()).unwrap_or(wanted);
     let with_effort = effort.and_then(|effort| {
-        let family = base.rsplit_once('-').filter(|(_, last)| ["low", "medium", "high", "xhigh"].contains(last)).map_or(base, |(f, _)| f);
+        let family = agy_variant(base).map_or(base, |(family, _)| family);
         find(&format!("{family}-{effort}"))
     });
-    with_effort.or_else(|| find(wanted))
+    let of_family = |id: &str| agy_variant(id).is_some_and(|(family, _)| family == wanted);
+    with_effort
+        .or_else(|| find(wanted))
+        .or_else(|| main.filter(|id| of_family(id)).and_then(find))
+        .or_else(|| find(&format!("{wanted}-medium")))
+        .or_else(|| models.iter().find(|m| m["modelId"].as_str().is_some_and(of_family)))
 }
 
 /// Os modelos do hub e o que a tarefa pediu: o esforço escolhe a variante, e pode mudar no meio da conversa.
@@ -204,16 +214,16 @@ struct Models {
 impl Models {
     fn choose(&self, effort: Option<&str>) -> anyhow::Result<Value> {
         let models = self.config["clientModelConfigs"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let main = &self.config["defaultOverrideModelConfig"]["modelOrAlias"];
+        let main_id = models.iter().find(|m| m["modelOrAlias"] == *main).and_then(|m| m["modelId"].as_str());
         let model = match self.wanted.as_deref() {
-            Some(wanted) => pick_model(models, wanted, effort).with_context(|| format!("o hub não conhece o modelo {wanted}"))?["modelOrAlias"].clone(),
-            None => match self.default.as_deref().and_then(|d| pick_model(models, d, effort)) {
-                Some(found) => found["modelOrAlias"].clone(),
-                None => {
-                    let main = self.config["defaultOverrideModelConfig"]["modelOrAlias"].clone();
-                    let id = models.iter().find(|m| m["modelOrAlias"] == main).and_then(|m| m["modelId"].as_str());
-                    id.and_then(|id| pick_model(models, id, effort)).map_or(main, |m| m["modelOrAlias"].clone())
-                }
-            },
+            Some(wanted) => pick_model(models, wanted, effort, main_id).with_context(|| format!("o hub não conhece o modelo {wanted}"))?["modelOrAlias"].clone(),
+            None => self
+                .default
+                .as_deref()
+                .and_then(|d| pick_model(models, d, effort, main_id))
+                .or_else(|| pick_model(models, main_id?, effort, main_id))
+                .map_or_else(|| main.clone(), |m| m["modelOrAlias"].clone()),
         };
         if !model.is_object() {
             bail!("o hub não disse que modelos tem; confira o login com `agy login --status`");
@@ -558,6 +568,23 @@ async fn start_once(options: &Options) -> anyhow::Result<(Hub, tokio::process::C
     }
 }
 
+/// Encerra o turno que o hub retoma sozinho ao carregar a conversa. O hub anterior pode ter fechado antes de gravar o fim do
+/// último turno, o que leva até 1 s, mesmo saindo por conta própria. O novo então o reabre (uns 20 ms depois do
+/// `LoadTrajectory`), gasta uma resposta que ninguém pediu, e a mensagem seguinte entra nele, com o modelo e o esforço antigos
+/// (conferido com a 1.6.5). Sem nada retomado, os pedidos não fazem nada.
+async fn drop_resumed(hub: &Hub, id: &str) {
+    tokio::time::sleep(RESUME_WINDOW).await;
+    let stopped = async {
+        hub.call("CancelCascadeInvocation", &json!({ "cascadeId": id })).await?;
+        hub.call("WaitForConversationFullyIdle", &json!({ "conversationId": id })).await
+    };
+    match tokio::time::timeout(RESUME_STOP, stopped).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) => eprintln!("av agy-hub: {e:#}"),
+        Err(_) => eprintln!("av agy-hub: o turno retomado não parou a tempo"),
+    }
+}
+
 /// Abre a conversa: o modelo, as regras e a conversa nova ou a retomada.
 async fn open(hub: &Hub, options: &Options) -> anyhow::Result<(Session, HashMap<String, String>)> {
     let config = hub.call("GetCascadeModelConfigData", &json!({})).await?;
@@ -571,6 +598,7 @@ async fn open(hub: &Hub, options: &Options) -> anyhow::Result<(Session, HashMap<
     let id = match &options.conversation {
         Some(id) => {
             hub.call("LoadTrajectory", &json!({ "cascadeId": id })).await?;
+            drop_resumed(hub, id).await;
             id.clone()
         }
         None => {

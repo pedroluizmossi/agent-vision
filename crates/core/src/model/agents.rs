@@ -52,8 +52,16 @@ pub struct BlockedModels {
 }
 
 impl BlockedModels {
-    pub fn blocks(&self, agent: AgentKind, model: &str) -> bool {
-        self.models.get(&agent).is_some_and(|ids| ids.iter().any(|id| id == model))
+    /// `effort` conta no Antigravity, em que o esforço é uma variante do modelo: bloquear a família vale para as variantes, e
+    /// uma variante bloqueada (`gemini-4-neon-high`) vale para a família pedida com aquele esforço.
+    pub fn blocks(&self, agent: AgentKind, model: &str, effort: Option<&str>) -> bool {
+        let Some(ids) = self.models.get(&agent) else { return false };
+        let has = |model: &str| ids.iter().any(|id| id == model);
+        if agent != AgentKind::Agy {
+            return has(model);
+        }
+        let (family, own) = crate::adapters::agy::split_variant(model).map_or((model, None), |(family, effort)| (family, Some(effort)));
+        has(family) || effort.filter(|e| !e.is_empty()).or(own).map_or_else(|| has(model), |effort| has(&format!("{family}-{effort}")))
     }
 }
 

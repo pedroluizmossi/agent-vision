@@ -48,6 +48,9 @@ export function effortChoices(
   return current && !efforts.includes(current) ? [...efforts, current] : efforts;
 }
 
+/** O id sem o esforço de uma variante (`gemini-4-neon-high`). O `-max` fica: em outras CLIs ele nomeia outro modelo. */
+const family = (id: string) => id.replace(/-(low|medium|high|xhigh)$/, "");
+
 const slug = (text: string) =>
   text.toLowerCase().replace(/\[.*\]$/, "").replace(/^.*\//, "").replace(/[^a-z0-9]+/g, "-").replace(/-\d{8}$/, "").replace(/^-|-$/g, "");
 
@@ -64,7 +67,7 @@ export function answeredAsChosen(
   const id = chosen || target?.id;
   if (!id) return false;
   const answer = slug(used);
-  if (answer === slug(id)) return true;
+  if (answer === slug(id) || family(answer) === family(slug(id))) return true;
   if (target) return answer.endsWith(`-${slug(target.name)}`) || answer === slug(target.name);
   // Sem catálogo, só um apelido sem versão pode casar com uma parte do id.
   return !/\d/.test(id) && answer.split("-").includes(slug(id));

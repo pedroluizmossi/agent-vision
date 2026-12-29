@@ -1021,7 +1021,7 @@ impl Manager {
     fn mark_blocked(&self, kind: AgentKind, mut models: Vec<crate::ModelInfo>) -> Vec<crate::ModelInfo> {
         let blocked = self.blocked_models().unwrap_or_default();
         for model in &mut models {
-            model.blocked = blocked.blocks(kind, &model.id);
+            model.blocked = blocked.blocks(kind, &model.id, None);
         }
         models
     }

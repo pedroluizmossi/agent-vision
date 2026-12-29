@@ -587,7 +587,7 @@ impl Manager {
             return Err(ManagerError::Invalid(format!("esforço inválido: {effort}")));
         }
         // Vale para toda origem: app, `av`, MCP `delegate`, bots e agendamentos.
-        self.check_model(spec.agent, spec.model.as_deref())?;
+        self.check_model(spec.agent, spec.model.as_deref(), spec.effort.as_deref())?;
         if spec.preset_id.is_none() && let Some(select) = self.inner.default_plugins.get() {
             spec.plugin_tools = crate::model::validate_plugin_tools(&select(project.as_ref().map(|p| p.id)))
                 .map_err(ManagerError::Invalid)?;

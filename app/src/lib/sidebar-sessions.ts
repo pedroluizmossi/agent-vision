@@ -1,5 +1,6 @@
 import type { ActiveSession, SessionStats } from "@/api";
 import type { ActiveChild } from "@/bindings/core";
+import { catalogName } from "@/lib/model-variants";
 import { sessionKey, type LocalSession } from "@/lib/sessions";
 import type { SessionDetails } from "@/lib/user-settings";
 
@@ -50,8 +51,8 @@ export function countPhases(sessions: readonly LocalSession[], live: ReadonlyMap
 }
 
 /** Rótulo curto de um modelo: o nome do catálogo, `claude-opus-5-5` como `Opus 5.5`, ou o id sem o provedor. */
-export function modelLabel(id: string, catalog?: readonly { id: string; name: string }[]): string {
-  const name = catalog?.find((model) => model.id === id)?.name;
+export function modelLabel(id: string, catalog?: readonly { id: string; name: string; efforts?: string[] }[]): string {
+  const name = catalogName(catalog, id);
   if (name) return name;
   const short = id.slice(id.lastIndexOf("/") + 1);
   const claude = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(short);

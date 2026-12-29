@@ -225,7 +225,23 @@ const AGY_IGNORED: &[&str] = &[
 ];
 
 /// O esforço que o `--effort` aceita; fora dele, a CLI recusaria a invocação.
-const EFFORTS: &[&str] = &["none", "low", "medium", "high", "xhigh", "max"];
+pub(crate) const EFFORTS: &[&str] = &["none", "low", "medium", "high", "xhigh", "max"];
+
+/// A família e o esforço de uma variante (`gemini-4-neon-high`): a CLI lista uma por esforço, e aceita a família em
+/// `--model` com o `--effort` à parte (conferido com a 1.6.5).
+pub fn split_variant(id: &str) -> Option<(&str, &str)> {
+    id.rsplit_once('-').filter(|(family, effort)| !family.is_empty() && EFFORTS.contains(effort))
+}
+
+/// O id de um modelo escrito pelo nome, como o `settings.json` do `agy` o guarda ("Gemini 4 Neon (High)").
+pub fn model_slug(name: &str) -> String {
+    name.to_lowercase().split(|c: char| !c.is_ascii_alphanumeric() && c != '.').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-")
+}
+
+/// O modelo padrão que o usuário escolheu no `agy`.
+pub(crate) fn default_model() -> Option<String> {
+    user_settings()?["model"].as_str().filter(|m| !m.trim().is_empty()).map(str::to_owned)
+}
 
 /// O `--settings` da invocação: as regras de permissão, com as ferramentas do agent-vision liberadas quando a
 /// tarefa tem o MCP (sem regra, a CLI nega as ferramentas MCP no modo sem terminal). O acesso total (`full`) vai sem a sandbox do
@@ -254,10 +270,13 @@ fn agy_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
     if let Some(id) = &turn.resume {
         args.extend(["--conversation".into(), id.clone()]);
     }
+    let effort = effort(spec).filter(|e| EFFORTS.contains(e));
     if let Some(model) = non_empty(&spec.model) {
-        args.extend(["--model".into(), model.to_owned()]);
+        // A CLI recusa a variante de um esforço com outro no `--effort`: com os dois, vai a família.
+        let family = effort.and_then(|_| split_variant(model)).map_or(model, |(family, _)| family);
+        args.extend(["--model".into(), family.to_owned()]);
     }
-    if let Some(effort) = effort(spec).filter(|e| EFFORTS.contains(e)) {
+    if let Some(effort) = effort {
         args.extend(["--effort".into(), effort.to_owned()]);
     }
     // A pasta dos anexos entra no workspace, senão a CLI não lê o arquivo.

@@ -366,7 +366,7 @@ fn quadros_do_stream_chegam_partidos_e_juntos() {
 fn modelo_sai_do_catalogo_pelo_id_pelo_nome_e_pelo_esforco() {
     let model = |id: &str, label: &str| json!({ "modelId": id, "label": label });
     let models = [model("gemini-4-neon-high", "Gemini Neon (High)"), model("gemini-4-neon-low", "Gemini Neon (Low)"), model("orquestrador", "Orchestrator")];
-    let pick = |wanted: &str, effort| pick_model(&models, wanted, effort).and_then(|m| m["modelId"].as_str());
+    let pick = |wanted: &str, effort| pick_model(&models, wanted, effort, None).and_then(|m| m["modelId"].as_str());
     assert_eq!(pick("gemini-4-neon-high", None), Some("gemini-4-neon-high"));
     assert_eq!(pick("Gemini Neon (High)", Some("low")), Some("gemini-4-neon-low"));
     assert_eq!(pick("gemini-4-neon", Some("low")), Some("gemini-4-neon-low"));
@@ -375,6 +375,10 @@ fn modelo_sai_do_catalogo_pelo_id_pelo_nome_e_pelo_esforco() {
     // Sem a variante com o esforço, vale o modelo pedido.
     assert_eq!(pick("orquestrador", Some("low")), Some("orquestrador"));
     assert_eq!(pick("outro", None), None);
+    // Só a família: o padrão geral, se for dela; senão, o `medium`; sem ele, a primeira variante.
+    let models: Vec<Value> = ["neon-high", "neon-medium", "helium-high", "helium-medium", "xenon-low"].map(|id| model(id, id)).into();
+    let pick = |wanted: &str| pick_model(&models, wanted, None, Some("neon-high")).and_then(|m| m["modelId"].as_str());
+    assert_eq!((pick("neon"), pick("helium"), pick("xenon")), (Some("neon-high"), Some("helium-medium"), Some("xenon-low")));
 }
 
 #[test]
@@ -545,16 +549,22 @@ mod bridge {
         task: tokio::task::JoinHandle<anyhow::Result<()>>,
     }
 
-    impl Scene {
-        async fn open(read_only: bool, token: &str) -> Self {
-            let fake = Fake::default();
-            let app = axum::Router::new().route(&format!("/{SERVICE}/{{method}}"), axum::routing::post(serve_call)).with_state(fake.clone());
-            let commands = json!({ "commands": [{ "info": plan_command(), "description": "Planeja" }, { "info": { "name": "compact" } }] });
-            fake.answers.lock().unwrap().insert(("GetSlashCommands".into(), String::new()), commands);
+    impl Fake {
+        async fn hub(&self, token: &str) -> Hub {
+            let app = axum::Router::new().route(&format!("/{SERVICE}/{{method}}"), axum::routing::post(serve_call)).with_state(self.clone());
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let base = format!("http://{}", listener.local_addr().unwrap());
             tokio::spawn(async move { axum::serve(listener, app).await });
-            let hub = Hub { http: reqwest::Client::builder().no_proxy().build().unwrap(), base, token: token.into() };
+            Hub { http: reqwest::Client::builder().no_proxy().build().unwrap(), base, token: token.into() }
+        }
+    }
+
+    impl Scene {
+        async fn open(read_only: bool, token: &str) -> Self {
+            let fake = Fake::default();
+            let commands = json!({ "commands": [{ "info": plan_command(), "description": "Planeja" }, { "info": { "name": "compact" } }] });
+            fake.answers.lock().unwrap().insert(("GetSlashCommands".into(), String::new()), commands);
+            let hub = fake.hub(token).await;
             let model = |id: &str, model: &str| json!({ "modelId": id, "modelOrAlias": { "model": model } });
             let config = json!({ "clientModelConfigs": [model("neon-low", "M1"), model("neon-high", "M2")] });
             let models = std::sync::Arc::new(Models { config, wanted: Some("neon-low".into()), default: None });
@@ -818,6 +828,27 @@ mod bridge {
         let end = s.result().await;
         assert_eq!(end["status"], "ERROR");
         assert!(end["error"]["message"].as_str().unwrap().contains("subagent"), "{end}");
+    }
+
+    /// O hub retoma ao carregar o turno que não gravou o fim, e a mensagem seguinte entraria nele com o modelo antigo.
+    #[tokio::test]
+    async fn conversa_reaberta_encerra_o_turno_que_o_hub_retomou() {
+        let fake = Fake::default();
+        let model = json!({ "modelId": "neon-low", "modelOrAlias": { "model": "M1" } });
+        let config = json!({ "clientModelConfigs": [model], "defaultOverrideModelConfig": model });
+        fake.answers.lock().unwrap().insert(("GetCascadeModelConfigData".into(), String::new()), config);
+        let hub = fake.hub(TOKEN).await;
+        let options = |conversation: Option<&str>| Options {
+            agy: "agy".into(), conversation: conversation.map(Into::into), model: Some("neon".into()), effort: Some("low".into()),
+            dirs: Vec::new(), compact_at: None, read_only: false, ask: false,
+        };
+        let (session, _) = open(&hub, &options(Some(MAIN))).await.unwrap();
+        assert_eq!(session.model["model"], "M1");
+        let calls: Vec<String> = fake.calls.lock().unwrap().iter().map(|(m, _)| m.clone()).collect();
+        assert_eq!(calls, ["GetCascadeModelConfigData", "LoadTrajectory", "CancelCascadeInvocation", "WaitForConversationFullyIdle"]);
+        // O hub que recusa o pedido não impede a conversa de abrir.
+        fake.refused.lock().unwrap().push("CancelCascadeInvocation".into());
+        assert!(open(&hub, &options(Some(MAIN))).await.is_ok());
     }
 
     #[tokio::test]

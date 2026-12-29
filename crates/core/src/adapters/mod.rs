@@ -22,7 +22,7 @@ pub(crate) mod codex;
 pub(crate) mod omp;
 pub(crate) mod ops;
 
-pub use agy::failure_text as agy_failure;
+pub use agy::{failure_text as agy_failure, model_slug as agy_slug, split_variant as agy_variant};
 pub use live::split_command;
 pub use ops::{McpServer, McpState};
 
