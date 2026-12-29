@@ -34,11 +34,17 @@ Configurações → Conversa):
 - **Pensamento** (padrão): também o raciocínio.
 - **Detalhado**: também as linhas técnicas da CLI (sessão aberta, stderr, erros).
 
+### Raciocínio do Codex
+
+O Codex mostra só um resumo do raciocínio, que aparece enquanto é escrito. Com os modelos novos ele não pede esse resumo ao
+provedor sozinho, então o agent-vision pede (`model_reasoning_summary="auto"`). Se o seu `config.toml` do Codex já tem
+`model_reasoning_summary`, vale o seu, inclusive `none`. O modelo decide se há o que resumir: uma tarefa simples pode não
+mostrar nada. Para desligar, use `AV_CODEX_REASONING_SUMMARY=0` ([Variáveis de ambiente](../../referencia/ambiente.md)).
+
 ## Conversa, linha do tempo e comunicação
 
 - **Conversa**: o chat da tarefa. Enviar mensagem continua a conversa na mesma sessão. A resposta do
-  Claude Code e do Oh My Pi aparece enquanto é escrita; a do Codex, quando cada bloco termina. Cada
-  resposta tem o horário e **Copiar resposta**; os arquivos anexados aparecem no pedido.
+  agent aparece enquanto é escrita. Cada resposta tem o horário e **Copiar resposta**; os arquivos anexados aparecem no pedido.
   O texto que chega com a conversa aberta entra palavra a palavra, sem nunca ficar mais de ~0,3 s atrás
   do que já chegou; o histórico aparece parado, e a resposta ao vivo vira o texto gravado sem piscar.
   Ao terminar a animação de entrada, os blocos liberam a rolagem manual e as ações de copiar e baixar.
@@ -278,7 +284,7 @@ original fica como está. As duas usam a mesma pasta, então o que uma muda a ou
 
 ## Perguntas do agent
 
-O Claude Code e o Antigravity podem parar e perguntar com opções (no Claude Code, a ferramenta `AskUserQuestion`), em qualquer autonomia, numa
+O Claude Code, o Codex e o Antigravity podem parar e perguntar com opções (no Claude Code, a ferramenta `AskUserQuestion`), em qualquer autonomia, numa
 tarefa sua (sem pai, sem revisão, sem agenda ou repetição) com a sessão viva. As perguntas aparecem num cartão no
 lugar do campo da conversa: cada uma com as opções (uma só, ou várias quando ela aceita) e
 **Outra resposta**, para escrever a sua. **Enviar respostas** só vale com todas respondidas; **Pular** (ou **Esc**)
@@ -286,7 +292,7 @@ avisa o agent que você preferiu não responder, e ele segue sem. O cartão diz 
 (`AV_PERMISSION_TIMEOUT_SECS`, padrão 30 min). Enquanto isso, o cabeçalho da tarefa e os cartões do quadro e do Ao vivo
 dizem **esperando a sua resposta**, e o app [avisa](notificacoes.md#fim-de-tarefa) se você estiver em outra tela. Depois, a conversa mostra cada pergunta com a resposta dada.
 
-Nas outras tarefas (subtarefas, revisões, agendadas, repetições, Codex, Oh My Pi e o modo por turno) essa ferramenta não
+Nas outras tarefas (subtarefas, revisões, agendadas, repetições, Oh My Pi e o modo por turno) essa ferramenta não
 existe ou é negada na hora, e vale a pergunta no fim do turno.
 
 ### Pergunta no fim do turno

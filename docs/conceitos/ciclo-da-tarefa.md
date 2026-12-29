@@ -336,12 +336,13 @@ diante só não paga a abertura da CLI. As regras estão no `//!` de `crates/cor
 
 ### Esperando uma resposta
 
-O Claude Code e o Antigravity podem parar e perguntar (`AskUserQuestion`, [ADR 0030](../contribuir/decisoes/0030-perguntas-plano-e-fila-na-conversa.md)),
+O Claude Code, o Codex e o Antigravity podem parar e perguntar (`AskUserQuestion`, [ADR 0030](../contribuir/decisoes/0030-perguntas-plano-e-fila-na-conversa.md)),
 em qualquer autonomia, numa tarefa do usuário (sem pai, sem revisão, sem agenda ou repetição) com a sessão viva. A
 pergunta vira o evento `permission_request`, e a tarefa segue `running` com `waiting = permission`: o quadro a mostra
 esperando você. A resposta (`POST /api/tasks/{id}/permissions/{request_id}`, só o token mestre) leva `answers` (pergunta
 → resposta), que o daemon confere (toda pergunta respondida, nenhuma desconhecida, até 2000 caracteres cada) e devolve à
-CLI em `updatedInput.answers`; negar é **Pular**, e a CLI recebe "o usuário preferiu não responder". O
+CLI em `updatedInput.answers`; negar é **Pular**, e a CLI recebe "o usuário preferiu não responder". O Codex só aceita
+respostas: elas vão pelo id de cada pergunta, e pular manda a lista vazia. O
 `permission_decision` guarda as respostas dadas.
 
 O pedido de permissão de qualquer outra ferramenta é negado na hora: ninguém aprova ferramentas no agent-vision

@@ -14,7 +14,9 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::adapters::claude::session::{self, Control, Line, Reconcile};
+use serde_json::Value;
+
+use crate::adapters::claude::session::{self, Control, Line, PermissionRequest, PermissionUpdate, Reconcile};
 use crate::adapters::codex::CodexLiveState;
 use crate::adapters::{Invocation, ParseState, Tuning, Turn, agy, codex, omp};
 use crate::model::{AgentKind, CommandDetail, TaskSpec};
@@ -239,6 +241,42 @@ pub(crate) fn send_now(agent: AgentKind) -> SendNow {
     match agent {
         AgentKind::ClaudeCode => SendNow::Interrupt,
         AgentKind::Codex | AgentKind::Omp | AgentKind::Agy => SendNow::Steer,
+    }
+}
+
+/// O processo aberto com esta invocação manda ao host as perguntas do agent, porque há quem responda (ADR 0030).
+pub(crate) fn asks(agent: AgentKind, inv: &Invocation) -> bool {
+    let flag = match agent {
+        AgentKind::ClaudeCode => session::PROMPT_TOOL_FLAG,
+        AgentKind::Agy => agy::ASK_FLAG,
+        AgentKind::Codex => codex::ASK_ARG,
+        AgentKind::Omp => return false,
+    };
+    inv.args.iter().any(|a| a == flag)
+}
+
+/// A linha que aceita um pedido da CLI. `input`: o do pedido, com as respostas numa pergunta.
+pub(crate) fn allow_line(agent: AgentKind, request_id: &str, input: &Value, updates: &[PermissionUpdate], codex_state: &CodexLiveState) -> String {
+    match agent {
+        AgentKind::Codex => codex::live_answer(codex_state, request_id, input),
+        _ => session::allow(request_id, input, updates),
+    }
+}
+
+/// A linha que nega um pedido. `message` vai ao modelo na CLI que aceita um motivo; `written` é o que o usuário escreveu no
+/// lugar de escolher, na que só aceita respostas (Codex).
+pub(crate) fn deny_line(agent: AgentKind, request: &PermissionRequest, message: &str, written: Option<&str>, codex_state: &CodexLiveState) -> String {
+    match agent {
+        AgentKind::Codex => codex::live_skip(codex_state, request, written),
+        _ => session::deny(&request.request_id, message),
+    }
+}
+
+/// A linha que recusa um pedido que o host não atende ([`session::Frame::Unsupported`]).
+pub(crate) fn refuse_line(agent: AgentKind, request_id: &str, subtype: &str, message: &str, codex_state: &CodexLiveState) -> String {
+    match agent {
+        AgentKind::Codex => codex::live_refuse(codex_state, request_id, message),
+        _ => session::refuse(request_id, subtype, message),
     }
 }
 

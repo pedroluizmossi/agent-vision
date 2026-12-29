@@ -4,6 +4,8 @@
 - **Data:** 2026-12-05
 - A mensagem passou a entrar no turno sozinha na [0073](0073-mensagem-entra-no-turno.md).
 - No Antigravity, "enviar agora" e as perguntas mudaram na [0057](0057-hub-do-antigravity.md).
+- O Codex também pergunta no meio do turno desde 2026-12-28, pelo mesmo cartão: o daemon liga o recurso
+  `default_mode_request_user_input`, ainda em desenvolvimento na CLI, e responde o pedido `item/tool/requestUserInput`.
 
 ## Contexto
 

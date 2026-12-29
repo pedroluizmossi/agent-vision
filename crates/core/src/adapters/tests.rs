@@ -1296,6 +1296,19 @@ mod parity {
                 assert_eq!(live::reconcile(agent, &live(&tuning), &live(&tuning)), super::claude::session::Reconcile::Keep(Vec::new()), "{agent:?}");
             }
         }
+        // O resumo do raciocínio, que só o Codex recebe, vai junto do limite e antes do prompt, nos dois modos.
+        for agent in AgentKind::ALL {
+            let s = task(agent);
+            let turn = Turn { resume: Some("s1".into()), ..Turn::first(&s) };
+            let both = Tuning { compact_at: Some(300_000), reasoning_summary: true, ..Default::default() };
+            let per_turn = both.apply(agent, build_invocation(&s, "cli".into(), &turn), false);
+            let live = live::invocation(&s, "cli".into(), &turn, &both, None, std::path::Path::new("/anexos"));
+            for (inv, before) in [(per_turn, "exec resume "), (live, "app-server ")] {
+                let args = inv.args.join(" ");
+                let sent = format!("{before}-c model_auto_compact_token_limit=300000 -c model_reasoning_summary=\"auto\"");
+                assert_eq!(args.starts_with(&sent), agent == AgentKind::Codex, "{agent:?}: {args}");
+            }
+        }
         // O hub ignora a variável da CLI: o valor herdado vai pela ponte.
         let inherited = crate::compaction::inherited(AgentKind::Agy, None, |_| Some("400K".into()));
         let s = task(AgentKind::Agy);

@@ -9,7 +9,7 @@
 //! - `espera`: segura o turno até chegar uma mensagem no meio dele, que é lida e respondida.
 //! - `corrida`: a mensagem do meio encontra o turno acabando, e a CLI não a lê nele.
 //! - `falha`: o provedor falha duas vezes e volta.
-//! - `pergunta` (Antigravity): o agent pergunta e segura o turno até a resposta.
+//! - `pergunta` (Codex e Antigravity): o agent pergunta e segura o turno até a resposta.
 //!
 //! Com `sem-hub`, a ponte do Antigravity não abre. Com `antigo`, o Codex não conhece `thread/backgroundTerminals`.
 
@@ -58,6 +58,8 @@ while IFS= read -r line; do
           note error '"willRetry":true,"error":{"message":"Reconnecting... 2/3","additionalDetails":"sobrecarga"}'
           ( while [ ! -f "$ctl/go" ]; do pause 0.05; done; say voltou; finish completed ) & ;;
         *espera*|*corrida*) mode=$line; usage; say trabalhando ;;
+        *'pergunta"'*) usage; aberta=1
+          printf '{"id":0,"method":"item/tool/requestUserInput","params":{%s,"turnId":"t%s","itemId":"q%s","isBlocking":false,"questions":[{"id":"cor","header":"Cor","question":"Cor?","isOther":true,"isSecret":false,"options":[{"label":"azul","description":"a"}]}]}}\n' "$T" "$n" "$n" ;;
         *) usage
           # Um subagent do Codex na mesma conexão: nada dele é deste turno.
           echo '{"method":"thread/started","params":{"thread":{"id":"sub","parentThreadId":"th-1"}}}'
@@ -75,7 +77,9 @@ while IFS= read -r line; do
     *'"method":"skills/list"'*) echo '{"id":"av-commands","result":{"data":[{"cwd":"/","skills":[{"name":"eco","path":"/s/eco/SKILL.md","enabled":true}],"errors":[]}]}}' ;;
     *'"method":"thread/compact/start"'*) printf '{"id":"%s","result":{}}\n' "$id"; begin; note item/completed '"item":{"type":"contextCompaction","id":"x1"}'; finish completed ;;
     *'"method":"thread/settings/'*) printf '{"id":"%s","result":{}}\n' "$id" ;;
-    *'"method":"turn/interrupt"'*) printf '{"id":"%s","result":{}}\n' "$id"; usage; finish interrupted ;;
+    *'"result":{"answers"'*) aberta=''; note serverRequest/resolved '"requestId":0'
+      case "$line" in *'"cor":{"answers":["azul"]}'*) say respondida ;; *'"answers":{}'*) say pulada ;; *) say outra ;; esac; finish completed ;;
+    *'"method":"turn/interrupt"'*) [ -z "$aberta" ] || { aberta=''; note serverRequest/resolved '"requestId":0'; }; printf '{"id":"%s","result":{}}\n' "$id"; usage; finish interrupted ;;
     *backgroundTerminals*)
       if [ -f "$ctl/antigo" ]; then printf '{"id":"%s","error":{"code":-32601,"message":"method not found"}}\n' "$id"
       else kill $cmd 2>/dev/null; printf '{"id":"%s","result":{}}\n' "$id"; end_cmd 143 failed; fi ;;
@@ -512,6 +516,36 @@ async fn parar_pelo_app_o_comando_do_antigravity_assenta_a_tarefa() {
     s.mgr.stop_background(id, "c/task-2").await.unwrap();
     let task = s.settled(id, 1).await;
     assert_eq!((task.status, task.summary.as_deref()), (TaskStatus::Completed, Some("deixei rodando")));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pergunta_do_codex_para_o_turno_ate_o_usuario_decidir() {
+    use av_core::PermissionAnswer;
+    let s = Cli::new(AgentKind::Codex);
+    let id = s.submit("pergunta");
+    let decisions = |s: &Cli| s.events(id).into_iter().filter_map(|e| match e { EventKind::PermissionDecision { allow, by, .. } => Some((allow, by)), _ => None }).collect::<Vec<_>>();
+    let answer = PermissionAnswer { allow: true, answers: [("Cor?".to_owned(), "azul".to_owned())].into(), ..Default::default() };
+    let written = PermissionAnswer { message: Some("tanto faz".into()), ..Default::default() };
+    // O id do Codex é sempre 0, mas cada pergunta tem o seu no log.
+    for (turn, reply, said) in [(1, answer, "respondida"), (2, PermissionAnswer::default(), "pulada"), (3, written, "outra")] {
+        if turn > 1 {
+            s.mgr.send_message(id, "pergunta".into()).unwrap();
+        }
+        until(&s.mgr, id, |t| t.turns == turn && t.waiting == Some(WaitReason::Permission)).await;
+        s.mgr.answer_permission(id, &format!("q{turn}-0"), reply).await.unwrap();
+        let task = s.settled(id, turn).await;
+        assert_eq!((task.status, task.summary.as_deref()), (TaskStatus::Completed, Some(said)));
+    }
+    // Cancelar com a pergunta aberta a fecha, e a conversa segue no mesmo processo.
+    s.mgr.send_message(id, "pergunta".into()).unwrap();
+    until(&s.mgr, id, |t| t.turns == 4 && t.waiting == Some(WaitReason::Permission)).await;
+    s.mgr.cancel(id).unwrap();
+    assert_eq!(s.settled(id, 4).await.status, TaskStatus::Cancelled);
+    use av_core::PermissionBy::{Cancelled, User};
+    assert_eq!(decisions(&s), [(true, User), (false, User), (false, User), (false, Cancelled)]);
+    s.mgr.send_message(id, "oi".into()).unwrap();
+    assert_eq!(s.settled(id, 5).await.status, TaskStatus::Completed);
+    assert_eq!(s.lines("opens").len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -148,6 +148,11 @@ export function SessionRows({ info }: { info: SystemInfo }) {
           {t(info.agent_plan ? "settings.system.agentPlanOn" : "settings.system.agentPlanOff")}
         </SystemRow>
       )}
+      {info.codex_reasoning_summary != null && (
+        <SystemRow id="codexReasoning">
+          {t(info.codex_reasoning_summary ? "settings.system.codexReasoningOn" : "settings.system.codexReasoningOff")}
+        </SystemRow>
+      )}
       {info.conversation_links != null && (
         <SystemRow id="conversationLinks">
           {t(info.conversation_links ? "settings.system.conversationLinksOn" : "settings.system.conversationLinksOff")}

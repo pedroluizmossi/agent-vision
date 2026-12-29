@@ -129,9 +129,8 @@ O mesmo formato volta em `GET /api/tasks/{id}/events`.
 Enquanto o agent escreve, o daemon publica o texto do bloco atual (resposta ou raciocínio, com
 `thinking`), **acumulado**, não só o pedaço novo: perder um não estraga o próximo. `seq` é o último
 evento gravado quando o pedaço saiu; o primeiro `task_event` com `seq` maior (a mensagem completa, uma
-ferramenta, o fim do turno) o substitui. Num lote de linhas da CLI só sai o último pedaço. Vêm do Claude
-Code (`--include-partial-messages`) e do Oh My Pi (`message_update`); o Codex não manda a resposta aos
-pedaços. Os de subagentes do Claude Code ficam de fora.
+ferramenta, o fim do turno) o substitui. Num lote de linhas da CLI só sai o último pedaço. Com a sessão viva, as quatro CLIs
+mandam a resposta e o raciocínio aos pedaços; no Codex, o raciocínio é o resumo. Os de subagentes do Claude Code ficam de fora.
 
 ### `resync`
 

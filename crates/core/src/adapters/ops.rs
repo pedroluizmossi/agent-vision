@@ -206,9 +206,10 @@ pub(crate) fn codex_thread(v: &Value) -> Option<String> {
     v["thread"]["id"].as_str().map(str::to_owned)
 }
 
-/// A thread de que fala um aviso do Codex.
+/// A thread de que fala um aviso do Codex. Um pedido (com `id`) fica de fora: quem acompanha a thread só lê, e ninguém o
+/// responderia.
 pub(crate) fn codex_thread_of(v: &Value) -> Option<&str> {
-    v["params"]["threadId"].as_str()
+    v["params"]["threadId"].as_str().filter(|_| v.get("id").is_none())
 }
 
 // ---------------------------------------------------------------------------------------- voltar
@@ -412,6 +413,8 @@ mod tests {
         assert_eq!(reply(AgentKind::Codex, &json!({ "id": "q", "error": { "message": "não" } })), Some(("q".into(), Err("não".into()))));
         // Um pedido do Codex ao host também tem `id`.
         assert_eq!(reply(AgentKind::Codex, &json!({ "id": "q", "method": "item/tool/requestUserInput" })), None);
+        assert_eq!(codex_thread_of(&json!({ "id": 0, "method": "item/tool/requestUserInput", "params": { "threadId": "t" } })), None);
+        assert_eq!(codex_thread_of(&json!({ "method": "turn/started", "params": { "threadId": "t" } })), Some("t"));
     }
 
     #[test]

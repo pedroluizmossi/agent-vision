@@ -10,6 +10,10 @@
 //! - **O `turn/interrupt` não encerra o comando**, e um turno pode acabar com um rodando. Os comandos abertos são contados
 //!   em [`CodexLiveState`]; quem os encerra são os pedidos `thread/backgroundTerminals/*`, da API experimental
 //!   (conferido com o 0.179.0). Quando um comando desses acaba, o Codex não abre turno.
+//! - **O raciocínio e a resposta podem chegar misturados** (`concurrent_reasoning_summaries`): cada um tem o próprio texto
+//!   parcial, e o do raciocínio não aparece por cima de uma resposta que já começou.
+//! - **Os pedidos da CLI** levam um `id` que recomeça a cada processo: no log vai um id com a chamada junto, e
+//!   [`CodexLiveState`] guarda o original para a resposta. Só a pergunta da thread da tarefa espera o usuário.
 
 use super::*;
 use crate::model::{Autonomy, BackgroundTask, Cumulative, PlanItem, PlanStatus, StopReason};
@@ -435,8 +439,33 @@ pub(crate) struct CodexLiveState {
     /// O total da sessão no último aviso deste turno.
     pub(crate) total: Option<TokenUsage>,
     pub(crate) partial: String,
+    /// O item de raciocínio sendo escrito.
+    thinking: Thinking,
     /// Os comandos que começaram e não acabaram.
     commands: Vec<Command>,
+    /// Os pedidos da CLI ainda abertos: o id no log e o do JSON-RPC.
+    requests: Vec<(String, Value)>,
+}
+
+/// O resumo do raciocínio até agora.
+#[derive(Debug, Default)]
+struct Thinking {
+    item: String,
+    part: u64,
+    text: String,
+}
+
+impl Thinking {
+    /// Junta um pedaço. As partes do resumo saem em linhas separadas, como no item completo.
+    fn push(&mut self, item: &str, part: u64, delta: &str) {
+        if self.item != item {
+            *self = Self { item: item.to_owned(), part, text: String::new() };
+        } else if self.part != part {
+            self.part = part;
+            self.text.push('\n');
+        }
+        self.text.push_str(delta);
+    }
 }
 
 /// Um comando do Codex em andamento.
@@ -452,6 +481,11 @@ struct Command {
 }
 
 impl CodexLiveState {
+    /// O id do JSON-RPC de um pedido aberto.
+    fn rpc_id(&self, request_id: &str) -> Value {
+        self.requests.iter().find(|(id, _)| id == request_id).map_or(Value::Null, |(_, rpc)| rpc.clone())
+    }
+
     /// Os comandos que ficaram rodando depois do turno.
     fn background(&self) -> Vec<BackgroundTask> {
         self.commands
@@ -466,6 +500,65 @@ impl CodexLiveState {
 /// `app-server`, pelo pedido que ele manda ao provedor).
 fn plan_args() -> Vec<String> {
     if super::agent_plan() { vec!["-c".into(), "tools.update_plan.enabled=true".into()] } else { Vec::new() }
+}
+
+/// Deixa o agent perguntar no meio do turno. Fora do modo de planejamento, a CLI só aceita com este recurso, que ela marca como
+/// em desenvolvimento (conferido com o 0.179.0).
+pub(crate) const ASK_ARG: &str = "features.default_mode_request_user_input=true";
+
+/// A resposta do usuário a uma pergunta: `input` é o do pedido, com `answers` pelo texto de cada uma. O que não é uma das
+/// opções vai como a TUI do Codex manda um texto escrito.
+pub(crate) fn live_answer(state: &CodexLiveState, request_id: &str, input: &Value) -> String {
+    let answers = input["questions"].as_array().into_iter().flatten().filter_map(|q| {
+        let answer = input["answers"][q["question"].as_str()?].as_str()?;
+        let option = q["options"].as_array().into_iter().flatten().any(|o| o["label"] == answer);
+        Some((q["id"].as_str()?.to_owned(), if option { answer.to_owned() } else { user_note(answer) }))
+    });
+    answer_line(state, request_id, answers)
+}
+
+/// Fecha uma pergunta sem escolha. Sem respostas, o modelo segue pelo próprio julgamento; `written` é o texto que o usuário
+/// escreveu no lugar das opções, e só ele vai como resposta: nada do daemon passa por fala do usuário.
+pub(crate) fn live_skip(state: &CodexLiveState, request: &claude::session::PermissionRequest, written: Option<&str>) -> String {
+    let ids = request.input["questions"].as_array().into_iter().flatten().filter_map(|q| q["id"].as_str());
+    answer_line(state, &request.request_id, written.into_iter().flat_map(|text| ids.clone().map(move |id| (id.to_owned(), user_note(text)))))
+}
+
+fn user_note(text: &str) -> String {
+    format!("user_note: {text}")
+}
+
+fn answer_line(state: &CodexLiveState, request_id: &str, answers: impl Iterator<Item = (String, String)>) -> String {
+    let answers: serde_json::Map<String, Value> = answers.map(|(id, answer)| (id, json!({ "answers": [answer] }))).collect();
+    json!({ "jsonrpc": "2.0", "id": state.rpc_id(request_id), "result": { "answers": answers } }).to_string()
+}
+
+/// Recusa um pedido que o agent-vision não atende.
+pub(crate) fn live_refuse(state: &CodexLiveState, request_id: &str, message: &str) -> String {
+    json!({ "jsonrpc": "2.0", "id": state.rpc_id(request_id), "error": { "code": -32601, "message": message } }).to_string()
+}
+
+/// Um pedido da CLI (`id` e `method`): a pergunta da thread da tarefa vai ao usuário, e o resto é recusado, senão a CLI
+/// esperaria para sempre.
+fn server_request(rpc_id: &Value, method: &str, params: &Value, live: &mut CodexLiveState) -> claude::session::Frame {
+    use claude::session::{Frame, PermissionRequest};
+    let item = params["itemId"].as_str().unwrap_or("codex");
+    let request_id = format!("{item}-{}", rpc_id.as_str().map_or_else(|| rpc_id.to_string(), str::to_owned));
+    live.requests.push((request_id.clone(), rpc_id.clone()));
+    let ours = params["threadId"].as_str() == live.thread_id.as_deref();
+    let questions = params["questions"].as_array().filter(|q| !q.is_empty());
+    // A resposta fica no log da tarefa: uma pergunta que pede segredo não vai ao usuário.
+    match questions.filter(|q| ours && method == "item/tool/requestUserInput" && q.iter().all(|q| q["isSecret"] != true)) {
+        Some(questions) => Frame::Permission(PermissionRequest {
+            request_id,
+            tool: crate::model::QUESTION_TOOL.into(),
+            input: json!({ "questions": questions }),
+            suggestions: Vec::new(),
+            tool_use_id: str_field(&params["itemId"]),
+            description: None,
+        }),
+        None => Frame::Unsupported { request_id, subtype: method.to_owned() },
+    }
 }
 
 fn codex_sandbox_mode(spec: &TaskSpec) -> &'static str {
@@ -489,6 +582,9 @@ pub(crate) fn live_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) ->
         args.extend(["-c".into(), format!("model_reasoning_effort=\"{effort}\"")]);
     }
     args.extend(plan_args());
+    if claude::answerable(spec, turn) {
+        args.extend(["-c".into(), ASK_ARG.into()]);
+    }
     let mut env = Vec::new();
     if let Some(o) = &turn.orchestration {
         let (mcp, token) = mcp_args(o);
@@ -554,6 +650,16 @@ pub(crate) fn live_thread_line(id: &str, spec: &TaskSpec, turn: &Turn) -> String
         "params": params,
     })
     .to_string()
+}
+
+/// O usuário escolheu o resumo do raciocínio (até `none`) no `config.toml` do Codex, no topo ou num perfil.
+pub(crate) fn chooses_summary(home: Option<&Path>) -> bool {
+    const KEY: &str = "model_reasoning_summary";
+    let config = home.and_then(|home| std::fs::read_to_string(home.join("config.toml")).ok()).and_then(|text| text.parse::<toml::Table>().ok());
+    config.is_some_and(|config| {
+        let profiles = config.get("profiles").and_then(toml::Value::as_table);
+        config.contains_key(KEY) || profiles.is_some_and(|all| all.values().any(|profile| profile.get(KEY).is_some()))
+    })
 }
 
 /// O `input` de uma mensagem: o texto, com os anexos que a CLI lê pelo caminho, e as imagens.
@@ -737,6 +843,9 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState, live: &mut Code
         return claude::session::Line { events: Vec::new(), frame: None };
     };
     let params = &v["params"];
+    if let Some(id) = v.get("id").filter(|id| !id.is_null()) {
+        return claude::session::Line { events: Vec::new(), frame: Some(server_request(id, method, params, live)) };
+    }
     let mut events = Vec::new();
     let mut frame = None;
     // O aviso de outra thread (um subagent) não é deste turno: o fim dele não acaba o nosso, nem os tokens contam aqui.
@@ -761,6 +870,7 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState, live: &mut Code
                 live.turn_id = Some(turn_id.to_owned());
             }
             live.partial.clear();
+            live.thinking = Thinking::default();
             live.total = None;
             frame = Some(claude::session::Frame::TurnStarted { session_id: live.thread_id.clone() });
         }
@@ -768,6 +878,20 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState, live: &mut Code
             if let Some(delta) = params["delta"].as_str().filter(|d| !d.is_empty()) {
                 live.partial.push_str(delta);
                 events.push(EventKind::Partial { thinking: false, text: live.partial.clone() });
+            }
+        }
+        "item/reasoning/summaryTextDelta" => {
+            if let (Some(item), Some(delta)) = (params["itemId"].as_str(), params["delta"].as_str().filter(|d| !d.is_empty())) {
+                live.thinking.push(item, params["summaryIndex"].as_u64().unwrap_or(0), delta);
+                if live.partial.is_empty() {
+                    events.push(EventKind::Partial { thinking: true, text: live.thinking.text.clone() });
+                }
+            }
+        }
+        // Respondido por nós, ou a CLI desistiu (o turno acabou).
+        "serverRequest/resolved" => {
+            if let Some(at) = live.requests.iter().position(|(_, rpc)| *rpc == params["requestId"]) {
+                frame = Some(claude::session::Frame::RequestCancelled { request_id: live.requests.remove(at).0 });
             }
         }
         "thread/tokenUsage/updated" => {
@@ -833,6 +957,9 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState, live: &mut Code
                     }
                 }
                 Some("reasoning") => {
+                    if item["id"] == live.thinking.item.as_str() {
+                        live.thinking = Thinking::default();
+                    }
                     let summary = item["summary"]
                         .as_array()
                         .map(|a| a.iter().filter_map(|s| s.as_str()).collect::<Vec<_>>().join("\n"))
@@ -892,6 +1019,90 @@ pub(crate) fn read_live_line(text: &str, state: &mut ParseState, live: &mut Code
         _ => {}
     }
     claude::session::Line { events, frame }
+}
+
+#[cfg(test)]
+mod live_line_tests {
+    use super::*;
+    use crate::adapters::claude::session::{Frame, Line};
+
+    fn reader() -> (ParseState, CodexLiveState) {
+        (ParseState::default(), CodexLiveState { thread_id: Some("t".into()), ..Default::default() })
+    }
+
+    #[test]
+    fn raciocinio_aparece_enquanto_e_escrito_sem_cobrir_a_resposta() {
+        let (mut state, mut live) = reader();
+        let mut read = |method: &str, params: Value| {
+            let mut params = params;
+            params["threadId"] = json!("t");
+            read_live_line(&json!({ "method": method, "params": params }).to_string(), &mut state, &mut live).events
+        };
+        let think = |part: u64, delta: &str| json!({ "itemId": "r1", "summaryIndex": part, "delta": delta });
+        let partial = |thinking, text: &str| vec![EventKind::Partial { thinking, text: text.into() }];
+        let delta = "item/reasoning/summaryTextDelta";
+        assert_eq!(read(delta, think(0, "Vou ")), partial(true, "Vou "));
+        assert_eq!(read(delta, think(0, "ler")), partial(true, "Vou ler"));
+        assert_eq!(read(delta, think(1, "Achei")), partial(true, "Vou ler\nAchei"));
+        // A resposta começou antes de o resumo acabar.
+        assert_eq!(read("item/agentMessage/delta", json!({ "delta": "pron" })), partial(false, "pron"));
+        assert_eq!(read(delta, think(1, "!")), []);
+        let done = json!({ "item": { "type": "reasoning", "id": "r1", "summary": ["Vou ler", "Achei!"] } });
+        assert_eq!(read("item/completed", done), [EventKind::Thinking { text: "Vou ler\nAchei!".into() }]);
+        assert_eq!(read("item/agentMessage/delta", json!({ "delta": "to" })), partial(false, "pronto"));
+        read("item/completed", json!({ "item": { "type": "agentMessage", "id": "m1", "text": "pronto" } }));
+        // Outro item começa do zero.
+        assert_eq!(read(delta, json!({ "itemId": "r2", "summaryIndex": 0, "delta": "Agora" })), partial(true, "Agora"));
+    }
+
+    #[test]
+    fn pergunta_vai_ao_usuario_e_a_resposta_volta_pelo_id_dela() {
+        let (mut state, mut live) = reader();
+        let ask = |id: u64, thread: &str, secret: bool| json!({ "id": id, "method": "item/tool/requestUserInput", "params": {
+            "threadId": thread, "turnId": "u", "itemId": "call_1", "isBlocking": false,
+            "questions": [
+                { "id": "cor", "header": "Cor", "question": "Qual cor?", "isSecret": secret, "options": [{ "label": "Azul", "description": "a" }] },
+                { "id": "tom", "header": "Tom", "question": "Qual tom?", "options": [{ "label": "Claro", "description": "c" }] },
+            ],
+        } }).to_string();
+        let Line { events, frame: Some(Frame::Permission(request)) } = read_live_line(&ask(0, "t", false), &mut state, &mut live) else { panic!() };
+        assert!(events.is_empty());
+        // O id do Codex recomeça em cada processo: no log vai com a chamada.
+        assert_eq!((request.request_id.as_str(), request.tool.as_str()), ("call_1-0", crate::model::QUESTION_TOOL));
+        let mut input = request.input.clone();
+        input["answers"] = json!({ "Qual cor?": "Azul", "Qual tom?": "bem escuro" });
+        let sent = |line: String| serde_json::from_str::<Value>(&line).unwrap();
+        let answer = sent(live_answer(&live, "call_1-0", &input));
+        assert_eq!(answer["id"], json!(0));
+        assert_eq!(answer["result"], json!({ "answers": { "cor": { "answers": ["Azul"] }, "tom": { "answers": ["user_note: bem escuro"] } } }));
+        // Pular não põe palavras na boca do usuário; o que ele escreveu, sim.
+        assert_eq!(sent(live_skip(&live, &request, None))["result"], json!({ "answers": {} }));
+        assert_eq!(sent(live_skip(&live, &request, Some("tanto faz")))["result"]["answers"]["cor"], json!({ "answers": ["user_note: tanto faz"] }));
+        // A de um subagent, a que pede segredo e qualquer outro pedido são recusados, com o id de cada um.
+        for line in [ask(1, "sub", false), ask(1, "t", true), json!({ "id": 1, "method": "item/fileChange/requestApproval", "params": { "threadId": "t", "itemId": "call_1" } }).to_string()] {
+            let Some(Frame::Unsupported { request_id, .. }) = read_live_line(&line, &mut state, &mut live).frame else { panic!("{line}") };
+            let refusal = sent(live_refuse(&live, &request_id, "não"));
+            assert_eq!((&refusal["id"], &refusal["error"]["message"]), (&json!(1), &json!("não")));
+            live.requests.pop();
+        }
+        // O turno acabou com a pergunta aberta: a CLI a fecha.
+        let resolved = read_live_line(r#"{"method":"serverRequest/resolved","params":{"threadId":"t","requestId":0}}"#, &mut state, &mut live);
+        assert_eq!(resolved.frame, Some(Frame::RequestCancelled { request_id: "call_1-0".into() }));
+        assert!(live.requests.is_empty());
+    }
+
+    #[test]
+    fn resumo_escolhido_pelo_usuario_no_config_do_codex_vale() {
+        let home = tempfile::tempdir().unwrap();
+        let chooses = |text: &str| {
+            std::fs::write(home.path().join("config.toml"), text).unwrap();
+            chooses_summary(Some(home.path()))
+        };
+        assert!(!chooses("model = \"x\"\n"));
+        assert!(chooses("model_reasoning_summary = \"none\"\n"));
+        assert!(chooses("[profiles.a]\nmodel_reasoning_summary = \"detailed\"\n"));
+        assert!(!chooses_summary(None));
+    }
 }
 
 #[cfg(test)]

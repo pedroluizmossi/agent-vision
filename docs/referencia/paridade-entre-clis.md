@@ -60,7 +60,7 @@ uma mensagem e outra da mesma tarefa.
 | Recurso | Claude Code | Codex | Oh My Pi | Antigravity |
 | --- | --- | --- | --- | --- |
 | Resposta aparece enquanto é escrita | Sim | Sim | Sim | Sim |
-| Raciocínio aparece enquanto é escrito | Sim | Falta fazer (1) | Sim | Sim (2) |
+| Raciocínio aparece enquanto é escrito | Sim | Sim (1) | Sim | Sim (2) |
 | Ferramenta aparece ao começar | Sim | Sim | Sim | Sim |
 | Plano do agent | Sim (3) | Sim (4) | Sim (5) | Sim (6) |
 | Mensagem no meio do turno (**Enviar agora**) | Sim | Sim | Sim | Sim |
@@ -72,7 +72,7 @@ uma mensagem e outra da mesma tarefa.
 | Aviso de nova tentativa do provedor | Sim | Sim | Sim (13) | Sim (14) |
 | Pergunta com opções no fim do turno | Sim | Sim | Sim | Sim |
 | Pergunta registrada, com o agent trabalhando (`question_*`) | Sim | Sim | Adaptado (15) | Sim |
-| Pergunta que para o turno até a resposta | Sim | Falta fazer (16) | Falta fazer (17) | Sim |
+| Pergunta que para o turno até a resposta | Sim | Sim (16) | Falta fazer (17) | Sim |
 | Ferramentas do agent-vision em só leitura | Sim | Sim | Sim | Sim |
 | Conferir o login | Sim | Sim | Não (18) | Sim |
 | Subagents da CLI: estado e conversa de cada um | Sim (19) | Sim (20) | Sim (21) | Adaptado (22) |
@@ -88,7 +88,7 @@ uma mensagem e outra da mesma tarefa.
 | Ver o comando em segundo plano e a saída dele | Sim (43) | Sim (44) | Sim | Sim (45) |
 | Parar só um comando em segundo plano | Sim | Sim | Não (46) | Sim |
 
-1. **Codex: Raciocínio aparece enquanto é escrito.** O resumo do raciocínio aparece inteiro, quando acaba. Os pedaços chegam em `item/reasoning/summaryTextDelta`.
+1. **Codex: Raciocínio aparece enquanto é escrito.** Só o resumo, que é o que a CLI mostra, e com a sessão viva. O daemon o pede quando o seu `config.toml` não escolhe um. Conferido com a 0.179.0 e um provedor de teste.
 2. **Antigravity: Raciocínio aparece enquanto é escrito.** Só com a sessão viva. Abrindo a CLI a cada mensagem, ela informa só quantos tokens ele usou. Conferido com a 1.6.4.
 3. **Claude Code: Plano do agent.** Pela ferramenta `update_plan` do agent-vision, sempre carregada: a da CLI fica atrás de uma busca que o agent não faz sozinho (conferido com a 2.1.358). Tarefa só leitura não a recebe.
 4. **Codex: Plano do agent.** A ferramenta `update_plan` vem desligada na 0.179.0; o daemon a liga e orienta o agent a usá-la em trabalho com várias etapas. Conferido só até o pedido ao provedor, sem uma resposta real do modelo.
@@ -103,7 +103,7 @@ uma mensagem e outra da mesma tarefa.
 13. **Oh My Pi: Aviso de nova tentativa do provedor.** A CLI tenta algumas vezes por conta própria antes do primeiro aviso, por cerca de 16 segundos no teste.
 14. **Antigravity: Aviso de nova tentativa do provedor.** A CLI diz a tentativa e o motivo, não o máximo nem a hora da próxima. Conferido com a conexão cortada; um erro do servidor do modelo (5xx, limite de uso) não foi testado.
 15. **Oh My Pi: Pergunta registrada, com o agent trabalhando (`question_*`).** As ferramentas chegam pela extensão do agent-vision, por `av_call`.
-16. **Codex: Pergunta que para o turno até a resposta.** Pedido `item/tool/requestUserInput`, experimental. Não testado aqui.
+16. **Codex: Pergunta que para o turno até a resposta.** Pelo recurso `default_mode_request_user_input`, que a CLI marca como em desenvolvimento e o daemon liga. Só o agent principal pergunta. Conferido com a 0.179.0 e um provedor de teste.
 17. **Oh My Pi: Pergunta que para o turno até a resposta.** Comando `set_ask_dialog` do modo RPC. Não testado aqui.
 18. **Oh My Pi: Conferir o login.** A CLI não tem um comando de status de login.
 19. **Claude Code: Subagents da CLI: estado e conversa de cada um.** Nas tarefas, nos chats e nas sessões do terminal. Conferido com a 2.1.358.

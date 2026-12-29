@@ -26,7 +26,7 @@ test("a busca acha pela variável inteira, por pedaço dela e por palavra-chave"
   expect(ids("max_running")).toEqual(["maxRunning"]);
   expect(ids("bubblewrap")).toEqual(["pluginSandbox"]);
   expect(ids("AV_JDK_DIRS")).toEqual(["jdkDirs"]);
-  expect(ids("av_codex")).toEqual(["cli.codex"]);
+  expect(ids("av_codex")).toEqual(["cli.codex", "codexReasoning"]);
   expect(ids("")).toEqual([]);
 });
 

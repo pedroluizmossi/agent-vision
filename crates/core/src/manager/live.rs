@@ -32,7 +32,8 @@
 //! - **Perguntas (`AskUserQuestion`, ADR 0030):** o processo de uma tarefa com alguém para responder abre com
 //!   `--permission-prompt-tool stdio` em qualquer autonomia, e a pergunta fica aberta até
 //!   a resposta, o prazo, o cancelamento ou a queda. A resposta (`PermissionAnswer.answers`) só passa com uma
-//!   resposta para cada pergunta, conferida contra as do pedido, e volta à CLI em `updatedInput.answers`.
+//!   resposta para cada pergunta, conferida contra as do pedido, e volta à CLI em `updatedInput.answers`. O Antigravity e o
+//!   Codex perguntam por pedidos próprios, que chegam aqui como o mesmo quadro (`adapters::live::asks`, `allow_line`).
 //! - **Pedidos abertos:** no processo aberto com `--permission-prompt-tool stdio`, o `can_use_tool` de uma pergunta vira
 //!   `EventKind::PermissionRequest` na linha entregue ao turno e fica aberto só aqui, no [`Actor`] (pedidos abertos
 //!   não sobrevivem ao processo). Todo pedido tem fim, sempre com um `EventKind::PermissionDecision` entregue como
@@ -939,14 +940,7 @@ impl Manager {
             return Err("a CLI abriu sem entrada ou saída".into());
         };
         let token = inv.env.iter().find(|(k, _)| k == MCP_TOKEN_ENV).map(|(_, v)| v.clone());
-        // Só o processo aberto com `--permission-prompt-tool` manda os pedidos ao host: o de uma tarefa com
-        // alguém para responder às perguntas (ADR 0030).
-        let ask_flag = match agent {
-            AgentKind::ClaudeCode => Some(session::PROMPT_TOOL_FLAG),
-            AgentKind::Agy => Some(adapters::agy::ASK_FLAG),
-            AgentKind::Codex | AgentKind::Omp => None,
-        };
-        let ask = ask_flag.is_some_and(|flag| inv.args.iter().any(|a| a == flag));
+        let ask = adapters::live::asks(agent, &inv);
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (out_tx, out_rx) = mpsc::unbounded_channel();
         let tree = child.tree().clone();
@@ -1571,18 +1565,20 @@ impl Actor {
             }
             _ => self.asks[at].request.input.clone(),
         };
-        self.asks.remove(at);
+        let request = self.asks.remove(at).request;
+        let written = answer.message.clone();
         let message = (!answer.allow).then(|| answer.message.unwrap_or_else(|| {
             if question { SKIPPED_BY_USER.to_owned() } else { DENIED_BY_USER.to_owned() }
         }));
+        let deny = |text: &str| adapters::live::deny_line(self.agent, &request, text, written.as_deref(), &self.codex);
         let line = match &message {
-            None => session::allow(&request_id, &input, update.as_slice()),
+            None => adapters::live::allow_line(self.agent, &request_id, &input, update.as_slice(), &self.codex),
             // O motivo chega ao modelo como resultado da ferramenta: sem dizer que é do usuário, o Claude o trata
             // como saída qualquer (conferido com o 2.1.334, que recusou seguir a mensagem crua).
-            Some(message) if message == DENIED_BY_USER || message == SKIPPED_BY_USER => session::deny(&request_id, message),
+            Some(message) if message == DENIED_BY_USER || message == SKIPPED_BY_USER => deny(message),
             // Fechar as perguntas escrevendo: o texto é a resposta dele, no lugar das opções.
-            Some(message) if question => session::deny(&request_id, &format!("O usuário não escolheu entre as opções e respondeu: {message}")),
-            Some(message) => session::deny(&request_id, &format!("{DENIED_BY_USER} Motivo dele: {message}")),
+            Some(message) if question => deny(&format!("O usuário não escolheu entre as opções e respondeu: {message}")),
+            Some(message) => deny(&format!("{DENIED_BY_USER} Motivo dele: {message}")),
         };
         if !self.write(&line).await {
             self.decide(request_id.clone(), false, PermissionBy::Shutdown, None, None);
@@ -1602,9 +1598,10 @@ impl Actor {
         let now = Instant::now();
         while let Some(at) = self.asks.iter().position(|a| a.deadline <= now) {
             let open = self.asks.remove(at);
+            let line = adapters::live::deny_line(self.agent, &open.request, NO_ANSWER, None, &self.codex);
             let id = open.request.request_id;
             tracing::info!(task = %self.id, request = %id, "pedido de permissão sem resposta no prazo; negado");
-            self.write(&session::deny(&id, NO_ANSWER)).await;
+            self.write(&line).await;
             // O texto é para o modelo; no log, o `by` diz o motivo e o app traduz.
             self.decide(id, false, PermissionBy::Timeout, None, None);
         }
@@ -1634,7 +1631,8 @@ impl Actor {
         }
         let why = if shown { NO_TURN } else { DENIED };
         tracing::warn!(task = %self.id, tool = %request.tool, "a CLI pediu permissão sem o host poder aprovar; negado");
-        self.write(&session::deny(&request.request_id, why)).await;
+        let line = adapters::live::deny_line(self.agent, &request, why, None, &self.codex);
+        self.write(&line).await;
     }
 
     async fn write(&mut self, line: &str) -> bool {
@@ -1711,7 +1709,8 @@ impl Actor {
             }
             Some(Frame::Unsupported { request_id, subtype }) => {
                 tracing::warn!(task = %self.id, %subtype, "pedido da CLI não atendido; recusado");
-                self.write(&session::refuse(&request_id, &subtype, REFUSED)).await;
+                let line = adapters::live::refuse_line(self.agent, &request_id, &subtype, REFUSED, &self.codex);
+                self.write(&line).await;
             }
             Some(frame) => {
                 self.observe(&frame);
