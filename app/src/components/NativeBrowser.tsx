@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import i18next from "i18next";
 import { useTranslation } from "react-i18next";
 import { ArrowLeftIcon, ArrowRightIcon, InfoIcon, LoaderCircleIcon, MessageSquarePlusIcon, PlusIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -181,12 +182,16 @@ interface WebState {
   height?: number;
   frame_jpeg?: string;
   seq?: number;
+  /** Nada mudou desde o `since` do pedido: o `seq` é só o eco dele. */
+  unchanged?: boolean;
+  /** O texto do `alert` ou `confirm` que o gesto abriu na página, e que o plugin cancelou. */
+  dismissed_dialog?: string;
 }
 
 async function callBrowserTool(pluginId: string, tool: string, args: Record<string, unknown> = {}): Promise<WebState> {
   const res = await api.mcpAppCall("plugin", pluginId, tool, args);
   const content = Array.isArray(res.content) ? (res.content as { text?: string }[]) : [];
-  if (res.isError) throw new Error(content[0]?.text || "Erro no navegador");
+  if (res.isError) throw new Error(content[0]?.text || i18next.t("nativeBrowser.error"));
   if (res.structuredContent && typeof res.structuredContent === "object") return res.structuredContent as WebState;
   const raw = content[0]?.text;
   return raw ? (JSON.parse(raw) as WebState) : {};
@@ -209,12 +214,17 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
   const [running, setRunning] = useState(false);
   const [frameSrc, setFrameSrc] = useState<string | null>(null);
   const [error, setError] = useState("");
+  // O do laço de quadros some sozinho quando o plugin volta a responder.
+  const [streamError, setStreamError] = useState("");
+  const [dialog, setDialog] = useState<string | null>(null);
   const [noticeOpen, setNoticeOpen] = useState(() => !tauri());
 
-  const act = async (work: () => Promise<unknown>, resetSeq = false) => {
+  const act = async (work: () => Promise<WebState | void>, resetSeq = false) => {
     setError("");
+    setDialog(null);
     try {
-      await work();
+      const done = await work();
+      if (typeof done?.dismissed_dialog === "string") setDialog(done.dismissed_dialog);
       if (resetSeq) seqRef.current = 0;
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
@@ -229,9 +239,10 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
     let timer: number | undefined;
     const sync = () => {
       const rect = el.getBoundingClientRect();
+      // Recolhido ou escondido: a página fica do tamanho que estava.
+      if (rect.width < 1 || rect.height < 1) return;
       const w = Math.max(320, Math.min(1920, Math.round(rect.width)));
       const h = Math.max(240, Math.min(1200, Math.round(rect.height)));
-      if (!w || !h) return;
       const key = `${w}x${h}`;
       if (key === last) return;
       last = key;
@@ -263,11 +274,12 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
         try {
           const next = await callBrowserTool(pluginId, "app_state", { capture: true, stream: true, since: seqRef.current });
           if (!alive) break;
+          setStreamError("");
           if (!next.busy) {
             setRunning(!!next.running);
             if (Array.isArray(next.tabs)) setTabs(next.tabs);
             if (next.width && next.height) sizeRef.current = { width: next.width, height: next.height };
-            if (typeof next.seq === "number" && next.seq > 0) seqRef.current = next.seq;
+            if (!next.unchanged && typeof next.seq === "number" && next.seq > 0) seqRef.current = next.seq;
             if (next.frame_jpeg) setFrameSrc("data:image/jpeg;base64," + next.frame_jpeg);
             if (!next.running) {
               setFrameSrc(null);
@@ -278,7 +290,7 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
           else if (next.busy) await sleep(80);
         } catch (e: unknown) {
           if (!alive) break;
-          setError(e instanceof Error ? e.message : String(e));
+          setStreamError(e instanceof Error ? e.message : String(e));
           await sleep(800);
         }
       }
@@ -305,10 +317,43 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
     return x < 0 || y < 0 || x > width || y > height ? null : { x: Math.round(x), y: Math.round(y) };
   };
 
+  // A roda dispara dezenas de eventos por segundo: um pedido por vez, com a soma do que chegou no meio.
+  const onWheel = (e: WheelEvent) => {
+    if (!imgRef.current) return;
+    e.preventDefault();
+    const at = mapCoords(e.clientX, e.clientY);
+    if (!at) return;
+    const prev = wheelRef.current;
+    wheelRef.current = { ...at, delta_x: (prev?.delta_x || 0) + e.deltaX, delta_y: (prev?.delta_y || 0) + e.deltaY };
+    if (wheelingRef.current) return;
+    wheelingRef.current = true;
+    void act(async () => {
+      try {
+        while (wheelRef.current) {
+          const next = wheelRef.current;
+          wheelRef.current = null;
+          await callBrowserTool(pluginId, "app_wheel", next);
+        }
+      } finally {
+        wheelingRef.current = false;
+      }
+    });
+  };
+  const onWheelRef = useRef(onWheel);
+  useEffect(() => { onWheelRef.current = onWheel; });
+  // Direto no elemento: o `onWheel` do React é passivo, e o `preventDefault` dele não impede a rolagem de fora.
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const listen = (e: WheelEvent) => onWheelRef.current(e);
+    el.addEventListener("wheel", listen, { passive: false });
+    return () => el.removeEventListener("wheel", listen);
+  }, []);
+
   return (
     <BrowserChrome
       tabs={tabs}
-      error={error}
+      error={error || streamError}
       onSelect={(id) => void act(() => callBrowserTool(pluginId, "app_tab_select", { id }), true)}
       onClose={(id) => void act(() => callBrowserTool(pluginId, "app_tab_close", { id }), true)}
       onNewTab={() => void act(() => callBrowserTool(pluginId, "app_tab_new"), true)}
@@ -329,6 +374,11 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
             <XIcon aria-hidden className="size-3.5" />
           </button>
         </div>
+      )}
+      {dialog !== null && (
+        <p role="status" className="border-line border-b px-3 py-1.5 text-xs wrap-anywhere">
+          {t("nativeBrowser.dismissedDialog", { text: dialog })}
+        </p>
       )}
       <div
         ref={wrapRef}
@@ -353,26 +403,6 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
               wrapRef.current?.focus();
               const at = mapCoords(e.clientX, e.clientY);
               if (at) void act(() => callBrowserTool(pluginId, "app_click", at));
-            }}
-            onWheel={(e) => {
-              e.preventDefault();
-              const at = mapCoords(e.clientX, e.clientY);
-              if (!at) return;
-              const prev = wheelRef.current;
-              wheelRef.current = { ...at, delta_x: (prev?.delta_x || 0) + e.deltaX, delta_y: (prev?.delta_y || 0) + e.deltaY };
-              if (wheelingRef.current) return;
-              wheelingRef.current = true;
-              void act(async () => {
-                try {
-                  while (wheelRef.current) {
-                    const next = wheelRef.current;
-                    wheelRef.current = null;
-                    await callBrowserTool(pluginId, "app_wheel", next);
-                  }
-                } finally {
-                  wheelingRef.current = false;
-                }
-              });
             }}
           />
         ) : (

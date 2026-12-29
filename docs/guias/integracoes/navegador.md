@@ -29,6 +29,9 @@ O Chrome sem janela precisa do Chrome, Chromium, Edge ou Brave instalado. Em **C
 | **Caminho do navegador** | O executável, quando ele não está num lugar conhecido. Um caminho que não existe é um erro. |
 | **Modo headless** | Desligado, o Chrome abre com janela própria. |
 
+O daemon encerra o Chrome que ele abriu depois de 10 minutos sem nenhum pedido ao plugin, com janela própria ou não. Com o painel
+aberto isso não acontece. As abas se perdem, e os logins ficam no perfil.
+
 ## O que os agents podem fazer
 
 As tarefas sem preset já recebem as ferramentas. Num preset, marque **Navegador** em **Ferramentas de plugins**. Para tirá-las das
@@ -41,8 +44,9 @@ tarefas sem preset, desligue a opção nas extensões do plugin.
 
 **O navegador e a aba ativa são um só, para você e para todas as tarefas.** Duas tarefas navegando ao mesmo tempo disputam a aba.
 
-Um `confirm` ou `alert` que a página abre durante um gesto do agent é cancelado, e o texto vai para o agent. A captura que não cabe
-no limite de um resultado sai em JPEG.
+Um `confirm` ou `alert` que a página abre durante um gesto do agent é cancelado, e o texto vai para o agent. No painel do Chrome sem
+janela, o diálogo que o seu clique abre também é cancelado, e o texto aparece no painel. A captura que não cabe no limite de um
+resultado sai em JPEG. Um script de `browser__eval` tem 10 segundos e devolve até 200 KiB.
 
 ## Seus logins
 

@@ -1,6 +1,6 @@
 //! O plugin inteiro contra um navegador falso, que fala o HTTP e o WebSocket do CDP e anota o que recebeu.
 
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
@@ -17,12 +17,21 @@ enum Reply {
     Dialog(&'static str),
     /// Fecha a conexão sem responder.
     Drop,
+    /// Responde e manda um quadro do screencast.
+    Frame(String),
 }
 
 struct Fake {
     url: String,
     /// Os comandos e os pedidos HTTP, na ordem.
     seen: Arc<Mutex<Vec<(String, Value)>>>,
+    state: Arc<State>,
+}
+
+struct State {
+    tabs: Mutex<Vec<Value>>,
+    /// Aceita a conexão e desliga sem responder, como o app com todas as vagas ocupadas.
+    down: AtomicBool,
 }
 
 impl Fake {
@@ -30,14 +39,18 @@ impl Fake {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/segredo", listener.local_addr().unwrap());
         let seen = Arc::new(Mutex::new(Vec::new()));
-        let (log, reply) = (seen.clone(), Arc::new(reply));
+        let tab = json!({ "id": "ABC-1", "type": "page", "title": "Teste", "url": "https://a.com/" });
+        let state = Arc::new(State { tabs: Mutex::new(vec![tab]), down: AtomicBool::new(false) });
+        let (log, reply, shared) = (seen.clone(), Arc::new(reply), state.clone());
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let (log, reply) = (log.clone(), reply.clone());
-                thread::spawn(move || serve(stream, &log, &*reply));
+                let (log, reply, state) = (log.clone(), reply.clone(), shared.clone());
+                if !state.down.load(Ordering::SeqCst) {
+                    thread::spawn(move || serve(stream, &log, &state, &*reply));
+                }
             }
         });
-        Self { url, seen }
+        Self { url, seen, state }
     }
 
     fn count(&self, method: &str) -> usize {
@@ -55,7 +68,7 @@ impl Fake {
     }
 }
 
-fn serve(mut stream: TcpStream, log: &Mutex<Vec<(String, Value)>>, reply: &(dyn Fn(&str, &Value) -> Option<Reply> + Send + Sync)) {
+fn serve(mut stream: TcpStream, log: &Mutex<Vec<(String, Value)>>, state: &State, reply: &(dyn Fn(&str, &Value) -> Option<Reply> + Send + Sync)) {
     let mut head = [0; 2048];
     let head = loop {
         let n = stream.peek(&mut head).unwrap();
@@ -68,15 +81,27 @@ fn serve(mut stream: TcpStream, log: &Mutex<Vec<(String, Value)>>, reply: &(dyn 
     if path.is_empty() {
         return;
     }
-    let path = path.strip_prefix("/segredo").expect("o caminho do endpoint vai em todo pedido");
+    // O navegador próprio não tem caminho; o endpoint de fora e o do app têm.
+    let path = path.strip_prefix("/segredo").unwrap_or(&path);
     if !path.starts_with("/devtools/") {
         let _ = stream.read(&mut [0; 2048]);
         log.lock().unwrap().push((path.to_owned(), Value::Null));
-        let tab = json!({ "id": "ABC-1", "type": "page", "title": "Teste", "url": "https://a.com/" });
+        let mut tabs = state.tabs.lock().unwrap();
         let body = match path {
-            "/json/list" => json!([{ "id": "../fora", "type": "page" }, { "id": "W", "type": "worker" }, tab]),
-            _ => tab,
+            "/json/list" => [json!({ "id": "../fora", "type": "page" }), json!({ "id": "W", "type": "worker" })].into_iter().chain(tabs.iter().cloned()).collect(),
+            "/json/new?about:blank" => {
+                let tab = json!({ "id": format!("NOVA-{}", tabs.len()), "type": "page", "title": "", "url": "about:blank" });
+                tabs.insert(0, tab.clone());
+                tab
+            }
+            _ => {
+                if let Some(id) = path.strip_prefix("/json/close/") {
+                    tabs.retain(|tab| tab["id"] != id);
+                }
+                json!({})
+            }
         }.to_string();
+        drop(tabs);
         let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len());
         return;
     }
@@ -102,6 +127,10 @@ fn serve(mut stream: TcpStream, log: &Mutex<Vec<(String, Value)>>, reply: &(dyn 
                 held = Some(asked["id"].clone());
             }
             Reply::Drop => return,
+            Reply::Frame(data) => {
+                send(json!({ "id": asked["id"], "result": {} }));
+                send(json!({ "method": "Page.screencastFrame", "params": { "data": data, "sessionId": 1, "metadata": { "deviceWidth": 700, "deviceHeight": 400 } } }));
+            }
         }
     }
 }
@@ -226,4 +255,236 @@ fn as_ferramentas_do_painel_sao_so_dele_e_as_de_leitura_nao_escrevem() {
         let reads = ["tabs", "read_page", "screenshot", "app_state"].contains(&name);
         assert_eq!(tool["annotations"]["readOnlyHint"], reads, "{name}");
     }
+}
+
+// ------------------------------------------------------------------ o painel, numa sessão que continua
+
+/// O plugin numa sessão aberta, com pasta de dados e um daemon que "abre" o navegador falso: cada pedido pode depender da resposta anterior.
+struct Live {
+    link: TcpStream,
+    lines: std::io::Lines<BufReader<TcpStream>>,
+    plugin: Option<thread::JoinHandle<()>>,
+    dir: PathBuf,
+    /// A porta do navegador que `process/start` abre.
+    port: String,
+    next_id: u64,
+}
+
+impl Live {
+    fn start(fake: &Fake, config: Value) -> Self {
+        static DIRS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!("av-browser-{}-{}", std::process::id(), DIRS.fetch_add(1, Ordering::SeqCst)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let link = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (inside, _) = listener.accept().unwrap();
+        let (input, output) = (BufReader::new(inside.try_clone().unwrap()), inside);
+        let plugin = Some(thread::spawn(move || drop(OFFICIAL.run(Box::new(input), Box::new(output)))));
+        let lines = BufReader::new(link.try_clone().unwrap()).lines();
+        let port = fake.url.trim_start_matches("http://127.0.0.1:").trim_end_matches("/segredo").to_owned();
+        let mut live = Self { link, lines, plugin, dir, port, next_id: 1 };
+        let data_dir = live.dir.clone();
+        live.ask("initialize", json!({ "api": 1, "plugin": { "id": "teste", "version": "1" }, "config": config, "data_dir": data_dir }));
+        live
+    }
+
+    fn send(&mut self, value: &Value) {
+        self.link.write_all(format!("{value}\n").as_bytes()).unwrap();
+    }
+
+    fn ask(&mut self, method: &str, params: Value) -> Value {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
+        loop {
+            let message: Value = serde_json::from_str(&self.lines.next().unwrap().unwrap()).unwrap();
+            let Some(asked) = message["method"].as_str() else {
+                if message["id"] == id {
+                    return message["result"].clone();
+                }
+                continue;
+            };
+            if asked == "process/start" {
+                std::fs::write(self.dir.join("profile").join(PORT_FILE), format!("{}\n/devtools/browser/x\n", self.port)).unwrap();
+            }
+            if !message["id"].is_null() {
+                self.send(&json!({ "jsonrpc": "2.0", "id": message["id"], "result": { "running": true } }));
+            }
+        }
+    }
+
+    fn call(&mut self, name: &str, arguments: Value) -> Value {
+        self.ask("tools/call", json!({ "name": name, "arguments": arguments }))
+    }
+
+    /// O que o painel recebe tendo a imagem `since`.
+    fn poll(&mut self, since: u64) -> Value {
+        self.call("app_state", json!({ "stream": true, "since": since }))["structuredContent"].clone()
+    }
+
+    /// Pergunta como o painel, sempre com o último número, até a imagem ser `frame`. Devolve o número dela.
+    fn until(&mut self, mut since: u64, frame: &str) -> u64 {
+        for _ in 0..20 {
+            let state = self.poll(since);
+            since = state["seq"].as_u64().unwrap_or(since);
+            if state["frame_jpeg"] == frame {
+                return since;
+            }
+        }
+        panic!("a imagem {frame} não chegou");
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        let _ = self.link.shutdown(std::net::Shutdown::Both);
+        let _ = self.plugin.take().unwrap().join();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// Cada stream manda um quadro só, com o número dele.
+fn one_frame_per_stream() -> Fake {
+    let streams = std::sync::atomic::AtomicUsize::new(0);
+    Fake::start(move |method, _| (method == "Page.startScreencast").then(|| Reply::Frame(format!("Q{}", streams.fetch_add(1, Ordering::SeqCst) + 1))))
+}
+
+#[test]
+fn a_imagem_da_aba_nova_chega_a_quem_ja_tinha_a_da_antiga() {
+    let fake = one_frame_per_stream();
+    let mut live = Live::start(&fake, json!({ "cdp_url": fake.url }));
+    let old = live.until(0, "Q1");
+    let same = live.poll(old);
+    assert_eq!((&same["unchanged"], &same["width"]), (&json!(true), &Value::Null), "sem novidade, vale o tamanho do quadro anterior: {same}");
+    live.call("tab_new", json!({}));
+    assert!(live.until(old, "Q2") > old, "a numeração continua de um stream para o outro");
+    live.until(u64::MAX, "Q2");
+}
+
+#[test]
+fn a_pagina_parada_num_stream_novo_e_capturada_uma_vez() {
+    let first = AtomicBool::new(true);
+    let fake = Fake::start(move |method, _| (method == "Page.startScreencast" && first.swap(false, Ordering::SeqCst)).then(|| Reply::Frame("Q1".into())));
+    let mut live = Live::start(&fake, json!({ "cdp_url": fake.url }));
+    let old = live.until(0, "Q1");
+    live.call("tab_new", json!({}));
+    let before = fake.count("Page.captureScreenshot");
+    let captured = live.until(old, "AAAA");
+    assert_eq!(live.poll(captured)["unchanged"], true);
+    assert_eq!(fake.count("Page.captureScreenshot") - before, 1);
+}
+
+#[test]
+fn nas_abas_do_app_o_painel_espera_entre_as_capturas() {
+    let fake = Fake::start(|_, _| None);
+    let mut live = Live::start(&fake, json!({}));
+    live.call("app_attach", json!({ "endpoint": fake.url }));
+    let start = Instant::now();
+    for _ in 0..2 {
+        assert_eq!(live.poll(0)["frame_jpeg"], "AAAA");
+    }
+    assert!(start.elapsed() >= CAPTURE_PAUSE * 2, "{:?}", start.elapsed());
+    assert_eq!(fake.count("Page.startScreencast"), 0);
+}
+
+#[test]
+fn o_quadro_grande_demais_recomeca_o_stream_com_menos_qualidade() {
+    let too_big = |params: &Value| params["quality"].as_u64().is_some_and(|quality| quality > 45);
+    let fake = Fake::start(move |method, params| (method == "Page.startScreencast").then(|| Reply::Frame(if too_big(params) { "A".repeat(MAX_IMAGE + 1) } else { "LEVE".into() })));
+    Live::start(&fake, json!({ "cdp_url": fake.url })).until(0, "LEVE");
+    let asked: Vec<_> = fake.params("Page.startScreencast").iter().map(|p| p["quality"].clone()).collect();
+    assert_eq!(asked, [65, 45]);
+
+    let fake = Fake::start(move |method, params| {
+        (method == "Page.captureScreenshot").then(|| Reply::Result(json!({ "data": if too_big(params) { "A".repeat(MAX_IMAGE + 1) } else { "LEVE".into() } })))
+    });
+    let reply = fake.call(&[("app_state", json!({}))]).remove(0);
+    assert_eq!(reply["structuredContent"]["frame_jpeg"], "LEVE", "a captura avulsa segue a mesma escada");
+}
+
+#[test]
+fn nenhuma_resposta_chega_ao_teto_da_linha_do_daemon() {
+    let fake = Fake::start(|method, params| match method {
+        "Runtime.evaluate" if params["expression"] == "tudo" => Some(Reply::Result(json!({ "result": { "value": "\"".repeat(MAX_VALUE) } }))),
+        "Runtime.evaluate" if params["expression"] == "parte" => Some(Reply::Result(json!({ "result": { "value": "\"".repeat(MAX_VALUE / 2 - 1) } }))),
+        "Page.captureScreenshot" => Some(Reply::Result(json!({ "data": "A".repeat(MAX_IMAGE) }))),
+        _ => None,
+    });
+    fake.state.tabs.lock().unwrap()[0] = json!({ "id": "ABC-1", "type": "page", "title": "t".repeat(400_000), "url": format!("https://a.com/{}", "x".repeat(400_000)) });
+    let replies = fake.call(&[("eval", json!({ "expression": "tudo" })), ("eval", json!({ "expression": "parte" })), ("tabs", json!({})), ("app_state", json!({}))]);
+    assert!(replies[0]["isError"] == true && text(&replies[0]).contains("grande demais"), "{}", preview(&replies[0]));
+    assert!(replies[1..].iter().all(|r| r["isError"] == false));
+    assert!(replies.iter().all(|r| r.to_string().len() < 1024 * 1024 - 1024), "{:?}", replies.iter().map(|r| r.to_string().len()).collect::<Vec<_>>());
+    let tab = &replies[2]["structuredContent"]["tabs"][0];
+    assert_eq!((tab["title"].as_str().unwrap().len(), tab["url"].as_str().unwrap().len()), (MAX_TITLE, MAX_URL));
+}
+
+fn preview(reply: &Value) -> String {
+    reply.to_string().chars().take(300).collect()
+}
+
+#[test]
+fn o_navegador_do_usuario_nao_muda_de_tamanho_nem_fica_sem_abas() {
+    let fake = one_frame_per_stream();
+    let mut live = Live::start(&fake, json!({ "cdp_url": fake.url }));
+    // O app aberto entrega as abas dele, e o endereço de fora continua valendo.
+    let app = Fake::start(|_, _| None);
+    live.call("app_attach", json!({ "endpoint": app.url }));
+    live.poll(0);
+    live.call("app_resize", json!({ "width": 700, "height": 400 }));
+    live.until(0, "Q2");
+    assert_eq!(fake.count("Emulation.setDeviceMetricsOverride"), 0);
+    assert_eq!(fake.params("Page.startScreencast")[1]["maxWidth"], 700, "só a imagem acompanha o painel");
+    live.call("tab_close", json!({}));
+    assert_eq!(fake.count("/json/new?about:blank"), 1, "a última aba levaria a janela junto");
+    assert!(app.seen.lock().unwrap().is_empty());
+}
+
+#[test]
+fn o_navegador_sem_janela_acompanha_o_painel() {
+    let fake = one_frame_per_stream();
+    let program = std::env::current_exe().unwrap();
+    let mut live = Live::start(&fake, json!({ "browser_path": program }));
+    assert_eq!(live.call("navigate", json!({ "url": "a.com" }))["isError"], false);
+    live.call("app_resize", json!({ "width": 700, "height": 400 }));
+    assert_eq!(fake.params("Emulation.setDeviceMetricsOverride").last().unwrap()["width"], 700);
+}
+
+#[test]
+fn uma_falha_do_app_nao_desfaz_a_ligacao_e_o_app_fechado_sim() {
+    let fake = Fake::start(|_, _| None);
+    let mut live = Live::start(&fake, json!({}));
+    let saved = live.dir.join("app-endpoint");
+    let tabs = |live: &mut Live| live.call("tabs", json!({}))["structuredContent"]["tabs"].as_array().unwrap().len();
+    live.call("app_attach", json!({ "endpoint": fake.url }));
+    fake.state.down.store(true, Ordering::SeqCst);
+    assert_eq!(tabs(&mut live), 0);
+    fake.state.down.store(false, Ordering::SeqCst);
+    assert_eq!(tabs(&mut live), 1, "a próxima chamada volta às abas do app");
+    fake.state.down.store(true, Ordering::SeqCst);
+    for left in (0..APP_MISSES).rev() {
+        tabs(&mut live);
+        assert_eq!(saved.exists(), left > 0, "quem não responde nunca é esquecido");
+    }
+    let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    live.call("app_attach", json!({ "endpoint": format!("http://{closed}/segredo") }));
+    assert!(saved.exists());
+    tabs(&mut live);
+    assert!(!saved.exists(), "a porta fechada é o app fechado");
+}
+
+#[test]
+fn o_clique_do_usuario_conta_o_dialogo_que_foi_cancelado() {
+    let fake = Fake::start(|method, params| (params["type"] == "mouseReleased" && method == "Input.dispatchMouseEvent").then_some(Reply::Dialog("Apagar tudo?")));
+    let replies = fake.call(&[("app_click", json!({ "x": 1, "y": 2 })), ("app_key", json!({ "key": "a" }))]);
+    assert_eq!(replies[0]["structuredContent"], json!({ "ok": true, "dismissed_dialog": "Apagar tudo?" }));
+    assert_eq!(replies[1]["structuredContent"], json!({ "ok": true }), "um diálogo é contado uma vez");
+}
+
+#[test]
+fn um_script_tem_prazo_menor_que_o_do_comando() {
+    let fake = Fake::start(|_, _| None);
+    fake.call(&[("eval", json!({ "expression": "1" })), ("read_page", json!({}))]);
+    let limits: Vec<_> = fake.params("Runtime.evaluate").iter().map(|p| p["timeout"].as_u64().unwrap_or(u64::MAX)).collect();
+    assert!(limits.len() == 2 && limits.iter().all(|limit| u128::from(*limit) < COMMAND_TIMEOUT.as_millis()), "{limits:?}");
 }

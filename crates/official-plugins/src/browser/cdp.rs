@@ -9,7 +9,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -90,6 +90,13 @@ impl Endpoint {
 
     pub(super) fn answers(&self) -> bool {
         self.request("GET", "/json/version").is_ok()
+    }
+
+    /// Ninguém escuta na porta: quem atendia ali fechou. Uma falha de outro tipo pode ser passageira.
+    pub(super) fn refused(&self) -> bool {
+        self.authority.to_socket_addrs().is_ok_and(|mut addresses| {
+            addresses.all(|address| TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).is_err_and(|e| e.kind() == std::io::ErrorKind::ConnectionRefused))
+        })
     }
 
     fn socket(&self, path: &str) -> Result<WebSocket<TcpStream>, Error> {
@@ -236,6 +243,18 @@ impl Session {
     }
 }
 
+/// O número do último quadro, um só para todos os streams e capturas: o painel diz qual já tem, e um stream novo (outra aba, outro
+/// tamanho) que recomeçasse do zero pareceria sempre mais velho.
+static SEQ: AtomicU64 = AtomicU64::new(0);
+
+pub(super) fn next_seq() -> u64 {
+    SEQ.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+pub(super) fn last_seq() -> u64 {
+    SEQ.load(Ordering::SeqCst)
+}
+
 /// Um quadro JPEG recebido via `Page.startScreencast`.
 #[derive(Debug, Clone)]
 pub(super) struct ScreencastFrame {
@@ -256,6 +275,8 @@ struct StreamShared {
 pub(super) struct Screencast {
     pub(super) tab: String,
     pub(super) size: (u32, u32),
+    /// O último número antes deste stream: quem parou nele, ou antes, não tem nenhuma imagem daqui.
+    pub(super) base: u64,
     stop: Arc<AtomicBool>,
     shared: Arc<(Mutex<StreamShared>, Condvar)>,
 }
@@ -263,25 +284,22 @@ pub(super) struct Screencast {
 /// Encerra o screencast sozinho se o painel parar de pedir quadros (ex.: aba do app fechada).
 const STREAM_IDLE: Duration = Duration::from_secs(10);
 const STREAM_READ_TICK: Duration = Duration::from_millis(200);
+/// A qualidade do JPEG, da melhor para a que cabe: um quadro acima do teto recomeça o stream na seguinte.
+pub(super) const JPEG_QUALITIES: [u32; 3] = [65, 45, 30];
+
+fn start_screencast(id: u64, quality: u32, (width, height): (u32, u32)) -> Message {
+    let params = json!({ "format": "jpeg", "quality": quality, "maxWidth": width, "maxHeight": height, "everyNthFrame": 1 });
+    Message::text(json!({ "id": id, "method": "Page.startScreencast", "params": params }).to_string())
+}
 
 impl Screencast {
     pub(super) fn start(endpoint: &Endpoint, tab: &str, max_width: u32, max_height: u32, max_image: usize) -> Result<Self, Error> {
         let mut socket = endpoint.socket(&format!("/devtools/page/{tab}"))?;
         let _ = socket.get_ref().set_read_timeout(Some(STREAM_READ_TICK));
         let _ = socket.get_ref().set_write_timeout(Some(HTTP_TIMEOUT));
-        let init = json!({
-            "id": 1,
-            "method": "Page.startScreencast",
-            "params": {
-                "format": "jpeg",
-                "quality": 65,
-                "maxWidth": max_width,
-                "maxHeight": max_height,
-                "everyNthFrame": 1
-            }
-        });
+        let base = last_seq();
         socket
-            .send(Message::text(init.to_string()))
+            .send(start_screencast(1, JPEG_QUALITIES[0], (max_width, max_height)))
             .map_err(|e| Error::new(format!("não deu para iniciar screencast: {e}")))?;
 
         let stop = Arc::new(AtomicBool::new(false));
@@ -293,7 +311,7 @@ impl Screencast {
             .name("browser-screencast".into())
             .spawn(move || {
                 let mut next_id: u64 = 2;
-                let mut seq: u64 = 0;
+                let mut lower = JPEG_QUALITIES[1..].iter();
                 loop {
                     let idle = shared_bg.0.lock().unwrap_or_else(|e| e.into_inner()).last_poll.elapsed() > STREAM_IDLE;
                     if stop_bg.load(Ordering::Relaxed) || idle {
@@ -318,13 +336,23 @@ impl Screencast {
                                     break;
                                 }
                             }
-                            if let Some(data) = params["data"].as_str().filter(|d| !d.is_empty() && d.len() <= max_image) {
+                            let Some(data) = params["data"].as_str().filter(|d| !d.is_empty()) else { continue };
+                            if data.len() > max_image {
+                                // Descartar só este deixaria o painel parado na imagem de antes.
+                                if let Some(quality) = lower.next() {
+                                    let stop = Message::text(json!({ "id": next_id, "method": "Page.stopScreencast", "params": {} }).to_string());
+                                    let start = start_screencast(next_id + 1, *quality, (max_width, max_height));
+                                    next_id += 2;
+                                    if socket.send(stop).and_then(|()| socket.send(start)).is_err() {
+                                        break;
+                                    }
+                                }
+                            } else {
                                 let meta = &params["metadata"];
                                 let width = meta["deviceWidth"].as_f64().filter(|n| *n > 0.0).unwrap_or(max_width as f64);
                                 let height = meta["deviceHeight"].as_f64().filter(|n| *n > 0.0).unwrap_or(max_height as f64);
-                                seq += 1;
                                 let mut guard = shared_bg.0.lock().unwrap_or_else(|e| e.into_inner());
-                                guard.frame = Some(ScreencastFrame { seq, jpeg: data.to_owned(), width, height });
+                                guard.frame = Some(ScreencastFrame { seq: next_seq(), jpeg: data.to_owned(), width, height });
                                 shared_bg.1.notify_all();
                             }
                         }
@@ -340,7 +368,7 @@ impl Screencast {
             })
             .map_err(|e| Error::new(format!("não deu para abrir thread de screencast: {e}")))?;
 
-        Ok(Self { tab: tab.to_owned(), size: (max_width, max_height), stop, shared })
+        Ok(Self { tab: tab.to_owned(), size: (max_width, max_height), base, stop, shared })
     }
 
     pub(super) fn stop(&self) {

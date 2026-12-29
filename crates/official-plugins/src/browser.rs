@@ -25,7 +25,7 @@ use av_plugin_sdk::{Context, Error, Init, Plugin, codes};
 use serde_json::{Map, Value, json};
 
 use crate::{Input, Official, Output, invalid, required, tool_error};
-use cdp::{COMMAND_TIMEOUT, Endpoint, Failure, Screencast, Session};
+use cdp::{COMMAND_TIMEOUT, Endpoint, Failure, JPEG_QUALITIES, Screencast, Session};
 
 pub const UI_URI: &str = "ui://browser/view.html";
 const VIEW_HTML: &str = include_str!("../browser/view.html");
@@ -40,6 +40,17 @@ const LOAD_TIMEOUT: Duration = Duration::from_secs(6);
 const PANEL_WAIT: Duration = Duration::from_millis(300);
 /// Teto da imagem em base64. O resultado de uma ferramenta não passa de 512 KiB no daemon.
 const MAX_IMAGE: usize = 480 * 1024;
+/// Entre uma captura e outra quando não há stream (as abas do app): sem a pausa, o painel pediria a próxima na hora.
+const CAPTURE_PAUSE: Duration = Duration::from_millis(400);
+/// Teto do valor de `eval`, em JSON. Ele vai duas vezes na resposta, e o daemon descarta sem responder a linha acima de 1 MiB.
+const MAX_VALUE: usize = 200 * 1024;
+/// Até onde vão o título e o endereço de uma aba. Quem os escreve é a página, e eles vão em quase toda resposta.
+const MAX_TITLE: usize = 300;
+const MAX_URL: usize = 2048;
+/// Prazo de um script na página, antes do de quem o pediu: sem ele, um laço sem fim continuaria prendendo a aba.
+const SCRIPT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Quantas chamadas seguidas o navegador do app pode falhar antes de o endereço dele ser esquecido.
+const APP_MISSES: u8 = 3;
 
 const INSTRUCTIONS: &str = "Navegador integrado do agent-vision. \
 Use `browser__navigate` para abrir uma URL (o usuário vê a página na conversa e no painel), \
@@ -102,6 +113,8 @@ struct Engine {
     launched: Option<Launch>,
     /// O navegador do app desktop, enquanto ele responder.
     app: Option<Endpoint>,
+    /// Chamadas seguidas em que ele não respondeu.
+    app_misses: u8,
     endpoint: Option<Endpoint>,
     active: Option<String>,
     session: Option<Session>,
@@ -125,6 +138,16 @@ impl Engine {
 
     fn desired_viewport(&self) -> (u32, u32) {
         self.viewport_size.unwrap_or(VIEWPORT)
+    }
+
+    /// As abas em uso são as do app? Com `cdp_url`, o app entrega o endereço dele, mas o navegador é o de fora.
+    fn on_app(&self) -> bool {
+        self.app.is_some() && self.app == self.endpoint
+    }
+
+    /// Só o navegador sem janela toma o tamanho do painel: mudar o de uma janela de verdade mexeria no que o usuário vê nela.
+    fn emulates(&self) -> bool {
+        self.launched.as_ref().is_some_and(|l| l.headless)
     }
 
     fn detach(&mut self) {
@@ -182,18 +205,36 @@ impl Engine {
             self.app = saved.and_then(|url| Endpoint::parse(&url).ok()).filter(Endpoint::is_loopback);
         }
         let Some(app) = self.app.clone() else { return false };
-        if app.answers() {
-            self.quit(ctx);
-            self.attach(app);
-            return true;
+        let since = Instant::now();
+        for again in [true, true, false] {
+            if app.answers() {
+                self.app_misses = 0;
+                self.quit(ctx);
+                self.attach(app);
+                return true;
+            }
+            if app.refused() {
+                let _ = self.set_app(ctx, "");
+                return false;
+            }
+            if !again || since.elapsed() > Duration::from_secs(1) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
         }
-        let _ = self.set_app(ctx, "");
+        // O app está lá e não atendeu agora (todas as vagas ocupadas, por exemplo). A interface só entrega o endereço de novo quando
+        // algo muda nela: esquecê-lo já deixaria os agents noutro navegador.
+        self.app_misses += 1;
+        if self.app_misses >= APP_MISSES {
+            let _ = self.set_app(ctx, "");
+        }
         false
     }
 
     /// Guarda o endereço que o app entregou. Vazio: o app deixou de oferecer as abas.
     fn set_app(&mut self, ctx: &Context, url: &str) -> Result<(), Error> {
         let file = app_file(ctx)?;
+        self.app_misses = 0;
         if self.app.take().is_some() {
             self.detach();
         }
@@ -298,7 +339,7 @@ impl Engine {
     fn close_tab(&mut self, id: &str) -> Result<(), Error> {
         let id = if id.is_empty() { self.current()?.id } else { self.known_tab(id)?.id };
         // Sem nenhuma aba, o navegador com janela sairia. O app não sai.
-        if self.app.is_none() && self.tabs()?.len() == 1 {
+        if !self.on_app() && self.tabs()?.len() == 1 {
             self.blank_tab()?;
         }
         self.open()?.request("GET", &format!("/json/close/{id}"))?;
@@ -314,7 +355,7 @@ impl Engine {
         let mut session = Session::connect(self.open()?, &tab)?;
         // Uma aba que não está na frente recebe o teclado mesmo assim.
         let _ = session.send("Emulation.setFocusEmulationEnabled", json!({ "enabled": true }), COMMAND_TIMEOUT);
-        if self.launched.as_ref().is_some_and(|l| l.headless) {
+        if self.emulates() {
             // A área útil do modo sem janela acompanha o tamanho do painel web. Vale enquanto esta conexão existir.
             let (w, h) = self.desired_viewport();
             let size = json!({ "width": w, "height": h, "deviceScaleFactor": 1, "mobile": false });
@@ -352,7 +393,15 @@ impl Engine {
 
     /// Uma expressão na página. O erro dela vem com a mensagem do JavaScript.
     fn evaluate(&mut self, expression: &str) -> Result<Value, Error> {
-        let reply = self.cdp("Runtime.evaluate", json!({ "expression": expression, "awaitPromise": true, "returnByValue": true, "userGesture": true }))?;
+        let params = json!({
+            "expression": expression, "awaitPromise": true, "returnByValue": true, "userGesture": true, "timeout": SCRIPT_TIMEOUT.as_millis() as u64,
+        });
+        let start = Instant::now();
+        let reply = self.cdp("Runtime.evaluate", params).map_err(|e| {
+            // O Chrome conta a interrupção só como um erro interno.
+            let stopped = (SCRIPT_TIMEOUT..COMMAND_TIMEOUT).contains(&start.elapsed());
+            if stopped { invalid(format!("o script passou de {} s e foi interrompido", SCRIPT_TIMEOUT.as_secs())) } else { e }
+        })?;
         if let Some(problem) = reply.get("exceptionDetails") {
             let why = problem["exception"]["description"].as_str().or_else(|| problem["exception"]["value"].as_str()).or_else(|| problem["text"].as_str());
             return Err(invalid(why.unwrap_or("erro no JavaScript").chars().take(2000).collect::<String>()));
@@ -472,20 +521,25 @@ impl Engine {
         if png.len() <= MAX_IMAGE {
             return Ok((png, "image/png"));
         }
-        for quality in [80, 55, 30] {
+        Ok((self.jpeg([80, 55, 30])?, "image/jpeg"))
+    }
+
+    /// A tela em JPEG, na primeira qualidade que couber.
+    fn jpeg(&mut self, qualities: [u32; 3]) -> Result<String, Error> {
+        for quality in qualities {
             let jpeg = self.capture(json!({ "format": "jpeg", "quality": quality }))?;
             if jpeg.len() <= MAX_IMAGE {
-                return Ok((jpeg, "image/jpeg"));
+                return Ok(jpeg);
             }
         }
         Err(invalid("a imagem da página ficou grande demais: diminua a janela do navegador"))
     }
 
-    /// Ajusta a área útil da página ao tamanho atual do painel web (ignorado no app desktop).
+    /// Ajusta a área útil da página ao tamanho atual do painel web. Só o navegador sem janela muda ([`Self::emulates`]).
     fn resize(&mut self, width: u32, height: u32) -> Result<(), Error> {
         let w = width.clamp(320, 1920);
         let h = height.clamp(240, 1200);
-        if self.app.is_some() {
+        if self.on_app() {
             return Ok(());
         }
         if self.viewport_size == Some((w, h)) {
@@ -493,8 +547,10 @@ impl Engine {
         }
         self.viewport_size = Some((w, h));
         if self.endpoint.is_some() {
-            let size = json!({ "width": w, "height": h, "deviceScaleFactor": 1, "mobile": false });
-            let _ = self.cdp("Emulation.setDeviceMetricsOverride", size);
+            if self.emulates() {
+                let size = json!({ "width": w, "height": h, "deviceScaleFactor": 1, "mobile": false });
+                let _ = self.cdp("Emulation.setDeviceMetricsOverride", size);
+            }
             self.stop_stream();
         }
         Ok(())
@@ -502,7 +558,7 @@ impl Engine {
 
     /// Garante um screencast ativo para a aba atual no modo web (sem janela do app).
     fn ensure_stream(&mut self, tab_id: &str) -> Option<Screencast> {
-        if self.app.is_some() {
+        if self.on_app() {
             return None;
         }
         let size = self.desired_viewport();
@@ -514,7 +570,7 @@ impl Engine {
             return Some(stream.clone());
         }
         self.stop_stream();
-        if self.viewport_size.is_some() {
+        if self.viewport_size.is_some() && self.emulates() {
             let metrics = json!({ "width": size.0, "height": size.1, "deviceScaleFactor": 1, "mobile": false });
             let _ = self.cdp("Emulation.setDeviceMetricsOverride", metrics);
         }
@@ -533,7 +589,13 @@ impl Engine {
         let (frame, seq) = if capture {
             match cached {
                 Some(f) => (Some(f.jpeg), f.seq),
-                None => (self.capture(json!({ "format": "jpeg", "quality": 65 })).ok().filter(|f| f.len() <= MAX_IMAGE), 0),
+                None => {
+                    // O número vem antes da imagem: o quadro que o stream mandar no meio conta como mais novo.
+                    let seq = cdp::next_seq();
+                    let frame = self.jpeg(JPEG_QUALITIES).ok();
+                    let seq = if frame.is_some() { seq } else { 0 };
+                    (frame, seq)
+                }
             }
         } else {
             (None, 0)
@@ -551,12 +613,17 @@ impl Engine {
         }))
     }
 
+    /// O diálogo que o gesto abriu, já dispensado.
+    fn dismissed(&mut self) -> Option<String> {
+        // Uma ida e volta: o aviso de um diálogo chega antes da resposta. O gesto já valeu, e uma falha aqui não o desfaz.
+        let _ = self.cdp("Page.getNavigationHistory", json!({}));
+        self.session.as_mut().and_then(|s| s.dialog.take())
+    }
+
     /// Onde a página ficou depois de um gesto, com o diálogo que ela abriu, se abriu.
     fn after(&mut self, pause: u64) -> Result<Value, Error> {
         thread::sleep(Duration::from_millis(pause));
-        // Uma ida e volta: o aviso de um diálogo chega antes da resposta. O gesto já valeu, e uma falha aqui não o desfaz.
-        let _ = self.cdp("Page.getNavigationHistory", json!({}));
-        let dialog = self.session.as_mut().and_then(|s| s.dialog.take());
+        let dialog = self.dismissed();
         let tab = self.current()?;
         let mut out = json!({ "url": tab.url, "title": tab.title });
         if let Some(dialog) = dialog {
@@ -567,11 +634,11 @@ impl Engine {
 }
 
 fn tab_of(item: &Value) -> Option<Tab> {
-    let field = |key: &str| item[key].as_str().unwrap_or_default().to_owned();
-    let id = field("id");
+    let field = |key: &str, max: usize| item[key].as_str().unwrap_or_default().chars().take(max).collect::<String>();
+    let id = field("id", usize::MAX);
     // O id entra num caminho.
     let valid = !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
-    valid.then(|| Tab { id, title: field("title"), url: field("url"), shown: item["active"] == true })
+    valid.then(|| Tab { id, title: field("title", MAX_TITLE), url: field("url", MAX_URL), shown: item["active"] == true })
 }
 
 fn tabs_json(tabs: &[Tab], active: Option<&str>) -> Value {
@@ -599,8 +666,8 @@ const READ_PAGE: &str = r#"(() => {
                 elements.push({
                     ref,
                     tag: el.tagName.toLowerCase(),
-                    type: el.getAttribute('type') || undefined,
-                    role: el.getAttribute('role') || undefined,
+                    type: (el.getAttribute('type') || '').slice(0, 40) || undefined,
+                    role: (el.getAttribute('role') || '').slice(0, 40) || undefined,
                     text: text || undefined,
                     href: el.tagName === 'A' ? (el.getAttribute('href') || '').slice(0, 160) : undefined,
                     x: Math.round(rect.left + rect.width / 2),
@@ -609,8 +676,8 @@ const READ_PAGE: &str = r#"(() => {
             }
             const bodyText = (document.body?.innerText || '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 8000);
             return {
-                title: document.title || '',
-                url: location.href || '',
+                title: (document.title || '').slice(0, 300),
+                url: (location.href || '').slice(0, 2048),
                 elements,
                 text: bodyText
             };
@@ -879,20 +946,20 @@ impl BrowserPlugin {
     fn call(&self, ctx: &Context, name: &str, args: &Value) -> Result<Value, Error> {
         if name == "app_state" {
             let stream_mode = args["stream"] == true;
-            let since = args["since"].as_u64().unwrap_or(0);
+            // Um número que ainda não saiu é de antes de o daemon reiniciar.
+            let since = args["since"].as_u64().filter(|since| *since <= cdp::last_seq()).unwrap_or(0);
             let capture = args["capture"].as_bool().unwrap_or(true);
             // O painel pergunta sem parar: com um comando em curso, ele fica com a imagem que tem, em vez de juntar fila.
             let Some(mut engine) = self.engine_soon() else { return ok_json(json!({ "busy": true })) };
             if !engine.running(ctx) || engine.tabs()?.is_empty() {
                 engine.stop_stream();
-                return ok_json(json!({ "running": false, "tabs": [], "active_tab": null, "url": "", "title": "" }));
+                return panel_state(closed_state());
             }
             if !stream_mode {
-                return ok_json(engine.state(capture)?);
+                return panel_state(engine.state(capture)?);
             }
             let current = engine.current()?;
             let tabs = engine.tabs()?;
-            let (width, height) = engine.desired_viewport();
             let handle = engine.ensure_stream(&current.id);
             let active_id = current.id.clone();
             let title = current.title.clone();
@@ -902,7 +969,7 @@ impl BrowserPlugin {
             if let Some(stream) = handle {
                 let (frame, _active) = stream.wait_frame(since, Duration::from_millis(350));
                 if let Some(frame) = frame {
-                    return ok_json(json!({
+                    return panel_state(json!({
                         "running": true,
                         "tabs": tabs_json(&tabs, Some(&active_id)),
                         "active_tab": active_id,
@@ -914,23 +981,28 @@ impl BrowserPlugin {
                         "seq": frame.seq,
                     }));
                 }
-                if since > 0 {
-                    return ok_json(json!({
+                if since > stream.base {
+                    // Sem o tamanho: vale o do quadro que o painel já tem.
+                    return panel_state(json!({
                         "running": true,
                         "tabs": tabs_json(&tabs, Some(&active_id)),
                         "active_tab": active_id,
                         "url": url,
                         "title": title,
-                        "width": width,
-                        "height": height,
                         "seq": since,
                         "unchanged": true,
                     }));
                 }
+            } else {
+                thread::sleep(CAPTURE_PAUSE);
             }
-            // Primeiro quadro de página estática que não redesenhou ao ligar o screencast: captura uma vez.
+            // Sem stream, ou uma página parada que não redesenhou ao ligá-lo: captura uma vez.
             let Some(mut engine) = self.engine_soon() else { return ok_json(json!({ "busy": true })) };
-            return ok_json(engine.state(capture)?);
+            // A última aba pode ter fechado enquanto a vez era dos outros, e `state` abriria uma nova.
+            if !engine.running(ctx) || engine.tabs()?.is_empty() {
+                return panel_state(closed_state());
+            }
+            return panel_state(engine.state(capture)?);
         }
         let mut engine = self.engine();
         if self.closing.load(Ordering::SeqCst) {
@@ -1016,7 +1088,7 @@ impl BrowserPlugin {
                     return Err(invalid("informe `x` e `y`"));
                 };
                 engine.click((x, y))?;
-                ok_json(json!({ "ok": true }))
+                ok_json(gesture(engine.dismissed()))
             }
             "click" => {
                 let point = match (args["ref"].as_str().map(str::trim).filter(|r| !r.is_empty()), args["x"].as_f64(), args["y"].as_f64()) {
@@ -1049,7 +1121,7 @@ impl BrowserPlugin {
             "app_key" => {
                 let key = args["key"].as_str().filter(|key| !key.is_empty()).ok_or_else(|| invalid("informe `key`"))?;
                 engine.press(key)?;
-                ok_json(json!({ "ok": true }))
+                ok_json(gesture(engine.dismissed()))
             }
             "press" => {
                 // A barra de espaço sozinha também é uma tecla.
@@ -1077,7 +1149,14 @@ impl BrowserPlugin {
                 engine.mouse("mouseWheel", (number("x"), number("y")), json!({ "deltaX": number("delta_x"), "deltaY": number("delta_y") }))?;
                 ok_json(json!({ "ok": true }))
             }
-            "eval" => ok_json(json!({ "value": engine.evaluate(required(args, "expression")?)? })),
+            "eval" => {
+                let value = engine.evaluate(required(args, "expression")?)?;
+                let size = value.to_string().len();
+                if size > MAX_VALUE {
+                    return Err(invalid(format!("o resultado ficou grande demais ({} KiB, e o limite é {} KiB): devolva só a parte que interessa", size / 1024, MAX_VALUE / 1024)));
+                }
+                ok_json(json!({ "value": value }))
+            }
             other => Err(Error::with_code(codes::NOT_FOUND, format!("ferramenta desconhecida: {other}"))),
         }
     }
@@ -1149,6 +1228,24 @@ fn mcp_tool(name: &str, description: &str, read_only: bool, properties: Value, r
 
 fn ok_json(value: Value) -> Result<Value, Error> {
     Ok(json!({ "content": [{ "type": "text", "text": value.to_string() }], "structuredContent": value, "isError": false }))
+}
+
+/// O estado para o painel, uma vez só: com a imagem também em texto, a resposta chegaria perto do teto da linha no daemon.
+fn panel_state(value: Value) -> Result<Value, Error> {
+    Ok(json!({ "content": [], "structuredContent": value, "isError": false }))
+}
+
+fn closed_state() -> Value {
+    json!({ "running": false, "tabs": [], "active_tab": null, "url": "", "title": "" })
+}
+
+/// A resposta a um gesto do usuário no painel. O diálogo dispensado vai junto: sem ele, um botão que pede confirmação parece quebrado.
+fn gesture(dialog: Option<String>) -> Value {
+    let mut out = json!({ "ok": true });
+    if let Some(dialog) = dialog {
+        out["dismissed_dialog"] = json!(dialog);
+    }
+    out
 }
 
 /// A página em que a aba ativa ficou, com o cartão dela na conversa.

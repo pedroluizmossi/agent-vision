@@ -19,7 +19,8 @@ O app desktop já é um Chromium (CEF), e o Tauri permite outras webviews na mes
 3. **A UI entrega o endereço ao plugin** (`app_attach`), que o guarda na pasta de dados dele. Assim funciona com o daemon embutido e com
    um que já estava rodando, e o daemon não precisa saber do app.
 4. **O Chrome sem janela continua**, para a interface aberta no navegador e para o app fechado. Quem o abre e encerra é o daemon
-   (`process/start`), pela árvore de processos, como toda CLI.
+   (`process/start`), pela árvore de processos, como toda CLI. O painel dele recebe os quadros por `Page.startScreencast`, no lugar da
+   captura periódica.
 5. **O manifesto diz qual tela é o navegador** (`native_browser`), e só o de um plugin que vem com o app. Não há `if` por id.
 
 ## Consequências
@@ -28,4 +29,5 @@ O app desktop já é um Chromium (CEF), e o Tauri permite outras webviews na mes
 - Uma aba é uma página da internet na mesma janela do app. O que a separa está em [Segurança](../../conceitos/seguranca.md#navegador),
   e afrouxar um daqueles pontos dá a um site os comandos do app.
 - A aba ativa é uma só para o usuário e para todas as tarefas. Uma aba por tarefa é uma decisão que fica para depois.
-- **Alternativas recusadas:** `Page.startScreencast` (mais fluido, e ainda uma imagem) e uma janela separada do Chrome (sai do app).
+- **Alternativas recusadas no app desktop:** só o `Page.startScreencast` (mais fluido, e ainda uma imagem: fica para o Chrome sem
+  janela) e uma janela separada do Chrome (sai do app).

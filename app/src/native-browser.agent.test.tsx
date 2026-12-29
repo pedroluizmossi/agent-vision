@@ -3,9 +3,10 @@ import i18n from "@/lib/i18n";
 import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { api, type PluginInfo } from "@/api";
-import NativeBrowser, { visiblePlace } from "@/components/NativeBrowser";
+import NativeBrowser, { visiblePlace, WebBrowser } from "@/components/NativeBrowser";
 import { type NativeTab, useNativeBrowserLink } from "@/lib/native-browser";
 import { registerActiveCompose } from "@/lib/mcp-apps";
+import view from "../../crates/official-plugins/browser/view.html?raw";
 
 const tab = (id: string, more: Partial<NativeTab> = {}): NativeTab => ({ id, title: id, url: `https://${id}.com/`, active: false, loading: false, ...more });
 let tabs: NativeTab[] = [];
@@ -96,4 +97,88 @@ test("o plugin recebe o controle das abas, e deixa de ter quando a preferência 
   await waitFor(() => expect(call).toHaveBeenCalledWith("plugin", "browser", "app_attach", { endpoint: "http://127.0.0.1:1/segredo" }));
   hook.rerender({ plugins: [plugin({})], wanted: false });
   await waitFor(() => expect(call).toHaveBeenLastCalledWith("plugin", "browser", "app_attach", { endpoint: "" }));
+});
+
+/** O plugin do modo web: `state` responde cada `app_state`, e os gestos respondem `{ ok: true }` com o que o teste acrescentar. */
+function webPlugin(state: (since: number, at: number) => Record<string, unknown> | Error, gesture: Record<string, unknown> = {}) {
+  const calls: [string, Record<string, unknown>][] = [];
+  vi.spyOn(api, "mcpAppCall").mockImplementation(async (_kind, _id, tool, args = {}) => {
+    calls.push([tool, args]);
+    if (tool !== "app_state") return { content: [], structuredContent: { ok: true, ...gesture } };
+    await new Promise((done) => setTimeout(done, 5));
+    const next = state(Number(args.since), calls.filter(([name]) => name === "app_state").length);
+    if (next instanceof Error) throw next;
+    return { content: [], structuredContent: { running: true, tabs: [tab("a", { active: true })], active_tab: "a", ...next } };
+  });
+  return { calls, sinces: () => calls.filter(([name]) => name === "app_state").map(([, args]) => args.since), of: (tool: string) => calls.filter(([name]) => name === tool).map(([, args]) => args) };
+}
+const frame = (seq: number) => ({ seq, frame_jpeg: "Q" + seq, width: 300, height: 200 });
+
+test("no modo web, a resposta sem novidade não traz de volta o número de antes", async () => {
+  const plugin = webPlugin((since, at) => at === 1 ? frame(500) : { seq: since || 500, unchanged: true });
+  render(<WebBrowser pluginId="browser" />);
+  await waitFor(() => expect(plugin.sinces()).toContain(500));
+  fireEvent.click(screen.getByRole("button", { name: "Nova aba" }));
+  await waitFor(() => expect(plugin.sinces().at(-1)).toBe(0));
+  const seen = plugin.sinces().length;
+  await waitFor(() => expect(plugin.sinces().length).toBeGreaterThan(seen + 3));
+  expect(plugin.sinces().at(-1)).toBe(0);
+});
+
+test("no modo web, o erro do laço some quando o plugin volta a responder", async () => {
+  const plugin = webPlugin((_, at) => at === 1 ? new Error("daemon reiniciando") : frame(at));
+  render(<WebBrowser pluginId="browser" />);
+  expect((await screen.findByRole("alert")).textContent).toContain("daemon reiniciando");
+  await waitFor(() => expect(plugin.sinces().length).toBeGreaterThan(1), { timeout: 3000 });
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+});
+
+test("no modo web, o painel recolhido não encolhe a página", async () => {
+  vi.mocked(Element.prototype.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 0, 0));
+  const plugin = webPlugin(frame);
+  const hidden = render(<WebBrowser pluginId="browser" />);
+  await new Promise((done) => setTimeout(done, 250));
+  expect(plugin.of("app_resize")).toEqual([]);
+  hidden.unmount();
+  vi.mocked(Element.prototype.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 700, 400));
+  render(<WebBrowser pluginId="browser" />);
+  await waitFor(() => expect(plugin.of("app_resize").at(-1)).toEqual({ width: 700, height: 400 }));
+});
+
+test("no modo web, a roda rola só a página, e o clique mostra a confirmação que foi cancelada", async () => {
+  const plugin = webPlugin((since) => frame(since + 1), { dismissed_dialog: "Apagar tudo?" });
+  render(<WebBrowser pluginId="browser" />);
+  const image = await screen.findByRole("img");
+  // `false`: alguém chamou `preventDefault`, e ele valeu.
+  expect(fireEvent.wheel(image, { clientX: 60, clientY: 70, deltaY: 120 })).toBe(false);
+  await waitFor(() => expect(plugin.of("app_wheel")).toEqual([{ x: 50, y: 50, delta_x: 0, delta_y: 120 }]));
+  fireEvent.click(image, { clientX: 60, clientY: 70 });
+  expect(await screen.findByText(/Apagar tudo\?/)).toBeTruthy();
+});
+
+test("o painel do plugin lê a imagem do conteúdo estruturado e não encolhe a página escondida", async () => {
+  vi.mocked(Element.prototype.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 0, 0));
+  const calls: string[] = [];
+  let polls = 0;
+  // Fora do iframe, a janela é a própria mãe: o teste responde no lugar do host.
+  vi.spyOn(window, "postMessage").mockImplementation(((message: { id?: number; method: string; params: { name?: string } }) => {
+    if (!message.id) return;
+    const tool = message.params.name ?? "";
+    calls.push(tool);
+    // Depois do primeiro quadro o laço fica esperando, e para com o teste.
+    if (tool === "app_state" && ++polls > 1) return;
+    const result = message.method === "ui/initialize" ? { hostContext: { displayMode: "panel" } }
+      : { content: [], structuredContent: { running: true, tabs: [], active_tab: "a", url: "https://a.com/", title: "A", ...frame(1) } };
+    queueMicrotask(() => window.dispatchEvent(new MessageEvent("message", { source: window, data: { jsonrpc: "2.0", id: message.id, result } })));
+  }) as typeof window.postMessage);
+  const page = new DOMParser().parseFromString(view, "text/html");
+  const code = page.querySelector("script")!.textContent!;
+  const box = document.createElement("div");
+  box.append(...page.body.children);
+  document.body.append(box);
+  new Function(code)();
+  await waitFor(() => expect(box.querySelector("img")!.src).toBe("data:image/jpeg;base64,Q1"));
+  await new Promise((done) => setTimeout(done, 200));
+  expect(calls).not.toContain("app_resize");
+  box.remove();
 });

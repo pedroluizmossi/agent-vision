@@ -224,6 +224,8 @@
   async function callTool(name, args = {}) {
     const res = await rpcRequest("tools/call", { name, arguments: args });
     if (res && res.isError) throw new Error(res.content?.[0]?.text || "Erro no navegador");
+    // O estado, com a imagem, vem só aqui: em texto também, ele dobraria de tamanho.
+    if (res?.structuredContent) return res.structuredContent;
     const raw = res?.content?.[0]?.text;
     return raw ? JSON.parse(raw) : res;
   }
@@ -252,9 +254,10 @@
   function syncViewportSize() {
     if (isInline) return;
     const rect = wrap.getBoundingClientRect();
+    // Recolhido ou escondido: a página fica do tamanho que estava.
+    if (rect.width < 1 || rect.height < 1) return;
     const w = Math.max(320, Math.min(1920, Math.round(rect.width)));
     const h = Math.max(240, Math.min(1200, Math.round(rect.height)));
-    if (!w || !h) return;
     const key = `${w}x${h}`;
     if (key === lastSize) return;
     lastSize = key;
@@ -270,10 +273,18 @@
     new ResizeObserver(() => syncViewportSize()).observe(wrap);
   }
 
+  // O diálogo da página que o último gesto abriu e o plugin cancelou. Fica na barra de baixo até o próximo gesto.
+  let dialog = "";
+
   // Um gesto que falha vira texto na barra de baixo, sem derrubar o painel.
   async function act(work, resetSeq = false) {
+    dialog = "";
     try {
-      await work();
+      const done = await work();
+      if (typeof done?.dismissed_dialog === "string") {
+        dialog = `A página pediu uma confirmação, que foi cancelada: “${done.dismissed_dialog}”`;
+        statusText.textContent = dialog;
+      }
       if (resetSeq) lastSeq = 0;
     } catch (e) {
       statusText.textContent = e.message;
@@ -322,7 +333,7 @@
       renderTabs();
     }
     if (document.activeElement !== urlInput) urlInput.value = state.url === "about:blank" ? "" : state.url || "";
-    if (typeof next.seq === "number" && next.seq > 0) lastSeq = next.seq;
+    if (!next.unchanged && typeof next.seq === "number" && next.seq > 0) lastSeq = next.seq;
     if (next.frame_jpeg) img.src = "data:image/jpeg;base64," + next.frame_jpeg;
     const visible = next.running && (next.frame_jpeg || img.src);
     img.style.display = visible ? "block" : "none";
@@ -333,7 +344,7 @@
     }
     dimText.textContent = next.running ? `${Math.round(state.width)}×${Math.round(state.height)}` : "";
     if (next.running) showPage(state.title, state.url);
-    statusText.textContent = next.running ? "Conectado" : "Navegador fechado";
+    statusText.textContent = next.running ? dialog || "Conectado" : "Navegador fechado";
   }
 
   function showPage(title, url) {
