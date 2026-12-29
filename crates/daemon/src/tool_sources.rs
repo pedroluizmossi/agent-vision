@@ -184,6 +184,14 @@ fn is_app_only(tool: &Value) -> bool {
     !vis.is_empty() && !vis.iter().any(|v| v.as_str() == Some("model"))
 }
 
+/// Um MCP App pode chamar a ferramenta? Só a que a fonte oferece e não reservou ao modelo (`_meta.ui.visibility` sem `"app"`).
+pub(crate) fn app_may_call(tools: &[Value], name: &str) -> bool {
+    tools.iter().find(|tool| tool["name"] == name).is_some_and(|tool| match tool["_meta"]["ui"]["visibility"].as_array() {
+        Some(visibility) => visibility.is_empty() || visibility.iter().any(|v| v == "app"),
+        None => true,
+    })
+}
+
 /// Uma ferramenta de fonte de fora, só com os campos conhecidos e dentro dos limites. `None`: descartada.
 fn sanitize(tool: &Value, name: &str) -> Option<Value> {
     let schema = match tool.get("inputSchema") {
@@ -995,6 +1003,17 @@ impl ToolSource for PluginTools {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_interface_so_chama_o_que_a_fonte_oferece_a_ela() {
+        let tool = |name: &str, visibility: Value| json!({ "name": name, "_meta": { "ui": { "visibility": visibility } } });
+        let tools = [json!({ "name": "comum" }), tool("so_app", json!(["app"])), tool("as_duas", json!(["model", "app"])), tool("so_modelo", json!(["model"]))];
+        for name in ["comum", "so_app", "as_duas"] {
+            assert!(app_may_call(&tools, name), "{name}");
+        }
+        assert!(!app_may_call(&tools, "so_modelo") && !app_may_call(&tools, "inventada"));
+        assert!(is_app_only(&tools[1]) && !is_app_only(&tools[0]) && !is_app_only(&tools[2]), "o agent não vê a que é só da interface");
+    }
     use crate::mcp_client::{Mode, env_with, fake_server};
 
     /// Fonte em memória, para as regras do [`Toolbox`].

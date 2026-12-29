@@ -473,8 +473,16 @@ impl Registry {
         let plugin = self.approved_plugin(manager, id)?.ok_or_else(|| PluginError::NotEnabled(clip(id, 64)))?;
         let Some(mut policy) = update else { return Ok(plugin.extensions) };
         policy.validate()?;
-        if built_in && policy != embedded_policy(policy.clone()) {
-            return Err(PluginError::Embedded(id.to_owned()));
+        if let Some(e) = embedded::get(id) {
+            // As ações vêm do manifesto: quem salva só os projetos não precisa repeti-las, e não as perde.
+            let allowed = embedded_policy(e, policy.clone());
+            if !policy.actions.is_empty() && policy.actions != allowed.actions {
+                return Err(PluginError::Embedded(id.to_owned()));
+            }
+            policy.actions = allowed.actions.clone();
+            if policy != allowed {
+                return Err(PluginError::Embedded(id.to_owned()));
+            }
         }
         if !built_in && policy != Default::default() && plugin.digest.is_none() {
             return Err(PluginError::Invalid("não foi possível conferir a origem".into()));
@@ -781,24 +789,33 @@ fn load_stored(manager: &Manager, id: &str) -> Result<Stored, PluginError> {
 fn embedded_stored(manager: &Manager, e: &Embedded) -> Result<Stored, PluginError> {
     // Com uma aprovação, é o estado de um plugin de fora que usava este id antes de ele ser reservado.
     let stored = manager.load_setting::<Option<Stored>>(&setting_key(&e.manifest.id))?.filter(|s| s.approved.is_none());
-    Ok(stored.unwrap_or_else(|| Stored { enabled: true, ..Default::default() }))
+    Ok(stored.unwrap_or_else(|| Stored {
+        enabled: true,
+        extensions: super::extensions::Extensions {
+            // Quem tem tela é para o usuário e os agents usarem juntos: as tarefas sem preset já recebem as ferramentas.
+            tools_without_preset: e.manifest.contributes.tools && !e.manifest.contributes.actions.is_empty(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }))
 }
 
 /// O que o usuário escolhe num oficial: em que projetos ele vale, com que configuração em cada um, e se as tarefas sem preset o
-/// recebem. O resto das permissões adicionais existe para abrir o sandbox, que ele não tem.
-fn embedded_policy(policy: super::extensions::Extensions) -> super::extensions::Extensions {
+/// recebem. As ações de interface são as do manifesto. O resto das permissões adicionais existe para abrir o sandbox, que ele não tem.
+fn embedded_policy(e: &Embedded, policy: super::extensions::Extensions) -> super::extensions::Extensions {
     let projects = policy.projects.into_iter().map(|(id, p)| (id, super::extensions::ProjectPolicy { read_files: Vec::new(), credentials: Default::default(), ..p }));
     super::extensions::Extensions {
         projects: projects.collect(),
         only_listed_projects: policy.only_listed_projects,
         tools_without_preset: policy.tools_without_preset,
+        actions: e.manifest.contributes.actions.clone(),
         ..Default::default()
     }
 }
 
 fn embedded_info(e: &Embedded, stored: &Stored) -> PluginInfo {
     PluginInfo {
-        actions: Vec::new(),
+        actions: if stored.enabled { e.manifest.contributes.actions.clone() } else { Vec::new() },
         id: e.manifest.id.clone(),
         status: if stored.enabled { PluginStatus::Enabled } else { PluginStatus::Disabled },
         error: None,
@@ -833,7 +850,7 @@ fn approved_embedded(manager: &Manager) -> Result<Vec<ApprovedPlugin>, PluginErr
             out.push(ApprovedPlugin {
                 windows_trusted: false,
                 generation: stored.generation,
-                extensions: embedded_policy(stored.extensions),
+                extensions: embedded_policy(e, stored.extensions),
                 config: e.manifest.settings_schema.as_ref().map(|schema| schema.effective(&stored.config)).unwrap_or_default(),
                 manifest: e.manifest.clone(),
                 dir: PathBuf::new(),
@@ -1294,7 +1311,7 @@ max_autonomy = "full"
         escrever(tmp.path(), "github", MANIFESTO);
         let (registry, m) = (Registry::new(Some(tmp.path().to_owned())), manager());
         let ids = |m: &Manager| registry.approved(m).unwrap().into_iter().map(|p| (p.manifest.id, p.embedded)).collect::<Vec<_>>();
-        let all = ["ai-memory", "artificial-analysis", "azure-devops", "code-index", "github", "webhook"].map(|id| (id.to_owned(), true));
+        let all = ["ai-memory", "artificial-analysis", "azure-devops", "browser", "code-index", "github", "webhook"].map(|id| (id.to_owned(), true));
         assert_eq!(ids(&m), all);
         assert!(registry.list(&m).unwrap().iter().any(|p| p.id == "github" && p.status == PluginStatus::Invalid), "a pasta aparece com o motivo");
         registry.set_config(&m, "github", Map::from_iter([("hosts".into(), "git.empresa.com".into())])).unwrap();
@@ -1323,6 +1340,14 @@ max_autonomy = "full"
         assert_eq!(snapshot.config_in("ai-memory", Some(&project))["project"], "escrito");
         assert!(!snapshot.config_in("ai-memory", None).contains_key("project"), "o projeto do servidor não vale para todos");
         assert!(!registry.config(&m, "ai-memory").unwrap().values.contains_key("project"));
+        // Salvar só os projetos não tira a tela do plugin.
+        registry.extensions(&m, "browser", Some(Extensions { only_listed_projects: true, ..Default::default() })).unwrap();
+        let browser = registry.approved(&m).unwrap().into_iter().find(|p| p.manifest.id == "browser").unwrap();
+        assert_eq!(browser.extensions.actions, browser.manifest.contributes.actions);
+        assert!(!browser.extensions.actions.is_empty() && !browser.extensions.tools_without_preset);
+        let mut other = browser.extensions.clone();
+        other.actions[0].label = "Outro".into();
+        assert!(matches!(registry.extensions(&m, "browser", Some(other)), Err(PluginError::Embedded(_))));
         let sandbox = Extensions { interval_secs: Some(90), ..Default::default() };
         assert!(matches!(registry.extensions(&m, "ai-memory", Some(sandbox)), Err(PluginError::Embedded(_))));
     }

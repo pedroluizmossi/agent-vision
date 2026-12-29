@@ -48,7 +48,7 @@ Checagens em `crates/daemon/src/lib.rs` (`guard`), aplicadas a todas as rotas, i
 - **Acesso da janela ao daemon**: o Chromium do app pergunta antes de uma página falar com outros programas
   do computador, e o daemon é um deles. O app libera esse acesso para si ao abrir, sem mostrar o pedido. A rede
   local e as outras permissões continuam perguntando, e a CSP limita a janela ao endereço do daemon.
-- **Credencial em toda rota** (ver abaixo), menos `GET /api/health` e `GET /api/preview-frame`. Sem ela, `401` com
+- **Credencial em toda rota** (ver abaixo), menos `GET /api/health`, `GET /api/preview-frame` e `GET /api/mcp-app-frame`. Sem ela, `401` com
   `{"error": "...", "code": "unauthorized"}`.
 
 Não afrouxe essas checagens.
@@ -70,6 +70,9 @@ Decisão: [ADR 0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-iden
   [painel](../referencia/paineis.md), com o script do agent isolado: sem rede, sem armazenamento e sem acesso ao app.
   **Limite conhecido:** se o script tenta abrir um site, o Chrome conecta ao servidor antes de barrar. Nenhum dado vai no pedido,
   mas o nome do servidor pode aparecer numa consulta de DNS.
+- **`GET /api/mcp-app-frame` é livre**, pelo mesmo motivo: é a casca fixa em que a interface de um plugin ou servidor MCP
+  (`ui://`) roda, sem rede, sem armazenamento e sem o token. A interface só chama ferramentas da fonte que a serviu, e só as que a
+  fonte não reservou ao modelo. Um link ou uma mensagem que ela proponha espera o seu clique.
 - **`GET /api/health` é livre**: sem o token, só responde `ok` e a versão; com ele, o resto.
 - **Token por tarefa no MCP.** `/mcp/{task}` só aceita o token daquela tarefa, criado quando o turno
   abre e descartado quando ele acaba (e no desligamento), só em memória. A tarefa aberta no terminal
@@ -159,6 +162,24 @@ continuam confiáveis dentro da autonomia escolhida.
 - A **imagem local citada na resposta** só abre da pasta da tarefa ou da pasta de anexos dela, sem seguir links e conferida
   pelos bytes (`file-image`). Um caminho de fora, como `/tmp`, não é lido.
 - Um **serviço** só roda com a pasta e o `env_file` dentro do projeto.
+
+### Navegador
+
+O plugin [Navegador](../guias/integracoes/navegador.md) abre páginas da internet. No app desktop, cada aba é uma webview na mesma
+janela da interface, e o que as separa é:
+
+- **Os comandos do app só atendem a webview da interface**, pelo rótulo dela, e a capacidade do Tauri também é só dela
+  (`app/src-tauri/capabilities/default.json`). Uma aba não abre os endereços internos do app, nem num quadro.
+- **O perfil é outro:** cookies, armazenamento e permissões não se misturam. O acesso ao próprio computador, liberado para a
+  interface, volta a perguntar nas abas.
+- **O controle dos agents** é um servidor em `127.0.0.1` com um segredo sorteado a cada abertura do app. Ele recusa pedidos com
+  `Origin` e só aceita os comandos que o plugin usa. O segredo fica num arquivo com modo `0600` na pasta de dados do plugin.
+
+O Chrome sem janela usa um perfil próprio, numa pasta que só o dono lê, e uma porta de depuração em `127.0.0.1`. **Essa porta não tem
+senha:** outro programa do seu usuário pode controlar esse Chrome enquanto ele estiver aberto.
+
+Os agents só abrem `http://` e `https://`. O texto de uma página é conteúdo não confiável, e as instruções das ferramentas dizem isso ao
+agent.
 
 ### Conteúdo não confiável
 

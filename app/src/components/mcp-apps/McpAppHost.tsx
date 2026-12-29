@@ -7,10 +7,12 @@ import { api } from "@/api";
 import { useAppearance } from "@/components/json-render/use-appearance";
 import { ComposeContext } from "@/components/PluginCompose";
 import { cx } from "@/lib/cx";
+import { externalHttpsUrl, openExternal } from "@/lib/links";
 import {
   consumePendingSidePanelPayload,
   getActiveCompose,
   openMcpAppInSidePanel,
+  resultItem,
   subscribeMcpAppUpdates,
 } from "@/lib/mcp-apps";
 
@@ -27,7 +29,7 @@ const TOKENS = [
 ];
 
 const DEFAULT_HEIGHT = 480;
-const MIN_HEIGHT = 160;
+const MIN_HEIGHT = 48;
 const MAX_HEIGHT = 1200;
 
 function readTheme(appearance: string) {
@@ -83,6 +85,7 @@ export function McpAppHost({
   const [dynamicHeight, setDynamicHeight] = useState<number | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [pendingMessage, setPendingMessage] = useState<string | null>(null);
+  const [pendingLink, setPendingLink] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const resource = useQuery({
@@ -92,13 +95,17 @@ export function McpAppHost({
     retry: false,
   });
 
-  // Reinicia flags quando recarregar o iframe
+  // Outro recurso é outro iframe: nada do anterior vale para ele.
+  const frameKey = `${kind}:${sourceId}:${uri}:${reloadNonce}`;
   useEffect(() => {
     setFrameReady(false);
     setMounted(false);
     setInitialized(false);
     setFrameError(null);
-  }, [uri, sourceId, reloadNonce]);
+    setDynamicHeight(null);
+    setPendingMessage(null);
+    setPendingLink(null);
+  }, [frameKey]);
 
   // Entrega o HTML e o tema quando a casca sinaliza `ready`
   useEffect(() => {
@@ -132,36 +139,42 @@ export function McpAppHost({
     }
   }, [appearance, mounted, initialized, fullscreen, fullBleed, i18n.language, projectId]);
 
-  // Repassa tool-input / tool-result após o app concluir `ui/notifications/initialized`
+  // Repassa tool-input / tool-result após o app concluir `ui/notifications/initialized`. Pelo conteúdo, e não pela identidade: a
+  // conversa se redesenha a cada pedaço de texto, e entregar de novo apagaria o que o usuário está editando no app.
+  const inputKey = toolInput && JSON.stringify(toolInput);
+  const resultKey = toolResult && JSON.stringify(toolResult);
   useEffect(() => {
     if (!initialized) return;
     const win = frameRef.current?.contentWindow;
     if (!win) return;
-    if (toolInput) {
+    if (inputKey) {
       win.postMessage(
-        { jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: toolInput } },
+        { jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: JSON.parse(inputKey) } },
         "*",
       );
     }
-    const effectiveResult = toolResult ?? (fullBleed && kind === "plugin" ? consumePendingSidePanelPayload(sourceId) : undefined);
+    const effectiveResult = (resultKey ? JSON.parse(resultKey) as Record<string, unknown> : undefined) ?? (fullBleed && kind === "plugin" ? consumePendingSidePanelPayload(sourceId) : undefined);
     if (effectiveResult) {
       win.postMessage(
         { jsonrpc: "2.0", method: "ui/notifications/tool-result", params: effectiveResult },
         "*",
       );
     }
-  }, [initialized, toolInput, toolResult, fullBleed, kind, sourceId]);
+  }, [initialized, inputKey, resultKey, fullBleed, kind, sourceId]);
 
-  // Push ao vivo: quando um agent conclui uma chamada de ferramenta desta mesma fonte, atualiza o canvas aberto.
+  // Um agent terminou uma chamada desta fonte: o painel mostra o item dela, e um cartão da conversa só se atualiza com o seu.
+  const item = resultItem(toolResult);
   useEffect(() => {
     if (!initialized) return;
-    return subscribeMcpAppUpdates(kind, sourceId, (payload) => {
-      frameRef.current?.contentWindow?.postMessage(
+    return subscribeMcpAppUpdates(kind, sourceId, {
+      panel: fullBleed,
+      item,
+      deliver: (payload) => frameRef.current?.contentWindow?.postMessage(
         { jsonrpc: "2.0", method: "ui/notifications/tool-result", params: payload },
         "*",
-      );
+      ),
     });
-  }, [initialized, kind, sourceId]);
+  }, [initialized, kind, sourceId, fullBleed, item]);
 
   // Ponte JSON-RPC MCP Apps (iframe ↔ host)
   useEffect(() => {
@@ -266,9 +279,10 @@ export function McpAppHost({
 
       if (method === "ui/open-link") {
         const url = typeof params.url === "string" ? params.url : "";
-        if (/^https:\/\//i.test(url)) {
-          window.open(url, "_blank", "noopener,noreferrer");
-          reply({ opened: true });
+        if (url.length <= 2048 && externalHttpsUrl(url)) {
+          // O app não tem rede: aberto sem o clique do usuário, o endereço levaria dados para fora.
+          setPendingLink(url);
+          reply({ accepted: true });
         } else {
           fail(-32602, "apenas links https:// são permitidos");
         }
@@ -291,7 +305,7 @@ export function McpAppHost({
     return (
       <div className="flex items-center justify-between gap-3 rounded-md border border-line p-3 text-sm">
         <p className="text-failed wrap-anywhere">{resource.error.message}</p>
-        <Button onClick={() => setReloadNonce((n) => n + 1)}>
+        <Button aria-label={t("plugins.mcpApp.reload")} onClick={() => setReloadNonce((n) => n + 1)}>
           <RefreshCwIcon aria-hidden className="size-4" />
         </Button>
       </div>
@@ -339,7 +353,7 @@ export function McpAppHost({
         </div>
       )}
       <iframe
-        key={reloadNonce}
+        key={frameKey}
         ref={frameRef}
         title={label}
         sandbox="allow-scripts"
@@ -372,6 +386,15 @@ export function McpAppHost({
               {t("plugins.mcpApp.copy")}
             </Button>
             <Button onClick={() => setPendingMessage(null)}>{t("plugins.mcpApp.dismiss")}</Button>
+          </div>
+        </div>
+      )}
+      {pendingLink && (
+        <div className="flex items-center justify-between gap-2 border-t border-line bg-muted/60 px-3 py-2 text-xs">
+          <span className="min-w-0 flex-1 wrap-anywhere">{t("plugins.mcpApp.linkAsk", { url: pendingLink })}</span>
+          <div className="flex shrink-0 items-center gap-1">
+            <Button onClick={() => { void openExternal(pendingLink); setPendingLink(null); }}>{t("plugins.mcpApp.openLink")}</Button>
+            <Button onClick={() => setPendingLink(null)}>{t("plugins.mcpApp.dismiss")}</Button>
           </div>
         </div>
       )}

@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>Navegador</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--ui-background, #111111);
+    color: var(--ui-foreground, #f1f5f9);
+    font-family: system-ui, -apple-system, sans-serif;
+    font-size: 13px;
+  }
+  .shell {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+  }
+  .tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 8px 0;
+    background: var(--ui-muted, #1a1a1a);
+    border-bottom: 1px solid var(--ui-border, #2e2e2e);
+    overflow-x: auto;
+    flex-shrink: 0;
+  }
+  .tab {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 190px;
+    padding: 5px 8px;
+    border-radius: var(--ui-radius, 6px) var(--ui-radius, 6px) 0 0;
+    border: 1px solid transparent;
+    border-bottom: 0;
+    background: transparent;
+    color: var(--ui-muted-foreground, #94a3b8);
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+  }
+  .tab.active {
+    background: var(--ui-background, #111111);
+    border-color: var(--ui-border, #2e2e2e);
+    color: var(--ui-foreground, #f1f5f9);
+    font-weight: 500;
+  }
+  .tab-title {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tab-close {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    padding: 0 2px;
+    opacity: 0.7;
+    font-size: 13px;
+    line-height: 1;
+  }
+  .tab-close:hover { opacity: 1; }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--ui-border, #2e2e2e);
+    background: var(--ui-background, #111111);
+    flex-shrink: 0;
+  }
+  .btn {
+    appearance: none;
+    border: 1px solid var(--ui-border, #2e2e2e);
+    background: var(--ui-muted, #1a1a1a);
+    color: var(--ui-foreground, #f1f5f9);
+    border-radius: var(--ui-radius, 6px);
+    padding: 4px 8px;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    line-height: 1.2;
+  }
+  .btn:hover { filter: brightness(1.12); }
+  .url-input {
+    flex: 1;
+    min-width: 0;
+    border: 1px solid var(--ui-border, #2e2e2e);
+    background: var(--ui-muted, #1a1a1a);
+    color: var(--ui-foreground, #f1f5f9);
+    border-radius: var(--ui-radius, 6px);
+    padding: 5px 10px;
+    font: inherit;
+    font-size: 12px;
+    outline: none;
+  }
+  .url-input:focus { border-color: var(--ui-primary, #2563eb); }
+  .viewport-wrap {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #0a0a0a;
+    overflow: hidden;
+    outline: none;
+  }
+  .viewport-img {
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    display: block;
+    user-select: none;
+    cursor: pointer;
+  }
+  .empty {
+    color: var(--ui-muted-foreground, #94a3b8);
+    text-align: center;
+    padding: 24px;
+    max-width: 380px;
+    line-height: 1.5;
+  }
+  .status {
+    font-size: 11px;
+    color: var(--ui-muted-foreground, #94a3b8);
+    padding: 4px 10px;
+    border-top: 1px solid var(--ui-border, #2e2e2e);
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  /* Modo inline compacto (estilo cartão do Claude Desktop) */
+  .shell.inline .tabs,
+  .shell.inline .bar,
+  .shell.inline.no-image .viewport-wrap,
+  .shell.inline .status { display: none; }
+  .inline-footer {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-top: 1px solid var(--ui-border, #2e2e2e);
+    background: var(--ui-muted, #1a1a1a);
+    flex-shrink: 0;
+  }
+  .shell.inline .inline-footer { display: flex; }
+  .inline-meta { min-width: 0; flex: 1; }
+  .inline-title {
+    font-weight: 600;
+    font-size: 13px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .inline-host {
+    font-size: 12px;
+    color: var(--ui-muted-foreground, #94a3b8);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+<div class="shell" id="shell">
+  <div class="tabs" id="tabs"></div>
+  <div class="bar">
+    <button class="btn" id="back-btn" aria-label="Voltar" title="Voltar">←</button>
+    <button class="btn" id="fwd-btn" aria-label="Avançar" title="Avançar">→</button>
+    <button class="btn" id="reload-btn" aria-label="Recarregar" title="Recarregar">↻</button>
+    <input class="url-input" id="url-input" aria-label="Endereço" placeholder="https://..." />
+    <button class="btn" id="send-chat-btn" title="Enviar referência ao chat">Enviar ao chat</button>
+  </div>
+  <div class="viewport-wrap" id="viewport-wrap" tabindex="0">
+    <img class="viewport-img" id="viewport-img" alt="Navegador" style="display:none" draggable="false" />
+    <div class="empty" id="empty">Digite uma URL acima ou peça para um agent abrir uma página.</div>
+  </div>
+  <div class="status">
+    <span id="status-text">Pronto</span>
+    <span id="dim-text">1280×800</span>
+  </div>
+  <div class="inline-footer">
+    <div class="inline-meta">
+      <div class="inline-title" id="inline-title">Navegador</div>
+      <div class="inline-host" id="inline-host"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  let rpcId = 1;
+  const pending = new Map();
+  function rpcRequest(method, params = {}) {
+    const id = rpcId++;
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      window.parent.postMessage({ jsonrpc: "2.0", id, method, params }, "*");
+    });
+  }
+  function rpcNotify(method, params = {}) {
+    window.parent.postMessage({ jsonrpc: "2.0", method, params }, "*");
+  }
+  async function callTool(name, args = {}) {
+    const res = await rpcRequest("tools/call", { name, arguments: args });
+    if (res && res.isError) throw new Error(res.content?.[0]?.text || "Erro no navegador");
+    const raw = res?.content?.[0]?.text;
+    return raw ? JSON.parse(raw) : res;
+  }
+
+  const shell = document.getElementById("shell");
+  const tabsEl = document.getElementById("tabs");
+  const urlInput = document.getElementById("url-input");
+  const img = document.getElementById("viewport-img");
+  const empty = document.getElementById("empty");
+  const statusText = document.getElementById("status-text");
+  const dimText = document.getElementById("dim-text");
+  const wrap = document.getElementById("viewport-wrap");
+  const inlineTitle = document.getElementById("inline-title");
+  const inlineHost = document.getElementById("inline-host");
+
+  let state = { tabs: [], active_tab: null, url: "", title: "", width: 1280, height: 800 };
+  let isInline = false;
+  let polling = null;
+  let busy = false;
+
+  // Um gesto que falha vira texto na barra de baixo, sem derrubar o painel.
+  async function act(work, wait = 0) {
+    try {
+      await work();
+      if (wait) await new Promise((done) => setTimeout(done, wait));
+      await refresh(true);
+    } catch (e) {
+      statusText.textContent = e.message;
+    }
+  }
+
+  function renderTabs() {
+    tabsEl.replaceChildren();
+    for (const tab of state.tabs || []) {
+      const box = document.createElement("div");
+      box.className = "tab" + (tab.id === state.active_tab ? " active" : "");
+      const title = document.createElement("button");
+      title.type = "button";
+      title.className = "tab-title";
+      title.setAttribute("aria-pressed", String(tab.id === state.active_tab));
+      title.textContent = tab.title || tab.url || "Nova aba";
+      title.addEventListener("click", () => act(() => callTool("app_tab_select", { id: tab.id })));
+      const close = document.createElement("button");
+      close.type = "button";
+      close.className = "tab-close";
+      close.textContent = "×";
+      close.setAttribute("aria-label", "Fechar " + title.textContent);
+      close.addEventListener("click", () => act(() => callTool("app_tab_close", { id: tab.id })));
+      box.append(title, close);
+      tabsEl.appendChild(box);
+    }
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "btn";
+    add.textContent = "+";
+    add.setAttribute("aria-label", "Nova aba");
+    add.style.marginBottom = "4px";
+    add.addEventListener("click", () => act(() => callTool("app_tab_new")));
+    tabsEl.appendChild(add);
+  }
+
+  let shownTabs = "";
+  function applyState(next) {
+    // Outro comando está em curso: a imagem de antes continua valendo.
+    if (!next || next.busy) return;
+    state = { ...state, ...next };
+    // Refeita só quando muda: senão o botão some debaixo do clique a cada leitura.
+    const tabs = JSON.stringify([state.tabs, state.active_tab]);
+    if (tabs !== shownTabs) {
+      shownTabs = tabs;
+      renderTabs();
+    }
+    if (document.activeElement !== urlInput) urlInput.value = state.url === "about:blank" ? "" : state.url || "";
+    if (next.frame_jpeg) img.src = "data:image/jpeg;base64," + next.frame_jpeg;
+    const visible = next.running && (next.frame_jpeg || img.src);
+    img.style.display = visible ? "block" : "none";
+    empty.style.display = visible ? "none" : "block";
+    if (!next.running) img.removeAttribute("src");
+    dimText.textContent = next.running ? `${Math.round(state.width)}×${Math.round(state.height)}` : "";
+    if (next.running) showPage(state.title, state.url);
+    statusText.textContent = next.running ? "Conectado" : "Navegador fechado";
+  }
+
+  function showPage(title, url) {
+    let host = "";
+    try { host = new URL(url).hostname.replace(/^www\./, ""); } catch {}
+    inlineTitle.textContent = title || host || "Navegador";
+    inlineHost.textContent = host;
+  }
+
+  async function refresh(force = false) {
+    if (busy && !force) return;
+    busy = true;
+    try {
+      applyState(await callTool("app_state", { capture: true }));
+    } catch (e) {
+      statusText.textContent = e.message;
+    } finally {
+      busy = false;
+    }
+  }
+
+  // A imagem do cartão é a da página dele: com o navegador já noutra, fica só o nome.
+  async function showCard(page) {
+    let frame;
+    try {
+      const now = await callTool("app_state", { capture: true });
+      if (page && now.url === page.url) frame = now.frame_jpeg;
+    } catch {}
+    shell.classList.toggle("no-image", !frame);
+    if (frame) {
+      img.src = "data:image/jpeg;base64," + frame;
+      img.style.display = "block";
+      empty.style.display = "none";
+    }
+    rpcNotify("ui/notifications/size-changed", { height: frame ? 380 : 56 });
+  }
+
+  function startPolling() {
+    clearInterval(polling);
+    if (isInline) return;
+    polling = setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 900);
+  }
+
+  // Interação do usuário direto na imagem
+  function mapCoords(e) {
+    const rect = img.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const x = ((e.clientX - rect.left) / rect.width) * state.width;
+    const y = ((e.clientY - rect.top) / rect.height) * state.height;
+    return x < 0 || y < 0 || x > state.width || y > state.height ? null : { x: Math.round(x), y: Math.round(y) };
+  }
+
+  img.addEventListener("click", (e) => {
+    if (isInline) return;
+    wrap.focus();
+    const at = mapCoords(e);
+    if (at) void act(() => callTool("app_click", at));
+  });
+
+  // A roda dispara dezenas de eventos por segundo: um pedido por vez, com a soma do que chegou no meio.
+  let wheel = null;
+  let wheeling = false;
+  img.addEventListener("wheel", (e) => {
+    if (isInline) return;
+    e.preventDefault();
+    const at = mapCoords(e);
+    if (!at) return;
+    wheel = { ...at, delta_x: (wheel?.delta_x || 0) + e.deltaX, delta_y: (wheel?.delta_y || 0) + e.deltaY };
+    if (wheeling) return;
+    wheeling = true;
+    void act(async () => {
+      try {
+        while (wheel) {
+          const next = wheel;
+          wheel = null;
+          await callTool("app_wheel", next);
+        }
+      } finally {
+        wheeling = false;
+      }
+    }, 120);
+  }, { passive: false });
+
+  // Em ordem: duas teclas em pedidos ao mesmo tempo poderiam chegar trocadas.
+  let typing = Promise.resolve();
+  wrap.addEventListener("keydown", (e) => {
+    // Os atalhos continuam do app, e Shift+Tab sai da página.
+    if (isInline || e.ctrlKey || e.metaKey || e.altKey || (e.key === "Tab" && e.shiftKey)) return;
+    if (["Shift", "Control", "Alt", "Meta", "CapsLock", "Dead", "Process", "Unidentified"].includes(e.key) || /^F\d+$/.test(e.key)) return;
+    e.preventDefault();
+    typing = typing.then(() => act(() => callTool("app_key", { key: e.key })));
+  });
+
+  urlInput.addEventListener("keydown", (e) => {
+    const url = urlInput.value.trim();
+    if (e.key !== "Enter" || !url) return;
+    statusText.textContent = "Abrindo " + url + "…";
+    urlInput.blur();
+    void act(() => callTool("app_navigate", { url }));
+  });
+
+  for (const [id, action] of [["back-btn", "back"], ["fwd-btn", "forward"], ["reload-btn", "reload"]]) {
+    document.getElementById(id).addEventListener("click", () => act(() => callTool("app_navigate", { action })));
+  }
+  document.getElementById("send-chat-btn").addEventListener("click", () => {
+    if (!state.url) return;
+    void rpcRequest("ui/message", {
+      text: `Veja a página aberta no navegador: "${state.title || state.url}" (${state.url}). Use browser__read_page ou browser__screenshot para inspecioná-la.`,
+    });
+  });
+
+  window.addEventListener("message", (event) => {
+    const msg = event.data;
+    if (event.source !== window.parent || !msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") return;
+    if (typeof msg.id === "number" && pending.has(msg.id)) {
+      const { resolve, reject } = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) reject(new Error(msg.error.message || "Erro RPC"));
+      else resolve(msg.result);
+      return;
+    }
+    if (msg.method === "ui/notifications/host-context-changed") {
+      if (msg.params?.displayMode) {
+        isInline = msg.params.displayMode === "inline";
+        shell.classList.toggle("inline", isInline);
+        startPolling();
+      }
+    } else if (msg.method === "ui/notifications/tool-result") {
+      // O cartão da conversa diz que página o agent abriu, mesmo com o navegador já noutra ou fechado.
+      let page;
+      try { page = JSON.parse(msg.params.content[0].text).meta; } catch {}
+      if (page) showPage(page.title, page.url);
+      if (isInline) void showCard(page);
+      else void refresh(true);
+    }
+  });
+
+  async function boot() {
+    try {
+      const init = await rpcRequest("ui/initialize", {
+        protocolVersion: "2025-11-21",
+        appInfo: { name: "agent-vision-browser", version: "0.1.0" },
+        appCapabilities: {},
+      });
+      isInline = init?.hostContext?.displayMode === "inline";
+      shell.classList.toggle("inline", isInline);
+      rpcNotify("ui/notifications/initialized", {});
+      if (!isInline) await refresh(true);
+      startPolling();
+    } catch (e) {
+      statusText.textContent = "Falha ao inicializar: " + e.message;
+    }
+  }
+  void boot();
+})();
+</script>
+</body>
+</html>

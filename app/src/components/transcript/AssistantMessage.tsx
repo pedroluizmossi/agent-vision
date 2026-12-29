@@ -21,19 +21,19 @@ import { isEditPreview, ToolEdit } from "@/components/EditPreview";
 import { ProposalFolder, ServiceProposal } from "@/components/ServiceProposal";
 import { toolPreview } from "@/lib/permissions";
 import { panelsAsText } from "@/lib/agent-panel-text";
-import { inlineMcpAppOf, openMcpAppInSidePanel } from "@/lib/mcp-apps";
-import { useTaskTools } from "@/lib/connections";
+import { type InlineMcpApp, openMcpAppInSidePanel } from "@/lib/mcp-apps";
 import { type AgentLink, MessageTime, type TaskResult, type ToolCall, type ToolResult } from "./transcript-parts";
 
-/** Última chamada concluída de cada `dedupeKey` em toda a conversa (fornecida pelo `Transcript`). */
-export const LatestMcpApps = createContext<ReadonlyMap<string, string> | null>(null);
-
-const McpAppHost = lazy(() => import("@/components/mcp-apps/McpAppHost"));
 import { NewDivider, NoticeRow, TechnicalRow } from "./rows";
 import { ResultCard, TextPart } from "./ResultCard";
 import { SentMessage, SpawnActivity } from "./AgentMessages";
 import { Activity, ToolActivity } from "./Activity";
 import { groupWork, type PartItem, PartSlot, TurnChanges } from "./WorkGroup";
+
+const McpAppHost = lazy(() => import("@/components/mcp-apps/McpAppHost"));
+
+/** As interfaces da conversa, pelo id da chamada. `latest`: é a chamada mais nova daquele item, a que mostra a interface. */
+export const InlineMcpApps = createContext<ReadonlyMap<string, { app: InlineMcpApp; latest: boolean }>>(new Map());
 
 export const AssistantMessage = memo(function AssistantMessage({
   message,
@@ -67,9 +67,8 @@ export const AssistantMessage = memo(function AssistantMessage({
   taskId?: string;
 }) {
   const { t } = useTranslation();
-  const { toolImages: imagesAt, toolDiffs: diffsAt, mcpApps } = useUserSettings();
-  const taskTools = useTaskTools(taskId ?? "", Boolean(taskId && mcpApps));
-  const latestInChat = useContext(LatestMcpApps);
+  const { toolImages: imagesAt, toolDiffs: diffsAt } = useUserSettings();
+  const inlineApps = useContext(InlineMcpApps);
   const folder = useContext(ProposalFolder);
   const movedWork = useMovedWork();
   const results = new Map<string, ToolResult>();
@@ -77,20 +76,6 @@ export const AssistantMessage = memo(function AssistantMessage({
   const calls = new Set(
     message.parts.filter((p): p is ToolCall => p.type === "tool-call").map((p) => p.id),
   );
-  // Deduplica MCP Apps na mesma mensagem: se o agent criou e depois atualizou o mesmo quadro várias vezes,
-  // renderiza o iframe apenas uma vez, na última chamada concluída daquela instância.
-  const inlineAppsByCallId = new Map<string, NonNullable<ReturnType<typeof inlineMcpAppOf>>>();
-  if (mcpApps) {
-    const lastByKey = new Map<string, { callId: string; app: NonNullable<ReturnType<typeof inlineMcpAppOf>> }>();
-    for (const p of message.parts) {
-      if (p.type !== "tool-call") continue;
-      const done = results.get(p.id);
-      if (done?.state !== "complete") continue;
-      const app = inlineMcpAppOf(p.name, done.content, taskTools.data?.tools);
-      if (app) lastByKey.set(app.dedupeKey, { callId: p.id, app });
-    }
-    for (const { callId, app } of lastByKey.values()) inlineAppsByCallId.set(callId, app);
-  }
   const turn = turnOf(message);
   const {
     streaming, parents = {}, fullChars = {}, toolImages = {}, permissions = [], notices = [], scripts = {}, scriptTitles, patches = {}, spans = {},
@@ -124,10 +109,10 @@ export const AssistantMessage = memo(function AssistantMessage({
     const done = results.get(id);
     const proposal = call && (taskId || folder) && isServiceProposal(call.name, call.input) && done?.state === "complete" ? proposalOf(typeof done.content === "string" ? done.content : undefined) : null;
     if (proposal) return <ServiceProposal key={`proposal-${key}`} proposal={proposal} taskId={taskId} cwd={folder} />;
-    const inlineApp = call ? inlineAppsByCallId.get(call.id) : undefined;
+    const inline = call && inlineApps.get(call.id);
+    const inlineApp = inline?.app;
     if (call && inlineApp) {
-      const latestCallId = latestInChat?.get(inlineApp.dedupeKey);
-      if (latestCallId && latestCallId !== call.id) {
+      if (!inline.latest) {
         return (
           <div
             key={`mcp-app-compact-${call.id}`}

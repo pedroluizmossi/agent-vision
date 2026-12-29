@@ -245,6 +245,9 @@ pub struct Action {
     pub badge: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub navigation: bool,
+    /// No app desktop, a tela é o navegador da própria janela, no lugar do que o plugin desenha. Só de um plugin que vem com o app.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub native_browser: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<ScreenIcon>,
 }

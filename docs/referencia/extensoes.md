@@ -109,7 +109,7 @@ window = true
 badge = true
 ```
 
-Em telas, `navigation` cria uma entrada no menu principal, `sidebar` cria um link lateral e `window` ganha um botão próprio na faixa de ferramentas. A posição de encaixe é compartilhada. Os ícones aceitos são `list_checks`, `notebook`, `timer`, `calendar` e `puzzle` (padrão). `badge` exige `sidebar`. Todos vêm desligados. Com contador ativo e barra montada, o app consulta `ui/render` a cada 30 segundos em primeiro plano e após interações. Para exibir a contagem, inclua `badge` inteiro de 0 a 999999 na resposta. Omita para esconder. Renderizar sem interação deve ser uma leitura sem efeitos colaterais. As contribuições `palette` e `screen` registram ações configuráveis com id `plugin.<id>/<ação>`, sem teclas padrão.
+Em telas, `navigation` cria uma entrada no menu principal, `sidebar` cria um link lateral e `window` ganha um botão próprio na faixa de ferramentas. A posição de encaixe é compartilhada. `native_browser` troca a tela pelo navegador da janela no app desktop, e só vale num plugin que vem com o app. Os ícones aceitos são `list_checks`, `notebook`, `timer`, `calendar` e `puzzle` (padrão). `badge` exige `sidebar`. Todos vêm desligados. Com contador ativo e barra montada, o app consulta `ui/render` a cada 30 segundos em primeiro plano e após interações. Para exibir a contagem, inclua `badge` inteiro de 0 a 999999 na resposta. Omita para esconder. Renderizar sem interação deve ser uma leitura sem efeitos colaterais. As contribuições `palette` e `screen` registram ações configuráveis com id `plugin.<id>/<ação>`, sem teclas padrão.
 
 ### Blocos interativos
 

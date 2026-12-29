@@ -155,6 +155,10 @@ impl Connections {
         if !connection.offers(tool) {
             return Err(CallError::new(ToolOutcome::ToolError, format!("a ferramenta {tool} não está liberada nesta conexão")));
         }
+        let catalog = self.raw_catalog(connection, crate::tool_sources::LIST_TIMEOUT).await.map_err(|e| CallError::new(ToolOutcome::Transport, e))?;
+        if !crate::tool_sources::app_may_call(&catalog.tools, tool) {
+            return Err(CallError::new(ToolOutcome::ToolError, format!("a conexão não oferece a ferramenta {tool} à interface")));
+        }
         self.call(connection, tool, arguments).await
     }
 

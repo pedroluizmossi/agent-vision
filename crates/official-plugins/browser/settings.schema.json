@@ -1,0 +1,23 @@
+{
+  "fields": [
+    {
+      "key": "cdp_url",
+      "label": "URL CDP externa (opcional)",
+      "type": "text",
+      "description": "Ex.: http://127.0.0.1:9222 para conectar a um Chrome já aberto. Vazio: sobe um Chrome headless gerenciado."
+    },
+    {
+      "key": "browser_path",
+      "label": "Caminho do navegador (opcional)",
+      "type": "text",
+      "description": "Executável do Chrome, Chromium ou Edge. Vazio: detecta automaticamente na máquina."
+    },
+    {
+      "key": "headless",
+      "label": "Modo headless",
+      "type": "boolean",
+      "default": true,
+      "description": "Executa o navegador gerenciado em segundo plano sem abrir janela separada do sistema."
+    }
+  ]
+}

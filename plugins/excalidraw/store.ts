@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync, existsSync, unlinkSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 
@@ -61,6 +61,11 @@ function makeId(): string {
   return randomBytes(6).toString("hex");
 }
 
+/** Agora, e sempre depois de `before`: é por este instante que o editor sabe se o quadro mudou. */
+function later(before: string): string {
+  return new Date(Math.max(Date.now(), Date.parse(before) + 1 || 0)).toISOString();
+}
+
 function makeSeed(): number {
   return Math.floor(Math.random() * 2_000_000_000);
 }
@@ -109,9 +114,67 @@ export function normalizeElement(raw: Record<string, unknown>, defaultRoughness 
     updated: now,
     link: typeof raw.link === "string" ? raw.link : null,
     locked: raw.locked === true,
-    ...(text !== undefined ? { text, fontSize, fontFamily: typeof raw.fontFamily === "number" ? raw.fontFamily : 1, textAlign: typeof raw.textAlign === "string" ? raw.textAlign : "left", verticalAlign: typeof raw.verticalAlign === "string" ? raw.verticalAlign : "top" } : {}),
+    ...(text !== undefined ? { text, fontSize, fontFamily: typeof raw.fontFamily === "number" ? raw.fontFamily : 5, textAlign: typeof raw.textAlign === "string" ? raw.textAlign : "left", verticalAlign: typeof raw.verticalAlign === "string" ? raw.verticalAlign : "top" } : {}),
+    // Sem estes, o Excalidraw não desenha o texto.
+    ...(type === "text" ? {
+      text: text ?? "",
+      originalText: typeof raw.originalText === "string" && raw.text === undefined ? raw.originalText : text ?? "",
+      lineHeight: typeof raw.lineHeight === "number" ? raw.lineHeight : LINE_HEIGHT,
+      autoResize: raw.autoResize !== false,
+      containerId: typeof raw.containerId === "string" ? raw.containerId : null,
+      fontSize,
+      fontFamily: typeof raw.fontFamily === "number" ? raw.fontFamily : 5,
+    } : {}),
     ...(points !== undefined ? { points } : {}),
   };
+}
+
+const LINE_HEIGHT = 1.25;
+const CONTAINERS = new Set(["rectangle", "ellipse", "diamond", "arrow"]);
+
+/**
+ * O agent escreve o rótulo na própria forma (`text` num retângulo). No Excalidraw ele é outro elemento, preso à forma: cria-o,
+ * ou atualiza o que já existe.
+ */
+export function bindLabels(elements: ExcalidrawElement[], defaultRoughness = 1): ExcalidrawElement[] {
+  const byId = new Map(elements.map((e) => [e.id, e]));
+  for (const shape of elements) {
+    if (!CONTAINERS.has(shape.type) || typeof shape.text !== "string") continue;
+    const { text, fontSize = 18, fontFamily: _family, textAlign: _align, verticalAlign: _vertical, ...plain } = shape;
+    const bound = (plain.boundElements ?? []) as { id: string; type: string }[];
+    const label = bound.map((b) => byId.get(b.id)).find((e) => e?.type === "text");
+    const id = label?.id ?? makeId();
+    const lines = text.split("\n");
+    const width = Math.max(...lines.map((line) => line.length)) * fontSize * 0.6;
+    const height = lines.length * fontSize * LINE_HEIGHT;
+    byId.set(shape.id, { ...plain, boundElements: label ? bound : [...bound, { id, type: "text" }] } as ExcalidrawElement);
+    byId.set(id, normalizeElement({
+      ...label, id, type: "text", text, fontSize, width, height, containerId: shape.id, textAlign: "center", verticalAlign: "middle",
+      x: shape.x + (shape.width - width) / 2, y: shape.y + (shape.height - height) / 2,
+      strokeColor: label?.strokeColor ?? shape.strokeColor, isDeleted: !text || shape.isDeleted, version: (label?.version ?? 0) + 1, versionNonce: undefined,
+    }, defaultRoughness));
+  }
+  return [...byId.values()];
+}
+
+/** Grava ao lado e troca: uma queda no meio não deixa o arquivo pela metade. */
+function replaceFile(path: string, data: string | Buffer): void {
+  const next = `${path}.tmp`;
+  writeFileSync(next, data);
+  renameSync(next, path);
+}
+
+/**
+ * Junta duas edições do mesmo quadro: de cada elemento fica a versão mais nova. O que foi apagado continua na lista, marcado, e
+ * por isso não volta.
+ */
+export function mergeElements(saved: ExcalidrawElement[], incoming: ExcalidrawElement[]): ExcalidrawElement[] {
+  const merged = new Map(saved.map((e) => [e.id, e]));
+  for (const element of incoming) {
+    const other = merged.get(element.id);
+    if (!other || element.version >= other.version) merged.set(element.id, element);
+  }
+  return [...merged.values()];
 }
 
 export class BoardStore {
@@ -128,16 +191,14 @@ export class BoardStore {
 
   #readIndex(): BoardMeta[] {
     if (!existsSync(this.#indexPath)) return [];
-    try {
-      const parsed = JSON.parse(readFileSync(this.#indexPath, "utf8"));
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
+    // Um índice ilegível é um erro: tratado como vazio, o próximo quadro criado apagaria a lista dos outros.
+    const parsed: unknown = JSON.parse(readFileSync(this.#indexPath, "utf8"));
+    if (!Array.isArray(parsed)) throw new Error("O índice dos quadros está ilegível.");
+    return parsed as BoardMeta[];
   }
 
   #writeIndex(items: BoardMeta[]): void {
-    writeFileSync(this.#indexPath, JSON.stringify(items, null, 2), "utf8");
+    replaceFile(this.#indexPath, JSON.stringify(items, null, 2));
   }
 
   #boardPath(id: string): string {
@@ -151,13 +212,14 @@ export class BoardStore {
   }
 
   saveSnapshot(id: string, pngBase64: string): number {
+    if (!this.#readIndex().some((b) => b.id === id)) throw new Error(`Quadro não encontrado: ${id}`);
     const clean = pngBase64.replace(/^data:image\/png;base64,/, "").trim();
     if (!clean) throw new Error("Snapshot vazio.");
     const buf = Buffer.from(clean, "base64");
     if (buf.length === 0 || buf.length > 384 * 1024) {
       throw new Error("Snapshot PNG passou do limite de 384 KiB.");
     }
-    writeFileSync(this.#snapshotPath(id), buf);
+    replaceFile(this.#snapshotPath(id), buf);
     return buf.length;
   }
 
@@ -190,7 +252,7 @@ export class BoardStore {
   ): { meta: BoardMeta; scene: ExcalidrawScene } {
     const id = makeId();
     const now = new Date().toISOString();
-    const normalized = elements.map((e) => normalizeElement(e, defaultRoughness));
+    const normalized = bindLabels(elements.map((e) => normalizeElement(e, defaultRoughness)), defaultRoughness);
     const scene: ExcalidrawScene = {
       type: "excalidraw",
       version: 2,
@@ -207,21 +269,24 @@ export class BoardStore {
       updated_at: now,
       element_count: normalized.filter((e) => !e.isDeleted).length,
     };
-    writeFileSync(this.#boardPath(id), JSON.stringify(scene, null, 2), "utf8");
     const index = this.#readIndex();
+    replaceFile(this.#boardPath(id), JSON.stringify(scene, null, 2));
     index.push(meta);
     this.#writeIndex(index);
     return { meta, scene };
   }
 
-  saveScene(id: string, sceneInput: Partial<ExcalidrawScene>, title?: string): { meta: BoardMeta; scene: ExcalidrawScene } {
+  /** `base`: o `updated_at` da cena que o editor tinha aberta. Se o quadro mudou desde então, as duas edições se juntam. */
+  saveScene(id: string, sceneInput: Partial<ExcalidrawScene>, title?: string, base?: string): { meta: BoardMeta; scene: ExcalidrawScene; merged: boolean } {
     const index = this.#readIndex();
     const idx = index.findIndex((b) => b.id === id);
     if (idx === -1) throw new Error(`Quadro não encontrado: ${id}`);
     const existing = this.get(id)?.scene;
-    const elements = Array.isArray(sceneInput.elements)
+    const incoming = Array.isArray(sceneInput.elements)
       ? sceneInput.elements.map((e) => normalizeElement(e as Record<string, unknown>))
       : existing?.elements ?? [];
+    const merged = base !== undefined && base !== index[idx].updated_at;
+    const elements = merged ? mergeElements(existing?.elements ?? [], incoming) : incoming;
     const scene: ExcalidrawScene = {
       type: "excalidraw",
       version: 2,
@@ -230,16 +295,16 @@ export class BoardStore {
       appState: { ...(existing?.appState ?? {}), ...(sceneInput.appState ?? {}) },
       files: { ...(existing?.files ?? {}), ...(sceneInput.files ?? {}) },
     };
-    writeFileSync(this.#boardPath(id), JSON.stringify(scene, null, 2), "utf8");
+    replaceFile(this.#boardPath(id), JSON.stringify(scene, null, 2));
     const updated: BoardMeta = {
       ...index[idx],
       ...(title !== undefined && title.trim() ? { title: title.trim().slice(0, 120) } : {}),
-      updated_at: new Date().toISOString(),
+      updated_at: later(index[idx].updated_at),
       element_count: elements.filter((e) => !e.isDeleted).length,
     };
     index[idx] = updated;
     this.#writeIndex(index);
-    return { meta: updated, scene };
+    return { meta: updated, scene, merged };
   }
 
   updateElements(
@@ -250,14 +315,15 @@ export class BoardStore {
     const found = this.get(id);
     if (!found) throw new Error(`Quadro não encontrado: ${id}`);
     const removeSet = new Set(ops.remove ?? []);
-    let elements = found.scene.elements.filter((e) => !removeSet.has(e.id));
+    // Marcado como apagado, e não tirado: o editor aberto ainda tem o elemento e o traria de volta.
+    let elements = found.scene.elements.map((e) => removeSet.has(e.id) && !e.isDeleted ? { ...e, isDeleted: true, version: e.version + 1 } : e);
     if (ops.update?.length) {
       const byId = new Map(elements.map((e) => [e.id, e]));
       for (const patch of ops.update) {
         if (typeof patch.id !== "string") continue;
         const prev = byId.get(patch.id);
         if (!prev) continue;
-        const next = normalizeElement({ ...prev, ...patch, version: prev.version + 1 }, defaultRoughness);
+        const next = normalizeElement({ ...prev, ...patch, version: prev.version + 1, versionNonce: undefined }, defaultRoughness);
         byId.set(patch.id, next);
       }
       elements = [...byId.values()];
@@ -267,7 +333,7 @@ export class BoardStore {
         elements.push(normalizeElement(item, defaultRoughness));
       }
     }
-    return this.saveScene(id, { elements });
+    return this.saveScene(id, { elements: bindLabels(elements, defaultRoughness) });
   }
 
   rename(id: string, title: string): BoardMeta {
@@ -276,8 +342,8 @@ export class BoardStore {
     if (idx === -1) throw new Error(`Quadro não encontrado: ${id}`);
     index[idx] = {
       ...index[idx],
+      // Sem mexer em `updated_at`, que diz se o desenho mudou.
       title: title.trim().slice(0, 120) || index[idx].title,
-      updated_at: new Date().toISOString(),
     };
     this.#writeIndex(index);
     return index[idx];

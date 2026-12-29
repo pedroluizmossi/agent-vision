@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Excalidraw, exportToBlob, getSceneVersion } from "@excalidraw/excalidraw";
+import { Excalidraw, exportToBlob, getSceneVersion, restoreElements } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
 interface BoardMeta {
@@ -45,6 +45,9 @@ export function App() {
   const [theme, setTheme] = useState<"light" | "dark">(
     document.documentElement.dataset.theme === "dark" ? "dark" : "light",
   );
+  // Por referência: trocar o tema não pode refazer a abertura do quadro.
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
   const [inlineMode, setInlineMode] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [boards, setBoards] = useState<BoardMeta[]>([]);
@@ -54,11 +57,15 @@ export function App() {
 
   const activeIdRef = useRef<string | null>(null);
   activeIdRef.current = activeId;
-  const titleRef = useRef("");
-  titleRef.current = title;
   const lastSavedVersion = useRef(-1);
   const suppressSave = useRef(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** A gravação que espera o usuário parar de desenhar. */
+  const pendingSave = useRef<(() => Promise<void>) | null>(null);
+  /** O quadro que está na tela, na versão em que foi lido. Sem ele, o editor vazio da abertura seria gravado por cima. */
+  const loaded = useRef<{ id: string; updatedAt: string } | null>(null);
+  /** Só a última leitura pedida vai para a tela. */
+  const openSeq = useRef(0);
   const hasInlineScene = useRef(false);
   const lastProjectId = useRef<string | null | undefined>(undefined);
   const pendingScene = useRef<{ meta: BoardMeta; elements: readonly Record<string, unknown>[] } | null>(null);
@@ -77,7 +84,7 @@ export function App() {
         const blob = await exportToBlob({
           elements: visible,
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          appState: { ...(appState ?? {}), exportBackground: true, viewBackgroundColor: theme === "dark" ? "#121212" : "#ffffff" } as any,
+          appState: { ...(appState ?? {}), exportBackground: true, viewBackgroundColor: themeRef.current === "dark" ? "#121212" : "#ffffff" } as any,
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           files: (files ?? {}) as any,
           mimeType: "image/png",
@@ -95,8 +102,16 @@ export function App() {
         // Snapshot é melhor-esforço; não interrompe edição nem exibição.
       }
     },
-    [theme],
+    [],
   );
+
+  const flushSave = useCallback(async () => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    const save = pendingSave.current;
+    pendingSave.current = null;
+    await save?.();
+  }, []);
 
   const applySceneToCanvas = useCallback(
     (meta: BoardMeta, elements: readonly Record<string, unknown>[]) => {
@@ -108,8 +123,9 @@ export function App() {
         return;
       }
       suppressSave.current = true;
+      loaded.current = { id: meta.id, updatedAt: meta.updated_at };
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const typed = elements as any;
+      const typed = restoreElements(elements as any, null, { refreshDimensions: true, repairBindings: true }) as any;
       currentApi.updateScene({ elements: typed });
       lastSavedVersion.current = getSceneVersion(typed);
       setTimeout(() => {
@@ -135,19 +151,28 @@ export function App() {
 
   const openBoard = useCallback(
     async (id: string) => {
+      const seq = ++openSeq.current;
       setStatus("Carregando…");
+      // O que o usuário acabou de desenhar entra antes de a cena ser lida de novo.
+      await flushSave();
       const data = await callTool<{ meta: BoardMeta; scene: { elements?: Record<string, unknown>[] } }>("load_scene", {
         id,
       });
+      if (seq !== openSeq.current) return;
       applySceneToCanvas(data.meta, Array.isArray(data.scene?.elements) ? data.scene.elements : []);
     },
-    [applySceneToCanvas],
+    [applySceneToCanvas, flushSave],
   );
 
   const refreshBoards = useCallback(
     async (openFirst = true) => {
       const res = await callTool<{ boards?: BoardMeta[] }>("list_boards", {});
       const list = Array.isArray(res?.boards) ? res.boards : [];
+      // O cartão da conversa já disse que quadro mostrar enquanto a lista vinha.
+      if (openFirst && hasInlineScene.current) {
+        setBoards(list);
+        return;
+      }
       if (!list.length) {
         const created = await callTool<{ meta: BoardMeta; scene?: { elements?: Record<string, unknown>[] } }>(
           "create_board",
@@ -171,6 +196,7 @@ export function App() {
   // Listener JSON-RPC do host
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
+      if (event.source !== window.parent) return;
       const msg = event.data as Record<string, unknown> | null;
       if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") return;
       if (typeof msg.id === "number" && pending.has(msg.id)) {
@@ -200,11 +226,8 @@ export function App() {
           const parsed = raw ? JSON.parse(raw) : null;
           if (parsed?.meta?.id) {
             hasInlineScene.current = true;
-            if (Array.isArray(parsed.scene?.elements)) {
-              applySceneToCanvas(parsed.meta, parsed.scene.elements);
-            } else {
-              void openBoard(parsed.meta.id);
-            }
+            // Sempre a cena de agora: a do resultado pode ser de uma conversa antiga.
+            openBoard(parsed.meta.id).catch((err) => setStatus("Erro: " + (err instanceof Error ? err.message : String(err))));
             void callTool<{ boards?: BoardMeta[] }>("list_boards", {}).then((res) => {
               if (Array.isArray(res?.boards)) setBoards(res.boards);
             });
@@ -257,18 +280,19 @@ export function App() {
   // Auto-save com debounce quando elementos mudam
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const handleChange = useCallback((elements: readonly any[], appState: Record<string, unknown>, files: Record<string, unknown>) => {
-    if (suppressSave.current || !activeIdRef.current) return;
+    const id = activeIdRef.current;
+    if (suppressSave.current || !id || loaded.current?.id !== id) return;
     const ver = getSceneVersion(elements);
     if (ver === lastSavedVersion.current) return;
     lastSavedVersion.current = ver;
     setStatus("Alterações pendentes…");
     if (saveTimer.current) clearTimeout(saveTimer.current);
-    const id = activeIdRef.current;
-    saveTimer.current = setTimeout(() => {
+    pendingSave.current = async () => {
       setStatus("Salvando…");
-      void callTool<{ meta: BoardMeta }>("save_scene", {
+      await callTool<{ meta: BoardMeta; merged?: boolean }>("save_scene", {
+        // Sem o título, que tem a própria gravação: a tela já pode estar em outro quadro.
         id,
-        title: titleRef.current,
+        base: loaded.current?.id === id ? loaded.current.updatedAt : undefined,
         scene: {
           type: "excalidraw",
           version: 2,
@@ -281,15 +305,24 @@ export function App() {
         .then((res) => {
           if (res?.meta) {
             setBoards((prev) => prev.map((b) => (b.id === res.meta.id ? res.meta : b)));
+            if (loaded.current?.id === id) loaded.current.updatedAt = res.meta.updated_at;
           }
           setStatus("Salvo");
+          // Um agent mexeu no quadro no meio: a tela mostra as duas edições.
+          if (res?.merged && activeIdRef.current === id && !pendingSave.current) void openBoard(id);
           void captureSnapshot(id, elements, appState, files);
         })
-        .catch((err) => setStatus("Erro ao salvar: " + (err instanceof Error ? err.message : String(err))));
-    }, 600);
-  }, [captureSnapshot]);
+        .catch((err) => {
+          // A próxima mudança tenta de novo com a cena inteira.
+          lastSavedVersion.current = -1;
+          setStatus("Erro ao salvar: " + (err instanceof Error ? err.message : String(err)));
+        });
+    };
+    saveTimer.current = setTimeout(() => void flushSave(), 600);
+  }, [captureSnapshot, flushSave, openBoard]);
 
   const createNewBoard = async () => {
+    await flushSave();
     const created = await callTool<{ meta: BoardMeta }>("create_board", {
       title: `Quadro ${boards.length + 1}`,
       elements: [],

@@ -1,5 +1,5 @@
 //! Os plugins oficiais compilados com o daemon (`av-official-plugins`, ADRs 0071 e 0074): GitHub, Azure DevOps, ai-memory, Code
-//! Index, webhook e Artificial Analysis.
+//! Index, webhook, Artificial Analysis e Navegador.
 //!
 //! Falam o protocolo de qualquer plugin, por um canal em memória ([`start`]) no lugar da entrada e saída de um
 //! processo. O que muda é a confiança: são código do próprio app, então já vêm ligados, sem aprovação nem sandbox, e
@@ -421,12 +421,15 @@ mod tests {
     #[test]
     fn os_oficiais_tem_manifesto_valido_e_ids_reservados() {
         let ids: Vec<&str> = all().iter().map(|e| e.manifest.id.as_str()).collect();
-        assert_eq!(ids, ["github", "azure-devops", "ai-memory", "code-index", "webhook", "artificial-analysis"]);
+        assert_eq!(ids, ["github", "azure-devops", "ai-memory", "code-index", "webhook", "artificial-analysis", "browser"]);
         for e in all() {
-            let provides = e.manifest.provides.as_ref().unwrap();
-            let place = !provides.rules.remotes.is_empty() || e.official.server.is_some() || e.official.key.is_some();
-            let reached = e.manifest.contributes.tools || e.manifest.contributes.events || provides.capabilities.contains(&Capability::Models);
-            assert!(!provides.capabilities.is_empty() && place && reached, "{}", e.manifest.id);
+            if let Some(provides) = e.manifest.provides.as_ref() {
+                let place = !provides.rules.remotes.is_empty() || e.official.server.is_some() || e.official.key.is_some();
+                let reached = e.manifest.contributes.tools || e.manifest.contributes.events || provides.capabilities.contains(&Capability::Models);
+                assert!(!provides.capabilities.is_empty() && place && reached, "{}", e.manifest.id);
+            } else {
+                assert!(e.manifest.contributes.tools || !e.manifest.contributes.actions.is_empty(), "{}", e.manifest.id);
+            }
         }
     }
 }

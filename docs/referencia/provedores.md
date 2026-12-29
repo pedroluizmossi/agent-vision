@@ -270,3 +270,5 @@ plugin de fora, o daemon responde `-32003`:
 | `server/post` | `{config, content_type, body}` → `{status, retry_after}`: um `POST` no endereço do usuário, como ele o escreveu. |
 | `server/tools`, `server/call` | As ferramentas do MCP do servidor (`/mcp`) e a chamada de uma: `{config, name, arguments}`. |
 | `cli/run` | `{args, folder, timeout_ms}` → `{ok, stdout, stderr}`: a CLI do plugin, sem shell, na pasta que o daemon mandou no contexto. |
+| `process/start` | `{program, args}` → `{pid}`: um programa que fica aberto, um por plugin, encerrado com a sessão dele. Só o Navegador. |
+| `process/status`, `process/stop` | `{running}`, e encerra o programa com tudo o que ele abriu. |

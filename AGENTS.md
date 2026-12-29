@@ -34,7 +34,7 @@ crates/core             (av-core)             domínio, adapters das CLIs, Manag
 crates/daemon           (av-daemon)           axum: REST + WebSocket em 127.0.0.1:7317, terminais PTY, MCP, plugins
 crates/cli              (av)                  CLI; `av daemon` sobe o daemon
 crates/plugin-sdk       (av-plugin-sdk)       SDKs dos plugins (Rust, `ts/`, `python/`; um arquivo cada, copiado por `av plugin new`)
-crates/official-plugins (av-official-plugins) GitHub, Azure DevOps, ai-memory e Code Index, compilados com o daemon
+crates/official-plugins (av-official-plugins) GitHub, Azure DevOps, ai-memory, Code Index, webhook, benchmarks e Navegador, compilados com o daemon
 crates/fake-cli         (av-fake-cli)         CLI falsa dos testes (só de teste)
 app/                                          React + Vite (UI)
 app/src-tauri                                 shell Tauri; sobe um daemon embutido

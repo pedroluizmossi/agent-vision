@@ -60,7 +60,7 @@ A leitura é estrita: um campo que o daemon não conhece invalida o manifesto. O
 
 | Campo | Obrigatório | Regra |
 | ----- | ----------- | ----- |
-| `id` | sim | `^[a-z][a-z0-9-]{1,31}$`, igual ao nome da pasta. `github`, `azure-devops`, `ai-memory`, `code-index`, `webhook` e `artificial-analysis` são dos plugins que já vêm com o app. É também o prefixo das ferramentas e o namespace de `meta` do plugin. |
+| `id` | sim | `^[a-z][a-z0-9-]{1,31}$`, igual ao nome da pasta. `github`, `azure-devops`, `ai-memory`, `code-index`, `webhook`, `artificial-analysis` e `browser` são dos plugins que já vêm com o app. É também o prefixo das ferramentas e o namespace de `meta` do plugin. |
 | `name` | sim | Até 80 caracteres, sem caracteres de controle. |
 | `version` | sim | Até 32 caracteres entre letras, números, `.`, `+` e `-`. A versão entra no SHA-256. Veja [aprovação](../guias/plugins.md#aprovação). |
 | `api` | sim | Versão do protocolo entre daemon e plugin. Hoje só `1`. |

@@ -165,7 +165,7 @@ export interface Tool {
 export interface UiResourceContent {
   uri: string;
   mimeType: string;
-  /** HTML inline (até 1 MiB) ou `file`: caminho relativo dentro da pasta do plugin (até 8 MiB). */
+  /** HTML inline (até 1 MiB) ou `file`: caminho relativo dentro da pasta do plugin (até 16 MiB). */
   text?: string;
   file?: string;
 }

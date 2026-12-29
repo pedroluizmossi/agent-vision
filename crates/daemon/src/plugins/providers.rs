@@ -59,8 +59,8 @@ pub(crate) fn snapshot(approved: &[ApprovedPlugin], off: &[Manifest], runs: impl
     let mut out = Snapshot::default();
     let mut list = Vec::new();
     for e in embedded::all() {
+        let Some(provides) = e.manifest.provides.as_ref() else { continue };
         let on = approved.iter().find(|p| p.manifest.id == e.manifest.id);
-        let provides = e.manifest.provides.as_ref().expect("plugin oficial é um provedor");
         // Desligado, a configuração guardada não importa: as regras de endereço padrão bastam.
         let config = on.map(|p| p.config.clone()).unwrap_or_default();
         let mut info = provides.info(&e.manifest.id, &config, on.is_some());
@@ -103,7 +103,8 @@ fn auto_pulls(e: &embedded::Embedded, config: &Map<String, Value>) -> bool {
 #[cfg(test)]
 fn defaults() -> String {
     let list: Vec<ProviderInfo> = embedded::all().iter()
-        .map(|e| ProviderInfo { official: true, auto_pulls: auto_pulls(e, &Map::new()), ..e.manifest.provides.as_ref().unwrap().info(&e.manifest.id, &Map::new(), true) })
+        .filter_map(|e| Some((e, e.manifest.provides.as_ref()?)))
+        .map(|(e, provides)| ProviderInfo { official: true, auto_pulls: auto_pulls(e, &Map::new()), ..provides.info(&e.manifest.id, &Map::new(), true) })
         .collect();
     serde_json::to_string_pretty(&list).unwrap() + "\n"
 }
@@ -238,8 +239,7 @@ impl Hosts {
 
 /// Confere de verdade o login de cada oficial: a CLI, a versão e a conta.
 pub(crate) async fn check_logins(hosts: &Arc<Hosts>) -> Vec<ToolCheck> {
-    let checks = embedded::all().iter().filter_map(|e| Some((e, e.official.cli.as_ref()?))).map(|(e, cli)| async move {
-        let provides = e.manifest.provides.as_ref().expect("plugin oficial é um provedor");
+    let checks = embedded::all().iter().filter_map(|e| Some((e, e.official.cli.as_ref()?, e.manifest.provides.as_ref()?))).map(|(e, cli, provides)| async move {
         let (requested, source) = embedded::requested(cli);
         let path = embedded::program(e.official).map(|p| p.display().to_string());
         let mut check = ToolCheck {

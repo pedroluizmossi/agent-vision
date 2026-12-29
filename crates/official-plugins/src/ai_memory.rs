@@ -29,6 +29,7 @@ pub const OFFICIAL: Official = Official {
     git_helper: |_, _| None,
     server: Some(server),
     runs_cli: true,
+    runs_process: false,
     key: None,
     run,
 };

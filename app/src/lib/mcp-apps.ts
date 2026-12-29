@@ -1,220 +1,160 @@
 import type { ToolsReport } from "@/api";
 
-/**
- * Detecta se uma chamada de ferramenta concluída no transcript deve renderizar um MCP App inline,
- * seja de um plugin (`plugin:<id>`) ou de uma conexão MCP externa (`mcp:<nome>`).
- */
+/** Uma chamada de ferramenta concluída que tem uma interface (`ui://`) para mostrar na conversa. */
 export interface InlineMcpApp {
   kind: "plugin" | "connection";
   sourceId: string;
   uri: string;
-  /** Chave estável para deduplicar chamadas repetidas ao mesmo recurso/quadro na conversa. */
+  /** A mesma interface do mesmo item (`meta.id`): só a última chamada da conversa a mostra. */
   dedupeKey: string;
   title?: string;
   toolResult: Record<string, unknown>;
 }
 
-const VALID_URI = /^ui:\/\/[^\s]+$/;
+const VALID_URI = /^ui:\/\/(?!.*\.\.)\S+$/;
+const SERVER = /^(?:mcp__agent[_-]vision__|agent[_-]vision[./])/;
+// O id de um plugin ou o nome de uma conexão, que nunca tem `__`.
+const SOURCE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
-function stripMcpServerPrefix(name: string): string {
-  if (name.startsWith("mcp__agent_vision__")) return name.slice("mcp__agent_vision__".length);
-  if (name.startsWith("mcp__agent-vision__")) return name.slice("mcp__agent-vision__".length);
-  return name;
-}
-
-export function extractPluginFromToolName(name: string): { pluginId: string; tool: string } | null {
-  const stripped = stripMcpServerPrefix(name);
-  const idx = stripped.indexOf("__");
-  if (idx <= 0) return null;
-  const pluginId = stripped.slice(0, idx);
-  const tool = stripped.slice(idx + 2);
-  if (!/^[a-z][a-z0-9-]{1,31}$/.test(pluginId) || !tool) return null;
-  return { pluginId, tool };
-}
-
-function sourceFromCatalog(source: string): { kind: "plugin" | "connection"; sourceId: string } | null {
-  if (source.startsWith("plugin:")) return { kind: "plugin", sourceId: source.slice("plugin:".length) };
-  if (source.startsWith("mcp:")) return { kind: "connection", sourceId: source.slice("mcp:".length) };
-  return null;
-}
-
-export function inlineMcpAppOf(
-  toolName: string,
-  content: unknown,
-  taskTools?: ToolsReport["tools"],
-): InlineMcpApp | null {
-  const textContent = typeof content === "string" ? content : "";
-  const strippedName = stripMcpServerPrefix(toolName);
-
-  // 1. Consulta o catálogo da tarefa (suporta plugins E servidores MCP externos `mcp:<nome>`).
-  if (taskTools?.length) {
-    const entry = taskTools.find((t) => t.name === strippedName && t.ui_uri && VALID_URI.test(t.ui_uri) && !t.ui_uri.includes(".."));
-    const src = entry ? sourceFromCatalog(entry.source) : null;
-    if (entry?.ui_uri && src) {
-      let title: string | undefined;
-      let instanceId = "";
-      let toolResult: Record<string, unknown> = { content: [{ type: "text", text: textContent }] };
-      if (textContent.trim().startsWith("{")) {
-        try {
-          const parsed = JSON.parse(textContent) as Record<string, unknown>;
-          const meta = parsed.meta as Record<string, unknown> | undefined;
-          if (typeof meta?.id === "string" && meta.id.trim()) instanceId = meta.id.trim();
-          if (typeof meta?.title === "string" && meta.title.trim()) title = meta.title.trim();
-        } catch {
-          // Saída truncada de Excalidraw antigo
-          const idMatch = textContent.match(/"meta"\s*:\s*\{\s*"id"\s*:\s*"([a-zA-Z0-9_-]{1,64})"/);
-          if (idMatch) {
-            instanceId = idMatch[1];
-            const titleMatch = textContent.match(/"title"\s*:\s*"([^"]{1,120})"/);
-            title = titleMatch?.[1];
-            const meta = { id: idMatch[1], ...(title ? { title } : {}) };
-            toolResult = { content: [{ type: "text", text: JSON.stringify({ meta }) }] };
-          }
-        }
-      }
-      return {
-        kind: src.kind,
-        sourceId: src.sourceId,
-        uri: entry.ui_uri,
-        dedupeKey: `${src.kind}:${src.sourceId}:${entry.ui_uri}:${instanceId}`,
-        title,
-        toolResult,
-      };
-    }
+/**
+ * O nome da ferramenta no MCP do daemon (`<fonte>__<ferramenta>`), sem o que cada CLI põe na frente: `mcp__agent_vision__…` no
+ * Claude Code, `agent_vision.…` no Codex e no Antigravity, e `av_call`, com o nome nos argumentos, no Oh My Pi.
+ */
+function daemonTool(name: string, input?: unknown): string {
+  if (name === "av_call") {
+    const called = input && typeof input === "object" ? (input as Record<string, unknown>).name : undefined;
+    return typeof called === "string" ? called : name;
   }
+  return name.replace(SERVER, "");
+}
 
-  // 2. Fallback por conteúdo JSON (funciona mesmo sem o catálogo da tarefa carregado).
-  const parsedName = extractPluginFromToolName(toolName);
-  if (!parsedName || !textContent.trim().startsWith("{")) return null;
-  let data: Record<string, unknown> | null = null;
+/** A fonte de uma ferramenta de plugin ou de conexão. `null`: é do daemon ou da própria CLI. */
+export function toolSource(name: string, input?: unknown): string | null {
+  const full = daemonTool(name, input);
+  const at = full.indexOf("__");
+  const source = full.slice(0, Math.max(at, 0));
+  return source !== "mcp" && SOURCE.test(source) && full.length > at + 2 ? source : null;
+}
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+function word(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+/** O item de que o resultado fala: o id e o título em `meta`. */
+function itemOf(text: string): { id?: string; title?: string; uri?: string; cut: boolean } {
+  if (!text.trimStart().startsWith("{")) return { cut: false };
   try {
-    const raw = JSON.parse(textContent);
-    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-      data = raw as Record<string, unknown>;
-    }
+    const data = record(JSON.parse(text));
+    const meta = record(data?.meta);
+    return { id: word(meta?.id), title: word(meta?.title), uri: word(record(record(data?._meta)?.ui)?.resourceUri), cut: false };
   } catch {
-    if (
-      parsedName.pluginId === "excalidraw" &&
-      (parsedName.tool === "create_board" || parsedName.tool === "update_board" || parsedName.tool === "get_board")
-    ) {
-      const idMatch = textContent.match(/"meta"\s*:\s*\{\s*"id"\s*:\s*"([a-zA-Z0-9_-]{1,64})"/);
-      if (idMatch) {
-        const titleMatch = textContent.match(/"title"\s*:\s*"([^"]{1,120})"/);
-        const meta = { id: idMatch[1], ...(titleMatch ? { title: titleMatch[1] } : {}) };
-        return {
-          kind: "plugin",
-          sourceId: "excalidraw",
-          uri: "ui://excalidraw/board.html",
-          dedupeKey: `plugin:excalidraw:ui://excalidraw/board.html:${idMatch[1]}`,
-          title: titleMatch?.[1],
-          toolResult: { content: [{ type: "text", text: JSON.stringify({ meta }) }] },
-        };
-      }
-    }
-    return null;
+    // A conversa guarda só o começo de um resultado grande.
+    const id = text.match(/"meta"\s*:\s*\{\s*"id"\s*:\s*"([\w-]{1,64})"/)?.[1];
+    return { id, title: id && text.match(/"title"\s*:\s*"([^"\\]{1,120})"/)?.[1], cut: true };
   }
-  if (!data) return null;
-
-  const meta = data._meta as Record<string, unknown> | undefined;
-  const ui = meta?.ui as Record<string, unknown> | undefined;
-  const explicitUri = typeof ui?.resourceUri === "string" ? ui.resourceUri : null;
-
-  let uri: string | null = explicitUri && VALID_URI.test(explicitUri) && !explicitUri.includes("..") ? explicitUri : null;
-  let title: string | undefined;
-
-  const boardMeta = data.meta as Record<string, unknown> | undefined;
-  const scene = data.scene as Record<string, unknown> | undefined;
-  if (!uri && parsedName.pluginId === "excalidraw" && (scene?.type === "excalidraw" || typeof boardMeta?.id === "string")) {
-    uri = "ui://excalidraw/board.html";
-  }
-  if (typeof boardMeta?.title === "string" && boardMeta.title.trim()) {
-    title = boardMeta.title.trim();
-  }
-
-  const instanceId = typeof boardMeta?.id === "string" ? boardMeta.id : "";
-  if (!uri) return null;
-  return {
-    kind: "plugin",
-    sourceId: parsedName.pluginId,
-    uri,
-    dedupeKey: `plugin:${parsedName.pluginId}:${uri}:${instanceId}`,
-    title,
-    toolResult: { content: [{ type: "text", text: textContent }] },
-  };
-}
-
-// ---------------- Push ao vivo (WebSocket → MCP Apps abertos) ----------------
-
-type UpdateListener = (toolResult: Record<string, unknown>) => void;
-const listeners = new Map<string, Set<UpdateListener>>();
-
-function channelKey(kind: "plugin" | "connection", sourceId: string) {
-  return `${kind}:${sourceId}`;
-}
-
-export function subscribeMcpAppUpdates(
-  kind: "plugin" | "connection",
-  sourceId: string,
-  listener: UpdateListener,
-): () => void {
-  const key = channelKey(kind, sourceId);
-  let set = listeners.get(key);
-  if (!set) {
-    set = new Set();
-    listeners.set(key, set);
-  }
-  set.add(listener);
-  return () => {
-    set?.delete(listener);
-    if (set && set.size === 0) listeners.delete(key);
-  };
 }
 
 /**
- * Chamado pelo sincronizador de WebSocket quando um `tool_result` conclui com sucesso.
- * Notifica qualquer `<McpAppHost />` aberto daquela fonte para atualizar ao vivo.
+ * A interface de uma chamada concluída. Vale o que o catálogo da tarefa diz (`tools`); sem ele, o endereço que o resultado de um
+ * plugin traz em `_meta.ui.resourceUri`.
  */
-export function publishMcpAppToolResult(toolName: string, content: unknown) {
-  const parsed = extractPluginFromToolName(toolName);
-  if (!parsed) return;
-  const textContent = typeof content === "string" ? content : "";
-  const payload: Record<string, unknown> = { content: [{ type: "text", text: textContent }] };
+export function inlineMcpAppOf(name: string, input: unknown, content: unknown, tools?: ToolsReport["tools"]): InlineMcpApp | null {
+  const source = toolSource(name, input);
+  if (!source) return null;
+  const full = daemonTool(name, input);
+  const listed = tools?.find((t) => t.name === full);
+  const text = typeof content === "string" ? content : "";
+  const item = itemOf(text);
+  const uri = listed?.ui_uri ?? item.uri;
+  if (!uri || !VALID_URI.test(uri)) return null;
+  const from = listed?.source.match(/^(plugin|mcp):(.+)$/);
+  if (listed && !from) return null;
+  const kind = from?.[1] === "mcp" ? "connection" : "plugin";
+  const sourceId = from?.[2] ?? source;
+  // De um resultado cortado, a interface recebe só de que item ele fala.
+  const shown = item.cut && item.id ? JSON.stringify({ meta: { id: item.id, title: item.title } }) : text;
+  return {
+    kind, sourceId, uri, title: item.title,
+    dedupeKey: [kind, sourceId, uri, item.id ?? ""].join(":"),
+    toolResult: { content: [{ type: "text", text: shown }] },
+  };
+}
+
+/** O item de que um resultado entregue a uma interface fala. */
+export function resultItem(result: Record<string, unknown> | undefined): string | undefined {
+  const first = record(Array.isArray(result?.content) ? result.content[0] : undefined);
+  return typeof first?.text === "string" ? itemOf(first.text).id : undefined;
+}
+
+// ---------------- Resultados ao vivo (WebSocket → interfaces abertas) ----------------
+
+type Kind = InlineMcpApp["kind"];
+interface Listener {
+  /** O painel da fonte, que mostra qualquer item. Sem isso, é o cartão de um item na conversa. */
+  panel: boolean;
+  /** O item do cartão. */
+  item?: string;
+  deliver: (toolResult: Record<string, unknown>) => void;
+}
+const listeners = new Map<string, Set<Listener>>();
+
+function listenersOf(kind: Kind, sourceId: string): Listener[] {
+  return [...listeners.get(`${kind}:${sourceId}`) ?? []];
+}
+
+export function subscribeMcpAppUpdates(kind: Kind, sourceId: string, listener: Listener): () => void {
+  const key = `${kind}:${sourceId}`;
+  const set = listeners.get(key) ?? new Set();
+  listeners.set(key, set.add(listener));
+  return () => {
+    set.delete(listener);
+    if (!set.size && listeners.get(key) === set) listeners.delete(key);
+  };
+}
+
+/** Uma ferramenta terminou bem: as interfaces abertas da mesma fonte se atualizam. Um cartão só ouve o próprio item. */
+export function publishMcpAppToolResult(name: string, input: unknown, content: unknown) {
+  const source = toolSource(name, input);
+  if (!source || !listeners.size) return;
+  const result = { content: [{ type: "text", text: typeof content === "string" ? content : "" }] };
+  const item = resultItem(result);
   for (const kind of ["plugin", "connection"] as const) {
-    const set = listeners.get(channelKey(kind, parsed.pluginId));
-    if (!set) continue;
-    for (const fn of set) fn(payload);
+    for (const listener of listenersOf(kind, source)) {
+      if (listener.panel || !listener.item || listener.item === item) listener.deliver(result);
+    }
   }
 }
 
-// ---------------- Abrir no painel lateral do workbench ----------------
+// ---------------- Abrir no painel lateral ----------------
 
-type SidePanelListener = (req: { pluginId: string; toolResult?: Record<string, unknown> }) => void;
+type SidePanelListener = (pluginId: string) => void;
 const sidePanelListeners = new Set<SidePanelListener>();
-const pendingSidePanelPayloads = new Map<string, Record<string, unknown>>();
+const pending = new Map<string, Record<string, unknown>>();
 
 export function subscribePluginWindowOpen(listener: SidePanelListener): () => void {
   sidePanelListeners.add(listener);
-  return () => sidePanelListeners.delete(listener);
+  return () => {
+    sidePanelListeners.delete(listener);
+  };
 }
 
-/**
- * Abre a janela lateral do plugin no workbench e foca o recurso/quadro atual (se já estiver aberto,
- * envia `ui/notifications/tool-result` imediatamente; se ainda vai montar, guarda o payload pendente).
- */
+/** Abre a janela do plugin no item do cartão. Fechada, ela o recebe quando montar. */
 export function openMcpAppInSidePanel(pluginId: string, toolResult?: Record<string, unknown>) {
   if (toolResult) {
-    pendingSidePanelPayloads.set(pluginId, toolResult);
-    const set = listeners.get(channelKey("plugin", pluginId));
-    if (set) {
-      for (const fn of set) fn(toolResult);
-    }
+    const panels = listenersOf("plugin", pluginId).filter((listener) => listener.panel);
+    if (panels.length) panels.forEach((panel) => panel.deliver(toolResult));
+    else pending.set(pluginId, toolResult);
   }
-  for (const fn of sidePanelListeners) fn({ pluginId, toolResult });
+  for (const listener of sidePanelListeners) listener(pluginId);
 }
 
 export function consumePendingSidePanelPayload(pluginId: string): Record<string, unknown> | undefined {
-  const payload = pendingSidePanelPayloads.get(pluginId);
-  if (payload) pendingSidePanelPayloads.delete(pluginId);
+  const payload = pending.get(pluginId);
+  pending.delete(pluginId);
   return payload;
 }
 

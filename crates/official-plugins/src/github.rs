@@ -26,6 +26,7 @@ pub const OFFICIAL: Official = Official {
     git_helper: |host, config| serves(host, config).then(|| GitHelper { args: "auth git-credential", without_env: foreign_tokens(host) }),
     server: None,
     runs_cli: false,
+    runs_process: false,
     key: None,
     run,
 };

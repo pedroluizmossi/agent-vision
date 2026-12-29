@@ -18,9 +18,10 @@ use serde_json::{Value, json};
 use super::{ApiResult, blocking};
 use crate::AppState;
 
-/// CSP da casca isolada de MCP Apps: origem opaca, sem rede (`connect-src 'none'`), permitindo módulos via
-/// `blob:` e fontes/imagens embutidas (`data:` / `blob:`) para bundles offline como o Excalidraw.
-const APP_FRAME_CSP: &str = "sandbox allow-scripts; default-src 'none'; script-src 'nonce-NONCE' 'unsafe-eval' 'wasm-unsafe-eval' blob:; \
+/// CSP da casca isolada de MCP Apps: origem opaca, sem rede (`connect-src 'none'`), com fontes e imagens embutidas
+/// (`data:` e `blob:`) para bundles offline como o Excalidraw. **Sem `blob:` em `script-src`:** um quadro criado pelo app rodaria
+/// script com o WebRTC, que a casca apaga e a CSP não cobre.
+const APP_FRAME_CSP: &str = "sandbox allow-scripts; default-src 'none'; script-src 'nonce-NONCE' 'unsafe-eval' 'wasm-unsafe-eval'; \
     style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'";
 
 const FRAME: &str = include_str!("mcp-app-frame.html");
@@ -183,6 +184,8 @@ mod tests {
         assert!(APP_FRAME_CSP.contains("default-src 'none'"));
         assert!(FRAME.contains("nonce=\"NONCE\"") && FRAME.contains("RTCPeerConnection"));
         assert!(!FRAME.contains("http"));
+        let (scripts, _) = APP_FRAME_CSP.split_once("style-src").unwrap();
+        assert!(!scripts.contains("blob:") && !scripts.contains("unsafe-inline"), "um quadro criado pelo app rodaria script com WebRTC");
     }
 
     #[tokio::test]

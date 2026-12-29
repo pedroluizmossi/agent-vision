@@ -1,5 +1,6 @@
 //! O que só um plugin oficial pede ao daemon (ADR 0074): falar com o servidor do próprio usuário (`server/*`) e rodar a CLI
-//! dele (`cli/run`). Um plugin de fora é recusado: os dois saem do sandbox.
+//! dele (`cli/run`), ou deixar um programa aberto (`process/*`, em [`super::programs`]). Um plugin de fora é recusado: tudo isso
+//! sai do sandbox.
 //!
 //! - **O endereço e o login saem de [`av_official_plugins::Official::server`]**, com a configuração que o plugin manda no pedido.
 //!   O plugin recebe o endereço, nunca o token.
@@ -27,6 +28,9 @@ use crate::tool_sources::{CALL_TIMEOUT, CatalogCache, LIST_TIMEOUT};
 
 /// O código do contrato para "falta configurar" (`codes::NOT_CONFIGURED` do SDK).
 pub(crate) const NOT_CONFIGURED: i64 = 412;
+
+/// Um erro cuja mensagem chega ao usuário (`codes::PLUGIN_ERROR` do SDK).
+const FAILED: i64 = 1;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// Teto da resposta de um pedido: a lista de repos de um índice grande cabe folgada.
@@ -62,6 +66,8 @@ struct Params {
     #[serde(default)]
     args: Vec<String>,
     #[serde(default)]
+    program: PathBuf,
+    #[serde(default)]
     folder: Option<PathBuf>,
     #[serde(default)]
     timeout_ms: Option<u64>,
@@ -76,6 +82,7 @@ pub(crate) struct Local {
     http: reqwest::Client,
     mcp: McpClient,
     catalogs: CatalogCache,
+    pub(crate) programs: super::programs::Programs,
 }
 
 fn missing(why: impl Into<String>) -> RpcError {
@@ -124,6 +131,9 @@ impl Local {
     pub(crate) async fn request(&self, embedded: &'static Embedded, env: &Env, method: &str, params: Value) -> Result<Value, RpcError> {
         let params: Params = serde_json::from_value(params).map_err(|e| RpcError::new(INVALID_PARAMS, format!("pedido inválido: {e}")))?;
         let limit = |max: Duration| params.timeout_ms.map_or(max, |ms| Duration::from_millis(ms).min(max));
+        if method.starts_with("process/") {
+            return self.program(embedded, method, &params).await;
+        }
         if method == "cli/run" {
             let limit = limit(CALL_TIMEOUT);
             return run(embedded, env, params.args, params.folder, limit).await;
@@ -154,6 +164,28 @@ impl Local {
                 Ok(json!({ "tools": catalog.tools, "instructions": catalog.instructions }))
             }
             "server/call" => self.catalogs.call(&self.mcp, &key, &endpoint(), &params.name, &params.arguments).await.map_err(refused),
+            _ => Err(RpcError::new(METHOD_NOT_FOUND, "método desconhecido")),
+        }
+    }
+
+    async fn program(&self, embedded: &Embedded, method: &str, params: &Params) -> Result<Value, RpcError> {
+        if !embedded.official.runs_process {
+            return Err(RpcError::new(REFUSED, "este plugin não abre um programa"));
+        }
+        let id = &embedded.manifest.id;
+        match method {
+            "process/start" => {
+                if params.args.len() > MAX_ARGS {
+                    return Err(RpcError::new(INVALID_PARAMS, "argumentos demais"));
+                }
+                let pid = self.programs.start(id, &params.program, &params.args).await.map_err(|e| RpcError::new(FAILED, e))?;
+                Ok(json!({ "pid": pid }))
+            }
+            "process/status" => Ok(json!({ "running": self.programs.running(id) })),
+            "process/stop" => {
+                self.programs.stop(id).await;
+                Ok(json!({}))
+            }
             _ => Err(RpcError::new(METHOD_NOT_FOUND, "método desconhecido")),
         }
     }
@@ -277,6 +309,7 @@ mod tests {
         assert!(!ready(index.official, &Map::new(), &env));
         assert!(ready(github.official, &Map::new(), &env));
         assert_eq!(local.request(github, &env, "cli/run", json!({ "args": ["auth", "token"] })).await.unwrap_err().code, REFUSED);
+        assert_eq!(local.request(github, &env, "process/start", json!({ "program": "/bin/sh" })).await.unwrap_err().code, REFUSED);
         assert_eq!(local.request(github, &env, "server/info", json!({})).await.unwrap_err().code, NOT_CONFIGURED);
     }
 }

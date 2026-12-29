@@ -418,6 +418,9 @@ pub fn load_as(dir: &Path, folder: Option<&str>, is_known_scope: &dyn Fn(&str) -
         _ => None,
     };
     super::extensions::validate_actions(&raw.contributes.actions).map_err(|e|e.to_string())?;
+    if raw.contributes.actions.iter().any(|a| a.native_browser) {
+        return Err("`native_browser` é só dos plugins que já vêm com o app".into());
+    }
     let program = check_command(&root, &raw.command)?;
 
     let permissions = check_permissions(raw.permissions, is_known_scope)?;
@@ -540,6 +543,7 @@ fn check_provides(id: &str, mut raw: RawProvides, official: bool) -> Result<Prov
 /// O manifesto de um plugin compilado com o daemon: mesmo formato, sem pasta nem programa.
 pub(crate) fn embedded(text: &str, schema: &str) -> Result<Manifest, String> {
     let raw: RawManifest = toml::from_str(text).map_err(|e| e.to_string())?;
+    super::extensions::validate_actions(&raw.contributes.actions).map_err(|e| e.to_string())?;
     let provides = raw.provides.map(|p| check_provides(&raw.id, p, true)).transpose()?;
     Ok(Manifest {
         name: raw.name,
@@ -548,7 +552,7 @@ pub(crate) fn embedded(text: &str, schema: &str) -> Result<Manifest, String> {
         description: raw.description,
         command: raw.command,
         contributes: Contributes {
-            actions: Vec::new(),
+            actions: raw.contributes.actions,
             events: raw.contributes.events,
             tools: raw.contributes.tools,
             settings: raw.contributes.settings,
@@ -1006,6 +1010,7 @@ actions = [{id="painel",label="Painel",location="screen",sidebar=true,badge=true
         assert!(m.contributes.actions[0].window);
         assert!(erro(&com.replace("sidebar=true", "sidebar=false")).contains("ação inválida"));
         assert!(erro(&com.replace("screen", "palette")).contains("ação inválida"));
+        assert!(erro(&com.replace("window=true", "window=true,native_browser=true")).contains("já vêm com o app"));
     }
 
     #[test]

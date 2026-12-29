@@ -73,6 +73,8 @@ import { applyLanguage } from "@/lib/i18n";
 import { setItemTitles } from "@/lib/task-name";
 import { UpdateUserSettingsContext, UserSettingsContext } from "@/lib/settings-context";
 import { useGlassWallpaper } from "@/lib/glass-wallpaper";
+import { useNativeBrowserLink } from "@/lib/native-browser";
+import { usePlugins } from "@/lib/plugins";
 import { applyAppearance, loadUserSettings, saveUserSettings, type UserSettings } from "@/lib/user-settings";
 import { getSidebarState, setLastLocation } from "@/lib/sidebar-state";
 import { tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, validateTaskTableSearch } from "@/router-search";
@@ -167,6 +169,7 @@ function AppShell() {
   useProviders();
   const layout = useLayout();
   const pluginWindows = usePluginWindows();
+  useNativeBrowserLink(usePlugins().data, settings.nativeBrowser, connection === "online");
   const sidebarCollapsed = !isVisible(layout, "projects");
   const panelState = usePanel();
   const fullscreen = panelState.open && panelState.maximized;

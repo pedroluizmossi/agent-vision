@@ -1,0 +1,17 @@
+id = "browser"
+name = "Navegador"
+version = "0.1.0"
+description = "Abre páginas de verdade para você e os agents navegarem juntos."
+api = 1
+command = ["builtin"]
+
+[contributes]
+tools = true
+settings = "settings.schema.json"
+actions = [
+  { id = "panel", label = "Navegador", location = "screen", icon = "puzzle", sidebar = true, window = true, navigation = true, native_browser = true }
+]
+
+[permissions]
+network = true
+scopes = []

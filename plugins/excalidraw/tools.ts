@@ -12,7 +12,7 @@ const ELEMENT_SCHEMA = {
     y: { type: "number" },
     width: { type: "number" },
     height: { type: "number" },
-    text: { type: "string" },
+    text: { type: "string", description: "O texto, ou o rótulo no meio de uma forma ou seta." },
     fontSize: { type: "number" },
     strokeColor: { type: "string" },
     backgroundColor: { type: "string" },
@@ -121,6 +121,7 @@ export function catalog(): Tool[] {
           id: { type: "string" },
           title: { type: "string" },
           scene: { type: "object" },
+          base: { type: "string", description: "O `updated_at` da cena que o editor tinha aberta." },
         },
         required: ["id", "scene"],
       },
@@ -156,7 +157,8 @@ export function invoke(
         const id = String(args.id ?? "");
         const found = store.get(id);
         if (!found) return toolError(`Quadro não encontrado: ${id}`);
-        return text(JSON.stringify({ ...found, _meta: { ui: { resourceUri: BOARD_UI_URI } } }));
+        const scene = { ...found.scene, elements: found.scene.elements.filter((e) => !e.isDeleted) };
+        return text(JSON.stringify({ meta: found.meta, scene, _meta: { ui: { resourceUri: BOARD_UI_URI } } }));
       }
       case "create_board": {
         const title = String(args.title ?? "Quadro sem título");
@@ -208,8 +210,8 @@ export function invoke(
         const id = String(args.id ?? "");
         const scene = (args.scene && typeof args.scene === "object" ? args.scene : {}) as Record<string, unknown>;
         const title = typeof args.title === "string" ? args.title : undefined;
-        const saved = store.saveScene(id, scene, title);
-        return text(JSON.stringify({ meta: saved.meta }));
+        const saved = store.saveScene(id, scene, title, typeof args.base === "string" ? args.base : undefined);
+        return text(JSON.stringify({ meta: saved.meta, merged: saved.merged }));
       }
       case "rename_board": {
         const id = String(args.id ?? "");

@@ -1,7 +1,8 @@
 // Conexões e skills (decisão 0013): ficam no daemon, que não avisa mudanças pelo barramento; as mutações
 // daqui releem as listas. As regras de validação e de camadas são do daemon (`crates/core/src/connections.rs`);
 // `resolveLayers` repete só a ordem das camadas, para o Delegar mostrar o que a tarefa vai receber.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useContext } from "react";
+import { QueryClient, QueryClientContext, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type AgentKind, type Connection, type ConnectionInput, type Skill } from "@/api";
 
 const CONNECTIONS = ["connections"] as const;
@@ -154,8 +155,15 @@ export function useSetCliSkill() {
   });
 }
 
+// A conversa também é montada sem o cache do app (as prévias e os testes dela): ali nada é pedido.
+const noClient = new QueryClient();
+
 export function useTaskTools(id: string, enabled: boolean) {
-  return useQuery({ queryKey: ["task-tools", id], queryFn: () => api.taskTools(id), enabled, retry: false });
+  const qc = useContext(QueryClientContext);
+  return useQuery(
+    { queryKey: ["task-tools", id], queryFn: () => api.taskTools(id), enabled: !!qc && enabled, retry: false },
+    qc ?? noClient,
+  );
 }
 
 /**

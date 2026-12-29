@@ -35,6 +35,8 @@ body { background: var(--ui-background, #fff); color: var(--ui-foreground, #111)
       try { Object.defineProperty(window, key, { value: makeMemStorage(), configurable: true }); } catch {}
     }
   }
+  // Só daqui: com ele, um quadro criado pelo app rodaria script próprio, com o WebRTC de volta.
+  const nonce = document.currentScript.nonce;
   document.currentScript.remove();
   const host = window.parent;
   const root = document.getElementById("av-mcp-root");
@@ -88,17 +90,21 @@ body { background: var(--ui-background, #fff); color: var(--ui-foreground, #111)
         return info;
       });
       root.innerHTML = parsed.body.innerHTML;
+      // Os módulos entram primeiro e rodam depois dos scripts comuns, como numa página. Nenhum código do app roda antes de o
+      // elemento sair do documento, e assim ele nunca vê o nonce.
+      for (const s of scripts) {
+        if (s.type !== "module" || !s.text.trim()) continue;
+        const el = document.createElement("script");
+        el.type = "module";
+        el.nonce = nonce;
+        el.textContent = s.text;
+        document.body.appendChild(el);
+        el.remove();
+        el.nonce = "";
+      }
       for (const s of scripts) {
         if (!s.text.trim()) continue;
-        if (s.type === "module") {
-          const blob = new Blob([s.text], { type: "text/javascript" });
-          const url = URL.createObjectURL(blob);
-          const el = document.createElement("script");
-          el.type = "module";
-          el.src = url;
-          el.onload = () => URL.revokeObjectURL(url);
-          document.body.appendChild(el);
-        } else if (!s.type || s.type === "text/javascript" || s.type === "application/javascript") {
+        if (!s.type || s.type === "text/javascript" || s.type === "application/javascript") {
           (0, eval)(s.text);
         }
       }

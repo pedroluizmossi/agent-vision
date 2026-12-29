@@ -56,7 +56,7 @@ export function usePluginWindows() {
   }, [screens, t]);
   const windows = screens.filter((a) => a.window);
   const selected = windows.find((a) => a.key === active) ?? windows[0];
-  useEffect(() => subscribePluginWindowOpen(({ pluginId }) => {
+  useEffect(() => subscribePluginWindowOpen((pluginId) => {
     const target = windows.find((w) => w.plugin === pluginId);
     if (!target) return;
     setActive(target.key);
@@ -72,10 +72,6 @@ export function usePluginWindows() {
     links,
     panel: selected ? (
       <div className="flex h-full min-h-0 flex-col">
-        {windows.length > 1 && <div className="flex gap-1 overflow-auto border-b border-line p-2">
-          {windows.map((a) => <Button key={a.key} title={a.title} aria-pressed={selected.key === a.key}
-            className="shrink-0 aria-pressed:bg-muted" onClick={() => setActive(a.key)}>{a.label}</Button>)}
-        </div>}
         <Suspense fallback={null}><Screen pluginId={selected.plugin} screenId={selected.id} /></Suspense>
       </div>
     ) : null,

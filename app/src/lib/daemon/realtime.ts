@@ -126,7 +126,7 @@ function appendEvent(qc: QueryClient, partials: PartialBuffer, event: TaskEvent,
     if (event.type === "tool_result" && !event.is_error && old) {
       const call = old.find((e) => e.type === "tool_call" && e.id === event.id);
       if (call && call.type === "tool_call") {
-        publishMcpAppToolResult(call.name, event.output);
+        publishMcpAppToolResult(call.name, call.input, event.output);
       }
     }
     if (old && event.seq === last + 1) qc.setQueryData(key, [...old, event]);

@@ -394,6 +394,7 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("newMessagesLine", { section: "conversation", block: "conversation", label: "settings.newMessagesLine", description: "settings.newMessagesLineDescription" }),
   onOff("quoteSelection", { section: "conversation", block: "conversation", label: "settings.quoteSelection", description: "settings.quoteSelectionDescription" }),
   onOff("mcpApps", { section: "conversation", block: "conversation", label: "settings.mcpApps", description: "settings.mcpAppsDescription" }),
+  onOff("nativeBrowser", { section: "conversation", block: "conversation", label: "settings.nativeBrowser", description: "settings.nativeBrowserDescription" }),
   {
     // A largura vem do arrasto da borda do painel: restaurar volta as duas.
     id: "subtaskOpen", kind: "choice", keys: ["subtaskOpen", "subtaskWidth"], section: "conversation", block: "conversation",

@@ -934,6 +934,8 @@ export type PluginMenuContext =
 
 export interface PluginAction {
   navigation?: boolean;
+  /** No app desktop, a tela é o navegador da própria janela. Só vale num plugin `embedded`. */
+  native_browser?: boolean;
   icon?: "list_checks" | "notebook" | "calendar" | "timer" | "puzzle";
   sidebar?: boolean;
   badge?: boolean;

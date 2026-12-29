@@ -1,6 +1,7 @@
 // Esconde o console extra no Windows em builds de release.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod browser;
 #[cfg(target_os = "linux")]
 mod cef_poll;
 mod links;
@@ -258,17 +259,22 @@ fn main() -> ExitCode {
 
     let app = tauri::Builder::default()
         .runtime(cef(&renderer))
+        // Antes dos outros: guarda o que eles trocam.
+        .plugin(browser::keep_natives())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(browser::Browser::default())
         .manage(update::Pending::default())
         .manage(renderer)
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(browser::only_ui(tauri::generate_handler![
             links::open_url, close_ack, confirm_close, daemon_token, daemon_embedded,
             memory::app_memory_breakdown,
             renderer::cef_renderer_status, renderer::set_cef_renderer,
-            update::update_support, update::update_download, update::update_install
-        ])
+            update::update_support, update::update_download, update::update_install,
+            browser::browser_endpoint, browser::browser_tabs, browser::browser_place, browser::browser_open,
+            browser::browser_go, browser::browser_select, browser::browser_close
+        ]))
         .on_window_event(|window, event| {
             let WindowEvent::CloseRequested { api, .. } = event else {
                 return;

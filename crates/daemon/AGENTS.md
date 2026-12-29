@@ -7,7 +7,7 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
 
 - `lib.rs`: `router()` junta as rotas e aplica as camadas; `Config::from_env()`; a segurança (`guard`): só
   `127.0.0.1`, `Host` local (contra DNS rebinding), `Origin` numa lista permitida e o token mestre em toda
-  rota menos `GET /api/health` e a página fixa `GET /api/preview-frame` (`Authorization: Bearer`, ou o subprotocolo `av.token.<token>` no WebSocket;
+  rota menos `GET /api/health` e as páginas fixas `GET /api/preview-frame` e `GET /api/mcp-app-frame` (`Authorization: Bearer`, ou o subprotocolo `av.token.<token>` no WebSocket;
   os handlers de WebSocket respondem `.protocols(["av.v1"])`). **Não afrouxe essas checagens: o daemon
   executa processos com acesso ao disco.** Detalhes em `docs/conceitos/seguranca.md`. Nos testes,
   `Config::for_tests()` (com `TEST_TOKEN`) e o helper `call` (`tests/mod.rs`), que manda o token; teste novo de rota
@@ -20,7 +20,7 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
   configuração do daemon fica sem linha.
 - `routes/ws.rs`: o barramento. Erros do `Manager` saem com `code` (`ManagerError::code`), que o app traduz
   em `api.ts`.
-- Arquivos, imagens e prévia de painéis: o daemon serve imagem e anexo com `nosniff` e `FILE_CSP` (`routes/mod.rs`), e HTML/script de painel do agent só roda na página isolada de `routes/panels.rs` — **não afrouxe a CSP dela**.
+- Arquivos, imagens e prévia de painéis: o daemon serve imagem e anexo com `nosniff` e `FILE_CSP` (`routes/mod.rs`), e HTML/script de painel do agent só roda na página isolada de `routes/panels.rs`, e a interface `ui://` de um plugin ou servidor MCP, na de `routes/mcp_apps.rs` — **não afrouxe a CSP delas**.
 
 ## MCP, conexões e ferramentas
 
@@ -51,6 +51,7 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
 - `plugins/local.rs` + `plugins/cli.rs` (ADR 0074): os pedidos `server/*` e `cli/run`, **só dos oficiais**: o servidor do próprio usuário
   e a CLI dele (ai-memory e Code Index). O plugin recebe o endereço, nunca o token, e a pasta é a que o daemon pôs no contexto. O que
   sabe de cada serviço fica no plugin: **nada de `if` por id no daemon, no core ou no app**.
+- `plugins/programs.rs`: o programa que um oficial deixa aberto (`process/*`, o Chrome do Navegador). **Só existe dentro da sessão do plugin.**
 
 ## Terminais, serviços e vigias
 

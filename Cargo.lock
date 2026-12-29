@@ -26,6 +26,7 @@ dependencies = [
  "anyhow",
  "av-core",
  "av-daemon",
+ "av-official-plugins",
  "glib-sys",
  "notify-rust",
  "serde",
@@ -41,6 +42,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "tungstenite 0.29.0",
  "x11-dl",
 ]
 
@@ -446,6 +448,7 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+ "tungstenite 0.29.0",
  "uuid",
 ]
 

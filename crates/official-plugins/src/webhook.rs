@@ -34,6 +34,7 @@ pub const OFFICIAL: Official = Official {
     git_helper: |_, _| None,
     server: Some(|config, _| Ok(Server { url: address(config)?.to_owned(), token: String::new() })),
     runs_cli: false,
+    runs_process: false,
     key: None,
     run,
 };
