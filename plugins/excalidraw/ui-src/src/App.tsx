@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Excalidraw, getSceneVersion } from "@excalidraw/excalidraw";
+import { Excalidraw, exportToBlob, getSceneVersion } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
 interface BoardMeta {
@@ -60,7 +60,43 @@ export function App() {
   const suppressSave = useRef(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasInlineScene = useRef(false);
+  const lastProjectId = useRef<string | null | undefined>(undefined);
   const pendingScene = useRef<{ meta: BoardMeta; elements: readonly Record<string, unknown>[] } | null>(null);
+
+  const captureSnapshot = useCallback(
+    async (
+      id: string,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      elements: readonly any[],
+      appState?: Record<string, unknown>,
+      files?: Record<string, unknown>,
+    ) => {
+      const visible = elements.filter((e) => !e?.isDeleted);
+      if (!visible.length) return;
+      try {
+        const blob = await exportToBlob({
+          elements: visible,
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          appState: { ...(appState ?? {}), exportBackground: true, viewBackgroundColor: theme === "dark" ? "#121212" : "#ffffff" } as any,
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          files: (files ?? {}) as any,
+          mimeType: "image/png",
+          maxWidthOrHeight: 1280,
+        });
+        if (!blob || blob.size > 380 * 1024) return;
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ""));
+          reader.onerror = () => reject(new Error("falha ao ler PNG"));
+          reader.readAsDataURL(blob);
+        });
+        await callTool("save_snapshot", { id, png_base64: dataUrl });
+      } catch {
+        // Snapshot é melhor-esforço; não interrompe edição nem exibição.
+      }
+    },
+    [theme],
+  );
 
   const applySceneToCanvas = useCallback(
     (meta: BoardMeta, elements: readonly Record<string, unknown>[]) => {
@@ -79,12 +115,13 @@ export function App() {
       setTimeout(() => {
         if (typed.length > 0) {
           currentApi.scrollToContent(typed, { fitToViewport: true, animate: false });
+          void captureSnapshot(meta.id, typed, currentApi.getAppState() as unknown as Record<string, unknown>, currentApi.getFiles() as unknown as Record<string, unknown>);
         }
         suppressSave.current = false;
-      }, 40);
+      }, 60);
       setStatus("Pronto");
     },
-    [],
+    [captureSnapshot],
   );
 
   // Quando o Excalidraw terminar de montar, aplica qualquer cena que chegou antes dele
@@ -145,12 +182,16 @@ export function App() {
         return;
       }
       if (msg.method === "ui/notifications/host-context-changed") {
-        const params = (msg.params ?? {}) as { theme?: string; displayMode?: string };
+        const params = (msg.params ?? {}) as { theme?: string; displayMode?: string; projectId?: string | null };
         if (params.theme === "dark" || params.theme === "light") setTheme(params.theme);
         if (params.displayMode) {
           const isInline = params.displayMode === "inline";
           setInlineMode(isInline);
           if (isInline) setSidebarOpen(false);
+        }
+        if ("projectId" in params && params.projectId !== lastProjectId.current) {
+          lastProjectId.current = params.projectId ?? null;
+          if (!hasInlineScene.current) void refreshBoards(true);
         }
       } else if (msg.method === "ui/notifications/tool-result") {
         try {
@@ -189,10 +230,13 @@ export function App() {
           protocolVersion: "2025-11-21",
           appInfo: { name: "agent-vision-excalidraw", version: "0.2.0" },
           appCapabilities: {},
-        })) as { hostContext?: { theme?: string; displayMode?: string } };
+        })) as { hostContext?: { theme?: string; displayMode?: string; projectId?: string | null } };
         if (!alive) return;
         if (init?.hostContext?.theme === "dark" || init?.hostContext?.theme === "light") {
           setTheme(init.hostContext.theme);
+        }
+        if (init?.hostContext && "projectId" in init.hostContext) {
+          lastProjectId.current = init.hostContext.projectId ?? null;
         }
         const isInline = init?.hostContext?.displayMode === "inline";
         setInlineMode(isInline);
@@ -239,10 +283,11 @@ export function App() {
             setBoards((prev) => prev.map((b) => (b.id === res.meta.id ? res.meta : b)));
           }
           setStatus("Salvo");
+          void captureSnapshot(id, elements, appState, files);
         })
         .catch((err) => setStatus("Erro ao salvar: " + (err instanceof Error ? err.message : String(err))));
     }, 600);
-  }, []);
+  }, [captureSnapshot]);
 
   const createNewBoard = async () => {
     const created = await callTool<{ meta: BoardMeta }>("create_board", {
@@ -336,6 +381,20 @@ export function App() {
           <button className="av-btn" onClick={() => void refreshBoards(false)}>
             Atualizar
           </button>
+          {activeId && (
+            <button
+              className="av-btn"
+              title="Envia uma referência deste quadro para o rascunho da conversa"
+              onClick={() => {
+                const count = apiRef.current?.getSceneElements().filter((e) => !e.isDeleted).length ?? 0;
+                void rpcRequest("ui/message", {
+                  text: `Quadro Excalidraw "${title || "Sem título"}" (id: ${activeId}, ${count} elementos). Use excalidraw__get_board ou excalidraw__get_board_image para inspecioná-lo.`,
+                });
+              }}
+            >
+              Enviar ao chat
+            </button>
+          )}
           <span className="av-status">{status}</span>
         </div>
         <div className="av-canvas-host">

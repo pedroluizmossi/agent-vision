@@ -217,3 +217,23 @@ export function consumePendingSidePanelPayload(pluginId: string): Record<string,
   if (payload) pendingSidePanelPayloads.delete(pluginId);
   return payload;
 }
+
+// ---------------- Rascunho ativo da conversa (para ui/message) ----------------
+
+export interface ActiveCompose {
+  insert: (text: string) => void;
+}
+
+const composeStack: ActiveCompose[] = [];
+
+export function registerActiveCompose(target: ActiveCompose): () => void {
+  composeStack.push(target);
+  return () => {
+    const idx = composeStack.lastIndexOf(target);
+    if (idx !== -1) composeStack.splice(idx, 1);
+  };
+}
+
+export function getActiveCompose(): ActiveCompose | null {
+  return composeStack.at(-1) ?? null;
+}

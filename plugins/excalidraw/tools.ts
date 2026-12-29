@@ -80,7 +80,29 @@ export function catalog(): Tool[] {
         required: ["id"],
       },
     },
+    {
+      name: "get_board_image",
+      description:
+        "Devolve o snapshot PNG mais recente do quadro renderizado no app para você enxergar visualmente o diagrama e corrigir sobreposições ou alinhamentos.",
+      annotations: { readOnlyHint: true },
+      inputSchema: {
+        type: "object",
+        properties: { id: { type: "string", description: "ID do quadro." } },
+        required: ["id"],
+      },
+    },
     // Ferramentas exclusivas da UI MCP App (ocultas do catálogo dos agents)
+    {
+      name: "save_snapshot",
+      description: "Salva o snapshot PNG renderizado pelo editor visual.",
+      annotations: { readOnlyHint: false },
+      _meta: { ui: { visibility: ["app"] } },
+      inputSchema: {
+        type: "object",
+        properties: { id: { type: "string" }, png_base64: { type: "string" } },
+        required: ["id", "png_base64"],
+      },
+    },
     {
       name: "load_scene",
       description: "Carrega a cena completa (.excalidraw) de um quadro para o editor visual.",
@@ -160,6 +182,21 @@ export function invoke(
         const ok = store.delete(id);
         if (!ok) return toolError(`Quadro não encontrado: ${id}`);
         return text(JSON.stringify({ deleted: id }));
+      }
+      case "get_board_image": {
+        const id = String(args.id ?? "");
+        if (!store.get(id)) return toolError(`Quadro não encontrado: ${id}`);
+        const base64 = store.getSnapshot(id);
+        if (!base64) {
+          return toolError("Ainda não há snapshot PNG deste quadro. Ele é gerado automaticamente assim que o quadro abre no app.");
+        }
+        return { content: [{ type: "image", data: base64, mimeType: "image/png" }] };
+      }
+      case "save_snapshot": {
+        const id = String(args.id ?? "");
+        const png = String(args.png_base64 ?? "");
+        const bytes = store.saveSnapshot(id, png);
+        return text(JSON.stringify({ saved: true, bytes }));
       }
       case "load_scene": {
         const id = String(args.id ?? "");

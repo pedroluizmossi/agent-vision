@@ -145,6 +145,28 @@ export class BoardStore {
     return join(this.#boardsDir, `${id}.excalidraw`);
   }
 
+  #snapshotPath(id: string): string {
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) throw new Error("ID de quadro inválido.");
+    return join(this.#boardsDir, `${id}.png`);
+  }
+
+  saveSnapshot(id: string, pngBase64: string): number {
+    const clean = pngBase64.replace(/^data:image\/png;base64,/, "").trim();
+    if (!clean) throw new Error("Snapshot vazio.");
+    const buf = Buffer.from(clean, "base64");
+    if (buf.length === 0 || buf.length > 384 * 1024) {
+      throw new Error("Snapshot PNG passou do limite de 384 KiB.");
+    }
+    writeFileSync(this.#snapshotPath(id), buf);
+    return buf.length;
+  }
+
+  getSnapshot(id: string): string | null {
+    const path = this.#snapshotPath(id);
+    if (!existsSync(path)) return null;
+    return readFileSync(path).toString("base64");
+  }
+
   list(projectId?: string | null): BoardMeta[] {
     const all = this.#readIndex().sort((a, b) => b.updated_at.localeCompare(a.updated_at));
     if (!projectId) return all;
@@ -268,6 +290,8 @@ export class BoardStore {
     this.#writeIndex(next);
     const path = this.#boardPath(id);
     if (existsSync(path)) unlinkSync(path);
+    const snap = this.#snapshotPath(id);
+    if (existsSync(snap)) unlinkSync(snap);
     return true;
   }
 }

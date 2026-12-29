@@ -1,5 +1,5 @@
 import { TaskMenu } from "@/components/menus/TaskMenu";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowDownIcon, ArrowUpRightIcon, EllipsisIcon, PanelRightIcon, SquareIcon } from "lucide-react";
@@ -28,6 +28,7 @@ import { useTaskChat } from "@/lib/task-chat";
 import { taskName } from "@/lib/task-name";
 import { TaskFileLinks } from "@/components/FileLinks";
 import { useTaskWorkspaceUpdate } from "@/lib/task-workspace";
+import { registerActiveCompose } from "@/lib/mcp-apps";
 import { subtaskFace, TaskCli, TaskFace, TaskFaceLine } from "./TaskFace";
 import { Composer, useActiveSubtasks } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
@@ -76,6 +77,9 @@ export function ChatView({ task, compact = false, details, subagent }: {
     <SubagentPanel key={subagents.opened.key} task={task} row={subagents.opened} onClose={subagents.close} overlay={!details} />
   );
   const update = useTaskWorkspaceUpdate(task);
+  useEffect(() => registerActiveCompose({
+    insert: (text) => update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") })),
+  }), [update]);
   const running = !isIdle(task.status);
   const openFull = () => void navigate({ to: conversationRoute(task), params: { taskId: task.id }, search: (s) => s });
   const liveRunning = running || chat.optimisticRunning;

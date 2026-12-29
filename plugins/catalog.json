@@ -36,7 +36,7 @@
         },
         {
           "path": "main.ts",
-          "sha256": "d8c827acffca889fc1ceb7b15a4e479a6a38ddd278c949c3dbaf8b817a36b337",
+          "sha256": "cb1e147fdad50e9f5746f59075ac76bba1c86918b9aa1c24de028f2660d01e5a",
           "executable": false
         },
         {
@@ -56,17 +56,17 @@
         },
         {
           "path": "store.ts",
-          "sha256": "5b2efc2d4f795e2921050069aacce9afb358691ad2036bd9c441734a4a42c95e",
+          "sha256": "d7484a600c1df3344fe468372ee237ca68ad625c5e3a7d63415c5bff74f456c7",
           "executable": false
         },
         {
           "path": "tools.ts",
-          "sha256": "4d651d00bffbff5b32f2cbd73eb0c4d2fc3f06fca7122edaf7110d4b9c72a1f7",
+          "sha256": "21e8c01c72dd094244b2e76fb0b66cf62d36b3cf84a564fd129575c8c8dd999b",
           "executable": false
         },
         {
           "path": "ui/board.html",
-          "sha256": "431e37ede9c6d4cdc402c8913ed7cd9b9332cf3e77cce9c0b9f8426a3a16a655",
+          "sha256": "09edff1675079076bbae32278fbe03ab8ed69a27a163365766a4efc99f13f2c1",
           "executable": false
         }
       ],
@@ -74,7 +74,8 @@
         "sha256:d1817f0f4b45dc8f919bc60352d4b99f028fc19a678dc906dcac79004951f009",
         "sha256:9ef599b9d292894b49981f2f492f280a23e94b3b4237179ebe5e4594f12a60ad",
         "sha256:8211043af2b5d0b7a3fc77f8ee68c47135c7d61cd628460cfcd7cd9ae1c26d63",
-        "sha256:7baeb28a97fff41dbc9095e9c18f04db5789ec71d845af78e005760f68c7fc8b"
+        "sha256:7baeb28a97fff41dbc9095e9c18f04db5789ec71d845af78e005760f68c7fc8b",
+        "sha256:cfaa82c532158ea1adfef950b3f2dae8c368e108e9c3e5483d32b11aea860868"
       ]
     },
     {

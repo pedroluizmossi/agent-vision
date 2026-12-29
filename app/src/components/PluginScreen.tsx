@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api";
 import { usePlugins } from "@/lib/plugins";
+import { useProjectScope } from "@/lib/workspaces";
 import { PluginPanel } from "./PluginActions";
 
 const McpAppHost = lazy(() => import("./mcp-apps/McpAppHost"));
@@ -10,6 +11,8 @@ const McpAppHost = lazy(() => import("./mcp-apps/McpAppHost"));
 export function PluginScreen({ pluginId, screenId }: { pluginId: string; screenId: string }) {
   const { t } = useTranslation();
   const plugins = usePlugins();
+  const scope = useProjectScope();
+  const activeProjectId = scope.startsWith("project:") ? scope.slice(8) : undefined;
   const screen = plugins.data?.find((p) => p.id === pluginId && p.status === "enabled")
     ?.actions?.find((a) => a.location === "screen" && a.id === screenId);
   const panel = useQuery({
@@ -37,6 +40,7 @@ export function PluginScreen({ pluginId, screenId }: { pluginId: string; screenI
             sourceId={pluginId}
             uri={singleApp.uri}
             title={singleApp.title || screen.label}
+            projectId={activeProjectId}
             fullBleed
           />
         </Suspense>

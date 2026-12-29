@@ -1,12 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Maximize2Icon, Minimize2Icon, PanelRightOpenIcon, RefreshCwIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { api } from "@/api";
 import { useAppearance } from "@/components/json-render/use-appearance";
+import { ComposeContext } from "@/components/PluginCompose";
 import { cx } from "@/lib/cx";
-import { consumePendingSidePanelPayload, openMcpAppInSidePanel, subscribeMcpAppUpdates } from "@/lib/mcp-apps";
+import {
+  consumePendingSidePanelPayload,
+  getActiveCompose,
+  openMcpAppInSidePanel,
+  subscribeMcpAppUpdates,
+} from "@/lib/mcp-apps";
 
 const TOKENS = [
   "background",
@@ -68,6 +74,7 @@ export function McpAppHost({
 }: McpAppHostProps) {
   const { t, i18n } = useTranslation();
   const appearance = useAppearance();
+  const localCompose = useContext(ComposeContext);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [frameReady, setFrameReady] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -116,13 +123,14 @@ export function McpAppHost({
             theme: theme.scheme,
             styles: { variables: theme.tokens },
             locale: i18n.language,
+            projectId: projectId ?? null,
             displayMode: fullscreen ? "fullscreen" : fullBleed ? "panel" : "inline",
           },
         },
         "*",
       );
     }
-  }, [appearance, mounted, initialized, fullscreen, fullBleed, i18n.language]);
+  }, [appearance, mounted, initialized, fullscreen, fullBleed, i18n.language, projectId]);
 
   // Repassa tool-input / tool-result após o app concluir `ui/notifications/initialized`
   useEffect(() => {
@@ -193,6 +201,7 @@ export function McpAppHost({
           hostContext: {
             theme: theme.scheme,
             locale: i18n.language,
+            projectId: projectId ?? null,
             displayMode: fullscreen ? "fullscreen" : fullBleed ? "panel" : "inline",
             availableDisplayModes: ["inline", "panel", "fullscreen"],
             styles: { variables: theme.tokens },
@@ -343,6 +352,17 @@ export function McpAppHost({
         <div className="flex items-center justify-between gap-2 border-t border-line bg-muted/60 px-3 py-2 text-xs">
           <span className="min-w-0 flex-1 truncate">{pendingMessage}</span>
           <div className="flex shrink-0 items-center gap-1">
+            {(localCompose ?? getActiveCompose()) && (
+              <Button
+                className="bg-primary text-primary-fg"
+                onClick={() => {
+                  (localCompose ?? getActiveCompose())?.insert(pendingMessage);
+                  setPendingMessage(null);
+                }}
+              >
+                {t("plugins.insertDraft")}
+              </Button>
+            )}
             <Button
               onClick={() => {
                 void navigator.clipboard?.writeText(pendingMessage);
