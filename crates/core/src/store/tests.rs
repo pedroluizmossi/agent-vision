@@ -287,6 +287,17 @@ fn sessao_da_tarefa_e_as_descendentes_dela_apontam_para_a_tarefa() {
     assert_eq!(owners.get("neto"), Some(&later));
     assert_eq!(owners.get("s-outra"), Some(&other));
     assert_eq!((owners.get("solta"), owners.get("filho-solto")), (None, None));
+
+    // Cada filha acha a tarefa por um índice, e não comparando com todas.
+    let conn = store.read();
+    let plan: Vec<String> = conn
+        .prepare(&format!("EXPLAIN QUERY PLAN {}", sessions::SESSION_OWNERS))
+        .unwrap()
+        .query_map([], |r| r.get(3))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert!(plan.iter().any(|step| step.starts_with("SEARCH")), "{plan:?}");
 }
 
 #[test]
@@ -404,6 +415,68 @@ fn busca_atualiza_evento_substituido_ao_reabrir_banco_antigo() {
     let store = Store::open(&path).unwrap();
     store.append_event(&event(&t, 1, serde_json::json!({"type":"status", "status":"running"}))).unwrap();
     assert!(store.search("novo", 5).unwrap().is_empty());
+}
+
+#[test]
+fn indice_da_busca_so_regrava_a_tarefa_quando_o_texto_muda() {
+    let row = |store: &Store, t: &Task| -> i64 {
+        store.read().query_row("SELECT rowid FROM search WHERE task_id = ?1 AND seq = 0", [t.id.to_string()], |r| r.get(0)).unwrap()
+    };
+    // Um evento depois de cada gravação: sem ele, a linha regravada receberia o mesmo `rowid`.
+    let check = |store: &Store, t: &mut Task, seq: u64| {
+        store.append_event(&event(t, seq, serde_json::json!({"type":"message", "text":"no meio"}))).unwrap();
+        let before = row(store, t);
+        t.cost_usd = Some(seq as f64);
+        t.status = TaskStatus::Completed;
+        store.save_task(t).unwrap();
+        assert_eq!(row(store, t), before, "o texto não mudou");
+        t.summary = Some(format!("resposta{seq}"));
+        store.save_task(t).unwrap();
+        assert_ne!(row(store, t), before, "o texto mudou");
+        assert_eq!(store.search(&format!("resposta{seq}"), 5).unwrap().len(), 1);
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("av.db");
+    let mut t = task("2026-01-01T00:00:00Z", "codex", None, "running", 0.);
+    {
+        let store = Store::open(&path).unwrap();
+        store.save_task(&t).unwrap();
+        check(&store, &mut t, 1);
+        // O gatilho dos bancos de antes da condição.
+        store.conn().execute_batch(
+            "DROP TRIGGER search_task_update;
+             CREATE TRIGGER search_task_update AFTER UPDATE OF data ON tasks BEGIN
+                DELETE FROM search WHERE task_id = OLD.id AND seq = 0;
+                INSERT INTO search (task_id, seq, kind, text) VALUES (NEW.id, 0, 'task', json_extract(NEW.data, '$.prompt'));
+             END;"
+        ).unwrap();
+    }
+    for seq in 2..4 {
+        let store = Store::open(&path).unwrap();
+        check(&store, &mut t, seq);
+        assert!(store.search(&format!("resposta{}", seq - 1), 5).unwrap().is_empty(), "o texto antigo sai do índice");
+    }
+}
+
+#[test]
+fn busca_mostra_todas_as_tarefas_mesmo_com_uma_que_repete_o_termo() {
+    let store = Store::in_memory().unwrap();
+    let noisy = task("2026-01-01T00:00:00Z", "codex", None, "running", 0.);
+    store.save_task(&noisy).unwrap();
+    let events: Vec<_> = (1..=600).map(|seq| event(&noisy, seq, serde_json::json!({"type":"message", "text":"deploy"}))).collect();
+    store.append_events(&events).unwrap();
+    for i in 0..4 {
+        let mut t = task("2026-01-02T00:00:00Z", "claude_code", None, "running", 0.);
+        t.spec.prompt = format!("tarefa {i}: um pedido comprido, sobre várias partes do projeto, que cita o deploy uma vez só");
+        store.save_task(&t).unwrap();
+    }
+    let found = store.search("deploy", 20).unwrap();
+    assert_eq!(found.len(), 5);
+    assert_eq!((found[0].task.id, found[0].hits.len()), (noisy.id, 3), "a que mais casa vem primeiro, com até 3 trechos");
+    assert!(found[4].hits[0].snippet.contains("\u{2}deploy\u{3}"));
+    // O filtro vale antes do limite.
+    let only = StoreFilter { agent: Some(AgentKind::ClaudeCode), ..Default::default() };
+    assert_eq!(store.search_in("deploy", 20, &only).unwrap().len(), 4);
 }
 
 #[test]

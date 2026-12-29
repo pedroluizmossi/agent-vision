@@ -7,6 +7,20 @@ use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use crate::model::AgentKind;
 use super::{SessionPricing, SessionUpdate, Store, agent_of, usage, utc};
 
+/// A sessão, a tarefa dona dela e quando a tarefa nasceu. Uma linha por ancestral, e não um `OR` na junção: sem uma igualdade
+/// simples, o SQLite compara cada sessão filha com cada tarefa.
+pub(super) const SESSION_OWNERS: &str = "WITH owned(session, task, created_at) AS (
+        SELECT json_extract(data, '$.session_id'), id, created_at FROM tasks
+        WHERE json_extract(data, '$.session_id') IS NOT NULL
+    )
+    SELECT session, task, created_at FROM owned
+    UNION ALL
+    SELECT f.id, o.task, o.created_at FROM (
+        SELECT id, parent AS owner FROM session_files WHERE parent IS NOT NULL
+        UNION SELECT id, root FROM session_files WHERE parent IS NOT NULL AND root IS NOT NULL
+    ) f JOIN owned o ON o.session = f.owner
+    ORDER BY 3";
+
 impl Store {
     /// Só para os testes: muda a data de um arquivo de sessão no índice.
     #[cfg(test)]
@@ -208,18 +222,7 @@ impl Store {
     /// sessão (continuações), fica a mais recente.
     pub fn session_task_ids(&self) -> anyhow::Result<std::collections::HashMap<String, String>> {
         let conn = self.read();
-        let mut stmt = conn.prepare(
-            "WITH owned(session, task, created_at) AS (
-                 SELECT json_extract(data, '$.session_id'), id, created_at FROM tasks
-                 WHERE json_extract(data, '$.session_id') IS NOT NULL
-             )
-             SELECT session, task, created_at FROM owned
-             UNION ALL
-             SELECT f.id, o.task, o.created_at FROM session_files f
-             JOIN owned o ON o.session = f.parent OR o.session = f.root
-             WHERE f.parent IS NOT NULL
-             ORDER BY 3",
-        )?;
+        let mut stmt = conn.prepare(SESSION_OWNERS)?;
         let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
         // Em ordem de criação: a tarefa mais recente sobrescreve as anteriores.
         let mut owners = std::collections::HashMap::new();

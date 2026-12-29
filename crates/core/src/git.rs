@@ -11,6 +11,8 @@
 
 mod start;
 
+use std::cell::OnceCell;
+use std::collections::HashSet;
 use std::path::Path;
 
 use chrono::{DateTime, TimeZone, Utc};
@@ -150,6 +152,7 @@ fn inspect_status(
                 prefix.push('/');
             }
         }
+        let sparse = Sparse::new(&repo);
         let mut options = status_options();
         options
             .include_untracked(true)
@@ -157,7 +160,10 @@ fn inspect_status(
             .exclude_submodules(true)
             .include_ignored(false);
         for entry in repo.statuses(Some(&mut options))?.iter() {
-            let s = entry.status();
+            let s = sparse.status(&entry);
+            if s.is_empty() {
+                continue;
+            }
             if let Some((changes, limit)) = paths.as_mut() {
                 let name = String::from_utf8_lossy(entry.path_bytes());
                 let Some(relative) = name.strip_prefix(&prefix) else { continue };
@@ -373,6 +379,46 @@ fn status_options() -> StatusOptions {
     let mut options = StatusOptions::new();
     options.update_index(false);
     options
+}
+
+/// Os arquivos que um sparse checkout deixa fora da pasta (`skip-worktree` no índice). A libgit2 não olha a marca e os dá por
+/// apagados.
+struct Sparse<'r> {
+    repo: &'r Repository,
+    /// Só lido quando algum arquivo falta na pasta.
+    paths: OnceCell<HashSet<Vec<u8>>>,
+}
+
+impl<'r> Sparse<'r> {
+    /// `GIT_INDEX_ENTRY_SKIP_WORKTREE`.
+    const SKIP_WORKTREE: u16 = 1 << 14;
+
+    fn new(repo: &'r Repository) -> Self {
+        Self { repo, paths: OnceCell::new() }
+    }
+
+    fn skips(&self, path: &[u8]) -> bool {
+        let read = || -> Result<HashSet<Vec<u8>>, git2::Error> {
+            Ok(self.repo.index()?.iter().filter(|entry| entry.flags_extended & Self::SKIP_WORKTREE != 0).map(|entry| entry.path).collect())
+        };
+        self.paths.get_or_init(|| read().unwrap_or_default()).contains(path)
+    }
+
+    /// O estado de `entry` sem a falta que é só do sparse checkout; vazio se não sobra nada.
+    fn status(&self, entry: &git2::StatusEntry<'_>) -> git2::Status {
+        let status = entry.status();
+        if status.contains(git2::Status::WT_DELETED) && self.skips(entry.path_bytes()) {
+            return status.difference(git2::Status::WT_DELETED);
+        }
+        status
+    }
+}
+
+/// A pasta de `repo` tem alguma mudança das que `options` procura.
+fn has_changes(repo: &Repository, options: &mut StatusOptions) -> Result<bool, git2::Error> {
+    let sparse = Sparse::new(repo);
+    let statuses = repo.statuses(Some(options))?;
+    Ok(statuses.iter().any(|entry| !sparse.status(&entry).is_empty()))
 }
 
 /// Opções de diff que só leem, pelo mesmo motivo de [`status_options`].
@@ -613,7 +659,10 @@ pub fn working_changes(path: &Path) -> Result<Option<TaskReview>, GitError> {
         options.pathspec(format!("{prefix}/"))?.disable_pathspec_match(true);
     }
     let diff = repo.diff_tree_to_workdir_with_index(tree.as_ref(), Some(&mut options))?;
-    let mut review = summarize(diff, target_branch)?;
+    let sparse = Sparse::new(&repo);
+    let mut review = summarize_except(diff, target_branch, |delta| {
+        delta.status() == Delta::Deleted && delta.old_file().path_bytes().is_some_and(|path| sparse.skips(path))
+    })?;
     if !prefix.is_empty() {
         let strip = |p: &mut String| {
             if let Some(rest) = p.strip_prefix(&format!("{prefix}/")) {
@@ -674,17 +723,26 @@ pub fn base_text(dir: &Path, commit: Option<&str>, rel: &str) -> Result<Option<S
         .map_err(|_| GitError::Invalid("apenas arquivos de texto UTF-8 de até 256 KiB podem ser abertos".into()))
 }
 
-fn summarize(mut diff: Diff<'_>, target_branch: Option<String>) -> Result<TaskReview, GitError> {
+fn summarize(diff: Diff<'_>, target_branch: Option<String>) -> Result<TaskReview, GitError> {
+    summarize_except(diff, target_branch, |_| false)
+}
+
+/// Como [`summarize`], sem os arquivos que `skip` aceita.
+fn summarize_except(
+    mut diff: Diff<'_>,
+    target_branch: Option<String>,
+    skip: impl Fn(&git2::DiffDelta<'_>) -> bool,
+) -> Result<TaskReview, GitError> {
     diff.find_similar(None)?;
-    let total = diff.deltas().len();
+    let shown: Vec<usize> = (0..diff.deltas().len()).filter(|index| diff.get_delta(*index).is_some_and(|delta| !skip(&delta))).collect();
     let mut review = TaskReview {
         files: Vec::new(),
-        omitted: total.saturating_sub(MAX_FILES),
+        omitted: shown.len().saturating_sub(MAX_FILES),
         additions: 0,
         deletions: 0,
         target_branch,
     };
-    for index in 0..total.min(MAX_FILES) {
+    for index in shown.into_iter().take(MAX_FILES) {
         let delta = diff.get_delta(index).expect("índice dentro do diff");
         let path_of = |file: git2::DiffFile<'_>| file.path().map(|p| p.to_string_lossy().into_owned());
         let change = match delta.status() {
@@ -741,21 +799,134 @@ pub(crate) fn snapshot(path: &str) -> Result<String, GitError> {
     Ok(format!("{}:{}", head_commit(&repo)?.id(), index.write_tree()?))
 }
 
+/// Os arquivos em conflito de `index`, sem repetir.
+fn conflict_paths(index: &git2::Index) -> Result<Vec<String>, GitError> {
+    let mut paths: Vec<String> = index
+        .conflicts()?
+        .filter_map(|c| c.ok())
+        .filter_map(|c| c.our.or(c.their).or(c.ancestor))
+        .map(|entry| String::from_utf8_lossy(&entry.path).into_owned())
+        .collect();
+    paths.sort();
+    paths.dedup();
+    Ok(paths)
+}
+
+/// Recusa o que o agent deixou pela metade na pasta. O `add_all` daria o conflito por resolvido, com as marcas dele no arquivo, e no
+/// meio de um rebase o HEAD ainda não tem todos os commits da tarefa.
+fn check_finished(repo: &Repository) -> Result<(), GitError> {
+    use git2::RepositoryState as State;
+    let paths = conflict_paths(&repo.index()?)?;
+    if !paths.is_empty() {
+        return Err(GitError::Conflict(format!(
+            "há conflitos não resolvidos na worktree da tarefa: {}. Continue a tarefa pedindo ao agent para resolvê-los",
+            paths.join(", ")
+        )));
+    }
+    if matches!(repo.state(), State::Rebase | State::RebaseInteractive | State::RebaseMerge | State::ApplyMailbox | State::ApplyMailboxOrRebase) {
+        return Err(GitError::Conflict(
+            "há um rebase pela metade na worktree da tarefa. Continue a tarefa pedindo ao agent para terminá-lo ou desfazê-lo (`git rebase --abort`)".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Recusa perder o que só existe dentro de um submódulo da worktree: o repositório dele sai junto com ela. `base` é o commit
+/// em que ela nasceu.
+fn check_submodules(repo: &Repository, base: &str, project: &Repository) -> Result<(), GitError> {
+    let start = Oid::from_str(base).and_then(|id| repo.find_commit(id)).and_then(|commit| commit.tree()).ok();
+    for module in repo.submodules()? {
+        // Sem inicializar, a pasta dele está vazia.
+        let Ok(inner) = module.open() else { continue };
+        let path = crate::paths::to_slash(module.path());
+        let mut options = status_options();
+        options.include_untracked(true).include_ignored(false);
+        if has_changes(&inner, &mut options)? {
+            return Err(GitError::Invalid(format!(
+                "há mudanças sem commit dentro do submódulo {path} da worktree, que se perderiam com ela. Continue a tarefa pedindo ao agent para fazer o commit e o push delas, ou desfazê-las"
+            )));
+        }
+        let Ok(head) = inner.head().and_then(|head| head.peel_to_commit()).map(|commit| commit.id()) else { continue };
+        let known = start.as_ref().and_then(|tree| tree.get_path(module.path()).ok()).is_some_and(|entry| entry.id() == head)
+            || project.find_submodule(&path).and_then(|module| module.open()).is_ok_and(|theirs| theirs.find_commit(head).is_ok())
+            || on_remote(&inner, head)?;
+        if !known {
+            return Err(GitError::Invalid(format!(
+                "o submódulo {path} está num commit que só existe na worktree da tarefa e se perderia com ela. Envie-o (`git push` dentro de {path}) antes de mesclar"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Alguma branch de um remoto de `repo` já tem `commit`.
+fn on_remote(repo: &Repository, commit: Oid) -> Result<bool, git2::Error> {
+    for reference in repo.references_glob("refs/remotes/*")? {
+        let Ok(tip) = reference.and_then(|reference| reference.peel_to_commit()).map(|commit| commit.id()) else { continue };
+        if tip == commit || repo.graph_descendant_of(tip, commit)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Se a worktree pode sair com o trabalho dela em `project`.
+fn check_ready(repo: &Repository, wt: &TaskWorktree, project: &Repository) -> Result<(), GitError> {
+    check_finished(repo)?;
+    check_submodules(repo, &wt.base, project)
+}
+
+/// Os outros pais de um `git merge` que o agent resolveu e não commitou.
+fn merge_heads(repo: &Repository) -> Result<Vec<git2::Commit<'_>>, GitError> {
+    if repo.state() != git2::RepositoryState::Merge {
+        return Ok(Vec::new());
+    }
+    let heads = std::fs::read_to_string(repo.path().join("MERGE_HEAD"))?;
+    heads.lines().map(|line| Ok(repo.find_commit(Oid::from_str(line.trim())?)?)).collect()
+}
+
 /// Grava num commit tudo o que estiver solto na worktree. Devolve o HEAD da branch da tarefa.
 fn commit_all(repo: &Repository, message: &str, expected: Option<&str>) -> Result<Oid, GitError> {
+    write_commit(repo, message, expected, Some("HEAD"))
+}
+
+/// O commit com tudo o que está solto em `repo`, ou o HEAD se não há nada. Sem `target`, só o objeto: o índice e a branch ficam
+/// como estão.
+fn write_commit(repo: &Repository, message: &str, expected: Option<&str>, target: Option<&str>) -> Result<Oid, GitError> {
+    check_finished(repo)?;
     let mut index = stage_all(repo)?;
     let tree_id = index.write_tree()?;
     let head = repo.head()?.peel_to_commit()?;
     if expected.is_some_and(|key| key != format!("{}:{tree_id}", head.id())) {
         return Err(GitError::Conflict("o código mudou desde a verificação".into()));
     }
-    index.write()?;
-    if head.tree_id() == tree_id {
+    let merging = merge_heads(repo)?;
+    if target.is_some() {
+        index.write()?;
+    }
+    if head.tree_id() == tree_id && merging.is_empty() {
         return Ok(head.id());
     }
     let tree = repo.find_tree(tree_id)?;
     let author = signature(repo)?;
-    Ok(repo.commit(Some("HEAD"), &author, &author, message, &tree, &[&head])?)
+    let parents: Vec<&git2::Commit<'_>> = std::iter::once(&head).chain(&merging).collect();
+    let id = repo.commit(target, &author, &author, message, &tree, &parents)?;
+    if target.is_some() && !merging.is_empty() {
+        repo.cleanup_state()?;
+    }
+    Ok(id)
+}
+
+/// O merge da worktree `repo` na branch atual de `project`, só em memória: o commit do projeto e o índice que sairia, com os
+/// conflitos. A partir daqui, tudo o que se grava por `repo` fica na memória.
+fn rehearse<'r>(repo: &'r Repository, project: &Repository) -> Result<(git2::Commit<'r>, git2::Index), GitError> {
+    let odb = repo.odb()?;
+    // Prioridade acima da dos objetos em disco.
+    odb.add_new_mempack_backend(1000)?;
+    let ours = repo.find_commit(project.head()?.peel_to_commit()?.id())?;
+    let theirs = repo.find_commit(write_commit(repo, "", None, None)?)?;
+    let merged = repo.merge_commits(&ours, &theirs, None)?;
+    Ok((ours, merged))
 }
 
 fn signature(repo: &Repository) -> Result<Signature<'static>, GitError> {
@@ -774,17 +945,29 @@ pub fn merge(wt: &TaskWorktree, summary: &str) -> Result<Oid, GitError> {
 }
 
 pub(crate) fn merge_checked(wt: &TaskWorktree, summary: &str, expected: Option<&str>) -> Result<Oid, GitError> {
+    let conflict = |branch: &str, paths: &str| {
+        format!(
+            "conflito ao mesclar em {branch}: {paths}. Continue a tarefa pedindo ao agent para atualizar a branch, ou resolva pelo terminal"
+        )
+    };
+    let project = Repository::open(&wt.repo)?;
+    let branch = branch_head(&project)?.shorthand().unwrap_or_default().to_owned();
+    {
+        // A recusa sai antes de o que está solto virar commit na branch da tarefa.
+        let repo = Repository::open(&wt.path)?;
+        check_ready(&repo, wt, &project)?;
+        let paths = conflict_paths(&rehearse(&repo, &project)?.1)?;
+        if !paths.is_empty() {
+            return Err(GitError::Conflict(conflict(&branch, &paths.join(", "))));
+        }
+    }
     let theirs_id = commit_all(&Repository::open(&wt.path)?, summary, expected)?;
     // Sem saber de onde a branch parte, o merge ainda vale: quem o confere é o git, pelo histórico.
     if start_point(wt).map_or_else(|_| theirs_id.to_string() == wt.base, |start| theirs_id == start) {
         return Err(GitError::Invalid("a tarefa não alterou nenhum arquivo; não há o que mesclar".into()));
     }
 
-    merge_commit(&Repository::open(&wt.repo)?, theirs_id, &wt.branch, summary, |branch, paths| {
-        format!(
-            "conflito ao mesclar em {branch}: {paths}. Continue a tarefa pedindo ao agent para atualizar a branch, ou resolva pelo terminal"
-        )
-    })?;
+    merge_commit(&project, theirs_id, &wt.branch, summary, conflict)?;
     Ok(theirs_id)
 }
 
@@ -792,7 +975,9 @@ pub(crate) fn merge_checked(wt: &TaskWorktree, summary: &str, expected: Option<&
 /// continua assim e o destino já o tem. Sem saber a base, ou com ela fora do destino, `None`: quem decide é o merge.
 pub(crate) fn unchanged(wt: &TaskWorktree, expected: &str) -> Result<Option<Oid>, GitError> {
     let Ok(start) = start_point(wt) else { return Ok(None) };
-    let tree = Repository::open(&wt.path)?.find_commit(start)?.tree_id();
+    let repo = Repository::open(&wt.path)?;
+    check_ready(&repo, wt, &Repository::open(&wt.repo)?)?;
+    let tree = repo.find_commit(start)?.tree_id();
     let same = expected == format!("{start}:{tree}") && snapshot(&wt.path)? == expected;
     Ok((same && contains_commit(&wt.repo, &start.to_string())?).then_some(start))
 }
@@ -822,8 +1007,18 @@ pub(crate) fn contains_work(into: &TaskWorktree, from: &TaskWorktree) -> Result<
     if !repo.statuses(Some(&mut options))?.is_empty() {
         return Ok(None);
     }
+    check_ready(&repo, from, &Repository::open(&into.path)?)?;
     let head = repo.head()?.peel_to_commit()?.id();
     Ok(contains_commit(&into.path, &head.to_string())?.then_some(head))
+}
+
+/// A branch em que `repo` está, que recebe o merge.
+fn branch_head(repo: &Repository) -> Result<git2::Reference<'_>, GitError> {
+    let head = repo.head()?;
+    if !head.is_branch() || head.name().is_err() {
+        return Err(GitError::Invalid("o projeto está com o HEAD destacado; faça checkout de uma branch antes de mesclar".into()));
+    }
+    Ok(head)
 }
 
 /// Põe o commit `theirs_id` na branch atual de `repo`, por fast-forward ou por um commit de merge, e atualiza a pasta.
@@ -835,12 +1030,8 @@ fn merge_commit(
     summary: &str,
     conflict: impl FnOnce(&str, &str) -> String,
 ) -> Result<(), GitError> {
-    let head = repo.head()?;
-    let (Some(head_ref), true) = (head.name().ok().map(str::to_owned), head.is_branch()) else {
-        return Err(GitError::Invalid(
-            "o projeto está com o HEAD destacado; faça checkout de uma branch antes de mesclar".into(),
-        ));
-    };
+    let head = branch_head(repo)?;
+    let head_ref = head.name()?.to_owned();
     let branch = head.shorthand().unwrap_or_default().to_owned();
     let ours = head.peel_to_commit()?;
     let theirs = repo.find_commit(theirs_id)?;
@@ -852,14 +1043,8 @@ fn merge_commit(
         theirs_id
     } else {
         let mut index = repo.merge_commits(&ours, &theirs, None)?;
-        if index.has_conflicts() {
-            let mut paths: Vec<String> = index
-                .conflicts()?
-                .filter_map(|c| c.ok())
-                .filter_map(|c| c.our.or(c.their).or(c.ancestor))
-                .map(|entry| String::from_utf8_lossy(&entry.path).into_owned())
-                .collect();
-            paths.dedup();
+        let paths = conflict_paths(&index)?;
+        if !paths.is_empty() {
             return Err(GitError::Conflict(conflict(&branch, &paths.join(", "))));
         }
         let tree = repo.find_tree(index.write_tree_to(repo)?)?;
@@ -942,9 +1127,11 @@ fn untracked_in_the_way(repo: &Repository, ours: &Tree<'_>, diff: &Diff<'_>) -> 
     found.into_iter().collect()
 }
 
-/// Simula o [`merge`] sem gravar nada: o que está solto na worktree vira árvore num banco de objetos em
-/// memória, e o índice, as branches e as pastas ficam como estão.
+/// Simula o [`merge`] sem gravar nada ([`rehearse`]): o índice, as branches e as pastas ficam como estão. O que o merge recusa
+/// antes de comparar as branches ([`check_ready`]) é erro aqui também.
 pub fn merge_check(wt: &TaskWorktree) -> Result<MergeCheck, GitError> {
+    let (repo, project) = (Repository::open(&wt.path)?, Repository::open(&wt.repo)?);
+    check_ready(&repo, wt, &project)?;
     let review = review(wt)?;
     let mut check = MergeCheck {
         files: review.files.len() + review.omitted,
@@ -960,31 +1147,13 @@ pub fn merge_check(wt: &TaskWorktree) -> Result<MergeCheck, GitError> {
         return Ok(check);
     }
 
-    let repo = Repository::open(&wt.path)?;
-    let odb = repo.odb()?;
-    // Prioridade acima da dos objetos em disco: tudo o que se grava a partir daqui fica na memória.
-    let _memory = odb.add_new_mempack_backend(1000)?;
-    let mut index = stage_all(&repo)?;
-    let theirs = repo.find_tree(index.write_tree()?)?;
-
-    let project = Repository::open(&wt.repo)?;
-    let ours_commit = project.head()?.peel_to_commit()?;
-    let ours = repo.find_commit(ours_commit.id())?.tree()?;
-    let task_head = repo.head()?.peel_to_commit()?;
-    let base = repo.find_commit(repo.merge_base(ours_commit.id(), task_head.id())?)?.tree()?;
-    let mut merged = repo.merge_trees(&base, &ours, &theirs, None)?;
-    if merged.has_conflicts() {
-        check.conflicts = merged
-            .conflicts()?
-            .filter_map(|c| c.ok())
-            .filter_map(|c| c.our.or(c.their).or(c.ancestor))
-            .map(|entry| String::from_utf8_lossy(&entry.path).into_owned())
-            .collect();
-        check.conflicts.sort();
-        check.conflicts.dedup();
+    let (ours, mut merged) = rehearse(&repo, &project)?;
+    check.conflicts = conflict_paths(&merged)?;
+    if !check.conflicts.is_empty() {
         return Ok(check);
     }
 
+    let ours = ours.tree()?;
     let target = repo.find_tree(merged.write_tree_to(&repo)?)?;
     let diff = repo.diff_tree_to_tree(Some(&ours), Some(&target), None)?;
     let touched: std::collections::HashSet<_> = diff
@@ -1268,7 +1437,7 @@ pub(crate) fn pull_from_mirror(path: &Path, mirror: &Path, busy: bool) -> anyhow
         Some(PullKept::Busy)
     } else if report.ahead > 0 {
         Some(PullKept::Diverged)
-    } else if !repo.statuses(Some(&mut status))?.is_empty() {
+    } else if has_changes(&repo, &mut status)? {
         Some(PullKept::LocalChanges)
     } else {
         None
@@ -1327,7 +1496,7 @@ pub(crate) fn unsaved_work(path: &Path) -> anyhow::Result<Option<&'static str>> 
     let mut repo = Repository::open(path)?;
     let mut status = status_options();
     status.include_untracked(true).include_ignored(false);
-    if !repo.statuses(Some(&mut status))?.is_empty() {
+    if has_changes(&repo, &mut status)? {
         return Ok(Some("há mudanças não commitadas"));
     }
     let mut stashed = false;
@@ -1682,6 +1851,171 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    /// O HEAD da worktree e o do projeto, que uma recusa não muda.
+    fn heads(wt: &TaskWorktree) -> [Oid; 2] {
+        [&wt.path, &wt.repo].map(|path| Repository::open(path).unwrap().head().unwrap().peel_to_commit().unwrap().id())
+    }
+
+    #[test]
+    fn conflito_e_rebase_pela_metade_sao_recusados_sem_gravar_nada() {
+        for rebase in [false, true] {
+            let (dir, repo) = repo_with_commit("pela-metade");
+            let wt = worktree(&dir, "pela-metade");
+            let file = Path::new(&wt.path).join("a.txt");
+            if rebase {
+                save(&wt, "a.txt", "da tarefa\n");
+                save(&wt, "depois.txt", "o segundo commit\n");
+                commit(&repo, "a.txt", "do projeto\n", "a main andou");
+                git_para(&wt.path, &["rebase", "main"]);
+            } else {
+                // O projeto não andou: sem a conferência, seria um fast-forward com as marcas do conflito.
+                fs::write(&file, "guardado\n").unwrap();
+                git(&wt.path, &["stash", "-q"]);
+                save(&wt, "a.txt", "da tarefa\n");
+                git_para(&wt.path, &["stash", "pop"]);
+            }
+            let refused = |what: &str| {
+                let before = heads(&wt);
+                for err in [merge_check(&wt).unwrap_err(), merge(&wt, "muda a").unwrap_err()] {
+                    assert!(matches!(&err, GitError::Conflict(m) if m.contains(what)), "{err}");
+                }
+                assert_eq!(heads(&wt), before);
+            };
+            refused("não resolvidos na worktree da tarefa: a.txt");
+            assert!(Repository::open(&wt.path).unwrap().index().unwrap().has_conflicts(), "a recusa não marca o conflito como resolvido");
+            if rebase {
+                // Resolvido, mas sem o `rebase --continue`: o segundo commit ainda não está no HEAD.
+                fs::write(&file, "resolvido\n").unwrap();
+                git(&wt.path, &["add", "-A"]);
+                refused("rebase pela metade");
+                let start = start_point(&wt).unwrap();
+                assert!(unchanged(&wt, &format!("{start}:{}", repo.find_commit(start).unwrap().tree_id())).is_err());
+                git(&wt.path, &["rebase", "--continue"]);
+                assert!(merge_check(&wt).unwrap().conflicts.is_empty());
+                merge(&wt, "muda a").unwrap();
+                assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "resolvido\n");
+                assert!(dir.join("depois.txt").exists());
+            }
+            // Descartar não depende de o agent ter terminado.
+            remove_worktree(&wt).unwrap();
+            assert!(!Path::new(&wt.path).exists());
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn merge_resolvido_sem_commit_leva_os_dois_pais() {
+        let (dir, repo) = repo_with_commit("merge-solto");
+        let wt = worktree(&dir, "merge-solto");
+        save(&wt, "a.txt", "da tarefa\n");
+        let main = commit(&repo, "a.txt", "do projeto\n", "a main andou");
+        git_para(&wt.path, &["merge", "main"]);
+        fs::write(Path::new(&wt.path).join("a.txt"), "dos dois\n").unwrap();
+        git(&wt.path, &["add", "-A"]);
+        assert!(merge_check(&wt).unwrap().conflicts.is_empty());
+
+        // A main andou de novo no mesmo trecho: a recusa deixa o merge do agent como estava.
+        let again = commit(&repo, "a.txt", "do projeto, outra vez\n", "de novo");
+        let before = heads(&wt);
+        assert_eq!(merge_check(&wt).unwrap().conflicts, ["a.txt"]);
+        assert!(matches!(merge(&wt, "muda a"), Err(GitError::Conflict(_))));
+        assert_eq!(heads(&wt), before);
+        assert_eq!(Repository::open(&wt.path).unwrap().state(), git2::RepositoryState::Merge);
+
+        git(&dir.display().to_string(), &["reset", "-q", "--hard", &main.to_string()]);
+        assert_ne!(again, main);
+        let done = merge(&wt, "muda a").unwrap();
+        let parents: Vec<_> = repo.find_commit(done).unwrap().parent_ids().collect();
+        assert_eq!(parents, [before[0], main]);
+        assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "dos dois\n");
+        assert_eq!(Repository::open(&wt.path).unwrap().state(), git2::RepositoryState::Clean);
+        remove_worktree(&wt).unwrap();
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn trabalho_que_so_existe_no_submodulo_da_worktree_segura_o_merge() {
+        let (lib, _) = repo_with_commit("submodulo-lib");
+        let (dir, _) = repo_with_commit("submodulo");
+        let project = dir.display().to_string();
+        git(&project, &["submodule", "add", "-q", &lib.display().to_string(), "lib"]);
+        git(&project, &["commit", "-q", "-m", "submódulo"]);
+
+        // Sem inicializar, e inicializado sem mexer, nada muda.
+        for init in [false, true] {
+            let wt = worktree(&dir, &format!("submodulo-{init}"));
+            if init {
+                git(&wt.path, &["submodule", "update", "-q", "--init"]);
+            }
+            fs::write(Path::new(&wt.path).join(format!("{init}.txt")), "x\n").unwrap();
+            merge_check(&wt).unwrap();
+            merge(&wt, "x").unwrap();
+            remove_worktree(&wt).unwrap();
+        }
+
+        let wt = worktree(&dir, "submodulo");
+        git(&wt.path, &["submodule", "update", "-q", "--init"]);
+        fs::write(Path::new(&wt.path).join("b.txt"), "b\n").unwrap();
+        let inner = format!("{}/lib", wt.path);
+        fs::write(Path::new(&inner).join("a.txt"), "da tarefa\n").unwrap();
+        let refused = |what: &str| {
+            let before = heads(&wt);
+            for err in [merge_check(&wt).unwrap_err(), merge(&wt, "lib").unwrap_err()] {
+                assert!(matches!(&err, GitError::Invalid(m) if m.contains(what) && m.contains("lib")), "{err}");
+            }
+            assert_eq!(heads(&wt), before);
+        };
+        refused("há mudanças sem commit dentro do submódulo");
+        git(&inner, &["commit", "-q", "-a", "-m", "muda a"]);
+        refused("só existe na worktree");
+        // Com o submódulo do projeto fora do lugar, quem diz são as branches do remoto.
+        fs::remove_dir_all(dir.join("lib")).unwrap();
+        fs::create_dir(dir.join("lib")).unwrap();
+        refused("só existe na worktree");
+        git(&inner, &["push", "-q", "origin", "HEAD:refs/heads/da-tarefa"]);
+        merge_check(&wt).unwrap();
+        merge(&wt, "lib").unwrap();
+        remove_worktree(&wt).unwrap();
+        for dir in [dir, lib] {
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn arquivo_fora_do_sparse_checkout_nao_e_mudanca_e_o_apagado_de_verdade_e() {
+        let (dir, repo) = repo_with_commit("esparso");
+        for folder in ["dentro", "fora"] {
+            fs::create_dir(dir.join(folder)).unwrap();
+            fs::write(dir.join(folder).join("x.txt"), format!("{folder}\n")).unwrap();
+        }
+        let path = dir.display().to_string();
+        git(&path, &["add", "-A"]);
+        git(&path, &["commit", "-q", "-m", "pastas"]);
+        let mirror = temp_dir("esparso-espelho");
+        let remote = Repository::clone(&path, &mirror).unwrap();
+        git(&path, &["sparse-checkout", "set", "--cone", "dentro"]);
+        assert!(!dir.join("fora/x.txt").exists());
+
+        let info = inspect(&dir).unwrap().unwrap();
+        assert_eq!((info.staged, info.unstaged, info.untracked), (0, 0, 0));
+        assert_eq!(mudancas(&working_changes(&dir).unwrap().unwrap()), []);
+        assert_ne!(unsaved_work(&dir).unwrap(), Some("há mudanças não commitadas"));
+        commit(&remote, "a.txt", "do remoto\n", "novidade");
+        let report = pull_from_mirror(&dir, &mirror, false).unwrap();
+        assert_eq!((report.updated, report.kept), (true, None));
+        assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "do remoto\n");
+        assert!(!dir.join("fora/x.txt").exists());
+
+        fs::remove_file(dir.join("dentro/x.txt")).unwrap();
+        assert_eq!(inspect(&dir).unwrap().unwrap().unstaged, 1);
+        assert_eq!(mudancas(&working_changes(&dir).unwrap().unwrap()), [("dentro/x.txt", FileChange::Deleted)]);
+        assert_eq!(unsaved_work(&dir).unwrap(), Some("há mudanças não commitadas"));
+        drop(repo);
+        for dir in [dir, mirror] {
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
     #[test]
     fn worktree_exige_repositorio_com_commits() {
         let dir = temp_dir("wt-none");
@@ -1851,15 +2185,24 @@ mod tests {
 
     /// O `git` de verdade, como o agent usa: as mensagens do reflog são as dele.
     fn git(dir: &str, args: &[&str]) {
-        let out = std::process::Command::new("git")
+        let out = run_git(dir, args);
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    /// O `git` que para num conflito.
+    fn git_para(dir: &str, args: &[&str]) {
+        assert!(!run_git(dir, args).status.success(), "git {args:?} não parou");
+    }
+
+    fn run_git(dir: &str, args: &[&str]) -> std::process::Output {
+        std::process::Command::new("git")
             .current_dir(dir)
             .args(["-c", "user.name=Teste", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
-            .args(["-c", "core.editor=true", "-c", "rebase.autoStash=false", "-c", "pull.rebase=false"])
+            .args(["-c", "core.editor=true", "-c", "rebase.autoStash=false", "-c", "pull.rebase=false", "-c", "protocol.file.allow=always"])
             .args(args)
             .env("GIT_SEQUENCE_EDITOR", "true")
             .output()
-            .unwrap();
-        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            .unwrap()
     }
 
     /// Grava `file` na worktree e faz o commit.

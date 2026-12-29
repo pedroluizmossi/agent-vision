@@ -45,6 +45,17 @@ pub(super) fn init_search(conn: &Connection) -> anyhow::Result<()> {
     if !migrated {
         tx.execute_batch("DROP TRIGGER IF EXISTS search_event_insert")?;
     }
+    // O texto da tarefa muda pouco e ela é gravada a toda hora: apagar a linha antiga varre o FTS inteiro, então só quando o
+    // texto muda. O gatilho de um banco de antes desta condição é trocado uma vez.
+    let old_text = TASK_TEXT.replace("NEW.", "OLD.");
+    let changed = format!("({TASK_TEXT}) IS NOT ({old_text})");
+    let conditional: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'search_task_update' AND instr(sql, ?1) > 0)",
+        [&changed], |row| row.get(0),
+    )?;
+    if !conditional {
+        tx.execute_batch("DROP TRIGGER IF EXISTS search_task_update")?;
+    }
     tx.execute_batch(&format!(
         "CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
              task_id UNINDEXED, seq UNINDEXED, kind UNINDEXED, text,
@@ -53,7 +64,7 @@ pub(super) fn init_search(conn: &Connection) -> anyhow::Result<()> {
          CREATE TRIGGER IF NOT EXISTS search_task_insert AFTER INSERT ON tasks BEGIN
              INSERT INTO search (task_id, seq, kind, text) VALUES (NEW.id, 0, 'task', {TASK_TEXT});
          END;
-         CREATE TRIGGER IF NOT EXISTS search_task_update AFTER UPDATE OF data ON tasks BEGIN
+         CREATE TRIGGER IF NOT EXISTS search_task_update AFTER UPDATE OF data ON tasks WHEN {changed} BEGIN
              DELETE FROM search WHERE task_id = OLD.id AND seq = 0;
              INSERT INTO search (task_id, seq, kind, text) VALUES (NEW.id, 0, 'task', {TASK_TEXT});
          END;
@@ -113,13 +124,24 @@ impl Store {
             return Ok(Vec::new());
         };
         let conn = self.read();
+        // Os melhores trechos de cada tarefa, antes do limite: uma conversa que repete o termo não esconde as outras.
         let mut sql = String::from(
-            "SELECT s.task_id, s.seq, s.kind, snippet(search, 3, ?2, ?3, '…', 16), t.data
-             FROM search s JOIN tasks t ON t.id = s.task_id WHERE search MATCH ?1",
+            "WITH hits AS MATERIALIZED (
+                 SELECT s.rowid AS hit, s.task_id, s.rank AS score FROM search s JOIN tasks t ON t.id = s.task_id WHERE search MATCH ?1",
         );
-        let mut args = vec![Value::from(query), MARK_START.to_string().into(), MARK_END.to_string().into()];
+        let mut args = vec![Value::from(query)];
         scope.push_where(&mut sql, &mut args, false);
-        sql.push_str(" ORDER BY rank LIMIT 500");
+        sql.push_str(
+            "), best AS MATERIALIZED (
+                 SELECT hit, score FROM (
+                     SELECT hit, score, ROW_NUMBER() OVER (PARTITION BY task_id ORDER BY score, hit) AS n FROM hits
+                 ) WHERE n <= 3 ORDER BY score, hit LIMIT 500
+             )
+             SELECT s.task_id, s.seq, s.kind, snippet(search, 3, ?, ?, '…', 16), t.data
+             FROM best CROSS JOIN search s ON s.rowid = best.hit JOIN tasks t ON t.id = s.task_id
+             WHERE search MATCH ?1 ORDER BY best.score, best.hit",
+        );
+        args.extend([Value::from(MARK_START.to_string()), MARK_END.to_string().into()]);
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map(
             params_from_iter(args),

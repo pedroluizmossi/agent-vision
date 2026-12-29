@@ -96,13 +96,20 @@ O merge **não mexe em nada** quando:
 - o projeto está com o `HEAD` destacado (faça checkout de uma branch antes);
 - há conflito entre a branch da tarefa e a do projeto (a mensagem lista os arquivos; peça ao agent para
   atualizar a branch, continuando a conversa, ou resolva pelo terminal);
-- o projeto tem mudanças locais em arquivos que a tarefa alterou (faça commit ou guarde-as antes).
+- o projeto tem mudanças locais em arquivos que a tarefa alterou (faça commit ou guarde-as antes);
+- o agent parou com um conflito não resolvido ou um rebase pela metade na worktree (peça a ele para terminar ou desfazer).
+  Um `git merge` já resolvido, só sem o commit, entra normalmente;
+- um submódulo inicializado na worktree tem mudanças sem commit, ou um commit que nenhuma branch do remoto dele tem: o
+  repositório do submódulo sai junto com a worktree, e esse trabalho se perderia. Faça o commit e o push dentro dele.
+
+Descartar funciona em todos esses casos.
 
 Só uma tarefa parada pode ser mesclada ou descartada, e sem revisor rodando na worktree dela: enquanto a
 revisão (a automática ou a pedida com `review`) estiver na fila ou rodando, mesclar e descartar são recusados com
 "um revisor ainda roda nesta worktree"; espere ela terminar ou cancele-a. Apagar a tarefa, que leva a worktree
 junto, é recusado do mesmo jeito, e uma revisão não abre numa worktree que está sendo mesclada, descartada ou
-publicada. O mesmo vale enquanto um passo de workflow trabalha nela. Depois de mesclar ou descartar, a
+publicada. O mesmo vale enquanto um passo de workflow ou outra conversa (um ramo dela, uma subtarefa que você
+retomou) trabalha nela. Depois de mesclar ou descartar, a
 worktree deixa de existir e a conversa não pode ser retomada; reenvie como tarefa nova.
 
 Antes de remover a pasta, o daemon fecha as sessões paradas que ainda estão nela, a da tarefa e as de quem a
