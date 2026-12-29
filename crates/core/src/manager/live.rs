@@ -67,7 +67,7 @@ use std::time::Duration;
 
 use tokio::io::AsyncWriteExt;
 use tokio::process::{ChildStderr, ChildStdin, ChildStdout, Command};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -151,8 +151,6 @@ enum Cmd {
     Detach(mpsc::UnboundedReceiver<Out>, u64),
     /// Uma linha para o stdin (a mensagem de um turno).
     Write(String),
-    /// Espera o sinal `ready` da CLI (Oh My Pi `--mode rpc`).
-    AwaitReady(oneshot::Sender<Result<(), String>>),
     /// Escreve uma linha JSON-RPC e espera a resposta com `request_id` (Codex `app-server`).
     RawRequest(String, String, oneshot::Sender<Result<(), String>>),
     /// Um pedido que não é turno (`adapters::ops`), montado com o id que o dono der. É o único cujo payload sai do
@@ -252,6 +250,20 @@ pub(super) struct LiveHandle {
     token: Option<String>,
     /// Os comandos rodando no processo e a saída deles.
     running: adapters::running::Running,
+    ready: watch::Receiver<Ready>,
+}
+
+/// O sinal `ready` da CLI (Oh My Pi e a ponte do Antigravity), ou por que ela não abriu. Fica guardado: a CLI pode avisar, e
+/// até sair, antes de alguém esperar por ele.
+type Ready = Option<Result<(), String>>;
+
+/// Espera o sinal até `wait`.
+async fn ready_within(mut ready: watch::Receiver<Ready>, wait: Duration) -> Result<(), String> {
+    match tokio::time::timeout(wait, ready.wait_for(Option::is_some)).await {
+        Ok(Ok(outcome)) => outcome.clone().unwrap_or(Ok(())),
+        Ok(Err(_)) => Err("o processo saiu antes de ficar pronto".into()),
+        Err(_) => Err(format!("sem sinal ready em {} s", wait.as_secs())),
+    }
 }
 
 impl LiveHandle {
@@ -352,17 +364,6 @@ impl LiveHandle {
             Ok(Ok(outcome)) => outcome,
             Ok(Err(_)) => Err("o processo saiu antes de responder".into()),
             Err(_) => Err(format!("sem resposta em {} s", wait.as_secs())),
-        }
-    }
-
-    /// Espera o quadro `ready` da CLI até `wait` (Oh My Pi `--mode rpc`).
-    async fn await_ready(&self, wait: Duration) -> Result<(), String> {
-        let (tx, rx) = oneshot::channel();
-        self.cmd.send(Cmd::AwaitReady(tx)).map_err(|_| "o processo já tinha fechado".to_owned())?;
-        match tokio::time::timeout(wait, rx).await {
-            Ok(Ok(outcome)) => outcome,
-            Ok(Err(_)) => Err("o processo saiu antes de ficar pronto".into()),
-            Err(_) => Err(format!("sem sinal ready em {} s", wait.as_secs())),
         }
     }
 
@@ -954,6 +955,7 @@ impl Manager {
         let turn_id = Arc::new(std::sync::Mutex::new(None));
         let commands = Arc::new(std::sync::Mutex::new(Vec::new()));
         let state = ParseState::default();
+        let (ready_tx, ready_rx) = watch::channel(None);
         let (handle, replaced) = {
             let mut map = self.live_map();
             map.serial += 1;
@@ -969,6 +971,7 @@ impl Manager {
                 commands: commands.clone(),
                 token,
                 running: state.running.clone(),
+                ready: ready_rx,
             };
             // Ocupado pelo turno que abre, com o número [`OPEN_CLAIM`].
             let replaced = map.entries.insert(id, Entry { handle: handle.clone(), busy: true, claim: OPEN_CLAIM, idle_since: Instant::now() });
@@ -995,8 +998,7 @@ impl Manager {
             pending: HashMap::new(),
             queries: HashMap::new(),
             watches: HashMap::new(),
-            ready: false,
-            ready_waiter: None,
+            ready: ready_tx,
             ask,
             asks: Vec::new(),
             permission_timeout: Duration::from_secs(self.limits().permission_timeout_secs),
@@ -1024,8 +1026,8 @@ impl Manager {
         }
         let handshake = match agent {
             AgentKind::ClaudeCode => handle.control(Control::Initialize, INIT_TIMEOUT).await.map_err(|r| format!("o initialize falhou: {r}")),
-            AgentKind::Agy => handle.await_ready(INIT_TIMEOUT).await.map_err(|r| format!("o hub do Antigravity não abriu: {r}")),
-            AgentKind::Omp => handle.await_ready(INIT_TIMEOUT).await.map(|()| {
+            AgentKind::Agy => ready_within(handle.ready.clone(), INIT_TIMEOUT).await.map_err(|r| format!("o hub do Antigravity não abriu: {r}")),
+            AgentKind::Omp => ready_within(handle.ready.clone(), INIT_TIMEOUT).await.map(|()| {
                 let _ = handle.write(adapters::omp::live_get_state("av-state"));
             }).map_err(|r| format!("o handshake RPC falhou: {r}")),
             AgentKind::Codex => {
@@ -1268,9 +1270,7 @@ struct Actor {
     queries: HashMap<String, oneshot::Sender<Result<serde_json::Value, String>>>,
     /// Quem recebe os avisos de outra thread ([`Cmd::Watch`]).
     watches: HashMap<String, mpsc::UnboundedSender<serde_json::Value>>,
-    /// A CLI já emitiu `ready` (Oh My Pi `--mode rpc`).
-    ready: bool,
-    ready_waiter: Option<oneshot::Sender<Result<(), String>>>,
+    ready: watch::Sender<Ready>,
     /// O processo foi aberto com `--permission-prompt-tool stdio`: as perguntas esperam o usuário.
     ask: bool,
     /// Os pedidos de permissão abertos, na ordem em que chegaram. Só aqui: não sobrevivem ao processo.
@@ -1306,7 +1306,7 @@ fn refuse_closing(cmd: Cmd) {
                 "o processo da tarefa está fechando; o pedido de permissão {request_id} não está mais aberto"
             ))));
         }
-        Cmd::Control(_, Some(reply)) | Cmd::AwaitReady(reply) | Cmd::RawRequest(_, _, reply) | Cmd::StopCommands(reply) => {
+        Cmd::Control(_, Some(reply)) | Cmd::RawRequest(_, _, reply) | Cmd::StopCommands(reply) => {
             let _ = reply.send(Err("o processo está fechando".into()));
         }
         Cmd::Query(_, reply) => {
@@ -1475,13 +1475,6 @@ impl Actor {
             }
             Cmd::Write(line) => {
                 self.write(&line).await;
-            }
-            Cmd::AwaitReady(reply) => {
-                if self.ready {
-                    let _ = reply.send(Ok(()));
-                } else {
-                    self.ready_waiter = Some(reply);
-                }
             }
             Cmd::RawRequest(id, line, reply) => {
                 if self.write(&line).await {
@@ -1693,10 +1686,7 @@ impl Actor {
             // O payload fica aqui: a resposta do `initialize` traz a conta.
             Some(Frame::Response { request_id, outcome }) => {
                 if matches!(self.agent, AgentKind::Omp | AgentKind::Agy) && request_id == "ready" {
-                    self.ready = outcome.is_ok();
-                    if let Some(waiter) = self.ready_waiter.take() {
-                        let _ = waiter.send(outcome.map(|_| ()).map_err(|e| e.message));
-                    }
+                    self.ready.send_replace(Some(outcome.map(|_| ()).map_err(|e| e.message)));
                 } else if let Some(reply) = self.pending.remove(&request_id).flatten() {
                     let _ = reply.send(outcome.map(|_| ()).map_err(|e| e.message));
                 }
@@ -1940,6 +1930,18 @@ mod tests {
   printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{}}}\n' "$rid"
   case "$line" in *end_session*) exit 0 ;; esac
 done"#;
+
+    /// A ponte do Antigravity diz por que não abriu e sai logo: o motivo não pode depender de quem chega primeiro.
+    #[tokio::test]
+    async fn motivo_de_nao_abrir_vale_mesmo_se_a_cli_saiu_antes_da_espera() {
+        let (tx, rx) = watch::channel(None);
+        tx.send_replace(Some(Err("versão antiga".to_owned())));
+        drop(tx);
+        assert_eq!(ready_within(rx, Duration::from_secs(5)).await, Err("versão antiga".to_owned()));
+        let (tx, rx) = watch::channel(None);
+        drop(tx);
+        assert_eq!(ready_within(rx, Duration::from_secs(5)).await, Err("o processo saiu antes de ficar pronto".to_owned()));
+    }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn resposta_com_o_processo_fechando_e_recusada_na_hora() {
