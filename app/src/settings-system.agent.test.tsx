@@ -101,7 +101,7 @@ test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores p
   expect(await value("Versão")).toBe("0.1.0");
   expect(await value("No ar há")).toBe("2 h");
   expect(await value("Tarefas ativas")).toBe("2 rodando, 1 na fila3 processos de CLI");
-  expect(await value("Memória e CPU")).toBe("130 MB · CPU 0,4%");
+  expect(await value("Memória e CPU do daemon")).toBe("130 MB · CPU 0,4%");
   expect(within(dialog).getByText(/^Atualizado às/)).toBeTruthy();
 
   // "Atenção": a CLI com caminho inválido diz o caminho configurado; o grupo dela abre sozinho.

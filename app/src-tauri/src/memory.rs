@@ -248,8 +248,10 @@ mod linux {
         {
             return BucketKind::Gpu;
         }
+        // No app, o renderer sai do zygote e segue com `--type=zygote` na linha de comando: quem o denuncia é a thread
+        // `Compositor`, que só ele tem (a da GPU é a `VizCompositorTh`, e a do processo principal, `CompositorTileW`).
         if cmdline.contains("--type=renderer")
-            || threads.iter().any(|t| matches!(t.as_str(), "CrRendererMain" | "V8 DefaultWorke"))
+            || threads.iter().any(|t| matches!(t.as_str(), "Compositor" | "CrRendererMain" | "V8 DefaultWorke"))
         {
             return BucketKind::Renderer;
         }
@@ -328,6 +330,12 @@ mod tests {
         assert_eq!(linux::parse_ppid("1234 (agent-vision (app)) S 42 1 1"), Some(42));
         assert_eq!(linux::classify("--type=zygote", &["VizCompositorTh".into()]), BucketKind::Gpu);
         assert_eq!(linux::classify("--type=zygote", &["CrRendererMain".into()]), BucketKind::Renderer);
+        // As threads do renderer no app em execução, que não tem nenhuma das duas de cima.
+        let threads = |names: &str| names.split(' ').map(String::from).collect::<Vec<_>>();
+        let renderer = threads("agent-vision-ap Chrome_ChildIOT Compositor HangWatcher MemoryInfra PerfettoTrace ThreadPoolForeg");
+        assert_eq!(linux::classify("--type=zygote", &renderer), BucketKind::Renderer);
+        assert_eq!(linux::classify("--type=zygote", &threads("agent-vision-ap Chrome_ChildIOT VizCompositorTh")), BucketKind::Gpu);
         assert_eq!(linux::classify("--type=zygote", &["NetworkService".into()]), BucketKind::Helper);
+        assert_eq!(linux::classify("--type=zygote", &["agent-vision-ap".into()]), BucketKind::Helper);
     }
 }

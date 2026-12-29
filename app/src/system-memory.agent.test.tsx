@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { SystemOverview } from "@/components/settings/system/SystemOverview";
 import type { SystemInfo } from "@/api";
@@ -33,6 +33,16 @@ describe("SystemOverview — detalhamento de memória do app desktop", () => {
     expect(screen.queryByRole("button", { name: /Detalhes do app|App details/i })).toBeNull();
   });
 
+  test("com o daemon separado, o título do card diz que a medida é dele", async () => {
+    renderOverview();
+    expect(screen.getByText(/^(Memória e CPU do daemon|Daemon memory and CPU)$/)).toBeTruthy();
+    cleanup();
+    const invoke = vi.fn(async (cmd: string) => cmd === "daemon_embedded");
+    (window as Window & { __TAURI__?: unknown }).__TAURI__ = { core: { invoke } };
+    renderOverview();
+    expect(await screen.findByText(/^(Memória e CPU|Memory and CPU)$/)).toBeTruthy();
+  });
+
   test("expande o detalhamento por papel de processo ao clicar em Detalhes do app", async () => {
     const mb = 1_000_000;
     const breakdown: AppMemoryBreakdown = {
@@ -56,7 +66,7 @@ describe("SystemOverview — detalhamento de memória do app desktop", () => {
 
     renderOverview();
     const toggle = screen.getByRole("button", { name: /Detalhes do app|App details/i });
-    expect(invoke).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalledWith("app_memory_breakdown");
 
     fireEvent.click(toggle);
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("app_memory_breakdown"));

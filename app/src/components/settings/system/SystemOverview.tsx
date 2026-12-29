@@ -6,7 +6,7 @@ import { Button } from "@ui-sdk/react/button";
 import type { DaemonHealth, SystemInfo } from "@/api";
 import { cx } from "@/lib/cx";
 import { bytes, count, span, timeOfDay } from "@/lib/format";
-import { appMemoryBreakdown, tauri, type AppMemoryBreakdown, type MemoryBucket } from "@/lib/tauri";
+import { appMemoryBreakdown, tauri, useDaemonEmbedded, type AppMemoryBreakdown, type MemoryBucket } from "@/lib/tauri";
 import type { Connection, Problem } from "@/lib/system-diagnostics";
 
 const DOT: Record<Connection["state"], string> = {
@@ -36,6 +36,8 @@ export function SystemOverview({ connection, info, health, usage, checking, onRe
   const titleId = useId();
   const [memoryOpen, setMemoryOpen] = useState(defaultMemoryOpen);
   const desktop = !!tauri();
+  // Com o daemon separado, a medida do card não inclui o app, e o título diz isso.
+  const embedded = useDaemonEmbedded();
   const memory = useQuery({
     queryKey: ["app-memory-breakdown"],
     queryFn: appMemoryBreakdown,
@@ -84,7 +86,7 @@ export function SystemOverview({ connection, info, health, usage, checking, onRe
             </Tile>
           )}
           {usage.length > 0 && (
-            <Tile id="usage" label={t("settings.system.usage")}>
+            <Tile id="usage" label={t(embedded ? "settings.system.usage" : "settings.system.usageDaemon")}>
               <span>{usage.join(" · ")}</span>
               {desktop && (
                 <button
