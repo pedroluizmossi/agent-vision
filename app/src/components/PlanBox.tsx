@@ -1,7 +1,7 @@
 // O plano que o agent mantém enquanto trabalha (ADR 0030), acima do campo da conversa.
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CheckCircle2Icon, ChevronRightIcon, CircleIcon, ListChecksIcon, LoaderCircleIcon, XIcon } from "lucide-react";
+import { CheckCircle2Icon, ChevronRightIcon, CircleDotIcon, CircleIcon, ListChecksIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { toast } from "@ui-sdk/react/toast";
@@ -11,7 +11,8 @@ import { useAnnotateTask } from "@/lib/daemon";
 import type { AgentPlan } from "@/lib/plan";
 
 /**
- * Os passos com o que já foi feito; a linha fechada diz quantos e o passo de agora. O plano encerrado (`ended`) recolhe e
+ * Os passos com o que já foi feito; a linha fechada diz quantos e o passo de agora. Nada gira: o plano é progresso, e quem diz
+ * que o agent trabalha é a conversa. O plano encerrado (`ended`) recolhe e
  * só diz quantos o agent marcou: o app não sabe se os outros foram feitos.
  */
 export function PlanBox({ plan, running, task, onDismissed }: { plan: AgentPlan; running: boolean; task: Pick<Task, "id">; onDismissed?: () => void }) {
@@ -44,7 +45,7 @@ export function PlanBox({ plan, running, task, onDismissed }: { plan: AgentPlan;
           <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
           <ListChecksIcon aria-hidden className="size-3.5 shrink-0" />
           <span className={cx("font-medium", !ended && "text-fg/80")}>{t(ended ? "plan.ended" : "plan.title", { done, total: items.length })}</span>
-          {now && <span className="min-w-0 truncate">· {now.text}</span>}
+          {now && !open && <span className="min-w-0 truncate">· {now.text}</span>}
         </CollapsibleTrigger>
         {!running && (
           <Button
@@ -67,7 +68,7 @@ export function PlanBox({ plan, running, task, onDismissed }: { plan: AgentPlan;
                 {status === "completed" ? (
                   <CheckCircle2Icon aria-hidden className="text-completed mt-0.5 size-4 shrink-0" />
                 ) : status === "in_progress" ? (
-                  <LoaderCircleIcon aria-hidden className={cx("text-running mt-0.5 size-4 shrink-0", running && "animate-spin motion-reduce:animate-none")} />
+                  <CircleDotIcon aria-hidden className="text-running mt-0.5 size-4 shrink-0" />
                 ) : (
                   <CircleIcon aria-hidden className="text-muted-fg mt-0.5 size-4 shrink-0" />
                 )}

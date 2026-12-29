@@ -302,7 +302,8 @@ function WorkGroup({ items, live, titles }: { items: WorkItem[]; live: boolean; 
       onOpenChange={setManual}
       head={
         <>
-          {live || calls.some((call) => call.pending) ? <Spinner /> : <WrenchIcon aria-hidden />}
+          {/* Sem chamada pendente, quem diz que o turno segue é o "Trabalhando…" abaixo do bloco. */}
+          {calls.some((call) => call.pending) ? <Spinner /> : <WrenchIcon aria-hidden />}
           <span className={cx("text-fg/80 truncate font-medium", detail && !title ? "min-w-0 shrink-0 max-w-[60%]" : "min-w-0")} title={title}>
             {title ?? summary(calls)}
           </span>

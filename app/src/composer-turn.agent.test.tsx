@@ -279,10 +279,33 @@ test("o plano do agent fica acima do campo, com o passo de agora na linha fechad
   setup(base, planned);
   renderTask(base);
   const trigger = await screen.findByRole("button", { name: /Plano · 0 de 2 feitos/ });
-  expect(trigger.textContent).toContain("Rodar os testes");
   const list = screen.getByRole("list", { name: "Plano do agent" });
   expect(within(list).getByText("Fazendo agora:")).toBeTruthy();
   expect(within(list).getByText("Corrigir o que falhar")).toBeTruthy();
+  // Aberto, o passo de agora aparece só na lista, e parado: quem gira é a conversa.
+  expect(trigger.textContent).not.toContain("Rodar os testes");
+  expect(within(list).getByText("Rodar os testes")).toBeTruthy();
+  expect(list.querySelector(".animate-spin")).toBeNull();
+  fireEvent.click(trigger);
+  await waitFor(() => expect(trigger.textContent).toContain("Rodar os testes"));
+});
+
+test("só um sinal de trabalho por vez: a ferramenta que roda ou, entre uma e outra, o Trabalhando…", async () => {
+  const call = (id: string, done: boolean) => [
+    { type: "tool_call", id, name: "Read", input: { file_path: `/p/${id}.ts` } },
+    ...(done ? [{ type: "tool_result", id, output: "ok", is_error: false }] : []),
+  ];
+  const log = (...items: object[]) => items.map((e, i) => ({ ...e, task_id: base.id, seq: i + 1, ts }) as TaskEvent);
+  const spinning = () => screen.getByRole("button", { name: /^Leu 2 arquivos|^Usou/ }).querySelector(".animate-spin");
+  for (const pending of [true, false]) {
+    setup(base, log({ type: "user_message", text: "leia" }, ...call("a", true), ...call("b", !pending)));
+    renderTask(base);
+    await screen.findByRole("button", { name: /^Leu 2 arquivos|^Usou/ });
+    expect(spinning() !== null).toBe(pending);
+    expect(screen.queryAllByText("Trabalhando…")).toHaveLength(pending ? 0 : 1);
+    if (!pending) expect(screen.getByText("Trabalhando…").closest("[role=status]")).toBeTruthy();
+    cleanup();
+  }
 });
 
 test("a / no campo vazio abre os comandos da CLI e Alt+M troca o modo da próxima mensagem", async () => {

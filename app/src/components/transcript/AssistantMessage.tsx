@@ -226,7 +226,10 @@ export const AssistantMessage = memo(function AssistantMessage({
     };
   };
   const items = drawn.filter((item) => !spawns.has(parents[item.key] ?? "") && !movedWork(item.key, parents)).map(draw);
-  const hasPendingTool = running && message.parts.some((p) => p.type === "tool-call" && !results.has(p.id));
+  // Só a chamada que a tela mostra rodando dispensa o "Trabalhando…": a de um subagente com a própria tela não está aqui, e a
+  // mensagem a outro agent não tem sinal de andamento.
+  const hasPendingTool = running && message.parts.some((p) => p.type === "tool-call" && !results.has(p.id)
+    && !movedWork(p.id, parents) && agentToolCall(p.name, p.input)?.kind !== "send");
   const showWorking = running && !turn?.outcome && !liveText && !hasPendingTool && !hasOpenPermission(message);
 
   return (
