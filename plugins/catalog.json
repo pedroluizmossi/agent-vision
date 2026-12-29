@@ -2,6 +2,82 @@
   "version": 1,
   "plugins": [
     {
+      "id": "excalidraw",
+      "name": "Excalidraw",
+      "version": "0.1.0",
+      "api": 1,
+      "description": "Quadros visuais compatíveis com .excalidraw editáveis por você e pelos agents via MCP Apps.",
+      "publisher": "agent-vision",
+      "category": "productivity",
+      "runtime": "TypeScript (Node.js)",
+      "license": "MIT",
+      "tags": [
+        "excalidraw",
+        "diagram",
+        "whiteboard",
+        "mcp-apps"
+      ],
+      "path": "plugins/excalidraw",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "22579706bb4b6f488e6b735552ad5f1b4d73136bbde158e2a75e35b4cefd7998",
+          "executable": false
+        },
+        {
+          "path": "README.md",
+          "sha256": "3e88e3346592a8300a68b0e347cca1e07d8992e80931e64bbd3fa284751208dd",
+          "executable": false
+        },
+        {
+          "path": "av-plugin-sdk.ts",
+          "sha256": "427d598a2e087db652b56a0007de5bbc98ee8709d95fe1db2fc72165ceaf7948",
+          "executable": false
+        },
+        {
+          "path": "main.ts",
+          "sha256": "d8c827acffca889fc1ceb7b15a4e479a6a38ddd278c949c3dbaf8b817a36b337",
+          "executable": false
+        },
+        {
+          "path": "package.json",
+          "sha256": "72da5ebd61525827553eb9f303eefa60e868ac30a29582bb0952134841748481",
+          "executable": false
+        },
+        {
+          "path": "plugin.toml",
+          "sha256": "0e38154c23f4ab7de412ecdb857e32ba673787833a0d74a4735ec14bfbd87ccf",
+          "executable": false
+        },
+        {
+          "path": "settings.schema.json",
+          "sha256": "cacbc9d54aafee2fa86e643ef004ed6673ea0ff88b600d823b73535cd658665b",
+          "executable": false
+        },
+        {
+          "path": "store.ts",
+          "sha256": "5b2efc2d4f795e2921050069aacce9afb358691ad2036bd9c441734a4a42c95e",
+          "executable": false
+        },
+        {
+          "path": "tools.ts",
+          "sha256": "4d651d00bffbff5b32f2cbd73eb0c4d2fc3f06fca7122edaf7110d4b9c72a1f7",
+          "executable": false
+        },
+        {
+          "path": "ui/board.html",
+          "sha256": "431e37ede9c6d4cdc402c8913ed7cd9b9332cf3e77cce9c0b9f8426a3a16a655",
+          "executable": false
+        }
+      ],
+      "previous": [
+        "sha256:d1817f0f4b45dc8f919bc60352d4b99f028fc19a678dc906dcac79004951f009",
+        "sha256:9ef599b9d292894b49981f2f492f280a23e94b3b4237179ebe5e4594f12a60ad",
+        "sha256:8211043af2b5d0b7a3fc77f8ee68c47135c7d61cd628460cfcd7cd9ae1c26d63",
+        "sha256:7baeb28a97fff41dbc9095e9c18f04db5789ec71d845af78e005760f68c7fc8b"
+      ]
+    },
+    {
       "id": "todo",
       "name": "My TODO",
       "version": "0.3.0",
@@ -30,7 +106,7 @@
         },
         {
           "path": "av-plugin-sdk.ts",
-          "sha256": "83a764fa11010734dbd2f0cfcf0f8081591f0f144b41710a7fdf6b6281113649",
+          "sha256": "427d598a2e087db652b56a0007de5bbc98ee8709d95fe1db2fc72165ceaf7948",
           "executable": false
         },
         {
@@ -80,7 +156,8 @@
         "sha256:0892cd6682c4572ed6478e15559bfbee906f4a464e43a62da50215e0d46bab37",
         "sha256:1bf0f9d92a152b349a1ca2f32383fcbd7744c06475474ddeb8534c4b3abb2f5a",
         "sha256:6a1110292ff80368def3fdb60d6cbe11a1a62e5d0625a4a7e983ba5cac8ae4ae",
-        "sha256:8bfb191995226040ff2081c772c6604a6e67a007b9139220577912347fe471d9"
+        "sha256:8bfb191995226040ff2081c772c6604a6e67a007b9139220577912347fe471d9",
+        "sha256:c260cbc0011d1ccfc48a188e3a86b79a0e1aa4a6a9be915301998de1578eb208"
       ]
     }
   ],

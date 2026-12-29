@@ -1,7 +1,8 @@
-import { Fragment, memo, useContext, useRef } from "react";
+import { Fragment, createContext, lazy, memo, Suspense, useContext, useRef } from "react";
 import type { UIMessage } from "@tanstack/ai";
 import { useTranslation } from "react-i18next";
-import { AlertTriangleIcon, BrainIcon, CheckCircle2Icon, LoaderCircleIcon, XCircleIcon } from "lucide-react";
+import { AlertTriangleIcon, BrainIcon, CheckCircle2Icon, LoaderCircleIcon, PanelRightOpenIcon, XCircleIcon } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
 import { agentToolCall } from "@/lib/agent-messages";
 import { useMovedWork } from "@/components/SubagentScope";
 import { cx } from "@/lib/cx";
@@ -20,7 +21,14 @@ import { isEditPreview, ToolEdit } from "@/components/EditPreview";
 import { ProposalFolder, ServiceProposal } from "@/components/ServiceProposal";
 import { toolPreview } from "@/lib/permissions";
 import { panelsAsText } from "@/lib/agent-panel-text";
+import { inlineMcpAppOf, openMcpAppInSidePanel } from "@/lib/mcp-apps";
+import { useTaskTools } from "@/lib/connections";
 import { type AgentLink, MessageTime, type TaskResult, type ToolCall, type ToolResult } from "./transcript-parts";
+
+/** Última chamada concluída de cada `dedupeKey` em toda a conversa (fornecida pelo `Transcript`). */
+export const LatestMcpApps = createContext<ReadonlyMap<string, string> | null>(null);
+
+const McpAppHost = lazy(() => import("@/components/mcp-apps/McpAppHost"));
 import { NewDivider, NoticeRow, TechnicalRow } from "./rows";
 import { ResultCard, TextPart } from "./ResultCard";
 import { SentMessage, SpawnActivity } from "./AgentMessages";
@@ -59,7 +67,9 @@ export const AssistantMessage = memo(function AssistantMessage({
   taskId?: string;
 }) {
   const { t } = useTranslation();
-  const { toolImages: imagesAt, toolDiffs: diffsAt } = useUserSettings();
+  const { toolImages: imagesAt, toolDiffs: diffsAt, mcpApps } = useUserSettings();
+  const taskTools = useTaskTools(taskId ?? "", Boolean(taskId && mcpApps));
+  const latestInChat = useContext(LatestMcpApps);
   const folder = useContext(ProposalFolder);
   const movedWork = useMovedWork();
   const results = new Map<string, ToolResult>();
@@ -67,6 +77,20 @@ export const AssistantMessage = memo(function AssistantMessage({
   const calls = new Set(
     message.parts.filter((p): p is ToolCall => p.type === "tool-call").map((p) => p.id),
   );
+  // Deduplica MCP Apps na mesma mensagem: se o agent criou e depois atualizou o mesmo quadro várias vezes,
+  // renderiza o iframe apenas uma vez, na última chamada concluída daquela instância.
+  const inlineAppsByCallId = new Map<string, NonNullable<ReturnType<typeof inlineMcpAppOf>>>();
+  if (mcpApps) {
+    const lastByKey = new Map<string, { callId: string; app: NonNullable<ReturnType<typeof inlineMcpAppOf>> }>();
+    for (const p of message.parts) {
+      if (p.type !== "tool-call") continue;
+      const done = results.get(p.id);
+      if (done?.state !== "complete") continue;
+      const app = inlineMcpAppOf(p.name, done.content, taskTools.data?.tools);
+      if (app) lastByKey.set(app.dedupeKey, { callId: p.id, app });
+    }
+    for (const { callId, app } of lastByKey.values()) inlineAppsByCallId.set(callId, app);
+  }
   const turn = turnOf(message);
   const {
     streaming, parents = {}, fullChars = {}, toolImages = {}, permissions = [], notices = [], scripts = {}, scriptTitles, patches = {}, spans = {},
@@ -100,6 +124,45 @@ export const AssistantMessage = memo(function AssistantMessage({
     const done = results.get(id);
     const proposal = call && (taskId || folder) && isServiceProposal(call.name, call.input) && done?.state === "complete" ? proposalOf(typeof done.content === "string" ? done.content : undefined) : null;
     if (proposal) return <ServiceProposal key={`proposal-${key}`} proposal={proposal} taskId={taskId} cwd={folder} />;
+    const inlineApp = call ? inlineAppsByCallId.get(call.id) : undefined;
+    if (call && inlineApp) {
+      const latestCallId = latestInChat?.get(inlineApp.dedupeKey);
+      if (latestCallId && latestCallId !== call.id) {
+        return (
+          <div
+            key={`mcp-app-compact-${call.id}`}
+            className="border-line bg-muted/30 flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs"
+          >
+            <span className="min-w-0 truncate font-medium">
+              {inlineApp.title || inlineApp.uri}
+              <span className="text-muted-fg ml-2 font-normal">· {t("plugins.mcpApp.updatedBelow")}</span>
+            </span>
+            {inlineApp.kind === "plugin" && (
+              <Button
+                className="shrink-0"
+                onClick={() => openMcpAppInSidePanel(inlineApp.sourceId, inlineApp.toolResult)}
+              >
+                <PanelRightOpenIcon aria-hidden className="mr-1.5 size-3.5" />
+                {t("plugins.mcpApp.openInSidePanel")}
+              </Button>
+            )}
+          </div>
+        );
+      }
+      return (
+        <Suspense key={`mcp-app-${inlineApp.dedupeKey}`} fallback={null}>
+          <McpAppHost
+            kind={inlineApp.kind}
+            sourceId={inlineApp.sourceId}
+            uri={inlineApp.uri}
+            title={inlineApp.title}
+            height={520}
+            toolInput={call.input && typeof call.input === "object" ? (call.input as Record<string, unknown>) : undefined}
+            toolResult={inlineApp.toolResult}
+          />
+        </Suspense>
+      );
+    }
     return edit && shown ? <Fragment key={`outside-${key}`}>{edit}{shown}</Fragment> : edit ?? shown;
   };
   // O pedido de permissão fica no lugar da chamada que o pediu; sem ela na mensagem, onde chegou.
@@ -230,7 +293,8 @@ export const AssistantMessage = memo(function AssistantMessage({
   // mensagem a outro agent não tem sinal de andamento.
   const hasPendingTool = running && message.parts.some((p) => p.type === "tool-call" && !results.has(p.id)
     && !movedWork(p.id, parents) && agentToolCall(p.name, p.input)?.kind !== "send");
-  const showWorking = running && !turn?.outcome && !liveText && !hasPendingTool && !hasOpenPermission(message);
+  // O raciocínio sendo escrito ocupa o lugar do "Trabalhando…".
+  const showWorking = running && !turn?.outcome && !streaming && !hasPendingTool && !hasOpenPermission(message);
 
   return (
     <div className="group flex flex-col gap-2.5">
@@ -239,6 +303,16 @@ export const AssistantMessage = memo(function AssistantMessage({
         liveText && newPart === message.parts.length ? <NewDivider key="new" inside /> : null,
         liveText,
       ]}
+
+      {streaming?.thinking && (
+        <div className="text-muted-fg flex flex-col gap-1" aria-live="polite">
+          <span className="flex items-center gap-2 text-sm [&_svg]:size-4">
+            <BrainIcon aria-hidden className="animate-pulse motion-reduce:animate-none" />
+            {t("transcript.thinking")}
+          </span>
+          {level !== "normal" && <Markdown text={streaming.text} className="text-muted-fg" live />}
+        </div>
+      )}
 
       {showWorking && (
         <p role="status" className="text-muted-fg flex items-center gap-2 text-sm">
@@ -287,16 +361,6 @@ export const AssistantMessage = memo(function AssistantMessage({
         </div>
       )}
       {!turn?.outcome && <TurnChanges changes={changes} />}
-
-      {streaming?.thinking && (
-        <div className="text-muted-fg flex flex-col gap-1" aria-live="polite">
-          <span className="flex items-center gap-2 text-sm [&_svg]:size-4">
-            <BrainIcon aria-hidden className="animate-pulse motion-reduce:animate-none" />
-            {t("transcript.thinking")}
-          </span>
-          {level !== "normal" && <Markdown text={streaming.text} className="text-muted-fg" live />}
-        </div>
-      )}
 
       {(copyText || message.createdAt) && !streaming && (
         <div className="text-muted-fg flex items-center gap-2 opacity-70 transition-opacity group-hover:opacity-100 focus-within:opacity-100">

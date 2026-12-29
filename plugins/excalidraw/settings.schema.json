@@ -1,0 +1,15 @@
+{
+  "fields": [
+    {
+      "key": "default_roughness",
+      "label": "Traço desenhado à mão",
+      "type": "select",
+      "options": [
+        { "value": "0", "label": "Limpo (arquiteto)" },
+        { "value": "1", "label": "Desenhado à mão (artista)" }
+      ],
+      "default": "1",
+      "description": "Estilo padrão dos novos elementos criados no quadro ou pelos agents."
+    }
+  ]
+}

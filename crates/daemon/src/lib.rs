@@ -660,6 +660,7 @@ pub(crate) fn router_parts(
         .merge(routes::assistant::routes())
         .merge(routes::ws::routes())
         .merge(routes::jobs::routes())
+        .merge(routes::mcp_apps::routes())
         .merge(routes::panels::routes())
         .merge(routes::code::routes())
         .merge(routes::work::routes())
@@ -773,8 +774,8 @@ async fn guard(State(state): State<AppState>, mut req: Request, next: Next) -> R
     if matches!(req.extensions().get::<scopes::Caller>(), Some(scopes::Caller::Plugin { .. })) {
         return next.run(req).await;
     }
-    // A saúde e a página fixa da prévia (`routes/panels.rs`), que não tem nada do daemon.
-    let open = matches!(path, "/api/health" | "/api/preview-frame") && req.method() == Method::GET;
+    // A saúde e as páginas fixas dos iframes isolados (`routes/panels.rs` e `routes/mcp_apps.rs`), que não têm nada do daemon.
+    let open = matches!(path, "/api/health" | "/api/preview-frame" | "/api/mcp-app-frame") && req.method() == Method::GET;
     req.extensions_mut().remove::<scopes::Caller>();
     match caller_from(&state, req.headers()) {
         Some(caller) => {

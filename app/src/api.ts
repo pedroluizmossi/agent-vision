@@ -824,7 +824,7 @@ export interface CliLinks {
 /** `GET /tasks/{id}/tools`. */
 export interface ToolsReport {
   /** `loaded`: entra no contexto já na abertura; `null` sem saber qual CLI recebe. */
-  tools: { name: string; source: string; description?: string | null; bytes?: number; loaded?: boolean | null }[];
+  tools: { name: string; source: string; description?: string | null; bytes?: number; loaded?: boolean | null; ui_uri?: string | null }[];
   /** O peso de cada fonte em bytes, da maior para a menor. */
   sources?: { source: string; tools: number; bytes: number; loaded_bytes: number | null; instructions_bytes: number }[];
   skipped: { source: string; tool?: string; reason: string }[];
@@ -904,7 +904,8 @@ export type PluginBlock =
   | { type: "chart"; label: string; points: { label: string; value: number }[] }
   | { type: "table"; columns: string[]; rows: string[][] }
   | { type: "form"; id: string; label: string; inline?: boolean; inputs: PluginInput[] }
-  | { type: "button"; id: string; label: string };
+  | { type: "button"; id: string; label: string }
+  | { type: "mcp_app"; uri: string; title?: string; height?: number; full_bleed?: boolean };
 export interface PluginPanelData { badge?: number; text: string; fields: Record<string, string>; blocks?: PluginBlock[] }
 export interface PluginInteraction { id: string; values: Record<string, string> }
 /** Um grupo de contagens (tempos em microssegundos). `solo` e os que vêm depois são só dos pedidos atendidos sem outro ao mesmo tempo. */
@@ -1698,7 +1699,7 @@ export const api = {
   installOfficialPlugin: (id: string) => request<PluginInfo>(`/plugins/catalog/${encodeURIComponent(id)}/install`, { method: "POST" }),
   plugins: () => request<PluginInfo[]>("/plugins"),
   /** Liga com as permissões que o usuário viu; se o manifesto mudou nesse meio-tempo, o daemon recusa (409). */
-  enablePlugin: (id: string, approval: PluginPermissions & { windows_trusted?: boolean; command: string[]; digest?: string; actions?: string[] }) =>
+  enablePlugin: (id: string, approval: PluginPermissions & { windows_trusted?: boolean; command: string[]; digest?: string; actions?: string[]; tools_without_preset?: boolean }) =>
     request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/enable`, { method: "POST", body: JSON.stringify(approval) }),
   disablePlugin: (id: string) => request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/disable`, { method: "POST" }),
   restartPlugin: (id: string) => request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/restart`, { method: "POST" }),
@@ -2092,6 +2093,25 @@ export const api = {
   savePanels: (enabled: boolean) => request<{ enabled: boolean }>("/panels", { method: "PUT", body: JSON.stringify({ enabled }) }),
   /** A página isolada da prévia de um painel: fixa e sem credencial. */
   previewFrame: () => `${base()}/preview-frame`,
+  /** A casca isolada de MCP Apps: fixa, origem opaca e sem credencial. */
+  mcpAppFrame: () => `${base()}/mcp-app-frame`,
+  /** Lê um recurso `ui://` de um plugin ou conexão MCP. */
+  mcpAppResource: (kind: "plugin" | "connection", id: string, uri: string) =>
+    request<{ uri: string; mimeType: string; html: string }>(
+      `/mcp-apps/${kind}/${encodeURIComponent(id)}/resource?uri=${encodeURIComponent(uri)}`,
+    ),
+  /** Chama uma ferramenta MCP na mesma fonte (`plugin` ou `connection`) que serviu o MCP App. */
+  mcpAppCall: (
+    kind: "plugin" | "connection",
+    id: string,
+    tool: string,
+    args: Record<string, unknown>,
+    projectId?: string,
+  ) =>
+    request<Record<string, unknown>>(`/mcp-apps/${kind}/${encodeURIComponent(id)}/call`, {
+      method: "POST",
+      body: JSON.stringify({ tool, arguments: args, ...(projectId ? { project_id: projectId } : {}) }),
+    }),
   saveSubtaskLimits: (change: Partial<Record<keyof SubtaskLimits, number | null>>) =>
     request<SubtaskLimits>("/subtask-limits", { method: "PUT", body: JSON.stringify(change) }),
   saveResourceLimits: (settings: ResourceLimits) =>

@@ -50,13 +50,14 @@ export function useEnablePlugin() {
   return useMutation({
     // Na chave das operações: ligar com sucesso tira do cartão a recusa de um reiniciar ou desligar anterior.
     mutationKey: [...OP_KEY, "enable"],
-    mutationFn: ({ id, manifest, digest, actions = [], windowsTrusted }: { id: string; manifest: PluginManifest; windowsTrusted?: boolean; digest?: string; actions?: string[] }) =>
+    mutationFn: ({ id, manifest, digest, actions = [], toolsWithoutPreset, windowsTrusted }: { id: string; manifest: PluginManifest; windowsTrusted?: boolean; digest?: string; actions?: string[]; toolsWithoutPreset?: boolean }) =>
       api.enablePlugin(id, {
         ...approvalOf(manifest.permissions),
         command: manifest.command,
         ...(windowsTrusted ? { windows_trusted: true } : {}),
         ...(digest ? { digest } : {}),
         ...(actions.length > 0 ? { actions } : {}),
+        ...(toolsWithoutPreset ? { tools_without_preset: true } : {}),
       }),
     onSuccess: update,
     // 409: o manifesto mudou entre a tela e o clique; relê para mostrar o atual.

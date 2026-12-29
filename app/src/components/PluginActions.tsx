@@ -144,6 +144,7 @@ export function PluginPanel({ data: original, plugin, action, task, screen = fal
       </dl>
       {!!data.blocks?.length && <Suspense fallback={null}>
         <PluginBlocks dismiss={dismiss} blocks={data.blocks} busy={update.isPending}
+          plugin={plugin} projectId={context?.project_id}
           send={(input) => update.mutate(input, { onSuccess: setResult })} />
       </Suspense>}
       {update.isError && <p role="alert" className="text-failed">{update.error.message}</p>}

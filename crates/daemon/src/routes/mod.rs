@@ -17,6 +17,7 @@ pub(crate) mod code;
 pub(super) mod connections;
 pub(super) mod bots;
 pub(super) mod jobs;
+pub(super) mod mcp_apps;
 pub(super) mod panels;
 pub(super) mod plugins;
 pub(super) mod presets;

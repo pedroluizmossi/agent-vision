@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckIcon, EllipsisIcon } from "lucide-react";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
@@ -20,12 +21,16 @@ const tones = {
   warning: "text-cancelled", success: "text-completed", muted: "text-muted-fg",
 };
 
+const McpAppHost = lazy(() => import("./mcp-apps/McpAppHost"));
+
 // A origem não é confiável. Só formatação local, sem HTML, mídia, links ou embeds.
 const elements = ["p", "strong", "em", "del", "blockquote", "ul", "ol", "li", "br", "hr",
   "h1", "h2", "h3", "h4", "h5", "h6", "pre", "code"];
 
-export default function PluginBlocks({ blocks, busy, send, dismiss }: {
+export default function PluginBlocks({ blocks, busy, send, dismiss, plugin, projectId }: {
   dismiss?: () => void;
+  plugin?: string;
+  projectId?: string;
   blocks: PluginBlock[]; busy: boolean; send: (input: PluginInteraction) => void;
 }) {
   const { t } = useTranslation();
@@ -139,6 +144,20 @@ export default function PluginBlocks({ blocks, busy, send, dismiss }: {
       }
       case "button":
         return <Button key={key} onClick={() => send({ id: block.id, values: {} })} disabled={busy}>{block.label}</Button>;
+      case "mcp_app":
+        return plugin ? (
+          <Suspense key={key + block.uri} fallback={null}>
+            <McpAppHost
+              kind="plugin"
+              sourceId={plugin}
+              uri={block.uri}
+              title={block.title}
+              height={block.height}
+              fullBleed={block.full_bleed}
+              projectId={projectId}
+            />
+          </Suspense>
+        ) : null;
       case "form":
         return <form key={key + block.id + JSON.stringify(block.inputs.map((f) => f.value ?? null))} autoComplete="off" className={block.inline ? "flex items-center gap-2" : "grid gap-3 rounded-md border border-line p-3"}
           onSubmit={(e) => {

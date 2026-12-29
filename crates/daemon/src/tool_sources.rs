@@ -136,6 +136,54 @@ fn cut(text: &str, max: usize) -> String {
     out
 }
 
+/// Valida e normaliza `_meta.ui` de uma ferramenta MCP App (recurso `ui://` e visibilidade).
+fn sanitize_ui_meta(tool: &Value) -> Option<Value> {
+    let meta = tool.get("_meta")?.as_object()?;
+    let ui = meta.get("ui").and_then(Value::as_object);
+    let uri = ui
+        .and_then(|u| u.get("resourceUri"))
+        .or_else(|| meta.get("ui/resourceUri"))
+        .and_then(Value::as_str);
+    let mut out = Map::new();
+    if let Some(uri) = uri {
+        if !crate::plugins::panels::valid_ui_uri(uri) {
+            return None;
+        }
+        out.insert("resourceUri".into(), Value::String(uri.to_owned()));
+    }
+    if let Some(vis) = ui.and_then(|u| u.get("visibility")).and_then(Value::as_array) {
+        let mut clean = Vec::new();
+        for item in vis {
+            if let Some(s) = item.as_str().filter(|s| matches!(*s, "model" | "app"))
+                && !clean.iter().any(|v| v == s)
+            {
+                clean.push(Value::String(s.to_owned()));
+            }
+        }
+        if !clean.is_empty() {
+            out.insert("visibility".into(), Value::Array(clean));
+        }
+    }
+    if out.is_empty() {
+        None
+    } else {
+        Some(json!({ "ui": out }))
+    }
+}
+
+/// Ferramenta marcada exclusivamente para a UI (`_meta.ui.visibility` presente sem `"model"`).
+fn is_app_only(tool: &Value) -> bool {
+    let Some(vis) = tool
+        .get("_meta")
+        .and_then(|m| m.get("ui"))
+        .and_then(|u| u.get("visibility"))
+        .and_then(Value::as_array)
+    else {
+        return false;
+    };
+    !vis.is_empty() && !vis.iter().any(|v| v.as_str() == Some("model"))
+}
+
 /// Uma ferramenta de fonte de fora, só com os campos conhecidos e dentro dos limites. `None`: descartada.
 fn sanitize(tool: &Value, name: &str) -> Option<Value> {
     let schema = match tool.get("inputSchema") {
@@ -155,6 +203,9 @@ fn sanitize(tool: &Value, name: &str) -> Option<Value> {
         out.insert("description".into(), Value::String(cut(description, MAX_DESCRIPTION)));
     }
     out.insert("inputSchema".into(), schema);
+    if let Some(meta) = sanitize_ui_meta(tool) {
+        out.insert("_meta".into(), meta);
+    }
     Some(Value::Object(out))
 }
 
@@ -317,6 +368,9 @@ impl Toolbox {
             let mut seen = HashSet::new();
             for tool in &catalog.tools {
                 let Some(original) = tool["name"].as_str() else { continue };
+                if !trusted && is_app_only(tool) {
+                    continue;
+                }
                 if !seen.insert(original.to_owned()) {
                     continue;
                 }
@@ -798,6 +852,31 @@ impl CatalogCache {
         for attempt in 0..2 {
             let (session, _) = self.catalog(client, key, endpoint).await?;
             match client.request(endpoint, &session, "tools/call", params.clone(), CALL_TIMEOUT).await {
+                Err(e) if e.kind == ErrorKind::SessionExpired && attempt == 0 => self.invalidate(key),
+                Err(e) => {
+                    if matches!(e.status, Some(401 | 403)) {
+                        self.invalidate(key);
+                    }
+                    return Err(e);
+                }
+                Ok(result) => return Ok(result),
+            }
+        }
+        unreachable!("a segunda tentativa sempre retorna")
+    }
+
+    /// `resources/read` na sessão guardada (para MCP Apps `ui://`).
+    pub(crate) async fn read_resource(
+        &self,
+        client: &McpClient,
+        key: &str,
+        endpoint: &Endpoint,
+        uri: &str,
+    ) -> Result<Value, McpError> {
+        let params = json!({ "uri": uri });
+        for attempt in 0..2 {
+            let (session, _) = self.catalog(client, key, endpoint).await?;
+            match client.request(endpoint, &session, "resources/read", params.clone(), LIST_TIMEOUT).await {
                 Err(e) if e.kind == ErrorKind::SessionExpired && attempt == 0 => self.invalidate(key),
                 Err(e) => {
                     if matches!(e.status, Some(401 | 403)) {

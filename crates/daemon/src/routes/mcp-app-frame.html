@@ -1,0 +1,115 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>mcp-app</title>
+<style>
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; }
+body { background: var(--ui-background, #fff); color: var(--ui-foreground, #111); }
+#av-mcp-root { width: 100%; height: 100%; box-sizing: border-box; }
+</style>
+</head>
+<body>
+<div id="av-mcp-root"></div>
+<script nonce="NONCE">
+(() => {
+  // Remove WebRTC antes de executar qualquer código do MCP App (a CSP não cobre UDP direto).
+  for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCIceTransport"]) {
+    try { delete window[name]; } catch {}
+  }
+  // Em sandbox sem allow-same-origin, acessar localStorage/sessionStorage lança SecurityError;
+  // um shim em memória evita que bibliotecas como o Excalidraw quebrem na subida.
+  const makeMemStorage = () => {
+    const map = new Map();
+    return {
+      get length() { return map.size; },
+      key: (i) => [...map.keys()][i] ?? null,
+      getItem: (k) => (map.has(String(k)) ? map.get(String(k)) : null),
+      setItem: (k, v) => { map.set(String(k), String(v)); },
+      removeItem: (k) => { map.delete(String(k)); },
+      clear: () => { map.clear(); },
+    };
+  };
+  for (const key of ["localStorage", "sessionStorage"]) {
+    try { void window[key]; } catch {
+      try { Object.defineProperty(window, key, { value: makeMemStorage(), configurable: true }); } catch {}
+    }
+  }
+  document.currentScript.remove();
+  const host = window.parent;
+  const root = document.getElementById("av-mcp-root");
+  let loaded = false;
+
+  const applyTheme = (theme) => {
+    if (!theme || typeof theme !== "object") return;
+    const style = document.documentElement.style;
+    if (theme.tokens && typeof theme.tokens === "object") {
+      for (const [name, value] of Object.entries(theme.tokens)) {
+        style.setProperty(name, String(value));
+      }
+    }
+    if (theme.scheme === "dark" || theme.scheme === "light") {
+      style.colorScheme = theme.scheme;
+      document.documentElement.dataset.theme = theme.scheme;
+    }
+    if (typeof theme.font === "string" && theme.font) {
+      document.body.style.fontFamily = theme.font;
+    }
+  };
+
+  window.addEventListener("error", (event) => {
+    host.postMessage({ __av_mcp_frame: { error: String(event.message || "erro no app").slice(0, 300) } }, "*");
+  });
+  window.addEventListener("unhandledrejection", (event) => {
+    host.postMessage({ __av_mcp_frame: { error: String(event.reason || "promessa rejeitada").slice(0, 300) } }, "*");
+  });
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== host || !event.data || typeof event.data !== "object") return;
+    const boot = event.data.__av_mcp_boot;
+    if (!boot || typeof boot !== "object") return;
+    if (boot.theme) applyTheme(boot.theme);
+    if (loaded || typeof boot.html !== "string") return;
+    loaded = true;
+
+    try {
+      const parser = new DOMParser();
+      const parsed = parser.parseFromString(boot.html, "text/html");
+      // Copia estilos do <head>
+      for (const styleEl of parsed.head.querySelectorAll("style")) {
+        const clone = document.createElement("style");
+        clone.textContent = styleEl.textContent || "";
+        document.head.appendChild(clone);
+      }
+      // Remove scripts antes de inserir o DOM para executá-los na ordem
+      const scripts = [...parsed.querySelectorAll("script")].map((s) => {
+        const info = { type: s.getAttribute("type") || "", text: s.textContent || "" };
+        s.remove();
+        return info;
+      });
+      root.innerHTML = parsed.body.innerHTML;
+      for (const s of scripts) {
+        if (!s.text.trim()) continue;
+        if (s.type === "module") {
+          const blob = new Blob([s.text], { type: "text/javascript" });
+          const url = URL.createObjectURL(blob);
+          const el = document.createElement("script");
+          el.type = "module";
+          el.src = url;
+          el.onload = () => URL.revokeObjectURL(url);
+          document.body.appendChild(el);
+        } else if (!s.type || s.type === "text/javascript" || s.type === "application/javascript") {
+          (0, eval)(s.text);
+        }
+      }
+      host.postMessage({ __av_mcp_frame: { mounted: true } }, "*");
+    } catch (error) {
+      host.postMessage({ __av_mcp_frame: { error: String(error).slice(0, 300) } }, "*");
+    }
+  });
+
+  host.postMessage({ __av_mcp_frame: { ready: true } }, "*");
+})();
+</script>
+</body>
+</html>

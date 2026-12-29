@@ -2,7 +2,7 @@
 use serde_json::{Value, json};
 
 pub fn offer() -> Value {
-    json!({"version":"1.1","capabilities":["event_ack","schedule_ack","ui_blocks"]})
+    json!({"version":"1.1","capabilities":["event_ack","schedule_ack","ui_blocks","mcp_apps"]})
 }
 
 pub fn negotiate(reply: &Value) -> Result<Value, String> {
@@ -16,7 +16,7 @@ pub fn negotiate(reply: &Value) -> Result<Value, String> {
     let Some(caps) = protocol["capabilities"].as_array() else {
         return Err("capacidades inválidas".into());
     };
-    if caps.len() > 3
+    if caps.len() > 4
         || !matches!(protocol["version"].as_str(), Some("1.0" | "1.1"))
         || (!caps.is_empty() && protocol["version"] != "1.1")
         || caps

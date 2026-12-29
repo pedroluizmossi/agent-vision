@@ -1483,6 +1483,97 @@ impl Hosts {
             .map_err(CallError::from)
     }
 
+    /// Lê um recurso `ui://` de um plugin (`resources/read`), suportando texto inline ou arquivo relativo dentro da
+    /// pasta do plugin (`file`, sem symlink fora, até 16 MiB) para bundles maiores que 1 MiB.
+    pub(crate) async fn read_ui_resource(self: &Arc<Self>, id: &str, uri: &str) -> Result<Value, (StatusCode, String)> {
+        const MAX_UI_BYTES: usize = 16 * 1024 * 1024;
+        if !super::panels::valid_ui_uri(uri) {
+            return Err((StatusCode::BAD_REQUEST, "URI ui:// inválida".into()));
+        }
+        let host = self.demand_host(id, Demand::Extension).await.map_err(|e| (StatusCode::CONFLICT, e))?;
+        let plugin_dir = host.plugin.lock().unwrap().dir.clone();
+        let _call = host.begin_call();
+        let peer = self.ensure_running(&host).await.map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
+        if !peer.supports("mcp_apps") {
+            return Err((StatusCode::CONFLICT, "o plugin não negociou a capacidade mcp_apps".into()));
+        }
+        let reply = peer
+            .request("resources/read", json!({ "uri": uri }), crate::tool_sources::LIST_TIMEOUT)
+            .await
+            .map_err(|e| (StatusCode::BAD_GATEWAY, action_error(&host.log, "resources/read", &e)))?;
+        let item = reply["contents"]
+            .as_array()
+            .and_then(|arr| arr.first())
+            .ok_or_else(|| (StatusCode::BAD_GATEWAY, "recurso ui:// vazio".into()))?;
+        let mime = item["mimeType"].as_str().unwrap_or("");
+        if mime != "text/html;profile=mcp-app" && mime != "text/html" {
+            return Err((StatusCode::BAD_GATEWAY, "tipo de recurso ui:// não suportado".into()));
+        }
+        if let Some(html) = item["text"].as_str() {
+            if html.len() > MAX_UI_BYTES {
+                return Err((StatusCode::PAYLOAD_TOO_LARGE, "recurso ui:// passou do limite".into()));
+            }
+            return Ok(json!({ "uri": uri, "mimeType": "text/html;profile=mcp-app", "html": html }));
+        }
+        if let Some(rel) = item["file"].as_str() {
+            let rel = rel.to_owned();
+            let root = tokio::task::spawn_blocking(move || -> Result<String, (StatusCode, String)> {
+                let rel_path = std::path::Path::new(&rel);
+                if rel_path.is_absolute()
+                    || rel.is_empty()
+                    || rel.contains("..")
+                    || rel_path.components().any(|c| !matches!(c, std::path::Component::Normal(_)))
+                {
+                    return Err((StatusCode::BAD_GATEWAY, "caminho de arquivo ui:// inválido".into()));
+                }
+                let base = std::fs::canonicalize(&plugin_dir)
+                    .map_err(|_| (StatusCode::BAD_GATEWAY, "pasta do plugin indisponível".into()))?;
+                let target = std::fs::canonicalize(base.join(rel_path))
+                    .map_err(|_| (StatusCode::NOT_FOUND, "arquivo de UI não encontrado".into()))?;
+                if !target.starts_with(&base) || !target.is_file() {
+                    return Err((StatusCode::FORBIDDEN, "arquivo de UI fora da pasta do plugin".into()));
+                }
+                let meta = std::fs::metadata(&target)
+                    .map_err(|_| (StatusCode::BAD_GATEWAY, "não foi possível ler o arquivo de UI".into()))?;
+                if meta.len() as usize > MAX_UI_BYTES {
+                    return Err((StatusCode::PAYLOAD_TOO_LARGE, "arquivo de UI passou do limite de 8 MiB".into()));
+                }
+                std::fs::read_to_string(&target)
+                    .map_err(|_| (StatusCode::BAD_GATEWAY, "arquivo de UI não é UTF-8 válido".into()))
+            })
+            .await
+            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "falha ao ler arquivo de UI".into()))??;
+            return Ok(json!({ "uri": uri, "mimeType": "text/html;profile=mcp-app", "html": root }));
+        }
+        Err((StatusCode::BAD_GATEWAY, "recurso ui:// sem conteúdo HTML".into()))
+    }
+
+    /// `tools/call` disparado por um MCP App hospedado pelo plugin (respeita política de projeto).
+    pub(crate) async fn call_app_tool(
+        self: &Arc<Self>,
+        id: &str,
+        tool: &str,
+        arguments: &Value,
+        project_id: Option<uuid::Uuid>,
+    ) -> Result<Value, (StatusCode, String)> {
+        if !crate::tool_sources::valid_tool_name(tool) {
+            return Err((StatusCode::BAD_REQUEST, "nome de ferramenta inválido".into()));
+        }
+        let host = self.tools_host(id).await.map_err(|e| (StatusCode::CONFLICT, e))?;
+        let context = json!({
+            "caller": "mcp_app",
+            "project_id": project_id,
+            "preset_id": null,
+        });
+        host.project_config(&context["project_id"]).map_err(|e| (StatusCode::FORBIDDEN, e))?;
+        let _call = host.begin_call();
+        let peer = self.ensure_running(&host).await.map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
+        let full = self.tool_context(&host, &context).await.map_err(|e| (StatusCode::FORBIDDEN, e))?;
+        peer.request("tools/call", json!({ "name": tool, "arguments": arguments, "context": full }), crate::tool_sources::CALL_TIMEOUT)
+            .await
+            .map_err(|e| (StatusCode::BAD_GATEWAY, action_error(&host.log, tool, &e)))
+    }
+
     /// Segue o feed de mudanças para um plugin com `contributes.events`, enquanto a conexão vive.
     async fn follow_changes(self: Arc<Self>, host: Arc<Host>, peer: Peer) {
         let t = self.options.timings.clone();

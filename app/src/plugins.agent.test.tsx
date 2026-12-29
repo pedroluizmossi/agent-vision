@@ -136,6 +136,7 @@ test("lista os plugins, mostra o inválido com o erro e aprova antes de ligar", 
     scopes: ["events:read", "tasks:read", "tasks:write"],
     max_autonomy: "full",
     command: ["bin/plugin", "--stdio"],
+    tools_without_preset: true,
   });
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Ligar Gerenciador de workflow?" })).toBeNull());
   expect(await within(card).findByText("Ligado")).toBeTruthy();

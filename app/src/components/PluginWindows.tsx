@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useMemo, useState } from "react";
+import { createContext, lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -8,6 +8,7 @@ import { api } from "@/api";
 import { usePlugins } from "@/lib/plugins";
 import { useActionHandler } from "@/lib/actions";
 import { toolWindows } from "@/lib/tool-windows";
+import { subscribePluginWindowOpen } from "@/lib/mcp-apps";
 import { count } from "@/lib/format";
 
 export const pluginIcons = { list_checks: ListChecksIcon, notebook: NotebookIcon, timer: TimerIcon, calendar: CalendarIcon, puzzle: PuzzleIcon };
@@ -55,6 +56,12 @@ export function usePluginWindows() {
   }, [screens, t]);
   const windows = screens.filter((a) => a.window);
   const selected = windows.find((a) => a.key === active) ?? windows[0];
+  useEffect(() => subscribePluginWindowOpen(({ pluginId }) => {
+    const target = windows.find((w) => w.plugin === pluginId);
+    if (!target) return;
+    setActive(target.key);
+    toolWindows.show("plugins", { focus: true });
+  }), [windows]);
   useActionHandler("view.togglePluginWindow", () => toolWindows.toggle("plugins", { focus: true }), () => !!selected);
   return {
     navigation: screens.filter((a) => a.navigation),

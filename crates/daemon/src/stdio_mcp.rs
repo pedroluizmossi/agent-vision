@@ -310,7 +310,12 @@ async fn start(server: Arc<Server>, label: String) {
                 "initialize",
                 json!({
                     "protocolVersion": crate::mcp_client::PROTOCOL_VERSION,
-                    "capabilities": { "roots": { "listChanged": false } },
+                    "capabilities": {
+                        "roots": { "listChanged": false },
+                        "extensions": {
+                            "io.modelcontextprotocol/ui": { "mimeTypes": ["text/html;profile=mcp-app"] }
+                        }
+                    },
                     "clientInfo": { "name": "agent-vision", "version": env!("CARGO_PKG_VERSION") },
                 }),
                 STARTUP_TIMEOUT,
@@ -469,6 +474,34 @@ impl StdioPool {
                 // A saída de erro vem por outro pipe: um instante para o fim dela chegar.
                 tokio::time::sleep(STDERR_WAIT).await;
                 format!("o servidor MCP {name} fechou durante a chamada{}", server.stderr_note())
+            }
+            _ => e.message.clone(),
+        };
+        Err(CallError { message, ..e.into() })
+    }
+
+    /// `resources/read` no servidor (para MCP Apps `ui://`).
+    pub(crate) async fn read_resource(
+        self: &Arc<Self>,
+        name: &str,
+        spec: Spec,
+        uri: &str,
+        timeout: Duration,
+    ) -> Result<Value, CallError> {
+        let closed = |message| CallError::new(ToolOutcome::Transport, message);
+        self.catalog(name, spec.clone(), timeout).await.map_err(closed)?;
+        let server = self.server(name, spec);
+        let Some(peer) = server.peer() else { return Err(closed(format!("o servidor MCP {name} não está mais aberto"))) };
+        let _in_use = InUse::new(server.clone());
+        let e = match peer.request("resources/read", json!({ "uri": uri }), timeout).await {
+            Ok(result) => return Ok(result),
+            Err(e) => e,
+        };
+        let message = match e.code {
+            rpc::TIMEOUT => format!("o servidor MCP {name} não respondeu a resources/read em {} s", timeout.as_secs()),
+            rpc::CLOSED => {
+                tokio::time::sleep(STDERR_WAIT).await;
+                format!("o servidor MCP {name} fechou ao ler o recurso{}", server.stderr_note())
             }
             _ => e.message.clone(),
         };

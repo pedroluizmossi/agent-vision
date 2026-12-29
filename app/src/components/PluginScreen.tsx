@@ -1,8 +1,11 @@
+import { lazy, Suspense } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api";
 import { usePlugins } from "@/lib/plugins";
 import { PluginPanel } from "./PluginActions";
+
+const McpAppHost = lazy(() => import("./mcp-apps/McpAppHost"));
 
 export function PluginScreen({ pluginId, screenId }: { pluginId: string; screenId: string }) {
   const { t } = useTranslation();
@@ -17,6 +20,29 @@ export function PluginScreen({ pluginId, screenId }: { pluginId: string; screenI
   });
   if (plugins.isPending || (screen && panel.isPending)) return <p className="p-6">{t("router.loadingScreen")}</p>;
   if (!screen || !panel.data) return <p className="p-6 text-failed">{panel.error?.message || t("plugins.loadError")}</p>;
+  const singleApp =
+    !panel.data.text &&
+    Object.keys(panel.data.fields).length === 0 &&
+    panel.data.blocks?.length === 1 &&
+    panel.data.blocks[0].type === "mcp_app" &&
+    panel.data.blocks[0].full_bleed
+      ? panel.data.blocks[0]
+      : null;
+  if (singleApp) {
+    return (
+      <section className="flex h-full min-h-0 flex-col">
+        <Suspense fallback={<p className="p-6">{t("router.loadingScreen")}</p>}>
+          <McpAppHost
+            kind="plugin"
+            sourceId={pluginId}
+            uri={singleApp.uri}
+            title={singleApp.title || screen.label}
+            fullBleed
+          />
+        </Suspense>
+      </section>
+    );
+  }
   return (
     <section className="h-full overflow-auto p-6">
       <p className="text-muted-fg text-sm">{pluginId}</p>

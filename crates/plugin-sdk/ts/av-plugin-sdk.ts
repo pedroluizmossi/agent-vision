@@ -89,7 +89,8 @@ export type PluginBlock =
   | { type: "chart"; label: string; points: { label: string; value: number }[] }
   | { type: "table"; columns: string[]; rows: string[][] }
   | { type: "form"; id: string; label: string; inline?: boolean; inputs: PluginInput[] }
-  | { type: "button"; id: string; label: string };
+  | { type: "button"; id: string; label: string }
+  | { type: "mcp_app"; uri: string; title?: string; height?: number; full_bleed?: boolean };
 export interface PluginPanelData { badge?: number; text?: string; fields?: Record<string, string>; blocks?: PluginBlock[] }
 export interface PluginInteraction { id: string; values: Record<string, string> }
 
@@ -156,6 +157,21 @@ export interface Tool {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  annotations?: Record<string, unknown>;
+  _meta?: Record<string, unknown>;
+}
+
+/** Recurso `ui://` devolvido em `resources/read` para um MCP App. */
+export interface UiResourceContent {
+  uri: string;
+  mimeType: string;
+  /** HTML inline (até 1 MiB) ou `file`: caminho relativo dentro da pasta do plugin (até 8 MiB). */
+  text?: string;
+  file?: string;
+}
+
+export interface UiResourceResult {
+  contents: UiResourceContent[];
 }
 
 export interface ToolContext {
@@ -237,6 +253,8 @@ export interface Plugin {
   changes?(ctx: Context, changes: Changes): Maybe<void>;
   tools?(ctx: Context): Maybe<ToolList>;
   callTool?(ctx: Context, name: string, args: Record<string, unknown>, context: ToolContext): Maybe<ToolResult>;
+  /** `resources/read`: devolve HTML inline ou arquivo relativo da pasta do plugin para um MCP App (`ui://`). */
+  readResource?(ctx: Context, uri: string): Maybe<UiResourceResult>;
   listWorkItems?(ctx: Context, project: Project, query: string | null): Maybe<WorkItem[]>;
   getWorkItem?(ctx: Context, project: Project, id: string): Maybe<WorkItem | null>;
   commentWorkItem?(ctx: Context, project: Project, id: string, body: string): Maybe<void>;
@@ -423,6 +441,10 @@ async function dispatch(plugin: Plugin, ctx: Context, method: string, params: Re
       if (typeof params.name !== "string") throw PluginError.invalidParams("falta `name`");
       const args = (params.arguments ?? {}) as Record<string, unknown>;
       return await call(plugin.callTool?.bind(plugin), method)(ctx, params.name, args, params.context ?? {});
+    }
+    case "resources/read": {
+      if (typeof params.uri !== "string") throw PluginError.invalidParams("falta `uri`");
+      return await call(plugin.readResource?.bind(plugin), method)(ctx, params.uri);
     }
     case "work_items/list": {
       const query = typeof params.query === "string" ? params.query : null;

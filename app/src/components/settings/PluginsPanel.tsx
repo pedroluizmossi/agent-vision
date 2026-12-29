@@ -269,12 +269,14 @@ export function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null;
   const [shown, setShown] = useState<PluginInfo | null>(plugin);
   // As ações de interface do manifesto que já ficam liberadas ao ligar: todas marcadas de início.
   const [granted, setGranted] = useState<string[]>([]);
+  const [toolsWithoutPreset, setToolsWithoutPreset] = useState(false);
   const { reset: resetEnable } = enable;
   useEffect(() => {
     if (plugin) {
       setTrusted(false);
       setShown(plugin);
       setGranted(plugin.digest ? (plugin.manifest?.contributes.actions ?? []).map((a) => a.id) : []);
+      setToolsWithoutPreset(Boolean(plugin.digest && plugin.manifest?.contributes.tools));
       resetEnable();
     }
   }, [plugin, resetEnable]);
@@ -286,7 +288,14 @@ export function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null;
   const confirm = async () => {
     if (!shown || !manifest || (windows && (!trusted || !shown.digest))) return;
     try {
-      await enable.mutateAsync({ id: shown.id, manifest, digest: shown.digest, actions: granted, windowsTrusted: windows && trusted });
+      await enable.mutateAsync({
+        id: shown.id,
+        manifest,
+        digest: shown.digest,
+        actions: granted,
+        toolsWithoutPreset: manifest.contributes.tools && toolsWithoutPreset,
+        windowsTrusted: windows && trusted,
+      });
       onClose();
     } catch {
       // O erro aparece no diálogo; a lista é relida para mostrar o manifesto atual.
@@ -416,6 +425,22 @@ export function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null;
                   </label>
                 ))}
               </fieldset>
+            )}
+
+            {manifest.contributes.tools && (
+              <label className="border-line flex items-start gap-2 rounded-lg border p-3 text-sm">
+                <Checkbox
+                  disabled={!shown.digest || enable.isPending}
+                  checked={toolsWithoutPreset}
+                  onCheckedChange={(on) => setToolsWithoutPreset(on === true)}
+                  className="mt-0.5"
+                >
+                  <CheckboxIndicator>
+                    <CheckIcon aria-hidden="true" />
+                  </CheckboxIndicator>
+                </Checkbox>
+                <span>{t("plugins.tools_without_preset")}</span>
+              </label>
             )}
 
             {windows ? (

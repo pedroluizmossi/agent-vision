@@ -147,6 +147,44 @@ impl Connections {
         }
     }
 
+    /// Chama uma ferramenta da conexão a partir de um MCP App (respeitando a lista de ferramentas da conexão).
+    pub(crate) async fn call_app_tool(&self, connection: &Connection, tool: &str, arguments: &Value) -> Result<Value, CallError> {
+        if !connection.enabled {
+            return Err(CallError::new(ToolOutcome::ToolError, "a conexão está desligada"));
+        }
+        if !connection.offers(tool) {
+            return Err(CallError::new(ToolOutcome::ToolError, format!("a ferramenta {tool} não está liberada nesta conexão")));
+        }
+        self.call(connection, tool, arguments).await
+    }
+
+    /// Lê um recurso `ui://` de uma conexão MCP para renderização em iframe isolado.
+    pub(crate) async fn read_resource(&self, connection: &Connection, uri: &str) -> Result<Value, String> {
+        if !connection.enabled {
+            return Err("a conexão está desligada".into());
+        }
+        let _guard = self.rotation.read().await;
+        let secret = self.secret(&connection.credential).await?;
+        match &connection.transport {
+            ConnectionTransport::Http { url } => {
+                let endpoint = Self::http_endpoint(&connection.name, url, secret);
+                let key = Self::cache_key(connection);
+                self.cache.read_resource(&self.client, &key, &endpoint, uri).await.map_err(|e| {
+                    if matches!(e.status, Some(401 | 403))
+                        && let Some(c) = &connection.credential
+                    {
+                        self.credentials.invalidate(&c.source);
+                    }
+                    e.message
+                })
+            }
+            transport @ ConnectionTransport::Stdio { .. } => {
+                let spec = Self::stdio_spec(transport, secret).expect("stdio");
+                self.stdio.read_resource(&connection.name, spec, uri, LIST_TIMEOUT).await.map_err(|e| e.message)
+            }
+        }
+    }
+
     /// Fala com uma conexão (salva ou não) e devolve o que ela oferece.
     pub(crate) async fn test(&self, input: ConnectionInput) -> TestResult {
         let input = match av_core::connections::validate(input) {

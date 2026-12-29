@@ -121,6 +121,9 @@ pub struct EnableRequest {
     /// Exige o resumo apresentado ao usuário. O resto das extensões começa vazio.
     #[serde(default)]
     pub actions: Vec<String>,
+    /// Libera as ferramentas do plugin (`contributes.tools`) para novas tarefas sem preset já ao ligar.
+    #[serde(default)]
+    pub tools_without_preset: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -541,9 +544,25 @@ impl Registry {
         if !actions.is_empty() && request.digest.is_none() {
             return Err(PluginError::Invalid("informe o resumo da pasta exibido na aprovação para liberar ações".into()));
         }
+        if request.tools_without_preset {
+            if !manifest.contributes.tools {
+                return Err(PluginError::ApprovalMismatch);
+            }
+            if request.digest.is_none() {
+                return Err(PluginError::Invalid("informe o resumo da pasta exibido na aprovação para liberar ferramentas sem preset".into()));
+            }
+            let active = self.approved(manager)?.iter().filter(|p| p.manifest.id != id && p.extensions.tools_without_preset).count();
+            if active >= av_core::model::MAX_PLUGIN_TOOLS {
+                return Err(PluginError::Invalid(format!("no máximo {} plugins ativos sem preset", av_core::model::MAX_PLUGIN_TOOLS)));
+            }
+        }
         ensure_data_dir(&folder)?;
         let mut stored = load_stored(manager, id)?;
-        stored.extensions = super::extensions::Extensions { actions, ..Default::default() };
+        stored.extensions = super::extensions::Extensions {
+            actions,
+            tools_without_preset: request.tools_without_preset,
+            ..Default::default()
+        };
         stored.generation = uuid::Uuid::new_v4();
         stored.enabled = true;
         stored.windows_trusted = request.windows_trusted;
@@ -983,6 +1002,7 @@ max_autonomy = "full"
             max_autonomy: autonomy,
             command: vec!["bin/plugin".into()],
             actions: Vec::new(),
+            tools_without_preset: false,
         }
     }
 

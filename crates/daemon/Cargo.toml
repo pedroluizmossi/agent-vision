@@ -52,5 +52,6 @@ av-fake-cli = { workspace = true }
 av-plugin-sdk = { workspace = true }
 
 [build-dependencies]
+flate2 = "1"
 serde_json = "1"
 sha2 = { workspace = true }

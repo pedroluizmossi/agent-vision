@@ -1,10 +1,18 @@
 //! Instalação local a partir do catálogo compilado. Nunca recebe URL, caminho
 //! ou bytes do cliente. A aprovação de execução continua sendo uma operação separada.
 use super::{PluginError, dev::Staging, manifest};
+use flate2::read::GzDecoder;
+use std::io::Read;
 use std::path::Path;
 
 type Entry = (&'static str, &'static str, &'static [u8], bool);
 const FILES: &[Entry] = include!(concat!(env!("OUT_DIR"), "/catalog.rs"));
+
+fn gunzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    GzDecoder::new(bytes).read_to_end(&mut out).map_err(|e| e.to_string())?;
+    Ok(out)
+}
 
 pub fn list() -> serde_json::Value {
     let mut catalog = CATALOG.clone();
@@ -31,7 +39,8 @@ fn prepare(dir: &Path, id: &str, files: &[Entry]) -> Result<Staging, String> {
     for &(_, name, bytes, executable) in files.iter().filter(|f| f.0 == id) {
         let path = root.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
-        std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+        let raw = if bytes.starts_with(&[0x1f, 0x8b]) { gunzip(bytes)? } else { bytes.to_vec() };
+        std::fs::write(&path, raw).map_err(|e| e.to_string())?;
         #[cfg(unix)]
         if executable {
             use std::os::unix::fs::PermissionsExt;
@@ -99,8 +108,9 @@ pub(crate) fn digest(id: &str) -> Option<String> {
         let mut payload = Vec::new();
         if let Some((bytes, executable)) = file {
             // Fora do Unix a pasta não guarda o bit de execução.
+            let raw = if bytes.starts_with(&[0x1f, 0x8b]) { gunzip(bytes).unwrap() } else { bytes.to_vec() };
             payload.push(u8::from(executable && cfg!(unix)));
-            payload.extend_from_slice(&Sha256::digest(bytes));
+            payload.extend_from_slice(&Sha256::digest(&raw));
         }
         super::digest::record(&mut hash, if file.is_some() { b'F' } else { b'D' }, &path.join("/"), &payload);
     }

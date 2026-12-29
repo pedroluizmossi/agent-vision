@@ -214,7 +214,7 @@ deixam o plugin `crashed` sem reiniciar.
 O manifesto mantém `api = 1`. Além dos campos acima, o hospedeiro envia em `params.protocol` o objeto abaixo.
 
 ```json
-{"version":"1.1","capabilities":["event_ack","schedule_ack","ui_blocks"]}
+{"version":"1.1","capabilities":["event_ack","schedule_ack","ui_blocks","mcp_apps"]}
 ```
 
 Em `result.protocol`, devolva a versão e o subconjunto de capacidades aceito. Omitir o objeto mantém 1.0, sem capacidades. Versões desconhecidas, capacidades fora da oferta ou capacidades na versão 1.0 falham tanto na partida quanto em `check --run`. Os SDKs novos aceitam a oferta 1.1 por padrão e permitem personalizar a resposta de `initialize`. A negociação não concede permissões. Veja [entregas e painéis](extensoes.md).

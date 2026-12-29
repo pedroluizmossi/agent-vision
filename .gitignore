@@ -16,3 +16,6 @@
 # Pasta de trabalho do archify e recibos dos diagramas gerados
 /.archify/
 /docs/diagramas/*.json
+
+# Dependências de build de UI dos plugins
+plugins/*/ui-src/node_modules/

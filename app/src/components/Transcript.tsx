@@ -24,7 +24,9 @@ import { type AgentLink, MessageId, type TaskResult } from "./transcript/transcr
 import { CliTurnRow, DeliveryRow, NewDivider, PanelFixRow, SectionDivider, WatchedRow } from "./transcript/rows";
 import { ResultCard, TextPart } from "./transcript/ResultCard";
 import { UserMessage } from "./transcript/UserMessage";
-import { AssistantMessage } from "./transcript/AssistantMessage";
+import { AssistantMessage, LatestMcpApps } from "./transcript/AssistantMessage";
+import { inlineMcpAppOf } from "@/lib/mcp-apps";
+import { useTaskTools } from "@/lib/connections";
 
 export { type TaskResult, RESULT_ID } from "./transcript/transcript-parts";
 
@@ -93,7 +95,8 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
   // A lista muda de identidade a cada render de quem a monta; pelo texto, o contexto só muda quando as pastas mudam.
   const rootKey = JSON.stringify((rootList ?? []).filter(Boolean));
   const roots = useMemo(() => JSON.parse(rootKey) as string[], [rootKey]);
-  const preferred = useUserSettings().transcriptLevel;
+  const { transcriptLevel: preferred, mcpApps } = useUserSettings();
+  const taskTools = useTaskTools(taskId ?? "", Boolean(taskId && mcpApps));
   const level = chosen ?? preferred;
   // As mensagens que já existiam quando a animação passou a valer (a conversa carregada): não animam.
   const opened = useRef<ReadonlySet<string> | null>(null);
@@ -122,12 +125,30 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
     }
     return names;
   }, [messages]);
+  const latestMcpApps = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!mcpApps) return map;
+    for (const m of messages) {
+      if (m.role !== "assistant") continue;
+      const doneById = new Map<string, unknown>();
+      for (const p of m.parts) {
+        if (p.type === "tool-result" && p.state === "complete") doneById.set(p.toolCallId, p.content);
+      }
+      for (const p of m.parts) {
+        if (p.type !== "tool-call" || !doneById.has(p.id)) continue;
+        const app = inlineMcpAppOf(p.name, doneById.get(p.id), taskTools.data?.tools);
+        if (app) map.set(app.dedupeKey, p.id);
+      }
+    }
+    return map;
+  }, [messages, mcpApps, taskTools.data?.tools]);
   const extrasAt = (index: number) => placed.get(index)?.map((item) => <li key={item.key}>{item.node}</li>);
   return (
     <AgentImageTask value={taskId ?? null}>
       <ToolImageGallery taskId={taskId} names={allToolImages}>
       <RunFolder value={runDir ?? null}>
       <ChangeRoots value={roots}>
+      <LatestMcpApps value={latestMcpApps}>
       <MarkdownComponents value={agentMarkdownComponents}>
         <ol ref={list} className="flex flex-col gap-6" aria-label={t("transcript.label")}>
           {start > 0 ? (
@@ -208,6 +229,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
           )}
         </ol>
       </MarkdownComponents>
+      </LatestMcpApps>
       </ChangeRoots>
       </RunFolder>
       </ToolImageGallery>

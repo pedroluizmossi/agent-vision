@@ -66,6 +66,15 @@ enum Block {
         id: String,
         label: String,
     },
+    McpApp {
+        uri: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        height: Option<u32>,
+        #[serde(default)]
+        full_bleed: bool,
+    },
 }
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -139,6 +148,16 @@ struct Input {
     label: String,
     #[serde(default)]
     required: bool,
+}
+
+pub(crate) fn valid_ui_uri(uri: &str) -> bool {
+    let Some(rest) = uri.strip_prefix("ui://") else {
+        return false;
+    };
+    !rest.is_empty()
+        && uri.len() <= 512
+        && !uri.chars().any(|c| c.is_control() || c.is_whitespace())
+        && !rest.contains("..")
 }
 
 fn label(s: &str) -> bool {
@@ -263,6 +282,16 @@ fn valid(b: &Block) -> bool {
                 })
         }
         Block::Button { id, label: l } => valid_id(id) && label(l),
+        Block::McpApp {
+            uri,
+            title,
+            height,
+            ..
+        } => {
+            valid_ui_uri(uri)
+                && title.as_ref().is_none_or(|t| label(t))
+                && height.is_none_or(|h| (120..=2400).contains(&h))
+        }
     }
 }
 

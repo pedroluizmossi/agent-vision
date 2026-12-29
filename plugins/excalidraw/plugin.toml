@@ -1,0 +1,17 @@
+id = "excalidraw"
+name = "Excalidraw"
+version = "0.1.0"
+description = "Quadros visuais compatíveis com .excalidraw editáveis por você e pelos agents via MCP Apps."
+api = 1
+command = ["/usr/bin/node", "../main.ts"]
+
+[contributes]
+tools = true
+settings = "settings.schema.json"
+actions = [
+  { id = "board", label = "Excalidraw", location = "screen", icon = "notebook", sidebar = true, window = true, navigation = true }
+]
+
+[permissions]
+network = false
+scopes = []

@@ -164,7 +164,11 @@ impl McpClient {
     pub(crate) async fn initialize(&self, endpoint: &Endpoint, timeout: Duration) -> Result<Session, McpError> {
         let params = json!({
             "protocolVersion": PROTOCOL_VERSION,
-            "capabilities": {},
+            "capabilities": {
+                "extensions": {
+                    "io.modelcontextprotocol/ui": { "mimeTypes": ["text/html;profile=mcp-app"] }
+                }
+            },
             "clientInfo": { "name": "agent-vision", "version": env!("CARGO_PKG_VERSION") },
         });
         let blank = Session { protocol: PROTOCOL_VERSION.to_owned(), ..Session::default() };

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>Excalidraw</title>
+  <script>
+    // Evita qualquer tentativa de buscar fontes/assets em CDN externa (a CSP bloqueia rede).
+    window.EXCALIDRAW_ASSET_PATH = "/";
+  </script>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

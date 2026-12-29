@@ -507,7 +507,11 @@ fn describe(toolbox: &Toolbox, agent: Option<av_core::AgentKind>) -> Value {
         if loaded == Some(true) {
             weight.loaded_bytes = weight.loaded_bytes.map(|sum| sum + bytes);
         }
-        tools.push(json!({ "name": name, "source": source, "description": tool["description"], "bytes": bytes, "loaded": loaded }));
+        let mut entry = json!({ "name": name, "source": source, "description": tool["description"], "bytes": bytes, "loaded": loaded });
+        if let Some(uri) = tool["_meta"]["ui"]["resourceUri"].as_str() {
+            entry["ui_uri"] = json!(uri);
+        }
+        tools.push(entry);
     }
     for (source, bytes) in &toolbox.instruction_bytes {
         of(&mut sources, source, agent.is_some()).instructions_bytes += bytes;
