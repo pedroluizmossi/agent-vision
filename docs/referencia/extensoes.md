@@ -69,7 +69,7 @@ Com restrição de projeto, coloque as referências de credenciais dentro do pro
 
 ## Ações
 
-Registre até 24 entradas em `actions`, por exemplo `[{"id":"revisar","label":"Revisar","location":"task"}]`. Use `palette` para a paleta e `task` para o menu Mais e os menus contextuais de tarefas. O plugin recebe `ui/action` com `id` e `task_id` opcional e responde com `{"text":"Concluído"}`.
+Registre até 24 entradas em `actions`, por exemplo `[{"id":"revisar","label":"Revisar","location":"task"}]`. Use `palette` para a paleta e `task` para o menu Mais e os menus contextuais de tarefas. O plugin recebe `ui/action` com `id` e `task_id` opcional e responde com `{"text":"Concluído"}`. A mensagem de um erro do plugin (código positivo) aparece para o usuário; a de qualquer outra falha fica só no log do plugin.
 
 Para oferecer uma opção no menu de contexto, registre a ação com a `location` correspondente.
 Por exemplo, `{"id":"historico","label":"Ver histórico","location":"file"}`. O clique chama
@@ -113,7 +113,7 @@ Em telas, `navigation` cria uma entrada no menu principal, `sidebar` cria um lin
 
 ### Blocos interativos
 
-Com a capacidade `ui_blocks`, uma resposta de `ui/action` ou `ui/render` pode incluir até 24 blocos, totalizando 64 KiB. Blocos desconhecidos ou inválidos são descartados.
+Com a capacidade `ui_blocks`, uma resposta de `ui/action` ou `ui/render` pode incluir até 24 blocos, totalizando 64 KiB. Blocos desconhecidos ou inválidos são descartados, e o log do plugin diz quais.
 
 ```json
 {

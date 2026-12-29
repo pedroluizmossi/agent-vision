@@ -131,6 +131,10 @@ fn o_servidor_sai_da_instalacao_do_usuario() {
     assert_eq!(resolve(Some(""), &[]), ok("http://127.0.0.1:49374", "do-arquivo"));
     assert_eq!(resolve(Some("server_url = \"https://m.exemplo.com/\"\n[auth]\nbearer_token = \"t\""), &[]), ok("https://m.exemplo.com", "t"));
     assert_eq!(resolve(Some(""), &[("AI_MEMORY_BIND", "127.0.0.1:1"), ("AI_MEMORY_AUTH_TOKEN", "env")]), ok("http://127.0.0.1:1", "env"));
+    // Escutar em todas as interfaces não faz dele um servidor de fora.
+    assert_eq!(resolve(Some("bind = \"0.0.0.0:49374\""), &[]), ok("http://127.0.0.1:49374", "do-arquivo"));
+    assert_eq!(resolve(Some("bind = \"[::]:1\""), &[]), ok("http://[::1]:1", "do-arquivo"));
+    assert!(resolve(Some("bind = \"10.0.0.0:1\""), &[]).is_err());
     assert!(resolve(Some("server_url = \"http://m.exemplo.com\""), &[]).unwrap_err().contains("https://"), "o token não sai sem TLS");
     assert!(resolve(None, &[]).unwrap_err().contains("ai-memory setup"));
 }

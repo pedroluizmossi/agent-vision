@@ -28,6 +28,22 @@ test("linha JSON que não é objeto é ignorada", async () => {
   assert.deepEqual(out.map((m) => m.id), [2]);
 });
 
+test("U+2028 no texto não parte a mensagem, nem um caractere cortado entre dois pedaços", async () => {
+  const input = new PassThrough();
+  const out: string[] = [];
+  const done = run({ callTool: (_c, _n, args) => ({ content: [{ type: "text", text: String(args.t) }] }) }, { input, write: (l) => out.push(l), exit: () => {} });
+  const line = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "x", arguments: { t: "a\u2028b\u2029ção" } } }) + "\n");
+  const middle = line.indexOf("ç") + 1;
+  input.write(line.subarray(0, middle));
+  await new Promise((r) => setTimeout(r, 10));
+  // A última linha pode vir sem quebra no fim.
+  input.end(Buffer.concat([line.subarray(middle), Buffer.from('{"jsonrpc":"2.0","id":2,"method":"tools/list"}')]));
+  await done;
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(out.map((l) => JSON.parse(l).id).sort(), [1, 2]);
+  assert.equal(out.map((l) => JSON.parse(l)).find((m) => m.id === 1).result.content[0].text, "a\u2028b\u2029ção");
+});
+
 test("throw síncrono em configChanged e shutdown não derruba e shutdown responde", async () => {
   const { out, exited } = await session({
     configChanged: () => { throw new Error("x"); },

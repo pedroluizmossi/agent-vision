@@ -6,7 +6,7 @@
 //!   pendentes (cada um com um `oneshot`) e têm prazo; quando a conexão fecha (o processo morreu, a saída
 //!   fechou ou o protocolo foi violado), **todo pendente recebe erro** na hora, e pedido novo falha sem
 //!   esperar.
-//! - **Teto de linha** de [`MAX_LINE`] bytes, lido com [`CappedLines`]: o que passa disso é descartado sem
+//! - **Teto de linha** de [`MAX_LINE`] bytes (ou o de [`Handler::max_line`]), lido com [`CappedLines`]: o que passa disso é descartado sem
 //!   ir para a memória e vira um aviso no log do plugin (a linha conta como inválida).
 //! - **Linha que não é JSON-RPC** é registrada (cortada) e ignorada; depois de [`MAX_BAD_LINES`] seguidas,
 //!   a conexão fecha e o hospedeiro encerra o plugin. Resposta a um `id` desconhecido (um pedido que já
@@ -87,6 +87,10 @@ pub trait Handler: Send + Sync + 'static {
     /// Pedidos do plugin atendidos ao mesmo tempo; o que passa leva [`BUSY`].
     fn max_incoming(&self) -> usize {
         MAX_INCOMING
+    }
+    /// Teto de uma linha que o outro lado manda.
+    fn max_line(&self) -> usize {
+        MAX_LINE
     }
 }
 
@@ -265,7 +269,8 @@ async fn write_loop<W: AsyncWrite + Unpin>(mut writer: W, mut rx: mpsc::Receiver
 }
 
 async fn read_loop<R: AsyncRead + Unpin>(reader: R, peer: Peer, handler: Arc<dyn Handler>, log: Logger) {
-    let mut lines = CappedLines::new(reader, MAX_LINE);
+    let max_line = handler.max_line();
+    let mut lines = CappedLines::new(reader, max_line);
     let mut closed = peer.shared.closed.subscribe();
     let incoming = Arc::new(Semaphore::new(handler.max_incoming()));
     let bad = AtomicUsize::new(0);
@@ -277,7 +282,7 @@ async fn read_loop<R: AsyncRead + Unpin>(reader: R, peer: Peer, handler: Arc<dyn
         let text = match line {
             Ok(Some(Line::Text(text))) => text,
             Ok(Some(Line::TooLong(size))) => {
-                log(format!("linha de {size} bytes passou do teto de {MAX_LINE} bytes e foi descartada"));
+                log(format!("linha de {size} bytes passou do teto de {max_line} bytes e foi descartada"));
                 if bad.fetch_add(1, Ordering::Relaxed) + 1 >= MAX_BAD_LINES {
                     break format!("{MAX_BAD_LINES} linhas inválidas seguidas na saída do plugin");
                 }

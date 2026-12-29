@@ -83,6 +83,23 @@ test("recusa entrada inválida sem alterar o banco", (t) => {
   assert.equal(list("all").length, 0);
 });
 
+test("título comprido no campo rápido volta num formulário, e limpar o prazo leva o horário", (t) => {
+  const { db, act } = setup(t);
+  const title = "ção ".repeat(40).trim();
+  const refused = act("quick_today_0_", { title });
+  assert.match(refused.text, /128 bytes/);
+  const [form] = refused.blocks;
+  assert.ok(form.type === "form");
+  assert.equal(form.inputs[0].value, title);
+  act(form.id, { ...draft, title: "Curto" });
+  assert.equal(db.list({ view: "today", query: "", page: 0 }, today, true).rows[0].title, "Curto");
+
+  const config = { allow_read: true, allow_write: true };
+  db.save({ ...draft, clock: "09:00" }, 1);
+  assert.equal(invoke(db, config, "update", { id: 1, due: "" }, { autonomy: "full" }, now).isError, undefined);
+  assert.deepEqual([db.get(1).due, db.get(1).clock], ["", ""]);
+});
+
 test("mantém a pesquisa ao editar e só exclui com confirmação", (t) => {
   const { db, list, act } = setup(t);
   const item = String(db.save(draft).id);

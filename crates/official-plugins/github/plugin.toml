@@ -54,6 +54,12 @@ path = "{owner}/{repo}"
 host = "{tenant}.ghe.com"
 path = "{owner}/{repo}"
 
+# O SSH pela porta 443, para a rede que fecha a 22.
+[[provides.remotes]]
+host = "ssh.github.com"
+path = "{owner}/{repo}"
+canonical = "github.com"
+
 [[provides.links]]
 kind = "pull"
 host = "github.com"

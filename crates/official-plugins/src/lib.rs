@@ -172,10 +172,15 @@ pub(crate) fn invalid(message: impl Into<String>) -> av_plugin_sdk::Error {
     av_plugin_sdk::Error::with_code(av_plugin_sdk::codes::INVALID, message)
 }
 
-/// Uma lista separada por vírgulas de um campo de texto da configuração.
-pub(crate) fn listed(config: &Map<String, Value>, key: &str) -> Vec<String> {
-    let text = config.get(key).and_then(Value::as_str).unwrap_or_default();
-    text.split(',').map(|part| part.trim().to_ascii_lowercase()).filter(|part| !part.is_empty()).collect()
+/// Os hosts de um campo de texto da configuração, separados por vírgula. O endereço colado do navegador
+/// (`https://git.empresa.com/`) vale como o host dele. O daemon lê com esta mesma função.
+pub fn hosts_in(text: &str) -> Vec<String> {
+    let host = |part: &str| {
+        let part = part.trim().to_ascii_lowercase();
+        let part = part.strip_prefix("https://").or_else(|| part.strip_prefix("http://")).unwrap_or(&part);
+        part.split('/').next().unwrap_or_default().to_owned()
+    };
+    text.split(',').map(host).filter(|host| !host.is_empty()).collect()
 }
 
 /// Codifica um pedaço do caminho de uma URL.
@@ -210,6 +215,11 @@ pub(crate) fn decode(text: &str) -> String {
         }
     }
     String::from_utf8(out).unwrap_or_else(|_| text.to_owned())
+}
+
+#[test]
+fn hosts_colados_como_endereco_valem() {
+    assert_eq!(hosts_in(" https://Git.Empresa.com/ ,http://a.com/time/app, b.com,, https://"), ["git.empresa.com", "a.com", "b.com"]);
 }
 
 #[cfg(test)]

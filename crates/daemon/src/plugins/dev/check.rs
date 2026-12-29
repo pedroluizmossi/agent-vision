@@ -5,8 +5,8 @@
 //! - **Sem sandbox, não roda:** o relatório diz por quê e a CLI sai com erro. Não há caminho sem ele.
 //! - **Numa cópia:** a pasta vai para uma pasta temporária (`<tmp>/av-plugin-check-*/<id>`, com a `data/`
 //!   dentro, como a instalada), copiada sem seguir links; a pasta de origem não ganha nada. A cópia some no fim.
-//! - **Sem daemon:** a ponte `api` responde erro (`-32003`) e o pedido fica registrado no relatório; `log` e
-//!   a saída de erro também.
+//! - **Sem daemon:** a ponte `api`, os pedidos HTTPS e a leitura de arquivos respondem erro (`-32003`) e ficam registrados no
+//!   relatório; `log` e a saída de erro também.
 //! - O processo é encerrado por [`crate::sandbox::stop`] em todo caminho.
 
 use std::path::{Path, PathBuf};
@@ -117,6 +117,11 @@ impl Handler for CheckHandler {
                     super::super::logs_safe(params["path"].as_str().unwrap_or("?")),
                 ));
                 Box::pin(async { Err(RpcError::new(rpc::REFUSED, "o check --run não tem daemon: a ponte `api` só existe com o plugin instalado")) })
+            }
+            "http/request" | "https/get" | "project/read" => {
+                let what = ["url", "path"].into_iter().find_map(|key| params[key].as_str()).unwrap_or("?");
+                self.log.push(format!("[{method}] {} recusado: o check não tem daemon", super::super::logs_safe(what)));
+                Box::pin(async move { Err(RpcError::new(rpc::REFUSED, format!("o check --run não tem daemon: `{method}` só responde com o plugin instalado"))) })
             }
             "log" => {
                 self.record(&params);
@@ -331,6 +336,17 @@ fn tools_detail(id: &str, listed: &Value) -> (bool, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn pedido_que_precisa_do_daemon_e_recusado_e_aparece_no_relatorio() {
+        let handler = CheckHandler { log: Lines::default() };
+        for (method, params) in [("http/request", json!({ "url": "https://a.com/x" })), ("project/read", json!({ "project_id": "p", "path": "a.md" }))] {
+            assert_eq!(handler.request(method.into(), params).await.unwrap_err().code, rpc::REFUSED, "{method}");
+        }
+        assert_eq!(handler.request("inventado".into(), Value::Null).await.unwrap_err().code, rpc::METHOD_NOT_FOUND);
+        let log = handler.log.take();
+        assert!(log[0].contains("https://a.com/x") && log[1].contains("a.md") && log.len() == 2, "{log:?}");
+    }
 
     #[test]
     fn ferramentas_conferidas_como_o_daemon() {

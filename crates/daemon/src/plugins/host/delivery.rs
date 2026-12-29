@@ -35,6 +35,13 @@ fn unix_weekdays(field: &str) -> Option<String> {
             Some((base, step)) => (base, Some(step)),
             None => (item, None),
         };
+        // Uma faixa numérica vira a lista dos dias: `5-7` seria `FRI-SUN`, que a biblioteca recusa por ir do 6 ao 1.
+        let range = base.split_once('-').and_then(|(from, to)| Some((from.parse::<usize>().ok()?, to.parse::<usize>().ok()?)));
+        if let Some((from, to)) = range {
+            let step = step.map_or(Some(1), |step| step.parse::<usize>().ok().filter(|step| *step > 0))?;
+            let days = NAMES.get(from..=to).filter(|days| !days.is_empty())?;
+            return Some(days.iter().step_by(step).copied().collect::<Vec<_>>().join(","));
+        }
         let base = base.split('-').map(day).collect::<Option<Vec<_>>>()?.join("-");
         Some(match step { Some(step) => format!("{base}/{step}"), None => base })
     });
@@ -410,5 +417,13 @@ mod cron_tests {
         assert_eq!(depois("0 9 * * MON-FRI").weekday(), Weekday::Mon);
         assert_eq!(depois("0 9 * * 6").weekday(), Weekday::Sat);
         assert!(cron("0 9 * * 8").is_none());
+        // Faixas que passam pelo domingo como 7.
+        let week = |expr: &str| cron(expr).unwrap().after(&Utc.with_ymd_and_hms(2026, 12, 13, 12, 0, 0).unwrap()).take(7).map(|at| at.weekday()).collect::<Vec<_>>();
+        assert_eq!(week("0 9 * * 5-7")[..3], [Weekday::Fri, Weekday::Sat, Weekday::Sun]);
+        assert_eq!(week("0 9 * * 1-7")[..7], [Weekday::Mon, Weekday::Tue, Weekday::Wed, Weekday::Thu, Weekday::Fri, Weekday::Sat, Weekday::Sun]);
+        assert_eq!(week("0 9 * * 1-5/2")[..3], [Weekday::Mon, Weekday::Wed, Weekday::Fri]);
+        for refused in ["0 9 * * 5-1", "0 9 * * 1-8", "0 9 * * 1-5/0"] {
+            assert!(cron(refused).is_none(), "{refused}");
+        }
     }
 }

@@ -266,19 +266,36 @@ fn valid(b: &Block) -> bool {
     }
 }
 
-pub fn blocks(value: &Value) -> Option<Value> {
+/// Os blocos que cabem nos tetos, na ordem.
+fn within_limits(value: &Value) -> impl Iterator<Item = &Value> {
     let mut size = 0;
-    let blocks: Vec<_> = value
-        .as_array()?
-        .iter()
-        .take(24)
-        .take_while(|v| {
-            size += v.to_string().len();
-            size <= 65536
-        })
-        .filter_map(|v| serde_json::from_value::<Block>(v.clone()).ok())
-        .filter(valid)
+    value.as_array().into_iter().flatten().take(24).take_while(move |v| {
+        size += v.to_string().len();
+        size <= 65536
+    })
+}
+
+fn accepted(value: &Value) -> Option<Block> {
+    serde_json::from_value::<Block>(value.clone()).ok().filter(valid)
+}
+
+/// O que [`blocks`] deixa de fora, para o log do plugin: sem isto, o autor só veria a tela vazia. `None`: nada.
+pub fn rejected(value: &Value) -> Option<String> {
+    let kept = within_limits(value).count();
+    let extra = value.as_array().map_or(0, Vec::len) - kept;
+    let mut out: Vec<String> = within_limits(value)
+        .enumerate()
+        .filter(|(_, v)| accepted(v).is_none())
+        .map(|(at, v)| format!("{}º ({})", at + 1, super::logs_safe(v["type"].as_str().unwrap_or("sem `type`"))))
         .collect();
+    if extra > 0 {
+        out.push(format!("{extra} além de 24 blocos ou de 64 KiB"));
+    }
+    (!out.is_empty()).then(|| out.join(", "))
+}
+
+pub fn blocks(value: &Value) -> Option<Value> {
+    let blocks: Vec<_> = within_limits(value).filter_map(accepted).collect();
     if blocks.is_empty() {
         None
     } else {
@@ -312,6 +329,9 @@ fn filtra_blocos_externos_e_recusa_acoes_arbitrarias() {
         {"type":"form","id":"f","label":"OK","inputs":[{"id":"a","label":"A"},{"id":"a","label":"B"}]},
         {"type":"chart","label":"Uso","points":[{"label":"a","value":12.0}]}]);
     assert_eq!(blocks(&data), Some(json!([data[3]])));
+    assert_eq!(rejected(&data).unwrap(), "1º (button), 2º (table), 3º (form)");
+    assert_eq!((rejected(&json!([data[3]])), rejected(&Value::Null)), (None, None));
+    assert!(rejected(&json!(vec![data[3].clone(); 26])).unwrap().starts_with("2 além"));
     assert!(
         !serde_json::from_value::<Interaction>(json!({"id":"../x"}))
             .unwrap()

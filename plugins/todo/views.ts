@@ -226,7 +226,10 @@ export function render(db: Agenda, config: Config, request: PanelRequest, now = 
     return list();
   } catch (error) {
     if (!(error instanceof Invalid)) throw error;
-    return { text: error.message, blocks: op === "save" ? [editor(interaction.id, values, !!target), back] : [back] };
+    // O que foi escrito volta num formulário. O campo rápido só tem o título: ele abre com o resto preenchido.
+    const form = op === "save" ? editor(interaction.id, values, !!target)
+      : op === "quick" ? editor("save_" + suffix, { ...defaults, title: values.title }, false) : undefined;
+    return { text: error.message, blocks: form ? [form, back] : [back] };
   }
 }
 

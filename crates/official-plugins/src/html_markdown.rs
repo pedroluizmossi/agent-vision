@@ -304,7 +304,11 @@ fn entity(name: &str) -> Option<char> {
         ("acirc", 'â'), ("ecirc", 'ê'), ("icirc", 'î'), ("ocirc", 'ô'), ("ucirc", 'û'),
         ("Acirc", 'Â'), ("Ecirc", 'Ê'), ("Ocirc", 'Ô'), ("atilde", 'ã'), ("otilde", 'õ'), ("Atilde", 'Ã'), ("Otilde", 'Õ'),
         ("agrave", 'à'), ("Agrave", 'À'), ("ccedil", 'ç'), ("Ccedil", 'Ç'), ("uuml", 'ü'), ("ouml", 'ö'), ("auml", 'ä'),
-        ("ntilde", 'ñ'), ("Ntilde", 'Ñ'), ("szlig", 'ß'),
+        ("ntilde", 'ñ'), ("Ntilde", 'Ñ'), ("szlig", 'ß'), ("Icirc", 'Î'), ("Ucirc", 'Û'), ("igrave", 'ì'), ("ograve", 'ò'), ("ugrave", 'ù'),
+        ("Uuml", 'Ü'), ("Ouml", 'Ö'), ("Auml", 'Ä'), ("iuml", 'ï'), ("euml", 'ë'), ("iexcl", '¡'), ("iquest", '¿'),
+        ("ge", '≥'), ("le", '≤'), ("ne", '≠'), ("minus", '−'), ("divide", '÷'), ("infin", '∞'), ("micro", 'µ'), ("para", '¶'), ("check", '✓'),
+        ("sup1", '¹'), ("sup2", '²'), ("sup3", '³'), ("frac12", '½'), ("frac14", '¼'), ("frac34", '¾'), ("pound", '£'), ("cent", '¢'), ("yen", '¥'),
+        ("uarr", '↑'), ("darr", '↓'), ("harr", '↔'), ("sbquo", '‚'), ("bdquo", '„'), ("shy", '\u{200b}'), ("zwj", '\u{200d}'),
     ];
     NAMED.iter().find(|(n, _)| *n == name).map(|(_, c)| *c)
 }
@@ -528,7 +532,12 @@ impl Builder {
                     self.truncate(at);
                 }
             }
-            _ if is_block(name) => self.flush(),
+            _ if is_block(name) => {
+                self.flush();
+                if name.len() == 2 && name.as_bytes()[1].is_ascii_digit() {
+                    self.heading = None;
+                }
+            }
             _ => {}
         }
     }
@@ -640,8 +649,9 @@ impl Builder {
                 return self.close_pre();
             }
         }
-        let closes_line = tag.close && matches!(tag.name.as_str(), "div" | "p" | "li" | "tr");
-        if (tag.name == "br" || closes_line) && !(closes_line && pre.text.ends_with('\n')) {
+        // Um bloco começa e termina linha: o Enter num `<pre>` editável cria um `<div>` só para a linha nova.
+        let block = matches!(tag.name.as_str(), "div" | "p" | "li" | "tr");
+        if tag.name == "br" || (block && !pre.text.is_empty() && !pre.text.ends_with('\n')) {
             pre.text.push('\n');
         }
         if !tag.close && tag.name == "code" && pre.lang.is_empty() {
@@ -751,6 +761,8 @@ impl Builder {
         }
         let runs = normalize(std::mem::take(&mut self.runs), heading.is_some());
         if runs.is_empty() {
+            // Um bloco dentro do título (`<h2><div>x</div></h2>`): o texto dele ainda vem.
+            self.heading = heading;
             return;
         }
         match heading {
@@ -817,7 +829,8 @@ fn normalize(runs: Vec<Run>, single_line: bool) -> Vec<Run> {
     let mut inside = true;
     let mut line_start = true;
     let push = |out: &mut Vec<Run>, text: &str, style: Style, link: Option<std::rc::Rc<str>>| match out.last_mut() {
-        Some(Run::Text(last, s, l)) if *s == style && *l == link => last.push_str(text),
+        // Dois trechos de código colados viram um: as crases de um encostariam nas do outro.
+        Some(Run::Text(last, s, l)) if *l == link && (*s == style || s.code && style.code) => last.push_str(text),
         _ => out.push(Run::Text(text.to_owned(), style, link)),
     };
     for run in runs {
@@ -1292,7 +1305,18 @@ fn escape(text: &str, urls: bool) -> String {
             // Janela fixa: um texto só de endereços que não servem seria quadrático.
             let window = clip(&text[i..], MAX_URL);
             let end = window.find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '`' | '|' | '\\')).unwrap_or(window.len());
-            let url = text[i..i + end].trim_end_matches(['.', ',', ';', ':', '!', '?', '\'', '*', '_', '~', ')', ']']);
+            let mut url = &text[i..i + end];
+            // O `)` que fecha um `(` do próprio endereço é dele (`Rust_(linguagem)`).
+            let mut unpaired = url.bytes().fold(0isize, |n, b| n + isize::from(b == b')') - isize::from(b == b'('));
+            while let Some(c) = url.chars().next_back().filter(|c| ".,;:!?'*_~)]".contains(*c)) {
+                if c == ')' {
+                    if unpaired <= 0 {
+                        break;
+                    }
+                    unpaired -= 1;
+                }
+                url = &url[..url.len() - 1];
+            }
             if autolink(url) {
                 out.push_str(&format!("<{url}>"));
                 skip_to = i + url.len();
@@ -1338,6 +1362,9 @@ mod tests {
         assert_eq!(md("sem tags"), "sem tags");
         // O espaço das pontas sai de dentro da ênfase; ênfase vazia some.
         assert_eq!(md("<p><strong>Nome: </strong>Ana<b> </b>!!</p>"), "**Nome:** Ana !\\!");
+        // Um bloco dentro do título não o desfaz, e um título vazio não marca o parágrafo seguinte.
+        assert_eq!(md("<h2><div>Parte</div></h2><p>x</p>"), "## Parte\n\nx");
+        assert_eq!(md("<h2><br></h2><p>x</p>"), "x");
         // Onde o Markdown não leria a ênfase, o texto fica sem ela.
         assert_eq!(md("a<b>(x)</b>b"), "a(x)b");
         assert_eq!(md("<b>a</b><i>b</i>"), "**a**b");
@@ -1352,6 +1379,7 @@ mod tests {
     #[test]
     fn entidades() {
         assert_eq!(md("a&nbsp;b &lt;tag&gt; &#233; &#x41; &foo; &eacute; &#0;x &amp;lt;"), "a b \\<tag\\> é A \\&foo; é x \\&lt;");
+        assert_eq!(md("&ge; 10 e &le; 20 m&sup2;, si&shy;lada"), "≥ 10 e ≤ 20 m², silada");
     }
 
     #[test]
@@ -1405,6 +1433,8 @@ mod tests {
         // A imagem dentro do link para ela mesma fica só a imagem.
         assert_eq!(md("<a href='https://e.example/i.png'><img src='https://e.example/i.png'></a>"), "![imagem](https://e.example/i.png)");
         assert_eq!(md("Veja https://e.example/a_b_c. Fim"), "Veja <https://e.example/a_b_c>. Fim");
+        // O parêntese que fecha um do próprio endereço fica; o da frase, não.
+        assert_eq!(md("(ver https://e.example/Rust_(x)), e fim"), "(ver <https://e.example/Rust_(x)>), e fim");
     }
 
     #[test]
@@ -1455,6 +1485,10 @@ mod tests {
         assert_eq!(md("<pre>{\"a\": 1}</pre>"), "```json\n{\"a\": 1}\n```");
         assert_eq!(md("<code>a`b</code> <code>`</code> <code> </code><code>&lt;b&gt; *x*</code>"), "``a`b`` `` ` `` `<b> *x*`");
         assert_eq!(md("<pre> </pre>a<pre>sem fim"), "a\n\n```\nsem fim\n```");
+        // O que o navegador grava ao dar Enter dentro do código.
+        assert_eq!(md("<pre>a<div>b</div><div>c</div></pre>"), "```\na\nb\nc\n```");
+        // Negrito no meio do código: um trecho só.
+        assert_eq!(md("<code>minha<b>Variavel</b>Aqui</code>"), "`minhaVariavelAqui`");
     }
 
     #[test]

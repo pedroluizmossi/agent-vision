@@ -46,6 +46,18 @@ fn lista_so_issues_abertas_do_repositorio_com_o_filtro_e_a_busca() {
 }
 
 #[test]
+fn a_busca_nao_sai_do_repositorio_do_projeto() {
+    let reply = data(json!({ "repository": { "hasIssuesEnabled": true }, "search": { "nodes": [] } }));
+    let search = |query: &str| {
+        let sent = call("work_items/list", json!({ "project": project(), "query": query }), reply.clone()).1;
+        sent[0].2["variables"]["search"].as_str().unwrap().strip_prefix("repo:dono/app is:issue state:open sort:updated-desc").unwrap().to_owned()
+    };
+    assert_eq!(search("tela repo:outro/privado ORG:x (user:ana erro)"), " tela erro)");
+    assert_eq!(search("repo:outro/privado"), "");
+    assert_eq!(search(r#"label:"repo: x  y" "org:x falhou" fim"#), r#" label:"repo: x  y" "org:x falhou" fim"#, "entre aspas é texto");
+}
+
+#[test]
 fn issues_desligadas_e_login_recusado_tem_motivo_proprio() {
     let off = data(json!({ "repository": { "hasIssuesEnabled": false }, "search": { "nodes": [] } }));
     assert_eq!(call("work_items/list", json!({ "project": project() }), off).0["error"]["code"], codes::DISABLED);
@@ -111,6 +123,21 @@ fn pull_request_traz_checks_de_todas_as_paginas_e_as_issues_que_fecha() {
         { "name": "CI / test", "url": "https://ci/1" }, { "name": "cobertura", "url": "https://ci/2" }] }));
     assert_eq!(pull["size"], json!({ "additions": 2119, "deletions": 606, "files": 30 }));
     assert_eq!(pull["closes"], json!([{ "host": "github.com", "owner": "dono", "repo": "app", "number": 3 }]));
+}
+
+#[test]
+fn check_repetido_no_commit_conta_so_a_execucao_mais_nova() {
+    let run = |id: Value, event: &str, conclusion: &str| json!({ "databaseId": id, "name": "test", "status": "COMPLETED", "conclusion": conclusion,
+        "checkSuite": { "workflowRun": { "event": event, "workflow": { "name": "CI" } } } });
+    let checks = |nodes: Value| {
+        let pull = json!({ "number": 1, "title": "x", "state": "OPEN", "headRefName": "b", "headRefOid": SHA,
+            "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "contexts": { "nodes": nodes } } } }] } });
+        let out = call("pulls/view", json!({ "repo": repo(), "number": 1 }), data(json!({ "repository": { "pullRequest": pull } }))).0;
+        (out["pull"]["checks"]["passed"].clone(), out["pull"]["checks"]["failed"].clone())
+    };
+    assert_eq!(checks(json!([run(json!(8), "pull_request", "SUCCESS"), run(json!(7), "pull_request", "CANCELLED")])), (json!(1), json!(0)));
+    assert_eq!(checks(json!([run(json!(8), "pull_request", "SUCCESS"), run(json!(7), "push", "FAILURE")])), (json!(1), json!(1)), "outro evento é outro check");
+    assert_eq!(checks(json!([run(Value::Null, "push", "SUCCESS"), run(Value::Null, "push", "FAILURE")])), (json!(1), json!(1)), "sem id, ninguém sai");
 }
 
 #[test]
@@ -281,6 +308,8 @@ fn a_conta_vale_se_um_dos_hosts_responder() {
     };
     assert_eq!(test(&["api.github.com", "git.empresa.com"]), json!({ "account": "ana, ana (git.empresa.com)" }));
     assert_eq!(test(&["git.empresa.com"]), json!({ "account": "ana (git.empresa.com)" }));
+    let half = test(&["api.github.com"]);
+    assert!(half["account"] == "ana" && half["note"].as_str().unwrap().contains("git.empresa.com"), "o host escrito que falha aparece: {half}");
     assert!(test(&[])["error"]["message"].as_str().unwrap().contains("gh auth login"), "{}", test(&[]));
 }
 

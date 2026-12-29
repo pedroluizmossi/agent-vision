@@ -16,8 +16,6 @@
 // - `config_changed` atualiza `ctx.config` antes de chamar `plugin.configChanged`.
 // - Método que o plugin não implementa responde o erro -32601.
 
-import { createInterface } from "node:readline";
-
 /** A versão do protocolo que este SDK fala (`api` do manifesto). */
 export const API_VERSION = 1;
 
@@ -45,6 +43,8 @@ export const codes = {
   CONFLICT: 409,
   /** O recurso está desligado no serviço (as issues de um repositório). */
   DISABLED: 410,
+  /** Falta o servidor, o programa ou o login do serviço nesta máquina. */
+  NOT_CONFIGURED: 412,
 } as const;
 
 /** Prazo de um pedido `api` (o da ponte é 330 s). */
@@ -438,7 +438,7 @@ export function run(plugin: Plugin, io: Partial<Io> = {}): Promise<void> {
   const write = io.write ?? ((line: string) => void process.stdout.write(line));
   const exit = io.exit ?? (() => process.stdout.write("", () => process.exit(0)));
   const ctx = new Context(write);
-  const lines = createInterface({ input: io.input ?? process.stdin, crlfDelay: Infinity });
+  const input: NodeJS.ReadableStream = io.input ?? process.stdin;
   const fail = (id: unknown, e: unknown) => {
     const code = e instanceof PluginError ? e.code : codes.INTERNAL;
     const message = e instanceof Error ? e.message : String(e);
@@ -453,11 +453,31 @@ export function run(plugin: Plugin, io: Partial<Io> = {}): Promise<void> {
     }
   };
   return new Promise<void>((resolve) => {
-    lines.on("close", () => {
+    let rest = "";
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      input.off("data", read);
+      input.pause();
       ctx.close();
       resolve();
+    };
+    // Só o `\n` separa mensagens. O `readline` do node 24 também corta em U+2028 e U+2029, que um texto dentro do JSON pode ter.
+    const read = (chunk: string | Buffer) => {
+      const parts = String(chunk).split("\n");
+      parts[0] = rest + parts[0];
+      rest = parts.pop() ?? "";
+      for (const line of parts) if (!finished) receive(line);
+    };
+    input.setEncoding("utf8");
+    input.on("data", read);
+    input.on("end", () => {
+      if (!finished) receive(rest);
+      finish();
     });
-    lines.on("line", (line) => {
+    input.on("close", finish);
+    function receive(line: string) {
       if (!line.trim()) return;
       let message: Record<string, unknown>;
       try {
@@ -481,7 +501,7 @@ export function run(plugin: Plugin, io: Partial<Io> = {}): Promise<void> {
           .catch((e: unknown) => console.error(`av-plugin-sdk: shutdown falhou: ${String(e)}`))
           .finally(() => {
             respond(message.id, null);
-            lines.close();
+            finish();
             exit();
           });
       } else if (method && !hasId) {
@@ -500,6 +520,6 @@ export function run(plugin: Plugin, io: Partial<Io> = {}): Promise<void> {
           .then((result) => respond(message.id, result), (e: unknown) => fail(message.id, e))
           .catch((e: unknown) => console.error(`av-plugin-sdk: não deu para responder a ${method}: ${String(e)}`));
       }
-    });
+    }
   });
 }

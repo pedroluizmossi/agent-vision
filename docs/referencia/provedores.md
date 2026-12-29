@@ -221,7 +221,7 @@ sobre a conexão, como o servidor em uso.
 - **Domínios:** só os que o usuário liberou em `http`, nas [extensões](extensoes.md#chamadas-com-credencial). HTTPS na porta padrão. Funciona com
   `permissions.network = false`.
 - **Cabeçalhos:** `accept`, `accept-language`, `content-type`, `if-match`, `if-none-match` e `x-*`. O de autenticação é do daemon.
-- **Redirecionamento:** só num `GET` e para o mesmo host.
+- **Redirecionamento:** só para o mesmo host. Um `GET` segue qualquer um; os outros métodos, só o `307` e o `308`, que repetem o pedido como ele é.
 - **Limites:** 60 s e 8 MB de resposta. Um `404` não é erro de protocolo: vem em `status`.
 - **401:** o daemon resolve a credencial de novo e repete o pedido uma vez.
 

@@ -38,6 +38,7 @@ INVALID = 400  # um estado que o item não aceita, uma configuração incompleta
 NOT_FOUND = 404  # o item, o repositório ou o pull request não existe
 CONFLICT = 409  # o destino mudou desde que a operação começou
 DISABLED = 410  # o recurso está desligado no serviço (as issues de um repositório)
+NOT_CONFIGURED = 412  # falta o servidor, o programa ou o login do serviço nesta máquina
 
 # Prazo de um pedido `api` (o da ponte é 330 s).
 API_TIMEOUT = 340.0
@@ -149,7 +150,8 @@ class Context:
         self.data_dir = None
 
     def send(self, message):
-        line = json.dumps(message, ensure_ascii=False, separators=(",", ":"))
+        # NaN e infinito não são JSON: o daemon ignoraria a linha e esperaria o prazo inteiro. Aqui, viram erro na hora.
+        line = json.dumps(message, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         with self._lock:
             self._out.write(line + "\n")
             self._out.flush()
@@ -206,10 +208,13 @@ class Context:
             self._next_id += 1
             waiting = [threading.Event(), None]
             self._pending[request_id] = waiting
-        self.send({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params})
-        answered = waiting[0].wait(API_TIMEOUT)
-        with self._pending_lock:
-            self._pending.pop(request_id, None)
+        try:
+            self.send({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params})
+            answered = waiting[0].wait(API_TIMEOUT)
+        finally:
+            # Também quando os parâmetros não viram JSON: um pendente que ninguém responde seguraria o ``shutdown``.
+            with self._pending_lock:
+                self._pending.pop(request_id, None)
         if not answered:
             raise PluginError("o daemon não respondeu ao pedido api", TIMEOUT)
         reply = waiting[1]

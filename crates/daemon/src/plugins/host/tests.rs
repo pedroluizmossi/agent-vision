@@ -977,6 +977,32 @@ fn conteudo_so_e_outro_com_dois_resumos_lidos_e_diferentes() {
     assert!(!super::same_content(&mut running, &some("sha256:d")));
 }
 
+#[test]
+fn a_tela_ve_o_erro_do_plugin_e_o_log_sempre_o_motivo() {
+    let log = PluginLog::new(None, "x");
+    log.protect(vec!["segredo".into()]);
+    assert_eq!(action_error(&log, "ver", &RpcError::new(1, "Escolha uma tarefa (segredo)")), "Escolha uma tarefa (…)");
+    let hidden = action_error(&log, "ver", &RpcError::new(rpc::INTERNAL, "TypeError: x is undefined"));
+    assert!(!hidden.contains("TypeError") && hidden.contains("log"), "{hidden}");
+    let lines: Vec<_> = log.lines().into_iter().map(|l| l.line).collect();
+    assert!(lines[0].contains("Escolha uma tarefa (…)") && lines[1].contains("TypeError"), "{lines:?}");
+}
+
+#[tokio::test]
+async fn sob_demanda_sem_a_credencial_a_chamada_diz_o_motivo() {
+    if !sandbox_ready() { return; }
+    let d = Daemon::sandboxed();
+    d.install("teste", &format!("{}\n[contributes]\ntools = true\n", manifesto_sh("teste", "while read l; do :; done")), None);
+    d.enable("teste").await;
+    let policy = json!({ "tools_without_preset": true, "credentials": { "chave": { "from": "command", "command": ["/bin/false"] } } });
+    let (code, value) = d.call(Method::PUT, "/api/plugins/teste/extensions", Some(policy)).await;
+    assert_eq!(code, 200, "{value}");
+    d.hosts.sync().await;
+    let error = d.hosts.tool_catalog("teste", &json!({ "preset_id": null })).await.err().unwrap();
+    assert!(error.contains("credencial chave indisponível"), "{error}");
+    d.hosts.shutdown().await;
+}
+
 #[tokio::test]
 async fn chamada_sob_demanda_espera_o_fim_do_shutdown_e_nao_ressuscita_o_antigo() {
     if !sandbox_ready() { return; }

@@ -59,6 +59,8 @@ export function invoke(db: Agenda, global: Config, name: string, args: Record<st
       const row = db.save({ priority: String(config.priority ?? "normal"), due: today, ...values });
       return text(JSON.stringify(publicItem(row)));
     }
+    // Sem prazo não há horário: quem limpa a data não precisa limpar os dois.
+    if (values.due === "") values.clock ??= "";
     const row = db.get(Number(args.id));
     if (name === "complete") db.check(row.id, true);
     else db.save({ ...fields(row), ...values }, row.id);

@@ -30,7 +30,7 @@
         },
         {
           "path": "av-plugin-sdk.ts",
-          "sha256": "4b36e53351a67dfa23343243014006b7fec1b5b57063ecb088beb2fafdaa6c5e",
+          "sha256": "7965e92eee78e1ed9ec6d47c1ce137b80d4fe728ba09e5255a402b28180a1fc3",
           "executable": false
         },
         {
@@ -60,12 +60,12 @@
         },
         {
           "path": "tools.ts",
-          "sha256": "e73ed4ab58eb2ae55eed2536574041f11766a6f1bb9746f141b618c48337c7ee",
+          "sha256": "427c545f299696faa452ffa975dac16de1a593dca69ba0fb4c6ce19739afd5f9",
           "executable": false
         },
         {
           "path": "views.ts",
-          "sha256": "69e07610828d1c13bfab292637cdd4b3ceb65a51f855a0c374bec5ae6b3e8983",
+          "sha256": "03d4ceb2c583b411811ab3eb6c4006c838aca18bd8d7d48a4c6f502316738cb0",
           "executable": false
         }
       ],
@@ -78,7 +78,8 @@
         "sha256:f83d732aac202be737b385ccf33cd1e40b01e6becacca7727fb3ca98571664a5",
         "sha256:de98943f6eb47578fbcf5bb6875c2d83ca436ce15c378f0b97eb1c80516f3bc9",
         "sha256:0892cd6682c4572ed6478e15559bfbee906f4a464e43a62da50215e0d46bab37",
-        "sha256:1bf0f9d92a152b349a1ca2f32383fcbd7744c06475474ddeb8534c4b3abb2f5a"
+        "sha256:1bf0f9d92a152b349a1ca2f32383fcbd7744c06475474ddeb8534c4b3abb2f5a",
+        "sha256:6a1110292ff80368def3fdb60d6cbe11a1a62e5d0625a4a7e983ba5cac8ae4ae"
       ]
     }
   ],

@@ -14,7 +14,7 @@ use std::io::{BufRead, Write};
 use av_plugin_sdk::{Context, Error, HttpRequest, HttpResponse, Plugin, codes};
 use serde_json::{Map, Value, json};
 
-use crate::{Auth, Cli, GitHelper, Official, Scheme, found, invalid, item_id, listed, required, segment, tool, tool_result};
+use crate::{Auth, Cli, GitHelper, Official, Scheme, found, hosts_in, invalid, item_id, required, segment, tool, tool_result};
 
 pub const OFFICIAL: Official = Official {
     manifest: include_str!("../github/plugin.toml"),
@@ -46,9 +46,14 @@ fn is_tenant(host: &str) -> bool {
     host.strip_suffix(".ghe.com").is_some_and(|tenant| !tenant.is_empty() && !tenant.contains('.'))
 }
 
+/// Os GitHub Enterprise escritos na configuração.
+fn own_hosts(config: &Map<String, Value>) -> Vec<String> {
+    hosts_in(config.get("hosts").and_then(Value::as_str).unwrap_or_default())
+}
+
 /// O host é um GitHub conhecido (o da página, não o da API).
 fn serves(host: &str, config: &Map<String, Value>) -> bool {
-    host == "github.com" || is_tenant(host) || listed(config, "hosts").iter().any(|known| known == host)
+    host == "github.com" || is_tenant(host) || own_hosts(config).iter().any(|known| known == host)
 }
 
 /// A credencial de um domínio da API, pelo host do `gh` a que ele pertence.
@@ -222,6 +227,23 @@ fn issue_or_pull(ctx: &Context, repo: &Repo, id: &str, fields: &str) -> Result<V
     picked(&reply, "/repository/issueOrPullRequest").cloned()
 }
 
+/// A busca sem os termos que a levariam a outros repositórios: o GitHub soma `repo:`, `org:` e `user:` ao do projeto. O que
+/// está entre aspas é texto e fica.
+fn within_repo(query: &str) -> String {
+    let mut terms = vec![String::new()];
+    let mut quoted = false;
+    for c in query.chars() {
+        quoted ^= c == '"';
+        match terms.last_mut() {
+            Some(term) if quoted || !c.is_whitespace() => term.push(c),
+            _ => terms.push(String::new()),
+        }
+    }
+    let outside = |term: &String| ["repo:", "org:", "user:"].iter().any(|q| term.trim_start_matches('(').to_ascii_lowercase().starts_with(q));
+    terms.retain(|term| !term.is_empty() && !outside(term));
+    terms.join(" ")
+}
+
 fn list(ctx: &Context, repo: &Repo, query: Option<&str>, mine: bool) -> Result<Value, Error> {
     if let Some(id) = query.map(|q| q.trim().trim_start_matches('#')).filter(|q| !q.is_empty() && q.bytes().all(|b| b.is_ascii_digit())) {
         return match issue_or_pull(ctx, repo, id, ISSUE) {
@@ -238,7 +260,7 @@ fn list(ctx: &Context, repo: &Repo, query: Option<&str>, mine: bool) -> Result<V
     if !query.is_some_and(|q| q.contains("sort:")) {
         search.push_str(" sort:updated-desc");
     }
-    if let Some(query) = query {
+    if let Some(query) = query.map(within_repo).filter(|q| !q.is_empty()) {
         let _ = write!(search, " {query}");
     }
     let query = format!(
@@ -287,7 +309,7 @@ const PULL: &str = "number title state headRefName headRefOid createdAt isCrossR
 const STANDING: &str = "isDraft mergeable mergeStateStatus reviewDecision latestOpinionatedReviews(first: 50) { nodes { state } } additions deletions changedFiles";
 const CHECKS: &str = "commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100, after: $after) { \
     pageInfo { hasNextPage endCursor } nodes { \
-      ... on CheckRun { name status conclusion detailsUrl checkSuite { workflowRun { workflow { name } } } } \
+      ... on CheckRun { databaseId name status conclusion detailsUrl checkSuite { workflowRun { event workflow { name } } } } \
       ... on StatusContext { context state targetUrl } } } } } } }";
 
 fn pull(value: &Value) -> Option<Value> {
@@ -330,6 +352,20 @@ struct Checks {
     failing: Vec<Value>,
 }
 
+/// Sem as execuções que outra mais nova do mesmo check substituiu (mesmo nome, workflow e evento), como o `gh pr checks`: a que o
+/// `concurrency` cancelou não é uma falha. Sem `databaseId` não dá para saber qual é a nova, e o nó fica.
+fn latest(nodes: Vec<Value>) -> Vec<Value> {
+    let key = |node: &Value| {
+        let run = &node["checkSuite"]["workflowRun"];
+        node["databaseId"].as_u64().map(|id| ((node["name"].to_string(), run["workflow"]["name"].to_string(), run["event"].to_string()), id))
+    };
+    let mut newest = std::collections::HashMap::new();
+    for (name, id) in nodes.iter().filter_map(key) {
+        newest.entry(name).and_modify(|known: &mut u64| *known = id.max(*known)).or_insert(id);
+    }
+    nodes.into_iter().filter(|node| key(node).is_none_or(|(name, id)| newest[&name] == id)).collect()
+}
+
 impl Checks {
     /// Formato desconhecido conta como pendente, nunca como passou.
     fn add(&mut self, node: &Value) {
@@ -365,7 +401,7 @@ fn view(ctx: &Context, repo: &Repo, wanted: u64) -> Result<Value, Error> {
         "query($owner: String!, $name: String!, $number: Int!, $after: String) {{ repository(owner: $owner, name: $name) {{ \
            pullRequest(number: $number) {{ {PULL} {STANDING} {CHECKS} closingIssuesReferences(first: 50) {{ nodes {{ number repository {{ name owner {{ login }} }} }} }} }} }} }}"
     );
-    let (mut checks, mut after, mut out, mut problem) = (Checks::default(), Value::Null, Value::Null, None);
+    let (mut nodes, mut after, mut out, mut problem) = (Vec::new(), Value::Null, Value::Null, None);
     for page in 0..CHECK_PAGES {
         let mut vars = repo.vars();
         vars["number"] = json!(wanted);
@@ -387,7 +423,7 @@ fn view(ctx: &Context, repo: &Repo, wanted: u64) -> Result<Value, Error> {
                 .collect();
         }
         let contexts = &found["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"];
-        contexts["nodes"].as_array().into_iter().flatten().for_each(|node| checks.add(node));
+        nodes.extend(contexts["nodes"].as_array().into_iter().flatten().cloned());
         if contexts["pageInfo"]["hasNextPage"] != true {
             break;
         }
@@ -395,7 +431,11 @@ fn view(ctx: &Context, repo: &Repo, wanted: u64) -> Result<Value, Error> {
     }
     match problem {
         Some(why) => out["checks_error"] = json!(why),
-        None => out["checks"] = checks.value(),
+        None => {
+            let mut checks = Checks::default();
+            latest(nodes).iter().for_each(|node| checks.add(node));
+            out["checks"] = checks.value();
+        }
     }
     Ok(json!({ "pull": out }))
 }
@@ -698,10 +738,16 @@ fn accounts(ctx: &Context, hosts: &[String]) -> Result<Value, Error> {
         .filter_map(|(host, reply)| Some((host, reply.as_ref().ok()?["login"].as_str()?)))
         .map(|(host, login)| if *host == "github.com" { login.to_owned() } else { format!("{login} ({host})") })
         .collect();
+    // Um host que o usuário escreveu e que falhou aparece mesmo quando outro responde. O `github.com` só faz falta a quem o usa.
+    let failed: Vec<String> = found.iter()
+        .filter(|(host, _)| *host != "github.com")
+        .filter_map(|(host, reply)| Some(format!("{host}: {}", reply.as_ref().err()?.message)))
+        .collect();
     match (names.is_empty(), found.into_iter().find_map(|(_, reply)| reply.err())) {
         (true, Some(e)) => Err(e),
         (true, None) => Err(Error::new("o GitHub não disse qual é a conta")),
-        (false, _) => Ok(json!({ "account": names.join(", ") })),
+        (false, _) if failed.is_empty() => Ok(json!({ "account": names.join(", ") })),
+        (false, _) => Ok(json!({ "account": names.join(", "), "note": failed.join(". ") })),
     }
 }
 
@@ -833,7 +879,7 @@ impl GitHub {
             "repos/status" => Ok(status(ctx, params)),
             "account/test" => {
                 let mut hosts = vec!["github.com".to_owned()];
-                hosts.extend(listed(&config, "hosts"));
+                hosts.extend(own_hosts(&config));
                 accounts(ctx, &hosts)
             }
             "tools/list" => Ok(tools()),

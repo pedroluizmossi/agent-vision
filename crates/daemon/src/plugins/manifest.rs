@@ -236,7 +236,7 @@ impl Provides {
     /// Como o core o vê, com os hosts que o usuário acrescentou na configuração.
     pub fn info(&self, plugin: &str, config: &Map<String, Value>, enabled: bool) -> ProviderInfo {
         let hosts = self.extra_hosts.as_ref().and_then(|key| config.get(key)).and_then(Value::as_str).unwrap_or_default();
-        let hosts: Vec<String> = hosts.split(',').map(|h| h.trim().to_ascii_lowercase()).filter(|h| !h.is_empty()).collect();
+        let hosts = av_official_plugins::hosts_in(hosts);
         ProviderInfo {
             id: self.provider.clone(),
             plugin: plugin.to_owned(),
@@ -1097,6 +1097,15 @@ actions = [{id="painel",label="Painel",location="screen",sidebar=true,badge=true
         assert!(schema.check_values(&obj(json!({ "outra": 1 }))).unwrap_err().contains("desconhecida"));
         let guardar = schema.to_store(&obj(json!({ "board": "a", "limit": 5, "dry": false }))).unwrap();
         assert_eq!(Value::Object(guardar), json!({ "limit": 5, "dry": false }));
+    }
+
+    #[test]
+    fn host_proprio_colado_como_endereco_ganha_as_regras() {
+        let github = super::super::embedded::get("github").unwrap().manifest.provides.as_ref().unwrap();
+        let config = json!({ "hosts": "https://Git.Empresa.com/, outro.com" }).as_object().unwrap().clone();
+        let info = github.info("github", &config, true);
+        let hosts: Vec<&str> = info.rules.remotes.iter().map(|r| r.host.as_str()).collect();
+        assert!(hosts.contains(&"git.empresa.com") && hosts.contains(&"outro.com"), "{hosts:?}");
     }
 
     #[test]

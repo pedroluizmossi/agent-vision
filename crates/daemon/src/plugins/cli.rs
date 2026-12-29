@@ -66,7 +66,12 @@ pub(crate) async fn run(name: &str, program: &Path, cwd: &Path, args: &[String],
             let read = stdout.read_to_end(&mut out).await;
             (read, out)
         };
-        let read_err = stderr.read_to_end(&mut err);
+        // O que passa do teto do stderr é lido e jogado fora: com o pipe cheio, a CLI travaria sem terminar a resposta.
+        let read_err = async {
+            let read = stderr.read_to_end(&mut err).await;
+            let _ = tokio::io::copy(stderr.get_mut(), &mut tokio::io::sink()).await;
+            read
+        };
         let ((a, out), b) = tokio::join!(read_out, read_err);
         a.and(b).map_err(|e| format!("falha ao ler a saída do {name}: {e}"))?;
         let status = child.wait().await.map_err(|e| format!("falha ao esperar o {name}: {e}"))?;
@@ -111,13 +116,14 @@ mod tests {
     #[tokio::test]
     async fn a_saida_a_falha_e_o_prazo() {
         let dir = tempfile::tempdir().unwrap();
-        let cli = av_fake_cli::sh(&dir.path().join("cli"), "case \"$1\" in lento) sleep 20;; falha) echo motivo >&2; exit 3;; esac\necho \"$1\"");
+        let cli = av_fake_cli::sh(&dir.path().join("cli"), "case \"$1\" in lento) sleep 20;; falha) echo motivo >&2; exit 3;; verboso) head -c 300000 /dev/zero >&2;; esac\necho \"$1\"");
         let run = |arg: &str, limit: u64| {
             let (cli, dir, arg) = (cli.clone(), dir.path().to_owned(), arg.to_owned());
             async move { run("teste", &cli, &dir, &[arg], Duration::from_millis(limit)).await }
         };
-        let (done, failed, late) = tokio::join!(run("oi", 20_000), run("falha", 20_000), run("lento", 300));
-        let (done, failed) = (done.unwrap(), failed.unwrap());
+        let (done, failed, late, loud) = tokio::join!(run("oi", 20_000), run("falha", 20_000), run("lento", 300), run("verboso", 20_000));
+        let (done, failed, loud) = (done.unwrap(), failed.unwrap(), loud.unwrap());
+        assert_eq!((loud.ok, loud.stdout.trim(), loud.stderr.len()), (true, "verboso", 64 * 1024), "o log comprido não trava a CLI");
         assert_eq!((done.ok, done.stdout.trim()), (true, "oi"));
         assert_eq!((failed.ok, failed.stderr.trim()), (false, "motivo"));
         assert!(late.err().unwrap().contains("não respondeu"));

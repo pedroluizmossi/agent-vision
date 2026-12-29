@@ -12,10 +12,10 @@ GitHub**, abra **Configurações**:
 
 - **Listar as issues dos projetos.** Desligado, os pull requests, o CI e os vínculos continuam;
 - **Só as atribuídas a mim**;
-- **Hosts do GitHub Enterprise**, separados por vírgula;
+- **Hosts do GitHub Enterprise**, separados por vírgula. O endereço colado do navegador (`https://git.empresa.com/`) também serve;
 - **O assistente publica pull requests sozinho** (ligado). Vale no nível Total, para as tarefas que ele delegou; ver
   [Pull requests do assistente](../app/assistente.md#pull-requests);
-- **Testar conexão** confere o login com o que está na tela, antes de salvar.
+- **Testar conexão** confere o login com o que está na tela, antes de salvar, e diz qual dos hosts escritos falhou.
 
 **Desligar** para tudo: issues, estado dos repositórios, pull requests das tarefas, vínculos da conversa e gatilhos de PR dos bots. O que já
 está vinculado continua guardado.

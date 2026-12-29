@@ -200,6 +200,11 @@ struct Host {
     /// Chamadas RPC em curso: impede o encerramento por ociosidade no meio de um pedido.
     in_flight: AtomicUsize,
     crashes: Mutex<VecDeque<Instant>>,
+    /// Por que ele caiu ou não subiu da última vez, para quem esperava por ele. Some quando ele sobe.
+    failure: Mutex<Option<String>>,
+    /// O que saiu da última resposta de cada ação ([`super::panels::rejected`]): o painel é relido sempre, e o aviso só vai ao log
+    /// quando muda.
+    rejected: Mutex<HashMap<String, String>>,
     /// O catálogo de ferramentas, por projeto: a configuração dele pode mudar o que o plugin oferece.
     catalogs: Mutex<HashMap<String, (Instant, SourceCatalog)>>,
     task: Mutex<Option<tokio::task::JoinHandle<()>>>,
@@ -299,6 +304,8 @@ impl Host {
             last_used: Mutex::new(Instant::now()),
             in_flight: AtomicUsize::new(0),
             crashes: Mutex::new(VecDeque::new()),
+            failure: Mutex::default(),
+            rejected: Mutex::default(),
             catalogs: Mutex::default(),
             task: Mutex::new(None),
             log,
@@ -724,6 +731,7 @@ impl Hosts {
                 End::Stopped | End::Idle => return self.set(&host, Runtime::Stopped, None),
                 End::Crashed(reason) => {
                     host.log.host(&format!("o plugin caiu: {reason}"));
+                    *host.failure.lock().unwrap() = Some(reason.clone());
                     usage.life(LIFE_CRASH, UsageOutcome::Crashed);
                     let n = host.record_crash(t.crash_window);
                     if n >= t.crash_limit {
@@ -918,6 +926,7 @@ impl Hosts {
         let t = self.options.timings.clone();
         host.touch();
         host.catalogs.lock().unwrap().clear();
+        *host.failure.lock().unwrap() = None;
         self.set(host, Runtime::Running, Some(peer.clone()));
         let events = host
             .plugin
@@ -1009,7 +1018,8 @@ impl Hosts {
                 }
             }
         }
-        Err(format!("o plugin {} não ficou pronto", host.id))
+        let why = host.failure.lock().unwrap().as_ref().map(|why| format!(": {}", host.log.redact(why))).unwrap_or_default();
+        Err(format!("o plugin {} não ficou pronto{why}", host.id))
     }
 
     /// O hospedeiro de um plugin ligado, aprovado e que contribui `what` (cria se ainda não existe).
@@ -1383,8 +1393,10 @@ impl Hosts {
             }
             let _guard = host.in_hook.lock().await;
             let peer = self.ensure_running(&host).await?;
-            let answer = peer.request("hook", json!({"kind":hook,"input":input}), Duration::from_secs(5))
-                .await.map_err(|_|format!("falha no gancho de {id}"))?;
+            let answer = peer.request("hook", json!({"kind":hook,"input":input}), Duration::from_secs(5)).await.map_err(|e| {
+                host.log.host(&format!("o gancho falhou: {}", e.message));
+                format!("falha no gancho de {id}")
+            })?;
             if answer["allow"] != true {
                 let reason = answer["reason"].as_str().unwrap_or("operação não autorizada");
                 return Err(format!("{id}: {}", super::logs_safe(reason)));
@@ -1440,9 +1452,14 @@ impl Hosts {
             params["interaction"] = json!(input);
         }
         let mut reply = peer.request(if screen { "ui/render" } else { "ui/action" }, params, crate::tool_sources::CALL_TIMEOUT)
-            .await.map_err(|_| (StatusCode::BAD_GATEWAY, "falha na ação do plugin".to_owned()))?;
+            .await.map_err(|e| (StatusCode::BAD_GATEWAY, action_error(&host.log, action, &e)))?;
         if !peer.supports("ui_blocks") && let Some(obj) = reply.as_object_mut() {
             obj.remove("blocks");
+        }
+        let rejected = super::panels::rejected(&reply["blocks"]).unwrap_or_default();
+        let before = host.rejected.lock().unwrap().insert(action.to_owned(), rejected.clone()).unwrap_or_default();
+        if !rejected.is_empty() && rejected != before {
+            host.log.push("host", Some("warn"), &format!("a resposta de {action} tem blocos inválidos, que não aparecem na tela: {rejected}"));
         }
         Ok(reply)
     }
@@ -1555,6 +1572,13 @@ impl Hosts {
             tracing::warn!("plugins: não deu para gravar o cursor {key}: {e}");
         }
     }
+}
+
+/// A falha de uma ação, para a tela. O texto é do plugin só quando o erro é dele (código positivo, `codes` do SDK), e sai filtrado; o
+/// log leva o motivo sempre.
+fn action_error(log: &PluginLog, action: &str, e: &RpcError) -> String {
+    log.host(&format!("a ação {action} falhou: {}", e.message));
+    if e.code > 0 { super::manifest::clip(&log.redact(&e.message), 300) } else { "falha na ação do plugin; o motivo está no log dele".to_owned() }
 }
 
 /// Numa tarefa que só lê, sai a ferramenta que diz que grava (`annotations.readOnlyHint: false`).

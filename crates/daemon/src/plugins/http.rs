@@ -3,7 +3,8 @@
 //! - **Só os domínios liberados.** De um plugin oficial, os que ele declara; dos outros, a lista `http` que o usuário
 //!   aprovou em Acessos e extensões. Só HTTPS na porta padrão, sem usuário na URL.
 //! - **O plugin não escolhe credencial nem cabeçalho de identidade** ([`header_allowed`]).
-//! - **Redirecionamento só para o mesmo host**, num `GET`: a credencial nunca segue para outro lugar.
+//! - **Redirecionamento só para o mesmo host** ([`follows`]): a credencial nunca segue para outro lugar. Um `GET` segue qualquer um;
+//!   outro método, só o 307 e o 308, que mandam repetir o pedido como ele é (um repositório renomeado no GitHub).
 //! - **Endereço interno** só vale para um host que o próprio usuário escreveu (um GitHub Enterprise na rede da empresa).
 //! - **`{"$file": "<id>"}`** no corpo vira o conteúdo do arquivo em base64 ([`super::files`]), sem passar pelo plugin.
 //! - **401 com login guardado:** o login é resolvido de novo e o pedido repetido uma vez.
@@ -225,6 +226,11 @@ pub(crate) fn prepare(
     Ok(Call { method, url, headers, body, max: if request.save { MAX_SAVED } else { MAX_TEXT }, trusted_host })
 }
 
+/// Repetir o pedido em `to`? 301, 302 e 303 trocariam o método de quem grava, e por isso só valem num `GET`.
+fn follows(method: &reqwest::Method, status: u16, host: &str, to: &Url) -> bool {
+    (*method == reqwest::Method::GET || matches!(status, 307 | 308)) && to.scheme() == "https" && to.host_str() == Some(host) && to.port().is_none()
+}
+
 async fn send(call: Call) -> Result<Answer, Failure> {
     let failed = |cause: UsageOutcome, message: String| Failure { message, cause };
     let host = call.url.host_str().unwrap_or_default().to_owned();
@@ -250,7 +256,7 @@ async fn send(call: Call) -> Result<Answer, Failure> {
         })?;
         let next = response.status().is_redirection().then(|| response.headers().get(reqwest::header::LOCATION)?.to_str().ok()).flatten()
             .and_then(|to| url.join(to).ok())
-            .filter(|to| hop < MAX_HOPS && call.method == reqwest::Method::GET && to.scheme() == "https" && to.host_str() == Some(&host) && to.port().is_none());
+            .filter(|to| hop < MAX_HOPS && follows(&call.method, response.status().as_u16(), &host, to));
         if let Some(next) = next {
             url = next;
             continue;
@@ -292,6 +298,19 @@ mod tests {
         }
         assert!(check(&request(json!({ "method": "TRACE", "url": "https://api.x.com/" }))).is_err());
         assert!(check(&request(json!({ "method": "get", "url": "https://api.x.com/a?b=1" }))).is_ok());
+    }
+
+    #[test]
+    fn quem_grava_so_repete_no_307_e_no_308_do_mesmo_host() {
+        use reqwest::Method;
+        let ok = |method: Method, status: u16, to: &str| follows(&method, status, "api.x.com", &Url::parse(to).unwrap());
+        for status in [301, 302, 303, 307, 308] {
+            assert!(ok(Method::GET, status, "https://api.x.com/b"), "{status}");
+            assert_eq!(ok(Method::POST, status, "https://api.x.com/b"), matches!(status, 307 | 308), "{status}");
+        }
+        for to in ["https://outro.com/b", "http://api.x.com/b", "https://api.x.com:8443/b", "https://api.x.com.outro.com/"] {
+            assert!(!ok(Method::GET, 307, to) && !ok(Method::PATCH, 307, to), "{to}");
+        }
     }
 
     #[test]

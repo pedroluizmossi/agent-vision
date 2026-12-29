@@ -49,7 +49,7 @@ settings = "settings.schema.json"
 [permissions]
 network = false
 scopes = ["tasks:read", "tasks:write", "events:read"]
-max_autonomy = "edit"
+max_autonomy = "read_only"
 ```
 
 Confira uma pasta antes de instalar com `av plugin validate <pasta>`: a mesma leitura do daemon, mais a regra

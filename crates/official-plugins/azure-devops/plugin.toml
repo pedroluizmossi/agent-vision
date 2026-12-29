@@ -49,6 +49,14 @@ owner = "{org}/{project}"
 label = "{org}/{project}"
 web = "https://dev.azure.com/{org}/{project}/_workitems"
 
+# O serviço aceita o endereço sem o projeto quando o repositório tem o nome dele.
+[[provides.remotes]]
+host = "dev.azure.com"
+path = "{org}/_git/{repo}"
+owner = "{org}/{repo}"
+label = "{org}/{repo}"
+web = "https://dev.azure.com/{org}/{repo}/_workitems"
+
 [[provides.remotes]]
 host = "ssh.dev.azure.com"
 path = "v3/{org}/{project}/{repo}"
@@ -71,6 +79,21 @@ path = "DefaultCollection/{project}/_git/{repo}"
 owner = "{project}"
 label = "{org}/{project}"
 web = "https://{org}.visualstudio.com/{project}/_workitems"
+
+# Antes da regra seguinte, que leria `DefaultCollection` como o projeto.
+[[provides.remotes]]
+host = "{org}.visualstudio.com"
+path = "DefaultCollection/_git/{repo}"
+owner = "{repo}"
+label = "{org}/{repo}"
+web = "https://{org}.visualstudio.com/{repo}/_workitems"
+
+[[provides.remotes]]
+host = "{org}.visualstudio.com"
+path = "_git/{repo}"
+owner = "{repo}"
+label = "{org}/{repo}"
+web = "https://{org}.visualstudio.com/{repo}/_workitems"
 
 [[provides.remotes]]
 host = "{org}.visualstudio.com"

@@ -384,6 +384,19 @@ mod tests {
     }
 
     #[test]
+    fn remotes_curtos_do_azure_e_o_ssh_do_github_pela_443_sao_reconhecidos() {
+        register_rules();
+        let read = |url: &str| av_core::providers::rules::parse_remote(url).map(|r| (r.host, r.owner, r.repo, r.url));
+        let found = |host: &str, owner: &str, url: &str| Some((host.to_owned(), owner.to_owned(), "App".to_owned(), url.to_owned()));
+        assert_eq!(read("https://org@dev.azure.com/org/_git/App"), found("dev.azure.com", "org/App", "https://dev.azure.com/org/App/_workitems"));
+        // Sem a regra própria, o projeto seria `DefaultCollection`.
+        for url in ["https://org.visualstudio.com/_git/App", "https://org.visualstudio.com/DefaultCollection/_git/App"] {
+            assert_eq!(read(url), found("org.visualstudio.com", "App", "https://org.visualstudio.com/App/_workitems"), "{url}");
+        }
+        assert_eq!(read("ssh://git@ssh.github.com:443/dono/App.git"), found("github.com", "dono", "https://github.com/dono/App"));
+    }
+
+    #[test]
     fn os_oficiais_tem_manifesto_valido_e_ids_reservados() {
         let ids: Vec<&str> = all().iter().map(|e| e.manifest.id.as_str()).collect();
         assert_eq!(ids, ["github", "azure-devops", "ai-memory", "code-index"]);

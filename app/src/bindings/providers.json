@@ -70,6 +70,15 @@
           "repo": "{repo}",
           "label": "{owner}/{repo}",
           "web": "https://{host}/{owner}/{repo}"
+        },
+        {
+          "host": "ssh.github.com",
+          "path": "{owner}/{repo}",
+          "canonical": "github.com",
+          "owner": "{owner}",
+          "repo": "{repo}",
+          "label": "{owner}/{repo}",
+          "web": "https://{host}/{owner}/{repo}"
         }
       ],
       "links": [
@@ -187,6 +196,14 @@
           "web": "https://dev.azure.com/{org}/{project}/_workitems"
         },
         {
+          "host": "dev.azure.com",
+          "path": "{org}/_git/{repo}",
+          "owner": "{org}/{repo}",
+          "repo": "{repo}",
+          "label": "{org}/{repo}",
+          "web": "https://dev.azure.com/{org}/{repo}/_workitems"
+        },
+        {
           "host": "ssh.dev.azure.com",
           "path": "v3/{org}/{project}/{repo}",
           "canonical": "dev.azure.com",
@@ -211,6 +228,22 @@
           "repo": "{repo}",
           "label": "{org}/{project}",
           "web": "https://{org}.visualstudio.com/{project}/_workitems"
+        },
+        {
+          "host": "{org}.visualstudio.com",
+          "path": "DefaultCollection/_git/{repo}",
+          "owner": "{repo}",
+          "repo": "{repo}",
+          "label": "{org}/{repo}",
+          "web": "https://{org}.visualstudio.com/{repo}/_workitems"
+        },
+        {
+          "host": "{org}.visualstudio.com",
+          "path": "_git/{repo}",
+          "owner": "{repo}",
+          "repo": "{repo}",
+          "label": "{org}/{repo}",
+          "web": "https://{org}.visualstudio.com/{repo}/_workitems"
         },
         {
           "host": "{org}.visualstudio.com",
