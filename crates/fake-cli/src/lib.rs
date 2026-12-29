@@ -46,8 +46,8 @@ pub fn sh(path: &Path, body: &str) -> PathBuf {
 /// Mantém um `sh` do Git aberto até o processo dos testes sair.
 ///
 /// Os programas do MSYS dividem uma memória, criada pelo primeiro que abre e desfeita quando o último sai. Se o que a
-/// inicializa morre no meio (um teste que acaba logo encerra a CLI dele), os que abrem em seguida esperam 15 s pela
-/// trava (`SPINLOCK_WAIT`, no `spinlock.h` do Cygwin), mais do que o prazo dos testes. Com um já aberto, ela fica pronta.
+/// inicializa morre no meio (um teste que acaba logo encerra a CLI dele), os que abrem junto esperam 15 s pela trava
+/// (`SPINLOCK_WAIT`, no `spinlock.h` do Cygwin), mais do que o prazo dos testes. Com um já aberto, ela fica pronta.
 #[cfg(windows)]
 fn keep_shared_memory() {
     use std::io::{BufRead, BufReader};
@@ -147,8 +147,6 @@ mod tests {
 
     #[test]
     fn roda_o_script_com_argumentos_entrada_e_codigo_de_saida() {
-        #[cfg(windows)]
-        baseline();
         let dir = std::env::temp_dir().join(format!("av-fake-cli-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let out = dir.join("saida");
@@ -180,45 +178,27 @@ mod tests {
         real.filter(|path| path.is_file()).unwrap_or(sh)
     }
 
-    /// Abre três `sh` juntos, mata o primeiro em vários pontos da abertura e devolve a rodada em que um dos outros demorou
-    /// mais de 5 s, com o tempo. Juntos, porque a memória dividida só sobrevive ao morto se outro já a abriu.
+    /// Abre três `sh` juntos e mata o primeiro em vários pontos da abertura. Juntos, porque a memória dividida só sobrevive
+    /// ao morto se outro já a abriu. Sem o [`keep_shared_memory`], os outros esperam 15 s e saem com erro.
     #[cfg(windows)]
-    fn kill_while_opening(rounds: u64) -> Option<(u64, std::time::Duration)> {
+    #[test]
+    fn matar_o_sh_na_abertura_nao_trava_os_outros() {
         use std::time::{Duration, Instant};
+        keep_shared_memory();
         let program = real_sh();
         let sh = || std::process::Command::new(&program).args(["-c", "exit 0"]).spawn().unwrap();
-        (0..rounds).find_map(|round| {
+        for round in 0..100 {
             let started = Instant::now();
             let mut killed = sh();
             let others = [sh(), sh()];
-            std::thread::sleep(Duration::from_micros(200 * (round % 100)));
+            std::thread::sleep(Duration::from_micros(200 * round));
             let _ = killed.kill();
             let _ = killed.wait();
             for mut other in others {
-                assert!(other.wait().unwrap().success());
+                let status = other.wait().unwrap();
+                assert!(status.success(), "rodada {round}: {status} em {:?}", started.elapsed());
             }
-            Some((round, started.elapsed())).filter(|(_, took)| *took > Duration::from_secs(5))
-        })
-    }
-
-    /// Medida provisória: sem o `sh` aberto, a trava aparece? Escreve direto no stderr, que o teste não captura.
-    #[cfg(windows)]
-    fn baseline() {
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| {
-            let started = std::time::Instant::now();
-            let found = kill_while_opening(400);
-            let text = format!("MEDIDA sem proteção ({}): {found:?} em {:?}\n", real_sh().display(), started.elapsed());
-            let _ = std::io::Write::write_all(&mut std::io::stderr(), text.as_bytes());
-        });
-    }
-
-    /// O `sh` do Git que morre enquanto abre não pode segurar os que abrem depois (ver [`keep_shared_memory`]).
-    #[cfg(windows)]
-    #[test]
-    fn matar_o_sh_na_abertura_nao_trava_os_seguintes() {
-        baseline();
-        keep_shared_memory();
-        assert_eq!(kill_while_opening(400), None);
+            assert!(started.elapsed() < Duration::from_secs(5), "rodada {round}: {:?}", started.elapsed());
+        }
     }
 }
