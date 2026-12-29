@@ -87,6 +87,10 @@ O diálogo abre curto: projeto, **Modo**, instruções e anexos. O modo preenche
 | Claude Code | `--effort` |
 | Codex | `-c model_reasoning_effort=…` |
 | Oh My Pi | `--thinking=…` |
+| Antigravity | `--effort` |
+
+- O Antigravity lista um modelo para cada esforço (`gemini-4-neon-high`, `gemini-4-neon-low`). O agent-vision os junta num
+  só (`gemini-4-neon`) e deixa o esforço no campo dele. Tarefas e presets com o ID antigo continuam valendo.
 
 - Com mais de uma conta do Claude Code, o Delegar mostra o seletor **Conta do Claude Code** (ver
   [Contas do Claude Code](contas.md)).

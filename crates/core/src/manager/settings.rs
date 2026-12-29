@@ -57,9 +57,9 @@ impl Manager {
     }
 
     /// Recusa um modelo bloqueado. `None` (o padrão da CLI) sempre passa: quem escolhe é a CLI.
-    pub(crate) fn check_model(&self, agent: crate::model::AgentKind, model: Option<&str>) -> Result<()> {
+    pub(crate) fn check_model(&self, agent: crate::model::AgentKind, model: Option<&str>, effort: Option<&str>) -> Result<()> {
         let Some(model) = model.map(str::trim).filter(|m| !m.is_empty()) else { return Ok(()) };
-        if self.blocked_models()?.blocks(agent, model) {
+        if self.blocked_models()?.blocks(agent, model, effort) {
             return Err(ManagerError::ModelBlocked(format!(
                 "o modelo {model} está bloqueado para o {} (Configurações → Tarefas)",
                 agent.label()

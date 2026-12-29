@@ -23,6 +23,7 @@ import { day, money, percent, perMillion, score } from "@/lib/format";
 import { useModels } from "@/lib/daemon";
 import { groupByProvider } from "@/lib/model-groups";
 import { visibleModels } from "@/lib/model-visibility";
+import { resolveModel } from "@/lib/model-variants";
 import { modelBrand, providerBrand } from "@/lib/brands";
 import { useUserSettings } from "@/lib/settings-context";
 import { BrandDot } from "./StatusBadge";
@@ -36,8 +37,8 @@ export function ModelFields({
   agent,
   account,
   enabled,
-  model,
-  effort,
+  model: savedModel,
+  effort: savedEffort,
   onModelChange,
   onEffortChange,
 }: {
@@ -58,7 +59,11 @@ export function ModelFields({
   const benchmarkList = showBenchmarks ? benchmarks.data?.cache?.models : undefined;
   const credit = useBenchmarkCredit(benchmarks.data?.cache?.provider);
   const defaultModel = models.data?.find((m) => m.default);
-  const chosenModel = models.data?.find((m) => m.id === model);
+  // Um preset antigo guarda a variante de um esforço (`gemini-4-neon-high`): aqui ela é a família com aquele esforço.
+  const resolved = savedModel ? resolveModel(models.data, savedModel) : null;
+  const chosenModel = resolved?.model;
+  const model = chosenModel?.id ?? savedModel;
+  const effort = savedEffort || (resolved?.effort ?? null);
   const chosenBenchmark = model ? matchModelBenchmark(benchmarkList, model, chosenModel?.name) : undefined;
   // A lista não mostra os bloqueados; as buscas pelo id (nome, esforços) seguem no catálogo inteiro.
   const listed = visibleModels(models.data ?? [], model);
@@ -189,7 +194,12 @@ export function ModelFields({
         <FieldLabel>{t("delegate.effort")}</FieldLabel>
         <Select
           value={effort}
-          onValueChange={(value) => onEffortChange(typeof value === "string" && value ? value : null)}
+          onValueChange={(value) => {
+            const next = typeof value === "string" && value ? value : null;
+            // Sem esforço, a variante guardada continuaria valendo: volta para a família.
+            if (!next && resolved?.effort) onModelChange(model);
+            else onEffortChange(next);
+          }}
           items={[
             { value: "", label: defaultEffort
               ? t("delegate.defaultEffortNamed", { name: effortLabel(defaultEffort) })

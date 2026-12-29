@@ -211,6 +211,45 @@ test("a falha do provedor aparece na conversa com a tentativa, o motivo e a hora
   expect(screen.queryByText("Rodando Bash")).toBeNull();
 });
 
+const neon = [
+  { id: "gemini-4-neon", name: "Gemini Neon", description: null, provider: null, default: true, efforts: ["low", "medium", "high"], default_effort: null },
+  { id: "claude-opus-5-5", name: "Claude Opus 5.5", description: null, provider: null, default: false, efforts: ["low", "medium", "high"], default_effort: null },
+];
+const agyAgent: AgentInfo = { kind: "agy", label: "Antigravity", binary: "agy", path: "/bin/agy", available: true, features: ["live_effort"] };
+
+test("no Antigravity, o esforço muda com o agent trabalhando", async () => {
+  const task: Task = { ...base, agent: "agy", model: null };
+  setup(task, working);
+  vi.spyOn(api, "agents").mockResolvedValue([agyAgent]);
+  vi.spyOn(api, "models").mockResolvedValue(neon);
+  renderTask(task);
+  fireEvent.click(await screen.findByRole("button", { name: /^Modelo e esforço/ }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: "Baixo" }));
+  expect(await screen.findByRole("button", { name: /^Modelo e esforço \(.*Gemini Neon · Baixo/ })).toBeTruthy();
+});
+
+test("a conversa antiga do Antigravity, com o esforço no id do modelo, troca de modelo e de esforço", async () => {
+  const task: Task = { ...base, agent: "agy", status: "completed", finished_at: ts, model: "gemini-4-neon-high" };
+  setup(task, working);
+  vi.spyOn(api, "agents").mockResolvedValue([agyAgent]);
+  vi.spyOn(api, "models").mockResolvedValue(neon);
+  const send = vi.spyOn(api, "sendMessage").mockResolvedValue(task);
+  renderTask(task);
+  fireEvent.click(await screen.findByRole("button", { name: /^Modelo e esforço/ }));
+  // A variante aparece como a família, já marcada, com o esforço dela.
+  expect((await screen.findByRole("menuitemradio", { name: "Gemini Neon" })).getAttribute("aria-checked")).toBe("true");
+  expect(await screen.findByRole("button", { name: "Modelo e esforço: Gemini Neon · Alto", hidden: true })).toBeTruthy();
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "Claude Opus 5.5" }));
+  // O menu aberto deixa o resto da tela inerte.
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  expect(await screen.findByRole("button", { name: "Modelo e esforço (alterados): Claude Opus 5.5 · Alto" })).toBeTruthy();
+  fireEvent.input(screen.getByRole("textbox", { name: "Continuar a conversa" }), { target: { value: "siga" } });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Enviar ao agent" })).toHaveProperty("disabled", false));
+  fireEvent.click(screen.getByRole("button", { name: "Enviar ao agent" }));
+  await waitFor(() => expect(send).toHaveBeenCalled());
+  expect(JSON.stringify(send.mock.calls[0])).toContain('"model":"claude-opus-5-5","effort":"high"');
+});
+
 test("a mensagem que este turno não recebe no meio diz que sai no fim dele", async () => {
   const task: Task = { ...base, agent: "agy", queue: [{ ...queue[0]!, at_turn_end: true }, queue[1]!] };
   setup(task, working);

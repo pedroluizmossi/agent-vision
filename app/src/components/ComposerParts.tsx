@@ -29,6 +29,7 @@ import { dropImageMark, insertImageMarks, stripImageMarks } from "@/lib/image-ma
 import { botMention, insertBotMention } from "@/lib/bot-mention";
 import { groupByProvider, modelDetail } from "@/lib/model-groups";
 import { visibleModels } from "@/lib/model-visibility";
+import { resolveModel } from "@/lib/model-variants";
 import { changedOptions, effortChoices, type TurnOptions } from "@/lib/task-chat";
 import { BrandDot } from "./StatusBadge";
 import type { ContextDraft } from "./ContextChips";
@@ -402,8 +403,11 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
   const models = useModels(agent ?? "claude_code", open && agent != null, account);
   const known = agent ? (models.data ?? []) : [];
   const changed = Object.keys(changedOptions(base, { model: options.model, effort: options.effort })).length > 0;
-  const model = options.model ?? base.model ?? "";
-  const effort = options.effort ?? base.effort ?? "";
+  // Uma tarefa antiga guarda a variante de um esforço (`gemini-4-neon-high`): aqui ela é a família com aquele esforço.
+  const chosen = options.model ?? base.model ?? "";
+  const variant = chosen ? resolveModel(known, chosen) : null;
+  const model = variant?.model.id ?? chosen;
+  const effort = options.effort ?? (base.effort || variant?.effort) ?? "";
   const defaultModel = known.find((m) => m.default);
   const target = model ? known.find((m) => m.id === model) : defaultModel;
   const effortLabel = (id: string) => t(`delegate.effort.${id}`, { defaultValue: id });
@@ -415,10 +419,12 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
   // Com vários providers o mesmo modelo aparece em mais de um: o botão diz de qual é o escolhido.
   const named = model && target?.provider && groups.length > 1 ? `${modelName} (${target.provider})` : modelName;
   const summary = effort ? `${named} · ${effortLabel(effort)}` : named;
+  // O esforço escolhido troca a variante pela família: com ela, voltar ao padrão não mudaria nada.
+  const chooseEffort = (next: string) => setOptions({ ...options, ...(variant?.effort && !effortOnly ? { model } : {}), effort: next });
   const chooseModel = (next: string) => {
     // O esforço só fica se o novo modelo também o aceitar.
     const keep = effort === "" || effortChoices(known, next, "").includes(effort);
-    setOptions({ ...options, model: next, ...(keep ? {} : { effort: "" }) });
+    setOptions({ ...options, model: next, ...(!keep ? { effort: "" } : variant?.effort ? { effort } : {}) });
   };
   const modelItems = [
     { value: "", label: defaultModel ? t("delegate.defaultModelNamed", { name: defaultModel.name }) : t("delegate.defaultModel") },
@@ -492,7 +498,7 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
           />
         ))}
         {effortOnly && (
-          <MenuRadioGroup value={effort} onValueChange={(value) => typeof value === "string" && setOptions({ ...options, effort: value })}>
+          <MenuRadioGroup value={effort} onValueChange={(value) => typeof value === "string" && chooseEffort(value)}>
             <MenuGroupLabel className="text-muted-fg text-xs">{t("delegate.effort")}</MenuGroupLabel>
             {effortItems.map((item) => (
               <MenuRadioItem key={item.value || "default"} value={item.value}>
@@ -510,7 +516,7 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
             <ChevronRightIcon aria-hidden className="size-3.5" />
           </MenuSubTrigger>
           <MenuSubContent className="min-w-52">
-            <MenuRadioGroup value={effort} onValueChange={(value) => typeof value === "string" && setOptions({ ...options, effort: value })}>
+            <MenuRadioGroup value={effort} onValueChange={(value) => typeof value === "string" && chooseEffort(value)}>
               {effortItems.map((item) => (
                 <MenuRadioItem key={item.value || "default"} value={item.value}>
                   <MenuItemIndicator />

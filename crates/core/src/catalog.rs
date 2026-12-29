@@ -42,7 +42,7 @@ pub(crate) async fn models(kind: AgentKind, program: &Path, env: &[(&'static str
                 tokio::io::AsyncReadExt::read_to_end(&mut child.stdout.take().context("stdout")?, &mut stdout).await?;
                 let status = child.wait().await?;
                 ensure!(status.success(), "Antigravity saiu com {status}");
-                Ok(agy_catalog(&String::from_utf8_lossy(&stdout)))
+                Ok(agy_catalog(&String::from_utf8_lossy(&stdout), crate::adapters::agy::default_model().as_deref()))
             }
         }
     })
@@ -293,32 +293,59 @@ pub fn codex_price_in(omp_models: &[ModelInfo], model: &str) -> Option<ModelPric
 }
 
 /// Antigravity: `agy models` lista um modelo por linha, `id<TAB>nome` (1.5.30), depois de um aviso
-/// (`Fetching available models...`) sem tab. O esforço faz parte do id (`gemini-4-neon-high`).
-fn agy_catalog(text: &str) -> Vec<ModelInfo> {
-    text.lines()
-        .filter_map(|line| {
-            let (id, name) = line.split_once('\t')?;
-            let (id, name) = (id.trim(), name.trim());
-            (!id.is_empty() && !id.contains(' ')).then(|| ModelInfo {
+/// (`Fetching available models...`) sem tab. Ela lista uma variante por esforço (`gemini-4-neon-high`, "Gemini Neon
+/// (High)"): aqui elas viram um modelo só, a família, com os esforços dele, como nas outras CLIs. `default`: o modelo da
+/// configuração do usuário, pelo id ou pelo nome; sem ele, a CLI usa o primeiro da lista (conferido com a 1.6.5). O esforço
+/// padrão de cada família a CLI não informa.
+fn agy_catalog(text: &str, default: Option<&str>) -> Vec<ModelInfo> {
+    use crate::adapters::agy::{EFFORTS, model_slug, split_variant};
+    let wanted = default.map(model_slug);
+    let mut models: Vec<ModelInfo> = Vec::new();
+    for line in text.lines() {
+        let Some((id, name)) = line.split_once('\t') else { continue };
+        let (id, name) = (id.trim(), name.trim());
+        if id.is_empty() || id.contains(' ') {
+            continue;
+        }
+        let name = if name.is_empty() { id } else { name };
+        // Só é variante com o esforço também no nome: um `-max` pode ser parte do nome de um modelo.
+        let variant = split_variant(id).and_then(|(family, effort)| {
+            let (base, label) = name.strip_suffix(')')?.rsplit_once(" (")?;
+            label.eq_ignore_ascii_case(effort).then_some((family, base, effort))
+        });
+        let (family, base, effort) = variant.map_or((id, name, None), |(family, base, effort)| (family, base, Some(effort)));
+        let at = models.iter().position(|m| m.id == family).unwrap_or_else(|| {
+            models.push(ModelInfo {
                 blocked: false,
-                id: id.to_owned(),
-                name: if name.is_empty() { id.to_owned() } else { name.to_owned() },
+                id: family.to_owned(),
+                name: base.to_owned(),
                 description: None,
                 provider: None,
                 default: false,
                 efforts: Vec::new(),
                 default_effort: None,
                 price: None,
-            })
-        })
-        .collect()
+            });
+            models.len() - 1
+        });
+        let model = &mut models[at];
+        model.efforts.extend(effort.map(str::to_owned));
+        model.default |= default == Some(name) || wanted.as_deref().is_some_and(|w| w == id || w == family);
+    }
+    for model in &mut models {
+        model.efforts.sort_by_key(|e| EFFORTS.iter().position(|x| x == e));
+    }
+    if !models.iter().any(|m| m.default) && let Some(first) = models.first_mut() {
+        first.default = true;
+    }
+    models
 }
 
 /// Preço de um modelo do Antigravity, que atende o Gemini e o Claude com o esforço no fim do id
 /// (`gemini-4-neon-high`, `claude-opus-5-5-low`): o Claude pela tabela da Anthropic e o Gemini pelo provedor `google`
 /// do catálogo do Oh My Pi, com o id inteiro ou sem o esforço.
 pub fn agy_price_in(omp_models: &[ModelInfo], model: &str) -> Option<ModelPrice> {
-    let base = ["-none", "-low", "-medium", "-high", "-xhigh", "-max"].iter().find_map(|s| model.strip_suffix(s)).unwrap_or(model);
+    let base = crate::adapters::agy::split_variant(model).map_or(model, |(family, _)| family);
     if base.starts_with("claude-") {
         return claude_price_in(omp_models, base).or_else(|| builtin_anthropic_price(base));
     }
@@ -500,12 +527,24 @@ mod tests {
     }
 
     #[test]
-    fn antigravity_le_id_e_nome_da_lista_e_acha_o_preco_sem_o_esforco() {
-        let models = agy_catalog("Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\nclaude-opus-5-5-low\tClaude Opus 5.5 (Low)\n\n");
-        assert_eq!(models.iter().map(|m| (m.id.as_str(), m.name.as_str())).collect::<Vec<_>>(), [
-            ("gemini-4-neon-high", "Gemini 4 Neon (High)"),
-            ("claude-opus-5-5-low", "Claude Opus 5.5 (Low)"),
+    fn antigravity_junta_as_variantes_num_modelo_com_os_esforcos_e_acha_o_preco() {
+        // Trecho do `agy models` da 1.6.5, com um modelo sem esforço e um nome que só parece variante.
+        let text = "Fetching available models...\ngemini-4-neon-high\tGemini Neon (High)\ngemini-4-neon-xhigh\tGemini Neon (XHigh)\n\
+            gemini-4-neon-low\tGemini Neon (Low)\ngemini-pro-orchestrator\tOrchestrator (Carbon)\nfoo-max\tFoo Max\n\
+            claude-opus-5-5-low\tClaude Opus 5.5 (Low)\nclaude-opus-5-5-medium\tClaude Opus 5.5 (Medium)\n\n";
+        let models = agy_catalog(text, None);
+        assert_eq!(models.iter().map(|m| (m.id.as_str(), m.name.as_str(), m.efforts.join(" "))).collect::<Vec<_>>(), [
+            ("gemini-4-neon", "Gemini Neon", "low high xhigh".to_owned()),
+            ("gemini-pro-orchestrator", "Orchestrator (Carbon)", String::new()),
+            ("foo-max", "Foo Max", String::new()),
+            ("claude-opus-5-5", "Claude Opus 5.5", "low medium".to_owned()),
         ]);
+        // O padrão: o da configuração (o nome antigo, o da lista ou o id) ou, sem ele, o primeiro.
+        let default = |wanted| agy_catalog(text, wanted).into_iter().filter(|m| m.default).map(|m| m.id).collect::<Vec<_>>();
+        assert_eq!(default(None), ["gemini-4-neon"]);
+        assert_eq!(default(Some("Gemini 4 Neon (Low)")), ["gemini-4-neon"]);
+        assert_eq!(default(Some("Claude Opus 5.5 (Low)")), ["claude-opus-5-5"]);
+        assert_eq!(default(Some("Orchestrator (Carbon)")), ["gemini-pro-orchestrator"]);
         assert_eq!(agy_price_in(&[], "claude-opus-5-5-low"), builtin_anthropic_price("claude-opus-5-5"));
         let price = ModelPrice { input: 1.0, output: 2.0, cached: None, cache_write: None };
         let google = ModelInfo { id: "google/gemini-4-neon".into(), provider: Some("google".into()), price: Some(price), ..models[0].clone() };

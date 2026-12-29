@@ -57,6 +57,7 @@ import { StartupHelp } from "./StartupHelp";
 import { taskDraftScope, useDraftState } from "@/lib/drafts";
 import { useTaskDraft } from "@/lib/task-workspace";
 import { runsCommand } from "@/lib/permissions";
+import { catalogName } from "@/lib/model-variants";
 import { answeredAsChosen, changedOptions, NO_OPTIONS, queuedEffort, type LastRequest, type TurnOptions } from "@/lib/task-chat";
 import { ComposerLine, LineAutonomy } from "./ComposerLine";
 import {
@@ -642,7 +643,7 @@ function ConversationLine({ task, folder, autonomy, onAutonomy }: {
   const { t } = useTranslation();
   const known = useModels(task.agent, false, task.account).data ?? [];
   const answered = task.model_used && !answeredAsChosen(known, task.model ?? null, task.model_used)
-    ? known.find((m) => m.id === task.model_used)?.name ?? task.model_used
+    ? catalogName(known, task.model_used) ?? task.model_used
     : null;
   return (
     <ComposerLine>
