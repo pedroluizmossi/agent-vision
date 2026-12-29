@@ -147,6 +147,8 @@ mod tests {
 
     #[test]
     fn roda_o_script_com_argumentos_entrada_e_codigo_de_saida() {
+        #[cfg(windows)]
+        baseline();
         let dir = std::env::temp_dir().join(format!("av-fake-cli-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let out = dir.join("saida");
@@ -170,22 +172,49 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// O `sh` do Git que morre enquanto abre não pode segurar os que abrem depois (ver [`keep_shared_memory`]).
+    /// O `sh` de verdade: o `bin\sh.exe` do Git é só um atalho que o abre, e matar o atalho não o mata.
     #[cfg(windows)]
-    #[test]
-    fn matar_o_sh_na_abertura_nao_trava_os_seguintes() {
+    fn real_sh() -> PathBuf {
+        let sh = launcher::sh();
+        let real = sh.parent().and_then(Path::parent).map(|root| root.join("usr").join("bin").join("sh.exe"));
+        real.filter(|path| path.is_file()).unwrap_or(sh)
+    }
+
+    /// Mata o `sh` em vários pontos da abertura e devolve a rodada em que o seguinte demorou mais de 5 s, com o tempo.
+    #[cfg(windows)]
+    fn kill_while_opening(rounds: u64) -> Option<(u64, std::time::Duration)> {
         use std::time::{Duration, Instant};
-        keep_shared_memory();
-        let sh = || std::process::Command::new(launcher::sh()).args(["-c", "exit 0"]).spawn().unwrap();
-        for round in 0..150 {
+        let program = real_sh();
+        let sh = || std::process::Command::new(&program).args(["-c", "exit 0"]).spawn().unwrap();
+        (0..rounds).find_map(|round| {
             let mut killed = sh();
-            std::thread::sleep(Duration::from_micros(400 * (round % 75)));
+            std::thread::sleep(Duration::from_micros(200 * (round % 100)));
             let _ = killed.kill();
             let _ = killed.wait();
             let started = Instant::now();
             assert!(sh().wait().unwrap().success());
-            let took = started.elapsed();
-            assert!(took < Duration::from_secs(5), "rodada {round}: o sh seguinte levou {took:?}");
-        }
+            Some((round, started.elapsed())).filter(|(_, took)| *took > Duration::from_secs(5))
+        })
+    }
+
+    /// Medida provisória: sem o `sh` aberto, a trava aparece? Escreve direto no stderr, que o teste não captura.
+    #[cfg(windows)]
+    fn baseline() {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            let started = std::time::Instant::now();
+            let found = kill_while_opening(400);
+            let text = format!("MEDIDA sem proteção ({}): {found:?} em {:?}\n", real_sh().display(), started.elapsed());
+            let _ = std::io::Write::write_all(&mut std::io::stderr(), text.as_bytes());
+        });
+    }
+
+    /// O `sh` do Git que morre enquanto abre não pode segurar os que abrem depois (ver [`keep_shared_memory`]).
+    #[cfg(windows)]
+    #[test]
+    fn matar_o_sh_na_abertura_nao_trava_os_seguintes() {
+        baseline();
+        keep_shared_memory();
+        assert_eq!(kill_while_opening(400), None);
     }
 }
