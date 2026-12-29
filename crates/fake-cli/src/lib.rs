@@ -180,19 +180,23 @@ mod tests {
         real.filter(|path| path.is_file()).unwrap_or(sh)
     }
 
-    /// Mata o `sh` em vários pontos da abertura e devolve a rodada em que o seguinte demorou mais de 5 s, com o tempo.
+    /// Abre três `sh` juntos, mata o primeiro em vários pontos da abertura e devolve a rodada em que um dos outros demorou
+    /// mais de 5 s, com o tempo. Juntos, porque a memória dividida só sobrevive ao morto se outro já a abriu.
     #[cfg(windows)]
     fn kill_while_opening(rounds: u64) -> Option<(u64, std::time::Duration)> {
         use std::time::{Duration, Instant};
         let program = real_sh();
         let sh = || std::process::Command::new(&program).args(["-c", "exit 0"]).spawn().unwrap();
         (0..rounds).find_map(|round| {
+            let started = Instant::now();
             let mut killed = sh();
+            let others = [sh(), sh()];
             std::thread::sleep(Duration::from_micros(200 * (round % 100)));
             let _ = killed.kill();
             let _ = killed.wait();
-            let started = Instant::now();
-            assert!(sh().wait().unwrap().success());
+            for mut other in others {
+                assert!(other.wait().unwrap().success());
+            }
             Some((round, started.elapsed())).filter(|(_, took)| *took > Duration::from_secs(5))
         })
     }
