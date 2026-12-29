@@ -34,6 +34,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/hub/status", get(crate::mcp::hub_status))
         .route("/api/hub/delegation", get(delegation))
         .route("/api/hub/delegation/{project}", axum::routing::put(set_delegation))
+        .route("/api/hub/services", get(service_prefs))
+        .route("/api/hub/services/{project}", axum::routing::put(set_service_prefs))
         .route("/api/hub/clis", get(cli_links))
         .route("/api/hub/clis/{agent}", post(link_cli).delete(unlink_cli))
         .route("/api/hub/clis/{agent}/skill", post(install_skill).delete(uninstall_skill))
@@ -56,6 +58,16 @@ async fn delegation(State(s): State<AppState>) -> Response {
 /// Muda o teto ou desliga a delegação pelos terminais de um projeto (ADR 0020). Só o token mestre: dá até `full`.
 async fn set_delegation(State(s): State<AppState>, Path(project): Path<uuid::Uuid>, Json(input): Json<DelegationInput>) -> Response {
     respond(blocking(&s.manager, move |m| m.set_terminal_delegation(project, input.autonomy)).await)
+}
+
+async fn service_prefs(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| m.service_prefs()).await)
+}
+
+/// Troca o que um projeto mostra de serviços e se as conversas dele cadastram (ADR 0082). Só o token mestre: um serviço
+/// roda fora de sandbox.
+async fn set_service_prefs(State(s): State<AppState>, Path(project): Path<uuid::Uuid>, Json(input): Json<av_core::ServicePrefs>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_service_prefs(project, input)).await)
 }
 
 async fn list(State(s): State<AppState>) -> Response {

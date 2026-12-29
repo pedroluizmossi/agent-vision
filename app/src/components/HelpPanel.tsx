@@ -1,6 +1,5 @@
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { useParams } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@ui-sdk/react/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
@@ -12,7 +11,7 @@ import { runAction } from "@/lib/actions";
 import { keys as queryKeys, useChats, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
 import { clearDraft, useDraftState, useDropEmptyDraft } from "@/lib/drafts";
 import { changedOptions, NO_OPTIONS } from "@/lib/task-chat";
-import { projectOf } from "@/lib/projects";
+import { useScreenProject } from "@/lib/screen-project";
 import { ChatView } from "./ChatView";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
 import { ToolWindowMenu, useToolWindow } from "./workbench/ToolWindowMenu";
@@ -35,15 +34,6 @@ function clampSize(value: unknown): Size {
   const num = (n: unknown, fallback: number, min: number) =>
     typeof n === "number" && Number.isFinite(n) ? Math.max(min, Math.round(n)) : fallback;
   return { w: num(v?.w, DEFAULT_SIZE.w, MIN_SIZE.w), h: num(v?.h, DEFAULT_SIZE.h, MIN_SIZE.h) };
-}
-
-/** Projeto da tela atual (visão do projeto, quadro do projeto ou tarefa), se houver. */
-function useScreenProject(projects: Project[]): Project | null {
-  const params = useParams({ strict: false }) as { projectId?: string; taskId?: string };
-  const task = useTask(params.taskId ?? "").data;
-  if (params.projectId) return projects.find((p) => p.id === params.projectId) ?? null;
-  if (task) return projectOf(task.origin_dir ?? task.cwd, projects) ?? null;
-  return null;
 }
 
 /**

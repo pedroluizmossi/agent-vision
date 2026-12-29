@@ -344,7 +344,9 @@ async fn o_que_nao_tem_volta_pede_o_clique_em_qualquer_nivel() {
 
     // No nível total, nenhuma destas executa sem o clique, nem a tarefa que a própria conversa delegou.
     let asked = [
-        ("service_create", json!({ "project": "App", "name": "Web", "command": "pnpm dev" }), "comando"),
+        ("service_create", json!({
+            "project": "App", "name": "Web", "command": "pnpm dev", "env_file": ".env.local", "prepare": "pnpm install", "prepare_cwd": "web",
+        }), "comando"),
         ("worktree_discard", json!({ "id": isolated }), "não tem volta"),
         ("task_delete", json!({ "id": isolated }), "não tem volta"),
         ("project_remove", json!({ "project": "App" }), "serviços"),
@@ -360,6 +362,8 @@ async fn o_que_nao_tem_volta_pede_o_clique_em_qualquer_nivel() {
     let by_tool = |tool: &str| pending.iter().find(|a| a.tool == tool).unwrap().id;
 
     // Argumento que não serve é recusado antes de virar pedido.
+    let outside = json!({ "project": "App", "name": "Fora", "command": "x", "env_file": "../.env" });
+    assert!(mgr.assistant_call(chat.id, "service_create", &outside).await.is_err());
     assert!(mgr.assistant_call(chat.id, "worktree_merge", &json!({ "id": chat.id })).await.is_err());
     assert!(mgr.assistant_call(chat.id, "service_create", &json!({ "project": "App", "name": "Web" })).await.unwrap_err().to_string().contains("`command`"));
     let plain = settled(&mgr, mgr.submit(serde_json::from_value(json!({ "agent": "claude_code", "prompt": "Sem worktree", "cwd": project.path, "autonomy": "full" })).unwrap()).unwrap().id).await;
@@ -368,7 +372,10 @@ async fn o_que_nao_tem_volta_pede_o_clique_em_qualquer_nivel() {
     // Com o clique, cada uma executa: o serviço fica cadastrado, a worktree é descartada, a tarefa some e o projeto sai.
     let service = mgr.assistant_decide(chat.id, by_tool("service_create"), true).await.unwrap();
     assert_eq!((service.state, service.decided_by), (ActionState::Done, Some(DecidedBy::User)), "{service:?}");
-    assert_eq!(mgr.services(Some(project.id)).unwrap()[0].input.command, "pnpm dev");
+    let input = mgr.services(Some(project.id)).unwrap().remove(0).input;
+    assert_eq!((input.command.as_str(), input.env_file.as_deref()), ("pnpm dev", Some(".env.local")));
+    let prepare = input.prepare.unwrap();
+    assert_eq!((prepare.command.as_str(), prepare.cwd.as_str(), prepare.every_start), ("pnpm install", "web", true));
     if mgr.get_task(isolated).unwrap().has_open_worktree() {
         assert_eq!(mgr.assistant_decide(chat.id, by_tool("worktree_discard"), true).await.unwrap().state, ActionState::Done);
         assert!(!mgr.get_task(isolated).unwrap().has_open_worktree());

@@ -51,7 +51,7 @@ use crate::cuts;
 use crate::providers::Capability;
 use crate::task_pull::PullText;
 use crate::work::WorkItem;
-use crate::model::{AgentKind, Autonomy, BusMessage, Preset, PresetInput, Project, ProjectScope, ServiceInput, Task, TaskFilter, TaskSpec, TaskStatus, Workspace};
+use crate::model::{AgentKind, Autonomy, BusMessage, Preset, PresetInput, Project, ProjectScope, ServiceInput, ServicePrepare, Task, TaskFilter, TaskSpec, TaskStatus, Workspace};
 
 use super::{Manager, ManagerError, MessageOptions, Result, SubmitOptions};
 
@@ -76,6 +76,27 @@ const MAX_WAIT_RESULT_CHARS: usize = 1_000;
 
 pub(super) fn invalid(message: impl Into<String>) -> ManagerError {
     ManagerError::Invalid(message.into())
+}
+
+/// O serviço de um `service_create`: os mesmos argumentos valem no pedido e, já normalizados, na execução.
+fn service_input(arguments: &Value) -> Result<ServiceInput> {
+    let owned = |field: &str| text(arguments, field).map(str::to_owned);
+    if owned("prepare").is_none() && owned("prepare_cwd").is_some() {
+        return Err(invalid("`prepare_cwd` é a pasta da preparação: mande também `prepare`"));
+    }
+    Ok(ServiceInput {
+        name: required(arguments, "name")?.to_owned(),
+        command: required(arguments, "command")?.to_owned(),
+        cwd: owned("cwd").unwrap_or_default(),
+        env_file: owned("env_file"),
+        health_url: owned("health_url"),
+        prepare: owned("prepare").map(|command| ServicePrepare {
+            command,
+            cwd: owned("prepare_cwd").unwrap_or_default(),
+            every_start: true,
+        }),
+        ..ServiceInput::default()
+    })
 }
 
 pub(super) fn text<'a>(arguments: &'a Value, field: &str) -> Option<&'a str> {
@@ -843,19 +864,14 @@ impl Manager {
             "service_create" => {
                 let projects = self.projects()?;
                 let project = self.assistant_project(&projects, required(arguments, "project")?)?;
-                let input = Self::normalize_service_input(ServiceInput {
-                    name: required(arguments, "name")?.to_owned(),
-                    command: required(arguments, "command")?.to_owned(),
-                    cwd: text(arguments, "cwd").unwrap_or_default().to_owned(),
-                    health_url: text(arguments, "health_url").map(str::to_owned),
-                    ..ServiceInput::default()
-                })?;
+                let input = Self::normalize_service_input(service_input(arguments)?)?;
                 if self.services(Some(project.id))?.iter().any(|s| s.input.name.eq_ignore_ascii_case(&input.name)) {
                     return Err(invalid(format!("o projeto {} já tem o serviço {}", project.name, input.name)));
                 }
                 let prepared = json!({
                     "project": project.id, "project_name": project.name, "name": input.name, "command": input.command,
-                    "cwd": input.cwd, "health_url": input.health_url,
+                    "cwd": input.cwd, "env_file": input.env_file, "health_url": input.health_url,
+                    "prepare": input.prepare.as_ref().map(|p| &p.command), "prepare_cwd": input.prepare.as_ref().map(|p| &p.cwd),
                 });
                 (prepared, Some("grava um comando que roda na sua máquina".to_owned()))
             }
@@ -1267,13 +1283,7 @@ impl Manager {
                 Ok(compact(&json!({ "id": preset.id, "name": preset.name, "agent": preset.agent.label() })))
             }
             "service_create" => {
-                let service = self.create_service(uuid("project")?, ServiceInput {
-                    name: required(arguments, "name")?.to_owned(),
-                    command: required(arguments, "command")?.to_owned(),
-                    cwd: text(arguments, "cwd").unwrap_or_default().to_owned(),
-                    health_url: text(arguments, "health_url").map(str::to_owned),
-                    ..ServiceInput::default()
-                })?;
+                let service = self.create_service(uuid("project")?, service_input(arguments)?)?;
                 Ok(compact(&json!({ "id": service.id, "name": service.input.name, "command": service.input.command })))
             }
             "task_delete" => {

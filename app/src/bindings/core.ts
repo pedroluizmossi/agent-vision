@@ -2814,6 +2814,19 @@ health_url?: string | null,
 prepare?: ServicePrepare | null, vault_env?: { [key in string]: string } | null, };
 
 /**
+ * O que um projeto escolheu sobre os serviços (ADR 0082).
+ */
+export type ServicePrefs = { 
+/**
+ * Os serviços que aparecem no projeto, de qualquer projeto. `null`: todos.
+ */
+shown: Array<string> | null, 
+/**
+ * As conversas do projeto cadastram serviços sem o clique do usuário.
+ */
+create: boolean, };
+
+/**
  * Comando de preparação de um serviço: roda antes do principal, no mesmo PTY e com o mesmo
  * ambiente; se falhar, o principal não roda.
  */
@@ -4176,13 +4189,21 @@ export type WaitReason = "schedule" | "dependency" | "slot" | "paused" | "subtas
 export type WarmOutcome = "opened" | "already_open" | "no_slot" | "busy" | "no_session" | "unsupported" | "failed";
 
 /**
- * Uma espera de uma conversa por uma tarefa ou um chat.
+ * Uma espera de uma conversa por uma tarefa, um chat ou a queda de um serviço.
  */
 export type Watch = { id: string, 
 /**
  * A conversa que pediu.
  */
-waiter: string, target: string, 
+waiter: string, 
+/**
+ * A tarefa; num serviço, a execução dele.
+ */
+target: string, 
+/**
+ * O alvo é a execução de um serviço.
+ */
+service: boolean, 
 /**
  * O nome do alvo quando a espera foi pedida: vale também depois de ele ser apagado.
  */
@@ -4197,18 +4218,22 @@ outcome: WatchOutcome | null, deadline: string, reason: string | null, created_a
  */
 export type WatchItem = { watch: string, target: string, title: string, outcome: WatchOutcome, 
 /**
- * O estado do alvo na hora do aviso. `null`: foi apagado.
+ * O alvo é a execução de um serviço. Os avisos gravados antes disso são de tarefas.
+ */
+service: boolean, 
+/**
+ * O estado do alvo na hora do aviso. `null`: foi apagado, ou é um serviço.
  */
 status: TaskStatus | null, 
 /**
- * O começo da resposta final do alvo.
+ * O começo da resposta final do alvo; num serviço, com que código ele saiu.
  */
 summary: string | null, };
 
 /**
  * O que encerrou uma espera.
  */
-export type WatchOutcome = "finished" | "failed" | "cancelled" | "question" | "deleted" | "expired";
+export type WatchOutcome = "finished" | "failed" | "cancelled" | "question" | "deleted" | "expired" | "exited";
 
 /**
  * Onde está uma espera.

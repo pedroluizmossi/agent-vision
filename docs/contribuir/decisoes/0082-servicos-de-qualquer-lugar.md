@@ -1,0 +1,60 @@
+# 0082. Um serviço é alcançado de qualquer lugar, e a conversa cadastra um novo
+
+- **Estado:** aceita e implementada (`crates/core/src/manager/service_prefs.rs`, `manager/watches.rs`,
+  `crates/daemon/src/service_tools.rs`)
+- **Data:** 2026-12-29
+
+## Contexto
+
+As ferramentas de serviço ([0032](0032-servicos-e-segundo-plano-na-conversa.md)) valiam só para o projeto da conversa, e o agent só
+propunha: o usuário salvava. Quem analisa um problema num projeto e precisa do servidor de outro tinha de trocar de conversa e perder o
+contexto. O agent também só sabia que um serviço caiu se consultasse de tempos em tempos.
+
+## Decisão
+
+**O projeto de um serviço é a pasta onde ele roda, e não quem o alcança.** Uma conversa opera os serviços de qualquer projeto, sem
+liberação.
+
+- O nome vale primeiro no projeto da conversa e depois nos outros, se for de um só. Repetido, `project` decide.
+- O de outro projeto roda na pasta dele, também quando quem chama está numa worktree
+  ([0037](0037-servicos-na-worktree-da-tarefa.md)): a worktree é do repositório da conversa.
+- A autonomia continua valendo: quem só lê não sobe, não para e não cadastra. O serviço com credencial do cofre só o usuário inicia.
+
+**Cada projeto guarda quais serviços mostrar**, de qualquer projeto. A janela Serviços, os servidores da conversa e a ferramenta
+`services` seguem a escolha. Ela organiza, e não impede: o serviço fora dela continua subindo pelo nome. Sem escolha, aparecem
+todos, e o espaço de trabalho só filtra fora da tela de um projeto: senão, o serviço recém-cadastrado em outro projeto nasceria escondido.
+
+**A conversa cadastra um serviço novo com `service_add`**, a pedido do usuário. Revê a 0032, em que só o usuário cadastrava.
+
+- Uma tarefa em `full` já roda qualquer comando ([0050](0050-dois-niveis-de-autonomia.md)). O que o cadastro acrescenta é um comando
+  que fica, e por isso ele aparece num cartão na conversa e não é executado ao ser gravado.
+- **Só cria.** Mudar ou apagar um que existe seguiria para um comando que o usuário já roda sem olhar, talvez com credencial do
+  cofre. A mudança continua em `service_propose`, com o usuário salvando.
+- **Só a conversa em que o usuário fala e a sessão do terminal**, onde a CLI dele aprova. Subtarefa, revisão, passo de workflow e bot leem
+  texto de fora sem ele por perto, e só propõem.
+- O usuário desliga o cadastro por projeto. As duas escolhas só mudam com o token mestre, e por isso não moram nos padrões do projeto.
+
+**`service_watch` avisa a queda pelo mecanismo das esperas** ([0079](0079-esperas-por-tarefas-de-fora.md)), na mesma tabela, com o alvo
+marcado como serviço.
+
+- **Queda é sair sem ninguém pedir**, com qualquer código. Parar e reiniciar não são, e a espera segue. Desligar o
+  daemon para os serviços, então também não é queda.
+- **O daemon conta a queda**, porque o estado do serviço é só da memória dele. A espera é gravada antes de ele conferir que o serviço está de
+  pé, e a queda entre as duas coisas não se perde.
+- **O aviso leva o nome e o código de saída**, e não o log: o agent lê o log com `service_logs`, que passa pelo filtro de segredos.
+- Valem o prazo, o limite de esperas e o de turnos seguidos, e só a conversa que fala com o usuário recebe a ferramenta.
+
+## Consequências
+
+- Toda conversa lê o log e a configuração de todo serviço, inclusive a tarefa só leitura.
+- O serviço que a conversa subiu em outro projeto também para quando ela é encerrada.
+- O serviço cadastrado pela conversa entra na escolha do projeto dela, para não nascer escondido.
+- As sessões do terminal (`av mcp`) não recebem `service_watch`: o daemon não abre turnos nelas.
+
+## Alternativas consideradas
+
+- **Soltar o serviço do projeto.** A pasta, o `.env` e a worktree são conferidos dentro da pasta do projeto, e sem ele o cadastro aceitaria
+  qualquer caminho da máquina.
+- **Uma lista de projetos liberados para cada projeto.** O usuário teria de prever de onde vai precisar de cada serviço.
+- **Deixar a escolha do que mostrar também impedir.** O usuário esconderia um serviço para limpar a lista e o agent deixaria de achá-lo.
+- **Avisar também quando a saúde deixa de responder.** Ela oscila durante uma compilação, e cada oscilação gastaria um turno.

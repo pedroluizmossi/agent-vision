@@ -579,8 +579,9 @@ test("os detalhes do chat mostram os servidores do projeto e o que roda em segun
   const servers = await within(details).findByRole("list", { name: "Serviços do projeto" });
   expect(within(servers).getByText("API")).toBeTruthy();
   expect(within(servers).getAllByRole("listitem")[0]?.textContent).toContain("API");
-  expect(within(details).getByText("1 de 2 ativos")).toBeTruthy();
-  expect(within(servers).queryByText("De outro projeto")).toBeNull();
+  expect(within(details).getByText("2 de 3 ativos")).toBeTruthy();
+  // Sem escolha gravada, os dos outros projetos aparecem depois dos da conversa (ADR 0082).
+  expect(within(servers).getByText("De outro projeto")).toBeTruthy();
   expect(within(servers).getByText(/iniciado por esta conversa/)).toBeTruthy();
   fireEvent.click(within(servers).getByRole("button", { name: "Parar API" }));
   await waitFor(() => expect(stopService).toHaveBeenCalledWith("s1"));
@@ -615,7 +616,7 @@ test("sem serviço cadastrado o painel do chat oferece abrir a janela Serviços;
     { type: "background_tasks", tasks: [{ task_id: "b1", description: "esquecido" }], task_id: chat.id, seq: 1, ts: chat.created_at },
   ]);
   const details = await screen.findByRole("complementary", { name: "Detalhes da conversa" });
-  expect(await within(details).findByText(/Nenhum serviço cadastrado neste projeto/)).toBeTruthy();
+  expect(await within(details).findByText(/Nenhum serviço à vista neste projeto/)).toBeTruthy();
   expect(within(details).getByRole("button", { name: "Abrir Serviços" })).toBeTruthy();
   expect(within(details).queryByRole("region", { name: "Em segundo plano" })).toBeNull();
   expect(within(details).queryByText("esquecido")).toBeNull();

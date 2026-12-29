@@ -138,6 +138,7 @@ import type {
   ProfileInfo,
   ServiceConfig,
   ServiceInput,
+  ServicePrefs,
   ServicePrepare,
   ServiceSuggestion,
   StackFramePattern,
@@ -437,6 +438,7 @@ export type {
   ProfileInfo,
   ServiceConfig,
   ServiceInput,
+  ServicePrefs,
   ServicePrepare,
   ServiceSuggestion,
   StackFramePattern,
@@ -2126,6 +2128,10 @@ export const api = {
   /** Muda o teto ou desliga (`null`) a delegação pelos terminais no projeto. */
   setTerminalDelegation: (project: string, autonomy: Autonomy | null) =>
     request<Record<string, Autonomy | null>>(`/hub/delegation/${project}`, { method: "PUT", body: JSON.stringify({ autonomy }) }),
+  /** Os serviços que cada projeto escolheu mostrar e se as conversas dele cadastram (ADR 0082). Sem escolha, não aparece. */
+  servicePrefs: () => request<Record<string, ServicePrefs>>("/hub/services"),
+  setServicePrefs: (project: string, prefs: ServicePrefs) =>
+    request<Record<string, ServicePrefs>>(`/hub/services/${project}`, { method: "PUT", body: JSON.stringify(prefs) }),
   /** Modelos que nenhuma tarefa nova pode pedir, por CLI (o daemon recusa no envio). */
   /** O nível padrão do assistente e o teto por hora (ADR 0039). Só o token mestre. */
   assistant: () => request<AssistantSettings>("/assistant"),

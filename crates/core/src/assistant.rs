@@ -458,6 +458,9 @@ pub const TOOLS: &[Tool] = &[
             param("name", ParamKind::Text, true, "O nome do serviço."),
             param("command", ParamKind::Text, true, "O comando de shell."),
             param("cwd", ParamKind::Text, false, "A pasta, relativa à do projeto (vazio é a raiz)."),
+            param("env_file", ParamKind::Text, false, "Um arquivo `.env` do projeto, relativo à pasta dele. Não copie valores dele para cá."),
+            param("prepare", ParamKind::Text, false, "Comando de preparação, que roda antes de cada start (como `pnpm install`)."),
+            param("prepare_cwd", ParamKind::Text, false, "A pasta da preparação, relativa à do projeto (vazio é a raiz)."),
             param("health_url", ParamKind::Text, false, "Endereço local que responde 2xx quando o serviço está pronto."),
         ],
     },
@@ -641,7 +644,14 @@ pub fn summarize(tool: &str, arguments: &Value) -> String {
             }
         }
         "preset_create" => format!("Criar o agent {} ({}, {})", text("name"), text("agent_label"), text("autonomy")),
-        "service_create" => format!("Cadastrar em {} o serviço {}: {}", text("project_name"), text("name"), text("command")),
+        "service_create" => {
+            // A preparação também é um comando que vai rodar: aparece antes, para o corte do resumo não a esconder.
+            let prepare = match text("prepare") {
+                "" => String::new(),
+                prepare => format!(" (preparação: {})", clip(prepare, MAX_SUMMARY_CHARS / 3)),
+            };
+            format!("Cadastrar em {} o serviço {}{prepare}: {}", text("project_name"), text("name"), text("command"))
+        }
         "worktree_merge" => format!("Mesclar no projeto o trabalho da tarefa {}", text("title")),
         "worktree_discard" => format!("Descartar a worktree e o trabalho da tarefa {}", text("title")),
         "pull_publish" => match (arguments["pull_number"].as_u64(), text("pull_title")) {
@@ -827,6 +837,8 @@ mod tests {
         assert_eq!(delegate, "Delegar em App (Codex, full, isolada): Corrija o login");
         assert!(summarize("task_delegate", &json!({ "prompt": "x".repeat(900) })).chars().count() <= MAX_SUMMARY_CHARS + 1);
         assert_eq!(summarize("service_create", &json!({ "project_name": "App", "name": "Web", "command": "pnpm dev" })), "Cadastrar em App o serviço Web: pnpm dev");
+        let prepared = json!({ "project_name": "App", "name": "Web", "command": "x".repeat(900), "prepare": "pnpm install" });
+        assert!(summarize("service_create", &prepared).starts_with("Cadastrar em App o serviço Web (preparação: pnpm install): xxx"));
         assert_eq!(summarize("workspace_create", &json!({ "name": "Loja", "project_names": ["App", "Site"] })), "Criar o espaço de trabalho Loja com App, Site");
         assert_eq!(summarize("task_delete", &json!({ "title": "Corrija o login" })), "Apagar a tarefa Corrija o login e as subtarefas dela");
 

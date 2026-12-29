@@ -5,6 +5,8 @@
 //! - **O alvo que volta a trabalhar antes de o aviso sair** devolve a espera para `waiting`: o que a conversa lê é
 //!   verdade na hora em que ela lê. O prazo vencido não volta.
 //! - **Nada daqui entra no estado da conversa** (`Task.status`): o alvo não é trabalho dela.
+//! - **O alvo pode ser a execução de um serviço** (`service = 1`, ADR 0082): o estado dela é só do daemon, que avisa a queda
+//!   por [`Store::service_ended`]. A queda é um fato: subir o serviço de novo não devolve a espera.
 //! - `woken` conta os turnos abertos por avisos desde a última mensagem do usuário ([`Store::watch_chain`]).
 
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -30,6 +32,7 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
              reason     TEXT,
              sent_turn  INTEGER,
              woken      INTEGER NOT NULL DEFAULT 0,
+             service    INTEGER NOT NULL DEFAULT 0,
              created_at TEXT NOT NULL,
              updated_at TEXT NOT NULL
          );
@@ -37,6 +40,11 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
          CREATE INDEX IF NOT EXISTS task_watches_target ON task_watches(target);
          CREATE INDEX IF NOT EXISTS task_watches_state ON task_watches(state, deadline);",
     )?;
+    // Até a ADR 0082 só se esperava por tarefas.
+    let has_service: bool = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('task_watches') WHERE name = 'service'", [], |r| r.get(0))?;
+    if !has_service {
+        conn.execute("ALTER TABLE task_watches ADD COLUMN service INTEGER NOT NULL DEFAULT 0", [])?;
+    }
     Ok(())
 }
 
@@ -49,7 +57,7 @@ fn now() -> String {
     text(Utc::now())
 }
 
-const COLUMNS: &str = "id, waiter, target, title, state, outcome, deadline, reason, created_at, updated_at";
+const COLUMNS: &str = "id, waiter, target, title, state, outcome, deadline, reason, created_at, updated_at, service";
 
 fn watch(r: &Row<'_>) -> rusqlite::Result<Watch> {
     let uuid = |i: usize| r.get::<_, String>(i).map(|s| s.parse().unwrap_or_default());
@@ -65,6 +73,7 @@ fn watch(r: &Row<'_>) -> rusqlite::Result<Watch> {
         reason: r.get(7)?,
         created_at: date(8)?,
         updated_at: date(9)?,
+        service: r.get(10)?,
     })
 }
 
@@ -161,6 +170,34 @@ pub(crate) enum Added {
     Gone,
 }
 
+/// A espera de `w` por `t`: a que já existe só ganha o prazo novo. `None`: já há `max` abertas.
+fn open(tx: &Connection, w: &str, t: &str, title: &str, deadline: DateTime<Utc>, max: u32, service: bool) -> anyhow::Result<Option<Watch>> {
+    let same: Option<String> = tx
+        .query_row("SELECT id FROM task_watches WHERE waiter = ?1 AND target = ?2 AND state = 'waiting'", [w, t], |r| r.get(0))
+        .optional()?;
+    let id = match same {
+        Some(id) => {
+            tx.execute("UPDATE task_watches SET deadline = ?2, updated_at = ?3 WHERE id = ?1", params![id, text(deadline), now()])?;
+            id
+        }
+        None => {
+            let count: u32 =
+                tx.query_row(&format!("SELECT COUNT(*) FROM task_watches WHERE waiter = ?1 AND state IN {OPEN}"), [w], |r| r.get(0))?;
+            if count >= max {
+                return Ok(None);
+            }
+            let id = Uuid::new_v4().to_string();
+            tx.execute(
+                "INSERT INTO task_watches (id, waiter, target, title, state, deadline, created_at, updated_at, service)
+                 VALUES (?1, ?2, ?3, ?4, 'waiting', ?5, ?6, ?6, ?7)",
+                params![id, w, t, title, text(deadline), now(), service],
+            )?;
+            id
+        }
+    };
+    Ok(Some(tx.query_row(&format!("SELECT {COLUMNS} FROM task_watches WHERE id = ?1"), [&id], watch)?))
+}
+
 impl Store {
     /// Grava a espera de `waiter` por `target`. Lê o alvo na mesma transação: o fim dele ou já aparece aqui, ou
     /// encontra a linha. A conversa que já espera o alvo só ganha o prazo novo. `retrying`: o alvo falhou e vai ser reenviado.
@@ -180,32 +217,28 @@ impl Store {
         if mutual {
             return Ok(Added::Mutual);
         }
-        let same: Option<String> = tx
-            .query_row("SELECT id FROM task_watches WHERE waiter = ?1 AND target = ?2 AND state = 'waiting'", [&w, &t], |r| r.get(0))
-            .optional()?;
-        let id = match same {
-            Some(id) => {
-                tx.execute("UPDATE task_watches SET deadline = ?2, updated_at = ?3 WHERE id = ?1", params![id, text(deadline), now()])?;
-                id
-            }
-            None => {
-                let open: u32 =
-                    tx.query_row(&format!("SELECT COUNT(*) FROM task_watches WHERE waiter = ?1 AND state IN {OPEN}"), [&w], |r| r.get(0))?;
-                if open >= max {
-                    return Ok(Added::TooMany);
-                }
-                let id = Uuid::new_v4().to_string();
-                tx.execute(
-                    "INSERT INTO task_watches (id, waiter, target, title, state, deadline, created_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, 'waiting', ?5, ?6, ?6)",
-                    params![id, w, t, title, text(deadline), now()],
-                )?;
-                id
-            }
-        };
-        let saved = tx.query_row(&format!("SELECT {COLUMNS} FROM task_watches WHERE id = ?1"), [&id], watch)?;
+        let Some(saved) = open(&tx, &w, &t, title, deadline, max, false)? else { return Ok(Added::TooMany) };
         tx.commit()?;
         Ok(Added::Watching(saved))
+    }
+
+    /// Grava a espera de `waiter` pela queda da execução `run` de um serviço. `None`: já há `max` esperas abertas.
+    pub(crate) fn add_service_watch(&self, waiter: Uuid, run: Uuid, title: &str, deadline: DateTime<Utc>, max: u32) -> anyhow::Result<Option<Watch>> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let saved = open(&tx, &waiter.to_string(), &run.to_string(), title, deadline, max, true)?;
+        tx.commit()?;
+        Ok(saved)
+    }
+
+    /// A execução `run` acabou assim: as esperas por ela ficam prontas. `detail` vai no aviso.
+    pub(crate) fn service_ended(&self, run: Uuid, outcome: WatchOutcome, detail: Option<&str>) -> anyhow::Result<()> {
+        self.conn().execute(
+            "UPDATE task_watches SET state = 'ready', outcome = ?2, reason = ?3, updated_at = ?4
+             WHERE target = ?1 AND service AND state = 'waiting'",
+            params![run.to_string(), outcome.as_str(), detail, now()],
+        )?;
+        Ok(())
     }
 
     /// As esperas abertas de `waiter`, da mais antiga à mais nova.

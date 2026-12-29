@@ -617,3 +617,40 @@ async fn a_espera_segue_o_reenvio_automatico() {
         assert_eq!((item.outcome, s.mgr.get_task(item.target).unwrap().retry_of), (WatchOutcome::Finished, Some(bad)));
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_queda_de_um_servico_abre_um_turno_uma_vez_e_o_apagado_tambem_avisa() {
+    let s = Scene::new();
+    let _loop = run(&s.mgr);
+    s.go("a");
+    let a = s.submit("a").await;
+    s.at(a.id, 1, TaskStatus::Completed).await;
+    let api = Uuid::new_v4();
+    let watch = s.mgr.watch_service(a.id, api, "API (outro)", None).unwrap();
+    assert!(watch.service && call(&s.mgr, a.id, "watch_list", json!({})).unwrap()["watches"][0]["service"] == true);
+    // A execução de outro serviço não é a que ela espera.
+    s.mgr.service_fell(Uuid::new_v4(), 1);
+    s.mgr.notify_services_changed();
+    s.quiet().await;
+    assert_eq!(s.mgr.get_task(a.id).unwrap().turns, 1);
+
+    s.mgr.service_fell(api, 137);
+    s.mgr.notify_services_changed();
+    s.at(a.id, 2, TaskStatus::Completed).await;
+    // Cair de novo não repete o aviso.
+    s.mgr.service_fell(api, 1);
+    s.mgr.notify_services_changed();
+    s.quiet().await;
+    let turns = told(&s.mgr, a.id);
+    assert_eq!((turns.len(), turns[0][0].outcome, turns[0][0].service), (1, WatchOutcome::Exited, true));
+    let prompts = s.prompts();
+    assert!(prompts.contains("saiu sem ninguém pedir") && prompts.contains("API (outro)") && prompts.contains("código de saída 137"), "{prompts}");
+
+    let project = s.mgr.add_project(s.dir.path().to_str().unwrap(), None).unwrap();
+    let input = av_core::ServiceInput { name: "Web".into(), command: "x".into(), ..Default::default() };
+    let service = s.mgr.create_service(project.id, input).unwrap();
+    s.mgr.watch_service(a.id, service.id, "Web", None).unwrap();
+    s.mgr.delete_service(service.id).unwrap();
+    s.at(a.id, 3, TaskStatus::Completed).await;
+    assert_eq!(told(&s.mgr, a.id)[1][0].text(), "foi apagado do cadastro");
+}

@@ -58,9 +58,10 @@ Regras:
   serviço normalizado em JSON, e a conversa mostra um cartão com **Revisar e salvar**, que abre o diálogo de serviço
   preenchido. Quem salva é o usuário, pelo diálogo, com o token mestre. No nome de um serviço existente, a proposta é
   uma mudança nele, e o que o agent não mandou fica como está. Como não mexe em nada, vale também na tarefa só
-  leitura e na worktree.
+  leitura e na worktree. *Revista pela [0082](0082-servicos-de-qualquer-lugar.md): a conversa cadastra um serviço novo com `service_add`; editar e
+  apagar continuam do usuário.*
 - **O serviço é achado pelo nome**, sem diferenciar maiúsculas, dentro do projeto da tarefa. Nome que não existe
-  responde com a lista dos que existem.
+  responde com a lista dos que existem. *Revista pela 0082: vale também nos outros projetos.*
 - **Tarefa isolada em worktree recebe só `services`, `service_logs` e `service_propose`.** O serviço roda na pasta do projeto, não na
   worktree: reiniciar não mostraria o trabalho da tarefa e mexeria no que o usuário tem de pé. O motivo fica no
   `GET /api/tasks/{id}/tools`, como as outras ferramentas de fora. *Revista pela

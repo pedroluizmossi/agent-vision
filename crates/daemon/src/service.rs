@@ -866,6 +866,10 @@ impl Services {
                 if task.is_none() {
                     manager.service_transition(project_id, service_id, if stopped { "stopped" } else { "exited" }, Some(code));
                 }
+                // Quem pediu `service_watch` espera pela execução (a do projeto ou a da tarefa); preparar à parte não é queda.
+                if !stopped && mode == Mode::Full {
+                    manager.service_fell(key, code);
+                }
                 manager.notify_services_changed();
             }
         };

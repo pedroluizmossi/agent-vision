@@ -193,6 +193,23 @@ pub struct TemplateInput {
     pub isolated: bool,
 }
 
+/// O que um projeto escolheu sobre os serviços (ADR 0082).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(deny_unknown_fields)]
+pub struct ServicePrefs {
+    /// Os serviços que aparecem no projeto, de qualquer projeto. `null`: todos.
+    pub shown: Option<Vec<Uuid>>,
+    /// As conversas do projeto cadastram serviços sem o clique do usuário.
+    pub create: bool,
+}
+
+impl Default for ServicePrefs {
+    fn default() -> Self {
+        Self { shown: None, create: true }
+    }
+}
+
 /// Configuração de execução de um projeto (a janela Serviços): um comando que o daemon roda num
 /// PTY, como dono do processo. Só a configuração fica no banco; o estado de execução é do daemon.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]

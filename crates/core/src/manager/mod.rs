@@ -137,6 +137,7 @@ mod task_data;
 mod tasks;
 mod terminal;
 mod vault;
+mod service_prefs;
 mod watches;
 pub use watches::{Watching, title as watch_title};
 mod work;

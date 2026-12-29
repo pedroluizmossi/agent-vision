@@ -20,6 +20,8 @@ pub enum WatchOutcome {
     Deleted,
     /// O prazo acabou antes.
     Expired,
+    /// O serviço saiu sem ninguém pedir.
+    Exited,
 }
 
 impl WatchOutcome {
@@ -32,6 +34,7 @@ impl WatchOutcome {
             Self::Question => "question",
             Self::Deleted => "deleted",
             Self::Expired => "expired",
+            Self::Exited => "exited",
         }
     }
 
@@ -67,14 +70,17 @@ pub enum WatchState {
     Cancelled,
 }
 
-/// Uma espera de uma conversa por uma tarefa ou um chat.
+/// Uma espera de uma conversa por uma tarefa, um chat ou a queda de um serviço.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct Watch {
     pub id: Uuid,
     /// A conversa que pediu.
     pub waiter: Uuid,
+    /// A tarefa; num serviço, a execução dele.
     pub target: Uuid,
+    /// O alvo é a execução de um serviço.
+    pub service: bool,
     /// O nome do alvo quando a espera foi pedida: vale também depois de ele ser apagado.
     pub title: String,
     pub state: WatchState,
@@ -94,9 +100,12 @@ pub struct WatchItem {
     pub target: Uuid,
     pub title: String,
     pub outcome: WatchOutcome,
-    /// O estado do alvo na hora do aviso. `null`: foi apagado.
+    /// O alvo é a execução de um serviço. Os avisos gravados antes disso são de tarefas.
+    #[serde(default)]
+    pub service: bool,
+    /// O estado do alvo na hora do aviso. `null`: foi apagado, ou é um serviço.
     pub status: Option<TaskStatus>,
-    /// O começo da resposta final do alvo.
+    /// O começo da resposta final do alvo; num serviço, com que código ele saiu.
     pub summary: Option<String>,
 }
 
@@ -108,8 +117,11 @@ impl WatchItem {
             (WatchOutcome::Failed, _) => "falhou".into(),
             (WatchOutcome::Cancelled, _) => "foi cancelada".into(),
             (WatchOutcome::Question, _) => "parou com uma pergunta para o usuário".into(),
+            (WatchOutcome::Deleted, _) if self.service => "foi apagado do cadastro".into(),
             (WatchOutcome::Deleted, _) => "foi apagada; não há resultado".into(),
+            (WatchOutcome::Exited, _) => "saiu sem ninguém pedir".into(),
             (WatchOutcome::Expired, Some(status)) => format!("o prazo acabou, e ela segue em `{}`", status.as_str()),
+            (WatchOutcome::Expired, None) if self.service => "o prazo acabou, e ele não caiu".into(),
             (WatchOutcome::Expired, None) => "o prazo acabou".into(),
         }
     }

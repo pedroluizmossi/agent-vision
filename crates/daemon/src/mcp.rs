@@ -227,12 +227,16 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
         };
         // Isolada, com a worktree aberta: as ferramentas valem para a execução da tarefa (ADR 0037).
         let worktree = crate::service::worktree_open(&task);
+        let watch_off = (!s.manager.uses_watches(&task)).then_some("só a conversa que fala com o usuário espera por um serviço");
+        let add_off = (!s.manager.adds_services(&task)).then_some("só a conversa que fala com o usuário cadastra; as outras propõem");
         out.sources.push(Box::new(ServicesSource {
             manager: s.manager.clone(),
             services: s.services.clone(),
             project,
+            add_off,
             caller: Some(id),
             control_off,
+            watch_off,
             worktree,
         }));
     }
@@ -281,6 +285,8 @@ pub(crate) async fn terminal_sources(s: &AppState, query: &HubQuery) -> (Assembl
             project: project.id,
             caller: None,
             control_off: None,
+            add_off: None,
+            watch_off: Some("o agent-vision não abre turnos numa sessão do terminal"),
             worktree: false,
         }));
     }
@@ -673,7 +679,8 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
         let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
         let hub = format!("/api/hub/mcp?cwd={path}&client=kiro-cli");
         // Os serviços do projeto vêm sempre (ADR 0032); a conta abaixo é a das ferramentas de orquestração.
-        let services = av_core::orchestration::SERVICE_TOOLS;
+        // Menos a espera, que abriria um turno: a sessão do terminal não é uma conversa do agent-vision.
+        let services: Vec<_> = av_core::orchestration::SERVICE_TOOLS.iter().filter(|t| t.name != "service_watch").collect();
         let tools = |body: Value| {
             let all = body["result"]["tools"].as_array().unwrap().clone();
             assert!(services.iter().all(|s| all.iter().any(|t| t["name"] == s.name)), "{all:?}");
@@ -690,6 +697,11 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
         assert!(status.is_success(), "{created}");
         let scoped = created["token"].as_str().unwrap().to_owned();
         assert!(!send("PUT", uri.clone(), scoped.clone(), json!({ "autonomy": "full" })).await.0.is_success());
+        // Nem liga o cadastro de serviços pelas conversas (ADR 0082).
+        let access = format!("/api/hub/services/{}", project.id);
+        assert!(!send("PUT", access.clone(), scoped.clone(), json!({ "shown": null, "create": true })).await.0.is_success());
+        assert!(!send("PUT", access.clone(), master.clone(), json!({})).await.0.is_success());
+        assert_eq!(send("PUT", access, master.clone(), json!({ "shown": null, "create": true })).await, (StatusCode::OK, json!({})));
         assert!(!send("POST", format!("{hub}&session=sessao-um"), scoped, list.clone()).await.0.is_success());
         assert!(!send("PUT", uri.clone(), master.clone(), json!({})).await.0.is_success());
         assert!(send("PUT", uri.clone(), master.clone(), json!({ "autonomy": "full" })).await.0.is_success());

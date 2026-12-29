@@ -7,7 +7,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { api, type ProcessUsage, type Service, type ServiceInput, type ServiceStatus, type TaskService } from "@/api";
+import { api, type ProcessUsage, type Service, type ServiceInput, type ServicePrefs, type ServiceStatus, type TaskService } from "@/api";
 import { bytes, percent } from "@/lib/format";
 
 /**
@@ -33,6 +33,23 @@ export const servicesQuery = queryOptions({
 
 export function useServices(enabled = true) {
   return useQuery({ ...servicesQuery, enabled });
+}
+
+/** Sem escolha gravada: aparecem todos, e as conversas cadastram. O mesmo padrão do daemon. */
+const DEFAULT_PREFS: ServicePrefs = { shown: null, create: true };
+
+/** O que o projeto escolheu sobre os serviços (ADR 0082); `null` enquanto não carrega. */
+export function useServicePrefs(projectId: string | null | undefined) {
+  const query = useQuery({ queryKey: ["service-prefs"], queryFn: () => api.servicePrefs(), enabled: !!projectId, retry: false });
+  return { ...query, prefs: query.data && projectId ? query.data[projectId] ?? DEFAULT_PREFS : null };
+}
+
+export function useSetServicePrefs() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ project, prefs }: { project: string; prefs: ServicePrefs }) => api.setServicePrefs(project, prefs),
+    onSuccess: (all) => qc.setQueryData(["service-prefs"], all),
+  });
 }
 
 /** Intervalo entre pedidos de `GET /usage` enquanto alguém mostra o consumo. */
