@@ -109,7 +109,7 @@ test("a cor de cada série vem de quem ela é, não da posição no ranking", ()
   expect(color["claude-opus-5-5"]).toBe("var(--brand-anthropic)");
   expect(color["claude-haiku-5-5"]).toMatch(/^oklch\(from var\(--brand-anthropic\) /);
   expect(color["gpt-6"]).toBe("var(--brand-openai)");
-  // O modelo padrão é um grupo por agent, com a marca dele.
+  // O uso sem modelo é um grupo por agent, com a marca dele.
   const standard = models.groups.find((g) => isDefaultModel(g.key));
   expect(standard?.label).toBe("Claude Code");
   expect(standard?.color).toMatch(/--brand-anthropic/);
@@ -122,4 +122,19 @@ test("a cor de cada série vem de quem ela é, não da posição no ranking", ()
   expect(week.groups.find((g) => g.key === "a")?.color).toBe(month.groups.find((g) => g.key === "a")?.color);
   expect(week.groups.find((g) => g.key === "a")?.series).not.toBe(month.groups.find((g) => g.key === "a")?.series);
   expect(week.groups.find((g) => g.key === NO_PROJECT)?.color).toBe("var(--ui-muted-foreground)");
+});
+
+test("tarefa sem modelo e sem consumo conta no total, mas não vira linha por modelo", () => {
+  const day = "2026-11-24";
+  const rows = [
+    row(day, "/p/app", 2),
+    row(day, "/p/app", 0, { model: null, duration_s: 0 }),
+    row(day, "/p/app", 0, { agent: "codex", model: null, duration_s: 0, tokens_in: 5 }),
+  ];
+  const today = new Date(2026, 10, 24);
+  const byModel = summarizeUsage(rows, projects, "model", "tasks", 1, today);
+  expect(byModel.groups.map((g) => g.label).sort()).toEqual(["Codex", "opus"]);
+  expect(byModel.totals.tasks).toBe(3);
+  expect(byModel.days[0].total).toBe(3);
+  expect(summarizeUsage(rows, projects, "agent", "tasks", 1, today).groups.map((g) => g.tasks)).toEqual([2, 1]);
 });

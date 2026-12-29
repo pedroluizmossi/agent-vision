@@ -84,9 +84,9 @@ tarefa:
 - `api_equivalent_usd`: o equivalente em API dos turnos por assinatura;
 - `usage_by_model`: tokens, custo informado e número de turnos por modelo.
 
-O modelo do turno é o que a CLI disse ter usado; no Codex, o escolhido no envio ou, no padrão, o da
-sessão. Como o valor fica gravado, mudar o preço de um modelo depois não muda o custo de tarefas
-antigas, e a tela **Uso** e as tarefas mais caras somam o valor gravado.
+O modelo do turno é o que a CLI disse ter usado; no Codex, o da sessão ou, se ela não
+disser, o escolhido no envio ou o último que a tarefa usou. Como o valor fica gravado, mudar o preço de um
+modelo depois não muda o custo de tarefas antigas, e a tela **Uso** e as tarefas mais caras somam o valor gravado.
 
 O histórico de uso guarda o custo das **sessões locais** e a base de preço quando é medido;
 atualizar o catálogo não recalcula o histórico ([ADR 0015](../contribuir/decisoes/0015-historico-duravel-de-uso.md)).

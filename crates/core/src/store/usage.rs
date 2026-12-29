@@ -753,6 +753,7 @@ impl Store {
     ///    benchmarks do Artificial Analysis).
     /// 2. Reclassifica como `api_equivalent_usd` observações gravadas como gasto antes de o plano
     ///    por assinatura estar conhecido (por exemplo, sessões antigas do Claude Code).
+    /// 3. Dá modelo ao turno gravado sem ele, quando todos os outros turnos da mesma tarefa usaram um só.
     pub(crate) fn recalculate_usage(&self, pricing: &SessionPricing) -> anyhow::Result<UsageRecalculated> {
         let conn = self.conn();
         let tx = conn.unchecked_transaction()?;
@@ -762,8 +763,12 @@ impl Store {
                 .collect::<rusqlite::Result<Vec<_>>>()?
         };
         let mut report = UsageRecalculated::default();
+        let only_model: HashMap<String, String> = tx.prepare(
+            "SELECT subject, min(model) FROM usage_observations WHERE source = 'tasks' AND model <> ''
+             GROUP BY subject HAVING count(DISTINCT model) = 1")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
         let mut update = tx.prepare(
-            "UPDATE usage_observations SET data = ?1 WHERE source = ?2 AND agent = ?3 AND subject = ?4 AND unit = ?5 AND part = ?6",
+            "UPDATE usage_observations SET data = ?1, model = ?7 WHERE source = ?2 AND agent = ?3 AND subject = ?4 AND unit = ?5 AND part = ?6",
         )?;
         for (source, agent, subject, unit, part, data) in rows {
             let Ok(mut row) = serde_json::from_str::<UsageObservation>(&data) else { continue };
@@ -779,6 +784,14 @@ impl Store {
                 || has_spent
                 || row.money.api_equivalent_usd.is_some();
             let mut changed = false;
+
+            // Antes do preço, que depende do modelo.
+            if source == "tasks" && row.model.as_deref().is_none_or(|m| m.trim().is_empty())
+                && let Some(model) = only_model.get(&subject)
+            {
+                row.model = Some(model.clone());
+                changed = true;
+            }
 
             if !has_any_money
                 && row.money.rate.is_none()
@@ -812,7 +825,7 @@ impl Store {
             }
 
             if changed {
-                update.execute(params![serde_json::to_string(&row)?, source, agent, subject, unit, part])?;
+                update.execute(params![serde_json::to_string(&row)?, source, agent, subject, unit, part, row.model])?;
                 report.updated += 1;
             }
         }

@@ -206,7 +206,7 @@ impl Store {
     }
 
     /// Agregação compartilhada pela API e CLI de uso. Valores ausentes são discriminados na consulta detalhada.
-    /// Tentativas sem uso medido (falhas na partida, por exemplo) entram só nas contagens, no dia delas.
+    /// Tentativas sem uso medido (falhas na partida, por exemplo) entram só nas contagens, no dia delas, com o modelo da tarefa.
     pub fn durable_usage(&self, filter: &HistoryFilter) -> anyhow::Result<Vec<UsageRow>> {
         let conn = self.read();
         let sql = HistorySql::new(filter);
@@ -231,16 +231,17 @@ impl Store {
              WHERE {FILTER} AND o.at IS NOT NULL
              GROUP BY day, o.source, o.agent, o.model, project_snapshot, cwd, provider
              UNION ALL
-             SELECT date(a.at / 1000000.0,'unixepoch',:tz) AS day, 'tasks', a.agent, NULL,
+             SELECT date(a.at / 1000000.0,'unixepoch',:tz) AS day, 'tasks', a.agent,
+                    coalesce(nullif(json_extract(t.data,'$.model_used'),''), nullif(json_extract(t.data,'$.model'),'')) AS attempt_model,
                     coalesce(json_extract(a.data,'$.project.path'),'') AS cwd,
                     count(*), count(*) FILTER (WHERE a.result = 'failed'), count(*) FILTER (WHERE a.result = 'cancelled'), 0.0, 0.0, 0, 0, 0.0, 0.0, 0, NULL,
                     json_extract(a.data,'$.project') AS project_snapshot,
                     CASE WHEN :subjects THEN json_object('counted', json_group_array(a.task_id),
                         'failed', json_group_array(a.task_id) FILTER (WHERE a.result = 'failed')) END
-             FROM usage_attempts a
+             FROM usage_attempts a LEFT JOIN tasks t ON t.id = a.task_id
              WHERE {ATTEMPT_FILTER} AND a.at IS NOT NULL AND (:from IS NULL OR a.at >= :from) AND (:to IS NULL OR a.at < :to)
                AND NOT EXISTS (SELECT 1 FROM usage_observations b WHERE b.source = 'tasks' AND b.subject = a.task_id)
-             GROUP BY day, a.agent, project_snapshot, cwd
+             GROUP BY day, a.agent, attempt_model, project_snapshot, cwd
              ORDER BY day"
         ))?;
         let rows = stmt.query_map(args.as_slice(), |r| Ok(UsageRow {

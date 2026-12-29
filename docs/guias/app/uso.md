@@ -44,7 +44,8 @@ próprio cartão.
 - Clicar na legenda esconde ou mostra uma série, e passar o mouse destaca a série no gráfico e na
   tabela.
 - No agrupamento por modelo, uma tarefa enviada sem modelo conta pelo modelo que a CLI disse ter usado
-  (`model_used` da tarefa; nas antigas, o do início da sessão), como as sessões locais.
+  (`model_used` da tarefa; nas antigas, o do início da sessão), como as sessões locais. Sem modelo conhecido, o consumo aparece como
+  "Modelo não informado"; a tarefa que não consumiu nada fica só no total.
 
 ## Tabela
 

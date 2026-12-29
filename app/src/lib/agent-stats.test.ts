@@ -19,13 +19,14 @@ test("soma por agent: taxa sem falha, custo médio e duração média", () => {
   expect(codex).toMatchObject({ tasks: 2, failed: 2, noFailureRate: 0, avgCostUsd: 0, avgDurationS: 30 });
 });
 
-test("por modelo separa o padrão da CLI, junta os dias e fica com os mais usados", () => {
+test("por modelo separa o uso sem modelo, deixa de fora quem não consumiu, junta os dias e fica com os mais usados", () => {
   const { models } = agentStats(
     [
       row({ model: "opus", tasks: 2 }),
       row({ day: "2026-11-20", model: "opus", tasks: 3 }),
-      row({ model: null, tasks: 4 }),
-      row({ agent: "codex", model: null, tasks: 4, failed: 1 }),
+      row({ model: null, tasks: 4, tokens_in: 10 }),
+      row({ agent: "codex", model: null, tasks: 4, failed: 1, duration_s: 5 }),
+      row({ agent: "agy", model: null, tasks: 9, cancelled: 9 }),
       row({ agent: "omp", model: "x/y", tasks: 1 }),
     ],
     3,

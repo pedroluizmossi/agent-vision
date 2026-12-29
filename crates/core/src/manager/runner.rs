@@ -745,7 +745,8 @@ impl Runner {
         if measurements.is_empty() { return; }
         let finished = Utc::now();
         let configured = self.task.spec.model.clone().filter(|m| !m.trim().is_empty());
-        let configured_model = session_model.clone().or(configured);
+        // Sem o modelo na sessão nem no pedido, vale o último que a tarefa usou: uso sem modelo fica sem preço.
+        let configured_model = session_model.clone().or(configured).or_else(|| self.task.model_used.clone());
         let subscription = self.mgr.subscription(agent, plan.as_deref());
         let mut prices = std::collections::HashMap::new();
         let mut models = std::collections::HashSet::new();

@@ -23,7 +23,7 @@ export const USAGE_FETCH_DAYS = 365;
 export const MAX_SERIES = 5;
 export const OTHER = "\u0000other";
 export const NO_PROJECT = "\u0000none";
-/** Prefixo da chave do modelo padrão de uma CLI (`isDefaultModel`); o resto da chave é o agent. */
+/** Prefixo da chave do uso sem modelo informado (`isDefaultModel`); o resto da chave é o agent. */
 const DEFAULT_MODEL = "\u0000default";
 
 export function isDefaultModel(key: string): boolean {
@@ -110,9 +110,14 @@ function seriesColorer(group: UsageGroup, brands: Map<string, Set<Brand>>) {
   };
 }
 
+/** Linha sem modelo e sem consumo (cancelada antes de a CLI responder): conta no total, mas não é uso de modelo nenhum. */
+export function withoutModelUse(row: UsageRow): boolean {
+  return !row.model && !row.cost_usd && !row.api_equivalent_usd && !row.tokens_in && !row.tokens_out && !row.duration_s;
+}
+
 export function groupKey(row: UsageRow, group: UsageGroup, projects: Project[]): [string, string] {
   if (group === "agent") return row.agent ? [row.agent, AGENT_LABEL[row.agent]] : [`provider:${row.provider ?? ""}`, row.provider ?? ""];
-  // Sem modelo informado, o modelo padrão de cada CLI é um grupo: o rótulo é o agent (ou o provedor).
+  // Uso sem modelo informado: um grupo por CLI, com o agent (ou o provedor) no rótulo.
   if (group === "model") {
     if (row.model) return [row.model, row.model];
     const owner = row.agent ? AGENT_LABEL[row.agent] : (row.provider ?? "");
@@ -211,6 +216,10 @@ export function summarizeUsage(
   const byGroup = new Map<string, UsageGroupRow>();
   const brands = new Map<string, Set<Brand>>();
   for (const row of rows) {
+    if (group === "model" && withoutModelUse(row)) {
+      addRow(totals, row);
+      continue;
+    }
     const [key, label] = groupKey(row, group, projects);
     const entry = byGroup.get(key) ?? { key, label, ...emptyTotals(), series: 0, color: "" };
     addRow(entry, row);
@@ -232,9 +241,10 @@ export function summarizeUsage(
     const i = index.get(row.day);
     if (i === undefined) continue;
     const amount = metricValue(row, metric, mode);
+    days[i].total += amount;
+    if (group === "model" && withoutModelUse(row)) continue;
     const series = seriesOf.get(groupKey(row, group, projects)[0])!;
     days[i].parts[series - 1] += amount;
-    days[i].total += amount;
   }
 
   const legend = groups.slice(0, MAX_SERIES).map((g) => ({ series: g.series, key: g.key, label: g.label, color: g.color }));

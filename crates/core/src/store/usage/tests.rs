@@ -164,6 +164,43 @@ fn historico_uso_conta_tentativas_sem_uso_medido() {
 }
 
 #[test]
+fn historico_uso_sem_medida_conta_no_modelo_da_tarefa() {
+    let store = Store::in_memory().unwrap();
+    let at = date("2025-02-03T12:00:00Z");
+    let mut asked = task(at, TaskStatus::Failed);
+    asked.spec.model = Some("pedido".into());
+    let mut used = asked.clone();
+    used.id = Uuid::new_v4();
+    used.model_used = Some("usado".into());
+    for t in [&asked, &used, &task(at, TaskStatus::Cancelled)] { store.save_task(t).unwrap(); }
+    let rows = store.durable_usage(&HistoryFilter { source: HistorySource::Tasks, ..Default::default() }).unwrap();
+    let mut models: Vec<_> = rows.iter().map(|r| (r.model.as_deref(), r.tasks)).collect();
+    models.sort_unstable();
+    assert_eq!(models, [(None, 1), (Some("pedido"), 1), (Some("usado"), 1)]);
+}
+
+#[test]
+fn recalculo_da_modelo_ao_turno_sem_ele_so_quando_a_tarefa_usou_um() {
+    let store = Store::in_memory().unwrap();
+    let at = date("2025-02-03T12:00:00Z");
+    let named = |model: Option<&str>| TurnUsage { model: model.map(str::to_owned), ..turn(at, None) };
+    let mut one = task(at, TaskStatus::Completed);
+    store.save_task_with_turn(&mut one, 0, &[named(Some("a")), named(None)]).unwrap();
+    let mut two = task(at, TaskStatus::Completed);
+    store.save_task_with_turn(&mut two, 0, &[named(Some("a")), named(Some("b")), named(None)]).unwrap();
+    let mut pricing = store.history_session_pricing().unwrap();
+    pricing.custom.insert("a".into(), ModelPrice { input: 1.0, output: 1.0, cached: None, cache_write: None });
+    store.recalculate_usage(&pricing).unwrap();
+    assert_eq!(store.recalculate_usage(&pricing).unwrap(), UsageRecalculated::default());
+    let rows = store.usage_history(&HistoryFilter::default()).unwrap().observations;
+    let of = |id| rows.iter().filter(|r| r.task_id == Some(id)).collect::<Vec<_>>();
+    assert!(of(one.id).iter().all(|r| r.model.as_deref() == Some("a") && r.money.spent_estimated_usd.is_some()));
+    assert_eq!(of(two.id).iter().filter(|r| r.model.is_none()).count(), 1, "dois modelos: não dá para saber qual foi");
+    let filter = HistoryFilter { model: Some("a".into()), ..Default::default() };
+    assert_eq!(store.usage_history(&filter).unwrap().observations.len(), 3, "o filtro por modelo acha o turno corrigido");
+}
+
+#[test]
 fn historico_uso_diz_quem_contou_para_ninguem_somar_duas_vezes() {
     let store = Store::in_memory().unwrap();
     let at = date("2025-02-03T12:00:00Z");

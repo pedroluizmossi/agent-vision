@@ -1,9 +1,10 @@
 import type { AgentKind, UsageRow } from "@/api";
 import { rowCost, type CostDisplay } from "@/lib/cost";
+import { withoutModelUse } from "@/lib/usage";
 
 /** Desempenho de um agent (ou de um modelo dele) no período do uso. */
 export interface AgentStat {
-  /** `agent` ou `agent:modelo`; o modelo padrão da CLI fica com `null`. */
+  /** `agent` ou `agent:modelo`; sem modelo informado, `null`. */
   key: string;
   agent: AgentKind;
   model: string | null;
@@ -75,6 +76,7 @@ export function agentStats(rows: UsageRow[], limit = TOP_MODELS, mode: CostDispl
     let agent = agents.get(row.agent);
     if (!agent) agents.set(row.agent, (agent = { tasks: 0, failed: 0, cancelled: 0, cost: 0, duration: 0 }));
     add(agent, row);
+    if (withoutModelUse(row)) continue;
     const key = `${row.agent}:${row.model ?? ""}`;
     let model = models.get(key);
     if (!model) models.set(key, (model = { agent: row.agent, model: row.model, totals: { tasks: 0, failed: 0, cancelled: 0, cost: 0, duration: 0 } }));

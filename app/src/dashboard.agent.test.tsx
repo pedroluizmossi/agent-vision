@@ -214,8 +214,8 @@ test("desempenho dos agents mostra a taxa sem falha (canceladas fora), custo e t
   const byModel = within(perf.getByRole("list", { name: "Modelos mais usados" }));
   expect(byModel.getAllByRole("listitem").map((item) => item.getAttribute("aria-label"))).toEqual([
     "opus",
-    "Modelo padrão da CLI",
-    "Modelo padrão da CLI",
+    "Modelo não informado",
+    "Modelo não informado",
   ]);
   expect(api.usage).toHaveBeenCalledWith(30);
 });

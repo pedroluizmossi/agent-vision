@@ -1,6 +1,6 @@
 import type { Project, UsageRow } from "@/api";
 import { rowCost, type CostDisplay } from "@/lib/cost";
-import { groupKey, periodDays, type UsageGroup } from "@/lib/usage";
+import { groupKey, periodDays, withoutModelUse, type UsageGroup } from "@/lib/usage";
 
 /** Vírgula com ponto decimal (padrão em inglês) ou ponto e vírgula com vírgula decimal (Excel em pt-BR). */
 export const CSV_SEPARATORS = ["comma", "semicolon"] as const;
@@ -54,7 +54,7 @@ export function dailyCsv(rows: UsageRow[], options: DailyCsvOptions): string {
   const days = new Set(periodDays(options.period, options.today));
   const totals = new Map<string, { day: string; group: string; tasks: number; failed: number; cost: number; duration: number }>();
   for (const row of rows) {
-    if (!days.has(row.day)) continue;
+    if (!days.has(row.day) || (group === "model" && withoutModelUse(row))) continue;
     const [key, text] = groupKey(row, group, projects);
     const id = `${row.day}\u0000${key}`;
     const entry = totals.get(id) ?? { day: row.day, group: label(key, text), tasks: 0, failed: 0, cost: 0, duration: 0 };

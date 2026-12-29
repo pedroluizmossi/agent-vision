@@ -1127,7 +1127,8 @@ fn codex_rollout(id: &str) -> impl Fn(&str) -> bool {
 const LIMITS_TAIL_BYTES: u64 = 512 * 1024;
 
 /// Limites, plano e modelo mais recentes da sessão `thread_id` do Codex. Procura nas pastas dos dias `days`
-/// (`AAAA/MM/DD`) e, se ela não está ali (uma sessão antiga que foi continuada), em todas. Só lê o fim do arquivo.
+/// (`AAAA/MM/DD`) e, se ela não está ali (uma sessão antiga que foi continuada), em todas. Lê o fim do arquivo, e mais dele
+/// só enquanto não acha o modelo: o Codex o escreve no começo do turno, e um turno longo passa da primeira leitura.
 pub fn codex_turn(codex_home: &Path, thread_id: &str, days: &[String]) -> Option<crate::adapters::TurnExtras> {
     if thread_id.is_empty() || thread_id.contains(['/', '\\', '.']) {
         return None;
@@ -1141,8 +1142,20 @@ pub fn codex_turn(codex_home: &Path, thread_id: &str, days: &[String]) -> Option
         .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(&is_rollout))
         .max_by(|a, b| a.file_name().cmp(&b.file_name()))
         .or_else(|| find_file(&sessions, 3, &is_rollout))?;
-    let tail = read_tail(&path, LIMITS_TAIL_BYTES).ok()?;
-    let text = String::from_utf8_lossy(&tail);
+    let len = fs::metadata(&path).ok()?.len();
+    let mut max = LIMITS_TAIL_BYTES;
+    loop {
+        let turn = codex_turn_tail(&read_tail(&path, max).ok()?);
+        if turn.model.is_some() || max >= len {
+            return Some(turn);
+        }
+        max = max.saturating_mul(4);
+    }
+}
+
+/// O que [`codex_turn`] tira de um trecho do fim da sessão, da última linha para a primeira.
+fn codex_turn_tail(tail: &[u8]) -> crate::adapters::TurnExtras {
+    let text = String::from_utf8_lossy(tail);
     let mut turn = crate::adapters::TurnExtras::default();
     let mut limits_seen = false;
     for line in text.lines().rev() {
@@ -1173,7 +1186,7 @@ pub fn codex_turn(codex_home: &Path, thread_id: &str, days: &[String]) -> Option
             break;
         }
     }
-    Some(turn)
+    turn
 }
 
 /// Imagens que o `image_gen` do Codex gravou em `generated_images/<sessão>/` a partir de `since` (o começo do
@@ -2119,6 +2132,22 @@ mod tests {
         assert!(codex_turn(&root, "inexistente", &days).is_none());
         assert!(codex_turn(&root, "../t1", &days).is_none());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn modelo_do_codex_e_achado_no_comeco_de_um_turno_longo() {
+        let root = tempfile::tempdir().unwrap();
+        let day = root.path().join("sessions/2026/12/12");
+        fs::create_dir_all(&day).unwrap();
+        let context = |model: &str| serde_json::json!({ "type": "turn_context", "payload": { "model": model } });
+        let output = serde_json::json!({ "type": "response_item", "payload": { "output": "x".repeat(64 * 1024) } });
+        // O turno passa de duas leituras: 512 KB e 2 MB.
+        let long = format!("{output}\n").repeat(40);
+        fs::write(day.join("rollout-2026-12-12T15-44-52-t1.jsonl"), format!("{}\n{}\n{long}", context("gpt-6"), context("gpt-6.3-astra"))).unwrap();
+        fs::write(day.join("rollout-2026-12-12T15-44-52-t2.jsonl"), &long).unwrap();
+        let days = ["2026/12/12".to_owned()];
+        assert_eq!(codex_turn(root.path(), "t1", &days).unwrap().model.as_deref(), Some("gpt-6.3-astra"));
+        assert_eq!(codex_turn(root.path(), "t2", &days).unwrap().model, None);
     }
 
     #[test]
