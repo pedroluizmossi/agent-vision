@@ -1,7 +1,9 @@
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { viteSingleFile } from "vite-plugin-singlefile";
+import { readFileSync } from "node:fs";
 import path from "node:path";
+import { thirdPartyNotices } from "./notices.ts";
 
 /** Remove a chave pública de Firebase embutida no pacote upstream `@excalidraw/excalidraw` (não usada offline). */
 function stripUpstreamFirebaseKey(): Plugin {
@@ -20,8 +22,28 @@ function stripUpstreamFirebaseKey(): Plugin {
   };
 }
 
+/**
+ * Embute as fontes do desenho. O pacote as busca pela rede (`./fonts/…`), que a CSP do iframe bloqueia, mas aceita um endereço
+ * `data:` no lugar. Ficam de fora a Xiaolai (chinês, japonês e coreano), de 13 MB, e a Liberation, que o editor não oferece.
+ */
+function inlineDrawingFonts(): Plugin {
+  return {
+    name: "inline-drawing-fonts",
+    enforce: "pre",
+    transform(code, id) {
+      if (!id.includes("/@excalidraw/excalidraw/dist/") || !code.includes("./fonts/")) return;
+      const folder = path.dirname(id.split("?")[0]);
+      return {
+        code: code.replace(/"(\.\/fonts\/(?:Cascadia|ComicShanns|Excalifont|Lilita|Nunito|Virgil)\/[^"]+\.woff2)"/g, (_, file) =>
+          `"data:font/woff2;base64,${readFileSync(path.join(folder, file)).toString("base64")}"`),
+        map: null,
+      };
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), viteSingleFile({ removeViteModuleLoader: true }), stripUpstreamFirebaseKey()],
+  plugins: [inlineDrawingFonts(), thirdPartyNotices(path.resolve(import.meta.dirname, "../THIRD_PARTY_NOTICES.txt")), react(), viteSingleFile({ removeViteModuleLoader: true }), stripUpstreamFirebaseKey()],
   define: {
     "process.env.IS_PREACT": JSON.stringify("false"),
   },

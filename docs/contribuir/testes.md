@@ -108,7 +108,7 @@ conferem a documentação rodam sempre, no Rust do Linux e no app. Na `master` n
 | --- | --------- |
 | **O que mudou** | Decide se o PR é só de documentação. Se falhar, o CI roda completo. |
 | **Rust (core, daemon, cli)** | `cargo clippy --locked --all-targets` e `cargo test --locked` com `RUSTFLAGS=-D warnings` (um warning novo quebra). O teste `core_ts_em_dia` falha se alguém alterou um tipo Rust sem commitar o `core.ts` regerado; depois, um passo confere que os testes não mexeram em `app/src/bindings`. |
-| **Compilar frontend** | Confere o My TODO e roda `pnpm build` (`tsc -b` + `vite build`) com Node 24 e pnpm 11. Guarda o `dist` para os dois jobs Tauri. |
+| **Compilar frontend** | Confere os plugins em TypeScript (My TODO e Excalidraw) e a cópia do SDK, e roda `pnpm build` (`tsc -b` + `vite build`) com Node 24 e pnpm 11. Guarda o `dist` para os dois jobs Tauri. |
 | **Testes do app (1/3 a 3/3)** | Roda `pnpm test --shard=N/3`: os testes de tela em três fatias paralelas, que começam junto com o build. Uma fatia que falha não cancela as outras. |
 | **App (typecheck, testes, build)** | O check obrigatório do app: não roda nada, só exige o sucesso do frontend e das três fatias. |
 | **Rust no Windows** (quatro partes) | No `windows-latest`, com a CLI falsa pelo `sh` do Git e sem `AV_REQUIRE_SANDBOX` (o sandbox só existe no Linux). As partes rodam em paralelo: clippy com o teste de ponta a ponta, testes unitários, e os arquivos de `tests/` divididos pela primeira letra do nome (a-l e o resto). Um arquivo novo entra sozinho em uma delas. |

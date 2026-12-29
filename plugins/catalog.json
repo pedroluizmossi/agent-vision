@@ -26,7 +26,12 @@
         },
         {
           "path": "README.md",
-          "sha256": "9c7489bcd3b7608d085f06e70ca74b1f3cf866dfe1d3ecb74511c25351d546e9",
+          "sha256": "c0b8acac135f74d1a135cd3aeb172582e20ed40505514a6394f858bb0131d278",
+          "executable": false
+        },
+        {
+          "path": "THIRD_PARTY_NOTICES.txt",
+          "sha256": "061882136bcd63a05d32a289b4fcd2cf2803443c188000724828a82e3394eea6",
           "executable": false
         },
         {
@@ -36,7 +41,7 @@
         },
         {
           "path": "main.ts",
-          "sha256": "cb1e147fdad50e9f5746f59075ac76bba1c86918b9aa1c24de028f2660d01e5a",
+          "sha256": "4ad9e5f9feba3cae1bb53a33dda818f62165ea91a511e281f557a48bc52101e2",
           "executable": false
         },
         {
@@ -56,29 +61,21 @@
         },
         {
           "path": "store.ts",
-          "sha256": "479901ee67e4d7ade791767431e91f41339d4f875dc52c82ed3d9dfa440c9cc2",
+          "sha256": "665d65432dbea9d2e2204f4736cf28b5505d607e16a2d5c940f7f48c0e52a214",
           "executable": false
         },
         {
           "path": "tools.ts",
-          "sha256": "c83c9dadd1cca563fc9f885f4a50851345733efca2e0a76014edfdd49dba0079",
+          "sha256": "901836d4621a8c824c1144e81e2019af81f0eb450efda0e47545252085fa2957",
           "executable": false
         },
         {
           "path": "ui/board.html",
-          "sha256": "b85ef0779076436712d0f8df1930f96b32e5f74d77605e3c6d8727dc1ced85c5",
+          "sha256": "9090508c60bff278581907653cc1d6a726efeb3ce7b850d639154192970123c6",
           "executable": false
         }
       ],
-      "previous": [
-        "sha256:d1817f0f4b45dc8f919bc60352d4b99f028fc19a678dc906dcac79004951f009",
-        "sha256:9ef599b9d292894b49981f2f492f280a23e94b3b4237179ebe5e4594f12a60ad",
-        "sha256:8211043af2b5d0b7a3fc77f8ee68c47135c7d61cd628460cfcd7cd9ae1c26d63",
-        "sha256:7baeb28a97fff41dbc9095e9c18f04db5789ec71d845af78e005760f68c7fc8b",
-        "sha256:cfaa82c532158ea1adfef950b3f2dae8c368e108e9c3e5483d32b11aea860868",
-        "sha256:11ff2b14d6a3ac04d60636945f971babca381158f095333761458c0220f285ad",
-        "sha256:c3288300ee7f839fad475d91214333c448c991c1fee0004073042d65f36accb0"
-      ]
+      "previous": []
     },
     {
       "id": "todo",
@@ -160,8 +157,7 @@
         "sha256:1bf0f9d92a152b349a1ca2f32383fcbd7744c06475474ddeb8534c4b3abb2f5a",
         "sha256:6a1110292ff80368def3fdb60d6cbe11a1a62e5d0625a4a7e983ba5cac8ae4ae",
         "sha256:8bfb191995226040ff2081c772c6604a6e67a007b9139220577912347fe471d9",
-        "sha256:c260cbc0011d1ccfc48a188e3a86b79a0e1aa4a6a9be915301998de1578eb208",
-        "sha256:d440068be56f70295f8797b0bdcdf8228456d01d48ea32866229a8981db61cb5"
+        "sha256:c260cbc0011d1ccfc48a188e3a86b79a0e1aa4a6a9be915301998de1578eb208"
       ]
     }
   ],

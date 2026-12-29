@@ -1,13 +1,40 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Excalidraw, exportToBlob, getSceneVersion, restoreElements } from "@excalidraw/excalidraw";
-import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  CaptureUpdateAction, Excalidraw, exportToBlob, exportToCanvas, getSceneVersion, languages, restoreElements,
+} from "@excalidraw/excalidraw";
+import type { ExcalidrawImperativeAPI, ExcalidrawProps } from "@excalidraw/excalidraw/types";
+import {
+  BoardSession, fileParts, isGone, loadScene, MAX_SAVE_BYTES, UnsavedError, type BoardMeta, type SaveReply,
+} from "./session.ts";
+import { closestLanguage, textsFor } from "./texts.ts";
 
-interface BoardMeta {
-  id: string;
-  title: string;
-  element_count: number;
-  updated_at: string;
+type Elements = Parameters<NonNullable<ExcalidrawProps["onChange"]>>[0];
+type Files = Parameters<NonNullable<ExcalidrawProps["onChange"]>>[2];
+type EditorFile = Files[string];
+
+/** O que o usuário vê, pronto para gravar. */
+interface Drawing {
+  elements: Elements;
+  background: string;
+  gridSize: number;
 }
+
+interface Loaded {
+  meta: BoardMeta;
+  elements: Elements;
+  files: EditorFile[];
+  background: string;
+  roughness: number;
+}
+
+const LANGUAGES = languages.map((language) => language.code);
+/** O iframe não tem `allow-downloads`: exportar e salvar como imagem não fariam nada. Abrir um arquivo funciona. */
+const UI_OPTIONS: ExcalidrawProps["UIOptions"] = {
+  canvasActions: { loadScene: true, saveToActiveFile: false, export: false, saveAsImage: false, toggleTheme: false },
+};
+const WHITE = "#ffffff";
+const SNAPSHOT_BYTES = 380 * 1024;
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 // ---------------- Ponte JSON-RPC MCP Apps ----------------
 let nextRpcId = 1;
@@ -31,10 +58,37 @@ async function callTool<T = unknown>(name: string, args: Record<string, unknown>
     content?: { text?: string }[];
   };
   if (res?.isError) {
-    throw new Error(res.content?.[0]?.text || "Erro na ferramenta");
+    throw new Error(res.content?.[0]?.text || "erro na ferramenta");
   }
   const raw = res?.content?.[0]?.text;
   return (raw ? JSON.parse(raw) : res) as T;
+}
+
+/** Muda quando há o que gravar: os elementos, o fundo ou uma imagem que terminou de entrar. */
+function signature(elements: Elements, background: string, files: Files): string {
+  const images = elements.filter((e) => e.type === "image" && e.fileId && files[e.fileId]).length;
+  return [getSceneVersion(elements), elements.length, images, background].join(":");
+}
+
+async function readBoard(id: string): Promise<Loaded> {
+  const { first, scene } = await loadScene((part) =>
+    callTool<{ meta: BoardMeta; roughness: number; rev: string; parts: number; data: string }>("load_scene", { id, part }));
+  const { elements = [], files = {}, appState } = scene as { elements?: Elements; files?: Files; appState?: { viewBackgroundColor?: string } };
+  // Exportar carrega as fontes dos textos. Sem elas, o editor mediria o texto com a fonte substituta, e a medida errada seria gravada.
+  const texts = elements.filter((e) => e.type === "text" && !e.isDeleted);
+  if (texts.length) await exportToCanvas({ elements: texts as never, files: null, maxWidthOrHeight: 16 }).catch(() => {});
+  return {
+    meta: first.meta, roughness: first.roughness, files: Object.values(files), background: appState?.viewBackgroundColor ?? WHITE,
+    // As medidas dos textos escritos por um agent são estimadas.
+    elements: restoreElements(elements, null, { refreshDimensions: true, repairBindings: true }),
+  };
+}
+
+async function sendFile(id: string, file: EditorFile) {
+  const parts = fileParts(file.dataURL);
+  for (const [part, data] of parts.entries()) {
+    await callTool("save_file", { id, file_id: file.id, mime_type: file.mimeType, created: file.created, part, parts: parts.length, data });
+  }
 }
 
 export function App() {
@@ -45,153 +99,183 @@ export function App() {
   const [theme, setTheme] = useState<"light" | "dark">(
     document.documentElement.dataset.theme === "dark" ? "dark" : "light",
   );
-  // Por referência: trocar o tema não pode refazer a abertura do quadro.
-  const themeRef = useRef(theme);
-  themeRef.current = theme;
+  const [locale, setLocale] = useState("pt-BR");
+  const t = textsFor(locale);
+  // Por referência: trocar o idioma não pode refazer a abertura do quadro.
+  const texts = useRef(t);
+  texts.current = t;
   const [inlineMode, setInlineMode] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [boards, setBoards] = useState<BoardMeta[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
-  const [status, setStatus] = useState("Conectando…");
+  const [status, setStatus] = useState(t.connecting);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const titleInput = useRef<HTMLInputElement>(null);
 
-  const activeIdRef = useRef<string | null>(null);
-  activeIdRef.current = activeId;
-  const lastSavedVersion = useRef(-1);
-  const suppressSave = useRef(false);
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** A gravação que espera o usuário parar de desenhar. */
-  const pendingSave = useRef<(() => Promise<void>) | null>(null);
-  /** O quadro que está na tela, na versão em que foi lido. Sem ele, o editor vazio da abertura seria gravado por cima. */
-  const loaded = useRef<{ id: string; updatedAt: string } | null>(null);
-  /** Só a última leitura pedida vai para a tela. */
-  const openSeq = useRef(0);
-  const hasInlineScene = useRef(false);
+  /** O cartão da conversa mostra um quadro só, também em tela cheia. O painel navega entre todos. */
+  const card = useRef(false);
+  /** O último quadro pedido, que pode ainda estar abrindo. */
+  const target = useRef<string | null>(null);
+  const lastSaved = useRef("");
+  const lastRoughness = useRef<number | null>(null);
   const lastProjectId = useRef<string | null | undefined>(undefined);
-  const pendingScene = useRef<{ meta: BoardMeta; elements: readonly Record<string, unknown>[] } | null>(null);
+  const pointerDown = useRef(false);
+  const snapshotTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const onGone = useRef<(id: string) => void>(() => {});
 
-  const captureSnapshot = useCallback(
-    async (
-      id: string,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      elements: readonly any[],
-      appState?: Record<string, unknown>,
-      files?: Record<string, unknown>,
-    ) => {
-      const visible = elements.filter((e) => !e?.isDeleted);
-      if (!visible.length) return;
+  const fail = useCallback((error: unknown) => setStatus(texts.current.error(message(error))), []);
+
+  // Uma sessão por tela. O que ela usa daqui é referência ou `setState`, que não mudam.
+  const session = useMemo(() => {
+    const snapshot = async () => {
+      const editor = apiRef.current;
+      const current = created.current;
+      if (!editor || !current || created.dirty) return;
+      const elements = editor.getSceneElements();
+      if (!elements.length) return;
+      const background = editor.getAppState().viewBackgroundColor;
       try {
-        const blob = await exportToBlob({
-          elements: visible,
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          appState: { ...(appState ?? {}), exportBackground: true, viewBackgroundColor: themeRef.current === "dark" ? "#121212" : "#ffffff" } as any,
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          files: (files ?? {}) as any,
-          mimeType: "image/png",
-          maxWidthOrHeight: 1280,
-        });
-        if (!blob || blob.size > 380 * 1024) return;
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result || ""));
-          reader.onerror = () => reject(new Error("falha ao ler PNG"));
-          reader.readAsDataURL(blob);
-        });
-        await callTool("save_snapshot", { id, png_base64: dataUrl });
+        // Uma imagem grande demais sai menor, em vez de deixar a antiga no lugar.
+        for (const maxWidthOrHeight of [1280, 900, 640, 420]) {
+          const blob = await exportToBlob({
+            elements,
+            // Sempre no claro: as cores gravadas são as do tema claro, e o editor é que as inverte no escuro.
+            appState: { exportBackground: true, exportWithDarkMode: false, viewBackgroundColor: background === "transparent" ? WHITE : background },
+            files: editor.getFiles(),
+            mimeType: "image/png",
+            maxWidthOrHeight,
+          });
+          if (blob.size > SNAPSHOT_BYTES) continue;
+          const dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ""));
+            reader.onerror = () => reject(new Error("falha ao ler PNG"));
+            reader.readAsDataURL(blob);
+          });
+          await callTool("save_snapshot", { id: current.id, png_base64: dataUrl, updated_at: current.updatedAt });
+          return;
+        }
       } catch {
-        // Snapshot é melhor-esforço; não interrompe edição nem exibição.
+        // Melhor esforço: não interrompe a edição, e o agent é avisado de que a imagem é antiga.
       }
-    },
-    [],
-  );
+    };
+    const scheduleSnapshot = () => {
+      clearTimeout(snapshotTimer.current);
+      snapshotTimer.current = setTimeout(() => void snapshot(), 800);
+    };
 
-  const flushSave = useCallback(async () => {
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = null;
-    const save = pendingSave.current;
-    pendingSave.current = null;
-    await save?.();
+    const created: BoardSession<Loaded, Drawing> = new BoardSession<Loaded, Drawing>({
+      load: readBoard,
+      save: async (id, base, { elements, background, gridSize }) => {
+        // Sem o título, que tem a própria gravação, e sem as imagens, que só vão se o plugin ainda não as tem.
+        const scene = { type: "excalidraw", version: 2, source: "agent-vision-excalidraw", elements, appState: { viewBackgroundColor: background, gridSize } };
+        if (new TextEncoder().encode(JSON.stringify(scene)).length > MAX_SAVE_BYTES) throw new Error(texts.current.tooLarge);
+        const reply = await callTool<SaveReply & { missing_files?: string[] }>("save_scene", { id, base, scene });
+        for (const fileId of reply.missing_files ?? []) {
+          const file = apiRef.current?.getFiles()[fileId];
+          if (file) await sendFile(id, file);
+        }
+        return reply;
+      },
+      show: ({ meta, elements, files, background, roughness }, same) => {
+        setActiveId(meta.id);
+        if (!same || document.activeElement !== titleInput.current) setTitle(meta.title);
+        const editor = apiRef.current;
+        if (!editor) return;
+        const { selectedElementIds, selectedGroupIds, editingGroupId, currentItemRoughness } = editor.getAppState();
+        lastSaved.current = signature(elements, background, Object.fromEntries(files.map((file) => [file.id, file])));
+        editor.updateScene({
+          elements,
+          appState: {
+            viewBackgroundColor: background,
+            // Só quando muda a configuração: depois, vale o que o usuário escolheu na barra.
+            currentItemRoughness: roughness === lastRoughness.current ? currentItemRoughness : roughness,
+            ...(same ? { selectedElementIds, selectedGroupIds, editingGroupId } : { selectedElementIds: {}, selectedGroupIds: {}, editingGroupId: null }),
+          },
+          // O desfazer não volta para antes da abertura, nem desfaz o que um agent desenhou.
+          captureUpdate: CaptureUpdateAction.NEVER,
+        });
+        lastRoughness.current = roughness;
+        editor.addFiles(files);
+        lastSaved.current = signature(editor.getSceneElementsIncludingDeleted(), background, editor.getFiles());
+        if (!same) {
+          editor.history.clear();
+          setTimeout(() => {
+            if (elements.some((e) => !e.isDeleted)) editor.scrollToContent(editor.getSceneElements(), { fitToViewport: true, animate: false });
+          }, 60);
+        }
+        if (meta.snapshot_at !== meta.updated_at) scheduleSnapshot();
+      },
+      idle: async () => {
+        while (!apiRef.current || pointerDown.current || apiRef.current.getAppState().editingTextElement) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      },
+      onGone: (id) => onGone.current(id),
+      onStatus: (next, meta) => {
+        setStatus(texts.current[next]);
+        if (meta) setBoards((prev) => prev.map((b) => (b.id === meta.id ? meta : b)));
+        if (next === "saved") scheduleSnapshot();
+      },
+      onError: (error, doing) => {
+        if (doing === "load" && error instanceof UnsavedError) return;
+        // A próxima mudança tenta de novo com a cena inteira.
+        lastSaved.current = "";
+        setStatus((doing === "save" ? texts.current.saveError : texts.current.error)(message(error)));
+      },
+    });
+    return created;
   }, []);
 
-  const applySceneToCanvas = useCallback(
-    (meta: BoardMeta, elements: readonly Record<string, unknown>[]) => {
-      setActiveId(meta.id);
-      setTitle(meta.title || "Quadro");
-      const currentApi = apiRef.current;
-      if (!currentApi) {
-        pendingScene.current = { meta, elements };
-        return;
-      }
-      suppressSave.current = true;
-      loaded.current = { id: meta.id, updatedAt: meta.updated_at };
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const typed = restoreElements(elements as any, null, { refreshDimensions: true, repairBindings: true }) as any;
-      currentApi.updateScene({ elements: typed });
-      lastSavedVersion.current = getSceneVersion(typed);
-      setTimeout(() => {
-        if (typed.length > 0) {
-          currentApi.scrollToContent(typed, { fitToViewport: true, animate: false });
-          void captureSnapshot(meta.id, typed, currentApi.getAppState() as unknown as Record<string, unknown>, currentApi.getFiles() as unknown as Record<string, unknown>);
-        }
-        suppressSave.current = false;
-      }, 60);
-      setStatus("Pronto");
-    },
-    [captureSnapshot],
-  );
-
-  // Quando o Excalidraw terminar de montar, aplica qualquer cena que chegou antes dele
-  useEffect(() => {
-    if (api && pendingScene.current) {
-      const { meta, elements } = pendingScene.current;
-      pendingScene.current = null;
-      applySceneToCanvas(meta, elements);
+  const openBoard = useCallback(async (id: string) => {
+    target.current = id;
+    try {
+      await session.open(id);
+    } catch (error) {
+      if (target.current === id) target.current = session.current?.id ?? null;
+      if (isGone(error)) onGone.current(id);
+      // Sem gravar o quadro atual não dá para sair dele, e o motivo já está na tela.
+      else if (!(error instanceof UnsavedError)) fail(error);
     }
-  }, [api, applySceneToCanvas]);
+  }, [fail, session]);
 
-  const openBoard = useCallback(
-    async (id: string) => {
-      const seq = ++openSeq.current;
-      setStatus("Carregando…");
-      // O que o usuário acabou de desenhar entra antes de a cena ser lida de novo.
-      await flushSave();
-      const data = await callTool<{ meta: BoardMeta; scene: { elements?: Record<string, unknown>[] } }>("load_scene", {
-        id,
-      });
-      if (seq !== openSeq.current) return;
-      applySceneToCanvas(data.meta, Array.isArray(data.scene?.elements) ? data.scene.elements : []);
-    },
-    [applySceneToCanvas, flushSave],
-  );
+  /** `openFirst`: escolhe um quadro se o da tela não é desta lista. */
+  const refreshBoards = useCallback(async (openFirst = true) => {
+    const list = (await callTool<{ boards?: BoardMeta[] }>("list_boards", {})).boards ?? [];
+    setBoards(list);
+    const wanted = target.current;
+    if (!openFirst) {
+      if (wanted) await openBoard(wanted);
+      return;
+    }
+    // O cartão da conversa, ou o painel aberto a partir dele, já disse que quadro mostrar.
+    if (card.current && wanted) return;
+    if (wanted && list.some((b) => b.id === wanted)) return;
+    if (list.length) return openBoard(list[0].id);
+    const created = await callTool<{ meta: BoardMeta }>("create_board", { title: texts.current.mainBoard, elements: [] });
+    setBoards([created.meta]);
+    await openBoard(created.meta.id);
+  }, [openBoard]);
 
-  const refreshBoards = useCallback(
-    async (openFirst = true) => {
-      const res = await callTool<{ boards?: BoardMeta[] }>("list_boards", {});
-      const list = Array.isArray(res?.boards) ? res.boards : [];
-      // O cartão da conversa já disse que quadro mostrar enquanto a lista vinha.
-      if (openFirst && hasInlineScene.current) {
-        setBoards(list);
-        return;
-      }
-      if (!list.length) {
-        const created = await callTool<{ meta: BoardMeta; scene?: { elements?: Record<string, unknown>[] } }>(
-          "create_board",
-          { title: "Quadro principal", elements: [] },
-        );
-        setBoards([created.meta]);
-        applySceneToCanvas(created.meta, created.scene?.elements ?? []);
-        return;
-      }
-      setBoards(list);
-      const current = activeIdRef.current;
-      if (openFirst && (!current || !list.some((b) => b.id === current))) {
-        await openBoard(list[0].id);
-      } else if (current && list.some((b) => b.id === current)) {
-        await openBoard(current);
-      }
-    },
-    [applySceneToCanvas, openBoard],
-  );
+  onGone.current = (id) => {
+    session.forget(id);
+    setBoards((prev) => prev.filter((b) => b.id !== id));
+    if (target.current !== id && target.current !== null) return;
+    target.current = null;
+    if (card.current) setStatus(texts.current.gone);
+    else refreshBoards(true).catch(fail);
+  };
+
+  const applyContext = useCallback((context: { theme?: string; locale?: string; displayMode?: string }) => {
+    if (context.theme === "dark" || context.theme === "light") setTheme(context.theme);
+    if (typeof context.locale === "string" && context.locale) setLocale(context.locale);
+    if (context.displayMode) {
+      const isInline = context.displayMode === "inline";
+      setInlineMode(isInline);
+      if (isInline) setSidebarOpen(false);
+    }
+  }, []);
 
   // Listener JSON-RPC do host
   useEffect(() => {
@@ -207,42 +291,45 @@ export function App() {
         else entry.resolve(msg.result);
         return;
       }
+      if (msg.method === "ui/resource-teardown") {
+        // O host vai fechar o iframe e espera um instante pelo que falta gravar.
+        void session.flush().finally(() => window.parent.postMessage({ jsonrpc: "2.0", id: msg.id, result: {} }, "*"));
+        return;
+      }
       if (msg.method === "ui/notifications/host-context-changed") {
-        const params = (msg.params ?? {}) as { theme?: string; displayMode?: string; projectId?: string | null };
-        if (params.theme === "dark" || params.theme === "light") setTheme(params.theme);
-        if (params.displayMode) {
-          const isInline = params.displayMode === "inline";
-          setInlineMode(isInline);
-          if (isInline) setSidebarOpen(false);
-        }
-        if ("projectId" in params && params.projectId !== lastProjectId.current) {
+        const params = (msg.params ?? {}) as { theme?: string; locale?: string; displayMode?: string; projectId?: string | null };
+        applyContext(params);
+        if ("projectId" in params && (params.projectId ?? null) !== lastProjectId.current) {
           lastProjectId.current = params.projectId ?? null;
-          if (!hasInlineScene.current) void refreshBoards(true);
+          if (!card.current) refreshBoards(true).catch(fail);
         }
       } else if (msg.method === "ui/notifications/tool-result") {
+        const params = (msg.params ?? {}) as { content?: { text?: string }[]; _meta?: Record<string, unknown> };
+        let result: { meta?: { id?: string; updated_at?: string }; deleted?: string } | null = null;
         try {
-          const params = (msg.params ?? {}) as { content?: { text?: string }[] };
-          const raw = params.content?.[0]?.text;
-          const parsed = raw ? JSON.parse(raw) : null;
-          if (parsed?.meta?.id) {
-            hasInlineScene.current = true;
-            // Sempre a cena de agora: a do resultado pode ser de uma conversa antiga.
-            openBoard(parsed.meta.id).catch((err) => setStatus("Erro: " + (err instanceof Error ? err.message : String(err))));
-            void callTool<{ boards?: BoardMeta[] }>("list_boards", {}).then((res) => {
-              if (Array.isArray(res?.boards)) setBoards(res.boards);
-            });
-          } else {
-            // Atualização genérica (push ao vivo de outro board): recarrega o ativo
-            void refreshBoards(false);
-          }
+          result = JSON.parse(params.content?.[0]?.text || "null");
         } catch {
-          void refreshBoards(false);
+          // Não é o resultado de um quadro.
+        }
+        const id = result?.meta?.id;
+        if (typeof result?.deleted === "string") {
+          onGone.current(result.deleted);
+        } else if (id && (card.current || !target.current || params._meta?.["agent-vision/open"] === true)) {
+          // Sempre a cena de agora: a do resultado pode ser de uma conversa antiga.
+          if (session.current?.id === id) session.touched({ id, updated_at: result?.meta?.updated_at }).catch(fail);
+          else void openBoard(id);
+        } else if (id) {
+          // Um agent mexeu num quadro: a lista muda, e a tela só se for o quadro dela.
+          session.touched({ id, updated_at: result?.meta?.updated_at }).catch((error) => (isGone(error) ? onGone.current(id) : fail(error)));
+        }
+        if (!card.current) {
+          void callTool<{ boards?: BoardMeta[] }>("list_boards", {}).then((res) => setBoards(res.boards ?? []), () => {});
         }
       }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [applySceneToCanvas, openBoard, refreshBoards]);
+  }, [applyContext, fail, openBoard, refreshBoards, session]);
 
   // Handshake MCP Apps
   useEffect(() => {
@@ -253,101 +340,90 @@ export function App() {
           protocolVersion: "2025-11-21",
           appInfo: { name: "agent-vision-excalidraw", version: "0.2.0" },
           appCapabilities: {},
-        })) as { hostContext?: { theme?: string; displayMode?: string; projectId?: string | null } };
+        })) as { hostContext?: { theme?: string; locale?: string; displayMode?: string; projectId?: string | null; "agent-vision/panel"?: boolean } };
         if (!alive) return;
-        if (init?.hostContext?.theme === "dark" || init?.hostContext?.theme === "light") {
-          setTheme(init.hostContext.theme);
-        }
-        if (init?.hostContext && "projectId" in init.hostContext) {
-          lastProjectId.current = init.hostContext.projectId ?? null;
-        }
-        const isInline = init?.hostContext?.displayMode === "inline";
-        setInlineMode(isInline);
-        if (isInline) setSidebarOpen(false);
+        const context = init?.hostContext ?? {};
+        applyContext(context);
+        card.current = !(context["agent-vision/panel"] ?? context.displayMode !== "inline");
+        lastProjectId.current = context.projectId ?? null;
         rpcNotify("ui/notifications/initialized", {});
-        if (!hasInlineScene.current) {
-          await refreshBoards(true);
-        }
+        await refreshBoards(true);
       } catch (err) {
-        if (alive) setStatus("Erro: " + (err instanceof Error ? err.message : String(err)));
+        if (alive) fail(err);
       }
     })();
     return () => {
       alive = false;
     };
-  }, [refreshBoards]);
+  }, [applyContext, fail, refreshBoards]);
 
-  // Auto-save com debounce quando elementos mudam
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const handleChange = useCallback((elements: readonly any[], appState: Record<string, unknown>, files: Record<string, unknown>) => {
-    const id = activeIdRef.current;
-    if (suppressSave.current || !id || loaded.current?.id !== id) return;
-    const ver = getSceneVersion(elements);
-    if (ver === lastSavedVersion.current) return;
-    lastSavedVersion.current = ver;
-    setStatus("Alterações pendentes…");
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    pendingSave.current = async () => {
-      setStatus("Salvando…");
-      await callTool<{ meta: BoardMeta; merged?: boolean }>("save_scene", {
-        // Sem o título, que tem a própria gravação: a tela já pode estar em outro quadro.
-        id,
-        base: loaded.current?.id === id ? loaded.current.updatedAt : undefined,
-        scene: {
-          type: "excalidraw",
-          version: 2,
-          source: "agent-vision-excalidraw",
-          elements,
-          appState: { viewBackgroundColor: appState.viewBackgroundColor, gridSize: appState.gridSize },
-          files,
-        },
-      })
-        .then((res) => {
-          if (res?.meta) {
-            setBoards((prev) => prev.map((b) => (b.id === res.meta.id ? res.meta : b)));
-            if (loaded.current?.id === id) loaded.current.updatedAt = res.meta.updated_at;
-          }
-          setStatus("Salvo");
-          // Um agent mexeu no quadro no meio: a tela mostra as duas edições.
-          if (res?.merged && activeIdRef.current === id && !pendingSave.current) void openBoard(id);
-          void captureSnapshot(id, elements, appState, files);
-        })
-        .catch((err) => {
-          // A próxima mudança tenta de novo com a cena inteira.
-          lastSavedVersion.current = -1;
-          setStatus("Erro ao salvar: " + (err instanceof Error ? err.message : String(err)));
-        });
+  // Fechar o painel não espera a pausa da gravação automática: o traço entra ao soltar o ponteiro, ou quando a tela perde o foco.
+  useEffect(() => {
+    const flush = () => void session.flush();
+    const down = () => {
+      pointerDown.current = true;
     };
-    saveTimer.current = setTimeout(() => void flushSave(), 600);
-  }, [captureSnapshot, flushSave, openBoard]);
+    const up = () => {
+      pointerDown.current = false;
+      // O Excalidraw ainda vai fechar o traço e avisar da mudança.
+      setTimeout(flush, 50);
+    };
+    const leave = () => {
+      pointerDown.current = false;
+      flush();
+    };
+    const events: [EventTarget, string, () => void][] = [
+      [window, "pointerdown", down], [window, "pointerup", up], [window, "pointercancel", up],
+      [window, "blur", leave], [window, "pagehide", leave], [document, "visibilitychange", leave],
+    ];
+    for (const [where, name, run] of events) where.addEventListener(name, run, true);
+    return () => {
+      for (const [where, name, run] of events) where.removeEventListener(name, run, true);
+    };
+  }, [session]);
+
+  const handleChange = useCallback<NonNullable<ExcalidrawProps["onChange"]>>((elements, appState, files) => {
+    if (!session.current) return;
+    const background = appState.viewBackgroundColor;
+    const next = signature(elements, background, files);
+    if (next === lastSaved.current) return;
+    lastSaved.current = next;
+    session.edit({ elements, background, gridSize: appState.gridSize });
+  }, [session]);
+
+  const openLink = useCallback<NonNullable<ExcalidrawProps["onLinkOpen"]>>((element, event) => {
+    // O iframe não abre janelas: quem abre é o app, depois de perguntar.
+    event.preventDefault();
+    const url = element.link ?? "";
+    if (/^https:\/\//i.test(url)) rpcRequest("ui/open-link", { url }).catch(fail);
+    else fail(new Error(texts.current.onlyHttps));
+  }, [fail]);
 
   const createNewBoard = async () => {
-    await flushSave();
-    const created = await callTool<{ meta: BoardMeta }>("create_board", {
-      title: `Quadro ${boards.length + 1}`,
-      elements: [],
-    });
-    setBoards((prev) => [created.meta, ...prev]);
-    applySceneToCanvas(created.meta, []);
+    try {
+      const created = await callTool<{ meta: BoardMeta }>("create_board", { title: `${t.board} ${boards.length + 1}`, elements: [] });
+      setBoards((prev) => [created.meta, ...prev]);
+      await openBoard(created.meta.id);
+    } catch (error) {
+      fail(error);
+    }
   };
 
   const deleteBoard = async (id: string) => {
-    await callTool("delete_board", { id });
-    const next = boards.filter((b) => b.id !== id);
-    setBoards(next);
-    if (activeId === id) {
-      if (next.length > 0) await openBoard(next[0].id);
-      else await refreshBoards(true);
+    setConfirming(null);
+    try {
+      await callTool("delete_board", { id });
+      onGone.current(id);
+    } catch (error) {
+      fail(error);
     }
   };
 
   const renameActive = () => {
     if (!activeId || !title.trim()) return;
-    void callTool<{ meta: BoardMeta }>("rename_board", { id: activeId, title: title.trim() }).then((res) => {
-      if (res?.meta) {
-        setBoards((prev) => prev.map((b) => (b.id === res.meta.id ? res.meta : b)));
-      }
-    });
+    callTool<{ meta: BoardMeta }>("rename_board", { id: activeId, title: title.trim() }).then((res) => {
+      setBoards((prev) => prev.map((b) => (b.id === res.meta.id ? res.meta : b)));
+    }, fail);
   };
 
   return (
@@ -355,9 +431,9 @@ export function App() {
       {sidebarOpen && (
         <aside className="av-sidebar">
           <div className="av-sidebar-header">
-            <span>Quadros</span>
+            <span>{t.boards}</span>
             <button className="av-btn primary" onClick={() => void createNewBoard()}>
-              + Novo
+              {t.newBoard}
             </button>
           </div>
           <div className="av-board-list">
@@ -373,10 +449,12 @@ export function App() {
                 {boards.length > 1 && (
                   <button
                     className="av-btn danger"
-                    title="Apagar quadro"
-                    onClick={() => void deleteBoard(b.id)}
+                    title={t.deleteBoard}
+                    aria-label={t.deleteBoard}
+                    onClick={() => (confirming === b.id ? void deleteBoard(b.id) : setConfirming(b.id))}
+                    onBlur={() => setConfirming(null)}
                   >
-                    ×
+                    {confirming === b.id ? t.confirmDelete : "×"}
                   </button>
                 )}
               </div>
@@ -388,16 +466,17 @@ export function App() {
         <div className="av-topbar">
           {!inlineMode && (
             <button className="av-btn" onClick={() => setSidebarOpen((v) => !v)}>
-              {sidebarOpen ? "Ocultar quadros" : "Quadros"}
+              {sidebarOpen ? t.hideBoards : t.boards}
             </button>
           )}
           <input
+            ref={titleInput}
             className="av-title-input"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             onBlur={renameActive}
             onKeyDown={(e) => e.key === "Enter" && renameActive()}
-            placeholder="Título do quadro"
+            placeholder={t.titlePlaceholder}
           />
           <button
             className="av-btn"
@@ -409,23 +488,24 @@ export function App() {
               }
             }}
           >
-            Ajustar
+            {t.fit}
           </button>
-          <button className="av-btn" onClick={() => void refreshBoards(false)}>
-            Atualizar
+          <button className="av-btn" onClick={() => void refreshBoards(false).catch(fail)}>
+            {t.refresh}
           </button>
           {activeId && (
             <button
               className="av-btn"
-              title="Envia uma referência deste quadro para o rascunho da conversa"
+              title={t.sendHint}
               onClick={() => {
                 const count = apiRef.current?.getSceneElements().filter((e) => !e.isDeleted).length ?? 0;
                 void rpcRequest("ui/message", {
-                  text: `Quadro Excalidraw "${title || "Sem título"}" (id: ${activeId}, ${count} elementos). Use excalidraw__get_board ou excalidraw__get_board_image para inspecioná-lo.`,
-                });
+                  role: "user",
+                  content: [{ type: "text", text: t.reference(title || t.untitled, activeId, count) }],
+                }).catch(fail);
               }}
             >
-              Enviar ao chat
+              {t.send}
             </button>
           )}
           <span className="av-status">{status}</span>
@@ -434,15 +514,10 @@ export function App() {
           <Excalidraw
             excalidrawAPI={setApi}
             theme={theme}
+            langCode={closestLanguage(locale, LANGUAGES)}
             onChange={handleChange}
-            UIOptions={{
-              canvasActions: {
-                loadScene: true,
-                saveToActiveFile: false,
-                export: { saveFileToDisk: true },
-                toggleTheme: false,
-              },
-            }}
+            onLinkOpen={openLink}
+            UIOptions={UI_OPTIONS}
           />
         </div>
       </main>

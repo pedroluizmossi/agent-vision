@@ -1,6 +1,15 @@
+/**
+ * Os quadros em disco: um `.excalidraw` por quadro e um índice com os metadados.
+ *
+ * - **O que vem do agent** passa por `normalizeElement`: ele manda só o que importa, e o resto é completado e conferido.
+ * - **O que vem do editor** é guardado como veio (imagem, frame, embed, campos novos do Excalidraw): só se confere o que a junção
+ *   das edições usa, `id`, `type` e `version`.
+ * - O apagado fica marcado por um dia, para uma tela aberta com a versão antiga não o trazer de volta. Depois sai do arquivo, e a
+ *   imagem que nenhum elemento usa sai na mesma hora.
+ */
 import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 export interface BoardMeta {
   id: string;
@@ -9,11 +18,14 @@ export interface BoardMeta {
   created_at: string;
   updated_at: string;
   element_count: number;
+  /** O `updated_at` da cena que a imagem PNG guardada mostra. */
+  snapshot_at?: string;
 }
 
 export interface ExcalidrawElement {
   id: string;
-  type: "rectangle" | "ellipse" | "diamond" | "text" | "arrow" | "line" | "freedraw";
+  /** Os de `VALID_TYPES`, e o que mais o editor criar (`image`, `frame`, `embeddable`…). */
+  type: string;
   x: number;
   y: number;
   width: number;
@@ -55,7 +67,19 @@ export interface ExcalidrawScene {
   files: Record<string, unknown>;
 }
 
+/** Os tipos que um agent cria. */
 const VALID_TYPES = new Set(["rectangle", "ellipse", "diamond", "text", "arrow", "line", "freedraw"]);
+const DELETED_TTL_MS = 24 * 60 * 60 * 1000;
+/** Teto de um quadro em disco, com as imagens. */
+const MAX_SCENE_BYTES = 32 * 1024 * 1024;
+/**
+ * Um pedaço da cena a caminho do editor. O daemon descarta uma linha do plugin acima de 1 MiB, e o base64 aumenta um terço (sem
+ * nada para escapar).
+ */
+const PART_BYTES = 512 * 1024;
+/** Pedaços e tamanho de cada um numa imagem que chega do editor. */
+const MAX_FILE_PARTS = 16;
+const MAX_FILE_PART_CHARS = 1024 * 1024;
 
 function makeId(): string {
   return randomBytes(6).toString("hex");
@@ -70,20 +94,34 @@ function makeSeed(): number {
   return Math.floor(Math.random() * 2_000_000_000);
 }
 
-export function normalizeElement(raw: Record<string, unknown>, defaultRoughness = 1): ExcalidrawElement {
-  const type = typeof raw.type === "string" && VALID_TYPES.has(raw.type)
-    ? (raw.type as ExcalidrawElement["type"])
-    : "rectangle";
+/** Os pontos que um agent mandou. Um par inválido deixaria o quadro sem abrir no editor. */
+function checkPoints(raw: unknown, id: unknown): [number, number][] {
+  if (Array.isArray(raw) && raw.every((p) => Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]))) {
+    return raw as [number, number][];
+  }
+  throw new Error(`\`points\` inválido${typeof id === "string" ? ` em ${id}` : ""}: use uma lista de pares de números, como [[0, 0], [40, 20]].`);
+}
+
+/** Completa e confere um elemento escrito por um agent. `existing`: o elemento que ele está mudando. */
+export function normalizeElement(raw: Record<string, unknown>, defaultRoughness = 1, existing?: ExcalidrawElement): ExcalidrawElement {
+  // Um tipo que só o editor cria (imagem, frame) continua o mesmo.
+  const type = existing && !VALID_TYPES.has(existing.type)
+    ? existing.type
+    : typeof raw.type === "string" && VALID_TYPES.has(raw.type) ? raw.type : "rectangle";
   const now = Date.now();
   const x = typeof raw.x === "number" && Number.isFinite(raw.x) ? raw.x : 0;
   const y = typeof raw.y === "number" && Number.isFinite(raw.y) ? raw.y : 0;
   const text = typeof raw.text === "string" ? raw.text : undefined;
   const fontSize = typeof raw.fontSize === "number" && Number.isFinite(raw.fontSize) ? raw.fontSize : 18;
-  const defaultW = type === "text" ? Math.max(80, (text?.length ?? 4) * fontSize * 0.6) : 180;
-  const defaultH = type === "text" ? Math.max(28, (text?.split("\n").length ?? 1) * fontSize * 1.35) : 90;
+  let points = raw.points === undefined || raw.points === null ? undefined : checkPoints(raw.points, raw.id);
+  if (type === "freedraw" && (points?.length ?? 0) < (existing?.type === "freedraw" ? 1 : 2)) {
+    throw new Error("Um elemento `freedraw` precisa de `points` com pelo menos 2 pontos.");
+  }
+  const span = (axis: 0 | 1) => Math.max(...points!.map((p) => p[axis])) - Math.min(...points!.map((p) => p[axis]));
+  const defaultW = type === "freedraw" ? span(0) : type === "text" ? Math.max(80, (text?.length ?? 4) * fontSize * 0.6) : 180;
+  const defaultH = type === "freedraw" ? span(1) : type === "text" ? Math.max(28, (text?.split("\n").length ?? 1) * fontSize * 1.35) : 90;
   const width = typeof raw.width === "number" && Number.isFinite(raw.width) ? raw.width : defaultW;
   const height = typeof raw.height === "number" && Number.isFinite(raw.height) ? raw.height : defaultH;
-  let points = Array.isArray(raw.points) ? (raw.points as [number, number][]) : undefined;
   if ((type === "arrow" || type === "line") && (!points || points.length < 2)) {
     points = [[0, 0], [width || 140, height || 0]];
   }
@@ -118,7 +156,8 @@ export function normalizeElement(raw: Record<string, unknown>, defaultRoughness 
     // Sem estes, o Excalidraw não desenha o texto.
     ...(type === "text" ? {
       text: text ?? "",
-      originalText: typeof raw.originalText === "string" && raw.text === undefined ? raw.originalText : text ?? "",
+      // `text` traz as quebras que a largura da caixa pede; `originalText`, só as que alguém escreveu.
+      originalText: typeof raw.originalText === "string" ? raw.originalText : text ?? "",
       lineHeight: typeof raw.lineHeight === "number" ? raw.lineHeight : LINE_HEIGHT,
       autoResize: raw.autoResize !== false,
       containerId: typeof raw.containerId === "string" ? raw.containerId : null,
@@ -126,6 +165,8 @@ export function normalizeElement(raw: Record<string, unknown>, defaultRoughness 
       fontFamily: typeof raw.fontFamily === "number" ? raw.fontFamily : 5,
     } : {}),
     ...(points !== undefined ? { points } : {}),
+    // Sem a pressão de cada ponto, o Excalidraw precisa simulá-la.
+    ...(type === "freedraw" && !Array.isArray(raw.pressures) ? { pressures: [], simulatePressure: true } : {}),
   };
 }
 
@@ -149,12 +190,43 @@ export function bindLabels(elements: ExcalidrawElement[], defaultRoughness = 1):
     const height = lines.length * fontSize * LINE_HEIGHT;
     byId.set(shape.id, { ...plain, boundElements: label ? bound : [...bound, { id, type: "text" }] } as ExcalidrawElement);
     byId.set(id, normalizeElement({
-      ...label, id, type: "text", text, fontSize, width, height, containerId: shape.id, textAlign: "center", verticalAlign: "middle",
+      ...label, id, type: "text", text, originalText: text, fontSize, width, height, containerId: shape.id, textAlign: "center", verticalAlign: "middle",
       x: shape.x + (shape.width - width) / 2, y: shape.y + (shape.height - height) / 2,
       strokeColor: label?.strokeColor ?? shape.strokeColor, isDeleted: !text || shape.isDeleted, version: (label?.version ?? 0) + 1, versionNonce: undefined,
     }, defaultRoughness));
   }
   return [...byId.values()];
+}
+
+const ALONG: Record<string, number> = { left: 0, top: 0, center: 0.5, middle: 0.5, right: 1, bottom: 1 };
+
+/** O rótulo acompanha a forma que o agent moveu ou redimensionou. */
+function followShape(label: ExcalidrawElement, before: ExcalidrawElement, after: ExcalidrawElement): ExcalidrawElement {
+  const line = after.type === "arrow";
+  const dx = after.x - before.x + (line ? 0 : (after.width - before.width) * (ALONG[label.textAlign ?? "center"] ?? 0.5));
+  const dy = after.y - before.y + (line ? 0 : (after.height - before.height) * (ALONG[label.verticalAlign ?? "middle"] ?? 0.5));
+  return dx || dy ? touch({ ...label, x: label.x + dx, y: label.y + dy }) : label;
+}
+
+/** Uma versão nova do elemento, que vence a que o editor tem aberta. */
+function touch(element: ExcalidrawElement): ExcalidrawElement {
+  return { ...element, version: element.version + 1, versionNonce: makeSeed(), updated: Date.now() };
+}
+
+/** Um elemento do editor entra como veio. Sem `id`, `type` e `version`, não há como juntar as edições. */
+function editorElement(raw: unknown): ExcalidrawElement {
+  const element = raw as ExcalidrawElement | null;
+  if (!element || typeof element !== "object" || typeof element.id !== "string" || !element.id
+    || typeof element.type !== "string" || !Number.isFinite(element.version)) {
+    throw new Error("A cena tem um elemento sem `id`, `type` ou `version`.");
+  }
+  return element;
+}
+
+const expired = (e: ExcalidrawElement) => e.isDeleted && typeof e.updated === "number" && e.updated < Date.now() - DELETED_TTL_MS;
+
+function usedFiles(elements: ExcalidrawElement[]): Set<string> {
+  return new Set(elements.flatMap((e) => (!e.isDeleted && typeof e.fileId === "string" ? [e.fileId] : [])));
 }
 
 /** Grava ao lado e troca: uma queda no meio não deixa o arquivo pela metade. */
@@ -181,6 +253,8 @@ export class BoardStore {
   #dir: string;
   #boardsDir: string;
   #indexPath: string;
+  /** Imagens que ainda estão chegando do editor, em pedaços. */
+  #uploads = new Map<string, string[]>();
 
   constructor(dataDir: string) {
     this.#dir = dataDir;
@@ -211,15 +285,30 @@ export class BoardStore {
     return join(this.#boardsDir, `${id}.png`);
   }
 
-  saveSnapshot(id: string, pngBase64: string): number {
-    if (!this.#readIndex().some((b) => b.id === id)) throw new Error(`Quadro não encontrado: ${id}`);
+  #writeScene(id: string, scene: ExcalidrawScene): void {
+    const data = Buffer.from(JSON.stringify(scene));
+    if (data.length > MAX_SCENE_BYTES) {
+      throw new Error(`O quadro passou do limite de ${MAX_SCENE_BYTES / 1024 / 1024} MiB. Apague alguma imagem para salvar.`);
+    }
+    replaceFile(this.#boardPath(id), data);
+  }
+
+  /** `updatedAt`: o `updated_at` da cena desenhada na imagem. */
+  saveSnapshot(id: string, pngBase64: string, updatedAt = ""): number {
+    const index = this.#readIndex();
+    const meta = index.find((b) => b.id === id);
+    if (!meta) throw new Error(`Quadro não encontrado: ${id}`);
     const clean = pngBase64.replace(/^data:image\/png;base64,/, "").trim();
     if (!clean) throw new Error("Snapshot vazio.");
     const buf = Buffer.from(clean, "base64");
     if (buf.length === 0 || buf.length > 384 * 1024) {
       throw new Error("Snapshot PNG passou do limite de 384 KiB.");
     }
+    // Duas telas do mesmo quadro: a atrasada não troca a imagem nova pela dela.
+    if (updatedAt < (meta.snapshot_at ?? "")) return 0;
     replaceFile(this.#snapshotPath(id), buf);
+    meta.snapshot_at = updatedAt;
+    this.#writeIndex(index);
     return buf.length;
   }
 
@@ -244,6 +333,43 @@ export class BoardStore {
     return { meta, scene };
   }
 
+  /** Um pedaço da cena, em base64. `rev` muda com o conteúdo: pedaços de revisões diferentes não se juntam. */
+  scenePart(id: string, part: number): { meta: BoardMeta; rev: string; part: number; parts: number; data: string } | null {
+    const meta = this.#readIndex().find((b) => b.id === id);
+    const path = this.#boardPath(id);
+    if (!meta || !existsSync(path)) return null;
+    const data = readFileSync(path);
+    const parts = Math.max(1, Math.ceil(data.length / PART_BYTES));
+    if (!Number.isInteger(part) || part < 0 || part >= parts) throw new Error("Pedaço da cena inválido.");
+    const rev = createHash("sha1").update(data).digest("hex");
+    return { meta, rev, part, parts, data: data.subarray(part * PART_BYTES, (part + 1) * PART_BYTES).toString("base64") };
+  }
+
+  /** Recebe um pedaço de uma imagem do quadro (o `dataURL`), e a guarda quando chega o último. */
+  saveFilePart(id: string, file: { id: string; mimeType: string; created?: number }, part: number, parts: number, data: string): boolean {
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(file.id) || file.id === "__proto__") throw new Error("ID de imagem inválido.");
+    if (!file.mimeType.startsWith("image/")) throw new Error("O arquivo não é uma imagem.");
+    if (!Number.isInteger(parts) || parts < 1 || parts > MAX_FILE_PARTS || data.length > MAX_FILE_PART_CHARS) {
+      throw new Error("A imagem é grande demais para o quadro.");
+    }
+    const key = `${id}/${file.id}`;
+    const chunks = part === 0 ? [] : this.#uploads.get(key);
+    if (!chunks || chunks.length !== part || part >= parts) throw new Error("Os pedaços da imagem chegaram fora de ordem.");
+    chunks.push(data);
+    if (chunks.length < parts) {
+      this.#uploads.set(key, chunks);
+      return false;
+    }
+    this.#uploads.delete(key);
+    const scene = this.get(id)?.scene;
+    if (!scene) throw new Error(`Quadro não encontrado: ${id}`);
+    const dataURL = chunks.join("");
+    if (!dataURL.startsWith("data:image/")) throw new Error("O arquivo não é uma imagem.");
+    scene.files[file.id] = { id: file.id, mimeType: file.mimeType, dataURL, created: file.created ?? Date.now() };
+    this.#writeScene(id, scene);
+    return true;
+  }
+
   create(
     title: string,
     elements: Record<string, unknown>[] = [],
@@ -258,7 +384,7 @@ export class BoardStore {
       version: 2,
       source: "agent-vision-excalidraw",
       elements: normalized,
-      appState: { viewBackgroundColor: "transparent", gridSize: 20 },
+      appState: { viewBackgroundColor: "#ffffff", gridSize: 20 },
       files: {},
     };
     const meta: BoardMeta = {
@@ -270,32 +396,37 @@ export class BoardStore {
       element_count: normalized.filter((e) => !e.isDeleted).length,
     };
     const index = this.#readIndex();
-    replaceFile(this.#boardPath(id), JSON.stringify(scene, null, 2));
+    this.#writeScene(id, scene);
     index.push(meta);
     this.#writeIndex(index);
     return { meta, scene };
   }
 
-  /** `base`: o `updated_at` da cena que o editor tinha aberta. Se o quadro mudou desde então, as duas edições se juntam. */
-  saveScene(id: string, sceneInput: Partial<ExcalidrawScene>, title?: string, base?: string): { meta: BoardMeta; scene: ExcalidrawScene; merged: boolean } {
+  /**
+   * `base`: o `updated_at` da cena que o editor tinha aberta. Se o quadro mudou desde então, as duas edições se juntam.
+   * `missing`: as imagens que a cena usa e que ainda não chegaram.
+   */
+  saveScene(id: string, sceneInput: Partial<ExcalidrawScene>, title?: string, base?: string): { meta: BoardMeta; scene: ExcalidrawScene; merged: boolean; missing: string[] } {
     const index = this.#readIndex();
     const idx = index.findIndex((b) => b.id === id);
     if (idx === -1) throw new Error(`Quadro não encontrado: ${id}`);
     const existing = this.get(id)?.scene;
     const incoming = Array.isArray(sceneInput.elements)
-      ? sceneInput.elements.map((e) => normalizeElement(e as Record<string, unknown>))
+      ? sceneInput.elements.map(editorElement)
       : existing?.elements ?? [];
     const merged = base !== undefined && base !== index[idx].updated_at;
-    const elements = merged ? mergeElements(existing?.elements ?? [], incoming) : incoming;
+    const elements = (merged ? mergeElements(existing?.elements ?? [], incoming) : incoming).filter((e) => !expired(e));
+    const used = usedFiles(elements);
+    const files = Object.fromEntries(Object.entries({ ...existing?.files, ...sceneInput.files }).filter(([key]) => used.has(key)));
     const scene: ExcalidrawScene = {
       type: "excalidraw",
       version: 2,
       source: "agent-vision-excalidraw",
       elements,
       appState: { ...(existing?.appState ?? {}), ...(sceneInput.appState ?? {}) },
-      files: { ...(existing?.files ?? {}), ...(sceneInput.files ?? {}) },
+      files,
     };
-    replaceFile(this.#boardPath(id), JSON.stringify(scene, null, 2));
+    this.#writeScene(id, scene);
     const updated: BoardMeta = {
       ...index[idx],
       ...(title !== undefined && title.trim() ? { title: title.trim().slice(0, 120) } : {}),
@@ -304,36 +435,53 @@ export class BoardStore {
     };
     index[idx] = updated;
     this.#writeIndex(index);
-    return { meta: updated, scene, merged };
+    return { meta: updated, scene, merged, missing: [...used].filter((key) => !Object.hasOwn(files, key)) };
   }
 
+  /** `ignored`: os ids de `update` e `remove` que não estão no quadro. */
   updateElements(
     id: string,
     ops: { add?: Record<string, unknown>[]; update?: Record<string, unknown>[]; remove?: string[] },
     defaultRoughness = 1,
-  ): { meta: BoardMeta; scene: ExcalidrawScene } {
+  ): { meta: BoardMeta; scene: ExcalidrawScene; ignored: string[] } {
     const found = this.get(id);
     if (!found) throw new Error(`Quadro não encontrado: ${id}`);
-    const removeSet = new Set(ops.remove ?? []);
+    const byId = new Map(found.scene.elements.map((e) => [e.id, e]));
+    const alive = (key: unknown) => {
+      const element = typeof key === "string" ? byId.get(key) : undefined;
+      return element && !element.isDeleted ? element : undefined;
+    };
+    const labelsOf = (key: string) => [...byId.values()].filter((e) => e.type === "text" && e.containerId === key && !e.isDeleted);
+    const ignored: string[] = [];
     // Marcado como apagado, e não tirado: o editor aberto ainda tem o elemento e o traria de volta.
-    let elements = found.scene.elements.map((e) => removeSet.has(e.id) && !e.isDeleted ? { ...e, isDeleted: true, version: e.version + 1 } : e);
-    if (ops.update?.length) {
-      const byId = new Map(elements.map((e) => [e.id, e]));
-      for (const patch of ops.update) {
-        if (typeof patch.id !== "string") continue;
-        const prev = byId.get(patch.id);
-        if (!prev) continue;
-        const next = normalizeElement({ ...prev, ...patch, version: prev.version + 1, versionNonce: undefined }, defaultRoughness);
-        byId.set(patch.id, next);
+    for (const key of new Set(ops.remove)) {
+      const element = alive(key);
+      if (!element) {
+        // O rótulo que saiu com a forma, na mesma chamada, não é um id errado.
+        if (!byId.get(key)?.isDeleted || found.scene.elements.find((e) => e.id === key)?.isDeleted) ignored.push(String(key));
+        continue;
       }
-      elements = [...byId.values()];
+      for (const gone of [element, ...labelsOf(key)]) byId.set(gone.id, touch({ ...gone, isDeleted: true }));
     }
-    if (ops.add?.length) {
-      for (const item of ops.add) {
-        elements.push(normalizeElement(item, defaultRoughness));
+    const patched = new Set(ops.update?.map((patch) => patch.id));
+    for (const patch of ops.update ?? []) {
+      const prev = alive(patch.id);
+      if (!prev) {
+        ignored.push(String(patch.id));
+        continue;
       }
+      const next = normalizeElement({
+        ...prev, ...patch, version: prev.version + 1, versionNonce: undefined, isDeleted: patch.isDeleted === true,
+        ...(typeof patch.text === "string" && typeof patch.originalText !== "string" ? { originalText: patch.text } : {}),
+      }, defaultRoughness, prev);
+      byId.set(prev.id, next);
+      for (const label of labelsOf(prev.id)) if (!patched.has(label.id)) byId.set(label.id, followShape(label, prev, next));
     }
-    return this.saveScene(id, { elements: bindLabels(elements, defaultRoughness) });
+    const added = (ops.add ?? []).map((item) => normalizeElement(item, defaultRoughness));
+    const elements = [...byId.values(), ...added];
+    // Nada mudou: gravar faria a imagem do quadro passar por antiga.
+    if (!added.length && elements.every((e, i) => e === found.scene.elements[i])) return { ...found, ignored };
+    return { ...this.saveScene(id, { elements: bindLabels(elements, defaultRoughness) }), ignored };
   }
 
   rename(id: string, title: string): BoardMeta {

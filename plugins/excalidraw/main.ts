@@ -43,7 +43,7 @@ void run({
     return {
       tools: catalog(),
       instructions:
-        "Use `list_boards`, `get_board`, `create_board` e `update_board` para criar e editar diagramas Excalidraw visíveis no app. Depois de desenhar ou alterar um quadro, você pode chamar `get_board_image` para ver o PNG renderizado e corrigir sobreposições ou alinhamentos.",
+        "Use `list_boards`, `get_board`, `create_board` e `update_board` para criar e editar diagramas Excalidraw visíveis no app. Depois de desenhar ou alterar um quadro, você pode chamar `get_board_image` para ver o PNG renderizado e corrigir sobreposições ou alinhamentos. A imagem só é refeita com o quadro aberto no app: se o resultado avisar que ela é antiga, não a use para conferir a mudança.",
     };
   },
   callTool(ctx, name, args, context) {
