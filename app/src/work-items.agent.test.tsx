@@ -526,7 +526,7 @@ test("o item que mudou ganha o ponto de novo, a janela conta e abrir o item apag
 
   fireEvent.click(row);
   await view.findByRole("article", { name: "User Story 345 Checkout em duas etapas" });
-  await waitFor(() => expect(seen).toHaveBeenCalledWith("azure_devops", "345"));
+  await waitFor(() => expect(seen).toHaveBeenCalledWith("azure_devops", "345", story.url));
   expect(view.queryByText("1 mudou")).toBeNull();
 });
 

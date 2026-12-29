@@ -38,6 +38,21 @@ async fn shutdown_pela_api_so_com_o_token_mestre_e_nunca_no_daemon_do_app() {
 }
 
 #[tokio::test]
+async fn a_recusa_do_axum_sai_no_json_das_outras() {
+    let app = router(Manager::new(av_core::Store::in_memory().unwrap()).unwrap(), &Config::for_tests());
+    for (method, uri, body, expected) in [
+        (Method::GET, "/api/tasks?limit=abc", None, 400),
+        (Method::GET, "/api/tasks/nao-e-uuid", None, 400),
+        (Method::POST, "/api/projects", Some(json!({})), 422),
+        (Method::POST, "/api/projects", Some(json!({ "path": "x".repeat(3 << 20) })), 413),
+    ] {
+        let (status, body) = call(&app, method, uri, body).await;
+        assert_eq!(status.as_u16(), expected, "{uri}");
+        assert!(body["error"].as_str().is_some_and(|e| !e.is_empty()), "{uri}: {body}");
+    }
+}
+
+#[tokio::test]
 async fn toda_resposta_traz_a_versao_do_daemon() {
     use tower::ServiceExt;
     let app = router(Manager::new(av_core::Store::in_memory().unwrap()).unwrap(), &Config::for_tests());

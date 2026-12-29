@@ -89,7 +89,9 @@ O daemon roda o servidor **como você, sem sandbox**, com a mesma confiança de 
 Há **um processo por conexão**, compartilhado por todas as tarefas e pelo terminal; ele é trocado quando a
 definição ou o valor da credencial muda e encerrado depois de `AV_STDIO_IDLE_SECS` sem uso (padrão 10
 min). A subida pode levar até 2 min (um `npx` que baixa o pacote na primeira vez); enquanto isso, a
-conexão fica de fora com o motivo "ainda está subindo", e o pedido seguinte já a acha pronta.
+conexão fica de fora com o motivo "ainda está subindo", e o pedido seguinte já a acha pronta. A subida que
+falhou vale por 30 s, para um servidor quebrado não atrasar toda chamada de ferramenta; editar a
+conexão tenta na hora.
 
 ## Onde vale
 

@@ -5,12 +5,20 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import type { TFunction } from "i18next";
 import { api, type IntegrationProvider, type WorkItemChange, type WorkWatchStatus } from "@/api";
 import { dayMonth } from "@/lib/format";
+import { itemHome } from "@/lib/providers";
 
 export const WORK_WATCH_KEY = ["work-watch"] as const;
 
 export function useWorkWatch(enabled = true) {
   return useQuery({ queryKey: WORK_WATCH_KEY, queryFn: api.workWatch, staleTime: Infinity, retry: false, enabled });
 }
+
+type ItemRef = Pick<WorkItemChange, "provider" | "id" | "url">;
+
+/** Onde o item mora: o mesmo número em outro repositório é outro item. */
+const placeOf = (item: ItemRef) => itemHome(item.provider, item.url) ?? item.url;
+
+const sameItem = (a: ItemRef, b: ItemRef) => a.provider === b.provider && a.id === b.id && placeOf(a) === placeOf(b);
 
 /** Ids dos itens da fonte com mudança ainda não vista. */
 export function unseenItems(status: WorkWatchStatus | undefined, provider: IntegrationProvider, projectId?: string | null): Set<string> {
@@ -23,11 +31,16 @@ export function unseenItems(status: WorkWatchStatus | undefined, provider: Integ
   return out;
 }
 
+/** O item tem mudança ainda não vista, em qualquer projeto. */
+export function isUnseen(status: WorkWatchStatus | undefined, item: ItemRef): boolean {
+  return (status?.changes ?? []).some((change) => !change.seen && change.kind !== "removed" && sameItem(change, item));
+}
+
 /** Quantos itens, de qualquer fonte, têm mudança ainda não vista. */
 export function unseenCount(status: WorkWatchStatus | undefined): number {
   const items = new Set<string>();
   for (const change of status?.changes ?? []) {
-    if (!change.seen && change.kind !== "removed") items.add(`${change.provider}:${change.id}`);
+    if (!change.seen && change.kind !== "removed") items.add(`${change.provider}:${change.id}:${placeOf(change)}`);
   }
   return items.size;
 }
@@ -80,12 +93,12 @@ export function applyWorkWatch(qc: QueryClient, changes: WorkItemChange[]) {
 export function useMarkWorkItemSeen() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ provider, id }: { provider: IntegrationProvider; id: string }) => api.markWorkItemSeen(provider, id),
-    onMutate: ({ provider, id }) => {
+    mutationFn: ({ provider, id, url }: ItemRef) => api.markWorkItemSeen(provider, id, url),
+    onMutate: (item) => {
       qc.setQueryData<WorkWatchStatus>(WORK_WATCH_KEY, (status) =>
         status && {
           ...status,
-          changes: status.changes.map((c) => (c.provider === provider && c.id === id ? { ...c, seen: true } : c)),
+          changes: status.changes.map((c) => (sameItem(c, item) ? { ...c, seen: true } : c)),
         });
     },
   });

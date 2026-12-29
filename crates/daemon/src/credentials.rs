@@ -8,7 +8,9 @@
 //!   `PATHEXT` (`av_core::process::resolve_program`), rodado fora de qualquer sandbox, sem
 //!   entrada, com prazo de [`COMMAND_TIMEOUT`] e saída até [`MAX_OUTPUT`] bytes. O valor é a saída sem os
 //!   espaços das pontas. Fica em memória por `ttl` (`AV_CREDENTIAL_TTL_SECS`); quem recebe um 401/403 do
-//!   servidor chama [`Credentials::invalidate`], e o próximo uso roda o comando de novo.
+//!   servidor chama [`Credentials::invalidate`], e o próximo uso roda o comando de novo. **Uma execução por vez** de
+//!   cada comando, que quem pede junto divide e que **termina mesmo se quem pediu desistir**: o catálogo espera menos que
+//!   [`COMMAND_TIMEOUT`], e o pedido seguinte já acha o valor.
 //! - **Cofre:** chaveiro nativo da instalação, sempre fora do runtime.
 //! - **O valor nunca vai para log, mensagem de erro ou banco.** A mensagem de um comando que falhou leva
 //!   o código de saída e só a primeira linha da saída de erro, cortada.
@@ -18,10 +20,15 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use av_core::connections::CredentialSource;
+use futures_util::future::{BoxFuture, FutureExt, Shared};
 use tokio::io::AsyncReadExt;
 
 use crate::vault::Vault;
 type EnvLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+/// Os valores guardados e quando chegaram.
+type Cache = Arc<Mutex<HashMap<CredentialSource, (Instant, String)>>>;
+/// Um comando rodando, que todos os que o pedem esperam.
+type Execution = Shared<BoxFuture<'static, Result<String, String>>>;
 
 /// Prazo de um comando de credencial.
 pub(crate) const COMMAND_TIMEOUT: Duration = Duration::from_secs(20);
@@ -38,7 +45,8 @@ pub(crate) struct Credentials {
     ttl: Duration,
     env: EnvLookup,
     vault: Option<Arc<Vault>>,
-    cache: Mutex<HashMap<CredentialSource, (Instant, String)>>,
+    cache: Cache,
+    running: Arc<Mutex<HashMap<CredentialSource, Execution>>>,
 }
 
 impl Credentials {
@@ -48,7 +56,7 @@ impl Credentials {
 
     pub(crate) fn with_env(ttl: Duration, env: EnvLookup) -> Self {
         let vault = None;
-        Self { ttl, env, vault, cache: Mutex::default() }
+        Self { ttl, env, vault, cache: Cache::default(), running: Arc::default() }
     }
 
     pub(crate) fn with_vault(mut self, vault: Arc<Vault>) -> Self {
@@ -63,14 +71,7 @@ impl Credentials {
                 .map(|v| v.trim().to_owned())
                 .filter(|v| !v.is_empty())
                 .ok_or_else(|| format!("a variável {var} não está definida no ambiente do daemon")),
-            CredentialSource::Command { command } => {
-                if let Some(value) = self.cached(source) {
-                    return Ok(value);
-                }
-                let value = run(command).await?;
-                self.remember(source, &value);
-                Ok(value)
-            }
+            CredentialSource::Command { command } => self.execution(source, command).await,
             CredentialSource::Vault { name } => {
                 if let Some(value) = self.cached(source) {
                     return Ok(value);
@@ -87,6 +88,29 @@ impl Credentials {
                 Ok(secret)
             }
         }
+    }
+
+    /// O valor guardado, ou a execução do comando que o traz: a que já está em andamento ou uma nova.
+    fn execution(&self, source: &CredentialSource, command: &[String]) -> Execution {
+        let mut all = self.running.lock().unwrap();
+        if let Some(value) = self.cached(source) {
+            return std::future::ready(Ok(value)).boxed().shared();
+        }
+        if let Some(running) = all.get(source) {
+            return running.clone();
+        }
+        let (cache, running, key, command) = (self.cache.clone(), self.running.clone(), source.clone(), command.to_vec());
+        let work = tokio::spawn(async move {
+            let result = run(&command).await;
+            if let Ok(value) = &result {
+                cache.lock().unwrap().insert(key.clone(), (Instant::now(), value.clone()));
+            }
+            running.lock().unwrap().remove(&key);
+            result
+        });
+        let started = async move { work.await.unwrap_or_else(|_| Err("o comando da credencial foi interrompido".to_owned())) }.boxed().shared();
+        all.insert(source.clone(), started.clone());
+        started
     }
 
     /// O valor guardado em memória, se ainda vale.
@@ -224,6 +248,20 @@ mod tests {
         assert_eq!(credentials.get(&source).await.unwrap(), "1", "guardado: não roda de novo");
         credentials.invalidate(&source);
         assert_eq!(credentials.get(&source).await.unwrap(), "2");
+    }
+
+    #[tokio::test]
+    async fn comando_lento_roda_uma_vez_e_termina_mesmo_se_quem_pediu_desiste() {
+        let credentials = Credentials::with_env(Duration::from_secs(60), Arc::new(|_: &str| None));
+        let dir = tempfile::tempdir().unwrap();
+        let counter = av_fake_cli::sh_path(&dir.path().join("n"));
+        let source = sh(dir.path(), &format!("echo x >> '{counter}'; sleep 1; wc -l < '{counter}'"));
+        // O catálogo desiste antes de o comando acabar.
+        assert!(tokio::time::timeout(Duration::from_millis(200), credentials.get(&source)).await.is_err());
+        // Os dois que chegam durante a execução recebem o valor dela.
+        let (one, two) = tokio::join!(credentials.get(&source), credentials.get(&source));
+        assert_eq!((one.unwrap().as_str(), two.unwrap().as_str()), ("1", "1"));
+        assert_eq!(credentials.get(&source).await.unwrap(), "1", "guardado: não roda de novo");
     }
 
     fn vault_source(name: &str) -> CredentialSource {

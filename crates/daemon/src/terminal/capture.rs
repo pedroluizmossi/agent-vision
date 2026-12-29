@@ -173,11 +173,25 @@ impl Capture {
             // As duas linhas partidas pelo corte saem: metade de um segredo não é reconhecida.
             let head = &self.head[..self.head.iter().rposition(|b| *b == b'\n').unwrap_or(0)];
             let rest = &rest[rest.iter().position(|b| *b == b'\n').unwrap_or(0)..];
-            return (join(&redact(&plain_text(head)), &redact(&plain_text(rest)), self.max_chars), true);
+            return (join(&redact(&plain_text(head)), &redact(without_cut_key(&plain_text(rest))), self.max_chars), true);
         }
         let text = redact(&plain_text(&[&self.head[..], &rest[..]].concat()));
         if text.chars().count() <= self.max_chars { (text, false) } else { (join(&text, &text, self.max_chars), true) }
     }
+}
+
+/// `text` sem o resto de uma chave privada cujo começo ficou antes do corte: sem o `BEGIN`, o filtro de segredos não a
+/// reconhece. Sai tudo até o fim da linha do `END`.
+pub(crate) fn without_cut_key(text: &str) -> &str {
+    let first = |mark: &str| {
+        let label = |at: usize| text[at + mark.len()..].lines().next().and_then(|line| line.split_once("-----"));
+        text.match_indices(mark).map(|(at, _)| at).find(|at| label(*at).is_some_and(|(label, _)| label.contains("PRIVATE KEY")))
+    };
+    let Some(end) = first("-----END ") else { return text };
+    if first("-----BEGIN ").is_some_and(|begin| begin < end) {
+        return text;
+    }
+    text[end..].split_once('\n').map_or("", |(_, rest)| rest)
 }
 
 /// O começo de `head` e o fim de `tail`: o erro costuma estar no fim, que fica com a maior parte.
@@ -298,6 +312,25 @@ mod tests {
         ] {
             assert_eq!(plain_text(raw.as_bytes()), expected, "{raw:?}");
         }
+    }
+
+    #[test]
+    fn chave_privada_cortada_no_comeco_nao_sai() {
+        let end = "-----END RSA PRIVATE KEY-----";
+        assert_eq!(without_cut_key(&format!("MIIEmiolo\nmais\n{end}\nfim")), "fim");
+        assert_eq!(without_cut_key(&format!("MIIEmiolo\n{end}")), "");
+        let whole = format!("ok\n-----BEGIN RSA PRIVATE KEY-----\nMIIE\n{end}\nfim");
+        assert_eq!(without_cut_key(&whole), whole, "a inteira é do filtro");
+        let public = "abc\n-----END CERTIFICATE-----\nfim";
+        assert_eq!(without_cut_key(public), public);
+
+        let capture = Capture::shared(1000, Arc::default());
+        let mut run = capture.lock().unwrap();
+        run.cut = true;
+        run.head = b"inicio\n".to_vec();
+        run.tail = format!("partida\r\nMIIEmiolo\r\n{end}\r\nfim\r\n").into_bytes();
+        let output = run.snapshot().output;
+        assert!(output.starts_with("inicio") && output.ends_with("fim") && !output.contains("miolo"), "{output}");
     }
 
     #[test]

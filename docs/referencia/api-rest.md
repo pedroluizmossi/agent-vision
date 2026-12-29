@@ -16,8 +16,8 @@ barramento e o dos terminais e serviços estão em [WebSocket](websocket.md); as
   depender do texto (que é em português e pode mudar): `task_not_found`, `project_not_found`,
   `preset_not_found`, `template_not_found`, `service_not_found`, `job_not_found`, `task_not_running`, `task_busy`,
   `invalid`, `conflict` e `internal`. O app traduz os de texto fixo e mostra o texto do daemon em
-  `invalid`, `conflict` e `internal`, que dizem o motivo. As recusas das próprias rotas (parâmetro
-  inválido, caminho fora do projeto) vêm só com `error`.
+  `invalid`, `conflict` e `internal`, que dizem o motivo. As recusas das próprias rotas (parâmetro,
+  corpo ou tamanho inválidos, caminho fora do projeto) vêm só com `error`.
 - Toda rota passa pelas checagens de `Host` e `Origin` descritas em [Segurança](../conceitos/seguranca.md).
 - **Autenticação:** toda rota exige uma credencial em `Authorization: Bearer <token>`, menos
   `GET /api/health`: o token mestre, que alcança tudo, ou um [token com escopo](#tokens-com-escopo), que
@@ -100,7 +100,7 @@ Arquivo: `crates/daemon/src/routes/system.rs`.
 | PUT | `/api/panels` | Liga ou desliga os [painéis na conversa](paineis.md) para todo o sistema: `{enabled}`. Vale para as tarefas criadas depois. O valor em uso é o `panels` de `GET /api/system`. Só o token mestre. |
 | GET | `/api/preview-frame` | A página fixa e isolada em que a prévia de um [painel](paineis.md) roda. Não exige credencial e não traz nenhum dado. |
 | PUT | `/api/subtask-limits` | Muda os [limites de subtarefas](configuracoes-do-app.md#limites-de-subtarefas) sem reiniciar: `{max_active?, max_depth?, max_tree_tasks?, max_watches?}`, com inteiros de 1 a 100, de 0 a 10, de 0 a 1000 e de 0 a 50. Campo ausente não muda, e `null` volta ao padrão. Devolve os quatro, cada um com `{value, saved, default, min, max, env_var, locked}`: `value` é o que está em uso, `saved` o que está no banco e `locked` diz que a variável `env_var` o define. `400` fora da faixa e `409` num campo travado; nos dois casos nada é salvo. Só o token mestre. |
-| GET | `/api/system/live-sessions` | Processos de sessão viva abertos no daemon: `{sessions: [{task_id, agent, title, cwd, pid, turns, busy, opened_at, last_used_at, idle_secs}], limit, idle_secs}`. Só o token mestre. |
+| GET | `/api/system/live-sessions` | Processos de sessão viva abertos no daemon: `{sessions: [{task_id, agent, title, busy, idle_secs, serial}], limit, idle_secs}`. Só o token mestre. |
 | POST | `/api/system/live-sessions/{id}/close` | Encerra o processo de sessão viva ocioso da tarefa `{id}` e devolve `{closed: true|false}`. `409` se o processo estiver em uso num turno. Só o token mestre. |
 | POST | `/api/system/live-sessions/close-idle` | Encerra todos os processos de sessão viva ociosos e devolve `{closed}` com a quantidade encerrada. Só o token mestre. |
 | GET | `/api/usage` | Memória (RSS) e CPU do daemon e de cada serviço com processo (soma do grupo de processos), medidas no pedido. Ver [Consumo de memória e CPU](consumo-de-recursos.md). |
@@ -625,7 +625,7 @@ fontes de id numérico e `[A-Za-z0-9._:#/-]{1,128}` nas outras; fora do formato 
 | GET | `/api/projects/{id}/work-items/{item}/image?provider=&url=` | Os bytes de uma imagem do corpo ou dos comentários do item. Anexo da fonte sai por ela, com o login; imagem de outro site o daemon baixa direto, sem credencial, só `https` e só de endereço público. Até 10 MB, em png, jpeg, gif, webp ou avif (o tipo sai dos bytes; SVG não passa). 400 se a imagem não está no item; 502 se o download falhar. **Só o token mestre.** |
 | GET | `/api/projects/{id}/work-items/{item}/states?provider=` | Os estados para os quais o item pode ir: `[{id, label, current}]`, com o atual em `current`. GitHub: `open` e `closed` (um pull request devolve só o estado atual); Azure DevOps: os estados do tipo do item no processo do projeto (se a lista falhar, só o atual). |
 | GET | `/api/work-watch` | Estado da [vigia dos work items](../guias/integracoes/azure-devops.md#vigia-do-board): `{interval_secs, boards: [{provider, label, projects, checked_at, error}], changes: [{provider, id, title, url, kind, from, to, at, projects, seen}], mentions: [{provider, id, title, url, kind, state, updated_at, projects}]}`. `kind` de uma mudança: `added`, `removed`, `commented` (`to` traz quantos comentários chegaram), `state`, `column`, `assignee`, `due`, `blocked` ou `mentioned`. Até 200 mudanças, da mais nova à mais antiga; tudo em memória. Cada leitura publica `work_watch_changed` no WebSocket, com as mudanças novas. |
-| POST | `/api/work-watch/seen` | `{provider, id}` → 204. Marca como vistas as mudanças do item, para todos os clientes. |
+| POST | `/api/work-watch/seen` | `{provider, id, url?}` → 204. Marca como vistas as mudanças do item, para todos os clientes. `url` é o endereço do item e separa o mesmo número em dois repositórios; sem ele, valem todos com esse número. |
 | POST | `/api/projects/{id}/work-items/{item}/state` | Muda o estado do item na origem: `{provider, state}`, com `state` um `id` de `/states` → `{ok: true}`. 400 para um estado que a fonte não aceita, 502 com a mensagem do serviço se ele recusar. Descarta as listas guardadas da fonte. |
 
 O comentário na origem de uma tarefa é `POST /api/tasks/{id}/source/comment` (em [Tarefas](#criar-e-controlar)).

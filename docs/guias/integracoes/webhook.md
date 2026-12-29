@@ -39,6 +39,8 @@ com um cursor guardado no banco (tabela `settings`, chave `webhook_cursor`). Ass
   cursor anda do mesmo jeito, então ligar depois não despeja o passado.
 - Uma mudança com mais de 24 horas é descartada (o daemon ficou parado muito tempo).
 - Cada mudança é avisada uma vez, na ordem em que aconteceu.
+- Com `AV_RESUME_INTERRUPTED`, a tarefa que o reinício do daemon interrompeu e ele mesmo continuou não avisa falha:
+  o aviso sai quando ela acabar.
 
 | Evento      | Quando                                                     |
 | ----------- | ---------------------------------------------------------- |
@@ -91,8 +93,9 @@ Tarefa do <agent> <concluiu|falhou|foi cancelada|terminou e aguarda revisão>: <
 }
 ```
 
-O POST tem 10 s de limite. Em erro de rede (inclusive o limite estourado) ou resposta `5xx`, o daemon
-tenta de novo até 3 vezes no total, esperando 2 s e depois 8 s. Outra resposta fora de `2xx` (um `404`,
+O POST tem 10 s de limite. Em erro de rede (inclusive o limite estourado), resposta `5xx` ou `429`, o daemon
+tenta de novo até 3 vezes no total, esperando 2 s e depois 8 s. No `429`, espera o que o serviço pedir em
+`Retry-After`, se couber no prazo do aviso. Outra resposta fora de `2xx` (um `404`,
 por exemplo) não se repete. Um aviso segura os seguintes por no máximo um minuto; depois disso, ou na
 última falha, ele fica só no log do daemon.
 

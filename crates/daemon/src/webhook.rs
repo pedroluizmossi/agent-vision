@@ -11,19 +11,22 @@
 //! - Na primeira vez (sem cursor), começa no fim do feed: não reenvia o histórico.
 //! - Mudança com mais de [`MAX_AGE`] é descartada (o daemon ficou parado muito tempo).
 //! - Webhook desligado: o cursor anda do mesmo jeito, para que ligar depois não despeje o passado.
-//! - Falha de rede ou resposta 5xx: até 3 tentativas, com espera crescente; outra resposta fora de 2xx
-//!   não se repete. Um aviso segura os seguintes por no máximo [`DELIVERY_BUDGET`].
+//! - Falha de rede, resposta 5xx ou 429: até 3 tentativas, com espera crescente (no 429, a do `Retry-After`, se cabe no
+//!   prazo); outra resposta fora de 2xx não se repete. Um aviso segura os seguintes por no máximo [`DELIVERY_BUDGET`].
+//! - A tarefa que o reinício interrompeu e o daemon retomou sozinho não avisa a falha: ela ainda não acabou ([`Resumed`]).
 //! - O cursor é gravado depois de cada aviso mandado e no fim de cada página.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
-use av_core::{Manager, ManagerError, Task, TaskChange, TaskChangeKind, TaskStatus};
+use av_core::{Manager, ManagerError, Task, TaskChange, TaskChangeKind, TaskFilter, TaskStatus};
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use uuid::Uuid;
 
 use crate::AppState;
 use crate::routes::{error, manager_error};
@@ -207,8 +210,9 @@ pub enum PostError {
     /// Sem o endereço, que é a credencial do webhook e sairia no log.
     #[error("{0}")]
     Network(reqwest::Error),
+    /// O segundo campo é a espera que o serviço pediu (`Retry-After` em segundos).
     #[error("o webhook respondeu {0}")]
-    Status(reqwest::StatusCode),
+    Status(reqwest::StatusCode, Option<Duration>),
 }
 
 impl From<reqwest::Error> for PostError {
@@ -218,11 +222,19 @@ impl From<reqwest::Error> for PostError {
 }
 
 impl PostError {
-    /// Vale tentar de novo: erro de rede (inclui o tempo esgotado) ou resposta 5xx.
+    /// Vale tentar de novo: erro de rede (inclui o tempo esgotado), resposta 5xx ou limite de pedidos (429).
     fn retryable(&self) -> bool {
         match self {
             PostError::Network(_) => true,
-            PostError::Status(status) => status.is_server_error(),
+            PostError::Status(status, _) => status.is_server_error() || *status == reqwest::StatusCode::TOO_MANY_REQUESTS,
+        }
+    }
+
+    /// Quanto esperar antes de tentar de novo: `delay`, ou mais, se o serviço pediu.
+    fn wait(&self, delay: Duration) -> Duration {
+        match self {
+            PostError::Status(_, Some(asked)) => delay.max(*asked),
+            _ => delay,
         }
     }
 }
@@ -237,7 +249,8 @@ async fn post(client: &reqwest::Client, url: &str, event: Event, task: &Task, fo
         .send()
         .await?;
     if !resp.status().is_success() {
-        return Err(PostError::Status(resp.status()));
+        let asked = resp.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
+        return Err(PostError::Status(resp.status(), asked.map(Duration::from_secs)));
     }
     Ok(())
 }
@@ -251,23 +264,55 @@ pub struct Follow {
     pub poll: Duration,
     /// Mudanças mais velhas que isto são descartadas.
     pub max_age: Duration,
+    pub resumed: Resumed,
 }
 
 impl Default for Follow {
     fn default() -> Self {
-        Self { retry_delays: [Duration::from_secs(2), Duration::from_secs(8)], poll: Duration::from_secs(5), max_age: MAX_AGE }
+        Self {
+            retry_delays: [Duration::from_secs(2), Duration::from_secs(8)],
+            poll: Duration::from_secs(5),
+            max_age: MAX_AGE,
+            resumed: Resumed::default(),
+        }
     }
+}
+
+/// As tarefas que o reinício interrompeu e já voltaram a trabalhar, e até onde o feed conta essa interrupção.
+#[derive(Debug, Clone, Default)]
+pub struct Resumed {
+    tasks: HashSet<Uuid>,
+    until: u64,
+}
+
+/// Continua as interrompidas (`Manager::resume_interrupted`) e devolve quantas foram, com o que o webhook deixa passar.
+pub fn resume_interrupted(manager: &Manager) -> (usize, Resumed) {
+    if !manager.limits().resume_interrupted {
+        return (0, Resumed::default());
+    }
+    let until = manager.last_change_seq().unwrap_or(0);
+    let failed = TaskFilter { status: Some(TaskStatus::Failed), roots: Some(true), ..TaskFilter::default() };
+    let before = manager.list_tasks(1000, None, &failed).unwrap_or_default();
+    let count = manager.resume_interrupted();
+    // A que não voltou continua marcada como interrompida, e a falha dela é avisada.
+    let back = |task: &Task| task.interrupted && manager.get_task(task.id).is_ok_and(|now| !now.interrupted);
+    (count, Resumed { tasks: before.iter().filter(|t| back(t)).map(|t| t.id).collect(), until })
 }
 
 /// Manda o aviso, com até 3 tentativas nas falhas que valem repetir, dentro de [`DELIVERY_BUDGET`].
 async fn deliver(client: &reqwest::Client, settings: &WebhookSettings, event: Event, task: &Task, follow: &Follow) {
+    let started = std::time::Instant::now();
     let attempts = async {
         for attempt in 0..=follow.retry_delays.len() {
             match post(client, &settings.url, event, task, settings.format).await {
                 Ok(()) => return,
-                Err(e) if e.retryable() && attempt < follow.retry_delays.len() => {
+                // Esperar mais do que cabe no prazo só seguraria os outros avisos.
+                Err(e) if e.retryable()
+                    && attempt < follow.retry_delays.len()
+                    && started.elapsed().saturating_add(e.wait(follow.retry_delays[attempt])) < DELIVERY_BUDGET =>
+                {
                     tracing::debug!(task = %task.id, "webhook falhou (tentativa {}): {e}; tentando de novo", attempt + 1);
-                    tokio::time::sleep(follow.retry_delays[attempt]).await;
+                    tokio::time::sleep(e.wait(follow.retry_delays[attempt])).await;
                 }
                 Err(e) => {
                     tracing::warn!(task = %task.id, "webhook falhou: {e}");
@@ -287,6 +332,9 @@ fn wanted(manager: &Manager, change: &TaskChange, settings: &WebhookSettings, fo
     if change.kind != TaskChangeKind::Status || !settings.enabled {
         return None;
     }
+    if change.to_status == Some(TaskStatus::Failed) && change.seq <= follow.resumed.until && follow.resumed.tasks.contains(&change.task_id) {
+        return None;
+    }
     let age = chrono::Utc::now().signed_duration_since(change.at);
     if age.to_std().is_ok_and(|age| age > follow.max_age) {
         tracing::debug!(task = %change.task_id, "webhook: mudança de {} min atrás descartada", age.num_minutes());
@@ -299,8 +347,8 @@ fn wanted(manager: &Manager, change: &TaskChange, settings: &WebhookSettings, fo
 }
 
 /// Segue o feed de mudanças e dispara o webhook nas transições para um estado final.
-pub fn spawn(manager: Manager) {
-    spawn_with(manager, Follow::default());
+pub fn spawn(manager: Manager, resumed: Resumed) {
+    spawn_with(manager, Follow { resumed, ..Follow::default() });
 }
 
 /// Uma página do feed já decidida: o `seq` de cada mudança e o aviso que ela merece.
@@ -588,7 +636,8 @@ mod tests {
                     }
                 }
                 let status = statuses.get(n).copied().unwrap_or(200);
-                let reply = format!("HTTP/1.1 {status} X\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+                let wait = if status == 429 { "retry-after: 1\r\n" } else { "" };
+                let reply = format!("HTTP/1.1 {status} X\r\n{wait}content-length: 0\r\nconnection: close\r\n\r\n");
                 let _ = socket.write_all(reply.as_bytes()).await;
                 let _ = tx.send(String::from_utf8_lossy(&data).into_owned());
             }
@@ -625,7 +674,7 @@ mod tests {
     }
 
     fn fast() -> Follow {
-        Follow { retry_delays: [Duration::from_millis(10), Duration::from_millis(20)], poll: Duration::from_millis(20), max_age: MAX_AGE }
+        Follow { retry_delays: [Duration::from_millis(10), Duration::from_millis(20)], poll: Duration::from_millis(20), ..Follow::default() }
     }
 
     /// Espera o cursor do seguidor chegar ao fim do feed.
@@ -705,6 +754,42 @@ mod tests {
             assert_eq!(got, expected);
             follower.abort();
         }
+    }
+
+    #[tokio::test]
+    async fn no_limite_de_pedidos_espera_o_que_o_servico_pediu() {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, mut hooks) = hook_server(vec![429, 200]).await;
+        let manager = hooked_manager(dir.path(), &url);
+        manager.save_setting(CURSOR_KEY, &manager.last_change_seq().unwrap()).unwrap();
+        run_task(&manager, dir.path(), "limitada").await;
+        let follower = spawn_with(manager.clone(), fast());
+        tokio::time::timeout(Duration::from_secs(5), hooks.recv()).await.unwrap().unwrap();
+        let refused = std::time::Instant::now();
+        let request = tokio::time::timeout(Duration::from_secs(5), hooks.recv()).await.unwrap().unwrap();
+        assert!(request.contains("concluiu: limitada"), "{request}");
+        assert!(refused.elapsed() >= Duration::from_millis(900), "não esperou o Retry-After: {:?}", refused.elapsed());
+        follower.abort();
+    }
+
+    #[tokio::test]
+    async fn a_falha_de_quem_a_subida_retomou_nao_avisa() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = hooked_manager(dir.path(), "http://127.0.0.1:1/x");
+        let task = run_task(&manager, dir.path(), "retomada").await;
+        let settings: WebhookSettings = manager.load_setting(KEY).unwrap();
+        let failed = |seq| TaskChange {
+            seq,
+            task_id: task.id,
+            kind: TaskChangeKind::Status,
+            from_status: Some(TaskStatus::Running),
+            to_status: Some(TaskStatus::Failed),
+            at: chrono::Utc::now(),
+        };
+        let follow = Follow { resumed: Resumed { tasks: [task.id].into(), until: 5 }, ..fast() };
+        assert!(wanted(&manager, &failed(5), &settings, &follow).is_none());
+        let (event, _) = wanted(&manager, &failed(6), &settings, &follow).expect("a falha depois de retomada é de verdade");
+        assert_eq!(event, Event::Failed);
     }
 
     #[tokio::test]

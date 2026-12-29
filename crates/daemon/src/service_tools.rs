@@ -151,7 +151,8 @@ impl ServicesSource {
         if text.is_empty() {
             return Ok(format!("{head}(sem saída ainda)"));
         }
-        let redacted = av_core::redaction::redact(&text);
+        // As últimas linhas podem começar no meio de uma chave.
+        let redacted = av_core::redaction::redact(crate::terminal::capture::without_cut_key(&text));
         Ok(format!("{head}{}", tail_bytes(&redacted, MAX_LOG_BYTES)))
     }
 
@@ -352,6 +353,30 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         panic!("o log não chegou a {text}");
+    }
+
+    #[tokio::test]
+    async fn log_que_comeca_no_meio_de_uma_chave_nao_a_mostra() {
+        let s = setup();
+        s.manager
+            .create_service(s.project, ServiceInput {
+                name: "Chave".into(),
+                command: "echo '-----BEGIN PRIVATE KEY-----'; echo MIIEmiolo; echo '-----END PRIVATE KEY-----'; echo no ar; sleep 30".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        let source = source(&s, None, None);
+        call(&source, "service_start", json!({ "name": "Chave" })).await;
+        let mut log = String::new();
+        for _ in 0..100 {
+            log = call(&source, "service_logs", json!({ "name": "Chave", "lines": 3 })).await.0;
+            if log.contains("no ar") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(log.contains("no ar") && !log.contains("miolo"), "{log}");
+        call(&source, "service_stop", json!({ "name": "Chave" })).await;
     }
 
     #[tokio::test]

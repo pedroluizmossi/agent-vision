@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use av_core::bots::events::{FailedTracker, TriggerFire};
-use av_core::{BusMessage, Manager, TaskFilter};
+use av_core::{BusMessage, Manager, Task, TaskFilter, TaskStatus};
 use av_core::bots::Bot;
 
 use crate::routes::blocking;
@@ -58,6 +58,37 @@ pub(crate) fn log_fires(fires: &[TriggerFire]) {
     }
 }
 
+/// Abre as execuções dos bots que esperam a falha de `task`, fora do laço: abri-las não segura o barramento.
+fn fire_failed(manager: &Manager, task: Task) {
+    let runner = manager.clone();
+    tokio::spawn(async move {
+        match blocking(&runner, move |m| m.bot_task_failed(&task)).await {
+            Ok(fires) => log_fires(&fires),
+            Err(e) => tracing::warn!("gatilhos de tarefa que falhou: {e}"),
+        }
+    });
+}
+
+/// O barramento perdeu mensagens: relê as tarefas e devolve as que o `tracker` via em andamento e já falharam. Sem isto, o
+/// gatilho sairia só na próxima mudança da tarefa, dias depois.
+async fn failed_meanwhile(manager: &Manager, tracker: &mut FailedTracker) -> Vec<Task> {
+    let read = blocking(manager, |m| {
+        let failed = TaskFilter { status: Some(TaskStatus::Failed), ..TaskFilter::default() };
+        let active = TaskFilter { active: true, ..TaskFilter::default() };
+        Ok((m.list_tasks(1000, None, &failed)?, m.list_tasks(ACTIVE_SEED, None, &active)?))
+    });
+    match read.await {
+        Ok((failed, active)) => {
+            tracker.seed(active.into_iter().map(|t| t.id));
+            failed.into_iter().filter(|task| tracker.observe(task)).collect()
+        }
+        Err(e) => {
+            tracing::warn!("gatilhos de tarefa que falhou: não deu para reler as tarefas: {e}");
+            Vec::new()
+        }
+    }
+}
+
 /// Segue o barramento e dispara os gatilhos `task_failed` na passagem de uma tarefa em andamento para `failed`.
 pub(crate) fn spawn_task_failures(manager: Manager) -> tokio::task::JoinHandle<()> {
     // Assina já, antes de ler as ativas: nada que mude entre as duas coisas (ou antes de a task começar) fica de fora.
@@ -73,21 +104,18 @@ pub(crate) fn spawn_task_failures(manager: Manager) -> tokio::task::JoinHandle<(
         loop {
             match bus.recv().await {
                 Ok(BusMessage::TaskUpdated(task)) => {
-                    if !tracker.observe(&task) {
-                        continue;
+                    if tracker.observe(&task) {
+                        fire_failed(&manager, task);
                     }
-                    // Fora do laço: abrir a execução não segura o barramento.
-                    let runner = manager.clone();
-                    tokio::spawn(async move {
-                        match blocking(&runner, move |m| m.bot_task_failed(&task)).await {
-                            Ok(fires) => log_fires(&fires),
-                            Err(e) => tracing::warn!("gatilhos de tarefa que falhou: {e}"),
-                        }
-                    });
                 }
                 Ok(BusMessage::TaskDeleted(id)) => tracker.forget(id),
                 Ok(_) => {}
-                Err(RecvError::Lagged(missed)) => manager.note_bus_lag(missed),
+                Err(RecvError::Lagged(missed)) => {
+                    manager.note_bus_lag(missed);
+                    for task in failed_meanwhile(&manager, &mut tracker).await {
+                        fire_failed(&manager, task);
+                    }
+                }
                 Err(RecvError::Closed) => break,
             }
         }
@@ -160,6 +188,31 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert_eq!(manager.bot_runs(bot.id, 10).unwrap().len(), 1);
         follower.abort();
+    }
+
+    #[tokio::test]
+    async fn falha_que_o_barramento_perdeu_e_achada_uma_vez() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = av_fake_cli::sh(
+            &dir.path().join("claude"),
+            "cat > /dev/null\necho '{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"result\":\"boom\"}'\nexit 1",
+        );
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(av_core::AgentKind::ClaudeCode, bin)].into()).unwrap();
+        let spec: av_core::TaskSpec =
+            serde_json::from_value(serde_json::json!({ "agent": "claude_code", "prompt": "oi", "cwd": dir.path(), "autonomy": "full" })).unwrap();
+        let task = manager.submit(spec).unwrap();
+        for _ in 0..500 {
+            if manager.get_task(task.id).unwrap().status.is_settled() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let mut tracker = FailedTracker::default();
+        assert!(failed_meanwhile(&manager, &mut tracker).await.is_empty(), "a falha é de antes da vigia");
+        tracker.seed([task.id]);
+        let found = failed_meanwhile(&manager, &mut tracker).await;
+        assert_eq!(found.iter().map(|t| t.id).collect::<Vec<_>>(), [task.id]);
+        assert!(failed_meanwhile(&manager, &mut tracker).await.is_empty());
     }
 
     #[test]

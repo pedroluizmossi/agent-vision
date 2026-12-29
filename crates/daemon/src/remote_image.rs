@@ -26,11 +26,20 @@ pub(crate) fn mentions(text: &str, url: &str) -> bool {
     let Ok(wanted) = check(url) else { return false };
     text.match_indices("https://").any(|(at, _)| {
         let rest = &text[at..];
-        let end = rest.find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'' | ')' | '`')).unwrap_or(rest.len());
+        // Como no Markdown, o parêntese com par é do endereço (`Mapa_(2020).png`); o que sobra fecha a imagem.
+        let mut open = 0usize;
+        let end = rest.find(|c: char| match c {
+            '(' => { open += 1; false }
+            ')' if open > 0 => { open -= 1; false }
+            ')' | '<' | '>' | '"' | '\'' | '`' => true,
+            c => c.is_whitespace(),
+        }).unwrap_or(rest.len());
         let found = rest[..rest.floor_char_boundary(end.min(4096))].replace('\\', "").replace("&amp;", "&");
         // URL solta no fim da frase ("veja https://x/a.png."): a pontuação não faz parte dela.
         let trimmed = found.trim_end_matches(['.', ',', ';', ':', '!', '?', ']']);
-        [found.as_str(), trimmed].iter().any(|found| Url::parse(found).is_ok_and(|found| found == wanted))
+        // Um `(` sem par no endereço levaria junto o que fecha a imagem.
+        let closed = found.split(')').next().unwrap_or_default();
+        [found.as_str(), trimmed, closed].iter().any(|found| Url::parse(found).is_ok_and(|found| found == wanted))
     })
 }
 
@@ -197,5 +206,8 @@ mod tests {
         // URL solta seguida de pontuação.
         assert!(mentions("veja https://cdn.exemplo.com/a.png.", "https://cdn.exemplo.com/a.png"));
         assert!(mentions("https://x.com/a.png, https://x.com/b.png!", "https://x.com/b.png"));
+        // Parênteses no endereço, com e sem par.
+        assert!(mentions("![mapa](https://x.com/mapa_(2020).png) e mais", "https://x.com/mapa_(2020).png"));
+        assert!(mentions("![a](https://x.com/a(.png)", "https://x.com/a(.png"));
     }
 }

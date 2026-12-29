@@ -274,7 +274,6 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     }
     // Com `AV_ADDR` na porta 0 o sistema escolhe a porta; os agents precisam da verdadeira.
     manager.enable_orchestration(&format!("http://{}/mcp", listener.local_addr()?));
-    webhook::spawn(manager.clone());
     // Antes de religar as interrompidas: elas entram como em andamento para o gatilho `task_failed`.
     let task_failures = bots::spawn_task_failures(manager.clone());
     spawn_auto_prune(manager.clone());
@@ -287,10 +286,12 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         Err(e) => tracing::warn!("não deu para religar as tarefas agendadas: {e}"),
     }
     plugins::embedded::register_rules();
-    match manager.resume_interrupted() {
-        0 => {}
-        n => tracing::info!("{n} tarefa(s) interrompida(s) pelo reinício continuaram sozinhas"),
+    let (continued, resumed) = webhook::resume_interrupted(&manager);
+    if continued > 0 {
+        tracing::info!("{continued} tarefa(s) interrompida(s) pelo reinício continuaram sozinhas");
     }
+    // Ele segue o feed por um cursor: começar depois de religar não perde aviso.
+    webhook::spawn(manager.clone(), resumed);
     manager.resume_deliveries();
     // Depois de religar as interrompidas: a que voltou a trabalhar não é um fim para quem a acompanha.
     let watches = tokio::spawn(manager.clone().run_watches());
@@ -703,12 +704,27 @@ pub(crate) fn router_parts(
         .route_layer(middleware::from_fn(scopes::enforce))
         .layer(middleware::from_fn(origin::layer))
         .layer(middleware::from_fn_with_state(state.clone(), guard))
+        .layer(middleware::map_response(json_error))
         .layer(cors)
         // Por fora de tudo: vale também para o `401` do `guard` e para o `404`.
         .layer(middleware::map_response(version_header))
         .with_state(state.clone());
     plugin_hosts.set_router(app.clone());
     (app, plugin_hosts, api_stop, connections, state)
+}
+
+/// Teto do texto de uma recusa do axum: ela é uma frase.
+const MAX_REFUSAL: usize = 4 * 1024;
+
+/// As recusas que o axum responde em texto puro (parâmetro, corpo ou tamanho inválidos) saem no JSON das outras.
+async fn json_error(resp: Response) -> Response {
+    let content = resp.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok());
+    if !resp.status().is_client_error() || !content.is_some_and(|v| v.starts_with("text/plain")) {
+        return resp;
+    }
+    let status = resp.status();
+    let text = axum::body::to_bytes(resp.into_body(), MAX_REFUSAL).await.ok().map(|b| String::from_utf8_lossy(&b).trim().to_owned());
+    error(status, text.as_deref().filter(|t| !t.is_empty()).unwrap_or("pedido inválido"))
 }
 
 async fn version_header(mut resp: Response) -> Response {

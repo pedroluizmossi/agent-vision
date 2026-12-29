@@ -10,17 +10,20 @@
 //!   Rust recusa argumento que o `cmd.exe` leria como sintaxe; a mensagem diz isso, e a regra não é afrouxada.
 //! - **Um processo por conexão**, compartilhado por todas as tarefas e pelo terminal. Mudou a definição
 //!   ou o valor da credencial, o processo é trocado. Ocioso por mais que `idle` (`AV_STDIO_IDLE_SECS`),
-//!   é encerrado; o próximo uso abre outro.
+//!   é encerrado; o próximo uso abre outro. Com uma chamada em andamento ou subindo, ele não está ocioso.
 //! - **A subida corre à parte** ([`Server::state`]): quem pede o catálogo espera só o próprio prazo; um
 //!   `npx` que baixa o pacote na primeira vez continua subindo, e o pedido seguinte já o acha pronto.
-//! - Fala JSON-RPC uma mensagem por linha pelo [`crate::plugins::rpc`] (os mesmos tetos de linha e de
-//!   linhas inválidas). Pedidos do servidor: `ping` e `roots/list` (sem raízes); o resto recebe "método
+//! - **A subida que falhou vale por [`FAILURE_TTL`]**, como no HTTP: o catálogo é montado a cada mensagem, e sem isso um
+//!   servidor quebrado abriria um processo e atrasaria toda chamada de ferramenta. Mudar a conexão tenta na hora.
+//! - Fala JSON-RPC uma mensagem por linha pelo [`crate::plugins::rpc`] (o mesmo teto de linhas inválidas; o de linha é o das
+//!   respostas HTTP, porque uma imagem passa do dos plugins). Pedidos do servidor: `ping` e `roots/list` (sem raízes); o resto recebe "método
 //!   não suportado". `notifications/tools/list_changed` faz o catálogo ser relido.
 //! - A saída de erro fica num buffer das últimas [`STDERR_LINES`] linhas, que entra na mensagem quando a
 //!   subida falha.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -33,7 +36,7 @@ use av_core::connections::ToolOutcome;
 
 use crate::tool_calls::CallError;
 use crate::plugins::rpc::{self, Handler, Peer, RpcError};
-use crate::tool_sources::SourceCatalog;
+use crate::tool_sources::{FAILURE_TTL, SourceCatalog};
 
 /// Prazo da subida (`initialize` e o primeiro `tools/list`), contando um `npx` que baixa o pacote.
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(120);
@@ -41,6 +44,8 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(120);
 const STDERR_LINES: usize = 40;
 /// Teto de uma linha da saída de erro.
 const STDERR_LINE: usize = 16 * 1024;
+/// Quanto se espera o fim da saída de erro de um servidor que acabou de fechar.
+const STDERR_WAIT: Duration = Duration::from_millis(50);
 /// Páginas de `tools/list` lidas (cada uma com o `nextCursor` da anterior).
 pub(crate) const MAX_PAGES: usize = 10;
 /// Padrão de `AV_STDIO_IDLE_SECS`.
@@ -60,7 +65,8 @@ pub(crate) struct Spec {
 enum State {
     Starting,
     Ready(SourceCatalog),
-    Failed(String),
+    /// `until`: até quando a falha vale sem tentar de novo; `None`, o próximo uso já abre outro processo.
+    Failed { error: String, until: Option<Instant> },
 }
 
 struct Server {
@@ -71,6 +77,25 @@ struct Server {
     last_used: Mutex<Instant>,
     stderr: Arc<Mutex<VecDeque<String>>>,
     listing: Mutex<Listing>,
+    /// Chamadas de ferramenta em andamento.
+    calls: AtomicUsize,
+}
+
+/// Uma chamada em andamento: enquanto existe, o servidor não é recolhido.
+struct InUse(Arc<Server>);
+
+impl InUse {
+    fn new(server: Arc<Server>) -> Self {
+        server.calls.fetch_add(1, Ordering::Relaxed);
+        Self(server)
+    }
+}
+
+impl Drop for InUse {
+    fn drop(&mut self) {
+        self.0.touch();
+        self.0.calls.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 /// A leitura do catálogo: uma de cada vez, e o aviso que chega durante ela pede mais uma no fim.
@@ -111,9 +136,14 @@ impl Server {
                 listing.busy = false;
                 server.state.send_replace(match listed {
                     Ok(tools) => State::Ready(SourceCatalog { tools, instructions, skipped: Vec::new() }),
-                    Err(e) => State::Failed(e),
+                    Err(error) => State::Failed { error, until: None },
                 });
                 return;
+            }
+            // O processo fechou no meio: sem gravar a falha, quem pede o catálogo esperaria esta leitura para sempre.
+            if let Some(server) = weak.upgrade() {
+                server.listing.lock().unwrap().busy = false;
+                server.state.send_replace(State::Failed { error: "o servidor fechou enquanto a lista de ferramentas era relida".into(), until: None });
             }
         });
     }
@@ -126,9 +156,26 @@ impl Server {
         self.peer.lock().unwrap().clone().filter(|p| !p.is_closed())
     }
 
-    fn stderr_tail(&self) -> String {
+    /// As últimas linhas da saída de erro, para o fim de uma mensagem; vazio sem nenhuma.
+    fn stderr_note(&self) -> String {
         let lines = self.stderr.lock().unwrap();
-        lines.iter().rev().take(3).rev().cloned().collect::<Vec<_>>().join(" | ")
+        let tail = lines.iter().rev().take(3).rev().cloned().collect::<Vec<_>>().join(" | ");
+        if tail.is_empty() { tail } else { format!(" (saída de erro: {})", av_core::redaction::redact(&tail)) }
+    }
+
+    /// Serve ao próximo uso: subindo, de pé, ou com uma falha que ainda vale.
+    fn usable(&self) -> bool {
+        match &*self.state.borrow() {
+            State::Starting => true,
+            State::Ready(_) => self.peer().is_some(),
+            State::Failed { until, .. } => until.is_some_and(|until| Instant::now() < until),
+        }
+    }
+
+    fn idle_for(&self, idle: Duration) -> bool {
+        self.calls.load(Ordering::Relaxed) == 0
+            && !matches!(&*self.state.borrow(), State::Starting)
+            && self.last_used.lock().unwrap().elapsed() > idle
     }
 
     async fn stop(&self) {
@@ -165,6 +212,10 @@ impl Handler for ServerHandler {
             server.relist();
         }
     }
+
+    fn max_line(&self) -> usize {
+        crate::mcp_client::MAX_RESPONSE_BYTES
+    }
 }
 
 async fn list_tools(peer: &Peer) -> Result<Vec<Value>, String> {
@@ -193,6 +244,11 @@ fn expand(path: &str) -> PathBuf {
     av_core::paths::expand_home_in(path, Some(&home()))
 }
 
+/// A subida falhou.
+fn failed(error: String) -> State {
+    State::Failed { error, until: Some(Instant::now() + FAILURE_TTL) }
+}
+
 /// Abre o processo e conversa até ter o catálogo.
 async fn start(server: Arc<Server>, label: String) {
     let spec = &server.spec;
@@ -216,7 +272,7 @@ async fn start(server: Arc<Server>, label: String) {
     let mut child = match av_core::process::spawn(&mut command) {
         Ok(child) => child,
         Err(e) => {
-            server.state.send_replace(State::Failed(format!(
+            server.state.send_replace(failed(format!(
                 "não deu para abrir {label} ({first}): {}",
                 av_core::process::spawn_error(&program, &e)
             )));
@@ -268,14 +324,10 @@ async fn start(server: Arc<Server>, label: String) {
     .await;
     let state = match started {
         Ok(Ok(catalog)) => State::Ready(catalog),
-        Ok(Err(e)) => {
-            let tail = server.stderr_tail();
-            let detail = if tail.is_empty() { String::new() } else { format!(" (saída de erro: {tail})") };
-            State::Failed(format!("{label} não subiu: {e}{detail}"))
-        }
-        Err(_) => State::Failed(format!("{label} não respondeu em {} s ao subir", STARTUP_TIMEOUT.as_secs())),
+        Ok(Err(e)) => failed(format!("{label} não subiu: {e}{}", server.stderr_note())),
+        Err(_) => failed(format!("{label} não respondeu em {} s ao subir", STARTUP_TIMEOUT.as_secs())),
     };
-    if matches!(state, State::Failed(_)) {
+    if matches!(state, State::Failed { .. }) {
         server.stop().await;
     }
     let again = {
@@ -319,8 +371,7 @@ impl StdioPool {
         let mut servers = self.servers.lock().unwrap();
         if let Some(server) = servers.get(name)
             && server.spec == spec
-            && !matches!(&*server.state.borrow(), State::Failed(_))
-            && (matches!(&*server.state.borrow(), State::Starting) || server.peer().is_some())
+            && server.usable()
         {
             server.touch();
             return server.clone();
@@ -334,6 +385,7 @@ impl StdioPool {
             stderr: Arc::default(),
             // A subida lê a primeira lista.
             listing: Mutex::new(Listing { busy: true, again: false }),
+            calls: AtomicUsize::new(0),
         });
         if let Some(old) = servers.insert(name.to_owned(), server.clone()) {
             tokio::spawn(async move { old.stop().await });
@@ -347,7 +399,7 @@ impl StdioPool {
             let mut servers = self.servers.lock().unwrap();
             let stale: Vec<String> = servers
                 .iter()
-                .filter(|(_, s)| s.last_used.lock().unwrap().elapsed() > self.idle)
+                .filter(|(_, s)| s.idle_for(self.idle))
                 .map(|(name, _)| name.clone())
                 .collect();
             stale.iter().filter_map(|name| servers.remove(name)).collect()
@@ -366,13 +418,15 @@ impl StdioPool {
             let waited = tokio::time::timeout(timeout, rx.wait_for(|s| !matches!(s, State::Starting))).await;
             match waited {
                 Ok(Ok(state)) => state.clone(),
-                Ok(Err(_)) => State::Failed("o servidor foi encerrado".into()),
+                Ok(Err(_)) => State::Failed { error: "o servidor foi encerrado".into(), until: None },
                 Err(_) => return Err(format!("o servidor MCP {name} ainda está subindo; tente de novo em instantes")),
             }
         };
         match state {
             State::Ready(catalog) => Ok(catalog),
-            State::Failed(e) => {
+            // A subida que falhou já parou o processo, e fica guardada até o prazo dela.
+            State::Failed { error, until: Some(_) } => Err(error),
+            State::Failed { error, until: None } => {
                 // A próxima tentativa abre outro processo. Só sai do mapa se ainda for este servidor (outra chamada
                 // pode já ter posto um novo), e é parado: a falha pode vir de uma releitura com o processo vivo.
                 let removed = {
@@ -385,7 +439,7 @@ impl StdioPool {
                 if let Some(removed) = removed {
                     removed.stop().await;
                 }
-                Err(e)
+                Err(error)
             }
             State::Starting => unreachable!("esperou sair de Starting"),
         }
@@ -404,15 +458,21 @@ impl StdioPool {
         self.catalog(name, spec.clone(), timeout).await.map_err(closed)?;
         let server = self.server(name, spec);
         let Some(peer) = server.peer() else { return Err(closed(format!("o servidor MCP {name} não está mais aberto"))) };
-        server.touch();
-        peer.request("tools/call", json!({ "name": tool, "arguments": arguments }), timeout).await.map_err(|e| {
-            let message = match e.code {
-                rpc::TIMEOUT => format!("o servidor MCP {name} não respondeu a {tool} em {} s", timeout.as_secs()),
-                rpc::CLOSED => format!("o servidor MCP {name} fechou durante a chamada"),
-                _ => e.message.clone(),
-            };
-            CallError { message, ..e.into() }
-        })
+        let _in_use = InUse::new(server.clone());
+        let e = match peer.request("tools/call", json!({ "name": tool, "arguments": arguments }), timeout).await {
+            Ok(result) => return Ok(result),
+            Err(e) => e,
+        };
+        let message = match e.code {
+            rpc::TIMEOUT => format!("o servidor MCP {name} não respondeu a {tool} em {} s", timeout.as_secs()),
+            rpc::CLOSED => {
+                // A saída de erro vem por outro pipe: um instante para o fim dela chegar.
+                tokio::time::sleep(STDERR_WAIT).await;
+                format!("o servidor MCP {name} fechou durante a chamada{}", server.stderr_note())
+            }
+            _ => e.message.clone(),
+        };
+        Err(CallError { message, ..e.into() })
     }
 
     /// Encerra o processo de uma conexão (apagada ou mudada).
@@ -508,6 +568,80 @@ done"#;
 
     fn plain_spec(script: std::path::PathBuf) -> Spec {
         Spec { command: vec![script.display().to_string()], env: BTreeMap::new(), cwd: None, secret: None }
+    }
+
+    /// O [`FAKE_SERVER`] em que o `tools/call` faz `before` antes de responder.
+    fn slow_call(dir: &std::path::Path, before: &str) -> Spec {
+        let call = "*'\"method\":\"tools/call\"'*)";
+        let server = FAKE_SERVER.replace(call, &format!("{call} {before}"));
+        assert_ne!(server, FAKE_SERVER);
+        plain_spec(av_fake_cli::sh(&dir.join("srv"), &server))
+    }
+
+    #[tokio::test]
+    async fn subida_que_falhou_nao_abre_um_processo_a_cada_pedido() {
+        let dir = tempfile::tempdir().unwrap();
+        let count = av_fake_cli::sh_path(&dir.path().join("n"));
+        let spec = plain_spec(av_fake_cli::sh(&dir.path().join("sai"), &format!("echo x >> '{count}'\nexit 1")));
+        let opened = || std::fs::read_to_string(dir.path().join("n")).unwrap().lines().count();
+        let pool = Arc::new(StdioPool::new(Duration::from_secs(600)));
+        let first = pool.catalog("x", spec.clone(), Duration::from_secs(10)).await.unwrap_err();
+        assert_eq!(pool.catalog("x", spec.clone(), Duration::from_secs(10)).await.unwrap_err(), first);
+        assert_eq!(opened(), 1);
+        // Editar a conexão para o servidor, e o próximo uso tenta de novo.
+        pool.stop("x").await;
+        pool.catalog("x", spec, Duration::from_secs(10)).await.unwrap_err();
+        assert_eq!(opened(), 2);
+    }
+
+    #[tokio::test]
+    async fn resposta_maior_que_a_linha_dos_plugins_chega_inteira() {
+        let dir = tempfile::tempdir().unwrap();
+        let size = rpc::MAX_LINE + 1000;
+        let big = format!(
+            "printf '{{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{{\"text\":\"' \"$id\"; head -c {size} /dev/zero | tr '\\0' x; printf '\"}}}}\\n'; continue;"
+        );
+        let pool = Arc::new(StdioPool::new(Duration::from_secs(600)));
+        let result = pool.call("x", slow_call(dir.path(), &big), "ler", &json!({}), Duration::from_secs(10)).await.unwrap();
+        assert_eq!(result["text"].as_str().map(str::len), Some(size));
+    }
+
+    #[tokio::test]
+    async fn chamada_em_andamento_nao_conta_como_ociosidade() {
+        let dir = tempfile::tempdir().unwrap();
+        let spec = slow_call(dir.path(), "sleep 1;");
+        let pool = Arc::new(StdioPool::new(Duration::from_millis(100)));
+        pool.catalog("x", spec.clone(), Duration::from_secs(10)).await.unwrap();
+        let calling = tokio::spawn({
+            let pool = pool.clone();
+            async move { pool.call("x", spec, "ler", &json!({}), Duration::from_secs(10)).await }
+        });
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        pool.reap().await;
+        assert!(calling.await.unwrap().is_ok());
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        pool.reap().await;
+        assert!(pool.running().is_empty(), "parado, é recolhido");
+    }
+
+    #[tokio::test]
+    async fn servidor_que_fecha_na_chamada_diz_o_que_escreveu() {
+        let dir = tempfile::tempdir().unwrap();
+        let spec = slow_call(dir.path(), "echo 'sem memoria' >&2; exit 1;");
+        let pool = Arc::new(StdioPool::new(Duration::from_secs(600)));
+        let error = pool.call("x", spec, "ler", &json!({}), Duration::from_secs(10)).await.unwrap_err().message;
+        assert!(error.contains("fechou durante a chamada") && error.contains("sem memoria"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn servidor_que_cai_ao_avisar_lista_nova_nao_fica_subindo_para_sempre() {
+        let dir = tempfile::tempdir().unwrap();
+        let warn = r#"aviso='{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}'; printf '%s\n%s\n{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$aviso" "$aviso" "$id"; exit 0;"#;
+        let spec = slow_call(dir.path(), warn);
+        let pool = Arc::new(StdioPool::new(Duration::from_secs(600)));
+        pool.call("x", spec.clone(), "ler", &json!({}), Duration::from_secs(10)).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        pool.catalog("x", spec, Duration::from_secs(5)).await.expect("o uso seguinte abre outro processo");
     }
 
     #[tokio::test]

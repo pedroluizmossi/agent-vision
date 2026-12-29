@@ -1172,7 +1172,8 @@ fn read_env_file(path: &Path) -> std::io::Result<String> {
 /// aspas simples ou duplas em volta do valor removidas (sem escapes nem interpolação).
 fn parse_env_file(text: &str) -> Result<Vec<(String, String)>, String> {
     let mut vars = Vec::new();
-    for (n, line) in text.lines().enumerate() {
+    // O BOM que alguns editores do Windows põem no começo não é parte do primeiro nome.
+    for (n, line) in text.strip_prefix('\u{feff}').unwrap_or(text).lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -1208,6 +1209,7 @@ mod tests {
         let vars = parse_env_file(text).unwrap();
         let expected = [("A", "1"), ("B", "dois  "), ("C", "três"), ("D", "\""), ("E", "x=y")];
         assert_eq!(vars, expected.map(|(k, v)| (k.to_owned(), v.to_owned())));
+        assert_eq!(parse_env_file("\u{feff}PORT=3000\r\n").unwrap(), [("PORT".to_owned(), "3000".to_owned())]);
         assert!(parse_env_file("SEM_IGUAL").unwrap_err().contains("linha 1"));
         assert!(parse_env_file("\n1A=x").unwrap_err().contains("linha 2"));
     }

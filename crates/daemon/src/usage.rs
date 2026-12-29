@@ -252,13 +252,14 @@ mod platform {
         let (page, tck) = unsafe { (libc::sysconf(libc::_SC_PAGESIZE), libc::sysconf(libc::_SC_CLK_TCK)) };
         let (page, tck) = (u64::try_from(page).ok().filter(|v| *v > 0)?, u64::try_from(tck).ok().filter(|v| *v > 0)?);
         let read = |pid: u32| -> Option<Proc> {
-            let mut text = String::new();
+            // Bytes: o kernel corta o nome do processo em 15 bytes, também no meio de um acento.
+            let mut text = Vec::new();
             std::fs::File::open(format!("/proc/{pid}/stat"))
                 .ok()?
                 .take(STAT_LIMIT)
-                .read_to_string(&mut text)
+                .read_to_end(&mut text)
                 .ok()?;
-            let stat = parse_stat(&text)?;
+            let stat = parse_stat(&String::from_utf8_lossy(&text))?;
             Some(Proc {
                 pid,
                 pgid: stat.pgid,
@@ -300,6 +301,19 @@ mod tests {
         assert_eq!(parse_stat(line), Some(Stat { pgid: 4200, cpu_ticks: 300, rss_pages: 2048 }));
         assert_eq!(parse_stat("1 (curto) S 0 1"), None);
         assert_eq!(parse_stat("sem parênteses"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn processo_com_o_nome_cortado_no_meio_de_um_acento_e_medido() {
+        let dir = tempfile::tempdir().unwrap();
+        // O 15º byte, onde o kernel corta, é a primeira metade do `ç`.
+        let program = av_fake_cli::sh(&dir.path().join("aaaaaaaaaaaaaaço"), "read -r linha");
+        let mut child = std::process::Command::new(program).stdin(std::process::Stdio::piped()).spawn().unwrap();
+        let found = super::platform::snapshot(child.id(), false).unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(found.len(), 1);
     }
 
     fn proc(pid: u32, pgid: u32, rss: u64, cpu_ms: u64) -> Proc {

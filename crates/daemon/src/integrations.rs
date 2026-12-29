@@ -226,7 +226,7 @@ pub(crate) async fn set_work_item_state(
 ) -> ApiResult {
     let project = project_ref(&s, id)?;
     s.integrations.set_state(project, body.provider.clone(), &item, &body.state).await?;
-    s.work_watch.note_state(&body.provider, &item, body.state.trim());
+    s.work_watch.note_state(&body.provider, Some(id), &item, body.state.trim());
     Ok(Json(json!({ "ok": true })).into_response())
 }
 
@@ -297,8 +297,9 @@ pub(crate) async fn comment_on_source(
     };
     // A fonte vale para a pasta do projeto: a mesma regra de quando o item foi escolhido.
     let project = project_for_dir(&s, &task.spec.cwd)?;
+    let project_id = project.id;
     s.integrations.comment(project, source.provider.clone(), &source.id, &body.body).await?;
-    s.work_watch.note_comment(&source.provider, &source.id);
+    s.work_watch.note_comment(&source.provider, project_id, &source.id);
     // O comentário já saiu: falhar ao registrar não pode virar um erro que convide a publicar de novo.
     let item = source.clone();
     if let Err(e) = blocking(&s.manager, move |m| m.mark_commented(id, &item)).await {

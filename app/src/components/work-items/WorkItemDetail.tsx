@@ -25,7 +25,7 @@ import { workItemQuery } from "@/lib/daemon";
 import { bytes, count, dateTime, localDay } from "@/lib/format";
 import { openExternal } from "@/lib/links";
 import { itemNumber } from "@/lib/work-item-sources";
-import { unseenItems, useMarkWorkItemSeen, useWorkWatch } from "@/lib/work-watch";
+import { isUnseen, useMarkWorkItemSeen, useWorkWatch } from "@/lib/work-watch";
 import type { ItemSource } from "@/lib/work-items";
 import { WorkItemMarkdown } from "../WorkItemMarkdown";
 import { ProviderIcon, workItemNumber } from "../WorkItems";
@@ -55,11 +55,12 @@ export function WorkItemDetail({ projectId, provider, source, id, beside, onBack
   const data = item.data;
   // Abrir o item apaga o ponto de novo dele.
   const watch = useWorkWatch();
-  const unseen = unseenItems(watch.data, provider).has(id);
+  const url = data?.url;
+  const unseen = url != null && isUnseen(watch.data, { provider, id, url });
   const { mutate: markSeen } = useMarkWorkItemSeen();
   useEffect(() => {
-    if (unseen) markSeen({ provider, id });
-  }, [unseen, provider, id, markSeen]);
+    if (unseen && url != null) markSeen({ provider, id, url });
+  }, [unseen, provider, id, url, markSeen]);
   const runs = useItemRuns(projectId, source, id);
   const { summary } = runs;
   const images = { projectId, provider, id };

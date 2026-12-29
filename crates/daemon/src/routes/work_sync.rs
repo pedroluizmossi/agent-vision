@@ -177,6 +177,7 @@ async fn reconcile(s: &AppState, project: Uuid, id: Uuid, automatic: bool, direc
                 if !verified.iter().any(|state| state.current && state.id == target) {
                     return Err(conflict("o provedor não confirmou o estado publicado"));
                 }
+                s.work_watch.note_state(&link.provider, Some(project), &link.item, target);
                 Ok((item.status, target.to_owned()))
             }
         }

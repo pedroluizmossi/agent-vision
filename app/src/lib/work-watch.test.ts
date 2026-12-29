@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import type { WorkItemChange, WorkWatchStatus } from "@/api";
 import { planWorkItemNotification } from "@/lib/notify";
 import { DEFAULT_SETTINGS } from "@/lib/user-settings";
-import { boardCheck, changeText, unseenCount, unseenItems, unseenMention } from "@/lib/work-watch";
+import { boardCheck, changeText, isUnseen, unseenCount, unseenItems, unseenMention } from "@/lib/work-watch";
 
 const change = (patch: Partial<WorkItemChange>): WorkItemChange => ({
   provider: "azure_devops",
@@ -42,6 +42,18 @@ test("novo é o item com mudança não vista, da fonte e do projeto, e o que sai
   expect([...unseenItems(watch, "azure_devops", null)]).toEqual(["1", "4"]);
   expect(unseenCount(watch)).toBe(3);
   expect(unseenCount(undefined)).toBe(0);
+});
+
+test("o mesmo número em dois repositórios são dois itens", () => {
+  const url = (repo: string) => `https://github.com/acme/${repo}/issues/12`;
+  const watch = status([
+    change({ provider: "github", id: "12", url: url("api") }),
+    change({ provider: "github", id: "12", url: url("site"), projects: ["p2"] }),
+    change({ provider: "github", id: "12", url: url("docs"), seen: true }),
+  ]);
+  expect(unseenCount(watch)).toBe(2);
+  expect(isUnseen(watch, { provider: "github", id: "12", url: url("api") })).toBe(true);
+  expect(isUnseen(watch, { provider: "github", id: "12", url: url("docs") })).toBe(false);
 });
 
 test("a menção só é nova enquanto não foi vista", () => {
