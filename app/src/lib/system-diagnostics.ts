@@ -175,7 +175,11 @@ export function systemProblems({ system, health, agents, versionErrors, tools, p
   for (const usage of pluginUsage && pluginUsage.keep_days > 0 ? pluginUsage.plugins : []) {
     const { problem } = usage;
     if (usage.health !== "attention" || !problem) continue;
-    const name = plugins?.find((p) => p.id === usage.plugin)?.manifest?.name ?? usage.plugin;
+    const manifest = plugins?.find((p) => p.id === usage.plugin)?.manifest;
+    // A falta de login da CLI do serviço já tem a linha dela.
+    const provider = manifest?.provides?.provider ?? usage.plugin;
+    if (problem.kind === "failing" && problem.outcome === "login" && out.some((p) => p.field === `tool.${provider}`)) continue;
+    const name = manifest?.name ?? usage.plugin;
     const reason = problem.kind === "failing" ? problem.outcome : problem.kind === "limit_low" ? "limitLow" : "unstable";
     const values: Record<string, string | number> = { name, reason };
     if (problem.kind === "unstable") values.crashes = problem.crashes;

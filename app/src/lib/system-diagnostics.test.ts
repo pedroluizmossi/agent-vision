@@ -92,6 +92,10 @@ test("um plugin em atenção vira um problema com a causa, e o parado não apare
   ]);
   expect(problemGroups(problems)).toEqual(["plugins"]);
   expect(systemProblems({ pluginUsage: { ...report, keep_days: 0 } })).toEqual([]);
+  // O mesmo problema não aparece duas vezes: a CLI sem login já diz tudo.
+  const github = { ...tools.integrations[0]!, provider: "github", path: "/usr/bin/gh", source: "path" as const, error: "sem login" };
+  const both = systemProblems({ tools: { ...tools, integrations: [github] }, pluginUsage: { keep_days: 30, plugins: [attention("github")] } });
+  expect(both.filter((p) => p.field === "tool.github" || p.id === "plugin:github").map((p) => p.id)).toEqual(["tool.github:toolLogin"]);
 });
 
 test("o diagnóstico só leva os campos da lista e esconde a pasta do usuário", () => {
