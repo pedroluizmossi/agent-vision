@@ -30,7 +30,7 @@ use crate::paths;
 use chrono::Utc;
 use uuid::Uuid;
 
-use crate::model::{BusMessage, ServiceConfig, ServiceInput, ServicePrepare, WatchOutcome};
+use crate::model::{BusMessage, ServiceConfig, ServiceInput, ServicePrepare};
 use crate::service_profiles::{self, ServiceSuggestion};
 
 use super::{Manager, ManagerError, Result};
@@ -74,7 +74,7 @@ impl Manager {
         if !self.inner.store.delete_service(id)? {
             return Err(ManagerError::ServiceNotFound(id));
         }
-        self.service_watches_end(id, WatchOutcome::Deleted, None);
+        self.service_deleted(id);
         self.publish(BusMessage::ServicesChanged);
         Ok(())
     }

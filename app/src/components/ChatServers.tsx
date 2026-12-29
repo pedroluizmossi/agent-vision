@@ -43,10 +43,12 @@ export function ChatServers({ projectId, taskId, worktreeOpen = false }: { proje
   // O que o projeto escolheu mostrar, de qualquer projeto (ADR 0082); sem escolha, todos, com os dele primeiro.
   const chosen = useServicePrefs(projectId).prefs?.shown;
   const projects = useProjects().data ?? [];
-  const services = (useServices().data ?? [])
+  const all = useServices().data ?? [];
+  const services = all
     .filter((service) => !chosen || chosen.includes(service.id))
     .sort((a, b) => Number(b.project_id === projectId) - Number(a.project_id === projectId));
-  const own = services.some((service) => service.project_id === projectId);
+  // A escolha é da lista do projeto: a versão da tarefa é o trabalho dela, e aparece mesmo com os serviços dele escondidos.
+  const own = all.some((service) => service.project_id === projectId);
   const { detailStopped, detailActiveFirst } = useUserSettings();
   const active = services.filter(s => hasProcess(s.status));
   const visible = !detailStopped ? active : detailActiveFirst ? [...active, ...services.filter(s => !hasProcess(s.status))] : services;

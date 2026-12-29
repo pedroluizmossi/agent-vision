@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::git::{self, TaskReview};
 use crate::integrations::Integrations;
 use crate::providers::{self, Capability, Providers};
-use crate::model::{BusMessage, EventKind, OpenWorktree, Project, Task, TaskEvent, TaskStatus, TaskWorktree, WatchOutcome, WorktreeCheck, WorktreeReport, WorktreeState};
+use crate::model::{BusMessage, EventKind, OpenWorktree, Project, Task, TaskEvent, TaskStatus, TaskWorktree, WorktreeCheck, WorktreeReport, WorktreeState};
 
 use super::{Manager, ManagerError, ProjectRepoStatus, Result, blocking, blocking_op};
 use crate::paths::expand_home;
@@ -632,7 +632,7 @@ impl Manager {
         self.publish(BusMessage::ProjectsChanged);
         if !services.is_empty() {
             for service in &services {
-                self.service_watches_end(service.id, WatchOutcome::Deleted, None);
+                self.service_deleted(service.id);
             }
             self.publish(BusMessage::ServicesChanged);
         }

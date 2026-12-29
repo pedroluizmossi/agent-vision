@@ -28,7 +28,7 @@ use super::deliveries::short_summary;
 use super::projects::project_of;
 use super::{Manager, ManagerError, MessageOptions, Result};
 use crate::assistant::{self, Reach};
-use crate::model::{BusMessage, DeliveryState, EventKind, Project, Task, TaskStatus, WaitReason, Watch, WatchItem, WatchOutcome};
+use crate::model::{BusMessage, DeliveryState, EventKind, Project, ServiceConfig, Task, TaskStatus, WaitReason, Watch, WatchItem, WatchOutcome};
 use crate::store::watches::Added;
 
 /// Prazo de quem não pede um, em minutos.
@@ -183,7 +183,16 @@ impl Manager {
         self.service_watches_end(run, WatchOutcome::Exited, Some(&format!("código de saída {code}")));
     }
 
-    pub(super) fn service_watches_end(&self, run: Uuid, outcome: WatchOutcome, detail: Option<&str>) {
+    /// O serviço saiu do cadastro: avisa quem esperava pela execução do projeto e quem esperava pela da própria worktree.
+    pub(super) fn service_deleted(&self, service: Uuid) {
+        self.service_watches_end(service, WatchOutcome::Deleted, None);
+        // Uma tarefa isolada só espera pela execução dela: a chave sai do par.
+        for waiter in self.inner.store.watch_waiters(false, None).unwrap_or_default() {
+            self.service_watches_end(ServiceConfig::run_id(service, Some(waiter)), WatchOutcome::Deleted, None);
+        }
+    }
+
+    fn service_watches_end(&self, run: Uuid, outcome: WatchOutcome, detail: Option<&str>) {
         if let Err(e) = self.inner.store.service_ended(run, outcome, detail) {
             tracing::error!(%run, "a espera pelo serviço não foi avisada: {e:#}");
             return;

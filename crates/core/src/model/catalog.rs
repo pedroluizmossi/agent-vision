@@ -224,6 +224,17 @@ pub struct ServiceConfig {
     pub updated_at: DateTime<Utc>,
 }
 
+impl ServiceConfig {
+    /// A chave de uma execução: a do projeto é o id do serviço; a de uma tarefa, na worktree dela (ADR 0037), deriva do par.
+    pub fn run_id(service: Uuid, task: Option<Uuid>) -> Uuid {
+        match task {
+            None => service,
+            // Dois ids aleatórios misturados: não repete o id de um serviço nem o de outro par.
+            Some(task) => Uuid::from_u128(service.as_u128() ^ task.as_u128().rotate_left(17)),
+        }
+    }
+}
+
 /// O que o usuário edita num serviço. O projeto vem da rota e não muda depois.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]

@@ -57,6 +57,16 @@ test("os servidores da conversa seguem a escolha do projeto, com o projeto de fo
   expect(screen.queryByText("Web")).toBeNull();
 });
 
+test("a versão da tarefa aparece mesmo com os serviços do projeto fora da escolha", async () => {
+  vi.spyOn(api, "taskServices").mockResolvedValue([{ ...service("s1", "p1", "Web"), task_id: "t1" }]);
+  await setup(<ChatServers projectId="p1" taskId="t1" worktreeOpen />, { p1: { shown: ["s2"], create: true } });
+  const own = within(await screen.findByRole("list", { name: "Serviços na worktree da tarefa" }));
+  expect(own.getByText("Web")).toBeTruthy();
+  const list = within(screen.getByRole("list", { name: "Serviços do projeto" }));
+  expect(list.getByText("Rest")).toBeTruthy();
+  expect(list.queryByText("Web")).toBeNull();
+});
+
 test("sem escolha, a conversa mostra os serviços de todos os projetos, os dela primeiro", async () => {
   await setup(<ChatServers projectId="p1" />);
   const list = within(await screen.findByRole("list"));

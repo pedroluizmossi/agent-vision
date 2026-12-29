@@ -648,9 +648,22 @@ async fn a_queda_de_um_servico_abre_um_turno_uma_vez_e_o_apagado_tambem_avisa() 
 
     let project = s.mgr.add_project(s.dir.path().to_str().unwrap(), None).unwrap();
     let input = av_core::ServiceInput { name: "Web".into(), command: "x".into(), ..Default::default() };
-    let service = s.mgr.create_service(project.id, input).unwrap();
+    let service = s.mgr.create_service(project.id, input.clone()).unwrap();
     s.mgr.watch_service(a.id, service.id, "Web", None).unwrap();
     s.mgr.delete_service(service.id).unwrap();
     s.at(a.id, 3, TaskStatus::Completed).await;
     assert_eq!(told(&s.mgr, a.id)[1][0].text(), "foi apagado do cadastro");
+
+    // A execução da worktree de quem espera tem outra chave, e também avisa: ao apagar o serviço e ao remover o projeto.
+    for (turn, whole_project) in [(4, false), (5, true)] {
+        let service = s.mgr.create_service(project.id, input.clone()).unwrap();
+        s.mgr.watch_service(a.id, av_core::ServiceConfig::run_id(service.id, Some(a.id)), "Web", None).unwrap();
+        if whole_project {
+            s.mgr.remove_project(project.id).unwrap();
+        } else {
+            s.mgr.delete_service(service.id).unwrap();
+        }
+        s.at(a.id, turn, TaskStatus::Completed).await;
+        assert_eq!(told(&s.mgr, a.id).last().unwrap()[0].text(), "foi apagado do cadastro");
+    }
 }
