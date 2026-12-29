@@ -41,12 +41,11 @@ fn cut(text: &str) -> String {
 
 pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) -> String {
     let mut out = String::new();
-    let title = task
-        .spec
-        .role
-        .clone()
-        .filter(|r| !r.is_empty())
-        .unwrap_or_else(|| task.spec.prompt.lines().next().unwrap_or("").chars().take(80).collect());
+    // O nome que o usuário deu à tarefa vence.
+    let title = [&task.title, &task.spec.role]
+        .into_iter()
+        .find_map(|name| name.as_deref().map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned))
+        .unwrap_or_else(|| task.spec.prompt.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("").chars().take(80).collect());
     let _ = writeln!(out, "# {title}\n");
     let mut meta = vec![
         format!("- **Agent:** {}", task.spec.agent.label()),
@@ -239,6 +238,17 @@ mod tests {
         let md = task_markdown(&task(), &events, ExportOptions { tools: false, thinking: false });
         assert!(md.contains("## Entrega de subtarefas\n\n- `ab000000`: completed\n  um\n  dois\n- `ab000000`: apagada\n"), "{md}");
         assert_eq!(md.matches("## Você").count(), 1);
+    }
+
+    #[test]
+    fn titulo_e_o_nome_dado_a_tarefa_e_senao_a_primeira_linha_escrita() {
+        let options = ExportOptions { tools: false, thinking: false };
+        let mut task = task();
+        task.title = Some("Corrigir o login".into());
+        assert!(task_markdown(&task, &[], options).starts_with("# Corrigir o login\n"));
+        (task.title, task.spec.role) = (None, None);
+        task.spec.prompt = "\n\n  conserte o login\nagora".into();
+        assert!(task_markdown(&task, &[], options).starts_with("# conserte o login\n"));
     }
 
     #[test]

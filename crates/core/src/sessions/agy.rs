@@ -80,16 +80,17 @@ fn db_time(text: &str) -> Option<u64> {
     u64::try_from(at.timestamp_millis()).ok().filter(|ms| *ms > 0)
 }
 
+/// Pasta auxiliar que o daemon põe no workspace: `agy-mcp` e a de anexos da tarefa (`attachments/<id>`).
+fn is_helper(workspace: &str) -> bool {
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
+    let path = Path::new(workspace);
+    let attachments = path.parent().and_then(name).is_some_and(|n| n == "attachments");
+    name(path).is_some_and(|n| n == "agy-mcp" || attachments && uuid::Uuid::parse_str(&n).is_ok())
+}
+
 /// Escolhe o workspace da conversa que melhor representa o projeto: prefere o que casa com o projeto
-/// cadastrado mais específico (caminho mais longo) e deixa as pastas auxiliares (`agy-mcp` e a de anexos da tarefa,
-/// `attachments/<id>`) por último em caso de empate.
+/// cadastrado mais específico (caminho mais longo) e deixa as pastas auxiliares ([`is_helper`]) por último em caso de empate.
 fn pick_workspace<'a>(workspaces: &'a [String], roots: &Roots) -> Option<&'a str> {
-    let is_helper = |w: &str| {
-        let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
-        let path = Path::new(w);
-        let attachments = path.parent().and_then(name).is_some_and(|n| n == "attachments");
-        name(path).is_some_and(|n| n == "agy-mcp" || attachments && uuid::Uuid::parse_str(&n).is_ok())
-    };
     workspaces
         .iter()
         .enumerate()
@@ -174,6 +175,45 @@ pub(super) fn children(home: &Path, root: &str, depth: usize) -> Vec<Child> {
     out
 }
 
+/// As pastas em que há conversas e a data de cada uma, para [`super::session_folders`]: título e prévia não são lidos.
+pub(super) fn folders(home: &Path) -> Vec<(String, u64)> {
+    let db = home.join("conversation_summaries.db");
+    if !db.is_file() {
+        return Vec::new();
+    }
+    let read = || -> rusqlite::Result<Vec<(String, String)>> {
+        let conn = open_db(&db)?;
+        let mut stmt = conn.prepare("SELECT workspace_uris, last_modified_time FROM conversation_summaries")?;
+        let text = |r: &rusqlite::Row, i: usize| r.get::<_, Option<String>>(i).map(Option::unwrap_or_default);
+        let rows = stmt.query_map([], |r| Ok((text(r, 0)?, text(r, 1)?)))?;
+        rows.collect()
+    };
+    let rows = read().unwrap_or_else(|e| {
+        tracing::debug!("pastas do Antigravity em {}: {e}", db.display());
+        Vec::new()
+    });
+    rows.into_iter()
+        .flat_map(|(uris, modified)| {
+            let at = db_time(&modified).unwrap_or(0);
+            workspaces(&uris).into_iter().map(move |path| (path, at))
+        })
+        .filter(|(path, _)| !is_helper(path))
+        .map(|(path, at)| (crate::paths::native(Path::new(&path)).to_string_lossy().into_owned(), at))
+        .collect()
+}
+
+/// As pastas locais de um `workspace_uris`.
+fn workspaces(uris: &str) -> Vec<String> {
+    serde_json::from_str::<Vec<String>>(uris).unwrap_or_default().iter().filter_map(|u| file_path(u)).collect()
+}
+
+fn open_db(path: &Path) -> rusqlite::Result<rusqlite::Connection> {
+    use rusqlite::OpenFlags;
+    let conn = rusqlite::Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    conn.busy_timeout(Duration::from_millis(500))?;
+    Ok(conn)
+}
+
 struct DbRow {
     id: String,
     title: Option<String>,
@@ -183,9 +223,7 @@ struct DbRow {
 }
 
 fn read_db(path: &Path) -> rusqlite::Result<Vec<DbRow>> {
-    use rusqlite::OpenFlags;
-    let conn = rusqlite::Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
-    conn.busy_timeout(Duration::from_millis(500))?;
+    let conn = open_db(path)?;
     let mut stmt = conn.prepare(
         "SELECT conversation_id, title, preview, workspace_uris, last_modified_time, last_user_input_time, \
          parent_conversation_id FROM conversation_summaries",
@@ -200,14 +238,9 @@ fn read_db(path: &Path) -> rusqlite::Result<Vec<DbRow>> {
         if !safe_id(&id) {
             continue;
         }
-        let workspaces = serde_json::from_str::<Vec<String>>(&uris)
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|u| file_path(u))
-            .collect();
         out.push(DbRow {
             title: super::preview(&title).or_else(|| super::preview(&preview_text)),
-            workspaces,
+            workspaces: workspaces(&uris),
             updated_at_ms: db_time(&modified).or_else(|| db_time(&input)),
             parent: Some(parent).filter(|p| safe_id(p)),
             id,

@@ -232,6 +232,8 @@ pub(crate) fn plain(text: &str) -> String {
                         }
                     }
                 }
+                // A troca de alfabeto (`ESC ( B`, que o `tput sgr0` manda).
+                Some(' '..='/') => while chars.next().is_some_and(|c| (' '..='/').contains(&c)) {},
                 _ => {}
             },
             // O `\r` no fim do texto ou da linha não apaga nada.
@@ -330,6 +332,7 @@ mod tests {
     #[test]
     fn texto_como_ficou_na_tela() {
         assert_eq!(plain("\u{1b}[32mok\u{1b}[0m\r\n10%\r50%\r100%\nfim\r"), "ok\n100%\nfim");
+        assert_eq!(plain("\u{1b}[1mok\u{1b}(B\u{1b}[m fim"), "ok fim");
         assert_eq!(plain("\u{1b}]0;titulo\u{7}a\u{1b}]8;;x\u{1b}\\b\u{8}\tc"), "ab\tc");
     }
 }

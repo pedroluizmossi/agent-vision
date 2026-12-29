@@ -27,14 +27,17 @@ export default function agentVision(pi) {
 			signal,
 		});
 		const reply = await response.json();
-		if (reply.error) throw new Error(reply.error.message);
+		if (reply.error) throw new Error(reply.error.message ?? String(reply.error));
 		return reply.result;
 	}
 
-	function asText(result) {
-		const text = (result?.content ?? []).map(part => part.text ?? "").join("\n");
+	// O bloco de imagem do MCP tem o mesmo formato no Oh My Pi.
+	function asContent(result) {
+		const parts = result?.content ?? [];
+		const images = parts.filter(part => part.type === "image" && part.data).map(({ data, mimeType }) => ({ type: "image", data, mimeType }));
+		const text = parts.filter(part => part.type !== "image").map(part => part.text ?? "").join("\n");
 		if (result?.isError) throw new Error(text);
-		return { content: [{ type: "text", text }] };
+		return { content: [...(text || !images.length ? [{ type: "text", text }] : []), ...images] };
 	}
 
 	// A posição do sinal de cancelamento mudou entre versões da API.
@@ -63,7 +66,7 @@ export default function agentVision(pi) {
 				// Mesmo nível das ferramentas MCP: liberado no modo `write`, sem pedir aprovação.
 				approval: "write",
 				async execute(_toolCallId, params, ...rest) {
-					return asText(await rpc("tools/call", { name: tool.name, arguments: params ?? {} }, signalOf(rest)));
+					return asContent(await rpc("tools/call", { name: tool.name, arguments: params ?? {} }, signalOf(rest)));
 				},
 			});
 		}
@@ -111,7 +114,7 @@ export default function agentVision(pi) {
 		}),
 		approval,
 		async execute(_toolCallId, params, ...rest) {
-			return asText(await rpc("tools/call", { name: params.name, arguments: params.arguments ?? {} }, signalOf(rest)));
+			return asContent(await rpc("tools/call", { name: params.name, arguments: params.arguments ?? {} }, signalOf(rest)));
 		},
 	});
 }

@@ -103,23 +103,13 @@ const CODEX_IGNORED: &[&str] = &[
     "item.updated/*",
 ];
 
-/// A lista de tarefas que o Codex mantém (`todo_list`), inteira: o plano dele. Ele só diz feito ou não; o primeiro
-/// não feito depois de um feito é o passo em andamento.
-/// Modelo, limites e tokens do fim do arquivo da sessão (procurado primeiro nos dias de hoje e de quando a tarefa começou).
+/// Modelo, limites e tokens do fim do arquivo da sessão.
 fn codex_session(probe: &SessionProbe) -> Option<TurnExtras> {
-    let now = chrono::Local::now();
-    let started = probe.started.with_timezone(&chrono::Local);
-    let day = chrono::Duration::days(1);
-    let mut days: Vec<String> = Vec::new();
-    for d in [now, now - day, started, started - day] {
-        let d = d.format("%Y/%m/%d").to_string();
-        if !days.contains(&d) {
-            days.push(d);
-        }
-    }
-    crate::sessions::codex_turn(probe.codex_home.as_deref()?, &probe.session, &days)
+    crate::sessions::codex_turn(probe.codex_home.as_deref()?, &probe.session)
 }
 
+/// A lista de tarefas que o Codex mantém (`todo_list`), inteira: o plano dele. Ele só diz feito ou não; o primeiro
+/// não feito depois de um feito é o passo em andamento.
 fn codex_plan(item: &Value) -> EventKind {
     let mut items: Vec<PlanItem> = item["items"]
         .as_array()
@@ -368,9 +358,11 @@ fn file_changes(changes: &Value) -> Value {
                 file["move_path"] = to.into();
             }
             if let Some(diff) = change["diff"].as_str() {
+                // O cabeçalho vem antes do primeiro `@@`. Dali em diante, `--- x` é uma linha `-- x` apagada.
+                let hunks = diff.lines().position(|l| l.starts_with("@@"));
                 let count = |sign: char| {
                     let header = if sign == '+' { "+++ " } else { "--- " };
-                    diff.lines().filter(|l| l.starts_with(sign) && !l.starts_with(header)).count()
+                    diff.lines().skip(hunks.unwrap_or(0)).filter(|l| l.starts_with(sign) && (hunks.is_some() || !l.starts_with(header))).count()
                 };
                 // Arquivo criado ou apagado: o `diff` é o conteúdo inteiro, sem sinais.
                 let (added, removed) = match kind {
@@ -420,8 +412,14 @@ fn item_completed(item: &Value, state: &mut ParseState) -> Option<Vec<EventKind>
             tool_result(id, output, failed, None, Vec::new())
         }
         "mcp" => {
-            let failed = failed || !item["error"].is_null();
-            tool_result_of(id, if failed { &item["error"] } else { &item["result"] }, failed, None)
+            let error = &item["error"];
+            // A ferramenta que responde `isError` falha com o `error` nulo: o motivo está no `result`.
+            let content = match error {
+                Value::Null => &item["result"],
+                error if error["message"].is_string() => &error["message"],
+                error => error,
+            };
+            tool_result_of(id, content, failed || !error.is_null(), None)
         }
         "search" => tool_result_of(id, &item["results"], failed, None),
         "spawn" => tool_result(id, &spawn_states(item), failed, None, Vec::new()),

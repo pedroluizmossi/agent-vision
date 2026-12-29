@@ -469,6 +469,12 @@ fn turn_usage(v: &Value) -> Vec<ModelTurn> {
     }).collect()
 }
 
+/// A janela de `model`. O uso pode vir com o sufixo da janela longa (`claude-opus-4-6[1m]`), que a resposta não leva.
 fn context_window(v: &Value, model: &str) -> Option<u64> {
-    ["modelUsage", "model_usage_since_last_result"].iter().find_map(|key| v[*key][model]["contextWindow"].as_u64())
+    let base = |name: &str| name.split('[').next().unwrap_or(name).to_owned();
+    let usage = ["modelUsage", "model_usage_since_last_result"].map(|key| &v[key]);
+    usage.iter().find_map(|u| u[model]["contextWindow"].as_u64()).or_else(|| {
+        let mut all = usage.iter().filter_map(|u| u.as_object()).flatten();
+        all.find_map(|(name, u)| u["contextWindow"].as_u64().filter(|_| base(name) == base(model)))
+    })
 }

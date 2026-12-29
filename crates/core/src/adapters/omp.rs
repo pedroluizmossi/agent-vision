@@ -121,11 +121,14 @@ pub(crate) fn side_invocation(spec: &TaskSpec, program: PathBuf, question: &str,
     inv
 }
 
+/// O que vai na frente de uma mensagem que começa com `/`: o modo print/rpc também despacha slash commands locais, e ela é
+/// para o modelo. Quem procura a mensagem na conversa da CLI o desconta (`ops::locate`).
+pub(crate) const NOT_COMMAND: &str = "Instrução:\n";
+
 fn format_prompt(turn: &Turn) -> String {
-    // O modo print/rpc também despacha slash commands locais; a mensagem é para o modelo.
     let prompt = turn.prompt_with_paths(false);
     if prompt.trim_start().starts_with('/') {
-        format!("Instrução:\n{prompt}")
+        format!("{NOT_COMMAND}{prompt}")
     } else {
         prompt
     }

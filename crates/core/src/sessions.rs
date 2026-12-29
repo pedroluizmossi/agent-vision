@@ -242,8 +242,10 @@ impl Roots {
     fn has_claude_dir(&self, name: &str) -> bool {
         let fold = |s: &str| if cfg!(windows) { s.to_ascii_lowercase() } else { s.to_owned() };
         let name = fold(name);
+        // A CLI troca cada unidade UTF-16: um emoji vira dois `-`.
+        let dashed = |c: char| std::iter::repeat_n(if c.is_ascii_alphanumeric() { c } else { '-' }, c.len_utf16());
         self.0.iter().any(|root| {
-            let encoded: String = fold(root).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+            let encoded: String = fold(root).chars().flat_map(dashed).collect();
             let matches = |prefix: &str| name == prefix || name.strip_prefix(prefix).is_some_and(|rest| rest.starts_with('-'));
             if matches(&encoded) {
                 return true;
@@ -472,7 +474,37 @@ fn read_session(
     if session.title.is_none() {
         session.title = index.get(&session.id).and_then(|labels| labels.title.clone());
     }
+    if agent == Agent::ClaudeCode && let Some(name) = claude_title(path, id) {
+        session.title = Some(name);
+    }
     Ok(Some(session))
+}
+
+/// Quanto do fim do arquivo é lido atrás do nome da sessão.
+const TITLE_TAIL_BYTES: u64 = 64 * 1024;
+
+/// O nome da sessão no Claude Code: o que o usuário deu (`custom-title`) ou, sem ele, o que a CLI gerou (`ai-title`).
+fn claude_title(path: &Path, id: &str) -> Option<String> {
+    const MARK: &[u8] = b"-title\"";
+    let (mut custom, mut generated) = (None, None);
+    for line in read_tail(path, TITLE_TAIL_BYTES).ok()?.split(|b| *b == b'\n').rev() {
+        if !line.windows(MARK.len()).any(|part| part == MARK) {
+            continue;
+        }
+        let Ok(row) = serde_json::from_slice::<Value>(line) else { continue };
+        if row["sessionId"] != id {
+            continue;
+        }
+        match row["type"].as_str() {
+            Some("custom-title") => custom = row["customTitle"].as_str().and_then(preview),
+            Some("ai-title") if generated.is_none() => generated = row["aiTitle"].as_str().and_then(preview),
+            _ => {}
+        }
+        if custom.is_some() {
+            break;
+        }
+    }
+    custom.or(generated)
 }
 
 fn collect_sessions(claude: &[PathBuf], codex: &Path, omp: &Path, agy: &Path, roots: &Roots) -> (SessionList, SessionPaths) {
@@ -1147,22 +1179,14 @@ fn codex_rollout(id: &str) -> impl Fn(&str) -> bool {
 /// Quanto do fim da sessão do Codex é lido para achar os limites mais recentes.
 const LIMITS_TAIL_BYTES: u64 = 512 * 1024;
 
-/// Limites, plano e modelo mais recentes da sessão `thread_id` do Codex. Procura nas pastas dos dias `days`
-/// (`AAAA/MM/DD`) e, se ela não está ali (uma sessão antiga que foi continuada), em todas. Lê o fim do arquivo, e mais dele
-/// só enquanto não acha o modelo: o Codex o escreve no começo do turno, e um turno longo passa da primeira leitura.
-pub fn codex_turn(codex_home: &Path, thread_id: &str, days: &[String]) -> Option<crate::adapters::TurnExtras> {
+/// Limites, plano e modelo mais recentes da sessão `thread_id` do Codex, do arquivo mais novo dela: voltar a conversa abre
+/// outro, em qualquer dia. Lê o fim do arquivo, e mais dele só enquanto não acha o modelo: o Codex o escreve no começo do
+/// turno, e um turno longo passa da primeira leitura.
+pub fn codex_turn(codex_home: &Path, thread_id: &str) -> Option<crate::adapters::TurnExtras> {
     if thread_id.is_empty() || thread_id.contains(['/', '\\', '.']) {
         return None;
     }
-    let is_rollout = codex_rollout(thread_id);
-    let sessions = codex_home.join("sessions");
-    let path = days
-        .iter()
-        .filter_map(|day| fs::read_dir(sessions.join(day)).ok())
-        .flat_map(|entries| entries.flatten().map(|e| e.path()))
-        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(&is_rollout))
-        .max_by(|a, b| a.file_name().cmp(&b.file_name()))
-        .or_else(|| find_file(&sessions, 3, &is_rollout))?;
+    let path = find_file(&codex_home.join("sessions"), 3, &codex_rollout(thread_id))?;
     let len = fs::metadata(&path).ok()?.len();
     let mut max = LIMITS_TAIL_BYTES;
     loop {
@@ -1564,7 +1588,8 @@ pub struct SessionPlace {
 /// tudo de novo.
 pub struct SessionReader {
     homes: SharedHomes,
-    paths: Mutex<SessionPaths>,
+    /// Os arquivos da última leitura, com os projetos dela.
+    paths: Mutex<(Vec<String>, SessionPaths)>,
     desktop_dir: Option<PathBuf>,
     desktop: Mutex<desktop::Cache>,
 }
@@ -1594,10 +1619,10 @@ impl SessionReader {
         let Some(homes) = &self.homes() else {
             return SessionList::default();
         };
-        let roots = Roots::new(projects);
+        let roots = Roots::new(projects.clone());
         let (mut list, paths) = collect_sessions(&homes.claude, &homes.codex, &homes.omp, &homes.agy, &roots);
         self.label_sessions(&mut list.sessions, &roots.0);
-        *self.paths.lock().unwrap_or_else(|e| e.into_inner()) = paths;
+        *self.paths.lock().unwrap_or_else(|e| e.into_inner()) = (projects, paths);
         list
     }
 
@@ -1625,7 +1650,7 @@ impl SessionReader {
         let Some(homes) = self.homes().filter(|_| !terms.is_empty() && limit > 0) else {
             return Vec::new();
         };
-        let roots = Roots::new(projects);
+        let roots = Roots::new(projects.clone());
         let (mut list, paths) = collect_sessions(&homes.claude, &homes.codex, &homes.omp, &homes.agy, &roots);
         self.label_sessions(&mut list.sessions, &roots.0);
         let deadline = Instant::now() + SEARCH_TIME_LIMIT;
@@ -1639,20 +1664,24 @@ impl SessionReader {
                 hits.push(SessionHit { session, snippets });
             }
         }
-        *self.paths.lock().unwrap_or_else(|e| e.into_inner()) = paths;
+        *self.paths.lock().unwrap_or_else(|e| e.into_inner()) = (projects, paths);
         hits
     }
 
     /// Conversa de uma sessão; `None` se ela não estiver (mais) num projeto cadastrado.
     pub fn conversation(&self, projects: Vec<String>, agent: Agent, id: &str) -> io::Result<Option<Vec<ConversationEvent>>> {
         let key = (agent, id.to_owned());
-        let known = self.paths.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned();
+        let known = {
+            let paths = self.paths.lock().unwrap_or_else(|e| e.into_inner());
+            // Lida com um projeto que não vale mais, a lista antiga não serve.
+            paths.1.get(&key).filter(|_| paths.0.iter().all(|p| projects.contains(p))).cloned()
+        };
         // Sessão que a última lista não viu (nova, ou o daemon acabou de subir): relê.
         let path = match known {
             Some(path) if path.exists() => Some(path),
             _ => {
                 self.list(projects);
-                self.paths.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned()
+                self.paths.lock().unwrap_or_else(|e| e.into_inner()).1.get(&key).cloned()
             }
         };
         match path {
@@ -1719,6 +1748,9 @@ pub fn session_folders(homes: &Homes, skip: &[String], home: Option<&Path>, limi
         if let Some(cwd) = head_cwd(&path, Agent::Omp) {
             add(&cwd, Agent::Omp, at);
         }
+    }
+    for (cwd, at) in agy::folders(&homes.agy) {
+        add(&cwd, Agent::Agy, at);
     }
 
     let home = home.map(|h| h.to_string_lossy().into_owned());
@@ -1897,10 +1929,21 @@ mod folder_tests {
             format!("{{\"type\":\"title\",\"title\":\"oi\"}}\n{{\"type\":\"session\",\"id\":\"id1\",\"cwd\":{}}}", j(&outra)),
         ).unwrap();
 
+        // O Antigravity guarda as pastas num banco. A do MCP da tarefa é do daemon.
+        let (so_agy, mcp) = (dir("so-agy"), dir("agy-mcp"));
+        fs::create_dir_all(&homes.agy).unwrap();
+        let conn = rusqlite::Connection::open(homes.agy.join("conversation_summaries.db")).unwrap();
+        conn.execute_batch("CREATE TABLE conversation_summaries (conversation_id text, workspace_uris text, last_modified_time datetime)").unwrap();
+        let uri = |path: &str| if path.starts_with('/') { format!("file://{path}") } else { format!("file:///{}", path.replace('\\', "/")) };
+        let uris = serde_json::to_string(&[uri(&so_agy), uri(&mcp)]).unwrap();
+        conn.execute("INSERT INTO conversation_summaries VALUES ('c1', ?1, '2026-12-12 16:34:22.9+00:00')", [uris]).unwrap();
+        drop(conn);
+
         let folders = session_folders(&homes, std::slice::from_ref(&cadastrado), Some(Path::new(&home)), 10);
         let paths: Vec<_> = folders.iter().map(|f| f.path.as_str()).collect();
-        assert_eq!(paths.len(), 2, "{paths:?}");
+        assert_eq!(paths.len(), 3, "{paths:?}");
         assert!(paths.contains(&app.as_str()) && paths.contains(&outra.as_str()), "{paths:?}");
+        assert_eq!(folders.iter().find(|f| f.path == so_agy).map(|f| f.agents.as_slice()), Some([Agent::Agy].as_slice()));
         let app_folder = folders.iter().find(|f| f.path == app).unwrap();
         // A subpasta do Codex entra na raiz do repositório, com a data mais nova das duas.
         assert_eq!(app_folder.agents, vec![Agent::ClaudeCode, Agent::Codex]);
@@ -2090,22 +2133,22 @@ mod tests {
                 "rate_limits": { "plan_type": "plus" } } });
             fs::write(dir.join(name), format!("{usage}\n")).unwrap();
         };
-        let read = |days: &[&str]| {
-            let turn = codex_turn(root.path(), "t1", &days.iter().map(|d| (*d).to_owned()).collect::<Vec<_>>())?;
+        let read = || {
+            let turn = codex_turn(root.path(), "t1")?;
             Some((turn.plan, turn.session_tokens.map(|t| t.input)))
         };
         // Aberta semanas antes de a tarefa a continuar.
         write("2026/10/01", "rollout-2026-10-01T08-00-00-t1.jsonl", 1000);
-        assert_eq!(read(&["2026/11/24"]), Some((Some("plus".into()), Some(1000))));
-        // Depois de voltar, o Codex grava num arquivo novo, no mesmo dia ou em outro.
+        assert_eq!(read(), Some((Some("plus".into()), Some(1000))));
+        // Depois de voltar, o Codex grava num arquivo novo, no mesmo dia ou em outro, que não precisa ser o de hoje.
         write("2026/10/01", "rollout-2026-10-01T09-00-00-t1_r2.jsonl", 3000);
-        assert_eq!(read(&["2026/10/01"]), Some((Some("plus".into()), Some(3000))));
+        assert_eq!(read(), Some((Some("plus".into()), Some(3000))));
         write("2026/11/24", "rollout-2026-11-24T09-00-00-t1_r3.jsonl", 7000);
-        assert_eq!(read(&["2026/10/01", "2026/11/24"]), Some((Some("plus".into()), Some(7000))));
+        assert_eq!(read(), Some((Some("plus".into()), Some(7000))));
         let homes = Homes { claude: vec![], codex: root.path().into(), omp: root.path().join("x"), agy: root.path().join("x") };
         assert!(session_file(&homes, Agent::Codex, "t1", None).unwrap().ends_with("rollout-2026-11-24T09-00-00-t1_r3.jsonl"));
         // O id de outra sessão, ou o do rollout, não é o desta.
-        assert!(codex_turn(root.path(), "r3", &[]).is_none() && codex_turn(root.path(), "1", &[]).is_none());
+        assert!(codex_turn(root.path(), "r3").is_none() && codex_turn(root.path(), "1").is_none());
     }
 
     #[test]
@@ -2155,8 +2198,7 @@ mod tests {
         fs::write(day.join("rollout-2026-11-24T05-15-26-t1.jsonl"), format!("{context}\n{old}\n{new}\n{{\"type\":\"event_msg\",\"payload\":{{\"type\":\"agent_message\"}}}}\n")).unwrap();
         fs::write(day.join("rollout-2026-11-24T05-15-26-outra.jsonl"), format!("{old}\n")).unwrap();
 
-        let days = vec!["2026/11/23".to_owned(), "2026/11/24".to_owned()];
-        let turn = codex_turn(&root, "t1", &days).unwrap();
+        let turn = codex_turn(&root, "t1").unwrap();
         assert_eq!(turn.plan.as_deref(), Some("plus"));
         assert_eq!(turn.model.as_deref(), Some("gpt-6.2-sol"));
         let limits = turn.limits.unwrap();
@@ -2165,8 +2207,8 @@ mod tests {
         assert_eq!(limits[0].resets_at.unwrap().timestamp(), 1795504593);
         assert_eq!(limits[1].window, "weekly");
         assert_eq!(limits[1].status, crate::model::LimitStatus::Rejected);
-        assert!(codex_turn(&root, "inexistente", &days).is_none());
-        assert!(codex_turn(&root, "../t1", &days).is_none());
+        assert!(codex_turn(&root, "inexistente").is_none());
+        assert!(codex_turn(&root, "../t1").is_none());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -2181,9 +2223,8 @@ mod tests {
         let long = format!("{output}\n").repeat(40);
         fs::write(day.join("rollout-2026-12-12T15-44-52-t1.jsonl"), format!("{}\n{}\n{long}", context("gpt-6"), context("gpt-6.3-astra"))).unwrap();
         fs::write(day.join("rollout-2026-12-12T15-44-52-t2.jsonl"), &long).unwrap();
-        let days = ["2026/12/12".to_owned()];
-        assert_eq!(codex_turn(root.path(), "t1", &days).unwrap().model.as_deref(), Some("gpt-6.3-astra"));
-        assert_eq!(codex_turn(root.path(), "t2", &days).unwrap().model, None);
+        assert_eq!(codex_turn(root.path(), "t1").unwrap().model.as_deref(), Some("gpt-6.3-astra"));
+        assert_eq!(codex_turn(root.path(), "t2").unwrap().model, None);
     }
 
     #[test]
@@ -2384,6 +2425,53 @@ mod tests {
             {"ts":"2026-11-24T00:00:01Z","type":"message","text":"Resposta OMP"}
         ]));
     }
+    /// Um leitor com as sessões do Claude Code de `/projeto`, uma por arquivo de `files` (pasta, id e linhas).
+    fn claude_reader(root: &Path, files: &[(&str, &str, String)]) -> SessionReader {
+        for (dir, id, text) in files {
+            let dir = root.join("claude/projects").join(dir);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join(format!("{id}.jsonl")), text).unwrap();
+        }
+        SessionReader::new(Some(Homes { claude: vec![root.join("claude")], codex: root.join("codex"), omp: root.join("omp"), agy: root.join("agy") }))
+    }
+
+    fn claude_line(id: &str, cwd: &str) -> String {
+        serde_json::json!({ "type": "user", "sessionId": id, "cwd": cwd, "message": { "content": "Primeiro pedido" } }).to_string() + "\n"
+    }
+
+    #[test]
+    fn sessao_do_claude_leva_o_nome_do_usuario_e_senao_o_que_a_cli_gerou() {
+        let root = tempfile::tempdir().unwrap();
+        let name = |kind: &str, key: &str, id: &str, value: Value| serde_json::json!({ "type": kind, key: value, "sessionId": id }).to_string() + "\n";
+        let ai = |id: &str, value: &str| name("ai-title", "aiTitle", id, value.into());
+        let custom = |id: &str, value: Value| name("custom-title", "customTitle", id, value);
+        let reader = claude_reader(root.path(), &[
+            ("-projeto", "dado", claude_line("dado", "/projeto") + &custom("dado", "Velho".into()) + &custom("dado", "Meu nome".into()) + &ai("dado", "Gerado")),
+            ("-projeto", "gerado", claude_line("gerado", "/projeto") + &ai("gerado", "Antes") + &ai("gerado", "Gerado") + &custom("gerado", " ".into())),
+            ("-projeto", "nenhum", claude_line("nenhum", "/projeto") + &custom("nenhum", 3.into()) + &custom("outra", "De outra".into())),
+        ]);
+        let list = reader.list(vec!["/projeto".into()]);
+        let title = |id: &str| list.sessions.iter().find(|s| s.id == id).unwrap().title.as_deref();
+        assert_eq!((title("dado"), title("gerado"), title("nenhum")), (Some("Meu nome"), Some("Gerado"), Some("Primeiro pedido")));
+    }
+
+    #[test]
+    fn sessao_numa_pasta_com_emoji_no_caminho_e_achada() {
+        let root = tempfile::tempdir().unwrap();
+        let reader = claude_reader(root.path(), &[("-casa---app-api", "c1", claude_line("c1", "/casa/🚀app/api"))]);
+        assert_eq!(reader.list(vec!["/casa/🚀app/api".into()]).sessions.len(), 1);
+    }
+
+    #[test]
+    fn conversa_de_um_projeto_removido_nao_abre_pela_lista_antiga() {
+        let root = tempfile::tempdir().unwrap();
+        let reader = claude_reader(root.path(), &[("-projeto", "c1", claude_line("c1", "/projeto"))]);
+        assert_eq!(reader.list(vec!["/projeto".into()]).sessions.len(), 1);
+        let open = |projects: &[&str]| reader.conversation(projects.iter().map(|p| (*p).to_owned()).collect(), Agent::ClaudeCode, "c1").unwrap().is_some();
+        assert!(open(&["/projeto", "/outro"]));
+        assert!(!open(&["/outro"]));
+    }
+
     #[test]
     fn busca_ignora_acentos_exige_todas_as_palavras_e_marca_os_trechos() {
         let root = std::env::temp_dir().join(format!("agent-vision-session-search-{}", std::process::id()));

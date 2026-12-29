@@ -126,7 +126,10 @@ fn candidate(origin: &str, raw: Raw) -> Option<ConnectionCandidate> {
         if let Some(var) = &raw.bearer_env {
             credential = Some(Credential { source: CredentialSource::Env { var: var.clone() }, target: CredentialTarget::Bearer });
         }
-        for (header, value, var) in headers.chain(env_headers) {
+        // A conexão leva uma credencial só: os cabeçalhos que parecem segredo escolhem antes dos comuns.
+        let mut headers: Vec<_> = headers.chain(env_headers).collect();
+        headers.sort_by_key(|(header, ..)| !looks_secret(header));
+        for (header, value, var) in headers {
             let authorization = header.eq_ignore_ascii_case("authorization");
             let (value, bearer) = match value.trim().split_once(' ') {
                 Some((scheme, rest)) if authorization && scheme.eq_ignore_ascii_case("bearer") => (rest.trim().to_owned(), true),
@@ -431,6 +434,17 @@ mod tests {
         assert!(fixo.connection.credential.is_none());
         assert_eq!(fixo.warnings.len(), 2);
         assert_eq!(by("Nome Estranho!").connection.name, "nome-estranho-");
+    }
+
+    #[test]
+    fn cabecalho_de_segredo_fica_com_a_credencial_antes_de_um_comum() {
+        let servers = json!({ "s": { "type": "http", "url": "https://s.com/mcp", "headers": { "X-Account-Id": "${ACCOUNT}", "X-Api-Key": "${API}" } } });
+        let found = from_mcp_servers("claude", &servers);
+        assert_eq!(
+            found[0].connection.credential,
+            Some(Credential { source: CredentialSource::Env { var: "API".into() }, target: CredentialTarget::Header { name: "X-Api-Key".into() } })
+        );
+        assert!(found[0].warnings.iter().any(|w| w.contains("X-Account-Id")));
     }
 
     #[test]

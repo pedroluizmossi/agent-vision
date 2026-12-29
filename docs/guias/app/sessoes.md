@@ -34,6 +34,8 @@ conversa de projeto, escolha **Work locally** no Claude e use uma pasta cadastra
 A seção **Sessões** da lateral lista as sessões dos projetos cadastrados (ver
 [App desktop](README.md#projetos)).
 
+- Uma sessão do Claude Code aparece com o nome que você deu a ela na CLI ou, sem ele, com o título que a CLI
+  gerou. Sem nenhum dos dois, vale o começo do primeiro pedido.
 - Em **Configurações → Lateral → Sessões locais na lateral**, dá para esconder as sessões sem uso há
   mais de 7, 30 ou 90 dias. A sessão aberta continua visível e a busca ainda encontra as escondidas.
 - As sessões das próprias tarefas do av (e as sessões filhas delas) não aparecem em **Sessões**, porque a

@@ -825,9 +825,10 @@ fn handback_message(agent: AgentKind, r: &StoredEvent, reads: &[StoredEvent]) ->
     }
 }
 
-/// Rótulo de uma tarefa do av para a árvore: a primeira linha do pedido.
+/// Rótulo de uma tarefa do av para a árvore: o nome que o usuário deu ou a primeira linha do pedido.
 fn task_label(task: &Task) -> String {
-    let line = task.spec.prompt.lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim();
+    let name = task.title.as_deref().filter(|name| !name.trim().is_empty());
+    let line = name.unwrap_or(&task.spec.prompt).lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim();
     let mut label: String = line.chars().take(120).collect();
     if line.chars().count() > 120 {
         label.push('…');

@@ -338,7 +338,7 @@ pub fn claude_price_in(omp_models: &[ModelInfo], model: &str) -> Option<ModelPri
 /// 28/11/2026, para quando o Oh My Pi não lista o provedor `anthropic` (sem ele instalado ou com o login
 /// da Anthropic expirado, o `omp models` só traz provedores com credencial). Entrada, entrada lida do
 /// cache, gravação no cache por 5 minutos e saída por milhão de tokens. O Haiku 5.5 usa o preço de
-/// prompts até 100 mil tokens.
+/// prompts até 100 mil tokens. O Opus 5.6 e o Sonnet 5.6 são de 10/12/2026.
 const ANTHROPIC_PRICES: &[(&str, f64, f64, f64, f64)] = &[
     ("claude-fable-5-2", 8.00, 0.20, 10.00, 40.00),
     ("claude-mythos-5-2", 8.00, 0.20, 10.00, 40.00),
@@ -346,6 +346,7 @@ const ANTHROPIC_PRICES: &[(&str, f64, f64, f64, f64)] = &[
     ("claude-mythos-5-1", 10.00, 0.25, 12.50, 50.00),
     ("claude-fable-5", 10.00, 1.00, 12.50, 50.00),
     ("claude-mythos-5", 10.00, 1.00, 12.50, 50.00),
+    ("claude-opus-5-6", 4.00, 0.20, 5.00, 20.00),
     ("claude-opus-5-5", 4.00, 0.20, 5.00, 20.00),
     ("claude-opus-5", 5.00, 0.50, 6.25, 25.00),
     ("claude-opus-4-8", 5.00, 0.50, 6.25, 25.00),
@@ -354,6 +355,7 @@ const ANTHROPIC_PRICES: &[(&str, f64, f64, f64, f64)] = &[
     ("claude-opus-4-5", 5.00, 0.50, 6.25, 25.00),
     ("claude-opus-4-1", 15.00, 1.50, 18.75, 75.00),
     ("claude-opus-4", 15.00, 1.50, 18.75, 75.00),
+    ("claude-sonnet-5-6", 2.00, 0.10, 2.50, 10.00),
     ("claude-sonnet-5-5", 2.00, 0.10, 2.50, 10.00),
     ("claude-sonnet-5", 2.00, 0.20, 2.50, 10.00),
     ("claude-sonnet-4-6", 3.00, 0.30, 3.75, 15.00),
@@ -447,6 +449,8 @@ mod tests {
         let opus = ModelPrice { input: 4.0, output: 20.0, cached: Some(0.2), cache_write: Some(5.0) };
         assert_eq!(builtin_anthropic_price("claude-opus-5-5"), Some(opus));
         assert_eq!(builtin_anthropic_price("claude-opus-5-5[1m]"), Some(opus));
+        assert_eq!(builtin_anthropic_price("claude-opus-5-6"), Some(opus));
+        assert_eq!(builtin_anthropic_price("claude-sonnet-5-6"), builtin_anthropic_price("claude-sonnet-5-5"));
         assert_eq!(builtin_anthropic_price("claude-haiku-4-5-20251001").map(|p| p.input), Some(1.0));
         // `claude-opus-4` não pode casar com `claude-opus-4-8` nem o contrário.
         assert_eq!(builtin_anthropic_price("claude-opus-4").map(|p| p.input), Some(15.0));

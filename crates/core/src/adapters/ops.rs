@@ -278,7 +278,12 @@ fn by_text(list: &Value, target: &Target, key: &str) -> Option<Value> {
     let list = list.as_array()?;
     // A CLI guarda o texto com o que o daemon pôs em volta (os anexos no fim).
     let wanted = target.text.trim();
-    let found: Vec<usize> = (0..list.len()).filter(|i| list[*i]["text"].as_str().is_some_and(|t| t.trim() == wanted || (!wanted.is_empty() && t.trim().starts_with(wanted)))).collect();
+    let sent = |t: &str| {
+        let t = t.trim();
+        let t = t.strip_prefix(super::omp::NOT_COMMAND).filter(|_| wanted.starts_with('/')).unwrap_or(t);
+        t == wanted || (!wanted.is_empty() && t.starts_with(wanted))
+    };
+    let found: Vec<usize> = (0..list.len()).filter(|i| list[*i]["text"].as_str().is_some_and(sent)).collect();
     let at = match found.as_slice() {
         [] => return None,
         [one] => *one,
@@ -431,6 +436,18 @@ mod tests {
         assert_eq!(at("outra", 9), Some(json!("b")));
         assert_eq!(at("oi", 3), None);
         assert_eq!(at("nunca", 0), None);
+    }
+
+    #[test]
+    fn mensagem_que_comeca_com_barra_e_achada_no_oh_my_pi() {
+        let turn = |prompt: &str| {
+            let spec: crate::model::TaskSpec = serde_json::from_value(json!({ "agent": "omp", "prompt": prompt, "cwd": "/tmp" })).unwrap();
+            let line: Value = serde_json::from_str(&crate::adapters::omp::live_steer(&crate::adapters::Turn::first(&spec), "m")).unwrap();
+            line["message"].clone()
+        };
+        let user = |id: &str, parent: &str, text: Value| json!({ "type": "message", "id": id, "parentId": parent, "message": { "role": "user", "content": text } });
+        let list = json!({ "leafId": "b", "entries": [user("a", "raiz", turn("oi")), user("b", "a", turn("/src/a.rs está quebrado"))] });
+        assert_eq!(locate(AgentKind::Omp, &list, &target(None, "/src/a.rs está quebrado", 0)), Some(json!("a")));
     }
 
     #[test]
