@@ -123,6 +123,74 @@ async fn falha_pergunta_cancelamento_e_alvo_apagado_tambem_avisam() {
     assert_eq!((last[0].outcome, last[0].status, last[0].title.as_str()), (WatchOutcome::Deleted, None, "some"));
 }
 
+/// Uma mensagem do próprio usuário, como o app a manda com o token mestre.
+fn mine() -> av_core::MessageOptions {
+    av_core::MessageOptions { from_user: true, ..Default::default() }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cada_turno_guarda_se_foi_o_usuario_que_pediu() {
+    let s = Scene::new();
+    let _loop = run(&s.mgr);
+    let user = SubmitOptions { from_user: true, ..Default::default() };
+    let asked = |id| s.mgr.get_task(id).unwrap().asked_by_user;
+    let allowed = |id| s.mgr.check_adds_services(id).is_ok();
+    ["a", "b", "c", "plugin", "volta"].iter().for_each(|name| s.go(name));
+
+    // Sem dizer nada (agendamento, bot, plugin, token de API), não foi ele: o padrão é não.
+    let other = s.mgr.submit(s.spec("b")).unwrap();
+    assert!(!other.asked_by_user && !allowed(other.id));
+    s.at(other.id, 1, TaskStatus::Completed).await;
+    let a = s.mgr.submit_with(s.spec("a"), user.clone()).unwrap().0;
+    assert!(a.asked_by_user && allowed(a.id));
+    s.at(a.id, 1, TaskStatus::Completed).await;
+    assert!(asked(a.id), "o fim do turno não muda de quem foi o pedido");
+
+    // O aviso automático abre um turno que ele não pediu; a mensagem dele o libera de novo, e a de um plugin não.
+    s.mgr.watch_service(a.id, Uuid::nil(), "API", None).unwrap();
+    s.mgr.service_fell(Uuid::nil(), 1);
+    s.mgr.notify_services_changed();
+    s.at(a.id, 2, TaskStatus::Completed).await;
+    assert!(!asked(a.id));
+    let refused = s.mgr.check_adds_services(a.id).unwrap_err().to_string();
+    assert!(refused.contains("service_propose"), "{refused}");
+    s.mgr.send_message_with(a.id, "volta".into(), mine()).unwrap();
+    assert!(allowed(a.id));
+    s.at(a.id, 3, TaskStatus::Completed).await;
+    s.mgr.send_message(a.id, "plugin".into()).unwrap();
+    assert!(!asked(a.id));
+    s.at(a.id, 4, TaskStatus::Completed).await;
+
+    // O reenvio repete o primeiro pedido: é dele só se aquele era, e se é ele quem reenvia.
+    let retry = |id, from_user| s.mgr.retry_with(id, BTreeMap::new(), from_user).unwrap().asked_by_user;
+    let c = s.mgr.submit_with(s.spec("c"), user.clone()).unwrap().0;
+    s.at(c.id, 1, TaskStatus::Completed).await;
+    assert!(retry(c.id, true) && !retry(c.id, false) && !retry(other.id, true));
+    s.mgr.send_message_with(other.id, "volta".into(), mine()).unwrap();
+    s.at(other.id, 2, TaskStatus::Completed).await;
+    assert!(asked(other.id) && !retry(other.id, true), "a mensagem dele não torna dele o pedido do começo");
+
+    // Com hora marcada, ele não está por perto quando ela roda.
+    let later = TaskSpec { start_at: Some(chrono::Utc::now() + chrono::Duration::days(1)), ..s.spec("d") };
+    assert!(!s.mgr.submit_with(later, user).unwrap().0.asked_by_user);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_fila_guarda_de_quem_e_cada_mensagem() {
+    let s = Scene::new();
+    let a = s.mgr.submit(s.spec("a")).unwrap();
+    s.at(a.id, 1, TaskStatus::Running).await;
+    s.mgr.queue_message_opts(a.id, "minha".into(), mine()).unwrap();
+    s.mgr.queue_message(a.id, "alheia".into(), Vec::new()).unwrap();
+    assert!(!s.mgr.get_task(a.id).unwrap().asked_by_user, "na fila, ela ainda não é o que o agent responde");
+    s.go("a");
+    assert!(s.at(a.id, 2, TaskStatus::Running).await.asked_by_user);
+    s.go("minha");
+    assert!(!s.at(a.id, 3, TaskStatus::Running).await.asked_by_user);
+    s.go("alheia");
+    s.at(a.id, 3, TaskStatus::Completed).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn o_alvo_que_ja_parou_responde_na_hora_sem_abrir_turno() {
     let s = Scene::new();

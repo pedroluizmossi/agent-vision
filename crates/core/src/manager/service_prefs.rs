@@ -8,6 +8,8 @@
 //! - Só o token mestre grava: `create` deixa uma conversa gravar um comando que roda fora de sandbox. Não mora em
 //!   `ProjectDefaults`: tokens `projects:write`, plugins e bundles mexem ali.
 //! - Toda gravação publica [`BusMessage::ServicesChanged`]: o app grava a escolha inteira, e uma cópia velha apagaria a mudança.
+//! - **Só cadastra o que o usuário pediu** ([`Task::asked_by_user`]): num turno aberto por agendamento, plugin, token de API ou aviso
+//!   do daemon, a conversa propõe. O padrão da marca é não, e uma origem nova já nasce sem poder.
 //! - É lido a cada chamada. O serviço apagado e o projeto removido saem da leitura.
 
 use std::collections::BTreeMap;
@@ -74,8 +76,9 @@ impl Manager {
         Ok(())
     }
 
-    /// A conversa recebe `service_add`: a que o usuário abriu e em que ele fala. Subtarefa, revisão, passo de workflow, bot e
-    /// tarefa pedida por um terminal ou plugin leem texto de fora sem ele por perto, e só propõem.
+    /// A conversa recebe `service_add`: aquela em que o usuário pode falar. Subtarefa, revisão, passo de workflow, bot e tarefa
+    /// pedida por um terminal nunca. Receber não basta: cada cadastro confere o turno ([`Manager::check_adds_services`]), porque a
+    /// lista de ferramentas da CLI fica aberta entre os turnos.
     pub fn adds_services(&self, task: &Task) -> bool {
         task.parent_id.is_none()
             && task.spec.review_of.is_none()
@@ -83,6 +86,22 @@ impl Manager {
             && task.terminal.is_none()
             && !["bot.id", super::workflows::META_RUN].iter().any(|key| task.meta.contains_key(*key))
             && !self.awaiting_plan(task)
+    }
+
+    /// Confere, na hora do cadastro, que a conversa pode e que o usuário pediu o que o agent está respondendo.
+    pub fn check_adds_services(&self, task: Uuid) -> Result<()> {
+        let task = self.get_task(task)?;
+        if !self.adds_services(&task) {
+            return Err(ManagerError::Invalid("só a conversa que fala com o usuário cadastra: proponha com `service_propose`".into()));
+        }
+        if !task.asked_by_user {
+            return Err(ManagerError::Invalid(
+                "o usuário não pediu o que você está respondendo agora (veio de um agendamento, de um plugin, de um token de API ou de um \
+                 aviso automático): proponha com `service_propose`, e ele salva"
+                    .into(),
+            ));
+        }
+        Ok(())
     }
 
     /// O projeto que `wanted` nomeia: o nome, o começo do id ou uma pasta dentro dele.

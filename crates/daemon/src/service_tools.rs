@@ -9,7 +9,8 @@
 //!   projeto (`ServicePrefs.shown`), e com `all` mostra todos: a escolha organiza, não impede.
 //! - **`service_add` cadastra um serviço novo, e nada mais.** Mudar ou apagar um que existe segue com o usuário: o comando
 //!   pode ser um que ele já roda, com credencial do cofre. Só na conversa que fala com o usuário
-//!   ([`ServicesSource::add_off`]) e com `ServicePrefs.create`; quem não pode cadastrar propõe.
+//!   ([`ServicesSource::add_off`]), num turno que ele pediu (`Manager::check_adds_services`, conferido a cada chamada) e com
+//!   `ServicePrefs.create`; quem não pode cadastrar propõe.
 //! - `service_propose` só confere o rascunho pelas regras do cadastro (`Manager::normalize_service_input`) e o
 //!   devolve normalizado em JSON; nada é salvo nem executado. O app lê esse resultado na conversa e abre o diálogo
 //!   preenchido, e é o usuário que salva. Num serviço existente (mesmo nome), o que o agent não mandou fica como
@@ -364,7 +365,12 @@ impl ServicesSource {
         let other = self.other(arguments).await?;
         let (input, _) = draft(arguments, name.to_owned(), None)?;
         let (home, target) = (self.project, other.as_ref().map_or(self.project, |p| p.id));
+        let caller = self.caller;
         let service = blocking(&self.manager, move |m| {
+            // Na sessão do terminal não há turno: quem aprova é a CLI do usuário.
+            if let Some(caller) = caller {
+                m.check_adds_services(caller)?;
+            }
             // Lido agora, e não na abertura da conversa: desligar vale na hora.
             if !m.service_prefs()?.get(&home).is_none_or(|p| p.create) {
                 return Err(av_core::ManagerError::Invalid(
@@ -768,7 +774,17 @@ mod tests {
         let s = setup();
         let (_dir, _, there) = other_project(&s, "Outro").await;
         s.manager.set_service_prefs(s.project, av_core::ServicePrefs { shown: Some(vec![]), create: true }).unwrap();
-        let tools = source(&s, Some(Uuid::new_v4()), None);
+        let spec = json!({ "agent": "claude_code", "prompt": "x", "cwd": s.manager.project_path(s.project).unwrap() });
+        let submit = |from_user| {
+            let options = av_core::SubmitOptions { from_user, ..Default::default() };
+            s.manager.submit_with(serde_json::from_value(spec.clone()).unwrap(), options).unwrap().0.id
+        };
+        // A ferramenta aparece, porque a lista da CLI fica aberta entre os turnos, mas o turno que o usuário não pediu só propõe.
+        let unasked = source(&s, Some(submit(false)), None);
+        let (refused, is_error) = call(&unasked, "service_add", json!({ "name": "Web", "command": "x" })).await;
+        assert!(is_error && refused.contains("service_propose"), "{refused}");
+        assert_eq!(s.manager.services(None).unwrap().len(), 1);
+        let tools = source(&s, Some(submit(true)), None);
         let input = json!({ "name": "Web", "command": "pnpm dev", "project": "outro", "env_file": ".env.arq", "prepare": "pnpm install" });
         let (added, is_error) = call(&tools, "service_add", input.clone()).await;
         assert!(!is_error, "{added}");

@@ -40,7 +40,7 @@ pub(super) async fn retry_task(State(s): State<AppState>, caller: Caller, Path(i
         return Err(denied.into());
     }
     let extra = origin_meta(&caller).into_iter().collect();
-    let task = s.manager.retry_with(id, extra)?;
+    let task = s.manager.retry_with(id, extra, caller.is_master())?;
     Ok((StatusCode::CREATED, Json(task)).into_response())
 }
 
@@ -106,11 +106,12 @@ pub(super) async fn send_message(
         None
     };
     let note = taken.as_ref().map(Taken::note);
+    let from_user = caller.is_master();
     let mut task = if body.queue {
-        let options = av_core::MessageOptions { attachments, effort: body.effort, enter_turn: body.enter_turn, note, ..Default::default() };
+        let options = av_core::MessageOptions { attachments, effort: body.effort, enter_turn: body.enter_turn, note, from_user, ..Default::default() };
         s.manager.queue_message_opts(id, body.text, options)?
     } else {
-        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note };
+        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note, from_user };
         s.manager.send_message_with(id, body.text, options)?
     };
     match taken {
@@ -169,8 +170,8 @@ pub(super) async fn rewind_task(State(s): State<AppState>, Path((id, seq)): Path
 }
 
 /// Uma tarefa nova com uma cópia da conversa.
-pub(super) async fn fork_task(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<TextBody>) -> ApiResult {
-    Ok((StatusCode::CREATED, Json(s.manager.fork_task(id, body.text).await?)).into_response())
+pub(super) async fn fork_task(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>, Json(body): Json<TextBody>) -> ApiResult {
+    Ok((StatusCode::CREATED, Json(s.manager.fork_task_with(id, body.text, caller.is_master()).await?)).into_response())
 }
 
 /// A decisão sobre um pedido de permissão.
@@ -238,7 +239,7 @@ pub(super) async fn answer_question(
         let taken = pending.take(id);
         let note = taken.as_ref().map(Taken::note);
         let attachments = m.resolve_attachments(id, &body.attachments)?;
-        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note };
+        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note, from_user: true };
         let task = m.answer_question_with(id, number, &body.answer, options)?;
         match taken {
             Some(taken) => taken.sent(&task.queue),

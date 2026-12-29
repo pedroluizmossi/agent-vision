@@ -119,3 +119,54 @@ async fn plugin_tem_teto_de_autonomia_pasta_de_projeto_e_meta_no_namespace() {
     recusa(&api("POST", format!("/api/templates/{}/run", modelo.id), json!({})).await, "autonomia até read_only");
     assert_eq!(manager.list_tasks(100, None, &TaskFilter::default()).unwrap().len(), antes);
 }
+
+/// Só o token mestre fala pelo usuário: é o que libera o cadastro de serviços pela conversa (ADR 0082).
+#[tokio::test]
+async fn so_o_token_mestre_marca_o_pedido_como_do_usuario() {
+    use crate::plugins::bridge;
+    use tower::ServiceExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let projeto = tmp.path().canonicalize().unwrap();
+    let claude = av_fake_cli::sh(&projeto.join("claude"), "sleep 30");
+    let manager = av_core::Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(av_core::AgentKind::ClaudeCode, claude)].into()).unwrap();
+    manager.add_project(projeto.to_str().unwrap(), None).unwrap();
+    let app = crate::router(manager.clone(), &crate::Config::for_tests());
+    let http = |token: String, path: String, body: serde_json::Value| {
+        let req = axum::http::Request::post(path)
+            .header("host", "127.0.0.1:7317")
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {token}"))
+            .body(axum::body::Body::from(body.to_string()))
+            .unwrap();
+        let app = app.clone();
+        async move {
+            let body = app.oneshot(req).await.unwrap().into_body();
+            serde_json::from_slice::<serde_json::Value>(&axum::body::to_bytes(body, usize::MAX).await.unwrap()).unwrap()
+        }
+    };
+    let plugin = |path: String, body: serde_json::Value| {
+        let caller = Caller::Plugin { id: "fluxo".into(), scopes: vec!["tasks:write".into()], max_autonomy: av_core::Autonomy::Full };
+        let params = json!({ "method": "POST", "path": path, "body": body });
+        let app = app.clone();
+        async move { bridge::call(app, caller, params, bridge::Limits::default()).await.unwrap()["body"].clone() }
+    };
+    let master = crate::TEST_TOKEN.to_owned();
+    let created = http(master.clone(), "/api/tokens".into(), json!({ "name": "ci", "scopes": ["tasks:write"] })).await;
+    let external = created["token"].as_str().unwrap().to_owned();
+
+    let spec = json!({ "agent": "claude_code", "prompt": "x", "cwd": projeto, "autonomy": "full" });
+    let mine = http(master.clone(), "/api/tasks".into(), spec.clone()).await;
+    assert_eq!(mine["asked_by_user"], true, "{mine}");
+    for other in [http(external.clone(), "/api/tasks".into(), spec.clone()).await, plugin("/api/tasks".into(), spec).await] {
+        assert!(other["id"].is_string() && other["asked_by_user"].is_null(), "{other}");
+    }
+    // Na conversa do usuário, a mensagem de fora continua sendo de fora.
+    let path = format!("/api/tasks/{}/messages", mine["id"].as_str().unwrap());
+    let message = json!({ "text": "oi", "queue": true });
+    http(master, path.clone(), message.clone()).await;
+    http(external, path.clone(), message.clone()).await;
+    let task = plugin(path, message).await;
+    let from: Vec<bool> = task["queue"].as_array().unwrap().iter().map(|q| q["from_user"] == true).collect();
+    assert_eq!(from, [true, false, false], "{task}");
+    manager.cancel_all(None).unwrap();
+}

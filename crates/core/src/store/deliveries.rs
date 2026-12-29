@@ -89,6 +89,8 @@ pub(crate) struct TurnStart {
     pub watches: Vec<Uuid>,
     /// Uma mensagem do usuário abriu o turno.
     pub by_user: bool,
+    /// E quem a escreveu foi o usuário, não um plugin nem um token de API ([`Task::asked_by_user`]).
+    pub asked_by_user: bool,
     /// Dependências liberadas que esta coordenadora vai tratar.
     pub targets: Vec<Uuid>,
 }
@@ -175,6 +177,7 @@ impl Store {
         // A pergunta era do turno anterior; este pode ser a resposta.
         let answering = task.asking;
         task.asking = false;
+        task.asked_by_user = start.asked_by_user;
         upsert_task(&tx, task)?;
         // Um turno novo: o cancelamento do anterior não é o fim deste.
         tx.execute(

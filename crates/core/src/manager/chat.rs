@@ -24,6 +24,9 @@
 //!   `Runner` antes do evento ir ao banco ([`Manager::keep_tool_images`]): nome `<32 hex do SHA-256>-ferramenta.<ext>`,
 //!   tipo pela assinatura dos bytes, até [`MAX_ATTACHMENT_BYTES`]. O banco e o app só veem o nome, e o app as busca
 //!   pela mesma rota dos anexos.
+//! - **De quem é o pedido** ([`Task::asked_by_user`], ADR 0082): cada turno guarda se o usuário o abriu, e o padrão é não. A
+//!   mensagem de fora que entra num turno do usuário tira a marca antes de o modelo a ler; a do usuário que entra num turno de
+//!   fora não a põe, porque o que veio antes continua ali.
 //! - Autonomia, modelo e esforço mudados numa mensagem ficam no `spec` e valem do turno em diante. Na fila vai só o
 //!   esforço (`QueuedMessage::effort`), que vale quando a mensagem sai.
 //!   Numa subtarefa a autonomia nunca passa da do pai (`Manager::delegate`).
@@ -97,6 +100,8 @@ pub struct MessageOptions {
     pub enter_turn: bool,
     /// O que o daemon junta depois do texto, à vista na conversa: o resultado dos comandos que o usuário executou (ADR 0068).
     pub note: Option<String>,
+    /// O usuário a escreveu, com o token mestre ([`Task::asked_by_user`]). O padrão é não.
+    pub from_user: bool,
 }
 
 impl MessageOptions {
@@ -112,7 +117,7 @@ impl MessageOptions {
 
 impl From<&QueuedMessage> for MessageOptions {
     fn from(item: &QueuedMessage) -> Self {
-        Self { attachments: item.attachments.clone(), effort: item.effort.clone(), ..Self::default() }
+        Self { attachments: item.attachments.clone(), effort: item.effort.clone(), from_user: item.from_user, ..Self::default() }
     }
 }
 
@@ -588,7 +593,7 @@ impl Manager {
             rules_dir: None,
         };
         let start = match origin {
-            TurnOrigin::User => TurnStart { by_user: true, ..TurnStart::default() },
+            TurnOrigin::User => TurnStart { by_user: true, asked_by_user: options.from_user, ..TurnStart::default() },
             TurnOrigin::Panel(_) => TurnStart::default(),
             TurnOrigin::Watches(items) => TurnStart { watches: items.iter().map(|i| i.watch).collect(), ..TurnStart::default() },
             TurnOrigin::Coordination(targets) => TurnStart {
@@ -698,16 +703,16 @@ impl Manager {
     }
 
     pub(super) fn queue_locked(&self, id: Uuid, text: String, options: MessageOptions) -> Result<Task> {
-        let MessageOptions { attachments, effort, enter_turn, .. } = options;
+        let MessageOptions { attachments, effort, enter_turn, from_user, .. } = options;
         validate_message(&text, &attachments)?;
         let effort = clean_effort(effort)?;
         let task = self.get_task(id)?;
         let busy = !task.status.is_idle() || self.engaged(id);
         if !busy && task.queue.is_empty() {
-            return self.send_locked(id, text, MessageOptions { attachments, effort, ..Default::default() }, TurnOrigin::User);
+            return self.send_locked(id, text, MessageOptions { attachments, effort, from_user, ..Default::default() }, TurnOrigin::User);
         }
         let at_turn_end = enter_turn && task.status == TaskStatus::Running && !self.live_open_for(id);
-        let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, effort, created_at: Utc::now(), at_turn_end, enter_turn };
+        let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, effort, from_user, created_at: Utc::now(), at_turn_end, enter_turn };
         let (task, _) = self
             .inner
             .store
@@ -742,6 +747,17 @@ impl Manager {
         }
         self.remove_queued(id, first.id);
         Some(first)
+    }
+
+    /// Guarda se o usuário pediu o que o agent está respondendo ([`Task::asked_by_user`]). `false`: não deu para gravar.
+    pub(super) fn set_asked_by_user(&self, id: Uuid, asked: bool) -> bool {
+        match self.inner.store.update_task(id, |task| std::mem::replace(&mut task.asked_by_user, asked) != asked) {
+            Ok(found) => found.is_some(),
+            Err(e) => {
+                tracing::warn!(task = %id, "não deu para gravar de quem é o pedido: {e:#}");
+                false
+            }
+        }
     }
 
     /// Tira da fila a mensagem que acabou de ser entregue.
@@ -895,7 +911,9 @@ impl Manager {
                 if self.wants_send_now(id).is_some() {
                     return Ok(());
                 }
-                let task = self.queue_locked(id, BACKGROUND_MESSAGE.into(), MessageOptions::default())?;
+                // É o mesmo pedido que segue: a mensagem não muda de quem ele é.
+                let options = MessageOptions { from_user: task.asked_by_user, ..Default::default() };
+                let task = self.queue_locked(id, BACKGROUND_MESSAGE.into(), options)?;
                 let item = task.queue.last().map(|q| q.id).ok_or_else(nothing)?;
                 self.send_queued_now_locked(id, item).map(|_| ())
             }),

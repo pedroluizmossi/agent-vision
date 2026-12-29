@@ -329,7 +329,7 @@ async fn continue_session(
         return Err(denied.into());
     }
     let meta = origin(&caller, agent, &id);
-    let options = av_core::SubmitOptions { meta, attachments: body.attachments, ..Default::default() };
+    let options = av_core::SubmitOptions { meta, attachments: body.attachments, from_user: caller.is_master(), ..Default::default() };
     let manager = s.manager.clone();
     let task = blocking(&manager, move |m| {
         let task = m.continue_session_with(spec, id, options)?;
@@ -428,7 +428,7 @@ async fn hand_off(
         return Err(denied.into());
     }
     let meta = origin(&caller, from, &id);
-    let options = av_core::SubmitOptions { meta, attachments: body.attachments, ..Default::default() };
+    let options = av_core::SubmitOptions { meta, attachments: body.attachments, from_user: caller.is_master(), ..Default::default() };
     let manager = s.manager.clone();
     let task = blocking(&manager, move |m| {
         let (task, _) = m.submit_with(spec, options)?;

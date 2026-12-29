@@ -186,6 +186,7 @@ impl Manager {
         for event in opened { self.publish(BusMessage::TaskEvent(event)); }
         self.publish(BusMessage::TaskUpdated(task));
         // No terminal quem escreve é o usuário.
+        self.set_asked_by_user(id, true);
         if let Err(error) = self.begin_work(id, true) {
             tracing::error!(task = %id, %error, "não foi possível registrar o início do trabalho no terminal");
         }

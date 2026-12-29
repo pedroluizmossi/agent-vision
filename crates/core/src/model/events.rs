@@ -598,6 +598,10 @@ pub struct QueuedMessage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub effort: Option<String>,
+    /// O usuário a escreveu. `false`: um plugin, um token de API ou o daemon ([`crate::model::Task::asked_by_user`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub from_user: bool,
     pub created_at: DateTime<Utc>,
     /// Ela podia sair já, mas este turno não a recebe (roda sem a sessão viva, ou ela pede outro processo da CLI): sai quando
     /// ele acabar.

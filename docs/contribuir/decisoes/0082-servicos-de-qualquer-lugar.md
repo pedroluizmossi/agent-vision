@@ -33,6 +33,12 @@ todos, e o espaço de trabalho só filtra fora da tela de um projeto: senão, o 
   recusado, com os projetos que o têm: pode ser a mudança daquele ou um novo aqui, e adivinhar salvaria no lugar errado.
 - **Só a conversa em que o usuário fala e a sessão do terminal**, onde a CLI dele aprova. Subtarefa, revisão, passo de workflow e bot leem
   texto de fora sem ele por perto, e só propõem.
+- **E só no turno que o usuário pediu** (`Task.asked_by_user`). A conversa dele também recebe turnos que ele não abriu: o aviso de uma
+  espera, o resultado de uma subtarefa, a mensagem de um plugin. Cada turno guarda quem o pediu, e só o token mestre (o app e a `av`), a
+  CLI aberta no terminal da tarefa e o reenvio do pedido dele marcam que foi o usuário. O padrão é não, e uma origem nova já nasce
+  sem poder. Com hora marcada ou à espera de outra tarefa, também não. A mensagem de fora que entra no meio de um turno do usuário tira a
+  marca, e a dele no meio de um turno de fora não a põe. O daemon confere a cada chamada, porque a lista de ferramentas da CLI fica
+  aberta entre os turnos.
 - O usuário desliga o cadastro por projeto. As duas escolhas só mudam com o token mestre, e por isso não moram nos padrões do projeto.
 
 **`service_watch` avisa a queda pelo mecanismo das esperas** ([0079](0079-esperas-por-tarefas-de-fora.md)), na mesma tabela, com o alvo
@@ -51,10 +57,14 @@ marcado como serviço.
   ser segredos: `service_propose` devolve só os nomes, e o app completa os valores ao abrir o diálogo.
 - O serviço que a conversa subiu em outro projeto também para quando ela é encerrada.
 - O serviço cadastrado pela conversa entra na escolha do projeto dela, para não nascer escondido.
+- Pedir "investigue com um subagent e depois cadastre" acaba numa proposta: o turno do cadastro foi aberto pelo resultado, e não pelo usuário.
+- Um script que usa a `av` ou o token mestre conta como o usuário: o token é o mesmo.
 - As sessões do terminal (`av mcp`) não recebem `service_watch`: o daemon não abre turnos nelas.
 
 ## Alternativas consideradas
 
+- **Listar as origens que não cadastram** (agendamento, trabalho contínuo, plugin). A tarefa de um token de API não leva marca, a mensagem de
+  um plugin entra numa conversa do usuário, e toda origem nova nasceria liberada.
 - **Soltar o serviço do projeto.** A pasta, o `.env` e a worktree são conferidos dentro da pasta do projeto, e sem ele o cadastro aceitaria
   qualquer caminho da máquina.
 - **Uma lista de projetos liberados para cada projeto.** O usuário teria de prever de onde vai precisar de cada serviço.

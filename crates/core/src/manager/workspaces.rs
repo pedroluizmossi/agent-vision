@@ -200,6 +200,8 @@ impl Manager {
         let options = SubmitOptions {
             meta: [(SPACE_META.to_owned(), id.to_string())].into(),
             attachments: input.attachments,
+            // Só o token mestre chega aqui.
+            from_user: true,
             ..SubmitOptions::default()
         };
         self.submit_with_workspace(spec, None, None, None, options, Some((context, dirs)))

@@ -58,7 +58,9 @@ impl Manager {
         for id in ids {
             // A coordenação reconstrói o aviso específico em resume_deliveries.
             if self.inner.store.read_work(|conn| crate::store::work::resuming(conn, id)).unwrap_or(false) { continue; }
-            match self.send_message(id, RESUME_MESSAGE.to_owned()) {
+            // Continua o mesmo pedido, de quem ele for.
+            let from_user = self.get_task(id).is_ok_and(|task| task.asked_by_user);
+            match self.send_message_with(id, RESUME_MESSAGE.to_owned(), super::MessageOptions { from_user, ..Default::default() }) {
                 Ok(_) => resumed += 1,
                 Err(e) => tracing::warn!(task = %id, "não deu para continuar a tarefa interrompida: {e}"),
             }
@@ -79,7 +81,7 @@ impl Manager {
                 let mut turn = Turn::first(&task.spec);
                 turn.attachments = self.first_attachments(task.id);
                 let gated = task.spec.start_at.is_none();
-                Ok(self.start(task.clone(), program, turn, seq, TurnStart { gated, ..TurnStart::default() })?)
+                Ok(self.start(task.clone(), program, turn, seq, TurnStart { gated, asked_by_user: task.asked_by_user, ..TurnStart::default() })?)
             });
             // Só esta falha: as outras não esperam a CLI dela voltar.
             if let Err(e) = started {
@@ -149,15 +151,15 @@ impl Manager {
 
     /// Reenvia uma tarefa com a mesma especificação, como uma nova tarefa.
     pub fn retry(&self, id: Uuid) -> Result<Task> {
-        self.retry_with(id, BTreeMap::new())
+        self.retry_with(id, BTreeMap::new(), false)
     }
 
     /// Como [`Manager::retry`], acrescentando `extra` ao `meta` copiado da original (o daemon marca ali
-    /// o reenvio pedido por um plugin).
-    pub fn retry_with(&self, id: Uuid, extra: BTreeMap<String, String>) -> Result<Task> {
+    /// o reenvio pedido por um plugin). `from_user`: quem reenvia é o usuário; o pedido só conta como dele se já era.
+    pub fn retry_with(&self, id: Uuid, extra: BTreeMap<String, String>, from_user: bool) -> Result<Task> {
         // O reenvio pedido toma o lugar do automático que ainda ia sair, também para quem acompanha a tarefa.
         let pending = self.inner.retrying.lock().unwrap().remove(&id);
-        let retried = self.retry_inner(id, false, extra, None, false);
+        let retried = self.retry_inner(id, false, extra, None, false, from_user);
         if pending {
             self.retry_settled(id, retried.as_ref().ok().map(|task| task.id));
         }
@@ -180,8 +182,10 @@ impl Manager {
     /// Reenvio automático de uma tarefa que falhou: gasta uma das tentativas que ela tinha. `prompt`
     /// troca as instruções (a nova tentativa de um item devolvido pela coordenadora); `invoked`: o resultado é
     /// entregue à tarefa mãe.
-    pub(super) fn retry_inner(&self, id: Uuid, automatic: bool, extra: BTreeMap<String, String>, prompt: Option<String>, invoked: bool) -> Result<Task> {
+    pub(super) fn retry_inner(&self, id: Uuid, automatic: bool, extra: BTreeMap<String, String>, prompt: Option<String>, invoked: bool, from_user: bool) -> Result<Task> {
         let mut original = self.get_task(id)?;
+        // O reenvio repete o primeiro pedido: depois de outro turno, a marca da tarefa já não é a dele.
+        let from_user = from_user && prompt.is_none() && original.turns == 1 && original.asked_by_user;
         if let Some(prompt) = prompt {
             original.spec.prompt = prompt;
         }
@@ -208,7 +212,7 @@ impl Manager {
         }
         crate::model::validate_meta(&meta).map_err(ManagerError::Invalid)?;
         let attachments = self.copy_first_attachments(id)?;
-        let options = SubmitOptions { meta, attachments, invoked, shared_dirs, settled: true, ..Default::default() };
+        let options = SubmitOptions { meta, attachments, invoked, shared_dirs, settled: true, from_user, ..Default::default() };
         self.submit_inner_with(original.spec, Some(id), parent.as_ref(), None, options)
     }
 
@@ -349,7 +353,7 @@ impl Manager {
                     mgr.retry_settled(id, None);
                     return Ok(None);
                 }
-                let retried = mgr.retry_inner(id, true, BTreeMap::new(), None, false);
+                let retried = mgr.retry_inner(id, true, BTreeMap::new(), None, false, true);
                 mgr.retry_settled(id, retried.as_ref().ok().map(|t| t.id));
                 retried.map(Some)
             };
@@ -844,10 +848,15 @@ impl Manager {
             closed_at: None,
             commented_at: None,
             dismissed_plan: None,
+            // Gravada pelo começo do turno, abaixo.
+            asked_by_user: false,
             terminal: options.terminal,
         };
         turn.attachments = self.claim_pending_attachments(id, &options.attachments)?;
+        // O que tem hora marcada ou espera outra tarefa roda sem o usuário por perto.
+        let deferred = task.spec.start_at.is_some() || task.spec.after.is_some() || task.spec.repeat_daily;
         let mut start = TurnStart {
+            asked_by_user: options.from_user && parent.is_none() && !deferred,
             invoked_by: parent.map(|p| p.id).filter(|_| options.invoked),
             gated, fallback: retry_of.is_some() && options.work_id.is_some(), ..TurnStart::default()
         };

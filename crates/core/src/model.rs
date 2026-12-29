@@ -533,6 +533,12 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub dismissed_plan: Option<String>,
+    /// O usuário pediu o que o agent está respondendo, pelo app, pela `av` ou pelo terminal (ADR 0082). `false` no que um
+    /// agendamento, um bot, um plugin, um token de API ou o próprio daemon abriu. Gravada no começo do turno e, no meio dele,
+    /// só por [`crate::Store::update_task`]: a cópia de quem roda a tarefa não a muda.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub asked_by_user: bool,
     /// Origem quando o diretório de execução pertence a outra worktree.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

@@ -178,7 +178,11 @@ impl Manager {
         let read: Vec<Uuid> = task.questions.iter().filter(|q| wanted(q) && unread(&task, q)).filter_map(|q| q.message).collect();
         if !read.is_empty() {
             read.iter().for_each(|item| self.forget_send_now(id, *item));
-            task = self.change_questions(id, |task| task.queue.retain(|q| !read.contains(&q.id)))?;
+            task = self.change_questions(id, |task| {
+                // A resposta entra no turno agora, como uma mensagem.
+                task.asked_by_user &= task.queue.iter().all(|q| q.from_user || !read.contains(&q.id));
+                task.queue.retain(|q| !read.contains(&q.id));
+            })?;
         }
         Ok(task.questions.into_iter().filter(wanted).collect())
     }

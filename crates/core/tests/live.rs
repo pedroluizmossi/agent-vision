@@ -637,6 +637,41 @@ async fn a_mensagem_entra_sozinha_no_turno_sem_interromper_nada() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_mensagem_no_meio_do_turno_so_tira_a_marca_do_usuario() {
+    // (o turno é do usuário, a mensagem é do usuário) → o que vale antes de o modelo a ler e no fim.
+    for (turn, message, left) in [(true, false, false), (false, true, false), (true, true, true)] {
+        let s = Live::new(limits(4));
+        let options = av_core::SubmitOptions { from_user: turn, ..Default::default() };
+        let id = s.mgr.submit_with(s.spec("etapas"), options).unwrap().0.id;
+        s.says(id, "trabalhando").await;
+        assert_eq!(s.mgr.get_task(id).unwrap().asked_by_user, turn);
+        s.mgr.queue_message_opts(id, "olha isto".into(), av_core::MessageOptions { from_user: message, ..entering() }).unwrap();
+        wait(|| s.lines("messages").len() == 2).await;
+        assert_eq!(s.mgr.get_task(id).unwrap().asked_by_user, left, "{turn} {message}: escrita, o modelo já pode ler");
+        s.mark("etapa");
+        let task = s.settled(id).await;
+        assert_eq!((task.turns, task.asked_by_user), (1, left), "{turn} {message}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn depois_do_resultado_a_mensagem_do_usuario_abre_uma_resposta_dele() {
+    let s = Live::new(limits(4));
+    let id = s.submit("segundo-plano");
+    wait(|| s.events(id).iter().any(|e| matches!(e, EventKind::Result { .. }))).await;
+    // Com o comando vivo, o turno da tarefa segue aberto e a fila entra nele.
+    for (n, from_user) in [(2, true), (3, false)] {
+        s.mgr.queue_message_opts(id, "oi".into(), av_core::MessageOptions { from_user, ..Default::default() }).unwrap();
+        wait(|| s.lines("messages").len() == n && s.mgr.get_task(id).unwrap().queue.is_empty()).await;
+        wait(|| s.mgr.get_task(id).unwrap().asked_by_user == from_user).await;
+        wait(|| s.events(id).iter().filter(|e| matches!(e, EventKind::Result { .. })).count() >= n).await;
+    }
+    assert_eq!(s.mgr.get_task(id).unwrap().turns, 1);
+    s.mark("bg-done");
+    s.settled(id).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_mensagem_que_cruza_com_o_fim_do_turno_abre_o_seguinte_uma_vez() {
     let s = Live::new(limits(4));
     let id = s.submit("espera");

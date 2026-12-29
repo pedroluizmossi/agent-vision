@@ -995,7 +995,7 @@ pub const SERVICE_CONTROL: [&str; 3] = ["service_start", "service_restart", "ser
 pub const SERVICE_INSTRUCTIONS: &str = "Os serviços são os servidores cadastrados no agent-vision, de todos os \
 projetos: opere qualquer um daqui, com `project` se o nome se repetir. Para subir um servidor de desenvolvimento, use `service_start` com um deles em vez de rodar o comando \
 em segundo plano: o serviço fica de pé entre os turnos, com porta e log, e o usuário o vê no app. Leia o log com \
-`service_logs`. Se o usuário pedir para criar um serviço, cadastre com `service_add`; sem essa ferramenta, ou para mudar \
+`service_logs`. Se o usuário pedir para criar um serviço, cadastre com `service_add`; sem essa ferramenta, se ela recusar, ou para mudar \
 um que existe, proponha com `service_propose`, que ele revisa e salva na conversa. Para saber se um serviço caiu sem consultar de tempos em \
 tempos, use `service_watch` e encerre o turno. Numa worktree isolada, o serviço sobe com o código da sua \
 worktree, numa porta própria: use o endereço que `service_start` devolve para conferir o que você mudou.";
@@ -1400,7 +1400,9 @@ mod tests {
              para o projeto da pasta, e quem aprova cada chamada é a CLI do usuário.\n\n\
              - Tarefa só leitura e revisão não recebem `service_start`, `service_restart`, `service_stop` nem `service_add`.\n\
              - **`service_add`** só vai para a conversa que fala com o usuário e para as sessões do terminal, e não para \
-             subtarefas, bots nem passos de workflow. O usuário desliga o cadastro por projeto, na página dele.\n\
+             subtarefas, bots nem passos de workflow. Só vale num turno que o usuário pediu, pelo app, pela `av` ou pelo terminal: \
+             no que um agendamento, um plugin, um token de API ou um aviso automático abriu, ela recusa e pede `service_propose`. \
+             O usuário desliga o cadastro por projeto, na página dele.\n\
              - **`project`** pode faltar: o nome vale no projeto da conversa e depois nos outros, se for de um só. O serviço \
              de outro projeto roda na pasta dele, também quando quem chama está numa worktree.\n\
              - `services` mostra os que o usuário escolheu para o projeto; `all` traz todos.\n\
