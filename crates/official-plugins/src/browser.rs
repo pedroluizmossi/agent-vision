@@ -25,7 +25,7 @@ use av_plugin_sdk::{Context, Error, Init, Plugin, codes};
 use serde_json::{Map, Value, json};
 
 use crate::{Input, Official, Output, invalid, required, tool_error};
-use cdp::{COMMAND_TIMEOUT, Endpoint, Failure, Session};
+use cdp::{COMMAND_TIMEOUT, Endpoint, Failure, Screencast, Session};
 
 pub const UI_URI: &str = "ui://browser/view.html";
 const VIEW_HTML: &str = include_str!("../browser/view.html");
@@ -105,6 +105,10 @@ struct Engine {
     endpoint: Option<Endpoint>,
     active: Option<String>,
     session: Option<Session>,
+    /// Dimensão pedida pelo painel web (`app_resize`). `None` usa `VIEWPORT`.
+    viewport_size: Option<(u32, u32)>,
+    /// Stream ativo de `Page.startScreencast` no modo web.
+    stream: Option<Screencast>,
 }
 
 /// Comandos que só leem: repetir depois de a conexão cair não muda a página.
@@ -113,7 +117,18 @@ fn only_reads(method: &str) -> bool {
 }
 
 impl Engine {
+    fn stop_stream(&mut self) {
+        if let Some(stream) = self.stream.take() {
+            stream.stop();
+        }
+    }
+
+    fn desired_viewport(&self) -> (u32, u32) {
+        self.viewport_size.unwrap_or(VIEWPORT)
+    }
+
     fn detach(&mut self) {
+        self.stop_stream();
         self.session = None;
         self.active = None;
         self.endpoint = None;
@@ -263,6 +278,7 @@ impl Engine {
 
     fn activate(&mut self, id: &str) {
         if self.active.as_deref() != Some(id) {
+            self.stop_stream();
             self.active = Some(id.to_owned());
             self.session = None;
         }
@@ -299,8 +315,9 @@ impl Engine {
         // Uma aba que não está na frente recebe o teclado mesmo assim.
         let _ = session.send("Emulation.setFocusEmulationEnabled", json!({ "enabled": true }), COMMAND_TIMEOUT);
         if self.launched.as_ref().is_some_and(|l| l.headless) {
-            // A área útil do modo sem janela é menor que a janela pedida. Vale enquanto esta conexão existir.
-            let size = json!({ "width": VIEWPORT.0, "height": VIEWPORT.1, "deviceScaleFactor": 1, "mobile": false });
+            // A área útil do modo sem janela acompanha o tamanho do painel web. Vale enquanto esta conexão existir.
+            let (w, h) = self.desired_viewport();
+            let size = json!({ "width": w, "height": h, "deviceScaleFactor": 1, "mobile": false });
             session.send("Emulation.setDeviceMetricsOverride", size, COMMAND_TIMEOUT).map_err(|e| Error::new(e.message()))?;
         }
         self.session = Some(session);
@@ -464,12 +481,59 @@ impl Engine {
         Err(invalid("a imagem da página ficou grande demais: diminua a janela do navegador"))
     }
 
+    /// Ajusta a área útil da página ao tamanho atual do painel web (ignorado no app desktop).
+    fn resize(&mut self, width: u32, height: u32) -> Result<(), Error> {
+        let w = width.clamp(320, 1920);
+        let h = height.clamp(240, 1200);
+        if self.app.is_some() {
+            return Ok(());
+        }
+        if self.viewport_size == Some((w, h)) {
+            return Ok(());
+        }
+        self.viewport_size = Some((w, h));
+        if self.endpoint.is_some() && self.active.is_some() {
+            let size = json!({ "width": w, "height": h, "deviceScaleFactor": 1, "mobile": false });
+            let _ = self.cdp("Emulation.setDeviceMetricsOverride", size);
+            self.stop_stream();
+        }
+        Ok(())
+    }
+
+    /// Garante um screencast ativo para a aba atual no modo web (sem janela do app).
+    fn ensure_stream(&mut self, tab_id: &str) -> Option<Screencast> {
+        if self.app.is_some() {
+            return None;
+        }
+        let size = self.desired_viewport();
+        if let Some(stream) = &self.stream
+            && stream.tab == tab_id
+            && stream.size == size
+            && stream.is_active()
+        {
+            return Some(stream.clone());
+        }
+        self.stop_stream();
+        let endpoint = self.endpoint.as_ref()?.clone();
+        let stream = Screencast::start(&endpoint, tab_id, size.0, size.1, MAX_IMAGE).ok()?;
+        self.stream = Some(stream.clone());
+        Some(stream)
+    }
+
     fn state(&mut self, capture: bool) -> Result<Value, Error> {
         let current = self.current()?;
         let tabs = self.tabs()?;
         let (width, height) = self.viewport()?;
-        // Uma imagem que falhou não esconde as abas.
-        let frame = if capture { self.capture(json!({ "format": "jpeg", "quality": 65 })).ok().filter(|f| f.len() <= MAX_IMAGE) } else { None };
+        // Se já há quadro fresco no screencast, usa sem pausar o compositor; senão cai no captureScreenshot.
+        let cached = self.stream.as_ref().filter(|s| s.tab == current.id && s.is_active()).and_then(Screencast::latest);
+        let (frame, seq) = if capture {
+            match cached {
+                Some(f) => (Some(f.jpeg), f.seq),
+                None => (self.capture(json!({ "format": "jpeg", "quality": 65 })).ok().filter(|f| f.len() <= MAX_IMAGE), 0),
+            }
+        } else {
+            (None, 0)
+        };
         Ok(json!({
             "running": true,
             "tabs": tabs_json(&tabs, Some(&current.id)),
@@ -479,6 +543,7 @@ impl Engine {
             "width": width,
             "height": height,
             "frame_jpeg": frame,
+            "seq": seq,
         }))
     }
 
@@ -785,7 +850,15 @@ impl BrowserPlugin {
         // Ferramentas exclusivas do painel MCP App (invisíveis para os agents).
         let app_meta = Some(json!({ "ui": { "visibility": ["app"] } }));
         tools.extend([
-            mcp_tool("app_state", "Estado atual e frame JPEG do navegador para o painel.", true, json!({ "capture": { "type": "boolean" } }), &[], app_meta.clone()),
+            mcp_tool("app_state", "Estado atual e frame JPEG do navegador para o painel.", true, json!({
+                "capture": { "type": "boolean" },
+                "stream": { "type": "boolean" },
+                "since": { "type": "integer" }
+            }), &[], app_meta.clone()),
+            mcp_tool("app_resize", "Ajusta o viewport do navegador sem janela ao tamanho do painel web.", false, json!({
+                "width": { "type": "integer" },
+                "height": { "type": "integer" }
+            }), &["width", "height"], app_meta.clone()),
             mcp_tool("app_navigate", "Navega pelo painel interativo.", false, json!({ "url": { "type": "string" }, "action": { "type": "string" } }), &[], app_meta.clone()),
             mcp_tool("app_click", "Repassa um clique do painel para a página.", false, json!({ "x": { "type": "number" }, "y": { "type": "number" } }), &["x", "y"], app_meta.clone()),
             mcp_tool("app_wheel", "Repassa rolagem do painel para a página.", false, json!({ "x": { "type": "number" }, "y": { "type": "number" }, "delta_x": { "type": "number" }, "delta_y": { "type": "number" } }), &["x", "y"], app_meta.clone()),
@@ -801,12 +874,59 @@ impl BrowserPlugin {
 
     fn call(&self, ctx: &Context, name: &str, args: &Value) -> Result<Value, Error> {
         if name == "app_state" {
+            let stream_mode = args["stream"] == true;
+            let since = args["since"].as_u64().unwrap_or(0);
+            let capture = args["capture"].as_bool().unwrap_or(true);
             // O painel pergunta sem parar: com um comando em curso, ele fica com a imagem que tem, em vez de juntar fila.
             let Some(mut engine) = self.engine_soon() else { return ok_json(json!({ "busy": true })) };
             if !engine.running(ctx) || engine.tabs()?.is_empty() {
+                engine.stop_stream();
                 return ok_json(json!({ "running": false, "tabs": [], "active_tab": null, "url": "", "title": "" }));
             }
-            return ok_json(engine.state(args["capture"].as_bool().unwrap_or(true))?);
+            if !stream_mode {
+                return ok_json(engine.state(capture)?);
+            }
+            let current = engine.current()?;
+            let tabs = engine.tabs()?;
+            let (width, height) = engine.desired_viewport();
+            let handle = engine.ensure_stream(&current.id);
+            let active_id = current.id.clone();
+            let title = current.title.clone();
+            let url = current.url.clone();
+            drop(engine);
+
+            if let Some(stream) = handle {
+                let (frame, _active) = stream.wait_frame(since, Duration::from_millis(350));
+                if let Some(frame) = frame {
+                    return ok_json(json!({
+                        "running": true,
+                        "tabs": tabs_json(&tabs, Some(&active_id)),
+                        "active_tab": active_id,
+                        "url": url,
+                        "title": title,
+                        "width": frame.width,
+                        "height": frame.height,
+                        "frame_jpeg": frame.jpeg,
+                        "seq": frame.seq,
+                    }));
+                }
+                if since > 0 {
+                    return ok_json(json!({
+                        "running": true,
+                        "tabs": tabs_json(&tabs, Some(&active_id)),
+                        "active_tab": active_id,
+                        "url": url,
+                        "title": title,
+                        "width": width,
+                        "height": height,
+                        "seq": since,
+                        "unchanged": true,
+                    }));
+                }
+            }
+            // Primeiro quadro de página estática que não redesenhou ao ligar o screencast: captura uma vez.
+            let Some(mut engine) = self.engine_soon() else { return ok_json(json!({ "busy": true })) };
+            return ok_json(engine.state(capture)?);
         }
         let mut engine = self.engine();
         if self.closing.load(Ordering::SeqCst) {
@@ -814,6 +934,12 @@ impl BrowserPlugin {
         }
         if name == "app_attach" {
             engine.set_app(ctx, args["endpoint"].as_str().unwrap_or_default().trim())?;
+            return ok_json(json!({ "ok": true }));
+        }
+        if name == "app_resize" {
+            let w = args["width"].as_u64().unwrap_or(VIEWPORT.0 as u64) as u32;
+            let h = args["height"].as_u64().unwrap_or(VIEWPORT.1 as u64) as u32;
+            engine.resize(w, h)?;
             return ok_json(json!({ "ok": true }));
         }
         let url = args["url"].as_str().map(str::trim).filter(|url| !url.is_empty()).map(normalize_url).transpose()?;
@@ -881,7 +1007,14 @@ impl BrowserPlugin {
                     "isError": false
                 }))
             }
-            "click" | "app_click" => {
+            "app_click" => {
+                let (Some(x), Some(y)) = (args["x"].as_f64(), args["y"].as_f64()) else {
+                    return Err(invalid("informe `x` e `y`"));
+                };
+                engine.click((x, y))?;
+                ok_json(json!({ "ok": true }))
+            }
+            "click" => {
                 let point = match (args["ref"].as_str().map(str::trim).filter(|r| !r.is_empty()), args["x"].as_f64(), args["y"].as_f64()) {
                     (Some(reference), ..) => engine.point_of(reference)?,
                     (None, Some(x), Some(y)) => (x, y),
@@ -909,7 +1042,12 @@ impl BrowserPlugin {
                 out["submitted"] = json!(submit);
                 ok_json(out)
             }
-            "press" | "app_key" => {
+            "app_key" => {
+                let key = args["key"].as_str().filter(|key| !key.is_empty()).ok_or_else(|| invalid("informe `key`"))?;
+                engine.press(key)?;
+                ok_json(json!({ "ok": true }))
+            }
+            "press" => {
                 // A barra de espaço sozinha também é uma tecla.
                 let key = args["key"].as_str().filter(|key| !key.is_empty()).ok_or_else(|| invalid("informe `key`"))?;
                 engine.press(key)?;
@@ -985,6 +1123,9 @@ impl Plugin for BrowserPlugin {
     /// Sem esperar a vez: um comando em curso cai quando o daemon encerra o processo, logo depois.
     fn shutdown(&self, _ctx: &Context) {
         self.closing.store(true, Ordering::SeqCst);
+        if let Ok(mut engine) = self.engine.try_lock() {
+            engine.stop_stream();
+        }
     }
 }
 

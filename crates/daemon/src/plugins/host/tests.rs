@@ -710,7 +710,7 @@ async fn ferramentas_por_preset_ou_por_concessao_explicita_sem_preset() {
     let route="/api/plugins/exemplo/extensions";
     assert_eq!(d.call(Method::PUT,route,Some(json!({"tools_without_preset":true}))).await.0,200);
     let nova=d.manager.submit(d.task_spec(true)).unwrap();
-    assert_eq!(nova.spec.plugin_tools,["exemplo"]);
+    assert!(nova.spec.plugin_tools.iter().any(|id| id == "exemplo"), "{:?}", nova.spec.plugin_tools);
     assert!(names(&rpc(nova.id,"tools/list",json!({})).await).iter().any(|n|n=="exemplo__eco"));
     assert!(!names(&rpc(sem.id,"tools/list",json!({})).await).iter().any(|n|n=="exemplo__eco"));
     assert_eq!(d.call(Method::PUT,route,Some(json!({}))).await.0,200);

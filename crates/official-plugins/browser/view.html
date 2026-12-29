@@ -241,15 +241,40 @@
 
   let state = { tabs: [], active_tab: null, url: "", title: "", width: 1280, height: 800 };
   let isInline = false;
-  let polling = null;
+  let streamGen = 0;
+  let lastSeq = 0;
   let busy = false;
+  let lastSize = "";
+  let resizeTimer = null;
+
+  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+  function syncViewportSize() {
+    if (isInline) return;
+    const rect = wrap.getBoundingClientRect();
+    const w = Math.max(320, Math.min(1920, Math.round(rect.width)));
+    const h = Math.max(240, Math.min(1200, Math.round(rect.height)));
+    if (!w || !h) return;
+    const key = `${w}x${h}`;
+    if (key === lastSize) return;
+    lastSize = key;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      void callTool("app_resize", { width: w, height: h })
+        .then(() => { lastSeq = 0; })
+        .catch(() => {});
+    }, 150);
+  }
+
+  if (typeof ResizeObserver === "function") {
+    new ResizeObserver(() => syncViewportSize()).observe(wrap);
+  }
 
   // Um gesto que falha vira texto na barra de baixo, sem derrubar o painel.
-  async function act(work, wait = 0) {
+  async function act(work, resetSeq = false) {
     try {
       await work();
-      if (wait) await new Promise((done) => setTimeout(done, wait));
-      await refresh(true);
+      if (resetSeq) lastSeq = 0;
     } catch (e) {
       statusText.textContent = e.message;
     }
@@ -265,13 +290,13 @@
       title.className = "tab-title";
       title.setAttribute("aria-pressed", String(tab.id === state.active_tab));
       title.textContent = tab.title || tab.url || "Nova aba";
-      title.addEventListener("click", () => act(() => callTool("app_tab_select", { id: tab.id })));
+      title.addEventListener("click", () => act(() => callTool("app_tab_select", { id: tab.id }), true));
       const close = document.createElement("button");
       close.type = "button";
       close.className = "tab-close";
       close.textContent = "×";
       close.setAttribute("aria-label", "Fechar " + title.textContent);
-      close.addEventListener("click", () => act(() => callTool("app_tab_close", { id: tab.id })));
+      close.addEventListener("click", () => act(() => callTool("app_tab_close", { id: tab.id }), true));
       box.append(title, close);
       tabsEl.appendChild(box);
     }
@@ -281,7 +306,7 @@
     add.textContent = "+";
     add.setAttribute("aria-label", "Nova aba");
     add.style.marginBottom = "4px";
-    add.addEventListener("click", () => act(() => callTool("app_tab_new")));
+    add.addEventListener("click", () => act(() => callTool("app_tab_new"), true));
     tabsEl.appendChild(add);
   }
 
@@ -297,11 +322,15 @@
       renderTabs();
     }
     if (document.activeElement !== urlInput) urlInput.value = state.url === "about:blank" ? "" : state.url || "";
+    if (typeof next.seq === "number" && next.seq > 0) lastSeq = next.seq;
     if (next.frame_jpeg) img.src = "data:image/jpeg;base64," + next.frame_jpeg;
     const visible = next.running && (next.frame_jpeg || img.src);
     img.style.display = visible ? "block" : "none";
     empty.style.display = visible ? "none" : "block";
-    if (!next.running) img.removeAttribute("src");
+    if (!next.running) {
+      img.removeAttribute("src");
+      lastSeq = 0;
+    }
     dimText.textContent = next.running ? `${Math.round(state.width)}×${Math.round(state.height)}` : "";
     if (next.running) showPage(state.title, state.url);
     statusText.textContent = next.running ? "Conectado" : "Navegador fechado";
@@ -343,11 +372,28 @@
   }
 
   function startPolling() {
-    clearInterval(polling);
+    const gen = ++streamGen;
     if (isInline) return;
-    polling = setInterval(() => {
-      if (!document.hidden) void refresh();
-    }, 900);
+    syncViewportSize();
+    void (async () => {
+      while (gen === streamGen && !isInline) {
+        if (document.hidden) {
+          await sleep(250);
+          continue;
+        }
+        try {
+          const next = await callTool("app_state", { capture: true, stream: true, since: lastSeq });
+          if (gen !== streamGen) break;
+          applyState(next);
+          if (!next?.running) await sleep(600);
+          else if (next?.busy) await sleep(80);
+        } catch (e) {
+          if (gen !== streamGen) break;
+          statusText.textContent = e.message;
+          await sleep(800);
+        }
+      }
+    })();
   }
 
   // Interação do usuário direto na imagem
@@ -387,7 +433,7 @@
       } finally {
         wheeling = false;
       }
-    }, 120);
+    });
   }, { passive: false });
 
   // Em ordem: duas teclas em pedidos ao mesmo tempo poderiam chegar trocadas.
@@ -405,11 +451,11 @@
     if (e.key !== "Enter" || !url) return;
     statusText.textContent = "Abrindo " + url + "…";
     urlInput.blur();
-    void act(() => callTool("app_navigate", { url }));
+    void act(() => callTool("app_navigate", { url }), true);
   });
 
   for (const [id, action] of [["back-btn", "back"], ["fwd-btn", "forward"], ["reload-btn", "reload"]]) {
-    document.getElementById(id).addEventListener("click", () => act(() => callTool("app_navigate", { action })));
+    document.getElementById(id).addEventListener("click", () => act(() => callTool("app_navigate", { action }), true));
   }
   document.getElementById("send-chat-btn").addEventListener("click", () => {
     if (!state.url) return;
@@ -454,7 +500,7 @@
       isInline = init?.hostContext?.displayMode === "inline";
       shell.classList.toggle("inline", isInline);
       rpcNotify("ui/notifications/initialized", {});
-      if (!isInline) await refresh(true);
+      if (!isInline) syncViewportSize();
       startPolling();
     } catch (e) {
       statusText.textContent = "Falha ao inicializar: " + e.message;

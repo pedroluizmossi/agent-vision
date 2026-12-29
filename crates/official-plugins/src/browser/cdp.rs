@@ -9,6 +9,9 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use av_plugin_sdk::Error;
@@ -229,6 +232,152 @@ impl Session {
                 Some(why) => Err(Failure::Refused(format!("{method}: {why}"))),
                 None => Ok(message["result"].clone()),
             };
+        }
+    }
+}
+
+/// Um quadro JPEG recebido via `Page.startScreencast`.
+#[derive(Debug, Clone)]
+pub(super) struct ScreencastFrame {
+    pub(super) seq: u64,
+    pub(super) jpeg: String,
+    pub(super) width: f64,
+    pub(super) height: f64,
+}
+
+struct StreamShared {
+    frame: Option<ScreencastFrame>,
+    active: bool,
+    last_poll: Instant,
+}
+
+/// Leitor dedicado de `Page.startScreencast` numa conexão CDP própria, sem travar a sessão de comandos.
+#[derive(Clone)]
+pub(super) struct Screencast {
+    pub(super) tab: String,
+    pub(super) size: (u32, u32),
+    stop: Arc<AtomicBool>,
+    shared: Arc<(Mutex<StreamShared>, Condvar)>,
+}
+
+/// Encerra o screencast sozinho se o painel parar de pedir quadros (ex.: aba do app fechada).
+const STREAM_IDLE: Duration = Duration::from_secs(10);
+const STREAM_READ_TICK: Duration = Duration::from_millis(200);
+
+impl Screencast {
+    pub(super) fn start(endpoint: &Endpoint, tab: &str, max_width: u32, max_height: u32, max_image: usize) -> Result<Self, Error> {
+        let mut socket = endpoint.socket(&format!("/devtools/page/{tab}"))?;
+        let _ = socket.get_ref().set_read_timeout(Some(STREAM_READ_TICK));
+        let _ = socket.get_ref().set_write_timeout(Some(HTTP_TIMEOUT));
+        let init = json!({
+            "id": 1,
+            "method": "Page.startScreencast",
+            "params": {
+                "format": "jpeg",
+                "quality": 65,
+                "maxWidth": max_width,
+                "maxHeight": max_height,
+                "everyNthFrame": 1
+            }
+        });
+        socket
+            .send(Message::text(init.to_string()))
+            .map_err(|e| Error::new(format!("não deu para iniciar screencast: {e}")))?;
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let shared = Arc::new((Mutex::new(StreamShared { frame: None, active: true, last_poll: Instant::now() }), Condvar::new()));
+        let stop_bg = Arc::clone(&stop);
+        let shared_bg = Arc::clone(&shared);
+
+        thread::Builder::new()
+            .name("browser-screencast".into())
+            .spawn(move || {
+                let mut next_id: u64 = 2;
+                let mut seq: u64 = 0;
+                loop {
+                    let idle = shared_bg.0.lock().unwrap_or_else(|e| e.into_inner()).last_poll.elapsed() > STREAM_IDLE;
+                    if stop_bg.load(Ordering::Relaxed) || idle {
+                        let _ = socket.send(Message::text(json!({ "id": next_id, "method": "Page.stopScreencast", "params": {} }).to_string()));
+                        break;
+                    }
+                    match socket.read() {
+                        Ok(Message::Text(text)) => {
+                            let Ok(msg) = serde_json::from_str::<Value>(&text) else { continue };
+                            if msg["method"] != "Page.screencastFrame" {
+                                continue;
+                            }
+                            let params = &msg["params"];
+                            if let Some(session_id) = params["sessionId"].as_i64() {
+                                let ack = json!({
+                                    "id": next_id,
+                                    "method": "Page.screencastFrameAck",
+                                    "params": { "sessionId": session_id }
+                                });
+                                next_id += 1;
+                                if socket.send(Message::text(ack.to_string())).is_err() {
+                                    break;
+                                }
+                            }
+                            if let Some(data) = params["data"].as_str().filter(|d| !d.is_empty() && d.len() <= max_image) {
+                                let meta = &params["metadata"];
+                                let width = meta["deviceWidth"].as_f64().filter(|n| *n > 0.0).unwrap_or(max_width as f64);
+                                let height = meta["deviceHeight"].as_f64().filter(|n| *n > 0.0).unwrap_or(max_height as f64);
+                                seq += 1;
+                                let mut guard = shared_bg.0.lock().unwrap_or_else(|e| e.into_inner());
+                                guard.frame = Some(ScreencastFrame { seq, jpeg: data.to_owned(), width, height });
+                                shared_bg.1.notify_all();
+                            }
+                        }
+                        Ok(Message::Close(_)) => break,
+                        Ok(_) => continue,
+                        Err(tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => continue,
+                        Err(_) => break,
+                    }
+                }
+                let mut guard = shared_bg.0.lock().unwrap_or_else(|e| e.into_inner());
+                guard.active = false;
+                shared_bg.1.notify_all();
+            })
+            .map_err(|e| Error::new(format!("não deu para abrir thread de screencast: {e}")))?;
+
+        Ok(Self { tab: tab.to_owned(), size: (max_width, max_height), stop, shared })
+    }
+
+    pub(super) fn stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+        self.shared.1.notify_all();
+    }
+
+    pub(super) fn is_active(&self) -> bool {
+        !self.stop.load(Ordering::Relaxed) && self.shared.0.lock().unwrap_or_else(|e| e.into_inner()).active
+    }
+
+    pub(super) fn latest(&self) -> Option<ScreencastFrame> {
+        let mut guard = self.shared.0.lock().unwrap_or_else(|e| e.into_inner());
+        guard.last_poll = Instant::now();
+        guard.frame.clone()
+    }
+
+    /// Espera um quadro com `seq > since` até o prazo (sem segurar nenhum lock do `Engine`).
+    pub(super) fn wait_frame(&self, since: u64, timeout: Duration) -> (Option<ScreencastFrame>, bool) {
+        let deadline = Instant::now() + timeout;
+        let mut guard = self.shared.0.lock().unwrap_or_else(|e| e.into_inner());
+        guard.last_poll = Instant::now();
+        loop {
+            if let Some(frame) = &guard.frame
+                && frame.seq > since
+            {
+                return (Some(frame.clone()), guard.active);
+            }
+            if !guard.active {
+                return (None, false);
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return (None, guard.active);
+            }
+            let (next, _) = self.shared.1.wait_timeout(guard, left).unwrap_or_else(|e| e.into_inner());
+            guard = next;
         }
     }
 }
