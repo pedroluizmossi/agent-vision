@@ -442,6 +442,7 @@ name = "av-official-plugins"
 version = "0.36.0"
 dependencies = [
  "av-plugin-sdk",
+ "chrono",
  "serde",
  "serde_json",
  "toml",

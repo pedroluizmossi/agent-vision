@@ -1,0 +1,22 @@
+id = "artificial-analysis"
+name = "Artificial Analysis"
+version = "1.0.0"
+api = 1
+description = "Benchmarks e preços de modelos, com a sua chave da API do Artificial Analysis."
+command = ["embutido"]
+
+[contributes]
+settings = "settings.schema.json"
+
+[rate_limit]
+limit = "x-ratelimit-limit"
+remaining = "x-ratelimit-remaining"
+reset = "x-ratelimit-reset"
+
+[provides]
+label = "Artificial Analysis"
+capabilities = ["models"]
+
+[provides.models]
+site = "https://artificialanalysis.ai"
+keys = "https://artificialanalysis.ai/data-api"

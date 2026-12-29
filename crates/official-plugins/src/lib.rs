@@ -1,5 +1,5 @@
-//! Os plugins oficiais que o daemon já traz: GitHub ([`github`]), Azure DevOps ([`azure`]), ai-memory ([`ai_memory`]) e
-//! Code Index ([`code_index`]).
+//! Os plugins oficiais que o daemon já traz: GitHub ([`github`]), Azure DevOps ([`azure`]), ai-memory ([`ai_memory`]),
+//! Code Index ([`code_index`]), webhook ([`webhook`]) e Artificial Analysis ([`artificial_analysis`]).
 //!
 //! Eles falam o mesmo protocolo de qualquer plugin (`docs/referencia/provedores.md`): o daemon manda pedidos JSON-RPC e
 //! eles respondem. A diferença é onde rodam: numa thread do daemon, por um canal em memória, porque são código do
@@ -20,11 +20,13 @@ use av_plugin_sdk::{Error, codes};
 use serde_json::{Map, Value, json};
 
 pub mod ai_memory;
+pub mod artificial_analysis;
 pub mod azure;
 pub mod code_index;
 pub mod github;
 mod html_markdown;
 mod local;
+pub mod webhook;
 
 /// Como o daemon consegue a credencial de um endereço. Vale a primeira que existir e que o serviço não recusar.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +35,8 @@ pub enum Auth {
     Env { var: &'static str, scheme: Scheme },
     /// A saída de um comando da CLI do serviço ([`Cli`]), sem shell.
     Command { args: Vec<String>, scheme: Scheme, without_env: &'static [&'static str] },
+    /// A chave que o usuário colou no app, no chaveiro do sistema, vai inteira neste cabeçalho.
+    Key { header: &'static str },
     /// Um comando por linha que `list` devolver, com a linha no lugar de `{line}`: uma conta com mais de um tenant.
     CommandPerLine { list: Vec<String>, args: Vec<String>, scheme: Scheme },
 }
@@ -88,7 +92,8 @@ pub type Output = Box<dyn Write + Send>;
 pub struct Official {
     pub manifest: &'static str,
     pub schema: &'static str,
-    pub cli: Cli,
+    /// `None`: o serviço não tem CLI, e o login vem de outro lugar.
+    pub cli: Option<Cli>,
     /// As credenciais para um domínio, com a configuração do plugin. Vazio: o plugin não alcança o domínio.
     pub auth: fn(host: &str, config: &Map<String, Value>) -> Vec<Auth>,
     /// De quem é o login num endereço: o mesmo domínio pode atender contas diferentes (as organizações do Azure DevOps).
@@ -101,6 +106,8 @@ pub struct Official {
     pub server: Option<ServerOf>,
     /// O plugin pede ao daemon que rode a CLI dele (`cli/run`).
     pub runs_cli: bool,
+    /// O serviço cuja chave o usuário cola no app: o nome dela no chaveiro ([`Auth::Key`]).
+    pub key: Option<&'static str>,
     run: fn(Input, Output) -> std::io::Result<()>,
 }
 
@@ -112,7 +119,7 @@ impl Official {
 }
 
 /// Todos, na ordem da tela.
-pub const ALL: &[Official] = &[github::OFFICIAL, azure::OFFICIAL, ai_memory::OFFICIAL, code_index::OFFICIAL];
+pub const ALL: &[Official] = &[github::OFFICIAL, azure::OFFICIAL, ai_memory::OFFICIAL, code_index::OFFICIAL, webhook::OFFICIAL, artificial_analysis::OFFICIAL];
 
 // ------------------------------------------------------------- ferramentas
 

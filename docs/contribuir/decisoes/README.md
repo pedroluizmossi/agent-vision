@@ -120,3 +120,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0078](0078-canal-beta.md) | Canal beta do Linux, por pré-releases do GitHub | 2026-12-28 |
 | [0079](0079-esperas-por-tarefas-de-fora.md) | Uma conversa pode esperar uma tarefa que ela não delegou | 2026-12-28 |
 | [0080](0080-uso-dos-plugins-medido-pelo-daemon.md) | O daemon mede os plugins, e eles não participam | 2026-12-29 |
+| [0081](0081-avisos-modelos-e-eventos-em-plugins.md) | Webhook e benchmarks como plugins, e plugins que disparam bots | 2026-12-29 |

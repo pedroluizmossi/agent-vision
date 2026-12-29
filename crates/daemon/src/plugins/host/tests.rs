@@ -1460,3 +1460,193 @@ async fn limite_do_graphql_com_status_200_aparece_como_limite() {
     assert!(list(UsageOrigin::Watch).await.unwrap_err().message.contains("voltam às"), "o que a tela esgotou já segura a vigia");
     d.hosts.shutdown().await;
 }
+
+/// Um serviço que recebe avisos: devolve o endereço e o que chegou.
+async fn hook_server() -> (String, tokio::sync::mpsc::UnboundedReceiver<String>) {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let app = axum::Router::new().route("/canal", axum::routing::post(move |body: String| async move { tx.send(body).unwrap(); }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/canal", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (url, rx)
+}
+
+async fn until(what: &str, ok: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !ok() {
+        assert!(Instant::now() < deadline, "{what}");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+}
+
+/// O webhook é um plugin oficial como outro: recebe as mudanças pelo feed, lê a tarefa pela API e manda pela porta do daemon.
+#[tokio::test]
+async fn webhook_avisa_o_fim_da_tarefa_e_ligar_depois_nao_despeja_o_passado() {
+    let (url, mut hooks) = hook_server().await;
+    let d = Daemon::new(machine(&[]));
+    d.wait_runtime("webhook", 10, running).await;
+    until("o cursor começa no fim do feed", || d.cursor("webhook").is_some()).await;
+    let run = async |prompt: &str| {
+        d.manager.submit(av_core::TaskSpec { prompt: prompt.into(), ..d.task_spec(false) }).unwrap();
+        until("a tarefa termina e o plugin confirma", || {
+            let active = av_core::TaskFilter { active: true, ..Default::default() };
+            d.manager.list_tasks(10, None, &active).unwrap().is_empty() && d.cursor("webhook") == Some(d.manager.last_change_seq().unwrap())
+        }).await;
+    };
+    run("com o webhook desligado").await;
+    let (status, refused) = d.call(Method::PUT, "/api/plugins/webhook/config", Some(json!({ "enabled": true, "url": "slack.com/x" }))).await;
+    assert_eq!((status, refused.to_string().contains("http://")), (400, true), "{refused}");
+    let project = d.manager.projects().unwrap()[0].id;
+    let config = json!({ "enabled": true, "url": url, "format": "text", "projects": [project] });
+    let (status, body) = d.call(Method::PUT, "/api/plugins/webhook/config", Some(config.clone())).await;
+    assert_eq!(status, 200, "{body}");
+    run("ligado").await;
+    assert_eq!(hooks.try_recv().unwrap(), "Tarefa do Claude Code concluiu: ligado\nok");
+    assert!(hooks.try_recv().is_err(), "um aviso só, e nada de antes de ligar");
+
+    let (status, tested) = d.call(Method::POST, "/api/providers/webhook/test", Some(json!({ "config": config }))).await;
+    assert_eq!((status, tested["note"].is_string()), (200, true), "{tested}");
+    assert!(hooks.try_recv().unwrap().contains("o webhook funciona"));
+    // Outro projeto: a tarefa não interessa.
+    let other = json!({ "enabled": true, "url": url, "projects": [uuid::Uuid::new_v4()] });
+    assert_eq!(d.call(Method::PUT, "/api/plugins/webhook/config", Some(other)).await.0, 200);
+    run("de outro projeto").await;
+    assert!(hooks.try_recv().is_err());
+    d.hosts.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_configuracao_do_que_era_fixo_passa_para_o_plugin_uma_vez() {
+    use av_core::benchmarks::{BenchmarkCache, CACHE_KEY};
+    let d = Daemon::new(machine(&[]));
+    let project = d.manager.projects().unwrap()[0].clone();
+    let save = |key: &str, value: Value| d.manager.save_setting(key, &value).unwrap();
+    save("webhook", json!({ "enabled": true, "url": "https://ntfy.sh/x", "format": "text", "completed": true, "failed": true, "cancelled": true,
+        "review": true, "subtasks": false, "projects": [project.path, "/apagado"], "labels": ["urgente"] }));
+    save("model_benchmarks_settings", json!({ "tier": "pro" }));
+    save("model_benchmarks_cache", json!({ "fetched_at": "2026-12-01T00:00:00Z", "tier": "pro", "truncated": false,
+        "quota": { "limit": 100, "remaining": 97 }, "models": [{ "slug": "x", "name": "X" }] }));
+    // O cursor do hospedeiro já pode existir (ele subiu com o daemon): o antigo não anda para trás.
+    until("o hospedeiro grava o cursor", || d.cursor("webhook").is_some()).await;
+    save("webhook_cursor", json!(1));
+    d.state.plugins.adopt_old_settings(&d.manager);
+    let config = async |id: &str| d.call(Method::GET, &format!("/api/plugins/{id}/config"), None).await.1["values"].clone();
+    let hook = config("webhook").await;
+    assert_eq!((&hook["enabled"], &hook["cancelled"], &hook["labels"]), (&json!(true), &json!(true), &json!(["urgente"])));
+    assert_eq!(hook["projects"], json!([project.id, "/apagado"]), "a pasta sem projeto não vira 'todos'");
+    assert_eq!(config("artificial-analysis").await["tier"], "pro");
+    let cache: BenchmarkCache = d.manager.load_setting::<Option<_>>(CACHE_KEY).unwrap().unwrap();
+    assert_eq!((cache.provider.as_str(), cache.config.as_str(), cache.models.len()), ("artificial-analysis", r#"{"tier":"pro"}"#, 1));
+
+    // Depois, vale o que o usuário mudou no plugin.
+    d.call(Method::PUT, "/api/plugins/webhook/config", Some(json!({ "enabled": false }))).await;
+    d.state.plugins.adopt_old_settings(&d.manager);
+    assert_eq!(config("webhook").await["enabled"], false);
+    d.hosts.shutdown().await;
+}
+
+/// Os benchmarks vêm do provedor da capacidade, com a chave que só o daemon vê, e alimentam o preço dos modelos.
+#[tokio::test]
+async fn benchmarks_vem_do_plugin_com_a_chave_do_chaveiro() {
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let seen = sent.clone();
+    let http: crate::plugins::http::Sender = Arc::new(move |call| {
+        let key = call.headers.iter().find(|(name, _)| name == "x-api-key").map(|(_, v)| v.to_str().unwrap().to_owned());
+        seen.lock().unwrap().push((call.url.to_string(), key));
+        let second = call.url.query() == Some("page=2");
+        let item = |id: &str, slug: &str| json!({ "id": id, "slug": slug, "name": slug, "pricing": { "price_1m_input_tokens": 3.5, "price_1m_output_tokens": 14.0 } });
+        let data = if second { vec![item("c", "claude-sonnet-6")] } else { vec![item("a", "gpt-7-nova"), item("b", "gpt-7-nova"), item("a", "gpt-7-nova")] };
+        let body = json!({ "data": data, "pagination": { "has_more": !second } }).to_string().into_bytes();
+        Box::pin(async { Ok(crate::plugins::http::Answer { status: 200, body, ..Default::default() }) })
+    });
+    let d = Daemon::new(HostOptions { http, ..machine(&[]) });
+    d.hosts.sync().await;
+    let refresh = async || {
+        let (status, job) = d.call(Method::POST, "/api/benchmarks/refresh", None).await;
+        assert_eq!(status, 202, "{job}");
+        until("a consulta termina", || d.manager.jobs().iter().all(|job| job.finished_at.is_some())).await;
+        d.call(Method::GET, "/api/benchmarks", None).await.1
+    };
+    let (_, before) = d.call(Method::GET, "/api/benchmarks", None).await;
+    assert_eq!((&before["provider"], &before["takes_key"], &before["key_configured"]), (&json!("artificial-analysis"), &json!(true), &json!(false)), "{before}");
+    assert_eq!(d.call(Method::POST, "/api/benchmarks/refresh", None).await.0, 400, "sem chave, nada sai");
+    assert_eq!(d.call(Method::PUT, "/api/benchmarks/key", Some(json!({ "key": "aa_segredo" }))).await.0, 200);
+    let found = refresh().await;
+    assert_eq!((found["cache"]["models"].as_array().unwrap().len(), &found["stale"]), (3, &json!(false)), "{found}");
+    assert!(!found.to_string().contains("aa_segredo"));
+    let urls = sent.lock().unwrap().clone();
+    let base = "https://artificialanalysis.ai/api/v2/language/models/free?page=";
+    assert_eq!(urls, [1, 2].map(|page| (format!("{base}{page}"), Some("aa_segredo".to_owned()))));
+    assert_eq!(d.manager.model_price(AgentKind::Codex, "gpt-7-nova").await.unwrap().output, 14.0);
+    // Outro plano na configuração do plugin: o que está guardado já não serve.
+    d.call(Method::PUT, "/api/plugins/artificial-analysis/config", Some(json!({ "tier": "pro" }))).await;
+    d.hosts.sync().await;
+    assert_eq!(d.call(Method::GET, "/api/benchmarks", None).await.1["stale"], true);
+    // Desligado, ninguém atende, e o que foi buscado continua valendo.
+    d.disable("artificial-analysis").await;
+    d.hosts.sync().await;
+    let (_, off) = d.call(Method::GET, "/api/benchmarks", None).await;
+    assert_eq!((&off["provider"], off["cache"].is_object()), (&Value::Null, true), "{off}");
+    assert_eq!(d.call(Method::POST, "/api/benchmarks/refresh", None).await.0, 400);
+    d.hosts.shutdown().await;
+}
+
+/// O evento que o plugin declara abre a execução do bot que o escolheu, uma vez; o que ele não declara é recusado.
+#[tokio::test]
+async fn evento_do_plugin_dispara_o_bot_que_o_escolheu() {
+    use av_core::bots::{BotInput, BotTriggerInput, PluginTrigger, TriggerAction, TriggerEvent};
+    if !sandbox_ready() { return; }
+    let d = Daemon::sandboxed();
+    let script = r#"
+while IFS= read -r line; do
+  case "$line" in
+    *initialize*)
+      echo '{"jsonrpc":"2.0","id":1,"result":{}}';
+      for id in 71 72; do echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"triggers/fire\",\"params\":{\"trigger\":\"alerta\",\"key\":\"42\",\"title\":\"Login quebrou\",\"url\":\"https://sentry.io/42\"}}"; done;
+      echo '{"jsonrpc":"2.0","id":73,"method":"triggers/fire","params":{"trigger":"outro","key":"1","title":"x"}}' ;;
+    *shutdown*) exit ;;
+    *) echo "veio $line" >&2 ;;
+  esac;
+done"#;
+    let project = d.manager.projects().unwrap()[0].id;
+    let source = PluginTrigger { plugin: "sentry".into(), trigger: "alerta".into() };
+    let trigger = BotTriggerInput { id: None, event: TriggerEvent::PluginEvent, enabled: None, action: TriggerAction::Run, prompt: String::new(), source: Some(source) };
+    let bot = d.manager.save_bot(None, BotInput { name: "Plantão".into(), home_project: Some(project), triggers: vec![trigger], ..BotInput::default() }).unwrap();
+    let manifest = manifesto_sh("sentry", &script.lines().map(str::trim).collect::<Vec<_>>().join(" "));
+    d.install("sentry", &format!("{manifest}\n[[contributes.triggers]]\nid = \"alerta\"\nlabel = \"Alerta novo\"\n"), None);
+    d.enable("sentry").await;
+    d.wait_log("sentry", 10, |line| line.contains("não está em `[[contributes.triggers]]`")).await;
+    until("o bot roda", || !d.manager.bot_runs(bot.id, 10).unwrap().is_empty()).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let runs = d.manager.bot_runs(bot.id, 10).unwrap();
+    assert_eq!((runs.len(), runs[0].title.as_deref()), (1, Some("Plantão: sentry: Alerta novo")), "a mesma chave não abre outra");
+    d.hosts.shutdown().await;
+}
+
+/// `confirmed`: o plugin tratou só parte do lote, e o resto volta sem contar como erro.
+#[tokio::test]
+async fn confirmacao_parcial_repete_so_o_que_faltou() {
+    if !sandbox_ready() { return; }
+    let d = Daemon::sandboxed();
+    let script = r#"
+n=1;
+while IFS= read -r line; do
+  case "$line" in
+    *initialize*) echo '{"jsonrpc":"2.0","id":1,"result":{}}' ;;
+    *'"method":"changes"'*)
+      echo "veio $line" >&2; n=$((n+1)); r='{}'; [ $n = 2 ] && r='{"confirmed":0}';
+      echo "{\"jsonrpc\":\"2.0\",\"id\":$n,\"result\":$r}" ;;
+    *shutdown*) exit ;;
+  esac;
+done"#;
+    let manifest = manifesto_sh("lento", &script.lines().map(str::trim).collect::<Vec<_>>().join(" "));
+    d.install("lento", &format!("{manifest}\n[contributes]\nevents = true\n"), None);
+    d.enable("lento").await;
+    until("o cursor começa", || d.cursor("lento").is_some()).await;
+    let task = d.manager.submit(d.task_spec(true)).unwrap();
+    until("o cursor chega ao fim", || d.cursor("lento") == Some(d.manager.last_change_seq().unwrap())).await;
+    let log = d.log("lento");
+    assert_eq!(log.iter().filter(|l| l.contains(&task.id.to_string())).count(), 2, "{log:#?}");
+    assert!(!log.iter().any(|l| l.contains("não confirmou")), "{log:#?}");
+    d.hosts.shutdown().await;
+}

@@ -76,7 +76,7 @@ const STDERR_LINE: usize = 16 * 1024;
 /// Validade do catálogo de ferramentas de um plugin rodando.
 const CATALOG_TTL: Duration = Duration::from_secs(60);
 /// Prefixo da chave do cursor do feed em `settings`.
-const CURSOR_KEY: &str = "plugin-cursor:";
+pub(super) const CURSOR_KEY: &str = "plugin-cursor:";
 
 /// Prazos do hospedeiro. [`Timings::default`] é o do daemon; os testes encurtam.
 #[derive(Debug, Clone)]
@@ -876,6 +876,8 @@ impl Hosts {
             log: host.log.clone(),
             usage: self.recorder(&plugin.manifest),
             rate_limit: plugin.manifest.rate_limit.clone(),
+            name: plugin.manifest.name.clone(),
+            triggers: plugin.manifest.contributes.triggers.clone(),
         })
     }
 
@@ -1163,7 +1165,7 @@ impl Hosts {
             Some(_) if tries.count() > 0 => Some(Err("sem outro login".into())),
             Some(token) if !(embedded.official.auth)(host, config).is_empty() => Some(Ok(super::embedded::Authorization(token.to_owned()))),
             Some(_) => None,
-            None => self.logins.get(embedded, (host, path), config, tries).await,
+            None => self.logins.get(embedded, (host, path), config, self.vault.get(), tries).await,
         }
     }
 
@@ -1268,7 +1270,7 @@ impl Hosts {
                 Some(Err(_)) if answer.is_some() => break,
                 Some(Err(why)) => return Err(RpcError::new(rpc::REFUSED, why).because(UsageOutcome::Login)),
             };
-            let credential = Credential { header: "authorization".into(), value: value.clone() };
+            let credential = Credential { header: super::embedded::header(embedded.official, host, &config).into(), value: value.clone() };
             let call = http::prepare(request, target.clone(), Some(&credential), true, &self.files, id)?;
             let got = {
                 // Só durante o envio, e um teto por plugin: a espera por um login não segura os outros.
@@ -1532,9 +1534,17 @@ impl Hosts {
             }
             let next = page.next;
             match peer.request("changes", json!(page), t.changes).await {
-                Ok(_) => {
-                    cursor = next;
+                Ok(reply) => {
+                    // `confirmed`: o plugin só tratou até ali (um serviço lento), e quer o resto de novo.
+                    let partial = reply["confirmed"].as_u64().filter(|at| *at < next);
+                    cursor = partial.map_or(next, |at| at.max(cursor));
                     self.save_cursor(&key, cursor).await;
+                    if partial.is_some() {
+                        tokio::select! {
+                            _ = tokio::time::sleep(t.events_retry) => {}
+                            _ = peer.closed() => return,
+                        }
+                    }
                 }
                 Err(e) => {
                     host.log.host(&format!("o plugin não confirmou as mudanças até {next} ({}); repete em {} s", e.message, t.events_retry.as_secs_f32()));
@@ -1663,9 +1673,54 @@ struct PluginHandler {
     log: Arc<PluginLog>,
     usage: super::telemetry::Recorder,
     rate_limit: Option<super::manifest::RateLimit>,
+    name: String,
+    /// Os eventos do manifesto: os únicos que ele pode avisar.
+    triggers: Vec<super::manifest::TriggerContribution>,
 }
 
+/// O que `triggers/fire` traz. A mensagem do protocolo já tem teto; aqui se confere o que vira chave ou endereço.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Fire {
+    trigger: String,
+    /// O que distingue um acontecimento do outro (o id do alerta): o mesmo não dispara duas vezes.
+    key: String,
+    title: String,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    project_id: Option<uuid::Uuid>,
+}
+
+const MAX_FIRE_KEY: usize = 200;
+
 impl PluginHandler {
+    /// O evento conferido contra o manifesto e a política de projetos.
+    fn event(&self, params: Value) -> Result<av_core::bots::events::PluginEvent, RpcError> {
+        let fire: Fire = serde_json::from_value(params).map_err(|e| RpcError::new(rpc::INVALID_PARAMS, format!("evento inválido: {e}")))?;
+        let Some(declared) = self.triggers.iter().find(|t| t.id == fire.trigger) else {
+            return Err(RpcError::new(rpc::REFUSED, "o evento não está em `[[contributes.triggers]]` do manifesto"));
+        };
+        if fire.key.trim().is_empty() || fire.key.chars().count() > MAX_FIRE_KEY || fire.title.trim().is_empty() {
+            return Err(RpcError::new(rpc::INVALID_PARAMS, format!("`key` (até {MAX_FIRE_KEY} caracteres) e `title` são obrigatórios")));
+        }
+        if self.policy.restricted() && self.policy.project(fire.project_id.map(|id| id.to_string()).as_deref()).is_err() {
+            return Err(RpcError::new(rpc::REFUSED, "o plugin está limitado a certos projetos: informe `project_id` de um deles"));
+        }
+        Ok(av_core::bots::events::PluginEvent {
+            plugin: self.plugin_id.clone(),
+            trigger: fire.trigger,
+            label: format!("{}: {}", self.name, declared.label),
+            key: fire.key,
+            title: fire.title,
+            url: av_core::integrations::untrusted::url(&json!(fire.url)),
+            body: fire.body.unwrap_or_default(),
+            project: fire.project_id,
+        })
+    }
+
     fn log_message(&self, params: &Value) {
         let message = match &params["message"] {
             Value::String(text) => text.clone(),
@@ -1693,7 +1748,7 @@ impl Handler for PluginHandler {
                     hosts.http_request(&id, &policy, (&usage, names.as_ref()), params).await
                 })
             }
-            "server/info" | "server/request" | "server/tools" | "server/call" | "cli/run" => {
+            "server/info" | "server/request" | "server/post" | "server/tools" | "server/call" | "cli/run" => {
                 let (hosts, embedded) = (self.hosts.upgrade(), super::embedded::get(&self.plugin_id));
                 // `server/info` só lê a configuração: nada sai da máquina.
                 let span = (method != "server/info").then(|| self.usage.http());
@@ -1759,7 +1814,7 @@ impl Handler for PluginHandler {
                     }).await.ok().flatten().ok_or_else(denied)
                 })
             }
-            "api" if self.in_hook.try_lock().is_err() => {
+            "api" | "triggers/fire" if self.in_hook.try_lock().is_err() => {
                 Box::pin(async { Err(RpcError::new(rpc::REFUSED, "ponte indisponível durante o gancho")) })
             }
             "api" => {
@@ -1777,6 +1832,20 @@ impl Handler for PluginHandler {
                         }
                     }
                     bridge::call(router, caller, params, limits).await
+                })
+            }
+            "triggers/fire" => {
+                let (event, hosts) = (self.event(params), self.hosts.upgrade());
+                Box::pin(async move {
+                    let event = event?;
+                    let hosts = hosts.ok_or_else(|| RpcError::new(rpc::CLOSED, "o daemon está encerrando"))?;
+                    let fires = tokio::task::spawn_blocking(move || hosts.manager.bot_plugin_event(&event))
+                        .await
+                        .map_err(|e| RpcError::new(rpc::INTERNAL, e.to_string()))?
+                        .map_err(|e| RpcError::new(rpc::INTERNAL, e.to_string()))?;
+                    crate::bots::log_fires(&fires);
+                    // Só a contagem: que bots existem e o que abriram não é da conta do plugin.
+                    Ok(json!({ "fired": fires.iter().filter(|f| f.outcome.is_ok()).count() }))
                 })
             }
             "log" => {

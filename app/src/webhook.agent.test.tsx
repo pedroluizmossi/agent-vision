@@ -1,80 +1,71 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
-import { afterEach, expect, test, vi } from "vitest";
-import { ApiError, api, type WebhookSettings } from "@/api";
-import { WebhookSettings as WebhookPanel } from "@/components/WebhookSettings";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import schema from "../../crates/official-plugins/webhook/settings.schema.json";
+import { api, type PluginSettingField } from "@/api";
+import { PluginConfigForm } from "@/components/settings/PluginConfigForm";
 import i18n from "@/lib/i18n";
-import { createAppRouter } from "@/router";
-import { taskCountsDefaults } from "@/test/fixtures";
 
-const initial: WebhookSettings = {
-  enabled: false, url: "", format: "json", completed: true, failed: true, cancelled: false, review: true, subtasks: false,
-};
+const fields = schema.fields as PluginSettingField[];
+const defaults = Object.fromEntries(fields.map((field) => [field.key, field.default]));
+
+beforeEach(async () => {
+  await i18n.changeLanguage("pt-BR");
+  vi.spyOn(api, "projects").mockResolvedValue([{ id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" }]);
+});
 
 afterEach(() => {
   localStorage.clear();
   vi.restoreAllMocks();
-  vi.unstubAllGlobals();
 });
 
-test("webhook é testado com o rascunho e salvo no daemon", async () => {
-  vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
-  vi.spyOn(api, "projects").mockResolvedValue([{ id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" }]);
-  vi.spyOn(api, "projectGit").mockResolvedValue(null);
-  vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [], unreadable: 0 });
-  vi.spyOn(api, "agents").mockResolvedValue([]);
-  vi.spyOn(api, "webhook").mockResolvedValue(initial);
-  const test = vi.spyOn(api, "testWebhook")
-    .mockRejectedValueOnce(new ApiError("o webhook respondeu 404 Not Found", 502))
-    .mockResolvedValue({ ok: true });
-  const save = vi.spyOn(api, "saveWebhook").mockImplementation(async (s) => s);
-  vi.stubGlobal("WebSocket", class {
-    onopen?: () => void;
-    constructor() { queueMicrotask(() => this.onopen?.()); }
-    close() {}
-  });
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+function show(values: Record<string, unknown>) {
+  vi.spyOn(api, "pluginConfig").mockResolvedValue({ schema: { fields }, values });
+  const save = vi.spyOn(api, "savePluginConfig").mockImplementation(async (_, saved) => ({ schema: { fields }, values: saved }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory())} /></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><PluginConfigForm id="webhook" name="Webhook" active provider="webhook" /></QueryClientProvider>);
+  return save;
+}
 
-  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
-  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(dialog.getByRole("tab", { name: "Webhooks" }));
-  const webhook = within((await dialog.findByRole("heading", { name: "Webhook" })).closest("section")!);
-  expect(webhook.getByRole("button", { name: "Salvar webhook" })).toHaveProperty("disabled", true);
-  fireEvent.click(webhook.getByRole("checkbox", { name: "Enviar o webhook" }));
-  fireEvent.change(webhook.getByRole("textbox", { name: "URL" }), { target: { value: "https://ntfy.sh/av" } });
-  fireEvent.click(webhook.getByRole("radio", { name: "Texto simples (ntfy)" }));
-  fireEvent.click(webhook.getByRole("checkbox", { name: "É cancelada" }));
-  fireEvent.click(await webhook.findByRole("checkbox", { name: "meu app" }));
-  fireEvent.change(webhook.getByRole("textbox", { name: "Só tarefas com estas etiquetas" }), { target: { value: "urgente, release" } });
+const saveButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Salvar" });
 
-  fireEvent.click(webhook.getByRole("button", { name: "Enviar teste" }));
-  expect((await webhook.findByRole("alert")).textContent).toContain("404");
-  fireEvent.click(webhook.getByRole("button", { name: "Enviar teste" }));
-  expect(await webhook.findByText("Teste enviado: confira o destino.")).toBeTruthy();
-  const expected = { ...initial, enabled: true, url: "https://ntfy.sh/av", format: "text", cancelled: true, projects: ["/projetos/meu app"], labels: ["urgente", "release"] };
-  expect(test).toHaveBeenLastCalledWith(expected);
+test("o webhook é testado com o rascunho e salvo como configuração do plugin", async () => {
+  const save = show(defaults);
+  const tested = vi.spyOn(api, "testProvider")
+    .mockRejectedValueOnce(new Error("o webhook respondeu 404"))
+    .mockResolvedValue({ account: null, items: null, note: "Mandei um aviso de exemplo." });
+  fireEvent.click(await screen.findByRole("switch", { name: "Mandar avisos" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "URL" }), { target: { value: "https://ntfy.sh/av" } });
+  fireEvent.click(await screen.findByRole("checkbox", { name: "meu app" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Só tarefas com estas etiquetas" }), { target: { value: "urgente, release" } });
 
-  fireEvent.click(webhook.getByRole("button", { name: "Salvar webhook" }));
-  await waitFor(() => expect(save).toHaveBeenCalledWith(expected));
-  expect(await webhook.findByText("Webhook salvo.")).toBeTruthy();
+  const test = screen.getByRole("button", { name: /Testar conexão/ });
+  fireEvent.click(test);
+  expect((await screen.findByRole("alert")).textContent).toContain("404");
+  fireEvent.click(test);
+  expect(await screen.findByText(/Mandei um aviso de exemplo/)).toBeTruthy();
+  const expected = { ...defaults, enabled: true, url: "https://ntfy.sh/av", projects: ["p1"], labels: ["urgente", "release"] };
+  expect(tested).toHaveBeenLastCalledWith("webhook", expected);
+  fireEvent.click(saveButton());
+  await waitFor(() => expect(save).toHaveBeenCalledWith("webhook", expected));
 });
 
-test("as etiquetas do webhook aceitam vírgula e espaço enquanto se digita", async () => {
-  await i18n.changeLanguage("pt-BR");
-  vi.spyOn(api, "projects").mockResolvedValue([]);
-  vi.spyOn(api, "webhook").mockResolvedValue({ ...initial, enabled: true, url: "https://ntfy.sh/av" });
-  const save = vi.spyOn(api, "saveWebhook").mockImplementation(async (s) => s);
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><WebhookPanel /></QueryClientProvider>);
+test("as etiquetas aceitam vírgula e espaço enquanto se digita", async () => {
+  const save = show({ ...defaults, enabled: true, url: "https://ntfy.sh/av" });
   const field = await screen.findByRole<HTMLInputElement>("textbox", { name: "Só tarefas com estas etiquetas" });
   for (const key of "bug, em análise,") fireEvent.change(field, { target: { value: field.value + key } });
   expect(field.value).toBe("bug, em análise,");
-  fireEvent.click(screen.getByRole("button", { name: "Salvar webhook" }));
-  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ labels: ["bug", "em análise"] })));
-  // Salvo, o campo mostra o que ficou guardado.
+  fireEvent.click(saveButton());
+  await waitFor(() => expect(save).toHaveBeenCalledWith("webhook", expect.objectContaining({ labels: ["bug", "em análise"] })));
+  fireEvent.blur(field);
   await waitFor(() => expect(field.value).toBe("bug, em análise"));
+});
+
+test("o projeto apagado continua marcado, para o filtro não virar todos", async () => {
+  const save = show({ ...defaults, projects: ["sumiu"] });
+  const gone = await screen.findByRole("checkbox", { name: "1 projeto que não existe mais" });
+  expect(gone.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(screen.getByRole("checkbox", { name: "meu app" }));
+  fireEvent.click(saveButton());
+  await waitFor(() => expect(save).toHaveBeenCalledWith("webhook", expect.objectContaining({ projects: ["sumiu", "p1"] })));
 });

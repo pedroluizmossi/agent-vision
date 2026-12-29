@@ -9,6 +9,12 @@ command = ["embutido"]
 tools = true
 settings = "settings.schema.json"
 
+[[contributes.connections]]
+label = "GitHub"
+name = "github"
+transport = { kind = "http", url = "https://api.githubcopilot.com/mcp" }
+credential = { source = { from = "command", command = ["gh", "auth", "token"] }, target = { to = "bearer" } }
+
 [rate_limit]
 limit = "x-ratelimit-limit"
 remaining = "x-ratelimit-remaining"

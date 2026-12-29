@@ -58,7 +58,7 @@ No Linux é necessário um Secret Service acessível na sessão. No Windows o da
 Manager. Se o chaveiro estiver bloqueado, desbloqueie-o no sistema. Se estiver indisponível,
 configure explicitamente uma variável ou comando na conexão. O daemon nunca troca a origem sozinho.
 
-**Artificial Analysis.** Recadastre a chave em **Configurações → Benchmarks**. O arquivo antigo
+**Benchmarks de modelos.** A chave do Artificial Analysis fica em **Configurações → Benchmarks**. O arquivo antigo
 e a variável `AV_ARTIFICIAL_ANALYSIS_API_KEY` deixaram de fornecer credenciais. O daemon remove
 `secrets/artificial-analysis.key` depois de gravar e reler o novo valor. Remova a variável do
 ambiente de inicialização se a usava. A chave fica reservada a `artificialanalysis.ai` e não

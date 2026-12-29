@@ -1,12 +1,15 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
+import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Input } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
+import { CheckIcon } from "lucide-react";
 import { api, type IntegrationProvider, type PluginSettingField } from "@/api";
 import { InlineField } from "@/components/settings/custom";
 import { cx } from "@/lib/cx";
+import { useProjects } from "@/lib/daemon";
 import { usePluginConfig, useSavePluginConfig } from "@/lib/plugins";
 
 /** Formulário gerado do esquema do plugin; o daemon confere de novo ao salvar. */
@@ -130,6 +133,8 @@ function ConfigField({ plugin, field, value, onChange }: { plugin: string; field
       </InlineField>
     );
   }
+  if (field.type === "projects") return <ProjectsField label={label} description={description} value={strings(value)} onChange={onChange} />;
+  if (field.type === "labels") return <LabelsField label={label} description={description} value={strings(value)} onChange={onChange} />;
   const number = field.type === "number";
   return (
     <InlineField label={label} description={description}>
@@ -144,5 +149,66 @@ function ConfigField({ plugin, field, value, onChange }: { plugin: string; field
         }}
       />
     </InlineField>
+  );
+}
+
+const strings = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
+
+interface ListField {
+  label: string;
+  description?: string;
+  value: string[];
+  onChange: (value: string[]) => void;
+}
+
+/** Os projetos cadastrados, para marcar. Um id que não é mais de um projeto continua na lista, senão "só este" viraria "todos". */
+function ProjectsField({ label, description, value, onChange }: ListField) {
+  const { t } = useTranslation();
+  const projects = useProjects().data ?? [];
+  const gone = value.filter((id) => !projects.some((p) => p.id === id));
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-1 text-xs font-medium">{label}</legend>
+      {projects.map((project) => (
+        <Check key={project.id} label={project.name} checked={value.includes(project.id)}
+          onChange={(on) => onChange(on ? [...value, project.id] : value.filter((id) => id !== project.id))} />
+      ))}
+      {gone.length > 0 && projects.length > 0 && (
+        <Check label={t("plugins.projectsGone", { count: gone.length })} checked onChange={() => onChange(value.filter((id) => !gone.includes(id)))} />
+      )}
+      {description && <p className="text-muted-fg text-xs">{description}</p>}
+    </fieldset>
+  );
+}
+
+/** Etiquetas separadas por vírgula. O texto fica como foi digitado: refazê-lo da lista comeria a vírgula e o espaço. */
+function LabelsField({ label, description, value, onChange }: ListField) {
+  const { t } = useTranslation();
+  const [text, setText] = useState<string | null>(null);
+  const parsed = (text ?? "").split(",").map((l) => l.trim()).filter(Boolean);
+  // Salvo ou desfeito por fora, volta a valer a lista.
+  const typed = text !== null && JSON.stringify(parsed) === JSON.stringify(value) ? text : null;
+  return (
+    <InlineField label={label} description={description}>
+      <Input className="w-64 max-w-full" value={typed ?? value.join(", ")} placeholder={t("plugins.labelsPlaceholder")}
+        onChange={(e) => {
+          const next = e.currentTarget.value;
+          setText(next);
+          onChange(next.split(",").map((l) => l.trim()).filter(Boolean));
+        }} onBlur={() => setText(null)} />
+    </InlineField>
+  );
+}
+
+function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <label data-slot="label" className="flex items-center gap-2 text-sm">
+      <Checkbox checked={checked} onCheckedChange={(on) => onChange(on === true)}>
+        <CheckboxIndicator>
+          <CheckIcon aria-hidden="true" />
+        </CheckboxIndicator>
+      </Checkbox>
+      {label}
+    </label>
   );
 }

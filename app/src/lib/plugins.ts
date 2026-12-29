@@ -110,6 +110,8 @@ export function useSavePluginConfig(id: string) {
       qc.setQueryData([...KEY, id, "config"], config);
       invalidatePluginSurfaces(qc, id);
       invalidateProviders(qc);
+      // Outra configuração da fonte (o plano da API) vence o que está guardado.
+      void qc.invalidateQueries({ queryKey: ["benchmarks"] });
     },
   });
 }

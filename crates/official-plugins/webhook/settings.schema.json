@@ -1,0 +1,15 @@
+{
+  "fields": [
+    { "key": "enabled", "label": "Mandar avisos", "type": "boolean", "default": false },
+    { "key": "url", "label": "URL", "type": "text", "default": "", "description": "Quem tem este endereço pode publicar no seu canal: ele fica no banco do daemon." },
+    { "key": "format", "label": "Formato", "type": "select", "default": "json",
+      "options": [{ "value": "json", "label": "JSON (Slack, Discord)" }, { "value": "text", "label": "Texto (ntfy)" }] },
+    { "key": "completed", "label": "Concluída", "type": "boolean", "default": true },
+    { "key": "review", "label": "Pronta para revisar", "type": "boolean", "default": true },
+    { "key": "failed", "label": "Falhou", "type": "boolean", "default": true },
+    { "key": "cancelled", "label": "Cancelada", "type": "boolean", "default": false },
+    { "key": "subtasks", "label": "Também as subtarefas", "type": "boolean", "default": false },
+    { "key": "projects", "label": "Projetos", "type": "projects", "default": [], "description": "Só as tarefas dentro deles. Nenhum marcado: todos." },
+    { "key": "labels", "label": "Etiquetas", "type": "labels", "default": [], "description": "Só as tarefas com alguma delas. Vazio: todas." }
+  ]
+}

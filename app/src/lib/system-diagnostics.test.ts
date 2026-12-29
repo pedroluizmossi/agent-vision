@@ -103,7 +103,7 @@ test("o diagnóstico só leva os campos da lista e esconde a pasta do usuário",
     ...system,
     home: "/home/ana",
     db_path: "/home/ana/.local/share/agent-vision/agent-vision.db",
-    benchmarks: { ttl_hours: 24, tier: "free" as const, key_configured: true, key_source: "stored" as const, cached_models: 3, fetched_at: null, stale: false },
+    benchmarks: { ttl_hours: 24, provider: "artificial-analysis", key_configured: true, cached_models: 3, fetched_at: null, stale: false },
     claude_homes: ["/home/ana/.claude"],
   };
   const withAccount: SystemTools = { ...tools, integrations: [{ ...tools.integrations[0]!, account: "ana-secreta" }] };
@@ -114,7 +114,7 @@ test("o diagnóstico só leva os campos da lista e esconde a pasta do usuário",
   const hidden = diagnosticReport(input, { hidePaths: true });
   expect(hidden).toContain("db_path: ~/.local/share/agent-vision/agent-vision.db");
   expect(hidden).not.toContain("/home/ana");
-  expect(hidden).toContain("key=stored");
+  expect(hidden).toContain("key=true");
   expect(hidden).toContain("logged_in=true");
   expect(hidden).not.toContain("ana-secreta");
   expect(hidden).toContain("codex: available=false source=env env=AV_CODEX_BIN requested=/opt/codex");

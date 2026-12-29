@@ -30,12 +30,16 @@ test("tarefa que falhou e item novo: a origem leva a tarefa e o item, e o rótul
   expect(originLabel(t, item!, "Triagem")).toBe("Item novo #12");
   expect(originLabel(t, { ...item!, itemProvider: "jira", itemId: "PROJ-12" }, "Triagem")).toBe("Item novo PROJ-12");
   expect(originLabel(t, { ...item!, itemId: undefined }, "Triagem")).toBe("Item novo");
+  const event = taskOrigin({ meta: { "bot.id": "b1", "bot.source": "plugin_event", "bot.plugin_event": "Sentry: Alerta novo", "bot.plugin_url": "https://sentry.io/1" } });
+  expect(event).toMatchObject({ kind: "plugin_event", pluginUrl: "https://sentry.io/1" });
+  expect(originLabel(t, event!, "Plantão")).toBe("Sentry: Alerta novo");
   await i18n.changeLanguage("en");
 });
 
 test("o número do PR vem do fim do endereço", () => {
   expect(pullNumber("https://github.com/o/r/pull/42")).toBe(42);
   expect(pullNumber("https://github.com/o/r/pull/42/files")).toBe(42);
+  expect(pullNumber("https://dev.azure.com/o/p/_git/r/pullrequest/42")).toBe(42);
   expect(pullNumber("https://github.com/o/r/issues/42")).toBeUndefined();
   expect(pullNumber(undefined)).toBeUndefined();
 });

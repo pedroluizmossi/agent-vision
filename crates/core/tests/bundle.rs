@@ -87,6 +87,7 @@ fn source() -> Source {
                 enabled: Some(true),
                 action: TriggerAction::Run,
                 prompt: "Revise {{pull.url}}".into(),
+                source: None,
             }],
             link_ids: vec![link.id],
             ..BotInput::default()
@@ -178,6 +179,7 @@ fn bundle_leva_vinculos_bots_e_agendamentos_e_o_importado_chega_desligado() {
                 enabled: Some(true),
                 action: trigger.action,
                 prompt: trigger.prompt.clone(),
+                source: None,
             }],
             ..BotInput::default()
         })
@@ -216,6 +218,7 @@ fn bundle_leva_vinculos_bots_e_agendamentos_e_o_importado_chega_desligado() {
             enabled: Some(true),
             action: trigger.action,
             prompt: trigger.prompt.clone(),
+            source: None,
         }],
         paused: Some(true),
         ..BotInput::default()

@@ -41,6 +41,9 @@ fn permissoes_mostram_cada_escopo_a_autonomia_e_o_aviso_de_codigo() {
     m.provides = Some(crate::plugin::ProvidesView { label: "GitLab".into(), capabilities: vec!["work_items".into(), "pulls".into()] });
     assert!(plugin_permissions(&m, &[], &[]).contains("Oferece: integração com GitLab (itens de trabalho, pull requests e CI)\n"));
     m.provides = None;
+    m.contributes = serde_json::from_value(serde_json::json!({ "triggers": [{ "id": "alerta", "label": "Alerta novo" }, { "id": "queda", "label": "Queda" }] })).unwrap();
+    assert!(plugin_permissions(&m, &[], &[]).contains("Oferece: eventos que podem disparar os bots em que você os escolher (Alerta novo, Queda)\n"));
+    m.contributes = Default::default();
     let text = plugin_permissions(&m, &[], &[]);
     assert!(text.contains("Escopos da API: nenhum\n") && text.contains("Oferece: nada além de rodar\n"));
     assert!(!text.contains("executar código") && !text.contains("Autonomia"));

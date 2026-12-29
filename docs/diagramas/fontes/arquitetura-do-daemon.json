@@ -381,7 +381,7 @@
       "id": "webhook",
       "type": "backend",
       "label": "Webhook",
-      "sublabel": "segue o barramento",
+      "sublabel": "plugin, segue o feed",
       "pos": [
         560,
         470
@@ -392,13 +392,8 @@
       ],
       "sources": [
         {
-          "path": "crates/daemon/src/webhook.rs",
-          "line": 193,
-          "end_line": 195
-        },
-        {
-          "path": "crates/daemon/src/lib.rs",
-          "line": 131
+          "path": "crates/official-plugins/src/webhook.rs",
+          "line": 192
         }
       ]
     },
@@ -471,9 +466,8 @@
       ],
       "sources": [
         {
-          "path": "crates/daemon/src/webhook.rs",
-          "line": 179,
-          "end_line": 182
+          "path": "crates/official-plugins/src/webhook.rs",
+          "line": 172
         }
       ]
     },

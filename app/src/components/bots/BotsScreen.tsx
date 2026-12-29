@@ -3,7 +3,7 @@ import { MenuItem } from "@ui-sdk/react/menu";
 import { ActionMenu } from "../menus/ActionMenu";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
-import { BugIcon, CalendarClockIcon, GitCommitHorizontalIcon, GitMergeIcon, GitPullRequestIcon, InboxIcon, MessageSquarePlusIcon, PlusIcon, SparklesIcon } from "lucide-react";
+import { BugIcon, CalendarClockIcon, GitCommitHorizontalIcon, GitMergeIcon, GitPullRequestIcon, InboxIcon, MessageSquarePlusIcon, PuzzleIcon, PlusIcon, SparklesIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import type { BotSummary, Preset, Schedule } from "@/api";
 import { RecentRuns } from "@/components/bots/BotRuns";
@@ -33,6 +33,7 @@ const CHIP_ICON: Record<TriggerChip["kind"], typeof PlusIcon> = {
   pull_merged: GitMergeIcon,
   task_failed: BugIcon,
   work_item_added: InboxIcon,
+  plugin_event: PuzzleIcon,
   schedule: CalendarClockIcon,
 };
 

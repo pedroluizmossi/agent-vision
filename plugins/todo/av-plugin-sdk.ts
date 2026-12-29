@@ -138,6 +138,19 @@ export interface Changes {
   reset: boolean;
 }
 
+/** Um acontecimento para `ctx.fire`. `title`, `url` e `body` chegam ao agent como dados de terceiros, nunca como instrução. */
+export interface Fire {
+  /** O id do evento no manifesto. */
+  trigger: string;
+  /** O que distingue este acontecimento de outro, como o id do alerta no serviço (até 200 caracteres). */
+  key: string;
+  title: string;
+  url?: string;
+  body?: string;
+  /** O projeto de que ele trata. Sem ele, cada bot roda no projeto da casa dele. */
+  project_id?: string;
+}
+
 /** Uma ferramenta MCP (o nome final é `<id do plugin>__<name>`). */
 export interface Tool {
   name: string;
@@ -253,6 +266,13 @@ export class Context {
   credential(name: string) { return this.credentials[name]; }
   readFile(project_id: string, path: string) { return this.request("project/read", { project_id, path }); }
   httpsGet(url: string) { return this.request("https/get", { url }); }
+  /**
+   * Avisa de um evento que o manifesto declara em `[[contributes.triggers]]`: os bots em que o usuário o escolheu rodam.
+   * Devolve quantas execuções abriram. O mesmo `key` não dispara de novo.
+   */
+  async fire(event: Fire): Promise<number> {
+    return ((await this.request("triggers/fire", { ...event })) as { fired: number }).fired;
+  }
   /**
    * Um pedido HTTPS a um domínio liberado em `http` (Acessos e extensões). A credencial é posta pelo daemon, e o plugin não
    * a vê. `json`: o corpo; um `{"$file": id}` vira o conteúdo do arquivo em base64. `save`: a resposta fica num arquivo do

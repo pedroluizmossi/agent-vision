@@ -322,7 +322,7 @@ fn triggered_with(limits: av_core::Limits) -> (Manager, Triggered) {
     mgr.providers().set_host(Arc::new(fake.clone()));
     let api = project(&mgr, &repo(Some("https://github.com/acme/api.git")), "api");
     let docs = project(&mgr, &repo(None), "docs");
-    let trigger = |event, action, prompt: &str| BotTriggerInput { id: None, event, enabled: None, action, prompt: prompt.into() };
+    let trigger = |event, action, prompt: &str| BotTriggerInput { id: None, event, enabled: None, action, prompt: prompt.into(), source: None };
     let bot = mgr
         .save_bot(None, BotInput {
             instructions: "Revise PRs.".into(),
@@ -395,7 +395,7 @@ async fn gatilhos_de_pr_nao_disparam_na_primeira_volta_e_disparam_uma_vez_cada()
     let edit = |enabled: bool, link_ids: Vec<Uuid>| BotInput {
         instructions: "Revise PRs.".into(),
         link_ids,
-        triggers: t.bot.triggers.iter().map(|tr| BotTriggerInput { id: Some(tr.id), event: tr.event, enabled: Some(enabled), action: tr.action, prompt: tr.prompt.clone() }).collect(),
+        triggers: t.bot.triggers.iter().map(|tr| BotTriggerInput { id: Some(tr.id), event: tr.event, enabled: Some(enabled), action: tr.action, prompt: tr.prompt.clone(), source: None }).collect(),
         ..BotInput { name: "Revisor".into(), ..BotInput::default() }
     };
     mgr.save_bot(Some(t.bot.id), edit(false, t.bot.link_ids.clone())).unwrap();
@@ -467,7 +467,7 @@ async fn gatilho_pausado_ou_com_o_provedor_falhando_nao_dispara() {
         paused: Some(true),
         instructions: "Revise PRs.".into(),
         link_ids: t.bot.link_ids.clone(),
-        triggers: t.bot.triggers.iter().map(|tr| BotTriggerInput { id: Some(tr.id), event: tr.event, enabled: Some(true), action: tr.action, prompt: tr.prompt.clone() }).collect(),
+        triggers: t.bot.triggers.iter().map(|tr| BotTriggerInput { id: Some(tr.id), event: tr.event, enabled: Some(true), action: tr.action, prompt: tr.prompt.clone(), source: None }).collect(),
         ..BotInput { name: "Revisor".into(), ..BotInput::default() }
     };
     mgr.save_bot(Some(t.bot.id), paused).unwrap();
@@ -527,7 +527,7 @@ fn at(minutes: i64) -> Option<String> {
 }
 
 fn event_trigger(event: TriggerEvent, prompt: &str) -> BotTriggerInput {
-    BotTriggerInput { id: None, event, enabled: None, action: TriggerAction::Run, prompt: prompt.into() }
+    BotTriggerInput { id: None, event, enabled: None, action: TriggerAction::Run, prompt: prompt.into(), source: None }
 }
 
 #[tokio::test]
@@ -584,6 +584,53 @@ async fn tarefa_que_falha_dispara_uma_vez_no_projeto_dela_e_nunca_por_tarefa_de_
 }
 
 #[tokio::test]
+async fn evento_de_plugin_dispara_uma_vez_por_chave_so_o_bot_que_o_escolheu() {
+    use av_core::bots::PluginTrigger;
+    use av_core::bots::events::PluginEvent;
+    let Setup { mgr, source, docs, bot } = setup();
+    let other = project(&mgr, &repo(None), "outro");
+    let chosen = |plugin: &str, trigger: &str| BotTriggerInput {
+        source: Some(PluginTrigger { plugin: plugin.into(), trigger: trigger.into() }),
+        ..event_trigger(TriggerEvent::PluginEvent, "Investigue {{event.name}} em {{project.name}}: {{event.title}}")
+    };
+    let input = |trigger| BotInput {
+        home_project: Some(source.id),
+        link_ids: bot.link_ids.clone(),
+        triggers: vec![trigger],
+        ..BotInput { name: "Plantão".into(), ..BotInput::default() }
+    };
+    // Sem dizer qual evento, com um id fora do formato ou com origem num gatilho que não é de plugin: recusado.
+    let loose = BotTriggerInput { source: chosen("sentry", "alert").source, ..event_trigger(TriggerEvent::TaskFailed, "") };
+    for bad in [event_trigger(TriggerEvent::PluginEvent, ""), chosen("Sentry", "alert"), loose] {
+        assert!(mgr.save_bot(Some(bot.id), input(bad)).is_err());
+    }
+    let saved = mgr.save_bot(Some(bot.id), input(chosen("sentry", "alert"))).unwrap();
+    let event = PluginEvent {
+        plugin: "sentry".into(), trigger: "alert".into(), label: "Sentry: Alerta novo".into(), key: "42".into(),
+        title: "Login quebrou".into(), url: "https://sentry.io/42".into(), ..PluginEvent::default()
+    };
+    let fires = mgr.bot_plugin_event(&event).unwrap();
+    let Ok(run) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    assert_eq!((fires.len(), run.spec.cwd.as_str()), (1, source.path.as_str()), "sem projeto, roda na casa");
+    assert_eq!(run.title.as_deref(), Some("Plantão: Sentry: Alerta novo"));
+    assert!(run.spec.prompt.starts_with("Investigue Sentry: Alerta novo em ") && run.spec.prompt.contains("título: Login quebrou"), "{}", run.spec.prompt);
+    let meta = |key: &str| run.meta.get(key).map(String::as_str);
+    assert_eq!((meta("bot.source"), meta("bot.plugin"), meta("bot.plugin_url")), (Some("plugin_event"), Some("sentry"), Some("https://sentry.io/42")));
+
+    assert!(mgr.bot_plugin_event(&event).unwrap().is_empty(), "o mesmo alerta não abre outra");
+    let other_key = |key: &str, change: PluginEvent| PluginEvent { key: key.into(), ..change };
+    assert!(mgr.bot_plugin_event(&other_key("1", PluginEvent { trigger: "outro".into(), ..event.clone() })).unwrap().is_empty());
+    assert!(mgr.bot_plugin_event(&other_key("2", PluginEvent { project: Some(other.id), ..event.clone() })).unwrap().is_empty(), "fora do alcance");
+    let fires = mgr.bot_plugin_event(&other_key("3", PluginEvent { project: Some(docs.id), ..event.clone() })).unwrap();
+    assert_eq!(fires[0].outcome.as_ref().unwrap().spec.cwd, docs.path);
+    mgr.save_bot(Some(bot.id), BotInput { paused: Some(true), triggers: saved.triggers.iter().map(|t| BotTriggerInput { id: Some(t.id), ..chosen("sentry", "alert") }).collect(), ..input(chosen("sentry", "alert")) }).unwrap();
+    assert!(mgr.bot_plugin_event(&other_key("4", event)).unwrap().is_empty(), "pausado");
+    for run in mgr.bot_runs(bot.id, 10).unwrap() {
+        wait_settled(&mgr, run.id).await;
+    }
+}
+
+#[tokio::test]
 async fn item_novo_dispara_so_por_item_criado_depois_da_primeira_leitura_e_uma_vez() {
     let Setup { mgr, source, docs, bot } = setup();
     let other = project(&mgr, &repo(None), "outro");
@@ -628,7 +675,7 @@ async fn item_novo_dispara_so_por_item_criado_depois_da_primeira_leitura_e_uma_v
     assert!(mgr.bot_work_board("github:outro/repo", &[other.id], &[board_item("7", at(5))]).unwrap().is_empty());
 
     // Desligar e ligar de novo recomeça pela primeira leitura; com o board da casa, roda na casa.
-    let triggers = |enabled: bool| bot.triggers.iter().map(|t| BotTriggerInput { id: Some(t.id), enabled: Some(enabled), event: t.event, action: t.action, prompt: t.prompt.clone() }).collect();
+    let triggers = |enabled: bool| bot.triggers.iter().map(|t| BotTriggerInput { id: Some(t.id), enabled: Some(enabled), event: t.event, action: t.action, prompt: t.prompt.clone(), source: None }).collect();
     mgr.save_bot(Some(bot.id), BotInput { triggers: triggers(false), ..input.clone() }).unwrap();
     mgr.save_bot(Some(bot.id), BotInput { triggers: triggers(true), home_project: Some(source.id), ..input }).unwrap();
     let homed = [source.id, docs.id];

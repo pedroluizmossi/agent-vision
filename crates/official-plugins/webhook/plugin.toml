@@ -1,0 +1,17 @@
+id = "webhook"
+name = "Webhook"
+version = "1.0.0"
+api = 1
+description = "Avisa uma URL (Slack, Discord, ntfy ou um script seu) quando uma tarefa termina."
+command = ["embutido"]
+
+[contributes]
+events = true
+settings = "settings.schema.json"
+
+[provides]
+label = "Webhook"
+capabilities = ["account"]
+
+[permissions]
+scopes = ["tasks:read"]

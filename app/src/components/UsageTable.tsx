@@ -4,9 +4,9 @@ import { Link } from "@tanstack/react-router";
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import type { ModelBenchmark } from "@/api";
 import type { TaskTableSearch } from "@/router-search";
-import { ARTIFICIAL_ANALYSIS_URL, cheaperAlternative, matchModelBenchmark, useBenchmarks } from "@/lib/benchmarks";
+import { BenchmarkCredit } from "@/components/BenchmarkCredit";
+import { cheaperAlternative, matchModelBenchmark, useBenchmarkCredit, useBenchmarks } from "@/lib/benchmarks";
 import { count, cost, money, percent, perMillion, score } from "@/lib/format";
-import { openExternal } from "@/lib/links";
 import { useUserSettings } from "@/lib/settings-context";
 import { NO_PROJECT as TABLE_NO_PROJECT } from "@/lib/task-table";
 import {
@@ -50,6 +50,7 @@ export function UsageTable({ groups, totals, group, metric, period, countLabel, 
   const showBenchmarks = useUserSettings().showModelBenchmarks;
   const benchmarks = useBenchmarks(group === "model" && showBenchmarks);
   const benchmarkList = group === "model" && showBenchmarks ? benchmarks.data?.cache?.models : undefined;
+  const credit = useBenchmarkCredit(benchmarks.data?.cache?.provider);
   const benchmarkByKey = new Map<string, ModelBenchmark>();
   if (benchmarkList && benchmarkList.length > 0) {
     for (const g of groups) {
@@ -200,13 +201,7 @@ export function UsageTable({ groups, totals, group, metric, period, countLabel, 
       {showBenchmark && (
         <p className="text-muted-fg mt-2 text-right text-xs">
           {t("usage.benchmarksAttribution")}{" "}
-          <button
-            type="button"
-            onClick={() => void openExternal(ARTIFICIAL_ANALYSIS_URL)}
-            className="text-fg hover:underline"
-          >
-            Artificial Analysis
-          </button>
+          <BenchmarkCredit credit={credit} />
         </p>
       )}
     </div>

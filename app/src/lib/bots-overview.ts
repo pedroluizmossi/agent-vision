@@ -4,7 +4,7 @@ import type { TFunction } from "i18next";
 import type { Bot, Schedule, TriggerEvent } from "@/api";
 import { nextRunOf, recurrenceText, targetsBot } from "@/lib/schedules";
 
-const EVENTS: readonly TriggerEvent[] = ["pull_opened", "pull_updated", "pull_merged", "task_failed", "work_item_added"];
+const EVENTS: readonly TriggerEvent[] = ["pull_opened", "pull_updated", "pull_merged", "task_failed", "work_item_added", "plugin_event"];
 
 export type TriggerChip =
   | { key: string; kind: TriggerEvent; text: string; hint: string }

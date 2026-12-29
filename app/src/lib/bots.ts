@@ -7,6 +7,8 @@ import type {
   BotLink,
   BotLinkInput,
   BotTrigger,
+  PluginInfo,
+  PluginTrigger,
   Preset,
   Project,
   Recurrence,
@@ -26,7 +28,7 @@ export const LINKS_KEY = ["links"] as const;
 export const BOT_TABS = ["overview", "runs", "history"] as const;
 export type BotTab = (typeof BOT_TABS)[number];
 
-export const TRIGGER_EVENTS: readonly TriggerEvent[] = ["pull_opened", "pull_updated", "pull_merged", "task_failed", "work_item_added"];
+export const TRIGGER_EVENTS: readonly TriggerEvent[] = ["pull_opened", "pull_updated", "pull_merged", "task_failed", "work_item_added", "plugin_event"];
 
 /** Evento de PR (a vigia dos PRs, que lê as origens dos vínculos). */
 export const isPullEvent = (event: TriggerEvent) => event === "pull_opened" || event === "pull_updated" || event === "pull_merged";
@@ -37,6 +39,8 @@ export function triggerVariables(event: TriggerEvent): string[] {
     ? ["{{pull.url}}", "{{pull.title}}", "{{pull.number}}", "{{pull.repo}}"]
     : event === "task_failed"
       ? ["{{task.title}}", "{{task.id}}", "{{task.error}}"]
+      : event === "plugin_event"
+        ? ["{{event.name}}", "{{event.title}}", "{{event.url}}", "{{event.body}}"]
       : ["{{item.title}}", "{{item.url}}", "{{item.id}}", "{{item.provider}}"];
   return [...own, "{{bot.name}}", "{{project.name}}"];
 }
@@ -49,6 +53,7 @@ export const KEEP_VARIABLES = {
   pull: { url: "{{pull.url}}", title: "{{pull.title}}", number: "{{pull.number}}", repo: "{{pull.repo}}" },
   task: { title: "{{task.title}}", id: "{{task.id}}", error: "{{task.error}}" },
   item: { title: "{{item.title}}", url: "{{item.url}}", id: "{{item.id}}", provider: "{{item.provider}}" },
+  event: { name: "{{event.name}}", title: "{{event.title}}", url: "{{event.url}}", body: "{{event.body}}" },
   bot: { name: "{{bot.name}}" },
   project: { name: "{{project.name}}" },
 };
@@ -57,7 +62,26 @@ export const KEEP_VARIABLES = {
 export function triggerPlaceholder(t: TFunction, event: TriggerEvent): string {
   if (event === "task_failed") return t("bots.template.failure_investigator.prompt", KEEP_VARIABLES);
   if (event === "work_item_added") return t("bots.template.item_triage.prompt", KEEP_VARIABLES);
+  if (event === "plugin_event") return t("bots.trigger.pluginPlaceholder", KEEP_VARIABLES);
   return t("bots.template.pr_review.prompt", KEEP_VARIABLES);
+}
+
+/** Um evento de plugin que um gatilho pode escolher. */
+export interface PluginEventOption {
+  value: string;
+  label: string;
+  source: PluginTrigger;
+}
+
+export const pluginEventKey = (source: PluginTrigger) => `${source.plugin}/${source.trigger}`;
+
+/** Os eventos que os plugins ligados avisam. */
+export function pluginEvents(plugins: readonly PluginInfo[] | undefined): PluginEventOption[] {
+  return (plugins ?? []).filter((p) => p.enabled && p.status === "enabled").flatMap((plugin) =>
+    (plugin.manifest?.contributes.triggers ?? []).map((event) => {
+      const source = { plugin: plugin.id, trigger: event.id };
+      return { value: pluginEventKey(source), label: `${plugin.manifest!.name}: ${event.label}`, source };
+    }));
 }
 
 export type BotTemplateId = "pr_review" | "failure_investigator" | "item_triage" | "daily_report" | "blank";
@@ -171,7 +195,7 @@ function baseInputOf(bot: Bot): BotInput {
 export function runSource(task: Pick<Task, "meta">): RunSource {
   const source = task.meta?.["bot.source"];
   return source === "schedule" || source === "pull_opened" || source === "pull_updated" || source === "pull_merged"
-    || source === "task_failed" || source === "work_item_added"
+    || source === "task_failed" || source === "work_item_added" || source === "plugin_event"
     ? source
     : "manual";
 }
@@ -239,7 +263,9 @@ export function botSentences(t: TFunction, input: BotInput, ctx: SummaryContext)
   ]);
   const triggers = input.triggers ?? [];
   for (const trigger of triggers.filter((tr) => tr.enabled !== false)) {
-    const when = isPullEvent(trigger.event)
+    const when = trigger.event === "plugin_event"
+      ? t("bots.summary.when.plugin_event", { event: trigger.source ? pluginEventKey(trigger.source) : t("bots.trigger.pluginNone") })
+      : isPullEvent(trigger.event)
       ? t(`bots.summary.when.${trigger.event}`, { projects: sources || t("bots.summary.noSources") })
       : t(`bots.summary.when.${trigger.event}`, { projects: reach || t("bots.summary.noReach") });
     if (trigger.prompt.trim()) {
@@ -266,7 +292,8 @@ export function botSentences(t: TFunction, input: BotInput, ctx: SummaryContext)
 
 /** Uma frase só do gatilho, para a lista da visão geral ("Quando um PR for aberto: revisa a documentação"). */
 export function triggerText(t: TFunction, trigger: BotTrigger): string {
-  const when = t(`bots.trigger.event.${trigger.event}`);
+  const event = t(`bots.trigger.event.${trigger.event}`);
+  const when = trigger.source ? `${event} (${pluginEventKey(trigger.source)})` : event;
   const what = trigger.prompt.trim()
       ? t("bots.trigger.does.runPrompt", { prompt: trigger.prompt.trim() })
       : t("bots.trigger.does.runMission");

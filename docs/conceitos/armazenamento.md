@@ -142,8 +142,8 @@ Chaves conhecidas de `settings`:
 | Chave | Conteúdo |
 | ----- | -------- |
 | `integrations` | A configuração do GitHub e do Azure DevOps de antes de eles virarem plugins. Só existe em bancos antigos, e nada mais a lê: a 0.33.0 foi a última a passá-la aos plugins (`plugin:github` e `plugin:azure-devops`). |
-| `webhook` | O webhook de fim de tarefa. |
-| `webhook_cursor` | Até onde o webhook já leu o feed de mudanças (ver [Webhook](../guias/integracoes/webhook.md#quando-avisa)). |
+| `webhook`, `webhook_cursor` | O webhook de antes de ele virar plugin, e até onde ele tinha lido o feed. Só existem em bancos antigos; na primeira subida passam para `plugin:webhook` e `plugin-cursor:webhook`. |
+| `model_catalog`, `model_catalog_choice` | O cache dos benchmarks de modelos e a fonte escolhida. |
 | `code_index` | O endereço e o liga/desliga do code-index de antes de ele virar plugin. Só existe em bancos antigos, e nada mais a lê: a 0.33.0 foi a última a passá-la ao `plugin:code-index`. |
 | `plugin:<id>` | Um por plugin: `{enabled, approved: {network, scopes, max_autonomy, command, version, contributes, digest}, approved_at, config}` (`digest`: o resumo SHA-256 do conteúdo da pasta na aprovação; falta nas aprovações antigas). Ver [Plugins](../guias/plugins.md). |
 | `plugin-cursor:<id>` | Até onde o plugin com `contributes.events` confirmou o feed de mudanças (um número). Ver [Plugins: manifesto e protocolo](../referencia/plugins.md#changes). |
@@ -187,8 +187,8 @@ reinício do daemon.
   junto da limpeza de tarefas e em `Manager::trim_changes`, que não depende de `AV_PRUNE_DAYS`: o daemon a
   chama ao subir e depois a cada hora.
 - **Na API:** `GET /api/changes?after=&limit=` ([API REST](../referencia/api-rest.md#feed-de-mudanças)),
-  com o escopo `events:read` para tokens externos. O webhook também segue o feed (ver
-  [Webhook](../guias/integracoes/webhook.md)).
+  com o escopo `events:read` para tokens externos. Os plugins também seguem o feed, como o
+  [Webhook](../guias/integracoes/webhook.md).
 
 Num banco de antes do feed, a tabela nasce vazia no `open`: o histórico começa a partir dali.
 

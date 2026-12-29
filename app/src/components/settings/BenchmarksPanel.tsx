@@ -2,32 +2,39 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ExternalLinkIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from "@ui-sdk/react/field";
+import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
-import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
-import type { BenchmarkTier, ModelBenchmark } from "@/api";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import type { ModelBenchmark } from "@/api";
+import { BenchmarkCredit } from "@/components/BenchmarkCredit";
 import { PanelBlock } from "@/components/settings/PanelBlock";
+import { PluginConfigForm } from "@/components/settings/PluginConfigForm";
+import { PluginHealth } from "@/components/settings/PluginHealth";
 import {
-  ARTIFICIAL_ANALYSIS_KEYS_URL,
-  ARTIFICIAL_ANALYSIS_URL,
+  useBenchmarkCredit,
   useBenchmarkKey,
   useBenchmarks,
   useClearBenchmarkCache,
   useRefreshBenchmarks,
-  useSaveBenchmarkSettings,
+  useSaveBenchmarkSource,
 } from "@/lib/benchmarks";
 import { cx } from "@/lib/cx";
 import { count, dateTime, day, elapsed, money, perMillion, score } from "@/lib/format";
 import { openExternal } from "@/lib/links";
+import { usePlugins } from "@/lib/plugins";
+import { useProviders } from "@/lib/providers";
 
 /**
- * Benchmarks e preços de modelos vindos da API v2 do Artificial Analysis (opt-in, BYOK).
+ * Benchmarks e preços de modelos, da fonte que o plugin ligado oferece (opt-in, com a chave do usuário).
  * O daemon nunca busca em segundo plano: a atualização acontece só quando o usuário pede.
  */
 export function BenchmarksPanel() {
   const { t } = useTranslation();
   const benchmarks = useBenchmarks(true);
-  const saveSettings = useSaveBenchmarkSettings();
+  const saveSource = useSaveBenchmarkSource();
+  const providers = useProviders().data ?? [];
+  const plugins = usePlugins().data;
+  const credit = useBenchmarkCredit(benchmarks.data?.cache?.provider ?? benchmarks.data?.provider);
   const keyActions = useBenchmarkKey();
   const refresh = useRefreshBenchmarks();
   const clearCache = useClearBenchmarkCache();
@@ -43,6 +50,10 @@ export function BenchmarksPanel() {
     return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("benchmarks.loading")}</p>;
   }
 
+  const source = providers.find((p) => p.id === data.provider);
+  const plugin = plugins?.find((p) => p.id === source?.plugin);
+  const options = data.sources.map((id) => ({ value: id, label: providers.find((p) => p.id === id)?.label ?? id }));
+
   const run = async (action: () => Promise<string>) => {
     setFeedback(null);
     try {
@@ -52,83 +63,83 @@ export function BenchmarksPanel() {
     }
   };
 
-  const busy = saveSettings.isPending || keyActions.save.isPending || keyActions.remove.isPending
+  const busy = saveSource.isPending || keyActions.save.isPending || keyActions.remove.isPending
     || refresh.isPending || clearCache.isPending;
 
   return (
     <PanelBlock id="settings-benchmarks" title={t("benchmarks.title")} description={t("benchmarks.description")}>
-      <FieldSet className="flex flex-col gap-2">
-        <FieldLegend>{t("benchmarks.tier")}</FieldLegend>
-        <SegmentedControl
-          aria-label={t("benchmarks.tier")}
-          value={data.settings.tier}
-          className="w-full"
-          onValueChange={(next) => {
-            if (next !== "free" && next !== "pro") return;
-            if (next === data.settings.tier) return;
-            void run(async () => {
-              await saveSettings.mutateAsync({ tier: next as BenchmarkTier });
-              return t("benchmarks.tierSaved");
-            });
-          }}
-        >
-          <SegmentedControlIndicator />
-          <SegmentedControlItem value="free" className="flex-1">{t("benchmarks.tier.free")}</SegmentedControlItem>
-          <SegmentedControlItem value="pro" className="flex-1">{t("benchmarks.tier.pro")}</SegmentedControlItem>
-        </SegmentedControl>
-        <FieldDescription>{t(`benchmarks.tierHint.${data.settings.tier}`)}</FieldDescription>
-      </FieldSet>
+      {!source && <p role="status" className="text-muted-fg text-sm">{t("benchmarks.noSource")}</p>}
+      {data.sources.length > 1 && (
+        <Field>
+          <FieldLabel>{t("benchmarks.source")}</FieldLabel>
+          <Select value={data.provider} items={options}
+            onValueChange={(next) => typeof next === "string" && next !== data.provider && void run(async () => {
+              await saveSource.mutateAsync(next);
+              return t("benchmarks.sourceSaved");
+            })}>
+            <SelectTrigger className="w-full justify-between"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </Field>
+      )}
+      {source && plugin?.has_settings && <PluginConfigForm id={plugin.id} name={source.label} active />}
 
-      <Field>
-        <FieldLabel>{t("benchmarks.apiKey")}</FieldLabel>
-        <div className="flex min-w-0 gap-2">
-          <Input
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={t("benchmarks.apiKeyPlaceholder")}
-            value={newKey}
-            onChange={(e) => setNewKey(e.currentTarget.value)}
-            className="min-w-0 flex-1 font-mono"
-          />
-          <Button
-            type="button"
-            onClick={() => void run(async () => {
-              try { await keyActions.save.mutateAsync(newKey); } finally { keyActions.save.reset(); }
-              setNewKey("");
-              return t("benchmarks.keySaved");
-            })} disabled={!newKey.trim() || busy}
-          >
-            {t("benchmarks.saveKey")}
-          </Button>
-        </div>
-        <FieldDescription>
-          {data.key_source === "stored"
-            ? t("benchmarks.keyStored")
-            : t("benchmarks.keyMissing")}
-        </FieldDescription>
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          {data.key_source === "stored" && (
+      {data.takes_key && (
+        <Field>
+          <FieldLabel>{t("benchmarks.apiKey")}</FieldLabel>
+          <div className="flex min-w-0 gap-2">
+            <Input
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={t("benchmarks.apiKeyPlaceholder")}
+              value={newKey}
+              onChange={(e) => setNewKey(e.currentTarget.value)}
+              className="min-w-0 flex-1 font-mono"
+            />
             <Button
               type="button"
               onClick={() => void run(async () => {
-                await keyActions.remove.mutateAsync();
-                return t("benchmarks.keyDeleted");
-              })} disabled={busy}
+                try { await keyActions.save.mutateAsync(newKey); } finally { keyActions.save.reset(); }
+                setNewKey("");
+                return t("benchmarks.keySaved");
+              })} disabled={!newKey.trim() || busy}
             >
-              {t("benchmarks.deleteKey")}
+              {t("benchmarks.saveKey")}
             </Button>
-          )}
-          <Button
-            type="button"
-            onClick={() => void openExternal(ARTIFICIAL_ANALYSIS_KEYS_URL)}
-            className="inline-flex items-center gap-1.5"
-          >
-            <ExternalLinkIcon aria-hidden className="size-3.5" />
-            {t("benchmarks.getKey")}
-          </Button>
-        </div>
-      </Field>
+          </div>
+          <FieldDescription>
+            {data.key_configured
+              ? t("benchmarks.keyStored")
+              : t("benchmarks.keyMissing", { source: source?.label ?? "" })}
+          </FieldDescription>
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {data.key_configured && (
+              <Button
+                type="button"
+                onClick={() => void run(async () => {
+                  await keyActions.remove.mutateAsync();
+                  return t("benchmarks.keyDeleted");
+                })} disabled={busy}
+              >
+                {t("benchmarks.deleteKey")}
+              </Button>
+            )}
+            {source?.models?.keys && (
+              <Button
+                type="button"
+                onClick={() => void openExternal(source.models!.keys!)}
+                className="inline-flex items-center gap-1.5"
+              >
+                <ExternalLinkIcon aria-hidden className="size-3.5" />
+                {t("benchmarks.getKey")}
+              </Button>
+            )}
+          </div>
+        </Field>
+      )}
 
       <div className="border-line flex flex-col gap-2 border-t pt-3">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -173,15 +184,7 @@ export function BenchmarksPanel() {
           </div>
         </div>
 
-        {data.cache?.quota && (
-          <p className="text-muted-fg text-xs">
-            {t(data.cache.quota.reset_at ? "benchmarks.quotaReset" : "benchmarks.quota", {
-              remaining: count(data.cache.quota.remaining),
-              limit: count(data.cache.quota.limit),
-              date: data.cache.quota.reset_at ? dateTime(data.cache.quota.reset_at) : "",
-            })}
-          </p>
-        )}
+        {plugin && source && <PluginHealth id={plugin.id} />}
         {data.cache?.truncated && <p role="status" className="text-failed text-xs">{t("benchmarks.truncated")}</p>}
 
         {feedback && (
@@ -194,17 +197,9 @@ export function BenchmarksPanel() {
           <CachedModelsPreview models={data.cache.models} filter={filter} onFilterChange={setFilter} />
         )}
 
-        <p className="text-muted-fg text-xs">
-          {t("benchmarks.attributionPrefix")}{" "}
-          <button
-            type="button"
-            onClick={() => void openExternal(ARTIFICIAL_ANALYSIS_URL)}
-            className="text-fg hover:underline"
-          >
-            Artificial Analysis
-          </button>
-          . {t("benchmarks.attributionNote")}
-        </p>
+        {credit && <p className="text-muted-fg text-xs">
+          {t("benchmarks.attributionPrefix")} <BenchmarkCredit credit={credit} />. {t("benchmarks.attributionNote")}
+        </p>}
       </div>
     </PanelBlock>
   );
@@ -214,7 +209,7 @@ const PREVIEW_LIMIT = 20;
 
 const DOMAINS = ["finance", "legal", "healthcare", "strategy", "economics"] as const;
 
-/** Índices por área do Artificial Analysis que o modelo tem. */
+/** Os índices por área que o modelo tem. */
 function domains(m: ModelBenchmark): { key: (typeof DOMAINS)[number]; value: number }[] {
   return DOMAINS.flatMap((key) => {
     const value = m[`${key}_index`];

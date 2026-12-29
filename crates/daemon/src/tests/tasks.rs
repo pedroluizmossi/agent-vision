@@ -193,7 +193,7 @@ async fn projects_and_task_routes() {
     let (status, providers) = call(&app, Method::GET, "/api/providers", None).await;
     assert_eq!(status, StatusCode::OK);
     let on: Vec<_> = providers.as_array().unwrap().iter().map(|p| (p["id"].as_str().unwrap(), p["enabled"].as_bool().unwrap())).collect();
-    assert_eq!(on, [("github", true), ("azure_devops", true), ("ai-memory", true), ("code-index", true)]);
+    assert_eq!(on, [("github", true), ("azure_devops", true), ("ai-memory", true), ("code-index", true), ("webhook", true), ("artificial-analysis", true)]);
     let config = "/api/plugins/azure-devops/config";
     let board = json!({ "organization": "contoso", "project": "Projeto Exemplo", "team": "EQUIPE", "backlog": "requirements" });
     let (status, saved) = call(&app, Method::PUT, config, Some(board)).await;

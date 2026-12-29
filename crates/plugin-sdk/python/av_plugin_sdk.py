@@ -191,6 +191,13 @@ class Context:
     def https_get(self, url):
         return self._request("https/get", {"url": url})
 
+    def fire(self, trigger, key, title, url=None, body=None, project_id=None):
+        """Avisa de um evento que o manifesto declara em ``[[contributes.triggers]]``: os bots em que o usuário o escolheu
+        rodam. ``key`` distingue um acontecimento do outro (o id do alerta): o mesmo não dispara de novo. ``title``, ``url`` e
+        ``body`` chegam ao agent como dados de terceiros. Devolve quantas execuções abriram."""
+        event = {"trigger": trigger, "key": key, "title": title, "url": url, "body": body, "project_id": project_id}
+        return self._request("triggers/fire", {k: v for k, v in event.items() if v is not None})["fired"]
+
     def http(self, method, url, headers=None, json=None, save=False):
         """Um pedido HTTPS a um domínio liberado em ``http`` (Acessos e extensões). A credencial é posta pelo daemon, e o
         plugin não a vê. ``json``: o corpo; um ``{"$file": id}`` vira o conteúdo do arquivo em base64. ``save``: a resposta

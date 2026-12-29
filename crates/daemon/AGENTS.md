@@ -70,7 +70,7 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
 - `bots.rs` + `routes/bots.rs` (ADR 0034): recebem os gatilhos e expõem o cadastro de bots e vínculos (`AV_BOT_PR_WATCH_SECS`). Rotas só do token mestre.
 - `scheduler.rs` + `routes/schedules.rs` (ADR 0034): relógio dos agendamentos (a cada 15 s, `AV_SCHEDULES`). `routes/avatars.rs`: envio e leitura de avatares, só do token mestre.
 - `project_context.rs` (ADR 0035): `@tarefa` e `@git` do seletor de contexto, só do token mestre; do git sai branch, commit e caminhos, **sem o conteúdo**.
-- `webhook.rs`, `mcp_client.rs`, `usage.rs`, `token.rs`: regras no `//!` de cada um.
+- `mcp_client.rs`, `usage.rs`, `token.rs`: regras no `//!` de cada um.
 
 ## Variáveis de ambiente (`AV_*`)
 

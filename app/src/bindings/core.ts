@@ -319,27 +319,21 @@ task_id: string,
 kind?: string, description?: string, };
 
 /**
- * Snapshot local da última consulta bem-sucedida à API do Artificial Analysis.
+ * O que a última consulta trouxe.
  */
-export type BenchmarkCache = { fetched_at: string, tier: BenchmarkTier, models: Array<ModelBenchmark>, 
+export type BenchmarkCache = { fetched_at: string, 
 /**
- * A consulta parou no teto de páginas com mais resultados na API.
+ * De quem são os dados.
  */
-truncated: boolean, quota?: BenchmarkQuota | null, };
-
+provider: IntegrationProvider, 
 /**
- * Cota da API na última consulta (cabeçalhos `X-RateLimit-*`).
+ * A configuração do provedor na consulta: com outra (outro plano), o cache conta como vencido.
  */
-export type BenchmarkQuota = { limit: number, remaining: number, 
+config: string, models: Array<ModelBenchmark>, 
 /**
- * Quando a janela de 24 h recomeça.
+ * A consulta parou no teto de páginas com mais resultados no serviço.
  */
-reset_at?: string | null, };
-
-/**
- * Plano/endpoint consultado na API v2 do Artificial Analysis.
- */
-export type BenchmarkTier = "free" | "pro";
+truncated: boolean, };
 
 /**
  * De onde vem o executável que o daemon procura: a variável `AV_*_BIN` (ou um caminho dos testes) ou o
@@ -517,14 +511,19 @@ export type BotTrigger = { id: string, event: TriggerEvent, enabled: boolean, ac
  * Pedido da execução (ação `run`); aceita `{{bot.name}}` e `{{project.name}}` e as variáveis do evento: de PR,
  * `{{pull.url}}`, `{{pull.title}}`, `{{pull.number}}` e `{{pull.repo}}`; de tarefa que falhou, `{{task.title}}`,
  * `{{task.id}}` e `{{task.error}}`; de item novo, `{{item.title}}`, `{{item.url}}`, `{{item.id}}` e
- * `{{item.provider}}` (`events::expand*`). Vazio: a missão basta.
+ * `{{item.provider}}`; do de um plugin, `{{event.name}}`, `{{event.title}}`, `{{event.url}}` e `{{event.body}}`
+ * (`events::expand*`). Vazio: a missão basta.
  */
-prompt: string, };
+prompt: string, 
+/**
+ * Só no evento `plugin_event`: de qual plugin e qual evento dele.
+ */
+source?: PluginTrigger, };
 
 /**
  * O que o usuário edita num gatilho; sem `id`, um novo.
  */
-export type BotTriggerInput = { id?: string, event: TriggerEvent, enabled?: boolean, action: TriggerAction, prompt: string, };
+export type BotTriggerInput = { id?: string, event: TriggerEvent, enabled?: boolean, action: TriggerAction, prompt: string, source?: PluginTrigger, };
 
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
@@ -552,7 +551,7 @@ export type CandidateStatus = "new" | "same" | "updated" | "different";
 /**
  * O que um provedor sabe fazer. O reconhecimento de endereços não é uma capacidade: são as regras do manifesto.
  */
-export type Capability = "work_items" | "pulls" | "repo_status" | "links" | "git_auth" | "account" | "code_insights";
+export type Capability = "work_items" | "pulls" | "repo_status" | "links" | "git_auth" | "account" | "code_insights" | "models";
 
 /**
  * De onde veio um chat ([`TaskSpec::chat`]). As conversas do usuário (o painel, a lateral, a tela de chat e as
@@ -1747,22 +1746,19 @@ export type MessageStatus = "failed" | "sent" | "delivered" | "read";
 export type MessageTag = "instruction" | "question" | "notice" | "urgent_notice";
 
 /**
- * Métricas de qualidade, velocidade e preço de um modelo no Artificial Analysis.
- *
- * Só entram os campos do plano gratuito (`FreeModelData` da especificação da API v2). Os índices de
- * código e agêntico não existem mais: a API os devolve sempre nulos.
+ * Métricas de qualidade, velocidade e preço de um modelo.
  */
 export type ModelBenchmark = { 
 /**
- * Identificador estável do modelo no Artificial Analysis (slugs e nomes podem mudar).
+ * Identificador estável do modelo no serviço (slugs e nomes podem mudar).
  */
 id?: string | null, 
 /**
- * Slug do modelo no Artificial Analysis (ex.: `claude-opus-5-5`).
+ * Slug do modelo no serviço (ex.: `claude-opus-5-5`).
  */
 slug: string, 
 /**
- * Nome de exibição do modelo no Artificial Analysis; o esforço vem aqui (`GLM-5.3 (Max)`).
+ * Nome de exibição; o esforço vem aqui (`GLM-5.3 (Max)`).
  */
 name: string, creator?: string | null, 
 /**
@@ -1770,7 +1766,7 @@ name: string, creator?: string | null,
  */
 release_date?: string | null, intelligence_index?: number | null, 
 /**
- * Índices por domínio do plano gratuito.
+ * Índices por domínio.
  */
 engineering_index?: number | null, finance_index?: number | null, legal_index?: number | null, healthcare_index?: number | null, strategy_index?: number | null, economics_index?: number | null, 
 /**
@@ -1783,7 +1779,7 @@ index_cost_usd?: number | null,
  */
 index_cost_per_task_usd?: number | null, 
 /**
- * Tokens de saída por segundo (`performance_v3`; `performance` só enquanto a API ainda o preenche).
+ * Tokens de saída por segundo.
  */
 tokens_per_second?: number | null, 
 /**
@@ -1795,9 +1791,22 @@ ttft_seconds?: number | null,
  */
 ttfa_seconds?: number | null, 
 /**
- * Preço por milhão de tokens em dólares, quando a API informa valores maiores que zero.
+ * Preço por milhão de tokens em dólares, quando o serviço informa valores maiores que zero.
  */
 price?: ModelPrice | null, };
+
+/**
+ * O serviço de onde vêm os benchmarks e os preços (`[provides.models]`): os links que o app mostra.
+ */
+export type ModelFeatures = { 
+/**
+ * A página do serviço, para o crédito dos dados.
+ */
+site: string | null, 
+/**
+ * Onde o usuário consegue uma chave.
+ */
+keys: string | null, };
 
 /**
  * Um modelo que a CLI aceita. `id` é o que vai para `--model`; o resto é só para exibir.
@@ -2121,6 +2130,19 @@ export type PluginOriginCount = { origin: PluginUsageOrigin, calls: number, };
 export type PluginProblem = { "kind": "failing", outcome: PluginUsageOutcome, host: string | null, at: string, } | { "kind": "limit_low", limit: PluginLimit, } | { "kind": "unstable", crashes: number, };
 
 /**
+ * O evento de um plugin que dispara um gatilho: o que ele declara em `[[contributes.triggers]]`.
+ */
+export type PluginTrigger = { 
+/**
+ * O id do plugin.
+ */
+plugin: string, 
+/**
+ * O id do evento no manifesto dele.
+ */
+trigger: string, };
+
+/**
  * Um plugin nas últimas [`SUMMARY_HOURS`] horas.
  */
 export type PluginUsage = { plugin: string, health: PluginHealth, problem: PluginProblem | null, 
@@ -2340,7 +2362,7 @@ official: boolean,
  * O assistente, no nível total, abre e atualiza sem o clique o pull request do que ele delegou. É a configuração
  * `auto_pulls` do plugin, e só um oficial a tem: um de fora sempre pede o clique.
  */
-auto_pulls: boolean, cli: ProviderCli | null, work_items: ItemFeatures, pulls: PullFeatures, rules: UrlRules, };
+auto_pulls: boolean, cli: ProviderCli | null, work_items: ItemFeatures, pulls: PullFeatures, models: ModelFeatures, rules: UrlRules, };
 
 /**
  * A CLI que guarda o login do serviço, quando o provedor usa uma.
@@ -2651,7 +2673,7 @@ account: string | null, };
 /**
  * De onde veio uma execução do bot ([`BotRunInput`]); vai em `meta` `bot.source`.
  */
-export type RunSource = "manual" | "schedule" | "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added";
+export type RunSource = "manual" | "schedule" | "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added" | "plugin_event";
 
 /**
  * `GET /api/run-defaults`. `saved: false`: o usuário ainda não gravou nenhum (o app manda os que tinha guardado).
@@ -3941,7 +3963,7 @@ export type TriggerAction = "run";
 /**
  * Quando um gatilho dispara.
  */
-export type TriggerEvent = "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added";
+export type TriggerEvent = "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added" | "plugin_event";
 
 export type TurnSetting = "model" | "effort" | "autonomy";
 

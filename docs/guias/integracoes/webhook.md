@@ -1,29 +1,32 @@
 # Webhook
 
-O daemon pode fazer um POST numa URL (Slack, Discord, ntfy, um script seu) quando uma tarefa termina.
-Esta página cobre a configuração, os filtros e o formato do aviso.
+O agent-vision pode fazer um POST numa URL (Slack, Discord, ntfy, um script seu) quando uma tarefa termina.
+Quem manda é o plugin **Webhook**, que vem com o app. Esta página cobre a configuração, os filtros e o formato do aviso.
 
 ## Configuração
 
-Em **Configurações → Webhooks**:
+Em **Configurações → Integrações → Webhook → Configurações**:
 
-| Opção                          | Padrão     |
-| ------------------------------ | ---------- |
-| ligado                         | desligado  |
-| URL (`http://` ou `https://`)  | vazia      |
-| formato: JSON ou texto         | JSON       |
-| concluída                      | sim        |
-| falhou                         | sim        |
-| cancelada                      | não        |
-| pronta para revisar            | sim        |
-| vale para subtarefas           | não        |
-| projetos                       | todos      |
-| etiquetas                      | todas      |
+| Opção | Padrão |
+| --- | --- |
+| **Mandar avisos** | desligado |
+| **URL** (`http://` ou `https://`) | vazia |
+| **Formato**: JSON ou texto | JSON |
+| Quando uma tarefa termina | sim |
+| Quando fica pronta para revisar | sim |
+| Quando falha | sim |
+| Quando é cancelada | não |
+| Também as subtarefas | não |
+| Projetos | todos |
+| Etiquetas | todas |
 
-- **Enviar teste** manda um aviso de exemplo com o que está na tela, antes de salvar.
-- Ligado, a URL precisa começar com `http://` ou `https://`; senão o daemon recusa a configuração.
-- A configuração fica no banco do daemon (tabela `settings`, chave `webhook`). O aviso sai do daemon, então
-  chega mesmo com o app fechado, desde que o daemon siga rodando (`av daemon`; o embutido termina com o app).
+- **Testar conexão** manda um aviso de exemplo com o que está na tela, antes de salvar.
+- Com os avisos ligados, a URL precisa começar com `http://` ou `https://`; senão a configuração é recusada.
+- A URL é a senha do seu canal: quem a tem pode publicar nele. Ela fica no banco do daemon, e não aparece no log.
+- O aviso sai do daemon, então chega mesmo com o app fechado, desde que o daemon siga rodando (`av daemon`; o embutido
+  termina com o app).
+
+Quem usava o webhook antes de ele virar plugin não precisa fazer nada: a configuração passa para o plugin ao atualizar.
 
 ## Quando avisa
 
@@ -31,16 +34,16 @@ O aviso sai só quando o trabalho acaba; uma tarefa em `waiting` ou `blocked` n�
 em `review` também não. Uma atualização de uma tarefa que já tinha terminado
 (uma anotação, por exemplo) não avisa de novo.
 
-O daemon decide o que avisar pelo [feed de mudanças](../../conceitos/armazenamento.md#feed-de-mudanças),
-com um cursor guardado no banco (tabela `settings`, chave `webhook_cursor`). Assim:
+O plugin segue o [feed de mudanças](../../conceitos/armazenamento.md#feed-de-mudanças), e o daemon guarda até onde ele
+foi. Assim:
 
 - O que terminou com o daemon parado (ou enquanto ele estava ocupado) é avisado quando ele volta.
 - Na primeira vez, o cursor começa no fim: o histórico não é reenviado. Com o webhook desligado o
   cursor anda do mesmo jeito, então ligar depois não despeja o passado.
 - Uma mudança com mais de 24 horas é descartada (o daemon ficou parado muito tempo).
 - Cada mudança é avisada uma vez, na ordem em que aconteceu.
-- Com `AV_RESUME_INTERRUPTED`, a tarefa que o reinício do daemon interrompeu e ele mesmo continuou não avisa falha:
-  o aviso sai quando ela acabar.
+- A tarefa que falhou e já voltou a trabalhar quando o aviso ia sair não avisa a falha: o aviso sai quando ela acabar. É o
+  caso da que o reinício do daemon interrompeu e ele mesmo continuou (`AV_RESUME_INTERRUPTED`).
 
 | Evento      | Quando                                                     |
 | ----------- | ---------------------------------------------------------- |
@@ -52,7 +55,7 @@ com um cursor guardado no banco (tabela `settings`, chave `webhook_cursor`). Ass
 Filtros:
 
 - **Subtarefas**: desligado, só avisa das tarefas do usuário, não das delegadas por agents.
-- **Projetos**: só tarefas dentro das pastas marcadas (a pasta ou abaixo dela). Vazio vale tudo.
+- **Projetos**: só tarefas na pasta de um dos marcados, ou abaixo dela. Vazio vale tudo.
 - **Etiquetas**: só tarefas com alguma delas, por exemplo `urgente`. Vazio vale tudo.
 
 ## Formato
@@ -93,13 +96,19 @@ Tarefa do <agent> <concluiu|falhou|foi cancelada|terminou e aguarda revisão>: <
 }
 ```
 
-O POST tem 10 s de limite. Em erro de rede (inclusive o limite estourado), resposta `5xx` ou `429`, o daemon
+O POST tem 10 s de limite. Em erro de rede (inclusive o limite estourado), resposta `5xx` ou `429`, o plugin
 tenta de novo até 3 vezes no total, esperando 2 s e depois 8 s. No `429`, espera o que o serviço pedir em
 `Retry-After`, se couber no prazo do aviso. Outra resposta fora de `2xx` (um `404`,
 por exemplo) não se repete. Um aviso segura os seguintes por no máximo um minuto; depois disso, ou na
-última falha, ele fica só no log do daemon.
+última falha, ele fica só no log do plugin.
 
 ## API
 
-`GET`/`POST /api/webhook` lê e grava a configuração, e `POST /api/webhook/test` manda o aviso de exemplo
-sem salvar. Os campos estão na [API REST](../../referencia/api-rest.md).
+A configuração é a do plugin: `GET` e `PUT /api/plugins/webhook/config`. O aviso de exemplo é
+`POST /api/providers/webhook/test` ([API REST](../../referencia/api-rest.md#plugins)).
+
+## Outro serviço de avisos
+
+Um plugin seu pode avisar em outro formato, ou em mais de um canal, do mesmo jeito que este: declare
+`contributes.events` e o escopo `tasks:read`, receba as [mudanças](../../referencia/plugins.md#changes) e leia a tarefa em
+`GET /api/tasks/{id}/brief`, que já traz o título e o resumo em texto simples.

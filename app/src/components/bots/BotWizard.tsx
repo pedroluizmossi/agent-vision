@@ -36,6 +36,8 @@ import {
   newTrigger,
   scheduleLine,
   templateDraft,
+  pluginEventKey,
+  pluginEvents,
   triggerPlaceholder,
   triggerVariables,
   withoutMissing,
@@ -43,6 +45,7 @@ import {
   type ScheduleDraft,
 } from "@/lib/bots";
 import { cx } from "@/lib/cx";
+import { usePlugins } from "@/lib/plugins";
 import { api } from "@/api";
 import { keys, useBots, useLinks, usePresets, useProjects, useSaveBot, useSchedules } from "@/lib/daemon";
 import { MAX_BOT_NAME, MAX_LINKS, botNameProblem, linkInputOf } from "@/lib/bot-links";
@@ -674,6 +677,14 @@ function TriggerEditor({ n, trigger, onChange, onRemove }: {
 }) {
   const { t } = useTranslation();
   const label = t("bots.trigger.legend", { n });
+  const plugins = usePlugins().data;
+  const events = pluginEvents(plugins);
+  const chosen = trigger.source ? pluginEventKey(trigger.source) : undefined;
+  // O plugin desligado ou removido: o gatilho fica como está, e espera.
+  const missing = !!plugins && !!chosen && !events.some((e) => e.value === chosen);
+  const choices = missing ? [...events, { value: chosen!, label: chosen! }] : events;
+  // Sem nenhum plugin que avise de algo, a opção só confundiria.
+  const offered = TRIGGER_EVENTS.filter((e) => e !== "plugin_event" || events.length > 0 || trigger.event === "plugin_event");
   return (
     <li aria-label={label} className={cx("border-line flex flex-col gap-3 rounded-lg border p-3", !trigger.enabled && "opacity-75")}>
       <div className="flex items-center gap-3">
@@ -691,18 +702,34 @@ function TriggerEditor({ n, trigger, onChange, onRemove }: {
       <div className="grid gap-3 sm:grid-cols-2">
         <Field>
           <FieldLabel>{t("bots.trigger.event")}</FieldLabel>
-          <Select value={trigger.event} items={TRIGGER_EVENTS.map((e) => ({ value: e, label: t(`bots.trigger.event.${e}`) }))}
+          <Select value={trigger.event} items={offered.map((e) => ({ value: e, label: t(`bots.trigger.event.${e}`) }))}
             onValueChange={(v) => {
               const event = TRIGGER_EVENTS.find((e) => e === v);
-              // A revisão de documentação só vale para PR: outro evento volta a rodar uma tarefa.
-              if (event) onChange({ event });
+              // De um plugin, o gatilho precisa dizer qual evento: começa no primeiro. Nos outros, não há o que dizer.
+              if (event) onChange({ event, source: event === "plugin_event" ? events[0]?.source : undefined });
             }}>
             <SelectTrigger className="w-full justify-between"><SelectValue /></SelectTrigger>
             <SelectContent>
-              {TRIGGER_EVENTS.map((e) => <SelectItem key={e} value={e}>{t(`bots.trigger.event.${e}`)}</SelectItem>)}
+              {offered.map((e) => <SelectItem key={e} value={e}>{t(`bots.trigger.event.${e}`)}</SelectItem>)}
             </SelectContent>
           </Select>
         </Field>
+        {trigger.event === "plugin_event" && (
+          <Field>
+            <FieldLabel>{t("bots.trigger.pluginEvent")}</FieldLabel>
+            <Select value={chosen ?? null} items={choices}
+              onValueChange={(v) => {
+                const option = events.find((e) => e.value === v);
+                if (option) onChange({ source: option.source });
+              }}>
+              <SelectTrigger className="w-full justify-between"><SelectValue placeholder={t("bots.trigger.pluginNone")} /></SelectTrigger>
+              <SelectContent>
+                {choices.map((e) => <SelectItem key={e.value} value={e.value}>{e.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            {missing && <FieldDescription className="text-cancelled">{t("bots.trigger.pluginMissing")}</FieldDescription>}
+          </Field>
+        )}
       </div>
         <Field>
           <FieldLabel>{t("bots.trigger.prompt")}</FieldLabel>

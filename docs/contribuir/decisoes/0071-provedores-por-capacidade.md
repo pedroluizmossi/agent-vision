@@ -2,7 +2,8 @@
 
 - **Estado:** aceita (altera a [0011](0011-plugins-fora-do-processo-e-identidades.md) para os plugins que vêm com o app e a
   [0038](0038-pull-request-da-tarefa.md) e a [0069](0069-prs-e-issues-da-conversa.md) no que era só do GitHub)
-- **Data:** 2026-12-25
+- **Data:** 2026-12-25. A [0081](0081-avisos-modelos-e-eventos-em-plugins.md) acrescenta a capacidade `models`, e o Azure DevOps passa a atender
+  `pulls`, `links` e `repo_status`
 
 ## Contexto
 

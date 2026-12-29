@@ -4,6 +4,7 @@ import { DAEMON_ADDR, type DaemonHealth, type SystemInfo } from "@/api";
 import { SystemRow, SystemRows } from "@/components/settings/system/SystemRow";
 import { runAction } from "@/lib/actions";
 import { bytes, count, dateTime } from "@/lib/format";
+import { providerOf } from "@/lib/providers";
 import { cacheFor, duration, every } from "@/lib/system-diagnostics";
 import { tauri, useDaemonEmbedded } from "@/lib/tauri";
 
@@ -103,7 +104,7 @@ export function AutomationRows({ info }: { info: SystemInfo }) {
   );
 }
 
-/** Benchmarks: o cache do Artificial Analysis, a chave e a validade. */
+/** Benchmarks: a fonte, o cache, a chave e a validade. */
 export function BenchmarkRows({ info }: { info: SystemInfo }) {
   const { t } = useTranslation();
   const configure = (tab: string) => (
@@ -130,7 +131,7 @@ export function BenchmarkRows({ info }: { info: SystemInfo }) {
               </span>
             </span>
           )}>
-          {t("settings.system.benchmarksValue", { count: bench.cached_models, tier: t(`settings.system.benchmarksTier.${bench.tier}`), hours: bench.ttl_hours })}
+          {t("settings.system.benchmarksValue", { count: bench.cached_models, source: (bench.provider && providerOf(bench.provider)?.label) ?? t("settings.system.benchmarksNoSource"), hours: bench.ttl_hours })}
         </SystemRow>
       )}
     </SystemRows>

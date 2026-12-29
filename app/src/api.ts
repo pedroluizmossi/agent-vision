@@ -185,8 +185,8 @@ import type {
   WorktreeReport,
   WorktreeState,
 } from "@/bindings/core";
-import type { BenchmarkCache, BenchmarkTier, ModelBenchmark } from "@/bindings/core";
-export type { BenchmarkCache, BenchmarkTier, ModelBenchmark, UsageRecalculated };
+import type { BenchmarkCache, ModelBenchmark } from "@/bindings/core";
+export type { BenchmarkCache, ModelBenchmark, UsageRecalculated };
 import type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
 export type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage };
 import type { ProjectOrigin, PullReport } from "@/bindings/core";
@@ -279,6 +279,7 @@ import type {
   BotSummary,
   BotTrigger,
   BotTriggerInput,
+  PluginTrigger,
   LinkSummary,
   RecentRun,
   AgendaEntry,
@@ -301,6 +302,7 @@ export type {
   BotSummary,
   BotTrigger,
   BotTriggerInput,
+  PluginTrigger,
   LinkSummary,
   RecentRun,
   AgendaEntry,
@@ -668,12 +670,12 @@ export interface SystemInfo {
   task_pr_watch_secs?: number;
   /** Relógio dos agendamentos (`AV_SCHEDULES`): desligado, nada roda sozinho na hora marcada. */
   schedules_enabled?: boolean;
-  /** Benchmarks do Artificial Analysis (`AV_BENCHMARKS_TTL_HOURS`, cache local). */
+  /** Benchmarks e preços de modelos (`AV_BENCHMARKS_TTL_HOURS`, cache local). */
   benchmarks?: {
     ttl_hours: number;
-    tier: BenchmarkTier;
+    /** A fonte em uso; nula: nenhum plugin ligado oferece. */
+    provider: IntegrationProvider | null;
     key_configured: boolean;
-    key_source: BenchmarkKeySource | null;
     cached_models: number;
     fetched_at: string | null;
     stale: boolean;
@@ -731,18 +733,15 @@ export interface SystemInfo {
   skills_dir?: string;
 }
 
-/** Configuração salva dos benchmarks do Artificial Analysis (`GET/PUT /benchmarks/settings`). */
-export interface BenchmarkSettings {
-  tier: BenchmarkTier;
-}
-
-export type BenchmarkKeySource = "stored";
-
-/** Estado e cache local de benchmarks do Artificial Analysis (`GET /benchmarks`). */
+/** Estado e cache local dos benchmarks e preços de modelos (`GET /benchmarks`). */
 export interface BenchmarkSnapshot {
-  settings: BenchmarkSettings;
+  /** A fonte em uso; nula: nenhum plugin ligado oferece benchmarks. */
+  provider: IntegrationProvider | null;
+  /** As fontes ligadas, para escolher. */
+  sources: IntegrationProvider[];
+  /** A fonte usa uma chave que se cola aqui. */
+  takes_key: boolean;
   key_configured: boolean;
-  key_source: BenchmarkKeySource | null;
   ttl_hours: number;
   stale: boolean;
   cache: BenchmarkCache | null;
@@ -853,6 +852,18 @@ export interface PluginPermissions {
 }
 
 /** Manifesto validado (`plugin.toml`). Conteúdo de terceiros: textos já limitados pelo daemon. */
+/** Um evento que o plugin avisa e que pode disparar um bot. */
+export interface PluginTriggerInfo {
+  id: string;
+  label: string;
+  description?: string;
+}
+
+/** O rascunho de uma conexão MCP que o plugin sugere: o diálogo começa preenchido com ele. */
+export interface SuggestedConnection extends Pick<ConnectionInput, "name" | "transport" | "credential"> {
+  label: string;
+}
+
 export interface PluginManifest {
   id: string;
   name: string;
@@ -860,7 +871,8 @@ export interface PluginManifest {
   api: number;
   description?: string;
   command: string[];
-  contributes: { actions?: PluginAction[]; events: boolean; tools: boolean; settings?: string; work_items?: { label: string } };
+  contributes: { actions?: PluginAction[]; events: boolean; tools: boolean; settings?: string; work_items?: { label: string };
+    triggers?: PluginTriggerInfo[]; connections?: SuggestedConnection[] };
   /** O provedor que o plugin é, e o que ele atende. */
   provides?: { provider: IntegrationProvider; label: string; capabilities: Capability[] };
   permissions: PluginPermissions;
@@ -958,7 +970,8 @@ export interface PluginInfo {
 export interface PluginSettingField {
   key: string;
   label: string;
-  type: "text" | "number" | "boolean" | "select";
+  /** `projects` guarda ids de projetos e `labels`, etiquetas de tarefa. */
+  type: "text" | "number" | "boolean" | "select" | "projects" | "labels";
   options?: { value: string; label: string }[];
   default?: unknown;
   description?: string;
@@ -989,7 +1002,7 @@ export interface DaemonHealth {
   version: string;
   uptime_secs?: number;
   tasks?: { running: number; queued: number; processes: number } | null;
-  /** Clientes ouvindo o barramento (WebSockets, webhook, esperas). */
+  /** Clientes ouvindo o barramento (WebSockets, plugins, esperas). */
   subscribers?: number | null;
   /** Mensagens perdidas por ouvintes lentos desde a subida. */
   bus_lagged?: number | null;
@@ -1134,22 +1147,6 @@ export interface CreatedApiToken {
 export interface TaskMetaChange {
   set?: Record<string, string>;
   unset?: string[];
-}
-
-/** Webhook de fim de tarefa (configuração do daemon, `GET/POST /webhook`). */
-export interface WebhookSettings {
-  enabled: boolean;
-  url: string;
-  format: "json" | "text";
-  completed: boolean;
-  failed: boolean;
-  cancelled: boolean;
-  review: boolean;
-  subtasks: boolean;
-  /** Pastas de projetos; vazia avisa de todos. */
-  projects?: string[];
-  /** Etiquetas; vazia avisa de todas as tarefas. */
-  labels?: string[];
 }
 
 /** Pacote portátil de presets e modelos (`GET /config/export`); o daemon valida na importação. */
@@ -1640,7 +1637,6 @@ export const api = {
   /** Grava e apaga chaves de `meta` da tarefa numa operação só. */
   setTaskMeta: (id: string, change: TaskMetaChange) =>
     request<Task>(`/tasks/${id}/meta`, { method: "PUT", body: JSON.stringify(change) }),
-  webhook: () => request<WebhookSettings>("/webhook"),
   connections: () => request<Connection[]>("/connections"),
   createConnection: (input: ConnectionInput) =>
     request<Connection>("/connections", { method: "POST", body: JSON.stringify(input) }),
@@ -1710,16 +1706,11 @@ export const api = {
   savePluginConfig: (id: string, values: Record<string, unknown>) =>
     request<PluginConfig>(`/plugins/${encodeURIComponent(id)}/config`, { method: "PUT", body: JSON.stringify(values) }),
   pluginLogs: (id: string) => request<PluginLogLine[]>(`/plugins/${encodeURIComponent(id)}/logs`),
-  saveWebhook: (settings: WebhookSettings) =>
-    request<WebhookSettings>("/webhook", { method: "POST", body: JSON.stringify(settings) }),
-  /** Manda um aviso de exemplo com a configuração da tela, sem salvar. */
-  testWebhook: (settings: WebhookSettings) =>
-    request<{ ok: boolean }>("/webhook/test", { method: "POST", body: JSON.stringify(settings) }),
   benchmarks: () => request<BenchmarkSnapshot>("/benchmarks"),
-  saveBenchmarkSettings: (settings: BenchmarkSettings) =>
-    request<BenchmarkSnapshot>("/benchmarks/settings", { method: "PUT", body: JSON.stringify(settings) }),
+  saveBenchmarkSource: (provider: IntegrationProvider) =>
+    request<BenchmarkSnapshot>("/benchmarks/settings", { method: "PUT", body: JSON.stringify({ provider }) }),
   saveBenchmarkKey: (key: string) =>
-    request<{ key_configured: boolean; key_source: BenchmarkKeySource }>("/benchmarks/key", {
+    request<{ key_configured: boolean }>("/benchmarks/key", {
       method: "PUT",
       body: JSON.stringify({ key }),
     }),

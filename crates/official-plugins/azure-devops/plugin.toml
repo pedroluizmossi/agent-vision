@@ -9,6 +9,11 @@ command = ["embutido"]
 tools = true
 settings = "settings.schema.json"
 
+[[contributes.connections]]
+label = "Azure DevOps"
+name = "azure-devops"
+transport = { kind = "stdio", command = ["npx", "-y", "@azure-devops/mcp", "MINHA-ORGANIZACAO"] }
+
 [rate_limit]
 limit = "x-ratelimit-limit"
 remaining = "x-ratelimit-remaining"

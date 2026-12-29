@@ -240,9 +240,9 @@ test("a busca acha configurações de qualquer seção, sem acento, e edita ali 
 
   // Um painel do daemon aparece como atalho para a seção.
   fireEvent.change(search, { target: { value: "webhook" } });
-  fireEvent.click(dialog.getByRole("button", { name: "Abrir Webhooks" }));
-  await waitFor(() => expect(document.querySelector('[data-setting="webhook"][data-highlight]')).toBeTruthy());
-  expect(dialog.getByRole("tab", { name: "Webhooks" }).getAttribute("aria-selected")).toBe("true");
+  fireEvent.click(dialog.getByRole("button", { name: "Abrir Integrações" }));
+  await waitFor(() => expect(document.querySelector('[data-setting="integrations"][data-highlight]')).toBeTruthy());
+  expect(dialog.getByRole("tab", { name: "Integrações" }).getAttribute("aria-selected")).toBe("true");
   expect((search as HTMLInputElement).value).toBe("");
 
   fireEvent.change(search, { target: { value: "nada disso existe" } });

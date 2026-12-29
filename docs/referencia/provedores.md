@@ -49,6 +49,7 @@ com `work_items`, que vale para todo projeto. Um manifesto usa uma das duas. Pas
 | `links` | `pulls/view`, `issues/view` | PRs e issues da conversa |
 | `account` | `account/test` | **Testar conexão** |
 | `code_insights` | `code/overview` | [A visão do código](#código) no projeto e o assistente de ajuda |
+| `models` | `models/list` | [Benchmarks e preços de modelos](#modelos), no seletor de modelos e no custo |
 | `git_auth` | nenhum | Login do git ao clonar. Só nos plugins que vêm com o app: é um comando fora do sandbox. |
 
 Um método que o plugin não implementa responde `-32601`, e o app diz que o serviço não oferece aquilo.
@@ -156,8 +157,8 @@ Um pull request é `{number, title, state, branch, commit, same_repo, created_at
 
 #### Publicar
 
-O pedido traz `branch`, `title`, `message` (do commit), `body`, `files` (`[{path, executable, file}]`, com `file` nulo no arquivo
-apagado), `start`, `parent`, `expected`, `rebuild` e `number` (nulo: abra um pull request; senão, só atualize a branch dele). O texto
+O pedido traz `branch`, `title`, `message` (do commit), `body`, `files` (`[{path, executable, file, blob}]`, com `file` nulo no arquivo
+apagado e `blob` com o SHA que o git dá ao conteúdo, para saber se ele já está lá), `start`, `parent`, `expected`, `rebuild` e `number` (nulo: abra um pull request; senão, só atualize a branch dele). O texto
 já vem sem segredos e com as menções desarmadas, e quem pede é o usuário. Num provedor que vem com o app, o assistente também pode
 publicar sem o clique ([Pull requests](../guias/app/assistente.md#pull-requests)); num plugin de fora, nunca.
 
@@ -206,6 +207,29 @@ sobre a conexão, como o servidor em uso.
 | `vulnerabilities` | `{critical, high, medium, low, stale, fetched_at, project_url, libs}`, com `libs` `[{lib, version, worst, ids}]`. |
 | `partial` | As seções que falharam: `card`, `central_files`, `docs` ou `vulnerabilities`. |
 
+### Modelos
+
+`models/list` devolve uma página de benchmarks e preços: `{"models": [...], "next_cursor": "2"}`. O pedido traz `cursor`, nulo na primeira e o
+`next_cursor` anterior nas outras, até 10 páginas. O daemon só pede quando o usuário atualiza, guarda o resultado e usa uma fonte por vez. O prazo
+é de 60 s por página.
+
+De cada modelo, só `slug` e `name` são obrigatórios. `id` é o identificador estável; sem ele, vale o par `slug` e `name`.
+
+| Campo | Conteúdo |
+| --- | --- |
+| `creator`, `release_date` | Quem fez, e `AAAA-MM-DD`. |
+| `intelligence_index`, `engineering_index`, `finance_index`, `legal_index`, `healthcare_index`, `strategy_index`, `economics_index` | Os índices, iguais ou maiores que zero. |
+| `index_cost_usd`, `index_cost_per_task_usd` | Quanto custa rodar o índice de inteligência, inteiro e por tarefa. |
+| `tokens_per_second`, `ttft_seconds`, `ttfa_seconds` | Velocidade, e o tempo até o primeiro token e até a resposta. |
+| `price` | `{input, output, cached, cache_write}`, em dólares por milhão de tokens. Sem `input` e `output`, o preço é ignorado. |
+
+`[provides.models]` aceita `site`, a página do serviço, que aparece no crédito dos dados, e `keys`, onde se consegue uma chave. Os dois em `https://`.
+
+### Conferir a configuração
+
+`config/check` recebe `config` quando o usuário salva a configuração de um plugin que vem com o app. Responda `400` com o motivo se um campo depende de
+outro que falta. É opcional.
+
 `remotes/parse`, do plugin para o daemon, recebe `{"urls": [...]}` (até 1.000 endereços do git) e devolve em `remotes`, na mesma ordem, o
 `{provider, host, owner, repo}` de cada um, ou `null`. Serve para achar o projeto numa lista de repositórios.
 
@@ -236,12 +260,13 @@ e volta como `file`. Cada id é só do plugin a que foi entregue e some no fim d
 Ficam em `crates/official-plugins`, cada um com o manifesto e o esquema na pasta do seu id. Rodam numa thread do daemon, por um canal em
 memória, com este mesmo contrato. Já vêm ligados e não têm pasta nem aprovação. O id deles é reservado.
 
-O ai-memory e o Code Index falam com um servidor do próprio usuário ou com a CLI dele. Para isso há pedidos que só um oficial faz; a um
+O ai-memory, o Code Index e o webhook falam com um endereço do próprio usuário, e os dois primeiros também com a CLI dele. Para isso há pedidos que só um oficial faz; a um
 plugin de fora, o daemon responde `-32003`:
 
 | Pedido | O que faz |
 | --- | --- |
 | `server/info` | `{config}` → `{url}`: o endereço do servidor, sem o login. |
 | `server/request` | `{config, path}` → `{status, text}`: um `GET` no servidor. |
+| `server/post` | `{config, content_type, body}` → `{status, retry_after}`: um `POST` no endereço do usuário, como ele o escreveu. |
 | `server/tools`, `server/call` | As ferramentas do MCP do servidor (`/mcp`) e a chamada de uma: `{config, name, arguments}`. |
 | `cli/run` | `{args, folder, timeout_ms}` → `{ok, stdout, stderr}`: a CLI do plugin, sem shell, na pasta que o daemon mandou no contexto. |

@@ -354,7 +354,7 @@ export type UserSettings = {
   warnDuplicatePrompt: boolean;
   /** Dica no Delegar de que as tarefas param ao fechar o app, quando o daemon é o embutido. */
   embeddedDaemonHint: boolean;
-  /** Mostra índices de benchmark do Artificial Analysis no seletor de modelos e na tela Uso. */
+  /** Mostra índices de benchmark no seletor de modelos e na tela Uso. */
   showModelBenchmarks: boolean;
   /** Tira do título dos work items os `[colchetes]` e códigos do começo, que viram contexto. */
   workItemShortTitles: boolean;

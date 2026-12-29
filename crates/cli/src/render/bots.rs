@@ -50,6 +50,7 @@ fn bot_source_text(task: &Task) -> String {
         Some("pull_merged") => "PR mesclado".into(),
         Some("task_failed") => "tarefa que falhou".into(),
         Some("work_item_added") => "item novo".into(),
+        Some("plugin_event") => "evento de plugin".into(),
         Some(other) => other.into(),
         None => "-".into(),
     }

@@ -357,6 +357,10 @@ export function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null;
                 {[
                   manifest.contributes.events && t("plugins.approve.offersEvents"),
                   manifest.contributes.tools && t("plugins.approve.offersTools"),
+                  !!manifest.contributes.triggers?.length &&
+                    t("plugins.approve.offersTriggers", { list: manifest.contributes.triggers.map((e) => e.label).join(", ") }),
+                  !!manifest.contributes.connections?.length &&
+                    t("plugins.approve.offersConnections", { list: manifest.contributes.connections.map((c) => c.label).join(", ") }),
                   manifest.contributes.work_items &&
                     t("plugins.approve.offersWorkItems", { label: manifest.contributes.work_items.label }),
                   manifest.provides && !manifest.contributes.work_items &&

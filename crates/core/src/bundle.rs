@@ -142,6 +142,9 @@ pub struct BundleTrigger {
     pub enabled: bool,
     #[serde(default)]
     pub prompt: String,
+    /// O evento de plugin que dispara. O plugin não vai no arquivo: sem ele aqui, o gatilho espera.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<crate::bots::PluginTrigger>,
 }
 
 fn known_action<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Option<TriggerAction>, D::Error> {
@@ -406,7 +409,7 @@ fn export_bots(mgr: &Manager, projects: &[Project], presets: &[crate::model::Pre
             triggers: b
                 .triggers
                 .into_iter()
-                .map(|t| BundleTrigger { event: t.event, action: Some(t.action), enabled: t.enabled, prompt: t.prompt })
+                .map(|t| BundleTrigger { event: t.event, action: Some(t.action), enabled: t.enabled, prompt: t.prompt, source: t.source })
                 .collect(),
         })
         .collect();
@@ -815,7 +818,7 @@ fn import_bots(
             .filter_map(|t| t.action.map(|action| (t, action)))
             .map(|(t, action)| {
                 let same = existing.and_then(|b| {
-                    b.triggers.iter().find(|h| h.event == t.event && h.action == action && !used.contains(&h.id))
+                    b.triggers.iter().find(|h| h.event == t.event && h.source == t.source && h.action == action && !used.contains(&h.id))
                 });
                 let (id, enabled) = match same {
                     Some(h) => {
@@ -827,7 +830,7 @@ fn import_bots(
                         (None, false)
                     }
                 };
-                BotTriggerInput { id, event: t.event, enabled: Some(enabled), action, prompt: t.prompt.clone() }
+                BotTriggerInput { id, event: t.event, enabled: Some(enabled), action, prompt: t.prompt.clone(), source: t.source.clone() }
             })
             .collect();
         let mut avatar = item.avatar;

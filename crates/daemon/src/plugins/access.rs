@@ -43,7 +43,7 @@ impl Extensions {
                 .is_ok_and(|id| id.to_string() == key && self.project(Some(key)).is_ok());
         }
         path.strip_prefix("/api/tasks/")
-            .and_then(|key| key.parse().ok())
+            .and_then(|key| key.strip_suffix("/brief").unwrap_or(key).parse().ok())
             .is_some_and(|id| self.permits_task(manager, id))
     }
 
@@ -101,4 +101,25 @@ fn ponte_restrita_nao_lista_nem_grava_em_outros_projetos() {
             .filter_event(&m, BusMessage::ServicesChanged)
             .is_none()
     );
+}
+
+#[tokio::test]
+async fn ponte_restrita_le_a_tarefa_e_o_resumo_dela_so_no_projeto_permitido() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let cli = av_fake_cli::sh(&dir.path().join("claude"), "exit 0");
+    let m = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(av_core::AgentKind::ClaudeCode, cli)].into()).unwrap();
+    let start_at = chrono::Utc::now() + chrono::Duration::days(1);
+    let mut ids = Vec::new();
+    for name in ["dentro", "fora"] {
+        let path = dir.path().join(name);
+        std::fs::create_dir(&path).unwrap();
+        let project = m.add_project(path.to_str().unwrap(), None).unwrap();
+        let spec = serde_json::from_value(json!({ "agent": "claude_code", "prompt": "oi", "cwd": project.path, "start_at": start_at })).unwrap();
+        ids.push((project.id, m.submit(spec).unwrap().id));
+    }
+    let policy: Extensions = serde_json::from_value(json!({ "only_listed_projects": true, "projects": { (ids[0].0.to_string()): { "enabled": true } } })).unwrap();
+    let allowed = |task: Uuid, rest: &str| policy.permits_bridge(&m, &json!({ "method": "GET", "path": format!("/api/tasks/{task}{rest}") }));
+    assert!(allowed(ids[0].1, "") && allowed(ids[0].1, "/brief") && !allowed(ids[0].1, "/events"));
+    assert!(!allowed(ids[1].1, "") && !allowed(ids[1].1, "/brief"));
 }

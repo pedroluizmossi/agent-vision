@@ -223,7 +223,11 @@ pub async fn publish(providers: &Providers, repo: &RepoId, request: Publish<'_>)
     let host = providers.host().ok_or_else(|| IntegrationError::NotConfigured(repo.provider.to_string()))?;
     let mut stored = Files::new(host, repo.provider.clone());
     let files: Vec<Value> = request.files.into_iter()
-        .map(|f| json!({ "path": f.path, "executable": f.executable, "file": f.content.map(|bytes| stored.put(bytes)) }))
+        .map(|f| {
+            // O SHA do blob no git: o provedor sabe se o arquivo já está lá sem ver o conteúdo.
+            let blob = f.content.as_ref().and_then(|bytes| git2::Oid::hash_object(git2::ObjectType::Blob, bytes).ok()).map(|id| id.to_string());
+            json!({ "path": f.path, "executable": f.executable, "blob": blob, "file": f.content.map(|bytes| stored.put(bytes)) })
+        })
         .collect();
     let params = json!({
         "repo": repo.value(), "number": request.number, "branch": request.branch, "title": request.title, "message": request.message,

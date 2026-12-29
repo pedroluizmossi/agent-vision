@@ -60,7 +60,7 @@ A leitura é estrita: um campo que o daemon não conhece invalida o manifesto. O
 
 | Campo | Obrigatório | Regra |
 | ----- | ----------- | ----- |
-| `id` | sim | `^[a-z][a-z0-9-]{1,31}$`, igual ao nome da pasta. `github`, `azure-devops`, `ai-memory` e `code-index` são dos plugins que já vêm com o app. É também o prefixo das ferramentas e o namespace de `meta` do plugin. |
+| `id` | sim | `^[a-z][a-z0-9-]{1,31}$`, igual ao nome da pasta. `github`, `azure-devops`, `ai-memory`, `code-index`, `webhook` e `artificial-analysis` são dos plugins que já vêm com o app. É também o prefixo das ferramentas e o namespace de `meta` do plugin. |
 | `name` | sim | Até 80 caracteres, sem caracteres de controle. |
 | `version` | sim | Até 32 caracteres entre letras, números, `.`, `+` e `-`. A versão entra no SHA-256. Veja [aprovação](../guias/plugins.md#aprovação). |
 | `api` | sim | Versão do protocolo entre daemon e plugin. Hoje só `1`. |
@@ -71,6 +71,8 @@ A leitura é estrita: um campo que o daemon não conhece invalida o manifesto. O
 | `contributes.tools` | não | Oferece ferramentas MCP aos agents ([`tools/list` e `tools/call`](#toolslist-e-toolscall)). Plugin só com ferramentas sobe sob demanda. |
 | `contributes.settings` | não | Arquivo do esquema das configurações, dentro da pasta ([abaixo](#esquema-das-configurações)). |
 | `contributes.work_items` | não | `{ label = "Jira" }`: o plugin é uma fonte de work items ([`work_items/*`](#fonte-de-work-items)), com o id dele como id da fonte e `label` (1 a 40 caracteres, sem controle) como nome na tela. Sobe sob demanda. É a forma curta de `[provides]`. |
+| `contributes.triggers` | não | Os eventos que o plugin avisa e que podem [disparar um bot](#triggersfire): `[[contributes.triggers]]` com `id` (`^[a-z][a-z0-9_-]{0,63}$`), `label` e `description` opcional. Até 20. |
+| `contributes.connections` | não | [Conexões MCP](../guias/conexoes.md) sugeridas: `[[contributes.connections]]` com `label`, `name`, `transport` e `credential` opcional, no formato de `POST /api/connections`. O diálogo de conexão nova começa preenchido, e nada é criado sem o usuário salvar. Até 10. Num plugin de fora, só `transport = { kind = "http", url = "…" }` e credencial em variável ou no cofre: um comando rodaria fora do sandbox. |
 | `provides` | não | O [provedor](provedores.md) que o plugin é: as capacidades que atende (itens, pull requests, CI...) e as regras de endereço. |
 | `rate_limit` | não | Em que cabeçalhos da resposta o serviço informa o limite de uso ([abaixo](#limite-de-uso-do-serviço)). |
 | `permissions.network` | não | No sandbox do Linux, rede ligada ou desligada (padrão desligada). No Windows o AV não restringe a rede. Não existe lista de domínios: o sandbox não teria como aplicar. |
@@ -136,7 +138,9 @@ O arquivo de `contributes.settings` é JSON (até 64 KiB) num formato fechado, n
 ```
 
 - `key`: `^[a-z][a-z0-9_]{0,63}$`, sem repetir. `label` até 80 caracteres, `description` até 300.
-- `type`: `text` (até 4096 caracteres), `number`, `boolean` ou `select` (com 1 a 50 `options`; só ele as aceita).
+- `type`: `text` (até 4096 caracteres), `number`, `boolean`, `select` (com 1 a 50 `options`; só ele as aceita), `projects` (o usuário marca
+  projetos cadastrados, e o valor é a lista dos ids) ou `labels` (uma lista de etiquetas de tarefa). As listas têm até 200 itens, e um
+  projeto apagado continua nela: trate um id que você não conhece como um projeto sem tarefas.
 - `default`: opcional, do tipo do campo.
 - `project_only`: `true` num campo que só faz sentido por projeto. Ele fica fora da configuração geral e vale na dos
   [projetos](extensoes.md).
@@ -225,7 +229,8 @@ Só com `contributes.events`. Um **pedido** (não notificação), com até **100
 {"jsonrpc":"2.0","id":7,"result":{}}
 ```
 
-- **Responder sem erro confirma o lote**: só então o cursor do plugin avança para `next`. Responder com
+- **Responder sem erro confirma o lote**: só então o cursor do plugin avança para `next`. Com `{"confirmed": 42}` no resultado, avança só até
+  esse `seq`, e o resto volta depois de **5 s**: serve a quem fala com um serviço lento e não termina o lote no prazo. Responder com
   erro (ou não responder em **30 s**) faz o daemon repetir o mesmo lote depois de **5 s**. O plugin deve
   tratar uma mudança repetida como já vista (pelo `seq`).
 - O cursor de cada plugin fica no banco (`settings`, chave `plugin-cursor:<id>`), separado da
@@ -293,6 +298,24 @@ vazia. Um `403` ou `404` da API **não** é erro de protocolo: vem em `status`.
 
 Um pedido HTTPS com a credencial posta pelo daemon, que o plugin não recebe. Contrato em
 [Provedores](provedores.md#chamadas-com-o-login-do-usuário).
+
+#### `triggers/fire`
+
+Avisa de um evento de `[[contributes.triggers]]`. Os bots em que o usuário [escolheu esse evento](../guias/app/bots.md#eventos) rodam, cada um com o
+pedido, o projeto e a autonomia dele. O plugin não precisa de escopo para isso, e não escolhe o que roda.
+
+```json
+{"jsonrpc":"2.0","id":"f1","method":"triggers/fire","params":{"trigger":"alerta","key":"evt_42","title":"Login quebrou","url":"https://sentry.io/42","body":"TypeError em login.ts","project_id":null}}
+{"jsonrpc":"2.0","id":"f1","result":{"fired":1}}
+```
+
+- `key` (até 200 caracteres) distingue um acontecimento do outro: o mesmo `key` não dispara de novo, nem depois de reiniciar.
+- `title` é obrigatório. `title`, `url` e `body` chegam ao agent num bloco de dados não confiáveis, sem segredos, com `body` cortado em
+  8.000 caracteres. `url` só vale com `https://`.
+- `project_id` é o projeto de que o evento trata; o bot que não o alcança não roda. Sem ele, cada bot roda no projeto da casa. Um plugin
+  [preso a certos projetos](extensoes.md#projetos) precisa dizer um deles.
+- `fired` é quantas execuções abriram. Zero não é erro: ninguém escolheu o evento, ele já disparou ou o bot passou do teto por hora.
+- Um evento fora do manifesto é recusado com `-32003`. Uma versão anterior do agent-vision responde `-32601`.
 
 #### `log`
 

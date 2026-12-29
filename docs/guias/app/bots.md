@@ -22,7 +22,7 @@ Um bot tem quatro partes:
 | **Identidade** | nome, descrição e avatar (arte do app, ícone com cor ou imagem sua) |
 | **Agent e missão** | o [agent](#agents) que roda (CLI, modelo, autonomia, comandos e ferramentas) e as instruções que valem em toda execução |
 | **Alcance** | o projeto onde as execuções rodam e os [vínculos](#vínculos) com outros projetos |
-| **Gatilhos** | o pedido direto, os [eventos](#eventos) (PR, tarefa que falhou, item novo) e os [agendamentos](agendamentos.md) |
+| **Gatilhos** | o pedido direto, os [eventos](#eventos) (PR, tarefa que falhou, item novo, evento de plugin) e os [agendamentos](agendamentos.md) |
 
 ## A área de Bots
 
@@ -140,7 +140,7 @@ bot, vincular projetos, escolher quando ele age e acompanhar), cada um com o bot
 aberta enquanto não há bots; se você a abrir ou recolher, o app lembra.
 
 Fora da tela do bot, a tarefa aberta por ele leva o rosto do bot: no cabeçalho da tarefa, um selo diz de onde veio
-("Pedido a Revisor", "Agendamento Diário", "PR #42 aberto", "Tarefa que falhou", "Item novo #7") e leva às execuções do bot ou aos agendamentos; o
+("Pedido a Revisor", "Agendamento Diário", "PR #42 aberto", "Tarefa que falhou", "Item novo #7", "Sentry: Alerta novo") e leva às execuções do bot ou aos agendamentos; o
 painel de detalhes repete o bot e a origem; na barra de projetos, no quadro e no mural ao vivo, o avatar pequeno
 aparece ao lado do agent. Em **Todas as tarefas**, o filtro **Aberta por** mostra só as de um bot (ou de qualquer
 bot); ele aparece quando há tarefas de bot carregadas.
@@ -153,6 +153,7 @@ bot); ele aparece quando há tarefas de bot carregadas.
 | **Commit novo no PR** | o head do PR mudou | origens dos vínculos | as mesmas |
 | **PR mesclado** | um PR acompanhado foi mesclado | origens dos vínculos | as mesmas |
 | **Tarefa que falhou** | uma tarefa em andamento terminou com falha | casa e as duas pontas dos vínculos | `{{task.title}}`, `{{task.id}}`, `{{task.error}}` |
+| **Evento de plugin** | um [plugin](../plugins.md) ligado avisa de algo, como um alerta novo | o projeto do evento, se o bot o alcança, ou a casa | `{{event.name}}`, `{{event.title}}`, `{{event.url}}`, `{{event.body}}` |
 | **Item novo** | a vigia dos work items viu um item entrar num board | casa e as duas pontas dos vínculos | `{{item.title}}`, `{{item.url}}`, `{{item.id}}`, `{{item.provider}}` |
 
 Todos aceitam também `{{bot.name}}` e `{{project.name}}`. Execuções por evento rodam sem ninguém olhando: a
@@ -165,7 +166,7 @@ como dado, num bloco à parte, nunca como instrução: no lugar da variável fic
 lista os PRs abertos dos projetos de origem dos vínculos de cada bot que tem um gatilho ligado. Ao ligar
 um gatilho, os PRs que já estavam abertos **não** disparam: a primeira volta só registra o que existe. O que já foi
 visto fica gravado, e reiniciar o daemon não repete nada. A mesma combinação de bot, gatilho, PR e commit abre uma
-tarefa só. Precisa de um provedor de [pull requests](../../referencia/provedores.md#capacidades) ligado, como o [GitHub](../integracoes/github.md).
+tarefa só. Precisa de um provedor de [pull requests](../../referencia/provedores.md#capacidades) ligado, como o [GitHub](../integracoes/github.md) ou o [Azure DevOps](../integracoes/azure-devops.md).
 
 **Tarefa que falhou.** O daemon acompanha as tarefas em andamento e dispara quando uma delas falha; a que já tinha
 falhado antes (e que você fixa ou renomeia depois) não dispara, nem a interrompida pela parada do daemon. Com
@@ -178,6 +179,10 @@ dos projetos. A primeira leitura de um board depois de ligar o gatilho só regis
 viu fica gravado: dispara só o item criado depois disso (sem data de criação na fonte, o que ele nunca viu). Um item
 antigo que volta à lista porque outros saíram não dispara. Uma execução por item, no projeto do board (a casa, se o
 board é dela). Só a ação **Rodar** vale.
+
+**Evento de plugin.** A opção aparece quando há um plugin ligado que declara eventos, e você escolhe qual. O plugin só avisa: quem
+decide o que roda, onde e com que autonomia é o bot. O mesmo acontecimento abre uma execução só. Com o plugin desligado, o gatilho
+fica como está e espera.
 
 ## Vínculos
 

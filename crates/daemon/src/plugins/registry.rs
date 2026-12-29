@@ -419,6 +419,28 @@ impl Registry {
     }
 
     /// Todos os plugins, em ordem de `id`: os que já vêm com o app e os da pasta. Pasta ausente: lista vazia.
+    /// A configuração do que era fixo no daemon passa para o plugin que o substituiu ([`super::adopt`]). Uma falha só vai para o log:
+    /// a subida seguinte tenta de novo.
+    pub fn adopt_old_settings(&self, manager: &Manager) {
+        let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
+        // Com uma aprovação, é de um plugin de fora que usava o id antes de ele ser reservado.
+        let has = |id: &str| Ok(manager.load_setting::<Option<Stored>>(&setting_key(id))?.is_some_and(|s| s.approved.is_none()));
+        let adopted = super::adopt::benchmarks(manager).and_then(|()| super::adopt::configs(manager, has)).and_then(|found| {
+            for (id, old) in found {
+                let Some(schema) = embedded::get(id).and_then(|e| e.manifest.settings_schema.as_ref()) else { continue };
+                // Campo a campo: um valor que não serve mais não leva os outros junto.
+                let valid = schema.effective(&old);
+                let config = schema.to_store(&valid).map_err(ManagerError::Invalid)?;
+                manager.save_setting(&setting_key(id), &Stored { enabled: true, config, ..Default::default() })?;
+                tracing::info!(plugin = id, "a configuração antiga passou para o plugin");
+            }
+            Ok(())
+        });
+        if let Err(e) = adopted {
+            tracing::warn!("plugins: não deu para trazer a configuração antiga: {e}");
+        }
+    }
+
     pub fn list(&self, manager: &Manager) -> Result<Vec<PluginInfo>, PluginError> {
         let mut out = Vec::new();
         for e in embedded::all() {
@@ -1252,15 +1274,15 @@ max_autonomy = "full"
         escrever(tmp.path(), "github", MANIFESTO);
         let (registry, m) = (Registry::new(Some(tmp.path().to_owned())), manager());
         let ids = |m: &Manager| registry.approved(m).unwrap().into_iter().map(|p| (p.manifest.id, p.embedded)).collect::<Vec<_>>();
-        let all = ["ai-memory", "azure-devops", "code-index", "github"].map(|id| (id.to_owned(), true));
+        let all = ["ai-memory", "artificial-analysis", "azure-devops", "code-index", "github", "webhook"].map(|id| (id.to_owned(), true));
         assert_eq!(ids(&m), all);
         assert!(registry.list(&m).unwrap().iter().any(|p| p.id == "github" && p.status == PluginStatus::Invalid), "a pasta aparece com o motivo");
         registry.set_config(&m, "github", Map::from_iter([("hosts".into(), "git.empresa.com".into())])).unwrap();
         assert_eq!(registry.disable(&m, "github").unwrap().status, PluginStatus::Disabled);
-        assert_eq!(ids(&m), all[..3]);
+        assert_eq!(ids(&m), all.iter().filter(|(id, _)| id != "github").cloned().collect::<Vec<_>>());
         assert_eq!(registry.config(&m, "github").unwrap().values["hosts"], "git.empresa.com", "a configuração fica");
         registry.enable(&m, "github", pedido(&[], None)).unwrap();
-        assert_eq!(ids(&m).len(), 4);
+        assert_eq!(ids(&m).len(), all.len());
     }
 
     #[test]

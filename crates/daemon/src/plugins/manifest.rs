@@ -11,15 +11,16 @@
 //!
 //! O esquema das configurações (`contributes.settings`) é um formato fechado, não JSON Schema livre:
 //! `{"fields": [{"key", "label", "type", "options", "default", "description"}]}`, com `type` em
-//! `text | number | boolean | select`. Campo secreto é recusado: a decisão 0011 proíbe segredo na
+//! `text | number | boolean | select | projects | labels`. Campo secreto é recusado: a decisão 0011 proíbe segredo na
 //! configuração de plugin (ela fica no banco em texto claro e aparece na tela).
 
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 use av_core::Autonomy;
+use av_core::connections::{ConnectionInput, ConnectionTransport, Credential, CredentialSource};
 use av_core::integrations::ProviderId;
-use av_core::providers::{Capability, ItemFeatures, ProviderInfo, PullFeatures, UrlRules, rules};
+use av_core::providers::{Capability, ItemFeatures, ModelFeatures, ProviderInfo, PullFeatures, UrlRules, rules};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -43,6 +44,11 @@ const MAX_FIELD_KEY: usize = 64;
 const MAX_LABEL: usize = 80;
 const MAX_OPTIONS: usize = 50;
 const MAX_OPTION_VALUE: usize = 200;
+/// Eventos e conexões sugeridas por plugin.
+const MAX_TRIGGERS: usize = 20;
+const MAX_CONNECTIONS: usize = 10;
+/// Itens de um campo de lista (`projects`, `labels`).
+const MAX_LIST: usize = 200;
 /// Teto de um valor de texto na configuração.
 pub const MAX_TEXT_VALUE: usize = 4096;
 /// Teto de uma mensagem de erro que vai para a tela (o erro do TOML cita trechos do arquivo).
@@ -118,6 +124,8 @@ struct RawProvides {
     #[serde(default)]
     pulls: PullFeatures,
     #[serde(default)]
+    models: ModelFeatures,
+    #[serde(default)]
     remotes: Vec<rules::RemoteRule>,
     #[serde(default)]
     links: Vec<rules::LinkRule>,
@@ -142,6 +150,10 @@ struct RawContributes {
     settings: Option<String>,
     #[serde(default)]
     work_items: Option<RawWorkItems>,
+    #[serde(default)]
+    triggers: Vec<TriggerContribution>,
+    #[serde(default)]
+    connections: Vec<SuggestedConnection>,
 }
 
 #[derive(Deserialize)]
@@ -204,6 +216,83 @@ pub struct Contributes {
     /// É uma fonte de work items (`work_items/*`); o id da fonte é o do plugin.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub work_items: Option<WorkItemsContribution>,
+    /// Os eventos que ele avisa (`triggers/fire`), para os gatilhos dos bots.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub triggers: Vec<TriggerContribution>,
+    /// Servidores MCP que ele sugere ao criar uma conexão.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub connections: Vec<SuggestedConnection>,
+}
+
+/// `[[contributes.triggers]]`: um evento que pode disparar um bot. Só dispara o bot em que o usuário o escolheu.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TriggerContribution {
+    /// `^[a-z][a-z0-9_-]{0,63}$`.
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+/// `[[contributes.connections]]`: o rascunho de uma conexão. Nada é criado: o diálogo começa preenchido, e o usuário salva.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SuggestedConnection {
+    pub label: String,
+    /// O nome da conexão, que vira o prefixo das ferramentas.
+    pub name: String,
+    pub transport: ConnectionTransport,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential: Option<Credential>,
+}
+
+fn check_triggers(mut triggers: Vec<TriggerContribution>) -> Result<Vec<TriggerContribution>, String> {
+    let mut ids = std::collections::HashSet::new();
+    if triggers.len() > MAX_TRIGGERS {
+        return Err(format!("`contributes.triggers` aceita até {MAX_TRIGGERS} eventos"));
+    }
+    for trigger in &mut triggers {
+        let source = av_core::bots::PluginTrigger { plugin: "x".into(), trigger: trigger.id.clone() };
+        if !source.valid() || !ids.insert(trigger.id.clone()) {
+            return Err("`contributes.triggers`: id inválido ou repetido (use ^[a-z][a-z0-9_-]{0,63}$)".into());
+        }
+        trigger.label = clean_line("contributes.triggers.label", &trigger.label, MAX_LABEL)?;
+        trigger.description = match trigger.description.take() {
+            Some(d) if !d.trim().is_empty() => Some(clean_text("contributes.triggers.description", d.trim(), MAX_DESCRIPTION)?),
+            _ => None,
+        };
+    }
+    Ok(triggers)
+}
+
+/// Um plugin de fora só sugere um servidor HTTP, sem comando: uma conexão por comando roda como o usuário, fora do sandbox, e
+/// não pode vir pronta de quem está preso nele.
+fn check_connections(connections: Vec<SuggestedConnection>, official: bool) -> Result<Vec<SuggestedConnection>, String> {
+    if connections.len() > MAX_CONNECTIONS {
+        return Err(format!("`contributes.connections` aceita até {MAX_CONNECTIONS} conexões"));
+    }
+    connections.into_iter().map(|c| {
+        let runs = matches!(c.transport, ConnectionTransport::Stdio { .. })
+            || c.credential.as_ref().is_some_and(|c| matches!(c.source, CredentialSource::Command { .. }));
+        if runs && !official {
+            return Err("`contributes.connections` só aceita servidores HTTP, com a credencial numa variável ou no cofre".to_owned());
+        }
+        let label = clean_line("contributes.connections.label", &c.label, MAX_SOURCE_LABEL)?;
+        let checked = av_core::connections::validate(ConnectionInput {
+            name: c.name,
+            description: String::new(),
+            transport: c.transport,
+            credential: c.credential,
+            tools: Vec::new(),
+            read_tools: None,
+            everywhere: false,
+            terminal: true,
+            enabled: true,
+            note: None,
+        }).map_err(|e| format!("`contributes.connections`: {e}"))?;
+        Ok(SuggestedConnection { label, name: checked.name, transport: checked.transport, credential: checked.credential })
+    }).collect()
 }
 
 /// `[contributes] work_items = { label = "Jira" }`.
@@ -225,6 +314,8 @@ pub struct Provides {
     pub work_items: ItemFeatures,
     #[serde(skip)]
     pub pulls: PullFeatures,
+    #[serde(skip)]
+    pub models: ModelFeatures,
     #[serde(skip)]
     pub rules: UrlRules,
     /// `account/test` diz a conta sem depender da configuração.
@@ -248,6 +339,7 @@ impl Provides {
             cli: None,
             work_items: self.work_items.clone(),
             pulls: self.pulls.clone(),
+            models: self.models.clone(),
             rules: self.rules.clone().with_hosts(&hosts),
         }
     }
@@ -360,6 +452,7 @@ pub fn load_as(dir: &Path, folder: Option<&str>, is_known_scope: &dyn Fn(&str) -
             extra_hosts: None,
             work_items: ItemFeatures::default(),
             pulls: PullFeatures::default(),
+            models: ModelFeatures::default(),
             rules: UrlRules::default(),
             reports_account: false,
         }),
@@ -379,6 +472,8 @@ pub fn load_as(dir: &Path, folder: Option<&str>, is_known_scope: &dyn Fn(&str) -
             tools: raw.contributes.tools,
             settings: raw.contributes.settings,
             work_items,
+            triggers: check_triggers(raw.contributes.triggers)?,
+            connections: check_connections(raw.contributes.connections, false)?,
         },
         provides,
         rate_limit: raw.rate_limit.map(check_rate_limit).transpose()?,
@@ -418,6 +513,11 @@ fn check_provides(id: &str, mut raw: RawProvides, official: bool) -> Result<Prov
     if raw.pulls.templates.len() > MAX_TEMPLATES || !raw.pulls.templates.iter().all(relative) {
         return Err(format!("`provides.pulls.templates` aceita até {MAX_TEMPLATES} caminhos relativos, com `/`"));
     }
+    // O app abre estes endereços no navegador.
+    let https = |url: &Option<String>| url.as_ref().is_none_or(|u| !av_core::integrations::untrusted::url(&Value::String(u.clone())).is_empty());
+    if !https(&raw.models.site) || !https(&raw.models.keys) {
+        return Err("`provides.models` só aceita endereços https://".into());
+    }
     let rules = UrlRules { remotes: raw.remotes, links: raw.links, places: raw.places, creators: raw.creators, separate_numbers: raw.separate_numbers };
     if !official {
         rules.validate()?;
@@ -431,6 +531,7 @@ fn check_provides(id: &str, mut raw: RawProvides, official: bool) -> Result<Prov
         extra_hosts: raw.extra_hosts,
         work_items: raw.work_items,
         pulls: raw.pulls,
+        models: raw.models,
         rules,
         reports_account,
     })
@@ -446,10 +547,18 @@ pub(crate) fn embedded(text: &str, schema: &str) -> Result<Manifest, String> {
         api: raw.api,
         description: raw.description,
         command: raw.command,
-        contributes: Contributes { actions: Vec::new(), events: false, tools: raw.contributes.tools, settings: raw.contributes.settings, work_items: None },
+        contributes: Contributes {
+            actions: Vec::new(),
+            events: raw.contributes.events,
+            tools: raw.contributes.tools,
+            settings: raw.contributes.settings,
+            work_items: None,
+            triggers: check_triggers(raw.contributes.triggers)?,
+            connections: check_connections(raw.contributes.connections, true)?,
+        },
         provides,
         rate_limit: raw.rate_limit.map(check_rate_limit).transpose()?,
-        permissions: Permissions { network: false, scopes: Vec::new(), max_autonomy: None },
+        permissions: check_permissions(raw.permissions, &super::is_known_scope)?,
         program: PathBuf::new(),
         settings_schema: Some(SettingsSchema::parse(schema)?),
         id: raw.id,
@@ -598,6 +707,10 @@ pub enum FieldKind {
     Number,
     Boolean,
     Select,
+    /// Uma lista de projetos cadastrados, pelo id. A tela mostra os projetos para marcar.
+    Projects,
+    /// Uma lista de etiquetas de tarefa.
+    Labels,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -756,6 +869,11 @@ impl SettingField {
             (FieldKind::Boolean, Value::Bool(_)) => Ok(()),
             (FieldKind::Select, Value::String(s)) if self.options.iter().any(|o| &o.value == s) => Ok(()),
             (FieldKind::Select, Value::String(_)) => Err("valor fora das opções".into()),
+            // O projeto apagado fica na lista: tirá-lo faria um filtro de um projeto só passar a valer para todos.
+            (FieldKind::Projects | FieldKind::Labels, Value::Array(items)) => {
+                let valid = |v: &Value| v.as_str().is_some_and(|s| !s.trim().is_empty() && s.chars().count() <= MAX_OPTION_VALUE && !s.chars().any(char::is_control));
+                if items.len() <= MAX_LIST && items.iter().all(valid) { Ok(()) } else { Err(format!("lista com mais de {MAX_LIST} itens, ou com um item vazio ou longo demais")) }
+            }
             _ => Err(format!("valor do tipo errado (esperado {})", self.kind.as_str())),
         }
     }
@@ -768,6 +886,8 @@ impl FieldKind {
             FieldKind::Number => "number",
             FieldKind::Boolean => "boolean",
             FieldKind::Select => "select",
+            FieldKind::Projects => "projects",
+            FieldKind::Labels => "labels",
         }
     }
 }
@@ -1073,6 +1193,47 @@ actions = [{id="painel",label="Painel",location="screen",sidebar=true,badge=true
         assert!(erro(r#"{"fields": [{"key": "A", "label": "A", "type": "text"}]}"#).contains("chave"));
         assert!(erro(r#"{"fields": [{"key": "a", "label": "A", "type": "json"}]}"#).contains("inválido"));
         assert!(erro(r#"{"fields": [], "extra": 1}"#).contains("extra"));
+    }
+
+    #[test]
+    fn campos_de_lista_guardam_o_que_ja_nao_existe_e_recusam_o_vazio() {
+        let schema = SettingsSchema::parse(r#"{"fields": [{"key": "projects", "label": "P", "type": "projects", "default": []}, {"key": "labels", "label": "E", "type": "labels"}]}"#).unwrap();
+        let obj = |v: Value| v.as_object().unwrap().clone();
+        let ok = json!({ "projects": ["/apagado"], "labels": ["urgente", "infra"] });
+        assert_eq!(Value::Object(schema.effective(&obj(ok.clone()))), ok);
+        for bad in [json!({ "labels": [" "] }), json!({ "labels": "urgente" }), json!({ "projects": [1] })] {
+            assert!(schema.validate_values(&obj(bad)).is_err());
+        }
+    }
+
+    #[test]
+    fn plugin_declara_eventos_e_sugere_so_servidor_http() {
+        let tmp = tempfile::tempdir().unwrap();
+        let with = |extra: &str| {
+            let dir = plugin_dir(tmp.path(), "workflow", &format!("{VALIDO}\n{extra}"));
+            load(&dir, &known)
+        };
+        let ok = with(r#"
+[[contributes.triggers]]
+id = "alerta_novo"
+label = "Alerta novo"
+[[contributes.connections]]
+label = "Sentry"
+name = "sentry"
+transport = { kind = "http", url = "https://mcp.sentry.dev/mcp" }
+credential = { source = { from = "env", var = "SENTRY_TOKEN" }, target = { to = "bearer" } }
+"#).unwrap();
+        assert_eq!((ok.contributes.triggers[0].id.as_str(), ok.contributes.connections[0].name.as_str()), ("alerta_novo", "sentry"));
+        let refused = [
+            ("[[contributes.triggers]]\nid = \"A\"\nlabel = \"x\"", "id inválido"),
+            ("[[contributes.triggers]]\nid = \"a\"\nlabel = \"x\"\n[[contributes.triggers]]\nid = \"a\"\nlabel = \"y\"", "repetido"),
+            ("[[contributes.connections]]\nlabel = \"X\"\nname = \"x\"\ntransport = { kind = \"stdio\", command = [\"sh\"] }", "só aceita servidores HTTP"),
+            ("[[contributes.connections]]\nlabel = \"X\"\nname = \"x\"\ntransport = { kind = \"http\", url = \"https://x.com/mcp\" }\ncredential = { source = { from = \"command\", command = [\"sh\"] }, target = { to = \"bearer\" } }", "só aceita servidores HTTP"),
+        ];
+        for (extra, why) in refused {
+            let error = with(extra).unwrap_err();
+            assert!(error.contains(why), "{error}");
+        }
     }
 
     #[test]

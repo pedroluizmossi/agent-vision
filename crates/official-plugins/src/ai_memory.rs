@@ -22,13 +22,14 @@ use crate::{Cli, Input, Machine, Official, Output, Server, invalid, tool_error};
 pub const OFFICIAL: Official = Official {
     manifest: include_str!("../ai-memory/plugin.toml"),
     schema: include_str!("../ai-memory/settings.schema.json"),
-    cli: Cli { binary: "ai-memory", env_var: "AV_AI_MEMORY_BIN", version_args: &["--version"], login: "ai-memory setup" },
+    cli: Some(Cli { binary: "ai-memory", env_var: "AV_AI_MEMORY_BIN", version_args: &["--version"], login: "ai-memory setup" }),
     auth: |_, _| Vec::new(),
     account: |host, _| host.to_owned(),
     refused: |_| false,
     git_helper: |_, _| None,
     server: Some(server),
     runs_cli: true,
+    key: None,
     run,
 };
 

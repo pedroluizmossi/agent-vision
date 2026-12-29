@@ -17,8 +17,8 @@
 //! - **Preço** (`model_price`): chave `model_prices` em `settings`, depois o catálogo do Oh My Pi
 //!   (`catalog::codex_price_in` / `claude_price_in`), a tabela embutida (`catalog::OPENAI_PRICES` /
 //!   `ANTHROPIC_PRICES`, atualize junto com as páginas de preços) e por fim o cache local de benchmarks
-//!   do Artificial Analysis (`benchmarks::CACHE_KEY`, opcional). A embutida vale antes porque traz o
-//!   preço da escrita em cache, que o Artificial Analysis quase nunca informa.
+//!   do provedor de modelos (`benchmarks::CACHE_KEY`, opcional). A embutida vale antes porque traz o
+//!   preço da escrita em cache, que o serviço quase nunca informa.
 
 use std::collections::HashMap;
 
@@ -141,7 +141,7 @@ impl Manager {
 
     /// Preço por milhão de tokens de um modelo: o que o usuário definiu (chave `model_prices` em
     /// `settings`), o catálogo do Oh My Pi, as tabelas embutidas da OpenAI e da Anthropic e, por fim, o
-    /// cache local de benchmarks (Artificial Analysis).
+    /// cache local de benchmarks.
     pub async fn model_price(&self, agent: AgentKind, model: &str) -> Option<crate::model::ModelPrice> {
         let custom: HashMap<String, crate::model::ModelPrice> =
             crate::store::off_runtime(|| self.load_setting(MODEL_PRICES_KEY)).unwrap_or_default();

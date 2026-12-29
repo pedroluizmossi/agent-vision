@@ -152,7 +152,7 @@ mod tests {
         );
         let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(av_core::AgentKind::ClaudeCode, bin)].into()).unwrap();
         let project = manager.add_project(project.to_str().unwrap(), Some("loja".into())).unwrap();
-        let trigger = BotTriggerInput { id: None, event: TriggerEvent::TaskFailed, enabled: None, action: TriggerAction::Run, prompt: "Investigue".into() };
+        let trigger = BotTriggerInput { id: None, event: TriggerEvent::TaskFailed, enabled: None, action: TriggerAction::Run, prompt: "Investigue".into(), source: None };
         let bot = manager
             .save_bot(None, BotInput { name: "Investigador".into(), home_project: Some(project.id), triggers: vec![trigger], ..BotInput::default() })
             .unwrap();

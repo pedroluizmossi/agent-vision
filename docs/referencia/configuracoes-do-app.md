@@ -306,12 +306,6 @@ Ver [Atalhos e paleta](../guias/app/atalhos-e-paleta.md) e a lista em [Atalhos](
 **Testar notificação** mostra um aviso de exemplo com as escolhas atuais. Ver
 [Notificações](../guias/app/notificacoes.md).
 
-## Webhooks
-
-| Opção | Valores | Padrão | O que faz |
-| --- | --- | --- | --- |
-| **Webhook** **(daemon)** | URL, formato, eventos, projetos, etiquetas | desligado | ver [Webhook](../guias/integracoes/webhook.md) |
-
 ## Contas
 
 **(daemon)** As pastas de configuração do Claude Code: **Achar as pastas sozinho** (ligado por padrão),
@@ -326,12 +320,12 @@ conta** / **Parar de repassar**). Ver [Contas do Claude Code](../guias/app/conta
 ## Cofre
 
 Cadastre ou troque segredos e consulte os usos e o histórico em [Cofre](../guias/conexoes.md#cofre).
-A chave do Artificial Analysis é exclusiva do provedor e exige recadastro em Benchmarks.
+A chave da fonte de benchmarks é só dela e se cadastra em **Benchmarks**.
 
 ## Integrações
 
-A seção **Integrações** agrupa as preferências de repositórios e work items.
-**Benchmarks**, **Webhooks** e **Plugins** têm entradas próprias na lateral. A configuração de cada plugin fica no cartão dele.
+A seção **Integrações** agrupa as preferências de repositórios e work items, e o [Webhook](../guias/integracoes/webhook.md).
+**Benchmarks** e **Plugins** têm entradas próprias na lateral. A configuração de cada plugin fica no cartão dele.
 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |

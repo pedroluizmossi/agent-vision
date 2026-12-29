@@ -205,6 +205,7 @@ inválido responde 400.
 | POST | `/api/tasks/{id}/source/comment` | Comenta `{body}` na issue ou work item de onde a tarefa saiu. |
 | POST | `/api/tasks/{id}/open-editor` | Abre a pasta da tarefa (a worktree, se houver) no editor `AV_EDITOR`. |
 | POST | `/api/tasks/wait` | `{ids, timeout_secs}` (de 1 a 100 ids; `timeout_secs` padrão 30, até 300): segura a resposta até as tarefas pararem ou o prazo acabar e devolve o estado delas. O `av wait` repete até acabar. |
+| GET | `/api/tasks/{id}/brief` | A tarefa em poucas linhas, para quem avisa alguém dela: `{id, agent, agent_label, title, role, prompt, cwd, projects, labels, parent_id, status, failure, cost_usd, summary, branch}`. `title` é a função ou a primeira linha do pedido, `summary` vem em texto simples, sem os painéis, e `projects` são os ids dos projetos cadastrados que contêm a pasta. |
 | GET | `/api/tasks/{id}/deliveries` | As [entregas de subtarefas](../conceitos/ciclo-da-tarefa.md#entregas-de-subtarefas) para a tarefa, da mais antiga à mais nova: `[{id, parent, child, child_turn, state, reason, reason_code, sent_turn, cancelled_by_user, created_at, updated_at}]`. `reason` é texto para ler; `reason_code` diz o motivo a um programa: `parent_failed`, `parent_cancelled`, `no_session`, `worktree_closed`, `cli_missing`, `child_deleted`, `superseded`, `stopped_together`, `cancelled_by_parent` ou `other` (o texto explica), e `null` sem motivo. |
 | GET | `/api/tasks/{id}/notes` | Os avisos que a tarefa recebeu das subtarefas ou mandou a quem a delegou (`notify_parent`, [ADR 0026](../contribuir/decisoes/0026-subtarefa-pergunta-e-avisa-quem-delegou.md)), do mais antigo ao mais novo: `[{id, parent, child, text, urgent, created_at, read_at}]`. `read_at` nulo: quem delegou ainda não viu. O barramento avisa com `task_note` (`{parent, child}`). |
 | GET | `/api/tasks/{id}/watches` | As [esperas](../guias/orquestracao.md#esperar-algo-que-não-foi-delegado) abertas da conversa, da mais antiga à mais nova: `[{id, waiter, target, title, state, outcome, deadline, reason, created_at, updated_at}]`. `state` é `waiting`, `ready` (aconteceu, e o aviso espera a vez), `sending` ou `held` (não deu para abrir o turno, e `reason` diz por quê). `outcome` é `finished`, `failed`, `cancelled`, `question`, `deleted` ou `expired`, e `null` enquanto nada aconteceu. O barramento avisa com `task_watches` (`{task_id}`). |
@@ -451,7 +452,7 @@ valor responde 400.
 | GET | `/api/stats/usage/export` | CSV do histórico de uso, com os mesmos filtros. |
 | GET | `/api/projects/{id}/deliveries` | Entregas planejadas por agent e modelo (`DeliveryGroup[]`). `days` de 1 a 183, padrão 30. `tz_offset` em minutos. |
 | POST | `/api/stats/usage/purge` | Apaga métricas do intervalo solicitado, sem apagar tarefas nem conversas. Corpo `{source, from, to, project?, include_undated?, confirm: true}`. Só o token mestre. |
-| POST | `/api/stats/usage/recalculate` | Recalcula o histórico durável de uso retroativamente com o status atual de assinatura e os preços disponíveis (incluindo o cache do Artificial Analysis). O turno de tarefa gravado sem modelo recebe o dos outros turnos dela, se todos usaram um só. Vale para o histórico inteiro e não tem volta: com o Claude Code em assinatura hoje, o gasto antigo dele vira equivalente em API. O custo gravado nas tarefas não muda. Corpo `{confirm: true}`; abre um [job](#jobs) `usage.recalculate` (`202`), com `result` `{updated, reclassified, repriced}`. Só o token mestre. |
+| POST | `/api/stats/usage/recalculate` | Recalcula o histórico durável de uso retroativamente com o status atual de assinatura e os preços disponíveis (incluindo o cache de benchmarks). O turno de tarefa gravado sem modelo recebe o dos outros turnos dela, se todos usaram um só. Vale para o histórico inteiro e não tem volta: com o Claude Code em assinatura hoje, o gasto antigo dele vira equivalente em API. O custo gravado nas tarefas não muda. Corpo `{confirm: true}`; abre um [job](#jobs) `usage.recalculate` (`202`), com `result` `{updated, reclassified, repriced}`. Só o token mestre. |
 | GET | `/api/stats/tools?days=&source=` | Ferramentas mais chamadas por agent no período `[{agent, tool, calls, tasks}]` (nas sessões, `tasks` conta sessões). O período são as últimas `days` × 24 h a partir de agora; não aceita `tz_offset`. |
 | GET | `/api/stats/hours?days=&tz_offset=&source=` | Atividade por dia da semana (0 = domingo) e hora local `[{weekday, hour, count}]`: tarefas criadas naquela hora e/ou sessões locais com uso nela. |
 | GET | `/api/stats/top-tasks?days=&tz_offset=&limit=` | As tarefas que mais custaram no período (gasto + equivalente em API), da mais cara; `limit` padrão 5, máximo 50. |
@@ -645,15 +646,6 @@ Sem `refresh=true`, a rota reaproveita o estado remoto enquanto o cache estiver 
 (`AV_REPO_STATUS_SECS`, padrão 180 s). Em caso de falha geral, o próximo `GET` pode tentar a
 consulta de novo.
 
-## Webhook
-
-Handlers em `crates/daemon/src/webhook.rs`. Uso em [Webhook](../guias/integracoes/webhook.md).
-
-| Método | Rota | Descrição |
-| ------ | ---- | --------- |
-| GET, POST | `/api/webhook` | Webhook de fim de tarefa `{enabled, url, format: json\|text, completed, failed, cancelled, review, subtasks, projects, labels}`. `projects` são pastas e `labels` etiquetas; vazios valem tudo. O POST salva. |
-| POST | `/api/webhook/test` | Manda um aviso de exemplo com a configuração enviada, sem salvar. |
-
 ## Código, ajuda e assistente
 
 Handlers em `crates/daemon/src/routes/code.rs` e `routes/assistant.rs`. Uso em [code-index](../guias/integracoes/code-index.md).
@@ -683,7 +675,7 @@ ou recebe `config_changed` antes da resposta.
 | ------ | ---- | --------- |
 | GET | `/api/plugins/catalog` | Catálogo oficial embutido nesta versão, com `version` e `plugins`. Não inclui arquivos nem usa rede. |
 | POST | `/api/plugins/catalog/{id}/install` | Instala o item oficial desligado. Sem corpo. Um pacote oficial de uma versão anterior, sem alterações, é atualizado; qualquer outra pasta existente é recusada (`409` com `code` `plugin_already_installed`) e devolve o estado para aprovação separada. |
-| GET | `/api/plugins` | Os plugins que vêm com o app e os da pasta, em ordem de `id`: `[{id, embedded, status, error, dir, manifest, has_settings, enabled, approved, approved_at, changes, digest, content_changed, runtime}]`. `digest` é o resumo SHA-256 do conteúdo atual da pasta, sem `data/` (`sha256:<64 hex>`), e `content_changed` diz que ele é outro que o da aprovação (o manifesto pode ser o mesmo; isso não pede aprovação de novo). `status` é `invalid` (com `error`), `disabled`, `needs_approval` (com `changes`: o que mudou entre `command`, `network`, `scopes` e `max_autonomy`) ou `enabled`. `manifest` traz `{id, name, version, api, description, command, contributes: {events, tools, settings}, permissions: {network, scopes, max_autonomy}}` (o que ele pede); `approved` é `{network, scopes, max_autonomy, command, version, contributes, digest}` (`digest`: o resumo do conteúdo na aprovação; aprovações antigas não têm). `runtime` é o estado de execução: `not_started`, `starting`, `running`, `blocked` ou `crashed` (os dois com `runtime_reason`) ou `stopped` (ver [Plugins](../guias/plugins.md#estados-de-execução)). |
+| GET | `/api/plugins` | Os plugins que vêm com o app e os da pasta, em ordem de `id`: `[{id, embedded, status, error, dir, manifest, has_settings, enabled, approved, approved_at, changes, digest, content_changed, runtime}]`. `digest` é o resumo SHA-256 do conteúdo atual da pasta, sem `data/` (`sha256:<64 hex>`), e `content_changed` diz que ele é outro que o da aprovação (o manifesto pode ser o mesmo; isso não pede aprovação de novo). `status` é `invalid` (com `error`), `disabled`, `needs_approval` (com `changes`: o que mudou entre `command`, `network`, `scopes` e `max_autonomy`) ou `enabled`. `manifest` traz `{id, name, version, api, description, command, contributes: {events, tools, settings, triggers, connections}, permissions: {network, scopes, max_autonomy}}` (o que ele pede); `approved` é `{network, scopes, max_autonomy, command, version, contributes, digest}` (`digest`: o resumo do conteúdo na aprovação; aprovações antigas não têm). `runtime` é o estado de execução: `not_started`, `starting`, `running`, `blocked` ou `crashed` (os dois com `runtime_reason`) ou `stopped` (ver [Plugins](../guias/plugins.md#estados-de-execução)). |
 | POST | `/api/plugins/{id}/enable` | Liga com as permissões que a tela mostrou: `{network, scopes, max_autonomy, command, digest?, actions?, windows_trusted?}`. O app e a CLI enviam o SHA-256 exibido. Quando `GET /api/system` informa `windows_plugin_trust: true`, a execução sem sandbox exige `windows_trusted: true` e o `digest` atual após confirmação do usuário. `actions` traz os ids das ações de `contributes.actions` que já ficam liberadas na política de extensões (o resto dela começa vazio); enviar ações exige incluir em `digest` o resumo apresentado para aprovação (`400` se omitido). Um id fora do manifesto é `409` `approval_mismatch`. Se o resumo informado ou as permissões divergirem do conteúdo atual, `409` com `code` `approval_mismatch`; manifesto inválido, `409` com `plugin_invalid`. Cria a pasta `data` do plugin (`0700`) e, se ele sobe com o daemon, abre o processo. Devolve o plugin. |
 | POST | `/api/plugins/{id}/disable` | Desliga e encerra o processo (responde depois de encerrado). Devolve o plugin. |
 | POST | `/api/plugins/{id}/restart` | Reinicia o processo de um plugin ligado e aprovado: pede `shutdown`, encerra pelo sandbox e sobe de novo o que roda com o daemon (o sob demanda volta na próxima chamada). Também tira do `crashed` e zera a contagem de quedas. Responde depois de o processo antigo encerrar, com o plugin. Desligado ou precisando de aprovação, `409` com `code` `plugin_not_enabled`. |
@@ -695,19 +687,19 @@ ou recebe `config_changed` antes da resposta.
 
 Plugin que não existe responde `404` com `code` `plugin_not_found`.
 
-## Benchmarks de modelos (Artificial Analysis)
+## Benchmarks de modelos
 
-Arquivo: `crates/daemon/src/benchmarks.rs`. Integração 100% opcional (BYOK) e sob demanda com a API v2 do
-Artificial Analysis para enriquecer o seletor de modelos, a tela Uso e o fallback de preços de
-`Manager::model_price`. Só o token mestre alcança estas rotas (sem linha em `scopes.rs`): a chave sai da
-máquina apenas no cabeçalho `x-api-key` quando o usuário dispara a atualização.
+Arquivo: `crates/daemon/src/benchmarks.rs`. Opcional e sob demanda: enriquece o seletor de modelos, a tela Uso e o fallback de
+preços de `Manager::model_price`. Quem consulta o serviço é um plugin com a capacidade
+[`models`](provedores.md#modelos); o que vem com o app é o do Artificial Analysis. Só o token mestre alcança estas rotas (sem
+linha em `scopes.rs`): a chave sai da máquina apenas no pedido ao serviço, quando o usuário dispara a atualização.
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/benchmarks` | Estado atual e cache local (nunca chama a rede): `{settings: {tier}, key_configured, key_source, ttl_hours, stale, cache}`. `key_source` é `"stored"` ou `null`; a chave nunca aparece. `cache` é `{fetched_at, tier, models, truncated, quota?}` ou `null`: cada modelo traz `id`, `slug`, `name`, `creator`, `release_date`, o índice de inteligência e os índices por domínio do plano gratuito (`engineering_index`, `finance_index`, `legal_index`, `healthcare_index`, `strategy_index`, `economics_index`), `index_cost_usd` e `index_cost_per_task_usd` (custo de rodar o índice), `tokens_per_second`, `ttft_seconds`, `ttfa_seconds` e `price`; `quota` é `{limit, remaining, reset_at?}`, dos cabeçalhos `X-RateLimit-*` da última consulta. `stale` vale também para cache buscado com outro plano. |
-| PUT | `/api/benchmarks/settings` | Salva `{tier}` (`"free"` para `/language/models/free` ou `"pro"` para `/language/models`) e devolve o estado atualizado. |
-| PUT, DELETE | `/api/benchmarks/key` | Salva `{key}` no chaveiro do sistema, em entrada exclusiva de `artificialanalysis.ai` ou apaga a chave salva (`204`). |
-| POST | `/api/benchmarks/refresh` | Consulta a API v2 do Artificial Analysis (paginada, até 10 páginas de 200 modelos; passar disso marca `truncated`) num [job](#jobs) `benchmarks.refresh` (`202`) e grava o cache local em SQLite; o `result` é `{models}`, e o estado novo vem de `GET /api/benchmarks`. `400` na hora sem chave configurada. O job falha, com o motivo em `error`, se a API falhar, recusar a chave, estourar a cota ou não devolver nenhum modelo aproveitável (o cache anterior fica). |
+| GET | `/api/benchmarks` | Estado atual e cache local (nunca chama a rede): `{provider, sources, takes_key, key_configured, ttl_hours, stale, cache}`. `provider` é a fonte em uso (`null`: nenhum plugin ligado oferece) e `sources`, as ligadas. `takes_key` diz se a chave dela se cadastra aqui; a chave nunca aparece. `cache` é `{fetched_at, provider, config, models, truncated}` ou `null`, com os [campos de cada modelo](provedores.md#modelos). `stale` vale também para o cache de outra fonte ou buscado com outra configuração. |
+| PUT | `/api/benchmarks/settings` | Escolhe a fonte: `{provider}`. Devolve o estado atualizado. |
+| PUT, DELETE | `/api/benchmarks/key` | Salva `{key}` no chaveiro do sistema, numa entrada só da fonte, ou apaga a chave salva (`204`). `400` se a fonte não usa uma. |
+| POST | `/api/benchmarks/refresh` | Consulta a fonte (até 10 páginas; passar disso marca `truncated`) num [job](#jobs) `benchmarks.refresh` (`202`) e grava o cache local em SQLite; o `result` é `{models}`, e o estado novo vem de `GET /api/benchmarks`. `400` na hora sem fonte ou sem chave. O job falha, com o motivo em `error`, se o serviço falhar, recusar a chave, estourar a cota ou não devolver nenhum modelo aproveitável (o cache anterior fica). |
 | DELETE | `/api/benchmarks/cache` | Apaga o cache local de benchmarks (`204`). |
 
 ## Bots e vínculos
@@ -722,7 +714,8 @@ pausado (os 30 mexidos por último). A primeira volta depois de ligar um gatilho
 por evento (o que já foi visto fica no banco e sobrevive a reinício). Desligar o gatilho ou pausar o bot esquece o
 que ele viu já ao salvar. O histórico do bot ganha `trigger_fired` ou `trigger_failed`.
 
-Os gatilhos `task_failed` e `work_item_added` só aceitam a ação `run` e valem nos
+O gatilho `plugin_event` leva `source` `{plugin, trigger}`, o evento de um plugin, e dispara quando ele [avisa](plugins.md#triggersfire): uma
+vez por `key`, no projeto do evento ou no da casa. Os gatilhos `task_failed` e `work_item_added` só aceitam a ação `run` e valem nos
 projetos que o bot alcança: o da casa e a origem e o destino de cada vínculo. `task_failed` dispara quando o daemon vê
 pelo barramento uma tarefa em andamento passar para `failed` (nunca a aberta por um bot, com `meta` `bot.id`, nem uma
 subtarefa, nem a interrompida pela parada do daemon, nem a que ainda vai ser reenviada pelo `auto_retry`);
@@ -731,7 +724,7 @@ subtarefa, nem a interrompida pela parada do daemon, nem a que ainda vai ser ree
 que foi criado depois da primeira leitura (a primeira só registra). Uma vez por cadeia de reenvios ou item, pelo
 `client_ref` (`bot:{bot}:{gatilho}:task:{raiz de retry_of}` e `bot:{bot}:{gatilho}:item:{provedor}:{id}:{lugar}`, com hash quando não
 cabe; `lugar` é um hash do repositório ou da organização, e a chave sem ele, de antes, continua reconhecida). A execução roda no projeto da tarefa ou do item, com `source` `task_failed` ou `work_item_added`, `meta`
-`bot.task` ou `bot.item_provider`, `bot.item_id` e `bot.item_url`, e o título da tarefa, o erro e o título do item só
+`bot.task`, `bot.item_provider`, `bot.item_id` e `bot.item_url`, ou `bot.plugin`, `bot.plugin_event` e `bot.plugin_url`, e o título da tarefa, o erro e o título do item só
 no bloco de dados do pedido.
 Toda execução por evento (também a de PR) conta no teto por bot de `AV_BOT_RUNS_PER_HOUR` execuções na última hora;
 acima dele nada abre, o histórico ganha `trigger_failed` com o motivo e o PR fica para a volta seguinte.

@@ -11,10 +11,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Textarea } from "@ui-sdk/react/textarea";
 import type { Connection, ConnectionInput, ConnectionTestResult, Credential } from "@/api";
-import { CONNECTION_CATALOG } from "@/lib/connection-catalog";
+import { connectionCatalog } from "@/lib/connection-catalog";
 import { formatEnv, joinCommand, parseEnv, splitCommand, useSaveConnection, useTestConnection } from "@/lib/connections";
 import { VaultSecretField } from "./VaultSecretField";
 import { cx } from "@/lib/cx";
+import { usePlugins } from "@/lib/plugins";
 
 type Kind = "http" | "stdio";
 type CredKind = "none" | "env" | "command" | "vault";
@@ -121,6 +122,7 @@ export function ConnectionDialog({ open, editing, onClose }: { open: boolean; ed
 
 function ConnectionDialogForm({ editing, onClose }: { editing: Connection | null; onClose: () => void }) {
   const { t } = useTranslation();
+  const catalog = connectionCatalog(usePlugins().data);
   const save = useSaveConnection();
   const test = useTestConnection();
   const [draft, setDraft] = useState<Draft>(() => draftOf(editing));
@@ -185,19 +187,19 @@ function ConnectionDialogForm({ editing, onClose }: { editing: Connection | null
             <Select
               value={null}
               onValueChange={(id) => {
-                const entry = CONNECTION_CATALOG.find((e) => e.id === id);
+                const entry = catalog.find((e) => e.id === id);
                 if (entry) {
                   setDraft(draftOf(entry.input));
                   setTested(null);
                 }
               }}
-              items={CONNECTION_CATALOG.map((e) => ({ value: e.id, label: e.label }))}
+              items={catalog.map((e) => ({ value: e.id, label: e.label }))}
             >
               <SelectTrigger className="w-full justify-between">
                 <SelectValue placeholder={t("connections.catalogPlaceholder")} />
               </SelectTrigger>
               <SelectContent>
-                {CONNECTION_CATALOG.map((e) => (
+                {catalog.map((e) => (
                   <SelectItem key={e.id} value={e.id}>{e.label}</SelectItem>
                 ))}
               </SelectContent>

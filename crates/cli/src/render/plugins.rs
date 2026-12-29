@@ -88,6 +88,7 @@ fn capability_text(name: &str) -> &str {
         "repo_status" => "estado do repositório",
         "links" => "vínculos da conversa",
         "account" => "teste de conexão",
+        "models" => "benchmarks e preços de modelos",
         other => other,
     }
 }
@@ -140,6 +141,13 @@ pub fn plugin_permissions_for_host(m: &crate::plugin::ManifestView, changes: &[S
     }
     if c.tools {
         offers.push("ferramentas para os agents".to_owned());
+    }
+    let names = |list: &[crate::plugin::LabelView]| list.iter().map(|v| v.label.as_str()).collect::<Vec<_>>().join(", ");
+    if !c.triggers.is_empty() {
+        offers.push(format!("eventos que podem disparar os bots em que você os escolher ({})", names(&c.triggers)));
+    }
+    if !c.connections.is_empty() {
+        offers.push(format!("conexões sugeridas ({})", names(&c.connections)));
     }
     if let Some(w) = &c.work_items {
         offers.push(format!("fonte de work items ({})", w.label));

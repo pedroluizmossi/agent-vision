@@ -106,7 +106,7 @@ daemon para garantir isso.
 
 - **Fora de qualquer escopo** (só o mestre): tudo o que abre shell, lê ou grava arquivos (terminais,
   arquivos da tarefa e do projeto, diff da worktree e do projeto, `@arquivo`), serviços, abrir no
-  editor, configurações do daemon (webhook, plugins, contas, favoritos, regras de
+  editor, configurações do daemon (plugins, contas, favoritos, regras de
   etiqueta, exportar e importar), os próprios tokens, o sistema (`/api/system`, `/api/usage`, versões,
   modelos e login das CLIs, que abrem processos), as pastas sugeridas pelas sessões, a reindexação das sessões e tudo das
   [conexões e skills](#conexões-e-skills): cadastro, teste, importação, ligar as CLIs e o MCP do terminal
@@ -215,8 +215,9 @@ continuam confiáveis dentro da autonomia escolhida.
 
 O `av-core` não faz rede. O daemon faz requisições HTTP em poucos lugares:
 
-- **Webhook** (`crates/daemon/src/webhook.rs`): o POST de fim de tarefa, para a URL que o usuário
-  configurou ([Webhook](../guias/integracoes/webhook.md)).
+- **Webhook** (`server/post` em `crates/daemon/src/plugins/local.rs`): o POST de fim de tarefa, para a URL que o usuário
+  configurou no plugin oficial ([Webhook](../guias/integracoes/webhook.md)). Vale `http://` e a rede local. Um plugin de fora não tem
+  esse caminho.
 - **Servidor do ai-memory e do Code Index** (`crates/daemon/src/plugins/local.rs`): só para esses dois plugins oficiais, no endereço da
   configuração ou da instalação do usuário, com o login dela, que o daemon lê e não guarda. O ai-memory só aceita `https://` ou
   loopback; o Code Index aceita `http://` fora da máquina, e o teste da conexão avisa que o token vai em claro. Um plugin de fora não

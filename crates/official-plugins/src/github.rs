@@ -19,13 +19,14 @@ use crate::{Auth, Cli, GitHelper, Official, Scheme, found, hosts_in, invalid, it
 pub const OFFICIAL: Official = Official {
     manifest: include_str!("../github/plugin.toml"),
     schema: include_str!("../github/settings.schema.json"),
-    cli: Cli { binary: "gh", env_var: "AV_GH_BIN", version_args: &["--version"], login: "gh auth login" },
+    cli: Some(Cli { binary: "gh", env_var: "AV_GH_BIN", version_args: &["--version"], login: "gh auth login" }),
     auth,
     account: |host, _| host.to_owned(),
     refused: |status| status == 401,
     git_helper: |host, config| serves(host, config).then(|| GitHelper { args: "auth git-credential", without_env: foreign_tokens(host) }),
     server: None,
     runs_cli: false,
+    key: None,
     run,
 };
 

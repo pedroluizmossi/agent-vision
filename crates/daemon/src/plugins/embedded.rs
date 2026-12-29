@@ -1,4 +1,5 @@
-//! Os plugins oficiais compilados com o daemon (`av-official-plugins`, ADRs 0071 e 0074): GitHub, Azure DevOps, ai-memory e Code Index.
+//! Os plugins oficiais compilados com o daemon (`av-official-plugins`, ADRs 0071 e 0074): GitHub, Azure DevOps, ai-memory, Code
+//! Index, webhook e Artificial Analysis.
 //!
 //! Falam o protocolo de qualquer plugin, por um canal em memória ([`start`]) no lugar da entrada e saída de um
 //! processo. O que muda é a confiança: são código do próprio app, então já vêm ligados, sem aprovação nem sandbox, e
@@ -15,12 +16,13 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use av_core::BinarySource;
-use av_official_plugins::{Auth, Official, Scheme};
+use av_official_plugins::{Auth, Cli, Official, Scheme};
 use serde_json::{Map, Value};
 use tokio::io::DuplexStream;
 use tokio_util::io::SyncIoBridge;
 
 use super::manifest::{self, Manifest};
+use crate::vault::Vault;
 
 /// Memória do canal em cada sentido.
 const PIPE_BYTES: usize = 256 * 1024;
@@ -83,15 +85,16 @@ pub(crate) fn start(embedded: &'static Embedded) -> std::io::Result<(DuplexStrea
 // ------------------------------------------------------------------- a CLI
 
 /// O executável pedido e de onde veio o pedido: a variável da CLI ou o nome no PATH.
-pub(crate) fn requested(official: &Official) -> (String, BinarySource) {
-    match std::env::var(official.cli.env_var).ok().filter(|v| !v.trim().is_empty()) {
+pub(crate) fn requested(cli: &Cli) -> (String, BinarySource) {
+    match std::env::var(cli.env_var).ok().filter(|v| !v.trim().is_empty()) {
         Some(path) => (path, BinarySource::Env),
-        None => (official.cli.binary.to_owned(), BinarySource::Path),
+        None => (cli.binary.to_owned(), BinarySource::Path),
     }
 }
 
+/// `None`: não está instalada, ou o serviço não tem CLI.
 pub(crate) fn program(official: &Official) -> Option<PathBuf> {
-    which::which(requested(official).0).ok()
+    which::which(requested(official.cli.as_ref()?).0).ok()
 }
 
 /// Roda a CLI sem perguntas nem cor. O erro não leva a saída padrão, que pode ter um token.
@@ -122,12 +125,20 @@ async fn cli(program: &PathBuf, args: &[&str], without_env: &[&str], timeout: Du
 }
 
 pub(crate) async fn version(official: &Official) -> Option<String> {
-    let text = cli(&program(official)?, official.cli.version_args, &[], VERSION_TIMEOUT).await.ok()?;
+    let text = cli(&program(official)?, official.cli?.version_args, &[], VERSION_TIMEOUT).await.ok()?;
     // "gh version 2.63.0 (2024-11-27)" ou só o número.
     text.split_whitespace().find(|w| w.starts_with(|c: char| c.is_ascii_digit())).map(|v| v.chars().take(40).collect())
 }
 
 // ------------------------------------------------------------------ o login
+
+/// O cabeçalho em que o login entra num domínio.
+pub(crate) fn header(official: &Official, host: &str, config: &Map<String, Value>) -> &'static str {
+    (official.auth)(host, config).iter().find_map(|auth| match auth {
+        Auth::Key { header } => Some(*header),
+        _ => None,
+    }).unwrap_or("authorization")
+}
 
 /// O valor do cabeçalho `Authorization`. Não tem `Debug`: não vai para log por engano.
 #[derive(Clone)]
@@ -193,6 +204,7 @@ impl Logins {
         embedded: &Embedded,
         (host, path): (&str, &str),
         config: &Map<String, Value>,
+        vault: Option<&Arc<Vault>>,
         tries: &mut Tries,
     ) -> Option<Result<Authorization, String>> {
         let sources = (embedded.official.auth)(host, config);
@@ -228,7 +240,7 @@ impl Logins {
                 }
                 continue;
             }
-            match resolve(embedded.official, &source).await {
+            match resolve(embedded.official, &source, vault).await {
                 Ok(Some(auth)) if !tries.refused.iter().any(|known| known.0 == auth.0) => {
                     self.failed.lock().unwrap().remove(&key);
                     self.found.lock().unwrap().insert(key, Found { at: Instant::now(), auth: auth.clone(), source });
@@ -241,7 +253,10 @@ impl Logins {
         if problem.is_empty() {
             problem = "o serviço recusou o login".into();
         }
-        let why = format!("sem login para {host}: rode `{}` ({problem})", embedded.official.cli.login);
+        let why = match embedded.official.cli {
+            Some(cli) => format!("sem login para {host}: rode `{}` ({problem})", cli.login),
+            None => format!("falta a chave de {}: cadastre-a em Configurações → Benchmarks", embedded.manifest.name),
+        };
         self.failed.lock().unwrap().insert(key, (Instant::now(), why.clone()));
         Some(Err(why))
     }
@@ -268,8 +283,9 @@ fn per_line(lines: &str, args: &[String], scheme: Scheme) -> Vec<Auth> {
 /// Roda a CLI do plugin numa tarefa própria: quem pediu pode desistir, e o `gh` interrompido no meio de uma renovação perde
 /// o login.
 async fn run(official: &'static Official, args: &[String], without_env: &'static [&'static str]) -> Result<String, String> {
+    let known = official.cli.as_ref().ok_or("este serviço não tem CLI")?;
     let program = program(official).ok_or_else(|| {
-        format!("`{}` não foi encontrado no PATH do daemon; instale o {} ou defina {}", requested(official).0, official.cli.binary, official.cli.env_var)
+        format!("`{}` não foi encontrado no PATH do daemon; instale o {} ou defina {}", requested(known).0, known.binary, known.env_var)
     })?;
     let args = args.to_vec();
     let running = tokio::spawn(async move {
@@ -278,11 +294,16 @@ async fn run(official: &'static Official, args: &[String], without_env: &'static
     });
     let out = running.await.map_err(|_| "a CLI foi interrompida".to_owned())?;
     // O `gh auth token` só existe desde a 2.17.
-    out.map_err(|e| if e.contains("unknown command") { format!("{e}; atualize o {}", official.cli.binary) } else { e })
+    out.map_err(|e| if e.contains("unknown command") { format!("{e}; atualize o {}", known.binary) } else { e })
 }
 
-async fn resolve(official: &'static Official, source: &Auth) -> Result<Option<Authorization>, String> {
+async fn resolve(official: &'static Official, source: &Auth, vault: Option<&Arc<Vault>>) -> Result<Option<Authorization>, String> {
     let (token, scheme) = match source {
+        Auth::Key { .. } => {
+            let (Some(name), Some(vault)) = (official.key, vault.cloned()) else { return Ok(None) };
+            let found = tokio::task::spawn_blocking(move || vault.host_key(name)).await.map_err(|e| e.to_string())?;
+            return Ok(found.map_err(|e| e.to_string())?.map(|key| Authorization(key.expose().to_owned())));
+        }
         Auth::Env { var, scheme } => (std::env::var(var).unwrap_or_default().trim().to_owned(), scheme),
         Auth::Command { args, scheme, without_env } => (run(official, args, without_env).await?, scheme),
         Auth::CommandPerLine { .. } => return Ok(None),
@@ -312,6 +333,7 @@ pub(crate) fn git_helper(embedded: &Embedded, host: &str, config: &Map<String, V
 #[cfg(test)]
 mod tests {
     use super::*;
+    use av_core::providers::Capability;
 
     #[test]
     fn um_comando_por_tenant_sem_repetir_nem_aceitar_opcao() {
@@ -336,7 +358,7 @@ mod tests {
         let official = OFFICIAL.get_or_init(|| {
             let binary: &'static str = Box::leak(cli.to_string_lossy().into_owned().into_boxed_str());
             let mut official = *azure.official;
-            (official.cli.binary, official.cli.env_var) = (binary, "AV_TESTE_SEM_AZ");
+            official.cli = official.cli.map(|cli| Cli { binary, env_var: "AV_TESTE_SEM_AZ", ..cli });
             official
         });
         let azure = Embedded { official, manifest: azure.manifest.clone() };
@@ -345,7 +367,7 @@ mod tests {
         let ask = async |path: &str, bad: &[&str]| {
             let mut tries = Tries::default();
             loop {
-                match logins.get(&azure, ("dev.azure.com", path), &Map::new(), &mut tries).await.unwrap() {
+                match logins.get(&azure, ("dev.azure.com", path), &Map::new(), None, &mut tries).await.unwrap() {
                     Ok(auth) if bad.contains(&auth.0.as_str()) => tries.refuse(auth),
                     other => return other.map(|auth| auth.0),
                 }
@@ -399,11 +421,12 @@ mod tests {
     #[test]
     fn os_oficiais_tem_manifesto_valido_e_ids_reservados() {
         let ids: Vec<&str> = all().iter().map(|e| e.manifest.id.as_str()).collect();
-        assert_eq!(ids, ["github", "azure-devops", "ai-memory", "code-index"]);
+        assert_eq!(ids, ["github", "azure-devops", "ai-memory", "code-index", "webhook", "artificial-analysis"]);
         for e in all() {
             let provides = e.manifest.provides.as_ref().unwrap();
-            let place = !provides.rules.remotes.is_empty() || e.official.server.is_some();
-            assert!(!provides.capabilities.is_empty() && place && e.manifest.contributes.tools, "{}", e.manifest.id);
+            let place = !provides.rules.remotes.is_empty() || e.official.server.is_some() || e.official.key.is_some();
+            let reached = e.manifest.contributes.tools || e.manifest.contributes.events || provides.capabilities.contains(&Capability::Models);
+            assert!(!provides.capabilities.is_empty() && place && reached, "{}", e.manifest.id);
         }
     }
 }

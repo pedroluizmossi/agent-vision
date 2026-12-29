@@ -1,62 +1,35 @@
-//! Benchmarks e preços de modelos vindos da API v2 do Artificial Analysis.
+//! Benchmarks e preços de modelos, trazidos por um provedor da capacidade `models` (ADR 0071).
 //!
-//! Este módulo é puro (sem rede): define os tipos compartilhados com o daemon e o app, o parser da
-//! resposta JSON da API v2 e o casamento determinístico entre os IDs das CLIs (`claude`, `codex`,
-//! `omp`) e os slugs do Artificial Analysis. As chamadas HTTP e a chave ficam no daemon
-//! (`crates/daemon/src/benchmarks.rs`).
+//! Este módulo é puro (sem rede): os tipos que o daemon e o app dividem, a conferência do que o provedor devolveu
+//! ([`read_models`]) e o casamento entre os IDs das CLIs (`claude`, `codex`, `omp`) e os slugs dele. A consulta e a chave ficam no
+//! daemon (`crates/daemon/src/benchmarks.rs`).
 //!
-//! Licença: os dados pertencem ao Artificial Analysis e vêm da chave do próprio usuário (BYOK),
-//! guardados só no cache local (`settings`, chave [`CACHE_KEY`]). Nunca embuta snapshot desses
-//! dados no código ou no repositório.
+//! Licença: os dados pertencem ao serviço e vêm da chave do próprio usuário (BYOK), guardados só no cache local
+//! (`settings`, chave [`CACHE_KEY`]). Nunca embuta snapshot desses dados no código ou no repositório.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use anyhow::{Result, ensure};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::integrations::ProviderId;
 use crate::model::ModelPrice;
 
 /// Chave na tabela `settings` que guarda o cache local de [`BenchmarkCache`].
-pub const CACHE_KEY: &str = "model_benchmarks_cache";
+pub const CACHE_KEY: &str = "model_catalog";
 
-/// Plano/endpoint consultado na API v2 do Artificial Analysis.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export, export_to = "core.ts")]
-pub enum BenchmarkTier {
-    /// `/api/v2/language/models/free` (plano gratuito, 100 req/dia).
-    #[default]
-    Free,
-    /// `/api/v2/language/models` (planos Pro/Commercial).
-    Pro,
-}
-
-impl BenchmarkTier {
-    /// Caminho relativo à base `https://artificialanalysis.ai/api/v2`.
-    pub const fn path(self) -> &'static str {
-        match self {
-            Self::Free => "/language/models/free",
-            Self::Pro => "/language/models",
-        }
-    }
-}
-
-/// Métricas de qualidade, velocidade e preço de um modelo no Artificial Analysis.
-///
-/// Só entram os campos do plano gratuito (`FreeModelData` da especificação da API v2). Os índices de
-/// código e agêntico não existem mais: a API os devolve sempre nulos.
+/// Métricas de qualidade, velocidade e preço de um modelo.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct ModelBenchmark {
-    /// Identificador estável do modelo no Artificial Analysis (slugs e nomes podem mudar).
+    /// Identificador estável do modelo no serviço (slugs e nomes podem mudar).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
-    /// Slug do modelo no Artificial Analysis (ex.: `claude-opus-5-5`).
+    /// Slug do modelo no serviço (ex.: `claude-opus-5-5`).
     pub slug: String,
-    /// Nome de exibição do modelo no Artificial Analysis; o esforço vem aqui (`GLM-5.3 (Max)`).
+    /// Nome de exibição; o esforço vem aqui (`GLM-5.3 (Max)`).
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub creator: Option<String>,
@@ -65,7 +38,7 @@ pub struct ModelBenchmark {
     pub release_date: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intelligence_index: Option<f64>,
-    /// Índices por domínio do plano gratuito.
+    /// Índices por domínio.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engineering_index: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -85,7 +58,7 @@ pub struct ModelBenchmark {
     /// Custo médio por tarefa do índice de inteligência, em dólares.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index_cost_per_task_usd: Option<f64>,
-    /// Tokens de saída por segundo (`performance_v3`; `performance` só enquanto a API ainda o preenche).
+    /// Tokens de saída por segundo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tokens_per_second: Option<f64>,
     /// Latência até o primeiro token, em segundos.
@@ -94,41 +67,25 @@ pub struct ModelBenchmark {
     /// Latência até o primeiro token da resposta, contando o raciocínio, em segundos.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ttfa_seconds: Option<f64>,
-    /// Preço por milhão de tokens em dólares, quando a API informa valores maiores que zero.
+    /// Preço por milhão de tokens em dólares, quando o serviço informa valores maiores que zero.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price: Option<ModelPrice>,
 }
 
-/// Cota da API na última consulta (cabeçalhos `X-RateLimit-*`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export, export_to = "core.ts")]
-pub struct BenchmarkQuota {
-    pub limit: u32,
-    pub remaining: u32,
-    /// Quando a janela de 24 h recomeça.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reset_at: Option<DateTime<Utc>>,
-}
-
-/// Snapshot local da última consulta bem-sucedida à API do Artificial Analysis.
+/// O que a última consulta trouxe.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct BenchmarkCache {
     pub fetched_at: DateTime<Utc>,
-    pub tier: BenchmarkTier,
+    /// De quem são os dados.
+    pub provider: ProviderId,
+    /// A configuração do provedor na consulta: com outra (outro plano), o cache conta como vencido.
+    #[serde(default)]
+    pub config: String,
     pub models: Vec<ModelBenchmark>,
-    /// A consulta parou no teto de páginas com mais resultados na API.
+    /// A consulta parou no teto de páginas com mais resultados no serviço.
     #[serde(default)]
     pub truncated: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub quota: Option<BenchmarkQuota>,
-}
-
-/// Uma página interpretada da resposta JSON da API v2.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ParsedPage {
-    pub models: Vec<ModelBenchmark>,
-    pub has_more: bool,
 }
 
 fn non_neg_f64(value: Option<&Value>) -> Option<f64> {
@@ -152,87 +109,44 @@ fn clean_text(value: Option<&Value>, max_chars: usize) -> Option<String> {
     Some(text.chars().take(max_chars).collect())
 }
 
-/// Interpreta uma página de `/language/models/free` ou `/language/models`.
-/// Trata o JSON como entrada externa não confiável: descarta itens sem slug/nome e números inválidos.
-pub fn parse_api_page(payload: &Value) -> Result<ParsedPage> {
-    let items = payload
-        .get("data")
-        .and_then(Value::as_array)
-        .ok_or_else(|| anyhow::anyhow!("resposta inesperada da API: campo `data` ausente"))?;
+/// Os modelos de uma resposta `models/list`. É entrada externa: o item sem slug ou nome, o número inválido e o preço zerado
+/// ficam de fora.
+pub fn read_models(reply: &Value) -> Vec<ModelBenchmark> {
+    reply["models"].as_array().into_iter().flatten().filter_map(read_model).collect()
+}
 
-    let mut models = Vec::with_capacity(items.len());
-    for item in items {
-        let Some(slug) = clean_text(item.get("slug"), 160) else { continue };
-        let Some(name) = clean_text(item.get("name"), 200) else { continue };
-        let creator = clean_text(item.pointer("/model_creator/name"), 120)
-            .or_else(|| clean_text(item.pointer("/model_creator/slug"), 120));
-
-        let evals = item.get("evaluations");
-        let index = |key: &str| non_neg_f64(evals.and_then(|e| e.get(format!("artificial_analysis_{key}_index"))));
-
-        // `performance` (medianas) vem todo nulo a partir de 10/12/2026: `performance_v3` é a fonte.
-        let perf = item.get("performance");
-        let perf_v3 = item.get("performance_v3");
-        let tokens_per_second = pos_f64(perf_v3.and_then(|p| p.get("mean_output_tokens_per_second")))
-            .or_else(|| pos_f64(perf.and_then(|p| p.get("median_output_tokens_per_second"))));
-        let ttft_seconds = non_neg_f64(perf_v3.and_then(|p| p.get("mean_time_to_first_token_seconds")))
-            .or_else(|| non_neg_f64(perf.and_then(|p| p.get("median_time_to_first_token_seconds"))));
-        let ttfa_seconds = non_neg_f64(perf_v3.and_then(|p| p.get("mean_time_to_first_answer_token_seconds")))
-            .or_else(|| non_neg_f64(perf.and_then(|p| p.get("median_time_to_first_answer_token_seconds"))));
-
-        let pricing = item.get("pricing");
-        let price = match (
-            non_neg_f64(pricing.and_then(|p| p.get("price_1m_input_tokens"))),
-            non_neg_f64(pricing.and_then(|p| p.get("price_1m_output_tokens"))),
-        ) {
-            (Some(input), Some(output)) if input > 0.0 || output > 0.0 => Some(ModelPrice {
-                input,
-                output,
-                cached: non_neg_f64(pricing.and_then(|p| p.get("price_1m_cache_hit_tokens"))),
-                cache_write: non_neg_f64(pricing.and_then(|p| p.get("price_1m_cache_write_tokens"))),
-            }),
-            _ => None,
-        };
-
-        let index_cost = item.get("artificial_analysis_intelligence_index_cost");
-        models.push(ModelBenchmark {
-            id: clean_text(item.get("id"), 80),
-            slug,
-            name,
-            creator,
-            release_date: clean_text(item.get("release_date"), 10).filter(|d| is_iso_date(d)),
-            intelligence_index: index("intelligence"),
-            engineering_index: index("engineering"),
-            finance_index: index("finance_and_accounting"),
-            legal_index: index("legal"),
-            healthcare_index: index("healthcare_and_medical"),
-            strategy_index: index("strategy_and_ops"),
-            economics_index: index("economics"),
-            index_cost_usd: pos_f64(index_cost.and_then(|c| c.get("total_cost"))),
-            index_cost_per_task_usd: pos_f64(index_cost.and_then(|c| c.pointer("/cost_per_task/total_cost"))),
-            tokens_per_second,
-            ttft_seconds,
-            ttfa_seconds,
-            price,
-        });
-    }
-
-    let pagination = payload.get("pagination");
-    let has_more = pagination
-        .and_then(|p| p.get("has_more"))
-        .and_then(Value::as_bool)
-        .unwrap_or_else(|| {
-            match (
-                pagination.and_then(|p| p.get("page")).and_then(Value::as_u64),
-                pagination.and_then(|p| p.get("total_pages")).and_then(Value::as_u64),
-            ) {
-                (Some(page), Some(total)) => page < total,
-                _ => false,
-            }
-        });
-
-    ensure!(!items.is_empty() || !has_more, "página vazia sinalizando mais resultados");
-    Ok(ParsedPage { models, has_more })
+fn read_model(item: &Value) -> Option<ModelBenchmark> {
+    let index = |key: &str| non_neg_f64(item.get(key));
+    let price = &item["price"];
+    let price = match (non_neg_f64(price.get("input")), non_neg_f64(price.get("output"))) {
+        (Some(input), Some(output)) if input > 0.0 || output > 0.0 => Some(ModelPrice {
+            input,
+            output,
+            cached: non_neg_f64(price.get("cached")),
+            cache_write: non_neg_f64(price.get("cache_write")),
+        }),
+        _ => None,
+    };
+    Some(ModelBenchmark {
+        id: clean_text(item.get("id"), 80),
+        slug: clean_text(item.get("slug"), 160)?,
+        name: clean_text(item.get("name"), 200)?,
+        creator: clean_text(item.get("creator"), 120),
+        release_date: clean_text(item.get("release_date"), 10).filter(|d| is_iso_date(d)),
+        intelligence_index: index("intelligence_index"),
+        engineering_index: index("engineering_index"),
+        finance_index: index("finance_index"),
+        legal_index: index("legal_index"),
+        healthcare_index: index("healthcare_index"),
+        strategy_index: index("strategy_index"),
+        economics_index: index("economics_index"),
+        index_cost_usd: pos_f64(item.get("index_cost_usd")),
+        index_cost_per_task_usd: pos_f64(item.get("index_cost_per_task_usd")),
+        tokens_per_second: pos_f64(item.get("tokens_per_second")),
+        ttft_seconds: index("ttft_seconds"),
+        ttfa_seconds: index("ttfa_seconds"),
+        price,
+    })
 }
 
 /// Remove prefixo de provedor (`anthropic/`), sufixo de contexto (`[1m]`), tag (`:thinking`) e a data
@@ -327,7 +241,7 @@ fn strip_variant_suffix(slug: &str) -> &str {
 const CLAUDE_FAMILIES: &[&str] = &["opus", "sonnet", "haiku", "fable", "mythos"];
 
 /// Gera a variante invertida de slugs da Anthropic (`claude-opus-5-5` ↔ `claude-5-5-opus`), pois o
-/// Artificial Analysis usa as duas ordens entre gerações do Claude.
+/// serviço usa as duas ordens entre gerações do Claude.
 fn claude_swapped(slug: &str) -> Option<String> {
     let rest = slug.strip_prefix("claude-")?;
     for family in CLAUDE_FAMILIES {
@@ -471,99 +385,22 @@ mod tests {
     }
 
     #[test]
-    fn interpreta_pagina_da_api_v2_e_descarta_lixo() {
-        // Formato do plano gratuito na especificação: índices de código e agêntico sempre nulos.
-        let payload = json!({
-            "tier": "free",
-            "pagination": { "page": 1, "page_size": 200, "total_pages": 2, "has_more": true },
-            "data": [
-                {
-                    "id": "cd684ea4-b475-4269-b001-d469d06d8a7a",
-                    "slug": "claude-opus-5-5",
-                    "name": "Claude Opus 5.5 (max)",
-                    "release_date": "2026-08-18",
-                    "model_creator": { "name": "Anthropic" },
-                    "evaluations": {
-                        "artificial_analysis_intelligence_index": 59.1,
-                        "artificial_analysis_coding_index": null,
-                        "artificial_analysis_agentic_index": null,
-                        "artificial_analysis_engineering_index": 37.6,
-                        "artificial_analysis_finance_and_accounting_index": 42.1,
-                        "artificial_analysis_legal_index": 35.8,
-                        "artificial_analysis_healthcare_and_medical_index": 39.3,
-                        "artificial_analysis_strategy_and_ops_index": 47.4,
-                        "artificial_analysis_economics_index": 39.4
-                    },
-                    "artificial_analysis_intelligence_index_cost": { "total_cost": 3495.62, "cost_per_task": { "total_cost": 5.0093 } },
-                    "pricing": {
-                        "price_1m_input_tokens": 4.0,
-                        "price_1m_output_tokens": 20.0,
-                        "price_1m_cache_hit_tokens": 0.4,
-                        "price_1m_cache_write_tokens": null
-                    },
-                    "performance": {
-                        "median_output_tokens_per_second": 115.4,
-                        "median_time_to_first_token_seconds": 1.12,
-                        "median_time_to_first_answer_token_seconds": 27.19
-                    },
-                    "performance_v3": {
-                        "mean_output_tokens_per_second": 62.36,
-                        "mean_time_to_first_token_seconds": 3.45,
-                        "mean_time_to_first_answer_token_seconds": 79.11
-                    }
-                },
-                {
-                    "slug": "modelo-sem-preco",
-                    "name": "Modelo Grátis",
-                    "release_date": "ontem",
-                    "pricing": { "price_1m_input_tokens": 0.0, "price_1m_output_tokens": 0.0 },
-                    "performance": {
-                        "median_output_tokens_per_second": 88.5,
-                        "median_time_to_first_token_seconds": 0.5
-                    },
-                    "performance_v3": null
-                },
-                { "slug": "", "name": "inválido" },
-                { "name": "sem slug" }
-            ]
-        });
-
-        let parsed = parse_api_page(&payload).unwrap();
-        assert!(parsed.has_more);
-        assert_eq!(parsed.models.len(), 2);
-
-        let opus = &parsed.models[0];
-        assert_eq!(opus.id.as_deref(), Some("cd684ea4-b475-4269-b001-d469d06d8a7a"));
-        assert_eq!(opus.slug, "claude-opus-5-5");
-        assert_eq!(opus.creator.as_deref(), Some("Anthropic"));
-        assert_eq!(opus.release_date.as_deref(), Some("2026-08-18"));
-        assert_eq!(opus.intelligence_index, Some(59.1));
-        assert_eq!(opus.engineering_index, Some(37.6));
-        assert_eq!(opus.finance_index, Some(42.1));
-        assert_eq!(opus.legal_index, Some(35.8));
-        assert_eq!(opus.healthcare_index, Some(39.3));
-        assert_eq!(opus.strategy_index, Some(47.4));
-        assert_eq!(opus.economics_index, Some(39.4));
-        assert_eq!(opus.index_cost_usd, Some(3495.62));
-        assert_eq!(opus.index_cost_per_task_usd, Some(5.0093));
-        // `performance_v3` vale antes das medianas antigas.
-        assert_eq!(opus.tokens_per_second, Some(62.36));
-        assert_eq!(opus.ttft_seconds, Some(3.45));
-        assert_eq!(opus.ttfa_seconds, Some(79.11));
-        assert_eq!(
-            opus.price,
-            Some(ModelPrice { input: 4.0, output: 20.0, cached: Some(0.4), cache_write: None })
-        );
-
-        let free = &parsed.models[1];
-        assert_eq!(free.price, None);
-        assert_eq!(free.release_date, None);
-        assert_eq!(free.tokens_per_second, Some(88.5));
-        assert_eq!(free.ttft_seconds, Some(0.5));
+    fn o_que_o_provedor_devolve_e_conferido() {
+        let models = read_models(&json!({ "models": [
+            { "id": "a1", "slug": "claude-opus-5-5", "name": "Claude Opus 5.5 (max)", "creator": "Anthropic", "release_date": "2026-08-18",
+              "intelligence_index": 59.1, "tokens_per_second": 0, "ttft_seconds": 0, "price": { "input": 4.0, "output": 20.0, "cached": 0.4, "cache_write": -1 } },
+            { "slug": "gratis", "name": "Grátis\u{7}", "price": { "input": 0, "output": 0 } },
+            { "slug": "gratis", "name": "Grátis", "release_date": "ontem", "intelligence_index": -3, "price": { "input": 0, "output": 0 } },
+            { "slug": "", "name": "inválido" }, { "name": "sem slug" }, 3
+        ] }));
+        assert_eq!(models.iter().map(|m| m.slug.as_str()).collect::<Vec<_>>(), ["claude-opus-5-5", "gratis"]);
+        assert_eq!(models[0].price, Some(ModelPrice { input: 4.0, output: 20.0, cached: Some(0.4), cache_write: None }));
+        assert_eq!((models[0].tokens_per_second, models[0].ttft_seconds), (None, Some(0.0)));
+        assert_eq!((models[1].release_date.as_ref(), models[1].intelligence_index, models[1].price.as_ref()), (None, None, None));
     }
 
     #[test]
-    fn casa_ids_das_clis_com_slugs_do_artificial_analysis() {
+    fn casa_ids_das_clis_com_slugs_do_servico() {
         let index = sample_index();
 
         // Provedor + contexto longo + data (nos dois formatos)

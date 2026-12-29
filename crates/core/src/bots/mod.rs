@@ -190,6 +190,8 @@ pub enum RunSource {
     TaskFailed,
     /// A vigia dos work items viu um item novo num board de um projeto que o bot alcança.
     WorkItemAdded,
+    /// Um plugin avisou de um evento que ele declara ([`PluginTrigger`]).
+    PluginEvent,
 }
 
 impl RunSource {
@@ -202,6 +204,7 @@ impl RunSource {
             Self::PullMerged => "pull_merged",
             Self::TaskFailed => "task_failed",
             Self::WorkItemAdded => "work_item_added",
+            Self::PluginEvent => "plugin_event",
         }
     }
 
@@ -219,6 +222,7 @@ impl RunSource {
             Self::PullMerged => Some(TriggerEvent::PullMerged),
             Self::TaskFailed => Some(TriggerEvent::TaskFailed),
             Self::WorkItemAdded => Some(TriggerEvent::WorkItemAdded),
+            Self::PluginEvent => Some(TriggerEvent::PluginEvent),
         }
     }
 }
@@ -231,6 +235,7 @@ impl From<TriggerEvent> for RunSource {
             TriggerEvent::PullMerged => Self::PullMerged,
             TriggerEvent::TaskFailed => Self::TaskFailed,
             TriggerEvent::WorkItemAdded => Self::WorkItemAdded,
+            TriggerEvent::PluginEvent => Self::PluginEvent,
         }
     }
 }
@@ -332,6 +337,29 @@ pub enum TriggerEvent {
     TaskFailed,
     /// A vigia dos work items viu um item novo num board de um projeto que o bot alcança.
     WorkItemAdded,
+    /// Um plugin avisou de um evento dele. Qual plugin e qual evento está em [`BotTrigger::source`].
+    PluginEvent,
+}
+
+/// O evento de um plugin que dispara um gatilho: o que ele declara em `[[contributes.triggers]]`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct PluginTrigger {
+    /// O id do plugin.
+    pub plugin: String,
+    /// O id do evento no manifesto dele.
+    pub trigger: String,
+}
+
+impl PluginTrigger {
+    /// Os dois ids no formato do manifesto (`^[a-z][a-z0-9_-]{0,63}$`). O plugin pode não existir aqui: o gatilho só não dispara.
+    pub fn valid(&self) -> bool {
+        [&self.plugin, &self.trigger].into_iter().all(|id| {
+            id.len() <= 64
+                && id.starts_with(|c: char| c.is_ascii_lowercase())
+                && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
+        })
+    }
 }
 
 impl TriggerEvent {
@@ -366,9 +394,14 @@ pub struct BotTrigger {
     /// Pedido da execução (ação `run`); aceita `{{bot.name}}` e `{{project.name}}` e as variáveis do evento: de PR,
     /// `{{pull.url}}`, `{{pull.title}}`, `{{pull.number}}` e `{{pull.repo}}`; de tarefa que falhou, `{{task.title}}`,
     /// `{{task.id}}` e `{{task.error}}`; de item novo, `{{item.title}}`, `{{item.url}}`, `{{item.id}}` e
-    /// `{{item.provider}}` (`events::expand*`). Vazio: a missão basta.
+    /// `{{item.provider}}`; do de um plugin, `{{event.name}}`, `{{event.title}}`, `{{event.url}}` e `{{event.body}}`
+    /// (`events::expand*`). Vazio: a missão basta.
     #[serde(default)]
     pub prompt: String,
+    /// Só no evento `plugin_event`: de qual plugin e qual evento dele.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source: Option<PluginTrigger>,
 }
 
 /// O que o usuário edita num gatilho; sem `id`, um novo.
@@ -385,6 +418,9 @@ pub struct BotTriggerInput {
     pub action: TriggerAction,
     #[serde(default)]
     pub prompt: String,
+    #[serde(default)]
+    #[ts(optional)]
+    pub source: Option<PluginTrigger>,
 }
 
 /// Quem usa um vínculo.

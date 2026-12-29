@@ -64,7 +64,7 @@ test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores p
     credential_ttl_secs: 0,
     stdio_idle_secs: 600,
     schedules_enabled: true,
-    benchmarks: { ttl_hours: 24, tier: "free", key_configured: true, key_source: "stored", cached_models: 3, fetched_at: null, stale: false },
+    benchmarks: { ttl_hours: 24, provider: "artificial-analysis", key_configured: true, cached_models: 3, fetched_at: null, stale: false },
     formats: [
       { agent: "claude_code", source: "stream", lines: 120, unknown_lines: 0, unknown_types: [], last_unknown_at: null },
       {
@@ -183,7 +183,7 @@ test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores p
 
   // Benchmarks: a origem da chave, nunca o valor.
   fireEvent.click(group("Benchmarks"));
-  const bench = within(dialog).getByText("Benchmarks de modelos (Artificial Analysis)", { selector: "dt" }).nextElementSibling!;
+  const bench = within(dialog).getByText("Benchmarks de modelos", { selector: "dt" }).nextElementSibling!;
   expect(bench.textContent).toContain("Chave salva no cofre");
   expect(bench.textContent).toContain("nunca buscado");
 

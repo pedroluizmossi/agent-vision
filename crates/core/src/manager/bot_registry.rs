@@ -6,7 +6,7 @@ use chrono::Utc;
 use uuid::Uuid;
 
 use super::{Manager, ManagerError, Result};
-use crate::bots::{Bot, BotEvent, BotEventKind, BotInput, BotTrigger, MAX_BOT_NAME, MAX_GLOBS, MAX_LINKS, MAX_TRIGGERS, PullRef};
+use crate::bots::{Bot, BotEvent, BotEventKind, BotInput, BotTrigger, MAX_BOT_NAME, MAX_GLOBS, MAX_LINKS, MAX_TRIGGERS, PullRef, TriggerEvent};
 use crate::model::Project;
 use crate::providers::pulls::RepoId;
 use crate::providers::{Capability, Providers};
@@ -125,12 +125,19 @@ impl Manager {
             if !trigger_ids.insert(trigger_id) {
                 return Err(invalid("o mesmo gatilho aparece duas vezes"));
             }
+            match (&trigger.source, trigger.event) {
+                (Some(source), TriggerEvent::PluginEvent) if source.valid() => {}
+                (None, event) if event != TriggerEvent::PluginEvent => {}
+                (_, TriggerEvent::PluginEvent) => return Err(invalid("escolha o plugin e o evento dele que disparam o gatilho")),
+                _ => return Err(invalid("`source` só vale no gatilho de um evento de plugin")),
+            }
             triggers.push(BotTrigger {
                 id: trigger_id,
                 event: trigger.event,
                 enabled: trigger.enabled.unwrap_or(true),
                 action: trigger.action,
                 prompt: trigger.prompt.trim().to_owned(),
+                source: trigger.source.clone(),
             });
         }
         let now = Utc::now();

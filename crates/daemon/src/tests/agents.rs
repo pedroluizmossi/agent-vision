@@ -490,48 +490,6 @@ async fn so_o_token_mestre_escolhe_conexoes_e_skills_de_tarefa_projeto_e_preset(
     assert_eq!(status, StatusCode::OK, "{body}");
 }
 
-#[tokio::test]
-async fn benchmarks_salva_configuracao_e_chave_sem_expor_segredo() {
-    let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
-    let app = router(manager, &Config::for_tests());
-
-    // Estado inicial sem chave nem cache.
-    let (status, body) = call(&app, Method::GET, "/api/benchmarks", None).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["settings"]["tier"], "free");
-    assert!(body["cache"].is_null());
-
-    // Atualizar sem chave retorna 400.
-    {
-        let (status, _) = call(&app, Method::POST, "/api/benchmarks/refresh", None).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-    }
-
-    // Troca tier para `pro`.
-    let (status, body) = call(&app, Method::PUT, "/api/benchmarks/settings", Some(json!({ "tier": "pro" }))).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["settings"]["tier"], "pro");
-
-    // Salva chave e confirma que o segredo não vaza na resposta nem no GET.
-    let secret = "aa_chave_super_secreta_12345";
-    let (status, body) = call(&app, Method::PUT, "/api/benchmarks/key", Some(json!({ "key": secret }))).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["key_configured"], true);
-    assert_eq!(body["key_source"], "stored");
-    assert!(!body.to_string().contains(secret));
-
-    let (status, body) = call(&app, Method::GET, "/api/benchmarks", None).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["key_configured"], true);
-    assert!(!body.to_string().contains(secret));
-
-    // Apaga chave e limpa cache.
-    let (status, _) = call(&app, Method::DELETE, "/api/benchmarks/key", None).await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
-    let (status, _) = call(&app, Method::DELETE, "/api/benchmarks/cache", None).await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
-}
-
 /// As esperas (ADR 0079) pelo caminho do agent: o token da tarefa no MCP. E pelo do usuário: ver e retirar.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn espera_pedida_pelo_mcp_avisa_recusa_o_que_nao_alcanca_e_o_usuario_a_retira() {

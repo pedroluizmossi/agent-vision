@@ -45,7 +45,7 @@ a hora de recebimento das seis mensagens mais recentes observadas enquanto esse 
 | Parte | Crate / pasta | O que faz |
 | ----- | ------------- | --------- |
 | Core | `crates/core` (`av-core`) | Modelo de domínio, adapters de cada CLI (montam a invocação e normalizam o JSONL em eventos), persistência SQLite e o `Manager`, dono do ciclo de vida das tarefas. Não tem rede. |
-| Daemon | `crates/daemon` (`av-daemon`) | Expõe o `Manager` por HTTP (REST) e WebSocket em `127.0.0.1:7317` (axum). Também roda os terminais PTY, os serviços, o servidor MCP de orquestração, o webhook e os plugins. **É o dono dos processos.** |
+| Daemon | `crates/daemon` (`av-daemon`) | Expõe o `Manager` por HTTP (REST) e WebSocket em `127.0.0.1:7317` (axum). Também roda os terminais PTY, os serviços, o servidor MCP de orquestração e os plugins. **É o dono dos processos.** |
 | CLI | `crates/cli` (`av`) | Cliente HTTP + WebSocket do daemon. `av daemon` sobe o daemon; `av run` sobe um em segundo plano se nenhum responder. |
 | App | `app/` | Frontend React + Vite. Fala com o daemon por HTTP e WebSocket, no desktop ou no navegador. |
 | Shell Tauri | `app/src-tauri` | Janela desktop do app. Usa um daemon que já esteja rodando ou sobe um embutido, que termina junto com o app. |

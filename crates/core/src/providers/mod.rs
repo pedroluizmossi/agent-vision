@@ -46,6 +46,8 @@ pub enum Capability {
     Account,
     /// `code/overview`: o que um índice de código sabe do repositório do projeto.
     CodeInsights,
+    /// `models/list`: benchmarks e preços de modelos.
+    Models,
 }
 
 /// O ícone dos itens de uma fonte. Um conjunto fechado: o app desenha, o plugin só escolhe.
@@ -142,6 +144,17 @@ pub struct PullFeatures {
     pub templates: Vec<String>,
 }
 
+/// O serviço de onde vêm os benchmarks e os preços (`[provides.models]`): os links que o app mostra.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(default, deny_unknown_fields)]
+pub struct ModelFeatures {
+    /// A página do serviço, para o crédito dos dados.
+    pub site: Option<String>,
+    /// Onde o usuário consegue uma chave.
+    pub keys: Option<String>,
+}
+
 /// A CLI que guarda o login do serviço, quando o provedor usa uma.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
@@ -218,6 +231,8 @@ pub struct ProviderInfo {
     pub work_items: ItemFeatures,
     #[serde(default)]
     pub pulls: PullFeatures,
+    #[serde(default)]
+    pub models: ModelFeatures,
     #[serde(default)]
     pub rules: UrlRules,
 }
@@ -438,6 +453,7 @@ mod tests {
             work_items: ItemFeatures::default(),
             rules: UrlRules::default(),
             pulls: PullFeatures::default(),
+            models: ModelFeatures::default(),
         };
         let providers = Providers::default();
         let hint = |providers: &Providers, url: &str| providers.git_login(&Source::parse(url).unwrap()).hint;

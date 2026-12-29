@@ -6,7 +6,6 @@ import { BlockedModelsSettings } from "@/components/BlockedModelsSettings";
 import { ClaudeAccountsSettings } from "@/components/ClaudeAccountsSettings";
 import { LabelRulesSettings } from "@/components/LabelRulesSettings";
 import { MaintenancePanel } from "@/components/MaintenancePanel";
-import { WebhookSettings } from "@/components/WebhookSettings";
 import { ApiTokensPanel } from "@/components/settings/ApiTokensPanel";
 import { BenchmarksPanel } from "@/components/settings/BenchmarksPanel";
 import { CodeModePanel } from "@/components/settings/CodeModePanel";
@@ -28,7 +27,6 @@ import { runAction } from "@/lib/actions";
 
 /** O bloco de cada configuração `panel`; `target` é o campo que a busca pediu dentro dele (`system:<id>`). */
 export const SETTINGS_PANELS: Record<string, (props: { target?: string }) => ReactNode> = {
-  webhook: () => <WebhookSettings />,
   labelRules: () => <LabelRulesSettings />,
   modelLevels: () => <ModelLevelsPanel />,
   agentPanels: () => <ConversationPanels />,

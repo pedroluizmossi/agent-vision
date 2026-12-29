@@ -1,13 +1,11 @@
-// Hooks do cache local de benchmarks do Artificial Analysis e casamento determinístico com os modelos
+// Hooks do cache local de benchmarks e preços de modelos e casamento determinístico com os modelos
 // das CLIs (espelha `crates/core/src/benchmarks.rs`). Nunca dispara chamadas externas sozinho.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type BenchmarkSettings, type ModelBenchmark } from "@/api";
+import { api, type IntegrationProvider, type ModelBenchmark } from "@/api";
 import { trackStartedJob, waitForJob } from "@/lib/jobs";
+import { useProviders } from "@/lib/providers";
 
 export const BENCHMARKS_KEY = ["benchmarks"] as const;
-
-export const ARTIFICIAL_ANALYSIS_URL = "https://artificialanalysis.ai";
-export const ARTIFICIAL_ANALYSIS_KEYS_URL = "https://artificialanalysis.ai/data-api";
 
 export function useBenchmarks(enabled = true) {
   return useQuery({
@@ -19,10 +17,18 @@ export function useBenchmarks(enabled = true) {
   });
 }
 
-export function useSaveBenchmarkSettings() {
+/** De quem são os benchmarks guardados, para o crédito: o nome e a página que o plugin declara. */
+export function useBenchmarkCredit(provider: IntegrationProvider | null | undefined): { label: string; site: string | null } | null {
+  const providers = useProviders();
+  if (!provider) return null;
+  const found = providers.data?.find((p) => p.id === provider);
+  return { label: found?.label ?? provider, site: found?.models?.site ?? null };
+}
+
+export function useSaveBenchmarkSource() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (settings: BenchmarkSettings) => api.saveBenchmarkSettings(settings),
+    mutationFn: (provider: IntegrationProvider) => api.saveBenchmarkSource(provider),
     onSuccess: (data) => qc.setQueryData(BENCHMARKS_KEY, data),
   });
 }
@@ -253,7 +259,7 @@ export type CheaperAlternative<T> = {
 };
 
 /**
- * Entre os candidatos, o mais barato de rodar no índice de inteligência do Artificial Analysis que
+ * Entre os candidatos, o mais barato de rodar no índice de inteligência que
  * ainda fica a até dois pontos do alvo. O custo de rodar o índice já conta quantos tokens o modelo
  * gasta, o que o preço por token não mostra.
  */

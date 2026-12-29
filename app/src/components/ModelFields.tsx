@@ -18,7 +18,7 @@ import {
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import type { AgentKind, ModelBenchmark, ModelInfo } from "@/api";
-import { cheaperAlternative, matchModelBenchmark, useBenchmarks } from "@/lib/benchmarks";
+import { cheaperAlternative, matchModelBenchmark, useBenchmarkCredit, useBenchmarks } from "@/lib/benchmarks";
 import { day, money, percent, perMillion, score } from "@/lib/format";
 import { useModels } from "@/lib/daemon";
 import { groupByProvider } from "@/lib/model-groups";
@@ -56,6 +56,7 @@ export function ModelFields({
   const models = useModels(agent, enabled, account);
   const benchmarks = useBenchmarks(enabled && showBenchmarks);
   const benchmarkList = showBenchmarks ? benchmarks.data?.cache?.models : undefined;
+  const credit = useBenchmarkCredit(benchmarks.data?.cache?.provider);
   const defaultModel = models.data?.find((m) => m.default);
   const chosenModel = models.data?.find((m) => m.id === model);
   const chosenBenchmark = model ? matchModelBenchmark(benchmarkList, model, chosenModel?.name) : undefined;
@@ -160,7 +161,7 @@ export function ModelFields({
               ))}
               {anyMatched && (
                 <div className="border-line text-muted-fg border-t px-2 py-1.5 text-[11px]">
-                  {t("delegate.benchmarksAttribution")}
+                  {t("delegate.benchmarksAttribution", { source: credit?.label ?? "" })}
                 </div>
               )}
             </ComboboxList>
@@ -171,7 +172,7 @@ export function ModelFields({
             <p className="text-muted-fg truncate font-mono text-xs" title={chosenModel?.description ?? undefined}>
               {model}
             </p>
-            {chosenBenchmark && <BenchmarkMeta benchmark={chosenBenchmark} detailed attribution />}
+            {chosenBenchmark && <BenchmarkMeta benchmark={chosenBenchmark} detailed attribution={credit?.label} />}
             {alternative && alternative.benchmark.intelligence_index != null && (
               <p className="text-muted-fg text-[11px]">
                 {t("delegate.benchmarkAlternative", {
@@ -246,10 +247,10 @@ function ModelOption({ agent, model: m, benchmark }: { agent: AgentKind; model: 
 }
 
 /**
- * Linha compacta com índices, velocidade e preço vindos do Artificial Analysis. `detailed` acrescenta o
+ * Linha compacta com índices, velocidade e preço em cache. `detailed` acrescenta o
  * que só cabe no modelo escolhido: tempo até a resposta, custo de rodar o índice e lançamento.
  */
-function BenchmarkMeta({ benchmark: b, detailed, attribution }: { benchmark: ModelBenchmark; detailed?: boolean; attribution?: boolean }) {
+function BenchmarkMeta({ benchmark: b, detailed, attribution }: { benchmark: ModelBenchmark; detailed?: boolean; attribution?: string }) {
   const { t } = useTranslation();
   const parts: string[] = [];
   if (b.intelligence_index != null) parts.push(t("delegate.benchmarkIntelligence", { score: score(b.intelligence_index) }));
@@ -265,7 +266,7 @@ function BenchmarkMeta({ benchmark: b, detailed, attribution }: { benchmark: Mod
   return (
     <span className="text-muted-fg flex flex-wrap items-center gap-x-1.5 text-[11px] tabular-nums">
       <span>{parts.join(" · ")}</span>
-      {attribution && <span className="opacity-75">· Artificial Analysis</span>}
+      {attribution && <span className="opacity-75">· {attribution}</span>}
     </span>
   );
 }

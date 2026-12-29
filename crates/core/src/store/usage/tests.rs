@@ -374,10 +374,11 @@ fn recalcula_historico_reclassifica_assinatura_claude_e_preenche_precos_de_bench
     assert!(opus_before.money.spent_estimated_usd.unwrap() > 0.0);
     assert_eq!(opus_before.money.api_equivalent_usd, None);
 
-    // 2. Agora o cache do Artificial Analysis traz o preço de `modelo-novo-aa` e o Claude está em assinatura.
+    // 2. Agora o cache dos benchmarks traz o preço de `modelo-novo-aa` e o Claude está em assinatura.
     let cache = crate::benchmarks::BenchmarkCache {
         fetched_at: Utc::now(),
-        tier: crate::benchmarks::BenchmarkTier::Free,
+        provider: crate::integrations::ProviderId::new("artificial-analysis").unwrap(),
+        config: String::new(),
         models: vec![crate::benchmarks::ModelBenchmark {
             slug: "modelo-novo-aa".into(),
             name: "Modelo Novo AA".into(),
@@ -386,7 +387,6 @@ fn recalcula_historico_reclassifica_assinatura_claude_e_preenche_precos_de_bench
             ..Default::default()
         }],
         truncated: false,
-        quota: None,
     };
     store.set_setting(crate::benchmarks::CACHE_KEY, &serde_json::to_string(&cache).unwrap()).unwrap();
 

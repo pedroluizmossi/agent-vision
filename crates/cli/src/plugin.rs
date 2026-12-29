@@ -243,6 +243,20 @@ pub struct ContributesView {
     /// As ações de interface que o manifesto declara (onde o plugin aparece no app).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<ActionView>,
+    /// Os eventos que ele avisa, para os gatilhos dos bots.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub triggers: Vec<LabelView>,
+    /// As conexões MCP que ele sugere.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connections: Vec<LabelView>,
+}
+
+/// O nome de algo que o manifesto declara; o resto segue como veio na saída em JSON.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LabelView {
+    pub label: String,
+    #[serde(flatten)]
+    pub rest: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

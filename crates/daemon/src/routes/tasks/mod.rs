@@ -17,6 +17,7 @@ use crate::AppState;
 use crate::scopes::{Caller, forbidden};
 
 mod attachments;
+mod brief;
 mod guards;
 mod list;
 mod turns;
@@ -42,6 +43,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/worktrees/checks", get(worktree::worktree_checks))
         .route("/api/search", get(list::search))
         .route("/api/tasks/{id}", get(get_task).delete(delete_task))
+        .route("/api/tasks/{id}/brief", get(brief::get))
         .route("/api/tasks/{id}/annotate", post(annotate_task))
         .route("/api/tasks/{id}/meta", put(set_meta))
         .route("/api/tasks/{id}/close", post(close_task))

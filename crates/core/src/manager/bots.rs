@@ -36,6 +36,9 @@
 //!   A execução leva `meta`
 //!   `bot.task` ou `bot.item_provider`/`bot.item_id`/`bot.item_url`, e o título `"{bot}: tarefa que falhou {id}"` ou
 //!   `"{bot}: item novo {provedor} #{id}"`, sem o texto de terceiros.
+//! - **Evento de plugin** ([`Manager::bot_plugin_event`], chamado pelo hospedeiro quando um plugin pede `triggers/fire`): para o
+//!   bot não pausado com um gatilho daquele plugin e evento. Uma vez por `key` (`events::plugin_ref`), com `meta` `bot.plugin`,
+//!   `bot.plugin_event` e `bot.plugin_url`. O texto do plugin vai só no bloco de dados (`events::plugin_data`).
 //! - **Teto por hora** (`Limits::bot_runs_per_hour`, `AV_BOT_RUNS_PER_HOUR`): toda execução por evento (PR, tarefa,
 //!   item) passa por `bot_event_run`, que, sob `claims` do bot, conta as execuções por evento da última hora. Acima do
 //!   teto nada abre e o histórico ganha `trigger_failed` com o motivo; o PR não fica lembrado (a volta seguinte tenta de
@@ -80,6 +83,7 @@ fn event_text(event: TriggerEvent) -> &'static str {
         TriggerEvent::PullMerged => "PR mesclado",
         TriggerEvent::TaskFailed => "tarefa que falhou",
         TriggerEvent::WorkItemAdded => "item novo",
+        TriggerEvent::PluginEvent => "evento de plugin",
     }
 }
 
@@ -89,6 +93,7 @@ enum Origin<'a> {
     /// A tarefa que falhou e o nome do projeto dela.
     Task(&'a Task, &'a str),
     Item(&'a WorkItemChange),
+    Plugin(&'a events::PluginEvent),
 }
 
 /// Por que uma execução por evento não abriu.
@@ -192,6 +197,10 @@ fn bot_block(bot: &Bot, projects: &[Project], source: RunSource, pull: Option<&P
         Some(Origin::Item(change)) => out.push_str(&format!(
             "### Origem desta execução\n\nDisparada por um item novo ({}). Os dados dele estão no pedido.\n\n",
             events::item_label(change)
+        )),
+        Some(Origin::Plugin(event)) => out.push_str(&format!(
+            "### Origem desta execução\n\nDisparada por um evento de plugin ({}). Os dados dele estão no pedido.\n\n",
+            event.label
         )),
         None => {}
     }
@@ -479,6 +488,13 @@ impl Manager {
                     meta.insert("bot.item_url".to_owned(), change.url.clone());
                 }
             }
+            Some(Origin::Plugin(event)) => {
+                meta.insert("bot.plugin".to_owned(), event.plugin.clone());
+                meta.insert("bot.plugin_event".to_owned(), event.label.clone());
+                if event.url.starts_with("https://") && event.url.len() <= crate::model::MAX_META_VALUE_LEN {
+                    meta.insert("bot.plugin_url".to_owned(), event.url.clone());
+                }
+            }
             None => {}
         }
         let options = SubmitOptions { meta, client_ref: input.client_ref.clone(), ..SubmitOptions::default() };
@@ -505,6 +521,7 @@ impl Manager {
             (Some(event), Some(pull), _) if event.is_pull() => format!("{} {}", event_text(event), pull.label()),
             (_, _, Some(Origin::Task(task, _))) => format!("{} {}", event_text(TriggerEvent::TaskFailed), short(task.id)),
             (_, _, Some(Origin::Item(change))) => format!("{} {}", event_text(TriggerEvent::WorkItemAdded), events::item_label(change)),
+            (_, _, Some(Origin::Plugin(event))) => event.label.clone(),
             _ if input.source == RunSource::Schedule && first.is_none() => "execução agendada".to_owned(),
             _ => first.unwrap_or_else(|| "execução".to_owned()),
         };
@@ -920,6 +937,33 @@ impl Manager {
                 let ids: Vec<&str> = items.iter().map(|i| i.id.as_str()).collect();
                 let first = primed.is_none().then(Utc::now);
                 self.inner.store.write_bots(|tx| Ok(db::remember_items(tx, bot.id, trigger.id, board, &ids, first)?))?;
+            }
+        }
+        Ok(fires)
+    }
+
+    /// Os gatilhos `plugin_event` para o que um plugin avisou: cada bot não pausado que o escolheu abre uma execução, uma vez por
+    /// `key`, no projeto do evento (se o bot o alcança) ou na casa dele. O teto por hora vale aqui também. Bloqueia (banco).
+    pub fn bot_plugin_event(&self, event: &events::PluginEvent) -> Result<Vec<TriggerFire>> {
+        let wanted = |t: &&BotTrigger| {
+            t.enabled && t.event == TriggerEvent::PluginEvent && t.source.as_ref().is_some_and(|s| s.plugin == event.plugin && s.trigger == event.trigger)
+        };
+        let mut fires = Vec::new();
+        for bot in self.bots()?.into_iter().filter(|b| !b.paused && event.project.is_none_or(|p| b.reaches(p))) {
+            for trigger in bot.triggers.iter().filter(wanted) {
+                let client_ref = events::plugin_ref(bot.id, trigger.id, event);
+                if self.inner.store.task_by_client_ref(&client_ref)?.is_some() {
+                    continue;
+                }
+                let input = BotRunInput {
+                    prompt: events::expand_plugin(&trigger.prompt, event, &bot.name),
+                    project_id: event.project,
+                    source: RunSource::PluginEvent,
+                    client_ref: Some(client_ref),
+                    ..BotRunInput::default()
+                };
+                let outcome = self.bot_event_run(bot.id, input, Some(Origin::Plugin(event)));
+                fires.push(self.event_fire(&bot, trigger, event.label.clone(), outcome));
             }
         }
         Ok(fires)

@@ -615,8 +615,8 @@ impl SessionPricing {
 
     fn price(&self, agent: AgentKind, model: &str) -> Option<ModelPrice> {
         if model.is_empty() { return None }
-        // A tabela embutida vale antes do Artificial Analysis: ela traz o preço da escrita em cache, que
-        // o Artificial Analysis quase nunca informa.
+        // A tabela embutida vale antes dos benchmarks: ela traz o preço da escrita em cache, que
+        // o serviço quase nunca informa.
         let benchmark_price = || self.benchmarks.find(model, None).and_then(|b| b.price);
         self.custom.get(model).copied().or_else(|| match agent {
             AgentKind::ClaudeCode => crate::catalog::claude_price_in(&self.catalog, model)
@@ -750,7 +750,7 @@ impl Store {
 
     /// Recalcula o histórico durável (`usage_observations`) de trás para frente numa transação:
     /// 1. Preenche preços ausentes usando a tarifa atual (`model_prices`, Oh My Pi, tabelas embutidas e
-    ///    benchmarks do Artificial Analysis).
+    ///    benchmarks).
     /// 2. Reclassifica como `api_equivalent_usd` observações gravadas como gasto antes de o plano
     ///    por assinatura estar conhecido (por exemplo, sessões antigas do Claude Code).
     /// 3. Dá modelo ao turno gravado sem ele, quando todos os outros turnos da mesma tarefa usaram um só.

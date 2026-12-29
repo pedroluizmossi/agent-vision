@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import i18n from "@/lib/i18n";
-import { api, type BenchmarkSnapshot } from "@/api";
+import { api, type BenchmarkSnapshot, type Provider } from "@/api";
+import official from "@/bindings/providers.json";
 import { finishedJob } from "@/test/fixtures";
 import { ModelFields } from "@/components/ModelFields";
 import { BenchmarksPanel } from "@/components/settings/BenchmarksPanel";
@@ -22,14 +23,16 @@ function renderWithProviders(ui: React.ReactNode, overrides: Partial<UserSetting
 }
 
 const CACHED_SNAPSHOT: BenchmarkSnapshot = {
-  settings: { tier: "free" },
+  provider: "artificial-analysis",
+  sources: ["artificial-analysis"],
+  takes_key: true,
   key_configured: true,
-  key_source: "stored",
   ttl_hours: 24,
   stale: false,
   cache: {
     fetched_at: "2026-11-29T18:00:00Z",
-    tier: "free",
+    provider: "artificial-analysis",
+    config: "",
     models: [
       {
         slug: "claude-opus-5-5",
@@ -55,12 +58,13 @@ const CACHED_SNAPSHOT: BenchmarkSnapshot = {
       },
     ],
     truncated: false,
-    quota: { limit: 100, remaining: 97, reset_at: "2026-11-30T18:00:00Z" },
   },
 };
 
 beforeEach(async () => {
   await i18n.changeLanguage("pt-BR");
+  vi.spyOn(api, "providers").mockResolvedValue(official as Provider[]);
+  vi.spyOn(api, "plugins").mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -70,17 +74,18 @@ afterEach(() => {
 
 test("o painel do Artificial Analysis salva a chave, atualiza o cache e mostra atribuição", async () => {
   let state: BenchmarkSnapshot = {
-    settings: { tier: "free" },
+    provider: "artificial-analysis",
+    sources: ["artificial-analysis"],
+    takes_key: true,
     key_configured: false,
-    key_source: null,
     ttl_hours: 24,
     stale: false,
     cache: null,
   };
   vi.spyOn(api, "benchmarks").mockImplementation(async () => state);
   const saveKey = vi.spyOn(api, "saveBenchmarkKey").mockImplementation(async () => {
-    state = { ...state, key_configured: true, key_source: "stored" };
-    return { key_configured: true, key_source: "stored" };
+    state = { ...state, key_configured: true };
+    return { key_configured: true };
   });
   const refresh = vi.spyOn(api, "refreshBenchmarks").mockImplementation(async () => {
     state = CACHED_SNAPSHOT;
@@ -93,7 +98,7 @@ test("o painel do Artificial Analysis salva a chave, atualiza o cache e mostra a
   const refreshBtn = screen.getByRole("button", { name: "Atualizar benchmarks" }) as HTMLButtonElement;
   expect(refreshBtn.disabled).toBe(true);
 
-  fireEvent.change(screen.getByPlaceholderText("Cole sua x-api-key"), { target: { value: "aa_teste_123" } });
+  fireEvent.change(screen.getByPlaceholderText("Cole a sua chave"), { target: { value: "aa_teste_123" } });
   fireEvent.click(screen.getByRole("button", { name: "Salvar chave" }));
 
   await waitFor(() => expect(saveKey).toHaveBeenCalledWith("aa_teste_123"));
@@ -102,7 +107,6 @@ test("o painel do Artificial Analysis salva a chave, atualiza o cache e mostra a
   fireEvent.click(screen.getByRole("button", { name: "Atualizar benchmarks" }));
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
   expect(await screen.findByText(/2 modelos em cache/)).toBeTruthy();
-  expect(screen.getByText(/Restam 97 de 100 requisições da API · renova em/)).toBeTruthy();
   // Índices no formato do idioma, com o custo de rodar o índice.
   expect(screen.getByText("61,0")).toBeTruthy();
   expect(screen.getByText("58,2")).toBeTruthy();
@@ -190,7 +194,7 @@ test("a tabela de uso por modelo mostra a coluna Inteligência, sugere o modelo 
   expect(await screen.findByRole("button", { name: "Inteligência" })).toBeTruthy();
   expect(screen.getByText("61,0")).toBeTruthy();
   expect(screen.getByText(
-    "claude-sonnet-5-5 tem índice parecido com o de claude-opus-5-5 (59,5 contra 61,0) e custa 70% menos para rodar o índice do Artificial Analysis.",
+    "claude-sonnet-5-5 tem índice parecido com o de claude-opus-5-5 (59,5 contra 61,0) e custa 70% menos para rodar o mesmo índice.",
   )).toBeTruthy();
   expect(screen.getByRole("button", { name: "Artificial Analysis" })).toBeTruthy();
   first.unmount();

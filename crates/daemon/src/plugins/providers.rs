@@ -64,10 +64,9 @@ pub(crate) fn snapshot(approved: &[ApprovedPlugin], off: &[Manifest], runs: impl
         // Desligado, a configuração guardada não importa: as regras de endereço padrão bastam.
         let config = on.map(|p| p.config.clone()).unwrap_or_default();
         let mut info = provides.info(&e.manifest.id, &config, on.is_some());
-        let cli = &e.official.cli;
         info.official = true;
         info.auto_pulls = auto_pulls(e, &config);
-        info.cli = Some(ProviderCli {
+        info.cli = e.official.cli.map(|cli| ProviderCli {
             binary: cli.binary.into(),
             env_var: cli.env_var.into(),
             login: cli.login.into(),
@@ -172,7 +171,7 @@ impl ProviderHost for PluginProviders {
             }
             let timeout = match method {
                 "pulls/publish" => PUBLISH_TIMEOUT,
-                "repos/status" => STATUS_TIMEOUT,
+                "repos/status" | "models/list" => STATUS_TIMEOUT,
                 _ => TIMEOUT,
             };
             hosts.provider_request(&plugin, method, params, timeout).await.map_err(|e| error(&label, e))
@@ -239,18 +238,18 @@ impl Hosts {
 
 /// Confere de verdade o login de cada oficial: a CLI, a versão e a conta.
 pub(crate) async fn check_logins(hosts: &Arc<Hosts>) -> Vec<ToolCheck> {
-    let checks = embedded::all().iter().map(|e| async move {
+    let checks = embedded::all().iter().filter_map(|e| Some((e, e.official.cli.as_ref()?))).map(|(e, cli)| async move {
         let provides = e.manifest.provides.as_ref().expect("plugin oficial é um provedor");
-        let (requested, source) = embedded::requested(e.official);
+        let (requested, source) = embedded::requested(cli);
         let path = embedded::program(e.official).map(|p| p.display().to_string());
         let mut check = ToolCheck {
             provider: provides.provider.clone(),
             name: provides.label.clone(),
-            binary: e.official.cli.binary.into(),
+            binary: cli.binary.into(),
             requested,
             source,
-            env_var: e.official.cli.env_var.into(),
-            login: e.official.cli.login.into(),
+            env_var: cli.env_var.into(),
+            login: cli.login.into(),
             path,
             version: None,
             account: None,
@@ -281,14 +280,15 @@ pub(crate) async fn check_logins(hosts: &Arc<Hosts>) -> Vec<ToolCheck> {
     futures_util::future::join_all(checks).await
 }
 
-/// A fonte de itens aceita esta configuração? O esquema só confere cada campo; quem sabe que um depende do outro é o plugin.
+/// O plugin aceita esta configuração? O esquema só confere cada campo; quem sabe que um depende do outro é o plugin. A fonte de
+/// itens responde por `work_items/source`; os outros, por `config/check`, que é opcional.
 /// Só o erro da configuração conta: o resto não impede de salvar.
 pub(crate) async fn check_config(hosts: &Arc<Hosts>, plugin: &str, config: &Map<String, Value>) -> Result<(), IntegrationError> {
-    if embedded::get(plugin).is_none() {
-        return Ok(());
-    }
+    let Some(e) = embedded::get(plugin) else { return Ok(()) };
+    let items = e.manifest.provides.as_ref().is_some_and(|p| p.capabilities.contains(&av_core::providers::Capability::WorkItems));
+    let method = if items { "work_items/source" } else { "config/check" };
     let params = json!({ "project": { "id": null, "path": "", "name": "", "remote": null }, "filters": {}, "config": config });
-    match hosts.provider_request(plugin, "work_items/source", params, TIMEOUT).await.map_err(|e| error(plugin, e)) {
+    match hosts.provider_request(plugin, method, params, TIMEOUT).await.map_err(|e| error(plugin, e)) {
         Err(e @ IntegrationError::Invalid(_)) => Err(e),
         _ => Ok(()),
     }

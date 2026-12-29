@@ -1,9 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, ApiError, type Bot, type BotLink, type BotSummary, type LinkSummary, type Project, type Schedule, type ScheduleInput, type Task } from "@/api";
+import { api, ApiError, type Bot, type BotLink, type BotSummary, type LinkSummary, type PluginInfo, type Project, type Schedule, type ScheduleInput, type Task } from "@/api";
 import { runAction } from "@/lib/actions";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
@@ -150,6 +150,33 @@ test("sem bots, a tela explica o que é um bot e o modelo abre o assistente que 
     triggers: [{ event: "pull_opened", action: "run", enabled: true, prompt: "Revise o PR {{pull.url}} ({{pull.title}})." }],
   });
   await waitFor(() => expect(router.state.location.pathname).toBe("/bots/b2"));
+});
+
+test("gatilho de plugin: escolhe o evento, e o plugin que sumiu fica com o aviso", async () => {
+  const sentry = { id: "sentry", status: "enabled", enabled: true, manifest: { id: "sentry", name: "Sentry", contributes: {
+    events: false, tools: false, triggers: [{ id: "alerta", label: "Alerta novo" }, { id: "queda", label: "Queda" }] } } } as unknown as PluginInfo;
+  const lost = { id: "t2", event: "plugin_event" as const, enabled: true, action: "run" as const, prompt: "", source: { plugin: "antigo", trigger: "x" } };
+  setupDaemon({ bots: [{ ...bot, triggers: [...bot.triggers!, lost] }] });
+  vi.spyOn(api, "plugins").mockResolvedValue([sentry]);
+  const save = vi.spyOn(api, "updateBot").mockImplementation(async (_, input) => ({ ...bot, ...input } as Bot));
+  renderApp("/bots");
+  await screen.findByText("Revisor");
+  act(() => runAction("bots.new", { botId: "b1", step: "triggers" }));
+  const wizard = within(await screen.findByRole("dialog"));
+  const second = within(await wizard.findByRole("listitem", { name: "Gatilho 2" }));
+  expect(await second.findByText(/o gatilho espera por ele/)).toBeTruthy();
+  const first = within(wizard.getByRole("listitem", { name: "Gatilho 1" }));
+  fireEvent.click(first.getByRole("combobox", { name: "Quando" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Um plugin avisa de um evento" }));
+  expect(await first.findByText(/\{\{event\.body\}\}/)).toBeTruthy();
+  fireEvent.click(first.getByRole("combobox", { name: "Evento do plugin" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Sentry: Queda" }));
+  fireEvent.click(wizard.getByRole("button", { name: "Continuar" }));
+  fireEvent.click(await wizard.findByRole("button", { name: /^Salvar/ }));
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  expect(save.mock.calls[0]![1].triggers).toMatchObject([
+    { id: "t1", event: "plugin_event", source: { plugin: "sentry", trigger: "queda" } }, { id: "t2", source: { plugin: "antigo", trigger: "x" } },
+  ]);
 });
 
 test("o modelo de relatório diário cria o agendamento do bot depois de salvar", async () => {

@@ -5,6 +5,8 @@
 //!   O plugin recebe o endereço, nunca o token.
 //! - **Só leitura no REST:** `server/request` é um `GET` num caminho do servidor. O resto vai pelo MCP dele (`server/tools` e
 //!   `server/call`), com a sessão e o catálogo guardados como os de qualquer servidor.
+//! - **`server/post` manda um corpo ao endereço que o usuário escreveu** (o webhook), como ele está: com `http://`, com parâmetros e na
+//!   rede dele. O endereço é a credencial do canal, e por isso não aparece em erro nem no log.
 //! - **A CLI é só a do plugin**, sem shell. A pasta é a que o daemon pôs no contexto da chamada; sem ela, a do usuário.
 //! - Falta do servidor, do programa ou do login é [`NOT_CONFIGURED`]: a tela a distingue de uma falha.
 
@@ -32,6 +34,7 @@ const MAX_RESPONSE_BYTES: usize = 16 << 20;
 /// Teto dos arquivos de configuração lidos para achar o servidor.
 const MAX_FILE_BYTES: u64 = 1 << 20;
 const MAX_ARGS: usize = 32;
+const POST_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// As variáveis do ambiente do daemon. Os testes trocam.
 pub(crate) type Env = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -62,6 +65,10 @@ struct Params {
     folder: Option<PathBuf>,
     #[serde(default)]
     timeout_ms: Option<u64>,
+    #[serde(default)]
+    content_type: String,
+    #[serde(default)]
+    body: String,
 }
 
 #[derive(Default)]
@@ -82,18 +89,24 @@ fn server_of(official: &Official, config: &Map<String, Value>, env: &Env) -> Res
         let small = path.metadata().is_ok_and(|m| m.is_file() && m.len() <= MAX_FILE_BYTES);
         small.then(|| std::fs::read_to_string(path).ok()).flatten()
     };
-    let mut server = find(config, &Machine { env: &**env, home: home(), read: &read })?;
+    find(config, &Machine { env: &**env, home: home(), read: &read })
+}
+
+/// Como [`server_of`], para juntar um caminho: sem usuário, parâmetros nem `/` no fim.
+fn rest_server(official: &Official, config: &Map<String, Value>, env: &Env) -> Result<Server, String> {
+    let mut server = server_of(official, config, env)?;
     server.url = av_core::normalize_http_url(&server.url, "do servidor")?;
     Ok(server)
 }
 
 /// O executável da CLI, se ele existe nesta máquina.
 fn program(official: &Official, env: &Env) -> Option<PathBuf> {
-    let requested = env(official.cli.env_var).filter(|v| !v.trim().is_empty());
+    let cli = official.cli?;
+    let requested = env(cli.env_var).filter(|v| !v.trim().is_empty());
     if cfg!(test) && requested.is_none() {
         return None;
     }
-    which::which(requested.as_deref().unwrap_or(official.cli.binary)).ok()
+    which::which(requested.as_deref().unwrap_or(cli.binary)).ok()
 }
 
 /// Há por onde falar com o serviço do plugin? Só olha a máquina, sem rede nem processo. Quem não tem servidor nem CLI próprios
@@ -115,8 +128,8 @@ impl Local {
             let limit = limit(CALL_TIMEOUT);
             return run(embedded, env, params.args, params.folder, limit).await;
         }
-        let (env, config, official) = (env.clone(), params.config, embedded.official);
-        let server = tokio::task::spawn_blocking(move || server_of(official, &config, &env))
+        let (env, config, official, sends) = (env.clone(), params.config, embedded.official, method == "server/post");
+        let server = tokio::task::spawn_blocking(move || if sends { server_of(official, &config, &env) } else { rest_server(official, &config, &env) })
             .await
             .map_err(|_| RpcError::new(INTERNAL, "a leitura da configuração parou"))?
             .map_err(missing)?;
@@ -124,13 +137,14 @@ impl Local {
         let endpoint = || Endpoint { url: format!("{}/mcp", server.url), auth: Auth::Bearer(server.token.clone()), label: format!("o {name} ({})", server.url) };
         let key = format!("{}\n{}", embedded.manifest.id, server.url);
         let refused = |e: McpError| match e.status {
-            Some(401 | 403) => RpcError::new(INTERNAL, format!("o {name} recusou o login: rode `{}` de novo", embedded.official.cli.login)).because(UsageOutcome::Login),
+            Some(401 | 403) => RpcError::new(INTERNAL, format!("o {name} recusou o login: rode `{}` de novo", embedded.official.cli.map_or("", |cli| cli.login))).because(UsageOutcome::Login),
             _ if e.kind == ErrorKind::Timeout => RpcError::new(INTERNAL, e.message).because(UsageOutcome::Timeout),
             _ if e.kind == ErrorKind::Transport => RpcError::new(INTERNAL, e.message).because(UsageOutcome::Network),
             _ => RpcError::new(INTERNAL, e.message),
         };
         match method {
             "server/info" => Ok(json!({ "url": server.url })),
+            "server/post" => self.post(&server, params.content_type, params.body).await,
             "server/request" => self.get(name, &server, &params.path).await,
             "server/tools" => {
                 let limit = limit(LIST_TIMEOUT);
@@ -142,6 +156,21 @@ impl Local {
             "server/call" => self.catalogs.call(&self.mcp, &key, &endpoint(), &params.name, &params.arguments).await.map_err(refused),
             _ => Err(RpcError::new(METHOD_NOT_FOUND, "método desconhecido")),
         }
+    }
+
+    async fn post(&self, server: &Server, content_type: String, body: String) -> Result<Value, RpcError> {
+        // `without_url`: o endereço do canal sairia no erro.
+        let failed = |e: reqwest::Error| {
+            let cause = if e.is_timeout() { UsageOutcome::Timeout } else { UsageOutcome::Network };
+            RpcError::new(INTERNAL, e.without_url().to_string()).because(cause)
+        };
+        let mut request = self.http.post(&server.url).header(reqwest::header::CONTENT_TYPE, content_type).body(body).timeout(POST_TIMEOUT);
+        if !server.token.is_empty() {
+            request = request.bearer_auth(&server.token);
+        }
+        let reply = request.send().await.map_err(failed)?;
+        let retry_after = reply.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok()?.trim().parse::<u64>().ok());
+        Ok(json!({ "status": reply.status().as_u16(), "retry_after": retry_after }))
     }
 
     async fn get(&self, name: &str, server: &Server, path: &str) -> Result<Value, RpcError> {
@@ -165,15 +194,16 @@ impl Local {
 }
 
 async fn run(embedded: &Embedded, env: &Env, args: Vec<String>, folder: Option<PathBuf>, limit: Duration) -> Result<Value, RpcError> {
-    let (official, name) = (embedded.official, embedded.official.cli.binary);
-    if !official.runs_cli {
+    let official = embedded.official;
+    let Some(cli) = official.cli.filter(|_| official.runs_cli) else {
         return Err(RpcError::new(REFUSED, "este plugin não roda a CLI"));
-    }
+    };
+    let name = cli.binary;
     if args.len() > MAX_ARGS {
         return Err(RpcError::new(INVALID_PARAMS, "argumentos demais"));
     }
     let program = program(official, env)
-        .ok_or_else(|| missing(format!("`{name}` não foi encontrado no PATH do daemon; instale-o ou defina {}", official.cli.env_var)))?;
+        .ok_or_else(|| missing(format!("`{name}` não foi encontrado no PATH do daemon; instale-o ou defina {}", cli.env_var)))?;
     let cwd = folder.or_else(av_core::paths::home).filter(|dir| dir.is_absolute() && dir.is_dir());
     let cwd = cwd.ok_or_else(|| RpcError::new(INVALID_PARAMS, "a pasta não existe"))?;
     let done = super::cli::run(name, &program, &cwd, &args, limit).await.map_err(|e| RpcError::new(INTERNAL, e))?;
@@ -216,6 +246,25 @@ mod tests {
         }
         let elsewhere = local.request(index, &env, "server/info", json!({ "config": { "url": "https://u:p@x.com" } })).await.unwrap_err();
         assert_eq!(elsewhere.code, NOT_CONFIGURED, "endereço com usuário");
+    }
+
+    #[tokio::test]
+    async fn o_post_vai_ao_endereco_como_foi_escrito_e_a_falha_nao_o_mostra() {
+        let app = axum::Router::new().fallback(|request: axum::extract::Request| async move {
+            let kind = request.headers()["content-type"].to_str().unwrap().to_owned();
+            let status = if request.uri() == "/canal?token=x" && kind == "text/plain" { 429 } else { 500 };
+            (axum::http::StatusCode::from_u16(status).unwrap(), [("retry-after", "7")])
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let (local, hook) = (Local::default(), embedded::get("webhook").unwrap());
+        let none = env(&[]);
+        let ask = |url: String| local.request(hook, &none, "server/post", json!({ "config": { "url": url }, "content_type": "text/plain", "body": "oi" }));
+        assert_eq!(ask(format!("http://{address}/canal?token=x")).await.unwrap(), json!({ "status": 429, "retry_after": 7 }));
+        let failed = ask("http://127.0.0.1:1/services/TOKENSECRETO".into()).await.unwrap_err();
+        assert!(!format!("{failed:?}").contains("TOKENSECRETO"), "{failed:?}");
+        assert_eq!(ask(String::new()).await.unwrap_err().code, NOT_CONFIGURED);
     }
 
     #[tokio::test]

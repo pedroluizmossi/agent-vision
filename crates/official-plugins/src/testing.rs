@@ -60,29 +60,42 @@ pub(crate) fn ask_daemon(
     official: &'static Official,
     method: &str,
     params: Value,
-    mut daemon: impl FnMut(&str, &Value) -> Result<Value, (i64, &'static str)>,
+    daemon: impl FnMut(&str, &Value) -> Result<Value, (i64, &'static str)>,
 ) -> Value {
+    ask_configured(official, json!({}), &[(method, params)], daemon).remove(0)
+}
+
+/// Uma sessão com a configuração do `initialize` e um pedido depois do outro: o plugin lembra o que fez entre eles.
+pub(crate) fn ask_configured(
+    official: &'static Official,
+    config: Value,
+    asked: &[(&str, Value)],
+    mut daemon: impl FnMut(&str, &Value) -> Result<Value, (i64, &'static str)>,
+) -> Vec<Value> {
     let (to_plugin, plugin_in) = channel();
     let (plugin_out, from_plugin) = channel();
     let plugin = std::thread::spawn(move || official.run(Box::new(BufReader::new(Pipe(plugin_in, VecDeque::new()))), Box::new(End(plugin_out))));
     let mut lines = BufReader::new(Pipe(from_plugin, VecDeque::new())).lines();
     let send = |value: Value| to_plugin.send(format!("{value}\n").into_bytes()).unwrap();
     send(json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-        "api": 1, "plugin": { "id": "teste", "version": "1" }, "config": {}, "data_dir": "" } }));
+        "api": 1, "plugin": { "id": "teste", "version": "1" }, "config": config, "data_dir": "" } }));
     lines.next().unwrap().unwrap();
-    send(json!({ "jsonrpc": "2.0", "id": 2, "method": method, "params": params }));
-    let reply = loop {
-        let message: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
-        if let Some(asked) = message["method"].as_str().filter(|_| !message["id"].is_null()) {
-            send(match daemon(asked, &message["params"]) {
-                Ok(result) => json!({ "jsonrpc": "2.0", "id": message["id"], "result": result }),
-                Err((code, why)) => json!({ "jsonrpc": "2.0", "id": message["id"], "error": { "code": code, "message": why } }),
-            });
-        } else if message["id"] == 2 && message["method"].is_null() {
-            break if message["error"].is_null() { message["result"].clone() } else { json!({ "error": message["error"] }) };
+    let replies = asked.iter().enumerate().map(|(at, (method, params))| {
+        let id = at + 2;
+        send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
+        loop {
+            let message: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+            if let Some(asked) = message["method"].as_str().filter(|_| !message["id"].is_null()) {
+                send(match daemon(asked, &message["params"]) {
+                    Ok(result) => json!({ "jsonrpc": "2.0", "id": message["id"], "result": result }),
+                    Err((code, why)) => json!({ "jsonrpc": "2.0", "id": message["id"], "error": { "code": code, "message": why } }),
+                });
+            } else if message["id"] == id && message["method"].is_null() {
+                break if message["error"].is_null() { message["result"].clone() } else { json!({ "error": message["error"] }) };
+            }
         }
-    };
+    }).collect();
     drop(to_plugin);
     plugin.join().unwrap().unwrap();
-    reply
+    replies
 }

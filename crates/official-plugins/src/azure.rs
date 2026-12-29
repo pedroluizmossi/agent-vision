@@ -19,7 +19,7 @@ use crate::{Auth, Cli, Official, Scheme, decode, found, invalid, item_id, requir
 pub const OFFICIAL: Official = Official {
     manifest: include_str!("../azure-devops/plugin.toml"),
     schema: include_str!("../azure-devops/settings.schema.json"),
-    cli: Cli { binary: "az", env_var: "AV_AZ_BIN", version_args: &["version", "--query", "\"azure-cli\"", "-o", "tsv"], login: "az login" },
+    cli: Some(Cli { binary: "az", env_var: "AV_AZ_BIN", version_args: &["version", "--query", "\"azure-cli\"", "-o", "tsv"], login: "az login" }),
     auth,
     // Em `dev.azure.com`, cada organização pode estar num tenant diferente.
     account: |host, path| match path.trim_start_matches('/').split('/').next() {
@@ -30,6 +30,7 @@ pub const OFFICIAL: Official = Official {
     git_helper: |_, _| None,
     server: None,
     runs_cli: false,
+    key: None,
     run,
 };
 

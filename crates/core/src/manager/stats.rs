@@ -90,7 +90,7 @@ impl Manager {
 
     /// Recalcula o histórico durável de uso retroativamente com o status atual de assinatura e os
     /// preços disponíveis (`model_prices`, Oh My Pi em cache, tabelas embutidas e benchmarks do
-    /// Artificial Analysis).
+    /// provedor de modelos).
     pub fn recalculate_usage(&self) -> Result<crate::store::UsageRecalculated> {
         let mut pricing = self.inner.store.history_session_pricing()?;
         pricing.catalog = self.cached_models(AgentKind::Omp, None);

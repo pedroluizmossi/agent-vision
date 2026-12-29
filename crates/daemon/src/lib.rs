@@ -40,7 +40,6 @@ mod tool_sources;
 mod origin;
 mod usage;
 mod vault;
-mod webhook;
 mod workflow_steps;
 mod work_watch;
 
@@ -114,7 +113,7 @@ pub struct Config {
     pub task_pr_watch_secs: u64,
     /// Relógio dos agendamentos (`AV_SCHEDULES`, padrão ligado; `0` desliga).
     pub schedules: bool,
-    /// Validade em horas do cache local de benchmarks do Artificial Analysis (`AV_BENCHMARKS_TTL_HOURS`,
+    /// Validade em horas do cache local de benchmarks (`AV_BENCHMARKS_TTL_HOURS`,
     /// padrão 24; 0 marca sempre como desatualizado).
     pub benchmarks_ttl_hours: u64,
 }
@@ -286,12 +285,10 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         Err(e) => tracing::warn!("não deu para religar as tarefas agendadas: {e}"),
     }
     plugins::embedded::register_rules();
-    let (continued, resumed) = webhook::resume_interrupted(&manager);
+    let continued = if manager.limits().resume_interrupted { manager.resume_interrupted() } else { 0 };
     if continued > 0 {
         tracing::info!("{continued} tarefa(s) interrompida(s) pelo reinício continuaram sozinhas");
     }
-    // Ele segue o feed por um cursor: começar depois de religar não perde aviso.
-    webhook::spawn(manager.clone(), resumed);
     manager.resume_deliveries();
     // Depois de religar as interrompidas: a que voltou a trabalhar não é um fim para quem a acompanha.
     let watches = tokio::spawn(manager.clone().run_watches());
@@ -316,6 +313,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         let (registry, manager) = (state.plugins.clone(), state.manager.clone());
         let ready = tokio::task::spawn_blocking(move || {
             registry.update_unchanged_official(&manager);
+            registry.adopt_old_settings(&manager);
         });
         if let Err(e) = ready.await {
             tracing::warn!("plugins: preparação interrompida: {e}");
@@ -475,7 +473,7 @@ fn spawn_trim_changes(manager: Manager) {
 
 #[derive(Clone)]
 struct AppState {
-    /// Benchmarks de modelos do Artificial Analysis (`benchmarks.rs`).
+    /// Benchmarks e preços de modelos (`benchmarks.rs`).
     benchmarks: std::sync::Arc<benchmarks::Benchmarks>,
     updates: std::sync::Arc<update::Updates>,
     manager: Manager,
@@ -621,7 +619,7 @@ pub(crate) fn router_parts(
             started_at: chrono::Utc::now(),
         }),
         sessions,
-        benchmarks: std::sync::Arc::new(benchmarks::Benchmarks::new(&config.db_path, config.benchmarks_ttl_hours)),
+        benchmarks: std::sync::Arc::new(benchmarks::Benchmarks::new(&config.db_path, config.benchmarks_ttl_hours, vault.clone(), plugin_hosts.clone())),
         updates: update::Updates::from_env(&config.db_path),
         usage: std::sync::Arc::default(),
         plugins: registry,
@@ -677,7 +675,7 @@ pub(crate) fn router_parts(
         .merge(routes::bots::routes())
         .merge(routes::schedules::routes())
         .merge(routes::workflows::routes())
-        // Handlers que moram nos próprios módulos (editor, integrações, webhook e MCP).
+        // Handlers que moram nos próprios módulos (editor, integrações e MCP).
         .route("/api/providers", get(integrations::providers))
         .route("/api/providers/{id}/test", post(integrations::test_provider))
         .route("/api/repos/status", get(integrations::repo_status))
@@ -687,8 +685,6 @@ pub(crate) fn router_parts(
         .route("/api/tasks/{id}/related", post(integrations::add_task_related).delete(integrations::remove_task_related))
         .route("/api/tasks/{id}/source/comment", post(integrations::comment_on_source))
         .route("/api/projects/{id}/integrations", get(integrations::project_sources))
-        .route("/api/webhook", get(webhook::get_settings).post(webhook::save_settings))
-        .route("/api/webhook/test", post(webhook::test))
         .route("/api/projects/{id}/work-items", get(integrations::work_items))
         .route("/api/projects/{id}/work-item-columns", get(integrations::work_item_columns))
         .route("/api/projects/{id}/work-items/{item}", get(integrations::work_item))

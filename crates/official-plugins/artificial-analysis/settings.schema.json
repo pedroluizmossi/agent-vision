@@ -1,0 +1,7 @@
+{
+  "fields": [
+    { "key": "tier", "label": "Plano da API", "type": "select", "default": "free",
+      "options": [{ "value": "free", "label": "Gratuito" }, { "value": "pro", "label": "Pro ou comercial" }],
+      "description": "O gratuito aceita 100 pedidos por dia." }
+  ]
+}

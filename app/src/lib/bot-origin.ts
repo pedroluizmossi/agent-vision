@@ -1,11 +1,11 @@
 // Os bots onde o usuário já olha (ADR 0034): de onde veio uma tarefa aberta por um bot ou por um agendamento, lido
 // só da `meta` que o daemon grava (`bot.id`, `bot.name`, `bot.source`, `bot.pull`, `bot.task`,
-// `bot.item_provider`, `bot.item_id`, `bot.item_url`, `schedule.id`, `schedule.name`), e quais bots e agendamentos tocam um projeto. Nada aqui consulta o daemon.
+// `bot.item_provider`, `bot.item_id`, `bot.item_url`, `bot.plugin_event`, `bot.plugin_url`, `schedule.id`, `schedule.name`), e quais bots e agendamentos tocam um projeto. Nada aqui consulta o daemon.
 import type { TFunction } from "i18next";
 import type { Bot, Schedule, Task } from "@/api";
 import { itemNumber } from "@/lib/work-item-sources";
 
-export type OriginKind = "manual" | "schedule" | "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added";
+export type OriginKind = "manual" | "schedule" | "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added" | "plugin_event";
 
 export interface TaskOrigin {
   kind: OriginKind;
@@ -23,15 +23,18 @@ export interface TaskOrigin {
   itemProvider?: string;
   itemId?: string;
   itemUrl?: string;
+  /** `plugin_event`: o nome do evento (`Sentry: Alerta novo`) e o endereço dele. */
+  pluginEvent?: string;
+  pluginUrl?: string;
 }
 
-const EVENT_SOURCES = new Set(["pull_opened", "pull_updated", "pull_merged", "task_failed", "work_item_added"]);
+const EVENT_SOURCES = new Set(["pull_opened", "pull_updated", "pull_merged", "task_failed", "work_item_added", "plugin_event"]);
 
 const text = (value: string | undefined) => (value?.trim() ? value.trim() : undefined);
 
-/** O número do PR no fim do endereço (`.../pull/12`). */
+/** O número do PR no fim do endereço (`.../pull/12`, `.../pullrequest/12`). */
 export function pullNumber(url: string | undefined): number | undefined {
-  const match = url ? /\/pull\/(\d+)(?:[/?#]|$)/.exec(url) : null;
+  const match = url ? /\/pull(?:request)?\/(\d+)(?:[/?#]|$)/.exec(url) : null;
   return match ? Number(match[1]) : undefined;
 }
 
@@ -60,6 +63,8 @@ export function taskOrigin(task: Pick<Task, "meta">): TaskOrigin | null {
     itemProvider: text(meta["bot.item_provider"]),
     itemId: text(meta["bot.item_id"]),
     itemUrl: text(meta["bot.item_url"]),
+    pluginEvent: text(meta["bot.plugin_event"]),
+    pluginUrl: text(meta["bot.plugin_url"]),
   };
 }
 
@@ -77,6 +82,8 @@ export function originLabel(t: TFunction, origin: TaskOrigin, botName: string): 
       return t("botOrigin.task_failed");
     case "work_item_added":
       return origin.itemId ? t("botOrigin.work_item_added", { item: origin.itemProvider ? itemNumber(origin.itemProvider, origin.itemId) : origin.itemId }) : t("botOrigin.work_item_addedNoId");
+    case "plugin_event":
+      return origin.pluginEvent ?? t("bots.source.plugin_event");
     default:
       return origin.pullNumber != null
         ? t(`botOrigin.${origin.kind}`, { number: origin.pullNumber })

@@ -5,7 +5,7 @@
 //!   `GET /api/health` leva o que muda a toda hora, também o gasto das últimas 24 h. Banco só por
 //!   `off_runtime`.
 //! - Nada de segredo sai daqui: das variáveis, só o nome das definidas (`env_set`, lista fechada em
-//!   `PANEL_ENV`); da chave dos benchmarks, só a origem.
+//!   `PANEL_ENV`); da chave dos benchmarks, só se ela existe.
 
 use av_core::AgentKind;
 use axum::extract::{Extension, Path, Query, State};
@@ -156,7 +156,7 @@ fn editor_source() -> BinarySource {
 
 /// As variáveis do daemon que a aba Sistema mostra. `env_set` de `GET /api/system` diz quais estão
 /// definidas (só o nome, nunca o valor): sem a variável, o valor em uso é o padrão. Ficam de fora as que
-/// guardam segredo (`AV_TOKEN`, a chave dos benchmarks, que tem `benchmarks.key_source`) e as que não
+/// guardam segredo (`AV_TOKEN`, a chave dos benchmarks, que tem `benchmarks.key_configured`) e as que não
 /// configuram o daemon.
 const PANEL_ENV: &[&str] = &[
     "AV_ADDR", "AV_DB", "AV_DB_BACKUP", "AV_WORKTREES", "AV_PROJECTS", "AV_CLONE_HOSTS", "AV_SKILLS_DIR", "AV_PLUGINS_DIR",

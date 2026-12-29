@@ -292,7 +292,7 @@ export function diagnosticReport(input: ReportInput, { hidePaths }: { hidePaths:
     section("benchmarks");
     if (system.benchmarks) {
       const b = system.benchmarks;
-      row("benchmarks", `tier=${b.tier} key=${b.key_configured ? v(b.key_source) : "none"} cached=${b.cached_models} stale=${b.stale} fetched_at=${v(b.fetched_at)} ttl_hours=${b.ttl_hours}`);
+      row("benchmarks", `source=${v(b.provider)} key=${b.key_configured} cached=${b.cached_models} stale=${b.stale} fetched_at=${v(b.fetched_at)} ttl_hours=${b.ttl_hours}`);
     }
   }
 

@@ -253,6 +253,23 @@ pub struct Remote {
     pub repo: String,
 }
 
+/// Um acontecimento para [`Context::fire`]. `title`, `url` e `body` chegam ao agent como dados de terceiros, nunca como instrução.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Fire {
+    /// O id do evento no manifesto.
+    pub trigger: String,
+    /// O que distingue este acontecimento de outro, como o id do alerta no serviço (até 200 caracteres).
+    pub key: String,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    /// O projeto de que ele trata. Sem ele, cada bot roda no projeto da casa dele.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+}
+
 /// Um pedido HTTPS mediado ([`Context::http`]). O daemon confere o domínio e põe a credencial, que o plugin não vê.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct HttpRequest {
@@ -494,6 +511,12 @@ impl Context {
 
     pub fn https_get(&self, url: &str) -> Result<Value, Error> {
         self.request("https/get", json!({"url":url}))
+    }
+
+    /// Avisa de um evento que o manifesto declara em `[[contributes.triggers]]`: os bots em que o usuário o escolheu rodam.
+    /// Devolve quantas execuções abriram. O mesmo `key` não dispara de novo.
+    pub fn fire(&self, event: &Fire) -> Result<u64, Error> {
+        Ok(self.request("triggers/fire", to_value(event)?)?["fired"].as_u64().unwrap_or_default())
     }
 
     /// Um pedido HTTPS a um domínio aprovado em `http` (Acessos e extensões), com a credencial posta pelo daemon.

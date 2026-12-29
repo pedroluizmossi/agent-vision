@@ -4,7 +4,7 @@ import { Match, SettingQuery } from "./SettingTools";
 import { Fragment, useEffect, useRef, useState, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  PanelRightIcon, BotIcon, ShieldCheckIcon, MessagesSquareIcon, CodeXmlIcon, SquareTerminalIcon, BoxesIcon, CalendarDaysIcon, ActivityIcon, NetworkIcon, ChartColumnIcon, WebhookIcon, WalletIcon,
+  PanelRightIcon, BotIcon, ShieldCheckIcon, MessagesSquareIcon, CodeXmlIcon, SquareTerminalIcon, BoxesIcon, CalendarDaysIcon, ActivityIcon, NetworkIcon, ChartColumnIcon, WalletIcon,
   BellIcon, ChevronRightIcon, ListFilterIcon,
   BookCheckIcon,
   BookOpenIcon,
@@ -69,7 +69,6 @@ const SECTION_ICON: Record<SettingsSection, ComponentType<{ className?: string; 
   monitoring: ActivityIcon,
   comms: NetworkIcon,
   benchmarks: ChartColumnIcon,
-  webhook: WebhookIcon,
   cost: WalletIcon,
   general: SlidersHorizontalIcon,
   appearance: PaletteIcon,
@@ -95,7 +94,7 @@ type Update = (patch: Partial<UserSettings>) => void;
 
 /**
  * Preferências do app valem e são gravadas na hora (`onChange` no `AppShell`). O que mora no daemon
- * (integrações, webhook, contas...) fica nos painéis, cada um com o próprio Salvar.
+ * (integrações, contas...) fica nos painéis, cada um com o próprio Salvar.
  */
 export function SettingsDialog({ settings, onChange }: { settings: UserSettings; onChange: Update }) {
   const { t } = useTranslation();

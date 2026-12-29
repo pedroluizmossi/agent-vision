@@ -20,13 +20,14 @@ use crate::{Cli, Input, Machine, Official, Output, Server, invalid, segment, too
 pub const OFFICIAL: Official = Official {
     manifest: include_str!("../code-index/plugin.toml"),
     schema: include_str!("../code-index/settings.schema.json"),
-    cli: Cli { binary: "code-index", env_var: "CODE_INDEX_BIN", version_args: &["--version"], login: "code-index login" },
+    cli: Some(Cli { binary: "code-index", env_var: "CODE_INDEX_BIN", version_args: &["--version"], login: "code-index login" }),
     auth: |_, _| Vec::new(),
     account: |host, _| host.to_owned(),
     refused: |_| false,
     git_helper: |_, _| None,
     server: Some(server),
     runs_cli: true,
+    key: None,
     run,
 };
 
