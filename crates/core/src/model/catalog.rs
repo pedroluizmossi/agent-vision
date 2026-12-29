@@ -193,6 +193,23 @@ pub struct TemplateInput {
     pub isolated: bool,
 }
 
+/// O que um projeto escolheu sobre os serviços (ADR 0082).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(deny_unknown_fields)]
+pub struct ServicePrefs {
+    /// Os serviços que aparecem no projeto, de qualquer projeto. `null`: todos.
+    pub shown: Option<Vec<Uuid>>,
+    /// As conversas do projeto cadastram serviços sem o clique do usuário.
+    pub create: bool,
+}
+
+impl Default for ServicePrefs {
+    fn default() -> Self {
+        Self { shown: None, create: true }
+    }
+}
+
 /// Configuração de execução de um projeto (a janela Serviços): um comando que o daemon roda num
 /// PTY, como dono do processo. Só a configuração fica no banco; o estado de execução é do daemon.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
@@ -205,6 +222,17 @@ pub struct ServiceConfig {
     pub input: ServiceInput,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+impl ServiceConfig {
+    /// A chave de uma execução: a do projeto é o id do serviço; a de uma tarefa, na worktree dela (ADR 0037), deriva do par.
+    pub fn run_id(service: Uuid, task: Option<Uuid>) -> Uuid {
+        match task {
+            None => service,
+            // Dois ids aleatórios misturados: não repete o id de um serviço nem o de outro par.
+            Some(task) => Uuid::from_u128(service.as_u128() ^ task.as_u128().rotate_left(17)),
+        }
+    }
 }
 
 /// O que o usuário edita num serviço. O projeto vem da rota e não muda depois.

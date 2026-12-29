@@ -138,6 +138,7 @@ import type {
   ProfileInfo,
   ServiceConfig,
   ServiceInput,
+  ServicePrefs,
   ServicePrepare,
   ServiceSuggestion,
   StackFramePattern,
@@ -437,6 +438,7 @@ export type {
   ProfileInfo,
   ServiceConfig,
   ServiceInput,
+  ServicePrefs,
   ServicePrepare,
   ServiceSuggestion,
   StackFramePattern,
@@ -723,6 +725,8 @@ export interface SystemInfo {
   agent_plan?: boolean;
   /** O daemon pede ao Codex o resumo do raciocínio (`AV_CODEX_REASONING_SUMMARY`). */
   codex_reasoning_summary?: boolean;
+  /** O daemon pede ao Claude Code o resumo do raciocínio (`AV_CLAUDE_THINKING_SUMMARY`). */
+  claude_thinking_summary?: boolean;
   /** As tarefas do usuário aprendem a deixar perguntas para ele (`AV_AGENT_QUESTIONS`). */
   agent_questions?: boolean;
   /** Os PRs e as issues entram sozinhos na conversa (`AV_CONVERSATION_LINKS`). */
@@ -2146,6 +2150,10 @@ export const api = {
   /** Muda o teto ou desliga (`null`) a delegação pelos terminais no projeto. */
   setTerminalDelegation: (project: string, autonomy: Autonomy | null) =>
     request<Record<string, Autonomy | null>>(`/hub/delegation/${project}`, { method: "PUT", body: JSON.stringify({ autonomy }) }),
+  /** Os serviços que cada projeto escolheu mostrar e se as conversas dele cadastram (ADR 0082). Sem escolha, não aparece. */
+  servicePrefs: () => request<Record<string, ServicePrefs>>("/hub/services"),
+  setServicePrefs: (project: string, prefs: ServicePrefs) =>
+    request<Record<string, ServicePrefs>>(`/hub/services/${project}`, { method: "PUT", body: JSON.stringify(prefs) }),
   /** Modelos que nenhuma tarefa nova pode pedir, por CLI (o daemon recusa no envio). */
   /** O nível padrão do assistente e o teto por hora (ADR 0039). Só o token mestre. */
   assistant: () => request<AssistantSettings>("/assistant"),

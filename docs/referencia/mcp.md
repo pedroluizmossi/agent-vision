@@ -221,21 +221,27 @@ Retira uma espera sua que não faz mais sentido.
 
 ## Serviços do projeto
 
-Os serviços que o usuário cadastrou no projeto da tarefa (janela Serviços do app; decisão 0032). O agent só opera os que existem: não cria, edita nem apaga um serviço, e propõe um com `service_propose`, que o usuário revisa e salva na conversa. Claude Code e Codex recebem as seis ferramentas pelo MCP do daemon; o Oh My Pi as alcança por `av_call`. As sessões do terminal (`av mcp`) também as recebem, para o projeto da pasta, e quem aprova cada chamada é a CLI do usuário.
+Os serviços cadastrados (janela Serviços do app; decisões 0032 e 0082). O projeto de um serviço é a pasta onde ele roda: a conversa opera os de qualquer projeto. O agent cadastra um novo com `service_add` e não edita nem apaga os que existem: a mudança ele propõe com `service_propose`, e o usuário revisa e salva. Claude Code e Codex recebem as ferramentas pelo MCP do daemon; o Oh My Pi as alcança por `av_call`. As sessões do terminal (`av mcp`) também as recebem, para o projeto da pasta, e quem aprova cada chamada é a CLI do usuário.
 
-- Tarefa só leitura e revisão recebem só `services`, `service_logs` e `service_propose`.
+- Tarefa só leitura e revisão não recebem `service_start`, `service_restart`, `service_stop` nem `service_add`.
+- **`service_add`** só vai para a conversa que fala com o usuário e para as sessões do terminal, e não para subtarefas, bots nem passos de workflow. Só vale num turno que o usuário pediu, pelo app, pela `av` ou pelo terminal: no que um agendamento, um plugin, um token de API ou um aviso automático abriu, ela recusa e pede `service_propose`. O usuário desliga o cadastro por projeto, na página dele.
+- **`project`** pode faltar: o nome vale no projeto da conversa e depois nos outros, se for de um só. O serviço de outro projeto roda na pasta dele, também quando quem chama está numa worktree.
+- `services` mostra os que o usuário escolheu para o projeto; `all` traz todos.
+- `service_watch` só vai para a conversa que fala com o usuário, e não para subtarefas nem sessões do terminal. O aviso segue as regras de `watch` (prazo, limite de esperas e de turnos seguidos).
 - **Tarefa isolada numa worktree aberta** opera a execução dela (decisão 0037): o mesmo serviço roda o código da worktree, com porta e pasta de dados que o daemon dá (as marcas `{port}` e `{data}` do cadastro), ao lado da execução do projeto, que ela não lista nem toca. A execução para quando a worktree é mesclada ou descartada.
-- `service_propose` só confere o rascunho pelas regras do cadastro e o devolve normalizado (`message`, `service`, `existing`, `notes`); nada é salvo nem executado.
+- `service_propose` só confere o rascunho pelas regras do cadastro e o devolve normalizado (`message`, `service`, `existing`, `env_kept`, `project`, `notes`); nada é salvo nem executado. Os valores das variáveis do cadastro não vão ao agent: `env_kept` traz só os nomes das que ficam como estão.
 - O log de `service_logs` passa pelo filtro de segredos antes de chegar ao agent.
 - O serviço que uma tarefa subiu para quando ela é encerrada ou apagada, a menos que o usuário o tenha iniciado ou reiniciado pelo app depois.
 
-> Os serviços do projeto são os servidores que o usuário cadastrou no agent-vision. Para subir um servidor de desenvolvimento, use `service_start` com um deles em vez de rodar o comando em segundo plano: o serviço fica de pé entre os turnos, com porta e log, e o usuário o vê no app. Leia o log com `service_logs`. Se o servidor que você precisa não está cadastrado, proponha com `service_propose`: o usuário revisa e salva o rascunho na conversa. Você não cadastra serviços. Numa worktree isolada, o serviço sobe com o código da sua worktree, numa porta própria: use o endereço que `service_start` devolve para conferir o que você mudou.
+> Os serviços são os servidores cadastrados no agent-vision, de todos os projetos: opere qualquer um daqui, com `project` se o nome se repetir. Para subir um servidor de desenvolvimento, use `service_start` com um deles em vez de rodar o comando em segundo plano: o serviço fica de pé entre os turnos, com porta e log, e o usuário o vê no app. Leia o log com `service_logs`. Se o usuário pedir para criar um serviço, cadastre com `service_add`; sem essa ferramenta, se ela recusar, ou para mudar um que existe, proponha com `service_propose`, que ele revisa e salva na conversa. Para saber se um serviço caiu sem consultar de tempos em tempos, use `service_watch` e encerre o turno. Numa worktree isolada, o serviço sobe com o código da sua worktree, numa porta própria: use o endereço que `service_start` devolve para conferir o que você mudou.
 
 ### `services`
 
-Lista os serviços do projeto (os servidores e processos que o usuário cadastrou no agent-vision para rodar, como `npm run dev`): nome, estado, porta, endereço, código de saída e quem iniciou.
+Lista os serviços cadastrados no agent-vision (servidores e processos para rodar, como `npm run dev`): nome, estado, porta, endereço, código de saída e quem iniciou. Os de outros projetos vêm depois, com `project`: dá para operar qualquer um daqui. Mostra os que o usuário escolheu para este projeto.
 
-Sem parâmetros.
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `all` | boolean | não | Todos, e não só os que o usuário escolheu para este projeto. |
 
 ### `service_logs`
 
@@ -244,6 +250,7 @@ O fim do log da execução atual de um serviço (ou da última), sem cores (cort
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|
 | `name` | string | sim | O nome do serviço, como `services` lista. |
+| `project` | string | não | O projeto do serviço: nome, id ou uma pasta dele. Sem ele, o desta conversa e depois os outros, se o nome for de um só. |
 | `lines` | number | não | Quantas linhas do fim (padrão 200, no máximo 1000). |
 
 ### `service_start`
@@ -253,6 +260,7 @@ Sobe um serviço do projeto. Se ele já está de pé, devolve o estado sem reini
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|
 | `name` | string | sim | O nome do serviço, como `services` lista. |
+| `project` | string | não | O projeto do serviço: nome, id ou uma pasta dele. Sem ele, o desta conversa e depois os outros, se o nome for de um só. |
 
 ### `service_restart`
 
@@ -261,6 +269,7 @@ Para e sobe de novo um serviço do projeto (com a preparação dele, se houver):
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|
 | `name` | string | sim | O nome do serviço, como `services` lista. |
+| `project` | string | não | O projeto do serviço: nome, id ou uma pasta dele. Sem ele, o desta conversa e depois os outros, se o nome for de um só. |
 
 ### `service_stop`
 
@@ -269,17 +278,44 @@ Para um serviço do projeto.
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|
 | `name` | string | sim | O nome do serviço, como `services` lista. |
+| `project` | string | não | O projeto do serviço: nome, id ou uma pasta dele. Sem ele, o desta conversa e depois os outros, se o nome for de um só. |
+
+### `service_watch`
+
+Pede para ser avisado se um serviço que está de pé cair (sair sem ninguém o parar). Depois encerre o turno: o agent-vision abre outro em você quando acontecer ou quando o prazo acabar. Parar ou reiniciar não é queda, e a espera segue. Cada pedido avisa uma vez só. `watch_list` mostra as esperas e `watch_cancel` retira uma.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `name` | string | sim | O nome do serviço, como `services` lista. |
+| `project` | string | não | O projeto do serviço: nome, id ou uma pasta dele. Sem ele, o desta conversa e depois os outros, se o nome for de um só. |
+| `timeout_minutes` | number | não | Prazo, em minutos (padrão 1440, um dia; máximo 10080, sete dias). |
+
+### `service_add`
+
+Cadastra um serviço novo e o mostra ao usuário na conversa. Nada é executado: suba com `service_start`. Use quando ele pedir para criar ou configurar um serviço. Leia antes o projeto para acertar o comando e a pasta, e não copie segredos: aponte o arquivo com `env_file`. Não muda nem apaga um serviço que já existe.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `name` | string | sim | O nome do serviço (até 60 caracteres), único no projeto. |
+| `command` | string | sim | O comando que sobe o servidor, como `pnpm dev`. |
+| `project` | string | não | O projeto em cuja pasta ele roda: nome, id ou uma pasta dele. Sem ele, o desta conversa. |
+| `cwd` | string | não | A pasta do serviço, relativa à do projeto (vazia é a raiz). |
+| `env` | array de string | não | Variáveis de ambiente, cada uma como `NOME=valor`. Segredo, não. |
+| `env_file` | string | não | Um arquivo `.env` do projeto, relativo à pasta dele. |
+| `health_url` | string | não | Endereço local que responde 2xx quando o serviço está pronto. |
+| `prepare` | string | não | Comando de preparação, que roda antes de cada start (como `pnpm install`), na raiz do projeto. |
 
 ### `service_propose`
 
-Propõe ao usuário um serviço para cadastrar (ou uma mudança num que já existe, pelo mesmo nome). Nada é salvo nem executado: o rascunho aparece na conversa, e o usuário revisa e salva. Use quando o servidor que você precisa não está em `services`. O comando roda pelo shell do usuário na pasta do serviço.
+Propõe ao usuário um serviço para cadastrar (ou uma mudança num que já existe, pelo mesmo nome). Nada é salvo nem executado: o rascunho aparece na conversa, e o usuário revisa e salva. Use para mudar um serviço, ou para sugerir um que ele não pediu. O comando roda pelo shell do usuário na pasta do serviço.
 
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|
 | `name` | string | sim | O nome do serviço (até 60 caracteres). O de um serviço existente propõe mudá-lo. |
 | `command` | string | sim | O comando que sobe o servidor, como `pnpm dev`. |
+| `project` | string | não | O projeto do serviço: nome, id ou uma pasta dele. Sem ele, o desta conversa. Obrigatório se o nome só existe em outro. |
 | `cwd` | string | não | A pasta do serviço, relativa à do projeto (vazia é a raiz). |
-| `env` | array de string | não | Variáveis de ambiente, cada uma como `NOME=valor`. |
+| `env` | array de string | não | Variáveis de ambiente, cada uma como `NOME=valor`. Num serviço existente, só as novas ou mudadas: as outras ficam. |
 | `env_file` | string | não | Um arquivo `.env` do projeto, relativo à pasta dele. |
 | `health_url` | string | não | Endereço local que responde 2xx quando o serviço está pronto. |
 | `prepare` | string | não | Comando de preparação, que roda antes de cada start (como `pnpm install`). |
@@ -484,6 +520,9 @@ Cadastra um serviço num projeto: um comando de shell que o usuário e os agents
 | `name` | string | sim | O nome do serviço. |
 | `command` | string | sim | O comando de shell. |
 | `cwd` | string | não | A pasta, relativa à do projeto (vazio é a raiz). |
+| `env_file` | string | não | Um arquivo `.env` do projeto, relativo à pasta dele. Não copie valores dele para cá. |
+| `prepare` | string | não | Comando de preparação, que roda antes de cada start (como `pnpm install`). |
+| `prepare_cwd` | string | não | A pasta da preparação, relativa à do projeto (vazio é a raiz). |
 | `health_url` | string | não | Endereço local que responde 2xx quando o serviço está pronto. |
 
 ### `worktree_merge`

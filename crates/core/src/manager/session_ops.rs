@@ -336,11 +336,16 @@ impl Manager {
     /// Abre uma tarefa com uma cópia da conversa de `id` e `prompt` como a mensagem seguinte. A original fica como está. As
     /// duas usam a mesma pasta. Termina mesmo se quem pediu desistir.
     pub async fn fork_task(&self, id: Uuid, prompt: String) -> Result<Task> {
-        let mgr = self.clone();
-        super::detached(async move { mgr.fork_now(id, prompt).await }).await
+        self.fork_task_with(id, prompt, false).await
     }
 
-    async fn fork_now(&self, id: Uuid, prompt: String) -> Result<Task> {
+    /// [`Manager::fork_task`]; `from_user`: o usuário escreveu a mensagem ([`Task::asked_by_user`]).
+    pub async fn fork_task_with(&self, id: Uuid, prompt: String, from_user: bool) -> Result<Task> {
+        let mgr = self.clone();
+        super::detached(async move { mgr.fork_now(id, prompt, from_user).await }).await
+    }
+
+    async fn fork_now(&self, id: Uuid, prompt: String, from_user: bool) -> Result<Task> {
         let task = off_runtime(|| self.get_task(id))?;
         self.need(&task, Feature::ForkConversation)?;
         if prompt.trim().is_empty() {
@@ -388,7 +393,7 @@ impl Manager {
         spec.criteria.clear();
         let mut meta = std::collections::BTreeMap::from([(FORK_META.to_owned(), id.to_string())]);
         meta.extend(task.meta.get_key_value(SPACE_META).map(|(key, space)| (key.clone(), space.clone())));
-        let options = SubmitOptions { meta, shared_dirs, fork: !copies, settled: true, ..Default::default() };
+        let options = SubmitOptions { meta, shared_dirs, fork: !copies, settled: true, from_user, ..Default::default() };
         off_runtime(|| self.submit_inner_with(spec, None, None, Some(session), options))
     }
 

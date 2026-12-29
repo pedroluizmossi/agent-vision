@@ -1,4 +1,4 @@
-# 0082. O navegador dos agents é uma webview da janela do app
+# 0083. O navegador dos agents é uma webview da janela do app
 
 - **Estado:** aceita e implementada (completa a [0074](0074-integracoes-locais-como-oficiais.md))
 - **Data:** 2026-12-29

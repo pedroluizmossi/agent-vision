@@ -77,9 +77,11 @@ impl Manager {
             omp_overlay: chosen.filter(|_| spec.agent == AgentKind::Omp).and_then(|tokens| self.omp_overlay(tokens)),
             compact_at: chosen,
             inherited_compaction: inherited,
-            reasoning_summary: spec.agent == AgentKind::Codex
-                && crate::adapters::codex_reasoning_summary()
-                && !crate::adapters::codex::chooses_summary(home.as_deref()),
+            reasoning_summary: match spec.agent {
+                AgentKind::Codex => crate::adapters::codex_reasoning_summary() && !crate::adapters::codex::chooses_summary(home.as_deref()),
+                AgentKind::ClaudeCode => crate::adapters::claude_thinking_summary(),
+                AgentKind::Omp | AgentKind::Agy => false,
+            },
         }
     }
 

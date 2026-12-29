@@ -2517,7 +2517,11 @@ export type QueuedMessage = { id: string, text: string, attachments?: Array<Atta
 /**
  * O esforço que vale desta mensagem em diante (vazio: o padrão do modelo). Sem ele, segue o da tarefa.
  */
-effort?: string, created_at: string, 
+effort?: string, 
+/**
+ * O usuário a escreveu. `false`: um plugin, um token de API ou o daemon ([`crate::model::Task::asked_by_user`]).
+ */
+from_user?: boolean, created_at: string, 
 /**
  * Ela podia sair já, mas este turno não a recebe (roda sem a sessão viva, ou ela pede outro processo da CLI): sai quando
  * ele acabar.
@@ -2812,6 +2816,19 @@ health_url?: string | null,
  * Ausente nas linhas gravadas antes dela existir.
  */
 prepare?: ServicePrepare | null, vault_env?: { [key in string]: string } | null, };
+
+/**
+ * O que um projeto escolheu sobre os serviços (ADR 0082).
+ */
+export type ServicePrefs = { 
+/**
+ * Os serviços que aparecem no projeto, de qualquer projeto. `null`: todos.
+ */
+shown: Array<string> | null, 
+/**
+ * As conversas do projeto cadastram serviços sem o clique do usuário.
+ */
+create: boolean, };
 
 /**
  * Comando de preparação de um serviço: roda antes do principal, no mesmo PTY e com o mesmo
@@ -3259,6 +3276,12 @@ commented_at?: string,
  * outro. Campo do usuário.
  */
 dismissed_plan?: string, 
+/**
+ * O usuário pediu o que o agent está respondendo, pelo app, pela `av` ou pelo terminal (ADR 0082). `false` no que um
+ * agendamento, um bot, um plugin, um token de API ou o próprio daemon abriu. Gravada no começo do turno e, no meio dele,
+ * só por [`crate::Store::update_task`]: a cópia de quem roda a tarefa não a muda.
+ */
+asked_by_user?: boolean, 
 /**
  * Origem quando o diretório de execução pertence a outra worktree.
  */
@@ -4176,13 +4199,21 @@ export type WaitReason = "schedule" | "dependency" | "slot" | "paused" | "subtas
 export type WarmOutcome = "opened" | "already_open" | "no_slot" | "busy" | "no_session" | "unsupported" | "failed";
 
 /**
- * Uma espera de uma conversa por uma tarefa ou um chat.
+ * Uma espera de uma conversa por uma tarefa, um chat ou a queda de um serviço.
  */
 export type Watch = { id: string, 
 /**
  * A conversa que pediu.
  */
-waiter: string, target: string, 
+waiter: string, 
+/**
+ * A tarefa; num serviço, a execução dele.
+ */
+target: string, 
+/**
+ * O alvo é a execução de um serviço.
+ */
+service: boolean, 
 /**
  * O nome do alvo quando a espera foi pedida: vale também depois de ele ser apagado.
  */
@@ -4197,18 +4228,22 @@ outcome: WatchOutcome | null, deadline: string, reason: string | null, created_a
  */
 export type WatchItem = { watch: string, target: string, title: string, outcome: WatchOutcome, 
 /**
- * O estado do alvo na hora do aviso. `null`: foi apagado.
+ * O alvo é a execução de um serviço. Os avisos gravados antes disso são de tarefas.
+ */
+service: boolean, 
+/**
+ * O estado do alvo na hora do aviso. `null`: foi apagado, ou é um serviço.
  */
 status: TaskStatus | null, 
 /**
- * O começo da resposta final do alvo.
+ * O começo da resposta final do alvo; num serviço, com que código ele saiu.
  */
 summary: string | null, };
 
 /**
  * O que encerrou uma espera.
  */
-export type WatchOutcome = "finished" | "failed" | "cancelled" | "question" | "deleted" | "expired";
+export type WatchOutcome = "finished" | "failed" | "cancelled" | "question" | "deleted" | "expired" | "exited";
 
 /**
  * Onde está uma espera.

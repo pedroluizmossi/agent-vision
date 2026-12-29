@@ -897,15 +897,22 @@ pub const WATCH_INSTRUCTIONS: &str = "Para continuar só depois que uma tarefa o
 `watch` com o id e encerre o turno: o agent-vision abre outro com o que aconteceu.";
 
 const SERVICE_NAME: Param = param("name", ParamKind::Text, true, "O nome do serviço, como `services` lista.");
+const SERVICE_PROJECT: Param = param(
+    "project",
+    ParamKind::Text,
+    false,
+    "O projeto do serviço: nome, id ou uma pasta dele. Sem ele, o desta conversa e depois os outros, se o nome for de um só.",
+);
 
 /// Ferramentas dos serviços do projeto (ADR 0032). Ficam fora de `TOOLS` porque o estado de execução é do daemon,
 /// que as oferece por uma fonte própria; a tabela é a fonte única do JSON Schema e da referência.
 pub const SERVICE_TOOLS: &[Tool] = &[
     Tool {
         name: "services",
-        doc: "Lista os serviços do projeto (os servidores e processos que o usuário cadastrou no agent-vision para \
-              rodar, como `npm run dev`): nome, estado, porta, endereço, código de saída e quem iniciou.",
-        params: &[],
+        doc: "Lista os serviços cadastrados no agent-vision (servidores e processos para rodar, como `npm run dev`): nome, \
+              estado, porta, endereço, código de saída e quem iniciou. Os de outros projetos vêm depois, com `project`: dá \
+              para operar qualquer um daqui. Mostra os que o usuário escolheu para este projeto.",
+        params: &[param("all", ParamKind::Flag, false, "Todos, e não só os que o usuário escolheu para este projeto.")],
     },
     Tool {
         name: "service_logs",
@@ -913,6 +920,7 @@ pub const SERVICE_TOOLS: &[Tool] = &[
               Use para ver se ele subiu, o erro de compilação ou o stack trace.",
         params: &[
             SERVICE_NAME,
+            SERVICE_PROJECT,
             param("lines", ParamKind::Number, false, "Quantas linhas do fim (padrão 200, no máximo 1000)."),
         ],
     },
@@ -920,25 +928,58 @@ pub const SERVICE_TOOLS: &[Tool] = &[
         name: "service_start",
         doc: "Sobe um serviço do projeto. Se ele já está de pé, devolve o estado sem reiniciar. O serviço fica de pé \
               entre os turnos e as conversas; quando a conversa que o subiu é encerrada, o agent-vision o para.",
-        params: &[SERVICE_NAME],
+        params: &[SERVICE_NAME, SERVICE_PROJECT],
     },
     Tool {
         name: "service_restart",
         doc: "Para e sobe de novo um serviço do projeto (com a preparação dele, se houver): use depois de mudar o \
               código que ele roda.",
-        params: &[SERVICE_NAME],
+        params: &[SERVICE_NAME, SERVICE_PROJECT],
     },
-    Tool { name: "service_stop", doc: "Para um serviço do projeto.", params: &[SERVICE_NAME] },
+    Tool { name: "service_stop", doc: "Para um serviço do projeto.", params: &[SERVICE_NAME, SERVICE_PROJECT] },
+    Tool {
+        name: "service_watch",
+        doc: "Pede para ser avisado se um serviço que está de pé cair (sair sem ninguém o parar). Depois encerre o turno: o \
+              agent-vision abre outro em você quando acontecer ou quando o prazo acabar. Parar ou reiniciar não é queda, e a \
+              espera segue. Cada pedido avisa uma vez só. `watch_list` mostra as esperas e `watch_cancel` retira uma.",
+        params: &[
+            SERVICE_NAME,
+            SERVICE_PROJECT,
+            param("timeout_minutes", ParamKind::Number, false, "Prazo, em minutos (padrão 1440, um dia; máximo 10080, sete dias)."),
+        ],
+    },
+    Tool {
+        name: "service_add",
+        doc: "Cadastra um serviço novo e o mostra ao usuário na conversa. Nada é executado: suba com `service_start`. Use quando \
+              ele pedir para criar ou configurar um serviço. Leia antes o projeto para acertar o comando e a pasta, e não \
+              copie segredos: aponte o arquivo com `env_file`. Não muda nem apaga um serviço que já existe.",
+        params: &[
+            param("name", ParamKind::Text, true, "O nome do serviço (até 60 caracteres), único no projeto."),
+            param("command", ParamKind::Text, true, "O comando que sobe o servidor, como `pnpm dev`."),
+            param("project", ParamKind::Text, false, "O projeto em cuja pasta ele roda: nome, id ou uma pasta dele. Sem ele, o desta conversa."),
+            param("cwd", ParamKind::Text, false, "A pasta do serviço, relativa à do projeto (vazia é a raiz)."),
+            param("env", ParamKind::TextList, false, "Variáveis de ambiente, cada uma como `NOME=valor`. Segredo, não."),
+            param("env_file", ParamKind::Text, false, "Um arquivo `.env` do projeto, relativo à pasta dele."),
+            param("health_url", ParamKind::Text, false, "Endereço local que responde 2xx quando o serviço está pronto."),
+            param("prepare", ParamKind::Text, false, "Comando de preparação, que roda antes de cada start (como `pnpm install`), na raiz do projeto."),
+        ],
+    },
     Tool {
         name: "service_propose",
         doc: "Propõe ao usuário um serviço para cadastrar (ou uma mudança num que já existe, pelo mesmo nome). Nada é \
-              salvo nem executado: o rascunho aparece na conversa, e o usuário revisa e salva. Use quando o servidor \
-              que você precisa não está em `services`. O comando roda pelo shell do usuário na pasta do serviço.",
+              salvo nem executado: o rascunho aparece na conversa, e o usuário revisa e salva. Use para mudar um serviço, \
+              ou para sugerir um que ele não pediu. O comando roda pelo shell do usuário na pasta do serviço.",
         params: &[
             param("name", ParamKind::Text, true, "O nome do serviço (até 60 caracteres). O de um serviço existente propõe mudá-lo."),
             param("command", ParamKind::Text, true, "O comando que sobe o servidor, como `pnpm dev`."),
+            param(
+                "project",
+                ParamKind::Text,
+                false,
+                "O projeto do serviço: nome, id ou uma pasta dele. Sem ele, o desta conversa. Obrigatório se o nome só existe em outro.",
+            ),
             param("cwd", ParamKind::Text, false, "A pasta do serviço, relativa à do projeto (vazia é a raiz)."),
-            param("env", ParamKind::TextList, false, "Variáveis de ambiente, cada uma como `NOME=valor`."),
+            param("env", ParamKind::TextList, false, "Variáveis de ambiente, cada uma como `NOME=valor`. Num serviço existente, só as novas ou mudadas: as outras ficam."),
             param("env_file", ParamKind::Text, false, "Um arquivo `.env` do projeto, relativo à pasta dele."),
             param("health_url", ParamKind::Text, false, "Endereço local que responde 2xx quando o serviço está pronto."),
             param("prepare", ParamKind::Text, false, "Comando de preparação, que roda antes de cada start (como `pnpm install`)."),
@@ -951,11 +992,12 @@ pub const SERVICE_TOOLS: &[Tool] = &[
 pub const SERVICE_CONTROL: [&str; 3] = ["service_start", "service_restart", "service_stop"];
 
 /// Orientação que o servidor MCP entrega junto com [`SERVICE_TOOLS`].
-pub const SERVICE_INSTRUCTIONS: &str = "Os serviços do projeto são os servidores que o usuário cadastrou no \
-agent-vision. Para subir um servidor de desenvolvimento, use `service_start` com um deles em vez de rodar o comando \
+pub const SERVICE_INSTRUCTIONS: &str = "Os serviços são os servidores cadastrados no agent-vision, de todos os \
+projetos: opere qualquer um daqui, com `project` se o nome se repetir. Para subir um servidor de desenvolvimento, use `service_start` com um deles em vez de rodar o comando \
 em segundo plano: o serviço fica de pé entre os turnos, com porta e log, e o usuário o vê no app. Leia o log com \
-`service_logs`. Se o servidor que você precisa não está cadastrado, proponha com `service_propose`: o usuário revisa \
-e salva o rascunho na conversa. Você não cadastra serviços. Numa worktree isolada, o serviço sobe com o código da sua \
+`service_logs`. Se o usuário pedir para criar um serviço, cadastre com `service_add`; sem essa ferramenta, se ela recusar, ou para mudar \
+um que existe, proponha com `service_propose`, que ele revisa e salva na conversa. Para saber se um serviço caiu sem consultar de tempos em \
+tempos, use `service_watch` e encerre o turno. Numa worktree isolada, o serviço sobe com o código da sua \
 worktree, numa porta própria: use o endereço que `service_start` devolve para conferir o que você mudou.";
 
 /// Orientação que o servidor MCP entrega a uma subtarefa junto com [`NOTIFY_PARENT`].
@@ -1044,7 +1086,7 @@ pub async fn question(mgr: &Manager, caller: Uuid, tool: &str, args: &Value) -> 
 }
 
 fn watch_json(watch: &Watch) -> Value {
-    json!({ "id": watch.id, "target": watch.target, "title": watch.title, "state": watch.state, "outcome": watch.outcome, "deadline": watch.deadline })
+    json!({ "id": watch.id, "target": watch.target, "service": watch.service, "title": watch.title, "state": watch.state, "outcome": watch.outcome, "deadline": watch.deadline })
 }
 
 /// Executa uma de [`WATCH_TOOLS`] em nome da tarefa `caller`.
@@ -1351,18 +1393,28 @@ mod tests {
         }
         out.push_str(
             "## Serviços do projeto\n\n\
-             Os serviços que o usuário cadastrou no projeto da tarefa (janela Serviços do app; decisão 0032). O agent \
-             só opera os que existem: não cria, edita nem apaga um serviço, e propõe um com `service_propose`, que o \
-             usuário revisa e salva na conversa. Claude Code e Codex recebem as seis \
+             Os serviços cadastrados (janela Serviços do app; decisões 0032 e 0082). O projeto de um serviço é a pasta onde \
+             ele roda: a conversa opera os de qualquer projeto. O agent cadastra um novo com `service_add` e não edita nem \
+             apaga os que existem: a mudança ele propõe com `service_propose`, e o usuário revisa e salva. Claude Code e Codex recebem as \
              ferramentas pelo MCP do daemon; o Oh My Pi as alcança por `av_call`. As sessões do terminal (`av mcp`) também as recebem, \
              para o projeto da pasta, e quem aprova cada chamada é a CLI do usuário.\n\n\
-             - Tarefa só leitura e revisão recebem só `services`, `service_logs` e `service_propose`.\n\
+             - Tarefa só leitura e revisão não recebem `service_start`, `service_restart`, `service_stop` nem `service_add`.\n\
+             - **`service_add`** só vai para a conversa que fala com o usuário e para as sessões do terminal, e não para \
+             subtarefas, bots nem passos de workflow. Só vale num turno que o usuário pediu, pelo app, pela `av` ou pelo terminal: \
+             no que um agendamento, um plugin, um token de API ou um aviso automático abriu, ela recusa e pede `service_propose`. \
+             O usuário desliga o cadastro por projeto, na página dele.\n\
+             - **`project`** pode faltar: o nome vale no projeto da conversa e depois nos outros, se for de um só. O serviço \
+             de outro projeto roda na pasta dele, também quando quem chama está numa worktree.\n\
+             - `services` mostra os que o usuário escolheu para o projeto; `all` traz todos.\n\
+             - `service_watch` só vai para a conversa que fala com o usuário, e não para subtarefas nem sessões do terminal. \
+             O aviso segue as regras de `watch` (prazo, limite de esperas e de turnos seguidos).\n\
              - **Tarefa isolada numa worktree aberta** opera a execução dela (decisão 0037): o mesmo serviço roda o código \
              da worktree, com porta e pasta de dados que o daemon dá (as marcas `{port}` e `{data}` do cadastro), ao lado \
              da execução do projeto, que ela não lista nem toca. A execução para quando a worktree é mesclada ou \
              descartada.\n\
              - `service_propose` só confere o rascunho pelas regras do cadastro e o devolve normalizado (`message`, \
-             `service`, `existing`, `notes`); nada é salvo nem executado.\n\
+             `service`, `existing`, `env_kept`, `project`, `notes`); nada é salvo nem executado. Os valores das variáveis do \
+             cadastro não vão ao agent: `env_kept` traz só os nomes das que ficam como estão.\n\
              - O log de `service_logs` passa pelo filtro de segredos antes de chegar ao agent.\n\
              - O serviço que uma tarefa subiu para quando ela é encerrada ou apagada, a menos que o usuário o tenha \
              iniciado ou reiniciado pelo app depois.\n\n",

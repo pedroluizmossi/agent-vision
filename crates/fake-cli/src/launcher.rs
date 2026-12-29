@@ -12,7 +12,7 @@ fn in_path(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&path).map(|dir| dir.join(name)).find(|p| p.is_file())
 }
 
-fn sh() -> PathBuf {
+pub fn sh() -> PathBuf {
     if let Some(sh) = std::env::var_os("FAKE_CLI_SH").filter(|v| !v.is_empty()) {
         return sh.into();
     }

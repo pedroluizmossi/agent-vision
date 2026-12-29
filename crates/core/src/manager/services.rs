@@ -74,6 +74,7 @@ impl Manager {
         if !self.inner.store.delete_service(id)? {
             return Err(ManagerError::ServiceNotFound(id));
         }
+        self.service_deleted(id);
         self.publish(BusMessage::ServicesChanged);
         Ok(())
     }

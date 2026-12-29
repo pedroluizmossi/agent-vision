@@ -1685,6 +1685,9 @@ impl Runner {
         let uuid = Uuid::new_v4().to_string();
         let thread_id = handle.thread_id();
         let line = off_runtime(|| adapters::live::turn_message(spec.agent, &fit.spec, &fit.turn, &uuid, thread_id.as_deref(), &handle.commands()));
+        if !item.from_user && !off_runtime(|| self.mgr.set_asked_by_user(self.task.id, false)) {
+            return None;
+        }
         fit.controls.into_iter().for_each(|control| handle.adopt(control));
         if !handle.write(line) {
             return None;
@@ -1772,7 +1775,9 @@ impl Runner {
         let steers = (only.is_some() || lt.resting) && adapters::live::send_now(spec.agent) == SendNow::Steer;
         let turn_id = handle.turn_id();
         let sent_turn = std::cell::RefCell::new(None);
-        let send = |_: &QueuedMessage| {
+        // Depois de um `result`, a mensagem abre uma resposta nova; no meio de uma, ela só pode tirar a marca do usuário.
+        let fresh = only.is_none() && !lt.resting && lt.entering.is_empty();
+        let send = |item: &QueuedMessage| {
             let Some(Fit { spec, turn, controls }) = fitted.take() else { return false };
             let line = if steers {
                 adapters::live::steer_message(spec.agent, &turn, &uuid, thread_id.as_deref(), turn_id.as_deref())
@@ -1780,6 +1785,9 @@ impl Runner {
                 Some(adapters::live::turn_message(spec.agent, &spec, &turn, &uuid, thread_id.as_deref(), &handle.commands()))
             };
             let Some(line) = line else { return false };
+            if !item.from_user && !self.mgr.set_asked_by_user(id, false) {
+                return false;
+            }
             controls.into_iter().for_each(|control| handle.adopt(control));
             sent_turn.replace(Some(turn));
             handle.write(line)
@@ -1789,6 +1797,9 @@ impl Runner {
             off_runtime(|| self.mgr.waits_turn_end(id, unfit));
         }
         let item = item?;
+        if fresh && item.from_user {
+            off_runtime(|| self.mgr.set_asked_by_user(id, true));
+        }
         let effort = effort_of(&item);
         if let Some(turn) = sent_turn.take().filter(|_| steers) {
             lt.steer = Some(Steer { uuid: uuid.clone(), turn, accepted: None });

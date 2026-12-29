@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { useUserSettings } from "@/lib/settings-context";
 import { count } from "@/lib/format";
+import { useProjects } from "@/lib/daemon";
 import { DetailGroup } from "./DetailGroup";
 import { ExternalLinkIcon, ServerIcon } from "lucide-react";
 import type { Service } from "@/api";
@@ -23,6 +24,7 @@ import {
   usePendingServiceActions,
   usePendingTaskServiceActions,
   useServiceAction,
+  useServicePrefs,
   useServices,
   useTaskServiceAction,
   useTaskServices,
@@ -38,7 +40,15 @@ function openServices(id?: string) {
 
 export function ChatServers({ projectId, taskId, worktreeOpen = false }: { projectId: string; taskId?: string; worktreeOpen?: boolean }) {
   const { t } = useTranslation();
-  const services = (useServices().data ?? []).filter((service) => service.project_id === projectId);
+  // O que o projeto escolheu mostrar, de qualquer projeto (ADR 0082); sem escolha, todos, com os dele primeiro.
+  const chosen = useServicePrefs(projectId).prefs?.shown;
+  const projects = useProjects().data ?? [];
+  const all = useServices().data ?? [];
+  const services = all
+    .filter((service) => !chosen || chosen.includes(service.id))
+    .sort((a, b) => Number(b.project_id === projectId) - Number(a.project_id === projectId));
+  // A escolha é da lista do projeto: a versão da tarefa é o trabalho dela, e aparece mesmo com os serviços dele escondidos.
+  const own = all.some((service) => service.project_id === projectId);
   const { detailStopped, detailActiveFirst } = useUserSettings();
   const active = services.filter(s => hasProcess(s.status));
   const visible = !detailStopped ? active : detailActiveFirst ? [...active, ...services.filter(s => !hasProcess(s.status))] : services;
@@ -48,7 +58,7 @@ export function ChatServers({ projectId, taskId, worktreeOpen = false }: { proje
   return (
     <DetailGroup id="servers" label={t("chat.servers")} icon={ServerIcon}
       summary={t("details.active", { active: count(active.length), total: count(services.length) })}>
-      {taskId && worktreeOpen && services.length > 0 && <TaskServers taskId={taskId} />}
+      {taskId && worktreeOpen && own && <TaskServers taskId={taskId} />}
       {services.length === 0 ? (
         <div className="flex flex-col items-start gap-1">
           <p className="text-muted-fg text-xs">{t("chat.noServers")}</p>
@@ -60,6 +70,7 @@ export function ChatServers({ projectId, taskId, worktreeOpen = false }: { proje
             <ServerRow
               key={service.id}
               service={service}
+              from={service.project_id === projectId ? undefined : projects.find((p) => p.id === service.project_id)?.name}
               mine={taskId != null && service.started_by === taskId}
               busy={pending[service.id] !== undefined}
               onAction={(kind) => action.mutate({ id: service.id, action: kind })}
@@ -103,8 +114,10 @@ function TaskServers({ taskId }: { taskId: string }) {
   );
 }
 
-function ServerRow({ service, mine, busy, onAction, inWorktree = false }: {
+function ServerRow({ service, from, mine, busy, onAction, inWorktree = false }: {
   service: Service;
+  /** O projeto do serviço, quando não é o da conversa. */
+  from?: string;
   mine: boolean;
   busy: boolean;
   onAction: (action: ServiceAction) => void;
@@ -127,6 +140,7 @@ function ServerRow({ service, mine, busy, onAction, inWorktree = false }: {
         <span className="flex max-w-full min-w-0 items-center gap-2">
           <span aria-hidden className={cx("size-2 shrink-0 rounded-pill", SERVICE_DOT[service.status])} />
           <span className="truncate font-medium">{name}</span>
+          {from && <span className="text-muted-fg truncate text-xs">{from}</span>}
         </span>
         <span className={mine || inWorktree || service.status === "exited" ? "text-muted-fg max-w-full truncate ps-4 text-xs" : "sr-only"}>
           {[t(`services.status.${service.status}`), ...(mine ? [t("chat.startedHere")] : [])].join(" · ")}

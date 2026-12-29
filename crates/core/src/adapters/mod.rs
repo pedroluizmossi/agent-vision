@@ -66,6 +66,13 @@ pub fn codex_reasoning_summary() -> bool {
     *ON.get_or_init(|| std::env::var("AV_CODEX_REASONING_SUMMARY").map_or(true, |v| v.trim() != "0"))
 }
 
+/// Se o daemon pede ao Claude Code o resumo do raciocínio (`--thinking-display summarized`): sem o pedido, a CLI manda o bloco
+/// vazio (conferido com a 2.1.358). `AV_CLAUDE_THINKING_SUMMARY=0` desliga.
+pub fn claude_thinking_summary() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("AV_CLAUDE_THINKING_SUMMARY").map_or(true, |v| v.trim() != "0"))
+}
+
 /// Se as tarefas do usuário aprendem a perguntar a ele ([`USER_GUIDE`]). `AV_AGENT_QUESTIONS=0` desliga.
 pub fn agent_questions() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -79,7 +86,7 @@ pub fn panel_fixes() -> u32 {
 }
 
 /// O que o daemon ajusta no processo da CLI além do que a tarefa pede: o prazo do cache de prompt (ADR 0028), o limite de
-/// compactação (ADR 0075) e o resumo do raciocínio do Codex. Vai na invocação, que a sessão viva compara: mudar um deles reabre o processo no turno seguinte.
+/// compactação (ADR 0075) e o resumo do raciocínio (Codex e Claude Code). Vai na invocação, que a sessão viva compara: mudar um deles reabre o processo no turno seguinte.
 #[derive(Debug, Clone, Default)]
 pub struct Tuning {
     pub cache_ttl: Option<crate::model::CacheTtl>,
@@ -89,7 +96,7 @@ pub struct Tuning {
     pub omp_overlay: Option<PathBuf>,
     /// O que a CLI tem configurado, para o limite em uso.
     pub inherited_compaction: Vec<compaction::InheritedLimit>,
-    /// Pede ao Codex o resumo do raciocínio ([`codex_reasoning_summary`]).
+    /// Pede o resumo do raciocínio ([`codex_reasoning_summary`], [`claude_thinking_summary`]).
     pub reasoning_summary: bool,
 }
 
@@ -116,6 +123,9 @@ impl Tuning {
             let at = if inv.args.get(1).is_some_and(|a| a == "resume") { 2 } else { 1 };
             inv.args.splice(at..at, compact.into_iter().chain(summary).flat_map(|value| ["-c".to_owned(), value]));
             return inv;
+        }
+        if agent == AgentKind::ClaudeCode && self.reasoning_summary {
+            inv.args.extend(["--thinking-display", "summarized"].map(String::from));
         }
         let Some(tokens) = self.compact_at else { return inv };
         match agent {

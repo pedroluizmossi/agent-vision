@@ -309,17 +309,51 @@ Esse filtro não cobre valores transformados nem arquivos de log que o próprio 
 
 ## Pelo agent
 
-As tarefas e conversas do projeto alcançam os serviços pelas ferramentas `services`, `service_logs`,
-`service_start`, `service_restart` e `service_stop` do MCP do daemon ([referência](../referencia/mcp.md#serviços-do-projeto),
-decisão [0032](../contribuir/decisoes/0032-servicos-e-segundo-plano-na-conversa.md)), e as sessões do terminal pelo
-`av mcp`. O agent só opera o que está cadastrado aqui, pelo nome; não cria nem edita serviço. Para um servidor que
-falta, ele propõe um rascunho com `service_propose`: a conversa mostra o serviço proposto com **Revisar e salvar**,
-que abre o diálogo preenchido, e quem salva é você (no nome de um serviço existente, **Revisar a mudança**). O cartão
-também aparece na [sessão local](app/sessoes.md) em que uma sessão do terminal propôs, com o projeto da pasta dela.
-Uma sessão aberta antes de o daemon ganhar a ferramenta só a recebe ao reconectar o MCP (`/mcp` no Claude Code). Uma
-tarefa só leitura ou uma revisão só lista, lê o log e propõe. Uma tarefa isolada numa worktree aberta opera a
-[execução dela](#na-worktree-de-uma-tarefa), não a do projeto. O log que o agent lê passa pelo filtro de segredos. A conversa mostra os serviços do projeto no painel
-de [detalhes](app/chat.md#detalhes-da-conversa).
+As tarefas e conversas alcançam os serviços pelas ferramentas `services`, `service_logs`, `service_start`,
+`service_restart` e `service_stop` do MCP do daemon ([referência](../referencia/mcp.md#serviços-do-projeto),
+decisões [0032](../contribuir/decisoes/0032-servicos-e-segundo-plano-na-conversa.md) e
+[0082](../contribuir/decisoes/0082-servicos-de-qualquer-lugar.md)), e as sessões do terminal pelo `av mcp`. Uma tarefa só leitura ou
+uma revisão só lista, lê o log e propõe. Uma tarefa isolada numa worktree aberta opera a
+[execução dela](#na-worktree-de-uma-tarefa), não a do projeto. O log que o agent lê passa pelo filtro de segredos. A conversa mostra os
+serviços no painel de [detalhes](app/chat.md#detalhes-da-conversa).
+
+### De qualquer projeto
+
+O projeto de um serviço é a pasta onde ele roda. De qualquer conversa, peça pelo nome: "suba o `digital-arq`". O agent procura no projeto da
+conversa e depois nos outros; se dois projetos têm um serviço com esse nome, ele diz qual. Os que usam
+[credenciais do cofre](#credenciais-do-cofre) continuam só com você.
+
+### Criar pela conversa
+
+Peça, por exemplo, "cadastre um serviço para subir a API com o `.env.local`". O agent lê o projeto, cadastra com `service_add`, e a conversa
+mostra num cartão tudo o que vai rodar (a preparação, o comando, a pasta e as variáveis), com **Abrir em Serviços**. Nada roda até você ou ele subir. O projeto de destino precisa estar
+cadastrado, e pode não ser o da conversa.
+
+O agent não muda nem apaga um serviço que existe: ele propõe com `service_propose`, e o cartão traz **Revisar a mudança**, que abre o diálogo
+preenchido para você salvar. Ele também só propõe quando não foi você quem pediu o que ele está respondendo: numa tarefa agendada, de um
+plugin ou de um token de API, ou depois de um aviso automático ou do resultado de uma subtarefa. Mande uma mensagem na conversa, e a
+resposta a ela pode cadastrar. Ele vê só os nomes das variáveis já cadastradas, nunca os valores: as que ele não muda ficam como estão. Se o
+serviço é de outro projeto, ele precisa dizer qual, para o rascunho não virar um serviço novo no lugar errado. Subtarefas, revisões e bots também só propõem. Para as conversas de um projeto só proporem, desligue
+**Deixar as conversas cadastrarem serviços**, na página dele. O cartão também aparece na [sessão local](app/sessoes.md) em que uma
+sessão do terminal cadastrou ou propôs. Uma sessão aberta antes de o daemon ganhar uma ferramenta só a recebe ao reconectar o MCP
+(`/mcp` no Claude Code).
+
+### Escolher o que aparece
+
+Com muitos serviços, escolha quais aparecem em cada projeto: na janela Serviços, com o projeto ou uma conversa dele na tela, o botão da lista
+com marcas abre a escolha, que também fica na página do projeto, em **Serviços**. Dá para marcar os de outros projetos. A escolha fica
+salva no daemon e vale para a janela, para os servidores da conversa e para o que o agent lista. **Mostrar todos** a desfaz. Sem
+escolha, aparecem os de todos os projetos, também com um espaço de trabalho escolhido.
+
+Ela só organiza: um serviço fora da lista continua subindo pelo nome. O que a conversa cadastra entra na escolha do projeto dela.
+
+### Aviso de queda
+
+Peça à conversa para avisar se um serviço cair. Ela chama `service_watch` e encerra o turno; se o serviço sair sem ninguém o parar, o
+agent-vision abre outro turno com o código de saída, e o agent lê o log e continua. Parar ou reiniciar não conta como queda. Cada
+pedido avisa uma vez, com prazo padrão de um dia e máximo de sete. Enquanto espera, a conversa mostra **Esperando um aviso**, com o
+botão de cancelar. As regras são as das [esperas por outra conversa](orquestracao.md#esperar-algo-que-não-foi-delegado)
+(decisão [0082](../contribuir/decisoes/0082-servicos-de-qualquer-lugar.md)).
 
 ## No app
 
@@ -329,7 +363,7 @@ faixa.
 ### Vários de uma vez
 
 **Subir todos** e **Parar todos**, no topo da janela, agem em todos os serviços da lista. Com um
-[espaço de trabalho](app/README.md#espaços-de-trabalho) escolhido, a lista traz só os serviços dos projetos dele:
+[espaço de trabalho](app/README.md#espaços-de-trabalho) escolhido, fora da tela de um projeto ou conversa, a lista traz só os serviços dos projetos dele:
 junte o front e o back num espaço e suba os dois com um clique. Se um falhar, os outros continuam, e o erro fica
 no serviço que falhou.
 

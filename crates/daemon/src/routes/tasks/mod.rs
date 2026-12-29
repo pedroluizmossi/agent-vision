@@ -247,7 +247,7 @@ async fn create_task(
     if let Some((key, value)) = origin_meta(&caller) {
         meta.insert(key, value);
     }
-    let options = SubmitOptions { meta, client_ref, attachments, work_id, ..SubmitOptions::default() };
+    let options = SubmitOptions { meta, client_ref, attachments, work_id, from_user: caller.is_master(), ..SubmitOptions::default() };
     let (task, created) = super::off_runtime(move || s.manager.submit_with(spec, options)).await??;
     let status = if created { StatusCode::CREATED } else { StatusCode::OK };
     Ok((status, Json(task)).into_response())

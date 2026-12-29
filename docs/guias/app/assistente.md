@@ -173,7 +173,7 @@ Um bot chamado "assistente" vem antes: aí `@assistente` pede ao bot.
 | `task_message`, `task_cancel` | Manda mensagem a uma tarefa, ou a interrompe | conforme o nível nas tarefas que ele delegou; nas outras, só com o seu clique |
 | `workspace_create` | Cria um espaço de trabalho com os projetos dados | conforme o nível |
 | `preset_create` | Cria um agent (preset), com `read_only` ou `full` | conforme o nível |
-| `service_create` | Cadastra um serviço (um comando de shell) num projeto | só com o seu clique |
+| `service_create` | Cadastra um serviço (um comando de shell) num projeto, com o arquivo `.env` e a preparação, se houver | só com o seu clique |
 | `worktree_merge`, `worktree_discard` | Mescla ou joga fora o trabalho de uma tarefa isolada | só com o seu clique |
 | `pull_publish` | Abre ou atualiza o pull request de uma tarefa isolada, com título e descrição no modelo do projeto | conforme o nível nas tarefas que ele delegou, se o [plugin permite](#pull-requests); nas outras, só com o seu clique |
 | `task_delete`, `project_remove` | Apaga uma tarefa, ou tira um projeto do cadastro | só com o seu clique |

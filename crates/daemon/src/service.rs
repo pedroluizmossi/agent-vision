@@ -105,13 +105,9 @@ pub const DEFAULT_STOP_SECS: u64 = 10;
 /// Teto padrão de execuções de tarefas de pé ao mesmo tempo (`AV_TASK_SERVICES_MAX`).
 pub const DEFAULT_TASK_MAX: usize = 8;
 
-/// A chave de uma execução: a do projeto é o id do serviço; a de uma tarefa deriva do serviço e da tarefa.
+/// A chave de uma execução ([`ServiceConfig::run_id`]).
 pub fn run_id(service: Uuid, task: Option<Uuid>) -> Uuid {
-    match task {
-        None => service,
-        // Dois ids aleatórios misturados: não repete o id de um serviço nem o de outro par.
-        Some(task) => Uuid::from_u128(service.as_u128() ^ task.as_u128().rotate_left(17)),
-    }
+    ServiceConfig::run_id(service, task)
 }
 
 /// A tarefa para a qual um serviço sobe, na worktree dela.
@@ -865,6 +861,10 @@ impl Services {
                 // As transições (para plugins e bots) são as do serviço do projeto; a execução de uma tarefa não as dispara.
                 if task.is_none() {
                     manager.service_transition(project_id, service_id, if stopped { "stopped" } else { "exited" }, Some(code));
+                }
+                // Quem pediu `service_watch` espera pela execução (a do projeto ou a da tarefa); preparar à parte não é queda.
+                if !stopped && mode == Mode::Full {
+                    manager.service_fell(key, code);
                 }
                 manager.notify_services_changed();
             }

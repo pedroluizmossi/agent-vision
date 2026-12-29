@@ -621,7 +621,7 @@ impl Manager {
     /// Só tira o diretório da lista; as tarefas dele continuam guardadas.
     /// Remove o projeto e os serviços dele (o daemon para os que estiverem rodando).
     pub fn remove_project(&self, id: Uuid) -> Result<()> {
-        let had_services = !self.inner.store.list_services(Some(id))?.is_empty();
+        let services = self.inner.store.list_services(Some(id))?;
         if !self.inner.store.delete_project(id)? {
             return Err(ManagerError::ProjectNotFound(id));
         }
@@ -630,7 +630,10 @@ impl Manager {
         self.drop_from_bots(None, Some(id));
         self.drop_from_schedules(super::schedules::DeletedTarget::Project(id));
         self.publish(BusMessage::ProjectsChanged);
-        if had_services {
+        if !services.is_empty() {
+            for service in &services {
+                self.service_deleted(service.id);
+            }
             self.publish(BusMessage::ServicesChanged);
         }
         Ok(())

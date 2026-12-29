@@ -11,7 +11,7 @@ import { ServiceProposal } from "@/components/ServiceProposal";
 import i18n from "@/lib/i18n";
 import { useDaemonSync } from "@/lib/daemon";
 import {
-  SERVICES_KEY, serviceControls, useCreateService, useDeleteService, useServiceAction, useServices,
+  SERVICES_KEY, serviceControls, useCreateService, useDeleteService, useServiceAction, useServicePrefs, useServices,
   useServiceSuggestions, useUpdateService,
 } from "@/lib/services";
 import { resetSidebarState } from "@/lib/sidebar-state";
@@ -67,6 +67,7 @@ beforeEach(() => {
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "serviceSuggestions").mockResolvedValue([]);
   vi.spyOn(api, "serviceProfiles").mockResolvedValue([]);
+  vi.spyOn(api, "servicePrefs").mockResolvedValue({});
   vi.spyOn(api, "system").mockResolvedValue({ shell: "/bin/bash", shell_kind: "posix" } as SystemInfo);
   vi.spyOn(api, "resourceUsage").mockResolvedValue({ daemon: { rss_bytes: null, cpu_percent: null }, services: {}, sampled_at: "" });
 });
@@ -77,11 +78,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderApp() {
+function renderApp(route = "/") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/"] }))} />
+      <RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [route] }))} />
     </QueryClientProvider>,
   );
   return client;
@@ -168,6 +169,25 @@ test("a execução atualiza o estado e só o aviso de fim da preparação relê 
   await waitFor(() => expect(result.current.first.data).toEqual([suggestion]));
   expect(result.current.second.data).toEqual([]);
   expect(vi.mocked(api.serviceSuggestions).mock.calls).toEqual([["p1"]]);
+});
+
+test("o aviso de serviços relê a escolha do projeto, que o agent também muda ao cadastrar", async () => {
+  const read = vi.spyOn(api, "servicePrefs").mockResolvedValue({ p1: { shown: ["s1"], create: true } });
+  let socket: { onmessage?: (msg: { data: string }) => void };
+  vi.stubGlobal("WebSocket", class {
+    constructor() { socket = this; }
+    onmessage?: (msg: { data: string }) => void;
+    close() {}
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const { result } = renderHook(() => {
+    useDaemonSync();
+    return useServicePrefs("p1");
+  }, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  await waitFor(() => expect(result.current.prefs?.shown).toEqual(["s1"]));
+  read.mockResolvedValue({ p1: { shown: ["s1", "s2"], create: true } });
+  act(() => socket.onmessage?.({ data: JSON.stringify({ kind: "services_changed" }) }));
+  await waitFor(() => expect(result.current.prefs?.shown).toEqual(["s1", "s2"]));
 });
 
 test("sem serviços, a janela chama para criar o primeiro", async () => {
@@ -1035,7 +1055,7 @@ test("o serviço proposto só fica Cadastrado quando o que o agent propôs está
   const show = (draft: Partial<ServiceInput>) => (
     <QueryClientProvider client={client}>
       <RouterContextProvider router={router}>
-        <ServiceProposal cwd={project.path} proposal={{ service: { ...base, ...draft }, existing: true, notes: null }} />
+        <ServiceProposal cwd={project.path} proposal={{ service: { ...base, ...draft }, existing: true, created: false, project: null, envKept: [], notes: null }} />
       </RouterContextProvider>
     </QueryClientProvider>
   );
@@ -1054,4 +1074,39 @@ test("o serviço proposto só fica Cadastrado quando o que o agent propôs está
     expect(screen.queryByText("Cadastrado"), JSON.stringify(change)).toBeNull();
     expect(screen.getByRole("button", { name: "Revisar a mudança" })).toBeTruthy();
   }
+});
+
+test("na tela de um projeto sem escolha, o espaço de trabalho não esconde os serviços dos outros", async () => {
+  const id = "22222222-2222-4222-8222-222222222222";
+  localStorage.setItem("av.sidebar", JSON.stringify({ scope: `workspace:${id}` }));
+  resetSidebarState();
+  vi.spyOn(api, "workspaces").mockResolvedValue([{ id, name: "Loja", instructions: "", defaults: {}, connections: [], skills: [],
+    shared_folders: false, paused: false, projects: ["p1"], primary_for: [], revision: 1 }]);
+  vi.spyOn(api, "projects").mockResolvedValue([project, { ...project, id: "p2", name: "api", path: "/projetos/api" }]);
+  vi.spyOn(api, "services").mockResolvedValue([service({ id: "s2", project_id: "p2", name: "Rest" })]);
+  renderApp("/projects/p1");
+  const view = await panel();
+  expect(await view.findByRole("navigation", { name: "Serviços por projeto" })).toBeTruthy();
+  expect(view.getAllByText("Rest").length).toBeGreaterThan(0);
+  localStorage.clear();
+  resetSidebarState();
+});
+
+test("na tela de um projeto, a janela mostra os serviços escolhidos para ele, de qualquer projeto", async () => {
+  vi.spyOn(api, "projects").mockResolvedValue([project, { ...project, id: "p2", name: "api", path: "/projetos/api" }]);
+  vi.spyOn(api, "services").mockResolvedValue([service({}), service({ id: "s2", project_id: "p2", name: "Rest" })]);
+  vi.spyOn(api, "servicePrefs").mockResolvedValue({ p1: { shown: ["s2"], create: true } });
+  const set = vi.spyOn(api, "setServicePrefs").mockImplementation(async (id, prefs) => ({ [id]: prefs }));
+  renderApp("/projects/p1");
+  const view = await panel();
+  const choose = await view.findByRole("button", { name: "Escolher os serviços de loja" });
+  await waitFor(() => expect(choose.textContent).toContain("1 de 2"));
+  const list = within(view.getByRole("navigation", { name: "Serviços por projeto" }));
+  expect(list.queryByText("API")).toBeNull();
+  expect(list.getByText("Rest")).toBeTruthy();
+  fireEvent.click(choose);
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.click(await dialog.findByRole("checkbox", { name: "API loja" }));
+  await waitFor(() => expect(set).toHaveBeenLastCalledWith("p1", { shown: ["s2", "s1"], create: true }));
+  expect(await list.findByText("API")).toBeTruthy();
 });

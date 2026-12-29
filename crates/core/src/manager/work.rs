@@ -686,7 +686,7 @@ impl Manager {
             child.spec.prompt, &child.id.simple().to_string()[..8],
         );
         self.check_tree_tasks(self.tree(caller)?.iter().filter(|t| t.parent_id.is_some()), "na árvore")?;
-        let again = self.retry_inner(child.id, false, std::collections::BTreeMap::new(), Some(prompt), true)?;
+        let again = self.retry_inner(child.id, false, std::collections::BTreeMap::new(), Some(prompt), true, false)?;
         drop(claim);
         // O vínculo da nova tentativa limpa a nota: o motivo da devolução volta para ela.
         self.inner.store.write_work(|conn| {

@@ -120,6 +120,7 @@ quando acontecer ([ADR 0079](../contribuir/decisoes/0079-esperas-por-tarefas-de-
 - **O que dá para acompanhar:** as tarefas e os chats do mesmo projeto, dos projetos do [espaço de
   trabalho](app/README.md#conversa-no-espaço) cujas pastas a conversa recebeu e da própria árvore. A conversa do
   [assistente](app/assistente.md) acompanha qualquer projeto. Um id fora disso é recusado como um que não existe.
+- **Serviços:** a queda de um serviço se espera com [`service_watch`](servicos.md#aviso-de-queda), com as mesmas regras.
 - **Quem pode esperar:** a conversa que fala com você. Subtarefas, revisões e passos de workflow não recebem as ferramentas,
   porque o resultado deles já saiu no fim do turno.
 - **A conversa continua concluída** enquanto espera. O quadro **Esperando outra conversa**, na conversa, mostra cada espera com o

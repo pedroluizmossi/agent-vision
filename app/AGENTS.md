@@ -54,7 +54,7 @@ Interface web/desktop em React + Vite + TanStack Query/Router + `@ui-sdk/react` 
 
 `main.rs` usa um daemon já rodando ou sobe o embutido (o `serve` do `av-daemon` numa task do runtime do
 Tauri, no Linux e no Windows) e o desliga no `RunEvent::Exit`, que para os serviços e as CLIs pela árvore de
-processos. `browser.rs` (ADR 0082) põe as abas do Navegador na janela como webviews filhas e as entrega ao plugin: **uma aba é um site, e nenhum
+processos. `browser.rs` (ADR 0083) põe as abas do Navegador na janela como webviews filhas e as entrega ao plugin: **uma aba é um site, e nenhum
 comando novo pode atendê-la** (o `only_ui` no `main.rs` e a capacidade por webview cuidam disso). `startup.rs` confere o display X11 antes do Tauri e conta por que o app não abriu. `links.rs`
 (`open_url`) abre só `https://` (e `http://` em host local).
 

@@ -137,6 +137,7 @@ mod task_data;
 mod tasks;
 mod terminal;
 mod vault;
+mod service_prefs;
 mod watches;
 pub use watches::{Watching, title as watch_title};
 mod work;
@@ -671,6 +672,9 @@ pub struct SubmitOptions {
     pub settled: bool,
     /// Com uma sessão a retomar, continua uma cópia dela (`Manager::fork_task`).
     pub fork: bool,
+    /// O usuário pediu, com o token mestre ([`crate::model::Task::asked_by_user`]). O padrão é não: uma origem nova já nasce sem o
+    /// que só o pedido dele libera.
+    pub from_user: bool,
     /// As pastas extras, no lugar das que o cadastro daria: só do reenvio e do ramo de uma conversa no espaço, que levam as
     /// da tarefa original (`Manager::space_dirs`), nunca as do pedido.
     pub shared_dirs: Option<Vec<String>>,

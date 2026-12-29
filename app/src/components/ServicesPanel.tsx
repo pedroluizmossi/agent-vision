@@ -11,6 +11,7 @@ import {
   EllipsisVerticalIcon,
   ExternalLinkIcon,
   FoldersIcon,
+  ListChecksIcon,
   ListCollapseIcon,
   MinusIcon,
   PanelLeftCloseIcon,
@@ -24,6 +25,7 @@ import {
 } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Menu, MenuContextTrigger, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { toast } from "@ui-sdk/react/toast";
 import { Toggle } from "@ui-sdk/react/toggle";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
@@ -44,6 +46,7 @@ import { useProjects, useTask } from "@/lib/daemon";
 import { taskName } from "@/lib/task-name";
 import { elapsed } from "@/lib/format";
 import { firstProject, type FolderSection } from "@/lib/project-tree";
+import { useScreenProject } from "@/lib/screen-project";
 import { useScope } from "@/lib/workspaces";
 import {
   SELECTED_SERVICE_KEY,
@@ -61,7 +64,9 @@ import {
   useServiceProfiles,
   useServiceSuggestions,
   useResourceUsage,
+  useServicePrefs,
   useServices,
+  useSetServicePrefs,
   usageParts,
   type ServiceAction,
 } from "@/lib/services";
@@ -69,6 +74,7 @@ import { toolWindows, useLayout } from "@/lib/tool-windows";
 import { TerminalSearch } from "./TerminalSearch";
 import { ServiceDialog, suggestionInput } from "./ServiceDialog";
 import { useProjectSections } from "./ProjectSelect";
+import { ServicePicker } from "./ServicePicker";
 import { SuggestionDetail, SuggestionList } from "./ServiceSuggestionPane";
 import { ThemedTerminalScreen, type OutputTransform, type TerminalLink } from "./TerminalView";
 import { ToolWindowMenu, useToolWindow } from "./workbench/ToolWindowMenu";
@@ -147,8 +153,15 @@ export function ServicesPanel() {
   const [dialog, setDialog] = useState<DialogState>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  // Com um espaço de trabalho escolhido, só os serviços dos projetos dele; o escolhido (pelo mural) fica à vista.
-  const list = (services.data ?? []).filter((s) => scope.includes(s.project_id) || s.id === selectedId);
+  // Na tela de um projeto (ou de uma conversa dele), o que ele escolheu mostrar, de qualquer projeto (ADR 0082); sem escolha,
+  // todos. Nas outras telas, com um espaço de trabalho, só os dos projetos dele. O escolhido (pelo mural) fica à vista.
+  const screen = useScreenProject(allProjects);
+  const { prefs } = useServicePrefs(screen?.id);
+  const setPrefs = useSetServicePrefs();
+  const chosen = prefs?.shown ?? null;
+  const all = services.data ?? [];
+  const inView = (s: Service) => (chosen ? chosen.includes(s.id) : !!screen || scope.includes(s.project_id));
+  const list = all.filter((s) => inView(s) || s.id === selectedId);
   const showUsage = useUserSettings().serviceUsage;
   const usage = useResourceUsage(showUsage && list.some((s) => hasProcess(s.status))).data;
   const byId = new Map(list.map((service) => [service.id, service]));
@@ -182,7 +195,7 @@ export function ServicesPanel() {
     setErrors(({ [service.id]: _, ...rest }) => rest);
     launch(service.id, action);
   };
-  const ready = (action: ServiceAction) => list.filter((s) => scope.includes(s.project_id) && canRunService(s, action, !!pending[s.id]));
+  const ready = (action: ServiceAction) => list.filter((s) => inView(s) && canRunService(s, action, !!pending[s.id]));
   const startable = ready("start");
   const stoppable = ready("stop");
   const performAll = (action: ServiceAction, targets: Service[]) => {
@@ -220,6 +233,13 @@ export function ServicesPanel() {
     if (services.isSuccess && empty && !reviewing && first && suggestProject) showReview({ projectId: suggestProject, suggestion: first });
   }, [services.isSuccess, empty, reviewing, first, suggestProject, showReview]);
   const create = useCreateService();
+  // O que nasce com a janela filtrada entra na escolha: senão, sumiria ao salvar.
+  const show = (id: string) => {
+    if (screen && prefs?.shown && !prefs.shown.includes(id)) {
+      setPrefs.mutate({ project: screen.id, prefs: { ...prefs, shown: [...prefs.shown, id] } });
+    }
+    select(id);
+  };
   const createSuggested = async (start: boolean) => {
     if (!review || create.isPending) return;
     const input = suggestionInput(review.suggestion);
@@ -228,7 +248,7 @@ export function ServicesPanel() {
     setCreateError(null);
     try {
       const { id } = await create.mutateAsync({ projectId: review.projectId, input });
-      select(id);
+      show(id);
       if (start) launch(id, "start");
     } catch (e) {
       setCreateError(e instanceof Error ? e.message : String(e));
@@ -287,6 +307,19 @@ export function ServicesPanel() {
         <ServerIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
         <h2 className="truncate px-1 text-sm font-medium">{t("services.title")}</h2>
         <div className="ms-auto flex shrink-0 items-center gap-1">
+          {screen && all.length > 0 && (
+            <Popover>
+              <PopoverTrigger aria-label={t("services.choose", { name: screen.name })} title={t("services.choose", { name: screen.name })}
+                className={cx(ghost, "inline-flex items-center gap-1 text-xs", chosen && "text-fg")}>
+                <ListChecksIcon aria-hidden className="size-4" />
+                {chosen && <span>{t("services.chosen", { shown: all.filter(inView).length, total: all.length })}</span>}
+              </PopoverTrigger>
+              <PopoverContent className="w-80">
+                <PopoverTitle className="text-sm font-medium">{t("servicePicker.title", { name: screen.name })}</PopoverTitle>
+                <ServicePicker project={screen} onHide={(id) => id === selectedId && setSelectedId(null)} />
+              </PopoverContent>
+            </Popover>
+          )}
           <Button
             aria-label={t("services.new")}
             title={t("services.new")}
@@ -395,7 +428,7 @@ export function ServicesPanel() {
             />
           ) : empty ? (
             <div className="flex flex-col items-start gap-3 p-4">
-              <p className="text-muted-fg max-w-3xl text-sm">{t("services.empty")}</p>
+              <p className="text-muted-fg max-w-3xl text-sm">{chosen && screen && all.length > 0 ? t("services.noneShown", { name: screen.name }) : t("services.empty")}</p>
               {/* Enquanto procura, sem botão: ele trocaria de lugar quando a primeira sugestão abrisse. */}
               {!searching && (
                 <Button onClick={() => openNew(suggestProject)} className="bg-primary text-primary-fg border-primary">
@@ -422,7 +455,7 @@ export function ServicesPanel() {
           projects={projects}
           projectId={dialog.projectId}
           suggestion={dialog.suggestion}
-          onSaved={(saved) => select(saved.id)}
+          onSaved={(saved) => show(saved.id)}
         />
       )}
     </section>

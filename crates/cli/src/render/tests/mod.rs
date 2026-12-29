@@ -146,6 +146,7 @@ fn task(n: u128, parent: Option<u128>, status: TaskStatus, cost: Option<f64>, pr
         closed_at: None,
         commented_at: None,
         dismissed_plan: None,
+        asked_by_user: false,
         terminal: None,
     }
 }

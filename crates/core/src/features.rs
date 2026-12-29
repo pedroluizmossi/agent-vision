@@ -201,8 +201,8 @@ pub fn support(agent: AgentKind, feature: Feature) -> Answer {
 fn claude(feature: Feature) -> Answer {
     use Support::*;
     match feature {
+        Feature::PartialThinking => answer(Native, "Só o resumo, que o daemon pede à CLI. Conferido com a 2.1.358."),
         Feature::PartialAnswer
-        | Feature::PartialThinking
         | Feature::ToolStart
         | Feature::SendNow
         | Feature::StopCommand

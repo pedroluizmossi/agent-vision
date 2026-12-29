@@ -16,6 +16,11 @@
 
 use std::path::{Path, PathBuf};
 
+/// Do lançador, a biblioteca só usa a busca do `sh`.
+#[cfg(windows)]
+#[allow(dead_code)]
+mod launcher;
+
 /// Grava o programa falso `path` com o corpo `body` (sh POSIX, sem a linha `#!`) e devolve o que abrir.
 pub fn sh(path: &Path, body: &str) -> PathBuf {
     #[cfg(unix)]
@@ -26,6 +31,7 @@ pub fn sh(path: &Path, body: &str) -> PathBuf {
     }
     #[cfg(windows)]
     {
+        keep_shared_memory();
         replace(&with_suffix(path, ".sh"), &format!("#!/bin/sh\n{ARGS}{body}\n"), None);
         let exe = program(path);
         if !exe.exists() {
@@ -35,6 +41,30 @@ pub fn sh(path: &Path, body: &str) -> PathBuf {
         }
         exe
     }
+}
+
+/// Mantém um `sh` do Git aberto até o processo dos testes sair.
+///
+/// Os programas do MSYS dividem uma memória, criada pelo primeiro que abre e desfeita quando o último sai. Se o que a
+/// inicializa morre no meio (um teste que acaba logo encerra a CLI dele), os que abrem junto esperam 15 s pela trava
+/// (`SPINLOCK_WAIT`, no `spinlock.h` do Cygwin), mais do que o prazo dos testes. Com um já aberto, ela fica pronta.
+#[cfg(windows)]
+fn keep_shared_memory() {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Child, Command, Stdio};
+    static KEEPER: std::sync::OnceLock<Option<Child>> = std::sync::OnceLock::new();
+    KEEPER.get_or_init(|| {
+        // O `cat` sai no fim da entrada, que fecha quando este processo acaba. Sem o `sh`, o erro sai em quem o abrir.
+        let mut keeper = Command::new(launcher::sh())
+            .args(["-c", "echo pronto; exec cat"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        BufReader::new(keeper.stdout.as_mut()?).read_line(&mut String::new()).ok()?;
+        Some(keeper)
+    });
 }
 
 /// O que se abre para o programa gravado em `path` por [`sh`]: `path` no Unix, `path.exe` no Windows. Para
@@ -138,5 +168,37 @@ mod tests {
         let bin = sh(&dir.join("cli"), "exit 0");
         assert_eq!(std::process::Command::new(&bin).status().unwrap().code(), Some(0));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// O `sh` de verdade: o `bin\sh.exe` do Git é só um atalho que o abre, e matar o atalho não o mata.
+    #[cfg(windows)]
+    fn real_sh() -> PathBuf {
+        let sh = launcher::sh();
+        let real = sh.parent().and_then(Path::parent).map(|root| root.join("usr").join("bin").join("sh.exe"));
+        real.filter(|path| path.is_file()).unwrap_or(sh)
+    }
+
+    /// Abre três `sh` juntos e mata o primeiro em vários pontos da abertura. Juntos, porque a memória dividida só sobrevive
+    /// ao morto se outro já a abriu. Sem o [`keep_shared_memory`], os outros esperam 15 s e saem com erro.
+    #[cfg(windows)]
+    #[test]
+    fn matar_o_sh_na_abertura_nao_trava_os_outros() {
+        use std::time::{Duration, Instant};
+        keep_shared_memory();
+        let program = real_sh();
+        let sh = || std::process::Command::new(&program).args(["-c", "exit 0"]).spawn().unwrap();
+        for round in 0..100 {
+            let started = Instant::now();
+            let mut killed = sh();
+            let others = [sh(), sh()];
+            std::thread::sleep(Duration::from_micros(200 * round));
+            let _ = killed.kill();
+            let _ = killed.wait();
+            for mut other in others {
+                let status = other.wait().unwrap();
+                assert!(status.success(), "rodada {round}: {status} em {:?}", started.elapsed());
+            }
+            assert!(started.elapsed() < Duration::from_secs(5), "rodada {round}: {:?}", started.elapsed());
+        }
     }
 }

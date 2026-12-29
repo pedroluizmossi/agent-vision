@@ -43,6 +43,9 @@ struct UserFields {
     commented_at: Option<DateTime<Utc>>,
     #[serde(default)]
     dismissed_plan: Option<String>,
+    /// Não é escrita pelo usuário, mas também só muda fora da cópia de quem roda a tarefa.
+    #[serde(default)]
+    asked_by_user: bool,
     #[serde(default)]
     closed_at: Option<DateTime<Utc>>,
     /// O estado gravado: não é do usuário, só diz se a tarefa voltou a trabalhar.
@@ -81,6 +84,7 @@ pub(super) fn keep_user_fields(conn: &Connection, task: &mut Task) -> anyhow::Re
         task.spec.related = user.related;
         task.commented_at = user.commented_at;
         task.dismissed_plan = user.dismissed_plan;
+        task.asked_by_user = user.asked_by_user;
         let before = user.status.unwrap_or(task.status);
         task.closed_at = user.closed_at.filter(|_| Task::keeps_closed(before, task.status));
     }

@@ -298,3 +298,64 @@ test("a falha de um chat e a revisão do que ele delegou também esperam você",
   fireEvent.click(screen.getByRole("button", { name: "Abrir chat que falhou" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/chat/${failed.id}`));
 });
+
+const reviewed = (n: number, title: string, extra: Partial<Task> = {}): Task => ({
+  ...base, id: `${String(n).padStart(8, "0")}-0000-0000-0000-000000000000`, title, status: "review", asking: false, summary: null,
+  worktree: { repo: "/dev/loja", name: `w${n}`, path: `/w/${n}`, dir: `/w/${n}`, branch: `av/${n}`, base: "abc", commit: null, state: "active" },
+  finished_at: new Date(Date.now() - n * 60_000).toISOString(), ...extra,
+});
+
+test("as revisões do mesmo lote ficam num grupo, com o estado do merge, e saem juntas", async () => {
+  tasks = [...Array.from({ length: 6 }, (_, i) => reviewed(i + 1, `Melhoria no parque: parte ${i + 1}`)), reviewed(9, "tarefa avulsa")];
+  const check = { paths: ["a"], files: 1, additions: 12, deletions: 3, target_branch: "main", conflicts: [], local_changes: [] };
+  const checks = vi.spyOn(api, "worktreeChecks").mockResolvedValue([
+    { task_id: tasks[0]!.id, repo: "/dev/loja", check, error: null },
+    { task_id: tasks[1]!.id, repo: "/dev/loja", check: { ...check, conflicts: ["a"] }, error: null },
+  ]);
+  renderAt();
+  await screen.findByRole("button", { name: "7 aguardando você" });
+  // A conferência lê cada worktree: fechada, a caixa não a pede.
+  expect(checks).not.toHaveBeenCalled();
+  await openInbox("7 aguardando você");
+  const batch = await screen.findByRole("button", { name: /6 tarefas/, expanded: false });
+  await within(batch).findByText("1 não pode ser mesclada");
+  expect(within(batch).getByText("6 tarefas")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Abrir tarefa avulsa" })).toBeTruthy();
+
+  fireEvent.click(batch);
+  const ready = await row("Melhoria no parque: parte 1");
+  // O grupo já diz o começo do título.
+  expect(ready.getByText("parte 1")).toBeTruthy();
+  expect(ready.getByText("+12")).toBeTruthy();
+  expect((await row("Melhoria no parque: parte 2")).getByText("Conflito com main")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Dispensar as 6 de Melhoria no parque" }));
+  await screen.findByRole("button", { name: "1 aguardando você" });
+  fireEvent.click(screen.getByRole("button", { name: "Mostrar 6 dispensados" }));
+  await screen.findByRole("button", { name: "7 aguardando você" });
+});
+
+test("a falha mostra o motivo e reenvia dali, e a que já foi reenviada não aparece", async () => {
+  const failed: Task = { ...base, status: "failed", asking: false, summary: "cota esgotada\nmais detalhes" };
+  tasks = [failed, { ...failed, id: "99999999-2222-3333-4444-555555555555", prompt: "falha antiga" },
+    { ...failed, id: "aaaaaaaa-2222-3333-4444-555555555555", status: "completed", retry_of: "99999999-2222-3333-4444-555555555555" }];
+  const retry = vi.spyOn(api, "retry").mockResolvedValue({ ...failed, id: "bbbbbbbb-2222-3333-4444-555555555555", status: "queued", summary: null, retry_of: failed.id });
+  renderAt();
+  await openInbox("1 aguardando você");
+  const item = await row("migrar o banco");
+  expect(item.getByText("cota esgotada")).toBeTruthy();
+  fireEvent.click(item.getByRole("button", { name: "Reenviar migrar o banco" }));
+  await waitFor(() => expect(retry).toHaveBeenCalledWith(failed.id));
+  await screen.findByText("Nada aguardando sua ação agora.");
+});
+
+test("dispensar tudo vale para as revisões e nunca leva uma pergunta junto", async () => {
+  tasks = [base, reviewed(1, "uma"), reviewed(2, "outra")];
+  vi.spyOn(api, "worktreeChecks").mockResolvedValue([]);
+  renderAt();
+  await openInbox("3 aguardando você");
+  fireEvent.click(await screen.findByRole("button", { name: "Dispensar tudo em Para revisar" }));
+  await screen.findByRole("button", { name: "1 aguardando você" });
+  expect(screen.getByRole("button", { name: "Abrir migrar o banco" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Dispensar tudo/ })).toBeNull();
+});

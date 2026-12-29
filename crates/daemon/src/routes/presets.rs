@@ -75,7 +75,7 @@ async fn run_template(
             .unwrap_or_default(),
     };
     // Plugin: o teto vale para a tarefa que o modelo monta, e ela leva a marca de origem.
-    let options = av_core::SubmitOptions { meta: origin_meta(&caller).into_iter().collect(), ..Default::default() };
+    let options = av_core::SubmitOptions { meta: origin_meta(&caller).into_iter().collect(), from_user: caller.is_master(), ..Default::default() };
     let mut denied = None;
     let result = s.manager.run_template_with(id, body.project_id, &body.vars, options, |spec| {
         denied = plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd);
