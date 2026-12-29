@@ -1506,7 +1506,6 @@ impl Hosts {
     /// Lê um recurso `ui://` de um plugin (`resources/read`), suportando texto inline ou arquivo relativo dentro da
     /// pasta do plugin (`file`, sem symlink fora, até 16 MiB) para bundles maiores que 1 MiB.
     pub(crate) async fn read_ui_resource(self: &Arc<Self>, id: &str, uri: &str) -> Result<Value, (StatusCode, String)> {
-        const MAX_UI_BYTES: usize = 16 * 1024 * 1024;
         if !super::panels::valid_ui_uri(uri) {
             return Err((StatusCode::BAD_REQUEST, "URI ui:// inválida".into()));
         }
@@ -1530,39 +1529,16 @@ impl Hosts {
             return Err((StatusCode::BAD_GATEWAY, "tipo de recurso ui:// não suportado".into()));
         }
         if let Some(html) = item["text"].as_str() {
-            if html.len() > MAX_UI_BYTES {
+            if html.len() > super::panels::MAX_UI_BYTES {
                 return Err((StatusCode::PAYLOAD_TOO_LARGE, "recurso ui:// passou do limite".into()));
             }
             return Ok(json!({ "uri": uri, "mimeType": "text/html;profile=mcp-app", "html": html }));
         }
         if let Some(rel) = item["file"].as_str() {
             let rel = rel.to_owned();
-            let html = tokio::task::spawn_blocking(move || -> Result<String, (StatusCode, String)> {
-                let rel_path = std::path::Path::new(&rel);
-                if rel_path.is_absolute()
-                    || rel.is_empty()
-                    || rel.contains("..")
-                    || rel_path.components().any(|c| !matches!(c, std::path::Component::Normal(_)))
-                {
-                    return Err((StatusCode::BAD_GATEWAY, "caminho de arquivo ui:// inválido".into()));
-                }
-                let base = std::fs::canonicalize(&plugin_dir)
-                    .map_err(|_| (StatusCode::BAD_GATEWAY, "pasta do plugin indisponível".into()))?;
-                let target = std::fs::canonicalize(base.join(rel_path))
-                    .map_err(|_| (StatusCode::NOT_FOUND, "arquivo de UI não encontrado".into()))?;
-                if !target.starts_with(&base) || !target.is_file() {
-                    return Err((StatusCode::FORBIDDEN, "arquivo de UI fora da pasta do plugin".into()));
-                }
-                let meta = std::fs::metadata(&target)
-                    .map_err(|_| (StatusCode::BAD_GATEWAY, "não foi possível ler o arquivo de UI".into()))?;
-                if meta.len() > MAX_UI_BYTES as u64 {
-                    return Err((StatusCode::PAYLOAD_TOO_LARGE, "arquivo de UI passou do limite de 16 MiB".into()));
-                }
-                std::fs::read_to_string(&target)
-                    .map_err(|_| (StatusCode::BAD_GATEWAY, "arquivo de UI não é UTF-8 válido".into()))
-            })
-            .await
-            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "falha ao ler arquivo de UI".into()))??;
+            let html = tokio::task::spawn_blocking(move || read_ui_file(&plugin_dir, &rel))
+                .await
+                .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "falha ao ler arquivo de UI".into()))??;
             return Ok(json!({ "uri": uri, "mimeType": "text/html;profile=mcp-app", "html": html }));
         }
         Err((StatusCode::BAD_GATEWAY, "recurso ui:// sem conteúdo HTML".into()))
@@ -1980,6 +1956,25 @@ impl Handler for PluginHandler {
             other => self.log.host(&format!("notificação desconhecida ignorada: {}", super::logs_safe(other))),
         }
     }
+}
+
+/// O arquivo de interface que um plugin indicou em `resources/read` (`file`): um caminho relativo, dentro da pasta dele mesmo
+/// depois de resolver os links, e até [`super::panels::MAX_UI_BYTES`].
+fn read_ui_file(plugin_dir: &Path, rel: &str) -> Result<String, (StatusCode, String)> {
+    let rel_path = Path::new(rel);
+    if rel.is_empty() || rel_path.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+        return Err((StatusCode::BAD_GATEWAY, "caminho de arquivo ui:// inválido".into()));
+    }
+    let base = std::fs::canonicalize(plugin_dir).map_err(|_| (StatusCode::BAD_GATEWAY, "pasta do plugin indisponível".into()))?;
+    let target = std::fs::canonicalize(base.join(rel_path)).map_err(|_| (StatusCode::NOT_FOUND, "arquivo de UI não encontrado".into()))?;
+    if !target.starts_with(&base) || !target.is_file() {
+        return Err((StatusCode::FORBIDDEN, "arquivo de UI fora da pasta do plugin".into()));
+    }
+    let meta = std::fs::metadata(&target).map_err(|_| (StatusCode::BAD_GATEWAY, "não foi possível ler o arquivo de UI".into()))?;
+    if meta.len() > super::panels::MAX_UI_BYTES as u64 {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "arquivo de UI passou do limite de 16 MiB".into()));
+    }
+    std::fs::read_to_string(&target).map_err(|_| (StatusCode::BAD_GATEWAY, "arquivo de UI não é UTF-8 válido".into()))
 }
 
 #[cfg(test)]

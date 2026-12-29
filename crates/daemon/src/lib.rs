@@ -488,7 +488,7 @@ struct AppState {
     allowed_origins: std::sync::Arc<Vec<String>>,
     check_host: bool,
     addr: std::net::SocketAddr,
-    /// Token mestre: o `guard` exige em toda rota, menos `/api/health`, `/api/preview-frame` e o MCP (que tem token por tarefa).
+    /// Token mestre: o `guard` exige em toda rota, menos `/api/health`, `/api/preview-frame`, `/api/mcp-app-frame` e o MCP (que tem token por tarefa).
     token: std::sync::Arc<str>,
     /// Último uso de cada token com escopo, para gravar `last_used_at` no máximo uma vez por minuto.
     api_token_uses: std::sync::Arc<routes::tokens::Uses>,
@@ -733,7 +733,7 @@ async fn version_header(mut resp: Response) -> Response {
 /// - `Host` local (bloqueia DNS rebinding) quando ouvindo em loopback;
 /// - `Origin` ausente (CLI) ou numa lista conhecida (bloqueia sites quaisquer no navegador);
 /// - credencial (`Authorization: Bearer`, ou o subprotocolo `av.token.<token>` num pedido de
-///   WebSocket) em toda rota, menos `GET /api/health` e `GET /api/preview-frame`: o token mestre ([`scopes::Caller::Master`]) ou
+///   WebSocket) em toda rota, menos `GET /api/health`, `GET /api/preview-frame` e `GET /api/mcp-app-frame`: o token mestre ([`scopes::Caller::Master`]) ou
 ///   um token com escopo ([`scopes::Caller::External`]), que vira a extensão [`scopes::Caller`] do
 ///   pedido para [`scopes::enforce`] conferir a rota; em `/mcp/{task}`, só o token daquela tarefa, e
 ///   os outros são recusados ali.

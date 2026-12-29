@@ -118,6 +118,13 @@ nem outra, a ferramenta conta como escrita e fica de fora. Quem aplica é o daem
 catálogo da tarefa não é chamada nem pelo nome. No terminal não há esse filtro: na sua sessão, quem aprova
 cada ferramenta é a própria CLI.
 
+### Interfaces do servidor
+
+Um servidor que segue a extensão MCP Apps (`io.modelcontextprotocol/ui`) pode devolver uma interface junto com a ferramenta. O
+agent-vision anuncia o suporte ao conectar, e a interface aparece na conversa da tarefa
+([Interfaces de ferramentas](app/tarefa.md#interfaces-de-ferramentas)). Ela só chama as ferramentas liberadas naquela conexão, menos as
+que o servidor reservou ao modelo.
+
 ## Skills
 
 A biblioteca fica na pasta `skills` ao lado do banco (`AV_SKILLS_DIR`), uma subpasta por skill com o

@@ -145,10 +145,8 @@ fn sanitize_ui_meta(tool: &Value) -> Option<Value> {
         .or_else(|| meta.get("ui/resourceUri"))
         .and_then(Value::as_str);
     let mut out = Map::new();
-    if let Some(uri) = uri {
-        if !crate::plugins::panels::valid_ui_uri(uri) {
-            return None;
-        }
+    // Um endereço inválido sai sozinho: a visibilidade continua valendo, e a ferramenta só da interface não vai ao modelo.
+    if let Some(uri) = uri.filter(|uri| crate::plugins::panels::valid_ui_uri(uri)) {
         out.insert("resourceUri".into(), Value::String(uri.to_owned()));
     }
     if let Some(vis) = ui.and_then(|u| u.get("visibility")).and_then(Value::as_array) {
@@ -1003,6 +1001,7 @@ impl ToolSource for PluginTools {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mcp_client::{Mode, env_with, fake_server};
 
     #[test]
     fn a_interface_so_chama_o_que_a_fonte_oferece_a_ela() {
@@ -1014,7 +1013,20 @@ mod tests {
         assert!(!app_may_call(&tools, "so_modelo") && !app_may_call(&tools, "inventada"));
         assert!(is_app_only(&tools[1]) && !is_app_only(&tools[0]) && !is_app_only(&tools[2]), "o agent não vê a que é só da interface");
     }
-    use crate::mcp_client::{Mode, env_with, fake_server};
+
+    #[test]
+    fn o_meta_de_interface_guarda_so_o_endereco_valido_e_a_visibilidade() {
+        let schema = json!({ "type": "object" });
+        let of = |meta: Value| sanitize(&json!({ "name": "t", "inputSchema": schema, "_meta": meta }), "t").unwrap();
+        let both = of(json!({ "ui": { "resourceUri": "ui://app/tela.html", "visibility": ["app", "app", "outro"], "extra": 1 }, "fora": true }));
+        assert_eq!(both["_meta"], json!({ "ui": { "resourceUri": "ui://app/tela.html", "visibility": ["app"] } }));
+        assert_eq!(of(json!({ "ui/resourceUri": "ui://app/antigo.html" }))["_meta"]["ui"]["resourceUri"], "ui://app/antigo.html");
+        // Com o endereço recusado, a ferramenta continua só da interface.
+        let bad = of(json!({ "ui": { "resourceUri": "https://site/tela.html", "visibility": ["app"] } }));
+        assert_eq!(bad["_meta"], json!({ "ui": { "visibility": ["app"] } }));
+        assert!(is_app_only(&bad));
+        assert!(of(json!({ "ui": { "resourceUri": "ui://app/../x" } })).get("_meta").is_none());
+    }
 
     /// Fonte em memória, para as regras do [`Toolbox`].
     struct Fixed {

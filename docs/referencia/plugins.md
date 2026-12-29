@@ -259,6 +259,26 @@ catálogo fica guardado por 60 s, por projeto, enquanto o plugin roda.
 Os dois recebem o `context` ([Ferramentas](#ferramentas)). Num [provedor](provedores.md), ele traz também `project`, no formato dos
 pedidos `work_items/*`. Diga em `annotations.readOnlyHint` se a ferramenta só consulta: a que vem com `false` não chega à tarefa que só lê.
 
+#### `resources/read`
+
+Só com a capacidade `mcp_apps` aceita no [`initialize`](#initialize), quando o app abre uma interface `ui://` do plugin: a de um
+bloco [`mcp_app`](extensoes.md#blocos-interativos) ou a de uma ferramenta com `_meta.ui.resourceUri`.
+
+```json
+{"jsonrpc":"2.0","id":5,"method":"resources/read","params":{"uri":"ui://exemplo/tela.html"}}
+{"jsonrpc":"2.0","id":5,"result":{"contents":[{"uri":"ui://exemplo/tela.html","mimeType":"text/html;profile=mcp-app","file":"ui/tela.html"}]}}
+```
+
+O daemon usa o primeiro item de `contents`, com `mimeType` igual a `text/html;profile=mcp-app` ou `text/html`. O HTML vem em `text`
+ou, quando não cabe na linha do protocolo, em `file`: um caminho relativo dentro da pasta do plugin, em UTF-8, com até 16 MiB. Um
+caminho absoluto, com `..` ou que saia da pasta por um link é recusado. A URI tem até 512 caracteres, sem espaços nem `..`, e o
+prazo é de **10 s**.
+
+Numa ferramenta, `_meta.ui.resourceUri` diz qual interface a conversa abre quando o agent a chama. `_meta.ui.visibility` diz quem
+alcança a ferramenta: `["app"]` é só da interface, e o agent não a vê; `["model"]` é só do agent; sem o campo, valem os dois. A
+interface roda isolada e só chama ferramentas do próprio plugin ([Segurança](../conceitos/seguranca.md)). O que ela troca com o app
+está em [Interfaces `ui://`](extensoes.md#interfaces-ui).
+
 #### Os pedidos de um provedor
 
 Só com `[provides]`: `pulls/*`, `repos/status`, `account/test` e os outros de [Provedores](provedores.md).
@@ -434,6 +454,8 @@ o plugin usa a [ponte](#ponte-para-a-api) com os escopos `work_items:*`, como qu
 | Prazo do `shutdown`, depois o encerramento do sandbox (`SIGTERM` ao bubblewrap → `SIGKILL`) | 2 s, 3 s |
 | Mudanças por pedido `changes` / prazo / espera para repetir | 100 / 30 s / 5 s |
 | Prazo de `tools/list` / `tools/call` | 10 s / 120 s |
+| Prazo de `resources/read` / HTML da interface em `file` | 10 s / 16 MiB |
+| Resposta de uma ferramenta chamada pela interface | 4 MiB |
 | Prazo de cada pedido `work_items/*` | 30 s |
 | Itens por `work_items/list` | 50 |
 | Resposta da ponte / prazo da ponte | 4 MiB / 330 s |

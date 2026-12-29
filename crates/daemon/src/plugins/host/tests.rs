@@ -1650,3 +1650,27 @@ done"#;
     assert!(!log.iter().any(|l| l.contains("não confirmou")), "{log:#?}");
     d.hosts.shutdown().await;
 }
+
+/// O `file` de um `resources/read` só sai de dentro da pasta do plugin, mesmo por um link.
+#[test]
+fn o_arquivo_de_interface_fica_na_pasta_do_plugin() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("plugin");
+    std::fs::create_dir_all(dir.join("ui")).unwrap();
+    std::fs::write(dir.join("ui/board.html"), "<p>quadro</p>").unwrap();
+    let outside = tmp.path().join("segredo.html");
+    std::fs::write(&outside, "fora").unwrap();
+    assert_eq!(read_ui_file(&dir, "ui/board.html").unwrap(), "<p>quadro</p>");
+    for rel in ["", "../segredo.html", "ui/../../segredo.html", "./ui/board.html", outside.to_str().unwrap()] {
+        assert_eq!(read_ui_file(&dir, rel).unwrap_err().0, StatusCode::BAD_GATEWAY, "{rel}");
+    }
+    assert_eq!(read_ui_file(&dir, "ui/nada.html").unwrap_err().0, StatusCode::NOT_FOUND);
+    assert_eq!(read_ui_file(&dir, "ui").unwrap_err().0, StatusCode::FORBIDDEN, "uma pasta não é um arquivo");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&outside, dir.join("ui/link.html")).unwrap();
+        assert_eq!(read_ui_file(&dir, "ui/link.html").unwrap_err().0, StatusCode::FORBIDDEN, "um link para fora da pasta");
+    }
+    std::fs::write(dir.join("ui/binario.html"), [0xff, 0xfe]).unwrap();
+    assert_eq!(read_ui_file(&dir, "ui/binario.html").unwrap_err().0, StatusCode::BAD_GATEWAY);
+}

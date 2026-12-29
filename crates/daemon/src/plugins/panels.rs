@@ -150,6 +150,9 @@ struct Input {
     required: bool,
 }
 
+/// Teto do HTML de um recurso `ui://`, de um plugin ou de uma conexão.
+pub(crate) const MAX_UI_BYTES: usize = 16 * 1024 * 1024;
+
 pub(crate) fn valid_ui_uri(uri: &str) -> bool {
     let Some(rest) = uri.strip_prefix("ui://") else {
         return false;
