@@ -1377,3 +1377,35 @@ async fn o_uso_diz_se_o_problema_e_o_login_a_rede_ou_o_limite() {
     assert!(d.manager.plugin_usage_of("github").unwrap().is_empty());
     assert_eq!(d.call(Method::PUT, "/api/plugin-usage", Some(json!({ "keep_days": 500 }))).await.0, 400);
 }
+
+/// Com o limite esgotado, a vigia não gasta pedidos, e a tela continua podendo tentar.
+#[tokio::test]
+async fn limite_esgotado_segura_a_vigia_e_nao_a_tela() {
+    use av_core::plugin_usage::UsageOrigin;
+    use reqwest::header::HeaderName;
+    let (sent, left) = (Arc::new(AtomicUsize::new(0)), Arc::new(Mutex::new("0")));
+    let (count, now) = (sent.clone(), left.clone());
+    let http: crate::plugins::http::Sender = Arc::new(move |_| {
+        count.fetch_add(1, Ordering::SeqCst);
+        let reset = (chrono::Utc::now().timestamp() + 900).to_string();
+        let headers = [("x-ratelimit-limit", "5000"), ("x-ratelimit-remaining", *now.lock().unwrap()), ("x-ratelimit-reset", &reset)]
+            .iter().map(|(k, v)| (HeaderName::from_static(k), v.parse().unwrap())).collect();
+        Box::pin(async { Ok(crate::plugins::http::Answer { status: 200, headers, body: br#"{"login":"ana"}"#.to_vec() }) })
+    });
+    let d = Daemon::new(HostOptions { http, login: Some("Bearer teste"), ..machine(&[]) });
+    let ask = |origin| av_core::origin::scope(origin, d.hosts.provider_request("github", "account/test", json!({}), Duration::from_secs(10)));
+    ask(UsageOrigin::Watch).await.unwrap();
+    for origin in [UsageOrigin::Watch, UsageOrigin::Sync, UsageOrigin::Bot] {
+        let refused = ask(origin).await.unwrap_err();
+        assert!(refused.message.contains("as consultas automáticas voltam às"), "{refused}");
+    }
+    assert_eq!(sent.load(Ordering::SeqCst), 1, "nada saiu para a rede");
+    assert!(usage_of(&d, "github").await["paused_until"].is_string());
+
+    *left.lock().unwrap() = "4999";
+    ask(UsageOrigin::App).await.unwrap();
+    ask(UsageOrigin::Watch).await.unwrap();
+    assert_eq!(sent.load(Ordering::SeqCst), 3, "o pedido da tela mostrou que o limite renovou");
+    assert_eq!(usage_of(&d, "github").await["paused_until"], Value::Null);
+    d.hosts.shutdown().await;
+}

@@ -16,7 +16,7 @@ import { cx } from "@/lib/cx";
 import { keys } from "@/lib/daemon/cache";
 import { recheckAgentVersion, useAgentVersions, useAgents, useHealth, useSystem, useSystemTools } from "@/lib/daemon";
 import { count } from "@/lib/format";
-import { PLUGINS_KEY, usePlugins } from "@/lib/plugins";
+import { PLUGIN_USAGE_KEY, PLUGINS_KEY, usePlugins, usePluginUsage } from "@/lib/plugins";
 import { useResourceUsage, usageParts } from "@/lib/services";
 import { connectionState, problemGroups, systemProblems, type Problem } from "@/lib/system-diagnostics";
 import { SYSTEM_GROUPS, systemField, systemTargetId, type SystemGroup } from "@/lib/system-fields";
@@ -48,7 +48,8 @@ export function SystemPanel({ active, target }: { active: boolean; target?: stri
     { data: system.data, error: system.error ?? undefined, updatedAt: system.dataUpdatedAt },
     { data: health.data, error: health.error ?? undefined, updatedAt: health.dataUpdatedAt },
   );
-  const problemInput = { system: info, health: health.data, agents, versionErrors, tools: tools.data, plugins };
+  const pluginUsage = usePluginUsage().data;
+  const problemInput = { system: info, health: health.data, agents, versionErrors, tools: tools.data, plugins, pluginUsage };
   const problems = systemProblems(problemInput);
   const byGroup = useMemo(() => {
     const map = new Map<SystemGroup, Problem[]>();
@@ -114,6 +115,7 @@ export function SystemPanel({ active, target }: { active: boolean; target?: stri
       qc.refetchQueries({ queryKey: keys.agents }),
       qc.refetchQueries({ queryKey: ["system-tools"] }),
       qc.refetchQueries({ queryKey: PLUGINS_KEY, exact: true }),
+      qc.refetchQueries({ queryKey: PLUGIN_USAGE_KEY }),
       qc.refetchQueries({ queryKey: ["resource-usage"] }),
       qc.refetchQueries({ queryKey: ["app-memory-breakdown"] }),
     ]);

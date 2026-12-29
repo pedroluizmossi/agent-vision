@@ -813,7 +813,7 @@ test("o plugin só recebe o vínculo com o cofre após a revisão", async () => 
 });
 
 const usage = {
-  plugin: "workflow", health: "ok", problem: null, limits: [], requests: 0, http_requests: 0, origins: [], failures: [], crashes: 0,
+  plugin: "workflow", health: "ok", problem: null, limits: [], requests: 0, http_requests: 0, origins: [], failures: [], crashes: 0, paused_until: null,
 } satisfies PluginUsage;
 
 test("o cartão diz como o plugin está, por quê e quanto resta do limite", async () => {
@@ -824,7 +824,7 @@ test("o cartão diz como o plugin está, por quê e quanto resta do limite", asy
   vi.spyOn(api, "pluginUsage").mockResolvedValue({ keep_days: 30, plugins: [{
     ...usage, health: "attention", problem: { kind: "failing", outcome: "login", host: "api.exemplo.com", at }, limits: [limit],
     requests: 1204, origins: [{ origin: "sync", calls: 855 }, { origin: "app", calls: 349 }],
-    failures: [{ outcome: "login", calls: 3 }, { outcome: "network", calls: 1 }],
+    failures: [{ outcome: "login", calls: 3 }, { outcome: "network", calls: 1 }], paused_until: "2026-12-29T15:20:00Z",
   }] });
   const view = within(await openPlugins());
   const health = within(await view.findByRole("group", { name: "Estado do plugin" }));
@@ -833,6 +833,7 @@ test("o cartão diz como o plugin está, por quê e quanto resta do limite", asy
   expect(health.getByText(/^Limite da API: restam 340 de 5\.000, renova às/)).toBeTruthy();
   expect(health.getByText("Pedidos nas últimas 24 horas: 1.204 · 71% de sincronização de itens")).toBeTruthy();
   expect(health.getByText("Falhas: login (3), rede (1)")).toBeTruthy();
+  expect(health.getByText(/^Consultas automáticas em pausa até \d\d:\d\d\./)).toBeTruthy();
 });
 
 test("desligar a medição tira o estado do cartão", async () => {

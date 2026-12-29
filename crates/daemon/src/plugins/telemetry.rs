@@ -6,6 +6,9 @@
 //! - **De quem é cada HTTP?** O protocolo não diz qual pedido o causou. Com um pedido só em andamento, é dele; com vários, só a
 //!   origem em comum e a causa em comum são aproveitadas ([`Flight`]), e nada é atribuído no chute.
 //! - **As contagens ficam em memória** e vão para o banco a cada [`FLUSH`], antes de uma leitura e no desligamento.
+//! - **O limite do serviço acabou? As consultas automáticas param** ([`Telemetry::paused`]) até ele renovar: vigias, sincronização e
+//!   bots gastariam pedidos que já se sabe que falham. Telas, agents e workflows seguem, porque alguém espera a resposta, e o
+//!   primeiro que der certo encerra a pausa. Vale por método, porque um serviço tem limites diferentes para pedidos diferentes.
 //! - O nome é sempre um método do protocolo ou um domínio liberado. **Texto que o plugin escolhe não vira nome**: um domínio
 //!   fora da lista é contado sem nome.
 
@@ -16,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use av_core::Manager;
 use av_core::diagnostics::{self, Diagnostics};
-use av_core::plugin_usage::{PluginLimit, PluginUsageReport, UsageCount, UsageKey, UsageKind, UsageOrigin, UsageOutcome, hour_of, summarize};
+use av_core::plugin_usage::{PluginLimit, PluginUsage, PluginUsageReport, UsageCount, UsageKey, UsageKind, UsageOrigin, UsageOutcome, hour_of, summarize};
 use chrono::{DateTime, Utc};
 use reqwest::header::HeaderMap;
 use serde_json::{Value, json};
@@ -28,6 +31,9 @@ use super::rpc::{self, RpcError};
 pub(super) const FLUSH: Duration = Duration::from_secs(30);
 /// Contagens diferentes à espera de gravar; o que passa disso não é contado.
 const MAX_PENDING: usize = 4096;
+/// Sem o serviço dizer até quando, a espera depois de um limite esgotado; e o teto do que ele diz.
+const PAUSE: Duration = Duration::from_secs(60);
+const MAX_PAUSE: Duration = Duration::from_secs(60 * 60);
 /// Limites guardados por plugin e domínio (o nome do grupo vem do serviço).
 const MAX_RESOURCES: usize = 16;
 
@@ -45,6 +51,8 @@ struct State {
     /// Plugin, domínio e grupo.
     limits: HashMap<(String, String, String), PluginLimit>,
     flights: HashMap<Arc<str>, Flight>,
+    /// Plugin e método, até quando. Vale também com a medição desligada.
+    pauses: HashMap<(Arc<str>, String), DateTime<Utc>>,
 }
 
 /// O que um plugin está atendendo agora.
@@ -57,6 +65,7 @@ struct Flight {
 }
 
 struct Request {
+    method: String,
     origin: UsageOrigin,
     solo: bool,
     http_calls: u64,
@@ -99,6 +108,14 @@ impl Telemetry {
                 state.add(key, &count);
             }
         }
+    }
+
+    /// Até quando as consultas automáticas de `method` (sem ele, de qualquer um) esperam o limite do serviço renovar.
+    pub(super) fn paused(&self, plugin: &str, method: Option<&str>) -> Option<DateTime<Utc>> {
+        let now = Utc::now();
+        let mut state = lock(&self.state);
+        state.pauses.retain(|_, until| *until > now);
+        state.pauses.iter().filter(|((p, m), _)| **p == *plugin && method.is_none_or(|wanted| wanted == m)).map(|(_, until)| *until).max()
     }
 
     /// Troca por quantos dias guardar (0 desliga e apaga). Bloqueia: fora do runtime.
@@ -160,7 +177,7 @@ impl Recorder {
         flight.requests.values_mut().for_each(|r| r.solo = false);
         let id = flight.next;
         flight.next += 1;
-        flight.requests.insert(id, Request { origin, solo, http_calls: 0, http: Duration::ZERO, cause: None });
+        flight.requests.insert(id, Request { method: method.to_owned(), origin, solo, http_calls: 0, http: Duration::ZERO, cause: None });
         RequestSpan { recorder: self.clone(), id, method: method.to_owned(), started: Instant::now(), over: false }
     }
 
@@ -178,6 +195,28 @@ impl Recorder {
         flight.http_open += 1;
         flight.http_since.get_or_insert_with(Instant::now);
         HttpSpan { recorder: self.clone(), origin, started: Instant::now(), over: false }
+    }
+
+    /// Acerta a pausa das consultas automáticas com uma resposta do serviço. Chame com o pedido ao plugin ainda aberto.
+    pub(super) fn pace(&self, outcome: UsageOutcome, names: Option<&RateLimit>, headers: &HeaderMap) {
+        let refused = outcome == UsageOutcome::RateLimited;
+        let left = names.and_then(|names| number(headers, &names.remaining));
+        let until = (refused || left == Some(0)).then(|| renews_at(names, headers, Utc::now()));
+        let mut state = lock(&self.telemetry.state);
+        let Some(flight) = state.flights.get(&self.plugin) else { return };
+        let methods: std::collections::BTreeSet<String> = flight.requests.values().map(|r| r.method.clone()).collect();
+        // Com métodos diferentes ao mesmo tempo, não se sabe de qual foi: só a recusa, que já falhou, vale para todos.
+        if methods.len() > 1 && !refused {
+            return;
+        }
+        for method in methods {
+            let key = (self.plugin.clone(), method);
+            match until {
+                Some(until) => drop(state.pauses.insert(key, until)),
+                None if outcome == UsageOutcome::Ok => drop(state.pauses.remove(&key)),
+                None => {}
+            }
+        }
     }
 
     /// O limite que veio nos cabeçalhos de uma resposta, com os nomes do manifesto.
@@ -308,7 +347,7 @@ impl super::host::Hosts {
                 let counts: Vec<_> = counts.iter().filter(|(key, _)| key.plugin == id).cloned().collect();
                 let limits = limits.iter().filter(|(plugin, _)| *plugin == id).map(|(_, l)| l.clone()).collect();
                 let down = matches!(hosts.runtime(&id), Some(Runtime::Blocked(_) | Runtime::Crashed(_)));
-                summarize(&id, &counts, limits, down, now)
+                PluginUsage { paused_until: hosts.telemetry.paused(&id, None), ..summarize(&id, &counts, limits, down, now) }
             });
             Ok(PluginUsageReport { keep_days, plugins: plugins.collect() })
         })
@@ -428,14 +467,26 @@ fn number(headers: &HeaderMap, name: &str) -> Option<u64> {
     (value.is_finite() && (0.0..1e15).contains(&value)).then_some(value as u64)
 }
 
+/// Instante desde 1970, ou quantos segundos faltam: a ordem de grandeza separa os dois.
+fn instant(value: u64, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    match i64::try_from(value).ok()? {
+        at if at > 1_000_000_000 => DateTime::from_timestamp(at, 0),
+        secs => Some(now + chrono::Duration::seconds(secs)),
+    }
+}
+
+/// Quando dá para pedir de novo depois de um limite esgotado: o `Retry-After` do serviço, a renovação ou uma espera curta.
+fn renews_at(names: Option<&RateLimit>, headers: &HeaderMap, now: DateTime<Utc>) -> DateTime<Utc> {
+    let retry = number(headers, reqwest::header::RETRY_AFTER.as_str());
+    let reset = names.and_then(|names| number(headers, names.reset.as_deref()?));
+    let until = retry.or(reset).and_then(|value| instant(value, now)).filter(|at| *at > now);
+    until.unwrap_or(now + PAUSE).min(now + MAX_PAUSE)
+}
+
 fn read_limit(host: &str, names: &RateLimit, headers: &HeaderMap, now: DateTime<Utc>) -> Option<PluginLimit> {
     let limit = number(headers, &names.limit).filter(|n| *n > 0)?;
     let remaining = number(headers, &names.remaining)?.min(limit);
-    // Instante desde 1970, ou quantos segundos faltam: a ordem de grandeza separa os dois.
-    let reset_at = names.reset.as_deref().and_then(|name| number(headers, name)).and_then(|n| match i64::try_from(n).ok()? {
-        at if at > 1_000_000_000 => DateTime::from_timestamp(at, 0),
-        secs => Some(now + chrono::Duration::seconds(secs)),
-    });
+    let reset_at = names.reset.as_deref().and_then(|name| instant(number(headers, name)?, now));
     let named = names.resource.as_deref().and_then(|name| headers.get(name)?.to_str().ok()).unwrap_or_default();
     let resource = named.chars().filter(|c| c.is_ascii_alphanumeric() || "-_./ ".contains(*c)).take(60).collect();
     Some(PluginLimit { host: host.to_owned(), resource, limit, remaining, reset_at, seen_at: now })
@@ -529,6 +580,33 @@ mod tests {
         r.request("x").finish(&Ok(Value::Null));
         assert_eq!(rows(&r).len(), 1);
         assert!(r.telemetry.set_days(9999).is_err());
+    }
+
+    #[tokio::test]
+    async fn o_limite_esgotado_pausa_o_metodo_ate_renovar() {
+        let r = recorder();
+        let soon = (Utc::now().timestamp() + 600).to_string();
+        let empty = headers(&[("x-limit", "50"), ("x-left", "0"), ("x-reset", &soon)]);
+        let paused = |method: &str| r.telemetry.paused("p", Some(method)).map(|at| (at - Utc::now()).num_seconds());
+        let views = r.request("pulls/view");
+        r.pace(UsageOutcome::Ok, Some(&names()), &empty);
+        assert!(paused("pulls/view").is_some_and(|s| (590..=600).contains(&s)));
+        assert_eq!(paused("pulls/list"), None, "outro método pode ter outro limite");
+        // Com dois métodos abertos, uma resposta sem recusa não diz de qual foi.
+        let lists = r.request("pulls/list");
+        r.pace(UsageOutcome::Ok, Some(&names()), &empty);
+        assert_eq!(paused("pulls/list"), None);
+        r.pace(UsageOutcome::RateLimited, None, &headers(&[("retry-after", "30")]));
+        assert!(paused("pulls/list").is_some_and(|s| s <= 30) && paused("pulls/view").is_some_and(|s| s <= 30));
+        drop(views);
+        r.pace(UsageOutcome::Ok, Some(&names()), &headers(&[("x-limit", "50"), ("x-left", "49")]));
+        assert_eq!((paused("pulls/list"), paused("pulls/view").is_some()), (None, true), "o que deu certo volta");
+        // O serviço não diz quando, ou diz algo absurdo: espera curta, e nunca mais de uma hora.
+        r.pace(UsageOutcome::RateLimited, None, &HeaderMap::new());
+        assert!(paused("pulls/list").is_some_and(|s| (55..=60).contains(&s)));
+        r.pace(UsageOutcome::RateLimited, None, &headers(&[("retry-after", "999999")]));
+        assert!(paused("pulls/list").is_some_and(|s| s <= 3600));
+        drop(lists);
     }
 
     #[test]

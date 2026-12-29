@@ -49,6 +49,7 @@ function Health({ usage }: { usage: PluginUsage }) {
       </p>
       {problem && <p className="break-words">{problemText(t, problem)}</p>}
       {limit && <p className="text-muted-fg tabular-nums">{limitText(t, limit)}</p>}
+      {usage.paused_until && <p>{t("plugins.health.paused", { at: shortTime(usage.paused_until) })}</p>}
       {requests > 0 && (
         <p className="text-muted-fg tabular-nums">
           {t("plugins.health.requests", { requests: count(requests) })}

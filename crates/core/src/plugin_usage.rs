@@ -21,6 +21,8 @@ pub const SUMMARY_HOURS: i64 = 24;
 const UNSTABLE_CRASHES: u64 = 3;
 /// Um limite que renova antes disto não é motivo de atenção: passa sozinho.
 const LONG_WINDOW_MINUTES: i64 = 5;
+/// Depois disto, um limite que tinha acabado já renovou, mesmo sem ninguém ter pedido de novo.
+const RENEWED_MS: i64 = 60 * 60 * 1000;
 /// O protocolo do processo, que ninguém pediu.
 const LIFECYCLE: [&str; 2] = ["initialize", "shutdown"];
 
@@ -161,6 +163,13 @@ impl UsageOutcome {
     }
 }
 
+impl UsageOrigin {
+    /// Ninguém está esperando a resposta: dá para adiar.
+    pub fn is_background(self) -> bool {
+        matches!(self, Self::Watch | Self::Sync | Self::Bot)
+    }
+}
+
 /// O que separa uma contagem de outra dentro da mesma hora.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct UsageKey {
@@ -293,6 +302,8 @@ pub struct PluginUsage {
     /// Os `requests` que falharam, por causa.
     pub failures: Vec<PluginFailureCount>,
     pub crashes: u64,
+    /// O limite do serviço acabou: as consultas automáticas ao plugin voltam nesta hora.
+    pub paused_until: Option<DateTime<Utc>>,
 }
 
 /// A resposta de `GET /api/plugin-usage`.
@@ -311,11 +322,11 @@ fn sorted<K: Copy + Ord>(counts: BTreeMap<K, u64>) -> Vec<(K, u64)> {
 }
 
 /// O último resultado de um grupo, se foi uma falha. Quem desistiu não diz nada sobre o plugin.
-fn failing<'a>(rows: impl Iterator<Item = &'a (UsageKey, UsageCount)>) -> Option<&'a (UsageKey, UsageCount)> {
+fn failing<'a>(rows: impl Iterator<Item = &'a (UsageKey, UsageCount)>, now: DateTime<Utc>) -> Option<&'a (UsageKey, UsageCount)> {
     rows.filter(|(key, _)| !matches!(key.outcome, UsageOutcome::Canceled | UsageOutcome::NotReady))
         // No mesmo milissegundo, vale o que deu certo.
         .max_by_key(|(key, count)| (count.last_ms, !key.outcome.is_failure()))
-        .filter(|(key, _)| key.outcome.is_failure())
+        .filter(|(key, count)| key.outcome.is_failure() && !(key.outcome == UsageOutcome::RateLimited && now.timestamp_millis() - count.last_ms > RENEWED_MS))
 }
 
 /// Resume as contagens de um plugin. `down`: o hospedeiro desistiu dele.
@@ -342,8 +353,8 @@ pub fn summarize(plugin: &str, rows: &[(UsageKey, UsageCount)], limits: Vec<Plug
 
     // Cada domínio responde por si: o login de um servidor da empresa não se resolve com o do site público.
     let hosts: std::collections::BTreeSet<_> = rows.iter().filter(|(k, _)| k.kind == UsageKind::Http).map(|(k, _)| &k.name).collect();
-    let mut open: Vec<_> = hosts.into_iter().filter_map(|host| failing(rows.iter().filter(|(k, _)| k.kind == UsageKind::Http && k.name == *host))).collect();
-    open.extend(failing(rows.iter().filter(|(k, _)| asked(k))));
+    let mut open: Vec<_> = hosts.into_iter().filter_map(|host| failing(rows.iter().filter(|(k, _)| k.kind == UsageKind::Http && k.name == *host), now)).collect();
+    open.extend(failing(rows.iter().filter(|(k, _)| asked(k)), now));
     let worst = open.into_iter().min_by_key(|(key, count)| (key.outcome.priority(), key.kind != UsageKind::Http, -count.last_ms));
     let problem = worst
         .map(|(key, count)| PluginProblem::Failing {
@@ -374,6 +385,7 @@ pub fn summarize(plugin: &str, rows: &[(UsageKey, UsageCount)], limits: Vec<Plug
         origins: sorted(origins).into_iter().map(|(origin, calls)| PluginOriginCount { origin, calls }).collect(),
         failures: sorted(failures).into_iter().map(|(outcome, calls)| PluginFailureCount { outcome, calls }).collect(),
         crashes,
+        paused_until: None,
     }
 }
 
@@ -438,6 +450,12 @@ mod tests {
         assert_eq!(with(limit(1, 30, 1)).health, PluginHealth::Ok, "renova em um minuto");
         assert_eq!(with(limit(0, 5000, -1)).limits.len(), 1, "o que já renovou sai");
         assert_eq!(with(limit(900, 5000, 40)).limits[0].remaining, 900, "o mais apertado primeiro");
+    }
+
+    #[test]
+    fn o_limite_que_acabou_ha_mais_de_uma_hora_ja_renovou() {
+        assert_eq!(health(&[row(Http, "a", UsageOutcome::RateLimited, 1, 50)]).health, PluginHealth::Attention);
+        assert_eq!(health(&[row(Http, "a", UsageOutcome::RateLimited, 1, 70)]).health, PluginHealth::Ok);
     }
 
     #[test]

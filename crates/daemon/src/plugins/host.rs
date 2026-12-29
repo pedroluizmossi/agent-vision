@@ -1090,6 +1090,13 @@ impl Hosts {
         params: Value,
         timeout: Duration,
     ) -> Result<Value, RpcError> {
+        if av_core::origin::current().is_background()
+            && let Some(until) = self.telemetry.paused(id, Some(method))
+        {
+            let at = until.with_timezone(&chrono::Local).format("%H:%M");
+            let why = format!("o limite de uso do serviço acabou; as consultas automáticas voltam às {at}");
+            return Err(RpcError::new(rpc::BUSY, why).because(UsageOutcome::RateLimited));
+        }
         // Um prazo só para o pedido inteiro, contando a subida do plugin sob demanda.
         let deadline = tokio::time::Instant::now() + timeout;
         let expired = || RpcError::new(rpc::TIMEOUT, format!("o plugin {id} não respondeu a tempo"));
@@ -1176,6 +1183,7 @@ impl Hosts {
                     _ => telemetry::of_status(answer.status, names, &answer.headers),
                 };
                 span.finish(&host, outcome, i64::from(answer.status));
+                usage.pace(outcome, names, &answer.headers);
                 usage.limit(&host, names, &answer.headers);
             }
             // O domínio que o daemon não liberou é texto do plugin: conta sem nome.

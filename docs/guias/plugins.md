@@ -158,6 +158,12 @@ O cartão de cada plugin ligado, em **Plugins** e em **Integrações**, resume a
 | Não instalado ou não configurado | O serviço local do plugin, como o ai-memory, não foi encontrado nesta máquina. |
 | Sem uso | Ninguém pediu nada a ele nas últimas 24 horas. |
 
+Um plugin em **Atenção** também aparece na lista de problemas da aba **Sistema**.
+
+Quando o limite da API acaba, as consultas automáticas param até ele renovar, e o cartão mostra a hora da volta. São as vigias
+de pull requests e de itens, a sincronização e os gatilhos dos bots. Telas, agents e workflows continuam pedindo, e o primeiro
+pedido que der certo encerra a pausa. Se o serviço não disser quando renova, a pausa é de um minuto.
+
 O estado volta a **Funcionando** sozinho assim que o mesmo serviço responde. Um item que não existe ou um conflito não conta
 como falha. O limite da API só aparece quando o serviço o informa.
 

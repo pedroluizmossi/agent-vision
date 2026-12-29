@@ -32,6 +32,10 @@ não mudam, e um plugin que ainda não existe já nasce medido.
   mesmo domínio volta a responder.
 - **O limite da API vem dos cabeçalhos que o manifesto indica** (`[rate_limit]`), porque o nome muda de um serviço para outro. O
   daemon os lê e não os repassa ao plugin.
+- **Limite esgotado pausa as consultas automáticas** (vigias, sincronização e bots) do mesmo método até ele renovar. Elas
+  gastariam pedidos que já se sabe que falham. Um pedido com alguém esperando segue, e o que der certo encerra a pausa. A
+  regra fica no pedido ao plugin, e não em cada vigia: uma vigia nova já nasce com ela. A pausa vale para todos os servidores
+  do plugin naquele método, porque o pedido ainda não diz qual será usado.
 - **O usuário escolhe por quantos dias guardar.** O padrão é 30, e 0 desliga e apaga.
 
 ### As ferramentas dos agents

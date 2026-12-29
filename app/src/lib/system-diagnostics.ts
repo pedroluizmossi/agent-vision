@@ -9,6 +9,7 @@ import {
   type DaemonHealth,
   type Diagnostics,
   type PluginInfo,
+  type PluginUsageReport,
   type SystemInfo,
   type SystemTools,
   type ToolBinary,
@@ -116,6 +117,8 @@ export interface Problem {
   /** Chave do i18n e os valores dela. */
   key: string;
   values?: Record<string, string | number>;
+  /** Traz um nome que o usuário escolheu: fica fora do relatório, que já tem a parte do uso com apelidos. */
+  named?: boolean;
 }
 
 export interface ProblemInput {
@@ -126,13 +129,14 @@ export interface ProblemInput {
   versionErrors?: readonly AgentKind[];
   tools?: SystemTools;
   plugins?: readonly PluginInfo[];
+  pluginUsage?: PluginUsageReport;
 }
 
 /** Executável pedido numa variável que não existe: o caminho configurado está errado. */
 const brokenEnv = (binary: Pick<ToolBinary, "source" | "path"> | Pick<ToolCheck, "source" | "path">) =>
   binary.source === "env" && !binary.path;
 
-export function systemProblems({ system, health, agents, versionErrors, tools, plugins }: ProblemInput): Problem[] {
+export function systemProblems({ system, health, agents, versionErrors, tools, plugins, pluginUsage }: ProblemInput): Problem[] {
   const out: Problem[] = [];
   const add = (field: string, severity: Severity, key: string, values?: Problem["values"], id = `${field}:${key}`) => {
     const def = systemField(field);
@@ -165,6 +169,18 @@ export function systemProblems({ system, health, agents, versionErrors, tools, p
     const counts = pluginCounts(plugins);
     if (counts.failed) add("pluginCounts", "warning", "pluginsFailed", { count: counts.failed });
     if (counts.blocked) add("pluginCounts", "warning", "pluginsBlocked", { count: counts.blocked });
+  }
+
+  // O bloqueado e o que caiu já estão na contagem acima.
+  for (const usage of pluginUsage && pluginUsage.keep_days > 0 ? pluginUsage.plugins : []) {
+    const { problem } = usage;
+    if (usage.health !== "attention" || !problem) continue;
+    const name = plugins?.find((p) => p.id === usage.plugin)?.manifest?.name ?? usage.plugin;
+    const reason = problem.kind === "failing" ? problem.outcome : problem.kind === "limit_low" ? "limitLow" : "unstable";
+    const values: Record<string, string | number> = { name, reason };
+    if (problem.kind === "unstable") values.crashes = problem.crashes;
+    out.push({ id: `plugin:${usage.plugin}`, field: "pluginCounts", group: "plugins", severity: "warning", named: true,
+      key: "settings.system.problem.pluginUsage", values });
   }
 
   if (health?.bus_lagged) add("busLagged", "warning", "busLagged", { count: health.bus_lagged });
@@ -319,8 +335,9 @@ export function diagnosticReport(input: ReportInput, { hidePaths }: { hidePaths:
   }
 
   section("attention");
-  if (problems.length === 0) lines.push("—");
-  for (const problem of problems) {
+  const listed = problems.filter((problem) => !problem.named);
+  if (listed.length === 0) lines.push("—");
+  for (const problem of listed) {
     const values = Object.entries(problem.values ?? {}).map(([k, value]) => `${k}=${typeof value === "string" ? p(value) : value}`).join(" ");
     lines.push(`- ${problem.severity} ${problem.key.replace("settings.system.problem.", "")}${values ? ` (${values})` : ""}`);
   }

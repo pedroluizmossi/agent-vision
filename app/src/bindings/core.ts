@@ -2135,7 +2135,11 @@ origins: Array<PluginOriginCount>,
 /**
  * Os `requests` que falharam, por causa.
  */
-failures: Array<PluginFailureCount>, crashes: number, };
+failures: Array<PluginFailureCount>, crashes: number, 
+/**
+ * O limite do serviço acabou: as consultas automáticas ao plugin voltam nesta hora.
+ */
+paused_until: string | null, };
 
 /**
  * Quem causou o pedido.
