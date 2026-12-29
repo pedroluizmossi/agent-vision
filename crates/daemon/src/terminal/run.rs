@@ -20,7 +20,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::capture::{End, Shared};
-use super::report::{ReportTo, Reports};
+use super::report::ReportTo;
 use super::{Pty, Terminal, TerminalError, TerminalInfo, TerminalSpec, Terminals};
 use crate::shell_line::{Line, LineState};
 
@@ -126,10 +126,10 @@ impl Terminals {
         -> Result<(TerminalInfo, bool), TerminalError> {
         shell.check_terminal_command(&request.command).map_err(TerminalError::Invalid)?;
         let powershell = shell.kind == ShellKind::PowerShell;
-        let follow = request.report.map(Reports::capture);
+        let follow = request.report.map(|to| self.reports.capture(to));
         let report = |term: &Terminal| {
             if let (Some(to), Some(capture)) = (request.report, &follow) {
-                self.reports.add(to.task_id, term.id, request.command.clone(), request.cwd.clone(), capture.clone());
+                self.reports.add(to, term.id, request.command.clone(), request.cwd.clone(), capture.clone());
             }
         };
         let mut order = Order { shell: shell.clone(), command: request.command.clone(), follow: follow.clone(), pasted: None, scripted: None };

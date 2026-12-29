@@ -329,6 +329,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         Ok(n) => tracing::info!("{n} execução(ões) de workflow voltaram a andar"),
     }
     let work_watch = work_watch::spawn(state.clone());
+    let command_results = terminal::auto_send::spawn(manager.clone(), state.terminals.reports.clone());
     let bot_pr_watch = bots::spawn_watch(manager.clone(), config.bot_pr_watch_secs);
     let pull_watch = task_pulls::spawn_watch(manager.clone(), config.task_pr_watch_secs);
     let scheduler = scheduler::spawn(manager.clone(), config.schedules);
@@ -352,7 +353,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         let _ = work_sync.await;
         follow_tasks.abort();
         let _ = follow_tasks.await;
-        for watch in [work_watch, bot_pr_watch, pull_watch, scheduler, Some(task_failures), Some(watches)].into_iter().flatten() {
+        for watch in [work_watch, bot_pr_watch, pull_watch, scheduler, Some(task_failures), Some(watches), Some(command_results)].into_iter().flatten() {
             watch.abort();
             let _ = watch.await;
         }

@@ -73,7 +73,7 @@ frases, logs e configurações com comandos. O preço da lista é que um program
 O agent sugeria um comando, o usuário o executava, e o agent não sabia se ele rodou nem o que respondeu
 ([issue 263](https://github.com/pedroluizmossi/agent-vision/issues/263)).
 
-- **O resultado vai com a próxima mensagem do usuário, e não abre um turno.** Ele escolhe quando gastar um turno, junta vários
+- **O resultado vai com a próxima mensagem do usuário, e não abre um turno** (revisto em 2026-12-29, abaixo). Ele escolhe quando gastar um turno, junta vários
   comandos e confere a saída antes. Com o agent trabalhando, valem as regras da mensagem: entra no turno ou espera na fila. A
   documentação do Claude Desktop não diz o que ele faz nesse caso.
 - **O começo, o fim e o código saem de marcas do shell**, a mesma `ESC ] 7717` do prompt, que agora leva o código de saída:
@@ -104,3 +104,23 @@ Descartado:
 
 **PENDENTE no Windows:** as marcas do PowerShell foram conferidas com o PowerShell 7 no Linux, não no ConPTY. Um comando com erro de
 sintaxe, ou que comece com `using` ou `param`, fica como rodando. No `cmd`, todo comando fica assim, sem código nem saída.
+
+## Atualização (2026-12-29): o resultado vai sozinho
+
+Com o resultado parado no campo, o agent sugeria um comando, o usuário o executava, e nada acontecia até ele mandar outra mensagem
+([issue 292](https://github.com/pedroluizmossi/agent-vision/issues/292)). Isto revê a decisão de não abrir um turno no fim do comando.
+
+- **O envio automático é o padrão, e uma preferência volta ao anterior.** Quem clica em executar um comando que o agent sugeriu quase
+  sempre quer que ele continue. O custo é um turno e uma saída que o usuário não conferiu; a configuração diz os dois.
+- **É o daemon que envia** (`terminal/auto_send.rs`), e não o app: vale com o app fechado, e duas janelas não mandam duas vezes. A
+  preferência vai com o pedido de executar.
+- **Quem envia reserva antes.** Ler o que espera e marcar como enviado eram dois passos, e dois envios ao mesmo tempo podiam levar o
+  mesmo resultado. A reserva volta atrás se a mensagem não sai.
+- **Os comandos que acabam perto um do outro vão juntos**: 3 segundos depois do último, e no máximo 15 depois do primeiro. O que ainda
+  roda não segura os outros.
+- **Uma tentativa, e na dúvida espera o usuário.** O interrompido (código 130), o do terminal fechado e o que não rodou não vão
+  sozinhos. Também não abre turno a conversa cancelada, que falhou, encerrada ou com pergunta aberta: um turno sem a resposta
+  deixaria o agent seguir sem a decisão. Nesses casos vale o comportamento anterior.
+
+Descartado: **enviar o que ainda roda** (um servidor abriria um turno sem nada a dizer) e **esperar todos os comandos da conversa**
+(o mesmo servidor seguraria o resultado dos outros para sempre).

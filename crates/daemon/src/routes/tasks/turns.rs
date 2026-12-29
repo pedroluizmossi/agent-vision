@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::routes::{ApiResult, blocking, error, off_runtime, respond};
 use crate::scopes::Caller;
+use crate::terminal::report::Taken;
 use super::guards::plugin_limits_for_task;
 use super::{origin_meta, plugin_task_limits};
 
@@ -97,14 +98,14 @@ pub(super) async fn send_message(
     let names = body.attachments;
     let attachments = blocking(&s.manager, move |m| m.resolve_attachments(id, &names)).await?;
     let before = if body.panel.is_some() { s.manager.get_task(id)?.queue.last().map(|q| q.id) } else { None };
-    // O resultado dos comandos que o usuário executou pela conversa (ADR 0068) só vai com uma mensagem dele.
-    let (note, reports) = if caller.is_master() && body.panel.is_none() && !is_cli_command(&body.text) {
+    // Só uma mensagem do próprio usuário leva o resultado dos comandos que ele executou pela conversa (ADR 0068).
+    let taken = if caller.is_master() && body.panel.is_none() && !is_cli_command(&body.text) {
         let pending = s.terminals.reports.clone();
-        off_runtime(move || pending.note(id)).await?.unzip()
+        off_runtime(move || pending.take(id)).await?
     } else {
-        (None, None)
+        None
     };
-    let told = note.clone().unwrap_or_default();
+    let note = taken.as_ref().map(Taken::note);
     let mut task = if body.queue {
         let options = av_core::MessageOptions { attachments, effort: body.effort, enter_turn: body.enter_turn, note, ..Default::default() };
         s.manager.queue_message_opts(id, body.text, options)?
@@ -112,7 +113,10 @@ pub(super) async fn send_message(
         let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note };
         s.manager.send_message_with(id, body.text, options)?
     };
-    s.terminals.reports.sent(id, &task.queue, &told, &reports.unwrap_or_default());
+    match taken {
+        Some(taken) => taken.sent(&task.queue),
+        None => s.terminals.reports.settle(id, &task.queue),
+    }
     if let Some(panel) = body.panel {
         let queued = task.queue.last().map(|q| q.id).filter(|last| Some(*last) != before);
         task = s.manager.record_panel_answer(id, panel, queued)?;
@@ -231,12 +235,15 @@ pub(super) async fn answer_question(
 ) -> Response {
     let pending = s.terminals.reports.clone();
     let answer = move |m: &av_core::Manager| {
-        let (note, reports) = pending.note(id).unzip();
-        let told = note.clone().unwrap_or_default();
+        let taken = pending.take(id);
+        let note = taken.as_ref().map(Taken::note);
         let attachments = m.resolve_attachments(id, &body.attachments)?;
         let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note };
         let task = m.answer_question_with(id, number, &body.answer, options)?;
-        pending.sent(id, &task.queue, &told, &reports.unwrap_or_default());
+        match taken {
+            Some(taken) => taken.sent(&task.queue),
+            None => pending.settle(id, &task.queue),
+        }
         Ok(task)
     };
     respond(blocking(&s.manager, answer).await)

@@ -21,6 +21,7 @@
 //!   cliente que relê o scrollback responderia de novo. E a saída só acaba quando o pseudoconsole fecha:
 //!   quando o processo sai, o [`Pty`] larga o master, para o leitor ver o fim e o `exit` ser anunciado.
 
+pub(crate) mod auto_send;
 pub(crate) mod capture;
 pub(crate) mod report;
 mod run;

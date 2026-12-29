@@ -23,7 +23,7 @@ import {
   LIMIT_WARN_PERCENTS,
   LIVE_SESSION_MINUTES,
   LIVE_CARD_LINES,
-  COMMAND_RESULTS, CONVERSATION_INDEX, MESSAGES_DURING_TURN, MOTIONS, SUBTASK_OPENS, TEXT_ANIMATIONS, TOOL_DIFFS, TOOL_GROUPS, TOOL_IMAGES, TRANSCRIPT_LEVELS,
+  COMMAND_RESULTS, COMMAND_RESULTS_WHEN, CONVERSATION_INDEX, MESSAGES_DURING_TURN, MOTIONS, SUBTASK_OPENS, TEXT_ANIMATIONS, TOOL_DIFFS, TOOL_GROUPS, TOOL_IMAGES, TRANSCRIPT_LEVELS,
   NOTIFY_CHANNELS,
   RADII,
   REPO_STATUS_REFRESH_MINUTES,
@@ -235,6 +235,9 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("workbenchTabs", { section: "appearance", block: "text", label: "settings.workbenchTabs", description: "settings.workbenchTabsDescription" }),
   choice("commandResults", COMMAND_RESULTS, (v, t) => v === "off" ? t("settings.commandResults.off") : t("settings.commandResults.chars", { value: count(Number(v)) }), {
     section: "terminal", block: "terminal", label: "settings.commandResults", description: "settings.commandResultsDescription",
+  }),
+  choice("commandResultsWhen", COMMAND_RESULTS_WHEN, (v, t) => t(`settings.commandResultsWhen.${v}`), {
+    section: "terminal", block: "terminal", label: "settings.commandResultsWhen", description: "settings.commandResultsWhenDescription",
   }),
   onOff("terminalFullBleed", { section: "terminal", block: "terminal", label: "settings.terminalFullBleed", description: "settings.terminalFullBleedDescription" }),
   onOff("terminalGpu", { section: "terminal", block: "terminal", label: "settings.terminalGpu", description: "settings.terminalGpuDescription" }),

@@ -24,14 +24,17 @@ const lastUsed = new Map<string, string>();
 
 /**
  * Roda um comando da conversa no terminal dela e mostra a aba: a ativa, a última que a conversa usou ou outra na pasta. O
- * daemon escolhe entre as que estão livres e abre uma nova se não houver. O resultado espera a próxima mensagem da conversa.
+ * daemon escolhe entre as que estão livres e abre uma nova se não houver. O resultado vai ao
+ * agent quando o comando acaba ou com a próxima mensagem, conforme a preferência.
  */
 export function useRunInTerminal(conversation: string) {
   const show = useShowPanelTerminal();
   const qc = useQueryClient();
-  const { commandResults } = useUserSettings();
+  const { commandResults, commandResultsWhen, messageDuringTurn } = useUserSettings();
   return async (cwd: string, command: string) => {
-    const report = conversation && commandResults !== "off" ? { task_id: conversation, max_chars: Number(commandResults) } : null;
+    const report = conversation && commandResults !== "off" ? {
+      task_id: conversation, max_chars: Number(commandResults), auto: commandResultsWhen === "done", enter_turn: messageDuringTurn === "enter",
+    } : null;
     const terminals = [...new Set([panel.activeTerminal(), lastUsed.get(conversation)])].filter((id) => id != null);
     const used = await show(api.runInTerminal({ cwd, command, terminals, cols: 120, rows: 24, ...(report && { report }) }));
     if (used) lastUsed.set(conversation, used.id);

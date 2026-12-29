@@ -143,26 +143,34 @@ ou digite o próximo comando.
 
 ### O agent recebe o resultado
 
-O resultado vai ao agent com a sua próxima mensagem. Por exemplo, ele sugere `cargo test`, você executa, e o comando falha:
+O agent recebe o resultado assim que o comando termina, sem você mandar outra mensagem. Por exemplo, ele sugere `cargo test`, você
+executa, e o comando falha:
 
-1. Acima do campo da mensagem aparece `cargo test` com **rodando** e, no fim, **falhou com código 101**.
-2. Clique nele para conferir a pasta e a saída que vão junto, ou no **×** para o agent não receber nada.
-3. Mande a mensagem, com texto ou sem. O agent recebe o comando, a pasta, o código de saída e a saída.
-4. O seu pedido na conversa mostra o que ele recebeu: clique no comando para abrir. O índice, a linha do tempo e o mural mostram
-   só o que você escreveu ou, sem texto, os comandos.
+1. Acima do campo da mensagem aparece `cargo test` com **rodando, vai ao agent no fim**. Clique nele para ver a pasta e a saída até
+   ali, ou no **×** para o agent não receber nada.
+2. Uns 3 segundos depois do fim, o agent recebe o comando, a pasta, o código de saída e a saída, e continua. Outros comandos que
+   terminarem nesse meio tempo vão juntos.
+3. A conversa mostra o que ele recebeu: clique no comando para abrir. O índice, a linha do tempo e o mural mostram os comandos.
 
-- **Nada sai sozinho.** Executar não abre um turno. Com o agent trabalhando, o resultado segue a mensagem, no turno ou na fila.
+- **O agent parado começa um turno, o que gasta tokens.** Trabalhando, ele recebe o resultado como receberia uma mensagem sua: no
+  turno em andamento ou na fila, sem interromper.
+- **Não vai sozinho** o comando que você interrompeu com Ctrl+C, o do terminal que você fechou e o que não chegou a rodar. O mesmo
+  vale se a tarefa foi cancelada, falhou ou foi encerrada, ou se há uma pergunta do agent aberta. O resultado fica acima do campo e vai com a
+  sua próxima mensagem ou resposta.
+- **Para conferir antes de mandar**, mude **Configurações → Terminal → Quando mandar o resultado** para **Com a próxima mensagem**.
+  O resultado então espera acima do campo, e você manda a mensagem com texto ou sem.
 - **Só o comando que você clicou.** O que você digita antes ou depois no mesmo terminal não vai. O que você responder a ele
   enquanto roda aparece na saída, menos senhas que o terminal não mostra.
-- **Sem fim, não prende a conversa.** Um servidor vai como **rodando**, com a saída até ali. Quando ele acabar, o resultado final
-  volta ao campo para a mensagem seguinte.
-- **Tirar a mensagem da fila** (editar, remover ou parar o turno) devolve o resultado à lista acima do campo. Se o daemon
+- **Sem fim, não prende a conversa.** Um servidor não vai sozinho. Se você mandar uma mensagem, ele vai junto como **rodando**, com a
+  saída até ali, e o resultado final vai quando ele acabar. No `cmd` do Windows, o app não sabe quando o comando acaba, então ele só
+  vai com a mensagem.
+- **Tirar a mensagem da fila** (editar, remover ou parar o turno) devolve o resultado à lista acima do campo, para a próxima mensagem. Se o daemon
   reiniciou depois do envio, ele não volta: execute o comando de novo.
 - **Várias linhas:** o código é o do último comando, como no shell.
 - **Saída longa:** ficam o começo e o fim, até 16 mil caracteres. Mude o tamanho, ou desligue, em **Configurações → Terminal →
   Contar ao agent o resultado dos comandos**.
-- **Segredos:** o que parece token, senha ou chave privada vira `[segredo removido]`. O filtro não reconhece tudo, então confira a
-  saída antes de mandar. Antes do envio ela fica só na memória do daemon; depois, faz parte da conversa gravada.
+- **Segredos:** o que parece token, senha ou chave privada vira `[segredo removido]`. O filtro não reconhece tudo, e no envio
+  automático a saída vai sem você a conferir. Antes do envio ela fica só na memória do daemon; depois, faz parte da conversa gravada.
 - **Quem não recebe:** uma sessão local que ainda não virou tarefa, um comando da CLI (`/compact`), a resposta de um painel e um
   pedido a um bot ou ao assistente. O resultado espera a próxima mensagem comum.
 

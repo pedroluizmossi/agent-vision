@@ -325,7 +325,7 @@ fn shell_que_nao_fica_pronto_avisa_e_nao_executa_depois() {
     let slow = av_fake_cli::sh(&desk.dir.path().join("zsh"), "sleep 1\nread -r -t 1 linha\necho \"$linha\" > lido.txt\nsleep 20");
     let shell = Shell { program: slow, kind: ShellKind::Posix };
     let task = Uuid::new_v4();
-    let request = RunRequest { report: Some(ReportTo { task_id: task, max_chars: None }), ..desk.request("echo a", Vec::new()) };
+    let request = RunRequest { report: Some(ReportTo { task_id: task, max_chars: None, auto: false, enter_turn: false }), ..desk.request("echo a", Vec::new()) };
     let (info, _) = desk.terms.run_in(&shell, request, desk.env(), Duration::from_millis(400)).unwrap();
     desk.wait(info.id, "o aviso", || desk.output(info.id).contains("o comando não foi executado"));
     assert_eq!(desk.terms.reports.list(task)[0].state, State::NotRun);
@@ -362,7 +362,7 @@ fn dash_de_verdade_roda_uma_vez_e_nao_e_reaproveitado() {
 /// O que a conversa recebe de `command`, quando ele acaba.
 fn told(desk: &Desk, command: &str, terminals: Vec<Uuid>) -> (Uuid, crate::terminal::report::PendingReport) {
     let task = Uuid::new_v4();
-    let request = RunRequest { report: Some(ReportTo { task_id: task, max_chars: None }), ..desk.request(command, terminals) };
+    let request = RunRequest { report: Some(ReportTo { task_id: task, max_chars: None, auto: false, enter_turn: false }), ..desk.request(command, terminals) };
     let (info, opened) = desk.terms.run_in(&desk.shell, request, desk.env(), START_MAX).unwrap();
     if opened {
         desk.answer(info.id);
@@ -447,7 +447,7 @@ fn sem_fim_fica_rodando_e_interromper_fechar_ou_sair_encerra() {
         let name = desk.shell.program.display().to_string();
         let start = |command: &str| {
             let task = Uuid::new_v4();
-            let request = RunRequest { report: Some(ReportTo { task_id: task, max_chars: None }), ..desk.request(command, Vec::new()) };
+            let request = RunRequest { report: Some(ReportTo { task_id: task, max_chars: None, auto: false, enter_turn: false }), ..desk.request(command, Vec::new()) };
             let id = desk.terms.run_in(&desk.shell, request, desk.env(), START_MAX).unwrap().0.id;
             (id, move |terms: &Terminals| terms.reports.list(task).remove(0))
         };

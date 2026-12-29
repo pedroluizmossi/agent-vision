@@ -370,7 +370,7 @@ mod tests {
     #[test]
     fn o_comando_acompanhado_acaba_no_prompt_do_shell_com_o_codigo_dele() {
         let run = |dialect, output: &[&[u8]], front: bool| {
-            let (mut line, run) = (prompt(dialect), Capture::shared(1_000));
+            let (mut line, run) = (prompt(dialect), Capture::shared(1_000, std::sync::Arc::default()));
             line.sent_command();
             line.follow(Some(run.clone()));
             for chunk in output {

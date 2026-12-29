@@ -5,9 +5,11 @@
 //! - O texto sai limpo ([`plain_text`]), sem o que parece segredo (`av_core::redaction`) e cortado no meio até o limite pedido.
 
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use av_core::redaction::redact;
 use serde::Serialize;
+use tokio::sync::Notify;
 
 const HEAD_BYTES: usize = 64 << 10;
 const TAIL_BYTES: usize = 256 << 10;
@@ -55,13 +57,15 @@ pub struct Capture {
     code: Option<Option<i32>>,
     /// O que veio depois desse aviso: o prompt, ou a saída da linha seguinte.
     after: Vec<u8>,
-    done: Option<Snapshot>,
+    done: Option<(Snapshot, Instant)>,
+    /// Avisado quando o comando acaba.
+    wake: Arc<Notify>,
 }
 
 impl Capture {
-    pub fn shared(max_chars: usize) -> Shared {
+    pub fn shared(max_chars: usize, wake: Arc<Notify>) -> Shared {
         Arc::new(Mutex::new(Capture {
-            max_chars, started: false, head: Vec::new(), tail: Vec::new(), cut: false, code: None, after: Vec::new(), done: None,
+            max_chars, started: false, head: Vec::new(), tail: Vec::new(), cut: false, code: None, after: Vec::new(), done: None, wake,
         }))
     }
 
@@ -141,17 +145,23 @@ impl Capture {
             End::NotRun => (State::NotRun, None),
         };
         let (output, truncated) = self.text();
-        self.done = Some(Snapshot { state, exit_code, output, truncated });
+        self.done = Some((Snapshot { state, exit_code, output, truncated }, Instant::now()));
         (self.head, self.tail) = (Vec::new(), Vec::new());
+        self.wake.notify_one();
     }
 
     pub fn ended(&self) -> bool {
         self.done.is_some()
     }
 
+    /// Como acabou, com que código e quando, sem copiar a saída.
+    pub fn end(&self) -> Option<(State, Option<i32>, Instant)> {
+        self.done.as_ref().map(|(done, at)| (done.state, done.exit_code, *at))
+    }
+
     /// O resultado, ou como o comando está até aqui.
     pub fn snapshot(&self) -> Snapshot {
-        self.done.clone().unwrap_or_else(|| {
+        self.done.as_ref().map(|(done, _)| done.clone()).unwrap_or_else(|| {
             let (output, truncated) = self.text();
             Snapshot { state: State::Running, exit_code: None, output, truncated }
         })
@@ -292,7 +302,7 @@ mod tests {
 
     #[test]
     fn saida_longa_perde_o_meio_e_segredo_nao_sai() {
-        let capture = Capture::shared(100);
+        let capture = Capture::shared(100, Arc::default());
         let mut run = capture.lock().unwrap();
         run.push(b"eco do comando\r\n");
         run.started();

@@ -54,6 +54,7 @@ export const SUBTASK_OPENS = ["beside", "full"] as const;
 /** O que acontece com a mensagem mandada enquanto o agent trabalha: entra no turno em andamento ou espera o fim dele. */
 /** Até quantos caracteres da saída de um comando vão ao agent. */
 export const COMMAND_RESULTS = ["off", "4000", "16000", "64000"] as const;
+export const COMMAND_RESULTS_WHEN = ["done", "message"] as const;
 export const MESSAGES_DURING_TURN = ["enter", "queue"] as const;
 export const TRANSCRIPT_LEVELS = ["normal", "thinking", "detailed"] as const;
 export const ACTIVITY_INDICATORS = ["count", "dot"] as const;
@@ -236,9 +237,11 @@ export type UserSettings = {
   /** Largura do painel da subtarefa, em px. */
   subtaskWidth: number;
   codeFontSize: CodeFontSize;
-  /** Terminal ocupando a área inteira da tela ou janela, sem margem nem cantos arredondados. */
-  /** O resultado de um comando executado pela conversa vai com a próxima mensagem dela, até este tamanho (ADR 0068). */
+  /** O agent recebe o resultado de um comando executado pela conversa, até este tamanho (ADR 0068). */
   commandResults: (typeof COMMAND_RESULTS)[number];
+  /** Quando ele vai: assim que o comando acaba (`done`) ou com a próxima mensagem. */
+  commandResultsWhen: (typeof COMMAND_RESULTS_WHEN)[number];
+  /** Terminal ocupando a área inteira da tela ou janela, sem margem nem cantos arredondados. */
   terminalFullBleed: boolean;
   /** Desenhar o terminal pela GPU (WebGL). Desligado, usa o renderizador do navegador (DOM), mais lento e mais compatível. */
   terminalGpu: boolean;
@@ -438,6 +441,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   subtaskWidth: 576,
   codeFontSize: "13",
   commandResults: "16000",
+  commandResultsWhen: "done",
   terminalFullBleed: false,
   terminalGpu: true,
   serviceLogColors: true,
@@ -627,6 +631,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     transcriptLevel: oneOf(TRANSCRIPT_LEVELS, values.transcriptLevel, d.transcriptLevel),
     codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),
     commandResults: oneOf(COMMAND_RESULTS, values.commandResults, d.commandResults),
+    commandResultsWhen: oneOf(COMMAND_RESULTS_WHEN, values.commandResultsWhen, d.commandResultsWhen),
     terminalFullBleed: bool(values.terminalFullBleed, d.terminalFullBleed),
     terminalGpu: bool(values.terminalGpu, d.terminalGpu),
     serviceLogColors: bool(values.serviceLogColors, d.serviceLogColors),

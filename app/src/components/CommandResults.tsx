@@ -1,5 +1,5 @@
-// O resultado dos comandos executados pela conversa (ADR 0068): no campo, o que vai com a próxima mensagem; no pedido já
-// mandado, o que o agent recebeu.
+// O resultado dos comandos executados pela conversa (ADR 0068): no campo, o que ainda vai ao agent, sozinho ou com a próxima
+// mensagem; no pedido já mandado, o que o agent recebeu.
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -37,10 +37,13 @@ function Details({ result }: { result: CommandResult }) {
   );
 }
 
-/** Os comandos que vão com a próxima mensagem. */
+/** Os comandos que ainda vão ao agent. */
 export function useDueCommands(task: string): TaskCommand[] {
   return (useQuery(taskCommandsQuery(task)).data ?? []).filter(isDue);
 }
+
+const listName = (commands: TaskCommand[]) =>
+  commands.every((command) => command.auto) ? "commandResults.auto" : commands.some((command) => command.auto) ? "commandResults.mixed" : "commandResults.due";
 
 /** No campo: cada comando com o resultado, para conferir ou tirar antes de mandar. */
 export function DueCommands({ task, commands }: { task: string; commands: TaskCommand[] }) {
@@ -53,10 +56,12 @@ export function DueCommands({ task, commands }: { task: string; commands: TaskCo
   });
   if (commands.length === 0) return null;
   return (
-    <ul aria-label={t("commandResults.due")} className="flex flex-wrap items-center gap-1 px-3 pt-2">
+    <ul aria-label={t(listName(commands))} className="flex flex-wrap items-center gap-1 px-3 pt-2">
       {commands.map((command) => {
         const result = asResult(command);
         const name = command.command.trim().split("\n")[0]!;
+        const status = !command.auto ? statusText(result, t)
+          : result.status === "running" ? t("commandResults.autoRunning") : t("commandResults.autoDone", { status: statusText(result, t) });
         const Icon = result.status === "running" ? LoaderCircleIcon : SquareTerminalIcon;
         return (
           <li key={command.id} className="border-line bg-muted inline-flex max-w-full items-center rounded-md border text-xs">
@@ -64,10 +69,10 @@ export function DueCommands({ task, commands }: { task: string; commands: TaskCo
               <PopoverTrigger className="hover:text-primary flex min-w-0 items-center gap-1 px-2 py-1" aria-label={t("commandResults.preview", { name })}>
                 <Icon aria-hidden className={cx("size-3.5 shrink-0", result.status === "running" && "animate-spin motion-reduce:animate-none")} />
                 <span className="max-w-52 truncate font-mono">{name}</span>
-                <span className={cx("shrink-0", failed(result) ? "text-failed" : "text-muted-fg")}>{statusText(result, t)}</span>
+                <span className={cx("shrink-0", failed(result) ? "text-failed" : "text-muted-fg")}>{status}</span>
               </PopoverTrigger>
               <PopoverContent className="flex w-[min(28rem,90vw)] flex-col gap-2">
-                <PopoverTitle>{t("commandResults.due")}</PopoverTitle>
+                <PopoverTitle>{t(listName([command]))}</PopoverTitle>
                 <Details result={result} />
               </PopoverContent>
             </Popover>

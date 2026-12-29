@@ -19,7 +19,7 @@ const told = [{ command: "gh workflow run beta.yml", cwd: "/home/dev/projeto", s
 const block = `<command-results>\nO usuário executou comandos.\n${JSON.stringify(told, null, 2).replaceAll("\\\\u003c", "\\u003c")}\n</command-results>`;
 
 const command: TaskCommand = {
-  id: "c1", terminal_id: "t1", command: "cargo test\n", cwd: "/home/dev/projeto", state: "done", exit_code: 101, output: "test falhou ... FAILED", truncated: false, told: false,
+  id: "c1", terminal_id: "t1", command: "cargo test\n", cwd: "/home/dev/projeto", state: "done", exit_code: 101, output: "test falhou ... FAILED", truncated: false, told: false, auto: false,
 };
 
 const events = (...items: object[]) => items.map((e, i) => ({ ...e, task_id: task.id, seq: i + 1, ts }) as TaskEvent);
@@ -84,6 +84,24 @@ test("o campo mostra o que vai, deixa conferir e tirar, e manda sem texto nenhum
   await waitFor(() => expect(screen.queryByRole("list", { name: "Comandos que vão com a próxima mensagem" })).toBeNull());
 });
 
+test("o que vai sozinho diz isso no campo e some quando vai, sem mensagem nenhuma", async () => {
+  const running: TaskCommand = { ...command, state: "running", exit_code: null, output: "", auto: true };
+  const list = setup(events({ type: "user_message", text: "publique" }, { type: "message", text: "Rode." }), [running]);
+  const send = vi.spyOn(api, "sendMessage");
+  const waiting = within(await screen.findByRole("list", { name: "Comandos que vão ao agent assim que terminarem" }));
+  expect(waiting.getByRole("listitem").textContent).toBe("cargo testrodando, vai ao agent no fim");
+  list.mockResolvedValue([{ ...command, auto: true }]);
+  await waitFor(() => expect(waiting.getByRole("listitem").textContent).toBe("cargo testfalhou com código 101, indo ao agent"), { timeout: 3_000 });
+  list.mockResolvedValue([]);
+  await waitFor(() => expect(screen.queryByRole("list", { name: /^Comandos que vão ao agent/ })).toBeNull(), { timeout: 3_000 });
+  expect(send).not.toHaveBeenCalled();
+  cleanup();
+  // A conversa não pôde receber: o resultado volta a esperar a mensagem.
+  setup(events({ type: "user_message", text: "publique" }), [command, running]);
+  const mixed = within(await screen.findByRole("list", { name: "Comandos que esperam para ir ao agent" }));
+  expect(mixed.getAllByRole("listitem")[0]!.textContent).toBe("cargo testfalhou com código 101");
+});
+
 test("a conversa mostra o que o agent recebeu, separado do que o usuário escreveu", async () => {
   setup(events({ type: "user_message", text: `e agora?\n\n${block}` }, { type: "message", text: "Falta permissão." }), []);
   const sent = within(await screen.findByRole("list", { name: "Comandos enviados ao agent" }));
@@ -101,7 +119,11 @@ test("a conversa mostra o que o agent recebeu, separado do que o usuário escrev
 test("o clique em executar pede o resultado para esta conversa, a menos que a opção esteja desligada", async () => {
   const terminal: TerminalInfo = { id: "t1", agent: null, cwd: task.cwd, session_id: null, exit_code: null, task_id: null };
   const log = events({ type: "user_message", text: "publique" }, { type: "message", text: "```bash\nls\n```" });
-  for (const [settings, report] of [[{}, { task_id: task.id, max_chars: 16_000 }], [{ commandResults: "4000" }, { task_id: task.id, max_chars: 4_000 }], [{ commandResults: "off" }, undefined]] as const) {
+  const asked = { task_id: task.id, max_chars: 16_000, auto: true, enter_turn: true };
+  for (const [settings, report] of [
+    [{}, asked], [{ commandResults: "4000", messageDuringTurn: "queue" }, { ...asked, max_chars: 4_000, enter_turn: false }],
+    [{ commandResultsWhen: "message" }, { ...asked, auto: false }], [{ commandResults: "off" }, undefined],
+  ] as const) {
     const run = vi.spyOn(api, "runInTerminal").mockClear().mockResolvedValue(terminal);
     vi.spyOn(api, "terminals").mockResolvedValue([]);
     setup(log, [], settings);

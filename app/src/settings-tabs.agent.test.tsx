@@ -121,6 +121,9 @@ test("o resultado dos comandos vai ao agent por padrão, e a aba Terminal o desl
   fireEvent.click(dialog.getByRole("tab", { name: "Terminal" }));
   fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Contar ao agent o resultado dos comandos" })).getByRole("radio", { name: "Não contar" }));
   await waitFor(() => expect(loadUserSettings().commandResults).toBe("off"));
+  expect(loadUserSettings().commandResultsWhen).toBe("done");
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Quando mandar o resultado" })).getByRole("radio", { name: "Com a próxima mensagem" }));
+  await waitFor(() => expect(loadUserSettings().commandResultsWhen).toBe("message"));
 });
 
 test("o desenho do terminal pela GPU vem ligado e desliga na aba Terminal", async () => {

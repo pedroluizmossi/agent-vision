@@ -1072,7 +1072,7 @@ export interface TerminalInfo extends TerminalTarget {
   task_id: string | null;
 }
 
-/** Um comando que o usuário executou pela conversa e vai com a próxima mensagem dela. */
+/** Um comando que o usuário executou pela conversa e o agent ainda não recebeu. */
 export interface TaskCommand {
   id: string;
   terminal_id: string;
@@ -1084,6 +1084,8 @@ export interface TaskCommand {
   truncated: boolean;
   /** Já foi numa mensagem, ainda rodando: volta a ir quando acabar. */
   told: boolean;
+  /** Vai sozinho quando acabar; os outros esperam a próxima mensagem. */
+  auto: boolean;
 }
 
 /** A mensagem que continua uma sessão local (`POST /sessions/{agent}/{id}/continue`). */
@@ -2046,9 +2048,9 @@ export const api = {
     request<TerminalInfo>("/terminals", { method: "POST", body: JSON.stringify(target) }),
   /**
    * Roda `command` num shell livre em `cwd`, a começar por `terminals`, ou num novo. Devolve o terminal usado. Com `report`, o
-   * resultado espera a próxima mensagem da conversa (`taskCommands`).
+   * resultado espera em `taskCommands` a próxima mensagem da conversa ou, com `auto`, só o fim do comando.
    */
-  runInTerminal: (body: { cwd: string; command: string; terminals: string[]; cols: number; rows: number; report?: { task_id: string; max_chars: number } }) =>
+  runInTerminal: (body: { cwd: string; command: string; terminals: string[]; cols: number; rows: number; report?: { task_id: string; max_chars: number; auto: boolean; enter_turn: boolean } }) =>
     request<TerminalInfo>("/terminals/run", { method: "POST", body: JSON.stringify(body) }),
   /** Os comandos executados pela conversa que o agent ainda não recebeu. */
   taskCommands: (id: string) => request<TaskCommand[]>(`/tasks/${id}/commands`),

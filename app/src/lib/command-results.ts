@@ -58,10 +58,11 @@ export const isDue = (command: TaskCommand) => !command.told || command.state !=
 export const taskCommandsQuery = (task: string) => queryOptions({
   queryKey: ["task-commands", task],
   queryFn: () => api.taskCommands(task),
-  // Só há o que acompanhar com um comando rodando; um servidor já contado ao agent muda pouco.
+  // Só há o que acompanhar com um comando rodando ou indo sozinho; um servidor já contado ao agent muda pouco.
   refetchInterval: ({ state }) => {
-    const running = (state.data ?? []).filter((command) => command.state === "running");
-    return running.length === 0 ? false : running.some((command) => !command.told) ? 1_000 : 5_000;
+    const all = state.data ?? [];
+    const running = all.filter((command) => command.state === "running");
+    return all.some((command) => command.auto && command.state !== "running") ? 1_000 : running.length === 0 ? false : running.some((command) => !command.told) ? 1_000 : 5_000;
   },
 });
 

@@ -482,6 +482,85 @@ async fn comando_da_conversa_vai_com_a_proxima_mensagem() {
     idle().await;
 }
 
+/// Com o envio automático, o resultado abre um turno ou entra na fila sem mensagem do usuário, uma vez só (issue #292).
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn comando_da_conversa_vai_sozinho_quando_acaba() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("p");
+    std::fs::create_dir(&project).unwrap();
+    let (received, hold) = (dir.path().join("recebido.txt"), dir.path().join("segura"));
+    let bin = av_fake_cli::sh(&dir.path().join("claude"), &format!(
+        "cat >> '{0}'; echo '=== fim' >> '{0}'\necho '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s1\"}}'\n\
+         while [ -f '{1}' ]; do sleep 0.05; done\n\
+         echo '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\",\"session_id\":\"s1\"}}'",
+        received.display(), hold.display()
+    ));
+    let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap();
+    manager.add_project(&project.display().to_string(), None).unwrap();
+    let config = Config::for_tests();
+    let (app, .., state) = crate::router_parts(manager.clone(), &config, crate::services_for(&manager, &config), Default::default());
+    let sender = crate::terminal::auto_send::spawn(manager.clone(), state.terminals.reports.clone());
+    let spec = json!({ "agent": "claude_code", "prompt": "oi", "cwd": project, "autonomy": "full" });
+    let task = manager.submit(serde_json::from_value(spec).unwrap()).unwrap();
+    let until = async |what: &str, ok: &dyn Fn(&av_core::Task) -> bool| {
+        for _ in 0..1000 {
+            if ok(&manager.get_task(task.id).unwrap()) { return }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("não chegou a tempo: {what}");
+    };
+    let run = async |command: &str| {
+        let body = json!({ "cwd": project, "command": command, "cols": 80, "rows": 24, "report": { "task_id": task.id, "auto": true } });
+        let (status, info) = call(&app, Method::POST, "/api/terminals/run", Some(body)).await;
+        assert!(status.is_success(), "{info}");
+    };
+    let commands = format!("/api/tasks/{}/commands", task.id);
+    let turns = || std::fs::read_to_string(&received).unwrap().matches("=== fim").count();
+    until("o primeiro turno", &|t| t.status.is_idle()).await;
+
+    // Parado: abre um turno, com os dois que acabaram perto um do outro.
+    run("echo primeiro; (exit 3)").await;
+    run("echo segundo").await;
+    until("o turno do resultado", &|t| t.turns == 2 && t.status.is_idle()).await;
+    let got = std::fs::read_to_string(&received).unwrap();
+    let last = got.trim_end().trim_end_matches("=== fim").rsplit("=== fim").next().unwrap();
+    assert!(last.trim_start().starts_with("<command-results>") && last.contains("\"exit_code\": 3") && last.contains("segundo"), "{last}");
+    assert_eq!(call(&app, Method::GET, &commands, None).await.1, json!([]));
+
+    // Trabalhando: espera na fila, sem interromper, e sai no fim do turno.
+    std::fs::write(&hold, "").unwrap();
+    manager.send_message(task.id, "ocupada".into()).unwrap();
+    run("echo na-fila").await;
+    until("a fila", &|t| t.queue.first().is_some_and(|q| q.text.contains("na-fila"))).await;
+    assert_eq!(manager.get_task(task.id).unwrap().turns, 3);
+    std::fs::remove_file(&hold).unwrap();
+    until("o turno da fila", &|t| t.turns == 4 && t.status.is_idle() && t.queue.is_empty()).await;
+    assert_eq!(turns(), 4, "cada resultado foi uma vez");
+
+    // Cancelada, a conversa não volta sozinha: o resultado fica para a próxima mensagem.
+    std::fs::write(&hold, "").unwrap();
+    manager.send_message(task.id, "cancele".into()).unwrap();
+    until("o turno", &|t| t.status == av_core::TaskStatus::Running).await;
+    manager.cancel(task.id).unwrap();
+    until("o cancelamento", &|t| t.status == av_core::TaskStatus::Cancelled).await;
+    run("echo depois").await;
+    let mut list = json!([]);
+    for _ in 0..500 {
+        list = call(&app, Method::GET, &commands, None).await.1;
+        if list[0]["auto"] == false { break }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!((&list[0]["auto"], &list[0]["state"], manager.get_task(task.id).unwrap().turns), (&json!(false), &json!("done"), 5), "{list}");
+    // Com uma pergunta aberta, o resultado vai com a resposta.
+    let mut asking = manager.get_task(task.id).unwrap();
+    asking.status = av_core::TaskStatus::Completed;
+    assert!(crate::terminal::auto_send::receives(&asking));
+    asking.asking = true;
+    assert!(!crate::terminal::auto_send::receives(&asking));
+    sender.abort();
+}
+
 /// Manda bytes crus (o corpo de um anexo) com o `Content-Type` dado.
 async fn call_bytes(app: &Router, uri: &str, mime: &str, body: &'static [u8], token: &str) -> (StatusCode, Vec<u8>, Option<String>) {
     use tower::ServiceExt;
