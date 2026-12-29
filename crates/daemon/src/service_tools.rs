@@ -14,7 +14,10 @@
 //!   devolve normalizado em JSON; nada é salvo nem executado. O app lê esse resultado na conversa e abre o diálogo
 //!   preenchido, e é o usuário que salva. Num serviço existente (mesmo nome), o que o agent não mandou fica como
 //!   está. Vale também na tarefa só leitura e na worktree: não mexe em nada. O rascunho para outro projeto leva `project`,
-//!   que é onde o app o salva.
+//!   que é onde o app o salva. Sem `project`, o nome que só existe em outro projeto é recusado: não dá para saber se é a
+//!   mudança daquele ou um novo aqui.
+//! - **O valor de uma variável do cadastro nunca volta para o agent**: pode ser um segredo, de qualquer projeto. O rascunho
+//!   leva só os nomes das que ficam como estão (`env_kept`), e o app completa os valores pelo cadastro.
 //! - `service_watch` registra a espera pela queda (`Manager::watch_service`) e só depois confere que o serviço segue de
 //!   pé: a queda entre as duas coisas não se perde. Só na conversa que fala com o usuário ([`ServicesSource::watch_off`]).
 //! - O serviço é achado pelo nome, sem diferenciar maiúsculas. Nome que não existe responde com os que existem.
@@ -140,14 +143,17 @@ impl ServicesSource {
         Ok((found.id != self.project).then_some(found))
     }
 
-    /// O projeto de fora que tem um serviço com este nome, quando o de quem chama não tem.
-    async fn elsewhere(&self, name: &str) -> Result<Option<Project>, String> {
+    /// Os projetos de fora que têm um serviço com este nome; nenhum, se o de quem chama tem.
+    async fn owners(&self, name: &str) -> Result<Vec<Project>, String> {
         let project = self.project;
         let all = blocking(&self.manager, move |m| m.services_from(project)).await.map_err(|e| e.to_string())?;
-        let mut found: Vec<Project> = all.into_iter().filter(|(c, _)| c.input.name.eq_ignore_ascii_case(name)).map(|(_, p)| p).collect();
-        if found.iter().any(|p| p.id == project) {
-            return Ok(None);
-        }
+        let found: Vec<Project> = all.into_iter().filter(|(c, _)| c.input.name.eq_ignore_ascii_case(name)).map(|(_, p)| p).collect();
+        Ok(if found.iter().any(|p| p.id == project) { Vec::new() } else { found })
+    }
+
+    /// O projeto de fora que tem um serviço com este nome, quando o de quem chama não tem.
+    async fn elsewhere(&self, name: &str) -> Result<Option<Project>, String> {
+        let mut found = self.owners(name).await?;
         match found.len() {
             0 | 1 => Ok(found.pop()),
             _ => {
@@ -314,26 +320,49 @@ impl ServicesSource {
     async fn propose(&self, arguments: &Value) -> Result<String, String> {
         let text = |field: &str| arguments[field].as_str().map(str::to_owned);
         let name = text("name").map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()).ok_or("o argumento `name` é obrigatório")?;
+        if text("project").is_none_or(|p| p.trim().is_empty()) {
+            self.refuse_ambiguous(&name).await?;
+        }
         let other = self.other(arguments).await?;
         let (configs, _) = self.configs(other.as_ref()).await?;
         let existing = configs.into_iter().find(|c| c.input.name.eq_ignore_ascii_case(&name));
-        let service = draft(arguments, name, existing.as_ref())?;
+        let (mut service, kept) = draft(arguments, name, existing.as_ref())?;
+        // Os valores são do usuário, e podem ser segredos: o app os lê do cadastro.
+        service.env.retain(|key, _| !kept.contains(key));
         let notes: Option<String> = text("notes").map(|n| n.trim().chars().take(MAX_NOTES).collect()).filter(|n: &String| !n.is_empty());
         Ok(json!({
             "message": "Rascunho mostrado ao usuário na conversa; nada foi salvo nem executado. Ele revisa e salva.",
             "service": service,
             "existing": existing.is_some(),
+            "env_kept": kept,
             "project": other.map(|p| json!({ "id": p.id, "name": p.name })),
             "notes": notes,
         })
         .to_string())
     }
 
+    /// Um rascunho sem `project`, com o nome de um serviço que só existe em outro projeto, tanto pode ser a mudança dele quanto
+    /// um novo aqui: quem chama diz qual, em vez de o usuário salvar no lugar errado.
+    async fn refuse_ambiguous(&self, name: &str) -> Result<(), String> {
+        let owners = self.owners(name).await?;
+        if owners.is_empty() {
+            return Ok(());
+        }
+        let project = self.project;
+        let own = blocking(&self.manager, move |m| m.project(project)).await.map_err(|e| e.to_string())?.name;
+        let names: Vec<&str> = owners.iter().map(|p| p.name.as_str()).collect();
+        Err(format!(
+            "o serviço {name} não existe neste projeto, e existe em: {}. Para mudar o que existe, diga em `project` o projeto dele; \
+             para propor um novo aqui, mande `project` com {own}",
+            names.join(", ")
+        ))
+    }
+
     /// Cadastra um serviço novo. A resposta tem o formato da de `propose`, e o app mostra o mesmo cartão.
     async fn add(&self, arguments: &Value) -> Result<String, String> {
         let name = arguments["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).ok_or("o argumento `name` é obrigatório")?;
         let other = self.other(arguments).await?;
-        let input = draft(arguments, name.to_owned(), None)?;
+        let (input, _) = draft(arguments, name.to_owned(), None)?;
         let (home, target) = (self.project, other.as_ref().map_or(self.project, |p| p.id));
         let service = blocking(&self.manager, move |m| {
             // Lido agora, e não na abertura da conversa: desligar vale na hora.
@@ -397,8 +426,8 @@ impl ServicesSource {
 }
 
 /// O serviço dos argumentos de `service_propose` e `service_add`, pelas regras do cadastro. Sobre um `existing`, o que não
-/// veio fica como está.
-fn draft(arguments: &Value, name: String, existing: Option<&ServiceConfig>) -> Result<av_core::ServiceInput, String> {
+/// veio fica como está. Devolve também os nomes das variáveis de `existing` que quem chama não mandou.
+fn draft(arguments: &Value, name: String, existing: Option<&ServiceConfig>) -> Result<(av_core::ServiceInput, Vec<String>), String> {
     let text = |field: &str| arguments[field].as_str().map(str::to_owned);
     let mut input = existing.map(|c| c.input.clone()).unwrap_or_default();
     input.vault_env = None;
@@ -409,15 +438,19 @@ fn draft(arguments: &Value, name: String, existing: Option<&ServiceConfig>) -> R
     if let Some(cwd) = text("cwd") {
         input.cwd = cwd;
     }
+    let mut kept: Vec<String> = input.env.keys().cloned().collect();
     if let Some(list) = arguments["env"].as_array() {
-        input.env = list
+        let sent = list
             .iter()
             .map(|item| {
                 let pair = item.as_str().ok_or("cada item de `env` é um texto `NOME=valor`")?;
                 let (key, value) = pair.split_once('=').ok_or_else(|| format!("variável sem `=`: {pair}"))?;
                 Ok((key.trim().to_owned(), value.to_owned()))
             })
-            .collect::<Result<_, String>>()?;
+            .collect::<Result<std::collections::BTreeMap<_, _>, String>>()?;
+        kept.retain(|key| !sent.contains_key(key));
+        // As outras ficam: quem chama não vê os valores e não teria como mandá-las de volta.
+        input.env.extend(sent);
     }
     if let Some(file) = text("env_file") {
         input.env_file = Some(file);
@@ -430,7 +463,7 @@ fn draft(arguments: &Value, name: String, existing: Option<&ServiceConfig>) -> R
         let (cwd, every_start) = input.prepare.as_ref().map_or((String::new(), true), |p| (p.cwd.clone(), p.every_start));
         input.prepare = Some(av_core::ServicePrepare { command, cwd, every_start });
     }
-    Manager::normalize_service_input(input).map_err(|e| e.to_string())
+    Ok((Manager::normalize_service_input(input).map_err(|e| e.to_string())?, kept))
 }
 
 fn status_text(state: &ServiceState) -> String {
@@ -673,6 +706,42 @@ mod tests {
         assert!(!is_error, "{stopped}");
         assert!(!s.services.state(id).alive());
         assert!(call(&own, "service_stop", json!({ "name": "Web", "project": "nenhum" })).await.1);
+    }
+
+    #[tokio::test]
+    async fn o_rascunho_nao_mostra_valores_do_cadastro_nem_adivinha_o_projeto() {
+        let s = setup();
+        let (_dir, _, there) = other_project(&s, "Outro").await;
+        let env = [("SENHA", "hunter2"), ("PORTA", "1")].map(|(k, v)| (k.to_owned(), v.to_owned()));
+        let web = |env| ServiceInput { name: "Web".into(), command: "velho".into(), env, ..Default::default() };
+        s.manager.create_service(there, web(env.clone().into())).unwrap();
+        let reader = source(&s, Some(Uuid::new_v4()), Some("a tarefa só lê"));
+
+        // Sem `project`, pode ser a mudança daquele ou um novo aqui: a ferramenta pergunta.
+        let (which, is_error) = call(&reader, "service_propose", json!({ "name": "web", "command": "novo" })).await;
+        let own = s.manager.project(s.project).unwrap().name;
+        assert!(is_error && which.contains("Outro") && which.contains(&own), "{which}");
+        let (new, is_error) = call(&reader, "service_propose", json!({ "name": "web", "command": "novo", "project": s.project })).await;
+        assert!(!is_error, "{new}");
+        assert_eq!((&parsed(&new)["existing"], &parsed(&new)["project"]), (&json!(false), &Value::Null));
+
+        // Do que está no cadastro, só os nomes; do que o agent mandou, o que ele mandou.
+        let (change, _) = call(&reader, "service_propose", json!({ "name": "web", "command": "novo", "project": "Outro" })).await;
+        assert!(!change.contains("hunter2"), "{change}");
+        let change = parsed(&change);
+        assert_eq!((&change["existing"], &change["project"]["id"]), (&json!(true), &json!(there)));
+        assert_eq!((&change["service"]["env"], &change["env_kept"]), (&json!({}), &json!(["PORTA", "SENHA"])));
+        let args = json!({ "name": "web", "command": "novo", "project": "Outro", "env": ["PORTA=2", "NOVA=3"] });
+        let (change, _) = call(&reader, "service_propose", args).await;
+        assert!(!change.contains("hunter2"), "{change}");
+        let change = parsed(&change);
+        assert_eq!((&change["service"]["env"], &change["env_kept"]), (&json!({ "NOVA": "3", "PORTA": "2" }), &json!(["SENHA"])));
+
+        // No projeto de quem chama vale o mesmo, sem precisar dizer `project`.
+        s.manager.create_service(s.project, web(env.into())).unwrap();
+        let (mine, is_error) = call(&reader, "service_propose", json!({ "name": "Web", "command": "novo" })).await;
+        assert!(!is_error && !mine.contains("hunter2"), "{mine}");
+        assert_eq!(parsed(&mine)["existing"], true);
     }
 
     #[tokio::test]

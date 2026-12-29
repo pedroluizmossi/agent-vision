@@ -12,7 +12,7 @@ import { codexFileChanges } from "@/lib/work-summary";
 import { upsertJob, useJobTransitions } from "@/lib/jobs";
 import { PLUGIN_USAGE_KEY, PLUGINS_KEY } from "@/lib/plugins";
 import { applyWorkWatch, changeText } from "@/lib/work-watch";
-import { SERVICES_KEY, invalidateServiceSuggestions } from "@/lib/services";
+import { SERVICES_KEY, SERVICE_PREFS_KEY, invalidateServiceSuggestions } from "@/lib/services";
 import { WORKFLOWS_KEY } from "@/lib/workflows";
 import { upsertLimits } from "@/lib/limits";
 import type { AgentLimits } from "@/api";
@@ -336,7 +336,10 @@ export function useDaemonSync(): Connection {
         }
         else if (bus.kind === "subtask_limits_changed" || bus.kind === "panels_changed") void qc.invalidateQueries({ queryKey: ["system"], exact: true });
         else if (bus.kind === "sessions_changed") invalidateSessions(qc, bus.data);
-        else if (bus.kind === "services_changed") void qc.invalidateQueries({ queryKey: SERVICES_KEY });
+        else if (bus.kind === "services_changed") {
+          void qc.invalidateQueries({ queryKey: SERVICES_KEY });
+          void qc.invalidateQueries({ queryKey: SERVICE_PREFS_KEY });
+        }
         else if (bus.kind === "service_suggestions_changed") void invalidateServiceSuggestions(qc, bus.data.project_id);
         else if (bus.kind === "plugins_changed") {
           void qc.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });

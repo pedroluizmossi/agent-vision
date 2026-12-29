@@ -28,6 +28,15 @@ const applied = (draft: ServiceInput, current: Service) =>
 /** A pasta da conversa sem tarefa (a sessão local), para o cartão achar o projeto. */
 export const ProposalFolder = createContext<string | null>(null);
 
+function Code({ label, children }: { label?: string; children: string }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      {label && <span className="text-muted-fg text-xs">{label}</span>}
+      <code className="bg-bg border-line block overflow-x-auto rounded-md border px-2 py-1 font-mono text-xs whitespace-pre">{children}</code>
+    </div>
+  );
+}
+
 /** O projeto é o que o rascunho nomeia (ADR 0082); sem ele, vem da pasta da tarefa ou, numa sessão local, da pasta da sessão (`cwd`). */
 export function ServiceProposal({ proposal, taskId, cwd }: { proposal: Proposal; taskId?: string; cwd?: string | null }) {
   const { t } = useTranslation();
@@ -38,10 +47,19 @@ export function ServiceProposal({ proposal, taskId, cwd }: { proposal: Proposal;
   const other = proposal.project;
   const project = other ? projects.find((p) => p.id === other.id) : folder ? projectOf(folder, projects) : undefined;
   const services = (useServices().data ?? []).filter((s) => s.project_id === project?.id);
-  const { service: draft, notes } = proposal;
+  const { service: draft, envKept, notes } = proposal;
   const current = services.find((s) => same(s.name, draft.name));
   const saved = current && applied(draft, current);
-  const meta = [draft.cwd && t("serviceProposal.cwd", { cwd: draft.cwd }), project?.name].filter(Boolean).join(" · ");
+  const { prepare } = draft;
+  const env = Object.entries(draft.env);
+  // Os valores que ficam vêm do cadastro: sem eles, salvar a mudança apagaria as variáveis.
+  const keptEnv = Object.fromEntries(Object.entries(current?.env ?? {}).filter(([name]) => envKept.includes(name)));
+  const meta = [
+    draft.cwd && t("serviceProposal.cwd", { cwd: draft.cwd }),
+    project?.name,
+    draft.env_file && t("serviceProposal.envFile", { file: draft.env_file }),
+    draft.health_url && t("serviceProposal.health", { url: draft.health_url }),
+  ].filter(Boolean).join(" · ");
 
   return (
     <section
@@ -60,9 +78,13 @@ export function ServiceProposal({ proposal, taskId, cwd }: { proposal: Proposal;
           </span>
         )}
       </div>
-      <code className="bg-bg border-line block overflow-x-auto rounded-md border px-2 py-1 font-mono text-xs whitespace-pre">
-        {draft.command}
-      </code>
+      {/* Tudo o que vai rodar fica à vista: o serviço que o agent cadastrou não passa pelo diálogo. */}
+      {prepare?.command && (
+        <Code label={prepare.cwd ? t("serviceProposal.prepareIn", { cwd: prepare.cwd }) : t("serviceProposal.prepare")}>{prepare.command}</Code>
+      )}
+      <Code label={prepare?.command ? t("serviceProposal.command") : undefined}>{draft.command}</Code>
+      {env.length > 0 && <Code label={t("serviceProposal.env")}>{env.map(([name, value]) => `${name}=${value}`).join("\n")}</Code>}
+      {envKept.length > 0 && <p className="text-muted-fg text-xs">{t("serviceProposal.envKept", { names: envKept.join(", ") })}</p>}
       {meta && <p className="text-muted-fg text-xs">{meta}</p>}
       {notes && <p className="text-muted-fg text-xs">{notes}</p>}
       <div className="flex flex-wrap gap-2">
@@ -88,7 +110,7 @@ export function ServiceProposal({ proposal, taskId, cwd }: { proposal: Proposal;
         <ServiceDialog
           open
           onOpenChange={setOpen}
-          service={current ? { ...current, ...draft } : null}
+          service={current ? { ...current, ...draft, env: { ...keptEnv, ...draft.env } } : null}
           initial={current ? null : draft}
           projects={projects}
           projectId={project.id}

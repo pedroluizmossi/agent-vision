@@ -27,8 +27,10 @@ test("lê o rascunho do resultado do daemon e recusa o que não é o JSON dele",
     existing: false,
     created: false,
     project: null,
+    envKept: [],
     notes: "o front",
   });
+  expect(proposalOf(JSON.stringify({ service: { name: "x", command: "a", cwd: "" }, existing: true, env_kept: ["SENHA", 1] }))?.envKept).toEqual(["SENHA"]);
   const other = (project: unknown) => proposalOf(JSON.stringify({ service: { name: "x", command: "a", cwd: "" }, existing: false, project, notes: null }));
   expect(other({ id: "p2", name: "api" })?.project).toEqual({ id: "p2", name: "api" });
   expect(other({ name: "api" })).toBeNull();

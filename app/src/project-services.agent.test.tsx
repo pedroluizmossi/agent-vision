@@ -65,10 +65,42 @@ test("sem escolha, a conversa mostra os serviços de todos os projetos, os dela 
 
 test("o serviço que o agent cadastrou aparece como cadastrado, sem pedir para salvar", async () => {
   const made = { name: "Rest", command: "x", cwd: "", env: {}, env_file: null, health_url: null, prepare: null };
-  await setup(<ServiceProposal cwd="/app" proposal={{ service: made, existing: false, created: true, project: { id: "p2", name: "api" }, notes: null }} />);
+  await setup(<ServiceProposal cwd="/app" proposal={{ service: made, existing: false, created: true, project: { id: "p2", name: "api" }, envKept: [], notes: null }} />);
   expect(await screen.findByText("O agent cadastrou o serviço Rest")).toBeTruthy();
   expect(await screen.findByRole("button", { name: "Abrir em Serviços" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Revisar/ })).toBeNull();
+});
+
+test("o cartão do cadastrado mostra a preparação, as variáveis e os arquivos, e não só o comando", async () => {
+  const made = { name: "Rest", command: "pnpm dev", cwd: "", env: { NODE_OPTIONS: "--require ./x.js" }, env_file: ".env.local",
+    health_url: "http://localhost:3000/ok", prepare: { command: "./gerar.sh", cwd: "web", every_start: true } };
+  await setup(<ServiceProposal cwd="/app" proposal={{ service: made, existing: false, created: true, project: { id: "p2", name: "api" }, envKept: [], notes: null }} />);
+  const card = await screen.findByRole("region", { name: "Rascunho do serviço Rest" });
+  for (const text of ["pnpm dev", "./gerar.sh", "na pasta web", "NODE_OPTIONS=--require ./x.js", ".env.local", "http://localhost:3000/ok"]) {
+    expect(card.textContent).toContain(text);
+  }
+});
+
+test("a mudança proposta mostra só o nome das variáveis que ficam, e salvar não as apaga", async () => {
+  await setup(null);
+  vi.spyOn(api, "services").mockResolvedValue([{ ...service("s2", "p2", "Rest"), env: { SENHA: "hunter2", PORTA: "1" } }]);
+  vi.spyOn(api, "system").mockResolvedValue({ shell: "/bin/bash", shell_kind: "posix" } as Awaited<ReturnType<typeof api.system>>);
+  vi.spyOn(api, "serviceSuggestions").mockResolvedValue([]);
+  vi.spyOn(api, "serviceProfiles").mockResolvedValue([]);
+  const update = vi.spyOn(api, "updateService").mockRejectedValue(new Error("parou aqui"));
+  const change = { name: "Rest", command: "novo", cwd: "", env: { PORTA: "2" } };
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ServiceProposal cwd="/app" proposal={{ service: change, existing: true, created: false, project: { id: "p2", name: "api" }, envKept: ["SENHA"], notes: null }} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Variáveis que ficam como estão: SENHA")).toBeTruthy();
+  expect(document.body.textContent).not.toContain("hunter2");
+  fireEvent.click(await screen.findByRole("button", { name: "Revisar a mudança" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar" }));
+  await waitFor(() => expect(update).toHaveBeenCalled());
+  expect(update.mock.calls[0]![1].env).toEqual({ SENHA: "hunter2", PORTA: "2" });
 });
 
 test("o rascunho para outro projeto é salvo nele, e não no da conversa", async () => {
@@ -82,7 +114,7 @@ test("o rascunho para outro projeto é salvo nele, e não no da conversa", async
   const service = { name: "Web", command: "pnpm dev", cwd: "", env: {}, env_file: null, health_url: null, prepare: null };
   const show = (id: string) => (
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ServiceProposal cwd="/app" proposal={{ service, existing: false, created: false, project: { id, name: "api" }, notes: null }} />
+      <ServiceProposal cwd="/app" proposal={{ service, existing: false, created: false, project: { id, name: "api" }, envKept: [], notes: null }} />
     </QueryClientProvider>
   );
   const view = render(show("p2"));

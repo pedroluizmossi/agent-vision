@@ -27,9 +27,10 @@ todos, e o espaço de trabalho só filtra fora da tela de um projeto: senão, o 
 **A conversa cadastra um serviço novo com `service_add`**, a pedido do usuário. Revê a 0032, em que só o usuário cadastrava.
 
 - Uma tarefa em `full` já roda qualquer comando ([0050](0050-dois-niveis-de-autonomia.md)). O que o cadastro acrescenta é um comando
-  que fica, e por isso ele aparece num cartão na conversa e não é executado ao ser gravado.
+  que fica, e por isso ele aparece inteiro num cartão na conversa (com a preparação e as variáveis) e não é executado ao ser gravado.
 - **Só cria.** Mudar ou apagar um que existe seguiria para um comando que o usuário já roda sem olhar, talvez com credencial do
-  cofre. A mudança continua em `service_propose`, com o usuário salvando.
+  cofre. A mudança continua em `service_propose`, com o usuário salvando. Sem `project`, o nome que só existe em outro projeto é
+  recusado, com os projetos que o têm: pode ser a mudança daquele ou um novo aqui, e adivinhar salvaria no lugar errado.
 - **Só a conversa em que o usuário fala e a sessão do terminal**, onde a CLI dele aprova. Subtarefa, revisão, passo de workflow e bot leem
   texto de fora sem ele por perto, e só propõem.
 - O usuário desliga o cadastro por projeto. As duas escolhas só mudam com o token mestre, e por isso não moram nos padrões do projeto.
@@ -46,7 +47,8 @@ marcado como serviço.
 
 ## Consequências
 
-- Toda conversa lê o log e a configuração de todo serviço, inclusive a tarefa só leitura.
+- Toda conversa lê o log e a configuração de todo serviço, inclusive a tarefa só leitura. A exceção são os valores das variáveis, que podem
+  ser segredos: `service_propose` devolve só os nomes, e o app completa os valores ao abrir o diálogo.
 - O serviço que a conversa subiu em outro projeto também para quando ela é encerrada.
 - O serviço cadastrado pela conversa entra na escolha do projeto dela, para não nascer escondido.
 - As sessões do terminal (`av mcp`) não recebem `service_watch`: o daemon não abre turnos nelas.

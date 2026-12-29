@@ -972,9 +972,14 @@ pub const SERVICE_TOOLS: &[Tool] = &[
         params: &[
             param("name", ParamKind::Text, true, "O nome do serviço (até 60 caracteres). O de um serviço existente propõe mudá-lo."),
             param("command", ParamKind::Text, true, "O comando que sobe o servidor, como `pnpm dev`."),
-            SERVICE_PROJECT,
+            param(
+                "project",
+                ParamKind::Text,
+                false,
+                "O projeto do serviço: nome, id ou uma pasta dele. Sem ele, o desta conversa. Obrigatório se o nome só existe em outro.",
+            ),
             param("cwd", ParamKind::Text, false, "A pasta do serviço, relativa à do projeto (vazia é a raiz)."),
-            param("env", ParamKind::TextList, false, "Variáveis de ambiente, cada uma como `NOME=valor`."),
+            param("env", ParamKind::TextList, false, "Variáveis de ambiente, cada uma como `NOME=valor`. Num serviço existente, só as novas ou mudadas: as outras ficam."),
             param("env_file", ParamKind::Text, false, "Um arquivo `.env` do projeto, relativo à pasta dele."),
             param("health_url", ParamKind::Text, false, "Endereço local que responde 2xx quando o serviço está pronto."),
             param("prepare", ParamKind::Text, false, "Comando de preparação, que roda antes de cada start (como `pnpm install`)."),
@@ -1406,7 +1411,8 @@ mod tests {
              da execução do projeto, que ela não lista nem toca. A execução para quando a worktree é mesclada ou \
              descartada.\n\
              - `service_propose` só confere o rascunho pelas regras do cadastro e o devolve normalizado (`message`, \
-             `service`, `existing`, `project`, `notes`); nada é salvo nem executado.\n\
+             `service`, `existing`, `env_kept`, `project`, `notes`); nada é salvo nem executado. Os valores das variáveis do \
+             cadastro não vão ao agent: `env_kept` traz só os nomes das que ficam como estão.\n\
              - O log de `service_logs` passa pelo filtro de segredos antes de chegar ao agent.\n\
              - O serviço que uma tarefa subiu para quando ela é encerrada ou apagada, a menos que o usuário o tenha \
              iniciado ou reiniciado pelo app depois.\n\n",

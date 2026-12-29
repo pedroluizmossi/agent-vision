@@ -12,9 +12,11 @@ import { bytes, percent } from "@/lib/format";
 
 /**
  * Serviços (a janela Serviços): configurações de execução por projeto, rodadas pelo daemon. A lista
- * vem de `GET /services`; o aviso `services_changed` do WebSocket só invalida este cache.
+ * vem de `GET /services`; o aviso `services_changed` do WebSocket só invalida este cache e o das escolhas.
  */
 export const SERVICES_KEY = ["services"] as const;
+/** O que cada projeto escolheu mostrar. O agent também muda: uma cópia velha gravada de volta apagaria o que ele cadastrou. */
+export const SERVICE_PREFS_KEY = ["service-prefs"] as const;
 
 const suggestionsKey = (projectId: string | null) => ["service-suggestions", projectId] as const;
 
@@ -40,7 +42,7 @@ const DEFAULT_PREFS: ServicePrefs = { shown: null, create: true };
 
 /** O que o projeto escolheu sobre os serviços (ADR 0082); `null` enquanto não carrega. */
 export function useServicePrefs(projectId: string | null | undefined) {
-  const query = useQuery({ queryKey: ["service-prefs"], queryFn: () => api.servicePrefs(), enabled: !!projectId, retry: false });
+  const query = useQuery({ queryKey: SERVICE_PREFS_KEY, queryFn: () => api.servicePrefs(), enabled: !!projectId, retry: false });
   return { ...query, prefs: query.data && projectId ? query.data[projectId] ?? DEFAULT_PREFS : null };
 }
 
@@ -48,7 +50,7 @@ export function useSetServicePrefs() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ project, prefs }: { project: string; prefs: ServicePrefs }) => api.setServicePrefs(project, prefs),
-    onSuccess: (all) => qc.setQueryData(["service-prefs"], all),
+    onSuccess: (all) => qc.setQueryData(SERVICE_PREFS_KEY, all),
   });
 }
 

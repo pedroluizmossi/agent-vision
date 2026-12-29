@@ -9,6 +9,8 @@ export interface ServiceProposal {
   created: boolean;
   /** O projeto que recebe o serviço, quando não é o da conversa (ADR 0082). */
   project: { id: string; name: string } | null;
+  /** Os nomes das variáveis do cadastro que o rascunho não muda. O daemon não manda os valores ao agent: o diálogo os lê do serviço. */
+  envKept: string[];
   notes: string | null;
 }
 
@@ -39,7 +41,7 @@ export function proposalOf(output: string | undefined): ServiceProposal | null {
     return null;
   }
   if (!value || typeof value !== "object") return null;
-  const { service, existing, created, project, notes } = value as Record<string, unknown>;
+  const { service, existing, created, env_kept, project, notes } = value as Record<string, unknown>;
   if (!service || typeof service !== "object") return null;
   const input = service as ServiceInput;
   if (typeof input.name !== "string" || typeof input.command !== "string" || typeof input.cwd !== "string") return null;
@@ -51,6 +53,7 @@ export function proposalOf(output: string | undefined): ServiceProposal | null {
     existing: existing === true,
     created: created === true,
     project: other ? { id: other.id as string, name: other.name as string } : null,
+    envKept: Array.isArray(env_kept) ? env_kept.filter((name) => typeof name === "string") : [],
     notes: typeof notes === "string" && notes ? notes : null,
   };
 }

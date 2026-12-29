@@ -7,13 +7,14 @@
 //! - `shown` ausente é sem escolha: aparece tudo. Lista vazia é uma escolha: não aparece nenhum.
 //! - Só o token mestre grava: `create` deixa uma conversa gravar um comando que roda fora de sandbox. Não mora em
 //!   `ProjectDefaults`: tokens `projects:write`, plugins e bundles mexem ali.
+//! - Toda gravação publica [`BusMessage::ServicesChanged`]: o app grava a escolha inteira, e uma cópia velha apagaria a mudança.
 //! - É lido a cada chamada. O serviço apagado e o projeto removido saem da leitura.
 
 use std::collections::BTreeMap;
 
 use uuid::Uuid;
 
-use crate::model::{Project, ServiceConfig, ServicePrefs, Task};
+use crate::model::{BusMessage, Project, ServiceConfig, ServicePrefs, Task};
 
 use super::hub::find_by_name;
 use super::{Manager, ManagerError, Result};
@@ -54,6 +55,7 @@ impl Manager {
             saved.insert(project, prefs);
         }
         self.save_setting(KEY, &saved)?;
+        self.publish(BusMessage::ServicesChanged);
         Ok(saved)
     }
 
@@ -66,6 +68,8 @@ impl Manager {
         {
             shown.push(service);
             self.save_setting(KEY, &saved)?;
+            // O aviso do cadastro saiu antes desta gravação: quem já releu ficou com a escolha velha.
+            self.publish(BusMessage::ServicesChanged);
         }
         Ok(())
     }
@@ -141,8 +145,11 @@ mod tests {
 
         // O que nasce numa conversa do projeto entra na escolha dele; o apagado sai.
         let new = add(api, "Novo");
+        let mut bus = mgr.subscribe();
         mgr.show_service(app, new).unwrap();
+        assert!(matches!(bus.try_recv(), Ok(BusMessage::ServicesChanged)));
         mgr.show_service(api, new).unwrap();
+        assert!(bus.try_recv().is_err(), "sem escolha gravada, nada mudou");
         mgr.delete_service(rest).unwrap();
         let saved = mgr.service_prefs().unwrap();
         let mut want = vec![web, new];

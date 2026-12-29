@@ -229,7 +229,7 @@ Os serviços cadastrados (janela Serviços do app; decisões 0032 e 0082). O pro
 - `services` mostra os que o usuário escolheu para o projeto; `all` traz todos.
 - `service_watch` só vai para a conversa que fala com o usuário, e não para subtarefas nem sessões do terminal. O aviso segue as regras de `watch` (prazo, limite de esperas e de turnos seguidos).
 - **Tarefa isolada numa worktree aberta** opera a execução dela (decisão 0037): o mesmo serviço roda o código da worktree, com porta e pasta de dados que o daemon dá (as marcas `{port}` e `{data}` do cadastro), ao lado da execução do projeto, que ela não lista nem toca. A execução para quando a worktree é mesclada ou descartada.
-- `service_propose` só confere o rascunho pelas regras do cadastro e o devolve normalizado (`message`, `service`, `existing`, `project`, `notes`); nada é salvo nem executado.
+- `service_propose` só confere o rascunho pelas regras do cadastro e o devolve normalizado (`message`, `service`, `existing`, `env_kept`, `project`, `notes`); nada é salvo nem executado. Os valores das variáveis do cadastro não vão ao agent: `env_kept` traz só os nomes das que ficam como estão.
 - O log de `service_logs` passa pelo filtro de segredos antes de chegar ao agent.
 - O serviço que uma tarefa subiu para quando ela é encerrada ou apagada, a menos que o usuário o tenha iniciado ou reiniciado pelo app depois.
 
@@ -313,9 +313,9 @@ Propõe ao usuário um serviço para cadastrar (ou uma mudança num que já exis
 |---|---|---|---|
 | `name` | string | sim | O nome do serviço (até 60 caracteres). O de um serviço existente propõe mudá-lo. |
 | `command` | string | sim | O comando que sobe o servidor, como `pnpm dev`. |
-| `project` | string | não | O projeto do serviço: nome, id ou uma pasta dele. Sem ele, o desta conversa e depois os outros, se o nome for de um só. |
+| `project` | string | não | O projeto do serviço: nome, id ou uma pasta dele. Sem ele, o desta conversa. Obrigatório se o nome só existe em outro. |
 | `cwd` | string | não | A pasta do serviço, relativa à do projeto (vazia é a raiz). |
-| `env` | array de string | não | Variáveis de ambiente, cada uma como `NOME=valor`. |
+| `env` | array de string | não | Variáveis de ambiente, cada uma como `NOME=valor`. Num serviço existente, só as novas ou mudadas: as outras ficam. |
 | `env_file` | string | não | Um arquivo `.env` do projeto, relativo à pasta dele. |
 | `health_url` | string | não | Endereço local que responde 2xx quando o serviço está pronto. |
 | `prepare` | string | não | Comando de preparação, que roda antes de cada start (como `pnpm install`). |

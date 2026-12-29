@@ -11,7 +11,7 @@ import { ServiceProposal } from "@/components/ServiceProposal";
 import i18n from "@/lib/i18n";
 import { useDaemonSync } from "@/lib/daemon";
 import {
-  SERVICES_KEY, serviceControls, useCreateService, useDeleteService, useServiceAction, useServices,
+  SERVICES_KEY, serviceControls, useCreateService, useDeleteService, useServiceAction, useServicePrefs, useServices,
   useServiceSuggestions, useUpdateService,
 } from "@/lib/services";
 import { resetSidebarState } from "@/lib/sidebar-state";
@@ -169,6 +169,25 @@ test("a execução atualiza o estado e só o aviso de fim da preparação relê 
   await waitFor(() => expect(result.current.first.data).toEqual([suggestion]));
   expect(result.current.second.data).toEqual([]);
   expect(vi.mocked(api.serviceSuggestions).mock.calls).toEqual([["p1"]]);
+});
+
+test("o aviso de serviços relê a escolha do projeto, que o agent também muda ao cadastrar", async () => {
+  const read = vi.spyOn(api, "servicePrefs").mockResolvedValue({ p1: { shown: ["s1"], create: true } });
+  let socket: { onmessage?: (msg: { data: string }) => void };
+  vi.stubGlobal("WebSocket", class {
+    constructor() { socket = this; }
+    onmessage?: (msg: { data: string }) => void;
+    close() {}
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const { result } = renderHook(() => {
+    useDaemonSync();
+    return useServicePrefs("p1");
+  }, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  await waitFor(() => expect(result.current.prefs?.shown).toEqual(["s1"]));
+  read.mockResolvedValue({ p1: { shown: ["s1", "s2"], create: true } });
+  act(() => socket.onmessage?.({ data: JSON.stringify({ kind: "services_changed" }) }));
+  await waitFor(() => expect(result.current.prefs?.shown).toEqual(["s1", "s2"]));
 });
 
 test("sem serviços, a janela chama para criar o primeiro", async () => {
@@ -1036,7 +1055,7 @@ test("o serviço proposto só fica Cadastrado quando o que o agent propôs está
   const show = (draft: Partial<ServiceInput>) => (
     <QueryClientProvider client={client}>
       <RouterContextProvider router={router}>
-        <ServiceProposal cwd={project.path} proposal={{ service: { ...base, ...draft }, existing: true, created: false, project: null, notes: null }} />
+        <ServiceProposal cwd={project.path} proposal={{ service: { ...base, ...draft }, existing: true, created: false, project: null, envKept: [], notes: null }} />
       </RouterContextProvider>
     </QueryClientProvider>
   );

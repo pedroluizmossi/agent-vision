@@ -326,11 +326,12 @@ conversa e depois nos outros; se dois projetos têm um serviço com esse nome, e
 ### Criar pela conversa
 
 Peça, por exemplo, "cadastre um serviço para subir a API com o `.env.local`". O agent lê o projeto, cadastra com `service_add`, e a conversa
-mostra o comando e a pasta num cartão com **Abrir em Serviços**. Nada roda até você ou ele subir. O projeto de destino precisa estar
+mostra num cartão tudo o que vai rodar (a preparação, o comando, a pasta e as variáveis), com **Abrir em Serviços**. Nada roda até você ou ele subir. O projeto de destino precisa estar
 cadastrado, e pode não ser o da conversa.
 
 O agent não muda nem apaga um serviço que existe: ele propõe com `service_propose`, e o cartão traz **Revisar a mudança**, que abre o diálogo
-preenchido para você salvar. Subtarefas, revisões e bots também só propõem. Para as conversas de um projeto só proporem, desligue
+preenchido para você salvar. Ele vê só os nomes das variáveis já cadastradas, nunca os valores: as que ele não muda ficam como estão. Se o
+serviço é de outro projeto, ele precisa dizer qual, para o rascunho não virar um serviço novo no lugar errado. Subtarefas, revisões e bots também só propõem. Para as conversas de um projeto só proporem, desligue
 **Deixar as conversas cadastrarem serviços**, na página dele. O cartão também aparece na [sessão local](app/sessoes.md) em que uma
 sessão do terminal cadastrou ou propôs. Uma sessão aberta antes de o daemon ganhar uma ferramenta só a recebe ao reconectar o MCP
 (`/mcp` no Claude Code).
