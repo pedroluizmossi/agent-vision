@@ -22,10 +22,15 @@ pub const TOKEN_ENV: &str = "AV_TOKEN";
 
 /// Onde fica o token do banco `db`. `None` para banco em memória.
 pub fn path_for(db: &Path) -> Option<PathBuf> {
+    sibling(db, FILE_NAME)
+}
+
+/// O arquivo `name` na pasta do banco. `None` para banco em memória.
+pub(crate) fn sibling(db: &Path, name: &str) -> Option<PathBuf> {
     if db.as_os_str().is_empty() || db == Path::new(":memory:") {
         return None;
     }
-    Some(db.with_file_name(FILE_NAME))
+    Some(db.with_file_name(name))
 }
 
 /// Lê o token do banco `db`, criando o arquivo se ainda não existe. Corrige o modo para 0600 se

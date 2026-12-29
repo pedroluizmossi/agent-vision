@@ -4,6 +4,7 @@
 //! - A assinatura e a versão assinada são conferidas pelo plugin ao baixar **e** ao instalar (`requireSignedVersion`).
 //! - O pacote (até uns 210 MB) espera num arquivo temporário, e não na memória, porque pode ficar horas ali até as tarefas
 //!   acabarem.
+//! - O canal (ADR 0078) é relido a cada download, do mesmo arquivo que o daemon grava.
 //! - As permissões do plugin não vão para a janela (`capabilities/`): a UI só alcança os três comandos daqui.
 //! - No Windows o instalador fecha o app sozinho: o daemon embutido para antes, senão os arquivos dele ficam em uso.
 
@@ -72,10 +73,13 @@ struct Progress {
 #[tauri::command]
 pub async fn update_download(app: AppHandle<impl tauri::Runtime>, pending: State<'_, Pending>) -> Result<Option<String>, String> {
     let _one = pending.busy.try_lock().map_err(|_| "já há uma atualização em andamento".to_owned())?;
-    if package(&app).is_none() {
-        return Err("este app não foi instalado por um pacote do agent-vision".into());
-    }
-    let Some(url) = av_core::update::manifest_url() else { return Err("a atualização está desligada (AV_UPDATE_URL=0)".into()) };
+    // O beta só existe como AppImage: um app instalado de outro jeito segue na estável.
+    let channel = match package(&app) {
+        None => return Err("este app não foi instalado por um pacote do agent-vision".into()),
+        Some("appimage") => av_daemon::update::read_channel(&av_daemon::token::client_db_path()),
+        Some(_) => av_core::update::UpdateChannel::Stable,
+    };
+    let Some(url) = av_core::update::manifest_url(channel) else { return Err("a atualização está desligada (AV_UPDATE_URL=0)".into()) };
     let url = url.parse().map_err(|_| "endereço de atualização inválido".to_owned())?;
     let handle = app.clone();
     let updater = app

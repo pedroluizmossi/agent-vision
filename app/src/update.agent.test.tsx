@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { toast } from "@ui-sdk/react/toast";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, type ReleaseList, type Task, type UpdateStatus } from "@/api";
+import { api, type ReleaseList, type Task, type UpdateChannelInfo, type UpdateStatus } from "@/api";
 import { Notifications } from "@/components/Notifications";
 import { isNewer, justUpdated, updater, type UpdateSupport } from "@/lib/update";
 import { createAppRouter } from "@/router";
@@ -157,6 +157,54 @@ test("pular a versão esconde o aviso, e a procura desligada não pergunta nada"
   await press("Pular esta versão");
   await waitFor(() => expect(screen.queryByRole("button", { name: "agent-vision 0.28.0 disponível" })).toBeNull());
   expect(localStorage.getItem("av.update.skipped")).toBe("0.28.0");
+});
+
+const stable: UpdateChannelInfo = { channel: "stable", locked: false, beta_supported: true };
+
+async function channelSetting(info: UpdateChannelInfo) {
+  vi.spyOn(api, "updateChannel").mockResolvedValue(info);
+  renderApp();
+  await press("Configurações");
+  const dialog = await screen.findByRole("dialog", { name: "Configurações" });
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Sistema" }));
+  await within(dialog).findByRole("radio", { name: "Beta" });
+  const row = dialog.querySelector<HTMLElement>('[data-setting="updateChannel"]')!;
+  return { row, radio: (name: string) => within(row).getByRole("radio", { name }) };
+}
+const off = (element: HTMLElement) => element.matches(":disabled, [aria-disabled=true], [data-disabled]");
+
+test("escolher Beta grava no daemon e procura de novo", async () => {
+  desktop({ version: "0.28.0", package: "appimage", asks_password: false });
+  const save = vi.spyOn(api, "saveUpdateChannel").mockResolvedValue({ ...stable, channel: "beta" });
+  const { row, radio } = await channelSetting(stable);
+  expect(radio("Estável").getAttribute("aria-checked") ?? String((radio("Estável") as HTMLInputElement).checked)).toBe("true");
+  await waitFor(() => expect(api.update).toHaveBeenCalled());
+  vi.mocked(api.update).mockClear().mockResolvedValue({ ...status, latest: "0.29.0-beta.3" });
+  fireEvent.click(radio("Beta"));
+  await within(row).findByText(/sem passar por todos os testes/);
+  expect(save).toHaveBeenCalledWith("beta");
+  await waitFor(() => expect(api.update).toHaveBeenCalled());
+  await waitFor(() => expect(screen.getAllByText("0.29.0-beta.3").length).toBeGreaterThan(0));
+});
+
+test("Beta fica desligado num .deb, e o canal todo com AV_UPDATE_URL", async () => {
+  desktop(deb);
+  const first = await channelSetting(stable);
+  await within(first.row).findByText(/só saem como AppImage/);
+  expect([off(first.radio("Beta")), off(first.radio("Estável"))]).toEqual([true, false]);
+  cleanup();
+  const second = await channelSetting({ ...stable, locked: true });
+  await within(second.row).findByText("Definido por AV_UPDATE_URL.");
+  expect(off(second.radio("Estável"))).toBe(true);
+});
+
+test("um .deb não é avisado de uma beta que não consegue instalar", async () => {
+  vi.spyOn(api, "update").mockResolvedValue({ ...status, available: false, latest: "0.29.0-beta.3" });
+  desktop(deb);
+  renderApp();
+  await waitFor(() => expect(api.update).toHaveBeenCalled());
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(screen.queryByRole("button", { name: "agent-vision 0.29.0-beta.3 disponível" })).toBeNull();
 });
 
 test("com a procura desligada, ninguém consulta", async () => {

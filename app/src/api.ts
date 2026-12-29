@@ -85,6 +85,8 @@ import type {
   ResourceLimitsStatus,
   ReleaseList,
   ReleaseNotes,
+  UpdateChannel,
+  UpdateChannelInfo,
   UpdateStatus,
   SubtaskLimit,
   SubtaskLimits,
@@ -374,6 +376,8 @@ export type {
   ResourceLimitsStatus,
   ReleaseList,
   ReleaseNotes,
+  UpdateChannel,
+  UpdateChannelInfo,
   UpdateStatus,
   SubtaskLimit,
   SubtaskLimits,
@@ -2045,6 +2049,10 @@ export const api = {
   resourceLimits: () => request<ResourceLimitsStatus>("/resource-limits"),
   /** Se saiu uma versão nova. O daemon guarda a resposta por horas; `refresh` consulta de novo. */
   update: (refresh = false) => request<UpdateStatus>(`/update${refresh ? "?refresh=true" : ""}`),
+  /** O canal de atualização desta máquina. Não consulta nada de fora. */
+  updateChannel: () => request<UpdateChannelInfo>("/update/channel"),
+  saveUpdateChannel: (channel: UpdateChannel) =>
+    request<UpdateChannelInfo>("/update/channel", { method: "PUT", body: JSON.stringify({ channel }) }),
   releases: (refresh = false) => request<ReleaseList>(`/update/releases${refresh ? "?refresh=true" : ""}`),
   /** Só os campos enviados mudam; `null` volta ao padrão. */
   /** Liga os painéis montados pelo agent para todo o sistema. */

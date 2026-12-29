@@ -370,6 +370,7 @@ modelos e configurações, worktrees abertas). Ver [Manutenção](../guias/app/m
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Procurar versão nova** | ligado, desligado | ligado | pergunta ao GitHub qual é a última versão, ao abrir e a cada 6 horas, e avisa no cabeçalho |
+| **Canal de atualização** | Estável, Beta | Estável | se as [versões em teste](../guias/app/atualizar.md#canal-de-atualização) também são oferecidas. Guardado pelo daemon: vale para o app, o daemon e a `av` |
 | **Mostrar o que mudou depois de atualizar** | ligado, desligado | ligado | na primeira abertura em uma versão nova, um aviso leva às notas dela |
 | **Versão do agent-vision** | **Procurar agora** | | mostra a versão do app, a do daemon e a última publicada; consulta na hora, também com a procura automática desligada |
 

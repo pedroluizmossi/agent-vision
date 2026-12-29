@@ -10,6 +10,8 @@
 //! - **As notas são texto de fora** ([`parse_releases`]): rascunho, pré-lançamento e tag que não é uma versão ficam de fora, e
 //!   cada texto tem teto. Elas só informam; não decidem o que é instalado.
 //! - Nada é instalado sem o usuário pedir.
+//! - **O canal** ([`UpdateChannel`], ADR 0078) só escolhe de qual endereço vem o manifesto; `AV_UPDATE_URL` ganha dele. A escolha é
+//!   um arquivo ao lado do banco (`av_daemon::update`), que o daemon, a CLI e o app leem.
 
 use std::collections::BTreeMap;
 
@@ -23,6 +25,8 @@ pub const PUBLIC_KEY: &str = include_str!("update.pub");
 
 /// O manifesto da release mais recente.
 const MANIFEST_URL: &str = "https://github.com/pedroluizmossi/agent-vision/releases/latest/download/latest.json";
+/// O manifesto do canal beta: a maior versão publicada, beta ou estável.
+const BETA_MANIFEST_URL: &str = "https://github.com/pedroluizmossi/agent-vision/releases/download/beta/latest.json";
 const RELEASES_URL: &str = "https://github.com/pedroluizmossi/agent-vision/releases/tag/v";
 
 /// As releases mais recentes, com as notas de cada uma.
@@ -50,6 +54,46 @@ pub struct Package {
     pub url: String,
     /// O arquivo `.sig` do `tauri signer`: a assinatura do minisign em base64.
     pub signature: String,
+}
+
+/// Quais versões são oferecidas.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "core.ts")]
+pub enum UpdateChannel {
+    #[default]
+    Stable,
+    /// Também as versões de teste, antes da estável.
+    Beta,
+}
+
+impl UpdateChannel {
+    /// O beta só é compilado para Linux x86_64 (`beta.yml`).
+    pub const BETA_SUPPORTED: bool = cfg!(all(target_os = "linux", target_arch = "x86_64"));
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::Beta => "beta",
+        }
+    }
+
+    /// O texto do arquivo. O que não se reconhece, e o beta num sistema sem ele, é a estável.
+    pub fn from_file(text: &str) -> Self {
+        if Self::BETA_SUPPORTED && text.trim() == Self::Beta.as_str() { Self::Beta } else { Self::Stable }
+    }
+}
+
+/// O que `GET` e `PUT /api/update/channel` devolvem.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct UpdateChannelInfo {
+    /// O canal escolhido.
+    pub channel: UpdateChannel,
+    /// `AV_UPDATE_URL` está definida e ganha da escolha.
+    pub locked: bool,
+    /// Este sistema tem versões beta.
+    pub beta_supported: bool,
 }
 
 /// O que `GET /api/update` devolve.
@@ -107,22 +151,29 @@ pub enum UpdateError {
     Signature(String),
 }
 
-/// De onde sai o manifesto: `AV_UPDATE_URL`, ou o da release no GitHub. `None` com `0`.
-pub fn manifest_url() -> Option<String> {
-    manifest_url_from(std::env::var("AV_UPDATE_URL").ok())
+/// O `AV_UPDATE_URL` do ambiente; `None` sem ele ou vazio.
+pub fn url_override() -> Option<String> {
+    std::env::var("AV_UPDATE_URL").ok().map(|url| url.trim().to_owned()).filter(|url| !url.is_empty())
 }
 
-fn manifest_url_from(var: Option<String>) -> Option<String> {
-    match var.as_deref().map(str::trim) {
-        None | Some("") => Some(MANIFEST_URL.to_owned()),
-        Some("0") => None,
-        Some(url) => Some(url.to_owned()),
+/// De onde sai o manifesto: `AV_UPDATE_URL`, ou o do canal no GitHub. `None` com `0`.
+pub fn manifest_url(channel: UpdateChannel) -> Option<String> {
+    manifest_url_from(url_override().as_deref(), channel)
+}
+
+/// Como [`manifest_url`], com o valor do [`url_override`] já lido.
+pub fn manifest_url_from(url_override: Option<&str>, channel: UpdateChannel) -> Option<String> {
+    match (url_override, channel) {
+        (Some("0"), _) => None,
+        (Some(url), _) => Some(url.to_owned()),
+        (None, UpdateChannel::Stable) => Some(MANIFEST_URL.to_owned()),
+        (None, UpdateChannel::Beta) => Some(BETA_MANIFEST_URL.to_owned()),
     }
 }
 
 /// De onde saem as notas. `None` com `AV_UPDATE_URL=0`; um espelho do manifesto não muda este endereço.
 pub fn releases_url() -> Option<String> {
-    manifest_url().map(|_| NOTES_URL.to_owned())
+    (url_override().as_deref() != Some("0")).then(|| NOTES_URL.to_owned())
 }
 
 /// As releases publicadas, da mais nova para a mais antiga, a partir da resposta da API do GitHub.
@@ -270,9 +321,18 @@ mod tests {
         // Nada volta: nem para um beta antigo, nem da estável para um beta dela, nem do beta para a estável anterior.
         assert!(!manifest("0.34.2-beta.9").is_newer_than("0.34.2-beta.10"));
         assert!(!manifest("0.34.2-beta.10").is_newer_than("0.34.2") && !manifest("0.34.1").is_newer_than("0.34.2-beta.1"));
-        // Sem `AV_UPDATE_URL`, o endereço é o da última release, que no GitHub nunca é um pré-lançamento.
-        assert!(manifest_url_from(None).unwrap().contains("/releases/latest/download/"));
+        // Na estável, o endereço é o da última release, que no GitHub nunca é um pré-lançamento.
+        assert!(manifest_url_from(None, UpdateChannel::Stable).unwrap().contains("/releases/latest/download/"));
+        assert!(manifest_url_from(None, UpdateChannel::Beta).unwrap().ends_with("/releases/download/beta/latest.json"));
         assert!(manifest("0.34.2-beta.9").notes_url().ends_with("/releases/tag/v0.34.2-beta.9"));
+    }
+
+    #[test]
+    fn canal_do_arquivo_na_duvida_e_a_estavel() {
+        for text in ["", "stable\n", "Beta", "https://exemplo.com", "beta x"] {
+            assert_eq!(UpdateChannel::from_file(text), UpdateChannel::Stable, "{text}");
+        }
+        assert_eq!(UpdateChannel::from_file("beta\n") == UpdateChannel::Beta, UpdateChannel::BETA_SUPPORTED);
     }
 
     #[test]
@@ -296,10 +356,11 @@ mod tests {
 
     #[test]
     fn endereco_vem_do_ambiente_e_so_vale_https_fora_da_maquina() {
-        assert_eq!(manifest_url_from(None).as_deref(), Some(MANIFEST_URL));
-        assert_eq!(manifest_url_from(Some(" ".into())).as_deref(), Some(MANIFEST_URL));
-        assert_eq!(manifest_url_from(Some("0".into())), None);
-        assert_eq!(manifest_url_from(Some("https://espelho/latest.json".into())).as_deref(), Some("https://espelho/latest.json"));
+        // A variável ganha do canal.
+        for channel in [UpdateChannel::Stable, UpdateChannel::Beta] {
+            assert_eq!(manifest_url_from(Some("0"), channel), None);
+            assert_eq!(manifest_url_from(Some("https://espelho/latest.json"), channel).as_deref(), Some("https://espelho/latest.json"));
+        }
         assert!(is_allowed_url("https://github.com/x") && is_allowed_url("http://127.0.0.1:8000/a") && is_allowed_url("http://localhost/a"));
         assert!(!is_allowed_url("http://exemplo.com/a") && !is_allowed_url("http://127.0.0.1.exemplo.com/a") && !is_allowed_url("file:///etc/passwd"));
         assert!(!is_allowed_url("http://localhost@exemplo.com/a"));

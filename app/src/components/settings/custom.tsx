@@ -1,6 +1,7 @@
 import { GlassBackdrop } from "./GlassBackdrop";
 import { SurfaceColor } from "./SurfaceColor";
 import { Match } from "./SettingTools";
+import { UpdateChannel } from "./UpdateChannel";
 import { UpdateNow } from "./UpdateNow";
 import { DetailOptions } from "../DetailOptions";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
@@ -603,6 +604,7 @@ export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> 
   notifyTest: NotifyTest,
   dnd: Dnd,
   updateNow: UpdateNow,
+  updateChannel: UpdateChannel,
   notifyPermission: NotifyPermission,
   claudeAccount: ClaudeAccount,
   keymap: Keymap,

@@ -308,6 +308,8 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
 
 ## Fora do banco
 
+- **Canal de atualização:** arquivo `update-channel`, com `stable` ou `beta`, ao lado do banco. A `av` e o app também o leem, sem
+  passar pelo daemon ([Atualizar](../guias/app/atualizar.md#canal-de-atualização)). Sem ele, vale a estável.
 - **Cópias do banco:** pasta `<banco>.copies`, ao lado dele ([acima](#cópia-antes-de-trocar-de-versão)).
 - **Worktrees** das tarefas isoladas: pasta `worktrees` ao lado do banco, ou `AV_WORKTREES`
   ([Worktrees](worktrees.md)).

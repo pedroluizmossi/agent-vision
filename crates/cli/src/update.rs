@@ -10,15 +10,41 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, bail};
-use av_core::update::{MAX_PACKAGE_BYTES, manifest_url, verify};
+use av_core::update::{MAX_PACKAGE_BYTES, UpdateChannel, manifest_url, url_override, verify};
 
 use crate::client::Client;
 
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
-pub async fn run(client: &Client, addr: &str, check: bool, restart: bool, json: bool) -> anyhow::Result<()> {
-    let Some(url) = manifest_url() else { bail!("a procura por versão nova está desligada (AV_UPDATE_URL=0)") };
+/// O valor de `--channel`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Channel {
+    /// Só as versões prontas.
+    Stable,
+    /// Também as versões de teste (só Linux x86_64).
+    Beta,
+}
+
+/// Guarda o canal, menos quando ele não teria efeito.
+fn choose(db: &Path, channel: Channel, url_override: Option<&str>) -> anyhow::Result<()> {
+    if url_override.is_some() {
+        bail!("AV_UPDATE_URL está definida e ganha do canal: tire a variável para escolher");
+    }
+    let channel = match channel {
+        Channel::Beta if !UpdateChannel::BETA_SUPPORTED => bail!("o canal beta só existe para Linux x86_64"),
+        Channel::Beta => UpdateChannel::Beta,
+        Channel::Stable => UpdateChannel::Stable,
+    };
+    av_daemon::update::write_channel(db, channel)
+}
+
+pub async fn run(client: &Client, addr: &str, check: bool, restart: bool, channel: Option<Channel>, json: bool) -> anyhow::Result<()> {
+    let db = av_daemon::token::client_db_path();
+    if let Some(channel) = channel {
+        choose(&db, channel, url_override().as_deref())?;
+    }
+    let Some(url) = manifest_url(av_daemon::update::read_channel(&db)) else { bail!("a procura por versão nova está desligada (AV_UPDATE_URL=0)") };
     let manifest = av_daemon::update::fetch_manifest(&url).await?;
     let newer = manifest.is_newer_than(CURRENT);
     if json {
@@ -161,6 +187,18 @@ fn capped(mut from: impl std::io::Read) -> anyhow::Result<Vec<u8>> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn canal_escolhido_fica_guardado_e_a_variavel_ganha() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("agent-vision.db");
+        assert!(choose(&db, Channel::Beta, Some("0")).unwrap_err().to_string().contains("AV_UPDATE_URL"));
+        assert_eq!(av_daemon::update::read_channel(&db), UpdateChannel::Stable);
+        assert_eq!(choose(&db, Channel::Beta, None).is_ok(), UpdateChannel::BETA_SUPPORTED);
+        assert_eq!(av_daemon::update::read_channel(&db) == UpdateChannel::Beta, UpdateChannel::BETA_SUPPORTED);
+        choose(&db, Channel::Stable, None).unwrap();
+        assert_eq!(av_daemon::update::read_channel(&db), UpdateChannel::Stable);
+    }
 
     #[test]
     fn acha_o_av_exe_no_pacote_do_windows() {

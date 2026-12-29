@@ -6,22 +6,32 @@
 //! - A resposta vale por [`FRESH`]; a falha, por [`RETRY`]. `?refresh=true` consulta de novo.
 //! - As notas ficam só em memória, e a falha não apaga as que já vieram.
 //! - Só avisa: quem baixa e instala é o app (`src-tauri`) e a CLI (`av update`).
+//! - **O canal** (ADR 0078) mora no arquivo [`CHANNEL_FILE`], ao lado do banco, e não no banco: a CLI e o app precisam dele com o
+//!   daemon parado. Ele é relido a cada pergunta, e a resposta guardada só vale para o endereço de onde veio.
 //! - Só o token mestre (sem linha em `scopes.rs`).
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
 use av_core::update::{
-    MAX_MANIFEST_BYTES, MAX_RELEASES_BYTES, Manifest, ReleaseList, ReleaseNotes, UpdateStatus, is_allowed_url, manifest_url, parse_releases, releases_url,
+    MAX_MANIFEST_BYTES, MAX_RELEASES_BYTES, Manifest, ReleaseList, ReleaseNotes, UpdateChannel, UpdateChannelInfo, UpdateStatus, is_allowed_url, manifest_url_from,
+    parse_releases, releases_url, url_override,
 };
 use axum::extract::{Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::Deserialize;
 use tokio::sync::Mutex;
 
 use crate::AppState;
+use crate::routes::{error, off_runtime};
+
+/// Nome do arquivo com o canal escolhido, na pasta do banco.
+pub const CHANNEL_FILE: &str = "update-channel";
 
 const FRESH: Duration = Duration::from_secs(6 * 3600);
 const RETRY: Duration = Duration::from_secs(10 * 60);
@@ -64,6 +74,25 @@ async fn fetch_releases(url: &str) -> anyhow::Result<Vec<ReleaseNotes>> {
     Ok(parse_releases(&bytes)?)
 }
 
+/// O canal escolhido para quem usa o banco `db`. Sem o arquivo, a estável.
+pub fn read_channel(db: &Path) -> UpdateChannel {
+    crate::token::sibling(db, CHANNEL_FILE).and_then(|path| std::fs::read_to_string(path).ok()).map(|text| UpdateChannel::from_file(&text)).unwrap_or_default()
+}
+
+/// Guarda a escolha. Troca o arquivo de uma vez: quem lê nunca vê metade.
+pub fn write_channel(db: &Path, channel: UpdateChannel) -> anyhow::Result<()> {
+    let path = crate::token::sibling(db, CHANNEL_FILE).context("banco em memória não guarda o canal")?;
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)?;
+    }
+    let temp = path.with_file_name(format!(".{CHANNEL_FILE}.{}", uuid::Uuid::new_v4()));
+    let saved = std::fs::write(&temp, format!("{}\n", channel.as_str())).and_then(|()| std::fs::rename(&temp, &path));
+    if saved.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    saved.with_context(|| format!("falha ao gravar {}", path.display()))
+}
+
 /// Se uma consulta feita em `at` ainda vale.
 fn is_fresh(at: Instant, failed: bool) -> bool {
     at.elapsed() < if failed { RETRY } else { FRESH }
@@ -71,19 +100,30 @@ fn is_fresh(at: Instant, failed: bool) -> bool {
 
 /// As últimas consultas.
 pub(crate) struct Updates {
-    url: Option<String>,
+    /// O `AV_UPDATE_URL` da subida.
+    url_override: Option<String>,
+    db: PathBuf,
     releases_url: Option<String>,
-    last: Mutex<Option<(Instant, UpdateStatus)>>,
+    /// Quando, de qual endereço e o que veio.
+    last: Mutex<Option<(Instant, String, UpdateStatus)>>,
     last_releases: Mutex<Option<(Instant, ReleaseList)>>,
 }
 
 impl Updates {
-    pub(crate) fn from_env() -> Arc<Self> {
-        Self::new(manifest_url(), releases_url())
+    pub(crate) fn from_env(db: &Path) -> Arc<Self> {
+        Self::new(url_override(), db, releases_url())
     }
 
-    fn new(url: Option<String>, releases_url: Option<String>) -> Arc<Self> {
-        Arc::new(Self { url, releases_url, last: Mutex::new(None), last_releases: Mutex::new(None) })
+    fn new(url_override: Option<String>, db: &Path, releases_url: Option<String>) -> Arc<Self> {
+        Arc::new(Self { url_override, db: db.to_owned(), releases_url, last: Mutex::new(None), last_releases: Mutex::new(None) })
+    }
+
+    fn channel(&self) -> UpdateChannelInfo {
+        UpdateChannelInfo { channel: read_channel(&self.db), locked: self.url_override.is_some(), beta_supported: UpdateChannel::BETA_SUPPORTED }
+    }
+
+    fn url(&self) -> Option<String> {
+        manifest_url_from(self.url_override.as_deref(), read_channel(&self.db))
     }
 
     async fn releases(&self, refresh: bool) -> ReleaseList {
@@ -107,8 +147,9 @@ impl Updates {
     }
 
     async fn status(&self, refresh: bool) -> UpdateStatus {
+        let url = self.url();
         let mut status = UpdateStatus {
-            enabled: self.url.is_some(),
+            enabled: url.is_some(),
             current: env!("CARGO_PKG_VERSION").to_owned(),
             latest: None,
             available: false,
@@ -116,16 +157,17 @@ impl Updates {
             checked_at: None,
             error: None,
         };
-        let Some(url) = &self.url else { return status };
+        let Some(url) = url else { return status };
         // A trava atravessa a consulta: várias janelas perguntando juntas fazem um pedido só.
         let mut last = self.last.lock().await;
-        if let Some((at, known)) = last.as_ref().filter(|_| !refresh)
+        if let Some((at, from, known)) = last.as_ref().filter(|_| !refresh)
+            && *from == url
             && is_fresh(*at, known.error.is_some())
         {
             return known.clone();
         }
         status.checked_at = Some(chrono::Utc::now());
-        match fetch_manifest(url).await {
+        match fetch_manifest(&url).await {
             Ok(manifest) => {
                 status.available = manifest.is_newer_than(&status.current);
                 status.notes_url = Some(manifest.notes_url());
@@ -136,7 +178,7 @@ impl Updates {
                 status.error = Some(format!("{e:#}"));
             }
         }
-        *last = Some((Instant::now(), status.clone()));
+        *last = Some((Instant::now(), url, status.clone()));
         status
     }
 }
@@ -155,8 +197,35 @@ async fn releases(State(s): State<AppState>, Query(query): Query<UpdateQuery>) -
     Json(s.updates.releases(query.refresh).await)
 }
 
+async fn channel(State(s): State<AppState>) -> Response {
+    match off_runtime(move || s.updates.channel()).await {
+        Ok(info) => Json(info).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct ChannelChange {
+    channel: UpdateChannel,
+}
+
+async fn set_channel(State(s): State<AppState>, Json(change): Json<ChannelChange>) -> Response {
+    if s.updates.url_override.is_some() {
+        return error(StatusCode::CONFLICT, "AV_UPDATE_URL está definida e ganha do canal: tire a variável para escolher");
+    }
+    if change.channel == UpdateChannel::Beta && !UpdateChannel::BETA_SUPPORTED {
+        return error(StatusCode::BAD_REQUEST, "o canal beta só existe para Linux x86_64");
+    }
+    let saved = off_runtime(move || write_channel(&s.updates.db, change.channel).map(|()| s.updates.channel())).await;
+    match saved {
+        Ok(Ok(info)) => Json(info).into_response(),
+        Ok(Err(e)) => error(StatusCode::INTERNAL_SERVER_ERROR, &format!("{e:#}")),
+        Err(e) => e.into_response(),
+    }
+}
+
 pub(crate) fn routes() -> Router<AppState> {
-    Router::new().route("/api/update", get(update)).route("/api/update/releases", get(releases))
+    Router::new().route("/api/update", get(update)).route("/api/update/releases", get(releases)).route("/api/update/channel", get(channel).put(set_channel))
 }
 
 #[cfg(test)]
@@ -180,7 +249,7 @@ mod tests {
     #[tokio::test]
     async fn avisa_da_versao_nova_e_guarda_a_resposta() {
         let (url, hits) = serve(r#"{"version":"999.0.0","platforms":{}}"#).await;
-        let updates = Updates::new(Some(url), None);
+        let updates = Updates::new(Some(url), Path::new(""), None);
         let status = updates.status(false).await;
         assert_eq!((status.available, status.latest.as_deref()), (true, Some("999.0.0")));
         assert!(status.notes_url.unwrap().ends_with("v999.0.0") && status.error.is_none());
@@ -193,11 +262,11 @@ mod tests {
     #[tokio::test]
     async fn falha_vira_motivo_e_desligado_nao_consulta() {
         let (url, _) = serve("não é json").await;
-        let status = Updates::new(Some(url), None).status(false).await;
+        let status = Updates::new(Some(url), Path::new(""), None).status(false).await;
         assert!(status.enabled && !status.available && status.error.is_some());
-        let status = Updates::new(Some("http://exemplo.com/latest.json".into()), None).status(false).await;
+        let status = Updates::new(Some("http://exemplo.com/latest.json".into()), Path::new(""), None).status(false).await;
         assert!(status.error.unwrap().contains("HTTPS"));
-        let off = Updates::new(None, None).status(true).await;
+        let off = Updates::new(Some("0".into()), Path::new(""), None).status(true).await;
         assert!(!off.enabled && off.checked_at.is_none() && off.error.is_none());
     }
 
@@ -213,14 +282,14 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/releases", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, app).await });
-        let updates = Updates::new(None, Some(url));
+        let updates = Updates::new(Some("0".into()), Path::new(""), Some(url));
         let list = updates.releases(false).await;
         assert_eq!((list.releases[0].version.as_str(), list.releases[0].notes.as_str(), &list.error), ("1.2.3", "novidade", &None));
         assert_eq!(updates.releases(false).await, list);
         assert_eq!(hits.load(Ordering::Relaxed), 1);
         let failed = updates.releases(true).await;
         assert!(failed.error.is_some() && failed.releases == list.releases);
-        let off = Updates::new(None, None).releases(true).await;
+        let off = Updates::new(Some("0".into()), Path::new(""), None).releases(true).await;
         assert!(!off.enabled && off.releases.is_empty() && off.error.is_none());
     }
 
@@ -229,5 +298,34 @@ mod tests {
         let (url, _) = serve("0123456789").await;
         assert!(fetch(&url, 9, TIMEOUT, |_, _| {}).await.is_err());
         assert_eq!(fetch(&url, 10, TIMEOUT, |_, _| {}).await.unwrap().len(), 10);
+    }
+
+    #[test]
+    fn canal_fica_ao_lado_do_banco_e_escolhe_o_endereco() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("nova/agent-vision.db");
+        let updates = Updates::new(None, &db, None);
+        assert_eq!(updates.channel(), UpdateChannelInfo { channel: UpdateChannel::Stable, locked: false, beta_supported: UpdateChannel::BETA_SUPPORTED });
+        assert!(updates.url().unwrap().contains("/releases/latest/"));
+        write_channel(&db, UpdateChannel::Beta).unwrap();
+        assert_eq!(updates.url().unwrap().contains("/download/beta/"), UpdateChannel::BETA_SUPPORTED, "relido sem reiniciar");
+        write_channel(&db, UpdateChannel::Stable).unwrap();
+        assert!(updates.url().unwrap().contains("/releases/latest/"));
+        assert_eq!(std::fs::read_dir(db.parent().unwrap()).unwrap().count(), 1, "sem sobra do arquivo temporário");
+        assert!(write_channel(Path::new(""), UpdateChannel::Beta).is_err());
+
+        write_channel(&db, UpdateChannel::Beta).unwrap();
+        let fixed = Updates::new(Some("https://espelho/latest.json".into()), &db, None);
+        assert!(fixed.channel().locked && fixed.url().as_deref() == Some("https://espelho/latest.json"));
+    }
+
+    #[tokio::test]
+    async fn trocar_de_endereco_nao_reaproveita_a_resposta() {
+        let (url, hits) = serve(r#"{"version":"999.0.0","platforms":{}}"#).await;
+        let updates = Updates::new(Some(url), Path::new(""), None);
+        updates.status(false).await;
+        updates.last.lock().await.as_mut().unwrap().1 = "https://outro/latest.json".into();
+        updates.status(false).await;
+        assert_eq!(hits.load(Ordering::Relaxed), 2);
     }
 }

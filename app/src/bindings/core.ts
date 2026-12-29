@@ -3751,6 +3751,28 @@ export type TurnSetting = "model" | "effort" | "autonomy";
 export type UnknownType = { name: string, count: number, };
 
 /**
+ * Quais versões são oferecidas.
+ */
+export type UpdateChannel = "stable" | "beta";
+
+/**
+ * O que `GET` e `PUT /api/update/channel` devolvem.
+ */
+export type UpdateChannelInfo = { 
+/**
+ * O canal escolhido.
+ */
+channel: UpdateChannel, 
+/**
+ * `AV_UPDATE_URL` está definida e ganha da escolha.
+ */
+locked: boolean, 
+/**
+ * Este sistema tem versões beta.
+ */
+beta_supported: boolean, };
+
+/**
  * O que `GET /api/update` devolve.
  */
 export type UpdateStatus = { 

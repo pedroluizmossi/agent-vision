@@ -528,6 +528,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn canal_de_atualizacao_e_salvo_so_pelo_token_mestre() {
+        use av_core::update::UpdateChannel;
+        if av_core::update::url_override().is_some() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let manager = Manager::with_limits(Store::in_memory().unwrap(), HashMap::new(), av_core::Limits::default()).unwrap();
+        let app = router(manager, &Config { db_path: dir.path().join("agent-vision.db"), ..Config::for_tests() });
+        let uri = "/api/update/channel";
+        let (status, info) = call(&app, uri).await;
+        assert_eq!((status, &info["channel"], &info["locked"]), (200, &json!("stable"), &json!(false)));
+        let (status, _) = send(&app, Method::PUT, uri, json!({ "channel": "beta" }), TEST_TOKEN).await;
+        assert_eq!(status, if UpdateChannel::BETA_SUPPORTED { 200 } else { 400 });
+        let wanted = if UpdateChannel::BETA_SUPPORTED { "beta" } else { "stable" };
+        assert_eq!(call(&app, uri).await.1["channel"], wanted);
+        let (status, _) = send(&app, Method::PUT, uri, json!({ "channel": "noite" }), TEST_TOKEN).await;
+        assert_eq!(status, 422);
+
+        // Nem um token com todos os escopos alcança a rota.
+        let every: Vec<&str> = crate::scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (_, created) = send(&app, Method::POST, "/api/tokens", json!({ "name": "tudo", "scopes": every }), TEST_TOKEN).await;
+        let (status, _) = send(&app, Method::PUT, uri, json!({ "channel": "stable" }), created["token"].as_str().unwrap()).await;
+        assert_eq!(status, 403);
+    }
+
+    #[tokio::test]
     async fn limites_de_subtarefas_mudam_na_hora_so_pelo_token_mestre() {
         use av_core::manager::PinnedLimits;
         let limits = av_core::Limits {

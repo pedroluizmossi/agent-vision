@@ -618,7 +618,7 @@ pub(crate) fn router_parts(
         }),
         sessions,
         benchmarks: std::sync::Arc::new(benchmarks::Benchmarks::new(&config.db_path, config.benchmarks_ttl_hours)),
-        updates: update::Updates::from_env(),
+        updates: update::Updates::from_env(&config.db_path),
         usage: std::sync::Arc::default(),
         plugins: registry,
         plugin_hosts: plugin_hosts.clone(),

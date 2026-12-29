@@ -83,32 +83,27 @@ workflow não pode criar uma tag ali. Tire essa mudança da branch ou leve-a ant
 
 ### Seguir o canal
 
-O endereço do canal vai em [`AV_UPDATE_URL`](../referencia/ambiente.md#endereço-armazenamento-e-segurança):
+Escolha **Beta** em **Configurações → Sistema → Atualizações**, ou rode `av update --channel beta`. Os detalhes estão em
+[Canal de atualização](../guias/app/atualizar.md#canal-de-atualização).
+
+Até a 0.35.0 não há essa escolha: o endereço do canal vai em
+[`AV_UPDATE_URL`](../referencia/ambiente.md#endereço-armazenamento-e-segurança), no ambiente do app, do daemon separado e da `av`:
 
 ```
 https://github.com/pedroluizmossi/agent-vision/releases/download/beta/latest.json
 ```
 
-- **App aberto pelo menu:** no atalho dele (`~/.local/share/applications/agent-vision.desktop`), troque a linha `Exec`, feche o app
-  e abra de novo. O daemon embutido recebe a variável junto.
+Quem já usa a variável pode tirá-la depois de atualizar e escolher o canal na tela: enquanto ela existir, a escolha fica travada.
 
-  ```ini
-  Exec=env AV_UPDATE_URL=https://github.com/pedroluizmossi/agent-vision/releases/download/beta/latest.json /caminho/do/agent-vision-app
-  ```
-
-- **`av`:** `export AV_UPDATE_URL=…` no arquivo de início do shell, ou só na hora: `AV_UPDATE_URL=… av update`.
-- **Daemon separado** (`av daemon`, systemd): a variável precisa estar no ambiente dele também, porque é ele que avisa o app da
-  versão nova.
-
-A partir daí, os betas aparecem em **Atualizar** como qualquer versão. O app até a 0.34.1 não reconhece um número de beta: nele, o
-primeiro AppImage se baixa à mão da página da pré-release. A `av` já reconhece.
+O app até a 0.34.1 não reconhece um número de beta: nele, o primeiro AppImage se baixa à mão da página da pré-release. A `av` já
+reconhece.
 
 ### Sair do canal
 
-Tire o `AV_UPDATE_URL` e reabra o app. Você continua no beta até sair uma estável maior que ele, que chega pelo aviso normal. Isso
-acontece mesmo sem sair do canal: a publicação da estável o atualiza também. Para voltar na hora, instale por cima o AppImage e a
-`av` da [última estável](https://github.com/pedroluizmossi/agent-vision/releases/latest) e, se ela não abrir o banco que o beta
-mudou, restaure a cópia.
+Escolha **Estável** no mesmo lugar, ou rode `av update --channel stable`. Você continua no beta até sair uma estável maior que ele.
+Para voltar na hora, instale por cima o AppImage e a `av` da
+[última estável](https://github.com/pedroluizmossi/agent-vision/releases/latest) e, se ela não abrir o banco que o beta mudou,
+restaure a cópia.
 
 ## Restaurar o banco
 

@@ -116,6 +116,7 @@ av update [opções]
 |---|---|---|
 | `--check` | - | Só diz se há versão nova, sem baixar nada. |
 | `--restart` | - | Reinicia o daemon depois, para ele também ficar na versão nova. Encerra as tarefas em andamento. |
+| `--channel <CHANNEL>` | - | Passa a seguir este canal antes de procurar. A escolha fica guardada e vale também para o app e o daemon. Valores: `stable`, `beta`. |
 
 ### `av agents`
 

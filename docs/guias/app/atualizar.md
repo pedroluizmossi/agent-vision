@@ -4,7 +4,7 @@ title_en: Update agent-vision
 category: automation
 order: 80
 icon: Download
-keywords: [atualização, nova versão, upgrade, update, release, instalar, novidades, changelog, notas]
+keywords: [atualização, nova versão, upgrade, update, release, instalar, canal, beta, estável, novidades, changelog, notas]
 ---
 
 # Atualizar o agent-vision
@@ -67,6 +67,28 @@ uma faixa no topo do app diz quais são e como resolver. Num daemon
 mantido pelo systemd, use `av update` e reinicie a unidade.
 
 Se o `av` está numa pasta em que você não pode gravar, o comando para e a versão atual fica como estava.
+
+## Canal de atualização
+
+**Configurações → Sistema → Atualizações → Canal de atualização** diz quais versões você recebe:
+
+| Canal | O que recebe |
+| --- | --- |
+| **Estável** (padrão) | só as versões prontas |
+| **Beta** | também as que ainda estão em teste, e as estáveis quando saem |
+
+As betas saem sem passar por todos os testes. A escolha vale para o app, o daemon e a `av` desta máquina. Pela CLI:
+
+```sh
+av update --channel beta      # passa a seguir as betas e já atualiza
+av update --channel stable    # volta para as estáveis
+```
+
+Ao voltar para **Estável**, nada é desinstalado: você fica na versão que tem até sair uma estável mais nova. Por exemplo, na
+`0.36.0-beta.4`, a próxima oferecida é a `0.36.0`.
+
+As betas só existem para Linux x86_64, e o app só as instala no AppImage. Fora disso, **Beta** aparece desligado. Com
+[`AV_UPDATE_URL`](../../referencia/ambiente.md#endereço-armazenamento-e-segurança) definida, vale o endereço dela, e o canal fica travado.
 
 ## Se precisar voltar
 

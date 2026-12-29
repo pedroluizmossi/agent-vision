@@ -2,7 +2,7 @@
 // (`app/src-tauri/src/update.rs`). O andamento é deste processo do app, e não do daemon: por isso mora aqui, e não no cache.
 import { useSyncExternalStore } from "react";
 import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type Task } from "@/api";
+import { api, type Task, type UpdateChannel } from "@/api";
 import { hasProcess } from "@/lib/services";
 import { daemonEmbedded, tauri } from "@/lib/tauri";
 import { APP_VERSION } from "@/lib/version";
@@ -96,6 +96,11 @@ export function isNewer(a: string | null | undefined, b: string | null | undefin
   return at >= 0 && x[at]! > y[at]!;
 }
 
+export const isBeta = (version: string | null | undefined) => version?.includes("-beta.") ?? false;
+
+/** O beta só sai como AppImage: num `.deb` ou `.rpm` o app não tem o que instalar. Sem pacote, é o navegador ou um compilado. */
+export const betaFits = (support: UpdateSupport | null) => !support?.package || support.package === "appimage";
+
 export const updateQuery = queryOptions({ queryKey: ["update"], queryFn: () => api.update(), retry: false, staleTime: CHECK_INTERVAL });
 
 const supportQuery = queryOptions({
@@ -104,6 +109,8 @@ const supportQuery = queryOptions({
   queryFn: async () => (await tauri()?.core.invoke<UpdateSupport | undefined>("update_support").catch(() => null)) ?? null,
   staleTime: Infinity,
 });
+
+export const useUpdateSupport = () => useQuery(supportQuery).data ?? null;
 
 const embeddedQuery = queryOptions({ queryKey: ["daemon-embedded"], queryFn: daemonEmbedded, staleTime: Infinity, gcTime: Infinity });
 
@@ -149,6 +156,23 @@ export function useUpdateCheck() {
   });
 }
 
+const channelQuery = queryOptions({ queryKey: ["update-channel"], queryFn: () => api.updateChannel(), retry: false });
+
+export const useUpdateChannel = () => useQuery(channelQuery);
+
+/** Troca o canal e esquece o que veio do anterior, também o pacote já baixado. Só pergunta de novo com a procura ligada. */
+export function useSaveUpdateChannel() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (channel: UpdateChannel) => api.saveUpdateChannel(channel),
+    onSuccess: (info) => {
+      client.setQueryData(channelQuery.queryKey, info);
+      updater.reset();
+      void client.resetQueries({ queryKey: updateQuery.queryKey });
+    },
+  });
+}
+
 /** O que há para atualizar, juntando o daemon e o app. `enabled` falso: não pergunta. */
 export function useUpdate(enabled: boolean) {
   const status = useQuery({ ...updateQuery, enabled, refetchInterval: CHECK_INTERVAL });
@@ -161,7 +185,7 @@ export function useUpdate(enabled: boolean) {
     embedded,
     latest,
     /** O app desktop está atrás da última versão. */
-    app: isNewer(latest, support?.version),
+    app: isNewer(latest, support?.version) && (!isBeta(latest) || betaFits(support)),
     /** O daemon separado está atrás; o embutido vai com o app. */
     daemon: !embedded && (status.data?.available ?? false),
   };

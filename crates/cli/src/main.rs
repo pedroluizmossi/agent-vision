@@ -68,6 +68,9 @@ enum Command {
         /// Reinicia o daemon depois, para ele também ficar na versão nova. Encerra as tarefas em andamento.
         #[arg(long, conflicts_with = "check")]
         restart: bool,
+        /// Passa a seguir este canal antes de procurar. A escolha fica guardada e vale também para o app e o daemon.
+        #[arg(long)]
+        channel: Option<update::Channel>,
     },
     /// Lista as CLIs de agents suportadas e se estão instaladas.
     Agents,
@@ -726,7 +729,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     let client = Client::new(&cli.addr);
     match cli.command {
         Command::SessionHook { .. } => unreachable!("hooks não sobem o daemon"),
-        Command::Update { check, restart } => update::run(&client, &cli.addr, check, restart, cli.json).await?,
+        Command::Update { check, restart, channel } => update::run(&client, &cli.addr, check, restart, channel, cli.json).await?,
         Command::Daemon { action: Some(DaemonAction::Stop), .. } => {
             if client.stop_daemon().await? {
                 eprintln!("daemon em {} parado", cli.addr);
