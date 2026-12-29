@@ -534,6 +534,30 @@ mod tests {
     }
 
     #[test]
+    fn links_do_azure_devops_voltam_ao_mesmo_endereco() {
+        let azure = ProviderId::new("azure_devops").unwrap();
+        for (url, owner, repo, canonical) in [
+            ("https://dev.azure.com/org/Meu%20Projeto/_git/app/pullrequest/7?_a=files", "org/Meu Projeto", "app", "https://dev.azure.com/org/Meu%20Projeto/_git/app/pullrequest/7"),
+            ("https://dev.azure.com/org/_git/app/pullrequest/7", "org/app", "app", "https://dev.azure.com/org/app/_git/app/pullrequest/7"),
+            ("https://org.visualstudio.com/DefaultCollection/P/_git/app/pullrequest/7", "P", "app", "https://org.visualstudio.com/P/_git/app/pullrequest/7"),
+            ("https://org.visualstudio.com/_git/app/pullrequest/7", "app", "app", "https://org.visualstudio.com/app/_git/app/pullrequest/7"),
+            ("https://dev.azure.com/org/P/_workitems/edit/7/", "org/P", "P", "https://dev.azure.com/org/P/_workitems/edit/7"),
+            ("https://org.visualstudio.com/P/_workitems/edit/7", "P", "P", "https://org.visualstudio.com/P/_workitems/edit/7"),
+        ] {
+            let link = parse_link(url).unwrap_or_else(|| panic!("{url}"));
+            assert_eq!((&link.provider, link.owner.as_str(), link.repo.as_str(), link.number), (&azure, owner, repo, 7), "{url}");
+            assert_eq!(link.kind == LinkKind::Issue, url.contains("_workitems"), "{url}");
+            assert_eq!(link_url(&azure, link.kind, &link.host, &link.owner, &link.repo, 7), canonical, "{url}");
+            // O remote do repositório e o link do PR falam do mesmo lugar.
+            if link.kind == LinkKind::Pull {
+                let remote = parse_remote(url.split("/pullrequest/").next().unwrap()).unwrap();
+                assert_eq!((remote.host, remote.owner, remote.repo), (link.host, link.owner, link.repo), "{url}");
+            }
+        }
+        assert!(separate_numbers(&azure), "o PR 7 e o work item 7 são coisas diferentes");
+    }
+
+    #[test]
     fn o_lugar_do_item_e_o_repositorio_ou_a_organizacao() {
         let (github, azure) = (ProviderId::new("github").unwrap(), ProviderId::new("azure_devops").unwrap());
         assert_eq!(item_home(&github, "https://github.com/Dono/App/issues/1").unwrap(), ["https://github.com/dono/app/"]);

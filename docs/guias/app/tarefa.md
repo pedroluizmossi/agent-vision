@@ -510,7 +510,7 @@ mesmo resumo de [**PRs e issues**](#prs-e-issues-da-conversa) (o que falta para 
 request** (publica a correção, sem mexer no título nem na descrição), **Editar título e descrição** e **Consultar o pull request agora**. As mesmas ações estão no menu da tarefa.
 **Editar título e descrição** parte do texto que está no serviço, inclusive o que outra pessoa editou lá, e **Usar o
 resultado atual da tarefa** troca a descrição pela resposta mais recente do agent. Se o texto mudar no serviço enquanto
-você edita, nada é gravado, e você pode carregar o atual. A ação só aparece no provedor que permite a edição, como o GitHub.
+você edita, nada é gravado, e você pode carregar o atual. A ação só aparece no provedor que permite a edição, como o GitHub e o Azure DevOps.
 
 O título e a descrição saem da mudança, e não do seu pedido: veja [de onde vem o
 texto](../../conceitos/worktrees.md#o-texto-do-pull-request). Como a publicação é feita e quando ela é recusada estão em

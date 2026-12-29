@@ -261,7 +261,7 @@ test("cada provedor mostra o que oferece, testa o que está na tela e salva a co
   const offered = (card: typeof github, name: string) =>
     within(card.getByRole("list", { name: `O que ${name} oferece` })).getAllByRole("listitem").map((li) => li.textContent);
   expect(offered(github, "GitHub")).toContain("Pull requests e CI");
-  expect(offered(azure, "Azure DevOps")).toEqual(["Itens de trabalho", "Teste de conexão"]);
+  expect(offered(azure, "Azure DevOps")).toEqual(["Itens de trabalho", "Pull requests e CI", "Estado do repositório", "Vínculos da conversa", "Teste de conexão"]);
   expect(github.queryByRole("alert")).toBeNull();
   expect(azure.getByRole("alert").textContent).toContain("az login");
 

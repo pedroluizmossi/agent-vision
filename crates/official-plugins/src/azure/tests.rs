@@ -225,7 +225,7 @@ fn as_ferramentas_usam_o_board_do_projeto_e_so_as_que_gravam_o_dizem() {
     let (listed, _) = ask(&OFFICIAL, "tools/list", json!({}), |_, _, _| (500, Value::Null));
     let writes: Vec<_> = listed["tools"].as_array().unwrap().iter()
         .filter(|t| t["annotations"]["readOnlyHint"] == false).map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(writes, ["item_set_state", "comment"]);
+    assert_eq!(writes, ["item_set_state", "comment", "pull_comment"]);
 
     let context = json!({ "project": { "remote": null }, "config": config(json!({})) });
     let call = |name: &str, arguments: Value| {

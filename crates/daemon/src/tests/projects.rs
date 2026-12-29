@@ -26,8 +26,8 @@ async fn estado_dos_repositorios_filtra_projetos_e_atualiza_o_cache() {
     let sem_remote = dir.path().join("sem-remote");
     std::fs::create_dir(&sem_remote).unwrap();
     manager.add_project(sem_remote.to_str().unwrap(), None).unwrap();
-    let azure = repo_com_remote(dir.path().join("azure"), "https://dev.azure.com/org/projeto/_git/repo");
-    manager.add_project(azure.to_str().unwrap(), None).unwrap();
+    let sem_provedor = repo_com_remote(dir.path().join("sem-provedor"), "https://bitbucket.org/org/repo.git");
+    manager.add_project(sem_provedor.to_str().unwrap(), None).unwrap();
     let consultas = || sent.lock().unwrap().len();
     let rota = "/api/repos/status";
     let refresh = "/api/repos/status?refresh=true";

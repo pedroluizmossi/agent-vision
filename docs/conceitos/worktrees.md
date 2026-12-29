@@ -161,7 +161,7 @@ guarda em `start` o ponto de partida que valia ao mesclar.
 ## Abrir um pull request
 
 Em vez de mesclar na sua pasta, a tarefa em revisão pode virar um pull request no serviço do repositório, se o provedor dele
-atende [`pulls`](../referencia/provedores.md#capacidades), como o GitHub (decisão
+atende [`pulls`](../referencia/provedores.md#capacidades), como o GitHub e o Azure DevOps (decisão
 [0038](../contribuir/decisoes/0038-pull-request-da-tarefa.md)). **Abrir pull request**, nos detalhes da tarefa,
 ou **Verificar duplicatas e abrir pull request**, no menu, executa estes passos.
 

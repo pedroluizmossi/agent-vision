@@ -31,7 +31,7 @@ recebe só as que consultam.
 | Plugin | Consulta | Grava |
 | --- | --- | --- |
 | GitHub | `issue_list`, `issue_get`, `pull_list`, `pull_get` | `issue_create`, `issue_set_state`, `comment` |
-| Azure DevOps | `item_list`, `item_get`, `item_states` | `item_set_state`, `comment` |
+| Azure DevOps | `item_list`, `item_get`, `item_states`, `pull_list`, `pull_get` | `item_set_state`, `comment`, `pull_comment` |
 | ai-memory | `memory_query`, `memory_read_page` e [outras](integracoes/ai-memory.md#como-funciona) | `memory_write_page` e outras |
 | Code Index | as buscas do índice | nenhuma |
 

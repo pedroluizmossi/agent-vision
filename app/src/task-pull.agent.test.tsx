@@ -3,6 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type Project, type Task, type TaskPull, type TaskWorktree } from "@/api";
+import { keys, queryClient } from "@/lib/daemon/cache";
+import { providerOf } from "@/lib/providers";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
@@ -158,10 +160,13 @@ test("editar o texto de um PR aberto parte do que está no serviço e manda só 
 });
 
 test("provedor que não edita o texto não oferece a ação", async () => {
-  renderApp({ ...task, pull: { ...pull, provider: "azure_devops" } });
+  const plain = { ...providerOf("github")!, id: "gitlab", pulls: { edit_text: false, templates: [] } };
+  queryClient.setQueryData(keys.providers, [plain]);
+  renderApp({ ...task, pull: { ...pull, provider: "gitlab" } });
   const card = within(await screen.findByRole("region", { name: "Pull request" }));
   expect(card.getByRole("button", { name: "Atualizar pull request" })).toBeTruthy();
   expect(card.queryByRole("button", { name: "Editar título e descrição" })).toBeNull();
+  queryClient.removeQueries({ queryKey: keys.providers });
 });
 
 test("oferece vincular o PR da worktree em vez de publicar outra vez", async () => {

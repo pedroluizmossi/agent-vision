@@ -150,6 +150,9 @@
     "label": "Azure DevOps",
     "capabilities": [
       "work_items",
+      "pulls",
+      "repo_status",
+      "links",
       "account"
     ],
     "enabled": true,
@@ -186,8 +189,17 @@
       }
     },
     "pulls": {
-      "edit_text": false,
-      "templates": []
+      "edit_text": true,
+      "templates": [
+        ".azuredevops/pull_request_template.md",
+        ".azuredevops/pull_request_template.txt",
+        ".vsts/pull_request_template.md",
+        ".vsts/pull_request_template.txt",
+        "docs/pull_request_template.md",
+        "docs/pull_request_template.txt",
+        "pull_request_template.md",
+        "pull_request_template.txt"
+      ]
     },
     "models": {
       "site": null,
@@ -262,7 +274,80 @@
           "web": "https://{org}.visualstudio.com/{project}/_workitems"
         }
       ],
-      "links": [],
+      "links": [
+        {
+          "kind": "pull",
+          "host": "dev.azure.com",
+          "path": "{org}/{project}/_git/{repo}/pullrequest/{number}",
+          "owner": "{org}/{project}",
+          "repo": "{repo}",
+          "web": "https://{host}/{owner}/_git/{repo}/pullrequest/{number}"
+        },
+        {
+          "kind": "pull",
+          "host": "dev.azure.com",
+          "path": "{org}/_git/{repo}/pullrequest/{number}",
+          "owner": "{org}/{repo}",
+          "repo": "{repo}",
+          "web": ""
+        },
+        {
+          "kind": "pull",
+          "host": "{org}.visualstudio.com",
+          "path": "DefaultCollection/{project}/_git/{repo}/pullrequest/{number}",
+          "owner": "{project}",
+          "repo": "{repo}",
+          "web": "https://{host}/{owner}/_git/{repo}/pullrequest/{number}"
+        },
+        {
+          "kind": "pull",
+          "host": "{org}.visualstudio.com",
+          "path": "DefaultCollection/_git/{repo}/pullrequest/{number}",
+          "owner": "{repo}",
+          "repo": "{repo}",
+          "web": ""
+        },
+        {
+          "kind": "pull",
+          "host": "{org}.visualstudio.com",
+          "path": "_git/{repo}/pullrequest/{number}",
+          "owner": "{repo}",
+          "repo": "{repo}",
+          "web": ""
+        },
+        {
+          "kind": "pull",
+          "host": "{org}.visualstudio.com",
+          "path": "{project}/_git/{repo}/pullrequest/{number}",
+          "owner": "{project}",
+          "repo": "{repo}",
+          "web": ""
+        },
+        {
+          "kind": "issue",
+          "host": "dev.azure.com",
+          "path": "{org}/{project}/_workitems/edit/{number}",
+          "owner": "{org}/{project}",
+          "repo": "{project}",
+          "web": "https://{host}/{owner}/_workitems/edit/{number}"
+        },
+        {
+          "kind": "issue",
+          "host": "{org}.visualstudio.com",
+          "path": "DefaultCollection/{project}/_workitems/edit/{number}",
+          "owner": "{project}",
+          "repo": "{project}",
+          "web": "https://{host}/{owner}/_workitems/edit/{number}"
+        },
+        {
+          "kind": "issue",
+          "host": "{org}.visualstudio.com",
+          "path": "{project}/_workitems/edit/{number}",
+          "owner": "{project}",
+          "repo": "{project}",
+          "web": ""
+        }
+      ],
       "places": [
         {
           "host": "dev.azure.com",
@@ -293,7 +378,7 @@
         }
       ],
       "creators": [],
-      "separate_numbers": false
+      "separate_numbers": true
     }
   },
   {

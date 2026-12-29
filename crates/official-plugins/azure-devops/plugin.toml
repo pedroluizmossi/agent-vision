@@ -1,8 +1,8 @@
 id = "azure-devops"
 name = "Azure DevOps"
-version = "1.0.0"
+version = "1.1.0"
 api = 1
-description = "Work items e boards do Azure DevOps, com o login que o az já tem."
+description = "Work items, boards, pull requests, checks e estado dos repositórios do Azure DevOps, com o login que o az já tem."
 command = ["embutido"]
 
 [contributes]
@@ -23,7 +23,9 @@ resource = "x-ratelimit-resource"
 [provides]
 provider = "azure_devops"
 label = "Azure DevOps"
-capabilities = ["work_items", "account"]
+capabilities = ["work_items", "pulls", "repo_status", "links", "account"]
+# O pull request 5 e o work item 5 são coisas diferentes.
+separate_numbers = true
 
 [provides.work_items]
 source = true
@@ -46,6 +48,16 @@ board = "Azure DevOps board"
 item = "Work item do Azure DevOps"
 comment = "Comentar no work item"
 board = "Board do Azure DevOps"
+
+# A ordem em que o Azure Repos procura.
+[provides.pulls]
+edit_text = true
+templates = [
+  ".azuredevops/pull_request_template.md", ".azuredevops/pull_request_template.txt",
+  ".vsts/pull_request_template.md", ".vsts/pull_request_template.txt",
+  "docs/pull_request_template.md", "docs/pull_request_template.txt",
+  "pull_request_template.md", "pull_request_template.txt",
+]
 
 [[provides.remotes]]
 host = "dev.azure.com"
@@ -106,6 +118,69 @@ path = "{project}/_git/{repo}"
 owner = "{project}"
 label = "{org}/{project}"
 web = "https://{org}.visualstudio.com/{project}/_workitems"
+
+# O endereço de cada um sai da primeira regra do host.
+[[provides.links]]
+kind = "pull"
+host = "dev.azure.com"
+path = "{org}/{project}/_git/{repo}/pullrequest/{number}"
+owner = "{org}/{project}"
+web = "https://{host}/{owner}/_git/{repo}/pullrequest/{number}"
+
+[[provides.links]]
+kind = "pull"
+host = "dev.azure.com"
+path = "{org}/_git/{repo}/pullrequest/{number}"
+owner = "{org}/{repo}"
+
+[[provides.links]]
+kind = "pull"
+host = "{org}.visualstudio.com"
+path = "DefaultCollection/{project}/_git/{repo}/pullrequest/{number}"
+owner = "{project}"
+web = "https://{host}/{owner}/_git/{repo}/pullrequest/{number}"
+
+[[provides.links]]
+kind = "pull"
+host = "{org}.visualstudio.com"
+path = "DefaultCollection/_git/{repo}/pullrequest/{number}"
+owner = "{repo}"
+
+[[provides.links]]
+kind = "pull"
+host = "{org}.visualstudio.com"
+path = "_git/{repo}/pullrequest/{number}"
+owner = "{repo}"
+
+[[provides.links]]
+kind = "pull"
+host = "{org}.visualstudio.com"
+path = "{project}/_git/{repo}/pullrequest/{number}"
+owner = "{project}"
+
+# Um work item é do projeto, e não de um repositório: o nome do projeto ocupa os dois lugares.
+[[provides.links]]
+kind = "issue"
+host = "dev.azure.com"
+path = "{org}/{project}/_workitems/edit/{number}"
+owner = "{org}/{project}"
+repo = "{project}"
+web = "https://{host}/{owner}/_workitems/edit/{number}"
+
+[[provides.links]]
+kind = "issue"
+host = "{org}.visualstudio.com"
+path = "DefaultCollection/{project}/_workitems/edit/{number}"
+owner = "{project}"
+repo = "{project}"
+web = "https://{host}/{owner}/_workitems/edit/{number}"
+
+[[provides.links]]
+kind = "issue"
+host = "{org}.visualstudio.com"
+path = "{project}/_workitems/edit/{number}"
+owner = "{project}"
+repo = "{project}"
 
 [[provides.places]]
 host = "dev.azure.com"

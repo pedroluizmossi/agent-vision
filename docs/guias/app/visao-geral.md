@@ -69,7 +69,7 @@ pendentes entre agents** (1, 3, 7 ou 30; padrão 7). Cada linha abre a sessão d
 ## Repositórios
 
 O bloco **Repositórios** mostra o estado do CI da branch padrão, pull requests e issues dos projetos
-cadastrados cujo provedor resume o repositório, como o GitHub. Cada um desses projetos também tem um resumo na própria
+cadastrados cujo provedor resume o repositório, como o GitHub e o Azure DevOps. Cada um desses projetos também tem um resumo na própria
 [visão do projeto](projeto.md).
 
 - Por padrão, o bloco mostra só repositórios que precisam de atenção, com os erros de consulta sempre

@@ -31,7 +31,7 @@ test("a regra com o host escrito vale antes da que aceita qualquer host", () => 
 });
 
 test("a lista do daemon vale sobre a que vem com o app", () => {
-  expect(offers(providerOf("github")!, "pulls") && !offers(providerOf("azure_devops")!, "pulls")).toBe(true);
+  expect(offers(providerOf("github")!, "pulls") && offers(providerOf("azure_devops")!, "pulls") && !offers(providerOf("ai-memory")!, "pulls")).toBe(true);
   const gitlab = { ...providerOf("github")!, id: "gitlab", label: "GitLab", enabled: false } as Provider;
   queryClient.setQueryData(keys.providers, [gitlab]);
   expect(providerOf("github")).toBeNull();

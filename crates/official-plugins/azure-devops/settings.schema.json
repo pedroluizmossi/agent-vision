@@ -4,7 +4,7 @@
     { "key": "board", "label": "Link do board", "type": "text", "default": "",
       "description": "Cole o endereço do board, como https://dev.azure.com/org/Projeto/_boards/board/t/Time/Stories. A organização, o projeto e o time do endereço valem sobre os campos abaixo." },
     { "key": "organization", "label": "Organização", "type": "text", "default": "",
-      "description": "https://dev.azure.com/org. Só sem o link do board. Vazio: a do remote do git." },
+      "description": "https://dev.azure.com/org. Só sem o link do board. Vazio: a do remote do git. Os pull requests usam sempre o remote." },
     { "key": "project", "label": "Projeto", "type": "text", "default": "" },
     { "key": "team", "label": "Time", "type": "text", "default": "",
       "description": "O time cujo board vale. Vazio: o projeto inteiro." },

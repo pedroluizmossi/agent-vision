@@ -1,7 +1,7 @@
 # Azure DevOps
 
 Como o agent-vision lê os work items do Azure DevOps (pelo board do time ou pelo remote do projeto) para
-delegar tarefas a partir deles. O Delegar a partir de um item, a janela **Work items** e o comentário do
+delegar tarefas a partir deles, e como trabalha com os [pull requests e repositórios](#pull-requests) do Azure Repos. O Delegar a partir de um item, a janela **Work items** e o comentário do
 resultado funcionam igual ao GitHub e estão descritos em [GitHub](github.md#delegar-a-partir-de-um-item).
 
 ## Requisitos
@@ -101,3 +101,38 @@ não informa o repositório, e o botão abre o item.
 
 O comentário do resultado entra na discussão do item, e a mudança de
 estado usa os estados do tipo do item ([Mudar o estado do item](github.md#mudar-o-estado-do-item)).
+
+## Pull requests
+
+Num projeto com o remote no Azure Repos, valem as mesmas telas dos outros provedores: [abrir e atualizar o pull
+request](../../conceitos/worktrees.md#abrir-um-pull-request) de uma tarefa, [acompanhar os
+checks](../app/tarefa.md#pull-request), os [vínculos da conversa](../app/tarefa.md#prs-e-issues-da-conversa) e os [gatilhos de PR dos
+bots](../app/bots.md). O repositório é sempre o do remote, mesmo com o board configurado em outro projeto.
+
+**Checks.** Contam as políticas de build e de status da branch de destino, os status postos no pull request e os do último commit, cada um
+uma vez. Um build que passou e expirou conta como pendente. Se uma dessas consultas for recusada, o agent-vision diz o motivo em vez de
+mostrar só uma parte.
+
+**O que falta para mesclar.** O pull request só aparece pronto se o merge de teste passou e todas as políticas obrigatórias foram
+aprovadas. Um voto de espera ou de rejeição conta como mudança pedida. O tamanho em linhas não aparece: a API não o informa.
+
+**Permissões.** Publicar pede **Contribute** e **Contribute to pull requests** no repositório. **Refazer o branch** pede também **Force
+push**: o commit novo passa por uma branch temporária (`<branch>-av-…`), que some no fim. Um token pessoal precisa de **Code (Read &
+write)** e **Build (Read)**, além do de work items.
+
+**Limites do serviço:**
+
+- **Permissão de execução.** A API não grava o bit de execução. Se um script sair sem ele, o agent-vision deixa um comentário no pull
+  request com a lista e o comando para corrigir.
+- **Descrição.** Vai até 4.000 caracteres. A mais longa é cortada ao abrir e recusada ao editar.
+- **Clone.** O login do `az` não vale para o `git`: ao [clonar](../app/projeto.md) por HTTPS, use o credential helper da máquina ou SSH.
+- **Vínculos.** O `az repos pr create` responde em JSON, sem o endereço da página, então o que o agent cria com ele não entra sozinho nos
+  vínculos. Cite o endereço numa mensagem ou use **Vincular outro**. Os work items ligados a um pull request também não entram:
+  concluir o pull request nem sempre os fecha.
+- **Gatilhos dos bots.** A lista de concluídos cobre os últimos 30 dias, até 100 pull requests.
+
+## Estado dos repositórios
+
+O resumo mostra o último commit que teve build na branch padrão, os pull requests abertos (os seus, os seus com check falhando e os que
+esperam a sua revisão, sem contar os pedidos feitos a um grupo) e os work items abertos do projeto, até 2.000. Dos seus, os checks de até 10
+são conferidos. O que não puder ser lido fica de fora, com o motivo.
