@@ -31,6 +31,7 @@ pub fn sh(path: &Path, body: &str) -> PathBuf {
     }
     #[cfg(windows)]
     {
+        keep_shared_memory();
         replace(&with_suffix(path, ".sh"), &format!("#!/bin/sh\n{ARGS}{body}\n"), None);
         let exe = program(path);
         if !exe.exists() {
@@ -40,6 +41,30 @@ pub fn sh(path: &Path, body: &str) -> PathBuf {
         }
         exe
     }
+}
+
+/// Mantém um `sh` do Git aberto até o processo dos testes sair.
+///
+/// Os programas do MSYS dividem uma memória, criada pelo primeiro que abre e desfeita quando o último sai. Se o que a
+/// inicializa morre no meio (um teste que acaba logo encerra a CLI dele), os que abrem em seguida esperam 15 s pela
+/// trava (`SPINLOCK_WAIT`, no `spinlock.h` do Cygwin), mais do que o prazo dos testes. Com um já aberto, ela fica pronta.
+#[cfg(windows)]
+fn keep_shared_memory() {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Child, Command, Stdio};
+    static KEEPER: std::sync::OnceLock<Option<Child>> = std::sync::OnceLock::new();
+    KEEPER.get_or_init(|| {
+        // O `cat` sai no fim da entrada, que fecha quando este processo acaba. Sem o `sh`, o erro sai em quem o abrir.
+        let mut keeper = Command::new(launcher::sh())
+            .args(["-c", "echo pronto; exec cat"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        BufReader::new(keeper.stdout.as_mut()?).read_line(&mut String::new()).ok()?;
+        Some(keeper)
+    });
 }
 
 /// O que se abre para o programa gravado em `path` por [`sh`]: `path` no Unix, `path.exe` no Windows. Para
@@ -150,6 +175,7 @@ mod tests {
     #[test]
     fn matar_o_sh_na_abertura_nao_trava_os_seguintes() {
         use std::time::{Duration, Instant};
+        keep_shared_memory();
         let sh = || std::process::Command::new(launcher::sh()).args(["-c", "exit 0"]).spawn().unwrap();
         for round in 0..150 {
             let mut killed = sh();
