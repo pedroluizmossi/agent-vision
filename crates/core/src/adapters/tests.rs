@@ -755,6 +755,18 @@ mod captured {
         assert!((cost_usd.unwrap() - 0.001382545).abs() < 1e-9);
     }
 
+    /// O uso de cada `message_delta` de um script com dois comandos (Claude Code 2.1.358): o do meio é de uma
+    /// chamada feita de dentro do script.
+    #[test]
+    fn claude_ignora_o_uso_zerado_das_chamadas_de_um_script() {
+        let jsonl = r#"{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"message_delta","usage":{"input_tokens":2,"cache_creation_input_tokens":26861,"cache_read_input_tokens":0,"output_tokens":243}}}
+{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"message_delta","usage":{"input_tokens":0,"cache_creation_input_tokens":null,"cache_read_input_tokens":null,"output_tokens":0}}}
+{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"message_delta","usage":{"input_tokens":2,"cache_creation_input_tokens":527,"cache_read_input_tokens":26861,"output_tokens":4}}}"#;
+        let used: Vec<_> = events(AgentKind::ClaudeCode, jsonl).into_iter()
+            .filter_map(|e| match e { EventKind::Context { used, .. } => used, _ => None }).collect();
+        assert_eq!(used, [27_106, 27_394]);
+    }
+
     #[test]
     fn claude_separa_o_que_e_do_subagente() {
         let events = events(AgentKind::ClaudeCode, include_str!("fixtures/claude1.jsonl"));

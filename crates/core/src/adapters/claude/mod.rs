@@ -383,9 +383,11 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
             if parent.is_none() {
                 let event = &v["event"];
                 match event["type"].as_str() {
-                    // O uso da chamada que acabou de fechar é o contexto da conversa agora.
+                    // O uso da chamada que acabou de fechar é o contexto da conversa agora. A chamada feita de dentro
+                    // de um script (Code Mode) também fecha uma resposta, que não passou pelo modelo e vem com o uso
+                    // zerado (2.1.358): uma resposta do modelo sempre tem entrada.
                     Some("message_delta") => {
-                        if let Some(t) = claude_tokens(&event["usage"]) {
+                        if let Some(t) = claude_tokens(&event["usage"]).filter(|t| t.input > 0) {
                             out.push(EventKind::Context { used: Some(t.input + t.output), window: None });
                         }
                     }

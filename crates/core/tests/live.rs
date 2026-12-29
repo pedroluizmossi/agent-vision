@@ -142,6 +142,11 @@ turn() {
   say '{"type":"user","isReplay":true,"uuid":"'"$u"'","message":{"role":"user","content":"eco"}}'
   say '{"type":"assistant","message":{"model":"fake","content":[{"type":"text","text":"trabalhando"}]}}'
   case "$2" in *contexto*) say '{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":900,"output_tokens":100}}}' ;; esac
+  # A chamada feita de dentro de um script fecha uma resposta com o uso zerado.
+  case "$2" in *script*)
+    say '{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":0,"cache_creation_input_tokens":null,"cache_read_input_tokens":null,"output_tokens":0}}}'
+    say '{"type":"assistant","message":{"model":"fake","content":[{"type":"text","text":"script rodando"}]}}' ;;
+  esac
   case "$2" in *pede*) ask "$u" ;; esac
   case "$2" in *pergunta*) question "$u" ;; esac
   case "$2" in *segundo-plano*)
@@ -401,6 +406,20 @@ async fn cancelar_interrompe_e_o_processo_segue_para_a_proxima_mensagem() {
     s.mgr.send_message(id, "oi".into()).unwrap();
     assert_eq!(s.turns(id, 2).await.status, TaskStatus::Completed);
     assert_eq!(s.opens(), (1, 0), "o interrupt não fechou o processo");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cancelar_no_meio_de_um_script_nao_zera_o_contexto() {
+    let s = Live::new(limits(4));
+    let id = s.submit("contexto script espera");
+    s.says(id, "script rodando").await;
+    let used = |t: Task| t.context.map(|c| c.used);
+    assert_eq!(used(s.mgr.get_task(id).unwrap()), Some(1000), "com o script rodando, vale o último uso do modelo");
+    s.mgr.cancel(id).unwrap();
+    let task = s.settled(id).await;
+    assert_eq!((task.status, used(task)), (TaskStatus::Cancelled, Some(1000)));
+    let history: Vec<_> = s.events(id).into_iter().filter_map(|e| match e { EventKind::Context { used, .. } => Some(used), _ => None }).collect();
+    assert_eq!(history, [Some(1000)]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
