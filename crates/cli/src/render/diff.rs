@@ -3,7 +3,7 @@
 use av_core::{FileChange, FileDiff, TaskReview};
 use owo_colors::OwoColorize;
 
-use super::{paint, push_line};
+use super::{pad, paint, push_line, width};
 
 fn change_text(change: FileChange) -> &'static str {
     match change {
@@ -99,7 +99,7 @@ pub fn diff_stat(r: &TaskReview, color: bool) -> String {
         return NO_CHANGES.into();
     }
     const BAR: usize = 40;
-    let width = r.files.iter().map(|f| file_name(f).chars().count()).max().unwrap_or(0);
+    let columns = r.files.iter().map(|f| width(&file_name(f))).max().unwrap_or(0);
     let biggest = r.files.iter().map(|f| f.additions + f.deletions).max().unwrap_or(0);
     let mut out = String::new();
     for f in &r.files {
@@ -110,7 +110,6 @@ pub fn diff_stat(r: &TaskReview, color: bool) -> String {
             FileChange::Renamed => "R",
         };
         let name = file_name(f);
-        let pad = " ".repeat(width - name.chars().count());
         let detail = if f.binary {
             "binário".to_string()
         } else {
@@ -128,7 +127,7 @@ pub fn diff_stat(r: &TaskReview, color: bool) -> String {
                 paint(color, &"-".repeat(minus), |s| s.red().to_string()),
             )
         };
-        push_line(&mut out, format!("{mark} {name}{pad} | {detail}"));
+        push_line(&mut out, format!("{mark} {} | {detail}", pad(&name, columns)));
     }
     omitted_note(&mut out, r, color);
     out.push_str(&review_summary(r, color));

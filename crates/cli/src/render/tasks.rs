@@ -6,12 +6,12 @@ use av_core::Task;
 use owo_colors::OwoColorize;
 use uuid::Uuid;
 
-use super::{cost_text, elapsed, local, one_line, paint, short, status_label, status_paint, status_text};
+use super::{autonomy_text, cost_text, elapsed, local, one_line, pad, paint, short, status_label, status_paint, status_text, strip};
 #[cfg(doc)]
 use super::open_permissions;
 
 pub fn created(t: &Task) {
-    println!(
+    outln!(
         "{} {} delegada a {}{}",
         "●".blue(),
         short(t.id).bold(),
@@ -26,7 +26,7 @@ pub fn created(t: &Task) {
 
 pub fn task_table(tasks: &[Task], all: bool) {
     if tasks.is_empty() {
-        println!(
+        outln!(
             "{}",
             if all {
                 "nenhuma tarefa"
@@ -37,7 +37,7 @@ pub fn task_table(tasks: &[Task], all: bool) {
         );
         return;
     }
-    println!(
+    outln!(
         "{}",
         format!(
             "{:<8}  {:<11}  {:<14}  {:<21}  {:>7}  {}",
@@ -48,15 +48,26 @@ pub fn task_table(tasks: &[Task], all: bool) {
     for t in tasks {
         // Pad antes de colorir para manter o alinhamento.
         let status = status_paint(t.status, &format!("{:<21}", status_text(t.status)));
-        println!(
-            "{:<8}  {:<11}  {:<14}  {}  {:>7}  {}",
+        outln!(
+            "{:<8}  {:<11}  {}  {}  {:>7}  {}",
             short(t.id),
             t.spec.agent.label(),
-            one_line(t.spec.role.as_deref().unwrap_or("-"), 14),
+            pad(&one_line(t.spec.role.as_deref().unwrap_or("-"), 14), 14),
             status,
             elapsed(t),
             ps_prompt(t, 60)
         );
+    }
+}
+
+/// Aviso de que o `av ps` encheu o limite: pode haver mais tarefas. O daemon devolve até 1000.
+pub fn list_cut(shown: usize, limit: usize) -> Option<String> {
+    const MAX: usize = 1000;
+    match shown {
+        0 => None,
+        n if n >= MAX => Some(format!("mostrando as {n} mais recentes, o máximo; filtre para ver outras")),
+        n if n >= limit => Some(format!("mostrando as {n} mais recentes; use -n para ver mais")),
+        _ => None,
     }
 }
 
@@ -172,16 +183,30 @@ pub fn waiting_text(w: av_core::WaitReason) -> &'static str {
     }
 }
 
+/// Quando começa uma tarefa que ainda não rodou: o horário agendado e a que vem antes dela.
+pub fn start_rows(t: &Task) -> Vec<(&'static str, String)> {
+    if t.started_at.is_some() || t.status.is_settled() {
+        return Vec::new();
+    }
+    let daily = if t.spec.repeat_daily { ", e repete todo dia" } else { "" };
+    let at = t.spec.start_at.map(|at| ("agendada", format!("{}{daily}", local(at))));
+    let after = t.spec.after.map(|after| ("depois de", short(after)));
+    at.into_iter().chain(after).collect()
+}
+
 /// O detalhe de `av show`. `asks`: os pedidos de permissão abertos ([`open_permissions`]).
 pub fn task_detail(t: &Task, model_name: Option<&str>, asks: &[String]) {
     // 13: cabe `delegada por:`, o rótulo mais longo; com menos, a linha dele sai torta.
-    let row = |k: &str, v: String| println!("{:<13} {v}", format!("{k}:").dimmed());
+    let row = |k: &str, v: String| outln!("{:<13} {v}", format!("{k}:").dimmed());
     row("id", t.id.to_string());
     row("agent", t.spec.agent.label().to_string());
     row("função", t.spec.role.clone().unwrap_or("-".into()));
     row("status", status_label(t.status));
     if let Some(w) = t.waiting {
         row("esperando", waiting_text(w).to_owned());
+    }
+    for (k, v) in start_rows(t) {
+        row(k, v);
     }
     for ask in asks {
         row("pede", ask.yellow().to_string());
@@ -196,7 +221,7 @@ pub fn task_detail(t: &Task, model_name: Option<&str>, asks: &[String]) {
         let pending = if w.cleanup_pending { ", falta remover a pasta" } else { "" };
         row("worktree", format!("{} ({state}{pending}) em {}", w.branch, w.path));
     }
-    row("autonomia", format!("{:?}", t.spec.autonomy).to_lowercase());
+    row("autonomia", autonomy_text(t.spec.autonomy).to_owned());
     if let Some(m) = &t.spec.model {
         row("modelo", match model_name {
             Some(name) if name != m => format!("{name} ({m})"),
@@ -236,9 +261,9 @@ pub fn task_detail(t: &Task, model_name: Option<&str>, asks: &[String]) {
     if let Some(p) = t.parent_id {
         row("delegada por", short(p));
     }
-    println!("\n{}\n{}", "prompt:".dimmed(), t.spec.prompt);
+    outln!("\n{}\n{}", "prompt:".dimmed(), strip(&t.spec.prompt));
     if let Some(s) = &t.summary {
-        println!("\n{}\n{}", "resultado:".dimmed(), av_core::panels::to_text(s));
+        outln!("\n{}\n{}", "resultado:".dimmed(), strip(&av_core::panels::to_text(s)));
     }
 }
 
@@ -334,9 +359,22 @@ pub fn prune_text(report: &av_core::PruneReport, days: u32) -> String {
         report.tasks, report.subtasks
     );
     if report.skipped > 0 {
-        out.push_str(&format!("; {} pulada(s) por ter subtarefa rodando", report.skipped));
+        out.push_str(&format!("; {} pulada(s) porque não deu para apagar agora", report.skipped));
     }
     out
+}
+
+/// Onde a busca achou o termo (`SearchHit::kind`).
+fn hit_text(kind: &str) -> &str {
+    match kind {
+        "task" => "tarefa",
+        "user_message" => "você",
+        "message" => "mensagem",
+        "result" => "resultado",
+        "error" => "erro",
+        "tool_call" => "ferramenta",
+        other => other,
+    }
 }
 
 /// Resultado de `av search`: uma linha por tarefa e os trechos encontrados, com o termo destacado.
@@ -350,14 +388,14 @@ pub fn search_text(results: &[av_core::SearchResult], color: bool) -> String {
     for result in results {
         let task = &result.task;
         let prompt: String = task.spec.prompt.lines().next().unwrap_or("").chars().take(70).collect();
-        let _ = writeln!(out, "{}  {:<10} {:<11} {prompt}", short(task.id), task.status.as_str(), task.spec.agent.as_str());
+        let _ = writeln!(out, "{}  {:<21}  {:<11}  {prompt}", short(task.id), status_text(task.status), task.spec.agent.label());
         for hit in &result.hits {
             let snippet = hit
                 .snippet
                 .replace('\n', " ")
                 .replace(av_core::store::MARK_START, on)
                 .replace(av_core::store::MARK_END, off);
-            let _ = writeln!(out, "    {:<11} {snippet}", hit.kind);
+            let _ = writeln!(out, "    {:<11} {snippet}", hit_text(&hit.kind));
         }
     }
     out

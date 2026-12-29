@@ -177,10 +177,7 @@ pub async fn serve(client: Client) -> anyhow::Result<()> {
         let (session, name) = (session.clone(), name.clone());
         pending.spawn(async move {
             let id = message.get("id").filter(|id| !id.is_null()).cloned();
-            let reply = match ready {
-                Err(e) => Err(e),
-                Ok(()) => client.hub_message(&cwd, &session, &name, &line).await.map_err(|e| format!("{e:#}")),
-            };
+            let reply = hub_reply(&client, ready, &cwd, &session, &name, &line).await;
             match (reply, id) {
                 (Ok(Some(text)), _) => write_line(&out, &text).await,
                 (Ok(None), _) | (Err(_), None) => {}
@@ -193,6 +190,26 @@ pub async fn serve(client: Client) -> anyhow::Result<()> {
     }
     while pending.join_next().await.is_some() {}
     Ok(())
+}
+
+/// Repassa a mensagem ao daemon. O que não subiu na abertura (`ready`) pode só ter passado do prazo: se já responde, vale.
+async fn hub_reply(
+    client: &Client,
+    ready: Result<(), String>,
+    cwd: &str,
+    session: &str,
+    name: &str,
+    line: &str,
+) -> Result<Option<String>, String> {
+    if let Err(e) = ready {
+        if !client.health().await {
+            return Err(e);
+        }
+        if !client.has_token() {
+            client.reload_token();
+        }
+    }
+    client.hub_message(cwd, session, name, line).await.map_err(|e| format!("{e:#}"))
 }
 
 /// O endereço do MCP da tarefa, só `http://` em host local (o token vai junto).
@@ -219,7 +236,8 @@ pub async fn serve_task() -> anyhow::Result<()> {
     if let Err(e) = &target {
         eprintln!("av mcp task: {e}");
     }
-    let http = reqwest::Client::new();
+    // `task_url` só aceita endereço desta máquina.
+    let http = crate::client::http_builder("localhost").build()?;
     let out = Arc::new(Mutex::new(tokio::io::stdout()));
     let mut lines = tokio::io::BufReader::new(tokio::io::stdin()).lines();
     let mut pending = tokio::task::JoinSet::new();
@@ -287,6 +305,24 @@ mod tests {
         assert!(task_url("https://127.0.0.1/mcp").is_err());
         assert!(task_url("http://exemplo.com/mcp/abc").is_err());
         assert!(task_url("http://127.0.0.1.exemplo.com/mcp").is_err());
+    }
+
+    #[tokio::test]
+    async fn daemon_que_subiu_depois_do_prazo_atende_o_pedido_seguinte() {
+        use axum::routing::{get, post};
+        let up = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let health = up.clone();
+        let app = axum::Router::new()
+            .route("/api/health", get(move || async move {
+                if health.load(std::sync::atomic::Ordering::Relaxed) { axum::http::StatusCode::OK } else { axum::http::StatusCode::SERVICE_UNAVAILABLE }
+            }))
+            .route("/api/hub/mcp", post(|| async { "{}" }));
+        let (client, server) = crate::client::tests::mock_client(app).await;
+        let late = || Err("não respondeu".to_owned());
+        assert_eq!(hub_reply(&client, late(), "/p", "s", "", "{}").await.unwrap_err(), "não respondeu");
+        up.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(hub_reply(&client, late(), "/p", "s", "", "{}").await, Ok(Some("{}".to_owned())));
+        server.abort();
     }
 
     #[cfg(unix)]

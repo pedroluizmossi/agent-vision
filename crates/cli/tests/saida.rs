@@ -105,6 +105,21 @@ impl Daemon {
             .unwrap()
     }
 
+    /// O que sai no stderr de um `av` cuja saída ninguém lê (`| head` que já saiu), e se ele terminou bem.
+    async fn closed_stdout(&self, args: &[&str]) -> (bool, String) {
+        let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_av"))
+            .args(args)
+            .env("AV_ADDR", &self.addr)
+            .env("AV_TOKEN", "teste")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        drop(child.stdout.take());
+        let output = child.wait_with_output().await.unwrap();
+        (output.status.success(), String::from_utf8(output.stderr).unwrap())
+    }
+
     async fn text(&self, args: &[&str]) -> String {
         let output = self.av(args).await;
         assert!(output.status.success(), "{args:?}: {}", String::from_utf8_lossy(&output.stderr));
@@ -182,6 +197,91 @@ async fn logs_corta_a_cauda_antes_ou_depois_do_filtro() {
     assert_eq!(seqs(av.json(&["logs", ID, "-n", "1", "--only", "error", "--json"]).await), [4]);
     assert_eq!(av.json(&["logs", ID, "-n", "5", "--since", "10m", "--json"]).await, json!([]), "eventos antigos");
     assert_eq!(av.seqs(&["logs", ID, "-n", "2", "-f", "--json"]).await, [9, 10]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn redirecionada_a_saida_nao_tem_cor() {
+    let av = daemon().await;
+    for args in [&["ps", "-a"][..], &["show", ID], &["logs", ID], &["presets"], &["agents"], &["models", "codex"], &["retry", ID]] {
+        let text = av.text(args).await;
+        assert!(!text.is_empty() && !text.contains('\x1b'), "{args:?}: {text:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn leitor_que_fecha_a_saida_nao_e_erro() {
+    let av = daemon().await;
+    for args in [&["logs", ID][..], &["logs", ID, "--json"], &["watch", "--all", "--json"]] {
+        let (ok, stderr) = av.closed_stdout(args).await;
+        assert!(ok && !stderr.contains("panic") && !stderr.contains("erro"), "{args:?}: {stderr}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn proxy_do_ambiente_nao_recebe_o_que_e_do_daemon() {
+    let av = daemon().await;
+    // Uma porta em que ninguém escuta: pelo proxy, o pedido falharia.
+    let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_av"))
+        .args(["projects", "--json"])
+        .env("AV_ADDR", &av.addr)
+        .env("AV_TOKEN", "teste")
+        .env("http_proxy", format!("http://{proxy}"))
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
+        .output()
+        .await
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+/// O daemon de verdade, num banco próprio. Um pedido sem resposta (como o `av wait`) segura a trava do banco por uns 2 s
+/// depois de a porta fechar, e o daemon novo precisa esperar por ela.
+#[cfg(unix)]
+#[test]
+fn daemon_restart_com_pedido_longo_aberto() {
+    use std::io::Write;
+
+    struct Av {
+        dir: tempfile::TempDir,
+        addr: String,
+    }
+    impl Av {
+        fn daemon(&self, action: &str) -> Output {
+            std::process::Command::new(env!("CARGO_BIN_EXE_av"))
+                .args(["daemon", action])
+                .env("AV_ADDR", &self.addr)
+                .env("AV_DB", self.dir.path().join("av.db"))
+                .env("AV_UPDATE_URL", "0")
+                .env("HOME", self.dir.path())
+                .env("XDG_DATA_HOME", self.dir.path().join("dados"))
+                .env_remove("AV_TOKEN")
+                .output()
+                .unwrap()
+        }
+    }
+    impl Drop for Av {
+        fn drop(&mut self) {
+            let _ = self.daemon("stop");
+        }
+    }
+    let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+    let av = Av { dir: tempfile::tempdir().unwrap(), addr };
+    let ok = |output: Output| assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    ok(av.daemon("restart"));
+    let token = std::fs::read_to_string(av.dir.path().join("token")).unwrap();
+    // O corpo nunca chega: o pedido fica aberto até o daemon desistir dele.
+    let mut open = std::net::TcpStream::connect(&av.addr).unwrap();
+    write!(
+        open,
+        "POST /api/tasks/wait HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n",
+        av.addr,
+        token.trim()
+    )
+    .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    ok(av.daemon("restart"));
+    ok(av.daemon("status"));
 }
 
 /// O processo de verdade, porque o que se confere é o sinal: sem daemon, o `av watch` espera, e o Ctrl+C sai na

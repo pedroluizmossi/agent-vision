@@ -21,6 +21,7 @@ use av_core::{AgentKind, Autonomy, Project, TaskSpec, TaskStatus, TaskTemplate};
 use clap::{Parser, Subcommand};
 
 use crate::client::{Client, TaskQuery};
+use crate::render::color;
 
 #[derive(Parser)]
 #[command(name = "av", version, about = "Orquestrador de agents de IA (Claude Code, Codex, Oh My Pi, Antigravity)")]
@@ -230,7 +231,7 @@ enum Command {
         #[arg(long, value_enum, default_value_t = render::UsageBy::Project)]
         by: render::UsageBy,
         /// Exporta observações e tentativas do histórico em CSV, para planilhas.
-        #[arg(long, conflicts_with = "by")]
+        #[arg(long, conflicts_with_all = ["by", "json"])]
         csv: bool,
         /// Separador do CSV: `,` (decimal com ponto) ou `;` (decimal com vírgula, Excel em pt-BR).
         #[arg(long, requires = "csv", default_value_t = ',', value_parser = csv_separator)]
@@ -287,8 +288,8 @@ enum Command {
         /// Acompanha os eventos novos até a tarefa terminar.
         #[arg(short, long)]
         follow: bool,
-        /// Só os eventos dos últimos "90s", "10m", "2h".
-        #[arg(long, value_name = "TEMPO", value_parser = args::parse_duration, conflicts_with = "follow")]
+        /// Só os eventos dos últimos "90s", "10m", "2h" ou "7d".
+        #[arg(long, value_name = "TEMPO", value_parser = args::parse_since, conflicts_with = "follow")]
         since: Option<u32>,
         /// Só estes tipos: user, message, thinking, tool, error, result (separados por vírgula).
         #[arg(long, value_delimiter = ',', value_name = "TIPOS", value_parser = args::parse_event_kind, conflicts_with = "follow")]
@@ -674,7 +675,8 @@ enum ConfigAction {
 
 impl Cli {
     /// `av label` aceita `-refactor` como valor (`allow_hyphen_values`), e aí o clap também
-    /// engole as flags que vierem depois das etiquetas. Devolve `--json`, `--clear` e `--addr` ao lugar.
+    /// engole as flags que vierem depois das etiquetas. Devolve `--json`, `--clear`, `--addr` e `--help` ao lugar, e recusa
+    /// as que não existem: `--clera` viraria a retirada de uma etiqueta que ninguém tem.
     fn normalized(mut self) -> Result<Self, clap::Error> {
         if let Command::Label { labels, clear, .. } = &mut self.command {
             let mut given = std::mem::take(labels).into_iter();
@@ -687,8 +689,13 @@ impl Cli {
                             <Cli as clap::CommandFactory>::command().error(clap::error::ErrorKind::InvalidValue, "falta o endereço depois de `--addr`")
                         })?;
                     }
+                    "--help" => return Err(Cli::try_parse_from(["av", "label", "--help"]).err().expect("a ajuda sai como erro do clap")),
                     other => match other.strip_prefix("--addr=") {
                         Some(addr) => self.addr = addr.to_owned(),
+                        None if other.starts_with("--") => {
+                            let message = format!("opção desconhecida: `{other}` (para tirar uma etiqueta, use um só `-`)");
+                            return Err(<Cli as clap::CommandFactory>::command().error(clap::error::ErrorKind::UnknownArgument, message));
+                        }
                         None => labels.push(arg),
                     },
                 }
@@ -707,7 +714,7 @@ enum TemplatesAction {
         /// Roda no projeto que contém esta pasta.
         #[arg(short = 'C', long, conflicts_with = "project")]
         cwd: Option<String>,
-        /// Roda neste projeto (nome ou prefixo do id). Padrão: o do modelo, ou o da pasta atual.
+        /// Roda neste projeto (nome, pasta, prefixo do id ou `.`). Padrão: o do modelo, ou o da pasta atual.
         #[arg(short, long)]
         project: Option<String>,
         /// Acompanha a saída até a tarefa terminar.
@@ -728,13 +735,31 @@ fn main() -> ExitCode {
 
 #[tokio::main]
 async fn start() -> ExitCode {
-    match run(Cli::parse().normalized().unwrap_or_else(|e| e.exit())).await {
+    let cli = Cli::parse().normalized().unwrap_or_else(|e| e.exit());
+    // O daemon e as pontes MCP ficam no ar: neles, a saída que fecha não é o leitor satisfeito do `| head`.
+    let serves = matches!(cli.command, Command::Daemon { action: None, .. } | Command::Mcp { action: None | Some(McpAction::Task) } | Command::AgyHub(_));
+    if !serves {
+        quiet_closed_stdout();
+    }
+    match run(cli).await {
         Ok(code) => code,
+        Err(e) if !serves && e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::BrokenPipe) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("erro: {e:#}");
             ExitCode::FAILURE
         }
     }
+}
+
+/// `av logs | head`: quem lia já tem o que queria, e o `println!` seguinte daria panic. Sai em silêncio.
+fn quiet_closed_stdout() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if info.payload().downcast_ref::<String>().is_some_and(|m| m.starts_with("failed printing to stdout")) {
+            std::process::exit(0);
+        }
+        default(info);
+    }));
 }
 
 async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
@@ -843,7 +868,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 (None, Err(_)) => Some(
                     presets
                         .iter()
-                        .find(|p| p.name.eq_ignore_ascii_case(&agent))
+                        .find(|p| p.name.to_lowercase() == agent.to_lowercase())
                         .with_context(|| format!("`{agent}` não é um agent (claude, codex, omp, agy) nem um preset"))?,
                 ),
             };
@@ -1008,7 +1033,10 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let template = find_template(&templates, &template)?;
             let projects = client.projects().await?;
             let project_id = match (project, cwd) {
-                (Some(name), _) => Some(find_project(&projects, &name)?.id),
+                (Some(query), _) => {
+                    let cwd = std::env::current_dir()?.display().to_string();
+                    Some(args::find_project(&projects, &query, &cwd)?.id)
+                }
                 (None, Some(dir)) => Some(project_in(&projects, &dir)?.id),
                 // Sem projeto no modelo: tenta o da pasta atual antes de deixar o daemon reclamar.
                 (None, None) if template.input.project_id.is_none() => project_in(&projects, ".").ok().map(|p| p.id),
@@ -1227,6 +1255,9 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 print_json(&tasks)?;
             } else {
                 render::task_table(&tasks, all);
+                if let Some(note) = render::list_cut(tasks.len(), limit) {
+                    eprintln!("{note}");
+                }
             }
         }
         Command::Models { agent, refresh, account } => {
@@ -1349,7 +1380,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             if cli.json {
                 print_json(&task)?;
             } else {
-                println!("{}", render::merged(&task));
+                render::out(&render::merged(&task));
             }
         }
         Command::Discard { id } => {
@@ -1361,7 +1392,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             if cli.json {
                 print_json(&task)?;
             } else {
-                println!("{}", render::discarded(&task));
+                render::out(&render::discarded(&task));
             }
         }
         Command::Kill { id } => {
@@ -1910,22 +1941,6 @@ fn find_template<'a>(templates: &'a [TaskTemplate], query: &str) -> anyhow::Resu
     }
 }
 
-/// Acha um projeto pelo nome (sem diferenciar maiúsculas) ou por um prefixo único do id.
-fn find_project<'a>(projects: &'a [Project], query: &str) -> anyhow::Result<&'a Project> {
-    let by_name: Vec<&Project> = projects.iter().filter(|p| p.name.to_lowercase() == query.to_lowercase()).collect();
-    match by_name.as_slice() {
-        [p] => return Ok(p),
-        [] => {}
-        _ => bail!("há {} projetos chamados `{query}`; use o id", by_name.len()),
-    }
-    let matches: Vec<&Project> = projects.iter().filter(|p| args::id_prefix(p.id, query)).collect();
-    match matches.as_slice() {
-        [p] => Ok(p),
-        [] => bail!("nenhum projeto chamado `{query}`"),
-        _ => bail!("prefixo `{query}` é ambíguo ({} projetos)", matches.len()),
-    }
-}
-
 /// O projeto cadastrado mais específico que contém a pasta.
 fn project_in<'a>(projects: &'a [Project], dir: &str) -> anyhow::Result<&'a Project> {
     let path = av_core::paths::canonicalize(dir).with_context(|| format!("pasta `{dir}` não encontrada"))?;
@@ -1948,11 +1963,6 @@ fn csv_separator(value: &str) -> Result<char, String> {
 fn print_json(value: &impl serde::Serialize) -> anyhow::Result<()> {
     println!("{}", serde_json::to_string_pretty(value)?);
     Ok(())
-}
-
-/// Cores só quando a saída vai para um terminal: `av diff > x.patch` sai em texto puro.
-fn color() -> bool {
-    std::io::IsTerminal::is_terminal(&std::io::stdout())
 }
 
 /// Tira o favorito de número `number` (contado a partir de 1, como na listagem).
@@ -2028,6 +2038,10 @@ mod tests {
             assert!(matches!(cli.command, Command::Label { ref labels, .. } if labels == &["+bug", "-refactor"]));
         }
         assert!(parse(&["label", "1f81", "+bug", "--addr"]).is_err());
+        let kind = |args: &[&str]| parse(args).err().expect("recusado").kind();
+        assert_eq!(kind(&["label", "1f81", "bug", "--help"]), clap::error::ErrorKind::DisplayHelp);
+        assert_eq!(kind(&["label", "1f81", "--clera"]), clap::error::ErrorKind::UnknownArgument);
+        assert_eq!(kind(&["label", "1f81", "bug", "--clera"]), clap::error::ErrorKind::UnknownArgument);
     }
 
     #[test]
@@ -2123,6 +2137,7 @@ mod tests {
         assert!(parse(&["usage", "--sep", ";"]).is_err());
         assert!(parse(&["usage", "--csv", "--sep", "|"]).is_err());
         assert!(parse(&["usage", "--csv", "--by", "agent"]).is_err());
+        assert!(parse(&["usage", "--csv", "--json"]).is_err());
     }
 
     #[test]
@@ -2215,27 +2230,6 @@ mod tests {
         assert_eq!(find_template(&list, "0000ab3").unwrap().input.name, "testes");
         assert!(find_template(&list, "0000ab").unwrap_err().to_string().contains("ambíguo"));
         assert!(find_template(&list, "nada").unwrap_err().to_string().contains("av templates"));
-    }
-
-    #[test]
-    fn projeto_e_achado_por_nome_ou_prefixo_do_id() {
-        let project = |n: u128, name: &str| Project {
-            id: uuid::Uuid::from_u128(n << 96),
-            name: name.into(),
-            path: format!("/w/{name}"),
-            created_at: chrono::Utc::now(),
-            instructions: String::new(),
-            defaults: Default::default(),
-            paused: false,
-            connections: Vec::new(),
-            skills: Vec::new(),
-            check: None, check_command: None,
-            origin: None,
-        };
-        let list = [project(0xab12, "Web"), project(0xcd34, "api")];
-        assert_eq!(find_project(&list, "web").unwrap().name, "Web");
-        assert_eq!(find_project(&list, "0000cd").unwrap().name, "api");
-        assert!(find_project(&list, "outro").is_err());
     }
 
     #[test]

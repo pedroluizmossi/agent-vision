@@ -232,6 +232,12 @@ pub fn generate(parent: &Path, id: &str, lang: Lang, contributes: &[Contribution
     Ok(dir)
 }
 
+/// O caminho para colar num comando: entre aspas se tiver espaço.
+pub fn quoted(path: &Path) -> String {
+    let path = path.display().to_string();
+    if path.contains(char::is_whitespace) { format!("\"{path}\"") } else { path }
+}
+
 /// Os próximos passos, depois de gerar.
 pub fn next_steps(dir: &Path, id: &str, lang: Lang) -> String {
     let build = match lang {
@@ -241,7 +247,7 @@ pub fn next_steps(dir: &Path, id: &str, lang: Lang) -> String {
     format!(
         "plugin {id} gerado em {}\npróximos passos:\n  cd {}\n  {build}av plugin check --run .\n  av plugin dev .\n  av plugin enable {id}\n",
         dir.display(),
-        dir.display()
+        quoted(dir)
     )
 }
 
@@ -256,6 +262,12 @@ mod tests {
         assert_eq!(render(template, &[("id", "p")], &[("x", false), ("y", true)]), "a p\ny\nfim p\n");
         // `{{...}}` que não é marca fica como está.
         assert_eq!(render("as marcas `{{#...}}` saem\n", &[], &[]), "as marcas `{{#...}}` saem\n");
+    }
+
+    #[test]
+    fn passos_poem_aspas_no_caminho_com_espaco() {
+        assert!(next_steps(Path::new("/w/meus plugins/x"), "x", Lang::Python).contains("  cd \"/w/meus plugins/x\"\n"));
+        assert!(next_steps(Path::new("/w/x"), "x", Lang::Python).contains("  cd /w/x\n"));
     }
 
     /// O arquivo principal de cada linguagem.

@@ -76,7 +76,8 @@ Um daemon anterior à 0.4.1 não manda o cabeçalho e aparece como "numa versão
 2. gravam a saída em `<pasta de dados>/agent-vision/daemon.log` e avisam
    `daemon iniciado em segundo plano (log: ...)`. Se o arquivo passou de 5 MB, ele vira `daemon.log.1`
    (o `.1` anterior é apagado) e o daemon novo começa um arquivo limpo;
-3. esperam até 3 s pela resposta; se ela não vier, saem com erro apontando o log.
+3. esperam até 5 s pela resposta. Se o daemon anterior ainda está soltando o banco, sobem o novo de novo, até cinco
+   vezes. Se ele não subir, saem com erro, com o motivo que ele deu e o caminho do log.
 
 Os outros comandos não sobem o daemon: sem ele, saem com
 `não foi possível falar com o daemon em 127.0.0.1:7317 (rode `av daemon`)`.

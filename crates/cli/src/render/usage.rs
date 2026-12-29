@@ -22,6 +22,9 @@ pub struct UsageGroup {
     pub cost_usd: f64,
     pub duration_s: f64,
     /// Quem já entrou em `tasks` e em `failed`, para a mesma tarefa em duas linhas contar uma vez.
+    /// A pasta do projeto, que separa dois de mesmo nome.
+    #[serde(skip)]
+    pub(super) path: Option<String>,
     #[serde(skip)]
     pub(super) counted: std::collections::HashSet<String>,
     #[serde(skip)]
@@ -62,31 +65,41 @@ pub fn project_for<'a>(path: &str, projects: &'a [av_core::Project]) -> Option<&
         .max_by_key(|p| std::path::Path::new(&p.path).components().count())
 }
 
-/// Soma as linhas do daemon por projeto, agent ou modelo; o mais caro primeiro.
+/// Soma as linhas do daemon por projeto, agent ou modelo; o mais caro primeiro. Projetos diferentes de mesmo nome saem
+/// separados, com a pasta.
 pub fn usage_groups(rows: &[av_core::UsageRow], by: UsageBy, projects: &[av_core::Project]) -> Vec<UsageGroup> {
     let mut groups: Vec<UsageGroup> = Vec::new();
     for row in rows {
-        let name = match by {
+        let (name, path) = match by {
             UsageBy::Project => {
-                match &row.project {
-                    Some(project) => project.label.clone(),
-                    None => project_for(&row.cwd, projects).map(|p| p.name.clone()),
-                }.unwrap_or_else(|| "(fora de projetos)".into())
+                let (name, path) = match &row.project {
+                    Some(project) => (project.label.clone(), project.path.clone()),
+                    None => project_for(&row.cwd, projects).map(|p| (p.name.clone(), p.path.clone())).unzip(),
+                };
+                (name.unwrap_or_else(|| "(fora de projetos)".into()), path)
             }
-            UsageBy::Agent => usage_agent_label(row),
+            UsageBy::Agent => (usage_agent_label(row), None),
             UsageBy::Model => match &row.model {
-                Some(m) => m.clone(),
-                None => format!("(padrão do {})", usage_agent_label(row)),
+                Some(m) => (m.clone(), None),
+                None => (format!("(padrão do {})", usage_agent_label(row)), None),
             },
         };
-        let idx = match groups.iter().position(|g| g.name == name) {
+        let idx = match groups.iter().position(|g| g.name == name && g.path == path) {
             Some(i) => i,
             None => {
-                groups.push(UsageGroup { name, ..Default::default() });
+                groups.push(UsageGroup { name, path, ..Default::default() });
                 groups.len() - 1
             }
         };
         groups[idx].add_row(row);
+    }
+    let names: Vec<String> = groups.iter().map(|g| g.name.clone()).collect();
+    for group in &mut groups {
+        if let Some(path) = &group.path
+            && names.iter().filter(|name| **name == group.name).count() > 1
+        {
+            group.name = format!("{} ({path})", group.name);
+        }
     }
     groups.sort_by(|a, b| b.cost_usd.total_cmp(&a.cost_usd).then(b.tasks.cmp(&a.tasks)).then(a.name.cmp(&b.name)));
     groups

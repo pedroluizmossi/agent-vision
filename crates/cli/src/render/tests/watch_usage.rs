@@ -86,7 +86,7 @@ fn quadro_do_watch_poe_subtarefas_sob_o_pai_com_atividade() {
     // A mais recente vem primeiro, mas a filha fica embaixo do pai.
     let list = [&outra, &filha, &pai];
     let activity = HashMap::from([(pai.id, "→ Bash cargo test".to_string())]);
-    let text = watch_frame(&list, &activity, false, now, false);
+    let text = watch_frame(&list, &list, &activity, false, now, false);
     let lines: Vec<&str> = text.lines().collect();
     assert!(lines[0].starts_with("av watch · 3 tarefa(s) ativa(s) · US$ 0.7500"), "{}", lines[0]);
     assert!(lines[2].starts_with("ID        STATUS"), "{}", lines[2]);
@@ -95,12 +95,15 @@ fn quadro_do_watch_poe_subtarefas_sob_o_pai_com_atividade() {
     assert!(lines[4].contains("US$ 0.5000  → Bash cargo test") && lines[4].ends_with("tarefa pai"), "{}", lines[4]);
     assert!(lines[5].ends_with("↳ subtarefa"), "{}", lines[5]);
     assert!(!text.contains('\x1b'));
-    assert_eq!(strip(&watch_frame(&list, &activity, false, now, true)), text);
+    assert_eq!(strip(&watch_frame(&list, &list, &activity, false, now, true)), text);
+    // O limite corta a tabela, e não a conta do cabeçalho.
+    let cut = watch_frame(&list[..1], &list, &activity, false, now, false);
+    assert!(cut.starts_with("av watch · 3 tarefa(s) ativa(s), mostrando 1 · US$ 0.7500"), "{cut}");
 }
 
 #[test]
 fn quadro_do_watch_vazio_explica_o_a() {
-    let text = watch_frame(&[], &HashMap::new(), false, Utc::now(), false);
+    let text = watch_frame(&[], &[], &HashMap::new(), false, Utc::now(), false);
     assert!(text.ends_with("nenhuma tarefa ativa (use -a para ver as recentes)\n"), "{text}");
 }
 
@@ -142,7 +145,7 @@ fn pedido_de_permissao_aberto_aparece_ate_a_decisao() {
 
 #[test]
 fn tela_redesenha_no_lugar() {
-    assert_eq!(screen("a\nb\n"), "\x1b[Ha\x1b[K\nb\x1b[K\n\x1b[J");
+    assert_eq!(screen("a\nb\n"), "\x1b[Ha\x1b[K\x1b[2;1Hb\x1b[K\x1b[J");
 }
 
 #[test]
@@ -182,6 +185,10 @@ fn uso_agrupa_por_projeto_agent_e_modelo() {
         names(UsageBy::Model),
         pairs(&[("opus", 3), ("(padrão do Codex)", 1), ("(padrão do Claude Code)", 3)])
     );
+    // Dois projetos de mesmo nome não se somam: cada um sai com a pasta.
+    let same = [project(1, "mono", "/w/mono"), project(2, "mono", "/w/mono/web")];
+    let names: Vec<(String, u64)> = usage_groups(&rows, UsageBy::Project, &same).into_iter().map(|g| (g.name, g.tasks)).collect();
+    assert_eq!(names, pairs(&[("mono (/w/mono/web)", 3), ("mono (/w/mono)", 1), ("(fora de projetos)", 3)]));
     let total = usage_total(&usage_groups(&rows, UsageBy::Agent, &projects));
     assert_eq!((total.tasks, total.failed, total.cost_usd, total.duration_s), (7, 1, 1.75, 120.0));
 }
@@ -237,15 +244,15 @@ fn lista_de_modelos_mostra_agent_projeto_e_prompt() {
 #[test]
 fn linha_do_projeto_mostra_pausa_e_teto() {
     let mut project: av_core::Project = serde_json::from_value(serde_json::json!({
-        "id": uuid::Uuid::new_v4(), "name": "app", "path": "/w/app", "created_at": "2026-11-24T00:00:00Z"
+        "id": "3f2a1b4c-9d8e-4000-8000-000000000001", "name": "app", "path": "/w/app", "created_at": "2026-11-24T00:00:00Z"
     }))
     .unwrap();
-    assert_eq!(project_line(&project, false), "app  /w/app");
+    assert_eq!(project_line(&project, false), "3f2a1b4c  app  /w/app");
     project.paused = true;
-    assert_eq!(project_line(&project, false), "app  /w/app  [pausado]");
+    assert_eq!(project_line(&project, false), "3f2a1b4c  app  /w/app  [pausado]");
     project.check = Some("custom".into());
     project.check_command = Some("pnpm test".into());
-    assert_eq!(project_line(&project, false), "app  /w/app  [pausado, suíte: pnpm test]");
+    assert_eq!(project_line(&project, false), "3f2a1b4c  app  /w/app  [pausado, suíte: pnpm test]");
 
     let group: av_core::model::DeliveryGroup = serde_json::from_value(serde_json::json!({
         "agent": "codex", "model": null, "delivered": 5, "accepted": 4, "first_try": 3, "returned": 2,

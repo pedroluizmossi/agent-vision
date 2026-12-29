@@ -5,6 +5,11 @@ use chrono::{DateTime, Local, Utc};
 use owo_colors::OwoColorize;
 use uuid::Uuid;
 
+/// `println!` do que é para pessoas: sem terminal, ou com `NO_COLOR`, sai sem as cores ([`out`]).
+macro_rules! outln {
+    ($($arg:tt)*) => { $crate::render::out(&format!($($arg)*)) };
+}
+
 mod bots;
 mod catalog;
 mod diff;
@@ -80,37 +85,113 @@ fn duration_text(secs: i64) -> String {
     }
 }
 
+/// O texto numa linha, em até `max` colunas do terminal.
 fn one_line(s: &str, max: usize) -> String {
-    let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    if flat.chars().count() <= max {
-        flat
-    } else {
-        // `max` chega a 0 nas linhas muito fundas do `av watch`: sem `saturating_sub`, panic.
-        format!("{}…", flat.chars().take(max.saturating_sub(1)).collect::<String>())
+    let flat = strip(s).split_whitespace().collect::<Vec<_>>().join(" ");
+    if width(&flat) <= max {
+        return flat;
+    }
+    // `max` chega a 0 nas linhas muito fundas do `av watch`: sem `saturating_sub`, panic.
+    let room = max.saturating_sub(1);
+    let mut used = 0;
+    let cut: String = flat
+        .chars()
+        .take_while(|c| {
+            used += char_width(*c);
+            used <= room
+        })
+        .collect();
+    format!("{cut}…")
+}
+
+/// Quantas colunas o caractere ocupa no terminal: 2 nos asiáticos e nos emojis, 0 nos que só modificam o anterior.
+fn char_width(c: char) -> usize {
+    match u32::from(c) {
+        0x300..=0x36F | 0x200B..=0x200D | 0xFE00..=0xFE0F => 0,
+        0x1100..=0x115F
+        | 0x231A..=0x231B | 0x23E9..=0x23EC | 0x23F0 | 0x23F3 | 0x25FD..=0x25FE | 0x2614..=0x2615 | 0x2648..=0x2653
+        | 0x267F | 0x2693 | 0x26A1 | 0x26AA..=0x26AB | 0x26BD..=0x26BE | 0x26C4..=0x26C5 | 0x26CE | 0x26D4 | 0x26EA
+        | 0x26F2..=0x26F3 | 0x26F5 | 0x26FA | 0x26FD | 0x2705 | 0x270A..=0x270B | 0x2728 | 0x274C | 0x274E
+        | 0x2753..=0x2755 | 0x2757 | 0x2795..=0x2797 | 0x27B0 | 0x27BF | 0x2B1B..=0x2B1C | 0x2B50 | 0x2B55
+        | 0x2E80..=0x303E | 0x3041..=0x33FF | 0x3400..=0x4DBF | 0x4E00..=0xA4CF | 0xA960..=0xA97F | 0xAC00..=0xD7A3
+        | 0xF900..=0xFAFF | 0xFE30..=0xFE6F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6
+        | 0x1F300..=0x1F64F | 0x1F680..=0x1F6FF | 0x1F900..=0x1FAFF | 0x20000..=0x3FFFD => 2,
+        _ => 1,
     }
 }
 
-#[cfg(test)]
+fn width(s: &str) -> usize {
+    s.chars().map(char_width).sum()
+}
+
+/// O texto com espaços até `columns` colunas.
+fn pad(s: &str, columns: usize) -> String {
+    format!("{s}{}", " ".repeat(columns.saturating_sub(width(s))))
+}
+
+/// O texto sem as sequências de terminal (`ESC [ ...`, `ESC ] ...`) e sem os controles, menos a quebra de linha e o tab: a
+/// saída de uma ferramenta não pode limpar a tela nem trocar o título de quem lê o log.
 fn strip(s: &str) -> String {
-    // Remove sequências ANSI simples (\x1b[...m).
-    let mut out = String::new();
-    let mut chars = s.chars();
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
     while let Some(c) = chars.next() {
-        if c == '\x1b' {
-            for c in chars.by_ref() {
-                if c == 'm' {
-                    break;
+        match c {
+            '\x1b' => match chars.next_if(|c| matches!(c, ' '..='~')) {
+                Some('[') => {
+                    while chars.next_if(|c| matches!(c, ' '..='?')).is_some() {}
+                    chars.next_if(|c| matches!(c, '@'..='~'));
+                }
+                // Título, link e parecidos: até o BEL ou o `ESC \`, sem passar da linha.
+                Some(']' | 'P' | 'X' | '^' | '_') => {
+                    while chars.next_if(|c| !matches!(c, '\x07' | '\x1b' | '\n')).is_some() {}
+                    if chars.next_if_eq(&'\x1b').is_some() {
+                        chars.next_if_eq(&'\\');
+                    }
+                }
+                Some(' '..='/') => {
+                    while chars.next_if(|c| matches!(c, ' '..='/')).is_some() {}
+                    chars.next_if(|c| matches!(c, '0'..='~'));
+                }
+                _ => {}
+            },
+            '\n' | '\t' => out.push(c),
+            // A barra de progresso volta ao começo da linha: as partes não podem grudar.
+            '\r' => {
+                if chars.peek().is_some_and(|next| *next != '\n') {
+                    out.push(' ');
                 }
             }
-        } else {
-            out.push(c);
+            c if c.is_control() => {}
+            c => out.push(c),
         }
     }
     out
 }
 
+/// Cores só num terminal, e nunca com `NO_COLOR` (<https://no-color.org>): `av diff > x.patch` sai em texto puro.
+pub fn color() -> bool {
+    std::io::IsTerminal::is_terminal(&std::io::stdout()) && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty())
+}
+
+/// Imprime um texto já pintado, sem as cores quando não há onde mostrá-las.
+pub fn out(text: &str) {
+    if color() {
+        println!("{text}");
+    } else {
+        println!("{}", strip(text));
+    }
+}
+
 fn local(ts: DateTime<Utc>) -> String {
-    ts.with_timezone(&Local).format("%d/%m %H:%M:%S").to_string()
+    local_at(ts, Utc::now())
+}
+
+/// Data e hora locais, com o ano só quando não é o de `now`.
+fn local_at(ts: DateTime<Utc>, now: DateTime<Utc>) -> String {
+    use chrono::Datelike;
+    let (ts, now) = (ts.with_timezone(&Local), now.with_timezone(&Local));
+    let format = if ts.year() == now.year() { "%d/%m %H:%M:%S" } else { "%d/%m/%Y %H:%M:%S" };
+    ts.format(format).to_string()
 }
 
 /// Aplica `f` só quando há cor (saída num terminal); redirecionada, a saída fica em texto puro.
@@ -174,7 +255,7 @@ pub fn daemon_status(addr: &str, health: Option<&serde_json::Value>, cli_version
 fn table(header: &[(&str, bool)], rows: &[Vec<String>], color: bool) -> String {
     let n = header.len();
     let widths: Vec<usize> = (0..n)
-        .map(|i| rows.iter().map(|r| r[i].chars().count()).chain([header[i].0.chars().count()]).max().unwrap_or(0))
+        .map(|i| rows.iter().map(|r| width(&r[i])).chain([width(header[i].0)]).max().unwrap_or(0))
         .collect();
     let line = |cells: &[&str]| {
         let mut out = String::new();
@@ -182,7 +263,7 @@ fn table(header: &[(&str, bool)], rows: &[Vec<String>], color: bool) -> String {
             if i > 0 {
                 out.push_str("  ");
             }
-            let pad = " ".repeat(widths[i].saturating_sub(cell.chars().count()));
+            let pad = " ".repeat(widths[i].saturating_sub(width(cell)));
             match (header[i].1, i + 1 == n) {
                 (true, _) => out.push_str(&format!("{pad}{cell}")),
                 (false, true) => out.push_str(cell),

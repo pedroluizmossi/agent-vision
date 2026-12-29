@@ -7,7 +7,7 @@ use chrono::{DateTime, Local, Utc};
 use owo_colors::OwoColorize;
 use uuid::Uuid;
 
-use super::{cost_text, elapsed_at, one_line, paint, short, status_paint, status_text};
+use super::{cost_text, elapsed_at, one_line, pad, paint, short, status_paint, status_text};
 
 /// Tarefas que o `av watch` mostra: as ativas, ou as `limit` mais recentes com `all`.
 pub fn watch_select<'a>(tasks: impl IntoIterator<Item = &'a Task>, all: bool, limit: usize) -> Vec<&'a Task> {
@@ -37,21 +37,25 @@ fn family_order<'a>(tasks: &[&'a Task]) -> Vec<(&'a Task, usize)> {
 const WATCH_ACTIVITY: usize = 40;
 const WATCH_PROMPT: usize = 60;
 
-/// Um quadro do `av watch`: cabeçalho com totais e uma linha por tarefa, subtarefas com `↳`.
+/// Um quadro do `av watch`: cabeçalho com totais e uma linha por tarefa, subtarefas com `↳`. `active`: todas as que não
+/// acabaram, também as que o limite deixou fora de `tasks`.
 pub fn watch_frame(
     tasks: &[&Task],
+    active: &[&Task],
     activity: &std::collections::HashMap<Uuid, String>,
     all: bool,
     now: DateTime<Utc>,
     color: bool,
 ) -> String {
-    let running = tasks.iter().filter(|t| !t.status.is_settled()).count();
-    let cost = tasks.iter().filter_map(|t| t.cost_usd).fold(0.0, |a, b| a + b);
+    let cost = if all { tasks } else { active }.iter().filter_map(|t| t.cost_usd).fold(0.0, |a, b| a + b);
     let clock = now.with_timezone(&Local).format("%H:%M:%S");
     let head = if all {
+        let running = tasks.iter().filter(|t| !t.status.is_settled()).count();
         format!("{} tarefa(s), {running} ativa(s)", tasks.len())
+    } else if active.len() > tasks.len() {
+        format!("{} tarefa(s) ativa(s), mostrando {}", active.len(), tasks.len())
     } else {
-        format!("{running} tarefa(s) ativa(s)")
+        format!("{} tarefa(s) ativa(s)", active.len())
     };
     let mut out = paint(color, &format!("av watch · {head} · US$ {cost:.4} · {clock} · Ctrl+C sai"), |s| {
         s.dimmed().to_string()
@@ -73,7 +77,7 @@ pub fn watch_frame(
         let status = format!("{:<21}", status_text(t.status));
         let status = if color { status_paint(t.status, &status) } else { status };
         let doing = activity.get(&t.id).map(|a| one_line(a, WATCH_ACTIVITY)).unwrap_or_default();
-        let doing = format!("{doing:<WATCH_ACTIVITY$}");
+        let doing = pad(&doing, WATCH_ACTIVITY);
         let doing = if doing.starts_with('→') { paint(color, &doing, |s| s.cyan().to_string()) } else { doing };
         let prompt = match depth {
             0 => one_line(&t.spec.prompt, WATCH_PROMPT),
@@ -96,12 +100,16 @@ pub fn watch_offline(addr: &str) -> String {
 }
 
 /// Prepara um quadro para redesenhar a tela no lugar: volta o cursor ao início, apaga o resto de
-/// cada linha e o que sobrar embaixo (sem limpar a tela inteira, que pisca).
+/// cada linha e o que sobrar embaixo (sem limpar a tela inteira, que pisca). Cada linha vai à posição dela, sem `\n`: num
+/// terminal mais baixo que o quadro, a quebra rolaria o cabeçalho para fora.
 pub fn screen(frame: &str) -> String {
     let mut out = String::from("\x1b[H");
-    for line in frame.lines() {
+    for (i, line) in frame.lines().enumerate() {
+        if i > 0 {
+            out.push_str(&format!("\x1b[{};1H", i + 1));
+        }
         out.push_str(line);
-        out.push_str("\x1b[K\n");
+        out.push_str("\x1b[K");
     }
     out.push_str("\x1b[J");
     out

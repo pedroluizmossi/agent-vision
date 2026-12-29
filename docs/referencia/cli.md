@@ -341,7 +341,7 @@ av templates run [opções] <TEMPLATE>
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `-C, --cwd <CWD>` | - | Roda no projeto que contém esta pasta. |
-| `-p, --project <PROJECT>` | - | Roda neste projeto (nome ou prefixo do id). Padrão: o do modelo, ou o da pasta atual. |
+| `-p, --project <PROJECT>` | - | Roda neste projeto (nome, pasta, prefixo do id ou `.`). Padrão: o do modelo, ou o da pasta atual. |
 | `-f, --follow` | - | Acompanha a saída até a tarefa terminar. |
 | `--var <NOME=VALOR>` | - | Valor de uma variável `{{nome}}` do prompt do modelo; repita para cada variável. |
 
@@ -515,7 +515,7 @@ av logs [opções] <ID>
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `-f, --follow` | - | Acompanha os eventos novos até a tarefa terminar. |
-| `--since <TEMPO>` | - | Só os eventos dos últimos "90s", "10m", "2h". |
+| `--since <TEMPO>` | - | Só os eventos dos últimos "90s", "10m", "2h" ou "7d". |
 | `--only <TIPOS>` | - | Só estes tipos: user, message, thinking, tool, error, result (separados por vírgula). |
 | `-n, --tail <N>` | - | Só os últimos N eventos (de 1 a 1000). Com --since ou --only, os últimos N dos que passam no filtro; com --follow, os últimos N e depois os novos. |
 

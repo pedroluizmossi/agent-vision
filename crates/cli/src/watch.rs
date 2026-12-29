@@ -259,7 +259,8 @@ impl<W: Write> Watch<W> {
         if self.mode != Mode::Screen {
             return Ok(());
         }
-        let frame = render::watch_frame(&self.shown(), &self.state.activity, self.all, Utc::now(), true);
+        let active: Vec<&Task> = self.state.tasks.values().filter(|t| !t.status.is_settled()).collect();
+        let frame = render::watch_frame(&self.shown(), &active, &self.state.activity, self.all, Utc::now(), render::color());
         write!(self.out, "{}", render::screen(&frame))?;
         self.out.flush()?;
         Ok(())

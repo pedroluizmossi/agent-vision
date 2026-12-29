@@ -23,6 +23,54 @@ fn entrega_no_log_mostra_a_subtarefa_e_nao_fala_pelo_usuario() {
 }
 
 #[test]
+fn texto_de_fora_perde_as_sequencias_de_terminal() {
+    assert_eq!(strip("\x1b]0;título\x07\x1b[2J\x1b[1;41mfalha\x1b[0m\tfim\r\n"), "falha\tfim\n");
+    assert_eq!(strip("\x1b]8;;https://a.b\x1b\\link\x1b]8;;\x1b\\ \x1b(Bok\x07"), "link ok");
+    // Sem o fim da sequência, só a linha dela se perde.
+    assert_eq!(strip("a\x1b]0;x\nb\x1b[3"), "a\nb");
+    assert_eq!(one_line("10%\r20%\x1b[K", 20), "10% 20%");
+}
+
+#[test]
+fn coluna_conta_a_largura_no_terminal() {
+    assert_eq!((width("revisão"), width("🤖 bot"), width("日本語")), (7, 6, 6));
+    assert_eq!(one_line("日本語の役割です", 14), "日本語の役割…");
+    assert_eq!(one_line("日本語", 6), "日本語");
+    let rows = [vec!["🤖".to_owned(), "x".to_owned()], vec!["abc".to_owned(), "y".to_owned()]];
+    assert_eq!(table(&[("A", false), ("B", false)], &rows, false), "A    B\n🤖   x\nabc  y\n");
+}
+
+#[test]
+fn data_de_outro_ano_mostra_o_ano() {
+    let at = |s: &str| s.parse::<DateTime<Utc>>().unwrap();
+    let now = at("2026-06-15T12:00:00Z");
+    assert!(!local_at(at("2026-05-10T12:00:00Z"), now).contains("2026"));
+    assert!(local_at(at("2025-05-10T12:00:00Z"), now).starts_with("10/05/2025 "));
+}
+
+#[test]
+fn detalhe_diz_quando_a_tarefa_da_fila_comeca() {
+    let mut t = task(1, None, TaskStatus::Queued, None, "p");
+    assert!(start_rows(&t).is_empty());
+    t.spec.start_at = Some(Utc::now());
+    t.spec.repeat_daily = true;
+    t.spec.after = Some(Uuid::from_u128(0xab << 120));
+    let rows = start_rows(&t);
+    assert!(rows[0].0 == "agendada" && rows[0].1.ends_with(", e repete todo dia"), "{rows:?}");
+    assert_eq!(rows[1], ("depois de", "ab000000".to_owned()));
+    t.started_at = Some(Utc::now());
+    assert!(start_rows(&t).is_empty());
+}
+
+#[test]
+fn ps_avisa_so_quando_enche_o_limite() {
+    assert_eq!(list_cut(12, 30), None);
+    assert_eq!(list_cut(0, 0), None);
+    assert!(list_cut(30, 30).unwrap().contains("use -n"));
+    assert!(list_cut(1000, 5000).unwrap().contains("o máximo"));
+}
+
+#[test]
 fn aviso_de_versao_so_quando_o_daemon_difere() {
     assert_eq!(version_warning(Some("0.4.1"), "0.4.1"), None);
     let w = version_warning(Some("0.4.0"), "0.4.1").unwrap();

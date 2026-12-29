@@ -13,7 +13,7 @@ pub fn agent(a: &AgentInfo) {
         "✘".red().to_string()
     };
     let path = a.path.as_deref().unwrap_or("não encontrado no PATH");
-    println!(
+    outln!(
         "{mark} {:<12} {:<8} {}",
         a.kind.as_str(),
         a.binary,
@@ -205,9 +205,9 @@ pub fn hub_status_text(status: &serde_json::Value) -> String {
 pub fn model(m: &av_core::ModelInfo) {
     let default = if m.default { " (padrão)".green().to_string() } else { String::new() };
     let provider = m.provider.as_deref().map(|p| format!(" [{p}]")).unwrap_or_default();
-    println!("{:<36} {}{default}{}", m.id, m.name.bold(), provider.dimmed());
+    outln!("{:<36} {}{default}{}", m.id, m.name.bold(), provider.dimmed());
     if let Some(d) = &m.description {
-        println!("{:<36} {}", "", d.dimmed());
+        outln!("{:<36} {}", "", d.dimmed());
     }
     if !m.efforts.is_empty() {
         let efforts = m
@@ -216,7 +216,7 @@ pub fn model(m: &av_core::ModelInfo) {
             .map(|e| if m.default_effort.as_ref() == Some(e) { format!("{e}*") } else { e.clone() })
             .collect::<Vec<_>>()
             .join(", ");
-        println!("{:<36} {}", "", format!("esforço: {efforts}").dimmed());
+        outln!("{:<36} {}", "", format!("esforço: {efforts}").dimmed());
     }
 }
 
@@ -270,7 +270,7 @@ pub fn pull_text(report: &av_core::git::PullReport) -> String {
 }
 
 /// `model_name`: nome amigável do modelo, se o catálogo já for conhecido.
-/// Uma linha por projeto: nome, pasta e o que muda o envio (pausa).
+/// Uma linha por projeto: o começo do id (para quando o nome se repete), nome, pasta e o que muda o envio (pausa).
 pub fn project_line(p: &av_core::Project, color: bool) -> String {
     let mut marks = Vec::new();
     if p.paused {
@@ -281,9 +281,9 @@ pub fn project_line(p: &av_core::Project, color: bool) -> String {
     }
     let marks = if marks.is_empty() { String::new() } else { format!("  [{}]", marks.join(", ")) };
     if color {
-        format!("{}  {}{}", p.name.bold(), p.path.dimmed(), marks.yellow())
+        format!("{}  {}  {}{}", short(p.id).dimmed(), p.name.bold(), p.path.dimmed(), marks.yellow())
     } else {
-        format!("{}  {}{marks}", p.name, p.path)
+        format!("{}  {}  {}{marks}", short(p.id), p.name, p.path)
     }
 }
 
@@ -301,20 +301,24 @@ pub fn api_token_line(t: &av_core::store::ApiToken, color: bool) -> String {
     }
 }
 
-pub fn preset(p: &av_core::Preset) {
-    let autonomy = match p.autonomy {
+/// A autonomia como `--autonomy` a recebe.
+pub fn autonomy_text(autonomy: av_core::Autonomy) -> &'static str {
+    match autonomy {
         av_core::Autonomy::ReadOnly => "read-only",
         av_core::Autonomy::Full => "full",
-    };
-    let mut config = vec![p.agent.label().to_string(), autonomy.to_string()];
+    }
+}
+
+pub fn preset(p: &av_core::Preset) {
+    let mut config = vec![p.agent.label().to_string(), autonomy_text(p.autonomy).to_string()];
     config.extend(p.model.clone());
     config.extend(p.effort.clone());
     if p.isolated {
         config.push("worktree".into());
     }
-    println!("{}  {}", p.name.bold(), config.join(" · ").dimmed());
+    outln!("{}  {}", p.name.bold(), config.join(" · ").dimmed());
     if !p.description.is_empty() {
-        println!("  {}", p.description);
+        outln!("  {}", p.description);
     }
 }
 

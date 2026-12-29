@@ -13,13 +13,15 @@ mostram a ajuda de cada comando.
   padrão. Se houver mais de uma correspondência, use um prefixo mais longo. Chats do painel podem ser
   acessados pelo UUID completo.
 - **Tempo** em `--timeout` e `--since`: `90s`, `30m`, `2h`, ou só o número (minutos). Entre 1 segundo e
-  24 horas.
-- **Endereço do daemon:** `--addr` ou `AV_ADDR`, padrão `127.0.0.1:7317`.
+  24 horas; `--since` também aceita dias (`7d`), até 365.
+- **Endereço do daemon:** `--addr` ou `AV_ADDR`, padrão `127.0.0.1:7317`. Um daemon desta máquina é chamado
+  direto, sem o proxy de `http_proxy`.
 - **Daemon:** `av daemon` sobe o daemon em primeiro plano; `av daemon stop`, `status` e `restart` cuidam
   do que já roda. `av run` e `av templates run` sobem o daemon sozinhos se ele não responder; os outros
   comandos pedem para rodar `av daemon`. Detalhes em
   [Daemon e app](../comecar/daemon-e-app.md).
-- **Cores** só quando a saída vai para um terminal: `av diff > x.patch` sai em texto puro.
+- **Cores** só quando a saída vai para um terminal: `av diff > x.patch` sai em texto puro. `NO_COLOR` com
+  qualquer valor as desliga também no terminal.
 
 ## Saída em JSON
 
@@ -37,11 +39,11 @@ mostram a ajuda de cada comando.
   `{"id", "start_requested": true}` e `{"id", "deleted": true}`. O cancelamento é um pedido: para saber
   quando a tarefa parou, use `av wait`.
 - `av watch --json` imprime uma tarefa em JSON por linha a cada atualização.
-- `av ps --json` não combina com `--csv`.
+- `av ps` e `av usage` não combinam `--json` com `--csv`.
 
 ```sh
 av ps -a --json
-av logs 1f81 -f --json | jq .kind
+av logs 1f81 -f --json | jq .type
 ```
 
 ## Ver o que está disponível
@@ -52,7 +54,7 @@ av models claude         # modelos aceitos em --model e níveis de --effort
 av models codex -r       # consulta a CLI de novo em vez de usar o catálogo guardado pelo daemon
 av presets               # presets de agent que dá para usar em `av run`
 av templates             # modelos de tarefa salvos no app
-av projects              # projetos cadastrados, com estado de pausa
+av projects              # projetos cadastrados: começo do id, nome, pasta e estado de pausa
 ```
 
 Em `av models`, o nível de esforço padrão do modelo aparece com `*`. Presets e modelos de tarefa são
@@ -130,8 +132,8 @@ av templates run revisão --project meu-app
 av templates run correção --var ticket=AB-12 --var modulo=core   # variáveis {{nome}} do prompt
 ```
 
-O modelo é achado pelo nome ou por prefixo do id. O projeto vem de `-p`/`--project` (nome ou prefixo
-do id) ou de `-C` (o projeto cadastrado que contém a pasta), que não combinam entre si. Sem nenhum dos
+O modelo é achado pelo nome ou por prefixo do id. O projeto vem de `-p`/`--project` (nome, pasta, prefixo
+do id ou `.`) ou de `-C` (o projeto cadastrado que contém a pasta), que não combinam entre si. Sem nenhum dos
 dois, vale o projeto do modelo, ou o da pasta atual.
 
 Se o prompt do modelo tem variáveis `{{nome}}`, passe um `--var nome=valor` para cada uma (o valor pode
@@ -182,6 +184,8 @@ av tree 1f81                        # árvore de delegação com status, custo e
 
 `av logs -f` mostra o histórico e segue os eventos ao vivo; sai com 0 se a tarefa foi concluída e 1 se
 não.
+
+Quando a lista de `av ps` enche o limite, um aviso no stderr lembra do `-n`. O daemon devolve até 1000 tarefas.
 
 ### Filtrar as tarefas de `av ps`
 
@@ -248,7 +252,7 @@ Espera as tarefas terminarem e imprime o status de cada uma. Código de saída:
 | Código | Quando |
 | ------ | ------ |
 | 0 | todas terminaram bem (`review` ou `completed`) |
-| 1 | alguma falhou ou foi cancelada |
+| 1 | alguma falhou ou foi cancelada, ou o comando deu erro (a conexão com o daemon caiu, por exemplo) |
 | 2 | o tempo acabou com alguma sem terminar (na fila, rodando, aguardando subtarefas ou com entrega retida) |
 
 Serve para scripts: `av wait 1f81 && av merge 1f81`.
@@ -290,8 +294,9 @@ av resume meu-app        # retoma
 ```
 
 Com o projeto pausado, tarefas novas esperam na fila até retomar. O projeto é achado por `.` (o
-projeto cadastrado mais específico que contém a pasta atual), pela pasta, pelo nome (sem diferenciar
-maiúsculas) ou por prefixo do id.
+projeto cadastrado mais específico que contém a pasta atual), pela pasta (também relativa), pelo nome (sem
+diferenciar maiúsculas) ou por prefixo do id. Se dois projetos têm o mesmo nome, o comando recusa e pede o id,
+que `av projects` mostra, ou a pasta.
 
 ## Organizar: fixar, anotar, etiquetar
 
@@ -346,9 +351,10 @@ av usage --csv --sep ';' > uso.csv       # linhas detalhadas em CSV
 ```
 
 - `-d`/`--days`: de 1 a 366, contando hoje.
-- `--by`: `project` (padrão), `agent` ou `model`.
+- `--by`: `project` (padrão), `agent` ou `model`. Projetos diferentes de mesmo nome saem em linhas separadas, com
+  a pasta.
 - `--csv`: linhas detalhadas (dia, agent, modelo, projeto, pasta), no fuso local. `--sep ';'` usa vírgula
-  decimal. Não combina com `--by`.
+  decimal. Não combina com `--by` nem com `--json`.
 
 Como o custo é calculado: [Custos e limites](../conceitos/custos-e-limites.md).
 
@@ -361,7 +367,8 @@ av prune --include-review                # inclui as que aguardam revisão (desc
 ```
 
 `av prune` apaga as tarefas encerradas há mais de N dias (padrão: 30, contados do fim da tarefa), com
-subtarefas, eventos e worktrees. `-n`/`--dry-run` só conta.
+subtarefas, eventos e worktrees. `-n`/`--dry-run` só conta. A que não dá para apagar agora (um revisor rodando, uma
+worktree com arquivo de outro usuário) é pulada, e o comando diz quantas foram.
 
 ## Levar a configuração para outra máquina
 

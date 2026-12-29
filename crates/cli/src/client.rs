@@ -64,6 +64,23 @@ pub struct Client {
     token: std::sync::RwLock<Option<String>>,
 }
 
+/// O endereço (com ou sem porta) é desta máquina? `0.0.0.0` e `[::]` contam: o daemon ouve em todos, e a CLI o acha aqui.
+fn is_local(addr: &str) -> bool {
+    if let Ok(socket) = addr.parse::<std::net::SocketAddr>() {
+        return socket.ip().is_loopback() || socket.ip().is_unspecified();
+    }
+    let host = addr.rsplit_once(':').filter(|(host, _)| !host.contains(':') || host.ends_with(']')).map_or(addr, |(host, _)| host);
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified())
+}
+
+/// O cliente HTTP para falar com o daemon em `addr`. Um daemon desta máquina vai direto, sem o proxy do ambiente: ele não
+/// alcança o endereço, e o token sairia da máquina.
+pub fn http_builder(addr: &str) -> reqwest::ClientBuilder {
+    let builder = reqwest::Client::builder();
+    if is_local(addr) { builder.no_proxy() } else { builder }
+}
+
 impl Client {
     pub fn new(addr: &str) -> Self {
         let client = Self {
@@ -109,7 +126,7 @@ impl Client {
             value.set_sensitive(true);
             headers.insert(reqwest::header::AUTHORIZATION, value);
         }
-        let http = reqwest::Client::builder().default_headers(headers).build().unwrap_or_default();
+        let http = http_builder(&self.addr).default_headers(headers).build().unwrap_or_default();
         *self.http.write().unwrap() = http;
         *self.token.write().unwrap() = token;
     }
@@ -168,9 +185,30 @@ impl Client {
                 "não foi possível falar com o daemon em {} (rode `av daemon`)",
                 self.addr
             )
+        } else if e.is_timeout() {
+            anyhow::anyhow!("o daemon em {} não respondeu a tempo; confira com `av daemon status`", self.addr)
+        } else if e.is_request() {
+            self.dropped()
         } else {
             e.into()
         }
+    }
+
+    /// A conexão que estava aberta caiu: o daemon parou ou reiniciou.
+    fn dropped(&self) -> anyhow::Error {
+        anyhow::anyhow!("a conexão com o daemon em {} caiu no meio do pedido; confira com `av daemon status`", self.addr)
+    }
+
+    fn ws_error(&self, e: tokio_tungstenite::tungstenite::Error) -> anyhow::Error {
+        match e {
+            tokio_tungstenite::tungstenite::Error::Http(resp) if resp.status() == StatusCode::UNAUTHORIZED => Unauthorized.into(),
+            _ => anyhow::anyhow!("não foi possível falar com o daemon em {} (rode `av daemon`)", self.addr),
+        }
+    }
+
+    /// Com o token mestre ou um com escopo já em mãos.
+    pub fn has_token(&self) -> bool {
+        self.token.read().unwrap().is_some()
     }
 
     pub async fn health(&self) -> bool {
@@ -231,10 +269,47 @@ impl Client {
             std::fs::create_dir_all(dir)?;
         }
         rotate_log(&log_path, LOG_MAX_BYTES);
+        let log_start = std::fs::metadata(&log_path).map_or(0, |m| m.len());
+        let mut child = self.spawn_daemon(&log_path)?;
+        eprintln!("daemon iniciado em segundo plano (log: {})", log_path.display());
+
+        let deadline = Instant::now() + START_WAIT;
+        let mut restarts = 0;
+        let mut exited = false;
+        while Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            if self.health().await {
+                // O daemon novo pode ter acabado de criar o arquivo do token.
+                self.reload_token();
+                return Ok(());
+            }
+            exited = child.try_wait()?.is_some();
+            if !exited {
+                continue;
+            }
+            // O daemon que acabou de parar solta a porta antes da trava do banco: ele ainda espera, por uns 2 s, um pedido
+            // longo aberto (`av wait`).
+            if restarts < MAX_RESTARTS && log_error(&log_path, log_start).is_some_and(|e| e.contains(DB_BUSY)) {
+                restarts += 1;
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                child = self.spawn_daemon(&log_path)?;
+                exited = false;
+            } else if tokio::net::TcpStream::connect(&self.addr).await.is_err() {
+                break;
+            }
+        }
+        match log_error(&log_path, log_start).filter(|_| exited) {
+            Some(reason) => bail!("o daemon não subiu: {reason} (log: {})", log_path.display()),
+            None => bail!("o daemon não respondeu; veja {}", log_path.display()),
+        }
+    }
+
+    /// Abre o daemon em segundo plano, com a saída em `log_path`.
+    fn spawn_daemon(&self, log_path: &Path) -> anyhow::Result<std::process::Child> {
         let log = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(&log_path)?;
+            .open(log_path)?;
         let mut cmd = std::process::Command::new(std::env::current_exe()?);
         cmd.args(["--addr", &self.addr, "daemon"])
             // O daemon não é da tarefa que por acaso o subiu: os terminais dele herdariam a marca.
@@ -252,18 +327,7 @@ impl Client {
             const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
             std::os::windows::process::CommandExt::creation_flags(&mut cmd, DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
         }
-        cmd.spawn().context("falha ao iniciar o daemon")?;
-        eprintln!("daemon iniciado em segundo plano (log: {})", log_path.display());
-
-        for _ in 0..30 {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            if self.health().await {
-                // O daemon novo pode ter acabado de criar o arquivo do token.
-                self.reload_token();
-                return Ok(());
-            }
-        }
-        bail!("o daemon não respondeu; veja {}", log_path.display())
+        cmd.spawn().context("falha ao iniciar o daemon")
     }
 
     pub async fn agents(&self) -> anyhow::Result<Vec<AgentInfo>> {
@@ -623,10 +687,7 @@ impl Client {
     pub async fn subscribe(&self) -> anyhow::Result<impl Stream<Item = anyhow::Result<Option<BusMessage>>> + use<>> {
         let (ws, _) = tokio_tungstenite::connect_async(self.ws_request("/api/ws")?)
             .await
-            .map_err(|e| match e {
-                tokio_tungstenite::tungstenite::Error::Http(resp) if resp.status() == StatusCode::UNAUTHORIZED => Unauthorized.into(),
-                _ => anyhow::anyhow!("não foi possível falar com o daemon em {} (rode `av daemon`)", self.addr),
-            })?;
+            .map_err(|e| self.ws_error(e))?;
         Ok(ws.filter_map(|msg| async move {
             match msg {
                 // Só o `resync` vira `None` (recarregar tudo). Uma mensagem que esta CLI não conhece (daemon mais
@@ -807,7 +868,7 @@ impl Client {
         if let Ok(id) = id_or_prefix.parse() {
             return Ok(id);
         }
-        self.get(&format!("/tasks/resolve/prefix?prefix={}", encode(id_or_prefix))).await
+        self.get(&format!("/tasks/resolve/prefix?prefix={}", encode(&with_hyphens(id_or_prefix)))).await
     }
 
     /// Entrega o histórico (com `tail`, só os últimos N eventos dele) e depois os eventos ao vivo até o
@@ -820,7 +881,7 @@ impl Client {
     ) -> anyhow::Result<TaskStatus> {
         let (mut ws, _) = tokio_tungstenite::connect_async(self.ws_request("/api/ws")?)
             .await
-            .context("falha ao conectar no WebSocket do daemon")?;
+            .map_err(|e| self.ws_error(e))?;
         ws.send(Message::Text(serde_json::json!({"kind": "watch", "tasks": [id]}).to_string().into())).await?;
 
         let mut log = FollowLog { last_seq: 0, on_event };
@@ -836,7 +897,7 @@ impl Client {
         }
 
         while let Some(msg) = ws.next().await {
-            let Message::Text(text) = msg? else { continue };
+            let Message::Text(text) = msg.map_err(|_| self.follow_dropped(id))? else { continue };
             let recover = match serde_json::from_str::<BusMessage>(&text) {
                 Ok(BusMessage::TaskEvent(ev)) if ev.task_id == id && ev.seq > log.last_seq => {
                     if ev.seq != log.last_seq + 1 {
@@ -861,7 +922,15 @@ impl Client {
                 }
             }
         }
-        self.sync_follow(id, &mut log).await
+        // O daemon fechou a conexão: a tarefa pode ter terminado no último instante.
+        match self.sync_follow(id, &mut log).await {
+            Ok(status) if status.is_settled() => Ok(status),
+            _ => Err(self.follow_dropped(id)),
+        }
+    }
+
+    fn follow_dropped(&self, id: Uuid) -> anyhow::Error {
+        anyhow::anyhow!("a conexão com o daemon em {} caiu; acompanhe de novo com `av logs {} -f`", self.addr, crate::render::short(id))
     }
 
     async fn sync_follow(
@@ -910,6 +979,38 @@ impl<F: FnMut(&TaskEvent)> FollowLog<F> {
         }
         Ok(())
     }
+}
+
+/// O começo de um id como o daemon o procura: `813b14d7dd5` vira `813b14d7-dd5`.
+fn with_hyphens(prefix: &str) -> String {
+    let prefix = prefix.trim();
+    if prefix.len() <= 8 || !prefix.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return prefix.to_owned();
+    }
+    let mut out = String::with_capacity(prefix.len() + 4);
+    for (i, c) in prefix.chars().enumerate() {
+        if matches!(i, 8 | 12 | 16 | 20) {
+            out.push('-');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Quanto `ensure_daemon` espera o daemon responder, e quantas vezes o sobe de novo com o banco ainda travado pelo anterior.
+const START_WAIT: Duration = Duration::from_secs(5);
+const MAX_RESTARTS: u32 = 5;
+/// Trecho do erro da trava do banco (`av_core::Store`); `daemon_restart_com_pedido_longo_aberto` confere.
+const DB_BUSY: &str = "em uso por outro daemon";
+
+/// O último `erro: ...` que o daemon escreveu no log depois da posição `from`.
+fn log_error(path: &Path, from: u64) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).ok()?;
+    file.seek(SeekFrom::Start(from)).ok()?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    String::from_utf8_lossy(&bytes).lines().rev().find_map(|l| l.strip_prefix("erro: ")).map(str::to_owned)
 }
 
 /// Onde vai a saída do daemon que a CLI sobe em segundo plano.
@@ -1183,6 +1284,53 @@ pub(crate) mod tests {
         assert_eq!(client.resolve(&id.to_string()).await.unwrap(), id);
     }
 
+
+    #[test]
+    fn prefixo_sem_hifens_ganha_os_do_uuid() {
+        let id = "813b14d7-dd55-4004-b0fa-edd0d271d6a2";
+        let plain = id.replace('-', "");
+        assert_eq!(super::with_hyphens(&plain[..11]), id[..12]);
+        assert_eq!(super::with_hyphens(&plain[..31]), id[..35]);
+        for same in ["813b14d7", "813b14d7-dd5", "nada-disso-aqui"] {
+            assert_eq!(super::with_hyphens(same), same);
+        }
+    }
+
+    #[test]
+    fn endereco_desta_maquina_nao_passa_por_proxy() {
+        for local in ["127.0.0.1:7317", "localhost:7317", "[::1]:7317", "0.0.0.0:7317", "[::]:7317", "127.0.0.1", "[::1]", "::1"] {
+            assert!(super::is_local(local), "{local}");
+        }
+        for remote in ["10.0.0.5:7317", "servidor:7317", "localhost.exemplo.com:7317", "[2001:db8::1]:7317"] {
+            assert!(!super::is_local(remote), "{remote}");
+        }
+    }
+
+    #[test]
+    fn motivo_do_daemon_que_nao_subiu_vem_do_fim_do_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("daemon.log");
+        std::fs::write(&log, "erro: antigo\n").unwrap();
+        let start = std::fs::metadata(&log).unwrap().len();
+        assert_eq!(super::log_error(&log, start), None, "o erro de uma subida anterior não conta");
+        std::fs::write(&log, "erro: antigo\nsubindo\nerro: endereço inválido\n").unwrap();
+        assert_eq!(super::log_error(&log, start).as_deref(), Some("endereço inválido"));
+    }
+
+    #[tokio::test]
+    async fn follow_diz_que_a_conexao_caiu_com_a_tarefa_rodando() {
+        let id = Uuid::new_v4();
+        let app = Router::new()
+            .route("/api/ws", get(move |upgrade: WebSocketUpgrade| async move {
+                upgrade.on_upgrade(move |mut socket| async move { check_watch(&mut socket, id).await })
+            }))
+            .route("/api/tasks/{id}", get(move || async move { Json(task_fixture(id, "running")) }))
+            .route("/api/tasks/{id}/events", get(|| async { Json(Vec::<TaskEvent>::new()) }));
+        let (client, server) = mock_client(app).await;
+        let err = tokio::time::timeout(Duration::from_secs(5), client.follow(id, None, |_| {})).await.unwrap().unwrap_err();
+        assert!(err.to_string().contains(&format!("av logs {} -f", crate::render::short(id))), "{err}");
+        server.abort();
+    }
 
     #[test]
     fn codifica_a_busca_para_a_url() {

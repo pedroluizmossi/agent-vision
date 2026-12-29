@@ -65,7 +65,7 @@ pub fn plan<'a>(mode: Mode, agent: &str, worktree: bool, all: &'a [Preset]) -> a
         });
     }
     let lead = builtin(presets::TECH_LEAD, "Tech lead")?;
-    if cli.is_none() && !lead.name.eq_ignore_ascii_case(agent) {
+    if cli.is_none() && lead.name.to_lowercase() != agent.to_lowercase() {
         bail!("com --mode coordinated, o agent é a CLI (claude, codex, omp ou agy) ou `{}`, e não `{agent}`", lead.name);
     }
     let agent = cli.unwrap_or(lead.agent);

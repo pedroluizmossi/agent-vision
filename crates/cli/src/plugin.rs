@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::client::Client;
-use crate::render;
+use crate::render::{self, color};
 
 #[derive(Subcommand)]
 pub enum PluginAction {
@@ -393,6 +393,9 @@ pub async fn run(client: &Client, action: PluginAction, json_out: bool) -> anyho
             }
             if entry.status == "enabled" && !trust_windows {
                 eprintln!("{} já está ligado", manifest.name);
+                if json_out {
+                    print_json(&entry)?;
+                }
                 return Ok(ExitCode::SUCCESS);
             }
             if entry.embedded {
@@ -460,7 +463,7 @@ pub async fn run(client: &Client, action: PluginAction, json_out: bool) -> anyho
                 if json_out {
                     print_json(&json!({ "validation": validation }))?;
                 } else if validation.ok() {
-                    eprintln!("para abrir no sandbox: av plugin check --run {}", dir.display());
+                    eprintln!("para abrir no sandbox: av plugin check --run {}", crate::plugin_new::quoted(&dir));
                 }
                 return Ok(if validation.ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE });
             }
@@ -772,10 +775,6 @@ fn print_log(line: &PluginLogLine, json_out: bool) -> anyhow::Result<()> {
 fn print_json(value: &impl Serialize) -> anyhow::Result<()> {
     println!("{}", serde_json::to_string_pretty(value)?);
     Ok(())
-}
-
-fn color() -> bool {
-    std::io::IsTerminal::is_terminal(&std::io::stdout())
 }
 
 /// Pergunta sim ou não no terminal. Com `yes`, sim sem perguntar; sem terminal e sem `yes`, erro (nada de

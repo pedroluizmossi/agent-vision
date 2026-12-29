@@ -85,17 +85,29 @@ pub fn also_specs(base: &TaskSpec, also: &[AgentKind]) -> Vec<TaskSpec> {
     out
 }
 
-/// Acha o projeto por `.` (o que contém `cwd`), pasta, nome (sem maiúsculas) ou prefixo do id.
+/// Acha o projeto por `.` (o que contém `cwd`), pasta (também relativa a `cwd`), nome (sem maiúsculas) ou prefixo do id.
+/// Um nome repetido é erro: agir no primeiro poderia pausar ou buscar o projeto errado.
 pub fn find_project<'a>(projects: &'a [av_core::Project], query: &str, cwd: &str) -> anyhow::Result<&'a av_core::Project> {
     let query = query.trim();
     let found: Vec<&av_core::Project> = if query == "." {
         projects.iter().filter(|p| av_core::paths::is_within(cwd, &p.path)).max_by_key(|p| p.path.len()).into_iter().collect()
     } else if let Some(p) = projects.iter().find(|p| av_core::paths::same(&p.path, query)) {
         vec![p]
-    } else if let Some(p) = projects.iter().find(|p| p.name.eq_ignore_ascii_case(query)) {
-        vec![p]
     } else {
-        projects.iter().filter(|p| id_prefix(p.id, query)).collect()
+        let name = query.to_lowercase();
+        let named: Vec<&av_core::Project> = projects.iter().filter(|p| p.name.to_lowercase() == name).collect();
+        if named.len() > 1 {
+            bail!("há {} projetos chamados `{query}`; use o id (veja `av projects`) ou a pasta", named.len());
+        }
+        let dir = std::path::Path::new(cwd).join(query);
+        let dir = av_core::paths::canonicalize(dir).ok().filter(|_| !query.is_empty()).map(|d| d.display().to_string());
+        if !named.is_empty() {
+            named
+        } else if let Some(p) = projects.iter().find(|p| dir.as_deref().is_some_and(|d| av_core::paths::same(&p.path, d))) {
+            vec![p]
+        } else {
+            projects.iter().filter(|p| id_prefix(p.id, query)).collect()
+        }
     };
     match found.as_slice() {
         [one] => Ok(one),
@@ -265,24 +277,42 @@ pub fn wait_code(tasks: &[av_core::Task]) -> i32 {
     }
 }
 
-/// Duração em segundos: "90s", "30m", "2h" ou só o número (minutos).
+/// Duração em segundos, até 24 h: "90s", "30m", "2h" ou só o número (minutos).
 pub fn parse_duration(text: &str) -> Result<u32, String> {
+    let secs = duration_secs(text)?;
+    if secs == 0 || secs > 86_400 {
+        return Err("o tempo máximo precisa ficar entre 1 segundo e 24 horas".into());
+    }
+    Ok(secs)
+}
+
+/// O intervalo de `av logs --since`: como [`parse_duration`], mais "7d", até 365 dias. A CLI lê todos os eventos e corta aqui.
+pub fn parse_since(text: &str) -> Result<u32, String> {
+    const DAY: u32 = 86_400;
+    let secs = match text.trim().strip_suffix('d') {
+        Some(days) => days.trim().parse::<u32>().ok().map(|days| days.saturating_mul(DAY)),
+        None => duration_secs(text).ok(),
+    };
+    let secs = secs.ok_or_else(|| format!("tempo inválido: {text} (use 90s, 30m, 2h ou 7d)"))?;
+    if secs == 0 || secs > 365 * DAY {
+        return Err("o intervalo precisa ficar entre 1 segundo e 365 dias".into());
+    }
+    Ok(secs)
+}
+
+fn duration_secs(text: &str) -> Result<u32, String> {
     let text = text.trim();
     let (number, unit) = match text.char_indices().find(|(_, c)| !c.is_ascii_digit()) {
         Some((i, _)) => text.split_at(i),
         None => (text, "m"),
     };
     let n: u32 = number.parse().map_err(|_| format!("tempo inválido: {text}"))?;
-    let secs = match unit.trim() {
-        "s" => n,
-        "m" | "min" => n.saturating_mul(60),
-        "h" => n.saturating_mul(3600),
-        _ => return Err(format!("tempo inválido: {text} (use 90s, 30m ou 2h)")),
-    };
-    if secs == 0 || secs > 86_400 {
-        return Err("o tempo máximo precisa ficar entre 1 segundo e 24 horas".into());
+    match unit.trim() {
+        "s" => Ok(n),
+        "m" | "min" => Ok(n.saturating_mul(60)),
+        "h" => Ok(n.saturating_mul(3600)),
+        _ => Err(format!("tempo inválido: {text} (use 90s, 30m ou 2h)")),
     }
-    Ok(secs)
 }
 
 /// Uma variável de modelo em `--var nome=valor` (o valor pode ter `=`).
@@ -516,6 +546,27 @@ mod tests {
         let prefix = &list[2].id.simple().to_string()[..8];
         assert_eq!(find_project(&list, prefix, "/").unwrap().name, "api");
         assert!(find_project(&list, "nada", "/").is_err());
+        assert!(find_project(&list, "", "/").is_err());
+    }
+
+    #[test]
+    fn projeto_por_pasta_relativa_acento_e_nome_repetido() {
+        let root = tempfile::tempdir().unwrap();
+        let root = av_core::paths::canonicalize(root.path()).unwrap();
+        let project = |name: &str, dir: &str| -> av_core::Project {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+            serde_json::from_value(serde_json::json!({
+                "id": uuid::Uuid::new_v4(), "name": name, "path": root.join(dir).display().to_string(), "created_at": "2026-11-24T00:00:00Z"
+            }))
+            .unwrap()
+        };
+        let list = [project("api", "um"), project("API", "dois"), project("Área Web", "web")];
+        let cwd = root.join("web").display().to_string();
+        assert_eq!(find_project(&list, "../dois", &cwd).unwrap().id, list[1].id);
+        assert_eq!(find_project(&list, "./", &cwd).unwrap().id, list[2].id);
+        assert_eq!(find_project(&list, "área web", "/").unwrap().id, list[2].id);
+        let err = find_project(&list, "api", &cwd).unwrap_err().to_string();
+        assert!(err.contains("2 projetos") && err.contains("id") && err.contains("pasta"), "{err}");
     }
 
     #[test]
@@ -588,6 +639,16 @@ mod tests {
         assert!(parse_duration("0m").is_err());
         assert!(parse_duration("2d").is_err());
         assert!(parse_duration("25h").is_err());
+    }
+
+    #[test]
+    fn since_aceita_dias() {
+        assert_eq!(parse_since("7d"), Ok(604_800));
+        assert_eq!(parse_since("48h"), Ok(172_800));
+        assert_eq!(parse_since("15"), Ok(900));
+        assert!(parse_since("0d").is_err());
+        assert!(parse_since("366d").unwrap_err().contains("365 dias"));
+        assert!(parse_since("ontem").unwrap_err().contains("7d"));
     }
 
     #[test]

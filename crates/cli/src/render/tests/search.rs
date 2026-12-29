@@ -28,8 +28,8 @@ fn busca_mostra_tarefa_e_trechos_destacados() {
         hits: vec![av_core::SearchHit { seq: 1, kind: "message".into(), snippet: "o \u{2}login\u{3} quebrou".into() }],
     }];
     let text = search_text(&results, false);
-    assert!(text.starts_with("abcdef12  completed  codex       corrigir login\n"));
-    assert!(text.contains("message     o login quebrou"));
+    assert!(text.starts_with(&format!("abcdef12  {:<21}  {:<11}  corrigir login\n", "concluída", "Codex")));
+    assert!(text.contains("mensagem    o login quebrou"));
     assert!(search_text(&results, true).contains("\x1b[1;33mlogin\x1b[0m"));
     assert_eq!(search_text(&[], false), "nada encontrado\n");
 }
@@ -39,6 +39,6 @@ fn limpeza_diz_o_que_foi_ou_seria_apagado() {
     let report = av_core::PruneReport { tasks: 3, subtasks: 2, skipped: 1, dry_run: true };
     assert_eq!(
         prune_text(&report, 30),
-        "3 tarefa(s) com mais de 30 dia(s) seriam apagadas, mais 2 subtarefa(s); 1 pulada(s) por ter subtarefa rodando"
+        "3 tarefa(s) com mais de 30 dia(s) seriam apagadas, mais 2 subtarefa(s); 1 pulada(s) porque não deu para apagar agora"
     );
 }

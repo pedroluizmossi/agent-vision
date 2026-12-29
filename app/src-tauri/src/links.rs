@@ -44,7 +44,10 @@ pub fn open_url(url: String) -> Result<(), String> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map(drop)
+        // Sem o `wait`, cada link deixaria um processo zumbi até o app fechar.
+        .map(|mut child| {
+            std::thread::spawn(move || child.wait());
+        })
         .map_err(|e| format!("não foi possível abrir o navegador: {e}"))
 }
 
