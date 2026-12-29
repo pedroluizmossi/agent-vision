@@ -3,7 +3,7 @@ import { ActionButton, ActionMenuItem } from "./ActionButton";
 import { runAction } from "@/lib/actions";
 import { MessageActions, MessageDraft, PluginChat } from "./PluginSurfaces";
 import { PluginMenuItems } from "./PluginActions";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -34,7 +34,7 @@ import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { useLedOrchestrations } from "@/lib/led-orchestrations";
 import { ConversationState } from "./ConversationState";
 import { subtaskFace, TaskCli, TaskFace, TaskFaceLine } from "./TaskFace";
-import { registerActiveCompose } from "@/lib/mcp-apps";
+import { McpAppConversation, useMcpAppConversation } from "@/lib/mcp-apps";
 import { TaskWorkTrail } from "./WorkTrail";
 import { ClosedBadge, ClosedNotice, CloseTaskButton } from "./TaskClose";
 import { ExportItems } from "./TaskExport";
@@ -98,12 +98,6 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
   };
   const files = useTaskFiles(task, referenceFile);
   const { workspace: { filesOpen }, update } = files;
-  useEffect(() => registerActiveCompose({
-    insert: (text) => {
-      update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") }));
-      composer.current?.focus();
-    },
-  }), [update]);
   const { host: columnHost, setViewport } = useTranscriptWidth(filesOpen || files.workspace.files.length > 0);
   const setReadingViewport = reading.ref;
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
@@ -134,6 +128,10 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
   const worktree = task.worktree ?? null;
   // Sem a worktree não existe mais a pasta onde a sessão do agent foi gravada.
   const worktreeClosed = worktree != null && worktree.state !== "active";
+  const apps = useMcpAppConversation(task, archived || worktreeClosed ? null : (text) => {
+    update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") }));
+    composer.current?.focus();
+  });
   // Os pedidos a bots desta conversa: no histórico, pelo horário; "Responder ao bot" vai ao campo.
   const bots = useBotRequests(task, archived || worktreeClosed, (text) => update((state) => ({ ...state, message: text })));
   const treeQuery = useTaskTree(task);
@@ -201,6 +199,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
   return (
     <SubtaskScope value={openBeside}>
     <SubagentScope scope={subagents.scope} moved={subagents.moved}>
+    <McpAppConversation value={apps}>
     <section aria-label={task.chat ? t("chat.screen") : undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
       <div className="av-chat-layout relative flex h-full min-h-0 min-w-0">
       {/* Coluna `minmax(0,1fr)`: o campo segue a largura do transcript via `--av-transcript-w` sem redesenhar no arrasto. */}
@@ -371,6 +370,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
       )}
       </div>
     </section>
+    </McpAppConversation>
     </SubagentScope>
     </SubtaskScope>
   );

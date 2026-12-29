@@ -146,6 +146,28 @@ No SDK TypeScript, implemente `panel(ctx, request, screen)` e devolva `PluginPan
 | `delegate` | `id`, `prompt` de até 8192 bytes e UUID `project` opcional. Abre o formulário nativo só após clique. O usuário decide o envio. A interação devolve o ID da tarefa principal em `values.task`. |
 | `mcp_app` | `uri` (`ui://...`), `title`, `height` (120 a 2400) e `full_bleed` opcionais. Renderiza um recurso HTML isolado (`resources/read`, capacidade `mcp_apps`) no iframe `/api/mcp-app-frame` sem acesso à rede nem ao token mestre, com ponte `tools/call` restrita ao próprio plugin. |
 
+### Interfaces `ui://`
+
+A interface de um bloco `mcp_app`, ou de uma ferramenta com `_meta.ui.resourceUri` ([`resources/read`](plugins.md#resourcesread)), é um
+HTML que conversa com o app por JSON-RPC em `postMessage`, como no MCP Apps (`2025-11-21`). Um app feito com o SDK
+`@modelcontextprotocol/ext-apps` conecta sem mudança. O HTML precisa ser um arquivo só, com script e estilo dentro: a página não tem
+rede (`connect-src 'none'`), cookies nem `localStorage` de verdade, só um em memória.
+
+| Mensagem | Sentido | O que faz |
+| --- | --- | --- |
+| `ui/initialize` | app → host | Devolve `hostContext`: `theme`, `locale`, `displayMode` (`inline` no cartão da conversa, `fullscreen` no painel e na tela cheia), `availableDisplayModes` e `styles.variables` com os nomes do padrão (`--color-background-primary`...). Fora do padrão vão `projectId` e `agent-vision/panel`, que diz se é o painel do plugin. Os tokens `--ui-*` do app já estão no documento. |
+| `ui/notifications/tool-input`, `ui/notifications/tool-result` | host → app | Os argumentos e o resultado da chamada que abriu a interface, e de cada chamada seguinte da mesma fonte sobre o mesmo item. Chega só o texto do resultado (`content`), sem `structuredContent`. De um resultado maior que o que a conversa guarda (16.000 caracteres por padrão) chega só `{"meta": {"id", "title"}}`: releia o item por uma ferramenta. |
+| `ui/notifications/host-context-changed` | host → app | O tema, o idioma, o projeto ou o modo mudou. |
+| `tools/call` | app → host | Chama uma ferramenta da própria fonte, menos as que ela reservou ao modelo (`_meta.ui.visibility` sem `"app"`). Resposta de até 4 MiB. |
+| `ui/message` | app → host | Propõe um texto de até 4.000 caracteres para a conversa. O usuário decide se o insere no rascunho. |
+| `ui/open-link` | app → host | Propõe abrir um link `https://` de até 2.048 caracteres. Só abre com o clique do usuário. |
+| `ui/request-display-mode` | app → host | Sair da tela cheia é livre. Entrar espera o clique do usuário. |
+| `ui/notifications/size-changed` | app → host | A altura que a interface quer na conversa, de 48 a 1.200 px. |
+| `ui/resource-teardown` | host → app | A interface vai sair da tela. Grave o que falta e responda: o host espera até 1 segundo. |
+
+Ponha em `meta.id` e `meta.title` do resultado (um JSON em texto) o item de que ele fala: a conversa mostra uma interface por item, na
+chamada mais recente, e as interfaces abertas do mesmo item se atualizam ao vivo. Sem `meta.id`, cada chamada ganha a sua.
+
 Em `form`, `inline: true` permite um único campo de texto com botão ao lado. Os campos aceitam também `kind` igual a `textarea` (multilinha), `time` (HH:MM), `project` e `task`. Os seletores locais enviam só o UUID escolhido ou texto vazio. Em `list`, `group` dá nome ao grupo recolhível e `tone` escolhe o indicador (`info`, `accent`, `danger`, `warning`, `success`, `muted`, como nas abas). Uma linha pode referenciar UUIDs em `project` e `task` para mostrar o projeto e um link com o estado atual da tarefa. Nenhum desses controles concede acesso à API.
 
 O formulário também aceita data e seleção de opções. Use `kind: "date"` com valor inicial no formato `AAAA-MM-DD` ou `kind: "select"` com até 32 opções `{id,label}`. A seleção envia o id, permitindo modelar prioridades e categorias sem regras específicas no app. Sem `kind`, o campo é de texto.

@@ -1,5 +1,5 @@
 import { TaskMenu } from "@/components/menus/TaskMenu";
-import { useEffect, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowDownIcon, ArrowUpRightIcon, EllipsisIcon, PanelRightIcon, SquareIcon } from "lucide-react";
@@ -28,7 +28,7 @@ import { useTaskChat } from "@/lib/task-chat";
 import { taskName } from "@/lib/task-name";
 import { TaskFileLinks } from "@/components/FileLinks";
 import { useTaskWorkspaceUpdate } from "@/lib/task-workspace";
-import { registerActiveCompose } from "@/lib/mcp-apps";
+import { McpAppConversation, useMcpAppConversation } from "@/lib/mcp-apps";
 import { subtaskFace, TaskCli, TaskFace, TaskFaceLine } from "./TaskFace";
 import { Composer, useActiveSubtasks } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
@@ -77,9 +77,6 @@ export function ChatView({ task, compact = false, details, subagent }: {
     <SubagentPanel key={subagents.opened.key} task={task} row={subagents.opened} onClose={subagents.close} overlay={!details} />
   );
   const update = useTaskWorkspaceUpdate(task);
-  useEffect(() => registerActiveCompose({
-    insert: (text) => update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") })),
-  }), [update]);
   const running = !isIdle(task.status);
   const openFull = () => void navigate({ to: conversationRoute(task), params: { taskId: task.id }, search: (s) => s });
   const liveRunning = running || chat.optimisticRunning;
@@ -89,6 +86,8 @@ export function ChatView({ task, compact = false, details, subagent }: {
   const spent = costText(taskParts(task), useCostDisplay());
   const archived = isSettled(task.status) && task.closed_at != null;
   const closed = archived || task.worktree != null && task.worktree.state !== "active";
+  const apps = useMcpAppConversation(task, closed ? null : (text) =>
+    update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") })));
   // Rostos de quem entregou resultado (as subtarefas, como os pedidos a bots).
   const tree = useTaskTree(task).data;
   // Os pedidos a bots desta conversa: no histórico, pelo horário; "Responder ao bot" vai ao campo.
@@ -225,11 +224,13 @@ export function ChatView({ task, compact = false, details, subagent }: {
   );
   return (
     <SubagentScope scope={subagents.scope} moved={subagents.moved}>
+    <McpAppConversation value={apps}>
       {/* Sem o painel ao lado (a janela de baixo, a ajuda), a conversa do subagente cobre a do chat. */}
       <div className={cx("relative flex h-full min-h-0 min-w-0", details ? "av-chat-layout" : "flex-1")}>
         {view}
         {opened || (details?.open && details.render(chat.messages, events))}
       </div>
+    </McpAppConversation>
     </SubagentScope>
   );
 }

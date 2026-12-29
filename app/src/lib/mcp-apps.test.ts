@@ -37,25 +37,55 @@ test("de um resultado cortado a interface recebe só o item", () => {
 
 test("um cartão só ouve o próprio item; o painel ouve todos", () => {
   const [card, panel] = [vi.fn(), vi.fn()];
-  stops.push(subscribeMcpAppUpdates("plugin", "quadro", { panel: false, item: "b1", deliver: card }));
+  stops.push(subscribeMcpAppUpdates("plugin", "quadro", { panel: false, taskId: "t1", uri: URI, item: "b1", deliver: card }));
   stops.push(subscribeMcpAppUpdates("plugin", "quadro", { panel: true, deliver: panel }));
-  publishMcpAppToolResult("mcp__agent_vision__quadro__get", {}, board("b2"));
+  publishMcpAppToolResult("t1", "mcp__agent_vision__quadro__get", {}, board("b2"), catalog);
   expect(card).not.toHaveBeenCalled();
-  publishMcpAppToolResult("av_call", { name: "quadro__get" }, board("b1"));
+  publishMcpAppToolResult("t1", "av_call", { name: "quadro__get" }, board("b1"), catalog);
   expect(card).toHaveBeenCalledOnce();
-  expect(panel).toHaveBeenCalledTimes(2);
+  // Uma ferramenta sem interface própria também mudou o item.
+  publishMcpAppToolResult("t1", "quadro__add", {}, board("b1"), catalog);
+  expect(card).toHaveBeenCalledTimes(2);
+  expect(panel).toHaveBeenCalledTimes(3);
+});
+
+test("um cartão não recebe o resultado de outra tarefa, de outra interface nem de um item que não se sabe qual é", () => {
+  const [board1, map] = [vi.fn(), vi.fn()];
+  stops.push(subscribeMcpAppUpdates("plugin", "quadro", { panel: false, taskId: "t1", uri: URI, item: "b1", deliver: board1 }));
+  stops.push(subscribeMcpAppUpdates("connection", "loja_1", { panel: false, taskId: "t1", uri: "ui://loja/app", deliver: map }));
+  publishMcpAppToolResult("t2", "quadro__get", {}, board("b1"), catalog);
+  publishMcpAppToolResult("t1", "quadro__get", {}, board("b1"), [{ name: "quadro__get", source: "plugin:quadro", ui_uri: "ui://quadro/outra.html" }]);
+  publishMcpAppToolResult("t1", "loja_1__buy", {}, "Roma", catalog);
+  expect(board1).not.toHaveBeenCalled();
+  expect(map).not.toHaveBeenCalled();
+});
+
+test("ao vivo, um resultado cortado também vira só o item", () => {
+  const panel = vi.fn();
+  stops.push(subscribeMcpAppUpdates("plugin", "quadro", { panel: true, deliver: panel }));
+  publishMcpAppToolResult("t1", "quadro__get", {}, board("b1", { scene: "x".repeat(50) }).slice(0, 60), catalog);
+  expect(panel).toHaveBeenCalledExactlyOnceWith({ content: [{ type: "text", text: board("b1") }] });
+});
+
+test("sem item, cada chamada é uma interface; com item, a mesma", () => {
+  const key = (text: string, call: string) => inlineMcpAppOf("loja_1__buy", {}, text, catalog, call)?.dedupeKey;
+  expect(key("Paris", "c1")).not.toBe(key("Roma", "c2"));
+  expect(key(board("b1"), "c1")).toBe(key(board("b1"), "c2"));
 });
 
 test("abrir no painel vai ao painel aberto ou espera ele montar, e nunca muda os cartões", () => {
   const [card, panel] = [vi.fn(), vi.fn()];
   const result = { content: [{ type: "text", text: board("b2") }] };
   stops.push(subscribeMcpAppUpdates("plugin", "quadro", { panel: false, item: "b1", deliver: card }));
+  // A marca diz à interface que o usuário pediu este item, e o resultado da conversa fica como estava.
+  const opened = { ...result, _meta: { "agent-vision/open": true } };
   openMcpAppInSidePanel("quadro", result);
-  expect(consumePendingSidePanelPayload("quadro")).toEqual(result);
+  expect(consumePendingSidePanelPayload("quadro")).toEqual(opened);
+  expect(result).not.toHaveProperty("_meta");
   expect(consumePendingSidePanelPayload("quadro")).toBeUndefined();
   stops.push(subscribeMcpAppUpdates("plugin", "quadro", { panel: true, deliver: panel }));
   openMcpAppInSidePanel("quadro", result);
-  expect(panel).toHaveBeenCalledWith(result);
+  expect(panel).toHaveBeenCalledWith(opened);
   expect(consumePendingSidePanelPayload("quadro")).toBeUndefined();
   expect(card).not.toHaveBeenCalled();
 });

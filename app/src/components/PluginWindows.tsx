@@ -7,6 +7,7 @@ import { Button } from "@ui-sdk/react/button";
 import { api } from "@/api";
 import { usePlugins } from "@/lib/plugins";
 import { useActionHandler } from "@/lib/actions";
+import { useUserSettings } from "@/lib/settings-context";
 import { toolWindows } from "@/lib/tool-windows";
 import { subscribePluginWindowOpen } from "@/lib/mcp-apps";
 import { count } from "@/lib/format";
@@ -24,6 +25,18 @@ function Badge({ plugin, id }: { plugin: string; id: string }) {
     refetchInterval: 30_000, retry: false, gcTime: 0,
   });
   return data == null ? null : <span className="rounded-pill bg-muted px-2 text-xs tabular-nums">{count(data)}</span>;
+}
+
+/** Sem as barras das janelas, que têm um botão por plugin, a troca entre eles fica na própria janela. */
+function WindowSwitch({ windows, selected, show }: { windows: { key: string; title: string; label: string }[]; selected: string; show: (key: string) => void }) {
+  const { toolWindowStripes } = useUserSettings();
+  if (toolWindowStripes || windows.length < 2) return null;
+  return (
+    <div className="flex gap-1 overflow-auto border-b border-line p-2">
+      {windows.map((a) => <Button key={a.key} title={a.title} aria-pressed={selected === a.key}
+        className="shrink-0 aria-pressed:bg-muted" onClick={() => show(a.key)}>{a.label}</Button>)}
+    </div>
+  );
 }
 
 /** Uma posição do workbench compartilhada pelas telas autorizadas, sem persistir conteúdo de plugins. */
@@ -72,6 +85,7 @@ export function usePluginWindows() {
     links,
     panel: selected ? (
       <div className="flex h-full min-h-0 flex-col">
+        <WindowSwitch windows={windows} selected={selected.key} show={setActive} />
         <Suspense fallback={null}><Screen pluginId={selected.plugin} screenId={selected.id} /></Suspense>
       </div>
     ) : null,

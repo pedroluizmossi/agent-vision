@@ -88,6 +88,8 @@ export type PartItem = {
   spawn?: { call: ToolCall; spawn: Extract<AgentToolCall, { kind: "spawn" }>; result?: ToolResult };
   /** Imagens que a ferramenta devolveu, à vista abaixo dela (ou do bloco em que ela entrou), mesmo fechado. */
   pictures?: React.ReactNode;
+  /** A interface (`ui://`) da chamada, abaixo dela ou do bloco. A chave é só dela: ver [`groupWork`]. */
+  card?: { key: string; node: React.ReactNode };
 };
 
 /**
@@ -102,14 +104,20 @@ export function PartSlot({ at, children }: { at: number; children: React.ReactNo
  * Junta as partes de trabalho seguidas (duas ou mais) num [`WorkGroup`], para o texto do agent não se perder
  * entre as chamadas. `liveEnd`: a mensagem está rodando e o último bloco é o trabalho atual. `titles`: o que faz cada script. `newPart`: a linha de
  * novidade entra antes desta parte, e separa em dois o bloco que ela corta.
+ *
+ * O `card` sai ao lado da chamada ou do bloco, nunca dentro: a chamada muda de caixa ao entrar num bloco, e a interface, que é um
+ * iframe, recomeçaria do zero.
  */
 export function groupWork(items: PartItem[], liveEnd: boolean, titles?: Record<string, string>, newPart?: number): React.ReactNode[] {
   const out: React.ReactNode[] = [];
   let run: WorkItem[] = [];
   let marked = newPart === undefined;
-  const push = (item: PartItem) => {
+  const push = (item: PartItem, cards = item.card ? [item.card] : []) => {
     if (item.at === undefined) out.push(item.node, item.pictures);
     else out.push(<PartSlot key={item.key} at={item.at}>{item.node}{item.pictures}</PartSlot>);
+    for (const { key, node } of cards) {
+      out.push(item.at === undefined ? <Fragment key={key}>{node}</Fragment> : <PartSlot key={key} at={item.at}>{node}</PartSlot>);
+    }
   };
   const flush = (live: boolean) => {
     if (run.length >= 2) {
@@ -119,7 +127,7 @@ export function groupWork(items: PartItem[], liveEnd: boolean, titles?: Record<s
         at: run.at(-1)!.at,
         node: <WorkGroup key={key} items={run} live={live} titles={titles} />,
         pictures: run.some((item) => item.pictures) ? run.map((item) => item.pictures) : undefined,
-      });
+      }, run.flatMap((item) => item.card ?? []));
     } else {
       run.forEach((item) => push({ ...item, node: item.alone ?? item.node }));
     }

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Maximize2Icon, Minimize2Icon, PanelRightOpenIcon, RefreshCwIcon } from "lucide-react";
@@ -11,6 +11,8 @@ import { externalHttpsUrl, openExternal } from "@/lib/links";
 import {
   consumePendingSidePanelPayload,
   getActiveCompose,
+  McpAppConversation,
+  type McpAppControlRef,
   openMcpAppInSidePanel,
   resultItem,
   subscribeMcpAppUpdates,
@@ -28,6 +30,29 @@ const TOKENS = [
   "radius",
 ];
 
+/**
+ * As variáveis que o MCP Apps define para o tema, tiradas dos nossos tokens. O SDK oficial recusa a conexão inteira por um nome fora
+ * da lista dele: os `--ui-*` chegam só pela casca (`__av_mcp_boot.theme`).
+ */
+const STANDARD_VARIABLES: Record<string, string> = {
+  "--color-background-primary": "--ui-background",
+  "--color-background-secondary": "--ui-muted",
+  "--color-background-inverse": "--ui-foreground",
+  "--color-text-primary": "--ui-foreground",
+  "--color-text-secondary": "--ui-muted-foreground",
+  "--color-text-inverse": "--ui-background",
+  "--color-text-danger": "--ui-destructive",
+  "--color-border-primary": "--ui-border",
+  "--color-border-danger": "--ui-destructive",
+  "--color-ring-primary": "--ui-primary",
+  "--border-radius-md": "--ui-radius",
+};
+
+/** O id do `ui/resource-teardown`, o único pedido que o hospedeiro faz ao app. */
+const TEARDOWN_ID = "av-teardown";
+/** Quanto o app tem para guardar o que falta. Quem não responde ainda ganha este tempo para o próprio salvamento automático. */
+const TEARDOWN_MS = 1000;
+
 const DEFAULT_HEIGHT = 480;
 const MIN_HEIGHT = 48;
 const MAX_HEIGHT = 1200;
@@ -44,6 +69,37 @@ function readTheme(appearance: string) {
   };
 }
 
+/** O contexto no formato do MCP Apps: só nomes e modos da especificação; o que é nosso vai em campos extras, que ela permite. */
+function hostContext(theme: ReturnType<typeof readTheme>, locale: string, projectId: string | undefined, panel: boolean, fullscreen: boolean) {
+  const variables = Object.fromEntries(
+    Object.entries(STANDARD_VARIABLES).flatMap(([name, token]) => (theme.tokens[token] ? [[name, theme.tokens[token]]] : [])),
+  );
+  if (theme.font) variables["--font-sans"] = theme.font;
+  return {
+    theme: theme.scheme,
+    locale,
+    projectId: projectId ?? null,
+    // O painel ocupa a janela dele inteira: para o app, é a tela cheia.
+    displayMode: displayModeOf(panel, fullscreen),
+    availableDisplayModes: panel ? ["fullscreen"] : ["inline", "fullscreen"],
+    "agent-vision/panel": panel,
+    styles: { variables },
+  };
+}
+
+const displayModeOf = (panel: boolean, fullscreen: boolean) => (panel || fullscreen ? "fullscreen" : "inline");
+
+/** O texto de um `ui/message`: `content` em lista, como na especificação, ou um bloco só. */
+function messageText(params: Record<string, unknown>): string {
+  if (typeof params.text === "string") return params.text.trim();
+  const blocks: unknown[] = Array.isArray(params.content) ? params.content : [params.content];
+  return blocks
+    .map((block) => (block && typeof block === "object" && "text" in block && typeof block.text === "string" ? block.text : ""))
+    .filter(Boolean)
+    .join("\n")
+    .trim();
+}
+
 export interface McpAppHostProps {
   kind: "plugin" | "connection";
   sourceId: string;
@@ -54,6 +110,9 @@ export interface McpAppHostProps {
   projectId?: string;
   toolInput?: Record<string, unknown>;
   toolResult?: Record<string, unknown>;
+  /** Um cartão da conversa: a tarefa dela e por onde a conversa fala com ele antes de mudá-lo de lugar. */
+  taskId?: string;
+  control?: McpAppControlRef;
 }
 
 /**
@@ -73,12 +132,18 @@ export function McpAppHost({
   projectId,
   toolInput,
   toolResult,
+  taskId,
+  control,
 }: McpAppHostProps) {
   const { t, i18n } = useTranslation();
   const appearance = useAppearance();
   const localCompose = useContext(ComposeContext);
+  const conversation = useContext(McpAppConversation);
+  // Um cartão só escreve no rascunho da própria conversa, mesmo com outra aberta ao lado.
+  const compose = () => localCompose ?? (control ? conversation?.compose ?? null : getActiveCompose());
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const [frameReady, setFrameReady] = useState(false);
+  // Quantas vezes a casca abriu: um app que se recarrega abre outra, vazia, e recebe tudo de novo.
+  const [boot, setBoot] = useState(0);
   const [mounted, setMounted] = useState(false);
   const [initialized, setInitialized] = useState(false);
   const [frameError, setFrameError] = useState<string | null>(null);
@@ -86,6 +151,7 @@ export function McpAppHost({
   const [fullscreen, setFullscreen] = useState(false);
   const [pendingMessage, setPendingMessage] = useState<string | null>(null);
   const [pendingLink, setPendingLink] = useState<string | null>(null);
+  const [pendingFullscreen, setPendingFullscreen] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const resource = useQuery({
@@ -98,23 +164,24 @@ export function McpAppHost({
   // Outro recurso é outro iframe: nada do anterior vale para ele.
   const frameKey = `${kind}:${sourceId}:${uri}:${reloadNonce}`;
   useEffect(() => {
-    setFrameReady(false);
+    setBoot(0);
     setMounted(false);
     setInitialized(false);
     setFrameError(null);
     setDynamicHeight(null);
     setPendingMessage(null);
     setPendingLink(null);
+    setPendingFullscreen(false);
   }, [frameKey]);
 
   // Entrega o HTML e o tema quando a casca sinaliza `ready`
   useEffect(() => {
-    if (!frameReady || !resource.data?.html) return;
+    if (!boot || !resource.data?.html) return;
     frameRef.current?.contentWindow?.postMessage(
       { __av_mcp_boot: { html: resource.data.html, theme: readTheme(appearance) } },
       "*",
     );
-  }, [frameReady, resource.data?.html, appearance]);
+  }, [boot, resource.data?.html, appearance]);
 
   // Atualiza tema dinamicamente quando a aparência muda
   useEffect(() => {
@@ -126,13 +193,7 @@ export function McpAppHost({
         {
           jsonrpc: "2.0",
           method: "ui/notifications/host-context-changed",
-          params: {
-            theme: theme.scheme,
-            styles: { variables: theme.tokens },
-            locale: i18n.language,
-            projectId: projectId ?? null,
-            displayMode: fullscreen ? "fullscreen" : fullBleed ? "panel" : "inline",
-          },
+          params: hostContext(theme, i18n.language, projectId, fullBleed, fullscreen),
         },
         "*",
       );
@@ -143,10 +204,12 @@ export function McpAppHost({
   // conversa se redesenha a cada pedaço de texto, e entregar de novo apagaria o que o usuário está editando no app.
   const inputKey = toolInput && JSON.stringify(toolInput);
   const resultKey = toolResult && JSON.stringify(toolResult);
+  // O último resultado que chegou ao vivo: a conversa se redesenha com ele logo depois, e seria a segunda entrega.
+  const live = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!initialized) return;
     const win = frameRef.current?.contentWindow;
-    if (!win) return;
+    if (!win || (resultKey && live.current === resultKey)) return;
     if (inputKey) {
       win.postMessage(
         { jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: JSON.parse(inputKey) } },
@@ -168,13 +231,43 @@ export function McpAppHost({
     if (!initialized) return;
     return subscribeMcpAppUpdates(kind, sourceId, {
       panel: fullBleed,
+      taskId,
+      uri,
       item,
-      deliver: (payload) => frameRef.current?.contentWindow?.postMessage(
-        { jsonrpc: "2.0", method: "ui/notifications/tool-result", params: payload },
-        "*",
-      ),
+      deliver: (payload) => {
+        live.current = JSON.stringify(payload);
+        frameRef.current?.contentWindow?.postMessage(
+          { jsonrpc: "2.0", method: "ui/notifications/tool-result", params: payload },
+          "*",
+        );
+      },
     });
-  }, [initialized, kind, sourceId, fullBleed, item]);
+  }, [initialized, kind, sourceId, fullBleed, taskId, uri, item]);
+
+  // A despedida, uma por iframe: resolve com a resposta do app ou no fim do prazo.
+  const leaving = useRef<{ promise: Promise<void>; done: () => void } | null>(null);
+  const waitsUser = fullscreen || pendingMessage !== null || pendingLink !== null || pendingFullscreen;
+  useImperativeHandle(control, () => ({
+    inUse: () => waitsUser || (!!frameRef.current && document.activeElement === frameRef.current),
+    teardown: () => {
+      const win = frameRef.current?.contentWindow;
+      if (!initialized || !win) return Promise.resolve();
+      if (!leaving.current) {
+        let done = () => {};
+        const promise = new Promise<void>((resolve) => { done = resolve; });
+        setTimeout(done, TEARDOWN_MS);
+        leaving.current = { promise, done };
+        win.postMessage({ jsonrpc: "2.0", id: TEARDOWN_ID, method: "ui/resource-teardown", params: {} }, "*");
+      }
+      return leaving.current.promise;
+    },
+  }), [initialized, waitsUser]);
+
+  // Na camada de cima do navegador: dentro da conversa, `fixed` fica preso à caixa da mensagem (`content-visibility`), e levar o
+  // iframe para outro lugar do DOM o recarregaria.
+  const shellRef = useCallback((element: HTMLDivElement | null) => {
+    if (element && fullscreen) element.showPopover?.();
+  }, [fullscreen]);
 
   // Ponte JSON-RPC MCP Apps (iframe ↔ host)
   useEffect(() => {
@@ -187,13 +280,25 @@ export function McpAppHost({
       // Mensagens de ciclo de vida da casca isolada
       const frame = data.__av_mcp_frame as { ready?: boolean; mounted?: boolean; error?: string } | undefined;
       if (frame) {
-        if (frame.ready) setFrameReady(true);
+        if (frame.ready) {
+          setBoot((n) => n + 1);
+          setMounted(false);
+          setInitialized(false);
+          setFrameError(null);
+          live.current = undefined;
+          leaving.current = null;
+        }
         if (frame.mounted) setMounted(true);
         if (typeof frame.error === "string") setFrameError(frame.error.slice(0, 300));
         return;
       }
 
-      if (data.jsonrpc !== "2.0" || typeof data.method !== "string") return;
+      if (data.jsonrpc !== "2.0") return;
+      if (typeof data.method !== "string") {
+        // Um erro também serve: é um app que não trata a despedida.
+        if (data.id === TEARDOWN_ID) leaving.current?.done();
+        return;
+      }
       const id = data.id;
       const method = data.method;
       const params = (data.params && typeof data.params === "object" ? data.params : {}) as Record<string, unknown>;
@@ -206,19 +311,11 @@ export function McpAppHost({
       };
 
       if (method === "ui/initialize") {
-        const theme = readTheme(appearance);
         reply({
           protocolVersion: "2025-11-21",
           hostInfo: { name: "agent-vision", version: "1.0.0" },
           hostCapabilities: { serverTools: {}, openLinks: {} },
-          hostContext: {
-            theme: theme.scheme,
-            locale: i18n.language,
-            projectId: projectId ?? null,
-            displayMode: fullscreen ? "fullscreen" : fullBleed ? "panel" : "inline",
-            availableDisplayModes: ["inline", "panel", "fullscreen"],
-            styles: { variables: theme.tokens },
-          },
+          hostContext: hostContext(readTheme(appearance), i18n.language, projectId, fullBleed, fullscreen),
         });
         return;
       }
@@ -237,10 +334,11 @@ export function McpAppHost({
       }
 
       if (method === "ui/request-display-mode") {
-        const mode = params.mode;
-        if (mode === "fullscreen") setFullscreen(true);
-        else if (mode === "inline" || mode === "panel") setFullscreen(false);
-        reply({ mode: mode === "fullscreen" ? "fullscreen" : fullBleed ? "panel" : "inline" });
+        // Sair é livre; cobrir a janela, só com o clique do usuário. A resposta é o modo de agora, e a troca avisa depois.
+        const leaves = params.mode === "inline" && fullscreen;
+        if (leaves) setFullscreen(false);
+        if (params.mode === "fullscreen" && !fullBleed && !fullscreen) setPendingFullscreen(true);
+        reply({ mode: displayModeOf(fullBleed, fullscreen && !leaves) });
         return;
       }
 
@@ -264,16 +362,13 @@ export function McpAppHost({
 
       if (method === "ui/message") {
         // Nunca envia mensagem automaticamente sem clique do usuário.
-        const text =
-          typeof params.text === "string"
-            ? params.text
-            : Array.isArray(params.content)
-              ? params.content
-                  .map((c: unknown) => (c && typeof c === "object" && "text" in c ? String((c as { text: unknown }).text) : ""))
-                  .join("\n")
-              : "";
-        if (text.trim()) setPendingMessage(text.trim().slice(0, 4000));
-        reply({ accepted: true });
+        const text = messageText(params);
+        if (text) {
+          setPendingMessage(text.slice(0, 4000));
+          reply({ accepted: true });
+        } else {
+          fail(-32602, "mensagem sem texto");
+        }
         return;
       }
 
@@ -301,7 +396,8 @@ export function McpAppHost({
   if (resource.isPending) {
     return <p className="p-4 text-sm text-muted-fg">{t("router.loadingScreen")}</p>;
   }
-  if (resource.isError) {
+  // Uma releitura que falha (o daemon voltou antes do plugin) não tira da tela o app que já está aberto.
+  if (resource.isError && !resource.data) {
     return (
       <div className="flex items-center justify-between gap-3 rounded-md border border-line p-3 text-sm">
         <p className="text-failed wrap-anywhere">{resource.error.message}</p>
@@ -317,9 +413,11 @@ export function McpAppHost({
 
   const shell = (
     <div
+      ref={shellRef}
+      popover={fullscreen ? "manual" : undefined}
       className={cx(
         "flex min-h-0 min-w-0 flex-col bg-bg",
-        fullscreen && "fixed inset-0 z-50",
+        fullscreen && "text-fg fixed inset-0 z-50 m-0 h-full max-h-none w-full max-w-none overflow-hidden border-0 p-0",
         !fullscreen && fullBleed && "h-full flex-1",
         !fullscreen && !fullBleed && "overflow-hidden rounded-md border border-line",
       )}
@@ -345,7 +443,7 @@ export function McpAppHost({
             </Button>
             <Button
               aria-label={fullscreen ? t("plugins.mcpApp.exitFullscreen") : t("plugins.mcpApp.fullscreen")}
-              onClick={() => setFullscreen((v) => !v)}
+              onClick={() => { setPendingFullscreen(false); setFullscreen((v) => !v); }}
             >
               {fullscreen ? <Minimize2Icon aria-hidden className="size-3.5" /> : <Maximize2Icon aria-hidden className="size-3.5" />}
             </Button>
@@ -366,11 +464,11 @@ export function McpAppHost({
         <div className="flex items-center justify-between gap-2 border-t border-line bg-muted/60 px-3 py-2 text-xs">
           <span className="min-w-0 flex-1 truncate">{pendingMessage}</span>
           <div className="flex shrink-0 items-center gap-1">
-            {(localCompose ?? getActiveCompose()) && (
+            {compose() && (
               <Button
                 className="bg-primary text-primary-fg"
                 onClick={() => {
-                  (localCompose ?? getActiveCompose())?.insert(pendingMessage);
+                  compose()?.insert(pendingMessage);
                   setPendingMessage(null);
                 }}
               >
@@ -395,6 +493,15 @@ export function McpAppHost({
           <div className="flex shrink-0 items-center gap-1">
             <Button onClick={() => { void openExternal(pendingLink); setPendingLink(null); }}>{t("plugins.mcpApp.openLink")}</Button>
             <Button onClick={() => setPendingLink(null)}>{t("plugins.mcpApp.dismiss")}</Button>
+          </div>
+        </div>
+      )}
+      {pendingFullscreen && (
+        <div className="flex items-center justify-between gap-2 border-t border-line bg-muted/60 px-3 py-2 text-xs">
+          <span className="min-w-0 flex-1 wrap-anywhere">{t("plugins.mcpApp.fullscreenAsk")}</span>
+          <div className="flex shrink-0 items-center gap-1">
+            <Button onClick={() => { setPendingFullscreen(false); setFullscreen(true); }}>{t("plugins.mcpApp.fullscreenAllow")}</Button>
+            <Button onClick={() => setPendingFullscreen(false)}>{t("plugins.mcpApp.dismiss")}</Button>
           </div>
         </div>
       )}

@@ -376,6 +376,25 @@ local aparece se estiver na pasta da tarefa ou na de anexos dela (`<dados>/attac
 `/tmp`, fica só o texto alternativo. A tarefa que fala com você já sabe disso: para mostrar uma imagem ou um GIF que
 gerou, o agent copia o arquivo para a pasta de anexos. Um GIF aparece animado.
 
+## Interfaces de ferramentas
+
+Uma ferramenta de um [plugin](../plugins.md) ou de uma [conexão](../conexoes.md#interfaces-do-servidor) pode trazer uma interface
+própria (um MCP App): o quadro do Excalidraw, a página aberta no [Navegador](../integracoes/navegador.md). Quando o agent usa a
+ferramenta, a interface aparece na conversa, logo abaixo da linha dela, e você mexe ali mesmo.
+
+- **Uma por item.** Se o agent volta ao mesmo quadro, a conversa mostra a interface só na chamada mais recente. As anteriores
+  viram a linha **Atualizado abaixo**. Enquanto você está mexendo numa interface, ela não sai do lugar: a chamada nova mostra
+  **Aberto acima** até você sair dela. Um resultado que não diz de que item fala ganha uma interface por chamada.
+- **Tela cheia** amplia a interface, e **Recarregar app** a abre de novo. Nas de um plugin com tela, **Abrir no painel lateral**
+  leva para a janela dele, que continua aberta enquanto você segue a conversa.
+- **Nada sai sem o seu clique.** Um texto que a interface propõe para a conversa aparece com **Inserir no rascunho**, **Copiar** e
+  **Fechar**, e vai para o rascunho da conversa em que a interface está. Um link aparece com **Abrir link**, e só `https://` abre.
+  A interface que pede a janela inteira espera **Permitir tela cheia**.
+
+A interface roda isolada: sem rede, sem armazenamento e sem acesso ao app. Ela só chama ferramentas da fonte que a trouxe
+([Segurança](../../conceitos/seguranca.md)). Para ficar só com a linha da ferramenta, desligue **Mostrar interfaces de MCP Apps** em
+**Configurações → Conversa** ([Configurações do app](../../referencia/configuracoes-do-app.md)).
+
 ## Resultado
 
 O **Resultado** (ou o **Motivo** da falha) aparece em destaque no fim da conversa. Quando é a última
