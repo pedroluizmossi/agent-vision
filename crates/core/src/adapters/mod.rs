@@ -327,6 +327,12 @@ pub trait Adapter: Sync {
         false
     }
 
+    /// A definição de uma ferramenta do daemon entra no contexto já na abertura; `false`: a CLI só a lê quando o modelo a
+    /// procura. `source` é a fonte dela, e `always_load`, a marca `anthropic/alwaysLoad`.
+    fn loads_tool(&self, _source: &str, _always_load: bool) -> bool {
+        true
+    }
+
     /// Uma linha JSON da saída; `None` quando ela não é de um tipo que o parser lê.
     fn parse(&self, v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>>;
 

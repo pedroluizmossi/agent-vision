@@ -10,6 +10,11 @@ impl Adapter for Omp {
         line == format!(r#"Error: Session "{id}" not found."#)
     }
 
+    /// A extensão só conhece as de orquestração; o resto o modelo lê com `av_tools`.
+    fn loads_tool(&self, source: &str, _always_load: bool) -> bool {
+        source == "orchestration"
+    }
+
     fn invocation(&self, spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
         omp_invocation(spec, program, turn)
     }

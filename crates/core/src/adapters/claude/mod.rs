@@ -13,6 +13,11 @@ impl Adapter for ClaudeCode {
         line == format!("No conversation found with session ID: {id}")
     }
 
+    /// O resto fica atrás do `ToolSearch`.
+    fn loads_tool(&self, _source: &str, always_load: bool) -> bool {
+        always_load
+    }
+
     fn invocation(&self, spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
         claude_invocation(spec, program, turn)
     }

@@ -308,6 +308,11 @@ devolve as ferramentas, com a fonte de cada uma, e o que ficou de fora, com o mo
 - nome fora da regra, repetido por outra fonte, esquema grande demais ou mais de 64 ferramentas na fonte. No
   último caso, as 64 primeiras valem e uma entrada só, sem `tool`, diz quantas ficaram de fora.
 
+Em **Peso no contexto**, a seção mostra quanto cada fonte ocupa com definições e instruções, da maior para a menor. O primeiro
+número entra quando a conversa abre. O que está **sob demanda** só entra se o agent procurar: o Claude Code busca as
+ferramentas menos comuns quando precisa, e o Oh My Pi lê as de conexões e plugins com `av_tools`. Se uma conexão pesar muito,
+limite a lista de ferramentas dela. O tamanho é em bytes do texto, e não em tokens.
+
 O log do daemon avisa de cada um desses problemas do catálogo uma vez, e de novo só quando o motivo muda. Quando uma
 fonte fora do ar volta, ele registra a volta. A lista acima mostra sempre o estado atual.
 

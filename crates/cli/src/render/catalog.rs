@@ -189,6 +189,12 @@ pub fn hub_status_text(status: &serde_json::Value) -> String {
             out.push_str(&format!("  {}  ({})\n", tool["name"].as_str().unwrap_or("?"), tool["source"].as_str().unwrap_or("?")));
         }
     }
+    for source in status["sources"].as_array().into_iter().flatten() {
+        let bytes = |key: &str| source[key].as_u64().unwrap_or(0);
+        let kb = |n: u64| format!("{:.1} KB", n as f64 / 1000.0).replace('.', ",");
+        let name = source["source"].as_str().unwrap_or("?");
+        out.push_str(&format!("peso: {name}: {} em definições, {} em instruções\n", kb(bytes("bytes")), kb(bytes("instructions_bytes"))));
+    }
     for skipped in status["skipped"].as_array().into_iter().flatten() {
         let what = skipped["tool"].as_str().or(skipped["source"].as_str()).unwrap_or("?");
         out.push_str(&format!("de fora: {what}: {}\n", skipped["reason"].as_str().unwrap_or("")));

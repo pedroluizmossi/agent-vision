@@ -141,3 +141,12 @@ fn validacao_mostra_o_erro_ou_o_que_o_plugin_pede() {
     #[cfg(target_os = "linux")]
     assert!(text.contains("ok: o sandbox aceita o executável"), "{text}");
 }
+
+#[test]
+fn status_do_mcp_mostra_o_peso_de_cada_fonte() {
+    let text = hub_status_text(&json!({
+        "tools": [{ "name": "jira__criar", "source": "mcp:jira" }], "skipped": [],
+        "sources": [{ "source": "mcp:jira", "tools": 1, "bytes": 8420, "loaded_bytes": null, "instructions_bytes": 60 }],
+    }));
+    assert!(text.contains("peso: mcp:jira: 8,4 KB em definições, 0,1 KB em instruções\n"), "{text}");
+}

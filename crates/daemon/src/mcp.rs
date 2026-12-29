@@ -40,7 +40,7 @@ use uuid::Uuid;
 use av_core::connections::{Connection, ToolOutcome};
 
 use crate::AppState;
-use crate::tool_calls::{Measure, UNKNOWN};
+use crate::tool_calls::{Measure, UNKNOWN, json_bytes};
 use crate::service_tools::ServicesSource;
 use crate::routes::{ApiResult, blocking, off_runtime};
 use crate::connections::{ConnectionSource, SkillsSource};
@@ -474,26 +474,55 @@ async fn hub_prompts(s: &AppState, cwd: Option<String>, get: bool, params: &Valu
     .map_err(|e| (-32603, e.to_string()))?
 }
 
-/// O que uma tarefa ou sessão recebe: ferramentas (com a fonte) e o que ficou de fora.
-fn describe(toolbox: &Toolbox) -> Value {
-    let tools: Vec<Value> = toolbox
-        .tools
-        .iter()
-        .filter_map(|t| {
-            let name = t["name"].as_str()?;
-            let (source, _) = toolbox.route(name)?;
-            Some(json!({ "name": name, "source": source, "description": t["description"] }))
-        })
-        .collect();
-    json!({ "tools": tools, "skipped": toolbox.skipped })
+/// Quanto uma fonte pesa no catálogo, em bytes de JSON.
+#[derive(Default, serde::Serialize)]
+struct SourceWeight {
+    source: String,
+    tools: u64,
+    bytes: u64,
+    /// O que entra no contexto já na abertura; `None`: não se sabe qual CLI vai receber.
+    loaded_bytes: Option<u64>,
+    instructions_bytes: u64,
+}
+
+/// O que uma tarefa ou sessão recebe: ferramentas (com a fonte e o peso) e o que ficou de fora. `agent`: a CLI da tarefa, que
+/// decide o que entra no contexto na abertura e o que só é lido quando o modelo procura.
+fn describe(toolbox: &Toolbox, agent: Option<av_core::AgentKind>) -> Value {
+    let mut sources: Vec<SourceWeight> = Vec::new();
+    fn of<'a>(sources: &'a mut Vec<SourceWeight>, source: &str, known: bool) -> &'a mut SourceWeight {
+        let index = sources.iter().position(|s| s.source == source).unwrap_or_else(|| {
+            sources.push(SourceWeight { source: source.to_owned(), loaded_bytes: known.then_some(0), ..Default::default() });
+            sources.len() - 1
+        });
+        &mut sources[index]
+    }
+    let mut tools = Vec::new();
+    for tool in &toolbox.tools {
+        let Some((name, (source, _))) = tool["name"].as_str().and_then(|name| Some((name, toolbox.route(name)?))) else { continue };
+        let bytes = json_bytes(tool);
+        let loaded = agent.map(|a| av_core::adapters::of(a).loads_tool(&source, tool["_meta"]["anthropic/alwaysLoad"] == true));
+        let weight = of(&mut sources, &source, agent.is_some());
+        weight.tools += 1;
+        weight.bytes += bytes;
+        if loaded == Some(true) {
+            weight.loaded_bytes = weight.loaded_bytes.map(|sum| sum + bytes);
+        }
+        tools.push(json!({ "name": name, "source": source, "description": tool["description"], "bytes": bytes, "loaded": loaded }));
+    }
+    for (source, bytes) in &toolbox.instruction_bytes {
+        of(&mut sources, source, agent.is_some()).instructions_bytes += bytes;
+    }
+    sources.sort_by(|a, b| (b.bytes + b.instructions_bytes).cmp(&(a.bytes + a.instructions_bytes)).then_with(|| a.source.cmp(&b.source)));
+    json!({ "tools": tools, "sources": sources, "skipped": toolbox.skipped })
 }
 
 /// `GET /api/tasks/{id}/tools`: as ferramentas que a tarefa recebe agora e o que ficou de fora. A tarefa
 /// é lida uma vez só: a que não existe responde 404.
 pub(crate) async fn task_tools(State(s): State<AppState>, Path(task): Path<Uuid>) -> ApiResult<Json<Value>> {
     let read = blocking(&s.manager, move |m| read_task(m, task)).await?;
+    let agent = read.task.spec.agent;
     let (toolbox, _) = assemble(&s, task, read, None).toolbox().await;
-    Ok(Json(describe(&toolbox)))
+    Ok(Json(describe(&toolbox, Some(agent))))
 }
 
 /// `GET /api/hub/status?cwd=`: o que uma sessão do terminal naquela pasta recebe.
@@ -504,7 +533,7 @@ pub(crate) async fn hub_status(State(s): State<AppState>, Query(mut query): Quer
     let manager = s.manager.clone();
     let delegation = off_runtime(move || manager.terminal_delegation()).await.ok().and_then(Result::ok).unwrap_or_default();
     let (toolbox, _) = assembled.toolbox().await;
-    let mut out = describe(&toolbox);
+    let mut out = describe(&toolbox, None);
     out["project"] = project.map_or(Value::Null, |p| json!({ "id": p.id, "name": p.name, "path": p.path, "delegation": delegation.get(&p.id) }));
     Json(out).into_response()
 }
@@ -1032,6 +1061,15 @@ done"#;
         let skipped = tools["skipped"].as_array().unwrap();
         assert!(skipped.iter().any(|s| s["source"] == "mcp:desligada" && s["reason"].as_str().unwrap().contains("desligada")));
         assert!(skipped.iter().any(|s| s["tool"] == "fake__gravar"));
+        // O peso: a do servidor fica atrás do `ToolSearch` do Claude Code, e a `question_create` entra direto.
+        let weight = |source: &str| tools["sources"].as_array().unwrap().iter().find(|s| s["source"] == source).cloned().unwrap();
+        let fake = weight("mcp:fake");
+        assert_eq!((&fake["tools"], &fake["loaded_bytes"]), (&json!(1), &json!(0)), "{fake}");
+        assert!(fake["bytes"].as_u64().unwrap() > 20 && fake["instructions_bytes"].as_u64().unwrap() > "use bem".len() as u64, "{fake}");
+        let questions = weight("questions");
+        assert!(questions["loaded_bytes"].as_u64().unwrap() > 0 && questions["loaded_bytes"].as_u64() < questions["bytes"].as_u64(), "{questions}");
+        let sum: u64 = tools["tools"].as_array().unwrap().iter().filter(|t| t["source"] == "questions").map(|t| t["bytes"].as_u64().unwrap()).sum();
+        assert_eq!(Some(sum), questions["bytes"].as_u64());
 
         // O uso da chamada ficou guardado (a gravação corre à parte).
         let mut usage = Value::Null;
@@ -1052,6 +1090,8 @@ done"#;
         let (_, list) = hub("tools/list", json!({})).await;
         let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["fake__ler", "fake__gravar", "skill_get", "skill_file"]);
+        let (_, status) = api(&app, "GET", "/api/hub/status?cwd=/tmp", None).await;
+        assert_eq!(status["sources"][0]["loaded_bytes"], Value::Null, "não se sabe qual CLI vai abrir: {status}");
         let (_, prompts) = hub("prompts/list", json!({})).await;
         assert_eq!(prompts["result"]["prompts"][0]["name"], "revisar");
         let (_, prompt) = hub("prompts/get", json!({ "name": "revisar" })).await;

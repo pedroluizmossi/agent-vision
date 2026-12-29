@@ -6,6 +6,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import type { Task } from "@/api";
 import { useTaskTools } from "@/lib/connections";
 import { cx } from "@/lib/cx";
+import { bytes } from "@/lib/format";
 
 /**
  * As ferramentas que o daemon entrega à tarefa agora (pelo MCP dele) e o que ficou de fora, com o motivo:
@@ -21,6 +22,7 @@ export function TaskTools({ task }: { task: Task }) {
   if (!any) return null;
   const tools = report.data?.tools ?? [];
   const skipped = report.data?.skipped ?? [];
+  const sources = report.data?.sources ?? [];
   return (
     <Collapsible {...state}>
       <div className="flex items-center gap-1">
@@ -57,6 +59,26 @@ export function TaskTools({ task }: { task: Task }) {
                     </li>
                   ))}
                 </ul>
+              )}
+              {sources.length > 0 && (
+                <div className="flex flex-col gap-1">
+                  <h4 className="text-xs font-medium">{t("taskTools.weight")}</h4>
+                  <ul aria-label={t("taskTools.weight")} className="flex flex-col gap-0.5 text-xs">
+                    {sources.map((s) => {
+                      const direct = (s.loaded_bytes ?? s.bytes) + s.instructions_bytes;
+                      const later = s.bytes - (s.loaded_bytes ?? s.bytes);
+                      return (
+                        <li key={s.source} className="flex gap-2">
+                          <span className="min-w-0 break-words">{s.source}</span>
+                          <span className="text-muted-fg ms-auto shrink-0 text-end tabular-nums">
+                            {bytes(direct)}{later > 0 && ` · ${t("taskTools.later", { size: bytes(later) })}`}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <p className="text-muted-fg text-xs">{t("taskTools.weightHint")}</p>
+                </div>
               )}
               {skipped.length > 0 && (
                 <ul aria-label={t("taskTools.skipped")} className="flex flex-col gap-0.5 text-xs">

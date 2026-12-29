@@ -822,7 +822,10 @@ export interface CliLinks {
 
 /** `GET /tasks/{id}/tools`. */
 export interface ToolsReport {
-  tools: { name: string; source: string; description?: string | null }[];
+  /** `loaded`: entra no contexto já na abertura; `null` sem saber qual CLI recebe. */
+  tools: { name: string; source: string; description?: string | null; bytes?: number; loaded?: boolean | null }[];
+  /** O peso de cada fonte em bytes, da maior para a menor. */
+  sources?: { source: string; tools: number; bytes: number; loaded_bytes: number | null; instructions_bytes: number }[];
   skipped: { source: string; tool?: string; reason: string }[];
 }
 

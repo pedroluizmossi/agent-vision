@@ -253,6 +253,8 @@ pub(crate) struct Toolbox {
     sources: Vec<Box<dyn ToolSource>>,
     pub tools: Vec<Value>,
     pub instructions: Vec<String>,
+    /// Quanto as instruções de cada fonte ocupam, em bytes.
+    pub instruction_bytes: Vec<(String, u64)>,
     /// O que ficou de fora, com o motivo (também vai para o log).
     pub skipped: Vec<Skipped>,
     /// Nome final → (fonte, nome original).
@@ -274,7 +276,7 @@ impl Toolbox {
         }))
         .await;
         let mut tools = Vec::new();
-        let mut instructions = Vec::new();
+        let (mut instructions, mut instruction_bytes) = (Vec::new(), Vec::new());
         let mut routes = HashMap::new();
         let mut skipped: Vec<Skipped> = Vec::new();
         // As fontes até aqui: a colisão de nomes depende delas, e não só da fonte que perde.
@@ -362,7 +364,7 @@ impl Toolbox {
             notices.warn(hash_of(("limit", place)), &id, over.as_deref());
             notices.warn(hash_of(("repeated", before)), &id, dropped("ferramentas com nome já usado por outra fonte descartadas", &repeated).as_deref());
             if let Some(text) = catalog.instructions.filter(|t| !t.trim().is_empty()) {
-                instructions.push(match (trusted, source.prefix()) {
+                let text = match (trusted, source.prefix()) {
                     (true, _) => text,
                     (false, None) => cut(&text, MAX_INSTRUCTIONS),
                     (false, Some(prefix)) => format!(
@@ -370,10 +372,12 @@ impl Toolbox {
                         source.label(),
                         cut(&text, MAX_INSTRUCTIONS)
                     ),
-                });
+                };
+                instruction_bytes.push((id, text.len() as u64));
+                instructions.push(text);
             }
         }
-        Self { sources, tools, instructions, skipped, routes }
+        Self { sources, tools, instructions, instruction_bytes, skipped, routes }
     }
 
     /// A fonte (`id`) e o nome original de uma ferramenta do catálogo.
