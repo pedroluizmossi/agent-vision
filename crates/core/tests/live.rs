@@ -1200,6 +1200,25 @@ fn with_account(s: &Live) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mensagem_de_uma_conta_que_saiu_nao_prende_o_lugar_de_outra_sessao() {
+    let s = Live::new(limits(1));
+    let homes = ["claude-home", "claude-work"].map(|name| s.dir.path().join(name));
+    homes.iter().for_each(|home| std::fs::create_dir_all(home).unwrap());
+    s.mgr.set_session_homes(av_core::sessions::Homes { claude: homes.to_vec(), codex: s.dir.path().join("codex"), omp: s.dir.path().join("omp"), agy: s.dir.path().join("agy") });
+    let account = s.mgr.claude_accounts().accounts[1].name.clone();
+    let id = s.mgr.submit(TaskSpec { account: Some(account), ..s.spec("oi") }).unwrap().id;
+    s.settled(id).await;
+    assert!(s.mgr.close_idle_live_session(id).unwrap());
+    s.mgr.set_claude_accounts(av_core::ClaudeAccountsSetting { automatic: false, folders: Vec::new() }).unwrap();
+    s.mgr.send_message(id, "de novo".into()).unwrap();
+    assert_eq!(s.turns(id, 2).await.status, TaskStatus::Failed);
+    // A única vaga continua livre: a tarefa seguinte abre a sessão viva.
+    let other = s.submit("oi");
+    s.settled(other).await;
+    assert_eq!(s.opens(), (2, 0));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn prazo_do_cache_da_conta_vai_no_ambiente_e_trocar_reabre() {
     use av_core::CacheTtl::{FiveMinutes, OneHour};
     let s = Live::new(limits(4));

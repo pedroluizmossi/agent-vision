@@ -3511,10 +3511,15 @@ async fn pacote_leva_instrucoes_e_padroes_dos_projetos() {
     assert_eq!(report.projects_updated, 0);
     assert!(report.warnings.iter().any(|w| w.contains("não está cadastrado")));
     let here = target.add_project(&dir.display().to_string(), None).unwrap();
-    let report = av_core::bundle::import(&target, bundle).unwrap();
+    let report = av_core::bundle::import(&target, bundle.clone()).unwrap();
     assert_eq!(report.projects_updated, 1);
     let updated = target.projects().unwrap().into_iter().find(|p| p.id == here.id).unwrap();
     assert_eq!(updated.instructions, "Use pnpm.");
+    // Um projeto que só tem conexões no arquivo não apaga o que está escrito aqui.
+    let only_tools = av_core::bundle::BundleProject { instructions: String::new(), preset: None, isolated: None, ..bundle.projects[0].clone() };
+    av_core::bundle::import(&target, av_core::bundle::Bundle { projects: vec![only_tools], ..av_core::bundle::Bundle::empty() }).unwrap();
+    let kept = target.projects().unwrap().into_iter().find(|p| p.id == here.id).unwrap();
+    assert_eq!((kept.instructions, kept.defaults), (updated.instructions.clone(), updated.defaults.clone()));
     let mine = target.presets().unwrap().into_iter().find(|p| p.name == "Do projeto").unwrap();
     assert_eq!(updated.defaults.preset_id, Some(mine.id));
     assert_eq!(updated.defaults.isolated, Some(true));
@@ -3589,6 +3594,138 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
     assert!(done.started_at.unwrap() < mgr.get_task(first.id).unwrap().finished_at.unwrap_or_else(chrono::Utc::now));
     wait_terminal(&mgr, first.id).await;
     assert!(matches!(mgr.start_now(first.id), Err(av_core::ManagerError::NotRunning(_))));
+}
+
+/// Responde qualquer pedido, com sessão.
+const ANSWERS: &str = r#"read prompt
+echo '{"type":"system","subtype":"init","session_id":"s","model":"fake"}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#;
+
+/// Espera a tarefa ficar na fila por este motivo.
+async fn wait_reason(mgr: &Manager, id: Uuid, reason: av_core::WaitReason) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while mgr.get_task(id).unwrap().waiting != Some(reason) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("não esperou por {reason:?}: {:?}", mgr.get_task(id).unwrap()));
+}
+
+#[tokio::test]
+async fn mensagem_numa_agendada_nao_espera_o_horario_dela() {
+    let mgr = manager(fake_claude(ANSWERS));
+    let start_at = Some(chrono::Utc::now() + chrono::Duration::hours(2));
+    // Começada antes da hora.
+    let early = mgr.submit(TaskSpec { start_at, ..spec() }).unwrap();
+    wait_reason(&mgr, early.id, av_core::WaitReason::Schedule).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    mgr.start_now(early.id).unwrap();
+    wait_terminal(&mgr, early.id).await;
+    mgr.send_message(early.id, "e agora?".into()).unwrap();
+    assert_eq!(wait_turns(&mgr, early.id, 2).await.status, TaskStatus::Completed);
+    // Cancelada antes da hora: a mensagem sai, e a repetição que o usuário cancelou não volta.
+    let daily = mgr.submit(TaskSpec { start_at, repeat_daily: true, ..spec() }).unwrap();
+    wait_reason(&mgr, daily.id, av_core::WaitReason::Schedule).await;
+    mgr.cancel(daily.id).unwrap();
+    wait_terminal(&mgr, daily.id).await;
+    mgr.send_message(daily.id, "faça outra coisa".into()).unwrap();
+    assert_eq!(wait_turns(&mgr, daily.id, 2).await.status, TaskStatus::Completed);
+    assert_eq!(mgr.list_tasks(10, None, &all()).unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_mesma_tarefa_diaria_em_duas_clis_repete_nas_duas() {
+    let bin = fake_claude(ANSWERS);
+    let bins = HashMap::from([(AgentKind::ClaudeCode, bin.clone()), (AgentKind::Codex, bin)]);
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), bins).unwrap();
+    let at = chrono::Utc::now() + chrono::Duration::milliseconds(300);
+    let agents = [AgentKind::ClaudeCode, AgentKind::Codex];
+    for agent in agents {
+        let task = mgr.submit(TaskSpec { agent, start_at: Some(at), repeat_daily: true, ..spec() }).unwrap();
+        wait_terminal(&mgr, task.id).await;
+    }
+    let mut next: Vec<AgentKind> =
+        mgr.list_tasks(10, None, &all()).unwrap().into_iter().filter(|t| t.spec.start_at.is_some_and(|s| s > at)).map(|t| t.spec.agent).collect();
+    next.sort();
+    assert_eq!(next, agents);
+}
+
+#[tokio::test]
+async fn a_repeticao_que_nao_pode_continuar_avisa_na_conversa() {
+    let mgr = manager(fake_claude(ANSWERS));
+    let at = chrono::Utc::now() + chrono::Duration::milliseconds(300);
+    let task = mgr.submit(TaskSpec { model: Some("m1".into()), start_at: Some(at), repeat_daily: true, ..spec() }).unwrap();
+    mgr.set_blocked_models(av_core::BlockedModels { models: [(AgentKind::ClaudeCode, vec!["m1".to_owned()])].into() }).unwrap();
+    assert_eq!(wait_terminal(&mgr, task.id).await.status, TaskStatus::Completed);
+    assert_eq!(mgr.list_tasks(10, None, &all()).unwrap().len(), 1);
+    let log = mgr.events(task.id, None).unwrap();
+    assert!(log.iter().any(|e| matches!(&e.kind, EventKind::Notice { text } if text.contains("m1") && text.contains("deixa de repetir"))), "{log:?}");
+}
+
+#[tokio::test]
+async fn pausar_segura_quem_ja_esperava_vaga_e_comecar_agora_ainda_fura() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = fake_claude(r#"while [ ! -f liberar ]; do sleep 0.02; done
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#);
+    let limits = av_core::Limits { max_running: Some(1), ..av_core::Limits::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, bin)]), limits).unwrap();
+    let project = mgr.add_project(dir.path().to_str().unwrap(), None).unwrap();
+    let submit = || mgr.submit(TaskSpec { cwd: project.path.clone(), ..spec() }).unwrap().id;
+    let first = submit();
+    let (second, third) = (submit(), submit());
+    wait_reason(&mgr, second, av_core::WaitReason::Slot).await;
+    wait_reason(&mgr, third, av_core::WaitReason::Slot).await;
+    mgr.set_project_paused(project.id, true).unwrap();
+    std::fs::write(dir.path().join("liberar"), "").unwrap();
+    wait_terminal(&mgr, first).await;
+    // A vaga abriu com o projeto pausado: ninguém começa.
+    wait_reason(&mgr, second, av_core::WaitReason::Paused).await;
+    wait_reason(&mgr, third, av_core::WaitReason::Paused).await;
+    mgr.start_now(third).unwrap();
+    assert_eq!(wait_terminal(&mgr, third).await.status, TaskStatus::Completed);
+    assert_eq!(mgr.get_task(second).unwrap().status, TaskStatus::Queued);
+    mgr.set_project_paused(project.id, false).unwrap();
+    assert_eq!(wait_terminal(&mgr, second).await.status, TaskStatus::Completed);
+}
+
+#[tokio::test]
+async fn quem_age_antes_da_tentativa_automatica_toma_o_lugar_dela() {
+    let bins = HashMap::from([(AgentKind::ClaudeCode, fake_claude("read prompt\nexit 1"))]);
+    let limits = av_core::Limits { retry_delay_secs: 1, ..av_core::Limits::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), bins, limits).unwrap();
+    let fail = async || {
+        let task = mgr.submit(TaskSpec { auto_retry: 1, ..spec() }).unwrap();
+        assert_eq!(wait_terminal(&mgr, task.id).await.status, TaskStatus::Failed);
+        task.id
+    };
+    let stopped = fail().await;
+    assert_eq!(mgr.cancel_all(None).unwrap(), 1, "a que ia sair de novo também para");
+    let closed = fail().await;
+    mgr.set_closed(closed, true).unwrap();
+    let resent = fail().await;
+    let again = mgr.retry(resent).unwrap().id;
+    let waited = fail().await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let tasks = mgr.list_tasks(50, None, &all()).unwrap();
+    let after = |id: Uuid| tasks.iter().filter(|t| t.retry_of == Some(id)).map(|t| t.id).collect::<Vec<_>>();
+    assert_eq!((after(stopped).len(), after(closed).len(), after(resent)), (0, 0, vec![again]));
+    assert_eq!(after(waited).len(), 1, "sem ninguém agir, a tentativa sai");
+}
+
+#[tokio::test]
+async fn a_encadeada_espera_a_tentativa_automatica_da_anterior() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = fake_claude(r#"read prompt
+[ -f falhou ] || { sleep 0.3; touch falhou; exit 1; }
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#);
+    let limits = av_core::Limits { retry_delay_secs: 1, ..av_core::Limits::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, bin)]), limits).unwrap();
+    let cwd = dir.path().display().to_string();
+    let first = mgr.submit(TaskSpec { cwd: cwd.clone(), auto_retry: 1, ..spec() }).unwrap();
+    let chained = mgr.submit(TaskSpec { cwd, after: Some(first.id), ..spec() }).unwrap();
+    assert_eq!(wait_terminal(&mgr, first.id).await.status, TaskStatus::Failed);
+    assert_eq!(wait_terminal(&mgr, chained.id).await.status, TaskStatus::Completed);
 }
 
 #[tokio::test]
@@ -5484,6 +5621,8 @@ async fn conversa_no_espaco_leva_as_outras_pastas_e_o_mapa_do_cadastro() {
     assert!(text.contains(&format!("- back: {}", back.path)), "{text}");
     assert!(text.contains("Contrato em docs/api.md"), "{text}");
     assert!(!text.contains(&fora.path), "{text}");
+    // O reenvio leva as mesmas pastas, e não as do cadastro (o outro espaço compartilha a de fora).
+    assert_eq!(m.retry(task.id).unwrap().spec.shared_dirs, vec![back.path.clone()]);
 }
 
 #[tokio::test]

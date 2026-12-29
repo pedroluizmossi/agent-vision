@@ -43,6 +43,21 @@ fn continuous(mgr: &Manager, project: Uuid) -> usize {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn desligar_vale_com_o_preset_da_politica_ja_apagado() {
+    let mgr = manager(Store::in_memory().unwrap());
+    let project = mgr.add_project(folder().to_str().unwrap(), None).unwrap().id;
+    let preset = mgr.create_preset(serde_json::from_value(serde_json::json!({ "name": "Meu", "agent": "claude_code" })).unwrap()).unwrap().id;
+    let with_preset = |mode| ContinuousPolicy { preset_id: Some(preset), ..policy(mode) };
+    mgr.set_continuous_policy(project, with_preset(ContinuousMode::Active), monday()).unwrap();
+    mgr.delete_preset(preset).unwrap();
+    // Ligado, o preset precisa existir.
+    let err = mgr.set_continuous_policy(project, with_preset(ContinuousMode::Simulate), monday()).unwrap_err();
+    assert!(matches!(err, av_core::ManagerError::PresetNotFound(_)), "{err}");
+    mgr.set_continuous_policy(project, with_preset(ContinuousMode::Off), monday()).unwrap();
+    assert_eq!(mgr.continuous_policy(project).unwrap().mode, ContinuousMode::Off);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn religar_depois_da_simulacao_nao_dispara_o_que_ja_tinha_sido_visto() {
     let mgr = manager(Store::in_memory().unwrap());
     let project = mgr.add_project(folder().to_str().unwrap(), None).unwrap().id;

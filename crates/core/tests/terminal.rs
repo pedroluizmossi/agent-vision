@@ -158,3 +158,27 @@ async fn daemon_que_cai_com_o_terminal_aberto_nao_vira_falha_nem_retoma_sozinho(
     assert!(!task.interrupted);
     assert_eq!(texts(&again, &task), ["terminal:true", "terminal:false"]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mensagem_que_esperava_o_terminal_sai_na_subida_seguinte() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("av.db");
+    let s = setup(AgentKind::ClaudeCode, Store::open(&db).unwrap()).await;
+    s.mgr.begin_terminal_turn(s.task.id).unwrap().expect("turno");
+    assert_eq!(s.mgr.queue_message(s.task.id, "depois".into(), Vec::new()).unwrap().queue.len(), 1);
+    let crashed = dir.path().join("depois.db");
+    for suffix in ["", "-wal"] {
+        std::fs::copy(format!("{}{suffix}", db.display()), format!("{}{suffix}", crashed.display())).unwrap();
+    }
+    let bins = HashMap::from([(AgentKind::ClaudeCode, av_fake_cli::program(&s.root.path().join("cli")))]);
+    let again = Manager::with_binaries(Store::open(&crashed).unwrap(), bins).unwrap();
+    again.resume_scheduled().unwrap();
+    for _ in 0..500 {
+        if again.get_task(s.task.id).unwrap().status.is_settled() { break }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let task = again.get_task(s.task.id).unwrap();
+    // A CLI falsa sai sem responder: o que conta é o turno ter aberto com a mensagem.
+    assert_eq!((task.turns, task.queue.len()), (3, 0));
+    assert_eq!(texts(&again, &task), ["terminal:true", "terminal:false", "u:depois"]);
+}

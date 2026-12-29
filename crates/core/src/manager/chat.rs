@@ -295,6 +295,13 @@ fn missing_ext(mime: &str, bytes: &[u8]) -> &'static str {
 /// [`MAX_FILE_NAME`] caracteres e sempre com extensão (`missing`, se faltar). Sem nome, `arquivo`.
 pub fn safe_file_name(name: Option<&str>, missing: &str) -> String {
     let base = name.unwrap_or_default().rsplit(['/', '\\']).next().unwrap_or_default();
+    // A extensão sai antes da limpeza: um nome só com letras de fora do ASCII some inteiro, e ela viraria o nome.
+    let (base, kept) = match base.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && (1..=10).contains(&ext.len()) && ext.bytes().all(|b| b.is_ascii_alphanumeric()) => {
+            (stem, Some(ext.to_ascii_lowercase()))
+        }
+        _ => (base, None),
+    };
     let mut clean: String = base
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '-' })
@@ -307,9 +314,13 @@ pub fn safe_file_name(name: Option<&str>, missing: &str) -> String {
     if clean.is_empty() {
         clean = "arquivo".into();
     }
-    let (stem, ext) = match clean.rsplit_once('.') {
-        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() && ext.len() <= 10 => (stem.to_owned(), ext.to_ascii_lowercase()),
-        _ => (clean, missing.to_owned()),
+    let (stem, ext) = if let Some(ext) = kept {
+        (clean, ext)
+    } else {
+        match clean.rsplit_once('.') {
+            Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() && ext.len() <= 10 => (stem.to_owned(), ext.to_ascii_lowercase()),
+            _ => (clean, missing.to_owned()),
+        }
     };
     let room = MAX_FILE_NAME.saturating_sub(ext.len() + 1).max(1);
     let stem: String = stem.chars().take(room).collect();
@@ -750,6 +761,7 @@ impl Manager {
     /// Tira uma mensagem da fila (ela não é enviada).
     pub fn unqueue_message(&self, id: Uuid, item: Uuid) -> Result<Task> {
         let _claim = self.inner.claims.lock(id);
+        self.forget_send_now(id, item);
         let (task, changed) = self
             .inner
             .store
@@ -920,8 +932,27 @@ impl Manager {
         }
         match self.send_locked(id, next.text.clone(), MessageOptions::from(&next), TurnOrigin::User) {
             Ok(_) => self.remove_queued(id, next.id),
-            Err(e) => tracing::warn!(task = %id, "a mensagem da fila não foi enviada: {e}"),
+            Err(e) => {
+                tracing::warn!(task = %id, "a mensagem da fila não foi enviada: {e}");
+                if let Err(e) = self.note_unsent(id, &e) {
+                    tracing::warn!(task = %id, "não deu para avisar na conversa: {e:#}");
+                }
+            }
         }
+    }
+
+    /// Diz na conversa por que a mensagem continua na fila, uma vez só. Com `claims` seguro e a tarefa sem turno.
+    fn note_unsent(&self, id: Uuid, why: &ManagerError) -> anyhow::Result<()> {
+        let store = &self.inner.store;
+        let kind = EventKind::Notice { text: format!("A mensagem da fila não foi enviada: {why}") };
+        let last = store.tail_events(id, 1)?.pop();
+        if last.as_ref().is_some_and(|e| e.kind == kind) {
+            return Ok(());
+        }
+        let event = TaskEvent { task_id: id, seq: last.map_or(0, |e| e.seq) + 1, ts: Utc::now(), kind };
+        store.append_event(&event)?;
+        self.publish(BusMessage::TaskEvent(event));
+        Ok(())
     }
 
     /// Dá um nome à tarefa (`None` ou vazio volta a usar a primeira linha do pedido).
@@ -991,6 +1022,30 @@ mod tests {
     }
 
     #[test]
+    fn mensagem_que_nao_sai_da_fila_diz_por_que_uma_vez_e_tirar_da_fila_esquece_o_enviar_agora() {
+        use crate::store::Store;
+        let bin = std::collections::HashMap::from([(crate::model::AgentKind::Codex, PathBuf::from("/nao/existe/codex"))]);
+        let mgr = Manager::with_limits(Store::in_memory().unwrap(), bin, Default::default()).unwrap();
+        let item = Uuid::new_v4();
+        let task: Task = serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(), "agent": "codex", "prompt": "p", "cwd": std::env::temp_dir(), "status": "completed",
+            "created_at": "2026-12-29T10:00:00Z", "started_at": null, "finished_at": null, "exit_code": null,
+            "session_id": "s", "cost_usd": null, "summary": null, "retry_of": null,
+            "queue": [{ "id": item, "text": "segue", "created_at": "2026-12-29T10:00:00Z" }],
+        }))
+        .unwrap();
+        mgr.inner.store.save_task(&task).unwrap();
+        mgr.deliver_queued(task.id);
+        mgr.deliver_queued(task.id);
+        let log = mgr.events(task.id, None).unwrap();
+        assert!(matches!(&log[..], [TaskEvent { kind: EventKind::Notice { text }, .. }] if text.contains("fila") && text.contains("codex")), "{log:?}");
+
+        mgr.inner.send_now.lock().unwrap().insert(task.id, item);
+        mgr.unqueue_message(task.id, item).unwrap();
+        assert_eq!(mgr.wants_send_now(task.id), None);
+    }
+
+    #[test]
     fn mensagem_da_fila_so_sai_depois_de_entregue() {
         use crate::store::Store;
         let mgr = Manager::with_limits(Store::in_memory().unwrap(), Default::default(), Default::default()).unwrap();
@@ -1019,6 +1074,10 @@ mod tests {
         assert_eq!(safe_file_name(Some(".env"), "txt"), "env.txt");
         assert_eq!(safe_file_name(None, "png"), "arquivo.png");
         assert_eq!(safe_file_name(Some("captura"), "jpg"), "captura.jpg");
+        // Um nome só com letras de fora do ASCII some, e a extensão fica.
+        assert_eq!(safe_file_name(Some("报告.xlsx"), "bin"), "arquivo.xlsx");
+        assert_eq!(safe_file_name(Some("é.CSV"), "txt"), "arquivo.csv");
+        assert_eq!(safe_file_name(Some("报告"), "bin"), "arquivo.bin");
         let long = safe_file_name(Some(&format!("{}.rs", "a".repeat(200))), "txt");
         assert!(long.len() <= MAX_FILE_NAME && long.ends_with(".rs"));
     }

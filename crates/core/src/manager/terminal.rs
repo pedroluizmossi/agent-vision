@@ -169,6 +169,7 @@ impl Manager {
         task.finished_at = None;
         task.exit_code = None;
         task.failure = None;
+        task.interrupted = false;
         task.waiting = None;
         // A pergunta era do turno anterior; este pode ser a resposta.
         task.asking = false;

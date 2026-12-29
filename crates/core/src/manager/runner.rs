@@ -481,7 +481,9 @@ impl Runner {
     async fn wait_turn(&mut self, cancel: &mut oneshot::Receiver<()>) -> Option<Option<tokio::sync::OwnedSemaphorePermit>> {
         let id = self.task.id;
         // Agendada: espera o horário (relendo o relógio a cada minuto, por causa de suspensões).
-        if let Some(at) = self.task.spec.start_at.filter(|at| *at > Utc::now()) {
+        // Só o primeiro turno: a mensagem mandada depois (começada antes da hora, ou cancelada) não espera.
+        let first = self.task.turns == 1;
+        if let Some(at) = self.task.spec.start_at.filter(|at| first && *at > Utc::now()) {
             self.set_waiting(Some(WaitReason::Schedule));
             loop {
                 let left = (at - Utc::now()).to_std().unwrap_or_default();
@@ -500,8 +502,11 @@ impl Runner {
         }
         // A repetição sai do primeiro turno também quando o horário já passou (escolhido no minuto atual,
         // ou o daemon estava fora na hora): senão a série acaba ali.
-        if self.task.spec.repeat_daily && self.task.spec.start_at.is_some() && self.task.started_at.is_none() {
-            off_runtime(|| self.mgr.schedule_next(&self.task));
+        if first && self.task.spec.repeat_daily && self.task.spec.start_at.is_some() && self.task.started_at.is_none()
+            && let Err(e) = off_runtime(|| self.mgr.schedule_next(&self.task))
+        {
+            tracing::warn!(task = %id, "não deu para agendar a próxima repetição: {e}");
+            self.emit(EventKind::Notice { text: format!("A próxima repetição não foi agendada, e a tarefa deixa de repetir: {e}") });
         }
         // Encadeada: espera a tarefa anterior terminar bem; se ela falhar, esta nem roda.
         // O turno que leva entregas ou avisos de espera continua um trabalho que já esperou tudo isso.
@@ -538,12 +543,16 @@ impl Runner {
         }
         let permit = loop {
             let permit = self.wait_slot(cancel).await?;
-            if !off_runtime(|| self.mgr.plan_paused(&self.task)) {
+            // A pausa pode ter chegado enquanto ela esperava a vaga.
+            if !self.held() {
+                self.mgr.inner.forced.lock().unwrap().remove(&id);
                 break permit;
             }
             drop(permit);
             if let Some(ticket) = &self.ticket { ticket.requeue(); }
         };
+        // A vaga é dela: o motivo da espera não fica na tela enquanto a CLI abre.
+        self.set_waiting(None);
         if let Err((status, reason)) = self.open_subtask().await {
             self.end_waiting(status, Some(reason));
             return None;
@@ -552,11 +561,10 @@ impl Runner {
     }
 
     async fn wait_slot(&mut self, cancel: &mut oneshot::Receiver<()>) -> Option<Option<tokio::sync::OwnedSemaphorePermit>> {
-        let id = self.task.id;
         // Projeto pausado: espera retomar (ou o cancelamento) antes de disputar a vaga.
         // Assina o barramento antes de olhar: uma retomada entre a leitura e a espera não se perde.
         let mut bus = self.mgr.subscribe();
-        if !self.forced() && off_runtime(|| self.mgr.paused_for(&self.task)) {
+        if self.held() {
             self.park(true);
             self.set_waiting(Some(WaitReason::Paused));
             loop {
@@ -569,7 +577,7 @@ impl Runner {
                         return None;
                     }
                 }
-                if self.forced() || !off_runtime(|| self.mgr.paused_for(&self.task)) {
+                if !self.held() {
                     break;
                 }
             }
@@ -651,7 +659,6 @@ impl Runner {
         if self.mgr.stopping() {
             return None;
         }
-        self.mgr.inner.forced.lock().unwrap().remove(&id);
         Some(permit)
     }
 
@@ -799,11 +806,13 @@ impl Runner {
         self.mgr.publish(BusMessage::TaskUpdated(self.task.clone()));
     }
 
-    /// Espera `dep` terminar bem. `Err` com o motivo se ela falhar, sumir ou esta for cancelada.
-    async fn wait_dependency(&self, dep: Uuid, cancel: &mut oneshot::Receiver<()>) -> std::result::Result<(), String> {
+    /// Espera `dep` terminar bem. `Err` com o motivo se ela falhar, sumir ou esta for cancelada. A que falha e ainda sai de
+    /// novo sozinha não acabou: a espera segue a tentativa.
+    async fn wait_dependency(&self, mut dep: Uuid, cancel: &mut oneshot::Receiver<()>) -> std::result::Result<(), String> {
         let mut bus = self.mgr.subscribe();
-        let short = &dep.simple().to_string()[..8];
+        let mut unreplaced = None;
         loop {
+            let short = dep.simple().to_string()[..8].to_owned();
             if self.forced() {
                 return Ok(());
             }
@@ -813,7 +822,17 @@ impl Runner {
                     TaskStatus::Review | TaskStatus::Completed if task.asking && task.closed_at.is_none() => {}
                     TaskStatus::Review | TaskStatus::Completed => return Ok(()),
                     TaskStatus::Failed | TaskStatus::Cancelled => {
-                        return Err(format!("não rodou: a tarefa anterior {short} não terminou com sucesso"));
+                        let retrying = self.mgr.inner.retrying.lock().unwrap().contains(&dep);
+                        if !retrying {
+                            if let Some(next) = off_runtime(|| self.mgr.retried_as(&task)) {
+                                dep = next;
+                                continue;
+                            }
+                            // O reenvio pedido à mão larga a marca antes de a tarefa nova existir: confere mais uma vez.
+                            if task.spec.auto_retry == 0 || unreplaced.replace(dep) == Some(dep) {
+                                return Err(format!("não rodou: a tarefa anterior {short} não terminou com sucesso"));
+                            }
+                        }
                     }
                     TaskStatus::Queued | TaskStatus::Running | TaskStatus::Waiting | TaskStatus::Blocked => {}
                 },
@@ -1155,6 +1174,8 @@ impl Runner {
         }
         // Um processo desta tarefa que ainda fecha (por ociosidade, por exemplo) sai antes de outro abrir na sessão.
         self.mgr.live_wait_closing(id).await;
+        // Antes de reservar o lugar, que só o `live_open` devolve: a conta que saiu da lista para aqui.
+        off_runtime(|| self.mgr.account_home(spec).map(drop)).map_err(|e| Some(e.to_string()))?;
         match self.mgr.live_reserve() {
             Reserve::Open => {}
             Reserve::Evict(old) => old.close(Close::Excess),
@@ -2043,6 +2064,11 @@ impl Runner {
         self.mgr.inner.forced.lock().unwrap().contains(&self.task.id)
     }
 
+    /// Uma pausa segura a tarefa. "Começar agora" fura a do projeto, e não a do plano.
+    fn held(&self) -> bool {
+        off_runtime(|| self.mgr.plan_paused(&self.task) || (!self.forced() && self.mgr.paused_for(&self.task)))
+    }
+
     fn set_waiting(&mut self, reason: Option<WaitReason>) {
         if self.task.waiting != reason {
             self.task.waiting = reason;
@@ -2070,6 +2096,8 @@ impl Runner {
 
     /// Fim do turno: grava o estado do trabalho, com o evento.
     fn finish(&mut self, status: TaskStatus) {
+        // "Começar agora" vale para este turno: o pedido que chegou com a CLI já abrindo não fura a pausa do seguinte.
+        self.mgr.inner.forced.lock().unwrap().remove(&self.task.id);
         let status = match self.before_fix.take() {
             Some(before) => self.end_fix(status, before),
             None => status,

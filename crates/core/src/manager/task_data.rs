@@ -177,6 +177,7 @@ impl Manager {
             }
         }
         let parent = doomed.last().and_then(|t| t.parent_id);
+        let mut deleted = Vec::with_capacity(doomed.len());
         for task in doomed {
             // Uma entrega pode ter aberto um turno entre a conferência e aqui.
             let _claim = self.inner.claims.lock(task.id);
@@ -195,6 +196,11 @@ impl Manager {
             }
             self.drop_attachments(task.id);
             self.publish(BusMessage::TaskDeleted(task.id));
+            deleted.push(task);
+        }
+        // Sem a trava das tarefas: o workflow pega a da execução, que vem antes.
+        for task in &deleted {
+            self.workflow_task_deleted(task);
         }
         if let Some(parent) = parent {
             self.deliver(parent);
@@ -238,8 +244,11 @@ impl Manager {
                     report.tasks += 1;
                     report.subtasks += below.len();
                 }
-                Err(ManagerError::Busy(_) | ManagerError::Conflict(_)) => report.skipped += 1,
-                Err(e) => return Err(e),
+                // Uma que não sai (worktree com arquivo de outro dono, revisor aberto) não segura as outras.
+                Err(e) => {
+                    tracing::warn!(task = %task.id, "a limpeza pulou a tarefa: {e}");
+                    report.skipped += 1;
+                }
             }
         }
         if !dry_run && let Err(e) = self.trim_changes() {

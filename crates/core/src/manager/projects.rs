@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::git::{self, TaskReview};
 use crate::integrations::Integrations;
 use crate::providers::{self, Capability, Providers};
-use crate::model::{BusMessage, EventKind, OpenWorktree, Project, Task, TaskEvent, TaskWorktree, WorktreeCheck, WorktreeReport, WorktreeState};
+use crate::model::{BusMessage, EventKind, OpenWorktree, Project, Task, TaskEvent, TaskStatus, TaskWorktree, WorktreeCheck, WorktreeReport, WorktreeState};
 
 use super::{Manager, ManagerError, ProjectRepoStatus, Result, blocking, blocking_op};
 use crate::paths::expand_home;
@@ -307,6 +307,16 @@ impl Manager {
             ));
         }
         self.check_no_step(id)?;
+        // Quem trabalha nesta pasta sem ser o dono: um ramo da conversa, uma subtarefa que o usuário retomou.
+        for status in [TaskStatus::Queued, TaskStatus::Running] {
+            let active = self.inner.store.tasks_with_status(status)?;
+            if let Some(other) = active.iter().find(|t| t.id != id && crate::paths::is_within(t.run_dir(), &claimed.1.path)) {
+                return Err(ManagerError::Invalid(format!(
+                    "a tarefa {} ainda trabalha nesta worktree; espere ela parar ou cancele-a antes de mesclar ou descartar",
+                    &other.id.simple().to_string()[..8]
+                )));
+            }
+        }
         // A worktree vai embora: os processos vivos que rodam nela (ADR 0028) fecham antes, o da tarefa e os de quem a
         // revisou.
         self.close_live(id, super::live::Close::Worktree);
@@ -511,7 +521,8 @@ impl Manager {
             project.instructions = text.trim().to_owned();
         }
         if let Some(defaults) = defaults {
-            if let Some(id) = defaults.preset_id
+            // O que já estava gravado passa: um preset apagado não impede de mudar o resto.
+            if let Some(id) = defaults.preset_id.filter(|id| project.defaults.preset_id != Some(*id))
                 && !self.presets()?.iter().any(|p| p.id == id)
             {
                 return Err(ManagerError::PresetNotFound(id));

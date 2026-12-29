@@ -228,7 +228,7 @@ quando há espaço (Automático) ou desliga.
 - Um [subagente da CLI](#subagentes-da-cli) é uma linha que abre a conversa dele. Uma saída cortada (`AV_TOOL_OUTPUT_CHARS`) diz o
   tamanho que tinha, e um turno que parou antes de acabar diz por quê.
 - Depois de um turno que falhou ou foi cancelado, **Repetir a última mensagem** manda o último pedido de
-  novo, com os anexos.
+  novo, com os anexos e com o modelo, o esforço e a autonomia que você tiver escolhido para o próximo envio.
 - Se o envio for recusado (por exemplo, worktree encerrada), o texto continua no campo.
 - O rascunho fica guardado por tarefa: o texto, mesmo ao fechar o app; os anexos, as referências do `@` e a
   escolha de modelo, esforço e autonomia, ao trocar de aba e voltar, enquanto o app estiver aberto.
@@ -281,7 +281,8 @@ desfazê-los também. A opção começa desmarcada. Se você marcar:
 para o trabalho, não muda nada e não entra no histórico: a resposta só existe no diálogo.
 
 **Ramificar a conversa**, no menu **Mais**, abre outra conversa que sabe tudo até ali, com a mensagem que você escrever. A
-original fica como está. As duas usam a mesma pasta, então o que uma muda a outra vê.
+original fica como está. As duas usam a mesma pasta, então o que uma muda a outra vê. Com o ramo trabalhando na worktree da
+original, ela não pode ser mesclada nem descartada até ele parar.
 
 ## Perguntas do agent
 

@@ -103,11 +103,13 @@ impl ContinuousPolicy {
         Ok(())
     }
 
-    /// Se `now`, na hora local, está dentro dos dias e do horário autorizados. A janela pode virar a meia-noite.
+    /// Se `now`, na hora local, está dentro dos dias e do horário autorizados. A janela pode virar a meia-noite, e a madrugada
+    /// é do dia em que ela abriu.
     pub fn open_at(&self, now: NaiveDateTime) -> bool {
-        let day = u8::try_from(now.weekday().num_days_from_monday()).unwrap_or(0);
-        if !self.days.is_empty() && !self.days.contains(&day) { return false; }
         let hour = u8::try_from(now.hour()).unwrap_or(0);
+        let today = u8::try_from(now.weekday().num_days_from_monday()).unwrap_or(0);
+        let day = if self.from_hour > self.to_hour && hour < self.to_hour { (today + 6) % 7 } else { today };
+        if !self.days.is_empty() && !self.days.contains(&day) { return false; }
         match self.from_hour.cmp(&self.to_hour) {
             std::cmp::Ordering::Equal => true,
             std::cmp::Ordering::Less => hour >= self.from_hour && hour < self.to_hour,
@@ -305,6 +307,10 @@ mod tests {
         p = ContinuousPolicy { from_hour: 9, to_hour: 18, days: vec![0, 1], ..Default::default() };
         assert!(p.open_at(at(0, 9)) && !p.open_at(at(0, 18)) && !p.open_at(at(2, 10)));
         assert!(ContinuousPolicy::default().open_at(at(6, 3)), "sem janela vale sempre");
+        // De segunda a sexta, das 22h às 6h: a madrugada é da noite em que a janela abriu.
+        p = ContinuousPolicy { from_hour: 22, to_hour: 6, days: vec![0, 1, 2, 3, 4], ..Default::default() };
+        assert!(p.open_at(at(4, 23)) && p.open_at(at(5, 2)), "a noite de sexta vai até sábado cedo");
+        assert!(!p.open_at(at(0, 2)) && !p.open_at(at(5, 23)), "a noite de domingo não foi marcada");
     }
 
     #[test]

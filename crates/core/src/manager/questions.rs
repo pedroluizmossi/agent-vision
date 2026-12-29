@@ -177,6 +177,7 @@ impl Manager {
         let wanted = |q: &AgentQuestion| number.is_none_or(|n| n == q.number);
         let read: Vec<Uuid> = task.questions.iter().filter(|q| wanted(q) && unread(&task, q)).filter_map(|q| q.message).collect();
         if !read.is_empty() {
+            read.iter().for_each(|item| self.forget_send_now(id, *item));
             task = self.change_questions(id, |task| task.queue.retain(|q| !read.contains(&q.id)))?;
         }
         Ok(task.questions.into_iter().filter(wanted).collect())

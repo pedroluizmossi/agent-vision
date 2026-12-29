@@ -33,7 +33,7 @@ impl Manager {
         }
         // `av run <agent|preset>` e a ferramenta `delegate` distinguem os dois pelo nome.
         if name.parse::<AgentKind>().is_ok() {
-            return invalid("o nome do preset não pode ser o de um agent (claude, codex, omp)");
+            return invalid(&format!("o nome do preset não pode ser o de um agent ({})", AgentKind::ALL.map(AgentKind::binary).join(", ")));
         }
         let text = |value: Option<String>| value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
         let effort = text(input.effort);
@@ -255,8 +255,8 @@ impl Manager {
         self.give_builtin_presets_art()
     }
 
-    /// Apaga o preset e o tira da lista de quem podia delegar para ele. As tarefas já criadas
-    /// a partir dele não mudam.
+    /// Apaga o preset e o tira da lista de quem podia delegar para ele e dos padrões dos projetos e espaços. As tarefas já
+    /// criadas a partir dele não mudam.
     pub fn delete_preset(&self, id: Uuid) -> Result<()> {
         if !self.inner.store.delete_preset(id)? {
             return Err(ManagerError::PresetNotFound(id));
@@ -267,9 +267,30 @@ impl Manager {
                 self.inner.store.save_preset(&other)?;
             }
         }
+        self.drop_from_defaults(id)?;
         self.drop_from_bots(Some(id), None);
         self.drop_from_schedules(super::schedules::DeletedTarget::Preset(id));
         self.publish(BusMessage::PresetsChanged);
+        Ok(())
+    }
+
+    /// Os projetos e espaços que usavam o preset apagado como padrão ficam sem nenhum.
+    fn drop_from_defaults(&self, id: Uuid) -> Result<()> {
+        let store = &self.inner.store;
+        let mut changed = false;
+        for mut project in store.list_projects()?.into_iter().filter(|p| p.defaults.preset_id == Some(id)) {
+            project.defaults.preset_id = None;
+            store.update_project(&project)?;
+            changed = true;
+        }
+        for mut space in store.workspaces()?.into_iter().filter(|w| w.defaults.preset_id == Some(id)) {
+            space.defaults.preset_id = None;
+            // Outra gravação passou na frente: o id que sobrar não impede salvar o espaço de novo.
+            changed |= store.save_workspace(&space, false)?;
+        }
+        if changed {
+            self.publish(BusMessage::ProjectsChanged);
+        }
         Ok(())
     }
 

@@ -302,7 +302,8 @@ impl Manager {
     pub fn set_continuous_policy(&self, project: Uuid, mut policy: ContinuousPolicy, local: NaiveDateTime) -> Result<ContinuousState> {
         self.project(project)?;
         policy.validate(self.continuous_cap()).map_err(|e| invalid(&e))?;
-        if let Some(id) = policy.preset_id && !self.presets()?.iter().any(|p| p.id == id) {
+        // Desligar vale sempre, também com o preset da política já apagado.
+        if let Some(id) = policy.preset_id.filter(|_| policy.mode != ContinuousMode::Off) && !self.presets()?.iter().any(|p| p.id == id) {
             return Err(ManagerError::PresetNotFound(id));
         }
         let _claim = self.inner.claims.lock(project);

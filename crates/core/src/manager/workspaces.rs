@@ -7,6 +7,9 @@ use crate::{BusMessage, Project, Task, TaskSpec, Workspace, WorkspaceChatInput, 
 use std::path::Path;
 use uuid::Uuid;
 
+/// Na conversa aberta num espaço, o id dele.
+pub(super) const SPACE_META: &str = "workspace.id";
+
 /// Um projeto no mapa do espaço que vai ao agent.
 #[derive(Debug, Clone, PartialEq)]
 struct MapEntry {
@@ -64,12 +67,14 @@ impl Manager {
                 "configuração de espaço inválida".into(),
             ));
         }
-        if let Some(p) = w.defaults.preset_id
+        let before = id.map(|id| self.workspaces().map(|all| all.into_iter().find(|x| x.id == id))).transpose()?.flatten();
+        // O que já estava gravado passa: um preset apagado não impede de mudar o resto.
+        let saved = before.as_ref().and_then(|b| b.defaults.preset_id);
+        if let Some(p) = w.defaults.preset_id.filter(|p| saved != Some(*p))
             && !self.presets()?.iter().any(|x| x.id == p)
         {
             return Err(ManagerError::PresetNotFound(p));
         }
-        let before = id.map(|id| self.workspaces().map(|all| all.into_iter().find(|x| x.id == id))).transpose()?.flatten();
         if before.is_none_or(|b| b.defaults.account != w.defaults.account) {
             self.check_account(w.defaults.account.as_deref())?;
         }
@@ -148,6 +153,16 @@ impl Manager {
         Ok(dirs)
     }
 
+    /// As pastas do reenvio e do ramo de uma conversa aberta num espaço: as que a original recebeu, enquanto forem de projetos
+    /// dele. `None`: não é uma, ou o espaço não existe mais, e vale o cadastro. Só da tarefa gravada, nunca do pedido.
+    pub(super) fn space_dirs(&self, original: &Task) -> Result<Option<Vec<String>>> {
+        let Some(id) = original.meta.get(SPACE_META).and_then(|id| id.parse::<Uuid>().ok()) else { return Ok(None) };
+        let Some(space) = self.workspaces()?.into_iter().find(|w| w.id == id) else { return Ok(None) };
+        let members = workspace_members(&space, self.projects()?);
+        let dirs = original.spec.shared_dirs.iter().filter(|dir| members.iter().any(|p| p.path == **dir) && available(dir));
+        Ok(Some(dirs.cloned().collect()))
+    }
+
     /// Abre uma conversa no espaço (ADR 0056). `input.cwd` precisa ser a pasta de um projeto do espaço; as outras
     /// entram como pastas extras, com a autonomia escolhida, e o mapa do espaço vai nas instruções.
     pub fn open_workspace_chat(&self, id: Uuid, input: WorkspaceChatInput) -> Result<Task> {
@@ -183,7 +198,7 @@ impl Manager {
         }))
         .map_err(anyhow::Error::from)?;
         let options = SubmitOptions {
-            meta: [("workspace.id".to_owned(), id.to_string())].into(),
+            meta: [(SPACE_META.to_owned(), id.to_string())].into(),
             attachments: input.attachments,
             ..SubmitOptions::default()
         };
@@ -206,6 +221,37 @@ mod tests {
 
     fn entry(name: &str, path: &str, branch: Option<&str>, here: bool) -> MapEntry {
         MapEntry { name: name.into(), path: path.into(), branch: branch.map(Into::into), here }
+    }
+
+    #[test]
+    fn preset_apagado_sai_dos_padroes_e_o_que_sobrou_nao_impede_salvar() {
+        use crate::model::ProjectDefaults;
+        let dir = tempfile::tempdir().unwrap();
+        let mgr = Manager::with_binaries(crate::Store::in_memory().unwrap(), Default::default()).unwrap();
+        let project = mgr.add_project(&dir.path().display().to_string(), Some("app".into())).unwrap();
+        let preset = mgr.create_preset(serde_json::from_value(serde_json::json!({ "name": "Meu", "agent": "codex" })).unwrap()).unwrap().id;
+        let with = |id: Uuid| ProjectDefaults { preset_id: Some(id), ..Default::default() };
+        mgr.update_project(project.id, None, None, Some(with(preset))).unwrap();
+        let space = Workspace { name: "loja".into(), projects: vec![project.id], defaults: with(preset), ..Workspace::default() };
+        let space = mgr.save_workspace(None, space).unwrap();
+        mgr.delete_preset(preset).unwrap();
+        let mut project = mgr.project(project.id).unwrap();
+        let mut space = mgr.workspaces().unwrap().into_iter().find(|w| w.id == space.id).unwrap();
+        assert_eq!((project.defaults.preset_id, space.defaults.preset_id), (None, None));
+
+        // Um banco de antes desta limpeza ainda tem o id: salvar o resto passa, e outro id que não existe segue recusado.
+        project.defaults = with(preset);
+        mgr.inner.store.update_project(&project).unwrap();
+        space.defaults = with(preset);
+        assert!(mgr.inner.store.save_workspace(&space, false).unwrap());
+        mgr.update_project(project.id, Some("novo".into()), None, Some(with(preset))).unwrap();
+        assert!(matches!(mgr.update_project(project.id, None, None, Some(with(Uuid::new_v4()))), Err(ManagerError::PresetNotFound(_))));
+        let mut space = mgr.workspaces().unwrap().into_iter().find(|w| w.id == space.id).unwrap();
+        space.name = "vitrine".into();
+        let mut space = mgr.save_workspace(Some(space.id), space).unwrap();
+        assert_eq!(space.name, "vitrine");
+        space.defaults = with(Uuid::new_v4());
+        assert!(matches!(mgr.save_workspace(Some(space.id), space), Err(ManagerError::PresetNotFound(_))));
     }
 
     #[test]

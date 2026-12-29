@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::Utc;
+use rusqlite::OptionalExtension;
 use uuid::Uuid;
 
 use crate::adapters::{self, Turn};
@@ -17,24 +18,25 @@ use super::{Manager, ManagerError, Result, RESUME_MESSAGE, SubmitOptions};
 use crate::paths::expand_home;
 
 impl Manager {
-    /// Agenda a próxima ocorrência de uma tarefa que repete todo dia.
-    pub(super) fn schedule_next(&self, task: &Task) {
+    /// Agenda a próxima ocorrência de uma tarefa que repete todo dia. `Err`: a repetição acaba aqui, com o motivo.
+    pub(super) fn schedule_next(&self, task: &Task) -> Result<()> {
         let mut spec = task.spec.clone();
-        let Some(mut at) = spec.start_at else { return };
-        let now = Utc::now();
-        // Pelo menos um dia: "começar agora" antes do horário já é a ocorrência de hoje.
-        at += chrono::Duration::days(1);
-        while at <= now {
-            at += chrono::Duration::days(1);
-        }
-        // Um reinício entre o agendamento e a abertura da CLI passa por aqui de novo: não repete a próxima.
-        let queued = self.inner.store.tasks_with_status(TaskStatus::Queued).unwrap_or_default();
-        if queued.iter().any(|t| t.spec.start_at == Some(at) && t.spec.repeat_daily && t.spec.prompt == spec.prompt && t.spec.cwd == spec.cwd) {
-            return;
-        }
+        let Some(at) = spec.start_at else { return Ok(()) };
+        let at = crate::schedules::next_day(at, Utc::now(), &chrono::Local);
         spec.start_at = Some(at);
         if let Err(e) = self.renew_spec(&mut spec) {
             tracing::warn!(task = %task.id, "não deu para conferir a próxima repetição: {e}");
+        }
+        // Um reinício entre o agendamento e a abertura da CLI passa por aqui de novo: não repete a próxima. O mesmo pedido em
+        // outra CLI (a comparação) é outra repetição.
+        let account = |s: &TaskSpec| s.account.clone().or_else(|| self.default_account(s.agent));
+        let same = |s: &TaskSpec| {
+            s.repeat_daily && s.start_at == Some(at) && s.prompt == spec.prompt && s.cwd == spec.cwd && s.agent == spec.agent
+                && s.preset_id == spec.preset_id && s.model == spec.model && s.effort == spec.effort && account(s) == account(&spec)
+        };
+        let queued = self.inner.store.tasks_with_status(TaskStatus::Queued).unwrap_or_default();
+        if queued.iter().any(|t| same(&t.spec)) {
+            return Ok(());
         }
         // Sem os anexos, a repetição ainda vale: o pedido é o mesmo.
         let attachments = self.copy_first_attachments(task.id).unwrap_or_else(|e| {
@@ -42,9 +44,7 @@ impl Manager {
             Vec::new()
         });
         let options = SubmitOptions { attachments, settled: true, ..Default::default() };
-        if let Err(e) = self.submit_inner_with(spec, None, None, None, options) {
-            tracing::warn!(task = %task.id, "não deu para agendar a próxima repetição: {e}");
-        }
+        self.submit_inner_with(spec, None, None, None, options).map(drop)
     }
 
     /// Com `AV_RESUME_INTERRUPTED`, continua pela sessão da CLI as tarefas do usuário que o
@@ -66,7 +66,8 @@ impl Manager {
         resumed
     }
 
-    /// Religa as tarefas agendadas e as subtarefas que esperavam na fila quando o daemon parou, na mesma ordem.
+    /// Religa as tarefas agendadas e as subtarefas que esperavam na fila quando o daemon parou, na mesma ordem, e manda a
+    /// mensagem que esperava o fim de um turno que a queda só fechou (o do terminal, a correção de um painel).
     pub fn resume_scheduled(&self) -> Result<usize> {
         let mut resumed = 0;
         let mut waiting = self.inner.store.tasks_with_status(TaskStatus::Queued)?;
@@ -90,6 +91,10 @@ impl Manager {
                 continue;
             }
             resumed += 1;
+        }
+        let stranded = std::mem::take(&mut *self.inner.stranded.lock().unwrap());
+        for id in stranded {
+            self.deliver_queued(id);
         }
         Ok(resumed)
     }
@@ -144,12 +149,14 @@ impl Manager {
 
     /// Reenvia uma tarefa com a mesma especificação, como uma nova tarefa.
     pub fn retry(&self, id: Uuid) -> Result<Task> {
-        self.retry_inner(id, false, BTreeMap::new(), None, false)
+        self.retry_with(id, BTreeMap::new())
     }
 
     /// Como [`Manager::retry`], acrescentando `extra` ao `meta` copiado da original (o daemon marca ali
     /// o reenvio pedido por um plugin).
     pub fn retry_with(&self, id: Uuid, extra: BTreeMap<String, String>) -> Result<Task> {
+        // O reenvio pedido toma o lugar do automático que ainda ia sair.
+        self.inner.retrying.lock().unwrap().remove(&id);
         self.retry_inner(id, false, extra, None, false)
     }
 
@@ -177,6 +184,7 @@ impl Manager {
         if automatic {
             original.spec.auto_retry = original.spec.auto_retry.saturating_sub(1);
         }
+        let shared_dirs = self.space_dirs(&original)?;
         self.renew_spec(&mut original.spec)?;
         // O reenvio de uma subtarefa continua no mesmo lugar da árvore.
         let parent = original.parent_id.and_then(|p| self.inner.store.get_task(p).ok().flatten());
@@ -196,7 +204,7 @@ impl Manager {
         }
         crate::model::validate_meta(&meta).map_err(ManagerError::Invalid)?;
         let attachments = self.copy_first_attachments(id)?;
-        let options = SubmitOptions { meta, attachments, invoked, settled: true, ..Default::default() };
+        let options = SubmitOptions { meta, attachments, invoked, shared_dirs, settled: true, ..Default::default() };
         self.submit_inner_with(original.spec, Some(id), parent.as_ref(), None, options)
     }
 
@@ -315,7 +323,8 @@ impl Manager {
         Ok(())
     }
 
-    /// Agenda o reenvio automático depois da espera configurada.
+    /// Agenda o reenvio automático depois da espera configurada. Quem age antes (reenvia, manda mensagem, encerra ou para
+    /// tudo) passa na frente, e ele não sai.
     pub(super) fn schedule_auto_retry(&self, task: &Task) {
         // A cadeia de `retry_of`, da tarefa que falhou para trás, com as tentativas de cada uma.
         let store = &self.inner.store;
@@ -330,14 +339,31 @@ impl Manager {
         tokio::spawn(async move {
             tokio::time::sleep(delay).await;
             let retry = move || {
+                let wanted = mgr.inner.retrying.lock().unwrap().contains(&id);
+                let untouched = |t: Task| t.status == TaskStatus::Failed && t.turns == 1 && t.closed_at.is_none();
+                if !wanted || !mgr.get_task(id).is_ok_and(untouched) {
+                    mgr.retry_settled(id, None);
+                    return Ok(None);
+                }
                 let retried = mgr.retry_inner(id, true, BTreeMap::new(), None, false);
                 mgr.retry_settled(id, retried.as_ref().ok().map(|t| t.id));
-                retried
+                retried.map(Some)
             };
             if let Err(e) = super::blocking_op(retry).await {
                 tracing::warn!(task = %id, "a tentativa automática não começou: {e}");
             }
         });
+    }
+
+    /// O reenvio que tomou o lugar de uma tarefa que falhou com tentativas automáticas sobrando.
+    pub(super) fn retried_as(&self, failed: &Task) -> Option<Uuid> {
+        if failed.status != TaskStatus::Failed || failed.spec.auto_retry == 0 || failed.turns != 1 {
+            return None;
+        }
+        // A mesma expressão do índice `tasks_retry`.
+        const NEWEST: &str = "SELECT id FROM tasks WHERE json_extract(data, '$.retry_of') = ?1 ORDER BY created_at DESC LIMIT 1";
+        let found = self.inner.store.read_work(|conn| Ok(conn.query_row(NEWEST, [failed.id.to_string()], |r| r.get::<_, String>(0)).optional()?));
+        found.ok().flatten()?.parse().ok()
     }
 
     /// Continua a conversa de uma tarefa parada, retomando a sessão da CLI.
@@ -372,12 +398,22 @@ impl Manager {
                 targets.extend(with_descendants(&tree, top));
             }
         }
+        // As que falharam e ainda iam sair de novo sozinhas também param.
+        let retrying: Vec<Uuid> = self.inner.retrying.lock().unwrap().iter().copied().collect();
+        let mut pending = std::collections::HashSet::new();
+        for id in retrying {
+            if let Some(task) = self.inner.store.get_task(id)?.filter(|t| inside(t.origin()))
+                && self.inner.retrying.lock().unwrap().remove(&id)
+            {
+                pending.insert(task.root());
+            }
+        }
         // Antes de parar os alvos: o fim deles acordaria quem os acompanha.
         self.drop_watches_of(|t| inside(t.origin()))?;
         // Todas as árvores numa passada: a vaga que uma solta não abre a fila de outra.
         let stopped = self.cancel_targets(&targets, CancelledBy::User)?;
-        let trees: std::collections::HashSet<Uuid> = targets.iter().filter(|t| stopped.contains(&t.id)).map(Task::root).collect();
-        Ok(trees.len())
+        pending.extend(targets.iter().filter(|t| stopped.contains(&t.id)).map(Task::root));
+        Ok(pending.len())
     }
 
     /// Faz uma tarefa na fila começar já: ignora o horário, a tarefa anterior, a pausa do projeto e a
@@ -682,6 +718,9 @@ impl Manager {
             Some((project, work))
         } else { None };
         let mut spec = self.prepare_spec(spec, workspace, parent, options.settled)?;
+        if let Some(dirs) = &options.shared_dirs {
+            spec.shared_dirs.clone_from(dirs);
+        }
         // A conversa do assistente roda com a autonomia do nível dela (ADR 0039), venha o que vier do cliente.
         if let Some(autonomy) = self.assistant_spec_autonomy(&options.meta, parent)? {
             spec.autonomy = autonomy;

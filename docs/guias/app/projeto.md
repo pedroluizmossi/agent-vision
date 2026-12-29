@@ -116,11 +116,12 @@ tarefas que já existem.
 
 ## Pausar, Parar tudo e outras ações
 
-- **Pausar** segura as tarefas novas daquele projeto na fila (o cartão diz "o projeto está pausado")
+- **Pausar** segura as tarefas daquele projeto que ainda não começaram na fila (o cartão diz "o projeto está pausado")
   até você **Retomar**. As que já rodam seguem até o fim, e subtarefas delegadas por agents não param.
   **Começar agora**, na tela de uma tarefa pausada, roda-a mesmo assim (ver
   [Tela da tarefa](tarefa.md#começar-agora)).
-- **Parar tudo** cancela de uma vez as tarefas rodando ou na fila daquele projeto (com as subtarefas).
+- **Parar tudo** cancela de uma vez as tarefas rodando ou na fila daquele projeto (com as subtarefas), e as
+  tentativas automáticas que ainda iam sair.
   Na paleta de comandos, **Parar todas as tarefas** faz o mesmo para todos os projetos. Os dois pedem
   confirmação, e as worktrees ficam para revisar.
 - **Exportar tarefas (CSV)** baixa as tarefas e os chats do projeto numa planilha (id, data, estado, agent,

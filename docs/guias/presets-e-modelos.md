@@ -62,7 +62,7 @@ fica quando você edita ou renomeia o preset, e uma cópia feita com **Duplicar*
 
 - **A tarefa copia o preset no envio.** Ela leva do preset o nome (como função), as instruções, a lista
   de para quem pode delegar, as conexões e as skills. Editar ou apagar o preset depois não muda as tarefas já
-  criadas.
+  criadas. O preset apagado sai dos padrões dos projetos e espaços que o usavam.
 - **Instruções do projeto** (na visão do projeto) entram junto com as do preset e também são copiadas no
   envio: editá-las não muda as tarefas que já existem.
 - As instruções vão como texto de sistema no Claude Code e no Oh My Pi. O Codex não tem opção para isso,
@@ -138,7 +138,8 @@ JSON (`agent-vision-config.json`) e importa um arquivo desses em outra máquina.
   outra máquina, as que não existem são criadas desligadas, para você revisar (ver
   [Kits](conexoes.md#kits)).
 - O arquivo também leva as instruções e os padrões de delegação de cada projeto,
-  pela pasta. Ao importar, valem para os projetos com a mesma pasta já cadastrados.
+  pela pasta. Ao importar, valem para os projetos com a mesma pasta já cadastrados. O que o arquivo traz vazio
+  não apaga as instruções nem os padrões de lá.
 - Vão junto as regras de etiqueta automática e os prompts favoritos: ao importar, juntam-se aos que já
   existem sem repetir, e a regra de um projeto que não está cadastrado vira aviso. Ficam no máximo 50
   regras e 50 favoritos (cada favorito com até 20.000 caracteres); o que passar vira aviso.

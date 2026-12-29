@@ -83,6 +83,10 @@ impl Manager {
             return;
         }
         let account = account.or_else(|| self.default_account(agent));
+        // O Claude Code pode mandar só a janela que bloqueou; as outras CLIs mandam todas.
+        if agent == AgentKind::ClaudeCode {
+            return self.merge_limits(agent, account, crate::session_stats::LimitReading { at: Utc::now(), limits, plan });
+        }
         self.store_limits(crate::model::AgentLimits { agent, account, limits, plan, updated_at: Utc::now() });
     }
 

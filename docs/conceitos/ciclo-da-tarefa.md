@@ -134,15 +134,18 @@ flowchart LR
 ```
 
 1. **Horário** (`start_at`): a tarefa agendada espera o horário relendo o relógio a cada minuto (por
-   causa de suspensões da máquina). Com **Repetir todo dia** (`repeat_daily`), ao começar ela já cria a
-   próxima para o mesmo horário do dia seguinte.
+   causa de suspensões da máquina). Vale só para o primeiro turno: uma mensagem mandada depois não espera. Com
+   **Repetir todo dia** (`repeat_daily`), ao começar ela já cria a próxima para o mesmo horário local do dia
+   seguinte. Se a próxima não pode ser criada (o modelo foi bloqueado, por exemplo), a repetição acaba e a
+   conversa diz por quê.
 2. **Dependência** (`after`): só começa quando a outra tarefa terminar bem (`review` ou
    `completed`). O daemon confere a
    cada aviso do barramento e a cada 2 s. Se a anterior falhar, for cancelada ou apagada, esta é
-   cancelada sem abrir a CLI, com o motivo no resumo. Se a anterior terminou com uma pergunta, ela não acabou: esta
+   cancelada sem abrir a CLI, com o motivo no resumo. Se a que falhou ainda tem uma
+   [tentativa automática](#tentativa-automática), esta espera por ela. Se a anterior terminou com uma pergunta, ela não acabou: esta
    espera a resposta e o turno seguinte, ou você encerrar a tarefa.
 3. **Pausa do projeto** (`Project.paused`): enquanto o projeto mais específico da pasta estiver pausado,
-   as tarefas novas do usuário esperam. Subtarefas ligadas a um item também esperam a retomada do projeto do item. As demais seguem normalmente.
+   as tarefas novas do usuário esperam, também as que já estavam na fila por uma vaga. Subtarefas ligadas a um item também esperam a retomada do projeto do item. As demais seguem normalmente.
 4. **Vaga** (`AV_MAX_RUNNING`): com o limite configurado, cada projeto (ou pasta fora de projetos) roda
    no máximo esse número de tarefas do usuário ao mesmo tempo; as outras esperam numa fila por ordem de
    envio. Subtarefas não entram na fila: o pai já ocupa a vaga.
@@ -239,6 +242,7 @@ subida do daemon não dispara a tentativa: ela falha fora do Runner, que é quem
 tentativa a menos. A espera é `AV_RETRY_DELAY` (padrão 10 s) multiplicado pelo número da tentativa:
 a primeira espera 1 × o atraso, a segunda 2 ×, a terceira 3 ×, qualquer que seja o total pedido. O número
 sai da cadeia de reenvios automáticos seguidos (`retry_of`); um reenvio manual recomeça a contagem.
+Quem age durante a espera passa na frente: reenviar, mandar uma mensagem, concluir ou **Parar tudo** cancela a tentativa.
 
 Um reenvio (automático ou não) limpa o horário, a repetição e a dependência, que já foram cumpridos na
 original; um reenvio de subtarefa continua no mesmo lugar da árvore; se o preset da original foi
@@ -254,7 +258,7 @@ mensagem no chat da tarefa). O daemon:
 2. volta a tarefa para `queued`, limpa resultado, código de saída e a marca de interrompida, e soma um
    em `turns`;
 3. abre a CLI de novo retomando a sessão (`--resume` no Claude Code e no Oh My Pi, `resume` no Codex),
-   com a mensagem como prompt. O turno refaz todas as esperas do começo: o horário já passou, a
+   com a mensagem como prompt. O turno refaz as esperas do começo, menos o horário: a
    dependência é conferida de novo (se a tarefa anterior foi apagada, a continuação é cancelada), e
    pausa e vaga valem como no envio.
 
@@ -278,7 +282,8 @@ A mensagem pode levar:
 em vez de recusar. No fim de um turno que acabou **bem** o daemon manda a primeira da fila (depois dos
 entregas de subtarefas, se houver), uma por turno. Turno que falha ou é cancelado segura a fila; uma
 mensagem enviada na hora destrava, e a fila volta a andar quando esse turno concluir. A mensagem da fila pode levar um
-esforço novo (`effort`), que passa a valer quando ela sai.
+esforço novo (`effort`), que passa a valer quando ela sai. Se ela não pode sair (a worktree foi mesclada, a CLI não
+está instalada), fica na fila, e a conversa mostra o motivo.
 
 Duas variações:
 
@@ -443,6 +448,7 @@ a [trava do banco](armazenamento.md#um-daemon-por-banco); um segundo daemon não
   de onde parou.
 - A exceção são as que **nunca abriram a CLI**: as agendadas voltam a esperar o horário, e as subtarefas e as
   tarefas dos terminais voltam à fila, na mesma ordem (`resume_scheduled`).
+- A que estava aberta no terminal volta a `completed`, e a mensagem que esperava ele fechar é enviada.
 - Com `AV_RESUME_INTERRUPTED` ligado, o daemon continua sozinho, uma vez, as tarefas **do usuário**
   interrompidas que têm sessão, mandando pela sessão a mensagem "A execução anterior foi interrompida
   (o orquestrador reiniciou). Continue de onde parou." As subtarefas ficam a cargo de quem as delegou.

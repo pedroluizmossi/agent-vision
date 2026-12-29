@@ -179,7 +179,8 @@ A política diz o que está autorizado:
 - **Fontes.** **Criadas aqui** são os itens feitos no agent-vision. Cada provedor de um item trazido de fora
   aparece na lista quando há um item dele no plano, e vem desmarcado.
 - **Dias e horário.** Na hora do computador. Início e fim iguais valem o dia inteiro, e a janela pode virar a
-  meia-noite.
+  meia-noite. A madrugada é do dia em que a janela abriu: de segunda a sexta, das 22h às 6h, a noite de sexta vai até
+  sábado às 6h, e a madrugada de segunda fica de fora. Pelo menos um dia fica marcado: para parar, use o modo **Desligado**.
 - **Teto por hora.** Quantas execuções o projeto abre por hora, até o teto do daemon
   ([`AV_BOT_RUNS_PER_HOUR`](../../referencia/ambiente.md)).
 

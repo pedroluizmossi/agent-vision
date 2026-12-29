@@ -90,7 +90,7 @@ pub struct PruneReport {
     pub tasks: usize,
     /// Subtarefas que foram junto.
     pub subtasks: usize,
-    /// Pularam por ainda ter subtarefa rodando.
+    /// Pularam porque não deu para apagar agora: subtarefa ou revisor rodando, worktree que não saiu.
     pub skipped: usize,
     pub dry_run: bool,
 }

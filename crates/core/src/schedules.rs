@@ -198,6 +198,18 @@ fn resolve<Tz: TimeZone>(tz: &Tz, local: NaiveDateTime) -> Option<DateTime<Utc>>
     None
 }
 
+/// O mesmo horário de `at`, na hora de `tz`, no primeiro dia seguinte que ainda não passou. Pelo menos um dia: "começar agora"
+/// antes do horário já é a ocorrência de hoje.
+pub(crate) fn next_day<Tz: TimeZone>(at: DateTime<Utc>, now: DateTime<Utc>, tz: &Tz) -> DateTime<Utc> {
+    let local = at.with_timezone(tz).naive_local();
+    let days = u64::try_from((now - at).num_days()).unwrap_or(0);
+    // A partir de um dia antes do que falta, porque a mudança de horário encurta ou alonga um dia.
+    (days.max(1)..=days + 2)
+        .filter_map(|day| resolve(tz, local.checked_add_days(Days::new(day))?))
+        .find(|next| *next > now)
+        .unwrap_or(at + Duration::days(1))
+}
+
 /// A primeira execução depois de `after` (estritamente), no fuso `tz`. `None`: não há (o `once` que passou) ou a
 /// recorrência não passaria por [`Recurrence::normalized`].
 pub fn next_after(r: &Recurrence, after: DateTime<Utc>, tz: &impl TimeZone) -> Option<DateTime<Utc>> {
@@ -393,6 +405,18 @@ mod tests {
         fn offset_from_utc_datetime(&self, utc: &NaiveDateTime) -> FixedOffset {
             Self::offset_at(utc)
         }
+    }
+
+    #[test]
+    fn a_tarefa_que_repete_guarda_a_hora_local_e_pula_os_dias_que_passaram() {
+        // 09:00 locais na véspera da mudança; no dia seguinte, 09:00 já é +02:00.
+        let start = utc("2026-03-28T08:00:00Z");
+        assert_eq!(next_day(start, start + Duration::seconds(1), &Verao), utc("2026-03-29T07:00:00Z"));
+        // Começada antes da hora, a próxima ainda é a de amanhã.
+        assert_eq!(next_day(start, start - Duration::hours(5), &Verao), utc("2026-03-29T07:00:00Z"));
+        // O computador ficou dias desligado, e acordou exatamente na hora.
+        assert_eq!(next_day(start, utc("2026-04-02T07:00:00Z"), &Verao), utc("2026-04-03T07:00:00Z"));
+        assert_eq!(next_day(start, utc("2026-04-02T06:59:00Z"), &Verao), utc("2026-04-02T07:00:00Z"));
     }
 
     #[test]

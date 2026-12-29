@@ -2389,7 +2389,7 @@ tasks: number,
  */
 subtasks: number, 
 /**
- * Pularam por ainda ter subtarefa rodando.
+ * Pularam porque não deu para apagar agora: subtarefa ou revisor rodando, worktree que não saiu.
  */
 skipped: number, dry_run: boolean, };
 

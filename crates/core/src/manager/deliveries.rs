@@ -783,6 +783,22 @@ mod tests {
         assert_eq!(mgr.send_message(task.id, "oi".into()).unwrap().turns, 2);
     }
 
+    #[tokio::test]
+    async fn worktree_com_outra_conversa_trabalhando_nela_nao_se_mescla() {
+        let mgr = manager();
+        let owner = with_worktree(&mgr);
+        // Um ramo da conversa: roda na pasta da worktree, sem ser o dono.
+        let mut branch = task(TaskStatus::Running, None);
+        branch.spec.cwd = "/nao/existe/wt/app".into();
+        mgr.inner.store.save_task(&branch).unwrap();
+        let refused = mgr.claim_worktree(owner.id).err().unwrap().to_string();
+        assert!(refused.contains(&branch.id.simple().to_string()[..8]), "{refused}");
+        assert!(!mgr.engaged(owner.id), "a recusa solta a worktree");
+        branch.status = TaskStatus::Completed;
+        mgr.inner.store.save_task_state(&mut branch).unwrap();
+        assert!(mgr.claim_worktree(owner.id).is_ok());
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn mescla_termina_e_libera_mesmo_se_quem_pediu_desistir_ou_o_git_falhar() {
         let mgr = manager();

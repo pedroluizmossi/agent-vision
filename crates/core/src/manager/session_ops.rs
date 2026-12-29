@@ -17,6 +17,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::live::{Close, LiveHandle};
+use super::workspaces::SPACE_META;
 use super::{Manager, ManagerError, Result, SubmitOptions};
 use crate::adapters::ops::{self, CodexSide, McpServer, Target};
 use crate::features::Feature;
@@ -351,6 +352,7 @@ impl Manager {
         // Antes de copiar a sessão na CLI: um pedido que não vale não deixa uma cópia para trás.
         let mut spec = task.spec.clone();
         off_runtime(|| self.renew_spec(&mut spec))?;
+        let shared_dirs = off_runtime(|| self.space_dirs(&task))?;
         let agent = task.spec.agent;
         let copies = agent != AgentKind::ClaudeCode;
         if copies {
@@ -384,8 +386,10 @@ impl Manager {
         (spec.review_of, spec.review_with, spec.source) = (None, None, None);
         spec.related.clear();
         spec.criteria.clear();
-        let meta = [(FORK_META.to_owned(), id.to_string())].into();
-        off_runtime(|| self.submit_inner_with(spec, None, None, Some(session), SubmitOptions { meta, fork: !copies, settled: true, ..Default::default() }))
+        let mut meta = std::collections::BTreeMap::from([(FORK_META.to_owned(), id.to_string())]);
+        meta.extend(task.meta.get_key_value(SPACE_META).map(|(key, space)| (key.clone(), space.clone())));
+        let options = SubmitOptions { meta, shared_dirs, fork: !copies, settled: true, ..Default::default() };
+        off_runtime(|| self.submit_inner_with(spec, None, None, Some(session), options))
     }
 
     async fn copy_session(&self, agent: AgentKind, handle: &LiveHandle) -> Result<String> {

@@ -34,9 +34,9 @@
 //!   revisão. Conta, modelo e esforço que ninguém pediu saem de `settle_choice` (`run_choice`, ADR 0065): quem monta um
 //!   `TaskSpec` deixa `None` e não repete a regra. `SubmitOptions::settled` é de quem reenvia uma spec já resolvida.
 //! - **Esperas antes de abrir a CLI**, nesta ordem, cada uma gravada em `Task.waiting` (`WaitReason`) e
-//!   limpa quando a CLI abre: horário (`start_at`, relendo o relógio a cada minuto; `repeat_daily` cria a
-//!   próxima com `schedule_next`), dependência (`after`: bus + checagem a cada 2 s; se a anterior falhar, a
-//!   tarefa é cancelada sem abrir a CLI), pausa do projeto (`Project.paused`; subtarefas sem item não param) e vaga
+//!   limpa quando ela sai da fila: horário (`start_at`, só no primeiro turno, relendo o relógio a cada minuto; `repeat_daily` cria a
+//!   próxima com `schedule_next`), dependência (`after`: bus + checagem a cada 2 s; se a anterior falhar, sem tentativa
+//!   automática por vir, a tarefa é cancelada sem abrir a CLI), pausa do projeto (`Project.paused`, conferida de novo com a vaga na mão; subtarefas sem item não param) e vaga
 //!   (`Limits.max_running`: um `Semaphore` FIFO por projeto em `slot_for`; subtarefas não entram na fila, o
 //!   pai ocupa a vaga). `start_now` marca a tarefa em `forced` e acorda o `Runner` (`force_wake`), que pula
 //!   todas.
@@ -365,6 +365,9 @@ struct Inner {
     slots: Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>,
     /// Tarefas do usuário que este reinício interrompeu e que podem continuar pela sessão.
     interrupted: Mutex<Vec<Uuid>>,
+    /// Tarefas concluídas nesta subida com mensagens na fila: nenhum fim de turno as mandaria
+    /// ([`Manager::resume_scheduled`]).
+    stranded: Mutex<Vec<Uuid>>,
     /// Mensagens do barramento que algum ouvinte perdeu por ficar para trás.
     bus_lagged: std::sync::atomic::AtomicU64,
     /// Linhas de log que nenhum parser reconheceu, por agent e origem, desde a subida.
@@ -668,6 +671,9 @@ pub struct SubmitOptions {
     pub settled: bool,
     /// Com uma sessão a retomar, continua uma cópia dela (`Manager::fork_task`).
     pub fork: bool,
+    /// As pastas extras, no lugar das que o cadastro daria: só do reenvio e do ramo de uma conversa no espaço, que levam as
+    /// da tarefa original (`Manager::space_dirs`), nunca as do pedido.
+    pub shared_dirs: Option<Vec<String>>,
 }
 
 /// Pedido de subtarefa feito por um agent. O que falta vem da tarefa que delega.
@@ -733,7 +739,7 @@ impl Manager {
         let providers = Arc::new(crate::providers::Providers::default());
         // Processos de uma execução anterior do daemon morreram com ele.
         store.reset_sending()?;
-        let mut interrupted = Vec::new();
+        let (mut interrupted, mut stranded) = (Vec::new(), Vec::new());
         for mut task in store.tasks_with_status(TaskStatus::Running)?
             .into_iter()
             .chain(store.tasks_with_status(TaskStatus::Queued)?)
@@ -754,6 +760,7 @@ impl Manager {
                 task.finished_at = Some(Utc::now());
                 task.waiting = None;
                 store.close_turn(&mut task, TaskStatus::Completed, None, None)?;
+                stranded.extend((!task.queue.is_empty()).then_some(task.id));
                 continue;
             }
             // Só a correção de um painel ficou pela metade: o trabalho já estava pronto, e o resultado continua gravado.
@@ -761,6 +768,7 @@ impl Manager {
                 task.finished_at = Some(Utc::now());
                 task.waiting = None;
                 store.close_turn(&mut task, TaskStatus::Completed, None, None)?;
+                stranded.extend((!task.queue.is_empty()).then_some(task.id));
                 continue;
             }
             let seq = store.last_seq(task.id)?;
@@ -838,6 +846,7 @@ impl Manager {
                 saving_limits: Mutex::default(),
                 slots: Mutex::new(HashMap::new()),
                 interrupted: Mutex::new(interrupted),
+                stranded: Mutex::new(stranded),
                 bus_lagged: Default::default(),
                 formats: Default::default(),
                 usage_limits: Mutex::new(usage_limits),

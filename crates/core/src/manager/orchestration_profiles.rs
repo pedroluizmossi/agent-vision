@@ -26,10 +26,21 @@ impl Manager {
         Ok(self.orchestration_profiles()?.into_iter().find(|p| p.id == id))
     }
 
-    /// Cria ou atualiza um perfil customizado de orquestração.
+    /// Cria (sem `id`) ou atualiza um perfil customizado de orquestração. O novo nunca substitui outro: se o id tirado do
+    /// nome já existe, ganha um número.
     pub fn save_orchestration_profile(&self, input: OrchestrationProfileInput) -> Result<OrchestrationProfile> {
-        let profile = orchestration_profiles::validate_input(input).map_err(ManagerError::Invalid)?;
+        let new = input.id.as_deref().is_none_or(|id| id.trim().is_empty());
+        let mut profile = orchestration_profiles::validate_input(input).map_err(ManagerError::Invalid)?;
         let mut custom: Vec<OrchestrationProfile> = self.load_setting(PROFILES_KEY)?;
+        if new {
+            // Com folga para o número: o id é cortado de novo quando o perfil volta para ser editado.
+            let base = profile.id[..profile.id.len().min(44)].trim_end_matches('-').to_owned();
+            let mut n = 1;
+            while custom.iter().any(|p| p.id == profile.id) {
+                n += 1;
+                profile.id = format!("{base}-{n}");
+            }
+        }
         if let Some(existing) = custom.iter_mut().find(|p| p.id == profile.id) {
             *existing = profile.clone();
         } else {
@@ -67,17 +78,15 @@ impl Manager {
         items_summary: &str,
         evidence_summary: &str,
     ) -> Result<Uuid> {
-        let branch = lead_task
-            .worktree
-            .as_ref()
-            .map(|w| w.branch.as_str())
-            .unwrap_or("main");
+        let branch = lead_task.worktree.as_ref().map(|w| w.branch.clone())
+            .or_else(|| crate::git::inspect(std::path::Path::new(lead_task.run_dir())).ok().flatten()?.branch)
+            .unwrap_or_else(|| "(sem branch)".into());
         match &stage.kind {
             StageKind::Bot { bot_id, prompt } => {
                 let text = orchestration_profiles::render_stage_prompt(
                     prompt.as_deref().unwrap_or_default(),
                     plan_title,
-                    branch,
+                    &branch,
                     items_summary,
                     evidence_summary,
                 );
@@ -99,7 +108,7 @@ impl Manager {
                 let text = orchestration_profiles::render_stage_prompt(
                     prompt,
                     plan_title,
-                    branch,
+                    &branch,
                     items_summary,
                     evidence_summary,
                 );
@@ -119,5 +128,28 @@ impl Manager {
             }
             _ => Err(ManagerError::Invalid("esta etapa não dispara uma execução avulsa".into())),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn perfil_novo_nunca_substitui_outro_de_nome_parecido() {
+        let mgr = Manager::new(crate::Store::in_memory().unwrap()).unwrap();
+        let input = |id: Option<&str>, name: &str| -> OrchestrationProfileInput {
+            serde_json::from_value(serde_json::json!({ "id": id, "name": name })).unwrap()
+        };
+        let ids: Vec<String> =
+            ["Rápido + PR", "Rápido, PR", "Релиз", "リリース"].iter().map(|name| mgr.save_orchestration_profile(input(None, name)).unwrap().id).collect();
+        assert_eq!(ids, ["r-pido-pr", "r-pido-pr-2", "perfil", "perfil-2"]);
+        // Com o id, é o mesmo perfil que muda.
+        mgr.save_orchestration_profile(input(Some("r-pido-pr-2"), "Outro nome")).unwrap();
+        let names: Vec<String> = mgr.orchestration_profiles().unwrap().into_iter().filter(|p| !p.builtin).map(|p| p.name).collect();
+        assert_eq!(names, ["Rápido + PR", "Outro nome", "Релиз", "リリース"]);
+        // O limite é de caracteres, não de bytes.
+        assert!(mgr.save_orchestration_profile(input(None, &"ã".repeat(80))).is_ok());
+        assert!(mgr.save_orchestration_profile(input(None, &"ã".repeat(81))).is_err());
     }
 }
