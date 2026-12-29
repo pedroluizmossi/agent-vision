@@ -223,6 +223,19 @@ test("a Início mostra só as janelas em alerta", async () => {
   expect(panel.getByRole("meter", { name: "5 horas" }).getAttribute("aria-valuenow")).toBe("85");
 });
 
+test("janela semanal de um modelo do Claude Code aparece traduzida", async () => {
+  vi.spyOn(api, "limits").mockResolvedValue([
+    {
+      agent: "claude_code",
+      updated_at: new Date().toISOString(),
+      limits: [{ window: "seven_day_overage_included", used_percent: 14, resets_at: inHours(120), status: "allowed" }],
+    },
+  ]);
+  renderApp("/usage");
+  const panel = within(await screen.findByRole("region", { name: "Limites do plano" }));
+  expect((await panel.findByRole("meter", { name: "Semanal (Fable)" })).getAttribute("aria-valuenow")).toBe("14");
+});
+
 test("janelas com grupo do Antigravity traduzem o sufixo na tela Uso", async () => {
   vi.spyOn(api, "limits").mockResolvedValue([
     {

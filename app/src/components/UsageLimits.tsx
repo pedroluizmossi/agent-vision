@@ -12,14 +12,18 @@ import { useNow } from "@/hooks/use-now";
 import i18n from "@/lib/i18n";
 import { BrandDot } from "./StatusBadge";
 
+/** Janelas com nome traduzido. As `seven_day_*` são as semanais de um modelo só, com o nome que o Claude Code envia. */
+const NAMED_WINDOWS = ["five_hour", "weekly", "seven_day_overage_included", "seven_day_opus", "seven_day_sonnet"] as const;
+const isNamed = (window: string): window is (typeof NAMED_WINDOWS)[number] => (NAMED_WINDOWS as readonly string[]).includes(window);
+
 /** Nome da janela ("5 h", "Semanal"); janelas com grupo ("Gemini Models · five_hour") traduzem o sufixo. */
 function windowLabel(window: string, t: TFunction): string {
-  if (window === "five_hour" || window === "weekly") return t(`limits.window.${window}`);
+  if (isNamed(window)) return t(`limits.window.${window}`);
   const sep = " · ";
   const idx = window.lastIndexOf(sep);
   if (idx > 0) {
     const base = window.slice(idx + sep.length);
-    if (base === "five_hour" || base === "weekly") {
+    if (isNamed(base)) {
       return `${window.slice(0, idx)}${sep}${t(`limits.window.${base}`)}`;
     }
   }
@@ -154,12 +158,12 @@ export function LimitWarning({ agent, account = null }: { agent: AgentKind; acco
   const alert = limitAlert(limits.data, agent, warn, now, account);
   if (!alert) return null;
   const limitName = (window: string) => {
-    if (window === "five_hour" || window === "weekly") return t(`limits.name.${window}`);
+    if (isNamed(window)) return t(`limits.name.${window}`);
     const sep = " · ";
     const idx = window.lastIndexOf(sep);
     if (idx > 0) {
       const base = window.slice(idx + sep.length);
-      if (base === "five_hour" || base === "weekly") {
+      if (isNamed(base)) {
         return `${t(`limits.name.${base}`)} (${window.slice(0, idx)})`;
       }
     }
