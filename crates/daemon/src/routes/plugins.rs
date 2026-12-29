@@ -33,11 +33,17 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/plugins/{id}/config", get(config).put(save_config))
         .route("/api/plugins/{id}/logs", get(logs))
         .route("/api/plugin-usage", get(usage).put(set_usage))
+        .route("/api/diagnostics", get(diagnostics_export))
 }
 
 /// O estado e as contagens dos plugins ligados ([`crate::plugins::telemetry`]).
 async fn usage(State(s): State<AppState>) -> ApiResult<Json<PluginUsageReport>> {
     s.plugin_hosts.usage_report().await.map(Json).map_err(|e| super::error(StatusCode::INTERNAL_SERVER_ERROR, &e).into())
+}
+
+/// O uso de plugins e ferramentas sem nomes do usuário, para mandar junto de um relato de problema.
+async fn diagnostics_export(State(s): State<AppState>) -> ApiResult<Json<av_core::diagnostics::Diagnostics>> {
+    s.plugin_hosts.diagnostics_export().await.map(Json).map_err(|e| super::error(StatusCode::INTERNAL_SERVER_ERROR, &e).into())
 }
 
 #[derive(serde::Deserialize)]

@@ -7,6 +7,7 @@ import {
   type AgentInfo,
   type AgentKind,
   type DaemonHealth,
+  type Diagnostics,
   type PluginInfo,
   type SystemInfo,
   type SystemTools,
@@ -181,6 +182,8 @@ export const problemGroups = (problems: readonly Problem[]) => [...new Set(probl
 export interface ReportInput extends ProblemInput {
   connection: Connection;
   problems: readonly Problem[];
+  /** Plugins e ferramentas, já com apelidos no lugar dos nomes do usuário (`GET /diagnostics`). */
+  usage?: Diagnostics;
   /** Versão que cada CLI informou. */
   versions?: Partial<Record<AgentKind, string>>;
   now: Date;
@@ -203,7 +206,7 @@ export function hideHome(text: string, home: string | null | undefined): string 
  * `hidePaths`, a pasta do usuário vira `~`.
  */
 export function diagnosticReport(input: ReportInput, { hidePaths }: { hidePaths: boolean }): string {
-  const { system, health, agents, versions, versionErrors, tools, plugins, connection, problems, now } = input;
+  const { system, health, agents, versions, versionErrors, tools, plugins, connection, problems, usage, now } = input;
   const p = (value: string | null | undefined) => (value == null ? "—" : hidePaths ? hideHome(value, system?.home) : value);
   const v = (value: string | number | boolean | null | undefined) => (value == null || value === "" ? "—" : String(value));
   const lines: string[] = ["# agent-vision diagnostics", `generated_at: ${now.toISOString()}`];
@@ -297,6 +300,22 @@ export function diagnosticReport(input: ReportInput, { hidePaths }: { hidePaths:
       row(tool.binary, `source=${v(tool.source)} requested=${p(tool.requested)} path=${p(tool.path)} version=${v(tool.version)} logged_in=${!!tool.path && !tool.error}`);
     }
     row("editor", `source=${v(tools.editor.source)} requested=${p(tools.editor.requested ?? tools.editor.command)} path=${p(tools.editor.path)}`);
+  }
+
+  if (usage) {
+    const list = <T,>(items: readonly T[], text: (item: T) => string) => (items.length ? items.map(text).join(",") : "none");
+    if (usage.keep_days > 0) section("plugin usage");
+    for (const plugin of usage.keep_days > 0 ? usage.plugins : []) {
+      row(plugin.name, `health=${plugin.health} failing=${v(plugin.failing)} crashes=${plugin.crashes} versions=${list(plugin.versions, String)} failures=${list(plugin.failures, (f) => `${f.outcome}:${f.calls}`)} origins=${list(plugin.origins, (o) => `${o.origin}:${o.calls}`)} limits=${list(plugin.limits, (l) => `${l.host}:${l.remaining}/${l.limit}`)}`);
+      for (const [kind, rows] of [["method", plugin.methods], ["host", plugin.hosts]] as const) {
+        for (const c of rows) row(`  ${kind} ${c.name || "(not allowed)"}`, `calls=${c.calls} errors=${c.errors} avg_ms=${c.avg_ms} max_ms=${c.max_ms}`);
+      }
+    }
+    section(`tools (${usage.days} days)`);
+    if (usage.tools.length === 0) lines.push("—");
+    for (const u of usage.tools) {
+      row([u.source, u.tool].filter(Boolean).join(" · "), `calls=${u.calls} failures=${list(u.failures, (f) => `${f.outcome}:${f.calls}`)} ${u.waits ? "waits=true" : `avg_ms=${u.avg_ms} max_ms=${u.max_ms}`} catalog_ms=${u.avg_catalog_ms} avg_bytes=${v(u.avg_bytes)} max_bytes=${v(u.max_bytes)} cut=${u.cut_calls}`);
+    }
   }
 
   section("attention");

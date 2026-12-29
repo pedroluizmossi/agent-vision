@@ -45,6 +45,12 @@ que se mede:
 - **Quem corta a resposta avisa** (`av_core::cuts`). Procurar o aviso no texto confundiria um log que o cita com um corte.
 - **Um nome que o modelo inventou não é gravado**, só contado.
 
+### O diagnóstico que sai da máquina
+
+O usuário pode mandar o que foi medido a outra pessoa. O filtro de segredos (`redaction`) não serve para isso: ele tira
+credenciais e deixa nome de conexão, projeto e servidor da empresa. O diagnóstico (`av_core::diagnostics`) parte do contrário:
+**só sai o que tem campo, e nome que o usuário escolheu vira apelido.** O app mostra o texto inteiro antes de copiar ou salvar.
+
 ## Consequências
 
 - O que um plugin de fora faz com a rede do próprio sandbox (`permissions.network`) não aparece.

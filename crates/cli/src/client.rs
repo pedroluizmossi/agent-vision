@@ -672,6 +672,11 @@ impl Client {
         self.post("/skills/import", Some(&serde_json::json!({ "origin": origin, "name": name }))).await
     }
 
+    /// `GET /api/diagnostics`.
+    pub async fn diagnostics(&self) -> anyhow::Result<av_core::diagnostics::Diagnostics> {
+        self.get("/diagnostics").await
+    }
+
     /// O que uma sessão do terminal na pasta `cwd` recebe.
     pub async fn hub_status(&self, cwd: &str) -> anyhow::Result<serde_json::Value> {
         let resp = self

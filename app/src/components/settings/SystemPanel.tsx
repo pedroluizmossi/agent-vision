@@ -6,7 +6,7 @@ import { ChevronDownIcon } from "lucide-react";
 import type { AgentInfo } from "@/api";
 import { CliLinksBlock } from "@/components/settings/CliLinksBlock";
 import { AgentsList, ToolsSection } from "@/components/settings/system/SystemAgents";
-import { CopyDiagnostics, FormatsSection } from "@/components/settings/system/SystemDiagnostics";
+import { DiagnosticsExport, FormatsSection } from "@/components/settings/system/SystemDiagnostics";
 import { AutomationRows, BenchmarkRows, DaemonRows, ServiceRows } from "@/components/settings/system/SystemEnvironment";
 import { ConnectionRows, OrchestrationRows, SessionRows } from "@/components/settings/system/SystemLimits";
 import { SystemAttention, SystemOverview } from "@/components/settings/system/SystemOverview";
@@ -148,7 +148,7 @@ export function SystemPanel({ active, target }: { active: boolean; target?: stri
         <SystemOverview connection={connection} info={info} health={health.data} usage={usage} checking={checking}
           onRecheck={() => void recheck()}
           tools={info && (
-            <CopyDiagnostics input={() => ({ ...problemInput, versions, connection, problems, now: new Date() })} />
+            <DiagnosticsExport input={() => ({ ...problemInput, versions, connection, problems, now: new Date() })} />
           )} />
         <SystemAttention problems={problems} onOpen={(problem) => reveal(problem.field)} />
         {info && (

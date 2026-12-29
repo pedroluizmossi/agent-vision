@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
-import { ApiError, api, type SubtaskLimits } from "@/api";
+import { type Diagnostics, ApiError, api, type SubtaskLimits } from "@/api";
 import { systemInfoDefaults } from "@/test/fixtures";
 import { renderApp, resetSettingsTest, setupDaemon } from "@/test/settings-app";
 
@@ -291,7 +291,20 @@ test("a busca da central acha as linhas do Sistema pela variável e abre o grupo
   await waitFor(() => expect(dialog.querySelector('[data-system-field="maxRunning"]')?.hasAttribute("data-highlight")).toBe(true));
 });
 
-test("copiar o diagnóstico leva só os campos permitidos e esconde a pasta do usuário", async () => {
+const usageDiagnostics: Diagnostics = {
+  version: "1.0.0", system: "linux", generated_at: "2026-12-29T00:00:00Z", days: 7, keep_days: 30,
+  plugins: [{
+    name: "github", versions: ["1.0.0"], health: "attention", failing: "login", origins: [{ origin: "app", calls: 3 }], failures: [{ outcome: "login", calls: 1 }],
+    limits: [{ host: "api.github.com", limit: 5000, remaining: 10 }], crashes: 0,
+    methods: [{ name: "pulls/list", calls: 3, errors: 1, avg_ms: 20, max_ms: 90 }], hosts: [{ name: "", calls: 1, errors: 1, avg_ms: 0, max_ms: 0 }],
+  }],
+  tools: [{
+    source: "conexão 1", tool: "ferramenta 1", calls: 4, failures: [{ outcome: "canceled", calls: 1 }], avg_ms: 12, max_ms: 900, waits: false,
+    avg_catalog_ms: 2, avg_bytes: 100, max_bytes: 400, cut_calls: 0,
+  }],
+};
+
+test("o diagnóstico mostra o texto inteiro antes de copiar e esconde a pasta do usuário", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   vi.spyOn(api, "system").mockResolvedValue({ ...systemInfoDefaults, home: "/home/ana", db_path: "/home/ana/.local/share/av.db" });
@@ -299,10 +312,18 @@ test("copiar o diagnóstico leva só os campos permitidos e esconde a pasta do u
   vi.spyOn(api, "systemTools").mockResolvedValue(systemTools);
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
-  const { dialog } = await openSystem();
-  fireEvent.click(await within(dialog).findByRole("button", { name: "Copiar diagnóstico" }));
+  vi.spyOn(api, "diagnostics").mockResolvedValue(usageDiagnostics);
+  const { dialog: settings } = await openSystem();
+  fireEvent.click(await within(settings).findByRole("button", { name: "Diagnóstico" }));
+  const dialog = await screen.findByRole("dialog", { name: "Diagnóstico" });
+  const preview = await within(dialog).findByLabelText("Prévia do relatório");
+  expect(writeText).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Copiar diagnóstico" }));
   await waitFor(() => expect(writeText).toHaveBeenCalled());
   const report = writeText.mock.calls[0]![0] as string;
+  expect(report).toBe(preview.textContent);
+  expect(report).toContain("github: health=attention failing=login");
+  expect(report).toContain("conexão 1 · ferramenta 1: calls=4 failures=canceled:1");
   expect(report).toContain("db_path: ~/.local/share/av.db");
   expect(report).not.toContain("/home/ana");
   expect(report).not.toContain("ana\n");

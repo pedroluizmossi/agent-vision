@@ -94,6 +94,11 @@ test("o diagnóstico só leva os campos da lista e esconde a pasta do usuário",
   expect(hidden).toContain("logged_in=true");
   expect(hidden).not.toContain("ana-secreta");
   expect(hidden).toContain("codex: available=false source=env env=AV_CODEX_BIN requested=/opt/codex");
+  // Com a medição desligada, a parte dos plugins não aparece vazia.
+  const usage = { version: "1", system: "linux", generated_at: "", days: 7, keep_days: 0, plugins: [], tools: [] };
+  const off = diagnosticReport({ ...input, usage }, { hidePaths: true });
+  expect(off).not.toContain("## plugin usage");
+  expect(off).toContain("## tools (7 days)\n—");
   const shown = diagnosticReport(input, { hidePaths: false });
   expect(shown).toContain("db_path: /home/ana/.local");
   expect(hideHome("C:\\Users\\ana\\app\\av.exe", null)).toBe("~\\app\\av.exe");

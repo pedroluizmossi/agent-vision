@@ -163,6 +163,12 @@ enum Command {
         #[arg(long, default_value_t = 30)]
         days: u32,
     },
+    /// Diagnóstico de plugins e ferramentas para mandar junto de um relato de problema, sem nomes de projeto, conexão ou
+    /// endereço da empresa.
+    Diagnostics {
+        #[command(subcommand)]
+        command: DiagnosticsCommand,
+    },
     /// Pausa um projeto: tarefas novas esperam na fila até retomar. Aceita nome, pasta, prefixo do id
     /// ou `.` (o projeto da pasta atual).
     Pause {
@@ -472,6 +478,16 @@ enum Command {
     Plugin {
         #[command(subcommand)]
         action: plugin::PluginAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum DiagnosticsCommand {
+    /// Mostra o diagnóstico em JSON. Com `--output`, grava num arquivo novo.
+    Export {
+        /// Arquivo a criar.
+        #[arg(short, long)]
+        output: Option<std::path::PathBuf>,
     },
 }
 
@@ -1132,6 +1148,22 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 print_json(&report)?;
             } else {
                 println!("{}: {}", target.name, render::pull_text(&report));
+            }
+        }
+        Command::Diagnostics { command: DiagnosticsCommand::Export { output } } => {
+            let report = serde_json::to_string_pretty(&client.diagnostics().await?)?;
+            match output {
+                None => {
+                    println!("{report}");
+                    // Fora do JSON, para `av diagnostics export > arquivo` também servir.
+                    eprintln!("Confira o que vai sair e grave com --output <ARQUIVO>.");
+                }
+                Some(path) => {
+                    // Sem trocar um arquivo que já existe.
+                    let mut file = std::fs::File::create_new(&path).with_context(|| format!("não deu para criar {}", path.display()))?;
+                    std::io::Write::write_all(&mut file, format!("{report}\n").as_bytes())?;
+                    println!("diagnóstico gravado em {}", path.display());
+                }
             }
         }
         Command::Deliveries { project, days } => {

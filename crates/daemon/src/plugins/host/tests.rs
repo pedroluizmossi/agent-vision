@@ -1360,6 +1360,10 @@ async fn o_uso_diz_se_o_problema_e_o_login_a_rede_ou_o_limite() {
     let causes: Vec<_> = used["failures"].as_array().unwrap().iter().map(|f| f["outcome"].as_str().unwrap()).collect();
     assert_eq!(causes, ["login", "rate_limited", "network"], "a causa vem do HTTP, não do texto do plugin");
 
+    let (status, exported) = d.call(Method::GET, "/api/diagnostics", None).await;
+    let github = exported["plugins"].as_array().unwrap().iter().find(|p| p["name"] == "github").unwrap();
+    assert_eq!((status, &github["hosts"][0]["name"], &github["limits"][0]["remaining"]), (200, &json!("api.github.com"), &json!(340)), "{exported}");
+
     // Vai para o banco ao desligar, e nada do que passou no pedido vai junto.
     d.hosts.shutdown().await;
     let saved = format!("{:?}", d.manager.plugin_usage_of("github").unwrap());

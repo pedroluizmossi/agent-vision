@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use av_core::Manager;
+use av_core::diagnostics::{self, Diagnostics};
 use av_core::plugin_usage::{PluginLimit, PluginUsageReport, UsageCount, UsageKey, UsageKind, UsageOrigin, UsageOutcome, hour_of, summarize};
 use chrono::{DateTime, Utc};
 use reqwest::header::HeaderMap;
@@ -314,6 +315,33 @@ impl super::host::Hosts {
         .await
         .map_err(|e| e.to_string())?
     }
+}
+
+impl super::host::Hosts {
+    /// O diagnóstico que dá para mandar a outra pessoa ([`av_core::diagnostics`]).
+    pub(crate) async fn diagnostics_export(self: &Arc<Self>) -> Result<Diagnostics, String> {
+        let report = self.usage_report().await?;
+        let manager = self.telemetry.manager.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut counts = Vec::new();
+            for plugin in &report.plugins {
+                counts.extend(manager.plugin_usage_of(&plugin.plugin).map_err(|e| e.to_string())?);
+            }
+            let tools = manager.connection_tool_usage(diagnostics::DAYS).map_err(|e| e.to_string())?;
+            Ok(diagnostics::build(env!("CARGO_PKG_VERSION"), Utc::now(), report.keep_days, &report.plugins, &counts, &tools, &officials()))
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+}
+
+/// Os oficiais e os domínios que o manifesto deles traz por extenso, com o da API (`api.<domínio>`).
+fn officials() -> Vec<diagnostics::Official> {
+    super::embedded::all().iter().map(|e| {
+        let rules = e.manifest.provides.iter().flat_map(|p| &p.rules.remotes);
+        let hosts = rules.map(|r| r.host.clone()).filter(|h| !h.contains(['{', '*'])).flat_map(|h| [format!("api.{h}"), h]).collect();
+        diagnostics::Official { id: e.manifest.id.clone(), hosts }
+    }).collect()
 }
 
 /// Um grupo de contagens como o diagnóstico o mostra.

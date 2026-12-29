@@ -155,6 +155,7 @@ O cartão de cada plugin ligado, em **Plugins** e em **Integrações**, resume a
 | Funcionando | O último pedido a cada serviço deu certo. |
 | Atenção | O último pedido falhou, o limite da API está quase no fim ou o plugin caiu três vezes ou mais. O motivo vem embaixo. |
 | Parado | O plugin está bloqueado ou desistiu depois de cair. |
+| Não instalado ou não configurado | O serviço local do plugin, como o ai-memory, não foi encontrado nesta máquina. |
 | Sem uso | Ninguém pediu nada a ele nas últimas 24 horas. |
 
 O estado volta a **Funcionando** sozinho assim que o mesmo serviço responde. Um item que não existe ou um conflito não conta

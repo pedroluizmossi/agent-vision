@@ -28,6 +28,7 @@ Valem em qualquer posição da linha de comando.
 - [`av clone`](#av-clone): Clona um repositório e cadastra a pasta como projeto. Usa o login do git ou o do provedor do endereço, nesta máquina.
 - [`av fetch`](#av-fetch): Busca do remoto as novidades de um projeto clonado pelo agent-vision. Nunca mexe em trabalho local.
 - [`av deliveries`](#av-deliveries): Mostra o desfecho das entregas planejadas de um projeto, por agent e modelo: entregues, aceitas, de primeira, devolvidas, suíte na primeira rodada, revisões aprovadas e custo por aceita.
+- [`av diagnostics`](#av-diagnostics): Diagnóstico de plugins e ferramentas para mandar junto de um relato de problema, sem nomes de projeto, conexão ou endereço da empresa.
 - [`av pause`](#av-pause): Pausa um projeto: tarefas novas esperam na fila até retomar. Aceita nome, pasta, prefixo do id ou `.` (o projeto da pasta atual).
 - [`av resume`](#av-resume): Retoma um projeto pausado.
 - [`av ps`](#av-ps): Lista tarefas.
@@ -218,6 +219,28 @@ av deliveries [opções] [PROJECT]
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `--days <DAYS>` | `30` | Tamanho do período, em dias. |
+
+### `av diagnostics`
+
+Diagnóstico de plugins e ferramentas para mandar junto de um relato de problema, sem nomes de projeto, conexão ou endereço da empresa.
+
+```sh
+av diagnostics <subcomando>
+```
+
+Subcomandos: `av diagnostics export`.
+
+### `av diagnostics export`
+
+Mostra o diagnóstico em JSON. Com `--output`, grava num arquivo novo.
+
+```sh
+av diagnostics export [opções]
+```
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-o, --output <OUTPUT>` | - | Arquivo a criar. |
 
 ### `av pause`
 

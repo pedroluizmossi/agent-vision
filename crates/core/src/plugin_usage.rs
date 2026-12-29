@@ -246,6 +246,8 @@ pub enum PluginHealth {
     Attention,
     /// O processo não roda: bloqueado, ou desistiu depois de cair.
     Stopped,
+    /// O serviço local do plugin não está instalado ou configurado nesta máquina.
+    NotReady,
     /// Ninguém pediu nada no período.
     Unused,
 }
@@ -352,10 +354,14 @@ pub fn summarize(plugin: &str, rows: &[(UsageKey, UsageCount)], limits: Vec<Plug
         })
         .or_else(|| limits.iter().find(|l| l.low(now)).map(|l| PluginProblem::LimitLow { limit: l.clone() }))
         .or_else(|| (crashes >= UNSTABLE_CRASHES).then_some(PluginProblem::Unstable { crashes }));
+    // Não é defeito, mas também não está funcionando: vale o último pedido.
+    let missing = rows.iter().filter(|(k, _)| asked(k) && k.outcome != UsageOutcome::Canceled).max_by_key(|(_, c)| c.last_ms)
+        .is_some_and(|(k, _)| k.outcome == UsageOutcome::NotReady);
     let health = match () {
         () if down => PluginHealth::Stopped,
         () if problem.is_some() => PluginHealth::Attention,
         () if requests == 0 && http_requests == 0 => PluginHealth::Unused,
+        () if missing => PluginHealth::NotReady,
         () => PluginHealth::Ok,
     };
     PluginUsage {
@@ -409,8 +415,9 @@ mod tests {
 
     #[test]
     fn o_que_nao_e_defeito_nao_chama_atencao() {
-        let rows = [row(Request, "pulls/view", Rejected, 3, 1), row(Request, "pulls/view", Canceled, 1, 0), row(Request, "tools/list", NotReady, 1, 0)];
+        let rows = [row(Request, "pulls/view", Rejected, 3, 1), row(Request, "pulls/view", Canceled, 1, 0), row(Request, "tools/list", NotReady, 1, 2)];
         let out = health(&rows);
+        assert_eq!(health(&rows[1..]).health, PluginHealth::NotReady, "não instalado não é funcionando");
         assert_eq!((out.health, out.requests, out.failures.len()), (PluginHealth::Ok, 5, 0));
         assert_eq!(health(&[row(Request, "initialize", Fine, 1, 1), row(Life, LIFE_START, Fine, 1, 1)]).health, PluginHealth::Unused);
         assert_eq!(summarize("p", &[], Vec::new(), true, now()).health, PluginHealth::Stopped);

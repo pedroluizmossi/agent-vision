@@ -47,6 +47,7 @@ import type {
   Connection,
   ConnectionCandidate,
   ConnectionInput,
+  Diagnostics,
   PluginLimit,
   PluginProblem,
   PluginUsage,
@@ -343,6 +344,7 @@ export type {
   Connection,
   ConnectionCandidate,
   ConnectionInput,
+  Diagnostics,
   PluginLimit,
   PluginProblem,
   PluginUsage,
@@ -1677,6 +1679,8 @@ export const api = {
   pluginDiagnostics: (id: string) => request<PluginDiagnostics>(`/plugins/${encodeURIComponent(id)}/diagnostics`),
   /** Como estão os plugins ligados nas últimas 24 horas. */
   pluginUsage: () => request<PluginUsageReport>("/plugin-usage"),
+  /** O uso de plugins e ferramentas para mandar num relato, sem nomes que o usuário escolheu. */
+  diagnostics: () => request<Diagnostics>("/diagnostics"),
   setPluginUsageDays: (keep_days: number) => request<PluginUsageReport>("/plugin-usage", { method: "PUT", body: JSON.stringify({ keep_days }) }),
   pluginAction: (plugin: string, action: string, task_id?: string, screen = false, interaction?: PluginInteraction, context?: PluginMenuContext | { surface: "dashboard" | "chat" | "message"; project_id?: string }) =>
     request<PluginPanelData>(`/plugins/${encodeURIComponent(plugin)}/actions/${encodeURIComponent(action)}`, {

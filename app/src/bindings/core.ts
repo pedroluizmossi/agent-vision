@@ -537,6 +537,8 @@ export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "t
  */
 export type CacheTtl = "5m" | "1h";
 
+export type CallsDiagnostic = { name: string, calls: number, errors: number, avg_ms: number, max_ms: number, };
+
 /**
  * Quem pediu o cancelamento de uma tarefa ([`EventKind::Status`]). As subtarefas canceladas junto levam o mesmo.
  */
@@ -1176,6 +1178,20 @@ export type DeliveryReason = "parent_failed" | "parent_cancelled" | "no_session"
  */
 export type DeliveryState = "pending" | "ready" | "sending" | "delivered" | "read" | "held" | "dropped";
 
+export type Diagnostics = { version: string, 
+/**
+ * `linux` ou `windows`.
+ */
+system: string, generated_at: string, 
+/**
+ * De quantos dias são as contagens das ferramentas.
+ */
+days: number, 
+/**
+ * Por quantos dias o uso dos plugins fica guardado; 0: desligado.
+ */
+keep_days: number, plugins: Array<PluginDiagnostic>, tools: Array<ToolDiagnostic>, };
+
 /**
  * Critério que gerou a estimativa, do mais específico ao mais amplo.
  */
@@ -1604,6 +1620,8 @@ export type LibUse = { lib: string, version: string | null, latest: string | nul
  * Onde a versão é declarada (manifesto), no repo que usa.
  */
 path: string | null, line: number | null, };
+
+export type LimitDiagnostic = { host: string, limit: number, remaining: number, };
 
 /**
  * Situação de uma janela de limite de uso.
@@ -2073,9 +2091,18 @@ export type PlannedWorkSyncDirection = "inbound" | "outbound" | "both";
 
 export type PlannedWorkSyncMode = "manual" | "automatic";
 
+/**
+ * Um plugin: o estado das últimas 24 horas e as contagens guardadas.
+ */
+export type PluginDiagnostic = { name: string, versions: Array<string>, health: PluginHealth, 
+/**
+ * A causa, se o último pedido falhou.
+ */
+failing: PluginUsageOutcome | null, origins: Array<PluginOriginCount>, failures: Array<PluginFailureCount>, limits: Array<LimitDiagnostic>, crashes: number, methods: Array<CallsDiagnostic>, hosts: Array<CallsDiagnostic>, };
+
 export type PluginFailureCount = { outcome: PluginUsageOutcome, calls: number, };
 
-export type PluginHealth = "ok" | "attention" | "stopped" | "unused";
+export type PluginHealth = "ok" | "attention" | "stopped" | "not_ready" | "unused";
 
 /**
  * O limite de uso que o serviço informou na última resposta.
@@ -3855,6 +3882,8 @@ account: string | null, error: string | null,
  * Faltar não é um problema: o serviço é do próprio usuário, e ele pode não usar.
  */
 optional: boolean, };
+
+export type ToolDiagnostic = { source: string, tool: string, calls: number, failures: Array<ToolOutcomeCount>, avg_ms: number, max_ms: number, waits: boolean, avg_catalog_ms: number, avg_bytes: number | null, max_bytes: number | null, cut_calls: number, };
 
 /**
  * Imagem que uma ferramenta devolveu. O adapter a tira do texto com os bytes em `data`; o `Runner` grava os
