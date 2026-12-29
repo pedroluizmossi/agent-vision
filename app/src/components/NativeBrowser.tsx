@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeftIcon, ArrowRightIcon, LoaderCircleIcon, MessageSquarePlusIcon, PlusIcon, RotateCwIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, InfoIcon, LoaderCircleIcon, MessageSquarePlusIcon, PlusIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
 import { api } from "@/api";
 import { cx } from "@/lib/cx";
 import { getActiveCompose } from "@/lib/mcp-apps";
 import { nativeBrowser, useNativeTabs, type NativePlace } from "@/lib/native-browser";
+import { tauri } from "@/lib/tauri";
 
 // O painel pode estar em dois lugares (a tela e a janela de ferramentas), e a aba só cabe num: o que abriu por último.
 const owners: symbol[] = [];
@@ -208,6 +209,7 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
   const [running, setRunning] = useState(false);
   const [frameSrc, setFrameSrc] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [noticeOpen, setNoticeOpen] = useState(() => !tauri());
 
   const act = async (work: () => Promise<unknown>, resetSeq = false) => {
     setError("");
@@ -312,6 +314,22 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
       onNewTab={() => void act(() => callBrowserTool(pluginId, "app_tab_new"), true)}
       onNavigate={(target) => void act(() => callBrowserTool(pluginId, "app_navigate", target), true)}
     >
+      {noticeOpen && (
+        <div role="status" className="border-line bg-muted/50 text-muted-fg flex items-center justify-between gap-2 border-b px-3 py-1.5 text-xs">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <InfoIcon aria-hidden className="size-3.5 shrink-0" />
+            <span>{t("nativeBrowser.webNotice")}</span>
+          </span>
+          <button
+            type="button"
+            aria-label={t("plugins.mcpApp.dismiss")}
+            className="hover:text-fg shrink-0 p-0.5"
+            onClick={() => setNoticeOpen(false)}
+          >
+            <XIcon aria-hidden className="size-3.5" />
+          </button>
+        </div>
+      )}
       <div
         ref={wrapRef}
         tabIndex={0}
