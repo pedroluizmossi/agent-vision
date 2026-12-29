@@ -16,6 +16,11 @@
 
 use std::path::{Path, PathBuf};
 
+/// Do lançador, a biblioteca só usa a busca do `sh`.
+#[cfg(windows)]
+#[allow(dead_code)]
+mod launcher;
+
 /// Grava o programa falso `path` com o corpo `body` (sh POSIX, sem a linha `#!`) e devolve o que abrir.
 pub fn sh(path: &Path, body: &str) -> PathBuf {
     #[cfg(unix)]
@@ -138,5 +143,23 @@ mod tests {
         let bin = sh(&dir.join("cli"), "exit 0");
         assert_eq!(std::process::Command::new(&bin).status().unwrap().code(), Some(0));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// O `sh` do Git que morre enquanto abre não pode segurar os que abrem depois (ver [`keep_shared_memory`]).
+    #[cfg(windows)]
+    #[test]
+    fn matar_o_sh_na_abertura_nao_trava_os_seguintes() {
+        use std::time::{Duration, Instant};
+        let sh = || std::process::Command::new(launcher::sh()).args(["-c", "exit 0"]).spawn().unwrap();
+        for round in 0..150 {
+            let mut killed = sh();
+            std::thread::sleep(Duration::from_micros(400 * (round % 75)));
+            let _ = killed.kill();
+            let _ = killed.wait();
+            let started = Instant::now();
+            assert!(sh().wait().unwrap().success());
+            let took = started.elapsed();
+            assert!(took < Duration::from_secs(5), "rodada {round}: o sh seguinte levou {took:?}");
+        }
     }
 }
