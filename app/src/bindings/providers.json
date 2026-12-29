@@ -27,7 +27,23 @@
       "markdown_comments": true,
       "closed_states": [
         "closed"
-      ]
+      ],
+      "appearance": {
+        "icon": "issue",
+        "color": "purple",
+        "labels": {
+          "en": {
+            "item": "GitHub issue",
+            "comment": "Comment on the issue",
+            "board": "GitHub issues"
+          },
+          "pt": {
+            "item": "Issue do GitHub",
+            "comment": "Comentar na issue",
+            "board": "Issues do GitHub"
+          }
+        }
+      }
     },
     "pulls": {
       "edit_text": true,
@@ -138,7 +154,23 @@
         "sprint"
       ],
       "markdown_comments": false,
-      "closed_states": []
+      "closed_states": [],
+      "appearance": {
+        "icon": "board",
+        "color": "blue",
+        "labels": {
+          "en": {
+            "item": "Azure DevOps work item",
+            "comment": "Comment on the work item",
+            "board": "Azure DevOps board"
+          },
+          "pt": {
+            "item": "Work item do Azure DevOps",
+            "comment": "Comentar no work item",
+            "board": "Board do Azure DevOps"
+          }
+        }
+      }
     },
     "pulls": {
       "edit_text": false,
@@ -242,7 +274,23 @@
       "images": false,
       "filters": [],
       "markdown_comments": false,
-      "closed_states": []
+      "closed_states": [],
+      "appearance": {
+        "icon": "list",
+        "color": "neutral",
+        "labels": {
+          "en": {
+            "item": null,
+            "comment": null,
+            "board": null
+          },
+          "pt": {
+            "item": null,
+            "comment": null,
+            "board": null
+          }
+        }
+      }
     },
     "pulls": {
       "edit_text": false,
@@ -276,7 +324,23 @@
       "images": false,
       "filters": [],
       "markdown_comments": false,
-      "closed_states": []
+      "closed_states": [],
+      "appearance": {
+        "icon": "list",
+        "color": "neutral",
+        "labels": {
+          "en": {
+            "item": null,
+            "comment": null,
+            "board": null
+          },
+          "pt": {
+            "item": null,
+            "comment": null,
+            "board": null
+          }
+        }
+      }
     },
     "pulls": {
       "edit_text": false,

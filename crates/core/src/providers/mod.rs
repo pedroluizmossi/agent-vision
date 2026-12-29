@@ -48,6 +48,64 @@ pub enum Capability {
     CodeInsights,
 }
 
+/// O ícone dos itens de uma fonte. Um conjunto fechado: o app desenha, o plugin só escolhe.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum ItemIcon {
+    #[default]
+    List,
+    Issue,
+    Board,
+}
+
+/// A cor de uma fonte. São nomes, e não valores, para o contraste valer em todos os temas.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum ItemColor {
+    #[default]
+    Neutral,
+    Purple,
+    Blue,
+    Cyan,
+    Orange,
+    Red,
+    Pink,
+}
+
+/// Como a fonte chama os itens dela num idioma. O que falta usa o texto genérico do app.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(default, deny_unknown_fields)]
+pub struct ItemTexts {
+    /// O item de origem (`Issue do GitHub`).
+    pub item: Option<String>,
+    /// A ação de comentar na origem (`Comentar na issue`).
+    pub comment: Option<String>,
+    /// O título do painel da sprint (`Issues do GitHub`).
+    pub board: Option<String>,
+}
+
+/// Os textos nos idiomas do app. Sem o texto em português, vale o inglês.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(default, deny_unknown_fields)]
+pub struct ItemLabels {
+    pub en: ItemTexts,
+    pub pt: ItemTexts,
+}
+
+/// A aparência da fonte nas telas (`[provides.work_items.appearance]`). Sem ela, vale a genérica.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(default, deny_unknown_fields)]
+pub struct ItemAppearance {
+    pub icon: ItemIcon,
+    pub color: ItemColor,
+    pub labels: ItemLabels,
+}
+
 /// O que a fonte de itens tem além do básico.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
@@ -69,6 +127,8 @@ pub struct ItemFeatures {
     pub markdown_comments: bool,
     /// Os ids de estado que fecham o item. Vazio: o app decide pelo nome.
     pub closed_states: Vec<String>,
+    /// Ícone, cor e textos da fonte.
+    pub appearance: ItemAppearance,
 }
 
 /// O que o provedor tem além do básico nos pull requests.

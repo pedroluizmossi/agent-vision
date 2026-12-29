@@ -189,6 +189,7 @@ import type { CodeDependent, CodeOverview, LibUse, ProjectCode } from "@/binding
 export type { CodeDependent, CodeOverview, LibUse, ProjectCode };
 import type { Feature, McpServer, McpState, RewindPreview } from "@/bindings/core";
 export type { Feature, McpServer, McpState, RewindPreview };
+export type { ItemColor, ItemIcon, ItemTexts } from "@/bindings/core";
 export type { ProjectOrigin, PullReport };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
 import type { DeliveryGroup, PlannedWorkCheck } from "@/bindings/core";

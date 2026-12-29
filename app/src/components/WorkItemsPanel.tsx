@@ -145,7 +145,7 @@ export function WorkItemsPanel() {
                     <SegmentedControlIndicator />
                     {sources.data!.map((s) => (
                       <SegmentedControlItem key={s.provider} value={s.provider}>
-                        {sourceName(t, s.provider, s)}
+                        {sourceName(s.provider, s)}
                       </SegmentedControlItem>
                     ))}
                   </SegmentedControl>

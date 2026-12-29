@@ -20,7 +20,7 @@ Tudo o que o GitHub e o Azure DevOps fazem: listar (até cinco páginas de 50 it
 detalhe, delegar a partir do item, comentar o resultado de uma tarefa e
 [mudar o estado](github.md#mudar-o-estado-do-item). Um plugin que declara mais
 em `[provides]` ganha também os filtros **Atribuídos a mim** e **Sprint atual**, as colunas do board, as imagens com login, os pull requests e
-o CI ([Provedores](../../referencia/provedores.md)). O id do item é texto (`PROJ-12`, `org/repo#3`), não só número. A vigia e o gatilho de item
+o CI, e escolhe o ícone, a cor e os textos da fonte ([Provedores](../../referencia/provedores.md)). O id do item é texto (`PROJ-12`, `org/repo#3`), não só número. A vigia e o gatilho de item
 novo dos bots valem também para estas fontes, e por isso o plugin sobe a cada volta dela (`AV_WORK_WATCH_SECS`).
 
 ## O que o daemon confere

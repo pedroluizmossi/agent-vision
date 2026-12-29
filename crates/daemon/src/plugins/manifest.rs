@@ -356,7 +356,7 @@ pub fn load_as(dir: &Path, folder: Option<&str>, is_known_scope: &dyn Fn(&str) -
     })
 }
 
-fn check_provides(id: &str, raw: RawProvides, official: bool) -> Result<Provides, String> {
+fn check_provides(id: &str, mut raw: RawProvides, official: bool) -> Result<Provides, String> {
     let provider = raw.provider.unwrap_or_else(|| id.to_owned());
     // Um provedor com o id de outro receberia as tarefas e os vínculos dele.
     if !official && provider != id {
@@ -373,6 +373,14 @@ fn check_provides(id: &str, raw: RawProvides, official: bool) -> Result<Provides
     }
     if raw.work_items.filters.iter().any(|f| !matches!(f.as_str(), "mine" | "sprint")) || raw.work_items.closed_states.len() > MAX_OPTIONS {
         return Err("`provides.work_items` tem um filtro desconhecido ou estados demais".into());
+    }
+    let labels = &mut raw.work_items.appearance.labels;
+    for (language, texts) in [("en", &mut labels.en), ("pt", &mut labels.pt)] {
+        for (key, text) in [("item", &mut texts.item), ("comment", &mut texts.comment), ("board", &mut texts.board)] {
+            if let Some(value) = text {
+                *value = clean_line(&format!("provides.work_items.appearance.labels.{language}.{key}"), value, MAX_SOURCE_LABEL)?;
+            }
+        }
     }
     let relative = |path: &String| path.len() <= 200 && !path.contains(['\\', ':']) && path.split('/').all(|part| !matches!(part, "" | "." | ".."));
     if raw.pulls.templates.len() > MAX_TEMPLATES || !raw.pulls.templates.iter().all(relative) {
@@ -771,6 +779,7 @@ pub(crate) fn clip_error(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use av_core::providers::{ItemAppearance, ItemColor, ItemIcon, ItemTexts};
     use serde_json::json;
 
     fn known(scope: &str) -> bool {
@@ -844,6 +853,28 @@ actions = [{id="painel",label="Painel",location="screen",sidebar=true,badge=true
         assert!(m.contributes.actions[0].window);
         assert!(erro(&com.replace("sidebar=true", "sidebar=false")).contains("ação inválida"));
         assert!(erro(&com.replace("screen", "palette")).contains("ação inválida"));
+    }
+
+    #[test]
+    fn aparencia_da_fonte_de_itens() {
+        let com = |appearance: &str| format!("{VALIDO}\n[provides]\nlabel = \"Jira\"\ncapabilities = [\"work_items\"]\n{appearance}");
+        let of = |manifest: &str| {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = plugin_dir(tmp.path(), "workflow", manifest);
+            load(&dir, &known).unwrap().provides.unwrap().work_items.appearance
+        };
+        assert_eq!(of(&com("")), ItemAppearance::default(), "sem declarar, a genérica");
+        let own = of(&com("[provides.work_items.appearance]\nicon = \"board\"\ncolor = \"cyan\"\nlabels.pt.item = \" Item do Jira \""));
+        assert_eq!((own.icon, own.color), (ItemIcon::Board, ItemColor::Cyan));
+        assert_eq!(own.labels.pt.item.as_deref(), Some("Item do Jira"));
+        assert_eq!(own.labels.en, ItemTexts::default());
+
+        let ruim = |line: &str| erro(&com(&format!("[provides.work_items.appearance]\n{line}")));
+        assert!(ruim("color = \"#ff0000\"").contains("#ff0000"));
+        assert!(ruim("icon = \"foguete\"").contains("foguete"));
+        assert!(ruim("labels.fr.item = \"Ticket\"").contains("fr"));
+        assert!(ruim("labels.en.board = \"\"").contains("labels.en.board"));
+        assert!(ruim(&format!("labels.pt.comment = \"{}\"", "x".repeat(MAX_SOURCE_LABEL + 1))).contains("labels.pt.comment"));
     }
 
     #[test]

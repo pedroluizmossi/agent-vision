@@ -20,15 +20,15 @@ import {
   SegmentedControlItem,
 } from "@ui-sdk/react/segmented-control";
 import { toast } from "@ui-sdk/react/toast";
-import { ChevronDownIcon, CircleDotIcon, ClipboardListIcon, ExternalLinkIcon, ListChecksIcon, XIcon } from "lucide-react";
-import type { IntegrationProvider, WorkItem, WorkItemRef } from "@/api";
+import { ChevronDownIcon, CircleDotIcon, ClipboardListIcon, ExternalLinkIcon, ListChecksIcon, XIcon, type LucideIcon } from "lucide-react";
+import type { IntegrationProvider, ItemIcon, WorkItem, WorkItemRef } from "@/api";
 import { runAction } from "@/lib/actions";
 import type { DelegateWorkItem, SourceTasksSummary } from "@/lib/work-items";
 import { StatusDot } from "./StatusBadge";
 import { cx } from "@/lib/cx";
 import { useProjectIntegrations, useWorkItems, workItemQuery } from "@/lib/daemon";
 import { openExternal } from "@/lib/links";
-import { itemNumber, parseItemLink, sourceOfLink, sourceBrand, sourceName, sourceTitle } from "@/lib/work-item-sources";
+import { itemNumber, parseItemLink, sourceOfLink, sourceBrand, sourceIcon, sourceName, sourceTitle } from "@/lib/work-item-sources";
 
 /** `#12`, `Bug 345` quando a fonte tem tipos, ou o próprio id (`PROJ-12`), conforme a fonte. */
 export function workItemNumber(item: Pick<WorkItem, "provider" | "id"> & { kind?: string | null }) {
@@ -60,9 +60,11 @@ export const toWorkItemRef = (item: WorkItem): WorkItemRef => ({
   url: item.url,
 });
 
-/** Ícone da fonte: os das embutidas, um genérico nas outras. */
+const ICONS: Record<ItemIcon, LucideIcon> = { issue: CircleDotIcon, board: ClipboardListIcon, list: ListChecksIcon };
+
+/** Ícone dos itens da fonte: o que o plugin escolheu, ou o genérico. */
 export function ProviderIcon({ provider, className }: { provider: IntegrationProvider; className?: string }) {
-  const Icon = provider === "github" ? CircleDotIcon : provider === "azure_devops" ? ClipboardListIcon : ListChecksIcon;
+  const Icon = ICONS[sourceIcon(provider)] ?? ListChecksIcon;
   return <Icon aria-hidden className={cx("text-brand shrink-0", className)} />;
 }
 
@@ -134,8 +136,8 @@ export function WorkItemPicker({
   const byId = new Map((items.data ?? []).map((item) => [item.id, item]));
 
   if (!integration || !base) return null;
-  // O rótulo das fontes que o app conhece; nas outras, o nome que o daemon manda.
-  const label = sourceTitle(t, provider, integration);
+  // O rótulo que a fonte declara; sem ele, o nome dela.
+  const label = sourceTitle(provider, integration);
   // Projeto com mais de uma fonte (as issues do repositório e um board de fora): escolhe de onde puxar.
   const switcher = sources.length > 1 && !value && (
     <SegmentedControl
@@ -151,7 +153,7 @@ export function WorkItemPicker({
       <SegmentedControlIndicator />
       {sources.map((source) => (
         <SegmentedControlItem key={source.provider} value={source.provider}>
-          {sourceName(t, source.provider, source)}
+          {sourceName(source.provider, source)}
         </SegmentedControlItem>
       ))}
     </SegmentedControl>

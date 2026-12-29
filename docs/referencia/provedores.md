@@ -100,6 +100,35 @@ declara o que tem a mais em `[provides.work_items]`:
 | `columns`, `mentions`, `images` | Atende `work_items/columns`, `mentions` e `image`. |
 | `markdown_comments` | O comentário publicado é mostrado como Markdown. |
 | `closed_states` | Os ids de estado que fecham o item e pedem confirmação. Vazio: o app decide pelo nome. |
+| `appearance` | O ícone, a cor e os textos da fonte. [Abaixo](#aparência). |
+
+#### Aparência
+
+`[provides.work_items.appearance]` é opcional, e cada campo também. O que faltar usa o genérico do app.
+
+```toml
+[provides.work_items.appearance]
+icon = "board"
+color = "cyan"
+
+[provides.work_items.appearance.labels.en]
+item = "Jira ticket"
+comment = "Comment on the ticket"
+board = "Jira board"
+
+[provides.work_items.appearance.labels.pt]
+item = "Ticket do Jira"
+comment = "Comentar no ticket"
+board = "Quadro do Jira"
+```
+
+| Campo | Valores |
+| --- | --- |
+| `icon` | `list` (padrão), `issue` ou `board`. |
+| `color` | `neutral` (padrão), `purple`, `blue`, `cyan`, `orange`, `red` ou `pink`. O tom muda com o tema, para manter o contraste; um valor como `#ff0000` é recusado. |
+| `labels.en`, `labels.pt` | `item` (o item de origem de uma tarefa), `comment` (a ação de comentar nele) e `board` (o título do painel da sprint), até 40 caracteres cada. Sem o texto em português, vale o inglês. |
+
+Os métodos que esses campos liberam:
 
 | Método | Resposta |
 | --- | --- |

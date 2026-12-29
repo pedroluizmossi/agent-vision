@@ -36,7 +36,7 @@ import type { ActionContext, ActionDef } from "@/lib/actions";
 import { runAction } from "@/lib/actions";
 import { bulkApplies, canMessage } from "@/lib/bulk";
 import i18n from "@/lib/i18n";
-import { sourceCommentKey } from "@/lib/work-item-sources";
+import { sourceCommentText } from "@/lib/work-item-sources";
 import { waitText } from "@/components/WaitReason";
 
 /**
@@ -191,7 +191,7 @@ export const TASK_ACTIONS: ActionDef[] = [
   task({ id: "task.compare", full: true, title: "compare.open", icon: ColumnsIcon, menu: [3, 1] }),
   task({
     id: "task.comment", full: true, title: "sourceComment.open.other", icon: MessageSquareReplyIcon, menu: [3, 2],
-    titleFor: (ctx) => { const source = taskOf(ctx)?.source; return source ? sourceCommentKey(source.provider) : undefined; },
+    labelFor: (ctx) => { const source = taskOf(ctx)?.source; return source ? sourceCommentText(source.provider) : undefined; },
     visible: (task) => !!task.source,
   }),
   // A sessão que o reinício do daemon interrompeu continua de onde parou.

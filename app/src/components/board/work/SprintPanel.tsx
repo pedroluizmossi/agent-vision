@@ -33,7 +33,7 @@ export function SprintPanel({ projectId: boardProject, projects, index, onItem, 
   const byUrl = useMemo(() => new Map([...index.links.values()].map((link) => [link.url, link.item_id])), [index]);
   const groups = orderColumns(groupWorkItems(list), columns);
   const title = source?.sprint && view.sprint
-    ? t("boardWork.sprint.of", { source: sourceName(t, provider, source) })
+    ? t("boardWork.sprint.of", { source: sourceName(provider, source) })
     : source ? sourceBoardTitle(t, provider, source) : t("boardWork.sprint.title");
   return (
     <section aria-label={title} data-brand={source && sourceBrand(provider)} className="flex h-full min-h-0 min-w-0 flex-col">
@@ -56,10 +56,10 @@ export function SprintPanel({ projectId: boardProject, projects, index, onItem, 
             <Select
               value={provider}
               onValueChange={(value) => typeof value === "string" && update({ provider: value })}
-              items={sources.data!.map((s) => ({ value: s.provider, label: sourceName(t, s.provider, s) }))}
+              items={sources.data!.map((s) => ({ value: s.provider, label: sourceName(s.provider, s) }))}
             >
               <SelectTrigger aria-label={t("workItems.source")} className="h-auto min-w-28 justify-between py-1 text-xs"><SelectValue /></SelectTrigger>
-              <SelectContent>{sources.data!.map((s) => <SelectItem key={s.provider} value={s.provider}>{sourceName(t, s.provider, s)}</SelectItem>)}</SelectContent>
+              <SelectContent>{sources.data!.map((s) => <SelectItem key={s.provider} value={s.provider}>{sourceName(s.provider, s)}</SelectItem>)}</SelectContent>
             </Select>
           )}
           <Button

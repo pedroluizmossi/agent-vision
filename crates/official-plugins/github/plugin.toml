@@ -22,6 +22,20 @@ filters = ["mine"]
 markdown_comments = true
 closed_states = ["closed"]
 
+[provides.work_items.appearance]
+icon = "issue"
+color = "purple"
+
+[provides.work_items.appearance.labels.en]
+item = "GitHub issue"
+comment = "Comment on the issue"
+board = "GitHub issues"
+
+[provides.work_items.appearance.labels.pt]
+item = "Issue do GitHub"
+comment = "Comentar na issue"
+board = "Issues do GitHub"
+
 [provides.pulls]
 edit_text = true
 templates = [".github/pull_request_template.md", "pull_request_template.md", "docs/pull_request_template.md"]

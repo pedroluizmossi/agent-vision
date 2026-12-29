@@ -76,6 +76,8 @@ export interface ActionDef {
   menu?: { kind: ActionTarget["kind"]; group: number; order: number; title?: string };
   /** Nome que depende do alvo (encerrar ou reabrir, por exemplo); chave i18n ou, com `label`, texto. */
   titleFor?: (ctx: ActionContext) => string | undefined;
+  /** Nome pronto que depende do alvo, sem tradução: o que um plugin declara. Vale no lugar do `titleFor`. */
+  labelFor?: (ctx: ActionContext) => string | undefined;
   destructive?: boolean;
   /** O que um agent confirma antes de executar: chave i18n, ou chave e valores. */
   confirm?: (ctx: ActionContext) => ActionText | undefined;
@@ -221,7 +223,7 @@ function evaluate(def: ActionDef, ctx: ActionContext) {
   if (handler?.visible && !handler.visible(ctx)) return;
   const run = handler?.run ?? def.run;
   const disabled = !run || def.enabled?.(ctx) === false || handler?.enabled?.(ctx) === false;
-  return { disabled, confirm: translate(def.confirm?.(ctx)), title: def.titleFor?.(ctx), run };
+  return { disabled, confirm: translate(def.confirm?.(ctx)), title: def.titleFor?.(ctx), label: def.labelFor?.(ctx) ?? def.label, run };
 }
 
 export function resolveAction(id: string, payload?: unknown, surface: ActionSurface = "command") {
@@ -229,7 +231,7 @@ export function resolveAction(id: string, payload?: unknown, surface: ActionSurf
   if (!def) return;
   const state = evaluate(def, actionContext({ payload, surface }));
   if (!state) return;
-  return { id, def, disabled: state.disabled, confirm: state.confirm, destructive: def.destructive,
+  return { id, def: state.label === def.label ? def : { ...def, label: state.label }, disabled: state.disabled, confirm: state.confirm, destructive: def.destructive,
     title: state.title ?? def.menu?.title ?? def.title, run: () => runAction(id, payload, surface) };
 }
 

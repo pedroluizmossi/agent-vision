@@ -69,7 +69,7 @@ function ProjectPolicies({ projectId }: { projectId: string }) {
       {policies.data && integrations.data && (
         <PolicySettings projectId={projectId} policies={policies.data} providers={
           [...new Set([...integrations.data.map((source) => source.provider), ...policies.data.map((policy) => policy.provider)])]
-            .map((provider) => ({ value: provider, label: sourceName(t, provider, integrations.data.find((source) => source.provider === provider)) }))
+            .map((provider) => ({ value: provider, label: sourceName(provider, integrations.data.find((source) => source.provider === provider)) }))
         } />
       )}
     </>
@@ -261,7 +261,7 @@ export function PlannedWorkExternal({ item }: { item: PlannedWorkItem }) {
   const linked = link.data;
   const policy = policies.data?.find((entry) => entry.provider === linked?.provider);
   const sourceInfo = integrations.data?.find((entry) => entry.provider === linked?.provider);
-  const target = linked ? `${sourceName(t, linked.provider, sourceInfo)} · ${itemNumber(linked.provider, linked.item)}` : "";
+  const target = linked ? `${sourceName(linked.provider, sourceInfo)} · ${itemNumber(linked.provider, linked.item)}` : "";
   const url = externalHttpsUrl(linked?.url ?? null);
   const outboundState = policy?.states[item.status];
   const outboundDescription = t("plannedWork.external.outboundConfirm", { target, state: outboundState });
@@ -317,7 +317,7 @@ export function PlannedWorkExternal({ item }: { item: PlannedWorkItem }) {
             if (provider && remoteId.trim() && !action.isPending) action.mutate("link");
           }}>
             <ChoiceField label={t("plannedWork.external.provider")} value={provider ?? null} onChange={setSource}
-              options={integrations.data.map((source) => ({ value: source.provider, label: sourceName(t, source.provider, source) }))} />
+              options={integrations.data.map((source) => ({ value: source.provider, label: sourceName(source.provider, source) }))} />
             <Field>
               <FieldLabel>{t("plannedWork.external.remoteId")}</FieldLabel>
               <Input required value={remoteId} onValueChange={setRemoteId} />

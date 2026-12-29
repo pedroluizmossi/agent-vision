@@ -1442,6 +1442,16 @@ mine: boolean, };
 export type IntegrationProvider = string;
 
 /**
+ * A aparência da fonte nas telas (`[provides.work_items.appearance]`). Sem ela, vale a genérica.
+ */
+export type ItemAppearance = { icon: ItemIcon, color: ItemColor, labels: ItemLabels, };
+
+/**
+ * A cor de uma fonte. São nomes, e não valores, para o contraste valer em todos os temas.
+ */
+export type ItemColor = "neutral" | "purple" | "blue" | "cyan" | "orange" | "red" | "pink";
+
+/**
  * O que a fonte de itens tem além do básico.
  */
 export type ItemFeatures = { 
@@ -1476,7 +1486,38 @@ markdown_comments: boolean,
 /**
  * Os ids de estado que fecham o item. Vazio: o app decide pelo nome.
  */
-closed_states: Array<string>, };
+closed_states: Array<string>, 
+/**
+ * Ícone, cor e textos da fonte.
+ */
+appearance: ItemAppearance, };
+
+/**
+ * O ícone dos itens de uma fonte. Um conjunto fechado: o app desenha, o plugin só escolhe.
+ */
+export type ItemIcon = "list" | "issue" | "board";
+
+/**
+ * Os textos nos idiomas do app. Sem o texto em português, vale o inglês.
+ */
+export type ItemLabels = { en: ItemTexts, pt: ItemTexts, };
+
+/**
+ * Como a fonte chama os itens dela num idioma. O que falta usa o texto genérico do app.
+ */
+export type ItemTexts = { 
+/**
+ * O item de origem (`Issue do GitHub`).
+ */
+item: string | null, 
+/**
+ * A ação de comentar na origem (`Comentar na issue`).
+ */
+comment: string | null, 
+/**
+ * O título do painel da sprint (`Issues do GitHub`).
+ */
+board: string | null, };
 
 /**
  * Uma operação em segundo plano.

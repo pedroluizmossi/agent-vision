@@ -1,9 +1,10 @@
-// Apresentação das fontes de work items. O comportamento de cada uma (número, estados que fecham, formato do comentário,
-// endereços) vem do provedor (`lib/providers.ts`). Aqui ficam só a cor e os textos das fontes que o app conhece pelo nome;
-// qualquer outra usa o padrão neutro, com o nome vindo do daemon (`IntegrationInfo.name`).
+// Apresentação das fontes de work items. Tudo vem do provedor (`lib/providers.ts`): o comportamento (número, estados que
+// fecham, formato do comentário, endereços) e a aparência que o plugin declara em `[provides.work_items.appearance]`.
+// O que ele não declara usa o padrão neutro. Nada aqui cita uma fonte pelo nome.
 import type { TFunction } from "i18next";
-import type { IntegrationInfo, IntegrationProvider } from "@/api";
+import type { IntegrationInfo, IntegrationProvider, ItemColor, ItemIcon, ItemTexts } from "@/api";
 import type { Brand } from "./brands";
+import i18n from "./i18n";
 import { itemHome, providerOf, type ItemLink } from "./providers";
 
 export { itemHome, parseItemLink, type ItemLink } from "./providers";
@@ -11,72 +12,64 @@ export { itemHome, parseItemLink, type ItemLink } from "./providers";
 /** Formato do id de uma fonte (o mesmo do daemon). */
 export const PROVIDER_ID = /^[a-z][a-z0-9_-]{1,31}$/;
 
-interface Presentation {
-  brand: Brand;
-  /** Nome da fonte (`GitHub`). */
-  name: string;
-  /** Rótulo do item de origem (`Issue do GitHub`). */
-  label: string;
-  /** Ação de comentar na origem. */
-  comment: string;
-  /** Título do board da fonte no painel da sprint. */
-  board: string;
-}
-
-const KNOWN: Record<string, Presentation> = {
-  github: {
-    brand: "github",
-    name: "workItems.provider.github",
-    label: "workItems.label.github",
-    comment: "sourceComment.open.github",
-    board: "itemsBoard.title.github",
-  },
-  azure_devops: {
-    brand: "azure",
-    name: "workItems.provider.azure_devops",
-    label: "workItems.label.azure_devops",
-    comment: "sourceComment.open.azure_devops",
-    board: "itemsBoard.title.azure_devops",
-  },
+/** As cores que um plugin pode pedir, nas marcas que já passam no contraste de todos os temas (`theme-contrast.test.ts`). */
+const COLORS: Record<ItemColor, Brand> = {
+  neutral: "other",
+  purple: "github",
+  blue: "azure",
+  cyan: "openai",
+  orange: "mistral",
+  red: "groq",
+  pink: "omp",
 };
 
-const presentation = (provider: IntegrationProvider) => (Object.hasOwn(KNOWN, provider) ? KNOWN[provider]! : null);
+// Um daemon anterior não manda a aparência.
+const appearance = (provider: IntegrationProvider) => providerOf(provider)?.work_items.appearance;
 
-/** Cor da fonte: a marca das conhecidas, a neutra do tema nas outras. */
+/** O texto da fonte no idioma do app; sem ele em português, o inglês. `undefined`: o plugin não o declarou. */
+function declared(provider: IntegrationProvider, key: keyof ItemTexts): string | undefined {
+  const labels = appearance(provider)?.labels;
+  const own = i18n.resolvedLanguage?.startsWith("pt") ? labels?.pt[key] : undefined;
+  return own ?? labels?.en[key] ?? undefined;
+}
+
+/** Cor da fonte: a que o plugin escolheu, ou a neutra do tema. */
 export function sourceBrand(provider: IntegrationProvider): Brand {
-  return presentation(provider)?.brand ?? "other";
+  return COLORS[appearance(provider)?.color ?? "neutral"] ?? "other";
 }
 
-/** Nome da fonte: o traduzido das conhecidas; nas outras, o que o daemon mandou (ou o id). */
-export function sourceName(t: TFunction, provider: IntegrationProvider, info?: Pick<IntegrationInfo, "name"> | null) {
-  const known = presentation(provider);
-  return known ? t(known.name) : info?.name || providerOf(provider)?.label || provider;
+/** Ícone dos itens da fonte (`ProviderIcon`). */
+export function sourceIcon(provider: IntegrationProvider): ItemIcon {
+  return appearance(provider)?.icon ?? "list";
 }
 
-/** Rótulo do item de origem de uma tarefa. */
+/** Nome da fonte: o que o daemon mandou, o do provedor ou o id. */
+export function sourceName(provider: IntegrationProvider, info?: Pick<IntegrationInfo, "name"> | null) {
+  return info?.name || providerOf(provider)?.label || provider;
+}
+
+/** Rótulo do item de origem de uma tarefa (`Issue do GitHub`). */
 export function sourceItemLabel(t: TFunction, provider: IntegrationProvider) {
-  const known = presentation(provider);
-  return known ? t(known.label) : t("workItems.label.other");
+  return declared(provider, "item") ?? t("workItems.label.other");
 }
 
-/** A chave i18n de "comentar no item" da fonte. */
-export function sourceCommentKey(provider: IntegrationProvider) {
-  return presentation(provider)?.comment ?? "sourceComment.open.other";
+/** A ação de comentar no item da fonte, como ela a chama; `undefined` usa a genérica. */
+export function sourceCommentText(provider: IntegrationProvider) {
+  return declared(provider, "comment");
 }
 
 export function sourceCommentLabel(t: TFunction, provider: IntegrationProvider) {
-  return t(sourceCommentKey(provider));
+  return sourceCommentText(provider) ?? t("sourceComment.open.other");
 }
 
 /** Título do board da fonte no painel da sprint do quadro. */
 export function sourceBoardTitle(t: TFunction, provider: IntegrationProvider, info?: Pick<IntegrationInfo, "name"> | null) {
-  const known = presentation(provider);
-  return known ? t(known.board) : t("itemsBoard.title.other", { name: sourceName(t, provider, info) });
+  return declared(provider, "board") ?? t("itemsBoard.title.other", { name: sourceName(provider, info) });
 }
 
-/** O nome do que a fonte lista: o da fonte que o app conhece (`Issue do GitHub`), ou o nome dela. */
-export function sourceTitle(t: TFunction, provider: IntegrationProvider, info?: Pick<IntegrationInfo, "name"> | null) {
-  return presentation(provider) ? sourceItemLabel(t, provider) : sourceName(t, provider, info);
+/** O nome do que a fonte lista: o que ela declara (`Issue do GitHub`), ou o nome dela. */
+export function sourceTitle(provider: IntegrationProvider, info?: Pick<IntegrationInfo, "name"> | null) {
+  return declared(provider, "item") ?? sourceName(provider, info);
 }
 
 /** `#12`, ou `Bug 345` quando a fonte tem tipos; numa de id próprio, o id (`PROJ-12`). */

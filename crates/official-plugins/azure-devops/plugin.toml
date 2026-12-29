@@ -22,6 +22,20 @@ mentions = true
 images = true
 filters = ["mine", "sprint"]
 
+[provides.work_items.appearance]
+icon = "board"
+color = "blue"
+
+[provides.work_items.appearance.labels.en]
+item = "Azure DevOps work item"
+comment = "Comment on the work item"
+board = "Azure DevOps board"
+
+[provides.work_items.appearance.labels.pt]
+item = "Work item do Azure DevOps"
+comment = "Comentar no work item"
+board = "Board do Azure DevOps"
+
 [[provides.remotes]]
 host = "dev.azure.com"
 path = "{org}/{project}/_git/{repo}"

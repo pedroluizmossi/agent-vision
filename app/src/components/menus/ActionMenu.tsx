@@ -49,7 +49,7 @@ export function MenuItems({ target, extra }: { target: MenuTarget; extra?: React
           className={destructive ? "text-failed" : undefined}
           onSelect={() => { run(); }}>
           {Icon && <Icon aria-hidden className="size-3.5" />}
-          {t(title)}
+          {def.label ?? t(title)}
         </MenuItem>
       </Fragment>;
     })}

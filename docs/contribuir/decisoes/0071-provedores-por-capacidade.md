@@ -48,4 +48,6 @@ escrito no core, e um GitLab ou um Jira não teria onde entrar.
 - O login de um oficial tem mais de uma fonte (o token pessoal, o tenant padrão do `az` e os outros tenants). O daemon tenta a
   seguinte quando o serviço recusa uma, e lembra a que serviu para cada organização.
 - A configuração antiga (`integrations`) passa para a dos plugins na primeira subida. `/api/integrations` deixa de existir.
+- A aparência de uma fonte de itens também é declarada (`[provides.work_items.appearance]`): ícone e cor saem de conjuntos fechados, para
+  o contraste valer em todos os temas, e os textos vêm em inglês e português. O app não tem lista de fontes por nome.
 - Capacidade nova entra em `providers::Capability`, no contrato e na tela que a usa.

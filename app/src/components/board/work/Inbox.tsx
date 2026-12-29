@@ -220,7 +220,7 @@ export function Inbox({ inbox, keys, groups, collapsed, onGroup, kinds, allKinds
 function Notice({ notice }: { notice: InboxNotice }) {
   const { t } = useTranslation();
   const { info } = notice;
-  const source = `${sourceName(t, info.provider, info)} · ${info.label}`;
+  const source = `${sourceName(info.provider, info)} · ${info.label}`;
   if (notice.type === "error") return <p>{t("boardWork.sourceError", { source, message: notice.message })}</p>;
   return <p>{notice.type === "missing" ? t("workItems.missingCli", { binary: info.binary, repo: info.label }) : t("boardWork.limit", { source })}</p>;
 }
