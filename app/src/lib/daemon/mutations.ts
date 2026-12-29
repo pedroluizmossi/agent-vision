@@ -286,8 +286,8 @@ export function useProjectChanges(id: string, enabled: boolean) {
 }
 
 /** O que o merge de cada worktree encontraria; as pastas mudam por fora, então relê enquanto a janela está aberta. */
-export function useWorktreeChecks() {
-  return useQuery({ queryKey: keys.worktreeChecks, queryFn: api.worktreeChecks, staleTime: 0, refetchInterval: 30_000 });
+export function useWorktreeChecks(enabled = true) {
+  return useQuery({ queryKey: keys.worktreeChecks, queryFn: api.worktreeChecks, staleTime: 0, refetchInterval: 30_000, enabled });
 }
 
 export function useMergeWorktree() {

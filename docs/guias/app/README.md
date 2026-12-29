@@ -235,10 +235,20 @@ mensagem mostram o trecho para revisão antes do envio ao plugin.
 
 ### Aguardando você
 
-A caixa de entrada do cabeçalho reúne o que espera por você, com o número de itens: perguntas dos agents, entregas
-retidas, revisões de worktree e falhas, das tarefas, dos chats e do que eles delegaram. Dos chats entram também as
-aprovações do assistente. Com um espaço de trabalho escolhido, valem só os
-projetos dele.
+A caixa de entrada do cabeçalho reúne o que espera por você, das tarefas, dos chats e do que eles delegaram. O número
+colorido conta o que pede ação (respostas e falhas) e fica vermelho com uma falha ou uma entrega retida. O número cinza
+conta as revisões. Com um espaço de trabalho escolhido, valem só os projetos dele.
+
+A lista tem três partes:
+
+- **Responder**: perguntas dos agents, entregas retidas, workflows parados numa confirmação e aprovações do assistente.
+- **Falharam**: mostra o motivo, e **Reenviar** manda a tarefa de novo. A que já foi reenviada não aparece.
+- **Para revisar**: as worktrees que terminaram, com as linhas mudadas e o que impede o merge. **Revisar** abre as mudanças, e
+  **Abrir Revisão** leva à [janela Revisão](revisao.md). As tarefas do mesmo lote ficam num grupo: as do mesmo projeto com o
+  mesmo começo de título (`Melhoria no app: a câmera`) ou as que a mesma conversa delegou. Com mais de cinco revisões, os
+  grupos começam fechados.
+
+Como cada item funciona:
 
 - **Pergunta**: mostra o texto e as opções. Clicar numa opção, ou escrever outra resposta, manda a mensagem para o agent
   sem sair da tela. Uma tarefa pode ter
@@ -246,8 +256,9 @@ projetos dele.
 - **Aprovação**: um pedido do [assistente](assistente.md) ou uma proposta de plano que espera o seu clique, entre os 30 chats mais
   recentes. Clique para abrir a conversa e responder no cartão. O item sai quando você responde ou o pedido vence, e não
   se dispensa.
-- O nome abre a tarefa ou o chat, e o **X** dispensa o item, também de **Sua atenção** na
-  [visão geral](visao-geral.md). Ele volta se a tarefa mudar. A pergunta com o agent parado no meio do turno não se
+- O nome abre a tarefa ou o chat, e o **X** dispensa o item ou o grupo, também de **Sua atenção** na
+  [visão geral](visao-geral.md). Ele volta se a tarefa mudar. **Dispensar tudo** limpa só a parte em que está, e **Mostrar
+  dispensados**, no fim, traz tudo de volta. A pergunta com o agent parado no meio do turno não se
   dispensa, nem por **Dispensar tudo**: responda ou use **Pular**.
 
 ## Janelas de ferramentas
