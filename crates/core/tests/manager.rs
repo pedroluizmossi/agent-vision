@@ -3741,6 +3741,37 @@ exit 1"#,
     assert_eq!(done.failure, Some(av_core::FailureKind::RateLimit));
 }
 
+/// Roda um turno do Claude Code que escreve `lines` e sai com erro: a causa gravada e o motivo do fim do turno.
+async fn failed_turn(lines: &str) -> (Option<av_core::FailureKind>, Option<av_core::StopReason>) {
+    let mgr = manager(fake_claude(&format!("read prompt\ncat <<'FIM'\n{lines}\nFIM\nexit 1")));
+    let task = mgr.submit(spec()).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.status, TaskStatus::Failed);
+    let stop = mgr.events(task.id, None).unwrap().into_iter().find_map(|e| match e.kind {
+        EventKind::Result { stop, .. } => stop,
+        _ => None,
+    });
+    (done.failure, stop)
+}
+
+#[tokio::test]
+async fn limite_do_claude_code_e_a_causa_da_falha_e_o_motivo_do_fim_do_turno() {
+    use av_core::{FailureKind, StopReason};
+    let limit = (Some(FailureKind::RateLimit), Some(StopReason::RateLimit));
+    // O texto que a CLI 2.1.358 manda.
+    let text = r#"{"type":"result","subtype":"success","is_error":true,"result":"You've hit your 5-hour limit · resets 11:30am (America/Sao_Paulo)"}"#;
+    assert_eq!(failed_turn(text).await, limit);
+
+    // Um texto que ninguém conhece ainda: vale a janela recusada que a CLI informa à parte.
+    let rejected = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1795511400,"rateLimitType":"five_hour"}}"#;
+    let unknown = r#"{"type":"result","subtype":"success","is_error":true,"result":"Volte mais tarde"}"#;
+    assert_eq!(failed_turn(&format!("{rejected}\n{unknown}")).await, limit);
+
+    // Com uso extra o trabalho segue depois da recusa: a falha que vem depois é outra.
+    let tool = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":{}}]}}"#;
+    assert_eq!(failed_turn(&format!("{rejected}\n{tool}\n{unknown}")).await, (None, Some(StopReason::Error)));
+}
+
 #[tokio::test]
 async fn tempo_maximo_encerra_a_cli_e_marca_a_falha() {
     let mgr = manager(fake_claude("read prompt\nsleep 30"));

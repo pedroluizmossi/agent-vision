@@ -3062,7 +3062,7 @@ export type StatuslineState = "none" | "other" | "installed";
 /**
  * Por que um turno parou antes de acabar.
  */
-export type StopReason = "max_turns" | "aborted" | "error";
+export type StopReason = "max_turns" | "aborted" | "rate_limit" | "error";
 
 /**
  * Um limite como o app o mostra.

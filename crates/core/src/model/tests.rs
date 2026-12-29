@@ -138,6 +138,11 @@ fn loopback_confere_o_host_inteiro() {
 fn reconhece_as_causas_comuns_de_falha() {
     assert_eq!(FailureKind::classify("API Error: 429 Too Many Requests"), Some(FailureKind::RateLimit));
     assert_eq!(FailureKind::classify("Claude AI usage limit reached|1764000000"), Some(FailureKind::RateLimit));
+    // O texto do Claude Code 2.1.358, com o nome da janela no meio.
+    for text in ["You've hit your 5-hour limit · resets 11:30am (America/Sao_Paulo)", "You've hit your weekly limit · resets Mon 9am", "You've hit your limit"] {
+        assert_eq!(FailureKind::classify(text), Some(FailureKind::RateLimit), "{text}");
+    }
+    assert_eq!(FailureKind::classify("the ball hit your car\nlimit the search to src"), None);
     assert_eq!(FailureKind::classify("Invalid API key · Please run /login"), Some(FailureKind::Auth));
     assert_eq!(FailureKind::classify("Prompt is too long"), Some(FailureKind::Context));
     // A contagem de tokens tem `429` dentro: é contexto, não limite de taxa.

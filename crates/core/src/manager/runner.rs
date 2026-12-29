@@ -68,6 +68,8 @@ struct Runner {
     scripts_tried: Option<std::time::Instant>,
     /// A CLI informou o contexto neste turno.
     context_seen: bool,
+    /// O provedor recusou por limite de uso, e o agent não voltou a trabalhar depois disso.
+    limit_rejected: bool,
     /// O prazo do cache e o limite de compactação (ADRs 0028 e 0075), lidos no começo do turno: vão em toda invocação.
     tuning: adapters::Tuning,
 }
@@ -356,6 +358,7 @@ impl Manager {
             scripts_seen: Default::default(),
             scripts_tried: None,
             context_seen: false,
+            limit_rejected: false,
             tuning: Default::default(),
         };
         tokio::spawn(runner.run(program, cancel_rx));
@@ -1851,7 +1854,12 @@ impl Runner {
     /// Troca o que a CLI informou como total da sessão pelo valor deste turno, e mede o tempo real do turno quando
     /// a CLI não informa uma duração por turno.
     fn settle(&mut self, kind: &mut EventKind) {
-        let EventKind::Result { cost_usd, tokens, duration_ms, cumulative, .. } = kind else { return };
+        let EventKind::Result { text, stop, cost_usd, tokens, duration_ms, cumulative, .. } = kind else { return };
+        if *stop == Some(crate::model::StopReason::Error)
+            && self.failure_of(text.as_deref().unwrap_or_default()) == Some(crate::model::FailureKind::RateLimit)
+        {
+            *stop = Some(crate::model::StopReason::RateLimit);
+        }
         if duration_ms.is_none() {
             *duration_ms = self.task.started_at.map(|s| (Utc::now() - s).num_milliseconds().max(0) as u64);
         }
@@ -1919,6 +1927,12 @@ impl Runner {
                 self.mgr.read_local_images(&self.task, images);
                 self.mgr.keep_tool_images(self.task.id, images);
             });
+        }
+        // Com uso extra ligado, a janela vem recusada e o trabalho segue: a ferramenta chamada depois mostra isso.
+        match &kind {
+            EventKind::RateLimit { limits } => self.limit_rejected = limits.iter().any(|l| l.status == crate::model::LimitStatus::Rejected),
+            EventKind::ToolCall { .. } => self.limit_rejected = false,
+            _ => {}
         }
         if let EventKind::RateLimit { limits } = kind {
             off_runtime(|| self.mgr.record_limits(self.task.spec.agent, self.task.spec.account.clone(), limits, None));
@@ -2058,7 +2072,12 @@ impl Runner {
                 _ => {}
             }
         }
-        crate::model::FailureKind::classify(&text)
+        self.failure_of(&text)
+    }
+
+    /// A causa pelo texto do erro. Sem uma conhecida, vale a recusa por limite que a CLI informou à parte: o texto dela muda.
+    fn failure_of(&self, text: &str) -> Option<crate::model::FailureKind> {
+        crate::model::FailureKind::classify(text).or(self.limit_rejected.then_some(crate::model::FailureKind::RateLimit))
     }
 
     fn forced(&self) -> bool {

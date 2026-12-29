@@ -24,3 +24,14 @@ test("o trabalho do subagente fica no bloco que o abriu, e a saída cortada e a 
   expect(await within(block).findByText("Saída cortada: tinha 20.000 caracteres.")).toBeTruthy();
   expect(screen.getByText("Limite de passos atingido.")).toBeTruthy();
 });
+
+test("o turno que parou no limite de uso diz isso, e não que a CLI deu erro", async () => {
+  await i18n.changeLanguage("pt-BR");
+  const messages = createTranscript().update([
+    { seq: 1, ts, type: "user_message", text: "oi" },
+    { seq: 2, ts, type: "result", text: "You've hit your 5-hour limit", is_error: true, cost_usd: null, duration_ms: null, stop: "rate_limit" },
+  ] as never);
+  render(<Transcript messages={messages} running={false} />);
+  expect(screen.getByText("Limite de uso atingido.")).toBeTruthy();
+  expect(screen.queryByText("Erro na CLI.")).toBeNull();
+});

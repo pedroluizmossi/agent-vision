@@ -484,6 +484,8 @@ pub enum StopReason {
     /// Limite de passos da CLI.
     MaxTurns,
     Aborted,
+    /// Limite de uso do provedor: quem decide é o `Runner`, para as quatro CLIs.
+    RateLimit,
     #[serde(other)]
     Error,
 }

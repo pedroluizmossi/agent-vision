@@ -217,7 +217,7 @@ grava em `failure` (`FailureKind`), que o app usa para sugerir o que fazer:
 | `failure` | Reconhecido por (exemplos) |
 | --------- | -------------------------- |
 | `timeout` | a mensagem do tempo máximo |
-| `rate_limit` | "rate limit", "too many requests", "usage limit", "quota", "overloaded", "429" |
+| `rate_limit` | "rate limit", "too many requests", "usage limit", "hit your 5-hour limit", "quota", "overloaded", "429", ou o aviso da CLI de que a janela do plano foi recusada, se nenhum outro motivo aparece |
 | `auth` | "not logged in", "unauthorized", "invalid api key", "401" |
 | `context` | "prompt is too long", "context window", "maximum context" |
 | `network` | "econnrefused", "connection refused", "fetch failed", "dns error" |

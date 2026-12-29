@@ -175,13 +175,18 @@ impl FailureKind {
                 !before.is_some_and(|c| c.is_ascii_alphanumeric()) && !after.is_some_and(|c| c.is_ascii_alphanumeric())
             })
         };
+        // "You've hit your 5-hour limit · resets 11:30am" (Claude Code 2.1.358): o nome da janela fica no meio.
+        let hit_limit = text.match_indices("hit your ").any(|(at, start)| {
+            let rest = text[at + start.len()..].lines().next().unwrap_or_default();
+            rest.split_whitespace().take(5).any(|word| word.trim_matches(|c: char| !c.is_alphanumeric()) == "limit")
+        });
         let context = has(&["prompt is too long", "context length", "context window", "context_length", "maximum context"]);
         if text.contains(TIMEOUT_MARK) {
             Some(Self::Timeout)
         } else if context {
             // Antes de limite e login: a mensagem de contexto cita a contagem de tokens, que pode ter `429` dentro.
             Some(Self::Context)
-        } else if has(&["rate limit", "rate_limit", "ratelimit", "too many requests", "usage limit", "quota", "overloaded", "limit reached", "limit will reset", "resource_exhausted"]) || code("429") {
+        } else if has(&["rate limit", "rate_limit", "ratelimit", "too many requests", "usage limit", "quota", "overloaded", "limit reached", "limit will reset", "resource_exhausted"]) || hit_limit || code("429") {
             Some(Self::RateLimit)
         } else if has(&["not logged in", "please log in", "please run /login", "unauthorized", "invalid api key", "invalid_api_key", "authentication", "login required", "unauthenticated"]) || code("401") {
             Some(Self::Auth)
