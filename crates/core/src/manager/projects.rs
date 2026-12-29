@@ -308,7 +308,8 @@ impl Manager {
         }
         self.check_no_step(id)?;
         // Quem trabalha nesta pasta sem ser o dono: um ramo da conversa, uma subtarefa que o usuário retomou.
-        for status in [TaskStatus::Queued, TaskStatus::Running] {
+        // O que espera subtarefas volta a rodar nela quando as entregas chegam.
+        for status in [TaskStatus::Queued, TaskStatus::Running, TaskStatus::Waiting, TaskStatus::Blocked] {
             let active = self.inner.store.tasks_with_status(status)?;
             if let Some(other) = active.iter().find(|t| t.id != id && crate::paths::is_within(t.run_dir(), &claimed.1.path)) {
                 return Err(ManagerError::Invalid(format!(

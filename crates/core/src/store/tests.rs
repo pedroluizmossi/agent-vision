@@ -459,6 +459,22 @@ fn indice_da_busca_so_regrava_a_tarefa_quando_o_texto_muda() {
 }
 
 #[test]
+fn a_busca_nao_refaz_a_consulta_para_cada_trecho() {
+    let store = Store::in_memory().unwrap();
+    let conn = store.conn();
+    let plan = |sql: &str, args: Vec<rusqlite::types::Value>| -> Vec<String> {
+        let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        stmt.query_map(rusqlite::params_from_iter(args), |r| r.get::<_, String>(3)).unwrap().map(Result::unwrap).filter(|step| step.contains("VIRTUAL TABLE")).collect()
+    };
+    let (sql, args) = search::search_sql("\"co\"*".into(), &StoreFilter::default());
+    // O `=` no índice é a linha procurada pelo `rowid`, que com o `MATCH` refaz a busca inteira.
+    let good = plan(&sql, args.clone());
+    assert!(good.len() == 2 && good.iter().all(|step| !step.contains('=')), "{good:?}");
+    let bad = plan(&sql.replace("FROM search s CROSS JOIN best ON", "FROM best CROSS JOIN search s ON"), args);
+    assert!(bad.iter().any(|step| step.contains('=')), "o teste não vê mais a diferença: {bad:?}");
+}
+
+#[test]
 fn busca_mostra_todas_as_tarefas_mesmo_com_uma_que_repete_o_termo() {
     let store = Store::in_memory().unwrap();
     let noisy = task("2026-01-01T00:00:00Z", "codex", None, "running", 0.);

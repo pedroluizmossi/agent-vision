@@ -590,6 +590,15 @@ async fn a_espera_segue_o_reenvio_automatico() {
     let last = told(&s.mgr, a).concat().remove(0);
     assert_eq!((last.outcome, s.mgr.get_task(last.target).unwrap().retry_of), (WatchOutcome::Failed, Some(bad)));
 
+    // A pessoa reenvia antes: a espera segue o reenvio dela, sem avisar a falha.
+    let (m, bad) = retrying("m").await;
+    let again = s.mgr.retry(bad).unwrap().id;
+    s.at(m, 2, TaskStatus::Completed).await;
+    // Um aviso só, da última tentativa: a automática do reenvio pedido.
+    let notes = told(&s.mgr, m).concat();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!((notes[0].outcome, s.mgr.get_task(notes[0].target).unwrap().retry_of), (WatchOutcome::Failed, Some(again)));
+
     // Apagada antes de reenviar: não há o que seguir.
     let (d, gone) = retrying("d").await;
     s.mgr.delete_task(gone).unwrap();

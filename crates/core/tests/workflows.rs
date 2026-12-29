@@ -810,9 +810,11 @@ async fn o_prazo_para_enquanto_o_passo_pergunta() {
     s.until("a pergunta", || s.mgr.workflow_run(run).unwrap().run.waiting_since.is_some()).await;
     tokio::time::sleep(Duration::from_millis(3_200)).await;
     assert_eq!(s.mgr.workflow_run(run).unwrap().run.status, WorkflowRunStatus::Running);
-    s.mgr.send_message(task, "azul".into()).unwrap();
+    // A resposta religa o relógio na hora: um turno que não acaba também tem prazo.
+    s.mgr.send_message(task, "ESPERE".into()).unwrap();
     let detail = s.finished(run).await;
     assert!(detail.run.error.as_deref().unwrap().contains("max_duration"), "{detail:#?}");
+    assert_ne!(Scene::step(&detail, "a").status, WorkflowStepStatus::Succeeded);
 }
 
 #[tokio::test]

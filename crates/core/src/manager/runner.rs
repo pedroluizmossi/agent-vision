@@ -391,6 +391,7 @@ impl Runner {
     /// (ela terminou) e para ela mesma (parou, e alguma subtarefa dela pode já ter terminado).
     async fn run(mut self, program: PathBuf, cancel: oneshot::Receiver<()>) {
         self.before_fix = self.turn.panel.as_ref().map(|_| self.task.summary.clone());
+        off_runtime(|| self.mgr.workflow_turn_opened(&self.task));
         self.turn(program, cancel).await;
         // Qualquer que seja o fim do turno (concluído, cancelado, desligamento), a CLI não está mais
         // aberta e o token do MCP desta tarefa deixa de valer. Na sessão viva, o token cai com o processo.

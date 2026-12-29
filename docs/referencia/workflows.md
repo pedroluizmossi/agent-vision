@@ -100,4 +100,5 @@ A resposta de um passo entra no pedido do seguinte como dado, entre `<data>` e `
 
 `when` usa as mesmas referências sem as chaves, com `==`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `and`, `or`, `not` e as funções
 `contains`, `exists`, `failed('id')`, `succeeded('id')` e `skipped('id')`. Uma entrada `bool` já é verdadeira ou falsa:
-`when: inputs.testar` ou `when: inputs.testar == false`.
+`when: inputs.testar` ou `when: inputs.testar == false`. Sozinha num argumento de `tool`, ela também vai como booleano, e
+não como o texto `"true"`; para mandar o texto, declare a entrada como `text`.

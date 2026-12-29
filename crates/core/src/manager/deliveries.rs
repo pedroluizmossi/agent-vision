@@ -794,6 +794,10 @@ mod tests {
         let refused = mgr.claim_worktree(owner.id).err().unwrap().to_string();
         assert!(refused.contains(&branch.id.simple().to_string()[..8]), "{refused}");
         assert!(!mgr.engaged(owner.id), "a recusa solta a worktree");
+        // Esperando subtarefas, ele volta a rodar ali.
+        branch.status = TaskStatus::Waiting;
+        mgr.inner.store.save_task_state(&mut branch).unwrap();
+        assert!(mgr.claim_worktree(owner.id).is_err());
         branch.status = TaskStatus::Completed;
         mgr.inner.store.save_task_state(&mut branch).unwrap();
         assert!(mgr.claim_worktree(owner.id).is_ok());

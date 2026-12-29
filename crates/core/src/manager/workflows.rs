@@ -883,6 +883,7 @@ impl Manager {
                 return Ok(live);
             }
         }
+        self.question_answered(&active, id)?;
         self.advance_locked(&active, id)
     }
 
@@ -1004,7 +1005,20 @@ impl Manager {
         Ok(())
     }
 
-    /// O passo que perguntava acabou: o prazo volta a correr, se ninguém mais espera a pessoa.
+    /// Abriu mais um turno na tarefa de um passo: se era a resposta à pergunta dele, o prazo volta a correr.
+    pub(super) fn workflow_turn_opened(&self, task: &Task) {
+        let Some(run) = task.meta.get(META_RUN).and_then(|r| r.parse::<Uuid>().ok()).filter(|_| task.turns > 1) else { return };
+        let _claim = self.inner.claims.lock(run);
+        let resumed = self.workflow_run(run).and_then(|detail| match self.active(&detail.run) {
+            Ok(active) => self.question_answered(&active, run),
+            Err(_) => Ok(()),
+        });
+        if let Err(e) = resumed {
+            tracing::warn!(run = %run, "não deu para religar o prazo do workflow: {e}");
+        }
+    }
+
+    /// O passo que perguntava recebeu a resposta ou acabou: o prazo volta a correr, se ninguém mais espera a pessoa.
     fn question_answered(&self, active: &Active, run: Uuid) -> Result<()> {
         let current = self.workflow_run(run)?.run;
         if current.status == WorkflowRunStatus::Running && current.waiting_since.is_some() {
@@ -1391,6 +1405,8 @@ impl Manager {
             }
             let mut ended = self.record_locked(active, run.id, row, Outcome::Failed(error))?;
             ended.extend(live);
+            // O item que perguntava parou junto.
+            self.question_answered(active, run.id)?;
             return Ok(Ready::Done(ended));
         }
         if items.iter().all(|r| r.status.is_finished()) {

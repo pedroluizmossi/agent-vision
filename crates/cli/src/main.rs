@@ -751,11 +751,18 @@ async fn start() -> ExitCode {
     }
 }
 
+/// O panic do `println!` numa saída que o leitor fechou. Outra falha de escrita (disco cheio) não conta: o arquivo sairia cortado.
+fn closed_stdout(message: &str) -> bool {
+    // `EPIPE`; no Windows, `ERROR_BROKEN_PIPE` e `ERROR_NO_DATA`.
+    let codes: &[&str] = if cfg!(windows) { &["(os error 109)", "(os error 232)"] } else { &["(os error 32)"] };
+    message.starts_with("failed printing to stdout") && codes.iter().any(|code| message.contains(code))
+}
+
 /// `av logs | head`: quem lia já tem o que queria, e o `println!` seguinte daria panic. Sai em silêncio.
 fn quiet_closed_stdout() {
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        if info.payload().downcast_ref::<String>().is_some_and(|m| m.starts_with("failed printing to stdout")) {
+        if info.payload().downcast_ref::<String>().is_some_and(|m| closed_stdout(m)) {
             std::process::exit(0);
         }
         default(info);
@@ -2011,6 +2018,15 @@ async fn stdin_closed() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn so_o_leitor_que_fechou_silencia_a_saida() {
+        let failed = |code: &str| format!("failed printing to stdout: falha (os error {code})");
+        assert!(closed_stdout(&failed(if cfg!(windows) { "232" } else { "32" })));
+        // Disco cheio: 28 no Unix e 112 no Windows.
+        assert!(!closed_stdout(&failed("28")) && !closed_stdout(&failed("112")) && !closed_stdout("outro panic (os error 32)"));
+    }
+
 
     fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
         Cli::try_parse_from(std::iter::once("av").chain(args.iter().copied())).and_then(Cli::normalized)

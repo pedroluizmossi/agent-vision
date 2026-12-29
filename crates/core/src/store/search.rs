@@ -112,6 +112,31 @@ pub fn fts_query(text: &str) -> Option<String> {
 pub const MARK_START: char = '\u{2}';
 pub const MARK_END: char = '\u{3}';
 
+/// A consulta de [`Store::search_in`] e os argumentos dela.
+pub(super) fn search_sql(query: String, scope: &StoreFilter) -> (String, Vec<Value>) {
+    // Os melhores trechos de cada tarefa, antes do limite: uma conversa que repete o termo não esconde as outras. O índice é
+    // lido só duas vezes: com `best` à esquerda do `CROSS JOIN`, o SQLite refaria a busca para cada trecho escolhido, e uma palavra curta levaria
+    // minutos.
+    let mut sql = String::from(
+        "WITH hits AS MATERIALIZED (
+             SELECT s.rowid AS hit, s.task_id, s.rank AS score FROM search s JOIN tasks t ON t.id = s.task_id WHERE search MATCH ?1",
+    );
+    let mut args = vec![Value::from(query)];
+    scope.push_where(&mut sql, &mut args, false);
+    sql.push_str(
+        "), best AS MATERIALIZED (
+             SELECT hit, score FROM (
+                 SELECT hit, score, ROW_NUMBER() OVER (PARTITION BY task_id ORDER BY score, hit) AS n FROM hits
+             ) WHERE n <= 3 ORDER BY score, hit LIMIT 500
+         )
+         SELECT s.task_id, s.seq, s.kind, snippet(search, 3, ?, ?, '…', 16), t.data
+         FROM search s CROSS JOIN best ON best.hit = s.rowid JOIN tasks t ON t.id = s.task_id
+         WHERE search MATCH ?1 ORDER BY best.score, best.hit",
+    );
+    args.extend([Value::from(MARK_START.to_string()), MARK_END.to_string().into()]);
+    (sql, args)
+}
+
 impl Store {
     /// Busca de texto em tarefas e eventos. Devolve as tarefas na ordem de relevância, cada uma
     /// com até 3 trechos.
@@ -124,24 +149,7 @@ impl Store {
             return Ok(Vec::new());
         };
         let conn = self.read();
-        // Os melhores trechos de cada tarefa, antes do limite: uma conversa que repete o termo não esconde as outras.
-        let mut sql = String::from(
-            "WITH hits AS MATERIALIZED (
-                 SELECT s.rowid AS hit, s.task_id, s.rank AS score FROM search s JOIN tasks t ON t.id = s.task_id WHERE search MATCH ?1",
-        );
-        let mut args = vec![Value::from(query)];
-        scope.push_where(&mut sql, &mut args, false);
-        sql.push_str(
-            "), best AS MATERIALIZED (
-                 SELECT hit, score FROM (
-                     SELECT hit, score, ROW_NUMBER() OVER (PARTITION BY task_id ORDER BY score, hit) AS n FROM hits
-                 ) WHERE n <= 3 ORDER BY score, hit LIMIT 500
-             )
-             SELECT s.task_id, s.seq, s.kind, snippet(search, 3, ?, ?, '…', 16), t.data
-             FROM best CROSS JOIN search s ON s.rowid = best.hit JOIN tasks t ON t.id = s.task_id
-             WHERE search MATCH ?1 ORDER BY best.score, best.hit",
-        );
-        args.extend([Value::from(MARK_START.to_string()), MARK_END.to_string().into()]);
+        let (sql, args) = search_sql(query, scope);
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map(
             params_from_iter(args),

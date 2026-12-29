@@ -864,3 +864,22 @@ async fn comando_em_worktree_marca_em_uso_e_recusa_passo_pulado() {
     assert!(s.mgr.check_no_step(task_a.id).is_ok());
 }
 
+/// O item que perguntava parou com o laço: ninguém espera a pessoa, e o prazo volta a valer.
+#[tokio::test(flavor = "multi_thread")]
+async fn laco_que_falha_com_um_item_perguntando_religa_o_prazo() {
+    let s = Scene::new();
+    s.global(
+        "laco",
+        "limits: {max_duration: 1h}\ninputs:\n  - {id: lista}\nsteps:\n  - {id: l, agent: claude, prompt: \"{{ item }}\", for_each: \"{{ inputs.lista }}\", max_items: 2, parallel: 2, on_error: continue}\n  - {id: c, agent: claude, prompt: segue, when: \"failed('l')\"}\n",
+    );
+    let mut request = s.request("laco");
+    request.inputs = HashMap::from([("lista".to_owned(), "um\ndois".into())]);
+    let run = s.mgr.run_workflow(request).unwrap().id;
+    let waiting = || s.mgr.workflow_run(run).unwrap().run.waiting_since;
+    let mut asks = s.task(run, "l[0]");
+    asks.asking = true;
+    s.settle(&mut asks, TaskStatus::Completed, "qual cor?");
+    assert!(waiting().is_some());
+    s.finish(run, "l[1]", TaskStatus::Failed, "quebrou");
+    assert_eq!((s.row(run, "l").status, waiting()), (WorkflowStepStatus::Failed, None));
+}
