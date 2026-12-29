@@ -6,6 +6,7 @@ import { ApiError, api, type Task, type TaskEvent } from "@/api";
 import { keys } from "@/lib/daemon/cache";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
+import { scrolledUp } from "@/test/scroll";
 
 const project = { id: "p1", name: "loja", path: "/projetos/loja", created_at: "2026-11-24T00:00:00Z" };
 const chat: Task = {
@@ -94,6 +95,18 @@ test("o chat interrompido continua de onde parou, e o encerrado só reabre", asy
   expect(await view.findByText("Conversa encerrada. Reabra para continuar.")).toBeTruthy();
   expect(view.queryByRole("textbox", { name: "Continuar a conversa" })).toBeNull();
   expect(view.getByRole("button", { name: "Reabrir" })).toBeTruthy();
+});
+
+test("enviar uma mensagem leva ao fim quem tinha rolado a conversa para cima", async () => {
+  open(`/chat/${chat.id}`, chat);
+  const send = vi.spyOn(api, "sendMessage").mockResolvedValue(chat);
+  const view = await conversation();
+  const area = scrolledUp(await view.findByRole("button", { name: "src/login.ts:3" }));
+  const field = view.getByRole("textbox", { name: "Continuar a conversa" });
+  fireEvent.input(field, { target: { value: "e o logout?" } });
+  fireEvent.submit(field.closest("form")!);
+  await waitFor(() => expect(send).toHaveBeenCalled());
+  await waitFor(() => expect(area.scrollTop).toBeGreaterThanOrEqual(799));
 });
 
 test("o chat que vira tarefa passa para o endereço da tarefa, na mesma tela", async () => {

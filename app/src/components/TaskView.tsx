@@ -27,6 +27,7 @@ import { taskHeading, taskName } from "@/lib/task-name";
 import { cx } from "@/lib/cx";
 import { useConversationDetailsOpen } from "@/lib/layout";
 import { useReadingPoint } from "@/hooks/use-reading-point";
+import { useScrollToEnd } from "@/hooks/use-scroll-to-end";
 import { useTranscriptWidth } from "@/hooks/use-transcript-width";
 import { basename } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
@@ -84,6 +85,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
   const detailsTrigger = useRef<HTMLButtonElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const reading = useReadingPoint(task.id, true);
+  const { controller: scrollController, scrollToEnd } = useScrollToEnd();
   const { subtaskOpen, newMessagesLine } = useUserSettings();
   const navigate = useNavigate();
   const referenceFile = (reference: string) => {
@@ -292,7 +294,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
       <FilesSplit
         open={filesOpen}
         main={<EditorSplit files={files}>
-          <ConversationScroll viewportRef={transcriptViewport} onScroll={reading.onScroll}
+          <ConversationScroll viewportRef={transcriptViewport} onScroll={reading.onScroll} controller={scrollController}
             overlay={<ConversationNavigator task={task} tree={tree} messages={chat.messages} running={liveRunning}
               viewport={scroller} newFrom={newFrom} notice={news.notice} onDismissNotice={news.dismiss} onSubtask={openSubtask} />}>
             <EarlierConversation task={task} open={earlierOpen} onOpenChange={setEarlierOpen} />
@@ -333,6 +335,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
         closed={worktreeClosed}
         onSend={(...args) => {
           news.caughtUp();
+          scrollToEnd();
           return chat.send(...args);
         }}
         messages={chat.messages}

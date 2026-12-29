@@ -54,7 +54,7 @@ lista a qualquer momento.
 As abas fixadas ficam à esquerda e só trocam de posição entre si. O app lembra a ordem ao reabrir.
 Em janelas com menos de 1920 px de largura, as abas ficam numa linha própria, abaixo dos botões.
 
-Uma conversa longa abre pelo fim, e as mensagens antigas entram conforme você rola para cima. Para ver tudo de
+Uma conversa longa abre pelo fim, e as mensagens antigas entram conforme você rola para cima. Enviar uma mensagem volta ao fim. Para ver tudo de
 uma vez, use **Mostrar N mensagens anteriores**, no topo. Ao trocar de aba e voltar, a conversa reabre na
 mensagem em que você parou, seja chat, tarefa ou sessão local.
 

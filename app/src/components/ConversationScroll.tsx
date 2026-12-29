@@ -8,20 +8,23 @@ import {
   ScrollAreaScrollToEnd,
   ScrollAreaThumb,
   ScrollAreaViewport,
+  type ScrollAreaController,
 } from "@ui-sdk/react/scroll-area";
 import { pointerFocusProps } from "@/lib/pointer-focus";
 
 /** A coluna que rola nas telas de conversa: abre no fim, acompanha quem está nele e oferece voltar. */
-export function ConversationScroll({ viewportRef, onScroll, overlay, children }: {
+export function ConversationScroll({ viewportRef, onScroll, controller, overlay, children }: {
   viewportRef: Ref<HTMLDivElement>;
   onScroll: (el: HTMLElement) => void;
+  /** Leva ao fim de fora daqui, como ao enviar uma mensagem (`useScrollToEnd`). */
+  controller?: ScrollAreaController;
   /** O que fica parado por cima da conversa (`ConversationNavigator`). */
   overlay?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
   return (
-    <ScrollArea stickToEnd aria-label={t("task.view.conversation")} className="group/scroll relative min-h-0 min-w-0 flex-1 rounded-none border-0">
+    <ScrollArea stickToEnd controller={controller} aria-label={t("task.view.conversation")} className="group/scroll relative min-h-0 min-w-0 flex-1 rounded-none border-0">
       {/* Rola pelo teclado (é parada de tabulação); o clique não mostra o anel de foco (ver index.css). */}
       <ScrollAreaViewport
         ref={viewportRef}

@@ -22,6 +22,7 @@ import { ActionButton, ActionMenuItem } from "./ActionButton";
 import { basename } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { useReadingPoint } from "@/hooks/use-reading-point";
+import { useScrollToEnd } from "@/hooks/use-scroll-to-end";
 import { conversationRoute } from "@/lib/chats";
 import { useTaskChat } from "@/lib/task-chat";
 import { taskName } from "@/lib/task-name";
@@ -80,6 +81,7 @@ export function ChatView({ task, compact = false, details, subagent }: {
   const liveRunning = running || chat.optimisticRunning;
   const promote = usePromoteChat();
   const reading = useReadingPoint(task.id, eventsQuery.isSuccess);
+  const { controller, scrollToEnd } = useScrollToEnd();
   const spent = costText(taskParts(task), useCostDisplay());
   const archived = isSettled(task.status) && task.closed_at != null;
   const closed = archived || task.worktree != null && task.worktree.state !== "active";
@@ -166,7 +168,7 @@ export function ChatView({ task, compact = false, details, subagent }: {
           </>
         )}
       />
-      <ScrollArea stickToEnd aria-label={t("panel.conversation")} className="relative min-h-0 min-w-0 rounded-none border-0">
+      <ScrollArea stickToEnd controller={controller} aria-label={t("panel.conversation")} className="relative min-h-0 min-w-0 rounded-none border-0">
         {/* Rola pelo teclado (é parada de tabulação); o clique não mostra o anel de foco (ver index.css). */}
         <ScrollAreaViewport
           ref={reading.ref}
@@ -207,7 +209,10 @@ export function ChatView({ task, compact = false, details, subagent }: {
         history={chat.history}
         lastRequest={chat.lastRequest}
         closed={closed}
-        onSend={chat.send}
+        onSend={(...args) => {
+          scrollToEnd();
+          return chat.send(...args);
+        }}
         messages={chat.messages}
         continuing={bots.continuing}
         onContinuingChange={bots.setContinuing}

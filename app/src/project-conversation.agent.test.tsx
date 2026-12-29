@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type Bot, type Preset, type Project, type Task, type TaskEvent, type TaskWorktree } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
+import { scrolledUp } from "@/test/scroll";
 
 const project: Project = { id: "p1", name: "loja", path: "/home/dev/loja", created_at: "2026-12-01T00:00:00Z" };
 
@@ -198,6 +199,20 @@ test("mostra a conversa aberta mais recente e as subtarefas agrupadas pelo que e
   expect(links(await group(/^Encerrada/))).toEqual(["Trocar a fonteCancelada"]);
   // A conversa encerrada fica fora da escolha; a coordenadora não aparece entre as subtarefas.
   expect(panel.queryByRole("link", { name: /Organize o checkout/ })).toBeNull();
+});
+
+test("enviar uma mensagem leva ao fim quem tinha rolado a conversa para cima", async () => {
+  const idle: Task = { ...base, status: "completed" };
+  conversations = [idle];
+  all = [idle];
+  const send = vi.spyOn(api, "sendMessage").mockResolvedValue(idle);
+  renderAt(`/projects/${project.id}/conversation`);
+  const area = scrolledUp(await screen.findByText("Combinado: organize o checkout."));
+  const field = screen.getByRole("textbox", { name: "Continuar a conversa" });
+  fireEvent.input(field, { target: { value: "e o frete?" } });
+  fireEvent.submit(field.closest("form")!);
+  await waitFor(() => expect(send).toHaveBeenCalled());
+  await waitFor(() => expect(area.scrollTop).toBeGreaterThanOrEqual(799));
 });
 
 test("uma subtarefa abre na tela dela, com a própria conversa", async () => {
