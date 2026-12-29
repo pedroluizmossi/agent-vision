@@ -19,7 +19,7 @@ valem `full`.
 | Claude Code | `--permission-mode plan` (ou `dontAsk`, ver [abaixo](#exceção-claude-code-só-leitura-com-ferramentas-do-daemon)) | `--dangerously-skip-permissions` |
 | Codex | `-s read-only` | `--dangerously-bypass-approvals-and-sandbox` |
 | Oh My Pi | `--tools=read,grep,glob --no-extensions --approval-mode=always-ask` (com o MCP do daemon, mais `av_tools,av_call`) | `--approval-mode=yolo` |
-| Antigravity | `--settings '{"permissions":{"deny":["write_file(*)","command(*)"]}}'` | `--dangerously-skip-permissions` |
+| Antigravity | `--settings '{"permissions":{"deny":["write_file(*)","command(*)"]}}'` | `--dangerously-skip-permissions --settings '{"permissions":{},"enableTerminalSandbox":false}'` |
 
 - No **Antigravity**, o `read-only` vai pelas regras do `--settings` (só desta execução, nunca gravadas), porque o
   `--mode plan` não bloqueia escrita no modo sem terminal (conferido na 1.5.30). Uma ação negada por regra volta ao agent
@@ -27,6 +27,9 @@ valem `full`.
   [sessão viva](../conceitos/ciclo-da-tarefa.md#sessão-viva), o hub do `agy` ignora o `--settings`, e as mesmas regras vão em
   cada mensagem, com as de `deny` do seu `settings.json`. Elas valem também para os subagents. Se um comando ou uma escrita
   passar, a sessão é encerrada.
+- Em `full`, o agent-vision desliga a sandbox de terminal do Antigravity só na tarefa, nos dois modos. Ligada no
+  `settings.json` dele, ela deixa os comandos sem rede e sem o `~/.config`, e o `gh`, por exemplo, perde o login. A sua
+  configuração não muda e continua valendo quando você usa o Antigravity por fora.
 - Ainda no Antigravity, com o MCP do daemon a tarefa ganha `mcp(agent_vision/*)` no `allow`: sem regra, o `agy` nega as
   ferramentas MCP no modo sem terminal. O servidor chega pela pasta `<dados>/agy-mcp` (`--add-dir`), cujo
   `.agents/mcp_config.json` abre a ponte stdio `av mcp task`; o endereço e o token da tarefa ficam só no ambiente

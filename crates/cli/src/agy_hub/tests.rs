@@ -381,13 +381,18 @@ fn modelo_sai_do_catalogo_pelo_id_pelo_nome_e_pelo_esforco() {
 fn toda_mensagem_leva_as_regras_do_so_leitura_e_as_do_usuario() {
     let mut session = Session { id: MAIN.into(), model: json!({ "model": "M1" }), models: Default::default(), read_only: true, deny: vec!["read_file(/segredo)".into()], workspace: Vec::new(), compact_at: None };
     let grants = |body: &Value| body["cascadeConfig"]["plannerConfig"]["toolConfig"]["permissionConfig"]["effectiveGrants"].clone();
+    let command = |body: &Value| body["cascadeConfig"]["plannerConfig"]["toolConfig"]["runCommand"].clone();
     for steer in [false, true] {
         let body = session.message(&json!({ "text": "oi" }), steer, None);
         assert_eq!(grants(&body), json!({ "allow": ["mcp(agent_vision/*)"], "deny": ["read_file(/segredo)", "command(*)", "write_file(*)"] }));
         assert_eq!(body["deliveryStrategy"].is_string(), steer);
+        assert_eq!(command(&body), Value::Null);
     }
     session.read_only = false;
-    assert_eq!(grants(&session.message(&json!({ "text": "oi" }), false, None))["deny"], json!(["read_file(/segredo)"]));
+    let body = session.message(&json!({ "text": "oi" }), false, None);
+    assert_eq!(grants(&body)["deny"], json!(["read_file(/segredo)"]));
+    // O acesso total não herda a sandbox da configuração do usuário.
+    assert_eq!(command(&body), json!({ "enableTerminalSandbox": false }));
 }
 
 #[test]

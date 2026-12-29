@@ -1127,10 +1127,11 @@ mod agy {
         let args = build_invocation(&ro, "agy".into(), &Turn::first(&ro)).args;
         assert!(!args.iter().any(|a| a == "plan" || a == "--dangerously-skip-permissions"), "{args:?}");
         assert_eq!(settings(&args).unwrap(), json!({ "permissions": { "deny": ["write_file(*)", "command(*)"] } }));
-        // Tudo liberado.
+        // Tudo liberado, e sem a sandbox que o usuário possa ter ligado.
         let full = spec(Autonomy::Full);
         let args = build_invocation(&full, "agy".into(), &Turn::first(&full)).args;
-        assert!(args.contains(&"--dangerously-skip-permissions".to_string()) && settings(&args).is_none());
+        assert!(args.contains(&"--dangerously-skip-permissions".to_string()));
+        assert_eq!(settings(&args).unwrap(), json!({ "permissions": {}, "enableTerminalSandbox": false }));
     }
 
     #[test]
@@ -1706,6 +1707,45 @@ mod parity {
         assert_eq!(compacted, [EventKind::Compacted { trigger: None, before: None, after: None, duration_ms: None }]);
         assert!(by_live.iter().any(|e| matches!(e, EventKind::ToolCall { name, .. } if name == "agent_vision.service_propose")));
     }
+}
+
+#[test]
+fn codex_mostra_o_motivo_da_ferramenta_mcp_que_falhou() {
+    let run = |answer: &str| {
+        let line = format!(r#"{{"type":"item.completed","item":{{"id":"c1","type":"mcp_tool_call","server":"s","tool":"t","arguments":{{}},"status":"failed",{answer}}}}}"#);
+        match parse_line(AgentKind::Codex, &line, &mut ParseState::default()).pop() {
+            Some(EventKind::ToolResult { output, is_error: true, .. }) => output,
+            other => panic!("esperava uma falha: {other:?}"),
+        }
+    };
+    // `isError` da própria ferramenta: o `error` vem nulo.
+    assert_eq!(run(r#""result":{"content":[{"type":"text","text":"tarefa não encontrada"}],"isError":true},"error":null"#), "tarefa não encontrada");
+    assert_eq!(run(r#""result":null,"error":{"message":"tempo esgotado"}"#), "tempo esgotado");
+}
+
+#[test]
+fn codex_conta_a_linha_apagada_que_parece_cabecalho_do_diff() {
+    let diff = "--- a/x.sql\n+++ b/x.sql\n@@ -1,2 +1,2 @@\n--- antigo\n+++ novo\n SELECT 1;\n";
+    let line = serde_json::json!({ "method": "item/completed", "params": { "threadId": "s1", "item": {
+        "type": "fileChange", "id": "f1", "status": "completed", "changes": [{ "path": "x.sql", "kind": { "type": "update" }, "diff": diff }],
+    } } });
+    let events = codex::read_live_line(&line.to_string(), &mut ParseState::default(), &mut codex::CodexLiveState::default()).events;
+    let Some(EventKind::ToolCall { input, .. }) = events.first() else { panic!("{events:?}") };
+    assert_eq!((&input[0]["added"], &input[0]["removed"]), (&serde_json::json!(1), &serde_json::json!(1)));
+}
+
+#[test]
+fn claude_acha_a_janela_do_modelo_com_o_sufixo_da_janela_longa() {
+    let mut state = ParseState::default();
+    let window = |usage: &str, state: &mut ParseState| {
+        parse_line(AgentKind::ClaudeCode, r#"{"type":"assistant","message":{"model":"claude-opus-4-6","content":[]}}"#, state);
+        let events = parse_line(AgentKind::ClaudeCode, &format!(r#"{{"type":"result","subtype":"success","modelUsage":{usage}}}"#), state);
+        events.iter().find_map(|e| match e { EventKind::Context { window, .. } => *window, _ => None })
+    };
+    assert_eq!(window(r#"{"claude-opus-4-6[1m]":{"contextWindow":1000000}}"#, &mut state), Some(1_000_000));
+    // O nome igual vence, e outro modelo não serve.
+    assert_eq!(window(r#"{"claude-opus-4-6[1m]":{"contextWindow":1000000},"claude-opus-4-6":{"contextWindow":200000}}"#, &mut state), Some(200_000));
+    assert_eq!(window(r#"{"claude-opus-4-8":{"contextWindow":7}}"#, &mut state), None);
 }
 
 /// Pelo esquema do `app-server` 0.179.0 (`ThreadItem`): o começo do subagent vem num item ou no outro, e às vezes nos dois.

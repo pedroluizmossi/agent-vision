@@ -268,6 +268,11 @@ impl Session {
             },
             "dynamicWorkspaceUris": self.workspace,
         });
+        // O acesso total roda sem a sandbox do terminal, que tira a rede e o `~/.config` dos comandos. Sem o campo, vale a
+        // configuração do usuário no Antigravity.
+        if !read_only {
+            config["plannerConfig"]["toolConfig"]["runCommand"] = json!({ "enableTerminalSandbox": false });
+        }
         // O hub ignora a `AGY_CLI_AUTO_COMPACT_OVERRIDE`. O `tokenThreshold`, do mesmo grupo, não compactou (1.6.4).
         if let Some(tokens) = self.compact_at {
             config["checkpointConfig"] = json!({ "maxTokenLimit": tokens });

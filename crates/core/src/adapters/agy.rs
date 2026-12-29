@@ -71,7 +71,7 @@ impl Adapter for Agy {
     /// resto das permissões fica com quem digita.
     fn interactive_tools(&self, o: &Orchestration) -> (Vec<String>, Vec<(String, String)>) {
         let Some((mut args, env)) = mcp_args(o) else { return Default::default() };
-        args.extend(["--settings".into(), settings(Vec::new(), Vec::new(), true)]);
+        args.extend(["--settings".into(), settings(&[], true, false)]);
         if user_settings().is_some_and(|s| shares_server(&s)) {
             args.push("--no-server".into());
         }
@@ -228,19 +228,22 @@ const AGY_IGNORED: &[&str] = &[
 const EFFORTS: &[&str] = &["none", "low", "medium", "high", "xhigh", "max"];
 
 /// O `--settings` da invocação: as regras de permissão, com as ferramentas do agent-vision liberadas quando a
-/// tarefa tem o MCP (sem regra, a CLI nega as ferramentas MCP no modo sem terminal).
-fn settings(mut allow: Vec<String>, deny: Vec<String>, mcp: bool) -> String {
-    if mcp {
-        allow.insert(0, format!("mcp({MCP_SERVER}/*)"));
-    }
+/// tarefa tem o MCP (sem regra, a CLI nega as ferramentas MCP no modo sem terminal). O acesso total (`full`) vai sem a sandbox do
+/// terminal: ligada na configuração do usuário, ela tira a rede e o `~/.config` dos comandos, mesmo com
+/// `--dangerously-skip-permissions` (conferido com a 1.6.5).
+fn settings(deny: &[&str], mcp: bool, full: bool) -> String {
     let mut permissions = serde_json::Map::new();
-    if !allow.is_empty() {
-        permissions.insert("allow".into(), json!(allow));
+    if mcp {
+        permissions.insert("allow".into(), json!([format!("mcp({MCP_SERVER}/*)")]));
     }
     if !deny.is_empty() {
         permissions.insert("deny".into(), json!(deny));
     }
-    json!({ "permissions": permissions }).to_string()
+    let mut settings = json!({ "permissions": permissions });
+    if full {
+        settings["enableTerminalSandbox"] = false.into();
+    }
+    settings.to_string()
 }
 
 fn agy_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
@@ -273,13 +276,10 @@ fn agy_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
         // O `--mode plan` não bloqueia escrita sem terminal (conferido na 1.5.30): o só leitura vai por `deny`,
         // que volta ao agent como erro da ferramenta sem encerrar o turno.
         Autonomy::ReadOnly => {
-            args.extend(["--settings".into(), settings(Vec::new(), vec!["write_file(*)".into(), "command(*)".into()], has_mcp)]);
+            args.extend(["--settings".into(), settings(&["write_file(*)", "command(*)"], has_mcp, false)]);
         }
         Autonomy::Full => {
-            args.push("--dangerously-skip-permissions".into());
-            if has_mcp {
-                args.extend(["--settings".into(), settings(Vec::new(), Vec::new(), true)]);
-            }
+            args.extend(["--dangerously-skip-permissions".into(), "--settings".into(), settings(&[], has_mcp, true)]);
         }
     }
     let stdin = format!("{}\n", turn_message(spec, turn));
