@@ -492,7 +492,7 @@ impl Engine {
             return Ok(());
         }
         self.viewport_size = Some((w, h));
-        if self.endpoint.is_some() && self.active.is_some() {
+        if self.endpoint.is_some() {
             let size = json!({ "width": w, "height": h, "deviceScaleFactor": 1, "mobile": false });
             let _ = self.cdp("Emulation.setDeviceMetricsOverride", size);
             self.stop_stream();
@@ -514,6 +514,10 @@ impl Engine {
             return Some(stream.clone());
         }
         self.stop_stream();
+        if self.viewport_size.is_some() {
+            let metrics = json!({ "width": size.0, "height": size.1, "deviceScaleFactor": 1, "mobile": false });
+            let _ = self.cdp("Emulation.setDeviceMetricsOverride", metrics);
+        }
         let endpoint = self.endpoint.as_ref()?.clone();
         let stream = Screencast::start(&endpoint, tab_id, size.0, size.1, MAX_IMAGE).ok()?;
         self.stream = Some(stream.clone());

@@ -219,7 +219,7 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
     }
   };
 
-  // Ajusta o viewport do Chrome headless ao tamanho real do painel.
+  // Ajusta o viewport do Chrome headless ao tamanho real do painel (inclusive quando o navegador acaba de subir).
   useEffect(() => {
     const el = wrapRef.current;
     if (!el || typeof ResizeObserver !== "function") return;
@@ -247,7 +247,7 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
       observer.disconnect();
       window.clearTimeout(timer);
     };
-  }, [pluginId]);
+  }, [pluginId, running]);
 
   // Loop contínuo de long-poll do screencast (acorda imediatamente quando o compositor gera um novo quadro).
   useEffect(() => {
@@ -289,9 +289,17 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
     if (!img) return null;
     const rect = img.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
+    // Com `object-contain`, calcula a área real da imagem desenhada dentro do `<img>`.
+    const natW = img.naturalWidth || sizeRef.current.width;
+    const natH = img.naturalHeight || sizeRef.current.height;
+    const scale = Math.min(rect.width / natW, rect.height / natH);
+    const drawW = natW * scale;
+    const drawH = natH * scale;
+    const offsetX = rect.left + (rect.width - drawW) / 2;
+    const offsetY = rect.top + (rect.height - drawH) / 2;
     const { width, height } = sizeRef.current;
-    const x = ((clientX - rect.left) / rect.width) * width;
-    const y = ((clientY - rect.top) / rect.height) * height;
+    const x = ((clientX - offsetX) / drawW) * width;
+    const y = ((clientY - offsetY) / drawH) * height;
     return x < 0 || y < 0 || x > width || y > height ? null : { x: Math.round(x), y: Math.round(y) };
   };
 
@@ -322,7 +330,7 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
             src={frameSrc}
             alt={t("nativeBrowser.label")}
             draggable={false}
-            className="block max-h-full max-w-full cursor-pointer select-none"
+            className="block h-full w-full cursor-pointer object-contain select-none"
             onClick={(e) => {
               wrapRef.current?.focus();
               const at = mapCoords(e.clientX, e.clientY);
