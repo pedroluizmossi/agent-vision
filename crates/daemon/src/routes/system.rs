@@ -170,7 +170,7 @@ const PANEL_ENV: &[&str] = &[
     "AV_SESSION_SCAN_SECS", "AV_SESSION_WATCH_SECS", "AV_WORK_WATCH_SECS", "AV_BOT_PR_WATCH_SECS",
     "AV_TASK_PR_WATCH_SECS", "AV_SCHEDULES",
     "AV_SERVICE_STOP_SECS", "AV_SERVICE_HEALTH_SECS", "AV_TASK_SERVICES_MAX", "AV_JDK_DIRS",
-    "AV_CREDENTIAL_TTL_SECS", "AV_STDIO_IDLE_SECS", "AV_TOOL_OUTPUT_CHARS", "AV_CLAUDE_PLAN_TOOLS", "AV_AGENT_PLAN", "AV_CODEX_REASONING_SUMMARY", "AV_AGENT_QUESTIONS", "AV_CONVERSATION_LINKS", "AV_PANEL_FIXES",
+    "AV_CREDENTIAL_TTL_SECS", "AV_STDIO_IDLE_SECS", "AV_TOOL_OUTPUT_CHARS", "AV_CLAUDE_PLAN_TOOLS", "AV_AGENT_PLAN", "AV_CODEX_REASONING_SUMMARY", "AV_CLAUDE_THINKING_SUMMARY", "AV_AGENT_QUESTIONS", "AV_CONVERSATION_LINKS", "AV_PANEL_FIXES",
     "AV_CLAUDE_HOMES", "AV_LIMITS_DIR",
     "AV_BENCHMARKS_TTL_HOURS",
 ];
@@ -239,6 +239,8 @@ struct SystemInfo {
     agent_plan: bool,
     /// O daemon pede ao Codex o resumo do raciocínio (`AV_CODEX_REASONING_SUMMARY`).
     codex_reasoning_summary: bool,
+    /// O daemon pede ao Claude Code o resumo do raciocínio (`AV_CLAUDE_THINKING_SUMMARY`).
+    claude_thinking_summary: bool,
     /// As tarefas do usuário aprendem a deixar perguntas para ele (`AV_AGENT_QUESTIONS`).
     agent_questions: bool,
     /// Os PRs e as issues entram sozinhos na conversa (`AV_CONVERSATION_LINKS`).
@@ -332,6 +334,7 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         claude_plan_tools: av_core::adapters::claude_plan_tools(),
         agent_plan: av_core::adapters::agent_plan(),
         codex_reasoning_summary: av_core::adapters::codex_reasoning_summary(),
+        claude_thinking_summary: av_core::adapters::claude_thinking_summary(),
         agent_questions: av_core::adapters::agent_questions(),
         conversation_links: av_core::manager::links_enabled(),
         panel_fixes: av_core::adapters::panel_fixes(),

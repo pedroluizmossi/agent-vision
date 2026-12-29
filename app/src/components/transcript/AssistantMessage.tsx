@@ -230,7 +230,8 @@ export const AssistantMessage = memo(function AssistantMessage({
   // mensagem a outro agent não tem sinal de andamento.
   const hasPendingTool = running && message.parts.some((p) => p.type === "tool-call" && !results.has(p.id)
     && !movedWork(p.id, parents) && agentToolCall(p.name, p.input)?.kind !== "send");
-  const showWorking = running && !turn?.outcome && !liveText && !hasPendingTool && !hasOpenPermission(message);
+  // O raciocínio sendo escrito ocupa o lugar do "Trabalhando…".
+  const showWorking = running && !turn?.outcome && !streaming && !hasPendingTool && !hasOpenPermission(message);
 
   return (
     <div className="group flex flex-col gap-2.5">
@@ -239,6 +240,16 @@ export const AssistantMessage = memo(function AssistantMessage({
         liveText && newPart === message.parts.length ? <NewDivider key="new" inside /> : null,
         liveText,
       ]}
+
+      {streaming?.thinking && (
+        <div className="text-muted-fg flex flex-col gap-1" aria-live="polite">
+          <span className="flex items-center gap-2 text-sm [&_svg]:size-4">
+            <BrainIcon aria-hidden className="animate-pulse motion-reduce:animate-none" />
+            {t("transcript.thinking")}
+          </span>
+          {level !== "normal" && <Markdown text={streaming.text} className="text-muted-fg" live />}
+        </div>
+      )}
 
       {showWorking && (
         <p role="status" className="text-muted-fg flex items-center gap-2 text-sm">
@@ -287,16 +298,6 @@ export const AssistantMessage = memo(function AssistantMessage({
         </div>
       )}
       {!turn?.outcome && <TurnChanges changes={changes} />}
-
-      {streaming?.thinking && (
-        <div className="text-muted-fg flex flex-col gap-1" aria-live="polite">
-          <span className="flex items-center gap-2 text-sm [&_svg]:size-4">
-            <BrainIcon aria-hidden className="animate-pulse motion-reduce:animate-none" />
-            {t("transcript.thinking")}
-          </span>
-          {level !== "normal" && <Markdown text={streaming.text} className="text-muted-fg" live />}
-        </div>
-      )}
 
       {(copyText || message.createdAt) && !streaming && (
         <div className="text-muted-fg flex items-center gap-2 opacity-70 transition-opacity group-hover:opacity-100 focus-within:opacity-100">

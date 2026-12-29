@@ -723,6 +723,8 @@ export interface SystemInfo {
   agent_plan?: boolean;
   /** O daemon pede ao Codex o resumo do raciocínio (`AV_CODEX_REASONING_SUMMARY`). */
   codex_reasoning_summary?: boolean;
+  /** O daemon pede ao Claude Code o resumo do raciocínio (`AV_CLAUDE_THINKING_SUMMARY`). */
+  claude_thinking_summary?: boolean;
   /** As tarefas do usuário aprendem a deixar perguntas para ele (`AV_AGENT_QUESTIONS`). */
   agent_questions?: boolean;
   /** Os PRs e as issues entram sozinhos na conversa (`AV_CONVERSATION_LINKS`). */

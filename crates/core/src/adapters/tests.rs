@@ -1423,7 +1423,7 @@ mod parity {
                 assert_eq!(live::reconcile(agent, &live(&tuning), &live(&tuning)), super::claude::session::Reconcile::Keep(Vec::new()), "{agent:?}");
             }
         }
-        // O resumo do raciocínio, que só o Codex recebe, vai junto do limite e antes do prompt, nos dois modos.
+        // O resumo do raciocínio, nos dois modos: no Codex, junto do limite e antes do prompt; no Claude Code, por opção própria.
         for agent in AgentKind::ALL {
             let s = task(agent);
             let turn = Turn { resume: Some("s1".into()), ..Turn::first(&s) };
@@ -1434,6 +1434,7 @@ mod parity {
                 let args = inv.args.join(" ");
                 let sent = format!("{before}-c model_auto_compact_token_limit=300000 -c model_reasoning_summary=\"auto\"");
                 assert_eq!(args.starts_with(&sent), agent == AgentKind::Codex, "{agent:?}: {args}");
+                assert_eq!(args.contains("--thinking-display summarized"), agent == AgentKind::ClaudeCode, "{agent:?}: {args}");
             }
         }
         // O hub ignora a variável da CLI: o valor herdado vai pela ponte.

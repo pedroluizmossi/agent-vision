@@ -416,7 +416,7 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
 
 
 /// O `thinking` com texto desta linha é o agent falando com o usuário no meio do turno, e não o raciocínio, que nesse modo vem
-/// vazio (conferido com a 2.1.358). `thinking_display` no stream e `thinkingDisplay` no arquivo da sessão.
+/// vazio (conferido com a 2.1.358). É o modo da CLI sem o pedido do resumo ([`super::claude_thinking_summary`]). `thinking_display` no stream e `thinkingDisplay` no arquivo da sessão.
 pub(crate) fn shows_updates(line: &Value) -> bool {
     line["thinking_display"] == "updates" || line["thinkingDisplay"] == "updates"
 }

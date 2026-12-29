@@ -205,6 +205,22 @@ test("mostra a resposta enquanto o agent escreve e troca pela completa", async (
   expect(screen.queryByText(paragraph("atrasado"))).toBeNull();
 });
 
+test("o raciocínio sendo escrito ocupa o lugar do Trabalhando…", async () => {
+  const running: Task = { ...base, status: "running", finished_at: null, summary: null };
+  setup(running);
+  vi.spyOn(api, "events").mockResolvedValue([
+    { type: "user_message", text: "leia" },
+    { type: "tool_call", id: "a", name: "Read", input: { file_path: "/p/a.ts" } },
+    { type: "tool_result", id: "a", output: "ok", is_error: false },
+  ].map((e, i) => ({ ...e, task_id: running.id, seq: i + 1, ts: "2026-11-24T00:00:01Z" }) as TaskEvent));
+  renderTask(running);
+  const working = () => screen.queryAllByText("Trabalhando…").filter((el) => el.classList.contains("av-shimmer"));
+  await waitFor(() => expect(working()).toHaveLength(1));
+  await bus("task_partial", { task_id: running.id, seq: 3, thinking: true, text: "Conferindo o teste" });
+  expect(await screen.findByText((_, el) => el?.tagName === "P" && el.textContent === "Conferindo o teste")).toBeTruthy();
+  expect(working()).toHaveLength(0);
+});
+
 test("anexa uma imagem e manda o nome que o daemon devolveu", async () => {
   renderTask(base);
   await screen.findByText("Há um arquivo.", { selector: "p" });

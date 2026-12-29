@@ -153,6 +153,11 @@ export function SessionRows({ info }: { info: SystemInfo }) {
           {t(info.codex_reasoning_summary ? "settings.system.codexReasoningOn" : "settings.system.codexReasoningOff")}
         </SystemRow>
       )}
+      {info.claude_thinking_summary != null && (
+        <SystemRow id="claudeThinking">
+          {t(info.claude_thinking_summary ? "settings.system.claudeThinkingOn" : "settings.system.claudeThinkingOff")}
+        </SystemRow>
+      )}
       {info.conversation_links != null && (
         <SystemRow id="conversationLinks">
           {t(info.conversation_links ? "settings.system.conversationLinksOn" : "settings.system.conversationLinksOff")}

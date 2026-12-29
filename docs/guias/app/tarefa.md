@@ -31,9 +31,16 @@ refeita e para quem delegou ficam no topo de **Detalhes**.
 Configurações → Conversa):
 
 - **Normal**: as respostas e as ferramentas, sem o raciocínio do modelo.
-- **Pensamento** (padrão): também o raciocínio. No Claude Code ele costuma vir vazio, e o que o agent escreve para você no meio do
-  turno aparece como resposta em qualquer nível.
+- **Pensamento** (padrão): também o raciocínio. Enquanto o agent pensa, o texto aparece no lugar de **Trabalhando…**; depois ele fica
+  recolhido na conversa.
 - **Detalhado**: também as linhas técnicas da CLI (sessão aberta, stderr, erros).
+
+### Raciocínio do Claude Code
+
+O Claude Code mostra um resumo do raciocínio, em geral em inglês. Sozinha, a CLI o manda vazio, então o agent-vision pede o
+resumo (`--thinking-display summarized`). O modelo decide quando pensar: entre uma ferramenta e outra pode não haver nada, e a
+conversa segue em **Trabalhando…**. Para desligar, use `AV_CLAUDE_THINKING_SUMMARY=0`
+([Variáveis de ambiente](../../referencia/ambiente.md)).
 
 ### Raciocínio do Codex
 
