@@ -334,6 +334,8 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   ([API REST](../referencia/api-rest.md)). As imagens que as ferramentas devolvem ficam na mesma subpasta, com o
   nome `<32 hex do SHA-256>-ferramenta.<ext>` (a mesma imagem vira um arquivo só); o evento `tool_result` guarda
   só o nome e o tipo, em `images`, nunca o base64 ([0029](../contribuir/decisoes/0029-imagens-das-ferramentas.md)).
+  Nas tarefas do Antigravity, a subpasta tem também `.agents/rules/`, com a função e as instruções da tarefa
+  ([Autonomia](../referencia/autonomia.md#função-e-instruções)).
 - **Skills:** pasta `skills` ao lado do banco, ou `AV_SKILLS_DIR`, uma subpasta por skill com o
   `SKILL.md` e os arquivos dela ([Conexões e skills](../guias/conexoes.md#skills)).
 - **Extensão de orquestração do Oh My Pi:** `agent-vision-omp.ts`, gravada ao lado da pasta de worktrees

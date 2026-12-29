@@ -686,6 +686,10 @@ async fn uma_mensagem_solta_o_comando_que_segura_o_agent() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn mensagem_da_fila_no_segundo_plano_nao_repete_as_instrucoes() {
     let s = Cli::new(AgentKind::Agy);
+    // Sem onde gravar as regras, as instruções abrem a primeira mensagem, e só ela.
+    let file = s.dir.path().join("arquivo");
+    std::fs::write(&file, "").unwrap();
+    s.mgr.set_attachments_dir(file);
     let id = s.submit("fundo");
     until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
     s.mgr.queue_message(id, "mais isto".into(), Vec::new()).unwrap();
@@ -765,4 +769,35 @@ async fn o_aviso_de_uma_espera_abre_um_turno_em_cada_cli() {
         assert!(sent.contains("li no meio") && sent.contains("não é uma mensagem do usuário"), "{agent:?}: {sent}");
         watching.abort();
     }
+}
+
+/// Os hooks do usuário leem a mensagem como texto dele: as instruções vão por fora, na pasta da tarefa.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_antigravity_recebe_so_a_mensagem_e_cada_tarefa_tem_as_proprias_regras() {
+    let s = Cli::new(AgentKind::Agy);
+    let files = tempfile::tempdir().unwrap();
+    s.mgr.set_attachments_dir(files.path().to_path_buf());
+    let submit = |role: &str| {
+        let spec: TaskSpec = serde_json::from_value(serde_json::json!({
+            "agent": "agy", "prompt": "oi", "cwd": s.dir.path().join("cwd"), "autonomy": "full", "role": role,
+        }))
+        .unwrap();
+        s.mgr.submit(spec).unwrap().id
+    };
+    let rules = |id: Uuid| std::fs::read_to_string(s.mgr.attachments_dir(id).join(".agents/rules/agent-vision-01.md"));
+    let (a, b) = (submit("função A"), submit("função B"));
+    for id in [a, b] {
+        assert_eq!(s.settled(id, 1).await.status, TaskStatus::Completed);
+    }
+    s.mgr.send_message(a, "de novo".into()).unwrap();
+    s.settled(a, 2).await;
+    assert!(rules(a).unwrap().contains("função A") && !rules(a).unwrap().contains("função B"));
+    assert!(rules(b).unwrap().contains("função B"));
+    let sent = s.lines("messages").join("\n");
+    assert!(sent.contains("de novo") && !sent.contains("função") && !sent.contains("agent-vision para"), "{sent}");
+    // O processo serve para a segunda mensagem: um por tarefa.
+    assert_eq!(s.lines("opens").len(), 2);
+    assert!(std::fs::read_dir(s.dir.path().join("cwd")).unwrap().next().is_none(), "nada na pasta do projeto");
+    s.mgr.delete_task(a).unwrap();
+    assert!(rules(a).is_err() && rules(b).is_ok(), "as regras somem com a tarefa");
 }

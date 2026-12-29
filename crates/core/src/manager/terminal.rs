@@ -160,6 +160,9 @@ impl Manager {
             .map(|o| crate::adapters::interactive_tools(task.spec.agent, o))
             .unwrap_or_default();
         args.extend(crate::adapters::shared_dir_args(&task.spec));
+        if task.spec.agent == crate::AgentKind::Agy {
+            args.extend(crate::adapters::agy::rules_args(&self.attachments_dir(id)));
+        }
         mark.token = orchestration.map(|o| o.token);
         let token = mark.token.clone();
         task.status = TaskStatus::Running;

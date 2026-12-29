@@ -181,7 +181,7 @@ o que a CLI responde vira os mesmos eventos (texto, ferramenta, resultado) em to
 | Pergunta paralela | controle `side_question` | `thread/fork` temporário e um turno nele | outro `omp`, numa cópia do arquivo da sessão | `ForkConversation`, um turno na cópia e `DeleteCascadeTrajectory` |
 | Voltar | `rewind_files` e `rewind_conversation` | `thread/revert` | `fork` até a entrada anterior | `RevertToCascadeStep` |
 | Ramificar | `--resume` com `--fork-session` | `thread/fork` | `fork` até a última entrada | `ForkConversation` |
-| Função e instruções | `--append-system-prompt` | `developerInstructions`, ao abrir a conversa | `--append-system-prompt` | no começo da primeira mensagem |
+| Função e instruções | `--append-system-prompt` | `developerInstructions`, ao abrir a conversa | `--append-system-prompt` | regras numa pasta da tarefa |
 | Ferramentas do agent-vision | MCP por HTTP | MCP por HTTP | extensão própria | MCP por stdio, com `av mcp task` |
 | Continuar depois de fechar | `--resume` | `thread/resume` | `--resume` | `--conversation` |
 

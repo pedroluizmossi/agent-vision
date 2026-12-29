@@ -174,6 +174,10 @@ fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocatio
         args.extend(["-c".into(), format!("model_reasoning_effort=\"{effort}\"")]);
     }
     args.extend(plan_args());
+    let persona = persona(spec, turn);
+    let instructions = persona.as_deref().map(instructions_arg).filter(|arg| arg.len() <= MAX_INSTRUCTIONS_ARG);
+    let in_prompt = persona.filter(|_| instructions.is_none() && turn.resume.is_none());
+    args.extend(instructions.into_iter().flat_map(|arg| ["-c".to_owned(), arg]));
     let mut env = Vec::new();
     if let Some(o) = &turn.orchestration {
         let (mcp, token) = mcp_args(o);
@@ -192,11 +196,10 @@ fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocatio
     // "-" = ler instruções do stdin.
     args.push("-".into());
 
-    // O Codex não tem opção de texto de sistema: a função e as instruções abrem o primeiro prompt.
     let prompt = turn.prompt_with_paths(true);
-    let stdin = match (persona(spec, turn), &turn.resume) {
-        (Some(persona), None) => format!("{persona}\n\n{prompt}"),
-        _ => prompt,
+    let stdin = match in_prompt {
+        Some(persona) => format!("{persona}\n\n{prompt}"),
+        None => prompt,
     };
     Invocation {
         program,
@@ -204,6 +207,18 @@ fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocatio
         stdin,
         env,
     }
+}
+
+/// Maior instrução que vai por argumento. A linha de comando do Windows para em 32.767 caracteres; acima disto, a função e as
+/// instruções abrem o primeiro prompt.
+const MAX_INSTRUCTIONS_ARG: usize = 24_000;
+
+/// A função e as instruções como mensagem de desenvolvedor, o mesmo que o `developerInstructions` da sessão viva: no prompt,
+/// quem lê a conversa pelos hooks as toma por texto do usuário. Vai em todo turno, e a CLI não a repete na conversa retomada
+/// (conferido com a 0.180.0). Fica no lugar da `developer_instructions` do `config.toml`, como na sessão viva.
+fn instructions_arg(persona: &str) -> String {
+    // Um texto JSON é um texto TOML, menos pelo DEL, que o TOML não aceita solto.
+    format!("developer_instructions={}", serde_json::json!(persona)).replace('\u{7f}', "\\u007f")
 }
 
 /// O servidor MCP da tarefa no Codex, pelo `-c`, e o token no ambiente.

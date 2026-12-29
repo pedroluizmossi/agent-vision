@@ -852,6 +852,7 @@ impl Runner {
         self.tuning = off_runtime(|| self.mgr.tuning_for(&spec));
         // Também no recomeço depois de perder a sessão, que abre uma nova.
         self.turn.code_mode = off_runtime(|| self.mgr.turn_code_mode(&spec, self.turn.resume.as_deref()));
+        off_runtime(|| self.mgr.write_rules(self.task.id, &spec, &mut self.turn));
         // Sessão retomada sem marca, ou num processo novo (ela pode ter andado por fora da conta): pergunta à CLI o que ela
         // já acumulava, antes de abrir.
         if self.turn.resume.is_some()

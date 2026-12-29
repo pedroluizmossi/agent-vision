@@ -587,7 +587,10 @@ impl Manager {
             .unwrap_or_else(|| PathBuf::from(spec.agent.binary()));
         let spec = TaskSpec { panels: self.teaches_panels(None, &spec, &Default::default()), ..spec };
         let turn = Turn {
-            asks_user: Self::speaks_to_user(None, &spec), code_mode: self.new_session_code_mode(spec.agent), ..Turn::first(&spec)
+            asks_user: Self::speaks_to_user(None, &spec), code_mode: self.new_session_code_mode(spec.agent),
+            // O id da tarefa ainda não existe, e nada é gravado.
+            rules_dir: (spec.agent == crate::AgentKind::Agy).then(|| self.inner.attachments_dir.read().unwrap().join("<id>").display().to_string()),
+            ..Turn::first(&spec)
         };
         let invocation = adapters::build_invocation(&spec, program, &turn);
         Ok(crate::model::TaskPreview {

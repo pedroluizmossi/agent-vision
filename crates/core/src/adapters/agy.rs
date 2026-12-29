@@ -3,7 +3,10 @@
 //! - **Prompt pelo stdin**, uma mensagem `{"event":"user","message":{"content":...}}` com `--input-format
 //!   stream-json` (o `-p` exige o prompt no argv). A CLI não aceita imagem no stdin (`only "text"`): os anexos vão
 //!   pelo caminho no fim do prompt, e o `read_file` dela lê imagens.
-//! - **Sem texto de sistema**: a função e as instruções abrem o primeiro prompt, como no Codex.
+//! - **A função e as instruções vão como regras** ([`write_rules`]): a CLI não tem opção de texto de sistema, mas põe nele os
+//!   `.agents/rules/*.md` das pastas do workspace, e relê os arquivos a cada mensagem (conferido com a 1.6.5). Na mensagem,
+//!   os hooks do usuário tomavam as instruções por texto dele. Os subagents da CLI recebem as mesmas regras, e a conversa
+//!   guarda a pasta: uma cópia dela, noutra tarefa, lê também as da original enquanto ela existir.
 //! - **MCP por execução** só pela pasta extra (`--add-dir`) com `.agents/mcp_config.json`, que o `Manager` grava
 //!   uma vez ([`Orchestration::agy_dir`]): o `--settings` recusa `mcpServers`, e os cabeçalhos do arquivo não
 //!   expandem variáveis. O servidor é a ponte stdio `av mcp task`, que herda do `agy` o endereço
@@ -258,6 +261,10 @@ fn agy_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
     for dir in turn.attachment_dirs() {
         args.extend(["--add-dir".into(), dir]);
     }
+    // A mesma pasta, se a mensagem tem anexo.
+    if let Some(dir) = turn.rules_dir.as_ref().filter(|dir| !args.contains(dir)) {
+        args.extend(["--add-dir".into(), dir.clone()]);
+    }
     args.extend(super::shared_dir_args(spec));
     let (mcp, env) = turn.orchestration.as_ref().and_then(mcp_args).unwrap_or_default();
     let has_mcp = !mcp.is_empty();
@@ -279,9 +286,71 @@ fn agy_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
     Invocation { program, args, stdin, env }
 }
 
-/// O prompt do turno, com a função e as instruções na frente no primeiro.
+/// Diz de quem são as regras: os subagents da CLI também as leem, e não falam com o usuário nem delegam.
+const RULES_SCOPE: &str = "Instruções do agent-vision para o agent principal desta conversa. Se outro agent abriu você como \
+subagent, use-as só como contexto e responda a quem o abriu.";
+
+/// Maior arquivo de regras: a CLI corta o que passa de 24.000 bytes (conferido com a 1.6.5). Somados, ela lê uns 60 KB, e o resto
+/// vira uma lista de caminhos que o agent pode abrir.
+const RULE_BYTES: usize = 20_000;
+
+/// O nome dos arquivos de regras: `agent-vision-01.md`, na ordem em que a CLI os lê.
+const RULE_PREFIX: &str = "agent-vision-";
+
+fn rules_path(dir: &Path) -> PathBuf {
+    dir.join(".agents").join("rules")
+}
+
+/// Os arquivos de regras do agent-vision que já estão na pasta.
+fn rule_files(dir: &Path) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(rules_path(dir)).into_iter().flatten().flatten();
+    entries.filter(|e| e.file_name().to_string_lossy().starts_with(RULE_PREFIX)).map(|e| e.path()).collect()
+}
+
+/// Corta o texto em partes de até `max` bytes, de preferência entre parágrafos, e senão entre linhas.
+fn split_text(mut text: &str, max: usize) -> Vec<&str> {
+    let mut parts = Vec::new();
+    while text.len() > max {
+        let head = &text[..text.floor_char_boundary(max)];
+        let at = head.rfind("\n\n").or_else(|| head.rfind('\n')).filter(|at| *at > 0).unwrap_or(head.len());
+        parts.push(text[..at].trim_end());
+        text = text[at..].trim_start_matches('\n');
+    }
+    parts.push(text);
+    parts
+}
+
+/// Grava em `dir` a função e as instruções do turno, como regras que a CLI sempre aplica, e tira as que sobraram do turno
+/// anterior. `false`: a tarefa não tem instruções.
+pub(crate) fn write_rules(dir: &Path, spec: &TaskSpec, turn: &Turn) -> std::io::Result<bool> {
+    let text = persona(spec, turn).map(|persona| format!("{RULES_SCOPE}\n\n{persona}"));
+    let mut old = rule_files(dir);
+    if let Some(text) = &text {
+        std::fs::create_dir_all(rules_path(dir))?;
+        for (i, part) in split_text(text, RULE_BYTES).into_iter().enumerate() {
+            let path = rules_path(dir).join(format!("{RULE_PREFIX}{:02}.md", i + 1));
+            let body = format!("---\ntrigger: always_on\n---\n{part}\n");
+            // Um subagent do turno anterior ainda pode estar lendo: o que não mudou não é tocado.
+            if std::fs::read_to_string(&path).ok().as_ref() != Some(&body) {
+                std::fs::write(&path, body)?;
+            }
+            old.retain(|p| *p != path);
+        }
+    }
+    for path in old {
+        std::fs::remove_file(path)?;
+    }
+    Ok(text.is_some())
+}
+
+/// Leva à CLI do terminal as regras que o último turno gravou.
+pub(crate) fn rules_args(dir: &Path) -> Vec<String> {
+    if rule_files(dir).is_empty() { Vec::new() } else { vec!["--add-dir".into(), dir.display().to_string()] }
+}
+
+/// O prompt do turno. Sem as regras gravadas, a função e as instruções vão na frente do primeiro.
 fn with_persona(spec: &TaskSpec, turn: &Turn, prompt: String) -> String {
-    match (persona(spec, turn), &turn.resume) {
+    match (persona(spec, turn).filter(|_| turn.rules_dir.is_none()), &turn.resume) {
         (Some(persona), None) => format!("{persona}\n\n{prompt}"),
         _ => prompt,
     }
@@ -304,6 +373,9 @@ pub(crate) fn live_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn, br
     }
     if let Some(effort) = effort(spec).filter(|e| EFFORTS.contains(e)) {
         args.extend(["--effort".into(), effort.to_owned()]);
+    }
+    if let Some(dir) = &turn.rules_dir {
+        args.extend(["--add-dir".into(), dir.clone()]);
     }
     args.extend(super::shared_dir_args(spec));
     let (mcp, env) = turn.orchestration.as_ref().and_then(mcp_args).unwrap_or_default();

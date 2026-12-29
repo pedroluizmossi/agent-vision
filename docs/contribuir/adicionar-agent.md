@@ -43,8 +43,9 @@ uma `Invocation` (programa, argumentos, stdin e variáveis de ambiente). Ela pre
 - **Autonomia** (`spec.autonomy`): `read_only` e `full` em flags da CLI. A tabela vai para a
   [referência de autonomia](../referencia/autonomia.md).
 - **Modelo e esforço** (`spec.model`, `effort(spec)`, que já descarta valor inválido).
-- **Função e instruções** (`persona(spec)`): como texto de sistema, se a CLI aceitar; senão, no começo
-  do primeiro prompt (é o que o Codex faz).
+- **Função e instruções** (`persona(spec)`): como texto de sistema, ou por um arquivo de regras que a CLI
+  leia fora do repositório (é o que o Antigravity faz). No começo do primeiro prompt, só em último caso: os hooks do usuário
+  leem o prompt como texto dele.
 - **Plano** (`plan_tool`): o nome da ferramenta com que o agent mantém a lista de passos, que entra na orientação do texto
   de sistema. Confira se a CLI a oferece por padrão; se não, ligue-a na invocação.
 - **Ferramentas de orquestração** (`turn.orchestration`): o endpoint MCP do daemon com o id da tarefa

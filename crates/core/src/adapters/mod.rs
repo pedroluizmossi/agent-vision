@@ -216,6 +216,9 @@ pub struct Turn {
     pub asks_user: bool,
     /// A pasta de anexos da tarefa: o prompt de sistema ensina a mostrar por ela uma imagem na resposta ([`images_guide`]).
     pub images_dir: Option<String>,
+    /// Pasta em que a função e as instruções do turno já estão gravadas como regras do Antigravity
+    /// ([`agy::write_rules`]). `None`: não há instruções ou não deu para gravar, e então elas abrem a primeira mensagem.
+    pub rules_dir: Option<String>,
 }
 
 impl Turn {
@@ -234,6 +237,7 @@ impl Turn {
             subtask: false,
             asks_user: false,
             images_dir: None,
+            rules_dir: None,
         }
     }
 

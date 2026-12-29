@@ -75,8 +75,18 @@ A função (`--role`) e as instruções (do preset e do projeto) viram um texto 
 | ----------- | ------------------------------------------------------------------- |
 | Claude Code | `--append-system-prompt`                                            |
 | Oh My Pi    | `--append-system-prompt=...`                                        |
-| Codex       | na sessão viva, `developerInstructions` ao abrir a conversa; no modo por turno, o texto abre o primeiro prompt |
-| Antigravity | não tem opção de texto de sistema: o texto abre o primeiro prompt |
+| Codex       | na sessão viva, `developerInstructions` ao abrir a conversa; no modo por turno, `-c developer_instructions=...` |
+| Antigravity | regras em `<dados>/attachments/<id>/.agents/rules/`, uma pasta só da tarefa, passada com `--add-dir` |
+
+Assim, os hooks que você tem na CLI recebem só o que você escreveu, e as instruções não passam por texto seu.
+
+- **Antigravity:** o `agy` não tem opção de texto de sistema, mas põe nele as regras das pastas do workspace e as relê a cada
+  mensagem (conferido com a 1.6.5). Nada é gravado no seu repositório, e os arquivos somem com a tarefa. Os subagents da CLI
+  também leem essas regras. Uma conversa ramificada lê as dela e as da original, enquanto a original existir. A CLI lê até uns
+  60 KB de regras somadas; do que passar disso, o agent recebe só o caminho dos arquivos.
+- **Codex:** no modo por turno, instruções com mais de 24.000 bytes não cabem no argumento e abrem o primeiro prompt. Uma
+  `developer_instructions` do seu `config.toml` dá lugar às da tarefa, como na sessão viva.
+- Se o daemon não conseguir gravar as regras do Antigravity, elas abrem o primeiro prompt, e o log do daemon diz por quê.
 
 A função entra como "Você foi delegado pelo orquestrador agent-vision para atuar com a função: …",
 seguida das instruções.

@@ -19,9 +19,9 @@ pub(crate) mod tests {
 
         let omp = build_invocation(&spec(AgentKind::Omp), "omp".into(), &sub(&spec(AgentKind::Omp))).args;
         assert!(omp.iter().any(|a| a.starts_with("--append-system-prompt=") && a.contains(SUBTASK_GUIDE)));
-        // O Codex leva a orientação no primeiro turno, antes do prompt.
+        // O Codex leva a orientação fora do prompt.
         let codex = build_invocation(&spec(AgentKind::Codex), "codex".into(), &sub(&spec(AgentKind::Codex)));
-        assert!(codex.stdin.contains(SUBTASK_GUIDE) && codex.stdin.ends_with("--faça algo"), "{}", codex.stdin);
+        assert!(codex_instructions(&codex).contains(SUBTASK_GUIDE) && codex.stdin == "--faça algo", "{}", codex.stdin);
     }
 
     #[test]
@@ -315,8 +315,8 @@ pub(crate) mod tests {
             assert!(omp.args.iter().any(|a| a == "--add-dir=/dev/back"), "{:?}", omp.args);
         }
         // O agent fica sabendo das pastas, e na só leitura o texto não promete edição.
-        assert!(args(&shared(AgentKind::Codex, Autonomy::Full), false).stdin.contains("ler e editar estas pastas"));
-        let read = args(&shared(AgentKind::Codex, Autonomy::ReadOnly), false).stdin;
+        assert!(codex_instructions(&args(&shared(AgentKind::Codex, Autonomy::Full), false)).contains("ler e editar estas pastas"));
+        let read = codex_instructions(&args(&shared(AgentKind::Codex, Autonomy::ReadOnly), false));
         assert!(read.contains("/dev/back") && !read.contains("editar estas pastas"));
         assert!(!args(&spec(AgentKind::ClaudeCode), false).args.iter().any(|a| a == "--add-dir"));
     }
@@ -327,7 +327,37 @@ pub(crate) mod tests {
         let inv = build_invocation(&s, "codex".into(), &Turn::first(&s));
         assert_eq!(inv.args.last().unwrap(), "-");
         assert!(inv.args.contains(&"--dangerously-bypass-approvals-and-sandbox".to_string()));
-        assert!(inv.stdin.contains("revisor") && inv.stdin.ends_with("--faça algo"));
+        assert_eq!(inv.stdin, "--faça algo", "só o que o usuário escreveu: os hooks leem isto como texto dele");
+    }
+
+    /// O que o Codex lê do `-c developer_instructions=…`.
+    fn codex_instructions(inv: &Invocation) -> String {
+        let arg = inv.args.iter().find(|a| a.starts_with("developer_instructions=")).unwrap_or_else(|| panic!("{:?}", inv.args));
+        arg.parse::<toml::Table>().unwrap()["developer_instructions"].as_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn codex_por_turno_recebe_as_instrucoes_fora_do_prompt() {
+        let text = "use \"aspas\", \\barra e 'apóstrofo'\n\n```toml\na = 1\n```\u{7f}";
+        let s = TaskSpec { instructions: Some(text.into()), ..spec(AgentKind::Codex) };
+        // Na retomada também: depois de compactar, a CLI remonta o começo da conversa com o que recebeu agora.
+        for resume in [None, Some("th-1".to_owned())] {
+            let inv = build_invocation(&s, "codex".into(), &Turn { resume, ..Turn::first(&s) });
+            let read = codex_instructions(&inv);
+            assert!(read.contains("revisor") && read.contains(text), "{read}");
+            assert_eq!(inv.stdin, "--faça algo");
+        }
+        // O que não cabe num argumento volta a abrir o primeiro prompt, e só ele.
+        let long = TaskSpec { instructions: Some("x".repeat(30_000)), ..s };
+        let inv = build_invocation(&long, "codex".into(), &Turn::first(&long));
+        assert!(inv.stdin.contains("revisor") && inv.stdin.ends_with("--faça algo") && !inv.args.iter().any(|a| a.starts_with("developer_")));
+        let resumed = Turn { resume: Some("th-1".into()), ..Turn::first(&long) };
+        assert_eq!(build_invocation(&long, "codex".into(), &resumed).stdin, "--faça algo");
+        // Sem função nem instruções, a do `config.toml` do usuário fica valendo.
+        let bare = TaskSpec { role: None, ..spec(AgentKind::Codex) };
+        let turn = Turn::first(&bare);
+        let has = build_invocation(&bare, "codex".into(), &turn).args.iter().any(|a| a.starts_with("developer_"));
+        assert_eq!(has, persona(&bare, &turn).is_some());
     }
 
     #[test]
@@ -346,6 +376,7 @@ pub(crate) mod tests {
             subtask: false,
             asks_user: false,
             images_dir: None,
+            rules_dir: None,
         };
         let claude = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &turn);
         assert!(claude.args.windows(2).any(|w| w == ["--resume", "sess-9"]));
@@ -617,6 +648,7 @@ mod token_tests {
             subtask: false,
             asks_user: false,
             images_dir: None,
+            rules_dir: None,
         };
         // Claude Code: a pasta liberada uma vez só e os caminhos no fim do prompt.
         let claude = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &turn);
@@ -988,7 +1020,7 @@ mod agy {
     }
 
     #[test]
-    fn prompt_vai_pelo_stdin_em_stream_json_com_a_funcao_no_primeiro_turno() {
+    fn sem_as_regras_gravadas_a_funcao_abre_o_primeiro_turno() {
         let s = spec(Autonomy::Full);
         let inv = build_invocation(&s, "agy".into(), &Turn::first(&s));
         assert!(inv.args.windows(2).any(|w| w == ["--input-format", "stream-json"]));
@@ -1004,6 +1036,63 @@ mod agy {
         assert!(inv.args.windows(2).any(|w| w == ["--conversation", "conv-9"]));
         let line: Value = serde_json::from_str(inv.stdin.trim_end()).unwrap();
         assert_eq!(line["message"]["content"], "--faça algo", "a função só abre o primeiro turno");
+    }
+
+    fn rules(dir: &std::path::Path) -> Vec<(String, String)> {
+        let entries = std::fs::read_dir(dir.join(".agents/rules")).into_iter().flatten().flatten();
+        let mut all: Vec<_> = entries.map(|e| (e.file_name().into_string().unwrap(), std::fs::read_to_string(e.path()).unwrap())).collect();
+        all.sort();
+        all
+    }
+
+    #[test]
+    fn instrucoes_vao_como_regras_e_a_mensagem_leva_so_o_que_o_usuario_escreveu() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().display().to_string();
+        let s = spec(Autonomy::Full);
+        for resume in [None, Some("conv-9".to_owned())] {
+            let mut turn = Turn { resume, orchestration: Some(orchestration()), ..Turn::first(&s) };
+            assert!(crate::adapters::agy::write_rules(dir.path(), &s, &turn).unwrap());
+            turn.rules_dir = Some(path.clone());
+            let inv = build_invocation(&s, "agy".into(), &turn);
+            let line: Value = serde_json::from_str(inv.stdin.trim_end()).unwrap();
+            assert_eq!(line["message"]["content"], "--faça algo");
+            let line: Value = serde_json::from_str(&crate::adapters::agy::live_turn_message(&s, &turn, "u1")).unwrap();
+            assert_eq!(line["text"], "--faça algo");
+            let live = crate::adapters::agy::live_invocation(&s, "/bin/agy".into(), &turn, "/usr/bin/av".as_ref());
+            for inv in [inv, live] {
+                assert_eq!(inv.args.windows(2).filter(|w| w == &["--add-dir", &path]).count(), 1, "{:?}", inv.args);
+                assert!(!inv.args.iter().any(|a| a.contains("revisor")), "{:?}", inv.args);
+            }
+        }
+        let all = rules(dir.path());
+        let [(name, body)] = all.as_slice() else { panic!("{all:?}") };
+        assert!(name == "agent-vision-01.md" && body.starts_with("---\ntrigger: always_on\n---\n") && body.contains("revisor"), "{body}");
+        assert_eq!(crate::adapters::agy::rules_args(dir.path()), ["--add-dir", path.as_str()]);
+    }
+
+    #[test]
+    fn regras_grandes_viram_varios_arquivos_e_o_que_sobra_some() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |text: Option<String>| {
+            let s = TaskSpec { role: None, instructions: text, ..spec(Autonomy::ReadOnly) };
+            crate::adapters::agy::write_rules(dir.path(), &s, &Turn::first(&s)).unwrap()
+        };
+        // Uma linha maior que o arquivo, com acentos, no meio de parágrafos comuns.
+        let text = format!("{}\n\n{}\n\nfim", "parágrafo curto.\n\n".repeat(1_500).trim_end(), "é".repeat(15_000));
+        assert!(write(Some(text.clone())));
+        let all = rules(dir.path());
+        assert!(all.len() >= 3 && all.iter().all(|(_, body)| body.len() < 24_000), "{:?}", all.iter().map(|(n, b)| (n, b.len())).collect::<Vec<_>>());
+        let joined: String = all.iter().map(|(_, body)| body.trim_start_matches("---\ntrigger: always_on\n---\n")).collect();
+        let letters = |t: &str| t.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+        assert!(letters(&joined).ends_with(&letters(&text)), "nada se perde nem troca de ordem");
+        // O arquivo do usuário fica; os do turno anterior, não.
+        std::fs::write(dir.path().join(".agents/rules/minha.md"), "x").unwrap();
+        assert!(write(Some("curto".into())));
+        assert_eq!(rules(dir.path()).into_iter().map(|(n, _)| n).collect::<Vec<_>>(), ["agent-vision-01.md", "minha.md"]);
+        assert!(!write(None));
+        assert_eq!(rules(dir.path()).len(), 1);
+        assert!(crate::adapters::agy::rules_args(dir.path()).is_empty());
     }
 
     #[test]

@@ -445,6 +445,20 @@ impl Manager {
             .collect()
     }
 
+    /// Grava as instruções do turno onde o Antigravity as lê como regras: a pasta de anexos da tarefa, que é só dela, fica
+    /// fora do repositório e some com a tarefa. Sem gravar, elas vão na mensagem, como antes.
+    pub(super) fn write_rules(&self, task: Uuid, spec: &TaskSpec, turn: &mut Turn) {
+        turn.rules_dir = None;
+        if spec.agent != crate::model::AgentKind::Agy {
+            return;
+        }
+        let dir = self.attachments_dir(task);
+        match crate::adapters::agy::write_rules(&dir, spec, turn) {
+            Ok(any) => turn.rules_dir = any.then(|| dir.display().to_string()),
+            Err(e) => tracing::warn!(%task, "as instruções vão na mensagem: não deu para gravá-las em {}: {e}", dir.display()),
+        }
+    }
+
     /// Apaga os anexos de uma tarefa (ela foi apagada).
     pub(super) fn drop_attachments(&self, task: Uuid) {
         let dir = self.attachments_dir(task);
@@ -560,6 +574,7 @@ impl Manager {
             subtask: false,
             asks_user: false,
             images_dir: None,
+            rules_dir: None,
         };
         let start = match origin {
             TurnOrigin::User => TurnStart { by_user: true, ..TurnStart::default() },
@@ -647,6 +662,7 @@ impl Manager {
             subtask: false,
             asks_user: false,
             images_dir: None,
+            rules_dir: None,
         };
         Ok(self.start_runner(task, program, turn, seq, TurnStart::default(), true)?)
     }

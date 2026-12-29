@@ -81,10 +81,15 @@ fn db_time(text: &str) -> Option<u64> {
 }
 
 /// Escolhe o workspace da conversa que melhor representa o projeto: prefere o que casa com o projeto
-/// cadastrado mais específico (caminho mais longo) e deixa a pasta auxiliar `agy-mcp` por último
-/// em caso de empate.
+/// cadastrado mais específico (caminho mais longo) e deixa as pastas auxiliares (`agy-mcp` e a de anexos da tarefa,
+/// `attachments/<id>`) por último em caso de empate.
 fn pick_workspace<'a>(workspaces: &'a [String], roots: &Roots) -> Option<&'a str> {
-    let is_helper = |w: &str| Path::new(w).file_name().is_some_and(|n| n == "agy-mcp");
+    let is_helper = |w: &str| {
+        let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
+        let path = Path::new(w);
+        let attachments = path.parent().and_then(name).is_some_and(|n| n == "attachments");
+        name(path).is_some_and(|n| n == "agy-mcp" || attachments && uuid::Uuid::parse_str(&n).is_ok())
+    };
     workspaces
         .iter()
         .enumerate()
@@ -365,6 +370,7 @@ mod tests {
     fn workspace_escolhe_o_projeto_mais_especifico_e_evita_agy_mcp() {
         let nested = Roots::new(vec!["/home/eu".into(), "/home/eu/proj".into()]);
         let workspaces = vec![
+            "/home/eu/.local/share/agent-vision/attachments/6f1c2b1e-6f0a-4e55-9d3a-0d3c5c1c7a11".into(),
             "/home/eu/.local/share/agent-vision/agy-mcp".into(),
             "/home/eu/proj".into(),
         ];
