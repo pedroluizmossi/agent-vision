@@ -640,15 +640,17 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
             },
             None => None,
         };
+        // O projeto pode estar no arquivo só pelas conexões: o que veio vazio não apaga o daqui.
+        let here = &project.defaults;
         let defaults = crate::model::ProjectDefaults {
-            agent: item.agent,
-            preset_id,
-            autonomy: item.autonomy,
-            isolated: item.isolated,
+            agent: item.agent.or(here.agent),
+            preset_id: preset_id.or(here.preset_id),
+            autonomy: item.autonomy.or(here.autonomy),
+            isolated: item.isolated.or(here.isolated),
             // A conta é desta máquina: o arquivo não a traz, e importar não a apaga.
             account: project.defaults.account.clone(),
         };
-        mgr.update_project(project.id, None, Some(item.instructions), Some(defaults))?;
+        mgr.update_project(project.id, None, Some(item.instructions).filter(|text| !text.trim().is_empty()), Some(defaults))?;
         drop_new_skills(&mut item.skills, &new_skills, &format!("projeto {}", item.path), &mut report);
         // Lista vazia no arquivo não apaga a daqui: só troca a lista que veio.
         let connections = (!item.connections.is_empty()).then_some(item.connections);

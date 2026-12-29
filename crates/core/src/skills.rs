@@ -230,25 +230,24 @@ pub fn validate_names(names: &[String], what: &str) -> Result<Vec<String>, Strin
     rules.check(names, what, |name| name.trim().to_owned())
 }
 
-/// A descrição do cabeçalho do `SKILL.md` (`description:` entre as linhas `---`), sem aspas.
+/// A descrição do cabeçalho do `SKILL.md` (`description:` entre as linhas `---`), sem as aspas do YAML.
 pub fn description_of(text: &str) -> String {
-    let mut lines = text.lines();
+    let mut lines = text.trim_start_matches('\u{feff}').lines();
     if lines.next().map(str::trim) != Some("---") {
         return String::new();
     }
     let mut description = String::new();
-    let mut in_description = false;
+    let (mut in_description, mut block) = (false, false);
     for line in lines {
         if line.trim() == "---" {
             break;
         }
         if let Some(value) = line.strip_prefix("description:") {
             let value = value.trim();
-            // Bloco (`|`, `>`) ou texto simples que continua nas linhas recuadas seguintes.
+            // Bloco (`|`, `>`, `>-`, `|2+`) ou texto simples que continua nas linhas recuadas seguintes.
             in_description = true;
-            if !matches!(value, "|" | ">" | "|-" | ">-" | "") {
-                description = value.trim_matches(['"', '\'']).to_owned();
-            }
+            block = value.strip_prefix(['|', '>']).is_some_and(|rest| rest.chars().all(|c| matches!(c, '+' | '-') || c.is_ascii_digit()));
+            description = if block { String::new() } else { value.to_owned() };
             continue;
         }
         if in_description {
@@ -266,7 +265,17 @@ pub fn description_of(text: &str) -> String {
             in_description = false;
         }
     }
+    let description = if block { description } else { unquote(description) };
     description.chars().take(MAX_DESCRIPTION).collect()
+}
+
+/// Tira as aspas que abrem e fecham um valor do YAML e desfaz o escape das de dentro. A aspa que só está no fim é do texto.
+fn unquote(text: String) -> String {
+    let inner = |quote: char| text.strip_prefix(quote).and_then(|t| t.strip_suffix(quote));
+    if let Some(inner) = inner('"') {
+        return inner.replace("\\\"", "\"");
+    }
+    inner('\'').map(|t| t.replace("''", "'")).unwrap_or(text)
 }
 
 /// Caminho relativo seguro: sem `..`, sem raiz, sem `.` sozinho.
@@ -592,6 +601,15 @@ mod tests {
         assert_eq!(description_of("---\nname: x\ndescription: \"Faz X.\"\n---\ncorpo"), "Faz X.");
         assert_eq!(description_of("---\ndescription: >-\n  linha um\n  linha dois\nname: x\n---"), "linha um linha dois");
         assert_eq!(description_of("# sem cabeçalho\ndescription: não"), "");
+        for (value, expected) in [
+            (r#"Use quando disserem "revise""#, r#"Use quando disserem "revise""#),
+            (r#""Use quando disserem \"revise\"""#, r#"Use quando disserem "revise""#),
+            ("'It''s'", "It's"),
+            ("\"linha um\n  linha dois\"", "linha um linha dois"),
+            (">+\n  \"a\" e b", "\"a\" e b"),
+        ] {
+            assert_eq!(description_of(&format!("---\ndescription: {value}\nname: x\n---\n")), expected);
+        }
     }
 
     #[test]

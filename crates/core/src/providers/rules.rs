@@ -460,7 +460,7 @@ pub fn link_hints() -> Vec<String> {
     });
     // O comando pode ter opções no meio (`gh -R x pr create`): basta o fim dele.
     let commands = rules.iter().flat_map(|r| r.rules.creators.iter()).map(|c| c.command.split_once(' ').map_or(c.command.as_str(), |(_, rest)| rest).to_owned());
-    let mut out: Vec<String> = hosts.chain(commands).chain(["create_pull_request".into(), "create_issue".into()]).collect();
+    let mut out: Vec<String> = hosts.chain(commands).chain(["create_pull_request".into(), "create_issue".into(), "issue_write".into()]).collect();
     out.sort();
     out.dedup();
     out
@@ -516,7 +516,7 @@ mod tests {
         let github = super::super::testing::official().remove(0);
         let rules = github.rules.with_hosts(&["git.empresa.com".into(), "local".into(), "a b.com".into(), "x/y.com".into()]);
         let hosts: Vec<&str> = rules.remotes.iter().map(|r| r.host.as_str()).collect();
-        assert_eq!(hosts, ["github.com", "{tenant}.ghe.com", "git.empresa.com", "local"], "o da intranet pode ter um nome só");
+        assert_eq!(hosts, ["github.com", "{tenant}.ghe.com", "ssh.github.com", "git.empresa.com", "local"], "o da intranet pode ter um nome só");
         assert_eq!(rules.links.iter().filter(|r| r.host == "git.empresa.com").count(), 2);
     }
 

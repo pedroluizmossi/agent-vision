@@ -133,7 +133,7 @@ comando principal até a parada.
 
 O daemon lê a saída do serviço (sem as cores, juntando linhas partidas) e procura as marcas dos perfis de
 linguagem, como `Tomcat started on port 8080` ou `Netty started on port(s): 8080`. A porta achada aparece
-em `port` enquanto há processo.
+em `port` enquanto há processo. No Spring Boot com `management.server.port`, vale a porta da aplicação, não a de gerenciamento.
 
 ### Parar
 
@@ -172,14 +172,15 @@ salvar nem rodar nada.
   (com o wrapper mais perto, como `../mvnw`) ou `mvn spring-boot:run`, um por módulo, com a pasta do
   módulo.
 - `build.gradle(.kts)` com o plugin `org.springframework.boot` sugere `./gradlew bootRun` ou
-  `gradle bootRun`.
+  `gradle bootRun`. O plugin também vale pelo apelido em `gradle/libs.versions.toml`
+  (`alias(libs.plugins.spring.boot)`).
 - `.run/*.run.xml` do IntelliJ (Spring Boot, Application e Maven) vira sugestão quando dá para traduzir com
   segurança (perfis, classe principal e metas conhecidas; variáveis de ambiente e argumentos de VM ficam de
   fora).
 - Com o Actuator, a URL de saúde considera a porta, HTTPS e caminhos de gerenciamento de
   `src/main/resources/application.{properties,yml,yaml}`. O padrão é
   `http://localhost:8080/actuator/health`. Uma porta aleatória ou desativada, configuração dinâmica
-  sem padrão ou arquivos de perfil ativos deixam a URL em branco para ajuste no formulário.
+  sem padrão, configuração importada (`spring.config.import`) ou arquivos de perfil ativos deixam a URL em branco para ajuste no formulário.
 
 ### Java/Maven sem Spring Boot
 

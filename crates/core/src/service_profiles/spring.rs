@@ -5,7 +5,8 @@
 //!
 //! - O comando sugerido é sempre um destes, montado aqui: `<mvnw|mvn> spring-boot:run` ou
 //!   `<gradlew|gradle> bootRun`, com o wrapper (`./mvnw`, `../mvnw`...) quando existe na pasta do
-//!   módulo ou acima dela, dentro do projeto. De um `.run.xml` só entram, depois de conferidos com um
+//!   módulo ou acima dela, dentro do projeto. No Gradle, o plugin vale pelo id ou pelo apelido dele no catálogo de versões
+//!   mais perto (`alias(libs.plugins.x)`, em `gradle/libs.versions.toml`). De um `.run.xml` só entram, depois de conferidos com um
 //!   conjunto de caracteres restrito, perfis do Spring (`-Dspring-boot.run.profiles=`), perfis do
 //!   Maven (`-P`), a classe principal (`-Dspring-boot.run.main-class=`) e metas do Maven de uma lista
 //!   fechada. Variáveis de ambiente e argumentos de VM do `.run.xml` são ignorados.
@@ -22,8 +23,8 @@
 use std::collections::HashMap;
 
 use super::{
-    LanguageProfile, MAX_NAME, PortMarker, ProjectFiles, ServiceSuggestion, SourceQuery, StackFramePattern, SuggestContext, join,
-    parent_dir,
+    LanguageProfile, MAX_NAME, PortMarker, ProjectFiles, ServiceSuggestion, SourceQuery, StackFramePattern, SuggestContext, ancestors,
+    join, parent_dir,
 };
 use crate::model::ServiceInput;
 use crate::shell::Syntax;
@@ -166,7 +167,7 @@ fn modules(files: &ProjectFiles) -> Vec<Module> {
             continue;
         }
         let Some(text) = files.read(&build) else { continue };
-        if !gradle_applies_boot(&text) {
+        if !gradle_applies_boot(&text) && !gradle_alias_applies_boot(files, &dir, &text) {
             continue;
         }
         let name = dir_name(files, &dir);
@@ -188,6 +189,28 @@ fn gradle_applies_boot(text: &str) -> bool {
         !line.starts_with("//")
             && (line.contains(&format!("'{GRADLE_PLUGIN}'")) || line.contains(&format!("\"{GRADLE_PLUGIN}\"")))
             && !line.contains("apply false")
+    })
+}
+
+/// O mesmo pelo catálogo de versões: `alias(libs.plugins.spring.boot)`, com o apelido `spring-boot` apontando para o plugin.
+fn gradle_alias_applies_boot(files: &ProjectFiles, dir: &str, text: &str) -> bool {
+    const ACCESSOR: &str = "libs.plugins.";
+    let used: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("alias") && !line.contains("apply false") && !line.contains("apply(false)"))
+        .filter_map(|line| line.split_once(ACCESSOR)?.1.split(|c: char| !c.is_ascii_alphanumeric() && c != '.').next())
+        .collect();
+    if used.is_empty() {
+        return false;
+    }
+    let Some(catalog) = ancestors(dir).find_map(|folder| files.read(&join(folder, "gradle/libs.versions.toml"))) else { return false };
+    let Ok(catalog) = toml::from_str::<toml::Table>(&catalog) else { return false };
+    let Some(plugins) = catalog.get("plugins").and_then(toml::Value::as_table) else { return false };
+    plugins.iter().any(|(alias, plugin)| {
+        // `{ id = "...", version = "..." }` ou `"id:versão"`.
+        let id = plugin.get("id").and_then(toml::Value::as_str).or_else(|| plugin.as_str()?.split(':').next());
+        id == Some(GRADLE_PLUGIN) && used.contains(&alias.replace(['-', '_'], ".").as_str())
     })
 }
 
@@ -254,21 +277,21 @@ fn health_url(files: &ProjectFiles, dir: &str, command: &str) -> Option<String> 
             continue;
         }
         let text = files.read(&path)?;
-        if extension == "properties" {
-            values.extend(properties(&text)?);
-        } else {
-            values.extend(yaml_scalars(&text)?);
-        }
+        let found = if extension == "properties" { properties(&text)? } else { yaml_scalars(&text)? };
+        values.extend(found.into_iter().map(|(key, value)| (relaxed(&key), value)));
     }
-    let get = |key: &str| values.get(key).map(String::as_str);
+    let get = |key: &str| values.get(&relaxed(key)).map(String::as_str);
+    let configured = |prefix: &str| values.keys().any(|key| key.starts_with(prefix));
     let profiles = command.split_whitespace().find_map(|arg| {
         // No PowerShell e no cmd o argumento vem entre aspas (`crate::shell::Syntax::arg`).
         let arg = arg.trim_matches(['\'', '"']);
         arg.strip_prefix("-Dspring-boot.run.profiles=")
             .or_else(|| arg.strip_prefix("--args=--spring.profiles.active="))
     }).or_else(|| get("spring.profiles.active"));
-    if get("spring.config.import").is_some()
-        || get("spring.profiles.include").is_some()
+    // Pelo começo: a lista de um `.properties` vem como `spring.config.import[0]`.
+    if configured("spring.config.import")
+        || configured("spring.profiles.include")
+        || configured("spring.profiles.active[")
         || profiles.is_some_and(|profiles| profiles.contains('$') || profiles.split(',').any(|profile| {
             ["yaml", "yml", "properties"].iter().any(|ext| {
                 files.is_file(&join(&resources, &format!("application-{}.{ext}", profile.trim())))
@@ -284,13 +307,11 @@ fn health_url(files: &ProjectFiles, dir: &str, command: &str) -> Option<String> 
     let management = get("management.server.port");
     let port = port_value(management.unwrap_or(server))?;
     let separate = management.is_some_and(|port| port_value(port) != port_value(server));
-    let ssl = if separate {
-        get("management.server.ssl.enabled")
-    } else {
-        get("server.ssl.enabled")
-    };
-    let scheme = match ssl {
+    // A porta de gerenciamento separada herda o SSL do servidor, se não tem o dela. Com o SSL configurado, `enabled` é `true`.
+    let ssl = if separate && configured("management.server.ssl.") { "management.server.ssl." } else { "server.ssl." };
+    let scheme = match get(&format!("{ssl}enabled")) {
         Some("true") => "https",
+        None if configured(ssl) => "https",
         None | Some("false") => "http",
         _ => return None,
     };
@@ -320,6 +341,11 @@ fn health_url(files: &ProjectFiles, dir: &str, command: &str) -> Option<String> 
         path.push_str(segment);
     }
     Some(format!("{scheme}://localhost:{port}{path}"))
+}
+
+/// A chave como o Spring a compara: `context-path`, `contextPath` e `context_path` são a mesma.
+fn relaxed(key: &str) -> String {
+    key.chars().filter(|c| !matches!(c, '-' | '_')).flat_map(char::to_lowercase).collect()
 }
 
 fn port_value(value: &str) -> Option<u16> {
@@ -378,6 +404,11 @@ fn yaml_scalars(text: &str) -> Option<HashMap<String, String>> {
             list = None;
         }
         if is_item(line) {
+            // Estas listas trazem outros arquivos, que podem mudar tudo.
+            let path = parents.iter().map(|(_, key)| *key).collect::<Vec<_>>().join(".");
+            if matches!(path.as_str(), "spring.config.import" | "spring.profiles.include" | "spring.profiles.active") {
+                return None;
+            }
             list = Some(indent);
             continue;
         }
@@ -416,13 +447,13 @@ pub(super) fn clean_name(raw: &str) -> Option<String> {
     valid.then(|| name.chars().take(MAX_NAME).collect::<String>().trim().to_owned()).filter(|n| !n.is_empty())
 }
 
-/// Perfis (do Spring ou do Maven): letras, dígitos e `_.-`, separados por vírgula.
+/// Perfis (do Spring ou do Maven): letras, dígitos e `_.-`, separados por vírgula (`dev, local` sai sem o espaço).
 fn profile_list(raw: &str) -> Option<String> {
-    let value = raw.trim();
+    let value = raw.split(',').map(str::trim).collect::<Vec<_>>().join(",");
     let valid = !value.is_empty()
         && value.len() <= 100
         && value.split(',').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')));
-    valid.then(|| value.to_owned())
+    valid.then_some(value)
 }
 
 /// Classe Java totalmente qualificada (sem `$`, que o shell expandiria).
@@ -744,6 +775,28 @@ mod tests {
     }
 
     #[test]
+    fn saude_com_ssl_grafias_da_chave_e_listas() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(root, "pom.xml", BOOT_POM);
+        let ssl = "server.port=8443\nserver.ssl.key-store=classpath:k.p12\n";
+        for (name, text, url) in [
+            ("properties", ssl.to_owned(), Some("https://localhost:8443/actuator/health")),
+            ("properties", format!("{ssl}management.server.port=9001"), Some("https://localhost:9001/actuator/health")),
+            ("properties", format!("{ssl}management.server.port=9001\nmanagement.server.ssl.enabled=false"), Some("http://localhost:9001/actuator/health")),
+            ("properties", "spring.config.import[0]=optional:file:./dev.properties".into(), None),
+            ("yml", "server:\n  servlet:\n    contextPath: /api\n".into(), Some("http://localhost:8080/api/actuator/health")),
+            ("yml", "spring:\n  config:\n    import:\n      - optional:file:./dev.yml\n".into(), None),
+            ("yml", "spring:\n  profiles:\n    include:\n    - comum\nserver:\n  port: 8081\n".into(), None),
+        ] {
+            let path = format!("src/main/resources/application.{name}");
+            write(root, &path, &text);
+            assert_eq!(brief(root)[0].3.as_deref(), url, "{text}");
+            fs::remove_file(root.join(path)).unwrap();
+        }
+    }
+
+    #[test]
     fn maven_com_e_sem_wrapper() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -829,6 +882,19 @@ mod tests {
     }
 
     #[test]
+    fn gradle_com_o_plugin_no_catalogo_de_versoes() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("loja");
+        write(&root, "gradle/libs.versions.toml", "[plugins]\nspring-boot = { id = \"org.springframework.boot\", version = \"3.3.0\" }\nboot_curto = \"org.springframework.boot:3.3.0\"\nspring-deps = { id = \"io.spring.dependency-management\", version = \"1.1.0\" }\n");
+        write(&root, "build.gradle.kts", "plugins {\n  alias(libs.plugins.spring.boot) apply false\n}\n");
+        write(&root, "api/build.gradle.kts", "plugins {\n  alias(libs.plugins.spring.boot)\n}\n");
+        write(&root, "bff/build.gradle", "plugins {\n  alias libs.plugins.boot.curto\n}\n");
+        write(&root, "lib/build.gradle.kts", "plugins {\n  alias(libs.plugins.spring.deps)\n}\n");
+        let found: Vec<_> = brief(&root).into_iter().map(|s| (s.0, s.1)).collect();
+        assert_eq!(found, [("api".into(), "gradle bootRun".into()), ("bff".into(), "gradle bootRun".into())]);
+    }
+
+    #[test]
     fn configuracoes_do_intellij_traduzidas_com_seguranca() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -841,7 +907,7 @@ mod tests {
   <configuration default="false" name="Api (dev)" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot">
     <module name="pedidos" />
     <option name="SPRING_BOOT_MAIN_CLASS" value="com.loja.PedidosApp" />
-    <option name="ACTIVE_PROFILES" value="dev,local" />
+    <option name="ACTIVE_PROFILES" value="dev, local" />
     <envs><env name="LD_PRELOAD" value="/tmp/x.so" /></envs>
   </configuration>
 </component>"#,

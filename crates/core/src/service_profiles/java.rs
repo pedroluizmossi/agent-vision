@@ -55,7 +55,7 @@
 //!   log4j com o nível primeiro e o contexto entre parênteses (`NÍVEL (contexto) [thread] Logger -
 //!   mensagem`), o TTCC do log4j e o padrão do Logback (`tempo [thread] NÍVEL logger - mensagem`, com o
 //!   tempo em milissegundos ou hora) e o padrão do Spring Boot (`data NÍVEL pid --- [app] [thread]
-//!   logger : mensagem`). Os níveis incluem os do `java.util.logging` (`SEVERE`, `FINE`...).
+//!   [rastreamento] logger : mensagem`, com o primeiro e o último colchete opcionais). Os níveis incluem os do `java.util.logging` (`SEVERE`, `FINE`...).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -114,11 +114,11 @@ pub(super) const LOG_LINES: &[&str] = &[
         levels!(),
         r"\s+(?<logger>[^\s\[\]]+)\s+-\s?(?<message>.*)$"
     ),
-    // 2024-01-01T10:00:00.000Z  INFO 1234 --- [app] [main] c.e.App : mensagem
+    // 2024-01-01T10:00:00.000Z  INFO 1234 --- [app] [main] c.e.App : mensagem   (com rastreamento, [trace-span] depois da thread)
     concat!(
         r"^(?<time>\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d{1,9})?(?:Z|[+-]\d{2}:?\d{2})?)\s+",
         levels!(),
-        r"\s+(?<pid>\d+)\s+---\s+(?:\[[^\]]*\]\s+)??(?<thread>\[[^\]]*\])\s+(?<logger>[^\s\[\]]+)\s*:\s?(?<message>.*)$"
+        r"\s+(?<pid>\d+)\s+---\s+(?:\[[^\]]*\]\s+)?(?<thread>\[[^\]]*\])(?:\s+\[[^\]]*\])?\s+(?<logger>[^\s\[\]]+)\s*:\s?(?<message>.*)$"
     ),
 ];
 
@@ -128,10 +128,11 @@ impl LanguageProfile for JavaProfile {
         Some(("mvn", &["-B", "test"]))
     }
 
-    /// O Surefire diz `No tests to run.` quando não acha teste; o resumo sem nenhum teste também não vale.
+    /// O Surefire diz `No tests to run.` quando não acha teste; o resumo sem nenhum teste também não vale. Com vários módulos,
+    /// basta um ter rodado testes.
     fn no_tests(&self, output: &str) -> bool {
-        output.contains("No tests to run.") || output.lines().any(|l| l.trim_start_matches("[INFO] ").starts_with("Tests run: 0, "))
-            && !output.lines().any(|l| l.contains("Tests run: ") && !l.contains("Tests run: 0, "))
+        let ran = output.lines().any(|l| l.contains("Tests run: ") && !l.contains("Tests run: 0, "));
+        !ran && (output.contains("No tests to run.") || output.contains("Tests run: 0, "))
     }
 
     fn id(&self) -> &'static str {
@@ -348,17 +349,20 @@ fn has_main(text: &str) -> bool {
 
 fn package_of(text: &str) -> Option<String> {
     // Editores do Windows gravam o BOM no começo, que o `trim` não tira.
-    for line in text.trim_start_matches('\u{feff}').lines() {
-        let line = line.trim();
-        if let Some(rest) = line.strip_prefix("package ") {
-            // Até o `;`: depois dele pode vir um comentário (`package a.b; // ...`).
-            return Some(rest.split(';').next().unwrap_or_default().trim().to_owned());
-        }
-        if line.starts_with("import ") || line.contains("class ") {
+    let mut rest = text.trim_start_matches('\u{feff}').trim_start();
+    // A licença ou a descrição antes do `package`.
+    loop {
+        rest = if rest.starts_with("//") {
+            rest.split_once('\n')?.1.trim_start()
+        } else if rest.starts_with("/*") {
+            rest.split_once("*/")?.1.trim_start()
+        } else {
             break;
-        }
+        };
     }
-    None
+    let name = rest.strip_prefix("package")?.strip_prefix(char::is_whitespace)?;
+    // Até o `;`: depois dele pode vir um comentário (`package a.b; // ...`).
+    Some(name.split([';', '\n']).next().unwrap_or_default().trim().to_owned())
 }
 
 /// As classes principais de melhor faixa do módulo, até [`MAX_MAINS`].
@@ -533,9 +537,19 @@ mod tests {
     }
 
     #[test]
+    fn modulo_sem_testes_nao_apaga_os_do_outro() {
+        let ran = "[INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0";
+        assert!(!JavaProfile.no_tests(&format!("{ran}\n[INFO] No tests to run.")));
+        assert!(JavaProfile.no_tests("[INFO] No tests to run.\n[INFO] BUILD SUCCESS"));
+    }
+
+    #[test]
     fn pacote_com_bom_e_comentario() {
         assert_eq!(package_of("\u{feff}package com.x;\nimport a.B;").as_deref(), Some("com.x"));
         assert_eq!(package_of("package com.y; // serviço\nclass A {}").as_deref(), Some("com.y"));
+        assert_eq!(package_of("// x\n/*\n * Main class of the server.\n */\npackage com.z;\nclass A {}").as_deref(), Some("com.z"));
+        assert_eq!(package_of("/* licença */ package com.w;").as_deref(), Some("com.w"));
+        assert_eq!(package_of("import a.B;\nclass A {}"), None);
     }
     use crate::service_profiles::suggestions_with;
 

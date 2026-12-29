@@ -16,13 +16,14 @@ const REDACTED: &str = "[segredo removido]";
 /// Prefixos de tokens conhecidos (OpenAI, Anthropic, GitHub, GitLab, Slack, AWS, Google...).
 const TOKEN_PREFIXES: &[&str] = &[
     "sk-", "sk_live_", "sk_test_", "rk_live_", "ghp_", "gho_", "ghs_", "ghu_", "ghr_", "github_pat_", "glpat-",
-    "xoxb-", "xoxp-", "xoxa-", "xoxs-", "AKIA", "ASIA", "AIza", "ya29.", "hf_", "npm_", "pypi-",
+    "xoxb-", "xoxp-", "xoxa-", "xoxs-", "AKIA", "ASIA", "AIza", "ya29.", "hf_", "npm_", "pypi-", "eyJ",
 ];
 
 /// Nomes de campos cujo valor é segredo (`password=...`, `"api_key": "..."`).
 const SECRET_KEYS: &[&str] = &[
     "password", "passwd", "secret", "token", "api_key", "apikey", "api-key", "access_key", "private_key",
-    "client_secret", "authorization",
+    "client_secret", "authorization", "accesskey", "secretkey", "privatekey", "accountkey", "sharedaccesskey", "passphrase",
+    "senha", "pwd",
 ];
 
 fn token_char(c: char) -> bool {
@@ -30,13 +31,21 @@ fn token_char(c: char) -> bool {
 }
 
 /// Troca por `[segredo removido]` o que parece credencial: tokens com prefixo conhecido, `Bearer ...`,
-/// valores de campos como `password` e `api_key`, e blocos de chave privada.
+/// valores de campos como `password` e `apiKey`, a senha de um endereço e blocos de chave privada.
 pub fn redact(text: &str) -> String {
     let text = redact_private_keys(text);
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
+    // A senha do endereço que está sendo lido: o usuário antes dela ainda passa pelas outras regras (pode ser um token).
+    let mut password = None;
     while i < chars.len() {
+        password = url_password(&chars, i).or(password);
+        if let Some((_, end)) = password.filter(|(start, _)| *start == i) {
+            out.push_str(REDACTED);
+            i = end;
+            continue;
+        }
         let prev = (i > 0).then(|| chars[i - 1]);
         let at_boundary = prev.is_none_or(|c| !c.is_ascii_alphanumeric());
         if at_boundary && let Some(end) = token_at(&chars, i) {
@@ -44,7 +53,9 @@ pub fn redact(text: &str) -> String {
             i = end;
             continue;
         }
-        if at_boundary && let Some((keep, end)) = assignment_at(&chars, i) {
+        // `accessToken`, `dbPassword`: a maiúscula depois de uma minúscula também começa um nome.
+        let word = at_boundary || (chars[i].is_ascii_uppercase() && prev.is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit()));
+        if word && let Some((keep, end)) = assignment_at(&chars, i) {
             out.extend(&chars[i..keep]);
             out.push_str(REDACTED);
             i = end;
@@ -74,18 +85,72 @@ fn token_at(chars: &[char], i: usize) -> Option<usize> {
     while end < chars.len() && token_char(chars[end]) {
         end += 1;
     }
-    (end - start >= 16).then_some(end)
+    let body = &chars[start..end];
+    let real = match rest.as_str() {
+        // Os tokens do npm e do Hugging Face não têm `_` no miolo; as variáveis deles (`npm_config_registry`) têm.
+        r if r.starts_with("npm_") || r.starts_with("hf_") => body.iter().filter(|c| **c == '_').count() == 1 && body.iter().any(char::is_ascii_digit),
+        // JWT: três partes. Só o começo é um JSON qualquer em base64.
+        r if r.starts_with("eyJ") => body.iter().filter(|c| **c == '.').count() >= 2,
+        _ => true,
+    };
+    (real && end - start >= 16).then_some(end)
+}
+
+/// A senha de `esquema://usuário:senha@servidor`, para o `://` em `i`: onde ela começa e acaba.
+fn url_password(chars: &[char], i: usize) -> Option<(usize, usize)> {
+    if !chars[i..].starts_with(&[':', '/', '/']) {
+        return None;
+    }
+    let (mut colon, mut at) = (None, None);
+    for (j, c) in chars.iter().enumerate().skip(i + 3) {
+        match c {
+            ':' if colon.is_none() => colon = Some(j),
+            '@' => at = Some(j),
+            '/' | '?' | '#' | '"' | '\'' | '<' | '>' | '`' => break,
+            c if c.is_whitespace() => break,
+            _ => {}
+        }
+    }
+    let (start, end) = (colon? + 1, at?);
+    let value: String = chars.get(start..end)?.iter().collect();
+    (!value.is_empty() && !value.starts_with('{') && !is_variable(&value)).then_some((start, end))
+}
+
+/// `$SENHA`, `$env:SENHA`, `${SENHA}` e `$(comando)`. Um hash (`$2b$12$...`) não é referência.
+fn is_variable(value: &str) -> bool {
+    value.strip_prefix('$').is_some_and(|rest| {
+        rest.starts_with(['{', '('])
+            || rest.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                && rest.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':' | '.' | '>' | '[' | ']' | ')'))
+    })
+}
+
+/// Código no lugar do valor, sempre sem aspas: um tipo (`token: String`) ou uma chamada (`token = getToken()`). `spaced`: há
+/// espaço junto do separador; sem ele, `PASSWORD=Abc(x)y` é um valor.
+fn is_code(value: &str, after: &[char], typed: bool, spaced: bool) -> bool {
+    const TYPES: &[&str] = &["string", "boolean", "number", "unknown", "object", "undefined"];
+    if typed && TYPES.contains(&value.trim_end_matches([')', ']', '>', '?', '|']).to_ascii_lowercase().as_str()) {
+        return true;
+    }
+    let Some((name, _)) = value.split_once('(').filter(|_| spaced) else { return false };
+    let open = name.chars().count() + 1;
+    !name.is_empty()
+        && name.chars().all(|c| c.is_ascii_alphabetic() || matches!(c, '_' | '.' | ':'))
+        && after.get(open).is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, ')' | '"' | '\'' | '&'))
 }
 
 /// Um campo de segredo em `i` (`token = abc`, `"password": "abc"`): devolve onde o valor começa e acaba.
 fn assignment_at(chars: &[char], i: usize) -> Option<(usize, usize)> {
     let lower: String = chars[i..chars.len().min(i + 24)].iter().collect::<String>().to_lowercase();
-    let key = SECRET_KEYS.iter().find(|key| lower.starts_with(*key))?;
-    let mut j = i + key.chars().count();
     // O nome pode continuar depois de `_` ou `-` (`token_value`), mas não colado (`tokenizer`).
-    if j < chars.len() && chars[j].is_ascii_alphanumeric() {
+    let key = SECRET_KEYS.iter().find(|key| {
+        lower.starts_with(*key) && !chars.get(i + key.len()).is_some_and(char::is_ascii_alphanumeric)
+    })?;
+    // Sozinho, `pwd` é a pasta atual.
+    if *key == "pwd" && !(i > 0 && matches!(chars[i - 1], '_' | '-')) {
         return None;
     }
+    let mut j = i + key.len();
     while j < chars.len() && (chars[j].is_ascii_alphanumeric() || chars[j] == '_' || chars[j] == '-') {
         j += 1;
     }
@@ -94,29 +159,65 @@ fn assignment_at(chars: &[char], i: usize) -> Option<(usize, usize)> {
             *j += 1;
         }
     };
-    skip(&mut j, &['"', '\'', ' ']);
+    // A `\` é a de um JSON dentro de outro: `\"password\":\"abc\"`.
+    let name_end = j;
+    skip(&mut j, &['"', '\'', ' ', '\\']);
     if j >= chars.len() || !matches!(chars[j], '=' | ':') {
         return None;
     }
+    let typed = chars[j] == ':';
+    let quoted_name = chars[name_end..j].iter().any(|c| matches!(c, '"' | '\''));
+    let mut spaced = chars[j - 1] == ' ';
     j += 1;
-    skip(&mut j, &[' ', '"', '\'']);
+    spaced |= chars.get(j) == Some(&' ');
+    skip(&mut j, &[' ', '\\']);
+    let quote = chars.get(j).copied().filter(|c| matches!(c, '"' | '\''));
+    let escaped = quote.is_some() && chars[j - 1] == '\\';
+    if let Some(quote) = quote {
+        j += if chars[j..].starts_with(&[quote; 3]) { 3 } else { 1 };
+    }
+    // `senha: obrigatória` é texto; `senha=...` e `"senha": "..."` são campos.
+    if *key == "senha" && typed && !quoted_name && quote.is_none() {
+        return None;
+    }
     // `Authorization: Bearer xyz`: o segredo é a palavra depois do esquema.
-    let scheme: String = chars[j..chars.len().min(j + 7)].iter().collect::<String>().to_lowercase();
-    if scheme.starts_with("bearer ") || scheme.starts_with("basic ") {
-        j += if scheme.starts_with("bearer ") { 7 } else { 6 };
+    let scheme: String = chars[j.min(chars.len())..chars.len().min(j + 7)].iter().collect::<String>().to_lowercase();
+    let schemes: &[&str] = if *key == "authorization" { &["bearer ", "basic ", "token "] } else { &["bearer ", "basic "] };
+    if let Some(name) = schemes.iter().find(|name| scheme.starts_with(**name)) {
+        j += name.len();
         skip(&mut j, &[' ']);
     }
-    let start = j;
+    let start = j.min(chars.len());
     let mut end = start;
-    while end < chars.len() && !chars[end].is_whitespace() && !matches!(chars[end], '"' | '\'' | ',' | '}' | ';' | '&') {
-        end += 1;
+    match quote.and_then(|quote| closing_quote(chars, start, quote, escaped)) {
+        // Entre aspas, os espaços e as vírgulas são do valor.
+        Some(close) => end = close,
+        None => {
+            while end < chars.len() && !chars[end].is_whitespace() && !matches!(chars[end], '"' | '\'' | ',' | '}' | ';' | '&') {
+                end += 1;
+            }
+        }
     }
     // Valor curto demais (ou referência a variável) não é segredo: `token: null`, `password=$PASS`.
     let value: String = chars[start..end].iter().collect();
     // Um texto já filtrado passa de novo sem mudar.
     let filtered = chars[start..].iter().take(REDACTED.chars().count()).copied().eq(REDACTED.chars());
-    let reference = filtered || value.starts_with('$') || value.starts_with('<') || value == "null" || value == "true" || value == "false";
+    let reference = filtered || is_variable(&value) || (quote.is_none() && is_code(&value, &chars[start..], typed, spaced)) || value.starts_with('<') || value == "null" || value == "true" || value == "false";
     (end - start >= 6 && !reference).then_some((start, end))
+}
+
+/// Onde acaba o valor aberto por `quote`, na mesma linha. `escaped`: a aspa veio como `\"`, e a que fecha também.
+fn closing_quote(chars: &[char], start: usize, quote: char, escaped: bool) -> Option<usize> {
+    let mut bars = 0;
+    for (k, c) in chars.iter().enumerate().skip(start) {
+        match c {
+            '\n' => return None,
+            '\\' => bars += 1,
+            c if *c == quote && if escaped { bars <= 1 } else { bars % 2 == 0 } => return Some(if escaped { k - bars } else { k }),
+            _ => bars = 0,
+        }
+    }
+    None
 }
 
 fn redact_private_keys(text: &str) -> String {
@@ -169,6 +270,49 @@ mod tests {
         // Referências e valores curtos ficam.
         assert_eq!(redact("password=$SENHA e token: null"), "password=$SENHA e token: null");
         assert_eq!(redact("o desk-top skill"), "o desk-top skill");
+    }
+
+    #[test]
+    fn filtro_pega_o_valor_inteiro_em_qualquer_grafia_do_campo() {
+        for (text, clean) in [
+            (r#"password="minha senha longa" fim"#, r#"password="[segredo removido]" fim"#),
+            (r#"{"accessToken":"abc, def\"ghi","clientSecret":"s3cr3t-valor","n":1}"#, r#"{"accessToken":"[segredo removido]","clientSecret":"[segredo removido]","n":1}"#),
+            (r#"{"body":"{\"password\":\"hunter2hunter\",\"n\":1}"}"#, r#"{"body":"{\"password\":\"[segredo removido]\",\"n\":1}"}"#),
+            (r#"secretAccessKey: "wJalrXUtnFEMI""#, r#"secretAccessKey: "[segredo removido]""#),
+            ("DATABASE_URL=postgres://app:Senha123@db:5432/loja", "DATABASE_URL=postgres://app:[segredo removido]@db:5432/loja"),
+            ("https://ghp_0123456789abcdefghij:x-oauth-basic@github.com/a", "https://[segredo removido]:[segredo removido]@github.com/a"),
+            ("Authorization: token 0123456789abcdef0123", "Authorization: token [segredo removido]"),
+            ("password=$2b$12$abcdefghijkl", "password=[segredo removido]"),
+            ("DB_PASSWORD=Abc(123)x", "DB_PASSWORD=[segredo removido]"),
+            ("password: Abc(123)", "password: [segredo removido]"),
+            (r#"password: "Abcdef(x)""#, r#"password: "[segredo removido]""#),
+            ("MYSQL_PWD=Senha123", "MYSQL_PWD=[segredo removido]"),
+            ("senha=Senha123", "senha=[segredo removido]"),
+            (r#"{"senha": "Senha123"}"#, r#"{"senha": "[segredo removido]"}"#),
+            ("AccountKey=abcdefgh1234==;EndpointSuffix=x", "AccountKey=[segredo removido];EndpointSuffix=x"),
+            ("jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abcdefghijk fim", "jwt [segredo removido] fim"),
+        ] {
+            assert_eq!(redact(text), clean);
+            assert_eq!(redact(clean), clean, "filtrar de novo não muda");
+        }
+    }
+
+    #[test]
+    fn filtro_deixa_codigo_referencias_e_texto() {
+        for text in [
+            "fn login(token: String, password: string)",
+            "const token = getToken()",
+            r#"token: env.get("X")"#,
+            "npm_config_user_agent e hf_hub_enable_hf_transfer=1",
+            r#"token="" outro="abcdefghij""#,
+            "senha: obrigatória",
+            "PWD=/home/ana/projeto pwd=/home/ana/projeto",
+            "$env:TOKEN; token=$env:GITHUB_TOKEN; password=${DB_PASSWORD}; postgres://${USER}:${SENHA}@db/x",
+            "http://localhost:8080/a@b https://ana@exemplo.com/x",
+            "maxTokens: 1000000, tokenizer: rapido-demais",
+        ] {
+            assert_eq!(redact(text), text);
+        }
     }
 
     #[test]

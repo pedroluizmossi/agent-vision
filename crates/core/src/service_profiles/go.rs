@@ -14,8 +14,11 @@ impl LanguageProfile for GoProfile {
     }
 
     fn no_tests(&self, output: &str) -> bool {
-        // O `go test` escreve `ok  \t<pacote>` (com espaços antes do tab) para o pacote que rodou testes.
-        output.contains("[no test files]") && !output.lines().any(|l| l.split_once('\t').is_some_and(|(head, _)| head.trim_end() == "ok"))
+        // O `go test` escreve `ok  \t<pacote>` (com espaços antes do tab) para o pacote que rodou testes, e o mesmo com
+        // `[no tests to run]` no fim para o que tem o arquivo sem nenhum teste.
+        const EMPTY: &str = "[no tests to run]";
+        let ran = output.lines().any(|l| l.split_once('\t').is_some_and(|(head, rest)| head.trim_end() == "ok" && !rest.contains(EMPTY)));
+        !ran && (output.contains("[no test files]") || output.contains(EMPTY))
     }
 
     fn id(&self) -> &'static str {
@@ -104,15 +107,22 @@ impl LanguageProfile for GoProfile {
 }
 
 fn has_main(files: &ProjectFiles, dir: &str) -> bool {
-    files
-        .find_ext(dir, "go", 0, 20)
+    let mut sources = files.find_ext(dir, "go", 0, 200);
+    sources.retain(|path| !path.ends_with("_test.go"));
+    // O `main.go` primeiro: numa pasta grande, ele ficaria depois do corte.
+    sources.sort_by_key(|path| path.rsplit('/').next() != Some("main.go"));
+    sources
         .into_iter()
-        .filter(|path| !path.ends_with("_test.go"))
+        .take(20)
         .any(|path| {
             files.read(&path).is_some_and(|text| {
                 let mut header = text.trim_start_matches('\u{feff}');
                 loop {
                     header = header.trim_start();
+                    // Um gerador à parte (`go run gen.go`), que não é o programa do pacote.
+                    if header.starts_with("//go:build ignore") || header.starts_with("// +build ignore") {
+                        return false;
+                    }
                     if header.starts_with("//") {
                         header = header.split_once('\n').map_or("", |(_, rest)| rest);
                     } else if header.starts_with("/*") {
@@ -223,6 +233,29 @@ mod tests {
         assert_eq!(super::module_name("github.com/acme/api"), Some("api"));
         assert_eq!(super::module_name("v2"), Some("v2"));
         assert_eq!(super::module_name("github.com/acme/vault"), Some("vault"));
+    }
+
+    #[test]
+    fn arquivo_de_teste_sem_teste_nao_conta() {
+        use crate::service_profiles::LanguageProfile;
+        let empty = "ok  \ta\t0.002s [no tests to run]";
+        assert!(super::GoProfile.no_tests(&format!("{empty}\n?   \tb\t[no test files]")));
+        assert!(!super::GoProfile.no_tests(&format!("{empty}\nok  \tb\t0.01s")));
+    }
+
+    #[test]
+    fn acha_o_main_em_pasta_grande_e_pula_o_gerador() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::write(root.join("go.mod"), "module example.org/api").unwrap();
+        std::fs::write(root.join("gen.go"), "//go:build ignore\n\npackage main\nfunc main() {}\n").unwrap();
+        assert!(suggestions(root).is_empty(), "`go run .` não roda o gerador");
+        for i in 0..15 {
+            std::fs::write(root.join(format!("a{i}.go")), "package main\n").unwrap();
+            std::fs::write(root.join(format!("a{i}_test.go")), "package main\n").unwrap();
+        }
+        std::fs::write(root.join("main.go"), "package main\nfunc main() {}\n").unwrap();
+        assert_eq!(suggestions(root)[0].input.command, "go run .");
     }
 
     #[test]

@@ -437,8 +437,13 @@ pub fn plain_lines(bytes: &[u8]) -> Vec<String> {
 
 /// Lê a saída de um serviço aos pedaços e acha a porta pelas marcas dos perfis. Tira as sequências
 /// ANSI (mesmo partidas entre pedaços) e só examina linhas inteiras.
+///
+/// O Spring Boot (o único com [`PortMarker::Number`]) anuncia a porta da aplicação e depois a de gerenciamento, no mesmo
+/// início: vale a primeira, até a linha que fecha o início ou o banner do próximo.
 pub struct LogScanner {
     markers: Vec<PortMarker>,
+    /// O início em andamento do Spring Boot já disse a porta da aplicação.
+    announced: bool,
     line: Vec<u8>,
     overflow: bool,
     state: Ansi,
@@ -446,7 +451,7 @@ pub struct LogScanner {
 
 impl LogScanner {
     pub fn new(markers: Vec<PortMarker>) -> Self {
-        LogScanner { markers, line: Vec::new(), overflow: false, state: Ansi::Text }
+        LogScanner { markers, announced: false, line: Vec::new(), overflow: false, state: Ansi::Text }
     }
 
     /// Consome um pedaço da saída e devolve a última porta achada nas linhas que ele completou.
@@ -473,7 +478,14 @@ impl LogScanner {
         let port = if self.overflow || self.line.is_empty() {
             None
         } else {
-            port_after(&String::from_utf8_lossy(&self.line), &self.markers)
+            let line = String::from_utf8_lossy(&self.line);
+            if line.contains(":: Spring Boot ::") || (line.contains("Started ") && line.contains(" seconds")) {
+                self.announced = false;
+            }
+            let numbered = self.markers.iter().any(|m| matches!(m, PortMarker::Number(mark) if line.contains(*mark)));
+            let port = port_after(&line, &self.markers).filter(|_| !(numbered && self.announced));
+            self.announced |= numbered && port.is_some();
+            port
         };
         self.line.clear();
         self.overflow = false;
@@ -560,7 +572,9 @@ impl ProjectFiles {
         if bytes.len() as u64 > MAX_FILE_BYTES {
             return None;
         }
-        String::from_utf8(bytes).ok()
+        // Fonte antiga em ISO-8859-1 e arquivo gravado com BOM no Windows também valem: o que não é UTF-8 vira `U+FFFD`, que
+        // nenhum perfil aceita num nome ou comando.
+        Some(String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').to_owned())
     }
 
     fn list_entries(&self, dir: &Dir, ceiling: usize) -> Vec<(String, Kind)> {
@@ -864,12 +878,37 @@ mod tests {
         assert_eq!(scanner.feed(b"rt(s): 90"), None);
         assert_eq!(scanner.feed(b"90 (http)\r\nseguinte"), Some(9090));
         // OSC (título da janela) no meio, terminado por ESC \.
-        assert_eq!(scanner.feed(b"\n\x1b]0;titulo\x1b\\Netty started on port 7070\n"), Some(7070));
+        assert_eq!(scanner.feed(b"\nStarted App in 2 seconds\n\x1b]0;titulo\x1b\\Netty started on port 7070\n"), Some(7070));
         // Linha comprida demais é descartada inteira.
         let mut long = vec![b'x'; MAX_LINE + 10];
         long.extend_from_slice(b"Tomcat started on port 1234\n");
         assert_eq!(scanner.feed(&long), None);
-        assert_eq!(scanner.feed(b"Tomcat started on port 1235\n"), Some(1235));
+        assert_eq!(scanner.feed(b"Started App in 2 seconds\nTomcat started on port 1235\n"), Some(1235));
+    }
+
+    #[test]
+    fn a_porta_de_gerenciamento_nao_troca_a_da_aplicacao() {
+        let mut scanner = LogScanner::new(port_markers());
+        assert_eq!(scanner.feed(b"Tomcat started on port 8080 (http)\nTomcat started on port 8081 (http)\n"), Some(8080));
+        // O devtools reinicia no mesmo processo, e a porta pode ter mudado.
+        assert_eq!(scanner.feed(b"Started App in 3.2 seconds (process running for 4)\nTomcat started on port 9090\n"), Some(9090));
+        assert_eq!(scanner.feed(b"Tomcat started on port 9091\n :: Spring Boot ::  (v3.3.0)\n"), None, "falhou antes de terminar de subir");
+        assert_eq!(scanner.feed(b"Tomcat started on port 8082\n"), Some(8082));
+        // Os outros perfis seguem na última porta anunciada.
+        assert_eq!(scanner.feed(b"Local: http://localhost:5173/\nLocal: http://localhost:5174/\n"), Some(5174));
+    }
+
+    #[test]
+    fn projeto_em_latin1_ou_com_bom_tambem_e_lido() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("src/main/java/a")).unwrap();
+        fs::write(root.join("pom.xml"), "<project><artifactId>loja</artifactId></project>").unwrap();
+        let source = b"package a;\n// configura\xe7\xe3o\nclass Server { public static void main(String[] a) {} }";
+        fs::write(root.join("src/main/java/a/Server.java"), source).unwrap();
+        fs::write(root.join("package.json"), "\u{feff}{\"scripts\":{\"dev\":\"vite\"}}").unwrap();
+        let profiles: Vec<_> = suggestions_posix(root).into_iter().map(|s| s.profile).collect();
+        assert_eq!(profiles, ["java", "node"]);
     }
 
     #[test]

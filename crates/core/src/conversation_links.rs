@@ -132,7 +132,8 @@ fn creates(name: &str, input: &Value) -> Vec<(LinkKind, bool)> {
     if name.ends_with("create_pull_request") {
         return vec![(LinkKind::Pull, false)];
     }
-    if name.ends_with("create_issue") {
+    // O servidor MCP do GitHub juntou criar e editar em `issue_write`.
+    if name.ends_with("create_issue") || (name.ends_with("issue_write") && input["method"] == "create") {
         return vec![(LinkKind::Issue, false)];
     }
     let text = input.to_string();
@@ -254,9 +255,11 @@ mod tests {
             call("2", "Bash", json!({ "command": "gh pr view 5" })), result("2", "https://github.com/acme/app/pull/5"),
             call("3", "shell", json!({ "command": ["gh", "issue create"] })), result("3", "sem endereço"),
             call("4", "mcp__github__create_issue", json!({})), result("4", r#"{"html_url":"https://github.com/acme/app/issues/8","body":"https://github.com/a/b/issues/1"}"#),
+            call("6", "mcp__github__issue_write", json!({ "method": "create" })), result("6", r#"{"id":"1","url":"https://github.com/acme/app/issues/10"}"#),
+            call("7", "mcp__github__issue_write", json!({ "method": "update" })), result("7", r#"{"id":"1","url":"https://github.com/acme/app/issues/11"}"#),
             call("5", "Bash", json!({ "command": "gh issue create -t y" })), result("5", "Creating issue\n\nhttps://github.com/acme/web/issues/4\n"),
         ];
-        assert_eq!(names(&detect(&events)), ["Pull acme/app#202 Created", "Issue acme/app#8 Created", "Issue acme/web#4 Created"]);
+        assert_eq!(names(&detect(&events)), ["Pull acme/app#202 Created", "Issue acme/app#8 Created", "Issue acme/app#10 Created", "Issue acme/web#4 Created"]);
     }
 
     #[test]

@@ -207,7 +207,7 @@ pub fn parse_releases(bytes: &[u8]) -> Result<Vec<ReleaseNotes>, UpdateError> {
 
 /// Só HTTPS, menos numa máquina local (testes e espelhos locais).
 pub fn is_allowed_url(url: &str) -> bool {
-    let local = |host: &str| ["127.0.0.1", "localhost", "[::1]"].iter().any(|l| host == *l || host.strip_prefix(l).is_some_and(|r| r.starts_with(':')));
+    let local = |host: &str| ["127.0.0.1", "localhost", "[::1]"].iter().any(|l| host == *l || host.strip_prefix(l).and_then(|r| r.strip_prefix(':')).is_some_and(|port| port.bytes().all(|b| b.is_ascii_digit())));
     match url.split_once("://") {
         Some(("https", rest)) => !rest.is_empty(),
         Some(("http", rest)) => rest.split('/').next().is_some_and(local),
@@ -363,6 +363,6 @@ mod tests {
         }
         assert!(is_allowed_url("https://github.com/x") && is_allowed_url("http://127.0.0.1:8000/a") && is_allowed_url("http://localhost/a"));
         assert!(!is_allowed_url("http://exemplo.com/a") && !is_allowed_url("http://127.0.0.1.exemplo.com/a") && !is_allowed_url("file:///etc/passwd"));
-        assert!(!is_allowed_url("http://localhost@exemplo.com/a"));
+        assert!(!is_allowed_url("http://localhost@exemplo.com/a") && !is_allowed_url("http://localhost:80@exemplo.com/a"));
     }
 }
