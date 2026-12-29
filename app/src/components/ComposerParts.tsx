@@ -682,7 +682,8 @@ export function useOpeningBot(text: string, enabled = true) {
   const { t } = useTranslation();
   const bots = useBots(enabled).data;
   const runBot = useRunBot();
-  const asked = bots ? botMention(text, bots) : null;
+  // Desligado, a lista ainda pode estar no cache (a barra de abas a lê): a menção não vale mesmo assim.
+  const asked = enabled && bots ? botMention(text, bots) : null;
   return {
     bots,
     asked,

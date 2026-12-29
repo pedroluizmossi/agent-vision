@@ -6,12 +6,24 @@ import { Button } from "@ui-sdk/react/button";
 import { CheckIcon, ServerIcon } from "lucide-react";
 import { useProjects, useTask } from "@/lib/daemon";
 import { projectOf } from "@/lib/projects";
+import type { Service, ServiceInput } from "@/api";
 import type { ServiceProposal as Proposal } from "@/lib/service-proposal";
 import { selectService, useServices } from "@/lib/services";
 import { toolWindows } from "@/lib/tool-windows";
 import { ServiceDialog } from "./ServiceDialog";
 
 const same = (a: string, b: string) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
+
+/**
+ * O que o agent propôs já está no cadastro. Das variáveis vale só o nome, porque o valor é do usuário (ou do cofre); o
+ * que a proposta não traz não conta, para um campo que o usuário acrescentou não reabrir a revisão.
+ */
+const applied = (draft: ServiceInput, current: Service) =>
+  current.command === draft.command && current.cwd === draft.cwd
+  && (!draft.env_file || current.env_file === draft.env_file)
+  && (!draft.health_url || current.health_url === draft.health_url)
+  && (!draft.prepare || current.prepare?.command === draft.prepare.command)
+  && Object.keys(draft.env).every((key) => key in current.env || key in (current.vault_env ?? {}));
 
 /** A pasta da conversa sem tarefa (a sessão local), para o cartão achar o projeto. */
 export const ProposalFolder = createContext<string | null>(null);
@@ -27,7 +39,7 @@ export function ServiceProposal({ proposal, taskId, cwd }: { proposal: Proposal;
   const services = (useServices().data ?? []).filter((s) => s.project_id === project?.id);
   const { service: draft, notes } = proposal;
   const current = services.find((s) => same(s.name, draft.name));
-  const saved = current && current.command === draft.command && current.cwd === draft.cwd;
+  const saved = current && applied(draft, current);
   const meta = [draft.cwd && t("serviceProposal.cwd", { cwd: draft.cwd }), project?.name].filter(Boolean).join(" · ");
 
   return (

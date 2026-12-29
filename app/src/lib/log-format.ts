@@ -102,7 +102,7 @@ export function logPatterns(profiles: ProfileInfo[] | undefined, profileId?: str
   return { lines, frames, library };
 }
 
-const LEVEL_WORDS = "TRACE|DEBUG|INFO|NOTICE|WARN(?:ING)?|ERROR|SEVERE|FATAL|CONFIG|FINE(?:R|ST)?";
+const LEVEL_WORDS = "TRACE|DEBUG|INFO|NOTICE|WARN(?:ING)?|ERROR|SEVERE|FATAL|CRITICAL|CONFIG|FINE(?:R|ST)?";
 // Reserva para logs de outras linguagens: data/hora opcional e o nível, com ou sem colchetes.
 const GENERIC = new RegExp(
   String.raw`^(?<time>\[?\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?\]?\s+|\d{2}:\d{2}:\d{2}(?:[.,]\d+)?\s+)?(?<level>\[(?:${LEVEL_WORDS})\]|(?:${LEVEL_WORDS}))(?=[\s:|,-]|$)`,

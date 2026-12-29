@@ -61,6 +61,12 @@ test("resumo da ferramenta: tira o embrulho do shell e lista os arquivos mudados
     { path: "/repo/velho.ts", kind: "delete" },
   ])).toBe("README.md, +novo.ts, −velho.ts");
   expect(toolSummary({ file_path: "/a.ts" })).toBe("/a.ts");
+  // Uma palavra só vem sem aspas no embrulho.
+  expect(toolSummary({ command: "/usr/bin/zsh -lc pwd" })).toBe("pwd");
+  // Sessões do Codex e o Antigravity usam outros nomes de campo.
+  expect(toolSummary({ cmd: "cargo fmt", workdir: "/p" })).toBe("cargo fmt");
+  expect(toolSummary({ CommandLine: "cargo test" })).toBe("cargo test");
+  expect(toolSummary({ Path: "/projeto/nota.txt" })).toBe("/projeto/nota.txt");
 });
 
 test("quanto falta conta horas e, a partir de um dia, dias de calendário", async () => {

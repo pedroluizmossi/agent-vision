@@ -428,6 +428,9 @@ export function useDelegateForm(defaults: UserSettings) {
     if (given) {
       setDraftPrompt(given);
       clearAttachments();
+      // O item era do rascunho trocado: a tarefa nova não sai vinculada a ele.
+      setDraftItem(null);
+      dispatch({ type: "patch", patch: { source: null, related: [] } });
     }
     setHistoryIndex(-1);
     // O pedido vai no fim, depois do trecho: o cursor espera ali.

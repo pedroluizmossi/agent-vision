@@ -157,9 +157,11 @@ function ConnectionDialogForm({ editing, onClose }: { editing: Connection | null
   const toggleOffered = (tool: string, on: boolean, all: string[]) => {
     const current = draft.tools.length === 0 ? all : draft.tools;
     const next = on ? [...current.filter((x) => x !== tool), tool] : current.filter((x) => x !== tool);
+    // A ferramenta que o servidor não tem mais sai da conta: com ela, uma lista parcial passaria por "todas".
+    const known = next.filter((x) => all.includes(x));
     // Lista vazia quer dizer "todas": desmarcar a última ligaria todas de novo. A última fica marcada.
-    if (next.length === 0) return;
-    set("tools", next.length === all.length ? [] : next);
+    if (known.length === 0) return;
+    set("tools", known.length === all.length ? [] : known);
   };
   const readsOnly = (tool: string, hint: boolean) => (draft.readTools ? draft.readTools.includes(tool) : hint);
   const toggleRead = (tool: string, on: boolean) => {

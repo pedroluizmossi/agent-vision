@@ -11,9 +11,9 @@ test("sessão vira Markdown com falas, ferramentas e saídas", () => {
       { type: "tool_result", id: "c1", output: "x ``` y", is_error: false, ts: null },
       { type: "message", text: "Feito.", ts: null },
     ],
-    { you: "Você", untitled: "Sem título", tool: "Ferramenta", output: "Saída" },
+    { you: "Você", untitled: "Sem título", tool: "Ferramenta", output: "Saída", session: "Conversa", folder: "Diretório" },
   );
-  expect(md).toContain("# Ajustar CSS\n\n- **Agent:** Claude Code\n- **Sessão:** `s1`\n- **Pasta:** `/p`");
+  expect(md).toContain("# Ajustar CSS\n\n- **Agent:** Claude Code\n- **Conversa:** `s1`\n- **Diretório:** `/p`");
   expect(md).toContain("## Você\n\najuste o botão");
   expect(md).toContain("**Ferramenta `Read`**");
   expect(md).toContain("````\nx ``` y\n````");

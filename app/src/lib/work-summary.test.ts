@@ -18,11 +18,12 @@ test("o arquivo mudado aparece relativo à pasta conhecida mais funda; fora dela
   expect(changePath("/home/dev/repo", roots)).toBe("/home/dev/repo");
 });
 
-test("o tipo da ferramenta vem do nome das três CLIs; nome desconhecido é ferramenta", () => {
+test("o tipo da ferramenta vem do nome das CLIs; nome desconhecido é ferramenta", () => {
   expect(workKind("Bash")).toBe("command");
   expect(workKind("shell")).toBe("command");
   expect(workKind("file_change")).toBe("edit");
   expect(workKind("Grep")).toBe("search");
+  expect(["PowerShell", "run_command", "read_file", "write_file"].map(workKind)).toEqual(["command", "command", "read", "edit"]);
   expect(workKind("mcp__agent-vision__delegate")).toBe("other");
 });
 
@@ -42,6 +43,7 @@ test("os caminhos saem de file_path, path e da lista de mudanças do Codex", () 
   expect(inputFiles({ file_path: "/r/a.ts", old_string: "x" })).toEqual(["/r/a.ts"]);
   expect(inputFiles([{ path: "/r/README.md", kind: "update" }, { path: "/r/b.md" }])).toEqual(["/r/README.md", "/r/b.md"]);
   expect(inputFiles({ changes: [{ path: "c.rs" }] })).toEqual(["c.rs"]);
+  expect(inputFiles({ Path: "/projeto/b.txt" })).toEqual(["/projeto/b.txt"]);
   expect(inputFiles("texto")).toEqual([]);
 });
 
@@ -56,6 +58,8 @@ test("as mudanças do turno somam linhas por arquivo e ignoram chamadas que falh
     { path: "a.ts", added: 3, removed: 3 },
     { path: "b.ts", added: 3, removed: 0 },
   ]);
+  // A quebra no fim do arquivo não é mais uma linha.
+  expect(fileChanges([{ name: "Write", input: { file_path: "b.ts", content: "1\n2\n3\n" }, failed: false }])).toEqual([{ path: "b.ts", added: 3, removed: 0 }]);
   // Eventos antigos sem diff no histórico ficam sem contagem.
   expect(fileChanges([{ name: "file_change", input: [{ path: "d.md", kind: "update" }], failed: false }]))
     .toEqual([{ path: "d.md", added: null, removed: null }]);

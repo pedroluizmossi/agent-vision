@@ -271,7 +271,7 @@ test("o relógio só troca os passos em andamento, com o mesmo resultado de mont
 });
 
 test("a pasta do começo do comando sai do resumo, e o comando fica", () => {
-  const { steps } = buildTimeline(log([0, { ...toolCall("a", "Bash"), input: { command: "cd /home/dev/projeto && pnpm test" } }], [1, { ...toolCall("b", "Bash"), input: { command: "cd /tmp" } }]),
-    { origin: null, running: false, now: 0 });
-  expect(steps.map((s) => s.summary)).toEqual(["pnpm test", "cd /tmp"]);
+  const { steps } = buildTimeline(log([0, { ...toolCall("a", "Bash"), input: { command: "cd /home/dev/projeto && pnpm test" } }], [1, { ...toolCall("b", "Bash"), input: { command: "cd /tmp" } }],
+    [2, { ...toolCall("c", "Bash"), input: { command: `cd "/home/dev/meu projeto" && pnpm build` } }]), { origin: null, running: false, now: 0 });
+  expect(steps.map((s) => s.summary)).toEqual(["pnpm test", "cd /tmp", "pnpm build"]);
 });

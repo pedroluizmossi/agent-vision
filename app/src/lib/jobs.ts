@@ -13,7 +13,7 @@ import { pullDetail } from "@/lib/project-clone";
 export const JOBS_KEY = ["jobs"] as const;
 
 /** O que a varredura de sessões muda. */
-export const SESSION_DATA_KEYS = ["usage", "hour-activity", "tool-usage", "session-stats", "session-stat", "local-sessions", "active-sessions", "comms"];
+export const SESSION_DATA_KEYS = ["usage", "usage-history", "hour-activity", "tool-usage", "session-stats", "session-stat", "local-sessions", "active-sessions", "comms"];
 
 export const isRunning = (job: Pick<Job, "status">) => job.status === "running";
 

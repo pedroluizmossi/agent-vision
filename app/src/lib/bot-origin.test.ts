@@ -28,6 +28,7 @@ test("tarefa que falhou e item novo: a origem leva a tarefa e o item, e o rótul
   } });
   expect(item).toMatchObject({ kind: "work_item_added", itemProvider: "github", itemId: "12", itemUrl: "https://github.com/o/r/issues/12" });
   expect(originLabel(t, item!, "Triagem")).toBe("Item novo #12");
+  expect(originLabel(t, { ...item!, itemProvider: "jira", itemId: "PROJ-12" }, "Triagem")).toBe("Item novo PROJ-12");
   expect(originLabel(t, { ...item!, itemId: undefined }, "Triagem")).toBe("Item novo");
   await i18n.changeLanguage("en");
 });

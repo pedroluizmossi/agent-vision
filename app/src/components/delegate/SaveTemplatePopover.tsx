@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { BookmarkPlusIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -17,13 +17,18 @@ export function SaveTemplatePopover({ prompt, template }: { prompt: string; temp
   const [saveOpen, setSaveOpen] = useState(false);
   const [templateName, setTemplateName] = useState("");
   const existingTemplate = templates.find((tpl) => tpl.name.toLowerCase() === templateName.trim().toLowerCase());
+  const saving = useRef(false);
   const storeTemplate = async () => {
+    if (saving.current || !templateName.trim()) return;
+    saving.current = true;
     try {
       const saved = await saveTemplate.mutateAsync({ id: existingTemplate?.id ?? null, input: template(templateName) });
       setSaveOpen(false);
       toast.success(t("templates.saved", { name: saved.name }));
     } catch (e) {
       toast.error(t("templates.saveError"), { description: e instanceof Error ? e.message : undefined });
+    } finally {
+      saving.current = false;
     }
   };
 
@@ -40,6 +45,12 @@ export function SaveTemplatePopover({ prompt, template }: { prompt: string; temp
         <Field>
           <FieldLabel>{t("templates.name")}</FieldLabel>
           <Input value={templateName} onChange={(e) => setTemplateName(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+              // O campo fica dentro do formulário do Delegar: sem isto, o Enter delega a tarefa.
+              e.preventDefault();
+              void storeTemplate();
+            }}
             placeholder={t("templates.namePlaceholder")} />
           <FieldDescription>
             {existingTemplate ? t("templates.overwrite") : t("templates.saveHint")}

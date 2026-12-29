@@ -314,7 +314,7 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "notifications", block: "tasks", label: "settings.notifyTestRow", description: "settings.notifyTestDescription",
   },
   choice("summaryTime", SUMMARY_TIMES, (v, t) => (v === "off" ? t("settings.notificationsOff") : v), {
-    section: "notifications", block: "summary", label: "settings.summaryTime", description: "settings.summaryTimeDescription",
+    section: "notifications", block: "summary", label: "settings.summaryTime", description: "settings.summaryTimeDescription", disabledWhen: notificationsOff,
   }, "select"),
   { id: "webhook", kind: "panel", manualSave: true, section: "webhook", label: "webhook.title", description: "webhook.description" },
 

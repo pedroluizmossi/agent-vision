@@ -111,6 +111,8 @@ function Loaded({ project, state }: { project: Project; state: ContinuousState }
                 onCheckedChange={(on) => {
                   const all = draft.days.length === 0 ? DAYS : draft.days;
                   const next = toggle(all, day, on === true).sort((a, b) => a - b);
+                  // Lista vazia vale todo dia: o último marcado não sai.
+                  if (!next.length) return;
                   set({ days: next.length === DAYS.length ? [] : next });
                 }}>
                 <CheckboxIndicator><CheckIcon aria-hidden="true" /></CheckboxIndicator>

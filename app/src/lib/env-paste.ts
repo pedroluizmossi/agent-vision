@@ -1,7 +1,7 @@
 /**
  * Lista de variáveis de ambiente colada (o campo "Environment variables" do IntelliJ ou um `.env`):
  * pares `NOME=valor` separados por `;` ou por quebra de linha, com `export ` opcional e espaços em
- * volta ignorados.
+ * volta ignorados. As aspas em volta do valor inteiro saem, como no `env_file` do daemon.
  *
  * Com quebra de linha, só ela separa e `;` fica no valor. Numa linha só, `;` separa apenas quando o que
  * vem depois é um nome em MAIÚSCULAS seguido de `=`, para não partir valores como
@@ -35,7 +35,8 @@ export function parseEnvList(text: string): ParsedEnvList {
       invalid.push(name || entry);
       continue;
     }
-    values.set(name, entry.slice(eq + 1).trim());
+    const value = entry.slice(eq + 1).trim();
+    values.set(name, /^(["'])([\s\S]*)\1$/.exec(value)?.[2] ?? value);
   }
   return { vars: [...values], invalid };
 }

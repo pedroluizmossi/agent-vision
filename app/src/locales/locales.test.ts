@@ -8,6 +8,7 @@ import * as projects from "./projects";
 import * as task from "./task";
 import * as botLinks from "./bot-links";
 import * as bots from "./bots";
+import official from "@/bindings/providers.json";
 import { BOT_TEMPLATES } from "@/lib/bots";
 
 const files = { vault, workflows, foundation, home, projects, task, botLinks, bots };
@@ -83,6 +84,14 @@ test("toda chave de texto escrita no código existe em inglês e em português",
       .flatMap((match) => [match[1], match[2]])
       .filter((key) => key && !known.every((keys) => keys.has(key)))
       .map((key) => `${file}: ${key}`),
+  );
+  expect(missing).toEqual([]);
+});
+
+// Os rótulos montados com o valor do daemon não passam pelo teste acima.
+test("toda capacidade de um provedor tem rótulo em inglês e em português", () => {
+  const missing = [...new Set(official.flatMap((provider) => provider.capabilities))].flatMap((capability) =>
+    (["en", "pt"] as const).filter((language) => !(`integrations.capability.${capability}` in projects[language])).map((language) => `${language}: ${capability}`),
   );
   expect(missing).toEqual([]);
 });

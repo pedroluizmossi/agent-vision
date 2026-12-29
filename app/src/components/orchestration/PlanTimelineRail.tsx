@@ -44,11 +44,17 @@ export function describeTimelineEntry(
     });
   }
   if (entry.detail) {
+    // Nas etapas e na troca de perfil o valor é um id: vale o nome, se o plano ainda o tem.
+    const id = entry.detail.value;
+    const value = entry.detail.action === "run_stage" || entry.detail.action === "skip_stage"
+      ? plan.finish_runs?.find((run) => run.stage_id === id)?.label
+      : entry.detail.action === "profile" ? (plan.profile?.id === id ? plan.profile?.name : null)
+      : typeof id === "number" ? money(id) : id;
     const target = tasks.find((i) => i.execution_id === entry.detail!.target);
     return [
       t(`plan.log.${entry.detail.action}`),
       target?.title,
-      typeof entry.detail.value === "number" ? money(entry.detail.value) : entry.detail.value,
+      value,
       entry.detail.command,
       entry.detail.ok != null && t(entry.detail.ok ? "plan.passed" : "plan.invalid"),
     ]

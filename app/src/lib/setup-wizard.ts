@@ -2,6 +2,7 @@
 // assistente é preferência de interface (`av.setup` no localStorage); o resto vem do daemon.
 import { useSyncExternalStore } from "react";
 import type { AccountLogin, AgentInfo, AgentKind, AgentLogin } from "@/api";
+import { isWindowsPath } from "@/lib/paths";
 
 export const SETUP_STEPS = ["preferences", "agents", "project", "defaults", "links", "task"] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
@@ -153,10 +154,13 @@ export const LOGIN_COMMANDS: Record<AgentKind, string> = {
   agy: "agy login",
 };
 
-/** O login de uma conta do Claude Code que não é a do daemon vai com a pasta dela (`CLAUDE_CONFIG_DIR`). */
+/** O login de uma conta do Claude Code que não é a do daemon vai com a pasta dela (`CLAUDE_CONFIG_DIR`); no Windows, para o PowerShell. */
 export function loginCommand(kind: AgentKind, accountPath?: string | null): string {
   const command = LOGIN_COMMANDS[kind];
-  return kind === "claude_code" && accountPath ? `CLAUDE_CONFIG_DIR=${accountPath} ${command}` : command;
+  if (kind !== "claude_code" || !accountPath) return command;
+  if (isWindowsPath(accountPath)) return `$env:CLAUDE_CONFIG_DIR='${accountPath.replace(/'/g, "''")}'; ${command}`;
+  const dir = /^[\w@%+=:,./-]+$/.test(accountPath) ? accountPath : `'${accountPath.replace(/'/g, `'\\''`)}'`;
+  return `CLAUDE_CONFIG_DIR=${dir} ${command}`;
 }
 
 export const INSTALL_DOCS_URL = `${DOCS_URL}/comecar/instalacao.md#clis-dos-agents`;

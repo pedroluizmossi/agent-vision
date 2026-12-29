@@ -696,3 +696,30 @@ test("a barra abre os comandos em grupos, com a descrição, e o escolhido vira 
   expect(screen.getAllByText("/pdf", { selector: "span" })).toHaveLength(1);
   expect(screen.queryByText("Skills")).toBeNull();
 });
+
+test("repetir a última mensagem usa o modelo escolhido, que só sai das opções quando o envio dá certo", async () => {
+  vi.spyOn(api, "models").mockResolvedValue([
+    { id: "sonnet", name: "Sonnet", description: null, provider: null, default: true, efforts: [], default_effort: null },
+    { id: "opus", name: "Opus", description: null, provider: null, default: false, efforts: [], default_effort: null },
+  ]);
+  const failed: Task = { ...base, status: "failed", summary: "erro da API" };
+  setup(failed);
+  renderTask(failed);
+  fireEvent.click(await screen.findByRole("button", { name: /^Modelo e esforço/ }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: "Opus" }));
+  const changed = () => screen.queryByRole("button", { name: "Modelo e esforço (alterados): Opus" });
+  await waitFor(() => expect(changed()).toBeTruthy());
+
+  const sent = vi.spyOn(api, "sendMessage").mockRejectedValueOnce(new Error("daemon ocupado")).mockResolvedValue(failed);
+  const retry = () => screen.getByRole("button", { name: "Repetir a última mensagem" }) as HTMLButtonElement;
+  fireEvent.click(retry());
+  expect(await screen.findByText("daemon ocupado")).toBeTruthy();
+  expect(sent).toHaveBeenLastCalledWith(failed.id, "liste os arquivos", { model: "opus" });
+  expect(changed()).toBeTruthy();
+
+  await waitFor(() => expect(retry().disabled).toBe(false));
+  fireEvent.click(retry());
+  await waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
+  expect(sent).toHaveBeenLastCalledWith(failed.id, "liste os arquivos", { model: "opus" });
+  await waitFor(() => expect(changed()).toBeNull());
+});

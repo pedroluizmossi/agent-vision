@@ -105,3 +105,15 @@ test("o trabalho contínuo mostra o que iniciaria e por quê, e a política só 
   fireEvent.click(button);
   await waitFor(() => expect(save).toHaveBeenCalledWith("p1", { ...policy, mode: "active", sources: ["local", "github"] }));
 });
+
+test("no trabalho contínuo, o último dia marcado não sai: lista vazia seria todo dia", async () => {
+  setup({ deliveries: [] }, { policy: { ...policy, days: [1] }, cap: 6, paused: false, clock: true, decisions: [], runs: [] });
+  const days = within(await screen.findByRole("group", { name: "Dias" }));
+  const marked = () => days.getAllByRole("checkbox").flatMap((box, day) => (box.getAttribute("aria-checked") === "true" ? [day] : []));
+  expect(marked()).toEqual([1]);
+  fireEvent.click(days.getAllByRole("checkbox")[1]!);
+  expect(marked()).toEqual([1]);
+  fireEvent.click(days.getAllByRole("checkbox")[3]!);
+  fireEvent.click(days.getAllByRole("checkbox")[1]!);
+  expect(marked()).toEqual([3]);
+});

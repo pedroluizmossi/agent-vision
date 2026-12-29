@@ -89,7 +89,7 @@ export interface ActionDef {
 }
 
 const catalog = new Map<string, ActionDef>();
-type Handler = { run: ActionHandler; enabled?: (ctx: ActionContext) => boolean; visible?: (ctx: ActionContext) => boolean };
+type Handler = { run: ActionHandler; enabled?: (ctx: ActionContext) => boolean; visible?: (ctx: ActionContext) => boolean; mine?: () => boolean };
 const handlers = new Map<string, Handler[]>();
 const listeners = new Set<() => void>();
 let version = 0;
@@ -152,12 +152,13 @@ export function useResolvedAction(id: string, target: ActionTarget, surface: "bu
 
 /**
  * Trata a ação enquanto o componente está montado. O último a montar tem a vez (o editor em foco
- * pode assumir `editor.save`, por exemplo).
+ * pode assumir `editor.save`, por exemplo), a não ser que outro diga em `mine` que é a dele: a conversa do lado que
+ * tem o foco, com a tela dividida.
  */
 export function useActionHandler(id: string | null, run: ActionHandler, enabled?: (ctx: ActionContext) => boolean,
-  visible?: (ctx: ActionContext) => boolean) {
-  const latest = useRef({ run, enabled, visible });
-  latest.current = { run, enabled, visible };
+  visible?: (ctx: ActionContext) => boolean, mine?: () => boolean) {
+  const latest = useRef({ run, enabled, visible, mine });
+  latest.current = { run, enabled, visible, mine };
   const hasEnabled = !!enabled;
   const hasVisible = !!visible;
   useEffect(() => {
@@ -166,6 +167,7 @@ export function useActionHandler(id: string | null, run: ActionHandler, enabled?
       run: (ctx: ActionContext) => latest.current.run(ctx),
       enabled: hasEnabled ? (ctx: ActionContext) => latest.current.enabled?.(ctx) ?? true : undefined,
       visible: hasVisible ? (ctx: ActionContext) => latest.current.visible?.(ctx) ?? true : undefined,
+      mine: () => latest.current.mine?.() ?? false,
     };
     const stack = handlers.get(id) ?? [];
     handlers.set(id, [...stack, entry]);
@@ -218,7 +220,8 @@ function evaluate(def: ActionDef, ctx: ActionContext) {
   if (ctx.surface === "palette" && def.palette === false) return;
   if (def.contextual && ctx.payload == null) return;
   if (def.visible && !def.visible(ctx)) return;
-  const handler: Handler | undefined = def.forTarget?.(ctx.payload) ?? handlers.get(def.id)?.at(-1);
+  const stack = handlers.get(def.id);
+  const handler: Handler | undefined = def.forTarget?.(ctx.payload) ?? stack?.findLast((entry) => entry.mine?.()) ?? stack?.at(-1);
   // Quem trata também pode esconder: só ele sabe, por exemplo, se há com o que comparar.
   if (handler?.visible && !handler.visible(ctx)) return;
   const run = handler?.run ?? def.run;

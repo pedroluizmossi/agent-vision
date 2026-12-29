@@ -48,12 +48,12 @@ const REPLAY_MAX = 256 * 1024;
 const ANSI = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
 const CONTROL = /[\x00-\x08\x0b-\x1f\x7f]/g;
 // Reserva sem perfil: o nível no começo da linha, com ou sem contador de milissegundos e thread antes.
-const LEVEL = /^\s*(?:\d+\s+)?(?:\[[^\]]*\]\s+)?\[?(ERROR|FATAL|SEVERE|WARN(?:ING)?|INFO|NOTICE|DEBUG|TRACE)\]?(?=[\s:|-]|$)[\s:|-]*/;
+const LEVEL = /^\s*(?:\d+\s+)?(?:\[[^\]]*\]\s+)?\[?(ERROR|FATAL|CRITICAL|SEVERE|WARN(?:ING)?|INFO|NOTICE|DEBUG|TRACE)\]?(?=[\s:|-]|$)[\s:|-]*/;
 // Sem nível próprio: stack trace, causa e a linha da exceção pertencem à entrada anterior.
 const CONTINUATION = /^(?:\s+\S|Caused by:|Suppressed:|Exception in thread |(?:[a-z_$][\w$]*\.)+[A-Z][\w$]*(?::\s|:?$))/;
 
 const SEVERITY: Record<string, TailLevel> = {
-  FATAL: "error", ERROR: "error", SEVERE: "error", WARN: "warn", WARNING: "warn", INFO: "info", NOTICE: "info",
+  FATAL: "error", CRITICAL: "error", ERROR: "error", SEVERE: "error", WARN: "warn", WARNING: "warn", INFO: "info", NOTICE: "info",
   DEBUG: "debug", TRACE: "debug", CONFIG: "debug", FINE: "debug", FINER: "debug", FINEST: "debug",
 };
 

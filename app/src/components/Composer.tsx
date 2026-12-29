@@ -381,7 +381,8 @@ export function Composer({
           <div>
             <Button
               className="text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 text-xs shadow-none"
-              onClick={() => void deliver(lastRequest.text, lastRequest.attachments, {}, () => {})} disabled={sending}
+              onClick={() => void deliver(lastRequest.text, lastRequest.attachments, changedOptions(turnBase, options), () => {})
+                .then((sent) => { if (sent) setOptions(NO_OPTIONS); })} disabled={sending}
             >
               <RotateCcwIcon aria-hidden className="size-3.5" /> {t("task.composer.retry")}
             </Button>

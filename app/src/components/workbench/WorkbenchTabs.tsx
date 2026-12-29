@@ -122,7 +122,7 @@ function resolveTabMeta(
     const Icon = isChat ? MessageSquareIcon : ListTodoIcon;
     return {
       label,
-      tooltip: task ? `${label} · ${t(`status.${task.status}`)}` : label,
+      tooltip: task ? `${label} · ${t(`task.status.${task.status}`)}` : label,
       Icon,
       status: task?.status,
     };

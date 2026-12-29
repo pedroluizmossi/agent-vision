@@ -18,6 +18,8 @@ test("sem formato conhecido, vale o nível no começo da linha", () => {
     level: "warn", label: "WARN", logger: "", message: "e.Issue  - WARNING: sem documentação",
   });
   expect(parseLine("[ERROR] build falhou")).toMatchObject({ level: "error", message: "build falhou" });
+  expect(parseLine("CRITICAL caiu")).toMatchObject({ level: "error", message: "caiu" });
+  expect(parseLine("CRITICAL: caiu", [/^(?<level>[A-Z]+):\s+(?<message>.*)$/])).toMatchObject({ level: "error", message: "caiu" });
   expect(parseLine("rules.sd.json")).toBeNull();
   expect(parseLine("INFORMATION schema")).toBeNull();
 });

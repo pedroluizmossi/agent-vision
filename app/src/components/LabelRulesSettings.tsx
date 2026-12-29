@@ -22,8 +22,9 @@ export function LabelRulesSettings() {
   const [draft, setDraft] = useState<LabelRule[] | null>(null);
   const [status, setStatus] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   useEffect(() => {
-    if (saved.data && draft === null) setDraft(saved.data);
-  }, [saved.data, draft]);
+    // Relendo, o que está no cache pode ser de antes de um import: o rascunho parte do que chegar.
+    if (saved.data && !saved.isFetching && draft === null) setDraft(saved.data);
+  }, [saved.data, saved.isFetching, draft]);
 
   if (saved.isError) return <p role="alert" className="text-failed text-sm">{t("labelRules.loadError")}</p>;
   if (!draft) return null;

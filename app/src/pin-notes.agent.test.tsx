@@ -4,6 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
+import { TaskNotes } from "@/components/TaskNotes";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
@@ -74,4 +75,42 @@ test("fixar sobe a tarefa na lateral e as anotações são salvas no daemon", as
   fireEvent.blur(screen.getByRole("textbox", { name: "Anotações" }));
   await waitFor(() => expect(annotate).toHaveBeenLastCalledWith(older.id, { notes: "falta revisar o CSS" }));
   expect(await screen.findByText("Salvo.")).toBeTruthy();
+});
+
+/** Só o campo de anotações, para desmontar como um atalho que troca de conversa. */
+function renderNotes(annotate = vi.spyOn(api, "annotateTask").mockResolvedValue({ ...older, notes: "falta o CSS" })) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(<QueryClientProvider client={client}><TaskNotes task={{ ...older, notes: "antes" }} /></QueryClientProvider>);
+  const field = screen.getByRole<HTMLTextAreaElement>("textbox");
+  return { annotate, field, unmount: view.unmount };
+}
+
+test("a anotação em edição é salva quando a conversa sai da tela sem tirar o foco do campo", async () => {
+  const { annotate, field, unmount } = renderNotes();
+  field.focus();
+  fireEvent.input(field, { target: { value: "falta o CSS" } });
+  unmount();
+  await waitFor(() => expect(annotate).toHaveBeenCalledWith(older.id, { notes: "falta o CSS" }));
+});
+
+test("sair do campo e da conversa em seguida salva a anotação uma vez só; sem edição, nenhuma", async () => {
+  const { annotate, field, unmount } = renderNotes();
+  fireEvent.input(field, { target: { value: "falta o CSS" } });
+  fireEvent.blur(field);
+  unmount();
+  await waitFor(() => expect(annotate).toHaveBeenCalled());
+  renderNotes(annotate).unmount();
+  await new Promise((done) => setTimeout(done, 20));
+  expect(annotate).toHaveBeenCalledTimes(1);
+});
+
+test("a anotação que falhou ao salvar é enviada de novo", async () => {
+  const { annotate, field } = renderNotes(vi.spyOn(api, "annotateTask").mockRejectedValueOnce(new Error("fora do ar")).mockResolvedValue(older));
+  fireEvent.input(field, { target: { value: "falta o CSS" } });
+  fireEvent.blur(field);
+  await waitFor(() => expect(annotate).toHaveBeenCalledTimes(1));
+  await waitFor(() => {
+    fireEvent.blur(field);
+    expect(annotate).toHaveBeenCalledTimes(2);
+  });
 });

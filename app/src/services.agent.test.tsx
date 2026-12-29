@@ -1,12 +1,14 @@
 import { resolveAction } from "@/lib/actions";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { RouterContextProvider, RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ApiError, api, type Service, type SystemInfo } from "@/api";
+import { ApiError, api, type Service, type ServiceInput, type SystemInfo } from "@/api";
 import { createAppRouter } from "@/router";
 import { serviceInput } from "@/components/ServiceDialog";
+import { ServiceProposal } from "@/components/ServiceProposal";
+import i18n from "@/lib/i18n";
 import { useDaemonSync } from "@/lib/daemon";
 import {
   SERVICES_KEY, serviceControls, useCreateService, useDeleteService, useServiceAction, useServices,
@@ -1006,4 +1008,50 @@ test("sem serviços, as sugestões começam num projeto, não na pasta que guard
   await panel();
   await waitFor(() => expect(api.serviceSuggestions).toHaveBeenCalledWith("site"));
   expect(api.serviceSuggestions).not.toHaveBeenCalledWith("tudo");
+});
+
+test("a falha de um serviço aparece mesmo quando outro foi iniciado em seguida", async () => {
+  vi.spyOn(api, "services").mockResolvedValue([service({}), service({ id: "s2", name: "Web" })]);
+  let fail: (e: Error) => void = () => {};
+  const start = vi.spyOn(api, "startService").mockImplementation((id) =>
+    id === "s1" ? new Promise((_, reject) => { fail = reject; }) : Promise.resolve(service({ id: "s2", name: "Web", status: "running", pid: 9 })));
+  renderApp();
+  const win = await panel();
+  fireEvent.click(await win.findByRole("button", { name: "Rodar API" }));
+  fireEvent.click(win.getByRole("button", { name: "Rodar Web" }));
+  await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+  await act(async () => fail(new ApiError("porta em uso", 400)));
+  fireEvent.click(win.getByRole("button", { name: /^API/ }));
+  expect((await win.findByRole("alert")).textContent).toContain("porta em uso");
+});
+
+test("o serviço proposto só fica Cadastrado quando o que o agent propôs está salvo", async () => {
+  await i18n.changeLanguage("pt-BR");
+  const saved = service({ command: "pnpm start", env: { NODE_ENV: "dev" }, vault_env: { TOKEN: "api/token" }, health_url: "http://localhost:3000/ok" });
+  vi.spyOn(api, "services").mockResolvedValue([saved]);
+  const base = { name: "API", command: "pnpm start", cwd: "api", env: {} };
+  const router = createAppRouter(createMemoryHistory());
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const show = (draft: Partial<ServiceInput>) => (
+    <QueryClientProvider client={client}>
+      <RouterContextProvider router={router}>
+        <ServiceProposal cwd={project.path} proposal={{ service: { ...base, ...draft }, existing: true, notes: null }} />
+      </RouterContextProvider>
+    </QueryClientProvider>
+  );
+  const view = render(show({}));
+  expect(await screen.findByText("Cadastrado")).toBeTruthy();
+  // O valor é do usuário (ou do cofre): basta a variável existir.
+  view.rerender(show({ env: { NODE_ENV: "prod", TOKEN: "troque" }, health_url: "http://localhost:3000/ok" }));
+  expect(screen.getByText("Cadastrado")).toBeTruthy();
+  for (const change of [
+    { env: { PORT: "4000" } },
+    { env_file: ".env.local" },
+    { health_url: "http://localhost:4000/ok" },
+    { prepare: { command: "pnpm build", cwd: "", every_start: true } },
+  ]) {
+    view.rerender(show(change));
+    expect(screen.queryByText("Cadastrado"), JSON.stringify(change)).toBeNull();
+    expect(screen.getByRole("button", { name: "Revisar a mudança" })).toBeTruthy();
+  }
 });

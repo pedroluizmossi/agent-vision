@@ -5,7 +5,7 @@ import { isWindowsPath, pathDepth, relativeTo, trimPath } from "./paths";
 
 /**
  * O que um bloco de ferramentas fez, em palavras ("Rodou 2 comandos, editou 1 arquivo"), e o que um turno mudou
- * nos arquivos. Os nomes vêm das três CLIs (Claude Code, Codex, Oh My Pi); nome desconhecido conta como ferramenta.
+ * nos arquivos. Os nomes vêm das CLIs (Claude Code, Codex, Oh My Pi, Antigravity); nome desconhecido conta como ferramenta.
  */
 
 export type WorkKind = "command" | "edit" | "read" | "search" | "web" | "thinking" | "other";
@@ -17,6 +17,8 @@ const KINDS: Record<string, WorkKind> = {
   local_shell: "command",
   exec_command: "command",
   bash: "command",
+  PowerShell: "command",
+  run_command: "command",
   Edit: "edit",
   MultiEdit: "edit",
   Write: "edit",
@@ -25,9 +27,11 @@ const KINDS: Record<string, WorkKind> = {
   apply_patch: "edit",
   edit: "edit",
   write: "edit",
+  write_file: "edit",
   Read: "read",
   NotebookRead: "read",
   read: "read",
+  read_file: "read",
   Glob: "search",
   Grep: "search",
   LS: "search",
@@ -67,12 +71,12 @@ export function workCounts(calls: WorkCall[]): { kind: WorkKind; count: number }
   });
 }
 
-/** Os caminhos que a entrada de uma ferramenta de arquivo cita (`file_path`, `path`, ou a lista do Codex). */
+/** Os caminhos que a entrada de uma ferramenta de arquivo cita (`file_path`, `path`, o `Path` do Antigravity ou a lista do Codex). */
 export function inputFiles(input: unknown): string[] {
   const one = (value: unknown): string[] => {
     if (!value || typeof value !== "object") return [];
     const record = value as Record<string, unknown>;
-    for (const key of ["file_path", "path", "notebook_path"]) {
+    for (const key of ["file_path", "path", "Path", "notebook_path"]) {
       if (typeof record[key] === "string" && record[key]) return [record[key] as string];
     }
     return Array.isArray(record.changes) ? record.changes.flatMap(one) : [];
@@ -107,7 +111,8 @@ export function sumFileChangeLines(changes: FileChange[]) {
   };
 }
 
-const lines = (text: unknown) => (typeof text === "string" && text !== "" ? text.split("\n").length : 0);
+/** Como o git conta: a quebra no fim do arquivo não abre outra linha. */
+const lines = (text: unknown) => (typeof text === "string" && text !== "" ? text.replace(/\n$/, "").split("\n").length : 0);
 
 /**
  * O que as chamadas de edição bem-sucedidas mudaram, por arquivo. As linhas são contadas pela entrada (o diff do

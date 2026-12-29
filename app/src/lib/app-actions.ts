@@ -379,6 +379,7 @@ export const APP_ACTIONS: ActionDef[] = [
     category: "help",
     keywords: ["ajuda", "help", "code-index", "pergunta", "question"],
     keys: ["alt+3"],
+    allowIn: ["input", "editor", "terminal"],
     run: () => toolWindows.toggle("help", { focus: true }),
   },
   {

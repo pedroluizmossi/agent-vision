@@ -89,6 +89,8 @@ function Frame({ id, floating = false, maximized = false, children }: {
     // Esc no terminal, no editor, em menus e diálogos é deles.
     const target = event.target as Element;
     if (target.closest(".xterm, .monaco-editor, [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']")) return;
+    // No campo de uma conversa trabalhando, o Esc para o turno (`conversation.stop`).
+    if (target.closest("[data-conversation-stop]")) return;
     event.preventDefault();
     if (floating) toolWindows.hide(id);
     else document.querySelector<HTMLElement>("[data-workbench-main]")?.focus();

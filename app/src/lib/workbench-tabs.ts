@@ -347,13 +347,13 @@ export const workbenchTabs = {
     return true;
   },
 
-  /** Devolve a aba seguinte ou anterior em relação à ativa (dando a volta). */
+  /** Devolve a aba seguinte ou anterior em relação à ativa (dando a volta); sem aba ativa, a primeira ou a última. */
   step(delta: 1 | -1): WorkbenchTab | null {
     const s = current();
-    if (s.tabs.length <= 1) return null;
     const index = s.tabs.findIndex((t) => t.key === s.activeKey);
-    const base = index === -1 ? 0 : index;
-    const nextIndex = (base + delta + s.tabs.length) % s.tabs.length;
+    if (index === -1) return s.tabs.at(delta === 1 ? 0 : -1) ?? null;
+    if (s.tabs.length <= 1) return null;
+    const nextIndex = (index + delta + s.tabs.length) % s.tabs.length;
     return s.tabs[nextIndex] ?? null;
   },
 

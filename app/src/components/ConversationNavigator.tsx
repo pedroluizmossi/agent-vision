@@ -34,6 +34,8 @@ function useReadingMessage(viewport: HTMLElement | null, last: string | undefine
   return [message, setMessage] as const;
 }
 
+const inSplit = (el: Element | null) => !!el?.closest("[data-workbench-split]");
+
 export function ConversationNavigator({ task, tree, messages, running, viewport, newFrom, notice, onDismissNotice, onSubtask }: {
   task: Task;
   tree: readonly Task[];
@@ -110,13 +112,15 @@ export function ConversationNavigator({ task, tree, messages, running, viewport,
     openEntry(next);
   };
   const ready = () => !!viewport;
+  // Com a tela dividida há duas conversas montadas: vale a do lado que tem o foco.
+  const mine = () => !!viewport && inSplit(viewport) === inSplit(document.activeElement);
   useActionHandler("conversation.find", () => {
     if (!find) before.current = document.activeElement;
     setFind((was) => ({ query: was?.query ?? "", focus: (was?.focus ?? 0) + 1 }));
-  }, ready);
-  useActionHandler("conversation.previous", () => jump(-1), () => requests.length > 0);
-  useActionHandler("conversation.next", () => jump(1), () => requests.length > 0);
-  useActionHandler("conversation.pending", nextPending, () => pending.length > 0);
+  }, ready, undefined, mine);
+  useActionHandler("conversation.previous", () => jump(-1), () => requests.length > 0, undefined, mine);
+  useActionHandler("conversation.next", () => jump(1), () => requests.length > 0, undefined, mine);
+  useActionHandler("conversation.pending", nextPending, () => pending.length > 0, undefined, mine);
 
   // A pergunta em aberto vale sempre; a falha, só quando faz parte do que é novo.
   const newEntry = entryOf(entries, newFrom?.id);

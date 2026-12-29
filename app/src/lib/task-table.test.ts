@@ -30,6 +30,7 @@ test("filtra por texto e período", async () => {
     t("def", { prompt: "outra", role: "revisor", created_at: new Date(2026, 10, 20).toISOString() }),
   ];
   expect(filterTasks(tasks, "login", "all", now).map((x) => x.id)).toEqual(["abc"]);
+  expect(filterTasks([t("x1", { prompt: "veja isso", title: "Trocar o banco" })], "BANCO", "all", now)).toHaveLength(1);
   expect(filterTasks(tasks, "revisor", "week", now).map((x) => x.id)).toEqual(["def"]);
   expect(filterTasks(tasks, "", "today", now).map((x) => x.id)).toEqual(["abc"]);
   expect(filterTasks(tasks, "de", "all", now).map((x) => x.id)).toEqual(["def"]);

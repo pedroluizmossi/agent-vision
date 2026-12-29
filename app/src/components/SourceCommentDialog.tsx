@@ -1,5 +1,5 @@
 import { panelsAsText } from "@/lib/agent-panel-text";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
@@ -52,7 +52,11 @@ export function SourceCommentDialog({ task, controller }: { task: Task; controll
   const [preview, setPreview] = useState(false);
   const [sending, setSending] = useState(false);
   const source = task.source!;
+  // O estado só desliga o botão no próximo quadro, e o Ctrl+Enter não passa por ele.
+  const busy = useRef(false);
   const send = async () => {
+    if (busy.current || !body.trim()) return;
+    busy.current = true;
     setSending(true);
     setError(null);
     try {
@@ -62,6 +66,7 @@ export function SourceCommentDialog({ task, controller }: { task: Task; controll
     } catch (e) {
       setError(e instanceof Error ? e.message : "");
     } finally {
+      busy.current = false;
       setSending(false);
     }
   };

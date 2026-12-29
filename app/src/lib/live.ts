@@ -91,7 +91,7 @@ export function byStart<T extends { id: string; started_at: string | null }>(a: 
 
 export function toolAction(text: string) {
   const [name] = text.toLowerCase().split(/\s+/, 1);
-  if (/^(bash|shell|exec|exec_command|command|terminal|powershell)$/.test(name)) {
+  if (/^(bash|shell|exec|exec_command|run_command|command|terminal|powershell)$/.test(name)) {
     if (/\b(?:vitest|pytest|jest|cargo test|(?:npm|pnpm|yarn) (?:run )?test)\b/i.test(text)) return "test";
     if (/\b(?:tsc|typecheck)\b/i.test(text)) return "types";
     if (/\b(?:cargo|npm|pnpm|yarn) (?:run )?build\b/i.test(text)) return "build";

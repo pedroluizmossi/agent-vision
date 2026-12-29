@@ -228,3 +228,45 @@ test("a exclusão de modelo pedida fora do diálogo também confirma", async () 
   fireEvent.click(sure.getByRole("button", { name: "Excluir" }));
   await waitFor(() => expect(remove).toHaveBeenCalledWith("tpl1"));
 });
+
+test("Enter no nome do modelo salva o modelo, sem delegar a tarefa", async () => {
+  setup([]);
+  const create = vi.spyOn(api, "createTemplate").mockResolvedValue(template);
+  const trigger = await screen.findByRole("button", { name: "Novo trabalho" });
+  await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
+  act(() => { runAction("tasks.delegate", { kind: "prefill", prompt: "rode os testes", cwd: project.path }); });
+  const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
+  await waitFor(() => expect(dialog.getByRole("button", { name: "Salvar como modelo" })).toHaveProperty("disabled", false));
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar como modelo" }));
+  const name = await screen.findByRole<HTMLInputElement>("textbox", { name: "Nome do modelo" });
+  // O campo está dentro do formulário do Delegar: sem segurar o Enter, o navegador envia a tarefa.
+  expect(name.form).toBeTruthy();
+  expect(fireEvent.keyDown(name, { key: "Enter" })).toBe(false);
+  expect(create).not.toHaveBeenCalled();
+  fireEvent.change(name, { target: { value: "Rodar testes" } });
+  // Confirmar a composição de um acento ou ideograma não salva.
+  fireEvent.keyDown(name, { key: "Enter", isComposing: true });
+  expect(create).not.toHaveBeenCalled();
+  act(() => {
+    expect(fireEvent.keyDown(name, { key: "Enter" })).toBe(false);
+    expect(fireEvent.keyDown(name, { key: "Enter" })).toBe(false);
+  });
+  await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: "Rodar testes", prompt: "rode os testes" })));
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Nome do modelo" })).toBeNull());
+  expect(create).toHaveBeenCalledTimes(1);
+});
+
+test("rodar um modelo com variáveis pela lista de modelos fecha a lista", async () => {
+  const router = setup([{ ...template, prompt: "revise {{arquivo}}" }]);
+  const run = vi.spyOn(api, "runTemplate").mockResolvedValue(started);
+  await screen.findByRole("button", { name: "Paleta de comandos" });
+  act(() => { runAction("tasks.templates"); });
+  const list = within(await screen.findByRole("dialog", { name: "Modelos de tarefa" }));
+  fireEvent.click(await list.findByRole("button", { name: /^Rodar/ }));
+  const vars = within(await screen.findByRole("dialog", { name: "Rodar “Rodar testes”" }));
+  fireEvent.change(vars.getByRole("textbox", { name: "arquivo" }), { target: { value: "src/a.ts" } });
+  fireEvent.click(vars.getByRole("button", { name: "Rodar" }));
+  await waitFor(() => expect(run).toHaveBeenCalled());
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${started.id}`));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Modelos de tarefa" })).toBeNull());
+});

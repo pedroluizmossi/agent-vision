@@ -1,9 +1,10 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createAgent } from "@ui-sdk/react/agent";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type Project, type Task, type TaskReview, type TaskWorktree } from "@/api";
+import { runAction } from "@/lib/actions";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
@@ -155,4 +156,31 @@ test("sem seleção, o atalho Ctrl+Shift+A usa a linha do cursor", async () => {
   const dialog = await screen.findByRole("dialog", { name: "Delegar tarefa" });
   const prompt = within(dialog).getByRole<HTMLTextAreaElement>("textbox", { name: "Instruções" });
   await waitFor(() => expect(prompt.value).toBe("Em `src/titulo.ts:L1`:\n\n```ts\nprimeira\n```\n\n"));
+});
+
+test("um pedido com texto próprio não leva o work item do rascunho; sem texto, mantém o rascunho e o vínculo", async () => {
+  const source = { provider: "github", id: "12", title: "Login quebra", url: "https://github.com/dono/app/issues/12" };
+  const block = "# Issue 12\ncorpo";
+  const draft = () => {
+    localStorage.setItem("av.delegateDraft", JSON.stringify(`${block}\n`));
+    localStorage.setItem("av.delegateDraftItem", JSON.stringify({ projectId: project.id, source, block }));
+  };
+  const submit = vi.spyOn(api, "submit").mockResolvedValue({ ...task, id: "nova", status: "queued" });
+  const delegate = async (prompt: string, expected: string) => {
+    draft();
+    renderApp();
+    await screen.findByText("conectado");
+    act(() => { runAction("tasks.delegate", { kind: "prefill", prompt, cwd: project.path }); });
+    const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
+    await waitFor(() => expect(dialog.getByRole<HTMLTextAreaElement>("textbox", { name: "Instruções" }).value).toBe(expected));
+    await waitFor(() => expect(dialog.getByRole("button", { name: "Delegar" })).toHaveProperty("disabled", false));
+    fireEvent.click(dialog.getByRole("button", { name: "Delegar" }));
+    await waitFor(() => expect(submit).toHaveBeenCalled());
+    const [spec] = submit.mock.lastCall!;
+    submit.mockClear();
+    cleanup();
+    return spec;
+  };
+  expect((await delegate("explique src/a.ts", "explique src/a.ts")).source ?? null).toBeNull();
+  expect((await delegate("", `${block}\n`)).source).toEqual(source);
 });

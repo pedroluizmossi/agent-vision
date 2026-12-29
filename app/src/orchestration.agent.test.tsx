@@ -1,8 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { RouterContextProvider, RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type PlanState, type PlannedWorkItem, type Project } from "@/api";
+import { PlanPanel } from "@/components/PlanPanel";
+import { PlanInspector } from "@/components/orchestration/PlanInspector";
+import i18n from "@/lib/i18n";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults } from "@/test/fixtures";
 
@@ -217,4 +221,36 @@ test("se a leitura seguinte falha, o plano continua na tela com o aviso", async 
   await act(() => client.invalidateQueries({ queryKey: ["planned-work", "plan"] }));
   expect((await section.findByRole("alert")).textContent).toContain("pode estar desatualizado");
   expect(section.getByRole("heading", { name: lead.title })).toBeTruthy();
+});
+
+test.each([
+  ["no painel da conversa", <PlanPanel id="t-lead" />],
+  ["no inspetor da central", <PlanInspector planId="t-lead" plan={plan} selectedId="__lead__" onSelect={() => {}} />],
+])("retomar o plano %s não apaga a orientação que está sendo escrita; enviar apaga", async (_, view) => {
+  await i18n.changeLanguage("pt-BR");
+  const running: PlanState = { ...plan, version: "4", next: "work", decisions: [], policy: { paused: false, check: null } };
+  const command = vi.spyOn(api, "planCommand").mockImplementation(async () => {
+    vi.mocked(api.planState).mockResolvedValue(running);
+    return running;
+  });
+  vi.spyOn(api, "orchestrationProfiles").mockResolvedValue([]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory());
+  const wrap = (node: ReactNode) => (
+    <QueryClientProvider client={client}><RouterContextProvider router={router}>{node}</RouterContextProvider></QueryClientProvider>
+  );
+  const page = render(wrap(view));
+  if (!screen.queryByRole("textbox")) fireEvent.click((await screen.findAllByRole("button"))[0]!);
+  const field = await screen.findByRole<HTMLInputElement>("textbox");
+  fireEvent.input(field, { target: { value: "troque o banco" } });
+  fireEvent.click(screen.getByRole("button", { name: "Retomar plano" }));
+  await waitFor(() => expect(command).toHaveBeenCalledWith("t-lead", expect.objectContaining({ action: "resume" })));
+  // A central entrega o plano novo ao inspetor por propriedade; o painel lê do cache.
+  if (view.type === PlanInspector) page.rerender(wrap(<PlanInspector planId="t-lead" plan={running} selectedId="__lead__" onSelect={() => {}} />));
+  const send = await screen.findByRole("button", { name: "Redirecionar" });
+  await waitFor(() => expect(send).toHaveProperty("disabled", false));
+  expect(field.value).toBe("troque o banco");
+  fireEvent.click(send);
+  await waitFor(() => expect(command).toHaveBeenLastCalledWith("t-lead", expect.objectContaining({ action: "redirect", value: "troque o banco" })));
+  await waitFor(() => expect(field.value).toBe(""));
 });

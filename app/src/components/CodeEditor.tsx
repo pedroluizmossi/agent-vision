@@ -231,7 +231,7 @@ export function CodeEditor({ uri, label, value, ask, goto, markers, onChange, re
       onChange={(next) => onChange?.(next ?? "")}
       onMount={(instance) => {
         editor.current = instance;
-        if (!onChange) syncModel(instance, latest.current);
+        syncModel(instance, latest.current);
         addAskAction(instance, asking);
         setMounted(instance);
       }}

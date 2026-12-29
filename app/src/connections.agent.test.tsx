@@ -5,6 +5,9 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type CliLinks, type Connection, type ConnectionCandidate, type Preset, type Skill, type SkillCandidate } from "@/api";
 import { runAction } from "@/lib/actions";
+import { ConnectionDialog } from "@/components/settings/ConnectionDialog";
+import { SkillDialog } from "@/components/settings/SkillsPanel";
+import i18n from "@/lib/i18n";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults } from "@/test/fixtures";
 
@@ -413,4 +416,61 @@ test("cada conta do Claude Code aparece à parte e liga na própria conta", asyn
   await waitFor(() => expect(link).toHaveBeenCalledWith("claude_code", true, "claude-work"));
   expect(await second.findByRole("button", { name: "Desligar Claude Code (claude-work)" })).toBeTruthy();
   expect(first.getByRole("button", { name: "Desligar Claude Code (claude)" })).toBeTruthy();
+});
+
+test("ferramenta que o servidor não tem mais não conta: liberar uma não libera todas", async () => {
+  setupDaemon();
+  await i18n.changeLanguage("pt-BR");
+  vi.spyOn(api, "testConnection").mockResolvedValue({
+    ok: true,
+    tools: [
+      { name: "ler", read_only_hint: true, read_only: true, offered: false },
+      { name: "apagar", read_only_hint: false, read_only: false, offered: false },
+    ],
+  });
+  const update = vi.spyOn(api, "updateConnection").mockResolvedValue(docs);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><ConnectionDialog open onClose={() => {}} editing={{ ...docs, tools: ["antiga"] }} /></QueryClientProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Testar" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Oferecer: ler" }));
+  expect(screen.getByRole("checkbox", { name: "Oferecer: apagar" }).getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+  await waitFor(() => expect(update).toHaveBeenCalled());
+  expect(update.mock.calls[0]).toEqual([docs.name, expect.objectContaining({ tools: ["ler"] })]);
+});
+
+test("arquivo de skill que não abre fica desligado e não entra no salvar", async () => {
+  await i18n.changeLanguage("pt-BR");
+  const skill: Skill = { ...revisar, files: ["logo.png"] };
+  vi.spyOn(api, "skill").mockResolvedValue({ skill, content: "---\nname: revisar\ndescription: Revisa.\n---\ncorpo" });
+  vi.spyOn(api, "skillFile").mockRejectedValue(new Error("logo.png não é um arquivo de texto"));
+  const saveFile = vi.spyOn(api, "saveSkillFile").mockResolvedValue();
+  const update = vi.spyOn(api, "updateSkill").mockResolvedValue(skill);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><SkillDialog open name="revisar" onClose={() => {}} /></QueryClientProvider>);
+  const content = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "SKILL.md" });
+  await waitFor(() => expect(content.value).toContain("corpo"));
+  fireEvent.input(content, { target: { value: `${content.value} novo` } });
+
+  fireEvent.click(screen.getByRole("combobox", { name: "Arquivo" }));
+  fireEvent.click(await screen.findByRole("option", { name: "logo.png" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("não é um arquivo de texto");
+  const file = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "logo.png" });
+  expect(file.disabled).toBe(true);
+  fireEvent.input(file, { target: { value: "por engano" } });
+  fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+  await waitFor(() => expect(update).toHaveBeenCalled());
+  expect(saveFile).not.toHaveBeenCalled();
+});
+
+test("SKILL.md que não abre mostra o motivo e não deixa salvar por cima", async () => {
+  await i18n.changeLanguage("pt-BR");
+  vi.spyOn(api, "skill").mockRejectedValue(new Error("o SKILL.md passa do limite"));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><SkillDialog open name="revisar" onClose={() => {}} /></QueryClientProvider>);
+  expect((await screen.findByRole("alert")).textContent).toContain("passa do limite");
+  const content = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "SKILL.md" });
+  expect(content.disabled).toBe(true);
+  fireEvent.input(content, { target: { value: "por engano" } });
+  expect(screen.getByRole("button", { name: "Salvar" })).toHaveProperty("disabled", true);
 });

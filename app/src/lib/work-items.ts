@@ -3,7 +3,7 @@
 // com o daemon.
 import { useSyncExternalStore } from "react";
 import { isSettled, type IntegrationInfo, type IntegrationProvider, type Task, type TaskStatus, type WorkItem, type WorkItemRef } from "@/api";
-import { PROVIDER_ID, itemHome, parseItemLink, type ItemLink } from "./work-item-sources";
+import { PROVIDER_ID, itemHome, itemNumber, parseItemLink, type ItemLink } from "./work-item-sources";
 
 /** Um grupo da lista: a coluna do board ou, sem ela, o estado do item. */
 export interface WorkItemGroup {
@@ -125,8 +125,8 @@ export interface WorkItemPromptLabels {
   date: (iso: string) => string;
 }
 
-const relativeLine = (r: { id: string; title: string; kind: string | null; state: string | null }) =>
-  `${r.kind ? `${r.kind} ${r.id}` : `#${r.id}`}: ${r.title}${r.state ? ` (${r.state})` : ""}`;
+const relativeLine = (provider: IntegrationProvider, r: { id: string; title: string; kind: string | null; state: string | null }) =>
+  `${itemNumber(provider, r.id, r.kind)}: ${r.title}${r.state ? ` (${r.state})` : ""}`;
 
 /**
  * Instruções iniciais a partir do item: título, descrição, pai, filhos, os últimos comentários e o
@@ -135,9 +135,9 @@ const relativeLine = (r: { id: string; title: string; kind: string | null; state
 export function workItemPrompt(item: WorkItem, labels: WorkItemPromptLabels) {
   const parts: string[] = [item.title];
   if (item.body?.trim()) parts.push(item.body.trim());
-  if (item.parent) parts.push(`## ${labels.parent}\n\n${relativeLine(item.parent)}`);
+  if (item.parent) parts.push(`## ${labels.parent}\n\n${relativeLine(item.provider, item.parent)}`);
   if (item.children.length > 0) {
-    parts.push(`## ${labels.children}\n\n${item.children.map((c) => `- ${relativeLine(c)}`).join("\n")}`);
+    parts.push(`## ${labels.children}\n\n${item.children.map((c) => `- ${relativeLine(item.provider, c)}`).join("\n")}`);
   }
   if (item.comments.length > 0) {
     const comments = item.comments.map((c) => {
@@ -199,7 +199,7 @@ export function citedItems(prompt: string, linked: readonly WorkItemRef[], block
     const link = parseItemLink(url);
     if ((!link && !sourceLines.has(url)) || seen.has(key(url))) continue;
     seen.add(key(url));
-    out.push({ url, link, label: link ? `#${link.id}` : itemLabelFromUrl(url) });
+    out.push({ url, link, label: link ? itemNumber(link.provider, link.id) : itemLabelFromUrl(url) });
   }
   return out;
 }

@@ -1,5 +1,5 @@
 // As perguntas que o agent faz pelo `AskUserQuestion` (ADR 0030), com as opções e um campo para outra resposta.
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckIcon, MessageCircleQuestionIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -29,7 +29,7 @@ export function QuestionCard({ entry, questions, taskId, docked = false }: {
   entry: PermissionEntry;
   questions: Question[];
   taskId: string;
-  /** No lugar do campo da conversa: o foco vem para o cartão e Esc pula. */
+  /** No lugar do campo da conversa: o foco que estava nele vem para o cartão, e Esc pula. */
   docked?: boolean;
 }) {
   const { t } = useTranslation();
@@ -40,6 +40,11 @@ export function QuestionCard({ entry, questions, taskId, docked = false }: {
   const [state, setState] = useState<"open" | "sent" | "taken">("open");
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
+  const card = useRef<HTMLElement>(null);
+  // O campo que sumiu deixa o foco no body, onde Esc não chega ao cartão. Quem digita em outro lugar fica com o foco.
+  useEffect(() => {
+    if (docked && (!document.activeElement || document.activeElement === document.body)) card.current?.focus({ preventScroll: true });
+  }, [docked]);
   const deadline = permissionTimeoutSecs ? new Date(Date.parse(entry.ts) + permissionTimeoutSecs * 1000) : null;
   const closed = state !== "open" || answer.isPending;
   const draftOf = (q: Question): Draft => drafts[q.question] ?? { picked: [], other: "" };
@@ -63,9 +68,11 @@ export function QuestionCard({ entry, questions, taskId, docked = false }: {
 
   return (
     <section
+      ref={card}
+      tabIndex={docked ? -1 : undefined}
       aria-labelledby={titleId}
       data-permission={entry.requestId}
-      className="border-waiting/60 bg-waiting/5 flex flex-col gap-4 rounded-lg border p-4"
+      className="border-waiting/60 bg-waiting/5 flex flex-col gap-4 rounded-lg border p-4 outline-none"
       onKeyDown={docked ? (e) => {
         if (e.key !== "Escape" || e.defaultPrevented || closed || e.target instanceof HTMLInputElement) return;
         e.preventDefault();

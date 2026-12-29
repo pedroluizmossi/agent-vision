@@ -12,24 +12,30 @@ import { ConfigBundlePanel } from "./ConfigBundlePanel";
 
 const AGES = [7, 30, 90, 180] as const;
 
+/** O que uma contagem usou: apagar repete os mesmos valores, e não os que estiverem na tela. */
+interface Count {
+  days: number;
+  includeReview: boolean;
+}
+
 /** Limpeza de tarefas antigas: primeiro conta, depois apaga o que foi contado. */
 export function MaintenancePanel() {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [days, setDays] = useState<number>(30);
   const [includeReview, setIncludeReview] = useState(false);
-  const [preview, setPreview] = useState<PruneReport | null>(null);
+  const [preview, setPreview] = useState<(PruneReport & Count) | null>(null);
   const [done, setDone] = useState<PruneReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const run = async (dryRun: boolean) => {
+  const run = async ({ days, includeReview }: Count, dryRun: boolean) => {
     setBusy(true);
     setError(null);
     try {
       const report = await api.prune(days, includeReview, dryRun);
       if (dryRun) {
-        setPreview(report);
+        setPreview({ ...report, days, includeReview });
         setDone(null);
       } else {
         setDone(report);
@@ -76,12 +82,12 @@ export function MaintenancePanel() {
         {t("maintenance.includeReview")}
       </label>
       <div className="flex flex-wrap items-center gap-2">
-        <Button onClick={() => void run(true)} disabled={busy}>{t("maintenance.count")}</Button>
+        <Button onClick={() => void run({ days, includeReview }, true)} disabled={busy}>{t("maintenance.count")}</Button>
         {preview && preview.tasks > 0 && (
           // Apaga o que a contagem acabou de mostrar: um passo deste formulário, não uma ação do catálogo.
           <Button
             className="text-failed"
-            onClick={() => void run(false)}
+            onClick={() => void run(preview, false)}
             disabled={busy}
             data-agent-confirm={t("maintenance.confirm", { count: preview.tasks })}
           >

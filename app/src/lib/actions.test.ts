@@ -72,3 +72,19 @@ test("digitar não varre a página e atalhos permitidos no campo continuam funci
     hook.unmount();
   }
 });
+
+test("com dois tratando a ação, vale o que diz que é a vez dele; sem nenhum, o último a montar", () => {
+  const id = "test.turn";
+  let turn = "";
+  const [first, last] = [vi.fn(), vi.fn()];
+  defineActions([{ id, title: "test", category: "view" }]);
+  const a = renderHook(() => useActionHandler(id, first, undefined, undefined, () => turn === "a"));
+  const b = renderHook(() => useActionHandler(id, last, undefined, undefined, () => turn === "b"));
+  runAction(id);
+  expect([first.mock.calls.length, last.mock.calls.length]).toEqual([0, 1]);
+  turn = "a";
+  runAction(id);
+  expect([first.mock.calls.length, last.mock.calls.length]).toEqual([1, 1]);
+  a.unmount();
+  b.unmount();
+});

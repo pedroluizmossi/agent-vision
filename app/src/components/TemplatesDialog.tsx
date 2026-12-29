@@ -71,7 +71,7 @@ export function useLaunchTemplate() {
 }
 
 /** Pede os valores das variáveis `{{nome}}` de um modelo e o roda. */
-function TemplateVarsDialog() {
+function TemplateVarsDialog({ onRan }: { onRan: () => void }) {
   const { t } = useTranslation();
   const [template, setTemplate] = useState<TaskTemplate | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -90,7 +90,9 @@ function TemplateVarsDialog() {
       <DialogContent className="modal-sm">
         <form className="flex flex-col gap-4" onSubmit={async (e) => {
           e.preventDefault();
-          if (template && ready && (await launch(template, values))) setTemplate(null);
+          if (!template || !ready || !(await launch(template, values))) return;
+          setTemplate(null);
+          onRan();
         }}>
           <div className="space-y-1">
             <DialogTitle className="text-lg font-semibold">{t("templates.varsTitle", { name: template?.name ?? "" })}</DialogTitle>
@@ -207,7 +209,7 @@ export function TemplatesDialog() {
 
   return (
     <>
-    <TemplateVarsDialog />
+    <TemplateVarsDialog onRan={() => change(false)} />
     <Dialog open={open} onOpenChange={change}>
       <DialogBackdrop />
       <DialogContent className="modal-md">

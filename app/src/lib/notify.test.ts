@@ -180,6 +180,19 @@ test("alerta de custo só dispara na passagem do limite e respeita o canal", asy
   localStorage.clear();
 });
 
+test("o aviso usa o nome dado à tarefa, e o item de fonte com id próprio não leva #", async () => {
+  const { notifyCostAlert, notifyWorkItemChanges } = await import("@/lib/notify");
+  const info = vi.spyOn(toast, "info").mockClear();
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  localStorage.setItem("av.settings", JSON.stringify({ costAlertUsd: 1, notifyChannel: "app", notifyWorkItems: true }));
+  notifyCostAlert({ id: "t", agent: "codex", title: "Trocar o banco", prompt: "migrar", role: "Dev", cost_usd: 2 } as never, { cost_usd: 0 });
+  expect(info.mock.calls[0]![1]).toEqual({ description: "Trocar o banco" });
+  const change = (provider: string, id: string) => ({ provider, id, title: "Erro no login" }) as never;
+  notifyWorkItemChanges([change("jira", "PROJ-12"), change("github", "7")], () => "mudou");
+  expect(info.mock.calls.slice(1).map(([title]) => title)).toEqual(["PROJ-12 Erro no login", "#7 Erro no login"]);
+  localStorage.clear();
+});
+
 test("aviso de job: só concluído ou com falha, com o liga/desliga próprio e o canal de sempre", () => {
   const settings = { ...DEFAULT_SETTINGS, notifyChannel: "both" as const };
   expect(planJobNotification({ status: "done" }, settings, true)).toEqual({ event: "completed", system: false, toast: true, sound: false });

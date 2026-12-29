@@ -3,14 +3,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type LabelRule } from "@/api";
+import { api, type ImportReport, type LabelRule } from "@/api";
+import { keys } from "@/lib/daemon/cache";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults } from "@/test/fixtures";
 
 const agent = createAgent();
 
-function renderApp() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderApp(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   const router = createAppRouter(createMemoryHistory());
   return render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
 }
@@ -39,9 +39,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function openSection() {
+async function openSection(client?: QueryClient) {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  renderApp();
+  renderApp(client);
   await screen.findByRole("button", { name: "Configurações" });
   {
     const result = await agent.act({ steps: [{ ref: "Configurações", action: "press" }] });
@@ -91,4 +91,37 @@ test("erro do daemon ao salvar aparece na seção", async () => {
   fireEvent.input(within(section).getByRole("textbox", { name: "Etiqueta" }), { target: { value: "x" } });
   fireEvent.click(within(section).getByRole("button", { name: "Salvar regras" }));
   expect((await within(section).findByRole("alert")).textContent).toContain("precisa de pelo menos uma condição");
+});
+
+test("as regras e os favoritos que vieram num arquivo importado não somem ao salvar depois", async () => {
+  let rules: LabelRule[] = [{ label: "antiga", agent: "codex" }];
+  setupDaemon([]);
+  vi.spyOn(api, "labelRules").mockImplementation(async () => rules);
+  const favorites = vi.spyOn(api, "favoritePrompts").mockResolvedValue(["antigo"]);
+  vi.spyOn(api, "worktrees").mockResolvedValue({ open: [], orphans: [] });
+  vi.spyOn(api, "importConfig").mockImplementation(async () => {
+    rules = [...rules, { label: "importada", agent: "codex" }];
+    favorites.mockResolvedValue(["antigo", "importado"]);
+    return { label_rules_added: 1, favorites_added: 1, warnings: [] } as unknown as ImportReport;
+  });
+  const save = vi.spyOn(api, "setLabelRules").mockImplementation(async (next) => next);
+  // Como no app: o que está no cache não envelhece sozinho.
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  await client.prefetchQuery({ queryKey: keys.favorites, queryFn: () => api.favoritePrompts() });
+  expect(within(await openSection(client)).getByDisplayValue("antiga")).toBeTruthy();
+
+  const dialog = within(screen.getByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Manutenção" }));
+  await dialog.findByRole("button", { name: "Importar arquivo" });
+  fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(["{}"], "config.json", { type: "application/json" })] } });
+  await dialog.findByText(/Acrescentadas 1 regra/);
+  // Os favoritos são relidos na hora, sem esperar o Delegar abrir.
+  await waitFor(() => expect(client.getQueryData(keys.favorites)).toEqual(["antigo", "importado"]));
+
+  fireEvent.click(dialog.getByRole("tab", { name: "Planejamento" }));
+  const section = within(await screen.findByRole("region", { name: "Etiquetas automáticas" }));
+  expect(await section.findByDisplayValue("importada")).toBeTruthy();
+  fireEvent.click(section.getByRole("button", { name: "Remover regra 1" }));
+  fireEvent.click(section.getByRole("button", { name: "Salvar regras" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith([{ label: "importada", agent: "codex" }]));
 });

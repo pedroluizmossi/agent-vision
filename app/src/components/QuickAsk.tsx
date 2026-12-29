@@ -1,5 +1,5 @@
 import { panelsAsText } from "@/lib/agent-panel-text";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
@@ -24,8 +24,11 @@ export function QuickAsk({ project }: { project: Project }) {
   const submit = useSubmitTask();
   const task = useTask(taskId ?? "").data ?? null;
 
+  // O Ctrl+Enter não passa pelo botão desligado: o ref segura a segunda tecla antes de a tela renderizar.
+  const busy = useRef(false);
   const ask = async () => {
-    if (!question.trim()) return;
+    if (busy.current || !question.trim()) return;
+    busy.current = true;
     setError(null);
     try {
       const created = await submit.mutateAsync({ agent, prompt: question.trim(), cwd: project.path, autonomy: "read_only", role: t("quickAsk.role") });
@@ -33,6 +36,8 @@ export function QuickAsk({ project }: { project: Project }) {
       setQuestion("");
     } catch (e) {
       setError(e instanceof Error ? e.message : t("quickAsk.error"));
+    } finally {
+      busy.current = false;
     }
   };
 

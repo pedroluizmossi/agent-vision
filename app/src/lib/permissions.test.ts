@@ -38,6 +38,7 @@ describe("permissionPreview", () => {
   test("o limite de linhas vale para a conversa também", () => {
     const content = Array.from({ length: 50 }, (_, i) => `l${i}`).join("\n");
     expect(permissionPreview("Write", { file_path: "/p/a.ts", content }, 400)).toMatchObject({ cut: false, lines: 50 });
+    expect(permissionPreview("Write", { file_path: "/p/a.ts", content: `${content}\n` }, 50)).toMatchObject({ cut: false, lines: 50 });
     expect(languageOf("/p/a.rs")).toBe("rust");
     expect(languageOf("/p/LEIAME")).toBe("text");
   });

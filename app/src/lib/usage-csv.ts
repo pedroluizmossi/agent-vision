@@ -1,5 +1,6 @@
 import type { Project, UsageRow } from "@/api";
 import { rowCost, type CostDisplay } from "@/lib/cost";
+import i18n from "@/lib/i18n";
 import { groupKey, periodDays, withoutModelUse, type UsageGroup } from "@/lib/usage";
 
 /** Vírgula com ponto decimal (padrão em inglês) ou ponto e vírgula com vírgula decimal (Excel em pt-BR). */
@@ -72,15 +73,15 @@ export function dailyCsv(rows: UsageRow[], options: DailyCsvOptions): string {
 
 /** As linhas do daemon como vieram, com o nome do projeto ao lado da pasta. */
 export function detailedCsv(rows: UsageRow[], projects: Project[], separator: CsvSeparator): string {
-  const header = ["day", "agent", "model", "project", "cwd", "tasks", "failed", "cost_usd", "duration_s", "tokens_in", "tokens_out", "source", "provider"];
+  const header = ["day", "agent", "model", "project", "cwd", "tasks", "failed", "cost_usd", "duration_s", "tokens_in", "tokens_out", "source", "provider", "api_equivalent_usd", "estimated_usd"];
   const lines = rows.map((r) => [
     r.day, r.agent ?? "", r.model ?? "", groupKey(r, "project", projects)[1], r.cwd, r.tasks, r.failed, r.cost_usd, r.duration_s,
-    r.tokens_in ?? 0, r.tokens_out ?? 0, r.source ?? "task", r.provider ?? "",
+    r.tokens_in ?? 0, r.tokens_out ?? 0, r.source ?? "task", r.provider ?? "", r.api_equivalent_usd ?? 0, r.estimated_usd ?? 0,
   ]);
   return toCsv([header, ...lines], separator);
 }
 
 export function csvFileName(today: Date): string {
   const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-  return `agent-vision-uso-${day}.csv`;
+  return `agent-vision-${i18n.t("usage.csv.file")}-${day}.csv`;
 }

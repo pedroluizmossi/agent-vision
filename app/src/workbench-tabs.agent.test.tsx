@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { api, type Task } from "@/api";
 import { runAction } from "@/lib/actions";
+import { workbenchTabs } from "@/lib/workbench-tabs";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
@@ -87,6 +88,7 @@ test("abre abas ao navegar, alterna entre elas, fecha e reabre", async () => {
   await waitFor(() =>
     expect(within(bar).getByRole("tab", { name: "Corrigir login" }).getAttribute("aria-selected")).toBe("true"),
   );
+  expect(within(bar).getByTitle("Corrigir login · Rodando")).toBeTruthy();
 
   await router.navigate({ to: "/tasks/$taskId", params: { taskId: taskB.id } });
   await waitFor(() =>
@@ -275,4 +277,29 @@ test("a aba solta à direita da tela abre ao lado, e no resto da tela só muda a
   expect(document.querySelector("[data-split-preview]")).toBeNull();
   release();
   await waitFor(() => expect(names()).toEqual(["Refatorar API", "Corrigir login"]));
+});
+
+test("com a tela dividida, Ctrl+F busca na conversa que tem o foco", async () => {
+  renderApp(["/tasks/task-a"]);
+  await screen.findByRole("heading", { name: "Corrigir login" });
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(min-width: 720px)", media: query, addEventListener() {}, removeEventListener() {} }));
+  // A do lado é a última a montar.
+  act(() => {
+    workbenchTabs.syncRoute("/tasks/task-b");
+    workbenchTabs.syncRoute("/tasks/task-a");
+    workbenchTabs.openSplit("/tasks/task-b");
+  });
+  const side = await screen.findByRole("region", { name: "Abrir ao lado" });
+  const main = document.querySelector<HTMLElement>("[data-workbench-main]")!;
+  await waitFor(() => expect(side.querySelector("textarea")).toBeTruthy());
+  const findIn = async (pane: HTMLElement) => {
+    const field = pane.querySelector<HTMLTextAreaElement>("textarea")!;
+    act(() => field.focus());
+    fireEvent.keyDown(field, { key: "f", code: "KeyF", ctrlKey: true });
+    const bar = await within(pane).findByRole("search", { name: "Buscar na conversa" });
+    expect(screen.getAllByRole("search", { name: "Buscar na conversa" })).toHaveLength(1);
+    fireEvent.keyDown(within(bar).getByRole("textbox"), { key: "Escape" });
+  };
+  await findIn(main);
+  await findIn(side);
 });

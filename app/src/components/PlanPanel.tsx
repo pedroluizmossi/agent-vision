@@ -159,9 +159,11 @@ export function PlanPanel({ id, central = false, own = false, changes = false }:
   const [confirm, setConfirm] = useState<string | null>(null);
   const command = useMutation({
     mutationFn: (body: Parameters<typeof api.planCommand>[1]) => api.planCommand(id, body),
-    onSuccess: (state) => {
+    onSuccess: (state, { action }) => {
       client.setQueryData(queryKey, state);
-      setMessage(""); setConfirm(null);
+      // Só o envio esvazia a orientação; retomar ou pausar deixa o que está sendo escrito.
+      if (action === "redirect") setMessage("");
+      setConfirm(null);
       void client.invalidateQueries({ queryKey: ["planned-work"] });
     },
     onError: (error) => {

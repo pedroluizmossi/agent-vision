@@ -3,6 +3,7 @@
 // `bot.item_provider`, `bot.item_id`, `bot.item_url`, `schedule.id`, `schedule.name`), e quais bots e agendamentos tocam um projeto. Nada aqui consulta o daemon.
 import type { TFunction } from "i18next";
 import type { Bot, Schedule, Task } from "@/api";
+import { itemNumber } from "@/lib/work-item-sources";
 
 export type OriginKind = "manual" | "schedule" | "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added";
 
@@ -75,7 +76,7 @@ export function originLabel(t: TFunction, origin: TaskOrigin, botName: string): 
     case "task_failed":
       return t("botOrigin.task_failed");
     case "work_item_added":
-      return origin.itemId ? t("botOrigin.work_item_added", { id: origin.itemId }) : t("botOrigin.work_item_addedNoId");
+      return origin.itemId ? t("botOrigin.work_item_added", { item: origin.itemProvider ? itemNumber(origin.itemProvider, origin.itemId) : origin.itemId }) : t("botOrigin.work_item_addedNoId");
     default:
       return origin.pullNumber != null
         ? t(`botOrigin.${origin.kind}`, { number: origin.pullNumber })

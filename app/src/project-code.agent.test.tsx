@@ -359,3 +359,25 @@ test("dois cliques em Perguntar abrem uma conversa só", async () => {
   await panel.findByRole("button", { name: "Nova conversa" });
   expect(submit).toHaveBeenCalledTimes(1);
 });
+
+test("delegar nos dependentes: tentar de novo manda só o que falhou", async () => {
+  const more = { ...overview.used_by[0]!, name: "faturas", project_id: "p1", project_name: "faturas" };
+  vi.spyOn(api, "projectCode").mockResolvedValue({ ...overview, used_by: [...overview.used_by, more] });
+  let full = true;
+  const submit = vi.spyOn(api, "submit").mockImplementation(async (spec) => {
+    if (full && spec.cwd === "/projetos/estoque") throw new Error("disco cheio");
+    return { ...taskDefaults, id: "nova", status: "queued", ...spec } as Task;
+  });
+  renderAt("/projects/p1");
+  fireEvent.click((await section()).getByRole("button", { name: /Delegar nos/ }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Delegar nos dependentes" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Criar 2 tarefas" }));
+  const retry = await dialog.findByRole("button", { name: "Criar 1 tarefa" });
+  expect(submit).toHaveBeenCalledTimes(2);
+  expect(dialog.getByRole("checkbox", { name: /faturas/ }).getAttribute("aria-checked")).toBe("false");
+  full = false;
+  fireEvent.click(retry);
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(3));
+  expect(submit.mock.calls[2]![0].cwd).toBe("/projetos/estoque");
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Delegar nos dependentes" })).toBeNull());
+});

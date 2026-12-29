@@ -199,7 +199,8 @@ resolvem por ele se a ação vale para o alvo, o que confirmar e quem executa.
 - **O que depende da tela aberta.** O host do shell dá o comportamento de qualquer lugar, e a tela que sabe
   fazer melhor registra o próprio `useActionHandler` para a mesma ação enquanto está montada (o último a
   montar tem a vez): `planned.open` leva ao Plano do projeto, mas com o quadro aberto o `Board` abre o
-  detalhe ali, na visão atual. Uma tela que fica montada fechada registra só enquanto está à vista (`id` nulo
+  detalhe ali, na visão atual. Com duas telas iguais abertas (a tela dividida), o último parâmetro, `mine`, diz qual
+  delas está com o foco e tem a vez. Uma tela que fica montada fechada registra só enquanto está à vista (`id` nulo
   no resto do tempo): o editor de presets e o diálogo de modelos assumem as ações de preset e de modelo para
   escolher o próximo, abrir a cópia ou fechar ao rodar.
 - **Na tela.** Use `ActionButton` (botão; aceita `children`, `label`, `hint`, `pressed`, `variant`,

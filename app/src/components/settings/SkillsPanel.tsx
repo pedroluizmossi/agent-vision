@@ -235,6 +235,9 @@ export function SkillDialog({ open, name, onClose }: { open: boolean; name: stri
   const original = current === SKILL_MD ? (detail.data?.content ?? "") : (file.data?.content ?? "");
   const value = drafts[current] ?? original;
   const loading = name !== null && (current === SKILL_MD ? detail.isPending : file.isPending);
+  // Sem o conteúdo lido (um binário, um arquivo grande demais), editar trocaria o arquivo por um texto que começou vazio.
+  const read = current === SKILL_MD ? detail : file;
+  const unreadable = name !== null && read.isLoadingError;
   const skillMd = drafts[SKILL_MD] ?? detail.data?.content ?? "";
   const target = newName.trim();
   const folder = target || name || "";
@@ -302,9 +305,10 @@ export function SkillDialog({ open, name, onClose }: { open: boolean; name: stri
           <Textarea
             rows={14}
             value={value}
-            disabled={loading}
+            disabled={loading || unreadable}
             placeholder={loading ? t("skills.fileLoading") : undefined}
             onChange={(e) => {
+              if (loading || unreadable) return;
               const text = e.currentTarget.value;
               setDrafts((d) => ({ ...d, [current]: text }));
             }}
@@ -328,7 +332,7 @@ export function SkillDialog({ open, name, onClose }: { open: boolean; name: stri
             ))}
           </ul>
         )}
-        {file.isError && current !== SKILL_MD && <p role="alert" className="text-failed text-sm break-words">{file.error.message}</p>}
+        {name !== null && read.isError && <p role="alert" className="text-failed text-sm break-words">{read.error.message}</p>}
         {error && <p role="alert" className="text-failed text-sm break-words">{error}</p>}
         <div className="flex justify-end gap-2">
           <DialogClose>{t("skills.cancel")}</DialogClose>

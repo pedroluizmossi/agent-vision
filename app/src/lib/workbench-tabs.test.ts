@@ -104,6 +104,16 @@ describe("workbenchTabs", () => {
     expect(workbenchTabs.get().activeKey).toBe("/board/p1");
   });
 
+  it("sem aba ativa, a próxima é a primeira e a anterior é a última", () => {
+    workbenchTabs.syncRoute("/tasks/t1");
+    workbenchTabs.syncRoute("/board");
+    expect(workbenchTabs.step(1)?.key).toBe("/tasks/t1");
+    workbenchTabs.syncRoute("/tasks/t2");
+    expect(workbenchTabs.step(1)?.key).toBe("/tasks/t1");
+    workbenchTabs.syncRoute("/board");
+    expect([workbenchTabs.step(1)?.key, workbenchTabs.step(-1)?.key]).toEqual(["/tasks/t1", "/tasks/t2"]);
+  });
+
   it("reorders tabs within the same pin group only", () => {
     workbenchTabs.syncRoute("/tasks/t1");
     workbenchTabs.syncRoute("/tasks/t2");

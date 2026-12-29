@@ -149,3 +149,26 @@ test("escrever numa escolha só troca a opção pelo texto, e Pular nega sem res
   await decision(4, { allow: false, by: "user" });
   expect(await screen.findByText("Você pulou as perguntas")).toBeTruthy();
 });
+
+test("o cartão no lugar do campo recebe o foco que caiu no body, e Esc pula as perguntas", async () => {
+  const answer = vi.spyOn(api, "answerPermission").mockResolvedValue(undefined);
+  renderAt(`/tasks/${base.id}`);
+  const region = await screen.findByRole("region", { name: "O agent tem 2 perguntas" });
+  await waitFor(() => expect(document.activeElement).toBe(region));
+  fireEvent.keyDown(region, { key: "Escape" });
+  await waitFor(() => expect(answer).toHaveBeenCalledWith(base.id, "r1", { decision: "deny" }));
+});
+
+test("o cartão de perguntas não tira o foco de quem digita em outro campo", async () => {
+  const other = document.createElement("textarea");
+  document.body.append(other);
+  other.focus();
+  try {
+    renderAt(`/tasks/${base.id}`);
+    await card();
+    await act(async () => {});
+    expect(document.activeElement).toBe(other);
+  } finally {
+    other.remove();
+  }
+});

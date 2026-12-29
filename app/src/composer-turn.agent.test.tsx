@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type AgentInfo, type SystemInfo, type Task, type TaskEvent } from "@/api";
+import { panel } from "@/lib/bottom-panel";
 import { createAppRouter } from "@/router";
 import { StartupHelp } from "@/components/StartupHelp";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
@@ -399,4 +400,21 @@ test("o envio que falha volta ao campo sem apagar o que foi digitado enquanto is
   fireEvent.input(field(), { target: { value: "segunda, longa" } });
   await act(async () => fail(new Error("sem conexão")));
   await waitFor(() => expect(field().value).toBe("primeira\n\nsegunda, longa"));
+});
+
+test("no painel de baixo, Esc no campo também para o turno, sem tirar o foco dele", async () => {
+  setup({ ...base, chat: true }, working);
+  const cancel = vi.spyOn(api, "cancel").mockResolvedValue();
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/"] }))} />
+    </QueryClientProvider>,
+  );
+  act(() => panel.openChat(base.id));
+  await screen.findByRole("textbox", { name: "Continuar a conversa" });
+  await waitFor(() => expect(field().closest("[data-conversation-stop]")).toBeTruthy());
+  act(() => field().focus());
+  fireEvent.keyDown(field(), { key: "Escape" });
+  await waitFor(() => expect(cancel).toHaveBeenCalledWith(base.id));
+  expect(document.activeElement).toBe(field());
 });

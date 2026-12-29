@@ -147,7 +147,8 @@ export function TaskActionHost() {
       // Com item vinculado, encerrar abre o comentário para o usuário revisar; nada sai sozinho.
       if (ask && !saved.commented_at && saved.closed_at && isSettled(saved.status) && saved.source) setCommenting(saved);
     }, error("taskClose.error")), "close");
-  handle("task.comment", (task) => setCommenting(task));
+  // Cópia nova a cada pedido: a mesma tarefa de novo também reabre o diálogo.
+  handle("task.comment", (task) => setCommenting({ ...task }));
   handle("task.continue", (task) => track(`continue:${task.id}`, async () => {
     // Sem worktree aberta não há diff para listar; a revisão falhar não impede continuar.
     const files = task.worktree?.state === "active" ? await api.taskReview(task.id).then((r) => r.files, () => []) : [];

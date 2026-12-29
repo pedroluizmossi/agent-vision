@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import type { Project, UsageRow } from "@/api";
+import i18n from "@/lib/i18n";
 import { NO_PROJECT } from "@/lib/usage";
 import { CSV_BOM, csvCell, csvFileName, csvNumber, dailyCsv, defaultCsvSeparator, detailedCsv, toCsv } from "@/lib/usage-csv";
 import { usageRowDefaults } from "@/test/fixtures";
@@ -52,16 +53,19 @@ test("por dia soma dia × grupo dentro do período e traduz grupos especiais", (
 });
 
 test("detalhado traz as linhas cruas com o projeto ao lado da pasta", () => {
-  const csv = detailedCsv([row("2026-11-24", "/p/app/src", 1.25, { tokens_in: 900, tokens_out: 40 }), row("2026-11-24", "/tmp/x", 0, { model: null })], projects, "comma");
+  const csv = detailedCsv([row("2026-11-24", "/p/app/src", 1.25, { tokens_in: 900, tokens_out: 40, api_equivalent_usd: 2.5, estimated_usd: 0.25 }), row("2026-11-24", "/tmp/x", 0, { model: null })], projects, "comma");
   expect(csv.split("\r\n")).toEqual([
-    `${CSV_BOM}day,agent,model,project,cwd,tasks,failed,cost_usd,duration_s,tokens_in,tokens_out,source,provider`,
-    "2026-11-24,claude_code,opus,app,/p/app/src,1,0,1.25,1800,900,40,task,",
-    "2026-11-24,claude_code,,,/tmp/x,1,0,0,1800,0,0,task,",
+    `${CSV_BOM}day,agent,model,project,cwd,tasks,failed,cost_usd,duration_s,tokens_in,tokens_out,source,provider,api_equivalent_usd,estimated_usd`,
+    "2026-11-24,claude_code,opus,app,/p/app/src,1,0,1.25,1800,900,40,task,,2.5,0.25",
+    "2026-11-24,claude_code,,,/tmp/x,1,0,0,1800,0,0,task,,0,0",
     "",
   ]);
 });
 
 
-test("nome do arquivo leva a data local", () => {
+test("nome do arquivo leva a data local e segue o idioma", async () => {
+  await i18n.changeLanguage("pt-BR");
   expect(csvFileName(new Date(2026, 0, 5))).toBe("agent-vision-uso-2026-01-05.csv");
+  await i18n.changeLanguage("en");
+  expect(csvFileName(new Date(2026, 0, 5))).toBe("agent-vision-usage-2026-01-05.csv");
 });

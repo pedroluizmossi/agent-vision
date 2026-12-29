@@ -108,6 +108,10 @@ test("o prompt leva descrição, pai, filhos, comentários e o link, só o que e
       "Origem: https://dev.azure.com/acme/P/_workitems/edit/345",
     ].join("\n\n"),
   );
+  // O item de fonte com id próprio não leva `#`; o de número, sim.
+  const parent = (provider: string, id: string) => workItemPrompt(item("1", { provider, parent: { id, title: "Login", kind: null, state: null, url: "u" } }), labels);
+  expect(parent("jira", "PROJ-12")).toContain("## Item pai\n\nPROJ-12: Login");
+  expect(parent("github", "7")).toContain("## Item pai\n\n#7: Login");
   expect(workItemPrompt(item("1", { title: "Só título" }), labels)).toBe(
     "Só título\n\nOrigem: https://dev.azure.com/acme/P/_workitems/edit/1",
   );

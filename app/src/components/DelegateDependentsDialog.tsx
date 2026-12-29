@@ -38,6 +38,7 @@ export function DelegateDependentsDialog({ source, dependents }: { source: strin
     setBusy(true);
     let created = 0;
     const failed: string[] = [];
+    const left = new Set<string>();
     for (const d of local.filter((d) => selected.has(d.name))) {
       const project = projects.find((p) => p.id === d.project_id);
       if (!project) continue;
@@ -52,12 +53,15 @@ export function DelegateDependentsDialog({ source, dependents }: { source: strin
         });
         created += 1;
       } catch (e) {
+        left.add(d.name);
         failed.push(`${project.name}: ${e instanceof Error ? e.message : String(e)}`);
       }
     }
     setBusy(false);
     if (created > 0) toast.success(t("projectCode.dependentsCreated", { count: created }));
     if (failed.length > 0) toast.error(t("projectCode.dependentsFailed"), { description: failed.join("\n") });
+    // Só o que falhou segue marcado: enviar de novo não repete as tarefas já criadas.
+    setSelected(left);
     if (failed.length === 0) setOpen(false);
   };
 

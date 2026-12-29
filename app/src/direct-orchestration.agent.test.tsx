@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, type AssistantAction, type PlannedWorkItem, type PlanState, type Project, type Task } from "@/api";
+import { api, type AssistantAction, type Bot, type PlannedWorkItem, type PlanState, type Project, type Task } from "@/api";
 import { ledOrchestrations } from "@/lib/led-orchestrations";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
@@ -205,4 +205,21 @@ test("a orquestração aceita, cancelada ou de outra conversa não conta como em
   // "d" é uma tarefa avulsa, sem item, e "e" é neta.
   expect(ledOrchestrations(assistant, tree, items).map((one) => [one.task.id, one.open])).toEqual([["a", true], ["b", false], ["c", false]]);
   expect(ledOrchestrations({ ...assistant, meta: {} }, tree, items)).toEqual([]);
+});
+
+test("orquestrando, um texto que começa por @bot não chama o bot antes do plano", async () => {
+  vi.spyOn(api, "bots").mockResolvedValue([{ id: "b1", name: "Revisor", description: "", avatar: null } as unknown as Bot]);
+  vi.spyOn(api, "assistantActions").mockResolvedValue([]);
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(direct);
+  const bot = vi.spyOn(api, "runBot").mockResolvedValue(direct);
+  renderApp("/chat?coordinate=true");
+  const form = within(await screen.findByRole("form", { name: "Novo chat" }));
+  // A barra de abas já leu os bots: a lista está no cache mesmo com a menção desligada aqui.
+  await waitFor(() => expect(client.getQueryData(["bots"])).toBeTruthy());
+  fireEvent.input(form.getByRole("textbox", { name: "Mensagem" }), { target: { value: "@Revisor revise o login" } });
+  await waitFor(() => expect((form.getByRole("button", { name: "Enviar" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(form.getByRole("button", { name: "Enviar" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  await screen.findByRole("textbox", { name: "Continuar a conversa" });
+  expect(bot).not.toHaveBeenCalled();
 });

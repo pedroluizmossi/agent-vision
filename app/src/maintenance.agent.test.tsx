@@ -2,7 +2,9 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
-import { api } from "@/api";
+import { api, type PruneReport } from "@/api";
+import { MaintenancePanel } from "@/components/MaintenancePanel";
+import i18n from "@/lib/i18n";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
@@ -130,4 +132,20 @@ test("importa presets, modelos e bots de um arquivo JSON e mostra os avisos", as
   expect(dialog.getByText(/Importados 2 bots, 1 vínculos e 2 agendamentos\./)).toBeTruthy();
   expect(dialog.getByText(/Os 2 agendamentos novos chegaram desligados/)).toBeTruthy();
   expect(dialog.getByText(/o projeto \/docs não está cadastrado aqui; ficou de fora/)).toBeTruthy();
+});
+
+test("trocar as opções durante a contagem não muda o que o Apagar apaga", async () => {
+  await i18n.changeLanguage("pt-BR");
+  vi.spyOn(api, "worktrees").mockResolvedValue({ open: [], orphans: [] });
+  let counted!: (report: PruneReport) => void;
+  const prune = vi.spyOn(api, "prune").mockReturnValueOnce(new Promise((resolve) => { counted = resolve; }))
+    .mockResolvedValue({ tasks: 3, subtasks: 0, skipped: 0, dry_run: false });
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MaintenancePanel /></QueryClientProvider>);
+  fireEvent.click(screen.getByRole("radio", { name: "180 dias" }));
+  fireEvent.click(screen.getByRole("button", { name: "Contar tarefas antigas" }));
+  fireEvent.click(screen.getByRole("radio", { name: "7 dias" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /aguardam revisão/ }));
+  counted({ tasks: 3, subtasks: 0, skipped: 0, dry_run: true });
+  fireEvent.click(await screen.findByRole("button", { name: "Apagar 3 tarefas" }));
+  await waitFor(() => expect(prune).toHaveBeenLastCalledWith(180, false, false));
 });

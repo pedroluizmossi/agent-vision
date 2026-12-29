@@ -172,15 +172,15 @@ export function ServicesPanel() {
     const service = serviceFor(ctx);
     return !!service && canRunService(service, action, !!pending[service.id]);
   };
+  // Pela promessa: o `onError` do `mutate` só vale para o último pedido, e a falha de um serviço sumiria ao rodar outro.
+  const launch = (id: string, action: ServiceAction) =>
+    void run.mutateAsync({ id, action }).catch((e: Error) => setErrors((all) => ({ ...all, [id]: e.message })));
   const perform = (action: ServiceAction) => (ctx: ActionContext) => {
     const service = serviceFor(ctx);
     if (!service) return false;
     select(service.id);
     setErrors(({ [service.id]: _, ...rest }) => rest);
-    run.mutate(
-      { id: service.id, action },
-      { onError: (e) => setErrors((all) => ({ ...all, [service.id]: e.message })) },
-    );
+    launch(service.id, action);
   };
   const ready = (action: ServiceAction) => list.filter((s) => scope.includes(s.project_id) && canRunService(s, action, !!pending[s.id]));
   const startable = ready("start");
@@ -229,7 +229,7 @@ export function ServicesPanel() {
     try {
       const { id } = await create.mutateAsync({ projectId: review.projectId, input });
       select(id);
-      if (start) run.mutate({ id, action: "start" }, { onError: (e) => setErrors((all) => ({ ...all, [id]: e.message })) });
+      if (start) launch(id, "start");
     } catch (e) {
       setCreateError(e instanceof Error ? e.message : String(e));
     }

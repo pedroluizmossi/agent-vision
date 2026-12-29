@@ -181,7 +181,8 @@ export function everywhereSkills(list: Skill[]): string[] {
 
 /**
  * Divide uma linha de comando em argumentos, como o shell faria com aspas simples e duplas e `\`, sem
- * expandir nada. O daemon roda o argv sem shell.
+ * expandir nada. O daemon roda o argv sem shell. O `\` só escapa espaço e aspas (e `$` e crase entre aspas duplas):
+ * antes do resto ele é a barra de um caminho do Windows.
  */
 export function splitCommand(line: string): string[] {
   const out: string[] = [];
@@ -192,12 +193,12 @@ export function splitCommand(line: string): string[] {
     const c = line[i];
     if (quote) {
       if (c === quote) quote = null;
-      else if (c === "\\" && quote === '"' && i + 1 < line.length) current += line[++i];
+      else if (c === "\\" && quote === '"' && /["$`]/.test(line[i + 1] ?? "")) current += line[++i];
       else current += c;
     } else if (c === "'" || c === '"') {
       quote = c;
       started = true;
-    } else if (c === "\\" && i + 1 < line.length) {
+    } else if (c === "\\" && /[\s'"]/.test(line[i + 1] ?? "")) {
       current += line[++i];
       started = true;
     } else if (/\s/.test(c)) {

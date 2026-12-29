@@ -1,7 +1,9 @@
 import type { AgentKind, Project, Task, TaskStatus } from "@/api";
 import { botIdOf } from "@/lib/bot-origin";
 import { taskCost, type CostDisplay } from "@/lib/cost";
+import i18n from "@/lib/i18n";
 import { projectOf } from "@/lib/projects";
+import { taskName } from "@/lib/task-name";
 import { toCsv, type CsvSeparator } from "@/lib/usage-csv";
 
 export const SORT_KEYS = ["created", "cost", "duration", "status", "agent"] as const;
@@ -48,7 +50,7 @@ export function filterTasks(tasks: Task[], text: string, period: TablePeriod, no
   const since = period === "today" ? dayStart(0) : period === "week" ? dayStart(6) : period === "month" ? dayStart(29) : -Infinity;
   return tasks.filter((t) =>
     Date.parse(t.created_at) >= since
-    && (!q || t.prompt.toLowerCase().includes(q) || (t.role ?? "").toLowerCase().includes(q) || t.id.startsWith(q)),
+    && (!q || taskName(t).toLowerCase().includes(q) || t.prompt.toLowerCase().includes(q) || (t.role ?? "").toLowerCase().includes(q) || t.id.startsWith(q)),
   );
 }
 
@@ -158,4 +160,4 @@ export function tableCsv(rows: Task[], o: TableCsvOptions): string {
   return toCsv([[h.task, h.id, h.created, h.status, h.agent, h.duration, h.cost], ...lines], o.separator);
 }
 
-export const tableCsvName = (today: Date) => `agent-vision-tarefas-${csvDate(today).slice(0, 10)}.csv`;
+export const tableCsvName = (today: Date) => `agent-vision-${i18n.t("table.csv.file")}-${csvDate(today).slice(0, 10)}.csv`;

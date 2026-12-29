@@ -8,8 +8,8 @@ export interface FileLink {
   line?: number;
 }
 
-/** `mod.rs:12`: parece um esquema de URL, mas é arquivo e linha. */
-const NAME_AND_LINE = /^[^/\\:]+\.\w+:\d+(?::\d+)?$/;
+/** `mod.rs:12` ou `mod.rs:12-20`: parece um esquema de URL, mas é arquivo e linha. */
+const NAME_AND_LINE = /^[^/\\:]+\.\w+:\d+(?::\d+)?(?:-\d+(?::\d+)?)?$/;
 
 /**
  * O arquivo que o endereço cita, ou `null` se ele não é um arquivo da máquina. `file://` e o caminho do Windows sempre
@@ -41,7 +41,7 @@ export function fileLink(url: string, anyPath: boolean): FileLink | null {
 export function selectedFile(text: string): FileLink | null {
   const raw = text.trim().replace(/^[`"'(<[]+/, "").replace(/[`"')>\],;.:]+$/, "");
   if (raw === "" || /\s/.test(raw)) return null;
-  if (!NAME_AND_LINE.test(raw) && !/[/\\][^/\\]*\.\w+(?::\d+){0,2}$/.test(raw)) return null;
+  if (!NAME_AND_LINE.test(raw) && !/[/\\][^/\\]*\.\w+(?:(?::\d+){1,2}(?:-\d+(?::\d+)?)?)?$/.test(raw)) return null;
   return fileLink(raw, true);
 }
 

@@ -1,9 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { RouterContextProvider, RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
+import { QuickAsk } from "@/components/QuickAsk";
+import i18n from "@/lib/i18n";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 import { runChoice } from "@/test/run-choice";
@@ -59,4 +61,31 @@ test("pergunta rápida cria tarefa só leitura e mostra a resposta na visão do 
   const answer = within(await screen.findByLabelText("Resposta"));
   expect(await answer.findByText("validar")).toBeTruthy();
   expect(answer.getByRole("link", { name: "Abrir a tarefa" })).toBeTruthy();
+});
+
+test("Ctrl+Enter repetido na pergunta rápida cria uma tarefa só", async () => {
+  await i18n.changeLanguage("pt-BR");
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "runChoice").mockResolvedValue(runChoice({ agent: "codex", agent_from: "project" }));
+  const submit = vi.spyOn(api, "submit").mockReturnValue(new Promise(() => {}));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory());
+  render(
+    <QueryClientProvider client={client}>
+      <RouterContextProvider router={router}>
+        <QuickAsk project={{ id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" }} />
+      </RouterContextProvider>
+    </QueryClientProvider>,
+  );
+  const field = screen.getByRole("textbox");
+  fireEvent.input(field, { target: { value: "onde o login é validado?" } });
+  // As duas teclas no mesmo quadro, antes de o React renderizar, e mais uma depois.
+  act(() => {
+    fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+    fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+  });
+  await waitFor(() => expect(submit).toHaveBeenCalled());
+  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+  await act(async () => {});
+  expect(submit).toHaveBeenCalledTimes(1);
 });

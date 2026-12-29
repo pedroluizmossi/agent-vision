@@ -3,6 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { ApiError, api, type WebhookSettings } from "@/api";
+import { WebhookSettings as WebhookPanel } from "@/components/WebhookSettings";
+import i18n from "@/lib/i18n";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults } from "@/test/fixtures";
 
@@ -59,4 +61,20 @@ test("webhook é testado com o rascunho e salvo no daemon", async () => {
   fireEvent.click(webhook.getByRole("button", { name: "Salvar webhook" }));
   await waitFor(() => expect(save).toHaveBeenCalledWith(expected));
   expect(await webhook.findByText("Webhook salvo.")).toBeTruthy();
+});
+
+test("as etiquetas do webhook aceitam vírgula e espaço enquanto se digita", async () => {
+  await i18n.changeLanguage("pt-BR");
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "webhook").mockResolvedValue({ ...initial, enabled: true, url: "https://ntfy.sh/av" });
+  const save = vi.spyOn(api, "saveWebhook").mockImplementation(async (s) => s);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><WebhookPanel /></QueryClientProvider>);
+  const field = await screen.findByRole<HTMLInputElement>("textbox", { name: "Só tarefas com estas etiquetas" });
+  for (const key of "bug, em análise,") fireEvent.change(field, { target: { value: field.value + key } });
+  expect(field.value).toBe("bug, em análise,");
+  fireEvent.click(screen.getByRole("button", { name: "Salvar webhook" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ labels: ["bug", "em análise"] })));
+  // Salvo, o campo mostra o que ficou guardado.
+  await waitFor(() => expect(field.value).toBe("bug, em análise"));
 });

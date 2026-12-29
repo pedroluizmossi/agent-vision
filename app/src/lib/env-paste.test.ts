@@ -28,6 +28,12 @@ test("com quebras de linha, só elas separam e o ; fica no valor", () => {
   ]);
 });
 
+test("as aspas em volta do valor inteiro saem; as de dentro ficam", () => {
+  expect(parseEnvList(`URL="http://x:1"\nNOME='a b'\nJSON={"a":1}\nSOLTA="x\nVAZIO=""`).vars).toEqual([
+    ["URL", "http://x:1"], ["NOME", "a b"], ["JSON", '{"a":1}'], ["SOLTA", '"x'], ["VAZIO", ""],
+  ]);
+});
+
 test("nomes inválidos e trechos sem = são listados e não entram", () => {
   const { vars, invalid } = parseEnvList("1A=x\nSEM_IGUAL\nA-B=2\nOK=1");
   expect(vars).toEqual([["OK", "1"]]);

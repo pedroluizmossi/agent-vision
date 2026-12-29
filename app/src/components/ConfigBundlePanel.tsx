@@ -48,6 +48,9 @@ export function ConfigBundlePanel() {
       void qc.invalidateQueries({ queryKey: keys.bots });
       void qc.invalidateQueries({ queryKey: keys.links });
       void qc.invalidateQueries({ queryKey: keys.schedules });
+      // Gravadas sempre como lista inteira: com o cache velho, o próximo salvar apagaria o que veio no arquivo.
+      void qc.invalidateQueries({ queryKey: ["label-rules"], refetchType: "all" });
+      void qc.invalidateQueries({ queryKey: keys.favorites, refetchType: "all" });
     } catch (e) {
       setError(e instanceof Error ? e.message : "");
     } finally {

@@ -108,4 +108,7 @@ test("o login de outra conta do Claude Code vai com a pasta dela", () => {
   expect(loginCommand("claude_code")).toBe("claude auth login");
   expect(loginCommand("claude_code", "/home/ana/.claude-work")).toBe("CLAUDE_CONFIG_DIR=/home/ana/.claude-work claude auth login");
   expect(loginCommand("codex", "/x")).toBe("codex login");
+  expect(loginCommand("claude_code", "/home/ana/minha pasta/.claude")).toBe("CLAUDE_CONFIG_DIR='/home/ana/minha pasta/.claude' claude auth login");
+  // No Windows, a forma do PowerShell.
+  expect(loginCommand("claude_code", String.raw`C:\Users\d'avila\.claude-work`)).toBe(String.raw`$env:CLAUDE_CONFIG_DIR='C:\Users\d''avila\.claude-work'; claude auth login`);
 });

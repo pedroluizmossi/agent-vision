@@ -72,3 +72,14 @@ test("a tabela de tarefas sem chats só relê quando ganha uma linha: a do chat 
   expect(stale()[0]).toBe(true);
   expect(qc.getQueryData<TaskPages>(both)!.pages[0]!.tasks[0]!.chat).toBe(false);
 });
+
+test("a tarefa que termina faz o uso e os blocos do histórico de uso relerem juntos", async () => {
+  vi.useFakeTimers();
+  const { qc } = client();
+  const uses = [["usage", 365, "tasks"], ["usage-history", "all", "2026-12-01"]];
+  for (const key of uses) qc.setQueryData(key, []);
+  qc.setQueryData(keys.task("c1"), chat());
+  upsertTask(qc, chat({ status: "completed", finished_at: "2026-12-20T12:00:00Z" }));
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(uses.map((key) => qc.getQueryState(key)!.isInvalidated)).toEqual([true, true]);
+});

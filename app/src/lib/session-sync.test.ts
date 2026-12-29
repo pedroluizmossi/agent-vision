@@ -18,6 +18,7 @@ test("o aviso relê a sessão e a raiz na hora e o uso agregado no máximo a cad
   expect(first).toContain(JSON.stringify(["session-stat", "claude_code", "pai"]));
   expect(first).not.toContain(JSON.stringify(["local-session-conversation", "claude_code", "pai"]));
   expect(first).toContain(JSON.stringify(["usage"]));
+  expect(first).toContain(JSON.stringify(["usage-history"]));
 
   // Avisos seguidos dentro da janela: a sessão relê, o uso espera o fim da janela, uma vez só.
   spy.mockClear();

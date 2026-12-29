@@ -1260,8 +1260,18 @@ function apiError(raw: string, status: number): ApiError {
   return new ApiError(message ?? i18next.t("error.daemonResponse", { status }), status, code);
 }
 
+/** O `fetch` ao daemon. Sem resposta, o navegador só diz "Failed to fetch", em inglês; o cancelamento passa como veio. */
+async function send(url: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (cause) {
+    if (!(cause instanceof TypeError)) throw cause;
+    throw new Error(i18next.t("error.network"), { cause });
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const resp = await fetch(`${base()}${path}`, {
+  const resp = await send(`${base()}${path}`, {
     ...init,
     headers: { ...(init?.body ? { "Content-Type": "application/json" } : {}), ...(await authHeaders()) },
   });
@@ -1319,7 +1329,7 @@ export type UsageAttemptsPage = Pick<UsageHistory, "attempts" | "more_attempts">
 
 async function exportUsageHistory(scope: UsageHistoryScope): Promise<string> {
   const { source, from, to } = scope;
-  const response = await fetch(`${base()}/stats/usage/export?${new URLSearchParams({ source, from, to })}`, {
+  const response = await send(`${base()}/stats/usage/export?${new URLSearchParams({ source, from, to })}`, {
     headers: await authHeaders(),
   });
   if (!response.ok) throw apiError(await response.text().catch(() => ""), response.status);
@@ -1328,7 +1338,7 @@ async function exportUsageHistory(scope: UsageHistoryScope): Promise<string> {
 
 /** A conversa da tarefa em Markdown (`GET /tasks/{id}/export`). */
 async function exportTask(id: string, tools: boolean): Promise<string> {
-  const resp = await fetch(`${base()}/tasks/${id}/export?tools=${tools}`, { headers: await authHeaders() });
+  const resp = await send(`${base()}/tasks/${id}/export?tools=${tools}`, { headers: await authHeaders() });
   if (!resp.ok) {
     // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
     throw apiError(await resp.text().catch(() => ""), resp.status);
@@ -1341,7 +1351,7 @@ async function exportTask(id: string, tools: boolean): Promise<string> {
 const attachmentQuery = (file: Blob) => (file instanceof File && file.name ? `?name=${encodeURIComponent(file.name)}` : "");
 
 async function uploadAttachment(id: string, file: Blob): Promise<Attachment> {
-  const resp = await fetch(`${base()}/tasks/${id}/attachments${attachmentQuery(file)}`, {
+  const resp = await send(`${base()}/tasks/${id}/attachments${attachmentQuery(file)}`, {
     method: "POST",
     body: file,
     headers: { "Content-Type": file.type || "application/octet-stream", ...(await authHeaders()) },
@@ -1352,7 +1362,7 @@ async function uploadAttachment(id: string, file: Blob): Promise<Attachment> {
 
 /** Guarda um arquivo para a primeira mensagem de uma tarefa ainda não enviada (`POST /attachments`). */
 async function uploadPendingAttachment(file: Blob): Promise<Attachment> {
-  const resp = await fetch(`${base()}/attachments${attachmentQuery(file)}`, {
+  const resp = await send(`${base()}/attachments${attachmentQuery(file)}`, {
     method: "POST",
     body: file,
     headers: { "Content-Type": file.type || "application/octet-stream", ...(await authHeaders()) },
@@ -1363,7 +1373,7 @@ async function uploadPendingAttachment(file: Blob): Promise<Attachment> {
 
 /** Guarda a imagem de um avatar (PNG, JPEG ou WebP, até 1 MiB) e devolve o id (`POST /avatars`). */
 async function uploadAvatar(file: Blob): Promise<{ id: string }> {
-  const resp = await fetch(`${base()}/avatars`, {
+  const resp = await send(`${base()}/avatars`, {
     method: "POST",
     body: file,
     headers: { "Content-Type": file.type || "application/octet-stream", ...(await authHeaders()) },
@@ -1374,14 +1384,14 @@ async function uploadAvatar(file: Blob): Promise<{ id: string }> {
 
 /** A imagem de um avatar enviado (`GET /avatars/{id}`); vem com o token, por isso não vai direto no `src`. */
 async function avatarBlob(id: string): Promise<Blob> {
-  const resp = await fetch(`${base()}/avatars/${encodeURIComponent(id)}`, { headers: await authHeaders() });
+  const resp = await send(`${base()}/avatars/${encodeURIComponent(id)}`, { headers: await authHeaders() });
   if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
   return resp.blob();
 }
 
 /** O arquivo de um anexo, para mostrar (`GET /tasks/{id}/attachments/{name}`). */
 async function attachmentBlob(id: string, name: string): Promise<Blob> {
-  const resp = await fetch(`${base()}/tasks/${id}/attachments/${encodeURIComponent(name)}`, { headers: await authHeaders() });
+  const resp = await send(`${base()}/tasks/${id}/attachments/${encodeURIComponent(name)}`, { headers: await authHeaders() });
   if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
   return resp.blob();
 }
@@ -1389,7 +1399,7 @@ async function attachmentBlob(id: string, name: string): Promise<Blob> {
 /** Uma imagem do item que precisa do login da fonte (`GET /projects/{id}/work-items/{item}/image`). */
 async function workItemImage(projectId: string, provider: IntegrationProvider, id: string, url: string): Promise<Blob> {
   const query = new URLSearchParams({ provider, url });
-  const resp = await fetch(`${base()}/projects/${projectId}/work-items/${encodeURIComponent(id)}/image?${query}`, {
+  const resp = await send(`${base()}/projects/${projectId}/work-items/${encodeURIComponent(id)}/image?${query}`, {
     headers: await authHeaders(),
   });
   if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
@@ -1398,14 +1408,14 @@ async function workItemImage(projectId: string, provider: IntegrationProvider, i
 
 /** Uma imagem de fora citada numa resposta do agent, baixada pelo daemon (`GET /tasks/{id}/remote-image`). */
 async function taskRemoteImage(id: string, url: string): Promise<Blob> {
-  const resp = await fetch(`${base()}/tasks/${id}/remote-image?${new URLSearchParams({ url })}`, { headers: await authHeaders() });
+  const resp = await send(`${base()}/tasks/${id}/remote-image?${new URLSearchParams({ url })}`, { headers: await authHeaders() });
   if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
   return resp.blob();
 }
 
 /** O diff inteiro da worktree para `git apply` (`GET /tasks/{id}/patch`), nos bytes originais: pode não ser UTF-8. */
 async function taskPatch(id: string): Promise<Blob> {
-  const resp = await fetch(`${base()}/tasks/${id}/patch`, { headers: await authHeaders() });
+  const resp = await send(`${base()}/tasks/${id}/patch`, { headers: await authHeaders() });
   if (!resp.ok) {
     // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
     throw apiError(await resp.text().catch(() => ""), resp.status);
@@ -1416,7 +1426,7 @@ async function taskPatch(id: string): Promise<Blob> {
 /** As tarefas do filtro em CSV (`GET /tasks/export.csv`), com BOM para o Excel. */
 async function exportTasksCsv(filter: TaskFilter, sep: "," | ";"): Promise<string> {
   const params = filterParams(filter, new URLSearchParams({ sep }));
-  const resp = await fetch(`${base()}/tasks/export.csv?${params}`, { headers: await authHeaders() });
+  const resp = await send(`${base()}/tasks/export.csv?${params}`, { headers: await authHeaders() });
   if (!resp.ok) {
     // As recusas do axum (JSON que não bate com o tipo, de um daemon de outra versão) vêm em texto puro.
     throw apiError(await resp.text().catch(() => ""), resp.status);
@@ -1860,7 +1870,7 @@ export const api = {
   workItemImage,
   taskRemoteImage,
   taskFileImage: async (id: string, path: string, attachments = false): Promise<Blob> => {
-    const resp = await fetch(`${base()}/tasks/${id}/file-image?${new URLSearchParams({ path, ...(attachments ? { attachments: "true" } : {}) })}`, { headers: await authHeaders() });
+    const resp = await send(`${base()}/tasks/${id}/file-image?${new URLSearchParams({ path, ...(attachments ? { attachments: "true" } : {}) })}`, { headers: await authHeaders() });
     if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
     return resp.blob();
   },
@@ -1878,8 +1888,8 @@ export const api = {
   /** Estado da vigia dos work items: boards, mudanças recentes e menções. */
   workWatch: () => request<WorkWatchStatus>("/work-watch"),
   /** Marca como vistas as mudanças do item, para todos os clientes. */
-  markWorkItemSeen: (provider: IntegrationProvider, id: string) =>
-    request<void>("/work-watch/seen", { method: "POST", body: JSON.stringify({ provider, id }) }),
+  markWorkItemSeen: (provider: IntegrationProvider, id: string, url: string) =>
+    request<void>("/work-watch/seen", { method: "POST", body: JSON.stringify({ provider, id, url }) }),
   /** Quem atende issues, pull requests, CI...: os plugins, com o que cada um oferece. */
   providers: () => request<Provider[]>("/providers"),
   /** Confere o login e a configuração de um provedor; `config` é a da tela, ainda não salva. */

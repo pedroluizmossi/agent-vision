@@ -11,7 +11,7 @@ import type { ToolPatch } from "@/bindings/core";
 import { CodeBlock } from "@/components/Content";
 import { ToolImages } from "@/components/ToolImages";
 import { isEditPreview, ToolEdit } from "@/components/EditPreview";
-import { toolPreview } from "@/lib/permissions";
+import { runsCommand, toolPreview } from "@/lib/permissions";
 import { shortDetail } from "@/lib/work-steps";
 import { ChangeRoots } from "@/components/ChangedFiles";
 import type { ToolCall, ToolResult } from "./transcript-parts";
@@ -104,7 +104,7 @@ export function ToolActivity({
   const Icon = (name && TOOL_ICONS[name]) || WrenchIcon;
   const failed = result?.state === "error";
   const summary = call ? toolSummary(call.input) : "";
-  const isShell = name === "Bash" || name === "shell";
+  const isShell = name != null && runsCommand(name);
   const output = typeof result?.content === "string" ? result.content : JSON.stringify(result?.content);
 
   return (

@@ -69,10 +69,11 @@ falhas, às que falharam).
 
 ## Baixar CSV
 
-**Baixar CSV** gera `agent-vision-uso-AAAA-MM-DD.csv` do período escolhido:
+**Baixar CSV** gera `agent-vision-uso-AAAA-MM-DD.csv` (`agent-vision-usage-…` com o app em inglês) do período escolhido:
 
 - **Por dia**: dia × grupo atual, com tarefas, falhas, custo em dólares e horas.
-- **Detalhado**: as linhas do daemon, com o projeto ao lado da pasta.
+- **Detalhado**: as linhas do daemon, com o projeto ao lado da pasta. No fim, `api_equivalent_usd` (o equivalente em API) e
+  `estimated_usd` (a parte do custo calculada pelo preço do modelo).
 
 O separador segue o idioma (`;` e vírgula decimal em português, `,` e ponto em inglês) e pode ser
 trocado no próprio menu.

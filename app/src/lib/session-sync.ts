@@ -3,7 +3,7 @@ import type { SessionRef } from "@/api";
 import { COMMS_KEY } from "@/lib/comms";
 
 /** Consultas de uso agregado: pesadas e sem pressa, relidas no máximo a cada `SLOW_REFRESH_MS`. */
-const SLOW_KEYS = ["session-stats", "usage", "hour-activity", "tool-usage"] as const;
+const SLOW_KEYS = ["session-stats", "usage", "usage-history", "hour-activity", "tool-usage"] as const;
 export const SLOW_REFRESH_MS = 30_000;
 
 const slow = new WeakMap<QueryClient, { last: number; timer?: ReturnType<typeof setTimeout> }>();

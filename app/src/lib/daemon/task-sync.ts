@@ -109,6 +109,7 @@ export function upsertTask(qc: QueryClient, task: Task) {
   }
   if (finished || worktreeChanged || (isIdle(task.status) && costChanged(before, task))) {
     refreshSoon(qc, ["usage"]);
+    refreshSoon(qc, ["usage-history"]);
     refreshSoon(qc, ["costliest-tasks"]);
   } else if (costChanged(before, task)) {
     // O daemon grava o uso a cada turno (`Runner::save_usage`) e publica a tarefa com o custo novo: só

@@ -4,10 +4,10 @@ import type { ConversationEvent, LocalSession } from "@/lib/sessions";
 const fence = (text: string) => "`".repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)));
 
 /** Conversa de uma sessão local em Markdown, como a exportação das tarefas. */
-export function sessionMarkdown(session: LocalSession, events: ConversationEvent[], labels: { you: string; untitled: string; tool: string; output: string }, tools = true): string {
+export function sessionMarkdown(session: LocalSession, events: ConversationEvent[], labels: { you: string; untitled: string; tool: string; output: string; session: string; folder: string }, tools = true): string {
   const agent = AGENT_LABEL[session.agent];
-  const out = [`# ${session.title || labels.untitled}`, "", `- **Agent:** ${agent}`, `- **Sessão:** \`${session.id}\``];
-  if (session.cwd) out.push(`- **Pasta:** \`${session.cwd}\``);
+  const out = [`# ${session.title || labels.untitled}`, "", `- **Agent:** ${agent}`, `- **${labels.session}:** \`${session.id}\``];
+  if (session.cwd) out.push(`- **${labels.folder}:** \`${session.cwd}\``);
   out.push("");
   let speaker = "";
   for (const e of events) {

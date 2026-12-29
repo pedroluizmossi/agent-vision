@@ -2,11 +2,26 @@ import { afterEach, expect, test, vi } from "vitest";
 import i18next from "i18next";
 import { ApiError, api } from "@/api";
 import "@/lib/i18n";
+import { errorReason } from "@/lib/system-diagnostics";
 
 afterEach(() => vi.unstubAllGlobals());
 
 const respond = (status: number, body: string) =>
   vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { status })));
+
+test("sem resposta do daemon, o erro sai no idioma do app, e o cancelamento passa como veio", async () => {
+  const failure = new TypeError("Failed to fetch");
+  vi.stubGlobal("fetch", vi.fn(async () => { throw failure; }));
+  const error = (await api.health().catch((e: unknown) => e)) as Error;
+  expect(error).not.toBeInstanceOf(ApiError);
+  expect(error.message).toBe(i18next.t("error.network"));
+  expect(error.cause).toBe(failure);
+  expect(errorReason(error).reason).toBe("network");
+
+  const aborted = new DOMException("cancelado", "AbortError");
+  vi.stubGlobal("fetch", vi.fn(async () => { throw aborted; }));
+  await expect(api.health()).rejects.toBe(aborted);
+});
 
 test("o erro do daemon mostra a mensagem em JSON ou o texto puro da recusa", async () => {
   respond(403, JSON.stringify({ error: "o terminal só abre em pastas de projetos ou de tarefas" }));

@@ -7,7 +7,7 @@ import { HEAD, IDLE_MS, LogFormatter, formatLine, logPatterns, stripAnsi, type L
 // um teste do core confere que este arquivo os contém.
 const LOG4J_CONTEXT = String.raw`^(?<level>TRACE|DEBUG|INFO|NOTICE|WARN(?:ING)?|ERROR|SEVERE|FATAL|CONFIG|FINE(?:R|ST)?)\s+(?:(?<context>\([^()]*\))\s+)?(?<thread>\[[^\]]*\])\s+(?<logger>[^\s\[\]()]+)\s+-\s?(?<message>.*)$`;
 const TTCC = String.raw`^(?<time>(?:\d{4}-\d{2}-\d{2}[T ])?\d{2}:\d{2}:\d{2}(?:[.,]\d{1,9})?|\d+)\s+(?<thread>\[[^\]]*\])\s+(?<level>TRACE|DEBUG|INFO|NOTICE|WARN(?:ING)?|ERROR|SEVERE|FATAL|CONFIG|FINE(?:R|ST)?)\s+(?<logger>[^\s\[\]]+)\s+-\s?(?<message>.*)$`;
-const SPRING_BOOT = String.raw`^(?<time>\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d{1,9})?(?:Z|[+-]\d{2}:?\d{2})?)\s+(?<level>TRACE|DEBUG|INFO|NOTICE|WARN(?:ING)?|ERROR|SEVERE|FATAL|CONFIG|FINE(?:R|ST)?)\s+(?<pid>\d+)\s+---\s+(?:\[[^\]]*\]\s+)??(?<thread>\[[^\]]*\])\s+(?<logger>[^\s\[\]]+)\s*:\s?(?<message>.*)$`;
+const SPRING_BOOT = String.raw`^(?<time>\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d{1,9})?(?:Z|[+-]\d{2}:?\d{2})?)\s+(?<level>TRACE|DEBUG|INFO|NOTICE|WARN(?:ING)?|ERROR|SEVERE|FATAL|CONFIG|FINE(?:R|ST)?)\s+(?<pid>\d+)\s+---\s+(?:\[[^\]]*\]\s+)?(?<thread>\[[^\]]*\])(?:\s+\[[^\]]*\])?\s+(?<logger>[^\s\[\]]+)\s*:\s?(?<message>.*)$`;
 const LINES = [LOG4J_CONTEXT, TTCC, SPRING_BOOT];
 const FRAME = String.raw`\bat\s+(?:[\w.$-]+(?:@[\w.-]+)?/{1,2})?(?<symbol>[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\.[\w$<>-]+\((?<file>[\w$-]+\.(?:java|kt|groovy|scala))(?::(?<line>\d+))?\)`;
 
@@ -83,6 +83,9 @@ test("segundo formato (ms [thread] NÍVEL logger) e o padrão do Spring Boot", (
   // Spring Boot 3.2+, com o nome da aplicação antes da thread.
   const named = format("2024-01-01T10:00:00.000+00:00 ERROR 1234 --- [loja] [           main] c.e.App      : falhou");
   expect(named).toContain(`${sgr("2", "[           main]")} ${sgr("36", "c.e.App")}      : ${sgr("31", "falhou")}`);
+  // Com rastreamento, o identificador vem depois da thread.
+  const traced = format("2024-01-01T10:00:00.000Z  INFO 1234 --- [loja] [nio-8080-exec-1] [803b448a-3425f23b] c.e.App : oi");
+  expect(traced).toContain(`${sgr("2", "[nio-8080-exec-1]")} [803b448a-3425f23b] ${sgr("36", "c.e.App")} : oi`);
 });
 
 test("sem o modo compacto, o texto visível fica idêntico ao original", () => {
@@ -106,6 +109,7 @@ test("reconhecimento genérico do nível para logs de outras linguagens", () => 
   expect(format("2024-01-01 10:00:00,123 WARNING mod: algo", NORMAL, logPatterns([]))).toBe(
     `${sgr("2", "2024-01-01 10:00:00,123 ")}${sgr("1;33", "WARNING")} mod: algo`,
   );
+  expect(format("CRITICAL caiu", NORMAL, logPatterns([]))).toBe(`${sgr("1;31", "CRITICAL")}${sgr("31", " caiu")}`);
   // Texto qualquer, sem nível antes, não muda.
   expect(format("Compilando 12 arquivos", NORMAL, logPatterns([]))).toBe("Compilando 12 arquivos");
 });

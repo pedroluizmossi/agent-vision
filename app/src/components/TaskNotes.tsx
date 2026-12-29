@@ -1,5 +1,5 @@
 import { ActionButton } from "./ActionButton";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DetailGroup } from "./DetailGroup";
 import { Textarea } from "@ui-sdk/react/textarea";
@@ -21,31 +21,40 @@ export function PinButton({ task }: { task: Task }) {
   );
 }
 
-/** Anotações do usuário sobre a tarefa, salvas no daemon ao sair do campo ou com Ctrl+Enter. */
+/** Anotações do usuário sobre a tarefa, salvas no daemon ao sair do campo ou da tarefa, ou com Ctrl+Enter. */
 export function TaskNotes({ task }: { task: Task }) {
   const { t } = useTranslation();
   const annotate = useAnnotateTask();
   const saved = task.notes ?? "";
   const [draft, setDraft] = useState(saved);
   const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
+  // O texto já enviado, até o daemon responder: sair do campo e da tarefa em seguida não grava duas vezes.
+  const sent = useRef<string | null>(null);
   // Outra janela mudou as notas: acompanha, a menos que haja edição pendente aqui.
   const [base, setBase] = useState(saved);
   useEffect(() => {
     setDraft((current) => (current.trimEnd() === base.trimEnd() ? saved : current));
     setBase(saved);
+    sent.current = null;
   }, [saved]);
 
   const save = async () => {
-    if (draft.trimEnd() === saved) return;
+    if (draft.trimEnd() === saved || draft === sent.current) return;
+    sent.current = draft;
     setState("saving");
     try {
       await annotate.mutateAsync({ id: task.id, notes: draft });
       setState("saved");
     } catch (e) {
+      sent.current = null;
       setState("idle");
       toast.error(t("task.annotateError"), { description: e instanceof Error ? e.message : undefined });
     }
   };
+  // Trocar de tarefa ou fechar os detalhes pelo teclado remove o campo sem `blur`: o que falta salvar vai na saída.
+  const latest = useRef(save);
+  latest.current = save;
+  useEffect(() => () => void latest.current(), []);
 
   return (
     <DetailGroup id="notes" icon={NotebookPenIcon} label={t("task.notes")} initial={saved.length > 0}>

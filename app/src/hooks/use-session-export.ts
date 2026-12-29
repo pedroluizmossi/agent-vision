@@ -15,12 +15,14 @@ export function useSessionExport() {
         untitled: t("session.untitled"),
         tool: t("export.tool"),
         output: t("export.output"),
+        session: t("export.session"),
+        folder: t("export.folder"),
       });
       if (action === "download") {
         const url = URL.createObjectURL(new Blob([md], { type: "text/markdown" }));
         const link = document.createElement("a");
         link.href = url;
-        link.download = `sessao-${session.id.slice(0, 8)}.md`;
+        link.download = `${t("export.sessionFile")}-${session.id.slice(0, 8)}.md`;
         link.click();
         URL.revokeObjectURL(url);
       } else {

@@ -19,6 +19,8 @@ export function WebhookSettings() {
   const qc = useQueryClient();
   const saved = useQuery({ queryKey: ["webhook"], queryFn: api.webhook });
   const [draft, setDraft] = useState<Settings | null>(null);
+  // As etiquetas como foram digitadas: refazer o texto a partir da lista comeria a vírgula e o espaço.
+  const [labels, setLabels] = useState<string | null>(null);
   const [status, setStatus] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const projects = useProjects().data ?? [];
@@ -41,6 +43,7 @@ export function WebhookSettings() {
         const next = await api.saveWebhook(draft);
         qc.setQueryData(["webhook"], next);
         setDraft(next);
+        setLabels(null);
         setStatus({ kind: "ok", text: t("webhook.saved") });
       } else {
         await api.testWebhook(draft);
@@ -96,8 +99,12 @@ export function WebhookSettings() {
       )}
       <Field>
         <FieldLabel>{t("webhook.labels")}</FieldLabel>
-        <Input value={(draft.labels ?? []).join(", ")} placeholder={t("webhook.labelsPlaceholder")}
-          onChange={(e) => set("labels", e.currentTarget.value.split(",").map((l) => l.trim()).filter(Boolean))} />
+        <Input value={labels ?? (draft.labels ?? []).join(", ")} placeholder={t("webhook.labelsPlaceholder")}
+          onChange={(e) => {
+            const text = e.currentTarget.value;
+            setLabels(text);
+            set("labels", text.split(",").map((l) => l.trim()).filter(Boolean));
+          }} />
         <FieldDescription>{t("webhook.labelsHint")}</FieldDescription>
       </Field>
       <div className="flex flex-wrap items-center gap-2">

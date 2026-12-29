@@ -88,6 +88,7 @@ test("identifica ações de ferramentas sem mostrar o script no resumo", () => {
   expect(toolAction("exec await eval(load(''))('pnpm vitest run')")).toBe("test");
   expect(toolAction("mcp__Claude_Browser__navigate http://localhost")).toBe("browser");
   expect(toolAction("wait")).toBe("wait");
+  expect(toolAction("run_command cargo test")).toBe("test");
   expect(toolAction("Bash pnpm typecheck")).toBe("types");
   expect(toolDetail("apply_patch *** Update File: app/src/Dashboard.tsx")).toBe("Dashboard.tsx");
   expect(toolDetail("exec const data = {}")).toBe("");

@@ -34,7 +34,7 @@ export const languageOf = (path: string) => EXTENSION_LANGUAGE[path.split(".").p
 const SHELL_TOOLS = new Set(["Bash", "shell", "PowerShell"]);
 
 /** A ferramenta roda um comando no shell, em qualquer CLI. */
-export const runsCommand = (tool: string) => SHELL_TOOLS.has(tool) || tool === "bash";
+export const runsCommand = (tool: string) => SHELL_TOOLS.has(tool) || tool === "bash" || tool === "exec_command" || tool === "run_command";
 
 const text = (value: unknown) => (typeof value === "string" ? value : undefined);
 
@@ -56,7 +56,7 @@ export function permissionPreview(tool: string, input: unknown, limit = PREVIEW_
   }
   const path = obj ? text(obj.file_path) ?? text(obj.notebook_path) ?? text(obj.path) : undefined;
   if (obj && path && WRITE_TOOLS.has(tool) && typeof obj.content === "string") {
-    const lines = obj.content.split("\n");
+    const lines = obj.content.replace(/\n$/, "").split("\n");
     const { text: content, cut } = firstLines(lines, limit);
     return { kind: "write", path, content, lines: lines.length, cut };
   }

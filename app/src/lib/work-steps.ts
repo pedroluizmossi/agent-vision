@@ -61,7 +61,8 @@ export function alikeCommands<T extends { command?: string }>(calls: T[]): (T | 
   });
 }
 
-const LEADING_CD = /^\s*cd\s+(?:'([^']*)'|"([^"]*)"|(\S+))\s*(?:&&|;|\n)\s*/;
+/** O `cd` do começo de um comando, com a pasta em um dos três grupos. */
+export const LEADING_CD = /^\s*cd\s+(?:'([^']*)'|"([^"]*)"|(\S+))\s*(?:&&|;|\n)\s*/;
 
 /**
  * O comando ou caminho como a linha da conversa o mostra: numa linha só, sem as pastas conhecidas (a worktree, o

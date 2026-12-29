@@ -261,13 +261,15 @@ export function toolSummary(input: unknown): string {
   }
   if (typeof input === "object" && !Array.isArray(input)) {
     const obj = input as Record<string, unknown>;
-    if (Array.isArray(obj.command) && obj.command.every((part) => typeof part === "string")) {
-      const argv = obj.command as string[];
+    // `cmd` é do `exec_command` das sessões do Codex; `CommandLine` e `Path`, do Antigravity.
+    const command = obj.command ?? obj.cmd ?? obj.CommandLine;
+    if (Array.isArray(command) && command.every((part) => typeof part === "string")) {
+      const argv = command as string[];
       // `["bash", "-lc", "comando"]`: só o comando.
       return argv.length === 3 && isShell(argv[0]!) && /^-l?c$/.test(argv[1]!) ? argv[2]! : argv.join(" ");
     }
-    if (typeof obj.command === "string") return unwrapShell(obj.command);
-    for (const key of ["file_path", "path", "pattern", "url", "query", "description"]) {
+    if (typeof command === "string") return unwrapShell(command);
+    for (const key of ["file_path", "path", "Path", "pattern", "url", "query", "description"]) {
       if (typeof obj[key] === "string") return obj[key] as string;
     }
   }
@@ -278,6 +280,9 @@ const isShell = (program: string) => /^(?:\S*\/)?(?:ba|z|da|k)?sh$/.test(program
 
 /** `/usr/bin/zsh -lc "cat a && ls"` vira `cat a && ls`: o embrulho do shell (como o Codex manda) é ruído. */
 function unwrapShell(command: string): string {
+  // Um comando de uma palavra só vem sem aspas; com mais de uma, o shell só rodaria a primeira.
+  const bare = /^(\S+)\s+-l?c\s+([^\s'"\\]+)$/.exec(command.trim());
+  if (bare && isShell(bare[1]!)) return bare[2]!;
   const match = /^(\S+)\s+-l?c\s+(["'])([\s\S]*)\2\s*$/.exec(command.trim());
   if (!match || !isShell(match[1]!)) return command;
   const body = match[3]!;

@@ -5,6 +5,7 @@ import type { CancelledBy, EventKind, SettingChange, TaskStatus } from "@/api";
 import { requestSummary } from "@/lib/command-results";
 import { toolSummary } from "@/lib/format";
 import { QUESTION_TOOL, questionsOf } from "@/lib/questions";
+import { LEADING_CD } from "@/lib/work-steps";
 
 export type StepKind =
   | "user" | "tool" | "message" | "thinking" | "result" | "error"
@@ -79,9 +80,6 @@ const time = (ts: string) => {
 };
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
-
-/** Quase todo comando começa entrando na pasta, e isso esconderia o que ele faz. */
-const LEADING_CD = /^\s*cd\s+\S+\s*(?:&&|;|\n)\s*/;
 
 /** O turno acabou: nada que ele abriu continua rodando. */
 const SETTLED: ReadonlySet<TaskStatus> = new Set(["review", "completed", "failed", "cancelled"]);
@@ -208,6 +206,7 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
         if (event.id != null) open.set(event.id, { parent: event.parent, result: resultIndex });
         return step("tool", event.seq, start, end, {
           name: event.name,
+          // Quase todo comando começa entrando na pasta, e isso esconderia o que ele faz.
           summary: oneLine(toolSummary(event.input).replace(LEADING_CD, "")),
           isError,
           ...(queued ? { queued } : {}),

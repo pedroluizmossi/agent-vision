@@ -6,6 +6,7 @@ import { toast } from "@ui-sdk/react/toast";
 import { AGENT_LABEL, type Job, type Task, type WorkflowNotice, type WorkItemChange } from "@/api";
 import { money } from "@/lib/format";
 import { loadUserSettings, type UserSettings } from "@/lib/user-settings";
+import { itemNumber } from "@/lib/work-item-sources";
 import { WORKFLOW_RUN_META } from "@/lib/workflows";
 
 /** Fim de tarefa que pode gerar aviso. `review`: concluída com a worktree aberta, à espera de merge. */
@@ -136,6 +137,9 @@ export function crossedCost(before: number | null | undefined, after: number | n
   return (before ?? 0) < limit && after >= limit;
 }
 
+/** Como o aviso chama a tarefa: o nome que o usuário deu, a função ou a primeira linha do pedido. */
+const noticeName = (task: Task) => (task.title?.trim() || task.role || task.prompt.split("\n", 1)[0]!).slice(0, 120);
+
 /**
  * Avisa que uma tarefa passou do custo configurado, pelo mesmo canal dos outros avisos. `before` é a
  * tarefa antes da atualização; o custo comparado é o custo mostrado (ver `lib/cost.ts`).
@@ -155,7 +159,7 @@ export function notifyCostAlert(task: Task, before: Pick<Task, "cost_usd" | "api
     sound: settings.notifySound,
   };
   const title = i18next.t("notify.cost", { agent: AGENT_LABEL[task.agent], cost: costText(taskParts(task), mode) ?? money(after ?? 0) });
-  deliver(delivery, title, task.role || task.prompt.split("\n", 1)[0].slice(0, 120));
+  deliver(delivery, title, noticeName(task));
 }
 
 /** Avisa que a tarefa terminou, conforme as escolhas de Configurações → Notificações. */
@@ -172,7 +176,7 @@ export function notifyTaskFinished(task: Task) {
   });
   if (!delivery) return;
   const title = i18next.t(TITLE_KEY[delivery.event as NotifyEvent], { agent: AGENT_LABEL[task.agent] });
-  const what = task.role || task.prompt.split("\n", 1)[0].slice(0, 120);
+  const what = noticeName(task);
   const body = task.status === "failed" && task.failure ? `${i18next.t(`failure.${task.failure}.title`)} ${what}` : what;
   deliver(delivery, title, body);
 }
@@ -201,7 +205,7 @@ export function notifyApproval(task: Task, question?: string) {
     viewing: location.hash.includes(task.id),
   });
   if (!delivery) return;
-  const body = question?.slice(0, 200) || task.role || task.prompt.split("\n", 1)[0].slice(0, 120);
+  const body = question?.slice(0, 200) || noticeName(task);
   deliver(delivery, i18next.t("notify.approval", { agent: AGENT_LABEL[task.agent] }), body);
 }
 
@@ -294,11 +298,11 @@ export function notifyWorkItemChanges(changes: readonly WorkItemChange[], descri
   if (!delivery) return;
   if (changes.length > WORK_ITEM_NOTICES) {
     const items = new Set(changes.map((c) => `${c.provider}:${c.id}`)).size;
-    const body = changes.slice(0, WORK_ITEM_NOTICES).map((c) => `#${c.id} ${describe(c)}`).join("\n");
+    const body = changes.slice(0, WORK_ITEM_NOTICES).map((c) => `${itemNumber(c.provider, c.id)} ${describe(c)}`).join("\n");
     deliver(delivery, i18next.t("notify.workItems", { count: items }), body);
     return;
   }
   for (const change of changes) {
-    deliver(delivery, `#${change.id} ${change.title}`.slice(0, 120), describe(change));
+    deliver(delivery, `${itemNumber(change.provider, change.id)} ${change.title}`.slice(0, 120), describe(change));
   }
 }
