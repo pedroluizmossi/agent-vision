@@ -189,6 +189,17 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         parent: Option<String>,
+        /// O script que fez a chamada (Code Mode do Claude Code); `None` na chamada direta. As chamadas do mesmo script
+        /// são um passo só na conversa.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        script: Option<String>,
+    },
+    /// O que faz o script `id` ([`EventKind::ToolCall`]), nas palavras do agent. Pode vir depois das chamadas: a CLI
+    /// só o conta no histórico, que ela grava com atraso.
+    Script {
+        id: String,
+        title: String,
     },
     ToolResult {
         #[serde(default)]
@@ -206,6 +217,10 @@ pub enum EventKind {
         /// Imagens que a ferramenta devolveu, fora do texto (um Read de PNG, um screenshot de MCP).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         images: Vec<ToolImage>,
+        /// O que a escrita mudou num arquivo que já existia, quando a CLI informa: a entrada só traz o conteúdo novo.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        patch: Option<ToolPatch>,
     },
     Result {
         text: Option<String>,
@@ -536,6 +551,16 @@ impl Attachment {
     pub fn is_model_image(&self) -> bool {
         MODEL_IMAGE_TYPES.contains(&self.mime.as_str())
     }
+}
+
+/// O diff de uma escrita sobre um arquivo que já existia.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ToolPatch {
+    pub added: u32,
+    pub removed: u32,
+    /// As linhas do diff, com `+`, `-` ou espaço na frente. Cortado como a saída das ferramentas.
+    pub diff: String,
 }
 
 /// Imagem que uma ferramenta devolveu. O adapter a tira do texto com os bytes em `data`; o `Runner` grava os

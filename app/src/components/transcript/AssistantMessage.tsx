@@ -8,7 +8,7 @@ import { cx } from "@/lib/cx";
 import { useUserSettings } from "@/lib/settings-context";
 import type { TranscriptLevel } from "@/lib/user-settings";
 import { fileChanges, inputFiles, workKind } from "@/lib/work-summary";
-import { cost, elapsed } from "@/lib/format";
+import { cost, elapsed, toolSummary } from "@/lib/format";
 import { hasOpenPermission, messageText, metadataOf, turnOf, type PermissionEntry } from "@/lib/transcript";
 import { Markdown } from "@/components/Content";
 import { MessageButtons } from "@/components/PluginSurfaces";
@@ -18,7 +18,7 @@ import { ToolImages } from "@/components/ToolImages";
 import { isServiceProposal, proposalOf } from "@/lib/service-proposal";
 import { isEditPreview, ToolEdit } from "@/components/EditPreview";
 import { ProposalFolder, ServiceProposal } from "@/components/ServiceProposal";
-import { permissionPreview, TRANSCRIPT_LINES } from "@/lib/permissions";
+import { toolPreview } from "@/lib/permissions";
 import { panelsAsText } from "@/lib/agent-panel-text";
 import { type AgentLink, MessageTime, type TaskResult, type ToolCall, type ToolResult } from "./transcript-parts";
 import { NewDivider, NoticeRow, TechnicalRow } from "./rows";
@@ -68,29 +68,34 @@ export const AssistantMessage = memo(function AssistantMessage({
     message.parts.filter((p): p is ToolCall => p.type === "tool-call").map((p) => p.id),
   );
   const turn = turnOf(message);
-  const streaming = metadataOf(message)?.streaming;
+  const {
+    streaming, parents = {}, fullChars = {}, toolImages = {}, permissions = [], notices = [], scripts = {}, scriptTitles, patches = {}, spans = {},
+  } = metadataOf(message) ?? {};
   const copyText = panelsAsText(messageText(message));
   // O que o turno mudou nos arquivos, num resumo só no fim do turno (ou da mensagem, quando o histórico não traz o
   // fim, como em sessões locais); só a chamada que falhou fica de fora.
   const changes = turn?.outcome || !running
     ? fileChanges(message.parts.filter((p): p is ToolCall => p.type === "tool-call")
-      .map((p) => ({ name: p.name, input: p.input, failed: results.get(p.id)?.state === "error" })))
+      .map((p) => ({ name: p.name, input: p.input, failed: results.get(p.id)?.state === "error", patch: patches[p.id] })))
     : [];
-  const { parents = {}, fullChars = {}, toolImages = {}, permissions = [], notices = [] } = metadataOf(message) ?? {};
   // As imagens de uma chamada: dentro da ferramenta ou à vista, abaixo dela (`pictures`), pela preferência.
   const imagesInside = imagesAt === "inside";
   const imageProps = (id: string) => ({ images: toolImages[id], taskId, imagesInside });
   const diffsInside = diffsAt === "inside";
-  // À vista, abaixo da ferramenta (ou do bloco em que ela entrou): a linha de cada edição, que abre o diff, e as imagens.
-  const pictures = (id: string, key: string, tool?: string, call?: ToolCall) => {
+  // A linha de uma edição, que abre o diff. A que falhou não mudou nada: fica só dentro da ferramenta. A lista de
+  // arquivos de um `file_change` também: o resumo do turno já junta os arquivos.
+  const editRow = (call: ToolCall, key: string) => {
+    if (diffsInside || results.get(call.id)?.state === "error") return undefined;
+    const preview = toolPreview(call.name, call.input, patches[call.id]);
+    return isEditPreview(preview) && preview.kind !== "files" ? <ToolEdit key={`edit-${key}`} preview={preview} collapsed /> : undefined;
+  };
+  // À vista, abaixo da ferramenta (ou do bloco em que ela entrou): as imagens e, com `edits`, a linha de cada edição.
+  const pictures = (id: string, key: string, tool?: string, call?: ToolCall, edits = false) => {
     const images = toolImages[id];
     const shown = !imagesInside && taskId && images?.length
       ? <ToolImages key={`pictures-${key}`} taskId={taskId} images={images} tool={tool} />
       : undefined;
-    // A edição que falhou não mudou nada: fica só dentro da ferramenta. A lista de arquivos de um `file_change`
-    // também: o resumo do turno já junta os arquivos, e repetir "Mudou 1 arquivo" a cada edição só polui.
-    const preview = call && !diffsInside && results.get(id)?.state !== "error" ? permissionPreview(call.name, call.input, TRANSCRIPT_LINES) : null;
-    const edit = preview && isEditPreview(preview) && preview.kind !== "files" ? <ToolEdit key={`edit-${key}`} preview={preview} collapsed /> : undefined;
+    const edit = call && edits ? editRow(call, key) : undefined;
     // O rascunho de serviço que o daemon conferiu (ADR 0032): o cartão leva ao diálogo preenchido.
     const done = results.get(id);
     const proposal = call && (taskId || folder) && isServiceProposal(call.name, call.input) && done?.state === "complete" ? proposalOf(typeof done.content === "string" ? done.content : undefined) : null;
@@ -151,10 +156,10 @@ export const AssistantMessage = memo(function AssistantMessage({
             key,
             node: (
               <PermissionBlock key={key} entry={permission} taskId={answerTask} attached docked={docked}>
-                <ToolActivity call={part} result={done} running={running} fullChars={fullChars[part.id]} {...imageProps(part.id)} diffInside={diffsInside} />
+                <ToolActivity call={part} result={done} running={running} fullChars={fullChars[part.id]} {...imageProps(part.id)} diffInside={diffsInside} patch={patches[part.id]} />
               </PermissionBlock>
             ),
-            pictures: pictures(part.id, key, part.name, part),
+            pictures: pictures(part.id, key, part.name, part, true),
           };
         }
         const comms = agentToolCall(part.name, part.input);
@@ -165,11 +170,19 @@ export const AssistantMessage = memo(function AssistantMessage({
           return { key, spawn: { call: part, spawn: comms, result: results.get(part.id) } };
         }
         const done = results.get(part.id);
+        const kind = workKind(part.name);
+        const each = diffsAt === "each";
         return {
           key,
-          work: { name: part.name, kind: workKind(part.name), files: inputFiles(part.input), failed: done?.state === "error", pending: running && !done },
-          node: <ToolActivity key={key} call={part} result={done} running={running} fullChars={fullChars[part.id]} {...imageProps(part.id)} diffInside={diffsInside} />,
-          pictures: pictures(part.id, key, part.name, part),
+          work: {
+            name: part.name, kind, files: inputFiles(part.input), failed: done?.state === "error", pending: running && !done, input: part.input,
+            ...(kind === "command" && { command: toolSummary(part.input) }),
+            script: scripts[part.id], patch: patches[part.id], span: spans[part.id],
+          },
+          node: <ToolActivity key={key} call={part} result={done} running={running} fullChars={fullChars[part.id]} {...imageProps(part.id)} diffInside={!each} patch={patches[part.id]} />,
+          // Sozinha, a edição já é uma linha: a da ferramenta em cima dela só repetiria o arquivo.
+          alone: each || !done ? undefined : editRow(part, key),
+          pictures: pictures(part.id, key, part.name, part, each),
         };
       }
       case "tool-result":
@@ -178,7 +191,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           ? { key, work: "skip" }
           : {
             key,
-            work: { name: t("transcript.toolResult"), kind: "other", failed: part.state === "error", pending: false },
+            work: { name: t("transcript.toolResult"), kind: "other", failed: part.state === "error", pending: false, orphan: true },
             node: <ToolActivity key={key} result={part} running={false} {...imageProps(part.toolCallId)} />,
             pictures: pictures(part.toolCallId, key),
           };
@@ -207,7 +220,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       at: item.at,
       node: (
         <SpawnActivity key={item.key} {...item.spawn} running={running} agentLink={agentLink}>
-          {own.length > 0 && <div className="border-line ml-2 flex flex-col gap-1 border-l pl-4">{groupWork(own, working)}</div>}
+          {own.length > 0 && <div className="border-line ml-2 flex flex-col gap-1 border-l pl-4">{groupWork(own, working, scriptTitles)}</div>}
         </SpawnActivity>
       ),
     };
@@ -219,7 +232,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   return (
     <div className="group flex flex-col gap-2.5">
       {[
-        ...groupWork(items, running && !liveText, newPart),
+        ...groupWork(items, running && !liveText, scriptTitles, newPart),
         liveText && newPart === message.parts.length ? <NewDivider key="new" inside /> : null,
         liveText,
       ]}

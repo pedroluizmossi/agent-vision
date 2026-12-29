@@ -33,11 +33,12 @@ export const isEditPreview = (preview: PermissionPreview): preview is Extract<Pe
 
 /**
  * Uma edição na conversa: o arquivo, as linhas a mais e a menos, e o diff (ou o conteúdo novo), com rolagem.
- * `collapsed`: só a linha com o arquivo e os totais, que abre o diff.
+ * `collapsed`: só a linha com o arquivo e os totais, que abre o diff. `bare`: só o diff, sob uma linha que já diz o resto.
  */
-export function ToolEdit({ preview, collapsed = false }: {
+export function ToolEdit({ preview, collapsed = false, bare = false }: {
   preview: Extract<PermissionPreview, { kind: "edit" | "write" | "files" }>;
   collapsed?: boolean;
+  bare?: boolean;
 }) {
   const { t } = useTranslation();
   const roots = useContext(ChangeRoots);
@@ -78,6 +79,7 @@ export function ToolEdit({ preview, collapsed = false }: {
       {preview.cut && <p className="text-muted-fg text-xs">{t("transcript.edit.cut")}</p>}
     </>
   );
+  if (bare) return <div className="flex flex-col gap-1">{body}</div>;
   if (collapsed) {
     return (
       <section aria-label={title}>

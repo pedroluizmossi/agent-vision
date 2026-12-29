@@ -1,4 +1,5 @@
 import type { UIMessage } from "@tanstack/ai";
+import type { ToolPatch } from "@/bindings/core";
 import { editDiff } from "./line-diff";
 import { isWindowsPath, pathDepth, relativeTo, trimPath } from "./paths";
 
@@ -110,9 +111,10 @@ const lines = (text: unknown) => (typeof text === "string" && text !== "" ? text
 
 /**
  * O que as chamadas de edição bem-sucedidas mudaram, por arquivo. As linhas são contadas pela entrada (o diff do
- * trecho trocado no `Edit`, o conteúdo inteiro no `Write`): é uma estimativa, não o diff do git.
+ * trecho trocado no `Edit`, o conteúdo inteiro no `Write` de um arquivo novo) ou pelo diff que a CLI mandou (`patch`): é
+ * uma estimativa, não o diff do git.
  */
-export function fileChanges(calls: { name: string; input: unknown; failed: boolean }[]): FileChange[] {
+export function fileChanges(calls: { name: string; input: unknown; failed: boolean; patch?: ToolPatch }[]): FileChange[] {
   const byPath = new Map<string, FileChange>();
   for (const call of calls) {
     if (call.failed || workKind(call.name) !== "edit") continue;
@@ -122,7 +124,8 @@ export function fileChanges(calls: { name: string; input: unknown; failed: boole
         ? input.edits.filter((edit): edit is Record<string, unknown> => edit != null && typeof edit === "object")
       : null;
     const counted: [number, number] | null =
-      edits ? edits.map(editDiff).reduce<[number, number]>((sum, diff) => [sum[0] + diff.added, sum[1] + diff.removed], [0, 0])
+      call.patch ? [call.patch.added, call.patch.removed]
+      : edits ? edits.map(editDiff).reduce<[number, number]>((sum, diff) => [sum[0] + diff.added, sum[1] + diff.removed], [0, 0])
       : call.name === "Write" || call.name === "write" ? [lines(input.content), 0]
       : null;
     const files = call.name === "file_change" ? codexFileChanges(call.input)
@@ -162,6 +165,9 @@ export function conversationChanges(messages: ReadonlyArray<UIMessage>): FileCha
   for (const message of messages) {
     for (const part of message.parts) if (part.type === "tool-result" && part.state === "error") failed.add(part.toolCallId);
   }
-  return fileChanges(messages.flatMap((message) => message.parts.flatMap((part) =>
-    part.type === "tool-call" ? [{ name: part.name, input: part.input, failed: failed.has(part.id) }] : [])));
+  return fileChanges(messages.flatMap((message) => {
+    const patches = (message as { metadata?: { patches?: Record<string, ToolPatch> } }).metadata?.patches;
+    return message.parts.flatMap((part) =>
+      part.type === "tool-call" ? [{ name: part.name, input: part.input, failed: failed.has(part.id), patch: patches?.[part.id] }] : []);
+  }));
 }

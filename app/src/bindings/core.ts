@@ -1020,9 +1020,25 @@ paused: boolean,
  */
 clock: boolean, decisions: Array<ContinuousDecision>, runs: Array<ContinuousRun>, };
 
-export type ConversationEvent = { ts: string | null, } & ({ "type": "user_message", text: string, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, } | { "type": "tool_result", id: string, output: string, is_error: boolean, });
+export type ConversationEvent = { ts: string | null, } & ({ "type": "user_message", text: string, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, 
+/**
+ * Como em [`crate::model::EventKind::ToolCall`]. O próprio `REPL` também o leva.
+ */
+script?: string, } | { "type": "script", id: string, title: string, } | { "type": "tool_result", id: string, output: string, is_error: boolean, 
+/**
+ * Como em [`crate::model::EventKind::ToolResult`].
+ */
+patch?: ToolPatch, });
 
-export type ConversationKind = { "type": "user_message", text: string, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, } | { "type": "tool_result", id: string, output: string, is_error: boolean, };
+export type ConversationKind = { "type": "user_message", text: string, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, 
+/**
+ * Como em [`crate::model::EventKind::ToolCall`]. O próprio `REPL` também o leva.
+ */
+script?: string, } | { "type": "script", id: string, title: string, } | { "type": "tool_result", id: string, output: string, is_error: boolean, 
+/**
+ * Como em [`crate::model::EventKind::ToolResult`].
+ */
+patch?: ToolPatch, };
 
 /**
  * Um pull request ou uma issue ligado à conversa.
@@ -1231,7 +1247,12 @@ id: string | null, name: string, input: unknown,
 /**
  * Chamada que abriu o subagente dono desta; `None` no próprio agent.
  */
-parent?: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
+parent?: string, 
+/**
+ * O script que fez a chamada (Code Mode do Claude Code); `None` na chamada direta. As chamadas do mesmo script
+ * são um passo só na conversa.
+ */
+script?: string, } | { "type": "script", id: string, title: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
 /**
  * Quantos caracteres a saída tinha, quando foi cortada.
  */
@@ -1243,7 +1264,11 @@ parent?: string,
 /**
  * Imagens que a ferramenta devolveu, fora do texto (um Read de PNG, um screenshot de MCP).
  */
-images?: Array<ToolImage>, } | { "type": "result", text: string | null, is_error: boolean, cost_usd: number | null, duration_ms: number | null, 
+images?: Array<ToolImage>, 
+/**
+ * O que a escrita mudou num arquivo que já existia, quando a CLI informa: a entrada só traz o conteúdo novo.
+ */
+patch?: ToolPatch, } | { "type": "result", text: string | null, is_error: boolean, cost_usd: number | null, duration_ms: number | null, 
 /**
  * Tokens do turno, quando a CLI informa.
  */
@@ -3322,7 +3347,12 @@ id: string | null, name: string, input: unknown,
 /**
  * Chamada que abriu o subagente dono desta; `None` no próprio agent.
  */
-parent?: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
+parent?: string, 
+/**
+ * O script que fez a chamada (Code Mode do Claude Code); `None` na chamada direta. As chamadas do mesmo script
+ * são um passo só na conversa.
+ */
+script?: string, } | { "type": "script", id: string, title: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
 /**
  * Quantos caracteres a saída tinha, quando foi cortada.
  */
@@ -3334,7 +3364,11 @@ parent?: string,
 /**
  * Imagens que a ferramenta devolveu, fora do texto (um Read de PNG, um screenshot de MCP).
  */
-images?: Array<ToolImage>, } | { "type": "result", text: string | null, is_error: boolean, cost_usd: number | null, duration_ms: number | null, 
+images?: Array<ToolImage>, 
+/**
+ * O que a escrita mudou num arquivo que já existia, quando a CLI informa: a entrada só traz o conteúdo novo.
+ */
+patch?: ToolPatch, } | { "type": "result", text: string | null, is_error: boolean, cost_usd: number | null, duration_ms: number | null, 
 /**
  * Tokens do turno, quando a CLI informa.
  */
@@ -3718,6 +3752,15 @@ name: string,
  * Tipo tirado dos bytes, não do que a ferramenta disse (`image/png`...).
  */
 mime: string, };
+
+/**
+ * O diff de uma escrita sobre um arquivo que já existia.
+ */
+export type ToolPatch = { added: number, removed: number, 
+/**
+ * As linhas do diff, com `+`, `-` ou espaço na frente. Cortado como a saída das ferramentas.
+ */
+diff: string, };
 
 /**
  * Uma regra de permissão: a ferramenta e, se houver, o conteúdo (`npm test` em `Bash(npm test)`).

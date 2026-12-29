@@ -671,10 +671,13 @@ pub(crate) fn truncate(s: &str) -> (String, Option<u64>) {
     (format!("{cut}\n… [saída truncada]"), Some(total as u64))
 }
 
+/// O diff do `Write` do Claude Code, igual no stream e no histórico.
+pub(crate) use claude::write_patch as claude_write_patch;
+
 /// O resultado de uma ferramenta, com o texto já cortado.
 fn tool_result(id: Option<String>, output: &str, is_error: bool, parent: Option<String>, images: Vec<ToolImage>) -> EventKind {
     let (output, full_chars) = truncate(output);
-    EventKind::ToolResult { id, output, is_error, full_chars, parent, images }
+    EventKind::ToolResult { id, output, is_error, full_chars, parent, images, patch: None }
 }
 
 /// O resultado de uma ferramenta a partir do conteúdo que a CLI mandou, com as imagens à parte.

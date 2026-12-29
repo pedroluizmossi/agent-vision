@@ -62,6 +62,10 @@ struct Runner {
     listed: bool,
     recovering: bool,
     missing_session: bool,
+    /// Os scripts do Code Mode sem título ainda e quantas vezes ele foi procurado, os já vistos e a última busca.
+    scripts: Vec<(String, u8)>,
+    scripts_seen: std::collections::HashSet<String>,
+    scripts_tried: Option<std::time::Instant>,
     /// A CLI informou o contexto neste turno.
     context_seen: bool,
     /// O prazo do cache e o limite de compactação (ADRs 0028 e 0075), lidos no começo do turno: vão em toda invocação.
@@ -348,6 +352,9 @@ impl Manager {
             recoverable: !start.targets.is_empty() || start.recovery.is_some(),
             recovering: start.recovery.is_some(),
             missing_session: false,
+            scripts: Vec::new(),
+            scripts_seen: Default::default(),
+            scripts_tried: None,
             context_seen: false,
             tuning: Default::default(),
         };
@@ -731,6 +738,7 @@ impl Runner {
                     name: adapters::GENERATED_IMAGE_TOOL.into(),
                     input: serde_json::json!({ "path": generated.path }),
                     parent: None,
+                    script: None,
                 });
                 self.emit(EventKind::ToolResult {
                     id,
@@ -739,6 +747,7 @@ impl Runner {
                     full_chars: None,
                     parent: None,
                     images: vec![generated.image],
+                    patch: None,
                 });
             }
         }
@@ -1791,6 +1800,30 @@ impl Runner {
         }
     }
 
+    /// Conta o que faz cada script do Code Mode, pelo histórico da sessão. A CLI o grava um instante depois de rodar as
+    /// primeiras chamadas: a busca repete nos eventos seguintes, e o fim do turno é a última chance.
+    fn announce_scripts(&mut self, kind: &EventKind) {
+        const TRIES: u8 = 8;
+        const EVERY: std::time::Duration = std::time::Duration::from_millis(150);
+        if let EventKind::ToolCall { script: Some(id), .. } = kind && self.scripts_seen.insert(id.clone()) {
+            self.scripts.push((id.clone(), 0));
+        }
+        let settled = matches!(kind, EventKind::Message { .. } | EventKind::Thinking { .. } | EventKind::Result { .. });
+        if self.scripts.is_empty() || matches!(kind, EventKind::Partial { .. })
+            || (!settled && self.scripts_tried.is_some_and(|at| at.elapsed() < EVERY)) {
+            return;
+        }
+        self.scripts_tried = Some(std::time::Instant::now());
+        let Some(path) = self.task.session_id.as_deref().and_then(|s| off_runtime(|| self.mgr.terminal_file(&self.task, s))) else { return };
+        for (id, tries) in std::mem::take(&mut self.scripts) {
+            match off_runtime(|| crate::sessions::script_title(&path, &id)) {
+                Some(title) => self.emit(EventKind::Script { id, title }),
+                None if tries + 1 < TRIES => self.scripts.push((id, tries + 1)),
+                None => {}
+            }
+        }
+    }
+
     /// Troca o que a CLI informou como total da sessão pelo valor deste turno, e mede o tempo real do turno quando
     /// a CLI não informa uma duração por turno.
     fn settle(&mut self, kind: &mut EventKind) {
@@ -1855,6 +1888,7 @@ impl Runner {
             self.save();
         }
         self.settle(&mut kind);
+        self.announce_scripts(&kind);
         // Imagem de ferramenta vai para a pasta de anexos; o evento segue só com o nome.
         if let EventKind::ToolResult { images, .. } = &mut kind && !images.is_empty() {
             off_runtime(|| {

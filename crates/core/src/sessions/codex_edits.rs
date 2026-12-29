@@ -149,6 +149,7 @@ mod tests {
                     name: "file_change".into(),
                     parent: None,
                     input: json!([{ "path": "/p/a", "kind": "update" }, { "path": "/p/b", "kind": "add" }]),
+                    script: None,
                 },
             },
             TaskEvent {
@@ -160,6 +161,7 @@ mod tests {
                     name: "file_change".into(),
                     parent: None,
                     input: json!([{ "path": "/p/a", "kind": "update" }]),
+                    script: None,
                 },
             },
         ];

@@ -399,8 +399,8 @@ pub(crate) mod tests {
             EventKind::SessionStarted { session_id: "omp-1".into(), model: None, commands: Vec::new(), command_details: Vec::new() },
             EventKind::Context { used: Some(180), window: None },
             EventKind::Thinking { text: "Análise".into() },
-            EventKind::ToolCall { id: Some("call-1".into()), name: "read".into(), input: json!({"path":"README.md"}), parent: None },
-            EventKind::ToolResult { id: Some("call-1".into()), output: "olá".into(), is_error: false, full_chars: None, parent: None, images: Vec::new() },
+            EventKind::ToolCall { id: Some("call-1".into()), name: "read".into(), input: json!({"path":"README.md"}), parent: None, script: None },
+            EventKind::ToolResult { id: Some("call-1".into()), output: "olá".into(), is_error: false, full_chars: None, parent: None, images: Vec::new(), patch: None },
             EventKind::Partial { thinking: false, text: "Feito".into() },
             EventKind::Context { used: Some(35), window: None },
             EventKind::Message { text: "Feito".into() },
@@ -450,11 +450,11 @@ pub(crate) mod tests {
                 EventKind::ToolCall {
                     id: Some("tu1".into()),
                     name: "Bash".into(),
-                    input: json!({"command":"ls"}), parent: None },
+                    input: json!({"command":"ls"}), parent: None, script: None },
                 EventKind::ToolResult {
                     id: Some("tu1".into()),
                     output: "a.txt".into(),
-                    is_error: false, full_chars: None, parent: None, images: Vec::new() },
+                    is_error: false, full_chars: None, parent: None, images: Vec::new(), patch: None },
                 EventKind::Result {
                     text: Some("Pronto".into()),
                     is_error: false,
@@ -890,11 +890,38 @@ mod login_tests {
         assert!(images.is_empty() && output.contains("https://x"), "{output}");
     }
 
+    /// Linhas reais (encurtadas) da CLI 2.1.358 em Code Mode: o script não vem, só as chamadas de dentro dele.
+    #[test]
+    fn claude_junta_as_chamadas_do_script_e_traz_o_diff_do_write() {
+        let lines = [
+            r#"{"type":"assistant","message":{"id":"msg_011","role":"assistant","content":[{"type":"tool_use","id":"toolu_cc_1","name":"Bash","input":{"command":"echo um"}}]},"parent_tool_use_id":null}"#,
+            r#"{"type":"assistant","message":{"id":"msg_011","role":"assistant","content":[{"type":"tool_use","id":"toolu_cc_2","name":"Write","input":{"file_path":"/p/a.txt","content":"olá"}}]},"parent_tool_use_id":null}"#,
+            r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_cc_2","content":"updated","is_error":false}]},"parent_tool_use_id":null,"tool_use_result":{"type":"update","filePath":"/p/a.txt","structuredPatch":[{"oldStart":1,"lines":["-oi","+olá","\\ No newline at end of file"]}]}}"#,
+            r#"{"type":"assistant","message":{"id":"msg_012","role":"assistant","content":[{"type":"tool_use","id":"toolu_01","name":"Write","input":{"file_path":"/p/b.txt","content":"novo"}}]},"parent_tool_use_id":null}"#,
+            r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_01","content":"created"}]},"parent_tool_use_id":null,"tool_use_result":{"type":"create","filePath":"/p/b.txt","structuredPatch":[]}}"#,
+        ];
+        let mut state = ParseState::default();
+        let events: Vec<EventKind> = lines.iter()
+            .flat_map(|line| parse_value(AgentKind::ClaudeCode, &serde_json::from_str(line).unwrap(), &mut state))
+            .collect();
+        let scripts: Vec<_> = events.iter().filter_map(|e| match e {
+            EventKind::ToolCall { script, .. } => Some(script.as_deref()),
+            _ => None,
+        }).collect();
+        assert_eq!(scripts, [Some("msg_011"), Some("msg_011"), None]);
+        let patches: Vec<_> = events.iter().filter_map(|e| match e {
+            EventKind::ToolResult { patch, .. } => Some(patch.as_ref().map(|p| (p.added, p.removed, p.diff.as_str()))),
+            _ => None,
+        }).collect();
+        assert_eq!(patches, [Some((1, 1, "-oi\n+olá")), None]);
+    }
+
     #[test]
     fn referencia_da_imagem_vai_ao_banco_sem_os_bytes() {
         let event = EventKind::ToolResult {
             id: None, output: String::new(), is_error: false, full_chars: None, parent: None,
             images: vec![ToolImage { name: "a-ferramenta.png".into(), mime: "image/png".into(), data: Some("segredo".into()), source_path: Some("/home/ana/segredo.png".into()) }],
+            patch: None,
         };
         let json = serde_json::to_string(&event).unwrap();
         assert!(json.contains("a-ferramenta.png") && !json.contains("segredo"), "{json}");

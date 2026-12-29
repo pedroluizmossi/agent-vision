@@ -128,7 +128,7 @@ mod tests {
         ConversationKind::Message { text: text.into() }
     }
     fn tool(input: Value) -> ConversationKind {
-        ConversationKind::ToolCall { id: "1".into(), name: "Edit".into(), input }
+        ConversationKind::ToolCall { id: "1".into(), name: "Edit".into(), input, script: None }
     }
 
     #[test]

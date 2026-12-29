@@ -1,4 +1,5 @@
 import type { PermissionBy, PermissionSuggestion, ToolRule } from "@/api";
+import type { ToolPatch } from "@/bindings/core";
 import { toolSummary } from "@/lib/format";
 import { editDiff } from "@/lib/line-diff";
 import { codexFileChanges } from "@/lib/work-summary";
@@ -79,6 +80,14 @@ export function permissionPreview(tool: string, input: unknown, limit = PREVIEW_
   // O resumo só ajuda quando acha um campo conhecido (caminho, URL, busca); senão repetiria o JSON.
   const summary = input == null ? "" : toolSummary(input);
   return { kind: "other", summary: summary === JSON.stringify(input) ? "" : summary, json: JSON.stringify(input ?? null, null, 2) };
+}
+
+/** A edição como a conversa a mostra: a escrita sobre um arquivo que já existia aparece pelo diff que a CLI mandou. */
+export function toolPreview(tool: string, input: unknown, patch?: ToolPatch): PermissionPreview {
+  const preview = permissionPreview(tool, input, TRANSCRIPT_LINES);
+  if (!patch || preview.kind !== "write") return preview;
+  const { text: diff, cut } = firstLines(patch.diff.split("\n"), TRANSCRIPT_LINES);
+  return { kind: "edit", path: preview.path, diff, edits: 1, added: patch.added, removed: patch.removed, cut };
 }
 
 /** Uma regra como o usuário a reconhece: o comando de um Bash (`npm test …` para o prefixo `npm test:*`). */

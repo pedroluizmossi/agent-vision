@@ -36,14 +36,16 @@ use std::sync::Mutex;
 use std::io::Read;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use crate::model::AgentKind as Agent;
+use crate::model::{AgentKind as Agent, ToolPatch};
 use crate::store::{MARK_END, MARK_START};
 
 mod agy;
+mod claude_scripts;
 mod codex_edits;
 pub use agy::{agy_home, agy_turn};
 mod desktop;
 pub use desktop::ClaudeDesktop;
+pub(crate) use claude_scripts::script_title;
 pub(crate) use codex_edits::{annotate_codex_edits, has_codex_edits};
 pub mod subagents;
 
@@ -133,8 +135,22 @@ pub enum ConversationKind {
         name: String,
         #[ts(type = "unknown")]
         input: Value,
+        /// Como em [`crate::model::EventKind::ToolCall`]. O próprio `REPL` também o leva.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        script: Option<String>,
     },
-    ToolResult { id: String, output: String, is_error: bool },
+    /// Como em [`crate::model::EventKind::Script`].
+    Script { id: String, title: String },
+    ToolResult {
+        id: String,
+        output: String,
+        is_error: bool,
+        /// Como em [`crate::model::EventKind::ToolResult`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        patch: Option<ToolPatch>,
+    },
 }
 
 /// Sessão que casou com uma busca, com até [`MAX_SNIPPETS`] trechos marcados entre
@@ -627,7 +643,7 @@ fn active_line(event: ConversationEvent) -> Option<crate::session_stats::ActiveL
             (Kind::Tool, text)
         }
         ConversationKind::ToolResult { output, is_error: true, .. } => (Kind::Error, output),
-        ConversationKind::ToolResult { .. } | ConversationKind::Thinking { .. } => return None,
+        ConversationKind::ToolResult { .. } | ConversationKind::Thinking { .. } | ConversationKind::Script { .. } => return None,
     };
     let text = short_line(&text);
     if text.is_empty() {
@@ -760,8 +776,7 @@ struct ConversationParser<'a> {
     child: bool,
     events: Vec<ConversationEvent>,
     /// Chamadas do Antigravity que ainda esperam a saída, na ordem (o transcript não liga uma à outra por id).
-    pending: std::collections::VecDeque<String>,
-}
+    pending: std::collections::VecDeque<String>,}
 
 impl<'a> ConversationParser<'a> {
     fn new(agent: Agent, id: &'a str, child: bool) -> Self {
@@ -797,11 +812,13 @@ impl<'a> ConversationParser<'a> {
                 }
                 if let Some(parts) = content.as_array() {
                     for part in parts {
+                        self.events.extend(claude_scripts::script_of(part).map(timestamp));
                         let kind = match part["type"].as_str() {
                             Some("text") => part["text"].as_str().and_then(|text| message_text(text, role == Some("user"))),
                             Some("thinking") => part["thinking"].as_str().map(|text| ConversationKind::Thinking { text: text.to_owned() }),
-                            Some("tool_use") => tool_call(part, "id", "input"),
-                            Some("tool_result") => tool_result(part, "tool_use_id", "content", "is_error").map(|kind| with_virtual_output(kind, row)),
+                            Some("tool_use") => tool_call(part, "id", "input").map(|kind| claude_scripts::with_script(kind, row)),
+                            Some("tool_result") => tool_result(part, "tool_use_id", "content", "is_error")
+                                .map(|kind| claude_scripts::with_patch(with_virtual_output(kind, row), row)),
                             _ => None,
                         };
                         if let Some(kind) = kind {
@@ -906,6 +923,7 @@ fn tool_call(row: &Value, id: &str, input: &str) -> Option<ConversationKind> {
         } else {
             input.clone()
         },
+        script: None,
     })
 }
 
@@ -929,6 +947,7 @@ fn tool_result(row: &Value, id: &str, output: &str, error: &str) -> Option<Conve
         id: row[id].as_str()?.to_owned(),
         output,
         is_error: row[error] == true,
+        patch: None,
     })
 }
 
@@ -936,8 +955,8 @@ fn tool_result(row: &Value, id: &str, output: &str, error: &str) -> Option<Conve
 /// `tool_result` vazio e a saída só em `toolUseResult`.
 fn with_virtual_output(kind: ConversationKind, row: &Value) -> ConversationKind {
     match kind {
-        ConversationKind::ToolResult { id, output, is_error } if output.is_empty() && row["isVirtual"] == true => {
-            ConversationKind::ToolResult { id, output: virtual_output(&row["toolUseResult"]), is_error }
+        ConversationKind::ToolResult { id, output, is_error, patch } if output.is_empty() && row["isVirtual"] == true => {
+            ConversationKind::ToolResult { id, output: virtual_output(&row["toolUseResult"]), is_error, patch }
         }
         kind => kind,
     }
@@ -2171,7 +2190,7 @@ mod tests {
         ];
         let events = parse_conversation(lines.join("\n").as_bytes(), Agent::ClaudeCode, "s", false).unwrap();
         let got: Vec<_> = events.iter().map(|e| match &e.kind {
-            ConversationKind::ToolResult { id, output, is_error } => (id.as_str(), output.as_str(), *is_error),
+            ConversationKind::ToolResult { id, output, is_error, .. } => (id.as_str(), output.as_str(), *is_error),
             _ => panic!("só resultados"),
         }).collect();
         assert_eq!(got, [

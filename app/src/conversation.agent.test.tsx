@@ -443,7 +443,8 @@ test("chamadas de ferramenta seguidas viram um bloco fechado e o texto do agent 
   expect(await screen.findByText("Vou olhar os arquivos.")).toBeTruthy();
   // As três chamadas viram uma linha: o que fizeram, quais e quantas falharam, sem o embrulho do shell.
   const group = await screen.findByRole("button", { name: /Rodou 2 comandos, editou 1 arquivo/ });
-  expect(group.textContent).toContain("shell ×2 · file_change");
+  // O resumo já diz o que foi: os nomes das ferramentas não se repetem ao lado.
+  expect(group.textContent).not.toContain("shell");
   expect(group.textContent).toContain("1 com erro");
   expect(group.getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByText("rg -n tema app")).toBeNull();
@@ -484,7 +485,8 @@ test("o fim do turno diz quanto durou e quais arquivos mudaram, com as linhas a 
   expect(within(list).queryByText(/novo\.ts/)).toBeNull();
 });
 
-test("a edição aparece numa linha recolhida que abre o diff, e a que falhou fica dentro da ferramenta", async () => {
+test("com Na conversa, a edição aparece numa linha recolhida que abre o diff, e a que falhou fica dentro da ferramenta", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", toolDiffs: "each" }));
   const work = [
     { type: "user_message", text: "troque o título" },
     { type: "tool_call", id: "r1", name: "Read", input: { file_path: "/repo/src/titulo.ts" } },
@@ -514,7 +516,8 @@ test("a edição aparece numa linha recolhida que abre o diff, e a que falhou fi
   expect(screen.queryByRole("region", { name: "Escreveu /repo/src/novo.ts" })).toBeNull();
 });
 
-test("várias edições seguidas não abrem nenhum diff, e a contagem ignora a linha que serviu de âncora", async () => {
+test("com Na conversa, várias edições seguidas não abrem nenhum diff, e a contagem ignora a linha que serviu de âncora", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", toolDiffs: "each" }));
   const work = [
     { type: "user_message", text: "insira as linhas" },
     { type: "tool_call", id: "repl", name: "REPL", input: { code: "await edit(...)" } },
@@ -542,6 +545,76 @@ test("várias edições seguidas não abrem nenhum diff, e a contagem ignora a l
   fireEvent.click(document.activeElement!, { detail: 0 });
   await waitFor(() => expect(edits[1]!.textContent).toContain("nova 2"));
   expect(rows.map((row) => row.getAttribute("aria-expanded"))).toEqual(["false", "true", "false"]);
+});
+
+test("um bloco é uma linha só: abre os arquivos somados e os passos de cada script, com os comandos parecidos juntos", async () => {
+  const [measure, docs] = ["msg_1", "msg_2"];
+  const bench = (n: number) => [
+    { type: "tool_call", id: `b${n}`, name: "Bash", input: { command: `'/repo/bin/final' --bench 400 '${n}'` }, script: measure },
+    { type: "tool_result", id: `b${n}`, output: "ok", is_error: false },
+  ];
+  const work = [
+    { type: "user_message", text: "meça e documente" },
+    { type: "tool_call", id: "e1", name: "Edit", input: { file_path: "/repo/src/a.ts", old_string: "um", new_string: "dois" }, script: docs },
+    { type: "tool_result", id: "e1", output: "", is_error: false },
+    ...bench(1), ...bench(2), ...bench(3),
+    { type: "tool_call", id: "e2", name: "Edit", input: { file_path: "/repo/src/a.ts", old_string: "x", new_string: "x\ny" }, script: docs },
+    { type: "tool_result", id: "e2", output: "", is_error: false },
+    // Os títulos chegam depois das chamadas: a CLI os grava com atraso.
+    { type: "script", id: measure, title: "Measure everything against the base" },
+    { type: "script", id: docs, title: "Write the docs" },
+    // O arquivo já existia: a entrada tem três linhas, mas só uma mudou.
+    { type: "tool_call", id: "w1", name: "Write", input: { file_path: "/repo/AGENTS.md", content: "a\nb\nc" }, script: docs },
+    { type: "tool_result", id: "w1", output: "", is_error: false, patch: { added: 1, removed: 0, diff: " a\n b\n+c" } },
+    { type: "message", text: "Pronto." },
+  ].map((e, i) => ({ ...e, task_id: base.id, seq: i + 1, ts: `2026-11-24T00:00:${String(i).padStart(2, "0")}Z` }) as TaskEvent);
+  vi.spyOn(api, "events").mockResolvedValue(work);
+  const task: Task = { ...base, cwd: "/repo" };
+  setup(task);
+  renderTask(task);
+
+  const block = await screen.findByRole("button", { name: /Editou 2 arquivos, rodou 3 comandos/ });
+  expect(block.getAttribute("aria-expanded")).toBe("false");
+  expect(block.textContent).toContain("+3 −1");
+  expect(block.textContent).toMatch(/13\s?s/);
+  expect(screen.queryByRole("region", { name: /AGENTS\.md/ })).toBeNull();
+
+  fireEvent.click(block);
+  // O primeiro é o do bloco; o outro, o resumo do turno.
+  fireEvent.click((await screen.findAllByRole("button", { name: /^Mudou 2 arquivos/ }))[0]!);
+  const file = await screen.findByRole("region", { name: "Editou /repo/src/a.ts" });
+  expect(file.textContent).toContain("src/a.ts+2 −12 edições");
+  const agents = screen.getByRole("region", { name: "Editou /repo/AGENTS.md" });
+  expect(agents.textContent).toContain("+1 −0");
+  fireEvent.click(within(agents).getByRole("button"));
+  await waitFor(() => expect(agents.textContent).toContain("+c"));
+
+  // Os scripts intercalados são dois passos.
+  expect(screen.getByRole("button", { name: /Write the docs.*3 chamadas/ })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Measure everything against the base.*3 chamadas/ }));
+  const alike = await screen.findByRole("button", { name: /^Bash.*bin\/final --bench 400 1.*×3/ });
+  fireEvent.click(alike);
+  await waitFor(() => expect(screen.getAllByRole("button").filter((row) => /^Bash bin\/final --bench 400 \d$/.test(row.textContent ?? ""))).toHaveLength(3));
+});
+
+test("enquanto o agent trabalha, o bloco fica numa linha com o passo e o comando de agora", async () => {
+  const script = "msg_1";
+  const work = [
+    { type: "user_message", text: "meça" },
+    { type: "tool_call", id: "b1", name: "Bash", input: { command: "echo um" }, script },
+    { type: "script", id: script, title: "Measure rain and fog" },
+    { type: "tool_result", id: "b1", output: "um", is_error: false },
+    { type: "thinking", text: "falta o segundo" },
+    { type: "tool_call", id: "b2", name: "Bash", input: { command: "echo dois" }, script },
+  ].map((e, i) => ({ ...e, task_id: base.id, seq: i + 1, ts: "2026-11-24T00:00:01Z" }) as TaskEvent);
+  vi.spyOn(api, "events").mockResolvedValue(work);
+  const running: Task = { ...base, status: "running", finished_at: null, summary: null };
+  setup(running);
+  renderTask(running);
+
+  const block = await screen.findByRole("button", { name: /Measure rain and fog\s*echo dois/ });
+  expect(block.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("button", { name: /^Bash/ })).toBeNull();
 });
 
 test("com a preferência Dentro da ferramenta, a edição não ganha linha própria e o diff abre com a chamada", async () => {

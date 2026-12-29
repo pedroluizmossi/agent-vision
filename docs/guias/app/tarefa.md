@@ -45,12 +45,17 @@ Configurações → Conversa):
   Um bloco de comando também tem [Executar no terminal](terminais.md#executar-um-comando-da-conversa).
   **Entrada do texto** e **Cursor ao escrever** (Configurações → Aparência) mudam o efeito ou o
   desligam, e **Reduzir animações** desliga os dois. O mesmo vale para a conversa das sessões locais.
-  Chamadas de ferramenta seguidas (e o raciocínio entre elas) viram um bloco só, com o que fizeram, quais foram
-  e quantas falharam ("Rodou 18 comandos, editou 3 arquivos · shell ×18 · file_change ×3 · 8 com erro"), para
-  o texto do agent se destacar. Edições e leituras contam arquivos diferentes. O bloco começa fechado (**Ferramentas na conversa**, em Configurações → Conversa, abre todos),
-  e o do trabalho atual abre sozinho enquanto a tarefa roda. Dentro dele, cada chamada é uma linha
-  baixa com o comando sem o embrulho do shell (`zsh -lc "..."`) ou os arquivos mudados, e abre a entrada
-  e a saída; uma chamada que falhou leva só uma marca de erro.
+  Chamadas de ferramenta seguidas (e o raciocínio entre elas) viram um bloco de uma linha, com o que fizeram, as linhas
+  a mais e a menos, quantas falharam e quanto levaram ("Rodou 18 comandos, editou 3 arquivos +12 −4 · 8 com erro · 2 min"),
+  para o texto do agent se destacar. Edições e leituras contam arquivos diferentes. Enquanto a tarefa roda, a linha do
+  trabalho atual diz o comando de agora. **Ferramentas na conversa**, em Configurações → Conversa, deixa os blocos
+  fechados, abre só o do trabalho atual ou abre todos.
+  Aberto, o bloco mostra primeiro os arquivos mudados, cada um com os diffs dele (ver
+  [Chat](chat.md#no-campo-da-conversa)), e depois as chamadas. No
+  [Code Mode do Claude Code](terminais.md#code-mode-do-claude-code), as chamadas ficam em passos, um por script. Três ou
+  mais comandos que só mudam nos argumentos viram uma linha com a quantidade (**×20**), que abre cada um. Cada chamada é uma
+  linha baixa com o comando sem o embrulho do shell (`zsh -lc "..."`) e sem o caminho da pasta da tarefa, e abre a
+  entrada inteira e a saída; uma chamada que falhou leva só uma marca de erro.
   Imagens que uma ferramenta devolve (um print de MCP, um PNG que o agent leu) aparecem em miniatura abaixo dela,
   mesmo com o bloco fechado, e nunca como texto. Clicar abre o visualizador: **Tamanho real** (ou clicar na
   imagem) alterna com caber na tela, com rolagem para andar pela imagem, e as setas ou os botões passam para as
@@ -68,8 +73,6 @@ Configurações → Conversa):
   abre numa aba nova. O app desktop no Linux desenha AVIF só se o WebKitGTK instalado tiver suporte; sem ele, a
   miniatura vira **Imagem indisponível** (o anexo, o cartão com o nome). Uma imagem de fora citada na resposta pode
   ser AVIF, nunca SVG (ver [Segurança](../../conceitos/seguranca.md#conteúdo-não-confiável)).
-  Uma edição ou um arquivo novo aparece numa linha recolhida abaixo da ferramenta, que abre o diff (ver
-  [Chat](chat.md#no-campo-da-conversa); **Edições do agent** em Configurações → Conversa o põe só dentro dela).
   Um arquivo que o agent cita como link na resposta (`[mod.rs](file:///C:/projeto/src/mod.rs#L42)`, `src/mod.rs:42`) abre
   no editor da tarefa, na linha citada, se estiver na pasta dela; de fora, fica só o nome, com o caminho na dica.
   As respostas aparecem no fluxo da conversa. Ao encerrar a tarefa, o app mostra o cartão **Resultado**.

@@ -16,6 +16,7 @@ import type {
   ToolImage,
   PlanItem,
 } from "@/api";
+import type { ToolPatch } from "@/bindings/core";
 
 /** Um pedido de permissão de ferramenta (ADR 0028): aberto enquanto não tem `decision`. */
 export interface PermissionEntry {
@@ -82,6 +83,14 @@ export interface TranscriptMetadata {
   watched?: WatchItem[];
   /** Chamadas feitas por subagentes: a chamada → a que abriu o subagente. */
   parents?: Record<string, string>;
+  /** O script que fez cada chamada (Code Mode do Claude Code). */
+  scripts?: Record<string, string>;
+  /** O que cada script faz, nas palavras do agent. */
+  scriptTitles?: Record<string, string>;
+  /** O diff de cada escrita sobre um arquivo que já existia. */
+  patches?: Record<string, ToolPatch>;
+  /** Quando cada chamada começou e acabou (horários dos eventos). */
+  spans?: Record<string, { start: string; end?: string }>;
   /** Tamanho original das saídas cortadas, pela chamada. */
   fullChars?: Record<string, number>;
   /** Imagens que as ferramentas devolveram, pela chamada (o arquivo fica na pasta de anexos da tarefa). */
@@ -144,6 +153,8 @@ export function createTranscript() {
   const touched = new Set<TranscriptMessage>();
   // A mensagem de cada pedido de permissão: a decisão pode chegar com outra mensagem já aberta depois dela.
   const requests = new Map<string, TranscriptMessage>();
+  const scriptOf = new Map<string, TranscriptMessage>();
+  const scriptTitles = new Map<string, string>();
 
   const reset = () => {
     messages = [];
@@ -160,6 +171,8 @@ export function createTranscript() {
     shownIn = "app";
     touched.clear();
     requests.clear();
+    scriptOf.clear();
+    scriptTitles.clear();
   };
 
   const push = (message: TranscriptMessage) => {
@@ -333,8 +346,26 @@ export function createTranscript() {
         };
         const { message } = ensureAssistant(e);
         message.parts.push(part);
+        // Muda no lugar: copiar o mapa a cada uma das centenas de chamadas de um turno pesaria.
+        const calls = (message.metadata ??= {});
+        (calls.spans ??= {})[part.id] = { start: e.ts };
+        if (e.script) {
+          (calls.scripts ??= {})[part.id] = e.script;
+          scriptOf.set(e.script, message);
+          const title = scriptTitles.get(e.script);
+          if (title) (calls.scriptTitles ??= {})[e.script] = title;
+        }
         if (e.parent) message.metadata = { ...message.metadata, parents: { ...message.metadata?.parents, [part.id]: e.parent } };
         if (!e.id && e.name !== "file_change" && e.name !== "web_search") pendingWithoutId.push(part);
+        break;
+      }
+      case "script": {
+        // Vem antes das chamadas (histórico) ou depois delas (ao vivo), até com outra mensagem já aberta.
+        scriptTitles.set(e.id, e.title);
+        const message = scriptOf.get(e.id);
+        if (!message) break;
+        ((message.metadata ??= {}).scriptTitles ??= {})[e.id] = e.title;
+        touched.add(message);
         break;
       }
       case "tool_result": {
@@ -348,6 +379,9 @@ export function createTranscript() {
         };
         const { message } = ensureAssistant(e);
         message.parts.push(part);
+        const span = message.metadata?.spans?.[toolCallId];
+        if (span) span.end = e.ts;
+        if (e.patch) ((message.metadata ??= {}).patches ??= {})[toolCallId] = e.patch;
         if (e.full_chars) message.metadata = { ...message.metadata, fullChars: { ...message.metadata?.fullChars, [toolCallId]: e.full_chars } };
         if (e.images?.length) message.metadata = { ...message.metadata, toolImages: { ...message.metadata?.toolImages, [toolCallId]: e.images } };
         break;

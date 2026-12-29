@@ -213,7 +213,7 @@ pub fn keep_event(ev: &av_core::TaskEvent, since: Option<chrono::DateTime<chrono
         K::UserMessage { .. } | K::Delivery { .. } => EventFilter::User,
         K::Message { .. } => EventFilter::Message,
         K::Thinking { .. } => EventFilter::Thinking,
-        K::ToolCall { .. } | K::ToolResult { .. } => EventFilter::Tool,
+        K::ToolCall { .. } | K::ToolResult { .. } | K::Script { .. } => EventFilter::Tool,
         K::Error { .. } | K::Stderr { .. } => EventFilter::Error,
         K::Result { .. } => EventFilter::Result,
         _ => return false,

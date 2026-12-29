@@ -261,7 +261,7 @@ pub(super) fn push(row: &Value, pending: &mut VecDeque<String>, out: &mut Vec<Co
                 let Some(name) = call["name"].as_str() else { continue };
                 let id = format!("{step}-{i}");
                 pending.push_back(id.clone());
-                out.push(ConversationKind::ToolCall { id, name: name.to_owned(), input: arguments(&call["args"]) });
+                out.push(ConversationKind::ToolCall { id, name: name.to_owned(), input: arguments(&call["args"]), script: None });
             }
         }
         Some("GENERIC") => {
@@ -271,7 +271,7 @@ pub(super) fn push(row: &Value, pending: &mut VecDeque<String>, out: &mut Vec<Co
                 Some(error) if is_error => error.to_owned(),
                 _ => tool_output(row["content"].as_str().unwrap_or_default()),
             };
-            out.push(ConversationKind::ToolResult { id, output, is_error });
+            out.push(ConversationKind::ToolResult { id, output, is_error, patch: None });
         }
         _ => {}
     }
@@ -302,8 +302,9 @@ mod tests {
             ConversationKind::UserMessage { text } => format!("user: {text}"),
             ConversationKind::Message { text } => format!("agent: {}", text.lines().next().unwrap_or_default()),
             ConversationKind::Thinking { .. } => "thinking".into(),
-            ConversationKind::ToolCall { id, name, input } => format!("call {id} {name} {input}"),
-            ConversationKind::ToolResult { id, output, is_error } => format!("result {id} {is_error} {}", output.lines().next().unwrap_or_default()),
+            ConversationKind::Script { id, title } => format!("script {id} {title}"),
+            ConversationKind::ToolCall { id, name, input, .. } => format!("call {id} {name} {input}"),
+            ConversationKind::ToolResult { id, output, is_error, .. } => format!("result {id} {is_error} {}", output.lines().next().unwrap_or_default()),
         }).collect();
         assert_eq!(summary[..6], [
             "user: diga oi".to_owned(),

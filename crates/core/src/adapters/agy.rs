@@ -502,9 +502,9 @@ fn tool_call(info: &Value, name: &str, id: Option<String>, parent: Option<String
     if name == "call_mcp_tool"
         && let (Some(server), Some(tool)) = (params["ServerName"].as_str(), params["ToolName"].as_str())
     {
-        return EventKind::ToolCall { id, name: format!("{server}.{tool}"), input: params["Arguments"].clone(), parent };
+        return EventKind::ToolCall { id, name: format!("{server}.{tool}"), input: params["Arguments"].clone(), parent, script: None };
     }
-    EventKind::ToolCall { id, name: name.to_owned(), input: params.clone(), parent }
+    EventKind::ToolCall { id, name: name.to_owned(), input: params.clone(), parent, script: None }
 }
 
 /// A imagem que o `read_file` leu. O stream não traz os bytes (conferido só com texto, que volta como um resumo; numa

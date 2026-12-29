@@ -51,7 +51,11 @@ vez. Para usá-lo, ligue **Abrir conversas novas em Code Mode** em **Configuraç
   conta, a CLI abre sem o modo, e uma sessão em Code Mode retomada ali passa a rodar sem ele. O painel mostra qual arquivo o
   desliga. Tire a variável dele para usar o modo.
 - Em só leitura, o script só alcança as ferramentas de leitura e as do agent-vision.
-- Numa tarefa ou num chat, as chamadas do script aparecem uma a uma. Numa sessão local ou no terminal, só aparecem quando ele
+- Na conversa, cada script é um passo do [bloco de ferramentas](tarefa.md#conversa-linha-do-tempo-e-comunicação), com a
+  descrição que o Claude deu a ele e a quantidade de chamadas. Um bloco com um script só leva a descrição na própria linha. Sem
+  descrição, o passo resume o que as chamadas fizeram. As conversas de tarefa e chat de antes da versão 0.36 mostram
+  as chamadas sem os passos.
+- Numa tarefa ou num chat, as chamadas do script aparecem enquanto ele roda. Numa sessão local ou no terminal, só aparecem quando ele
   termina, que é quando a CLI as grava.
 - O Claude Code decide para quais contas e versões o modo existe. Quando ele não está disponível, a conversa roda sem ele.
 

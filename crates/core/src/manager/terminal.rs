@@ -198,7 +198,7 @@ impl Manager {
                 .is_some_and(|file| crate::sessions::claude_code_mode(&file))
     }
 
-    fn terminal_file(&self, task: &Task, session: &str) -> Option<PathBuf> {
+    pub(super) fn terminal_file(&self, task: &Task, session: &str) -> Option<PathBuf> {
         let account = task.spec.account.as_deref().and_then(|a| self.claude_home_for(a));
         crate::sessions::session_file(&self.homes()?, task.spec.agent, session, account.as_deref())
     }
@@ -305,10 +305,11 @@ impl Manager {
                     ConversationKind::Message { text } => EventKind::Message { text },
                     ConversationKind::Thinking { text } if text.trim().is_empty() => continue,
                     ConversationKind::Thinking { text } => EventKind::Thinking { text },
-                    ConversationKind::ToolCall { id, name, input } => EventKind::ToolCall { id: Some(id), name, input, parent: None },
-                    ConversationKind::ToolResult { id, output, is_error } => {
+                    ConversationKind::Script { id, title } => EventKind::Script { id, title },
+                    ConversationKind::ToolCall { id, name, input, script } => EventKind::ToolCall { id: Some(id), name, input, parent: None, script },
+                    ConversationKind::ToolResult { id, output, is_error, patch } => {
                         let (output, full_chars) = crate::adapters::truncate(&output);
-                        EventKind::ToolResult { id: Some(id), output, is_error, full_chars, parent: None, images: Vec::new() }
+                        EventKind::ToolResult { id: Some(id), output, is_error, full_chars, parent: None, images: Vec::new(), patch }
                     }
                 };
                 mark.push(task.id, at, kind);

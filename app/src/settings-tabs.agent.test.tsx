@@ -230,10 +230,13 @@ test("imagens das ferramentas: na conversa por padrão, dentro da ferramenta pel
   expect(loadUserSettings().toolImages).toBe("inline");
 });
 
-test("edições do agent: na conversa por padrão, dentro da ferramenta pela aba Conversa e validadas na leitura", async () => {
+test("edições do agent: no bloco por padrão, dentro da ferramenta pela aba Conversa e validadas na leitura", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  expect(loadUserSettings().toolDiffs).toBe("inline");
+  expect(loadUserSettings().toolDiffs).toBe("block");
+  // O padrão antigo ficou gravado em quem nunca escolheu: passa para o novo.
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", toolDiffs: "inline" }));
+  expect(loadUserSettings().toolDiffs).toBe("block");
   renderApp();
   await screen.findByRole("button", { name: "Configurações" });
   {
@@ -248,7 +251,7 @@ test("edições do agent: na conversa por padrão, dentro da ferramenta pela aba
   }
   await waitFor(() => expect(loadUserSettings().toolDiffs).toBe("inside"));
   localStorage.setItem("av.settings", JSON.stringify({ toolDiffs: "sim" }));
-  expect(loadUserSettings().toolDiffs).toBe("inline");
+  expect(loadUserSettings().toolDiffs).toBe("block");
 });
 
 test("mensagem com o agent trabalhando: entra no turno por padrão, espera na fila pela aba Conversa e validada na leitura", async () => {

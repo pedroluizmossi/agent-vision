@@ -44,10 +44,11 @@ export const MOTIONS = ["system", "always", "never"] as const;
 export const CLI_IDENTITIES = ["beside", "overlay", "hidden"] as const;
 export const TEXT_ANIMATIONS = ["fade", "blur", "slide", "off"] as const;
 /** Como os blocos de chamadas de ferramenta da conversa começam. */
-export const TOOL_GROUPS = ["collapsed", "expanded"] as const;
+export const TOOL_GROUPS = ["collapsed", "live", "expanded"] as const;
 /** Onde ficam as imagens que uma ferramenta devolve: abaixo dela, à vista, ou só dentro da ferramenta aberta. */
 export const TOOL_IMAGES = ["inline", "inside"] as const;
-export const TOOL_DIFFS = ["inline", "inside"] as const;
+/** O antigo `inline` (uma linha por edição, o padrão até a 0.35) não vale mais: quem não escolheu passa para `block`. */
+export const TOOL_DIFFS = ["block", "each", "inside"] as const;
 export const CONVERSATION_INDEX = ["auto", "compact", "off"] as const;
 export const SUBTASK_OPENS = ["beside", "full"] as const;
 /** O que acontece com a mensagem mandada enquanto o agent trabalha: entra no turno em andamento ou espera o fim dele. */
@@ -211,11 +212,11 @@ export type UserSettings = {
   faceStatusRing: boolean;
   /** Rosto escolhido para cada CLI; sem escolha, o padrão de `lib/agent-faces.ts`. */
   cliFaces: Partial<Record<AgentKind, Avatar>>;
-  /** Blocos de ferramentas da conversa começam fechados ou abertos. */
+  /** Blocos de ferramentas da conversa começam fechados, abertos ou (`live`) abertos só enquanto são o trabalho atual. */
   toolGroups: ToolGroups;
   /** Imagens das ferramentas à vista na conversa, mesmo com o bloco fechado, ou só dentro da ferramenta. */
   toolImages: ToolImages;
-  /** O diff das edições à vista na conversa, mesmo com o bloco fechado, ou só dentro da ferramenta. */
+  /** O diff das edições: somado no bloco, uma linha por edição à vista na conversa, ou só dentro da ferramenta. */
   toolDiffs: ToolDiffs;
   /** Mensagem mandada com o agent trabalhando (ADR 0073). */
   messageDuringTurn: (typeof MESSAGES_DURING_TURN)[number];
@@ -427,7 +428,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   cliFaces: {},
   toolGroups: "collapsed",
   toolImages: "inline",
-  toolDiffs: "inline",
+  toolDiffs: "block",
   messageDuringTurn: "enter",
   transcriptLevel: "thinking",
   conversationIndex: "compact",

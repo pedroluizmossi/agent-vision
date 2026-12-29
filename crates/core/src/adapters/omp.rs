@@ -454,6 +454,7 @@ fn parse_omp(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                     name,
                     input: v["args"].clone(),
                     parent: None,
+                    script: None,
                 });
             }
         }

@@ -4,7 +4,7 @@
 pub mod session;
 
 use super::*;
-use crate::model::{Autonomy, CompactTrigger, LimitStatus, ModelTurn, StopReason, Cumulative};
+use crate::model::{Autonomy, CompactTrigger, LimitStatus, ModelTurn, StopReason, Cumulative, ToolPatch};
 
 pub(super) struct ClaudeCode;
 
@@ -236,6 +236,28 @@ fn mcp_args(o: &Orchestration, allowed: String) -> (Vec<String>, Vec<(String, St
 }
 
 
+/// O script de uma chamada feita em Code Mode. A CLI não manda o script no stream, mas a chamada de dentro dele tem um
+/// id próprio e leva o id da resposta que o escreveu. O título só está no histórico, e quem o procura é o `Runner`.
+fn script_of(call: &Value, message: &Value) -> Option<String> {
+    call["id"].as_str().filter(|id| id.starts_with("toolu_cc_"))?;
+    str_field(&message["id"])
+}
+
+/// O diff de um `Write` sobre um arquivo que já existia (`type: update`). O `Edit` já traz o antes e o depois na entrada.
+pub(crate) fn write_patch(result: &Value) -> Option<ToolPatch> {
+    if result["type"] != "update" {
+        return None;
+    }
+    let lines: Vec<&str> = result["structuredPatch"].as_array()?.iter()
+        .flat_map(|hunk| hunk["lines"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        // "\\ No newline at end of file"
+        .filter(|line| !line.starts_with('\\'))
+        .collect();
+    let count = |sign| u32::try_from(lines.iter().filter(|line| line.starts_with(sign)).count()).unwrap_or(u32::MAX);
+    Some(ToolPatch { added: count('+'), removed: count('-'), diff: truncate(&lines.join("\n")).0 })
+}
+
 /// `None` quando a linha não é de um tipo que o parser lê.
 fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
     let mut out = Vec::new();
@@ -297,6 +319,7 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                         name: block["name"].as_str().unwrap_or("tool").to_string(),
                         input: block["input"].clone(),
                         parent: parent.clone(),
+                        script: script_of(block, &v["message"]),
                     }),
                     _ => {}
                 }
@@ -305,8 +328,12 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
         Some("user") => {
             for block in v["message"]["content"].as_array().into_iter().flatten() {
                 if block["type"] == "tool_result" {
-                    out.push(tool_result_of(str_field(&block["tool_use_id"]), &block["content"],
-                        block["is_error"].as_bool().unwrap_or(false), parent.clone()));
+                    let mut result = tool_result_of(str_field(&block["tool_use_id"]), &block["content"],
+                        block["is_error"].as_bool().unwrap_or(false), parent.clone());
+                    if let EventKind::ToolResult { patch, .. } = &mut result {
+                        *patch = write_patch(&v["tool_use_result"]);
+                    }
+                    out.push(result);
                 }
             }
         }

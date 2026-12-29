@@ -46,6 +46,8 @@ import { PlanBox } from "./PlanBox";
 import { modelSwitchRereads, taskCacheTtl } from "@/lib/prompt-cache";
 import { useWarmOnTyping } from "@/lib/warm";
 import { cx } from "@/lib/cx";
+import { shortDetail } from "@/lib/work-steps";
+import { taskRoots } from "./ChangedFiles";
 import { shiftImageMarks } from "@/lib/image-marks";
 import { basename, timeOfDay } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
@@ -116,7 +118,10 @@ export function Composer({
   const enters = useUserSettings().messageDuringTurn === "enter";
   const { text, setText } = useTaskDraft(task);
   const scope = taskDraftScope(task.id);
-  const status = useMemo(() => turnStatus(task, messages, partialMode), [task, messages, partialMode]);
+  const status = useMemo(() => {
+    const now = turnStatus(task, messages, partialMode);
+    return now?.kind === "tool" ? { ...now, detail: shortDetail(now.detail, taskRoots(task)) } : now;
+  }, [task, messages, partialMode]);
   const events = useTaskEvents(task.id).data;
   const working = useSubagentScope()?.rows.some((row) => row.status === "running") ?? false;
   const background = useMemo(() => backgroundKind(runningBackground(task, events), working), [task, events, working]);

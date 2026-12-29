@@ -150,6 +150,7 @@ pub fn event(ev: &TaskEvent) {
         EventKind::Thinking { text } => {
             println!("{time} {}", format!("pensando: {}", one_line(text, 160)).dimmed().italic())
         }
+        EventKind::Script { title, .. } => println!("{time} {}", format!("script: {}", one_line(title, 160)).dimmed()),
         EventKind::ToolCall { name, input, .. } => {
             println!("{time} {} {}", "→".cyan(), tool_summary(name, input).cyan())
         }

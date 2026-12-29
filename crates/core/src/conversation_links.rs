@@ -225,11 +225,11 @@ mod tests {
     }
 
     fn call(id: &str, name: &str, input: Value) -> EventKind {
-        EventKind::ToolCall { id: Some(id.into()), name: name.into(), input, parent: None }
+        EventKind::ToolCall { id: Some(id.into()), name: name.into(), input, parent: None, script: None }
     }
 
     fn result(id: &str, output: &str) -> EventKind {
-        EventKind::ToolResult { id: Some(id.into()), output: output.into(), is_error: false, full_chars: None, parent: None, images: Vec::new() }
+        EventKind::ToolResult { id: Some(id.into()), output: output.into(), is_error: false, full_chars: None, parent: None, images: Vec::new(), patch: None }
     }
 
     fn user(text: &str) -> EventKind {

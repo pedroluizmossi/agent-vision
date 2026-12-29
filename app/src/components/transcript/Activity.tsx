@@ -1,15 +1,19 @@
 // Uma ferramenta ou um raciocínio, numa linha que abre.
 
+import { useContext } from "react";
 import { useTranslation } from "react-i18next";
 import { FilePenIcon, GlobeIcon, TerminalIcon, WrenchIcon } from "lucide-react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { cx } from "@/lib/cx";
 import { count, toolSummary } from "@/lib/format";
 import type { ToolImage } from "@/api";
+import type { ToolPatch } from "@/bindings/core";
 import { CodeBlock } from "@/components/Content";
 import { ToolImages } from "@/components/ToolImages";
 import { isEditPreview, ToolEdit } from "@/components/EditPreview";
-import { permissionPreview, TRANSCRIPT_LINES } from "@/lib/permissions";
+import { toolPreview } from "@/lib/permissions";
+import { shortDetail } from "@/lib/work-steps";
+import { ChangeRoots } from "@/components/ChangedFiles";
 import type { ToolCall, ToolResult } from "./transcript-parts";
 
 const TOOL_ICONS: Record<string, typeof WrenchIcon> = {
@@ -76,6 +80,7 @@ export function ToolActivity({
   taskId,
   imagesInside = false,
   diffInside = true,
+  patch,
 }: {
   call?: ToolCall;
   result?: ToolResult;
@@ -88,10 +93,13 @@ export function ToolActivity({
   imagesInside?: boolean;
   /** O diff de uma edição aqui dentro; sem ele, a linha da edição fica abaixo e aqui só a saída. */
   diffInside?: boolean;
+  /** O diff de uma escrita sobre um arquivo que já existia. */
+  patch?: ToolPatch;
 }) {
   const { t } = useTranslation();
   const name = call?.name;
-  const preview = call ? permissionPreview(call.name, call.input, TRANSCRIPT_LINES) : null;
+  const roots = useContext(ChangeRoots);
+  const preview = call ? toolPreview(call.name, call.input, patch) : null;
   const edit = preview && isEditPreview(preview) ? preview : null;
   const Icon = (name && TOOL_ICONS[name]) || WrenchIcon;
   const failed = result?.state === "error";
@@ -103,7 +111,7 @@ export function ToolActivity({
     <Activity
       icon={<Icon />}
       title={name ?? t("transcript.toolResult")}
-      detail={summary}
+      detail={shortDetail(summary, roots)}
       tone={failed ? "error" : running && call && !result ? "running" : undefined}
       compact
     >

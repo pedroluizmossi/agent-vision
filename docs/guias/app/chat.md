@@ -183,11 +183,12 @@ tarefa** leva a árvore inteira para a lista de tarefas.
 - **Alt+M** alterna a próxima mensagem entre **Total** e **Somente leitura**, como o Shift+Tab do
   Claude Code (o Shift+Tab continua voltando o foco). O
   atalho muda em Configurações → Atalhos.
-- Cada edição do agent aparece numa linha recolhida abaixo da ferramenta, mesmo com o bloco fechado: o arquivo e as
-  linhas a mais e a menos. Clique nela, ou use Enter, para abrir e fechar o diff do trecho trocado (ou o arquivo novo),
-  com até 400 linhas. As linhas iguais dos dois lados aparecem como contexto e não entram na contagem. A edição que
-  falhou fica dentro da ferramenta. **Edições do agent**, em Configurações → Conversa, põe o diff só dentro da
-  ferramenta. No fim do turno (na sessão local, no fim de cada resposta), um único **Mudou N arquivos**, recolhido,
+- A linha de um bloco de ferramentas soma as linhas a mais e a menos das edições. Abra o bloco para ver os arquivos, cada
+  um numa linha com as edições dele somadas; clique no arquivo, ou use Enter, para abrir os diffs dos trechos trocados
+  (ou o arquivo novo), com até 400 linhas cada. As linhas iguais dos dois lados aparecem como contexto e não entram na
+  contagem. No Claude Code, reescrever um arquivo que já existia mostra só o que mudou. A edição que falhou fica dentro da
+  ferramenta. **Edições do agent**, em Configurações → Conversa, também mostra uma linha por edição na conversa, com o bloco
+  fechado, ou põe o diff só dentro da ferramenta. No fim do turno (na sessão local, no fim de cada resposta), um único **Mudou N arquivos**, recolhido,
   junta todos os arquivos do turno com o total de linhas a mais e a menos; aberto, lista cada arquivo com o caminho
   relativo à pasta da conversa (a worktree, o repositório ou a pasta da tarefa; fora delas, o caminho inteiro) e as
   linhas dele. A lista de arquivos de cada edição do Codex (com as contagens recuperadas do histórico local, quando
