@@ -10,6 +10,7 @@ import { PluginPanel } from "./PluginActions";
 
 const McpAppHost = lazy(() => import("./mcp-apps/McpAppHost"));
 const NativeBrowser = lazy(() => import("./NativeBrowser"));
+const WebBrowser = lazy(() => import("./NativeBrowser").then((m) => ({ default: m.WebBrowser })));
 
 export function PluginScreen({ pluginId, screenId }: { pluginId: string; screenId: string }) {
   const { t } = useTranslation();
@@ -19,14 +20,17 @@ export function PluginScreen({ pluginId, screenId }: { pluginId: string; screenI
   const { nativeBrowser } = useUserSettings();
   const plugin = plugins.data?.find((p) => p.id === pluginId && p.status === "enabled");
   const screen = plugin?.actions?.find((a) => a.location === "screen" && a.id === screenId);
-  const native = !!(nativeBrowser && plugin?.embedded && screen?.native_browser && tauri());
+  const isBrowserScreen = !!(plugin?.embedded && screen?.native_browser);
+  const native = !!(nativeBrowser && isBrowserScreen && tauri());
+  const webBrowser = isBrowserScreen && !native;
   const panel = useQuery({
     queryKey: ["plugin-screen", pluginId, screenId],
-    enabled: !!screen && !native,
+    enabled: !!screen && !native && !webBrowser,
     queryFn: () => api.pluginAction(pluginId, screenId, undefined, true),
     retry: false,
   });
   if (native) return <Suspense fallback={<p className="p-6">{t("router.loadingScreen")}</p>}><NativeBrowser /></Suspense>;
+  if (webBrowser) return <Suspense fallback={<p className="p-6">{t("router.loadingScreen")}</p>}><WebBrowser pluginId={pluginId} /></Suspense>;
   if (plugins.isPending || (screen && panel.isPending)) return <p className="p-6">{t("router.loadingScreen")}</p>;
   if (!screen || !panel.data) return <p className="p-6 text-failed">{panel.error?.message || t("plugins.loadError")}</p>;
   const singleApp =
