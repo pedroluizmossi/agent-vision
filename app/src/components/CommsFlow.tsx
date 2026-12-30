@@ -8,11 +8,12 @@ import "@xyflow/react/dist/base.css";
 import type { TFunction } from "i18next";
 import { CircleXIcon, CornerDownRightIcon, GitMergeIcon, RepeatIcon, ShieldAlertIcon, ShieldCheckIcon, ShieldQuestionIcon, SquareArrowOutUpRightIcon, FileCheckIcon, MessageCircleQuestionIcon, MessagesSquareIcon, MinusIcon, PlusIcon, ScanIcon, UserIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { AGENT_SHORT_LABEL, type AgentMessage, type Task } from "@/api";
+import { AGENT_SHORT_LABEL, isSettled, type AgentMessage, type Task } from "@/api";
 import type { CommsReview } from "@/bindings/core";
 import { useNow } from "@/hooks/use-now";
 import { useElementWidth } from "@/hooks/use-element-width";
 import { commsFlow, messageLine, messagesOf, sameNode, USER_KEY, type CommsFlowCard, type CommsTreeItem } from "@/lib/comms";
+import { panelsAsText } from "@/lib/agent-panel-text";
 import { cx } from "@/lib/cx";
 import { costText, taskParts, useCostDisplay, type CostDisplay } from "@/lib/cost";
 import { questionsForUser } from "@/lib/asked-question";
@@ -24,14 +25,15 @@ import { LiveQuestion } from "./attention/AnswerRows";
 import { needsUser, waitsForYou, waitText } from "./WaitReason";
 import { CommsExpand } from "./CommsExpand";
 import { laneColor, laneLabels, type LaneNames } from "./CommsLanes";
+import { Ago } from "./LiveTime";
 import { PlainButton } from "./PlainButton";
 import { StatusDot } from "./StatusBadge";
 import { TaskFace } from "./TaskFace";
 
 // Tela larga: organograma de cima para baixo.
 const CARD = 264;
-const COLUMN = CARD + 28;
-const ROW = 270;
+export const COLUMN = CARD + 28;
+export const ROW = 270;
 // Painel estreito: árvore com recuo, em tamanho real, e a margem à direita para as conversas de lado.
 const NARROW = 720;
 const INDENT = 26;
@@ -57,6 +59,8 @@ type CardNode = Node<{
   width: number;
   narrow: boolean;
   height: number;
+  /** No canvas do Ao vivo o cartão se arrasta por qualquer parte. */
+  movable: boolean;
   teamCost: string | null;
   /** A última revisão do trabalho dele. */
   review: CommsReview | null;
@@ -65,7 +69,7 @@ type CardNode = Node<{
 }, "agent">;
 
 const isUser = (card: CommsFlowCard) => card.key === USER_KEY;
-const heightOf = (card: CommsFlowCard, narrow: boolean) => (isUser(card) ? USER_HEIGHT : narrow ? NARROW_HEIGHT : HEIGHT);
+const heightOf = (card: CommsFlowCard, narrow: boolean) => (isUser(card) || card.note ? USER_HEIGHT : narrow ? NARROW_HEIGHT : HEIGHT);
 
 function CardLine({ message, empty, icon, narrow }: { message: AgentMessage | null; empty: string; icon: ReactNode; narrow: boolean }) {
   const { t } = useTranslation();
@@ -129,9 +133,10 @@ function CardMeta({ task, teamCost }: { task: Task; teamCost: string | null }) {
   );
 }
 
-function AgentCard({ data: { card, link, label, cli, task, width, narrow, height, teamCost, review, selected, onSelect } }: NodeProps<CardNode>) {
+function AgentCard({ data: { card, link, label, cli, task, width, narrow, height, movable, teamCost, review, selected, onSelect } }: NodeProps<CardNode>) {
   const { t } = useTranslation();
   const user = isUser(card);
+  const slim = user || !!card.note;
   const waits = !!task && needsUser(task);
   const queued = task ? waitText(task, t) : null;
   const question = card.answer?.tag === "question";
@@ -150,20 +155,26 @@ function AgentCard({ data: { card, link, label, cli, task, width, narrow, height
       <PlainButton
         aria-pressed={selected}
         onClick={onSelect}
-        className="nodrag pointer-events-auto flex h-full w-full cursor-pointer flex-col gap-1.5 px-3 py-2 text-start"
+        className={cx("pointer-events-auto flex h-full w-full cursor-pointer flex-col gap-1.5 px-3 py-2 text-start", !movable && "nodrag")}
       >
         <span className="flex w-full min-w-0 items-center gap-2">
           {user ? <UserIcon aria-hidden className="size-5 shrink-0 text-[var(--chat)]" /> : task && <TaskFace task={task} size="xs" metadata />}
-          <strong className="min-w-0 truncate text-sm font-semibold">{label}</strong>
+          <strong className={cx("min-w-0 truncate text-sm", card.note ? "text-muted-fg font-normal" : "font-semibold")}>{card.note ?? label}</strong>
           {cli && <span className="text-muted-fg shrink-0 text-xs">{cli}</span>}
           <span className="ms-auto flex shrink-0 items-center gap-2">
-            <span className="text-muted-fg inline-flex items-center gap-1 text-xs tabular-nums" title={t("comms.treeMessages", { count: card.count })}>
+            {card.count > 0 && <span className="text-muted-fg inline-flex items-center gap-1 text-xs tabular-nums" title={t("comms.treeMessages", { count: card.count })}>
               <MessagesSquareIcon aria-hidden className="size-3" />{count(card.count)}
-            </span>
+            </span>}
             {task && <StatusDot status={task.status} />}
           </span>
         </span>
-        {!user && (
+        {card.live && (
+          <>
+            <span className={cx("line-clamp-3 font-mono text-xs wrap-anywhere", card.live.active ? "text-running" : "text-muted-fg")}>{card.live.text}</span>
+            <span className="text-muted-fg mt-auto text-xs"><Ago iso={card.live.at} /></span>
+          </>
+        )}
+        {!slim && !card.live && (
           <>
             <CardLine narrow={narrow} message={card.ask} empty={task?.prompt ? messageLine(task.prompt) : t("comms.flow.noAsk")} icon={<CornerDownRightIcon aria-hidden className="text-muted-fg mt-px size-3.5 shrink-0" />} />
             {waits ? (
@@ -174,7 +185,7 @@ function AgentCard({ data: { card, link, label, cli, task, width, narrow, height
             ) : task?.status === "running" ? <NowLine task={task} /> : <CardLine
               narrow={narrow}
               message={card.answer}
-              empty={queued ?? t("comms.flow.noAnswer")}
+              empty={queued ?? (task?.summary && isSettled(task.status) ? messageLine(panelsAsText(task.summary)) : t("comms.flow.noAnswer"))}
               icon={<Answer aria-hidden className={cx("mt-px size-3.5 shrink-0", !card.answer ? "text-muted-fg" : failed ? "text-failed" : question ? "text-waiting" : "text-completed")} />}
             />}
             {task && <CardMeta task={task} teamCost={teamCost} />}
@@ -196,7 +207,7 @@ function AgentCard({ data: { card, link, label, cli, task, width, narrow, height
   );
 }
 
-const nodeTypes = { agent: AgentCard };
+export const nodeTypes = { agent: AgentCard };
 
 /** Mais filhos sem ninguém embaixo do que isto dobram em duas fileiras, para o organograma não encolher até sumir. */
 const WRAP = 5;
@@ -251,28 +262,32 @@ function teamCost(cards: CommsFlowCard[], card: CommsFlowCard, taskOf: (card: Co
   const under = (key: string): CommsFlowCard[] => cards.filter((other) => other.parent === key).flatMap((child) => [child, ...under(child.key)]);
   const team = under(card.key);
   if (team.length === 0) return null;
-  const parts = [card, ...team].flatMap((member) => taskOf(member) ?? []).map(taskParts);
+  const parts = [card, ...team].flatMap((member) => member.folded ?? taskOf(member) ?? []).map(taskParts);
   const sum = (values: (number | null | undefined)[]) => values.every((v) => v == null) ? null : values.reduce<number>((total, v) => total + (v ?? 0), 0);
   return costText({ spent: sum(parts.map((p) => p.spent)), api: sum(parts.map((p) => p.api)), estimated: parts.some((p) => p.estimated) }, mode);
 }
 
 /** O que está aberto: um agent ou a conversa entre dois. */
-type Selection = { a: string; b?: string } | null;
+export type Selection = { a: string; b?: string } | null;
 
-function Chart({ cards, talks, names, reviews, narrow, width, selection, onSelect }: ReturnType<typeof commsFlow> & {
+interface FlowInput extends ReturnType<typeof commsFlow> {
   names: LaneNames;
   reviews: CommsReview[];
-  narrow: boolean;
-  width: number;
   selection: Selection;
   onSelect: (selection: Selection) => void;
-}) {
-  const { t } = useTranslation();
-  const flow = useReactFlow();
+}
+
+/** Os cartões e as linhas do React Flow, com cada cartão na posição de `at`. */
+export function flowElements({ cards, talks, names, reviews, selection, onSelect, narrow, width, at, movable, mode, t }: FlowInput & {
+  narrow: boolean;
+  width: number;
+  at: ReadonlyMap<string, { x: number; y: number }>;
+  movable: boolean;
+  mode: CostDisplay;
+  t: TFunction;
+}): { nodes: CardNode[]; edges: Edge[] } {
   const taskOf = (card: CommsFlowCard) => card.node && names.task(card.node);
   const marked = (card: CommsFlowCard) => hasMarks(card, taskOf(card), lastReview(reviews, card));
-  const at = narrow ? indentPositions(cards, marked).at : chartPositions(cards);
-  const mode = useCostDisplay();
   const deepest = Math.max(0, ...cards.map((card) => card.depth));
   const cardWidth = narrow ? Math.max(200, width - deepest * INDENT - (talks.length || reviews.length ? MARGIN : 2)) : CARD;
   const labels = laneLabels(cards, names, t);
@@ -284,11 +299,11 @@ function Chart({ cards, talks, names, reviews, narrow, width, selection, onSelec
       position: at.get(card.key)!,
       initialWidth: cardWidth,
       initialHeight: heightOf(card, narrow) + (narrow && marked(card) ? MARKS_HEIGHT : 0),
-      draggable: false,
+      draggable: movable,
       selectable: false,
       data: {
         card, label: labels[i]!,
-        link: card.node && !sameNode(card.node, names.current) ? names.link(card.node) : null, width: cardWidth, narrow,
+        link: card.node && !sameNode(card.node, names.current) ? names.link(card.node) : null, width: cardWidth, narrow, movable,
         height: heightOf(card, narrow) + (narrow && marked(card) ? MARKS_HEIGHT : 0),
         teamCost: isUser(card) ? null : teamCost(cards, card, taskOf, mode),
         review: lastReview(reviews, card),
@@ -353,6 +368,17 @@ function Chart({ cards, talks, names, reviews, narrow, width, selection, onSelec
       };
     }),
   ];
+  return { nodes, edges };
+}
+
+function Chart({ narrow, width, ...input }: FlowInput & { narrow: boolean; width: number }) {
+  const { t } = useTranslation();
+  const flow = useReactFlow();
+  const mode = useCostDisplay();
+  const { cards, names, reviews, onSelect } = input;
+  const at = narrow
+    ? indentPositions(cards, (card) => hasMarks(card, card.node && names.task(card.node), lastReview(reviews, card))).at : chartPositions(cards);
+  const { nodes, edges } = flowElements({ ...input, narrow, width, at, movable: false, mode, t });
   const size = cards.length;
   useEffect(() => {
     const frame = requestAnimationFrame(() => void (narrow ? flow.setViewport({ x: 0, y: 0, zoom: 1 }) : flow.fitView(FIT)));
@@ -388,6 +414,32 @@ function Chart({ cards, talks, names, reviews, narrow, width, selection, onSelec
   );
 }
 
+/** O desenho dos cartões, no tamanho que a área permite: organograma na tela larga e árvore com recuo na estreita. */
+export function FlowCanvas({ className, cards, reviews, names, ...chart }: ReturnType<typeof commsFlow> & {
+  names: LaneNames;
+  reviews: CommsReview[];
+  selection: Selection;
+  onSelect: (selection: Selection) => void;
+  /** A altura no organograma; na árvore com recuo vale a do conteúdo. `fill` ocupa a área toda nos dois. */
+  className: string;
+  fill?: boolean;
+}) {
+  const { fill, ...rest } = chart;
+  const [area, width] = useElementWidth<HTMLDivElement>(0);
+  const narrow = width < NARROW;
+  const height = !fill && narrow
+    ? indentPositions(cards, (card) => hasMarks(card, card.node && names.task(card.node), lastReview(reviews, card))).height : undefined;
+  return (
+    <div ref={area} className={cx("min-w-0", fill || !narrow ? cx("border-line rounded-lg border", className) : "")} style={{ height }}>
+      {width > 0 && (
+        <ReactFlowProvider>
+          <Chart {...rest} cards={cards} names={names} reviews={reviews} narrow={narrow} width={width} />
+        </ReactFlowProvider>
+      )}
+    </div>
+  );
+}
+
 interface FlowProps {
   messages: AgentMessage[];
   root: CommsTreeItem | null;
@@ -401,10 +453,8 @@ const NO_REVIEWS: CommsReview[] = [];
 
 function FlowView({ messages, root, names, reviews = NO_REVIEWS, thread, expanded }: FlowProps & { expanded: boolean }) {
   const { t } = useTranslation();
-  const [area, width] = useElementWidth<HTMLDivElement>(0);
   const [selection, setSelection] = useState<Selection>(null);
   const { cards, talks } = useMemo(() => commsFlow(root, messages), [root, messages]);
-  const narrow = width < NARROW;
   const [a, b] = laneLabels(
     [selection?.a, selection?.b].flatMap((key) => cards.find((card) => card.key === key) ?? []), names, t,
   );
@@ -427,17 +477,8 @@ function FlowView({ messages, root, names, reviews = NO_REVIEWS, thread, expande
   );
   return (
     <div className={cx("flex gap-3", expanded ? "min-h-0 flex-1" : "flex-col")}>
-      <div
-        ref={area}
-        className={cx("min-w-0", expanded ? "border-line min-h-0 flex-1 rounded-lg border" : narrow ? "" : "border-line h-[34rem] rounded-lg border")}
-        style={!expanded && narrow ? { height: indentPositions(cards, (card) => hasMarks(card, card.node && names.task(card.node), lastReview(reviews, card))).height } : undefined}
-      >
-        {width > 0 && (
-          <ReactFlowProvider>
-            <Chart cards={cards} talks={talks} names={names} reviews={reviews} narrow={narrow} width={width} selection={selection} onSelect={setSelection} />
-          </ReactFlowProvider>
-        )}
-      </div>
+      <FlowCanvas cards={cards} talks={talks} names={names} reviews={reviews} selection={selection} onSelect={setSelection}
+        fill={expanded} className={expanded ? "min-h-0 flex-1" : "h-[34rem]"} />
       {picked}
     </div>
   );

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { api, type AgentKind, type AgentMessage, type CommsTree, type CommsView, type MessageStatus, type NodeRef } from "@/api";
+import { api, type AgentKind, type AgentMessage, type CommsTree, type CommsView, type MessageStatus, type NodeRef, type Task } from "@/api";
 import { hueColor, nameHash } from "@/lib/project-color";
 
 /** Prefixo das consultas de comunicação; quem muda tarefas ou reindexa sessões invalida por ele. */
@@ -319,6 +319,12 @@ export interface CommsFlowCard {
   rounds: number;
   ask: AgentMessage | null;
   answer: AgentMessage | null;
+  /** Um cartão que só resume outros (os terminados de uma equipe): o texto dele. */
+  note?: string;
+  /** As tarefas que esse resumo esconde: ainda contam no custo da equipe. */
+  folded?: Task[];
+  /** Uma sessão do terminal, que não é tarefa: a última coisa que fez. */
+  live?: { text: string; at: string; active: boolean };
 }
 
 /** Conversa entre dois agents que não são pai e filho: irmãos, ou o usuário falando direto com uma subtarefa. */

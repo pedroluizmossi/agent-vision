@@ -1,0 +1,182 @@
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useTranslation } from "react-i18next";
+import { Link } from "@tanstack/react-router";
+import { useQueries } from "@tanstack/react-query";
+import {
+  Background, BackgroundVariant, ConnectionMode, MiniMap, Panel, ReactFlow, ReactFlowProvider, useReactFlow,
+  type Node, type NodeProps, type OnNodesChange,
+} from "@xyflow/react";
+import "@xyflow/react/dist/base.css";
+import { LayoutGridIcon, MinusIcon, PlusIcon, ScanIcon } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
+import { api, type ActiveSession, type CommsTree, type NodeRef, type Task, type TaskStatus } from "@/api";
+import { usePersistentState } from "@/hooks/use-persistent-state";
+import { conversationRoute } from "@/lib/chats";
+import { COMMS_KEY, nodeKey, USER_KEY, type CommsFlowCard } from "@/lib/comms";
+import { useCostDisplay } from "@/lib/cost";
+import { canvasPositions, DONE_KEY, liveFlow, type LiveTeam } from "@/lib/live-board";
+import { taskName } from "@/lib/task-name";
+import { chartPositions, COLUMN, flowElements, nodeTypes as cardTypes, ROW } from "../CommsFlow";
+import type { LaneNames } from "../CommsLanes";
+
+const NOBODY: NodeRef = { kind: "task", id: "" };
+const THEME = { colorScheme: "inherit", "--xy-background-color": "transparent" } as CSSProperties;
+// O primeiro enquadramento não encolhe até sumir: o que não couber fica fora da vista, e o minimapa mostra.
+const FIRST_FIT = { padding: { x: "40px", top: "56px", bottom: "72px" }, minZoom: 0.65, maxZoom: 1 } as const;
+const FIT = { ...FIRST_FIT, minZoom: 0.1 } as const;
+
+const STATUS_COLOR: Partial<Record<TaskStatus, string>> = {
+  running: "var(--color-running)", failed: "var(--color-failed)", blocked: "var(--color-blocked)", completed: "var(--color-completed)", review: "var(--color-review)",
+};
+
+type LabelNode = Node<{ text: string }, "label">;
+const Label = ({ data }: NodeProps<LabelNode>) => <h2 className="text-muted-fg text-sm font-semibold whitespace-nowrap">{data.text}</h2>;
+const nodeTypes = { ...cardTypes, label: Label };
+
+export interface LiveCanvasProps {
+  teams: LiveTeam[];
+  sessions: ActiveSession[];
+  finished: Task[];
+  opened: { kind: "task" | "session"; id: string } | null;
+  onOpen: (opened: { kind: "task" | "session"; id: string }) => void;
+  /** O agent a trazer para o meio da vista; `n` muda a cada pedido. */
+  focus: { id: string; n: number } | null;
+  /** Há um painel por cima, à esquerda: o primeiro enquadramento desvia dele. */
+  covered: boolean;
+}
+
+const sessionKey = (session: Pick<ActiveSession, "agent" | "id">) => nodeKey({ kind: "session", agent: session.agent, id: session.id });
+
+function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered }: LiveCanvasProps) {
+  const { t } = useTranslation();
+  const flow = useReactFlow();
+  const mode = useCostDisplay();
+  // As equipes com os terminados à vista.
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set());
+  // Quanto cada cartão foi arrastado do lugar dele. Os de baixo somam o de quem está em cima, e a equipe anda junta.
+  const [moved, setMoved] = usePersistentState<Record<string, { x: number; y: number }>>("av.live.moved", {}, 300);
+  const trees = useQueries({
+    queries: teams.map(({ root }) => {
+      const node: NodeRef = { kind: "task", id: root.id };
+      // A mesma consulta da aba Comunicação: o WebSocket a relê quando a árvore muda.
+      return { queryKey: [COMMS_KEY, "tree", nodeKey(node)], queryFn: () => api.commsTree(node), staleTime: Infinity, retry: false };
+    }),
+    combine: (results) => results.map((result) => result.data),
+  });
+  const { cards, talks, reviews, zone } = useMemo(() => {
+    const byRoot = new Map(teams.flatMap(({ root }, i): [string, CommsTree][] => (trees[i] ? [[root.id, trees[i]]] : [])));
+    const main = liveFlow(teams, byRoot, {
+      open: unfolded,
+      label: (done, failed) => [t("live.board.done", { count: done }), failed > 0 && t("live.board.failed", { count: failed })].filter(Boolean).join(" · "),
+    });
+    const blank: Omit<CommsFlowCard, "key"> = { node: null, name: null, parent: null, depth: 1, count: 0, rounds: 0, ask: null, answer: null };
+    const terminals = sessions.map((session): CommsFlowCard => ({
+      ...blank, key: sessionKey(session), node: { kind: "session", agent: session.agent, id: session.id }, name: session.title || t("session.untitled"), parent: USER_KEY,
+      live: {
+        text: session.phase === "waiting" ? t("live.sessionPhase.waiting") : session.recent?.at(-1)?.text ?? t("live.noLines"),
+        at: session.last_event_at, active: session.phase === "running" || session.phase === "background",
+      },
+    }));
+    const zone = finished.map((task): CommsFlowCard => ({ ...blank, key: `task:${task.id}`, node: { kind: "task", id: task.id }, name: taskName(task), depth: 0 }));
+    return { ...main, cards: [...main.cards, ...terminals], zone };
+  }, [teams, trees, unfolded, sessions, finished, t]);
+
+  const names = useMemo<LaneNames>(() => {
+    const tasks = new Map([...teams.flatMap(({ root, members }) => [root, ...members.map(({ task }) => task)]), ...finished].map((task) => [task.id, task]));
+    const task = (node: NodeRef) => (node.kind === "task" ? tasks.get(node.id) ?? null : null);
+    return {
+      current: NOBODY,
+      title: () => null,
+      task,
+      agent: (node) => (node.kind === "session" ? node.agent : task(node)?.agent ?? null),
+      link: (node) => node.kind === "session"
+        ? <Link to="/sessions/$agent/$sessionId" params={{ agent: node.agent, sessionId: node.id }} />
+        : <Link to={conversationRoute(task(node) ?? { parent_id: null })} params={{ taskId: node.id }} />,
+    };
+  }, [teams, finished]);
+
+  const base = useMemo(() => canvasPositions(chartPositions(cards), zone, COLUMN, ROW), [cards, zone]);
+  const all = useMemo(() => [...cards, ...zone], [cards, zone]);
+  const at = useMemo(() => {
+    const parents = new Map(all.map((card) => [card.key, card.parent]));
+    return new Map(all.map((card) => {
+      const spot = { ...base.at.get(card.key)! };
+      for (let key: string | null = card.key; key; key = parents.get(key) ?? null) {
+        spot.x += moved[key]?.x ?? 0;
+        spot.y += moved[key]?.y ?? 0;
+      }
+      return [card.key, spot];
+    }));
+  }, [all, base, moved]);
+
+  const selected = opened && all.find((card) => card.node?.id === opened.id)?.key;
+  const { nodes, edges } = flowElements({
+    cards: all, talks, reviews, names, narrow: false, width: 0, at, movable: true, mode, t,
+    selection: selected ? { a: selected } : null,
+    onSelect: (next) => {
+      const key = next?.a ?? selected;
+      if (key?.startsWith(DONE_KEY)) return setUnfolded(new Set([...unfolded, key.slice(DONE_KEY.length)]));
+      const node = all.find((card) => card.key === key)?.node;
+      if (node) onOpen({ kind: node.kind, id: node.id });
+    },
+  });
+  const label: LabelNode[] = zone.length > 0
+    ? [{ id: "label:finished", type: "label", position: base.label, data: { text: t("live.board.finished") }, draggable: false, selectable: false, initialWidth: 160, initialHeight: 20 }] : [];
+
+  const move: OnNodesChange<(typeof nodes)[number] | LabelNode> = (changes) => {
+    const next = { ...moved };
+    let any = false;
+    for (const change of changes.getByType("position")) {
+      const from = at.get(change.id);
+      if (!change.position || !from) continue;
+      const old = next[change.id] ?? { x: 0, y: 0 };
+      next[change.id] = { x: old.x + change.position.x - from.x, y: old.y + change.position.y - from.y };
+      any = true;
+    }
+    if (any) setMoved(next);
+  };
+
+  useEffect(() => {
+    const spot = focus && at.get(`task:${focus.id}`);
+    if (spot) void flow.setCenter(spot.x + 132, spot.y + 88, { zoom: 1, duration: 300 });
+    // Só quando alguém pede: a posição muda enquanto se arrasta.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
+
+  return (
+    <ReactFlow
+      style={THEME} nodes={[...nodes, ...label]} edges={edges} nodeTypes={nodeTypes} connectionMode={ConnectionMode.Loose} onNodesChange={move}
+      fitView fitViewOptions={covered ? { ...FIRST_FIT, padding: { ...FIRST_FIT.padding, x: undefined, left: "430px", right: "40px" } } : FIRST_FIT} minZoom={0.1} maxZoom={2} nodeDragThreshold={4}
+      nodesConnectable={false} nodesFocusable={false} edgesFocusable={false} deleteKeyCode={null}
+      onEdgeClick={(_, edge) => {
+        const node = all.find((card) => card.key === edge.data?.from)?.node;
+        if (node) onOpen({ kind: node.kind, id: node.id });
+      }}
+      aria-label={t("live.title")} proOptions={{ hideAttribution: true }}
+    >
+      <Background variant={BackgroundVariant.Dots} gap={22} size={1.5} color="color-mix(in oklab, var(--color-fg) 22%, transparent)" />
+      <Panel position="bottom-left" className="flex gap-1">
+        {([["zoomOut", MinusIcon, () => flow.zoomOut()], ["zoomIn", PlusIcon, () => flow.zoomIn()], ["fit", ScanIcon, () => flow.fitView({ ...FIT, duration: 300 })]] as const).map(([key, Icon, act]) => (
+          <Button key={key} aria-label={t(`workflows.editor.${key}`)} title={t(`workflows.editor.${key}`)} onClick={() => void act()}><Icon aria-hidden className="size-4" /></Button>
+        ))}
+        {Object.keys(moved).length > 0 && (
+          <Button onClick={() => setMoved({})} className="text-xs"><LayoutGridIcon aria-hidden className="size-4" /> {t("live.board.tidy")}</Button>
+        )}
+      </Panel>
+      <MiniMap
+        pannable zoomable position="bottom-right" className="border-line overflow-hidden rounded-lg border" style={{ width: 180, height: 110, background: "var(--color-bg)" }}
+        maskColor="color-mix(in oklab, var(--color-muted) 70%, transparent)"
+        nodeColor={(node) => {
+          const card = all.find((other) => other.key === node.id);
+          const task = card?.node && names.task(card.node);
+          return (task && STATUS_COLOR[task.status]) || "var(--color-muted-fg)";
+        }}
+      />
+    </ReactFlow>
+  );
+}
+
+/** Ao vivo como um canvas sem fim: o usuário no topo, as equipes e os terminais embaixo dele, e o que terminou agora no pé. */
+export default function LiveCanvas(props: LiveCanvasProps) {
+  return <ReactFlowProvider><Canvas {...props} /></ReactFlowProvider>;
+}
