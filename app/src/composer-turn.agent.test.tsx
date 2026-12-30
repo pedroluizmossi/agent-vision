@@ -92,8 +92,13 @@ test("a linha de estado diz o que o turno faz, e Parar devolve a fila à caixa a
 
   const status = await screen.findByText("Rodando Bash");
   expect(status.parentElement!.textContent).toContain("cargo test");
-  // Parar fica ao lado de Enviar; o cabeçalho não repete o botão quando não há subtarefas.
+  // Rodando com o campo vazio, Parar toma o lugar de Enviar; digitar troca de volta para o envio do turno.
   expect(screen.queryByRole("button", { name: "Cancelar" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Enviar para este turno" })).toBeNull();
+  fireEvent.input(field(), { target: { value: "oi" } });
+  expect(screen.getByRole("button", { name: "Enviar para este turno" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Parar" })).toBeNull();
+  fireEvent.input(field(), { target: { value: "" } });
   fireEvent.click(screen.getByRole("button", { name: "Parar" }));
 
   await waitFor(() => expect(cancel).toHaveBeenCalledWith(task.id));

@@ -206,7 +206,7 @@ quando há espaço (Automático) ou desliga.
 - **/** no campo vazio abre os comandos de barra da CLI, e **Alt+M** troca o modo da próxima mensagem (ver
   [Chat](chat.md#no-campo-da-conversa)).
 - O [plano do agent](#plano-do-agent), quando ele monta um, fica numa faixa acima do campo, com essa linha dentro dela.
-- **Parar** (o quadrado ao lado de Enviar, ou **Esc** no campo) para o turno. As mensagens da fila voltam para a
+- **Parar** (o quadrado no lugar de Enviar enquanto o campo está vazio, ou **Esc** no campo) para o turno. As mensagens da fila voltam para a
   caixa sem ir ao agent, para você rever; a que tem anexo fica na fila, porque o anexo não volta para o campo. Com
   subtarefas ativas, parar também as cancelaria: o campo não oferece, e o cabeçalho (ou o topo do chat) mostra
   **Cancelar tudo**, que pergunta antes. O atalho muda em Configurações → Atalhos.

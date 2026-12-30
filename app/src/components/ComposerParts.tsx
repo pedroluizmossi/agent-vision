@@ -350,7 +350,7 @@ export function MessageBox({ draft, label, error, start, end, prominent = false,
   );
 }
 
-/** Enviar: botão redondo na cor de destaque, que só acende quando há o que mandar. */
+/** Enviar: ícone limpo na cor de destaque, sem círculo nem borda; acende quando há o que mandar. */
 export function SendButton({ label, title, disabled, icon, confirm }: {
   label: string;
   title?: string;
@@ -366,9 +366,9 @@ export function SendButton({ label, title, disabled, icon, confirm }: {
       aria-label={label}
       title={title ?? label}
       data-agent-confirm={confirm}
-      className="bg-primary text-primary-fg border-primary rounded-pill size-8 shrink-0 p-0 disabled:opacity-40"
+      className="text-primary enabled:hover:bg-primary/10 rounded-pill size-8 shrink-0 border-transparent bg-transparent p-0 shadow-none disabled:opacity-35"
     >
-      {icon ?? <ArrowUpIcon aria-hidden className="size-4" />}
+      {icon ?? <ArrowUpIcon aria-hidden className="size-4.5" />}
     </Button>
   );
 }

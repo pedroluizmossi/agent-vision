@@ -422,23 +422,24 @@ export function Composer({
                 <TurnOptionsButton agent={task.agent} account={task.account} base={turnBase} options={running ? { effort: options.effort } : options} effortOnly={running}
                   setOptions={running ? ({ effort }) => setOptions({ ...options, effort }) : chooseOptions} />
               )}
-              {running && stopper.can && (
+              {running && stopper.can && !canSubmit ? (
                 <Button
                   aria-label={t("task.composer.stop")}
                   title={t("task.composer.stopHint")}
                   onClick={() => void stopper.stop()} disabled={stopper.busy}
-                  className="text-failed size-8 shrink-0 p-0"
+                  className="text-failed enabled:hover:bg-failed/10 rounded-pill size-8 shrink-0 border-transparent bg-transparent p-0 shadow-none disabled:opacity-40"
                 >
                   <SquareIcon aria-hidden className="size-3.5 fill-current" />
                 </Button>
+              ) : (
+                <SendButton
+                  disabled={!canSubmit}
+                  label={t(sendLabel)}
+                  title={t(running ? sendLabel : "task.composer.sendHint")}
+                  confirm={t("task.composer.sendConfirm")}
+                  icon={queues ? <ListPlusIcon aria-hidden className="size-4" /> : undefined}
+                />
               )}
-              <SendButton
-                disabled={!canSubmit}
-                label={t(sendLabel)}
-                title={t(running ? sendLabel : "task.composer.sendHint")}
-                confirm={t("task.composer.sendConfirm")}
-                icon={queues ? <ListPlusIcon aria-hidden className="size-4" /> : undefined}
-              />
             </>
           }
         >
