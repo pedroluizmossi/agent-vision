@@ -31,6 +31,8 @@ function setup(tasks: Task[], sessions: ActiveSession[] = [], projects: Project[
   vi.spyOn(api, "activeSessions").mockResolvedValue([]);
   if (!vi.isMockFunction(api.activity)) vi.spyOn(api, "activity").mockResolvedValue([]);
   if (!vi.isMockFunction(api.recentEvents)) vi.spyOn(api, "recentEvents").mockResolvedValue([]);
+  vi.spyOn(api, "events").mockImplementation((id) => api.recentEvents(id, 100));
+  vi.spyOn(api, "taskTree").mockResolvedValue([]);
   vi.spyOn(api, "taskSubagents").mockResolvedValue([]);
   vi.spyOn(api, "commsTree").mockImplementation(async (root) => ({ root, nodes: [], messages: [], truncated: false }));
   if (!vi.isMockFunction(api.resourceUsage)) {
@@ -70,7 +72,7 @@ const service = (patch: Partial<Service>): Service => ({
   ...patch,
 });
 
-test("cada equipe fica junta, com o que cada um faz, quem parou de dar sinal e o log ao lado", async () => {
+test("cada equipe fica junta, com o que cada um faz, quem parou de dar sinal e a conversa ao lado", async () => {
   open();
   vi.spyOn(api, "activity").mockResolvedValue([{ id: base.id, last_event_at: new Date(Date.now() - 25 * 60_000).toISOString() }]);
   vi.spyOn(api, "recentEvents").mockImplementation(async (id) => id === base.id
@@ -86,11 +88,12 @@ test("cada equipe fica junta, com o que cada um faz, quem parou de dar sinal e o
   expect(screen.queryByRole("region", { name: "Terminou agora" })).toBeNull();
 
   fireEvent.click(within(lead).getByRole("button"));
-  const log = within(await screen.findByRole("complementary", { name: "migrar o banco" }));
-  expect(log.getByText("migrar").closest(".av-markdown")).toBeTruthy();
-  expect(log.getByRole("link", { name: "Abrir migrar o banco" }).getAttribute("href")).toContain(base.id);
-  fireEvent.keyDown(log.getByRole("list", { name: "Atividade recente" }), { key: "Escape" });
-  expect(screen.queryByRole("complementary", { name: "migrar o banco" })).toBeNull();
+  // A conversa inteira abre ao lado, com o campo para falar com ele.
+  const chat = within(await screen.findByRole("complementary", { name: "Conversa: migrar o banco" }));
+  expect((await chat.findByText("migrar")).closest(".av-markdown")).toBeTruthy();
+  expect(await chat.findByRole("textbox")).toBeTruthy();
+  fireEvent.click(chat.getByRole("button", { name: "Fechar" }));
+  expect(screen.queryByRole("complementary", { name: "Conversa: migrar o banco" })).toBeNull();
 
   fireEvent.click(team.getByRole("link", { name: "migrar o banco" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${base.id}`));
@@ -171,7 +174,7 @@ test("sessões do terminal entram com o que fazem, os subagentes e o link", asyn
   expect(within(row.getByRole("listitem", { name: "Sessão sem título" })).getByRole("img", { name: "Parado" })).toBeTruthy();
 
   fireEvent.click(row.getByRole("button", { name: /Corrigir o login/ }));
-  const log = within(await screen.findByRole("complementary", { name: "Corrigir o login" }));
+  const log = within(await screen.findByRole("complementary", { name: "Conversa: Corrigir o login" }));
   expect(log.getByText("conserta o login")).toBeTruthy();
   fireEvent.click(log.getByRole("link", { name: "Abrir Corrigir o login" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/claude_code/s1"));
@@ -238,7 +241,7 @@ test("com o consumo dos serviços desligado, a tela não pede /usage", async () 
   expect(usage).not.toHaveBeenCalled();
 });
 
-test("o canvas é o padrão: o usuário no topo, a equipe embaixo, e o clique num cartão abre o log", async () => {
+test("o canvas é o padrão: o usuário no topo, a equipe embaixo, e o clique num cartão abre a conversa", async () => {
   open("canvas");
   localStorage.removeItem("av.live.layout");
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 1200, height: 800, top: 0, left: 0, right: 1200, bottom: 800, x: 0, y: 0, toJSON: () => ({}) });
@@ -248,5 +251,5 @@ test("o canvas é o padrão: o usuário no topo, a equipe embaixo, e o clique nu
   expect(await card(/^você/)).toBeTruthy();
   expect(await card(/No terminal.*Sessão local/)).toBeTruthy();
   fireEvent.click(await card(/^Revisor/));
-  expect(await screen.findByRole("complementary", { name: "Revisor" })).toBeTruthy();
+  expect(await screen.findByRole("complementary", { name: /^Conversa: / })).toBeTruthy();
 });

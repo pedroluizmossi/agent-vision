@@ -32,7 +32,7 @@ import { StatusDot } from "./StatusBadge";
 import { TaskFace } from "./TaskFace";
 
 // Tela larga: organograma de cima para baixo.
-const CARD = 264;
+export const CARD = 264;
 export const COLUMN = CARD + 28;
 export const ROW = 270;
 // Painel estreito: árvore com recuo, em tamanho real, e a margem à direita para as conversas de lado.

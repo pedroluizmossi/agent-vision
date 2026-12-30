@@ -20,12 +20,7 @@ type ActivityLine = Pick<LiveLine, "kind" | "text"> & { seq?: number; at?: strin
  * A atividade de um cartão: a fala do agent em destaque, os pedidos do usuário num balão e as chamadas de
  * ferramenta seguidas num bloco que abre os detalhes de cada chamada.
  */
-export function ActivityList({ lines, compact, asker }: {
-  lines: ReadonlyArray<ActivityLine>;
-  compact?: boolean;
-  /** Quem escreveu os pedidos, quando não foi o usuário (numa subtarefa, quem a delegou). */
-  asker?: string;
-}) {
+export function ActivityList({ lines, compact }: { lines: ReadonlyArray<ActivityLine>; compact?: boolean }) {
   const { t } = useTranslation();
   return activityItems(lines).map((item) => {
     if (item.kind === "tools") {
@@ -62,7 +57,7 @@ export function ActivityList({ lines, compact, asker }: {
       case "user":
         return (
           <li key={item.key} className="av-text-enter bg-primary/10 text-fg rounded-md px-2 py-1 text-[13px] leading-relaxed break-words">
-            <span aria-hidden className="text-muted-fg me-1.5 text-xs font-medium">{asker ?? t("live.kind.user")}</span>
+            <span aria-hidden className="text-muted-fg me-1.5 text-xs font-medium">{t("live.kind.user")}</span>
             {label}<WallMessage text={line.text} />
           </li>
         );

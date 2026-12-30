@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { useQueries } from "@tanstack/react-query";
@@ -17,7 +17,7 @@ import { useCostDisplay } from "@/lib/cost";
 import { canvasPositions, DONE_KEY, liveFlow, type LiveHelper, type LiveTeam } from "@/lib/live-board";
 import { taskName } from "@/lib/task-name";
 import { sessionNow } from "./session-now";
-import { chartPositions, COLUMN, flowElements, nodeTypes as cardTypes, ROW } from "../CommsFlow";
+import { CARD, chartPositions, COLUMN, flowElements, nodeTypes as cardTypes, ROW } from "../CommsFlow";
 import type { LaneNames } from "../CommsLanes";
 
 const NOBODY: NodeRef = { kind: "task", id: "" };
@@ -160,7 +160,23 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus]);
 
+  // A conversa ao lado estreita o canvas: se ela cobriu o cartão clicado, a vista anda só o que falta para ele aparecer.
+  const area = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const spot = selected && at.get(selected);
+    if (!spot) return;
+    const timer = setTimeout(() => {
+      const { x, y, zoom } = flow.getViewport();
+      const over = x + (spot.x + CARD) * zoom + 24 - (area.current?.clientWidth ?? Infinity);
+      if (over > 0) void flow.setViewport({ x: x - over, y, zoom }, { duration: 300 });
+    }, 50);
+    return () => clearTimeout(timer);
+    // Só ao abrir: arrastar o cartão ou o canvas depois é escolha de quem usa.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected]);
+
   return (
+    <div ref={area} className="h-full w-full">
     <ReactFlow
       style={THEME} nodes={[...nodes, ...label]} edges={edges} nodeTypes={nodeTypes} connectionMode={ConnectionMode.Loose} onNodesChange={move}
       fitView fitViewOptions={covered ? { ...FIRST_FIT, padding: { ...FIRST_FIT.padding, x: undefined, left: "430px", right: "40px" } } : FIRST_FIT} minZoom={0.1} maxZoom={2} nodeDragThreshold={4}
@@ -191,6 +207,7 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
         }}
       />
     </ReactFlow>
+    </div>
   );
 }
 

@@ -35,7 +35,7 @@ subtarefa faz a quem a delegou não aparece, porque quem responde é esse agent.
   está.
 - Arraste um cartão para mudá-lo de lugar: a equipe dele vai junto. A posição fica guardada em `av.live.moved`, e
   **Arrumar** devolve todos ao lugar.
-- Clique num cartão para abrir o log ao lado. `Esc` fecha. O ícone no canto do cartão abre a tarefa ou a sessão, e o botão
+- Clique num cartão para abrir a [conversa ao lado](#conversa-ao-lado). O ícone no canto do cartão abre a tarefa ou a sessão, e o botão
   direito traz as ações da tarefa.
 - Os cartões e as linhas são os mesmos do [Fluxo](comunicacao.md#fluxo) da aba Comunicação: pedido, atividade, código,
   revisão, tempo e custo.
@@ -50,8 +50,13 @@ mostra o que faz agora e há quanto tempo.
 - Com mais de três terminados, eles viram um resumo, como **10 concluídos · 1 falhou**. Clique para ver todos.
 - Na Lista, **Fluxo** abre a conversa da equipe já no desenho dela.
 
-O **log** ao lado traz as últimas 80 linhas: falas, pedidos, ferramentas e erros. O raciocínio fica de fora. Se o agent espera
-uma resposta, a pergunta aparece no pé do log.
+### Conversa ao lado
+
+Clicar num agent, no Canvas ou na Lista, abre a conversa dele ao lado: o histórico, o que ele faz agora e o campo para mandar
+uma mensagem ou responder a uma pergunta, sem sair do Ao vivo. Vale também para uma subtarefa. Arraste a borda para mudar a
+largura, que fica guardada.
+
+Numa sessão do terminal, o painel mostra só as últimas linhas, porque ela roda fora do app; o ícone abre a tela dela.
 
 **Terminou agora** mostra as tarefas e conversas que acabaram na última hora, até cinco.
 

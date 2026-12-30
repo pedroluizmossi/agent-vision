@@ -23,17 +23,19 @@ import { messageLine } from "@/lib/comms";
 import { questionsForUser } from "@/lib/asked-question";
 import type { AnswerKind } from "@/lib/attention";
 import { foldDone, justFinished, liveAnswers, liveTeams, sessionHelpers, taskHelpers, type LiveHelper, type LiveTeam } from "@/lib/live-board";
-import { liveLines, type LiveLine } from "@/lib/live";
 import { projectOf } from "@/lib/projects";
 import { hasProcess, useResourceUsage, useServices } from "@/lib/services";
 import { useActiveSessions } from "@/lib/sessions";
-import { useUserSettings } from "@/lib/settings-context";
+import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
+import { subtaskWidth } from "@/lib/detail-layout";
 import { stalledFor } from "@/lib/stall";
-import { taskName } from "@/lib/task-name";
+import { taskHeading, taskName } from "@/lib/task-name";
 import { useScope } from "@/lib/workspaces";
 import { ActionButton } from "@/components/ActionButton";
 import { AnswerQuestion } from "@/components/AnswerQuestion";
 import { LiveQuestion } from "@/components/attention/AnswerRows";
+import { DetailsPanel } from "@/components/ConversationDetails";
+import { SubtaskPanel } from "@/components/SubtaskPanel";
 import { DesktopBadge } from "@/components/DesktopBadge";
 import { JobItem } from "@/components/JobItem";
 import { Ago, TaskDuration } from "@/components/LiveTime";
@@ -54,7 +56,6 @@ const LiveCanvas = lazy(() => import("./LiveCanvas"));
 
 const NO_TASKS: Task[] = [];
 const FINISHED_ROWS = 5;
-const LOG_LINES = 80;
 
 /** Fora do componente: a mesma função deixa a consulta reaproveitar o resultado enquanto nada muda. */
 const dataOf = (results: { data?: CliSubagent[] }[]) => results.map((result) => result.data);
@@ -64,12 +65,12 @@ const helperLink = (helper: LiveHelper) => helper.task
   ? <Link to={conversationRoute(helper.task)} params={{ taskId: helper.task.id }} search={{ subagent: helper.id }} />
   : <Link to="/sessions/$agent/$sessionId" params={{ agent: helper.agent, sessionId: helper.id }} />;
 
-/** O que está aberto ao lado: o log de uma tarefa ou de uma sessão. */
+/** O que está aberto ao lado: a conversa de uma tarefa ou o fim de uma sessão do terminal. */
 type Opened = { kind: "task" | "session"; id: string } | null;
 
 /**
  * Ao vivo organizado pelo que o usuário precisa fazer: primeiro o que espera por ele, depois quem trabalha, uma linha por
- * agent e a equipe embaixo de quem delegou, e por fim o que acabou agora. O log só abre ao clicar, ao lado.
+ * agent e a equipe embaixo de quem delegou, e por fim o que acabou agora. Clicar abre a conversa ao lado.
  */
 export function LiveBoard() {
   const { t } = useTranslation();
@@ -161,32 +162,34 @@ export function LiveBoard() {
   );
   const broken = sessionsQuery.isError && <p role="alert" className="text-failed text-sm">{t("live.sessionsError")}</p>;
   const empty = working === 0 && answers.length === 0 && !sessionsQuery.isPending;
-  const log = task ? <TaskLog key={task.id} task={task} onClose={() => setOpened(null)} />
+  const aside = task ? <SubtaskPanel key={task.id} task={task} label={t("live.board.chat", { name: taskHeading(task) })} onClose={() => setOpened(null)} />
     : session ? <SessionLog key={session.id} session={session} onClose={() => setOpened(null)} /> : null;
 
   if (layout === "canvas") {
     return (
-      <div className="relative min-h-0 flex-1 overflow-hidden">
-        <Suspense fallback={<p role="status" className="av-shimmer text-muted-fg p-6 text-sm">{t("comms.loading")}</p>}>
-          <LiveCanvas teams={teams} sessions={sessions} finished={finished} opened={opened} onOpen={open} focus={focus} covered={answers.length > 0}
-            helpers={helpers} helperLink={helperLink} onHelper={openHelper} stalled={stalled} />
-        </Suspense>
-        {/* Só os painéis recebem o mouse: no vão entre eles, arrasta-se o canvas. */}
-        <div className="pointer-events-none absolute start-3 top-3 flex max-h-[calc(100%-5rem)] w-[min(25rem,calc(100%-1.5rem))] flex-col gap-3 *:pointer-events-auto">
-          <div className="border-line bg-bg flex items-center justify-between gap-3 rounded-lg border px-3 py-2 shadow-sm">{title}{layouts}</div>
-          {broken && <div className="border-line bg-bg rounded-lg border px-3 py-2 shadow-sm">{broken}</div>}
-          {asks && <div className="border-line bg-bg min-h-0 overflow-y-auto rounded-lg border p-3 shadow-sm">{asks}</div>}
-          {jobStrip && <div className="border-line bg-bg shrink-0 rounded-lg border p-3 shadow-sm">{jobStrip}</div>}
-          {running && <div className="border-line bg-bg shrink-0 rounded-lg border p-3 shadow-sm">{running}</div>}
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        <div className="relative min-w-0 flex-1 overflow-hidden">
+          <Suspense fallback={<p role="status" className="av-shimmer text-muted-fg p-6 text-sm">{t("comms.loading")}</p>}>
+            <LiveCanvas teams={teams} sessions={sessions} finished={finished} opened={opened} onOpen={open} focus={focus} covered={answers.length > 0}
+              helpers={helpers} helperLink={helperLink} onHelper={openHelper} stalled={stalled} />
+          </Suspense>
+          {/* Só os painéis recebem o mouse: no vão entre eles, arrasta-se o canvas. */}
+          <div className="pointer-events-none absolute start-3 top-3 flex max-h-[calc(100%-5rem)] w-[min(25rem,calc(100%-1.5rem))] flex-col gap-3 *:pointer-events-auto">
+            <div className="border-line bg-bg flex items-center justify-between gap-3 rounded-lg border px-3 py-2 shadow-sm">{title}{layouts}</div>
+            {broken && <div className="border-line bg-bg rounded-lg border px-3 py-2 shadow-sm">{broken}</div>}
+            {asks && <div className="border-line bg-bg min-h-0 overflow-y-auto rounded-lg border p-3 shadow-sm">{asks}</div>}
+            {jobStrip && <div className="border-line bg-bg shrink-0 rounded-lg border p-3 shadow-sm">{jobStrip}</div>}
+            {running && <div className="border-line bg-bg shrink-0 rounded-lg border p-3 shadow-sm">{running}</div>}
+          </div>
+          {empty && <div className="pointer-events-none absolute inset-0 flex items-center justify-center *:pointer-events-auto"><div className="border-line bg-bg rounded-lg border px-8"><LiveEmpty /></div></div>}
         </div>
-        {empty && <div className="pointer-events-none absolute inset-0 flex items-center justify-center *:pointer-events-auto"><div className="border-line bg-bg rounded-lg border px-8"><LiveEmpty /></div></div>}
-        {log && <div className="bg-bg border-line absolute inset-y-0 end-0 flex w-[min(28rem,60%)] border-s shadow-lg">{log}</div>}
+        {aside}
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-0 flex-1">
+    <div className="relative flex min-h-0 flex-1">
       <section aria-label={t("live.title")} className="min-w-0 flex-1 overflow-y-auto px-4 py-6 md:px-8">
         <div className="mx-auto flex max-w-5xl flex-col gap-8">
           <div className="flex items-center justify-between gap-3">{title}{layouts}</div>
@@ -218,7 +221,7 @@ export function LiveBoard() {
           {running}
         </div>
       </section>
-      {log && <div className="border-line flex w-[min(28rem,45%)] shrink-0 border-s">{log}</div>}
+      {aside}
     </div>
   );
 }
@@ -493,63 +496,34 @@ function FinishedRow({ task, now }: { task: Task; now: number }) {
   );
 }
 
-/** O fim do turno repete a última fala do agent, e o raciocínio não ajuda a acompanhar: os dois ficam de fora. */
-function readable<L extends Pick<LiveLine, "kind" | "text">>(lines: L[]): L[] {
-  const flat = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 200);
-  return lines.filter((line, i) => line.kind !== "thinking" && !(line.kind === "result" && lines.slice(0, i).findLast((other) => other.kind === "agent" && flat(other.text) === flat(line.text))));
-}
-
-function LogPanel({ title, face, lines, link, asker, onClose, children }: {
-  title: string;
-  face: ReactNode;
-  lines: (Pick<LiveLine, "kind" | "text"> & { seq?: number; at?: string | null })[];
-  link: ReactNode;
-  /** Quem escreveu os pedidos, quando não foi o usuário. */
-  asker?: string;
-  onClose: () => void;
-  /** Embaixo do log: a pergunta que espera o usuário. */
-  children?: ReactNode;
-}) {
-  const { t } = useTranslation();
-  const shown = readable(lines);
-  const list = useStickToEnd<HTMLOListElement>(`${shown.length}:${shown.at(-1)?.text}`);
-  return (
-    <aside aria-label={title} onKeyDown={(event) => event.key === "Escape" && onClose()} className="flex min-w-0 flex-1 flex-col">
-      <div className="border-line flex items-center gap-2 border-b px-3 py-2">
-        {face}
-        <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h2>
-        {link}
-        <Button aria-label={t("comms.flow.close")} onClick={onClose} className="border-transparent bg-transparent px-1.5 shadow-none"><XIcon aria-hidden className="size-4" /></Button>
-      </div>
-      <ol ref={list.ref} onScroll={list.onScroll} aria-label={t("live.activity")} className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-2 text-xs">
-        {shown.length === 0 && <li className="text-muted-fg">{t("live.noLines")}</li>}
-        <ActivityList lines={shown} asker={asker} />
-      </ol>
-      {children && <div className="border-line flex max-h-[60%] flex-col gap-2 overflow-y-auto border-t p-3">{children}</div>}
-    </aside>
-  );
-}
-
-const openLink = "text-muted-fg hover:text-fg shrink-0";
-
-function TaskLog({ task, onClose }: { task: Task; onClose: () => void }) {
-  const { t } = useTranslation();
-  const title = task.parent_id && task.role ? task.role : taskName(task);
-  const open = t("comms.open", { name: title });
-  return (
-    <LogPanel title={title} face={<TaskFace task={task} size="xs" metadata />} lines={liveLines(useTaskActivity(task.id, true).data ?? [], LOG_LINES)} onClose={onClose} asker={task.parent_id ? t("live.board.lead") : undefined}
-      link={<Link to={conversationRoute(task)} params={{ taskId: task.id }} title={open} className={openLink}><SquareArrowOutUpRightIcon aria-hidden className="size-4" /><span className="sr-only">{open}</span></Link>}>
-      {needsUser(task) ? <Answers task={task} /> : null}
-    </LogPanel>
-  );
-}
-
+/** A sessão do terminal roda fora do app: aqui dá para ler o fim dela, e responder é na tela da sessão. */
 function SessionLog({ session, onClose }: { session: ActiveSession; onClose: () => void }) {
   const { t } = useTranslation();
+  const settings = useUserSettings();
+  const update = useUpdateUserSettings();
   const title = session.title || t("session.untitled");
   const open = t("comms.open", { name: title });
+  // O raciocínio não ajuda a acompanhar.
+  const lines = (session.recent ?? []).filter((line) => (line.kind as string) !== "thinking");
+  const list = useStickToEnd<HTMLOListElement>(`${lines.length}:${lines.at(-1)?.text}`);
   return (
-    <LogPanel title={title} face={<AgentFace agent={session.agent} size="xs" />} lines={session.recent ?? []} onClose={onClose}
-      link={<Link to="/sessions/$agent/$sessionId" params={{ agent: session.agent, sessionId: session.id }} title={open} className={openLink}><SquareArrowOutUpRightIcon aria-hidden className="size-4" /><span className="sr-only">{open}</span></Link>} />
+    <DetailsPanel
+      label={t("live.board.chat", { name: title })} closeLabel={t("comms.flow.close")} onClose={onClose}
+      resize={{ label: t("conversationNav.resizeSubtask"), value: settings.subtaskWidth, clamp: subtaskWidth, save: (next) => update({ subtaskWidth: next }) }}
+      selector={(
+        <div className="flex min-w-0 items-center gap-2">
+          <AgentFace agent={session.agent} size="xs" />
+          <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{title}</h2>
+          <Link to="/sessions/$agent/$sessionId" params={{ agent: session.agent, sessionId: session.id }} title={open} className="text-muted-fg hover:text-fg shrink-0">
+            <SquareArrowOutUpRightIcon aria-hidden className="size-4" /><span className="sr-only">{open}</span>
+          </Link>
+        </div>
+      )}
+    >
+      <ol ref={list.ref} onScroll={list.onScroll} aria-label={t("live.activity")} className="h-full space-y-2 overflow-y-auto px-3 py-2 text-xs">
+        {lines.length === 0 && <li className="text-muted-fg">{t("live.noLines")}</li>}
+        <ActivityList lines={lines} />
+      </ol>
+    </DetailsPanel>
   );
 }

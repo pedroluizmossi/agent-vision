@@ -30,15 +30,16 @@ export function OpenBeside({ id, name }: { id: string; name: string }) {
   );
 }
 
-export function SubtaskPanel({ task, onClose }: { task: Task; onClose: () => void }) {
+/** `label`: o nome do painel quando o que abre ao lado não é uma subtarefa (o Ao vivo abre qualquer conversa). */
+export function SubtaskPanel({ task, label, onClose }: { task: Task; label?: string; onClose: () => void }) {
   const { t } = useTranslation();
   const settings = useUserSettings();
   const update = useUpdateUserSettings();
   const title = taskHeading(task);
   return (
     <DetailsPanel
-      label={t("conversationNav.subtask", { name: title })}
-      closeLabel={t("conversationNav.closeSubtask")}
+      label={label ?? t("conversationNav.subtask", { name: title })}
+      closeLabel={t(label ? "comms.flow.close" : "conversationNav.closeSubtask")}
       onClose={onClose}
       resize={{ label: t("conversationNav.resizeSubtask"), value: settings.subtaskWidth, clamp: subtaskWidth, save: (next) => update({ subtaskWidth: next }) }}
       selector={

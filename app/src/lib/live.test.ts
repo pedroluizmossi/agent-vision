@@ -1,35 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { TaskEvent } from "@/api";
-import { commandBlock } from "@/test/fixtures";
-import { activityItems, byStart, lineKeys, liveLines, toolAction, toolDetail } from "@/lib/live";
-
-const ev = (seq: number, e: object) => ({ task_id: "t", seq, ts: "2026-11-24T00:00:00Z", ...e }) as TaskEvent;
-
-test("mural mostra mensagens, ferramentas e erros curtos, nas últimas linhas", () => {
-  const events = [
-    ev(1, { type: "user_message", text: "corrija   o\nlogin" }),
-    ev(2, { type: "tool_call", id: "a", name: "Bash", input: { command: "cargo test" } }),
-    ev(3, { type: "tool_result", id: "a", output: "ok", is_error: false }),
-    ev(4, { type: "tool_result", id: "b", output: "falhou", is_error: true }),
-    ev(5, { type: "status", status: "running" }),
-    ev(6, { type: "message", text: "Pronto." }),
-  ];
-  expect(liveLines(events).map((l) => [l.kind, l.text])).toEqual([
-    ["user", "corrija o login"],
-    ["tool", "Bash cargo test"],
-    ["error", "falhou"],
-    ["agent", "Pronto."],
-  ]);
-  expect(liveLines(events, 2).map((l) => l.seq)).toEqual([4, 6]);
-});
-
-test("o mural mostra o que o usuário escreveu, ou os comandos, sem o resultado deles", () => {
-  const events = [
-    ev(1, { type: "user_message", text: `veja\n\n${commandBlock("ls")}` }),
-    ev(2, { type: "user_message", text: commandBlock("cargo test") }),
-  ];
-  expect(liveLines(events).map((l) => l.text)).toEqual(["veja", "cargo test"]);
-});
+import { activityItems, byStart, lineKeys, toolAction, toolDetail } from "@/lib/live";
 
 describe("lineKeys", () => {
   test("usa o seq, ou horário, tipo e texto; repetidas ganham sufixo e a janela que desliza mantém as keys", () => {
