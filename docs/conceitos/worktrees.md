@@ -62,6 +62,8 @@ Um laço com `worktree: true` abre uma por item, e por isso conta como mais de u
 [espera outros](../referencia/workflows.md#itens-que-esperam-outros) já nasce com o trabalho deles. Quem revisa um passo trabalha na
 mesma pasta de quem fez, sem abrir outra.
 
+Se o pedido cita a pasta do projeto pelo caminho inteiro, o agent recebe um aviso para trabalhar só na cópia.
+
 A worktree é da tarefa do passo que a abriu, e é nela que você revisa o trabalho de todos. Entre dois passos, como numa
 confirmação, mesclar vale: o seguinte abre outra worktree a partir do projeto, que já tem o trabalho. Quando a execução
 termina sem falhas, o daemon encerra as worktrees cujo trabalho já está inteiro na de outro passo, e sobra uma revisão só.

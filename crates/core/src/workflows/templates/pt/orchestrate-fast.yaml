@@ -42,6 +42,7 @@ steps:
       - Duas partes que não dependem uma da outra não podem mexer no mesmo arquivo.
       - Em `nome`, use de uma a quatro palavras, diferentes em cada parte.
       - Quem executa começa sem o seu contexto: em `pedido`, diga os arquivos e o que fazer em cada um.
+      - Escreva os caminhos a partir da raiz do projeto, nunca o caminho inteiro: a pasta de quem executa é outra.
       - Em `pronto_quando`, diga como conferir que a parte está pronta, de preferência com um comando.
       - Em `nivel`, use o menor que dá conta. `light`: texto, renomear, mudança já descrita linha a linha. `standard`:
         implementar e testar o que você descreveu. `strong`: só o que ainda exige decidir.

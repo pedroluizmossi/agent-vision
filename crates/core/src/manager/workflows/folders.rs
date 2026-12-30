@@ -13,6 +13,8 @@
 //!   ou está mesclando) espera. Por isso a linha grava a worktree antes de conferir se ela está livre. Mesclada entre dois
 //!   passos, o seguinte abre outra a partir do projeto, que já tem o trabalho; descartada, ele falha. **Nunca cai na
 //!   pasta do projeto no lugar de uma worktree.**
+//! - **O pedido que cita a pasta do projeto pelo caminho inteiro** leva um aviso ([`path_note`]): sem ele, o agent grava por fora da
+//!   worktree, no projeto da pessoa.
 //! - **Refazer** um passo com worktree própria continua nela, com o que a versão anterior deixou. A tentativa nova do
 //!   `retry` e a retomada de um passo que falhou começam uma limpa.
 //! - **No fim sobra uma revisão por trabalho:** a execução que termina sem falhas encerra as worktrees cujo trabalho já
@@ -92,6 +94,20 @@ fn owners(active: &Active, rows: &HashMap<String, WorkflowStepRun>, from: &[usiz
 /// O passo que uma tarefa executa, como a mensagem o chama.
 fn step_of(task: &Task) -> String {
     task.meta.get(META_STEP).map_or_else(|| format!("da tarefa {}", short_id(task.id)), |step| format!("do passo `{step}`"))
+}
+
+/// O aviso a quem trabalha numa cópia isolada quando o pedido cita a pasta do projeto pelo caminho inteiro: seguido ao pé da letra, o
+/// agent gravaria no projeto, por fora da worktree. Quem escreve o caminho costuma ser o passo que planejou, que roda no projeto.
+pub(super) fn path_note(project: &str, prompt: &str) -> String {
+    let project = project.trim_end_matches(['/', '\\']);
+    // Dentro de um JSON, a barra invertida do Windows vem dobrada.
+    if project.is_empty() || !(prompt.contains(project) || prompt.contains(&project.replace('\\', "\\\\"))) {
+        return String::new();
+    }
+    format!(
+        "\n\nO pedido cita `{project}`, a pasta original do projeto. Você está numa cópia isolada dela, a pasta em que começou: trabalhe só na \
+         cópia. Onde o pedido usa aquele caminho, use o mesmo arquivo na sua pasta. Não entre na original nem grave nela."
+    )
 }
 
 /// O fim do prompt de quem começa numa worktree com o trabalho de outros passos (ou da versão anterior dele).

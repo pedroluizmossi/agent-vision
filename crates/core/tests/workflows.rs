@@ -1211,3 +1211,22 @@ async fn retomar_a_que_terminou_com_uma_parte_que_falhou_refaz_so_ela() {
     assert_eq!(s.reviewed(joined).await, ["api.txt", "tela.txt"]);
     assert_eq!(s.tasks_of(again).len(), 2, "a parte que falhou e a junção");
 }
+
+/// O pedido que cita a pasta do projeto pelo caminho inteiro mandaria o agent gravar por fora da cópia isolada: quem faz e quem revisa são
+/// avisados. Na pasta do projeto, ou sem o caminho, não há o que dizer.
+#[tokio::test]
+async fn o_caminho_do_projeto_no_pedido_vira_aviso_na_copia_isolada() {
+    let s = Scene::with_git();
+    let steps = "inputs: [{id: pedido, required: true}]\nsteps:\n  - {id: isolado, agent: claude, permission: full, worktree: true, prompt: \"{{ inputs.pedido }}\", review: {agent: claude}}\n  - {id: projeto, agent: claude, worktree: false, prompt: \"{{ inputs.pedido }}\"}\n";
+    s.global("caminho", steps);
+    let project = s.mgr.projects().unwrap()[0].path.clone();
+    let run = |text: String| s.mgr.run_workflow(WorkflowRequest { inputs: HashMap::from([("pedido".to_owned(), text)]), ..s.request("caminho") }).unwrap().id;
+    let warned = |task: Uuid| s.mgr.get_task(task).unwrap().spec.prompt.contains("Não entre na original");
+    for (text, expected) in [(format!("Crie {project}/a.py"), true), ("Crie a.py".to_owned(), false)] {
+        let detail = s.finished(run(text)).await;
+        let isolated = Scene::step(&detail, "isolado");
+        let reviewer = isolated.review.as_ref().unwrap().task.unwrap();
+        assert_eq!((warned(isolated.task.unwrap()), warned(reviewer)), (expected, expected));
+        assert!(!warned(Scene::step(&detail, "projeto").task.unwrap()));
+    }
+}

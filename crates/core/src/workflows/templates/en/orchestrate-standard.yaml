@@ -42,6 +42,7 @@ steps:
       - Two parts that do not depend on each other must not touch the same file.
       - In `name`, use one to four words, different in each part.
       - Whoever runs a part starts without your context: in `request`, give the files and what to do in each one.
+      - Write paths from the project root, never the full path: whoever runs a part works in another folder.
       - In `done_when`, say how to check that the part is ready, preferably with a command.
       - In `level`, use the lowest that can do it. `light`: text, renames, changes already described line by line. `standard`:
         build and test what you described. `strong`: only what still needs a decision.

@@ -98,6 +98,10 @@ impl Manager {
                 asked_note(row.review.as_ref().map_or(&[], |review| &review.asked)),
                 review_form::how_to_finish()
             );
+            let prompt = match isolated {
+                Some(_) => format!("{prompt}{}", folders::path_note(&active.project.path, &worker.spec.prompt)),
+                None => prompt,
+            };
             // Quem revisa vai até onde quem fez podia ir: rodar os testes pede o mesmo teto.
             let agent = AgentStep {
                 level: spec.level.clone(),

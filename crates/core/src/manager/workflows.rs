@@ -66,7 +66,7 @@ use crate::workflows::{
     self, Context, Diagnostic, Graph, ItemError, OnError, OnReject, OutputFormat, Permission, Place, StepKind, StepValue,
     ValueType, Workflow, WorkflowAsk, WorkflowCause, WorkflowNotice, WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus,
 };
-use folders::{Folder, OWN_WORKTREE, folder_note};
+use folders::{Folder, OWN_WORKTREE, folder_note, path_note};
 use library::name_mismatch;
 
 /// Chaves de `meta` que o daemon grava nas tarefas dos passos.
@@ -1656,6 +1656,9 @@ impl Manager {
             prompt.push_str(&redo_note(feedback, row.previous.as_deref()));
         }
         prompt.push_str(&folder_note(active, &rows, i, &folder, row.round > 0));
+        if !matches!(folder, Folder::Project) {
+            prompt.push_str(&path_note(&active.project.path, &prompt));
+        }
         if let Some(format) = answer_format(step, agent) {
             prompt.push_str("\n\n");
             prompt.push_str(&format);
