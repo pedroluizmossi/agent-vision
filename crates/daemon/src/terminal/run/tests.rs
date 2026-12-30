@@ -97,6 +97,21 @@ impl Desk {
         self.terms.get(id).unwrap().pty().write(keys.as_bytes()).unwrap();
     }
 
+    /// A saída depois de parar de mudar. O shell ainda pode escrever quando o comando já está na frente: a integração do
+    /// systemd com o bash manda uma marca (OSC 3008) ao abrir cada comando.
+    fn settled_output(&self, id: Uuid) -> String {
+        let mut last = self.output(id);
+        let mut since = Instant::now();
+        while since.elapsed() < Duration::from_millis(300) {
+            std::thread::sleep(Duration::from_millis(20));
+            let now = self.output(id);
+            if now != last {
+                (last, since) = (now, Instant::now());
+            }
+        }
+        last
+    }
+
     fn output(&self, id: Uuid) -> String {
         match self.terms.get(id).unwrap().attach() {
             Attach::Running(out, _) | Attach::Exited(out, _) => String::from_utf8_lossy(&out).into_owned(),
@@ -174,7 +189,7 @@ fn ocupado_abre_outro_nao_recebe_nada_e_volta_a_ser_usado() {
         let busy = desk.open();
         assert_eq!(desk.run("sleep 60"), (busy, false));
         desk.wait(busy, "o sleep", || !desk.terms.get(busy).unwrap().pty.shell_in_front());
-        let before = desk.output(busy);
+        let before = desk.settled_output(busy);
         let (other, opened) = desk.run_preferring("echo oi >> oi.txt", vec![busy]);
         assert!(opened && other != busy);
         desk.wait_file(other, "oi.txt", "oi\n");
