@@ -984,7 +984,7 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   case "$line" in
     *'"method":"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"lento"}}}\n' "$id" ;;
-    *'"method":"tools/list"'*) sleep 0.4; printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"rapida"},{"name":"lenta"},{"name":"erro"}]}}\n' "$id" ;;
+    *'"method":"tools/list"'*) sleep 2; printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"rapida"},{"name":"lenta"},{"name":"erro"}]}}\n' "$id" ;;
     *'"name":"lenta"'*) sleep 5; printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[]}}\n' "$id" ;;
     *'"name":"erro"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"isError":true,"content":[{"type":"text","text":"falhou"}]}}\n' "$id" ;;
     *'"method":"tools/call"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"ok"}]}}\n' "$id" ;;
@@ -1020,7 +1020,9 @@ done"#;
         let of = |source: &str, tool: &str| usage.as_array().unwrap().iter().find(|u| u["source"] == source && u["tool"] == tool).cloned().unwrap_or_else(|| panic!("{source} {tool}: {usage}"));
         let fast = of("mcp:s", "rapida");
         assert_eq!((&fast["calls"], &fast["failures"]), (&json!(2), &json!([{ "outcome": "refused", "calls": 1 }])), "{fast}");
-        assert!(fast["avg_catalog_ms"].as_u64().unwrap() >= 200 && fast["max_ms"].as_u64().unwrap() < 200, "o catálogo não entra na chamada: {fast}");
+        // O limite é a própria espera do catálogo: com ela na conta, a chamada passaria de 2 s. Um limite menor falha no
+        // Windows do CI, onde abrir o shell e o `sed` já leva centenas de milissegundos.
+        assert!(fast["avg_catalog_ms"].as_u64().unwrap() >= 1000 && fast["max_ms"].as_u64().unwrap() < 2000, "o catálogo não entra na chamada: {fast}");
         assert_eq!(fast["avg_bytes"], json!(json!({ "content": [{ "type": "text", "text": "ok" }] }).to_string().len()));
         assert_eq!(of("mcp:s", "erro")["failures"][0]["outcome"], "tool_error");
         let slow = of("mcp:s", "lenta");
