@@ -87,6 +87,14 @@ A conversa é um chat comum (custo, sessão viva, fila e continuação como os o
 preset **Assistente** para outra tarefa, ou ser subtarefa da conversa, não dá as ferramentas dele. Só o app
 (o token mestre) fala com ela: um token com escopo ou um plugin não manda mensagem nem a reenvia.
 
+## Minimizar o cartão
+
+**Minimizar** recolhe o cartão numa faixa, para você ler a conversa ou escrever antes de decidir. A faixa continua dizendo quantos pedidos
+esperam você e qual é o plano; **Ver e decidir** abre o cartão de novo. Nada é aprovado nem recusado por ali, e o que você já aceitou ou
+estava editando fica como estava.
+
+A escolha vale por conversa e continua ao reabrir o app. Um pedido novo, ou a mesma proposta refeita pelo agent, abre o cartão sozinho.
+
 ## Do pedido ao plano
 
 No Assistente principal, peça algo como “No projeto Loja, planeje e execute o login. Separe API e tela,

@@ -1,5 +1,5 @@
 import { createAgent } from "@ui-sdk/react/agent";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -143,6 +143,41 @@ test("a proposta é revista e aprovada na própria conversa, que passa a mostrar
   fireEvent.click(await plan.findByRole("button", { name: "Login" }));
   expect(await plan.findByRole("button", { name: "Pausar plano" })).toBeTruthy();
   expect(plan.queryByRole("link", { name: "Abrir execução do coordenador" })).toBeNull();
+});
+
+test("minimizar o cartão deixa a faixa com o que espera, vale ao voltar, e uma proposta nova o abre de novo", async () => {
+  let actions = [proposal];
+  vi.spyOn(api, "assistantActions").mockImplementation(async () => actions);
+  const reopen = () => { cleanup(); renderApp(`/tasks/${direct.id}`); };
+  const toggle = () => screen.findByRole("button", { name: /^1 pedido esperando você/ });
+  renderApp(`/tasks/${direct.id}`);
+  expect((await toggle()).getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByRole("button", { name: /^Aprovar/ })).toBeTruthy();
+
+  fireEvent.click(await toggle());
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^Aprovar/ })).toBeNull());
+  expect((await toggle()).getAttribute("aria-expanded")).toBe("false");
+  // A faixa diz o plano que espera, sem aprovar nem recusar por ali.
+  expect((await toggle()).textContent).toContain("Login");
+
+  // Aceitar um item é do usuário: não reabre. Voltar à conversa também não.
+  actions = [{ ...proposal, arguments: { ...(proposal.arguments as object), accepted: ["api"], version: 1 } }];
+  reopen();
+  expect((await toggle()).getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(await toggle());
+  expect(await screen.findByText("1 de 2 itens aceitos")).toBeTruthy();
+  fireEvent.click(await toggle());
+
+  // O assistente refez a mesma proposta.
+  actions = [{ ...proposal, arguments: { ...(proposal.arguments as object), revised: { api: null } } }];
+  reopen();
+  expect((await toggle()).getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(await toggle());
+
+  // Outra proposta chegou.
+  actions = [{ ...proposal, id: "aaaaaaaa-0000-0000-0000-000000000002" }];
+  reopen();
+  expect((await toggle()).getAttribute("aria-expanded")).toBe("true");
 });
 
 test("sem proposta, a mensagem preparada pede plan_propose, e a central leva à conversa", async () => {
