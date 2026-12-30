@@ -1,8 +1,8 @@
 // O palco do Mundo: põe os terrenos do Ao vivo num espaço que se arrasta e aproxima, com a arte do pacote escolhido. Nada aqui
 // conhece um pacote pelo nome.
-import { useEffect, useMemo, type CSSProperties } from "react";
+import { useEffect, useId, useMemo, useRef, type CSSProperties, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { Panel, ReactFlow, ReactFlowProvider, useReactFlow, ViewportPortal, type OnNodesChange } from "@xyflow/react";
+import { Panel, ReactFlow, ReactFlowProvider, useReactFlow, useViewportStore, ViewportPortal, type OnNodesChange } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
 import { LayoutGridIcon, MinusIcon, PlusIcon, ScanIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -10,17 +10,53 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import type { Service } from "@/api";
 import { needsUser } from "@/components/WaitReason";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { liveWorld, worldLayout } from "@/lib/live-world";
+import { beamPath, liveWorld, worldLayout } from "@/lib/live-world";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
-import { skinName, skinOf, SKINS, terrainFor } from "@/lib/skins";
+import { skinName, skinOf, SKINS, terrainFor, type Terrain } from "@/lib/skins";
 import type { LiveCanvasProps } from "../LiveCanvas";
-import { Home, Plot, SIGN_HEIGHT, type HomeNode, type PlotNode } from "./WorldNodes";
+import { Home, Plot, SIGN_GROWS, SIGN_HEIGHT, type HomeNode, type PlotNode } from "./WorldNodes";
 
 const HOME = "home";
 const nodeTypes = { home: Home, plot: Plot };
 const FIT = { minZoom: 0.45, maxZoom: 1 } as const;
 const PADDING = { top: "56px", right: "32px", bottom: "64px" } as const;
-const GAP = { x: 36, y: 44 };
+const GAP = { x: 36, y: 56 };
+
+/** Diz ao CSS a que distância se olha. Direto no elemento, para o zoom não redesenhar os terrenos. */
+function Distance({ root }: { root: RefObject<HTMLDivElement | null> }) {
+  const zoom = useViewportStore((state) => Math.round(state.transform[2] * 20) / 20);
+  useEffect(() => {
+    root.current?.style.setProperty("--av-sign", `${Math.min(SIGN_GROWS, Math.max(1, 1 / zoom))}`);
+    root.current?.toggleAttribute("data-close", zoom > 1);
+  }, [root, zoom]);
+  return null;
+}
+
+/** A luz do farol sobre quem espera o usuário. Passa por cima de tudo, como luz, e não recebe clique. */
+function Beam({ id, lamp, terrain, at }: { id: string; lamp: { x: number; y: number }; terrain: Terrain; at: { x: number; y: number } }) {
+  const name = useId();
+  const middle = (axis: 0 | 1) => terrain.spots.reduce((sum, spot) => sum + spot[axis], 0) / terrain.spots.length;
+  const pool = { x: at.x - terrain.width / 2 + middle(0), y: at.y + middle(1), rx: terrain.width * 0.34, ry: terrain.width * 0.16 };
+  const path = beamPath(lamp, pool);
+  return (
+    <svg aria-hidden data-beam={id} className="av-world-beam" width="1" height="1">
+      <defs>
+        <linearGradient id={`${name}-ray`} gradientUnits="userSpaceOnUse" x1={lamp.x} y1={lamp.y} x2={pool.x} y2={pool.y}>
+          <stop offset="0" stopColor="#ffe9a3" stopOpacity=".85" /><stop offset=".25" stopColor="#ffe9a3" stopOpacity=".4" /><stop offset="1" stopColor="#ffe9a3" stopOpacity="0" />
+        </linearGradient>
+        <radialGradient id={`${name}-pool`}>
+          <stop offset="0" stopColor="#ffe9a3" stopOpacity=".55" /><stop offset=".6" stopColor="#ffe9a3" stopOpacity=".3" /><stop offset="1" stopColor="#ffe9a3" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={`${name}-lamp`}>
+          <stop offset="0" stopColor="#fff6d0" stopOpacity=".95" /><stop offset="1" stopColor="#ffe9a3" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      {path && <path d={path} fill={`url(#${name}-ray)`} />}
+      <ellipse cx={pool.x} cy={pool.y} rx={pool.rx} ry={pool.ry} fill={`url(#${name}-pool)`} />
+      <circle cx={lamp.x} cy={lamp.y} r="26" fill={`url(#${name}-lamp)`} />
+    </svg>
+  );
+}
 
 function World({ teams, sessions, finished, helpers, opened, onOpen, onHelper, focus, covered, services }: Omit<LiveCanvasProps, "helperLink" | "stalled"> & { services: Service[] }) {
   const { t, i18n } = useTranslation();
@@ -83,39 +119,33 @@ function World({ teams, sessions, finished, helpers, opened, onOpen, onHelper, f
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flow, covers, skin, covered]);
 
+  const root = useRef<HTMLDivElement>(null);
   const start = at.get(HOME)!;
   const tower = skin.pieces.tower;
   const light = tower.light ?? tower.foot;
   const lamp = { x: start.x - skin.home.width / 2 + skin.home.places.tower[0] - tower.foot[0] + light[0], y: start.y + skin.home.places.tower[1] - tower.foot[1] + light[1] };
   const pair = ([day, night]: readonly [string, string]) => `light-dark(${day}, ${night})`;
   return (
+    <div ref={root} className="h-full w-full">
     <ReactFlow
       style={{ colorScheme: "inherit", "--xy-background-color": "transparent", background: pair(skin.sea) } as CSSProperties}
       data-skin={skin.id} nodes={[home, ...nodes]} edges={[]} nodeTypes={nodeTypes} onNodesChange={move} nodeOrigin={[0.5, 0]}
       fitView fitViewOptions={fit} minZoom={0.1} maxZoom={2} nodeDragThreshold={4} nodesConnectable={false} nodesFocusable={false} deleteKeyCode={null}
       aria-label={t("live.title")} proOptions={{ hideAttribution: true }}
     >
+      <Distance root={root} />
       <ViewportPortal>
         <svg aria-hidden className="pointer-events-none absolute overflow-visible" style={{ zIndex: -1 }} width="1" height="1">
-          <defs>
-            <linearGradient id="av-world-beam" gradientUnits="userSpaceOnUse" x1={lamp.x} y1={lamp.y} x2={lamp.x} y2={lamp.y + 620}>
-              <stop offset="0" stopColor="#ffe9a3" stopOpacity=".75" /><stop offset="1" stopColor="#ffe9a3" stopOpacity=".15" />
-            </linearGradient>
-          </defs>
-          {plots.map((plot) => {
-            const to = at.get(plot.key)!;
-            const width = terrainFor(skin, plot.actors.length).width;
-            const from = { x: start.x, y: start.y + skin.home.height * 0.8 };
-            const end = { x: to.x, y: to.y + 70 };
+          {plots.filter((plot) => plot.kind !== "finished").map((plot) => {
             // Quem terminou não segue ligado ao usuário.
-            return (
-              <g key={plot.key}>
-                {plot.kind !== "finished" && <path className="av-world-trail" style={{ stroke: pair(skin.trail) }} d={`M${from.x} ${from.y}Q${end.x} ${from.y + 10} ${end.x} ${end.y}`} />}
-                {plot.state === "waiting" && <path className="av-world-beam" data-beam={plot.key} d={`M${lamp.x} ${lamp.y}L${to.x - width * 0.42} ${to.y + 130}H${to.x + width * 0.42}Z`} />}
-              </g>
-            );
+            const to = at.get(plot.key)!;
+            const from = start.y + skin.home.height * 0.8;
+            return <path key={plot.key} className="av-world-trail" style={{ stroke: pair(skin.trail) }} d={`M${start.x} ${from}Q${to.x} ${from + 10} ${to.x} ${to.y + 70}`} />;
           })}
         </svg>
+        {plots.filter((plot) => plot.state === "waiting").map((plot) => (
+          <Beam key={plot.key} id={plot.key} lamp={lamp} terrain={terrainFor(skin, plot.actors.length)} at={at.get(plot.key)!} />
+        ))}
       </ViewportPortal>
       <Panel position="bottom-left" className="flex gap-1">
         {([["zoomOut", MinusIcon, () => flow.zoomOut()], ["zoomIn", PlusIcon, () => flow.zoomIn()], ["fit", ScanIcon, () => flow.fitView({ ...fit, duration: 300 })]] as const).map(([key, Icon, act]) => (
@@ -132,6 +162,7 @@ function World({ teams, sessions, finished, helpers, opened, onOpen, onHelper, f
         </Panel>
       )}
     </ReactFlow>
+    </div>
   );
 }
 

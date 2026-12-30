@@ -30,6 +30,7 @@ export function WorldMascot({ skin, agent, mood, small = false }: { skin: Skin; 
       <span
         aria-hidden
         data-pixelated={sheet.pixelated || undefined}
+        data-dense={sheet.dense || undefined}
         data-animated={(sheet.frames > 1 && mood !== "resting" && mood !== "failed") || undefined}
         className="av-sheet block"
         style={{

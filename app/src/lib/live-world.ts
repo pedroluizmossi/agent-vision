@@ -92,3 +92,21 @@ export function worldLayout(keys: readonly string[], cell: { width: number; heig
     return [key, { x: (column - (inRow - 1) / 2) * cell.width, y: cell.top + row * cell.height + (middle ? cell.height * 0.15 : 0) }];
   }));
 }
+
+type Point = { x: number; y: number };
+
+/**
+ * O facho do farol: da lâmpada até encostar dos dois lados da poça de luz no terreno. Com a lâmpada dentro da poça, sobra só a poça.
+ */
+export function beamPath(lamp: Point, pool: Point & { rx: number; ry: number }): string | null {
+  // Numa escala em que a poça é um círculo, os lados do facho são as tangentes a ele.
+  const flat = pool.ry / pool.rx;
+  const dx = lamp.x - pool.x;
+  const dy = (lamp.y - pool.y) / flat;
+  const far = Math.hypot(dx, dy);
+  if (far <= pool.rx) return null;
+  const towards = Math.atan2(dy, dx);
+  const open = Math.acos(pool.rx / far);
+  const side = (angle: number) => `${(pool.x + Math.cos(angle) * pool.rx).toFixed(1)} ${(pool.y + Math.sin(angle) * pool.ry).toFixed(1)}`;
+  return `M${lamp.x.toFixed(1)} ${lamp.y.toFixed(1)}L${side(towards - open)}L${side(towards + open)}Z`;
+}

@@ -10,6 +10,7 @@ export function PieceArt({ art, className, style }: { art: Art; className?: stri
     <span
       aria-hidden
       data-pixelated={art.pixelated || undefined}
+      data-dense={art.dense || undefined}
       data-animated={art.frames > 1 || undefined}
       className={cx("av-piece", className)}
       style={{

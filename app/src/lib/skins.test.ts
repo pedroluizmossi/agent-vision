@@ -21,6 +21,7 @@ describe.each(SKINS)("pacote %s", (id) => {
     ...(spec.terrains ?? []).map((terrain, i): [string, PieceSpec] => [`terrains[${i}]`, terrain]),
     ...Object.entries(spec.pieces ?? {}),
   ];
+  const density = spec.density ?? 1;
   const inside = ([x, y]: Spot, [width, height]: Spot) => x >= 0 && y >= 0 && x <= width && y <= height;
 
   test("tem nome nos dois idiomas, e nenhuma peça falta", () => {
@@ -30,15 +31,15 @@ describe.each(SKINS)("pacote %s", (id) => {
     expect(Object.keys(spec.pieces ?? {}).filter((name) => !(PIECES as readonly string[]).includes(name))).toEqual([]);
   });
 
-  test("cada arte tem a medida que o manifesto diz, vezes os quadros", () => {
+  test("cada arte tem a medida que o manifesto diz, vezes os quadros e a densidade", () => {
     for (const [name, piece] of pieces) {
       for (const art of [piece.art, piece.night].filter((file) => file != null)) {
-        expect(measure(path.join(DIR, id, art)), `${name}: ${art}`).toEqual([piece.size[0] * (piece.frames ?? 1), piece.size[1]]);
+        expect(measure(path.join(DIR, id, art)), `${name}: ${art}`).toEqual([piece.size[0] * (piece.frames ?? 1) * density, piece.size[1] * density]);
       }
     }
     if (spec.mascots) {
       const { art, size, frames = 1, mascots, moods } = spec.mascots;
-      expect(measure(path.join(DIR, id, art)), art).toEqual([size[0] * frames * moods.length, size[1] * mascots.length]);
+      expect(measure(path.join(DIR, id, art)), art).toEqual([size[0] * frames * moods.length * density, size[1] * mascots.length * density]);
     }
   });
 
@@ -60,10 +61,10 @@ describe.each(SKINS)("pacote %s", (id) => {
 test("o que falta vem da base, com a escala dela; sem base, o erro diz o que falta", () => {
   const island = SKIN_SPECS[DEFAULT_SKIN]!;
   const art = { "island/x": "", ...Object.fromEntries(fs.readdirSync(path.join(DIR, "island")).map((file) => [`island/${file}`, `/island/${file}`])), "novo/casa.png": "/novo/casa.png" };
-  const novo: SkinSpec = { name: { en: "New", pt: "Novo" }, base: "island", scale: 4, pixelated: true, pieces: { house: { art: "casa.png", size: [20, 20] } } };
+  const novo: SkinSpec = { name: { en: "New", pt: "Novo" }, base: "island", scale: 4, density: 2, pixelated: true, pieces: { house: { art: "casa.png", size: [20, 20] } } };
   const skin = buildSkin("novo", { island, novo }, art);
-  expect(skin.pieces.house).toMatchObject({ url: "/novo/casa.png", width: 80, foot: [40, 80], pixelated: true });
-  expect(skin.pieces.tower).toMatchObject({ url: "/island/tower.svg", scale: 1, pixelated: false });
+  expect(skin.pieces.house).toMatchObject({ url: "/novo/casa.png", width: 80, foot: [40, 80], pixelated: true, dense: true });
+  expect(skin.pieces.tower).toMatchObject({ url: "/island/tower.svg", scale: 1, pixelated: false, dense: false });
   expect(skin.mascots).toBeNull();
   expect(() => buildSkin("novo", { novo: { ...novo, base: undefined } }, art)).toThrow("não tem sea");
   expect(() => buildSkin("novo", { novo: { ...novo, base: "novo" } }, art)).toThrow("em círculo");

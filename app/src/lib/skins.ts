@@ -50,6 +50,8 @@ export interface SkinSpec {
   base?: string;
   /** Pixels de tela por ponto da arte. */
   scale?: number;
+  /** Pontos do arquivo por ponto da arte. Com 2 ou mais, a pixel art encolhe sem ficar com pixels de tamanhos diferentes. */
+  density?: number;
   pixelated?: boolean;
   sea?: DayNight;
   trail?: DayNight;
@@ -69,6 +71,8 @@ export interface Art {
   nightUrl: string | null;
   nightFilter: string | null;
   pixelated: boolean;
+  /** O arquivo já vem ampliado: só de perto ele precisa crescer sem suavizar. */
+  dense: boolean;
   scale: number;
   width: number;
   height: number;
@@ -118,7 +122,7 @@ export function buildSkin(id: string, specs = SKIN_SPECS, art = ART, seen: reado
   };
   const build = (piece: PieceSpec): Art => ({
     url: file(piece.art), nightUrl: piece.night ? file(piece.night) : null, nightFilter: piece.night ? null : spec.night ?? null,
-    pixelated: spec.pixelated ?? false, scale, width: piece.size[0] * scale, height: piece.size[1] * scale,
+    pixelated: spec.pixelated ?? false, dense: (spec.density ?? 1) > 1, scale, width: piece.size[0] * scale, height: piece.size[1] * scale,
     foot: at(piece.foot ?? [piece.size[0] / 2, piece.size[1]]), frames: piece.frames ?? 1, seconds: piece.seconds ?? 1,
   });
   const need = <T>(value: T | null | undefined, what: string): T => {

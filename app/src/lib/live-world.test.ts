@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { ActiveSession, Task } from "@/api";
 import type { LiveHelper } from "@/lib/live-board";
-import { liveWorld, worldLayout } from "@/lib/live-world";
+import { beamPath, liveWorld, worldLayout } from "@/lib/live-world";
 import { activeSessionDefaults, taskDefaults } from "@/test/fixtures";
 
 const task = (id: string, patch: Partial<Task> = {}) => ({ ...taskDefaults, id, agent: "claude_code", prompt: id, status: "running", ...patch }) as Task;
@@ -38,4 +38,14 @@ test("os terrenos ficam em fileiras de três, centradas, sem um cair sobre o out
   expect([at.get("d")!.x, at.get("e")!.x]).toEqual([-50, 50]);
   const spots = [...at.values()];
   for (const [i, a] of spots.entries()) for (const b of spots.slice(i + 1)) expect(Math.abs(a.x - b.x) >= cell.width || Math.abs(a.y - b.y) >= cell.height * 0.85).toBe(true);
+});
+
+test("o facho sai da lâmpada e encosta nos dois lados da poça de luz", () => {
+  const pool = { x: 100, y: 300, rx: 50, ry: 20 };
+  const [lamp, ...sides] = beamPath({ x: 100, y: 0 }, pool)!.slice(1, -1).split("L").map((point) => point.split(" ").map(Number));
+  expect(lamp).toEqual([100, 0]);
+  // Um de cada lado, e os dois na borda da elipse.
+  expect(sides.map(([x]) => Math.sign(x! - pool.x)).sort()).toEqual([-1, 1]);
+  for (const [x, y] of sides) expect(((x! - pool.x) / pool.rx) ** 2 + ((y! - pool.y) / pool.ry) ** 2).toBeCloseTo(1, 2);
+  expect(beamPath({ x: 100, y: 295 }, pool)).toBeNull();
 });

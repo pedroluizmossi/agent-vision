@@ -22,7 +22,11 @@ import { sessionNow } from "../session-now";
 import { PieceArt, PieceAt } from "./PieceArt";
 import { mascotBox, WorldMascot } from "./WorldMascot";
 
-export const SIGN_HEIGHT = 58;
+/** A placa cresce até tantas vezes para continuar legível de longe. */
+export const SIGN_GROWS = 1.6;
+const SIGN = 50;
+/** O espaço dela embaixo do terreno. */
+export const SIGN_HEIGHT = SIGN * SIGN_GROWS;
 /** Quantos subagentes cabem à vista no barco. */
 const SEATED = 2;
 
@@ -37,7 +41,7 @@ export type PlotNode = Node<{
 }, "plot">;
 
 const Tag = ({ children, at: [x, y] }: { children: ReactNode; at: Spot }) => (
-  <span className="bg-bg border-line absolute max-w-44 -translate-x-1/2 truncate rounded-pill border px-2.5 py-0.5 text-xs" style={{ left: x, top: y + 6 }}>{children}</span>
+  <span className="av-world-sign bg-bg border-line absolute max-w-44 origin-top -translate-x-1/2 truncate rounded-pill border px-2.5 py-0.5 text-xs" style={{ left: x, top: y + 6 }}>{children}</span>
 );
 
 export function Home({ data: { skin, services } }: NodeProps<HomeNode>) {
@@ -149,8 +153,8 @@ export function Plot({ data: { skin, terrain, plot, opened, onOpen, onHelper } }
         {plot.helpers.length > 0 && <Boat skin={skin} helpers={plot.helpers} at={dock} onHelper={onHelper} />}
       </div>
       <div
-        className={cx("bg-bg mx-auto flex w-72 max-w-full flex-col gap-0.5 rounded-lg border px-3 py-1.5", plot.state === "waiting" ? "border-waiting ring-waiting/40 ring-2" : "border-line")}
-        style={{ height: SIGN_HEIGHT - 8, marginTop: -8 }}
+        className={cx("av-world-sign bg-bg mx-auto flex w-56 origin-top flex-col gap-0.5 rounded-lg border px-3 py-1.5", plot.state === "waiting" ? "border-waiting ring-waiting/40 ring-2" : "border-line")}
+        style={{ height: SIGN, marginTop: -8 }}
       >
         <span className="flex min-w-0 items-center gap-2 text-sm font-semibold">
           <StatusDot status={DOT[plot.state]} />

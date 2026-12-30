@@ -44,7 +44,8 @@ As medidas são em pontos da arte, a partir do canto de cima à esquerda. O tipo
 | `name` | o nome em inglês e em português |
 | `base` | o pacote que empresta o que falta neste |
 | `scale` | pixels de tela por ponto da arte; na pixel art, um número inteiro |
-| `pixelated` | amplia sem suavizar |
+| `density` | pontos do arquivo por ponto da arte. Com 2, o PNG tem o dobro do tamanho em cada lado, com cada ponto repetido, e a pixel art encolhe no zoom sem ficar com pixels desiguais |
+| `pixelated` | amplia sem suavizar; para pixel art sem `density` |
 | `sea`, `trail` | a cor do fundo e a das trilhas: `[dia, noite]` |
 | `night` | o filtro CSS que escurece as artes sem versão noturna |
 | `home` | o terreno do usuário, com os lugares de `house`, `mill` e `tower` |
@@ -64,15 +65,15 @@ Um terreno tem também **`spots`**, onde os mascotes pisam (o app usa o menor te
 (caixas ou barraca), `sky` (chuva), `dock` (barco), `mail` (envelope) e `flag` (bandeira). O farol tem **`light`**, de onde sai a
 luz, e o barco, **`seats`**.
 
-## Mascotes em pixel art
+## Mascotes
 
-A folha tem uma linha por mascote e, em cada linha, os gestos na ordem de `moods`, com os quadros de cada gesto juntos. Para não
-começar do zero, gere um rascunho a partir dos mascotes em SVG e retoque o PNG depois:
+Sem `mascots`, o pacote usa os mascotes do companheiro, em SVG. A folha própria tem uma linha por mascote e, em cada linha, os
+gestos na ordem de `moods`, com os quadros de cada gesto juntos. Na folha, a cor da CLI é a de **Um por CLI**: com um mascote fixo
+para todas, quem diz qual é a CLI é o texto que aparece ao passar o mouse.
 
-```sh
-node scripts/pixel-mascots.mjs <nome>
-```
+## De onde vem o Pixel art
 
-O script roda em `app/`, lê `mascots` do `skin.json` e **substitui a folha**, com os retoques que ela tiver. Precisa do Playwright
-com o Chromium, que não é dependência do projeto. Na folha, a cor da CLI é a de **Um por CLI**: com um mascote fixo para todas,
-quem diz qual é a CLI é o texto que aparece ao passar o mouse.
+As imagens de `app/src/skins/pixel/` são modelos 3D pequenos, montados em código e transformados em sprites pelo motor do Parkoon,
+um jogo do mesmo autor. O gerador fica no repositório dele, que é privado, e grava os PNGs e o `skin.json` prontos
+(`cargo run --release -p engine --example skins -- <pasta>`). O agent-vision só guarda o resultado: para mudar uma peça sem o gerador,
+edite o PNG ou troque a arte no `skin.json`.
