@@ -11,6 +11,11 @@ Como criar um visual novo para o [Mundo](../guias/app/ao-vivo.md#mundo), do Ao v
 | Palco | posição, arrastar, zoom, clique, placas e textos | `app/src/components/live-wall/world/` |
 | Pacote | a cara | `app/src/skins/<nome>/` |
 
+O palco tem um arquivo por assunto: `LiveWorld.tsx` arruma, arrasta e enquadra; `Plot.tsx` monta o terreno de uma equipe, com
+`Actor.tsx` (mascote), `Boat.tsx` (barco) e `Talk.tsx` (quem pediu a quem e a mensagem); `Sign.tsx` é a placa, com a resposta;
+`Home.tsx`, `Water.tsx` e `Beam.tsx` são a casa, o mar e a luz do farol. Os terrenos recebem do Mundo a equipe e a última mensagem
+prontas. O que o agent faz agora vem das mesmas consultas dos cartões do Canvas.
+
 O palco não conhece nenhum pacote pelo nome. Se um visual pedir um `if` no palco, o que falta é um campo no `skin.json`.
 
 ## Criar um pacote
@@ -76,6 +81,41 @@ cada gesto juntos. O gesto que o arquivo não traz usa o desenho do companheiro.
 
 Na imagem, a cor da CLI é a de **Um por CLI**: com um mascote fixo para todas, quem diz qual é a CLI é o texto que aparece ao
 passar o mouse. O mesmo vale para o mascote trocado em **Mascote de cada CLI**.
+
+### Criar um mascote
+
+Um mascote novo aparece nos dois visuais, então são dois desenhos. Os gestos já existem: você desenha só o corpo.
+
+1. Em `app/src/lib/user-settings.ts`, ponha o id em `MASCOTS`. O typecheck passa a apontar o que falta.
+2. Em `app/src/components/companion/mascots.tsx`, desenhe o corpo em SVG e diga os encaixes. O desenho ocupa de 0 a 64 na largura, com
+   os pés perto de 82 na altura:
+
+   | Campo | O que é |
+   | --- | --- |
+   | `back`, `front` | o que fica atrás e na frente dos braços |
+   | `eyes`, `mouth` | o centro de cada olho e da boca; `mouth` é `null` se o desenho já tem uma, como o bico da coruja |
+   | `shoulders` | de onde saem os braços |
+   | `limb` | a cor e a grossura do braço, e a cor da mão |
+
+   Pinte um enfeite com `var(--brand)`: é a cor da CLI. Confira se ele não some no pelo com as quatro cores.
+3. Em `app/src/locales/foundation.ts`, dê o nome dele em inglês e em português, em `settings.companion.<id>`.
+4. Abra `http://localhost:1420/skins.html` e olhe os doze gestos, de dia e de noite. Braço solto ou boca fora do lugar é encaixe errado.
+5. Para a Pixel art, o corpo é um modelo no gerador do Parkoon. Sem ele, o app mostra ali o desenho em SVG, e nada quebra.
+6. Atualize a lista de mascotes no [guia da tarefa](../guias/app/tarefa.md#companheiro-no-campo) e nas
+   [configurações do app](../referencia/configuracoes-do-app.md), e rode `pnpm vitest run src/lib/companion.test.ts src/lib/skins.test.ts`.
+
+Para ele representar uma CLI por padrão, mude `CLI_MASCOT`, em `app/src/lib/companion.ts`.
+
+## De onde vem a Ilha
+
+Todos os SVG de `app/src/skins/island/` são desenhados por `app/scripts/ilha.mjs`. Não edite o SVG à mão: o teste
+`scripts/ilha.test.mjs` compara cada um com o que o gerador desenha.
+
+1. Mude o desenho em `app/scripts/ilha.mjs`. As cores de cada terra ficam em `LANDS`, e o contorno das ilhas em `GROUNDS` e `coast`.
+2. Em `app/`, rode `node scripts/ilha.mjs`. Ele grava só o que mudou; com `--check`, só diz o que está diferente.
+3. Confira na página de amostra e commite os SVG junto.
+
+O `skin.json` da Ilha é escrito à mão, e o gerador lê dele as medidas e os lugares, para não pôr uma flor onde alguém pisa.
 
 ## De onde vem o Pixel art
 
