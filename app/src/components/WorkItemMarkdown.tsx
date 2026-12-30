@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { Components } from "streamdown";
 import { Button } from "@ui-sdk/react/button";
-import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { toast } from "@ui-sdk/react/toast";
 import { ExternalLinkIcon, ImageIcon, ImageOffIcon } from "lucide-react";
 import { api, type IntegrationProvider } from "@/api";
@@ -14,6 +13,7 @@ import { externalHttpsUrl, openExternal } from "@/lib/links";
 import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { Markdown } from "./Content";
 import { GifImage } from "./GifImage";
+import { ImageGallery, useViewerImage } from "./ImageViewer";
 
 /** O item de onde o texto veio: com ele, o daemon busca as imagens. */
 export interface WorkItemImageSource {
@@ -63,7 +63,9 @@ export function WorkItemMarkdown({ text, source = null, className }: {
 }) {
   return (
     <ImageSource value={source}>
-      <Markdown text={text} components={components} className={cx("min-w-0 wrap-anywhere", className)} />
+      <ImageGallery>
+        <Markdown text={text} components={components} className={cx("min-w-0 wrap-anywhere", className)} />
+      </ImageGallery>
     </ImageSource>
   );
 }
@@ -94,12 +96,12 @@ function AttachedImage({ source, url, alt }: { source: WorkItemImageSource; url:
 
 export function LoadedImage({ src, blob, url, path, alt }: { src: string; blob?: Blob | null; url?: string; path?: string; alt: string }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
+  const filename = (path?.split(/[\\/]/).pop() || url?.split("/").pop()?.split(/[?#]/)[0] || alt || "imagem.png").trim();
+  const { open, viewerKey, viewer } = useViewerImage({ name: alt || filename, blob, url, path });
   if (failed) return <ImageCard url={url} alt={alt} note={t("workItems.image.error")} failed />;
   const label = t("workItems.image.enlarge", { alt: alt || t("workItems.image.alt") });
-  const filename = (path?.split(/[\\/]/).pop() || url?.split("/").pop()?.split(/[?#]/)[0] || alt || "imagem.png").trim();
-  const target = { kind: "image" as const, src, filename, path, url, open: () => setOpen(true), copy: copyText };
+  const target = { kind: "image" as const, src, filename, path, url, open, copy: copyText };
   return (
     <>
       <ActionMenu target={target} inline>
@@ -114,26 +116,14 @@ export function LoadedImage({ src, blob, url, path, alt }: { src: string; blob?:
           wrapperClassName="border-line my-1 inline-block max-w-full overflow-hidden rounded-md border align-top"
           className="block h-auto max-w-full"
           renderTrigger={(media) => (
-            <button type="button" aria-label={label} title={label} onClick={() => setOpen(true)}
+            <button type="button" aria-label={label} title={label} data-viewer-key={viewerKey} onClick={open}
               className="block max-w-full cursor-zoom-in">
               {media}
             </button>
           )}
         />
       </ActionMenu>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogBackdrop />
-        <DialogContent className="modal-xl">
-          <DialogTitle className="text-sm font-medium wrap-anywhere">{alt || t("workItems.image.alt")}</DialogTitle>
-          <ActionMenu target={target}>
-            <img src={src} alt={alt} referrerPolicy="no-referrer" className="mx-auto block h-auto max-w-full" />
-          </ActionMenu>
-          <div className="flex justify-end gap-2">
-            {url && <OpenInBrowser url={url} />}
-            <DialogClose>{t("workItems.image.close")}</DialogClose>
-          </div>
-        </DialogContent>
-      </Dialog>
+      {viewer}
     </>
   );
 }

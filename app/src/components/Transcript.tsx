@@ -9,13 +9,15 @@ import { placeByTime, type TimelineItem } from "@/lib/transcript-extras";
 import { useTranscriptWindow } from "@/hooks/use-transcript-window";
 import type { NewPoint } from "@/lib/last-seen";
 import { useUserSettings } from "@/lib/settings-context";
+import { inputFiles } from "@/lib/work-summary";
+import { basename } from "@/lib/format";
 import type { TranscriptLevel } from "@/lib/user-settings";
 import { keys, useTaskPartial } from "@/lib/daemon";
 import { resultPlace, withPartial, type TranscriptMessage, hasOpenPermission, metadataOf } from "@/lib/transcript";
 import { MarkdownComponents } from "./Content";
 import { CopyButton } from "./CopyButton";
 import { RewoundRow } from "./RewindMessage";
-import { ToolImageGallery } from "./ToolImages";
+import { attachmentImage, ImageGallery, type ViewerImage } from "./ImageViewer";
 import { ChangeRoots } from "./ChangedFiles";
 import { RefusedPanels } from "@/lib/agent-panel";
 import { panelsAsText } from "@/lib/agent-panel-text";
@@ -25,7 +27,7 @@ import { type AgentLink, MessageId, type TaskResult } from "./transcript/transcr
 import { CliTurnRow, DeliveryRow, NewDivider, PanelFixRow, SectionDivider, WatchedRow } from "./transcript/rows";
 import { ResultCard, TextPart } from "./transcript/ResultCard";
 import { TranscriptItem } from "./transcript/TranscriptItem";
-import { UserMessage } from "./transcript/UserMessage";
+import { userImages, UserMessage } from "./transcript/UserMessage";
 import { AssistantMessage, InlineMcpApps } from "./transcript/AssistantMessage";
 import { useInlineMcpApps } from "./transcript/inline-mcp-apps";
 
@@ -79,6 +81,20 @@ interface Props {
   newFrom?: NewPoint;
 }
 
+/** As imagens de uma mensagem que são arquivos da tarefa: as que o usuário anexou e as que as ferramentas devolveram. */
+function messageImages(taskId: string, message: TranscriptMessage): ViewerImage[] {
+  const meta = metadataOf(message);
+  if (message.role === "user") return userImages(taskId, meta?.attachments ?? []);
+  const byCall = meta?.toolImages;
+  if (!byCall) return [];
+  const inputs = new Map(message.parts.flatMap((p) => (p.type === "tool-call" && byCall[p.id] ? [[p.id, p.input] as const] : [])));
+  // As chamadas na ordem da mensagem; as que não estão nela (de um subagente com a própria tela) ficam no fim.
+  return [...new Set([...inputs.keys(), ...Object.keys(byCall)])].flatMap((id) => {
+    const files = inputFiles(inputs.get(id));
+    return byCall[id]!.map((image) => attachmentImage(taskId, image.name, files.length === 1 ? basename(files[0]!) : undefined));
+  });
+}
+
 /**
  * Isola a atualização do texto ao vivo do restante da tela. `seq`: o último evento que está em `messages`.
  *
@@ -118,30 +134,12 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
   // O resumo costuma ser a última resposta do agent: ela vira o cartão, sem repetir o texto.
   const place = result ? resultPlace(messages, result.text) : null;
   const placed = useMemo(() => placeByTime(messages.map((m) => m.createdAt), extras ?? []), [messages, extras]);
-  const allToolImages = useMemo(() => {
-    const names: string[] = [];
-    for (const m of messages) {
-      if (m.role === "user") continue;
-      const byCall = metadataOf(m)?.toolImages;
-      if (!byCall) continue;
-      const seen = new Set<string>();
-      for (const p of m.parts) {
-        if (p.type !== "tool-call" || !byCall[p.id]) continue;
-        seen.add(p.id);
-        for (const img of byCall[p.id]!) names.push(img.name);
-      }
-      for (const [id, list] of Object.entries(byCall)) {
-        if (seen.has(id)) continue;
-        for (const img of list) names.push(img.name);
-      }
-    }
-    return names;
-  }, [messages]);
+  const images = useMemo(() => (taskId ? messages.flatMap((m) => messageImages(taskId, m)) : []), [messages, taskId]);
   const inlineApps = useInlineMcpApps(messages, taskId);
   const extrasAt = (index: number) => placed.get(index)?.map((item) => <li key={item.key}>{item.node}</li>);
   return (
     <AgentImageTask value={taskId ?? null}>
-      <ToolImageGallery taskId={taskId} names={allToolImages}>
+      <ImageGallery images={images}>
       <RunFolder value={runDir ?? null}>
       <ChangeRoots value={roots}>
       <InlineMcpApps value={inlineApps}>
@@ -226,7 +224,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
       </InlineMcpApps>
       </ChangeRoots>
       </RunFolder>
-      </ToolImageGallery>
+      </ImageGallery>
     </AgentImageTask>
   );
 }

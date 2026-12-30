@@ -7,7 +7,7 @@ usa.
 
 Clique em **Navegador** na faixa de ferramentas (dá para [pôr no menu do topo](../plugins.md#integrar-uma-tela-ao-app)) e digite um endereço. Sem `http://` ou `https://`, vale `https://`, ou
 `http://` num endereço desta máquina (`localhost:3000`). Você também pode pedir a um agent: "abra localhost:3000 e confira o
-formulário de login". A conversa mostra um cartão com a página, e **Abrir no painel lateral** leva até ela.
+formulário de login". A conversa mostra uma linha com a página, e **Abrir** leva até ela.
 
 O botão ao lado do endereço cita a página no rascunho da conversa, e você decide se manda.
 

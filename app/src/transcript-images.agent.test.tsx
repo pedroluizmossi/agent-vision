@@ -52,10 +52,15 @@ test("imagens da ferramenta ficam à vista com o bloco fechado e abrem no visual
   // As setas passam de imagem dentro do visualizador, dando a volta.
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "ArrowRight" });
   expect(await screen.findByRole("dialog", { name: "Imagem 1 de 2" })).toBeTruthy();
-  // Tamanho real e de volta a caber na tela.
-  const zoom = within(screen.getByRole("dialog")).getAllByRole("button", { name: "Tamanho real" });
-  fireEvent.click(zoom[zoom.length - 1]!);
-  expect(within(screen.getByRole("dialog")).getAllByRole("button", { name: "Ajustar à tela" }).length).toBeGreaterThan(0);
+  // Com a imagem carregada, o zoom e de volta a caber na tela. No jsdom a tela mede zero, e ela já aparece no tamanho real.
+  const open = within(screen.getByRole("dialog"));
+  const picture = await open.findByAltText("tela.png");
+  Object.defineProperties(picture, { naturalWidth: { value: 1600 }, naturalHeight: { value: 900 } });
+  fireEvent.load(picture);
+  fireEvent.click(open.getByRole("button", { name: "Ampliar" }));
+  expect(picture.style.width).toBe("3200px");
+  fireEvent.click(open.getByRole("button", { name: "Ajustar à tela" }));
+  expect(picture.style.width).toBe("1600px");
 });
 
 test("imagens de chamadas separadas na conversa permitem avançar e voltar no visualizador", async () => {
@@ -262,8 +267,8 @@ test("SVG com script aparece como imagem na conversa, nunca como HTML nem link p
   expect(screen.queryByRole("link", { name: "Abrir antigo.svg" })).toBeNull();
   // No visualizador, também `<img>`.
   fireEvent.click(thumb);
-  const viewer = await screen.findByRole("dialog", { name: "Imagem da ferramenta" });
-  expect(within(viewer).getByRole("img", { name: "Imagem 1 de 1" }).tagName).toBe("IMG");
+  const viewer = await screen.findByRole("dialog", { name: "Imagem 2 de 2" });
+  expect(within(viewer).getByRole("img", { name: "Imagem 2 de 2" }).tagName).toBe("IMG");
   expect(viewer.querySelector("script")).toBeNull();
 });
 

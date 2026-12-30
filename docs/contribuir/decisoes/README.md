@@ -124,3 +124,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0082](0082-servicos-de-qualquer-lugar.md) | Serviços alcançados de qualquer lugar, cadastro pela conversa e aviso de queda | 2026-12-29 |
 | [0083](0083-navegador-na-janela-do-app.md) | O navegador dos agents é uma webview da janela do app | 2026-12-29 |
 | [0084](0084-imagem-da-tarefa-para-um-plugin.md) | A ferramenta de um plugin recebe a imagem que o agent escolheu, e não a pasta | 2026-12-30 |
+| [0085](0085-interface-do-plugin-fica-no-painel.md) | A interface de um plugin fica no painel, e a conversa mostra uma linha | 2026-12-30 |

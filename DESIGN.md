@@ -331,6 +331,7 @@ altura máxima de `100dvh - 2rem` e rolagem. O modal só escolhe a largura, com 
 | `modal-lg` | 60rem | lista e editor lado a lado ou diff (Presets, Revisão) |
 | `modal-xl` | 84rem | tela de trabalho dentro do modal (Delegar) |
 
+- A imagem ampliada não é um modal com caixa: use o `ImageViewer` (`.av-viewer`), que ocupa a janela e é escuro em todo tema.
 - Altura fixa (`h-[min(...)]`) só quando o conteúdo troca de tamanho por abas ou seleção e o modal não
   deve pular; o resto cresce com o conteúdo.
 - Modal com cabeçalho e rodapé próprios (Delegar) usa `p-0 gap-0 overflow-hidden` e põe o padding nas partes.

@@ -162,6 +162,7 @@ rede (`connect-src 'none'`), cookies nem `localStorage` de verdade, só um em me
 | `ui/open-link` | app → host | Propõe abrir um link `https://` de até 2.048 caracteres. Só abre com o clique do usuário. |
 | `ui/request-display-mode` | app → host | Sair da tela cheia é livre. Entrar espera o clique do usuário. |
 | `ui/notifications/size-changed` | app → host | A altura que a interface quer na conversa, de 48 a 1.200 px. |
+| `ui/notifications/agent-vision/item` | app → host | `{id}`: o item que o painel mostra agora, o mesmo `meta.id` dos resultados. Com ele, a [linha da conversa](../guias/app/tarefa.md#interfaces-de-ferramentas) sabe se o item já está à vista. Sem ele, ela sempre oferece **Ver**. |
 | `ui/resource-teardown` | host → app | A interface vai sair da tela. Grave o que falta e responda: o host espera até 1 segundo. |
 
 Ponha em `meta.id` e `meta.title` do resultado (um JSON em texto) o item de que ele fala: a conversa mostra uma interface por item, na

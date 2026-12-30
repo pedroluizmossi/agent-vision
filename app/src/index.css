@@ -1419,6 +1419,17 @@ pre code {
 @utility modal-md { width: min(44rem, calc(100vw - 2rem)); }
 @utility modal-lg { width: min(60rem, calc(100vw - 2rem)); }
 @utility modal-xl { width: min(84rem, calc(100vw - 2rem)); }
+/* O visualizador de imagens: a janela inteira, sem caixa, e escuro em todo tema, para a imagem ficar com o contraste dela. */
+:root [data-slot="dialog-content"].av-viewer {
+  inset: 0; margin: 0; padding: 0; gap: 0; border: 0; border-radius: 0; box-shadow: none; translate: none; transform: none; overflow: hidden;
+  width: 100vw; max-width: none; height: 100dvh; max-height: none;
+  background: transparent; backdrop-filter: none; color: oklch(0.96 0 0);
+}
+:root .av-viewer-backdrop { background: oklch(0.1 0 0 / 0.95); }
+:root .av-viewer-button { border-color: transparent; background: transparent; box-shadow: none; color: inherit; }
+:root .av-viewer-button:hover:not(:disabled) { background: oklch(1 0 0 / 0.14); }
+:root .av-viewer-button:disabled { opacity: 0.35; }
+:root .av-viewer-button:focus-visible { outline: 2px solid oklch(0.96 0 0); outline-offset: -2px; }
 /* Fundo escuro nos dois modos, para o modal que pede foco total (o assistente de configuração). O padrão
    dos diálogos (--ui-overlay) clareia no modo claro. Um tema pode trocar por --av-scrim. */
 @utility scrim-dark { background-color: var(--av-scrim, oklch(0.14 0.02 278 / 0.62)); }

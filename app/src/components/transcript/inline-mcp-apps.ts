@@ -69,10 +69,10 @@ function callsOf(message: TranscriptMessage): Call[] {
 export function useInlineMcpApps(messages: readonly TranscriptMessage[], taskId: string | undefined): InlineApps {
   const { mcpApps } = useUserSettings();
   const movedWork = useMovedWork();
-  const plugins = usePlugins().data;
   const calls = mcpApps !== "off"
     ? messages.flatMap((message) => callsOf(message).filter((call) => !movedWork(call.id, metadataOf(message)?.parents ?? {})))
     : [];
+  const plugins = usePlugins(mcpApps === "line" && calls.length > 0).data;
   const tools = useTaskTools(taskId ?? "", !!taskId && calls.length > 0).data?.tools;
   const ids = calls.map((call) => call.id).join("\n");
   // Pelo `dedupeKey`: a chamada em que o cartão está agora e o contato com ele, se está montado.

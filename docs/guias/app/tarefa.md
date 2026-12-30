@@ -71,9 +71,8 @@ mostrar nada. Para desligar, use `AV_CODEX_REASONING_SUMMARY=0` ([Variáveis de 
   linha baixa com o comando sem o embrulho do shell (`zsh -lc "..."`) e sem o caminho da pasta da tarefa, e abre a
   entrada inteira e a saída; uma chamada que falhou leva só uma marca de erro.
   Imagens que uma ferramenta devolve (um print de MCP, um PNG que o agent leu) aparecem em miniatura abaixo dela,
-  mesmo com o bloco fechado, e nunca como texto. As de um bloco ficam lado a lado, cada uma com o nome do arquivo que a ferramenta leu, quando ela diz. Juntas, elas são miniaturas; **Tamanho das imagens** (Configurações → Conversa) as deixa grandes. Clicar abre o visualizador: **Tamanho real** (ou clicar na
-  imagem) alterna com caber na tela, com rolagem para andar pela imagem, e as setas ou os botões passam para as
-  outras imagens da conversa. **Imagens das ferramentas** (Configurações → Conversa) as põe só dentro da
+  mesmo com o bloco fechado, e nunca como texto. As de um bloco ficam lado a lado, cada uma com o nome do arquivo que a ferramenta leu, quando ela diz. Juntas, elas são miniaturas; **Tamanho das imagens** (Configurações → Conversa) as deixa grandes. Clicar abre o
+  [visualizador](#visualizador-de-imagens). **Imagens das ferramentas** (Configurações → Conversa) as põe só dentro da
   ferramenta aberta. Valem as imagens em PNG, JPEG, GIF, WebP, AVIF e SVG de até 10 MB (SVG até 5 MB), até 8 por
   chamada (a sobra vira uma nota na saída), no Claude Code, no Codex (ferramentas de MCP), no Oh My Pi e no Antigravity. O Antigravity só
   informa o caminho do arquivo que leu: o daemon copia a imagem na hora, se ela estiver na pasta da tarefa ou na pasta
@@ -212,7 +211,7 @@ quando há espaço (Automático) ou desliga.
   AVIF, que os modelos não recebem como imagem, também), e tudo no Oh My Pi, vai pelo caminho e a CLI lê o
   arquivo. Uma planilha, um `.zip` ou um vídeo o agent abre com as ferramentas da sua máquina, se a
   [autonomia](../../referencia/autonomia.md) deixar. Imagens (PNG, JPEG, GIF, WebP, AVIF e SVG de até 5 MB) aparecem em
-  miniatura, e um clique abre em tamanho grande; PDF e texto UTF-8, como cartão que abre numa aba; os outros, como
+  miniatura, e um clique abre no [visualizador](#visualizador-de-imagens); PDF e texto UTF-8, como cartão que abre numa aba; os outros, como
   cartão que baixa o arquivo. Vale o conteúdo: um JPEG com nome `.png` aparece como imagem, e um `.png` que não é imagem vira cartão para baixar.
 - **@** cita [arquivos e pastas](delegar.md) ou inclui [contexto do Git, tarefas e conversas](chat.md#contexto-na-mensagem). Para pedir ajuda a um
   [bot](bots.md), escolha o nome dele no mesmo menu.
@@ -378,16 +377,36 @@ daemon liga a da própria CLI (`AV_CLAUDE_PLAN_TOOLS` e `AV_AGENT_PLAN`, ver [Va
 
 Uma imagem de fora (`https`) que o agent põe na resposta não carrega sozinha: no lugar dela fica o botão **Mostrar
 imagem de exemplo.com**. Com o clique, o daemon baixa a imagem (só endereço público, sem credencial, até 10 MB) e
-ela aparece na conversa; clicar nela amplia. O app nunca fala com o servidor da imagem. Uma imagem com caminho
+ela aparece na conversa, e um clique a abre no [visualizador](#visualizador-de-imagens). O app nunca fala com o servidor da imagem. Uma imagem com caminho
 local aparece se estiver na pasta da tarefa ou na de anexos dela (`<dados>/attachments/<id>`); de outro lugar, como
 `/tmp`, fica só o texto alternativo. A tarefa que fala com você já sabe disso: para mostrar uma imagem ou um GIF que
 gerou, o agent copia o arquivo para a pasta de anexos. Um GIF aparece animado.
 
+## Visualizador de imagens
+
+Toda imagem do app abre no mesmo visualizador, que ocupa a janela inteira: as que você anexou, também antes de enviar, as que as
+ferramentas devolveram, as da resposta do agent e as de um work item.
+
+- **Passar de uma para outra:** as setas do teclado ou os botões. Numa conversa, a sequência junta as suas imagens e as dos agents, na
+  ordem em que aparecem.
+- **Zoom:** a roda do mouse aproxima no ponto em que está o ponteiro, e arrastar anda pela imagem. Um clique nela alterna entre caber na
+  tela e o tamanho real. No teclado, `+`, `-` e `0`.
+- **Copiar imagem** e **Salvar imagem…** ficam no alto, ao lado do nome do arquivo. A que veio da internet também tem **Abrir no navegador**.
+- `Esc`, o **X** ou um clique fora da imagem fecham.
+
 ## Interfaces de ferramentas
 
 Uma ferramenta de um [plugin](../plugins.md) ou de uma [conexão](../conexoes.md#interfaces-do-servidor) pode trazer uma interface
-própria (um MCP App): o quadro do Excalidraw, a página aberta no [Navegador](../integracoes/navegador.md). Quando o agent usa a
-ferramenta, a interface aparece na conversa, logo abaixo da linha dela, e você mexe ali mesmo.
+própria (um MCP App): o quadro do Excalidraw, a página aberta no [Navegador](../integracoes/navegador.md). Ela abre no painel do
+plugin, que se atualiza sozinho, e a conversa mostra **uma linha** com o nome do item e quantas ações o agent fez nele naquela resposta:
+
+- **no painel**: o item já está à vista;
+- **Ver**: o painel está aberto em outro item. Ele não troca sozinho;
+- **Abrir**: o painel está fechado. O botão do plugin na faixa ganha uma marca quando um agent mexe nele, até você o abrir.
+
+A interface de uma conexão, ou de um plugin sem janela própria, não tem painel: ela aparece na conversa, logo abaixo da linha da
+ferramenta, e você mexe ali mesmo. Em **Configurações → Conversa**, **Interfaces de ferramentas** faz todas aparecerem assim
+(**Interface inteira**) ou nenhuma (**Nada**, só a linha da ferramenta). Com a interface na conversa:
 
 - **Uma por item.** Se o agent volta ao mesmo quadro, a conversa mostra a interface só na chamada mais recente. As anteriores
   viram a linha **Atualizado abaixo**. Enquanto você está mexendo numa interface, ela não sai do lugar: a chamada nova mostra
@@ -399,8 +418,7 @@ ferramenta, a interface aparece na conversa, logo abaixo da linha dela, e você 
   A interface que pede a janela inteira espera **Permitir tela cheia**.
 
 A interface roda isolada: sem rede, sem armazenamento e sem acesso ao app. Ela só chama ferramentas da fonte que a trouxe
-([Segurança](../../conceitos/seguranca.md)). Para ficar só com a linha da ferramenta, desligue **Mostrar interfaces de MCP Apps** em
-**Configurações → Conversa** ([Configurações do app](../../referencia/configuracoes-do-app.md)).
+([Segurança](../../conceitos/seguranca.md)).
 
 ## Resultado
 

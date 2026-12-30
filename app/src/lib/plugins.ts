@@ -1,6 +1,7 @@
 // Plugins (Configurações → Plugins). O aviso `plugins_changed` do WebSocket (estado de execução) invalida a
 // lista (`lib/daemon.ts`); mudança na pasta não é avisada: as mutações daqui e o botão Recarregar releem.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useContext } from "react";
+import { QueryClient, QueryClientContext, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { invalidateProviders } from "@/lib/daemon/projects";
 import { useLastError } from "@/lib/mutation-state";
@@ -14,8 +15,12 @@ const KEY = PLUGINS_KEY;
 /** De quanto em quanto tempo os logs abertos são relidos (o daemon não os manda pelo barramento). */
 const LOGS_REFRESH_MS = 2000;
 
+// Uma conversa desenhada fora do app (as prévias) não tem o cache: lá não há plugins.
+const noClient = new QueryClient();
+
 export function usePlugins(enabled = true) {
-  return useQuery({ queryKey: KEY, queryFn: api.plugins, retry: false, enabled });
+  const client = useContext(QueryClientContext);
+  return useQuery({ queryKey: KEY, queryFn: api.plugins, retry: false, enabled: !!client && enabled }, client ?? noClient);
 }
 
 export const PLUGIN_USAGE_KEY = ["plugin-usage"] as const;

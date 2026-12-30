@@ -15,7 +15,7 @@ import type { Attachment } from "@/api";
 import { ActionMenu, copyText } from "@/components/menus/ActionMenu";
 import { MessageButtons, MessageMenu } from "@/components/PluginSurfaces";
 import { RewindButton } from "@/components/RewindMessage";
-import { ImageViewer } from "@/components/ToolImages";
+import { attachmentImage, ImageViewer, useGallery } from "@/components/ImageViewer";
 import { GifImage } from "@/components/GifImage";
 import { type AgentLink, MessageTime } from "./transcript-parts";
 import { AgentNoteView } from "./AgentMessages";
@@ -54,18 +54,27 @@ export const UserMessage = memo(function UserMessage({ message, agentLink, taskI
   );
 });
 
-/** Os anexos de uma mensagem do usuário. As imagens abrem no visualizador, que passa pelas outras da mensagem. */
+/** As imagens que o usuário anexou, para o visualizador. */
+export const userImages = (taskId: string, attachments: Attachment[]) =>
+  attachments.filter((a) => isImage(a.mime)).map((a) => attachmentImage(taskId, a.name, attachmentLabel(a.name)));
+
+/** Os anexos de uma mensagem do usuário. As imagens abrem no visualizador, que passa pelas outras da conversa. */
 function UserAttachments({ taskId, attachments }: { taskId: string; attachments: Attachment[] }) {
+  const gallery = useGallery();
   const [open, setOpen] = useState<number | null>(null);
-  const images = attachments.filter((a) => isImage(a.mime)).map((a) => a.name);
+  const images = userImages(taskId, attachments);
+  const imageProps = (attachment: Attachment) => {
+    const at = images.findIndex((image) => image.attachment?.name === attachment.name);
+    return { number: at + 1, viewerKey: images[at]?.key, onOpen: () => (gallery ? gallery.open(images[at]!) : setOpen(at)) };
+  };
   return (
     <>
       <ul className="flex max-w-[85%] flex-wrap justify-end gap-2">
         {attachments.map((a) => (
-          <AttachmentImage key={a.name} taskId={taskId} attachment={a} number={images.indexOf(a.name) + 1} onOpen={() => setOpen(images.indexOf(a.name))} />
+          <AttachmentImage key={a.name} taskId={taskId} attachment={a} {...imageProps(a)} />
         ))}
       </ul>
-      <ImageViewer taskId={taskId} names={images} at={open} onMove={setOpen} />
+      {!gallery && <ImageViewer images={images} at={open} onMove={setOpen} />}
     </>
   );
 }
@@ -73,7 +82,7 @@ function UserAttachments({ taskId, attachments }: { taskId: string; attachments:
 /** Arquivo anexado a um pedido: imagem em miniatura (abre o visualizador), o resto como cartão com o nome, que abre
  * numa aba nova ou, se for binário, baixa. Uma imagem que o navegador não desenha (AVIF num WebKitGTK antigo) vira o
  * cartão. */
-function AttachmentImage({ taskId, attachment, number, onOpen }: { taskId: string; attachment: Attachment; /** A posição entre as imagens da mensagem. */ number: number; onOpen: () => void }) {
+function AttachmentImage({ taskId, attachment, number, viewerKey, onOpen }: { taskId: string; attachment: Attachment; /** A posição entre as imagens da mensagem. */ number: number; viewerKey?: string; onOpen: () => void }) {
   const { t } = useTranslation();
   // O binário só é buscado no clique.
   const { url, type, blob } = useAttachment(taskId, attachment.name, !isDownloadOnly(attachment.mime));
@@ -93,7 +102,7 @@ function AttachmentImage({ taskId, attachment, number, onOpen }: { taskId: strin
     );
   }
   return (
-    <li className="border-line bg-muted relative size-24 overflow-hidden rounded-lg border">
+    <li data-viewer-key={viewerKey} className="border-line bg-muted relative size-24 overflow-hidden rounded-lg border">
       <ImageNumber number={number} />
       {url && (
         <ActionMenu target={{ kind: "image", src: url, filename: label, path: attachment.path, open: onOpen, copy: copyText }}>

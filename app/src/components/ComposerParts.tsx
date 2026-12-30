@@ -35,6 +35,7 @@ import { BrandDot } from "./StatusBadge";
 import type { ContextDraft } from "./ContextChips";
 import { ContextPicker } from "./ContextPicker";
 import { AgentFace } from "./TaskFace";
+import { ImageGallery, useViewerImage } from "./ImageViewer";
 
 /**
  * Peças do campo de mensagem, usadas na conversa (`Composer`) e nas primeiras mensagens (novo chat e
@@ -165,9 +166,11 @@ export function AttachmentStrip({ draft }: { draft: AttachmentDraft }) {
   if (!draft.pending.length) return null;
   const images = imagesOf(draft.pending);
   return (
-    <ul aria-label={t("task.composer.attachments")} className="flex flex-wrap gap-2">
-      {draft.pending.map((p) => <PendingThumb key={p.key} item={p} number={images.indexOf(p) + 1} onRemove={() => draft.remove(p.key)} />)}
-    </ul>
+    <ImageGallery>
+      <ul aria-label={t("task.composer.attachments")} className="flex flex-wrap gap-2">
+        {draft.pending.map((p) => <PendingThumb key={p.key} item={p} number={images.indexOf(p) + 1} onRemove={() => draft.remove(p.key)} />)}
+      </ul>
+    </ImageGallery>
   );
 }
 
@@ -191,8 +194,10 @@ function PendingThumb({ item, number, onRemove }: { item: PendingAttachment; /**
   const image = preview && !broken;
   const url = useObjectUrl(preview ? item.file : null);
   const name = item.file.name || t("task.composer.attachmentAlt");
+  const { open, viewerKey } = useViewerImage({ name, blob: item.file });
   return (
     <li
+      data-viewer-key={image ? viewerKey : undefined}
       className={cx(
         "border-line relative overflow-hidden rounded-md border",
         image ? "size-16" : "flex h-16 max-w-56 items-center gap-2 px-3 pe-7",
@@ -201,7 +206,11 @@ function PendingThumb({ item, number, onRemove }: { item: PendingAttachment; /**
       title={name}
     >
       {image ? (
-        url && <img src={url} alt={name} onError={() => setBroken(true)} className="size-full object-cover" />
+        url && (
+          <button type="button" onClick={open} aria-label={t("transcript.viewAttachment", { name })} className="block size-full cursor-zoom-in">
+            <img src={url} alt={name} onError={() => setBroken(true)} className="size-full object-cover" />
+          </button>
+        )
       ) : (
         <>
           <FileTextIcon aria-hidden className="text-muted-fg size-5 shrink-0" />
