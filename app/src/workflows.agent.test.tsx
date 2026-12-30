@@ -377,6 +377,7 @@ test("a divisão aparece em cartões, e a pessoa tira ou muda uma parte antes de
 
   fireEvent.click(card.getByRole("button", { name: "Tirar API" }));
   fireEvent.click(card.getByRole("button", { name: "Mudar Tela" }));
+  expect(card.getByRole("combobox", { name: "Nível do modelo" })).toBeTruthy();
   type(card.getByRole("textbox", { name: "Pedido" }), "Mostre a lista com filtro.");
   type(card.getByRole("textbox", { name: "Pronto quando (um por linha)" }), "pnpm test\n\npnpm lint");
   fireEvent.click(card.getByRole("button", { name: "Aprovar com as minhas mudanças" }));

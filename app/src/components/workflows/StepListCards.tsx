@@ -94,12 +94,13 @@ function FieldValue({ name, value, bare = false }: { name: string; value: unknow
 
 /** A parte em edição. O nome fica: é por ele que as outras partes a esperam. */
 function ItemFields({ list, item, onChange }: { list: StepList; item: ListItem; onChange: (item: ListItem) => void }) {
+  const { t } = useTranslation();
   const set = (key: string, value: unknown) => onChange({ ...item, [key]: value });
   return (
     <div className="flex flex-col gap-3">
       {Object.entries(item).filter(([key]) => key !== list.id && key !== list.needs).map(([key, value]) => {
         const choices = list.choices[key] ?? (key === list.level ? [...MODEL_LEVELS] : undefined);
-        if (choices) return <ChoiceField key={key} name={key} value={String(value)} choices={choices} onChange={(next) => set(key, next)} />;
+        if (choices) return <ChoiceField key={key} label={key === list.level ? t("workflows.parts.level") : fieldLabel(key)} value={String(value)} choices={choices} onChange={(next) => set(key, next)} />;
         if (typeof value === "string") {
           return <TextField key={key} name={key} value={value} rows={Math.min(10, Math.max(3, Math.ceil(value.length / 90)))} onChange={(next) => set(key, next)} />;
         }
@@ -109,12 +110,12 @@ function ItemFields({ list, item, onChange }: { list: StepList; item: ListItem; 
   );
 }
 
-function ChoiceField({ name, value, choices, onChange }: { name: string; value: string; choices: string[]; onChange: (value: string) => void }) {
+function ChoiceField({ label, value, choices, onChange }: { label: string; value: string; choices: string[]; onChange: (value: string) => void }) {
   const { t } = useTranslation();
   const items = choices.map((choice) => ({ value: choice, label: choiceText(t, choice) }));
   return (
     <Field>
-      <FieldLabel>{fieldLabel(name)}</FieldLabel>
+      <FieldLabel>{label}</FieldLabel>
       <Select value={value} items={items} onValueChange={(v) => typeof v === "string" && onChange(v)}>
         <SelectTrigger className="w-full justify-between sm:w-56"><SelectValue /></SelectTrigger>
         <SelectContent>{items.map((choice) => <SelectItem key={choice.value} value={choice.value}>{choice.label}</SelectItem>)}</SelectContent>
