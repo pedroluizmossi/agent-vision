@@ -62,6 +62,8 @@ const MAX_IMAGE: usize = 480 * 1024;
 const CAPTURE_PAUSE: Duration = Duration::from_millis(400);
 /// Teto do valor de `eval`, em JSON. Ele vai duas vezes na resposta, e o daemon descarta sem responder a linha acima de 1 MiB.
 const MAX_VALUE: usize = 200 * 1024;
+/// O daemon recusa um resultado acima de 512 KiB (`MAX_RESULT_BYTES`).
+const MAX_REPLY: usize = 500 * 1024;
 /// Até onde vão o título e o endereço de uma aba. Quem os escreve é a página, e eles vão em quase toda resposta.
 const MAX_TITLE: usize = 300;
 const MAX_URL: usize = 2048;
@@ -242,6 +244,7 @@ impl Engine {
         self.devices.clear();
         self.pointers.clear();
         self.answers.clear();
+        self.recorders.clear();
         self.active = None;
         self.tab = None;
         self.endpoint = None;
@@ -511,6 +514,7 @@ impl Engine {
         self.devices.remove(id);
         self.pointers.remove(id);
         self.answers.remove(id);
+        self.recorders.remove(id);
         if self.active.as_deref() == Some(id) {
             self.active = None;
         }
@@ -526,8 +530,8 @@ impl Engine {
         if tabs.iter().any(|tab| tab.tasks.contains(&task)) {
             return self.current();
         }
-        // A aba vazia com que o Chrome abre.
-        if !self.on_app() && let Some(tab) = tabs.into_iter().find(|tab| tab.url == "about:blank" && tab.tasks.is_empty()) {
+        // A aba vazia com que o Chrome abre. Com outras abertas, uma vazia é do usuário, que acabou de pedi-la.
+        if !self.on_app() && tabs.len() == 1 && let Some(tab) = tabs.into_iter().find(|tab| tab.url == "about:blank" && tab.tasks.is_empty()) {
             self.take(&tab.id)?;
             return Ok(tab);
         }
@@ -554,7 +558,8 @@ impl Engine {
         }
         self.open()?.request("GET", &format!("/json/close/{}", tab.id))?;
         self.forget(&tab.id);
-        if let Some(task) = &self.scope {
+        // Fechar outra aba não tira da tarefa a dela.
+        if let Some(task) = &self.scope && self.tasks.get(task) == Some(&tab.id) {
             self.tasks.remove(task);
         }
         Ok(())
@@ -767,7 +772,13 @@ impl Engine {
 
     /// Entre uma ação e outra, o ponteiro espera onde parou, também numa página nova. Uma página ocupada fica sem ele.
     fn rest(&mut self) {
-        let Some(tab) = self.tab.clone().filter(|_| self.pointer && self.watched) else { return };
+        let Some(tab) = self.tab.clone() else { return };
+        if !self.pointer && let Some(monitor) = self.monitors.iter().find(|monitor| monitor.tab == tab) {
+            monitor.forget_kept();
+        }
+        if !self.pointer || !self.watched {
+            return;
+        }
         let Some((x, y)) = self.pointers.get(&tab).copied() else { return };
         let script = rest_script((x, y));
         // A página que abrir depois, sem um comando, fica com a escuta.
@@ -861,19 +872,23 @@ impl Engine {
         let monitor = self.monitors.iter_mut().find(|monitor| monitor.tab == tab).ok_or_else(|| Error::new("não deu para simular nesta aba"))?;
         let reset = args["reset"] == true;
         let mut now = if reset { json!({}) } else { monitor.simulated.clone() };
-        let network = args["network"].as_str().or(reset.then_some("normal"));
-        if let Some(kind) = network {
+        // Tudo conferido antes de mudar a aba: um pedido errado não a deixa pela metade.
+        let network = match args["network"].as_str().or(reset.then_some("normal")) {
             // Os mesmos números das DevTools.
-            let (offline, latency, down, up) = match kind {
+            Some(kind) => Some((kind, match kind {
                 "normal" => (false, 0, -1, -1),
                 "offline" => (true, 0, 0, 0),
                 "slow3g" => (false, 2000, 50_000, 50_000),
                 "fast3g" => (false, 562, 180_000, 84_375),
                 _ => return Err(invalid("`network` é `normal`, `offline`, `slow3g` ou `fast3g`")),
-            };
-            monitor.ask("Network.emulateNetworkConditions", json!({ "offline": offline, "latency": latency, "downloadThroughput": down, "uploadThroughput": up }))?;
-            now["network"] = json!(kind);
-        }
+            })),
+            None => None,
+        };
+        let mocks = match args["mocks"].as_array().map(Vec::as_slice).or(reset.then_some(&[])) {
+            Some(list) if list.len() > 20 => return Err(invalid("no máximo 20 respostas simuladas")),
+            Some(list) => Some(list.iter().map(mock_of).collect::<Result<Vec<_>, _>>()?),
+            None => None,
+        };
         let mut media = false;
         for (key, allowed) in [("color_scheme", ["light", "dark", "auto"]), ("reduced_motion", ["reduce", "no-preference", "auto"])] {
             if let Some(value) = args[key].as_str() {
@@ -884,6 +899,10 @@ impl Engine {
                 media = true;
             }
         }
+        if let Some((kind, (offline, latency, down, up))) = network {
+            monitor.ask("Network.emulateNetworkConditions", json!({ "offline": offline, "latency": latency, "downloadThroughput": down, "uploadThroughput": up }))?;
+            now["network"] = json!(kind);
+        }
         if media || reset {
             let feature = |name: &str, key: &str| json!({ "name": name, "value": now[key].as_str().filter(|v| *v != "auto").unwrap_or_default() });
             monitor.ask("Emulation.setEmulatedMedia", json!({ "features": [feature("prefers-color-scheme", "color_scheme"), feature("prefers-reduced-motion", "reduced_motion")] }))?;
@@ -892,11 +911,7 @@ impl Engine {
             monitor.ask("Emulation.setTouchEmulationEnabled", json!({ "enabled": touch, "maxTouchPoints": if touch { 5 } else { 1 } }))?;
             now["touch"] = json!(touch);
         }
-        if let Some(list) = args["mocks"].as_array().map(Vec::as_slice).or(reset.then_some(&[])) {
-            if list.len() > 20 {
-                return Err(invalid("no máximo 20 respostas simuladas"));
-            }
-            let mocks = list.iter().map(mock_of).collect::<Result<Vec<_>, _>>()?;
+        if let Some(mocks) = mocks {
             now["mocks"] = mocks.iter().map(|mock| json!({ "url": mock.url, "status": mock.status })).collect();
             monitor.mock(mocks)?;
         }
@@ -1760,6 +1775,7 @@ impl BrowserPlugin {
                     let mut out = engine.after(0)?;
                     out["met"] = json!(met);
                     out["waited_ms"] = json!(start.elapsed().as_millis() as u64);
+                    engine.rest();
                     return ok_json(out);
                 }
             }
@@ -1781,7 +1797,10 @@ impl BrowserPlugin {
                 if engine.recorders.get(&tab).is_some_and(Recorder::is_running) {
                     return Err(invalid("esta aba já está sendo gravada"));
                 }
-                let recorder = Recorder::start(engine.open()?, &tab)?;
+                // As de abas que já fecharam só guardariam quadros.
+                let open: Vec<String> = engine.tabs()?.into_iter().map(|tab| tab.id).collect();
+                engine.recorders.retain(|id, _| open.contains(id));
+                let recorder = Recorder::start(engine.open()?, &tab, name == "app_record")?;
                 engine.recorders.insert(tab, recorder);
                 ok_json(json!({ "recording": true, "max_seconds": 120 }))
             }
@@ -1793,7 +1812,8 @@ impl BrowserPlugin {
                 let file = done.path.file_name().unwrap_or_default().to_string_lossy();
                 ok_json(json!({ "path": done.path, "name": file, "frames": done.frames, "seconds": done.seconds, "kb": done.bytes / 1024 }))
             }
-            "status" => ok_json(json!({ "recording": engine.recorders.get(&tab).filter(|r| r.is_running()).map(|r| r.elapsed().as_secs()) })),
+            // Também a que já chegou ao tempo máximo: o painel que voltar à tela ainda a termina. A de um agent é dele.
+            "status" => ok_json(json!({ "recording": engine.recorders.get(&tab).filter(|r| r.panel).map(|r| r.elapsed().as_secs()) })),
             _ => Err(invalid("`action` é `start` ou `stop`")),
         }
     }
@@ -1883,6 +1903,16 @@ impl BrowserPlugin {
         }
         let mut engine = self.engine();
         engine.begin(name, task, shows_pointer(ctx));
+        let reply = self.act(ctx, &mut engine, name, args, context);
+        // `eval` pode ter trocado a página, e uma leitura costuma vir depois de uma. Na mesma vez: solta, a trava já seria de outra chamada.
+        if engine.agent && !self.closing.load(Ordering::SeqCst) {
+            engine.rest();
+        }
+        reply
+    }
+
+    /// Uma chamada que fica com a vez do começo ao fim.
+    fn act(&self, ctx: &Context, engine: &mut Engine, name: &str, args: &Value, context: &Value) -> Result<Value, Error> {
         if self.closing.load(Ordering::SeqCst) {
             return Err(Error::new("o plugin está encerrando"));
         }
@@ -1927,9 +1957,9 @@ impl BrowserPlugin {
             "tab_new" | "app_tab_new" => {
                 engine.blank_tab()?;
                 if let Some(url) = url.filter(|url| url != "about:blank") {
-                    if name == "app_tab_new" { self.browse(&mut engine, |engine| engine.go(&url))? } else { engine.go(&url)? }
+                    if name == "app_tab_new" { self.browse(engine, |engine| engine.go(&url))? } else { engine.go(&url)? }
                 }
-                self.landed(ctx, &mut engine)
+                self.landed(ctx, engine)
             }
             "tab_close" | "app_tab_close" => {
                 engine.close_tab(args["id"].as_str().unwrap_or_default().trim())?;
@@ -1952,8 +1982,8 @@ impl BrowserPlugin {
                     (None, Some(url)) => engine.go(&url),
                     _ => Err(invalid("`action` é `back`, `forward` ou `reload`")),
                 };
-                if name == "app_navigate" { self.browse(&mut engine, step)? } else { step(&mut engine)? }
-                self.landed(ctx, &mut engine)
+                if name == "app_navigate" { self.browse(engine, step)? } else { step(engine)? }
+                self.landed(ctx, engine)
             }
             "read_page" => {
                 let count = |key: &str| args[key].as_u64().unwrap_or(0);
@@ -2047,7 +2077,7 @@ impl BrowserPlugin {
             "tab_select" => {
                 let tab = engine.known_tab(required(args, "id")?)?;
                 engine.take(&tab.id)?;
-                page_result(&mut engine)
+                page_result(engine)
             }
             "console" => {
                 let least = match args["level"].as_str().unwrap_or("all") {
@@ -2205,12 +2235,6 @@ impl Plugin for BrowserPlugin {
             "tools/list" => Some(Ok(Self::tools_list())),
             "tools/call" => {
                 let reply = self.call(ctx, params["name"].as_str().unwrap_or_default(), &params["arguments"], &params["context"]);
-                let mut engine = self.engine();
-                // `eval` pode ter trocado a página, e uma leitura costuma vir depois de uma.
-                if !self.closing.load(Ordering::SeqCst) && engine.agent {
-                    engine.rest();
-                }
-                drop(engine);
                 Some(match reply {
                     Err(e) if e.code > 0 => Ok(tool_error(&e.message)),
                     reply => reply,
@@ -2277,8 +2301,17 @@ fn mcp_tool(name: &str, description: &str, read_only: bool, properties: Value, r
     tool
 }
 
+/// O valor em texto e estruturado. Se os dois juntos não cabem no que o daemon aceita, vai só o texto, que todo cliente lê.
 fn ok_json(value: Value) -> Result<Value, Error> {
-    Ok(json!({ "content": [{ "type": "text", "text": value.to_string() }], "structuredContent": value, "isError": false }))
+    let text = value.to_string();
+    let mut reply = json!({ "content": [{ "type": "text", "text": text }], "structuredContent": value, "isError": false });
+    if reply.to_string().len() > MAX_REPLY {
+        reply.as_object_mut().expect("objeto").remove("structuredContent");
+    }
+    if reply.to_string().len() > MAX_REPLY {
+        return Err(invalid("a resposta ficou grande demais: peça uma parte menor da página"));
+    }
+    Ok(reply)
 }
 
 /// O estado para o painel, uma vez só: com a imagem também em texto, a resposta chegaria perto do teto da linha no daemon.

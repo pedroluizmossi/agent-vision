@@ -189,7 +189,13 @@ fn refusal(method: &str, params: &Value) -> Option<&'static str> {
         return Some("comando não permitido");
     }
     let opens = || params["url"].as_str().and_then(|url| Url::parse(url).ok()).is_some_and(|url| may_open(&url));
-    (method == "Page.navigate" && !opens()).then_some("este endereço não abre no navegador")
+    if method == "Page.navigate" && !opens() {
+        return Some("este endereço não abre no navegador");
+    }
+    // Nada disto o plugin usa: mandar o pedido a outro endereço, ou parar na resposta, que mostra os cookies.
+    let on_response = || params["patterns"].as_array().is_some_and(|list| list.iter().any(|p| !p["requestStage"].is_null() && p["requestStage"] != "Request"));
+    let elsewhere = method == "Fetch.continueRequest" && !params["url"].is_null();
+    (elsewhere || method == "Fetch.enable" && on_response()).then_some("este comando só passa sem trocar o endereço nem parar na resposta")
 }
 
 /// Liga a conexão à aba e a mantém desenhada enquanto durar.
@@ -376,9 +382,12 @@ mod tests {
     #[test]
     fn o_cdp_nao_alcanca_outras_paginas_nem_os_enderecos_do_app() {
         assert!(refusal("Runtime.evaluate", &json!({})).is_none());
+        assert!(refusal("Fetch.enable", &json!({ "patterns": [{ "urlPattern": "*" }] })).is_none() && refusal("Fetch.continueRequest", &json!({ "requestId": "1" })).is_none());
         assert!(refusal("Page.navigate", &json!({ "url": "https://example.com" })).is_none());
         for (method, params) in [
             ("Target.getTargets", json!({})), ("Browser.close", json!({})), ("Network.getAllCookies", json!({})), ("", json!({})),
+            ("Fetch.continueRequest", json!({ "requestId": "1", "url": "http://tauri.localhost/" })),
+            ("Fetch.enable", json!({ "patterns": [{ "urlPattern": "*", "requestStage": "Response" }] })),
             ("Page.navigate", json!({ "url": "http://tauri.localhost/" })), ("Page.navigate", json!({ "url": "file:///etc/passwd" })), ("Page.navigate", json!({})),
         ] {
             assert!(refusal(method, &params).is_some(), "{method} {params}");

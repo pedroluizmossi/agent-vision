@@ -429,14 +429,20 @@ fn nenhuma_resposta_chega_ao_teto_da_linha_do_daemon() {
     let fake = Fake::start(|method, params| match method {
         "Runtime.evaluate" if params["expression"] == "tudo" => Some(Reply::Result(json!({ "result": { "value": "\"".repeat(MAX_VALUE) } }))),
         "Runtime.evaluate" if params["expression"] == "parte" => Some(Reply::Result(json!({ "result": { "value": "\"".repeat(MAX_VALUE / 2 - 1) } }))),
+        "Runtime.evaluate" if params["expression"].as_str().is_some_and(|e| e.contains(".read(")) => Some(Reply::Result(json!({ "result": { "value": { "text": "é".repeat(150_000) } } }))),
+        "Runtime.evaluate" if params["expression"].as_str().is_some_and(|e| e.contains(".measure(")) => Some(Reply::Result(json!({ "result": { "value": { "text": "é".repeat(300_000) } } }))),
         "Page.captureScreenshot" => Some(Reply::Result(json!({ "data": "A".repeat(MAX_IMAGE) }))),
         _ => None,
     });
     fake.state.tabs.lock().unwrap()[0] = json!({ "id": "ABC-1", "type": "page", "title": "t".repeat(400_000), "url": format!("https://a.com/{}", "x".repeat(400_000)) });
-    let replies = fake.call(&[("eval", json!({ "expression": "tudo" })), ("eval", json!({ "expression": "parte" })), ("tabs", json!({})), ("app_state", json!({}))]);
-    assert!(replies[0]["isError"] == true && text(&replies[0]).contains("grande demais"), "{}", preview(&replies[0]));
-    assert!(replies[1..].iter().all(|r| r["isError"] == false));
-    assert!(replies.iter().all(|r| r.to_string().len() < 1024 * 1024 - 1024), "{:?}", replies.iter().map(|r| r.to_string().len()).collect::<Vec<_>>());
+    let replies = fake.call(&[("eval", json!({ "expression": "tudo" })), ("eval", json!({ "expression": "parte" })), ("tabs", json!({})), ("app_state", json!({})), ("read_page", json!({})), ("measure", json!({}))]);
+    for refused in [&replies[0], &replies[5]] {
+        assert!(refused["isError"] == true && text(refused).contains("grande demais"), "{}", preview(refused));
+    }
+    assert!(replies[1..5].iter().all(|r| r["isError"] == false));
+    assert!(replies[4]["structuredContent"].is_null() && text(&replies[4]).contains("éé"), "grande demais em dobro, vai só o texto");
+    // O teto de um resultado no daemon (`MAX_RESULT_BYTES`), abaixo do da linha.
+    assert!(replies.iter().all(|r| r.to_string().len() <= 512 * 1024), "{:?}", replies.iter().map(|r| r.to_string().len()).collect::<Vec<_>>());
     let tab = &replies[2]["structuredContent"]["tabs"][0];
     assert_eq!((tab["title"].as_str().unwrap().len(), tab["url"].as_str().unwrap().len()), (MAX_TITLE, MAX_URL));
 }
@@ -571,6 +577,32 @@ fn uma_tarefa_so_mexe_na_aba_de_outra_se_a_escolher() {
     assert_eq!(live.call_as("t2", "read_page", json!({}))["isError"], false, "ler a que o usuário vê não atrapalha ninguém");
     live.call_as("t2", "tab_select", json!({ "id": "ABC-1" }));
     assert_eq!(live.call_as("t2", "click", click)["isError"], false);
+}
+
+#[test]
+fn fechar_outra_aba_nao_tira_da_tarefa_a_dela() {
+    let fake = Fake::start(|_, _| None);
+    let mut live = Live::start(&fake, json!({ "cdp_url": fake.url }));
+    live.poll(0);
+    live.call_as("t1", "navigate", json!({ "url": "a.com" }));
+    let own = live.tabs_of("t1").0;
+    live.call("app_tab_new", json!({}));
+    assert_eq!(live.call_as("t1", "tab_close", json!({ "id": "ABC-1" }))["isError"], false);
+    assert_eq!(live.tabs_of("t1").0, own);
+}
+
+#[test]
+fn a_gravacao_do_usuario_continua_dele_e_a_do_agent_nao_aparece_no_painel() {
+    let fake = Fake::start(|_, _| None);
+    let mut live = Live::start(&fake, json!({ "cdp_url": fake.url }));
+    live.poll(0);
+    let status = |live: &mut Live| live.call("app_record", json!({ "id": "ABC-1", "action": "status" }))["structuredContent"]["recording"].clone();
+    assert!(status(&mut live).is_null());
+    live.call("app_record", json!({ "id": "ABC-1", "action": "start" }));
+    assert!(status(&mut live).is_u64());
+    live.call("app_record", json!({ "id": "ABC-1", "action": "stop" }));
+    live.call("record", json!({ "action": "start" }));
+    assert!(status(&mut live).is_null());
 }
 
 #[test]
@@ -714,6 +746,8 @@ fn a_simulacao_muda_so_o_que_veio_e_o_reset_desfaz_tudo() {
     let network: Vec<_> = fake.params("Network.emulateNetworkConditions").iter().map(|p| p["offline"].clone()).collect();
     assert_eq!(network, [true, false]);
     assert_eq!((fake.count("Fetch.enable"), fake.count("Fetch.disable")), (1, 1));
+    let wrong = fake.call(&[("simulate", json!({ "network": "offline", "mocks": [{ "url": "*", "status": 99 }] }))]).remove(0);
+    assert_eq!((wrong["isError"].clone(), fake.count("Network.emulateNetworkConditions")), (json!(true), 2), "um pedido errado não muda nada");
 }
 
 #[test]

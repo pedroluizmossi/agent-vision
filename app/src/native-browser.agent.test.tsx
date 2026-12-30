@@ -363,7 +363,7 @@ test("desligado nas configurações, nem halo nem faixa", async () => {
 test("a gravação chega em pedaços e vai para o rascunho da conversa", async () => {
   const attach = vi.fn();
   const stops = [registerActiveCompose({ insert: vi.fn(), taskId: "t1" }), registerComposeFiles("t1", attach)];
-  plugin.app_record = ({ action }) => action === "stop" ? { name: "navegador-1.gif", seconds: 4.3, kb: 566 } : { recording: true };
+  plugin.app_record = ({ action }) => action === "stop" ? { name: "navegador-1.gif", seconds: 4.3, kb: 566 } : { recording: action === "status" ? null : true };
   plugin.app_recording = ({ offset }) => offset === 0 ? { data: btoa("GIF"), next: 3 } : { data: btoa("89a"), next: null };
   URL.createObjectURL ??= () => "blob:x";
   URL.revokeObjectURL ??= () => {};
@@ -374,9 +374,30 @@ test("a gravação chega em pedaços e vai para o rascunho da conversa", async (
   fireEvent.click(await screen.findByRole("button", { name: "Pôr na mensagem" }));
   const [file] = attach.mock.calls[0][0] as File[];
   expect([file.name, file.type, file.size]).toEqual(["navegador-1.gif", "image/gif", 6]);
-  expect(asked("app_record")).toEqual([{ id: "a", action: "start" }, { id: "a", action: "stop" }]);
+  expect(asked("app_record").filter(({ action }) => action !== "status")).toEqual([{ id: "a", action: "start" }, { id: "a", action: "stop" }]);
   expect(screen.queryByRole("group", { name: "Gravação" })).toBeNull();
   stops.forEach((stop) => stop());
+});
+
+test("o painel que volta à tela ainda para a gravação que deixou, e termina a que passou do tempo", async () => {
+  let recorded = 12;
+  plugin.app_record = ({ action }) => action === "stop" ? { name: "navegador-1.gif", seconds: 12, kb: 5 } : { recording: recorded };
+  plugin.app_recording = () => ({ data: btoa("GIF"), next: null });
+  URL.createObjectURL ??= () => "blob:x";
+  URL.revokeObjectURL ??= () => {};
+  const { unmount } = show();
+  expect(await screen.findByRole("button", { name: "Parar a gravação" })).toBeTruthy();
+  expect(asked("app_record").some(({ action }) => action === "stop")).toBe(false);
+  unmount();
+  recorded = 120;
+  show();
+  expect(await screen.findByRole("group", { name: "Gravação" })).toBeTruthy();
+});
+
+test("um ícone que não é uma imagem não derruba o painel", async () => {
+  tabs = [tab("a", { active: true, icon: "data:image/png;base64,!!!invalido!!!" })];
+  show();
+  expect(await screen.findByRole("button", { name: "a" })).toBeTruthy();
 });
 
 test("as DevTools são da aba à vista, e só na janela do app", async () => {

@@ -61,7 +61,7 @@
   }
 
   function fullText(open) {
-    return open.filter((p) => p.root.nodeType === 9).map((p) => (p.frame ? "\n[quadro: " + p.frame + "]\n" : "") + (p.root.body.innerText || ""))
+    return open.filter((p) => p.root.nodeType === 9).map((p) => (p.frame ? "\n[quadro: " + p.frame + "]\n" : "") + (p.root.body?.innerText || ""))
       .concat(open.filter((p) => p.root.nodeType === 11).map((p) => [...p.root.children].map((c) => c.innerText || "").join("\n")))
       .join("\n").replace(/\n{3,}/g, "\n\n").trim();
   }
@@ -178,7 +178,7 @@
     return (!text || page.includes(fold(text))) && (!gone || !page.includes(fold(gone)));
   }
 
-  const tagOf = (el) => el.localName + (el.id ? "#" + el.id : "") + [...el.classList].slice(0, 3).map((c) => "." + c).join("");
+  const tagOf = (el) => el.localName + (el.id ? "#" + line(el.id, 80) : "") + [...el.classList].slice(0, 3).map((c) => "." + line(c, 40)).join("");
   const PLAIN = new Set(["none", "normal", "auto", "0px", "rgba(0, 0, 0, 0)", "visible", "static", "1", "row", "stretch", "start", "0px 0px", "baseline", "transparent", "content-box", "separate", "all", "nowrap", "0 1 auto"]);
   const STYLES = ["display", "position", "top", "right", "bottom", "left", "z-index", "box-sizing", "margin", "padding", "border", "border-radius", "color", "background-color",
     "background-image", "box-shadow", "font-family", "font-size", "font-weight", "line-height", "letter-spacing", "text-align", "white-space", "opacity", "visibility", "overflow", "flex",
@@ -227,7 +227,7 @@
     }
     return {
       element: tagOf(el), text: nameOf(el) || undefined, role: el.getAttribute("role") || undefined, frame: place.frame,
-      attributes: Object.fromEntries([...el.attributes].filter((a) => !["class", "style", "data-av-ref", "value"].includes(a.name)).slice(0, 20).map((a) => [a.name, line(a.value, 200)])),
+      attributes: Object.fromEntries([...el.attributes].filter((a) => !["class", "style", "data-av-ref", "value"].includes(a.name)).slice(0, 20).map((a) => [line(a.name, 80), line(a.value, 200)])),
       box: { x: Math.round(place.dx + r.left), y: Math.round(place.dy + r.top), width: Math.round(r.width * 10) / 10, height: Math.round(r.height * 10) / 10 },
       visible: shown(el), in_view: inside,
       covered_by: top && top !== el && !el.contains(top) && !top.contains(el) ? tagOf(top) : undefined,
@@ -285,7 +285,8 @@
     document.querySelectorAll("[id]").forEach((el) => ids.has(el.id) ? add("id repetido", el) : ids.set(el.id, el));
     const color = paint();
     let looked = 0;
-    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    // Um SVG ou XML aberto direto não tem `body`.
+    const texts = document.createTreeWalker(document.body ?? document.documentElement, NodeFilter.SHOW_TEXT);
     while (texts.nextNode() && looked < 1500) {
       const el = texts.currentNode.parentElement;
       if (!texts.currentNode.data.trim() || !el || !shown(el)) continue;

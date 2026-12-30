@@ -30,7 +30,7 @@ export function PickBar({ picked, onDone }: { picked: Picked; onDone: () => void
     }
     compose.insert([
       comment.trim(),
-      t("nativeBrowser.picked", { title: element.title || element.url, url: element.url, tab }),
+      t("nativeBrowser.picked", { title: element.title.replace(/\s+/g, " ").trim() || element.url, url: element.url, tab }),
       ["```html", "<!-- " + plain(element.selector).replace(/--/g, "- -") + " -->", plain(element.html), "```"].join("\n"),
     ].filter(Boolean).join("\n\n"));
     onDone();

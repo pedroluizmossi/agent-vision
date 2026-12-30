@@ -60,7 +60,7 @@ export function BrowserChrome(props: BrowserChromeProps) {
   const working = worker?.status === "running";
   const picker = usePicker(pluginId, onError);
   const picking = picker.picking !== null;
-  const recorder = useRecorder(pluginId, onError);
+  const recorder = useRecorder(pluginId, tabs, onError);
   useVisits(pluginId, tabs);
   useFollow(pluginId, tabs, onSelect);
   // A linha da conversa oferece ver a página do agent quando a aba à vista é outra.

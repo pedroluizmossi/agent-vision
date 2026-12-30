@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { GlobeIcon } from "lucide-react";
@@ -14,6 +15,8 @@ const ROW = "focus-visible:outline-primary hover:bg-muted flex w-full min-w-0 it
 /** A aba sem página: os serviços no ar e as páginas recentes. */
 export function StartPage({ pluginId, onGo }: { pluginId: string; onGo: (url: string) => void }) {
   const { t } = useTranslation();
+  // O painel e a conversa podem mostrar esta tela ao mesmo tempo.
+  const ids = useId();
   const services = (useServices().data ?? []).filter((s) => s.port != null && hasProcess(s.status));
   const projects = useProjects().data ?? [];
   const pages = useBrowserHistory(pluginId, "", 10).data ?? [];
@@ -25,8 +28,8 @@ export function StartPage({ pluginId, onGo }: { pluginId: string; onGo: (url: st
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-6">
       <div className="mx-auto flex max-w-xl flex-col gap-6">
-        <section aria-labelledby="browser-services" className="flex flex-col gap-1">
-          <h2 id="browser-services" className="text-muted-fg px-2 text-xs font-medium">{t("nativeBrowser.services")}</h2>
+        <section aria-labelledby={ids + "-services"} className="flex flex-col gap-1">
+          <h2 id={ids + "-services"} className="text-muted-fg px-2 text-xs font-medium">{t("nativeBrowser.services")}</h2>
           {services.length ? (
             <ul>
               {services.map((service) => (
@@ -50,9 +53,9 @@ export function StartPage({ pluginId, onGo }: { pluginId: string; onGo: (url: st
           )}
         </section>
         {pages.length > 0 && (
-          <section aria-labelledby="browser-recent" className="flex flex-col gap-1">
+          <section aria-labelledby={ids + "-recent"} className="flex flex-col gap-1">
             <div className="flex items-center justify-between">
-              <h2 id="browser-recent" className="text-muted-fg px-2 text-xs font-medium">{t("nativeBrowser.recent")}</h2>
+              <h2 id={ids + "-recent"} className="text-muted-fg px-2 text-xs font-medium">{t("nativeBrowser.recent")}</h2>
               <Button className="text-muted-fg h-6 border-transparent bg-transparent px-2 text-xs shadow-none" disabled={clear.isPending} onClick={() => clear.mutate()}>
                 {t("nativeBrowser.clearHistory")}
               </Button>

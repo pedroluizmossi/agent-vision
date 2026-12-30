@@ -35,8 +35,18 @@ struct Shot {
 
 pub(super) struct Recorder {
     stop: Arc<AtomicBool>,
-    worker: JoinHandle<Vec<Shot>>,
+    /// `None` só depois de [`Self::finish`].
+    worker: Option<JoinHandle<Vec<Shot>>>,
     since: Instant,
+    /// Quem pediu foi o usuário, no painel.
+    pub(super) panel: bool,
+}
+
+/// Uma gravação esquecida para de capturar.
+impl Drop for Recorder {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
 }
 
 pub(super) struct Recording {
@@ -47,7 +57,7 @@ pub(super) struct Recording {
 }
 
 impl Recorder {
-    pub(super) fn start(endpoint: &Endpoint, tab: &str) -> Result<Self, Error> {
+    pub(super) fn start(endpoint: &Endpoint, tab: &str, panel: bool) -> Result<Self, Error> {
         let mut socket = endpoint.socket(&format!("/devtools/page/{tab}"))?;
         let _ = socket.get_ref().set_read_timeout(Some(REPLY_TIMEOUT));
         let stop = Arc::new(AtomicBool::new(false));
@@ -92,11 +102,11 @@ impl Recorder {
             shots
         };
         let worker = thread::Builder::new().name("browser-recorder".into()).spawn(worker).map_err(|e| Error::new(format!("não deu para gravar: {e}")))?;
-        Ok(Self { stop, worker, since: Instant::now() })
+        Ok(Self { stop, worker: Some(worker), since: Instant::now(), panel })
     }
 
     pub(super) fn is_running(&self) -> bool {
-        !self.worker.is_finished()
+        self.worker.as_ref().is_some_and(|worker| !worker.is_finished())
     }
 
     pub(super) fn elapsed(&self) -> Duration {
@@ -104,9 +114,9 @@ impl Recorder {
     }
 
     /// Para e escreve o GIF. Demora: não segure a vez do navegador.
-    pub(super) fn finish(self, data_dir: &Path) -> Result<Recording, Error> {
+    pub(super) fn finish(mut self, data_dir: &Path) -> Result<Recording, Error> {
         self.stop.store(true, Ordering::Relaxed);
-        let shots = self.worker.join().map_err(|_| Error::new("a gravação falhou"))?;
+        let shots = self.worker.take().and_then(|worker| worker.join().ok()).ok_or_else(|| Error::new("a gravação falhou"))?;
         if shots.is_empty() {
             return Err(Error::new("a gravação não pegou nenhum quadro da página"));
         }

@@ -73,7 +73,14 @@ export function useImageUrl(base64: string | null | undefined, mime: string): st
       setUrl(undefined);
       return;
     }
-    const next = URL.createObjectURL(blobOf(base64, mime));
+    let next: string;
+    try {
+      next = URL.createObjectURL(blobOf(base64, mime));
+    } catch {
+      // Quem manda o ícone é a página: um base64 inválido fica sem imagem, em vez de derrubar o painel.
+      setUrl(undefined);
+      return;
+    }
     setUrl(next);
     return () => URL.revokeObjectURL(next);
   }, [base64, mime]);
@@ -169,9 +176,14 @@ export async function loadRecording(pluginId: string, name: string): Promise<Blo
   return new Blob(parts, { type: "image/gif" });
 }
 
-/** Gravar uma aba. Parada a gravação, o GIF fica em "done" até o usuário decidir o que fazer com ele. */
-export function useRecorder(pluginId: string, onError: (message: string) => void) {
-  const [tab, setTab] = useState<string | null>(null);
+const MAX_RECORDING = 120;
+
+/**
+ * Gravar uma aba. Parada a gravação, o GIF fica em "done" até o usuário decidir o que fazer com ele. Quem grava é o plugin: o painel que
+ * saiu da tela e voltou pergunta pela gravação da aba à vista, e termina a que chegou ao tempo máximo.
+ */
+export function useRecorder(pluginId: string, tabs: BrowserTab[], onError: (message: string) => void) {
+  const [now, setNow] = useState<{ tab: string; until: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ recording: Recording; gif: Blob } | null>(null);
   const run = async (work: () => Promise<void>) => {
@@ -184,21 +196,51 @@ export function useRecorder(pluginId: string, onError: (message: string) => void
       setBusy(false);
     }
   };
+  const stop = () => run(async () => {
+    if (!now) return;
+    setNow(null);
+    const recording = await callBrowser<Recording & Record<string, unknown>>(pluginId, "app_record", { id: now.tab, action: "stop" });
+    setDone({ recording, gif: await loadRecording(pluginId, recording.name) });
+  });
+  const finish = useRef(stop);
+  finish.current = stop;
+
+  const active = tabs.find((tab) => tab.active);
+  const asked = now || !active || isBlank(active) ? undefined : active.id;
+  useEffect(() => {
+    if (!asked) return;
+    let over = false;
+    callBrowser<{ recording?: number | null }>(pluginId, "app_record", { id: asked, action: "status" })
+      .then(({ recording }) => {
+        if (!over && typeof recording === "number") setNow({ tab: asked, until: Date.now() + (MAX_RECORDING - recording) * 1000 });
+      })
+      .catch(() => {});
+    return () => {
+      over = true;
+    };
+  }, [pluginId, asked]);
+
+  // A aba fechou, e a gravação foi com ela.
+  const gone = !!now && !tabs.some((tab) => tab.id === now.tab);
+  useEffect(() => {
+    if (gone) setNow(null);
+  }, [gone]);
+  useEffect(() => {
+    if (!now) return;
+    const timer = window.setTimeout(() => void finish.current(), Math.max(0, now.until - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [now]);
+
   return {
-    tab,
+    tab: now?.tab ?? null,
     busy,
     done,
     clear: () => setDone(null),
     start: (id: string) => run(async () => {
       setDone(null);
       await callBrowser(pluginId, "app_record", { id, action: "start" });
-      setTab(id);
+      setNow({ tab: id, until: Date.now() + MAX_RECORDING * 1000 });
     }),
-    stop: () => run(async () => {
-      if (!tab) return;
-      setTab(null);
-      const recording = await callBrowser<Recording & Record<string, unknown>>(pluginId, "app_record", { id: tab, action: "stop" });
-      setDone({ recording, gif: await loadRecording(pluginId, recording.name) });
-    }),
+    stop,
   };
 }

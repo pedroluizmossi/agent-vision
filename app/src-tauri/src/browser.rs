@@ -174,7 +174,8 @@ impl Browser {
         };
         for tab in tabs {
             let watched = !tab.listeners.lock().unwrap_or_else(|e| e.into_inner()).is_empty();
-            let bounds = match place.filter(|_| Some(&tab.id) == active.as_ref()) {
+            let place = place.filter(|_| Some(&tab.id) == active.as_ref());
+            let bounds = match place {
                 Some(p) => Some((PhysicalPosition::new(p.x, p.y), PhysicalSize::new(p.width, p.height))),
                 None if watched => Some((HIDDEN_AT, self.hidden_size(&tab))),
                 None => None,
@@ -545,7 +546,8 @@ fn open(app: &AppHandle, url: Option<Url>, from: Origin) -> Result<String, Strin
         let front = match &from {
             Origin::User => true,
             Origin::Agent => inner.active.is_none(),
-            Origin::Page(_) => behind.is_none() || behind == inner.active,
+            // Se a que a abriu já fechou, ela não passa à frente da que o usuário vê.
+            Origin::Page(_) => inner.active.is_none() || behind == inner.active,
         };
         inner.tabs.push(Tab {
             id: id.clone(), webview: webview.clone(), title: String::new(), loading: false, listeners, tasks, agent, icon: None, device: None, sized: None,

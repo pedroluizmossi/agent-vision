@@ -444,6 +444,10 @@ impl Monitor {
         *self.kept.lock().unwrap_or_else(|e| e.into_inner()) = Some(script);
     }
 
+    pub(super) fn forget_kept(&self) {
+        *self.kept.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
     /// Uma página nova começa sem o que a anterior disse.
     pub(super) fn clear(&self) {
         *self.seen() = Seen::default();
