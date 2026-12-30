@@ -258,8 +258,12 @@ const CHECK_EVERY_MS = 6 * 60 * 60_000;
  * instala cada versão uma vez; a que falhar fica para o botão da loja.
  */
 export function usePackageUpdates({ storeCheck, storeAutoUpdate }: UserSettings, online: boolean): number {
+  const qc = useQueryClient();
   const some = (usePackages().data?.length ?? 0) > 0;
   const store = useQuery({ ...storeQuery, enabled: storeCheck && online && some, refetchInterval: CHECK_EVERY_MS }).data;
+  // Um catálogo novo pode ter retirado algo que está instalado: quem diz é a lista dos instalados.
+  const published = store?.generated_at;
+  useEffect(() => { if (published) void qc.invalidateQueries({ queryKey: PACKAGES_KEY }); }, [qc, published]);
   const install = useInstallPackage().mutate;
   const tried = useRef(new Set<string>());
   const waiting = store?.packages.filter((pkg) => pkg.update);

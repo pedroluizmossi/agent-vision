@@ -121,6 +121,19 @@ test("um tema instalado que a loja tirou do ar deixa de valer, com o motivo", as
   expect(within(await card("Neve")).queryByRole("button", { name: "Usar" })).toBeNull();
 });
 
+test("um tema retirado enquanto o app está aberto sai na consulta seguinte à loja", async () => {
+  here = [asInstalled(snow)];
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", preset: "pkg:snow-theme/snow" }));
+  open("/store?tab=installed");
+  await card("Neve");
+  await waitFor(() => expect(preset()).toBe("pkg:snow-theme/snow"));
+  // O daemon passa a dizer que a versão foi retirada quando o catálogo novo chega.
+  store = view([], { generated_at: "2026-12-31T12:00:00Z" });
+  here = [{ ...asInstalled(snow), revoked: { action: "disable", reason: both("cores ilegíveis") } }];
+  fireEvent.click(await screen.findByRole("button", { name: "Consultar a loja de novo" }));
+  await waitFor(() => expect(preset()).toBe("carbon"));
+});
+
 test("o filtro e a busca acham por tipo e por palavra, e os plugins oficiais ficam na mesma tela", async () => {
   const router = open();
   await card("Neve");
