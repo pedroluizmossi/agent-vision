@@ -64,7 +64,8 @@ function StepCard({ data: { step, broken, selected, onSelect } }: NodeProps<Step
     <div className={cx("border-line w-52 rounded-lg border", selected && "border-primary outline-primary outline-1")}>
       <Handle type="target" position={Position.Left} isConnectable={false} className="opacity-0" />
       <Handle type="source" position={Position.Right} isConnectable={false} className="opacity-0" />
-      <button type="button" aria-pressed={selected} onClick={onSelect} className="nodrag flex w-full cursor-pointer flex-col gap-1 p-3 text-start">
+      {/* O nó que não se arrasta nem se seleciona fica com `pointer-events: none`, e o clique cairia no fundo. */}
+      <button type="button" aria-pressed={selected} onClick={onSelect} className="nodrag pointer-events-auto flex w-full cursor-pointer flex-col gap-1 p-3 text-start">
         <span className="text-muted-fg flex items-center gap-1.5 text-xs">
           <Icon aria-hidden className="size-3.5 shrink-0" />
           <span className="truncate">{t(`workflows.type.${step.type}`)}</span>

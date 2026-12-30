@@ -106,6 +106,14 @@ test("escolher quem faz tira as outras formas de dizer, e o menu insere o que o 
   expect(value.match(/\{\{ steps\.propor\.output \}\}/g)).toHaveLength(2);
 });
 
+test("o passo do desenho recebe o clique do mouse, mesmo com o nó parado", async () => {
+  await openEditor();
+  const card = await screen.findByRole("button", { name: /Aplicar/, pressed: false });
+  // O jsdom não calcula quem está por baixo do ponteiro: confere a causa, o nó sem eventos e o botão que os religa.
+  expect((card.closest(".react-flow__node") as HTMLElement).style.pointerEvents).toBe("none");
+  expect(card.className).toContain("pointer-events-auto");
+});
+
 test("a revisão escolhe quem confere, guarda o que já foi escrito e some do YAML", async () => {
   await openEditor();
   let fields = await openStep("Aplicar");
