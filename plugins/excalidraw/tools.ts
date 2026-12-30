@@ -204,8 +204,19 @@ export function catalog(): Tool[] {
       },
     },
     {
+      name: "save_scene_part",
+      description: "Recebe um pedaço, em base64, de uma cena que não cabe numa chamada. Quem grava é save_scene, com o mesmo `upload`.",
+      annotations: { readOnlyHint: false },
+      _meta: { ui: { visibility: ["app"] } },
+      inputSchema: {
+        type: "object",
+        properties: { id: { type: "string" }, upload: { type: "string" }, part: { type: "integer" }, data: { type: "string" } },
+        required: ["id", "upload", "part", "data"],
+      },
+    },
+    {
       name: "save_scene",
-      description: "Salva a cena (.excalidraw) enviada pelo editor visual. As imagens vão por save_file.",
+      description: "Salva a cena (.excalidraw) enviada pelo editor visual, inteira em `scene` ou já entregue por save_scene_part. As imagens vão por save_file.",
       annotations: { readOnlyHint: false },
       _meta: { ui: { visibility: ["app"] } },
       inputSchema: {
@@ -214,9 +225,11 @@ export function catalog(): Tool[] {
           id: { type: "string" },
           title: { type: "string" },
           scene: { type: "object" },
+          upload: { type: "string", description: "O envio de save_scene_part, no lugar de `scene`." },
+          parts: { type: "integer", description: "Quantos pedaços o envio tem." },
           base: { type: "string", description: "O `updated_at` da cena que o editor tinha aberta." },
         },
-        required: ["id", "scene"],
+        required: ["id"],
       },
     },
   ];
@@ -330,9 +343,13 @@ export function invoke(
         const saved = store.saveFilePart(String(args.id ?? ""), file, Number(args.part), Number(args.parts), String(args.data ?? ""));
         return text(JSON.stringify({ saved }));
       }
+      case "save_scene_part": {
+        store.saveScenePart(String(args.id ?? ""), String(args.upload ?? ""), Number(args.part), String(args.data ?? ""));
+        return text(JSON.stringify({ received: true }));
+      }
       case "save_scene": {
         const id = String(args.id ?? "");
-        const scene = (args.scene && typeof args.scene === "object" ? args.scene : {}) as Record<string, unknown>;
+        const scene = typeof args.upload === "string" ? store.takeScene(id, args.upload, Number(args.parts)) : (args.scene && typeof args.scene === "object" ? args.scene : {}) as Record<string, unknown>;
         const title = typeof args.title === "string" ? args.title : undefined;
         const saved = store.saveScene(id, scene, title, typeof args.base === "string" ? args.base : undefined);
         return text(JSON.stringify({ meta: saved.meta, merged: saved.merged, missing_files: saved.missing }));

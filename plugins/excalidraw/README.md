@@ -15,9 +15,9 @@ Plugin oficial do agent-vision para criar e editar quadros visuais compatíveis 
 ## Limites
 
 - A seta em cotovelo só é traçada pelo editor: quando o agent move uma forma ligada a ela, ela fica onde estava.
-- Um quadro guarda até 32 MiB com as imagens. O desenho sem elas vai até cerca de 1,9 MB.
+- Um quadro guarda até 32 MiB com as imagens.
 - `get_board` não traz o conteúdo das imagens e, num quadro grande, omite os pontos dos traços à mão (`points_omitted`).
-- `get_board_image` devolve a última imagem feita com o quadro aberto no app, e avisa quando ela é de uma versão anterior.
+- `get_board_image` devolve a última imagem feita com o quadro aberto no app, e avisa quando ela é de uma versão anterior. Num quadro de milhares de elementos, a imagem nova espera alguns segundos sem edição.
 - O elemento apagado continua marcado no arquivo por um dia, para uma tela aberta com a versão antiga não o trazer de volta.
 - As fontes do desenho vão embutidas, menos a de chinês, japonês e coreano (13 MB): esses caracteres usam a fonte do sistema.
 

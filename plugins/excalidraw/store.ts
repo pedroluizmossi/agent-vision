@@ -85,6 +85,8 @@ const PART_BYTES = 512 * 1024;
 /** Pedaços e tamanho de cada um numa imagem que chega do editor. */
 const MAX_FILE_PARTS = 16;
 const MAX_FILE_PART_CHARS = 1024 * 1024;
+/** Cenas que chegam em pedaços ao mesmo tempo. A que o editor largou no meio sai quando outra precisa do lugar. */
+const MAX_SCENE_UPLOADS = 4;
 
 function makeId(): string {
   return randomBytes(6).toString("hex");
@@ -285,6 +287,8 @@ export class BoardStore {
   #indexPath: string;
   /** Imagens que ainda estão chegando do editor, em pedaços. */
   #uploads = new Map<string, string[]>();
+  /** Cenas grandes demais para uma chamada, em pedaços de base64. */
+  #scenes = new Map<string, string[]>();
 
   constructor(dataDir: string) {
     this.#dir = dataDir;
@@ -398,6 +402,34 @@ export class BoardStore {
     scene.files[file.id] = { id: file.id, mimeType: file.mimeType, dataURL, created: file.created ?? Date.now() };
     this.#writeScene(id, scene);
     return true;
+  }
+
+  /**
+   * Recebe um pedaço de uma cena que não cabe numa chamada. `upload` é de uma gravação só: duas telas do mesmo quadro não misturam
+   * os pedaços. Quem grava é `saveScene`, com o que `takeScene` devolve.
+   */
+  saveScenePart(id: string, upload: string, part: number, data: string): void {
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(upload)) throw new Error("Envio da cena inválido.");
+    const key = `${id}/${upload}`;
+    const chunks = part === 0 ? [] : this.#scenes.get(key);
+    if (!chunks || chunks.length !== part) throw new Error("Os pedaços da cena chegaram fora de ordem.");
+    // O base64 ocupa um terço a mais que a cena.
+    if (data.length > MAX_FILE_PART_CHARS || (chunks.length + 1) * MAX_FILE_PART_CHARS > MAX_SCENE_BYTES * 4 / 3 + MAX_FILE_PART_CHARS) {
+      this.#scenes.delete(key);
+      throw new Error("O desenho é grande demais para o quadro.");
+    }
+    chunks.push(data);
+    this.#scenes.set(key, chunks);
+    if (this.#scenes.size > MAX_SCENE_UPLOADS) this.#scenes.delete(this.#scenes.keys().next().value!);
+  }
+
+  /** A cena que chegou em `parts` pedaços. Ela sai da espera, também se estiver incompleta. */
+  takeScene(id: string, upload: string, parts: number): Partial<ExcalidrawScene> {
+    const key = `${id}/${upload}`;
+    const chunks = this.#scenes.get(key);
+    this.#scenes.delete(key);
+    if (!chunks || chunks.length !== parts) throw new Error("A cena chegou incompleta.");
+    return JSON.parse(Buffer.concat(chunks.map((chunk) => Buffer.from(chunk, "base64"))).toString("utf8")) as Partial<ExcalidrawScene>;
   }
 
   create(

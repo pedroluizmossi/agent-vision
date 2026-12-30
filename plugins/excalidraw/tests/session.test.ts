@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { BoardStore, type ExcalidrawElement } from "../store.ts";
 import { invoke } from "../tools.ts";
-import { BoardSession, fileParts, loadScene, UnsavedError, type BoardMeta } from "../ui-src/src/session.ts";
+import { BoardSession, fileParts, loadScene, ONE_CALL_BYTES, sceneParts, UnsavedError, type BoardMeta } from "../ui-src/src/session.ts";
 
 interface Loaded { meta: BoardMeta; elements: ExcalidrawElement[] }
 const box = (id: string, x = 0) => ({ id, type: "rectangle", x, y: 0 });
@@ -162,4 +162,34 @@ test("um quadro com uma foto grande vai e volta em pedaços que cabem numa linha
   assert.deepEqual(call("save_scene", { scene: { elements: read.elements } }).missing_files, []);
   // O agent recebe o quadro sem o base64.
   assert.equal(call("get_board", {}).scene.files, undefined);
+});
+
+test("um desenho que não cabe numa chamada é salvo em pedaços, e junta com o do agent", (t) => {
+  const { store, saved } = setup(t);
+  const { meta } = store.create("A");
+  const call = (name: string, args: Record<string, unknown>) => {
+    const reply = invoke(store, {}, name, { id: meta.id, ...args }, {});
+    const body = (reply.content[0] as { text: string }).text;
+    if (reply.isError) throw new Error(body);
+    return JSON.parse(body);
+  };
+  const model = store.create("rascunho", [{ ...box("m"), type: "text", text: "x" }]).scene.elements[0]!;
+  const elements = Array.from({ length: 9000 }, (_, i) => ({ ...model, id: `e${i}`, text: "Ação “é” 🎢" }));
+  const bytes = new TextEncoder().encode(JSON.stringify({ elements }));
+  assert.ok(bytes.length > ONE_CALL_BYTES);
+  const parts = sceneParts(bytes);
+  assert.ok(parts.length > 1 && parts.every((part) => part.length <= 1024 * 1024));
+
+  store.updateElements(meta.id, { add: [box("agente")] });
+  parts.forEach((data, part) => call("save_scene_part", { upload: "u1", part, data }));
+  assert.equal(call("save_scene", { upload: "u1", parts: parts.length, base: meta.updated_at }).merged, true);
+  assert.equal(saved(meta.id).length, 9001);
+  assert.equal(store.get(meta.id)!.scene.elements.find((e) => e.id === "e8999")!.text, "Ação “é” 🎢");
+
+  // Um envio não vale duas vezes, nem incompleto, nem fora de ordem: o quadro fica como estava.
+  assert.throws(() => call("save_scene", { upload: "u1", parts: parts.length }), /incompleta/);
+  call("save_scene_part", { upload: "u2", part: 0, data: parts[0] });
+  assert.throws(() => call("save_scene_part", { upload: "u2", part: 2, data: parts[1] }), /fora de ordem/);
+  assert.throws(() => call("save_scene", { upload: "u2", parts: parts.length }), /incompleta/);
+  assert.equal(saved(meta.id).length, 9001);
 });

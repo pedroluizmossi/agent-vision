@@ -4,7 +4,7 @@ import {
 } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI, ExcalidrawProps } from "@excalidraw/excalidraw/types";
 import {
-  BoardSession, fileParts, isGone, loadScene, MAX_SAVE_BYTES, UnsavedError, type BoardMeta, type SaveReply,
+  BoardSession, fileParts, isGone, loadScene, ONE_CALL_BYTES, sceneParts, UnsavedError, type BoardMeta, type SaveReply,
 } from "./session.ts";
 import { closestLanguage, textsFor } from "./texts.ts";
 
@@ -91,6 +91,16 @@ async function sendFile(id: string, file: EditorFile) {
   }
 }
 
+/** O que `save_scene` recebe da cena: ela mesma ou, se não cabe numa chamada, o envio que já levou os pedaços. */
+async function sendScene(id: string, scene: object): Promise<{ scene: object } | { upload: string; parts: number }> {
+  const bytes = new TextEncoder().encode(JSON.stringify(scene));
+  if (bytes.length <= ONE_CALL_BYTES) return { scene };
+  const upload = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  const parts = sceneParts(bytes);
+  for (const [part, data] of parts.entries()) await callTool("save_scene_part", { id, upload, part, data });
+  return { upload, parts: parts.length };
+}
+
 /** Abaixo desta largura a lista de quadros fica por cima do desenho. A mesma medida está em `app.css`. */
 const NARROW = 640;
 
@@ -146,6 +156,8 @@ export function App() {
   const lastRoughness = useRef<number | null>(null);
   const lastProjectId = useRef<string | null | undefined>(undefined);
   const pointerDown = useRef(false);
+  /** Quanto a última imagem do quadro levou, em ms. */
+  const snapshotCost = useRef(0);
   const snapshotTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const onGone = useRef<(id: string) => void>(() => {});
 
@@ -189,7 +201,10 @@ export function App() {
       if (!editor || !current || created.dirty) return;
       const elements = editor.getSceneElements();
       if (!elements.length) return;
+      // Desenhar o quadro inteiro para a tela: no meio de um traço, ele engasgaria.
+      if (pointerDown.current) return scheduleSnapshot();
       const background = editor.getAppState().viewBackgroundColor;
+      const started = performance.now();
       try {
         // Uma imagem grande demais sai menor, em vez de deixar a antiga no lugar.
         for (const maxWidthOrHeight of [1280, 900, 640, 420]) {
@@ -213,11 +228,14 @@ export function App() {
         }
       } catch {
         // Melhor esforço: não interrompe a edição, e o agent é avisado de que a imagem é antiga.
+      } finally {
+        snapshotCost.current = performance.now() - started;
       }
     };
     const scheduleSnapshot = () => {
       clearTimeout(snapshotTimer.current);
-      snapshotTimer.current = setTimeout(() => void snapshot(), 800);
+      // Num quadro grande a imagem trava a tela por um instante: ela espera uma pausa maior.
+      snapshotTimer.current = setTimeout(() => void snapshot(), Math.min(10_000, Math.max(800, snapshotCost.current * 20)));
     };
 
     const created: BoardSession<Loaded, Drawing> = new BoardSession<Loaded, Drawing>({
@@ -225,8 +243,7 @@ export function App() {
       save: async (id, base, { elements, background, gridSize }) => {
         // Sem o título, que tem a própria gravação, e sem as imagens, que só vão se o plugin ainda não as tem.
         const scene = { type: "excalidraw", version: 2, source: "agent-vision-excalidraw", elements, appState: { viewBackgroundColor: background, gridSize } };
-        if (new TextEncoder().encode(JSON.stringify(scene)).length > MAX_SAVE_BYTES) throw new Error(texts.current.tooLarge);
-        const reply = await callTool<SaveReply & { missing_files?: string[] }>("save_scene", { id, base, scene });
+        const reply = await callTool<SaveReply & { missing_files?: string[] }>("save_scene", { id, base, ...(await sendScene(id, scene)) });
         for (const fileId of reply.missing_files ?? []) {
           const file = apiRef.current?.getFiles()[fileId];
           if (file) await sendFile(id, file);

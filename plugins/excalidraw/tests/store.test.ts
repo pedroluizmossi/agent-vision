@@ -76,7 +76,7 @@ test("o agent não vê o que foi apagado, nem as ferramentas do editor", (t) => 
   assert.deepEqual(board.scene.elements.map((e: { id: string }) => e.id), ["b"]);
   assert.equal(board.meta.element_count, 1);
   const hidden = catalog().filter((tool) => (tool._meta?.ui as { visibility?: string[] } | undefined)?.visibility?.[0] === "app");
-  assert.deepEqual(hidden.map((tool) => tool.name), ["save_snapshot", "load_scene", "save_file", "save_scene"]);
+  assert.deepEqual(hidden.map((tool) => tool.name), ["save_snapshot", "load_scene", "save_file", "save_scene_part", "save_scene"]);
 });
 
 const drawn = (scene: { elements: ExcalidrawElement[] }) => scene.elements.filter((e) => !e.isDeleted);

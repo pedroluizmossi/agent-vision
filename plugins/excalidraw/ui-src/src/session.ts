@@ -198,8 +198,23 @@ export async function loadScene<Part extends ScenePart>(read: (part: number) => 
 
 /** O corpo de uma chamada da interface vai até 2 MB: uma imagem maior segue em pedaços. */
 export const FILE_PART_CHARS = 1024 * 1024;
-/** O teto da cena sem as imagens, com folga para o resto da chamada. */
-export const MAX_SAVE_BYTES = 1_900_000;
+/** Até aqui a cena sem as imagens vai numa chamada só, com folga para o resto dela. */
+export const ONE_CALL_BYTES = 1_900_000;
+/** Múltiplo de 3: cada pedaço é um base64 completo, de até 1 MiB. */
+const SCENE_PART_BYTES = 768 * 1024;
+
+/** A cena em pedaços de base64, para `save_scene_part`. */
+export function sceneParts(bytes: Uint8Array): string[] {
+  const parts: string[] = [];
+  for (let at = 0; at < bytes.length; at += SCENE_PART_BYTES) {
+    const part = bytes.subarray(at, at + SCENE_PART_BYTES);
+    let binary = "";
+    // De uma vez só, os argumentos estouram a pilha.
+    for (let i = 0; i < part.length; i += 0x8000) binary += String.fromCharCode(...part.subarray(i, i + 0x8000));
+    parts.push(btoa(binary));
+  }
+  return parts;
+}
 
 export function fileParts(dataURL: string, size = FILE_PART_CHARS): string[] {
   const parts: string[] = [];
