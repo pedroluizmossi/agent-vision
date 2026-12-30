@@ -43,23 +43,49 @@ import {
   type UserSettings,
 } from "@/lib/user-settings";
 
-export const SECTION_GROUPS = [
-  { id: "app", sections: ["general", "appearance", "sidebar", "details", "shortcuts", "notifications"] },
-  { id: "ai", sections: ["models", "accounts", "autonomy", "tasks", "bots", "skills", "connections", "vault"] },
-  { id: "work", sections: ["conversation", "editor", "terminal", "services", "planning", "monitoring", "comms"] },
-  { id: "external", sections: ["integrations", "benchmarks", "plugins"] },
-  { id: "daemon", sections: ["cost", "tokens", "maintenance", "system"] },
+export const SETTINGS_AREAS = [
+  { id: "models", topics: [] },
+  { id: "conversation", topics: ["messages", "details"] },
+  { id: "work", topics: ["delegate", "planning", "monitoring", "bots"] },
+  { id: "tools", topics: ["terminal", "editor", "services", "browser"] },
+  { id: "appearance", topics: ["theme", "fonts", "layout", "sidebar"] },
+  { id: "general", topics: ["general", "notifications", "shortcuts"] },
+  { id: "extensions", topics: ["plugins", "connections", "skills", "providers", "benchmarks"] },
+  { id: "security", topics: ["vault", "tokens", "assistant"] },
+  { id: "system", topics: ["diagnostics", "updates", "limits", "maintenance"] },
 ] as const;
-export type SettingsSection = (typeof SECTION_GROUPS)[number]["sections"][number];
-export const SETTINGS_SECTIONS: SettingsSection[] = SECTION_GROUPS.flatMap((group) => [...group.sections]);
+
+export type SettingsSection = (typeof SETTINGS_AREAS)[number]["id"];
+export type SettingsTopic = (typeof SETTINGS_AREAS)[number]["topics"][number];
+export const SETTINGS_SECTIONS: SettingsSection[] = SETTINGS_AREAS.map((area) => area.id);
+
+/** Região da interface destacada pelo mini-mapa ao passar o mouse ou focar a opção. */
+export type SettingImpact =
+  | "titlebar"
+  | "header"
+  | "stripes"
+  | "sidebar"
+  | "conversation"
+  | "convIndex"
+  | "subtask"
+  | "details"
+  | "board"
+  | "editor"
+  | "terminal";
 
 type Options = (t: TFunction) => readonly (readonly [string, string])[];
 
 type Base = {
   id: string;
   section: SettingsSection;
-  /** Entradas do mesmo bloco compartilham o cartão e o atalho na lateral. */
+  /** Tópico (subpágina) dentro da área. Ausente só nas entradas da visão geral de CLIs ou de um agent. */
+  topic?: SettingsTopic;
+  /** Entradas do mesmo bloco compartilham o cartão na página. */
   block?: string;
+  /** Fica na página do agent: a de um só, ou a de cada um (`each`), que mostra só a parte dele. */
+  agent?: AgentKind | "each";
+  /** Região do app destacada no mini-mapa de impacto. */
+  impact?: SettingImpact;
   /** Chaves do i18n. */
   label: string;
   description?: string;
@@ -116,206 +142,205 @@ const notificationsOff = (s: UserSettings) => !s.notifications;
 
 export const SETTINGS: readonly SettingDef[] = [
   choice("language", LANGUAGES, (v, t) => t(v === "en" ? "settings.english" : v === "pt-BR" ? "settings.portuguese" : "settings.system"), {
-    section: "general", block: "language", label: "settings.language", keepOnReset: true,
+    section: "general", topic: "general", block: "language", label: "settings.language", keepOnReset: true,
   }),
-  onOff("titleCounts", { section: "general", block: "window", label: "settings.titleCounts", description: "settings.titleCountsDescription" }),
-  onOff("showCostToday", { section: "general", block: "window", label: "settings.showCostToday", description: "settings.showCostTodayDescription" }),
-  onOff("showActivityButton", { section: "general", block: "window", label: "settings.showActivityButton", description: "settings.showActivityButtonDescription", disabledWhen: (s) => s.toolWindowStripes }),
-  onOff("countSubtasks", { section: "general", block: "window", label: "settings.countSubtasks", description: "settings.countSubtasksDescription" }),
-  onOff("countChats", { section: "general", block: "window", label: "settings.countChats", description: "settings.countChatsDescription" }),
+  onOff("titleCounts", { section: "general", topic: "general", block: "window", impact: "titlebar", label: "settings.titleCounts", description: "settings.titleCountsDescription" }),
+  onOff("showCostToday", { section: "general", topic: "general", block: "window", impact: "header", label: "settings.showCostToday", description: "settings.showCostTodayDescription" }),
+  onOff("showActivityButton", { section: "general", topic: "general", block: "window", impact: "header", label: "settings.showActivityButton", description: "settings.showActivityButtonDescription", disabledWhen: (s) => s.toolWindowStripes }),
+  onOff("countSubtasks", { section: "general", topic: "general", block: "window", impact: "header", label: "settings.countSubtasks", description: "settings.countSubtasksDescription" }),
+  onOff("countChats", { section: "general", topic: "general", block: "window", impact: "board", label: "settings.countChats", description: "settings.countChatsDescription" }),
   choice("reviewFailures", REVIEW_FAILURES, (v, t) => t(`settings.reviewFailures.${v}`), {
-    section: "general", block: "window", label: "settings.reviewFailures", description: "settings.reviewFailuresDescription",
+    section: "general", topic: "general", block: "window", impact: "header", label: "settings.reviewFailures", description: "settings.reviewFailuresDescription",
   }),
-  onOff("helpBot", { section: "general", block: "window", label: "settings.helpBot", description: "settings.helpBotDescription" }),
-  choice("costDisplay", COST_DISPLAYS, (v, t) => t(`settings.costDisplay.${v}`), {
-    section: "cost", block: "cost", label: "settings.costDisplay", description: "settings.costDisplayDescription",
-  }),
-  onOff("boardTreeCost", { section: "general", block: "board", label: "settings.boardTreeCost", description: "settings.boardTreeCostDescription" }),
-  onOff("boardSubtasks", { section: "general", block: "board", label: "settings.boardSubtasks", description: "settings.boardSubtasksDescription" }),
-  onOff("boardSprint", { section: "general", block: "board", label: "settings.boardSprint", description: "settings.boardSprintDescription" }),
-  { id: "cefRenderer", kind: "panel", section: "general", label: "settings.cefRenderer", description: "settings.cefRendererDescription" },
-  { id: "setupWizard", kind: "panel", section: "general", label: "setup.settingsTitle", description: "setup.settingsDescription" },
+  onOff("helpBot", { section: "general", topic: "general", block: "window", impact: "header", label: "settings.helpBot", description: "settings.helpBotDescription" }),
+  { id: "cefRenderer", kind: "panel", section: "general", topic: "general", label: "settings.cefRenderer", description: "settings.cefRendererDescription" },
+  { id: "setupWizard", kind: "panel", section: "general", topic: "general", label: "setup.settingsTitle", description: "setup.settingsDescription" },
 
   choice("theme", THEMES, (v, t) => t(v === "system" ? "settings.system" : v === "light" ? "settings.light" : "settings.dark"), {
-    section: "appearance", block: "theme", label: "settings.mode",
+    section: "appearance", topic: "theme", block: "theme", label: "settings.mode",
   }),
-  { id: "preset", kind: "custom", keys: ["preset"], layout: "stacked", section: "appearance", block: "theme", label: "settings.theme" },
-  { id: "accent", kind: "custom", keys: ["accent"], layout: "stacked", section: "appearance", block: "theme", label: "settings.accent" },
+  { id: "preset", kind: "custom", keys: ["preset"], layout: "stacked", section: "appearance", topic: "theme", block: "theme", label: "settings.theme" },
+  { id: "accent", kind: "custom", keys: ["accent"], layout: "stacked", section: "appearance", topic: "theme", block: "theme", label: "settings.accent" },
   {
     id: "accentPlaces", kind: "custom", keys: ["accentPlaces"], layout: "stacked",
-    section: "appearance", block: "theme", label: "settings.accentPlaces", description: "settings.accentPlacesDescription",
+    section: "appearance", topic: "theme", block: "theme", label: "settings.accentPlaces", description: "settings.accentPlacesDescription",
   },
   {
     id: "mainSurface", kind: "custom", keys: ["mainSurface", "mainSurfaceColor"], layout: "stacked",
-    section: "appearance", block: "theme", label: "settings.mainSurface", description: "settings.mainSurfaceDescription",
+    section: "appearance", topic: "theme", block: "theme", label: "settings.mainSurface", description: "settings.mainSurfaceDescription",
   },
   choice("shape", SHAPES, (v, t) => t(`settings.shape.${v}`), {
-    section: "appearance", block: "theme", label: "settings.shape", description: "settings.shapeDescription",
+    section: "appearance", topic: "theme", block: "theme", label: "settings.shape", description: "settings.shapeDescription",
   }),
+  { id: "glassBackdrop", kind: "custom", keys: ["glassBackdrop"], layout: "stacked",
+    section: "appearance", topic: "theme", block: "glass", label: "glass.backdrop", description: "glass.hint" },
+  ...(["glassTransparency", "glassBlur", "glassShine", "glassDepth"] as const).map(key =>
+    choice(key, GLASS_LEVELS, (v, t) => t(`glass.${v}`), {
+      section: "appearance", topic: "theme", block: "glass", label: "glass." + key,
+    }, "select")),
+
   {
     id: "titleFont", kind: "custom", keys: ["titleFont", "titleFontName"], layout: "inline",
-    section: "appearance", block: "fonts", label: "settings.titleFont", description: "settings.titleFontDescription",
+    section: "appearance", topic: "fonts", block: "fonts", label: "settings.titleFont", description: "settings.titleFontDescription",
   },
   {
     id: "figureFont", kind: "custom", keys: ["figureFont", "figureFontName"], layout: "inline",
-    section: "appearance", block: "fonts", label: "settings.figureFont", description: "settings.figureFontDescription",
+    section: "appearance", topic: "fonts", block: "fonts", label: "settings.figureFont", description: "settings.figureFontDescription",
   },
   {
     id: "uiFont", kind: "custom", keys: ["uiFont", "uiFontName"], layout: "inline",
-    section: "appearance", block: "fonts", label: "settings.uiFont", description: "settings.uiFontDescription",
+    section: "appearance", topic: "fonts", block: "fonts", label: "settings.uiFont", description: "settings.uiFontDescription",
   },
-  { id: "glassBackdrop", kind: "custom", keys: ["glassBackdrop"], layout: "stacked",
-    section: "appearance", block: "glass", label: "glass.backdrop", description: "glass.hint" },
-  ...(["glassTransparency", "glassBlur", "glassShine", "glassDepth"] as const).map(key =>
-    choice(key, GLASS_LEVELS, (v, t) => t(`glass.${v}`), {
-      section: "appearance", block: "glass", label: "glass." + key,
-    }, "select")),
   {
     id: "textFont", kind: "custom", keys: ["textFont", "textFontName"], layout: "inline",
-    section: "appearance", block: "fonts", label: "settings.textFont", description: "settings.textFontDescription",
+    section: "appearance", topic: "fonts", block: "fonts", label: "settings.textFont", description: "settings.textFontDescription",
   },
   {
     id: "codeFont", kind: "custom", keys: ["codeFont", "codeFontName"], layout: "inline",
-    section: "appearance", block: "fonts", label: "settings.codeFont", description: "settings.codeFontDescription",
+    section: "appearance", topic: "fonts", block: "fonts", label: "settings.codeFont", description: "settings.codeFontDescription",
   },
   choice("fontSize", FONT_SIZES, (v, t) => t(v === "sm" ? "settings.small" : v === "md" ? "settings.medium" : "settings.large"), {
-    section: "appearance", block: "fonts", label: "settings.fontSize",
+    section: "appearance", topic: "fonts", block: "fonts", label: "settings.fontSize",
   }),
   choice("codeFontSize", CODE_FONT_SIZES, (v) => v, {
-    section: "appearance", block: "fonts", label: "settings.codeFontSize", description: "settings.pixels",
+    section: "appearance", topic: "fonts", block: "fonts", label: "settings.codeFontSize", description: "settings.pixels",
   }, "slider"),
+
   choice("density", DENSITIES, (v, t) => t(v === "comfortable" ? "settings.comfortable" : "settings.compact"), {
-    section: "appearance", block: "text", label: "settings.density",
+    section: "appearance", topic: "layout", block: "text", impact: "conversation", label: "settings.density",
   }),
   choice("panes", PANES, (v, t) => t(`settings.panes.${v}`), {
-    section: "appearance", block: "text", label: "settings.panes", description: "settings.panesDescription",
+    section: "appearance", topic: "layout", block: "text", impact: "conversation", label: "settings.panes", description: "settings.panesDescription",
   }),
   choice("paneGap", PANE_GAPS, (v, t) => (v === "theme" ? t("settings.paneGap.theme") : `${v} px`), {
-    section: "appearance", block: "text", label: "settings.paneGap", description: "settings.paneGapDescription",
+    section: "appearance", topic: "layout", block: "text", impact: "conversation", label: "settings.paneGap", description: "settings.paneGapDescription",
   }),
   choice("radius", RADII, (v, t) => t(v === "none" ? "settings.none" : v === "sm" ? "settings.small" : "settings.medium"), {
-    section: "appearance", block: "text", label: "settings.radius",
+    section: "appearance", topic: "layout", block: "text", impact: "conversation", label: "settings.radius",
   }),
+  onOff("toolWindowStripes", { section: "appearance", topic: "layout", block: "text", impact: "stripes", label: "settings.toolWindowStripes", description: "settings.toolWindowStripesDescription" }),
+  onOff("workbenchTabs", { section: "appearance", topic: "layout", block: "text", impact: "header", label: "settings.workbenchTabs", description: "settings.workbenchTabsDescription" }),
   choice("reduceMotion", MOTIONS, (v, t) => t(v === "system" ? "settings.followSystem" : v === "always" ? "settings.always" : "settings.never"), {
-    section: "appearance", block: "motion", label: "settings.reduceMotion",
+    section: "appearance", topic: "layout", block: "motion", impact: "conversation", label: "settings.reduceMotion",
   }),
   choice("textAnimation", TEXT_ANIMATIONS, (v, t) => t(`settings.textAnimation.${v}`), {
-    section: "appearance", block: "motion", label: "settings.textAnimation", description: "settings.textAnimationDescription",
+    section: "appearance", topic: "layout", block: "motion", impact: "conversation", label: "settings.textAnimation", description: "settings.textAnimationDescription",
   }),
   onOff("textCaret", {
-    section: "appearance", block: "motion", label: "settings.textCaret", description: "settings.textCaretDescription",
+    section: "appearance", topic: "layout", block: "motion", impact: "conversation", label: "settings.textCaret", description: "settings.textCaretDescription",
     disabledWhen: (s) => s.reduceMotion === "always",
   }),
-  onOff("agentFaces", { section: "appearance", block: "faces", label: "settings.agentFaces", description: "settings.agentFacesDescription" }),
+  onOff("agentFaces", { section: "appearance", topic: "layout", block: "faces", impact: "conversation", label: "settings.agentFaces", description: "settings.agentFacesDescription" }),
   choice("cliIdentity", CLI_IDENTITIES, (v, t) => t(`settings.cliIdentity.${v}`), {
-    section: "appearance", block: "faces", label: "settings.cliIdentity", description: "settings.cliIdentityDescription",
+    section: "appearance", topic: "layout", block: "faces", impact: "conversation", label: "settings.cliIdentity", description: "settings.cliIdentityDescription",
     disabledWhen: (s) => !s.agentFaces,
   }),
   onOff("faceStatusRing", {
-    section: "appearance", block: "faces", label: "settings.faceStatusRing", description: "settings.faceStatusRingDescription",
+    section: "appearance", topic: "layout", block: "faces", impact: "conversation", label: "settings.faceStatusRing", description: "settings.faceStatusRingDescription",
     disabledWhen: (s) => !s.agentFaces,
   }),
-  { id: "cliFaces", kind: "custom", keys: ["cliFaces"], layout: "stacked", section: "appearance", block: "faces", label: "settings.cliFaces", disabledWhen: (s) => !s.agentFaces, description: "settings.cliFacesDescription" },
+  { id: "cliFaces", kind: "custom", keys: ["cliFaces"], layout: "stacked", section: "models", agent: "each", label: "settings.cliFaces", disabledWhen: (s) => !s.agentFaces, description: "settings.cliFacesDescription" },
+
   { id: "detailLayout", kind: "custom", keys: ["detailLayout", "detailWidth"], layout: "stacked",
-    section: "details", block: "details", label: "details.customize" },
+    section: "conversation", topic: "details", block: "details", impact: "details", label: "details.customize" },
   choice("detailDensity", ["inherit", ...DENSITIES], (v, t) => t(v === "inherit" ? "details.inherit" : "settings." + v), {
-    section: "details", block: "details", label: "details.density",
+    section: "conversation", topic: "details", block: "details", impact: "details", label: "details.density",
   }, "select"),
-  onOff("detailsOpen", { section: "details", block: "details", label: "details.detailsOpen" }),
-  onOff("detailIdentity", { section: "details", block: "details", label: "details.detailIdentity" }),
-  onOff("detailModelId", { section: "details", block: "details", label: "details.detailModelId" }),
-  onOff("detailFullPath", { section: "details", block: "details", label: "details.detailFullPath" }),
-  onOff("detailMeter", { section: "details", block: "details", label: "details.detailMeter" }),
-  onOff("detailTokens", { section: "details", block: "details", label: "details.detailTokens" }),
-  onOff("detailStopped", { section: "details", block: "details", label: "details.detailStopped" }),
-  onOff("detailActiveFirst", { section: "details", block: "details", label: "details.detailActiveFirst" }),
-  onOff("detailExpand", { section: "details", block: "details", label: "details.detailExpand" }),
-  onOff("detailRemember", { section: "details", block: "details", label: "details.detailRemember" }),
-  onOff("detailMotion", { section: "details", block: "details", label: "details.detailMotion" }),
-  onOff("toolWindowStripes", { section: "appearance", block: "text", label: "settings.toolWindowStripes", description: "settings.toolWindowStripesDescription" }),
-  onOff("workbenchTabs", { section: "appearance", block: "text", label: "settings.workbenchTabs", description: "settings.workbenchTabsDescription" }),
+  onOff("detailsOpen", { section: "conversation", topic: "details", block: "details", impact: "details", label: "details.detailsOpen" }),
+  onOff("detailIdentity", { section: "conversation", topic: "details", block: "details", impact: "details", label: "details.detailIdentity" }),
+  onOff("detailModelId", { section: "conversation", topic: "details", block: "details", impact: "details", label: "details.detailModelId" }),
+  onOff("detailFullPath", { section: "conversation", topic: "details", block: "details", impact: "details", label: "details.detailFullPath" }),
+  onOff("detailMeter", { section: "conversation", topic: "details", block: "details", impact: "details", label: "details.detailMeter" }),
+  onOff("detailTokens", { section: "conversation", topic: "details", block: "details", impact: "details", label: "details.detailTokens" }),
+  onOff("detailStopped", { section: "conversation", topic: "details", block: "details", impact: "details", label: "details.detailStopped" }),
+  onOff("detailActiveFirst", { section: "conversation", topic: "details", block: "details", impact: "details", label: "details.detailActiveFirst" }),
+  onOff("detailExpand", { section: "conversation", topic: "details", block: "details", impact: "details", label: "details.detailExpand" }),
+  onOff("detailRemember", { section: "conversation", topic: "details", block: "details", impact: "details", label: "details.detailRemember" }),
+  onOff("detailMotion", { section: "conversation", topic: "details", block: "details", impact: "details", label: "details.detailMotion" }),
+
   choice("commandResults", COMMAND_RESULTS, (v, t) => v === "off" ? t("settings.commandResults.off") : t("settings.commandResults.chars", { value: count(Number(v)) }), {
-    section: "terminal", block: "terminal", label: "settings.commandResults", description: "settings.commandResultsDescription",
+    section: "tools", topic: "terminal", block: "terminal", impact: "terminal", label: "settings.commandResults", description: "settings.commandResultsDescription",
   }),
   choice("commandResultsWhen", COMMAND_RESULTS_WHEN, (v, t) => t(`settings.commandResultsWhen.${v}`), {
-    section: "terminal", block: "terminal", label: "settings.commandResultsWhen", description: "settings.commandResultsWhenDescription",
+    section: "tools", topic: "terminal", block: "terminal", impact: "terminal", label: "settings.commandResultsWhen", description: "settings.commandResultsWhenDescription",
   }),
-  onOff("terminalFullBleed", { section: "terminal", block: "terminal", label: "settings.terminalFullBleed", description: "settings.terminalFullBleedDescription" }),
-  onOff("terminalGpu", { section: "terminal", block: "terminal", label: "settings.terminalGpu", description: "settings.terminalGpuDescription" }),
-  onOff("serviceLogColors", { section: "services", block: "services", label: "settings.serviceLogColors", description: "settings.serviceLogColorsDescription" }),
-  onOff("serviceLogCompact", { section: "services", block: "services", label: "settings.serviceLogCompact", description: "settings.serviceLogCompactDescription" }),
-  onOff("serviceUsage", { section: "services", block: "services", label: "settings.serviceUsage", description: "settings.serviceUsageDescription" }),
+  onOff("terminalFullBleed", { section: "tools", topic: "terminal", block: "terminal", impact: "terminal", label: "settings.terminalFullBleed", description: "settings.terminalFullBleedDescription" }),
+  onOff("terminalGpu", { section: "tools", topic: "terminal", block: "terminal", impact: "terminal", label: "settings.terminalGpu", description: "settings.terminalGpuDescription" }),
+
+  onOff("serviceLogColors", { section: "tools", topic: "services", block: "services", label: "settings.serviceLogColors", description: "settings.serviceLogColorsDescription" }),
+  onOff("serviceLogCompact", { section: "tools", topic: "services", block: "services", label: "settings.serviceLogCompact", description: "settings.serviceLogCompactDescription" }),
+  onOff("serviceUsage", { section: "tools", topic: "services", block: "services", label: "settings.serviceUsage", description: "settings.serviceUsageDescription" }),
 
   choice("sidebarDensity", DENSITIES, (v, t) => t(`settings.${v}`), {
-    section: "sidebar", block: "sidebar", label: "settings.sidebarDensity",
+    section: "appearance", topic: "sidebar", block: "sidebar", impact: "sidebar", label: "settings.sidebarDensity",
   }),
   choice("sidebarTitleLines", ["1", "2"], (v, t) => t(`settings.sidebarTitleLines.${v}`), {
-    section: "sidebar", block: "sidebar", label: "settings.sidebarTitleLines",
+    section: "appearance", topic: "sidebar", block: "sidebar", impact: "sidebar", label: "settings.sidebarTitleLines",
   }),
   choice("sidebarDates", ["relative", "full", "hidden"], (v, t) => t(`settings.sidebarDates.${v}`), {
-    section: "sidebar", block: "sidebar", label: "settings.sidebarDates",
+    section: "appearance", topic: "sidebar", block: "sidebar", impact: "sidebar", label: "settings.sidebarDates",
   }),
-  onOff("sidebarFolders", { section: "sidebar", block: "sidebar", label: "settings.sidebarFolders", description: "settings.sidebarFoldersDescription" }),
-  onOff("sidebarGit", { section: "sidebar", block: "sidebar", label: "settings.sidebarGit" }),
-  onOff("sidebarFilters", { section: "sidebar", block: "sidebar", label: "settings.sidebarFilters" }),
+  onOff("sidebarFolders", { section: "appearance", topic: "sidebar", block: "sidebar", impact: "sidebar", label: "settings.sidebarFolders", description: "settings.sidebarFoldersDescription" }),
+  onOff("sidebarGit", { section: "appearance", topic: "sidebar", block: "sidebar", impact: "sidebar", label: "settings.sidebarGit" }),
+  onOff("sidebarFilters", { section: "appearance", topic: "sidebar", block: "sidebar", impact: "sidebar", label: "settings.sidebarFilters" }),
   choice("activityIndicator", ACTIVITY_INDICATORS, (v, t) => t(v === "count" ? "settings.activityCount" : "settings.activityDot"), {
-    section: "sidebar", block: "sidebar", label: "settings.activityIndicator", description: "settings.activityIndicatorDescription",
+    section: "appearance", topic: "sidebar", block: "sidebar", impact: "sidebar", label: "settings.activityIndicator", description: "settings.activityIndicatorDescription",
   }),
   choice("sessionMaxAge", SESSION_AGES, (v, t) => (v === "0" ? t("settings.sessionMaxAge.all") : t("settings.sessionMaxAge.days", { count: Number(v) })), {
-    section: "sidebar", block: "sidebar", label: "settings.sessionMaxAge", description: "settings.sessionMaxAgeDescription",
+    section: "appearance", topic: "sidebar", block: "sidebar", impact: "sidebar", label: "settings.sessionMaxAge", description: "settings.sessionMaxAgeDescription",
   }),
   choice("sessionDetails", SESSION_DETAILS, (v, t) => t(`settings.sessionDetails.${v}`), {
-    section: "sidebar", block: "sidebar", label: "settings.sessionDetails", description: "settings.sessionDetailsDescription",
+    section: "appearance", topic: "sidebar", block: "sidebar", impact: "sidebar", label: "settings.sessionDetails", description: "settings.sessionDetailsDescription",
   }),
-  onOff("showTaskSessions", { section: "sidebar", block: "sidebar", label: "settings.showTaskSessions", description: "settings.showTaskSessionsDescription" }),
-  onOff("sidebarBacklog", { section: "sidebar", block: "sidebar", label: "settings.sidebarBacklog", description: "settings.sidebarBacklogDescription" }),
+  onOff("showTaskSessions", { section: "appearance", topic: "sidebar", block: "sidebar", impact: "sidebar", label: "settings.showTaskSessions", description: "settings.showTaskSessionsDescription" }),
+  onOff("sidebarBacklog", { section: "appearance", topic: "sidebar", block: "sidebar", impact: "sidebar", label: "settings.sidebarBacklog", description: "settings.sidebarBacklogDescription" }),
   onOff("sidebarBacklogAccepted", {
-    section: "sidebar", block: "sidebar", label: "settings.sidebarBacklogAccepted", description: "settings.sidebarBacklogAcceptedDescription",
+    section: "appearance", topic: "sidebar", block: "sidebar", impact: "sidebar", label: "settings.sidebarBacklogAccepted", description: "settings.sidebarBacklogAcceptedDescription",
     disabledWhen: (s) => !s.sidebarBacklog,
   }),
-  onOff("sidebarJobs", { section: "sidebar", block: "sidebar", label: "settings.sidebarJobs", description: "settings.sidebarJobsDescription" }),
+  onOff("sidebarJobs", { section: "appearance", topic: "sidebar", block: "sidebar", impact: "sidebar", label: "settings.sidebarJobs", description: "settings.sidebarJobsDescription" }),
   choice("sessionActivity", SESSION_ACTIVITY, (v, t) => t(`settings.sessionActivity.${v}`), {
-    section: "sidebar", block: "sidebar", label: "settings.sessionActivity", description: "settings.sessionActivityDescription",
+    section: "appearance", topic: "sidebar", block: "sidebar", impact: "sidebar", label: "settings.sessionActivity", description: "settings.sessionActivityDescription",
   }),
 
-  onOff("keyboardShortcuts", { section: "shortcuts", block: "keys", label: "settings.keyboardShortcuts", description: "settings.keyboardShortcutsDescription" }),
-  { id: "keymap", kind: "custom", keys: ["keymap"], layout: "stacked", section: "shortcuts", label: "settings.keymap" },
+  onOff("keyboardShortcuts", { section: "general", topic: "shortcuts", block: "keys", label: "settings.keyboardShortcuts", description: "settings.keyboardShortcutsDescription" }),
+  { id: "keymap", kind: "custom", keys: ["keymap"], layout: "stacked", section: "general", topic: "shortcuts", block: "keys", label: "settings.keymap" },
 
-  onOff("notifications", { section: "notifications", block: "tasks", label: "settings.notifications", description: "settings.notificationsDescription" }),
+  onOff("notifications", { section: "general", topic: "notifications", block: "tasks", label: "settings.notifications", description: "settings.notificationsDescription" }),
   {
     id: "notifyEvents", kind: "custom", keys: ["notifyCompleted", "notifyFailed", "notifyCancelled", "notifyReview", "notifyApproval"], layout: "stacked",
-    section: "notifications", block: "tasks", label: "settings.notifyEvents", disabledWhen: notificationsOff,
+    section: "general", topic: "notifications", block: "tasks", label: "settings.notifyEvents", disabledWhen: notificationsOff,
   },
-  onOff("notifySubtasks", { section: "notifications", block: "tasks", label: "settings.notifySubtasks", disabledWhen: notificationsOff }),
+  onOff("notifySubtasks", { section: "general", topic: "notifications", block: "tasks", label: "settings.notifySubtasks", disabledWhen: notificationsOff }),
   onOff("notifyJobs", {
-    section: "notifications", block: "tasks", label: "settings.notifyJobs", description: "settings.notifyJobsDescription", disabledWhen: notificationsOff,
+    section: "general", topic: "notifications", block: "tasks", label: "settings.notifyJobs", description: "settings.notifyJobsDescription", disabledWhen: notificationsOff,
   }),
   onOff("notifyWorkItems", {
-    section: "notifications", block: "tasks", label: "settings.notifyWorkItems", description: "settings.notifyWorkItemsDescription", disabledWhen: notificationsOff,
+    section: "general", topic: "notifications", block: "tasks", label: "settings.notifyWorkItems", description: "settings.notifyWorkItemsDescription", disabledWhen: notificationsOff,
   }),
   choice("notifyChannel", NOTIFY_CHANNELS, (v, t) => t(`settings.notifyChannel.${v}`), {
-    section: "notifications", block: "tasks", label: "settings.notifyChannel", description: "settings.notifyChannelDescription",
+    section: "general", topic: "notifications", block: "tasks", label: "settings.notifyChannel", description: "settings.notifyChannelDescription",
   }),
-  onOff("notifySound", { section: "notifications", block: "tasks", label: "settings.notifySound", disabledWhen: notificationsOff }),
+  onOff("notifySound", { section: "general", topic: "notifications", block: "tasks", label: "settings.notifySound", disabledWhen: notificationsOff }),
   {
     id: "costAlert", kind: "custom", keys: ["costAlertUsd"], layout: "inline",
-    section: "notifications", block: "tasks", label: "settings.costAlert", description: "settings.costAlertDescription", disabledWhen: notificationsOff,
+    section: "general", topic: "notifications", block: "tasks", label: "settings.costAlert", description: "settings.costAlertDescription", disabledWhen: notificationsOff,
   },
   {
     id: "notifyPermission", kind: "custom", keys: [], layout: "inline",
-    section: "notifications", block: "tasks", label: "settings.notifyPermission", description: "settings.notifyPermissionDescription",
+    section: "general", topic: "notifications", block: "tasks", label: "settings.notifyPermission", description: "settings.notifyPermissionDescription",
     disabledWhen: notificationsOff,
   },
   {
     id: "dnd", kind: "custom", keys: [], layout: "inline",
-    section: "notifications", block: "tasks", label: "dnd.label", description: "dnd.description",
+    section: "general", topic: "notifications", block: "tasks", label: "dnd.label", description: "dnd.description",
   },
   {
     id: "notifyTest", kind: "custom", keys: [], layout: "inline",
-    section: "notifications", block: "tasks", label: "settings.notifyTestRow", description: "settings.notifyTestDescription",
+    section: "general", topic: "notifications", block: "tasks", label: "settings.notifyTestRow", description: "settings.notifyTestDescription",
   },
   choice("summaryTime", SUMMARY_TIMES, (v, t) => (v === "off" ? t("settings.notificationsOff") : v), {
-    section: "notifications", block: "summary", label: "settings.summaryTime", description: "settings.summaryTimeDescription", disabledWhen: notificationsOff,
+    section: "general", topic: "notifications", block: "summary", label: "settings.summaryTime", description: "settings.summaryTimeDescription", disabledWhen: notificationsOff,
   }, "select"),
 
   {
@@ -324,126 +349,138 @@ export const SETTINGS: readonly SettingDef[] = [
     get: (s) => s.agent,
     set: (v) => (isAgentKind(v) ? { agent: v as AgentKind } : null),
   },
-  choice("autonomy", AUTONOMIES, (v, t) => t(`delegate.autonomy.${v}`), {
-    section: "autonomy", label: "settings.defaultAutonomy", description: "settings.autonomyDescription",
-  }),
   {
     id: "defaultModels", kind: "custom", keys: ["defaultModels"], layout: "stacked",
-    section: "models", label: "settings.defaultModels", description: "settings.defaultModelsHint",
+    section: "models", agent: "each", label: "settings.defaultModels", description: "settings.defaultModelsHint",
   },
-  { id: "modelLevels", kind: "panel", manualSave: true, section: "models", label: "levels.title", description: "levels.description" },
-  { id: "compaction", kind: "panel", section: "models", label: "compaction.title", description: "compaction.description" },
-  { id: "codeMode", kind: "panel", section: "models", label: "codeMode.title", description: "codeMode.description" },
-  { id: "blockedModels", kind: "panel", section: "models", label: "blockedModels.title", description: "blockedModels.description" },
+  { id: "modelLevels", kind: "panel", section: "models", label: "levels.title", description: "levels.description" },
+  { id: "compaction", kind: "panel", section: "models", agent: "each", label: "compaction.title", description: "compaction.description" },
+  { id: "codeMode", kind: "panel", section: "models", agent: "claude_code", label: "codeMode.title", description: "codeMode.description" },
+  { id: "blockedModels", kind: "panel", section: "models", agent: "each", label: "blockedModels.title", description: "blockedModels.description" },
+
+  choice("autonomy", AUTONOMIES, (v, t) => t(`delegate.autonomy.${v}`), {
+    section: "work", topic: "delegate", block: "delegate", label: "settings.defaultAutonomy", description: "settings.autonomyDescription",
+  }),
+  choice("delegateMode", DELEGATE_MODE_DEFAULTS, (v, t) => t(v === "none" ? "settings.delegateModeNone" : `delegate.mode.${v}`), {
+    section: "work", topic: "delegate", block: "delegate", label: "settings.delegateMode", description: "settings.delegateModeDescription",
+  }, "select"),
+  onOff("delegateIsolated", { section: "work", topic: "delegate", block: "delegate", label: "settings.delegateIsolated", description: "settings.delegateIsolatedDescription" }),
+  choice("taskTimeout", TASK_TIMEOUTS, minutes, {
+    section: "work", topic: "delegate", block: "delegate", label: "settings.taskTimeout", description: "settings.taskTimeoutDescription",
+  }, "select"),
+  onOff("delegateOptionsOpen", { section: "work", topic: "delegate", block: "delegate", label: "settings.delegateOptionsOpen", description: "settings.delegateOptionsOpenDescription" }),
+  onOff("warnDuplicatePrompt", { section: "work", topic: "delegate", block: "delegate", label: "settings.warnDuplicatePrompt", description: "settings.warnDuplicatePromptDescription" }),
+  onOff("embeddedDaemonHint", { section: "work", topic: "delegate", block: "delegate", label: "settings.embeddedDaemonHint", description: "settings.embeddedDaemonHintDescription" }),
+
+  onOff("boardTreeCost", { section: "work", topic: "planning", block: "board", impact: "board", label: "settings.boardTreeCost", description: "settings.boardTreeCostDescription" }),
+  onOff("boardSubtasks", { section: "work", topic: "planning", block: "board", impact: "board", label: "settings.boardSubtasks", description: "settings.boardSubtasksDescription" }),
+  onOff("boardSprint", { section: "work", topic: "planning", block: "board", impact: "board", label: "settings.boardSprint", description: "settings.boardSprintDescription" }),
   {
     id: "coordinatorPreset", kind: "custom", keys: ["coordinatorPreset"], layout: "inline",
-    section: "planning", block: "planning", label: "settings.coordinatorPreset", description: "settings.coordinatorPresetDescription",
+    section: "work", topic: "planning", block: "planning", impact: "board", label: "settings.coordinatorPreset", description: "settings.coordinatorPresetDescription",
   },
-  choice("delegateMode", DELEGATE_MODE_DEFAULTS, (v, t) => t(v === "none" ? "settings.delegateModeNone" : `delegate.mode.${v}`), {
-    section: "tasks", block: "delegate", label: "settings.delegateMode", description: "settings.delegateModeDescription",
-  }, "select"),
-  { id: "assistantLevel", kind: "panel", section: "autonomy", label: "assistant.settings.title", description: "assistant.settings.description" },
-  onOff("delegateIsolated", { section: "autonomy", label: "settings.delegateIsolated", description: "settings.delegateIsolatedDescription" }),
-  onOff("delegateOptionsOpen", { section: "tasks", block: "delegate", label: "settings.delegateOptionsOpen", description: "settings.delegateOptionsOpenDescription" }),
-  choice("taskTimeout", TASK_TIMEOUTS, minutes, {
-    section: "autonomy", label: "settings.taskTimeout", description: "settings.taskTimeoutDescription",
-  }, "select"),
-  onOff("warnDuplicatePrompt", { section: "tasks", block: "delegate", label: "settings.warnDuplicatePrompt", description: "settings.warnDuplicatePromptDescription" }),
-  onOff("embeddedDaemonHint", { section: "tasks", block: "delegate", label: "settings.embeddedDaemonHint", description: "settings.embeddedDaemonHintDescription" }),
-  choice("startupSeconds", STARTUP_SECONDS, (v, t) => v === "0" ? t("settings.stallOff") : `${v} s`, {
-    section: "monitoring", block: "monitoring", label: "settings.startupSeconds", description: "settings.startupDescription",
-  }, "select"),
-  choice("stallMinutes", STALL_MINUTES, (v, t) => (v === "0" ? t("settings.stallOff") : minutes(v, t)), {
-    section: "monitoring", block: "monitoring", label: "settings.stallMinutes", description: "settings.stallMinutesDescription",
-  }, "select"),
-  choice("liveCardLines", LIVE_CARD_LINES, (v, t) => t("settings.liveCardLinesValue", { count: Number(v) }), {
-    section: "monitoring", block: "monitoring", label: "settings.liveCardLines", description: "settings.liveCardLinesDescription",
-  }),
-  onOff("liveJobs", { section: "monitoring", block: "monitoring", label: "settings.liveJobs", description: "settings.liveJobsDescription" }),
-  choice("liveSessionMinutes", LIVE_SESSION_MINUTES, minutes, {
-    section: "monitoring", block: "monitoring", label: "settings.liveSessionMinutes", description: "settings.liveSessionMinutesDescription",
-  }, "select"),
   choice("workTrail", WORK_TRAILS, (v, t) => t(`settings.workTrail.${v}`), {
-    section: "planning", block: "planning", label: "settings.workTrail", description: "settings.workTrailDescription",
+    section: "work", topic: "planning", block: "planning", impact: "conversation", label: "settings.workTrail", description: "settings.workTrailDescription",
   }),
   choice("commentOnClose", COMMENT_ON_CLOSE, (v, t) => t(`settings.commentOnClose.${v}`), {
-    section: "planning", block: "planning", label: "settings.commentOnClose", description: "settings.commentOnCloseDescription",
+    section: "work", topic: "planning", block: "planning", impact: "board", label: "settings.commentOnClose", description: "settings.commentOnCloseDescription",
   }),
-  onOff("taskItemTitle", { section: "planning", block: "planning", label: "settings.taskItemTitle", description: "settings.taskItemTitleDescription" }),
-  onOff("workOnCards", { section: "planning", block: "planning", label: "settings.workOnCards", description: "settings.workOnCardsDescription" }),
-  onOff("workInPalette", { section: "planning", block: "planning", label: "settings.workInPalette", description: "settings.workInPaletteDescription" }),
-  onOff("workInUsage", { section: "planning", block: "planning", label: "settings.workInUsage", description: "settings.workInUsageDescription" }),
-  choice("limitWarnPercent", LIMIT_WARN_PERCENTS, (v, t) => (v === "0" ? t("settings.limitWarnOff") : t("settings.limitWarnPercent", { percent: v })), {
-    section: "monitoring", block: "monitoring", label: "settings.limitWarn", description: "settings.limitWarnDescription",
+  onOff("taskItemTitle", { section: "work", topic: "planning", block: "planning", impact: "board", label: "settings.taskItemTitle", description: "settings.taskItemTitleDescription" }),
+  onOff("workOnCards", { section: "work", topic: "planning", block: "planning", impact: "board", label: "settings.workOnCards", description: "settings.workOnCardsDescription" }),
+  onOff("workInPalette", { section: "work", topic: "planning", block: "planning", impact: "header", label: "settings.workInPalette", description: "settings.workInPaletteDescription" }),
+  onOff("workInUsage", { section: "work", topic: "planning", block: "planning", impact: "header", label: "settings.workInUsage", description: "settings.workInUsageDescription" }),
+  { id: "labelRules", kind: "panel", manualSave: true, section: "work", topic: "planning", label: "labelRules.title", description: "labelRules.description" },
+
+  choice("startupSeconds", STARTUP_SECONDS, (v, t) => v === "0" ? t("settings.stallOff") : `${v} s`, {
+    section: "work", topic: "monitoring", block: "monitoring", label: "settings.startupSeconds", description: "settings.startupDescription",
   }, "select"),
-  choice("messageDuringTurn", MESSAGES_DURING_TURN, (v, t) => t(`settings.messageDuringTurn.${v}`), {
-    section: "conversation", block: "conversation", label: "settings.messageDuringTurn", description: "settings.messageDuringTurnDescription",
+  choice("stallMinutes", STALL_MINUTES, (v, t) => (v === "0" ? t("settings.stallOff") : minutes(v, t)), {
+    section: "work", topic: "monitoring", block: "monitoring", label: "settings.stallMinutes", description: "settings.stallMinutesDescription",
+  }, "select"),
+  choice("liveCardLines", LIVE_CARD_LINES, (v, t) => t("settings.liveCardLinesValue", { count: Number(v) }), {
+    section: "work", topic: "monitoring", block: "monitoring", label: "settings.liveCardLines", description: "settings.liveCardLinesDescription",
   }),
-  { id: "agentPanels", kind: "panel", section: "conversation", label: "agentPanels.title", description: "agentPanels.description" },
+  onOff("liveJobs", { section: "work", topic: "monitoring", block: "monitoring", label: "settings.liveJobs", description: "settings.liveJobsDescription" }),
+  choice("liveSessionMinutes", LIVE_SESSION_MINUTES, minutes, {
+    section: "work", topic: "monitoring", block: "monitoring", label: "settings.liveSessionMinutes", description: "settings.liveSessionMinutesDescription",
+  }, "select"),
+  choice("limitWarnPercent", LIMIT_WARN_PERCENTS, (v, t) => (v === "0" ? t("settings.limitWarnOff") : t("settings.limitWarnPercent", { percent: v })), {
+    section: "work", topic: "monitoring", block: "monitoring", label: "settings.limitWarn", description: "settings.limitWarnDescription",
+  }, "select"),
+  choice("commsPendingDays", COMMS_PENDING_DAYS, (v, t) => t("settings.commsPendingDaysValue", { count: Number(v) }), {
+    section: "work", topic: "monitoring", block: "comms", label: "settings.commsPendingDays", description: "settings.commsPendingDaysDescription",
+  }),
+  onOff("commsShowInferred", { section: "work", topic: "monitoring", block: "comms", label: "settings.commsShowInferred", description: "settings.commsShowInferredDescription" }),
+
+  { id: "bots", kind: "panel", section: "work", topic: "bots", label: "botLinks.settings.title", description: "botLinks.settings.description" },
+
+  choice("messageDuringTurn", MESSAGES_DURING_TURN, (v, t) => t(`settings.messageDuringTurn.${v}`), {
+    section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.messageDuringTurn", description: "settings.messageDuringTurnDescription",
+  }),
+  { id: "agentPanels", kind: "panel", section: "conversation", topic: "messages", impact: "conversation", label: "agentPanels.title", description: "agentPanels.description" },
   choice("toolGroups", TOOL_GROUPS, (v, t) => t(`settings.toolGroups.${v}`), {
-    section: "conversation", block: "conversation", label: "settings.toolGroups", description: "settings.toolGroupsDescription",
+    section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.toolGroups", description: "settings.toolGroupsDescription",
   }),
   choice("toolImages", TOOL_IMAGES, (v, t) => t(`settings.toolImages.${v}`), {
-    section: "conversation", block: "conversation", label: "settings.toolImages", description: "settings.toolImagesDescription",
+    section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.toolImages", description: "settings.toolImagesDescription",
   }),
   choice("toolImageSize", TOOL_IMAGE_SIZES, (v, t) => t(`settings.toolImageSize.${v}`), {
-    section: "conversation", block: "conversation", label: "settings.toolImageSize", description: "settings.toolImageSizeDescription",
+    section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.toolImageSize", description: "settings.toolImageSizeDescription",
   }),
   choice("toolDiffs", TOOL_DIFFS, (v, t) => t(`settings.toolDiffs.${v}`), {
-    section: "conversation", block: "conversation", label: "settings.toolDiffs", description: "settings.toolDiffsDescription",
+    section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.toolDiffs", description: "settings.toolDiffsDescription",
   }),
   choice("conversationIndex", CONVERSATION_INDEX, (v, t) => t(`settings.conversationIndex.${v}`), {
-    section: "conversation", block: "conversation", label: "settings.conversationIndex", description: "settings.conversationIndexDescription",
+    section: "conversation", topic: "messages", block: "conversation", impact: "convIndex", label: "settings.conversationIndex", description: "settings.conversationIndexDescription",
   }),
-  onOff("planOpen", { section: "conversation", block: "conversation", label: "settings.planOpen", description: "settings.planOpenDescription" }),
-  onOff("commandOutput", { section: "conversation", block: "conversation", label: "settings.commandOutput", description: "settings.commandOutputDescription" }),
-  onOff("newMessagesLine", { section: "conversation", block: "conversation", label: "settings.newMessagesLine", description: "settings.newMessagesLineDescription" }),
-  onOff("quoteSelection", { section: "conversation", block: "conversation", label: "settings.quoteSelection", description: "settings.quoteSelectionDescription" }),
+  onOff("planOpen", { section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.planOpen", description: "settings.planOpenDescription" }),
+  onOff("commandOutput", { section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.commandOutput", description: "settings.commandOutputDescription" }),
+  onOff("newMessagesLine", { section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.newMessagesLine", description: "settings.newMessagesLineDescription" }),
+  onOff("quoteSelection", { section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.quoteSelection", description: "settings.quoteSelectionDescription" }),
   choice("mcpApps", MCP_APPS, (v, t) => t(`settings.mcpApps.${v}`), {
-    section: "conversation", block: "conversation", label: "settings.mcpApps", description: "settings.mcpAppsDescription",
-  }),
-  onOff("nativeBrowser", { section: "conversation", block: "conversation", label: "settings.nativeBrowser", description: "settings.nativeBrowserDescription" }),
-  onOff("browserFollow", { section: "conversation", block: "conversation", label: "settings.browserFollow", description: "settings.browserFollowDescription" }),
-  onOff("browserPresence", { section: "conversation", block: "conversation", label: "settings.browserPresence", description: "settings.browserPresenceDescription" }),
-  choice("browserSearch", BROWSER_SEARCHES, (v) => SEARCH_LABEL[v], {
-    section: "conversation", block: "conversation", label: "settings.browserSearch", description: "settings.browserSearchDescription",
+    section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.mcpApps", description: "settings.mcpAppsDescription",
   }),
   {
     // A largura vem do arrasto da borda do painel: restaurar volta as duas.
-    id: "subtaskOpen", kind: "choice", keys: ["subtaskOpen", "subtaskWidth"], section: "conversation", block: "conversation",
+    id: "subtaskOpen", kind: "choice", keys: ["subtaskOpen", "subtaskWidth"], section: "conversation", topic: "messages", block: "conversation", impact: "subtask",
     label: "settings.subtaskOpen", description: "settings.subtaskOpenDescription",
     options: (t) => SUBTASK_OPENS.map((v) => [v, t(`settings.subtaskOpen.${v}`)]),
     get: (s) => s.subtaskOpen,
     set: (v) => (v === "beside" || v === "full" ? { subtaskOpen: v } : null),
   },
   choice("transcriptLevel", TRANSCRIPT_LEVELS, (v, t) => t(`transcript.level.${v}`), {
-    section: "conversation", block: "conversation", label: "settings.transcriptLevel", description: "settings.transcriptLevelDescription",
+    section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.transcriptLevel", description: "settings.transcriptLevelDescription",
   }),
+
   {
-    id: "openFiles", kind: "choice", keys: ["openFiles"], section: "editor", block: "editor",
+    id: "openFiles", kind: "choice", keys: ["openFiles"], section: "tools", topic: "editor", block: "editor", impact: "editor",
     label: "settings.openFiles", description: "settings.openFilesDescription",
     options: (t) => [["open", t("settings.openFilesOpen")], ["closed", t("settings.openFilesClosed")]],
     get: (s) => (s.openFiles ? "open" : "closed"),
     set: (v) => (v === "open" || v === "closed" ? { openFiles: v === "open" } : null),
   },
   choice("editorSplit", EDITOR_SPLITS, (v, t) => t(v === "vertical" ? "settings.editorSplitVertical" : "settings.editorSplitHorizontal"), {
-    section: "editor", block: "editor", label: "settings.editorSplit", description: "settings.editorSplitDescription",
+    section: "tools", topic: "editor", block: "editor", impact: "editor", label: "settings.editorSplit", description: "settings.editorSplitDescription",
   }),
-  choice("commsPendingDays", COMMS_PENDING_DAYS, (v, t) => t("settings.commsPendingDaysValue", { count: Number(v) }), {
-    section: "comms", block: "comms", label: "settings.commsPendingDays", description: "settings.commsPendingDaysDescription",
+  onOff("nativeBrowser", { section: "tools", topic: "browser", block: "browser", label: "settings.nativeBrowser", description: "settings.nativeBrowserDescription" }),
+  onOff("browserFollow", { section: "tools", topic: "browser", block: "browser", label: "settings.browserFollow", description: "settings.browserFollowDescription" }),
+  onOff("browserPresence", { section: "tools", topic: "browser", block: "browser", label: "settings.browserPresence", description: "settings.browserPresenceDescription" }),
+  choice("browserSearch", BROWSER_SEARCHES, (v) => SEARCH_LABEL[v], {
+    section: "tools", topic: "browser", block: "browser", label: "settings.browserSearch", description: "settings.browserSearchDescription",
   }),
-  onOff("commsShowInferred", { section: "comms", block: "comms", label: "settings.commsShowInferred", description: "settings.commsShowInferredDescription" }),
-  { id: "labelRules", kind: "panel", manualSave: true, section: "planning", label: "labelRules.title", description: "labelRules.description" },
 
-  { id: "claudeAccounts", kind: "panel", section: "accounts", label: "claudeAccounts.title", description: "claudeAccounts.description" },
+  { id: "claudeAccounts", kind: "panel", section: "models", agent: "claude_code", label: "claudeAccounts.title", description: "claudeAccounts.description" },
   {
     id: "claudeAccount", kind: "custom", keys: ["claudeAccount"], layout: "inline",
-    section: "accounts", block: "claudeDefault", label: "settings.claudeAccount", description: "settings.claudeAccountDescription",
+    section: "models", agent: "claude_code", label: "settings.claudeAccount", description: "settings.claudeAccountDescription",
   },
 
+  { id: "plugins", kind: "panel", section: "extensions", topic: "plugins", label: "plugins.title", description: "plugins.description" },
+  { id: "connections", kind: "panel", section: "extensions", topic: "connections", label: "connections.title", description: "connections.description" },
+  { id: "skills", kind: "panel", section: "extensions", topic: "skills", label: "skills.title", description: "skills.description" },
   {
     id: "repoStatusRefreshMinutes", kind: "choice", keys: ["repoStatusRefreshMinutes"], control: "select",
-    section: "integrations", block: "repos", label: "settings.repoStatusRefreshMinutes", description: "settings.repoStatusRefreshMinutesDescription",
+    section: "extensions", topic: "providers", block: "repos", label: "settings.repoStatusRefreshMinutes", description: "settings.repoStatusRefreshMinutesDescription",
     options: (t) => REPO_STATUS_REFRESH_MINUTES.map((m) => [String(m), timeoutLabel(m, t)] as const),
     get: (s) => String(s.repoStatusRefreshMinutes),
     set: (v) => {
@@ -451,36 +488,34 @@ export const SETTINGS: readonly SettingDef[] = [
       return value === undefined ? null : { repoStatusRefreshMinutes: value };
     },
   },
-  { id: "bots", kind: "panel", section: "bots", label: "botLinks.settings.title", description: "botLinks.settings.description" },
-  { id: "connections", kind: "panel", section: "connections", label: "connections.title", description: "connections.description" },
-  { id: "vault", kind: "panel", section: "vault", label: "vault.title", description: "vault.description" },
-  { id: "skills", kind: "panel", section: "skills", label: "skills.title", description: "skills.description" },
-  { id: "integrations", kind: "panel", manualSave: true, section: "integrations", label: "settings.tab.integrations", description: "integrations.description" },
+  { id: "integrations", kind: "panel", manualSave: true, section: "extensions", topic: "providers", label: "settings.tab.integrations", description: "integrations.description" },
   onOff("workItemShortTitles", {
-    section: "integrations", block: "workItems", label: "settings.workItemShortTitles", description: "settings.workItemShortTitlesDescription",
+    section: "extensions", topic: "providers", block: "workItems", label: "settings.workItemShortTitles", description: "settings.workItemShortTitlesDescription",
   }),
   {
     id: "workItemBlockedTags", kind: "custom", keys: ["workItemBlockedTags"], layout: "inline",
-    section: "integrations", block: "workItems", label: "settings.workItemBlockedTags", description: "settings.workItemBlockedTagsDescription",
+    section: "extensions", topic: "providers", block: "workItems", label: "settings.workItemBlockedTags", description: "settings.workItemBlockedTagsDescription",
   },
   onOff("showModelBenchmarks", {
-    section: "benchmarks", block: "benchmarks", label: "settings.showModelBenchmarks", description: "settings.showModelBenchmarksDescription",
+    section: "extensions", topic: "benchmarks", block: "benchmarks", label: "settings.showModelBenchmarks", description: "settings.showModelBenchmarksDescription",
   }),
-  { id: "benchmarks", kind: "panel", section: "benchmarks", block: "benchmarks", label: "benchmarks.title", description: "benchmarks.description" },
+  { id: "benchmarks", kind: "panel", section: "extensions", topic: "benchmarks", block: "benchmarks", label: "benchmarks.title", description: "benchmarks.description" },
 
-  { id: "apiTokens", kind: "panel", section: "tokens", label: "apiTokens.title", description: "apiTokens.description" },
+  { id: "vault", kind: "panel", section: "security", topic: "vault", label: "vault.title", description: "vault.description" },
+  { id: "apiTokens", kind: "panel", section: "security", topic: "tokens", label: "apiTokens.title", description: "apiTokens.description" },
+  { id: "assistantLevel", kind: "panel", section: "security", topic: "assistant", label: "assistant.settings.title", description: "assistant.settings.description" },
 
-  { id: "plugins", kind: "panel", section: "plugins", label: "plugins.title", description: "plugins.description" },
-
-  { id: "maintenance", kind: "panel", section: "maintenance", label: "settings.tab.maintenance", description: "maintenance.description" },
-
-  onOff("updateCheck", { section: "system", block: "updates", label: "settings.updateCheck", description: "settings.updateCheckDescription" }),
-  onOff("updateNews", { section: "system", block: "updates", label: "settings.updateNews", description: "settings.updateNewsDescription" }),
-  { id: "updateChannel", kind: "custom", keys: [], layout: "inline", section: "system", block: "updates", label: "settings.updateChannel", description: "settings.updateChannelDescription" },
-  { id: "updateNow", kind: "custom", keys: [], layout: "inline", section: "system", block: "updates", label: "settings.updateNow", description: "settings.updateNowDescription" },
-  { id: "resourceLimits", kind: "panel", manualSave: true, section: "system", label: "resourceLimits.title", description: "resourceLimits.description" },
-
-  { id: "system", kind: "panel", section: "system", label: "settings.tab.system", description: "settings.system.description" },
+  { id: "system", kind: "panel", section: "system", topic: "diagnostics", label: "settings.tab.system", description: "settings.system.description" },
+  onOff("updateCheck", { section: "system", topic: "updates", block: "updates", label: "settings.updateCheck", description: "settings.updateCheckDescription" }),
+  onOff("updateNews", { section: "system", topic: "updates", block: "updates", label: "settings.updateNews", description: "settings.updateNewsDescription" }),
+  { id: "updateChannel", kind: "custom", keys: [], layout: "inline", section: "system", topic: "updates", block: "updates", label: "settings.updateChannel", description: "settings.updateChannelDescription" },
+  { id: "updateNow", kind: "custom", keys: [], layout: "inline", section: "system", topic: "updates", block: "updates", label: "settings.updateNow", description: "settings.updateNowDescription" },
+  { id: "resourceLimits", kind: "panel", section: "system", topic: "limits", label: "resourceLimits.title", description: "resourceLimits.description" },
+  { id: "subtaskLimits", kind: "panel", section: "system", topic: "limits", label: "subtaskLimits.title", description: "subtaskLimits.description" },
+  choice("costDisplay", COST_DISPLAYS, (v, t) => t(`settings.costDisplay.${v}`), {
+    section: "system", topic: "maintenance", block: "cost", label: "settings.costDisplay", description: "settings.costDisplayDescription",
+  }),
+  { id: "maintenance", kind: "panel", section: "system", topic: "maintenance", label: "settings.tab.maintenance", description: "maintenance.description" },
 ];
 
 export function settingKeys(def: SettingDef): readonly (keyof UserSettings)[] {
@@ -505,6 +540,86 @@ export function findSetting(id: string): SettingDef | undefined {
   return SETTINGS.find((def) => def.id === id);
 }
 
+const AREA_TOPICS = new Map<SettingsSection, readonly SettingsTopic[]>(
+  SETTINGS_AREAS.map((area) => [area.id, area.topics]),
+);
+
+/** Os tópicos (subpáginas) de uma área; vazio em `models`, que usa páginas por CLI. */
+export function areaTopics(section: SettingsSection): readonly SettingsTopic[] {
+  return AREA_TOPICS.get(section) ?? [];
+}
+
+/** A visão padrão ao abrir uma área: o primeiro tópico, ou a própria área (`models`). */
+export function defaultAreaView(section: SettingsSection): string {
+  const first = areaTopics(section)[0];
+  return first ? `${section}/${first}` : section;
+}
+
+const LEGACY_TAB_VIEW: Record<string, string> = {
+  general: "general/general",
+  appearance: "appearance/theme",
+  sidebar: "appearance/sidebar",
+  details: "conversation/details",
+  shortcuts: "general/shortcuts",
+  notifications: "general/notifications",
+  models: "models",
+  autonomy: "work/delegate",
+  tasks: "work/delegate",
+  bots: "work/bots",
+  skills: "extensions/skills",
+  connections: "extensions/connections",
+  vault: "security/vault",
+  conversation: "conversation/messages",
+  editor: "tools/editor",
+  terminal: "tools/terminal",
+  services: "tools/services",
+  planning: "work/planning",
+  monitoring: "work/monitoring",
+  comms: "work/monitoring",
+  integrations: "extensions/providers",
+  benchmarks: "extensions/benchmarks",
+  plugins: "extensions/plugins",
+  cost: "system/maintenance",
+  tokens: "security/tokens",
+  maintenance: "system/maintenance",
+  system: "system/diagnostics",
+  work: "work/delegate",
+  tools: "tools/terminal",
+  extensions: "extensions/plugins",
+  security: "security/vault",
+};
+
+/** Converte um nome de aba (novo, legado ou `área/tópico`) na visão válida do diálogo. */
+export function resolveSettingsView(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value) return undefined;
+  if (value === "modified") return "modified";
+  const [head, tail] = value.split("/");
+  if (tail && SETTINGS_SECTIONS.includes(head as SettingsSection)) {
+    const section = head as SettingsSection;
+    if (section === "models" && isAgentKind(tail)) return agentView(tail);
+    if ((areaTopics(section) as readonly string[]).includes(tail)) return `${section}/${tail}`;
+    return defaultAreaView(section);
+  }
+  return LEGACY_TAB_VIEW[value];
+}
+
+/** Onde a configuração mora: o tópico da área, ou a página do agent (a do padrão, quando cada um tem a sua). */
+export function settingView(def: SettingDef, settings: UserSettings): string {
+  if (def.agent) return agentView(def.agent === "each" ? settings.agent : def.agent);
+  return def.topic ? `${def.section}/${def.topic}` : defaultAreaView(def.section);
+}
+
+/** Rótulo legível da localização de uma configuração (ex: "Aparência › Tipografia"). */
+export function settingLocation(def: SettingDef, t: TFunction): string {
+  const area = t(`settings.tab.${def.section}`);
+  if (def.agent) return def.agent === "each" ? area : `${area} › ${AGENT_LABEL[def.agent]}`;
+  if (def.topic) return `${area} › ${t(`settings.topic.${def.topic}`)}`;
+  return area;
+}
+
+/** A página de um agent, dentro da seção CLIs. */
+export const agentView = (agent: AgentKind) => `models/${agent}`;
+
 export function normalizeSearch(text: string): string {
   return text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 }
@@ -512,30 +627,40 @@ export function normalizeSearch(text: string): string {
 const aliases: Record<string, string> = {
   fonts: "letras tipografia fontes typography typeface fonts",
   motion: "animações animação transitions animations",
+  layout: "layout espaçamento animações rostos faces",
   faces: "avatar avatares avatars rostos",
-  theme: "cores colors colour claro escuro dark light",
+  cliFaces: "avatar avatares avatars rostos",
+  theme: "cores colors colour claro escuro dark light vidro glass",
   conversation: "chat conversa mensagens messages transcript",
-  tasks: "delegação delegar tarefas tasks delegation",
-  models: "cli agentes modelos models",
-  autonomy: "permissões segurança sandbox isolation limits",
+  messages: "chat conversa mensagens messages transcript ferramentas",
+  work: "trabalho delegação delegar tarefas tasks delegation planejamento monitoramento",
+  delegate: "autonomia permissões segurança sandbox isolation limits delegação delegar tarefas tasks delegation",
+  models: "cli agentes modelos models contas accounts",
   taskTimeout: "timeout prazo limite",
+  tools: "ferramentas terminal editor serviços navegador browser",
+  browser: "navegador browser web",
   connections: "mcp servidores servers",
+  security: "segurança cofre tokens assistente",
   vault: "chaveiro credenciais segredos senha secret keyring",
   shortcuts: "hotkeys keybindings teclado",
-  integrations: "github azure devops gh az gitlab jira issues webhook webhooks slack discord ntfy",
+  extensions: "extensões plugins conexões skills provedores integrações benchmarks",
+  providers: "integrações integrations github azure devops gh az gitlab jira issues webhook webhooks slack discord ntfy",
   benchmarks: "artificial analysis preços prices",
-  monitoring: "monitoramento monitoring",
+  monitoring: "monitoramento monitoring acompanhamento comunicação comms",
   notifications: "alertas avisos alerts",
+  diagnostics: "sistema system daemon ambiente environment diagnóstico",
+  maintenance: "uso custos cost manutenção maintenance limpeza",
   updateCheck: "atualizar atualização nova versão upgrade update release",
   updateNews: "changelog novidades notas versão release what's new",
   updateChannel: "canal channel beta estável stable release atualização teste preview",
   updateNow: "atualizar atualização nova versão upgrade update release",
-  resourceLimits: "travando lento engasgo ram processador desempenho performance cgroup slow memory",
+  resourceLimits: "travando lento engasgo ram processador desempenho performance cgroup slow memory limites limits",
+  subtaskLimits: "subtarefas esperas delegar fila limites limits subtasks watches",
 };
 
 /**
  * Cada palavra buscada precisa começar alguma palavra do rótulo, da descrição, das opções ou do nome da
- * seção. Por início de palavra, e não por trecho: "tema" não acha "Sistema".
+ * seção/tópico. Por início de palavra, e não por trecho: "tema" não acha "Sistema".
  */
 export function searchSettings(query: string, t: TFunction): SettingDef[] {
   const words = searchWords(query);
@@ -545,7 +670,9 @@ export function searchSettings(query: string, t: TFunction): SettingDef[] {
       t(def.label),
       def.description ? t(def.description) : "",
       t(`settings.tab.${def.section}`),
+      def.topic ? t(`settings.topic.${def.topic}`) : "",
       def.block ? t(`settings.block.${def.block}`) : "",
+      def.topic ? aliases[def.topic] ?? "" : "",
       def.block ? aliases[def.block] ?? "" : "",
       aliases[def.id] ?? "",
       aliases[def.section] ?? "",

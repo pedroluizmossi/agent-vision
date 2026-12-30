@@ -3,11 +3,13 @@ import i18n from "@/lib/i18n";
 import { CUSTOM_SETTINGS } from "@/components/settings/custom";
 import { SETTINGS_PANELS } from "@/components/settings/panels";
 import {
-  SECTION_GROUPS,
   SETTINGS,
+  SETTINGS_AREAS,
   SETTINGS_SECTIONS,
+  areaTopics,
   isModified,
   resetPatch,
+  resolveSettingsView,
   searchSettings,
 } from "@/lib/settings-registry";
 import { DEFAULT_SETTINGS, loadUserSettings } from "@/lib/user-settings";
@@ -20,17 +22,37 @@ test("toda configuração tem rótulo e descrição nos dois idiomas, id único 
       expect(i18n.exists(def.label, { lng }), `${def.id}: ${def.label} (${lng})`).toBe(true);
       if (def.description) expect(i18n.exists(def.description, { lng }), `${def.id}: ${def.description} (${lng})`).toBe(true);
       if (def.block) expect(i18n.exists(`settings.block.${def.block}`, { lng }), `bloco ${def.block} (${lng})`).toBe(true);
+      if (def.topic) expect(i18n.exists(`settings.topic.${def.topic}`, { lng }), `tópico ${def.topic} (${lng})`).toBe(true);
+      if (def.impact) {
+        expect(i18n.exists(`settings.impact.${def.impact}`, { lng }), `impacto ${def.impact} (${lng})`).toBe(true);
+        expect(i18n.exists(`settings.impactDesc.${def.impact}`, { lng }), `descrição de impacto ${def.impact} (${lng})`).toBe(true);
+      }
     }
     if (def.kind === "custom") expect(CUSTOM_SETTINGS[def.id], def.id).toBeDefined();
-    if (def.kind === "panel") expect(SETTINGS_PANELS[def.id], def.id).toBeDefined();
+    if (def.kind === "panel" && !def.agent) expect(SETTINGS_PANELS[def.id], def.id).toBeDefined();
+    const topics = areaTopics(def.section) as readonly string[];
+    if (topics.length > 0 && !def.agent) {
+      expect(def.topic && topics.includes(def.topic), `${def.id} sem tópico válido em ${def.section}`).toBe(true);
+    }
   }
 });
 
-test("os grupos da barra lateral cobrem cada seção uma vez, e toda seção tem conteúdo", () => {
-  expect(SECTION_GROUPS.flatMap((group) => group.sections).toSorted()).toEqual([...SETTINGS_SECTIONS].toSorted());
-  for (const section of SETTINGS_SECTIONS) {
-    expect(SETTINGS.some((def) => def.section === section), section).toBe(true);
+test("as áreas da barra lateral têm rótulo nos dois idiomas e todo tópico tem conteúdo", () => {
+  expect(SETTINGS_AREAS.map((area) => area.id)).toEqual(SETTINGS_SECTIONS);
+  for (const area of SETTINGS_AREAS) {
+    for (const lng of ["en", "pt-BR"]) {
+      expect(i18n.exists(`settings.tab.${area.id}`, { lng }), `área ${area.id} (${lng})`).toBe(true);
+    }
+    expect(SETTINGS.some((def) => def.section === area.id), area.id).toBe(true);
+    for (const topic of area.topics) {
+      expect(SETTINGS.some((def) => def.section === area.id && def.topic === topic), `${area.id}/${topic}`).toBe(true);
+    }
   }
+  expect(resolveSettingsView("integrations")).toBe("extensions/providers");
+  expect(resolveSettingsView("sidebar")).toBe("appearance/sidebar");
+  expect(resolveSettingsView("vault")).toBe("security/vault");
+  expect(resolveSettingsView("autonomy")).toBe("work/delegate");
+  expect(resolveSettingsView("cost")).toBe("system/maintenance");
 });
 
 test("as opções de cada escolha aceitam o próprio valor e o padrão está entre elas", () => {

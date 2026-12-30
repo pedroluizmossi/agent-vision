@@ -132,7 +132,7 @@ test("o primeiro passo troca idioma e tema na hora, e o assistente passa a falar
   expect(await stepTitle("Language, theme and alerts")).toBeTruthy();
   expect(loadUserSettings().language).toBe("en");
   fireEvent.click(view.getByRole("button", { name: "Continue" }));
-  await stepTitle("Agents");
+  await stepTitle("CLIs");
   expect(getSetupState().confirmed).toEqual(["preferences"]);
 });
 
@@ -188,9 +188,9 @@ test("com o daemon fora do ar, a primeira abertura mostra o assistente, diz o qu
   expect(await stepTitle("Idioma, tema e avisos")).toBeTruthy();
   expect(view.getByText(/O daemon ainda não respondeu em/)).toBeTruthy();
   // O trilho marca os passos que esperam o daemon.
-  expect(view.getByRole("button", { name: /^Agents\s*\(esperando o daemon\)$/ })).toBeTruthy();
+  expect(view.getByRole("button", { name: /^CLIs\s*\(esperando o daemon\)$/ })).toBeTruthy();
   fireEvent.click(view.getByRole("button", { name: "Continuar" }));
-  await stepTitle("Agents");
+  await stepTitle("CLIs");
   const offline = within((await view.findByRole("heading", { name: "O daemon não respondeu" })).closest("section")!);
   expect(offline.getByText("127.0.0.1:7317")).toBeTruthy();
   expect(offline.getByText(/No navegador a interface não sobe o daemon/)).toBeTruthy();
@@ -210,11 +210,11 @@ test("com o daemon fora do ar, quem já fechou o assistente não o vê abrir", a
   expect(screen.queryByRole("dialog", { name: WIZARD })).toBeNull();
 });
 
-test("o passo Agents mostra as CLIs, a versão, as contas e o login de cada uma", async () => {
+test("o passo CLIs mostra as CLIs, a versão, as contas e o login de cada uma", async () => {
   const { login } = setup();
   await openStep("agents");
   const view = await wizard();
-  await stepTitle("Agents");
+  await stepTitle("CLIs");
   const claude = within(view.getByRole("listitem", { name: "Claude Code" }));
   expect(await claude.findByText("versão 1.2.3")).toBeTruthy();
   expect(claude.getByText("2 contas: claude, Trabalho")).toBeTruthy();
@@ -229,7 +229,7 @@ test("o passo Agents mostra as CLIs, a versão, as contas e o login de cada uma"
   await waitFor(() => expect(login.mock.calls.filter(([kind]) => kind === "codex").length).toBe(2));
 });
 
-test("com mais de uma conta do Claude Code, o passo Agents dá apelido e escolhe a conta padrão", async () => {
+test("com mais de uma conta do Claude Code, o passo CLIs dá apelido e escolhe a conta padrão", async () => {
   const save = vi.spyOn(api, "setClaudeAccounts").mockImplementation(async (setting) => ({
     ...accounts,
     accounts: accounts.accounts.map((a) => ({ ...a, label: setting.folders.find((f) => f.path === a.path)?.label ?? undefined })),
@@ -243,7 +243,7 @@ test("com mais de uma conta do Claude Code, o passo Agents dá apelido e escolhe
   fireEvent.click(section.getByRole("button", { name: "Salvar contas" }));
   await waitFor(() => expect(save).toHaveBeenCalled());
   expect(save.mock.calls[0]![0].folders).toContainEqual({ path: "/home/ana/.claude", label: "Pessoal" });
-  // O compacto fica sem a escolha das pastas e sem o statusline (estão em Configurações → Contas).
+  // O compacto fica sem a escolha das pastas e sem o statusline (estão em Configurações → CLIs → Claude Code).
   expect(section.queryByRole("switch", { name: "Achar as pastas sozinho" })).toBeNull();
   {
     const result = await agent.act({ steps: [{ ref: "Conta das tarefas novas", action: "setValue", args: ["Trabalho"] }] });
@@ -256,11 +256,11 @@ test("todo passo pode ser pulado, dá para voltar, e fechar dispensa o assistent
   setup();
   const view = await wizard();
   fireEvent.click(view.getByRole("button", { name: "Pular" }));
-  await stepTitle("Agents");
+  await stepTitle("CLIs");
   fireEvent.click(view.getByRole("button", { name: "Pular" }));
   await stepTitle("Projeto");
   fireEvent.click(view.getByRole("button", { name: "Voltar" }));
-  await stepTitle("Agents");
+  await stepTitle("CLIs");
   fireEvent.click(view.getByRole("button", { name: /^Ligações/ }));
   await stepTitle("Ligações \\(opcional\\)");
   fireEvent.click(view.getByRole("button", { name: "Pular" }));
@@ -278,7 +278,7 @@ test("o passo Como você delega grava agent, autonomia e worktree, mostra o logi
   await openStep("defaults");
   const view = await wizard();
   await stepTitle("Como você delega");
-  const agents = within(view.getByRole("radiogroup", { name: "Agent padrão" }));
+  const agents = within(view.getByRole("radiogroup", { name: "CLI padrão" }));
   await waitFor(() => expect(agents.getAllByText("Com login")).toHaveLength(2));
   const presets = within(await view.findByRole("list", { name: "Presets prontos" }));
   const item = within(presets.getByRole("listitem", { name: "Revisor" }));
@@ -286,7 +286,7 @@ test("o passo Como você delega grava agent, autonomia e worktree, mostra o logi
   expect(item.getByText("Codex")).toBeTruthy();
   expect(item.getByText("Padrão")).toBeTruthy();
   const result = await agent.act({ steps: [
-    { ref: "Agent padrão", action: "setValue", args: ["Codex"] },
+    { ref: "CLI padrão", action: "setValue", args: ["Codex"] },
     { ref: "Autonomia padrão", action: "setValue", args: ["Somente leitura"] },
     { ref: "Isolar as tarefas numa worktree", action: "setChecked", args: [true] },
   ] });
@@ -303,7 +303,7 @@ test("o passo Como você delega grava agent, autonomia e worktree, mostra o logi
   expect(getSetupState().confirmed).toEqual(["defaults"]);
 });
 
-test("sem login no agent padrão, o passo Como você delega avisa e prefere um agent com login", async () => {
+test("sem login na CLI padrão, o passo Como você delega avisa e prefere um agent com login", async () => {
   setup({
     logins: (kind) => (kind === "claude_code"
       ? { kind, supported: true, accounts: [{ account: "claude", state: "logged_out" }, { account: "claude-work", state: "logged_out" }] }
@@ -311,7 +311,7 @@ test("sem login no agent padrão, o passo Como você delega avisa e prefere um a
   });
   await openStep("defaults");
   const view = await wizard();
-  const agents = within(view.getByRole("radiogroup", { name: "Agent padrão" }));
+  const agents = within(view.getByRole("radiogroup", { name: "CLI padrão" }));
   expect(await agents.findByText("Sem login")).toBeTruthy();
   await waitFor(async () => expect((await api.runDefaults()).defaults.agent).toBe("codex"));
   expect((agents.getByRole("radio", { name: "Codex" }) as HTMLElement).getAttribute("aria-checked")).toBe("true");
@@ -325,8 +325,8 @@ test("antes de delegar com um agent sem login, a primeira tarefa avisa com o com
   const note = within(await view.findByRole("note", { name: "Falta o login" }));
   expect(note.getByText(/O Claude Code está sem login na conta claude-work/)).toBeTruthy();
   expect(await note.findByText("CLAUDE_CONFIG_DIR=/home/ana/.claude-work claude auth login")).toBeTruthy();
-  fireEvent.click(note.getByRole("button", { name: "Ir ao passo Agents" }));
-  await stepTitle("Agents");
+  fireEvent.click(note.getByRole("button", { name: "Ir ao passo CLIs" }));
+  await stepTitle("CLIs");
 });
 
 test("com login, ou num agent que não confere login, a primeira tarefa não avisa", async () => {

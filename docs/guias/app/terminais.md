@@ -37,8 +37,7 @@ mesmo diretório, retomando a conversa:
 ## Code Mode do Claude Code
 
 No Code Mode, experimental, o Claude Code escreve scripts que chamam as ferramentas por dentro, em vez de chamar uma por
-vez. Para usá-lo, ligue **Abrir conversas novas em Code Mode** em **Configurações → Agents e modelos → Code Mode do Claude Code
-(experimental)**. A opção nasce desligada e fica no daemon.
+vez. Para usá-lo, ligue **Abrir conversas novas em Code Mode** em **Configurações → CLIs → Claude Code**. A opção nasce desligada e fica no daemon.
 
 | Sessão | Modo |
 | --- | --- |

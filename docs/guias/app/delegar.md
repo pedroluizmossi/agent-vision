@@ -19,7 +19,7 @@ lacunas, vínculos, títulos parecidos, andamento dos filhos e totais das execu�
 
 No formulário do item, **Assistente de planejamento** permite conversar com um agent em modo só
 leitura. Escolha o agent, o modelo e o esforço antes da primeira mensagem. O campo de modelo começa
-com o padrão do agent em **Configurações → Agents e modelos** ou usa o padrão da CLI se a configuração estiver
+com o padrão do agent em **Configurações → CLIs** ou usa o padrão da CLI se a configuração estiver
 vazia. Com mais de uma conta do Claude Code, há também o seletor da [conta](contas.md#com-que-conta-uma-tarefa-roda). Trocar de agent restaura o modelo padrão e limpa o esforço. Após o envio, o cabeçalho exibe o
 agent e o modelo da conversa. Cada mensagem continua a mesma sessão e inclui o rascunho atual, com
 as edições manuais feitas desde a mensagem anterior. Use **Anexar arquivo**, arraste um arquivo para
@@ -65,10 +65,10 @@ O diálogo abre curto: projeto, **Modo**, instruções e anexos. O modo preenche
 
 ## Padrões
 
-- O agent padrão fica em **Configurações → Agents e modelos** e a autonomia em
+- A CLI padrão fica em **Configurações → CLIs** e a autonomia em
   **Configurações → Autonomia e permissões**. Os níveis estão em
   [Autonomia](../../referencia/autonomia.md).
-- **Configurações → Agents e modelos → Modelo padrão por agent** escolhe o modelo que o Delegar já deixa
+- **Configurações → CLIs** → página da CLI → **Modelo padrão** escolhe o modelo que o Delegar já deixa
   preenchido para cada CLI; vazio usa o padrão da própria CLI. O agent e o modelo padrão ficam no daemon e valem também
   para chats, bots, agendamentos, workflows e o `av run`. Limpar o modelo no Delegar pede o padrão da CLI só naquele envio.
 - Ao escolher o projeto, o Delegar preenche os **Padrões ao delegar** dele (preset, agent, autonomia,

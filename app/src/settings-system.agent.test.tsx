@@ -79,9 +79,7 @@ test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores p
   const usage = vi.spyOn(api, "resourceUsage").mockResolvedValue({
     daemon: { rss_bytes: 130_000_000, cpu_percent: 0.4 }, services: {}, sampled_at: "2026-11-24T05:10:00Z",
   });
-  const version = vi.spyOn(api, "agentVersion")
-    .mockResolvedValueOnce({ version: "2.1.0 (Claude Code)" })
-    .mockRejectedValue(new Error("travou"));
+  vi.spyOn(api, "agentVersion").mockResolvedValue({ version: "2.1.0 (Claude Code)" });
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = await screen.findByRole("dialog", { name: "Configurações" });
@@ -104,28 +102,11 @@ test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores p
   expect(await value("Memória e CPU do daemon")).toBe("130 MB · CPU 0,4%");
   expect(within(dialog).getByText(/^Atualizado às/)).toBeTruthy();
 
-  // "Atenção": a CLI com caminho inválido diz o caminho configurado; o grupo dela abre sozinho.
+  // "Atenção": o az sem login abre o grupo dele; a CLI com caminho inválido leva à página do agent.
   const attention = await within(dialog).findByRole("list", { name: /^Atenção/ });
   await waitFor(() => expect(attention.textContent).toContain("Codex: AV_CODEX_BIN aponta para /opt/sem-codex/codex, que não existe"));
   expect(attention.textContent).toContain("az está sem login");
-  expect(group("CLIs e ferramentas").getAttribute("aria-expanded")).toBe("true");
-  const clis = within(dialog).getByRole("list", { name: "CLIs de agents" });
-  expect(clis.textContent).toContain("Configurado em AV_CODEX_BIN:/opt/sem-codex/codex");
-  expect(clis.textContent).toContain("/opt/sem-codex/codex não existe; corrija AV_CODEX_BIN e reinicie o daemon");
-  expect(clis.textContent).toContain("Nome padrão, procurado no PATH:claude");
-  expect(clis.textContent).toContain("Encontrado:/bin/claude");
-  expect(clis.textContent).toContain("Instalação do usuário fora do PATH");
-  expect(clis.textContent).toContain("Encontrado:C:/Users/ana/AppData/Roaming/npm/omp.cmd");
-  await waitFor(() => expect(clis.textContent).toContain("versão 2.1.0 (Claude Code)"));
-  expect(version).toHaveBeenCalledWith("claude_code");
-  fireEvent.click(within(dialog).getByRole("button", { name: "Verificar o Claude Code novamente" }));
-  await waitFor(() => expect(clis.textContent).toContain("não responde a --version: travou"));
-  expect(version).toHaveBeenLastCalledWith("claude_code", true);
-  // Mesmo sem a CLI, dá para conferir de novo (relê a lista).
-  const agents = vi.mocked(api.agents);
-  const before = agents.mock.calls.length;
-  fireEvent.click(within(dialog).getByRole("button", { name: "Verificar o Codex novamente" }));
-  await waitFor(() => expect(agents.mock.calls.length).toBeGreaterThan(before));
+  await waitFor(() => expect(group("Ferramentas externas").getAttribute("aria-expanded")).toBe("true"));
 
   // gh, az, editor e o ai-memory opcional.
   const list = within(dialog).getByRole("list", { name: "Ferramentas das integrações" });
@@ -375,9 +356,8 @@ test("os limites de subtarefas são salvos no campo, voltam ao padrão e mostram
     limits = { ...base, max_active: { ...base.max_active, value: max_active ?? 10, saved: max_active ?? null } };
     return limits;
   });
-  const { dialog, group } = await openSystem();
-  await within(dialog).findByRole("button", { name: /^Orquestração e fila/ });
-  fireEvent.click(group("Orquestração e fila"));
+  const { dialog } = await openSystem();
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Limites" }));
   const field = await within(dialog).findByRole<HTMLInputElement>("spinbutton", { name: "Subtarefas simultâneas" });
   const row = field.closest<HTMLElement>("[data-system-field]")!;
   const reset = () => within(row).queryByRole("button", { name: "Restaurar o padrão: Subtarefas simultâneas" });
@@ -424,9 +404,8 @@ test("um daemon que ainda não conhece as esperas salva os outros limites sem ac
     limits = { ...limits, max_active: { ...limits.max_active, value: 6, saved: 6 } };
     return limits;
   });
-  const { dialog, group } = await openSystem();
-  await within(dialog).findByRole("button", { name: /^Orquestração e fila/ });
-  fireEvent.click(group("Orquestração e fila"));
+  const { dialog } = await openSystem();
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Limites" }));
   const field = await within(dialog).findByRole<HTMLInputElement>("spinbutton", { name: "Subtarefas simultâneas" });
   const row = field.closest<HTMLElement>("[data-system-field]")!;
   fireEvent.change(field, { target: { value: "6" } });
@@ -445,9 +424,8 @@ test("o limite de subtarefas definido por variável aparece travado e diz qual �
     env_set: ["AV_MAX_SUBTASKS", "AV_MAX_DEPTH"],
     subtask_limits: { ...base, max_active: { ...base.max_active, value: 5, saved: 7, locked: true } },
   });
-  const { dialog, group } = await openSystem();
-  await within(dialog).findByRole("button", { name: /^Orquestração e fila/ });
-  fireEvent.click(group("Orquestração e fila"));
+  const { dialog } = await openSystem();
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Limites" }));
   const field = await within(dialog).findByRole<HTMLInputElement>("spinbutton", { name: "Subtarefas simultâneas" });
   const row = field.closest<HTMLElement>("[data-system-field]")!;
   expect([field.disabled, field.value]).toEqual([true, "5"]);
@@ -476,9 +454,8 @@ test("o limite mudado em outra janela aparece pelo aviso do WebSocket", async ()
   });
   const base = systemInfoDefaults.subtask_limits!;
   const system = vi.spyOn(api, "system").mockResolvedValue(systemInfoDefaults);
-  const { dialog, group } = await openSystem();
-  await within(dialog).findByRole("button", { name: /^Orquestração e fila/ });
-  fireEvent.click(group("Orquestração e fila"));
+  const { dialog } = await openSystem();
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Limites" }));
   const field = await within(dialog).findByRole<HTMLInputElement>("spinbutton", { name: "Subtarefas simultâneas" });
   system.mockResolvedValue({ ...systemInfoDefaults, subtask_limits: { ...base, max_active: { ...base.max_active, value: 3, saved: 3 } } });
   act(() => sockets.at(-1)?.onmessage?.({ data: JSON.stringify({ kind: "subtask_limits_changed" }) }));
@@ -492,8 +469,8 @@ test("a CLI de um serviço opcional que falta aparece como opcional, sem alarme"
   vi.spyOn(api, "system").mockResolvedValue(systemInfoDefaults);
   vi.spyOn(api, "systemTools").mockResolvedValue(systemTools);
   const { dialog, group } = await openSystem();
-  await within(dialog).findByRole("button", { name: /^CLIs e ferramentas/ });
-  const section = group("CLIs e ferramentas");
+  await within(dialog).findByRole("button", { name: /^Ferramentas externas/ });
+  const section = group("Ferramentas externas");
   if (section.getAttribute("aria-expanded") === "false") fireEvent.click(section);
   const row = await waitFor(() => dialog.querySelector<HTMLElement>('[data-system-field="tool.ai-memory"]')!);
   expect(within(row).getByText("(opcional)")).toBeTruthy();

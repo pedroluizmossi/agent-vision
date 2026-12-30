@@ -124,7 +124,13 @@ export function usePrefetchModels() {
 }
 
 const agentVersionQuery = (kind: AgentKind) =>
-  queryOptions({ queryKey: ["agent-version", kind], queryFn: () => api.agentVersion(kind), staleTime: 10 * 60_000, retry: false });
+  queryOptions({
+    queryKey: ["agent-version", kind],
+    queryFn: () => api.agentVersion(kind),
+    staleTime: 10 * 60_000,
+    retryOnMount: false,
+    retry: false,
+  });
 
 /** Versão da CLI (`--version`); só consulta quando `enabled`, porque abre o processo. */
 export function useAgentVersion(kind: AgentKind, enabled: boolean) {
@@ -150,7 +156,7 @@ export function recheckAgentVersion(qc: ReturnType<typeof useQueryClient>, kind:
 /**
  * Login da CLI pelo comando de status dela (`GET /api/agents/{kind}/login`). Abre processos: só consulta
  * quando `enabled` (os passos do assistente) e fica no cache; outro passo que pergunta de novo usa a mesma
- * resposta. "Conferir de novo" (passo Agents) busca de novo com `staleTime: 0`.
+ * resposta. "Conferir de novo" (passo CLIs) busca de novo com `staleTime: 0`.
  */
 export const agentLoginQuery = (kind: AgentKind) =>
   queryOptions({ queryKey: ["agent-login", kind], queryFn: () => api.agentLogin(kind), retry: false, staleTime: 5 * 60_000 });

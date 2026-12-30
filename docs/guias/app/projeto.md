@@ -64,7 +64,7 @@ delega a outros agents, como num projeto do Claude Projects.
 
 - **A conversa é uma tarefa comum** na pasta do projeto (sem worktree), com o preset de **Configurações →
   Planejamento → Preset que executa features** (padrão: Tech lead) e a autonomia dele (a total vira edição; dá
-  para trocar na linha embaixo do campo). Sem esse preset, vai com o agent padrão, que também delega. O app a
+  para trocar na linha embaixo do campo). Sem esse preset, vai com a CLI padrão, que também delega. O app a
   reconhece pela chave `av.conversation = project` de `meta`, gravada no envio: ela aparece também na
   lateral e no quadro, como qualquer tarefa.
 - **Sem conversa**, a tela começa com o campo: a primeira mensagem abre a tarefa. Com mais de uma aberta,
@@ -94,7 +94,7 @@ Escolha a [suíte que confere cada entrega](backlog.md#verificação-da-entrega)
 
 ## Pergunta rápida sobre o projeto
 
-**Pergunta rápida sobre o projeto** manda a pergunta como tarefa só leitura para o agent padrão (o do
+**Pergunta rápida sobre o projeto** manda a pergunta como tarefa só leitura para a CLI padrão (a do
 projeto, se houver) e mostra a resposta ali mesmo quando ela fica pronta.
 
 ## Padrões ao delegar

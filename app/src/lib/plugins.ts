@@ -27,8 +27,8 @@ export const PLUGIN_USAGE_KEY = ["plugin-usage"] as const;
 /** As contagens não têm aviso no barramento: a tela aberta relê. */
 const USAGE_REFRESH_MS = 15_000;
 
-export function usePluginUsage() {
-  return useQuery({ queryKey: PLUGIN_USAGE_KEY, queryFn: api.pluginUsage, retry: false, refetchInterval: USAGE_REFRESH_MS });
+export function usePluginUsage(enabled = true) {
+  return useQuery({ queryKey: PLUGIN_USAGE_KEY, queryFn: api.pluginUsage, retry: false, enabled, refetchInterval: USAGE_REFRESH_MS });
 }
 
 export function useSetPluginUsageDays() {

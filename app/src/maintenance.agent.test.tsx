@@ -33,7 +33,8 @@ test("manutenção conta antes de apagar tarefas antigas", async () => {
 
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(dialog.getByRole("tab", { name: "Manutenção" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Sistema" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Custo e manutenção" }));
   fireEvent.click(dialog.getByRole("radio", { name: "90 dias" }));
   fireEvent.click(dialog.getByRole("checkbox", { name: /aguardam revisão/ }));
   fireEvent.click(dialog.getByRole("button", { name: "Contar tarefas antigas" }));
@@ -86,7 +87,8 @@ test("worktrees abertas mostram tamanho e descartam só depois de confirmar", as
 
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(dialog.getByRole("tab", { name: "Manutenção" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Sistema" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Custo e manutenção" }));
   expect(await dialog.findByText("1 worktree aberta ocupando 2,5 MB.")).toBeTruthy();
   expect(dialog.getByText("/wt/av-velha")).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "Descartar a worktree av/aaaaaaaa" }));
@@ -120,7 +122,8 @@ test("importa presets, modelos e bots de um arquivo JSON e mostra os avisos", as
 
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(dialog.getByRole("tab", { name: "Manutenção" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Sistema" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Custo e manutenção" }));
   await dialog.findByRole("button", { name: "Importar arquivo" });
   const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
   const file = new File([JSON.stringify({ version: 1, presets: [], templates: [] })], "config.json", { type: "application/json" });

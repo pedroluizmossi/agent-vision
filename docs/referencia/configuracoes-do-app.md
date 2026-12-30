@@ -6,23 +6,15 @@ padrão. As preferências do app ficam no navegador, em `av.settings` (`app/src/
 cliente.
 
 - As preferências do app valem e são gravadas na hora, sem botão de salvar.
-- A lateral agrupa **App**, **Inteligência artificial**, **Ambiente de trabalho**, **Integrações** e **Sistema**. Selecione uma
-  seção para ver tudo ou escolha uma subseção, como **Aparência → Tipografia** ou **Geral → Quadro**.
-  Clique de novo na seção aberta para recolher a lista. Arraste o canto inferior direito para
-  redimensionar a janela. A prévia em **Aparência** acompanha o tema, as fontes e o rosto do agent padrão.
-- **Modificadas** reúne as preferências restauráveis que diferem do padrão, marcadas por uma faixa.
-- Uma opção diferente do padrão mostra o botão de restaurar (↺) na própria linha;
-  **Restaurar padrões da seção** volta todas as da seção aberta aos valores desta página. O idioma fica
-  de fora, e nenhum dos dois mexe nas opções do daemon.
-- **Buscar nas configurações**, no alto da barra lateral, acha opções de todas as seções pelo nome, pela
-  descrição, pelos valores e pelos títulos de blocos, sem diferenciar acentos. Também reconhece sinônimos,
-  como “avatares” para os rostos. Edite a preferência ali mesmo ou abra o painel no trecho destacado.
-  Com texto digitado, a
-  [paleta de comandos](../guias/app/atalhos-e-paleta.md) também lista as opções e abre a seção com a opção marcada.
+- A lateral reúne as opções em nove áreas: **CLIs**, **Conversa**, **Trabalho**, **Ferramentas**, **Aparência**, **App**, **Extensões**, **Segurança** e **Sistema**. Cada área abre seus tópicos logo abaixo (como **Aparência → Tipografia** ou **App → Notificações**). Arraste o canto inferior direito para redimensionar a janela: com menos largura, a lista vira uma faixa de ícones com abas de tópico no alto e, na janela estreita, cada página ocupa a janela inteira, com **Voltar** para a lista. A prévia em **Aparência** e em **Conversa** acompanha o tema, as fontes e o rosto da CLI padrão.
+- **Modificadas** mostra a contagem na lateral e reúne as preferências restauráveis que diferem do padrão, marcadas por uma faixa, com **Restaurar tudo** no alto.
+- Uma opção diferente do padrão mostra o botão de restaurar (↺) ao lado do rótulo; **Restaurar padrões da seção** volta todas as do tópico aberto aos valores desta página. O idioma fica de fora, e nenhum dos dois mexe nas opções do daemon.
+- **CLIs** tem uma página para cada uma, com tudo que é só dela ([Página da CLI](#página-da-cli)). A tela [Agents](../guias/app/bots.md#agents) é outra coisa: os presets que você monta sobre uma CLI.
+- **Buscar nas configurações**, no alto da janela (atalho `/`), acha opções de todas as áreas pelo nome, pela descrição, pelos valores e pelos títulos dos tópicos e blocos, sem diferenciar acentos. Também reconhece sinônimos, como “avatares” para os rostos. Edite a preferência ali mesmo ou abra o painel no trecho destacado. Com texto digitado, a [paleta de comandos](../guias/app/atalhos-e-paleta.md) também lista as opções e abre o tópico com a opção marcada.
 - As opções **(daemon)** são gravadas no banco do daemon pelo botão de salvar do próprio bloco
   (**Salvar integrações**, **Salvar regras**...), porque o daemon pode recusar.
 - O comportamento do daemon (caminhos, limites, binários) não se configura aqui: são as variáveis
-  `AV_*` de [Ambiente](ambiente.md), mostradas na aba **Sistema**.
+  `AV_*` de [Ambiente](ambiente.md), mostradas na aba **Sistema** e, as de um agent só, na página dele.
 
 As opções que dependem de outra preferência somem da seção enquanto ela está desligada. A busca
 continua encontrando essas opções. Ao reativar a preferência, o app recupera as escolhas anteriores.
@@ -90,7 +82,6 @@ Para manter colunas alinhadas no terminal, prefira uma das fontes Mono.
 | **Mostrar os rostos dos agents** | Ligado, Desligado | Ligado | o rosto de quem trabalha na tarefa ao lado do nome: o do bot que a abriu, senão o do preset, senão o da CLI. Aparece no cabeçalho da tarefa e do chat, acima de cada resposta da conversa, na linha de entrega (quem entregou), na árvore de delegação, na aba Comunicação (as tarefas que falam; as sessões continuam com as iniciais), no mural ao vivo (também nos ajudantes), na lateral, na tabela de tarefas, no quadro, na janela Atividade, na paleta de comandos e no Início e no Uso. O rosto da CLI aparece também na linha do campo da conversa, no seletor de agent do chat novo e do **Delegar tarefa** e no assistente de configuração. Desligado, fica o selo do bot e a bolinha da marca como antes |
 | **Identificação da CLI** | Ao lado do nome, Sobreposto ao avatar, Oculto | Ao lado do nome | para bots e presets, mostra a CLI depois do nome no chat, na segunda linha da lateral, nos metadados do quadro e em um selo no mural. A sobreposição usa o ícone oficial no canto inferior direito. Ocultar mantém o avatar principal. |
 | **Estado no rosto** | Ligado, Desligado | Desligado | anel na cor do estado em volta do rosto no cabeçalho, no chat e no mural, que pulsa enquanto a tarefa roda (para com **Reduzir animações**). Só com os rostos ligados |
-| **Rostos das CLIs** | um logotipo, uma arte, um ícone ou uma imagem por CLI | ícones oficiais do Claude Code, Codex e Oh My Pi | **Usar o padrão** restaura o ícone oficial da CLI. Bots e presets mantêm seus avatares. O logotipo do Google Antigravity também está disponível na galeria |
 | **Barras das janelas de ferramentas** | Ligado, Desligado | Ligado | faixas com os botões das [janelas de ferramentas](../guias/app/README.md#janelas-de-ferramentas) nas bordas, mais a documentação; desligadas, **Atividade**, **Chats e terminais** e a documentação vão para o cabeçalho |
 
 O tema **Anime** combina rosa e índigo com retícula de mangá no cabeçalho e sombras marcadas nos
@@ -194,18 +185,44 @@ Ver [Sessões locais](../guias/app/sessoes.md#na-lateral).
 ## Tarefas
 
 As preferências antes reunidas em Tarefas agora têm seções próprias. Você pode alterar os padrões
-de cada tarefa ao delegar. Em **Agents e modelos**, abra as sugestões para consultar o catálogo da CLI
-ou digite um id. Os modelos bloqueados aparecem com um botão para desbloquear cada um.
+de cada tarefa ao delegar. No modelo padrão, na página de cada CLI, abra as sugestões para consultar o catálogo da CLI
+ou digite um id.
 
-### Agents e modelos
+### CLIs
+
+A seção abre com a lista das CLIs, a versão de cada uma e qual é a padrão. Clique em uma, ou no nome dela abaixo de
+**CLIs** na lateral, para abrir a [página da CLI](#página-da-cli). **Definir padrão**, em cada linha, troca a CLI padrão. Abaixo fica o que vale para todos:
 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
-| **Agent padrão** (daemon) | Claude Code, Codex, Oh My Pi, Antigravity | Claude Code | agent de quem não escolheu nenhum: Delegar, chats, bots e agendamentos, quando nem o preset nem o projeto dizem |
-| **Modelo padrão por agent** (daemon) | um campo por CLI (o id de `av models`) | vazio (padrão da CLI) | modelo de todo envio que não diz qual e não usa preset, também de bots, workflows e do `av run` |
+| **CLI padrão** (daemon) | Claude Code, Codex, Oh My Pi, Antigravity | Claude Code | agent de quem não escolheu nenhum: Delegar, chats, bots e agendamentos, quando nem o preset nem o projeto dizem |
 | **Níveis de modelo** (daemon) | CLI, modelo e esforço do Leve, do Médio e do Forte | Claude Code com `haiku`, `sonnet` e `opus` | quem atende cada nível quando um agent delega ([Níveis de modelo](../guias/niveis-de-modelo.md)) |
-| **Compactação da conversa** (daemon) | Herdar da CLI ou um limite em tokens, por CLI | Herdar da CLI | até onde a conversa cresce antes de a CLI a resumir; vale para todos os projetos e chats ([Limite de compactação](../guias/app/tarefa.md#limite-de-compactação)) |
-| **Code Mode do Claude Code (experimental)** (daemon) | **Abrir conversas novas em Code Mode**: ligado, desligado | desligado | as sessões novas do Claude Code nascem em Code Mode; as que já existem continuam no modo delas ([Code Mode](../guias/app/terminais.md#code-mode-do-claude-code)) |
+
+### Página da CLI
+
+Tudo que é de uma CLI só. Cada página mostra apenas o que aquela CLI tem: contas e Code Mode, por exemplo, só
+aparecem no Claude Code. O limite na barra do contexto da conversa (**Mudar**) abre esta página sozinha, numa janela menor;
+**Todas as configurações** mostra o resto.
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Modelo padrão** (daemon) | o id de `av models` | vazio (padrão da CLI) | modelo de todo envio que não diz qual e não usa preset, também de bots, workflows e do `av run` |
+| **Modelos bloqueados** (daemon) | modelos do catálogo da CLI | nenhum | nenhuma tarefa nova pode pedir um deles, venha do app, do `av`, do MCP ou de um bot; as que já existem seguem rodando. Cada bloqueado aparece com um botão para desbloquear |
+| **Compactação da conversa** (daemon) | Herdar da CLI ou um limite em tokens | Herdar da CLI | até onde a conversa cresce antes de a CLI a resumir; vale para todos os projetos e chats ([Limite de compactação](../guias/app/tarefa.md#limite-de-compactação)) |
+| **Abrir conversas novas em Code Mode** (daemon) | Ligado, Desligado | Desligado | experimental, só no Claude Code: as sessões novas do Claude Code nascem em Code Mode; as que já existem continuam no modo delas ([Code Mode](../guias/app/terminais.md#code-mode-do-claude-code)) |
+| **Conta das tarefas novas** (daemon) | a principal, ou uma das outras contas | a principal | a conta do Claude Code de todo envio que não diz qual; um projeto pode ter a dele ([regra](../guias/app/contas.md#com-que-conta-uma-tarefa-roda)). Só se escolhe com mais de uma conta |
+| **Rosto** | um logotipo, uma arte, um ícone ou uma imagem | ícone oficial da CLI | **Usar o padrão** restaura o ícone oficial da CLI. Bots e presets mantêm seus avatares. O logotipo do Google Antigravity também está disponível na galeria |
+
+- **Contas** (daemon, só no Claude Code): **Achar as pastas sozinho** (ligado por padrão), a lista de contas com **Apelido** e
+  **Tirar**, o statusline de cada conta (**Mostrar o uso desta conta** / **Parar de repassar**) e o prazo do cache. Ver
+  [Contas do Claude Code](../guias/app/contas.md) e [Statusline](../guias/statusline.md).
+- **Ligação com o agent-vision**: fica no alto da página e diz, para cada conta, se a CLI pode usar o agent-vision no terminal. Sem a
+  ligação, com ela quebrada ou com a skill ausente ou antiga, a linha vira um alerta com o botão que resolve, e a lista **Suas CLIs**
+  mostra o mesmo aviso. **Detalhes** traz o MCP, a skill e os eventos de sessão, um a um. A aba **Conexões** mostra os de todas.
+- **Instalação** (só leitura): fica numa linha, com a versão. Quando a CLI falta ou não responde, abre sozinha e sobe para o alto da página. Traz a
+  origem (`AV_*_BIN` ou o nome padrão no PATH), o caminho pedido, o encontrado, **Verificar ... novamente**, **Como instalar** quando ela falta
+  e o que o ambiente define só para esse agent: o resumo do raciocínio (Claude Code e Codex), o plano e as pastas das
+  contas (Claude Code).
 
 ### Autonomia e permissões
 
@@ -251,10 +268,6 @@ para todo o sistema, nas tarefas e conversas novas. Veja [Painéis montados pelo
 | **Marcar o que é novo** | Ligado, Desligado | Ligado | a linha “Novo desde que você saiu” e o [botão que leva até ela](../guias/app/tarefa.md#achar-um-ponto-da-conversa), quando a conversa continua com ela fechada ou com a janela escondida |
 | **Barra ao selecionar texto** | Ligado, Desligado | Ligado | selecionar um texto da conversa mostra **Copiar**, **Citar** e **Perguntar em paralelo** ao lado dele; desligada, [as mesmas ações](../guias/app/tarefa.md#achar-um-ponto-da-conversa) continuam no botão direito |
 | **Interfaces de ferramentas** | Uma linha, Interface inteira, Nada | Uma linha | o que a conversa mostra quando um agent usa uma ferramenta com [interface própria](../guias/app/tarefa.md#interfaces-de-ferramentas). Quem tinha desligado **Mostrar interfaces de MCP Apps** fica com **Nada** |
-| **Navegador dentro da janela** | Ligado, Desligado | Ligado | no app desktop, o [Navegador](../guias/integracoes/navegador.md) abre as páginas na janela, e os agents usam as mesmas abas; desligado, um Chrome sem janela mostrado em imagens |
-| **Acompanhar o agent no navegador** | Ligado, Desligado | Ligado | quando o agent da conversa aberta abre uma página, o painel do [Navegador](../guias/integracoes/navegador.md#acompanhar-o-agent) vai para a aba dele; desligado, a aba só aparece na lista |
-| **Mostrar o agent trabalhando no navegador** | Ligado, Desligado | Ligado | um halo pulsa em volta da página enquanto um agent a usa, e uma faixa diz qual agent e qual tarefa, com o botão **Parar** |
-| **Buscador do navegador** | Google, DuckDuckGo, Bing, Brave Search | Google | onde a barra de endereço do Navegador busca o que não é um endereço |
 | **Abrir subtarefa do índice** | Ao lado, Na tela inteira | Ao lado | onde abre a subtarefa clicada no índice; restaurar o padrão volta também a largura do painel |
 | **Detalhe da conversa** | Normal, Pensamento, Detalhado | Pensamento | o que a conversa mostra: respostas e ferramentas; mais o raciocínio do modelo; ou também as linhas técnicas da CLI. O cabeçalho da conversa muda a mesma opção |
 
@@ -264,6 +277,15 @@ para todo o sistema, nas tarefas e conversas novas. Veja [Painéis montados pelo
 | --- | --- | --- | --- |
 | **Painel de arquivos ao abrir uma tarefa** | Aberto, Fechado | Fechado | se o painel de arquivos começa aberto ao lado da conversa ([Arquivos da tarefa](../guias/arquivos-da-tarefa.md)) |
 | **Editor e conversa** | Empilhados, Lado a lado | Lado a lado | como um arquivo aberto divide a tela com a conversa; lado a lado vira empilhado em janela estreita |
+
+### Navegador
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Navegador dentro da janela** | Ligado, Desligado | Ligado | no app desktop, o [Navegador](../guias/integracoes/navegador.md) abre as páginas na janela, e os agents usam as mesmas abas; desligado, um Chrome sem janela mostrado em imagens |
+| **Acompanhar o agent no navegador** | Ligado, Desligado | Ligado | quando o agent da conversa aberta abre uma página, o painel do [Navegador](../guias/integracoes/navegador.md#acompanhar-o-agent) vai para a aba dele; desligado, a aba só aparece na lista |
+| **Mostrar o agent trabalhando no navegador** | Ligado, Desligado | Ligado | um halo pulsa em volta da página enquanto um agent a usa, e uma faixa diz qual agent e qual tarefa, com o botão **Parar** |
+| **Buscador do navegador** | Google, DuckDuckGo, Bing, Brave Search | Google | onde a barra de endereço do Navegador busca o que não é um endereço |
 
 ### Comunicação
 
@@ -313,17 +335,6 @@ Ver [Atalhos e paleta](../guias/app/atalhos-e-paleta.md) e a lista em [Atalhos](
 
 **Testar notificação** mostra um aviso de exemplo com as escolhas atuais. Ver
 [Notificações](../guias/app/notificacoes.md).
-
-## Contas
-
-**(daemon)** As pastas de configuração do Claude Code: **Achar as pastas sozinho** (ligado por padrão),
-a lista de contas com **Apelido** e **Tirar**, e o statusline de cada conta (**Mostrar o uso desta
-conta** / **Parar de repassar**). Ver [Contas do Claude Code](../guias/app/contas.md) e
-[Statusline](../guias/statusline.md).
-
-| Opção | Valores | Padrão | O que faz |
-| --- | --- | --- | --- |
-| **Conta das tarefas novas** (daemon) | a principal, ou uma das outras contas | a principal | a conta do Claude Code de todo envio que não diz qual; um projeto pode ter a dele ([regra](../guias/app/contas.md#com-que-conta-uma-tarefa-roda)). Só se escolhe com mais de uma conta |
 
 ## Cofre
 
@@ -419,7 +430,7 @@ deles leva a **Configurar**.
   responde) e, quando a última leitura falhou, o aviso de que a tela mostra a anterior. Ao lado, um resumo
   (versão, tempo no ar, tarefas rodando e na fila, processos de CLI, memória e CPU), **Verificar novamente**
   (relê tudo e pede `--version` de novo às CLIs) e **Copiar diagnóstico**.
-- **Atenção**: cada problema encontrado, os erros primeiro, com **Ver**, que abre o grupo e destaca a linha.
+- **Atenção**: cada problema encontrado, os erros primeiro, com **Ver**, que abre o grupo, ou a página da CLI, e destaca a linha.
   Entram: CLI com `AV_*_BIN` apontando para um caminho que não existe (a CLI que só falta no PATH não é
   problema, a não ser que falte todas), CLI que não responde a `--version`, `gh`/`az` sem login ou com
   caminho errado, editor não encontrado, sandbox dos plugins
@@ -429,12 +440,9 @@ deles leva a **Configurar**.
   sozinho uma vez. Cada linha mostra o valor em uso, a variável `AV_*` que o define (com copiar), se o valor
   é o padrão, foi salvo no app (nos limites de subtarefas) ou foi definido no ambiente (`env_set` de `GET /api/system`; o app não presume padrão quando
   não sabe) e um link de ajuda para a página do assunto. Caminhos e endereços têm botão de copiar.
-  - **CLIs e ferramentas**: cada CLI de agent (`GET /api/agents`) com o estado, a origem (`AV_*_BIN` ou o
-    nome padrão no PATH), o caminho pedido, o caminho encontrado e a versão, com **Verificar ... novamente**
-    também quando a CLI não foi encontrada e o link **Como instalar**; as CLIs dos
-    plugins oficiais (`gh`, `az` e, opcionais, `ai-memory` e `code-index`) e o editor pelo `GET /api/system/tools`, com origem,
-    caminhos, versão e login.
-    O grupo também mostra o MCP e a skill do agent-vision em cada CLI.
+  - **Ferramentas externas**: as CLIs dos plugins oficiais (`gh`, `az` e, opcionais, `ai-memory` e `code-index`) e o
+    editor pelo `GET /api/system/tools`, com origem, caminhos, versão e login. As CLIs dos agents ficam em
+    [CLIs](#página-da-cli).
   - **Daemon e armazenamento**: endereço, processo, ciclo de vida (no app desktop), início, banco (com a cópia ao trocar de versão) e
     tamanho, worktrees, skills, clientes conectados e atualizações perdidas.
   - **Orquestração e fila**: servidor MCP, níveis, subtarefas simultâneas, a supervisão do plano
@@ -443,8 +451,7 @@ deles leva a **Configurar**.
     antes de uma tentativa automática, limpeza, retomar interrompidas, execuções de bot e mudanças do
     assistente por hora.
   - **Sessões e permissões**: sessões vivas das CLIs (com elas desligada, os prazos dela somem), prazo
-    da permissão, plano do Claude Code, saída das ferramentas, indexação e atualização das sessões, contas
-    do Claude Code e pasta dos limites.
+    da permissão, saída das ferramentas, indexação e atualização das sessões e pasta dos limites.
   - **Conexões e MCP**: validade da credencial vinda de comando ou do cofre (`0` é *Consultar a cada uso*) e o fim
     do processo stdio ocioso.
   - **Plugins e sandbox**: o bubblewrap (ferramenta, versão e o pedido em `AV_BWRAP_BIN`) ou por que está
@@ -476,7 +483,7 @@ JSON, e `--output` a grava num arquivo.
 
 A busca da central de Configurações também acha as linhas do Sistema, pelo rótulo, pelo nome da variável
 (`AV_MAX_RUNNING`, `AV_JDK_DIRS`, também por pedaço, como `max_running`) ou por palavras como `bubblewrap`;
-**Abrir em Sistema** abre o grupo e destaca a linha.
+**Abrir Sistema** abre o grupo e destaca a linha. As de um agent só abrem na página dele.
 
 O que quase não muda (`GET /api/system`) é lido quando a aba abre, quando o WebSocket reconecta e no
 **Verificar novamente**; a saúde e o gasto das últimas 24 h (`GET /api/health`) e a memória e a CPU

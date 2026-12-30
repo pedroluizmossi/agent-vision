@@ -6,16 +6,22 @@ import { agent, check, openSettings, openTab, option, renderApp, resetSettingsTe
 
 afterEach(resetSettingsTest);
 
-test("preferências gerais e da lateral são editáveis pelo agent e gravadas na hora", async () => {
+test("preferências gerais são editáveis pelo agent e gravadas na hora", async () => {
   await openSettings();
+  openTab("App");
   await check("Contagem no título da janela", false);
   await check("Gasto de hoje na Atividade", false);
-  await check("Mostrar custo da árvore nos cartões", false);
   await check("Contar subtarefas", true);
   await check("Chats no quadro e nas contagens", false);
   await run(option("Falhas na Revisão", "Últimos 7 dias"));
-  await check("Subtarefas como cartões no quadro", true);
-  await check("Painel da sprint no quadro", true);
+  expect(saved()).toMatchObject({
+    titleCounts: false, showCostToday: false, countSubtasks: true, countChats: false, reviewFailures: "week",
+  });
+});
+
+test("preferências da lateral são editáveis pelo agent e gravadas na hora", async () => {
+  await openSettings();
+  openTab("Aparência");
   openTab("Lateral");
   await run(option("Densidade da lateral", "Confortável"));
   await run(option("Linhas do título", "Uma linha"));
@@ -30,7 +36,6 @@ test("preferências gerais e da lateral são editáveis pelo agent e gravadas na
   await check("Manter itens aceitos na barra lateral", true);
   await check("Backlog na barra lateral", false);
   expect(saved()).toMatchObject({
-    titleCounts: false, showCostToday: false, boardTreeCost: false, countSubtasks: true, countChats: false, reviewFailures: "week", boardSubtasks: true, boardSprint: true,
     sidebarDensity: "comfortable", sidebarTitleLines: "1", sidebarDates: "hidden", sidebarFolders: false, sidebarGit: false, sidebarFilters: true,
     activityIndicator: "dot", sessionMaxAge: "30", sessionDetails: "state", showTaskSessions: true,
     sidebarBacklog: false, sidebarBacklogAccepted: true,
@@ -39,21 +44,26 @@ test("preferências gerais e da lateral são editáveis pelo agent e gravadas na
 
 test("preferências das tarefas são editáveis pelo agent e gravadas na hora", async () => {
   await openSettings();
-  openTab("Planejamento");
+  openTab("Trabalho");
+  openTab("Planejamento e quadro");
+  await check("Mostrar custo da árvore nos cartões", false);
+  await check("Subtarefas como cartões no quadro", true);
+  await check("Painel da sprint no quadro", true);
   await run(option("Item planejado na tela da tarefa", "Feature › tarefa"));
   await run(option("Comentar no item ao encerrar", "Nunca"));
   await check("Nome da tarefa pelo item vinculado", false);
   await check("Feature nos cartões", false);
   await check("Itens planejados na paleta", false);
   await check("Gasto por item planejado", false);
-  openTab("Autonomia e permissões");
+  openTab("Delegação");
   await run(option("Tempo máximo padrão", "2 h"));
-  openTab("Monitoramento");
+  openTab("Acompanhamento");
   await run(option("Avisar de inicialização lenta", "30 s"));
   await run(option("Avisar de tarefa parada", "30 min"));
   await run(option("Janela de sessão ativa no Ao vivo", "15 min"));
   await run(option("Avisar dos limites do plano", "90%"));
   expect(saved()).toMatchObject({
+    boardTreeCost: false, boardSubtasks: true, boardSprint: true,
     commentOnClose: "never", taskItemTitle: false,
     workTrail: "parent", workOnCards: false, workInPalette: false, workInUsage: false,
     taskTimeout: "120", startupSeconds: "30", stallMinutes: "30", liveSessionMinutes: "15", limitWarnPercent: "90",
@@ -62,20 +72,24 @@ test("preferências das tarefas são editáveis pelo agent e gravadas na hora", 
 
 test("preferências da tela da tarefa, de integrações e de atalhos são editáveis pelo agent e gravadas na hora", async () => {
   await openSettings();
+  openTab("Ferramentas");
   openTab("Editor");
   await run(option("Painel de arquivos ao abrir uma tarefa", "Fechado"));
   await run(option("Editor e conversa", "Empilhados"));
+  openTab("Trabalho");
   openTab("Delegação");
   await check("Avisar de pedido repetido no Delegar", false);
   await check("Avisar no Delegar quando as tarefas param com o app", false);
-  openTab("Comunicação");
+  openTab("Acompanhamento");
   await run(option("Mensagens pendentes entre agents", "30 dias"));
   await check("Mostrar mensagens inferidas", false);
+  openTab("Extensões");
   openTab("Benchmarks");
   await check("Mostrar benchmarks de modelos nos seletores e em Uso", false);
-  openTab("Integrações");
+  openTab("Provedores");
   await check("Encurtar os títulos dos work items", false);
   await run({ ref: "Tags que indicam bloqueio", action: "setValue", args: ["parado"] });
+  openTab("App");
   openTab("Atalhos");
   await check("Atalhos de teclado", false);
   expect(saved()).toMatchObject({
@@ -92,20 +106,23 @@ test("a aparência vale na hora e, com os padrões de delegação, após reabrir
     ["Modo", "Escuro"],
     ["Tema", "Alto contraste"],
     ["Cor de destaque", "Verde"],
-    ["Tamanho da fonte", "Grande"],
+  ]) await run(option(ref!, label!));
+  openTab("Tipografia");
+  await run(option("Tamanho da fonte", "Grande"));
+  const size = screen.getByRole("spinbutton", { name: "Tamanho da letra no código e no terminal" });
+  fireEvent.change(size, { target: { value: "15" } });
+  fireEvent.blur(size);
+  openTab("Layout e movimento");
+  for (const [ref, label] of [
     ["Densidade", "Compacta"],
     ["Janelas", "Coladas"],
     ["Espaço entre as janelas", "12 px"],
     ["Arredondamento", "Médio"],
     ["Reduzir animações", "Sempre"],
   ]) await run(option(ref!, label!));
-  openTab("Tipografia");
-  const size = screen.getByRole("spinbutton", { name: "Tamanho da letra no código e no terminal" });
-  fireEvent.change(size, { target: { value: "15" } });
-  fireEvent.blur(size);
-  openTab("Agents e modelos");
-  await run(option("Agent padrão", "Oh My Pi"));
-  openTab("Autonomia e permissões");
+  openTab("CLIs");
+  await run({ ref: "Definir padrão: Oh My Pi", action: "press" });
+  openTab("Trabalho");
   await run(option("Autonomia padrão", "Somente leitura"));
   const appearance = {
     "data-av-theme": "dark",
@@ -149,7 +166,8 @@ test("a aba Integrações grava na hora o intervalo de repositórios", async () 
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(dialog.getByRole("tab", { name: "Integrações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Extensões" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Provedores" }));
   for (const step of [
     { ref: "Intervalo de atualização dos repositórios", action: "setValue", args: ["15 min"] },
   ] satisfies Parameters<typeof agent.act>[0]["steps"]) {
@@ -170,23 +188,23 @@ test("a autonomia padrão muda e restaurar volta só a linha ou a seção", asyn
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
-  expect(dialog.getByRole("tab", { name: "General" }).getAttribute("aria-selected")).toBe("true");
-  fireEvent.click(dialog.getByRole("tab", { name: "Agents and models" }));
-  expect(dialog.getByRole("radio", { name: "Codex" }).getAttribute("aria-checked")).toBe("true");
-  openTab("Autonomy and permissions");
+  expect(dialog.getByRole("tab", { name: "CLIs" }).getAttribute("aria-selected")).toBe("true");
+  // A CLI padrão não oferece o botão; as outras, sim.
+  expect(dialog.queryByRole("button", { name: "Set as default: Codex" })).toBeNull();
+  expect(dialog.getByRole("button", { name: "Set as default: Claude Code" })).toBeTruthy();
+  openTab("Work");
   // A chave antiga (`av.autonomy`) não vale com as preferências salvas.
   expect(dialog.getByRole("radio", { name: "Read-only" }).getAttribute("aria-checked")).toBe("true");
   fireEvent.click(dialog.getByRole("radio", { name: "Full" }));
   expect(loadUserSettings().autonomy).toBe("full");
   expect(dialog.queryByRole("textbox", { name: "Default directory" })).toBeNull();
-  openTab("Agents and models");
-  // Só a linha alterada mostra o restaurar.
-  expect(dialog.queryByRole("button", { name: "Restore default: Warn about repeated requests in Delegate" })).toBeNull();
-  fireEvent.click(dialog.getByRole("button", { name: "Restore default: Default agent" }));
-  await waitFor(() => expect(dialog.getByRole("radio", { name: "Claude Code" }).getAttribute("aria-checked")).toBe("true"));
+  openTab("CLIs");
+  // O agent padrão se escolhe na lista das CLIs, sem linha própria; quem desfaz é a seção.
+  fireEvent.click(dialog.getByRole("button", { name: "Restore section defaults" }));
+  await waitFor(() => expect(dialog.queryByRole("button", { name: "Set as default: Claude Code" })).toBeNull());
   await waitFor(async () => expect((await api.runDefaults()).defaults).toMatchObject({ agent: "claude_code" }));
   expect(loadUserSettings()).toMatchObject({ autonomy: "full", taskTimeout: "60" });
-  openTab("Autonomy and permissions");
+  openTab("Work");
   // A seção volta inteira, e as outras seções ficam como estavam.
   fireEvent.click(dialog.getByRole("button", { name: "Restore section defaults" }));
   expect(dialog.getByRole("radio", { name: "Full" }).getAttribute("aria-checked")).toBe("true");
@@ -205,6 +223,7 @@ test("idioma segue o do sistema (inglês no jsdom), muda na hora sem fechar e pe
   const app = renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
   await screen.findByRole("dialog", { name: "Settings" });
+  openTab("App");
   const choice = agent.snapshot().find((entry) => entry.label === "Language")
     ?.items?.find((item) => item.label === "Portuguese (Brazil)");
   expect(choice).toBeDefined();
@@ -234,19 +253,28 @@ test("a busca acha configurações de qualquer seção, sem acento, e edita ali 
 
   fireEvent.change(search, { target: { value: "notificacoes" } });
   const results = within(dialog.getByRole("region", { name: "Resultados da busca" }));
-  expect(results.getByRole("heading", { name: "Notificações" })).toBeTruthy();
+  expect(results.getByRole("heading", { name: "App › Notificações" })).toBeTruthy();
   fireEvent.click(results.getByRole("switch", { name: "Tocar um som curto" }));
   expect(loadUserSettings().notifySound).toBe(true);
 
-  // Um painel do daemon aparece como atalho para a seção.
+  // Um painel do daemon aparece como atalho para o tópico.
   fireEvent.change(search, { target: { value: "webhook" } });
-  fireEvent.click(dialog.getByRole("button", { name: "Abrir Integrações" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Abrir Provedores" }));
   await waitFor(() => expect(document.querySelector('[data-setting="integrations"][data-highlight]')).toBeTruthy());
-  expect(dialog.getByRole("tab", { name: "Integrações" }).getAttribute("aria-selected")).toBe("true");
+  expect(dialog.getByRole("tab", { name: "Provedores" }).getAttribute("aria-selected")).toBe("true");
   expect((search as HTMLInputElement).value).toBe("");
 
   fireEvent.change(search, { target: { value: "nada disso existe" } });
   expect(dialog.getByText("Nenhuma configuração encontrada para “nada disso existe”.")).toBeTruthy();
+
+  // Limpa busca, confere o contador em Modificadas e o botão "Restaurar tudo".
+  fireEvent.change(search, { target: { value: "" } });
+  const modifiedTab = dialog.getByRole("tab", { name: "Modificadas" });
+  expect(modifiedTab.textContent).toContain("1");
+  fireEvent.click(modifiedTab);
+  fireEvent.click(dialog.getByRole("button", { name: "Restaurar tudo" }));
+  expect(loadUserSettings().notifySound).toBe(false);
+  expect(dialog.getByText("Nenhuma preferência nesta lista.")).toBeTruthy();
 });
 
 test("bloquear um modelo grava no daemon e desbloquear todos limpa a CLI", async () => {
@@ -259,15 +287,20 @@ test("bloquear um modelo grava no daemon e desbloquear todos limpa a CLI", async
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
-  fireEvent.click(await screen.findByRole("tab", { name: "Agents e modelos" }));
-  const panel = await screen.findByRole("region", { name: "Modelos bloqueados" });
-  fireEvent.click(within(panel).getByRole("button", { name: /Claude Code/ }));
+  fireEvent.click(await screen.findByRole("tab", { name: "CLIs" }));
+  openTab("Claude Code");
+  const panel = await screen.findByRole("region", { name: "Preferências" });
+  fireEvent.click(within(panel).getByRole("button", { name: "Modelos bloqueados do Claude Code: Nenhum bloqueado" }));
   fireEvent.click(await within(panel).findByRole("checkbox", { name: "Haiku 5.5" }));
   await waitFor(() => expect(save).toHaveBeenCalledWith({ models: { claude_code: ["claude-haiku-5-5"] } }));
   expect(await within(panel).findByText("1 bloqueado")).toBeTruthy();
   fireEvent.click(within(panel).getByRole("button", { name: "Desbloquear claude-haiku-5-5" }));
   await waitFor(() => expect(save).toHaveBeenLastCalledWith({ models: {} }));
+  // Com um só, basta o X dele; "Desbloquear todos" vem a partir de dois.
   fireEvent.click(within(panel).getByRole("checkbox", { name: "Opus 5.5" }));
+  await within(panel).findByText("1 bloqueado");
+  expect(within(panel).queryByRole("button", { name: "Desbloquear todos" })).toBeNull();
+  fireEvent.click(within(panel).getByRole("checkbox", { name: "Haiku 5.5" }));
   fireEvent.click(await within(panel).findByRole("button", { name: "Desbloquear todos" }));
   await waitFor(() => expect(save).toHaveBeenLastCalledWith({ models: {} }));
 });
@@ -278,12 +311,13 @@ test("o campo de modelo consulta a CLI ao abrir e omite os modelos bloqueados", 
     { id: "beta", name: "Modelo Beta", description: null, provider: null, default: false, efforts: [], default_effort: null, blocked: true },
   ]);
   await openSettings();
-  openTab("Agents e modelos");
+  openTab("CLIs");
+  openTab("Codex");
   const dialog = within(screen.getByRole("dialog", { name: "Configurações" }));
   const trigger = await dialog.findByRole("button", { name: "Buscar modelos de Codex" });
   expect(models).not.toHaveBeenCalledWith("codex");
   fireEvent.click(trigger);
-  const item = await screen.findByRole("option", { name: /Modelo Alfa/ });
+  const item = await screen.findByRole("option", { name: /^Modelo Alfa/ });
   expect(screen.queryByRole("option", { name: /Modelo Beta/ })).toBeNull();
   fireEvent.click(item);
   await waitFor(async () => expect((await api.runDefaults()).defaults).toMatchObject({ models: { codex: "alpha" } }));

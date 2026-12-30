@@ -167,6 +167,7 @@ async function channelSetting(info: UpdateChannelInfo) {
   await press("Configurações");
   const dialog = await screen.findByRole("dialog", { name: "Configurações" });
   fireEvent.click(within(dialog).getByRole("tab", { name: "Sistema" }));
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Atualizações" }));
   await within(dialog).findByRole("radio", { name: "Beta" });
   const row = dialog.querySelector<HTMLElement>('[data-setting="updateChannel"]')!;
   return { row, radio: (name: string) => within(row).getByRole("radio", { name }) };

@@ -29,7 +29,7 @@ três passos e começa aberto enquanto não há agendamento.
   - **Mensal**: dia de 1 a 28 e hora.
 - **O que roda**:
   - **Um bot**: o bot e o pedido. Vazio, vale a missão do bot.
-  - **Uma tarefa**: o projeto, o preset (sem preset, o agent padrão) e o pedido.
+  - **Uma tarefa**: o projeto, o preset (sem preset, a CLI padrão) e o pedido.
 - **Recuperar execução perdida**: se a hora passou com o daemon desligado (ou com o computador suspenso), roda
   uma vez quando ele voltar. Desligado, a vez que atrasou mais de 2 minutos é perdida: a lista mostra o aviso e o
   agendamento segue para a próxima.
@@ -53,7 +53,7 @@ um agendamento é uma tarefa como as outras, marcada com o agendamento de origem
 Um agendamento **Uma vez** se desliga depois de rodar. Apagar o bot ou o projeto do alvo desliga na hora os
 agendamentos que apontavam para ele, com o motivo na lista; para religar, escolha outro alvo (desligar e apagar
 continuam funcionando). Apagar o preset de um agendamento de tarefa só o deixa sem preset: ele segue ligado, com
-o agent padrão do projeto.
+a CLI padrão do projeto.
 
 ## O daemon
 

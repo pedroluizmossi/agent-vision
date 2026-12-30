@@ -66,7 +66,7 @@ comando novo pode atendê-la** (o `only_ui` no `main.rs` e a capacidade por webv
 Para adicionar uma preferência de UI:
 
 1. Campo em `UserSettings` e `DEFAULT_SETTINGS` (`src/lib/user-settings.ts`, com validação na leitura).
-2. Entrada em `SETTINGS` (`src/lib/settings-registry.ts`: seção, bloco, rótulo e controle; a linha, a busca, a paleta e o restaurar saem dela).
+2. Entrada em `SETTINGS` (`src/lib/settings-registry.ts`: seção, bloco, rótulo e controle; a linha, a busca, a paleta e o restaurar saem dela). A de um agent só leva `agent` e aparece na página dele (`AgentPage.tsx`, ADR 0091), numa `SettingLine` dentro de um `SettingsGroup`.
 3. Textos em `en` e `pt` e teste em `src/settings*.agent.test.tsx` (um arquivo por assunto).
 4. Controle que não cabe numa linha vai em `components/settings/custom.tsx`; bloco com estado no daemon, em `components/settings/panels.tsx`.
 

@@ -81,7 +81,7 @@ Mais detalhes em [Worktrees](../conceitos/worktrees.md) e no [guia da CLI](../gu
    do assistente, o mesmo cadastro fica em **Adicionar**, na barra lateral. O app só lê tarefas e sessões
    locais das pastas que você adiciona.
 3. **Delegue.** No passo **Primeira tarefa**, um pedido pronto (como **Explicar a arquitetura**) abre o
-   **Delegar tarefa** já preenchido com o projeto, o agent padrão (ou o preset escolhido em **Quem faz**) e
+   **Delegar tarefa** já preenchido com o projeto, a CLI padrão (ou o preset escolhido em **Quem faz**) e
    autonomia **Somente leitura**; revise e
    clique em **Delegar**. **Escrever o meu** abre o diálogo com o pedido em branco. Depois, o Delegar abre
    pela tecla `n`, pelo botão **Novo trabalho** ou pela paleta (`Ctrl+K`). Sem projeto cadastrado, o diálogo

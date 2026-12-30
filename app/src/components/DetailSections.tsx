@@ -101,7 +101,7 @@ function CompactionNote({ task, onLeave }: { task: Pick<Task, "agent" | "context
     <p className="text-muted-fg text-xs">
       {origin.agent ? t("compaction.noteInherited", { tokens, agent: AGENT_LABEL[origin.agent] }) : t("compaction.noteOwn", { tokens })}{" "}
       <PlainButton className="text-fg underline-offset-2 hover:underline"
-        onClick={() => { onLeave?.(); runAction("app.settings", { tab: "models" }); }}>
+        onClick={() => { onLeave?.(); runAction("app.settings", { field: "compaction", agent: task.agent, solo: true }); }}>
         {t("compaction.change")}
       </PlainButton>
     </p>

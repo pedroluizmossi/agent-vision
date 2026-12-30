@@ -18,7 +18,7 @@ o Windows PowerShell.
 
 ## Pelo app
 
-Em **Configurações → Contas** (ver [Contas do Claude Code](app/contas.md)), cada conta mostra se o uso
+Em **Configurações → CLIs → Claude Code** (ver [Contas do Claude Code](app/contas.md)), cada conta mostra se o uso
 do plano chega ao app.
 
 - **Mostrar o uso desta conta** põe no `settings.json` da conta um comando do av

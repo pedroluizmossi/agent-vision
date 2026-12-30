@@ -51,7 +51,7 @@ export function UsageLimitsPanel({ alertsOnly = false }: { alertsOnly?: boolean 
         limits: entry.limits.filter((limit) => limitView(limit, warn, now).level !== "ok"),
       })).filter((entry) => entry.limits.length > 0)
     : all;
-  // Apelidos das contas do Claude Code (Configurações → Contas).
+  // Apelidos das contas do Claude Code (Configurações → CLIs → Claude Code).
   const agents = useAgents().data;
   const labels = new Map((agents?.find((a) => a.kind === "claude_code")?.accounts ?? []).flatMap((a) => (a.label ? [[a.name, a.label] as const] : [])));
   if (alertsOnly && !list.length) return null;

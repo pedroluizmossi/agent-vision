@@ -178,7 +178,8 @@ O processo de um plugin não recebe nenhuma variável do daemon: só `PATH`, `HO
 ## O que aparece na aba Sistema
 
 Toda variável `AV_*` do daemon aparece na aba **Sistema**, menos `AV_ALLOWED_ORIGINS` (e
-`AV_MCP_URL`, `AV_MCP_DELEGATE`, `AV_PLUGIN_ID`, `AV_PLUGIN_API`, `AV_REAL_PROJECT` e `AV_REQUIRE_SANDBOX`, que não configuram o daemon). As CLIs de agents aparecem pelo
+`AV_MCP_URL`, `AV_MCP_DELEGATE`, `AV_PLUGIN_ID`, `AV_PLUGIN_API`, `AV_REAL_PROJECT` e `AV_REQUIRE_SANDBOX`, que não configuram o daemon). As de uma CLI só
+aparecem na [página dela](configuracoes-do-app.md#página-da-cli), em **CLIs**. As CLIs de agents mostram o
 caminho pedido (o valor de `AV_*_BIN` ou o nome padrão), a origem e o caminho achado (`requested`,
 `source`, `env_var` e `path` de `GET /api/agents`); as CLIs dos plugins oficiais (`gh`, `az`, `ai-memory`, `code-index`) e o editor pelo
 `GET /api/system/tools`, com os mesmos campos; e o resto pelos campos de `GET /api/system`. Cada linha diz

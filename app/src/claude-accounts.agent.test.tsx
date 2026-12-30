@@ -78,8 +78,8 @@ test("contas do claude: o botão põe o repasse do uso no statusline da conta", 
   renderSettings();
   const work = within(await screen.findByRole("listitem", { name: "claude-work" }));
   expect(work.getByText("O uso do plano (%) desta conta não chega ao app.")).toBeTruthy();
-  // A conta com outro statusline avisa que ele continua aparecendo.
-  expect(within(screen.getByRole("listitem", { name: "claude" })).getByText(/continua aparecendo como antes/)).toBeTruthy();
+  // A conta com outro statusline avisa que ele continua igual.
+  expect(within(screen.getByRole("listitem", { name: "claude" })).getByText(/que continua igual/)).toBeTruthy();
 
   fireEvent.click(work.getByRole("button", { name: "Mostrar o uso de claude-work" }));
   await waitFor(() => expect(toggle).toHaveBeenCalledWith("claude-work", true));

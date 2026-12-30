@@ -15,6 +15,7 @@ test("a aba Notificações grava quais eventos avisam, onde, o som e testa o avi
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "App" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Notificações" }));
 
   const box = (name: string) => within(dialog.getByRole("group", { name: "Avisar quando uma tarefa" })).getByRole("checkbox", { name });
@@ -106,6 +107,7 @@ test("o terminal pode ocupar a área inteira", async () => {
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Ferramentas" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Terminal" }));
   fireEvent.click(dialog.getByRole("switch", { name: "Terminal ocupa a área inteira" }));
   await waitFor(() => expect(loadUserSettings().terminalFullBleed).toBe(true));
@@ -118,6 +120,7 @@ test("o resultado dos comandos vai ao agent por padrão, e a aba Terminal o desl
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Ferramentas" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Terminal" }));
   fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Contar ao agent o resultado dos comandos" })).getByRole("radio", { name: "Não contar" }));
   await waitFor(() => expect(loadUserSettings().commandResults).toBe("off"));
@@ -133,6 +136,7 @@ test("o desenho do terminal pela GPU vem ligado e desliga na aba Terminal", asyn
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Ferramentas" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Terminal" }));
   fireEvent.click(dialog.getByRole("switch", { name: "Desenhar o terminal pela GPU" }));
   await waitFor(() => expect(loadUserSettings().terminalGpu).toBe(false));
@@ -150,6 +154,7 @@ test("logs dos serviços: colorir (ligado por padrão) e compacto (desligado) na
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Ferramentas" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Serviços" }));
   fireEvent.click(dialog.getByRole("switch", { name: "Colorir os logs dos serviços" }));
   fireEvent.click(dialog.getByRole("switch", { name: "Logs dos serviços compactos" }));
@@ -163,6 +168,7 @@ test("consumo dos serviços: ligado por padrão, desligado na aba Serviços e va
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Ferramentas" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Serviços" }));
   fireEvent.click(dialog.getByRole("switch", { name: "Mostrar o consumo dos serviços" }));
   await waitFor(() => expect(loadUserSettings().serviceUsage).toBe(false));
@@ -181,7 +187,8 @@ test("custo mostrado: equivalente em API por padrão, só gasto pela aba Uso e c
     expect(result.ok, result.error?.message).toBe(true);
   }
   await screen.findByRole("dialog", { name: "Configurações" });
-  openTab("Uso e custos");
+  openTab("Sistema");
+  openTab("Custo e manutenção");
   {
     const result = await agent.act({ steps: [{ ref: "Custo mostrado", action: "setValue", args: ["Só o gasto real"] }] });
     expect(result.ok, result.error?.message).toBe(true);
@@ -311,7 +318,8 @@ test("preset que executa features: Tech lead por padrão, escolhido entre os pre
     expect(result.ok, result.error?.message).toBe(true);
   }
   await screen.findByRole("dialog", { name: "Configurações" });
-  openTab("Planejamento");
+  openTab("Trabalho");
+  openTab("Planejamento e quadro");
   {
     const result = await agent.act({ steps: [{ ref: "Preset que executa features", action: "setValue", args: ["0b7e2a4c-5d1f-4c8e-9a30-6f2d8e1b7c55"] }] });
     expect(result.ok, result.error?.message).toBe(true);
@@ -335,7 +343,8 @@ test("isolar em worktree é preferência do Delegar, e valor inválido volta ao 
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(dialog.getByRole("tab", { name: "Autonomia e permissões" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Trabalho" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Delegação" }));
   const result = await agent.act({ steps: [{ ref: "Isolar as tarefas numa worktree", action: "setChecked", args: [true] }] });
   expect(result.ok, result.error?.message).toBe(true);
   expect(loadUserSettings().delegateIsolated).toBe(true);
@@ -350,6 +359,7 @@ test("modo e Opções do Delegar são preferências, e valor inválido volta ao 
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Trabalho" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Delegação" }));
   const result = await agent.act({ steps: [
     { ref: "Modo padrão do Delegar", action: "setValue", args: ["Com revisão"] },
@@ -359,7 +369,7 @@ test("modo e Opções do Delegar são preferências, e valor inválido volta ao 
   expect(loadUserSettings()).toMatchObject({ delegateMode: "review", delegateOptionsOpen: true });
 });
 
-test("a conta padrão da aba Contas é gravada no daemon, para valer em todo envio", async () => {
+test("a conta padrão, na página do Claude Code, é gravada no daemon, para valer em todo envio", async () => {
   setupDaemon();
   vi.spyOn(api, "agents").mockResolvedValue([
     { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true,
@@ -371,7 +381,8 @@ test("a conta padrão da aba Contas é gravada no daemon, para valer em todo env
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(dialog.getByRole("tab", { name: "Contas" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "CLIs" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Claude Code" }));
   await dialog.findByText("Conta das tarefas novas");
   {
     const result = await agent.act({ steps: [{ ref: "Conta das tarefas novas", action: "setValue", args: ["Trabalho"] }] });
@@ -394,6 +405,7 @@ test("a aba Notificações mostra a permissão do sistema e pede só por clique"
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "App" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Notificações" }));
   expect(await dialog.findByText("Ainda não pedida")).toBeTruthy();
   expect(request).not.toHaveBeenCalled();

@@ -1,6 +1,7 @@
 // Registro das linhas da aba Sistema: de qual grupo cada uma é, de qual variável `AV_*` vem, onde está a
 // ajuda e que palavras a acham na busca da central de Configurações. A tela e a busca saem daqui.
 import type { TFunction } from "i18next";
+import type { AgentKind } from "@/api";
 import { DOCS_URL } from "@/lib/setup-wizard";
 import { matchesWords, normalizeSearch, searchWords } from "@/lib/settings-registry";
 
@@ -22,6 +23,10 @@ export type SystemField = {
   name?: string;
   env?: readonly string[];
   keywords?: string;
+  /** A linha é de um agent só: aparece na página dele, em Agents, e não na aba Sistema. */
+  agent?: AgentKind;
+  /** Quando editável fora de Estado e diagnóstico, a visão das Configurações que a abre. */
+  view?: string;
   /** Caminho dentro de `docs/`; sem ele vale o do grupo. */
   doc?: string;
   saved?: boolean;
@@ -48,10 +53,10 @@ const f = (group: SystemGroup, id: string, label: string, env?: string | readonl
 });
 
 export const SYSTEM_FIELDS: readonly SystemField[] = [
-  { id: "cli.claude_code", group: "clis", name: "Claude Code", env: ["AV_CLAUDE_BIN"], keywords: "claude cli agent" },
-  { id: "cli.codex", group: "clis", name: "Codex", env: ["AV_CODEX_BIN"], keywords: "cli agent openai" },
-  { id: "cli.omp", group: "clis", name: "Oh My Pi", env: ["AV_OMP_BIN"], keywords: "omp cli agent" },
-  { id: "cli.agy", group: "clis", name: "Antigravity", env: ["AV_AGY_BIN"], keywords: "agy gemini cli agent" },
+  { id: "cli.claude_code", group: "clis", agent: "claude_code", name: "Claude Code", env: ["AV_CLAUDE_BIN"], keywords: "claude cli agent" },
+  { id: "cli.codex", group: "clis", agent: "codex", name: "Codex", env: ["AV_CODEX_BIN"], keywords: "cli agent openai" },
+  { id: "cli.omp", group: "clis", agent: "omp", name: "Oh My Pi", env: ["AV_OMP_BIN"], keywords: "omp cli agent" },
+  { id: "cli.agy", group: "clis", agent: "agy", name: "Antigravity", env: ["AV_AGY_BIN"], keywords: "agy gemini cli agent" },
   { id: "tool.github", group: "clis", name: "GitHub", env: ["AV_GH_BIN"], keywords: "gh" },
   { id: "tool.azure_devops", group: "clis", name: "Azure DevOps", env: ["AV_AZ_BIN"], keywords: "az azure" },
   f("clis", "tool.editor", "toolEditor", "AV_EDITOR", { keywords: "code vscode" }),
@@ -78,15 +83,15 @@ export const SYSTEM_FIELDS: readonly SystemField[] = [
   f("daemon", "busLagged", "busLagged", undefined, { keywords: "resync websocket" }),
 
   f("orchestration", "mcp", "mcp", undefined, { keywords: "orquestração delegate" }),
-  f("orchestration", "maxDepth", "maxDepth", "AV_MAX_DEPTH", { keywords: "limite delegar delegation limit" }),
-  f("orchestration", "maxActive", "maxActive", "AV_MAX_SUBTASKS", { keywords: "limite fila paralelo queue parallel limit" }),
-  f("orchestration", "maxTreeTasks", "maxTreeTasks", "AV_MAX_TREE_TASKS", { keywords: "limite delegar delegation limit" }),
+  f("orchestration", "maxDepth", "maxDepth", "AV_MAX_DEPTH", { view: "system/limits", keywords: "limite delegar delegation limit" }),
+  f("orchestration", "maxActive", "maxActive", "AV_MAX_SUBTASKS", { view: "system/limits", keywords: "limite fila paralelo queue parallel limit" }),
+  f("orchestration", "maxTreeTasks", "maxTreeTasks", "AV_MAX_TREE_TASKS", { view: "system/limits", keywords: "limite delegar delegation limit" }),
   f("orchestration", "workRetries", "workRetries", "AV_WORK_RETRIES", { keywords: "plano supervisão retry" }),
   f("orchestration", "workCorrections", "workCorrections", "AV_WORK_CORRECTIONS", { keywords: "plano supervisão" }),
   f("orchestration", "workTimeout", "workTimeout", "AV_WORK_TIMEOUT_SECS", { keywords: "plano prazo timeout" }),
   f("orchestration", "workFallback", "workFallback", "AV_WORK_FALLBACK_PRESET", { keywords: "plano preset fallback" }),
   f("orchestration", "treeTasksWindow", "treeTasksWindow", "AV_TREE_TASKS_WINDOW_HOURS", { keywords: "janela window subtarefas" }),
-  f("orchestration", "maxWatches", "maxWatches", "AV_MAX_WATCHES", { keywords: "watch esperar aviso acompanhar wait notify limite limit", doc: "guias/orquestracao.md#esperar-algo-que-não-foi-delegado" }),
+  f("orchestration", "maxWatches", "maxWatches", "AV_MAX_WATCHES", { view: "system/limits", keywords: "watch esperar aviso acompanhar wait notify limite limit", doc: "guias/orquestracao.md#esperar-algo-que-não-foi-delegado" }),
   f("orchestration", "maxRunning", "maxRunning", "AV_MAX_RUNNING", { keywords: "fila queue" }),
   f("orchestration", "retryDelay", "retryDelay", "AV_RETRY_DELAY", { keywords: "retry tentativa", doc: "conceitos/ciclo-da-tarefa.md#tentativa-automática" }),
   f("orchestration", "autoPrune", "autoPrune", "AV_PRUNE_DAYS"),
@@ -98,17 +103,17 @@ export const SYSTEM_FIELDS: readonly SystemField[] = [
   f("sessions", "liveIdle", "liveIdle", "AV_LIVE_IDLE_SECS"),
   f("sessions", "liveBackground", "liveBackground", "AV_LIVE_BACKGROUND_SECS"),
   f("sessions", "permissionTimeout", "permissionTimeout", "AV_PERMISSION_TIMEOUT_SECS", { keywords: "permissão ask aprovação", doc: "referencia/autonomia.md" }),
-  f("sessions", "claudePlanTools", "claudePlanTools", "AV_CLAUDE_PLAN_TOOLS", { keywords: "plano plan" }),
+  f("sessions", "claudePlanTools", "claudePlanTools", "AV_CLAUDE_PLAN_TOOLS", { agent: "claude_code", keywords: "plano plan" }),
   f("sessions", "agentPlan", "agentPlan", "AV_AGENT_PLAN", { keywords: "plano plan passos steps", doc: "guias/app/tarefa.md#plano-do-agent" }),
-  f("sessions", "codexReasoning", "codexReasoning", "AV_CODEX_REASONING_SUMMARY", { keywords: "raciocínio pensamento reasoning thinking codex", doc: "guias/app/tarefa.md#raciocínio-do-codex" }),
-  f("sessions", "claudeThinking", "claudeThinking", "AV_CLAUDE_THINKING_SUMMARY", { keywords: "raciocínio pensamento reasoning thinking claude", doc: "guias/app/tarefa.md#raciocínio-do-claude-code" }),
+  f("sessions", "codexReasoning", "codexReasoning", "AV_CODEX_REASONING_SUMMARY", { agent: "codex", keywords: "raciocínio pensamento reasoning thinking codex", doc: "guias/app/tarefa.md#raciocínio-do-codex" }),
+  f("sessions", "claudeThinking", "claudeThinking", "AV_CLAUDE_THINKING_SUMMARY", { agent: "claude_code", keywords: "raciocínio pensamento reasoning thinking claude", doc: "guias/app/tarefa.md#raciocínio-do-claude-code" }),
   f("sessions", "conversationLinks", "conversationLinks", "AV_CONVERSATION_LINKS", { keywords: "github pull request pr issue", doc: "guias/app/tarefa.md#prs-e-issues-da-conversa" }),
   f("sessions", "agentQuestions", "agentQuestions", "AV_AGENT_QUESTIONS", { keywords: "perguntas questions", doc: "guias/app/tarefa.md#perguntas-do-agent" }),
   f("sessions", "panelFixes", "panelFixes", "AV_PANEL_FIXES", { keywords: "painel painéis panel spec", doc: "referencia/paineis.md" }),
   f("sessions", "toolOutput", "toolOutput", "AV_TOOL_OUTPUT_CHARS"),
   f("sessions", "sessionScan", "sessionScan", "AV_SESSION_SCAN_SECS", { doc: `${ENV}#sessões-locais-e-contas` }),
   f("sessions", "sessionWatch", "sessionWatch", "AV_SESSION_WATCH_SECS", { doc: `${ENV}#sessões-locais-e-contas` }),
-  f("sessions", "claudeHomes", "claudeHomes", "AV_CLAUDE_HOMES", { keywords: "contas accounts", doc: `${ENV}#sessões-locais-e-contas` }),
+  f("sessions", "claudeHomes", "claudeHomes", "AV_CLAUDE_HOMES", { agent: "claude_code", keywords: "contas accounts", doc: `${ENV}#sessões-locais-e-contas` }),
   f("sessions", "limitsDir", "limitsDir", "AV_LIMITS_DIR", { keywords: "statusline", doc: "guias/statusline.md" }),
 
   f("connections", "credentialTtl", "credentialTtl", "AV_CREDENTIAL_TTL_SECS", { keywords: "credencial credential", doc: "guias/conexoes.md#credencial" }),

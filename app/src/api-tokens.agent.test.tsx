@@ -61,6 +61,7 @@ async function openTokens() {
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = await screen.findByRole("dialog", { name: "Configurações" });
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Segurança" }));
   fireEvent.click(within(dialog).getByRole("tab", { name: "Tokens da API" }));
   return dialog;
 }

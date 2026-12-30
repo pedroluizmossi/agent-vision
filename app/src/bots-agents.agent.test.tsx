@@ -96,7 +96,7 @@ test("a navegação tem Bots e Agenda, e os agents saíram do cabeçalho para um
   // O cartão do bot diz com qual agent ele roda e leva até ele.
   const card = within(await screen.findByRole("listitem", { name: "Relatório diário" }));
   expect(card.getByRole("link", { name: "Investigador" }).getAttribute("href")).toBe("/agents?preset=inv");
-  expect(within(screen.getByRole("listitem", { name: "Docs" })).getByText("O agent padrão do app")).toBeTruthy();
+  expect(within(screen.getByRole("listitem", { name: "Docs" })).getByText("A CLI padrão do app")).toBeTruthy();
 });
 
 test("a tela Agents abre o agent da URL e mostra os bots que o usam, com o atalho para um bot novo", async () => {

@@ -305,27 +305,27 @@ um modal no centro da tela com o app esmaecido atrás. São seis passos, e todo 
    sistema), o tema e os [avisos de fim de tarefa](notificacoes.md) (ligar, onde avisar, **Pedir permissão** do
    sistema com o estado dela e **Testar notificação**). Tudo vale na hora, inclusive o idioma do próprio
    assistente, e é o único passo que funciona sem o daemon.
-2. **Agents**: um cartão por CLI (Claude Code, Codex, Oh My Pi), com o caminho, a versão, as contas do
+2. **CLIs**: um cartão por CLI (Claude Code, Codex, Oh My Pi), com o caminho, a versão, as contas do
    Claude Code e o login de cada uma. A CLI ausente mostra como instalar. O login vem do comando de status da
    própria CLI (`claude auth status`, `codex login status`), conferido quando um passo precisa dele (e guardado
    por alguns minutos) ou em **Conferir de novo**; o Oh My Pi não tem esse comando, então mostra só binário e
    versão. Com mais de uma conta do Claude Code, o passo dá o apelido de cada uma e escolhe a **Conta das
-   tarefas novas** (as mesmas peças de [Configurações → Contas](contas.md)).
+   tarefas novas** (as mesmas peças de [Configurações → CLIs → Claude Code](contas.md)).
 3. **Projeto**: o mesmo cadastro do **Adicionar projeto**, mais as pastas onde as CLIs já têm sessões e que
    ainda não são projetos (só o caminho, as CLIs e a data da última sessão). Cadastrada a pasta, o assistente
    mostra o que o daemon vê nela: se é repositório git, se tem `AGENTS.md` ou `CLAUDE.md` e se tem remoto do
    GitHub ou do Azure DevOps.
-4. **Como você delega**: agent padrão (só entre as CLIs encontradas, cada uma com **Com login** ou **Sem
+4. **Como você delega**: CLI padrão (só entre as CLIs encontradas, cada uma com **Com login** ou **Sem
    login**), autonomia padrão e **Isolar as tarefas numa worktree**. Grava nas mesmas preferências de
-   **Configurações → Inteligência artificial**. Se o agent padrão está sem login e outro tem, o passo já começa com o que tem.
+   **Configurações → IA**. Se a CLI padrão está sem login e outra tem, o passo já começa com a que tem.
    Embaixo, os **Presets prontos** que o daemon criou na primeira subida (nome, agent e para que servem), com
    **Gerenciar presets**.
 5. **Ligações** (opcional): ligar as CLIs ao agent-vision, importar os servidores MCP delas como conexões e o
    estado das integrações. Nada acontece sem clique. Sem a CLI `av` no `PATH` do daemon
    (o caso comum com o daemon embutido do app), o bloco explica como instalá-la e tem **Conferir de novo**.
 6. **Primeira tarefa**: pedidos prontos só leitura que abrem o Delegar preenchido com o projeto do passo 3,
-   ou **Escrever o meu**. **Quem faz** escolhe o agent padrão ou um dos presets. Se a CLI disse que o agent
-   escolhido está sem login, o passo avisa antes, com o comando de login e **Ir ao passo Agents**; login não
+   ou **Escrever o meu**. **Quem faz** escolhe a CLI padrão ou um dos presets. Se a CLI disse que o agent
+   escolhido está sem login, o passo avisa antes, com o comando de login e **Ir ao passo CLIs**; login não
    conferido ou CLI sem comando de status não geram aviso. Delegar conclui o assistente.
 
 **Com o daemon fora do ar** na primeira abertura, o assistente abre assim mesmo: o primeiro passo funciona, e

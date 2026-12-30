@@ -81,6 +81,7 @@ async function openSection(name: string) {
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = await screen.findByRole("dialog", { name: "Configurações" });
+  if (name === "Conexões" || name === "Skills") fireEvent.click(within(dialog).getByRole("tab", { name: "Extensões" }));
   fireEvent.click(within(dialog).getByRole("tab", { name }));
   return dialog;
 }
@@ -337,7 +338,7 @@ test("o uso das conexões mostra as chamadas vindas do terminal e a última cham
   expect(within(dialog).getByText("Ferramenta que o agent não tem")).toBeTruthy();
 });
 
-test("MCP e skill de cada CLI aparecem no Sistema, com instalar e atualizar", async () => {
+test("MCP e skill da CLI aparecem na página do agent, só os dele, com instalar e atualizar", async () => {
   setupDaemon();
   const [claude, codex] = links.clis;
   const state: CliLinks = {
@@ -357,14 +358,25 @@ test("MCP e skill de cada CLI aparecem no Sistema, com instalar e atualizar", as
     .mockRejectedValueOnce(new Error("sem permissão na pasta"))
     .mockResolvedValue({ ...state, clis: [{ ...state.clis[0], skill: "current" }, state.clis[1]] });
   const relink = vi.spyOn(api, "setCliLink").mockResolvedValue(state);
-  const dialog = await openSection("Sistema");
-  const first = within(await within(dialog).findByRole("listitem", { name: "Claude Code" }));
-  expect(first.getByText("ligada, mas o programa não foi encontrado")).toBeTruthy();
-  expect(first.getByText("desatualizada")).toBeTruthy();
+  const dialog = await openSection("CLIs");
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Codex" }));
   // A editada pelo usuário mostra o estado e não oferece mexer.
-  const second = within(within(dialog).getByRole("listitem", { name: "Codex" }));
-  expect(second.getByText(/não é alterada/)).toBeTruthy();
+  const second = within(await within(dialog).findByRole("listitem", { name: "Codex" }));
+  fireEvent.click(second.getByRole("button", { name: "Detalhes da ligação: Codex" }));
+  expect(await second.findByText(/não é alterada/)).toBeTruthy();
   expect(second.queryByRole("button", { name: /skill/ })).toBeNull();
+
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Claude Code" }));
+  const first = within(await within(dialog).findByRole("listitem", { name: "Claude Code" }));
+  // O resumo diz o problema e traz só o botão que o resolve; o resto fica nos detalhes.
+  expect(first.getByText("A ligação está quebrada")).toBeTruthy();
+  expect(first.getByRole("button", { name: "Corrigir Claude Code" })).toBeTruthy();
+  expect(first.queryByRole("button", { name: "Atualizar skill no Claude Code" })).toBeNull();
+  fireEvent.click(first.getByRole("button", { name: "Detalhes da ligação: Claude Code" }));
+  expect(await first.findByText("ligada, mas o programa não foi encontrado")).toBeTruthy();
+  expect(first.getAllByRole("button", { name: "Corrigir Claude Code" })).toHaveLength(1);
+  expect(first.getByText("desatualizada")).toBeTruthy();
+  expect(within(dialog).queryByRole("listitem", { name: "Codex" })).toBeNull();
 
   fireEvent.click(first.getByRole("button", { name: "Atualizar skill no Claude Code" }));
   expect((await within(dialog).findByText("sem permissão na pasta")).getAttribute("role")).toBe("alert");

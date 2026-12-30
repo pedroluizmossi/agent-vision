@@ -480,7 +480,7 @@ export interface TurnBase {
  * `others` traz os outros agents, cada um num submenu: escolher um modelo ali troca também o agent
  * (`onAgentChange`). Os catálogos são adiantados: o do agent no mouse ou foco, os outros com o menu aberto.
  */
-export function TurnOptionsButton({ agent, account, base, options, setOptions, onOpen, others = [], onAgentChange, effortOnly = false, line = false }: {
+export function TurnOptionsButton({ agent, account, base, options, setOptions, onOpen, others = [], onAgentChange, effortOnly = false, line = false, field }: {
   agent: AgentKind | null;
   /** Conta do Claude Code de quem é o catálogo; sem ela, a principal. */
   account?: string | null;
@@ -494,6 +494,8 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
   effortOnly?: boolean;
   /** Na linha embaixo do campo: mais baixo e com o ícone do agent (ou o nome, com os rostos desligados). */
   line?: boolean;
+  /** Num formulário, e não no campo de mensagem: o nome do campo. O botão ganha a forma de campo e mostra a CLI. */
+  field?: string;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -551,16 +553,17 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
         onFocus={warm}
         // Sem agent e sem `onOpen` não há o que mostrar; com `onOpen`, abrir é o que carrega o agent.
         disabled={agent == null && !onOpen}
-        aria-label={t(changed ? "task.composer.optionsChangedNamed" : "task.composer.optionsNamed", { summary })}
-        title={t(changed ? "task.composer.optionsChangedNamed" : "task.composer.optionsNamed", { summary })}
-        className={cx(
+        aria-label={field ? `${field}: ${agent ? `${AGENT_LABEL[agent]} · ` : ""}${summary}` : t(changed ? "task.composer.optionsChangedNamed" : "task.composer.optionsNamed", { summary })}
+        title={field ? undefined : t(changed ? "task.composer.optionsChangedNamed" : "task.composer.optionsNamed", { summary })}
+        className={field ? "w-72 max-w-full gap-2 font-normal" : cx(
           "gap-1 border-transparent bg-transparent text-xs shadow-none",
           line ? "h-6 max-w-64 min-w-0 px-1" : "h-8 max-w-56 px-2",
           changed ? "text-primary" : "text-muted-fg hover:text-fg",
         )}
       >
+        {field && agent && <><AgentFace agent={agent} size="xs" /><span className="shrink-0">{AGENT_LABEL[agent]}</span></>}
         {line && agent && <AgentFace agent={agent} size="xs" fallback={<span className="shrink-0">{AGENT_LABEL[agent]}</span>} />}
-        <span className="min-w-0 truncate">{summary}</span>
+        <span className={cx("min-w-0 truncate", field && "text-muted-fg flex-1 text-start")}>{summary}</span>
         <ChevronDownIcon aria-hidden className="size-3.5 shrink-0" />
       </MenuTrigger>
       <MenuContent className="min-w-64">
@@ -630,8 +633,8 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
             </MenuRadioGroup>
           </MenuSubContent>
         </MenuSub>}
-        <MenuSeparator />
-        <p className="text-muted-fg px-2 py-1 text-xs">{t("task.composer.optionsHint")}</p>
+        {!field && <MenuSeparator />}
+        {!field && <p className="text-muted-fg px-2 py-1 text-xs">{t("task.composer.optionsHint")}</p>}
       </MenuContent>
     </Menu>
   );

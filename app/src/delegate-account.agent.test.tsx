@@ -82,7 +82,7 @@ test("sem escolha no Delegar, a conta dos padrões aparece, e o envio a deixa co
   await api.saveRunDefaults({ agent: null, models: {}, account: "claude-work" });
   const { dialog, submit } = await openDelegate([claude([{ name: "claude" }, { name: "claude-work", label: "Trabalho" }])]);
   await waitFor(() => expect(dialog.getByRole("combobox", { name: "Conta do Claude Code" }).textContent).toBe("Trabalho"));
-  expect(dialog.getByText("A sua conta padrão (Configurações → Contas).")).toBeTruthy();
+  expect(dialog.getByText("A sua conta padrão (Configurações → CLIs → Claude Code).")).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "Delegar" }));
   await waitFor(() => expect(submit).toHaveBeenCalled());
   expect(submit.mock.calls[0][0]).not.toHaveProperty("account");
