@@ -6,6 +6,7 @@ import { ExternalLinkIcon, GitPullRequestIcon } from "lucide-react";
 import { isSettled, type Task } from "@/api";
 import { useState } from "react";
 import { Button } from "@ui-sdk/react/button";
+import { Input } from "@ui-sdk/react/input";
 import { usePullLink } from "@/lib/daemon";
 import { canPublish } from "@/lib/actions/tasks";
 import { cx } from "@/lib/cx";
@@ -14,6 +15,7 @@ import { relative } from "@/lib/format";
 import { openExternal } from "@/lib/links";
 import { ActionButton } from "./ActionButton";
 import { FailingChecks, PullLine, pullFacts } from "./PullSummary";
+import { PlainButton } from "@/components/PlainButton";
 
 const SMALL = "h-7 px-2 text-xs";
 
@@ -33,10 +35,10 @@ export function TaskPullCard({ task }: { task: Task }) {
       <div className="flex min-w-0 items-start gap-2">
         <GitPullRequestIcon aria-hidden className={cx("mt-0.5 size-3.5 shrink-0", facts[0].tone ?? "text-muted-fg")} />
         <div className="min-w-0 flex-1">
-          <button type="button" onClick={() => void openExternal(pull.url)} title={[`${pull.owner}/${pull.repo}#${pull.number}`, pull.title].filter(Boolean).join(" · ")}
+          <PlainButton onClick={() => void openExternal(pull.url)} title={[`${pull.owner}/${pull.repo}#${pull.number}`, pull.title].filter(Boolean).join(" · ")}
             className="focus-visible:outline-primary line-clamp-2 max-w-full rounded-sm text-start font-medium wrap-anywhere hover:underline focus-visible:outline-2">
             #{pull.number} {pull.title ?? `${pull.owner}/${pull.repo}`}
-          </button>
+          </PlainButton>
           <PullLine facts={facts} owner={pull.owner} repo={pull.repo} size={pull.size}>
             {pull.state === "open" && pull.checked_at && <> · {t("pull.checkedAt", { when: relative(pull.checked_at, now) })}</>}
           </PullLine>
@@ -66,15 +68,15 @@ function PullLink({ task }: { task: Task }) {
         : candidates.isError ? (
           <div className="text-muted-fg">
             <p>{t("pull.searchError")}</p>
-            <button type="button" className="underline" onClick={() => void candidates.refetch()}>{t("pull.retrySearch")}</button>
+            <PlainButton className="underline" onClick={() => void candidates.refetch()}>{t("pull.retrySearch")}</PlainButton>
           </div>
         ) : candidates.data?.length ? (
           candidates.data.map((pull) => (
             <div key={pull.number} className="flex w-full flex-wrap items-center gap-1">
-              <button type="button" className="hover:underline" onClick={() => void openExternal(pull.url)} title={pull.branch}>
+              <PlainButton className="hover:underline" onClick={() => void openExternal(pull.url)} title={pull.branch}>
                 {t("pull.number", { repo: `${pull.owner}/${pull.repo}`, number: pull.number })}
                 <ExternalLinkIcon aria-hidden className="ms-1 inline size-3" />
-              </button>
+              </PlainButton>
               <Button className={SMALL} disabled={link.isPending} onClick={() => link.mutate(pull.url)}>
                 {t("pull.linkNumber", { number: pull.number })}
               </Button>
@@ -86,16 +88,16 @@ function PullLink({ task }: { task: Task }) {
             <p className="text-muted-fg">{t("pull.openHint")}</p>
           </>
         )}
-      <button type="button" className="text-muted-fg hover:underline" aria-expanded={manual}
+      <PlainButton className="text-muted-fg hover:underline" aria-expanded={manual}
         onClick={() => { link.reset(); setManual(!manual); }} disabled={link.isPending}>
         {t("pull.manual")}
-      </button>
+      </PlainButton>
       {manual && (
         <form className="flex w-full flex-col items-start gap-1" onSubmit={(event) => {
           event.preventDefault();
           if (reference.trim() && !link.isPending) link.mutate(reference.trim());
         }}>
-          <input className="border-input w-full rounded-md border bg-transparent px-2 py-1" aria-label={t("pull.reference")}
+          <Input className="h-7 w-full px-2 text-xs" aria-label={t("pull.reference")}
             placeholder={t("pull.reference")} value={reference} onChange={(e) => setReference(e.target.value)} />
           <p className="text-muted-fg">{t("pull.linkHint")}</p>
           <Button type="submit" className={SMALL} disabled={!reference.trim() || link.isPending}>{t("pull.link")}</Button>

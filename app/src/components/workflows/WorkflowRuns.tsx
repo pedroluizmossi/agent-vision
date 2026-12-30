@@ -11,6 +11,7 @@ import { useProjects } from "@/lib/daemon";
 import { duration, relative } from "@/lib/format";
 import { useScope } from "@/lib/workspaces";
 import { isOpenRun, runRatio, runTitle, sortRuns } from "@/lib/workflows";
+import { PlainButton } from "@/components/PlainButton";
 
 /** As execuções (as que esperam você primeiro) e, ao lado, a escolhida. Segue o espaço de trabalho escolhido no cabeçalho. */
 export function WorkflowRuns({ runs, selected, onSelect }: {
@@ -55,7 +56,7 @@ function RunRow({ run, project, selected, onSelect }: {
   const { progress } = run;
   return (
     <li>
-      <button type="button" aria-current={selected || undefined} onClick={onSelect}
+      <PlainButton aria-current={selected || undefined} onClick={onSelect}
         className={cx("hover:bg-muted/60 flex w-full flex-col gap-1.5 p-3 text-start", selected && "bg-muted")}>
         <span className="flex items-center justify-between gap-2">
           <span className="truncate text-sm font-medium">{runTitle(run)}</span>
@@ -71,7 +72,7 @@ function RunRow({ run, project, selected, onSelect }: {
           <span>{t("workflows.progress", { done: progress.done + progress.failed, total: progress.total })}</span>
           <span>{open ? duration(run, now) : relative(run.started_at, now)}</span>
         </span>
-      </button>
+      </PlainButton>
     </li>
   );
 }

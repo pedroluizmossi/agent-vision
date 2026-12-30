@@ -1,5 +1,6 @@
 import { mount } from "@ui-sdk/core/testing";
 import { expect, test, vi } from "vitest";
+import { blocks } from "./blocks";
 import { board, type BoardMove } from "./board";
 
 const markup = `<root>
@@ -74,6 +75,36 @@ test("o menu de ações do cartão não inicia um arrasto", () => {
     expect(pointerdown).not.toHaveBeenCalled();
     card.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
     expect(pointerdown).toHaveBeenCalledTimes(1);
+  } finally {
+    view.unmount();
+  }
+});
+
+test("um agent move o cartão pelo nome, e só para onde ele pode ir", async () => {
+  const onMove = vi.fn<(move: BoardMove) => void>();
+  const view = mount(board, {
+    lists: { "todo@a": ["a"], "done@a": [], "done@b": [] }, onMove, message: () => "",
+    accepts: (_key: string, _from: string, to: string) => to === "done@a",
+    itemLabel: () => "Corrigir login", listLabel: (list: string) => (list.startsWith("done") ? "Concluída" : "A fazer"),
+  }, markup);
+  try {
+    // Com faixas, duas colunas têm o mesmo nome: vale a que aceita o cartão.
+    view.api.moveCard("Corrigir login", "concluída");
+    expect(onMove).toHaveBeenCalledWith({ key: "a", from: "todo@a", to: "done@a", reason: "imperative" });
+    expect(() => view.api.moveCard("Corrigir login", "done@b")).toThrow("It can go to: Concluída.");
+    expect(() => view.api.moveCard("Outro", "Concluída")).toThrow("Corrigir login (a)");
+    expect(onMove).toHaveBeenCalledTimes(1);
+  } finally {
+    view.unmount();
+  }
+});
+
+test("um agent leva um bloco a outra lista", () => {
+  const onChange = vi.fn();
+  const view = mount(blocks, { lists: { top: ["x"], side: ["y"] }, onChange, message: () => "" }, `<root><list value="top"><item value="x">X</item></list><list value="side"><item value="y">Y</item></list></root>`);
+  try {
+    view.api.moveItem("x", "side");
+    expect(onChange.mock.calls[0]![0]).toEqual({ top: [], side: ["x", "y"] });
   } finally {
     view.unmount();
   }

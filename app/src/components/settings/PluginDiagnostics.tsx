@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { api, type PluginCalls } from "@/api";
 import { bytes, count, dateTime, percent } from "@/lib/format";
 import { placeName } from "./PluginHealth";
+import { Disclosure } from "@/components/Disclosure";
 
 const LIFE = ["start", "crash", "start_failed"] as const;
 
@@ -15,8 +16,7 @@ export function PluginDiagnostics({ id }: { id: string }) {
     enabled: open, refetchInterval: open ? 5000 : false, retry: false,
   });
   const life = LIFE.filter((kind) => data?.life?.[kind]);
-  return <details onToggle={(e) => setOpen(e.currentTarget.open)} className="rounded-md border border-line p-3">
-    <summary className="cursor-pointer font-medium">{t("plugins.diagnostics")}</summary>
+  return <Disclosure onOpenChange={setOpen} className="rounded-md border border-line p-3" summary={t("plugins.diagnostics")}>
     {error && <p role="alert" className="text-failed">{error.message}</p>}
     {data && <div className="mt-3 space-y-2 overflow-auto text-xs tabular-nums">
       {data.protocol && <p>{t("plugins.protocol", data.protocol)} · {data.protocol.capabilities.join(", ")}</p>}
@@ -32,7 +32,7 @@ export function PluginDiagnostics({ id }: { id: string }) {
         {dateTime(run.at)} → {dateTime(run.finished)} · {t("plugins." + run.status)}
       </p>)}
     </div>}
-  </details>;
+  </Disclosure>;
 }
 
 /** Microssegundos em milissegundos. Com casas só abaixo de 10: `249,673` se lê como milhares. */

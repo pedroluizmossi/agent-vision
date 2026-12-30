@@ -7,6 +7,7 @@ import type { TaskPull } from "@/api";
 import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
 import { openExternal } from "@/lib/links";
+import { PlainButton } from "@/components/PlainButton";
 
 export const STATE_TONE = { open: "text-running", merged: "text-completed", closed: "text-muted-fg" } as const;
 
@@ -75,8 +76,8 @@ export function FailingChecks({ state, checks }: { state?: Pull["state"]; checks
       {failing.slice(0, MAX_FAILING).map((check) => (
         <li key={`${check.name}:${check.url ?? ""}`} className="flex min-w-0">
           {check.url
-            ? <button type="button" onClick={() => void openExternal(check.url!)} title={check.name}
-                className="text-failed focus-visible:outline-primary max-w-full truncate rounded-sm text-start hover:underline focus-visible:outline-2">{check.name}</button>
+            ? <PlainButton onClick={() => void openExternal(check.url!)} title={check.name}
+                className="text-failed focus-visible:outline-primary max-w-full truncate rounded-sm text-start hover:underline focus-visible:outline-2">{check.name}</PlainButton>
             : <span title={check.name} className="text-failed truncate">{check.name}</span>}
         </li>
       ))}

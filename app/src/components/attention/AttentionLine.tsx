@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
+import { PlainButton } from "@/components/PlainButton";
 
 /** Uma linha da caixa: o ícone, o título e uma linha de detalhes abrem a conversa; as ações ficam ao lado. */
 export function AttentionLine({ icon, title, label, meta, onOpen, children }: {
@@ -14,8 +15,7 @@ export function AttentionLine({ icon, title, label, meta, onOpen, children }: {
 }) {
   return (
     <div className="flex items-center gap-1">
-      <button
-        type="button"
+      <PlainButton
         aria-label={label}
         title={title}
         onClick={onOpen}
@@ -26,7 +26,7 @@ export function AttentionLine({ icon, title, label, meta, onOpen, children }: {
           <span className="text-fg line-clamp-2 text-sm font-medium break-words">{title}</span>
           <span className="text-muted-fg mt-0.5 flex min-w-0 items-center gap-1.5">{meta}</span>
         </span>
-      </button>
+      </PlainButton>
       {children}
     </div>
   );

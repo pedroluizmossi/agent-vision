@@ -30,6 +30,7 @@ import {
   useTaskServices,
 } from "@/lib/services";
 import { toolWindows } from "@/lib/tool-windows";
+import { PlainButton } from "@/components/PlainButton";
 
 const ICON = "text-muted-fg hover:text-fg size-7 shrink-0 border-transparent bg-transparent p-0 shadow-none";
 
@@ -131,8 +132,7 @@ function ServerRow({ service, from, mine, busy, onAction, inWorktree = false }: 
   const url = hasProcess(service.status) && service.port != null ? portUrl(service.port) : null;
   return (
     <li className="flex min-w-0 items-center gap-1 text-sm">
-      <button
-        type="button"
+      <PlainButton
         title={[...(inWorktree ? [] : [t("chat.openService", { name })]), t(`services.status.${service.status}`)].join(" · ")}
         onClick={() => (inWorktree ? url && void openExternal(url) : openServices(service.id))}
         className="focus-visible:outline-primary hover:bg-muted flex min-w-0 flex-1 flex-col items-start rounded-md px-1 py-0.5 text-start focus-visible:outline-2"
@@ -145,7 +145,7 @@ function ServerRow({ service, from, mine, busy, onAction, inWorktree = false }: 
         <span className={mine || inWorktree || service.status === "exited" ? "text-muted-fg max-w-full truncate ps-4 text-xs" : "sr-only"}>
           {[t(`services.status.${service.status}`), ...(mine ? [t("chat.startedHere")] : [])].join(" · ")}
         </span>
-      </button>
+      </PlainButton>
       {url && (
         <Button
           aria-label={t("services.openPort", { port: service.port })}

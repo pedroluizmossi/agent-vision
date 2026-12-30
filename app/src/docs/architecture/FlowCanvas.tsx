@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { graph, vertices, type Vertex } from "./model";
+import { PlainButton } from "@/components/PlainButton";
 import "@xyflow/react/dist/base.css";
 import "./architecture.css";
 
@@ -29,14 +30,14 @@ function Card({ data }: NodeProps<Station>) {
     <div className="arch-card" data-layer={item.layer} data-active={active} data-dim={dim}>
       {Object.values(Position).flatMap((pos) => (["target", "source"] as const).map((kind) =>
         <Handle key={kind + pos} id={kind + pos} position={pos} type={kind} isConnectable={false} />))}
-      <button className="nodrag" onClick={data.pick} aria-pressed={active}>
+      <PlainButton className="nodrag" onClick={data.pick} aria-pressed={active}>
         <span className="arch-icon"><Icon size={20} aria-hidden /></span>
         <span className="min-w-0">
           <span className="block text-xs font-medium">{metric ?? t(`arch.${item.layer}`)}</span>
           <strong className="block text-sm">{item.label}</strong>
         </span>
         {item.view && <ChevronRight aria-hidden className="absolute end-1 top-2 size-3.5 opacity-60" />}
-      </button>
+      </PlainButton>
     </div>
   );
 }
@@ -74,12 +75,12 @@ function Tools({ expanded, toggle }: { expanded: boolean; toggle: () => void }) 
   const { zoomIn, zoomOut, fitView } = useReactFlow();
   return (
     <div className="arch-tools">
-      <button aria-label={t("arch.less")} title={t("arch.less")} onClick={() => void zoomOut()}><Minus aria-hidden size={16} /></button>
-      <button aria-label={t("arch.more")} title={t("arch.more")} onClick={() => void zoomIn()}><Plus aria-hidden size={16} /></button>
-      <button aria-label={t("arch.fit")} title={t("arch.fit")} onClick={() => void fitView(fit)}><Scan aria-hidden size={16} /></button>
-      <button aria-label={t(expanded ? "arch.exit" : "arch.expand")} title={t(expanded ? "arch.exit" : "arch.expand")} onClick={toggle}>
+      <PlainButton aria-label={t("arch.less")} title={t("arch.less")} onClick={() => void zoomOut()}><Minus aria-hidden size={16} /></PlainButton>
+      <PlainButton aria-label={t("arch.more")} title={t("arch.more")} onClick={() => void zoomIn()}><Plus aria-hidden size={16} /></PlainButton>
+      <PlainButton aria-label={t("arch.fit")} title={t("arch.fit")} onClick={() => void fitView(fit)}><Scan aria-hidden size={16} /></PlainButton>
+      <PlainButton aria-label={t(expanded ? "arch.exit" : "arch.expand")} title={t(expanded ? "arch.exit" : "arch.expand")} onClick={toggle}>
         {expanded ? <Minimize aria-hidden size={16} /> : <Maximize aria-hidden size={16} />}
-      </button>
+      </PlainButton>
     </div>
   );
 }

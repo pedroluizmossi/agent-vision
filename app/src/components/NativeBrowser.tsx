@@ -6,6 +6,7 @@ import { cx } from "@/lib/cx";
 import { nativeBrowser, useNativeTabs, type NativePlace } from "@/lib/native-browser";
 import { tauri } from "@/lib/tauri";
 import { BrowserChrome, type BrowserStep } from "./browser/BrowserChrome";
+import { PlainButton } from "@/components/PlainButton";
 
 // O painel pode estar em dois lugares (a tela e a janela de ferramentas), e a aba só cabe num: o que abriu por último.
 const owners: symbol[] = [];
@@ -353,14 +354,13 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
             <InfoIcon aria-hidden className="size-3.5 shrink-0" />
             <span>{t("nativeBrowser.webNotice")}</span>
           </span>
-          <button
-            type="button"
+          <PlainButton
             aria-label={t("plugins.mcpApp.dismiss")}
             className="hover:text-fg shrink-0 p-0.5"
             onClick={() => setNoticeOpen(false)}
           >
             <XIcon aria-hidden className="size-3.5" />
-          </button>
+          </PlainButton>
         </div>
       )}
       {dialog !== null && (

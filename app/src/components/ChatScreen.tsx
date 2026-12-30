@@ -24,6 +24,7 @@ import { PluginChat } from "./PluginSurfaces";
 import { NewChatForm, type Folder } from "./NewChatForm";
 import { StatusDot } from "./StatusBadge";
 import { AgentFace, TaskMark } from "./TaskFace";
+import { PlainButton } from "@/components/PlainButton";
 
 const SUGGESTIONS = [
   { key: "architecture", icon: CompassIcon },
@@ -131,15 +132,14 @@ export function NewChatScreen({ projectId, workspaceId, coordinate }: { projectI
 
           {!coordinate && <div aria-label={t("chat.suggestions")} className="flex flex-wrap items-center justify-center gap-2">
             {SUGGESTIONS.map(({ key, icon: Icon }) => (
-              <button
+              <PlainButton
                 key={key}
-                type="button"
                 onClick={() => pickSuggestion(t(`chat.suggest.${key}Prompt`))}
                 className="border-line bg-bg/60 text-muted-fg hover:border-muted-fg/40 hover:bg-muted hover:text-fg focus-visible:outline-primary inline-flex cursor-pointer items-center gap-1.5 rounded-pill border px-3 py-1.5 text-xs transition-colors focus-visible:outline-2"
               >
                 <Icon aria-hidden className="size-3.5 shrink-0" />
                 <span>{t(`chat.suggest.${key}`)}</span>
-              </button>
+              </PlainButton>
             ))}
           </div>}
         </div>

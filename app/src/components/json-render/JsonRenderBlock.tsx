@@ -5,12 +5,13 @@ import { Component, createContext, useContext, useLayoutEffect, useMemo, useRef,
 import { useTranslation } from "react-i18next";
 import { defineRegistry, JSONUIProvider, Renderer, useBoundProp } from "@json-render/react";
 import type { CustomRendererProps } from "streamdown";
-import { CheckIcon, ChevronRightIcon, SparklesIcon, WrenchIcon } from "lucide-react";
+import { CheckIcon, SparklesIcon, WrenchIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Input } from "@ui-sdk/react/input";
 import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from "@ui-sdk/react/slider";
 import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
@@ -25,6 +26,8 @@ import { ChartHover, LineChart } from "./LineChart";
 import { Preview } from "./Preview";
 import { dropDraft, PanelLocked, panelId, readable, restore, usePanelStore } from "./answer";
 import { bordersItself, check, compile, withRoles, type buttonRole } from "./spec";
+import { PlainButton } from "@/components/PlainButton";
+import { Disclosure } from "@/components/Disclosure";
 
 const tones = {
   neutral: "text-muted-fg", info: "text-running", success: "text-completed", warning: "text-cancelled", danger: "text-failed",
@@ -157,10 +160,12 @@ const { registry } = defineRegistry(catalog, {
     Slider: ({ props, bindings }) => {
       const [value, set] = useBoundProp<number>(props.value ?? props.min, bindings?.value);
       return (
-        <label className="grid gap-1 text-sm">
+        <div className="grid gap-1 text-sm">
           <span className="flex justify-between gap-2">{props.label}<span className="text-muted-fg tabular-nums">{value}{props.unit && ` ${props.unit}`}</span></span>
-          <input type="range" disabled={useContext(PanelLocked)} className="accent-primary w-full" min={props.min} max={props.max} step={props.step ?? 1} value={value ?? props.min} onChange={(e) => set(Number(e.target.value))} />
-        </label>
+          <Slider disabled={useContext(PanelLocked)} className="min-w-0" thumbAlignment="edge" min={props.min} max={props.max} step={props.step ?? 1} value={value ?? props.min} onValueChange={set}>
+            <SliderControl><SliderTrack><SliderIndicator /><SliderThumb aria-label={props.label} /></SliderTrack></SliderControl>
+          </Slider>
+        </div>
       );
     },
     Tabs: ({ props, bindings }) => {
@@ -196,20 +201,12 @@ class Guard extends Component<{ code: string; fallback: ReactNode; children: Rea
 /** O painel que voltou ao agent com erro fica numa linha só: o corrigido vem abaixo. Fechado, nada dele é montado. */
 function RefusedPanel({ problems, attempt, max, children }: { problems: string[]; attempt: number; max: number; children: ReactNode }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
   return (
-    <details className="group/refused text-muted-fg my-3 text-xs" onToggle={(e) => { if (e.target === e.currentTarget) setOpen(e.currentTarget.open); }}>
-      <summary className="flex cursor-pointer items-center gap-2">
-        <WrenchIcon aria-hidden className="size-3.5 shrink-0" />{t("agentPanel.fix", { attempt, max })}
-        <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 transition-transform group-open/refused:rotate-90" />
-      </summary>
-      {open && (
-        <>
-          <ul className="mt-1 list-disc space-y-0.5 pl-9 wrap-anywhere">{problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>
-          <div className="text-fg">{children}</div>
-        </>
-      )}
-    </details>
+    <Disclosure className="text-muted-fg my-3 text-xs" triggerClassName="text-muted-fg p-0 text-xs font-normal"
+      summary={<><WrenchIcon aria-hidden className="size-3.5 shrink-0" />{t("agentPanel.fix", { attempt, max })}</>}>
+      <ul className="mt-1 list-disc space-y-0.5 pl-9 wrap-anywhere">{problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>
+      <div className="text-fg">{children}</div>
+    </Disclosure>
   );
 }
 
@@ -279,9 +276,9 @@ function Panel({ code, isIncomplete }: CustomRendererProps) {
           {isIncomplete ? <SparklesIcon aria-hidden className="size-3" /> : <CheckIcon aria-hidden className="size-3" />}
           {t(isIncomplete ? "agentPanel.arriving" : "agentPanel.answered")}
           {locked && (
-            <button type="button" className="hover:text-fg ml-auto underline underline-offset-2" onClick={() => setReopened(answer.at)}>
+            <PlainButton className="hover:text-fg ml-auto underline underline-offset-2" onClick={() => setReopened(answer.at)}>
               {t("agentPanel.reopen")}
-            </button>
+            </PlainButton>
           )}
         </p>
       )}

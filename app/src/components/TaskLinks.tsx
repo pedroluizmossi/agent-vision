@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
+import { Input } from "@ui-sdk/react/input";
 import { toast } from "@ui-sdk/react/toast";
 import { CircleDotIcon, GitPullRequestIcon, LinkIcon, PlusIcon, RefreshCwIcon, XIcon } from "lucide-react";
 import type { TFunction } from "i18next";
@@ -14,6 +15,7 @@ import { openExternal } from "@/lib/links";
 import { linkUrl, useProviders } from "@/lib/providers";
 import { DetailGroup } from "./DetailGroup";
 import { FailingChecks, PullLine, STATE_TONE, pullFacts, type Fact } from "./PullSummary";
+import { PlainButton } from "@/components/PlainButton";
 
 const ICON = "text-muted-fg size-6 shrink-0 border-transparent bg-transparent p-0 shadow-none";
 
@@ -50,11 +52,11 @@ export function TaskLinks({ task }: { task: Task }) {
             <li key={`${link.kind} ${link.host}/${name}`.toLowerCase()} className="flex min-w-0 items-start gap-2">
               <Icon aria-hidden className={cx("mt-0.5 size-3.5 shrink-0", facts[0].tone ?? "text-muted-fg")} />
               <div className="min-w-0 flex-1">
-                <button type="button" disabled={!href} onClick={() => void openExternal(href)} title={[name, link.title, origin].filter(Boolean).join(" · ")}
+                <PlainButton disabled={!href} onClick={() => void openExternal(href)} title={[name, link.title, origin].filter(Boolean).join(" · ")}
                   className="focus-visible:outline-primary line-clamp-2 max-w-full rounded-sm text-start font-medium wrap-anywhere enabled:hover:underline focus-visible:outline-2">
                   <span className="sr-only">{t(`taskLinks.kind.${link.kind}`)} </span>
                   #{link.number} {link.title ?? `${link.owner}/${link.repo}`}
-                </button>
+                </PlainButton>
                 <PullLine facts={facts} owner={link.owner} repo={link.repo} size={link.size}>
                   {link.origin === "closes" && <> · {origin}</>}
                 </PullLine>
@@ -73,8 +75,8 @@ export function TaskLinks({ task }: { task: Task }) {
           event.preventDefault();
           if (url.trim() && !busy) add.mutate(url.trim(), { onError, onSuccess: () => { setUrl(""); setAdding(false); } });
         }}>
-          <input autoFocus aria-label={t("taskLinks.url")} placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)}
-            className="border-input min-w-0 flex-1 rounded-md border bg-transparent px-2 py-1 text-xs" />
+          <Input autoFocus aria-label={t("taskLinks.url")} placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)}
+            className="h-7 min-w-0 flex-1 px-2 text-xs" />
           <Button type="submit" className="h-7 px-2 text-xs" disabled={!url.trim() || busy}>{t("taskLinks.save")}</Button>
         </form>
       )}

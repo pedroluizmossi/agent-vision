@@ -29,6 +29,7 @@ import { refreshTaskCommands } from "@/lib/command-results";
 import { isStartUnknown, useDiscardWorktree, useMergeWorktree, useTaskReview } from "@/lib/daemon";
 import { FilePatch, type PatchComments } from "./FilePatch";
 import { reviewMessage, type ReviewComment } from "@/lib/review-comments";
+import { PlainButton } from "@/components/PlainButton";
 
 /**
  * Revisão da worktree de uma tarefa. Sem `open`, tem o próprio botão; com `open` e
@@ -118,8 +119,7 @@ export function ReviewDialog({
 
         {hasTurnDiff && (
           <div role="group" aria-label={t("review.scope.all")} className="border-line bg-muted/40 inline-flex self-start rounded-md border p-0.5 text-xs">
-            <button
-              type="button"
+            <PlainButton
               aria-pressed={effectiveScope === "all"}
               onClick={() => setScope("all")}
               className={effectiveScope === "all"
@@ -127,9 +127,8 @@ export function ReviewDialog({
                 : "text-muted-fg hover:text-fg rounded-xs px-2 py-0.5"}
             >
               {t("review.scope.all")}
-            </button>
-            <button
-              type="button"
+            </PlainButton>
+            <PlainButton
               aria-pressed={effectiveScope === "last_turn"}
               onClick={() => setScope("last_turn")}
               className={effectiveScope === "last_turn"
@@ -137,7 +136,7 @@ export function ReviewDialog({
                 : "text-muted-fg hover:text-fg rounded-xs px-2 py-0.5"}
             >
               {t("review.scope.lastTurn")}
-            </button>
+            </PlainButton>
           </div>
         )}
         {review.isPending && <p role="status" className="av-shimmer text-muted-fg text-sm">{t("review.loading")}</p>}

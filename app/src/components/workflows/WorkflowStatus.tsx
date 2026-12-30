@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { TaskStatus, WorkflowDiagnostic, WorkflowRunStatus, WorkflowStepRun } from "@/api";
 import { STATUS_TEXT, StatusDot } from "@/components/StatusBadge";
 import { cx } from "@/lib/cx";
+import { PlainButton } from "@/components/PlainButton";
 
 // A execução e os passos usam as cores e as formas dos estados das tarefas, com o texto do workflow.
 const RUN_LOOK: Record<WorkflowRunStatus, TaskStatus> = {
@@ -62,7 +63,7 @@ export function WorkflowProblems({ problems, limit = problems.length, onOpen }: 
     <ul aria-label={t("workflows.problems")} className="flex flex-col gap-1 text-xs">
       {problems.slice(0, limit).map((problem, i) => (
         <li key={`${problem.path}:${problem.code}:${i}`} className="wrap-anywhere">
-          {onOpen ? <button type="button" className="hover:bg-muted w-full rounded-sm px-1 text-start" onClick={() => onOpen(problem)}>{text(problem)}</button> : text(problem)}
+          {onOpen ? <PlainButton className="hover:bg-muted w-full rounded-sm px-1 text-start" onClick={() => onOpen(problem)}>{text(problem)}</PlainButton> : text(problem)}
         </li>
       ))}
       {problems.length > limit && <li className="text-muted-fg">{t("workflows.moreProblems", { count: problems.length - limit })}</li>}

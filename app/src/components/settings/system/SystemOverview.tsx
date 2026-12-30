@@ -8,6 +8,7 @@ import { cx } from "@/lib/cx";
 import { bytes, count, span, timeOfDay } from "@/lib/format";
 import { appMemoryBreakdown, tauri, useDaemonEmbedded, type AppMemoryBreakdown, type MemoryBucket } from "@/lib/tauri";
 import type { Connection, Problem } from "@/lib/system-diagnostics";
+import { PlainButton } from "@/components/PlainButton";
 
 const DOT: Record<Connection["state"], string> = {
   connecting: "bg-queued animate-pulse",
@@ -89,15 +90,14 @@ export function SystemOverview({ connection, info, health, usage, checking, onRe
             <Tile id="usage" label={t(embedded ? "settings.system.usage" : "settings.system.usageDaemon")}>
               <span>{usage.join(" · ")}</span>
               {desktop && (
-                <button
-                  type="button"
+                <PlainButton
                   aria-expanded={memoryOpen}
                   onClick={() => setMemoryOpen((open) => !open)}
                   className="text-muted-fg hover:text-fg mt-0.5 inline-flex items-center gap-1 text-xs transition-colors"
                 >
                   <ChevronDownIcon aria-hidden className={cx("size-3 transition-transform", memoryOpen && "rotate-180")} />
                   <span>{t("settings.system.memoryDetails")}</span>
-                </button>
+                </PlainButton>
               )}
             </Tile>
           )}

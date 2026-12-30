@@ -14,6 +14,7 @@ import type { Task } from "@/api";
 import { cx } from "@/lib/cx";
 import { useAnnotateTask, useLabels } from "@/lib/daemon";
 import { MAX_LABEL_LEN, MAX_LABELS, normalizeLabel } from "@/lib/labels";
+import { PlainButton } from "@/components/PlainButton";
 
 const CHIP = "border-line bg-muted text-muted-fg inline-flex max-w-full items-center gap-1 rounded-pill border px-2 text-xs leading-5";
 
@@ -39,15 +40,14 @@ export function LabelChip({
   );
   if (!onClick) return <span className={cx(CHIP, className)}>{content}</span>;
   return (
-    <button
-      type="button"
+    <PlainButton
       title={title}
       aria-label={title}
       onClick={onClick}
       className={cx(CHIP, "hover:border-primary hover:text-fg cursor-pointer", className)}
     >
       {content}
-    </button>
+    </PlainButton>
   );
 }
 

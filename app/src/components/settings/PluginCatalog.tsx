@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, type PluginInfo } from "@/api";
 import { ActionButton } from "@/components/ActionButton";
 import { useInstallError } from "@/lib/plugins";
+import { Disclosure } from "@/components/Disclosure";
 
 /** O catálogo oficial; instalar é a ação `plugins.install` (`PluginAdminActionHost`), que não liga o plugin. */
 export function PluginCatalog({ installed }: { installed: PluginInfo[] }) {
@@ -13,8 +14,7 @@ export function PluginCatalog({ installed }: { installed: PluginInfo[] }) {
     queryKey: ["official-plugins"], queryFn: api.pluginCatalog, enabled: open, retry: false,
   });
   const installError = useInstallError();
-  return <details className="rounded-md border border-line p-3 text-sm" onToggle={(e) => setOpen(e.currentTarget.open)}>
-    <summary className="cursor-pointer font-medium">{t("plugins.official")}</summary>
+  return <Disclosure className="rounded-md border border-line p-3 text-sm" onOpenChange={setOpen} summary={t("plugins.official")}>
     {catalog.isPending && <p role="status">{t("plugins.loading")}</p>}
     {(catalog.error || installError) && <p role="alert" className="text-failed">{(catalog.error ?? installError)?.message}</p>}
     {catalog.data && <p className="mt-2 text-muted-fg">{t(catalog.data.plugins.length ? "plugins.catalogHelp" : "plugins.noOfficial")}</p>}
@@ -29,5 +29,5 @@ export function PluginCatalog({ installed }: { installed: PluginInfo[] }) {
           <ActionButton id="plugins.install" target={{ kind: "official-plugin", entry }} noIcon />}
       </li>)}
     </ul>
-  </details>;
+  </Disclosure>;
 }

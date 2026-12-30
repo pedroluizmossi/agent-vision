@@ -16,6 +16,7 @@ import { externalHttpsUrl, openExternal } from "@/lib/links";
 import { ATTENTION_STATUSES, pendingDependencies, saveWork, workProgress, type WorkIndex, type WorkTreeNode } from "@/lib/planned-work";
 import { itemNumber } from "@/lib/work-item-sources";
 import { WorkActions, WorkMenu } from "./WorkActions";
+import { PlainButton } from "@/components/PlainButton";
 
 export interface PlanRowContext {
   index: WorkIndex;
@@ -58,8 +59,7 @@ export function PlanRow({ node, level, context }: { node: WorkTreeNode; level: n
         )}
       >
         {branch ? (
-          <button
-            type="button"
+          <PlainButton
             aria-label={t(open ? "boardPlan.collapse" : "boardPlan.expand", { title: item.title })}
             aria-expanded={open}
             aria-controls={open ? listId : undefined}
@@ -67,11 +67,10 @@ export function PlanRow({ node, level, context }: { node: WorkTreeNode; level: n
             className="text-muted-fg hover:text-fg flex size-5 shrink-0 items-center justify-center"
           >
             <ChevronRightIcon aria-hidden className={cx("size-3.5", open && "rotate-90")} />
-          </button>
+          </PlainButton>
         ) : <span aria-hidden className="size-5 shrink-0" />}
         <span className="text-muted-fg w-13 shrink-0 text-xs">{t(`boardPlan.kind.${item.kind}`)}</span>
-        <button
-          type="button"
+        <PlainButton
           data-work-item={item.id}
           data-parent={item.parent_id ?? undefined}
           data-branch={branch ? (open ? "open" : "closed") : undefined}
@@ -81,7 +80,7 @@ export function PlanRow({ node, level, context }: { node: WorkTreeNode; level: n
           className="min-w-32 truncate text-start text-sm font-medium"
         >
           {item.title}
-        </button>
+        </PlainButton>
         {project && <span className="text-muted-fg max-w-48 truncate text-xs" title={project}>{project}</span>}
         {link && <ExternalRef link={link} />}
         {depends && (
@@ -110,8 +109,7 @@ function ExternalRef({ link }: { link: PlannedWorkLink }) {
   const url = externalHttpsUrl(link.url);
   if (!url) return <span className="text-muted-fg text-xs">{number}</span>;
   return (
-    <button
-      type="button"
+    <PlainButton
       aria-label={t("boardPlan.openExternal", { number })}
       className="text-primary shrink-0 text-xs underline-offset-2 hover:underline"
       onClick={() => {
@@ -119,7 +117,7 @@ function ExternalRef({ link }: { link: PlannedWorkLink }) {
       }}
     >
       {number}
-    </button>
+    </PlainButton>
   );
 }
 
@@ -203,10 +201,10 @@ function AddTask({ feature, level }: { feature: PlannedWorkItem; level: number }
           {create.isError && <p role="alert" className="text-failed w-full text-sm">{create.error.message}</p>}
         </form>
       ) : (
-        <button ref={trigger} type="button" onClick={() => setOpen(true)} aria-label={t("boardPlan.addTaskTo", { title: feature.title })}
+        <PlainButton ref={trigger} onClick={() => setOpen(true)} aria-label={t("boardPlan.addTaskTo", { title: feature.title })}
           className="text-muted-fg hover:text-fg ms-7 flex items-center gap-1 text-xs">
           <PlusIcon aria-hidden className="size-3.5" /> <span>{t("boardPlan.addTask")}</span>
-        </button>
+        </PlainButton>
       )}
     </div>
   );

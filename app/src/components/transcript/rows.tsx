@@ -12,6 +12,7 @@ import { shortId, timeOfDay } from "@/lib/format";
 import type { NoticeLine, TechnicalLine } from "@/lib/transcript";
 import { Markdown } from "@/components/Content";
 import { StatusBadge } from "@/components/StatusBadge";
+import { Disclosure } from "@/components/Disclosure";
 
 /** Onde a conversa continuou: o que vem abaixo foi escrito no terminal, ou voltou a ser do app. */
 export function SectionDivider({ section }: { section: "terminal" | "app" }) {
@@ -151,15 +152,14 @@ export function CliTurnRow({ summary }: { summary?: string }) {
 export function PanelFixRow({ fix }: { fix: { problems: string[]; attempt: number; max: number } }) {
   const { t } = useTranslation();
   return (
-    <details className="text-muted-fg text-xs">
-      <summary className="flex cursor-pointer items-center gap-2">
-        <WrenchIcon aria-hidden className="size-3.5 shrink-0" />
-        {t("agentPanel.fix", { attempt: fix.attempt, max: fix.max })}
-      </summary>
+    <Disclosure className="text-muted-fg text-xs" triggerClassName="text-muted-fg p-0 text-xs font-normal" summary={<>
+      <WrenchIcon aria-hidden className="size-3.5 shrink-0" />
+      {t("agentPanel.fix", { attempt: fix.attempt, max: fix.max })}
+    </>}>
       <ul className="mt-1 list-disc space-y-0.5 pl-9 wrap-anywhere">
         {fix.problems.map((problem) => <li key={problem}>{problem}</li>)}
       </ul>
-    </details>
+    </Disclosure>
   );
 }
 

@@ -9,6 +9,7 @@ import { cx } from "@/lib/cx";
 import { useProjects } from "@/lib/daemon";
 import { hasProcess, portUrl, SERVICE_DOT, useServices } from "@/lib/services";
 import { toolWindows } from "@/lib/tool-windows";
+import { PlainButton } from "@/components/PlainButton";
 
 const ROW = "focus-visible:outline-primary hover:bg-muted flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm focus-visible:outline-2";
 
@@ -34,21 +35,21 @@ export function StartPage({ pluginId, onGo }: { pluginId: string; onGo: (url: st
             <ul>
               {services.map((service) => (
                 <li key={service.id}>
-                  <button type="button" className={ROW} onClick={() => onGo(portUrl(service.port!))}>
+                  <PlainButton className={ROW} onClick={() => onGo(portUrl(service.port!))}>
                     <span aria-hidden className={cx("rounded-pill size-2 shrink-0", SERVICE_DOT[service.status])} />
                     <span className="truncate font-medium">{service.name}</span>
                     <span className="text-muted-fg truncate text-xs">{projects.find((p) => p.id === service.project_id)?.name}</span>
                     <span className="text-muted-fg ms-auto shrink-0 text-xs tabular-nums">localhost:{service.port}</span>
-                  </button>
+                  </PlainButton>
                 </li>
               ))}
             </ul>
           ) : (
             <p className="text-muted-fg px-2 text-sm">
               {t("nativeBrowser.noServices")}{" "}
-              <button type="button" className="text-fg underline underline-offset-2" onClick={() => toolWindows.show("services", { focus: true })}>
+              <PlainButton className="text-fg underline underline-offset-2" onClick={() => toolWindows.show("services", { focus: true })}>
                 {t("chat.openServices")}
-              </button>
+              </PlainButton>
             </p>
           )}
         </section>
@@ -63,11 +64,11 @@ export function StartPage({ pluginId, onGo }: { pluginId: string; onGo: (url: st
             <ul>
               {pages.map((page) => (
                 <li key={page.url}>
-                  <button type="button" className={ROW} title={page.url} onClick={() => onGo(page.url)}>
+                  <PlainButton className={ROW} title={page.url} onClick={() => onGo(page.url)}>
                     <GlobeIcon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
                     <span className="truncate">{page.title || shortUrl(page.url)}</span>
                     {page.title && <span className="text-muted-fg ms-auto max-w-[45%] shrink-0 truncate text-xs">{shortUrl(page.url)}</span>}
-                  </button>
+                  </PlainButton>
                 </li>
               ))}
             </ul>

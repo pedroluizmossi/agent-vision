@@ -15,6 +15,7 @@ import type { WorkflowDiagnostic } from "@/api";
 import { useElementWidth } from "@/hooks/use-element-width";
 import { cx } from "@/lib/cx";
 import { fieldText, stepEdges, stepLevels, stepOfPath, type StepDoc, type StepType } from "@/lib/workflow-doc";
+import { PlainButton } from "@/components/PlainButton";
 
 export const STEP_ICON: Record<StepType, LucideIcon> = {
   agent: BotIcon,
@@ -63,7 +64,7 @@ function StepCard({ data: { step, broken, selected, onSelect } }: NodeProps<Step
     <div className={cx("border-line w-52 rounded-lg border", selected && "border-primary outline-primary outline-1")}>
       <Handle type="target" position={Position.Left} isConnectable={false} className="opacity-0" />
       <Handle type="source" position={Position.Right} isConnectable={false} className="opacity-0" />
-      <button type="button" aria-pressed={selected} onClick={onSelect} className="nodrag flex w-full cursor-pointer flex-col gap-1 p-3 text-start">
+      <PlainButton aria-pressed={selected} onClick={onSelect} className="nodrag flex w-full cursor-pointer flex-col gap-1 p-3 text-start">
         <span className="text-muted-fg flex items-center gap-1.5 text-xs">
           <Icon aria-hidden className="size-3.5 shrink-0" />
           <span className="truncate">{t(`workflows.type.${step.type}`)}</span>
@@ -78,7 +79,7 @@ function StepCard({ data: { step, broken, selected, onSelect } }: NodeProps<Step
         <span className="text-muted-fg truncate text-xs">
           {[detail, full && step.type === "agent" ? t("workflows.permission.full") : ""].filter(Boolean).join(" · ") || " "}
         </span>
-      </button>
+      </PlainButton>
     </div>
   );
 }

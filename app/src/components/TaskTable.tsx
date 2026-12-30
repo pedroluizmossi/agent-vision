@@ -29,6 +29,7 @@ import { AGENT_BRAND } from "@/lib/brands";
 import { conversationRoute } from "@/lib/chats";
 import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
+import { PlainButton } from "@/components/PlainButton";
 
 const COLUMNS: SortKey[] = ["created", "status", "agent", "duration", "cost"];
 const ALL = "__all";
@@ -230,10 +231,10 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
             <th className="py-2 font-medium">{t("table.task")}</th>
             {COLUMNS.map((key) => (
               <th key={key} className="py-2 font-medium" aria-sort={sort.key === key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
-                <button type="button" onClick={() => toggle(key)} className="inline-flex items-center gap-1">
+                <PlainButton onClick={() => toggle(key)} className="inline-flex items-center gap-1">
                   {t(`table.col.${key}`)}
                   {sort.key === key && (sort.dir === "asc" ? <ArrowUpIcon aria-hidden className="size-3" /> : <ArrowDownIcon aria-hidden className="size-3" />)}
-                </button>
+                </PlainButton>
               </th>
             ))}
           </tr>

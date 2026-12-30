@@ -303,3 +303,23 @@ test("com a tela dividida, Ctrl+F busca na conversa que tem o foco", async () =>
   await findIn(main);
   await findIn(side);
 });
+
+test("as setas andam pelas abas sem abrir nada até a escolha", async () => {
+  const { router } = renderApp(["/"]);
+  const bar = await screen.findByRole("tablist", { name: "Abas abertas" });
+  await router.navigate({ to: "/tasks/$taskId", params: { taskId: taskA.id } });
+  const first = await within(bar).findByRole("tab", { name: "Corrigir login" });
+  await router.navigate({ to: "/tasks/$taskId", params: { taskId: taskB.id } });
+  const second = await within(bar).findByRole("tab", { name: "Refatorar API" });
+  await waitFor(() => expect(second.getAttribute("aria-selected")).toBe("true"));
+  // Uma parada só no Tab: a aba atual.
+  expect([first.tabIndex, second.tabIndex]).toEqual([-1, 0]);
+
+  second.focus();
+  fireEvent.keyDown(second, { key: "ArrowLeft" });
+  expect(document.activeElement).toBe(first);
+  expect(router.state.location.pathname).toBe("/tasks/task-b");
+  // O Enter num botão chega como clique, que o jsdom não gera sozinho.
+  fireEvent.click(first);
+  await waitFor(() => expect(router.state.location.pathname).toBe("/tasks/task-a"));
+});

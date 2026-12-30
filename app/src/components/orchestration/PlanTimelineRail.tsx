@@ -85,7 +85,7 @@ export function PlanTimelineRail({ plan, limit = 14 }: { plan: PlanState; limit?
           <span
             aria-hidden
             className={cx(
-              "ring-surface absolute -start-4 top-1 size-2.5 rounded-full ring-2",
+              "ring-surface absolute -start-4 top-1 size-2.5 rounded-pill ring-2",
               entryTone(entry),
             )}
           />

@@ -41,12 +41,16 @@ export function DetailsPanel({ id, label, closeLabel, onClose, width, resize, se
       "av-details border-line absolute inset-y-0 end-0 z-10 flex flex-col border-s shadow-lg lg:relative lg:shadow-none",
       width ?? "max-w-full lg:max-w-[max(280px,60%)]",
     )}>
-      {!width && <button type="button" aria-label={resize?.label ?? t("details.resize")} title={resize?.label ?? t("details.resize")}
+      {/* Não é o `Resizable`: em tela estreita o painel flutua sobre a conversa, sem um vizinho para dividir o espaço. */}
+      {!width && <div role="separator" tabIndex={0} aria-orientation="vertical" aria-controls={id}
+        aria-valuemin={clamp(0)} aria-valuemax={clamp(Infinity)} aria-valuenow={size}
+        aria-label={resize?.label ?? t("details.resize")} title={resize?.label ?? t("details.resize")}
         className="hover:bg-primary/40 focus-visible:bg-primary/40 absolute inset-y-0 -start-1 z-10 hidden w-2 touch-none cursor-ew-resize lg:block"
         onKeyDown={e => {
-          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+          const next = { ArrowLeft: size + 8, ArrowRight: size - 8, Home: 0, End: Infinity }[e.key];
+          if (next === undefined) return;
           e.preventDefault();
-          save(clamp(size + (e.key === "ArrowLeft" ? 8 : -8)));
+          save(clamp(next));
         }}
         onPointerDown={e => {
           if (e.button !== 0) return;

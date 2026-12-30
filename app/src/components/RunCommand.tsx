@@ -12,6 +12,7 @@ import {
 import { useRunInTerminal } from "@/lib/terminals";
 import { AgentImageTask } from "./AgentImage";
 import { Markdown } from "./Content";
+import { PlainButton } from "@/components/PlainButton";
 
 /** A pasta em que o agent da conversa roda; sem ela, os blocos não têm o botão. */
 export const RunFolder = createContext<string | null>(null);
@@ -81,11 +82,11 @@ function RunButton({ code, language, incomplete }: { code: string; language: str
   };
   const Icon = opening ? LoaderCircleIcon : SquareTerminalIcon;
   return (
-    <button type="button" data-run-command aria-label={t("content.run")} title={t("content.run.in", { folder })}
+    <PlainButton data-run-command aria-label={t("content.run")} title={t("content.run.in", { folder })}
       disabled={incomplete || isUnfinished(code, text)} aria-disabled={opening || undefined} aria-busy={opening || undefined}
       onClick={() => void run()}
       className="text-muted-fg hover:text-fg cursor-pointer p-1 transition-all disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-progress">
       <Icon aria-hidden size={14} className={opening ? "animate-spin motion-reduce:animate-none" : undefined} />
-    </button>
+    </PlainButton>
   );
 }

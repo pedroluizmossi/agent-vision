@@ -28,6 +28,7 @@ import { ColumnTitle } from "./ColumnTitle";
 import { INBOX, adoptable, bringScope, type InboxEntry, type InboxGroup } from "./model";
 import type { Inbox as InboxData, InboxNotice } from "./use-inbox";
 import { CARD, ExternalNumber } from "./WorkCard";
+import { PlainButton } from "@/components/PlainButton";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent p-1 shadow-none";
 
@@ -188,7 +189,7 @@ export function Inbox({ inbox, keys, groups, collapsed, onGroup, kinds, allKinds
           {inbox.brought.map((item) => (
             <p key={item.id} className="min-w-0">
               {t("boardWork.alreadyBrought")}{" "}
-              <button type="button" className="text-fg cursor-pointer text-start underline-offset-2 hover:underline" onClick={() => onItem(item.id)}>{item.title}</button>
+              <PlainButton className="text-fg cursor-pointer text-start underline-offset-2 hover:underline" onClick={() => onItem(item.id)}>{item.title}</PlainButton>
             </p>
           ))}
           {!inbox.empty && quiet && !inbox.searching && (

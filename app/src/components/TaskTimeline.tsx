@@ -46,6 +46,7 @@ import { cost, elapsed, shortTime, timeOfDay } from "@/lib/format";
 import { modelLabel } from "@/lib/sidebar-sessions";
 import { buildTimeline, summarizeTimeline, timelineAt, type StepKind, type TimelineStep } from "@/lib/timeline";
 import { buildTurns, groupQuick, isTimed, longestStep, stripOf, turnsAt, type QuickGroup, type StripKind, type TimelineTurn } from "@/lib/timeline-turns";
+import { Disclosure } from "@/components/Disclosure";
 
 const ICON: Record<StepKind, LucideIcon> = {
   user: UserIcon,
@@ -202,10 +203,8 @@ export function TaskTimeline({ task, events }: { task: Task; events: TaskEvent[]
       </div>
 
       {summary.tools.length > 0 && (
-        <details className="text-sm">
-          <summary className="text-muted-fg hover:text-fg cursor-pointer text-xs">
-            {t("timeline.topTools")} · {t("timeline.callCount", { count: summary.toolCalls })}
-          </summary>
+        <Disclosure className="text-sm" triggerClassName="text-muted-fg hover:text-fg p-0 text-xs font-normal"
+          summary={`${t("timeline.topTools")} · ${t("timeline.callCount", { count: summary.toolCalls })}`}>
           <ul aria-label={t("timeline.topTools")} className="mt-2 flex flex-col gap-1.5">
             {summary.tools.map((tool) => (
               <li key={tool.name} className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_auto] items-center gap-3">
@@ -228,7 +227,7 @@ export function TaskTimeline({ task, events }: { task: Task; events: TaskEvent[]
               <span className="ms-2 font-mono">{summary.slowest.summary}</span>
             </p>
           )}
-        </details>
+        </Disclosure>
       )}
 
       <div className="text-muted-fg flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">

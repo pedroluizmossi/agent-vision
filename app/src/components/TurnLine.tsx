@@ -160,7 +160,7 @@ function OtherCalls({ task, calls }: { task: Task; calls: RunningCall[] }) {
       <PopoverTrigger
         aria-label={t("task.turn.moreHint", { count: calls.length })}
         title={t("task.turn.moreHint", { count: calls.length })}
-        className="text-muted-fg hover:text-fg h-5 shrink-0 rounded-full px-1.5 py-0 text-xs tabular-nums"
+        className="text-muted-fg hover:text-fg h-5 shrink-0 rounded-pill px-1.5 py-0 text-xs tabular-nums"
       >
         +{count(calls.length)}
       </PopoverTrigger>

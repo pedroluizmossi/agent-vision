@@ -14,6 +14,7 @@ import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { Markdown } from "./Content";
 import { GifImage } from "./GifImage";
 import { ImageGallery, useViewerImage } from "./ImageViewer";
+import { PlainButton } from "@/components/PlainButton";
 
 /** O item de onde o texto veio: com ele, o daemon busca as imagens. */
 export interface WorkItemImageSource {
@@ -116,10 +117,10 @@ export function LoadedImage({ src, blob, url, path, alt }: { src: string; blob?:
           wrapperClassName="border-line my-1 inline-block max-w-full overflow-hidden rounded-md border align-top"
           className="block h-auto max-w-full"
           renderTrigger={(media) => (
-            <button type="button" aria-label={label} title={label} data-viewer-key={viewerKey} onClick={open}
+            <PlainButton aria-label={label} title={label} data-viewer-key={viewerKey} onClick={open}
               className="block max-w-full cursor-zoom-in">
               {media}
-            </button>
+            </PlainButton>
           )}
         />
       </ActionMenu>

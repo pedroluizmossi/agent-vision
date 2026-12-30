@@ -16,6 +16,7 @@ import { toolWindows } from "@/lib/tool-windows";
 import { sourceBoardTitle, sourceBrand, sourceName } from "@/lib/work-item-sources";
 import { groupWorkItems, orderColumns, selectWorkItem, useWorkItemsView, type SourceTasksSummary } from "@/lib/work-items";
 import { count } from "@/lib/format";
+import { PlainButton } from "@/components/PlainButton";
 
 export function SprintPanel({ projectId: boardProject, projects, index, onItem, onClose }: {
   projectId?: string;
@@ -137,8 +138,7 @@ function SprintItem({ item, work, summary, onOpen }: {
   const execution = useTask(work?.execution_id ?? "").data;
   return (
     <li>
-      <button
-        type="button"
+      <PlainButton
         onClick={onOpen}
         title={t(work ? "boardWork.sprint.openPlanned" : "itemsBoard.openItem")}
         className="border-line bg-bg hover:border-input flex w-full cursor-pointer flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border px-2 py-1.5 text-start text-xs"
@@ -150,7 +150,7 @@ function SprintItem({ item, work, summary, onOpen }: {
         ) : work ? (
           <span className={cx("shrink-0 font-medium", WORK_STATUS_TEXT[work.status])}>{t(`plannedWork.status.${work.status}`)}</span>
         ) : summary && <SourceTasksBadge summary={summary} />}
-      </button>
+      </PlainButton>
     </li>
   );
 }

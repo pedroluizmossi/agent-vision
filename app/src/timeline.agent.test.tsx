@@ -111,7 +111,7 @@ test("a linha do tempo mostra os passos, a duração de cada um e o resumo por f
   expect(localStorage.getItem("av.taskView")).toBe('"timeline"');
 
   expect(screen.getByText(/^23\s*s trabalhando$/)).toBeTruthy();
-  expect(screen.getByText(/^Ferramentas mais usadas · 3 chamadas$/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Ferramentas mais usadas · 3 chamadas" }));
   expect(screen.getByText(/^Ferramenta mais lenta/).textContent).toMatch(/Bash · 12\s*s.*pnpm test/);
   const tools = screen.getByRole("list", { name: "Ferramentas mais usadas" });
   expect(within(tools).getByText("Bash").parentElement!.textContent).toMatch(/2 chamadas · 16\s*s/);

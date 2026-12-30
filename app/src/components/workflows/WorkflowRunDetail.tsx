@@ -21,6 +21,7 @@ import { dateTime, duration, shortId } from "@/lib/format";
 import { readWorkflow } from "@/lib/workflow-doc";
 import { canResumeRun, groupSteps, isOpenRun, runTitle } from "@/lib/workflows";
 import { validateRootSearch } from "@/router-search";
+import { PlainButton } from "@/components/PlainButton";
 
 const LINK = "text-primary underline-offset-2 hover:underline";
 
@@ -62,7 +63,7 @@ function Loaded({ detail: { run, steps }, onOpen }: { detail: Detail; onOpen: (i
             <span title={dateTime(run.started_at)}>{duration(run, now)}</span>
             {run.origin && run.origin !== "user" && <span>{t(`workflows.origin.${run.origin}`)}</span>}
             {run.resumed_from && (
-              <button type="button" className={LINK} onClick={() => onOpen(run.resumed_from!)}>{t("workflows.resumedFrom", { id: shortId(run.resumed_from) })}</button>
+              <PlainButton className={LINK} onClick={() => onOpen(run.resumed_from!)}>{t("workflows.resumedFrom", { id: shortId(run.resumed_from) })}</PlainButton>
             )}
           </p>
         </div>

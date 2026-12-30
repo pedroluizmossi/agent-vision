@@ -10,6 +10,7 @@ import { useUserSettings } from "@/lib/settings-context";
 import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { GifImage } from "./GifImage";
 import { attachmentImage, ImageViewer, useGallery } from "./ImageViewer";
+import { PlainButton } from "@/components/PlainButton";
 
 /** As imagens que uma chamada devolveu. `file`: o arquivo que ela leu, se a entrada disse. */
 export interface ToolShots {
@@ -80,9 +81,9 @@ function Thumbnail({ taskId, image, small, label, onOpen }: { taskId: string; im
         wrapperClassName="border-line hover:border-fg/30 inline-block overflow-hidden rounded-md border align-top transition-colors"
         className={cx("block h-auto w-auto max-w-full object-contain", small ? "max-h-40" : "max-h-72")}
         renderTrigger={(media) => (
-          <button type="button" aria-label={label} title={label} onClick={onOpen} className="block cursor-zoom-in">
+          <PlainButton aria-label={label} title={label} onClick={onOpen} className="block cursor-zoom-in">
             {media}
-          </button>
+          </PlainButton>
         )}
       />
     </ActionMenu>

@@ -106,6 +106,7 @@ test("a conversa mostra o que o agent recebeu, separado do que o usuário escrev
   setup(events({ type: "user_message", text: `e agora?\n\n${block}` }, { type: "message", text: "Falta permissão." }), []);
   const sent = within(await screen.findByRole("list", { name: "Comandos enviados ao agent" }));
   expect(sent.getByText("falhou com código 1")).toBeTruthy();
+  fireEvent.click(sent.getByRole("button", { name: /falhou com código 1/ }));
   expect(sent.getByText("sem <permissão>")).toBeTruthy();
   expect(sent.getByText("O meio da saída foi cortado.")).toBeTruthy();
   expect(screen.getByText("e agora?")).toBeTruthy();
