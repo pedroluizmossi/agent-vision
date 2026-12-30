@@ -577,7 +577,9 @@ impl ToolSource for TerminalOrchestration {
 pub(crate) struct ReviewSource {
     pub manager: Manager,
     pub task: Uuid,
-    /// É uma revisão (`TaskSpec::review_of`): recebe também a `finish_review`.
+    /// Há uma worktree de outro para ver: recebe a `changes`.
+    pub changes: bool,
+    /// É uma revisão: recebe a `finish_review`.
     pub form: bool,
 }
 
@@ -591,7 +593,10 @@ impl ToolSource for ReviewSource {
     }
 
     fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
-        let tools: Vec<Value> = [&av_core::orchestration::CHANGES]
+        let changes = &av_core::orchestration::CHANGES;
+        let tools: Vec<Value> = self
+            .changes
+            .then_some(changes)
             .into_iter()
             .chain(self.form.then_some(&FINISH_REVIEW))
             .map(|tool| json!({ "name": tool.name, "description": tool.doc, "inputSchema": av_core::orchestration::input_schema(tool) }))
@@ -601,7 +606,7 @@ impl ToolSource for ReviewSource {
 
     fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, CallError>> {
         Box::pin(async move {
-            let outcome = if tool == av_core::orchestration::CHANGES.name {
+            let outcome = if self.changes && tool == av_core::orchestration::CHANGES.name {
                 av_core::orchestration::changes(&self.manager, self.task, arguments).await
             } else if self.form && tool == FINISH_REVIEW.name {
                 let (manager, task, arguments) = (self.manager.clone(), self.task, arguments.clone());

@@ -202,6 +202,28 @@ test("a confirmação aparece no Aguardando você e se responde na execução", 
   await waitFor(() => expect(answer).toHaveBeenLastCalledWith("r1", "confirmar", "approve", undefined));
 });
 
+test("a parte que espera você diz qual é, mostra a ficha e aceita refazer", async () => {
+  const form = { approved: false, checked: ["cargo test"], findings: [{ severity: "high" as const, problem: "Perde o frete", file: "frete.js", line: 3, fix: null }] };
+  const review = { phase: "asking" as const, task: "t9", rounds: 2, form, reopened: false };
+  runs = [{ run: waiting.run, steps: [
+    waiting.steps[0]!, step("aplicar", { status: "running" }),
+    step("aplicar[0]", { status: "running", label: "API", task: "t8", output: "Feito.", review, ask: { message: "**Aplicar: API**", reviews: "aplicar[0]" } }),
+    step("aplicar[1]", { status: "running", label: "Tela", task: "t7", review: { ...review, phase: "fixing", rounds: 1, form: null } }),
+  ] }];
+  const answer = vi.spyOn(api, "answerWorkflow").mockResolvedValue(waiting);
+  renderApp("/workflows?tab=runs");
+  const article = within(await screen.findByRole("article", { name: "Propor e aplicar" }));
+  const card = within(article.getByRole("region", { name: "Confirmação: Aplicar: API" }));
+  expect(within(card.getByRole("region", { name: "Resultado da revisão" })).getByText("Perde o frete")).toBeTruthy();
+  expect(card.getByText("Feito.")).toBeTruthy();
+  type(card.getByRole("textbox", { name: "O que refazer" }), "trate o frete grátis");
+  fireEvent.click(card.getByRole("button", { name: "Refazer" }));
+  await waitFor(() => expect(answer).toHaveBeenLastCalledWith("r1", "aplicar[0]", "redo", "trate o frete grátis"));
+  const items = within(article.getByRole("list", { name: "Itens de Aplicar" }));
+  expect(items.getByText(/corrigindo · 1 correção pela revisão/)).toBeTruthy();
+  expect(items.getByRole("link", { name: "Abrir a revisão de API" }).getAttribute("href")).toContain("/tasks/t9");
+});
+
 test("a execução anda ao vivo pelo barramento, com os itens do laço, e termina apontando o que mesclar", async () => {
   runs = [{ run: { ...waiting.run, status: "running", waiting_since: null }, steps: [step("propor", { status: "running", started_at: now }), step("confirmar"), step("aplicar")] }];
   vi.spyOn(api, "task").mockResolvedValue({ ...taskDefaults, id: "t2", status: "review", prompt: "x", agent: "claude_code", cwd: "/w", created_at: now } as unknown as Task);

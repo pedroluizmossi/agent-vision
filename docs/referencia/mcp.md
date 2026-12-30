@@ -121,7 +121,7 @@ Avisa a tarefa que delegou você sem parar o seu trabalho: uma mudança que afet
 
 ## Ferramentas da revisão
 
-A tarefa que revisa a worktree de outra (a revisão automática ou a pedida com `review`) recebe a `changes`, com o diff, e a `finish_review`, que registra o resultado em campos. O daemon confere a ficha na hora e recusa a que falta algo. Quem delegou a vê em `review`, no `result`. Um passo de workflow recebe só a `changes`. No Oh My Pi elas saem por `av_call`.
+A tarefa que revisa a worktree de outra (a revisão automática ou a pedida com `review`) recebe a `changes`, com o diff, e a `finish_review`, que registra o resultado em campos. O daemon confere a ficha na hora e recusa a que falta algo. Quem delegou a vê em `review`, no `result`. Um passo de workflow recebe só a `changes`; quem revisa um passo recebe as duas. No Oh My Pi elas saem por `av_call`.
 
 ### `changes`
 

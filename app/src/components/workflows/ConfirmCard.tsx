@@ -7,6 +7,7 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import type { WorkflowDecision, WorkflowStepRun } from "@/api";
 import { PRIMARY } from "@/components/bots/BotsArea";
 import { Markdown } from "@/components/Content";
+import { ReviewFormCard } from "@/components/ReviewFormCard";
 import { StepOutput } from "@/components/workflows/StepOutput";
 import { useAnswerWorkflow } from "@/lib/daemon/workflows";
 
@@ -31,6 +32,7 @@ export function ConfirmCard({ run, step, name, reviewed, reviewedName }: {
     <section aria-label={t("workflows.confirm.label", { name })} className="border-waiting/60 bg-waiting/5 flex flex-col gap-3 rounded-lg border p-4">
       <h3 className="text-waiting text-sm font-semibold">{name}</h3>
       <Markdown text={step.ask?.message ?? ""} className="text-sm" />
+      {step.review?.form && <ReviewFormCard form={step.review.form} />}
       {reviewed?.output?.trim() && (
         <div className="flex flex-col gap-1.5">
           <h4 className="text-muted-fg text-xs font-medium">{t("workflows.confirm.reviewing", { name: reviewedName ?? reviewed.step })}</h4>

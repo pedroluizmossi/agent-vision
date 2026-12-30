@@ -2655,6 +2655,11 @@ findings: Array<ReviewFinding>,
  */
 checked: Array<string>, };
 
+/**
+ * Em que pé está a revisão de um passo (`review:`).
+ */
+export type ReviewPhase = "reviewing" | "fixing" | "asking" | "done";
+
 export type ReviewSeverity = "high" | "medium" | "low";
 
 /**
@@ -3117,6 +3122,31 @@ at: number, };
  * Situação do statusline de uma conta.
  */
 export type StatuslineState = "none" | "other" | "installed";
+
+/**
+ * A revisão do trabalho de um passo ou de um item do laço.
+ */
+export type StepReview = { phase: ReviewPhase, 
+/**
+ * A tarefa de quem revisa. Vazio quando só a pessoa revisa.
+ */
+task: string | null, 
+/**
+ * Correções já pedidas a quem fez.
+ */
+rounds: number, 
+/**
+ * A última ficha.
+ */
+form: ReviewForm | null, 
+/**
+ * A primeira conversa da revisão falhou, e esta é a segunda.
+ */
+reopened: boolean, 
+/**
+ * O que a pessoa mandou refazer, na ordem. Vale sobre o pedido original, e quem revisa precisa saber.
+ */
+asked?: Array<string>, };
 
 /**
  * Por que um turno parou antes de acabar.
@@ -4459,7 +4489,7 @@ changes: Array<WorkItemChange>,
 mentions: Array<WorkItemMention>, };
 
 /**
- * A pergunta aberta de um passo `confirm`.
+ * A pergunta aberta de um passo `confirm` ou de um trabalho revisado que a pessoa decide.
  */
 export type WorkflowAsk = { 
 /**
@@ -4747,6 +4777,14 @@ previous?: string | null,
  * No passo `confirm`: a pergunta aberta para a pessoa. Vazio quando não espera ninguém.
  */
 ask: WorkflowAsk | null, 
+/**
+ * Como a pessoa conhece o item do laço (`item_id`, ou o próprio item se é um texto).
+ */
+label?: string | null, 
+/**
+ * A revisão do trabalho, no passo com `review:`.
+ */
+review?: StepReview | null, 
 /**
  * A saída foi reaproveitada da execução retomada (o id dela).
  */

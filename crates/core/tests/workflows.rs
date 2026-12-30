@@ -8,13 +8,16 @@
 //! `GRAVE:<arquivo>=<texto>` grava o arquivo na pasta em que ela roda, e `LISTE` responde os `.txt` dela. Com `ERRE`, a
 //! resposta não é JSON; pedida de novo, ela acerta, a menos que exista o arquivo `teimosa` na pasta do teste. Com `MUDO`,
 //! ela espera o `liberar` antes de dizer a sessão; com o arquivo `pausa`, espera no meio da correção.
+//!
+//! Quem revisa um passo segue o arquivo `vereditos`, uma linha por turno (`reprova`, `falha`, `calado`, `pergunta`; sem linha, aprova), e quem
+//! recebe os problemas grava `conserto.txt`.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use av_core::manager::{ConfirmAnswer, ExternalRequest, ExternalResult, ExternalStep, WorkflowOrigin, WorkflowRequest, WorkflowRunDetail, WorkflowSteps, WorkflowWait};
-use av_core::workflows::{WorkflowRunStatus, WorkflowStepStatus};
+use av_core::workflows::{ReviewPhase, WorkflowRunStatus, WorkflowStepStatus};
 use av_core::{AgentKind, Autonomy, BusMessage, Manager, ManagerError, Store, TaskFilter, TaskStatus};
 use uuid::Uuid;
 
@@ -29,11 +32,23 @@ fn fake_cli(dir: &Path) -> PathBuf {
     let opened = av_fake_cli::sh_path(&dir.join("abriu"));
     let stubborn = av_fake_cli::sh_path(&dir.join("teimosa"));
     let paused = av_fake_cli::sh_path(&dir.join("pausa"));
+    let verdicts = av_fake_cli::sh_path(&dir.join("vereditos"));
+    let waits = av_fake_cli::sh_path(&dir.join("revisor-espera"));
+    let breaks = av_fake_cli::sh_path(&dir.join("conserto-falha"));
     let body = format!(
         r#"input=$(cat | tr -d '"\\' | tr '\n' ' ')
 case "$input" in *MUDO*) touch '{opened}'; while [ ! -f '{gate}' ]; do sleep 0.02; done;; esac
 echo '{{"type":"system","subtype":"init","session_id":"sessao-falsa","model":"fake"}}'
 say() {{ printf '{{"type":"result","subtype":"success","is_error":false,"result":"%s"}}\n' "$1"; exit 0; }}
+last() {{ printf '{{"type":"result","subtype":"success","is_error":false,"result":"%s\\n%s"}}\n' "$1" "$2"; exit 0; }}
+case "$input" in *"Revise o trabalho"*|*"O trabalho que você revisou"*|*"reiniciou"*)
+  if [ -f '{waits}' ]; then rm '{waits}'; touch '{opened}'; while [ ! -f '{gate}' ]; do sleep 0.02; done; fi
+  verdict=$(head -n 1 '{verdicts}' 2>/dev/null); if [ -n "$verdict" ]; then tail -n +2 '{verdicts}' > '{verdicts}.novo'; mv '{verdicts}.novo' '{verdicts}'; fi
+  case "$verdict" in reprova) last 'falta tratar a lista vazia' AV_CHANGES;; falha) echo 'o revisor caiu' >&2; exit 3;; calado) say 'não sei dizer';; pergunta) last 'Pergunta: devolve vazio?' AV_CHANGES;; *) last 'tudo certo' AV_APPROVED;; esac;; esac
+case "$input" in *"Outro agent revisou"*) if [ -f '{breaks}' ]; then exit 3; fi; echo certo > conserto.txt; say 'consertei';; esac
+case "$input" in *"A pessoa leu o seu trabalho"*) say 'refiz como você pediu';; esac
+case "$input" in *"não serve para o próximo passo"*ORDEM*) printf '%s\n' '{{"type":"result","subtype":"success","is_error":false,"result":"{{\"partes\": [{{\"nome\": \"a\"}}, {{\"nome\": \"b\", \"depois\": [\"a\"]}}]}}"}}'; exit 0;; esac
+case "$input" in *ORDEM*) printf '%s\n' '{{"type":"result","subtype":"success","is_error":false,"result":"{{\"partes\": [{{\"nome\": \"b\", \"depois\": [\"z\"]}}]}}"}}'; exit 0;; esac
 case "$input" in *GRAVE:*) rest=${{input#*GRAVE:}}; rest=${{rest%% *}}; printf '%s\n' "${{rest#*=}}" > "${{rest%%=*}}";; esac
 case "$input" in *"não serve para o próximo passo"*) if [ -f '{paused}' ]; then touch '{opened}'; while [ ! -f '{gate}' ]; do sleep 0.02; done; fi; if [ -f '{stubborn}' ]; then say 'continuo em prosa'; else say '{{\"nota\": 7}}'; fi;; esac
 case "$input" in *ERRE*) say 'a nota é sete';; esac
@@ -933,4 +948,208 @@ async fn comando_na_worktree_de_um_passo_nao_desvia_o_seguinte() {
     assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
     let output = Scene::step(&detail, "d").output.clone().unwrap();
     assert!(["a.txt", "b.txt", "base.txt"].iter().all(|file| output.contains(&format!(" {file} "))), "{output}");
+}
+
+/// Os vereditos de quem revisa, um por turno.
+fn verdicts(s: &Scene, list: &[&str]) {
+    std::fs::write(s.dir.path().join("vereditos"), list.iter().map(|v| format!("{v}\n")).collect::<String>()).unwrap();
+}
+
+/// Um passo isolado que escreve `um.txt`, com a revisão `review`.
+fn reviewed_step(review: &str) -> String {
+    format!("steps:\n{}", writer("fazer", "GRAVE:um.txt=1", &format!(", worktree: true, review: {{{review}}}")))
+}
+
+#[tokio::test]
+async fn os_problemas_da_revisao_voltam_a_quem_fez_na_mesma_conversa() {
+    let s = Scene::with_git();
+    s.global("revisado", &reviewed_step("agent: claude, prompt: Olhe os testes"));
+    verdicts(&s, &["reprova"]);
+    let run = s.start("revisado");
+    let detail = s.finished(run).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    let row = Scene::step(&detail, "fazer");
+    assert_eq!(row.output.as_deref(), Some("consertei"), "vale a resposta depois da correção");
+    let review = row.review.as_ref().unwrap();
+    assert_eq!((review.rounds, review.phase), (1, ReviewPhase::Done));
+    // Uma conversa de cada lado, com dois turnos.
+    let worker = s.task(&detail, "fazer");
+    let reviewer = s.mgr.get_task(review.task.unwrap()).unwrap();
+    assert_eq!((s.tasks_of(run).len(), worker.turns, reviewer.turns), (2, 2, 2));
+    assert_eq!(reviewer.spec.cwd, worker.run_dir(), "quem revisa trabalha na pasta de quem fez");
+    assert!(Manager::uses_review(&reviewer) && Manager::uses_review_form(&reviewer) && !Manager::uses_review_form(&worker));
+    assert!(reviewer.spec.prompt.contains("Olhe os testes") && reviewer.spec.prompt.contains("GRAVE:um.txt=1"), "{}", reviewer.spec.prompt);
+    assert_eq!(s.reviewed(worker.id).await, ["conserto.txt", "um.txt"]);
+}
+
+#[tokio::test]
+async fn sem_mais_correcoes_a_pessoa_decide_e_pode_mandar_refazer() {
+    let s = Scene::with_git();
+    s.global("revisado", &reviewed_step("agent: claude, rounds: 1"));
+    verdicts(&s, &["reprova", "reprova"]);
+    let run = s.start("revisado");
+    let asked = s.asked(run).await;
+    let row = Scene::step(&asked, "fazer");
+    let ask = row.ask.as_ref().unwrap();
+    assert!(ask.message.contains("depois de 1 correção"), "{}", ask.message);
+    assert_eq!((ask.reviews.as_deref(), row.output.as_deref()), (Some("fazer"), Some("consertei")), "a pessoa vê o que foi feito");
+    s.mgr.answer_workflow(run, "fazer", ConfirmAnswer::Redo("trate a lista vazia".into())).unwrap();
+    let detail = s.finished(run).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    assert_eq!(Scene::step(&detail, "fazer").output.as_deref(), Some("refiz como você pediu"));
+    assert_eq!((s.task(&detail, "fazer").turns, s.tasks_of(run).len()), (3, 2));
+    // Quem revisa fica sabendo do pedido da pessoa: sem isso, mandaria desfazer o que ela quis.
+    let reviewer = Scene::step(&detail, "fazer").review.as_ref().unwrap().task.unwrap();
+    let told = s.mgr.events(reviewer, None).unwrap().into_iter().any(|e| {
+        matches!(e.kind, av_core::EventKind::UserMessage { ref text, .. } if text.contains("Elas valem sobre ele") && text.contains("trate a lista vazia"))
+    });
+    assert!(told, "o pedido da pessoa não chegou a quem revisa");
+
+    // Rejeitar falha o passo, e o trabalho continua na worktree.
+    verdicts(&s, &["reprova", "reprova"]);
+    let run = s.start("revisado");
+    s.asked(run).await;
+    s.mgr.answer_workflow(run, "fazer", ConfirmAnswer::Reject(Some("não serve".into()))).unwrap();
+    let detail = s.finished(run).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Failed);
+    assert!(Scene::step(&detail, "fazer").error.as_deref().unwrap().contains("não serve"));
+    assert_eq!(s.reviewed(s.task(&detail, "fazer").id).await, ["conserto.txt", "um.txt"]);
+}
+
+#[tokio::test]
+async fn a_revisao_que_nao_se_resolve_segue_o_on_reject() {
+    let s = Scene::with_git();
+    // (vereditos, on_reject, como o passo acaba, o que o erro diz)
+    let cases: [(&[&str], &str, WorkflowStepStatus, &str); 6] = [
+        // Reprova e pergunta: o resultado vale, e a execução não fica parada na conversa de quem revisa.
+        (&["pergunta"], "fail", WorkflowStepStatus::Failed, "devolve vazio?"),
+        (&["reprova"], "fail", WorkflowStepStatus::Failed, "falta tratar a lista vazia"),
+        (&["reprova"], "continue", WorkflowStepStatus::Succeeded, ""),
+        (&["falha", "falha"], "fail", WorkflowStepStatus::Failed, "não terminou"),
+        (&["falha"], "fail", WorkflowStepStatus::Succeeded, ""),
+        (&["calado"], "fail", WorkflowStepStatus::Failed, "sem dizer"),
+    ];
+    for (n, (list, on_reject, status, error)) in cases.into_iter().enumerate() {
+        let name = format!("caso-{n}");
+        s.global(&name, &reviewed_step(&format!("agent: claude, rounds: 0, on_reject: {on_reject}")));
+        verdicts(&s, list);
+        let detail = s.finished(s.start(&name)).await;
+        let row = Scene::step(&detail, "fazer");
+        assert_eq!(row.status, status, "{name}: {row:#?}");
+        if list == ["pergunta"] {
+            assert!(s.mgr.get_task(row.review.as_ref().unwrap().task.unwrap()).unwrap().asking);
+        }
+        assert!(row.error.clone().unwrap_or_default().contains(error), "{name}: {:?}", row.error);
+    }
+    // A correção que cai não derruba o trabalho que já existia: a pessoa decide.
+    s.global("queda", &reviewed_step("agent: claude"));
+    verdicts(&s, &["reprova"]);
+    std::fs::write(s.dir.path().join("conserto-falha"), "").unwrap();
+    let run = s.start("queda");
+    let asked = s.asked(run).await;
+    assert!(Scene::step(&asked, "fazer").ask.as_ref().unwrap().message.contains("A correção pedida não terminou"));
+    s.mgr.answer_workflow(run, "fazer", ConfirmAnswer::Approve(None)).unwrap();
+    let detail = s.finished(run).await;
+    assert_eq!((detail.run.status, Scene::step(&detail, "fazer").output.as_deref()), (WorkflowRunStatus::Succeeded, Some("eco: GRAVE:um.txt=1")));
+}
+
+/// Um laço isolado sobre `partes`, com `extra` no passo.
+fn parts(list: &str, extra: &str) -> String {
+    format!(
+        "inputs:\n  - {{id: partes, default: '{list}'}}\nsteps:\n{}",
+        writer("fazer", "{{ item.pedido }}", &format!(", worktree: true, for_each: \"{{{{ inputs.partes }}}}\", max_items: 5, parallel: 2, item_id: nome{extra}"))
+    )
+}
+
+#[tokio::test]
+async fn cada_item_espera_a_aprovacao_da_pessoa() {
+    let s = Scene::with_git();
+    let list = r#"[{"nome": "API", "pedido": "GRAVE:api.txt=1"}, {"nome": "Tela", "pedido": "GRAVE:tela.txt=1"}, {"nome": "Texto", "pedido": "GRAVE:texto.txt=1"}]"#;
+    s.global("partes", &parts(list, ", review: {confirm: true}"));
+    let run = s.start("partes");
+    // Quem espera a pessoa não ocupa a vez de quem ainda vai rodar.
+    s.until("as três partes esperarem", || s.mgr.workflow_run(run).unwrap().steps.iter().filter(|r| r.ask.is_some()).count() == 3).await;
+    let asked = s.mgr.workflow_run(run).unwrap();
+    assert_eq!(asked.run.status, WorkflowRunStatus::WaitingHuman);
+    assert_eq!(Scene::step(&asked, "fazer[1]").label.as_deref(), Some("Tela"));
+    assert!(s.task(&asked, "fazer[1]").title.unwrap().contains(": Tela · "));
+    s.mgr.answer_workflow(run, "fazer[0]", ConfirmAnswer::Approve(None)).unwrap();
+    s.mgr.answer_workflow(run, "fazer[2]", ConfirmAnswer::Approve(None)).unwrap();
+    assert_eq!(s.mgr.workflow_run(run).unwrap().run.status, WorkflowRunStatus::WaitingHuman, "falta uma");
+    s.mgr.answer_workflow(run, "fazer[1]", ConfirmAnswer::Redo("troque o título".into())).unwrap();
+    s.until("a parte refeita voltar", || Scene::step(&s.mgr.workflow_run(run).unwrap(), "fazer[1]").ask.is_some()).await;
+    s.mgr.answer_workflow(run, "fazer[1]", ConfirmAnswer::Approve(None)).unwrap();
+    let detail = s.finished(run).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    assert_eq!(Scene::step(&detail, "fazer").output_json, Some(serde_json::json!([
+        "eco: <data>GRAVE:api.txt=1</data>", "refiz como você pediu", "eco: <data>GRAVE:texto.txt=1</data>"
+    ])));
+}
+
+#[tokio::test]
+async fn um_item_espera_o_outro_e_parte_do_trabalho_dele() {
+    let s = Scene::with_git();
+    // `Tela` vem antes na lista e só roda depois de `API`, com o arquivo dela na pasta.
+    let list = r#"[{"nome": "Tela", "pedido": "LISTE", "depois": ["API"]}, {"nome": "API", "pedido": "GRAVE:api.txt=1", "depois": []}, {"nome": "Solta", "pedido": "LISTE"}]"#;
+    s.global("ordem", &parts(list, ", item_needs: depois"));
+    let detail = s.finished(s.start("ordem")).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    assert_eq!(Scene::step(&detail, "fazer[0]").output.as_deref(), Some("arquivos: api.txt base.txt "));
+    assert_eq!(Scene::step(&detail, "fazer[2]").output.as_deref(), Some("arquivos: base.txt "), "a solta não vê o trabalho das outras");
+
+    // O que esperava um item que falhou não abre; os outros seguem.
+    let list = r#"[{"nome": "API", "pedido": "FALHE"}, {"nome": "Tela", "pedido": "x", "depois": ["API"]}, {"nome": "Fim", "pedido": "x", "depois": ["Tela"]}, {"nome": "Solta", "pedido": "LISTE"}]"#;
+    s.global("queda", &parts(list, ", item_needs: depois, on_item_error: continue"));
+    let run = s.start("queda");
+    let detail = s.finished(run).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    assert!(Scene::step(&detail, "fazer[1]").error.as_deref().unwrap().contains("esperava `API`"));
+    assert!(Scene::step(&detail, "fazer[2]").error.as_deref().unwrap().contains("esperava `Tela`"));
+    assert_eq!(s.tasks_of(run).len(), 2);
+
+    // A ordem impossível falha antes de abrir qualquer tarefa.
+    let list = r#"[{"nome": "a", "pedido": "x", "depois": ["b"]}, {"nome": "b", "pedido": "x", "depois": ["a"]}]"#;
+    s.global("circulo", &parts(list, ", item_needs: depois"));
+    let run = s.start("circulo");
+    let detail = s.finished(run).await;
+    assert!(Scene::step(&detail, "fazer").error.as_deref().unwrap().contains("em círculo: a, b"), "{detail:#?}");
+    assert!(s.tasks_of(run).is_empty());
+}
+
+#[tokio::test]
+async fn a_lista_com_ordem_errada_volta_a_quem_a_escreveu() {
+    let s = Scene::with_git();
+    let steps = "steps:\n  - {id: dividir, agent: claude, prompt: ORDEM, output: {format: json, schema: {type: object, title: ORDEM}}}\n".to_owned()
+        + &writer("fazer", "eu {{ item.nome }}", ", worktree: true, needs: [dividir], for_each: \"{{ steps.dividir.json.partes }}\", max_items: 5, item_id: nome, item_needs: depois");
+    s.global("plano", &steps);
+    let detail = s.finished(s.start("plano")).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    assert_eq!(Scene::step(&detail, "dividir").corrections, 1);
+    for (id, name) in [("fazer[0]", "eu <data>a"), ("fazer[1]", "eu <data>b")] {
+        assert!(Scene::step(&detail, id).output.as_deref().unwrap().contains(name), "{detail:#?}");
+    }
+}
+
+#[tokio::test]
+async fn cancelar_e_reiniciar_no_meio_da_revisao() {
+    let s = Scene::on_disk();
+    s.global("revisado", "steps:\n  - {id: fazer, agent: claude, permission: edit, prompt: x, review: {agent: claude}}\n");
+    std::fs::write(s.dir.path().join("revisor-espera"), "").unwrap();
+    let run = s.start("revisado");
+    s.cli_opened().await;
+    s.mgr.cancel_workflow_run(run).unwrap();
+    let detail = s.finished(run).await;
+    let reviewer = Scene::step(&detail, "fazer").review.as_ref().unwrap().task.unwrap();
+    s.until("a revisão parar", || s.mgr.get_task(reviewer).unwrap().status == TaskStatus::Cancelled).await;
+    s.until("o passo fechar", || Scene::step(&s.mgr.workflow_run(run).unwrap(), "fazer").status == WorkflowStepStatus::Cancelled).await;
+
+    std::fs::remove_file(s.dir.path().join("abriu")).unwrap();
+    std::fs::write(s.dir.path().join("revisor-espera"), "").unwrap();
+    let run = s.start("revisado");
+    s.cli_opened().await;
+    let s = s.restart().await;
+    assert_eq!(s.mgr.reconcile_workflows(), 1);
+    let detail = s.finished(run).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    assert_eq!(s.tasks_of(run).len(), 2, "a mesma conversa de revisão continua");
 }

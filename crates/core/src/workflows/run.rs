@@ -284,12 +284,57 @@ pub struct WorkflowStepRun {
     /// No passo `confirm`: a pergunta aberta para a pessoa. Vazio quando não espera ninguém.
     #[serde(default)]
     pub ask: Option<WorkflowAsk>,
+    /// Como a pessoa conhece o item do laço (`item_id`, ou o próprio item se é um texto).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// A revisão do trabalho, no passo com `review:`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<StepReview>,
     /// A saída foi reaproveitada da execução retomada (o id dela).
     #[serde(default)]
     pub resumed_from: Option<Uuid>,
 }
 
-/// A pergunta aberta de um passo `confirm`.
+/// Em que pé está a revisão de um passo (`review:`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewPhase {
+    /// Outro agent confere.
+    #[default]
+    Reviewing,
+    /// Quem fez corrige.
+    Fixing,
+    /// Espera a pessoa.
+    Asking,
+    Done,
+}
+
+/// A revisão do trabalho de um passo ou de um item do laço.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct StepReview {
+    #[serde(default)]
+    pub phase: ReviewPhase,
+    /// A tarefa de quem revisa. Vazio quando só a pessoa revisa.
+    #[serde(default)]
+    pub task: Option<Uuid>,
+    /// Correções já pedidas a quem fez.
+    #[serde(default)]
+    pub rounds: u32,
+    /// A última ficha.
+    #[serde(default)]
+    pub form: Option<crate::review_form::ReviewForm>,
+    /// A primeira conversa da revisão falhou, e esta é a segunda.
+    #[serde(default)]
+    pub reopened: bool,
+    /// O que a pessoa mandou refazer, na ordem. Vale sobre o pedido original, e quem revisa precisa saber.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub asked: Vec<String>,
+}
+
+/// A pergunta aberta de um passo `confirm` ou de um trabalho revisado que a pessoa decide.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct WorkflowAsk {
@@ -323,6 +368,8 @@ impl WorkflowStepRun {
             feedback: None,
             previous: None,
             ask: None,
+            label: None,
+            review: None,
             resumed_from: None,
         }
     }

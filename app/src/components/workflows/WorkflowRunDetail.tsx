@@ -9,6 +9,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import type { WorkflowRunDetail as Detail, WorkflowStepRun } from "@/api";
 import { PRIMARY } from "@/components/bots/BotsArea";
+import { ReviewFormCard } from "@/components/ReviewFormCard";
 import { ConfirmCard } from "@/components/workflows/ConfirmCard";
 import { StepOutput } from "@/components/workflows/StepOutput";
 import { WorkflowRunStatusBadge, WorkflowStepStatusBadge } from "@/components/workflows/WorkflowStatus";
@@ -45,6 +46,12 @@ function Loaded({ detail: { run, steps }, onOpen }: { detail: Detail; onOpen: (i
   const names = new Map(doc.steps.map((step) => [step.id, step.label]));
   const confirms = new Set(doc.steps.filter((step) => step.type === "confirm").map((step) => step.id));
   const title = runTitle(run);
+  // O item do laço, pelo nome que o passo dá a ele.
+  const nameOf = (step: WorkflowStepRun) => {
+    const id = step.step.replace(/\[\d+\]$/, "");
+    const name = names.get(id) ?? id;
+    return id === step.step ? name : `${name}: ${step.label ?? step.step.slice(id.length)}`;
+  };
   const groups = groupSteps(steps);
   // Quem terminou por último traz o resultado: abre já à vista.
   const last = open ? undefined : groups.findLast(({ step }) => step.status === "succeeded" && step.output && !confirms.has(step.step))?.step.step;
@@ -83,8 +90,8 @@ function Loaded({ detail: { run, steps }, onOpen }: { detail: Detail; onOpen: (i
       {run.error && <p className={cx("text-sm wrap-anywhere", run.status === "succeeded" ? "text-cancelled" : "text-failed")}>{run.error}</p>}
       {error && <p role="alert" className="text-failed text-sm">{error.message}</p>}
       {steps.filter((step) => step.ask).map((step) => (
-        <ConfirmCard key={`${step.step}:${step.round}`} run={run.id} step={step} name={names.get(step.step) ?? step.step}
-          reviewed={steps.find((other) => other.step === step.ask?.reviews)} reviewedName={names.get(step.ask?.reviews ?? "")} />
+        <ConfirmCard key={`${step.step}:${step.round}`} run={run.id} step={step} name={nameOf(step)}
+          reviewed={steps.find((other) => other.step === step.ask?.reviews)} reviewedName={step.ask?.reviews === step.step ? nameOf(step) : names.get(step.ask?.reviews ?? "")} />
       ))}
       {owners.map((owner) => <IsolatedWork key={owner} owner={owner} />)}
       {inputs.length > 0 && (
@@ -103,7 +110,7 @@ function Loaded({ detail: { run, steps }, onOpen }: { detail: Detail; onOpen: (i
             <StepRow step={step} name={names.get(step.step) ?? step.step} now={now} open={step.step === last} confirm={confirms.has(step.step)} />
             {items.length > 0 && (
               <ol aria-label={t("workflows.items", { name: names.get(step.step) ?? step.step })} className="border-line ms-1 flex flex-col gap-2 border-s ps-3">
-                {items.map((item, i) => <li key={item.step}><StepRow step={item} name={t("workflows.item", { n: i + 1 })} now={now} /></li>)}
+                {items.map((item, i) => <li key={item.step}><StepRow step={item} name={item.label ?? t("workflows.item", { n: i + 1 })} now={now} /></li>)}
               </ol>
             )}
           </li>
@@ -142,6 +149,8 @@ function StepRow({ step, name, now, open = false, confirm = false }: { step: Wor
     step.attempt > 0 ? t("workflows.attempt", { n: step.attempt + 1 }) : null,
     step.corrections > 0 ? t("workflows.corrections", { count: step.corrections }) : null,
     step.round > 0 ? t("workflows.redone", { count: step.round }) : null,
+    step.review && step.status === "running" && step.review.phase !== "asking" ? t(`workflows.review.${step.review.phase}`) : null,
+    step.review && step.review.rounds > 0 ? t("workflows.review.rounds", { count: step.review.rounds }) : null,
     step.resumed_from ? t("workflows.reused") : null,
   ].filter(Boolean);
   return (
@@ -150,15 +159,26 @@ function StepRow({ step, name, now, open = false, confirm = false }: { step: Wor
         <span className="min-w-0 truncate text-sm font-medium" title={step.step}>{name}</span>
         <WorkflowStepStatusBadge step={step} confirm={confirm} />
         <span className="text-muted-fg text-xs tabular-nums">{notes.join(" · ")}</span>
-        {step.task && (
-          <Link to="/tasks/$taskId" params={{ taskId: step.task }} search={(s) => validateRootSearch(s)} aria-label={t("workflows.openTaskOf", { name })}
-            className={cx(LINK, "ms-auto text-xs")}>
-            {t("workflows.openTask")}
-          </Link>
+        {(step.review?.task || step.task) && (
+          <span className="ms-auto flex gap-3">
+            {step.review?.task && (
+              <Link to="/tasks/$taskId" params={{ taskId: step.review.task }} search={(s) => validateRootSearch(s)} aria-label={t("workflows.review.openOf", { name })}
+                className={cx(LINK, "text-xs")}>
+                {t("workflows.review.open")}
+              </Link>
+            )}
+            {step.task && (
+              <Link to="/tasks/$taskId" params={{ taskId: step.task }} search={(s) => validateRootSearch(s)} aria-label={t("workflows.openTaskOf", { name })}
+                className={cx(LINK, "text-xs")}>
+                {t("workflows.openTask")}
+              </Link>
+            )}
+          </span>
         )}
       </div>
       {step.error && <p className={cx("text-xs wrap-anywhere", step.status === "failed" ? "text-failed" : "text-muted-fg")}>{step.error}</p>}
-      {!confirm && step.output?.trim() && (
+      {!step.ask && step.review?.form && (expanded || !step.review.form.approved) && <ReviewFormCard form={step.review.form} />}
+      {!confirm && !step.ask && step.output?.trim() && (
         <Collapsible open={expanded} onOpenChange={setExpanded}>
           <CollapsibleTrigger aria-label={t("workflows.answerOf", { name })} className="group text-muted-fg hover:text-fg h-auto w-fit gap-1 border-transparent bg-transparent p-0 text-xs shadow-none">
             <span>{t(step.truncated ? "workflows.answerCut" : "workflows.answer")}</span>

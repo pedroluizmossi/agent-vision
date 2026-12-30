@@ -6,7 +6,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
 import {
-  BlocksIcon, BotIcon, CircleAlertIcon, CircleHelpIcon, GitBranchIcon, GlobeIcon, MergeIcon, MinusIcon, PlusIcon, RepeatIcon, ScanIcon, SplitIcon,
+  BlocksIcon, BotIcon, CircleAlertIcon, CircleHelpIcon, GitBranchIcon, GlobeIcon, MergeIcon, MinusIcon, PlusIcon, RepeatIcon, ShieldCheckIcon, ScanIcon, SplitIcon,
   SquareTerminalIcon, UserCheckIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -58,6 +58,7 @@ function StepCard({ data: { step, broken, selected, onSelect } }: NodeProps<Step
     [step.fields.for_each !== undefined, RepeatIcon, "workflows.editor.markLoop"],
     [step.fields.when !== undefined, SplitIcon, "workflows.editor.markWhen"],
     [step.fields.worktree === true, GitBranchIcon, "workflows.editor.markWorktree"],
+    [step.fields.review !== undefined, ShieldCheckIcon, "workflows.editor.markReview"],
   ];
   return (
     <div className={cx("border-line w-52 rounded-lg border", selected && "border-primary outline-primary outline-1")}>

@@ -162,6 +162,18 @@ impl Manager {
         Ok(Folder::New { carry })
     }
 
+    /// A pasta com o trabalho de `from` junto. Só uma worktree nova recebe: numa pasta compartilhada ele já está lá.
+    pub(super) fn with_work_of(&self, folder: Folder, from: &[Uuid]) -> std::result::Result<Folder, String> {
+        let Folder::New { mut carry } = folder else { return Ok(folder) };
+        for owner in from {
+            self.worktree_left(*owner)?;
+            if !carry.contains(owner) {
+                carry.push(*owner);
+            }
+        }
+        Ok(Folder::New { carry })
+    }
+
     /// A worktree em que a tarefa `owner` deixou trabalho, aberta ou já mesclada. `Err`: foi descartada ou apagada.
     fn worktree_left(&self, owner: Uuid) -> std::result::Result<Option<TaskWorktree>, String> {
         let task = match off_runtime(|| self.inner.store.get_task(owner)) {

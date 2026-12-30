@@ -57,6 +57,7 @@ const INVALID_EFFORT: Rule = Rule::error("invalid_effort", "Use uma palavra curt
 const SCHEMA_WITHOUT_JSON: Rule =
     Rule::warning("schema_without_json", "Use `format: json` para a saída ser conferida contra o schema.");
 const CORRECTIONS_RANGE: Rule = Rule::error("corrections_range", "Use um número de 0 a 5 (0 não pede correção).");
+const REVIEW_INVALID: Rule = Rule::error("review_invalid", "Diga quem revisa (`level`, `agent` ou `preset`) ou use `confirm: true`, com `rounds` de 0 a 5.");
 const CORRECTIONS_UNUSED: Rule =
     Rule::warning("corrections_unused", "Tire `corrections`: só a saída `json` ou com `outputs` é conferida.");
 const WORKTREE_CHOICE: Rule = Rule::error(
@@ -299,6 +300,41 @@ impl Validator<'_> {
     }
 
 
+    /// O nível e o esforço de um passo ou da revisão dele. `cli`: a CLI ou o modelo também foram ditos.
+    fn who(&mut self, graph: &Graph, i: usize, path: &str, what: &str, (level, cli, effort): (&Option<String>, bool, &Option<String>)) {
+        if let Some(level) = level {
+            let at = format!("{path}.level");
+            if cli {
+                self.push(LEVEL_WITH_AGENT, &at, format!("{what} diz o nível e também a CLI ou o modelo"));
+            }
+            if level.contains("{{") {
+                self.template(graph, i, &at, level, false);
+            } else if level.parse::<crate::levels::ModelLevel>().is_err() {
+                self.push(INVALID_LEVEL, &at, format!("nível inválido `{level}`"));
+            }
+        }
+        if let Some(effort) = effort.as_ref().filter(|effort| !valid_effort(effort)) {
+            self.push(INVALID_EFFORT, &format!("{path}.effort"), format!("esforço inválido `{effort}`"));
+        }
+    }
+
+    fn review(&mut self, graph: &Graph, i: usize, path: &str, review: &ReviewSpec) {
+        if !review.has_agent() && !review.confirm {
+            self.push(REVIEW_INVALID, path, "a revisão não diz quem revisa");
+        }
+        if !review.has_agent() && (review.prompt.is_some() || review.rounds.is_some() || review.model.is_some()) {
+            self.push(REVIEW_INVALID, path, "`prompt`, `rounds` e `model` são de quem revisa, e falta dizer quem");
+        }
+        let cli = review.agent.is_some() || review.model.is_some();
+        self.who(graph, i, path, "a revisão", (&review.level, cli, &review.effort));
+        if let Some(n) = review.rounds.filter(|n| !(0..=i64::from(MAX_REVIEW_ROUNDS)).contains(n)) {
+            self.push(REVIEW_INVALID, &format!("{path}.rounds"), format!("`rounds` é {n}; use de 0 a {MAX_REVIEW_ROUNDS}"));
+        }
+        if let Some(prompt) = &review.prompt {
+            self.template(graph, i, &format!("{path}.prompt"), prompt, false);
+        }
+    }
+
     fn steps(&mut self, graph: &Graph) {
         let w = self.w;
         let mut seen = HashSet::new();
@@ -315,21 +351,10 @@ impl Validator<'_> {
                     if agent.agent.is_none() && agent.preset.is_none() && agent.level.is_none() {
                         self.push(MISSING_AGENT, &path, format!("o passo `{}` não diz o nível, a CLI nem o preset", step.id));
                     }
-                    if let Some(level) = &agent.level {
-                        let at = format!("{path}.level");
-                        if agent.agent.is_some() || agent.model.is_some() {
-                            self.push(LEVEL_WITH_AGENT, &at, format!("o passo `{}` diz o nível e também a CLI ou o modelo", step.id));
-                        }
-                        if level.contains("{{") {
-                            self.template(graph, i, &at, level, false);
-                        } else if level.parse::<crate::levels::ModelLevel>().is_err() {
-                            self.push(INVALID_LEVEL, &at, format!("nível inválido `{level}`"));
-                        }
-                    }
-                    if let Some(effort) = &agent.effort
-                        && !valid_effort(effort)
-                    {
-                        self.push(INVALID_EFFORT, &format!("{path}.effort"), format!("esforço inválido `{effort}`"));
+                    let who = (&agent.level, agent.agent.is_some() || agent.model.is_some(), &agent.effort);
+                    self.who(graph, i, &path, &format!("o passo `{}`", step.id), who);
+                    if let Some(review) = &agent.review {
+                        self.review(graph, i, &format!("{path}.review"), review);
                     }
                     if agent.output.schema.is_some() && agent.output.format != OutputFormat::Json {
                         let message = "`output.schema` só é conferido com `format: json`";
@@ -520,6 +545,10 @@ impl Validator<'_> {
                 self.push(FOR_EACH_INVALID, &format!("{path}.parallel"), format!("`parallel` é {n}; use de 1 a {MAX_PARALLEL}"));
             }
             self.list_ref(graph, i, &at, &each.from);
+            if each.item_needs.is_some() && each.item_id.is_none() {
+                let message = "`item_needs` cita os itens pelo nome, e falta dizer em `item_id` qual campo é o nome";
+                self.push(FOR_EACH_INVALID, &format!("{path}.item_needs"), message);
+            }
         }
 
     }
@@ -1264,6 +1293,27 @@ mod tests {
         assert_eq!(codes(&wf("", "nota")), [("no_outputs", 6)], "a nota é de cada item");
         assert_eq!(codes(&wf(", on_error: default, defaults: {result: []}", "result")), []);
         assert_eq!(codes(&wf(", on_error: default, defaults: {nota: 0}", "result")), [("default_unknown", 5)]);
+    }
+
+    #[test]
+    fn a_revisao_diz_quem_e_os_itens_tem_nome() {
+        let wf = |extra: &str| format!("{BASE}inputs: [{{id: l}}]\nsteps:\n  - {{id: a, agent: codex, prompt: x{extra}}}\n");
+        let found = |extra: &str| validate(&parse(&wf(extra)).unwrap()).into_iter().map(|d| d.code).collect::<Vec<_>>();
+        for ok in ["level: strong", "agent: claude, model: opus, rounds: 0", "preset: Revisor, on_reject: continue, timeout: 10m", "confirm: true", "level: light, confirm: true"] {
+            assert_eq!(found(&format!(", review: {{{ok}}}")), [] as [&str; 0], "{ok}");
+        }
+        for (bad, code) in [
+            ("{}", "review_invalid"), ("{confirm: true, rounds: 1}", "review_invalid"), ("{level: strong, rounds: 9}", "review_invalid"),
+            ("{level: forte}", "invalid_level"), ("{level: strong, model: opus}", "level_with_agent"), ("{level: strong, prompt: '{{ item }}'}", "item_without_loop"),
+        ] {
+            assert_eq!(found(&format!(", review: {bad}")), [code], "{bad}");
+        }
+        let each = ", for_each: '{{ inputs.l }}', max_items: 2";
+        assert_eq!(found(&format!("{each}, item_id: nome, item_needs: depois, review: {{level: '{{{{ item.nivel }}}}'}}")), [] as [&str; 0]);
+        assert_eq!(found(&format!("{each}, item_needs: depois")), ["for_each_invalid"]);
+        // Só o passo de agent os aceita, e os do laço pedem o laço.
+        assert!(parse(&wf(", item_id: nome")).is_err() && parse(&wf(", review: {level: strong, nada: 1}")).is_err());
+        assert!(parse(&format!("{BASE}steps:\n  - {{id: a, message: ok, review: {{confirm: true}}}}\n")).is_err());
     }
 
     #[test]

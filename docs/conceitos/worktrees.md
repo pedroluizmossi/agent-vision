@@ -58,7 +58,9 @@ dele continua nela, vendo tudo o que ele mudou. Quando chega mais de um trabalho
   passo dizendo os arquivos. Acerte pela conversa de um dos passos e retome a execução.
 - `worktree: false`: a pasta do projeto, sem ver o que está isolado.
 
-Um laço com `worktree: true` abre uma por item, e por isso conta como mais de um.
+Um laço com `worktree: true` abre uma por item, e por isso conta como mais de um. O item que
+[espera outros](../referencia/workflows.md#itens-que-esperam-outros) já nasce com o trabalho deles. Quem revisa um passo trabalha na
+mesma pasta de quem fez, sem abrir outra.
 
 A worktree é da tarefa do passo que a abriu, e é nela que você revisa o trabalho de todos. Entre dois passos, como numa
 confirmação, mesclar vale: o seguinte abre outra worktree a partir do projeto, que já tem o trabalho. Quando a execução

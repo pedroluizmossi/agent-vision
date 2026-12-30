@@ -74,12 +74,16 @@ const OUTPUT_UNSUPPORTED: &[&str] = &["file", "on_exists", "pattern", "trim_prea
 /// Os passos aceitam o controle de fluxo (`when`, `retry`, `on_error`, `defaults`, `outputs`, `for_each`).
 const AGENT_FIELDS: &[&str] = &[
     "id", "name", "type", "needs", "agent", "preset", "level", "model", "effort", "skills", "permission", "prompt", "timeout", "worktree",
-    "output", "when", "retry", "on_error", "defaults", "outputs", "for_each", "max_items", "parallel", "on_item_error",
+    "output", "review", "when", "retry", "on_error", "defaults", "outputs", "for_each", "max_items", "parallel", "on_item_error",
+    "item_id", "item_needs",
 ];
-const AGENT_ONLY: &[&str] =
-    &["agent", "preset", "level", "model", "effort", "skills", "permission", "prompt", "timeout", "worktree", "output"];
+const AGENT_ONLY: &[&str] = &[
+    "agent", "preset", "level", "model", "effort", "skills", "permission", "prompt", "timeout", "worktree", "output", "review",
+    "item_id", "item_needs",
+];
 /// Os campos só do passo de agent, que nem `http` nem `command` têm.
-const AGENT_BODY: &[&str] = &["agent", "preset", "level", "model", "effort", "skills", "prompt", "output"];
+const AGENT_BODY: &[&str] = &["agent", "preset", "level", "model", "effort", "skills", "prompt", "output", "review", "item_id", "item_needs"];
+const REVIEW_FIELDS: &[&str] = &["level", "agent", "preset", "model", "effort", "prompt", "rounds", "on_reject", "confirm", "timeout"];
 const HTTP_FIELDS: &[&str] = &[
     "id", "name", "type", "needs", "permission", "method", "url", "headers", "body", "timeout", "max_response",
     "expect", "allow_private", "effects", "when", "retry", "on_error", "defaults", "outputs", "for_each", "max_items",
@@ -111,13 +115,15 @@ const TOOL_FIELDS: &[&str] = &[
 ];
 const TOOL_ONLY: &[&str] = &["tool", "inputs"];
 /// Os campos só de agent que o passo `tool` também não aceita (o `timeout` ele aceita).
-const AGENT_NOT_TOOL: &[&str] = &["agent", "preset", "level", "model", "effort", "skills", "permission", "prompt", "worktree", "output"];
+const AGENT_NOT_TOOL: &[&str] = &[
+    "agent", "preset", "level", "model", "effort", "skills", "permission", "prompt", "worktree", "output", "review", "item_id", "item_needs",
+];
 const DECL_FIELDS: &[&str] = &["type", "of", "from", "schema"];
 const RETRY_FIELDS: &[&str] = &["max", "wait", "factor", "max_wait", "on"];
-/// Campos de passo do formato completo (isolamento, revisão, contas, o corpo do passo `mcp-tool`, a `key` de idempotência...) que ainda não rodam aqui.
+/// Campos de passo do formato completo (isolamento, contas, o corpo do passo `mcp-tool`, a `key` de idempotência...) que ainda não rodam aqui.
 const STEP_UNSUPPORTED: &[&str] = &[
     "account", "reserva", "isolation", "retries", "on_denied", "kiro", "baseline", "escalate_to", "role", "dir", "read",
-    "writes", "writes_justified", "context", "tools", "allowed_commands", "limits", "verify", "review", "candidates",
+    "writes", "writes_justified", "context", "tools", "allowed_commands", "limits", "verify", "candidates",
     "mcp_tools", "mcp", "perfil", "on_timeout", "cache", "cache_ttl", "server", "args", "access", "key",
     "idempotency_key",
 ];
@@ -146,6 +152,7 @@ const PERMISSIONS: &[(&str, Permission)] = &[("read-only", Permission::ReadOnly)
 const OLD_FULL: &[&str] = &["edit", "unattended"];
 const FORMATS: &[(&str, OutputFormat)] = &[("text", OutputFormat::Text), ("json", OutputFormat::Json)];
 const ON_REJECT: &[(&str, OnReject)] = &[("fail", OnReject::Fail)];
+const REVIEW_REJECT: &[(&str, ReviewReject)] = &[("ask", ReviewReject::Ask), ("fail", ReviewReject::Fail), ("continue", ReviewReject::Continue)];
 const ON_ERROR: &[(&str, OnError)] = &[("fail", OnError::Fail), ("continue", OnError::Continue), ("default", OnError::Default)];
 const ITEM_ERRORS: &[(&str, ItemError)] = &[("fail", ItemError::Fail), ("continue", ItemError::Continue), ("drop", ItemError::Drop)];
 const RETRY_CAUSES: &[(&str, RetryCause)] = &[("transient", RetryCause::Transient), ("timeout", RetryCause::Timeout)];
@@ -780,10 +787,17 @@ impl Parser {
         if let Some(v) = f.get("outputs") {
             step.outputs = self.outputs(v, &join(path, "outputs"));
         }
-        let loop_fields = ["max_items", "parallel", "on_item_error"];
+        let loop_fields = ["max_items", "parallel", "on_item_error", "item_id", "item_needs"];
         if let Some(v) = f.get("for_each") {
             let from = self.text(v, &join(path, "for_each")).unwrap_or_default();
-            let mut each = ForEach { from, max_items: None, parallel: None, on_item_error: ItemError::Fail };
+            let mut each = ForEach {
+                from,
+                max_items: None,
+                parallel: None,
+                on_item_error: ItemError::Fail,
+                item_id: self.field_text(f, path, "item_id"),
+                item_needs: self.field_text(f, path, "item_needs"),
+            };
             if let Some(v) = f.get("max_items") {
                 each.max_items = self.integer(v, &join(path, "max_items"));
             }
@@ -955,7 +969,32 @@ impl Parser {
         if let Some(v) = f.get("output") {
             step.output = self.output(v, &join(path, "output"));
         }
+        step.review = f.get("review").and_then(|v| self.review(v, &join(path, "review")));
         step
+    }
+
+    /// `review: { level, prompt, rounds, on_reject, confirm... }`.
+    fn review(&mut self, item: &Item, path: &str) -> Option<ReviewSpec> {
+        let shape = Shape { accepted: REVIEW_FIELDS, unsupported: &[], foreign: &[], extensions: false };
+        let f = self.fields(item, path, &shape)?;
+        let mut review = ReviewSpec {
+            level: self.field_text(&f, path, "level"),
+            preset: self.field_text(&f, path, "preset"),
+            model: self.field_text(&f, path, "model"),
+            effort: self.field_text(&f, path, "effort"),
+            prompt: self.field_text(&f, path, "prompt"),
+            rounds: f.get("rounds").and_then(|v| self.integer(v, &join(path, "rounds"))),
+            timeout_secs: f.get("timeout").and_then(|v| self.duration(v, &join(path, "timeout"))),
+            confirm: f.get("confirm").and_then(|v| self.boolean(v, &join(path, "confirm"))).unwrap_or_default(),
+            ..ReviewSpec::default()
+        };
+        if let Some(v) = f.get("agent") {
+            review.agent = self.word(v, &join(path, "agent"), AGENTS, AGENTS_UNSUPPORTED, UNSUPPORTED_AGENT);
+        }
+        if let Some(v) = f.get("on_reject") {
+            review.on_reject = self.word(v, &join(path, "on_reject"), REVIEW_REJECT, &[], UNSUPPORTED_VALUE).unwrap_or_default();
+        }
+        Some(review)
     }
 
     /// O passo `type: http`.

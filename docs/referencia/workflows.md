@@ -68,7 +68,54 @@ O tipo vem de `type` ou do campo que só ele tem.
 | `timeout` | prazo do passo |
 | `output` | `format: json`, `schema`, `max_chars` e `corrections`: quantas vezes pedir de novo a resposta fora do formato (padrão 2, até 5) |
 | `for_each` | a lista de uma resposta anterior; o passo roda uma vez por item, com `max_items` (obrigatório, até 200), `parallel` (até 4) e `on_item_error` (`fail`, `continue` ou `drop`) |
+| `item_id`, `item_needs` | só no `for_each`: o campo do item com o nome dele e o campo com os nomes de quem ele espera ([itens que esperam outros](#itens-que-esperam-outros)) |
+| `review` | quem confere o trabalho antes de o passo acabar ([revisão no passo](#revisão-no-passo)) |
 | `retry` | novas tentativas depois de limite de uso, rede ou prazo: `max`, `wait`, `factor`, `max_wait`, `on` |
+
+### Revisão no passo
+
+```yaml
+  - id: fazer
+    level: standard
+    permission: full
+    worktree: true
+    prompt: "{{ inputs.pedido }}"
+    review:
+      level: strong
+      prompt: Rode os testes e procure casos que faltam.
+```
+
+Quando quem fez termina, outro agent confere na mesma pasta e responde com a
+[ficha da revisão](../guias/app/backlog.md#ficha-da-revisão). Com um problema grave ou médio, os problemas voltam a quem fez, na mesma
+conversa, e a revisão confere de novo. O passo só acaba com isso resolvido. Num laço, vale para cada item.
+
+| Campo | O que é |
+| --- | --- |
+| `level`, `agent`, `preset`, `model`, `effort` | quem revisa, como no passo. Tem o mesmo acesso do passo revisado |
+| `prompt` | o que conferir, além do pedido original. Aceita as referências do passo |
+| `rounds` | quantas vezes pedir correção (padrão 2, de 0 a 5) |
+| `on_reject` | se ainda houver problema, ou se a revisão não se resolver: `ask` (padrão) pergunta a você, `fail` falha o passo e `continue` segue como está |
+| `confirm` | `true`: depois de aprovado pelo agent, espera também a sua aprovação. Sem dizer quem revisa, só você revisa |
+| `timeout` | prazo de cada turno da revisão |
+
+A pergunta a você tem **Aprovar**, **Refazer** (o comentário vai a quem fez) e **Rejeitar**, como a de um `confirm`. Rejeitar
+falha o passo, ou o item, pelo `on_error` ou `on_item_error`. O trabalho isolado continua na worktree em qualquer dos casos.
+
+### Itens que esperam outros
+
+```yaml
+    for_each: "{{ steps.dividir.json.partes }}"
+    max_items: 8
+    parallel: 2
+    item_id: nome
+    item_needs: depende_de
+```
+
+Com a lista `[{"nome": "API"}, {"nome": "Tela", "depende_de": ["API"]}]`, a Tela só abre depois que a API terminou bem. Com
+`worktree: true`, a worktree da Tela já nasce com o trabalho da API. Se a API falhar, a Tela não abre e conta como falha.
+
+O nome precisa ser único. Nome repetido, espera por quem não está na lista ou em círculo falha o laço antes de abrir qualquer tarefa.
+Quando a lista vem da resposta de um passo de agent, o daemon a confere assim que ele responde e pede outra a ele, pelas `corrections`.
 
 **`confirm`** espera você: `message` e, em `reviews`, o passo cuja resposta você revisa e pode mandar refazer.
 
