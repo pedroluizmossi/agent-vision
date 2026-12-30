@@ -10,28 +10,50 @@ routes: ["/live"]
 
 # Mural ao vivo
 
-O **Mural ao vivo** (`#/live`, **Ao vivo** no cabeçalho) mostra, lado a lado, o que está rodando agora:
-tarefas, sessões locais das CLIs e serviços, com a saída atualizada pelo WebSocket. Acima deles, uma faixa
-mostra os jobs em segundo plano (operações da [Atividade](atividade.md)),
-que dá para desligar em **Configurações → Monitoramento**.
+O **Mural ao vivo** (`#/live`, **Ao vivo** no cabeçalho) mostra o que está rodando agora e o que espera por você:
+tarefas, conversas, sessões das CLIs no terminal e serviços. Tudo se atualiza sozinho.
 
-## Visualização e filtros
+A tela tem duas formas, e o app lembra a última (`av.live.layout`):
 
-Em **Grade**, as tarefas e sessões fixadas vêm primeiro, seguidas pelos alertas e pelas execuções.
-As esperas e sessões encerradas aparecem compactas em **Todos**. A ordem dentro de cada grupo se
-mantém enquanto chegam mensagens. O alfinete fixa a tarefa ou sessão enquanto você estiver no mural.
+- **Canvas** (padrão): um desenho sem bordas, com você no topo e cada equipe embaixo de quem delegou;
+- **Lista**: o mesmo conteúdo em linhas, melhor em janela estreita e para usar só o teclado.
 
-- **Lista** reduz os cartões a linhas compactas. O app guarda a preferência entre Lista e Grade em
-  `av.live.view`. Para abrir o histórico de um cartão, use o botão de [foco](#foco-e-faixas).
-- Combine projeto e agent com **Executando**, **Aguardando**, **Serviços** ou **Alertas**. Os números
-  contam cartões dos projetos e agents selecionados. Uma sessão sem estado confirmado aparece em
-  **Todos**. **Executando** inclui as sessões em segundo plano. **Aguardando** inclui a fila e os
-  pedidos de permissão. Os serviços têm filtro próprio e ficam fora da seleção de um agent específico.
-- **Alertas** reúne pedidos de permissão, perguntas, entregas retidas, tarefas sem atividade acima do
-  limite e sessões cuja última linha é um erro. Um alerta pode também aparecer em outro filtro.
-- Com até três cartões de tarefas ou sessões na grade, a **Linha do tempo** reúne os oito eventos mais
-  recentes com horário conhecido. Clique em um evento para focar o cartão. Sem filtros e com até três
-  cartões no mural, aparecem também as cinco últimas tarefas concluídas ou com falha.
+O seletor de espaço ou projeto do cabeçalho vale aqui também.
+
+## Precisa de você
+
+Vem antes de tudo: perguntas, pedidos de permissão e entregas retidas. **Responder** abre as opções ali mesmo, sem sair da
+tela. No Canvas, clicar no nome do agent leva a vista até o cartão dele. O **X** dispensa o aviso, como na caixa
+**Aguardando você** do cabeçalho.
+
+Uma pergunta de um turno que já acabou fica aqui por 24 horas; depois, continua só na caixa do cabeçalho. A pergunta que uma
+subtarefa faz a quem a delegou não aparece, porque quem responde é esse agent.
+
+## Canvas
+
+- Arraste o fundo para andar e use a roda do mouse para o zoom. O botão de enquadrar mostra tudo, e o minimapa diz onde você
+  está.
+- Arraste um cartão para mudá-lo de lugar: a equipe dele vai junto. A posição fica guardada em `av.live.moved`, e
+  **Arrumar** devolve todos ao lugar.
+- Clique num cartão para abrir o log ao lado. `Esc` fecha. O ícone no canto do cartão abre a tarefa ou a sessão, e o botão
+  direito traz as ações da tarefa.
+- Os cartões e as linhas são os mesmos do [Fluxo](comunicacao.md#fluxo) da aba Comunicação: pedido, atividade, código,
+  revisão, tempo e custo.
+
+## Equipes
+
+Uma equipe aparece enquanto alguém dela trabalha ou está na fila, inclusive o que as suas conversas delegaram. Cada agent
+mostra o que faz agora e há quanto tempo.
+
+- Quem passa do limite de **tarefa parada** sem dar sinal muda de cor (ver [Quadro](quadro.md#o-que-cada-execução-mostra)).
+  Na Lista, a equipe dele sobe.
+- Com mais de três terminados, eles viram um resumo, como **10 concluídos · 1 falhou**. Clique para ver todos.
+- Na Lista, **Fluxo** abre a conversa da equipe já no desenho dela.
+
+O **log** ao lado traz as últimas 80 linhas: falas, pedidos, ferramentas e erros. O raciocínio fica de fora. Se o agent espera
+uma resposta, a pergunta aparece no pé do log.
+
+**Terminou agora** mostra as tarefas e conversas que acabaram na última hora, até cinco.
 
 ## Estado das sessões do terminal
 
@@ -71,63 +93,28 @@ enquanto eles acabam, só no fim do próximo turno. Quando um subagent acaba, a 
 - Só subagents contam. Um comando Bash em segundo plano (que o Claude Code informa como `shell`) não muda o
   estado, e a sessão aparece como **Aguardando prompt**.
 
-## Cartões
+## Sessões do terminal
 
-- **Tarefas**: um cartão por tarefa rodando ou na fila, com as últimas mensagens, ferramentas e erros do
-  agent, tempo, tokens e custo quando disponíveis. As mensagens usam Markdown. Chamadas consecutivas
-  de ferramentas ficam em um bloco com a ação mais recente, identificada pelo nome e pelo comando.
-  Abra o bloco para ler os detalhes disponíveis no histórico do mural. O número de chamadas se refere
-  às linhas recentes, sem contar a sessão inteira.
-  **Atividade por cartão no Ao vivo** (Configurações → Monitoramento: 12, 24 ou 40 linhas; padrão 24) diz
-  quantas linhas o cartão mostra; em foco, ele mostra até 80. Uma tarefa na fila diz por que ainda não começou, e uma tarefa sem eventos
-  há mais que o limite ganha o aviso de tarefa parada (ver [Quadro](quadro.md#o-que-cada-execução-mostra)).
-- **Sessões locais**: na mesma grade entram as sessões das CLIs mexidas há pouco, com as últimas linhas
-  (até 40, lidas do fim do histórico, no mesmo formato dos cartões de tarefa),
-  o projeto, o modelo e há quanto tempo estão abertas. "Há pouco" é a **Janela de sessão ativa no Ao
-  vivo** (Configurações → Monitoramento: 1, 2, 5, 10, 15, 30 ou 60 min; padrão 5 min). A sessão de uma tarefa
-  do av fica de fora, porque a tarefa já está no mural.
-- Sem nada rodando, o mural oferece **Delegar tarefa** e lista as últimas tarefas concluídas ou com
-  falha.
+As sessões das CLIs mexidas há pouco entram embaixo de você no Canvas e depois das equipes na Lista, com o que fazem agora, o
+projeto e o modelo. "Há pouco" é a **Janela de sessão ativa no Ao vivo** (Configurações → Monitoramento: 1, 2, 5, 10, 15, 30
+ou 60 min; padrão 5 min). A sessão encerrada sai da tela. A sessão de uma tarefa do av não aparece à parte, porque a tarefa já
+está aqui.
 
 ## Ajudantes
 
-Os **ajudantes** de um cartão ficam numa faixa dentro dele, e não como cartões soltos:
+Os subagentes que a própria CLI abre (a ferramenta `Agent` do Claude Code, por exemplo) aparecem embaixo de quem os abriu,
+numa tarefa ou numa sessão do terminal, com a última coisa que fizeram. Clicar abre a conversa deles.
 
-- os subagents de uma sessão local: as sessões filhas mexidas na mesma janela, de qualquer nível, no
-  máximo 12;
-- as subtarefas de uma tarefa ou de um chat: as ativas e as que terminaram nos últimos 5 min;
-- os [subagentes que a CLI abriu](tarefa.md#subagentes-da-cli) na tarefa ou no chat (a ferramenta `Agent` do Claude Code,
-  por exemplo), pelo mesmo tempo. O clique abre a conversa dele ao lado da conversa da tarefa.
+- Numa tarefa, valem os que trabalham e os que terminaram nos últimos 5 min
+  ([subagentes da CLI](tarefa.md#subagentes-da-cli)). Numa sessão, os mexidos na mesma janela, no máximo 12.
+- Um subagente não é uma tarefa do agent-vision: não conta nos limites de subtarefas.
+- Um subagent ativo mantém a sessão mãe na tela mesmo com o arquivo dela parado.
 
-A faixa começa aberta, com uma linha para cada ajudante: a última coisa que fez, o modelo ou agent, o
-tempo e o link para a tela dele. Recolhida, mostra só a contagem e um ponto por ajudante (cheio
-enquanto trabalha). No modo foco, a faixa vira uma coluna ao lado, com as últimas linhas de cada
-ajudante.
+## Jobs e serviços
 
-- Um subagent ativo mantém a sessão mãe no mural mesmo com o arquivo dela parado.
-- **Subtarefas como cartões** (a escolha fica em `av.live.subtaskCards`, desligada por padrão) dá
-  também um cartão próprio a cada subtarefa. Uma subtarefa cuja mãe já terminou sempre aparece como
-  cartão.
-- Um subagente da CLI não é uma tarefa do agent-vision: não ganha cartão próprio nem conta nos limites de subtarefas.
-
-## Serviços
-
-Os **serviços com processo** (preparando, iniciando, rodando, pronto ou parando) ficam numa faixa
-própria abaixo das tarefas e sessões, um cartão cada:
-
-- nome, estado, porta (com link), tempo no ar, memória e CPU do grupo de processos (ver
-  [Consumo de recursos](../../referencia/consumo-de-recursos.md)), PID e projeto;
-- os botões de abrir o log na janela **Serviços**, reiniciar e parar;
-- o corpo mostra o fim do log ao vivo em forma compacta, uma entrada por linha (nível, logger sem o
-  pacote e mensagem; contexto e thread ficam só na janela Serviços), com o stack trace recolhido na
-  entrada do erro (a exceção e quantas linhas vieram depois).
-
-A altura acompanha o conteúdo até o limite de rolagem. **Configurações → Serviços → Mostrar o consumo dos
-serviços** desliga a memória e a CPU. A janela Serviços em si está em [Serviços](../servicos.md).
-
-## Foco e faixas
-
-- O botão de **foco** de qualquer cartão (serviço, tarefa ou sessão) o mostra na área inteira; o mesmo
-  botão ou `Esc` volta ao mural.
-- O título de cada faixa (jobs; serviços; tarefas e sessões) recolhe ou mostra os cartões dela, e a escolha
-  fica em `av.live.collapsed`.
+- Os **jobs em segundo plano** (operações da [Atividade](atividade.md)) mostram o andamento e o botão de cancelar.
+  **Configurações → Monitoramento** desliga.
+- Os **serviços com processo** mostram o estado, a porta (com link), a memória e a CPU
+  ([Consumo de recursos](../../referencia/consumo-de-recursos.md)) e os botões de abrir o log na janela **Serviços**,
+  reiniciar e parar. **Configurações → Serviços → Mostrar o consumo dos serviços** desliga a memória e a CPU. A janela em si
+  está em [Serviços](../servicos.md).

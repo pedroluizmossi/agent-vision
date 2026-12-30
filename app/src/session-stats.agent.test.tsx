@@ -253,18 +253,16 @@ test("o ao vivo lista as sessões ativas e abre a sessão ao clicar", async () =
     { ...activeSessionDefaults, agent: "codex", id: "s1", cwd: "/projetos/meu app", title: "Corrigir o login", last_event_at: new Date(Date.now() - 3 * 60_000).toISOString() },
     { ...activeSessionDefaults, agent: "claude_code", id: "s9", cwd: null, title: null, last_event_at: new Date().toISOString() },
   ]);
+  localStorage.setItem("av.live.layout", JSON.stringify("list"));
   const router = renderAt("/live");
 
-  const list = await screen.findByRole("list", { name: "Mural ao vivo" });
-  const first = await within(list).findByRole("link", { name: /Corrigir o login/ });
-  expect(first.textContent).toContain("Codex");
-  const card = within(list).getByRole("listitem", { name: "Corrigir o login" });
-  expect(card.textContent).toContain("meu app");
-  expect(card.textContent).toContain("há 3 min");
-  const second = within(list).getByRole("listitem", { name: "Sessão sem título" });
-  expect(second.textContent).toContain("agora");
+  const row = await screen.findByRole("listitem", { name: "Corrigir o login" });
+  expect(row.textContent).toContain("meu app");
+  expect(row.textContent).toContain("há 3 min");
+  expect(screen.getByRole("listitem", { name: "Sessão sem título" })).toBeTruthy();
   expect(active).toHaveBeenCalledWith(5);
 
-  fireEvent.click(first);
+  fireEvent.click(within(row).getByRole("button", { name: /Corrigir o login/ }));
+  fireEvent.click(await screen.findByRole("link", { name: "Abrir Corrigir o login" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/codex/s1"));
 });

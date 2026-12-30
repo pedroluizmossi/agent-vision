@@ -20,6 +20,7 @@ import { questionsForUser } from "@/lib/asked-question";
 import { useTaskReview } from "@/lib/daemon";
 import { count, duration } from "@/lib/format";
 import { AnswerQuestion } from "./AnswerQuestion";
+import { TaskMenu } from "./menus/TaskMenu";
 import { NowLine } from "./NowLine";
 import { LiveQuestion } from "./attention/AnswerRows";
 import { needsUser, waitsForYou, waitText } from "./WaitReason";
@@ -61,6 +62,8 @@ type CardNode = Node<{
   height: number;
   /** No canvas do Ao vivo o cartão se arrasta por qualquer parte. */
   movable: boolean;
+  /** Sem dar sinal há mais tempo que o limite de tarefa parada. */
+  stalled: boolean;
   teamCost: string | null;
   /** A última revisão do trabalho dele. */
   review: CommsReview | null;
@@ -133,7 +136,7 @@ function CardMeta({ task, teamCost }: { task: Task; teamCost: string | null }) {
   );
 }
 
-function AgentCard({ data: { card, link, label, cli, task, width, narrow, height, movable, teamCost, review, selected, onSelect } }: NodeProps<CardNode>) {
+function AgentCard({ data: { card, link, label, cli, task, width, narrow, height, movable, stalled, teamCost, review, selected, onSelect } }: NodeProps<CardNode>) {
   const { t } = useTranslation();
   const user = isUser(card);
   const slim = user || !!card.note;
@@ -142,57 +145,60 @@ function AgentCard({ data: { card, link, label, cli, task, width, narrow, height
   const question = card.answer?.tag === "question";
   const failed = task?.status === "failed" && !!card.answer;
   const Answer = failed ? CircleXIcon : question ? MessageCircleQuestionIcon : FileCheckIcon;
+  const face = (
+    <PlainButton
+      aria-pressed={selected}
+      onClick={onSelect}
+      className={cx("pointer-events-auto flex h-full w-full cursor-pointer flex-col gap-1.5 px-3 py-2 text-start", !movable && "nodrag")}
+    >
+      <span className="flex w-full min-w-0 items-center gap-2">
+        {user ? <UserIcon aria-hidden className="size-5 shrink-0 text-[var(--chat)]" /> : task && <TaskFace task={task} size="xs" metadata />}
+        <strong className={cx("min-w-0 truncate text-sm", card.note ? "text-muted-fg font-normal" : "font-semibold")}>{card.note ?? label}</strong>
+        {cli && <span className="text-muted-fg shrink-0 text-xs">{cli}</span>}
+        <span className="ms-auto flex shrink-0 items-center gap-2">
+          {card.count > 0 && <span className="text-muted-fg inline-flex items-center gap-1 text-xs tabular-nums" title={t("comms.treeMessages", { count: card.count })}>
+            <MessagesSquareIcon aria-hidden className="size-3" />{count(card.count)}
+          </span>}
+          {task && <StatusDot status={task.status} />}
+        </span>
+      </span>
+      {card.live && (
+        <>
+          <span className={cx("line-clamp-3 font-mono text-xs wrap-anywhere", card.live.active ? "text-running" : "text-muted-fg")}>{card.live.text}</span>
+          <span className="text-muted-fg mt-auto text-xs">{card.live.source} · <Ago iso={card.live.at} /></span>
+        </>
+      )}
+      {!slim && !card.live && (
+        <>
+          <CardLine narrow={narrow} message={card.ask} empty={task?.prompt ? messageLine(task.prompt) : t("comms.flow.noAsk")} icon={<CornerDownRightIcon aria-hidden className="text-muted-fg mt-px size-3.5 shrink-0" />} />
+          {waits ? (
+            <span role="status" className="text-waiting flex items-center gap-1.5 pe-24 text-xs font-medium">
+              <ShieldQuestionIcon aria-hidden className="size-3.5 shrink-0" />
+              <span className="line-clamp-2">{t("wait.permission")}</span>
+            </span>
+          ) : task?.status === "running" ? <NowLine task={task} stalled={stalled} /> : <CardLine
+            narrow={narrow}
+            message={card.answer}
+            empty={queued ?? (task?.summary && isSettled(task.status) ? messageLine(panelsAsText(task.summary)) : t("comms.flow.noAnswer"))}
+            icon={<Answer aria-hidden className={cx("mt-px size-3.5 shrink-0", !card.answer ? "text-muted-fg" : failed ? "text-failed" : question ? "text-waiting" : "text-completed")} />}
+          />}
+          {task && <CardMeta task={task} teamCost={teamCost} />}
+          {task && hasMarks(card, task, review) && <CardMarks card={card} task={task} review={review} />}
+        </>
+      )}
+    </PlainButton>
+  );
   return (
     <div
       style={{ ...laneColor(card), width, height }}
-      className={cx("relative overflow-hidden rounded-lg border border-s-4 border-[color-mix(in_oklab,var(--chat)_40%,var(--color-line))] border-s-[var(--chat)]", waits ? "border-waiting border-s-waiting bg-[color-mix(in_oklab,var(--color-waiting)_16%,var(--color-bg))]" : "bg-bg", selected && "outline-primary outline-2")}
+      className={cx("relative overflow-hidden rounded-lg border border-s-4 border-[color-mix(in_oklab,var(--chat)_40%,var(--color-line))] border-s-[var(--chat)]", waits ? "border-waiting border-s-waiting bg-[color-mix(in_oklab,var(--color-waiting)_16%,var(--color-bg))]" : stalled ? "border-waiting border-s-waiting bg-bg" : "bg-bg", selected && "outline-primary outline-2")}
     >
       <Handle id="top" type="source" position={Position.Top} isConnectable={false} className="opacity-0" />
       <Handle id="bottom" type="source" position={Position.Bottom} isConnectable={false} className="opacity-0" />
       <Handle id="stem" type="source" position={Position.Bottom} isConnectable={false} className="opacity-0" style={{ left: 12 }} />
       <Handle id="left" type="source" position={Position.Left} isConnectable={false} className="opacity-0" />
       <Handle id="right" type="source" position={Position.Right} isConnectable={false} className="opacity-0" />
-      <PlainButton
-        aria-pressed={selected}
-        onClick={onSelect}
-        className={cx("pointer-events-auto flex h-full w-full cursor-pointer flex-col gap-1.5 px-3 py-2 text-start", !movable && "nodrag")}
-      >
-        <span className="flex w-full min-w-0 items-center gap-2">
-          {user ? <UserIcon aria-hidden className="size-5 shrink-0 text-[var(--chat)]" /> : task && <TaskFace task={task} size="xs" metadata />}
-          <strong className={cx("min-w-0 truncate text-sm", card.note ? "text-muted-fg font-normal" : "font-semibold")}>{card.note ?? label}</strong>
-          {cli && <span className="text-muted-fg shrink-0 text-xs">{cli}</span>}
-          <span className="ms-auto flex shrink-0 items-center gap-2">
-            {card.count > 0 && <span className="text-muted-fg inline-flex items-center gap-1 text-xs tabular-nums" title={t("comms.treeMessages", { count: card.count })}>
-              <MessagesSquareIcon aria-hidden className="size-3" />{count(card.count)}
-            </span>}
-            {task && <StatusDot status={task.status} />}
-          </span>
-        </span>
-        {card.live && (
-          <>
-            <span className={cx("line-clamp-3 font-mono text-xs wrap-anywhere", card.live.active ? "text-running" : "text-muted-fg")}>{card.live.text}</span>
-            <span className="text-muted-fg mt-auto text-xs"><Ago iso={card.live.at} /></span>
-          </>
-        )}
-        {!slim && !card.live && (
-          <>
-            <CardLine narrow={narrow} message={card.ask} empty={task?.prompt ? messageLine(task.prompt) : t("comms.flow.noAsk")} icon={<CornerDownRightIcon aria-hidden className="text-muted-fg mt-px size-3.5 shrink-0" />} />
-            {waits ? (
-              <span role="status" className="text-waiting flex items-center gap-1.5 pe-24 text-xs font-medium">
-                <ShieldQuestionIcon aria-hidden className="size-3.5 shrink-0" />
-                <span className="line-clamp-2">{t("wait.permission")}</span>
-              </span>
-            ) : task?.status === "running" ? <NowLine task={task} /> : <CardLine
-              narrow={narrow}
-              message={card.answer}
-              empty={queued ?? (task?.summary && isSettled(task.status) ? messageLine(panelsAsText(task.summary)) : t("comms.flow.noAnswer"))}
-              icon={<Answer aria-hidden className={cx("mt-px size-3.5 shrink-0", !card.answer ? "text-muted-fg" : failed ? "text-failed" : question ? "text-waiting" : "text-completed")} />}
-            />}
-            {task && <CardMeta task={task} teamCost={teamCost} />}
-            {task && hasMarks(card, task, review) && <CardMarks card={card} task={task} review={review} />}
-          </>
-        )}
-      </PlainButton>
+      {movable && task ? <TaskMenu task={task}>{face}</TaskMenu> : face}
       {link && cloneElement(link, {
         className: "nodrag text-muted-fg hover:text-fg pointer-events-auto absolute end-2 bottom-2",
         title: t("comms.open", { name: label }),
@@ -278,11 +284,12 @@ interface FlowInput extends ReturnType<typeof commsFlow> {
 }
 
 /** Os cartões e as linhas do React Flow, com cada cartão na posição de `at`. */
-export function flowElements({ cards, talks, names, reviews, selection, onSelect, narrow, width, at, movable, mode, t }: FlowInput & {
+export function flowElements({ cards, talks, names, reviews, selection, onSelect, narrow, width, at, movable, stalled, mode, t }: FlowInput & {
   narrow: boolean;
   width: number;
   at: ReadonlyMap<string, { x: number; y: number }>;
   movable: boolean;
+  stalled?: (task: Task) => boolean;
   mode: CostDisplay;
   t: TFunction;
 }): { nodes: CardNode[]; edges: Edge[] } {
@@ -304,6 +311,7 @@ export function flowElements({ cards, talks, names, reviews, selection, onSelect
       data: {
         card, label: labels[i]!,
         link: card.node && !sameNode(card.node, names.current) ? names.link(card.node) : null, width: cardWidth, narrow, movable,
+        stalled: !!stalled && !!taskOf(card) && stalled(taskOf(card)!),
         height: heightOf(card, narrow) + (narrow && marked(card) ? MARKS_HEIGHT : 0),
         teamCost: isUser(card) ? null : teamCost(cards, card, taskOf, mode),
         review: lastReview(reviews, card),

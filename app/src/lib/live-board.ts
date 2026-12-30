@@ -1,6 +1,7 @@
-import { isSettled, type CommsTree, type Task } from "@/api";
+import { isSettled, type ActiveSession, type AgentKind, type CliSubagent, type CommsTree, type Task } from "@/api";
 import type { CommsReview } from "@/bindings/core";
 import { buildCommsTree, commsFlow, nodeKey, sortMessages, USER_KEY, type CommsFlowCard, type CommsFlowTalk } from "@/lib/comms";
+import { byStart } from "@/lib/live";
 import { taskName } from "@/lib/task-name";
 import { openQuestions } from "@/lib/asked-question";
 import { attentionSections, type AttentionSections } from "@/lib/attention";
@@ -117,3 +118,34 @@ export function canvasPositions(main: ReadonlyMap<string, Spot>, zone: readonly 
   zone.forEach((card, i) => at.set(card.key, { x: x + i * column, y }));
   return { at, label: { x, y: y - 32 } };
 }
+
+/** Um subagente que a própria CLI abriu, dentro de uma tarefa ou de uma sessão do terminal. Não é tarefa: não tem log nem estado próprios. */
+export interface LiveHelper {
+  key: string;
+  id: string;
+  agent: AgentKind;
+  /** A chave do cartão de quem o abriu. */
+  parent: string;
+  title: string | null;
+  text: string | null;
+  at: string;
+  active: boolean;
+  /** A tarefa em que ele roda; ausente no de uma sessão do terminal. */
+  task?: Task;
+}
+
+/** Um subagente que terminou segue à vista por este tempo. */
+const HELPER_MS = 5 * 60_000;
+
+export const taskHelpers = (task: Task, list: readonly CliSubagent[], now: number): LiveHelper[] => list
+  .filter((sub) => sub.state === "running" || now - Date.parse(sub.last_event_at) < HELPER_MS)
+  .map((sub) => ({
+    key: `helper:${sub.id}`, id: sub.id, agent: task.agent, parent: nodeKey({ kind: "task", id: task.id }), title: sub.title ?? sub.name ?? sub.agent_type,
+    text: sub.last?.text ?? null, at: sub.last_event_at, active: sub.state === "running", task,
+  }));
+
+/** Os de uma sessão do terminal já vêm só com os mexidos há pouco; ativo é o que gravou no último minuto. */
+export const sessionHelpers = (session: ActiveSession, now: number): LiveHelper[] => [...(session.children ?? [])].sort(byStart).map((child) => ({
+  key: `helper:${child.id}`, id: child.id, agent: session.agent, parent: nodeKey({ kind: "session", agent: session.agent, id: session.id }), title: child.title,
+  text: child.recent?.at(-1)?.text ?? null, at: child.last_event_at, active: now - Date.parse(child.last_event_at) < 60_000,
+}));

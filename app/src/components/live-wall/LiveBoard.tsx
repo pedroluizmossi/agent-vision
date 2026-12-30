@@ -1,16 +1,20 @@
-import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
+import { cloneElement, Fragment, lazy, Suspense, useMemo, useState, type ReactNode } from "react";
+import { useQueries } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, CircleXIcon, ClockIcon, NetworkIcon, RadioIcon, SquareArrowOutUpRightIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { AGENT_LABEL, isSettled, type ActiveSession, type Task } from "@/api";
+import { AGENT_LABEL, isSettled, type CliSubagent, type ActiveSession, type Task } from "@/api";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { usePersistentState } from "@/hooks/use-persistent-state";
+import { useStickToEnd } from "@/hooks/use-stick-to-end";
 import { useNow } from "@/hooks/use-now";
 import { attentionTaskKey, attentionTaskStamp, isTaskDismissed } from "@/lib/home-tasks";
 import { conversationRoute, isUserChat } from "@/lib/chats";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
+import { cliSubagentsQuery } from "@/lib/cli-subagents";
 import { cx } from "@/lib/cx";
+import { isRunning, useJobs } from "@/lib/jobs";
 import { useChats, useChatSubtasks, useProjects, useRunningActivity, useTaskActivity, useTaskReview, useTasks } from "@/lib/daemon";
 import { useDismissedAttention } from "@/lib/dismissed-attention";
 import { basename, count, elapsed, relative } from "@/lib/format";
@@ -18,11 +22,10 @@ import { panelsAsText } from "@/lib/agent-panel-text";
 import { messageLine } from "@/lib/comms";
 import { questionsForUser } from "@/lib/asked-question";
 import type { AnswerKind } from "@/lib/attention";
-import { foldDone, justFinished, liveAnswers, liveTeams, type LiveTeam } from "@/lib/live-board";
+import { foldDone, justFinished, liveAnswers, liveTeams, sessionHelpers, taskHelpers, type LiveHelper, type LiveTeam } from "@/lib/live-board";
 import { liveLines, type LiveLine } from "@/lib/live";
-import { openExternal } from "@/lib/links";
 import { projectOf } from "@/lib/projects";
-import { hasProcess, portUrl, useServices } from "@/lib/services";
+import { hasProcess, useResourceUsage, useServices } from "@/lib/services";
 import { useActiveSessions } from "@/lib/sessions";
 import { useUserSettings } from "@/lib/settings-context";
 import { stalledFor } from "@/lib/stall";
@@ -31,7 +34,11 @@ import { useScope } from "@/lib/workspaces";
 import { ActionButton } from "@/components/ActionButton";
 import { AnswerQuestion } from "@/components/AnswerQuestion";
 import { LiveQuestion } from "@/components/attention/AnswerRows";
-import { TaskDuration } from "@/components/LiveTime";
+import { DesktopBadge } from "@/components/DesktopBadge";
+import { JobItem } from "@/components/JobItem";
+import { Ago, TaskDuration } from "@/components/LiveTime";
+import { SessionMenu } from "@/components/menus/SessionMenu";
+import { TaskMenu } from "@/components/menus/TaskMenu";
 import { NowLine } from "@/components/NowLine";
 import { PlainButton } from "@/components/PlainButton";
 import { StatusDot } from "@/components/StatusBadge";
@@ -39,7 +46,8 @@ import { AgentFace, TaskFace } from "@/components/TaskFace";
 import { needsUser, waitsForYou, waitText } from "@/components/WaitReason";
 import { ActivityList } from "./ActivityList";
 import { LiveEmpty } from "./LiveEmpty";
-import { useStickToEnd } from "./card";
+import { ServiceRow } from "./ServiceRow";
+import { sessionNow } from "./session-now";
 
 // O React Flow só carrega para quem vê o fluxo.
 const LiveCanvas = lazy(() => import("./LiveCanvas"));
@@ -47,6 +55,14 @@ const LiveCanvas = lazy(() => import("./LiveCanvas"));
 const NO_TASKS: Task[] = [];
 const FINISHED_ROWS = 5;
 const LOG_LINES = 80;
+
+/** Fora do componente: a mesma função deixa a consulta reaproveitar o resultado enquanto nada muda. */
+const dataOf = (results: { data?: CliSubagent[] }[]) => results.map((result) => result.data);
+
+/** O link de um subagente: a conversa dele ao lado da conversa da tarefa, ou a sessão dele. */
+const helperLink = (helper: LiveHelper) => helper.task
+  ? <Link to={conversationRoute(helper.task)} params={{ taskId: helper.task.id }} search={{ subagent: helper.id }} />
+  : <Link to="/sessions/$agent/$sessionId" params={{ agent: helper.agent, sessionId: helper.id }} />;
 
 /** O que está aberto ao lado: o log de uma tarefa ou de uma sessão. */
 type Opened = { kind: "task" | "session"; id: string } | null;
@@ -59,6 +75,7 @@ export function LiveBoard() {
   const { t } = useTranslation();
   const scope = useScope();
   const { includes } = scope;
+  const navigate = useNavigate();
   const projects = useProjects().data;
   const { data: board = NO_TASKS } = useTasks(true, scope.param);
   const { data: chats = NO_TASKS } = useChats(true, scope.param);
@@ -92,6 +109,16 @@ export function LiveBoard() {
     !session.task_id && session.phase !== "ended" && includes(projectOf(session.cwd, projects ?? [])?.id));
   const services = (useServices().data ?? []).filter((service) => scope.includes(service.project_id) && hasProcess(service.status));
 
+  const usage = useResourceUsage(settings.serviceUsage && services.length > 0).data;
+  const jobs = (useJobs().data ?? []).filter(isRunning);
+  // Os subagentes que as CLIs abriram dentro das tarefas que rodam e das sessões do terminal.
+  const runners = teams.flatMap((team) => [team.root, ...team.members.map((m) => m.task)]).filter((task) => task.status === "running");
+  const subagents = useQueries({ queries: runners.map(cliSubagentsQuery), combine: dataOf });
+  const helpers = [...runners.flatMap((task, i) => taskHelpers(task, subagents[i] ?? [], now)), ...sessions.flatMap((session) => sessionHelpers(session, now))];
+  const openHelper = (helper: LiveHelper) => void (helper.task
+    ? navigate({ to: conversationRoute(helper.task), params: { taskId: helper.task.id }, search: { subagent: helper.id } })
+    : navigate({ to: "/sessions/$agent/$sessionId", params: { agent: helper.agent, sessionId: helper.id } }));
+
   const working = ordered.length + sessions.length;
   const task = opened?.kind === "task" ? tasks.find((other) => other.id === opened.id) : undefined;
   const session = opened?.kind === "session" ? sessions.find((other) => other.id === opened.id) : undefined;
@@ -120,23 +147,19 @@ export function LiveBoard() {
       </ul>
     </Section>
   );
+  const jobStrip = settings.liveJobs && jobs.length > 0 && (
+    <Section title={t("live.jobs", { count: jobs.length })}>
+      <ul className="border-line divide-line divide-y rounded-lg border">{jobs.map((job) => <JobItem key={job.id} job={job} />)}</ul>
+    </Section>
+  );
   const running = services.length > 0 && (
     <Section title={t("live.board.services")} total={services.length}>
-      <ul className="flex flex-wrap gap-2">
-        {services.map((service) => (
-          <li key={service.id} className="border-line bg-bg flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs">
-            <span aria-hidden className={cx("size-2 rounded-pill", service.status === "running" || service.status === "ready" ? "bg-completed" : "bg-waiting")} />
-            <span className="font-medium">{service.name}</span>
-            <span className="text-muted-fg">{t(`services.status.${service.status}`)}</span>
-            {service.port != null && (
-              <PlainButton aria-label={t("services.openPort", { port: service.port })} onClick={() => void openExternal(portUrl(service.port!))}
-                className="cursor-pointer font-mono hover:underline">:{service.port}</PlainButton>
-            )}
-          </li>
-        ))}
+      <ul className="border-line divide-line divide-y rounded-lg border">
+        {services.map((service) => <ServiceRow key={service.id} service={service} usage={settings.serviceUsage ? usage?.services[service.id] : undefined} />)}
       </ul>
     </Section>
   );
+  const broken = sessionsQuery.isError && <p role="alert" className="text-failed text-sm">{t("live.sessionsError")}</p>;
   const empty = working === 0 && answers.length === 0 && !sessionsQuery.isPending;
   const log = task ? <TaskLog key={task.id} task={task} onClose={() => setOpened(null)} />
     : session ? <SessionLog key={session.id} session={session} onClose={() => setOpened(null)} /> : null;
@@ -145,15 +168,18 @@ export function LiveBoard() {
     return (
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <Suspense fallback={<p role="status" className="av-shimmer text-muted-fg p-6 text-sm">{t("comms.loading")}</p>}>
-          <LiveCanvas teams={teams} sessions={sessions} finished={finished} opened={opened} onOpen={open} focus={focus} covered={answers.length > 0} />
+          <LiveCanvas teams={teams} sessions={sessions} finished={finished} opened={opened} onOpen={open} focus={focus} covered={answers.length > 0}
+            helpers={helpers} helperLink={helperLink} onHelper={openHelper} stalled={stalled} />
         </Suspense>
         {/* Só os painéis recebem o mouse: no vão entre eles, arrasta-se o canvas. */}
         <div className="pointer-events-none absolute start-3 top-3 flex max-h-[calc(100%-5rem)] w-[min(25rem,calc(100%-1.5rem))] flex-col gap-3 *:pointer-events-auto">
           <div className="border-line bg-bg flex items-center justify-between gap-3 rounded-lg border px-3 py-2 shadow-sm">{title}{layouts}</div>
+          {broken && <div className="border-line bg-bg rounded-lg border px-3 py-2 shadow-sm">{broken}</div>}
           {asks && <div className="border-line bg-bg min-h-0 overflow-y-auto rounded-lg border p-3 shadow-sm">{asks}</div>}
-          {running && <div className="border-line bg-bg rounded-lg border p-3 shadow-sm">{running}</div>}
+          {jobStrip && <div className="border-line bg-bg shrink-0 rounded-lg border p-3 shadow-sm">{jobStrip}</div>}
+          {running && <div className="border-line bg-bg shrink-0 rounded-lg border p-3 shadow-sm">{running}</div>}
         </div>
-        {empty && <div className="pointer-events-none absolute inset-0 flex items-center justify-center *:pointer-events-auto"><div className="border-line bg-bg rounded-lg border px-8"><LiveEmpty tasks={NO_TASKS} /></div></div>}
+        {empty && <div className="pointer-events-none absolute inset-0 flex items-center justify-center *:pointer-events-auto"><div className="border-line bg-bg rounded-lg border px-8"><LiveEmpty /></div></div>}
         {log && <div className="bg-bg border-line absolute inset-y-0 end-0 flex w-[min(28rem,60%)] border-s shadow-lg">{log}</div>}
       </div>
     );
@@ -164,22 +190,24 @@ export function LiveBoard() {
       <section aria-label={t("live.title")} className="min-w-0 flex-1 overflow-y-auto px-4 py-6 md:px-8">
         <div className="mx-auto flex max-w-5xl flex-col gap-8">
           <div className="flex items-center justify-between gap-3">{title}{layouts}</div>
+          {broken}
           {asks}
+          {jobStrip}
           {working > 0 && (
             <Section title={t("live.board.working")} total={working}>
               <ul className="flex flex-col gap-3">
                 {ordered.map((team) => (
                   <TeamCard key={team.root.id} team={team} project={projectName(team.root.origin_dir ?? team.root.cwd)}
-                    stalled={stalled} opened={opened?.id ?? null} onOpen={(id) => open({ kind: "task", id })} />
+                    stalled={stalled} helpers={helpers} opened={opened?.id ?? null} onOpen={(id) => open({ kind: "task", id })} />
                 ))}
                 {sessions.map((item) => (
-                  <SessionRow key={`${item.agent}:${item.id}`} session={item} project={projectName(item.cwd)} now={now}
+                  <SessionRow key={`${item.agent}:${item.id}`} session={item} project={projectName(item.cwd)} now={now} helpers={helpers}
                     opened={opened?.id === item.id} onOpen={() => open({ kind: "session", id: item.id })} />
                 ))}
               </ul>
             </Section>
           )}
-          {empty && <LiveEmpty tasks={NO_TASKS} />}
+          {empty && <LiveEmpty />}
           {finished.length > 0 && (
             <Section title={t("live.board.finished")} total={finished.length}>
               <ul className="border-line divide-line divide-y rounded-lg border">
@@ -195,11 +223,11 @@ export function LiveBoard() {
   );
 }
 
-function Section({ title, total, tone, children }: { title: string; total: number; tone?: string; children: ReactNode }) {
+function Section({ title, total, tone, children }: { title: string; total?: number; tone?: string; children: ReactNode }) {
   return (
     <section aria-label={title} className="flex flex-col gap-2">
       <h2 className={cx("flex items-baseline gap-2 text-sm font-semibold", tone)}>
-        {title} <span className="text-muted-fg font-normal tabular-nums">{count(total)}</span>
+        {title} {total != null && <span className="text-muted-fg font-normal tabular-nums">{count(total)}</span>}
       </h2>
       {children}
     </section>
@@ -275,8 +303,9 @@ function AskRow({ task, kind, root, startOpen, onLocate, onDismiss }: {
   );
 }
 
-function TeamCard({ team: { root, members }, project, stalled, opened, onOpen }: {
+function TeamCard({ team: { root, members }, project, stalled, helpers, opened, onOpen }: {
   team: LiveTeam;
+  helpers: LiveHelper[];
   project: string | null;
   stalled: (task: Task) => boolean;
   opened: string | null;
@@ -301,12 +330,15 @@ function TeamCard({ team: { root, members }, project, stalled, opened, onOpen }:
     localStorage.setItem("av.commsLayout", JSON.stringify("flow"));
     void navigate({ to: conversationRoute(root), params: { taskId: root.id } });
   };
+  const helpersOf = (task: Task, depth: number) => <HelperRows helpers={helpers.filter((helper) => helper.parent === `task:${task.id}`)} depth={depth} />;
   return (
-    <li className="border-line overflow-hidden rounded-lg border">
+    <li aria-label={taskName(root)} className="border-line overflow-hidden rounded-lg border">
       <div className="bg-muted/50 flex min-w-0 items-center gap-3 px-3 py-2">
-        <Link to={conversationRoute(root)} params={{ taskId: root.id }} className="min-w-0 truncate text-sm font-semibold no-underline hover:underline">
-          {taskName(root)}
-        </Link>
+        <TaskMenu task={root}>
+          <Link to={conversationRoute(root)} params={{ taskId: root.id }} className="min-w-0 truncate text-sm font-semibold no-underline hover:underline">
+            {taskName(root)}
+          </Link>
+        </TaskMenu>
         {project && <span className="text-muted-fg shrink-0 text-xs">{project}</span>}
         <span className="text-muted-fg ms-auto flex shrink-0 items-center gap-3 text-xs tabular-nums">
           <TaskDuration task={root} />
@@ -320,9 +352,13 @@ function TeamCard({ team: { root, members }, project, stalled, opened, onOpen }:
       </div>
       <ul className="divide-line/60 divide-y">
         <AgentRow task={root} name={null} depth={0} stalled={stalled(root)} opened={opened === root.id} onOpen={() => onOpen(root.id)} />
+        {helpersOf(root, 1)}
         {shown.map(({ task, depth }) => (
-          <AgentRow key={task.id} task={task} name={task.role || taskName(task)} depth={depth} stalled={stalled(task)}
-            opened={opened === task.id} onOpen={() => onOpen(task.id)} />
+          <Fragment key={task.id}>
+            <AgentRow task={task} name={task.role || taskName(task)} depth={depth} stalled={stalled(task)}
+              opened={opened === task.id} onOpen={() => onOpen(task.id)} />
+            {helpersOf(task, depth + 1)}
+          </Fragment>
         ))}
         {folds && (
           <li>
@@ -353,8 +389,8 @@ function AgentRow({ task, name, depth, stalled, opened, onOpen }: {
   const settled = isSettled(task.status);
   const waits = needsUser(task);
   return (
-    <li>
-      <PlainButton aria-expanded={opened} onClick={onOpen}
+    <li aria-label={name ?? AGENT_LABEL[task.agent]}>
+      <TaskMenu task={task}><PlainButton aria-expanded={opened} onClick={onOpen}
         className={cx("hover:bg-muted/60 grid w-full cursor-pointer grid-cols-[minmax(0,13rem)_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2 text-start", opened && "bg-muted", stalled && "bg-waiting/10")}>
         <span className="flex min-w-0 items-center gap-2" style={{ paddingInlineStart: `${depth}rem` }}>
           <StatusDot status={task.status} />
@@ -369,7 +405,7 @@ function AgentRow({ task, name, depth, stalled, opened, onOpen }: {
                 : <span className="text-muted-fg flex items-center gap-1.5"><ClockIcon aria-hidden className="size-3.5" />{waitText(task, t) ?? t(`task.status.${task.status}`)}</span>}
         </span>
         <span className="flex min-w-16 justify-end text-xs"><Diff task={task} /></span>
-      </PlainButton>
+      </PlainButton></TaskMenu>
     </li>
   );
 }
@@ -381,29 +417,54 @@ function Diff({ task }: { task: Task }) {
   return <span className="tabular-nums"><span className="text-completed">+{count(diff.additions)}</span> <span className="text-failed">−{count(diff.deletions)}</span></span>;
 }
 
-function SessionRow({ session, project, now, opened, onOpen }: { session: ActiveSession; project: string | null; now: number; opened: boolean; onOpen: () => void }) {
+/** Os subagentes de um agent, uma linha cada: não têm log próprio, e o clique abre a conversa deles. */
+function HelperRows({ helpers, depth }: { helpers: LiveHelper[]; depth: number }) {
   const { t } = useTranslation();
-  const last = session.recent?.at(-1);
-  const helpers = session.children?.length ?? 0;
+  return helpers.map((helper) => {
+    const title = helper.title ?? t("session.untitled");
+    return (
+      <li key={helper.key} aria-label={title} className="text-muted-fg grid grid-cols-[minmax(0,13rem)_minmax(0,1fr)_auto] items-center gap-3 px-3 py-1.5 text-xs">
+        <span className="flex min-w-0 items-center gap-2" style={{ paddingInlineStart: `${depth}rem` }}>
+          <span role="img" aria-label={t(helper.active ? "live.helper.active" : "live.helper.idle")} className={cx("size-2 shrink-0 rounded-pill", helper.active ? "bg-running motion-safe:animate-pulse" : "border-muted-fg border")} />
+          {cloneElement(helperLink(helper), { className: "min-w-0 truncate" }, title)}
+        </span>
+        <span className="truncate font-mono" title={helper.text ?? undefined}>{helper.text ?? t("live.noLines")}</span>
+        <Ago iso={helper.at} />
+      </li>
+    );
+  });
+}
+
+function SessionRow({ session, project, now, helpers, opened, onOpen }: {
+  session: ActiveSession;
+  project: string | null;
+  now: number;
+  helpers: LiveHelper[];
+  opened: boolean;
+  onOpen: () => void;
+}) {
+  const { t } = useTranslation();
   const active = session.phase === "running" || session.phase === "background";
+  const title = session.title || t("session.untitled");
   return (
-    <li className="border-line overflow-hidden rounded-lg border">
-      <PlainButton aria-expanded={opened} onClick={onOpen}
+    <li aria-label={title} className="border-line overflow-hidden rounded-lg border">
+      <SessionMenu session={session}><PlainButton aria-expanded={opened} onClick={onOpen}
         className={cx("hover:bg-muted/60 grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-2 text-start", opened && "bg-muted")}>
         <span className="flex min-w-0 items-center gap-2 text-sm font-semibold">
           <AgentFace agent={session.agent} size="xs" />
-          <span className="truncate">{session.title || t("session.untitled")}</span>
+          <span className="truncate">{title}</span>
           {project && <span className="text-muted-fg shrink-0 text-xs font-normal">{project}</span>}
-          <span className="text-muted-fg border-line shrink-0 rounded-pill border px-1.5 text-xs font-normal">{t("live.badgeSession")}</span>
+          {session.model && <span className="text-muted-fg shrink-0 font-mono text-xs font-normal">{session.model}</span>}
+          {session.desktop?.effort && <span className="text-muted-fg shrink-0 text-xs font-normal">{session.desktop.effort}</span>}
+          {session.desktop ? <DesktopBadge desktop={session.desktop} />
+            : <span className="text-muted-fg border-line shrink-0 rounded-pill border px-1.5 text-xs font-normal">{t("live.badgeSession")}</span>}
         </span>
         <time dateTime={session.last_event_at} className="text-muted-fg text-xs tabular-nums">
           {t("comms.flow.since", { time: elapsed(Math.max(1000, now - Date.parse(session.last_event_at))) })}
         </time>
-        <span className={cx("col-span-2 truncate font-mono text-xs", active ? "text-running" : "text-muted-fg")}>
-          {session.phase === "waiting" ? t("live.sessionPhase.waiting") : last?.text ?? t("live.noLines")}
-          {helpers > 0 && ` · ${t("live.subagents", { count: helpers })}`}
-        </span>
-      </PlainButton>
+        <span className={cx("col-span-2 truncate font-mono text-xs", active ? "text-running" : "text-muted-fg")}>{sessionNow(session, t)}</span>
+      </PlainButton></SessionMenu>
+      <ul className="divide-line/60 divide-y empty:hidden"><HelperRows helpers={helpers.filter((helper) => helper.parent === `session:${session.agent}:${session.id}`)} depth={1} /></ul>
     </li>
   );
 }
@@ -453,7 +514,7 @@ function LogPanel({ title, face, lines, link, asker, onClose, children }: {
   const shown = readable(lines);
   const list = useStickToEnd<HTMLOListElement>(`${shown.length}:${shown.at(-1)?.text}`);
   return (
-    <aside aria-label={title} className="flex min-w-0 flex-1 flex-col">
+    <aside aria-label={title} onKeyDown={(event) => event.key === "Escape" && onClose()} className="flex min-w-0 flex-1 flex-col">
       <div className="border-line flex items-center gap-2 border-b px-3 py-2">
         {face}
         <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h2>

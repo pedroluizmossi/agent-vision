@@ -1,7 +1,7 @@
 // Os subagentes que a CLI da tarefa abriu, pelo histórico dela (`GET /api/tasks/{id}/subagents`), e a ligação de cada
 // um com a chamada da conversa que o abriu. O daemon não avisa pelo WebSocket: a lista é relida enquanto a tarefa roda.
 import { useEffect, useRef } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
 import { api, isIdle, type CliSubagent, type Task, type TaskStatus } from "@/api";
 import type { ConversationSubagent, SubagentStatus } from "./subagents";
 import { transcriptMessages } from "./transcript";
@@ -18,16 +18,21 @@ export const SUBAGENT_DOT: Record<SubagentStatus, TaskStatus> = {
 
 const EMPTY: CliSubagent[] = [];
 
+/** A consulta da lista, igual para quem olha uma tarefa ou várias de uma vez. */
+export const cliSubagentsQuery = (task: Pick<Task, "id" | "status">) => queryOptions({
+  queryKey: ["cli-subagents", task.id],
+  queryFn: () => api.taskSubagents(task.id),
+  refetchInterval: isIdle(task.status) ? false : REFRESH_MS,
+  staleTime: REFRESH_MS,
+  retry: false,
+});
+
 export function useCliSubagents(task: Pick<Task, "id" | "status">): { list: CliSubagent[]; loaded: boolean } {
   const running = !isIdle(task.status);
   const query = useQuery({
-    queryKey: ["cli-subagents", task.id],
-    queryFn: () => api.taskSubagents(task.id),
-    refetchInterval: running ? REFRESH_MS : false,
-    staleTime: REFRESH_MS,
+    ...cliSubagentsQuery(task),
     // O turno pode ter acabado entre uma tela e outra, e a tarefa parada não relê sozinha.
     refetchOnMount: "always",
-    retry: false,
   });
   // O começo e o fim do turno releem: no fim, é a última leitura.
   const { refetch } = query;

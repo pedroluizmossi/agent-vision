@@ -246,7 +246,6 @@ aparecem no Claude Code. O limite na barra do contexto da conversa (**Mudar**) a
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Avisar de tarefa parada** | Desligado, 5, 10, 20, 30 min | 10 min | aviso "sem atividade há N min" numa tarefa rodando sem evento novo por esse tempo |
-| **Atividade por cartão no Ao vivo** | 12, 24, 40 linhas | 24 | quantas linhas recentes cada cartão do [mural](../guias/app/ao-vivo.md#cartões) mostra; em foco, mais |
 | **Janela de sessão ativa no Ao vivo** | 1, 2, 5, 10, 15, 30, 60 min | 5 min | o [mural ao vivo](../guias/app/ao-vivo.md) mostra as sessões cujo histórico mudou dentro desse tempo e as que encerraram por hook na mesma janela. Sessões em execução ou aguardando prompt seguem a validade do [hook de sessão](../guias/app/ao-vivo.md#estado-das-sessões-do-terminal) |
 | **Avisar dos limites do plano** | Só quando atingir, 50%, 70%, 80%, 90% | 80% | o Delegar avisa quando o agent já usou essa parte de uma janela do plano; o limite atingido sempre aparece |
 

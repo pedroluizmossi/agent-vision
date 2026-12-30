@@ -86,8 +86,6 @@ export type CostDisplay = (typeof COST_DISPLAYS)[number];
 /** Janela, em minutos, em que uma sessão local conta como ativa no Ao vivo. */
 export const LIVE_SESSION_MINUTES = ["1", "2", "5", "10", "15", "30", "60"] as const;
 export type LiveSessionMinutes = (typeof LIVE_SESSION_MINUTES)[number];
-/** Quantas linhas de atividade cada cartão do mural mostra fora do foco (no foco cabe mais). */
-export const LIVE_CARD_LINES = ["12", "24", "40"] as const;
 /** Quanto do caminho épico › feature › tarefa aparece junto de uma execução. */
 export const WORK_TRAILS = ["full", "parent", "off"] as const;
 export type WorkTrail = (typeof WORK_TRAILS)[number];
@@ -95,7 +93,6 @@ export type WorkTrail = (typeof WORK_TRAILS)[number];
 /** Comentar no item vinculado ao encerrar a tarefa. */
 export const COMMENT_ON_CLOSE = ["ask", "never"] as const;
 export type CommentOnClose = (typeof COMMENT_ON_CLOSE)[number];
-export type LiveCardLines = (typeof LIVE_CARD_LINES)[number];
 export const COMMS_PENDING_DAYS = ["1", "3", "7", "30"] as const;
 export type CommsPendingDays = (typeof COMMS_PENDING_DAYS)[number];
 export const REPO_STATUS_REFRESH_MINUTES = [1, 5, 10, 15, 30] as const;
@@ -281,7 +278,6 @@ export type UserSettings = {
   startupSeconds: (typeof STARTUP_SECONDS)[number];
   stallMinutes: StallMinutes;
   liveSessionMinutes: LiveSessionMinutes;
-  liveCardLines: LiveCardLines;
   limitWarnPercent: LimitWarnPercent;
   summaryTime: SummaryTime;
   sessionActivity: SessionActivity;
@@ -486,7 +482,6 @@ export const DEFAULT_SETTINGS: UserSettings = {
   startupSeconds: "20",
   stallMinutes: "10",
   liveSessionMinutes: "5",
-  liveCardLines: "24",
   limitWarnPercent: "80",
   summaryTime: "off",
   sessionActivity: "recent",
@@ -687,7 +682,6 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     startupSeconds: oneOf(STARTUP_SECONDS, values.startupSeconds, d.startupSeconds),
     stallMinutes: oneOf(STALL_MINUTES, values.stallMinutes, d.stallMinutes),
     liveSessionMinutes: oneOf(LIVE_SESSION_MINUTES, values.liveSessionMinutes, d.liveSessionMinutes),
-    liveCardLines: oneOf(LIVE_CARD_LINES, values.liveCardLines, d.liveCardLines),
     limitWarnPercent: oneOf(LIMIT_WARN_PERCENTS, values.limitWarnPercent, d.limitWarnPercent),
     summaryTime: oneOf(SUMMARY_TIMES, values.summaryTime, d.summaryTime),
     sessionDetails: oneOf(SESSION_DETAILS, values.sessionDetails, d.sessionDetails),

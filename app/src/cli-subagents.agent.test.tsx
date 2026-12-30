@@ -145,10 +145,10 @@ test("no painel, os subagentes ficam na seção deles e o segundo plano só com 
   expect(within(list).queryByRole("button", { name: "Parar Contar testes" })).toBeNull();
 });
 
-test("no Ao vivo, o subagente entra na faixa do cartão e abre a conversa dele", async () => {
+test("no Ao vivo, o subagente entra embaixo de quem o abriu e abre a conversa dele", async () => {
+  localStorage.setItem("av.live.layout", JSON.stringify("list"));
   const { router } = setup("/live");
-  const strip = await screen.findByRole("list", { name: "2 subagents" });
-  const item = within(strip).getByRole("listitem", { name: "Mapear rotas" });
+  const item = await screen.findByRole("listitem", { name: "Mapear rotas" });
   expect(item.textContent).toContain("Bash rg rotas");
   fireEvent.click(within(item).getByRole("link", { name: "Mapear rotas" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/chat/${chat.id}`));

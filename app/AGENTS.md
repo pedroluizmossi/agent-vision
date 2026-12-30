@@ -14,8 +14,8 @@ Interface web/desktop em React + Vite + TanStack Query/Router + `@ui-sdk/react` 
   xterm, linguagens do Shiki), senão vira carga da abertura.
 - `src/components/`: uma tela, diálogo ou peça por arquivo, com o nome do componente; ache pelo nome
   (`rg -l NomeDoComponente app/src`). Regras puras ficam em `src/lib/` com testes ao lado.
-  `ProjectSidebar.tsx`, `Transcript.tsx` e `LiveWall.tsx` só montam a tela: as partes ficam em `sidebar/`,
-  `transcript/` e `live-wall/`, e peça nova vai no arquivo do assunto ali.
+  `ProjectSidebar.tsx` e `Transcript.tsx` só montam a tela: as partes ficam em `sidebar/` e
+  `transcript/`; o Ao vivo inteiro fica em `live-wall/`, e peça nova vai no arquivo do assunto ali.
 - Janelas de ferramentas (`lib/tool-windows.ts`, `components/workbench/`): **a tela atual (`<Outlet />`)
   nunca muda de lugar na árvore**; janelas entram e saem como painéis irmãos e a tela cheia esconde o `main`
   sem desmontá-lo. Janela nova: spec em `TOOL_WINDOWS`, ícone e ação em `TOOL_WINDOW_UI`, ação de alternar em
@@ -32,8 +32,8 @@ Interface web/desktop em React + Vite + TanStack Query/Router + `@ui-sdk/react` 
 - Work items: o provedor é um id de texto, **nunca compare com uma lista fechada**; a apresentação de cada
   fonte fica em `lib/work-item-sources.ts`.
 - Plugins e tokens: a lista dos escopos vem do daemon (`useApiScopes`, `GET /api/scopes`); não copie a lista no app.
-- Mural ao vivo: ajudantes (subagents e subtarefas) ficam dentro do cartão do pai; não crie cartão solto
-  para ajudante, a não ser pela opção do usuário.
+- Mural ao vivo (`live-wall/LiveBoard.tsx`, regras em `lib/live-board.ts`): canvas e lista mostram o mesmo, então recurso novo
+  entra nos dois. Subtarefa e subagente ficam embaixo de quem os abriu. Os cartões do canvas são os do Fluxo (`CommsFlow.tsx`).
 - Tela de conversa (ADR 0072): `TaskView` serve a tarefa e o chat, e recurso novo entra nela; `ChatView` é a versão estreita do
   painel de baixo, da Ajuda e da conversa do projeto. Link para uma conversa sai de `conversationRoute` (`lib/chats.ts`), nunca
   de um `/tasks/` fixo. Lista ou número novo que junta tarefas segue `countChats` e pede `WITH_CHATS`. A sessão

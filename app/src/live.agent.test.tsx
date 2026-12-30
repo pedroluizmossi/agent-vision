@@ -1,6 +1,5 @@
 import { useActionHandler } from "@/lib/actions";
 import { renderHook } from "@testing-library/react";
-import { createAgent } from "@ui-sdk/react/agent";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
@@ -18,14 +17,22 @@ const sub: Task = { ...base, id: "bbbbbbbb-2222-3333-4444-555555555555", prompt:
 const done: Task = { ...base, id: "cccccccc-2222-3333-4444-555555555555", prompt: "já terminou", status: "completed" };
 const ev = (task: string, seq: number, e: object) => ({ task_id: task, seq, ts: "2026-11-24T00:00:00Z", ...e }) as TaskEvent;
 
+/** A lista mostra o mesmo que o canvas, que só desenha com largura (o jsdom não mede). */
+function open(layout: "list" | "canvas" = "list", settings: object = {}) {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", ...settings }));
+  localStorage.setItem("av.live.layout", JSON.stringify(layout));
+}
+
 function setup(tasks: Task[], sessions: ActiveSession[] = [], projects: Project[] = []) {
   vi.spyOn(api, "tasks").mockResolvedValue(tasks);
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue(projects);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "activeSessions").mockResolvedValue([]);
-  vi.spyOn(api, "activity").mockResolvedValue([]);
-  vi.spyOn(api, "recentEvents").mockResolvedValue([]);
+  if (!vi.isMockFunction(api.activity)) vi.spyOn(api, "activity").mockResolvedValue([]);
+  if (!vi.isMockFunction(api.recentEvents)) vi.spyOn(api, "recentEvents").mockResolvedValue([]);
+  vi.spyOn(api, "taskSubagents").mockResolvedValue([]);
+  vi.spyOn(api, "commsTree").mockImplementation(async (root) => ({ root, nodes: [], messages: [], truncated: false }));
   if (!vi.isMockFunction(api.resourceUsage)) {
     vi.spyOn(api, "resourceUsage").mockResolvedValue({ daemon: { rss_bytes: null, cpu_percent: null }, services: {}, sampled_at: "" });
   }
@@ -55,118 +62,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("o mural mostra a atividade das tarefas ativas e esconde subtarefas se pedir", async () => {
-  vi.spyOn(api, "tasks").mockResolvedValue([base, sub, done]);
-  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, running: 2, completed: 1 });
-  vi.spyOn(api, "projects").mockResolvedValue([]);
-  vi.spyOn(api, "agents").mockResolvedValue([]);
-  vi.spyOn(api, "activity").mockResolvedValue([{ id: base.id, last_event_at: new Date(Date.now() - 25 * 60_000).toISOString() }]);
-  vi.spyOn(api, "recentEvents").mockImplementation(async (id) =>
-    id === base.id
-      ? [ev(id, 1, { type: "tool_call", id: "a", name: "Bash", input: { command: "sqlx migrate run" } }), ev(id, 2, { type: "message", text: "Migração aplicada." })]
-      : [],
-  );
-  vi.stubGlobal("WebSocket", class {
-    onopen?: () => void;
-    constructor() { queueMicrotask(() => this.onopen?.()); }
-    close() {}
-  });
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory())} /></QueryClientProvider>);
-
-  fireEvent.click(await screen.findByRole("link", { name: "Ao vivo" }));
-  const wall = await screen.findByRole("list", { name: "Mural ao vivo" });
-  const card = within(await within(wall).findByRole("listitem", { name: "migrar o banco" }));
-  expect(await card.findByText("sem atividade há 25 min")).toBeTruthy();
-  expect(await card.findByText("sqlx migrate run", { exact: false })).toBeTruthy();
-  expect(card.getByText("Migração aplicada.")).toBeTruthy();
-  expect(within(wall).queryByRole("listitem", { name: "já terminou" })).toBeNull();
-
-  // A subtarefa fica na faixa da tarefa mãe (aberta por padrão), numa linha com link para ela, e não
-  // como cartão.
-  const strip = card.getByRole("button", { name: "1 subtarefa" });
-  expect(strip.getAttribute("aria-expanded")).toBe("true");
-  expect(within(wall).getAllByRole("listitem", { name: "revisar a migração" }).some((li) => li.className.includes("rounded-lg"))).toBe(false);
-  const row = within(card.getByRole("listitem", { name: "revisar a migração" }));
-  expect(row.getByRole("img", { name: "Trabalhando" })).toBeTruthy();
-  expect(row.getByRole("link", { name: "revisar a migração" }).getAttribute("href")).toContain(sub.id);
-  expect(row.getByText("Codex")).toBeTruthy();
-  // Recolhida, sobra só a contagem.
-  fireEvent.click(strip);
-  expect(card.queryByRole("listitem", { name: "revisar a migração" })).toBeNull();
-
-  // Ligado, as subtarefas ganham também um cartão próprio.
-  fireEvent.click(screen.getByRole("switch", { name: "Subtarefas como cartões" }));
-  await waitFor(() =>
-    expect(within(wall).getAllByRole("listitem", { name: "revisar a migração" }).some((li) => li.className.includes("rounded-lg"))).toBe(true),
-  );
-  expect(JSON.parse(localStorage.getItem("av.live.subtaskCards")!)).toBe(true);
-});
-
-test("uma subtarefa cuja mãe já terminou aparece como cartão", async () => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  setup([{ ...base, status: "completed", finished_at: "2026-11-24T01:00:00Z" }, sub]);
-  const wall = await screen.findByRole("list", { name: "Mural ao vivo" });
-  expect(await within(wall).findByRole("listitem", { name: "revisar a migração" })).toBeTruthy();
-  expect(within(wall).queryByRole("listitem", { name: "migrar o banco" })).toBeNull();
-  expect(screen.queryByRole("switch", { name: "Subtarefas como cartões" })).toBeNull();
-});
-
-test("sem nada rodando, o mural convida a delegar e lista as últimas que terminaram", async () => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  const failed: Task = { ...base, id: "dddddddd-2222-3333-4444-555555555555", prompt: "deu errado", status: "failed", finished_at: "2026-11-24T02:00:00Z" };
-  const ok: Task = { ...done, finished_at: "2026-11-24T01:00:00Z" };
-  const { router } = setup([ok, failed]);
-  const delegate = vi.fn();
-
-
-  const heading = await screen.findByRole("heading", { name: "Nada rodando agora" });
-  expect(screen.queryByRole("switch", { name: "Incluir subtarefas" })).toBeNull();
-  const recent = screen.getByRole("list", { name: "Terminadas há pouco" });
-  const links = within(recent).getAllByRole("link");
-  expect(links.map((l) => l.textContent)).toEqual([expect.stringContaining("deu errado"), expect.stringContaining("já terminou")]);
-  expect(links[0].textContent).toContain("Falhou");
-
-  const hook = renderHook(() => useActionHandler("tasks.delegate", delegate));
-  fireEvent.click(within(heading.parentElement!).getByRole("button", { name: "Delegar tarefa" }));
-  hook.unmount();
-  expect(delegate).toHaveBeenCalledOnce();
-  fireEvent.click(links[1]);
-  await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${done.id}`));
-});
-
-test("sessões locais ativas entram no mesmo mural, com linhas recentes e link", async () => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", liveSessionMinutes: "15" }));
-  const { router, active } = setup([base], [{ ...activeSessionDefaults,
-    agent: "claude_code", id: "s1", cwd: "/projetos/meu app", title: "Corrigir o login", model: "opus",
-    last_event_at: new Date().toISOString(), started_at: new Date(Date.now() - 5 * 60_000).toISOString(),
-    recent: [{ kind: "user", text: "conserta o login", at: null }, { kind: "tool", text: "Bash npm test", at: null }],
-  }, { ...activeSessionDefaults,
-    // Sessão da própria tarefa: a tarefa já está no mural.
-    agent: "codex", id: "s2", cwd: "/p", title: "sessão da tarefa", task_id: base.id, last_event_at: new Date().toISOString(),
-  }]);
-
-  const wall = await screen.findByRole("list", { name: "Mural ao vivo" });
-  const card = within(await within(wall).findByRole("listitem", { name: "Corrigir o login" }));
-  expect(within(wall).getByRole("listitem", { name: "migrar o banco" })).toBeTruthy();
-  expect(within(wall).queryByRole("listitem", { name: "sessão da tarefa" })).toBeNull();
-  expect(card.getByText("Sessão local")).toBeTruthy();
-  expect(card.getByRole("img", { name: "Ativa no último minuto" })).toBeTruthy();
-  expect(card.getByText("conserta o login")).toBeTruthy();
-  // A ferramenta vira uma linha do bloco de ferramentas: nome e resumo, com o texto inteiro no title.
-  expect(card.getByTitle("Bash npm test").textContent).toContain("npm test");
-  expect(card.getByText("meu app")).toBeTruthy();
-  expect(card.getByText("opus")).toBeTruthy();
-  expect(card.getByText(/^aberta há 5 min/)).toBeTruthy();
-  expect(active).toHaveBeenCalledWith(15);
-  expect(screen.getByText(/últimos 15 minutos/)).toBeTruthy();
-  expect(screen.queryByRole("switch", { name: "Incluir subtarefas" })).toBeNull();
-
-  fireEvent.click(card.getByRole("link", { name: /Corrigir o login/ }));
-  await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/claude_code/s1"));
-});
-
 const service = (patch: Partial<Service>): Service => ({
   id: "s1", project_id: "p1", name: "API", command: "mvn spring-boot:run", cwd: "", env: {},
   created_at: "2026-11-27T10:00:00Z", updated_at: "2026-11-27T10:00:00Z",
@@ -175,305 +70,183 @@ const service = (patch: Partial<Service>): Service => ({
   ...patch,
 });
 
-/** O WebSocket do log de cada serviço, para o teste entregar bytes como o daemon. */
-function logSockets() {
-  const sockets: { url: string; onmessage?: (e: { data: unknown }) => void }[] = [];
-  vi.stubGlobal("WebSocket", class {
-    onopen?: () => void;
-    onmessage?: (e: { data: unknown }) => void;
-    constructor(public url: string) {
-      sockets.push(this);
-      queueMicrotask(() => this.onopen?.());
-    }
-    close() {}
-  });
-  return async (id: string, log: string) => {
-    const socket = await waitFor(() => {
-      const found = sockets.findLast((s) => s.url.endsWith(`/api/services/${id}/ws`));
-      expect(found?.onmessage).toBeTruthy();
-      return found!;
-    });
-    socket.onmessage!({ data: new TextEncoder().encode(log).buffer });
+test("cada equipe fica junta, com o que cada um faz, quem parou de dar sinal e o log ao lado", async () => {
+  open();
+  vi.spyOn(api, "activity").mockResolvedValue([{ id: base.id, last_event_at: new Date(Date.now() - 25 * 60_000).toISOString() }]);
+  vi.spyOn(api, "recentEvents").mockImplementation(async (id) => id === base.id
+    ? [ev(id, 1, { type: "message", text: "Vou **migrar** agora." }), ev(id, 2, { type: "tool_call", id: "a", name: "Bash", input: { command: "sqlx migrate run" } })] : []);
+  const { router } = setup([base, sub, done]);
+
+  const team = within(await screen.findByRole("listitem", { name: "migrar o banco" }));
+  const lead = team.getByRole("listitem", { name: "Codex" });
+  expect(await within(lead).findByText("Bash · sqlx migrate run")).toBeTruthy();
+  // Há mais tempo sem evento que o limite: a linha muda de cor.
+  await waitFor(() => expect(within(lead).getByText("Bash · sqlx migrate run").parentElement!.className).toContain("text-waiting"));
+  expect(team.getByRole("listitem", { name: "revisar a migração" })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Terminou agora" })).toBeNull();
+
+  fireEvent.click(within(lead).getByRole("button"));
+  const log = within(await screen.findByRole("complementary", { name: "migrar o banco" }));
+  expect(log.getByText("migrar").closest(".av-markdown")).toBeTruthy();
+  expect(log.getByRole("link", { name: "Abrir migrar o banco" }).getAttribute("href")).toContain(base.id);
+  fireEvent.keyDown(log.getByRole("list", { name: "Atividade recente" }), { key: "Escape" });
+  expect(screen.queryByRole("complementary", { name: "migrar o banco" })).toBeNull();
+
+  fireEvent.click(team.getByRole("link", { name: "migrar o banco" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${base.id}`));
+});
+
+test("o que uma conversa delegou aparece embaixo dela", async () => {
+  open();
+  const chat: Task = { ...base, chat: true, agent: "agy", prompt: "o que este projeto faz?" };
+  const helper: Task = { ...sub, chat: true, role: "Revisor" };
+  setup([]);
+  vi.spyOn(api, "tasks").mockImplementation(async (_limit, _before, filter) => (!filter?.chat ? [] : filter.roots ? [chat] : [helper]));
+  const team = within(await screen.findByRole("listitem", { name: "o que este projeto faz?" }));
+  expect(await team.findByRole("listitem", { name: "Revisor" })).toBeTruthy();
+  expect(team.getByRole("link", { name: "o que este projeto faz?" }).getAttribute("href")).toContain(`/chat/${chat.id}`);
+});
+
+test("quem espera o usuário vem primeiro, e a resposta sai dali", async () => {
+  open();
+  const asking: Task = { ...base, questions: [{ number: 1, text: "Qual porta?", options: ["8080", "9090"], state: "open", created_at: base.created_at }] };
+  const answer = vi.spyOn(api, "answerQuestion").mockResolvedValue({ ...asking, questions: [] });
+  setup([asking]);
+  const section = within(await screen.findByRole("region", { name: "Precisa de você" }));
+  expect(section.getByText("migrar o banco")).toBeTruthy();
+  // Uma pergunta só já abre pronta para responder.
+  fireEvent.click(section.getByRole("button", { name: /8080/ }));
+  await waitFor(() => expect(answer).toHaveBeenCalledWith(base.id, 1, { option: "A" }));
+});
+
+test("muitos terminados viram uma linha, que abre", async () => {
+  open();
+  const ended = [1, 2, 3, 4].map((n): Task => ({ ...sub, id: `${n}bbbbbbb-2222-3333-4444-555555555555`, prompt: `parte ${n}`, status: n === 4 ? "failed" : "completed", finished_at: new Date().toISOString() }));
+  setup([base, ...ended]);
+  const team = within(await screen.findByRole("listitem", { name: "migrar o banco" }));
+  expect(team.queryByRole("listitem", { name: "parte 1" })).toBeNull();
+  fireEvent.click(team.getByRole("button", { name: /3 concluídos.*1 falhou/ }));
+  expect(team.getByRole("listitem", { name: "parte 1" })).toBeTruthy();
+});
+
+test("sem nada rodando, convida a delegar e mostra o que acabou na última hora", async () => {
+  open();
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  setup([
+    { ...done, finished_at: ago(10), summary: "Tudo certo." }, { ...done, id: "d1", prompt: "deu errado", status: "failed", finished_at: ago(5) },
+    { ...done, id: "d2", prompt: "de ontem", finished_at: ago(24 * 60) },
+  ]);
+  const delegate = vi.fn();
+  const heading = await screen.findByRole("heading", { name: "Nada rodando agora" });
+  const recent = within(screen.getByRole("region", { name: "Terminou agora" }));
+  expect(recent.getAllByRole("link").map((l) => l.textContent)).toEqual(["deu errado", "já terminou"]);
+  expect(recent.getByText("Tudo certo.")).toBeTruthy();
+  const hook = renderHook(() => useActionHandler("tasks.delegate", delegate));
+  fireEvent.click(within(heading.parentElement!).getByRole("button", { name: "Delegar tarefa" }));
+  hook.unmount();
+  expect(delegate).toHaveBeenCalledOnce();
+});
+
+test("sessões do terminal entram com o que fazem, os subagentes e o link", async () => {
+  open("list", { liveSessionMinutes: "15" });
+  const { router, active } = setup([base], [{ ...activeSessionDefaults,
+    agent: "claude_code", id: "s1", cwd: "/projetos/meu app", title: "Corrigir o login", model: "opus", last_event_at: new Date().toISOString(),
+    recent: [{ kind: "user", text: "conserta o login", at: null }, { kind: "tool", text: "Bash npm test", at: null }],
+    children: [
+      { id: "c1", title: "Cores do log", model: null, started_at: null, last_event_at: new Date().toISOString(), recent: [{ kind: "agent", text: "tudo passou", at: null }] },
+      { id: "c2", title: null, model: null, started_at: null, last_event_at: new Date(Date.now() - 4 * 60_000).toISOString(), recent: [] },
+    ],
+  }, { ...activeSessionDefaults,
+    // Sessão da própria tarefa: a tarefa já está na tela.
+    agent: "codex", id: "s2", cwd: "/p", title: "sessão da tarefa", task_id: base.id, last_event_at: new Date().toISOString(),
+  }]);
+  const row = within(await screen.findByRole("listitem", { name: "Corrigir o login" }));
+  expect(screen.queryByText("sessão da tarefa")).toBeNull();
+  expect(active).toHaveBeenCalledWith(15);
+  for (const text of ["Sessão local", "Bash npm test", "meu app", "opus"]) expect(row.getByText(text)).toBeTruthy();
+  const first = within(row.getByRole("listitem", { name: "Cores do log" }));
+  expect(first.getByRole("img", { name: "Trabalhando" })).toBeTruthy();
+  expect(first.getByText("tudo passou")).toBeTruthy();
+  expect(first.getByRole("link", { name: "Cores do log" }).getAttribute("href")).toContain("/sessions/claude_code/c1");
+  expect(within(row.getByRole("listitem", { name: "Sessão sem título" })).getByRole("img", { name: "Parado" })).toBeTruthy();
+
+  fireEvent.click(row.getByRole("button", { name: /Corrigir o login/ }));
+  const log = within(await screen.findByRole("complementary", { name: "Corrigir o login" }));
+  expect(log.getByText("conserta o login")).toBeTruthy();
+  fireEvent.click(log.getByRole("link", { name: "Abrir Corrigir o login" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/claude_code/s1"));
+});
+
+test("os hooks atualizam o estado de uma sessão, e a encerrada sai", async () => {
+  open();
+  const session: ActiveSession = { ...activeSessionDefaults, agent: "codex", id: "sessao-hook", cwd: "/p", title: "Sessão do terminal", last_event_at: new Date().toISOString(), phase: "running" };
+  const { active, sockets } = setup([], [session]);
+  const row = within(await screen.findByRole("listitem", { name: "Sessão do terminal" }));
+  const socket = sockets.find((ws) => /\/ws(?:\?|$)/.test(ws.url))!;
+  const change = (patch: Partial<ActiveSession>) => {
+    active.mockResolvedValue([{ ...session, ...patch }]);
+    act(() => socket.emit({ kind: "sessions_changed", data: [{ agent: session.agent, id: session.id }] }));
   };
-}
+  change({ phase: "background", background_subagents: 2 });
+  expect(await row.findByText("Em segundo plano · 2")).toBeTruthy();
+  change({ phase: "waiting" });
+  expect(await row.findByText("Aguardando prompt")).toBeTruthy();
+  change({ phase: "ended" });
+  await waitFor(() => expect(screen.queryByRole("listitem", { name: "Sessão do terminal" })).toBeNull());
+});
 
-test("serviços com processo têm faixa própria, com o log compacto e os controles", async () => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+test("se as sessões do terminal não puderem ser lidas, a tela avisa e o resto continua", async () => {
+  open();
+  const { active } = setup([base]);
+  active.mockRejectedValue(new Error("sem acesso"));
+  expect((await screen.findByText("Não deu para ler as sessões ativas.")).getAttribute("role")).toBe("alert");
+  expect(await screen.findByRole("listitem", { name: "migrar o banco" })).toBeTruthy();
+});
+
+test("o selo do Claude Desktop e o esforço aparecem na sessão", async () => {
+  open();
+  setup([], [{ ...activeSessionDefaults, id: "desktop", agent: "claude_code", cwd: "/p", phase: "waiting", title: "Preparar ambiente",
+    last_event_at: new Date().toISOString(), model: "opus", desktop: { model: "opus", effort: "medium", archived: false } }]);
+  const row = within(await screen.findByRole("listitem", { name: "Preparar ambiente" }));
+  for (const text of ["Claude Desktop", "medium", "Aguardando prompt"]) expect(row.getByText(text)).toBeTruthy();
+});
+
+test("um serviço com processo mostra porta, consumo e os controles", async () => {
+  open();
   vi.spyOn(api, "services").mockResolvedValue([service({}), service({ id: "s2", name: "Parado", status: "stopped", pid: null, port: null, started_at: null })]);
-  vi.spyOn(api, "serviceProfiles").mockResolvedValue([{
-    id: "java", label: "Java", stack_frame: null,
-    log_lines: [String.raw`^(?<level>[A-Z]+)\s+\[(?<thread>[^\]]*)\]\s+(?<logger>\S+) - (?<message>.*)$`],
-  }] as never);
+  vi.spyOn(api, "resourceUsage").mockResolvedValue({
+    daemon: { rss_bytes: 130_000_000, cpu_percent: 0.4 }, services: { s1: { rss_bytes: 912_000_000, cpu_percent: 37.2, processes: 3 } }, sampled_at: "2026-11-27T12:00:00Z",
+  });
   const stop = vi.spyOn(api, "stopService").mockResolvedValue(service({ status: "stopped", pid: null, port: null }));
-  setup([base]);
-  const send = logSockets();
-
-  const strip = await screen.findByRole("list", { name: "1 serviço rodando" });
-  const card = within(await within(strip).findByRole("listitem", { name: "API" }));
+  setup([]);
+  const row = within(await screen.findByRole("listitem", { name: "API" }));
   expect(screen.queryByRole("listitem", { name: "Parado" })).toBeNull();
-  // A tarefa fica na grade de baixo, que ganha título quando há serviços.
-  expect(screen.getByRole("heading", { name: "1 tarefa ou sessão" })).toBeTruthy();
-  expect(within(screen.getByRole("list", { name: "Mural ao vivo" })).getByRole("listitem", { name: "migrar o banco" })).toBeTruthy();
-  expect(card.getByRole("img", { name: "Serviço" })).toBeTruthy();
-  expect(card.getByText("Rodando")).toBeTruthy();
-  expect(card.getByText("PID 4242")).toBeTruthy();
-  expect(card.getByText(/^no ar há 5 min/)).toBeTruthy();
-  expect(card.getByRole("button", { name: "Abrir http://localhost:8080 no navegador" })).toBeTruthy();
-  expect(card.getByText("Ainda sem saída.")).toBeTruthy();
-
-  await send("s1", [
-    "INFO  [app.thread-pool-6] com.x.Server - Starting server",
-    "\u001b[31mERROR\u001b[0m [main] com.x.Db - Falhou",
-    "com.x.DbException: sem conexão",
-    "\tat com.x.Db.open(Db.java:10)",
-    "\tat com.x.Main.main(Main.java:3)",
-    "",
-  ].join("\n"));
-  // Thread e pacote saem; ficam nível, logger curto e mensagem.
-  expect(await card.findByText("Starting server")).toBeTruthy();
-  expect(card.getByText("Server")).toBeTruthy();
-  expect(card.queryByText(/thread-pool/)).toBeNull();
-  expect(card.getByText("Falhou").className).toContain("text-failed");
-  // O stack trace vira um resumo: a exceção e quantas linhas ficaram recolhidas.
-  expect(card.getByText("com.x.DbException: sem conexão")).toBeTruthy();
-  expect(card.getByText("+2 linhas")).toBeTruthy();
-  expect(card.queryByText(/Db\.java/)).toBeNull();
-
-  fireEvent.click(card.getByRole("button", { name: "Abrir o log de API em Serviços" }));
+  expect(row.getByRole("button", { name: "Abrir http://localhost:8080 no navegador" })).toBeTruthy();
+  expect(await row.findByText(/^912\sMB · CPU 37%$/)).toBeTruthy();
+  fireEvent.click(row.getByRole("button", { name: "Abrir o log de API em Serviços" }));
   expect(JSON.parse(localStorage.getItem("av.services.selected")!)).toBe("s1");
-  fireEvent.click(card.getByRole("button", { name: "Parar API" }));
+  fireEvent.click(row.getByRole("button", { name: "Parar API" }));
   await waitFor(() => expect(stop).toHaveBeenCalledWith("s1"));
 });
 
-test("o modo foco mostra um cartão na tela inteira e volta pelo botão ou pelo Esc", async () => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+test("com o consumo dos serviços desligado, a tela não pede /usage", async () => {
+  open("list", { serviceUsage: false });
   vi.spyOn(api, "services").mockResolvedValue([service({})]);
-  setup([base]);
-  logSockets();
-
-  fireEvent.click(await screen.findByRole("button", { name: "Focar em API" }));
-  const wall = screen.getByRole("list", { name: "Mural ao vivo" });
-  expect(within(wall).getAllByRole("listitem").filter((li) => li.getAttribute("aria-label"))).toHaveLength(1);
-  expect(within(wall).getByRole("listitem", { name: "API" }).className).toContain("h-full");
-  expect(screen.queryByRole("listitem", { name: "migrar o banco" })).toBeNull();
-
-  fireEvent.click(screen.getByRole("button", { name: "Voltar ao mural" }));
-  expect(await screen.findByRole("listitem", { name: "migrar o banco" })).toBeTruthy();
-
-  fireEvent.click(screen.getByRole("button", { name: "Focar em migrar o banco" }));
-  expect(screen.queryByRole("listitem", { name: "API" })).toBeNull();
-  fireEvent.keyDown(screen.getByRole("listitem", { name: "migrar o banco" }), { key: "Escape" });
-  expect(await screen.findByRole("listitem", { name: "API" })).toBeTruthy();
-});
-
-test("as faixas do mural recolhem e a escolha fica guardada", async () => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  vi.spyOn(api, "services").mockResolvedValue([service({})]);
-  setup([base]);
-  logSockets();
-
-  const title = await screen.findByRole("button", { name: "1 serviço rodando" });
-  expect(title.getAttribute("aria-expanded")).toBe("true");
-  fireEvent.click(title);
-  expect(title.getAttribute("aria-expanded")).toBe("false");
-  expect(screen.queryByRole("listitem", { name: "API" })).toBeNull();
-  expect(screen.getByRole("listitem", { name: "migrar o banco" })).toBeTruthy();
-  await waitFor(() => expect(JSON.parse(localStorage.getItem("av.live.collapsed")!)).toEqual({ services: true }));
-
-  fireEvent.click(screen.getByRole("button", { name: "1 tarefa ou sessão" }));
-  expect(screen.queryByRole("listitem", { name: "migrar o banco" })).toBeNull();
-  fireEvent.click(title);
-  expect(await screen.findByRole("listitem", { name: "API" })).toBeTruthy();
-});
-
-test("o cartão do serviço mostra memória e CPU do grupo; com a preferência desligada, nem pede", async () => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  vi.spyOn(api, "services").mockResolvedValue([service({})]);
-  vi.spyOn(api, "serviceProfiles").mockResolvedValue([]);
-  const usage = vi.spyOn(api, "resourceUsage").mockResolvedValue({
-    daemon: { rss_bytes: 130_000_000, cpu_percent: 0.4 },
-    services: { s1: { rss_bytes: 912_000_000, cpu_percent: 37.2, processes: 3 } },
-    sampled_at: "2026-11-27T12:00:00Z",
-  });
-  setup([]);
-  const card = within(await screen.findByRole("listitem", { name: "API" }));
-  expect((await card.findByText(/^912\sMB · CPU 37%$/)).getAttribute("title")).toBe("Memória e CPU do grupo de processos");
-  expect(usage).toHaveBeenCalled();
-});
-
-test("com o consumo dos serviços desligado, o mural não pede /usage", async () => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", serviceUsage: false }));
-  vi.spyOn(api, "services").mockResolvedValue([service({})]);
-  vi.spyOn(api, "serviceProfiles").mockResolvedValue([]);
   const usage = vi.spyOn(api, "resourceUsage");
   setup([]);
-  const card = within(await screen.findByRole("listitem", { name: "API" }));
-  expect(card.getByText("PID 4242")).toBeTruthy();
-  expect(card.queryByText(/CPU/)).toBeNull();
+  expect(within(await screen.findByRole("listitem", { name: "API" })).queryByText(/CPU/)).toBeNull();
   expect(usage).not.toHaveBeenCalled();
 });
 
-test("os subagents de uma sessão ficam numa faixa do cartão e, no foco, numa coluna com as linhas deles", async () => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  setup([], [{ ...activeSessionDefaults,
-    agent: "claude_code", id: "s1", cwd: "/projetos/loja", title: "Serviços no app", last_event_at: new Date().toISOString(),
-    recent: [{ kind: "agent", text: "lançando os agents", at: null }],
-    children: [
-      { id: "c1", title: "Cores do log", model: "claude-opus-5-5", started_at: null, last_event_at: new Date().toISOString(),
-        recent: [{ kind: "tool", text: "Bash cargo test", at: null }, { kind: "agent", text: "tudo passou", at: null }] },
-      { id: "c2", title: null, model: null, started_at: null, last_event_at: new Date(Date.now() - 4 * 60_000).toISOString(), recent: [] },
-    ],
-  }]);
-
-  const card = within(await screen.findByRole("listitem", { name: "Serviços no app" }));
-  expect(card.getByRole("button", { name: "2 subagents" }).getAttribute("aria-expanded")).toBe("true");
-  const first = within(card.getByRole("listitem", { name: "Cores do log" }));
-  expect(first.getByRole("img", { name: "Trabalhando" })).toBeTruthy();
-  expect(first.getByText("tudo passou")).toBeTruthy();
-  expect(first.getByText("claude-opus-5-5")).toBeTruthy();
-  expect(first.getByRole("link", { name: "Cores do log" }).getAttribute("href")).toContain("/sessions/claude_code/c1");
-  const second = within(card.getByRole("listitem", { name: "Sessão sem título" }));
-  expect(second.getByRole("img", { name: "Parado" })).toBeTruthy();
-  expect(second.getByText("há 4 min")).toBeTruthy();
-
-  // No foco, a faixa dá lugar à coluna, com as linhas de cada subagent.
-  fireEvent.click(card.getByRole("button", { name: "Focar em Serviços no app" }));
-  const focused = within(screen.getByRole("listitem", { name: "Serviços no app" }));
-  expect(focused.queryByRole("button", { name: "2 subagents" })).toBeNull();
-  const column = within(focused.getByRole("complementary", { name: "2 subagents" }));
-  const panel = within(column.getByRole("listitem", { name: "Cores do log" }));
-  // A fala do agent fica fora do bloco das ferramentas.
-  const tool = panel.getByTitle("Bash cargo test");
-  const said = panel.getByText("tudo passou");
-  expect(tool.closest("li")!.contains(said)).toBe(false);
-  expect(panel.getByText("tudo passou")).toBeTruthy();
-  expect(within(column.getByRole("listitem", { name: "Sessão sem título" })).getByText("Sem linhas recentes para mostrar.")).toBeTruthy();
-  expect(focused.getByText("lançando os agents")).toBeTruthy();
-});
-
-test("os hooks atualizam o estado de uma sessão no mural", async () => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  const session: ActiveSession = {
-    ...activeSessionDefaults, agent: "codex", id: "sessao-hook", cwd: "/p",
-    title: "Sessão do terminal", last_event_at: new Date().toISOString(), phase: "running",
-  };
-  const { active, sockets } = setup([], [session]);
-  const card = within(await screen.findByRole("listitem", { name: "Sessão do terminal" }));
-  expect(card.getByText("Em execução")).toBeTruthy();
-  const socket = sockets.find((ws) => /\/ws(?:\?|$)/.test(ws.url))!;
-  expect(socket).toBeDefined();
-  for (const [count, hint] of [[1, "Em segundo plano: 1 subagent trabalhando"], [2, "Em segundo plano: 2 subagents trabalhando"]] as const) {
-    active.mockResolvedValue([{ ...session, phase: "background", background_subagents: count }]);
-    act(() => socket.emit({ kind: "sessions_changed", data: [{ agent: session.agent, id: session.id }] }));
-    const label = await card.findByText(`Em segundo plano · ${count}`);
-    expect(label.parentElement!.querySelector(".lucide-hourglass")).toBeTruthy();
-    expect(label.parentElement!.querySelector(".animate-pulse")).toBeNull();
-    expect(card.getByText(hint).className).toContain("sr-only");
-    expect(card.queryByText("Em execução")).toBeNull();
-  }
-  for (const [phase, label] of [["waiting", "Aguardando prompt"], ["ended", "Encerrada"]] as const) {
-    active.mockResolvedValue([{ ...session, phase }]);
-    act(() => socket.emit({ kind: "sessions_changed", data: [{ agent: session.agent, id: session.id }] }));
-    expect(await card.findByText(label)).toBeTruthy();
-  }
-});
-
-test("prioriza a sessão rodando, compacta as esperas e permite fixar, filtrar e trocar de visão", async () => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  const local: ActiveSession = {
-    ...activeSessionDefaults, agent: "codex", id: "a", cwd: "/p", title: "Primeira", phase: "waiting",
-    last_event_at: new Date().toISOString(), started_at: new Date().toISOString(),
-  };
-  setup([], [local, { ...local, id: "b", title: "Segunda" }, { ...local, id: "c", phase: "running", title: "Em curso" }]);
-  const wall = await screen.findByRole("list", { name: "Mural ao vivo" });
-  const cards = () => Array.from(wall.children).map((c) => c.getAttribute("aria-label"));
-  expect(cards()).toEqual(["Em curso", "Primeira", "Segunda"]);
-  expect(wall.querySelectorAll("[data-compact]")).toHaveLength(2);
-  fireEvent.click(within(wall).getByRole("button", { name: "Fixar Primeira" }));
-  expect(cards()[0]).toBe("Primeira");
-  expect(wall.querySelectorAll("[data-compact]")).toHaveLength(1);
-  fireEvent.click(screen.getByRole("button", { name: /Executando 1/ }));
-  expect(cards()).toEqual(["Em curso"]);
-  fireEvent.click(screen.getByRole("radio", { name: "Lista" }));
-  expect(wall.firstElementChild?.hasAttribute("data-compact")).toBe(true);
-  expect(JSON.parse(localStorage.getItem("av.live.view")!)).toBe("list");
-  fireEvent.click(screen.getByRole("button", { name: /Alertas 0/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Limpar filtros" }));
-  expect(await screen.findByRole("button", { name: "Desafixar Primeira" })).toBeTruthy();
-});
-
-test("expande os comandos agrupados, formata Markdown e foca pela linha do tempo", async () => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  const at = new Date().toISOString();
-  setup([], [{
-    ...activeSessionDefaults, agent: "codex", id: "s", title: "Conferência", cwd: "/p", last_event_at: at,
-    recent: [
-      { kind: "agent", text: "Vou **validar** agora.", at },
-      { kind: "tool", text: "Read /app/src/main.ts", at },
-      { kind: "tool", text: "Bash pnpm vitest run", at },
-    ],
-  }]);
-  const card = within(await screen.findByRole("listitem", { name: "Conferência" }));
-  expect(card.getByText("validar").closest(".av-markdown")).toBeTruthy();
-  fireEvent.click(card.getByRole("button", { name: /Executando testes/ }));
-  expect(await card.findByText("Read /app/src/main.ts")).toBeTruthy();
-  const history = within(screen.getByRole("region", { name: "Linha do tempo" }));
-  fireEvent.click(history.getAllByRole("button")[0]);
-  expect(screen.getByRole("listitem", { name: "Conferência" }).className).toContain("h-full");
-});
-
-test("combina projeto e agent sem perder a tarefa ao limpar os filtros", async () => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  setup([base, { ...base, id: "fora", cwd: "/fora", prompt: "Outro projeto" }, { ...base, id: "claude", agent: "claude_code", prompt: "Outro agent" }], [], [{ id: "p1", name: "Projeto A", path: "/p", created_at: base.created_at }]);
-  const wall = await screen.findByRole("list", { name: "Mural ao vivo" });
-  const agent = createAgent();
-  const result = await agent.act({ steps: [
-    { ref: "Filtrar o mural por projeto", action: "setValue", args: ["p1"] },
-    { ref: "Filtrar o mural por agent", action: "setValue", args: ["codex"] },
-  ] });
-  expect(result.ok, result.error?.message).toBe(true);
-  await waitFor(() => expect(wall.children).toHaveLength(1));
-  expect(within(wall).getByText("migrar o banco")).toBeTruthy();
-});
-
-test("o selo do Claude Desktop continua visível ao aguardar e a sessão tem um cartão só", async () => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  setup([], [{ ...activeSessionDefaults, id: "desktop", agent: "claude_code", cwd: "/p", phase: "waiting",
-    title: "Preparar ambiente", last_event_at: new Date().toISOString(), model: "opus",
-    desktop: { model: "opus", effort: "medium", archived: false } }]);
-  const wall = await screen.findByRole("list", { name: "Mural ao vivo" });
-  expect(wall.children).toHaveLength(1);
-  const card = within(within(wall).getByRole("listitem", { name: "Preparar ambiente" }));
-  expect(card.getByText("Claude Desktop")).toBeTruthy();
-  expect(card.getByText("medium")).toBeTruthy();
-  expect(card.getByText("Aguardando prompt")).toBeTruthy();
-});
-
-test("chats ativos e recém-terminados do Antigravity aparecem no mural com link para o chat", async () => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  const activeChat: Task = {
-    ...base,
-    id: "dddddddd-2222-3333-4444-555555555555",
-    agent: "agy",
-    chat: true,
-    prompt: "o que este projeto faz?",
-    status: "running",
-  };
-  const finishedChat: Task = {
-    ...activeChat,
-    id: "eeeeeeee-2222-3333-4444-555555555555",
-    prompt: "conversa concluída",
-    status: "completed",
-    finished_at: new Date().toISOString(),
-  };
-  setup([]);
-  vi.spyOn(api, "tasks").mockImplementation(async (_limit, _before, filter) =>
-    filter?.chat ? [activeChat, finishedChat] : [],
-  );
-  const wall = await screen.findByRole("list", { name: "Mural ao vivo" });
-  const card = within(within(wall).getByRole("listitem", { name: "o que este projeto faz?" }));
-  expect(card.getByText("Chat")).toBeTruthy();
-  expect(card.getByRole("link", { name: "o que este projeto faz?" }).getAttribute("href")).toContain(`/chat/${activeChat.id}`);
-  const recent = within(await screen.findByRole("list", { name: "Terminadas há pouco" }));
-  expect(recent.getByRole("link", { name: /conversa concluída/ }).getAttribute("href")).toContain(`/chat/${finishedChat.id}`);
+test("o canvas é o padrão: o usuário no topo, a equipe embaixo, e o clique num cartão abre o log", async () => {
+  open("canvas");
+  localStorage.removeItem("av.live.layout");
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 1200, height: 800, top: 0, left: 0, right: 1200, bottom: 800, x: 0, y: 0, toJSON: () => ({}) });
+  setup([base, { ...sub, role: "Revisor" }], [{ ...activeSessionDefaults, agent: "codex", id: "s1", cwd: "/p", title: "No terminal", last_event_at: new Date().toISOString() }]);
+  expect((await screen.findByRole("radio", { name: "Canvas" })).getAttribute("aria-checked")).toBe("true");
+  const card = (name: RegExp) => screen.findByRole("button", { name, hidden: true });
+  expect(await card(/^você/)).toBeTruthy();
+  expect(await card(/No terminal.*Sessão local/)).toBeTruthy();
+  fireEvent.click(await card(/^Revisor/));
+  expect(await screen.findByRole("complementary", { name: "Revisor" })).toBeTruthy();
 });

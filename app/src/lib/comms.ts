@@ -324,7 +324,7 @@ export interface CommsFlowCard {
   /** As tarefas que esse resumo esconde: ainda contam no custo da equipe. */
   folded?: Task[];
   /** Uma sessão do terminal, que não é tarefa: a última coisa que fez. */
-  live?: { text: string; at: string; active: boolean };
+  live?: { text: string; at: string; active: boolean; source: string };
 }
 
 /** Conversa entre dois agents que não são pai e filho: irmãos, ou o usuário falando direto com uma subtarefa. */

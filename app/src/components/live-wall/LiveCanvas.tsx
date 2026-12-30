@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { useQueries } from "@tanstack/react-query";
@@ -14,8 +14,9 @@ import { usePersistentState } from "@/hooks/use-persistent-state";
 import { conversationRoute } from "@/lib/chats";
 import { COMMS_KEY, nodeKey, USER_KEY, type CommsFlowCard } from "@/lib/comms";
 import { useCostDisplay } from "@/lib/cost";
-import { canvasPositions, DONE_KEY, liveFlow, type LiveTeam } from "@/lib/live-board";
+import { canvasPositions, DONE_KEY, liveFlow, type LiveHelper, type LiveTeam } from "@/lib/live-board";
 import { taskName } from "@/lib/task-name";
+import { sessionNow } from "./session-now";
 import { chartPositions, COLUMN, flowElements, nodeTypes as cardTypes, ROW } from "../CommsFlow";
 import type { LaneNames } from "../CommsLanes";
 
@@ -43,11 +44,18 @@ export interface LiveCanvasProps {
   focus: { id: string; n: number } | null;
   /** Há um painel por cima, à esquerda: o primeiro enquadramento desvia dele. */
   covered: boolean;
+  helpers: LiveHelper[];
+  helperLink: (helper: LiveHelper) => ReactElement<{ className?: string; title?: string; children?: ReactNode }>;
+  onHelper: (helper: LiveHelper) => void;
+  stalled: (task: Task) => boolean;
 }
+
+/** Fora do componente: a mesma função deixa a consulta reaproveitar o resultado enquanto nada muda. */
+const dataOf = (results: { data?: CommsTree }[]) => results.map((result) => result.data);
 
 const sessionKey = (session: Pick<ActiveSession, "agent" | "id">) => nodeKey({ kind: "session", agent: session.agent, id: session.id });
 
-function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered }: LiveCanvasProps) {
+function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, helpers, helperLink, onHelper, stalled }: LiveCanvasProps) {
   const { t } = useTranslation();
   const flow = useReactFlow();
   const mode = useCostDisplay();
@@ -61,7 +69,7 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered }: L
       // A mesma consulta da aba Comunicação: o WebSocket a relê quando a árvore muda.
       return { queryKey: [COMMS_KEY, "tree", nodeKey(node)], queryFn: () => api.commsTree(node), staleTime: Infinity, retry: false };
     }),
-    combine: (results) => results.map((result) => result.data),
+    combine: dataOf,
   });
   const { cards, talks, reviews, zone } = useMemo(() => {
     const byRoot = new Map(teams.flatMap(({ root }, i): [string, CommsTree][] => (trees[i] ? [[root.id, trees[i]]] : [])));
@@ -73,16 +81,22 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered }: L
     const terminals = sessions.map((session): CommsFlowCard => ({
       ...blank, key: sessionKey(session), node: { kind: "session", agent: session.agent, id: session.id }, name: session.title || t("session.untitled"), parent: USER_KEY,
       live: {
-        text: session.phase === "waiting" ? t("live.sessionPhase.waiting") : session.recent?.at(-1)?.text ?? t("live.noLines"),
-        at: session.last_event_at, active: session.phase === "running" || session.phase === "background",
+        text: sessionNow(session, t), at: session.last_event_at, active: session.phase === "running" || session.phase === "background",
+        source: session.desktop ? "Claude Desktop" : t("live.badgeSession"),
       },
     }));
+    const known = new Set([...main.cards, ...terminals].map((card) => card.key));
+    const subs = helpers.filter((helper) => known.has(helper.parent)).map((helper): CommsFlowCard => ({
+      ...blank, key: helper.key, node: { kind: "session", agent: helper.agent, id: helper.id }, name: helper.title ?? t("session.untitled"), parent: helper.parent, depth: 3,
+      live: { text: helper.text ?? t("live.noLines"), at: helper.at, active: helper.active, source: t("comms.kind.subagent") },
+    }));
     const zone = finished.map((task): CommsFlowCard => ({ ...blank, key: `task:${task.id}`, node: { kind: "task", id: task.id }, name: taskName(task), depth: 0 }));
-    return { ...main, cards: [...main.cards, ...terminals], zone };
-  }, [teams, trees, unfolded, sessions, finished, t]);
+    return { ...main, cards: [...main.cards, ...terminals, ...subs], zone };
+  }, [teams, trees, unfolded, sessions, helpers, finished, t]);
 
   const names = useMemo<LaneNames>(() => {
     const tasks = new Map([...teams.flatMap(({ root, members }) => [root, ...members.map(({ task }) => task)]), ...finished].map((task) => [task.id, task]));
+    const byHelper = new Map(helpers.map((helper) => [helper.id, helper]));
     const task = (node: NodeRef) => (node.kind === "task" ? tasks.get(node.id) ?? null : null);
     return {
       current: NOBODY,
@@ -90,10 +104,10 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered }: L
       task,
       agent: (node) => (node.kind === "session" ? node.agent : task(node)?.agent ?? null),
       link: (node) => node.kind === "session"
-        ? <Link to="/sessions/$agent/$sessionId" params={{ agent: node.agent, sessionId: node.id }} />
+        ? (byHelper.has(node.id) ? helperLink(byHelper.get(node.id)!) : <Link to="/sessions/$agent/$sessionId" params={{ agent: node.agent, sessionId: node.id }} />)
         : <Link to={conversationRoute(task(node) ?? { parent_id: null })} params={{ taskId: node.id }} />,
     };
-  }, [teams, finished]);
+  }, [teams, finished, helpers, helperLink]);
 
   const base = useMemo(() => canvasPositions(chartPositions(cards), zone, COLUMN, ROW), [cards, zone]);
   const all = useMemo(() => [...cards, ...zone], [cards, zone]);
@@ -111,11 +125,13 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered }: L
 
   const selected = opened && all.find((card) => card.node?.id === opened.id)?.key;
   const { nodes, edges } = flowElements({
-    cards: all, talks, reviews, names, narrow: false, width: 0, at, movable: true, mode, t,
+    cards: all, talks, reviews, names, narrow: false, width: 0, at, movable: true, stalled, mode, t,
     selection: selected ? { a: selected } : null,
     onSelect: (next) => {
       const key = next?.a ?? selected;
       if (key?.startsWith(DONE_KEY)) return setUnfolded(new Set([...unfolded, key.slice(DONE_KEY.length)]));
+      const helper = helpers.find((other) => other.key === key);
+      if (helper) return onHelper(helper);
       const node = all.find((card) => card.key === key)?.node;
       if (node) onOpen({ kind: node.kind, id: node.id });
     },
@@ -124,7 +140,8 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered }: L
     ? [{ id: "label:finished", type: "label", position: base.label, data: { text: t("live.board.finished") }, draggable: false, selectable: false, initialWidth: 160, initialHeight: 20 }] : [];
 
   const move: OnNodesChange<(typeof nodes)[number] | LabelNode> = (changes) => {
-    const next = { ...moved };
+    // O que saiu da tela não volta para o mesmo lugar: guardar a posição dele só faria a lista crescer.
+    const next = Object.fromEntries(Object.entries(moved).filter(([key]) => at.has(key)));
     let any = false;
     for (const change of changes.getByType("position")) {
       const from = at.get(change.id);
@@ -169,6 +186,7 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered }: L
         nodeColor={(node) => {
           const card = all.find((other) => other.key === node.id);
           const task = card?.node && names.task(card.node);
+          if (task && stalled(task)) return "var(--color-waiting)";
           return (task && STATUS_COLOR[task.status]) || "var(--color-muted-fg)";
         }}
       />
