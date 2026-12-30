@@ -13,6 +13,7 @@ mod files;
 mod mcp;
 mod mcp_client;
 mod integrations;
+mod packages;
 pub(crate) mod plugins;
 /// Para quem hospeda o daemon (app e CLI) chamar no começo do `main`.
 pub use av_core::memory::limit_allocator;
@@ -476,6 +477,8 @@ struct AppState {
     /// Benchmarks e preços de modelos (`benchmarks.rs`).
     benchmarks: std::sync::Arc<benchmarks::Benchmarks>,
     updates: std::sync::Arc<update::Updates>,
+    /// A loja e os pacotes instalados (`packages/`).
+    packages: std::sync::Arc<packages::Packages>,
     manager: Manager,
     terminals: Terminals,
     services: Services,
@@ -621,6 +624,7 @@ pub(crate) fn router_parts(
         sessions,
         benchmarks: std::sync::Arc::new(benchmarks::Benchmarks::new(&config.db_path, config.benchmarks_ttl_hours, vault.clone(), plugin_hosts.clone())),
         updates: update::Updates::from_env(&config.db_path),
+        packages: packages::Packages::from_env(&config.db_path),
         usage: std::sync::Arc::default(),
         plugins: registry,
         plugin_hosts: plugin_hosts.clone(),
@@ -669,6 +673,7 @@ pub(crate) fn router_parts(
         .merge(benchmarks::routes())
         .merge(update::routes())
         .merge(routes::changes::routes())
+        .merge(routes::store::routes())
         .merge(routes::tokens::routes())
         .merge(routes::plugins::routes())
         .merge(routes::connections::routes())

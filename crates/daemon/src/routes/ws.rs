@@ -53,7 +53,7 @@ fn parse_watch(text: &str) -> Option<HashSet<Uuid>> {
 fn wanted(caller: &Caller, watching: Option<&HashSet<Uuid>>, msg: &BusMessage) -> bool {
     match (watching, msg) {
         (_, BusMessage::JobChanged(job)) => super::jobs::visible(caller, job),
-        (_, BusMessage::ServiceSuggestionsChanged { .. } | BusMessage::ServicesChanged | BusMessage::PluginsChanged
+        (_, BusMessage::ServiceSuggestionsChanged { .. } | BusMessage::ServicesChanged | BusMessage::PluginsChanged | BusMessage::PackagesChanged
             | BusMessage::SubtaskLimitsChanged | BusMessage::RunDefaultsChanged | BusMessage::PanelsChanged) => {
             caller.is_master()
         }
@@ -220,7 +220,7 @@ mod tests {
             assert!(wanted(&reader("stats:read"), None, &event));
             assert!(!wanted(&reader("events:read"), None, &event));
         }
-        for event in [BusMessage::PluginsChanged, BusMessage::ServicesChanged, BusMessage::SubtaskLimitsChanged, BusMessage::RunDefaultsChanged, BusMessage::PanelsChanged] {
+        for event in [BusMessage::PluginsChanged, BusMessage::PackagesChanged, BusMessage::ServicesChanged, BusMessage::SubtaskLimitsChanged, BusMessage::RunDefaultsChanged, BusMessage::PanelsChanged] {
             assert!(wanted(&Caller::Master, None, &event));
             assert!(!wanted(&reader("events:read"), None, &event));
             assert!(!wanted(&reader("stats:read"), None, &event));

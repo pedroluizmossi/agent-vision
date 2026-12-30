@@ -696,6 +696,19 @@ ou recebe `config_changed` antes da resposta.
 
 Plugin que não existe responde `404` com `code` `plugin_not_found`.
 
+## Loja e pacotes
+
+Arquivo: `crates/daemon/src/routes/store.rs`. A [loja](../guias/app/loja.md) e o que ela instalou. Só o token mestre alcança estas rotas.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/store` | O catálogo visto por este app: `{state, packages, generated_at?, checked_at?, error?}`. `state` é `ready`, `off` (com `AV_STORE_URL=0`) ou `unpublished` (o app ainda não traz a chave do catálogo). Cada pacote tem os textos em `pt` e `en`, `version`, `sha256`, `size`, `items`, `needs_app` (a versão do agent-vision que ele pede, se esta não serve), `installed` e `update`. A resposta vale por 6 h (10 min se a busca falhou, com o motivo em `error` e o catálogo anterior no lugar); `?refresh=true` consulta de novo. O daemon nunca consulta sozinho. |
+| POST | `/api/store/try` | Baixa e confere `{id, sha256}` sem instalar, para o app mostrar uma prévia. Devolve o mesmo que `GET /api/packages/{id}/content`. |
+| POST | `/api/store/install` | Instala, ou troca a versão instalada, por `{id, sha256}`, com o `sha256` que o `GET /api/store` mostrou. `409` se o catálogo mudou desde então, se o pacote foi retirado ou se ele pede outra versão do app; `502` se o arquivo não chegou ou não é o do catálogo. Em qualquer erro, nada muda. |
+| GET | `/api/packages` | Os pacotes instalados: `{id, version, sha256, name, summary, author, license, items, installed_at, revoked?}`. `revoked` traz `{action, reason}` se o catálogo guardado retirou aquela versão (`disable` ou `warn`). Não vai à rede. |
+| GET | `/api/packages/{id}/content` | O que o app usa de um pacote: os `items` e, em `files`, cada imagem como `{mime, data}`, com `data` em base64. |
+| DELETE | `/api/packages/{id}` | Remove o pacote. |
+
 ## Benchmarks de modelos
 
 Arquivo: `crates/daemon/src/benchmarks.rs`. Opcional e sob demanda: enriquece o seletor de modelos, a tela Uso e o fallback de

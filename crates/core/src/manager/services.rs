@@ -139,6 +139,11 @@ impl Manager {
         self.publish(BusMessage::PluginsChanged);
     }
 
+    /// Avisa que os pacotes instalados mudaram (o daemon chama, `packages`).
+    pub fn notify_packages_changed(&self) {
+        self.publish(BusMessage::PackagesChanged);
+    }
+
     /// Avisa que a vigia dos work items leu as fontes ou que um item foi visto (o daemon chama,
     /// `work_watch.rs`). `changes` é só o que mudou agora.
     pub fn notify_work_watch(&self, changes: Vec<crate::work_watch::WorkItemChange>) {

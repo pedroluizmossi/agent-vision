@@ -77,6 +77,7 @@ Cada mensagem tem `kind` e, quando há dados, `data`:
 | `service_suggestions_changed` | `{project_id}` | Uma preparação terminou e pode ter alterado arquivos do projeto, inclusive se falhou ou foi interrompida. O cliente atualiza as sugestões desse projeto. Só para o token mestre. |
 | `job_changed` | um [job](api-rest.md#jobs) | Um job começou, andou (no máximo a cada 400 ms), recebeu pedido de cancelamento ou terminou. Vai só a quem alcança o job: os de hoje são só do token mestre. |
 | `plugins_changed` | (nenhum) | Um plugin subiu, caiu, parou ou foi bloqueado (estado de execução). O cliente relê `GET /api/plugins`. Ver [Plugins](../guias/plugins.md#estados-de-execução). |
+| `packages_changed` | (nenhum) | Um pacote da [loja](../guias/app/loja.md) foi instalado, atualizado ou removido. O cliente relê `GET /api/packages`. Só o token mestre recebe. |
 | `resync` | `{seqs}` | O cliente ficou para trás e perdeu mensagens (ver [abaixo](#resync)). |
 
 O app não guarda estado paralelo: as mensagens só atualizam o cache do TanStack Query

@@ -681,6 +681,8 @@ pub enum BusMessage {
     /// Os plugins mudaram: estado de execução (subiu, caiu, parou) ou ligar e desligar. O cliente relê
     /// a lista (`GET /api/plugins`). O daemon avisa por [`crate::Manager::notify_plugins_changed`].
     PluginsChanged,
+    /// Um pacote da loja foi instalado, atualizado ou removido (ADR 0099). O cliente relê `GET /api/packages`. Só o token mestre recebe.
+    PackagesChanged,
     /// Um job começou, andou, recebeu pedido de cancelamento ou terminou (decisão 0017). O daemon só
     /// repassa a quem tem o escopo do job.
     JobChanged(crate::jobs::Job),

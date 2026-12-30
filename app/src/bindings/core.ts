@@ -537,7 +537,7 @@ export type BotTriggerInput = { id?: string, event: TriggerEvent, enabled?: bool
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "run_defaults_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "task_watches", "data": { task_id: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "run_defaults_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "packages_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "task_watches", "data": { task_id: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
 
 /**
  * Prazo do cache de prompt de uma conta do Claude Code (ADR 0028), passado à CLI por
@@ -1477,6 +1477,19 @@ account?: string,
 source: string, };
 
 /**
+ * Um pacote instalado: a cópia do que o catálogo dizia dele, gravada ao lado das imagens.
+ */
+export type InstalledPackage = { id: string, version: string, 
+/**
+ * O SHA-256 do pacote de onde ele veio.
+ */
+sha256: string, name: Localized, summary: Localized, author: string, license: string, items: Array<PackageItem>, installed_at: string, 
+/**
+ * O que o catálogo diz desta versão agora. Nunca gravado.
+ */
+revoked?: Revocation | null, };
+
+/**
  * Uma fonte de itens disponível para um projeto, para a UI.
  */
 export type IntegrationInfo = { provider: IntegrationProvider, 
@@ -1574,6 +1587,8 @@ appearance: ItemAppearance, };
  * O ícone dos itens de uma fonte. Um conjunto fechado: o app desenha, o plugin só escolhe.
  */
 export type ItemIcon = "list" | "issue" | "board";
+
+export type ItemKind = { "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, };
 
 /**
  * Os textos nos idiomas do app. Sem o texto em português, vale o inglês.
@@ -1708,6 +1723,11 @@ task_id: string | null,
  * Conta do Claude Code (a pasta de configuração, ver [`claude_account`]); `None` nas outras CLIs.
  */
 account?: string, desktop?: ClaudeDesktop, };
+
+/**
+ * Um texto nos dois idiomas do app.
+ */
+export type Localized = { pt: string, en: string, };
 
 /**
  * Como a CLI entrou: plano por assinatura (claude.ai, ChatGPT), chave de API ou outro jeito.
@@ -1966,6 +1986,35 @@ repo: string, lib: string, version: string | null, latest: string | null, behind
  * Onde a versão é declarada (manifesto), no repo que usa.
  */
 path: string | null, line: number | null, };
+
+/**
+ * O que o app precisa para usar um pacote, instalado ou só em prévia.
+ */
+export type PackageContent = { id: string, version: string, items: Array<PackageItem>, 
+/**
+ * As imagens, pelo caminho no pacote.
+ */
+files: { [key in string]: PackageFile }, };
+
+export type PackageFile = { mime: string, 
+/**
+ * Em base64.
+ */
+data: string, };
+
+/**
+ * O que um pacote traz.
+ */
+export type PackageItem = { 
+/**
+ * Único no pacote. No app, um item é `<pacote>/<item>`.
+ */
+id: string, name: Localized, } & ({ "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, });
+
+/**
+ * Qual pacote o usuário viu ao clicar. Se o catálogo mudou desde então, o daemon recusa.
+ */
+export type PackageRef = { id: string, sha256: string, };
 
 /**
  * Um painel que o usuário respondeu.
@@ -2710,6 +2759,13 @@ export type ReviewPhase = "reviewing" | "fixing" | "asking" | "done";
 export type ReviewSeverity = "high" | "medium" | "low";
 
 /**
+ * Por que uma versão não deve mais ser usada.
+ */
+export type Revocation = { action: RevokedAction, reason: Localized, };
+
+export type RevokedAction = "disable" | "warn";
+
+/**
  * O que voltar a uma mensagem faria.
  */
 export type RewindPreview = { 
@@ -3211,6 +3267,38 @@ asked?: Array<string>, };
  * Por que um turno parou antes de acabar.
  */
 export type StopReason = "max_turns" | "aborted" | "rate_limit" | "error";
+
+/**
+ * Um pacote do catálogo, visto por este app.
+ */
+export type StorePackage = { id: string, version: string, sha256: string, size: number, name: Localized, summary: Localized, author: string, license: string, items: Array<PackageItem>, 
+/**
+ * A versão do agent-vision que ele pede, quando esta não serve.
+ */
+needs_app: string | null, 
+/**
+ * A versão instalada aqui.
+ */
+installed: string | null, 
+/**
+ * Há uma versão maior que a instalada, e ela serve neste app.
+ */
+update: boolean, };
+
+export type StoreState = "ready" | "off" | "unpublished";
+
+/**
+ * O que `GET /api/store` devolve.
+ */
+export type StoreView = { state: StoreState, packages: Array<StorePackage>, 
+/**
+ * Quando o catálogo em uso foi publicado.
+ */
+generated_at: string | null, checked_at: string | null, 
+/**
+ * Por que a última busca falhou. O catálogo anterior continua valendo.
+ */
+error: string | null, };
 
 /**
  * Um limite como o app o mostra.

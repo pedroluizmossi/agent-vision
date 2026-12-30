@@ -1,0 +1,247 @@
+{
+  "contract": 1,
+  "sequence": 2,
+  "generated_at": "2026-12-30T22:27:14Z",
+  "packages": [
+    {
+      "id": "desert-theme",
+      "name": {
+        "pt": "Deserto",
+        "en": "Desert"
+      },
+      "summary": {
+        "pt": "Areia e barro queimado, com um escuro quente de fim de tarde",
+        "en": "Sand and burnt clay, with a warm dusk for dark mode"
+      },
+      "author": "pedroluizmossi",
+      "license": "MIT",
+      "types": [
+        "theme"
+      ],
+      "latest": "1.0.0",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "min_app": "0.41.0",
+          "url": "https://github.com/pedroluizmossi/agent-vision-store/releases/download/desert-theme-1.0.0/desert-theme-1.0.0.tar.gz",
+          "size": 10263,
+          "sha256": "674ff638733f0f7dcbe0ca75170716db54fb4d66ebba044d5c1b544741b504a4"
+        }
+      ],
+      "items": [
+        {
+          "type": "theme",
+          "id": "desert",
+          "colors": {
+            "background": [
+              "oklch(0.955 0.022 80)",
+              "oklch(0.215 0.018 48)"
+            ],
+            "foreground": [
+              "oklch(0.24 0.03 48)",
+              "oklch(0.95 0.014 80)"
+            ],
+            "muted": [
+              "oklch(0.918 0.032 79)",
+              "oklch(0.3 0.022 48)"
+            ],
+            "muted-foreground": [
+              "oklch(0.45 0.045 50)",
+              "oklch(0.8 0.026 70)"
+            ],
+            "border": [
+              "oklch(0.845 0.038 77)",
+              "oklch(0.375 0.026 50)"
+            ],
+            "input": [
+              "oklch(0.58 0.05 55)",
+              "oklch(0.61 0.03 60)"
+            ],
+            "surface": [
+              "oklch(0.988 0.01 85)",
+              "oklch(0.257 0.02 48)"
+            ],
+            "primary": [
+              "oklch(0.48 0.125 40)",
+              "oklch(0.79 0.115 58)"
+            ],
+            "primary-foreground": [
+              "oklch(0.99 0.01 80)",
+              "oklch(0.215 0.04 45)"
+            ],
+            "ring": [
+              "oklch(0.53 0.125 42)",
+              "oklch(0.71 0.11 55)"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "pines-theme",
+      "name": {
+        "pt": "Pinheiros",
+        "en": "Pines"
+      },
+      "summary": {
+        "pt": "Verde de mata fechada, com o claro de clareira e o escuro de noite no bosque",
+        "en": "Deep forest greens: a bright clearing by day, the woods by night"
+      },
+      "author": "pedroluizmossi",
+      "license": "MIT",
+      "types": [
+        "theme"
+      ],
+      "latest": "1.0.0",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "min_app": "0.41.0",
+          "url": "https://github.com/pedroluizmossi/agent-vision-store/releases/download/pines-theme-1.0.0/pines-theme-1.0.0.tar.gz",
+          "size": 10263,
+          "sha256": "27f4660e0a0ea1c6f6222d2f19257068a160867fb69731352d96ef4ec42f8d22"
+        }
+      ],
+      "items": [
+        {
+          "type": "theme",
+          "id": "pines",
+          "colors": {
+            "background": [
+              "oklch(0.955 0.014 145)",
+              "oklch(0.21 0.018 158)"
+            ],
+            "foreground": [
+              "oklch(0.22 0.025 155)",
+              "oklch(0.945 0.012 145)"
+            ],
+            "muted": [
+              "oklch(0.918 0.02 146)",
+              "oklch(0.295 0.022 158)"
+            ],
+            "muted-foreground": [
+              "oklch(0.44 0.032 152)",
+              "oklch(0.79 0.022 150)"
+            ],
+            "border": [
+              "oklch(0.845 0.024 147)",
+              "oklch(0.37 0.024 158)"
+            ],
+            "input": [
+              "oklch(0.58 0.035 150)",
+              "oklch(0.6 0.026 155)"
+            ],
+            "surface": [
+              "oklch(0.99 0.006 140)",
+              "oklch(0.252 0.02 158)"
+            ],
+            "primary": [
+              "oklch(0.45 0.105 150)",
+              "oklch(0.8 0.12 146)"
+            ],
+            "primary-foreground": [
+              "oklch(0.99 0.008 145)",
+              "oklch(0.2 0.035 155)"
+            ],
+            "ring": [
+              "oklch(0.5 0.1 150)",
+              "oklch(0.72 0.11 146)"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "snow-theme",
+      "name": {
+        "pt": "Neve",
+        "en": "Snow"
+      },
+      "summary": {
+        "pt": "Branco gelado e azul de geleira, com um escuro de noite polar",
+        "en": "Icy white and glacier blue, with a polar night for dark mode"
+      },
+      "author": "pedroluizmossi",
+      "license": "MIT",
+      "types": [
+        "theme"
+      ],
+      "latest": "1.1.0",
+      "versions": [
+        {
+          "version": "1.1.0",
+          "min_app": "0.41.0",
+          "url": "https://github.com/pedroluizmossi/agent-vision-store/releases/download/snow-theme-1.1.0/snow-theme-1.1.0.tar.gz",
+          "size": 10263,
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "version": "1.0.0",
+          "min_app": "0.41.0",
+          "url": "https://github.com/pedroluizmossi/agent-vision-store/releases/download/snow-theme-1.0.0/snow-theme-1.0.0.tar.gz",
+          "size": 10263,
+          "sha256": "6ca0226a262a9fa79bb13dff989b8f6b2625ffc57add2f2c8b933466b5a549e1"
+        }
+      ],
+      "items": [
+        {
+          "type": "theme",
+          "id": "snow",
+          "colors": {
+            "background": [
+              "oklch(0.968 0.009 240)",
+              "oklch(0.205 0.022 250)"
+            ],
+            "foreground": [
+              "oklch(0.22 0.028 250)",
+              "oklch(0.955 0.009 235)"
+            ],
+            "muted": [
+              "oklch(0.932 0.014 240)",
+              "oklch(0.292 0.028 248)"
+            ],
+            "muted-foreground": [
+              "oklch(0.45 0.03 248)",
+              "oklch(0.79 0.02 240)"
+            ],
+            "border": [
+              "oklch(0.86 0.018 242)",
+              "oklch(0.37 0.03 248)"
+            ],
+            "input": [
+              "oklch(0.59 0.03 245)",
+              "oklch(0.6 0.03 245)"
+            ],
+            "surface": [
+              "oklch(0.996 0.003 240)",
+              "oklch(0.248 0.025 250)"
+            ],
+            "primary": [
+              "oklch(0.47 0.095 238)",
+              "oklch(0.83 0.075 222)"
+            ],
+            "primary-foreground": [
+              "oklch(0.99 0.004 240)",
+              "oklch(0.21 0.035 245)"
+            ],
+            "ring": [
+              "oklch(0.53 0.1 236)",
+              "oklch(0.74 0.08 225)"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "revoked": [
+    {
+      "id": "desert-theme",
+      "versions": "*",
+      "action": "disable",
+      "reason": {
+        "pt": "Teste",
+        "en": "Test"
+      }
+    }
+  ]
+}

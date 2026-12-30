@@ -340,6 +340,9 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   só o nome e o tipo, em `images`, nunca o base64 ([0029](../contribuir/decisoes/0029-imagens-das-ferramentas.md)).
   Nas tarefas do Antigravity, a subpasta tem também `.agents/rules/`, com a função e as instruções da tarefa
   ([Autonomia](../referencia/autonomia.md#função-e-instruções)).
+- **Loja:** pasta `packages` ao lado do banco. `catalog.json` é o último catálogo conferido, com a assinatura, e cada pacote instalado
+  é uma subpasta com o `package.json` (o que ele é, a versão e o SHA-256) e as imagens em `files/`. A pasta é o registro: não há nada
+  da loja no banco ([Loja](../guias/app/loja.md)).
 - **Skills:** pasta `skills` ao lado do banco, ou `AV_SKILLS_DIR`, uma subpasta por skill com o
   `SKILL.md` e os arquivos dela ([Conexões e skills](../guias/conexoes.md#skills)).
 - **Extensão de orquestração do Oh My Pi:** `agent-vision-omp.ts`, gravada ao lado da pasta de worktrees

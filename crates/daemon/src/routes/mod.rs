@@ -28,6 +28,7 @@ pub(super) mod services;
 pub(super) mod sessions;
 pub(super) mod settings;
 pub(super) mod stats;
+pub(super) mod store;
 pub(super) mod system;
 pub(super) mod tasks;
 pub(super) mod terminals;
