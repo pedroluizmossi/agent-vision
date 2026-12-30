@@ -166,9 +166,17 @@ export function App() {
   }, []);
   useEffect(() => {
     if (!canvasHost.current) return;
-    const observer = new ResizeObserver(() => setTimeout(frame, 60));
+    // Um zoom novo refaz o desenho de todos os elementos: só depois que o tamanho para de mudar.
+    let settled: ReturnType<typeof setTimeout> | undefined;
+    const observer = new ResizeObserver(() => {
+      clearTimeout(settled);
+      settled = setTimeout(frame, 150);
+    });
     observer.observe(canvasHost.current);
-    return () => observer.disconnect();
+    return () => {
+      clearTimeout(settled);
+      observer.disconnect();
+    };
   }, [frame]);
 
   const fail = useCallback((error: unknown) => setStatus(texts.current.error(message(error))), []);
