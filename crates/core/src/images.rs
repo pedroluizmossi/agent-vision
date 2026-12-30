@@ -5,7 +5,8 @@
 //! - PNG, JPEG, GIF, WebP e AVIF valem em todo lugar que aceita imagem. Fora disso (BMP, ICO, TIFF, HEIC, PDF),
 //!   nada.
 //! - **SVG é texto que pode levar script e buscar recurso de fora**: só entra com [`Svg::Accept`], e só quem lida
-//!   com o que nasce na máquina pede (imagens das ferramentas, anexos do chat, arquivos da tarefa, sessões locais).
+//!   com o que nasce na máquina pede (imagens das ferramentas, anexos do chat, arquivos da tarefa, sessões locais),
+//!   mais os pacotes da loja, que vêm de um catálogo assinado ([`crate::packages`]).
 //!   Imagem baixada da internet, anexo de work item e avatar usam [`Svg::Refuse`].
 //! - O SVG aceito não fica "limpo": o script continua no arquivo. Quem protege é o modo de mostrar (o app só põe a
 //!   imagem num `<img>` com URL `blob:`, onde o navegador não roda script nem busca nada) e as respostas do daemon,
@@ -18,7 +19,7 @@
 /// Se o SVG vale como imagem para quem pergunta.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Svg {
-    /// Imagem que nasce na máquina: ferramenta, anexo, arquivo da tarefa, sessão local.
+    /// Imagem que nasce na máquina (ferramenta, anexo, arquivo da tarefa, sessão local) ou de um pacote da loja.
     Accept,
     /// Imagem de terceiros (internet, anexo de work item) ou avatar.
     Refuse,

@@ -247,7 +247,7 @@ aparecem no Claude Code. O limite na barra do contexto da conversa (**Mudar**) a
 | --- | --- | --- | --- |
 | **Avisar de tarefa parada** | Desligado, 5, 10, 20, 30 min | 10 min | aviso "sem atividade há N min" numa tarefa rodando sem evento novo por esse tempo |
 | **Janela de sessão ativa no Ao vivo** | 1, 2, 5, 10, 15, 30, 60 min | 5 min | o [mural ao vivo](../guias/app/ao-vivo.md) mostra as sessões cujo histórico mudou dentro desse tempo e as que encerraram por hook na mesma janela. Sessões em execução ou aguardando prompt seguem a validade do [hook de sessão](../guias/app/ao-vivo.md#estado-das-sessões-do-terminal) |
-| **Visual do Mundo e do companheiro** | Ilha, Pixel art | Ilha | a arte do [Mundo](../guias/app/ao-vivo.md#mundo), no Ao vivo, e do [companheiro no campo](../guias/app/tarefa.md#companheiro-no-campo); o controle no canto dele muda a mesma opção |
+| **Visual do Mundo e do companheiro** | Ilha, Pixel art ou um da [Loja](../guias/app/loja.md) | Ilha | a arte do [Mundo](../guias/app/ao-vivo.md#mundo), no Ao vivo, e do [companheiro no campo](../guias/app/tarefa.md#companheiro-no-campo); o controle no canto dele muda a mesma opção |
 | **Avisar dos limites do plano** | Só quando atingir, 50%, 70%, 80%, 90% | 80% | o Delegar avisa quando o agent já usou essa parte de uma janela do plano; o limite atingido sempre aparece |
 
 ### Conversa
@@ -265,8 +265,8 @@ para todo o sistema, nas tarefas e conversas novas. Veja [Painéis montados pelo
 | **Índice da conversa** | Automático, Só os traços, Desligado | Só os traços | a [lista de pedidos, turnos e subtarefas](../guias/app/tarefa.md#achar-um-ponto-da-conversa) ao lado da conversa; em Automático, a lista fica aberta e vira traços quando falta espaço |
 | **Plano do agent aberto** | Ligado, Desligado | Ligado | se os passos do [plano](../guias/app/tarefa.md#plano-do-agent) aparecem enquanto o agent trabalha; recolher ou abrir o plano numa conversa muda esta opção |
 | **Saída do comando ao vivo** | Ligado, Desligado | Ligado | a última linha que um comando demorado escreveu, na [linha acima do campo](../guias/app/tarefa.md#campo-da-conversa) |
-| **Companheiro no campo da conversa** | Desligado, Um por CLI, Robô, Gato, Polvo, Coruja, Raposa, Tartaruga, Abelha | Desligado | um [mascote em cima do campo](../guias/app/tarefa.md#companheiro-no-campo) que mostra o que o agent faz |
-| **Mascote de cada CLI** | um dos sete mascotes para cada CLI | Gato, Polvo, Coruja e Robô | quem aparece em **Um por CLI** e, com o companheiro desligado, no [Mundo](../guias/app/ao-vivo.md) |
+| **Companheiro no campo da conversa** | Desligado, Um por CLI, Robô, Gato, Polvo, Coruja, Raposa, Tartaruga, Abelha ou um mascote da [Loja](../guias/app/loja.md) | Desligado | um [mascote em cima do campo](../guias/app/tarefa.md#companheiro-no-campo) que mostra o que o agent faz |
+| **Mascote de cada CLI** | um dos sete mascotes, ou um da Loja, para cada CLI | Gato, Polvo, Coruja e Robô | quem aparece em **Um por CLI** e, com o companheiro desligado, no [Mundo](../guias/app/ao-vivo.md) |
 | **Marcar o que é novo** | Ligado, Desligado | Ligado | a linha “Novo desde que você saiu” e o [botão que leva até ela](../guias/app/tarefa.md#achar-um-ponto-da-conversa), quando a conversa continua com ela fechada ou com a janela escondida |
 | **Barra ao selecionar texto** | Ligado, Desligado | Ligado | selecionar um texto da conversa mostra **Copiar**, **Citar** e **Perguntar em paralelo** ao lado dele; desligada, [as mesmas ações](../guias/app/tarefa.md#achar-um-ponto-da-conversa) continuam no botão direito |
 | **Interfaces de ferramentas** | Uma linha, Interface inteira, Nada | Uma linha | o que a conversa mostra quando um agent usa uma ferramenta com [interface própria](../guias/app/tarefa.md#interfaces-de-ferramentas). Quem tinha desligado **Mostrar interfaces de MCP Apps** fica com **Nada** |
@@ -375,6 +375,15 @@ estado de cada um, o de execução (rodando, bloqueado ou caiu, com o motivo) e 
 (**Desligado**, 7, **30** ou 90; opção do daemon), a aprovação das permissões ao
 ligar, o formulário de configurações de cada plugin e os logs (relidos enquanto abertos). Ver
 [Plugins](../guias/plugins.md).
+
+## Loja
+
+Em **Extensões → Loja**. Ver [Loja](../guias/app/loja.md).
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Procurar versões novas** | ligado, desligado | ligado | pergunta à loja se o que você instalou tem versão nova, ao abrir e a cada 6 horas, e marca o botão da Loja no cabeçalho. Sem nada instalado, não pergunta |
+| **Atualizar sozinho** | ligado, desligado | desligado | instala sem perguntar as versões novas de temas, visuais do Mundo e mascotes |
 
 ## Manutenção
 

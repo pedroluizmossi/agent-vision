@@ -267,7 +267,8 @@ Ele troca o ícone da linha de estado por um gesto; o texto, o tempo e os botõe
 - **Mascotes menores:** um por subagente da CLI trabalhando, até três.
 
 O companheiro usa o mesmo visual do [Mundo](ao-vivo.md#mundo): em **Pixel art**, ele também aparece em pixel art. A opção é **Visual do
-Mundo e do companheiro**, em Configurações → Trabalho → Monitoramento.
+Mundo e do companheiro**, em Configurações → Trabalho → Monitoramento. Um mascote da [Loja](loja.md) tem o próprio desenho em qualquer
+visual e entra nas mesmas listas. Se ele não traz um dos gestos, trabalha ou descansa no lugar dele.
 
 **Reduzir animações** (Configurações → Aparência) deixa o companheiro parado, só com a troca de gesto.
 

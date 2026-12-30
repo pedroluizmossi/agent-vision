@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { LinksToStore } from "@/components/settings/custom";
 import { SettingRows } from "@/components/settings/SettingRow";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 
@@ -21,7 +22,7 @@ export function PreferencesStep() {
       {BLOCKS.map((block) => (
         <section key={block.id} aria-labelledby={`setup-preferences-${block.id}`} className="flex flex-col gap-2">
           <h4 id={`setup-preferences-${block.id}`} className="text-sm font-medium">{t(`settings.block.${block.id}`)}</h4>
-          <SettingRows ids={block.ids} settings={settings} update={update} />
+          <LinksToStore value={false}><SettingRows ids={block.ids} settings={settings} update={update} /></LinksToStore>
         </section>
       ))}
       <p className="text-muted-fg text-xs">{t("setup.preferences.more")}</p>

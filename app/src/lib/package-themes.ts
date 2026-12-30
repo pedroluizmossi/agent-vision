@@ -67,3 +67,38 @@ export function saveBootTheme(theme: PackageTheme | null) {
   if (theme) localStorage.setItem(BOOT_THEME, JSON.stringify(theme));
   else localStorage.removeItem(BOOT_THEME);
 }
+
+/** `oklch(0.968 0.009 240)` do que o navegador calculou, com a precisão dos temas da loja. */
+export function roundedColor(computed: string): string {
+  const numbers = /^oklch\((\S+) (\S+) ([^\s)/]+)/.exec(computed)?.slice(1) ?? [];
+  // `none` é o canal que não muda a cor: o matiz de um cinza.
+  const [l = 0, c = 0, h = 0] = numbers.map((value) => (value === "none" ? 0 : Number(value)));
+  const cut = (value: number, digits: number) => String(Number(value.toFixed(digits)));
+  return `oklch(${cut(l, 3)} ${cut(c, 3)} ${cut(h, 1)})`;
+}
+
+/** As cores do app agora, com a cor de destaque escolhida, no formato do `theme.json` da loja. */
+export function currentColors(): ThemeColors {
+  const probe = document.body.appendChild(document.createElement("span"));
+  const read = (variable: string, scheme: "light" | "dark") => {
+    probe.style.colorScheme = scheme;
+    probe.style.color = `oklch(from var(${variable}) l c h)`;
+    return roundedColor(getComputedStyle(probe).color);
+  };
+  const used: Record<string, string> = { ...THEME_VARS, primary: "--ui-primary", "primary-foreground": "--ui-primary-foreground", ring: "--ui-ring" };
+  try {
+    return Object.fromEntries(Object.entries(used).map(([name, variable]) => [name, [read(variable, "light"), read(variable, "dark")]]));
+  } finally {
+    probe.remove();
+  }
+}
+
+/** Baixa as cores de agora como um tema: é o arquivo que um pacote da loja pede. */
+export function exportTheme() {
+  const lines = Object.entries(currentColors()).map(([name, [light, dark]]) => `    "${name}": ["${light}", "${dark}"]`);
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([`{\n  "colors": {\n${lines.join(",\n")}\n  }\n}\n`], { type: "application/json" }));
+  link.download = "theme.json";
+  link.click();
+  URL.revokeObjectURL(link.href);
+}

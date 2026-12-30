@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, ApiError, type InstalledPackage, type PackageItem, type StorePackage, type StoreView } from "@/api";
 import { THEME_VARS } from "@/lib/package-themes";
 import { createAppRouter } from "@/router";
-import { resetSettingsTest, saved, setupDaemon } from "@/test/settings-app";
+import { check, openTab, resetSettingsTest, run, saved, setupDaemon } from "@/test/settings-app";
 
 const both = (pt: string, en = pt) => ({ pt, en });
 const colors = Object.fromEntries(Object.keys(THEME_VARS).map((key) => [key, ["oklch(0.9 0.01 240)", "oklch(0.2 0.02 250)"]])) as Record<string, [string, string]>;
@@ -188,6 +188,26 @@ test("a atualização automática instala cada versão uma vez, mesmo quando fal
   await waitFor(() => expect(api.store).toHaveBeenCalledWith(true));
   await card("Neve");
   expect(api.installPackage).toHaveBeenCalledTimes(1);
+});
+
+test("as opções da loja ficam em Extensões, e o tema leva da escolha até ela", async () => {
+  here = [asInstalled(snow)];
+  const router = open("/usage");
+  await screen.findAllByRole("link", { name: "Loja" });
+  await run({ ref: "Configurações", action: "press" });
+  await screen.findByRole("dialog", { name: "Configurações" });
+  openTab("Extensões");
+  fireEvent.click(await screen.findByRole("button", { name: "Loja" }));
+  await check("Procurar versões novas", false);
+  await check("Atualizar sozinho", true);
+  expect(saved()).toMatchObject({ storeCheck: false, storeAutoUpdate: true });
+
+  openTab("Aparência");
+  fireEvent.click(await screen.findByRole("radio", { name: "Neve" }));
+  await waitFor(() => expect(preset()).toBe("pkg:snow-theme/snow"));
+  fireEvent.click(screen.getByRole("link", { name: "Mais temas na loja" }));
+  await waitFor(() => expect(router.state.location).toMatchObject({ pathname: "/store", search: { type: "theme" } }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Configurações" })).toBeNull());
 });
 
 test("sem nada instalado, o app não consulta a loja por conta própria", async () => {

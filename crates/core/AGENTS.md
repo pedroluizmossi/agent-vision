@@ -176,8 +176,10 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 - `update.rs` (ADR 0062) + `update.rs` do daemon, da CLI (`av update`) e do `app/src-tauri`: a versão nova. **O manifesto não é confiável: quem decide
   é a assinatura**, que cobre o arquivo, o nome e a versão. Nada é instalado sem pedido, e a chave privada só existe no job final do release.
 - `images.rs`: o tipo de uma imagem pelos bytes, para todo chamador. **SVG só com `Svg::Accept`, e só para o que
-  nasce na máquina** (ferramentas, anexos, arquivos da tarefa, sessões locais); imagem de fora, anexo de work item e
-  avatar usam `Svg::Refuse`.
+  nasce na máquina** (ferramentas, anexos, arquivos da tarefa, sessões locais) e para os pacotes da loja, que são assinados; imagem de
+  fora, anexo de work item e avatar usam `Svg::Refuse`.
+- `packages/` (ADR 0099) + `packages/` do daemon: a loja. O core confere o catálogo assinado e o que cada item diz; busca, disco e rotas são
+  do daemon. **Só vale o que a assinatura cobre**, o tipo do item decide o que ele pode fazer, e a pasta instalada é o registro (sem tabela).
 - `continuous.rs` + `manager/work/continuous.rs` (ADR 0045): o trabalho contínuo por projeto. A regra que decide
   se o daemon inicia uma tarefa planejada sozinho é pura e fica no core. **Só o que a política autorizou, e nada
   retroativo**: o que já existia quando ela foi ligada nunca dispara, e uma versão da demanda que já abriu

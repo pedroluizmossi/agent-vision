@@ -3,6 +3,10 @@
 Como criar um visual novo para o [Mundo](../guias/app/ao-vivo.md#mundo), do Ao vivo. Um pacote é uma pasta com artes e um
 `skin.json`, sem código. O app acha a pasta sozinho e a oferece nas opções.
 
+Para publicar sem esperar uma versão do app, ponha o pacote na [Loja](../guias/app/loja.md): o `skin.json` é o mesmo, com as regras do
+[formato da loja](https://github.com/pedroluizmossi/agent-vision-store/blob/main/docs/formato.md). Um mascote da loja é um arquivo só dele, com
+uma folha de gestos, e não precisa dos passos de [Criar um mascote](#criar-um-mascote).
+
 ## Quem cuida de quê
 
 | Parte | O que decide | Onde fica |

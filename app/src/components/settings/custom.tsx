@@ -4,10 +4,10 @@ import { Match } from "./SettingTools";
 import { UpdateChannel } from "./UpdateChannel";
 import { UpdateNow } from "./UpdateNow";
 import { DetailOptions } from "../DetailOptions";
-import { use, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, use, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
-import { BellIcon, CheckIcon, StoreIcon } from "lucide-react";
+import { BellIcon, CheckIcon, DownloadIcon, StoreIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { DialogClose } from "@ui-sdk/react/dialog";
@@ -27,6 +27,7 @@ import { DndButton } from "@/components/DndButton";
 import { useAgents, usePresets } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import { PackageArtContext } from "@/lib/package-art";
+import { exportTheme } from "@/lib/package-themes";
 import { isPackageItem } from "@/lib/package-id";
 import { localized } from "@/lib/packages";
 import { validateRootSearch, type StoreType } from "@/router-search";
@@ -163,7 +164,10 @@ function Preset({ settings, update, label }: CustomProps) {
           </div>
         )}
       </RadioGroup>
-      <StoreLink type="theme" label={t("store.moreThemes")} />
+      {use(LinksToStore) && <div className="mt-1 flex flex-wrap items-center gap-2">
+        <StoreLink type="theme" label={t("store.moreThemes")} />
+        <Button className="text-xs" title={t("store.exportThemeHint")} onClick={exportTheme}><DownloadIcon aria-hidden className="size-3.5" /> {t("store.exportTheme")}</Button>
+      </div>}
     </Field>
   );
 }
@@ -180,9 +184,12 @@ const PresetCard = ({ preset, name }: { preset: string; name: string }) => (
   </label>
 );
 
+/** Se o tema mostra o caminho da loja. A configuração inicial desliga: sair dela no meio perderia os passos seguintes. */
+export const LinksToStore = createContext(true);
+
 /** Fecha as Configurações e abre a loja no tipo pedido. */
 const StoreLink = ({ type, label }: { type: StoreType; label: string }) => (
-  <DialogClose className="mt-1 w-fit text-xs no-underline" render={<Link to="/store" search={(s) => ({ ...validateRootSearch(s), type })} />}>
+  <DialogClose className="w-fit text-xs no-underline" render={<Link to="/store" search={(s) => ({ ...validateRootSearch(s), type })} />}>
     <StoreIcon aria-hidden className="size-3.5" /> {label}
   </DialogClose>
 );

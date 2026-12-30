@@ -27,6 +27,7 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Abrir vínculos | - | Ir para | - | sim | `go.links` |
 | Abrir agendamentos | - | Ir para | - | sim | `go.schedules` |
 | Abrir workflows | - | Ir para | - | sim | `go.workflows` |
+| Abrir a loja | - | Ir para | - | sim | `go.store` |
 | Ir para as sessões | `G` depois `S` | Ir para | - | sim | `go.sessions` |
 | Começar um chat na tela principal, no projeto que você está vendo | `C` ou `Ctrl+Shift+O` | Ir para | - | sim | `go.newChat` |
 | Abrir a conversa do projeto | - | Ir para | - | sim | `go.projectConversation` |

@@ -135,3 +135,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0093](0093-avisos-no-meio-do-turno.md) | Avisos, achados e resultados entram no turno de quem delegou | 2026-12-30 |
 | [0094](0094-pai-e-irmas-no-meio-do-turno.md) | Quem delega muda o rumo no meio do turno, e as irmãs se avisam | 2026-12-30 |
 | [0098](0098-kit-de-interface-dos-plugins.md) | O app entrega o kit de interface às telas de plugin | 2026-12-30 |
+| [0099](0099-loja-com-catalogo-assinado.md) | A loja é um catálogo assinado, e o que o pacote faz decide o que ela pergunta | 2026-12-30 |

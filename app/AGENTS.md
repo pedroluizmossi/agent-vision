@@ -36,6 +36,9 @@ Interface web/desktop em React + Vite + TanStack Query/Router + `@ui-sdk/react` 
   entra nos dois. Subtarefa e subagente ficam embaixo de quem os abriu. Os cartões do canvas são os do Fluxo (`CommsFlow.tsx`).
 - Mundo (`live-wall/world/`, regras em `lib/live-world.ts`): o palco só sabe de terrenos, lugares e estados; a cara é do pacote em
   `src/skins/<nome>/`, que é só dado. **Nada compara o nome de um pacote.** Como criar um: `docs/contribuir/pacotes-visuais.md`.
+- Loja (`components/store/`, regras em `lib/packages.ts`, ADR 0099): tema, visual e mascote de um pacote têm o id `pkg:<pacote>/<item>`
+  (`lib/package-id.ts`) e valem nas mesmas preferências dos do app. **O shell é quem diz as preferências em vigor** (`usePackageLook`): com a
+  prévia por cima, e com o padrão no lugar do que não está instalado. Quem desenha pede a arte por `lib/package-art.ts`, nunca por `skinOf`.
 - Tela de conversa (ADR 0072): `TaskView` serve a tarefa e o chat, e recurso novo entra nela; `ChatView` é a versão estreita do
   painel de baixo, da Ajuda e da conversa do projeto. Link para uma conversa sai de `conversationRoute` (`lib/chats.ts`), nunca
   de um `/tasks/` fixo. Lista ou número novo que junta tarefas segue `countChats` e pede `WITH_CHATS`. A sessão

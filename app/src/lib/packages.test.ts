@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { InstalledPackage, PackageItem, StorePackage } from "@/api";
 import { moodOn } from "./package-art";
 import { isPackageItem, packageOf } from "./package-id";
-import { themeCss, THEME_VARS, themeVars, type ThemeColors } from "./package-themes";
+import { roundedColor, themeCss, THEME_VARS, themeVars, type ThemeColors } from "./package-themes";
 import { loadArt, packagesInUse, packageViews, patchFor, patchWithout } from "./packages";
 import { buildMascot, SKIN_SPECS } from "./skins";
 import { DEFAULT_SETTINGS, parseUserSettings } from "./user-settings";
@@ -82,4 +82,10 @@ test("um mascote da loja sem um gesto trabalha ou descansa no lugar dele", () =>
   const mascot = "pkg:duo/axo";
   const look = { mascot, sheet: buildMascot(mascot, { art: "a.png", size: [1, 1], moods: ["resting", "working"] }, "blob:1"), pending: false } as const;
   expect(["thinking", "asking", "failed", "stalled", "working"].map((mood) => moodOn(look, mood as never))).toEqual(["working", "working", "resting", "resting", "working"]);
+});
+
+test("uma cor exportada sai com a precisão e o formato que a loja aceita", () => {
+  expect(roundedColor("oklch(0.96849 0.00912 240.04)")).toBe("oklch(0.968 0.009 240)");
+  expect(roundedColor("oklch(1 0 none)")).toBe("oklch(1 0 0)");
+  expect(roundedColor("oklch(0.5 0.1 20 / 0.6)")).toBe("oklch(0.5 0.1 20)");
 });

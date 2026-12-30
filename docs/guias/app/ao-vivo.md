@@ -71,8 +71,9 @@ Cada equipe ou sessão do terminal tem um terreno, com uma placa que diz o nome 
 - Arraste um terreno para mudá-lo de lugar. A posição fica em `av.live.world`, e **Arrumar** devolve todos.
 - A ilha cresce com a equipe, até 12 mascotes. Passando disso, a placa mostra quantos ficaram de fora, e a Lista mostra todos. Quem
   espera por você ou tem um problema aparece antes dos outros; quem já acabou é o primeiro a sair.
-- O controle no canto troca o visual, entre **Ilha** e **Pixel art**; é a mesma opção de Configurações → Trabalho → Monitoramento.
-  No modo escuro, é noite. Para criar outro visual, veja [Pacotes visuais](../../contribuir/pacotes-visuais.md).
+- O controle no canto troca o visual, entre **Ilha**, **Pixel art** e os que você instalou pela [Loja](loja.md); é a mesma opção de
+  Configurações → Trabalho → Monitoramento. No modo escuro, é noite. Para criar outro visual, veja
+  [Pacotes visuais](../../contribuir/pacotes-visuais.md).
 
 ## Equipes
 
