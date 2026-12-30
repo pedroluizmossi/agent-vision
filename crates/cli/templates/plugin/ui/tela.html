@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>{{name}}</title>
+<!-- Pede ao app o kit de interface: os componentes `ui-*` do ui-sdk, o tema e a ponte `av`. A tela roda sem rede: script e estilo ficam aqui. -->
+<meta name="agent-vision-ui" content="1" />
+<style>
+  main { display: flex; flex-direction: column; gap: 16px; height: 100%; padding: 16px; overflow: auto; }
+  h1, h2 { margin: 0; font-size: 1rem; }
+  h2 { margin-bottom: 8px; font-size: 0.875rem; }
+  .linha { display: flex; align-items: end; gap: 8px; }
+  .linha ui-field { flex: 1; }
+  dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; margin: 0; }
+  dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .vazio { color: var(--ui-muted-foreground); }
+</style>
+</head>
+<body>
+<main>
+  <h1>{{name}}</h1>
+  <div class="linha">
+    <ui-field>
+      <ui-field-label>Texto</ui-field-label>
+      <ui-input id="texto"><input placeholder="Escreva algo" /></ui-input>
+    </ui-field>
+    <ui-button id="eco"><button data-variant="solid">Repetir</button></ui-button>
+    <ui-button id="limpar"><button>Limpar</button></ui-button>
+  </div>
+  <section aria-labelledby="titulo-tarefas">
+    <h2 id="titulo-tarefas">Tarefas</h2>
+    <dl id="tarefas"></dl>
+    <p class="vazio" id="vazio">Carregando…</p>
+  </section>
+  <div><ui-button id="atualizar"><button>Atualizar</button></ui-button></div>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const campo = $("texto").querySelector("input");
+
+  // `av.call` chama uma ferramenta deste plugin. O `waitUntil` segura o botão até a resposta.
+  $("eco").addEventListener("action", (event) => {
+    event.detail.waitUntil(
+      av.call("eco", { texto: campo.value }).then((resposta) => av.toast(String(resposta) || "Nada escrito"), falhou),
+    );
+  });
+
+  $("limpar").addEventListener("action", async () => {
+    if (campo.value && (await av.confirm({ title: "Limpar o texto?", action: "Limpar" }))) $("texto").value = "";
+  });
+
+  async function atualizar() {
+    try {
+      const contagem = Object.entries(await av.call("contar_tarefas")).filter(([, total]) => typeof total === "number");
+      $("tarefas").replaceChildren(...contagem.flatMap(([estado, total]) => [
+        Object.assign(document.createElement("dt"), { textContent: estado }),
+        Object.assign(document.createElement("dd"), { textContent: total }),
+      ]));
+      $("vazio").textContent = contagem.length ? "" : "Nenhuma tarefa ainda.";
+    } catch (erro) {
+      $("vazio").textContent = "";
+      falhou(erro);
+    }
+  }
+  $("atualizar").addEventListener("action", (event) => event.detail.waitUntil(atualizar()));
+
+  const falhou = (erro) => av.toast(erro.message, { error: true });
+  av.ready.then(atualizar);
+</script>
+</body>
+</html>

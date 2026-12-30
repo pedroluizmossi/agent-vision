@@ -13,6 +13,10 @@ import threading
 
 from av_plugin_sdk import Plugin, PluginError, run, text, tool, tool_error
 
+# {{#screen}}
+SCREEN_URI = "ui://{{id}}/tela.html"
+
+# {{/screen}}
 # {{#work_items}}
 # Os estados por onde um item passa.
 STATES = [{"id": "todo", "label": "A fazer"}, {"id": "doing", "label": "Fazendo"}, {"id": "done", "label": "Feito"}]
@@ -69,6 +73,16 @@ class MeuPlugin(Plugin):
             return text(json.dumps(reply["body"], ensure_ascii=False))
         return tool_error("ferramenta desconhecida: %s" % name)
     # {{/tools}}
+    # {{#screen}}
+
+    def extension(self, ctx, method, params):
+        """A tela declarada em ``actions``: um bloco só, que ocupa o painel inteiro, e o HTML dele."""
+        if method == "ui/render" and params.get("id") == "tela":
+            return {"blocks": [{"type": "mcp_app", "uri": SCREEN_URI, "title": "{{label}}", "full_bleed": True}]}
+        if method == "resources/read" and params.get("uri") == SCREEN_URI:
+            return {"contents": [{"uri": SCREEN_URI, "mimeType": "text/html;profile=mcp-app", "file": "ui/tela.html"}]}
+        return NotImplemented
+    # {{/screen}}
     # {{#work_items}}
 
     def _find(self, item_id):

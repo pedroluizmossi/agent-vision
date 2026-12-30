@@ -2,115 +2,23 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8" />
+<!-- Os componentes `ui-*`, o tema e a ponte `av` vêm do app (docs/guias/escrever-um-plugin.md). -->
+<meta name="agent-vision-ui" content="1" />
 <title>Navegador</title>
 <style>
-  * { box-sizing: border-box; }
-  html, body {
-    margin: 0;
-    padding: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    background: var(--ui-background, #111111);
-    color: var(--ui-foreground, #f1f5f9);
-    font-family: system-ui, -apple-system, sans-serif;
-    font-size: 13px;
-  }
-  .shell {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    height: 100%;
-    min-height: 0;
-  }
-  .tabs {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 6px 8px 0;
-    background: var(--ui-muted, #1a1a1a);
-    border-bottom: 1px solid var(--ui-border, #2e2e2e);
-    overflow-x: auto;
-    flex-shrink: 0;
-  }
-  .tab {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    max-width: 190px;
-    padding: 5px 8px;
-    border-radius: var(--ui-radius, 6px) var(--ui-radius, 6px) 0 0;
-    border: 1px solid transparent;
-    border-bottom: 0;
-    background: transparent;
-    color: var(--ui-muted-foreground, #94a3b8);
-    cursor: pointer;
-    font: inherit;
-    font-size: 12px;
-  }
-  .tab.active {
-    background: var(--ui-background, #111111);
-    border-color: var(--ui-border, #2e2e2e);
-    color: var(--ui-foreground, #f1f5f9);
-    font-weight: 500;
-  }
-  .tab-title {
-    border: 0;
-    padding: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .tab-close {
-    border: 0;
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-    padding: 0 2px;
-    opacity: 0.7;
-    font-size: 13px;
-    line-height: 1;
-  }
-  .tab-close:hover { opacity: 1; }
-  .bar {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 8px;
-    border-bottom: 1px solid var(--ui-border, #2e2e2e);
-    background: var(--ui-background, #111111);
-    flex-shrink: 0;
-  }
-  .btn {
-    appearance: none;
-    border: 1px solid var(--ui-border, #2e2e2e);
-    background: var(--ui-muted, #1a1a1a);
-    color: var(--ui-foreground, #f1f5f9);
-    border-radius: var(--ui-radius, 6px);
-    padding: 4px 8px;
-    font: inherit;
-    font-size: 12px;
-    cursor: pointer;
-    line-height: 1.2;
-  }
-  .btn:hover { filter: brightness(1.12); }
-  .url-input {
-    flex: 1;
-    min-width: 0;
-    border: 1px solid var(--ui-border, #2e2e2e);
-    background: var(--ui-muted, #1a1a1a);
-    color: var(--ui-foreground, #f1f5f9);
-    border-radius: var(--ui-radius, 6px);
-    padding: 5px 10px;
-    font: inherit;
-    font-size: 12px;
-    outline: none;
-  }
-  .url-input:focus { border-color: var(--ui-primary, #2563eb); }
+  .shell { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; }
+  .tabs { display: flex; align-items: center; gap: 4px; padding: 4px 8px 0; flex-shrink: 0; overflow: auto hidden; background: var(--ui-muted); }
+  .tabs ui-tabs { min-width: 0; }
+  .tabs [data-slot="tabs-list"] { border: 0; }
+  .tab { display: flex; align-items: center; }
+  .tab [data-slot="tabs-tab"] { display: block; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .icon { width: 28px; height: 28px; min-height: 0; padding: 0; display: inline-grid; place-items: center; flex-shrink: 0; border-color: transparent; background: transparent; }
+  .icon:hover { background: color-mix(in oklab, var(--ui-foreground) 10%, transparent); }
+  .tab .icon { width: 20px; height: 20px; }
+  .icon svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; }
+  .bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--ui-border); flex-shrink: 0; }
+  .bar ui-input { flex: 1; min-width: 0; }
+  .bar input { width: 100%; }
   .viewport-wrap {
     flex: 1;
     min-height: 0;
@@ -132,20 +40,20 @@
     cursor: pointer;
   }
   .empty {
-    color: var(--ui-muted-foreground, #94a3b8);
+    color: var(--ui-muted-foreground);
     text-align: center;
     padding: 24px;
     max-width: 380px;
     line-height: 1.5;
   }
   .status {
-    font-size: 11px;
-    color: var(--ui-muted-foreground, #94a3b8);
-    padding: 4px 10px;
-    border-top: 1px solid var(--ui-border, #2e2e2e);
     display: flex;
     justify-content: space-between;
     gap: 8px;
+    padding: 4px 10px;
+    border-top: 1px solid var(--ui-border);
+    color: var(--ui-muted-foreground);
+    font-size: 11px;
     flex-shrink: 0;
   }
   /* Modo inline compacto (estilo cartão do Claude Desktop) */
@@ -159,8 +67,8 @@
     justify-content: space-between;
     gap: 10px;
     padding: 10px 12px;
-    border-top: 1px solid var(--ui-border, #2e2e2e);
-    background: var(--ui-muted, #1a1a1a);
+    border-top: 1px solid var(--ui-border);
+    background: var(--ui-muted);
     flex-shrink: 0;
   }
   .shell.inline .inline-footer { display: flex; }
@@ -174,7 +82,7 @@
   }
   .inline-host {
     font-size: 12px;
-    color: var(--ui-muted-foreground, #94a3b8);
+    color: var(--ui-muted-foreground);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -183,13 +91,16 @@
 </head>
 <body>
 <div class="shell" id="shell">
-  <div class="tabs" id="tabs"></div>
+  <div class="tabs">
+    <ui-tabs id="tabs" activation="manual"><ui-tabs-list id="tab-list" aria-label="Abas"></ui-tabs-list></ui-tabs>
+    <ui-button id="new-tab"><button class="icon" aria-label="Nova aba" title="Nova aba"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></ui-button>
+  </div>
   <div class="bar">
-    <button class="btn" id="back-btn" aria-label="Voltar" title="Voltar">←</button>
-    <button class="btn" id="fwd-btn" aria-label="Avançar" title="Avançar">→</button>
-    <button class="btn" id="reload-btn" aria-label="Recarregar" title="Recarregar">↻</button>
-    <input class="url-input" id="url-input" aria-label="Endereço" placeholder="https://..." />
-    <button class="btn" id="send-chat-btn" title="Enviar referência ao chat">Enviar ao chat</button>
+    <ui-button id="back-btn"><button class="icon" aria-label="Voltar" title="Voltar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button></ui-button>
+    <ui-button id="fwd-btn"><button class="icon" aria-label="Avançar" title="Avançar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></ui-button>
+    <ui-button id="reload-btn"><button class="icon" aria-label="Recarregar" title="Recarregar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7"/></svg></button></ui-button>
+    <ui-input><input id="url-input" aria-label="Endereço" placeholder="https://..." /></ui-input>
+    <ui-button id="send-chat-btn"><button title="Enviar referência ao chat">Enviar ao chat</button></ui-button>
   </div>
   <div class="viewport-wrap" id="viewport-wrap" tabindex="0">
     <img class="viewport-img" id="viewport-img" alt="Navegador" style="display:none" draggable="false" />
@@ -209,29 +120,9 @@
 
 <script>
 (() => {
-  let rpcId = 1;
-  const pending = new Map();
-  function rpcRequest(method, params = {}) {
-    const id = rpcId++;
-    return new Promise((resolve, reject) => {
-      pending.set(id, { resolve, reject });
-      window.parent.postMessage({ jsonrpc: "2.0", id, method, params }, "*");
-    });
-  }
-  function rpcNotify(method, params = {}) {
-    window.parent.postMessage({ jsonrpc: "2.0", method, params }, "*");
-  }
-  async function callTool(name, args = {}) {
-    const res = await rpcRequest("tools/call", { name, arguments: args });
-    if (res && res.isError) throw new Error(res.content?.[0]?.text || "Erro no navegador");
-    // O estado, com a imagem, vem só aqui: em texto também, ele dobraria de tamanho.
-    if (res?.structuredContent) return res.structuredContent;
-    const raw = res?.content?.[0]?.text;
-    return raw ? JSON.parse(raw) : res;
-  }
-
   const shell = document.getElementById("shell");
   const tabsEl = document.getElementById("tabs");
+  const tabList = document.getElementById("tab-list");
   const urlInput = document.getElementById("url-input");
   const img = document.getElementById("viewport-img");
   const empty = document.getElementById("empty");
@@ -242,7 +133,8 @@
   const inlineHost = document.getElementById("inline-host");
 
   let state = { tabs: [], active_tab: null, url: "", title: "", width: 1280, height: 800 };
-  let isInline = false;
+  // Até o app dizer o modo: um cartão não pode redimensionar a página que está aberta.
+  let isInline = true;
   let streamGen = 0;
   let lastSeq = 0;
   let busy = false;
@@ -263,7 +155,7 @@
     lastSize = key;
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
-      void callTool("app_resize", { width: w, height: h })
+      void av.call("app_resize", { width: w, height: h })
         .then(() => { lastSeq = 0; })
         .catch(() => {});
     }, 150);
@@ -292,34 +184,28 @@
   }
 
   function renderTabs() {
-    tabsEl.replaceChildren();
-    for (const tab of state.tabs || []) {
+    tabList.replaceChildren(...(state.tabs || []).map((tab) => {
       const box = document.createElement("div");
-      box.className = "tab" + (tab.id === state.active_tab ? " active" : "");
-      const title = document.createElement("button");
-      title.type = "button";
-      title.className = "tab-title";
-      title.setAttribute("aria-pressed", String(tab.id === state.active_tab));
-      title.textContent = tab.title || tab.url || "Nova aba";
-      title.addEventListener("click", () => act(() => callTool("app_tab_select", { id: tab.id }), true));
-      const close = document.createElement("button");
-      close.type = "button";
-      close.className = "tab-close";
-      close.textContent = "×";
-      close.setAttribute("aria-label", "Fechar " + title.textContent);
-      close.addEventListener("click", () => act(() => callTool("app_tab_close", { id: tab.id }), true));
-      box.append(title, close);
-      tabsEl.appendChild(box);
-    }
-    const add = document.createElement("button");
-    add.type = "button";
-    add.className = "btn";
-    add.textContent = "+";
-    add.setAttribute("aria-label", "Nova aba");
-    add.style.marginBottom = "4px";
-    add.addEventListener("click", () => act(() => callTool("app_tab_new"), true));
-    tabsEl.appendChild(add);
+      box.className = "tab";
+      box.innerHTML = `<ui-tabs-tab><button type="button"></button></ui-tabs-tab>
+        <ui-button><button class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></ui-button>`;
+      const name = tab.title || tab.url || "Nova aba";
+      const [title, close] = box.querySelectorAll("button");
+      box.querySelector("ui-tabs-tab").setAttribute("value", tab.id);
+      title.textContent = title.title = name;
+      close.setAttribute("aria-label", "Fechar " + name);
+      box.querySelector("ui-button").addEventListener("action", () => act(() => av.call("app_tab_close", { id: tab.id }), true));
+      return box;
+    }));
+    tabsEl.value = state.active_tab;
   }
+  tabsEl.addEventListener("valuechange", (e) => {
+    // Quem troca é o plugin: a aba acende quando o estado dele volta.
+    e.preventDefault();
+    const { value } = e.detail;
+    if (value && value !== state.active_tab) void act(() => av.call("app_tab_select", { id: value }), true);
+  });
+  document.getElementById("new-tab").addEventListener("action", () => act(() => av.call("app_tab_new"), true));
 
   let shownTabs = "";
   function applyState(next) {
@@ -358,7 +244,7 @@
     if (busy && !force) return;
     busy = true;
     try {
-      applyState(await callTool("app_state", { capture: true }));
+      applyState(await av.call("app_state", { capture: true }));
     } catch (e) {
       statusText.textContent = e.message;
     } finally {
@@ -370,7 +256,7 @@
   async function showCard(page) {
     let frame;
     try {
-      const now = await callTool("app_state", { capture: true, ...(page?.id && { id: page.id }) });
+      const now = await av.call("app_state", { capture: true, ...(page?.id && { id: page.id }) });
       if (page && now.url === page.url) frame = now.frame_jpeg;
     } catch {}
     shell.classList.toggle("no-image", !frame);
@@ -379,7 +265,7 @@
       img.style.display = "block";
       empty.style.display = "none";
     }
-    rpcNotify("ui/notifications/size-changed", { height: frame ? 380 : 56 });
+    av.height(frame ? 380 : 56);
   }
 
   function startPolling() {
@@ -393,7 +279,7 @@
           continue;
         }
         try {
-          const next = await callTool("app_state", { capture: true, stream: true, since: lastSeq });
+          const next = await av.call("app_state", { capture: true, stream: true, since: lastSeq });
           if (gen !== streamGen) break;
           applyState(next);
           if (!next?.running) await sleep(600);
@@ -420,7 +306,7 @@
     if (isInline) return;
     wrap.focus();
     const at = mapCoords(e);
-    if (at) void act(() => callTool("app_click", at));
+    if (at) void act(() => av.call("app_click", at));
   });
 
   // A roda dispara dezenas de eventos por segundo: um pedido por vez, com a soma do que chegou no meio.
@@ -439,7 +325,7 @@
         while (wheel) {
           const next = wheel;
           wheel = null;
-          await callTool("app_wheel", next);
+          await av.call("app_wheel", next);
         }
       } finally {
         wheeling = false;
@@ -454,7 +340,7 @@
     if (isInline || e.ctrlKey || e.metaKey || e.altKey || (e.key === "Tab" && e.shiftKey)) return;
     if (["Shift", "Control", "Alt", "Meta", "CapsLock", "Dead", "Process", "Unidentified"].includes(e.key) || /^F\d+$/.test(e.key)) return;
     e.preventDefault();
-    typing = typing.then(() => act(() => callTool("app_key", { key: e.key })));
+    typing = typing.then(() => act(() => av.call("app_key", { key: e.key })));
   });
 
   urlInput.addEventListener("keydown", (e) => {
@@ -462,62 +348,32 @@
     if (e.key !== "Enter" || !url) return;
     statusText.textContent = "Abrindo " + url + "…";
     urlInput.blur();
-    void act(() => callTool("app_navigate", { url }), true);
+    void act(() => av.call("app_navigate", { url }), true);
   });
 
   for (const [id, action] of [["back-btn", "back"], ["fwd-btn", "forward"], ["reload-btn", "reload"]]) {
-    document.getElementById(id).addEventListener("click", () => act(() => callTool("app_navigate", { action }), true));
+    document.getElementById(id).addEventListener("action", () => act(() => av.call("app_navigate", { action }), true));
   }
-  document.getElementById("send-chat-btn").addEventListener("click", () => {
+  document.getElementById("send-chat-btn").addEventListener("action", () => {
     if (!state.url) return;
-    void rpcRequest("ui/message", {
-      text: `Veja a página aberta no navegador: "${state.title || state.url}" (${state.url}). Use browser__read_page ou browser__screenshot para inspecioná-la.`,
-    });
+    void av.message(`Veja a página aberta no navegador: "${state.title || state.url}" (${state.url}). Use browser__read_page ou browser__screenshot para inspecioná-la.`);
   });
 
-  window.addEventListener("message", (event) => {
-    const msg = event.data;
-    if (event.source !== window.parent || !msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") return;
-    if (typeof msg.id === "number" && pending.has(msg.id)) {
-      const { resolve, reject } = pending.get(msg.id);
-      pending.delete(msg.id);
-      if (msg.error) reject(new Error(msg.error.message || "Erro RPC"));
-      else resolve(msg.result);
-      return;
-    }
-    if (msg.method === "ui/notifications/host-context-changed") {
-      if (msg.params?.displayMode) {
-        isInline = msg.params.displayMode === "inline";
-        shell.classList.toggle("inline", isInline);
-        startPolling();
-      }
-    } else if (msg.method === "ui/notifications/tool-result") {
-      // O cartão da conversa diz que página o agent abriu, mesmo com o navegador já noutra ou fechado.
-      let page;
-      try { page = JSON.parse(msg.params.content[0].text).meta; } catch {}
-      if (page) showPage(page.title, page.url);
-      if (isInline) void showCard(page);
-      else void refresh(true);
-    }
+  av.on("context", ({ displayMode }) => {
+    isInline = displayMode === "inline";
+    shell.classList.toggle("inline", isInline);
+    startPolling();
   });
-
-  async function boot() {
-    try {
-      const init = await rpcRequest("ui/initialize", {
-        protocolVersion: "2025-11-21",
-        appInfo: { name: "agent-vision-browser", version: "0.1.0" },
-        appCapabilities: {},
-      });
-      isInline = init?.hostContext?.displayMode === "inline";
-      shell.classList.toggle("inline", isInline);
-      rpcNotify("ui/notifications/initialized", {});
-      if (!isInline) syncViewportSize();
-      startPolling();
-    } catch (e) {
-      statusText.textContent = "Falha ao inicializar: " + e.message;
-    }
-  }
-  void boot();
+  // O cartão da conversa diz que página o agent abriu, mesmo com o navegador já noutra ou fechado.
+  av.on("result", (result) => {
+    const page = result?.meta;
+    if (page) showPage(page.title, page.url);
+    if (isInline) void showCard(page);
+    else void refresh(true);
+  });
+  av.ready.catch((e) => {
+    statusText.textContent = "Falha ao inicializar: " + e.message;
+  });
 })();
 </script>
 </body>

@@ -165,6 +165,30 @@ rede (`connect-src 'none'`), cookies nem `localStorage` de verdade, só um em me
 | `ui/notifications/agent-vision/item` | app → host | `{id}`: o item que o painel mostra agora, o mesmo `meta.id` dos resultados. Com ele, a [linha da conversa](../guias/app/tarefa.md#interfaces-de-ferramentas) sabe se o item já está à vista. Sem ele, ela sempre oferece **Ver**. |
 | `ui/resource-teardown` | host → app | A interface vai sair da tela. Grave o que falta e responda: o host espera até 1 segundo. |
 
+#### Kit de interface
+
+Com `<meta name="agent-vision-ui" content="1">` no HTML, o app põe na página, antes dos scripts dela, os componentes do ui-sdk como
+tags, o estilo padrão deles e o objeto `av`. O kit faz a apresentação (`ui/initialize`) e responde à despedida: uma interface que já
+fala o protocolo por conta própria não deve pedi-lo. O número é a versão do contrato. O app mostra um aviso se não tem a pedida.
+
+| Em `av` | O que faz |
+| --- | --- |
+| `call(nome, args)` | Chama uma ferramenta da própria fonte. Devolve `structuredContent`, ou o texto lido como JSON, ou o texto. Um `isError` rejeita a promessa com a mensagem. |
+| `on(nome, função)` | Escuta `context` (tema, idioma, modo, `projectId` e `panel`; chama já com o de agora), `result` e `input` (a chamada de um agent, já lida; a última que chegou antes não se perde) ou `close` (o app espera a promessa por até 1 segundo). Devolve a função que para de escutar. |
+| `context`, `ready` | O contexto de agora, e a promessa que resolve quando ele chega. |
+| `toast(texto, { error, description })` | Um aviso que some sozinho. |
+| `confirm({ title, text, action, cancel, danger })` | Pergunta antes de agir. Resolve `true` só se o usuário confirmar. |
+| `message(texto)`, `openLink(url)`, `fullscreen(ligar)` | `ui/message`, `ui/open-link` e `ui/request-display-mode`. |
+| `height(px)`, `showing(id)` | `ui/notifications/size-changed` e `ui/notifications/agent-vision/item`. |
+
+Componentes da versão 1: `alert-dialog`, `button`, `checkbox`, `collapsible`, `combobox`, `command`, `dialog`, `field`, `input`, `label`,
+`listbox`, `menu`, `number-input`, `popover`, `progress`, `radio`, `resizable`, `scroll-area`, `segmented-control`, `select`, `separator`,
+`slider`, `switch`, `tabs`, `textarea`, `toast`, `toggle`, `toolbar`, `tooltip` e `tree`. As partes e os eventos de cada um estão na
+[documentação do ui-sdk para web components](https://ui-sdk.dev/web.md). O estilo do kit fica numa camada CSS (`@layer ui-sdk`): qualquer
+regra da página vence.
+
+#### Itens na conversa
+
 Ponha em `meta.id` e `meta.title` do resultado (um JSON em texto) o item de que ele fala: a conversa mostra uma interface por item, na
 chamada mais recente, e as interfaces abertas do mesmo item se atualizam ao vivo. Sem `meta.id`, cada chamada ganha a sua.
 

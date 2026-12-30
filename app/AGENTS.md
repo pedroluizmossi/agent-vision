@@ -85,6 +85,9 @@ Para adicionar uma preferência de UI:
 - Cores de marca dos provedores de IA: `src/lib/brands.ts` + tokens `--brand-*` em `index.css`. Use
   `data-brand` com `text-brand`/`bg-brand` (ou `AgentChip`/`BrandDot`) em vez de cores fixas por agent.
 - Ícones: `lucide-react`, sempre com `aria-hidden` e rótulo acessível no controle.
+- `src/plugin-kit/` é o kit que o app entrega às telas de plugin (ADR 0098): web components do ui-sdk e a ponte `av`, num script só. É um
+  **contrato com plugins de fora**: tirar algo ou mudar de um jeito incompatível pede uma versão nova. Mantenha `@ui-sdk/web` na mesma versão
+  de `@ui-sdk/react` e, ao subi-la, abra a tela gerada por `av plugin new --contributes screen` e a do Navegador.
 
 ## i18n
 

@@ -11,7 +11,7 @@ av plugin new meu-plugin --lang rust --contributes events,tools,work-items
 ```
 
 `--lang` é `rust` (padrão), `ts` ou `python` ([abaixo](#typescript-e-python)). `--contributes` escolhe o que o plugin oferece (`events`: recebe as mudanças das tarefas; `tools`: ferramentas
-para os agents; `work-items`: uma fonte de work items). O comando cria `meu-plugin/` na pasta atual (ou em
+para os agents; `work-items`: uma fonte de work items; `screen`: uma [tela própria](#fazer-uma-tela), que inclui `tools`). O comando cria `meu-plugin/` na pasta atual (ou em
 `--dir`) com:
 
 | Arquivo | O quê |
@@ -77,6 +77,53 @@ compilar; o `tsconfig.json` é só para o editor. A regra do interpretador não 
 `python3` do pyenv ficam fora do sandbox, e o `av plugin validate` diz a saída (instalar o do sistema, pelo
 gerenciador de pacotes, ou empacotar um binário em `bin/` e apontar o `command` para ele). Não há o que compilar:
 pule o passo 3 até o `validate`.
+
+### Fazer uma tela
+
+```sh
+av plugin new minha-tela --lang ts --contributes screen
+```
+
+O modelo cria `ui/tela.html`, com um campo, botões e uma lista, e a declara em `actions`. Depois de
+[ligar o plugin](#4-desenvolver-com-o-daemon), ela abre pelo botão dele na faixa de ferramentas.
+
+O app entrega à tela os componentes do [ui-sdk](https://ui-sdk.dev), o tema escolhido pelo usuário e a ponte `av`. Você não instala
+nem compila nada: basta esta linha no `<head>`, que o modelo já tem.
+
+```html
+<meta name="agent-vision-ui" content="1" />
+```
+
+Escreva as tags `ui-*` em volta dos elementos nativos e chame as ferramentas do plugin com `av.call`:
+
+```html
+<ui-field>
+  <ui-field-label>Texto</ui-field-label>
+  <ui-input><input id="texto" /></ui-input>
+</ui-field>
+<ui-button id="apagar"><button>Apagar</button></ui-button>
+
+<script>
+  document.getElementById("apagar").addEventListener("action", async () => {
+    const certeza = await av.confirm({ title: "Apagar o texto?", action: "Apagar", danger: true });
+    if (!certeza) return;
+    try {
+      await av.call("apagar", { texto: document.getElementById("texto").value });
+      av.toast("Texto apagado");
+    } catch (erro) {
+      av.toast(erro.message, { error: true });
+    }
+  });
+</script>
+```
+
+- **O HTML é um arquivo só**, com script e estilo dentro: a tela roda isolada e sem rede.
+- **O botão espera sozinho:** passe a promessa a `event.detail.waitUntil(...)`, e ele ignora cliques até ela terminar.
+- **Cores e espaços** vêm das variáveis do tema, como `var(--ui-border)`. Assim a tela acompanha o modo claro, o escuro e os outros temas.
+- **Uma ferramenta que só a tela usa** leva `_meta: { ui: { visibility: ["app"] } }`, e os agents não a veem.
+
+A lista de componentes e tudo o que a ponte `av` faz estão na [referência](../referencia/extensoes.md#kit-de-interface). Para uma
+tela simples, os [blocos prontos](../referencia/extensoes.md#blocos-interativos) dispensam o HTML.
 
 ## 3. Compilar e testar sem o daemon
 

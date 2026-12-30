@@ -134,3 +134,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0092](0092-workflows-que-rodam-sozinhos.md) | Workflows que rodam sozinhos, e a divisão que a pessoa muda | 2026-12-30 |
 | [0093](0093-avisos-no-meio-do-turno.md) | Avisos, achados e resultados entram no turno de quem delegou | 2026-12-30 |
 | [0094](0094-pai-e-irmas-no-meio-do-turno.md) | Quem delega muda o rumo no meio do turno, e as irmãs se avisam | 2026-12-30 |
+| [0098](0098-kit-de-interface-dos-plugins.md) | O app entrega o kit de interface às telas de plugin | 2026-12-30 |

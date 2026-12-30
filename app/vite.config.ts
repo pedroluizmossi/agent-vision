@@ -1,4 +1,5 @@
 import { docIndex } from "./build/doc-index.ts";
+import { pluginKit } from "./build/plugin-kit.ts";
 import mdx from "@mdx-js/rollup";
 import fs from "node:fs";
 import os from "node:os";
@@ -33,7 +34,7 @@ function authorization(): string | undefined {
 
 // Porta fixa: o Tauri aponta para ela e o daemon a aceita como origem.
 export default defineConfig({
-  plugins: [docIndex(path.resolve(import.meta.dirname, "../docs")), mdx({ include: /\.mdx$/ }), react(), tailwindcss()],
+  plugins: [docIndex(path.resolve(import.meta.dirname, "../docs")), mdx({ include: /\.mdx$/ }), pluginKit(import.meta.dirname), react(), tailwindcss()],
   resolve: { dedupe: ["react", "react-dom"], alias: { "@": path.resolve(import.meta.dirname, "./src") } },
   clearScreen: false,
   server: {

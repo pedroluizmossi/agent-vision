@@ -113,7 +113,7 @@ pub enum PluginAction {
         /// Linguagem do código gerado.
         #[arg(long, value_enum, default_value = "rust")]
         lang: crate::plugin_new::Lang,
-        /// O que o plugin oferece, separado por vírgula (events, tools, work-items).
+        /// O que o plugin oferece, separado por vírgula (events, tools, work-items, screen).
         #[arg(long, value_enum, value_delimiter = ',', default_value = "tools")]
         contributes: Vec<crate::plugin_new::Contribution>,
         /// Pasta onde criar `<id>/` (padrão: a atual).
