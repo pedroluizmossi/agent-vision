@@ -1932,7 +1932,11 @@ async fn follow_task(client: &Client, id: uuid::Uuid, tail: Option<usize>) -> an
 async fn follow_workflow(client: &Client, mut run: av_core::workflows::WorkflowRun, wait: bool, json: bool) -> anyhow::Result<ExitCode> {
     use av_core::workflows::WorkflowRunStatus;
     let show = |run: &av_core::workflows::WorkflowRun| -> anyhow::Result<()> {
-        if json { print_json(run) } else { Ok(println!("{}", render::workflow_opened(run, color()))) }
+        if json {
+            return print_json(run);
+        }
+        println!("{}", render::workflow_opened(run, color()));
+        Ok(())
     };
     show(&run)?;
     while wait && !run.status.is_finished() {
