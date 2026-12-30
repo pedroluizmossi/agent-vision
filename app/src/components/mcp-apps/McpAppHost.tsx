@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Maximize2Icon, Minimize2Icon, PanelRightOpenIcon, RefreshCwIcon } from "lucide-react";
@@ -8,6 +8,7 @@ import { useAppearance } from "@/components/json-render/use-appearance";
 import { ComposeContext } from "@/components/PluginCompose";
 import { cx } from "@/lib/cx";
 import { externalHttpsUrl, openExternal } from "@/lib/links";
+import { requestedKit, UnknownKitError, withPluginKit } from "@/lib/plugin-kit";
 import {
   consumePendingSidePanelPayload,
   getActiveCompose,
@@ -25,9 +26,11 @@ const TOKENS = [
   "muted",
   "muted-foreground",
   "border",
+  "input",
   "primary",
   "primary-foreground",
   "destructive",
+  "ring",
   "radius",
 ];
 
@@ -178,14 +181,27 @@ export function McpAppHost({
     setPendingFullscreen(false);
   }, [frameKey]);
 
-  // Entrega o HTML e o tema quando a casca sinaliza `ready`
+  // Entrega o HTML, com o kit se ele o pede, e o tema quando a casca sinaliza `ready`
+  const html = resource.data?.html;
+  // Lidos na hora da entrega: trocar o tema ou o idioma não manda a página inteira de novo.
+  const latest = useRef({ appearance, t });
+  useLayoutEffect(() => { latest.current = { appearance, t }; });
   useEffect(() => {
-    if (!boot || !resource.data?.html) return;
-    frameRef.current?.contentWindow?.postMessage(
-      { __av_mcp_boot: { html: resource.data.html, theme: readTheme(appearance) } },
-      "*",
+    if (!boot || !html) return;
+    const deliver = (page: string) =>
+      frameRef.current?.contentWindow?.postMessage({ __av_mcp_boot: { html: page, theme: readTheme(latest.current.appearance) } }, "*");
+    const version = requestedKit(html);
+    if (version === null) return deliver(html);
+    let current = true;
+    withPluginKit(html, version).then(
+      (page) => { if (current) deliver(page); },
+      (error: unknown) => {
+        if (!current) return;
+        setFrameError(error instanceof UnknownKitError ? latest.current.t("plugins.mcpApp.newerKit", { version: error.version }) : String(error));
+      },
     );
-  }, [boot, resource.data?.html, appearance]);
+    return () => { current = false; };
+  }, [boot, html]);
 
   // Atualiza tema dinamicamente quando a aparência muda
   useEffect(() => {

@@ -225,6 +225,39 @@ describe("McpAppHost", () => {
     expect(app.results()).toHaveLength(2);
   });
 
+  const KIT = (version: string) => ({ uri: "ui://a/b", mimeType: "text/html;profile=mcp-app", html: `<meta name="agent-vision-ui" content="${version}"><p>oi</p>` });
+  const pages = (app: Awaited<ReturnType<typeof mounted>>) =>
+    app.postMessage.mock.calls.flatMap(([m]) => (m as { __av_mcp_boot?: { html?: string } }).__av_mcp_boot?.html ?? []);
+  const screenWith = async (version: string) => {
+    const app = await mounted(() => <McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" />);
+    app.client.setQueryData(["mcp-app-resource", "plugin", "a", "ui://a/b", 0], KIT(version));
+    await act(async () => {});
+    app.post({ __av_mcp_frame: { ready: true } });
+    return app;
+  };
+
+  it("a tela que pede o kit o recebe uma vez, antes do HTML dela, e a troca de tema não o manda de novo", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
+    const app = await screenWith("1");
+    // Só contagens e booleanos: o kit inteiro no log de uma falha esconderia o motivo.
+    await waitFor(() => expect(pages(app).length).toBe(1), { timeout: 20_000 });
+    expect(/^<script>.*<p>oi<\/p>$/s.test(pages(app)[0]!)).toBe(true);
+    app.post({ __av_mcp_frame: { mounted: true } });
+    app.postMessage.mockClear();
+    await act(async () => { await i18n.changeLanguage("en"); });
+    await act(async () => document.documentElement.setAttribute("data-av-theme", "light"));
+    await waitFor(() => expect(app.postMessage).toHaveBeenCalledWith({ __av_mcp_boot: { theme: expect.objectContaining({ scheme: "light" }) } }, "*"));
+    expect(pages(app).length).toBe(0);
+    document.documentElement.removeAttribute("data-av-theme");
+    vi.unstubAllGlobals();
+  }, 30_000);
+
+  it("uma versão do kit que o app não tem vira um aviso, e o HTML não é entregue", async () => {
+    const app = await screenWith("2".repeat(500));
+    expect(await screen.findByText(`Esta tela pede a versão ${"2".repeat(16)} do kit de interface, que este app não tem. Atualize o agent-vision.`)).toBeTruthy();
+    expect(pages(app).length).toBe(0);
+  });
+
   it("o resultado que chegou ao vivo não é entregue de novo quando a conversa se redesenha", async () => {
     const text = (n: number) => JSON.stringify({ meta: { id: "b1" }, n });
     const result = (n: number) => ({ content: [{ type: "text", text: text(n) }] });

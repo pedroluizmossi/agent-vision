@@ -36,6 +36,8 @@ pub enum Contribution {
     Tools,
     /// Fonte de work items.
     WorkItems,
+    /// Tela própria no app, com os componentes do ui-sdk (inclui `tools`, que ela chama).
+    Screen,
 }
 
 /// Um arquivo gerado: caminho relativo, conteúdo e se é executável.
@@ -50,6 +52,7 @@ pub struct File {
 const MANIFEST: &str = include_str!("../templates/plugin/plugin.toml");
 const SCHEMA: &str = include_str!("../templates/plugin/settings.schema.json");
 const README: &str = include_str!("../templates/plugin/README.md");
+const SCREEN: &str = include_str!("../templates/plugin/ui/tela.html");
 const RUST_CARGO: &str = include_str!("../templates/plugin/rust/Cargo.toml");
 const RUST_SDK_CARGO: &str = include_str!("../templates/plugin/rust/sdk-Cargo.toml");
 const RUST_BIN: &str = include_str!("../templates/plugin/rust/bin-plugin");
@@ -102,7 +105,8 @@ fn display_name(id: &str) -> String {
 /// Os arquivos do plugin (função pura; [`generate`] grava). `interpreter`: o caminho do `node`/`python3` (sem uso
 /// no Rust).
 pub fn files(id: &str, lang: Lang, contributes: &[Contribution], interpreter: &str) -> Vec<File> {
-    let has = |c: Contribution| contributes.contains(&c);
+    // A tela só fala com o plugin pelas ferramentas dele.
+    let has = |c: Contribution| contributes.contains(&c) || (c == Contribution::Tools && contributes.contains(&Contribution::Screen));
     let name = display_name(id);
     let label: String = name.chars().take(40).collect();
     // No sandbox o diretório de trabalho é `data/`, dentro da pasta do plugin: o script ao lado do manifesto é
@@ -127,6 +131,9 @@ pub fn files(id: &str, lang: Lang, contributes: &[Contribution], interpreter: &s
         ("events", has(Contribution::Events)),
         ("tools", has(Contribution::Tools)),
         ("work_items", has(Contribution::WorkItems)),
+        ("screen", has(Contribution::Screen)),
+        // O que usa `PluginError` no TypeScript, que recusa import sem uso.
+        ("refuses", has(Contribution::WorkItems) || has(Contribution::Screen)),
         ("rust", lang == Lang::Rust),
         ("ts", lang == Lang::Ts),
         ("python", lang == Lang::Python),
@@ -139,6 +146,9 @@ pub fn files(id: &str, lang: Lang, contributes: &[Contribution], interpreter: &s
         file("settings.schema.json", SCHEMA.to_owned()),
         file("README.md", text(README)),
     ];
+    if has(Contribution::Screen) {
+        out.push(file("ui/tela.html", text(SCREEN)));
+    }
     match lang {
         Lang::Rust => {
             out.push(file("Cargo.toml", text(RUST_CARGO)));
@@ -286,9 +296,9 @@ mod tests {
 
     #[test]
     fn cada_combinacao_gerada_passa_no_validate() {
-        let all = [Contribution::Events, Contribution::Tools, Contribution::WorkItems];
+        let all = [Contribution::Events, Contribution::Tools, Contribution::WorkItems, Contribution::Screen];
         for lang in [Lang::Rust, Lang::Ts, Lang::Python] {
-            for mask in 0..8u8 {
+            for mask in 0..16u8 {
                 let chosen: Vec<Contribution> =
                     all.iter().enumerate().filter(|(i, _)| mask & (1 << i) != 0).map(|(_, c)| *c).collect();
                 let tmp = tempfile::tempdir().unwrap();
@@ -297,13 +307,17 @@ mod tests {
                 assert!(!main.contains("{{") && !main.contains("modelo que o `av plugin new`"), "{lang:?} {chosen:?}: {main}");
                 let readme = std::fs::read_to_string(dir.join("README.md")).unwrap();
                 assert!(!readme.contains("{{") && !readme.contains("<!--"), "{readme}");
+                let screen = chosen.contains(&Contribution::Screen);
+                let offers_tools = screen || chosen.contains(&Contribution::Tools);
+                assert_eq!(main.contains("ui://meu-plugin/tela.html"), screen, "{lang:?} {chosen:?}");
+                assert_eq!(dir.join("ui/tela.html").is_file(), screen, "{lang:?} {chosen:?}");
                 let (changes, tools, items) = match lang {
                     Lang::Rust => ("fn changes", "fn call_tool", "fn list_work_items"),
                     Lang::Ts => ("changes(ctx", "async callTool", "listWorkItems("),
                     Lang::Python => ("def changes", "def call_tool", "def list_work_items"),
                 };
                 assert_eq!(main.contains(changes), chosen.contains(&Contribution::Events), "{lang:?} {chosen:?}");
-                assert_eq!(main.contains(tools), chosen.contains(&Contribution::Tools), "{lang:?} {chosen:?}");
+                assert_eq!(main.contains(tools), offers_tools, "{lang:?} {chosen:?}");
                 assert_eq!(main.contains(items), chosen.contains(&Contribution::WorkItems), "{lang:?} {chosen:?}");
                 if !has_interpreter(lang) {
                     eprintln!("pulando o validate de {lang:?}: o interpretador do sistema não existe aqui");
@@ -315,7 +329,8 @@ mod tests {
                 assert!(v.ok(), "{lang:?} {chosen:?}: {v:?}");
                 let m = v.manifest.unwrap();
                 assert_eq!(m.contributes.events, chosen.contains(&Contribution::Events));
-                assert_eq!(m.contributes.tools, chosen.contains(&Contribution::Tools));
+                assert_eq!(m.contributes.tools, offers_tools);
+                assert_eq!(m.contributes.actions.len(), usize::from(screen));
                 assert_eq!(m.contributes.work_items.is_some(), chosen.contains(&Contribution::WorkItems));
                 assert_eq!(m.name, "Meu plugin");
             }
@@ -373,7 +388,7 @@ mod tests {
         if !sandbox_ready() {
             return;
         }
-        let all = [Contribution::Events, Contribution::Tools, Contribution::WorkItems];
+        let all = [Contribution::Events, Contribution::Tools, Contribution::WorkItems, Contribution::Screen];
         for lang in [Lang::Rust, Lang::Ts, Lang::Python] {
             if !has_interpreter(lang) {
                 eprintln!("pulando {lang:?}: o interpretador do sistema não existe aqui");

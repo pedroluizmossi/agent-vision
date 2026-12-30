@@ -1229,7 +1229,7 @@ av plugin new [opções] <ID>
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `--lang <LANG>` | `rust` | Linguagem do código gerado. Valores: `rust`, `ts`, `python`. |
-| `--contributes <CONTRIBUTES>` | `tools` | O que o plugin oferece, separado por vírgula (events, tools, work-items). Valores: `events`, `tools`, `work-items`. |
+| `--contributes <CONTRIBUTES>` | `tools` | O que o plugin oferece, separado por vírgula (events, tools, work-items, screen). Valores: `events`, `tools`, `work-items`, `screen`. |
 | `--dir <DIR>` | - | Pasta onde criar `<id>/` (padrão: a atual). |
 
 ### `av plugin install`

@@ -29,6 +29,10 @@ use serde_json::{Map, Value};
 // {{#tools}}
 use serde_json::json;
 // {{/tools}}
+// {{#screen}}
+
+const SCREEN_URI: &str = "ui://{{id}}/tela.html";
+// {{/screen}}
 
 struct MeuPlugin {
     // {{#work_items}}
@@ -113,6 +117,21 @@ impl Plugin for MeuPlugin {
         }
     }
     // {{/tools}}
+    // {{#screen}}
+
+    /// A tela declarada em `actions`: um bloco só, que ocupa o painel inteiro, e o HTML dele.
+    fn extension(&self, _ctx: &Context, method: &str, params: &Value) -> Option<Result<Value, Error>> {
+        match method {
+            "ui/render" if params["id"] == "tela" => Some(Ok(json!({
+                "blocks": [{ "type": "mcp_app", "uri": SCREEN_URI, "title": "{{label}}", "full_bleed": true }]
+            }))),
+            "resources/read" if params["uri"] == SCREEN_URI => Some(Ok(json!({
+                "contents": [{ "uri": SCREEN_URI, "mimeType": "text/html;profile=mcp-app", "file": "ui/tela.html" }]
+            }))),
+            _ => None,
+        }
+    }
+    // {{/screen}}
     // {{#work_items}}
 
     /// Os itens abertos, mais recentes primeiro (até 50). Vale para todo projeto: use `project` para escolher.

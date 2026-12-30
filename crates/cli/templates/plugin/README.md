@@ -8,6 +8,10 @@ Plugin `{{id}}` do agent-vision, gerado pelo `av plugin new`. Na documentação 
 
 - `plugin.toml`: o manifesto (o que o plugin oferece e as permissões que pede).
 - `settings.schema.json`: o esquema das configurações (o formulário do app e o `av plugin config`).
+<!-- {{#screen}} -->
+- `ui/tela.html`: a tela do plugin, com os componentes do ui-sdk e a ponte `av`, que o app entrega (a lista está em
+  *Kit de interface*, em `docs/referencia/extensoes.md`).
+<!-- {{/screen}} -->
 <!-- {{#rust}} -->
 - `src/main.rs`: os manipuladores, sobre o SDK em Rust.
 - `sdk/`: uma cópia do `av-plugin-sdk` (o protocolo JSON-RPC), para compilar sem o repositório do agent-vision.

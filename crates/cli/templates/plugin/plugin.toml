@@ -22,6 +22,10 @@ tools = true
 # Fonte de work items para todo projeto cadastrado; sobe sob demanda.
 work_items = { label = "{{label}}" }
 # {{/work_items}}
+# {{#screen}}
+# A tela `ui/tela.html`, com botão na faixa de ferramentas. Ela chama as ferramentas do plugin, por isso `tools` fica ligado.
+actions = [{ id = "tela", label = "{{label}}", location = "screen", icon = "puzzle", window = true }]
+# {{/screen}}
 settings = "settings.schema.json"
 
 [permissions]

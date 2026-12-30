@@ -12,9 +12,19 @@ import type { Changes } from "./av-plugin-sdk.ts";
 // {{#tools}}
 import { type ToolList, type ToolResult, text, toolError } from "./av-plugin-sdk.ts";
 // {{/tools}}
+// {{#screen}}
+import type { PanelRequest, PluginPanelData, UiResourceResult } from "./av-plugin-sdk.ts";
+// {{/screen}}
 // {{#work_items}}
-import { type Project, type State, type WorkItem, PluginError } from "./av-plugin-sdk.ts";
+import type { Project, State, WorkItem } from "./av-plugin-sdk.ts";
 // {{/work_items}}
+// {{#refuses}}
+import { PluginError } from "./av-plugin-sdk.ts";
+// {{/refuses}}
+// {{#screen}}
+
+const SCREEN_URI = "ui://{{id}}/tela.html";
+// {{/screen}}
 
 // {{#work_items}}
 /** Os estados por onde um item passa. */
@@ -83,6 +93,19 @@ const plugin: Plugin = {
     return toolError(`ferramenta desconhecida: ${name}`);
   },
   // {{/tools}}
+  // {{#screen}}
+
+  /** A tela declarada em `actions`: um bloco só, que ocupa o painel inteiro. */
+  panel(_ctx: Context, request: PanelRequest): PluginPanelData {
+    if (request.id !== "tela") throw PluginError.invalidParams(`ação desconhecida: ${request.id}`);
+    return { blocks: [{ type: "mcp_app", uri: SCREEN_URI, title: "{{label}}", full_bleed: true }] };
+  },
+
+  readResource(_ctx: Context, uri: string): UiResourceResult {
+    if (uri !== SCREEN_URI) throw PluginError.invalidParams(`recurso desconhecido: ${uri}`);
+    return { contents: [{ uri, mimeType: "text/html;profile=mcp-app", file: "ui/tela.html" }] };
+  },
+  // {{/screen}}
   // {{#work_items}}
 
   /** Os itens abertos, mais recentes primeiro (até 50). Vale para todo projeto: use `project` para escolher. */
