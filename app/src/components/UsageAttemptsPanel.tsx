@@ -10,6 +10,7 @@ import { useTasks } from "@/lib/daemon";
 import { basename, dateTime, elapsed, shortId } from "@/lib/format";
 import { usageHistoryRange } from "@/lib/usage-history";
 import { AgentChip, StatusBadge } from "./StatusBadge";
+import { Disclosure } from "@/components/Disclosure";
 
 const PAGE = 30;
 
@@ -29,8 +30,8 @@ export function UsageAttemptsPanel({ source, days }: { source: UsageHistoryScope
   const attempts = query.data?.pages.flatMap((page) => page.attempts) ?? [];
 
   return (
-    <details className="border-line rounded-lg border p-3" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className="cursor-pointer text-sm font-semibold">{t("usage.attempts.title")}</summary>
+    <Disclosure className="border-line rounded-lg border p-3" onOpenChange={setOpen}
+      triggerClassName="p-0 text-sm font-semibold" summary={t("usage.attempts.title")}>
       <p className="text-muted-fg mt-1 text-xs">{t("usage.attempts.hint")}</p>
       {query.isError ? (
         <p role="alert" className="text-failed mt-2 text-sm">{t("usage.attempts.error")}</p>
@@ -62,7 +63,7 @@ export function UsageAttemptsPanel({ source, days }: { source: UsageHistoryScope
           {t("usage.attempts.more")}
         </Button>
       )}
-    </details>
+    </Disclosure>
   );
 }
 

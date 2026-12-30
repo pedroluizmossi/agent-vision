@@ -9,6 +9,7 @@ import { cx } from "@/lib/cx";
 import { isWindowsPath, parentPath } from "@/lib/paths";
 import { useServiceProfiles, useServiceSuggestions } from "@/lib/services";
 import { suggestionKey, warningText } from "./ServiceDialog";
+import { PlainButton } from "@/components/PlainButton";
 
 /** Com poucas sugestões a lista inteira cabe na tela: o filtro só ocuparia espaço. */
 const FILTER_FROM = 6;
@@ -111,8 +112,7 @@ export function SuggestionList({
                 const active = !!selected && suggestionKey(selected) === suggestionKey(entry);
                 return (
                   <li key={suggestionKey(entry)} className={cx("px-2", active && "bg-muted")}>
-                    <button
-                      type="button"
+                    <PlainButton
                       aria-current={active || undefined}
                       title={entry.cwd || undefined}
                       onClick={() => onSelect(entry)}
@@ -123,7 +123,7 @@ export function SuggestionList({
                         <TriangleAlertIcon aria-label={t("services.suggestionWarning")} className="text-cancelled size-3.5 shrink-0" />
                       )}
                       <span className="text-muted-fg shrink-0 text-xs">{labelOf(entry.profile)}</span>
-                    </button>
+                    </PlainButton>
                   </li>
                 );
               })}

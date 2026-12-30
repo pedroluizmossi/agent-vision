@@ -19,6 +19,7 @@ import { attachmentImage, ImageViewer, useGallery } from "@/components/ImageView
 import { GifImage } from "@/components/GifImage";
 import { type AgentLink, MessageTime } from "./transcript-parts";
 import { AgentNoteView } from "./AgentMessages";
+import { PlainButton } from "@/components/PlainButton";
 
 // Mensagens antigas não mudam de identidade (`createTranscript`): o `memo` poupa o Markdown delas.
 export const UserMessage = memo(function UserMessage({ message, agentLink, taskId }: { message: UIMessage; agentLink?: AgentLink; taskId?: string }) {
@@ -116,10 +117,10 @@ function AttachmentImage({ taskId, attachment, number, viewerKey, onOpen }: { ta
             wrapperClassName="block size-full"
             className="size-full object-cover"
             renderTrigger={(media) => (
-              <button type="button" onClick={onOpen} className="block size-full cursor-zoom-in"
+              <PlainButton onClick={onOpen} className="block size-full cursor-zoom-in"
                 aria-label={t("transcript.viewAttachment", { name: label })} title={t("transcript.viewAttachment", { name: label })}>
                 {media}
-              </button>
+              </PlainButton>
             )}
           />
         </ActionMenu>

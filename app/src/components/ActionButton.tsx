@@ -1,5 +1,6 @@
 import { Button } from "@ui-sdk/react/button";
 import { MenuItem } from "@ui-sdk/react/menu";
+import { ToolbarButton } from "@ui-sdk/react/toolbar";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -24,6 +25,8 @@ interface Props {
   variant?: "solid" | "ghost";
   /** Só o texto, sem o ícone da ação (botões pequenos de linha). */
   noIcon?: boolean;
+  /** Dentro de uma `Toolbar`: entra na navegação pelas setas. */
+  toolbar?: boolean;
   "aria-label"?: string;
 }
 
@@ -32,22 +35,23 @@ interface Props {
  * da ação; o alvo pertence à linha, mesmo quando o foco ou a seleção estão em outra. A ação que não se aplica
  * ao alvo não aparece.
  */
-export function ActionButton({ id, target, className, label, iconOnly, icon, children, hint, pressed, variant, noIcon, "aria-label": ariaLabel }: Props) {
+export function ActionButton({ id, target, className, label, iconOnly, icon, children, hint, pressed, variant, noIcon, toolbar, "aria-label": ariaLabel }: Props) {
   const { t } = useTranslation();
   const action = useResolvedAction(id, target, "button");
   if (!action) return null;
   const { def, disabled, confirm, run } = action;
   const Icon = noIcon ? undefined : icon ?? def.icon;
+  const Part = toolbar ? ToolbarButton : Button;
   const title = def.label ?? t(action.title);
   return (
-    <Button className={className} disabled={disabled} onClick={() => { run(); }} data-action-id={id} aria-pressed={pressed} data-variant={variant}
+    <Part className={className} disabled={disabled} onClick={() => { run(); }} data-action-id={id} aria-pressed={pressed} data-variant={variant}
       data-agent-confirm={confirm}
       aria-label={ariaLabel ?? (iconOnly ? label ?? title : undefined)} title={hint ?? (iconOnly ? title : undefined)}>
       {children ?? <>
         {Icon && <Icon aria-hidden className="size-4" />}
         {!iconOnly && <span>{label ?? title}</span>}
       </>}
-    </Button>
+    </Part>
   );
 }
 

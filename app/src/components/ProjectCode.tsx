@@ -15,6 +15,7 @@ import { cx } from "@/lib/cx";
 import { relative } from "@/lib/format";
 import { externalHttpsUrl, openExternal } from "@/lib/links";
 import { DelegateDependentsDialog } from "./DelegateDependentsDialog";
+import { PlainButton } from "@/components/PlainButton";
 
 /** Quantas bibliotecas vulneráveis aparecem antes de "Mostrar todas". */
 const VULNS_VISIBLE = 4;
@@ -94,8 +95,7 @@ function Overview({ project, overview, refreshing, onRefresh, refreshError }: {
                 const reference = f.line ? lineReference(f.path, f.line, f.line) : f.path;
                 return (
                   <li key={f.path}>
-                    <button
-                      type="button"
+                    <PlainButton
                       title={f.symbol ? `${f.path}\n${f.symbol}` : f.path}
                       aria-label={t("projectCode.askFile", { path: f.path })}
                       className="hover:bg-muted flex w-full min-w-0 items-center gap-2 rounded px-1.5 py-1 text-start"
@@ -103,7 +103,7 @@ function Overview({ project, overview, refreshing, onRefresh, refreshError }: {
                     >
                       <span className="min-w-0 flex-1 truncate font-mono text-xs">{basenameOf(f.path)}</span>
                       <span className="text-muted-fg shrink-0 text-xs tabular-nums">{t("projectCode.callers", { count: f.callers })}</span>
-                    </button>
+                    </PlainButton>
                   </li>
                 );
               })}
@@ -254,9 +254,9 @@ function Summary({ text }: { text: string | null }) {
     <div className="flex flex-col items-start gap-1">
       <p className={cx("text-sm leading-relaxed whitespace-pre-line", long && !open && "line-clamp-3")}>{text}</p>
       {long && (
-        <button type="button" className="text-muted-fg hover:text-fg text-xs" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <PlainButton className="text-muted-fg hover:text-fg text-xs" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? t("projectCode.showLess") : t("projectCode.showMore")}
-        </button>
+        </PlainButton>
       )}
     </div>
   );

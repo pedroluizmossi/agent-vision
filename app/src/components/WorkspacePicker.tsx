@@ -9,6 +9,7 @@ import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, 
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import { Textarea } from "@ui-sdk/react/textarea";
 import { api, type Project, type ProjectDefaults, type Workspace } from "@/api";
 import { invalidateProjects } from "@/lib/daemon/projects";
 import { useProjects } from "@/lib/daemon";
@@ -164,7 +165,7 @@ function WorkspaceEditor({ initial, close }: { initial?: Workspace; close: () =>
           </TabsPanel>
           <TabsPanel value="defaults" keepMounted className="flex min-h-0 flex-col gap-4 overflow-y-auto p-1">
             <label className="flex flex-col gap-1 text-sm">{t("ws.instructions")}
-              <textarea className="border-line bg-bg min-h-24 rounded-md border p-2" maxLength={20000}
+              <Textarea className="min-h-24" maxLength={20000}
                 value={draft.instructions ?? ""} onChange={e => patch({ instructions: e.target.value })} />
             </label>
             <Toggle checked={!!draft.paused} onChange={paused => patch({ paused })}>{t("ws.pause")}</Toggle>

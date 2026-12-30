@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { CopyIcon, TextQuoteIcon } from "lucide-react";
-import { Button } from "@ui-sdk/react/button";
 import { createMenuController, Menu, MenuContent } from "@ui-sdk/react/menu";
+import { Toolbar, ToolbarButton } from "@ui-sdk/react/toolbar";
 import type { Task } from "@/api";
 import type { ActionTarget } from "@/lib/action-target";
 import { runAction, useResolvedAction } from "@/lib/actions";
@@ -118,7 +118,7 @@ export function SelectionActions({ task, onQuoted }: { task?: Task; onQuoted?: (
       </MenuContent>
     </Menu>
     {picked && !open && createPortal(
-      <div role="toolbar" aria-label={t("selection.actions")} data-selection-actions
+      <Toolbar aria-label={t("selection.actions")} data-selection-actions
         // O clique não pode desfazer a seleção antes de ela ser lida.
         onMouseDown={(event) => event.preventDefault()}
         // Não passa da borda direita, seja qual for a largura dos textos.
@@ -126,15 +126,15 @@ export function SelectionActions({ task, onQuoted }: { task?: Task; onQuoted?: (
           if (element) element.style.left = `${Math.max(4, Math.min(picked.left, window.innerWidth - element.offsetWidth - 8))}px`;
         }}
         style={{ top: picked.top, height: HEIGHT }}
-        className="bg-bg border-line divide-line fixed z-20 flex divide-x overflow-hidden rounded-md border shadow-lg">
-        <Button className={ITEM} onClick={() => runAction("context.selection.copy", target(picked.text), "button")}>
+        className="bg-bg border-line divide-line fixed z-20 flex flex-nowrap items-stretch gap-0 divide-x p-0 overflow-hidden rounded-md border shadow-lg">
+        <ToolbarButton className={ITEM} onClick={() => runAction("context.selection.copy", target(picked.text), "button")}>
           <CopyIcon aria-hidden className="size-3.5" /> {t("content.copy")}
-        </Button>
-        {quote && <Button className={ITEM} onClick={() => runAction("context.selection.quote", target(picked.text), "button")}>
+        </ToolbarButton>
+        {quote && <ToolbarButton className={ITEM} onClick={() => runAction("context.selection.quote", target(picked.text), "button")}>
           <TextQuoteIcon aria-hidden className="size-3.5" /> {t("conversationNav.quote")}
-        </Button>}
-        {task && <ActionButton id="task.aside" target={{ kind: "task", task, quote: picked.text }} className={ITEM} />}
-      </div>,
+        </ToolbarButton>}
+        {task && <ActionButton id="task.aside" target={{ kind: "task", task, quote: picked.text }} className={ITEM} toolbar />}
+      </Toolbar>,
       document.body,
     )}
   </>;

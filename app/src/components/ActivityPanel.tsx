@@ -32,6 +32,7 @@ import { StatusBadge } from "./StatusBadge";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
 import { WorkItemKind } from "./work-items/WorkItemKind";
 import { AgentFace, ChatMark, TaskCli, TaskMark } from "./TaskFace";
+import { PlainButton } from "@/components/PlainButton";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 const ROW = "flex min-w-0 flex-col gap-1 px-3 py-2";
@@ -87,14 +88,14 @@ export function ActivityPanel() {
         <Group id="activity-services" title={t("activity.services")} count={services.length} hidden={services.length === 0}>
           {services.map((service) => (
             <li key={service.id}>
-              <button type="button" onClick={() => toolWindows.show("services", { focus: true })}
+              <PlainButton onClick={() => toolWindows.show("services", { focus: true })}
                 className={cx(ROW, "hover:bg-muted/60 w-full cursor-pointer text-start")}>
                 <span className="flex min-w-0 items-center gap-2 text-sm">
                   <span aria-hidden className={cx("size-2 shrink-0 rounded-pill", SERVICE_DOT[service.status])} />
                   <span className="min-w-0 flex-1 truncate">{service.name}</span>
                   <span className="text-muted-fg shrink-0 text-xs">{t(`services.status.${service.status}`)}</span>
                 </span>
-              </button>
+              </PlainButton>
             </li>
           ))}
         </Group>
@@ -190,7 +191,7 @@ function MentionRow({ mention, now, fresh }: { mention: WorkItemMention; now: nu
   };
   return (
     <li>
-      <button type="button" onClick={open} className={cx(ROW, "hover:bg-muted/60 w-full cursor-pointer text-start")}>
+      <PlainButton onClick={open} className={cx(ROW, "hover:bg-muted/60 w-full cursor-pointer text-start")}>
         <span className="flex min-w-0 items-center gap-2 text-sm">
           <WorkItemKind kind={mention.kind} />
           {fresh && (
@@ -206,7 +207,7 @@ function MentionRow({ mention, now, fresh }: { mention: WorkItemMention; now: nu
           {mention.state && <span>{mention.state}</span>}
           {mention.updated_at && <span>{relative(mention.updated_at, now)}</span>}
         </span>
-      </button>
+      </PlainButton>
     </li>
   );
 }

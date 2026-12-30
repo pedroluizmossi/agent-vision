@@ -34,6 +34,7 @@ import {
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@ui-sdk/react/command";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator } from "@ui-sdk/react/menu";
+import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
 import { AGENT_LABEL, isAgentKind, type AgentKind, type Bot, type Project, type Task, type TaskStatus } from "@/api";
 import { StatusDot } from "@/components/StatusBadge";
 import { TAB_BUTTON_CLASS, TAB_CLOSE_CLASS, TAB_WRAP_CLASS, middleClickClose } from "@/components/TabStrip";
@@ -48,6 +49,7 @@ import { DROP_PREVIEW, DragGhost } from "./DragGhost";
 import { useFlip } from "@/lib/use-flip";
 import { usePointerDrag, type DragPoint } from "@/lib/use-pointer-drag";
 import { canSplit, shiftTarget, useWorkbenchTabs, workbenchTabs, type WorkbenchTab } from "@/lib/workbench-tabs";
+import { PlainButton } from "@/components/PlainButton";
 
 export interface PluginTabEntry {
   plugin: string;
@@ -275,29 +277,22 @@ function TabItemView({
           )}
           {...(canClose ? middleClickClose(() => onNavigateHref(workbenchTabs.close(tab.key))) : {})}
         >
-          <button
+          <TabsTab
             ref={selected ? activeRef : undefined}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            data-selected={selected ? "" : undefined}
+            value={tab.key}
             title={meta.tooltip}
-            onClick={() => {
-              if (!selected) onNavigateHref(tab.href);
-            }}
             className={cx(
               TAB_BUTTON_CLASS,
-              "h-8 max-w-52 cursor-pointer select-none py-0 ps-2.5 pe-7 text-[13px] transition-colors",
+              "mb-0 h-8 max-w-52 cursor-pointer select-none border-0 py-0 ps-2.5 font-normal pe-7 text-[13px] transition-colors",
               !canClose && !tab.pinned && "pe-3",
             )}
           >
             <TabIcon meta={meta} />
             <span className="truncate">{meta.label}</span>
             {inSplit && <Columns2Icon aria-hidden className="text-primary size-3 shrink-0" />}
-          </button>
+          </TabsTab>
           {tab.pinned ? (
-            <button
-              type="button"
+            <PlainButton
               aria-label={t("tabs.unpinTitle", { title: meta.label })}
               title={t("tabs.unpin")}
               onClick={(e) => {
@@ -310,10 +305,9 @@ function TabItemView({
               )}
             >
               <PinIcon aria-hidden className="size-3.5" />
-            </button>
+            </PlainButton>
           ) : canClose ? (
-            <button
-              type="button"
+            <PlainButton
               aria-label={t("tabs.closeTitle", { title: meta.label })}
               title={t("tabs.close")}
               onClick={(e) => {
@@ -323,7 +317,7 @@ function TabItemView({
               className={cx(TAB_CLOSE_CLASS, "end-1.5 size-5")}
             >
               <XIcon aria-hidden className="size-3.5" />
-            </button>
+            </PlainButton>
           ) : null}
         </div>
       </MenuContextTrigger>
@@ -591,44 +585,46 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
         tabs.length > 0 && "order-last w-full min-[1920px]:order-none min-[1920px]:w-auto",
       )}
     >
-      <div
-        ref={setBar}
-        role="tablist"
-        {...drag.props}
-        aria-label={t("tabs.bar")}
-        data-more-start={overflow.start ? "" : undefined}
-        data-more-end={overflow.end ? "" : undefined}
-        className="av-tab-bar flex min-w-0 scroll-px-8 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        {tabs.map((tab, index) => (
-          <WorkbenchTabItem
-            key={tab.key}
-            tab={tab}
-            index={index}
-            tabs={tabs}
-            selected={tab.key === activeKey}
-            inSplit={tab.key === splitKey}
-            soleHome={soleHome}
-            hasClosed={closed.length > 0}
-            maps={maps}
-            activeRef={activeRef}
-            onNavigateHref={goHref}
-          />
-        ))}
-      </div>
+      {/* As setas só movem o foco: escolher abre outra tela. */}
+      <Tabs value={activeKey ?? null} activation="manual" className="contents"
+        onValueChange={(key) => goHref(tabs.find((tab) => tab.key === key)?.href ?? null)}>
+        <TabsList
+          ref={setBar}
+          {...drag.props}
+          aria-label={t("tabs.bar")}
+          data-more-start={overflow.start ? "" : undefined}
+          data-more-end={overflow.end ? "" : undefined}
+          className="av-tab-bar flex min-w-0 scroll-px-8 border-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {tabs.map((tab, index) => (
+            <WorkbenchTabItem
+              key={tab.key}
+              tab={tab}
+              index={index}
+              tabs={tabs}
+              selected={tab.key === activeKey}
+              inSplit={tab.key === splitKey}
+              soleHome={soleHome}
+              hasClosed={closed.length > 0}
+              maps={maps}
+              activeRef={activeRef}
+              onNavigateHref={goHref}
+            />
+          ))}
+        </TabsList>
+      </Tabs>
       {(overflow.start || overflow.end || listing) && (
         <TabList tabs={tabs} activeKey={activeKey} maps={maps} open={listing} onOpenChange={setListing} onPick={goHref} />
       )}
       {splitDrop && <SplitPreview drop={splitDrop} maps={maps} />}
-      <button
-        type="button"
+      <PlainButton
         aria-label={t("tabs.newChat")}
         title={t("tabs.newChat")}
         onClick={() => void navigate({ to: "/chat" })}
         className="text-muted-fg hover:text-fg hover:bg-[var(--av-hover-surface)] grid size-8 shrink-0 place-items-center rounded-sm transition-colors"
       >
         <PlusIcon aria-hidden className="size-4" />
-      </button>
+      </PlainButton>
     </div>
   );
 }

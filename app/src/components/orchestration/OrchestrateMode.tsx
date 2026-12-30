@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type { OrchestrationProfile } from "@/api";
+import { PlainButton } from "@/components/PlainButton";
 import { cx } from "@/lib/cx";
 import { workflowKeys } from "@/lib/daemon/workflows";
 import { isRecipe, type Recipe, RECIPES, recipeFile } from "@/lib/recipes";
@@ -31,11 +32,11 @@ export function OrchestrateMode({ mode, profiles, onChange }: { mode: string; pr
   const [error, setError] = useState<string | null>(null);
   const mine = profiles.filter((p) => !p.builtin);
   const chip = (value: string, label: string, title?: string) => (
-    <button key={value} type="button" aria-pressed={mode === value} onClick={() => onChange(value)} title={title}
+    <PlainButton key={value} aria-pressed={mode === value} onClick={() => onChange(value)} title={title}
       className={cx("rounded-pill cursor-pointer border px-2.5 py-0.5 text-xs font-medium transition-colors",
         mode === value ? "bg-primary text-primary-fg border-primary" : "border-line bg-muted/40 text-muted-fg hover:text-fg")}>
       {label}
-    </button>
+    </PlainButton>
   );
   const open = async (recipe: Recipe) => {
     setError(null);
@@ -60,7 +61,7 @@ export function OrchestrateMode({ mode, profiles, onChange }: { mode: string; pr
       </div>
       <p className="text-muted-fg">
         {t(isRecipe(mode) ? `orch.recipe.${mode}.hint` : "orch.chief.hint")}{" "}
-        {isRecipe(mode) && <button type="button" className="text-primary cursor-pointer hover:underline" onClick={() => void open(mode)}>{t("orch.recipe.open")}</button>}
+        {isRecipe(mode) && <PlainButton className="text-primary cursor-pointer hover:underline" onClick={() => void open(mode)}>{t("orch.recipe.open")}</PlainButton>}
       </p>
       {error && <p role="alert" className="text-failed">{error}</p>}
     </div>

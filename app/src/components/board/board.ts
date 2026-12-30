@@ -6,6 +6,7 @@ import {
   type TransferMessage,
   type TransferReason,
 } from "@ui-sdk/core";
+import { findMove } from "./find-move";
 
 export type BoardMove = { key: string; from: string; to: string; reason: TransferReason };
 
@@ -57,7 +58,17 @@ export const board = definePrimitive({
       listLabel: (list) => context.options().listLabel?.(list),
       message: (message) => context.options().message?.(message) ?? "",
     });
-    return { transfer, accepts };
+    const cards = () => Object.values(context.store.get().lists).flat()
+      .map((key) => ({ value: key, label: context.options().itemLabel?.(key) ?? key }));
+    /** Pede a mudança sem arrastar, com o cartão e a coluna pela chave ou pelo nome. */
+    const moveCard = (card: string, column: string) => {
+      const { key, to } = findMove(context.store.get().lists, card, column, {
+        item: context.options().itemLabel, list: context.options().listLabel, accepts,
+      });
+      transfer.move(key, to, 0);
+      return `Asked to move "${card}" to "${column}".`;
+    };
+    return { transfer, accepts, cards, moveCard };
   },
   slots: (slot) => ({
     root: slot<{}, { lists: TransferLists; moving: string | null }>({
@@ -97,5 +108,5 @@ export const board = definePrimitive({
       bind: (el, { api, key }) => api.transfer.bindItem(el, key),
     }),
   }),
-  agent: { actions: [] },
+  agent: { actions: ["moveCard"], items: (api) => api.cards() },
 });

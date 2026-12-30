@@ -3,6 +3,7 @@
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@ui-sdk/react/select";
 import type { ReactNode } from "react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
+import { PlainButton } from "@/components/PlainButton";
 
 export function WallSelect({ name, label, value, options, change }: {
   /** O que o seletor filtra (o nome acessível); `label` é a opção "todos". */
@@ -24,9 +25,9 @@ export function SectionTitle({ id, open, onToggle, children }: { id: string; ope
   const Chevron = open ? ChevronDownIcon : ChevronRightIcon;
   return (
     <h2 id={id} className="text-muted-fg text-xs font-medium">
-      <button type="button" aria-expanded={open} onClick={onToggle} className="hover:text-fg flex items-center gap-1.5">
+      <PlainButton aria-expanded={open} onClick={onToggle} className="hover:text-fg flex items-center gap-1.5">
         <Chevron aria-hidden className="size-3.5" /> {children}
-      </button>
+      </PlainButton>
     </h2>
   );
 }

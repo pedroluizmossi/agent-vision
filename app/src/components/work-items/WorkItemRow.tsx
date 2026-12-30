@@ -18,6 +18,7 @@ import { WorkItemKind } from "./WorkItemKind";
 import { WorkItemAge, WorkItemMeta } from "./WorkItemMeta";
 import { useStateMenu } from "./WorkItemState";
 import { ActionButton, ActionMenuItem } from "../ActionButton";
+import { PlainButton } from "@/components/PlainButton";
 
 const action = "text-muted-fg hover:text-fg h-auto shrink-0 border-transparent bg-transparent px-1 py-1 shadow-none";
 
@@ -51,8 +52,7 @@ export function WorkItemRow({ projectId, provider, item, short, parent, place, s
   return (
     <Menu open={menu} onOpenChange={setMenu}>
       <MenuContextTrigger render={<li />} disabled={state.pending} className={cx("group relative flex min-w-0 items-start gap-0.5 px-2", selected ? "bg-muted" : "hover:bg-muted/60")}>
-        <button
-          type="button"
+        <PlainButton
           data-work-item={item.id}
           aria-current={selected || undefined}
           title={item.title}
@@ -83,7 +83,7 @@ export function WorkItemRow({ projectId, provider, item, short, parent, place, s
             />
           </span>
           {!compact && <span className="text-muted-fg flex shrink-0 flex-col items-end gap-0.5 pt-0.5 text-xs tabular-nums">{side}</span>}
-        </button>
+        </PlainButton>
         <span
           className={cx(
             "flex shrink-0 items-center pt-1",

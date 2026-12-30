@@ -4,15 +4,16 @@ import { ArrowRight, ArrowUpRight, BookOpen, CodeXml } from "lucide-react";
 import { DocNavigate } from "../blocks";
 import { openExternal } from "@/lib/links";
 import { vertices, views, type Language, type Link } from "./model";
+import { PlainButton } from "@/components/PlainButton";
 
 export function CodeReference({ source }: { source: string }) {
   const { t } = useTranslation();
   return (
-    <button className="arch-code" title={t("arch.path")} onClick={() => void openExternal(
+    <PlainButton className="arch-code" title={t("arch.path")} onClick={() => void openExternal(
       "https://github.com/pedroluizmossi/agent-vision/blob/master/" + source,
     )}>
       <CodeXml aria-hidden size={14} />{source}<ArrowUpRight aria-hidden size={13} />
-    </button>
+    </PlainButton>
   );
 }
 
@@ -55,16 +56,16 @@ export function Inspector({ id, lang, edges, pick, enter, view }: {
           const matches = edges.filter((edge) => edge[side === "from" ? "to" : "from"] === id);
           return matches.length > 0 && <div key={side}>
             <span>{t(`arch.${side}`)}</span>
-            {matches.map((edge) => <button key={edge.id} onClick={() => pick(edge.id)}>{vertices[edge[side]].label}</button>)}
+            {matches.map((edge) => <PlainButton key={edge.id} onClick={() => pick(edge.id)}>{vertices[edge[side]].label}</PlainButton>)}
           </div>;
         })}
-        {link && <div>{[link.from, link.to].map((node) => <button key={node} onClick={() => pick(node)}>{vertices[node].label}</button>)}</div>}
-        {vertex?.view && vertex.view !== view && <button className="arch-link" onClick={() => enter(vertex.view!)}>
+        {link && <div>{[link.from, link.to].map((node) => <PlainButton key={node} onClick={() => pick(node)}>{vertices[node].label}</PlainButton>)}</div>}
+        {vertex?.view && vertex.view !== view && <PlainButton className="arch-link" onClick={() => enter(vertex.view!)}>
           {t("arch.open")} · {views[vertex.view][lang]} <ArrowRight aria-hidden size={14} />
-        </button>}
-        {item.doc && <button className="arch-link" onClick={() => follow(item.doc!)}>
+        </PlainButton>}
+        {item.doc && <PlainButton className="arch-link" onClick={() => follow(item.doc!)}>
           <BookOpen aria-hidden size={14} />{t("arch.related")}
-        </button>}
+        </PlainButton>}
       </div>
     </div>
   );

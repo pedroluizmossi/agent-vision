@@ -110,7 +110,7 @@ test("a correção pedida pelo daemon aparece como aviso, e não como mensagem d
     { seq: 4, ts: at, type: "message", text: "corrigido" },
   ]);
   render(<QueryClientProvider client={new QueryClient()}><Transcript messages={messages} running={false} taskId="t1" /></QueryClientProvider>);
-  expect(await screen.findByText(/recebeu o pedido de correção \(1 de 2\)/)).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: /recebeu o pedido de correção \(1 de 2\)/ }));
   expect(screen.getByText("o filho `x` não existe")).toBeTruthy();
   expect(messages.filter((m) => m.role === "user")).toHaveLength(1);
 });
@@ -134,10 +134,7 @@ test("o painel com erro fica recolhido numa linha, e o corrigido aparece", async
   expect(await screen.findByText("corrigido")).toBeTruthy();
   expect(screen.getByText("certo")).toBeTruthy();
   expect(screen.queryByText("com erro")).toBeNull();
-  const line = screen.getByText(/recebeu o pedido de correção \(1 de 2\)/);
-  const details = line.closest("details")!;
-  details.open = true;
-  fireEvent(details, new Event("toggle"));
+  fireEvent.click(screen.getByRole("button", { name: /recebeu o pedido de correção \(1 de 2\)/ }));
   expect(await screen.findByText("com erro")).toBeTruthy();
   expect(screen.getByText("falta um filho")).toBeTruthy();
 });
@@ -369,4 +366,15 @@ test("copiar a resposta leva texto, e não o JSON do painel", () => {
   expect(panelsAsText(`${fence(code)}\n\nFim.`)).toBe("Veja:\n\n- Testes: **42** (3 novos)\n\n| A | B |\n| --- | --- |\n| x\\|y | 1 |\n\n- Nome: Ana\n- um\n- dois\n\nFim.");
   const rpm = fence("Name: av");
   expect(panelsAsText(rpm)).toBe(rpm);
+});
+
+test("o controle deslizante do painel tem nome, limites e muda o valor na tela", async () => {
+  show(fence([
+    add("/root", "s"), add("/state", { horas: 4 }),
+    add("/elements/s", el("Slider", { label: "Horas", value: { $bindState: "/horas" }, min: 1, max: 8, unit: "h" })),
+  ].join("\n")));
+  const slider = await screen.findByRole<HTMLInputElement>("slider", { name: "Horas" });
+  expect([slider.min, slider.max, slider.value]).toEqual(["1", "8", "4"]);
+  fireEvent.keyDown(slider, { key: "ArrowRight" });
+  expect(await screen.findByText("5 h")).toBeTruthy();
 });

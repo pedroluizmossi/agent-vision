@@ -12,6 +12,8 @@ import { Markdown } from "@/components/Content";
 import { groups, guidePath, type DocTopic } from "@/lib/documentation";
 import { normalizeSearch } from "@/lib/settings-registry";
 import { APP_VERSION } from "@/lib/version";
+import { PlainButton } from "@/components/PlainButton";
+import { Disclosure } from "@/components/Disclosure";
 import "./article.css";
 
 const files = import.meta.glob<string>("../../../docs/**/*.md", { query: "?raw", import: "default" });
@@ -51,11 +53,11 @@ export default function DocsLibrary({ initial }: { initial: DocTopic }) {
     a: ({ href, children }: { href?: string; children?: React.ReactNode }) => {
       if (!href) return <>{children}</>;
       const external = externalHttpsUrl(href);
-      if (external && external.origin !== base) return <button className="text-running underline" onClick={() => void openExternal(external.href)}>{children}</button>;
+      if (external && external.origin !== base) return <PlainButton className="text-running underline" onClick={() => void openExternal(external.href)}>{children}</PlainButton>;
       const url = new URL(href, new URL(path, base));
       const target = url.pathname.slice(1);
       if (url.origin !== base || !files[prefix + target]) return <>{children}</>;
-      return <button className="text-running underline" onClick={() => follow(target + url.hash)}>{children}</button>;
+      return <PlainButton className="text-running underline" onClick={() => follow(target + url.hash)}>{children}</PlainButton>;
     },
   }), [path]);
   const words = normalizeSearch(query).split(/\s+/).filter(Boolean);
@@ -124,20 +126,20 @@ export default function DocsLibrary({ initial }: { initial: DocTopic }) {
                 const expandable = selected && sections.length > 0 && !query;
                 return (
                   <Fragment key={page.id}>
-                    <button ref={selected ? active : null} aria-current={selected ? "page" : undefined}
+                    <PlainButton ref={selected ? active : null} aria-current={selected ? "page" : undefined}
                       aria-expanded={expandable ? !collapsed : undefined}
                       className="hover:bg-muted/60 text-muted-fg aria-[current]:bg-muted aria-[current]:text-fg flex h-8 w-full shrink-0 items-center gap-2 rounded-md px-2 text-start text-sm"
                       onClick={() => expandable ? setCollapsed(!collapsed) : follow(page.path)}>
                       <Icon aria-hidden className="size-4 shrink-0" />
                       <span className="truncate">{page[language]}</span>
                       {expandable && <ChevronRight aria-hidden className={`ms-auto size-3.5 shrink-0 ${collapsed ? "" : "rotate-90"}`} />}
-                    </button>
+                    </PlainButton>
                     {expandable && !collapsed && sections.map((label, i) => (
-                      <button key={i} aria-current={currentSection === i ? "location" : undefined}
+                      <PlainButton key={i} aria-current={currentSection === i ? "location" : undefined}
                         className="text-muted-fg hover:bg-muted/60 hover:text-fg aria-[current]:text-running aria-[current]:bg-running/10 min-h-7 shrink-0 rounded-md py-1.5 pe-2 ps-8 text-start text-xs"
                         title={label} onClick={() => article.current?.querySelectorAll("h2")[i]?.scrollIntoView?.({ block: "start" })}>
                         {label}
-                      </button>
+                      </PlainButton>
                     ))}
                   </Fragment>
                 );
@@ -149,10 +151,10 @@ export default function DocsLibrary({ initial }: { initial: DocTopic }) {
       </nav>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="border-line flex shrink-0 items-center gap-2 border-b py-3 ps-5 pe-3">
-          {history.length > 1 && <button className="text-muted-fg hover:bg-muted rounded-md p-2"
+          {history.length > 1 && <PlainButton className="text-muted-fg hover:bg-muted rounded-md p-2"
             aria-label={t("docs.back")} title={t("docs.back")} onClick={() => { setCollapsed(false); setHistory((old) => old.slice(0, -1)); }}>
             <ArrowLeft aria-hidden className="size-4" />
-          </button>}
+          </PlainButton>}
           <div className="min-w-0 flex-1">
             <div className="text-muted-fg truncate text-xs">{group ? categories[group][language] : t("docs.title")}</div>
             <h1 className="truncate text-lg font-semibold">{guide?.title ?? "…"}</h1>
@@ -167,10 +169,10 @@ export default function DocsLibrary({ initial }: { initial: DocTopic }) {
           <DocNavigate value={follow}>
             {guide?.parts.map((part, i) => "block" in part
               ? <Interactive key={i} name={part.block} language={language} />
-              : part.diagram ? <details key={i} className="border-line my-4 rounded-lg border px-3 py-2">
-                <summary className="text-running cursor-pointer text-sm font-medium">{t("docs.diagram")}</summary>
+              : part.diagram ? <Disclosure key={i} className="border-line my-4 rounded-lg border px-3 py-2"
+                triggerClassName="text-running p-0 text-sm" summary={t("docs.diagram")}>
                 <Markdown text={part.text} components={components} />
-              </details>
+              </Disclosure>
               : <Markdown key={i} text={part.text} components={components} />)}
           </DocNavigate>
         </article>

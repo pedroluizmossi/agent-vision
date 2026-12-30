@@ -33,6 +33,7 @@ import { RunList, RunTotals, useItemRuns } from "./WorkItemRuns";
 import { WorkItemKind } from "./WorkItemKind";
 import { StateMenu } from "./WorkItemState";
 import { ActionButton } from "../ActionButton";
+import { PlainButton } from "@/components/PlainButton";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
@@ -176,8 +177,7 @@ export function WorkItemDetail({ projectId, provider, source, id, beside, onBack
               <ul className={CARD}>
                 {data.pulls.map((pull) => (
                   <li key={pull.url ?? pull.number}>
-                    <button
-                      type="button"
+                    <PlainButton
                       onClick={() => open(pull.url ?? data.url, t("workItems.openError"))}
                       className={cx(ROW, "hover:bg-muted cursor-pointer")}
                     >
@@ -187,7 +187,7 @@ export function WorkItemDetail({ projectId, provider, source, id, beside, onBack
                         {!pull.url && <span className="text-muted-fg text-xs">{t("workItems.pullNoRepo")}</span>}
                       </span>
                       <ExternalLinkIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
-                    </button>
+                    </PlainButton>
                   </li>
                 ))}
               </ul>
@@ -220,8 +220,7 @@ export function WorkItemDetail({ projectId, provider, source, id, beside, onBack
               <ul className={CARD}>
                 {data.attachments.map((file) => (
                   <li key={file.url}>
-                    <button
-                      type="button"
+                    <PlainButton
                       title={t("workItems.openInBrowser")}
                       onClick={() => open(file.url, t("workItems.openError"))}
                       className={cx(ROW, "hover:bg-muted cursor-pointer")}
@@ -229,7 +228,7 @@ export function WorkItemDetail({ projectId, provider, source, id, beside, onBack
                       <PaperclipIcon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
                       <span className="min-w-0 flex-1 truncate font-medium">{file.name}</span>
                       {file.size !== null && <span className="text-muted-fg shrink-0 text-xs tabular-nums">{bytes(file.size)}</span>}
-                    </button>
+                    </PlainButton>
                   </li>
                 ))}
               </ul>
@@ -356,7 +355,7 @@ function RelativeButton({ provider, relative, onOpen }: {
   onOpen: (id: string) => void;
 }) {
   return (
-    <button type="button" title={relative.title} onClick={() => onOpen(relative.id)} className={cx(ROW, "hover:bg-muted cursor-pointer")}>
+    <PlainButton title={relative.title} onClick={() => onOpen(relative.id)} className={cx(ROW, "hover:bg-muted cursor-pointer")}>
       <WorkItemKind kind={relative.kind} />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="line-clamp-2 font-medium break-words">{relative.title}</span>
@@ -364,6 +363,6 @@ function RelativeButton({ provider, relative, onOpen }: {
       </span>
       {relative.state && <span className="border-line rounded-pill shrink-0 border px-2 py-px text-xs">{relative.state}</span>}
       <ChevronRightIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
-    </button>
+    </PlainButton>
   );
 }

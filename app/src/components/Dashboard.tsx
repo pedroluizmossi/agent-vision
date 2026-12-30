@@ -80,6 +80,7 @@ import { BlocksItem, BlocksList, BlocksRoot } from "./board/blocks-parts";
 import { ActionButton } from "./ActionButton";
 import { AgentChip, BrandDot, StatusBadge, StatusDot } from "./StatusBadge";
 import { AgentFace, TaskCli, TaskMark } from "./TaskFace";
+import { PlainButton } from "@/components/PlainButton";
 
 const ROWS = 5;
 
@@ -144,22 +145,20 @@ export function Dashboard() {
           headerAction={(
             <div className="flex items-center gap-3">
               {dismissedCount > 0 && (
-                <button
-                  type="button"
+                <PlainButton
                   onClick={restoreDismissed}
                   className="text-muted-fg hover:text-fg cursor-pointer text-xs hover:underline"
                 >
                   {t("home.restoreDismissed", { count: dismissedCount })}
-                </button>
+                </PlainButton>
               )}
               {canDismissAll && (
-                <button
-                  type="button"
+                <PlainButton
                   onClick={dismissAllAttention}
                   className="text-muted-fg hover:text-fg cursor-pointer text-xs hover:underline"
                 >
                   {t("home.dismissAll")}
-                </button>
+                </PlainButton>
               )}
             </div>
           )}
@@ -224,13 +223,12 @@ export function Dashboard() {
         {!visibleAttention.length && !visiblePlanned.length && dismissedCount > 0 && (
           <div className="text-muted-fg flex items-center justify-between gap-2 text-xs">
             <span>{t("home.attention")}</span>
-            <button
-              type="button"
+            <PlainButton
               onClick={restoreDismissed}
               className="hover:text-fg cursor-pointer hover:underline"
             >
               {t("home.restoreDismissed", { count: dismissedCount })}
-            </button>
+            </PlainButton>
           </div>
         )}
         <Panel title={t("home.active")} live>

@@ -25,6 +25,7 @@ import { changePath, conversationChanges, type FileChange } from "@/lib/work-sum
 import { ChangeRoots, ChangedFilesList, ChangedFilesTotals } from "./ChangedFiles";
 import { FileLineCounts } from "./FileLineCounts";
 import { Meta } from "./DetailMeta";
+import { PlainButton } from "@/components/PlainButton";
 
 const NO_LED: LedOrchestration[] = [];
 
@@ -99,10 +100,10 @@ function CompactionNote({ task, onLeave }: { task: Pick<Task, "agent" | "context
   return (
     <p className="text-muted-fg text-xs">
       {origin.agent ? t("compaction.noteInherited", { tokens, agent: AGENT_LABEL[origin.agent] }) : t("compaction.noteOwn", { tokens })}{" "}
-      <button type="button" className="text-fg underline-offset-2 hover:underline"
+      <PlainButton className="text-fg underline-offset-2 hover:underline"
         onClick={() => { onLeave?.(); runAction("app.settings", { tab: "models" }); }}>
         {t("compaction.change")}
-      </button>
+      </PlainButton>
     </p>
   );
 }
@@ -294,12 +295,12 @@ function DetailFile({ path, label, projectId, taskId, file, available }: {
     <>
       {file && <span className="text-muted-fg text-xs">{t("review.change." + file.change)}</span>}
       {view || diff ? (
-        <button type="button" className="hover:text-primary min-w-0 flex-1 truncate text-start font-mono hover:underline" dir="ltr"
+        <PlainButton className="hover:text-primary min-w-0 flex-1 truncate text-start font-mono hover:underline" dir="ltr"
           title={path ?? label} aria-label={t(diff ? "details.diff" : "details.view", { path: label })}
-          onClick={() => open(diff ? "diff" : "view")}>{label}</button>
+          onClick={() => open(diff ? "diff" : "view")}>{label}</PlainButton>
       ) : <span className="min-w-0 flex-1 truncate font-mono" dir="ltr">{label}</span>}
-      {view && diff && <button type="button" className="text-muted-fg hover:text-fg" aria-label={t("details.view", { path: label })}
-        onClick={() => open("view")}><EyeIcon aria-hidden className="size-3.5" /></button>}
+      {view && diff && <PlainButton className="text-muted-fg hover:text-fg" aria-label={t("details.view", { path: label })}
+        onClick={() => open("view")}><EyeIcon aria-hidden className="size-3.5" /></PlainButton>}
       <CopyButton text={label} label={t("details.copy", { path: label })} />
     </>
   );

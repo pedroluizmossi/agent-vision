@@ -19,6 +19,7 @@ import { AttachButton, ImageNumber, MESSAGE_FIELD, MessageBox, SendButton, useAt
 import { Markdown } from "./Content";
 import { RunFields, useRunFields } from "./RunFields";
 import { useViewerImage } from "./ImageViewer";
+import { PlainButton } from "@/components/PlainButton";
 
 interface Exchange {
   question: string;
@@ -243,7 +244,7 @@ function SentAttachment({ taskId, attachment, number }: { taskId: string; attach
   return (
     <li className="border-line bg-bg relative max-w-full overflow-hidden rounded-md border text-xs">
       {!url ? <span className="block px-2 py-2">{name}</span>
-        : picture ? <button type="button" onClick={open} data-viewer-key={viewerKey} aria-label={t("transcript.viewAttachment", { name })} className="block cursor-zoom-in">{content}</button>
+        : picture ? <PlainButton onClick={open} data-viewer-key={viewerKey} aria-label={t("transcript.viewAttachment", { name })} className="block cursor-zoom-in">{content}</PlainButton>
         : canOpenInTab(type) ? (
           <a href={url} target="_blank" rel="noreferrer" aria-label={t("transcript.openAttachment", { name })}
             className="flex items-center gap-2">{content}</a>

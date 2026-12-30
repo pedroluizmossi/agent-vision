@@ -15,6 +15,7 @@ import { isOpenProposal, isPlanProposal, proposalItems } from "@/lib/assistant";
 import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
 import { PlanItemAccept, PlanItemBefore, PlanItemEditor } from "./PlanItemEditor";
+import { PlainButton } from "@/components/PlainButton";
 
 type Plan = {
   plan: PlannedWorkItem[];
@@ -216,15 +217,14 @@ export function AssistantPlanPreview({ action }: { action: AssistantAction }) {
         <div className="bg-surface/80 border-line rounded-lg border px-3 py-2 text-[11px]">
           {longPrompt ? (
             <>
-              <button
-                type="button"
+              <PlainButton
                 aria-expanded={showPrompt}
                 onClick={() => setShowPrompt((v) => !v)}
                 className="text-muted-fg hover:text-fg flex w-full cursor-pointer items-center gap-1.5 text-start font-medium"
               >
                 <ChevronRightIcon aria-hidden className={cx("size-3.5 shrink-0 transition-transform", showPrompt && "rotate-90")} />
                 <span className="truncate">{t("orch.lead")}</span>
-              </button>
+              </PlainButton>
               <p className={cx("text-muted-fg mt-1 leading-relaxed whitespace-pre-wrap", !showPrompt && "line-clamp-2")}>
                 {proposal.prompt}
               </p>

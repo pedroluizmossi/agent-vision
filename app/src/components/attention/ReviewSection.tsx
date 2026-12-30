@@ -17,6 +17,7 @@ import { toolWindows } from "@/lib/tool-windows";
 import { AttentionSection } from "./AttentionSection";
 import { AttentionLine, DismissButton, Dot } from "./AttentionLine";
 import { useOpenTask, useTaskProject } from "./AnswerRows";
+import { PlainButton } from "@/components/PlainButton";
 
 const NO_PROJECTS: Project[] = [];
 /** Até aqui a lista inteira cabe à vista, e os lotes já nascem abertos. */
@@ -48,10 +49,10 @@ export function ReviewSection({ tasks, known, open, onOpen, onDismiss }: {
       total={tasks.length}
       onDismissAll={() => onDismiss(tasks)}
       actions={(
-        <button type="button" onClick={() => { onOpen(); toolWindows.show("review", { focus: true }); }}
+        <PlainButton onClick={() => { onOpen(); toolWindows.show("review", { focus: true }); }}
           className="text-muted-fg hover:text-fg shrink-0 cursor-pointer text-xs hover:underline">
           {t("attention.openReview")}
-        </button>
+        </PlainButton>
       )}
     >
       {batches.map((batch) => batch.title === null

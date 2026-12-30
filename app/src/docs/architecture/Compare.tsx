@@ -3,6 +3,7 @@ import { Children, isValidElement, useState, type ReactElement, type ReactNode }
 import { useTranslation } from "react-i18next";
 import { ArrowRight, Database, GitBranch, Monitor, Radio, Server, Terminal, Workflow } from "lucide-react";
 import { CodeReference } from "./Inspector";
+import { PlainButton } from "@/components/PlainButton";
 import "./architecture.css";
 
 const icons = { app: Monitor, daemon: Server, store: Database, bus: Radio, git: GitBranch, cli: Terminal, core: Workflow };
@@ -19,8 +20,8 @@ export default function Compare({ title, columns, symbols, children }: {
       <div className="arch-bar"><strong>{title}</strong><span>{t("arch.exampleLabel")}</span></div>
       <div className="arch-lab-body">
         <div className="arch-options">
-          {samples.map(({ props }, i) => <button key={props.label} aria-pressed={index === i}
-            onClick={() => setIndex(i)}>{props.label}</button>)}
+          {samples.map(({ props }, i) => <PlainButton key={props.label} aria-pressed={index === i}
+            onClick={() => setIndex(i)}>{props.label}</PlainButton>)}
         </div>
         <div aria-live="polite">
           <div className="arch-cells">

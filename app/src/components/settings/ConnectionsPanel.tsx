@@ -21,6 +21,7 @@ import { useResolvedAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { bytes, count, dateTime, relative } from "@/lib/format";
 import { useQueryClient } from "@tanstack/react-query";
+import { Disclosure } from "@/components/Disclosure";
 
 const USAGE_DAYS = 7;
 
@@ -170,8 +171,7 @@ function UsageBlock({ usage }: { usage: ConnectionToolUsage[] }) {
   const name = (u: ConnectionToolUsage) => u.tool ? `${u.source} · ${u.tool}` : t(`connections.usageSource.${u.source}`, { defaultValue: u.source });
   const failures = (u: ConnectionToolUsage) => u.failures.map((f) => `${t(`connections.outcome.${f.outcome}`)} (${count(f.calls)})`).join(", ");
   return (
-    <details className="border-line rounded-lg border p-3">
-      <summary className="cursor-pointer text-sm font-medium">{t("connections.usageTitle", { days: USAGE_DAYS })}</summary>
+    <Disclosure className="border-line rounded-lg border p-3" triggerClassName="p-0 text-sm" summary={t("connections.usageTitle", { days: USAGE_DAYS })}>
       <SegmentedControl aria-label={t("connections.usageGroup")} value={group} className="mt-3"
         onValueChange={(value) => setGroup(USAGE_GROUPS.find((g) => g === value) ?? group)}>
         <SegmentedControlIndicator />
@@ -216,7 +216,7 @@ function UsageBlock({ usage }: { usage: ConnectionToolUsage[] }) {
           </table>
         </div>
       )}
-    </details>
+    </Disclosure>
   );
 }
 

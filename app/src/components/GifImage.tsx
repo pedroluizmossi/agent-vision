@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { PauseIcon, PlayIcon } from "lucide-react";
 import { cx } from "@/lib/cx";
 import { gifPlayDurationMs, isGifBlob, parseGif, type GifInfo } from "@/lib/gif";
+import { PlainButton } from "@/components/PlainButton";
 
 function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -194,8 +195,7 @@ export function GifImage({
           )}
         </>,
       )}
-      <button
-        type="button"
+      <PlainButton
         aria-label={label}
         aria-pressed={playing}
         title={label}
@@ -213,7 +213,7 @@ export function GifImage({
           ? <PauseIcon aria-hidden className="size-2.5 shrink-0" />
           : <PlayIcon aria-hidden className="size-2.5 shrink-0 fill-current" />}
         <span>GIF</span>
-      </button>
+      </PlainButton>
     </span>
   );
 }

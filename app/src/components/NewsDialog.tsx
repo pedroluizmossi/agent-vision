@@ -12,6 +12,7 @@ import { useUserSettings } from "@/lib/settings-context";
 import { isNewer, justUpdated, updater, useReleases, useUpdate, useUpdateCheck, useVersions } from "@/lib/update";
 import { OnGitHub, ReleaseText } from "./ReleaseNotes";
 import { VersionTable } from "./VersionTable";
+import { PlainButton } from "@/components/PlainButton";
 
 const RELEASES_PAGE = "https://github.com/pedroluizmossi/agent-vision/releases";
 
@@ -98,14 +99,14 @@ function News({ check, onClose }: { check: ReturnType<typeof useUpdateCheck>; on
             {releases.map((r) => {
               const mark = r.version === app ? "using" : isNewer(r.version, app) ? "new" : null;
               return (
-                <button key={r.version} type="button" aria-current={r === release ? "true" : undefined} onClick={() => setChosen(r.version)}
+                <PlainButton key={r.version} aria-current={r === release ? "true" : undefined} onClick={() => setChosen(r.version)}
                   className="hover:bg-muted/60 text-muted-fg aria-[current]:bg-muted aria-[current]:text-fg flex shrink-0 flex-col rounded-md px-2.5 py-1.5 text-start">
                   <span className="flex items-baseline justify-between gap-2 text-sm tabular-nums">
                     {r.version}{" "}
                     {mark && <span className={cx("text-xs", mark === "new" ? "text-running font-medium" : "text-muted-fg")}>{t(`news.mark.${mark}`)}</span>}
                   </span>
                   {r.published_at && <span className="text-muted-fg text-xs">{dateMedium(r.published_at)}</span>}
-                </button>
+                </PlainButton>
               );
             })}
           </nav>

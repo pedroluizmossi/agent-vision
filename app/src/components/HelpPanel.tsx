@@ -15,6 +15,7 @@ import { useScreenProject } from "@/lib/screen-project";
 import { ChatView } from "./ChatView";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys } from "./ComposerParts";
 import { ToolWindowMenu, useToolWindow } from "./workbench/ToolWindowMenu";
+import { PlainButton } from "@/components/PlainButton";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 /** Valor do seletor para a conversa sem projeto (só o índice de código). */
@@ -230,13 +231,12 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
       <ul aria-label={t("help.suggestions")} className="flex flex-col gap-1.5">
         {suggestions.map((text) => (
           <li key={text}>
-            <button
-              type="button"
+            <PlainButton
               onClick={() => void send(text)} disabled={nothingToRead || sending}
               className="border-line hover:bg-muted w-full rounded-md border px-3 py-2 text-start text-sm disabled:opacity-50"
             >
               {text}
-            </button>
+            </PlainButton>
           </li>
         ))}
       </ul>

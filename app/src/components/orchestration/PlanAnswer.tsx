@@ -7,6 +7,7 @@ import { ActionButton } from "@/components/ActionButton";
 import { useSendMessage } from "@/lib/daemon";
 import type { PlanDecision } from "@/lib/orchestration";
 import { indexWork, useWorkOverview } from "@/lib/planned-work";
+import { Disclosure } from "@/components/Disclosure";
 
 /**
  * O que dá para fazer diante de uma pergunta, sem sair da tela do plano: responder por texto (abre um turno na
@@ -37,8 +38,7 @@ export function PlanAnswer({ plan, need }: { plan: PlanState; need: Extract<Plan
         </Button>
       </div>
       {accepted.length > 0 && (
-        <details className="text-muted-fg">
-          <summary className="cursor-pointer">{t("orch.needs.reopen", { count: accepted.length })}</summary>
+        <Disclosure className="text-muted-fg" triggerClassName="text-muted-fg p-0 text-[length:inherit] font-normal" summary={t("orch.needs.reopen", { count: accepted.length })}>
           <p className="mt-1">{t("orch.needs.reopenHint")}</p>
           <ul className="mt-1 flex flex-col gap-1">
             {accepted.map((item) => (
@@ -49,7 +49,7 @@ export function PlanAnswer({ plan, need }: { plan: PlanState; need: Extract<Plan
               </li>
             ))}
           </ul>
-        </details>
+        </Disclosure>
       )}
     </div>
   );

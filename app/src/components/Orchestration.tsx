@@ -32,6 +32,7 @@ import { LEAD_NODE_ID, PlanTopology } from "./orchestration/PlanTopology";
 import { PlanInspector, usePlanCommand } from "./orchestration/PlanInspector";
 import { OrchestrationProfilesDialog } from "./orchestration/OrchestrationProfilesDialog";
 import { itemStageLabel, itemVisualState, SegmentedProgress } from "./orchestration/SegmentedProgress";
+import { PlainButton } from "@/components/PlainButton";
 
 const FILTERS = ["open", "attention", "closed"] as const;
 type Filter = (typeof FILTERS)[number];
@@ -85,8 +86,7 @@ function PlanDeliverablesGrid({
           const selected = selectedId === item.id;
           return (
             <li key={item.id}>
-              <button
-                type="button"
+              <PlainButton
                 onClick={() => onSelect(item.id)}
                 aria-pressed={selected}
                 className={cx(
@@ -114,7 +114,7 @@ function PlanDeliverablesGrid({
                   </span>
                   {owner?.cost != null && <span>{money(owner.cost)}</span>}
                 </div>
-              </button>
+              </PlainButton>
             </li>
           );
         })}
@@ -376,9 +376,8 @@ export function Orchestration() {
             {FILTERS.map((f) => {
               const badge = filterCounts[f];
               return (
-                <button
+                <PlainButton
                   key={f}
-                  type="button"
                   aria-pressed={filter === f}
                   onClick={() => setFilter(f)}
                   className={cx(
@@ -392,7 +391,7 @@ export function Orchestration() {
                       {count(badge)}
                     </span>
                   )}
-                </button>
+                </PlainButton>
               );
             })}
           </div>
@@ -430,8 +429,7 @@ export function Orchestration() {
                 const badge = plan ? planStatusMeta(plan, t) : null;
                 return (
                   <li key={item.execution_id}>
-                    <button
-                      type="button"
+                    <PlainButton
                       onClick={() => setSelectedPlanId(item.execution_id!)}
                       aria-pressed={selected}
                       className={cx(
@@ -457,7 +455,7 @@ export function Orchestration() {
                         </span>
                         {plan && <span className="text-fg font-medium">{money(plan.spent)}</span>}
                       </div>
-                    </button>
+                    </PlainButton>
                   </li>
                 );
               })}

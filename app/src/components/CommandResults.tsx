@@ -3,13 +3,14 @@
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRightIcon, LoaderCircleIcon, SquareTerminalIcon, XIcon } from "lucide-react";
+import { LoaderCircleIcon, SquareTerminalIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { toast } from "@ui-sdk/react/toast";
 import { api, type TaskCommand } from "@/api";
 import { cx } from "@/lib/cx";
 import { isDue, taskCommandsQuery, type CommandResult } from "@/lib/command-results";
+import { Disclosure } from "@/components/Disclosure";
 
 const STATUS: Record<TaskCommand["state"], CommandResult["status"]> = {
   running: "running", done: "finished_unknown_exit_code", closed: "terminal_closed", not_run: "not_run",
@@ -94,16 +95,14 @@ export function SentCommands({ results }: { results: CommandResult[] }) {
     <ul aria-label={t("commandResults.sent")} className="flex w-full max-w-[85%] flex-col items-end gap-1">
       {results.map((result, i) => (
         <li key={i} className="max-w-full min-w-0">
-          <details className="group/command border-line rounded-lg border text-sm">
-            <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-1.5">
-              <ChevronRightIcon aria-hidden className="text-muted-fg size-3.5 shrink-0 transition-transform group-open/command:rotate-90 motion-reduce:transition-none" />
+          <Disclosure className="border-line rounded-lg border text-sm" triggerClassName="px-3 py-1.5 font-normal [&>svg]:text-muted-fg" summary={<>
               <span className="min-w-0 truncate font-mono text-xs">{result.command.trim().split("\n")[0]}</span>
               <span className={cx("shrink-0 text-xs", failed(result) ? "text-failed" : "text-muted-fg")}>{statusText(result, t)}</span>
-            </summary>
+            </>}>
             <div className="border-line flex flex-col gap-2 border-t px-3 py-2">
               <Details result={result} />
             </div>
-          </details>
+          </Disclosure>
         </li>
       ))}
     </ul>

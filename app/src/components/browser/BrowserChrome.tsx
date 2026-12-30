@@ -20,6 +20,7 @@ import { AddressBar } from "./AddressBar";
 import { PickBar } from "./PickBar";
 import { RecordingBar } from "./RecordingBar";
 import { StartPage } from "./StartPage";
+import { PlainButton } from "@/components/PlainButton";
 
 export type BrowserStep = "back" | "forward" | "reload" | "stop";
 
@@ -91,18 +92,18 @@ export function BrowserChrome(props: BrowserChromeProps) {
         {tabs.map((tab) => (
           <div key={tab.id} className={cx("flex max-w-48 shrink-0 items-center rounded-t-md border border-b-0 text-xs",
             tab.active ? "border-line bg-bg text-fg" : "text-muted-fg border-transparent")}>
-            <button type="button" aria-pressed={tab.active} title={name(tab)} className="flex min-w-0 items-center gap-1.5 px-2 py-1.5"
+            <PlainButton aria-pressed={tab.active} title={name(tab)} className="flex min-w-0 items-center gap-1.5 px-2 py-1.5"
               onClick={() => onSelect(tab.id)}>
               {tab.loading || (tab.active && loading)
                 ? <LoaderCircleIcon aria-hidden className="size-3 shrink-0 animate-spin motion-reduce:animate-none" />
                 : <SiteIcon pluginId={pluginId} tab={tab} />}
               <span className="truncate">{name(tab)}</span>
-            </button>
+            </PlainButton>
             {!!tab.tasks?.length && <TabOwner taskId={tab.tasks.at(-1)!} />}
-            <button type="button" aria-label={t("nativeBrowser.closeTab", { title: name(tab) })} className="hover:text-fg pr-1.5"
+            <PlainButton aria-label={t("nativeBrowser.closeTab", { title: name(tab) })} className="hover:text-fg pr-1.5"
               onClick={() => onClose(tab.id)}>
               <XIcon aria-hidden className="size-3" />
-            </button>
+            </PlainButton>
           </div>
         ))}
         <Button aria-label={t("nativeBrowser.newTab")} title={t("nativeBrowser.newTab")} className="mb-1 border-transparent bg-transparent px-1.5 shadow-none"

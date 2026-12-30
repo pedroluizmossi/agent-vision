@@ -656,7 +656,12 @@ test("personalização rápida oculta seções e lembra a largura e o recolhimen
   const panel = within(await screen.findByRole("complementary", { name: "Detalhes da conversa" }));
   expect(await panel.findByText("Limite não informado")).toBeTruthy();
   expect(panel.queryByRole("meter")).toBeNull();
-  fireEvent.keyDown(panel.getByRole("button", { name: "Redimensionar painel de detalhes" }), { key: "ArrowLeft" });
+  const grip = panel.getByRole("separator", { name: "Redimensionar painel de detalhes" });
+  fireEvent.keyDown(grip, { key: "End" });
+  expect([grip.getAttribute("aria-valuenow"), grip.getAttribute("aria-valuemax")]).toEqual(["640", "640"]);
+  fireEvent.keyDown(grip, { key: "Home" });
+  expect([grip.getAttribute("aria-valuenow"), grip.getAttribute("aria-valuemin")]).toEqual(["280", "280"]);
+  for (let i = 0; i < 10; i++) fireEvent.keyDown(grip, { key: "ArrowLeft" });
   fireEvent.click(panel.getByRole("button", { name: "Personalizar painel" }));
   fireEvent.click(await screen.findByRole("button", { name: "Essencial" }));
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
