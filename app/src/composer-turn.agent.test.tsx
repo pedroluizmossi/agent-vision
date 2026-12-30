@@ -583,3 +583,41 @@ test("no painel de baixo, Esc no campo também para o turno, sem tirar o foco de
   await waitFor(() => expect(cancel).toHaveBeenCalledWith(base.id));
   expect(document.activeElement).toBe(field());
 });
+
+test("o companheiro só aparece ligado, segue o turno e comemora só o fim que o usuário viu", async () => {
+  const stage = () => document.querySelector("[data-companion]");
+  setup(base, working);
+  renderTask(base);
+  await screen.findByText("Rodando Bash");
+  expect(stage()).toBeNull();
+  cleanup();
+
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, companion: true }));
+  const sockets: { url: string; onmessage?: (event: { data: string }) => void }[] = [];
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    onmessage?: (event: { data: string }) => void;
+    constructor(readonly url: string) { sockets.push(this); queueMicrotask(() => this.onopen?.()); }
+    send() {}
+    close() {}
+  });
+  renderTask(base);
+  // A linha de estado continua dizendo tudo a quem usa leitor de tela; o desenho fica de fora.
+  expect((await screen.findByText("Rodando Bash")).closest("[role=status]")!.textContent).toContain("cargo test");
+  expect(stage()!.getAttribute("data-companion")).toBe("command");
+  expect(stage()!.querySelectorAll("[data-block=command]")).toHaveLength(1);
+  expect([...stage()!.querySelectorAll("svg")].every((svg) => svg.closest("[aria-hidden]"))).toBe(true);
+
+  const done: Task = { ...base, status: "completed", finished_at: ts };
+  vi.spyOn(api, "task").mockResolvedValue(done);
+  vi.spyOn(api, "tasks").mockResolvedValue([done]);
+  act(() => sockets.filter((ws) => /\/ws(?:\?|$)/.test(ws.url)).forEach((ws) => ws.onmessage?.({ data: JSON.stringify({ kind: "task", data: done }) })));
+  await waitFor(() => expect(stage()!.getAttribute("data-companion")).toBe("done"));
+  await waitFor(() => expect(stage()!.getAttribute("data-companion")).toBe("resting"), { timeout: 4000 });
+  cleanup();
+
+  // Abrir uma conversa que já tinha acabado não comemora.
+  setup(done, working);
+  renderTask(done);
+  await waitFor(() => expect(stage()?.getAttribute("data-companion")).toBe("resting"));
+});

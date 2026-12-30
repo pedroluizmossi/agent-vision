@@ -166,6 +166,8 @@ export type UserSettings = {
   planOpen: boolean;
   /** A última linha da saída de um comando demorado, na linha acima do campo. */
   commandOutput: boolean;
+  /** O robozinho em cima do campo da conversa. */
+  companion: boolean;
   detailIdentity: boolean;
   detailModelId: boolean;
   detailFullPath: boolean;
@@ -431,6 +433,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   detailsOpen: true,
   planOpen: true,
   commandOutput: true,
+  companion: false,
   detailIdentity: true,
   detailModelId: false,
   detailFullPath: false,
@@ -626,6 +629,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     detailDensity: oneOf(["inherit", ...DENSITIES] as const, values.detailDensity, d.detailDensity),
     planOpen: bool(values.planOpen, d.planOpen),
     commandOutput: bool(values.commandOutput, d.commandOutput),
+    companion: bool(values.companion, d.companion),
     detailsOpen: bool(values.detailsOpen, bool(readValue("av.layout.chatDetails"), d.detailsOpen)),
     detailIdentity: bool(values.detailIdentity, d.detailIdentity),
     detailModelId: bool(values.detailModelId, d.detailModelId),

@@ -431,6 +431,7 @@ export const SETTINGS: readonly SettingDef[] = [
   }),
   onOff("planOpen", { section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.planOpen", description: "settings.planOpenDescription" }),
   onOff("commandOutput", { section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.commandOutput", description: "settings.commandOutputDescription" }),
+  onOff("companion", { section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.companion", description: "settings.companionDescription" }),
   onOff("newMessagesLine", { section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.newMessagesLine", description: "settings.newMessagesLineDescription" }),
   onOff("quoteSelection", { section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.quoteSelection", description: "settings.quoteSelectionDescription" }),
   choice("mcpApps", MCP_APPS, (v, t) => t(`settings.mcpApps.${v}`), {

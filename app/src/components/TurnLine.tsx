@@ -45,11 +45,13 @@ function callText(call: RunningCall, t: TFunction) {
  * Uma linha só, de altura fixa: o que muda nela (o comando, o tempo, o botão que chega depois) não mexe no campo nem na conversa.
  * O agent esperando você vem em destaque.
  */
-export function TurnLine({ task, status, question = false, background }: {
+export function TurnLine({ task, status, question = false, background, plain = false }: {
   task: Task;
   status: TurnStatus;
   question?: boolean;
   background: "command" | "subagent" | "both";
+  /** Sem o ícone: quem mostra o estado é o companheiro ao lado. */
+  plain?: boolean;
 }) {
   const { t } = useTranslation();
   const has = useAgentFeature();
@@ -67,7 +69,7 @@ export function TurnLine({ task, status, question = false, background }: {
   const detail = call ? shortDetail(call.detail, taskRoots(task)) : status.kind === "retry" ? status.retry.reason : null;
   const said = (
     <>
-      <span aria-hidden className="flex">{icon}</span>
+      {!plain && <span aria-hidden className="flex">{icon}</span>}
       <span className={call ? "shrink-0" : "min-w-0 truncate"}>{text}</span>
       {detail && <span className="min-w-0 truncate font-mono">{detail}</span>}
     </>
