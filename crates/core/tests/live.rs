@@ -2171,10 +2171,14 @@ async fn o_send_num_turno_que_o_usuario_abriu_traz_o_resultado_a_quem_mandou() {
     s.says(parent, "trabalhando").await;
     let child = delegate(&s, parent, "oi");
     s.settled(child).await;
+    // Antes de sair, o resultado do primeiro turno voltaria a esperar, e a mesma entrega valeria para o do usuário.
+    wait(|| s.mgr.deliveries(parent).unwrap()[0].state == av_core::DeliveryState::Sending).await;
     s.mgr.send_message(child, "etapas do usuário".into()).unwrap();
     s.says_times(child, "trabalhando", 2).await;
     let args = serde_json::json!({ "id": child, "message": "mais isto" });
     av_core::orchestration::call(&s.mgr, parent, "send", &args).await.unwrap();
+    // Sem chegar à CLI antes do fim da etapa, ela abriria o turno 3.
+    wait(|| received(&s, "mais isto") == 1).await;
     s.mark("etapa");
     s.turns(child, 2).await;
     let turns: Vec<u32> = s.mgr.deliveries(parent).unwrap().iter().map(|d| d.child_turn).collect();
