@@ -191,9 +191,10 @@ turn() {
   fi
   case "$2" in *rajada*) spontaneous "o teste acabou" "logo depois" ;; esac
   rm -f "$st/busy"
-  # A mensagem que viu o turno ocupado já gravou a pendência.
+  # A mensagem que viu o turno ocupado já gravou a pendência. Se outro turno começou nesta espera (`busy` de novo), a
+  # pendência é dele: pegá-la aqui rodaria a mesma mensagem duas vezes.
   sleep 0.05
-  if [ -f "$st/pending-line" ]; then
+  if [ ! -f "$st/busy" ] && [ -f "$st/pending-line" ]; then
     pl=$(cat "$st/pending-line")
     rm -f "$st/pending-line"
     turn "$(field uuid "$pl")" "$pl"
