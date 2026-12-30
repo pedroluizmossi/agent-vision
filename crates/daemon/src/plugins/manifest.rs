@@ -1001,14 +1001,16 @@ max_autonomy = "full"
     }
 
     #[test]
-    fn sugere_telas_e_recusa_contador_sem_barra_lateral() {
+    fn sugere_telas_e_recusa_contador_fora_delas() {
         let com = VALIDO.replace("tools = true", r#"tools = true
 actions = [{id="painel",label="Painel",location="screen",sidebar=true,badge=true,window=true}]"#);
         let tmp = tempfile::tempdir().unwrap();
         let dir = plugin_dir(tmp.path(), "workflow", &com);
         let m = load(&dir, &known).unwrap();
         assert!(m.contributes.actions[0].window);
-        assert!(erro(&com.replace("sidebar=true", "sidebar=false")).contains("ação inválida"));
+        // O contador fica no botão da faixa: não depende mais do link lateral, que saiu do app.
+        let dir = plugin_dir(tmp.path(), "sem-link", &com.replace("sidebar=true,", "").replace("id = \"workflow\"", "id = \"sem-link\""));
+        assert!(load(&dir, &known).unwrap().contributes.actions[0].badge);
         assert!(erro(&com.replace("screen", "palette")).contains("ação inválida"));
         assert!(erro(&com.replace("window=true", "window=true,native_browser=true")).contains("já vêm com o app"));
     }

@@ -45,7 +45,7 @@ import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
 import { BotDialogs } from "@/components/bots/BotDialogs";
 import { PluginNavGhost, PluginNavMenu, usePluginNavDrag, usePluginNavDrop } from "@/components/PluginNav";
-import { PluginStripes, usePluginWindows } from "@/components/PluginWindows";
+import { PluginNavBadge, PluginStripes, usePluginWindows } from "@/components/PluginWindows";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import { ActivityButton } from "@/components/ActivityButton";
@@ -169,7 +169,7 @@ function AppShell() {
   const connection = useDaemonSync();
   useProviders();
   const layout = useLayout();
-  const pluginWindows = usePluginWindows(settings.pluginNav, updateSettings);
+  const pluginWindows = usePluginWindows(settings, updateSettings);
   const pluginNavDrag = usePluginNavDrag((key) => pluginWindows.navigation.find((a) => a.key === key)?.nav);
   const pluginNavDrop = usePluginNavDrop();
   useNativeBrowserLink(usePlugins().data, settings.nativeBrowser, connection === "online");
@@ -258,6 +258,7 @@ function AppShell() {
             render={<Link to="/plugins/$pluginId/$screenId" params={{ pluginId: a.plugin, screenId: a.id }} draggable={false} />}
             title={a.title} className={cx(settings.workbenchTabs ? NAV_ICON_LINK : NAV_LINK, "min-w-0 max-w-full")}>
             <a.Icon aria-hidden className="size-4" /> <span className={settings.workbenchTabs ? "sr-only" : "truncate"}>{a.label}</span>
+            {a.badge && <span className={settings.workbenchTabs ? "absolute -end-0.5 -top-0.5 flex" : "flex"}><PluginNavBadge screen={a.key} /></span>}
           </Button></PluginNavMenu>)}
         </nav>
         {settings.workbenchTabs && <WorkbenchTabs pluginNavigation={pluginWindows.navigation} />}
@@ -313,7 +314,6 @@ function AppShell() {
             contents={{
               projects: (
                 <ProjectSidebar
-                  pluginLinks={pluginWindows.links}
                   disabled={connection !== "online"}
                   indicator={settings.activityIndicator}
                   sessionActivity={settings.sessionActivity}

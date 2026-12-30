@@ -27,7 +27,7 @@ pub(super) fn validate_actions(actions: &[Action]) -> Result<(), PluginError> {
     if actions.len() > 24
         || actions.iter().any(|a| {
             ((a.sidebar || a.window || a.navigation) && a.location != Location::Screen)
-                || (a.badge && !a.sidebar && a.location != Location::Chat)
+                || (a.badge && !matches!(a.location, Location::Screen | Location::Chat))
                 || (a.icon.is_some() && matches!(a.location, Location::Palette | Location::Task | Location::Project | Location::File | Location::Session))
                 || !valid_id(&a.id)
                 || !ids.insert(&a.id)
@@ -237,6 +237,7 @@ pub struct Action {
     pub id: String,
     pub label: String,
     pub location: Location,
+    /// Era um link acima dos projetos. O app não o mostra mais: aceito para os plugins que já o pedem.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sidebar: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

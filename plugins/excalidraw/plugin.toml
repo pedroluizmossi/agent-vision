@@ -9,7 +9,7 @@ command = ["/usr/bin/node", "../main.ts"]
 tools = true
 settings = "settings.schema.json"
 actions = [
-  { id = "board", label = "Excalidraw", location = "screen", icon = "pencil_ruler", sidebar = true, window = true }
+  { id = "board", label = "Excalidraw", location = "screen", icon = "pencil_ruler", window = true }
 ]
 
 [permissions]

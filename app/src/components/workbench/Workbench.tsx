@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
 import { PluginNavMenuItem } from "../PluginNav";
-import { PluginStripes, type PluginStripe } from "../PluginWindows";
+import { badgeText, PluginStripes, usePluginBadge, type PluginStripe } from "../PluginWindows";
 import { Fragment, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { BookOpenIcon, PuzzleIcon, ActivityIcon, ClipboardListIcon, FileDiffIcon, FolderTreeIcon, ServerIcon, SparklesIcon, PanelBottomIcon, type LucideIcon } from "lucide-react";
@@ -137,7 +137,9 @@ function StripeButton({ id, layout, anchor, plugin, items }: { plugin?: PluginSt
   const { t } = useTranslation();
   const ui = TOOL_WINDOW_UI[id];
   const keys = useActionKeysLabel(ui?.action ?? "");
-  const count = useBadgeCount(id);
+  const own = useBadgeCount(id);
+  const fromPlugin = usePluginBadge(plugin?.badge ? plugin.key : undefined);
+  const count = plugin ? fromPlugin : own;
   const draggedId = useDraggedId();
   const key = plugin ? `${id}/${plugin.key}` : id;
   // Quem arrasta lê daqui o que o botão mostra; só importa no instante em que ele é pego.
@@ -146,7 +148,7 @@ function StripeButton({ id, layout, anchor, plugin, items }: { plugin?: PluginSt
     const map = items.current;
     map.set(key, {
       id,
-      label: plugin?.label ?? t(ui.label),
+      label: plugin?.nav.label ?? t(ui.label),
       icon: plugin?.icon ?? ui.icon,
       show: plugin?.show ?? (() => toolWindows.show(id, { focus: true })),
       nav: plugin?.nav,
@@ -155,7 +157,7 @@ function StripeButton({ id, layout, anchor, plugin, items }: { plugin?: PluginSt
   });
   if (!ui) return null;
   const Icon = plugin?.icon ?? ui.icon;
-  const label = plugin ? plugin.label : count > 0 ? `${t(ui.label)}: ${t(BADGE_LABEL[id], { count })}` : t(ui.label);
+  const label = plugin ? (count > 0 ? `${plugin.label}: ${badgeText(count)}` : plugin.label) : count > 0 ? `${t(ui.label)}: ${t(BADGE_LABEL[id], { count })}` : t(ui.label);
   const visible = isVisible(layout, id) && (!plugin || plugin.selected);
   const restore = id === "console" && layout.maximized === id;
   const hint = id !== "console" ? label : restore ? t("panel.restoreHint") : visible ? t("panel.hide") : t("panel.openHint");
@@ -184,7 +186,7 @@ function StripeButton({ id, layout, anchor, plugin, items }: { plugin?: PluginSt
             // O que só está rodando não pede ação: a contagem fica neutra.
             <span aria-hidden className={cx("rounded-pill absolute -end-0.5 -top-0.5 min-w-4 px-1 text-center text-[0.625rem] leading-4 tabular-nums",
               id === "activity" ? "bg-muted text-running" : "bg-primary text-primary-fg")}>
-              {count > 99 ? "99+" : count}
+              {badgeText(count)}
             </span>
           )}
         </TooltipTrigger>

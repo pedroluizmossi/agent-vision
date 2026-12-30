@@ -9,7 +9,7 @@ No Linux, use Node.js 22.18+ em `/usr/bin/node`, com suporte a TypeScript e a `n
 1. Abra **Configurações → Plugins → Plugins oficiais** e instale **My TODO**. Pela CLI, use `av plugin install-official todo`. Se o daemon ainda não incluir esta versão, use `av plugin install ./plugins/todo` na raiz do repositório.
 2. Confira as permissões e ligue o plugin.
 3. Em **Acessos e extensões**, escolha **Substituir ações do rascunho pelas sugestões do plugin**. Revise as sete ações e aplique as que quiser usar.
-4. Abra **Meus TODOs** na barra de projetos ou na paleta. O ícone de checklist na faixa de ferramentas encaixa a agenda ao lado da conversa. Para captura rápida, associe uma combinação livre a **todo · Criar TODO** em **Configurações → Atalhos**.
+4. Abra **Meus TODOs** na paleta ou no ícone de checklist da faixa de ferramentas, que encaixa a agenda ao lado da conversa e mostra quantas pendências há. Para captura rápida, associe uma combinação livre a **todo · Criar TODO** em **Configurações → Atalhos**.
 
 Na atualização da 0.1 ou 0.2, instale a nova versão preservando a pasta de dados, confira as permissões e aplique novamente as sugestões de ações para receber os novos painéis. O banco é migrado na primeira abertura. Para exibir a agenda também na barra superior, adicione `"navigation": true` à ação `agenda` antes de aplicar.
 

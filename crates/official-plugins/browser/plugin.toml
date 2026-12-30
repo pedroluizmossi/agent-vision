@@ -9,7 +9,7 @@ command = ["builtin"]
 tools = true
 settings = "settings.schema.json"
 actions = [
-  { id = "panel", label = "Navegador", location = "screen", icon = "globe", sidebar = true, window = true, native_browser = true }
+  { id = "panel", label = "Navegador", location = "screen", icon = "globe", window = true, native_browser = true }
 ]
 
 [permissions]

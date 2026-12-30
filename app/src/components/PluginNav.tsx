@@ -43,9 +43,9 @@ export function overHeader({ x, y }: { x: number; y: number }): boolean {
 export const showPluginNavDrop = (point: DragPoint | null) => set(point && { ...point, item: null, over: true });
 
 /** O menu do topo vai receber o que está sendo arrastado. */
-export const usePluginNavDrop = () => useSyncExternalStore(subscribe, () => !!dragging?.over && !dragging.item?.onTop);
+export const usePluginNavDrop = () => useSyncExternalStore(subscribe, () => !!dragging && !dragging.item);
 
-/** Os eventos de um grupo de links de plugin (`data-plugin-link`): soltar no cabeçalho põe no topo; de lá para fora, tira. */
+/** Os eventos do menu do topo: puxar um link de plugin (`data-plugin-link`) para fora do cabeçalho o tira de lá. */
 export function usePluginNavDrag(find: (key: string) => PluginNavItem | undefined) {
   return usePointerDrag<PluginNavItem>({
     grab: (event) => {
@@ -57,19 +57,19 @@ export function usePluginNavDrag(find: (key: string) => PluginNavItem | undefine
     move: (item, point) => set({ ...point, item, over: overHeader(point) }),
     drop: (item, point) => {
       set(null);
-      if (overHeader(point) !== item.onTop) item.setOnTop(!item.onTop);
+      if (!overHeader(point)) item.setOnTop(false);
     },
     cancel: () => set(null),
   }).props;
 }
 
-/** O que se vê durante o arraste de um link: o rótulo junto do ponteiro e o que acontece ao soltar. */
+/** O que se vê ao puxar um link do topo: o rótulo junto do ponteiro e o que acontece ao soltar. */
 export function PluginNavGhost() {
   const { t } = useTranslation();
   const state = useSyncExternalStore(subscribe, () => dragging);
   if (!state?.item) return null;
-  const { item: { label, icon, onTop }, over, x, y } = state;
-  return <DragGhost icon={icon} label={label} x={x} y={y} target={over === onTop ? null : t(onTop ? "plugins.nav.dropOff" : "plugins.nav.dropOn")} />;
+  const { item: { label, icon }, over, x, y } = state;
+  return <DragGhost icon={icon} label={label} x={x} y={y} target={over ? null : t("plugins.nav.dropOff")} />;
 }
 
 /** A opção que faz o mesmo que arrastar, para o teclado e o toque. */

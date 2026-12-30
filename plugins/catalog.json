@@ -26,7 +26,7 @@
         },
         {
           "path": "README.md",
-          "sha256": "a86a436cfe38c5b0af32c559d4a68f3d9fe8a369019617a140de57ac1c2662f1",
+          "sha256": "1d185b16ec283a1c365cc6e7dbf813459defff7f1d864219db2dee6cdcba9a47",
           "executable": false
         },
         {
@@ -51,7 +51,7 @@
         },
         {
           "path": "plugin.toml",
-          "sha256": "710a4804c701be7c00efb6f7b5ab14297506ce60db282f056ad44b3023c053cf",
+          "sha256": "c1385681eb37dc0e3057b53c690a889d0db5fdaf185aa0a96e39b1524904a553",
           "executable": false
         },
         {
@@ -103,7 +103,7 @@
         },
         {
           "path": "README.md",
-          "sha256": "a8d313abd78f0c121e127425facef7606886acb06e322b20d0538c43542f28d5",
+          "sha256": "c444e010ff4af458964dc3187cb4f971cbb75de7786a7db2cc62bb924fc0674e",
           "executable": false
         },
         {
@@ -159,7 +159,8 @@
         "sha256:1bf0f9d92a152b349a1ca2f32383fcbd7744c06475474ddeb8534c4b3abb2f5a",
         "sha256:6a1110292ff80368def3fdb60d6cbe11a1a62e5d0625a4a7e983ba5cac8ae4ae",
         "sha256:8bfb191995226040ff2081c772c6604a6e67a007b9139220577912347fe471d9",
-        "sha256:c260cbc0011d1ccfc48a188e3a86b79a0e1aa4a6a9be915301998de1578eb208"
+        "sha256:c260cbc0011d1ccfc48a188e3a86b79a0e1aa4a6a9be915301998de1578eb208",
+        "sha256:254acf91fe3546de766719badff68176ac8c02d7bcfc26f1205fd4ab36a02303"
       ]
     }
   ],

@@ -104,12 +104,11 @@ label = "Resumo"
 location = "screen"
 navigation = true
 icon = "list_checks"
-sidebar = true
 window = true
 badge = true
 ```
 
-Em telas, `navigation` cria uma entrada no menu do topo (o usuário [pode mudar isso](../guias/plugins.md#integrar-uma-tela-ao-app)), `sidebar` cria um link lateral e `window` ganha um botão próprio na faixa de ferramentas. A posição de encaixe é compartilhada. `native_browser` troca a tela pelo navegador da janela no app desktop, e só vale num plugin que vem com o app. Os ícones aceitos são `list_checks`, `notebook`, `timer`, `calendar`, `globe`, `pencil_ruler` e `puzzle` (padrão). `badge` exige `sidebar`. Todos vêm desligados. Com contador ativo e barra montada, o app consulta `ui/render` a cada 30 segundos em primeiro plano e após interações. Para exibir a contagem, inclua `badge` inteiro de 0 a 999999 na resposta. Omita para esconder. Renderizar sem interação deve ser uma leitura sem efeitos colaterais. As contribuições `palette` e `screen` registram ações configuráveis com id `plugin.<id>/<ação>`, sem teclas padrão.
+Em telas, `navigation` cria uma entrada no menu do topo (o usuário [pode mudar isso](../guias/plugins.md#integrar-uma-tela-ao-app)), e `window` ganha um botão próprio na faixa de ferramentas. `sidebar` criava um link acima dos projetos: ainda é aceito, mas nenhum plugin aparece mais ali, e a tela que só tem ele vai para o menu do topo. A posição de encaixe é compartilhada. `native_browser` troca a tela pelo navegador da janela no app desktop, e só vale num plugin que vem com o app. Os ícones aceitos são `list_checks`, `notebook`, `timer`, `calendar`, `globe`, `pencil_ruler` e `puzzle` (padrão). `badge` mostra um contador no botão da faixa e no do topo. Todos vêm desligados. Com contador ativo e o botão à vista, o app consulta `ui/render` a cada 30 segundos em primeiro plano e após interações. Para exibir a contagem, inclua `badge` inteiro de 0 a 999999 na resposta. Omita para esconder. Renderizar sem interação deve ser uma leitura sem efeitos colaterais. As contribuições `palette` e `screen` registram ações configuráveis com id `plugin.<id>/<ação>`, sem teclas padrão.
 
 ### Blocos interativos
 
@@ -251,6 +250,6 @@ icon = "list_checks"
 ```
 
 - `dashboard` usa `ui/render` com `surface: "dashboard"`. O cartão entra na coluna lateral e pode ser movido ou ocultado. **Ver todos** abre a primeira tela aprovada do plugin.
-- `chat` usa `ui/render` com `surface: "chat"`, `task_id` e `project_id` opcionais. Na conversa existente, o daemon resolve o projeto da tarefa. Na nova, valida o projeto escolhido. Aqui `badge` pode ser usado sem `sidebar`. A consulta do contador pode ocorrer com o painel fechado.
+- `chat` usa `ui/render` com `surface: "chat"`, `task_id` e `project_id` opcionais. Na conversa existente, o daemon resolve o projeto da tarefa. Na nova, valida o projeto escolhido. A consulta do contador pode ocorrer com o painel fechado.
 - `message` usa `ui/action` com `surface: "message"`, o contexto da tarefa e `interaction: {id: "capture", values: {title, description}}`. O usuário revisa o título e um trecho de até 1024 caracteres antes de enviar. Não há leitura automática do histórico.
 - O bloco `{"type":"compose","id":"sent","prompt":"Revisar testes","delegate":true}` só oferece controles no painel do Chat. O usuário pode editar o texto e acrescentá-lo ao rascunho. Com `delegate` em uma conversa aberta, pode também enviar ao agent atual. Só após o envio aceito o app retorna uma interação com o id do bloco e valores vazios. O plugin não escolhe o destinatário.

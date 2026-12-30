@@ -43,12 +43,10 @@ const ALL_LABELS = "all labels";
  * rota só o que usa (o item dela que está aberto). Uma propriedade nova destes componentes precisa manter a identidade.
  */
 export const ProjectSidebar = memo(function ProjectSidebar({
-  pluginLinks,
   disabled,
   indicator = "count",
   sessionActivity = "recent",
 }: {
-  pluginLinks?: React.ReactNode;
   disabled?: boolean;
   indicator?: ActivityIndicator;
   sessionActivity?: SessionActivity;
@@ -185,7 +183,6 @@ export const ProjectSidebar = memo(function ProjectSidebar({
   return (
     <aside aria-label={t("sidebar.projects")} data-sidebar-density={settings.sidebarDensity}
       data-title-lines={settings.sidebarTitleLines} className="flex min-h-0 min-w-0 flex-col">
-      {pluginLinks}
       <div className="space-y-1.5 border-b border-line px-2 py-2">
         <div className="flex items-center justify-between gap-1">
           <div className="flex min-w-0 items-center gap-1">

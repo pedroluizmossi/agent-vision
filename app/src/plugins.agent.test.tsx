@@ -542,8 +542,7 @@ test("atalho configurado abre a tela e a lista envia mudanças e ações de cont
       menu: [{ id: "archive", label: "Guardar item" }] }],
   }));
   renderApp();
-  const nav = await screen.findByRole("navigation", { name: "Janelas de plugins" });
-  expect(await within(nav).findByText("19")).toBeTruthy();
+  const button = await screen.findByRole("button", { name: "workflow · Minha visão: 19" });
   fireEvent.keyDown(document.body, { key: "u", ctrlKey: true, shiftKey: true });
   const checkbox = await screen.findByRole("checkbox", { name: "Revisão" });
   fireEvent.click(checkbox);
@@ -554,7 +553,7 @@ test("atalho configurado abre a tela e a lista envia mudanças e ações de cont
   fireEvent.click(await screen.findByRole("menuitem", { name: "Guardar item" }));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("workflow", "painel", undefined, true,
     { id: "linhas", values: { item: "a", action: "archive" } }));
-  fireEvent.click(within(nav).getByRole("button", { name: "Encaixar Minha visão" }));
+  fireEvent.click(button);
   await waitFor(() => expect(screen.getAllByText("Situação da equipe")).toHaveLength(2));
 });
 
