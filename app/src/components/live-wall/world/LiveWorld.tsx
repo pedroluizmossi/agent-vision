@@ -15,7 +15,7 @@ import { useProjects } from "@/lib/daemon";
 import { bestView, landsOf, liveWorld, worldLayout, type Box, type WorldPlot } from "@/lib/live-world";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { projectOf } from "@/lib/projects";
-import { useSkin } from "@/lib/package-art";
+import { useSkin, useSkinPending } from "@/lib/package-art";
 import { inLand, terrainFor } from "@/lib/skins";
 import type { LiveCanvasProps } from "../LiveCanvas";
 import { Beam } from "./Beam";
@@ -222,5 +222,6 @@ function World({ teams, sessions, finished, helpers, opened, onOpen, onHelper, f
 }
 
 export default function LiveWorld(props: Parameters<typeof World>[0]) {
+  if (useSkinPending(useUserSettings().liveSkin)) return null;
   return <ReactFlowProvider><World {...props} /></ReactFlowProvider>;
 }

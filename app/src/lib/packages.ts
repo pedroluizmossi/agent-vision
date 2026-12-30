@@ -195,7 +195,7 @@ const themesOf = (pkg: string, items: readonly PackageItem[]): (PackageChoice & 
  */
 export function usePackageLook(saved: UserSettings) {
   const qc = useQueryClient();
-  const list = usePackages().data;
+  const { data: list, isPending } = usePackages();
   const [trial, setTrial] = useState<Trial | null>(null);
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   const need = useCallback((pkg: string) => setAsked((prev) => (prev.has(pkg) ? prev : new Set(prev).add(pkg))), []);
@@ -211,13 +211,15 @@ export function usePackageLook(saved: UserSettings) {
 
   const using = packagesInUse(settings);
   const wanted = (active ?? []).filter((pkg) => needsArt(pkg.items) && (using.has(pkg.id) || asked.has(pkg.id)));
-  const loaded = useQueries({
+  const { loaded, waiting } = useQueries({
     queries: wanted.map((pkg) => ({
       queryKey: contentKey(pkg.id, pkg.version),
       queryFn: async () => loadArt(await api.packageContent(pkg.id)),
       staleTime: Infinity, gcTime: Infinity, retry: false,
     })),
-    combine: useCallback((results: { data?: LoadedArt }[]) => results.flatMap((result) => result.data ?? []), []),
+    combine: useCallback((results: { data?: LoadedArt; isPending: boolean }[]) => ({
+      loaded: results.flatMap((result) => result.data ?? []), waiting: results.some((result) => result.isPending),
+    }), []),
   });
 
   const themes = useMemo(() => (active ?? []).flatMap((pkg) => themesOf(pkg.id, pkg.items)), [active]);
@@ -229,9 +231,10 @@ export function usePackageLook(saved: UserSettings) {
       skins: new Map(all.flatMap((one) => [...one.skins])),
       mascots: new Map(all.flatMap((one) => [...one.mascots])),
       choices: { theme: themes, skin: choices("skin"), mascot: choices("mascot") },
+      loading: isPending || waiting,
       need,
     };
-  }, [loaded, trial, active, themes, need]);
+  }, [loaded, waiting, isPending, trial, active, themes, need]);
   // Lido pelo registro das Configurações, que não é componente.
   setPackageSkins(art.choices.skin);
 

@@ -20,16 +20,24 @@ export interface PackageArt {
   mascots: ReadonlyMap<string, MascotSheet>;
   /** Tudo o que está instalado e dá para escolher. */
   choices: { theme: readonly (PackageChoice & PackageTheme)[]; skin: readonly PackageChoice[]; mascot: readonly PackageChoice[] };
+  /** A lista dos instalados ou as imagens de um deles ainda estão chegando. */
+  loading: boolean;
   /** Pede as imagens de um pacote que ninguém está usando. */
   need: (pkg: string) => void;
 }
 
-const NONE: PackageArt = { skins: new Map(), mascots: new Map(), choices: { theme: [], skin: [], mascot: [] }, need: () => {} };
+const NONE: PackageArt = { skins: new Map(), mascots: new Map(), choices: { theme: [], skin: [], mascot: [] }, loading: false, need: () => {} };
 export const PackageArtContext = createContext<PackageArt>(NONE);
 
-/** O visual pelo id. Enquanto as imagens de um da loja não chegam, vale o padrão. */
+/** O visual pelo id. Enquanto as imagens de um da loja não chegam, e se elas falharem, vale o padrão. */
 export function useSkin(id: string): Skin {
   return useContext(PackageArtContext).skins.get(id) ?? skinOf(id);
+}
+
+/** O visual é da loja e ainda está chegando: quem desenha espera, em vez de piscar o padrão. */
+export function useSkinPending(id: string): boolean {
+  const { skins, loading } = useContext(PackageArtContext);
+  return loading && packageOf(id) != null && !skins.has(id);
 }
 
 /** Pede as imagens do pacote de onde o item vem; o que é do app não precisa. */

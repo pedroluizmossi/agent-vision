@@ -134,6 +134,22 @@ test("um tema retirado enquanto o app está aberto sai na consulta seguinte à l
   await waitFor(() => expect(preset()).toBe("carbon"));
 });
 
+test("o Mundo espera o visual da loja chegar, e mostra o do app se ele falhar", async () => {
+  const spec = { sea: ["#101010", "#202020"], base: "island" };
+  here = [{ ...asInstalled(snow), id: "space-skin", items: [{ id: "space", name: both("Espaço"), type: "skin", path: "", spec }] }];
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", liveSkin: "pkg:space-skin/space" }));
+  localStorage.setItem("av.live.layout", JSON.stringify("world"));
+  let fail: (error: Error) => void = () => {};
+  vi.mocked(api.packageContent).mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+  open("/live");
+  await waitFor(() => expect(api.packageContent).toHaveBeenCalledWith("space-skin"));
+  await screen.findByRole("radio", { name: "Mundo" });
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(document.querySelector(".av-world-water")).toBeNull();
+  fail(new Error("pasta apagada"));
+  await waitFor(() => expect(document.querySelector(".av-world-water")).toBeTruthy());
+});
+
 test("o filtro e a busca acham por tipo e por palavra, e os plugins oficiais ficam na mesma tela", async () => {
   const router = open();
   await card("Neve");
