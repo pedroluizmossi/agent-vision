@@ -124,6 +124,29 @@ Quando o pai vê um aviso, um achado ou um resultado depende do que ele está fa
 - **Num plano coordenado**, os avisos e achados entram no turno da coordenadora, e os resultados esperam o fim dele, com a
   supervisão.
 
+### Mudar o rumo de uma subtarefa
+
+O pai pode mandar `send` a uma subtarefa que está rodando, para corrigir o pedido ou contar algo que mudou, sem cancelar
+([ADR 0094](../contribuir/decisoes/0094-pai-e-irmas-no-meio-do-turno.md)). A instrução entra no turno dela entre duas etapas, e o
+resultado é um só. Se o turno acabar antes, ou se ela roda sem a sessão viva, a instrução abre o turno seguinte, e só o resultado
+dele conta como final. A resposta da ferramenta diz qual dos dois casos é.
+
+- Na conversa da subtarefa, a mensagem aparece com "Enviada pela tarefa que delegou esta". Antes de ser lida, fica na fila, onde
+  você pode editá-la ou tirá-la.
+- Se a subtarefa falhar ou for cancelada antes, a instrução é descartada: o pai recebe o fim e decide.
+- Uma sessão do terminal continua mandando `send` só a uma tarefa parada.
+
+### Entre subtarefas
+
+Uma subtarefa que muda algo de que outra depende, como uma API ou um formato, pode avisá-la direto. `list_siblings` mostra as outras
+subtarefas da mesma tarefa, e `notify_sibling` manda o aviso.
+
+- **É um aviso, não uma ordem.** Chega no meio do turno, marcado como dado de outra subtarefa. Quem divide o trabalho e decide
+  continua sendo o pai.
+- **Nunca abre um turno.** Se a outra terminar sem ler, o aviso vai para o pai, que pode repassar.
+- **Limites:** até 2.000 caracteres, 5 sem ler por destino e 20 por subtarefa. Não alcança revisões nem subtarefas de outra tarefa.
+- Você vê esses avisos na aba **Comunicação**. Para desligar, defina `AV_SIBLING_NOTES=0` no daemon.
+
 Na aba **Comunicação** de uma árvore de tarefas, cada troca vira uma mensagem marcada: a instrução de cada
 `delegate` ou `send`, o relatório do fim de cada turno invocado (marcado como pergunta quando for o caso, e lido
 quando o pai o viu pelo `wait`, pelo `result`, no meio do turno ou por um turno de entrega), cada aviso e cada achado.

@@ -621,6 +621,13 @@ impl Manager {
     /// reaberta; aceita pelo usuário é recusada. A conversa continua na mesma sessão ou, com
     /// a worktree já mesclada, numa nova tentativa do mesmo item, a partir do código atual.
     pub fn send_to_child(&self, caller: Uuid, child: &Task, message: String) -> Result<Task> {
+        // No meio do turno dela, sem devolver o item: ele ainda está andando.
+        if self.engaged(child.id) {
+            if self.work_for_execution(child.id)?.is_some() {
+                self.check_plan_running(child)?;
+            }
+            return self.send_running(caller, child.id, message);
+        }
         let item = self.work_for_execution(child.id)?;
         let (Some(item), Some(_)) = (item, self.work_coordinated(caller)?) else {
             return self.send_invoked(caller, child.id, message);

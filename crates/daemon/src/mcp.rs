@@ -7,7 +7,7 @@
 //! - a `changes`, se a tarefa revisa a worktree de outra ou é um passo de workflow que começa numa com o trabalho de outros
 //!   (`Manager::uses_review`);
 //! - a `notify_parent` e a `report_finding`, se a tarefa foi delegada por outra (`Manager::uses_parent_tools` e
-//!   `Manager::uses_findings`: a revisão pedida só recebe a segunda);
+//!   `Manager::uses_findings`: a revisão pedida só recebe a segunda), com as que falam com as irmãs (`Manager::uses_sibling_tools`);
 //! - as `question_*`, se ela fala com o usuário (`Manager::asks_user`);
 //! - as `watch*`, se ela pode acompanhar tarefas que não delegou (`Manager::uses_watches`, ADR 0079);
 //! - as de propor o plano, se é uma orquestração direta sem plano aprovado (`Manager::uses_direct_tools`, ADR 0076);
@@ -187,7 +187,7 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
     }
     let (notices, findings) = (Manager::uses_parent_tools(&task), Manager::uses_findings(&task));
     if notices || findings {
-        out.sources.push(Box::new(ParentSource { manager: s.manager.clone(), task: id, notices, findings }));
+        out.sources.push(Box::new(ParentSource { manager: s.manager.clone(), task: id, notices, findings, siblings: Manager::uses_sibling_tools(&task) }));
     }
     if Manager::asks_user(&task) {
         out.sources.push(Box::new(QuestionSource { manager: s.manager.clone(), task: id }));
@@ -967,7 +967,7 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
         let answer = review.call("finish_review", &incomplete).await.unwrap();
         assert!(answer["isError"] == true && answer["content"][0]["text"].as_str().unwrap().contains("`findings`"), "{answer}");
         // A revisão pedida manda achados a quem espera, mas não avisa nem pergunta (ADR 0093).
-        let to_parent = crate::tool_sources::ParentSource { manager: manager.clone(), task: reader.id, notices: false, findings: true };
+        let to_parent = crate::tool_sources::ParentSource { manager: manager.clone(), task: reader.id, notices: false, findings: true, siblings: false };
         let offered = to_parent.catalog().await.unwrap();
         assert_eq!(offered.tools.iter().map(|t| t["name"].as_str().unwrap()).collect::<Vec<_>>(), ["report_finding"]);
         assert!(offered.instructions.unwrap().contains("assim que o confirmar") && to_parent.call("notify_parent", &json!({ "text": "x" })).await.is_err());

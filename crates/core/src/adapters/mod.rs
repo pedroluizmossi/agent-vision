@@ -79,6 +79,12 @@ pub fn agent_questions() -> bool {
     *ON.get_or_init(|| std::env::var("AV_AGENT_QUESTIONS").map_or(true, |v| v.trim() != "0"))
 }
 
+/// Se as subtarefas de uma mesma tarefa podem se avisar (`notify_sibling`, ADR 0094). `AV_SIBLING_NOTES=0` desliga.
+pub fn sibling_notes() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("AV_SIBLING_NOTES").map_or(true, |v| v.trim() != "0"))
+}
+
 /// Quantas vezes seguidas o daemon pede ao agent que corrija um painel (ADR 0066). `AV_PANEL_FIXES=0` desliga.
 pub fn panel_fixes() -> u32 {
     static MAX: std::sync::OnceLock<u32> = std::sync::OnceLock::new();

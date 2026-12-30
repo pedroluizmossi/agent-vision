@@ -401,7 +401,7 @@ export function diagnosticReport(input: ReportInput, { hidePaths }: { hidePaths:
       ["service_stop_secs", system.service_stop_secs], ["service_health_secs", system.service_health_secs],
       ["task_services_max", system.task_services_max], ["credential_ttl_secs", system.credential_ttl_secs],
       ["stdio_idle_secs", system.stdio_idle_secs], ["tool_output_chars", system.tool_output_chars],
-      ["claude_plan_tools", system.claude_plan_tools], ["agent_plan", system.agent_plan], ["codex_reasoning_summary", system.codex_reasoning_summary], ["claude_thinking_summary", system.claude_thinking_summary], ["agent_questions", system.agent_questions], ["conversation_links", system.conversation_links], ["panel_fixes", system.panel_fixes],
+      ["claude_plan_tools", system.claude_plan_tools], ["agent_plan", system.agent_plan], ["codex_reasoning_summary", system.codex_reasoning_summary], ["claude_thinking_summary", system.claude_thinking_summary], ["agent_questions", system.agent_questions], ["sibling_notes", system.sibling_notes], ["conversation_links", system.conversation_links], ["panel_fixes", system.panel_fixes],
     ] as const) row(key, v(value));
 
     section("plugins");

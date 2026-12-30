@@ -631,6 +631,8 @@ pub(crate) struct ParentSource {
     pub notices: bool,
     /// `Manager::uses_findings`: recebe a `report_finding`.
     pub findings: bool,
+    /// `Manager::uses_sibling_tools`: recebe as que falam com as outras subtarefas.
+    pub siblings: bool,
 }
 
 impl ToolSource for ParentSource {
@@ -650,9 +652,13 @@ impl ToolSource for ParentSource {
                 (self.findings, &REPORT_FINDING, if self.notices { "" } else { FINDING_INSTRUCTIONS }),
             ];
             let offered: Vec<_> = offered.into_iter().filter(|(on, ..)| *on).collect();
-            let guide: Vec<&str> = offered.iter().map(|(.., guide)| *guide).filter(|guide| !guide.is_empty()).collect();
+            let mut guide: Vec<&str> = offered.iter().map(|(.., guide)| *guide).filter(|guide| !guide.is_empty()).collect();
+            let siblings = if self.siblings { av_core::orchestration::SIBLING_TOOLS } else { &[] };
+            if self.siblings {
+                guide.push(av_core::orchestration::SIBLING_INSTRUCTIONS);
+            }
             Ok(SourceCatalog {
-                tools: offered.iter().map(|(_, tool, _)| listed(tool)).collect(),
+                tools: offered.iter().map(|(_, tool, _)| *tool).chain(siblings).map(listed).collect(),
                 instructions: Some(guide.join(" ")),
                 ..Default::default()
             })
@@ -665,6 +671,8 @@ impl ToolSource for ParentSource {
                 av_core::orchestration::notify_parent(&self.manager, self.task, arguments).await
             } else if self.findings && tool == REPORT_FINDING.name {
                 av_core::orchestration::report_finding(&self.manager, self.task, arguments).await
+            } else if self.siblings && av_core::orchestration::SIBLING_TOOLS.iter().any(|t| t.name == tool) {
+                av_core::orchestration::sibling(&self.manager, self.task, tool, arguments)
             } else {
                 return Err(format!("ferramenta desconhecida: {tool}").into());
             };

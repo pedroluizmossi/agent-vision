@@ -740,6 +740,8 @@ export interface SystemInfo {
   claude_thinking_summary?: boolean;
   /** As tarefas do usuário aprendem a deixar perguntas para ele (`AV_AGENT_QUESTIONS`). */
   agent_questions?: boolean;
+  /** As subtarefas de uma mesma tarefa podem se avisar (`AV_SIBLING_NOTES`). */
+  sibling_notes?: boolean;
   /** Os PRs e as issues entram sozinhos na conversa (`AV_CONVERSATION_LINKS`). */
   conversation_links?: boolean;
   /** Quantas vezes seguidas o daemon pede a correção de um painel (`AV_PANEL_FIXES`; 0: nunca). */

@@ -102,6 +102,8 @@ pub struct MessageOptions {
     pub note: Option<String>,
     /// O usuário a escreveu, com o token mestre ([`Task::asked_by_user`]). O padrão é não.
     pub from_user: bool,
+    /// A tarefa que delegou esta e a mandou ([`QueuedMessage::from`]).
+    pub from: Option<Uuid>,
 }
 
 impl MessageOptions {
@@ -117,7 +119,7 @@ impl MessageOptions {
 
 impl From<&QueuedMessage> for MessageOptions {
     fn from(item: &QueuedMessage) -> Self {
-        Self { attachments: item.attachments.clone(), effort: item.effort.clone(), from_user: item.from_user, ..Self::default() }
+        Self { attachments: item.attachments.clone(), effort: item.effort.clone(), from_user: item.from_user, from: item.from, ..Self::default() }
     }
 }
 
@@ -724,7 +726,7 @@ impl Manager {
     }
 
     pub(super) fn queue_locked(&self, id: Uuid, text: String, options: MessageOptions) -> Result<Task> {
-        let MessageOptions { attachments, effort, enter_turn, from_user, .. } = options;
+        let MessageOptions { attachments, effort, enter_turn, from_user, from, .. } = options;
         validate_message(&text, &attachments)?;
         let effort = clean_effort(effort)?;
         let task = self.get_task(id)?;
@@ -733,7 +735,7 @@ impl Manager {
             return self.send_locked(id, text, MessageOptions { attachments, effort, from_user, ..Default::default() }, TurnOrigin::User);
         }
         let at_turn_end = enter_turn && task.status == TaskStatus::Running && !self.live_open_for(id);
-        let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, effort, from_user, created_at: Utc::now(), at_turn_end, enter_turn };
+        let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, effort, from_user, created_at: Utc::now(), at_turn_end, enter_turn, from };
         let (task, _) = self
             .inner
             .store
@@ -964,6 +966,12 @@ impl Manager {
         self.inner.send_now.lock().unwrap().remove(&id);
         let Ok(task) = self.get_task(id) else { return };
         let Some(next) = task.queue.first().cloned() else { return };
+        // A de quem delegou pede a trava dele antes desta ([`Manager::deliver_from_parent`]).
+        if next.from.is_some() {
+            drop(_claim);
+            self.deliver_from_parent(id);
+            return;
+        }
         // Esperando subtarefas o turno também acabou bem; só falha e cancelamento seguram a fila.
         let held = !task.status.is_idle() || matches!(task.status, TaskStatus::Failed | TaskStatus::Cancelled);
         if held || self.engaged(id) {
@@ -981,7 +989,7 @@ impl Manager {
     }
 
     /// Diz na conversa por que a mensagem continua na fila, uma vez só. Com `claims` seguro e a tarefa sem turno.
-    fn note_unsent(&self, id: Uuid, why: &ManagerError) -> anyhow::Result<()> {
+    pub(super) fn note_unsent(&self, id: Uuid, why: &ManagerError) -> anyhow::Result<()> {
         let store = &self.inner.store;
         let kind = EventKind::Notice { text: format!("A mensagem da fila não foi enviada: {why}") };
         let last = store.tail_events(id, 1)?.pop();

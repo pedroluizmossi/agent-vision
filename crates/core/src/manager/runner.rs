@@ -940,6 +940,7 @@ impl Runner {
                 }
                 _ => EventKind::UserMessage {
                     text: self.turn.prompt.clone(), attachments: self.turn.attachments.clone(), message_id: self.turn.message_id.clone(),
+                    from: None,
                 },
             });
         }
@@ -1802,7 +1803,7 @@ impl Runner {
                 if let Some(effort) = &item.effort {
                     self.change_effort(Some(effort.clone()).filter(|e| !e.is_empty()));
                 }
-                self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()) });
+                self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()), from: item.from });
             }
             Entry::Mail(event) => {
                 self.emit(event);
@@ -1912,7 +1913,7 @@ impl Runner {
             lt.steer = Some(Steer { uuid: uuid.clone(), turn, accepted: None });
         }
         self.change_effort(effort);
-        self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()) });
+        self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()), from: item.from });
         lt.mine = Some(uuid.clone());
         lt.awaiting = true;
         lt.started = false;

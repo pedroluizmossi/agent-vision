@@ -53,7 +53,7 @@ export function DeliveryRow({ items, notes = [], taskLabel, taskFace }: {
   const from = [...new Set([...items, ...notes].map((item) => item.child))];
   const title = [
     items.length > 0 && t("transcript.deliveries", { count: items.length }),
-    notes.length > 0 && t("transcript.deliveryNotes", { count: notes.length }),
+    notes.length > 0 && t(notes.every((note) => note.sibling) ? "transcript.siblingNotes" : "transcript.deliveryNotes", { count: notes.length }),
   ].filter(Boolean).join(" · ");
   const faces = taskFace ? from.slice(0, 3).map((id) => [id, taskFace(id)] as const).filter(([, node]) => node) : [];
   return (
@@ -92,7 +92,7 @@ export function DeliveryRow({ items, notes = [], taskLabel, taskFace }: {
               <span className="flex min-w-0 items-center gap-2 text-sm">
                 {taskFace?.(note.child)}
                 <span className={cx("shrink-0 text-xs", note.severity === "high" || note.urgent ? "text-failed" : "text-muted-fg")}>
-                  {t(note.severity ? `transcript.finding.${note.severity}` : note.urgent ? "comms.tag.urgent_notice" : "comms.tag.notice")}
+                  {t(note.severity ? `transcript.finding.${note.severity}` : note.sibling ? "transcript.siblingNotice" : note.urgent ? "comms.tag.urgent_notice" : "comms.tag.notice")}
                 </span>
                 <Link to="/tasks/$taskId" params={{ taskId: note.child }} search={(s) => s} className="min-w-0 truncate">
                   {name(note.child)}

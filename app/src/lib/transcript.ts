@@ -76,6 +76,8 @@ export interface TurnMetadata {
 export interface TranscriptMetadata {
   turn?: TurnMetadata;
   attachments?: Attachment[];
+  /** A tarefa que delegou esta mandou a mensagem no meio do turno (ADR 0094). */
+  from?: string;
   /** A mensagem veio da tarefa aberta no terminal, não da conversa do app. */
   terminal?: boolean;
   /** Primeira mensagem depois de a conversa trocar de lugar: a tela põe um divisor antes dela. */
@@ -213,8 +215,8 @@ export function createTranscript() {
           role: "user",
           parts: [{ type: "text", content: e.text }],
           createdAt: new Date(e.ts),
-          ...(e.attachments?.length || (e.message_id && messages.length)
-            ? { metadata: { ...(e.attachments?.length && { attachments: e.attachments }), ...(e.message_id && messages.length > 0 && { rewindTo: e.seq }) } }
+          ...(e.attachments?.length || e.from || (e.message_id && messages.length)
+            ? { metadata: { ...(e.from && { from: e.from }), ...(e.attachments?.length && { attachments: e.attachments }), ...(e.message_id && messages.length > 0 && { rewindTo: e.seq }) } }
             : {}),
         });
         break;

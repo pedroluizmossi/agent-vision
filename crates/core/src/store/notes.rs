@@ -26,7 +26,10 @@ pub(crate) const URGENT_EVERY: Duration = Duration::minutes(5);
 /// Achados de uma subtarefa; o resto vai na resposta final.
 pub(crate) const MAX_FINDINGS: u32 = 30;
 
-const COLUMNS: &str = "id, parent, child, text, urgent, created_at, read_at, severity";
+/// Avisos de uma subtarefa às irmãs; o resto vai por quem delegou.
+pub(crate) const MAX_TO_SIBLINGS: u32 = 20;
+
+const COLUMNS: &str = "id, parent, child, text, urgent, created_at, read_at, severity, sibling";
 
 fn note(r: &Row<'_>) -> rusqlite::Result<TaskNote> {
     let uuid = |i: usize| r.get::<_, String>(i).map(|s| s.parse().unwrap_or_default());
@@ -39,6 +42,7 @@ fn note(r: &Row<'_>) -> rusqlite::Result<TaskNote> {
         created_at: utc(Some(r.get(5)?)).unwrap_or_default(),
         read_at: utc(r.get(6)?),
         severity: r.get::<_, Option<String>>(7)?.and_then(|s| serde_json::from_value(s.into()).ok()),
+        sibling: r.get(8)?,
     })
 }
 
@@ -48,6 +52,16 @@ pub(crate) enum NoteRefused {
     TooMany,
     UrgentTooSoon,
     TooManyFindings,
+    TooManyToSiblings,
+}
+
+/// O que é a nota.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NoteKind {
+    Notice { urgent: bool },
+    Finding(ReviewSeverity),
+    /// Para uma irmã: não acorda ninguém.
+    Sibling,
 }
 
 pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
@@ -62,13 +76,14 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
              read_at    TEXT,
              sending    INTEGER NOT NULL DEFAULT 0,
              severity   TEXT,
-             woke       INTEGER
+             woke       INTEGER,
+             sibling    INTEGER NOT NULL DEFAULT 0
          );
          CREATE INDEX IF NOT EXISTS task_notes_parent ON task_notes(parent, read_at);
          CREATE INDEX IF NOT EXISTS task_notes_child ON task_notes(child);",
     )?;
     // Bancos de antes de cada coluna.
-    for (name, kind) in [("sending", "INTEGER NOT NULL DEFAULT 0"), ("severity", "TEXT"), ("woke", "INTEGER")] {
+    for (name, kind) in [("sending", "INTEGER NOT NULL DEFAULT 0"), ("severity", "TEXT"), ("woke", "INTEGER"), ("sibling", "INTEGER NOT NULL DEFAULT 0")] {
         if !super::has_column(conn, "task_notes", name)? {
             conn.execute_batch(&format!("ALTER TABLE task_notes ADD COLUMN {name} {kind};"))?;
         }
@@ -109,9 +124,9 @@ pub(super) fn task_deleted(conn: &Connection, id: Uuid) -> anyhow::Result<()> {
 }
 
 impl Store {
-    /// Grava a nota de `child` para `parent`, ou diz por que não. Com `severity` é um achado: o grave não espera o
-    /// intervalo da urgente, porque quem limita os turnos que ele abre é [`Store::wakes_parent`].
-    pub(crate) fn add_note(&self, parent: Uuid, child: Uuid, text: &str, urgent: bool, severity: Option<ReviewSeverity>) -> anyhow::Result<Result<Uuid, NoteRefused>> {
+    /// Grava a nota de `child` para `parent`, ou diz por que não. O achado grave não espera o intervalo da urgente, porque
+    /// quem limita os turnos que ele abre é [`Store::wakes_parent`].
+    pub(crate) fn add_note(&self, parent: Uuid, child: Uuid, text: &str, kind: NoteKind) -> anyhow::Result<Result<Uuid, NoteRefused>> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let (parent_s, child_s) = (parent.to_string(), child.to_string());
@@ -124,11 +139,21 @@ impl Store {
             return Ok(Err(NoteRefused::TooMany));
         }
         let now = Utc::now();
+        let (urgent, severity) = match kind {
+            NoteKind::Notice { urgent } => (urgent, None),
+            NoteKind::Finding(severity) => (severity == ReviewSeverity::High, Some(severity)),
+            NoteKind::Sibling => (false, None),
+        };
+        let sent = |what: &str| -> rusqlite::Result<u32> {
+            tx.query_row(&format!("SELECT COUNT(*) FROM task_notes WHERE child = ?1 AND {what}"), [&child_s], |r| r.get(0))
+        };
         if severity.is_some() {
-            let sent: u32 =
-                tx.query_row("SELECT COUNT(*) FROM task_notes WHERE child = ?1 AND severity IS NOT NULL", [&child_s], |r| r.get(0))?;
-            if sent >= MAX_FINDINGS {
+            if sent("severity IS NOT NULL")? >= MAX_FINDINGS {
                 return Ok(Err(NoteRefused::TooManyFindings));
+            }
+        } else if kind == NoteKind::Sibling {
+            if sent("sibling")? >= MAX_TO_SIBLINGS {
+                return Ok(Err(NoteRefused::TooManyToSiblings));
             }
         } else if urgent {
             let last: Option<String> = tx.query_row(
@@ -142,8 +167,8 @@ impl Store {
         }
         let id = Uuid::new_v4();
         tx.execute(
-            "INSERT INTO task_notes (id, parent, child, text, urgent, created_at, severity) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![id.to_string(), parent_s, child_s, text, urgent, now.to_rfc3339(), severity.map(ReviewSeverity::as_str)],
+            "INSERT INTO task_notes (id, parent, child, text, urgent, created_at, severity, sibling) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![id.to_string(), parent_s, child_s, text, urgent, now.to_rfc3339(), severity.map(ReviewSeverity::as_str), kind == NoteKind::Sibling],
         )?;
         tx.commit()?;
         Ok(Ok(id))
@@ -201,6 +226,26 @@ impl Store {
         Ok(found > 0)
     }
 
+    /// `task` terminou sem ler o que as irmãs mandaram: vai a `parent`, que delegou as duas e pode repassar. Devolve quem mandou.
+    pub(crate) fn return_sibling_notes(&self, task: Uuid, parent: Uuid) -> anyhow::Result<Vec<Uuid>> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let senders = {
+            let mut stmt = tx.prepare_cached("SELECT child FROM task_notes WHERE parent = ?1 AND sibling AND read_at IS NULL")?;
+            stmt.query_map([task.to_string()], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        if senders.is_empty() {
+            return Ok(Vec::new());
+        }
+        let prefix = format!("(era para a subtarefa {}, que terminou sem ler) ", &task.simple().to_string()[..8]);
+        tx.execute(
+            "UPDATE task_notes SET parent = ?2, sibling = 0, sending = 0, text = ?3 || text WHERE parent = ?1 AND sibling AND read_at IS NULL",
+            params![task.to_string(), parent.to_string(), prefix],
+        )?;
+        tx.commit()?;
+        Ok(senders.iter().filter_map(|id| id.parse().ok()).collect())
+    }
+
     /// Estas notas foram mostradas a quem as recebeu.
     pub(crate) fn mark_notes_read(&self, ids: &[Uuid]) -> anyhow::Result<()> {
         let mut conn = self.conn();
@@ -222,12 +267,12 @@ mod tests {
     fn notas_limitadas_lidas_uma_vez_e_apagadas_com_a_tarefa() {
         let store = Store::in_memory().unwrap();
         let (parent, child) = (Uuid::new_v4(), Uuid::new_v4());
-        let first = store.add_note(parent, child, "mudei a API", true, None).unwrap().unwrap();
-        assert_eq!(store.add_note(parent, child, "outra", true, None).unwrap(), Err(NoteRefused::UrgentTooSoon));
+        let first = store.add_note(parent, child, "mudei a API", NoteKind::Notice { urgent: true }).unwrap().unwrap();
+        assert_eq!(store.add_note(parent, child, "outra", NoteKind::Notice { urgent: true }).unwrap(), Err(NoteRefused::UrgentTooSoon));
         for i in 1..MAX_UNREAD {
-            store.add_note(parent, child, &format!("nota {i}"), false, None).unwrap().unwrap();
+            store.add_note(parent, child, &format!("nota {i}"), NoteKind::Notice { urgent: false }).unwrap().unwrap();
         }
-        assert_eq!(store.add_note(parent, child, "demais", false, None).unwrap(), Err(NoteRefused::TooMany));
+        assert_eq!(store.add_note(parent, child, "demais", NoteKind::Notice { urgent: false }).unwrap(), Err(NoteRefused::TooMany));
         assert!(store.has_urgent_note(parent).unwrap());
 
         let notes = store.unread_notes(parent).unwrap();
@@ -242,7 +287,7 @@ mod tests {
         assert_eq!(store.task_notes(parent).unwrap().len() as u32, MAX_UNREAD);
         assert!(!store.has_urgent_note(parent).unwrap());
         // Lidas, abrem espaço para outras.
-        store.add_note(parent, child, "de novo", false, None).unwrap().unwrap();
+        store.add_note(parent, child, "de novo", NoteKind::Notice { urgent: false }).unwrap().unwrap();
 
         // No turno de entrega: fora da fila até a CLI confirmar; sem confirmar, voltam.
         let waiting: Vec<Uuid> = store.unread_notes(parent).unwrap().iter().map(|n| n.id).collect();

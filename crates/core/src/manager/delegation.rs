@@ -339,6 +339,11 @@ impl Manager {
         Self::reports_to_parent(task)
     }
 
+    /// Vê e avisa as outras subtarefas de quem a delegou (`list_siblings`, `notify_sibling`, ADR 0094). A revisão não.
+    pub fn uses_sibling_tools(task: &Task) -> bool {
+        Self::reports_to_parent(task) && crate::adapters::sibling_notes()
+    }
+
     /// Quem delegou espera o resultado e recebe os achados no meio (`report_finding`, ADR 0093): toda subtarefa, e a revisão
     /// que ele pediu. A automática não: ninguém a espera, e o veredito dela já volta sozinho.
     pub fn uses_findings(task: &Task) -> bool {

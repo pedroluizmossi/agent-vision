@@ -109,6 +109,7 @@ export const SYSTEM_FIELDS: readonly SystemField[] = [
   f("sessions", "codexReasoning", "codexReasoning", "AV_CODEX_REASONING_SUMMARY", { agent: "codex", keywords: "raciocínio pensamento reasoning thinking codex", doc: "guias/app/tarefa.md#raciocínio-do-codex" }),
   f("sessions", "claudeThinking", "claudeThinking", "AV_CLAUDE_THINKING_SUMMARY", { agent: "claude_code", keywords: "raciocínio pensamento reasoning thinking claude", doc: "guias/app/tarefa.md#raciocínio-do-claude-code" }),
   f("sessions", "conversationLinks", "conversationLinks", "AV_CONVERSATION_LINKS", { keywords: "github pull request pr issue", doc: "guias/app/tarefa.md#prs-e-issues-da-conversa" }),
+  f("sessions", "siblingNotes", "siblingNotes", "AV_SIBLING_NOTES", { keywords: "irmãs subtarefas avisos siblings notices", doc: "guias/orquestracao.md#entre-subtarefas" }),
   f("sessions", "agentQuestions", "agentQuestions", "AV_AGENT_QUESTIONS", { keywords: "perguntas questions", doc: "guias/app/tarefa.md#perguntas-do-agent" }),
   f("sessions", "panelFixes", "panelFixes", "AV_PANEL_FIXES", { keywords: "painel painéis panel spec", doc: "referencia/paineis.md" }),
   f("sessions", "toolOutput", "toolOutput", "AV_TOOL_OUTPUT_CHARS"),

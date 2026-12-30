@@ -177,7 +177,7 @@ test("aguardando: respostas no fluxo, entregas recolhidas, rodapé, 3/N e Cancel
     { ...base, seq: 1, type: "user_message", text: "faça tudo" },
     { ...base, seq: 2, type: "message", text: "Primeira parte." },
     { ...base, seq: 3, type: "delivery", items: [{ delivery: "d1", child: done.id, status: "completed", summary: "tudo verde" }],
-      notes: [{ note: "n1", child: done.id, text: "divide por zero", urgent: true, severity: "high" }] },
+      notes: [{ note: "n1", child: done.id, text: "divide por zero", urgent: true, severity: "high" }, { note: "n2", child: done.id, text: "mudei a API", urgent: false, sibling: true }] },
     { ...base, seq: 4, type: "message", text: "Deleguei." },
   ]);
   const cancel = vi.spyOn(api, "cancel").mockResolvedValue();
@@ -198,7 +198,8 @@ test("aguardando: respostas no fluxo, entregas recolhidas, rodapé, 3/N e Cancel
   expect(await screen.findByText("tudo verde")).toBeTruthy();
   expect(screen.getByText("Achado grave")).toBeTruthy();
   expect(screen.getByText("divide por zero")).toBeTruthy();
-  expect(row.textContent).toContain("Uma subtarefa mandou um aviso enquanto trabalhava");
+  expect(row.textContent).toContain("Subtarefas mandaram 2 avisos enquanto trabalhavam");
+  expect(screen.getByText("Aviso de outra subtarefa")).toBeTruthy();
   expect(await screen.findByText("Aguardando 1 · a próxima chega sozinha")).toBeTruthy();
   // A subtarefa muda: as entregas de quem a espera releem, e a conta passa a ser a delas.
   const reads = deliveries.mock.calls.length;

@@ -234,7 +234,7 @@ mod tests {
     }
 
     fn user(text: &str) -> EventKind {
-        EventKind::UserMessage { text: text.into(), attachments: Vec::new(), message_id: None }
+        EventKind::UserMessage { text: text.into(), attachments: Vec::new(), message_id: None, from: None }
     }
 
     #[test]

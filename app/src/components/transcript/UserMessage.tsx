@@ -24,6 +24,7 @@ import { PlainButton } from "@/components/PlainButton";
 
 // Mensagens antigas não mudam de identidade (`createTranscript`): o `memo` poupa o Markdown delas.
 export const UserMessage = memo(function UserMessage({ message, agentLink, taskId }: { message: UIMessage; agentLink?: AgentLink; taskId?: string }) {
+  const { t } = useTranslation();
   const whole = message.parts.map((p) => (p.type === "text" ? p.content : "")).join("");
   const { text, results } = useMemo(() => splitCommandResults(whole), [whole]);
   const attachments = metadataOf(message)?.attachments ?? [];
@@ -48,6 +49,7 @@ export const UserMessage = memo(function UserMessage({ message, agentLink, taskI
       )}
       {results.length > 0 && <SentCommands results={results} />}
       <div className="flex items-center gap-2">
+        {metadataOf(message)?.from && <span className="text-muted-fg text-xs">{t("transcript.fromParent")}</span>}
         {metadataOf(message)?.rewindTo != null && <RewindButton seq={metadataOf(message)!.rewindTo!} />}
         {text && <MessageButtons text={text} />}
         <MessageTime message={message} />

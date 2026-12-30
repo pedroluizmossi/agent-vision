@@ -30,11 +30,15 @@ pub struct DeliveryNote {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub severity: Option<ReviewSeverity>,
+    /// Veio de outra subtarefa da mesma tarefa (`notify_sibling`), e não de uma que esta delegou.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub sibling: bool,
 }
 
 impl From<&TaskNote> for DeliveryNote {
     fn from(note: &TaskNote) -> Self {
-        Self { note: note.id, child: note.child, text: note.text.clone(), urgent: note.urgent, severity: note.severity }
+        Self { note: note.id, child: note.child, text: note.text.clone(), urgent: note.urgent, severity: note.severity, sibling: note.sibling }
     }
 }
 
@@ -106,7 +110,7 @@ impl DeliveryReason {
 #[ts(export, export_to = "core.ts")]
 pub struct TaskNote {
     pub id: Uuid,
-    /// Quem recebe: a tarefa que delegou.
+    /// Quem recebe: a tarefa que delegou, ou a irmã.
     pub parent: Uuid,
     /// Quem mandou.
     pub child: Uuid,
@@ -116,6 +120,10 @@ pub struct TaskNote {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub severity: Option<ReviewSeverity>,
+    /// De uma irmã (`notify_sibling`, ADR 0094): `parent` é quem recebe, e não quem delegou `child`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub sibling: bool,
     pub created_at: DateTime<Utc>,
     /// Quando o pai viu o aviso (`wait`, no meio do turno ou turno de entrega). `None`: ainda não viu.
     pub read_at: Option<DateTime<Utc>>,

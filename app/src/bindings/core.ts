@@ -1182,7 +1182,11 @@ export type DeliveryNote = { note: string, child: string, text: string, urgent: 
 /**
  * A gravidade, quando é um achado (`report_finding`).
  */
-severity?: ReviewSeverity, };
+severity?: ReviewSeverity, 
+/**
+ * Veio de outra subtarefa da mesma tarefa (`notify_sibling`), e não de uma que esta delegou.
+ */
+sibling?: boolean, };
 
 /**
  * Por que uma entrega foi retida ou descartada, ou a subtarefa dela não tem resultado. O que o código decide
@@ -1237,7 +1241,11 @@ attachments?: Array<Attachment>,
 /**
  * O id com que a mensagem foi mandada à CLI na sessão viva: é por ele que dá para voltar a ela (ADR 0059).
  */
-message_id?: string, } | { "type": "rewound", to: number, 
+message_id?: string, 
+/**
+ * A tarefa que delegou esta a mandou no meio do turno (`send`, ADR 0094). Ausente: quem abriu o turno a escreveu.
+ */
+from?: string, } | { "type": "rewound", to: number, 
 /**
  * Os arquivos que voltaram junto.
  */
@@ -2548,7 +2556,11 @@ at_turn_end?: boolean,
 /**
  * Entra no turno em andamento assim que o agent puder ler, em vez de esperar o fim dele (ADR 0073).
  */
-enter_turn?: boolean, };
+enter_turn?: boolean, 
+/**
+ * A tarefa que delegou esta a mandou com `send` (ADR 0094). O turno que ela abrir, se não couber no de agora, é dela.
+ */
+from?: string, };
 
 /**
  * Uma execução recente de um bot, só o que a lista mostra.
@@ -3557,7 +3569,11 @@ attachments?: Array<Attachment>,
 /**
  * O id com que a mensagem foi mandada à CLI na sessão viva: é por ele que dá para voltar a ela (ADR 0059).
  */
-message_id?: string, } | { "type": "rewound", to: number, 
+message_id?: string, 
+/**
+ * A tarefa que delegou esta a mandou no meio do turno (`send`, ADR 0094). Ausente: quem abriu o turno a escreveu.
+ */
+from?: string, } | { "type": "rewound", to: number, 
 /**
  * Os arquivos que voltaram junto.
  */
@@ -3664,7 +3680,7 @@ by_model?: Array<ModelTurn>, } | { "type": "stderr", line: string, } | { "type":
  */
 export type TaskNote = { id: string, 
 /**
- * Quem recebe: a tarefa que delegou.
+ * Quem recebe: a tarefa que delegou, ou a irmã.
  */
 parent: string, 
 /**
@@ -3674,7 +3690,11 @@ child: string, text: string, urgent: boolean,
 /**
  * A gravidade, quando é um achado.
  */
-severity?: ReviewSeverity, created_at: string, 
+severity?: ReviewSeverity, 
+/**
+ * De uma irmã (`notify_sibling`, ADR 0094): `parent` é quem recebe, e não quem delegou `child`.
+ */
+sibling?: boolean, created_at: string, 
 /**
  * Quando o pai viu o aviso (`wait`, no meio do turno ou turno de entrega). `None`: ainda não viu.
  */

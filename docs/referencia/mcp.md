@@ -15,7 +15,7 @@ Ferramentas que o daemon entrega a cada tarefa para delegar a outros agents. Uma
 
 Orientação que o servidor entrega à CLI junto com as ferramentas:
 
-> Ferramentas do agent-vision para dividir o trabalho com outros agents. Use `list_agents` para ver os presets (agents já configurados para um papel), `delegate` para criar uma subtarefa (ela roda em paralelo e devolve um id), `wait` para esperar, `result` para ler a resposta e o diff, `send` para pedir ajustes e `merge` para trazer o trabalho de uma subtarefa isolada para a sua pasta. Os bots são agents que o usuário cadastrou com uma missão: `list_bots` os mostra e `ask_bot` pede a um deles, como uma subtarefa. O resultado de cada subtarefa chega a você assim que ela termina: se não tiver mais o que fazer, encerre o turno em vez de esperar, e o agent-vision abre outro com o resultado. Enquanto você trabalha, resultados, avisos e achados das subtarefas também chegam no meio do turno: trate o que muda o seu trabalho e siga. Para corrigir o achado de uma revisão ainda em andamento, use `send` na subtarefa revisada, que está parada; o revisor confere a versão nova. Delegue só o que ganha com outro agent, com um modelo mais barato ou com paralelismo; sem preset para o papel, diga em `level` o menor nível de modelo que dá conta (texto e mudança já descrita são `light`); cada subtarefa começa sem o seu contexto, então escreva um prompt completo.
+> Ferramentas do agent-vision para dividir o trabalho com outros agents. Use `list_agents` para ver os presets (agents já configurados para um papel), `delegate` para criar uma subtarefa (ela roda em paralelo e devolve um id), `wait` para esperar, `result` para ler a resposta e o diff, `send` para pedir ajustes e `merge` para trazer o trabalho de uma subtarefa isolada para a sua pasta. Os bots são agents que o usuário cadastrou com uma missão: `list_bots` os mostra e `ask_bot` pede a um deles, como uma subtarefa. O resultado de cada subtarefa chega a você assim que ela termina: se não tiver mais o que fazer, encerre o turno em vez de esperar, e o agent-vision abre outro com o resultado. Enquanto você trabalha, resultados, avisos e achados das subtarefas também chegam no meio do turno: trate o que muda o seu trabalho e siga. Para corrigir o achado de uma revisão ainda em andamento, use `send` na subtarefa revisada, que está parada; o revisor confere a versão nova. O `send` também alcança uma subtarefa rodando, para mudar o rumo sem cancelar. Delegue só o que ganha com outro agent, com um modelo mais barato ou com paralelismo; sem preset para o papel, diga em `level` o menor nível de modelo que dá conta (texto e mudança já descrita são `light`); cada subtarefa começa sem o seu contexto, então escreva um prompt completo.
 
 ## Ferramentas
 
@@ -73,7 +73,7 @@ Resposta final de uma subtarefa e, se ela rodou isolada, o diff do que mudou.
 
 ### `send`
 
-Manda uma nova instrução para uma subtarefa parada, que continua a mesma conversa: é assim que você responde a uma subtarefa que terminou com uma pergunta. Numa subtarefa que responde por uma tarefa da feature que você coordena, devolve a tarefa: em revisão ou aceita sozinha, ela volta a andar (aceita pelo usuário, é recusada). Se a worktree já foi mesclada, abre uma nova tentativa do mesmo item, a partir do código atual, e devolve o id dela.
+Manda uma nova instrução para uma subtarefa, que continua a mesma conversa: é assim que você responde a uma subtarefa que terminou com uma pergunta. Se ela está rodando, a instrução entra no meio do turno, sem interromper nada: use para corrigir o rumo ou contar algo que mudou, em vez de cancelar. Numa subtarefa que responde por uma tarefa da feature que você coordena, devolve a tarefa: em revisão ou aceita sozinha, ela volta a andar (aceita pelo usuário, é recusada). Se a worktree já foi mesclada, abre uma nova tentativa do mesmo item, a partir do código atual, e devolve o id dela.
 
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|
@@ -134,6 +134,25 @@ Manda a quem delegou você um problema que você acabou de confirmar, sem parar 
 | `file` | string | não | O arquivo, a partir da raiz do projeto. |
 | `line` | number | não | A linha, na versão nova do arquivo. |
 | `fix` | string | não | Como consertar, em poucas palavras. |
+
+Quem recebe a `notify_parent` recebe também as duas que falam com as outras subtarefas da mesma tarefa ([decisão 0094](../contribuir/decisoes/0094-pai-e-irmas-no-meio-do-turno.md)), menos com `AV_SIBLING_NOTES=0`.
+
+> Se você mudar algo de que outra subtarefa de quem delegou você depende, avise-a com `notify_sibling` (`list_siblings` mostra quais são).
+
+### `list_siblings`
+
+Lista as outras subtarefas de quem delegou você: id, função, estado e o começo do pedido de cada uma. Use antes de `notify_sibling`, quando algo que você fez ou descobriu pode afetar o trabalho de outra.
+
+Sem parâmetros.
+
+### `notify_sibling`
+
+Avisa outra subtarefa de quem delegou você, sem parar o seu trabalho: mudou uma API, um formato ou um arquivo de que ela depende. Só o que muda o trabalho dela agora: não é conversa, não peça nada e não espere resposta. Decisão e divisão do trabalho são de quem delegou: para isso, use `notify_parent`. O que ela não ler a tempo volta a quem delegou.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `id` | string | sim | Id da subtarefa em `list_siblings` (ou o começo dele). |
+| `text` | string | sim | O aviso, curto (até 2.000 caracteres), com o que mudou e onde. |
 
 ## Ferramentas da revisão
 

@@ -259,6 +259,12 @@ describe("entrega de subtarefas", () => {
     expect(metadataOf(messages[2])).toMatchObject({ deliveries: [], deliveryNotes: notes });
     expect(messageText(messages[2])).toBe("corrigindo");
   });
+
+  test("a mensagem de quem delegou diz de quem veio", () => {
+    seq = 0;
+    const messages = eventsToMessages(task, [ev({ type: "user_message", text: "faça" }), ev({ type: "user_message", text: "use a 8080", from: "p1" })]);
+    expect(messages.map((m) => metadataOf(m)?.from)).toEqual([undefined, "p1"]);
+  });
 });
 
 describe("voltar a uma mensagem", () => {

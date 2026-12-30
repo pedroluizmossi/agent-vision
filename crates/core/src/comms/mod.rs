@@ -959,7 +959,8 @@ pub fn delivery_messages(tree: &[Task], events: &[TaskEvent], deliveries: &[Deli
 pub fn invocation_messages(events: &[TaskEvent], deliveries: &[Delivery], notes: &[TaskNote]) -> Vec<AgentMessage> {
     let mut out = Vec::new();
     for d in deliveries {
-        let (mut opened, mut result) = (None, None);
+        // `closed`: o turno acabou. No meio dele também chegam mensagens e entregas (ADRs 0073, 0093 e 0094).
+        let (mut opened, mut result, mut closed) = (None, None, false);
         for event in events.iter().filter(|e| e.task_id == d.child && e.ts >= d.created_at) {
             let opens = matches!(
                 event.kind,
@@ -968,7 +969,9 @@ pub fn invocation_messages(events: &[TaskEvent], deliveries: &[Delivery], notes:
             match (&event.kind, opened.is_some()) {
                 (EventKind::UserMessage { .. }, false) => opened = Some(event),
                 (EventKind::Status { .. }, false) => break,
-                (_, _) if opens => break,
+                (EventKind::Terminal { open: true }, _) => break,
+                (_, _) if opens && (closed || result.is_some()) => break,
+                (EventKind::Status { status, .. }, true) => closed = *status != crate::TaskStatus::Running,
                 (EventKind::Result { text, is_error, .. }, true) => result = Some((event, text.clone(), *is_error)),
                 _ => {}
             }
@@ -1011,6 +1014,26 @@ pub fn invocation_messages(events: &[TaskEvent], deliveries: &[Delivery], notes:
                 ..message(format!("delivery:{}", d.id), d.child, d.parent, text.as_deref().map(clip), event.ts)
             });
         }
+    }
+    // As instruções que entraram num turno já aberto (`send`, ADR 0094).
+    for event in events {
+        let EventKind::UserMessage { text, from: Some(from), .. } = &event.kind else { continue };
+        out.push(AgentMessage {
+            id: format!("send:{}:{}", event.task_id, event.seq),
+            from: Some(NodeRef::Task { id: *from }),
+            from_name: None,
+            to: Some(NodeRef::Task { id: event.task_id }),
+            to_name: None,
+            body: Some(clip(text)),
+            content: ContentState::Text,
+            status: MessageStatus::Read,
+            confidence: Confidence::Exact,
+            handback: false,
+            tag: Some(MessageTag::Instruction),
+            sent_at: Some(event.ts),
+            delivered_at: Some(event.ts),
+            read_at: Some(event.ts),
+        });
     }
     for note in notes {
         out.push(AgentMessage {
@@ -1561,7 +1584,7 @@ mod tests {
         let (parent, child) = (Uuid::new_v4(), Uuid::new_v4());
         let at = |s: u32| ts("2026-12-02T10:00:00Z") + chrono::Duration::seconds(s.into());
         let event = |seq: u64, s: u32, kind: EventKind| TaskEvent { task_id: child, seq, ts: at(s), kind };
-        let user = |text: &str| EventKind::UserMessage { text: text.into(), attachments: Vec::new(), message_id: None };
+        let user = |text: &str| EventKind::UserMessage { text: text.into(), attachments: Vec::new(), message_id: None, from: None };
         let result = |text: &str, is_error: bool| EventKind::Result {
             text: Some(text.into()), is_error, cost_usd: None, duration_ms: None, tokens: None, model: None, stop: None,
             by_model: Vec::new(), cumulative: Default::default(),

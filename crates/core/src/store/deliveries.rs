@@ -252,6 +252,20 @@ impl Store {
         Ok(())
     }
 
+    /// `parent` mandou uma instrução a `child`, no meio do turno `turn`: o resultado dele é dela, também se foi o usuário quem
+    /// o abriu. Sem efeito se ela já o espera.
+    pub(crate) fn expect_result(&self, parent: Uuid, child: Uuid, turn: u32) -> anyhow::Result<()> {
+        self.conn().execute(
+            &format!(
+                "INSERT INTO task_deliveries (id, parent, child, child_turn, state, created_at, updated_at)
+                 SELECT ?1, ?2, ?3, ?4, 'pending', ?5, ?5
+                 WHERE NOT EXISTS (SELECT 1 FROM task_deliveries WHERE parent = ?2 AND child = ?3 AND (child_turn = ?4 OR state IN {WAITING}))"
+            ),
+            params![Uuid::new_v4().to_string(), parent.to_string(), child.to_string(), turn, now()],
+        )?;
+        Ok(())
+    }
+
     /// O estado que [`Store::close_turn`] vai gravar. Com `claims` da tarefa seguro, os dois não divergem.
     pub(crate) fn turn_state(&self, task: &Task, status: TaskStatus) -> anyhow::Result<TaskStatus> {
         turn_state(&self.read(), task, status)

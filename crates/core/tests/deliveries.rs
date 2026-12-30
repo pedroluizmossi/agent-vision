@@ -883,3 +883,62 @@ async fn sem_a_sessao_viva_o_achado_grave_abre_o_turno_seguinte() {
     assert!(s.prompts().contains("perde dados"));
     s.go("a");
 }
+
+#[tokio::test]
+async fn send_a_filha_rodando_sem_sessao_viva_abre_o_turno_seguinte_e_so_ele_e_entregue() {
+    let s = Scene::new();
+    let parent = s.submit("pai").await;
+    let a = s.delegate(parent.id, "a");
+    s.until(a, |t| t.session_id.is_some()).await;
+    let args = serde_json::json!({ "id": a, "message": "a de novo, com a porta 8080" });
+    let answer = av_core::orchestration::call(&s.mgr, parent.id, "send", &args).await.unwrap();
+    assert!(answer.contains("abre outro turno quando este acabar"), "{answer}");
+    s.go("pai");
+    s.at(parent.id, 1, TaskStatus::Waiting).await;
+    s.go("a");
+    s.until(a, |t| t.turns == 2 && t.status == TaskStatus::Completed).await;
+    s.at(parent.id, 2, TaskStatus::Completed).await;
+    s.quiet().await;
+    assert_eq!(s.delivered(parent.id), [vec![a]], "o resultado do meio não é o final");
+    assert!(s.prompts().contains("porta 8080") && s.mgr.get_task(a).unwrap().queue.is_empty());
+}
+
+#[tokio::test]
+async fn filha_que_falha_devolve_o_fim_e_esquece_a_instrucao_que_esperava() {
+    let s = Scene::new();
+    s.mark("falha-a");
+    let parent = s.submit("pai").await;
+    let a = s.delegate(parent.id, "a");
+    s.until(a, |t| t.session_id.is_some()).await;
+    let args = serde_json::json!({ "id": a, "message": "a mais" });
+    av_core::orchestration::call(&s.mgr, parent.id, "send", &args).await.unwrap();
+    s.go("a");
+    let failed = s.until(a, |t| t.status == TaskStatus::Failed && t.queue.is_empty()).await;
+    assert_eq!(failed.turns, 1);
+    s.go("pai");
+    s.at(parent.id, 2, TaskStatus::Completed).await;
+    assert_eq!(s.delivered(parent.id), [vec![a]]);
+}
+
+#[tokio::test]
+async fn aviso_que_a_irma_nao_leu_volta_a_quem_delegou() {
+    use av_core::orchestration::sibling;
+    let s = Scene::new();
+    let parent = s.submit("pai").await;
+    let (a, b) = (s.delegate(parent.id, "a"), s.delegate(parent.id, "b"));
+    s.until(b, |t| t.session_id.is_some()).await;
+    let tell = |from: Uuid, to: Uuid| sibling(&s.mgr, from, "notify_sibling", &serde_json::json!({ "id": to, "text": "mudei a API" }));
+    assert!(tell(a, a).is_err() && tell(a, parent.id).is_err() && tell(parent.id, a).is_err());
+    tell(a, b).unwrap();
+    s.go("pai");
+    s.at(parent.id, 1, TaskStatus::Waiting).await;
+    s.go("b");
+    s.at(parent.id, 2, TaskStatus::Waiting).await;
+    let prompts = s.prompts();
+    let short = b.simple().to_string()[..8].to_owned();
+    assert!(prompts.contains(&format!("(era para a subtarefa {short}, que terminou sem ler) mudei a API")), "{prompts}");
+    let refused = tell(a, b).unwrap_err();
+    assert!(refused.contains("já terminou"), "{refused}");
+    s.go("a");
+    s.at(parent.id, 3, TaskStatus::Completed).await;
+}

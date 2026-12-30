@@ -104,6 +104,7 @@ O processo da CLI que fica aberto entre os turnos de uma tarefa (ver
 | `AV_CODEX_REASONING_SUMMARY` | `1` | O agent-vision pede ao Codex o [resumo do raciocínio](../guias/app/tarefa.md#raciocínio-do-codex) quando o `config.toml` dele não tem `model_reasoning_summary`. Com `0`, vale o padrão da CLI. Desligue se o seu provedor recusar o pedido. | sim |
 | `AV_CLAUDE_THINKING_SUMMARY` | `1` | O agent-vision pede ao Claude Code o [resumo do raciocínio](../guias/app/tarefa.md#raciocínio-do-claude-code), que a CLI manda vazio por padrão. Com `0`, vale o padrão da CLI. Desligue se a sua versão da CLI recusar `--thinking-display`. | sim |
 | `AV_PANEL_FIXES` | `2` | Quantas vezes seguidas o agent-vision pede ao agent que corrija um [painel](paineis.md) com erro, de 0 a 5. Cada pedido é um turno a mais. Com `0`, só o app avisa. | sim |
+| `AV_SIBLING_NOTES` | `1` | Com `0`, as subtarefas deixam de receber as ferramentas para [avisar as outras da mesma tarefa](../guias/orquestracao.md#entre-subtarefas). | sim |
 | `AV_AGENT_QUESTIONS` | `1` | Com `0`, as tarefas suas deixam de receber a orientação de [deixar uma pergunta](../guias/app/tarefa.md#perguntas-do-agent) quando uma escolha é sua, e as ferramentas `question_*`. As subtarefas continuam perguntando a quem as delegou. | sim |
 | `AV_TOOL_OUTPUT_CHARS` | `16000` | Caracteres guardados de cada saída de ferramenta; o que passa é cortado e a conversa mostra o tamanho original. Valores maiores aumentam o banco. |
 

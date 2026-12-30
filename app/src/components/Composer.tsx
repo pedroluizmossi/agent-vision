@@ -635,6 +635,7 @@ function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => voi
         {queue.map((item, i) => (
           <li key={item.id} data-flip-id={item.id} className="bg-muted flex items-center gap-2 rounded-md px-3 py-1.5 text-sm">
             <QueuedText text={item.text} />
+            {item.from && <span className="text-muted-fg shrink-0 text-xs">{t("transcript.fromParent")}</span>}
             {item.at_turn_end && task.status === "running" && (
               <span role="status" className="text-muted-fg shrink-0 text-xs" title={t("task.queue.atTurnEndHint", { agent: AGENT_LABEL[task.agent] })}>
                 {t("task.queue.atTurnEnd")}

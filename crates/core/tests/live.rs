@@ -2138,3 +2138,116 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":0
     wait_for(parent, |t, _| t.turns == 3 && t.status.is_settled()).await;
     mgr.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_send_entra_no_turno_da_subtarefa_e_o_resultado_e_um_so() {
+    let s = Live::new(limits(4));
+    let parent = s.submit("espera pai");
+    s.says(parent, "trabalhando").await;
+    let child = delegate(&s, parent, "etapas filha");
+    s.says(child, "trabalhando").await;
+    let args = serde_json::json!({ "id": child, "message": "use a porta 8080" });
+    let answer = av_core::orchestration::call(&s.mgr, parent, "send", &args).await.unwrap();
+    assert!(answer.contains("entra entre duas etapas"), "{answer}");
+    wait(|| received(&s, "use a porta 8080") == 1).await;
+    s.mark("etapa");
+    let done = s.settled(child).await;
+    assert_eq!((done.status, done.turns, done.queue.len()), (TaskStatus::Completed, 1, 0));
+    let from = s.events(child).into_iter().find_map(|e| match e { EventKind::UserMessage { text, from, .. } if text.contains("8080") => from, _ => None });
+    assert_eq!(from, Some(parent));
+    assert!(!s.lines("controls").contains(&"interrupt".to_string()));
+    s.mark("go");
+    s.settled(parent).await;
+    assert_eq!(s.mgr.deliveries(parent).unwrap().len(), 1);
+    // A comunicação mostra as duas instruções e um relatório.
+    let tags: Vec<_> = s.mgr.task_comms(child).unwrap().messages.into_iter().map(|m| m.tag).collect();
+    assert_eq!(tags, [Some(av_core::comms::MessageTag::Instruction), Some(av_core::comms::MessageTag::Instruction), None]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_send_num_turno_que_o_usuario_abriu_traz_o_resultado_a_quem_mandou() {
+    let s = Live::new(limits(4));
+    let parent = s.submit("espera pai");
+    s.says(parent, "trabalhando").await;
+    let child = delegate(&s, parent, "oi");
+    s.settled(child).await;
+    s.mgr.send_message(child, "etapas do usuário".into()).unwrap();
+    s.says_times(child, "trabalhando", 2).await;
+    let args = serde_json::json!({ "id": child, "message": "mais isto" });
+    av_core::orchestration::call(&s.mgr, parent, "send", &args).await.unwrap();
+    s.mark("etapa");
+    s.turns(child, 2).await;
+    let turns: Vec<u32> = s.mgr.deliveries(parent).unwrap().iter().map(|d| d.child_turn).collect();
+    assert_eq!(turns, [1, 2]);
+    s.mark("go");
+    s.settled(parent).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_aviso_da_irma_entra_no_turno_como_dado() {
+    let s = Live::new(limits(4));
+    let parent = s.submit("espera pai");
+    s.says(parent, "trabalhando").await;
+    let (a, b) = (delegate(&s, parent, "espera a"), delegate(&s, parent, "etapas b"));
+    s.says(b, "trabalhando").await;
+    let list = av_core::orchestration::sibling(&s.mgr, a, "list_siblings", &serde_json::json!({})).unwrap();
+    assert!(list.contains(&b.to_string()) && !list.contains(&a.to_string()) && list.contains("etapas b"), "{list}");
+    let args = serde_json::json!({ "id": &b.to_string()[..8], "text": "`login` agora pede o token" });
+    av_core::orchestration::sibling(&s.mgr, a, "notify_sibling", &args).unwrap();
+    wait(|| received(&s, "Outra subtarefa de quem delegou você") == 1).await;
+    s.mark("etapa");
+    assert_eq!(s.settled(b).await.turns, 1);
+    assert_eq!(mail(&s, b), [(0, 1)]);
+    let notes = s.mgr.task_notes(b).unwrap();
+    assert!(notes[0].sibling && notes[0].read_at.is_some());
+    assert!(s.mgr.task_notes(parent).unwrap().is_empty(), "lido, não volta a quem delegou");
+    s.mark("go");
+    s.settled(parent).await;
+}
+
+/// A instrução do pai muda a resposta da filha e o aviso da irmã chega como dado, com o Claude Code de verdade na filha.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "chama o Claude Code de verdade e gasta"]
+async fn fumaca_do_send_e_do_aviso_da_irma_no_turno_da_filha() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = std::env::var_os("AV_CLAUDE_BIN").map(std::path::PathBuf::from).unwrap_or_else(|| "claude".into());
+    let body = r#"case "$*" in *app-server*) exit 1 ;; esac
+echo '{"type":"thread.started","thread_id":"t"}'
+while [ ! -f "$ctl/go" ]; do pause 0.05; done
+echo '{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1}}'"#;
+    let fake = av_fake_cli::sh(&dir.path().join("codex"), &scene::controlled(dir.path(), body));
+    let bins = HashMap::from([(AgentKind::ClaudeCode, bin), (AgentKind::Codex, fake)]);
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), bins, limits(2)).unwrap();
+    let spec = serde_json::json!({ "agent": "codex", "cwd": dir.path(), "autonomy": "full", "prompt": "coordene" });
+    let parent = mgr.submit(serde_json::from_value(spec).unwrap()).unwrap().id;
+    until(&mgr, parent, |t| t.status == TaskStatus::Running).await;
+    let codex = || av_core::Delegation { agent: Some(AgentKind::Codex), ..scene::delegation("outra parte") };
+    let sibling = mgr.delegate(parent, codex()).unwrap().id;
+    let prompt = "Rode com o Bash, em primeiro plano, `sleep 12; echo ok`. Depois responda em uma frase curta.";
+    let child = mgr.delegate(parent, av_core::Delegation { model: Some("haiku".into()), ..scene::delegation(prompt) }).unwrap().id;
+    let events = || mgr.events(child, None).unwrap().into_iter().map(|e| e.kind).collect::<Vec<_>>();
+    let long = |ok: Box<dyn Fn() -> bool>| async move {
+        tokio::time::timeout(Duration::from_secs(90), async {
+            while !ok() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .is_ok()
+    };
+    let m = mgr.clone();
+    assert!(long(Box::new(move || m.events(child, None).unwrap().iter().any(|e| matches!(e.kind, EventKind::ToolCall { .. })))).await, "{:?}", events());
+    let args = serde_json::json!({ "id": child, "message": "Mudou: inclua a palavra BANANA na resposta final." });
+    av_core::orchestration::call(&mgr, parent, "send", &args).await.unwrap();
+    mgr.notify_sibling(sibling, child, "o arquivo ABACAXI.md mudou de lugar").unwrap();
+    let m = mgr.clone();
+    assert!(long(Box::new(move || m.get_task(child).unwrap().status.is_settled())).await, "{:?}", events());
+    let done = mgr.get_task(child).unwrap();
+    println!("resposta: {:?}", done.summary);
+    assert_eq!((done.status, done.turns), (TaskStatus::Completed, 1));
+    assert!(done.summary.as_deref().unwrap_or_default().contains("BANANA"), "{:?}", done.summary);
+    assert!(mgr.task_notes(child).unwrap()[0].read_at.is_some());
+    std::fs::write(dir.path().join("go"), "").unwrap();
+    until(&mgr, parent, |t| t.status.is_settled()).await;
+    mgr.shutdown().await;
+}

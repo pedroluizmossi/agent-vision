@@ -45,4 +45,4 @@ A mensagem do usuário já entrava no turno em andamento (0073). Faltava usar o 
 - Num plano coordenado, o resultado continua esperando o fim do turno, porque a supervisão decide antes de entregá-lo.
 - O resumo do que o revisor leu fica só na memória: depois de um reinício do daemon no meio da revisão, a ficha vale como antes.
 - Se o pai chama `wait` no instante em que o resultado já foi escrito no turno, pode vê-lo duas vezes. O texto leva o id da entrega.
-- `send` para uma subtarefa que está rodando continua recusado.
+- `send` para uma subtarefa que está rodando era recusado; a [0094](0094-pai-e-irmas-no-meio-do-turno.md) o leva ao turno dela.

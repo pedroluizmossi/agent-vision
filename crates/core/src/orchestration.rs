@@ -31,7 +31,8 @@ uma subtarefa isolada para a sua pasta. Os bots são agents que o usuário cadas
 mostra e `ask_bot` pede a um deles, como uma subtarefa. O resultado de cada subtarefa chega a você assim que ela termina: se não \
 tiver mais o que fazer, encerre o turno em vez de esperar, e o agent-vision abre outro com o resultado. Enquanto você trabalha, resultados, avisos e \
 achados das subtarefas também chegam no meio do turno: trate o que muda o seu trabalho e siga. Para corrigir o achado de uma \
-revisão ainda em andamento, use `send` na subtarefa revisada, que está parada; o revisor confere a versão nova. Delegue só o que ganha com outro agent, com um modelo mais barato ou com paralelismo; \
+revisão ainda em andamento, use `send` na subtarefa revisada, que está parada; o revisor confere a versão nova. O `send` também alcança uma \
+subtarefa rodando, para mudar o rumo sem cancelar. Delegue só o que ganha com outro agent, com um modelo mais barato ou com paralelismo; \
 sem preset para o papel, diga em `level` o menor nível de modelo que dá conta (texto e mudança já descrita são `light`); \
 cada subtarefa começa sem o seu contexto, então escreva um prompt completo.";
 
@@ -180,8 +181,9 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "send",
-        doc: "Manda uma nova instrução para uma subtarefa parada, que continua a mesma conversa: é assim que você \
-              responde a uma subtarefa que terminou com uma pergunta. Numa subtarefa \
+        doc: "Manda uma nova instrução para uma subtarefa, que continua a mesma conversa: é assim que você \
+              responde a uma subtarefa que terminou com uma pergunta. Se ela está rodando, a instrução entra no meio do turno, sem \
+              interromper nada: use para corrigir o rumo ou contar algo que mudou, em vez de cancelar. Numa subtarefa \
               que responde por uma tarefa da feature que você coordena, devolve a tarefa: em revisão ou aceita \
               sozinha, ela volta a andar (aceita pelo usuário, é recusada). Se a worktree já foi mesclada, abre \
               uma nova tentativa do mesmo item, a partir do código atual, e devolve o id dela.",
@@ -489,6 +491,9 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
                         if let Some(severity) = n.severity {
                             note["finding"] = json!(severity);
                         }
+                        if n.sibling {
+                            note["sibling"] = json!(true);
+                        }
                         note
                     })
                     .collect();
@@ -646,7 +651,16 @@ fn run_sync(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Resu
                 Caller::Task(id) => mgr.send_to_child(id, &target, message)?,
                 Caller::Terminal(_) => mgr.send_from_terminal(target.id, message)?,
             };
-            compact(&invoked(mgr, caller, &task))
+            let mut out = invoked(mgr, caller, &task);
+            if let Some(item) = task.queue.iter().rfind(|q| matches!(caller, Caller::Task(id) if q.from == Some(id))) {
+                out["sent"] = if item.at_turn_end {
+                    "a subtarefa está rodando sem a sessão viva: a instrução abre outro turno quando este acabar"
+                } else {
+                    "a subtarefa está rodando: a instrução entra entre duas etapas; se o turno acabar antes, abre outro"
+                }
+                .into();
+            }
+            compact(&out)
         }
         "cancel" => {
             let task = child()?;
@@ -792,6 +806,26 @@ pub const NOTIFY_PARENT: Tool = Tool {
         ),
     ],
 };
+
+/// Ferramentas entre subtarefas da mesma tarefa ([`Manager::uses_sibling_tools`], ADR 0094).
+pub const SIBLING_TOOLS: &[Tool] = &[
+    Tool {
+        name: "list_siblings",
+        doc: "Lista as outras subtarefas de quem delegou você: id, função, estado e o começo do pedido de cada uma. Use antes de \
+              `notify_sibling`, quando algo que você fez ou descobriu pode afetar o trabalho de outra.",
+        params: &[],
+    },
+    Tool {
+        name: "notify_sibling",
+        doc: "Avisa outra subtarefa de quem delegou você, sem parar o seu trabalho: mudou uma API, um formato ou um arquivo de que ela \
+              depende. Só o que muda o trabalho dela agora: não é conversa, não peça nada e não espere resposta. Decisão e divisão do \
+              trabalho são de quem delegou: para isso, use `notify_parent`. O que ela não ler a tempo volta a quem delegou.",
+        params: &[
+            param("id", ParamKind::Text, true, "Id da subtarefa em `list_siblings` (ou o começo dele)."),
+            param("text", ParamKind::Text, true, "O aviso, curto (até 2.000 caracteres), com o que mudou e onde."),
+        ],
+    },
+];
 
 /// O plano à vista do usuário (ADR 0030), para a CLI que não tem uma ferramenta boa para isso
 /// ([`Manager::uses_plan_tool`]). O daemon só confere o pedido: a lista sai do log, no app (`lib/plan.ts`).
@@ -1025,6 +1059,39 @@ worktree, numa porta própria: use o endereço que `service_start` devolve para 
 /// Orientação que o servidor MCP entrega a uma subtarefa junto com [`NOTIFY_PARENT`].
 pub const PARENT_INSTRUCTIONS: &str = "Você é uma subtarefa: outra tarefa do agent-vision delegou este trabalho e recebe \
 a sua resposta final. Use `notify_parent` para avisá-la de algo sem parar.";
+
+/// Orientação do servidor MCP junto com [`SIBLING_TOOLS`].
+pub const SIBLING_INSTRUCTIONS: &str = "Se você mudar algo de que outra subtarefa de quem delegou você depende, avise-a com \
+`notify_sibling` (`list_siblings` mostra quais são).";
+
+/// Executa uma das [`SIBLING_TOOLS`] em nome da tarefa `caller`.
+pub fn sibling(mgr: &Manager, caller: Uuid, name: &str, args: &Value) -> Result<String, String> {
+    let run = || {
+        let siblings = mgr.siblings(caller)?;
+        match name {
+            "list_siblings" => Ok(compact(&json!(
+                siblings
+                    .iter()
+                    .map(|t| json!({
+                        "id": t.id, "agent": t.spec.agent, "role": t.spec.role, "status": t.status.as_str(),
+                        "request": t.spec.prompt.chars().take(300).collect::<String>(),
+                    }))
+                    .collect::<Vec<_>>()
+            ))),
+            "notify_sibling" => {
+                let id = required(args, "id")?.to_ascii_lowercase();
+                let found: Vec<&Task> = siblings.iter().filter(|t| t.id.to_string().starts_with(&id)).collect();
+                let [to] = found.as_slice() else {
+                    return Err(ManagerError::Invalid(format!("`{id}` não aponta para uma só das outras subtarefas; veja `list_siblings`")));
+                };
+                let to = mgr.notify_sibling(caller, to.id, required(args, "text")?)?;
+                Ok(format!("aviso gravado para {}: ela o vê no meio do trabalho; o que não ler volta a quem delegou", to.id))
+            }
+            other => Err(ManagerError::Invalid(format!("ferramenta desconhecida: {other}"))),
+        }
+    };
+    off_runtime(run).map_err(|e: ManagerError| e.to_string())
+}
 
 /// Executa [`NOTIFY_PARENT`] em nome da tarefa `caller`.
 pub async fn notify_parent(mgr: &Manager, caller: Uuid, args: &Value) -> Result<String, String> {
@@ -1392,6 +1459,14 @@ mod tests {
         out.push_str(&format!("> {}\n\n", crate::review_form::FINDING_INSTRUCTIONS));
         out.push_str(&tool_section(&crate::review_form::REPORT_FINDING));
         out.push_str(
+            "Quem recebe a `notify_parent` recebe também as duas que falam com as outras subtarefas da mesma tarefa \
+             ([decisão 0094](../contribuir/decisoes/0094-pai-e-irmas-no-meio-do-turno.md)), menos com `AV_SIBLING_NOTES=0`.\n\n",
+        );
+        out.push_str(&format!("> {SIBLING_INSTRUCTIONS}\n\n"));
+        for tool in SIBLING_TOOLS {
+            out.push_str(&tool_section(tool));
+        }
+        out.push_str(
             "## Ferramentas da revisão\n\n\
              A tarefa que revisa a worktree de outra (a revisão automática ou a pedida com `review`) recebe a `changes`, com o \
              diff, e a `finish_review`, que registra o resultado em campos. O daemon confere a ficha na hora e recusa a que falta \
@@ -1559,7 +1634,7 @@ mod tests {
         let crate_dir = std::env::var_os("CARGO_MANIFEST_DIR").expect("rode pelo cargo");
         let path = std::path::Path::new(&crate_dir).join("../../docs/referencia/mcp.md");
         let page = referencia_mcp();
-        for tool in TOOLS.iter().chain([&NOTIFY_PARENT, &crate::review_form::REPORT_FINDING, &CHANGES, &crate::review_form::FINISH_REVIEW]).chain(QUESTION_TOOLS).chain(WATCH_TOOLS).chain(SERVICE_TOOLS).chain(crate::assistant::TOOLS).chain(crate::direct::TOOLS).chain(BOT_TOOLS) {
+        for tool in TOOLS.iter().chain([&NOTIFY_PARENT, &crate::review_form::REPORT_FINDING, &CHANGES, &crate::review_form::FINISH_REVIEW]).chain(SIBLING_TOOLS).chain(QUESTION_TOOLS).chain(WATCH_TOOLS).chain(SERVICE_TOOLS).chain(crate::assistant::TOOLS).chain(crate::direct::TOOLS).chain(BOT_TOOLS) {
             assert!(page.contains(&format!("### `{}`", tool.name)), "{}", tool.name);
         }
         // Sem CRLF: num checkout antigo do Windows (de antes do `eol=lf` do `.gitattributes`) só o fim de linha difere.

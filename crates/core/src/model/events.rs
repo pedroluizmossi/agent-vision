@@ -59,6 +59,10 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         message_id: Option<String>,
+        /// A tarefa que delegou esta a mandou no meio do turno (`send`, ADR 0094). Ausente: quem abriu o turno a escreveu.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        from: Option<Uuid>,
     },
     /// A conversa voltou a antes da mensagem `to` (ADR 0059): ela e o que veio depois, até aqui, saíram do contexto do
     /// agent. Os eventos ficam no log.
@@ -616,6 +620,10 @@ pub struct QueuedMessage {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub enter_turn: bool,
+    /// A tarefa que delegou esta a mandou com `send` (ADR 0094). O turno que ela abrir, se não couber no de agora, é dela.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub from: Option<Uuid>,
 }
 
 /// Resposta parcial de uma tarefa, publicada enquanto o agent escreve ([`EventKind::Partial`]).

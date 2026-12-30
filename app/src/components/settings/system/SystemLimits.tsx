@@ -118,6 +118,11 @@ export function SessionRows({ info }: { info: SystemInfo }) {
           {t(info.agent_questions ? "settings.system.agentQuestionsOn" : "settings.system.agentQuestionsOff")}
         </SystemRow>
       )}
+      {info.sibling_notes != null && (
+        <SystemRow id="siblingNotes">
+          {t(info.sibling_notes ? "settings.system.siblingNotesOn" : "settings.system.siblingNotesOff")}
+        </SystemRow>
+      )}
       {info.panel_fixes != null && (
         <SystemRow id="panelFixes">
           {info.panel_fixes > 0 ? t("settings.system.panelFixesValue", { count: info.panel_fixes }) : t("settings.system.panelFixesOff")}
