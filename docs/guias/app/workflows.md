@@ -71,11 +71,14 @@ resposta que o passo revisa e escolha:
 
 Um passo com revisão pode perguntar do mesmo jeito, também para um item só de um laço. Aí **Refazer** manda o seu comentário à
 mesma conversa de quem fez, e os outros itens seguem enquanto você decide. **Abrir a revisão** leva à conversa de quem revisou.
+O que você escrever direto na conversa de quem fez também chega a quem revisa.
+
+Se um agent terminar com uma pergunta, a execução mostra **Espera você**, e **Responder** leva à conversa dele.
 
 O tempo parado não conta no prazo. Se os passos trabalharam numa cópia isolada, a execução termina com **Revisar e
 mesclar**: o projeto só muda depois disso.
 
-**Cancelar execução** para os passos em andamento. **Retomar** começa uma execução nova, que aproveita os passos que
+**Cancelar execução** para os passos em andamento. **Retomar** começa uma execução nova, que aproveita os passos (e, num laço, os itens) que
 terminaram bem.
 
 ## Usar um plugin num passo

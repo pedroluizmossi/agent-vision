@@ -335,7 +335,8 @@ pub enum ConfirmAnswer {
 }
 
 /// Os passos da execução anterior que a retomada reaproveita: `succeeded`, com a saída conferida pelo hash, ou `skipped`,
-/// com o trabalho isolado ainda de pé (`remains`) e com todas as dependências também reaproveitadas.
+/// com o trabalho isolado ainda de pé (`remains`) e com todas as dependências também reaproveitadas. O laço com um item que
+/// não terminou bem abre de novo, e aproveita os outros ([`Manager::kept_items`]).
 fn reusable(
     w: &Workflow,
     graph: &Graph,
@@ -350,7 +351,10 @@ fn reusable(
             let step = &w.steps[i];
             let Some(row) = old.get(step.id.as_str()) else { continue };
             let ended = match row.status {
-                WorkflowStepStatus::Succeeded => row.output_intact(),
+                WorkflowStepStatus::Succeeded => {
+                    let mut items = previous.steps.iter().filter(|r| r.round == row.round && matches!(split_key(&r.step), (id, Some(_)) if id == step.id));
+                    row.output_intact() && items.all(|r| r.status == WorkflowStepStatus::Succeeded)
+                }
                 // Com as mesmas dependências, a condição daria o mesmo resultado.
                 WorkflowStepStatus::Skipped => true,
                 _ => false,
@@ -1046,7 +1050,8 @@ impl Manager {
     }
 
     /// Um passo terminou perguntando: o prazo para. A execução segue `running`, porque os outros ramos andam.
-    fn hold_deadline(&self, run: Uuid) -> Result<()> {
+    /// `row` diz de quem é a pergunta, para a tela levar a ela.
+    fn hold_deadline(&self, run: Uuid, row: &WorkflowStepRun) -> Result<()> {
         let now = Utc::now();
         off_runtime(|| {
             self.inner.store.update_workflow_run(run, |r| {
@@ -1055,6 +1060,7 @@ impl Manager {
                 }
             })
         })?;
+        self.save_step(row)?;
         Ok(())
     }
 
@@ -1063,7 +1069,13 @@ impl Manager {
         let Some(run) = task.meta.get(META_RUN).and_then(|r| r.parse::<Uuid>().ok()).filter(|_| task.turns > 1) else { return };
         let _claim = self.inner.claims.lock(run);
         let resumed = self.workflow_run(run).and_then(|detail| match self.active(&detail.run) {
-            Ok(active) => self.question_answered(&active, run),
+            Ok(active) => {
+                for mut row in self.rows(run)?.into_values().filter(|row| row.question == Some(task.id)) {
+                    row.question = None;
+                    self.save_step(&row)?;
+                }
+                self.question_answered(&active, run)
+            }
             Err(_) => Ok(()),
         });
         if let Err(e) = resumed {
@@ -1085,7 +1097,8 @@ impl Manager {
     fn task_settled_locked(&self, active: &Active, run: Uuid, mut row: WorkflowStepRun, task: &Task, advance: bool) -> Result<Vec<Uuid>> {
         // Terminou perguntando à pessoa (ADR 0053): o passo segue aberto até a resposta fechar outro turno.
         if task.asking && task.status.succeeded() {
-            self.hold_deadline(run)?;
+            row.question = Some(task.id);
+            self.hold_deadline(run, &row)?;
             return Ok(Vec::new());
         }
         self.question_answered(active, run)?;
@@ -1180,6 +1193,7 @@ impl Manager {
     /// Devolve as tarefas a cancelar, se a execução acabou aqui.
     fn record_locked(&self, active: &Active, run: Uuid, mut row: WorkflowStepRun, outcome: Outcome) -> Result<Vec<Uuid>> {
         row.finished_at = Some(Utc::now());
+        row.question = None;
         let (id, item) = split_key(&row.step);
         let on_error = active.workflow.step(id).map_or(OnError::Fail, |s| s.on_error);
         match outcome {
@@ -1406,7 +1420,12 @@ impl Manager {
                 self.save_step(&row)?;
                 // Os itens são da rodada do passo (e levam o comentário de um Refazer); os de rodadas antigas ficam de fora.
                 let mut ctx = ctx;
+                let mut kept = self.kept_items(active, run, i, each, &items, &row, rows)?;
                 for (k, value) in items.into_iter().enumerate() {
+                    if let Some(done) = kept.remove(&k) {
+                        self.save_step(&done)?;
+                        continue;
+                    }
                     ctx.item = Some((k, value));
                     let item = WorkflowStepRun {
                         round: row.round,
@@ -1421,6 +1440,38 @@ impl Manager {
             StepKind::Agent(_) | StepKind::Http(_) | StepKind::Command(_) if !slot => Ok(Ready::Waiting),
             StepKind::Agent(_) => self.start_task_locked(active, run, step, row, ctx, &[]),
             StepKind::Http(_) | StepKind::Command(_) => self.start_call_locked(active, run, step, row, &ctx, rows),
+        }
+    }
+
+    /// Numa retomada, os itens do laço que já terminaram bem na execução anterior, prontos para gravar nesta. Só com todas as
+    /// dependências do passo aproveitadas, porque aí a lista e o pedido de cada item são os mesmos; o item que esperava outro só
+    /// vale se o outro também vale.
+    #[allow(clippy::too_many_arguments)]
+    fn kept_items(
+        &self,
+        active: &Active,
+        run: &WorkflowRun,
+        i: usize,
+        each: &workflows::ForEach,
+        list: &[serde_json::Value],
+        row: &WorkflowStepRun,
+        rows: &HashMap<String, WorkflowStepRun>,
+    ) -> Result<HashMap<usize, WorkflowStepRun>> {
+        let steps = &active.workflow.steps;
+        let same = |d: &usize| rows.get(&steps[*d].id).is_some_and(|r| r.resumed_from.is_some());
+        let (Some(previous), true) = (run.resumed_from, row.round == 0 && active.graph.deps(i).iter().all(same)) else { return Ok(HashMap::new()) };
+        let old = self.rows(previous)?;
+        let Some(round) = old.get(&steps[i].id).map(|r| r.round) else { return Ok(HashMap::new()) };
+        let order = flow::item_order(each, list).unwrap_or_default();
+        let mut kept: HashMap<usize, WorkflowStepRun> = (0..list.len())
+            .filter_map(|k| Some((k, old.get(&item_key(&steps[i].id, k))?)))
+            .filter(|(_, r)| r.round == round && r.status == WorkflowStepStatus::Succeeded && r.output_intact() && self.work_remains(r))
+            .map(|(k, r)| (k, WorkflowStepRun { run: run.id, round: 0, resumed_from: Some(previous), ..r.clone() }))
+            .collect();
+        loop {
+            let orphan = kept.keys().copied().find(|k| order.get(*k).is_some_and(|needs| needs.iter().any(|n| !kept.contains_key(n))));
+            let Some(k) = orphan else { return Ok(kept) };
+            kept.remove(&k);
         }
     }
 
@@ -1943,7 +1994,7 @@ impl Manager {
             Err(e) => return self.done(active, run.id, row, Outcome::Failed(format!("a mensagem não pôde ser montada: {e}"))),
         };
         row.status = WorkflowStepStatus::Running;
-        row.ask = Some(WorkflowAsk { message: message.clone(), reviews: confirm.reviews.clone() });
+        row.ask = Some(WorkflowAsk { message: message.clone(), reason: None, reviews: confirm.reviews.clone() });
         self.wait_person(run, &row, &message)?;
         Ok(Ready::Done(Vec::new()))
     }
@@ -2060,10 +2111,7 @@ impl Manager {
         if running.clone().any(|r| r.ask.is_some()) {
             return Ok(());
         }
-        let asking = running.any(|r| {
-            let mut tasks = r.task.into_iter().chain(r.review.as_ref().and_then(|review| review.task));
-            tasks.any(|id| self.get_task(id).is_ok_and(|t| t.asking && t.status.succeeded()))
-        });
+        let asking = running.any(|r| r.question.is_some());
         let now = Utc::now();
         let updated = off_runtime(|| {
             self.inner.store.update_workflow_run(run, |r| {

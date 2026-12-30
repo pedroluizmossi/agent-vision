@@ -210,18 +210,30 @@ test("a parte que espera você diz qual é, mostra a ficha e aceita refazer", as
     step("aplicar[0]", { status: "running", label: "API", task: "t8", output: "Feito.", review, ask: { message: "**Aplicar: API**", reviews: "aplicar[0]" } }),
     step("aplicar[1]", { status: "running", label: "Tela", task: "t7", review: { ...review, phase: "fixing", rounds: 1, form: null } }),
   ] }];
+  // O motivo vem do daemon como dado, e a tela o diz no idioma dela.
+  runs[0]!.steps[2]!.ask!.reason = { kind: "rejected", rounds: 2 };
   const answer = vi.spyOn(api, "answerWorkflow").mockResolvedValue(waiting);
   renderApp("/workflows?tab=runs");
   const article = within(await screen.findByRole("article", { name: "Propor e aplicar" }));
   const card = within(article.getByRole("region", { name: "Confirmação: Aplicar: API" }));
   expect(within(card.getByRole("region", { name: "Resultado da revisão" })).getByText("Perde o frete")).toBeTruthy();
   expect(card.getByText("Feito.")).toBeTruthy();
+  expect(card.getByText("A revisão ainda aponta problemas depois de 2 correções.")).toBeTruthy();
   type(card.getByRole("textbox", { name: "O que refazer" }), "trate o frete grátis");
   fireEvent.click(card.getByRole("button", { name: "Refazer" }));
   await waitFor(() => expect(answer).toHaveBeenLastCalledWith("r1", "aplicar[0]", "redo", "trate o frete grátis"));
   const items = within(article.getByRole("list", { name: "Itens de Aplicar" }));
   expect(items.getByText(/corrigindo · 1 correção pela revisão/)).toBeTruthy();
   expect(items.getByRole("link", { name: "Abrir a revisão de API" }).getAttribute("href")).toContain("/tasks/t9");
+});
+
+test("a pergunta de um agent aparece na execução e leva à conversa dele", async () => {
+  runs = [{ run: { ...waiting.run, status: "running" }, steps: [step("propor", { status: "running", task: "t8", question: "t8", started_at: now })] }];
+  renderApp("/workflows?tab=runs");
+  const article = within(await screen.findByRole("article", { name: "Propor e aplicar" }));
+  expect(article.getByRole("link", { name: "Responder à pergunta de Propor a mudança" }).getAttribute("href")).toContain("/tasks/t8");
+  expect(article.getAllByText("Espera você")).toHaveLength(2);
+  expect(article.queryByText("Rodando")).toBeNull();
 });
 
 test("a execução anda ao vivo pelo barramento, com os itens do laço, e termina apontando o que mesclar", async () => {

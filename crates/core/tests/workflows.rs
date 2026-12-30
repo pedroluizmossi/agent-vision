@@ -791,8 +791,10 @@ async fn passo_que_pergunta_espera_a_resposta() {
     tokio::time::timeout(Duration::from_secs(10), async { while !s.mgr.get_task(task).unwrap().asking { tokio::time::sleep(Duration::from_millis(20)).await; } }).await.unwrap();
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(Scene::step(&s.mgr.workflow_run(run).unwrap(), "b").status, WorkflowStepStatus::Pending);
+    assert_eq!(Scene::step(&s.mgr.workflow_run(run).unwrap(), "a").question, Some(task), "a tela leva à pergunta");
     s.mgr.send_message(task, "azul".into()).unwrap();
     let detail = s.finished(run).await;
+    assert_eq!(Scene::step(&detail, "a").question, None);
     assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
     assert!(Scene::step(&detail, "a").output.as_deref().unwrap().contains("azul"));
 }
@@ -992,16 +994,22 @@ async fn sem_mais_correcoes_a_pessoa_decide_e_pode_mandar_refazer() {
     let row = Scene::step(&asked, "fazer");
     let ask = row.ask.as_ref().unwrap();
     assert!(ask.message.contains("depois de 1 correção"), "{}", ask.message);
+    assert_eq!(ask.reason, Some(av_core::workflows::AskReason::Rejected { rounds: 1 }), "a tela traduz pelo motivo");
     assert_eq!((ask.reviews.as_deref(), row.output.as_deref()), (Some("fazer"), Some("consertei")), "a pessoa vê o que foi feito");
+    // O que ela escreve direto na conversa de quem fez também conta.
+    let worker = s.task(&asked, "fazer").id;
+    let mine = av_core::MessageOptions { from_user: true, ..Default::default() };
+    s.mgr.send_message_with(worker, "mude também o título".into(), mine).unwrap();
+    s.until("a resposta à mensagem dela", || s.mgr.get_task(worker).is_ok_and(|t| t.turns == 3 && t.status.is_settled())).await;
     s.mgr.answer_workflow(run, "fazer", ConfirmAnswer::Redo("trate a lista vazia".into())).unwrap();
     let detail = s.finished(run).await;
     assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
     assert_eq!(Scene::step(&detail, "fazer").output.as_deref(), Some("refiz como você pediu"));
-    assert_eq!((s.task(&detail, "fazer").turns, s.tasks_of(run).len()), (3, 2));
+    assert_eq!((s.task(&detail, "fazer").turns, s.tasks_of(run).len()), (4, 2));
     // Quem revisa fica sabendo do pedido da pessoa: sem isso, mandaria desfazer o que ela quis.
     let reviewer = Scene::step(&detail, "fazer").review.as_ref().unwrap().task.unwrap();
     let told = s.mgr.events(reviewer, None).unwrap().into_iter().any(|e| {
-        matches!(e.kind, av_core::EventKind::UserMessage { ref text, .. } if text.contains("Elas valem sobre ele") && text.contains("trate a lista vazia"))
+        matches!(e.kind, av_core::EventKind::UserMessage { ref text, .. } if text.contains("Vale sobre ele") && text.contains("mude também o título") && text.contains("trate a lista vazia"))
     });
     assert!(told, "o pedido da pessoa não chegou a quem revisa");
 
@@ -1152,4 +1160,25 @@ async fn cancelar_e_reiniciar_no_meio_da_revisao() {
     let detail = s.finished(run).await;
     assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
     assert_eq!(s.tasks_of(run).len(), 2, "a mesma conversa de revisão continua");
+}
+
+/// Retomar não paga de novo o que já está pronto: só o item que não terminou roda, e quem dependia dos prontos parte do trabalho deles.
+#[tokio::test]
+async fn a_retomada_do_laco_aproveita_os_itens_prontos() {
+    let s = Scene::with_git();
+    let list = r#"[{"nome": "API", "pedido": "GRAVE:api.txt=1"}, {"nome": "Tela", "pedido": "ESPERE", "depois": ["API"]}, {"nome": "Fim", "pedido": "LISTE", "depois": ["Tela"]}]"#;
+    s.global("partes", &parts(list, ", item_needs: depois"));
+    let run = s.start("partes");
+    s.until("a Tela abrir", || s.dir.path().join("abriu").exists()).await;
+    s.mgr.cancel_workflow_run(run).unwrap();
+    let before = s.finished(run).await;
+    std::fs::write(s.dir.path().join("liberar"), "").unwrap();
+    let again = s.mgr.resume_workflow_run(run, WorkflowOrigin::User).unwrap().id;
+    let detail = s.finished(again).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    let kept: Vec<bool> = (0..3).map(|k| Scene::step(&detail, &format!("fazer[{k}]")).resumed_from.is_some()).collect();
+    assert_eq!(kept, [true, false, false]);
+    assert_eq!(Scene::step(&detail, "fazer[0]").task, Scene::step(&before, "fazer[0]").task, "a conversa é a mesma");
+    assert_eq!(s.tasks_of(again).len(), 2);
+    assert_eq!(Scene::step(&detail, "fazer[2]").output.as_deref(), Some("arquivos: api.txt base.txt "));
 }

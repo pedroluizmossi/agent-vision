@@ -42,4 +42,5 @@ revisada e corrigida" nem "a tela espera a API".
 
 - O `review` era recusado como campo de outro formato. Agora vale no passo de agent.
 - Uma versão anterior do agent-vision recusa o arquivo que usa os campos novos.
-- A retomada de um laço que falhou ainda refaz todos os itens.
+- A retomada aproveita os itens prontos do laço, se os passos de que ele depende também foram aproveitados: aí a lista é a mesma.
+- O motivo da pergunta vai como dado (`AskReason`), e a tela o diz no idioma dela.

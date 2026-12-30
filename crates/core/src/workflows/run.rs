@@ -287,6 +287,9 @@ pub struct WorkflowStepRun {
     /// Como a pessoa conhece o item do laço (`item_id`, ou o próprio item se é um texto).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// A tarefa (de quem faz ou de quem revisa) que terminou perguntando à pessoa e espera a resposta na conversa dela.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<Uuid>,
     /// A revisão do trabalho, no passo com `review:`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<StepReview>,
@@ -334,12 +337,54 @@ pub struct StepReview {
     pub asked: Vec<String>,
 }
 
+/// Por que o trabalho revisado espera a pessoa. A tela o diz no idioma dela; [`AskReason::text`] é o texto do daemon.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AskReason {
+    /// Sem revisor: só a pessoa confere.
+    Ready,
+    Approved,
+    Rejected { rounds: u32 },
+    /// A revisão não abriu.
+    NotOpened { detail: String },
+    NotFinished,
+    NoVerdict,
+    /// A conversa da revisão foi apagada.
+    Deleted,
+    FixFailed { detail: String },
+    /// A correção nem chegou a quem fez.
+    FixNotSent { detail: String },
+}
+
+impl AskReason {
+    pub fn text(&self) -> String {
+        match self {
+            Self::Ready => "O trabalho está pronto para você conferir.".into(),
+            Self::Approved => "A revisão aprovou. Falta você conferir.".into(),
+            Self::Rejected { rounds: 0 } => "A revisão apontou problemas.".into(),
+            Self::Rejected { rounds: 1 } => "A revisão ainda aponta problemas depois de 1 correção.".into(),
+            Self::Rejected { rounds } => format!("A revisão ainda aponta problemas depois de {rounds} correções."),
+            Self::NotOpened { detail } => format!("A revisão não abriu: {detail}"),
+            Self::NotFinished => "A revisão não terminou.".into(),
+            Self::NoVerdict => "A revisão terminou sem dizer se aprova.".into(),
+            Self::Deleted => "A conversa da revisão foi apagada.".into(),
+            Self::FixFailed { detail } => format!("A correção pedida não terminou ({detail})."),
+            Self::FixNotSent { detail } => format!("Não deu para pedir a correção: {detail}"),
+        }
+    }
+}
+
 /// A pergunta aberta de um passo `confirm` ou de um trabalho revisado que a pessoa decide.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct WorkflowAsk {
     /// A mensagem do passo, já com as referências trocadas. Pode trazer texto de um agent: é conteúdo não confiável.
     pub message: String,
+    /// O motivo, no trabalho revisado; o passo `confirm` só tem a mensagem.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reason: Option<AskReason>,
     /// O passo cuja saída a pessoa revisa, e que ela pode mandar refazer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reviews: Option<String>,
@@ -369,6 +414,7 @@ impl WorkflowStepRun {
             previous: None,
             ask: None,
             label: None,
+            question: None,
             review: None,
             resumed_from: None,
         }

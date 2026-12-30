@@ -64,7 +64,7 @@ function Loaded({ detail: { run, steps }, onOpen }: { detail: Detail; onOpen: (i
         <div className="flex min-w-0 flex-col gap-1">
           <h2 className="truncate text-base font-semibold">{title}</h2>
           <p className="text-muted-fg flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
-            <WorkflowRunStatusBadge status={run.status} />
+            <WorkflowRunStatusBadge run={run} />
             <span>{projectName(projects, run.project)}</span>
             <span title={dateTime(run.started_at)}>{duration(run, now)}</span>
             {run.origin && run.origin !== "user" && <span>{t(`workflows.origin.${run.origin}`)}</span>}
@@ -176,6 +176,14 @@ function StepRow({ step, name, now, open = false, confirm = false }: { step: Wor
           </span>
         )}
       </div>
+      {step.question && step.status === "running" && (
+        <p className="text-waiting flex flex-wrap items-center gap-x-2 text-xs">
+          {t("workflows.question")}
+          <Link to="/tasks/$taskId" params={{ taskId: step.question }} search={(s) => validateRootSearch(s)} aria-label={t("workflows.questionOf", { name })} className={LINK}>
+            {t("workflows.questionOpen")}
+          </Link>
+        </p>
+      )}
       {step.error && <p className={cx("text-xs wrap-anywhere", step.status === "failed" ? "text-failed" : "text-muted-fg")}>{step.error}</p>}
       {!step.ask && step.review?.form && (expanded || !step.review.form.approved) && <ReviewFormCard form={step.review.form} />}
       {!confirm && !step.ask && step.output?.trim() && (

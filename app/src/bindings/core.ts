@@ -214,6 +214,11 @@ answer?: string,
 message?: string, created_at: string, };
 
 /**
+ * Por que o trabalho revisado espera a pessoa. A tela o diz no idioma dela; [`AskReason::text`] é o texto do daemon.
+ */
+export type AskReason = { "kind": "ready" } | { "kind": "approved" } | { "kind": "rejected", rounds: number, } | { "kind": "not_opened", detail: string, } | { "kind": "not_finished" } | { "kind": "no_verdict" } | { "kind": "deleted" } | { "kind": "fix_failed", detail: string, } | { "kind": "fix_not_sent", detail: string, };
+
+/**
  * Uma mudança que o assistente pediu: o registro do que ele fez, ou quis fazer, na conversa.
  */
 export type AssistantAction = { id: string, 
@@ -4497,6 +4502,10 @@ export type WorkflowAsk = {
  */
 message: string, 
 /**
+ * O motivo, no trabalho revisado; o passo `confirm` só tem a mensagem.
+ */
+reason?: AskReason, 
+/**
  * O passo cuja saída a pessoa revisa, e que ela pode mandar refazer.
  */
 reviews?: string | null, };
@@ -4781,6 +4790,10 @@ ask: WorkflowAsk | null,
  * Como a pessoa conhece o item do laço (`item_id`, ou o próprio item se é um texto).
  */
 label?: string | null, 
+/**
+ * A tarefa (de quem faz ou de quem revisa) que terminou perguntando à pessoa e espera a resposta na conversa dela.
+ */
+question?: string | null, 
 /**
  * A revisão do trabalho, no passo com `review:`.
  */
