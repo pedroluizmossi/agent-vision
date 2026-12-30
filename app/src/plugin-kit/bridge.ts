@@ -73,6 +73,8 @@ export function createBridge(win: Window = window) {
     const { theme, locale, displayMode, projectId } = params as AvContext;
     const panel = params["agent-vision/panel"] as boolean | undefined;
     const given = Object.entries({ theme, locale, displayMode, projectId, panel }).filter(([, value]) => value !== undefined);
+    // O app repete o contexto logo depois da apresentação: sem novidade, ninguém é chamado.
+    if (known && given.every(([name, value]) => context[name as keyof AvContext] === value)) return;
     context = { ...context, ...Object.fromEntries(given) };
     known = true;
     if (context.locale) win.document.documentElement.lang = context.locale;

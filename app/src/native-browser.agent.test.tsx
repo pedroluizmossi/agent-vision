@@ -11,6 +11,7 @@ import "@/lib/app-actions";
 import { type ActionContext, useActionHandler } from "@/lib/actions";
 import { UserSettingsContext } from "@/lib/settings-context";
 import { DEFAULT_SETTINGS } from "@/lib/user-settings";
+import { createBridge } from "@/plugin-kit/bridge";
 import view from "../../crates/official-plugins/browser/view.html?raw";
 
 const tab = (id: string, more: Partial<NativeTab> = {}): NativeTab => ({ id, title: id, url: `https://${id}.com/`, active: false, loading: false, can_back: false, can_forward: false, tasks: [], icon: null, device: null, ...more });
@@ -193,7 +194,7 @@ test("o painel do plugin lê a imagem do conteúdo estruturado e não encolhe a 
   const box = document.createElement("div");
   box.append(...page.body.children);
   document.body.append(box);
-  new Function(code)();
+  new Function("av", code)(createBridge());
   await waitFor(() => expect(box.querySelector("img")!.src).toBe("data:image/jpeg;base64,Q1"));
   await new Promise((done) => setTimeout(done, 200));
   expect(calls).not.toContain("app_resize");

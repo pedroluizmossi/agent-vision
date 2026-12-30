@@ -29,6 +29,9 @@ it("se apresenta sozinha e entrega o contexto a quem chega depois", async () => 
   const off = s.av.on("context", seen);
   expect(seen).toHaveBeenLastCalledWith(expect.objectContaining({ theme: "dark", panel: false }));
   await s.deliver({ method: "ui/notifications/host-context-changed", params: { theme: "light" } });
+  // O mesmo contexto de novo não é uma mudança.
+  await s.deliver({ method: "ui/notifications/host-context-changed", params: { theme: "light", displayMode: "inline" } });
+  expect(seen).toHaveBeenCalledTimes(2);
   // Uma mudança parcial não apaga o resto.
   expect(seen).toHaveBeenLastCalledWith(expect.objectContaining({ theme: "light", displayMode: "inline" }));
   off();

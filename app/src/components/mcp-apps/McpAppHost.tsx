@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Maximize2Icon, Minimize2Icon, PanelRightOpenIcon, RefreshCwIcon } from "lucide-react";
@@ -183,10 +183,13 @@ export function McpAppHost({
 
   // Entrega o HTML, com o kit se ele o pede, e o tema quando a casca sinaliza `ready`
   const html = resource.data?.html;
+  // Lidos na hora da entrega: trocar o tema ou o idioma não manda a página inteira de novo.
+  const latest = useRef({ appearance, t });
+  useLayoutEffect(() => { latest.current = { appearance, t }; });
   useEffect(() => {
     if (!boot || !html) return;
     const deliver = (page: string) =>
-      frameRef.current?.contentWindow?.postMessage({ __av_mcp_boot: { html: page, theme: readTheme(appearance) } }, "*");
+      frameRef.current?.contentWindow?.postMessage({ __av_mcp_boot: { html: page, theme: readTheme(latest.current.appearance) } }, "*");
     const version = requestedKit(html);
     if (version === null) return deliver(html);
     let current = true;
@@ -194,11 +197,11 @@ export function McpAppHost({
       (page) => { if (current) deliver(page); },
       (error: unknown) => {
         if (!current) return;
-        setFrameError(error instanceof UnknownKitError ? t("plugins.mcpApp.newerKit", { version: error.version }) : String(error));
+        setFrameError(error instanceof UnknownKitError ? latest.current.t("plugins.mcpApp.newerKit", { version: error.version }) : String(error));
       },
     );
     return () => { current = false; };
-  }, [boot, html, appearance, t]);
+  }, [boot, html]);
 
   // Atualiza tema dinamicamente quando a aparência muda
   useEffect(() => {

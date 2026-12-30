@@ -5,7 +5,7 @@ const VERSION = "1";
 export function requestedKit(html: string): string | null {
   // Lido como documento, e não por texto: um exemplo dentro de um script ou de um comentário não é um pedido.
   if (!html.includes("agent-vision-ui")) return null;
-  return new DOMParser().parseFromString(html, "text/html").querySelector('meta[name="agent-vision-ui"]')?.getAttribute("content")?.trim() ?? null;
+  return new DOMParser().parseFromString(html, "text/html").querySelector('meta[name="agent-vision-ui"]')?.getAttribute("content")?.trim().slice(0, 16) ?? null;
 }
 
 export class UnknownKitError extends Error {
