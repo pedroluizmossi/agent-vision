@@ -1,3 +1,4 @@
+import { BROWSER_SEARCHES, type BrowserSearch } from "@/lib/browser-address";
 import { detailWidth, readDetailLayout, subtaskWidth, type DetailLayout } from "./detail-layout";
 import { readKeymap, type Keymap } from "@/lib/keymap";
 import { isAgentKind, type AgentKind, type Autonomy, type Avatar } from "@/api";
@@ -233,6 +234,12 @@ export type UserSettings = {
   mcpApps: (typeof MCP_APPS)[number];
   /** No app desktop, o Navegador abre as páginas na própria janela, e os agents usam as mesmas abas. */
   nativeBrowser: boolean;
+  /** O buscador da barra de endereço do Navegador. */
+  browserSearch: BrowserSearch;
+  /** O Navegador mostra a aba que o agent da conversa aberta acabou de abrir. */
+  browserFollow: boolean;
+  /** O halo e a faixa que mostram qual agent está usando a página do Navegador. */
+  browserPresence: boolean;
   /** O diff das edições: somado no bloco, uma linha por edição à vista na conversa, ou só dentro da ferramenta. */
   toolDiffs: ToolDiffs;
   /** Mensagem mandada com o agent trabalhando (ADR 0073). */
@@ -453,6 +460,9 @@ export const DEFAULT_SETTINGS: UserSettings = {
   pluginNav: {},
   mcpApps: "line",
   nativeBrowser: true,
+  browserSearch: "google",
+  browserFollow: true,
+  browserPresence: true,
   toolDiffs: "block",
   messageDuringTurn: "enter",
   transcriptLevel: "thinking",
@@ -655,6 +665,9 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     // Até a 0.39.0 era só ligado ou desligado.
     mcpApps: values.mcpApps === false ? "off" : oneOf(MCP_APPS, values.mcpApps, d.mcpApps),
     nativeBrowser: bool(values.nativeBrowser, d.nativeBrowser),
+    browserSearch: oneOf(BROWSER_SEARCHES, values.browserSearch, d.browserSearch),
+    browserFollow: bool(values.browserFollow, d.browserFollow),
+    browserPresence: bool(values.browserPresence, d.browserPresence),
     newMessagesLine: bool(values.newMessagesLine, d.newMessagesLine),
     subtaskOpen: oneOf(SUBTASK_OPENS, values.subtaskOpen, d.subtaskOpen),
     subtaskWidth: typeof values.subtaskWidth === "number" && Number.isFinite(values.subtaskWidth) ? subtaskWidth(values.subtaskWidth) : d.subtaskWidth,

@@ -126,5 +126,7 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0084](0084-imagem-da-tarefa-para-um-plugin.md) | A ferramenta de um plugin recebe a imagem que o agent escolheu, e não a pasta | 2026-12-30 |
 | [0085](0085-interface-do-plugin-fica-no-painel.md) | A interface de um plugin fica no painel, e a conversa mostra uma linha | 2026-12-30 |
 | [0086](0086-saida-do-comando-que-segura-o-agent.md) | A saída do comando que segura o agent | 2026-12-30 |
-| [0087](0087-ficha-da-revisao-e-etapas-finais.md) | Ficha da revisão e etapas finais que rodam sozinhas | 2026-12-30 |
-| [0088](0088-revisao-e-ordem-nos-workflows.md) | Revisão dentro do passo e itens que esperam outros nos workflows | 2026-12-30 |
+| [0087](0087-uma-aba-do-navegador-por-tarefa.md) | Cada tarefa trabalha na própria aba do navegador | 2026-12-30 |
+| [0088](0088-o-que-os-agents-fazem-no-navegador.md) | O agent usa e depura a página, sem o protocolo inteiro nem o disco | 2026-12-30 |
+| [0089](0089-ficha-da-revisao-e-etapas-finais.md) | Ficha da revisão e etapas finais que rodam sozinhas | 2026-12-30 |
+| [0090](0090-revisao-e-ordem-nos-workflows.md) | Revisão dentro do passo e itens que esperam outros nos workflows | 2026-12-30 |

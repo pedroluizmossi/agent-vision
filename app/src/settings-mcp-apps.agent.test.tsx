@@ -18,4 +18,8 @@ test("interfaces de ferramentas e Navegador na janela: padrão, mudança pela ab
     localStorage.setItem("av.settings", JSON.stringify({ mcpApps: saved, nativeBrowser: 1 }));
     expect(loadUserSettings()).toMatchObject({ mcpApps: now, nativeBrowser: true });
   }
+  await check("Acompanhar o agent no navegador", false);
+  await waitFor(() => expect(loadUserSettings()).toMatchObject({ browserFollow: false }));
+  localStorage.setItem("av.settings", JSON.stringify({ browserFollow: 0, browserSearch: "altavista" }));
+  expect(loadUserSettings()).toMatchObject({ browserFollow: true, browserSearch: "google" });
 });

@@ -1,5 +1,6 @@
 // Fonte única das configurações do app: cada entrada vira uma linha na seção certa, entra na busca do
 // diálogo e da paleta, e sabe dizer se está diferente do padrão e como voltar a ele.
+import { BROWSER_SEARCHES, SEARCH_LABEL } from "@/lib/browser-address";
 import type { TFunction } from "i18next";
 import { AGENT_LABEL, isAgentKind, type AgentKind } from "@/api";
 import { AUTONOMIES } from "@/lib/autonomy";
@@ -402,6 +403,11 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "conversation", block: "conversation", label: "settings.mcpApps", description: "settings.mcpAppsDescription",
   }),
   onOff("nativeBrowser", { section: "conversation", block: "conversation", label: "settings.nativeBrowser", description: "settings.nativeBrowserDescription" }),
+  onOff("browserFollow", { section: "conversation", block: "conversation", label: "settings.browserFollow", description: "settings.browserFollowDescription" }),
+  onOff("browserPresence", { section: "conversation", block: "conversation", label: "settings.browserPresence", description: "settings.browserPresenceDescription" }),
+  choice("browserSearch", BROWSER_SEARCHES, (v) => SEARCH_LABEL[v], {
+    section: "conversation", block: "conversation", label: "settings.browserSearch", description: "settings.browserSearchDescription",
+  }),
   {
     // A largura vem do arrasto da borda do painel: restaurar volta as duas.
     id: "subtaskOpen", kind: "choice", keys: ["subtaskOpen", "subtaskWidth"], section: "conversation", block: "conversation",

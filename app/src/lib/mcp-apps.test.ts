@@ -64,7 +64,7 @@ test("ao vivo, um resultado cortado também vira só o item", () => {
   const panel = vi.fn();
   stops.push(subscribeMcpAppUpdates("plugin", "quadro", { panel: true, deliver: panel }));
   publishMcpAppToolResult("t1", "quadro__get", {}, board("b1", { scene: "x".repeat(50) }).slice(0, 60), catalog);
-  expect(panel).toHaveBeenCalledExactlyOnceWith({ content: [{ type: "text", text: board("b1") }] });
+  expect(panel).toHaveBeenCalledExactlyOnceWith({ content: [{ type: "text", text: board("b1") }] }, "t1");
 });
 
 test("sem item, cada chamada é uma interface; com item, a mesma", () => {

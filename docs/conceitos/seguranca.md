@@ -173,10 +173,15 @@ janela da interface, e o que as separa é:
 - **O perfil é outro:** cookies, armazenamento e permissões não se misturam. O acesso ao próprio computador, liberado para a
   interface, volta a perguntar nas abas.
 - **O controle dos agents** é um servidor em `127.0.0.1` com um segredo sorteado a cada abertura do app. Ele recusa pedidos com
-  `Origin` e só aceita os comandos que o plugin usa. O segredo fica num arquivo com modo `0600` na pasta de dados do plugin.
+  `Origin` e só aceita os comandos que o plugin usa. Os avisos de rede chegam ao plugin sem os que trazem cookies.
+  O segredo fica num arquivo com modo `0600` na pasta de dados do plugin.
+- **Um arquivo enviado a um site** sai só da pasta da tarefa, por escolha do agent, sem seguir link nem entrar em `.git`. O navegador não
+  recebe o caminho, e nenhum comando dele abre um arquivo do disco.
 
 O Chrome sem janela usa um perfil próprio, numa pasta que só o dono lê, e uma porta de depuração em `127.0.0.1`. **Essa porta não tem
 senha:** outro programa do seu usuário pode controlar esse Chrome enquanto ele estiver aberto.
+
+O elemento que você aponta e o histórico não vão para nenhum agent sozinhos: o primeiro entra no rascunho, e o segundo é só do painel.
 
 Os agents só abrem `http://` e `https://`. O texto de uma página é conteúdo não confiável, e as instruções das ferramentas dizem isso ao
 agent.

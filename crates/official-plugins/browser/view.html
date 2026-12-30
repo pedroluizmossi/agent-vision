@@ -370,7 +370,7 @@
   async function showCard(page) {
     let frame;
     try {
-      const now = await callTool("app_state", { capture: true });
+      const now = await callTool("app_state", { capture: true, ...(page?.id && { id: page.id }) });
       if (page && now.url === page.url) frame = now.frame_jpeg;
     } catch {}
     shell.classList.toggle("no-image", !frame);

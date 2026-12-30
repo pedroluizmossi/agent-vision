@@ -272,7 +272,7 @@ fn main() -> ExitCode {
             memory::app_memory_breakdown,
             renderer::cef_renderer_status, renderer::set_cef_renderer,
             update::update_support, update::update_download, update::update_install,
-            browser::browser_endpoint, browser::browser_tabs, browser::browser_place, browser::browser_open,
+            browser::browser_endpoint, browser::browser_tabs, browser::browser_place, browser::browser_raise, browser::browser_devtools, browser::browser_open,
             browser::browser_go, browser::browser_select, browser::browser_close
         ]))
         .on_window_event(|window, event| {

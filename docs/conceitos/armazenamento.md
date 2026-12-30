@@ -324,7 +324,7 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   que o plugin grava) e nunca apaga ([Plugins](../guias/plugins.md)). O log de cada plugin fica fora dessa
   pasta, em `plugin-logs/<id>.log` ao lado do banco (até 1 MiB; o anterior vira `<id>.log.1`).
 - `plugin-data/<id>/`, ao lado do banco, é a pasta de dados de um plugin que vem com o app. Só o Navegador a usa: `profile/` é o
-  perfil do Chrome sem janela, com os logins das páginas, e `app-endpoint` é o endereço das abas do app desktop. O perfil dessas
+  perfil do Chrome sem janela, com os logins das páginas, `history.json` guarda até 500 páginas visitadas, `recordings/` tem as 20 últimas gravações em GIF, e `app-endpoint` é o endereço das abas do app desktop. O perfil dessas
   abas fica em `browser/`, no cache do CEF. Apagar as pastas com o app fechado desfaz os logins.
 - **Projetos clonados** ([Clonar do Git](../guias/app/projeto.md#clonar-do-git)): pasta `projects` ao lado do banco, ou
   `AV_PROJECTS`. O espelho com que o daemon fala com o remoto fica em `git/<id do projeto>.git`, ao lado do banco, e some

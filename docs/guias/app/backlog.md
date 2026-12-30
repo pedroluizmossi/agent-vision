@@ -156,7 +156,7 @@ O daemon confere a ficha na hora e a devolve ao revisor quando falta algo. Com u
 aprovada; os leves entram como sugestão. A ficha aparece na conversa do revisor e, no plano, ao abrir a entrega na
 **Central de orquestração**. O revisor que não alcança a ferramenta ainda pode terminar a resposta com `AV_APPROVED` ou
 `AV_CHANGES` numa linha só. Com as duas coisas, vale a ficha. A decisão está no
-[ADR 0087](../../contribuir/decisoes/0087-ficha-da-revisao-e-etapas-finais.md).
+[ADR 0089](../../contribuir/decisoes/0089-ficha-da-revisao-e-etapas-finais.md).
 
 ### Entrega sem alterações e relatório final
 

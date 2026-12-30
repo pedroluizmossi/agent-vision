@@ -29,7 +29,7 @@
 //!   `waiting_human`, com o prazo parado. Só a pessoa responde ([`Manager::answer_workflow`], rota do token mestre):
 //!   nenhuma ferramenta nem plugin a alcança. Refazer abre outra tarefa, que recebe a resposta recusada e o comentário;
 //!   não há limite de vezes, porque cada uma é um pedido da pessoa.
-//! - **Revisão no passo** (`review:`, ADR 0088): quem fez, quem revisa e a pessoa se revezam sem o passo acabar; as fases e as
+//! - **Revisão no passo** (`review:`, ADR 0090): quem fez, quem revisa e a pessoa se revezam sem o passo acabar; as fases e as
 //!   conversas ficam em `workflows/review.rs`. A pergunta pode ser de um item do laço, e quem espera a pessoa não ocupa vaga.
 //! - **Itens que esperam outros** (`item_needs`): a ordem sai da lista, conferida já na resposta de quem a escreveu
 //!   ([`check_list`]), e o item nasce com o trabalho isolado dos que esperou.

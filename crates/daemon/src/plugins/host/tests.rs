@@ -1348,7 +1348,7 @@ async fn a_ferramenta_recebe_a_imagem_da_pasta_da_tarefa_e_nada_de_fora() {
     }
     let d = Daemon::new(HostOptions { timings: fast(), ..HostOptions::default() });
     // Devolve o pedido que recebeu, dentro de um texto.
-    let script = r#"while read -r l; do id=$(printf '%s' "$l" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p'); case "$l" in *'"initialize"'*) echo '{"jsonrpc":"2.0","id":'"$id"',"result":{}}' ;; *'"tools/list"'*) echo '{"jsonrpc":"2.0","id":'"$id"',"result":{"tools":[{"name":"ver","inputSchema":{"type":"object","properties":{"foto":{"type":"string","x-av-image":true},"nota":{"type":"string"}}}}]}}' ;; *'"tools/call"'*) echo '{"jsonrpc":"2.0","id":'"$id"',"result":{"content":[],"recebido":'"$l"'}}' ;; *'"shutdown"'*) exit 0 ;; esac; done"#;
+    let script = r#"while read -r l; do id=$(printf '%s' "$l" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p'); case "$l" in *'"initialize"'*) echo '{"jsonrpc":"2.0","id":'"$id"',"result":{}}' ;; *'"tools/list"'*) echo '{"jsonrpc":"2.0","id":'"$id"',"result":{"tools":[{"name":"ver","inputSchema":{"type":"object","properties":{"foto":{"type":"string","x-av-image":true},"nota":{"type":"string"},"doc":{"type":"string","x-av-file":true}}}}]}}' ;; *'"tools/call"'*) echo '{"jsonrpc":"2.0","id":'"$id"',"result":{"content":[],"recebido":'"$l"'}}' ;; *'"shutdown"'*) exit 0 ;; esac; done"#;
     d.install("fotos", &format!("{}\n[contributes]\ntools = true\n", manifesto_sh("fotos", script)), None);
     d.enable("fotos").await;
     let (status, body) = d.call(Method::PUT, "/api/plugins/fotos/extensions", Some(json!({ "tools_without_preset": true }))).await;
@@ -1365,6 +1365,9 @@ async fn a_ferramenta_recebe_a_imagem_da_pasta_da_tarefa_e_nada_de_fora() {
         let hosts = d.hosts.clone();
         async move { hosts.call_tool("fotos", "ver", &arguments, &context).await }
     };
+    // Um arquivo qualquer é só para os oficiais: pedir com a marca não basta.
+    let got = ver(json!({ "doc": "a.txt" }), context.clone()).await.unwrap();
+    assert!(got["recebido"]["params"]["context"]["files"].is_null(), "{got}");
     let got = ver(json!({ "foto": "a.png", "nota": "a.png" }), context.clone()).await.unwrap();
     let params = &got["recebido"]["params"];
     assert_eq!(params["context"]["images"], json!({ "foto": { "mime_type": "image/png", "data": "iVBORw0KGgphYmM=" } }));

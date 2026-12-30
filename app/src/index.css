@@ -1165,6 +1165,15 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
   --radius-pill: calc(var(--ui-radius) * 999);
 }
 
+/* O halo do Navegador, em volta da página que um agent está usando (`components/browser/BrowserChrome.tsx`). */
+.av-browser-halo { box-shadow: inset 0 0 0 2px var(--brand), inset 0 0 8px 2px var(--brand); }
+/* Mais degraus que o `animate-pulse`, que numa moldura grande parece travado: 20 por segundo. Continua em degraus, pela mesma razão, e só
+   roda com o painel aberto numa aba em uso. */
+@keyframes av-browser-pulse {
+  50% { opacity: 0.35; }
+}
+.av-browser-working { animation: av-browser-pulse 1.4s steps(14, end) infinite; will-change: opacity; }
+
 [data-brand="anthropic"] { --brand: var(--brand-anthropic); }
 [data-brand="openai"] { --brand: var(--brand-openai); }
 [data-brand="google"] { --brand: var(--brand-google); }

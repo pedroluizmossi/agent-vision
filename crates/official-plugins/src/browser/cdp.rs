@@ -4,8 +4,8 @@
 //!   repetir daria dois cliques ou digitaria duas vezes.
 //! - **O endereço do WebSocket é montado aqui**, no mesmo host e porta do endpoint: o que o outro lado escreve em
 //!   `webSocketDebuggerUrl` não escolhe com quem o daemon fala.
-//! - **Diálogos da página** (`alert`, `confirm`) travam a aba até alguém responder: são dispensados aqui, e o texto fica em
-//!   [`Session::dialog`].
+//! - **Diálogos da página** (`alert`, `confirm`) travam a aba até alguém responder: são respondidos aqui, e cancelados sem uma resposta
+//!   combinada antes ([`Session::answer`]). O texto fica em [`Session::dialog`].
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -99,7 +99,7 @@ impl Endpoint {
         })
     }
 
-    fn socket(&self, path: &str) -> Result<WebSocket<TcpStream>, Error> {
+    pub(super) fn socket(&self, path: &str) -> Result<WebSocket<TcpStream>, Error> {
         let stream = self.dial()?;
         let (socket, _) = tungstenite::client(format!("ws://{}{}{path}", self.authority, self.base), stream)
             .map_err(|e| Error::new(format!("não deu para conectar à aba do navegador: {e}")))?;
@@ -185,14 +185,23 @@ pub(super) struct Session {
     pub(super) tab: String,
     socket: WebSocket<TcpStream>,
     next_id: u64,
-    /// O texto do último diálogo que a página abriu, já dispensado.
-    pub(super) dialog: Option<String>,
+    /// O último diálogo que a página abriu, já respondido.
+    pub(super) dialog: Option<Dialog>,
+    /// Como responder ao próximo: aceitar ou não, e o texto de um `prompt`. Vale uma vez.
+    pub(super) answer: Option<(bool, String)>,
+    /// O que a página começou a arrastar, se o arrasto está sendo interceptado.
+    pub(super) drag: Option<Value>,
+}
+
+pub(super) struct Dialog {
+    pub(super) text: String,
+    pub(super) accepted: bool,
 }
 
 impl Session {
     pub(super) fn connect(endpoint: &Endpoint, tab: &str) -> Result<Self, Error> {
         let socket = endpoint.socket(&format!("/devtools/page/{tab}"))?;
-        let mut session = Self { tab: tab.to_owned(), socket, next_id: 1, dialog: None };
+        let mut session = Self { tab: tab.to_owned(), socket, next_id: 1, dialog: None, answer: None, drag: None };
         // Sem isto a página não conta que abriu um diálogo.
         session.send("Page.enable", json!({}), COMMAND_TIMEOUT).map_err(|e| Error::new(e.message()))?;
         Ok(session)
@@ -226,10 +235,19 @@ impl Session {
             let Ok(message) = serde_json::from_str::<Value>(&text) else { continue };
             if message["method"] == "Page.javascriptDialogOpening" {
                 let params = &message["params"];
-                self.dialog = Some(params["message"].as_str().unwrap_or_default().chars().take(500).collect());
-                // Sair da página é o que foi pedido; o resto fica com a resposta segura, que é cancelar.
-                let accept = params["type"] == "beforeunload";
-                self.write("Page.handleJavaScriptDialog", &json!({ "accept": accept })).map_err(|e| Failure::Lost(e.to_string()))?;
+                let text = params["message"].as_str().unwrap_or_default().chars().take(500).collect();
+                // Sair da página é o que foi pedido; o resto fica com a resposta combinada, ou com a segura, que é cancelar.
+                let (accepted, typed) = if params["type"] == "beforeunload" { (true, String::new()) } else { self.answer.take().unwrap_or_default() };
+                self.dialog = Some(Dialog { text, accepted });
+                let mut answer = json!({ "accept": accepted });
+                if !typed.is_empty() {
+                    answer["promptText"] = json!(typed);
+                }
+                self.write("Page.handleJavaScriptDialog", &answer).map_err(|e| Failure::Lost(e.to_string()))?;
+                continue;
+            }
+            if message["method"] == "Input.dragIntercepted" {
+                self.drag = Some(message["params"]["data"].clone());
                 continue;
             }
             if message["id"] != id {

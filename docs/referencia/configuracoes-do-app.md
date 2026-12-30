@@ -252,6 +252,9 @@ para todo o sistema, nas tarefas e conversas novas. Veja [Painéis montados pelo
 | **Barra ao selecionar texto** | Ligado, Desligado | Ligado | selecionar um texto da conversa mostra **Copiar**, **Citar** e **Perguntar em paralelo** ao lado dele; desligada, [as mesmas ações](../guias/app/tarefa.md#achar-um-ponto-da-conversa) continuam no botão direito |
 | **Interfaces de ferramentas** | Uma linha, Interface inteira, Nada | Uma linha | o que a conversa mostra quando um agent usa uma ferramenta com [interface própria](../guias/app/tarefa.md#interfaces-de-ferramentas). Quem tinha desligado **Mostrar interfaces de MCP Apps** fica com **Nada** |
 | **Navegador dentro da janela** | Ligado, Desligado | Ligado | no app desktop, o [Navegador](../guias/integracoes/navegador.md) abre as páginas na janela, e os agents usam as mesmas abas; desligado, um Chrome sem janela mostrado em imagens |
+| **Acompanhar o agent no navegador** | Ligado, Desligado | Ligado | quando o agent da conversa aberta abre uma página, o painel do [Navegador](../guias/integracoes/navegador.md#acompanhar-o-agent) vai para a aba dele; desligado, a aba só aparece na lista |
+| **Mostrar o agent trabalhando no navegador** | Ligado, Desligado | Ligado | um halo pulsa em volta da página enquanto um agent a usa, e uma faixa diz qual agent e qual tarefa, com o botão **Parar** |
+| **Buscador do navegador** | Google, DuckDuckGo, Bing, Brave Search | Google | onde a barra de endereço do Navegador busca o que não é um endereço |
 | **Abrir subtarefa do índice** | Ao lado, Na tela inteira | Ao lado | onde abre a subtarefa clicada no índice; restaurar o padrão volta também a largura do painel |
 | **Detalhe da conversa** | Normal, Pensamento, Detalhado | Pensamento | o que a conversa mostra: respostas e ferramentas; mais o raciocínio do modelo; ou também as linhas técnicas da CLI. O cabeçalho da conversa muda a mesma opção |
 

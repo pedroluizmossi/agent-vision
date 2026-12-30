@@ -1,4 +1,4 @@
-# 0088. Revisão dentro do passo e itens que esperam outros nos workflows
+# 0090. Revisão dentro do passo e itens que esperam outros nos workflows
 
 - **Estado:** aceita e implementada
 - **Data:** 2026-12-30
@@ -14,7 +14,7 @@ revisada e corrigida" nem "a tela espera a API".
 1. **A revisão é um campo do passo** (`review`), e não outro passo. O passo só acaba com ela resolvida, então quem vem depois, o laço, as
    worktrees e a retomada não precisam saber dela.
 2. **Uma conversa de cada lado.** Os problemas voltam a quem fez, e a correção volta a quem revisou, sempre na mesma conversa.
-3. **Quem revisa responde com a ficha** ([0087](0087-ficha-da-revisao-e-etapas-finais.md)). A tarefa dela leva a marca
+3. **Quem revisa responde com a ficha** ([0089](0089-ficha-da-revisao-e-etapas-finais.md)). A tarefa dela leva a marca
    `workflow-run.review`, do daemon.
 4. **O trabalho nunca se perde por causa da revisão.** Se ela cai, não se decide ou gasta as correções, vale o `on_reject`, que por
    padrão pergunta à pessoa com os problemas à vista.

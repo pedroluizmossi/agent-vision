@@ -1,4 +1,4 @@
-# 0087. Ficha da revisão e etapas finais que rodam sozinhas
+# 0089. Ficha da revisão e etapas finais que rodam sozinhas
 
 - **Estado:** aceita e implementada (altera a [0044](0044-verificacao-por-execucao-e-desfechos.md) e a
   [0046](0046-perfis-e-etapas-de-orquestracao.md))

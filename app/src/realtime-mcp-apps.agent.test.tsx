@@ -40,7 +40,7 @@ test("o resultado de uma ferramenta chega ao cartão da própria tarefa e ao pai
   const send = (data: object) => act(() => socket!.onmessage!({ data: JSON.stringify({ kind: "task_event", data }) }));
 
   send(event("t1", 2, { type: "tool_result", id: "c1", output, is_error: false }));
-  expect(card).toHaveBeenCalledExactlyOnceWith({ content: [{ type: "text", text: output }] });
+  expect(card).toHaveBeenCalledExactlyOnceWith({ content: [{ type: "text", text: output }] }, "t1");
   expect(panel).toHaveBeenCalledOnce();
   send(event("t2", 2, { type: "tool_result", id: "c1", output: "falhou", is_error: true }));
   // O mesmo evento de novo, como numa reconexão.

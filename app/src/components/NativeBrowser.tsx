@@ -1,14 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import i18next from "i18next";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeftIcon, ArrowRightIcon, InfoIcon, LoaderCircleIcon, MessageSquarePlusIcon, PlusIcon, RotateCwIcon, XIcon } from "lucide-react";
-import { Button } from "@ui-sdk/react/button";
-import { Input } from "@ui-sdk/react/input";
-import { api } from "@/api";
+import { InfoIcon, LoaderCircleIcon, XIcon } from "lucide-react";
+import { type BrowserTab, callBrowser, isBlank } from "@/lib/browser-plugin";
 import { cx } from "@/lib/cx";
-import { getActiveCompose } from "@/lib/mcp-apps";
 import { nativeBrowser, useNativeTabs, type NativePlace } from "@/lib/native-browser";
 import { tauri } from "@/lib/tauri";
+import { BrowserChrome, type BrowserStep } from "./browser/BrowserChrome";
 
 // O painel pode estar em dois lugares (a tela e a janela de ferramentas), e a aba só cabe num: o que abriu por último.
 const owners: symbol[] = [];
@@ -54,7 +51,22 @@ function usePlacement(ref: React.RefObject<HTMLElement | null>, shown: boolean) 
     const timer = window.setInterval(update, 100);
     const observer = new ResizeObserver(update);
     if (ref.current) observer.observe(ref.current);
+    // Depois do clique de um agent na página, um clique aqui leva a janela do app para cima dela. O Chromium faz isso antes ou depois
+    // de avisar, então são duas vezes.
+    let again: number | undefined;
+    const raise = () => {
+      if (owners.at(-1) !== me || last === "null") return;
+      const now = () => void nativeBrowser.raise().catch(() => {});
+      now();
+      window.clearTimeout(again);
+      again = window.setTimeout(now, 150);
+    };
+    window.addEventListener("pointerdown", raise, true);
+    window.addEventListener("focus", raise);
     return () => {
+      window.removeEventListener("pointerdown", raise, true);
+      window.removeEventListener("focus", raise);
+      window.clearTimeout(again);
       window.clearInterval(timer);
       observer.disconnect();
       owners.splice(owners.indexOf(me), 1);
@@ -64,109 +76,49 @@ function usePlacement(ref: React.RefObject<HTMLElement | null>, shown: boolean) 
   return owner;
 }
 
-interface BrowserTab {
-  id: string;
-  title: string;
-  url: string;
-  active: boolean;
-  loading?: boolean;
-}
-
-interface BrowserChromeProps {
-  tabs: BrowserTab[];
-  error?: string;
-  onSelect: (id: string) => void;
-  onClose: (id: string) => void;
-  onNewTab: () => void;
-  onNavigate: (target: { url: string } | { action: "back" | "forward" | "reload" }) => void;
-  children: ReactNode;
-}
-
-/** Barra de abas e endereço compartilhada entre o navegador nativo (Tauri) e o painel web (CDP screencast). */
-function BrowserChrome({ tabs, error, onSelect, onClose, onNewTab, onNavigate, children }: BrowserChromeProps) {
-  const { t } = useTranslation();
-  const active = tabs.find((tab) => tab.active);
-  const [draft, setDraft] = useState<string | null>(null);
-  const address = active?.url === "about:blank" ? "" : active?.url ?? "";
-  const name = (tab: { title: string; url: string }) =>
-    tab.title || (tab.url && tab.url !== "about:blank" ? tab.url : t("nativeBrowser.newTab"));
-  const send = () => {
-    if (active) getActiveCompose()?.insert(t("nativeBrowser.reference", { title: name(active), url: active.url }));
-  };
-
-  return (
-    <section className="flex h-full min-h-0 flex-col" aria-label={t("nativeBrowser.label")}>
-      <div className="border-line bg-muted/40 flex items-center gap-1 overflow-x-auto border-b px-2 pt-1.5 [scrollbar-width:thin]">
-        {tabs.map((tab) => (
-          <div key={tab.id} className={cx("flex max-w-48 shrink-0 items-center rounded-t-md border border-b-0 text-xs",
-            tab.active ? "border-line bg-bg text-fg" : "text-muted-fg border-transparent")}>
-            <button type="button" aria-pressed={tab.active} title={name(tab)} className="flex min-w-0 items-center gap-1.5 px-2 py-1.5"
-              onClick={() => onSelect(tab.id)}>
-              {tab.loading && <LoaderCircleIcon aria-hidden className="size-3 shrink-0 animate-spin motion-reduce:animate-none" />}
-              <span className="truncate">{name(tab)}</span>
-            </button>
-            <button type="button" aria-label={t("nativeBrowser.closeTab", { title: name(tab) })} className="hover:text-fg pr-1.5"
-              onClick={() => onClose(tab.id)}>
-              <XIcon aria-hidden className="size-3" />
-            </button>
-          </div>
-        ))}
-        <Button aria-label={t("nativeBrowser.newTab")} title={t("nativeBrowser.newTab")} className="mb-1 border-transparent bg-transparent px-1.5 shadow-none"
-          onClick={onNewTab}>
-          <PlusIcon aria-hidden className="size-3.5" />
-        </Button>
-      </div>
-      <form className="border-line flex items-center gap-1 border-b px-2 py-1.5" onSubmit={(e) => {
-        e.preventDefault();
-        const url = (draft ?? address).trim();
-        if (!url) return;
-        setDraft(null);
-        onNavigate({ url });
-      }}>
-        {([["back", ArrowLeftIcon], ["forward", ArrowRightIcon], ["reload", RotateCwIcon]] as const).map(([action, Icon]) => (
-          <Button key={action} aria-label={t(`nativeBrowser.${action}`)} title={t(`nativeBrowser.${action}`)} disabled={!active}
-            className="px-1.5" onClick={() => onNavigate({ action })}>
-            <Icon aria-hidden className="size-3.5" />
-          </Button>
-        ))}
-        <Input aria-label={t("nativeBrowser.address")} placeholder="https://" className="min-w-0 flex-1" value={draft ?? address}
-          onChange={(e) => setDraft(e.target.value)} onFocus={(e) => e.target.select()} onBlur={() => setDraft(null)} />
-        <Button aria-label={t("nativeBrowser.send")} title={t("nativeBrowser.send")} disabled={!address} className="px-1.5" onClick={send}>
-          <MessageSquarePlusIcon aria-hidden className="size-3.5" />
-        </Button>
-      </form>
-      {error && <p role="alert" className="text-failed border-line border-b px-3 py-1.5 text-xs wrap-anywhere">{error}</p>}
-      {children}
-    </section>
-  );
-}
-
 /** O navegador da janela: a barra é da interface, e a página é uma webview do shell por cima do espaço reservado. */
-export function NativeBrowser() {
+export function NativeBrowser({ pluginId }: { pluginId: string }) {
   const { t } = useTranslation();
   const tabs = useNativeTabs();
   const list = tabs.data ?? [];
   const active = list.find((tab) => tab.active);
   const page = useRef<HTMLDivElement>(null);
-  const owner = usePlacement(page, !!active);
+  const blank = isBlank(active);
+  const owner = usePlacement(page, !blank);
   const [error, setError] = useState("");
   const run = (work: Promise<unknown>) => {
     setError("");
     work.then(() => tabs.refetch()).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   };
+  const device = active?.device;
+  const place = "text-muted-fg flex items-center justify-center text-center text-sm";
+  const elsewhere = owner ? null : t("nativeBrowser.elsewhere");
 
   return (
     <BrowserChrome
+      pluginId={pluginId}
       tabs={list}
+      loading={!!active?.loading}
+      canBack={!!active?.can_back}
+      canForward={!!active?.can_forward}
       error={error || (tabs.isError ? tabs.error?.message : "")}
+      onError={setError}
       onSelect={(id) => run(nativeBrowser.select(id))}
       onClose={(id) => run(nativeBrowser.close(id))}
       onNewTab={() => run(nativeBrowser.open())}
       onNavigate={(target) => run(nativeBrowser.go(target))}
+      onDevtools={(id) => run(nativeBrowser.devtools(id))}
     >
-      <div ref={page} className="text-muted-fg flex min-h-0 flex-1 items-center justify-center p-6 text-center text-sm">
-        {active ? (owner ? null : t("nativeBrowser.elsewhere")) : t("nativeBrowser.empty")}
-      </div>
+      {device ? (
+        // Do tamanho escolhido, ou menor na mesma proporção: o shell encolhe o desenho até caber aqui.
+        <div className="bg-muted/40 flex min-h-0 flex-1 items-center justify-center [container-type:size]">
+          <div ref={page} className={place} style={{ aspectRatio: `${device[0]} / ${device[1]}`, width: `min(100cqw, ${(100 * device[0]) / device[1]}cqh, ${device[0]}px)` }}>
+            {elsewhere}
+          </div>
+        </div>
+      ) : (
+        <div ref={page} className={cx(place, "min-h-0 flex-1")}>{elsewhere}</div>
+      )}
     </BrowserChrome>
   );
 }
@@ -175,6 +127,8 @@ interface WebState {
   running?: boolean;
   busy?: boolean;
   tabs?: BrowserTab[];
+  can_back?: boolean;
+  can_forward?: boolean;
   active_tab?: string | null;
   url?: string;
   title?: string;
@@ -186,15 +140,6 @@ interface WebState {
   unchanged?: boolean;
   /** O texto do `alert` ou `confirm` que o gesto abriu na página, e que o plugin cancelou. */
   dismissed_dialog?: string;
-}
-
-async function callBrowserTool(pluginId: string, tool: string, args: Record<string, unknown> = {}): Promise<WebState> {
-  const res = await api.mcpAppCall("plugin", pluginId, tool, args);
-  const content = Array.isArray(res.content) ? (res.content as { text?: string }[]) : [];
-  if (res.isError) throw new Error(content[0]?.text || i18next.t("nativeBrowser.error"));
-  if (res.structuredContent && typeof res.structuredContent === "object") return res.structuredContent as WebState;
-  const raw = content[0]?.text;
-  return raw ? (JSON.parse(raw) as WebState) : {};
 }
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -211,6 +156,13 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
   const typingRef = useRef(Promise.resolve());
 
   const [tabs, setTabs] = useState<BrowserTab[]>([]);
+  const [ways, setWays] = useState({ back: false, forward: false });
+  // O plugin só responde quando a página abriu: enquanto isso, dá para parar.
+  const [going, setGoing] = useState(0);
+  const pickingRef = useRef(false);
+  const hoverRef = useRef<{ x: number; y: number } | null>(null);
+  const hoveringRef = useRef(false);
+  const blank = isBlank(tabs.find((tab) => tab.active));
   const [running, setRunning] = useState(false);
   const [frameSrc, setFrameSrc] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -248,7 +200,7 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
       last = key;
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
-        void callBrowserTool(pluginId, "app_resize", { width: w, height: h })
+        void callBrowser<WebState>(pluginId, "app_resize", { width: w, height: h })
           .then(() => { seqRef.current = 0; })
           .catch(() => {});
       }, 150);
@@ -260,7 +212,7 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
       observer.disconnect();
       window.clearTimeout(timer);
     };
-  }, [pluginId, running]);
+  }, [pluginId, running, blank]);
 
   // Loop contínuo de long-poll do screencast (acorda imediatamente quando o compositor gera um novo quadro).
   useEffect(() => {
@@ -272,12 +224,13 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
           continue;
         }
         try {
-          const next = await callBrowserTool(pluginId, "app_state", { capture: true, stream: true, since: seqRef.current });
+          const next = await callBrowser<WebState>(pluginId, "app_state", { capture: true, stream: true, since: seqRef.current });
           if (!alive) break;
           setStreamError("");
           if (!next.busy) {
             setRunning(!!next.running);
             if (Array.isArray(next.tabs)) setTabs(next.tabs);
+            setWays((old) => (old.back === !!next.can_back && old.forward === !!next.can_forward ? old : { back: !!next.can_back, forward: !!next.can_forward }));
             if (next.width && next.height) sizeRef.current = { width: next.width, height: next.height };
             if (!next.unchanged && typeof next.seq === "number" && next.seq > 0) seqRef.current = next.seq;
             if (next.frame_jpeg) setFrameSrc("data:image/jpeg;base64," + next.frame_jpeg);
@@ -332,7 +285,7 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
         while (wheelRef.current) {
           const next = wheelRef.current;
           wheelRef.current = null;
-          await callBrowserTool(pluginId, "app_wheel", next);
+          await callBrowser<WebState>(pluginId, "app_wheel", next);
         }
       } finally {
         wheelingRef.current = false;
@@ -348,16 +301,51 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
     const listen = (e: WheelEvent) => onWheelRef.current(e);
     el.addEventListener("wheel", listen, { passive: false });
     return () => el.removeEventListener("wheel", listen);
-  }, []);
+  }, [blank]);
+
+  // Só ao apontar um elemento a página precisa saber onde está o ponteiro. Um pedido por vez, com o último lugar.
+  const hover = async (at: { x: number; y: number } | null) => {
+    if (!pickingRef.current || !at) return;
+    hoverRef.current = at;
+    if (hoveringRef.current) return;
+    hoveringRef.current = true;
+    try {
+      while (hoverRef.current) {
+        const next = hoverRef.current;
+        hoverRef.current = null;
+        await callBrowser(pluginId, "app_hover", next);
+      }
+    } catch {
+      // O clique mostra o erro, se ele continuar.
+    } finally {
+      hoveringRef.current = false;
+    }
+  };
+
+  const navigate = async (target: { url: string } | { action: BrowserStep }) => {
+    if ("action" in target && target.action === "stop") {
+      await callBrowser(pluginId, "app_stop").catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+      return;
+    }
+    setGoing((n) => n + 1);
+    await act(() => callBrowser<WebState>(pluginId, "app_navigate", target), true);
+    setGoing((n) => n - 1);
+  };
 
   return (
     <BrowserChrome
+      pluginId={pluginId}
       tabs={tabs}
+      loading={going > 0}
+      canBack={ways.back}
+      canForward={ways.forward}
+      onPicking={(picking) => { pickingRef.current = picking; }}
+      onError={setError}
       error={error || streamError}
-      onSelect={(id) => void act(() => callBrowserTool(pluginId, "app_tab_select", { id }), true)}
-      onClose={(id) => void act(() => callBrowserTool(pluginId, "app_tab_close", { id }), true)}
-      onNewTab={() => void act(() => callBrowserTool(pluginId, "app_tab_new"), true)}
-      onNavigate={(target) => void act(() => callBrowserTool(pluginId, "app_navigate", target), true)}
+      onSelect={(id) => void act(() => callBrowser<WebState>(pluginId, "app_tab_select", { id }), true)}
+      onClose={(id) => void act(() => callBrowser<WebState>(pluginId, "app_tab_close", { id }), true)}
+      onNewTab={() => void act(() => callBrowser<WebState>(pluginId, "app_tab_new"), true)}
+      onNavigate={(target) => void navigate(target)}
     >
       {noticeOpen && (
         <div role="status" className="border-line bg-muted/50 text-muted-fg flex items-center justify-between gap-2 border-b px-3 py-1.5 text-xs">
@@ -389,7 +377,7 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
           if (["Shift", "Control", "Alt", "Meta", "CapsLock", "Dead", "Process", "Unidentified"].includes(e.key) || /^F\d+$/.test(e.key)) return;
           e.preventDefault();
           const key = e.key;
-          typingRef.current = typingRef.current.then(() => act(() => callBrowserTool(pluginId, "app_key", { key })));
+          typingRef.current = typingRef.current.then(() => act(() => callBrowser<WebState>(pluginId, "app_key", { key })));
         }}
       >
         {running && frameSrc ? (
@@ -399,14 +387,15 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
             alt={t("nativeBrowser.label")}
             draggable={false}
             className="block h-full w-full cursor-pointer object-contain select-none"
+            onMouseMove={(e) => void hover(mapCoords(e.clientX, e.clientY))}
             onClick={(e) => {
               wrapRef.current?.focus();
               const at = mapCoords(e.clientX, e.clientY);
-              if (at) void act(() => callBrowserTool(pluginId, "app_click", at));
+              if (at) void act(() => callBrowser<WebState>(pluginId, "app_click", at));
             }}
           />
         ) : (
-          <span className="p-6 text-center text-sm">{t("nativeBrowser.empty")}</span>
+          <LoaderCircleIcon aria-label={t("router.loadingScreen")} className="size-5 animate-spin motion-reduce:animate-none" />
         )}
       </div>
     </BrowserChrome>
