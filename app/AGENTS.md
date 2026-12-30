@@ -73,7 +73,7 @@ Para adicionar uma preferência de UI:
 ## UI SDK
 
 - A linguagem visual (tokens, temas, tipografia, componentes e o que evitar) está no `DESIGN.md`, na raiz.
-- Antes de usar `ui-sdk`, siga a skill `ui-sdk` (`.claude/skills/ui-sdk`) e leia
+- Antes de usar `ui-sdk`, siga a skill `ui-sdk` (`.claude/skills/ui-sdk`, com cópia em `.agents/skills` para as outras CLIs) e leia
   `app/node_modules/@ui-sdk/react/docs/llms.txt`. Os componentes ficam em `docs/components/<nome>.md`.
 - Para criar um componente que o `ui-sdk` não oferece, procure por título em
   `app/node_modules/@ui-sdk/react/docs/core.md` e leia `rendering.md` ao lado.
