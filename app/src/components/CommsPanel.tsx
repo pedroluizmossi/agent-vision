@@ -126,6 +126,9 @@ export function CommsPanel({ node, taskAgents, tasks }: {
   const { parents, children } = view.data;
   const root = tree.data ? buildCommsTree(tree.data) : null;
   const showTree = !!root && treeSize(root) > 1;
+  // Quem está na árvore já aparece nela, com link: aqui só fica quem ela não mostra (o filho ainda não indexado).
+  const inTree = new Set(showTree ? tree.data!.nodes.map((n) => nodeKey(n.node)) : []);
+  const loose = tree.isPending ? [] : children.filter((link) => !link.child || !inTree.has(nodeKey(link.child)));
   // A árvore só traz mensagens das sessões; numa árvore de tarefas não há o que alternar.
   const canScope = showTree && (tree.data?.messages.length ?? 0) > 0;
   // Sem escolha guardada, uma tarefa que delegou ou foi delegada abre no fluxo; o resto, na lista.
@@ -161,14 +164,14 @@ export function CommsPanel({ node, taskAgents, tasks }: {
         )}
       </section>
 
-      {children.length > 0 && (
+      {loose.length > 0 && (
         <section aria-labelledby="comms-children" className="flex flex-col gap-2">
           <h3 id="comms-children" className="flex items-baseline gap-2 text-sm font-semibold">
             {t("comms.children")}
-            <span className="text-muted-fg font-normal tabular-nums">{count(children.length)}</span>
+            <span className="text-muted-fg font-normal tabular-nums">{count(loose.length)}</span>
           </h3>
           <ul className="flex flex-col gap-1.5">
-            {children.map((link, i) => (
+            {loose.map((link, i) => (
               <LinkRow
                 key={link.child ? nodeKey(link.child) : `${link.created_at ?? ""}:${link.label ?? ""}:${i}`}
                 link={link}

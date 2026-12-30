@@ -133,15 +133,14 @@ test("a aba Comunicação da sessão mostra o pai, os filhos, a árvore e o fio 
   expect(tree).toHaveBeenCalledWith(s("s1", "claude_code"));
   expect(localStorage.getItem("av.sessionView")).toBe('"comms"');
 
-  const children = screen.getByRole("region", { name: /Criou/ });
+  // Quem está na árvore não se repete em Criou: sobra só o filho que ela ainda não conhece.
+  const children = await screen.findByRole("region", { name: /Criou/ });
   const items = within(children).getAllByRole("listitem");
-  expect(items[0].textContent).toContain("Rodar os testes");
-  expect(items[0].textContent).toContain("Subagente");
-  expect(items[0].textContent).toContain("Tipo: tester");
-  expect(items[1].textContent).toContain("Worker");
-  expect(items[1].textContent).toContain("Inferida");
-  expect(items[1].textContent).toContain("Filho ainda não indexado");
-  expect(items[1].textContent).toContain("Conteúdo cifrado pelo Codex");
+  expect(items).toHaveLength(1);
+  expect(items[0].textContent).toContain("Worker");
+  expect(items[0].textContent).toContain("Inferida");
+  expect(items[0].textContent).toContain("Filho ainda não indexado");
+  expect(items[0].textContent).toContain("Conteúdo cifrado pelo Codex");
 
   const treeView = await screen.findByRole("tree", { name: "Árvore de comunicação" });
   const nodes = within(treeView).getAllByRole("treeitem");
@@ -427,15 +426,15 @@ test("a aba Comunicação da tarefa liga pai e filhos com o agent de cada nó", 
 
   expect(await screen.findByText("Iniciado diretamente, sem agent pai.")).toBeTruthy();
   expect(comms).toHaveBeenCalledWith(parent.id);
-  const children = screen.getByRole("region", { name: /Criou/ });
-  expect(within(children).getByText("Delegada")).toBeTruthy();
   const treeView = await screen.findByRole("tree", { name: "Árvore de comunicação" });
+  // A subtarefa está na árvore: não se repete num bloco à parte.
+  expect(screen.queryByRole("region", { name: /Criou/ })).toBeNull();
   expect(within(treeView).getByText("Codex")).toBeTruthy();
   expect(within(treeView).getByText("Claude Code")).toBeTruthy();
   expect(within(treeView).getByText("esta tarefa")).toBeTruthy();
   expect(screen.getByText("Nenhuma mensagem trocada com outros agents.")).toBeTruthy();
 
-  fireEvent.click(within(children).getByRole("link", { name: /escreva os testes/ }));
+  fireEvent.click(within(treeView).getByText("escreva os testes"));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${child.id}`));
 });
 

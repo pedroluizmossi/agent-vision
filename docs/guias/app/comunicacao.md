@@ -18,10 +18,10 @@ A aba **Comunicação** fica na [sessão local](sessoes.md), ao lado de **Conver
 [tarefa](tarefa.md). Ela mostra:
 
 - quem criou aquele agent;
-- os subagentes, teammates (agent teams do Claude Code) e subtarefas que ele criou, com o tipo, o
-  rótulo e o tipo de agent. Na tarefa, o nome de um [subagente da CLI](tarefa.md#subagentes-da-cli) abre a conversa dele; as
+- a árvore inteira, com o agent de cada nó e quantas mensagens ele trocou: os subagentes, os teammates (agent teams do
+  Claude Code) e as subtarefas. Na tarefa, o nome de um [subagente da CLI](tarefa.md#subagentes-da-cli) abre a conversa dele; as
   mensagens entre os dois não aparecem no fio;
-- a árvore inteira, com o agent de cada nó e quantas mensagens ele trocou;
+- em **Criou**, só os filhos que ainda não estão na árvore, como um subagente que o app não indexou;
 - as mensagens, em uma de três formas: **Lista**, **Fluxo** ou **Raias**.
 
 Numa tarefa, o que você escreveu e o que o agent respondeu a você também contam, inclusive quando você fala direto com
