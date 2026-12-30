@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { NumericPreference, PreferenceHelp } from "./PreferenceControls";
 import { useTranslation } from "react-i18next";
 import { RotateCcwIcon, TriangleAlertIcon } from "lucide-react";
@@ -20,53 +21,67 @@ type Update = (patch: Partial<UserSettings>) => void;
  * Uma linha das Configurações: o controle da entrada do registro (`settings-registry.ts`) e o botão de
  * voltar ao padrão. O assistente de configuração usa as mesmas linhas, sem copiar opções.
  */
-export function SettingRow({ def, settings, update }: { def: SettingDef; settings: UserSettings; update: Update }) {
+export function SettingRow({ def, settings, update, onInspect }: {
+  def: SettingDef;
+  settings: UserSettings;
+  update: Update;
+  onInspect?: (def: SettingDef) => void;
+}) {
   const { t } = useTranslation();
   const label = t(def.label);
   const description = def.description ? t(def.description) : undefined;
   const disabled = def.disabledWhen?.(settings) ?? false;
+  const modified = isModified(def, settings);
   const stacked = def.kind === "custom" && def.layout === "stacked";
+  const reset = modified ? (
+    <Button
+      aria-label={t("settings.reset", { label })}
+      title={t("settings.reset", { label })}
+      onClick={() => update(resetPatch([def]))}
+      className="text-muted-fg -my-1 h-auto border-transparent bg-transparent p-1 shadow-none"
+    >
+      <RotateCcwIcon aria-hidden className="size-3.5" />
+    </Button>
+  ) : null;
+  const meta = (def.id === "autonomy" || reset) ? (
+    <>
+      {def.id === "autonomy" && <PreferenceHelp label={label} description={t(`delegate.autonomyHint.${settings.autonomy}`)} />}
+      {reset}
+    </>
+  ) : undefined;
   return (
     <div
       data-setting={def.id}
+      onMouseEnter={onInspect ? () => onInspect(def) : undefined}
+      onFocusCapture={onInspect ? () => onInspect(def) : undefined}
       className={cx(
-        isModified(def, settings) ? "border-s-primary" : "border-s-transparent",
+        modified ? "border-s-primary" : "border-s-transparent",
+        onInspect && "hover:bg-muted/35",
         "flex gap-2 border-s-2 px-3 py-3 transition-colors duration-500 data-highlight:bg-primary/10",
         stacked ? "items-start" : "items-center",
       )}
     >
       <div className="min-w-0 flex-1">
-        <SettingControl def={def} settings={settings} update={update} label={label} description={description} disabled={disabled} />
+        <SettingControl def={def} settings={settings} update={update} label={label} description={description} disabled={disabled} meta={stacked ? undefined : meta} />
       </div>
-      <div className="flex w-7 shrink-0 flex-col items-center justify-center">
-        {def.id === "autonomy" && <PreferenceHelp label={label} description={t(`delegate.autonomyHint.${settings.autonomy}`)} />}
-        {isModified(def, settings) && (
-          <Button
-            aria-label={t("settings.reset", { label })}
-            title={t("settings.reset", { label })}
-            onClick={() => update(resetPatch([def]))}
-            className="text-muted-fg h-auto border-transparent bg-transparent p-1 shadow-none"
-          >
-            <RotateCcwIcon aria-hidden className="size-3.5" />
-          </Button>
-        )}
-      </div>
+      {stacked && reset && <div className="flex shrink-0 items-center pt-0.5">{reset}</div>}
     </div>
   );
 }
 
-function SettingControl({ def, settings, update, label, description, disabled }: {
+function SettingControl({ def, settings, update, label, description, disabled, meta }: {
   def: SettingDef;
   settings: UserSettings;
   update: Update;
   label: string;
   description?: string;
   disabled: boolean;
+  meta?: ReactNode;
 }) {
   const { t } = useTranslation();
   if (def.kind === "switch") {
     return (
-      <InlineField label={label} description={description} disabled={disabled}>
+      <InlineField label={label} description={description} disabled={disabled} inline meta={meta}>
         <Switch checked={settings[def.key]} disabled={disabled} onCheckedChange={(checked) => update({ [def.key]: checked })}>
           <SwitchThumb />
         </Switch>
@@ -82,7 +97,7 @@ function SettingControl({ def, settings, update, label, description, disabled }:
     const warning = def.warning?.(settings);
     return (
       <>
-      <InlineField label={label} description={description} disabled={disabled}>
+      <InlineField label={label} description={description} disabled={disabled} meta={meta}>
         {def.control === "slider" ? (
           <NumericPreference label={label} min={Number(options[0]![0])} max={Number(options.at(-1)![0])}
             value={Number(def.get(settings))} onChange={(value) => apply(String(value))} />
@@ -105,7 +120,7 @@ function SettingControl({ def, settings, update, label, description, disabled }:
         )}
       </InlineField>
       {warning && (
-        <p role="note" className="text-cancelled flex items-center gap-1.5 text-xs">
+        <p role="note" className="text-cancelled mt-1.5 flex items-center gap-1.5 text-xs">
           <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
           {t(warning)}
         </p>
@@ -115,7 +130,7 @@ function SettingControl({ def, settings, update, label, description, disabled }:
   }
   if (def.kind === "custom") {
     const Custom = CUSTOM_SETTINGS[def.id];
-    return Custom ? <Custom settings={settings} update={update} disabled={disabled} label={label} description={description} /> : null;
+    return Custom ? <Custom settings={settings} update={update} disabled={disabled} label={label} description={description} meta={meta} /> : null;
   }
   return null;
 }

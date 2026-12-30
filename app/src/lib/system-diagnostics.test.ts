@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { ApiError, type AgentInfo, type DaemonHealth, type PluginInfo, type PluginUsage, type SystemTools } from "@/api";
 import i18n from "@/lib/i18n";
 import {
-  cacheFor, connectionState, diagnosticReport, every, hideHome, pluginCounts, problemGroups, systemProblems,
+  cacheFor, connectionState, diagnosticReport, every, hideHome, pluginCounts, problemGroups, settingsAttention, systemProblems,
 } from "@/lib/system-diagnostics";
 import { systemInfoDefaults as system } from "@/test/fixtures";
 
@@ -129,4 +129,33 @@ test("o diagnóstico só leva os campos da lista e esconde a pasta do usuário",
   const shown = diagnosticReport(input, { hidePaths: false });
   expect(shown).toContain("db_path: /home/ana/.local");
   expect(hideHome("C:\\Users\\ana\\app\\av.exe", null)).toBe("~\\app\\av.exe");
+});
+
+test("ferramenta de provedor desligado não gera alerta de login, e o cabeçalho só avisa o que está em uso", () => {
+  const azNoLogin: SystemTools = {
+    integrations: [
+      { provider: "azure_devops", name: "Azure DevOps", login: "az login", binary: "az", requested: "az", source: "path", env_var: "AV_AZ_BIN", path: "/usr/bin/az", version: "2.90.0", account: null, error: "sem login", optional: false },
+    ],
+    editor: { command: "code", path: "/usr/bin/code" },
+  };
+  const azDisabled = { id: "azure-devops", status: "disabled", runtime: "not_started", manifest: { provides: { provider: "azure_devops" } } } as unknown as PluginInfo;
+  const azEnabled = { ...azDisabled, status: "enabled", runtime: "running" } as unknown as PluginInfo;
+  const okAgents: AgentInfo[] = [
+    { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
+    { kind: "agy", label: "Antigravity", binary: "agy", path: "/bin/agy", available: true },
+  ];
+
+  // Com o plugin desligado, az sem login não gera problema nem aviso no cabeçalho.
+  expect(systemProblems({ tools: azNoLogin, plugins: [azDisabled] })).toEqual([]);
+  const quiet = settingsAttention({ defaultAgent: "claude_code", agents: okAgents, versionErrors: ["agy"], tools: azNoLogin, plugins: [azDisabled] });
+  expect(quiet.header).toBeNull();
+  expect(quiet.areas).toEqual({ models: "warning" });
+  expect(quiet.topics).toEqual({ "models/agy": "warning" });
+
+  // Com o plugin ligado, az sem login avisa no cabeçalho e em Extensões → Provedores.
+  expect(systemProblems({ tools: azNoLogin, plugins: [azEnabled] }).map((p) => p.id)).toEqual(["tool.azure_devops:toolLogin"]);
+  const active = settingsAttention({ defaultAgent: "claude_code", agents: okAgents, tools: azNoLogin, plugins: [azEnabled] });
+  expect(active.header).toEqual({ severity: "warning", count: 1 });
+  expect(active.areas).toEqual({ extensions: "warning" });
+  expect(active.topics).toEqual({ "extensions/providers": "warning" });
 });

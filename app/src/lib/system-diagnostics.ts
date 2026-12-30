@@ -6,6 +6,7 @@ import {
   ApiError,
   type AgentInfo,
   type AgentKind,
+  type CliLink,
   type DaemonHealth,
   type Diagnostics,
   type PluginInfo,
@@ -16,6 +17,7 @@ import {
   type ToolCheck,
 } from "@/api";
 import { span } from "@/lib/format";
+import type { SettingsSection } from "@/lib/settings-registry";
 import { systemField, type SystemGroup } from "@/lib/system-fields";
 
 // ------------------------------------------------------------------------------------------- conexão
@@ -158,8 +160,9 @@ export function systemProblems({ system, health, agents, versionErrors, tools, p
 
   for (const tool of tools?.integrations ?? []) {
     const field = `tool.${tool.provider}`;
+    const providerPlugin = plugins?.find((p) => (p.manifest?.provides?.provider ?? p.id) === tool.provider);
     if (brokenEnv(tool)) add(field, "error", "toolConfigured", { name: tool.binary, env: tool.env_var ?? "", path: tool.requested ?? "" });
-    else if (tool.path && tool.error) add(field, "warning", "toolLogin", { name: tool.binary });
+    else if (tool.path && tool.error && providerPlugin?.status !== "disabled") add(field, "warning", "toolLogin", { name: tool.binary });
   }
   if (tools && !tools.editor.path) add("tool.editor", "warning", "editorMissing", { command: tools.editor.command });
 
@@ -196,6 +199,128 @@ export function systemProblems({ system, health, agents, versionErrors, tools, p
 
 /** Os grupos que têm algum problema: abrem sozinhos. */
 export const problemGroups = (problems: readonly Problem[]) => [...new Set(problems.map((p) => p.group))];
+
+export interface SettingsAttentionInput extends ProblemInput {
+  defaultAgent?: AgentKind;
+  cliLinks?: readonly CliLink[];
+}
+
+export interface SettingsAttention {
+  /** Aviso discreto no botão de Configurações do cabeçalho: só o que afeta o que o usuário usa. */
+  header: { severity: Severity; count: number } | null;
+  /** Severidade mais forte por área na barra lateral das Configurações. */
+  areas: Partial<Record<SettingsSection, Severity>>;
+  /** Severidade mais forte por subitem (`models/<agent>`, `extensions/plugins`, `extensions/providers`, `system/diagnostics`). */
+  topics: Partial<Record<string, Severity>>;
+}
+
+function bump<K extends string>(map: Partial<Record<K, Severity>>, key: K, severity: Severity) {
+  if (!map[key] || severity === "error") map[key] = severity;
+}
+
+function cliLinkNeedsAttention(cli: CliLink): boolean {
+  if (!cli.linked) return cli.available;
+  return !cli.command_found || cli.skill === "outdated" || cli.skill === "missing";
+}
+
+/**
+ * Resume onde há problemas nas Configurações sem gerar ruído:
+ * - No cabeçalho do app (`header`), só o que bloqueia o que está ativo (CLI padrão, plugins ligados, provedor ligado sem login, sandbox com plugin ligado).
+ * - Na barra lateral (`areas` e `topics`), aponta qual área e tópico têm algo para conferir.
+ */
+export function settingsAttention(input: SettingsAttentionInput): SettingsAttention {
+  const { defaultAgent, agents, versionErrors, cliLinks, plugins, pluginUsage, tools, system } = input;
+  const problems = systemProblems(input);
+  const areas: Partial<Record<SettingsSection, Severity>> = {};
+  const topics: Partial<Record<string, Severity>> = {};
+  let headerCount = 0;
+  let headerSeverity: Severity | null = null;
+  const raiseHeader = (severity: Severity) => {
+    headerCount++;
+    if (!headerSeverity || severity === "error") headerSeverity = severity;
+  };
+
+  // CLIs: cada CLI avisa na própria página e na área CLIs; no cabeçalho só se nenhuma disponível, env quebrada ou CLI padrão com falha.
+  if (agents?.length) {
+    const noneAvailable = agents.every((a) => !a.available);
+    if (noneAvailable) {
+      bump(areas, "models", "error");
+      raiseHeader("error");
+    }
+    for (const agent of agents) {
+      const broken = !agent.available && agent.source === "env";
+      const defaultMissing = !noneAvailable && agent.kind === defaultAgent && !agent.available;
+      if (broken || defaultMissing) {
+        bump(areas, "models", "error");
+        bump(topics, `models/${agent.kind}`, "error");
+        raiseHeader("error");
+      }
+    }
+  }
+  for (const kind of versionErrors ?? []) {
+    const agent = agents?.find((a) => a.kind === kind);
+    if (!agent?.available) continue;
+    bump(areas, "models", "warning");
+    bump(topics, `models/${kind}`, "warning");
+    if (kind === defaultAgent) raiseHeader("warning");
+  }
+  for (const cli of cliLinks ?? []) {
+    if (!cliLinkNeedsAttention(cli)) continue;
+    bump(areas, "models", "warning");
+    bump(topics, `models/${cli.agent}`, "warning");
+  }
+
+  // Extensões → Plugins: plugin com falha, bloqueado ou em atenção.
+  const counts = plugins?.length ? pluginCounts(plugins) : undefined;
+  const activePlugins = plugins?.some((p) => p.status === "enabled") ?? false;
+  if (counts && (counts.failed > 0 || counts.blocked > 0)) {
+    bump(areas, "extensions", "warning");
+    bump(topics, "extensions/plugins", "warning");
+    if (counts.failed > 0) raiseHeader("warning");
+    if (counts.blocked > 0) raiseHeader("warning");
+  }
+  for (const usage of pluginUsage && pluginUsage.keep_days > 0 ? pluginUsage.plugins : []) {
+    if (usage.health !== "attention" || !usage.problem) continue;
+    const plugin = plugins?.find((p) => p.id === usage.plugin);
+    if (plugin?.status === "disabled") continue;
+    bump(areas, "extensions", "warning");
+    bump(topics, "extensions/plugins", "warning");
+    raiseHeader("warning");
+  }
+
+  // Extensões → Provedores: AV_*_BIN inválido ou provedor ligado sem login.
+  for (const tool of tools?.integrations ?? []) {
+    const providerPlugin = plugins?.find((p) => (p.manifest?.provides?.provider ?? p.id) === tool.provider);
+    if (brokenEnv(tool)) {
+      bump(areas, "extensions", "error");
+      bump(topics, "extensions/providers", "error");
+      raiseHeader("error");
+    } else if (tool.path && tool.error && providerPlugin?.status !== "disabled") {
+      bump(areas, "extensions", "warning");
+      bump(topics, "extensions/providers", "warning");
+      if (providerPlugin?.status === "enabled") raiseHeader("warning");
+    }
+  }
+
+  // Sistema → Estado e diagnóstico: o resto dos problemas (sandbox, barramento, editor, logs desconhecidos, benchmarks).
+  const sandbox = system?.plugin_sandbox;
+  if (sandbox && !sandbox.available && sandbox.kind !== "unsupported" && activePlugins) {
+    raiseHeader("warning");
+  }
+  for (const problem of problems) {
+    const isCli = problem.field.startsWith("cli.");
+    const isPluginOrProvider = problem.field === "pluginCounts" || (problem.field.startsWith("tool.") && problem.field !== "tool.editor");
+    if (isCli || isPluginOrProvider) continue;
+    bump(areas, "system", problem.severity);
+    bump(topics, "system/diagnostics", problem.severity);
+  }
+
+  return {
+    header: headerCount > 0 && headerSeverity ? { severity: headerSeverity, count: headerCount } : null,
+    areas,
+    topics,
+  };
+}
 
 // ---------------------------------------------------------------------------------------- relatório
 

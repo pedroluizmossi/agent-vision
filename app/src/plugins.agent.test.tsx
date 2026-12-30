@@ -72,6 +72,7 @@ async function openPlugins() {
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = await screen.findByRole("dialog", { name: "Configurações" });
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Extensões" }));
   fireEvent.click(within(dialog).getByRole("tab", { name: "Plugins" }));
   return dialog;
 }

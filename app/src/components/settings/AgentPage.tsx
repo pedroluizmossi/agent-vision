@@ -118,7 +118,7 @@ export function AgentPage({ agent, settings, update, target }: Props & { agent: 
   const claude = agent === "claude_code";
   const { attention } = useInstallation(agent);
   // Uma vez no alto, a instalação fica ali: descer assim que a CLI responde tiraria da vista o que a pessoa acabou de usar.
-  const [broken, setBroken] = useState<AgentKind>();
+  const [broken, setBroken] = useState<AgentKind | undefined>(() => (attention ? agent : undefined));
   useEffect(() => {
     if (attention) setBroken(agent);
   }, [attention, agent]);
@@ -158,7 +158,7 @@ function InstallationBlock({ agent, target }: { agent: AgentKind; target?: strin
   const { attention } = useInstallation(agent);
   // Abre quando há o que resolver ou o que mostrar, uma vez só: abrir monta a linha da CLI, que consulta a versão de
   // novo, e seguir `attention` fecharia o bloco enquanto a resposta não chega.
-  const [open, setOpen] = useState(!!target);
+  const [open, setOpen] = useState(() => !!target || attention);
   useEffect(() => {
     if (attention) setOpen(true);
   }, [attention]);

@@ -1,6 +1,6 @@
 # 0089. A configuração fica com o dono dela, e a janela se adapta à largura
 
-- **Estado:** aceita e implementada na seção CLIs; as outras seções seguem nos próximos PRs
+- **Estado:** aceita e implementada nas nove áreas das Configurações
 - **Data:** 2026-12-30
 
 ## Contexto

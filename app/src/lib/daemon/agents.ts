@@ -124,7 +124,13 @@ export function usePrefetchModels() {
 }
 
 const agentVersionQuery = (kind: AgentKind) =>
-  queryOptions({ queryKey: ["agent-version", kind], queryFn: () => api.agentVersion(kind), staleTime: 10 * 60_000, retry: false });
+  queryOptions({
+    queryKey: ["agent-version", kind],
+    queryFn: () => api.agentVersion(kind),
+    staleTime: 10 * 60_000,
+    retryOnMount: false,
+    retry: false,
+  });
 
 /** Versão da CLI (`--version`); só consulta quando `enabled`, porque abre o processo. */
 export function useAgentVersion(kind: AgentKind, enabled: boolean) {

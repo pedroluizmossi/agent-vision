@@ -34,23 +34,32 @@ export type CustomProps = {
   disabled: boolean;
   label: string;
   description?: string;
+  meta?: ReactNode;
 };
 
-/** Rótulo e descrição à esquerda, controle à direita; sem largura para os dois, empilha. */
-export function InlineField({ label, description, disabled, children }: {
+/** Rótulo e descrição à esquerda, controle à direita; sem largura para os dois, empilha (menos controles compactos com `inline`). */
+export function InlineField({ label, description, disabled, inline, meta, children }: {
   label: string;
   description?: string;
   disabled?: boolean;
+  inline?: boolean;
+  meta?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div className="@container min-w-0">
-      <Field disabled={disabled} className="flex flex-col gap-2 @lg:flex-row @lg:items-center @lg:justify-between @lg:gap-6">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <FieldLabel><Match text={label} /></FieldLabel>
-          {description && <FieldDescription><Match text={description} /></FieldDescription>}
+      <Field disabled={disabled} className={cx(
+        "flex justify-between",
+        inline ? "flex-row items-center gap-4" : "flex-col gap-2 @md:flex-row @md:items-center @md:gap-6",
+      )}>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex min-w-0 items-center gap-1">
+            <FieldLabel className="min-w-0 break-words"><Match text={label} /></FieldLabel>
+            {meta}
+          </div>
+          {description && <FieldDescription className="text-[13px]"><Match text={description} /></FieldDescription>}
         </div>
-        <div className="flex min-w-0 shrink-0 flex-wrap @lg:justify-end">{children}</div>
+        <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-2 @md:justify-end">{children}</div>
       </Field>
     </div>
   );
@@ -118,7 +127,7 @@ function ThemePreview({ preset }: { preset: string }) {
 function Preset({ settings, update, label }: CustomProps) {
   const { t } = useTranslation();
   return (
-    <Field>
+    <Field className="@container min-w-0">
       <FieldLabel><Match text={label} /></FieldLabel>
       <RadioGroup
         value={settings.preset}
@@ -128,7 +137,7 @@ function Preset({ settings, update, label }: CustomProps) {
         {PRESET_GROUPS.map((group) => (
           <div key={group.id} className="flex flex-col gap-1.5">
             <span className="text-muted-fg text-xs font-medium">{t(`settings.presetGroup.${group.id}`)}</span>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 @md:grid-cols-3 @2xl:grid-cols-4">
               {group.presets.map((preset) => (
                 <label
                   key={preset}
@@ -154,12 +163,12 @@ function Preset({ settings, update, label }: CustomProps) {
 function Accent({ settings, update, label }: CustomProps) {
   const { t } = useTranslation();
   return (
-    <Field>
+    <Field className="@container min-w-0">
       <FieldLabel><Match text={label} /></FieldLabel>
       <RadioGroup
         value={settings.accent}
         onValueChange={(v) => isOneOf(ACCENTS, v) && update({ accent: v })}
-        className="grid grid-cols-3 gap-2 sm:grid-cols-5"
+        className="grid grid-cols-2 gap-2 @sm:grid-cols-3 @lg:grid-cols-5"
       >
         {ACCENTS.map((accent) => (
           <label key={accent} className="border-line flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm has-[[data-checked]]:border-primary">
@@ -185,10 +194,10 @@ function AccentPlaces({ settings, update, label, description }: CustomProps) {
     update({ accentPlaces: ACCENT_PLACES.filter((p) => chosen.has(p)) });
   };
   return (
-    <FieldSet>
+    <FieldSet className="@container min-w-0">
       <FieldLegend><Match text={label} /></FieldLegend>
-      {description && <FieldDescription><Match text={description} /></FieldDescription>}
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      {description && <FieldDescription className="text-[13px]"><Match text={description} /></FieldDescription>}
+      <div className="grid grid-cols-1 gap-2 @sm:grid-cols-2 @xl:grid-cols-4">
         {ACCENT_PLACES.map((place) => (
           <label key={place} className="border-line flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm has-[[data-checked]]:border-primary">
             <Checkbox checked={settings.accentPlaces.includes(place)} onCheckedChange={(on) => toggle(place, on === true)}>
@@ -234,14 +243,14 @@ function MainSurface({ settings, update, label, description }: CustomProps) {
   const { t } = useTranslation();
   const pickerColor = hexColor(settings.mainSurfaceColor) || DEFAULT_MAIN_SURFACE_COLOR;
   return (
-    <div className="flex flex-col">
+    <div className="@container flex min-w-0 flex-col">
       <Field>
         <FieldLabel><Match text={label} /></FieldLabel>
-        {description && <FieldDescription><Match text={description} /></FieldDescription>}
+        {description && <FieldDescription className="text-[13px]"><Match text={description} /></FieldDescription>}
         <RadioGroup
           value={settings.mainSurface}
           onValueChange={(v) => isOneOf(MAIN_SURFACES, v) && update({ mainSurface: v })}
-          className="grid grid-cols-3 gap-2 sm:grid-cols-5"
+          className="grid grid-cols-2 gap-2 @sm:grid-cols-3 @lg:grid-cols-5"
         >
           {MAIN_SURFACES.map((surface) => (
             <label
@@ -301,7 +310,7 @@ const FONT_SETTINGS = {
 
 type FontSetting = keyof typeof FONT_SETTINGS;
 
-function FontChoice({ settings, update, label, description, setting }: CustomProps & { setting: FontSetting }) {
+function FontChoice({ settings, update, label, description, meta, setting }: CustomProps & { setting: FontSetting }) {
   const { role, fonts } = FONT_SETTINGS[setting];
   const { t } = useTranslation();
   const chosen = settings[setting];
@@ -322,7 +331,7 @@ function FontChoice({ settings, update, label, description, setting }: CustomPro
 
   return (
     <div>
-      <InlineField label={label} description={description}>
+      <InlineField label={label} description={description} meta={meta}>
         <SearchSelect value={chosen} items={items} sample={sample}
           onChange={(next) => isOneOf(fonts, next) && update({ [setting]: next })} />
       </InlineField>
@@ -392,9 +401,9 @@ export function DefaultModel({ agent, settings, update, label }: Pick<CustomProp
 
 function DefaultModels({ settings, update, label, description }: CustomProps) {
   return (
-    <FieldSet className="flex flex-col gap-2">
+    <FieldSet className="@container flex min-w-0 flex-col gap-2">
       <FieldLegend><Match text={label} /></FieldLegend>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 @md:grid-cols-2">
         {(Object.keys(AGENT_LABEL) as AgentKind[]).map((agent) => (
           <DefaultModel key={agent} agent={agent} settings={settings} update={update} />
         ))}
@@ -405,7 +414,7 @@ function DefaultModels({ settings, update, label, description }: CustomProps) {
 }
 
 /** Preset de "Executar feature": a lista vem do daemon; guarda o id, e um id que sumiu continua visível. */
-function CoordinatorPreset({ settings, update, disabled, label, description }: CustomProps) {
+function CoordinatorPreset({ settings, update, disabled, label, description, meta }: CustomProps) {
   const { t } = useTranslation();
   const presets = usePresets().data ?? [];
   const choice = settings.coordinatorPreset;
@@ -417,7 +426,7 @@ function CoordinatorPreset({ settings, update, disabled, label, description }: C
   ];
   if (!options.some(([value]) => value === choice)) options.push([choice, t("settings.coordinatorPresetMissing")]);
   return (
-    <InlineField label={label} description={description} disabled={disabled}>
+    <InlineField label={label} description={description} disabled={disabled} meta={meta}>
       <SearchSelect value={settings.coordinatorPreset} disabled={disabled}
         items={options.map(([value, text]) => ({ value: value!, label: text! }))}
         onChange={(value) => update({ coordinatorPreset: value })} />
@@ -430,9 +439,9 @@ const NOTIFY_EVENTS = ["notifyCompleted", "notifyFailed", "notifyCancelled", "no
 function NotifyEvents({ settings, update, disabled, label }: CustomProps) {
   const { t } = useTranslation();
   return (
-    <FieldSet disabled={disabled} className="flex flex-col gap-2">
+    <FieldSet disabled={disabled} className="@container flex min-w-0 flex-col gap-2">
       <FieldLegend><Match text={label} /></FieldLegend>
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-2 @sm:grid-cols-2">
         {NOTIFY_EVENTS.map((key) => (
           <label key={key} data-slot="label" className="flex items-center gap-2 text-sm">
             <Checkbox checked={settings[key]} disabled={disabled} onCheckedChange={(v) => update({ [key]: v === true })}>
@@ -480,19 +489,19 @@ function UsdInput({ value, onChange, step, placeholder }: {
   );
 }
 
-function CostAlert({ settings, update, disabled, label, description }: CustomProps) {
+function CostAlert({ settings, update, disabled, label, description, meta }: CustomProps) {
   const { t } = useTranslation();
   return (
-    <InlineField label={label} description={description} disabled={disabled}>
+    <InlineField label={label} description={description} disabled={disabled} meta={meta}>
       <UsdInput value={settings.costAlertUsd} step="0.5" placeholder={t("settings.costAlertOff")}
         onChange={(costAlertUsd) => update({ costAlertUsd })} />
     </InlineField>
   );
 }
 
-function WorkItemBlockedTags({ settings, update, label, description, disabled }: CustomProps) {
+function WorkItemBlockedTags({ settings, update, label, description, disabled, meta }: CustomProps) {
   return (
-    <InlineField label={label} description={description} disabled={disabled}>
+    <InlineField label={label} description={description} disabled={disabled} meta={meta}>
       <Input value={settings.workItemBlockedTags} onValueChange={(workItemBlockedTags) => update({ workItemBlockedTags })} />
     </InlineField>
   );
@@ -579,10 +588,10 @@ export function CliFace({ agent, settings, update }: Pick<CustomProps, "settings
 
 function CliFaces({ settings, update, label, description }: CustomProps) {
   return (
-    <FieldSet disabled={!settings.agentFaces}>
+    <FieldSet disabled={!settings.agentFaces} className="@container min-w-0">
       <FieldLegend><Match text={label} /></FieldLegend>
-      {description && <FieldDescription><Match text={description} /></FieldDescription>}
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      {description && <FieldDescription className="text-[13px]"><Match text={description} /></FieldDescription>}
+      <div className="grid grid-cols-1 gap-2 @sm:grid-cols-2 @lg:grid-cols-3">
         {(Object.keys(AGENT_LABEL) as AgentKind[]).map((agent) => (
           <div key={agent} className="border-line flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm">
             <CliFace agent={agent} settings={settings} update={update} />

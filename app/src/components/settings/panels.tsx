@@ -11,10 +11,11 @@ import { ConnectionsPanel } from "@/components/settings/ConnectionsPanel";
 import { SkillsPanel } from "@/components/settings/SkillsPanel";
 import { ModelLevelsPanel } from "@/components/settings/ModelLevelsPanel";
 import { ResourceLimitsPanel } from "@/components/settings/ResourceLimitsPanel";
+import { SubtaskLimitsPanel } from "@/components/settings/SubtaskLimitsPanel";
 import { PluginsPanel } from "@/components/settings/PluginsPanel";
 import { ProvidersPanel } from "@/components/settings/ProvidersPanel";
 import { SystemPanel } from "@/components/settings/SystemPanel";
-import { PanelBlock } from "@/components/settings/PanelBlock";
+import { SettingLine, SettingsGroup } from "@/components/settings/SettingsGroup";
 import { CefRendererPanel } from "@/components/settings/CefRendererPanel";
 import { BotsPanel } from "@/components/bots/BotsPanel";
 import { DialogClose } from "@ui-sdk/react/dialog";
@@ -36,6 +37,7 @@ export const SETTINGS_PANELS: Record<string, (props: { target?: string }) => Rea
   apiTokens: () => <ApiTokensPanel />,
   plugins: () => <PluginsPanel />,
   resourceLimits: () => <ResourceLimitsPanel />,
+  subtaskLimits: () => <SubtaskLimitsPanel />,
   maintenance: () => <MaintenancePanel />,
   system: ({ target }) => <SystemPanel active target={target} />,
   cefRenderer: () => <CefRendererPanel />,
@@ -46,10 +48,12 @@ export const SETTINGS_PANELS: Record<string, (props: { target?: string }) => Rea
 function SetupWizardPanel() {
   const { t } = useTranslation();
   return (
-    <PanelBlock id="settings-setup-wizard" title={t("setup.settingsTitle")} description={t("setup.settingsDescription")}>
-      <DialogClose onClick={() => runAction("help.setup")} className="self-start">
-        <WandSparklesIcon aria-hidden className="size-4" /> <span>{t("setup.action")}</span>
-      </DialogClose>
-    </PanelBlock>
+    <SettingsGroup title={t("setup.settingsTitle")}>
+      <SettingLine label={t("setup.settingsTitle")} hint={t("setup.settingsDescription")}>
+        <DialogClose onClick={() => runAction("help.setup")}>
+          <WandSparklesIcon aria-hidden className="size-4" /> <span>{t("setup.action")}</span>
+        </DialogClose>
+      </SettingLine>
+    </SettingsGroup>
   );
 }

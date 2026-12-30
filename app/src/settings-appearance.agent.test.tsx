@@ -136,7 +136,7 @@ test("as fontes que o app traz podem ser escolhidas para títulos e números, em
   expect(loadUserSettings()).toMatchObject({ preset: "carbon", titleFont: "overpass", figureFont: "dseg" });
 
   // Trocar de tema não desfaz a escolha; "Do tema" volta à fonte que o tema traz.
-  openTab("Aparência");
+  openTab("Tema e cor");
   await run({ ref: "Tema", action: "setValue", args: ["Pixel"] });
   await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("pixel"));
   expect(root.getAttribute("data-av-title-font")).toBe("overpass");
@@ -163,6 +163,8 @@ test("entrada do texto: suave e com cursor por padrão, muda na aba Aparência, 
     expect(result.ok, result.error?.message).toBe(true);
   }
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Layout e movimento" }));
   {
     const result = await agent.act({ steps: [{ ref: "Entrada do texto", action: "setValue", args: ["Desfoque"] }] });
     expect(result.ok, result.error?.message).toBe(true);
@@ -182,6 +184,7 @@ test("rostos dos agents: ligados por padrão, o anel depende deles, o rosto de c
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Layout e movimento" }));
 
   expect(await dialog.findByRole("heading", { name: "Rostos dos agents" })).toBeTruthy();
   expect(loadUserSettings().cliIdentity).toBe("beside");
@@ -208,6 +211,7 @@ test("rostos dos agents: ligados por padrão, o anel depende deles, o rosto de c
   await waitFor(() => expect(loadUserSettings().cliFaces).toEqual({ codex: { kind: "art", id: "cat" } }));
 
   fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Layout e movimento" }));
   fireEvent.click(dialog.getByRole("switch", { name: "Mostrar os rostos dos agents" }));
   await waitFor(() => expect(loadUserSettings().agentFaces).toBe(false));
   expect(dialog.queryByRole("switch", { name: "Estado no rosto" })).toBeNull();
@@ -224,6 +228,7 @@ test("rostos dos agents: ligados por padrão, o anel depende deles, o rosto de c
 
 test("o painel de detalhes guarda o layout, a ordem, a largura e as preferências de aparência", async () => {
   await openSettings();
+  openTab("Conversa");
   openTab("Painel de detalhes");
   await run({ ref: "Desenvolvimento", action: "press" });
   expect(loadUserSettings().detailLayout.hidden).toEqual(["tree", "tools", "mcp"]);
@@ -340,4 +345,32 @@ test("a cor personalizada sincroniza HEX, canais RGB e cores recentes", async ()
   expect(within(screen.getByRole("group", { name: "Cor da área central" })).getByLabelText("Verde")).toHaveProperty("value", "241");
   expect(within(screen.getByRole("group", { name: "Cor da área central" })).getByLabelText("Azul")).toHaveProperty("value", "11");
   expect(screen.getByRole("button", { name: "#37f10b" })).toBeTruthy();
+});
+
+test("o mini-mapa destaca a região afetada ao passar o mouse ou focar uma configuração", async () => {
+  await openSettings();
+  openTab("Conversa");
+  const dialog = screen.getByRole("dialog", { name: "Configurações" });
+  const map = () => dialog.querySelector("[data-impact-map]") as HTMLElement;
+  expect(map().getAttribute("data-impact-zone")).toBe("conversation");
+
+  // Passar o mouse em "Índice da conversa" muda o destaque para o índice lateral.
+  const indexRow = dialog.querySelector('[data-setting="conversationIndex"]') as HTMLElement;
+  fireEvent.mouseEnter(indexRow);
+  expect(map().getAttribute("data-impact-zone")).toBe("convIndex");
+  expect(within(map()).getByText("Índice lateral da conversa")).toBeTruthy();
+
+  // Focar "Abrir subtarefa" muda o destaque para a coluna da subtarefa.
+  const subtaskRow = dialog.querySelector('[data-setting="subtaskOpen"]') as HTMLElement;
+  fireEvent.focus(subtaskRow);
+  expect(map().getAttribute("data-impact-zone")).toBe("subtask");
+  expect(within(map()).getByText("Painel de subtarefa")).toBeTruthy();
+
+  // Em App → Geral, "Contagem no título da janela" acende a barra de título do SO.
+  openTab("App");
+  expect(map().getAttribute("data-impact-zone")).toBe("header");
+  const titleRow = dialog.querySelector('[data-setting="titleCounts"]') as HTMLElement;
+  fireEvent.mouseEnter(titleRow);
+  expect(map().getAttribute("data-impact-zone")).toBe("titlebar");
+  expect(within(map()).getByText("Barra de título da janela")).toBeTruthy();
 });

@@ -169,7 +169,7 @@ test("com texto, a paleta lista as configurações e abre a seção certa, marca
   fireEvent.click(await palette.findByRole("option", { name: /Densidade(?! do painel| da lateral)/ }));
 
   const settings = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  expect(settings.getByRole("tab", { name: "Aparência" }).getAttribute("aria-selected")).toBe("true");
+  expect(settings.getByRole("tab", { name: "Layout e movimento" }).getAttribute("aria-selected")).toBe("true");
   await waitFor(() => expect(document.querySelector('[data-setting="density"]')?.hasAttribute("data-highlight")).toBe(true));
   expect(settings.getByRole("radiogroup", { name: "Densidade" })).toBeTruthy();
 });

@@ -43,6 +43,8 @@ async function openSection(name: string) {
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = await screen.findByRole("dialog", { name: "Configurações" });
+  const parent = name === "Cofre" ? "Segurança" : "Extensões";
+  fireEvent.click(within(dialog).getByRole("tab", { name: parent }));
   fireEvent.click(within(dialog).getByRole("tab", { name }));
   return dialog;
 }

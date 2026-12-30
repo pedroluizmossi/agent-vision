@@ -5,12 +5,14 @@ import { check, openSettings, openTab, resetSettingsTest } from "@/test/settings
 
 afterEach(resetSettingsTest);
 
-test("interfaces de ferramentas e Navegador na janela: padrão, mudança pela aba Conversa e leitura do que versões antigas gravaram", async () => {
+test("interfaces de ferramentas e Navegador na janela: padrão, mudança nas Configurações e leitura do que versões antigas gravaram", async () => {
   await openSettings();
   expect(loadUserSettings()).toMatchObject({ mcpApps: "line", nativeBrowser: true });
   openTab("Conversa");
-  await screen.findByRole("switch", { name: "Navegador dentro da janela" });
   expect(screen.getByText("Interfaces de ferramentas")).toBeTruthy();
+  openTab("Ferramentas");
+  openTab("Navegador");
+  await screen.findByRole("switch", { name: "Navegador dentro da janela" });
   await check("Navegador dentro da janela", false);
   await waitFor(() => expect(loadUserSettings()).toMatchObject({ mcpApps: "line", nativeBrowser: false }));
   // Até a 0.39.0 a preferência era ligada ou desligada: quem desligou continua sem nada.

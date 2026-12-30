@@ -2,11 +2,10 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@ui-sdk/react/button";
-import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { api, type ResourceLimits } from "@/api";
-import { PanelBlock } from "@/components/settings/PanelBlock";
+import { SettingLine, SettingsGroup } from "@/components/settings/SettingsGroup";
 
 const KEY = ["resource-limits"] as const;
 const CPU = [25, 50, 60, 70, 80, 90, 100];
@@ -42,46 +41,46 @@ export function ResourceLimitsPanel() {
     const values = options.includes(current) ? options : [...options, current].sort((a, b) => a - b);
     const items = values.map((n) => ({ value: String(n), label: `${n}%` }));
     return (
-      <Field className="flex flex-col gap-1">
-        <div className="flex items-center justify-between gap-4">
-          <FieldLabel>{label}</FieldLabel>
-          <Select value={String(current)} items={items} onValueChange={(next) => typeof next === "string" && onChange(Number(next))}>
-            <SelectTrigger className="w-28 justify-between"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {items.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-        <FieldDescription>{hint}</FieldDescription>
-      </Field>
+      <SettingLine label={label} hint={hint}>
+        <Select value={String(current)} items={items} onValueChange={(next) => typeof next === "string" && onChange(Number(next))}>
+          <SelectTrigger aria-label={label} className="w-28 justify-between"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {items.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </SettingLine>
     );
   };
+  const showFooter = dirty || save.isError || save.isSuccess || (settings.enabled && !active);
   return (
-    <PanelBlock id="settings-resource-limits" title={t("resourceLimits.title")} description={t("resourceLimits.description")}>
-      <Field className="flex-row items-center justify-between gap-4">
-        <FieldLabel>{t("resourceLimits.enabled")}</FieldLabel>
-        <Switch checked={value.enabled} disabled={!supported && !value.enabled} onCheckedChange={(enabled) => patch({ enabled })}>
+    <SettingsGroup title={t("resourceLimits.title")} description={t("resourceLimits.description")}>
+      <SettingLine
+        inline
+        label={t("resourceLimits.enabled")}
+        hint={!supported ? t("resourceLimits.unsupported") : value.enabled ? t("resourceLimits.scope") : undefined}
+      >
+        <Switch aria-label={t("resourceLimits.enabled")} checked={value.enabled} disabled={!supported && !value.enabled} onCheckedChange={(enabled) => patch({ enabled })}>
           <SwitchThumb />
         </Switch>
-      </Field>
-      {!supported && <p className="text-muted-fg text-sm">{t("resourceLimits.unsupported")}</p>}
+      </SettingLine>
       {value.enabled && (
         <>
           {percent(t("resourceLimits.cpu"), t("resourceLimits.cpuHint"), CPU, value.cpu_percent, (cpu_percent) => patch({ cpu_percent }))}
           {percent(t("resourceLimits.memory"), t("resourceLimits.memoryHint"), MEMORY, value.memory_percent, (memory_percent) => patch({ memory_percent }))}
-          <p className="text-muted-fg text-xs">{t("resourceLimits.scope")}</p>
         </>
       )}
-      {(dirty || save.isError || save.isSuccess || (settings.enabled && !active)) && <div className="flex flex-wrap items-center justify-end gap-2">
-        {save.isError && <p role="alert" className="text-failed me-auto text-sm">{save.error.message}</p>}
-        {!dirty && !save.isError && settings.enabled && !active && (
-          <p role="alert" className="text-failed me-auto text-sm">{t("resourceLimits.inactive")}</p>
-        )}
-        {save.isSuccess && !dirty && <p role="status" className="text-muted-fg text-sm">{t("resourceLimits.saved")}</p>}
-        <Button onClick={() => save.mutate(value)} disabled={!dirty || save.isPending} className="bg-primary text-primary-fg border-primary">
-          {t("resourceLimits.save")}
-        </Button>
-      </div>}
-    </PanelBlock>
+      {showFooter && (
+        <div className="flex flex-wrap items-center justify-end gap-2 px-3 py-2.5">
+          {save.isError && <p role="alert" className="text-failed me-auto text-sm">{save.error.message}</p>}
+          {!dirty && !save.isError && settings.enabled && !active && (
+            <p role="alert" className="text-failed me-auto text-sm">{t("resourceLimits.inactive")}</p>
+          )}
+          {save.isSuccess && !dirty && <p role="status" className="text-muted-fg text-sm">{t("resourceLimits.saved")}</p>}
+          <Button onClick={() => save.mutate(value)} disabled={!dirty || save.isPending} className="bg-primary text-primary-fg border-primary">
+            {t("resourceLimits.save")}
+          </Button>
+        </div>
+      )}
+    </SettingsGroup>
   );
 }

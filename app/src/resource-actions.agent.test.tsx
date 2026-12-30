@@ -115,6 +115,7 @@ test("ligar a conexão pelo interruptor e pelo menu é a mesma ação, desligada
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = await screen.findByRole("dialog", { name: "Configurações" });
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Extensões" }));
   fireEvent.click(within(dialog).getByRole("tab", { name: "Conexões" }));
   const card = await within(dialog).findByRole("listitem", { name: "docs" });
   const toggle = within(card).getByRole("switch", { name: /docs/ });

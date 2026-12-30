@@ -356,9 +356,8 @@ test("os limites de subtarefas são salvos no campo, voltam ao padrão e mostram
     limits = { ...base, max_active: { ...base.max_active, value: max_active ?? 10, saved: max_active ?? null } };
     return limits;
   });
-  const { dialog, group } = await openSystem();
-  await within(dialog).findByRole("button", { name: /^Orquestração e fila/ });
-  fireEvent.click(group("Orquestração e fila"));
+  const { dialog } = await openSystem();
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Limites" }));
   const field = await within(dialog).findByRole<HTMLInputElement>("spinbutton", { name: "Subtarefas simultâneas" });
   const row = field.closest<HTMLElement>("[data-system-field]")!;
   const reset = () => within(row).queryByRole("button", { name: "Restaurar o padrão: Subtarefas simultâneas" });
@@ -405,9 +404,8 @@ test("um daemon que ainda não conhece as esperas salva os outros limites sem ac
     limits = { ...limits, max_active: { ...limits.max_active, value: 6, saved: 6 } };
     return limits;
   });
-  const { dialog, group } = await openSystem();
-  await within(dialog).findByRole("button", { name: /^Orquestração e fila/ });
-  fireEvent.click(group("Orquestração e fila"));
+  const { dialog } = await openSystem();
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Limites" }));
   const field = await within(dialog).findByRole<HTMLInputElement>("spinbutton", { name: "Subtarefas simultâneas" });
   const row = field.closest<HTMLElement>("[data-system-field]")!;
   fireEvent.change(field, { target: { value: "6" } });
@@ -426,9 +424,8 @@ test("o limite de subtarefas definido por variável aparece travado e diz qual �
     env_set: ["AV_MAX_SUBTASKS", "AV_MAX_DEPTH"],
     subtask_limits: { ...base, max_active: { ...base.max_active, value: 5, saved: 7, locked: true } },
   });
-  const { dialog, group } = await openSystem();
-  await within(dialog).findByRole("button", { name: /^Orquestração e fila/ });
-  fireEvent.click(group("Orquestração e fila"));
+  const { dialog } = await openSystem();
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Limites" }));
   const field = await within(dialog).findByRole<HTMLInputElement>("spinbutton", { name: "Subtarefas simultâneas" });
   const row = field.closest<HTMLElement>("[data-system-field]")!;
   expect([field.disabled, field.value]).toEqual([true, "5"]);
@@ -457,9 +454,8 @@ test("o limite mudado em outra janela aparece pelo aviso do WebSocket", async ()
   });
   const base = systemInfoDefaults.subtask_limits!;
   const system = vi.spyOn(api, "system").mockResolvedValue(systemInfoDefaults);
-  const { dialog, group } = await openSystem();
-  await within(dialog).findByRole("button", { name: /^Orquestração e fila/ });
-  fireEvent.click(group("Orquestração e fila"));
+  const { dialog } = await openSystem();
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Limites" }));
   const field = await within(dialog).findByRole<HTMLInputElement>("spinbutton", { name: "Subtarefas simultâneas" });
   system.mockResolvedValue({ ...systemInfoDefaults, subtask_limits: { ...base, max_active: { ...base.max_active, value: 3, saved: 3 } } });
   act(() => sockets.at(-1)?.onmessage?.({ data: JSON.stringify({ kind: "subtask_limits_changed" }) }));

@@ -33,7 +33,7 @@
 }
 
 @layer utilities {
-  :root[data-av-accent-places~="chrome"] :is(.app-header, [data-tool-window="projects"]) {
+  :root[data-av-accent-places~="chrome"] :is(.app-header, [data-tool-window="projects"], [data-settings-chrome]) {
     background-color: oklch(
       from color-mix(in oklch, var(--ui-primary) 5%, oklch(from var(--av-chrome, var(--ui-background)) l 0 none))
       l min(calc(c * 1.3), 0.045) h

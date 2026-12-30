@@ -48,7 +48,8 @@ async function openSection(client?: QueryClient) {
     expect(result.ok, result.error?.message).toBe(true);
   }
   const dialog = await screen.findByRole("dialog", { name: "Configurações" });
-  fireEvent.click(within(dialog).getByRole("tab", { name: "Planejamento" }));
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Trabalho" }));
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Planejamento e quadro" }));
   return screen.findByRole("region", { name: "Etiquetas automáticas" });
 }
 
@@ -111,14 +112,16 @@ test("as regras e os favoritos que vieram num arquivo importado não somem ao sa
   expect(within(await openSection(client)).getByDisplayValue("antiga")).toBeTruthy();
 
   const dialog = within(screen.getByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(dialog.getByRole("tab", { name: "Manutenção" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Sistema" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Custo e manutenção" }));
   await dialog.findByRole("button", { name: "Importar arquivo" });
   fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(["{}"], "config.json", { type: "application/json" })] } });
   await dialog.findByText(/Acrescentadas 1 regra/);
   // Os favoritos são relidos na hora, sem esperar o Delegar abrir.
   await waitFor(() => expect(client.getQueryData(keys.favorites)).toEqual(["antigo", "importado"]));
 
-  fireEvent.click(dialog.getByRole("tab", { name: "Planejamento" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Trabalho" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Planejamento e quadro" }));
   const section = within(await screen.findByRole("region", { name: "Etiquetas automáticas" }));
   expect(await section.findByDisplayValue("importada")).toBeTruthy();
   fireEvent.click(section.getByRole("button", { name: "Remover regra 1" }));

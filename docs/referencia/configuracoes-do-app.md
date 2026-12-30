@@ -6,22 +6,11 @@ padrão. As preferências do app ficam no navegador, em `av.settings` (`app/src/
 cliente.
 
 - As preferências do app valem e são gravadas na hora, sem botão de salvar.
-- A lateral agrupa **App**, **IA**, **Ambiente de trabalho**, **Integrações** e **Sistema**. Selecione uma
-  seção para ver tudo ou escolha uma subseção, como **Aparência → Tipografia** ou **Geral → Quadro**.
-  Clique de novo na seção aberta para recolher a lista. Arraste o canto inferior direito para
-  redimensionar a janela: com menos largura, a lista de seções vira uma faixa de ícones e, na janela estreita, cada
-  página ocupa a janela inteira, com **Voltar** para a lista. A prévia em **Aparência** acompanha o tema, as fontes e o rosto da CLI padrão.
-- **Modificadas** reúne as preferências restauráveis que diferem do padrão, marcadas por uma faixa.
-- Uma opção diferente do padrão mostra o botão de restaurar (↺) na própria linha;
-  **Restaurar padrões da seção** volta todas as da seção aberta aos valores desta página. O idioma fica
-  de fora, e nenhum dos dois mexe nas opções do daemon.
-- **CLIs** tem uma página para cada uma, com tudo que é só dela ([Página da CLI](#página-da-cli)). A tela
-  [Agents](../guias/app/bots.md#agents) é outra coisa: os presets que você monta sobre uma CLI.
-- **Buscar nas configurações**, no alto da janela, acha opções de todas as seções pelo nome, pela
-  descrição, pelos valores e pelos títulos de blocos, sem diferenciar acentos. Também reconhece sinônimos,
-  como “avatares” para os rostos. Edite a preferência ali mesmo ou abra o painel no trecho destacado.
-  Com texto digitado, a
-  [paleta de comandos](../guias/app/atalhos-e-paleta.md) também lista as opções e abre a seção com a opção marcada.
+- A lateral reúne as opções em nove áreas: **CLIs**, **Conversa**, **Trabalho**, **Ferramentas**, **Aparência**, **App**, **Extensões**, **Segurança** e **Sistema**. Cada área abre seus tópicos logo abaixo (como **Aparência → Tipografia** ou **App → Notificações**). Arraste o canto inferior direito para redimensionar a janela: com menos largura, a lista vira uma faixa de ícones com abas de tópico no alto e, na janela estreita, cada página ocupa a janela inteira, com **Voltar** para a lista. A prévia em **Aparência** e em **Conversa** acompanha o tema, as fontes e o rosto da CLI padrão.
+- **Modificadas** mostra a contagem na lateral e reúne as preferências restauráveis que diferem do padrão, marcadas por uma faixa, com **Restaurar tudo** no alto.
+- Uma opção diferente do padrão mostra o botão de restaurar (↺) ao lado do rótulo; **Restaurar padrões da seção** volta todas as do tópico aberto aos valores desta página. O idioma fica de fora, e nenhum dos dois mexe nas opções do daemon.
+- **CLIs** tem uma página para cada uma, com tudo que é só dela ([Página da CLI](#página-da-cli)). A tela [Agents](../guias/app/bots.md#agents) é outra coisa: os presets que você monta sobre uma CLI.
+- **Buscar nas configurações**, no alto da janela (atalho `/`), acha opções de todas as áreas pelo nome, pela descrição, pelos valores e pelos títulos dos tópicos e blocos, sem diferenciar acentos. Também reconhece sinônimos, como “avatares” para os rostos. Edite a preferência ali mesmo ou abra o painel no trecho destacado. Com texto digitado, a [paleta de comandos](../guias/app/atalhos-e-paleta.md) também lista as opções e abre o tópico com a opção marcada.
 - As opções **(daemon)** são gravadas no banco do daemon pelo botão de salvar do próprio bloco
   (**Salvar integrações**, **Salvar regras**...), porque o daemon pode recusar.
 - O comportamento do daemon (caminhos, limites, binários) não se configura aqui: são as variáveis
@@ -279,10 +268,6 @@ para todo o sistema, nas tarefas e conversas novas. Veja [Painéis montados pelo
 | **Marcar o que é novo** | Ligado, Desligado | Ligado | a linha “Novo desde que você saiu” e o [botão que leva até ela](../guias/app/tarefa.md#achar-um-ponto-da-conversa), quando a conversa continua com ela fechada ou com a janela escondida |
 | **Barra ao selecionar texto** | Ligado, Desligado | Ligado | selecionar um texto da conversa mostra **Copiar**, **Citar** e **Perguntar em paralelo** ao lado dele; desligada, [as mesmas ações](../guias/app/tarefa.md#achar-um-ponto-da-conversa) continuam no botão direito |
 | **Interfaces de ferramentas** | Uma linha, Interface inteira, Nada | Uma linha | o que a conversa mostra quando um agent usa uma ferramenta com [interface própria](../guias/app/tarefa.md#interfaces-de-ferramentas). Quem tinha desligado **Mostrar interfaces de MCP Apps** fica com **Nada** |
-| **Navegador dentro da janela** | Ligado, Desligado | Ligado | no app desktop, o [Navegador](../guias/integracoes/navegador.md) abre as páginas na janela, e os agents usam as mesmas abas; desligado, um Chrome sem janela mostrado em imagens |
-| **Acompanhar o agent no navegador** | Ligado, Desligado | Ligado | quando o agent da conversa aberta abre uma página, o painel do [Navegador](../guias/integracoes/navegador.md#acompanhar-o-agent) vai para a aba dele; desligado, a aba só aparece na lista |
-| **Mostrar o agent trabalhando no navegador** | Ligado, Desligado | Ligado | um halo pulsa em volta da página enquanto um agent a usa, e uma faixa diz qual agent e qual tarefa, com o botão **Parar** |
-| **Buscador do navegador** | Google, DuckDuckGo, Bing, Brave Search | Google | onde a barra de endereço do Navegador busca o que não é um endereço |
 | **Abrir subtarefa do índice** | Ao lado, Na tela inteira | Ao lado | onde abre a subtarefa clicada no índice; restaurar o padrão volta também a largura do painel |
 | **Detalhe da conversa** | Normal, Pensamento, Detalhado | Pensamento | o que a conversa mostra: respostas e ferramentas; mais o raciocínio do modelo; ou também as linhas técnicas da CLI. O cabeçalho da conversa muda a mesma opção |
 
@@ -292,6 +277,15 @@ para todo o sistema, nas tarefas e conversas novas. Veja [Painéis montados pelo
 | --- | --- | --- | --- |
 | **Painel de arquivos ao abrir uma tarefa** | Aberto, Fechado | Fechado | se o painel de arquivos começa aberto ao lado da conversa ([Arquivos da tarefa](../guias/arquivos-da-tarefa.md)) |
 | **Editor e conversa** | Empilhados, Lado a lado | Lado a lado | como um arquivo aberto divide a tela com a conversa; lado a lado vira empilhado em janela estreita |
+
+### Navegador
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Navegador dentro da janela** | Ligado, Desligado | Ligado | no app desktop, o [Navegador](../guias/integracoes/navegador.md) abre as páginas na janela, e os agents usam as mesmas abas; desligado, um Chrome sem janela mostrado em imagens |
+| **Acompanhar o agent no navegador** | Ligado, Desligado | Ligado | quando o agent da conversa aberta abre uma página, o painel do [Navegador](../guias/integracoes/navegador.md#acompanhar-o-agent) vai para a aba dele; desligado, a aba só aparece na lista |
+| **Mostrar o agent trabalhando no navegador** | Ligado, Desligado | Ligado | um halo pulsa em volta da página enquanto um agent a usa, e uma faixa diz qual agent e qual tarefa, com o botão **Parar** |
+| **Buscador do navegador** | Google, DuckDuckGo, Bing, Brave Search | Google | onde a barra de endereço do Navegador busca o que não é um endereço |
 
 ### Comunicação
 

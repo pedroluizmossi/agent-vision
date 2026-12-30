@@ -13,7 +13,7 @@ import {
   setCefRenderer,
   type CefRendererMode,
 } from "@/lib/tauri";
-import { PanelBlock } from "./PanelBlock";
+import { SettingLine, SettingsGroup } from "@/components/settings/SettingsGroup";
 
 const MODES: readonly CefRendererMode[] = ["auto", "vulkan", "max", "default"];
 
@@ -46,14 +46,39 @@ export function CefRendererPanel() {
   );
 
   return (
-    <PanelBlock
-      id="settings-cef-renderer"
-      title={t("settings.cefRenderer")}
-      description={t("settings.cefRendererDescription")}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <SettingsGroup title={t("settings.cefRenderer")}>
+      <SettingLine
+        label={t("settings.cefRenderer")}
+        hint={t("settings.cefRendererDescription")}
+        detail={(
+          <>
+            <p className="text-muted-fg text-xs">{t("settings.cefRenderer.inUse", { mode: activeLabel })}</p>
+            {value === "max" && (
+              <p className="text-waiting flex items-start gap-1.5 text-xs">
+                <TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+                <span>{t("settings.cefRenderer.maxWarning")}</span>
+              </p>
+            )}
+            {locked && (
+              <p className="text-muted-fg text-xs">
+                {t("settings.cefRenderer.envLocked", { value: status.envOverride })}
+              </p>
+            )}
+            {needsRestart && (
+              <p role="status" className="text-waiting text-xs">
+                {t("settings.cefRenderer.restartNotice")}
+              </p>
+            )}
+            {save.isError && (
+              <p role="alert" className="text-failed text-xs">
+                {save.error instanceof Error ? save.error.message : String(save.error)}
+              </p>
+            )}
+          </>
+        )}
+      >
         <SegmentedControl
-          aria-labelledby="settings-cef-renderer"
+          aria-label={t("settings.cefRenderer")}
           value={value}
           disabled={locked || save.isPending}
           onValueChange={(next) => {
@@ -67,29 +92,7 @@ export function CefRendererPanel() {
             </SegmentedControlItem>
           ))}
         </SegmentedControl>
-        <span className="text-muted-fg text-xs">{t("settings.cefRenderer.inUse", { mode: activeLabel })}</span>
-      </div>
-      {value === "max" && (
-        <p className="text-waiting flex items-start gap-1.5 text-xs">
-          <TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-          <span>{t("settings.cefRenderer.maxWarning")}</span>
-        </p>
-      )}
-      {locked && (
-        <p className="text-muted-fg text-xs">
-          {t("settings.cefRenderer.envLocked", { value: status.envOverride })}
-        </p>
-      )}
-      {needsRestart && (
-        <p role="status" className="text-waiting text-xs">
-          {t("settings.cefRenderer.restartNotice")}
-        </p>
-      )}
-      {save.isError && (
-        <p role="alert" className="text-failed text-xs">
-          {save.error instanceof Error ? save.error.message : String(save.error)}
-        </p>
-      )}
-    </PanelBlock>
+      </SettingLine>
+    </SettingsGroup>
   );
 }

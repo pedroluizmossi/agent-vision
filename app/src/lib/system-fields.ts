@@ -25,6 +25,8 @@ export type SystemField = {
   keywords?: string;
   /** A linha é de um agent só: aparece na página dele, em Agents, e não na aba Sistema. */
   agent?: AgentKind;
+  /** Quando editável fora de Estado e diagnóstico, a visão das Configurações que a abre. */
+  view?: string;
   /** Caminho dentro de `docs/`; sem ele vale o do grupo. */
   doc?: string;
   saved?: boolean;
@@ -81,15 +83,15 @@ export const SYSTEM_FIELDS: readonly SystemField[] = [
   f("daemon", "busLagged", "busLagged", undefined, { keywords: "resync websocket" }),
 
   f("orchestration", "mcp", "mcp", undefined, { keywords: "orquestração delegate" }),
-  f("orchestration", "maxDepth", "maxDepth", "AV_MAX_DEPTH", { keywords: "limite delegar delegation limit" }),
-  f("orchestration", "maxActive", "maxActive", "AV_MAX_SUBTASKS", { keywords: "limite fila paralelo queue parallel limit" }),
-  f("orchestration", "maxTreeTasks", "maxTreeTasks", "AV_MAX_TREE_TASKS", { keywords: "limite delegar delegation limit" }),
+  f("orchestration", "maxDepth", "maxDepth", "AV_MAX_DEPTH", { view: "system/limits", keywords: "limite delegar delegation limit" }),
+  f("orchestration", "maxActive", "maxActive", "AV_MAX_SUBTASKS", { view: "system/limits", keywords: "limite fila paralelo queue parallel limit" }),
+  f("orchestration", "maxTreeTasks", "maxTreeTasks", "AV_MAX_TREE_TASKS", { view: "system/limits", keywords: "limite delegar delegation limit" }),
   f("orchestration", "workRetries", "workRetries", "AV_WORK_RETRIES", { keywords: "plano supervisão retry" }),
   f("orchestration", "workCorrections", "workCorrections", "AV_WORK_CORRECTIONS", { keywords: "plano supervisão" }),
   f("orchestration", "workTimeout", "workTimeout", "AV_WORK_TIMEOUT_SECS", { keywords: "plano prazo timeout" }),
   f("orchestration", "workFallback", "workFallback", "AV_WORK_FALLBACK_PRESET", { keywords: "plano preset fallback" }),
   f("orchestration", "treeTasksWindow", "treeTasksWindow", "AV_TREE_TASKS_WINDOW_HOURS", { keywords: "janela window subtarefas" }),
-  f("orchestration", "maxWatches", "maxWatches", "AV_MAX_WATCHES", { keywords: "watch esperar aviso acompanhar wait notify limite limit", doc: "guias/orquestracao.md#esperar-algo-que-não-foi-delegado" }),
+  f("orchestration", "maxWatches", "maxWatches", "AV_MAX_WATCHES", { view: "system/limits", keywords: "watch esperar aviso acompanhar wait notify limite limit", doc: "guias/orquestracao.md#esperar-algo-que-não-foi-delegado" }),
   f("orchestration", "maxRunning", "maxRunning", "AV_MAX_RUNNING", { keywords: "fila queue" }),
   f("orchestration", "retryDelay", "retryDelay", "AV_RETRY_DELAY", { keywords: "retry tentativa", doc: "conceitos/ciclo-da-tarefa.md#tentativa-automática" }),
   f("orchestration", "autoPrune", "autoPrune", "AV_PRUNE_DAYS"),
